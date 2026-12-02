@@ -3,3 +3,6 @@ __pycache__/
 .pytest_cache/
 *.csv
 .env
+# 运行结果要保存进仓库
+!backtests/results/**/*.csv
+!reports/**/*.csv

@@ -10,3 +10,5 @@ EXAMPLES=06_institutional_model
 EXAMPLES=06_institutional_model
 第 6 次请求：导出结果数据给结果页面
 EXAMPLES=06_institutional_model
+第 7 次请求：修正 .gitignore 后重新导出
+EXAMPLES=06_institutional_model
