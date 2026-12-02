@@ -16,6 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 INDICES = {"SPY": "标普500", "QQQ": "纳指100", "IWM": "罗素2000", "DIA": "道指", "^VIX": "VIX", "^VXN": "VXN"}
+MAG7 = ["AAPL", "MSFT", "GOOGL", "AMZN", "META", "NVDA", "TSLA"]
 MOVE_ALERT = 0.03  # 个股盘中涨跌超过 3% 提醒
 
 
@@ -36,7 +37,12 @@ def snapshot(tickers: list[str]) -> pd.DataFrame:
         last_day = s.index[-1].date()
         prev_close = prev[prev.index.date < last_day].iloc[-1] if (prev.index.date < last_day).any() else prev.iloc[-2]
         today = s[s.index.date == last_day]
-        rows.append({"代码": tk, "现价": float(s.iloc[-1]), "昨收": float(prev_close),
+        try:
+            v = d["Volume"][tk].reindex(today.index).fillna(0)
+            vwap = float((today * v).sum() / v.sum()) if v.sum() > 0 else float("nan")
+        except Exception:  # noqa: BLE001
+            vwap = float("nan")
+        rows.append({"VWAP": vwap, "代码": tk, "现价": float(s.iloc[-1]), "昨收": float(prev_close),
                      "涨跌": float(s.iloc[-1] / prev_close - 1),
                      "日内高": float(today.max()), "日内低": float(today.min()),
                      "时间": s.index[-1].tz_convert("America/New_York").strftime("%m-%d %H:%M") if s.index.tz else str(s.index[-1])})
@@ -48,7 +54,7 @@ def main():
 
     levels = pd.read_csv(ROOT / "shared" / "监测价位.csv")
     wl = [x.strip() for x in (ROOT / "watchlist.txt").read_text().split() if x.strip() and not x.startswith("#")]
-    tks = sorted(set(INDICES) | set(levels["代码"]) | set(wl))
+    tks = sorted(set(INDICES) | set(levels["代码"]) | set(wl) | set(MAG7))
     snap = snapshot(tks)
     if snap.empty:
         print("取不到行情")
@@ -61,6 +67,14 @@ def main():
             lines.append(f"- {name} {tk.lstrip('^')}：{r['现价']:.2f}（{r['涨跌']:+.2%}，日内 {r['日内低']:.2f}–{r['日内高']:.2f}）")
 
     alerts = {}
+    lines += ["", "## 七大科技股", "| 代码 | 现价 | 涨跌 | 日内区间 | 相对今日VWAP |", "|---|---:|---:|---|---:|"]
+    for tk in MAG7:
+        if tk in snap.index:
+            r = snap.loc[tk]
+            lines.append(f"| {tk} | {r['现价']:.2f} | {r['涨跌']:+.2%} | {r['日内低']:.2f}–{r['日内高']:.2f} | {r['现价'] / r['VWAP'] - 1:+.1%} |")
+    m7 = snap.loc[snap.index.intersection(MAG7), "涨跌"]
+    if len(m7):
+        lines.append(f"\n七大平均 {m7.mean():+.2%}；上涨 {int((m7 > 0).sum())} 只、下跌 {int((m7 < 0).sum())} 只")
     lines += ["", "## 关键价位"]
     for _, lv in levels.iterrows():
         tk = lv["代码"]
@@ -82,7 +96,7 @@ def main():
         if mark:
             alerts[f"{tk}|{lv['方向']}|{L:g}|{state}"] = line
 
-    big = snap[(snap.index.isin(wl)) & (snap["涨跌"].abs() >= MOVE_ALERT)].sort_values("涨跌")
+    big = snap[(snap.index.isin(set(wl) | set(MAG7))) & (snap["涨跌"].abs() >= MOVE_ALERT)].sort_values("涨跌")
     lines += ["", f"## 自选股大幅波动（≥{MOVE_ALERT:.0%}）"]
     if big.empty:
         lines.append("- 无")
