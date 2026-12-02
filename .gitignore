@@ -6,3 +6,4 @@ __pycache__/
 # 运行结果要保存进仓库
 !backtests/results/**/*.csv
 !reports/**/*.csv
+!shared/*.csv
