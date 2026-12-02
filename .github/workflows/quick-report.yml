@@ -1,0 +1,53 @@
+# 快速报告：在 Actions 页面点 Run workflow，选报告类型、填股票代码（可多个，空格分隔），几分钟出结果。
+name: 快速报告
+
+on:
+  workflow_dispatch:
+    inputs:
+      report:
+        description: 报告类型
+        type: choice
+        options: [hourly, levels, tech, volume, sentiment, stock]
+        default: hourly
+      tickers:
+        description: 股票代码（空格分隔）
+        default: NVDA
+
+permissions:
+  contents: write
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: |
+          sudo apt-get install -y -qq fonts-wqy-microhei > /dev/null
+          pip install -q -r requirements.txt
+      - name: 生成报告
+        env:
+          REPORT: ${{ inputs.report }}
+          TICKERS: ${{ inputs.tickers }}
+          SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT }}
+        run: |
+          case "$REPORT" in
+            hourly) s=hourly_report;; levels) s=levels_report;; tech) s=tech_report;;
+            volume) s=volume_report;; sentiment) s=sentiment_report;; stock) s=stock_report;;
+            *) echo "未知类型"; exit 1;;
+          esac
+          mkdir -p backtests/results
+          for tk in $(echo "$TICKERS" | tr -cd 'A-Za-z0-9.^ \-'); do
+            RESULT_DIR_STOCK=backtests/results python scripts/$s.py "$tk" || echo "$tk 出错"
+          done
+      - name: 提交
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898341+github-actions[bot]@users.noreply.github.com"
+          git add backtests/results
+          git diff --cached --quiet && exit 0
+          git commit -m "快速报告 ${{ inputs.report }} $(date -u +%H:%M)"
+          for i in 1 2 3; do git pull --rebase && git push && break; sleep 5; done
