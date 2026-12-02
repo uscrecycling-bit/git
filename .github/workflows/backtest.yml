@@ -31,6 +31,11 @@ jobs:
       - name: 安装依赖
         run: pip install -r requirements.txt
 
+      - name: 读取要跑的示例
+        run: |
+          ex=$(grep -E '^EXAMPLES=' backtests/request.txt | tail -1 | cut -d= -f2-)
+          echo "EXAMPLES=$ex" >> "$GITHUB_ENV"
+
       - name: 运行回测
         env:
           SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT }}
@@ -38,7 +43,7 @@ jobs:
         run: |
           mkdir -p backtests/results
           cd backtests/results
-          for ex in 01_rsi_backtest 02_multifactor 03_moon_event_study 05_six_a_model; do
+          for ex in ${EXAMPLES:-01_rsi_backtest 02_multifactor 03_moon_event_study 05_six_a_model 06_institutional_model}; do
             echo "::group::$ex"
             python ../../examples/$ex.py > $ex.txt 2>&1 || echo "（运行出错，退出码 $?）" >> $ex.txt
             cat $ex.txt

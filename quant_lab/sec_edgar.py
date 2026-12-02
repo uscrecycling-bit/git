@@ -82,6 +82,12 @@ def fetch_insider_trades(ticker: str, max_filings: int = 200) -> pd.DataFrame:
     return pd.concat(frames, ignore_index=True) if frames else pd.DataFrame()
 
 
+def fetch_company_facts_by_cik(cik: int) -> dict:
+    import json
+
+    return json.loads(_get(f"https://data.sec.gov/api/xbrl/companyfacts/CIK{int(cik):010d}.json"))
+
+
 def fetch_company_facts(ticker: str) -> dict:
     """下载一家公司全部 XBRL 财报数据（免费，来自 10-K / 10-Q）。"""
     import json
