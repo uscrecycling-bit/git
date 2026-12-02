@@ -73,3 +73,12 @@
 | 公司申报列表 | https://data.sec.gov/submissions/CIK##########.json |
 | yfinance | https://github.com/ranaroussi/yfinance |
 | FRED 宏观数据 | https://fred.stlouisfed.org |
+
+## W3Data（Megapro 的数据展示站）
+- 首页：https://w3data.io/
+- 热度榜（每日，6A 数据 + 社交网络热度；含暗池资金流、期权 IV、年内涨幅）：https://www.w3data.io/stock-lists/most-popular-stocks/
+- 个股 6A 仪表盘：https://www.w3data.io/data/stock-dashboard/
+- 暗池 DIX 说明：https://www.w3data.io/data/darkpool-dix/
+- MegaFG 恐惧贪婪：https://www.w3data.io/data/stock-megafg/
+- 算法股票列表：https://www.w3data.io/megapro/algorithm-stock-lists/
+- 说明：页面数据由 JavaScript 动态加载，普通抓取只能看到模板；需要用浏览器打开。没有公开下载或 API 文档。
