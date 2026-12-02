@@ -77,3 +77,6 @@ STOCKS=
 第 29 次请求：因子实验室（TA 第二批）+ VIX 抄底信号检验
 EXAMPLES=12_factor_lab 16_vix_bottom
 STOCKS=
+第 30 次请求：诚实评估（历史成分股去幸存者偏差、残差目标、多空组合、t≥3）
+EXAMPLES=18_honest_eval
+STOCKS=

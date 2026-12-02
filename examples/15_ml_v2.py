@@ -37,13 +37,17 @@ def tt(s):
     return s.mean() / s.std(ddof=1) * np.sqrt(len(s))
 
 
-def main():
-    import lightgbm as lgb
+def build(extra_tickers=(), member_mask=None):
+    """下载数据、算特征，返回特征表等（供 v2 和 18_honest_eval 共用）。
+    extra_tickers：额外下载的历史成分股（行业记为"未知"）；member_mask(rebal, cols)：当时是否在指数里。"""
     import yfinance as yf
 
     uni = pm.load_universe()
     sectors = uni.set_index("yf")["sector"]
-    px = pm.download_prices(uni["yf"].tolist() + ["SPY"], START)
+    extra = [t for t in dict.fromkeys(extra_tickers) if t not in set(uni["yf"])]
+    if extra:
+        sectors = pd.concat([sectors, pd.Series("未知", index=extra)])
+    px = pm.download_prices(uni["yf"].tolist() + extra + ["SPY"], START)
     spy = px["Close"].pop("SPY")
     for k in ("Open", "Volume", "RawClose", "Dividends", "High", "Low"):
         if k in px:
@@ -98,6 +102,8 @@ def main():
     rebal = pd.DatetimeIndex(last_day.values)
     rebal = rebal[rebal >= close.index[0] + pd.Timedelta(days=380)]
     elig = pm.eligible_mask(raw_close, vol, rebal, pm.ProConfig())
+    if member_mask is not None:
+        elig = elig & member_mask(rebal, cols)
     fwd = pm.period_returns(open_px, rebal)
 
     def zpanel(d):
@@ -116,6 +122,15 @@ def main():
     data = X.copy()
     data["y"] = y.reindex(X.index).to_numpy()
     data = data[data[list(Zb)].notna().sum(axis=1) >= len(Zb) // 2]
+    return locals()
+
+
+def main():
+    import lightgbm as lgb
+
+    B = build()
+    data, Zb, Zn, M, cols, sec, rebal, fwd, elig = (B[k] for k in ("data", "Zb", "Zn", "M", "cols", "sec", "rebal", "fwd", "elig"))
+    base, raw_close, vol, open_px, px, spy, sectors, close = (B[k] for k in ("base", "raw_close", "vol", "open_px", "px", "spy", "sectors", "close"))
     dates = data.index.get_level_values(0)
     feat_sets = {"v1（原特征）": list(Zb), "v2（+行业/市场状态/卖空）": list(Zb) + list(Zn) + list(M.columns)}
 
