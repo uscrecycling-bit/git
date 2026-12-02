@@ -45,14 +45,23 @@ def _default_end():
     return datetime.now(timezone.utc) - timedelta(minutes=16)
 
 
+_LAST = [0.0]
+MIN_INTERVAL = float(os.getenv("APCA_MIN_INTERVAL", "0.32"))  # 免费档 200 次/分钟，留余量
+
+
 def _get(url: str, params: dict, session=None) -> dict:
     import requests
 
     s = session or requests
-    for attempt in range(5):
+    for attempt in range(8):
+        if session is None:
+            wait = _LAST[0] + MIN_INTERVAL - time.monotonic()
+            if wait > 0:
+                time.sleep(wait)
+            _LAST[0] = time.monotonic()
         r = s.get(url, params=params, headers=_headers(), timeout=60)
         if r.status_code == 429:
-            time.sleep(2 ** attempt)
+            time.sleep(min(60, 5 * 2 ** attempt))
             continue
         r.raise_for_status()
         return r.json()

@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import os
 import sys
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import numpy as np
@@ -69,8 +68,12 @@ def main(ticker: str, days: int = 15):
     dlist = list(dd.index[-days:])
     spot = float(dd["Close"].iloc[-1])
     step = round(spot * 0.01, 2)
-    with ThreadPoolExecutor(3) as ex:
-        res = [r for r in ex.map(lambda d: day_stats(ticker, d, step), dlist) if r]
+    res = []
+    for d in dlist:  # 逐日顺序取，配合限速，避免 429
+        r = day_stats(ticker, d, step)
+        if r:
+            res.append(r)
+        print(f"  {d.date()} 完成", flush=True)
     D = pd.DataFrame([r[0] for r in res]).set_index("日期")
     B = pd.concat([r[1] for r in res]).groupby(level=0).sum().sort_index()
     B.index.name = "价区下沿"
