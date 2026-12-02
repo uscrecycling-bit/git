@@ -44,3 +44,6 @@ STOCKS=TSLA
 第 18 次请求：阻力/支撑位有效性检验（真价位 vs 平移假价位）
 EXAMPLES=09_level_test
 STOCKS=
+第 19 次请求：暗池（FINRA 场外卖空）信号检验
+EXAMPLES=10_darkpool_test
+STOCKS=
