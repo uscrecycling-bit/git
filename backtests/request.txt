@@ -32,3 +32,6 @@ STOCKS=NVDA
 第 14 次请求：大盘指数 ETF（标普500、纳指100、罗素2000、道指）技术、成交量、情绪
 EXAMPLES=none
 STOCKS=SPY QQQ IWM DIA
+第 15 次请求：大盘反转检验（跟进日、成分股广度、90% 日、Zweig、历史类比）
+EXAMPLES=07_reversal
+STOCKS=
