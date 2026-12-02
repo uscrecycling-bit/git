@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- 测试用的虚构 13F 持仓明细，结构按 SEC informationTable 格式编写 -->
+<informationTable xmlns="http://www.sec.gov/edgar/document/thirteenf/informationtable">
+    <infoTable>
+        <nameOfIssuer>EXAMPLE CORP</nameOfIssuer>
+        <titleOfClass>COM</titleOfClass>
+        <cusip>000000000</cusip>
+        <value>1234</value>
+        <shrsOrPrnAmt>
+            <sshPrnamt>800</sshPrnamt>
+            <sshPrnamtType>SH</sshPrnamtType>
+        </shrsOrPrnAmt>
+        <investmentDiscretion>SOLE</investmentDiscretion>
+        <votingAuthority>
+            <Sole>500</Sole>
+            <Shared>0</Shared>
+            <None>300</None>
+        </votingAuthority>
+    </infoTable>
+</informationTable>

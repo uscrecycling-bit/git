@@ -1,0 +1,61 @@
+# 全部来源清单
+
+整理于 2026-12-01。只列链接和我的说明，不复制原代码（原仓库都没有开源许可证）。
+想要原代码，请在各仓库页面右上角点 **Fork**。
+
+## A. Megapro 官网
+
+| 页面 | 链接 | 内容 |
+|---|---|---|
+| 首页 | https://www.megapro.com/ | 自称量化投资公司，用大数据和 AI |
+| 6A 投资系统 | https://www.megapro.com/6a-investment-system/ | 六因子框架介绍，无业绩、无收费 |
+| 6A 数据平台 | https://www.megapro.com/6a-financial-data-platform/ | 同上，只列出六个因子名称 |
+| 关于 | https://www.megapro.com/about-megapro/ | 位于密苏里州，无团队、成立年份 |
+| 免责声明 | https://www.megapro.com/disclaimer/ | 仅供参考、不承担责任 |
+| TMG 投资法 | https://www.megapro.com/tmg-investing/ | 主题 + 护城河 + 成长 |
+| 主题投资 | https://www.megapro.com/thematic-investing | 未细看 |
+| 复利 | https://www.megapro.com/invest-compounding-investment/ | 未细看 |
+| 联系 | https://www.megapro.com/contact-us/ | 只有表单 |
+| LinkedIn | https://www.linkedin.com/company/megapro-corporation | 未细看 |
+
+## B. Megapro GitHub（组织主页：https://github.com/Megapro-com ，共 10 个公开仓库）
+
+| # | 仓库 | 最后更新 | 实际内容 | 本项目对应的原创模块 |
+|---|---|---|---|---|
+| 1 | [Technical-Analysis-Data-and-Algorithms](https://github.com/Megapro-com/Technical-Analysis-Data-and-Algorithms) | 2022-01 | RSI 回测笔记本 BLSH_Tester.ipynb | `backtest.py` `strategies.py` |
+| 2 | [MoneyFlow-Analysis-Data-and-Algorithms](https://github.com/Megapro-com/MoneyFlow-Analysis-Data-and-Algorithms) | 2021-11 | SEC_Institution.py（13F）、SEC_insider.py（Form 4） | `sec_edgar.py` |
+| 3 | [Event-Analysis-Data-and-Algorithms](https://github.com/Megapro-com/Event-Analysis-Data-and-Algorithms) | 2021-11 | 只有一个子模块，指向下面 C 里的月相项目 | `event_study.py` |
+| 4 | [Fundamental-Analysis-Data-and-Algorithms](https://github.com/Megapro-com/Fundamental-Analysis-Data-and-Algorithms) | 2021-11 | 只有 README（免责声明） | 待做 |
+| 5 | [Sentiment-Analysis-Data-and-Algorithms](https://github.com/Megapro-com/Sentiment-Analysis-Data-and-Algorithms) | 2021-11 | 只有 README | 待做 |
+| 6 | [Political-Policy-Analysis-Data-and-Algorithms](https://github.com/Megapro-com/Political-Policy-Analysis-Data-and-Algorithms) | 2021-11 | 只有 README | 待做 |
+| 7 | [Data-Analysis](https://github.com/Megapro-com/Data-Analysis) | 2022-07 | 相关性研究笔记本 + 一份统计学习链接清单 | `factors.ic_report` |
+| 8 | [Discord-Bots](https://github.com/Megapro-com/Discord-Bots) | 2021-11 | send2Discord.py webhook 示例 | `notify.py` |
+| 9 | [Broker-APIs](https://github.com/Megapro-com/Broker-APIs) | 2021-11 | 只有 README | 未做（涉及真实下单） |
+| 10 | [Documentation-Guidelines](https://github.com/Megapro-com/Documentation-Guidelines) | 2024-04 | 只有 README | — |
+
+合计：10 个仓库，5 个代码文件，其余都只有免责声明。
+
+## C. Megapro 引用的第三方仓库
+
+| 仓库 | 内容 |
+|---|---|
+| [bear-GH/Moon-Phase-Stock-Market-Analysis](https://github.com/bear-GH/Moon-Phase-Stock-Market-Analysis) | 用 ephem 算满月/新月日期，画出前后 10 天 SPX 或 VIX 的平均涨跌。没有许可证 |
+
+## D. 第三方核实来源
+
+| 来源 | 链接 | 用途 |
+|---|---|---|
+| SEC 投资顾问公开披露 | https://adviserinfo.sec.gov （搜 CRD 331099） | 查注册、资产规模、收费、违规记录 |
+| FINTRX 公司页 | https://fintrx.com/firms/firm/megapro-corporation-331099 | 圣路易斯、4 名员工、私募基金管理人、按资产比例和业绩收费 |
+| 注意同名网站 | megaprofxtrading.com | 与 Megapro 无关，评分极低，不要混淆 |
+
+## E. 本项目用到的官方数据接口
+
+| 接口 | 链接 |
+|---|---|
+| SEC EDGAR API 说明 | https://www.sec.gov/edgar/sec-api-documentation |
+| SEC 访问规则（User-Agent、每秒 10 次） | https://www.sec.gov/os/accessing-edgar-data |
+| 股票代码 → CIK | https://www.sec.gov/files/company_tickers.json |
+| 公司申报列表 | https://data.sec.gov/submissions/CIK##########.json |
+| yfinance | https://github.com/ranaroussi/yfinance |
+| FRED 宏观数据 | https://fred.stlouisfed.org |

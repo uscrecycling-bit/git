@@ -31,7 +31,34 @@ python examples/02_multifactor.py      # 20 只 ETF 多因子选股，样本内/
 | `quant_lab/strategies.py` | 单标的择时策略，输出 0~1 目标仓位 |
 | `quant_lab/backtest.py` | 回测引擎和统计指标 |
 | `quant_lab/factors.py` | 多因子：计算、IC 检验、标准化、合成、选股组合 |
-| `tests/` | 9 个单元测试，包括"未来函数"检测 |
+| `quant_lab/event_study.py` | 事件研究：超额收益、CAR、t 值、随机日期安慰剂检验、月相日期 |
+| `quant_lab/sec_edgar.py` | SEC 官方接口：Form 4 内部人交易、13F 持仓解析、内部人净买入因子 |
+| `quant_lab/notify.py` | Discord 信号推送（webhook 从环境变量读取，默认只打印） |
+| `tests/` | 18 个单元测试，包括"未来函数"检测，不需要联网 |
+
+## 和 Megapro 10 个仓库的对应关系
+
+| Megapro 仓库 | 这里的原创模块 | 修正了什么 |
+|---|---|---|
+| Technical-Analysis | `backtest.py` `strategies.py` | 未来函数、交易成本、夏普比率、基准 |
+| MoneyFlow-Analysis | `sec_edgar.py` | 股票奖励被当成买入、投票权字段写反、13F 单位过时、改用官方 XML |
+| Event-Analysis（月相） | `event_study.py` | 没有基准、没有显著性检验、周末事件被丢掉 |
+| Data-Analysis | `factors.ic_report` | 不再拿价格和同期指标算相关，改为算和未来收益的相关 |
+| Discord-Bots | `notify.py` | 不再把 webhook 写进代码 |
+| Fundamental / Sentiment / Political-Policy | 待做 | 原仓库只有 README |
+| Broker-APIs | 不做 | 涉及真实下单，学习阶段不建议 |
+
+详细分析见 [megapro-6a-notes/README.md](megapro-6a-notes/README.md)，全部来源链接见 [megapro-6a-notes/SOURCES.md](megapro-6a-notes/SOURCES.md)。
+
+## 更多示例
+
+```bash
+python examples/03_moon_event_study.py   # 重新检验月相效应（SPY 2000–2025）
+
+# 内部人交易（需要设置身份，SEC 要求）
+export SEC_USER_AGENT="你的名字 你的邮箱"
+python -c "from quant_lab import sec_edgar as s; print(s.fetch_insider_trades('AAPL', 20))"
+```
 
 ## 相比 Megapro BLSH_Tester 修正了什么
 
