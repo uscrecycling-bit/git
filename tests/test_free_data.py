@@ -71,15 +71,33 @@ def test_parse_ff_csv():
 
 def test_regress_recovers_exposures_and_alpha():
     rng = np.random.default_rng(0)
-    n = 2500
+    n = 5000
     idx = pd.bdate_range("2012-01-01", periods=n)
     f = pd.DataFrame(rng.normal(0, 0.01, (n, 3)), index=idx, columns=["Mkt-RF", "SMB", "HML"])
     f["RF"] = 0.0001
     true_alpha = 0.04 / 252
     r = f["RF"] + true_alpha + 0.9 * f["Mkt-RF"] - 0.3 * f["SMB"] + 0.5 * f["HML"] + rng.normal(0, 0.003, n)
-    out = ff.regress(r, f, ["Mkt-RF", "SMB", "HML"])
-    assert out.loc["Mkt-RF", "系数"] == pytest.approx(0.9, abs=0.02)
-    assert out.loc["SMB", "系数"] == pytest.approx(-0.3, abs=0.02)
-    assert out.loc["HML", "系数"] == pytest.approx(0.5, abs=0.02)
-    assert out.loc["alpha(年化)", "系数"] == pytest.approx(0.04, abs=0.03)
-    assert out.loc["alpha(年化)", "t值"] > 2
+    for freq, tol in (("D", 0.02), ("M", 0.06)):
+        out = ff.regress(r, f, ["Mkt-RF", "SMB", "HML"], freq=freq)
+        assert out.loc["Mkt-RF", "系数"] == pytest.approx(0.9, abs=tol)
+        assert out.loc["SMB", "系数"] == pytest.approx(-0.3, abs=tol)
+        assert out.loc["HML", "系数"] == pytest.approx(0.5, abs=tol)
+        assert out.loc["alpha(年化)", "系数"] == pytest.approx(0.04, abs=0.03)
+        assert out.loc["alpha(年化)", "t值"] > 2
+
+
+def test_monthly_regression_fixes_half_day_misalignment():
+    """策略按"开盘到开盘"计、因子按"收盘到收盘"计时，按日回归 beta 被低估，按月回归能纠正。"""
+    rng = np.random.default_rng(1)
+    n = 5000
+    idx = pd.bdate_range("2005-01-01", periods=n)
+    overnight = rng.normal(0, 0.005, n)   # 收盘 → 次日开盘
+    intraday = rng.normal(0, 0.008, n)    # 开盘 → 收盘
+    mkt_cc = pd.Series(overnight + intraday, index=idx)                         # 收盘到收盘
+    mkt_oo = pd.Series(intraday + np.r_[overnight[1:], 0.0], index=idx)          # 开盘到开盘（错开）
+    f = pd.DataFrame({"Mkt-RF": mkt_cc, "RF": 0.0})
+    daily = ff.regress(mkt_oo, f, ["Mkt-RF"], freq="D")
+    monthly = ff.regress(mkt_oo, f, ["Mkt-RF"], freq="M")
+    assert daily.loc["Mkt-RF", "系数"] < 0.8          # 按日：明显低估
+    assert monthly.loc["Mkt-RF", "系数"] == pytest.approx(1.0, abs=0.05)
+    assert monthly.loc["R²", "系数"] > 0.95

@@ -6,3 +6,5 @@
 EXAMPLES=06_institutional_model
 第 4 次请求：2026-12-01，加入股息率、52周高点、特质波动、MAX、Fama-French 归因
 EXAMPLES=06_institutional_model
+第 5 次请求：Fama-French 归因改为月度，修正开盘/收盘错位
+EXAMPLES=06_institutional_model

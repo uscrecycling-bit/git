@@ -107,14 +107,14 @@ if isinstance(wf, pd.DataFrame) and not wf.empty:
 # ---------- 4b. Fama-French 归因 ----------
 try:
     ffac = fama_french.load_all()
-    print("\n" + "=" * 20 + f" 4b. Fama-French 五因子 + 动量归因（日度，至 {ffac.index[-1].date()}）" + "=" * 20)
+    print("\n" + "=" * 20 + f" 4b. Fama-French 五因子 + 动量归因（月度，至 {ffac.index[-1].date()}）" + "=" * 20)
     print("alpha = 扣掉市场、规模、价值、盈利、投资、动量这些常见风格后，剩下的超额收益")
     reg = {k: fama_french.regress(v.dropna(), ffac)["系数"] for k, v in series.items() if k != "SPY"}
     tvals = {k: fama_french.regress(v.dropna(), ffac)["t值"] for k, v in series.items() if k != "SPY"}
     print("系数：")
     print(pd.DataFrame(reg))
     print("t 值（|t| > 2 才算显著）：")
-    print(pd.DataFrame(tvals).drop(index=["R²", "天数"], errors="ignore"))
+    print(pd.DataFrame(tvals).drop(index=["R²", "月数", "天数"], errors="ignore"))
 except Exception as e:
     print(f"\nFama-French 数据获取失败，跳过归因: {e}")
 

@@ -57,35 +57,49 @@ def load_all() -> pd.DataFrame:
     return ff.join(mom, how="inner")
 
 
-def regress(ret: pd.Series, factors: pd.DataFrame, cols: list[str] | None = None) -> pd.DataFrame:
+def to_monthly(daily: pd.DataFrame | pd.Series) -> pd.DataFrame | pd.Series:
+    """日收益复利成月收益。"""
+    return (1 + daily).resample("ME").prod() - 1
+
+
+def regress(ret: pd.Series, factors: pd.DataFrame, cols: list[str] | None = None, freq: str = "M") -> pd.DataFrame:
     """OLS：策略超额收益（减无风险利率）= alpha + Σ 暴露 × 因子。返回系数、t 值，alpha 年化。
 
-    用 Newey-West（5 天滞后）标准误，避免日收益自相关导致 t 值虚高。
+    freq="M"（默认）：先把策略和因子都复利成月收益再回归。
+      策略收益是"开盘到开盘"，因子是"收盘到收盘"，按日对齐会错开半天，
+      导致 beta 和 R² 被严重低估、alpha 虚高；按月回归基本消除这个错位，也是学术界的标准做法。
+    freq="D"：按日回归（只在两边时间口径一致时使用）。
+    标准误用 Newey-West（月度 3 期、日度 5 期滞后）。
     """
     cols = cols or [c for c in ["Mkt-RF", "SMB", "HML", "RMW", "CMA", "Mom"] if c in factors]
     df = pd.concat([ret.rename("r"), factors], axis=1, join="inner").dropna()
+    if freq == "M":
+        first, last = df.index[0], df.index[-1]
+        df = to_monthly(df)
+        # 去掉首尾不完整的月份
+        if first.day > 5:
+            df = df.iloc[1:]
+        if last.day < 25:
+            df = df.iloc[:-1]
+        periods, lags = 12, 3
+    else:
+        periods, lags = 252, 5
     y = (df["r"] - df["RF"]).values if "RF" in df else df["r"].values
     X = np.column_stack([np.ones(len(df)), df[cols].values])
     beta, *_ = np.linalg.lstsq(X, y, rcond=None)
     resid = y - X @ beta
-    n, k = X.shape
     XtX_inv = np.linalg.inv(X.T @ X)
-    # Newey-West
-    lags = 5
     S = (X * resid[:, None]).T @ (X * resid[:, None])
     for l in range(1, lags + 1):
         w = 1 - l / (lags + 1)
         G = (X[l:] * resid[l:, None]).T @ (X[:-l] * resid[:-l, None])
         S += w * (G + G.T)
-    cov = XtX_inv @ S @ XtX_inv
-    se = np.sqrt(np.diag(cov))
+    se = np.sqrt(np.diag(XtX_inv @ S @ XtX_inv))
     names = ["alpha(年化)"] + cols
     coef = beta.copy()
-    coef_se = se.copy()
-    coef[0] *= 252
-    coef_se[0] *= 252
+    coef[0] *= periods
     r2 = 1 - resid.var() / y.var()
     out = pd.DataFrame({"系数": coef, "t值": beta / se}, index=names)
     out.loc["R²", "系数"] = r2
-    out.loc["天数", "系数"] = n
+    out.loc["月数" if freq == "M" else "天数", "系数"] = len(df)
     return out
