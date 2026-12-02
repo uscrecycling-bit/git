@@ -20,8 +20,8 @@ import pandas as pd
 BASE = "https://data.alpaca.markets/v2/stocks"
 NY = "America/New_York"
 OFF_EXCHANGE = "D"  # FINRA ADF / TRF：场外成交（含暗池）
-# 不代表正常成交价的条件码（盘前盘后、零股、平均价、修正等），算资金流时剔除
-SKIP_CONDITIONS = {"T", "U", "I", "W", "4", "7", "9", "B", "C", "G", "H", "M", "N", "P", "Q", "R", "V", "Z"}
+# 不代表正常成交价的条件码（盘前盘后、平均价、衍生定价、修正等），算资金流时剔除；零股（I）保留
+SKIP_CONDITIONS = {"T", "U", "W", "4", "7", "9", "B", "C", "G", "H", "M", "N", "P", "Q", "R", "V", "Z"}
 
 
 def has_keys() -> bool:

@@ -53,12 +53,12 @@ def _trades():
     return pd.DataFrame({"price": [100, 101, 101, 100.5, 102, 102],
                          "size": [100, 3000, 100, 20000, 100, 50],
                          "exchange": ["Q", "N", "Q", "D", "Q", "Q"],
-                         "conditions": [[], [], [], [], [], ["I"]]}, index=idx)
+                         "conditions": [[], [], [], [], [], ["W"]]}, index=idx)
 
 
 def test_classify_and_flow():
     t = ad.classify(_trades())
-    assert len(t) == 5  # 零股（I）被剔除
+    assert len(t) == 5  # 平均价成交（W）被剔除
     assert list(t["side"]) == [0, 1, 1, -1, 1]
     f = ad.flow_summary(t, big_dollars=200_000, block_shares=10_000)
     assert f["大单净流入"] == pytest.approx(101 * 3000)
