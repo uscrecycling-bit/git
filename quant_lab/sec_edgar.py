@@ -82,6 +82,63 @@ def fetch_insider_trades(ticker: str, max_filings: int = 200) -> pd.DataFrame:
     return pd.concat(frames, ignore_index=True) if frames else pd.DataFrame()
 
 
+def fetch_company_facts(ticker: str) -> dict:
+    """下载一家公司全部 XBRL 财报数据（免费，来自 10-K / 10-Q）。"""
+    import json
+
+    cik = ticker_to_cik(ticker)
+    return json.loads(_get(f"https://data.sec.gov/api/xbrl/companyfacts/CIK{cik:010d}.json"))
+
+
+# 同一个科目，不同公司、不同年份可能用不同的标签，按顺序取第一个有数据的
+FACT_TAGS = {
+    "revenue": ["RevenueFromContractWithCustomerExcludingAssessedTax", "Revenues",
+                "SalesRevenueNet", "RevenueFromContractWithCustomerIncludingAssessedTax"],
+    "gross_profit": ["GrossProfit"],
+    "operating_income": ["OperatingIncomeLoss"],
+    "net_income": ["NetIncomeLoss"],
+    "equity": ["StockholdersEquity"],
+    "assets": ["Assets"],
+}
+
+
+def annual_fundamentals(facts: dict) -> pd.DataFrame:
+    """从 companyfacts 提取年度数据。每行 = 一个财年，带上"申报日"，回测时按申报日使用。
+
+    返回列：fiscal_end, filed, revenue, gross_profit, operating_income, net_income, equity, assets
+    """
+    gaap = facts.get("facts", {}).get("us-gaap", {})
+    out: dict[str, pd.DataFrame] = {}
+    for name, tags in FACT_TAGS.items():
+        rows = []
+        for tag in tags:
+            for r in gaap.get(tag, {}).get("units", {}).get("USD", []):
+                if r.get("form") != "10-K":
+                    continue
+                end = pd.Timestamp(r["end"])
+                if "start" in r:  # 利润表科目：只要约一整年的区间
+                    days = (end - pd.Timestamp(r["start"])).days
+                    if not 350 <= days <= 380:
+                        continue
+                rows.append({"fiscal_end": end, "filed": pd.Timestamp(r["filed"]), name: float(r["val"])})
+            if rows:
+                break
+        if rows:
+            df = pd.DataFrame(rows).sort_values("filed")
+            # 同一财年多次申报（后来的 10-K 会重述旧年份），只保留第一次公布的数字：那才是当时能看到的
+            out[name] = df.drop_duplicates("fiscal_end", keep="first")
+    if not out:
+        return pd.DataFrame()
+    merged = None
+    for name, df in out.items():
+        df = df[["fiscal_end", "filed", name]]
+        if merged is None:
+            merged = df
+        else:
+            merged = merged.merge(df.drop(columns="filed"), on="fiscal_end", how="outer")
+    return merged.sort_values("fiscal_end").reset_index(drop=True)
+
+
 # ---------------- 解析部分（不需要联网，可单独测试） ----------------
 
 def _strip_ns(root: ET.Element) -> ET.Element:

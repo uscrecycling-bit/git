@@ -12,9 +12,9 @@
 | 6A 数据平台 | https://www.megapro.com/6a-financial-data-platform/ | 同上，只列出六个因子名称 |
 | 关于 | https://www.megapro.com/about-megapro/ | 位于密苏里州，无团队、成立年份 |
 | 免责声明 | https://www.megapro.com/disclaimer/ | 仅供参考、不承担责任 |
-| TMG 投资法 | https://www.megapro.com/tmg-investing/ | 主题 + 护城河 + 成长 |
-| 主题投资 | https://www.megapro.com/thematic-investing | 未细看 |
-| 复利 | https://www.megapro.com/invest-compounding-investment/ | 未细看 |
+| TMG 投资法 | https://www.megapro.com/tmg-investing/ | 主题 + 护城河 + 成长，无指标、无业绩；对应 `tmg.py` |
+| 主题投资 | https://www.megapro.com/thematic-investing | 与 TMG 页内容相同 |
+| 复利 | https://www.megapro.com/invest-compounding-investment/ | 1 万 × 1.06^80 的例子，假设过于理想，见笔记 5.5 |
 | 联系 | https://www.megapro.com/contact-us/ | 只有表单 |
 | LinkedIn | https://www.linkedin.com/company/megapro-corporation | 未细看 |
 
@@ -59,7 +59,7 @@
 
 ## 说明
 
-- 主题投资、复利、联系、LinkedIn 这几页只从首页拿到了链接，没有打开细看。
+- 联系页和 LinkedIn 只从首页拿到了链接，没有打开细看。
 - E 部分的股票代码对照表、公司申报列表和 FRED 是写代码时引用的接口，整理时的环境连不上，没有实际访问过。
 
 ## E. 本项目用到的官方数据接口
@@ -67,6 +67,7 @@
 | 接口 | 链接 |
 |---|---|
 | SEC EDGAR API 说明 | https://www.sec.gov/edgar/sec-api-documentation |
+| SEC 财报数据（XBRL companyfacts） | https://data.sec.gov/api/xbrl/companyfacts/CIK
 | SEC 访问规则（User-Agent、每秒 10 次） | https://www.sec.gov/os/accessing-edgar-data |
 | 股票代码 → CIK | https://www.sec.gov/files/company_tickers.json |
 | 公司申报列表 | https://data.sec.gov/submissions/CIK##########.json |
