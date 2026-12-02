@@ -23,3 +23,6 @@ STOCKS=NVDA
 第 11 次请求：英伟达技术分析
 EXAMPLES=none
 STOCKS=NVDA
+第 12 次请求：英伟达成交量与主力资金分析
+EXAMPLES=none
+STOCKS=NVDA
