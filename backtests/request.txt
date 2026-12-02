@@ -29,3 +29,6 @@ STOCKS=NVDA
 第 13 次请求：英伟达情绪分析
 EXAMPLES=none
 STOCKS=NVDA
+第 14 次请求：大盘指数 ETF（标普500、纳指100、罗素2000、道指）技术、成交量、情绪
+EXAMPLES=none
+STOCKS=SPY QQQ IWM DIA
