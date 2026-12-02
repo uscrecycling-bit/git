@@ -1,0 +1,11 @@
+Traceback (most recent call last):
+  File "/home/runner/work/git/git/backtests/results/../../examples/13_vcp_test.py", line 133, in <module>
+    main()
+  File "/home/runner/work/git/git/backtests/results/../../examples/13_vcp_test.py", line 83, in main
+    sigs = {k: dedupe(s.fillna(False)) for k, s in signals(C, H, L, V).items()}
+               ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/runner/work/git/git/backtests/results/../../examples/13_vcp_test.py", line 61, in dedupe
+    res[i, j] = True
+    ~~~^^^^^^
+ValueError: assignment destination is read-only
+（运行出错，退出码 1）
