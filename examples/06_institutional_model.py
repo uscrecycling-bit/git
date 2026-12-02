@@ -14,6 +14,7 @@
 
 重要提醒：股票池是今天的 S&P 500 成分股，不含被剔除和退市的公司，回测结果会偏高。
 """
+import json
 import os
 import sys
 import time
@@ -111,11 +112,13 @@ try:
     print("alpha = 扣掉市场、规模、价值、盈利、投资、动量这些常见风格后，剩下的超额收益")
     reg = {k: fama_french.regress(v.dropna(), ffac)["系数"] for k, v in series.items() if k != "SPY"}
     tvals = {k: fama_french.regress(v.dropna(), ffac)["t值"] for k, v in series.items() if k != "SPY"}
+    ff_coef, ff_t = pd.DataFrame(reg), pd.DataFrame(tvals)
     print("系数：")
     print(pd.DataFrame(reg))
     print("t 值（|t| > 2 才算显著）：")
     print(pd.DataFrame(tvals).drop(index=["R²", "月数", "天数"], errors="ignore"))
 except Exception as e:
+    ff_coef = ff_t = None
     print(f"\nFama-French 数据获取失败，跳过归因: {e}")
 
 # ---------- 5. 最新持仓 ----------
@@ -130,3 +133,44 @@ print(latest.head(25).to_string())
 print("\n行业权重：")
 print(latest.groupby("行业")["权重"].sum().sort_values(ascending=False).to_string())
 print(f"\n总用时 {time.time() - t0:.0f} 秒")
+
+# ---------- 6. 导出结果数据（给结果页面用） ----------
+out = Path(os.environ.get("RESULT_DIR", "pro_model"))
+out.mkdir(parents=True, exist_ok=True)
+names = list(series)
+daily = pd.DataFrame({k: v for k, v in series.items()}).dropna(how="all")
+daily = daily.loc[daily[names[0]].first_valid_index():].fillna(0.0)
+monthly = (1 + daily).resample("ME").prod() - 1
+equity = (1 + monthly).cumprod()
+equity.index = equity.index.strftime("%Y-%m")
+equity.round(4).rename_axis("月份").to_csv(out / "净值_月度.csv")
+pm.yearly({k: v.dropna() for k, v in series.items()}).round(4).rename_axis("年份").to_csv(out / "年度收益.csv")
+perf_rows = []
+for label, sl in {"全期": slice(None, None), "2019年前": slice(None, SPLIT), "2019年后": slice(SPLIT, None)}.items():
+    for k, v in series.items():
+        p_ = pm.performance(v.loc[sl].dropna(), bench.loc[sl] if k != "等权基准" else None)
+        perf_rows.append({"区间": label, "组合": k, **p_.round(4).to_dict()})
+pd.DataFrame(perf_rows).to_csv(out / "绩效.csv", index=False)
+ic_tab = pd.concat([pm.ic_summary(base.raw, base.fwd).assign(层级="原始指标"),
+                    pm.ic_summary(base.composites, base.fwd).assign(层级="综合因子")])
+ic_tab.round(4).rename_axis("因子").to_csv(out / "因子IC.csv")
+pd.DataFrame(qs).T.round(4).rename_axis("因子").to_csv(out / "五分位.csv")
+if ff_coef is not None:
+    pd.concat({"系数": ff_coef, "t值": ff_t}, axis=0).round(4).rename_axis(["项目", "因子"]).to_csv(out / "FF归因.csv")
+latest.round(4).rename_axis("代码").to_csv(out / "最新持仓.csv")
+latest.groupby("行业")["权重"].sum().sort_values(ascending=False).round(4).to_csv(out / "行业权重.csv")
+meta = {
+    "运行时间UTC": pd.Timestamp.utcnow().strftime("%Y-%m-%d %H:%M"),
+    "股票池": "S&P 500 当前成分股",
+    "股票数": int(got.sum()),
+    "价格区间": [str(px["Close"].index[0].date()), str(px["Close"].index[-1].date())],
+    "回测起点": str(daily.index[0].date()),
+    "最新调仓日": str(d.date()),
+    "持股数": int(len(w)),
+    "使用财报": bool(annual),
+    "因子类别": list(base.composites),
+    "年化换手": {k: round(float(r.turnover.mean() * 12), 2) for k, r in results.items()},
+    "说明": "股票池为今天的成分股，存在幸存者偏差；仅供学习，不构成投资建议",
+}
+(out / "meta.json").write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
+print(f"\n结果数据已导出到 {out}/：" + "、".join(sorted(p.name for p in out.iterdir())))

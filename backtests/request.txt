@@ -8,3 +8,5 @@ EXAMPLES=06_institutional_model
 EXAMPLES=06_institutional_model
 第 5 次请求：Fama-French 归因改为月度，修正开盘/收盘错位
 EXAMPLES=06_institutional_model
+第 6 次请求：导出结果数据给结果页面
+EXAMPLES=06_institutional_model

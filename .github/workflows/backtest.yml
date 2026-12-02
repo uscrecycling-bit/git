@@ -40,6 +40,7 @@ jobs:
         env:
           SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT }}
           PYTHONUNBUFFERED: "1"
+          RESULT_DIR: pro_model
         run: |
           mkdir -p backtests/results
           cd backtests/results

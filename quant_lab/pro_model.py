@@ -271,6 +271,7 @@ def quintile_returns(score: pd.DataFrame, fwd: pd.DataFrame, sectors: pd.Series,
         rows[d] = r.groupby(grp).mean()
     out = pd.DataFrame(rows).T.sort_index()
     out.columns = [f"Q{int(c)}" for c in out.columns]
+    out = out.reindex(columns=[f"Q{i}" for i in range(1, q + 1)])  # 数据少时某组可能缺失
     out["多空Q5-Q1"] = out[f"Q{q}"] - out["Q1"]
     return out
 
