@@ -20,3 +20,6 @@ STOCKS=TSLA
 第 10 次请求：英伟达个股体检
 EXAMPLES=none
 STOCKS=NVDA
+第 11 次请求：英伟达技术分析
+EXAMPLES=none
+STOCKS=NVDA

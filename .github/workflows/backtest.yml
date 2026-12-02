@@ -29,7 +29,9 @@ jobs:
           python-version: "3.12"
 
       - name: 安装依赖
-        run: pip install -r requirements.txt
+        run: |
+          pip install -r requirements.txt
+          sudo apt-get install -y -qq fonts-noto-cjk > /dev/null || true
 
       - name: 读取要跑的示例
         run: |
@@ -56,6 +58,7 @@ jobs:
           for tk in $STOCKS; do
             echo "::group::stock $tk"
             RESULT_DIR_STOCK=. python ../../scripts/stock_report.py "$tk" > /dev/null 2> "stock_${tk}_err.txt" || echo "（运行出错）" >> "stock_${tk}_err.txt"
+            RESULT_DIR_STOCK=. python ../../scripts/tech_report.py "$tk" > /dev/null 2>> "stock_${tk}_err.txt" || echo "（技术分析出错）" >> "stock_${tk}_err.txt"
             [ -s "stock_${tk}_err.txt" ] && cat "stock_${tk}_err.txt" || rm -f "stock_${tk}_err.txt"
             echo "::endgroup::"
           done
