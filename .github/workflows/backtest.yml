@@ -60,6 +60,7 @@ jobs:
             RESULT_DIR_STOCK=. python ../../scripts/stock_report.py "$tk" > /dev/null 2> "stock_${tk}_err.txt" || echo "（运行出错）" >> "stock_${tk}_err.txt"
             RESULT_DIR_STOCK=. python ../../scripts/tech_report.py "$tk" > /dev/null 2>> "stock_${tk}_err.txt" || echo "（技术分析出错）" >> "stock_${tk}_err.txt"
             RESULT_DIR_STOCK=. python ../../scripts/volume_report.py "$tk" > /dev/null 2>> "stock_${tk}_err.txt" || echo "（成交量分析出错）" >> "stock_${tk}_err.txt"
+            RESULT_DIR_STOCK=. python ../../scripts/sentiment_report.py "$tk" > /dev/null 2>> "stock_${tk}_err.txt" || echo "（情绪分析出错）" >> "stock_${tk}_err.txt"
             [ -s "stock_${tk}_err.txt" ] && cat "stock_${tk}_err.txt" || rm -f "stock_${tk}_err.txt"
             echo "::endgroup::"
           done
