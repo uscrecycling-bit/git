@@ -45,9 +45,10 @@ COMPOSITES = {
     "GROWTH": ["营收增速1年", "营收增速3年"],
     "MOMENTUM": ["动量12-1", "52周高点"],
     "LOWRISK": ["低波动", "低beta", "低特质波动", "低MAX"],
+    "MONEYFLOW": ["净流入21日", "CMF20", "MFI14", "成交额异常", "非流动性"],
 }
 # 只做研究报告、不进模型的指标
-RESEARCH_ONLY = ["反转1月", "非流动性"]
+RESEARCH_ONLY = ["反转1月"]
 
 
 # ====================== 数据 ======================
@@ -73,7 +74,7 @@ def download_prices(tickers: list[str], start: str, end: str | None = None, chun
     """
     import yfinance as yf
 
-    keys = ["Open", "Close", "Adj Close", "Volume", "Dividends"]
+    keys = ["Open", "High", "Low", "Close", "Adj Close", "Volume", "Dividends"]
     parts = {k: [] for k in keys}
     for i in range(0, len(tickers), chunk):
         batch = tickers[i : i + chunk]
@@ -90,6 +91,8 @@ def download_prices(tickers: list[str], start: str, end: str | None = None, chun
     adj = out["Adj Close"] / out["Close"]
     return {
         "Open": out["Open"] * adj,
+        "High": out["High"] * adj,
+        "Low": out["Low"] * adj,
         "Close": out["Adj Close"],
         "RawClose": out["Close"],
         "Dividends": out.get("Dividends", pd.DataFrame(0.0, index=adj.index, columns=adj.columns)).fillna(0.0),
@@ -127,6 +130,39 @@ def price_factors(close: pd.DataFrame, market: pd.Series, volume: pd.DataFrame |
     if volume is not None and raw_close is not None:
         dollar = (raw_close * volume).where(lambda x: x > 0)
         out["非流动性"] = (ret.abs() / dollar).rolling(63, min_periods=40).mean() * 1e9  # Amihud
+    return out
+
+
+def money_flow_factors(close: pd.DataFrame, volume: pd.DataFrame, high: pd.DataFrame | None = None,
+                       low: pd.DataFrame | None = None, raw_close: pd.DataFrame | None = None) -> dict[str, pd.DataFrame]:
+    """资金流（6A 里的 MA）：成交量和价格结合，衡量资金是在流入还是流出。约定：数值越大 = 流入越多。
+
+    净流入21日  过去 21 天"上涨日成交量 − 下跌日成交量"占总成交量的比例（OBV 的标准化版本）
+    CMF20       蔡金资金流：收盘价在当天高低区间的位置 × 成交量，20 天累计后除以总成交量
+    MFI14       资金流量指数：典型价格上涨日的成交额占比，0~100
+    成交额异常   近 21 天日均成交额相对过去一年的对数比（放量为正）
+    非流动性     Amihud：|收益| ÷ 成交额，流动性越差数值越大（学术上有流动性溢价）
+    """
+    out = {}
+    vol = volume.reindex_like(close).astype(float)
+    ret = close.pct_change(fill_method=None)
+    signed = np.sign(ret) * vol
+    out["净流入21日"] = signed.rolling(21, min_periods=15).sum() / vol.rolling(21, min_periods=15).sum().replace(0, np.nan)
+    px_for_value = raw_close.reindex_like(close) if raw_close is not None else close
+    dollar = (px_for_value * vol).where(lambda x: x > 0)
+    out["成交额异常"] = np.log(dollar.rolling(21, min_periods=15).mean() / dollar.rolling(252, min_periods=126).mean())
+    out["非流动性"] = (ret.abs() / dollar).rolling(63, min_periods=40).mean() * 1e9
+    if high is not None and low is not None:
+        h, l = high.reindex_like(close), low.reindex_like(close)
+        rng = (h - l).where(lambda x: x > 0)
+        mfm = ((close - l) - (h - close)) / rng  # 收盘位置：+1 收在最高，−1 收在最低
+        out["CMF20"] = (mfm * vol).rolling(20, min_periods=15).sum() / vol.rolling(20, min_periods=15).sum().replace(0, np.nan)
+        tp = (h + l + close) / 3
+        flow = tp * vol
+        up = flow.where(tp > tp.shift(1), 0.0)
+        dn = flow.where(tp < tp.shift(1), 0.0)
+        pos, neg = up.rolling(14, min_periods=10).sum(), dn.rolling(14, min_periods=10).sum()
+        out["MFI14"] = 100 * pos / (pos + neg).replace(0, np.nan)
     return out
 
 
@@ -491,6 +527,9 @@ def run(px: dict[str, pd.DataFrame], market: pd.Series, sectors: pd.Series,
     rebal = rebal[rebal >= close.index[0] + pd.Timedelta(days=380)]  # 至少一年历史后才开始
 
     pf = price_factors(close, market, volume, raw_close, dividends)
+    high = px["High"][cols] if "High" in px else None
+    low = px["Low"][cols] if "Low" in px else None
+    pf.update(money_flow_factors(close, volume, high, low, raw_close))
     raw = {k: v.reindex(rebal) for k, v in pf.items()}
     if annual_by_ticker:
         raw.update(fundamental_factors(annual_by_ticker, close, rebal))

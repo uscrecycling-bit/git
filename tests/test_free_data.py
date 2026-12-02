@@ -31,7 +31,6 @@ def test_new_price_factors():
     assert ((hi > 0) & (hi <= 1 + 1e-12)).all().all()
     iv, vol = f["低特质波动"].iloc[-1], f["低波动"].iloc[-1]
     assert (iv >= vol - 1e-12).all()                   # 特质波动 ≤ 总波动（取负号后 ≥）
-    assert (f["非流动性"].dropna() > 0).all().all()
     assert "股息率" not in f                            # 没有分红数据时不生成
 
 
@@ -46,7 +45,7 @@ def test_model_runs_with_dividends():
     px["Dividends"] = div
     res = pm.run(px, market, sectors, None)
     assert "股息率" in res.raw and "VALUE" in res.composites
-    assert set(res.composites) == {"VALUE", "MOMENTUM", "LOWRISK"}
+    assert set(res.composites) == {"VALUE", "MOMENTUM", "LOWRISK", "MONEYFLOW"}
 
 
 SAMPLE = """This file was created using the 202510 Bloomberg database.
@@ -101,3 +100,36 @@ def test_monthly_regression_fixes_half_day_misalignment():
     assert daily.loc["Mkt-RF", "系数"] < 0.8          # 按日：明显低估
     assert monthly.loc["Mkt-RF", "系数"] == pytest.approx(1.0, abs=0.05)
     assert monthly.loc["R²", "系数"] > 0.95
+
+
+def test_money_flow_factors():
+    idx = pd.bdate_range("2020-01-01", periods=300)
+    # A：每天上涨、收在最高点 → 全是流入；B：每天下跌、收在最低点 → 全是流出
+    a = pd.Series(np.linspace(100, 130, 300), index=idx)
+    b = pd.Series(np.linspace(100, 70, 300), index=idx)
+    close = pd.DataFrame({"A": a, "B": b})
+    high = pd.DataFrame({"A": a, "B": b * 1.01})
+    low = pd.DataFrame({"A": a * 0.99, "B": b})
+    vol = pd.DataFrame({"A": 1e6, "B": 1e6}, index=idx)
+    vol.iloc[-21:, 0] = 3e6  # A 最近一个月放量
+    f = pm.money_flow_factors(close, vol, high, low, close)
+    last = {k: v.iloc[-1] for k, v in f.items()}
+    assert last["净流入21日"]["A"] == pytest.approx(1.0) and last["净流入21日"]["B"] == pytest.approx(-1.0)
+    assert last["CMF20"]["A"] == pytest.approx(1.0) and last["CMF20"]["B"] == pytest.approx(-1.0)
+    assert last["MFI14"]["A"] == pytest.approx(100) and last["MFI14"]["B"] == pytest.approx(0)
+    assert last["成交额异常"]["A"] > 0.5 > abs(last["成交额异常"]["B"])
+    assert (f["非流动性"].dropna() > 0).all().all()
+    # 没有高低价时，只算不需要它们的指标
+    g = pm.money_flow_factors(close, vol)
+    assert "CMF20" not in g and "MFI14" not in g and "净流入21日" in g
+
+
+def test_money_flow_no_lookahead():
+    px, market, *_ = synth(n_stocks=10, n_days=400, seed=2)
+    f1 = pm.money_flow_factors(px["Close"], px["Volume"], px["Close"] * 1.01, px["Close"] * 0.99)
+    c2, v2 = px["Close"].copy(), px["Volume"].copy()
+    c2.iloc[300:] *= 2
+    v2.iloc[300:] *= 5
+    f2 = pm.money_flow_factors(c2, v2, c2 * 1.01, c2 * 0.99)
+    for k in f1:
+        pd.testing.assert_frame_equal(f1[k].iloc[:300], f2[k].iloc[:300])

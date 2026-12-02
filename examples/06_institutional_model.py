@@ -39,7 +39,7 @@ print(f"股票池：{len(uni)} 只（S&P 500 当前成分股），{uni['sector']
 px = pm.download_prices(uni["yf"].tolist() + ["SPY"], START)
 spy_open = px["Open"].pop("SPY") if "SPY" in px["Open"] else None
 spy_close = px["Close"].pop("SPY")
-for k in ("Volume", "RawClose", "Dividends"):
+for k in ("Volume", "RawClose", "Dividends", "High", "Low"):
     if k in px:
         px[k] = px[k].drop(columns=["SPY"], errors="ignore")
 got = px["Close"].notna().any()
@@ -64,6 +64,7 @@ else:
 # ---------- 模型 ----------
 variants = {
     "五类等权": pm.ProConfig(),
+    "不含资金流(对照)": pm.ProConfig(composite_weights={k: 1.0 for k in pm.COMPOSITES if k != "MONEYFLOW"}),
     "前进式IC加权": pm.ProConfig(walk_forward=True),
     "等权+波动目标15%": pm.ProConfig(vol_target=0.15),
 }

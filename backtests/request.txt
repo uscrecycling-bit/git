@@ -12,3 +12,5 @@ EXAMPLES=06_institutional_model
 EXAMPLES=06_institutional_model
 第 7 次请求：修正 .gitignore 后重新导出
 EXAMPLES=06_institutional_model
+第 8 次请求：加入资金流（MA）因子，并对照不含资金流的版本
+EXAMPLES=06_institutional_model
