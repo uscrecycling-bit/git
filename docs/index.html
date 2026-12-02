@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Quant Lab 评分卡</title>
+<style>
+:root{--bg:#f7f7f5;--card:#fff;--ink:#1c1c1a;--mute:#6b6b66;--line:#e6e5e0;--up:#0f8a5f;--down:#c2412d;--bar:#d9d8d2;--acc:#2f5bd3}
+@media(prefers-color-scheme:dark){:root{--bg:#141413;--card:#1e1e1c;--ink:#ecebe6;--mute:#9b9a94;--line:#2e2e2b;--up:#3cc58f;--down:#ee7a63;--bar:#3a3a36;--acc:#7ea2ff}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 -apple-system,BlinkMacSystemFont,"PingFang SC","Noto Sans SC",sans-serif}
+header{padding:16px 16px 8px;max-width:980px;margin:auto}h1{font-size:20px;margin:0 0 4px}.meta{color:var(--mute);font-size:12px}
+.bar{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0 0}.bar button,.bar select{border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:999px;padding:5px 12px;font-size:13px}
+.bar button.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+main{max-width:980px;margin:auto;padding:8px 12px 40px;display:grid;gap:10px}
+.c{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 14px}
+.top{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}.tk{font-size:18px;font-weight:700}.px{font-variant-numeric:tabular-nums}
+.chg{font-weight:600;font-variant-numeric:tabular-nums}.up{color:var(--up)}.down{color:var(--down)}
+.grp{margin-left:auto;font-size:11px;color:var(--mute);border:1px solid var(--line);border-radius:999px;padding:1px 8px}
+.hold{font-size:11px;color:var(--acc);border:1px solid var(--acc);border-radius:999px;padding:1px 8px}
+.scores{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;margin:10px 0 6px}
+.s .l{font-size:11px;color:var(--mute)}.s .v{font-weight:700;font-variant-numeric:tabular-nums}
+.s .b{height:5px;background:var(--bar);border-radius:3px;overflow:hidden;margin-top:3px}.s .b i{display:block;height:100%;background:var(--acc)}
+.s.total .v{font-size:16px}
+.tags{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0}.tag{font-size:12px;border-radius:6px;padding:2px 8px;background:var(--bg);border:1px solid var(--line)}
+.lv{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:6px;font-size:12.5px}
+.lv div{background:var(--bg);border-radius:8px;padding:6px 8px}.lv b{font-variant-numeric:tabular-nums}.lv .src{color:var(--mute);font-size:11px;display:block;margin-top:2px}
+.first{font-size:12px;color:var(--mute);margin-top:6px}
+footer{max-width:980px;margin:auto;padding:0 16px 30px;color:var(--mute);font-size:12px}
+@media(max-width:520px){.scores{grid-template-columns:repeat(5,1fr);gap:5px}.s .l{font-size:10px}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Quant Lab 评分卡</h1>
+  <div class="meta" id="meta">加载中…</div>
+  <div class="bar" id="filters">
+    <button data-g="全部" class="on">全部</button><button data-g="七大">七大</button><button data-g="自选">自选</button><button data-g="指数">指数</button>
+    <select id="sort">
+      <option value="total">按模型总分</option><option value="chg1d">按今日涨跌</option><option value="fg">按恐惧贪婪</option>
+      <option value="dp_z">按暗池偏离</option><option value="from_high">按距高点</option>
+    </select>
+  </div>
+</header>
+<main id="list"></main>
+<footer id="notes"></footer>
+<script>
+let DATA=null,G="全部",SORT="total";
+const pct=x=>x==null?"—":(x>0?"+":"")+(x*100).toFixed(2)+"%";
+const cls=x=>x>0?"up":x<0?"down":"";
+const fgl=v=>v==null?"—":v<20?"极度恐惧":v<40?"恐惧":v<60?"中性":v<80?"贪婪":"极度贪婪";
+function score(l,v,total){return `<div class="s${total?" total":""}"><div class="l">${l}</div><div class="v">${v??"—"}</div><div class="b"><i style="width:${v??0}%"></i></div></div>`}
+function card(r){
+  const hold=r.weight>0?`<span class="hold">模型持仓 ${r.weight}%</span>`:"";
+  const dp=r.dp_dir?`暗池 ${r.dp_dir} ${r.dp_z>0?"+":""}${r.dp_z}`:"暗池 —";
+  const res=r.res?`<div>阻力 <b>${r.res}</b>（${pct(r.res/r.price-1)}）<br>10 天内碰到 ${r.p_res10}%<span class="src">${r.res_src}</span></div>`:"<div>阻力 —</div>";
+  const sup=r.sup?`<div>支撑 <b>${r.sup}</b>（${pct(r.sup/r.price-1)}）<br>10 天内碰到 ${r.p_sup10}%<span class="src">${r.sup_src}</span></div>`:"<div>支撑 —</div>";
+  const first=r.p_res_first!=null?`<div class="first">先到阻力 ${r.p_res_first}% · 先到支撑 ${100-r.p_res_first}%（随机游走基准）</div>`:"";
+  return `<div class="c"><div class="top"><span class="tk">${r.ticker}</span><span class="px">${r.price}</span><span class="chg ${cls(r.chg1d)}">${pct(r.chg1d)}</span>${hold}<span class="grp">${r.group}</span></div>
+  <div class="scores">${score("总分",r.total,1)}${score("价值",r.value)}${score("动量",r.momentum)}${score("低风险",r.lowrisk)}${score("资金流",r.moneyflow)}</div>
+  <div class="tags"><span class="tag">恐惧贪婪 ${r.fg??"—"} ${fgl(r.fg)}</span><span class="tag">${dp}</span><span class="tag">IV ${r.iv??"—"}%</span>
+  <span class="tag">1 月 <span class="${cls(r.chg1m)}">${pct(r.chg1m)}</span></span><span class="tag">年内 <span class="${cls(r.ytd)}">${pct(r.ytd)}</span></span><span class="tag">距高点 ${pct(r.from_high)}</span></div>
+  <div class="lv">${res}${sup}</div>${first}</div>`}
+function render(){
+  let rows=DATA.rows.filter(r=>G==="全部"||r.group===G);
+  rows=[...rows].sort((a,b)=>(b[SORT]??-1e9)-(a[SORT]??-1e9));
+  if(SORT==="from_high")rows.reverse();
+  document.getElementById("list").innerHTML=rows.map(card).join("")||"<div class='c'>没有数据</div>";
+}
+document.getElementById("filters").addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;G=b.dataset.g;document.querySelectorAll("#filters button").forEach(x=>x.classList.toggle("on",x===b));render()});
+document.getElementById("sort").addEventListener("change",e=>{SORT=e.target.value;render()});
+fetch("scorecard.json?"+Date.now()).then(r=>r.json()).then(d=>{DATA=d;
+  document.getElementById("meta").textContent=`更新于 ${d.updated}（美东）· 行情截至 ${d.data_date} · 模型调仓日 ${d.model_date} · 共 ${d.rows.length} 只`;
+  document.getElementById("notes").textContent=d.notes;render()}).catch(()=>document.getElementById("meta").textContent="数据加载失败");
+</script>
+</body>
+</html>

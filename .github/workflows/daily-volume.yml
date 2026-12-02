@@ -20,7 +20,7 @@ concurrency:
 jobs:
   monitor:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 
@@ -44,12 +44,16 @@ jobs:
       - name: 自建热度榜（社交热度 + 暗池代理 + 恐惧贪婪 + IV）
         run: python scripts/popular_stocks.py 25 || echo "热度榜出错"
 
+      - name: 评分卡（docs/scorecard.json，网页 docs/index.html）
+        run: python scripts/scorecard.py || echo "评分卡出错"
+
       - name: 提交日报
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898341+github-actions[bot]@users.noreply.github.com"
           git add reports/volume
           [ -d reports/popular ] && git add reports/popular
+          [ -f docs/scorecard.json ] && git add docs/scorecard.json
           [ -f shared/提醒.md ] && git add shared/提醒.md
           if git diff --cached --quiet; then
             echo "没有新的日报"
