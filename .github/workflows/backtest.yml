@@ -1,0 +1,56 @@
+# 在 GitHub 服务器上跑回测（它能联网下载行情），结果提交回 backtests/results/。
+# 触发方式：修改 backtests/request.txt 并推送，或在 Actions 页面点 "Run workflow"。
+# 想包含财报因子（FA）：在仓库 Settings → Secrets → Actions 新建 SEC_USER_AGENT，
+# 值写 "你的名字 你的邮箱"。
+name: 回测
+
+on:
+  push:
+    paths:
+      - "backtests/request.txt"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: backtest
+  cancel-in-progress: false
+
+jobs:
+  backtest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: 安装依赖
+        run: pip install -r requirements.txt
+
+      - name: 运行回测
+        env:
+          SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT }}
+          PYTHONUNBUFFERED: "1"
+        run: |
+          mkdir -p backtests/results
+          cd backtests/results
+          for ex in 01_rsi_backtest 02_multifactor 03_moon_event_study 05_six_a_model; do
+            echo "::group::$ex"
+            python ../../examples/$ex.py > $ex.txt 2>&1 || echo "（运行出错，退出码 $?）" >> $ex.txt
+            cat $ex.txt
+            echo "::endgroup::"
+          done
+          date -u +"%Y-%m-%d %H:%M UTC" > 运行时间.txt
+          cat *.txt > "$GITHUB_STEP_SUMMARY" || true
+
+      - name: 提交结果
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898341+github-actions[bot]@users.noreply.github.com"
+          git add backtests/results
+          git commit -m "回测结果 $(date -u +%Y-%m-%d)" || exit 0
+          for i in 1 2 3; do git pull --rebase && git push && break; sleep 5; done
