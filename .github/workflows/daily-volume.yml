@@ -41,11 +41,15 @@ jobs:
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
         run: python scripts/level_alerts.py || echo "价位提醒出错"
 
+      - name: 自建热度榜（社交热度 + 暗池代理 + 恐惧贪婪 + IV）
+        run: python scripts/popular_stocks.py 25 || echo "热度榜出错"
+
       - name: 提交日报
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898341+github-actions[bot]@users.noreply.github.com"
           git add reports/volume
+          [ -d reports/popular ] && git add reports/popular
           [ -f shared/提醒.md ] && git add shared/提醒.md
           if git diff --cached --quiet; then
             echo "没有新的日报"
