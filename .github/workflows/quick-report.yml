@@ -7,7 +7,7 @@ on:
       report:
         description: 报告类型
         type: choice
-        options: [hourly, levels, tech, volume, sentiment, stock, scorecard]
+        options: [hourly, levels, tech, weekly, mainforce, volume, sentiment, stock, scorecard]
         default: hourly
       tickers:
         description: 股票代码（空格分隔）
@@ -19,7 +19,7 @@ permissions:
 jobs:
   run:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -39,6 +39,7 @@ jobs:
           if [ "$REPORT" = scorecard ]; then python scripts/scorecard.py; exit 0; fi
           case "$REPORT" in
             hourly) s=hourly_report;; levels) s=levels_report;; tech) s=tech_report;;
+            weekly) s=weekly_report;; mainforce) s=main_force_report;;
             volume) s=volume_report;; sentiment) s=sentiment_report;; stock) s=stock_report;;
             *) echo "未知类型"; exit 1;;
           esac
