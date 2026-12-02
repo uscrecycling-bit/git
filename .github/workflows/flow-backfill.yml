@@ -1,0 +1,48 @@
+# 逐笔主力资金回补：七大科技股每天一行汇总，存 data/flow/。每次最多跑约 5.3 小时，未补完的下次接着补。
+name: 主力资金回补
+
+on:
+  workflow_dispatch:
+    inputs:
+      tickers:
+        description: 股票代码（空格分隔，留空 = 七大科技股）
+        default: ""
+      start:
+        description: 回补起始日（YYYY-MM-DD，留空 = 一年前）
+        default: ""
+
+permissions:
+  contents: write
+
+concurrency:
+  group: flow-backfill
+  cancel-in-progress: false
+
+jobs:
+  backfill:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -q pandas numpy requests matplotlib
+      - name: 回补
+        env:
+          APCA_API_KEY_ID: ${{ secrets.APCA_API_KEY_ID }}
+          APCA_API_SECRET_KEY: ${{ secrets.APCA_API_SECRET_KEY }}
+          FLOW_BUDGET_MIN: "320"
+          FLOW_START: ${{ inputs.start }}
+        run: |
+          [ -z "$FLOW_START" ] && unset FLOW_START
+          python scripts/flow_backfill.py ${{ inputs.tickers }}
+      - name: 提交
+        if: always()
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898341+github-actions[bot]@users.noreply.github.com"
+          git add data/flow
+          git diff --cached --quiet && exit 0
+          git commit -m "主力资金回补 $(date -u +%Y-%m-%d)"
+          for i in 1 2 3 4 5; do git pull --rebase -X theirs && git push && break; git rebase --abort 2>/dev/null; sleep $((i*5)); done
