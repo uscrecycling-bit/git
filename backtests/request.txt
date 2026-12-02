@@ -38,3 +38,6 @@ STOCKS=
 第 16 次请求：主力资金信号检验（S&P 500，2016 至今）+ NVDA 机构阻力位/支撑位
 EXAMPLES=08_flow_signals
 STOCKS=NVDA
+第 17 次请求：特斯拉完整分析（含阻力位）
+EXAMPLES=none
+STOCKS=TSLA
