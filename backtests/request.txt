@@ -4,3 +4,5 @@
 第 3 次请求：2026-12-01，机构式模型（S&P 500），不含财报因子
 # 下一行指定只跑哪些示例（空格分隔）；删掉这一行就全部跑
 EXAMPLES=06_institutional_model
+第 4 次请求：2026-12-01，加入股息率、52周高点、特质波动、MAX、Fama-French 归因
+EXAMPLES=06_institutional_model

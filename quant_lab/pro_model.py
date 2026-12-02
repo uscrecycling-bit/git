@@ -40,12 +40,14 @@ import pandas as pd
 UNIVERSE_URL = "https://raw.githubusercontent.com/datasets/s-and-p-500-companies/main/data/constituents.csv"
 
 COMPOSITES = {
-    "VALUE": ["E/P", "B/P", "S/P"],
+    "VALUE": ["E/P", "B/P", "S/P", "股息率"],
     "QUALITY": ["GP/A", "ROE", "GM稳定"],
     "GROWTH": ["营收增速1年", "营收增速3年"],
-    "MOMENTUM": ["动量12-1"],
-    "LOWRISK": ["低波动", "低beta"],
+    "MOMENTUM": ["动量12-1", "52周高点"],
+    "LOWRISK": ["低波动", "低beta", "低特质波动", "低MAX"],
 }
+# 只做研究报告、不进模型的指标
+RESEARCH_ONLY = ["反转1月", "非流动性"]
 
 
 # ====================== 数据 ======================
@@ -63,25 +65,43 @@ def load_universe(url: str = UNIVERSE_URL) -> pd.DataFrame:
 
 
 def download_prices(tickers: list[str], start: str, end: str | None = None, chunk: int = 100) -> dict[str, pd.DataFrame]:
-    """批量下载复权日线，返回 {"Open": 宽表, "Close": 宽表, "Volume": 宽表}。"""
+    """批量下载日线，返回宽表：
+    Open / Close   复权价（含分红和拆股调整），用来算收益
+    RawClose       原始收盘价，用来算股息率和最低股价过滤
+    Dividends      每股分红（除息日记录），按历史时点可用
+    Volume         成交量
+    """
     import yfinance as yf
 
-    parts = {"Open": [], "Close": [], "Volume": []}
+    keys = ["Open", "Close", "Adj Close", "Volume", "Dividends"]
+    parts = {k: [] for k in keys}
     for i in range(0, len(tickers), chunk):
         batch = tickers[i : i + chunk]
-        raw = yf.download(batch, start=start, end=end, auto_adjust=True, progress=False,
-                          group_by="column", threads=True)
-        for k in parts:
+        raw = yf.download(batch, start=start, end=end, auto_adjust=False, actions=True,
+                          progress=False, group_by="column", threads=True)
+        for k in keys:
+            if k not in raw.columns.get_level_values(0):
+                continue
             block = raw[k]
             if isinstance(block, pd.Series):
                 block = block.to_frame(batch[0])
             parts[k].append(block)
-    return {k: pd.concat(v, axis=1).sort_index() for k, v in parts.items()}
+    out = {k: pd.concat(v, axis=1).sort_index() for k, v in parts.items() if v}
+    adj = out["Adj Close"] / out["Close"]
+    return {
+        "Open": out["Open"] * adj,
+        "Close": out["Adj Close"],
+        "RawClose": out["Close"],
+        "Dividends": out.get("Dividends", pd.DataFrame(0.0, index=adj.index, columns=adj.columns)).fillna(0.0),
+        "Volume": out["Volume"],
+    }
 
 
 # ====================== 因子 ======================
 
-def price_factors(close: pd.DataFrame, market: pd.Series) -> dict[str, pd.DataFrame]:
+def price_factors(close: pd.DataFrame, market: pd.Series, volume: pd.DataFrame | None = None,
+                  raw_close: pd.DataFrame | None = None, dividends: pd.DataFrame | None = None) -> dict[str, pd.DataFrame]:
+    """只用价格、成交量和分红就能算的因子，全部按历史时点可得。"""
     ret = close.pct_change(fill_method=None)
     mret = market.reindex(close.index).pct_change(fill_method=None)
     w = 252
@@ -89,12 +109,25 @@ def price_factors(close: pd.DataFrame, market: pd.Series) -> dict[str, pd.DataFr
     mean_m = mret.rolling(w, min_periods=126).mean()
     cov = ret.mul(mret, axis=0).rolling(w, min_periods=126).mean() - mean_x.mul(mean_m, axis=0)
     var_m = mret.rolling(w, min_periods=126).var(ddof=0)
-    return {
+    var_x = ret.rolling(w, min_periods=126).var(ddof=0)
+    beta = cov.div(var_m, axis=0)
+    idio_var = (var_x - beta.pow(2).mul(var_m, axis=0)).clip(lower=0)
+    out = {
         "动量12-1": close.shift(21) / close.shift(252) - 1,
+        "52周高点": close / close.rolling(w, min_periods=126).max(),  # 越接近一年高点越强
         "低波动": -ret.rolling(w, min_periods=126).std(),
-        "低beta": -cov.div(var_m, axis=0),
-        "反转1月": -(close / close.shift(21) - 1),  # 只做研究报告，默认不进模型
+        "低beta": -beta,
+        "低特质波动": -np.sqrt(idio_var),                            # 扣掉市场部分后的波动
+        "低MAX": -ret.rolling(21, min_periods=15).max(),              # 上个月最大单日涨幅（彩票型股票）
+        "反转1月": -(close / close.shift(21) - 1),
     }
+    if raw_close is not None and dividends is not None:
+        ttm = dividends.reindex_like(raw_close).fillna(0.0).rolling(w, min_periods=1).sum()
+        out["股息率"] = ttm / raw_close.where(raw_close > 0)       # 过去 12 个月分红 / 当前股价
+    if volume is not None and raw_close is not None:
+        dollar = (raw_close * volume).where(lambda x: x > 0)
+        out["非流动性"] = (ret.abs() / dollar).rolling(63, min_periods=40).mean() * 1e9  # Amihud
+    return out
 
 
 def fundamental_factors(
@@ -448,17 +481,19 @@ def run(px: dict[str, pd.DataFrame], market: pd.Series, sectors: pd.Series,
     close, open_px, volume = px["Close"], px["Open"], px["Volume"]
     cols = [c for c in close.columns if c in sectors.index]
     close, open_px, volume = close[cols], open_px[cols], volume[cols]
+    raw_close = px["RawClose"][cols] if "RawClose" in px else None
+    dividends = px["Dividends"].reindex(columns=cols) if "Dividends" in px else None
     sectors = sectors.reindex(cols)
 
     last_day = close.index.to_series().groupby(close.index.to_period("M")).max()
     rebal = pd.DatetimeIndex(last_day.values)
     rebal = rebal[rebal >= close.index[0] + pd.Timedelta(days=380)]  # 至少一年历史后才开始
 
-    pf = price_factors(close, market)
+    pf = price_factors(close, market, volume, raw_close, dividends)
     raw = {k: v.reindex(rebal) for k, v in pf.items()}
     if annual_by_ticker:
         raw.update(fundamental_factors(annual_by_ticker, close, rebal))
-    elig = eligible_mask(close, volume, rebal, cfg)
+    elig = eligible_mask(raw_close if raw_close is not None else close, volume, rebal, cfg)
     raw = {k: v.where(elig) for k, v in raw.items()}
 
     fwd = period_returns(open_px, rebal)
@@ -473,7 +508,7 @@ def run(px: dict[str, pd.DataFrame], market: pd.Series, sectors: pd.Series,
 
     vol = (-pf["低波动"]).reindex(rebal)
     targets = target_weights(alpha, elig, vol, sectors, cfg)
-    costs = cost_bps_table(close, volume, rebal)
+    costs = cost_bps_table(raw_close if raw_close is not None else close, volume, rebal)
     rets, turnover, scale = simulate(open_px, targets, costs, cfg.vol_target)
     return ProResult(raw, comps, alpha, elig, targets, rets, turnover, scale, fwd, rebal, weights)
 

@@ -22,7 +22,7 @@ from pathlib import Path
 import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from quant_lab import pro_model as pm, sec_edgar  # noqa: E402
+from quant_lab import fama_french, pro_model as pm, sec_edgar  # noqa: E402
 
 pd.set_option("display.float_format", lambda x: f"{x:,.4f}")
 pd.set_option("display.width", 160)
@@ -38,7 +38,9 @@ print(f"股票池：{len(uni)} 只（S&P 500 当前成分股），{uni['sector']
 px = pm.download_prices(uni["yf"].tolist() + ["SPY"], START)
 spy_open = px["Open"].pop("SPY") if "SPY" in px["Open"] else None
 spy_close = px["Close"].pop("SPY")
-px["Volume"] = px["Volume"].drop(columns=["SPY"], errors="ignore")
+for k in ("Volume", "RawClose", "Dividends"):
+    if k in px:
+        px[k] = px[k].drop(columns=["SPY"], errors="ignore")
 got = px["Close"].notna().any()
 print(f"拿到价格：{int(got.sum())} 只，{px['Close'].index[0].date()} ~ {px['Close'].index[-1].date()}"
       f"（用时 {time.time() - t0:.0f} 秒）")
@@ -101,6 +103,20 @@ wf = pd.DataFrame(results["前进式IC加权"].weights_used)
 if isinstance(wf, pd.DataFrame) and not wf.empty:
     print("\n前进式 IC 加权：各类因子权重（每年年底）")
     print(wf.resample("YE").last())
+
+# ---------- 4b. Fama-French 归因 ----------
+try:
+    ffac = fama_french.load_all()
+    print("\n" + "=" * 20 + f" 4b. Fama-French 五因子 + 动量归因（日度，至 {ffac.index[-1].date()}）" + "=" * 20)
+    print("alpha = 扣掉市场、规模、价值、盈利、投资、动量这些常见风格后，剩下的超额收益")
+    reg = {k: fama_french.regress(v.dropna(), ffac)["系数"] for k, v in series.items() if k != "SPY"}
+    tvals = {k: fama_french.regress(v.dropna(), ffac)["t值"] for k, v in series.items() if k != "SPY"}
+    print("系数：")
+    print(pd.DataFrame(reg))
+    print("t 值（|t| > 2 才算显著）：")
+    print(pd.DataFrame(tvals).drop(index=["R²", "天数"], errors="ignore"))
+except Exception as e:
+    print(f"\nFama-French 数据获取失败，跳过归因: {e}")
 
 # ---------- 5. 最新持仓 ----------
 d = base.targets.index[-1]
