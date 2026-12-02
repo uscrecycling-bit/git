@@ -62,3 +62,6 @@ STOCKS=
 第 24 次请求：自己的 ML 模型 v1（LightGBM 前进式训练）
 EXAMPLES=14_ml_model
 STOCKS=
+第 25 次请求：ML v2（免费数据：行业动量、市场状态、FINRA 卖空；2005 起）
+EXAMPLES=15_ml_v2
+STOCKS=
