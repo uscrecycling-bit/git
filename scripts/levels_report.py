@@ -43,8 +43,14 @@ def big_prints_section(ticker: str) -> list[str]:
     if not ad.has_keys():
         return ["", "八、逐笔大单 / 场外大宗：未接入 Alpaca（设置 APCA_API_KEY_ID / APCA_API_SECRET_KEY 后自动启用）"]
     try:
-        day = ad.daily(ticker, (pd.Timestamp.today() - pd.Timedelta(days=10)).strftime("%Y-%m-%d")).index[-1]
-        t = ad.classify(ad.trades(ticker, day + pd.Timedelta(hours=9, minutes=30), day + pd.Timedelta(hours=16)))
+        dd = ad.daily(ticker, (pd.Timestamp.today() - pd.Timedelta(days=10)).strftime("%Y-%m-%d"))
+        day = dd.index[-1]
+        raw = ad.trades(ticker, day + pd.Timedelta(hours=9, minutes=30), day + pd.Timedelta(hours=16))
+        t = ad.classify(raw)
+        bar_dollars = float(dd["Volume"].iloc[-1] * dd["VWAP"].iloc[-1])
+        raw_dollars = float((raw["price"] * raw["size"]).sum())
+        from collections import Counter
+        cc = Counter(c for cs in raw["conditions"] for c in cs).most_common(8)
         f = ad.flow_summary(t)
         out = ["", f"八、逐笔大单 / 场外大宗（{day.date()}，Alpaca 全市场逐笔）",
                f"  成交额 {f['成交额']/1e9:.2f} 十亿美元；主动净流入 {f['主动净流入']/1e6:+.0f} 百万；"
@@ -53,6 +59,7 @@ def big_prints_section(ticker: str) -> list[str]:
                "  大额成交（≥100 万美元）集中价位："]
         for _, r in ad.big_print_levels(t).iterrows():
             out.append(f"    {r['price']:.2f}  {r['dollars']/1e6:6.0f} 百万  {int(r['count'])} 笔  场外占 {r['off_share']:.0%}")
+        out.append(f"  核对：日线成交额 {bar_dollars/1e9:.2f} 十亿；原始逐笔 {len(raw)} 笔 {raw_dollars/1e9:.2f} 十亿；过滤后 {len(t)} 笔；常见条件码 {cc}")
         out.append("  说明：主动买卖用 tick rule 判断；场外成交方向不可靠，只计金额不计净流入。这些信号还没回测，属于观察。")
         return out
     except Exception as e:  # noqa: BLE001
