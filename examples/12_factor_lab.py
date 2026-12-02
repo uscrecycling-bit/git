@@ -62,6 +62,7 @@ def main():
     factors.update(pm.price_factors(close, spy, vol, raw_close, px.get("Dividends")))
     factors.update(pm.money_flow_factors(close, vol, high, low, raw_close))
     factors.update(cf.ta_factors(close))
+    factors.update(cf.ta_factors2(close, open_px, spy))
     factors.update(cf.ma_factors(close, vol))
     factors.update(cf.sa_factors(sr.reindex(columns=cols), close.index))
 
@@ -102,6 +103,7 @@ def main():
         out = orig_mf(close_, volume_, high_, low_, raw_close_)
         extra = {}
         extra.update(cf.ta_factors(close_))
+        extra.update(cf.ta_factors2(close_, open_px.reindex(index=close_.index, columns=close_.columns), spy))
         extra.update(cf.ma_factors(close_, volume_))
         base = pm.price_factors(close_, spy, volume_, raw_close_, None)
         allf = {**base, **out, **extra}

@@ -71,3 +71,6 @@ STOCKS=
 第 27 次请求：ML v2 重跑（join 改为 reindex）
 EXAMPLES=15_ml_v2
 STOCKS=
+第 28 次请求：因子实验室加入 TA 第二批（残差动量、动量质量、趋势R²、MAX、特质波动、隔夜/日内动量）
+EXAMPLES=12_factor_lab
+STOCKS=
