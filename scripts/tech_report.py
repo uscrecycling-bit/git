@@ -136,7 +136,7 @@ def report(ticker: str, d: pd.DataFrame) -> str:
     return "\n".join(out)
 
 
-def chart(ticker: str, d: pd.DataFrame, path: Path):
+def chart(ticker: str, d: pd.DataFrame, path: Path, window: int = 250):
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
@@ -147,20 +147,32 @@ def chart(ticker: str, d: pd.DataFrame, path: Path):
             plt.rcParams["font.family"] = f
             break
     plt.rcParams["axes.unicode_minus"] = False
-    x = d.iloc[-250:]
+    import matplotlib.dates as mdates
+
+    x = d.iloc[-window:]
     fig, ax = plt.subplots(4, 1, figsize=(11, 10), sharex=True, gridspec_kw={"height_ratios": [3.2, 1, 1, 1]})
     a = ax[0]
     a.plot(x.index, x["Close"], color="#1f2937", lw=1.4, label="收盘价")
     for n, col in ((20, "#2563eb"), (50, "#f59e0b"), (200, "#dc2626")):
         a.plot(x.index, x[f"SMA{n}"], color=col, lw=1, label=f"{n} 日均线")
     a.fill_between(x.index, x["BB_low"], x["BB_up"], color="#93c5fd", alpha=0.18, label="布林带")
-    a.set_title(f"{ticker} 技术图（近一年，截至 {d.index[-1].date()}）")
+    span = "近一年" if window >= 200 else f"近 {window} 个交易日"
+    a.set_title(f"{ticker} 技术图（{span}，截至 {d.index[-1].date()}）")
+    # 标出关键日期：区间最高、最低、最新
+    hi_i, lo_i = x["Close"].idxmax(), x["Close"].idxmin()
+    for t, dy in ((hi_i, 12), (lo_i, -18), (x.index[-1], 12)):
+        a.annotate(f"{t:%m-%d}\n{x.loc[t, 'Close']:.0f}", (t, x.loc[t, "Close"]), textcoords="offset points",
+                   xytext=(0, dy), ha="center", fontsize=8, fontweight="bold",
+                   arrowprops=dict(arrowstyle="-", color="#6b7280", lw=0.6))
     a.legend(loc="upper left", fontsize=8, ncol=5)
     a.grid(alpha=0.25)
     colors = np.where(x["Close"].diff() >= 0, "#16a34a", "#dc2626")
     ax[1].bar(x.index, x["Volume"] / 1e6, color=colors, width=1.0)
     ax[1].plot(x.index, x["VOL20"] / 1e6, color="#111827", lw=0.8)
     ax[1].set_ylabel("成交量(百万)")
+    for t in x["Volume"].nlargest(3 if window >= 200 else 4).index:  # 放量最大的几天标日期
+        ax[1].annotate(f"{t:%m-%d}", (t, x.loc[t, "Volume"] / 1e6), textcoords="offset points", xytext=(0, 2),
+                       ha="center", fontsize=7, color="#b91c1c" if x["Close"].diff().loc[t] < 0 else "#15803d")
     ax[2].plot(x.index, x["RSI14"], color="#7c3aed", lw=1)
     for lvl in (30, 70):
         ax[2].axhline(lvl, color="#9ca3af", ls="--", lw=0.8)
@@ -173,6 +185,15 @@ def chart(ticker: str, d: pd.DataFrame, path: Path):
     ax[3].set_ylabel("MACD")
     for a_ in ax[1:]:
         a_.grid(alpha=0.25)
+    if window >= 200:
+        ax[3].xaxis.set_major_locator(mdates.MonthLocator())
+        ax[3].xaxis.set_major_formatter(mdates.DateFormatter("%y-%m"))
+    else:
+        ax[3].xaxis.set_major_locator(mdates.WeekdayLocator(byweekday=mdates.MO))
+        ax[3].xaxis.set_major_formatter(mdates.DateFormatter("%m-%d"))
+        for a_ in ax:
+            a_.grid(alpha=0.35, axis="x")
+    plt.setp(ax[3].get_xticklabels(), rotation=45, ha="right")
     fig.tight_layout()
     fig.savefig(path, dpi=110)
 
@@ -187,6 +208,7 @@ def main(ticker: str):
     (dest / f"tech_{ticker}.txt").write_text(text, encoding="utf-8")
     try:
         chart(ticker, d, dest / f"tech_{ticker}.png")
+        chart(ticker, d, dest / f"tech_{ticker}_60d.png", window=60)
     except Exception as e:  # 图画不出来不影响文字报告
         print(f"画图失败：{e}")
 
