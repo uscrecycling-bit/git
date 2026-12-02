@@ -37,7 +37,27 @@ python examples/02_multifactor.py      # 20 只 ETF 多因子选股，样本内/
 | `quant_lab/tmg.py` | TMG 模型：主题 + 护城河 + 成长，按申报日对齐；和技术面合成"6A 总分" |
 | `quant_lab/six_a.py` | 完整 6A 模型：四个选股因子 + 两个择时因子，滚动 IC 加权 |
 | `quant_lab/volume_monitor.py` | 每日成交量监控（GitHub Actions 自动运行） |
-| `tests/` | 32 个单元测试，包括"未来函数"检测，不需要联网 |
+| `quant_lab/pro_model.py` | 机构式多因子模型：S&P 500、行业中性、风险约束、成本模型 |
+| `tests/` | 42 个单元测试，包括"未来函数"检测，不需要联网 |
+
+## 机构式模型（示例 6，`quant_lab/pro_model.py`）
+
+```bash
+export SEC_USER_AGENT="你的名字 你的邮箱"   # 可选，不设置只用价格类因子
+python examples/06_institutional_model.py
+```
+
+| 层 | 内容 |
+|---|---|
+| 股票池 | S&P 500 当前成分股（来源 datasets/s-and-p-500-companies，CC-BY-SA 4.0），剔除股价 < $5 和成交额最低 10% |
+| Alpha | 价值（E/P、B/P、S/P）、质量（GP/A、ROE、毛利率稳定）、成长（营收增速）、动量（12-1）、低风险（低波动、低 beta） |
+| 标准化 | 去极值 1%/99% → 行业内 z 值 → 类内平均 → 再行业中性；五类等权或前进式 IC 加权 |
+| 组合 | 每行业选前 20%，持有的在前 30% 就保留；行业权重 = 可投资池占比；行业内逆波动加权；单只 ≤ 3% |
+| 成本 | 按成交额分档：5 / 8 / 15 个基点 |
+| 模拟 | 月末出信号，次日开盘成交；月内权重随价格漂移 |
+| 评估 | 月度 IC 与 t 值、行业内五分位多空、信息比率、跟踪误差、beta、分年度、换手 |
+
+真实数据结果见 [backtests/结论.md](backtests/结论.md)。
 
 ## 完整 6A 模型（示例 5，`quant_lab/six_a.py`）
 
