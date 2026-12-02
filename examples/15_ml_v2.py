@@ -111,7 +111,10 @@ def main():
     y = fwd.where(elig).rank(axis=1, pct=True).stack(future_stack=True).rename("y")
     X = X[~X.index.duplicated()]
     y = y[~y.index.duplicated()]
-    data = X.join(y, how="left")
+    X.index = X.index.set_names(["date", "ticker"])
+    y.index = y.index.set_names(["date", "ticker"])
+    data = X.copy()
+    data["y"] = y.reindex(X.index).to_numpy()
     data = data[data[list(Zb)].notna().sum(axis=1) >= len(Zb) // 2]
     dates = data.index.get_level_values(0)
     feat_sets = {"v1（原特征）": list(Zb), "v2（+行业/市场状态/卖空）": list(Zb) + list(Zn) + list(M.columns)}

@@ -68,3 +68,6 @@ STOCKS=
 第 26 次请求：ML v2 重跑（修复重复索引）
 EXAMPLES=15_ml_v2
 STOCKS=
+第 27 次请求：ML v2 重跑（join 改为 reindex）
+EXAMPLES=15_ml_v2
+STOCKS=
