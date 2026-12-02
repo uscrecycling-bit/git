@@ -17,3 +17,6 @@ EXAMPLES=06_institutional_model
 第 9 次请求：特斯拉个股体检
 EXAMPLES=none
 STOCKS=TSLA
+第 10 次请求：英伟达个股体检
+EXAMPLES=none
+STOCKS=NVDA
