@@ -218,7 +218,7 @@ def chart(ticker, info, path):
     import matplotlib.pyplot as plt
     from matplotlib import font_manager
 
-    for f in ("Noto Sans CJK SC", "Noto Sans CJK JP", "WenQuanYi Zen Hei"):
+    for f in ("Noto Sans CJK SC", "Noto Sans CJK JP", "WenQuanYi Micro Hei", "WenQuanYi Zen Hei"):
         if any(f in x.name for x in font_manager.fontManager.ttflist):
             plt.rcParams["font.family"] = f
             break
