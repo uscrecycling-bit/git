@@ -29,7 +29,7 @@ jobs:
           python-version: "3.12"
 
       - name: 安装依赖
-        run: pip install pandas numpy yfinance
+        run: pip install pandas numpy yfinance requests matplotlib && sudo apt-get install -y -qq fonts-wqy-microhei > /dev/null
 
       - name: 运行监控
         env:
@@ -51,6 +51,14 @@ jobs:
       - name: 评分卡（docs/scorecard.json，网页 docs/index.html）
         run: python scripts/scorecard.py || echo "评分卡出错"
 
+      - name: 主力资金跟踪（Alpaca 逐笔，最近 5 个交易日）
+        env:
+          APCA_API_KEY_ID: ${{ secrets.APCA_API_KEY_ID }}
+          APCA_API_SECRET_KEY: ${{ secrets.APCA_API_SECRET_KEY }}
+          RESULT_DIR_STOCK: backtests/results
+        run: |
+          for tk in TSLA; do python scripts/main_force_report.py $tk 5 > /dev/null || echo "$tk 主力资金出错"; done
+
       - name: 提交日报
         run: |
           git config user.name "github-actions[bot]"
@@ -59,6 +67,7 @@ jobs:
           [ -d reports/popular ] && git add reports/popular
           [ -f docs/scorecard.json ] && git add docs/scorecard.json
           [ -f shared/提醒.md ] && git add shared/提醒.md
+          git add backtests/results/mainforce_* 2>/dev/null || true
           if git diff --cached --quiet; then
             echo "没有新的日报"
           else
