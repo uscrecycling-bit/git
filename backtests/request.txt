@@ -53,3 +53,6 @@ STOCKS=
 第 21 次请求：VCP 突破检验
 EXAMPLES=13_vcp_test
 STOCKS=
+第 22 次请求：VCP 突破检验（修复后重跑）
+EXAMPLES=13_vcp_test
+STOCKS=
