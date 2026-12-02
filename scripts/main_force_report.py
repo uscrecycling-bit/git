@@ -124,32 +124,75 @@ def main(ticker: str, days: int = 15):
     dest.mkdir(parents=True, exist_ok=True)
     (dest / f"mainforce_{ticker}.txt").write_text(text, encoding="utf-8")
 
+    D.to_csv(dest / f"mainforce_{ticker}_daily.csv", encoding="utf-8-sig")  # 只含逐日汇总，不含原始逐笔
     try:
-        import matplotlib
-
-        matplotlib.use("Agg")
-        import matplotlib.pyplot as plt
-
-        plt.rcParams["font.sans-serif"] = ["WenQuanYi Micro Hei", "DejaVu Sans"]
-        plt.rcParams["axes.unicode_minus"] = False
-        fig, (a1, a2) = plt.subplots(1, 2, figsize=(12, 7), sharey=True)
-        y = act.index + step / 2
-        a1.barh(y, act["大单净买"] / 1e6, height=step * 0.85, color=np.where(act["大单净买"] >= 0, "#2a9d8f", "#e76f51"))
-        a1.set_title("大单净买入（百万美元）")
-        a1.axvline(0, color="#555", lw=0.8)
-        a2.barh(y, act["场外大宗"] / 1e6, height=step * 0.85, color="#8d99ae")
-        a2.set_title("场外大宗成交额（百万美元）")
-        for a in (a1, a2):
-            a.axhline(spot, color="#264653", ls="--", lw=1)
-            a.axhline(buy_cost, color="#e9c46a", ls=":", lw=1.5)
-        a1.text(a1.get_xlim()[0], spot, f" 现价 {spot:.1f}", va="bottom", fontsize=9)
-        a1.text(a1.get_xlim()[0], buy_cost, f" 大单买入均价 {buy_cost:.1f}", va="top", fontsize=9, color="#b08900")
-        a1.set_ylabel("价格")
-        fig.suptitle(f"{ticker} 主力资金价区分布（最近 {len(D)} 个交易日，Alpaca 全市场逐笔）")
-        fig.tight_layout()
-        fig.savefig(dest / f"mainforce_{ticker}.png", dpi=110)
+        chart_daily(ticker, D, dest / f"mainforce_{ticker}.png")
+        chart_levels(ticker, act, step, spot, buy_cost, len(D), dest / f"mainforce_levels_{ticker}.png")
     except Exception as e:  # noqa: BLE001
         print(f"画图失败：{e}")
+
+
+def _plt():
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    plt.rcParams["font.sans-serif"] = ["WenQuanYi Micro Hei", "WenQuanYi Zen Hei", "Noto Sans CJK SC", "DejaVu Sans"]
+    plt.rcParams["axes.unicode_minus"] = False
+    return plt
+
+
+def chart_daily(ticker, D, path):
+    """主图：上=股价；下=每天大单买入（向上绿柱）和卖出（向下红柱），黑点=净额。"""
+    plt = _plt()
+    x = [str(i)[5:] for i in D.index]
+    buy, sell = D["大单买额"] / 1e6, -D["大单卖额"] / 1e6
+    net = D["大单净买"] / 1e6
+    fig, (a, b) = plt.subplots(2, 1, figsize=(9, 8.5), sharex=True, gridspec_kw={"height_ratios": [1, 1.2]})
+    a.plot(x, D["收盘"], marker="o", color="#264653", lw=2)
+    for i in (0, int(np.argmin(D["收盘"].values)), int(np.argmax(D["收盘"].values)), len(x) - 1):
+        a.annotate(f"{D['收盘'].iloc[i]:.0f}", (x[i], D["收盘"].iloc[i]), textcoords="offset points", xytext=(0, 9), ha="center", fontsize=10, fontweight="bold")
+    a.set_title("① 股价（收盘）", fontsize=13, loc="left")
+    a.grid(alpha=.3)
+    b.bar(x, buy, color="#2a9d8f", label="大单买入（向上）")
+    b.bar(x, sell, color="#e76f51", label="大单卖出（向下）")
+    b.axhline(0, color="#333", lw=1)
+    b.scatter(x, net, color="black", zorder=3, s=30, label="净额 = 买入 − 卖出")
+    for i, v in enumerate(net):
+        b.annotate(f"{v:+.0f}", (x[i], v), textcoords="offset points", xytext=(0, 7 if v >= 0 else -13), ha="center", fontsize=8)
+    b.set_title("② 每天大单（≥20 万美元）买入和卖出，单位：百万美元", fontsize=12, loc="left")
+    b.legend(loc="lower left", fontsize=9)
+    b.grid(alpha=.3, axis="y")
+    plt.setp(b.get_xticklabels(), rotation=45)
+    fig.suptitle(f"{ticker} 主力资金：买入在上、卖出在下（{x[0]}–{x[-1]}，{len(x)} 天累计净额 {net.sum():+.0f}）", fontsize=14, fontweight="bold")
+    fig.tight_layout()
+    fig.savefig(path, dpi=120)
+    plt.close(fig)
+
+
+def chart_levels(ticker, act, step, spot, buy_cost, ndays, path):
+    """价区图：横轴价格，大单净买向上、净卖向下；灰柱 = 场外大宗。"""
+    plt = _plt()
+    fig, (a, b) = plt.subplots(2, 1, figsize=(10, 7), sharex=True)
+    xs = act.index + step / 2
+    v = act["大单净买"] / 1e6
+    a.bar(xs, v, width=step * 0.85, color=np.where(v >= 0, "#2a9d8f", "#e76f51"))
+    a.axhline(0, color="#333", lw=1)
+    a.set_title("① 各价位大单净买入（向上=买多，向下=卖多，百万美元）", fontsize=12, loc="left")
+    b.bar(xs, act["场外大宗"] / 1e6, width=step * 0.85, color="#8d99ae")
+    b.set_title("② 各价位场外大宗成交额（大户换手，看不出方向）", fontsize=12, loc="left")
+    for ax in (a, b):
+        ax.axvline(spot, color="#264653", ls="--", lw=1.2)
+        ax.axvline(buy_cost, color="#b08900", ls=":", lw=1.5)
+        ax.grid(alpha=.3, axis="y")
+    a.text(spot, a.get_ylim()[1] * 0.9, f" 现价 {spot:.0f}", fontsize=9)
+    a.text(buy_cost, a.get_ylim()[1] * 0.75, f" 大单买入均价 {buy_cost:.0f}", fontsize=9, color="#b08900")
+    b.set_xlabel("价格")
+    fig.suptitle(f"{ticker} 主力资金价位分布（最近 {ndays} 个交易日）", fontsize=14, fontweight="bold")
+    fig.tight_layout()
+    fig.savefig(path, dpi=110)
+    plt.close(fig)
 
 
 if __name__ == "__main__":
