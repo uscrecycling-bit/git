@@ -80,3 +80,6 @@ STOCKS=
 第 30 次请求：诚实评估（历史成分股去幸存者偏差、残差目标、多空组合、t≥3）
 EXAMPLES=18_honest_eval
 STOCKS=
+第 31 次请求：财报因子检验（SEC 点时数据：SUE、盈利能力、应计质量、资产增长、盈利收益率）
+EXAMPLES=19_fundamental_factors
+STOCKS=
