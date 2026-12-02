@@ -36,11 +36,16 @@ jobs:
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
         run: python scripts/daily_volume.py
 
+      - name: 价位提醒（读 shared/监测价位.csv）
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+        run: python scripts/level_alerts.py || echo "价位提醒出错"
+
       - name: 提交日报
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898341+github-actions[bot]@users.noreply.github.com"
-          git add reports/volume
+          git add reports/volume shared/提醒.md
           if git diff --cached --quiet; then
             echo "没有新的日报"
           else
