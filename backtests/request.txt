@@ -65,3 +65,6 @@ STOCKS=
 第 25 次请求：ML v2（免费数据：行业动量、市场状态、FINRA 卖空；2005 起）
 EXAMPLES=15_ml_v2
 STOCKS=
+第 26 次请求：ML v2 重跑（修复重复索引）
+EXAMPLES=15_ml_v2
+STOCKS=

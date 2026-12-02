@@ -48,7 +48,10 @@ def main():
     for k in ("Open", "Volume", "RawClose", "Dividends", "High", "Low"):
         if k in px:
             px[k] = px[k].drop(columns=["SPY"], errors="ignore")
-    cols = [c for c in px["Close"].columns if c in sectors.index]
+    for k in list(px):  # 下载偶尔重复列，先去重
+        px[k] = px[k].loc[:, ~px[k].columns.duplicated()]
+    sectors = sectors[~sectors.index.duplicated()]
+    cols = list(dict.fromkeys(c for c in px["Close"].columns if c in sectors.index))
     close, open_px, vol = px["Close"][cols], px["Open"][cols], px["Volume"][cols]
     raw_close, high, low = px["RawClose"][cols], px["High"][cols], px["Low"][cols]
     sec = sectors.reindex(cols)
@@ -106,6 +109,8 @@ def main():
     for c in M.columns:  # 市场状态：同一天所有股票同值
         X[c] = X.index.get_level_values(0).map(M[c])
     y = fwd.where(elig).rank(axis=1, pct=True).stack(future_stack=True).rename("y")
+    X = X[~X.index.duplicated()]
+    y = y[~y.index.duplicated()]
     data = X.join(y, how="left")
     data = data[data[list(Zb)].notna().sum(axis=1) >= len(Zb) // 2]
     dates = data.index.get_level_values(0)
