@@ -1,0 +1,42 @@
+/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pandas/core/internals/blocks.py:354: RuntimeWarning: divide by zero encountered in log
+  result = func(self.values, **kwargs)
+Traceback (most recent call last):
+  File "/home/runner/work/git/git/backtests/results/../../examples/15_ml_v2.py", line 173, in <module>
+    main()
+  File "/home/runner/work/git/git/backtests/results/../../examples/15_ml_v2.py", line 109, in main
+    data = X.join(y, how="left")
+           ^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pandas/core/frame.py", line 15900, in join
+    return merge(
+           ^^^^^^
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pandas/core/reshape/merge.py", line 405, in merge
+    return op.get_result()
+           ^^^^^^^^^^^^^^^
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pandas/core/reshape/merge.py", line 1137, in get_result
+    join_index, left_indexer, right_indexer = self._get_join_info()
+                                              ^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pandas/core/reshape/merge.py", line 1433, in _get_join_info
+    join_index, left_indexer, right_indexer = left_ax.join(
+                                              ^^^^^^^^^^^^^
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pandas/core/indexes/base.py", line 273, in join
+    join_index, lidx, ridx = meth(self, other, how=how, level=level, sort=sort)
+                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pandas/core/indexes/base.py", line 4664, in join
+    return self._join_multi(other, how=how)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pandas/core/indexes/base.py", line 4846, in _join_multi
+    join_idx, lidx, ridx = self_jnlevels.join(
+                           ^^^^^^^^^^^^^^^^^^^
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pandas/core/indexes/base.py", line 273, in join
+    join_index, lidx, ridx = meth(self, other, how=how, level=level, sort=sort)
+                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pandas/core/indexes/base.py", line 4664, in join
+    return self._join_multi(other, how=how)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pandas/core/indexes/base.py", line 4896, in _join_multi
+    result = self._join_level(other, level, how=how)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pandas/core/indexes/base.py", line 4993, in _join_level
+    raise NotImplementedError(
+NotImplementedError: Index._join_level on non-unique index is not implemented
+（运行出错，退出码 1）
