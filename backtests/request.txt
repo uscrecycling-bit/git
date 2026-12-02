@@ -50,3 +50,6 @@ STOCKS=
 第 20 次请求：gamma / 期权墙检验（philippdubach 历史期权链，14 只，2016–2025）
 EXAMPLES=11_gamma_test
 STOCKS=
+第 21 次请求：VCP 突破检验
+EXAMPLES=13_vcp_test
+STOCKS=
