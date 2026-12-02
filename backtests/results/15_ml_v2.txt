@@ -1,9 +1,9 @@
 /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pandas/core/internals/blocks.py:354: RuntimeWarning: divide by zero encountered in log
   result = func(self.values, **kwargs)
 Traceback (most recent call last):
-  File "/home/runner/work/git/git/backtests/results/../../examples/15_ml_v2.py", line 173, in <module>
+  File "/home/runner/work/git/git/backtests/results/../../examples/15_ml_v2.py", line 178, in <module>
     main()
-  File "/home/runner/work/git/git/backtests/results/../../examples/15_ml_v2.py", line 109, in main
+  File "/home/runner/work/git/git/backtests/results/../../examples/15_ml_v2.py", line 114, in main
     data = X.join(y, how="left")
            ^^^^^^^^^^^^^^^^^^^^^
   File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pandas/core/frame.py", line 15900, in join
