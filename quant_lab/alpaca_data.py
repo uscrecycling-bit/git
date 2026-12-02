@@ -1,0 +1,183 @@
+"""Alpaca 市场数据接入（全市场合并行情 SIP，2016 年起）。
+
+钥匙只从环境变量读取（GitHub Secrets 注入），不写进代码：
+  APCA_API_KEY_ID / APCA_API_SECRET_KEY
+免费档：历史 SIP 只挡最近 15 分钟，所以默认把 end 设成 16 分钟前；
+Algo Trader Plus（$99）：设 APCA_REALTIME=1 取消这个限制。
+没有钥匙时 has_keys() 为 False，调用方应退回雅虎。
+
+原始逐笔数据只供个人研究使用，不要提交到公开仓库。
+"""
+from __future__ import annotations
+
+import os
+import time
+from datetime import datetime, timedelta, timezone
+
+import numpy as np
+import pandas as pd
+
+BASE = "https://data.alpaca.markets/v2/stocks"
+NY = "America/New_York"
+OFF_EXCHANGE = "D"  # FINRA ADF / TRF：场外成交（含暗池）
+# 不代表正常成交价的条件码（盘前盘后、零股、平均价、修正等），算资金流时剔除
+SKIP_CONDITIONS = {"T", "U", "I", "W", "4", "7", "9", "B", "C", "G", "H", "M", "N", "P", "Q", "R", "V", "Z"}
+
+
+def has_keys() -> bool:
+    return bool(os.getenv("APCA_API_KEY_ID") and os.getenv("APCA_API_SECRET_KEY"))
+
+
+def _headers() -> dict:
+    return {"APCA-API-KEY-ID": os.environ["APCA_API_KEY_ID"], "APCA-API-SECRET-KEY": os.environ["APCA_API_SECRET_KEY"]}
+
+
+def _iso(t) -> str:
+    ts = pd.Timestamp(t)
+    if ts.tzinfo is None:
+        ts = ts.tz_localize(NY)
+    return ts.tz_convert("UTC").strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _default_end():
+    if os.getenv("APCA_REALTIME") == "1":
+        return datetime.now(timezone.utc)
+    return datetime.now(timezone.utc) - timedelta(minutes=16)
+
+
+def _get(url: str, params: dict, session=None) -> dict:
+    import requests
+
+    s = session or requests
+    for attempt in range(5):
+        r = s.get(url, params=params, headers=_headers(), timeout=60)
+        if r.status_code == 429:
+            time.sleep(2 ** attempt)
+            continue
+        r.raise_for_status()
+        return r.json()
+    r.raise_for_status()
+    return {}
+
+
+def _paged(url: str, params: dict, key: str, session=None):
+    params = {k: v for k, v in params.items() if v is not None}
+    while True:
+        js = _get(url, params, session)
+        yield js.get(key) or ([] if key != "bars" else {})
+        tok = js.get("next_page_token")
+        if not tok:
+            break
+        params["page_token"] = tok
+
+
+def bars(symbols, start, end=None, timeframe: str = "1Day", adjustment: str = "all", session=None) -> dict[str, pd.DataFrame]:
+    """K 线。timeframe: 1Min/5Min/15Min/1Hour/1Day。返回 {代码: DataFrame[Open,High,Low,Close,Volume,VWAP,Trades]}，纽约时间索引。"""
+    if isinstance(symbols, str):
+        symbols = [symbols]
+    out: dict[str, list] = {s: [] for s in symbols}
+    for i in range(0, len(symbols), 100):
+        chunk = symbols[i:i + 100]
+        params = {"symbols": ",".join(chunk), "timeframe": timeframe, "start": _iso(start), "end": _iso(end or _default_end()),
+                  "limit": 10000, "adjustment": adjustment, "feed": "sip"}
+        for page in _paged(f"{BASE}/bars", params, "bars", session):
+            for sym, rows in page.items():
+                out.setdefault(sym, []).extend(rows)
+    res = {}
+    for sym, rows in out.items():
+        if not rows:
+            continue
+        d = pd.DataFrame(rows).rename(columns={"t": "time", "o": "Open", "h": "High", "l": "Low", "c": "Close", "v": "Volume", "vw": "VWAP", "n": "Trades"})
+        d.index = pd.to_datetime(d.pop("time"), utc=True).dt.tz_convert(NY)
+        res[sym] = d[["Open", "High", "Low", "Close", "Volume", "VWAP", "Trades"]].astype(float)
+    return res
+
+
+def daily(symbol: str, start: str) -> pd.DataFrame:
+    d = bars(symbol, start, timeframe="1Day").get(symbol, pd.DataFrame())
+    if not d.empty:
+        d.index = d.index.tz_localize(None).normalize()
+    return d
+
+
+def hourly(symbol: str, days: int = 60) -> pd.DataFrame:
+    """常规交易时段的 60 分钟线（与雅虎 interval=60m 的口径一致：9:30 起算）。"""
+    start = pd.Timestamp.now(tz=NY) - pd.Timedelta(days=days)
+    m = bars(symbol, start, timeframe="1Min").get(symbol, pd.DataFrame())
+    if m.empty:
+        return m
+    m = m.between_time("09:30", "15:59")
+    pv = (m["VWAP"].fillna(m["Close"]) * m["Volume"])
+    g = m.groupby(m.index.date)
+    parts = []
+    for _, day in g:
+        o = day.index[0].normalize() + pd.Timedelta(hours=9, minutes=30)
+        r = day.resample("60min", origin=o)
+        h = pd.DataFrame({"Open": r["Open"].first(), "High": r["High"].max(), "Low": r["Low"].min(),
+                          "Close": r["Close"].last(), "Volume": r["Volume"].sum()})
+        h["VWAP"] = pv.loc[day.index].resample("60min", origin=o).sum() / h["Volume"].replace(0, np.nan)
+        parts.append(h.dropna(subset=["Close"]))
+    return pd.concat(parts) if parts else pd.DataFrame()
+
+
+def trades(symbol: str, start, end=None, session=None) -> pd.DataFrame:
+    """逐笔成交：time, price, size, exchange, conditions。"""
+    params = {"start": _iso(start), "end": _iso(end or _default_end()), "limit": 10000, "feed": "sip"}
+    rows = []
+    for page in _paged(f"{BASE}/{symbol}/trades", params, "trades", session):
+        rows.extend(page)
+    if not rows:
+        return pd.DataFrame(columns=["price", "size", "exchange", "conditions"])
+    d = pd.DataFrame(rows).rename(columns={"p": "price", "s": "size", "x": "exchange", "c": "conditions"})
+    d.index = pd.to_datetime(d.pop("t"), utc=True).dt.tz_convert(NY)
+    d["conditions"] = d.get("conditions", pd.Series([[]] * len(d), index=d.index)).apply(lambda c: c or [])
+    return d[["price", "size", "exchange", "conditions"]]
+
+
+def classify(tr: pd.DataFrame) -> pd.DataFrame:
+    """主动买/卖分类（tick rule：比上一笔不同价格高 = 买，低 = 卖）。
+    剔除非常规成交条件码；标记场外（暗池）成交。有报价数据时可换成 Lee-Ready，口径更准。"""
+    t = tr.copy()
+    bad = t["conditions"].apply(lambda c: bool(SKIP_CONDITIONS.intersection(c)))
+    t = t[~bad]
+    t = t.between_time("09:30", "15:59") if len(t) else t
+    dp = t["price"].diff()
+    sign = np.sign(dp).replace(0, np.nan).ffill().fillna(0)
+    t["side"] = sign.astype(int)
+    t["dollars"] = t["price"] * t["size"]
+    t["off_exchange"] = t["exchange"].eq(OFF_EXCHANGE)
+    return t
+
+
+def flow_summary(t: pd.DataFrame, big_dollars: float = 200_000, block_shares: int = 10_000) -> dict:
+    """单日主力资金摘要。大单 = 单笔金额 ≥ big_dollars；大宗 = 单笔 ≥ block_shares 股。
+    场外成交方向不可靠（价格常是中间价），所以场外大宗只统计金额和成交均价，不计入净流入。"""
+    if t.empty:
+        return {}
+    on = t[~t["off_exchange"]]
+    big = on[on["dollars"] >= big_dollars]
+    off = t[t["off_exchange"]]
+    blocks = off[off["size"] >= block_shares]
+    tot = t["dollars"].sum()
+    return {
+        "成交额": tot,
+        "主动净流入": float((on["side"] * on["dollars"]).sum()),
+        "大单净流入": float((big["side"] * big["dollars"]).sum()),
+        "大单笔数": int(len(big)),
+        "场外占比": float(off["dollars"].sum() / tot) if tot else np.nan,
+        "场外大宗额": float(blocks["dollars"].sum()),
+        "场外大宗均价": float((blocks["price"] * blocks["size"]).sum() / blocks["size"].sum()) if len(blocks) else np.nan,
+        "VWAP": float((t["price"] * t["size"]).sum() / t["size"].sum()),
+    }
+
+
+def big_print_levels(t: pd.DataFrame, min_dollars: float = 1_000_000, top: int = 8) -> pd.DataFrame:
+    """大额成交（含场外大宗）集中的价位，用于画在技术图上。"""
+    b = t[t["dollars"] >= min_dollars]
+    if b.empty:
+        return pd.DataFrame(columns=["price", "dollars", "count", "off_share"])
+    step = max(0.01, round(float(b["price"].median()) * 0.001, 2))
+    lvl = (b["price"] / step).round() * step
+    g = b.groupby(lvl).agg(dollars=("dollars", "sum"), count=("size", "size"), off=("off_exchange", "mean"))
+    g = g.sort_values("dollars", ascending=False).head(top)
+    return g.rename(columns={"off": "off_share"}).rename_axis("price").reset_index()

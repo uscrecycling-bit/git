@@ -43,6 +43,8 @@ jobs:
       - name: 运行回测
         env:
           SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT }}
+          APCA_API_KEY_ID: ${{ secrets.APCA_API_KEY_ID }}
+          APCA_API_SECRET_KEY: ${{ secrets.APCA_API_SECRET_KEY }}
           PYTHONUNBUFFERED: "1"
           RESULT_DIR: pro_model
         run: |

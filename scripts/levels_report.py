@@ -36,6 +36,29 @@ def money_by_price(d: pd.DataFrame, bin_pct: float = 0.02) -> pd.DataFrame:
     return out.sort_index(ascending=False)
 
 
+def big_prints_section(ticker: str) -> list[str]:
+    """最近一个交易日的逐笔主力资金和大单价位（需要 Alpaca 钥匙）。"""
+    from quant_lab import alpaca_data as ad
+
+    if not ad.has_keys():
+        return ["", "八、逐笔大单 / 场外大宗：未接入 Alpaca（设置 APCA_API_KEY_ID / APCA_API_SECRET_KEY 后自动启用）"]
+    try:
+        day = ad.daily(ticker, (pd.Timestamp.today() - pd.Timedelta(days=10)).strftime("%Y-%m-%d")).index[-1]
+        t = ad.classify(ad.trades(ticker, day + pd.Timedelta(hours=9, minutes=30), day + pd.Timedelta(hours=16)))
+        f = ad.flow_summary(t)
+        out = ["", f"八、逐笔大单 / 场外大宗（{day.date()}，Alpaca 全市场逐笔）",
+               f"  成交额 {f['成交额']/1e9:.2f} 十亿美元；主动净流入 {f['主动净流入']/1e6:+.0f} 百万；"
+               f"大单（≥20 万美元）净流入 {f['大单净流入']/1e6:+.0f} 百万（{f['大单笔数']} 笔）",
+               f"  场外（含暗池）成交占比 {f['场外占比']:.0%}；场外大宗（≥1 万股）{f['场外大宗额']/1e6:.0f} 百万，均价 {f['场外大宗均价']:.2f}；全天 VWAP {f['VWAP']:.2f}",
+               "  大额成交（≥100 万美元）集中价位："]
+        for _, r in ad.big_print_levels(t).iterrows():
+            out.append(f"    {r['price']:.2f}  {r['dollars']/1e6:6.0f} 百万  {int(r['count'])} 笔  场外占 {r['off_share']:.0%}")
+        out.append("  说明：主动买卖用 tick rule 判断；场外成交方向不可靠，只计金额不计净流入。这些信号还没回测，属于观察。")
+        return out
+    except Exception as e:  # noqa: BLE001
+        return ["", f"八、逐笔大单 / 场外大宗：取数失败（{e}）"]
+
+
 def main(ticker: str):
     import yfinance as yf
     from tech_report import load
@@ -140,6 +163,7 @@ def main(ticker: str):
         mark = "  ← 现价" if lo_ <= spot < lo_ + step else ""
         lines.append(f"  {lo_:7.1f}–{lo_+step:7.1f}  {int(r['天数']):4d}  {r['上涨日成交额']/1e8:11.0f}  {r['下跌日成交额']/1e8:11.0f}  {r['净额']/1e8:+10.0f}{mark}")
     lines.append("  看法：现价上方净额为负（卖盘多）的价区，是之前大量卖出/被套的地方，反弹到那里容易遇到抛压。")
+    lines += big_prints_section(ticker)
     lines += ["", "提醒：这些价位描述的是筹码和仓位分布，不保证价格会在那里停住。不构成投资建议。"]
 
     text = "\n".join(lines)

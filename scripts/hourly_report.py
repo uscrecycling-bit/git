@@ -13,10 +13,23 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
 def load(ticker: str) -> pd.DataFrame:
+    """优先用 Alpaca（1 分钟线合成 60 分钟线），没有钥匙或出错时退回雅虎。"""
+    from quant_lab import alpaca_data as ad
+
+    if ad.has_keys():
+        try:
+            d = ad.hourly(ticker, days=60)
+            if len(d) > 50:
+                print(f"数据源：Alpaca SIP（{ticker}）")
+                return d[["Open", "High", "Low", "Close", "Volume"]]
+        except Exception as e:  # noqa: BLE001
+            print(f"Alpaca 失败，改用雅虎：{e}")
     import yfinance as yf
 
     d = yf.download(ticker, period="60d", interval="60m", auto_adjust=False, prepost=False, progress=False)
