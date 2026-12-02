@@ -1,0 +1,39 @@
+# 盘中监测：美东交易时段每 30 分钟运行一次，更新 shared/盘中.md，新触发推送 Discord。
+# GitHub 用 UTC；13:45–21:15 UTC 覆盖冬令时 8:45–16:15 和夏令时 9:45–17:15，脚本只看最新行情。
+# 注意：GitHub 的定时任务在高峰期可能延迟几分钟到十几分钟。
+name: 盘中监测
+
+on:
+  schedule:
+    - cron: "7,37 14-20 * * 1-5"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: intraday-monitor
+  cancel-in-progress: true
+
+jobs:
+  monitor:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install pandas numpy yfinance
+      - name: 盘中监测
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+        run: python scripts/intraday_monitor.py
+      - name: 提交
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898341+github-actions[bot]@users.noreply.github.com"
+          git add shared/盘中.md shared/盘中状态.json
+          git diff --cached --quiet && exit 0
+          git commit -m "盘中监测 $(date -u +%H:%M)"
+          for i in 1 2 3; do git pull --rebase && git push && break; sleep 5; done
