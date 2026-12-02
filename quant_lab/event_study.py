@@ -60,7 +60,10 @@ def event_study(close: pd.Series, events, window: int = 10) -> pd.DataFrame:
     in_window = np.zeros(len(ret), dtype=bool)
     for i in idx:
         in_window[i - window : i + window + 1] = True
-    normal = ret[~in_window].mean() if (~in_window).any() else ret.mean()
+    # 但如果事件窗口覆盖了大部分日子（比如每月一次的事件配 ±10 天窗口），
+    # 剩下的日子太少且有偏（少于 3 成），这时改用全样本平均
+    outside = ~in_window
+    normal = ret[outside].mean() if outside.mean() >= 0.3 else ret.mean()
     abn = ret - normal  # 超额收益 = 实际收益 - 正常收益
     mat = np.stack([abn.values[i + offsets] for i in idx])  # 事件数 × 窗口长度
     car = mat.cumsum(axis=1)

@@ -28,6 +28,17 @@ def test_moon_events_spacing():
     assert pd.Timestamp("2020-01-10") in ev or pd.Timestamp("2020-01-11") in ev  # 2020-01-10 满月
 
 
+def test_dense_events_do_not_create_fake_significance():
+    """每月一次的事件 + ±10 天窗口几乎覆盖全部日子，随机数据里不应出现显著结果。
+    （修复前，SPY 真实数据上满月的 t 值算出了 −23，是方法错误造成的假象。）"""
+    for seed in range(5):
+        close = random_walk(n=6000, seed=seed)
+        moons = es.moon_events(close.index[0], close.index[-1], "full")
+        t = es.event_study(close, moons, window=10)
+        assert abs(t["CAR_t值"].iloc[-1]) < 4
+        assert es.placebo_test(close, moons, window=10, n_trials=100)["p值"] > 0.01
+
+
 def test_weekend_events_are_kept():
     idx = pd.bdate_range("2024-01-01", periods=10)
     pos = es.align_to_trading_days([pd.Timestamp("2024-01-06")], idx)  # 周六
