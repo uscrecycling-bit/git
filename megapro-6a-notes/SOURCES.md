@@ -47,7 +47,20 @@
 |---|---|---|
 | SEC 投资顾问公开披露 | https://adviserinfo.sec.gov （搜 CRD 331099） | 查注册、资产规模、收费、违规记录 |
 | FINTRX 公司页 | https://fintrx.com/firms/firm/megapro-corporation-331099 | 圣路易斯、4 名员工、私募基金管理人、按资产比例和业绩收费 |
-| 注意同名网站 | megaprofxtrading.com | 与 Megapro 无关，评分极低，不要混淆 |
+| FINTRX 密苏里州投资顾问列表 | https://fintrx.com/firms/browse/ria/missouri?page=13 | Megapro 列为密苏里州注册投资顾问，3 名顾问代表 |
+| 注意同名网站 | https://www.reviews.io/company-reviews/store/megaprofxtrading-com | megaprofxtrading.com 与 Megapro 无关，评分极低，不要混淆 |
+
+## D2. 本仓库
+
+| 内容 | 链接 |
+|---|---|
+| 笔记和代码 | https://github.com/uscrecycling-bit/git |
+| 本清单 | https://github.com/uscrecycling-bit/git/blob/main/megapro-6a-notes/SOURCES.md |
+
+## 说明
+
+- 主题投资、复利、联系、LinkedIn 这几页只从首页拿到了链接，没有打开细看。
+- E 部分的股票代码对照表、公司申报列表和 FRED 是写代码时引用的接口，整理时的环境连不上，没有实际访问过。
 
 ## E. 本项目用到的官方数据接口
 
