@@ -1,2 +1,0 @@
-/home/runner/work/git/git/backtests/results/../../scripts/sentiment_report.py:74: RuntimeWarning: invalid value encountered in scalar divide
-  out.append(f"  {label}：成交量 P/C = {pv / cv:.2f}（看跌 {pv:,.0f} / 看涨 {cv:,.0f}）；未平仓 P/C = {po / co:.2f}")
