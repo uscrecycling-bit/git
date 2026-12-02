@@ -56,3 +56,6 @@ STOCKS=
 第 22 次请求：VCP 突破检验（修复后重跑）
 EXAMPLES=13_vcp_test
 STOCKS=
+第 23 次请求：TA/MA/SA 因子实验室（发现期 / 验证期 + 新旧模型比较）
+EXAMPLES=12_factor_lab
+STOCKS=
