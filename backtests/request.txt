@@ -86,3 +86,6 @@ STOCKS=
 第 32 次请求：ML v3（残差目标、季度重训+3 个月间隔、四模型集成、中性化、财报因子）
 EXAMPLES=20_ml_v3
 STOCKS=
+第 32 次请求（补依赖 scikit-learn 后重排）
+EXAMPLES=20_ml_v3
+STOCKS=
