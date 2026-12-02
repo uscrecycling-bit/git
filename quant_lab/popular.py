@@ -133,10 +133,11 @@ def atm_iv(ticker: str, spot: float) -> float:
             continue
         ch = tk.option_chain(e)
         o = pd.concat([ch.calls, ch.puts])
-        o = o[(o["strike"] > 0.8 * spot) & (o["strike"] < 1.2 * spot)]
+        o = o[(o["strike"] > 0.8 * spot) & (o["strike"] < 1.2 * spot) & (o["openInterest"].fillna(0) > 0)
+              & (o["impliedVolatility"] > 0.10) & (o["bid"].fillna(0) > 0)]
         if o.empty:
             return np.nan
         near = o.loc[(o["strike"] - spot).abs().nsmallest(4).index, "impliedVolatility"]
         iv = float(near.median())
-        return iv if 0.05 < iv < 3 else np.nan
+        return iv if 0.10 < iv < 3 else np.nan
     return np.nan

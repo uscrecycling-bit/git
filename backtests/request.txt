@@ -41,3 +41,6 @@ STOCKS=NVDA
 第 17 次请求：特斯拉完整分析（含阻力位）
 EXAMPLES=none
 STOCKS=TSLA
+第 18 次请求：阻力/支撑位有效性检验（真价位 vs 平移假价位）
+EXAMPLES=09_level_test
+STOCKS=
