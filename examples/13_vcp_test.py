@@ -51,9 +51,8 @@ def signals(c: pd.DataFrame, h: pd.DataFrame, l: pd.DataFrame, v: pd.DataFrame) 
 
 
 def dedupe(sig: pd.DataFrame, gap: int = 20) -> pd.DataFrame:
-    out = pd.DataFrame(False, index=sig.index, columns=sig.columns)
-    arr = sig.to_numpy()
-    res = out.to_numpy()
+    arr = sig.to_numpy(dtype=bool)
+    res = np.zeros(arr.shape, dtype=bool)
     for j in range(arr.shape[1]):
         last = -10**9
         for i in np.flatnonzero(arr[:, j]):
