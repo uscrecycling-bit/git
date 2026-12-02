@@ -54,8 +54,12 @@ def near_levels(d: pd.DataFrame, spot: float):
         if k > 0:
             L.append((float(k), "整数关口", 0.8))
     cl = lv.cluster_levels(L, spot)
-    res = cl[(cl["价位"] > spot * 1.005) & (cl["分数"] >= 2)].sort_values("价位").head(1)
-    sup = cl[(cl["价位"] < spot * 0.995) & (cl["分数"] >= 2)].sort_values("价位", ascending=False).head(1)
+    def pick(mask, asc):
+        c = cl[mask].sort_values("价位", ascending=asc)
+        strong = c[c["分数"] >= 2]
+        return (strong if len(strong) else c).head(1)
+    res = pick((cl["价位"] > spot * 1.003) & (cl["距现价"] < 0.25), True)
+    sup = pick((cl["价位"] < spot * 0.997) & (cl["距现价"] > -0.25), False)
     f = lambda t: (None, None) if t.empty else (round(float(t["价位"].iloc[0]), 2), t["来源"].iloc[0])  # noqa: E731
     return f(res), f(sup)
 
