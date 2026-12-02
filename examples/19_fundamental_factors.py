@@ -51,6 +51,21 @@ def fetch_all(tickers: list[str]) -> dict[str, dict]:
     return out
 
 
+def fundamental_panels(B) -> tuple[dict, dict[str, pd.DataFrame]]:
+    """下载 SEC 数据并生成月度原始因子面板（调仓日 × 股票），供 19 和 20_ml_v3 共用。"""
+    rebal, cols, raw_close = B["rebal"], B["cols"], B["raw_close"]
+    F = fetch_all(list(cols))
+    ann = {t: v["ann"] for t, v in F.items()}
+    panels = {"SUE": fp.asof_panel({t: v["sue"] for t, v in F.items()}, "SUE", rebal, 120)}
+    for c in ("盈利能力", "应计质量", "资产增长"):
+        panels[c] = fp.asof_panel(ann, c, rebal, 450)
+    ni = fp.asof_panel(ann, "净利润", rebal, 450)
+    sh = fp.asof_panel({t: v["sh"] for t, v in F.items()}, "shares", rebal, 450)
+    px = raw_close.reindex(rebal).reindex(columns=ni.columns)
+    panels["盈利收益率"] = ni / (sh.reindex(columns=ni.columns) * px).replace(0, np.nan)
+    return F, {k: v.reindex(index=rebal, columns=cols) for k, v in panels.items()}
+
+
 def main():
     members = he.load_members()
     extra, mask = (), None
@@ -62,16 +77,7 @@ def main():
     rebal, fwd, elig, cols, sec, raw_close = (B[k] for k in ("rebal", "fwd", "elig", "cols", "sec", "raw_close"))
     res, spy_fwd = he.residual_fwd(B)
 
-    F = fetch_all(list(cols))
-    sue = fp.asof_panel({t: v["sue"] for t, v in F.items()}, "SUE", rebal, 120)
-    ann = {t: v["ann"] for t, v in F.items()}
-    panels = {"SUE": sue}
-    for c in ("盈利能力", "应计质量", "资产增长"):
-        panels[c] = fp.asof_panel(ann, c, rebal, 450)
-    ni = fp.asof_panel(ann, "净利润", rebal, 450)
-    sh = fp.asof_panel({t: v["sh"] for t, v in F.items()}, "shares", rebal, 450)
-    px = raw_close.reindex(rebal).reindex(columns=ni.columns)
-    panels["盈利收益率"] = ni / (sh.reindex(columns=ni.columns) * px).replace(0, np.nan)
+    F, panels = fundamental_panels(B)
 
     L = ["===== 财报因子检验（SEC 点时数据 + 历史成分股） =====", "",
          f"公司数：{len(F)}；调仓月份 {len(rebal)}（{rebal[0].date()} ~ {rebal[-1].date()}）",
