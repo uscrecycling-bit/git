@@ -1,0 +1,32 @@
+# 每日成交量监控名单：一行一个股票代码，# 开头是注释
+# 改完提交到 GitHub，下一次自动运行就会生效
+
+# 大盘
+SPY
+QQQ
+
+# AI / SaaS
+NVDA
+MSFT
+GOOGL
+META
+AMZN
+CRM
+ADBE
+NOW
+
+# 机器人 / 清洁能源 / 老龄化
+ISRG
+ROK
+ENPH
+FSLR
+UNH
+ABT
+
+# 传统行业
+KO
+PG
+WMT
+XOM
+JPM
+HD
