@@ -1,42 +1,69 @@
+
+1 Failed download:
+['AES']: OperationalError('database is locked')
 /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pandas/core/internals/blocks.py:354: RuntimeWarning: divide by zero encountered in log
   result = func(self.values, **kwargs)
-Traceback (most recent call last):
-  File "/home/runner/work/git/git/backtests/results/../../examples/15_ml_v2.py", line 178, in <module>
-    main()
-  File "/home/runner/work/git/git/backtests/results/../../examples/15_ml_v2.py", line 114, in main
-    data = X.join(y, how="left")
-           ^^^^^^^^^^^^^^^^^^^^^
-  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pandas/core/frame.py", line 15900, in join
-    return merge(
-           ^^^^^^
-  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pandas/core/reshape/merge.py", line 405, in merge
-    return op.get_result()
-           ^^^^^^^^^^^^^^^
-  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pandas/core/reshape/merge.py", line 1137, in get_result
-    join_index, left_indexer, right_indexer = self._get_join_info()
-                                              ^^^^^^^^^^^^^^^^^^^^^
-  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pandas/core/reshape/merge.py", line 1433, in _get_join_info
-    join_index, left_indexer, right_indexer = left_ax.join(
-                                              ^^^^^^^^^^^^^
-  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pandas/core/indexes/base.py", line 273, in join
-    join_index, lidx, ridx = meth(self, other, how=how, level=level, sort=sort)
-                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pandas/core/indexes/base.py", line 4664, in join
-    return self._join_multi(other, how=how)
-           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pandas/core/indexes/base.py", line 4846, in _join_multi
-    join_idx, lidx, ridx = self_jnlevels.join(
-                           ^^^^^^^^^^^^^^^^^^^
-  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pandas/core/indexes/base.py", line 273, in join
-    join_index, lidx, ridx = meth(self, other, how=how, level=level, sort=sort)
-                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pandas/core/indexes/base.py", line 4664, in join
-    return self._join_multi(other, how=how)
-           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pandas/core/indexes/base.py", line 4896, in _join_multi
-    result = self._join_level(other, level, how=how)
-             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pandas/core/indexes/base.py", line 4993, in _join_level
-    raise NotImplementedError(
-NotImplementedError: Index._join_level on non-unique index is not implemented
-（运行出错，退出码 1）
+  v1（原特征） 训练完成
+  v2（+行业/市场状态/卖空） 训练完成
+
+ML v1 vs v2：503 只 S&P 500 成分股，数据 2005-01-03 ~ 2026-12-02，测试期 2012 起
+
+一、预测能力（月度 IC）
+  v1（原特征）                全部       月数 178  IC +0.0152  t =  2.71  IC>0  57%
+  v1（原特征）                2021 前   月数 108  IC +0.0159  t =  2.46  IC>0  59%
+  v1（原特征）                2021 起   月数  70  IC +0.0141  t =  1.37  IC>0  53%
+  v2（+行业/市场状态/卖空）        全部       月数 178  IC +0.0168  t =  2.26  IC>0  57%
+  v2（+行业/市场状态/卖空）        2021 前   月数 108  IC +0.0144  t =  1.67  IC>0  60%
+  v2（+行业/市场状态/卖空）        2021 起   月数  70  IC +0.0207  t =  1.52  IC>0  53%
+
+===== 二、组合表现：2012 起全部 =====
+        v1（原特征）  v2（+行业/市场状态/卖空）   旧因子模型    等权基准     SPY
+年化收益     0.1823           0.1858  0.1467  0.1719  0.1459
+超额年化     0.0118           0.0141 -0.0259     NaN -0.0222
+信息比率IR   0.3023           0.2982 -0.4451     NaN -0.1358
+夏普       1.0113           1.0456  1.0683  1.0463  0.9042
+年化波动     0.1820           0.1783  0.1370  0.1647  0.1660
+最大回撤    -0.3625          -0.3510 -0.3365 -0.3635 -0.3372
+beta     1.0830           1.0447  0.7834     NaN  0.5153
+
+===== 二、组合表现：2012–2020 =====
+        v1（原特征）  v2（+行业/市场状态/卖空）   旧因子模型    等权基准     SPY
+年化收益     0.1963           0.1868  0.1489  0.1846  0.1518
+超额年化     0.0119           0.0033 -0.0343     NaN -0.0281
+信息比率IR   0.3253           0.0760 -0.6712     NaN -0.1628
+夏普       1.1072           1.0807  1.0645  1.1152  0.9430
+年化波动     0.1760           0.1723  0.1396  0.1641  0.1642
+最大回撤    -0.3625          -0.3510 -0.3365 -0.3635 -0.3372
+beta     1.0505           1.0174  0.8135     NaN  0.4485
+
+===== 二、组合表现：2021 起（验证期） =====
+        v1（原特征）  v2（+行业/市场状态/卖空）   旧因子模型    等权基准     SPY
+年化收益     0.1611           0.1844  0.1434  0.1529  0.1371
+超额年化     0.0116           0.0307 -0.0132     NaN -0.0133
+信息比率IR   0.2737           0.5740 -0.1942     NaN -0.0891
+夏普       0.8780           0.9981  1.0749  0.9420  0.8464
+年化波动     0.1910           0.1871  0.1330  0.1657  0.1686
+最大回撤    -0.2633          -0.2672 -0.1700 -0.2299 -0.2450
+beta     1.1316           1.0857  0.7383     NaN  0.6151
+
+三、v2 特征重要性前 15
+  行业动量6-1          9.3%
+  VIX              7.9%
+  SPY12月           7.7%
+  SPY距高点           7.3%
+  利差10年-2年         6.6%
+  低beta            3.8%
+  52周高点            3.8%
+  非流动性             3.6%
+  动量12-1           3.5%
+  股息率              3.1%
+  反转5日             2.8%
+  低波动              2.7%
+  趋势一致性            2.7%
+  低特质波动            2.6%
+  均线多头             2.6%
+
+四、v2 最新一期（2026-12-02）分数最高 15 只：CRL, NCLH, NRG, EL, GNRC, XYZ, MRNA, HST, FLEX, NDAQ, ECHO, IBKR, CPAY, PWR, RVTY
+  七大科技股百分位：AAPL 8，MSFT 25，GOOGL 62，AMZN 92，META 86，NVDA 50，TSLA 70
+
+说明：v1、v2 用同样的前进式规则和时间段；只有 2021 起的验证期才算真实成绩。成分股为当前名单，有幸存者偏差。不构成投资建议。
