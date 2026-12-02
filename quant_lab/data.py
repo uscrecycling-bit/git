@@ -25,6 +25,24 @@ def load_csv(path: str) -> pd.DataFrame:
     return _clean(df)
 
 
+def load_fred(series_id: str, start: str | None = None) -> pd.Series:
+    """从 FRED 下载宏观数据（免费、不需要密钥），如 DGS10（10 年期国债收益率）、DGS2。"""
+    url = f"https://fred.stlouisfed.org/graph/fredgraph.csv?id={series_id}"
+    df = pd.read_csv(url, na_values=".")
+    s = pd.Series(df.iloc[:, 1].values, index=pd.to_datetime(df.iloc[:, 0]), name=series_id).astype(float)
+    return s.loc[start:] if start else s
+
+
+def load_close(ticker: str, start: str, end: str) -> pd.Series:
+    """只取收盘价，适合指数（^VIX）这类没有成交量的数据。"""
+    import yfinance as yf
+
+    df = yf.download(ticker, start=start, end=end, auto_adjust=True, progress=False)
+    if isinstance(df.columns, pd.MultiIndex):
+        df.columns = df.columns.get_level_values(0)
+    return df["Close"].dropna()
+
+
 def _clean(df: pd.DataFrame) -> pd.DataFrame:
     missing = [c for c in REQUIRED if c not in df.columns]
     if missing:

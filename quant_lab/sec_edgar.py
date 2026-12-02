@@ -129,6 +129,11 @@ def annual_fundamentals(facts: dict) -> pd.DataFrame:
             out[name] = df.drop_duplicates("fiscal_end", keep="first")
     if not out:
         return pd.DataFrame()
+    # 总股本（用来算市值和估值），在 dei 命名空间、单位是 shares
+    srows = []
+    for r in facts.get("facts", {}).get("dei", {}).get("EntityCommonStockSharesOutstanding", {}).get("units", {}).get("shares", []):
+        if r.get("form") == "10-K":
+            srows.append({"filed": pd.Timestamp(r["filed"]), "shares": float(r["val"])})
     merged = None
     for name, df in out.items():
         df = df[["fiscal_end", "filed", name]]
@@ -136,6 +141,10 @@ def annual_fundamentals(facts: dict) -> pd.DataFrame:
             merged = df
         else:
             merged = merged.merge(df.drop(columns="filed"), on="fiscal_end", how="outer")
+    merged = merged.sort_values("filed")
+    if srows:
+        sh = pd.DataFrame(srows).groupby("filed").last().reset_index().sort_values("filed")
+        merged = pd.merge_asof(merged.dropna(subset=["filed"]), sh, on="filed", direction="backward")
     return merged.sort_values("fiscal_end").reset_index(drop=True)
 
 
