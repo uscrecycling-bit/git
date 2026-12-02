@@ -74,3 +74,6 @@ STOCKS=
 第 28 次请求：因子实验室加入 TA 第二批（残差动量、动量质量、趋势R²、MAX、特质波动、隔夜/日内动量）
 EXAMPLES=12_factor_lab
 STOCKS=
+第 29 次请求：因子实验室（TA 第二批）+ VIX 抄底信号检验
+EXAMPLES=12_factor_lab 16_vix_bottom
+STOCKS=
