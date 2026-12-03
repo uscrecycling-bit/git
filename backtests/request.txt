@@ -119,3 +119,6 @@ STOCKS=
 第 42 次请求：德鲁肯米勒式择时（净流动性 × 200 日线），2003 年起
 EXAMPLES=26_liquidity_trend
 STOCKS=
+第 43 次请求：方向层——行业轮动（强势 3 行业±趋势过滤）＋双动量（SPY/EFA/AGG），2000 年起，附当前方向
+EXAMPLES=27_rotation
+STOCKS=
