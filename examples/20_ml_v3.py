@@ -140,6 +140,20 @@ def main():
             print(f"财报因子失败，跳过：{e}", flush=True)
     feats += fund_names
 
+    news_names = []
+    try:  # 新闻情绪（FinBERT 回补到哪一年就用到哪一年，之前为缺失）
+        from quant_lab import news_features as nf
+
+        NP = nf.panels(nf.load(), rebal, cols)
+        for k, P in NP.items():
+            z = pm.sector_neutral_z(pm.winsorize(P.where(el)), sec).stack(future_stack=True)
+            z.index = z.index.set_names(["date", "ticker"])
+            data["新闻·" + k] = z[~z.index.duplicated()].reindex(data.index).to_numpy()
+            news_names.append("新闻·" + k)
+        feats += news_names
+    except Exception as e:  # noqa: BLE001
+        print(f"新闻情绪特征失败，跳过：{e}", flush=True)
+
     a158 = []
     if os.getenv("ALPHA158", "1") == "1":  # Qlib Alpha158：每个特征在调仓日做横截面排名（-0.5~0.5）
         from quant_lab.alpha158 import alpha158
@@ -183,7 +197,7 @@ def main():
     scores["集成"] = ens
 
     L = ["===== ML v3：残差目标 + 季度重训 + 四模型集成 + 中性化 =====", "",
-         f"特征 {len(feats)} 个（其中财报 {len(fund_names)} 个：{'、'.join(fund_names) or '无'}；Qlib Alpha158 {len(a158)} 个）；测试从 {v2.FIRST_TEST_YEAR} 起，每季度重训，间隔 {GAP_MONTHS} 个月", ""]
+         f"特征 {len(feats)} 个（其中财报 {len(fund_names)} 个：{'、'.join(fund_names) or '无'}；Qlib Alpha158 {len(a158)} 个；新闻 {len(news_names)} 个）；测试从 {v2.FIRST_TEST_YEAR} 起，每季度重训，间隔 {GAP_MONTHS} 个月", ""]
     verdict = {}
     for name, S in scores.items():
         z = pm.sector_neutral_z(S.where(el.reindex(S.index)), sec)
