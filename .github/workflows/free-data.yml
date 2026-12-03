@@ -18,8 +18,11 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install -q pandas numpy requests openpyxl xlrd
+      - run: pip install -q pandas numpy requests openpyxl xlrd yfinance
       - name: 生成宏观环境日报
+        env:
+          APCA_API_KEY_ID: ${{ secrets.APCA_API_KEY_ID }}
+          APCA_API_SECRET_KEY: ${{ secrets.APCA_API_SECRET_KEY }}
         run: python scripts/macro_report.py
       - name: 聪明钱（SEC 13F + 内部人 Form 4）
         env:

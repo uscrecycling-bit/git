@@ -109,6 +109,36 @@ def section_surveys(L):
           "- AAII 散户情绪：官网数据文件需要会员登录（403），每周四我会通过网页搜索更新到开盘简报。", ""]
 
 
+def section_direction(L):
+    """方向层两个模型的今日状态：德鲁肯米勒式 流动性×趋势（已验证）＋ 行业轮动（趋势过滤版，降回撤）。"""
+    from quant_lab import pro_model as pm
+    from quant_lab.data import load_fred
+
+    sec = {"XLK": "科技", "XLF": "金融", "XLV": "医疗", "XLY": "可选消费", "XLP": "必需消费", "XLE": "能源",
+           "XLI": "工业", "XLB": "材料", "XLU": "公用事业", "XLRE": "房地产", "XLC": "通信"}
+    L += ["## 六、方向层模型（今日状态）", ""]
+    try:
+        px = pm.download_prices(list(sec) + ["SPY"], (pd.Timestamp.today() - pd.Timedelta(days=500)).strftime("%Y-%m-%d"))["Close"]
+        spy = px["SPY"].dropna()
+        up = spy.iloc[-1] > spy.rolling(200).mean().iloc[-1]
+        n = fd.liquidity("2024-01-01")["净流动性"]
+        liq = n.diff(13).iloc[-2] > 0  # 晚一周用，和回测一致
+        hold = up and liq
+        L += [f"**德鲁肯米勒式 流动性 × 趋势**（回测两期都提升夏普、降低回撤）：流动性{'扩张' if liq else '收缩'} · "
+              f"SPY {'在' if up else '不在'} 200 日线上方 → **{'持有股票' if hold else '降低仓位 / 拿国债'}**", ""]
+        m = px[list(sec)].resample("ME").last()
+        mom = ((m / m.shift(3) - 1) + (m / m.shift(6) - 1) + (m / m.shift(12) - 1)) / 3
+        cur = mom.iloc[-1].dropna().sort_values(ascending=False)
+        ma10 = m.rolling(10).mean().iloc[-1]
+        L.append("**行业轮动**（最强 3 个＋跌破 10 月线的不持有；回测主要价值是降低回撤）：")
+        for i, (t, v) in enumerate(cur.items()):
+            ok = m[t].iloc[-1] > ma10[t]
+            L.append(f"- {'★' if i < 3 and ok else '  '} {sec[t]}({t}) 动量 {v:+.1%} {'✓' if ok else '✗ 跌破 10 月线'}")
+    except Exception as e:  # noqa: BLE001
+        L.append(f"方向层计算失败：{str(e)[:120]}")
+    L.append("")
+
+
 def main():
     L = [f"# 宏观环境与资金方向 · {pd.Timestamp.today():%Y-%m-%d}", "",
          "> 免费官方数据：FRED（美联储）、CBOE、FINRA；聪明钱见 shared/聪明钱.md。都是观察指标，尚未回测验证。不构成投资建议。", ""]
@@ -117,6 +147,7 @@ def main():
     section_vol(L)
     section_darkpool(L)
     section_surveys(L)
+    section_direction(L)
     text = "\n".join(L) + "\n"
     (ROOT / "shared" / "宏观环境.md").write_text(text, encoding="utf-8")
     print(text)
