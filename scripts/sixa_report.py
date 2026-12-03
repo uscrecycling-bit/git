@@ -240,20 +240,23 @@ def fa_block(tk, S, card):
 
 def pa_block(S):
     info = {}
-    try:
-        import yfinance as yf
+    try:  # VIX、VIX3M 用 FRED（雅虎偶尔取不到）；SPY 用 Alpaca
+        from quant_lab import alpaca_data as ad
+        from quant_lab.data import load_fred
 
-        v = yf.download(["^VIX", "^VIX3M", "SPY"], period="1y", progress=False, auto_adjust=True)["Close"].dropna()
-        vix, v3, spy = v["^VIX"].iloc[-1], v["^VIX3M"].iloc[-1], v["SPY"]
-        info.update({"VIX": round(float(vix), 2), "VIX/VIX3M": round(float(vix / v3), 3)})
-        if vix / v3 > 1:
-            sig(S, "空", "PA", f"VIX 期限倒挂（{vix/v3:.2f}），市场处于急跌恐慌中")
-        r = (v["^VIX"] / v["^VIX3M"])
-        info["VIX/VIX3M近10日最高"] = f"{r.iloc[-10:].max():.3f}（{r.iloc[-10:].idxmax():%m-%d}）"
+        st = (pd.Timestamp.today() - pd.Timedelta(days=400)).strftime("%Y-%m-%d")
+        vix, v3 = load_fred("VIXCLS", st).dropna(), load_fred("VXVCLS", st).dropna()
+        r = (vix / v3).dropna()
+        info.update({"VIX": round(float(vix.iloc[-1]), 2), "VIX/VIX3M": round(float(r.iloc[-1]), 3), "数据日": str(r.index[-1].date()),
+                     "VIX/VIX3M近10日最高": f"{r.iloc[-10:].max():.3f}（{r.iloc[-10:].idxmax():%m-%d}）"})
+        if r.iloc[-1] > 1:
+            sig(S, "空", "PA", f"VIX 期限倒挂（{r.iloc[-1]:.2f}），市场处于急跌恐慌中")
         if (r.iloc[-1] < 0.95) and (r.iloc[-10:].max() > 1.05):
             sig(S, "多", "PA", f"VIX 倒挂刚结束：{r.iloc[-10:].idxmax():%m-%d} 比值 {r.iloc[-10:].max():.2f}，现在 {r.iloc[-1]:.2f}（恐慌退潮；2007 年来 23 次，120 日后上涨 91%，p≈0.04，样本少）", verified=True)
-        ma200 = spy.rolling(200).mean().iloc[-1]
-        sig(S, "多" if spy.iloc[-1] > ma200 else "空", "PA", f"大盘 SPY {'在' if spy.iloc[-1] > ma200 else '跌破'} 200 日线{'上方' if spy.iloc[-1] > ma200 else ''}")
+        spy = ad.daily("SPY", st)["Close"] if ad.has_keys() else None
+        if spy is not None and len(spy) > 200:
+            ma200 = spy.rolling(200).mean().iloc[-1]
+            sig(S, "多" if spy.iloc[-1] > ma200 else "空", "PA", f"大盘 SPY {'在' if spy.iloc[-1] > ma200 else '跌破'} 200 日线（{ma200:.2f}）{'上方' if spy.iloc[-1] > ma200 else ''}")
     except Exception as e:  # noqa: BLE001
         info["说明"] = f"宏观数据取不到：{e}"
     try:
