@@ -7,7 +7,7 @@ on:
       report:
         description: 报告类型
         type: choice
-        options: [hourly, levels, tech, weekly, mainforce, volume, sentiment, stock, scorecard]
+        options: [blocks, hourly, levels, tech, weekly, mainforce, volume, sentiment, stock, scorecard]
         default: hourly
       tickers:
         description: 股票代码（空格分隔）
@@ -37,6 +37,7 @@ jobs:
           APCA_API_SECRET_KEY: ${{ secrets.APCA_API_SECRET_KEY }}
         run: |
           if [ "$REPORT" = scorecard ]; then python scripts/scorecard.py; exit 0; fi
+          if [ "$REPORT" = blocks ]; then python scripts/block_trades_report.py; exit 0; fi
           case "$REPORT" in
             hourly) s=hourly_report;; levels) s=levels_report;; tech) s=tech_report;;
             weekly) s=weekly_report;; mainforce) s=main_force_report;;
@@ -53,6 +54,8 @@ jobs:
           git config user.email "41898341+github-actions[bot]@users.noreply.github.com"
           git add backtests/results
           [ -f docs/scorecard.json ] && git add docs/scorecard.json
+          [ -f shared/大宗日报.md ] && git add shared/大宗日报.md
+          [ -d reports/blocks ] && git add reports/blocks
           git diff --cached --quiet && exit 0
           git commit -m "快速报告 ${{ inputs.report }} $(date -u +%H:%M)"
           for i in 1 2 3 4 5; do git pull --rebase -X theirs && git push && break; git rebase --abort 2>/dev/null; sleep $((i*5)); done

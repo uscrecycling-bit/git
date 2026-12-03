@@ -59,6 +59,12 @@ jobs:
         run: |
           for tk in TSLA; do python scripts/main_force_report.py $tk 5 > /dev/null || echo "$tk 主力资金出错"; done
 
+      - name: 大宗交易日报（七大股票大宗 + 科技股异常期权）
+        env:
+          APCA_API_KEY_ID: ${{ secrets.APCA_API_KEY_ID }}
+          APCA_API_SECRET_KEY: ${{ secrets.APCA_API_SECRET_KEY }}
+        run: python scripts/block_trades_report.py || echo "大宗日报出错"
+
       - name: 提交日报
         run: |
           git config user.name "github-actions[bot]"
@@ -68,6 +74,8 @@ jobs:
           [ -f docs/scorecard.json ] && git add docs/scorecard.json
           [ -f shared/提醒.md ] && git add shared/提醒.md
           git add backtests/results/mainforce_* 2>/dev/null || true
+          [ -f shared/大宗日报.md ] && git add shared/大宗日报.md
+          [ -d reports/blocks ] && git add reports/blocks
           if git diff --cached --quiet; then
             echo "没有新的日报"
           else
