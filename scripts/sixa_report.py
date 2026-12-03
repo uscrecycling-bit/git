@@ -59,9 +59,39 @@ def ta_block(tk, S):
         sig(S, "多", "TA", f"放量上涨：20 日涨 {ret20:+.1%}，量为 60 日均量的 {vr:.0%}")
     elif ret20 < -0.05 and vr > 1.2:
         sig(S, "空", "TA", f"放量下跌：20 日跌 {ret20:+.1%}")
+    breakout_block(d, S)
     up = (d["Volume"].where(c.diff() > 0, 0).iloc[-20:].sum()) / d["Volume"].iloc[-20:].sum()
     info["上涨日成交占比"] = float(up)
     return info, d
+
+
+def breakout_block(d, S):
+    """突破信号（最近 3 个交易日内出现过就列出）。大盘股的 VCP 我们测过没有优势，标为观察。"""
+    c, h, l_, v = d["Close"], d["High"], d["Low"], d["Volume"]
+    v50 = v.rolling(50).mean()
+    hi252, lo252 = h.shift(1).rolling(252).max(), l_.shift(1).rolling(252).min()
+    hi55, lo55 = h.shift(1).rolling(55).max(), l_.shift(1).rolling(55).min()
+    recent = d.index[-3:]
+    for t in recent:
+        tag = f"（{t:%m-%d}）"
+        if c[t] > hi252[t]:
+            sig(S, "多", "TA", f"突破 52 周新高 {hi252[t]:.2f}{'，并且放量 ' + format(v[t]/v50[t], '.1f') + ' 倍' if v[t] > 1.5 * v50[t] else '，但成交量没放大'}{tag}")
+        elif c[t] > hi55[t]:
+            sig(S, "多", "TA", f"突破 55 日高点 {hi55[t]:.2f}{'（放量）' if v[t] > 1.5 * v50[t] else '（缩量，可靠性较低）'}{tag}")
+        if c[t] < lo252[t]:
+            sig(S, "空", "TA", f"跌破 52 周新低 {lo252[t]:.2f}{tag}")
+        elif c[t] < lo55[t]:
+            sig(S, "空", "TA", f"跌破 55 日低点 {lo55[t]:.2f}{tag}")
+        i = d.index.get_loc(t)
+        if i >= 11 and c.iloc[i] > c.iloc[i - 1]:
+            w = d.iloc[i - 10:i]
+            down_vol = w["Volume"][w["Close"].diff() < 0]
+            if len(down_vol) and v.iloc[i] > down_vol.max():
+                sig(S, "多", "TA", f"口袋支点：上涨日成交量超过前 10 天任何一个下跌日{tag}")
+    # 收缩形态（VCP 雏形）：最近三段 15 日振幅逐段收窄、成交量萎缩、价格在 50 日线上方
+    rng = [(h.iloc[-k * 15:-(k - 1) * 15 or None].max() / l_.iloc[-k * 15:-(k - 1) * 15 or None].min() - 1) for k in (3, 2, 1)]
+    if rng[0] > rng[1] > rng[2] and rng[2] < 0.08 and v.iloc[-15:].mean() < v50.iloc[-1] and c.iloc[-1] > c.rolling(50).mean().iloc[-1]:
+        sig(S, "多", "TA", f"波动收缩（VCP 雏形）：三段振幅 {rng[0]:.0%} → {rng[1]:.0%} → {rng[2]:.0%}，量能萎缩；等放量突破 {h.iloc[-15:].max():.2f} 才算确认（大盘股 VCP 回测无优势）")
 
 
 def levels_block(tk, d, S):
