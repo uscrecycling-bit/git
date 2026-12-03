@@ -113,3 +113,6 @@ STOCKS=
 第 40 次请求：形态回测按四个环境维度存汇总表（扫描器要用）＋ 七大科技股/大盘期权情绪检验（184 周）
 EXAMPLES=24_setups 21_mag7_signals
 STOCKS=
+第 41 次请求：恐慌综合指数（VIX 分位＋期限倒挂＋离高点跌幅＋低于 200 日线），1993 年起长历史检验
+EXAMPLES=25_fear_composite
+STOCKS=
