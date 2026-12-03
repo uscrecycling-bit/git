@@ -7,3 +7,4 @@ __pycache__/
 !backtests/results/**/*.csv
 !reports/**/*.csv
 !shared/*.csv
+!shared/**/*.csv

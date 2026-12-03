@@ -249,8 +249,9 @@ def pa_block(S):
         if vix / v3 > 1:
             sig(S, "空", "PA", f"VIX 期限倒挂（{vix/v3:.2f}），市场处于急跌恐慌中")
         r = (v["^VIX"] / v["^VIX3M"])
+        info["VIX/VIX3M近10日最高"] = f"{r.iloc[-10:].max():.3f}（{r.iloc[-10:].idxmax():%m-%d}）"
         if (r.iloc[-1] < 0.95) and (r.iloc[-10:].max() > 1.05):
-            sig(S, "多", "PA", "VIX 倒挂刚结束（恐慌退潮，历史上 120 日胜率 91%）", verified=True)
+            sig(S, "多", "PA", f"VIX 倒挂刚结束：{r.iloc[-10:].idxmax():%m-%d} 比值 {r.iloc[-10:].max():.2f}，现在 {r.iloc[-1]:.2f}（恐慌退潮；2007 年来 23 次，120 日后上涨 91%，p≈0.04，样本少）", verified=True)
         ma200 = spy.rolling(200).mean().iloc[-1]
         sig(S, "多" if spy.iloc[-1] > ma200 else "空", "PA", f"大盘 SPY {'在' if spy.iloc[-1] > ma200 else '跌破'} 200 日线{'上方' if spy.iloc[-1] > ma200 else ''}")
     except Exception as e:  # noqa: BLE001
@@ -372,7 +373,7 @@ def run(tk: str, card: dict | None, pa_info, pa_sigs):
     OUT.mkdir(parents=True, exist_ok=True)
     (OUT / f"{tk}.md").write_text("\n".join(L), encoding="utf-8")
     print("\n".join(L))
-    return {"代码": tk, "收盘": px, "偏多项": len(bull), "偏空项": len(bear), "倾向": lean, **{f"模型{k}": v for k, v in mdl.items()}}
+    return {"代码": tk, "收盘": px, "偏多信号": "；".join(x["信号"] for x in bull), "偏空信号": "；".join(x["信号"] for x in bear), "偏多项": len(bull), "偏空项": len(bear), "倾向": lean, **{f"模型{k}": v for k, v in mdl.items()}}
 
 
 def main(tickers):
