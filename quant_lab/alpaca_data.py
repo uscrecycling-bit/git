@@ -190,3 +190,15 @@ def big_print_levels(t: pd.DataFrame, min_dollars: float = 1_000_000, top: int =
     g = b.groupby(lvl).agg(dollars=("dollars", "sum"), count=("size", "size"), off=("off_exchange", "mean"))
     g = g.sort_values("dollars", ascending=False).head(top)
     return g.rename(columns={"off": "off_share"}).rename_axis("price").reset_index()
+
+
+NEWS_URL = "https://data.alpaca.markets/v1beta1/news"
+
+
+def news(start, end, symbols: list[str] | None = None, session=None):
+    """Benzinga 新闻（经 Alpaca，2015 起）。逐页产出 [{id, created_at, headline, summary, symbols, ...}]。
+    新闻原文受许可限制：只在内存里用，不要写进仓库。"""
+    params = {"start": _iso(start), "end": _iso(end), "limit": 50, "sort": "asc", "include_content": "false"}
+    if symbols:
+        params["symbols"] = ",".join(symbols)
+    yield from _paged(NEWS_URL, params, "news", session)
