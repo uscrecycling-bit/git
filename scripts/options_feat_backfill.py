@@ -41,7 +41,13 @@ def main(tickers):
             d = todo[t].pop(0)
             try:
                 ch = td.option_eod_chain(t, d)
-                oi = td.option_oi_chain(t, d)
+                try:  # 免费档可能没有未平仓量接口（403），没有就只算报价类特征
+                    oi = td.option_oi_chain(t, d)
+                except Exception as e:  # noqa: BLE001
+                    if n == 0 and not getattr(main, "_oi_warned", False):
+                        print(f"  未平仓量取不到（{e}），只算 IV 价差、偏斜、ATM IV、看跌/看涨成交量比", flush=True)
+                        main._oi_warned = True
+                    oi = None
                 f = td.chain_features(ch, oi, float(closes[t].loc[d]), d)
             except Exception as e:  # noqa: BLE001
                 print(f"  {t} {d.date()} 失败：{e}", flush=True)

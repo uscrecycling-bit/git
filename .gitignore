@@ -8,3 +8,4 @@ __pycache__/
 !reports/**/*.csv
 !shared/*.csv
 !shared/**/*.csv
+!data/**/*.csv
