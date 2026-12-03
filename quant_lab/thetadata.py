@@ -152,8 +152,8 @@ def chain_features(chain: pd.DataFrame, oi: pd.DataFrame, spot: float, day: pd.T
     calls, puts = x[x["right"] == "C"].dropna(subset=["iv"]), x[x["right"] == "P"].dropna(subset=["iv"])
     out = {}
     if len(calls) and len(puts):
-        ac = calls.iloc[(calls["m"] - 1).abs().argsort()[:2]]["iv"].mean()
-        ap = puts.iloc[(puts["m"] - 1).abs().argsort()[:2]]["iv"].mean()
+        ac = calls.iloc[(calls["m"] - 1).abs().argsort()[:1]]["iv"].mean()
+        ap = puts.iloc[(puts["m"] - 1).abs().argsort()[:1]]["iv"].mean()
         otm = puts.iloc[(puts["m"] - 0.9).abs().argsort()[:2]]
         out.update({"IV价差": ac - ap, "ATM_IV": (ac + ap) / 2,
                     "偏斜": otm["iv"].mean() - ac if (otm["m"] - 0.9).abs().min() < 0.05 else np.nan})
