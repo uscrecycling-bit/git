@@ -119,13 +119,12 @@ def section_direction(L):
     L += ["## 六、方向层模型（今日状态）", ""]
     try:
         px = pm.download_prices(list(sec) + ["SPY"], (pd.Timestamp.today() - pd.Timedelta(days=500)).strftime("%Y-%m-%d"))["Close"]
-        spy = px["SPY"].dropna()
-        up = spy.iloc[-1] > spy.rolling(200).mean().iloc[-1]
-        n = fd.liquidity("2024-01-01")["净流动性"]
-        liq = n.diff(13).iloc[-2] > 0  # 晚一周用，和回测一致
-        hold = up and liq
-        L += [f"**德鲁肯米勒式 流动性 × 趋势**（回测两期都提升夏普、降低回撤）：流动性{'扩张' if liq else '收缩'} · "
-              f"SPY {'在' if up else '不在'} 200 日线上方 → **{'持有股票' if hold else '降低仓位 / 拿国债'}**", ""]
+        from quant_lab import allocation as al
+
+        st = al.stance(px["SPY"].dropna(), fd.liquidity("2024-01-01")["净流动性"],
+                       load_fred("VIXCLS", "2024-01-01").dropna(), load_fred("VXVCLS", "2024-01-01").dropna())
+        L += [al.line(st), "",
+              "（只用通过检验的模型：流动性 × 趋势决定基础档位，恐慌退潮加一点、VIX 倒挂中减一点。是仓位纪律，不是买卖建议。）", ""]
         m = px[list(sec)].resample("ME").last()
         mom = ((m / m.shift(3) - 1) + (m / m.shift(6) - 1) + (m / m.shift(12) - 1)) / 3
         cur = mom.iloc[-1].dropna().sort_values(ascending=False)

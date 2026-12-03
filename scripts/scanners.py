@@ -63,7 +63,13 @@ def expectancy(setup: str, reg: dict) -> tuple[float | None, str]:
 def regime_lines(reg: dict) -> list[str]:
     if not reg:
         return []
-    L = ["## 〇、今天的市场环境（环境层）", "",
+    L = ["## 〇、今天的市场环境（环境层）", ""]
+    try:
+        from quant_lab import allocation as al
+        L += [al.line(al.today()), ""]
+    except Exception as e:  # noqa: BLE001
+        L += [f"总仓位取不到：{str(e)[:80]}", ""]
+    L += [
          f"趋势 **{reg.get('趋势')}** · 波动 **{reg.get('波动')}** · 期限 **{reg.get('期限')}** · 广度 **{reg.get('广度')}**", "",
          "各形态在当前环境下的历史期望（2016 起 S&P 500 回测；>0 才值得做，样本内结论，仅供参考）：", ""]
     for name in ("VCP突破", "突破", "EP跳空", "回踩收回"):

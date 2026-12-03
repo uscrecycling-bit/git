@@ -259,6 +259,19 @@ def pa_block(S):
             sig(S, "多" if spy.iloc[-1] > ma200 else "空", "PA", f"大盘 SPY {'在' if spy.iloc[-1] > ma200 else '跌破'} 200 日线（{ma200:.2f}）{'上方' if spy.iloc[-1] > ma200 else ''}")
     except Exception as e:  # noqa: BLE001
         info["说明"] = f"宏观数据取不到：{e}"
+    try:  # 已验证：德鲁肯米勒式 流动性 × 趋势 → 总仓位
+        from quant_lab import allocation as al
+
+        st_ = al.today()
+        info["总仓位"] = f"{st_['档位']}（上限 {st_['股票仓位上限']:.0%}）"
+        both = st_["趋势"] and st_["流动性"]
+        none = not st_["趋势"] and not st_["流动性"]
+        if both or none:
+            sig(S, "多" if both else "空", "PA",
+                f"流动性 × 趋势：{'流动性扩张且大盘在 200 日线上方 → 持有股票' if both else '流动性收缩且大盘跌破 200 日线 → 防守'}（2003 年起两段检验都提升夏普、降低回撤）",
+                verified=True)
+    except Exception as e:  # noqa: BLE001
+        info["总仓位"] = f"取不到：{str(e)[:60]}"
     try:
         from quant_lab.data import load_fred
 
