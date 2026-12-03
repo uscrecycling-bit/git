@@ -137,7 +137,7 @@ def shares_events(facts: dict) -> pd.DataFrame:
 
 def asof_panel(events: dict[str, pd.DataFrame], col: str, dates: pd.DatetimeIndex, max_age_days: int) -> pd.DataFrame:
     """把每只股票的事件表按"申报日 ≤ 调仓日"对齐到月度面板；太旧（超过 max_age_days）的视为缺失。"""
-    left = pd.DataFrame({"date": dates})
+    left = pd.DataFrame({"date": pd.DatetimeIndex(dates).astype("datetime64[ns]")})
     cols = {}
     for tk, ev in events.items():
         if ev is None or ev.empty or col not in ev:
@@ -145,8 +145,10 @@ def asof_panel(events: dict[str, pd.DataFrame], col: str, dates: pd.DatetimeInde
         e = ev[["filed", col]].dropna().sort_values("filed")
         if e.empty:
             continue
-        e = e.rename(columns={"filed": "date"}).assign(_t=lambda x: x["date"])
+        e = e.rename(columns={"filed": "date"})
+        e["date"] = e["date"].astype("datetime64[ns]")
+        e["_t"] = e["date"]
         m = pd.merge_asof(left, e, on="date", direction="backward")
         age = (m["date"] - m["_t"]).dt.days
         cols[tk] = m[col].where(age <= max_age_days).to_numpy()
-    return pd.DataFrame(cols, index=dates)
+    return pd.DataFrame(cols, index=pd.DatetimeIndex(dates))

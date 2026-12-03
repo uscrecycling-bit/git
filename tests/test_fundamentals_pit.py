@@ -60,3 +60,10 @@ def test_asof_panel_respects_filing_date_and_age():
     dates = pd.to_datetime(["2020-01-31", "2020-02-28", "2021-06-30"])
     p = fp.asof_panel(ev, "v", pd.DatetimeIndex(dates), max_age_days=120)
     assert np.isnan(p.loc["2020-01-31", "X"]) and p.loc["2020-02-28", "X"] == 1.0 and np.isnan(p.loc["2021-06-30", "X"])
+
+
+def test_asof_panel_mixed_datetime_units():
+    ev = {"X": pd.DataFrame({"filed": pd.to_datetime(["2020-02-15"]).astype("datetime64[s]"), "v": [2.0]})}
+    dates = pd.DatetimeIndex(pd.to_datetime(["2020-03-31"])).astype("datetime64[us]")
+    p = fp.asof_panel(ev, "v", dates, max_age_days=120)
+    assert p.iloc[0, 0] == 2.0
