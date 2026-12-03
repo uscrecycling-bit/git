@@ -60,7 +60,7 @@ def _get(url: str, params: dict, session=None) -> dict:
                 time.sleep(wait)
             _LAST[0] = time.monotonic()
         r = s.get(url, params=params, headers=_headers(), timeout=60)
-        if r.status_code == 429:
+        if r.status_code == 429 or r.status_code >= 500:  # 限流或服务器临时错误：退避重试
             time.sleep(min(60, 5 * 2 ** attempt))
             continue
         r.raise_for_status()
