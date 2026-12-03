@@ -1,0 +1,126 @@
+"""每日扫描器：Gamma Squeeze 突破 + Martin Luk 买入信号。只发信号给自己，不自动下单。
+
+两个扫描器的信号都标"观察"：规则来自公开资料，还没在我们的数据上回测验证。
+"""
+from __future__ import annotations
+
+import numpy as np
+import pandas as pd
+
+from quant_lab import levels as lv
+
+
+def read_watchlist(path) -> list[str]:
+    out = []
+    for line in open(path, encoding="utf-8"):
+        t = line.split("#")[0].strip().upper()
+        if t:
+            out.append(t)
+    return list(dict.fromkeys(out))
+
+
+def ema(s: pd.Series | pd.DataFrame, n: int):
+    return s.ewm(span=n, adjust=False, min_periods=n).mean()
+
+
+# ===================== Gamma Squeeze =====================
+
+def gamma_metrics(chain: pd.DataFrame, spot: float, prev_close: float) -> dict:
+    """chain 列：type、strike、openInterest、volume、impliedVolatility、dte（雅虎当日期权链）。
+    OI 是当天开盘前的持仓（交易所隔夜更新），所以"call 墙"代表当天开盘时做市商的对冲压力位。"""
+    o, issue = lv.clean_options(chain, spot)
+    if o.empty:
+        return {"问题": issue or "无有效期权数据"}
+    near = o[o["dte"] <= 45]
+    calls = near[near["type"] == "call"]
+    puts = near[near["type"] == "put"]
+    lv_out = lv.option_levels(o, spot, iv_ok=not issue, max_dte=45)
+    c_oi = calls.groupby("strike")["openInterest"].sum()
+    above_prev = c_oi[c_oi.index > prev_close]
+    wall_prev = float(above_prev.idxmax()) if len(above_prev) else np.nan   # 昨收上方最大的 call 墙
+    crossed = c_oi[(c_oi.index > prev_close) & (c_oi.index <= spot)]          # 今天被突破的行权价
+    big = c_oi.quantile(0.8) if len(c_oi) else np.inf
+    c_vol, p_vol = calls["volume"].fillna(0).sum(), puts["volume"].fillna(0).sum()
+    otm = calls[calls["strike"] > spot]
+    return {
+        "问题": issue,
+        "call墙": lv_out.get("call_wall"),
+        "昨收上方call墙": wall_prev,
+        "突破call墙": bool(len(crossed) and crossed.max() >= big) or (not np.isnan(wall_prev) and spot > wall_prev),
+        "突破的行权价": ",".join(f"{k:g}" for k in crossed[crossed >= big].index) or "",
+        "put墙": lv_out.get("put_wall"),
+        "GEX": lv_out.get("gex_total", np.nan),
+        "翻转位": lv_out.get("gamma_flip", np.nan),
+        "认购认沽量比": c_vol / p_vol if p_vol > 0 else np.nan,
+        "价外call量/OI": otm["volume"].fillna(0).sum() / max(otm["openInterest"].sum(), 1),
+        "call成交量": c_vol,
+    }
+
+
+def gamma_score(m: dict, ret: float, vol_ratio: float) -> tuple[int, list[str]]:
+    """4 个条件：①突破 call 墙 ②负 gamma（做市商追涨对冲）③价外 call 放量（新开仓）④股价放量上涨。"""
+    why = []
+    if m.get("突破call墙"):
+        why.append(f"突破 call 墙 {m.get('突破的行权价') or m.get('昨收上方call墙')}")
+    g = m.get("GEX", np.nan)
+    if not np.isnan(g) and g < 0:
+        why.append("净 GEX 为负")
+    if m.get("价外call量/OI", 0) >= 0.5 and (m.get("认购认沽量比") or 0) >= 1.5:
+        why.append(f"价外 call 放量（量/OI {m['价外call量/OI']:.1f}，C/P {m['认购认沽量比']:.1f}）")
+    if ret >= 0.03 and vol_ratio >= 1.5:
+        why.append(f"放量上涨 {ret:+.1%}，量 {vol_ratio:.1f}×")
+    return len(why), why
+
+
+# ===================== Martin Luk =====================
+
+def luk_scan(px: dict[str, pd.DataFrame], spy: pd.Series, adr_min: float = 0.05, rs_top: float = 0.10) -> tuple[pd.DataFrame, dict]:
+    """px：Open/High/Low/Close/Volume 宽表（日线）。返回最后一天触发的信号表和市场状态。
+
+    选股（领涨股）：ADR(20) ≥ 5%；3 个月或 6 个月涨幅在股票池前 10%（Luk 用全市场前 2%，S&P 池子小所以放宽）；
+                    收盘 > EMA21 > EMA50，EMA50 向上。
+    形态（收盘确认版，盘中 5 分钟/开盘区间突破这里做不到）：
+      突破   收盘创 20 日新高；前 10 天收敛（EMA9/21/50 粘合 或 前一天是内包日）；量 ≥ 1.5× 50 日均量；收在当天上 1/3
+      EP     跳空 ≥ 8%，量 ≥ 3× 均量，收盘 ≥ 开盘（事件驱动的跳空突破）
+      回踩   1/3/6 个月涨 ≥ 30% 的强势股，盘中跌破 EMA9 或 EMA21 后收回其上，收阳（"洗盘后收回"）
+    止损 = 当天最低价；仓位 = 0.5% 账户风险 / 止损幅度；止盈跟 9 EMA。
+    """
+    o, h, l, c, v = (px[k] for k in ("Open", "High", "Low", "Close", "Volume"))
+    adr = (h / l - 1).rolling(20, min_periods=15).mean()
+    e9, e21, e50 = ema(c, 9), ema(c, 21), ema(c, 50)
+    r63, r126 = c / c.shift(63) - 1, c / c.shift(126) - 1
+    rs = pd.concat([r63.rank(axis=1, pct=True), r126.rank(axis=1, pct=True)]).groupby(level=0).max()
+    trend = (c > e21) & (e21 > e50) & (e50 > e50.shift(5))
+    leader = (adr >= adr_min) & (rs >= 1 - rs_top) & trend
+    vol50 = v.rolling(50, min_periods=30).mean().shift(1)
+    vr = v / vol50
+    rng = (h - l).replace(0, np.nan)
+    close_pos = (c - l) / rng
+    hi20 = h.rolling(20).max().shift(1)
+    conv = ((e9 - e21).abs() / c < 0.02) & ((e21 - e50).abs() / c < 0.04)
+    inside = (h.shift(1) <= h.shift(2)) & (l.shift(1) >= l.shift(2))
+    tight = conv.shift(1).rolling(10).max().astype(bool) | inside
+    brk = leader & (c > hi20) & tight & (vr >= 1.5) & (close_pos >= 2 / 3)
+    gap = o / c.shift(1) - 1
+    ep = (gap >= 0.08) & (vr >= 3) & (c >= o) & (adr >= adr_min * 0.6)
+    strong = (pd.concat([c / c.shift(n) - 1 for n in (21, 63, 126)]).groupby(level=0).max() >= 0.30)
+    flush = ((l < e9) & (c > e9)) | ((l < e21) & (c > e21))
+    pull = strong & trend & flush & (c > o) & (adr >= adr_min * 0.8)
+
+    d = c.index[-1]
+    rows = []
+    for name, sig in (("突破", brk), ("EP跳空", ep), ("回踩收回", pull)):
+        hit = sig.loc[d]
+        for t in hit[hit.fillna(False)].index:
+            risk = c.at[d, t] / l.at[d, t] - 1
+            rows.append({"代码": t, "形态": name, "收盘": c.at[d, t], "止损(当日低)": l.at[d, t],
+                         "止损幅度": risk, "建议仓位(0.5%风险)": min(0.005 / risk, 0.25) if risk > 0 else np.nan,
+                         "9EMA": e9.at[d, t], "ADR": adr.at[d, t], "RS分位": rs.at[d, t],
+                         "量比": vr.at[d, t], "3月涨幅": r63.at[d, t],
+                         "备注": "止损 >5% 太宽：等回踩或用盘中 5 分钟K线低点" if risk > 0.05 else ""})
+    sig = pd.DataFrame(rows)
+    n_lead = leader.sum(axis=1)
+    sp21 = ema(spy, 21)
+    market = {"日期": d, "领涨股数": int(n_lead.iloc[-1]), "20天前领涨股数": int(n_lead.iloc[-21]) if len(n_lead) > 21 else None,
+              "SPY>21EMA": bool(spy.iloc[-1] > sp21.iloc[-1]), "SPY>50日均线": bool(spy.iloc[-1] > spy.rolling(50).mean().iloc[-1])}
+    return sig, market

@@ -1,0 +1,149 @@
+"""每日扫描：Gamma Squeeze 突破 + Martin Luk 买入信号 → shared/扫描信号.md、reports/scanner/日期.md，并推送 Discord（如已设置）。
+
+只给自己发信号，不自动下单。信号都是"观察"级别：规则未经我们自己的回测验证。不构成投资建议。
+用法：python scripts/scanners.py [gamma|luk|all]
+"""
+from __future__ import annotations
+
+import os
+import sys
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from quant_lab import alpaca_data as ad  # noqa: E402
+from quant_lab import pro_model as pm  # noqa: E402
+from quant_lab import scanners as sc  # noqa: E402
+
+WATCH = ROOT / "shared" / "关注股.txt"
+
+
+def prices(tickers: list[str], days: int = 420) -> dict[str, pd.DataFrame]:
+    start = (pd.Timestamp.today() - pd.Timedelta(days=days)).strftime("%Y-%m-%d")
+    px = pm.download_prices(tickers, start)
+    return {k: px[k] for k in ("Open", "High", "Low", "Close", "Volume")}
+
+
+def yahoo_chain(tk: str, max_exp: int = 8) -> pd.DataFrame:
+    import yfinance as yf
+
+    T = yf.Ticker(tk)
+    today = pd.Timestamp.today().normalize()
+    parts = []
+    for exp in T.options[:max_exp]:
+        dte = (pd.Timestamp(exp) - today).days
+        if dte > 45:
+            break
+        ch = T.option_chain(exp)
+        for kind, df in (("call", ch.calls), ("put", ch.puts)):
+            d = df[["strike", "openInterest", "volume", "impliedVolatility"]].copy()
+            d["type"], d["dte"] = kind, max(dte, 0)
+            parts.append(d)
+    return pd.concat(parts, ignore_index=True) if parts else pd.DataFrame()
+
+
+def gamma_section(watch: list[str], px) -> tuple[list[str], list[str], pd.DataFrame]:
+    c, v = px["Close"], px["Volume"]
+    vr = v.iloc[-1] / v.iloc[-51:-1].mean()
+    rows, alerts = [], []
+    for tk in watch:
+        if tk not in c.columns or c[tk].dropna().size < 60:
+            continue
+        spot, prev = float(c[tk].dropna().iloc[-1]), float(c[tk].dropna().iloc[-2])
+        try:
+            m = sc.gamma_metrics(yahoo_chain(tk), spot, prev)
+        except Exception as e:  # noqa: BLE001
+            m = {"问题": f"期权取数失败：{e}"}
+        ret = spot / prev - 1
+        score, why = sc.gamma_score(m, ret, float(vr.get(tk, np.nan)))
+        rows.append({"代码": tk, "收盘": spot, "涨跌": ret, "量比": vr.get(tk), "得分": score, **m, "理由": "；".join(why)})
+    df = pd.DataFrame(rows)
+    lines = ["## 一、Gamma Squeeze 扫描（关注股）", "",
+             "4 个条件各 1 分：①突破 call 墙 ②净 GEX 为负 ③价外 call 放量 ④放量上涨 ≥3%。**≥3 分且含①④ = 突破信号**。",
+             "数据：雅虎免费期权链（当日 OI/成交量，45 天内到期）；GEX 按常见假设（做市商短 call、长 put）估算，仅供参考。", ""]
+    if df.empty:
+        return lines + ["无数据。", ""], alerts, df
+    df = df.sort_values(["得分", "涨跌"], ascending=False)
+    hit = df[(df["得分"] >= 3) & df["理由"].str.contains("突破 call 墙") & df["理由"].str.contains("放量上涨")]
+    if len(hit):
+        lines.append("**🚀 今日突破：**")
+        for _, r in hit.iterrows():
+            lines.append(f"- **{r['代码']}** {r['收盘']:.2f}（{r['涨跌']:+.1%}）得分 {r['得分']}：{r['理由']}；下一道 call 墙 {r.get('call墙', np.nan):g}")
+            alerts.append(f"🚀 Gamma 突破 {r['代码']} {r['收盘']:.2f}（{r['涨跌']:+.1%}）：{r['理由']}")
+    else:
+        lines.append("今日没有股票同时满足「突破 call 墙 + 放量上涨」。")
+    lines += ["", "| 代码 | 收盘 | 涨跌 | 分 | call墙 | put墙 | 翻转位 | GEX | C/P量比 | 理由 |", "|---|---:|---:|---:|---:|---:|---:|---:|---:|---|"]
+    for _, r in df.head(15).iterrows():
+        f = lambda x, p="{:g}": (p.format(x) if pd.notna(x) else "—")  # noqa: E731
+        lines.append(f"| {r['代码']} | {r['收盘']:.2f} | {r['涨跌']:+.1%} | {r['得分']} | {f(r.get('call墙'))} | {f(r.get('put墙'))} | "
+                     f"{f(r.get('翻转位'))} | {f(r.get('GEX', np.nan) / 1e6 if pd.notna(r.get('GEX', np.nan)) else np.nan, '{:+.0f}M')} | "
+                     f"{f(r.get('认购认沽量比'), '{:.1f}')} | {r['理由'] or r.get('问题', '')} |")
+    return lines + [""], alerts, df
+
+
+def luk_section(watch: list[str], px) -> tuple[list[str], list[str], pd.DataFrame]:
+    spy = px["Close"]["SPY"].dropna() if "SPY" in px["Close"] else None
+    stocks = {k: v.drop(columns=[x for x in ("SPY", "QQQ") if x in v.columns]) for k, v in px.items()}
+    sig, mk = sc.luk_scan(stocks, spy)
+    lines = ["## 二、Martin Luk 买入信号（关注股 + S&P 500）", "",
+             f"市场：领涨股 {mk['领涨股数']} 只（20 天前 {mk['20天前领涨股数']}）"
+             f"{'↑ 扩张，环境偏好' if (mk['20天前领涨股数'] or 0) < mk['领涨股数'] else '↓ 收缩，降低仓位'}；"
+             f"SPY {'在' if mk['SPY>21EMA'] else '不在'} 21EMA 上方，{'在' if mk['SPY>50日均线'] else '不在'} 50 日线上方。", "",
+             "规则：ADR ≥5%、3/6 个月涨幅前 10%、收盘 > EMA21 > EMA50。形态：突破（20 日新高+收敛+放量）/ EP 跳空 ≥8% / 回踩 9 或 21 EMA 后收回。",
+             "止损 = 当天最低价；仓位按每笔亏 0.5% 账户算；跟 9 EMA 止盈。收盘版信号，盘中开盘区间突破需要自己看盘确认。", ""]
+    alerts = []
+    if sig.empty:
+        return lines + ["今日无触发。", ""], alerts, sig
+    sig["关注"] = sig["代码"].isin(watch)
+    sig = sig.sort_values(["关注", "RS分位"], ascending=False)
+    lines += ["| 代码 | 形态 | 收盘 | 止损 | 止损幅度 | 仓位 | 9EMA | ADR | 3月涨幅 | 量比 | 备注 |", "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---|"]
+    for _, r in sig.iterrows():
+        star = "⭐" if r["关注"] else ""
+        lines.append(f"| {star}{r['代码']} | {r['形态']} | {r['收盘']:.2f} | {r['止损(当日低)']:.2f} | {r['止损幅度']:.1%} | "
+                     f"{r['建议仓位(0.5%风险)']:.0%} | {r['9EMA']:.2f} | {r['ADR']:.1%} | {r['3月涨幅']:+.0%} | {r['量比']:.1f} | {r['备注']} |")
+        alerts.append(f"📈 Luk {r['形态']} {star}{r['代码']} {r['收盘']:.2f}，止损 {r['止损(当日低)']:.2f}（{r['止损幅度']:.1%}）")
+    return lines + ["", "⭐ = 关注股。"], alerts, sig
+
+
+def main(which: str = "all"):
+    watch = sc.read_watchlist(WATCH)
+    uni = pm.load_universe()["yf"].tolist() if which in ("all", "luk") else []
+    tickers = list(dict.fromkeys(watch + uni + ["SPY"]))
+    px = prices(tickers)
+    day = px["Close"].index[-1]
+    out = [f"# 每日扫描信号 · {day:%Y-%m-%d}", "",
+           "> 只给自己发信号，不自动下单。规则来自公开资料，**尚未回测验证**，属于观察信号。不构成投资建议。", ""]
+    alerts = []
+    if which in ("all", "gamma"):
+        l, a, _ = gamma_section(watch, px)
+        out += l
+        alerts += a
+    if which in ("all", "luk"):
+        l, a, sig = luk_section(watch, px)
+        out += l
+        alerts += a
+        if len(sig):
+            p = ROOT / "data" / "scanner"
+            p.mkdir(parents=True, exist_ok=True)
+            sig.assign(日期=f"{day:%Y-%m-%d}").to_csv(p / f"luk_{day:%Y%m%d}.csv", index=False)  # 留档，日后统计真实胜率
+    text = "\n".join(out) + "\n"
+    (ROOT / "shared" / "扫描信号.md").write_text(text, encoding="utf-8")
+    rep = ROOT / "reports" / "scanner"
+    rep.mkdir(parents=True, exist_ok=True)
+    (rep / f"{day:%Y-%m-%d}.md").write_text(text, encoding="utf-8")
+    print(text)
+    if os.getenv("DISCORD_WEBHOOK_URL"):
+        from quant_lab import notify
+
+        msg = f"**每日扫描 {day:%m-%d}**\n" + ("\n".join(alerts[:20]) if alerts else "今日无信号")
+        try:
+            notify.send_discord(msg, dry_run=False)
+        except Exception as e:  # noqa: BLE001
+            print(f"Discord 推送失败：{e}")
+
+
+if __name__ == "__main__":
+    main(sys.argv[1] if len(sys.argv) > 1 else "all")

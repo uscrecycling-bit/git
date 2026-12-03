@@ -65,6 +65,13 @@ jobs:
           APCA_API_SECRET_KEY: ${{ secrets.APCA_API_SECRET_KEY }}
         run: python scripts/block_trades_report.py || echo "大宗日报出错"
 
+      - name: 每日扫描（Gamma Squeeze + Martin Luk）
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          APCA_API_KEY_ID: ${{ secrets.APCA_API_KEY_ID }}
+          APCA_API_SECRET_KEY: ${{ secrets.APCA_API_SECRET_KEY }}
+        run: python scripts/scanners.py all || echo "扫描出错"
+
       - name: 提交日报
         run: |
           git config user.name "github-actions[bot]"
@@ -76,6 +83,9 @@ jobs:
           git add backtests/results/mainforce_* 2>/dev/null || true
           [ -f shared/大宗日报.md ] && git add shared/大宗日报.md
           [ -d reports/blocks ] && git add reports/blocks
+          [ -f shared/扫描信号.md ] && git add shared/扫描信号.md
+          [ -d reports/scanner ] && git add reports/scanner
+          [ -d data/scanner ] && git add data/scanner
           if git diff --cached --quiet; then
             echo "没有新的日报"
           else

@@ -7,7 +7,7 @@ on:
       report:
         description: 报告类型
         type: choice
-        options: [sixa, blocks, hourly, levels, tech, weekly, mainforce, volume, sentiment, stock, scorecard]
+        options: [scanner, sixa, blocks, hourly, levels, tech, weekly, mainforce, volume, sentiment, stock, scorecard]
         default: hourly
       tickers:
         description: 股票代码（空格分隔）
@@ -35,9 +35,11 @@ jobs:
           SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT }}
           APCA_API_KEY_ID: ${{ secrets.APCA_API_KEY_ID }}
           APCA_API_SECRET_KEY: ${{ secrets.APCA_API_SECRET_KEY }}
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
         run: |
           if [ "$REPORT" = scorecard ]; then python scripts/scorecard.py; exit 0; fi
           if [ "$REPORT" = blocks ]; then python scripts/block_trades_report.py; exit 0; fi
+          if [ "$REPORT" = scanner ]; then python scripts/scanners.py all; exit 0; fi
           if [ "$REPORT" = sixa ]; then python scripts/sixa_report.py $(echo "$TICKERS" | tr -cd 'A-Za-z0-9.^ \-'); exit 0; fi
           case "$REPORT" in
             hourly) s=hourly_report;; levels) s=levels_report;; tech) s=tech_report;;
@@ -58,6 +60,9 @@ jobs:
           [ -f shared/大宗日报.md ] && git add shared/大宗日报.md
           [ -d reports/blocks ] && git add reports/blocks
           [ -d shared/多空清单 ] && git add shared/多空清单
+          [ -f shared/扫描信号.md ] && git add shared/扫描信号.md
+          [ -d reports/scanner ] && git add reports/scanner
+          [ -d data/scanner ] && git add data/scanner
           git diff --cached --quiet && exit 0
           git commit -m "快速报告 ${{ inputs.report }} $(date -u +%H:%M)"
           for i in 1 2 3 4 5; do git pull --rebase -X theirs && git push && break; git rebase --abort 2>/dev/null; sleep $((i*5)); done

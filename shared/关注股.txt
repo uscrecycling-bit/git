@@ -1,0 +1,30 @@
+# 关注股清单：每行一个代码，# 后面是注释。Gamma 扫描只扫这里；Martin Luk 扫描 = 这里 + S&P 500。
+# 想加减股票，直接在 GitHub 网页上编辑这个文件即可。
+AAPL
+MSFT
+GOOGL
+AMZN
+META
+NVDA
+TSLA
+AVGO
+AMD
+ORCL
+PLTR
+NFLX
+CRM
+ADBE
+MU
+INTC
+QCOM
+TSM
+SMCI
+ARM
+COIN
+MSTR
+HOOD
+IONQ
+RGTI
+SOFI
+SPY
+QQQ
