@@ -155,7 +155,7 @@ def main():
         print(f"新闻情绪特征失败，跳过：{e}", flush=True)
 
     a158 = []
-    if os.getenv("ALPHA158", "1") == "1":  # Qlib Alpha158：每个特征在调仓日做横截面排名（-0.5~0.5）
+    if os.getenv("ALPHA158", "0") == "1":  # Qlib Alpha158（默认关：加入后验证期变差，见交接日志）：每个特征在调仓日做横截面排名（-0.5~0.5）
         from quant_lab.alpha158 import alpha158
 
         A = alpha158(B["open_px"], B["high"], B["low"], B["close"], B["vol"], rebal)

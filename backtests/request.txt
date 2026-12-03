@@ -95,3 +95,6 @@ STOCKS=
 第 34 次请求：ML v3 + 财报 + Qlib Alpha158（158 个特征）
 EXAMPLES=20_ml_v3
 STOCKS=
+第 35 次请求：v3（关 Alpha158）重新生成分数 + 分数校准（看多/看跌概率）
+EXAMPLES=20_ml_v3 22_calibration
+STOCKS=
