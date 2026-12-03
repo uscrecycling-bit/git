@@ -1,0 +1,361 @@
+"""6A 多空清单：每只股票按 FA 基本面 / TA 技术 / MA 资金 / SA 情绪 / PA 宏观政策 / EA 事件 列出偏多和偏空信号，
+再给模型档位与历史概率、关键价位。用法：python scripts/sixa_report.py TSLA [NVDA ...]
+输出 shared/多空清单/<代码>.md 和汇总 shared/多空清单/汇总.csv。
+
+每条信号都标注"已验证"（通过我们 t≥3 或事件检验）或"观察"（没回测或没通过）。缺数据的部分会写明跳过。
+只描述现状，不构成投资建议。
+"""
+from __future__ import annotations
+
+import json
+import os
+import sys
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "scripts"))
+OUT = ROOT / "shared" / "多空清单"
+
+# 已通过检验的信号（来自 shared/待检验.md）
+VERIFIED = {"非流动性", "VIX倒挂结束", "VIX恐慌回落"}
+
+
+def sig(lst, side, dim, text, verified=False):
+    lst.append({"方向": side, "维度": dim, "信号": text, "状态": "已验证" if verified else "观察"})
+
+
+def ta_block(tk, S):
+    from tech_report import indicators, load
+
+    d = indicators(load(tk, start=(pd.Timestamp.today() - pd.Timedelta(days=900)).strftime("%Y-%m-%d")))
+    r, c = d.iloc[-1], d["Close"]
+    info = {"收盘": float(r["Close"]), "ATR%": float(r["ATR14"] / r["Close"])}
+    if r["Close"] > r["SMA50"] and r["Close"] > r["SMA200"]:
+        sig(S, "多", "TA", f"站上 50 日线（{r['SMA50']:.2f}）和 200 日线（{r['SMA200']:.2f}），趋势向上")
+    elif r["Close"] < r["SMA50"] and r["Close"] < r["SMA200"]:
+        sig(S, "空", "TA", f"跌破 50 日线和 200 日线，趋势向下")
+    h, hp = r["MACD_hist"], d["MACD_hist"].iloc[-2]
+    if h > 0 and h > hp:
+        sig(S, "多", "TA", "MACD 柱为正且放大")
+    elif h < 0 and h < hp:
+        sig(S, "空", "TA", "MACD 柱为负且放大")
+    if r["BB_pctB"] > 0.95 or r["RSI14"] > 75:
+        sig(S, "空", "TA", f"位置偏高：布林%B {r['BB_pctB']:.2f}、RSI {r['RSI14']:.0f}，短线过度伸展")
+    elif r["BB_pctB"] < 0.05 or r["RSI14"] < 30:
+        sig(S, "多", "TA", f"超卖：布林%B {r['BB_pctB']:.2f}、RSI {r['RSI14']:.0f}")
+    w = c.resample("W-FRI").last()
+    if len(w) > 40:
+        ma30 = w.rolling(30).mean().iloc[-1]
+        sig(S, "多" if w.iloc[-1] > ma30 else "空", "TA", f"周线{'在' if w.iloc[-1] > ma30 else '跌破'} 30 周线（{ma30:.2f}）{'上方' if w.iloc[-1] > ma30 else ''}")
+    ret20 = c.iloc[-1] / c.iloc[-21] - 1
+    vr = d["Volume"].iloc[-20:].mean() / d["Volume"].iloc[-60:].mean()
+    if ret20 > 0.05 and vr < 0.85:
+        sig(S, "空", "TA", f"缩量上涨：20 日涨 {ret20:+.1%}，量只有 60 日均量的 {vr:.0%}")
+    elif ret20 > 0.05 and vr > 1.2:
+        sig(S, "多", "TA", f"放量上涨：20 日涨 {ret20:+.1%}，量为 60 日均量的 {vr:.0%}")
+    elif ret20 < -0.05 and vr > 1.2:
+        sig(S, "空", "TA", f"放量下跌：20 日跌 {ret20:+.1%}")
+    up = (d["Volume"].where(c.diff() > 0, 0).iloc[-20:].sum()) / d["Volume"].iloc[-20:].sum()
+    info["上涨日成交占比"] = float(up)
+    return info, d
+
+
+def levels_block(tk, d, S):
+    from quant_lab import levels as lv
+
+    spot = float(d["Close"].iloc[-1])
+    L = []
+    for name, a in lv.vwap_anchors(d).items():
+        L.append((lv.anchored_vwap(d, a), f"VWAP {name}", 1.0))
+    for label, win in (("近60天", 60), ("近1年", 252)):
+        prof = lv.volume_profile(d.iloc[-win:])
+        L.append((float(prof.idxmax()), f"{label}成交最密集", 2.0))
+    for k in (10, 50, 100):
+        b = np.floor(spot / k) * k
+        L += [(b, "整数关口", 0.5), (b + k, "整数关口", 0.5)]
+    cl = lv.cluster_levels(L, spot)
+    res = cl[cl["价位"] > spot].sort_values("价位").head(2)
+    sup = cl[cl["价位"] < spot].sort_values("价位", ascending=False).head(2)
+    out = {"阻力": [(float(r["价位"]), r["来源"]) for _, r in res.iterrows()],
+           "支撑": [(float(r["价位"]), r["来源"]) for _, r in sup.iterrows()]}
+    if len(res) and res["价位"].iloc[0] / spot - 1 < 0.02:
+        sig(S, "空", "TA", f"离上方阻力 {res['价位'].iloc[0]:.2f} 不到 2%")
+    if len(sup) and 1 - sup["价位"].iloc[0] / spot < 0.03:
+        sig(S, "多", "TA", f"靠近下方支撑 {sup['价位'].iloc[0]:.2f}（3% 以内）")
+    return out
+
+
+def ma_block(tk, S, card):
+    p = ROOT / "data" / "flow" / f"{tk}.csv"
+    info = {}
+    if p.exists():
+        f = pd.read_csv(p, index_col=0, parse_dates=True).sort_index().iloc[-15:]
+        if len(f) >= 5:
+            net, tot = f["大单净买"].sum(), f["成交额"].sum()
+            px = f["收盘"]
+            info["15日大单净买(百万)"] = net / 1e6
+            info["大宗均价"] = float((f["大宗均价"] * f["场外大宗"]).sum() / f["场外大宗"].sum()) if f["场外大宗"].sum() else np.nan
+            if net / tot > 0.002:
+                sig(S, "多", "MA", f"近 {len(f)} 日大单净买入 {net/1e6:+.0f} 百万美元")
+            elif net / tot < -0.002:
+                sig(S, "空", "MA", f"近 {len(f)} 日大单净卖出 {net/1e6:+.0f} 百万美元")
+            if px.iloc[-1] > px.iloc[0] * 1.03 and net < 0:
+                sig(S, "空", "MA", "价涨大单卖（背离）")
+            elif px.iloc[-1] < px.iloc[0] * 0.97 and net > 0:
+                sig(S, "多", "MA", "价跌大单买（背离，可能有人吸筹）")
+    else:
+        info["说明"] = "逐笔主力资金还在回补，暂缺"
+    blk = ROOT / "shared" / "大宗日报.md"
+    if blk.exists():
+        import re
+
+        m = re.search(rf"^\| {tk} \| (\d+) \| (\d+) \| [\d.]+% \| (\d+)% \| [\d.]+ \| [\d.]+ \| (\d+) / (\d+) \|$", blk.read_text(encoding="utf-8"), re.M)
+        if m:
+            above, below = int(m.group(4)), int(m.group(5))
+            if above > 1.3 * below:
+                sig(S, "多", "MA", f"今日大宗多在 VWAP 上方成交（{above} / {below} 百万）")
+            elif below > 1.3 * above:
+                sig(S, "空", "MA", f"今日大宗多在 VWAP 下方成交（{above} / {below} 百万）")
+    if card and card.get("moneyflow") is not None:
+        mf = card["moneyflow"]
+        if mf >= 60:
+            sig(S, "多", "MA", f"资金面分数 {mf}（全市场前 40%）")
+        elif mf <= 40:
+            sig(S, "空", "MA", f"资金面分数 {mf}（全市场后 40%）")
+    return info
+
+
+def sa_block(tk, S, card):
+    info = {}
+    if card:
+        fg = card.get("fg")
+        info["恐惧贪婪"] = fg
+        if fg is not None and fg >= 75:
+            sig(S, "空", "SA", f"恐惧贪婪 {fg}（过热，逆向偏空）")
+        elif fg is not None and fg <= 25:
+            sig(S, "多", "SA", f"恐惧贪婪 {fg}（极度恐惧，逆向偏多）")
+        iv, rv = card.get("iv"), card.get("rv20")
+        if iv and rv:
+            info["IV/RV"] = f"{iv}/{rv}"
+            if iv < rv * 0.7:
+                sig(S, "多", "SA", f"期权隐含波动 {iv}% 远低于实际波动 {rv}%（期权市场不恐慌）")
+            elif iv > rv * 1.3:
+                sig(S, "空", "SA", f"期权隐含波动 {iv}% 明显高于实际 {rv}%（有人在买保护）")
+        if card.get("dp_dir") in ("偏多", "偏空"):
+            sig(S, "多" if card["dp_dir"] == "偏多" else "空", "SA", f"FINRA 场外卖空代理{card['dp_dir']}（之前测过效果弱）")
+    hp = ROOT / "reports" / "popular"
+    files = sorted(hp.glob("20*.csv"))
+    if files:
+        h = pd.read_csv(files[-1])
+        col = next((c for c in h.columns if c.lower() in ("ticker", "代码", "symbol")), None)
+        if col:
+            row = h[h[col] == tk]
+            if len(row):
+                info["社交热度"] = row.to_dict("records")[0]
+    try:
+        from quant_lab import news_features as nf
+
+        P = nf.panels(nf.load(), pd.DatetimeIndex([pd.Timestamp.today().normalize()]), [tk])
+        if P:
+            s5 = P["新闻情绪5"].iloc[-1][tk]
+            if pd.notna(s5):
+                info["新闻情绪5日"] = float(s5)
+                if s5 > 0.3:
+                    sig(S, "多", "SA", f"近 5 天新闻情绪偏正面（{s5:+.2f}）")
+                elif s5 < -0.3:
+                    sig(S, "空", "SA", f"近 5 天新闻情绪偏负面（{s5:+.2f}）")
+    except Exception:  # noqa: BLE001
+        pass
+    op = ROOT / "data" / "options_feat" / f"{tk}.csv"
+    if op.exists():
+        o = pd.read_csv(op).sort_values("date").iloc[-1]
+        if pd.notna(o.get("IV价差")):
+            info["IV价差"] = float(o["IV价差"])
+            if o["IV价差"] > 0.02:
+                sig(S, "多", "SA", f"看涨期权比看跌贵（IV 价差 {o['IV价差']:+.3f}）")
+            elif o["IV价差"] < -0.02:
+                sig(S, "空", "SA", f"看跌期权比看涨贵（IV 价差 {o['IV价差']:+.3f}）")
+        if pd.notna(o.get("偏斜")) and o["偏斜"] > 0.08:
+            sig(S, "空", "SA", f"价外看跌期权特别贵（偏斜 {o['偏斜']:.3f}）")
+    return info
+
+
+def fa_block(tk, S, card):
+    info = {}
+    p = ROOT / "backtests" / "results" / "fundamental_z.csv.gz"
+    if p.exists():
+        z = pd.read_csv(p, index_col=[0, 1], parse_dates=[0])
+        try:
+            last = z.xs(tk, level=1).dropna(how="all").iloc[-1]
+            names = {"盈利收益率": "便宜（盈利收益率高）", "盈利能力": "盈利能力强", "应计质量": "利润现金含量高", "资产增长": "扩张克制", "SUE": "最近财报超预期"}
+            neg = {"盈利收益率": "贵（盈利收益率低）", "盈利能力": "盈利能力弱", "应计质量": "利润现金含量低", "资产增长": "扩张过快", "SUE": "最近财报低于预期"}
+            for k, v in last.items():
+                if pd.isna(v):
+                    continue
+                info[k] = round(float(v), 2)
+                if v > 0.7:
+                    sig(S, "多", "FA", f"{names.get(k, k)}（行业内 z {v:+.1f}）")
+                elif v < -0.7:
+                    sig(S, "空", "FA", f"{neg.get(k, k)}（行业内 z {v:+.1f}）")
+        except KeyError:
+            info["说明"] = "没有该股票的财报因子"
+    if card and card.get("value") is not None:
+        info["价值分"] = card["value"]
+    return info
+
+
+def pa_block(S):
+    info = {}
+    try:
+        import yfinance as yf
+
+        v = yf.download(["^VIX", "^VIX3M", "SPY"], period="1y", progress=False, auto_adjust=True)["Close"].dropna()
+        vix, v3, spy = v["^VIX"].iloc[-1], v["^VIX3M"].iloc[-1], v["SPY"]
+        info.update({"VIX": round(float(vix), 2), "VIX/VIX3M": round(float(vix / v3), 3)})
+        if vix / v3 > 1:
+            sig(S, "空", "PA", f"VIX 期限倒挂（{vix/v3:.2f}），市场处于急跌恐慌中")
+        r = (v["^VIX"] / v["^VIX3M"])
+        if (r.iloc[-1] < 0.95) and (r.iloc[-10:].max() > 1.05):
+            sig(S, "多", "PA", "VIX 倒挂刚结束（恐慌退潮，历史上 120 日胜率 91%）", verified=True)
+        ma200 = spy.rolling(200).mean().iloc[-1]
+        sig(S, "多" if spy.iloc[-1] > ma200 else "空", "PA", f"大盘 SPY {'在' if spy.iloc[-1] > ma200 else '跌破'} 200 日线{'上方' if spy.iloc[-1] > ma200 else ''}")
+    except Exception as e:  # noqa: BLE001
+        info["说明"] = f"宏观数据取不到：{e}"
+    try:
+        from quant_lab.data import load_fred
+
+        hy = load_fred("BAMLH0A0HYM2", (pd.Timestamp.today() - pd.Timedelta(days=120)).strftime("%Y-%m-%d")).dropna()
+        ch = hy.iloc[-1] - hy.iloc[-21]
+        info["高收益债利差"] = round(float(hy.iloc[-1]), 2)
+        if ch > 0.4:
+            sig(S, "空", "PA", f"高收益债利差一个月扩大 {ch:+.2f}（信用风险上升）")
+        elif ch < -0.3:
+            sig(S, "多", "PA", f"高收益债利差一个月收窄 {ch:+.2f}")
+    except Exception:  # noqa: BLE001
+        pass
+    return info
+
+
+def ea_block(tk, S):
+    info = {}
+    try:
+        import yfinance as yf
+
+        cal = yf.Ticker(tk).calendar
+        ed = cal.get("Earnings Date") if isinstance(cal, dict) else None
+        if ed:
+            d0 = pd.Timestamp(ed[0] if isinstance(ed, list) else ed)
+            days = (d0 - pd.Timestamp.today().normalize()).days
+            info["下次财报"] = str(d0.date())
+            if 0 <= days <= 14:
+                sig(S, "中", "EA", f"{days} 天后发布财报，波动可能放大")
+    except Exception:  # noqa: BLE001
+        pass
+    if os.getenv("SEC_USER_AGENT"):
+        try:
+            from quant_lab import sec_edgar as se
+
+            tr = se.fetch_insider_trades(tk, max_filings=60)
+            if len(tr):
+                col = next((c for c in tr.columns if "date" in c.lower()), None)
+                if col:
+                    tr = tr[pd.to_datetime(tr[col]) >= pd.Timestamp.today() - pd.Timedelta(days=90)]
+                code = next((c for c in tr.columns if "code" in c.lower()), None)
+                if code is not None:
+                    buys = (tr[code] == "P").sum()
+                    sells = (tr[code] == "S").sum()
+                    info["近90天内部人"] = f"公开市场买入 {buys} 笔、卖出 {sells} 笔"
+                    if buys > 0:
+                        sig(S, "多", "EA", f"近 90 天内部人公开市场买入 {buys} 笔")
+        except Exception as e:  # noqa: BLE001
+            info["内部人"] = f"取不到：{e}"
+    return info
+
+
+def model_block(tk):
+    sp, cp = ROOT / "backtests" / "results" / "ml_v3_scores.csv.gz", ROOT / "backtests" / "results" / "calibration.csv"
+    if not (sp.exists() and cp.exists()):
+        return {}
+    s = pd.read_csv(sp, index_col=0, parse_dates=True).dropna(how="all").iloc[-1].dropna()
+    if tk not in s:
+        return {}
+    pct = s.rank(pct=True)[tk]
+    q = int(min(5, max(1, np.ceil(pct * 5))))
+    c = pd.read_csv(cp)
+    c = c[c["期间"].str.contains("验证")].set_index("档")
+    return {"百分位": round(pct * 100), "档": q, "看多概率": float(c.loc[q, "跑赢概率"]), "上涨概率": float(c.loc[q, "上涨概率"])}
+
+
+def run(tk: str, card: dict | None, pa_info, pa_sigs):
+    S = list(pa_sigs)
+    secs = {}
+    for name, fn in (("TA", lambda: ta_block(tk, S)), ):
+        try:
+            secs["TA"], d = fn()
+            secs["价位"] = levels_block(tk, d, S)
+        except Exception as e:  # noqa: BLE001
+            secs["TA"] = {"说明": f"失败：{e}"}
+    for key, fn in (("MA", lambda: ma_block(tk, S, card)), ("SA", lambda: sa_block(tk, S, card)),
+                    ("FA", lambda: fa_block(tk, S, card)), ("EA", lambda: ea_block(tk, S))):
+        try:
+            secs[key] = fn()
+        except Exception as e:  # noqa: BLE001
+            secs[key] = {"说明": f"失败：{e}"}
+    secs["PA"] = pa_info
+    mdl = model_block(tk)
+    bull = [x for x in S if x["方向"] == "多"]
+    bear = [x for x in S if x["方向"] == "空"]
+    lean = "偏多" if len(bull) > len(bear) + 1 else "偏空" if len(bear) > len(bull) + 1 else "多空分歧"
+    px = secs.get("TA", {}).get("收盘", np.nan)
+    L = [f"# {tk} 6A 多空清单（{pd.Timestamp.today().date()}，收盘 {px:.2f}）", "",
+         f"**综合：偏多 {len(bull)} 项、偏空 {len(bear)} 项 → {lean}**（信号大多还没通过回测，只描述现状）", ""]
+    if mdl:
+        L += [f"**模型**：全市场百分位 {mdl['百分位']}（第 {mdl['档']} 档）；历史上这一档下个月跑赢中位数的概率 {mdl['看多概率']:.1%}、上涨概率 {mdl['上涨概率']:.1%}。"
+              + ("接近 50%，没有可靠方向。" if abs(mdl["看多概率"] - 0.5) < 0.02 else ""), ""]
+    dims = {"FA": "基本面", "TA": "技术面", "MA": "资金面", "SA": "情绪面", "PA": "宏观政策", "EA": "事件"}
+    for k, nm in dims.items():
+        L.append(f"## {k} {nm}")
+        items = [x for x in S if x["维度"] == k]
+        for x in items:
+            mark = "▲" if x["方向"] == "多" else "▼" if x["方向"] == "空" else "●"
+            L.append(f"- {mark} {x['信号']}（{x['状态']}）")
+        if not items:
+            L.append("- 没有明显信号")
+        extra = {a: b for a, b in (secs.get(k) or {}).items() if a not in ("收盘",)}
+        if extra:
+            L.append("- 数据：" + "；".join(f"{a} {b if not isinstance(b, float) else round(b, 3)}" for a, b in extra.items() if not isinstance(b, dict)))
+        L.append("")
+    lv = secs.get("价位", {})
+    if lv:
+        L.append("## 关键价位")
+        L += [f"- 阻力 {p:.2f}（{s}）" for p, s in lv.get("阻力", [])]
+        L += [f"- 支撑 {p:.2f}（{s}）" for p, s in lv.get("支撑", [])]
+        atr = secs.get("TA", {}).get("ATR%")
+        if atr:
+            L.append(f"- 日均波动约 {atr:.1%}（ATR），止损距离可参考 1.5–2 倍")
+        L.append("")
+    L.append("不构成投资建议。")
+    OUT.mkdir(parents=True, exist_ok=True)
+    (OUT / f"{tk}.md").write_text("\n".join(L), encoding="utf-8")
+    print("\n".join(L))
+    return {"代码": tk, "收盘": px, "偏多项": len(bull), "偏空项": len(bear), "倾向": lean, **{f"模型{k}": v for k, v in mdl.items()}}
+
+
+def main(tickers):
+    cards = {}
+    sc = ROOT / "docs" / "scorecard.json"
+    if sc.exists():
+        cards = {r["ticker"]: r for r in json.loads(sc.read_text())["rows"]}
+    pa_sigs: list = []
+    pa_info = pa_block(pa_sigs)
+    rows = [run(t, cards.get(t), pa_info, pa_sigs) for t in tickers]
+    OUT.mkdir(parents=True, exist_ok=True)
+    pd.DataFrame(rows).to_csv(OUT / "汇总.csv", index=False, encoding="utf-8-sig")
+
+
+if __name__ == "__main__":
+    main([a.upper() for a in sys.argv[1:]] or ["AAPL", "MSFT", "GOOGL", "AMZN", "META", "NVDA", "TSLA"])
