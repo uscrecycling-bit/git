@@ -86,8 +86,7 @@ def build(extra_tickers=(), member_mask=None):
 
     macro = pd.DataFrame(index=close.index)
     try:
-        vix = yf.download("^VIX", start=START, progress=False, auto_adjust=False)["Close"]
-        macro["VIX"] = (vix.iloc[:, 0] if isinstance(vix, pd.DataFrame) else vix).reindex(close.index).ffill()
+        macro["VIX"] = load_fred("VIXCLS", START).reindex(close.index).ffill()  # FRED 官方 VIX，替代雅虎
     except Exception as e:  # noqa: BLE001
         print(f"VIX 下载失败：{e}")
     for sid, name in (("T10Y2Y", "利差10年-2年"), ("BAMLH0A0HYM2", "高收益债利差")):

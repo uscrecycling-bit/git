@@ -1,0 +1,14 @@
+[package]
+name = "rt-engine"
+version = "0.1.0"
+edition = "2021"
+description = "实时期权流 / GEX 计算核心（Rust）：逐笔判断主动方向、滚动资金流、Gamma 墙与翻转位、阈值提醒"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1

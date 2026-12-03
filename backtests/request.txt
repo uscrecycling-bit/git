@@ -101,3 +101,6 @@ STOCKS=
 第 36 次请求：传奇投资人方法检验（海龟、趋势过滤、神奇公式、CAN SLIM）
 EXAMPLES=23_legends
 STOCKS=
+第 37 次请求：训练数据换成 Alpaca（2016 起官方 SIP；更早用雅虎补齐）→ 重跑诚实评估 + ML v3 + 校准，和雅虎版对比
+EXAMPLES=18_honest_eval 20_ml_v3 22_calibration
+STOCKS=

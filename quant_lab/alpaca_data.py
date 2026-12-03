@@ -202,3 +202,36 @@ def news(start, end, symbols: list[str] | None = None, session=None):
     if symbols:
         params["symbols"] = ",".join(symbols)
     yield from _paged(NEWS_URL, params, "news", session)
+
+
+ALPACA_START = pd.Timestamp("2016-01-04")  # Alpaca SIP 日线最早可用日
+
+
+def daily_panel(tickers: list[str], start: str, end=None) -> dict[str, pd.DataFrame]:
+    """批量日线宽表（列名沿用雅虎格式 BRK-B）。
+    Close/Open/High/Low  复权价（拆股+分红，adjustment=all）
+    RawClose             只做拆股调整的价格（算股息率、价格过滤、成交额用）
+    Volume               拆股调整后的成交量
+    Dividends            每股分红：由"全复权 / 拆股复权"比例在除息日的跳变反推
+    """
+    to_alp = {t: t.replace("-", ".") for t in tickers}
+    back = {v: k for k, v in to_alp.items()}
+    s = max(pd.Timestamp(start), ALPACA_START)
+
+    def wide(adj):
+        b = bars(list(to_alp.values()), s, end, timeframe="1Day", adjustment=adj)
+        out = {}
+        for k in ("Open", "High", "Low", "Close", "Volume"):
+            cols = {back.get(sym, sym): d[k] for sym, d in b.items()}
+            w = pd.DataFrame(cols)
+            w.index = pd.DatetimeIndex(w.index).tz_localize(None).normalize()
+            out[k] = w.sort_index()
+        return out
+
+    a, sp = wide("all"), wide("split")
+    sp = {k: v.reindex_like(a["Close"]) for k, v in sp.items()}
+    f = a["Close"] / sp["Close"]                      # 分红调整因子，除息日前一天变小
+    jump = (1 - f.shift(1) / f).clip(lower=0)         # 除息日：D / P_{t-1}
+    div = (jump * sp["Close"].shift(1)).where(jump > 1e-4, 0.0).fillna(0.0)
+    return {"Open": a["Open"], "High": a["High"], "Low": a["Low"], "Close": a["Close"],
+            "RawClose": sp["Close"], "Volume": sp["Volume"], "Dividends": div}

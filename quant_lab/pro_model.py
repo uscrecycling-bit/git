@@ -72,6 +72,48 @@ def download_prices(tickers: list[str], start: str, end: str | None = None, chun
     Dividends      每股分红（除息日记录），按历史时点可用
     Volume         成交量
     """
+    import os
+
+    from quant_lab import alpaca_data as ad
+
+    src = os.getenv("PRICE_SOURCE", "alpaca" if ad.has_keys() else "yahoo")
+    if src == "alpaca":
+        return _download_alpaca_spliced(tickers, start, end, chunk)
+    return _download_yahoo(tickers, start, end, chunk)
+
+
+def _download_alpaca_spliced(tickers, start, end, chunk):
+    """2016 起用 Alpaca（官方 SIP 数据，含部分退市股）；更早的部分用雅虎补，并在衔接日按比例对齐。"""
+    from quant_lab import alpaca_data as ad
+
+    alp = ad.daily_panel(list(tickers), start, end)
+    print(f"[数据源] Alpaca：{alp['Close'].shape[1]}/{len(tickers)} 只有数据，"
+          f"{alp['Close'].index.min():%Y-%m-%d} 起")
+    if pd.Timestamp(start) >= ad.ALPACA_START:
+        return alp
+    cut = ad.ALPACA_START
+    try:
+        yh = _download_yahoo(tickers, start, (cut + pd.Timedelta(days=10)).strftime("%Y-%m-%d"), chunk)
+    except Exception as e:  # noqa: BLE001
+        print(f"[数据源] 雅虎补 {start}~2016 失败（{e}），只用 Alpaca")
+        return alp
+    out = {}
+    for k in alp:
+        a = alp[k]
+        y = yh.get(k, pd.DataFrame()).reindex(columns=a.columns.union(yh.get(k, pd.DataFrame()).columns))
+        a = a.reindex(columns=y.columns)
+        if k in ("Open", "High", "Low", "Close", "RawClose"):
+            base = "Close" if k != "RawClose" else "RawClose"
+            ya, aa = yh[base].reindex(columns=a.columns), alp[base].reindex(columns=a.columns)
+            common = ya.index.intersection(aa.index)
+            ratio = (aa.loc[common] / ya.loc[common]).median() if len(common) else pd.Series(1.0, index=a.columns)
+            y = y.mul(ratio.fillna(1.0), axis=1)
+        out[k] = pd.concat([y[y.index < cut], a[a.index >= cut]]).sort_index()
+    print(f"[数据源] 2016 年以前用雅虎补齐，共 {out['Close'].shape[1]} 只")
+    return out
+
+
+def _download_yahoo(tickers, start, end, chunk):
     import yfinance as yf
 
     keys = ["Open", "High", "Low", "Close", "Adj Close", "Volume", "Dividends"]
