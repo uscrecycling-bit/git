@@ -252,7 +252,7 @@ def pa_block(S):
         if r.iloc[-1] > 1:
             sig(S, "空", "PA", f"VIX 期限倒挂（{r.iloc[-1]:.2f}），市场处于急跌恐慌中")
         if (r.iloc[-1] < 0.95) and (r.iloc[-10:].max() > 1.05):
-            sig(S, "多", "PA", f"VIX 倒挂刚结束：{r.iloc[-10:].idxmax():%m-%d} 比值 {r.iloc[-10:].max():.2f}，现在 {r.iloc[-1]:.2f}（恐慌退潮；2007 年来 23 次，120 日后上涨 91%，p≈0.04，样本少）", verified=True)
+            sig(S, "多", "PA", f"VIX 倒挂刚结束：{r.iloc[-10:].idxmax():%m-%d} 比值 {r.iloc[-10:].max():.2f}，现在 {r.iloc[-1]:.2f}（恐慌退潮；事件统计上 120 日后多为上涨，但据此加仓在复测里没有稳定改善，只作观察）")
         spy = ad.daily("SPY", st)["Close"] if ad.has_keys() else None
         if spy is not None and len(spy) > 200:
             ma200 = spy.rolling(200).mean().iloc[-1]
@@ -268,8 +268,7 @@ def pa_block(S):
         none = not st_["趋势"] and not st_["流动性"]
         if both or none:
             sig(S, "多" if both else "空", "PA",
-                f"流动性 × 趋势：{'流动性扩张且大盘在 200 日线上方 → 持有股票' if both else '流动性收缩且大盘跌破 200 日线 → 防守'}（2003 年起两段检验都提升夏普、降低回撤）",
-                verified=True)
+                f"流动性 × 趋势：{'流动性扩张且大盘在 200 日线上方 → 持有股票' if both else '流动性收缩且大盘跌破 200 日线 → 防守'}（夏普和回撤优于 200 日线，但扣成本后没有明确跑赢固定 75% SPY，纸面跟踪中）")
     except Exception as e:  # noqa: BLE001
         info["总仓位"] = f"取不到：{str(e)[:60]}"
     try:

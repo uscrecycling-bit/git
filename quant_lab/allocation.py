@@ -1,4 +1,9 @@
-"""总仓位判断：只用通过前后两段检验的模型合成，给出"进攻 / 中性 / 防守"和股票仓位上限。
+"""总仓位判断（纸面跟踪中，未升级实盘）：给出"进攻 / 中性 / 防守"和股票仓位上限。
+
+状态说明（2026-12-03 独立复测后修订）：
+  - 100/60/20 三档是未单独回测的参数；扣成本、次日开盘执行后，2015 年起没有明确跑赢"固定 75% SPY"这个同等风险基准。
+  - 恐慌退潮不再加仓，只作观察提示；VIX 倒挂减仓列为风控候选（减回撤但牺牲收益、多交易），不改仓位。
+  - 规则先锁定做纸面跟踪（data/allocation_log.csv），不直接用于实盘。
 
   ① 流动性 × 趋势（德鲁肯米勒式，已验证）：净流动性 13 周扩张（晚一周用）且 SPY 在 200 日线上方
   ② VIX 倒挂结束 = 恐慌退潮（已验证，样本少）：近 10 天 VIX/VIX3M 最高 > 1.05、现在 < 0.95
@@ -27,11 +32,9 @@ def stance(spy: pd.Series, net_liq: pd.Series, vix: pd.Series, vix3m: pd.Series)
     why = [f"流动性{'扩张' if liq else '收缩'}（净流动性 13 周 {d13.iloc[-2]:+,.0f} 十亿美元）",
            f"SPY {'在' if trend else '跌破'} 200 日线（{spy.iloc[-1]:.2f} vs {ma200.iloc[-1]:.2f}）"]
     if receding:
-        cap = min(1.0, cap + 0.2)
-        why.append(f"恐慌退潮：近 10 天 VIX/VIX3M 最高 {r.iloc[-10:].max():.2f}，现在 {r.iloc[-1]:.2f}")
+        why.append(f"观察：恐慌退潮（近 10 天 VIX/VIX3M 最高 {r.iloc[-10:].max():.2f}，现在 {r.iloc[-1]:.2f}），不加仓")
     if inverted:
-        cap = max(0.0, cap - 0.2)
-        why.append(f"VIX 期限倒挂中（{r.iloc[-1]:.2f}），恐慌未结束")
+        why.append(f"风控候选：VIX 期限倒挂中（{r.iloc[-1]:.2f}），历史上减仓能降回撤但牺牲收益，暂不自动减")
     level = "进攻" if cap >= 0.9 else "中性" if cap >= 0.5 else "防守"
     return {"档位": level, "股票仓位上限": cap, "趋势": trend, "流动性": liq, "恐慌退潮": receding, "倒挂中": inverted, "理由": why}
 
@@ -53,4 +56,21 @@ def today() -> dict:
 
 
 def line(s: dict) -> str:
-    return (f"**总仓位：{s['档位']}（股票仓位上限 {s['股票仓位上限']:.0%}）** — " + "；".join(s["理由"]))
+    return (f"**总仓位（纸面跟踪，未升级实盘）：{s['档位']}（上限 {s['股票仓位上限']:.0%}）** — " + "；".join(s["理由"])
+            + "。注意：扣成本后 2015 年起没有明确跑赢固定 75% SPY。")
+
+
+def log_today(path) -> dict:
+    """纸面跟踪：每天记一行（日期、档位、上限、SPY 收盘），日后和固定 75% 基准对比真实结果。"""
+    import os
+
+    spy, nl, vix, v3 = load_inputs()
+    s = stance(spy, nl, vix, v3)
+    row = pd.DataFrame([{"日期": spy.index[-1].strftime("%Y-%m-%d"), "档位": s["档位"], "上限": s["股票仓位上限"],
+                         "趋势": s["趋势"], "流动性": s["流动性"], "恐慌退潮": s["恐慌退潮"], "倒挂中": s["倒挂中"],
+                         "SPY收盘": round(float(spy.iloc[-1]), 2)}])
+    if os.path.exists(path):
+        old = pd.read_csv(path)
+        row = pd.concat([old[old["日期"] != row["日期"].iloc[0]], row], ignore_index=True)
+    row.to_csv(path, index=False)
+    return s

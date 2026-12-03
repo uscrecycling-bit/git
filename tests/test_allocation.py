@@ -24,6 +24,6 @@ def test_attack_neutral_defense():
 
 def test_panic_adjustments():
     s = al.stance(*_inputs(False, False, [1.1, 1.08, 1.0, 0.97, 0.93]))
-    assert s["恐慌退潮"] and abs(s["股票仓位上限"] - 0.4) < 1e-9
+    assert s["恐慌退潮"] and abs(s["股票仓位上限"] - 0.2) < 1e-9   # 只提示，不加仓
     s2 = al.stance(*_inputs(True, True, [1.1]))
-    assert s2["倒挂中"] and abs(s2["股票仓位上限"] - 0.8) < 1e-9
+    assert s2["倒挂中"] and abs(s2["股票仓位上限"] - 1.0) < 1e-9   # 风控候选，不自动减

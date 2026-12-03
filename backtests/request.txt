@@ -125,3 +125,6 @@ STOCKS=
 第 44 次请求：见底与逃顶信号检验（4 个见底 + 5 个逃顶，SPY 2000 年起，S&P 历史成分股算广度）
 EXAMPLES=28_tops_bottoms
 STOCKS=
+第 45 次请求：仓位规则公平复测（次日开盘执行、扣成本、和同等平均仓位的固定 SPY 比）
+EXAMPLES=29_allocation_fair
+STOCKS=

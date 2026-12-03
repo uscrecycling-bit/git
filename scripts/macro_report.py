@@ -123,8 +123,12 @@ def section_direction(L):
 
         st = al.stance(px["SPY"].dropna(), fd.liquidity("2024-01-01")["净流动性"],
                        load_fred("VIXCLS", "2024-01-01").dropna(), load_fred("VXVCLS", "2024-01-01").dropna())
+        try:
+            al.log_today(ROOT / "data" / "allocation_log.csv")  # 纸面跟踪
+        except Exception as e:  # noqa: BLE001
+            print(f"纸面跟踪记录失败：{e}")
         L += [al.line(st), "",
-              "（只用通过检验的模型：流动性 × 趋势决定基础档位，恐慌退潮加一点、VIX 倒挂中减一点。是仓位纪律，不是买卖建议。）", ""]
+              "（纸面跟踪中：流动性 × 趋势定档位；恐慌退潮只提示、VIX 倒挂列为风控候选，都不改仓位。2015 年起扣成本后没有明确跑赢固定 75% SPY，不用于实盘。）", ""]
         m = px[list(sec)].resample("ME").last()
         mom = ((m / m.shift(3) - 1) + (m / m.shift(6) - 1) + (m / m.shift(12) - 1)) / 3
         cur = mom.iloc[-1].dropna().sort_values(ascending=False)
