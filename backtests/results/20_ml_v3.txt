@@ -1,327 +1,327 @@
-HTTP Error 404: {"quoteSummary":{"result":null,"error":{"code":"Not Found","description":"Quote not found for symbol: CEPH"}}}
-$ARNC: possibly delisted; no timezone found
-$ATVI: possibly delisted; no timezone found
-$CEPH: possibly delisted; no timezone found
-$AVP: possibly delisted; no timezone found
-$BJS: possibly delisted; no timezone found
-$ABMD: possibly delisted; no timezone found
-$CBS: possibly delisted; no timezone found
-$CBE: possibly delisted; no timezone found
-$ADS: possibly delisted; no timezone found
-$BIG: possibly delisted; no timezone found
-$BXLT: possibly delisted; no timezone found
-$ABKFQ: possibly delisted; no timezone found
-$CBH: possibly delisted; no timezone found
-$ALTR: possibly delisted; no timezone found
-$BDK: possibly delisted; no timezone found
-$AW: possibly delisted; no timezone found
-$BCR: possibly delisted; no timezone found
+HTTP Error 404: {"quoteSummary":{"result":null,"error":{"code":"Not Found","description":"Quote not found for symbol: CCTYQ"}}}
+HTTP Error 404: {"quoteSummary":{"result":null,"error":{"code":"Not Found","description":"Quote not found for symbol: BIG"}}}
 $CCTYQ: possibly delisted; no timezone found
-$ABC: possibly delisted; no timezone found
-$ABS: possibly delisted; no timezone found
-$AKS: possibly delisted; no timezone found
-$BLL: possibly delisted; no timezone found
-$APCC: possibly delisted; no timezone found
-$ALXN: possibly delisted; no timezone found
-$BK: possibly delisted; no price data found  (1d 2005-01-01 -> 2026-12-02)
-$ACAS: possibly delisted; no timezone found
-$BRL: possibly delisted; no timezone found
-$ANRZQ: possibly delisted; no timezone found
-$BOL: possibly delisted; no timezone found
-$CDAY: possibly delisted; no timezone found
-$CHIR: possibly delisted; no timezone found
-$AET: possibly delisted; no timezone found
+$BIG: possibly delisted; no timezone found
+$CA: possibly delisted; no price data found  (1d 2005-01-01 -> 2026-12-02)
+$AVP: possibly delisted; no timezone found
+$ACS: possibly delisted; no timezone found
+$AW: possibly delisted; no timezone found
 $ANDV: possibly delisted; no timezone found
+$ADS: possibly delisted; no timezone found
+$CBS: possibly delisted; no timezone found
 $BTUUQ: possibly delisted; no timezone found
-$CERN: possibly delisted; no timezone found
+$AET: possibly delisted; no timezone found
+$ANRZQ: possibly delisted; no timezone found
+$CEPH: possibly delisted; no timezone found
 $AABA: possibly delisted; no timezone found
+$APOL: possibly delisted; no timezone found
+$AGN: possibly delisted; no timezone found
+$BMET: possibly delisted; no timezone found
+$BJS: possibly delisted; no timezone found
+$ANTM: possibly delisted; no timezone found
+$ATGE: possibly delisted; no price data found  (1d 2005-01-01 -> 2026-12-02)
+$ABKFQ: possibly delisted; no timezone found
+$CBE: possibly delisted; no timezone found
+$AKS: possibly delisted; no timezone found
+$BOL: possibly delisted; no timezone found
+$CFC: possibly delisted; no timezone found
+$CELG: possibly delisted; no timezone found
+$BRL: possibly delisted; no timezone found
+$ALXN: possibly delisted; no timezone found
+$ARG: possibly delisted; no timezone found
 $BMC: possibly delisted; no timezone found
 $BLS: possibly delisted; no timezone found
-$CFC: possibly delisted; no timezone found
-$AGN: possibly delisted; no timezone found
-$AMCC: possibly delisted; no timezone found
-$ANDW: possibly delisted; no timezone found
-$CELG: possibly delisted; no timezone found
-$ASN: possibly delisted; no timezone found
-$AYE: possibly delisted; no timezone found
-$CCE: possibly delisted; no timezone found
-$BNI: possibly delisted; no timezone found
+$ABC: possibly delisted; no timezone found
+$BK: possibly delisted; no price data found  (1d 2005-01-01 -> 2026-12-02)
 $BSC: possibly delisted; no timezone found
-$ARG: possibly delisted; no timezone found
-$ANTM: possibly delisted; no timezone found
-$APOL: possibly delisted; no timezone found
-$BMET: possibly delisted; no timezone found
-$BHGE: possibly delisted; no timezone found
-$CBSS: possibly delisted; no timezone found
 $BMS: possibly delisted; no timezone found
-$ATGE: possibly delisted; no price data found  (1d 2005-01-01 -> 2026-12-02)
-$ACS: possibly delisted; no timezone found
-$CFN: possibly delisted; no timezone found
+$CBSS: possibly delisted; no timezone found
+$BLL: possibly delisted; no timezone found
+$BXLT: possibly delisted; no timezone found
+$CERN: possibly delisted; no timezone found
+$ASN: possibly delisted; no timezone found
+$BDK: possibly delisted; no timezone found
+$ACAS: possibly delisted; no timezone found
+$CHIR: possibly delisted; no timezone found
+$BNI: possibly delisted; no timezone found
+$ARNC: possibly delisted; no timezone found
 $BRCM: possibly delisted; no timezone found
-$CA: possibly delisted; no price data found  (1d 2005-01-01 -> 2026-12-02)
+$CBH: possibly delisted; no timezone found
+$ABS: possibly delisted; no timezone found
+$ANDW: possibly delisted; no timezone found
+$CDAY: possibly delisted; no timezone found
+$ATVI: possibly delisted; no timezone found
+$ABMD: possibly delisted; no timezone found
+$APCC: possibly delisted; no timezone found
+$CCE: possibly delisted; no timezone found
+$ALTR: possibly delisted; no timezone found
+$AMCC: possibly delisted; no timezone found
+$BHGE: possibly delisted; no timezone found
+$BCR: possibly delisted; no timezone found
+$AYE: possibly delisted; no timezone found
+$CFN: possibly delisted; no timezone found
 
 60 Failed downloads:
-['ARNC', 'ATVI', 'CEPH', 'AVP', 'BJS', 'ABMD', 'CBS', 'CBE', 'ADS', 'BIG', 'BXLT', 'ABKFQ', 'CBH', 'ALTR', 'BDK', 'AW', 'BCR', 'CCTYQ', 'ABC', 'ABS', 'AKS', 'BLL', 'APCC', 'ALXN', 'ACAS', 'BRL', 'ANRZQ', 'BOL', 'CDAY', 'CHIR', 'AET', 'ANDV', 'BTUUQ', 'CERN', 'AABA', 'BMC', 'BLS', 'CFC', 'AGN', 'AMCC', 'ANDW', 'CELG', 'ASN', 'AYE', 'CCE', 'BNI', 'BSC', 'ARG', 'ANTM', 'APOL', 'BMET', 'BHGE', 'CBSS', 'BMS', 'ACS', 'CFN', 'BRCM']: possibly delisted; no timezone found
-['BK', 'ATGE', 'CA']: possibly delisted; no price data found  (1d 2005-01-01 -> 2026-12-02)
-$COG: possibly delisted; no timezone found
-$CPNLQ: possibly delisted; no timezone found
-$DISH: possibly delisted; no timezone found
-$FDO: possibly delisted; no timezone found
+['CCTYQ', 'BIG', 'AVP', 'ACS', 'AW', 'ANDV', 'ADS', 'CBS', 'BTUUQ', 'AET', 'ANRZQ', 'CEPH', 'AABA', 'APOL', 'AGN', 'BMET', 'BJS', 'ANTM', 'ABKFQ', 'CBE', 'AKS', 'BOL', 'CFC', 'CELG', 'BRL', 'ALXN', 'ARG', 'BMC', 'BLS', 'ABC', 'BSC', 'BMS', 'CBSS', 'BLL', 'BXLT', 'CERN', 'ASN', 'BDK', 'ACAS', 'CHIR', 'BNI', 'ARNC', 'BRCM', 'CBH', 'ABS', 'ANDW', 'CDAY', 'ATVI', 'ABMD', 'APCC', 'CCE', 'ALTR', 'AMCC', 'BHGE', 'BCR', 'AYE', 'CFN']: possibly delisted; no timezone found
+['CA', 'ATGE', 'BK']: possibly delisted; no price data found  (1d 2005-01-01 -> 2026-12-02)
+$DO: possibly delisted; no timezone found
+$COV: possibly delisted; no timezone found
+$DDR: possibly delisted; no timezone found
+$FLIR: possibly delisted; no timezone found
+$CTRA: possibly delisted; no price data found  (1d 2005-01-01 -> 2026-12-02)
+$CMA: possibly delisted; no price data found  (1d 2005-01-01 -> 2026-12-02)
 $DFS: possibly delisted; no timezone found
 $GDW: possibly delisted; no timezone found
-$FSL: possibly delisted; no timezone found
-$DO: possibly delisted; no timezone found
-$DDR: possibly delisted; no timezone found
-$CMA: possibly delisted; no price data found  (1d 2005-01-01 -> 2026-12-02)
-$CIN: possibly delisted; no timezone found
-$EVHC: possibly delisted; no timezone found
-$CVC: possibly delisted; no timezone found
-$DRE: possibly delisted; no timezone found
-$DJ: possibly delisted; no timezone found
-$CHK: possibly delisted; no timezone found
-$CVG: possibly delisted; no timezone found
-$CTXS: possibly delisted; no timezone found
-$EOP: possibly delisted; no timezone found
-$DAY: possibly delisted; no timezone found
-$GAS: possibly delisted; no timezone found
-$GLK: possibly delisted; no timezone found
-$ESV: possibly delisted; no timezone found
-$CMX: possibly delisted; no timezone found
-$CVH: possibly delisted; no timezone found
-$DTV: possibly delisted; no timezone found
-$CITGQ: possibly delisted; no timezone found
-$ESRX: possibly delisted; no timezone found
-$FSH: possibly delisted; no timezone found
-$CXO: possibly delisted; no timezone found
-$DPHIQ: possibly delisted; no timezone found
-$FLIR: possibly delisted; no timezone found
-$FBHS: possibly delisted; no timezone found
-$DWDP: possibly delisted; no timezone found
-$DNR: possibly delisted; no timezone found
-$CTRA: possibly delisted; no price data found  (1d 2005-01-01 -> 2026-12-02)
-$CTB: possibly delisted; no timezone found
-$COL: possibly delisted; no timezone found
-$ENDP: possibly delisted; no timezone found
-$CMCSK: possibly delisted; no timezone found
 $CMVT: possibly delisted; no timezone found
-$DF: possibly delisted; no timezone found
-$FLT: possibly delisted; no timezone found
-$CTLT: possibly delisted; no timezone found
+$EKDKQ: possibly delisted; no timezone found
+$CPNLQ: possibly delisted; no timezone found
+$CTXS: possibly delisted; no timezone found
+$CITGQ: possibly delisted; no timezone found
+$DJ: possibly delisted; no timezone found
+$FSL: possibly delisted; no timezone found
 $FDC: possibly delisted; no timezone found
-$DCNAQ: possibly delisted; no timezone found
+$FDO: possibly delisted; no timezone found
+$DALRQ: possibly delisted; no timezone found
+$EOP: possibly delisted; no timezone found
+$CTX: possibly delisted; no timezone found
+$DAY: possibly delisted; no timezone found
+$ENDP: possibly delisted; no timezone found
+$FSH: possibly delisted; no timezone found
+$CMX: possibly delisted; no timezone found
+$DF: possibly delisted; no timezone found
+$DWDP: possibly delisted; no timezone found
+$ETFC: possibly delisted; no timezone found
+$CTLT: possibly delisted; no timezone found
+$EVHC: possibly delisted; no timezone found
 $FI: possibly delisted; no price data found  (1d 2005-01-01 -> 2026-12-02)
+$COL: possibly delisted; no timezone found
+$ESRX: possibly delisted; no timezone found
+$DISH: possibly delisted; no timezone found
+$DRE: possibly delisted; no timezone found
+$COG: possibly delisted; no timezone found
+$GLK: possibly delisted; no timezone found
+$CTB: possibly delisted; no timezone found
+$DTV: possibly delisted; no timezone found
 $CPGX: possibly delisted; no timezone found
 $FRC: possibly delisted; no timezone found
-$CTX: possibly delisted; no timezone found
-$DISCA: possibly delisted; no timezone found
+$DNR: possibly delisted; no timezone found
+$DCNAQ: possibly delisted; no timezone found
 $DISCK: possibly delisted; no timezone found
-$ETFC: possibly delisted; no timezone found
-$GGP: possibly delisted; no timezone found
-$FTR: possibly delisted; no timezone found
-$FRX: possibly delisted; no timezone found
+$DISCA: possibly delisted; no timezone found
+$CHK: possibly delisted; no timezone found
+$ESV: possibly delisted; no timezone found
+$CXO: possibly delisted; no timezone found
 $CTL: possibly delisted; no timezone found
-$EDS: possibly delisted; no timezone found
-$COV: possibly delisted; no timezone found
-$FL: possibly delisted; no timezone found
+$FRX: possibly delisted; no timezone found
+$FTR: possibly delisted; no timezone found
 $DNB: possibly delisted; no timezone found
-$EKDKQ: possibly delisted; no timezone found
-$DALRQ: possibly delisted; no timezone found
+$FBHS: possibly delisted; no timezone found
+$CVC: possibly delisted; no timezone found
+$GGP: possibly delisted; no timezone found
+$FLT: possibly delisted; no timezone found
+$CVG: possibly delisted; no timezone found
+$CMCSK: possibly delisted; no timezone found
+$EDS: possibly delisted; no timezone found
+$GAS: possibly delisted; no timezone found
+$FL: possibly delisted; no timezone found
+$CVH: possibly delisted; no timezone found
+$DPHIQ: possibly delisted; no timezone found
+$CIN: possibly delisted; no timezone found
 
 63 Failed downloads:
-['COG', 'CPNLQ', 'DISH', 'FDO', 'DFS', 'GDW', 'FSL', 'DO', 'DDR', 'CIN', 'EVHC', 'CVC', 'DRE', 'DJ', 'CHK', 'CVG', 'CTXS', 'EOP', 'DAY', 'GAS', 'GLK', 'ESV', 'CMX', 'CVH', 'DTV', 'CITGQ', 'ESRX', 'FSH', 'CXO', 'DPHIQ', 'FLIR', 'FBHS', 'DWDP', 'DNR', 'CTB', 'COL', 'ENDP', 'CMCSK', 'CMVT', 'DF', 'FLT', 'CTLT', 'FDC', 'DCNAQ', 'CPGX', 'FRC', 'CTX', 'DISCA', 'DISCK', 'ETFC', 'GGP', 'FTR', 'FRX', 'CTL', 'EDS', 'COV', 'FL', 'DNB', 'EKDKQ', 'DALRQ']: possibly delisted; no timezone found
-['CMA', 'CTRA', 'FI']: possibly delisted; no price data found  (1d 2005-01-01 -> 2026-12-02)
-$HNZ: possibly delisted; no timezone found
-$KSU: possibly delisted; no timezone found
-$JNS: possibly delisted; no timezone found
-$IGT: possibly delisted; no timezone found
-$MMC: possibly delisted; no timezone found
-$JNY: possibly delisted; no timezone found
-$HSH: possibly delisted; no timezone found
-$KRI: possibly delisted; no timezone found
-$MEE: possibly delisted; no timezone found
+['DO', 'COV', 'DDR', 'FLIR', 'DFS', 'GDW', 'CMVT', 'EKDKQ', 'CPNLQ', 'CTXS', 'CITGQ', 'DJ', 'FSL', 'FDC', 'FDO', 'DALRQ', 'EOP', 'CTX', 'DAY', 'ENDP', 'FSH', 'CMX', 'DF', 'DWDP', 'ETFC', 'CTLT', 'EVHC', 'COL', 'ESRX', 'DISH', 'DRE', 'COG', 'GLK', 'CTB', 'DTV', 'CPGX', 'FRC', 'DNR', 'DCNAQ', 'DISCK', 'DISCA', 'CHK', 'ESV', 'CXO', 'CTL', 'FRX', 'FTR', 'DNB', 'FBHS', 'CVC', 'GGP', 'FLT', 'CVG', 'CMCSK', 'EDS', 'GAS', 'FL', 'CVH', 'DPHIQ', 'CIN']: possibly delisted; no timezone found
+['CTRA', 'CMA', 'FI']: possibly delisted; no price data found  (1d 2005-01-01 -> 2026-12-02)
+$HFC: possibly delisted; no timezone found
+$HCR: possibly delisted; no timezone found
+$LEHMQ: possibly delisted; no timezone found
+$LXK: possibly delisted; no timezone found
 $GPS: possibly delisted; no timezone found
-$MERQ: possibly delisted; no timezone found
+$MAY: possibly delisted; no timezone found
+$MRO: possibly delisted; no timezone found
+$HOLX: possibly delisted; no timezone found
+$GTW: possibly delisted; no timezone found
+$LM: possibly delisted; no timezone found
+$JNY: possibly delisted; no timezone found
 $HOT: possibly delisted; no timezone found
-$HSP: possibly delisted; no timezone found
-$GMCR: possibly delisted; no timezone found
+$LVLT: possibly delisted; no timezone found
+$HPC: possibly delisted; no timezone found
+$MEL: possibly delisted; no timezone found
+$MHS: possibly delisted; no timezone found
 $JNPR: possibly delisted; no timezone found
 $K: possibly delisted; no price data found  (1d 2005-01-01 -> 2026-12-02)
-$HFC: possibly delisted; no timezone found
-$GTW: possibly delisted; no timezone found
-$KORS: possibly delisted; no timezone found
-$KRFT: possibly delisted; no timezone found
-$MFE: possibly delisted; no timezone found
-$MEL: possibly delisted; no timezone found
-$MON: possibly delisted; no timezone found
-$LVLT: possibly delisted; no timezone found
-$IPG: possibly delisted; no price data found  (1d 2005-01-01 -> 2026-12-02)
-$KSE: possibly delisted; no timezone found
-$HCR: possibly delisted; no timezone found
-$KRB: possibly delisted; no timezone found
-$HAR: possibly delisted; no timezone found
-$GR: possibly delisted; no price data found  (1d 2005-01-01 -> 2026-12-02)
-$HRS: possibly delisted; no timezone found
-$JCP: possibly delisted; no timezone found
-$HOLX: possibly delisted; no timezone found
-$HCBK: possibly delisted; no timezone found
-$MDP: possibly delisted; no timezone found
-$KATE: possibly delisted; no timezone found
-$HES: possibly delisted; no timezone found
-$MIL: possibly delisted; no timezone found
-$LO: possibly delisted; no timezone found
 $JEC: possibly delisted; no timezone found
+$KATE: possibly delisted; no timezone found
+$KMG: possibly delisted; no timezone found
+$MJN: possibly delisted; no timezone found
+$KRI: possibly delisted; no timezone found
+$IPG: possibly delisted; no price data found  (1d 2005-01-01 -> 2026-12-02)
+$MIL: possibly delisted; no timezone found
+$KRFT: possibly delisted; no timezone found
+$HSP: possibly delisted; no timezone found
+$LO: possibly delisted; no timezone found
+$JWN: possibly delisted; no timezone found
+$HET: possibly delisted; no timezone found
+$JNS: possibly delisted; no timezone found
+$IGT: possibly delisted; no timezone found
 $LLL: possibly delisted; no timezone found
 $LSI: possibly delisted; no timezone found
-$JWN: possibly delisted; no timezone found
-$MJN: possibly delisted; no timezone found
-$MHS: possibly delisted; no timezone found
-$MAY: possibly delisted; no timezone found
-$MNK: possibly delisted; no timezone found
-$JOY: possibly delisted; no timezone found
-$HMA: possibly delisted; no timezone found
-$HPC: possibly delisted; no timezone found
-$LLTC: possibly delisted; no timezone found
-$HBI: possibly delisted; no price data found  (1d 2005-01-01 -> 2026-12-02)
-$MOLX: possibly delisted; no timezone found
-$LXK: possibly delisted; no timezone found
-$LM: possibly delisted; no timezone found
-$HET: possibly delisted; no timezone found
-$MER: possibly delisted; no timezone found
-$MRO: possibly delisted; no timezone found
-$LEHMQ: possibly delisted; no timezone found
+$KORS: possibly delisted; no timezone found
+$HRS: possibly delisted; no timezone found
 $JP: possibly delisted; no timezone found
-$IAC: possibly delisted; no price data found  (1d 2005-01-01 -> 2026-12-02)
+$HNZ: possibly delisted; no timezone found
+$MMC: possibly delisted; no timezone found
+$MDP: possibly delisted; no timezone found
+$MEE: possibly delisted; no timezone found
+$HCBK: possibly delisted; no timezone found
+$MER: possibly delisted; no timezone found
 $HCP: possibly delisted; no timezone found
-$KMG: possibly delisted; no timezone found
+$MON: possibly delisted; no timezone found
+$GMCR: possibly delisted; no timezone found
+$MNK: possibly delisted; no timezone found
+$MERQ: possibly delisted; no timezone found
+$HSH: possibly delisted; no timezone found
+$JCP: possibly delisted; no timezone found
+$HES: possibly delisted; no timezone found
+$IAC: possibly delisted; no price data found  (1d 2005-01-01 -> 2026-12-02)
+$MOLX: possibly delisted; no timezone found
+$HAR: possibly delisted; no timezone found
+$JOY: possibly delisted; no timezone found
+$KSE: possibly delisted; no timezone found
+$HMA: possibly delisted; no timezone found
+$LLTC: possibly delisted; no timezone found
+$KSU: possibly delisted; no timezone found
+$KRB: possibly delisted; no timezone found
+$GR: possibly delisted; no price data found  (1d 2005-01-01 -> 2026-12-02)
+$MFE: possibly delisted; no timezone found
+$HBI: possibly delisted; no price data found  (1d 2005-01-01 -> 2026-12-02)
 
 63 Failed downloads:
-['HNZ', 'KSU', 'JNS', 'IGT', 'MMC', 'JNY', 'HSH', 'KRI', 'MEE', 'GPS', 'MERQ', 'HOT', 'HSP', 'GMCR', 'JNPR', 'HFC', 'GTW', 'KORS', 'KRFT', 'MFE', 'MEL', 'MON', 'LVLT', 'KSE', 'HCR', 'KRB', 'HAR', 'HRS', 'JCP', 'HOLX', 'HCBK', 'MDP', 'KATE', 'HES', 'MIL', 'LO', 'JEC', 'LLL', 'LSI', 'JWN', 'MJN', 'MHS', 'MAY', 'MNK', 'JOY', 'HMA', 'HPC', 'LLTC', 'MOLX', 'LXK', 'LM', 'HET', 'MER', 'MRO', 'LEHMQ', 'JP', 'HCP', 'KMG']: possibly delisted; no timezone found
-['K', 'IPG', 'GR', 'HBI', 'IAC']: possibly delisted; no price data found  (1d 2005-01-01 -> 2026-12-02)
-$ODP: possibly delisted; no price data found  (1d 2005-01-01 -> 2026-12-02)
-$NCC: possibly delisted; no timezone found
-$PBCT: possibly delisted; no timezone found
-$MXIM: possibly delisted; no timezone found
-$QLGC: possibly delisted; no timezone found
-$NCR: possibly delisted; no timezone found
-$MWV: possibly delisted; no timezone found
-$PEAK: possibly delisted; no timezone found
-$NYX: possibly delisted; no price data found  (1d 2005-01-01 -> 2026-12-02)
-$SEE: possibly delisted; no price data found  (1d 2005-01-01 -> 2026-12-02)
-$SBL: possibly delisted; no timezone found
-$RTN: possibly delisted; no timezone found
-$PCP: possibly delisted; no timezone found
-$MYG: possibly delisted; no timezone found
-$PXD: possibly delisted; no timezone found
-$PETM: possibly delisted; no timezone found
-$PBG: possibly delisted; no timezone found
-$RE: possibly delisted; no timezone found
-$NXTL: possibly delisted; no timezone found
-$NSM: possibly delisted; no timezone found
-$RRD: possibly delisted; no timezone found
-$SEBL: possibly delisted; no timezone found
-$SIAL: possibly delisted; no timezone found
-$SFA: possibly delisted; no timezone found
-$RSHCQ: possibly delisted; no timezone found
-$PLL: possibly delisted; no timezone found
-$RBK: possibly delisted; no timezone found
-$MTLQQ: possibly delisted; no timezone found
-$MYL: possibly delisted; no timezone found
-$PGN: possibly delisted; no timezone found
-$OMX: possibly delisted; no timezone found
-$PTV: possibly delisted; no timezone found
+['HFC', 'HCR', 'LEHMQ', 'LXK', 'GPS', 'MAY', 'MRO', 'HOLX', 'GTW', 'LM', 'JNY', 'HOT', 'LVLT', 'HPC', 'MEL', 'MHS', 'JNPR', 'JEC', 'KATE', 'KMG', 'MJN', 'KRI', 'MIL', 'KRFT', 'HSP', 'LO', 'JWN', 'HET', 'JNS', 'IGT', 'LLL', 'LSI', 'KORS', 'HRS', 'JP', 'HNZ', 'MMC', 'MDP', 'MEE', 'HCBK', 'MER', 'HCP', 'MON', 'GMCR', 'MNK', 'MERQ', 'HSH', 'JCP', 'HES', 'MOLX', 'HAR', 'JOY', 'KSE', 'HMA', 'LLTC', 'KSU', 'KRB', 'MFE']: possibly delisted; no timezone found
+['K', 'IPG', 'IAC', 'GR', 'HBI']: possibly delisted; no price data found  (1d 2005-01-01 -> 2026-12-02)
 $NOVL: possibly delisted; no timezone found
-$MWW: possibly delisted; no timezone found
+$MYG: possibly delisted; no timezone found
 $NBL: possibly delisted; no timezone found
-$PDCO: possibly delisted; no timezone found
-$RHT: possibly delisted; no timezone found
-$SCG: possibly delisted; no timezone found
-$PMCS: possibly delisted; no timezone found
-$RX: possibly delisted; no timezone found
-$NVLS: possibly delisted; no timezone found
-$QEP: possibly delisted; no timezone found
-$PKI: possibly delisted; no timezone found
-$ROH: possibly delisted; no timezone found
-$NFB: possibly delisted; no timezone found
-$PGL: possibly delisted; no timezone found
-$SAF: possibly delisted; no timezone found
-$NAV: possibly delisted; no timezone found
-$SIVB: possibly delisted; no timezone found
-$RAI: possibly delisted; no timezone found
-$SLR: possibly delisted; no timezone found
-$PVN: possibly delisted; no timezone found
+$PGN: possibly delisted; no timezone found
 $NLSN: possibly delisted; no timezone found
+$PETM: possibly delisted; no timezone found
+$SIAL: possibly delisted; no timezone found
+$SEBL: possibly delisted; no timezone found
+$MTLQQ: possibly delisted; no timezone found
+$SCG: possibly delisted; no timezone found
+$NCR: possibly delisted; no timezone found
+$PLL: possibly delisted; no timezone found
+$NYX: possibly delisted; no price data found  (1d 2005-01-01 -> 2026-12-02)
+$RRD: possibly delisted; no timezone found
 $RDC: possibly delisted; no timezone found
-$PX: possibly delisted; no timezone found
 $NLOK: possibly delisted; no timezone found
+$PVN: possibly delisted; no timezone found
+$PBG: possibly delisted; no timezone found
+$MXIM: possibly delisted; no timezone found
+$MYL: possibly delisted; no timezone found
+$NSM: possibly delisted; no timezone found
+$PGL: possibly delisted; no timezone found
+$SEE: possibly delisted; no price data found  (1d 2005-01-01 -> 2026-12-02)
+$NCC: possibly delisted; no timezone found
+$RHT: possibly delisted; no timezone found
+$MWV: possibly delisted; no timezone found
+$PCP: possibly delisted; no timezone found
+$SBL: possibly delisted; no timezone found
+$MWW: possibly delisted; no timezone found
+$NFB: possibly delisted; no timezone found
+$PX: possibly delisted; no timezone found
+$ROH: possibly delisted; no timezone found
+$SIVB: possibly delisted; no timezone found
+$RBK: possibly delisted; no timezone found
+$RAI: possibly delisted; no timezone found
+$ODP: possibly delisted; no price data found  (1d 2005-01-01 -> 2026-12-02)
+$PBCT: possibly delisted; no timezone found
+$RX: possibly delisted; no timezone found
+$SFA: possibly delisted; no timezone found
+$QEP: possibly delisted; no timezone found
+$NVLS: possibly delisted; no timezone found
+$RSHCQ: possibly delisted; no timezone found
+$PTV: possibly delisted; no timezone found
+$SLR: possibly delisted; no timezone found
+$QLGC: possibly delisted; no timezone found
+$OMX: possibly delisted; no timezone found
+$NAV: possibly delisted; no timezone found
+$NXTL: possibly delisted; no timezone found
+$PXD: possibly delisted; no timezone found
+$RTN: possibly delisted; no timezone found
+$RE: possibly delisted; no timezone found
+$PMCS: possibly delisted; no timezone found
+$PDCO: possibly delisted; no timezone found
+$PKI: possibly delisted; no timezone found
+$SAF: possibly delisted; no timezone found
+$PEAK: possibly delisted; no timezone found
 
 56 Failed downloads:
-['ODP', 'NYX', 'SEE']: possibly delisted; no price data found  (1d 2005-01-01 -> 2026-12-02)
-['NCC', 'PBCT', 'MXIM', 'QLGC', 'NCR', 'MWV', 'PEAK', 'SBL', 'RTN', 'PCP', 'MYG', 'PXD', 'PETM', 'PBG', 'RE', 'NXTL', 'NSM', 'RRD', 'SEBL', 'SIAL', 'SFA', 'RSHCQ', 'PLL', 'RBK', 'MTLQQ', 'MYL', 'PGN', 'OMX', 'PTV', 'NOVL', 'MWW', 'NBL', 'PDCO', 'RHT', 'SCG', 'PMCS', 'RX', 'NVLS', 'QEP', 'PKI', 'ROH', 'NFB', 'PGL', 'SAF', 'NAV', 'SIVB', 'RAI', 'SLR', 'PVN', 'NLSN', 'RDC', 'PX', 'NLOK']: possibly delisted; no timezone found
-$SYMC: possibly delisted; no timezone found
-$XTO: possibly delisted; no price data found  (1d 2005-01-01 -> 2026-12-02)
-$WFM: possibly delisted; no timezone found
-$TSS: possibly delisted; no timezone found
-$WPX: possibly delisted; no timezone found
-$WBA: possibly delisted; no timezone found
-$TIN: possibly delisted; no timezone found
-$XL: possibly delisted; no timezone found
-$TXU: possibly delisted; no timezone found
-$TWX: possibly delisted; no timezone found
-$TEG: possibly delisted; no timezone found
-$VIAB: possibly delisted; no timezone found
+['NOVL', 'MYG', 'NBL', 'PGN', 'NLSN', 'PETM', 'SIAL', 'SEBL', 'MTLQQ', 'SCG', 'NCR', 'PLL', 'RRD', 'RDC', 'NLOK', 'PVN', 'PBG', 'MXIM', 'MYL', 'NSM', 'PGL', 'NCC', 'RHT', 'MWV', 'PCP', 'SBL', 'MWW', 'NFB', 'PX', 'ROH', 'SIVB', 'RBK', 'RAI', 'PBCT', 'RX', 'SFA', 'QEP', 'NVLS', 'RSHCQ', 'PTV', 'SLR', 'QLGC', 'OMX', 'NAV', 'NXTL', 'PXD', 'RTN', 'RE', 'PMCS', 'PDCO', 'PKI', 'SAF', 'PEAK']: possibly delisted; no timezone found
+['NYX', 'SEE', 'ODP']: possibly delisted; no price data found  (1d 2005-01-01 -> 2026-12-02)
 $XLNX: possibly delisted; no timezone found
-$WYND: possibly delisted; no timezone found
-$X: possibly delisted; no timezone found
-$TRB: possibly delisted; no timezone found
-$SNI: possibly delisted; no timezone found
-$WAMUQ: possibly delisted; no timezone found
-$STJ: possibly delisted; no timezone found
-$SNV: possibly delisted; no price data found  (1d 2005-01-01 -> 2026-12-02)
-$WYE: possibly delisted; no timezone found
-$STR: possibly delisted; no timezone found
-$VAR: possibly delisted; no timezone found
-$TMK: possibly delisted; no timezone found
-$TIE: possibly delisted; no timezone found
-$TSG: possibly delisted; no timezone found
-$TLAB: possibly delisted; no timezone found
-$WCG: possibly delisted; no timezone found
-$UTX: possibly delisted; no timezone found
 $SRCL: possibly delisted; no timezone found
-$WIN: possibly delisted; no timezone found
-$WWY: possibly delisted; no timezone found
+$VIAB: possibly delisted; no timezone found
 $VIAC: possibly delisted; no timezone found
-$TWTR: possibly delisted; no timezone found
-$TIF: possibly delisted; no timezone found
-$VSTNQ: possibly delisted; no timezone found
-$UVN: possibly delisted; no timezone found
-$WFT: possibly delisted; no timezone found
-$WRK: possibly delisted; no timezone found
-$SVU: possibly delisted; no timezone found
+$TSG: possibly delisted; no timezone found
+$TRB: possibly delisted; no timezone found
+$SNV: possibly delisted; no price data found  (1d 2005-01-01 -> 2026-12-02)
+$UTX: possibly delisted; no timezone found
 $WLTW: possibly delisted; no timezone found
-$XEC: possibly delisted; no timezone found
+$UVN: possibly delisted; no timezone found
+$WWY: possibly delisted; no timezone found
+$WBA: possibly delisted; no timezone found
+$SYMC: possibly delisted; no timezone found
+$WAMUQ: possibly delisted; no timezone found
+$SVU: possibly delisted; no timezone found
 $TOY: possibly delisted; no timezone found
 $TWC: possibly delisted; no timezone found
+$WYE: possibly delisted; no timezone found
+$TLAB: possibly delisted; no timezone found
+$WIN: possibly delisted; no timezone found
+$SWY: possibly delisted; no timezone found
 $TGNA: possibly delisted; no price data found  (1d 2005-01-01 -> 2026-12-02)
 $SWN: possibly delisted; no timezone found
+$TWTR: possibly delisted; no timezone found
+$STR: possibly delisted; no timezone found
 $SUNEQ: possibly delisted; no timezone found
+$WRK: possibly delisted; no timezone found
+$X: possibly delisted; no timezone found
+$WFM: possibly delisted; no timezone found
+$TMK: possibly delisted; no timezone found
+$WPX: possibly delisted; no timezone found
+$XEC: possibly delisted; no timezone found
+$TWX: possibly delisted; no timezone found
+$TIN: possibly delisted; no timezone found
 $SOV: possibly delisted; no timezone found
-$SWY: possibly delisted; no timezone found
+$WFT: possibly delisted; no timezone found
+$WYND: possibly delisted; no timezone found
+$TIE: possibly delisted; no timezone found
+$VAR: possibly delisted; no timezone found
+$STJ: possibly delisted; no timezone found
+$TEG: possibly delisted; no timezone found
+$SNI: possibly delisted; no timezone found
+$WCG: possibly delisted; no timezone found
+$TSS: possibly delisted; no timezone found
+$XTO: possibly delisted; no price data found  (1d 2005-01-01 -> 2026-12-02)
+$XL: possibly delisted; no timezone found
+$VSTNQ: possibly delisted; no timezone found
+$TIF: possibly delisted; no timezone found
+$TXU: possibly delisted; no timezone found
 
 49 Failed downloads:
-['SYMC', 'WFM', 'TSS', 'WPX', 'WBA', 'TIN', 'XL', 'TXU', 'TWX', 'TEG', 'VIAB', 'XLNX', 'WYND', 'X', 'TRB', 'SNI', 'WAMUQ', 'STJ', 'WYE', 'STR', 'VAR', 'TMK', 'TIE', 'TSG', 'TLAB', 'WCG', 'UTX', 'SRCL', 'WIN', 'WWY', 'VIAC', 'TWTR', 'TIF', 'VSTNQ', 'UVN', 'WFT', 'WRK', 'SVU', 'WLTW', 'XEC', 'TOY', 'TWC', 'SWN', 'SUNEQ', 'SOV', 'SWY']: possibly delisted; no timezone found
-['XTO', 'SNV', 'TGNA']: possibly delisted; no price data found  (1d 2005-01-01 -> 2026-12-02)
+['XLNX', 'SRCL', 'VIAB', 'VIAC', 'TSG', 'TRB', 'UTX', 'WLTW', 'UVN', 'WWY', 'WBA', 'SYMC', 'WAMUQ', 'SVU', 'TOY', 'TWC', 'WYE', 'TLAB', 'WIN', 'SWY', 'SWN', 'TWTR', 'STR', 'SUNEQ', 'WRK', 'X', 'WFM', 'TMK', 'WPX', 'XEC', 'TWX', 'TIN', 'SOV', 'WFT', 'WYND', 'TIE', 'VAR', 'STJ', 'TEG', 'SNI', 'WCG', 'TSS', 'XL', 'VSTNQ', 'TIF', 'TXU']: possibly delisted; no timezone found
+['SNV', 'TGNA', 'XTO']: possibly delisted; no price data found  (1d 2005-01-01 -> 2026-12-02)
 /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pandas/core/internals/blocks.py:354: RuntimeWarning: divide by zero encountered in log
   result = func(self.values, **kwargs)
 SEC：661/983 只能对上 CIK（退市股多半对不上）
   APA 解析失败：You are trying to merge on datetime64[us] and object columns for key 'end'. If you wish to proceed you should use pd.concat
-  已处理 100/661，用时 43 秒
-  已处理 200/661，用时 76 秒
-  已处理 300/661，用时 101 秒
-  已处理 400/661，用时 133 秒
-  已处理 500/661，用时 161 秒
+  已处理 100/661，用时 31 秒
+  已处理 200/661，用时 60 秒
+  已处理 300/661，用时 106 秒
+  已处理 400/661，用时 158 秒
+  已处理 500/661，用时 199 秒
   ACV 取数失败：404 Client Error: Not Found for url: https://data.sec.gov/api/xbrl/companyfacts/CIK0001636289.json
-  已处理 600/661，用时 200 秒
-财报因子失败，跳过：incompatible merge keys [0] dtype('<M8[s]') and dtype('<M8[us]'), must be the same type
+  已处理 600/661，用时 259 秒
   2013Q1 训练完成（训练 20204 行）
   2013Q2 训练完成（训练 21174 行）
   2013Q3 训练完成（训练 22160 行）
@@ -380,65 +380,65 @@ SEC：661/983 只能对上 CIK（退市股多半对不上）
   2026Q4 训练完成（训练 87628 行）
 ===== ML v3：残差目标 + 季度重训 + 四模型集成 + 中性化 =====
 
-特征 28 个（其中财报 0 个：无）；测试从 2012 起，每季度重训，间隔 3 个月
+特征 33 个（其中财报 5 个：财报·SUE、财报·盈利能力、财报·应计质量、财报·资产增长、财报·盈利收益率）；测试从 2012 起，每季度重训，间隔 3 个月
 
   Ridge | 2012–2020（发现期）
-    IC（原始收益） -0.0049  t -0.49   IC（残差收益） +0.0055  t  0.59
-    多空（前20%−后20%）月均 +0.03%  年化 +0.3%  夏普 0.05  t  0.15  胜率 51%  ✗ 未过 t≥3
-    做多前20% 并对冲 beta 后超额：年化 -0.3%  t -0.14  ✗
+    IC（原始收益） +0.0023  t  0.23   IC（残差收益） +0.0106  t  1.17
+    多空（前20%−后20%）月均 +0.10%  年化 +1.2%  夏普 0.19  t  0.53  胜率 47%  ✗ 未过 t≥3
+    做多前20% 并对冲 beta 后超额：年化 +0.6%  t  0.25  ✗
   Ridge | 2021 起（验证期）
-    IC（原始收益） +0.0087  t  0.83   IC（残差收益） +0.0108  t  0.91
-    多空（前20%−后20%）月均 +0.18%  年化 +2.2%  夏普 0.37  t  0.88  胜率 47%  ✗ 未过 t≥3
-    做多前20% 并对冲 beta 后超额：年化 -0.4%  t -0.10  ✗
+    IC（原始收益） +0.0148  t  1.46   IC（残差收益） +0.0153  t  1.26
+    多空（前20%−后20%）月均 +0.26%  年化 +3.1%  夏普 0.46  t  1.12  胜率 51%  ✗ 未过 t≥3
+    做多前20% 并对冲 beta 后超额：年化 -0.3%  t -0.07  ✗
     全期 beta：前 20% 组合 0.98；多空组合 +0.08（越接近 0 越是纯选股）
-    验证期：IC t 0.83；多空 IR 0.37；扣成本后多空年化 +0.1%（月均换手成本 17 bp） → ✗ 未过关
+    验证期：IC t 1.46；多空 IR 0.46；扣成本后多空年化 +1.2%（月均换手成本 15 bp） → ✗ 未过关
 
   LGB回归 | 2012–2020（发现期）
-    IC（原始收益） -0.0035  t -0.46   IC（残差收益） +0.0069  t  0.81
-    多空（前20%−后20%）月均 -0.04%  年化 -0.4%  夏普 -0.09  t -0.25  胜率 51%  ✗ 未过 t≥3
-    做多前20% 并对冲 beta 后超额：年化 -0.8%  t -0.36  ✗
+    IC（原始收益） -0.0006  t -0.07   IC（残差收益） +0.0091  t  1.03
+    多空（前20%−后20%）月均 -0.10%  年化 -1.1%  夏普 -0.26  t -0.72  胜率 45%  ✗ 未过 t≥3
+    做多前20% 并对冲 beta 后超额：年化 +0.4%  t  0.16  ✗
   LGB回归 | 2021 起（验证期）
-    IC（原始收益） +0.0148  t  1.85   IC（残差收益） +0.0141  t  1.57
-    多空（前20%−后20%）月均 +0.29%  年化 +3.5%  夏普 0.68  t  1.64  胜率 61%  ✗ 未过 t≥3
-    做多前20% 并对冲 beta 后超额：年化 -0.2%  t -0.05  ✗
-    全期 beta：前 20% 组合 1.03；多空组合 +0.08（越接近 0 越是纯选股）
-    验证期：IC t 1.85；多空 IR 0.68；扣成本后多空年化 +0.6%（月均换手成本 24 bp） → ✗ 未过关
+    IC（原始收益） +0.0190  t  2.30   IC（残差收益） +0.0205  t  2.00
+    多空（前20%−后20%）月均 +0.61%  年化 +7.3%  夏普 1.42  t  3.42  胜率 64%  ✅ 过 t≥3
+    做多前20% 并对冲 beta 后超额：年化 +3.4%  t  0.99  ✗
+    全期 beta：前 20% 组合 0.99；多空组合 +0.02（越接近 0 越是纯选股）
+    验证期：IC t 2.30；多空 IR 1.42；扣成本后多空年化 +4.8%（月均换手成本 21 bp） → ✗ 未过关
 
   LGB排序 | 2012–2020（发现期）
-    IC（原始收益） +0.0001  t  0.01   IC（残差收益） +0.0000  t  0.00
-    多空（前20%−后20%）月均 +0.01%  年化 +0.1%  夏普 0.02  t  0.06  胜率 49%  ✗ 未过 t≥3
-    做多前20% 并对冲 beta 后超额：年化 -1.1%  t -0.46  ✗
+    IC（原始收益） +0.0060  t  0.87   IC（残差收益） +0.0066  t  0.67
+    多空（前20%−后20%）月均 +0.14%  年化 +1.7%  夏普 0.36  t  1.03  胜率 57%  ✗ 未过 t≥3
+    做多前20% 并对冲 beta 后超额：年化 +0.3%  t  0.11  ✗
   LGB排序 | 2021 起（验证期）
-    IC（原始收益） -0.0148  t -1.58   IC（残差收益） +0.0006  t  0.08
-    多空（前20%−后20%）月均 -0.24%  年化 -2.8%  夏普 -0.45  t -1.09  胜率 39%  ✗ 未过 t≥3
-    做多前20% 并对冲 beta 后超额：年化 -1.4%  t -0.34  ✗
-    全期 beta：前 20% 组合 1.08；多空组合 +0.02（越接近 0 越是纯选股）
-    验证期：IC t -1.58；多空 IR -0.45；扣成本后多空年化 -5.2%（月均换手成本 20 bp） → ✗ 未过关
+    IC（原始收益） -0.0050  t -0.51   IC（残差收益） +0.0019  t  0.19
+    多空（前20%−后20%）月均 -0.12%  年化 -1.4%  夏普 -0.22  t -0.53  胜率 46%  ✗ 未过 t≥3
+    做多前20% 并对冲 beta 后超额：年化 -2.2%  t -0.47  ✗
+    全期 beta：前 20% 组合 1.07；多空组合 +0.01（越接近 0 越是纯选股）
+    验证期：IC t -0.51；多空 IR -0.22；扣成本后多空年化 -3.7%（月均换手成本 19 bp） → ✗ 未过关
 
   MLP | 2012–2020（发现期）
-    IC（原始收益） +0.0026  t  0.50   IC（残差收益） +0.0066  t  1.21
-    多空（前20%−后20%）月均 -0.05%  年化 -0.6%  夏普 -0.14  t -0.40  胜率 49%  ✗ 未过 t≥3
-    做多前20% 并对冲 beta 后超额：年化 +0.2%  t  0.12  ✗
+    IC（原始收益） -0.0004  t -0.07   IC（残差收益） +0.0068  t  1.15
+    多空（前20%−后20%）月均 -0.02%  年化 -0.2%  夏普 -0.06  t -0.17  胜率 43%  ✗ 未过 t≥3
+    做多前20% 并对冲 beta 后超额：年化 +0.4%  t  0.20  ✗
   MLP | 2021 起（验证期）
-    IC（原始收益） -0.0018  t -0.27   IC（残差收益） -0.0015  t -0.22
-    多空（前20%−后20%）月均 -0.15%  年化 -1.8%  夏普 -0.38  t -0.92  胜率 43%  ✗ 未过 t≥3
-    做多前20% 并对冲 beta 后超额：年化 -1.8%  t -0.47  ✗
-    全期 beta：前 20% 组合 0.98；多空组合 -0.04（越接近 0 越是纯选股）
-    验证期：IC t -0.27；多空 IR -0.38；扣成本后多空年化 -5.3%（月均换手成本 29 bp） → ✗ 未过关
+    IC（原始收益） +0.0073  t  1.20   IC（残差收益） +0.0073  t  0.97
+    多空（前20%−后20%）月均 +0.08%  年化 +0.9%  夏普 0.18  t  0.44  胜率 53%  ✗ 未过 t≥3
+    做多前20% 并对冲 beta 后超额：年化 -0.9%  t -0.24  ✗
+    全期 beta：前 20% 组合 1.00；多空组合 +0.03（越接近 0 越是纯选股）
+    验证期：IC t 1.20；多空 IR 0.18；扣成本后多空年化 -2.4%（月均换手成本 28 bp） → ✗ 未过关
 
   集成 | 2012–2020（发现期）
-    IC（原始收益） -0.0036  t -0.45   IC（残差收益） +0.0060  t  0.74
-    多空（前20%−后20%）月均 +0.04%  年化 +0.4%  夏普 0.08  t  0.22  胜率 51%  ✗ 未过 t≥3
-    做多前20% 并对冲 beta 后超额：年化 -0.8%  t -0.35  ✗
+    IC（原始收益） +0.0043  t  0.48   IC（残差收益） +0.0153  t  1.74
+    多空（前20%−后20%）月均 +0.11%  年化 +1.3%  夏普 0.22  t  0.62  胜率 49%  ✗ 未过 t≥3
+    做多前20% 并对冲 beta 后超额：年化 +1.1%  t  0.51  ✗
   集成 | 2021 起（验证期）
-    IC（原始收益） +0.0045  t  0.49   IC（残差收益） +0.0085  t  0.85
-    多空（前20%−后20%）月均 +0.09%  年化 +1.1%  夏普 0.19  t  0.47  胜率 56%  ✗ 未过 t≥3
-    做多前20% 并对冲 beta 后超额：年化 -1.2%  t -0.29  ✗
-    全期 beta：前 20% 组合 1.01；多空组合 +0.11（越接近 0 越是纯选股）
-    验证期：IC t 0.49；多空 IR 0.19；扣成本后多空年化 -1.7%（月均换手成本 23 bp） → ✗ 未过关
+    IC（原始收益） +0.0117  t  1.29   IC（残差收益） +0.0166  t  1.49
+    多空（前20%−后20%）月均 +0.30%  年化 +3.6%  夏普 0.61  t  1.47  胜率 54%  ✗ 未过 t≥3
+    做多前20% 并对冲 beta 后超额：年化 +0.1%  t  0.03  ✗
+    全期 beta：前 20% 组合 0.98；多空组合 +0.10（越接近 0 越是纯选股）
+    验证期：IC t 1.29；多空 IR 0.61；扣成本后多空年化 +1.2%（月均换手成本 21 bp） → ✗ 未过关
 
-  最新一期（2026-12-02）集成分数前 15：FIS, COO, NRG, PCG, BAC, ORCL, AMAT, GLW, HAL, APTV, NOC, INTU, COF, WY, BKNG
-  七大科技股百分位：AAPL 70，MSFT 77，GOOGL 22，AMZN 27，META 9，NVDA 50，TSLA 20
+  最新一期（2026-11-30）集成分数前 15：ORCL, COO, PCG, LULU, FIS, HIG, BR, FICO, BAC, EFX, ACGL, GLW, EIX, EOG, SMCI
+  七大科技股百分位：AAPL 24，MSFT 77，GOOGL 48，AMZN 31，META 10，NVDA 29，TSLA 27
 
 结论：没有模型达到全部三条过关标准。
 对照：v2 去偏差后（18_honest_eval A）验证期多空 t 2.32，对冲后超额 t 0.83；发现期无能力。不构成投资建议。
