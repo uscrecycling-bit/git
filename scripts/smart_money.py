@@ -30,22 +30,37 @@ def main():
     L = [f"# 聪明钱 · {pd.Timestamp.today():%Y-%m-%d}", "",
          "> SEC 官方数据。13F 是季度末持仓、约 45 天后才公布，只能看大方向；内部人买入比卖出更有信息量（卖出常因个人原因）。不构成投资建议。", "",
          "## 一、知名基金 13F：上季度在买什么、卖什么", ""]
+    votes: dict[str, dict] = {}
+    detail: list[str] = []
     for cik, label in sm.FUNDS.items():
         try:
             c = sm.fund_changes(cik)
         except Exception as e:  # noqa: BLE001
-            L += [f"### {label}", f"取数失败：{str(e)[:120]}", ""]
+            detail += [f"#### {label}", f"取数失败：{str(e)[:120]}", ""]
             continue
         if "错误" in c:
-            L += [f"### {label}（{c['名称']}）", c["错误"], ""]
+            detail += [f"#### {label}（{c['名称']}）", c["错误"], ""]
             continue
         top = "、".join(f"{str(n).title()} {p:.0f}%" for n, p in c["前五大"])
-        L += [f"### {label}（{c['名称']}）· {c['季度']}（{c['申报日']} 公布）",
+        fresh = pd.Timestamp(c["季度"]) >= pd.Timestamp.today() - pd.Timedelta(days=200)  # 只统计最近一季的
+        for key, sign in (("新建仓", 1), ("加仓", 1), ("减仓", -1), ("清仓", -1)):
+            if not fresh:
+                continue
+            for n in set(c[key]["nameOfIssuer"].astype(str).str.title()) if len(c[key]) else []:
+                v = votes.setdefault(n, {"买": [], "卖": []})
+                v["买" if sign > 0 else "卖"].append(label.split("（")[0] if "（" in label else label)
+        detail += [f"#### {label}（{c['名称']}）· {c['季度']}（{c['申报日']} 公布）",
               f"- 总持仓 {c['总市值'] / 1e9:,.1f} 十亿美元；前五大：{top}",
               f"- 🆕 新建仓：{names(c['新建仓'])}",
               f"- ➕ 加仓 ≥20%：{names(c['加仓'], extra='chg')}",
               f"- ➖ 减仓 ≥20%：{names(c['减仓'], extra='chg')}",
               f"- ❌ 清仓：{names(c['清仓'])}", ""]
+    rank = sorted(votes.items(), key=lambda kv: (len(kv[1]["买"]) - len(kv[1]["卖"]), len(kv[1]["买"])), reverse=True)
+    L += ["### 🧭 聪明钱共识（最近一季：新建仓/加仓 ≥20% 记买，减仓 ≥20%/清仓 记卖）", "",
+          "| 股票 | 买入家数 | 卖出家数 | 谁在买 | 谁在卖 |", "|---|---:|---:|---|---|"]
+    for n, v in [kv for kv in rank if len(kv[1]["买"]) >= 2][:12] + [kv for kv in rank[::-1] if len(kv[1]["卖"]) >= 2][:8]:
+        L.append(f"| {n} | {len(v['买'])} | {len(v['卖'])} | {'、'.join(v['买']) or '—'} | {'、'.join(v['卖']) or '—'} |")
+    L += ["", "上面是至少两家同向操作的股票（先列净买入最多的，再列净卖出最多的）。", "", "### 各基金明细", ""] + detail
     L += ["## 二、七大科技股内部人（近 90 天，公开市场）", "", "| 代码 | 买入笔数 | 买入金额 | 卖出笔数 | 卖出金额 | 最近一笔 |", "|---|---:|---:|---:|---:|---|"]
     try:
         tc = sm.ticker_cik()
