@@ -63,7 +63,8 @@ def gamma_section(watch: list[str], px) -> tuple[list[str], list[str], pd.DataFr
     df = pd.DataFrame(rows)
     lines = ["## 一、Gamma Squeeze 扫描（关注股）", "",
              "4 个条件各 1 分：①突破 call 墙 ②净 GEX 为负 ③价外 call 放量 ④放量上涨 ≥3%。**≥3 分且含①④ = 突破信号**。",
-             "数据：雅虎免费期权链（当日 OI/成交量，45 天内到期）；GEX 按常见假设（做市商短 call、长 put）估算，仅供参考。", ""]
+             "数据：雅虎免费期权链（当日 OI/成交量，45 天内到期）；GEX 按常见假设（做市商短 call、长 put）估算，仅供参考。",
+             "雅虎的 OI 夜里会清零，所以这个扫描在**收盘前后（美东约 15:37）**随盘中监测运行。", ""]
     if df.empty:
         return lines + ["无数据。", ""], alerts, df
     df = df.sort_values(["得分", "涨跌"], ascending=False)
@@ -130,10 +131,11 @@ def main(which: str = "all"):
             p.mkdir(parents=True, exist_ok=True)
             sig.assign(日期=f"{day:%Y-%m-%d}").to_csv(p / f"luk_{day:%Y%m%d}.csv", index=False)  # 留档，日后统计真实胜率
     text = "\n".join(out) + "\n"
-    (ROOT / "shared" / "扫描信号.md").write_text(text, encoding="utf-8")
+    name = {"gamma": "扫描_Gamma", "luk": "扫描_MartinLuk"}.get(which, "扫描信号")
+    (ROOT / "shared" / f"{name}.md").write_text(text, encoding="utf-8")
     rep = ROOT / "reports" / "scanner"
     rep.mkdir(parents=True, exist_ok=True)
-    (rep / f"{day:%Y-%m-%d}.md").write_text(text, encoding="utf-8")
+    (rep / f"{day:%Y-%m-%d}_{which}.md").write_text(text, encoding="utf-8")
     print(text)
     if os.getenv("DISCORD_WEBHOOK_URL"):
         from quant_lab import notify

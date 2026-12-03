@@ -24,18 +24,28 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install pandas numpy yfinance
+      - run: pip install pandas numpy yfinance requests
       - name: 盘中监测
         env:
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
           APCA_API_KEY_ID: ${{ secrets.APCA_API_KEY_ID }}
           APCA_API_SECRET_KEY: ${{ secrets.APCA_API_SECRET_KEY }}
         run: python scripts/intraday_monitor.py
+      - name: Gamma Squeeze 扫描（只在收盘前后那一轮跑，雅虎 OI 夜里会清零）
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          APCA_API_KEY_ID: ${{ secrets.APCA_API_KEY_ID }}
+          APCA_API_SECRET_KEY: ${{ secrets.APCA_API_SECRET_KEY }}
+        run: |
+          if [ "$(date -u +%H)" = "20" ] && [ "$(date -u +%M)" -ge 30 ] || [ "${{ github.event_name }}" = workflow_dispatch ]; then
+            python scripts/scanners.py gamma || echo "Gamma 扫描出错"
+          fi
       - name: 提交
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898341+github-actions[bot]@users.noreply.github.com"
           git add shared/盘中.md shared/盘中状态.json
+          git add shared/扫描*.md reports/scanner 2>/dev/null || true
           git diff --cached --quiet && exit 0
           git commit -m "盘中监测 $(date -u +%H:%M)"
           for i in 1 2 3 4 5; do git pull --rebase -X theirs && git push && break; git rebase --abort 2>/dev/null; sleep $((i*5)); done
