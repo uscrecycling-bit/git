@@ -24,6 +24,7 @@ from quant_lab import alpaca_data as ad  # noqa: E402
 MAG7 = ["AAPL", "MSFT", "GOOGL", "AMZN", "META", "NVDA", "TSLA"]
 TECH = MAG7 + ["AVGO", "AMD", "ORCL", "PLTR", "NFLX", "CRM", "ADBE", "MU", "INTC", "QCOM", "TSM", "SMCI", "ARM", "COIN", "MSTR"]
 MIN_SH, MIN_USD, BIG_USD = 10_000, 2_000_000, 10_000_000
+AUCTION = {"O", "Q", "M", "6", "5"}  # 开盘/收盘/再开盘集合竞价相关条件码
 
 
 def stock_blocks(day: pd.Timestamp) -> tuple[list[str], list[dict]]:
@@ -37,6 +38,10 @@ def stock_blocks(day: pd.Timestamp) -> tuple[list[str], list[dict]]:
         if t.empty:
             continue
         vwap = (t["price"] * t["size"]).sum() / t["size"].sum()
+        # 开盘/收盘集合竞价的大单是撮合价成交，不是某个大户的主动大宗，单独列出、不算进大宗
+        auct = t["conditions"].apply(lambda c: bool(AUCTION.intersection(c)))
+        a = t[auct & (t["dollars"] >= BIG_USD)]
+        t = t[~auct]
         b = t[((t["size"] >= MIN_SH) & (t["dollars"] >= MIN_USD)) | (t["dollars"] >= BIG_USD)]
         tot = t["dollars"].sum()
         s = {"代码": tk, "笔数": len(b), "金额": b["dollars"].sum(), "占成交额": b["dollars"].sum() / tot if tot else np.nan,
@@ -46,6 +51,8 @@ def stock_blocks(day: pd.Timestamp) -> tuple[list[str], list[dict]]:
         summary.append(s)
         if b.empty:
             continue
+        if len(a):
+            L.append(f"\n{tk} 集合竞价大单（不计入大宗）：" + "，".join(f"{ts:%H:%M} {r['dollars']/1e6:.0f} 百万" for ts, r in a.iterrows()))
         L.append(f"\n**{tk}**（全天 VWAP {vwap:.2f}；大宗 {len(b)} 笔，{s['金额']/1e6:.0f} 百万美元，"
                  f"占成交额 {s['占成交额']:.1%}，场外 {s['场外占比']:.0%}）")
         L.append("\n| 时间 | 价格 | 股数 | 金额（百万$） | 场所 | 相对 VWAP |\n|---|---:|---:|---:|---|---|")
@@ -63,13 +70,21 @@ def option_unusual() -> list[dict]:
     for tk in TECH:
         try:
             T = yf.Ticker(tk)
-            spot = float(T.history(period="5d")["Close"].iloc[-1])
+            spot = np.nan
+            try:
+                spot = float(ad.daily(tk, (pd.Timestamp.today() - pd.Timedelta(days=10)).strftime("%Y-%m-%d"))["Close"].iloc[-1]) if ad.has_keys() else np.nan
+            except Exception:  # noqa: BLE001
+                pass
+            if not np.isfinite(spot):
+                spot = float(T.history(period="5d")["Close"].iloc[-1])
             for exp in T.options[:6]:
                 ch = T.option_chain(exp)
                 for kind, df in (("看涨", ch.calls), ("看跌", ch.puts)):
                     d = df.copy()
                     d["premium"] = d["volume"].fillna(0) * d["lastPrice"].fillna(0) * 100
-                    d = d[(d["volume"] >= 1000) & (d["volume"] > d["openInterest"].fillna(0)) & (d["premium"] >= 500_000)]
+                    d = d[(d["volume"] >= 1000) & (d["volume"] > d["openInterest"].fillna(0)) & (d["premium"] >= 500_000)
+                          & (abs(d["strike"] / spot - 1) <= 0.30)  # 去掉深度价内/价外（多为合成仓位、雅虎报价异常）
+                          & (d["impliedVolatility"].between(0.05, 3.0))]
                     for _, r in d.iterrows():
                         rows.append({"代码": tk, "类型": kind, "行权价": r["strike"], "到期": exp, "成交量": int(r["volume"]),
                                      "未平仓": int(r["openInterest"]) if pd.notna(r["openInterest"]) else 0,
