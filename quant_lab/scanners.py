@@ -166,3 +166,37 @@ def vcp_signals(px: dict[str, pd.DataFrame], rs_min: float = 0.70) -> dict[str, 
     brk = tmpl & contract & dry & (c > pivot) & (v >= 1.4 * vol50)
     stop = np.maximum(l.rolling(5).min(), c * 0.92)
     return {"VCP突破": brk, "stop": stop, "trail": ema(c, 21), "c": c, "vr": v / vol50, "rs": rs, "d3": d3}
+
+
+# ===================== 纸面交易复盘 =====================
+
+def trade_outcome(o: pd.Series, l: pd.Series, c: pd.Series, trail: pd.Series, signal_day, stop: float,
+                  max_hold: int = 60, cost: float = 0.001) -> dict:
+    """单笔信号按回测同样的规则走一遍：次日开盘买；盘中破止损按止损价（开盘已破按开盘价）；
+    收盘跌破移动线 → 次日开盘卖；最多 max_hold 天。还没走完就返回"持有中"和浮动 R。"""
+    idx = c.index
+    t = idx.searchsorted(pd.Timestamp(signal_day), side="right")  # 信号日之后第一天
+    if t >= len(idx):
+        return {"状态": "待买入"}
+    entry = float(o.iloc[t])
+    if not np.isfinite(entry) or entry <= stop:
+        return {"状态": "跳空低开放弃", "买入": entry}
+    risk = entry - stop
+    k = t
+    while k < len(idx) and k <= t + max_hold - 1:
+        if l.iloc[k] <= stop:
+            px = min(float(o.iloc[k]), stop) if k > t else stop
+            return _done("止损", entry, px, risk, cost, idx[k], k - t + 1)
+        if c.iloc[k] < trail.iloc[k]:
+            if k + 1 < len(idx):
+                return _done("跌破均线出场", entry, float(o.iloc[k + 1]), risk, cost, idx[k + 1], k - t + 2)
+            return {"状态": "明天开盘卖", "买入": entry, "现价": float(c.iloc[k]), "R": (c.iloc[k] - entry) / risk, "持有天": k - t + 1}
+        k += 1
+    if k > t + max_hold - 1:
+        return _done("到期", entry, float(c.iloc[k - 1]), risk, cost, idx[k - 1], max_hold)
+    return {"状态": "持有中", "买入": entry, "现价": float(c.iloc[-1]), "R": (float(c.iloc[-1]) - entry) / risk, "持有天": len(idx) - t}
+
+
+def _done(why, entry, exit_px, risk, cost, day, n):
+    pnl = exit_px - entry - cost * (entry + exit_px)
+    return {"状态": why, "买入": entry, "卖出": exit_px, "R": pnl / risk, "收益": pnl / entry, "出场日": day, "持有天": n}

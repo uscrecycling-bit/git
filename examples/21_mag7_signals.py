@@ -109,6 +109,31 @@ def main():
             sims = [rng.choice(j["y"].values, len(hi)).mean() - rng.choice(j["y"].values, len(lo)).mean() for _ in range(2000)]
             p = (np.abs(sims) >= abs(diff)).mean()
             L.append(f"  {g:<12} {n:<14} {ok.sum():4d}   {ic1.mean():+.3f}  {tt(ic1):5.2f}   {ic4.mean():+.3f}  {tt(ic4):5.2f}     {diff:+.2%}        {p:.3f}")
+    # ---- 大盘择时：SPY/QQQ 自己的期权情绪能不能预测自己之后 1 周 / 4 周收益 ----
+    L += ["", "  ---- 大盘择时（SPY/QQQ 期权情绪 → 自身之后收益；时间序列相关） ----"]
+    from quant_lab import alpaca_data as ad
+    for t in ("SPY", "QQQ"):
+        p = ROOT / "data" / "options_feat" / f"{t}.csv"
+        if not p.exists():
+            continue
+        d = pd.read_csv(p, parse_dates=["date"]).set_index("date").sort_index()
+        d.index = d.index.to_period("W")
+        c = ad.daily(t, "2022-01-01")["Close"]
+        c = c.groupby(c.index.to_period("W")).last()
+        r = c.pct_change()
+        f1, f4 = r.shift(-1), sum(r.shift(-k) for k in range(1, 5))
+        if "ATM_IV" in d:
+            d["ATM_IV变化"] = d["ATM_IV"].diff()
+        for n in [x for x in ("IV价差", "偏斜", "ATM_IV", "ATM_IV变化", "PC_量") if x in d]:
+            j = pd.concat([d[n], f1, f4], axis=1, keys=["x", "f1", "f4"]).dropna()
+            if len(j) < 30:
+                continue
+            c1, c4 = j["x"].corr(j["f1"], method="spearman"), j["x"].corr(j["f4"], method="spearman")
+            hi, lo = j["f4"][j["x"] >= j["x"].quantile(0.8)], j["f4"][j["x"] <= j["x"].quantile(0.2)]
+            sims = [rng.choice(j["f4"].values, len(hi)).mean() - rng.choice(j["f4"].values, len(lo)).mean() for _ in range(2000)]
+            diff = hi.mean() - lo.mean()
+            pv = (np.abs(sims) >= abs(diff)).mean()
+            L.append(f"  {t} {n:<10} 周数 {len(j)}  相关(1周) {c1:+.3f}  相关(4周) {c4:+.3f}  最高20%−最低20%(4周) {diff:+.2%}  p {pv:.3f}")
     L += ["", "说明：样本只有 7 只股票、几十到一百多周，统计力弱；|t| ≥ 3 或 p < 0.01 才值得认真看。4 周收益有重叠，t 值偏高，需打折。",
           "这是七大科技股的专项检验，不能直接推广到全市场。不构成投资建议。"]
     print("\n".join(L))

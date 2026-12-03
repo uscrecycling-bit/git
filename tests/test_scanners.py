@@ -68,3 +68,15 @@ def test_vcp_runs_and_flags_breakout():
     px = {k: pd.DataFrame({"A": s, "B": other}) for k, s in (("High", h), ("Low", l), ("Close", c), ("Volume", v))}
     V = sc.vcp_signals(px, rs_min=0.5)
     assert bool(V["VCP突破"]["A"].iloc[-1])
+
+
+def test_trade_outcome_states():
+    idx = pd.bdate_range("2024-01-01", periods=6)
+    s = lambda v: pd.Series(v, idx, dtype=float)  # noqa: E731
+    o, l, c = s([10, 10.5, 11, 12, 12, 11]), s([9.5, 10.2, 10.8, 11.8, 11.0, 10.5]), s([10.2, 10.8, 11.8, 12.2, 11.1, 10.8])
+    tr = s([10, 10.3, 10.6, 11.0, 11.5, 11.4])
+    r = sc.trade_outcome(o, l, c, tr, idx[1], 10.2)
+    assert r["状态"] == "跌破均线出场" and r["卖出"] == 11
+    r2 = sc.trade_outcome(o, l, c, s([0] * 6), idx[1], 10.2)
+    assert r2["状态"] == "持有中" and abs(r2["R"] + 0.25) < 1e-9
+    assert sc.trade_outcome(o, l, c, tr, idx[5], 10.2)["状态"] == "待买入"

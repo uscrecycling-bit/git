@@ -167,8 +167,14 @@ def main():
     out = pd.concat(allrows, ignore_index=True)
     p = ROOT / "backtests" / "results"
     p.mkdir(parents=True, exist_ok=True)
-    summ = (out.groupby(["版本", "形态", "趋势"]).apply(lambda g: pd.Series(stats(g))).reset_index())
-    summ.to_csv(p / "24_setups_summary.csv", index=False)
+    rows = []
+    for (ver, name), g in out.groupby(["版本", "形态"]):
+        rows.append({"版本": ver, "形态": name, "维度": "全部", "取值": "全部", **stats(g)})
+        for dim in ("趋势", "波动", "期限", "广度"):
+            if dim in g:
+                for v, gg in g.groupby(dim):
+                    rows.append({"版本": ver, "形态": name, "维度": dim, "取值": v, **stats(gg)})
+    pd.DataFrame(rows).to_csv(p / "24_setups_summary.csv", index=False)  # 每日扫描用它给信号标"当前环境下的历史期望"
     lines += ["怎么读：", "  - 期望R > 0 且验证期月度 t ≥ 2 才算有效；胜率低不要紧，盈亏比高就能赚钱（Luk 本人胜率约 25%）。",
               "  - 和「基准：领涨股随机日买入」比：形态要明显好于基准，才说明入场时机本身有价值。",
               "  - 各环境下的期望R 就是多模型系统的依据：哪个环境期望R 最高，就在那个环境用这个形态。",

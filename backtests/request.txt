@@ -110,3 +110,6 @@ STOCKS=
 第 39 次请求：Martin Luk 三种形态 + VCP 突破回测（胜率、盈亏比、期望R，按市场环境拆开）
 EXAMPLES=24_setups
 STOCKS=
+第 40 次请求：形态回测按四个环境维度存汇总表（扫描器要用）＋ 七大科技股/大盘期权情绪检验（184 周）
+EXAMPLES=24_setups 21_mag7_signals
+STOCKS=

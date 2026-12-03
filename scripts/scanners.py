@@ -19,6 +19,58 @@ from quant_lab import pro_model as pm  # noqa: E402
 from quant_lab import scanners as sc  # noqa: E402
 
 WATCH = ROOT / "shared" / "关注股.txt"
+SUMMARY = ROOT / "backtests" / "results" / "24_setups_summary.csv"
+VERSION = {"突破": "原版 ADR≥5%", "EP跳空": "原版 ADR≥5%", "回踩收回": "原版 ADR≥5%", "VCP突破": "Minervini"}
+
+
+def regime_today(px) -> dict:
+    """环境层：趋势（SPY vs 200 日线）、波动（VIX 档位）、期限（VIX/VIX3M）、广度（领涨股数量）。"""
+    from quant_lab import regime as rg
+    from quant_lab.data import load_fred
+
+    stocks = {k: v.drop(columns=[x for x in ("SPY", "QQQ") if x in v.columns]) for k, v in px.items()}
+    leaders = sc.luk_signals(stocks)["leader"].sum(axis=1)
+    spy = px["Close"]["SPY"].dropna()
+    try:
+        vix, vix3m = load_fred("VIXCLS", "2024-01-01"), load_fred("VXVCLS", "2024-01-01")
+    except Exception as e:  # noqa: BLE001
+        print(f"FRED 取数失败：{e}")
+        return {}
+    lab = rg.label(spy, vix, vix3m, leaders).iloc[-1]
+    return {k: lab[k] for k in ("趋势", "波动", "期限", "广度") if k in lab}
+
+
+def expectancy(setup: str, reg: dict) -> tuple[float | None, str]:
+    """查回测表：这个形态在当前每个环境维度下的历史期望R；取各维度平均作为"当前环境期望"。"""
+    if not SUMMARY.exists() or not reg:
+        return None, ""
+    t = pd.read_csv(SUMMARY)
+    if "维度" not in t:
+        return None, ""
+    t = t[(t["版本"] == VERSION.get(setup)) & (t["形态"] == setup)]
+    parts, vals = [], []
+    for dim, v in reg.items():
+        r = t[(t["维度"] == dim) & (t["取值"] == v)]
+        if len(r) and r["笔数"].iloc[0] >= 15:
+            e = float(r["期望R"].iloc[0])
+            vals.append(e)
+            parts.append(f"{v} {e:+.2f}R")
+    if not vals:
+        return None, ""
+    return float(np.mean(vals)), "，".join(parts)
+
+
+def regime_lines(reg: dict) -> list[str]:
+    if not reg:
+        return []
+    L = ["## 〇、今天的市场环境（环境层）", "",
+         f"趋势 **{reg.get('趋势')}** · 波动 **{reg.get('波动')}** · 期限 **{reg.get('期限')}** · 广度 **{reg.get('广度')}**", "",
+         "各形态在当前环境下的历史期望（2016 起 S&P 500 回测；>0 才值得做，样本内结论，仅供参考）：", ""]
+    for name in ("VCP突破", "突破", "EP跳空", "回踩收回"):
+        e, why = expectancy(name, reg)
+        if e is not None:
+            L.append(f"- {'✅' if e > 0 else '⚠️'} {name}：平均 {e:+.2f}R（{why}）")
+    return L + [""]
 
 
 def prices(tickers: list[str], days: int = 420) -> dict[str, pd.DataFrame]:
@@ -103,9 +155,12 @@ def luk_section(watch: list[str], px) -> tuple[list[str], list[str], pd.DataFram
     lines += ["| 代码 | 形态 | 收盘 | 止损 | 止损幅度 | 仓位 | 9EMA | ADR | 3月涨幅 | 量比 | 备注 |", "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---|"]
     for _, r in sig.iterrows():
         star = "⭐" if r["关注"] else ""
+        e, _ = expectancy(r["形态"], REG)
+        env = "" if e is None else (f"环境期望 {e:+.2f}R" if e > 0 else f"⚠️环境不利 {e:+.2f}R")
         lines.append(f"| {star}{r['代码']} | {r['形态']} | {r['收盘']:.2f} | {r['止损(当日低)']:.2f} | {r['止损幅度']:.1%} | "
-                     f"{r['建议仓位(0.5%风险)']:.0%} | {r['9EMA']:.2f} | {r['ADR']:.1%} | {r['3月涨幅']:+.0%} | {r['量比']:.1f} | {r['备注']} |")
-        alerts.append(f"📈 Luk {r['形态']} {star}{r['代码']} {r['收盘']:.2f}，止损 {r['止损(当日低)']:.2f}（{r['止损幅度']:.1%}）")
+                     f"{r['建议仓位(0.5%风险)']:.0%} | {r['9EMA']:.2f} | {r['ADR']:.1%} | {r['3月涨幅']:+.0%} | {r['量比']:.1f} | {'；'.join(x for x in (env, r['备注']) if x)} |")
+        if e is None or e > 0:  # 环境不利的信号只记录、不推送
+            alerts.append(f"📈 Luk {r['形态']} {star}{r['代码']} {r['收盘']:.2f}，止损 {r['止损(当日低)']:.2f}（{r['止损幅度']:.1%}）{env}")
     return lines + ["", "⭐ = 关注股。"], alerts, sig
 
 
@@ -121,13 +176,26 @@ def vcp_section(watch: list[str], px) -> tuple[list[str], list[str]]:
     alerts = []
     if not hit:
         return lines + ["今日无触发。", ""], alerts
+    e, _ = expectancy("VCP突破", REG)
+    env = "" if e is None else (f"当前环境历史期望 {e:+.2f}R" if e > 0 else f"⚠️ 当前环境历史期望 {e:+.2f}R，环境不利")
+    if env:
+        lines.append(env + "\n")
+    rows = []
     lines += ["| 代码 | 收盘 | 止损 | 止损幅度 | 最后一段振幅 | 量比 | 强度分位 |", "|---|---:|---:|---:|---:|---:|---:|"]
     for t in sorted(hit, key=lambda x: (x not in watch, x)):
         cp, sp = V["c"].at[d, t], V["stop"].at[d, t]
         star = "⭐" if t in watch else ""
         lines.append(f"| {star}{t} | {cp:.2f} | {sp:.2f} | {cp / sp - 1:.1%} | {V['d3'].at[d, t]:.1%} | {V['vr'].at[d, t]:.1f} | {V['rs'].at[d, t]:.0%} |")
-        alerts.append(f"🔺 VCP 突破 {star}{t} {cp:.2f}，止损 {sp:.2f}")
+        rows.append({"代码": t, "形态": "VCP突破", "收盘": cp, "止损": sp, "日期": f"{d:%Y-%m-%d}"})
+        if e is None or e > 0:
+            alerts.append(f"🔺 VCP 突破 {star}{t} {cp:.2f}，止损 {sp:.2f} {env}")
+    p = ROOT / "data" / "scanner"
+    p.mkdir(parents=True, exist_ok=True)
+    pd.DataFrame(rows).to_csv(p / f"vcp_{d:%Y%m%d}.csv", index=False)
     return lines + [""], alerts
+
+
+REG: dict = {}
 
 
 def main(which: str = "all"):
@@ -139,6 +207,10 @@ def main(which: str = "all"):
     out = [f"# 每日扫描信号 · {day:%Y-%m-%d}", "",
            "> 只给自己发信号，不自动下单。规则来自公开资料，**尚未回测验证**，属于观察信号。不构成投资建议。", ""]
     alerts = []
+    global REG
+    if which in ("all", "luk"):
+        REG = regime_today(px)
+        out += regime_lines(REG)
     if which in ("all", "gamma"):
         l, a, _ = gamma_section(watch, px)
         out += l
