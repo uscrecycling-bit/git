@@ -134,3 +134,6 @@ STOCKS=
 第 47 次请求：公平检验——选股层（次日开盘成交、同池等权基准）＋ 6 种出场规则对比
 EXAMPLES=30_fair_stock_and_exits
 STOCKS=
+第 48 次请求：形态在全美股中小盘（股价≥5、成交额≥2000 万）里的检验：Luk 突破、EP 跳空、VCP vs 随机基准
+EXAMPLES=31_smallmid_setups
+STOCKS=
