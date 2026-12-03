@@ -40,7 +40,21 @@ jobs:
           printf '%s\n%s\n' "$THETADATA_USER" "$THETADATA_PASS" > creds.txt
           nohup java -jar ThetaTerminalv3.jar > terminal.log 2>&1 &
           for i in $(seq 1 60); do curl -s -o /dev/null "http://127.0.0.1:25503/v3/stock/history/eod?symbol=AAPL&start_date=20240102&end_date=20240102" && break; sleep 5; done
-          tail -5 terminal.log | sed -E 's/[^ ]+@[^ ]+/<邮箱>/g'
+          tail -15 terminal.log | sed -E 's/[^ ]+@[^ ]+/<邮箱>/g'
+      - name: 检查是否接通（取一天 SPY 期权日终数据）
+        run: |
+          python - <<'PY'
+          import sys
+          sys.path.insert(0, ".")
+          from quant_lab import thetadata as td
+          import pandas as pd
+          df = td.option_eod_chain("SPY", pd.Timestamp("2024-06-03"))
+          print("返回行数：", len(df), "；列：", list(df.columns)[:12])
+          if df.empty:
+              print("❌ 没取到数据：账号、密码或 Terminal 登录有问题，看上一步日志")
+              sys.exit(1)
+          print("✅ ThetaData 已接通")
+          PY
       - name: 回补
         env:
           APCA_API_KEY_ID: ${{ secrets.APCA_API_KEY_ID }}
