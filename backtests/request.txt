@@ -128,3 +128,6 @@ STOCKS=
 第 45 次请求：仓位规则公平复测（次日开盘执行、扣成本、和同等平均仓位的固定 SPY 比）
 EXAMPLES=29_allocation_fair
 STOCKS=
+第 46 次请求：主力资金每只已 ≥134 天，重跑七大科技股资金/期权/新闻信号检验
+EXAMPLES=21_mag7_signals
+STOCKS=
