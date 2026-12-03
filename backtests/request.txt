@@ -92,3 +92,6 @@ STOCKS=
 第 33 次请求：修复日期类型后重跑财报因子 + ML v3（含财报特征）
 EXAMPLES=19_fundamental_factors 20_ml_v3
 STOCKS=
+第 34 次请求：ML v3 + 财报 + Qlib Alpha158（158 个特征）
+EXAMPLES=20_ml_v3
+STOCKS=

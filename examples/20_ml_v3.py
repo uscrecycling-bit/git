@@ -140,6 +140,18 @@ def main():
             print(f"财报因子失败，跳过：{e}", flush=True)
     feats += fund_names
 
+    a158 = []
+    if os.getenv("ALPHA158", "1") == "1":  # Qlib Alpha158：每个特征在调仓日做横截面排名（-0.5~0.5）
+        from quant_lab.alpha158 import alpha158
+
+        A = alpha158(B["open_px"], B["high"], B["low"], B["close"], B["vol"], rebal)
+        for k, P in A.items():
+            r = (P.where(el).rank(axis=1, pct=True) - 0.5).stack(future_stack=True)
+            r.index = r.index.set_names(["date", "ticker"])
+            data["A158·" + k] = r[~r.index.duplicated()].reindex(data.index).astype("float32").to_numpy()
+            a158.append("A158·" + k)
+        feats += a158
+
     res, spy_fwd = he.residual_fwd(B)
     beta, size = stock_beta(B), log_size(B)
     res3 = xs_resid(res, [size.reindex(res.index)])
@@ -171,7 +183,7 @@ def main():
     scores["集成"] = ens
 
     L = ["===== ML v3：残差目标 + 季度重训 + 四模型集成 + 中性化 =====", "",
-         f"特征 {len(feats)} 个（其中财报 {len(fund_names)} 个：{'、'.join(fund_names) or '无'}）；测试从 {v2.FIRST_TEST_YEAR} 起，每季度重训，间隔 {GAP_MONTHS} 个月", ""]
+         f"特征 {len(feats)} 个（其中财报 {len(fund_names)} 个：{'、'.join(fund_names) or '无'}；Qlib Alpha158 {len(a158)} 个）；测试从 {v2.FIRST_TEST_YEAR} 起，每季度重训，间隔 {GAP_MONTHS} 个月", ""]
     verdict = {}
     for name, S in scores.items():
         z = pm.sector_neutral_z(S.where(el.reindex(S.index)), sec)
