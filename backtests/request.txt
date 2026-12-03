@@ -98,3 +98,6 @@ STOCKS=
 第 35 次请求：v3（关 Alpha158）重新生成分数 + 分数校准（看多/看跌概率）
 EXAMPLES=20_ml_v3 22_calibration
 STOCKS=
+第 36 次请求：传奇投资人方法检验（海龟、趋势过滤、神奇公式、CAN SLIM）
+EXAMPLES=23_legends
+STOCKS=
