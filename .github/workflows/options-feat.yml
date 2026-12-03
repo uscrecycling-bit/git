@@ -1,0 +1,59 @@
+# 期权特征回补：启动 Theta Terminal v3（账号来自 Secrets），取免费档日终期权数据，算特征存 data/options_feat/。
+name: 期权特征回补
+
+on:
+  workflow_dispatch:
+    inputs:
+      tickers:
+        description: 股票代码（空格分隔，留空 = 七大科技股 + SPY/QQQ）
+        default: ""
+
+permissions:
+  contents: write
+
+concurrency:
+  group: options-feat
+  cancel-in-progress: false
+
+jobs:
+  backfill:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - run: pip install -q pandas numpy requests
+      - name: 启动 Theta Terminal
+        env:
+          THETADATA_USER: ${{ secrets.THETADATA_USER }}
+          THETADATA_PASS: ${{ secrets.THETADATA_PASS }}
+        run: |
+          if [ -z "$THETADATA_USER" ]; then echo "没有设置 THETADATA_USER / THETADATA_PASS"; exit 1; fi
+          mkdir -p ~/theta && cd ~/theta
+          curl -sSL -o ThetaTerminalv3.jar https://downloads.thetadata.us/ThetaTerminalv3.jar
+          printf '%s\n%s\n' "$THETADATA_USER" "$THETADATA_PASS" > creds.txt
+          nohup java -jar ThetaTerminalv3.jar > terminal.log 2>&1 &
+          for i in $(seq 1 60); do curl -s -o /dev/null "http://127.0.0.1:25503/v3/stock/history/eod?symbol=AAPL&start_date=20240102&end_date=20240102" && break; sleep 5; done
+          tail -5 terminal.log | sed -E 's/[^ ]+@[^ ]+/<邮箱>/g'
+      - name: 回补
+        env:
+          APCA_API_KEY_ID: ${{ secrets.APCA_API_KEY_ID }}
+          APCA_API_SECRET_KEY: ${{ secrets.APCA_API_SECRET_KEY }}
+          OPT_BUDGET_MIN: "300"
+        run: python scripts/options_feat_backfill.py ${{ inputs.tickers }}
+      - name: 提交
+        if: always()
+        run: |
+          rm -f ~/theta/creds.txt
+          git config user.name "github-actions[bot]"
+          git config user.email "41898341+github-actions[bot]@users.noreply.github.com"
+          [ -d data/options_feat ] && git add data/options_feat
+          git diff --cached --quiet && exit 0
+          git commit -m "期权特征回补 $(date -u +%Y-%m-%d)"
+          for i in 1 2 3 4 5; do git pull --rebase -X theirs && git push && break; git rebase --abort 2>/dev/null; sleep $((i*5)); done
