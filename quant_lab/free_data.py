@@ -66,8 +66,11 @@ def vol_family() -> pd.DataFrame:
 
 def finra_ats_weekly(symbol: str, weeks: int = 26) -> pd.DataFrame:
     """每周该股票在所有 ATS（暗池）合计的成交股数和笔数。FINRA 公开数据集，无需密钥（有频率限制）。"""
+    start = (pd.Timestamp.today() - pd.Timedelta(weeks=weeks + 6)).strftime("%Y-%m-%d")
     body = {
         "limit": 5000,
+        "dateRangeFilters": [{"fieldName": "weekStartDate", "startDate": start,
+                              "endDate": pd.Timestamp.today().strftime("%Y-%m-%d")}],
         "compareFilters": [
             {"compareType": "EQUAL", "fieldName": "issueSymbolIdentifier", "fieldValue": symbol},
             {"compareType": "EQUAL", "fieldName": "summaryTypeCode", "fieldValue": "ATS_W_SMBL"},
@@ -88,3 +91,40 @@ def finra_ats_weekly(symbol: str, weeks: int = 26) -> pd.DataFrame:
     g.index = pd.to_datetime(g.index)
     g["平均每笔股数"] = g["暗池股数"] / g["暗池笔数"].replace(0, np.nan)
     return g.sort_index().tail(weeks)
+
+
+# ---------------- 情绪调查：NAAIM 经理人仓位、AAII 散户 ----------------
+
+NAAIM_PAGE = "https://naaim.org/programs/naaim-exposure-index/"
+AAII_XLS = "https://www.aaii.com/files/surveys/sentiment.xls"
+
+
+def naaim() -> pd.Series:
+    """NAAIM 主动型基金经理平均股票仓位（0–200，100 = 满仓），每周三公布。从官网页面找 Excel 下载链接。"""
+    import re
+
+    page = requests.get(NAAIM_PAGE, headers=UA, timeout=60).text
+    links = re.findall(r'href="([^"]+\.xlsx?)"', page)
+    if not links:
+        raise ValueError("NAAIM 页面上没找到 Excel 链接")
+    url = links[0] if links[0].startswith("http") else "https://naaim.org" + links[0]
+    d = pd.read_excel(io.BytesIO(requests.get(url, headers=UA, timeout=60).content))
+    dc = next(c for c in d.columns if "date" in str(c).lower())
+    vc = next(c for c in d.columns if any(k in str(c).lower() for k in ("naaim", "mean", "average")))
+    s = pd.Series(pd.to_numeric(d[vc], errors="coerce").values, index=pd.to_datetime(d[dc], errors="coerce"), name="NAAIM")
+    return s[s.index.notna()].dropna().sort_index()
+
+
+def aaii() -> pd.DataFrame:
+    """AAII 散户情绪（看多/中性/看空 %），每周四公布。官网文件有时需要登录，取不到就返回空表。"""
+    r = requests.get(AAII_XLS, headers=UA, timeout=60)
+    r.raise_for_status()
+    raw = pd.read_excel(io.BytesIO(r.content), header=None)
+    hdr = next(i for i in range(min(10, len(raw))) if "Bullish" in " ".join(map(str, raw.iloc[i].values)))
+    d = pd.read_excel(io.BytesIO(r.content), header=hdr)
+    d = d.rename(columns={d.columns[0]: "date"})
+    d["date"] = pd.to_datetime(d["date"], errors="coerce")
+    d = d.dropna(subset=["date"]).set_index("date")
+    keep = {c: c for c in d.columns if str(c).strip() in ("Bullish", "Neutral", "Bearish")}
+    d = d[list(keep)].apply(pd.to_numeric, errors="coerce").dropna()
+    return (d * 100 if d.max().max() <= 1 else d).sort_index()
