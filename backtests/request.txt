@@ -107,3 +107,6 @@ STOCKS=
 第 38 次请求：校准重跑（Alpaca 偶发 500 错误，已加重试）
 EXAMPLES=22_calibration
 STOCKS=
+第 39 次请求：Martin Luk 三种形态 + VCP 突破回测（胜率、盈亏比、期望R，按市场环境拆开）
+EXAMPLES=24_setups
+STOCKS=

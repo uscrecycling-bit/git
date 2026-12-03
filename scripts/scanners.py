@@ -1,4 +1,4 @@
-"""每日扫描：Gamma Squeeze 突破 + Martin Luk 买入信号 → shared/扫描信号.md、reports/scanner/日期.md，并推送 Discord（如已设置）。
+"""每日扫描：Gamma Squeeze 突破 + Martin Luk 买入信号 + VCP 突破 → shared/扫描信号.md、reports/scanner/日期.md，并推送 Discord（如已设置）。
 
 只给自己发信号，不自动下单。信号都是"观察"级别：规则未经我们自己的回测验证。不构成投资建议。
 用法：python scripts/scanners.py [gamma|luk|all]
@@ -109,6 +109,27 @@ def luk_section(watch: list[str], px) -> tuple[list[str], list[str], pd.DataFram
     return lines + ["", "⭐ = 关注股。"], alerts, sig
 
 
+def vcp_section(watch: list[str], px) -> tuple[list[str], list[str]]:
+    stocks = {k: v.drop(columns=[x for x in ("SPY", "QQQ") if x in v.columns]) for k, v in px.items()}
+    V = sc.vcp_signals(stocks)
+    d = V["c"].index[-1]
+    hit = V["VCP突破"].loc[d]
+    hit = hit[hit.fillna(False)].index.tolist()
+    lines = ["## 三、VCP 突破（Minervini，关注股 + S&P 500）", "",
+             "规则：趋势模板（收盘>50>150>200 日线、200 日线向上、距 52 周高 ≤25%、强度前 30%）＋ 60 天内三段振幅依次收窄、最后一段 ≤12%",
+             "＋ 突破前 10 天缩量 ＋ 收盘突破前 20 天最高价且量 ≥1.4×。止损 = 近 5 天低点（最多 8%），跟 21EMA 出场。", ""]
+    alerts = []
+    if not hit:
+        return lines + ["今日无触发。", ""], alerts
+    lines += ["| 代码 | 收盘 | 止损 | 止损幅度 | 最后一段振幅 | 量比 | 强度分位 |", "|---|---:|---:|---:|---:|---:|---:|"]
+    for t in sorted(hit, key=lambda x: (x not in watch, x)):
+        cp, sp = V["c"].at[d, t], V["stop"].at[d, t]
+        star = "⭐" if t in watch else ""
+        lines.append(f"| {star}{t} | {cp:.2f} | {sp:.2f} | {cp / sp - 1:.1%} | {V['d3'].at[d, t]:.1%} | {V['vr'].at[d, t]:.1f} | {V['rs'].at[d, t]:.0%} |")
+        alerts.append(f"🔺 VCP 突破 {star}{t} {cp:.2f}，止损 {sp:.2f}")
+    return lines + [""], alerts
+
+
 def main(which: str = "all"):
     watch = sc.read_watchlist(WATCH)
     uni = pm.load_universe()["yf"].tolist() if which in ("all", "luk") else []
@@ -124,6 +145,9 @@ def main(which: str = "all"):
         alerts += a
     if which in ("all", "luk"):
         l, a, sig = luk_section(watch, px)
+        out += l
+        alerts += a
+        l, a = vcp_section(watch, px)
         out += l
         alerts += a
         if len(sig):

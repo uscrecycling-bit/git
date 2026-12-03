@@ -52,3 +52,19 @@ def test_watchlist(tmp_path):
     p = tmp_path / "w.txt"
     p.write_text("# x\naapl\nTSLA # y\n\nAAPL\n", encoding="utf-8")
     assert sc.read_watchlist(p) == ["AAPL", "TSLA"]
+
+
+def test_vcp_runs_and_flags_breakout():
+    n = 320
+    idx = pd.bdate_range("2024-01-01", periods=n)
+    base = np.r_[np.linspace(50, 100, 240), np.full(n - 240, 100.0)]
+    amp = np.r_[np.full(260, 0.10), np.full(20, 0.06), np.full(n - 281, 0.03), [0.03]]
+    c = pd.Series(base, idx)
+    h = c * (1 + amp / 2)
+    l = c * (1 - amp / 2)
+    v = pd.Series(1e6, idx); v.iloc[-11:-1] = 5e5; v.iloc[-1] = 3e6
+    c.iloc[-1] = 106; h.iloc[-1] = 107; l.iloc[-1] = 101
+    other = pd.Series(np.linspace(50, 40, n), idx)
+    px = {k: pd.DataFrame({"A": s, "B": other}) for k, s in (("High", h), ("Low", l), ("Close", c), ("Volume", v))}
+    V = sc.vcp_signals(px, rs_min=0.5)
+    assert bool(V["VCP突破"]["A"].iloc[-1])

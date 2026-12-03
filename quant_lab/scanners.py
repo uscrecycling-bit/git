@@ -74,7 +74,7 @@ def gamma_score(m: dict, ret: float, vol_ratio: float) -> tuple[int, list[str]]:
 
 # ===================== Martin Luk =====================
 
-def luk_scan(px: dict[str, pd.DataFrame], spy: pd.Series, adr_min: float = 0.05, rs_top: float = 0.10) -> tuple[pd.DataFrame, dict]:
+def luk_signals(px: dict[str, pd.DataFrame], adr_min: float = 0.05, rs_top: float = 0.10) -> dict[str, pd.DataFrame]:
     """px：Open/High/Low/Close/Volume 宽表（日线）。返回最后一天触发的信号表和市场状态。
 
     选股（领涨股）：ADR(20) ≥ 5%；3 个月或 6 个月涨幅在股票池前 10%（Luk 用全市场前 2%，S&P 池子小所以放宽）；
@@ -107,6 +107,14 @@ def luk_scan(px: dict[str, pd.DataFrame], spy: pd.Series, adr_min: float = 0.05,
     flush = ((l < e9) & (c > e9)) | ((l < e21) & (c > e21))
     pull = strong & trend & flush & (c > o) & (adr >= adr_min * 0.8)
 
+    return {"突破": brk, "EP跳空": ep, "回踩收回": pull, "leader": leader, "adr": adr, "rs": rs, "vr": vr,
+            "e9": e9, "r63": r63, "c": c, "l": l}
+
+
+def luk_scan(px: dict[str, pd.DataFrame], spy: pd.Series, adr_min: float = 0.05, rs_top: float = 0.10) -> tuple[pd.DataFrame, dict]:
+    """最后一天触发的信号表 + 市场状态（规则见 luk_signals）。"""
+    S = luk_signals(px, adr_min, rs_top)
+    brk, ep, pull, leader, adr, rs, vr, e9, r63, c, l = (S[k] for k in ("突破", "EP跳空", "回踩收回", "leader", "adr", "rs", "vr", "e9", "r63", "c", "l"))
     d = c.index[-1]
     rows = []
     for name, sig in (("突破", brk), ("EP跳空", ep), ("回踩收回", pull)):
@@ -124,3 +132,37 @@ def luk_scan(px: dict[str, pd.DataFrame], spy: pd.Series, adr_min: float = 0.05,
     market = {"日期": d, "领涨股数": int(n_lead.iloc[-1]), "20天前领涨股数": int(n_lead.iloc[-21]) if len(n_lead) > 21 else None,
               "SPY>21EMA": bool(spy.iloc[-1] > sp21.iloc[-1]), "SPY>50日均线": bool(spy.iloc[-1] > spy.rolling(50).mean().iloc[-1])}
     return sig, market
+
+
+# ===================== VCP 突破（Minervini）=====================
+
+def vcp_signals(px: dict[str, pd.DataFrame], rs_min: float = 0.70) -> dict[str, pd.DataFrame]:
+    """收盘确认版 VCP 突破。
+    趋势模板：收盘 > 50 日 > 150 日 > 200 日均线，200 日线 20 天内向上；距 52 周高点 ≤25%，比 52 周低点高 ≥30%；
+              3/6 个月涨幅分位 ≥ 70%。
+    收缩：把最近 60 天分成 3 段（各 20 天），每段振幅（高−低)/高 依次变小，最后一段 ≤ 12%；
+          突破前 10 天平均量 < 50 日均量（缩量）。
+    突破：收盘 > 前 20 天最高价（枢轴），量 ≥ 1.4× 50 日均量。
+    止损 = 最近 5 天最低价，但最多 8%（Minervini 的上限）；跟 21EMA 出场。
+    """
+    h, l, c, v = (px[k] for k in ("High", "Low", "Close", "Volume"))
+    m50, m150, m200 = (c.rolling(n, min_periods=int(n * 0.8)).mean() for n in (50, 150, 200))
+    hi52, lo52 = h.rolling(252, min_periods=200).max(), l.rolling(252, min_periods=200).min()
+    r63, r126 = c / c.shift(63) - 1, c / c.shift(126) - 1
+    rs = pd.concat([r63.rank(axis=1, pct=True), r126.rank(axis=1, pct=True)]).groupby(level=0).max()
+    tmpl = ((c > m50) & (m50 > m150) & (m150 > m200) & (m200 > m200.shift(20))
+            & (c >= 0.75 * hi52) & (c >= 1.3 * lo52) & (rs >= rs_min))
+
+    def depth(a, b):  # t-a 到 t-b 天（不含 t）的振幅
+        hh = h.shift(b + 1).rolling(a - b).max()
+        ll = l.shift(b + 1).rolling(a - b).min()
+        return (hh - ll) / hh
+
+    d1, d2, d3 = depth(60, 40), depth(40, 20), depth(20, 0)
+    contract = (d1 > d2) & (d2 > d3) & (d3 <= 0.12)
+    vol50 = v.rolling(50, min_periods=30).mean().shift(1)
+    dry = v.shift(1).rolling(10).mean() < vol50
+    pivot = h.shift(1).rolling(20).max()
+    brk = tmpl & contract & dry & (c > pivot) & (v >= 1.4 * vol50)
+    stop = np.maximum(l.rolling(5).min(), c * 0.92)
+    return {"VCP突破": brk, "stop": stop, "trail": ema(c, 21), "c": c, "vr": v / vol50, "rs": rs, "d3": d3}
