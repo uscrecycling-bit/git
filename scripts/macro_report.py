@@ -104,26 +104,14 @@ def section_darkpool(L):
 
 
 def section_surveys(L):
-    L += ["## 五、情绪调查（散户 vs 专业经理人）", ""]
-    try:
-        n = fd.naaim()
-        L.append(f"- NAAIM 经理人股票仓位 **{n.iloc[-1]:.0f}**（{n.index[-1]:%m-%d}；4 周前 {n.iloc[-5]:.0f}；"
-                 f"1 年分位 {(n.tail(52).rank(pct=True).iloc[-1]) * 100:.0f}%）。<40 说明经理人大幅减仓（历史上常在底部附近），>90 说明满仓追涨")
-    except Exception as e:  # noqa: BLE001
-        L.append(f"- NAAIM 取数失败：{str(e)[:100]}")
-    try:
-        a = fd.aaii()
-        x = a.iloc[-1]
-        L.append(f"- AAII 散户（{a.index[-1]:%m-%d}）：看多 {x['Bullish']:.1f}%、中性 {x['Neutral']:.1f}%、看空 {x['Bearish']:.1f}%，"
-                 f"多空差 {x['Bullish'] - x['Bearish']:+.1f}（历史平均约 +6.5）")
-    except Exception as e:  # noqa: BLE001
-        L.append(f"- AAII 官网文件取不到（可能需要会员登录）：{str(e)[:80]}")
-    L.append("")
+    L += ["## 五、情绪调查", "",
+          "- NAAIM 经理人仓位：官网现在只免费提供延迟 3 个月的数据，实时数据要付费会员，暂不接入。",
+          "- AAII 散户情绪：官网数据文件需要会员登录（403），每周四我会通过网页搜索更新到开盘简报。", ""]
 
 
 def main():
     L = [f"# 宏观环境与资金方向 · {pd.Timestamp.today():%Y-%m-%d}", "",
-         "> 免费官方数据：FRED（美联储）、CBOE、FINRA、NAAIM、AAII；聪明钱见 shared/聪明钱.md。都是观察指标，尚未回测验证。不构成投资建议。", ""]
+         "> 免费官方数据：FRED（美联储）、CBOE、FINRA；聪明钱见 shared/聪明钱.md。都是观察指标，尚未回测验证。不构成投资建议。", ""]
     section_liquidity(L)
     section_credit(L)
     section_vol(L)
