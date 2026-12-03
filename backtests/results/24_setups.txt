@@ -1,0 +1,786 @@
+[数据源] Alpaca：974/1210 只有数据，2016-01-04 起
+$ADT: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$AS: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$AGC: possibly delisted; no timezone found
+$ATGE: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$AMTM: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$AGN: possibly delisted; no timezone found
+$ABKFQ: possibly delisted; no timezone found
+$ADS: possibly delisted; no timezone found
+$ARC: possibly delisted; no timezone found
+$ANTM: possibly delisted; no timezone found
+$ASN: possibly delisted; no timezone found
+$AL: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$ARNC: possibly delisted; no timezone found
+$AT: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$AABA: possibly delisted; no timezone found
+$ABNB: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$ABMD: possibly delisted; no timezone found
+$AM: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$AHM: possibly delisted; no timezone found
+$ASO: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$ANDW: possibly delisted; no timezone found
+$ANRZQ: possibly delisted; no timezone found
+$ACKH: possibly delisted; no timezone found
+$APP: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$ALTR: possibly delisted; no timezone found
+$APCC: possibly delisted; no timezone found
+$ABC: possibly delisted; no timezone found
+$ABX: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$ACS: possibly delisted; no timezone found
+$AES: possibly delisted; no price data found  (1d 2015-01-01 -> 2016-01-14)
+$ABS: possibly delisted; no timezone found
+$APOL: possibly delisted; no timezone found
+$ANDV: possibly delisted; no timezone found
+$ADCT: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$ALXN: possibly delisted; no timezone found
+$APC: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$ACAS: possibly delisted; no timezone found
+$AET: possibly delisted; no timezone found
+$ARG: possibly delisted; no timezone found
+$AAMRQ: possibly delisted; no timezone found
+$ABI: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$ANV: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$AKS: possibly delisted; no timezone found
+$ANSS: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$AMCC: possibly delisted; no timezone found
+$AFS-A: possibly delisted; no timezone found
+
+46 Failed downloads:
+['ADT', 'AS', 'ATGE', 'AMTM', 'AL', 'AT', 'ABNB', 'AM', 'ASO', 'APP', 'ABX', 'ADCT', 'APC', 'ABI', 'ANV', 'ANSS']: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+['AGC', 'AGN', 'ABKFQ', 'ADS', 'ARC', 'ANTM', 'ASN', 'ARNC', 'AABA', 'ABMD', 'AHM', 'ANDW', 'ANRZQ', 'ACKH', 'ALTR', 'APCC', 'ABC', 'ACS', 'ABS', 'APOL', 'ANDV', 'ALXN', 'ACAS', 'AET', 'ARG', 'AAMRQ', 'AKS', 'AMCC', 'AFS-A']: possibly delisted; no timezone found
+['AES']: possibly delisted; no price data found  (1d 2015-01-01 -> 2016-01-14)
+$BOL: possibly delisted; no timezone found
+$BRCM: possibly delisted; no timezone found
+$BEV: possibly delisted; no timezone found
+$BJS: possibly delisted; no timezone found
+$CBSS: possibly delisted; no timezone found
+$BIG: possibly delisted; no timezone found
+$BKB: possibly delisted; no timezone found
+$BK: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$BMGCA: possibly delisted; no timezone found
+$BAY: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$AWE: possibly delisted; no timezone found
+$AV: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$BMC: possibly delisted; no timezone found
+$BLS: possibly delisted; no timezone found
+$BHF: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$BBI: possibly delisted; no timezone found
+$BHGE: possibly delisted; no timezone found
+$AZA-A: possibly delisted; no timezone found
+$BNI: possibly delisted; no timezone found
+$CARR: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$CBE: possibly delisted; no timezone found
+$AYE: possibly delisted; no timezone found
+$CBH: possibly delisted; no timezone found
+$BDK: possibly delisted; no timezone found
+$BLL: possibly delisted; no timezone found
+$BCR: possibly delisted; no timezone found
+$BRL: possibly delisted; no timezone found
+$BT: possibly delisted; no timezone found
+$CA: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$AW: possibly delisted; no timezone found
+$BGG: possibly delisted; no timezone found
+$BGEN: possibly delisted; no timezone found
+$BLY: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$BBBY: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$AVB: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$BXLT: possibly delisted; no timezone found
+$BFI: possibly delisted; no timezone found
+$CBS: possibly delisted; no timezone found
+$ATVI: possibly delisted; no timezone found
+$AVP: possibly delisted; no timezone found
+$BFO: possibly delisted; no timezone found
+$BTUUQ: possibly delisted; no timezone found
+$BEAM: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$BMET: possibly delisted; no timezone found
+$BNL: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$BVSN: possibly delisted; no timezone found
+$BOAT: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$BHMSQ: possibly delisted; no timezone found
+$BMS: possibly delisted; no timezone found
+$CBB: possibly delisted; no timezone found
+$CAM: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$BSC: possibly delisted; no timezone found
+
+52 Failed downloads:
+['BOL', 'BRCM', 'BEV', 'BJS', 'CBSS', 'BIG', 'BKB', 'BMGCA', 'AWE', 'BMC', 'BLS', 'BBI', 'BHGE', 'AZA-A', 'BNI', 'CBE', 'AYE', 'CBH', 'BDK', 'BLL', 'BCR', 'BRL', 'BT', 'AW', 'BGG', 'BGEN', 'BXLT', 'BFI', 'CBS', 'ATVI', 'AVP', 'BFO', 'BTUUQ', 'BMET', 'BVSN', 'BHMSQ', 'BMS', 'CBB', 'BSC']: possibly delisted; no timezone found
+['BK', 'BAY', 'AV', 'BHF', 'CARR', 'CA', 'BLY', 'BBBY', 'AVB', 'BEAM', 'BNL', 'BOAT', 'CAM']: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$CEG: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$CSRA: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$CFL: possibly delisted; no price data found  (1d 2015-01-01 -> 2016-01-14)
+$CNG: possibly delisted; no timezone found
+$CMCSK: possibly delisted; no timezone found
+$COV: possibly delisted; no timezone found
+$CELG: possibly delisted; no timezone found
+$COG: possibly delisted; no timezone found
+$CTX: possibly delisted; no timezone found
+$CEN: possibly delisted; no timezone found
+$CTRA: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$COL: possibly delisted; no timezone found
+$CHA: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$CITGQ: possibly delisted; no timezone found
+$CHK: possibly delisted; no timezone found
+$CR: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$CDAY: possibly delisted; no timezone found
+$CEPH: possibly delisted; no timezone found
+$CMX: possibly delisted; no timezone found
+$CHIR: possibly delisted; no timezone found
+$CTLT: possibly delisted; no timezone found
+$CTL: possibly delisted; no timezone found
+$CMB: possibly delisted; no timezone found
+$CGP: possibly delisted; no timezone found
+$COC-B: possibly delisted; no timezone found
+$COIN: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$CPGX: possibly delisted; no timezone found
+$CTVA: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$CTXS: possibly delisted; no timezone found
+$CTB: possibly delisted; no timezone found
+$CFC: possibly delisted; no timezone found
+$CPQ: possibly delisted; no timezone found
+$CNW: possibly delisted; no timezone found
+$CSE: possibly delisted; no timezone found
+$CMVT: possibly delisted; no timezone found
+$CERN: possibly delisted; no timezone found
+$CCE: possibly delisted; no timezone found
+$CFN: possibly delisted; no timezone found
+$CIN: possibly delisted; no timezone found
+$CVC: possibly delisted; no timezone found
+$CIT-A: possibly delisted; no timezone found
+$CMA: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$CRR: possibly delisted; no timezone found
+$CRWD: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$CCTYQ: possibly delisted; no timezone found
+$CCB: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$CPNLQ: possibly delisted; no timezone found
+
+47 Failed downloads:
+['CEG', 'CSRA', 'CTRA', 'CHA', 'CR', 'COIN', 'CTVA', 'CMA', 'CRWD', 'CCB']: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+['CFL']: possibly delisted; no price data found  (1d 2015-01-01 -> 2016-01-14)
+['CNG', 'CMCSK', 'COV', 'CELG', 'COG', 'CTX', 'CEN', 'COL', 'CITGQ', 'CHK', 'CDAY', 'CEPH', 'CMX', 'CHIR', 'CTLT', 'CTL', 'CMB', 'CGP', 'COC-B', 'CPGX', 'CTXS', 'CTB', 'CFC', 'CPQ', 'CNW', 'CSE', 'CMVT', 'CERN', 'CCE', 'CFN', 'CIN', 'CVC', 'CIT-A', 'CRR', 'CCTYQ', 'CPNLQ']: possibly delisted; no timezone found
+$DI: possibly delisted; no timezone found
+$EDS: possibly delisted; no timezone found
+$CYM: possibly delisted; no price data found  (1d 2015-01-01 -> 2016-01-14)
+$EKDKQ: possibly delisted; no timezone found
+$DISH: possibly delisted; no timezone found
+$CVNA: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$CYR: possibly delisted; no timezone found
+$ENDP: possibly delisted; no timezone found
+$EOP: possibly delisted; no timezone found
+$DGN: possibly delisted; no timezone found
+$DYN: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$EQR: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$DASH: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$DEC: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$DJ: possibly delisted; no timezone found
+$DAY: possibly delisted; no timezone found
+$DOW: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$DDOG: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$DDR: possibly delisted; no timezone found
+$DALRQ: possibly delisted; no timezone found
+$DRE: possibly delisted; no timezone found
+$CVG: possibly delisted; no timezone found
+$ESRX: possibly delisted; no timezone found
+$CVH: possibly delisted; no timezone found
+$DTV: possibly delisted; no timezone found
+$DWD: possibly delisted; no price data found  (1d 2015-01-01 -> 2016-01-14)
+$EQ: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$ETFC: possibly delisted; no timezone found
+$DELL: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$DWDP: possibly delisted; no timezone found
+$DISCK: possibly delisted; no timezone found
+$DNB: possibly delisted; no timezone found
+$ENRNQ: possibly delisted; no timezone found
+$DFS: possibly delisted; no timezone found
+$DCNAQ: possibly delisted; no timezone found
+$DNR: possibly delisted; no timezone found
+$DISCA: possibly delisted; no timezone found
+$ESV: possibly delisted; no timezone found
+$EMC: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$CXO: possibly delisted; no timezone found
+$ECO: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$DO: possibly delisted; no timezone found
+$DPHIQ: possibly delisted; no timezone found
+$EA: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$DF: possibly delisted; no timezone found
+
+45 Failed downloads:
+['DI', 'EDS', 'EKDKQ', 'DISH', 'CYR', 'ENDP', 'EOP', 'DGN', 'DJ', 'DAY', 'DDR', 'DALRQ', 'DRE', 'CVG', 'ESRX', 'CVH', 'DTV', 'ETFC', 'DWDP', 'DISCK', 'DNB', 'ENRNQ', 'DFS', 'DCNAQ', 'DNR', 'DISCA', 'ESV', 'CXO', 'DO', 'DPHIQ', 'DF']: possibly delisted; no timezone found
+['CYM', 'DWD']: possibly delisted; no price data found  (1d 2015-01-01 -> 2016-01-14)
+['CVNA', 'DYN', 'EQR', 'DASH', 'DEC', 'DOW', 'DDOG', 'EQ', 'DELL', 'EMC', 'ECO', 'EA']: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$ETS: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$FTV: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$FLIR: possibly delisted; no timezone found
+$EXE: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$FDO: possibly delisted; no timezone found
+$EVHC: possibly delisted; no timezone found
+$GEHC: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$GEV: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$FBF: possibly delisted; no timezone found
+$FSH: possibly delisted; no timezone found
+$FSL: possibly delisted; no timezone found
+$GDW: possibly delisted; no timezone found
+$GAS: possibly delisted; no timezone found
+$FBHS: possibly delisted; no timezone found
+$FG: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$GAPTQ: possibly delisted; no timezone found
+$GDT: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$FLTWQ: possibly delisted; no timezone found
+$GP: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$FPC: possibly delisted; no timezone found
+$FRC: possibly delisted; no timezone found
+$FTL-A: possibly delisted; no timezone found
+$GMCR: possibly delisted; no timezone found
+$GIDL: possibly delisted; no timezone found
+$FRX: possibly delisted; no timezone found
+$GGP: possibly delisted; no timezone found
+$FTR: possibly delisted; no timezone found
+$FI: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$FDC: possibly delisted; no timezone found
+$FLMIQ: possibly delisted; no timezone found
+$GLK: possibly delisted; no timezone found
+$FB: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$FDXF: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$FL: possibly delisted; no timezone found
+$FBO: possibly delisted; no price data found  (1d 2015-01-01 -> 2016-01-14)
+$FJ: possibly delisted; no timezone found
+$FWLT: possibly delisted; no timezone found
+$GFS-A: possibly delisted; no timezone found
+$FOX: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$FOXA: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$FII: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$FLT: possibly delisted; no timezone found
+Failed to get ticker 'GLW' reason: Failed to perform, curl: (28) Operation timed out after 10001 milliseconds with 0 bytes received. See https://curl.se/libcurl/c/libcurl-errors.html first for more details.
+$GLW: possibly delisted; no timezone found
+
+43 Failed downloads:
+['ETS', 'FTV', 'EXE', 'GEHC', 'GEV', 'FG', 'GDT', 'GP', 'FI', 'FB', 'FDXF', 'FOX', 'FOXA', 'FII']: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+['FLIR', 'FDO', 'EVHC', 'FBF', 'FSH', 'FSL', 'GDW', 'GAS', 'FBHS', 'GAPTQ', 'FLTWQ', 'FPC', 'FRC', 'FTL-A', 'GMCR', 'GIDL', 'FRX', 'GGP', 'FTR', 'FDC', 'FLMIQ', 'GLK', 'FL', 'FJ', 'FWLT', 'GFS-A', 'FLT', 'GLW']: possibly delisted; no timezone found
+['FBO']: possibly delisted; no price data found  (1d 2015-01-01 -> 2016-01-14)
+$HSP: possibly delisted; no timezone found
+$IMNX: possibly delisted; no timezone found
+$HFS: possibly delisted; no price data found  (1d 2015-01-01 -> 2016-01-14)
+$INVH: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$GRN: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$HWM: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$HBI: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$HFC: possibly delisted; no timezone found
+$HOOD: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$INFO: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$HOLX: possibly delisted; no timezone found
+$JAVA: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$GPS: possibly delisted; no timezone found
+$HDLM: possibly delisted; no timezone found
+$JEC: possibly delisted; no timezone found
+$HNZ: possibly delisted; no timezone found
+$IAC: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$HPC: possibly delisted; no timezone found
+$HMA: possibly delisted; no timezone found
+$HCR: possibly delisted; no timezone found
+$HCBK: possibly delisted; no timezone found
+$IKN: possibly delisted; no timezone found
+$JCP: possibly delisted; no timezone found
+$GTW: possibly delisted; no timezone found
+$HBOC: possibly delisted; no timezone found
+$HAR: possibly delisted; no timezone found
+$HSH: possibly delisted; no timezone found
+$GR: possibly delisted; no price data found  (1d 2015-01-01 -> 2016-01-14)
+$HPH: possibly delisted; no timezone found
+$IGT: possibly delisted; no timezone found
+$HONA: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$GPU: possibly delisted; no timezone found
+$HCP: possibly delisted; no timezone found
+$HM: possibly delisted; no timezone found
+$HET: possibly delisted; no timezone found
+$HES: possibly delisted; no timezone found
+$HRS: possibly delisted; no timezone found
+$IPG: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$IR: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$HI: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$GX: possibly delisted; no timezone found
+$JH: possibly delisted; no timezone found
+$HOT: possibly delisted; no timezone found
+$GRA: possibly delisted; no timezone found
+$GSX: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$GWF: possibly delisted; no timezone found
+$I: possibly delisted; no timezone found
+$INCLF: possibly delisted; no timezone found
+
+48 Failed downloads:
+['HSP', 'IMNX', 'HFC', 'HOLX', 'GPS', 'HDLM', 'JEC', 'HNZ', 'HPC', 'HMA', 'HCR', 'HCBK', 'IKN', 'JCP', 'GTW', 'HBOC', 'HAR', 'HSH', 'HPH', 'IGT', 'GPU', 'HCP', 'HM', 'HET', 'HES', 'HRS', 'GX', 'JH', 'HOT', 'GRA', 'GWF', 'I', 'INCLF']: possibly delisted; no timezone found
+['HFS', 'GR']: possibly delisted; no price data found  (1d 2015-01-01 -> 2016-01-14)
+['INVH', 'GRN', 'HWM', 'HBI', 'HOOD', 'INFO', 'JAVA', 'IAC', 'HONA', 'IPG', 'IR', 'HI', 'GSX']: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$LU: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$KMG: possibly delisted; no timezone found
+$KSU: possibly delisted; no timezone found
+$LLL: possibly delisted; no timezone found
+$LO: possibly delisted; no timezone found
+$KVUE: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$KORS: possibly delisted; no timezone found
+$JNPR: possibly delisted; no timezone found
+$KRI: possibly delisted; no timezone found
+$LVLT: possibly delisted; no timezone found
+$JP: possibly delisted; no timezone found
+$JNY: possibly delisted; no timezone found
+$JNS: possibly delisted; no timezone found
+$K: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$KRB: possibly delisted; no timezone found
+$LW: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$KRFT: possibly delisted; no timezone found
+$LLX: possibly delisted; no price data found  (1d 2015-01-01 -> 2016-01-14)
+$KATE: possibly delisted; no timezone found
+$LOR: possibly delisted; no timezone found
+$LEHMQ: possibly delisted; no timezone found
+$KM: possibly delisted; no timezone found
+$LM: possibly delisted; no timezone found
+$LEG: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$KSE: possibly delisted; no timezone found
+$MEE: possibly delisted; no timezone found
+$JOY: possibly delisted; no timezone found
+$LDG: possibly delisted; no timezone found
+$MDP: possibly delisted; no timezone found
+$LXK: possibly delisted; no timezone found
+$LSI: possibly delisted; no timezone found
+$JHF: possibly delisted; no timezone found
+$LIFE: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$JWN: possibly delisted; no timezone found
+$LDW-B: possibly delisted; no timezone found
+$MAY: possibly delisted; no timezone found
+$LB: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$MEDI: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$MEA: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$MDR: possibly delisted; no timezone found
+$LLTC: possibly delisted; no timezone found
+$LUB: possibly delisted; no timezone found
+$KWP: possibly delisted; no timezone found
+$JOS: possibly delisted; no price data found  (1d 2015-01-01 -> 2016-01-14)
+
+44 Failed downloads:
+['LU', 'KVUE', 'K', 'LW', 'LEG', 'LIFE', 'LB', 'MEDI', 'MEA']: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+['KMG', 'KSU', 'LLL', 'LO', 'KORS', 'JNPR', 'KRI', 'LVLT', 'JP', 'JNY', 'JNS', 'KRB', 'KRFT', 'KATE', 'LOR', 'LEHMQ', 'KM', 'LM', 'KSE', 'MEE', 'JOY', 'LDG', 'MDP', 'LXK', 'LSI', 'JHF', 'JWN', 'LDW-B', 'MAY', 'MDR', 'LLTC', 'LUB', 'KWP']: possibly delisted; no timezone found
+['LLX', 'JOS']: possibly delisted; no price data found  (1d 2015-01-01 -> 2016-01-14)
+$NLC: possibly delisted; no timezone found
+$NSI: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$MWI: possibly delisted; no timezone found
+$NBL: possibly delisted; no timezone found
+$NFB: possibly delisted; no timezone found
+$MKG: possibly delisted; no timezone found
+$MJN: possibly delisted; no timezone found
+$NLOK: possibly delisted; no timezone found
+$NRTLQ: possibly delisted; no timezone found
+$MNK: possibly delisted; no timezone found
+$NGH: possibly delisted; no timezone found
+$MERQ: possibly delisted; no timezone found
+$NFX: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$MYL: possibly delisted; no timezone found
+$MMC: possibly delisted; no timezone found
+$MZIAQ: possibly delisted; no timezone found
+$NCR: possibly delisted; no timezone found
+$MOLX: possibly delisted; no timezone found
+$NLSN: possibly delisted; no timezone found
+$MRNA: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$NSM: possibly delisted; no timezone found
+$MHS: possibly delisted; no timezone found
+$MON: possibly delisted; no timezone found
+$NCC: possibly delisted; no timezone found
+$MEL: possibly delisted; no timezone found
+$NAE: possibly delisted; no price data found  (1d 2015-01-01 -> 2016-01-14)
+$NCE: possibly delisted; no timezone found
+$MXIM: possibly delisted; no timezone found
+$MOB: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$MIR: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$MRO: possibly delisted; no timezone found
+$MER: possibly delisted; no timezone found
+$MWW: possibly delisted; no timezone found
+$MTLQQ: possibly delisted; no timezone found
+$MYG: possibly delisted; no timezone found
+$MNR: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$MII: possibly delisted; no timezone found
+$MIL: possibly delisted; no timezone found
+$MTL: possibly delisted; no timezone found
+$NE: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$MFE: possibly delisted; no timezone found
+$NOVL: possibly delisted; no timezone found
+$NLV: possibly delisted; no price data found  (1d 2015-01-01 -> 2016-01-14)
+$NAV: possibly delisted; no timezone found
+$MWV: possibly delisted; no timezone found
+$NMK: possibly delisted; no timezone found
+$NVLS: possibly delisted; no timezone found
+$MST: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+
+48 Failed downloads:
+['NLC', 'MWI', 'NBL', 'NFB', 'MKG', 'MJN', 'NLOK', 'NRTLQ', 'MNK', 'NGH', 'MERQ', 'MYL', 'MMC', 'MZIAQ', 'NCR', 'MOLX', 'NLSN', 'NSM', 'MHS', 'MON', 'NCC', 'MEL', 'NCE', 'MXIM', 'MRO', 'MER', 'MWW', 'MTLQQ', 'MYG', 'MII', 'MIL', 'MTL', 'MFE', 'NOVL', 'NAV', 'MWV', 'NMK', 'NVLS']: possibly delisted; no timezone found
+['NSI', 'NFX', 'MRNA', 'MOB', 'MIR', 'MNR', 'NE', 'MST']: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+['NAE', 'NLV']: possibly delisted; no price data found  (1d 2015-01-01 -> 2016-01-14)
+$PTV: possibly delisted; no timezone found
+$OK: possibly delisted; no timezone found
+$PNU: possibly delisted; no timezone found
+$PHA: possibly delisted; no timezone found
+$OTIS: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$PLTR: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$OWENQ: possibly delisted; no timezone found
+$OGN: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$PMI: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$OMX: possibly delisted; no timezone found
+$PDCO: possibly delisted; no timezone found
+$PARA: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$PLL: possibly delisted; no timezone found
+$NYX: possibly delisted; no price data found  (1d 2015-01-01 -> 2016-01-14)
+$PET: possibly delisted; no timezone found
+$PGL: possibly delisted; no timezone found
+$PWJ: possibly delisted; no timezone found
+$PCH: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$PVN: possibly delisted; no timezone found
+$PMCS: possibly delisted; no timezone found
+$ODP: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$PSKY: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$PRD: possibly delisted; no timezone found
+$NXTL: possibly delisted; no timezone found
+$PSFT: possibly delisted; no timezone found
+$ONE: possibly delisted; no timezone found
+$OAT: possibly delisted; no timezone found
+$PVT: possibly delisted; no timezone found
+$PCP: possibly delisted; no timezone found
+$PCL: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$PKI: possibly delisted; no timezone found
+$PBG: possibly delisted; no timezone found
+$PX: possibly delisted; no timezone found
+$PXD: possibly delisted; no timezone found
+$PD: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$PALM: possibly delisted; no timezone found
+$PAS: possibly delisted; no timezone found
+$PWER: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$PDG: possibly delisted; no timezone found
+$PBY: possibly delisted; no timezone found
+$PEL: possibly delisted; no timezone found
+$PETM: possibly delisted; no timezone found
+$OM: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$PGN: possibly delisted; no timezone found
+$PPW: possibly delisted; no timezone found
+$PCS: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$PBCT: possibly delisted; no timezone found
+$PEAK: possibly delisted; no timezone found
+$POM: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$NYN: possibly delisted; no price data found  (1d 2015-01-01 -> 2016-01-14)
+$ORX: possibly delisted; no timezone found
+$PHB: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+
+52 Failed downloads:
+['PTV', 'OK', 'PNU', 'PHA', 'OWENQ', 'OMX', 'PDCO', 'PLL', 'PET', 'PGL', 'PWJ', 'PVN', 'PMCS', 'PRD', 'NXTL', 'PSFT', 'ONE', 'OAT', 'PVT', 'PCP', 'PKI', 'PBG', 'PX', 'PXD', 'PALM', 'PAS', 'PDG', 'PBY', 'PEL', 'PETM', 'PGN', 'PPW', 'PBCT', 'PEAK', 'ORX']: possibly delisted; no timezone found
+['OTIS', 'PLTR', 'OGN', 'PMI', 'PARA', 'PCH', 'ODP', 'PSKY', 'PCL', 'PD', 'PWER', 'OM', 'PCS', 'POM', 'PHB']: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+['NYX', 'NYN']: possibly delisted; no price data found  (1d 2015-01-01 -> 2016-01-14)
+$SOV: possibly delisted; no timezone found
+$RML: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$RYI: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$RYC: possibly delisted; no timezone found
+$RDDT: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$QRVO: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$PZE: possibly delisted; no timezone found
+$SFS: possibly delisted; no timezone found
+$SFA: possibly delisted; no timezone found
+$SCG: possibly delisted; no timezone found
+$RTN: possibly delisted; no timezone found
+$RNB: possibly delisted; no timezone found
+$SOTR: possibly delisted; no timezone found
+$QEP: possibly delisted; no timezone found
+$SEG: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$SLR: possibly delisted; no timezone found
+$RBK: possibly delisted; no timezone found
+$RAI: possibly delisted; no timezone found
+$RBD: possibly delisted; no timezone found
+$SK: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$SNI: possibly delisted; no timezone found
+$RDS-A: possibly delisted; no timezone found
+$RE: possibly delisted; no timezone found
+$SIVB: possibly delisted; no timezone found
+$RHT: possibly delisted; no timezone found
+$SGP: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$ROH: possibly delisted; no timezone found
+$SEE: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$SNV: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$RDC: possibly delisted; no timezone found
+$RX: possibly delisted; no timezone found
+$SOLV: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$SNDK: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$SHLD: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$RRD: possibly delisted; no timezone found
+$RYAN: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$SHN: possibly delisted; no timezone found
+$SIAL: possibly delisted; no timezone found
+$RAD: possibly delisted; no timezone found
+$Q: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$SBL: possibly delisted; no timezone found
+$RATL: possibly delisted; no timezone found
+$SMS: possibly delisted; no timezone found
+$RAL: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$RLM: possibly delisted; no timezone found
+$SBNY: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$SMI: possibly delisted; no timezone found
+$SGID: possibly delisted; no timezone found
+$QTRN: possibly delisted; no timezone found
+$RSHCQ: possibly delisted; no timezone found
+$SAF: possibly delisted; no timezone found
+$SOLS: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$SEBL: possibly delisted; no timezone found
+$SATS: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$SAI: possibly delisted; no timezone found
+$SAPE: possibly delisted; no timezone found
+$QLGC: possibly delisted; no timezone found
+$S: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$SE: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+
+59 Failed downloads:
+['SOV', 'RYC', 'PZE', 'SFS', 'SFA', 'SCG', 'RTN', 'RNB', 'SOTR', 'QEP', 'SLR', 'RBK', 'RAI', 'RBD', 'SNI', 'RDS-A', 'RE', 'SIVB', 'RHT', 'ROH', 'RDC', 'RX', 'RRD', 'SHN', 'SIAL', 'RAD', 'SBL', 'RATL', 'SMS', 'RLM', 'SMI', 'SGID', 'QTRN', 'RSHCQ', 'SAF', 'SEBL', 'SAI', 'SAPE', 'QLGC']: possibly delisted; no timezone found
+['RML', 'RYI', 'RDDT', 'QRVO', 'SEG', 'SK', 'SGP', 'SEE', 'SNV', 'SOLV', 'SNDK', 'SHLD', 'RYAN', 'Q', 'RAL', 'SBNY', 'SOLS', 'SATS', 'S', 'SE']: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$TOY: possibly delisted; no timezone found
+$TNB: possibly delisted; no timezone found
+$TXU: possibly delisted; no timezone found
+$TWC: possibly delisted; no timezone found
+$SWY: possibly delisted; no timezone found
+$TIE: possibly delisted; no timezone found
+$TSS: possibly delisted; no timezone found
+$TIN: possibly delisted; no timezone found
+$TMC: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$STJ: possibly delisted; no timezone found
+$SWN: possibly delisted; no timezone found
+$SUNEQ: possibly delisted; no timezone found
+$SRCL: possibly delisted; no timezone found
+$TUP: possibly delisted; no timezone found
+$TWX: possibly delisted; no timezone found
+$THY: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$TLAB: possibly delisted; no timezone found
+$SPLS: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$SRR: possibly delisted; no timezone found
+$TMK: possibly delisted; no timezone found
+$UCM: possibly delisted; no timezone found
+$TSG: possibly delisted; no timezone found
+$TE: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$TWTR: possibly delisted; no timezone found
+$UCL: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$STO: possibly delisted; no timezone found
+$TIF: possibly delisted; no timezone found
+$UA: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$TGNA: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$TCOMA: possibly delisted; no timezone found
+$TTD: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$TDM: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$STI: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$UBER: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$TA: possibly delisted; no timezone found
+$TRW: possibly delisted; no timezone found
+$SYMC: possibly delisted; no timezone found
+$TRB: possibly delisted; no timezone found
+$TEK: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$SXCL: possibly delisted; no timezone found
+$TEG: possibly delisted; no timezone found
+$UAWGQ: possibly delisted; no timezone found
+$TMC-A: possibly delisted; no timezone found
+$SVU: possibly delisted; no timezone found
+$STR: possibly delisted; no timezone found
+$TOS: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+
+46 Failed downloads:
+['TOY', 'TNB', 'TXU', 'TWC', 'SWY', 'TIE', 'TSS', 'TIN', 'STJ', 'SWN', 'SUNEQ', 'SRCL', 'TUP', 'TWX', 'TLAB', 'SRR', 'TMK', 'UCM', 'TSG', 'TWTR', 'STO', 'TIF', 'TCOMA', 'TA', 'TRW', 'SYMC', 'TRB', 'SXCL', 'TEG', 'UAWGQ', 'TMC-A', 'SVU', 'STR']: possibly delisted; no timezone found
+['TMC', 'THY', 'SPLS', 'TE', 'UCL', 'UA', 'TGNA', 'TTD', 'TDM', 'STI', 'UBER', 'TEK', 'TOS']: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$VAR: possibly delisted; no timezone found
+$WCG: possibly delisted; no timezone found
+$VNT: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$WBD: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$VSTNQ: possibly delisted; no timezone found
+$WLL: possibly delisted; no timezone found
+$UTX: possibly delisted; no timezone found
+$USS: possibly delisted; no price data found  (1d 2015-01-01 -> 2016-01-14)
+$VTSS: possibly delisted; no timezone found
+$VAT: possibly delisted; no price data found  (1d 2015-01-01 -> 2016-01-14)
+$X: possibly delisted; no timezone found
+$VIAC: possibly delisted; no timezone found
+$WIN: possibly delisted; no timezone found
+$VLTO: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$XL: possibly delisted; no timezone found
+$USHC: possibly delisted; no timezone found
+$WPX: possibly delisted; no timezone found
+$UPC: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$VICI: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$XTO: possibly delisted; no price data found  (1d 2015-01-01 -> 2016-01-14)
+$VST: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$VIAB: possibly delisted; no timezone found
+$WBA: possibly delisted; no timezone found
+$WMX: possibly delisted; no price data found  (1d 2015-01-01 -> 2016-01-14)
+$XEC: possibly delisted; no timezone found
+$UPR: possibly delisted; no timezone found
+$UVN: possibly delisted; no timezone found
+$WLTW: possibly delisted; no timezone found
+$WWY: possibly delisted; no timezone found
+$VRT: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$WFT: possibly delisted; no timezone found
+$XLNX: possibly delisted; no timezone found
+$WRK: possibly delisted; no timezone found
+$USW: possibly delisted; no timezone found
+$WYND: possibly delisted; no timezone found
+$WLP: possibly delisted; no timezone found
+$WAI: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$UMG: possibly delisted; no timezone found
+$WYE: possibly delisted; no timezone found
+$WNDXQ: possibly delisted; no timezone found
+$WAMUQ: possibly delisted; no timezone found
+$WCOEQ: possibly delisted; no timezone found
+$WFM: possibly delisted; no timezone found
+$WLA: possibly delisted; no timezone found
+$USH: possibly delisted; no price data found  (1d 2015-01-01 -> 2016-01-14)
+$UN: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+$UK: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+
+47 Failed downloads:
+['VAR', 'WCG', 'VSTNQ', 'WLL', 'UTX', 'VTSS', 'X', 'VIAC', 'WIN', 'XL', 'USHC', 'WPX', 'VIAB', 'WBA', 'XEC', 'UPR', 'UVN', 'WLTW', 'WWY', 'WFT', 'XLNX', 'WRK', 'USW', 'WYND', 'WLP', 'UMG', 'WYE', 'WNDXQ', 'WAMUQ', 'WCOEQ', 'WFM', 'WLA']: possibly delisted; no timezone found
+['VNT', 'WBD', 'VLTO', 'UPC', 'VICI', 'VST', 'VRT', 'WAI', 'UN', 'UK']: Data doesn't exist for startDate = 1420088400, endDate = 1452747600
+['USS', 'VAT', 'XTO', 'WMX', 'USH']: possibly delisted; no price data found  (1d 2015-01-01 -> 2016-01-14)
+$YRCW: possibly delisted; no timezone found
+$YNR: possibly delisted; no timezone found
+
+2 Failed downloads:
+['YRCW', 'YNR']: possibly delisted; no timezone found
+[数据源] 2016 年以前用雅虎补齐，共 1210 只
+===== Martin Luk 形态回测（S&P 500 历史成分股，2016 起）=====
+
+########## 原版 ADR≥5% ##########
+【突破】
+  发现期16–20       笔数    24  胜率 38%  赢 +0.65R / 亏 0.74R  盈亏比 0.9  期望 -0.22R（t -1.1）  每笔 -1.5%  持有 11 天
+  验证期21起         笔数    53  胜率 28%  赢 +2.97R / 亏 0.93R  盈亏比 3.2  期望 +0.17R（t -0.4）  每笔 +0.3%  持有 7 天
+  止损≤5%          笔数    16  胜率 25%  赢 +1.72R / 亏 0.98R  盈亏比 1.8  期望 -0.30R（t -2.9）  每笔 -1.0%  持有 6 天
+  趋势=上升          笔数    53  胜率 30%  赢 +2.69R / 亏 0.87R  盈亏比 3.1  期望 +0.21R（t -0.2）  每笔 +1.0%  持有 8 天
+  趋势=下降          笔数    24  胜率 33%  赢 +0.92R / 亏 0.90R  盈亏比 1.0  期望 -0.29R（t -2.5）  每笔 -3.0%  持有 9 天
+  波动=平静          笔数    18  胜率 17%  赢 +0.42R / 亏 0.87R  盈亏比 0.5  期望 -0.65R（t -5.0）  每笔 -3.9%  持有 6 天
+  波动=恐慌          笔数    19  胜率 37%  赢 +1.15R / 亏 0.95R  盈亏比 1.2  期望 -0.18R（t -0.7）  每笔 -2.5%  持有 8 天
+  波动=正常          笔数    40  胜率 35%  赢 +2.94R / 亏 0.85R  盈亏比 3.5  期望 +0.48R（t +0.1）  每笔 +2.4%  持有 9 天
+  期限=倒挂          笔数    11  胜率 27%  赢 +1.05R / 亏 0.94R  盈亏比 1.1  期望 -0.40R（t -0.8）  每笔 -3.9%  持有 6 天
+  期限=恐慌退潮        笔数    28  胜率 32%  赢 +4.25R / 亏 0.85R  盈亏比 5.0  期望 +0.79R（t +0.2）  每笔 +4.0%  持有 10 天
+  期限=正常          笔数    38  胜率 32%  赢 +0.75R / 亏 0.88R  盈亏比 0.9  期望 -0.36R（t -2.3）  每笔 -2.4%  持有 7 天
+  广度=扩张          笔数    55  胜率 25%  赢 +2.70R / 亏 0.84R  盈亏比 3.2  期望 +0.06R（t -0.5）  每笔 -0.4%  持有 8 天
+  广度=收缩          笔数    22  胜率 45%  赢 +1.27R / 亏 1.01R  盈亏比 1.3  期望 +0.03R（t -0.2）  每笔 +0.1%  持有 8 天
+
+【EP跳空】
+  发现期16–20       笔数   102  胜率 42%  赢 +1.79R / 亏 0.94R  盈亏比 1.9  期望 +0.21R（t +1.8）  每笔 +1.3%  持有 10 天
+  验证期21起         笔数   124  胜率 31%  赢 +1.49R / 亏 0.84R  盈亏比 1.8  期望 -0.10R（t -0.9）  每笔 -0.5%  持有 9 天
+  止损≤5%          笔数    87  胜率 25%  赢 +2.93R / 亏 0.98R  盈亏比 3.0  期望 +0.01R（t +0.2）  每笔 -0.1%  持有 7 天
+  趋势=上升          笔数   173  胜率 35%  赢 +1.65R / 亏 0.87R  盈亏比 1.9  期望 +0.02R（t +0.7）  每笔 +0.2%  持有 10 天
+  趋势=下降          笔数    53  胜率 40%  赢 +1.66R / 亏 0.90R  盈亏比 1.8  期望 +0.11R（t +0.8）  每笔 +0.7%  持有 9 天
+  波动=平静          笔数    57  胜率 35%  赢 +1.64R / 亏 0.81R  盈亏比 2.0  期望 +0.05R（t +0.8）  每笔 +0.3%  持有 11 天
+  波动=恐慌          笔数    57  胜率 33%  赢 +1.47R / 亏 0.96R  盈亏比 1.5  期望 -0.15R（t -0.2）  每笔 +0.1%  持有 8 天
+  波动=正常          笔数   112  胜率 38%  赢 +1.73R / 亏 0.87R  盈亏比 2.0  期望 +0.13R（t +0.6）  每笔 +0.5%  持有 10 天
+  期限=倒挂          笔数    30  胜率 43%  赢 +1.60R / 亏 1.00R  盈亏比 1.6  期望 +0.12R（t +0.8）  每笔 +1.5%  持有 8 天
+  期限=恐慌退潮        笔数    89  胜率 39%  赢 +1.37R / 亏 0.91R  盈亏比 1.5  期望 -0.01R（t +0.7）  每笔 +0.4%  持有 10 天
+  期限=正常          笔数   107  胜率 32%  赢 +1.96R / 亏 0.82R  盈亏比 2.4  期望 +0.06R（t +0.6）  每笔 -0.1%  持有 10 天
+  广度=扩张          笔数   118  胜率 32%  赢 +1.75R / 亏 0.87R  盈亏比 2.0  期望 -0.02R（t -1.8）  每笔 +0.2%  持有 9 天
+  广度=收缩          笔数   108  胜率 41%  赢 +1.56R / 亏 0.89R  盈亏比 1.8  期望 +0.11R（t +1.4）  每笔 +0.5%  持有 10 天
+
+【回踩收回】
+  发现期16–20       笔数  1139  胜率 26%  赢 +1.89R / 亏 0.88R  盈亏比 2.1  期望 -0.17R（t +0.1）  每笔 -0.9%  持有 5 天
+  验证期21起         笔数  2421  胜率 29%  赢 +2.25R / 亏 0.93R  盈亏比 2.4  期望 -0.01R（t -0.7）  每笔 +0.2%  持有 6 天
+  止损≤5%          笔数  2334  胜率 26%  赢 +2.66R / 亏 1.02R  盈亏比 2.6  期望 -0.08R（t -0.2）  每笔 -0.2%  持有 5 天
+  趋势=上升          笔数  3079  胜率 27%  赢 +2.08R / 亏 0.92R  盈亏比 2.3  期望 -0.11R（t -0.3）  每笔 -0.3%  持有 5 天
+  趋势=下降          笔数   481  胜率 35%  赢 +2.46R / 亏 0.90R  盈亏比 2.7  期望 +0.27R（t -0.2）  每笔 +1.0%  持有 7 天
+  波动=平静          笔数   638  胜率 26%  赢 +2.31R / 亏 0.96R  盈亏比 2.4  期望 -0.11R（t -0.3）  每笔 -0.2%  持有 5 天
+  波动=恐慌          笔数   915  胜率 28%  赢 +2.08R / 亏 0.88R  盈亏比 2.4  期望 -0.05R（t -0.7）  每笔 -0.5%  持有 5 天
+  波动=正常          笔数  2007  胜率 29%  赢 +2.13R / 亏 0.92R  盈亏比 2.3  期望 -0.04R（t -1.7）  每笔 -0.0%  持有 6 天
+  期限=倒挂          笔数   171  胜率 32%  赢 +1.96R / 亏 0.89R  盈亏比 2.2  期望 +0.01R（t -0.3）  每笔 +0.5%  持有 6 天
+  期限=恐慌退潮        笔数  1226  胜率 30%  赢 +2.82R / 亏 0.91R  盈亏比 3.1  期望 +0.19R（t -0.4）  每笔 +0.5%  持有 6 天
+  期限=正常          笔数  2163  胜率 27%  赢 +1.74R / 亏 0.92R  盈亏比 1.9  期望 -0.21R（t -0.8）  每笔 -0.6%  持有 5 天
+  广度=扩张          笔数  2033  胜率 27%  赢 +2.43R / 亏 0.91R  盈亏比 2.7  期望 +0.00R（t -2.1）  每笔 -0.1%  持有 6 天
+  广度=收缩          笔数  1527  胜率 29%  赢 +1.80R / 亏 0.93R  盈亏比 1.9  期望 -0.14R（t +0.1）  每笔 -0.2%  持有 5 天
+
+【基准：领涨股随机日买入】
+  发现期16–20       笔数    77  胜率 22%  赢 +4.19R / 亏 1.09R  盈亏比 3.8  期望 +0.07R（t -0.2）  每笔 +0.6%  持有 5 天
+  验证期21起         笔数   196  胜率 31%  赢 +5.01R / 亏 1.15R  盈亏比 4.3  期望 +0.73R（t +0.8）  每笔 +2.8%  持有 6 天
+  止损≤5%          笔数   214  胜率 26%  赢 +5.51R / 亏 1.21R  盈亏比 4.5  期望 +0.55R（t +0.5）  每笔 +1.6%  持有 5 天
+  趋势=上升          笔数   198  胜率 27%  赢 +5.06R / 亏 1.07R  盈亏比 4.7  期望 +0.60R（t -0.1）  每笔 +2.3%  持有 6 天
+  趋势=下降          笔数    75  胜率 31%  赢 +4.28R / 亏 1.32R  盈亏比 3.3  期望 +0.40R（t +0.9）  每笔 +1.9%  持有 7 天
+  波动=平静          笔数    44  胜率 25%  赢 +3.83R / 亏 1.05R  盈亏比 3.7  期望 +0.17R（t -0.4）  每笔 +3.2%  持有 7 天
+  波动=恐慌          笔数    75  胜率 27%  赢 +2.62R / 亏 1.22R  盈亏比 2.1  期望 -0.20R（t -0.6）  每笔 +0.4%  持有 5 天
+  波动=正常          笔数   154  胜率 30%  赢 +6.03R / 亏 1.12R  盈亏比 5.4  期望 +1.02R（t +1.0）  每笔 +2.7%  持有 6 天
+  期限=倒挂          笔数    33  胜率 24%  赢 +2.13R / 亏 1.13R  盈亏比 1.9  期望 -0.34R（t +0.0）  每笔 -0.6%  持有 5 天
+  期限=恐慌退潮        笔数    94  胜率 33%  赢 +5.94R / 亏 1.15R  盈亏比 5.2  期望 +1.19R（t +0.2）  每笔 +3.4%  持有 7 天
+  期限=正常          笔数   146  胜率 26%  赢 +4.49R / 亏 1.13R  盈亏比 4.0  期望 +0.33R（t +0.8）  每笔 +2.0%  持有 5 天
+  广度=扩张          笔数   187  胜率 26%  赢 +5.61R / 亏 1.14R  盈亏比 4.9  期望 +0.59R（t +0.7）  每笔 +1.5%  持有 6 天
+  广度=收缩          笔数    86  胜率 34%  赢 +3.54R / 亏 1.12R  盈亏比 3.1  期望 +0.45R（t +0.6）  每笔 +3.7%  持有 6 天
+
+########## 放宽 ADR≥3% ##########
+【突破】
+  发现期16–20       笔数   202  胜率 27%  赢 +1.20R / 亏 0.89R  盈亏比 1.3  期望 -0.32R（t -3.3）  每笔 -1.2%  持有 9 天
+  验证期21起         笔数   398  胜率 33%  赢 +1.56R / 亏 0.86R  盈亏比 1.8  期望 -0.07R（t -2.3）  每笔 -0.4%  持有 9 天
+  止损≤5%          笔数   270  胜率 27%  赢 +1.91R / 亏 1.00R  盈亏比 1.9  期望 -0.22R（t -3.9）  每笔 -0.7%  持有 8 天
+  趋势=上升          笔数   492  胜率 30%  赢 +1.53R / 亏 0.87R  盈亏比 1.8  期望 -0.15R（t -3.3）  每笔 -0.6%  持有 9 天
+  趋势=下降          笔数   108  胜率 34%  赢 +1.13R / 亏 0.89R  盈亏比 1.3  期望 -0.20R（t -3.1）  每笔 -1.0%  持有 9 天
+  波动=平静          笔数   187  胜率 27%  赢 +1.34R / 亏 0.87R  盈亏比 1.5  期望 -0.28R（t -3.9）  每笔 -1.3%  持有 9 天
+  波动=恐慌          笔数    94  胜率 28%  赢 +1.31R / 亏 0.89R  盈亏比 1.5  期望 -0.28R（t -1.3）  每笔 -1.4%  持有 8 天
+  波动=正常          笔数   319  胜率 34%  赢 +1.54R / 亏 0.87R  盈亏比 1.8  期望 -0.05R（t -1.6）  每笔 -0.2%  持有 9 天
+  期限=倒挂          笔数    36  胜率 22%  赢 +1.08R / 亏 0.88R  盈亏比 1.2  期望 -0.45R（t -1.2）  每笔 -2.9%  持有 7 天
+  期限=恐慌退潮        笔数   203  胜率 33%  赢 +1.92R / 亏 0.86R  盈亏比 2.2  期望 +0.06R（t -0.3）  每笔 +0.8%  持有 10 天
+  期限=正常          笔数   361  胜率 30%  赢 +1.20R / 亏 0.88R  盈亏比 1.4  期望 -0.25R（t -4.5）  每笔 -1.3%  持有 9 天
+  广度=扩张          笔数   417  胜率 30%  赢 +1.64R / 亏 0.87R  盈亏比 1.9  期望 -0.10R（t -2.9）  每笔 -0.5%  持有 9 天
+  广度=收缩          笔数   183  胜率 32%  赢 +1.05R / 亏 0.89R  盈亏比 1.2  期望 -0.27R（t -3.4）  每笔 -1.2%  持有 9 天
+
+【EP跳空】
+  发现期16–20       笔数   193  胜率 43%  赢 +1.75R / 亏 0.89R  盈亏比 2.0  期望 +0.24R（t +1.4）  每笔 +1.3%  持有 11 天
+  验证期21起         笔数   227  胜率 35%  赢 +1.48R / 亏 0.86R  盈亏比 1.7  期望 -0.04R（t -0.4）  每笔 -0.3%  持有 10 天
+  止损≤5%          笔数   227  胜率 34%  赢 +2.07R / 亏 0.96R  盈亏比 2.2  期望 +0.08R（t +0.7）  每笔 +0.2%  持有 9 天
+  趋势=上升          笔数   358  胜率 38%  赢 +1.58R / 亏 0.87R  盈亏比 1.8  期望 +0.07R（t +0.2）  每笔 +0.4%  持有 11 天
+  趋势=下降          笔数    62  胜率 40%  赢 +1.82R / 亏 0.88R  盈亏比 2.1  期望 +0.21R（t +0.8）  每笔 +0.8%  持有 10 天
+  波动=平静          笔数   163  胜率 38%  赢 +1.65R / 亏 0.85R  盈亏比 2.0  期望 +0.10R（t +0.2）  每笔 +0.7%  持有 12 天
+  波动=恐慌          笔数    61  胜率 33%  赢 +1.46R / 亏 0.97R  盈亏比 1.5  期望 -0.18R（t -0.3）  每笔 +0.0%  持有 8 天
+  波动=正常          笔数   196  胜率 41%  赢 +1.62R / 亏 0.85R  盈亏比 1.9  期望 +0.16R（t +1.6）  每笔 +0.4%  持有 11 天
+  期限=倒挂          笔数    37  胜率 41%  赢 +1.55R / 亏 0.95R  盈亏比 1.6  期望 +0.06R（t +0.7）  每笔 +1.1%  持有 9 天
+  期限=恐慌退潮        笔数   131  胜率 40%  赢 +1.37R / 亏 0.92R  盈亏比 1.5  期望 -0.01R（t +1.2）  每笔 +0.5%  持有 10 天
+  期限=正常          笔数   252  胜率 38%  赢 +1.76R / 亏 0.84R  盈亏比 2.1  期望 +0.14R（t -0.1）  每笔 +0.3%  持有 11 天
+  广度=扩张          笔数   265  胜率 36%  赢 +1.47R / 亏 0.88R  盈亏比 1.7  期望 -0.04R（t -0.6）  每笔 +0.0%  持有 10 天
+  广度=收缩          笔数   155  胜率 43%  赢 +1.82R / 亏 0.85R  盈亏比 2.1  期望 +0.30R（t +1.5）  每笔 +1.1%  持有 11 天
+
+【回踩收回】
+  发现期16–20       笔数  5297  胜率 27%  赢 +2.15R / 亏 0.94R  盈亏比 2.3  期望 -0.09R（t -2.9）  每笔 -0.2%  持有 6 天
+  验证期21起         笔数  9784  胜率 27%  赢 +2.10R / 亏 0.98R  盈亏比 2.1  期望 -0.14R（t -1.5）  每笔 -0.2%  持有 6 天
+  止损≤5%          笔数 12788  胜率 26%  赢 +2.33R / 亏 1.02R  盈亏比 2.3  期望 -0.14R（t -2.8）  每笔 -0.2%  持有 5 天
+  趋势=上升          笔数 13957  胜率 27%  赢 +2.10R / 亏 0.97R  盈亏比 2.2  期望 -0.14R（t -3.2）  每笔 -0.2%  持有 6 天
+  趋势=下降          笔数  1124  胜率 33%  赢 +2.33R / 亏 0.95R  盈亏比 2.4  期望 +0.12R（t -0.3）  每笔 +0.4%  持有 6 天
+  波动=平静          笔数  3725  胜率 25%  赢 +1.95R / 亏 1.02R  盈亏比 1.9  期望 -0.29R（t -5.7）  每笔 -0.5%  持有 5 天
+  波动=恐慌          笔数  3013  胜率 30%  赢 +2.13R / 亏 0.92R  盈亏比 2.3  期望 +0.01R（t -0.7）  每笔 +0.1%  持有 6 天
+  波动=正常          笔数  8343  胜率 27%  赢 +2.18R / 亏 0.96R  盈亏比 2.3  期望 -0.10R（t -2.1）  每笔 -0.1%  持有 6 天
+  期限=倒挂          笔数   624  胜率 34%  赢 +2.06R / 亏 0.94R  盈亏比 2.2  期望 +0.08R（t +0.1）  每笔 +0.4%  持有 6 天
+  期限=恐慌退潮        笔数  4015  胜率 30%  赢 +2.27R / 亏 0.95R  盈亏比 2.4  期望 +0.02R（t -2.2）  每笔 +0.2%  持有 6 天
+  期限=正常          笔数 10442  胜率 26%  赢 +2.05R / 亏 0.97R  盈亏比 2.1  期望 -0.19R（t -2.3）  每笔 -0.3%  持有 5 天
+  广度=扩张          笔数  7962  胜率 27%  赢 +1.95R / 亏 0.98R  盈亏比 2.0  期望 -0.19R（t -2.6）  每笔 -0.3%  持有 6 天
+  广度=收缩          笔数  7119  胜率 28%  赢 +2.30R / 亏 0.96R  盈亏比 2.4  期望 -0.05R（t -1.5）  每笔 -0.0%  持有 6 天
+
+【基准：领涨股随机日买入】
+  发现期16–20       笔数   518  胜率 21%  赢 +4.48R / 亏 1.86R  盈亏比 2.4  期望 -0.52R（t +0.0）  每笔 +0.1%  持有 5 天
+  验证期21起         笔数  1056  胜率 22%  赢 +3.80R / 亏 1.24R  盈亏比 3.1  期望 -0.12R（t -1.6）  每笔 +0.2%  持有 5 天
+  止损≤5%          笔数  1400  胜率 21%  赢 +4.45R / 亏 1.52R  盈亏比 2.9  期望 -0.29R（t -0.7）  每笔 +0.1%  持有 5 天
+  趋势=上升          笔数  1245  胜率 21%  赢 +4.28R / 亏 1.47R  盈亏比 2.9  期望 -0.25R（t -0.7）  每笔 +0.2%  持有 5 天
+  趋势=下降          笔数   329  胜率 25%  赢 +3.16R / 亏 1.37R  盈亏比 2.3  期望 -0.24R（t -0.2）  每笔 +0.2%  持有 6 天
+  波动=平静          笔数   383  胜率 20%  赢 +4.21R / 亏 1.22R  盈亏比 3.5  期望 -0.11R（t -0.4）  每笔 +0.0%  持有 5 天
+  波动=恐慌          笔数   344  胜率 24%  赢 +2.91R / 亏 2.32R  盈亏比 1.3  期望 -1.07R（t -1.4）  每笔 +0.1%  持有 5 天
+  波动=正常          笔数   847  胜率 22%  赢 +4.43R / 亏 1.21R  盈亏比 3.7  期望 +0.03R（t -0.0）  每笔 +0.3%  持有 5 天
+  期限=倒挂          笔数   109  胜率 25%  赢 +2.95R / 亏 1.09R  盈亏比 2.7  期望 -0.09R（t +0.1）  每笔 -0.0%  持有 5 天
+  期限=恐慌退潮        笔数   552  胜率 26%  赢 +3.63R / 亏 1.22R  盈亏比 3.0  期望 +0.06R（t -1.3）  每笔 +0.7%  持有 6 天
+  期限=正常          笔数   913  胜率 19%  赢 +4.51R / 亏 1.61R  盈亏比 2.8  期望 -0.45R（t -0.7）  每笔 -0.1%  持有 5 天
+  广度=扩张          笔数   992  胜率 23%  赢 +3.30R / 亏 1.21R  盈亏比 2.7  期望 -0.16R（t -0.8）  每笔 +0.2%  持有 6 天
+  广度=收缩          笔数   582  胜率 20%  赢 +5.43R / 亏 1.84R  盈亏比 3.0  期望 -0.39R（t +0.5）  每笔 +0.2%  持有 5 天
+
+########## VCP 突破（Minervini 趋势模板 + 三段收缩 + 缩量后放量突破）##########
+【VCP突破】
+  发现期16–20       笔数   349  胜率 39%  赢 +1.19R / 亏 0.63R  盈亏比 1.9  期望 +0.08R（t -0.6）  每笔 +0.4%  持有 21 天
+  验证期21起         笔数   326  胜率 44%  赢 +1.11R / 亏 0.68R  盈亏比 1.6  期望 +0.10R（t +0.1）  每笔 +0.6%  持有 20 天
+  趋势=上升          笔数   656  胜率 41%  赢 +1.14R / 亏 0.65R  盈亏比 1.7  期望 +0.09R（t -0.5）  每笔 +0.5%  持有 20 天
+  趋势=下降          笔数    19  胜率 37%  赢 +1.34R / 亏 0.70R  盈亏比 1.9  期望 +0.05R（t -0.3）  每笔 -0.4%  持有 14 天
+  波动=平静          笔数   392  胜率 41%  赢 +1.27R / 亏 0.66R  盈亏比 1.9  期望 +0.13R（t -0.0）  每笔 +0.8%  持有 21 天
+  波动=恐慌          笔数    25  胜率 32%  赢 +1.83R / 亏 0.72R  盈亏比 2.6  期望 +0.10R（t +0.1）  每笔 -0.5%  持有 17 天
+  波动=正常          笔数   258  胜率 43%  赢 +0.92R / 亏 0.64R  盈亏比 1.4  期望 +0.04R（t -0.7）  每笔 +0.1%  持有 19 天
+  期限=倒挂          笔数    18  胜率 67%  赢 +0.65R / 亏 0.64R  盈亏比 1.0  期望 +0.22R（t +0.5）  每笔 +1.5%  持有 20 天
+  期限=恐慌退潮        笔数   112  胜率 38%  赢 +1.20R / 亏 0.67R  盈亏比 1.8  期望 +0.03R（t +0.3）  每笔 -0.4%  持有 18 天
+  期限=正常          笔数   545  胜率 41%  赢 +1.17R / 亏 0.65R  盈亏比 1.8  期望 +0.10R（t -0.5）  每笔 +0.6%  持有 21 天
+  广度=扩张          笔数   287  胜率 40%  赢 +1.19R / 亏 0.64R  盈亏比 1.9  期望 +0.09R（t +0.1）  每笔 +0.5%  持有 20 天
+  广度=收缩          笔数   388  胜率 42%  赢 +1.12R / 亏 0.67R  盈亏比 1.7  期望 +0.09R（t -0.3）  每笔 +0.5%  持有 20 天
+
+怎么读：
+  - 期望R > 0 且验证期月度 t ≥ 2 才算有效；胜率低不要紧，盈亏比高就能赚钱（Luk 本人胜率约 25%）。
+  - 和「基准：领涨股随机日买入」比：形态要明显好于基准，才说明入场时机本身有价值。
+  - 各环境下的期望R 就是多模型系统的依据：哪个环境期望R 最高，就在那个环境用这个形态。
+不构成投资建议。
