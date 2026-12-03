@@ -131,3 +131,6 @@ STOCKS=
 第 46 次请求：主力资金每只已 ≥134 天，重跑七大科技股资金/期权/新闻信号检验
 EXAMPLES=21_mag7_signals
 STOCKS=
+第 47 次请求：公平检验——选股层（次日开盘成交、同池等权基准）＋ 6 种出场规则对比
+EXAMPLES=30_fair_stock_and_exits
+STOCKS=
