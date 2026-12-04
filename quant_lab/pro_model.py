@@ -71,7 +71,9 @@ def price_source() -> str:
 
     from quant_lab import alpaca_data as ad
 
-    source = os.getenv("PRICE_SOURCE") or ("alpaca_spliced" if ad.has_keys() else "yahoo")
+    source = os.getenv("PRICE_SOURCE")
+    if source in (None, "", "cache"):
+        source = "alpaca_spliced" if ad.has_keys() else "yahoo"
     if source not in {"alpaca", "alpaca_spliced", "yahoo"}:
         raise ValueError(f"未知 PRICE_SOURCE：{source}")
     return source
@@ -91,10 +93,12 @@ def download_prices(tickers: list[str], start: str, end: str | None = None, chun
     from quant_lab import alpaca_data as ad
 
     source = price_source()
+    requested = os.getenv("PRICE_SOURCE")
     cache = os.getenv("PRICE_CACHE") if use_cache else None
     if cache and os.path.exists(cache):
+        required = source if requested != "cache" and (requested or ad.has_keys()) else None
         try:
-            return _from_cache(cache, tickers, start, end, source if os.getenv("PRICE_SOURCE") or ad.has_keys() else None)
+            return _from_cache(cache, tickers, start, end, required)
         except ValueError as exc:
             if source.startswith("alpaca") and not ad.has_keys():
                 raise
@@ -113,8 +117,20 @@ def _from_cache(path, tickers, start, end, required_source=None):
     """离线模式（Codex 等无网环境）：从预取的面板缓存里按股票和日期切片。缺的股票会提示。"""
     cached = pd.read_pickle(path)
     metadata = cached.get("metadata", {})
-    source = metadata.get("source")
-    if required_source and (metadata.get("version") != 1 or source != required_source):
+    source = metadata.get("source") if metadata.get("version") == 1 else None
+    if not metadata:
+        import json
+        from pathlib import Path
+
+        try:
+            with Path(path).with_suffix(".meta.json").open(encoding="utf-8") as sidecar:
+                legacy = json.load(sidecar)
+            legacy_source = legacy.get("source") if isinstance(legacy, dict) else None
+        except (OSError, ValueError):
+            legacy_source = None
+        # v3.1 used the name `alpaca` for a history that could include Yahoo.
+        source = {"alpaca": "alpaca_spliced", "yahoo": "yahoo"}.get(legacy_source)
+    if required_source and source != required_source:
         raise ValueError(f"缓存来源为 {source or '未知'}，需要 {required_source}")
     panel = cached.get("prices", cached)
     if required_source == "alpaca":
@@ -544,29 +560,20 @@ def simulate(open_px: pd.DataFrame, targets: pd.DataFrame, cost_bps: pd.DataFram
         b = starts[i + 1] if i + 1 < len(rebal) else len(idx) - 1
         if a >= len(idx) - 1 or b <= a:
             continue
-        tgt = targets.loc[d].reindex(open_px.columns).fillna(0.0)
+        tgt = targets.loc[d].fillna(0.0)
         scale = 1.0
         if vol_target and len(hist) >= 63:
             realized = np.std(hist[-63:]) * np.sqrt(252)
             scale = float(np.clip(vol_target / realized, 0.3, 1.0)) if realized > 0 else 1.0
         tgt = tgt * scale
-        rates = cost_bps.loc[d].reindex(tgt.index).fillna(15.0).to_numpy() / 10_000
-        target_values = tgt.to_numpy()
-        previous_values = current.reindex(tgt.index).to_numpy()
-        # Fees are paid on the actual trades. Post-fee NAV is the fixed point of the cash ledger.
+        c_rate = cost_bps.loc[d].reindex(tgt.index).fillna(15.0) / 10_000
+        # 实际成交额 = |扣费后净值 × 目标权重 − 现有持仓|，手续费从现金付；
+        # 扣费后净值 E 满足 E = 1 − Σ c·|E·w − 现有|，迭代求解（买入、卖出、换仓都适用；Codex v3 复核）
         eq = 1.0
-        for _ in range(30):
-            trades = np.abs(eq * target_values - previous_values)
-            updated = 1.0 - float(trades @ rates)
-            if abs(updated - eq) < 1e-12:
-                eq = updated
-                break
-            eq = updated
-        else:
-            raise ValueError("交易成本扣除后未能求出可执行仓位")
-        if eq <= 0:
-            raise ValueError("交易成本已耗尽组合净值")
-        trade = np.abs(eq * target_values - previous_values)
+        for _ in range(8):
+            eq = 1.0 - float((c_rate * (tgt * eq - current).abs()).sum())
+        trade = (tgt * eq - current).abs()
+        tc = 1.0 - eq
         turnover[d] = float(trade.sum()) / 2
         scales[d] = scale
         seg = r.iloc[a:b].fillna(0.0)

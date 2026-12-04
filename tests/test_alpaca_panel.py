@@ -54,6 +54,11 @@ def test_alpaca_source_rejects_unknown_and_mixed_cache(tmp_path, monkeypatch):
 
     pd.to_pickle(cached, path)
     assert pm.download_prices(["SPY"], "2021-01-04")["Close"].iloc[0, 0] == 100.0
+    path.with_suffix(".meta.json").write_text('{"source": "alpaca"}', encoding="utf-8")
+    assert pm.download_prices(["SPY"], "2021-01-04")["Close"].iloc[0, 0] == 100.0
+    monkeypatch.setenv("PRICE_SOURCE", "alpaca_spliced")
+    pd.testing.assert_frame_equal(pm.download_prices(["SPY"], "2021-01-04")["Close"], cached["Close"])
+    monkeypatch.setenv("PRICE_SOURCE", "alpaca")
     pd.to_pickle({"metadata": {"source": "alpaca_spliced", "version": 1}, "prices": cached}, path)
     assert pm.download_prices(["SPY"], "2021-01-04")["Close"].iloc[0, 0] == 100.0
     monkeypatch.setattr(ad, "has_keys", lambda: False)

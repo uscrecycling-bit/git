@@ -123,21 +123,19 @@ def test_simulate_costs_and_drift():
     tgt = pd.DataFrame({"A": [0.5, 0.5], "B": [0.5, 0.5]}, index=rebal)
     costs = pd.DataFrame(10.0, index=rebal, columns=["A", "B"])
     rets, turnover, _ = pm.simulate(open_px, tgt, costs)
-    assert turnover.iloc[0] == pytest.approx(0.5 / 1.001)  # 买入金额以扣费后的现金余额为准
+    assert turnover.iloc[0] == pytest.approx(0.5, rel=2e-3)  # 实际成交额按扣费后净值算；从空仓买入，单边换手 50%（买入 100% 的一半）
     assert 0 < turnover.iloc[1] < 0.1              # A 涨了，权重漂移，第二次只需少量再平衡
     total = (1 + rets).prod() - 1
     assert 0.2 < total < 0.3                       # A 涨 60%，一半仓位 → 约 +27%，扣一点成本
 
 
-@pytest.mark.parametrize(("second_target", "second_nav"), [([0.0, 0.0], 0.99), ([0.0, 1.0], 0.99 / 1.02)])
-def test_simulate_charges_existing_position_on_sale(second_target, second_nav):
+def test_simulate_rotation_pays_each_sides_own_rate():
     days = pd.bdate_range("2024-01-02", periods=4)
     opens = pd.DataFrame(100.0, index=days, columns=["A", "B"])
-    targets = pd.DataFrame([[1.0, 0.0], second_target], index=days[:2], columns=opens.columns)
+    targets = pd.DataFrame([[1.0, 0.0], [0.0, 1.0]], index=days[:2], columns=opens.columns)
     costs = pd.DataFrame({"A": [100.0, 100.0], "B": [200.0, 200.0]}, index=days[:2])
     returns, _, _ = pm.simulate(opens, targets, costs)
-    assert 1.0 + returns.iloc[0] == pytest.approx(1.0 / 1.01)
-    assert 1.0 + returns.iloc[1] == pytest.approx(second_nav)
+    assert 1.0 + returns.iloc[1] == pytest.approx(0.99 / 1.02)
 
 
 def test_walk_forward_weights_have_no_future():

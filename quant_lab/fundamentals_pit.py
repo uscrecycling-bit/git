@@ -66,6 +66,7 @@ def quarterly_eps(facts: dict) -> pd.DataFrame:
     extra = []
     for _, a in fy.iterrows():
         win = q[(q["end"] > a["end"] - pd.Timedelta(days=300)) & (q["end"] < a["end"] - pd.Timedelta(days=60))]
+        win = win.sort_values("filed").drop_duplicates("end", keep="first")
         if len(win) == 3:
             filed = max(a["filed"], win["filed"].max())
             direct = (q["end"] - a["end"]).abs() <= pd.Timedelta(days=10)
