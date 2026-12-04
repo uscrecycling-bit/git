@@ -57,3 +57,4 @@ Muse 的详细分工见 `shared/给Muse的说明.md`；ChatGPT 的见 `shared/�
    - Environment variables 填：`PRICE_CACHE=data_cache/prices.pkl`、`MEMBERS_CACHE=data_cache/members.pkl`
    - Secrets（用户自己填，可选）：`APCA_API_KEY_ID`、`APCA_API_SECRET_KEY`；不填则用雅虎数据
    - 之后 `download_prices` 和 `load_members` 自动读缓存，离线也能训练；缓存不提交
+9. **避免合并冲突**：开 PR 前先 `git fetch origin && git rebase origin/main`。`shared/交接日志.md` 和 `shared/待检验.md` 经常被多方同时修改：只在**文件顶部（交接日志）或表格末尾（待检验）追加**，不要改动已有行。
