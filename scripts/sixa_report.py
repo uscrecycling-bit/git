@@ -159,8 +159,22 @@ def ma_block(tk, S, card):
     return info
 
 
+def w3data():
+    p = ROOT / "data" / "w3data" / "latest.json"
+    try:
+        return json.loads(p.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
 def sa_block(tk, S, card):
     info = {}
+    w3 = w3data()
+    fgs = w3.get("恐惧分", {})
+    if tk in fgs:
+        info["W3恐惧分"] = fgs[tk]
+    if tk in w3.get("恐惧价值质量", {}).get("名单", []):
+        sig(S, "多", "SA", f"W3Data 式“恐惧 + 价值 + 质量”入选（恐惧分 {fgs.get(tk, '?')}，便宜且盈利能力在前 50%；#60 回测中）")
     if card:
         fg = card.get("fg")
         info["恐惧贪婪"] = fg
@@ -283,6 +297,15 @@ def pa_block(S):
             sig(S, "多", "PA", f"高收益债利差一个月收窄 {ch:+.2f}")
     except Exception:  # noqa: BLE001
         pass
+    w3 = w3data()  # W3Data 三项信号（观察）：市场广度、ETF 风险预警
+    b = w3.get("广度")
+    if b:
+        info["W3广度振荡器"] = b["振荡器"]
+        if b["判断"] in ("多", "空"):
+            sig(S, b["判断"], "PA", f"市场广度（McClellan）振荡器 {b['振荡器']:+.3f}，较 5 天前{'上升' if b['判断'] == '多' else '下降'}（W3Data 思路，回测中）")
+    e = w3.get("ETF预警")
+    if e and e.get("预警"):
+        sig(S, "空", "PA", f"ETF 风险预警：{'、'.join(e['热门前10里反向/VIX类'])} 进入热门前 10 且 SPY 在高点附近（W3Data 思路，#59 回测中）")
     return info
 
 

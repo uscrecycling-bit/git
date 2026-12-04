@@ -12,13 +12,13 @@ permissions:
 jobs:
   macro:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install -q pandas numpy requests openpyxl xlrd yfinance
+      - run: pip install -q -r requirements.txt openpyxl xlrd
       - name: 生成宏观环境日报
         env:
           APCA_API_KEY_ID: ${{ secrets.APCA_API_KEY_ID }}
@@ -35,13 +35,19 @@ jobs:
         env:
           SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT }}
         run: python scripts/smart_money.py || echo "聪明钱出错"
+      - name: W3Data 三项信号（广度 / ETF 预警 / 恐惧+价值+质量，观察）
+        env:
+          SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT }}
+          APCA_API_KEY_ID: ${{ secrets.APCA_API_KEY_ID }}
+          APCA_API_SECRET_KEY: ${{ secrets.APCA_API_SECRET_KEY }}
+        run: python scripts/w3data_signals.py || echo "W3Data 信号出错"
       - name: 期货持仓（CFTC COT）
         run: python scripts/cot_report.py || echo "COT 出错"
       - name: 提交
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898341+github-actions[bot]@users.noreply.github.com"
-          git add shared/模型共识.md data/signals shared/大盘评分.md shared/宏观环境.md shared/聪明钱.md shared/期货持仓.md data/macro data/darkpool data/allocation_log.csv 2>/dev/null || true
+          git add shared/模型共识.md data/signals shared/大盘评分.md shared/宏观环境.md shared/聪明钱.md shared/期货持仓.md shared/W3Data信号.md data/w3data data/macro data/darkpool data/allocation_log.csv 2>/dev/null || true
           git diff --cached --quiet && exit 0
           git commit -m "宏观环境 $(date -u +%Y-%m-%d)"
           for i in 1 2 3; do git pull --rebase -X theirs && git push && break || git rebase --abort; sleep 5; done

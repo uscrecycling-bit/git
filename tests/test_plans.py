@@ -52,3 +52,17 @@ def test_state_uses_only_past():
     a = pl.tech_state(_df(closes)[:70])
     b = pl.tech_state(_df(closes[:70] + [999] * 10)[:70])
     assert a == b or all((a[k] == b[k]) or (pd.isna(a[k]) and pd.isna(b[k])) for k in a)
+
+
+def test_w3data_fear_score_range():
+    import importlib.util
+    from pathlib import Path
+    spec = importlib.util.spec_from_file_location("w3s", Path(__file__).resolve().parents[1] / "scripts" / "w3data_signals.py")
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    rng = np.random.default_rng(0)
+    idx = pd.bdate_range("2023-01-02", periods=300)
+    c = pd.DataFrame(100 * np.exp(np.cumsum(rng.normal(0, 0.02, (300, 30)), axis=0)), index=idx,
+                     columns=[f"S{i}" for i in range(30)])
+    fg = m.fear_score(c)
+    assert fg.between(0, 100).all() and len(fg) == 30

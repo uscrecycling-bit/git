@@ -1,0 +1,117 @@
+"""W3Data 三项信号的每日读数（Codex PR #5/#6/#7 的研究口径），写 data/w3data/latest.json 供 6A 多空清单使用：
+  1 市场广度（PA）：标普当前成分 McClellan 19/39 振荡器与当日涨跌家数比
+  2 ETF 风险预警（SA·大盘）：反向 / VIX 类 ETF 进入“20 日涨幅 + 资金流”热门前 10，且 SPY 离 52 周高点 3% 内
+  3 恐惧 + 价值 + 质量（FA+SA·个股）：恐惧分最低 20%、盈利收益率和毛利/资产都在前 50%（每周五或缺文件时重算，需 SEC_USER_AGENT）
+三项都还在回测中，状态一律“观察”，不进入已验证计分。不构成投资建议。"""
+from __future__ import annotations
+
+import importlib.util
+import json
+import os
+import sys
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "examples"))
+from quant_lab import indicators, reversal  # noqa: E402
+from quant_lab import pro_model as pm  # noqa: E402
+from quant_lab import signals as sg  # noqa: E402
+
+OUT = ROOT / "data" / "w3data"
+
+
+def load(name, file):
+    spec = importlib.util.spec_from_file_location(name, ROOT / "examples" / file)
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    return m
+
+
+def fear_score(c: pd.DataFrame) -> pd.Series:
+    """35 号的恐惧分（0–100，越低越恐惧）：52 周位置、RSI、相对 200 日线、20 日涨幅，各取横截面分位后平均。"""
+    hi, lo = c.rolling(252, min_periods=200).max(), c.rolling(252, min_periods=200).min()
+    parts = [((c - lo) / (hi - lo).replace(0, np.nan)).iloc[-1], c.apply(indicators.rsi).iloc[-1],
+             (c / c.rolling(200, min_periods=150).mean()).iloc[-1], (c / c.shift(20) - 1).iloc[-1]]
+    return pd.concat([p.rank(pct=True) for p in parts], axis=1).mean(axis=1, skipna=False) * 100
+
+
+def main():
+    OUT.mkdir(parents=True, exist_ok=True)
+    prev = json.loads((OUT / "latest.json").read_text(encoding="utf-8")) if (OUT / "latest.json").exists() else {}
+    st = (pd.Timestamp.today() - pd.Timedelta(days=420)).strftime("%Y-%m-%d")
+    uni = pm.load_universe()["yf"].tolist()
+    e34 = load("e34", "34_etf_risk_warning.py")
+    px = pm.download_prices(sorted(set(uni) | set(e34.RISK) | set(e34.OTHER)), st)
+    today = pd.Timestamp.now(tz="America/New_York").normalize().tz_localize(None)
+    px = {k: v.loc[v.index < today] for k, v in px.items()}  # 只用已收盘的日线
+    c = px["Close"]
+    day = c.index[-1]
+    res = {"日期": f"{day:%Y-%m-%d}", "状态": "观察（回测中）"}
+
+    # 1 市场广度
+    cols = [t for t in uni if t in c.columns]
+    members = pd.DataFrame(True, index=c.index, columns=cols)
+    raw = px.get("RawClose", c)[cols]
+    br = reversal.mcclellan_breadth(raw, members).dropna()
+    if len(br):
+        o_now, o_5 = float(br["oscillator"].iloc[-1]), float(br["oscillator"].iloc[-6]) if len(br) > 5 else np.nan
+        res["广度"] = {"振荡器": round(o_now, 4), "5日前": round(o_5, 4), "当日涨跌比": round(float(br["breadth"].iloc[-1]), 3),
+                     "覆盖率": round(float(br["coverage"].iloc[-1]), 3),
+                     "判断": "多" if o_now > 0 and o_now > o_5 else "空" if o_now < 0 and o_now < o_5 else "中性"}
+
+    # 2 ETF 风险预警
+    etf = [t for t in e34.RISK + e34.OTHER if t in c.columns]
+    top = e34.rank_etfs({k: px[k][etf] for k in ("High", "Low", "Close", "Volume")})
+    last = top.iloc[-1]
+    on = lambda t: t in last.index and not pd.isna(last[t]) and bool(last[t])  # noqa: E731
+    risk_in = [t for t in e34.RISK if on(t)]
+    spy = c["SPY"].dropna()
+    near_high = bool(spy.iloc[-1] >= 0.97 * spy.rolling(252, min_periods=200).max().iloc[-1])
+    res["ETF预警"] = {"热门前10里反向/VIX类": risk_in, "SPY离52周高点3%内": near_high,
+                    "预警": bool(risk_in) and near_high, "前10": [t for t in last.index if on(t)]}
+
+    # 3 恐惧 + 价值 + 质量（每周五或首次）
+    fg = fear_score(c[cols]).dropna()
+    res["恐惧分"] = {t: round(float(v), 1) for t, v in fg.items()}
+    redo = day.weekday() == 4 or "恐惧价值质量" not in prev or os.getenv("FORCE_FEAR") == "1"
+    if redo and os.getenv("SEC_USER_AGENT"):
+        f19 = load("f19", "19_fundamental_factors.py")
+        _, panels = f19.fundamental_panels({"rebal": pd.DatetimeIndex([day]), "cols": pd.Index(cols), "raw_close": raw})
+        v = panels["盈利收益率"].iloc[-1].rank(pct=True)
+        q = panels["盈利能力"].iloc[-1].rank(pct=True)
+        fear = fg <= fg.quantile(0.2)
+        pick = fear & (v.reindex(fg.index) >= 0.5) & (q.reindex(fg.index) >= 0.5)
+        res["恐惧价值质量"] = {"计算日": f"{day:%Y-%m-%d}", "名单": sorted(fg[pick].sort_values().index.tolist())}
+    elif "恐惧价值质量" in prev:
+        res["恐惧价值质量"] = prev["恐惧价值质量"]
+
+    (OUT / "latest.json").write_text(json.dumps(res, ensure_ascii=False, indent=1), encoding="utf-8")
+
+    # 统一信号（观察）
+    b = res.get("广度", {})
+    sg.write("W3广度", [{"代码": "SPY", "方向": b.get("判断", "中性"), "强度": 50, "止损": "", "状态": "观察"}] if b else [], day)
+    e = res["ETF预警"]
+    sg.write("W3ETF预警", [{"代码": "SPY", "方向": "空" if e["预警"] else "中性", "强度": 60 if e["预警"] else 0, "止损": "", "状态": "观察"}], day)
+    fv = res.get("恐惧价值质量", {}).get("名单", [])
+    sg.write("W3恐惧价值质量", [{"代码": t, "方向": "多", "强度": 55, "止损": "", "状态": "观察"} for t in fv], day)
+
+    L = [f"# W3Data 三项信号（{res['日期']} 收盘）", "", "**状态：观察**——三项都在回测中（#59、#60、广度研究），不进入已验证计分。", "",
+         "## 1 市场广度（McClellan 19/39，标普当前成分）"]
+    L += [f"- 振荡器 {b['振荡器']:+.4f}（5 天前 {b['5日前']:+.4f}），当日涨跌比 {b['当日涨跌比']:+.2f}，覆盖 {b['覆盖率']:.0%} → **{b['判断']}**"] if b else ["- 数据不足"]
+    L += ["", "## 2 ETF 风险预警",
+          f"- 热门前 10：{'、'.join(e['前10'])}",
+          f"- 其中反向/VIX 类：{'、'.join(e['热门前10里反向/VIX类']) or '无'}；SPY 离 52 周高点 3% 内：{'是' if e['SPY离52周高点3%内'] else '否'}",
+          f"- **{'⚠️ 预警' if e['预警'] else '无预警'}**", "",
+          f"## 3 恐惧 + 价值 + 质量（{res.get('恐惧价值质量', {}).get('计算日', '未计算')}）",
+          f"- 名单（{len(fv)} 只）：{'、'.join(fv) or '无'}", "",
+          "这些信号同时写进 6A 多空清单（PA / SA / FA 维度，标“观察”）和 data/signals/。不构成投资建议。"]
+    (ROOT / "shared" / "W3Data信号.md").write_text("\n".join(L) + "\n", encoding="utf-8")
+    print("\n".join(L))
+
+
+if __name__ == "__main__":
+    main()
