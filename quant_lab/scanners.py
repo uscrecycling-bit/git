@@ -54,7 +54,23 @@ def gamma_metrics(chain: pd.DataFrame, spot: float, prev_close: float) -> dict:
         "认购认沽量比": c_vol / p_vol if p_vol > 0 else np.nan,
         "价外call量/OI": otm["volume"].fillna(0).sum() / max(otm["openInterest"].sum(), 1),
         "call成交量": c_vol,
+        "ATM_IV": _atm_iv(near, spot),
+        "call_OI": float(calls["openInterest"].sum()),
+        "put_OI": float(puts["openInterest"].sum()),
+        "PC_OI": float(puts["openInterest"].sum() / max(calls["openInterest"].sum(), 1)),
     }
+
+
+def _atm_iv(o: pd.DataFrame, spot: float) -> float:
+    """最近到期日、离现价最近的行权价上 call/put 隐含波动率的平均。"""
+    if o.empty or "impliedVolatility" not in o:
+        return np.nan
+    exp = o["dte"].min()
+    e = o[o["dte"] == exp]
+    k = e.iloc[(e["strike"] - spot).abs().argsort()[:2]]["strike"].unique()
+    iv = e[e["strike"].isin(k)]["impliedVolatility"]
+    iv = iv[(iv > 0.01) & (iv < 5)]
+    return float(iv.mean()) if len(iv) else np.nan
 
 
 def gamma_score(m: dict, ret: float, vol_ratio: float) -> tuple[int, list[str]]:
