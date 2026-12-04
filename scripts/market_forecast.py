@@ -50,8 +50,8 @@ def main():
     except Exception as e:  # noqa: BLE001
         print("COT 失败：", e)
         cot = None
-    res = resonance.signals(spy["Close"], vix, vix3m, cot, liq, cr["高收益债利差"])
-    f = fc.features(spy, vix, vix3m, cr["高收益债利差"], cr["10年-2年"], liq, cot, res)
+    res = resonance.signals(spy["Close"], vix, vix3m, cot, liq, cr["Baa利差"])
+    f = fc.features(spy, vix, vix3m, cr["Baa利差"], cr["10年-2年"], liq, cot, res)
     y = fc.labels(spy)
 
     oos, cols = fc.walk_forward(f, y, start="2012-01-01")

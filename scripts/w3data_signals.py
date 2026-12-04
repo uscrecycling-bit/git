@@ -86,9 +86,15 @@ def main():
         q = panels["盈利能力"].iloc[-1].rank(pct=True)
         fear = fg <= fg.quantile(0.2)
         pick = fear & (v.reindex(fg.index) >= 0.5) & (q.reindex(fg.index) >= 0.5)
-        res["恐惧价值质量"] = {"计算日": f"{day:%Y-%m-%d}", "名单": sorted(fg[pick].sort_values().index.tolist())}
-    elif "恐惧价值质量" in prev:
-        res["恐惧价值质量"] = prev["恐惧价值质量"]
+        res["恐惧价值质量"] = {"计算日": f"{day:%Y-%m-%d}", "名单": sorted(fg[pick].sort_values().index.tolist()),
+                          "状态": "无效（#60：恐惧在价值之外是负增量，验证期 p=0.03），只展示不计分"}
+        # 价值因子（盈利收益率前 20%）：#32/#33/#35 两期同向、验证期 t 2.0–3.8 → 有效（持有 6–12 个月）
+        top = panels["盈利收益率"].iloc[-1].dropna()
+        res["价值前20"] = {"计算日": f"{day:%Y-%m-%d}", "名单": sorted(top[top >= top.quantile(0.8)].index.tolist())}
+    else:
+        for k in ("恐惧价值质量", "价值前20"):
+            if k in prev:
+                res[k] = prev[k]
 
     # 4 多信号共振（quant_lab/resonance.py，#39 回测中）
     try:
@@ -100,7 +106,7 @@ def main():
         spy_l = spy_l.loc[spy_l.index < cut]
         cot = fd.cot_tff("ES", (pd.Timestamp.today() - pd.Timedelta(days=1500)).strftime("%Y-%m-%d"))
         rs = resonance.signals(spy_l, load_fred("VIXCLS", ms), load_fred("VXVCLS", ms), cot,
-                               fd.liquidity(ms)["净流动性"], fd.credit_rates(ms)["高收益债利差"])
+                               fd.liquidity(ms)["净流动性"], fd.credit_rates(ms)["Baa利差"])
         row = rs.iloc[-1]
         res["共振"] = {"看多": None if pd.isna(row["看多共振"]) else int(row["看多共振"]),
                      "风险": None if pd.isna(row["风险共振"]) else int(row["风险共振"]),
@@ -112,17 +118,18 @@ def main():
 
     # 统一信号（观察）
     b = res.get("广度", {})
-    sg.write("W3广度", [{"代码": "SPY", "方向": b.get("判断", "中性"), "强度": 50, "止损": "", "状态": "观察"}] if b else [], day)
+    # 广度（无增量）、ETF 预警（无效）：只展示，不再写入投票
     e = res["ETF预警"]
-    sg.write("W3ETF预警", [{"代码": "SPY", "方向": "空" if e["预警"] else "中性", "强度": 60 if e["预警"] else 0, "止损": "", "状态": "观察"}], day)
+
     fv = res.get("恐惧价值质量", {}).get("名单", [])
-    sg.write("W3恐惧价值质量", [{"代码": t, "方向": "多", "强度": 55, "止损": "", "状态": "观察"} for t in fv], day)
+    vl = res.get("价值前20", {}).get("名单", [])
+    sg.write("价值因子", [{"代码": t, "方向": "多", "强度": 60, "止损": "", "状态": "有效"} for t in vl], day)
 
     rz = res.get("共振", {})
     if rz.get("看多") is not None:
         d = "多" if rz["看多"] >= 4 and (rz["风险"] or 0) <= 1 else "空" if (rz["风险"] or 0) >= 3 else "中性"
         sg.write("共振", [{"代码": "SPY", "方向": d, "强度": int(rz["看多"] * 100 / 6), "止损": "", "状态": "观察"}], day)
-    L = [f"# W3Data 三项信号（{res['日期']} 收盘）", "", "**状态：观察**——三项都在回测中（#59、#60、广度研究），不进入已验证计分。", "",
+    L = [f"# W3Data 三项信号（{res['日期']} 收盘）", "", "**检验结果（2026-12-04）**：广度振荡器对 SPY 5 日方向无增量；ETF 风险预警无效；“恐惧+价值+质量”里恐惧是负增量（只展示）；**价值因子有效**（6–12 个月，见名单）。", "",
          "## 1 市场广度（McClellan 19/39，标普当前成分）"]
     L += [f"- 振荡器 {b['振荡器']:+.4f}（5 天前 {b['5日前']:+.4f}），当日涨跌比 {b['当日涨跌比']:+.2f}，覆盖 {b['覆盖率']:.0%} → **{b['判断']}**"] if b else ["- 数据不足"]
     L += ["", "## 2 ETF 风险预警",
@@ -130,7 +137,9 @@ def main():
           f"- 其中反向/VIX 类：{'、'.join(e['热门前10里反向/VIX类']) or '无'}；SPY 离 52 周高点 3% 内：{'是' if e['SPY离52周高点3%内'] else '否'}",
           f"- **{'⚠️ 预警' if e['预警'] else '无预警'}**", "",
           f"## 3 恐惧 + 价值 + 质量（{res.get('恐惧价值质量', {}).get('计算日', '未计算')}）",
-          f"- 名单（{len(fv)} 只）：{'、'.join(fv) or '无'}", "",
+          f"- 名单（{len(fv)} 只，⚠️ 检验无效，仅供参考）：{'、'.join(fv) or '无'}", "",
+          f"## ✅ 价值因子：盈利收益率前 20%（{res.get('价值前20', {}).get('计算日', '未计算')}，持有 6–12 个月）",
+          f"- {len(vl)} 只：{'、'.join(vl) or '无'}", "",
           "## 4 多信号共振（6 看多 + 4 风险，阶段底部/顶部）",
           (f"- 看多 **{rz['看多']}/6**、风险 **{rz['风险']}/4**；亮灯：" + "、".join(k for k, v in rz["明细"].items() if v == 1)
            if rz.get("看多") is not None else f"- {rz.get('说明', '数据不足')}"),

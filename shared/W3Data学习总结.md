@@ -20,9 +20,9 @@
 | 暗池方向 | 卖空量相对 365 日均值 → 偏多/偏空 + z 值 | `docs/scorecard.json`（dp_dir、dp_z） | 运行中（观察） |
 | 个股恐慌贪婪 | 每只股票 0–100 分 | `docs/scorecard.json`（fg） | 运行中（观察） |
 | 热门榜 | 自建热度榜：社交热度 + 暗池代理 + 恐惧贪婪 + IV | `scripts/popular_stocks.py` | 运行中 |
-| ETF 热门榜风险警示 | 反向/VIX ETF 进 20 日涨幅前 10 + CMF | `examples/34_etf_risk_warning.py`（#54） | 回测中 |
-| MegaFG（恐惧 + 价值 + 质量） | 巴菲特式“别人恐惧我贪婪” | `examples/35_buffett_fear.py`（#55） | 回测中 |
-| 广度振荡器 | McClellan 19/39，时点成分，SPY 5 日方向 | `examples/w3data_breadth_study.py`（Codex PR #5） | 已排队 |
+| ETF 热门榜风险警示 | 反向/VIX ETF 进 20 日涨幅前 10 + CMF | `examples/34_etf_risk_warning.py`（#59） | ❌ 无效 |
+| MegaFG（恐惧 + 价值 + 质量） | 巴菲特式“别人恐惧我贪婪” | `examples/35_buffett_fear.py`（#60） | ❌ 恐惧为负增量；✅ 其中的**价值**有效 |
+| 广度振荡器 | McClellan 19/39，时点成分，SPY 5 日方向 | `examples/w3data_breadth_study.py`（Codex PR #5） | ❌ 无增量 |
 | 多空压力（MegaTrend 式） | Muse 本地自研 → 送仓库检验 | Muse 本地 6A | 进行中 |
 | 恐慌贪婪逐日记录 | Muse 手动记录 W3Data 分数，用于日后对照 | Muse | 已开始 |
 
@@ -39,3 +39,6 @@ W3Data 给信号，但不公布历史检验。我们的统一标准：信号收�
 - 只看公开页面，不自动抓取没有 API 的网站；W3Data 分数由 Muse 手动记录。
 - 不复制 W3Data / Megapro 代码，只学思路。
 - 原始授权数据不进公开仓库，只提交派生指标。
+
+## 七、检验结论（2026-12-04）
+W3Data 的思路里，经得起检验的是**价值**；恐惧、ETF 预警、广度对预测没有增量。思路仍有参考价值（看清市场状态），但不进计分。

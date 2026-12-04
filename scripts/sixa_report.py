@@ -173,8 +173,8 @@ def sa_block(tk, S, card):
     fgs = w3.get("恐惧分", {})
     if tk in fgs:
         info["W3恐惧分"] = fgs[tk]
-    if tk in w3.get("恐惧价值质量", {}).get("名单", []):
-        sig(S, "多", "SA", f"W3Data 式“恐惧 + 价值 + 质量”入选（恐惧分 {fgs.get(tk, '?')}，便宜且盈利能力在前 50%；#60 回测中）")
+    if tk in w3.get("价值前20", {}).get("名单", []):
+        sig(S, "多", "FA", "价值因子：盈利收益率在标普前 20%（已验证有效：两期同向、验证期 t 2.0–3.8，持有 6–12 个月）")
     if card:
         fg = card.get("fg")
         info["恐惧贪婪"] = fg
@@ -300,9 +300,7 @@ def pa_block(S):
     w3 = w3data()  # W3Data 三项信号（观察）：市场广度、ETF 风险预警
     b = w3.get("广度")
     if b:
-        info["W3广度振荡器"] = b["振荡器"]
-        if b["判断"] in ("多", "空"):
-            sig(S, b["判断"], "PA", f"市场广度（McClellan）振荡器 {b['振荡器']:+.3f}，较 5 天前{'上升' if b['判断'] == '多' else '下降'}（W3Data 思路，回测中）")
+        info["W3广度振荡器"] = b["振荡器"]  # 检验：对 SPY 5 日方向无增量 → 只显示，不出信号
     rz = w3.get("共振", {})
     if rz.get("看多") is not None:
         info["共振"] = f"看多 {rz['看多']}/6，风险 {rz['风险']}/4"
@@ -310,9 +308,7 @@ def pa_block(S):
             sig(S, "多", "PA", f"多信号共振：看多 {rz['看多']}/6、风险 {rz['风险']}/4（阶段底部结构；#39 回测中）")
         elif (rz["风险"] or 0) >= 3:
             sig(S, "空", "PA", f"多信号共振：风险 {rz['风险']}/4（阶段顶部/防守；#39 回测中）")
-    e = w3.get("ETF预警")
-    if e and e.get("预警"):
-        sig(S, "空", "PA", f"ETF 风险预警：{'、'.join(e['热门前10里反向/VIX类'])} 进入热门前 10 且 SPY 在高点附近（W3Data 思路，#59 回测中）")
+    # ETF 风险预警：#59 检验无效（预警后大跌概率反而更低），不再出信号
     return info
 
 

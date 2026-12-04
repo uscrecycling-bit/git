@@ -39,7 +39,7 @@ def liquidity(start: str = "2015-01-01") -> pd.DataFrame:
 
 
 def credit_rates(start: str = "2015-01-01") -> pd.DataFrame:
-    ids = {"高收益债利差": "BAMLH0A0HYM2", "10年期": "DGS10", "2年期": "DGS2", "10年-2年": "T10Y2Y"}
+    ids = {"高收益债利差": "BAMLH0A0HYM2", "Baa利差": "BAA10Y", "10年期": "DGS10", "2年期": "DGS2", "10年-2年": "T10Y2Y"}
     return pd.concat({k: load_fred(v, start) for k, v in ids.items()}, axis=1).sort_index().ffill()
 
 

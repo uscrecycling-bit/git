@@ -191,3 +191,6 @@ STOCKS=
 第 66 次请求：#21 主力资金重测 + P0 方向预测（Codex PR #9）
 EXAMPLES=21_mag7_signals 37_p0_forecast
 STOCKS=
+第 67 次请求：#39 共振（信用利差改 Baa−10 年后重测）+ P0
+EXAMPLES=39_resonance_test 37_p0_forecast
+STOCKS=

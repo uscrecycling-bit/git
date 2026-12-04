@@ -134,7 +134,7 @@ def main() -> None:
         raise SystemExit("CFTC ES 杠杆基金历史缺失，无法评价完整的六项共振。")
     cot = released_cot(cot)
     liquidity = free_data.liquidity(macro_start)["净流动性"]
-    credit = free_data.credit_rates(macro_start)["高收益债利差"]
+    credit = free_data.credit_rates(macro_start)["Baa利差"]  # ICE 高收益利差在 FRED 只剩近 3 年，改用 1986 起的 Baa−10 年利差
     signals = resonance.signals(spy, vix, vix3m, cot, liquidity, credit)
     valid = spy.notna() & vix.reindex(spy.index).ffill().notna() & vix3m.reindex(spy.index).ffill().notna()
     signals = signals.where(valid)
