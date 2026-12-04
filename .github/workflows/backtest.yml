@@ -20,7 +20,7 @@ concurrency:
 jobs:
   backtest:
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 330
     steps:
       - uses: actions/checkout@v4
 
@@ -53,7 +53,7 @@ jobs:
           for ex in ${EXAMPLES:-01_rsi_backtest 02_multifactor 03_moon_event_study 05_six_a_model 06_institutional_model}; do
             [ "$ex" = none ] && continue
             echo "::group::$ex"
-            python ../../examples/$ex.py > $ex.txt 2>&1 || echo "（运行出错，退出码 $?）" >> $ex.txt
+            timeout 45m python ../../examples/$ex.py > $ex.txt 2>&1 || echo "（运行出错或超过 45 分钟，退出码 $?）" >> $ex.txt
             cat $ex.txt
             echo "::endgroup::"
           done
@@ -71,6 +71,7 @@ jobs:
           cat *.txt > "$GITHUB_STEP_SUMMARY" || true
 
       - name: 提交结果
+        if: always()   # 超时或某个脚本出错也保存已跑完的结果
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898341+github-actions[bot]@users.noreply.github.com"
