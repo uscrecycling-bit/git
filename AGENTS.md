@@ -35,6 +35,7 @@ python examples/14_ml_model.py              # 自己的 ML 模型（LightGBM 前
 ```
 
 ## 4. 协作规则
+- **先读 `shared/统一训练方案.md`**：想法登记格式、统一检验标准、统一信号格式（`data/signals/*.csv`）、合并与晋级规则都在那里。
 - 结论以回测为准：没有经过检验的信号只能叫“观察”。新想法写进 `shared/待检验.md`。
 - 只追加、不删除别人在 `shared/` 里写的内容；代码改动（`scripts/`、`quant_lab/`、`examples/`、`.github/`）交给 Claude，并附测试。
 - 不提交密钥、账号或个人信息；密钥只放 GitHub Secrets。

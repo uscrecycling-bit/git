@@ -1,0 +1,53 @@
+"""统一信号格式（见 shared/统一训练方案.md 第五节）：data/signals/{模型名}.csv
+列：日期, 代码, 方向(多/空/中性), 强度(0–100), 止损, 模型, 状态(有效/部分有效/观察/无效)"""
+from __future__ import annotations
+
+from pathlib import Path
+
+import pandas as pd
+
+ROOT = Path(__file__).resolve().parents[1]
+DIR = ROOT / "data" / "signals"
+COLS = ["日期", "代码", "方向", "强度", "止损", "模型", "状态"]
+WEIGHT = {"有效": 2, "部分有效": 1, "观察": 1, "无效": 0}
+
+
+def write(model: str, rows: list[dict], day) -> Path:
+    """写入当天信号；同一天重跑会覆盖当天的行，保留历史。"""
+    DIR.mkdir(parents=True, exist_ok=True)
+    day = pd.Timestamp(day).strftime("%Y-%m-%d")
+    new = pd.DataFrame([{**r, "日期": day, "模型": r.get("模型", model)} for r in rows], columns=COLS)
+    p = DIR / f"{model}.csv"
+    if p.exists():
+        old = pd.read_csv(p, dtype={"日期": str})
+        new = pd.concat([old[old["日期"] != day], new], ignore_index=True)
+    new.to_csv(p, index=False)
+    return p
+
+
+def load_all() -> pd.DataFrame:
+    if not DIR.exists():
+        return pd.DataFrame(columns=COLS)
+    parts = [pd.read_csv(p, dtype={"日期": str}) for p in sorted(DIR.glob("*.csv"))]
+    parts = [p for p in parts if len(p)]
+    return pd.concat(parts, ignore_index=True) if parts else pd.DataFrame(columns=COLS)
+
+
+def consensus(sig: pd.DataFrame, max_age_days: int = 3) -> pd.DataFrame:
+    """第 1 阶段投票：有效 2 票、部分有效/观察 1 票、无效 0 票；只用每个模型最近一天、且不超过 max_age_days 天的信号。"""
+    if sig.empty:
+        return pd.DataFrame(columns=["代码", "看多", "看空", "净票", "共识", "模型"])
+    sig = sig.copy()
+    sig["日期"] = pd.to_datetime(sig["日期"])
+    latest = sig.groupby("模型")["日期"].transform("max")
+    sig = sig[(sig["日期"] == latest) & (sig["日期"] >= sig["日期"].max() - pd.Timedelta(days=max_age_days))]
+    sig["票"] = sig["状态"].map(WEIGHT).fillna(0)
+    rows = []
+    for t, g in sig.groupby("代码"):
+        up = g.loc[g["方向"] == "多", "票"].sum()
+        dn = g.loc[g["方向"] == "空", "票"].sum()
+        net = up - dn
+        label = "分歧（降仓）" if up > 0 and dn > 0 else "偏多" if net >= 2 else "偏空" if net <= -2 else "中性/单一信号"
+        rows.append({"代码": t, "看多": up, "看空": dn, "净票": net, "共识": label,
+                     "模型": "、".join(f"{m}{'↑' if d == '多' else '↓' if d == '空' else '·'}" for m, d in zip(g["模型"], g["方向"]))})
+    return pd.DataFrame(rows).sort_values(["净票", "看多"], ascending=False)

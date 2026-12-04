@@ -123,6 +123,10 @@ def main():
           "AAII 每周四更新 data/aaii.csv。不构成投资建议。"]
     text = "\n".join(L) + "\n"
     (ROOT / "shared" / "大盘评分.md").write_text(text, encoding="utf-8")
+    from quant_lab import signals as sg
+    direction = "多" if ok >= bad + 5 else "空" if bad >= ok + 3 else "中性"
+    sg.write("大盘评分卡", [{"代码": "SPY", "方向": direction, "强度": int(min(100, max(0, 50 + 5 * (ok - bad)))),
+                           "止损": round(float(ma200.iloc[-1]), 2), "状态": "观察"}], spy.index[-1])
     print(text)
 
 

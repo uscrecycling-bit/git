@@ -60,7 +60,7 @@ jobs:
           [ -f shared/大宗日报.md ] && git add shared/大宗日报.md
           [ -d reports/blocks ] && git add reports/blocks
           [ -d shared/多空清单 ] && git add shared/多空清单
-          git add shared/扫描*.md shared/信号复盘.md 2>/dev/null || true
+          git add shared/扫描*.md shared/信号复盘.md data/signals 2>/dev/null || true
           [ -d reports/scanner ] && git add reports/scanner
           [ -d data/scanner ] && git add data/scanner
           git diff --cached --quiet && exit 0

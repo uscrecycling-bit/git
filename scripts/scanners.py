@@ -132,6 +132,7 @@ def gamma_section(watch: list[str], px) -> tuple[list[str], list[str], pd.DataFr
         for _, r in hit.iterrows():
             lines.append(f"- **{r['代码']}** {r['收盘']:.2f}（{r['涨跌']:+.1%}）得分 {r['得分']}：{r['理由']}；下一道 call 墙 {r.get('call墙', np.nan):g}")
             alerts.append(f"🚀 Gamma 突破 {r['代码']} {r['收盘']:.2f}（{r['涨跌']:+.1%}）：{r['理由']}")
+            SIGROWS.setdefault("GammaSqueeze", []).append({"代码": r["代码"], "方向": "多", "强度": 50 + 10 * int(r["得分"]), "止损": "", "状态": "观察"})
     else:
         lines.append("今日没有股票同时满足「突破 call 墙 + 放量上涨」。")
     lines += ["", "| 代码 | 收盘 | 涨跌 | 分 | call墙 | put墙 | 翻转位 | GEX | C/P量比 | 理由 |", "|---|---:|---:|---:|---:|---:|---:|---:|---:|---|"]
@@ -165,6 +166,8 @@ def luk_section(watch: list[str], px) -> tuple[list[str], list[str], pd.DataFram
         env = "" if e is None else (f"环境期望 {e:+.2f}R" if e > 0 else f"⚠️环境不利 {e:+.2f}R")
         lines.append(f"| {star}{r['代码']} | {r['形态']} | {r['收盘']:.2f} | {r['止损(当日低)']:.2f} | {r['止损幅度']:.1%} | "
                      f"{r['建议仓位(0.5%风险)']:.0%} | {r['9EMA']:.2f} | {r['ADR']:.1%} | {r['3月涨幅']:+.0%} | {r['量比']:.1f} | {'；'.join(x for x in (env, r['备注']) if x)} |")
+        SIGROWS.setdefault("MartinLuk", []).append({"代码": r["代码"], "方向": "多", "强度": 55,
+                                                   "止损": round(float(r["止损(当日低)"]), 2), "状态": "无效" if r["形态"] != "EP跳空" else "观察"})
         if e is None or e > 0:  # 环境不利的信号只记录、不推送
             alerts.append(f"📈 Luk {r['形态']} {star}{r['代码']} {r['收盘']:.2f}，止损 {r['止损(当日低)']:.2f}（{r['止损幅度']:.1%}）{env}")
     return lines + ["", "⭐ = 关注股。"], alerts, sig
@@ -193,6 +196,7 @@ def vcp_section(watch: list[str], px) -> tuple[list[str], list[str]]:
         star = "⭐" if t in watch else ""
         lines.append(f"| {star}{t} | {cp:.2f} | {sp:.2f} | {cp / sp - 1:.1%} | {V['d3'].at[d, t]:.1%} | {V['vr'].at[d, t]:.1f} | {V['rs'].at[d, t]:.0%} |")
         rows.append({"代码": t, "形态": "VCP突破", "收盘": cp, "止损": sp, "日期": f"{d:%Y-%m-%d}"})
+        SIGROWS.setdefault("VCP", []).append({"代码": t, "方向": "多", "强度": 55, "止损": round(float(sp), 2), "状态": "观察"})
         if e is None or e > 0:
             alerts.append(f"🔺 VCP 突破 {star}{t} {cp:.2f}，止损 {sp:.2f} {env}")
     p = ROOT / "data" / "scanner"
@@ -202,6 +206,7 @@ def vcp_section(watch: list[str], px) -> tuple[list[str], list[str]]:
 
 
 REG: dict = {}
+SIGROWS: dict = {}  # 统一信号格式（统一训练方案第五节）
 
 
 def main(which: str = "all"):
@@ -233,6 +238,9 @@ def main(which: str = "all"):
             p.mkdir(parents=True, exist_ok=True)
             sig.assign(日期=f"{day:%Y-%m-%d}").to_csv(p / f"luk_{day:%Y%m%d}.csv", index=False)  # 留档，日后统计真实胜率
     text = "\n".join(out) + "\n"
+    from quant_lab import signals as sg
+    for model, rows in SIGROWS.items():
+        sg.write(model, rows, day)
     name = {"gamma": "扫描_Gamma", "luk": "扫描_MartinLuk"}.get(which, "扫描信号")
     (ROOT / "shared" / f"{name}.md").write_text(text, encoding="utf-8")
     rep = ROOT / "reports" / "scanner"

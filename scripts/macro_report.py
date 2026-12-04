@@ -124,6 +124,12 @@ def section_direction(L):
         st = al.stance(px["SPY"].dropna(), fd.liquidity("2024-01-01")["净流动性"],
                        load_fred("VIXCLS", "2024-01-01").dropna(), load_fred("VXVCLS", "2024-01-01").dropna())
         try:
+            from quant_lab import signals as sg
+            sg.write("总仓位", [{"代码": "SPY", "方向": {"进攻": "多", "中性": "中性", "防守": "空"}[st["档位"]],
+                               "强度": int(st["股票仓位上限"] * 100), "止损": "", "状态": "观察"}], pd.Timestamp.today())
+        except Exception as e:  # noqa: BLE001
+            print(f"写信号失败：{e}")
+        try:
             al.log_today(ROOT / "data" / "allocation_log.csv")  # 纸面跟踪
         except Exception as e:  # noqa: BLE001
             print(f"纸面跟踪记录失败：{e}")
