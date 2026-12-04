@@ -46,8 +46,9 @@ def main():
     uni = pm.load_universe()["yf"].tolist()
     e34 = load("e34", "34_etf_risk_warning.py")
     px = pm.download_prices(sorted(set(uni) | set(e34.RISK) | set(e34.OTHER)), st)
-    today = pd.Timestamp.now(tz="America/New_York").normalize().tz_localize(None)
-    px = {k: v.loc[v.index < today] for k, v in px.items()}  # 只用已收盘的日线
+    now = pd.Timestamp.now(tz="America/New_York")
+    cut = now.normalize().tz_localize(None) + (pd.Timedelta(days=1) if now.hour * 60 + now.minute >= 16 * 60 + 15 else pd.Timedelta(0))
+    px = {k: v.loc[v.index < cut] for k, v in px.items()}  # 只用已收盘的日线（16:15 美东之后包含当天）
     c = px["Close"]
     day = c.index[-1]
     res = {"日期": f"{day:%Y-%m-%d}", "状态": "观察（回测中）"}
