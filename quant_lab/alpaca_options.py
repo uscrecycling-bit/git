@@ -183,7 +183,9 @@ def flag_unusual(day_bars: pd.DataFrame, chain: pd.DataFrame, spot: float, min_v
     b["量/仓"] = b["volume"] / b["oi"].where(b["oi"] > 0)
     b["虚实"] = (b["strike"] / spot - 1).where(b["type"] == "call", 1 - b["strike"] / spot)
     b["到期天数"] = (b["expiration"] - b["date"]).dt.days
-    hit = b[(b["volume"] >= min_vol) & ((b["量/仓"] >= min_ratio) | b["oi"].fillna(0).eq(0)) & (b["金额"] >= min_notional)]
+    # 剩余 ≤3 天的合约（含 0DTE）天然“量远大于仓”，是日内交易而不是建仓，排除
+    hit = b[(b["到期天数"] > 3) & (b["volume"] >= min_vol) & ((b["量/仓"] >= min_ratio) | b["oi"].fillna(0).eq(0))
+            & (b["金额"] >= min_notional)]
     return hit.sort_values("金额", ascending=False)
 
 
@@ -208,7 +210,8 @@ def unusual(underlying: str, max_days: int = 60):
     bars = bars[bars["date"] == bars["date"].max()]
     oi["看涨成交"] = float(bars.merge(near, on="symbol").query("type == 'call'")["volume"].sum())
     oi["看跌成交"] = float(bars.merge(near, on="symbol").query("type == 'put'")["volume"].sum())
-    hit = flag_unusual(bars, near, spot)
+    big = underlying in ("SPY", "QQQ", "IWM", "DIA")  # 指数 ETF 成交巨大，门槛提高到 500 万美元
+    hit = flag_unusual(bars, near, spot, min_notional=5_000_000 if big else 500_000)
     if len(hit):
         hit.insert(0, "代码", underlying)
     return hit, oi

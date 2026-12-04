@@ -49,3 +49,10 @@ def test_flag_unusual_volume_vs_oi():
     hit = ao.flag_unusual(bars, chain, 100.0)
     assert list(hit["symbol"]) == ["A"]
     assert abs(hit["虚实"].iloc[0] - 0.10) < 1e-9 and hit["金额"].iloc[0] == 1_000_000
+
+
+def test_flag_unusual_skips_expiring_contracts():
+    day = pd.Timestamp("2025-01-02")
+    chain = pd.DataFrame([{"symbol": "Z", "type": "call", "strike": 100.0, "expiration": day, "oi": 10}])
+    bars = pd.DataFrame([{"symbol": "Z", "date": day, "close": 1.0, "volume": 90000, "vwap": 1.0}])
+    assert ao.flag_unusual(bars, chain, 100.0).empty
