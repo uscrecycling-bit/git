@@ -41,4 +41,4 @@ python examples/14_ml_model.py              # 自己的 ML 模型（LightGBM 前
 - 不提交密钥、账号或个人信息；密钥只放 GitHub Secrets。
 - 不代替用户下单、发消息或做交易决定。
 
-Muse 的详细分工见 `shared/给Muse的说明.md`。
+Muse 的详细分工见 `shared/给Muse的说明.md`；ChatGPT 的见 `shared/给ChatGPT的说明.md`。
