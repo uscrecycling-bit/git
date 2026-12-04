@@ -194,3 +194,6 @@ STOCKS=
 第 67 次请求：#39 共振（信用利差改 Baa−10 年后重测）+ P0
 EXAMPLES=39_resonance_test 37_p0_forecast
 STOCKS=
+第 68 次请求：#63 广度判断大盘阶段 + #39 共振重测 + P0
+EXAMPLES=43_breadth_market 39_resonance_test 37_p0_forecast
+STOCKS=
