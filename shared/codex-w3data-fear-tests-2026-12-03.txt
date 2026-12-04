@@ -1,0 +1,16 @@
+Base: a1e0021945403f9f7265e648253c31999f5074e4; 99535ce76372b1ffd9b497966cf9b542899c2919 adds only the shared handoff note.
+$ python -m pytest -q
+........................................................................ [ 60%]
+...............................................                          [100%]
+============================== warnings summary ===============================
+tests/test_level_test.py: 12 warnings
+  quant_lab\level_test.py:137: Pandas4Warning: The 'lsuffix' and 'rsuffix' keywords in DataFrame.join are deprecated and will be removed in a future version. Use the 'suffixes' keyword instead.
+    both = real.join(fake, lsuffix="_r", rsuffix="_f")
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+119 passed, 12 warnings in 65.95s (0:01:05)
+Exit code: 0
+
+Focused control-matching, execution fees and filing-date tests: 3 passed.
+Synthetic Alpaca and SEC run through the matched fear study: passed.
+Market-data run: local Alpaca SIP authorization/verified cache and SEC configuration were unavailable.
