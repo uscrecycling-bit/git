@@ -22,8 +22,9 @@ UA = {"User-Agent": "Mozilla/5.0 (research; quant_lab)"}
 # ---------------- FRED：流动性 / 信用 / 利率 ----------------
 
 def _to_billions(s: pd.Series) -> pd.Series:
+    """百万美元 → 十亿美元。单位只看第一条记录判断（不用全样本统计量，避免用到未来数据；ChatGPT 审查）。"""
     s = s.dropna()
-    return s / 1000 if s.median() > 1e5 else s  # 百万美元 → 十亿美元
+    return s / 1000 if len(s) and s.iloc[0] > 1e5 else s
 
 
 def liquidity(start: str = "2015-01-01") -> pd.DataFrame:

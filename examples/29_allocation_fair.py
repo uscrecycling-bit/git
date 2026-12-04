@@ -69,7 +69,7 @@ def main():
 
     def b(s):
         s = s.dropna()
-        return s / 1000 if s.median() > 1e5 else s
+        return s / 1000 if len(s) and s.iloc[0] > 1e5 else s  # 单位只看第一条，不用全样本统计量
     walcl, tga = b(load_fred("WALCL", "2002-01-01")), b(load_fred("WTREGEN", "2002-01-01"))
     rrp = b(load_fred("RRPONTSYD", "2002-01-01")).resample("W-WED").mean().reindex(walcl.index).fillna(0)
     nl = (walcl - tga.reindex(walcl.index).ffill() - rrp).dropna()
