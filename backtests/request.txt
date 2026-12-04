@@ -143,3 +143,6 @@ STOCKS=
 第 50 次请求：#51 重跑（Muse 复查）：分组改用当时 S&P 成分；VCP 与同款止损的随机基准比
 EXAMPLES=31_smallmid_setups
 STOCKS=
+第 51 次请求：补充数据——长周期因子起点提前到 2010（SEC XBRL 最早覆盖），复核价值因子
+EXAMPLES=31_smallmid_setups 33_long_horizon_2010
+STOCKS=

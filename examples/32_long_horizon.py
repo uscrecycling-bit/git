@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import importlib.util
+import os
 import sys
 from pathlib import Path
 
@@ -36,13 +37,14 @@ def main():
     he = load("he", "18_honest_eval.py")
     members = he.load_members()
     uni = sorted(set().union(*members["set"]))
-    px = pm.download_prices(uni, "2011-06-01")
+    START = os.getenv("LH_START", "2013-01-01")  # SEC XBRL 2009–2011 才全面强制，最早约 2010
+    px = pm.download_prices(uni, (pd.Timestamp(START) - pd.DateOffset(months=19)).strftime("%Y-%m-%d"))
     o, c = px["Open"], px["Close"]
     raw = px.get("RawClose", c)
     idx = c.index
     qe = pd.Series(idx, index=idx).groupby(idx.to_period("Q")).last()
     rebal = pd.DatetimeIndex(qe.values)
-    rebal = rebal[rebal >= pd.Timestamp("2013-01-01")]
+    rebal = rebal[rebal >= pd.Timestamp(START)]
 
     mom = (c.shift(21) / c.shift(252) - 1).reindex(rebal)
     vol = c.pct_change().rolling(252, min_periods=200).std().reindex(rebal)
@@ -61,7 +63,9 @@ def main():
 
     ranks = {k: v.rank(axis=1, pct=True) for k, v in factors.items()}
     ranks["综合"] = pd.concat(ranks.values()).groupby(level=0).mean()
-    L = ["===== 长周期经典因子：前 20% vs 同池等权（当时成分股、次日开盘成交、扣成本）=====", ""]
+    cov = {k: float(v.notna().mean(axis=1).loc[:"2013-01-01"].mean()) for k, v in factors.items()} if START < "2013" else {}
+    L = [f"===== 长周期经典因子：前 20% vs 同池等权（当时成分股、次日开盘成交、扣成本；起点 {START}）=====",
+         ("2013 年前因子覆盖率（有值的股票比例）：" + "，".join(f"{k} {v:.0%}" for k, v in cov.items())) if cov else "", ""]
     for H in (3, 6, 12):
         L.append(f"━━ 持有 {H} 个月 ━━")
         for name, rk in ranks.items():
