@@ -73,6 +73,7 @@ jobs:
         run: |
           python scripts/scanners.py luk || echo "扫描出错"
           python scripts/signal_review.py || echo "复盘出错"
+          python scripts/plan_monitor.py || echo "操作台出错"
 
       - name: 提交日报
         run: |
@@ -85,7 +86,7 @@ jobs:
           git add backtests/results/mainforce_* 2>/dev/null || true
           [ -f shared/大宗日报.md ] && git add shared/大宗日报.md
           [ -d reports/blocks ] && git add reports/blocks
-          git add shared/扫描*.md shared/信号复盘.md data/signals 2>/dev/null || true
+          git add shared/扫描*.md shared/信号复盘.md shared/操作台.md data/signals 2>/dev/null || true
           [ -d reports/scanner ] && git add reports/scanner
           [ -d data/scanner ] && git add data/scanner
           if git diff --cached --quiet; then
