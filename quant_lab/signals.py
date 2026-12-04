@@ -71,5 +71,5 @@ def drop_demoted(sig: pd.DataFrame) -> pd.DataFrame:
         reg = json.loads(p.read_text(encoding="utf-8"))
     except ValueError:
         return sig
-    bad = {m for m, v in reg.items() if v.get("live_status") == "自动降级"}
+    bad = {m for m, v in reg.items() if v.get("live_status") in ("自动降级", "退役")}
     return sig[~sig["模型"].isin(bad)] if bad else sig

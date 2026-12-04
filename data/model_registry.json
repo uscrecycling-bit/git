@@ -7,11 +7,12 @@
   "updated": "2026-12-04"
  },
  "MartinLuk": {
-  "live_status": "样本不足",
+  "live_status": "退役",
   "n20": 0,
   "mean20": null,
   "t20": null,
-  "updated": "2026-12-04"
+  "updated": "2026-12-04",
+  "reason": "#2/#53/#51：S&P 与中小盘验证期期望为负"
  },
  "Muse": {
   "live_status": "样本不足",
@@ -21,25 +22,28 @@
   "updated": "2026-12-04"
  },
  "W3ETF预警": {
-  "live_status": "样本不足",
+  "live_status": "退役",
   "n20": 0,
   "mean20": null,
   "t20": null,
-  "updated": "2026-12-04"
+  "updated": "2026-12-04",
+  "reason": "#59 无效"
  },
  "W3广度": {
-  "live_status": "样本不足",
+  "live_status": "退役",
   "n20": 0,
   "mean20": null,
   "t20": null,
-  "updated": "2026-12-04"
+  "updated": "2026-12-04",
+  "reason": "5 日方向无增量（阶段用法见 #63 冲洗）"
  },
  "W3恐惧价值质量": {
-  "live_status": "样本不足",
+  "live_status": "退役",
   "n20": 0,
   "mean20": null,
   "t20": null,
-  "updated": "2026-12-04"
+  "updated": "2026-12-04",
+  "reason": "#60 恐惧为负增量，已由“价值因子”取代"
  },
  "共振": {
   "live_status": "样本不足",
@@ -75,5 +79,9 @@
   "mean20": null,
   "t20": null,
   "updated": "2026-12-04"
+ },
+ "VCP": {
+  "live_status": "退役",
+  "reason": "#51b：对同止损随机入场无优势"
  }
 }
