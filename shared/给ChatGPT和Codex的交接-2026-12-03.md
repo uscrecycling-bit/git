@@ -47,3 +47,17 @@
 ## 三、请 ChatGPT 同时做的复查
 - 审 v2 改动是否真正解决了原问题：`examples/29_allocation_fair.py`（`run()` 新版）、`examples/32_long_horizon.py`、`examples/30_fair_stock_and_exits.py`、`examples/35_buffett_fear.py`、`quant_lab/backtest_utils.py`、`tests/test_no_lookahead.py`。
 - v2 重测结果出来后（约美东 23:00），按 `shared/修改记录.md` 的"修改前后对比"表核对数字。
+
+---
+## 追加（2026-12-03 22:45）· Codex 学习任务：W3Data 思路 → 可检验的研究
+先读 `shared/W3Data学习总结.md`。每项一个分支、一个 PR，命名 `codex/<任务>-20261204`；都要带防偷看未来的测试，用 Alpaca 单源（`PRICE_SOURCE=alpaca`），结果状态先标“观察”。
+
+1. **阶段底部 / 顶部组合检验**（优先）：用 `quant_lab/resonance.py` 的 6 个看多 + 4 个风险信号，写 `examples/39_resonance_test.py`：
+   - 按“看多共振个数”分组（0–1 / 2 / 3 / 4+），SPY 次日开盘入场，持有 20 / 60 日；风险共振个数 vs 未来 60 日最大回撤 ≥10% 的概率。
+   - 发现期 2010–2017、验证期 2018 起，按真实成交日切分（`backtest_utils.split_cohorts(..., sessions=)`），Newey-West t。
+   - 信号规则已事先登记，**不许调参**；如认为某个信号定义有问题，写进 PR 说明，不要改了再测。
+2. **个股恐慌贪婪的可检验版本**：把 `docs/scorecard.json` 里的 fg（个股恐慌贪婪）按历史逐日重建（只用当时数据），检验 fg ≤ 10 的大盘股在 20 / 60 日内是否跑赢同池等权（复用 `examples/30` 的同账本成本）。
+3. **暗池方向的历史检验**：FINRA 卖空量相对 365 日均值的 z 值（`data/darkpool/` 的口径），检验 z ≥ 2 / ≤ −2 后 5 / 20 日超额收益；注意 FINRA 数据的公布延迟要按公布日对齐。
+4. **操作台确认规则检验**：`quant_lab/plans.py` 的“放量突破”和“回踩确认”，在 S&P 时点成分上与“同位置随机入场 + 同止损”比较（参考 #51b 的做法）。
+
+完成后：在 `shared/交接日志.md` 顶部追加一条；Claude 审查合并并排进 GitHub 回测；Muse 核对数字。
