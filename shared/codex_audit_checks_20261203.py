@@ -7,7 +7,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from quant_lab import backtest_utils, factors, fundamentals_pit, pro_model, six_a
+from quant_lab import backtest_utils, factors, free_data, fundamentals_pit, pro_model, six_a
 
 
 def test_sparse_price_labels_must_mature_before_6a_weights_use_them():
@@ -103,3 +103,23 @@ def test_pro_simulation_pays_entry_cost_before_market_return():
     returns, *_ = pro_model.simulate(opens, targets, costs)
     # With no borrowing, post-cost stock value is 1 / (1 + 10 bp), then doubles.
     assert (1 + returns).prod() == pytest.approx(2 / 1.001)
+
+
+def test_explicit_alpaca_source_is_not_silently_overridden_by_unverified_cache(tmp_path, monkeypatch):
+    dates = pd.DatetimeIndex(["2021-01-04"])
+    cached = {"Close": pd.DataFrame({"SPY": [999.0]}, index=dates)}
+    alpaca = {"Close": pd.DataFrame({"SPY": [100.0]}, index=dates)}
+    path = tmp_path / "prices.pkl"
+    pd.to_pickle(cached, path)
+    monkeypatch.setenv("PRICE_CACHE", str(path))
+    monkeypatch.setenv("PRICE_SOURCE", "alpaca")
+    monkeypatch.setattr(pro_model, "_download_alpaca_spliced", lambda *args: alpaca)
+
+    result = pro_model.download_prices(["SPY"], "2021-01-04")
+    assert result["Close"].iloc[0, 0] == 100.0
+
+
+def test_cot_holiday_week_waits_until_the_actual_release():
+    rows = [{"report_date_as_yyyy_mm_dd": "2026-06-16", "open_interest_all": "100"}]
+    actual_release = pd.Timestamp("2026-06-22")  # CFTC official 2026 release schedule
+    assert free_data.cot_parse(rows)["可用日"].iloc[0] == actual_release

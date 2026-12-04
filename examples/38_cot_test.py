@@ -1,0 +1,59 @@
+"""#61 CFTC 期货持仓能否预测大盘？（统一检验标准 v2）
+信号：E-mini 标普的杠杆基金 / 资管净占比，在过去 3 年中的百分位（≤10% 极端看空，≥90% 极端看多）。
+对齐：报告周二数据、周五公布 → 下一个交易日开盘买入 SPY，持有 20 / 60 个交易日。
+对比：同期所有周五后的无条件收益（基准）。发现期 2010–2017，验证期 2018 起；跨期样本剔除；Newey-West t。
+"""
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import numpy as np
+import pandas as pd
+
+from quant_lab import backtest_utils as bu
+from quant_lab import free_data as fd
+from quant_lab.pro_model import download_prices
+
+SPLIT = pd.Timestamp("2018-01-01")
+COST = 0.001 * 2
+
+px = download_prices(["SPY"], "2009-01-01")
+o, c = px["Open"]["SPY"].dropna(), px["Close"]["SPY"].dropna()
+days = o.index
+out = ["# #61 CFTC 期货持仓 → SPY 前瞻收益", ""]
+
+for mkt in ["ES", "NQ"]:
+    d = fd.cot_tff(mkt, "2006-01-01")
+    for g in fd.COT_GROUPS:
+        col = f"{g}净占比"
+        if col not in d:
+            continue
+        pr = fd.pct_rank_trailing(d[col])
+        ev = pd.DataFrame({"pr": pr, "avail": d["可用日"]}).dropna()
+        # 可用日之后第一个交易日开盘入场
+        ev["i"] = days.searchsorted(ev["avail"] + pd.Timedelta(days=1))
+        for H in (20, 60):
+            ok = ev["i"] + H < len(days)
+            e = ev[ok].copy()
+            e["entry"] = days[e["i"]]
+            e["exit"] = days[e["i"] + H]
+            e["ret"] = o.reindex(e["exit"]).values / o.reindex(e["entry"]).values - 1 - COST
+            e = e.dropna(subset=["ret"])
+            disc = e[e["exit"] < SPLIT]
+            val = e[e["entry"] >= SPLIT]
+            lags = max(1, H // 5)
+            for nm, m in [("≤10%", lambda x: x["pr"] <= 0.10), ("≥90%", lambda x: x["pr"] >= 0.90)]:
+                row = []
+                for tag, s in [("发现", disc), ("验证", val)]:
+                    sel = s[m(s)]
+                    ex = sel["ret"] - s["ret"].mean()
+                    t = bu.newey_west_t(ex.values, lags) if len(sel) > 5 else np.nan
+                    row.append(f"{tag} n={len(sel)} 均值 {sel['ret'].mean():+.2%} vs 基准 {s['ret'].mean():+.2%} t={t:.2f}")
+                out.append(f"- {mkt} {g} {nm} 持有{H}日：" + "；".join(row))
+    out.append("")
+out += ["判定：发现期和验证期同向、验证期 t ≥ 2 才算有效；只有一段显著算观察。",
+        "注意：样本是周频，重叠持有期已用 Newey-West 调整，但独立事件数少，结论偏保守。"]
+txt = "\n".join(out)
+print(txt)
+os.makedirs("backtests/results", exist_ok=True)
+open("backtests/results/38_cot_test.txt", "w", encoding="utf-8").write(txt + "\n")

@@ -9,3 +9,5 @@ __pycache__/
 !shared/*.csv
 !shared/**/*.csv
 !data/**/*.csv
+data_cache/
+*.pkl

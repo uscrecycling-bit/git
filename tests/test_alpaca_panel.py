@@ -20,3 +20,18 @@ def test_daily_panel_infers_dividend(monkeypatch):
     div = p["Dividends"]["BRK-B"]
     assert abs(div.iloc[2] - 1.0) < 1e-9 and div.drop(div.index[2]).abs().sum() == 0
     assert p["RawClose"]["BRK-B"].iloc[0] == 100.0
+
+
+def test_price_cache_offline(tmp_path, monkeypatch):
+    import pandas as pd
+    from quant_lab.pro_model import download_prices
+    idx = pd.bdate_range("2020-01-01", periods=10)
+    panel = {k: pd.DataFrame({"AAA": range(10), "BBB": range(10)}, index=idx, dtype=float)
+             for k in ["Open", "Close", "RawClose", "Volume", "Dividends"]}
+    p = tmp_path / "prices.pkl"
+    pd.to_pickle(panel, p)
+    monkeypatch.setenv("PRICE_CACHE", str(p))
+    out = download_prices(["AAA", "ZZZ"], "2020-01-05", "2020-01-10")
+    assert list(out["Close"].columns) == ["AAA"]
+    assert out["Close"].index.min() >= pd.Timestamp("2020-01-05")
+    assert out["Close"].index.max() <= pd.Timestamp("2020-01-10")

@@ -32,7 +32,13 @@ Q = 0.2
 
 
 def load_members() -> pd.DataFrame | None:
+    import os
+
     import requests
+
+    cache = os.getenv("MEMBERS_CACHE")
+    if cache and os.path.exists(cache):  # 离线模式（Codex 等）：用预取的历史成分股
+        return pd.read_pickle(cache)
 
     try:
         r = requests.get(MEMBERS_URL, timeout=60)

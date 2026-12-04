@@ -76,10 +76,30 @@ def download_prices(tickers: list[str], start: str, end: str | None = None, chun
 
     from quant_lab import alpaca_data as ad
 
+    cache = os.getenv("PRICE_CACHE")
+    if cache and os.path.exists(cache):
+        return _from_cache(cache, tickers, start, end)
     src = os.getenv("PRICE_SOURCE", "alpaca" if ad.has_keys() else "yahoo")
     if src == "alpaca":
         return _download_alpaca_spliced(tickers, start, end, chunk)
     return _download_yahoo(tickers, start, end, chunk)
+
+
+def _from_cache(path, tickers, start, end):
+    """离线模式（Codex 等无网环境）：从预取的面板缓存里按股票和日期切片。缺的股票会提示。"""
+    panel = pd.read_pickle(path)
+    have = [t for t in tickers if t in panel["Close"].columns]
+    miss = sorted(set(tickers) - set(have))
+    if miss:
+        print(f"[缓存] 缺 {len(miss)} 只：{miss[:10]}{' …' if len(miss) > 10 else ''}")
+    out = {}
+    for k, df in panel.items():
+        df = df.loc[pd.Timestamp(start):, have]
+        if end is not None:
+            df = df.loc[:pd.Timestamp(end)]
+        out[k] = df
+    print(f"[数据源] 缓存 {path}：{len(have)}/{len(tickers)} 只")
+    return out
 
 
 def _download_alpaca_spliced(tickers, start, end, chunk):
