@@ -69,8 +69,6 @@ def main():
         b = s20[s20["模型"] == m]["方向收益"] if len(s20) else pd.Series(dtype=float)
         t = b.mean() / (b.std(ddof=1) / np.sqrt(len(b))) if len(b) > 2 and b.std() > 0 else np.nan
         live = "样本不足"
-        if reg.get(m, {}).get("live_status") == "退役":
-            continue
         if len(b) >= 30 and t <= -2:
             live = "自动降级"
         elif len(b) >= 60 and t >= 2:
