@@ -112,12 +112,14 @@ def report_groups(labels: pd.DataFrame, votes: pd.Series, trend: pd.Series, hori
 
 
 def main() -> None:
-    os.environ["PRICE_SOURCE"] = "alpaca"
+    # SPY 是 ETF，没有成分股幸存者偏差；只用 Alpaca（2016 起）会让发现期只剩约 1 年。
+    # 因此本检验用 alpaca_spliced：2016 起 Alpaca SIP，之前雅虎按比例衔接（Claude 审查修改，结果里注明）。
+    os.environ["PRICE_SOURCE"] = os.getenv("RESONANCE_PRICE_SOURCE", "alpaca_spliced")
     cache = os.getenv("PRICE_CACHE")
     if not alpaca_data.has_keys() and not (cache and Path(cache).is_file()):
         raise SystemExit("需要 Alpaca SIP 授权或已验证的单源 PRICE_CACHE。")
     today = pd.Timestamp.now(tz=alpaca_data.NY).strftime("%Y-%m-%d")
-    panel = pro_model.download_prices(["SPY"], str(alpaca_data.ALPACA_START.date()), end=today)
+    panel = pro_model.download_prices(["SPY"], "2008-01-01", end=today)
     if "SPY" not in panel["Close"]:
         raise SystemExit("Alpaca 行情没有可用的 SPY 日线。")
     spy = panel["Close"].loc[panel["Close"].index < pd.Timestamp(today), "SPY"].sort_index()
@@ -136,7 +138,7 @@ def main() -> None:
     signals = resonance.signals(spy, vix, vix3m, cot, liquidity, credit)
     valid = spy.notna() & vix.reindex(spy.index).ffill().notna() & vix3m.reindex(spy.index).ffill().notna()
     signals = signals.where(valid)
-    print(f"共振规则检验 | Alpaca SIP | SPY {spy.index.min():%Y-%m-%d} 至 {spy.index.max():%Y-%m-%d}")
+    print(f"共振规则检验 | {os.environ['PRICE_SOURCE']} | SPY {spy.index.min():%Y-%m-%d} 至 {spy.index.max():%Y-%m-%d}")
     print(f"发现期名义 2010–2017，验证期 2018 起。实际覆盖受 Alpaca 首日及信号预热限制。"
           f"完整看多计数 {signals['看多共振'].count()} 日，完整风险计数 {signals['风险共振'].count()} 日。")
     print(f"COT 纳入 {len(cot)} 份，官方日期 {cot['可用日'].notna().sum()} 份，其余日期用仓库的估计。")
