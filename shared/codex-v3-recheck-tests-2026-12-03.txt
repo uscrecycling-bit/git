@@ -1,0 +1,48 @@
+52481ac — python -m pytest -q
+........................................................................ [ 74%]
+.........................                                                [100%]
+============================== warnings summary ===============================
+tests/test_level_test.py: 12 warnings
+  quant_lab\level_test.py:137: Pandas4Warning: The 'lsuffix' and 'rsuffix' keywords in DataFrame.join are deprecated and will be removed in a future version. Use the 'suffixes' keyword instead.
+    both = real.join(fake, lsuffix="_r", rsuffix="_f")
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+97 passed, 12 warnings in 64.55s (0:01:04)
+Exit code: 0
+
+52481ac — python -m pytest -q --tb=short tests/test_codex_audit_20261203.py shared/codex_v3_extra_checks_20261203.py
+.......FFFF                                                              [100%]
+================================== FAILURES ===================================
+_ test_explicit_alpaca_source_is_not_silently_overridden_by_unverified_cache __
+shared\codex_v3_extra_checks_20261203.py:22: in test_explicit_alpaca_source_is_not_silently_overridden_by_unverified_cache
+    assert result["Close"].iloc[0, 0] == 100.0
+E   assert np.float64(999.0) == 100.0
+---------------------------- Captured stdout call -----------------------------
+[数据源] 缓存 prices.pkl：1/1 只
+____________ test_cot_holiday_week_waits_until_the_actual_release _____________
+shared\codex_v3_extra_checks_20261203.py:28: in test_cot_holiday_week_waits_until_the_actual_release
+    assert free_data.cot_parse(rows)["可用日"].iloc[0] == actual_release
+E   AssertionError: assert Timestamp('2026-06-19 00:00:00') == Timestamp('2026-06-22 00:00:00')
+____ test_late_direct_q4_does_not_erase_a_previously_available_inferred_q4 ____
+shared\codex_v3_extra_checks_20261203.py:49: in test_late_direct_q4_does_not_erase_a_previously_available_inferred_q4
+    pd.testing.assert_frame_equal(available(historical), available(updated))
+E   AssertionError: DataFrame are different
+E   
+E   DataFrame shape mismatch
+E   [left]:  (4, 3)
+E   [right]: (3, 3)
+__________ test_liquidating_stock_pays_fee_on_the_existing_position ___________
+shared\codex_v3_extra_checks_20261203.py:58: in test_liquidating_stock_pays_fee_on_the_existing_position
+    assert returns.iloc[1] == pytest.approx(-0.001)
+E   assert np.float64(-0...0009990008542) == -0.001 ± 1.0e-09
+E     
+E     comparison failed
+E     Obtained: -0.0009990009990008542
+E     Expected: -0.001 ± 1.0e-09
+=========================== short test summary info ===========================
+FAILED shared/codex_v3_extra_checks_20261203.py::test_explicit_alpaca_source_is_not_silently_overridden_by_unverified_cache
+FAILED shared/codex_v3_extra_checks_20261203.py::test_cot_holiday_week_waits_until_the_actual_release
+FAILED shared/codex_v3_extra_checks_20261203.py::test_late_direct_q4_does_not_erase_a_previously_available_inferred_q4
+FAILED shared/codex_v3_extra_checks_20261203.py::test_liquidating_stock_pays_fee_on_the_existing_position
+4 failed, 7 passed in 1.64s
+Exit code: 1
