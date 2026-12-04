@@ -39,7 +39,11 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     d = pd.DataFrame(rows, columns=FIELDS)
     day = d["日期"].max() if len(d) else today
-    d.round(4).to_csv(out / f"{day}.csv", index=False)
+    ok = d["GEX"].notna().sum() if len(d) else 0
+    if ok == 0:
+        print("全部无效（多半是收盘后抓取，雅虎 OI 已清零），不写文件，只记日志")
+    else:
+        d.round(4).to_csv(out / f"{day}.csv", index=False)
     log = ROOT / "shared" / "期权采集日志.md"
     if not log.exists():
         log.write_text("# 期权数据采集日志（缺采、字段变更都记在这里）\n\n字段：" + "、".join(FIELDS) + "\n来源：雅虎免费期权链（收盘后，45 天内到期）。\n\n", encoding="utf-8")
