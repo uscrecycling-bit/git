@@ -63,6 +63,11 @@ def main():
         res["广度"] = {"振荡器": round(o_now, 4), "5日前": round(o_5, 4), "当日涨跌比": round(float(br["breadth"].iloc[-1]), 3),
                      "覆盖率": round(float(br["coverage"].iloc[-1]), 3),
                      "判断": "多" if o_now > 0 and o_now > o_5 else "空" if o_now < 0 and o_now < o_5 else "中性"}
+    sma = c[cols].rolling(200, min_periods=150).mean()
+    has = sma.iloc[-1].notna() & c[cols].iloc[-1].notna()
+    above = float((c[cols].iloc[-1][has] > sma.iloc[-1][has]).mean()) if has.any() else float("nan")
+    res.setdefault("广度", {})["站上200日比例"] = round(above, 3)
+    res["广度"]["冲洗"] = bool(above <= 0.20)
 
     # 2 ETF 风险预警
     etf = [t for t in e34.RISK + e34.OTHER if t in c.columns]
@@ -131,7 +136,8 @@ def main():
         sg.write("共振", [{"代码": "SPY", "方向": d, "强度": int(rz["看多"] * 100 / 6), "止损": "", "状态": "观察"}], day)
     L = [f"# W3Data 三项信号（{res['日期']} 收盘）", "", "**检验结果（2026-12-04）**：广度振荡器对 SPY 5 日方向无增量；ETF 风险预警无效；“恐惧+价值+质量”里恐惧是负增量（只展示）；**价值因子有效**（6–12 个月，见名单）。", "",
          "## 1 市场广度（McClellan 19/39，标普当前成分）"]
-    L += [f"- 振荡器 {b['振荡器']:+.4f}（5 天前 {b['5日前']:+.4f}），当日涨跌比 {b['当日涨跌比']:+.2f}，覆盖 {b['覆盖率']:.0%} → **{b['判断']}**"] if b else ["- 数据不足"]
+    L += [f"- 振荡器 {b['振荡器']:+.4f}（5 天前 {b['5日前']:+.4f}），当日涨跌比 {b['当日涨跌比']:+.2f}，覆盖 {b['覆盖率']:.0%} → {b['判断']}（5 日方向无增量，只展示）",
+          f"- 站上 200 日线比例 **{b.get('站上200日比例', float('nan')):.0%}**；≤20% = 广度冲洗（🟡 部分有效的底部区，#63）→ {'⚠️ 冲洗中，逆向偏多' if b.get('冲洗') else '未冲洗'}"] if b else ["- 数据不足"]
     L += ["", "## 2 ETF 风险预警",
           f"- 热门前 10：{'、'.join(e['前10'])}",
           f"- 其中反向/VIX 类：{'、'.join(e['热门前10里反向/VIX类']) or '无'}；SPY 离 52 周高点 3% 内：{'是' if e['SPY离52周高点3%内'] else '否'}",
