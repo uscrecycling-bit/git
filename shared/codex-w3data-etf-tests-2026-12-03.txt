@@ -1,0 +1,16 @@
+Base: c040a91964362003146ba3cb6e39ce01976d0bd4
+$ python -m pytest -q
+........................................................................ [ 60%]
+...............................................                          [100%]
+============================== warnings summary ===============================
+tests/test_level_test.py: 12 warnings
+  quant_lab\level_test.py:137: Pandas4Warning: The 'lsuffix' and 'rsuffix' keywords in DataFrame.join are deprecated and will be removed in a future version. Use the 'suffixes' keyword instead.
+    both = real.join(fake, lsuffix="_r", rsuffix="_f")
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+119 passed, 12 warnings in 65.63s (0:01:05)
+Exit code: 0
+
+Focused ETF risk warning tests: 3 passed.
+Synthetic run through the ETF risk warning Alpaca entry point: passed.
+Market-data run: Alpaca SIP authorization or a verified single-source PRICE_CACHE was unavailable.
