@@ -1,0 +1,100 @@
+"""长周期经典因子（持有 3 / 6 / 12 个月）的公平检验：
+
+因子（每季度末计算，只用当时数据）：
+  动量 12-1（过去 12 个月涨幅，去掉最近 1 个月）、质量（毛利 / 总资产，SEC 当时已申报）、价值（盈利收益率）、
+  低波动（过去 1 年日波动率，越低越好）、综合（四个因子分位的平均）
+组合：每季度末，当时的 S&P 500 成分股里因子最好的 20%，等权；次日开盘买入，持有 H 个月后次日开盘卖出；单边扣 0.10%。
+基准：同一批股票（同池）等权，同样买卖时点。
+统计：每个季度的"前 20% − 等权"超额；为避免重叠，t 值只用间隔 ≥ H 的批次。发现期 2013–2020，验证期 2021 起。
+不构成投资建议。
+"""
+from __future__ import annotations
+
+import importlib.util
+import sys
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from quant_lab import pro_model as pm  # noqa: E402
+
+SPLIT = pd.Timestamp("2021-01-01")
+COST = 0.001
+
+
+def load(name, file):
+    spec = importlib.util.spec_from_file_location(name, ROOT / "examples" / file)
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    return m
+
+
+def main():
+    he = load("he", "18_honest_eval.py")
+    members = he.load_members()
+    uni = sorted(set().union(*members["set"]))
+    px = pm.download_prices(uni, "2011-06-01")
+    o, c = px["Open"], px["Close"]
+    raw = px.get("RawClose", c)
+    idx = c.index
+    qe = pd.Series(idx, index=idx).groupby(idx.to_period("Q")).last()
+    rebal = pd.DatetimeIndex(qe.values)
+    rebal = rebal[rebal >= pd.Timestamp("2013-01-01")]
+
+    mom = (c.shift(21) / c.shift(252) - 1).reindex(rebal)
+    vol = c.pct_change().rolling(252, min_periods=200).std().reindex(rebal)
+    factors = {"动量 12-1": mom, "低波动": -vol}
+    try:
+        f19 = load("f19", "19_fundamental_factors.py")
+        _, panels = f19.fundamental_panels({"rebal": rebal, "cols": c.columns, "raw_close": raw})
+        factors["质量（毛利/资产）"] = panels["盈利能力"]
+        factors["价值（盈利收益率）"] = panels["盈利收益率"]
+    except Exception as e:  # noqa: BLE001
+        print(f"财报因子取不到（{e}），只测价格类因子")
+
+    def in_members(d):
+        i = members.index.searchsorted(d, side="right") - 1
+        return members["set"].iloc[i] if i >= 0 else set()
+
+    ranks = {k: v.rank(axis=1, pct=True) for k, v in factors.items()}
+    ranks["综合"] = pd.concat(ranks.values()).groupby(level=0).mean()
+    L = ["===== 长周期经典因子：前 20% vs 同池等权（当时成分股、次日开盘成交、扣成本）=====", ""]
+    for H in (3, 6, 12):
+        L.append(f"━━ 持有 {H} 个月 ━━")
+        for name, rk in ranks.items():
+            rows = []
+            for d in rebal:
+                a = idx.searchsorted(d, side="right")
+                end = d + pd.DateOffset(months=H)
+                b = idx.searchsorted(end, side="right")
+                if b >= len(idx) or a >= len(idx):
+                    continue
+                mem = in_members(d)
+                s = rk.loc[d].dropna() if d in rk.index else pd.Series(dtype=float)
+                cols = [t for t in s.index if t in mem and np.isfinite(o.iat[a, o.columns.get_loc(t)]) and np.isfinite(o.iat[b, o.columns.get_loc(t)])]
+                if len(cols) < 150:
+                    continue
+                r = o.iloc[b][cols] / o.iloc[a][cols] - 1
+                top = s[cols] >= s[cols].quantile(0.8)
+                rows.append({"d": d, "ex": r[top].mean() - r.mean() - 2 * COST})
+            if not rows:
+                continue
+            df = pd.DataFrame(rows).set_index("d")["ex"]
+            parts = []
+            for lab, part in (("发现期", df[df.index < SPLIT]), ("验证期", df[df.index >= SPLIT])):
+                step = max(1, H // 3)
+                nono = part.iloc[::step]
+                t = nono.mean() / nono.std() * np.sqrt(len(nono)) if len(nono) > 2 and nono.std() > 0 else np.nan
+                ann = (1 + part.mean()) ** (12 / H) - 1
+                parts.append(f"{lab} 超额 {part.mean():+.2%}/期（年化约 {ann:+.1%}，t {t:+.1f}，跑赢 {(part > 0).mean():.0%}）")
+            L.append(f"  {name:<14} " + "；".join(parts))
+        L.append("")
+    L += ["怎么读：发现期和验证期都为正、验证期 t ≥ 2，才算这个因子在长周期上有效。不构成投资建议。"]
+    print("\n".join(L))
+
+
+if __name__ == "__main__":
+    main()

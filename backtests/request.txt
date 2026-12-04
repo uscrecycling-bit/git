@@ -137,3 +137,6 @@ STOCKS=
 第 48 次请求：形态在全美股中小盘（股价≥5、成交额≥2000 万）里的检验：Luk 突破、EP 跳空、VCP vs 随机基准
 EXAMPLES=31_smallmid_setups
 STOCKS=
+第 49 次请求：长周期经典因子（动量 12-1、质量、价值、低波动、综合），持有 3/6/12 个月，前 20% vs 同池等权
+EXAMPLES=32_long_horizon
+STOCKS=
