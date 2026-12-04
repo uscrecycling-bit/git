@@ -146,3 +146,6 @@ STOCKS=
 第 51 次请求：补充数据——长周期因子起点提前到 2010（SEC XBRL 最早覆盖），复核价值因子
 EXAMPLES=31_smallmid_setups 33_long_horizon_2010
 STOCKS=
+第 52 次请求：学习 W3Data 公开思路——ETF 热门榜风险警示、巴菲特式「恐惧 + 价值 + 质量」
+EXAMPLES=34_etf_risk_warning 35_buffett_fear
+STOCKS=
