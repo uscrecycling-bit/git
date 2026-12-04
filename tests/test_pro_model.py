@@ -129,6 +129,15 @@ def test_simulate_costs_and_drift():
     assert 0.2 < total < 0.3                       # A 涨 60%，一半仓位 → 约 +27%，扣一点成本
 
 
+def test_simulate_rotation_pays_each_sides_own_rate():
+    days = pd.bdate_range("2024-01-02", periods=4)
+    opens = pd.DataFrame(100.0, index=days, columns=["A", "B"])
+    targets = pd.DataFrame([[1.0, 0.0], [0.0, 1.0]], index=days[:2], columns=opens.columns)
+    costs = pd.DataFrame({"A": [100.0, 100.0], "B": [200.0, 200.0]}, index=days[:2])
+    returns, _, _ = pm.simulate(opens, targets, costs)
+    assert 1.0 + returns.iloc[1] == pytest.approx(0.99 / 1.02)
+
+
 def test_walk_forward_weights_have_no_future():
     px, market, sectors, annual, _ = synth(alpha_strength=0.0004, seed=3)
     res = pm.run(px, market, sectors, annual, pm.ProConfig(walk_forward=True))

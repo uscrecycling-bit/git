@@ -10,6 +10,8 @@
 """
 from __future__ import annotations
 
+from bisect import bisect_left
+
 import numpy as np
 import pandas as pd
 
@@ -55,7 +57,7 @@ def _instant(d: pd.DataFrame) -> pd.DataFrame:
 
 
 def quarterly_eps(facts: dict) -> pd.DataFrame:
-    """季度 EPS（含由年报推出的 Q4），列：end, filed, val。"""
+    """季度 EPS 事件（含由年报推出的 Q4），列：end, filed, val。"""
     r = _rows(facts, EPS_TAGS, "USD/shares")
     if r.empty:
         return r[["end", "filed", "val"]]
@@ -66,39 +68,46 @@ def quarterly_eps(facts: dict) -> pd.DataFrame:
         win = q[(q["end"] > a["end"] - pd.Timedelta(days=300)) & (q["end"] < a["end"] - pd.Timedelta(days=60))]
         win = win.sort_values("filed").drop_duplicates("end", keep="first")
         if len(win) == 3:
-            # 推出的 Q4 要等年报和前三季都已申报才可用（取最晚的申报日，Codex 审查 P0）
-            extra.append({"end": a["end"], "filed": max(a["filed"], win["filed"].max()), "val": a["val"] - win["val"].sum()})
+            filed = max(a["filed"], win["filed"].max())
+            direct = (q["end"] - a["end"]).abs() <= pd.Timedelta(days=10)
+            if not (direct & (q["filed"] <= filed)).any():
+                extra.append({"end": a["end"], "filed": filed, "val": a["val"] - win["val"].sum()})
+                # A later direct disclosure supersedes the estimate only once it is published.
+                q.loc[direct, "end"] = a["end"]
     if extra:
         q = pd.concat([q, pd.DataFrame(extra)], ignore_index=True)
-    # 同一季度可能既有推出值又有后来直接披露的值：保留最早可用的那个版本，
-    # 后来的申报不能改写当时已经可用的历史（Codex v3 复核 P0）
-    q["_k"] = q["end"].dt.to_period("M")
-    q = q.sort_values("filed").drop_duplicates("_k", keep="first").drop(columns="_k")
-    return q.sort_values("end").reset_index(drop=True)
+    return q.sort_values(["end", "filed"]).reset_index(drop=True)
 
 
 def sue_events(q: pd.DataFrame, min_hist: int = 4, window: int = 8) -> pd.DataFrame:
-    """每个季度一条 SUE（申报日可用）。"""
-    if len(q) < min_hist + 4:
+    """Replay filing events so a later filing cannot change SUE on earlier dates."""
+    if q.empty:
         return pd.DataFrame(columns=["filed", "SUE"])
-    q = q.sort_values("end").reset_index(drop=True)
-    diffs, avail = [], []
-    for i, r in q.iterrows():
-        prev = q[(q["end"] < r["end"] - pd.Timedelta(days=340)) & (q["end"] > r["end"] - pd.Timedelta(days=390))]
-        diffs.append(r["val"] - prev["val"].iloc[-1] if len(prev) else np.nan)
-        # 同比差要等本季和去年同季都已申报（迟报的基数不能提前用）
-        avail.append(max(r["filed"], prev["filed"].iloc[-1]) if len(prev) else r["filed"])
-    q["d"], q["avail"] = diffs, avail
+    known = {}
+    last = None
     out = []
-    for i in range(len(q)):
-        win = q.iloc[max(0, i - window):i]
-        win = win[win["d"].notna()]
-        if len(win) >= min_hist and pd.notna(q["d"].iloc[i]):
-            sd = win["d"].std(ddof=1)
-            if sd > 0:
-                when = max(q["avail"].iloc[i], win["avail"].max())  # 用到的所有数据都已公开
-                out.append({"filed": when, "SUE": float(np.clip(q["d"].iloc[i] / sd, -10, 10))})
-    return pd.DataFrame(out)
+    for filed, filings in q.groupby("filed", sort=True):
+        known.update(zip(filings["end"], filings["val"]))
+        if len(known) < min_hist + 4:
+            continue
+        ends = sorted(known)
+        diffs = []
+        for end in ends[-(window + 1):]:
+            i = bisect_left(ends, end - pd.Timedelta(days=340)) - 1
+            diff = known[end] - known[ends[i]] if i >= 0 and (end - ends[i]).days < 390 else np.nan
+            diffs.append(diff)
+        hist = np.asarray(diffs[:-1])
+        hist = hist[np.isfinite(hist)]
+        if len(hist) < max(min_hist, 2) or not np.isfinite(diffs[-1]):
+            continue
+        sd = hist.std(ddof=1)
+        if sd > 0:
+            value = float(np.clip(diffs[-1] / sd, -10, 10))
+            event = (ends[-1], value)
+            if event != last:
+                out.append({"filed": filed, "SUE": value})
+                last = event
+    return pd.DataFrame(out, columns=["filed", "SUE"])
 
 
 def annual_events(facts: dict) -> pd.DataFrame:

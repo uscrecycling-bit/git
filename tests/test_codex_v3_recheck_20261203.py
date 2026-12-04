@@ -5,7 +5,7 @@ from copy import deepcopy
 import pandas as pd
 import pytest
 
-from quant_lab import free_data, fundamentals_pit, pro_model
+from quant_lab import alpaca_data, free_data, fundamentals_pit, pro_model
 
 
 def test_explicit_alpaca_source_is_not_silently_overridden_by_unverified_cache(tmp_path, monkeypatch):
@@ -16,7 +16,8 @@ def test_explicit_alpaca_source_is_not_silently_overridden_by_unverified_cache(t
     pd.to_pickle(cached, path)
     monkeypatch.setenv("PRICE_CACHE", str(path))
     monkeypatch.setenv("PRICE_SOURCE", "alpaca")
-    monkeypatch.setattr(pro_model, "_download_alpaca_spliced", lambda *args: alpaca)
+    monkeypatch.setattr(alpaca_data, "has_keys", lambda: True)
+    monkeypatch.setattr(alpaca_data, "daily_panel", lambda *args: alpaca)
 
     result = pro_model.download_prices(["SPY"], "2021-01-04")
     assert result["Close"].iloc[0, 0] == 100.0

@@ -6,11 +6,12 @@
 """
 import os
 import sys
+from tempfile import NamedTemporaryFile
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import pandas as pd
 
-from quant_lab.pro_model import download_prices
+from quant_lab.pro_model import download_prices, price_source
 
 OUT = sys.argv[1] if len(sys.argv) > 1 else "data_cache/prices.pkl"
 START = sys.argv[2] if len(sys.argv) > 2 else "2005-01-01"
@@ -19,6 +20,7 @@ P0 = ["SPY", "QQQ", "IWM", "DIA", "AAPL", "MSFT", "GOOGL", "AMZN", "META", "NVDA
       "TLT", "HYG", "GLD", "^VIX"]
 
 tickers = list(P0)
+os.makedirs(os.path.dirname(OUT) or ".", exist_ok=True)
 try:
     wl = open("shared/关注股.txt", encoding="utf-8").read().split()
     tickers += [t.strip().upper() for t in wl if t.strip() and not t.startswith("#")]
@@ -33,23 +35,30 @@ try:
     members = he.load_members()
     if members is not None:
         pd.to_pickle(members, os.path.join(os.path.dirname(OUT) or ".", "members.pkl"))
-        tickers += sorted(set().union(*members.loc[START:, "set"]))
+        first = max(0, members.index.searchsorted(pd.Timestamp(START), side="right") - 1)
+        tickers += sorted(set().union(*members["set"].iloc[first:]))
 except Exception as e:  # 成分股取不到时只用固定池
     print("[预取] 成分股列表不可用：", e)
 
 tickers = list(dict.fromkeys(t for t in tickers if t.replace("^", "").replace(".", "").replace("-", "").isalnum()))
 print(f"[预取] {len(tickers)} 只，{START} 起")
-panel = download_prices(tickers, START)
-os.makedirs(os.path.dirname(OUT) or ".", exist_ok=True)
-pd.to_pickle(panel, OUT)
-import json  # noqa: E402
-
-from quant_lab import alpaca_data as ad  # noqa: E402
-
-src = os.getenv("PRICE_SOURCE") or ("alpaca" if ad.has_keys() else "yahoo")
-meta = {"source": src, "start": START, "alpaca_start": str(ad.ALPACA_START.date()),
-        "note": "alpaca = 2016 起 Alpaca SIP，之前雅虎补齐（按比例衔接）；yahoo = 全部雅虎",
-        "first_date": str(panel["Close"].index.min().date()), "last_date": str(panel["Close"].index.max().date()),
-        "n_tickers": int(panel["Close"].shape[1])}
-json.dump(meta, open(os.path.splitext(OUT)[0] + ".meta.json", "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+source = price_source()
+panel = download_prices(tickers, START, use_cache=False)
+metadata = {
+    "version": 1,
+    "source": source,
+    "feed": "SIP" if source.startswith("alpaca") else None,
+    "adjustment": "splits_and_dividends",
+    "requested_start": START,
+    "first_session": panel["Close"].index.min(),
+    "last_session": panel["Close"].index.max(),
+}
+with NamedTemporaryFile(dir=os.path.dirname(OUT) or ".", delete=False) as temporary:
+    temporary_path = temporary.name
+try:
+    pd.to_pickle({"metadata": metadata, "prices": panel}, temporary_path)
+    os.replace(temporary_path, OUT)
+finally:
+    if os.path.exists(temporary_path):
+        os.unlink(temporary_path)
 print(f"[预取] 写入 {OUT}：{panel['Close'].shape}")

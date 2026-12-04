@@ -16,14 +16,25 @@ def _rows():
 
 
 def test_cot_parse_net_and_lag():
-    d = fd.cot_parse(_rows())
+    rows = _rows()
+    reports = pd.DatetimeIndex([r["report_date_as_yyyy_mm_dd"] for r in rows])
+    releases = pd.Series(reports + pd.Timedelta(days=3), index=reports)
+    d = fd.cot_parse(rows, releases)
     assert d["资管净持仓"].iloc[0] == 400
     assert d["杠杆基金净持仓"].iloc[0] == -200
     assert np.isclose(d["交易商净占比"].iloc[0], 0.1)
-    lag = d["可用日"] - d.index
-    assert (lag >= pd.Timedelta(days=3)).all()  # 周二数据，最早周五可用
-    assert d.loc["2020-01-07", "可用日"] == pd.Timestamp("2020-01-10")  # 普通周：周五
-    assert d.loc["2020-11-24", "可用日"] == pd.Timestamp("2020-11-30")  # 感恩节周：顺延到周一
+    assert (d["可用日"] - d.index == pd.Timedelta(days=3)).all()  # 周二数据，周五可用
+
+
+def test_cot_release_calendar_handles_holiday_and_shutdown():
+    dates = ["2020-01-07", "2025-09-30", "2026-06-16"]
+    rows = [{"report_date_as_yyyy_mm_dd": day, "open_interest_all": "100"} for day in dates]
+    available = fd.cot_parse(rows)["可用日"]
+    assert pd.isna(available.iloc[0])
+    assert available.iloc[1] == pd.Timestamp("2025-11-19")
+    assert available.iloc[2] == pd.Timestamp("2026-06-22")
+    sessions = pd.DatetimeIndex(["2026-06-18", "2026-06-22", "2026-06-23"])
+    assert sessions[sessions.searchsorted(available.iloc[2], side="right")] == pd.Timestamp("2026-06-23")
 
 
 def test_pct_rank_no_future():

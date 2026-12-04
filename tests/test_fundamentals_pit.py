@@ -40,6 +40,25 @@ def test_quarterly_eps_derives_q4():
     assert q4["val"] == np.float64(4.0 + 0.8 + 0.2) - (1.2 + 1.21 + 1.22)
 
 
+def test_delayed_direct_q4_preserves_historical_eps_and_sue():
+    baseline = fp.quarterly_eps(facts())
+    amended = facts()
+    rows = amended["facts"]["us-gaap"]["EarningsPerShareDiluted"]["units"]["USD/shares"]
+    rows.append(_r("2020-10-01", "2020-12-29", "2021-04-01", 2.0, "10-K/A"))
+    revised = fp.quarterly_eps(amended)
+    cutoff = pd.Timestamp("2021-03-01")
+
+    def available(events):
+        return events[events["filed"] <= cutoff].reset_index(drop=True)
+
+    pd.testing.assert_frame_equal(available(baseline), available(revised))
+    pd.testing.assert_frame_equal(available(fp.sue_events(baseline)), available(fp.sue_events(revised)))
+    q4 = revised[revised["end"] == pd.Timestamp("2020-12-31")]
+    assert len(q4) == 2
+    assert q4.iloc[-1]["val"] == 2.0
+    assert q4.iloc[-1]["filed"] == pd.Timestamp("2021-04-01")
+
+
 def test_sue_events_available_only_after_filing():
     s = fp.sue_events(fp.quarterly_eps(facts()))
     assert not s.empty and s["filed"].min() >= pd.Timestamp("2017-05-01")

@@ -1,0 +1,14 @@
+$ python -m pytest -q
+........................................................................ [ 67%]
+..................................                                       [100%]
+============================== warnings summary ===============================
+tests/test_level_test.py: 12 warnings
+  quant_lab\level_test.py:137: Pandas4Warning: The 'lsuffix' and 'rsuffix' keywords in DataFrame.join are deprecated and will be removed in a future version. Use the 'suffixes' keyword instead.
+    both = real.join(fake, lsuffix="_r", rsuffix="_f")
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+106 passed, 12 warnings in 63.86s (0:01:03)
+Exit code: 0
+
+Focused regression tests: 18 passed in 1.41s.
+Mocked Alpaca prefetch/offline cache and COT backtest entry points: passed.
