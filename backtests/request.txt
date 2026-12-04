@@ -152,3 +152,6 @@ STOCKS=
 第 53 次请求：合并排队（上一批被并发取消）——2010 起长周期因子 + 两个 W3Data 思路检验
 EXAMPLES=33_long_horizon_2010 34_etf_risk_warning 35_buffett_fear
 STOCKS=
+第 54 次请求：合并排队——33 长周期 2010 版、34 W3Data ETF 警示、35 巴菲特式恐惧、36 Muse 想法（#2/#53–#56）
+EXAMPLES=33_long_horizon_2010 34_etf_risk_warning 35_buffett_fear 36_muse_ideas
+STOCKS=
