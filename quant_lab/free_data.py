@@ -161,8 +161,24 @@ def cot_parse(rows: list[dict]) -> pd.DataFrame:
             out[f"{name}净持仓"] = net
             out[f"{name}净占比"] = net / out["未平仓"]
     out = out.groupby("日期").last().sort_index()
-    out["可用日"] = out.index + pd.Timedelta(days=3)
+    out["可用日"] = [cot_release_date(d) for d in out.index]
     return out
+
+
+def cot_release_date(report: pd.Timestamp) -> pd.Timestamp:
+    """估计公布日：通常是报告日（周二）后的周五 15:30 美东；当周三到周五有联邦假日时顺延到下一个工作日
+    （例如感恩节、六月节周，CFTC 改在周一公布；Codex v3 复核 P0）。回测必须在公布日之后的下一个开盘才成交。
+    这是按规则推算的保守估计，没有逐周核对 CFTC 历史发布日历。"""
+    from pandas.tseries.holiday import USFederalHolidayCalendar
+    report = pd.Timestamp(report).normalize()
+    fri = report + pd.Timedelta(days=3)
+    hol = USFederalHolidayCalendar().holidays(report - pd.Timedelta(days=7), report + pd.Timedelta(days=14))
+    if any((h > report) and (h <= fri) for h in hol):
+        nxt = fri + pd.Timedelta(days=3)  # 下周一
+        while nxt in hol or nxt.weekday() >= 5:
+            nxt += pd.Timedelta(days=1)
+        return nxt
+    return fri
 
 
 def cot_tff(market: str = "ES", start: str = "2006-01-01") -> pd.DataFrame:

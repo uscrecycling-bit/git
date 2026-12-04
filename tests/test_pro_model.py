@@ -123,7 +123,7 @@ def test_simulate_costs_and_drift():
     tgt = pd.DataFrame({"A": [0.5, 0.5], "B": [0.5, 0.5]}, index=rebal)
     costs = pd.DataFrame(10.0, index=rebal, columns=["A", "B"])
     rets, turnover, _ = pm.simulate(open_px, tgt, costs)
-    assert turnover.iloc[0] == pytest.approx(0.5)  # 从空仓买入，单边换手 50%（买入 100% 的一半）
+    assert turnover.iloc[0] == pytest.approx(0.5, rel=2e-3)  # 实际成交额按扣费后净值算；从空仓买入，单边换手 50%（买入 100% 的一半）
     assert 0 < turnover.iloc[1] < 0.1              # A 涨了，权重漂移，第二次只需少量再平衡
     total = (1 + rets).prod() - 1
     assert 0.2 < total < 0.3                       # A 涨 60%，一半仓位 → 约 +27%，扣一点成本

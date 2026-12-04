@@ -1,4 +1,4 @@
-"""Additional synthetic regression cases for the v3 retest."""
+"""Codex v3 复核（2026-12-03，PR #3）的合成反例，修复后作为回归测试保留。"""
 
 from copy import deepcopy
 

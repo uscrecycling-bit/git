@@ -63,14 +63,17 @@ def quarterly_eps(facts: dict) -> pd.DataFrame:
     fy = _duration(r, 350, 380)
     extra = []
     for _, a in fy.iterrows():
-        if (abs((q["end"] - a["end"]).dt.days) <= 10).any():
-            continue  # 已经有这个季度
         win = q[(q["end"] > a["end"] - pd.Timedelta(days=300)) & (q["end"] < a["end"] - pd.Timedelta(days=60))]
+        win = win.sort_values("filed").drop_duplicates("end", keep="first")
         if len(win) == 3:
             # 推出的 Q4 要等年报和前三季都已申报才可用（取最晚的申报日，Codex 审查 P0）
             extra.append({"end": a["end"], "filed": max(a["filed"], win["filed"].max()), "val": a["val"] - win["val"].sum()})
     if extra:
         q = pd.concat([q, pd.DataFrame(extra)], ignore_index=True)
+    # 同一季度可能既有推出值又有后来直接披露的值：保留最早可用的那个版本，
+    # 后来的申报不能改写当时已经可用的历史（Codex v3 复核 P0）
+    q["_k"] = q["end"].dt.to_period("M")
+    q = q.sort_values("filed").drop_duplicates("_k", keep="first").drop(columns="_k")
     return q.sort_values("end").reset_index(drop=True)
 
 

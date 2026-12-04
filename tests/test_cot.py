@@ -20,7 +20,10 @@ def test_cot_parse_net_and_lag():
     assert d["资管净持仓"].iloc[0] == 400
     assert d["杠杆基金净持仓"].iloc[0] == -200
     assert np.isclose(d["交易商净占比"].iloc[0], 0.1)
-    assert (d["可用日"] - d.index == pd.Timedelta(days=3)).all()  # 周二数据，周五可用
+    lag = d["可用日"] - d.index
+    assert (lag >= pd.Timedelta(days=3)).all()  # 周二数据，最早周五可用
+    assert d.loc["2020-01-07", "可用日"] == pd.Timestamp("2020-01-10")  # 普通周：周五
+    assert d.loc["2020-11-24", "可用日"] == pd.Timestamp("2020-11-30")  # 感恩节周：顺延到周一
 
 
 def test_pct_rank_no_future():

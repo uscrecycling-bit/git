@@ -42,4 +42,14 @@ print(f"[预取] {len(tickers)} 只，{START} 起")
 panel = download_prices(tickers, START)
 os.makedirs(os.path.dirname(OUT) or ".", exist_ok=True)
 pd.to_pickle(panel, OUT)
+import json  # noqa: E402
+
+from quant_lab import alpaca_data as ad  # noqa: E402
+
+src = os.getenv("PRICE_SOURCE") or ("alpaca" if ad.has_keys() else "yahoo")
+meta = {"source": src, "start": START, "alpaca_start": str(ad.ALPACA_START.date()),
+        "note": "alpaca = 2016 起 Alpaca SIP，之前雅虎补齐（按比例衔接）；yahoo = 全部雅虎",
+        "first_date": str(panel["Close"].index.min().date()), "last_date": str(panel["Close"].index.max().date()),
+        "n_tickers": int(panel["Close"].shape[1])}
+json.dump(meta, open(os.path.splitext(OUT)[0] + ".meta.json", "w", encoding="utf-8"), ensure_ascii=False, indent=1)
 print(f"[预取] 写入 {OUT}：{panel['Close'].shape}")

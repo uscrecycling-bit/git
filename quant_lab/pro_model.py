@@ -77,12 +77,27 @@ def download_prices(tickers: list[str], start: str, end: str | None = None, chun
     from quant_lab import alpaca_data as ad
 
     cache = os.getenv("PRICE_CACHE")
+    want = os.getenv("PRICE_SOURCE")
     if cache and os.path.exists(cache):
-        return _from_cache(cache, tickers, start, end)
-    src = os.getenv("PRICE_SOURCE", "alpaca" if ad.has_keys() else "yahoo")
+        meta = _cache_meta(cache)
+        # 明确要求某个数据源时，只有缓存来源一致才用；来源未标记的缓存不能冒充 Alpaca（Codex v3 复核 P0）
+        if want in (None, "", "cache") or meta.get("source") == want:
+            return _from_cache(cache, tickers, start, end)
+        print(f"[缓存] 来源 {meta.get('source', '未标记')} ≠ 要求的 {want}，不用缓存，重新取数")
+    src = want if want not in (None, "", "cache") else ("alpaca" if ad.has_keys() else "yahoo")
     if src == "alpaca":
         return _download_alpaca_spliced(tickers, start, end, chunk)
     return _download_yahoo(tickers, start, end, chunk)
+
+
+def _cache_meta(path):
+    import json
+    import os
+    m = os.path.splitext(path)[0] + ".meta.json"
+    try:
+        return json.load(open(m, encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
 
 
 def _from_cache(path, tickers, start, end):
@@ -515,15 +530,18 @@ def simulate(open_px: pd.DataFrame, targets: pd.DataFrame, cost_bps: pd.DataFram
             realized = np.std(hist[-63:]) * np.sqrt(252)
             scale = float(np.clip(vol_target / realized, 0.3, 1.0)) if realized > 0 else 1.0
         tgt = tgt * scale
-        trade = (tgt - current).abs()
-        tc = float((trade * cost_bps.loc[d].reindex(trade.index).fillna(15.0)).sum() / 10_000)
+        c_rate = cost_bps.loc[d].reindex(tgt.index).fillna(15.0) / 10_000
+        # 实际成交额 = |扣费后净值 × 目标权重 − 现有持仓|，手续费从现金付；
+        # 扣费后净值 E 满足 E = 1 − Σ c·|E·w − 现有|，迭代求解（买入、卖出、换仓都适用；Codex v3 复核）
+        eq = 1.0
+        for _ in range(8):
+            eq = 1.0 - float((c_rate * (tgt * eq - current).abs()).sum())
+        trade = (tgt * eq - current).abs()
+        tc = 1.0 - eq
         turnover[d] = float(trade.sum()) / 2
         scales[d] = scale
         seg = r.iloc[a:b].fillna(0.0)
         growth = (1 + seg).cumprod()
-        # 先从开盘净值里付手续费，再按扣费后的净值建仓（Codex 审查 P1）：
-        # 成交额随扣费后净值缩放，E' + E'·tc = 1 → E' = 1 / (1 + tc)
-        eq = 1.0 / (1.0 + tc)
         values = growth.mul(tgt * eq, axis=1)
         cash = eq * (1 - tgt.sum())
         port = values.sum(axis=1) + cash
