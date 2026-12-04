@@ -1,0 +1,34 @@
+$ python -m pytest -q tests
+........................................................................ [ 82%]
+...............                                                          [100%]
+============================== warnings summary ===============================
+tests/test_level_test.py: 12 warnings
+  quant_lab\level_test.py:137: Pandas4Warning: The 'lsuffix' and 'rsuffix' keywords in DataFrame.join are deprecated and will be removed in a future version. Use the 'suffixes' keyword instead.
+    both = real.join(fake, lsuffix="_r", rsuffix="_f")
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+87 passed, 12 warnings in 70.12s (0:01:10)
+Exit code: 0
+
+$ python -m pytest -q
+E....................................................................... [ 81%]
+................                                                         [100%]
+=================================== ERRORS ====================================
+________________________ ERROR at setup of test_stock _________________________
+file quant_lab\level_test.py, line 102
+  def test_stock(d: pd.DataFrame) -> list[dict]:
+E       fixture 'd' not found
+>       available fixtures: cache, capfd, capfdbinary, caplog, capsys, capsysbinary, capteesys, doctest_namespace, monkeypatch, platformdirs_isolated, pytestconfig, record_property, record_testsuite_property, record_xml_attribute, recwarn, subtests, tmp_path, tmp_path_factory, tmpdir, tmpdir_factory
+>       use 'pytest --fixtures [testpath]' for help on them.
+
+quant_lab\level_test.py:102
+============================== warnings summary ===============================
+tests/test_level_test.py: 12 warnings
+  quant_lab\level_test.py:137: Pandas4Warning: The 'lsuffix' and 'rsuffix' keywords in DataFrame.join are deprecated and will be removed in a future version. Use the 'suffixes' keyword instead.
+    both = real.join(fake, lsuffix="_r", rsuffix="_f")
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ===========================
+ERROR quant_lab/level_test.py::test_stock
+87 passed, 12 warnings, 1 error in 64.39s (0:01:04)
+Exit code: 1
