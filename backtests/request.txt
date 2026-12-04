@@ -170,3 +170,6 @@ STOCKS=
 第 59 次请求：PR #4/#5 之后补跑（COT 日历、Q4/SUE 回放、Alpaca 单源广度研究）
 EXAMPLES=38_cot_test 19_fundamental_factors 05_six_a_model w3data_breadth_study 20_ml_v3
 STOCKS=
+第 60 次请求：补跑（含 PR #6 的 ETF 风险预警新版）
+EXAMPLES=38_cot_test 19_fundamental_factors 05_six_a_model w3data_breadth_study 34_etf_risk_warning 20_ml_v3
+STOCKS=
