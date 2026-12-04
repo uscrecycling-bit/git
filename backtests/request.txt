@@ -188,3 +188,6 @@ STOCKS=
 第 65 次请求：主力资金回补完成（7 只 × 约 252 天）后重测 #21 主力资金信号
 EXAMPLES=21_mag7_signals
 STOCKS=
+第 66 次请求：#21 主力资金重测 + P0 方向预测（Codex PR #9）
+EXAMPLES=21_mag7_signals 37_p0_forecast
+STOCKS=
