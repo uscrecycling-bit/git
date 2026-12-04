@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import io
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -135,6 +136,7 @@ def aaii() -> pd.DataFrame:
 CFTC_TFF = "https://publicreporting.cftc.gov/resource/gpe5-46if.json"  # 金融期货，只含期货
 COT_CODES = {"ES": "13874A", "NQ": "209742"}  # E-mini 标普 500、E-mini 纳指 100
 COT_GROUPS = {"交易商": "dealer", "资管": "asset_mgr", "杠杆基金": "lev_money"}
+COT_RELEASE_CALENDAR = Path(__file__).resolve().parents[1] / "data" / "macro" / "cot_release_calendar.csv"
 
 
 def _cot_col(cols, prefix, side):
@@ -145,9 +147,9 @@ def _cot_col(cols, prefix, side):
     return None
 
 
-def cot_parse(rows: list[dict]) -> pd.DataFrame:
+def cot_parse(rows: list[dict], release_dates: pd.Series | None = None) -> pd.DataFrame:
     """把 CFTC JSON 记录转成周表：各类交易者净持仓、占未平仓比例，以及“可用日”。
-    报告是周二的数据、周五下午公布，所以可用日 = 报告日 + 3 天，回测必须用可用日对齐。"""
+    按 CFTC 日历匹配发布日。无法核实发布日期时保留缺失，历史回测不得用这些行。"""
     d = pd.DataFrame(rows)
     if d.empty:
         return d
@@ -161,7 +163,10 @@ def cot_parse(rows: list[dict]) -> pd.DataFrame:
             out[f"{name}净持仓"] = net
             out[f"{name}净占比"] = net / out["未平仓"]
     out = out.groupby("日期").last().sort_index()
-    out["可用日"] = out.index + pd.Timedelta(days=3)
+    if release_dates is None:
+        calendar = pd.read_csv(COT_RELEASE_CALENDAR, parse_dates=["report_date", "release_date"])
+        release_dates = calendar.set_index("report_date")["release_date"]
+    out["可用日"] = pd.to_datetime(release_dates.reindex(out.index))
     return out
 
 

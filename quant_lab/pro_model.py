@@ -65,29 +65,64 @@ def load_universe(url: str = UNIVERSE_URL) -> pd.DataFrame:
     return df[["ticker", "yf", "name", "sector", "cik"]]
 
 
-def download_prices(tickers: list[str], start: str, end: str | None = None, chunk: int = 100) -> dict[str, pd.DataFrame]:
+def price_source() -> str:
+    """Return the configured source, keeping the legacy default when unset."""
+    import os
+
+    from quant_lab import alpaca_data as ad
+
+    source = os.getenv("PRICE_SOURCE") or ("alpaca_spliced" if ad.has_keys() else "yahoo")
+    if source not in {"alpaca", "alpaca_spliced", "yahoo"}:
+        raise ValueError(f"未知 PRICE_SOURCE：{source}")
+    return source
+
+
+def download_prices(tickers: list[str], start: str, end: str | None = None, chunk: int = 100,
+                    *, use_cache: bool = True) -> dict[str, pd.DataFrame]:
     """批量下载日线，返回宽表：
     Open / Close   复权价（含分红和拆股调整），用来算收益
     RawClose       原始收盘价，用来算股息率和最低股价过滤
     Dividends      每股分红（除息日记录），按历史时点可用
     Volume         成交量
+    PRICE_SOURCE=alpaca 只用 Alpaca SIP；alpaca_spliced 允许用 Yahoo 补齐 2016 年以前。
     """
     import os
 
     from quant_lab import alpaca_data as ad
 
-    cache = os.getenv("PRICE_CACHE")
+    source = price_source()
+    cache = os.getenv("PRICE_CACHE") if use_cache else None
     if cache and os.path.exists(cache):
-        return _from_cache(cache, tickers, start, end)
-    src = os.getenv("PRICE_SOURCE", "alpaca" if ad.has_keys() else "yahoo")
-    if src == "alpaca":
+        try:
+            return _from_cache(cache, tickers, start, end, source if os.getenv("PRICE_SOURCE") or ad.has_keys() else None)
+        except ValueError as exc:
+            if source.startswith("alpaca") and not ad.has_keys():
+                raise
+            print(f"[缓存] {exc}，重新从 {source} 下载")
+    if source == "alpaca":
+        if not ad.has_keys():
+            raise ValueError("Alpaca 单源需要有效的 Alpaca 缓存或 Alpaca 授权")
+        print("[数据源] Alpaca SIP 单源（2016 起）")
+        return ad.daily_panel(tickers, start, end)
+    if source == "alpaca_spliced":
         return _download_alpaca_spliced(tickers, start, end, chunk)
     return _download_yahoo(tickers, start, end, chunk)
 
 
-def _from_cache(path, tickers, start, end):
+def _from_cache(path, tickers, start, end, required_source=None):
     """离线模式（Codex 等无网环境）：从预取的面板缓存里按股票和日期切片。缺的股票会提示。"""
-    panel = pd.read_pickle(path)
+    cached = pd.read_pickle(path)
+    metadata = cached.get("metadata", {})
+    source = metadata.get("source")
+    if required_source and (metadata.get("version") != 1 or source != required_source):
+        raise ValueError(f"缓存来源为 {source or '未知'}，需要 {required_source}")
+    panel = cached.get("prices", cached)
+    if required_source == "alpaca":
+        from quant_lab.alpaca_data import ALPACA_START
+
+        if (metadata.get("feed") != "SIP" or metadata.get("adjustment") != "splits_and_dividends"
+                or panel["Close"].empty or panel["Close"].index.min() < ALPACA_START):
+            raise ValueError("缓存的 Alpaca feed、复权口径或历史区间无法验证")
     have = [t for t in tickers if t in panel["Close"].columns]
     miss = sorted(set(tickers) - set(have))
     if miss:
@@ -98,7 +133,7 @@ def _from_cache(path, tickers, start, end):
         if end is not None:
             df = df.loc[:pd.Timestamp(end)]
         out[k] = df
-    print(f"[数据源] 缓存 {path}：{len(have)}/{len(tickers)} 只")
+    print(f"[数据源] 缓存 {source or '来源未标记'}：{len(have)}/{len(tickers)} 只")
     return out
 
 
@@ -509,21 +544,33 @@ def simulate(open_px: pd.DataFrame, targets: pd.DataFrame, cost_bps: pd.DataFram
         b = starts[i + 1] if i + 1 < len(rebal) else len(idx) - 1
         if a >= len(idx) - 1 or b <= a:
             continue
-        tgt = targets.loc[d].fillna(0.0)
+        tgt = targets.loc[d].reindex(open_px.columns).fillna(0.0)
         scale = 1.0
         if vol_target and len(hist) >= 63:
             realized = np.std(hist[-63:]) * np.sqrt(252)
             scale = float(np.clip(vol_target / realized, 0.3, 1.0)) if realized > 0 else 1.0
         tgt = tgt * scale
-        trade = (tgt - current).abs()
-        tc = float((trade * cost_bps.loc[d].reindex(trade.index).fillna(15.0)).sum() / 10_000)
+        rates = cost_bps.loc[d].reindex(tgt.index).fillna(15.0).to_numpy() / 10_000
+        target_values = tgt.to_numpy()
+        previous_values = current.reindex(tgt.index).to_numpy()
+        # Fees are paid on the actual trades. Post-fee NAV is the fixed point of the cash ledger.
+        eq = 1.0
+        for _ in range(30):
+            trades = np.abs(eq * target_values - previous_values)
+            updated = 1.0 - float(trades @ rates)
+            if abs(updated - eq) < 1e-12:
+                eq = updated
+                break
+            eq = updated
+        else:
+            raise ValueError("交易成本扣除后未能求出可执行仓位")
+        if eq <= 0:
+            raise ValueError("交易成本已耗尽组合净值")
+        trade = np.abs(eq * target_values - previous_values)
         turnover[d] = float(trade.sum()) / 2
         scales[d] = scale
         seg = r.iloc[a:b].fillna(0.0)
         growth = (1 + seg).cumprod()
-        # 先从开盘净值里付手续费，再按扣费后的净值建仓（Codex 审查 P1）：
-        # 成交额随扣费后净值缩放，E' + E'·tc = 1 → E' = 1 / (1 + tc)
-        eq = 1.0 / (1.0 + tc)
         values = growth.mul(tgt * eq, axis=1)
         cash = eq * (1 - tgt.sum())
         port = values.sum(axis=1) + cash

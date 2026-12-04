@@ -1,7 +1,7 @@
 """#61 CFTC 期货持仓能否预测大盘？（统一检验标准 v2）
 信号：E-mini 标普的杠杆基金 / 资管净占比，在过去 3 年中的百分位（≤10% 极端看空，≥90% 极端看多）。
-对齐：报告周二数据、周五公布 → 下一个交易日开盘买入 SPY，持有 20 / 60 个交易日。
-对比：同期所有周五后的无条件收益（基准）。发现期 2010–2017，验证期 2018 起；跨期样本剔除；Newey-West t。
+对齐：根据 CFTC 发布日历，在发布日之后的第一个交易日开盘买入 SPY，持有 20 / 60 个交易日。
+对比：同一批可核验发布日后的无条件收益。发现期 2010–2017，验证期 2018 起；跨期样本剔除；Newey-West t。
 """
 import os
 import sys
@@ -24,14 +24,19 @@ out = ["# #61 CFTC 期货持仓 → SPY 前瞻收益", ""]
 
 for mkt in ["ES", "NQ"]:
     d = fd.cot_tff(mkt, "2006-01-01")
+    if d.empty:
+        out.append(f"- {mkt}：无 COT 数据")
+        continue
+    verified = d.dropna(subset=["可用日"]).sort_values("可用日", kind="stable")
+    out.append(f"- {mkt} 可核验发布时间 {len(verified)}/{len(d)}；只有这些记录进入百分位和回测。")
     for g in fd.COT_GROUPS:
         col = f"{g}净占比"
-        if col not in d:
+        if col not in verified:
             continue
-        pr = fd.pct_rank_trailing(d[col])
-        ev = pd.DataFrame({"pr": pr, "avail": d["可用日"]}).dropna()
+        pr = fd.pct_rank_trailing(verified[col])
+        ev = pd.DataFrame({"pr": pr, "avail": verified["可用日"]}).dropna()
         # 可用日之后第一个交易日开盘入场
-        ev["i"] = days.searchsorted(ev["avail"] + pd.Timedelta(days=1))
+        ev["i"] = days.searchsorted(ev["avail"], side="right")
         for H in (20, 60):
             ok = ev["i"] + H < len(days)
             e = ev[ok].copy()
@@ -51,7 +56,7 @@ for mkt in ["ES", "NQ"]:
                     row.append(f"{tag} n={len(sel)} 均值 {sel['ret'].mean():+.2%} vs 基准 {s['ret'].mean():+.2%} t={t:.2f}")
                 out.append(f"- {mkt} {g} {nm} 持有{H}日：" + "；".join(row))
     out.append("")
-out += ["判定：发现期和验证期同向、验证期 t ≥ 2 才算有效；只有一段显著算观察。",
+out += ["判定：发现期和验证期同向、验证期 t ≥ 2 才算有效；发布日覆盖不足时结论待检验。",
         "注意：样本是周频，重叠持有期已用 Newey-West 调整，但独立事件数少，结论偏保守。"]
 txt = "\n".join(out)
 print(txt)

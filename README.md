@@ -22,6 +22,10 @@ python examples/02_multifactor.py      # 20 只 ETF 多因子选股，样本内/
 示例 1 可以换标的和时间：`--ticker QQQ --start 2015-01-01 --end 2024-12-31 --test-start 2016-01-01`，
 也可以读本地数据：`--csv 你的文件.csv`（列：日期, Open, High, Low, Close, Volume）。
 
+`PRICE_SOURCE=alpaca` 只使用 Alpaca SIP 行情（2016-01-04 起）。离线训练前，使用同一设置运行 `python scripts/prefetch_prices.py data_cache/prices.pkl 2016-01-04`，再将 `PRICE_CACHE` 指向该文件。`PRICE_SOURCE=alpaca_spliced` 保留旧的 2016 年前 Yahoo 补齐方式。
+
+COT 回测按 CFTC 发布日期对齐，当前覆盖 2025 年第四季度的补发批次和 2026 年公告日程。扩展历史回测时，在日历补入对应的报告日与经核实的发布日期。[仓库发布日历](data/macro/cot_release_calendar.csv) · [CFTC 日历](https://www.cftc.gov/MarketReports/CommitmentsofTraders/ReleaseSchedule/index.htm) · [2025 年补发日程](https://www.cftc.gov/PressRoom/PressReleases/9147-25)
+
 ## 目录
 
 | 文件 | 作用 |
