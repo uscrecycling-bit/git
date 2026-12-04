@@ -167,3 +167,6 @@ STOCKS=
 第 58 次请求：v3.1 全部重测（含 31）
 EXAMPLES=29_allocation_fair 30_fair_stock_and_exits 31_smallmid_setups 32_long_horizon 33_long_horizon_2010 34_etf_risk_warning 35_buffett_fear 36_muse_ideas 38_cot_test 05_six_a_model 19_fundamental_factors 20_ml_v3
 STOCKS=
+第 59 次请求：PR #4/#5 之后补跑（COT 日历、Q4/SUE 回放、Alpaca 单源广度研究）
+EXAMPLES=38_cot_test 19_fundamental_factors 05_six_a_model w3data_breadth_study 20_ml_v3
+STOCKS=
