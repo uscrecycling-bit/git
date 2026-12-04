@@ -58,7 +58,7 @@ def option_bars(symbols: list[str], start, end) -> pd.DataFrame:
     out = []
     for i in range(0, len(symbols), 100):
         params = {"symbols": ",".join(symbols[i:i + 100]), "timeframe": "1Day", "limit": 10000,
-                  "start": ad._iso(start), "end": ad._iso(end)}
+                  "start": ad._iso(start), "end": ad._iso(end if end is not None else ad._default_end())}
         for page in ad._paged(DATA, params, "bars"):
             for sym, bars in (page or {}).items():
                 for b in bars:
@@ -142,7 +142,8 @@ def daily_features(chain: pd.DataFrame, bars: pd.DataFrame, spot: pd.Series) -> 
 def history(underlying: str, start=OPT_START, end=None, log=print) -> pd.DataFrame:
     """按到期月份分批：取当月到期的合约 → 只取近价行权价 → 取到期前 45 天的日线 → 汇总。"""
     end = pd.Timestamp(end or pd.Timestamp.today()).normalize()
-    raw = ad.bars([underlying], pd.Timestamp(start) - pd.Timedelta(days=10), end, adjustment="raw")
+    # 免费档不能查最近 15 分钟：统一用 alpaca_data 的默认安全截止时间
+    raw = ad.bars([underlying], pd.Timestamp(start) - pd.Timedelta(days=10), None, adjustment="raw")
     spot = raw[underlying]["Close"] if underlying in raw else pd.Series(dtype=float)
     spot.index = pd.DatetimeIndex(spot.index).tz_localize(None).normalize() if getattr(spot.index, "tz", None) else pd.DatetimeIndex(spot.index).normalize()
     if spot.empty:
@@ -157,7 +158,8 @@ def history(underlying: str, start=OPT_START, end=None, log=print) -> pd.DataFra
         if win.empty:
             continue
         ch = ch[ch["strike"].between(0.75 * win.min(), 1.25 * win.max())]
-        b = option_bars(ch["symbol"].tolist(), max(m0 - pd.Timedelta(days=46), pd.Timestamp(start)), min(m1, end))
+        b = option_bars(ch["symbol"].tolist(), max(m0 - pd.Timedelta(days=46), pd.Timestamp(start)),
+                        None if m1 >= end else m1 + pd.Timedelta(days=1))
         log(f"  {underlying} {m0:%Y-%m}：合约 {len(ch)}，日线 {len(b)}")
         if len(b):
             parts.append(b.merge(ch, on="symbol"))
