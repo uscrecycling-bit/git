@@ -9,6 +9,8 @@ on:
     paths:
       - "backtests/request.txt"
   workflow_dispatch:
+  schedule:
+    - cron: "23 12 * * 6"   # 每周六美东早上：模型自动重训 / 重测（列表见 backtests/weekly.txt）
 
 permissions:
   contents: write
@@ -35,7 +37,9 @@ jobs:
 
       - name: 读取要跑的示例
         run: |
-          ex=$(grep -E '^EXAMPLES=' backtests/request.txt | tail -1 | cut -d= -f2-)
+          src=backtests/request.txt
+          [ "${{ github.event_name }}" = "schedule" ] && src=backtests/weekly.txt
+          ex=$(grep -E '^EXAMPLES=' $src | tail -1 | cut -d= -f2-)
           echo "EXAMPLES=$ex" >> "$GITHUB_ENV"
           st=$(grep -E '^STOCKS=' backtests/request.txt | tail -1 | cut -d= -f2-)
           echo "STOCKS=$st" >> "$GITHUB_ENV"

@@ -28,3 +28,19 @@ def test_consensus_separates_validated(tmp_path, monkeypatch):
     o = sg.consensus(allsig, statuses=("观察",)).set_index("代码")
     assert v.at["SPY", "看空"] == 0 and v.at["SPY", "看多"] == 2
     assert o.at["SPY", "看多"] == 0 and o.at["SPY", "看空"] == 1
+
+
+def test_demoted_models_do_not_vote(tmp_path, monkeypatch):
+    import json
+
+    import pandas as pd
+
+    from quant_lab import signals as sg
+    d = tmp_path / "signals"
+    d.mkdir()
+    monkeypatch.setattr(sg, "DIR", d)
+    (tmp_path / "model_registry.json").write_text(json.dumps({"坏模型": {"live_status": "自动降级"}}), encoding="utf-8")
+    sig = pd.DataFrame([{"日期": "2026-12-03", "代码": "SPY", "方向": "多", "强度": 50, "止损": "", "模型": m, "状态": "观察"}
+                        for m in ("坏模型", "好模型")])
+    out = sg.drop_demoted(sig)
+    assert list(out["模型"]) == ["好模型"]

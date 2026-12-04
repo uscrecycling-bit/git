@@ -41,6 +41,7 @@ def consensus(sig: pd.DataFrame, max_age_days: int = 3, statuses=None) -> pd.Dat
     statuses：只统计这些状态的模型（ChatGPT 审查后：已验证的和观察中的要分开投票，不能混在一起）。"""
     if statuses is not None and not sig.empty:
         sig = sig[sig["状态"].isin(statuses)]
+    sig = drop_demoted(sig)
     if sig.empty:
         return pd.DataFrame(columns=["代码", "看多", "看空", "净票", "共识", "模型"])
     sig = sig.copy()
@@ -57,3 +58,18 @@ def consensus(sig: pd.DataFrame, max_age_days: int = 3, statuses=None) -> pd.Dat
         rows.append({"代码": t, "看多": up, "看空": dn, "净票": net, "共识": label,
                      "模型": "、".join(f"{m}{'↑' if d == '多' else '↓' if d == '空' else '·'}" for m, d in zip(g["模型"], g["方向"]))})
     return pd.DataFrame(rows).sort_values(["净票", "看多"], ascending=False)
+
+
+def drop_demoted(sig: pd.DataFrame) -> pd.DataFrame:
+    """模型成绩单自动降级的模型不再计票（data/model_registry.json，由 scripts/model_scorecard.py 维护）。"""
+    import json
+
+    p = DIR.parent / "model_registry.json"
+    if sig.empty or not p.exists():
+        return sig
+    try:
+        reg = json.loads(p.read_text(encoding="utf-8"))
+    except ValueError:
+        return sig
+    bad = {m for m, v in reg.items() if v.get("live_status") == "自动降级"}
+    return sig[~sig["模型"].isin(bad)] if bad else sig
