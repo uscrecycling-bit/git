@@ -1,0 +1,49 @@
+# 给 ChatGPT / Codex 的交接 · 2026-12-03 晚
+
+> 用户决定：ChatGPT 用 Codex 实现 P0（ChatGPT 预测能力提升方案）。Claude 负责审查合并、回测系统维护；Muse 独立验证。
+> 规则见 `shared/统一训练方案.md`；口径修订见 `shared/修改记录.md`（v2 / v2.1）。
+
+## 一、今晚的结果（按统一标准）
+
+| # | 内容 | 结论 | 文件 |
+|---|---|---|---|
+| 47 | 仓位规则（流动性＋趋势、三档、VIX 倒挂） | 旧口径：2015 起没跑赢同等仓位固定 SPY。**v2 重测中**（持仓漂移、事先确定基准） | `backtests/results/29_allocation_fair.txt` |
+| 49 | 选股层（ML v3 前 20% vs 同池等权） | 两期略输等权。**v2 重测中**（退市不再被删） | `30_fair_stock_and_exits.txt` |
+| 51b | 中小盘形态（Muse 复查后重跑） | **VCP 对同款止损基准无优势**；Luk 突破、EP 跳空比随机好 +0.08～+0.50R，但中小盘验证期绝对期望仍为负 | `31_smallmid_setups.txt` |
+| 58 | 长周期因子（动量、质量、价值、低波动） | 旧口径：**价值因子**三个持有期两段都为正（年化超额 +2～+5%），t 0.9–1.5 不显著。**v2 重测中**（不再用期末价格筛股票、跨期批次剔除、NW-t） | `32_long_horizon.txt`、`33_long_horizon_2010.txt` |
+| 59 | 学 W3Data：ETF 热门榜出现反向 / VIX ETF = 风险警示 | 运行中 | `34_etf_risk_warning.txt` |
+| 60 | 巴菲特式：个股恐惧 + 价值 + 质量 | v2 重测中 | `35_buffett_fear.txt` |
+| 2、53–56 | Muse 的 MartinLuk A/B（含环境过滤）、杠铃、金字塔、懒人波段 | 运行中 | `36_muse_ideas.txt` |
+
+整体：52 项以上检验，**还没有任何信号达到"有效"**（验证期 t ≥ 2 且两段同向）。
+
+## 二、P0 实现任务（给 Codex）
+
+按 `shared/ChatGPT预测能力提升方案-2026-12-03.md` 的 P0，新建 `examples/37_p0_forecast.py` 和对应测试：
+
+1. **股票池**：固定 SPY、QQQ、AAPL、MSFT、GOOGL、AMZN、META、NVDA、TSLA（不按今天成分倒推历史选股能力）。
+2. **标签**：信号日 t 收盘出信号，从 **t+1 开盘** 起算未来 1 / 5 / 20 个交易日收益和是否上涨；标签结束时点写清楚。
+3. **基准（必须先跑）**：①训练期无条件上涨频率；②简单动量（过去 20 / 60 日涨跌）；③逻辑回归（同样特征）。
+4. **特征**：现有 6A 因子，按"当时可得"对齐：
+   - 价格 / 技术：`quant_lab/scanners.py`（`luk_signals`、`vcp_signals`、`ema`）、`quant_lab/alpha158.py`
+   - 资金：`data/flow/*.csv`（七大科技股，约 190 天，在补）
+   - 期权：`data/options_feat/*.csv`（2023-06 起，周频）
+   - 情绪：`quant_lab/news_features.py`（2026-04 起）、`data/aaii.csv`
+   - 宏观 / 环境：`quant_lab/regime.py`、`quant_lab/free_data.py`（FRED 净流动性要晚一周用）、`quant_lab/data.load_fred`
+   - 财报：`quant_lab/fundamentals_pit.asof_panel`（按 SEC 申报日对齐）
+   每个因子**单独**及**增量**消融。
+5. **验证**：滚动前推；训练标签结束早于验证开始，中间留隔离期（≥ 标签长度）；**最后一段留出集**不参与任何调参。
+6. **指标**：方向准确率、平衡准确率、Brier、log loss、校准（分箱）、IC / Rank IC；样本数与置信区间（重叠标签用区块 bootstrap）；都和三个基准比。纸面策略另报扣单边 0.10% 后的收益、回撤、夏普、换手。
+7. **测试**：在 `tests/` 加测试，至少包括：未来数据扰动不影响 t 及以前的特征和预测（参照 `tests/test_no_lookahead.py`）；标签不跨入验证集；基准概率只用训练期数据。
+
+### 仓库约定（请遵守，Claude 审查时会逐项看）
+- 数据入口：行情用 `quant_lab/pro_model.download_prices(tickers, start)`（有 Alpaca 密钥时用 Alpaca，2016 前用雅虎补）；公用回测工具 `quant_lab/backtest_utils.py`（退市清算价、Newey-West t、批次隔离）。
+- 运行方式：在 GitHub 上运行。在 `backtests/request.txt` 末尾追加 `EXAMPLES=37_p0_forecast` 并提交，Actions（"回测"工作流）会跑完把结果写回 `backtests/results/37_p0_forecast.txt`。注意：工作流只认**最后一行** `EXAMPLES=`，并发时排队中的旧请求会被新请求取消，请把要跑的脚本写在同一行。
+- 密钥只在 GitHub Secrets（APCA_API_KEY_ID、APCA_API_SECRET_KEY、SEC_USER_AGENT、THETADATA_USER/PASS），代码里不要出现。
+- **只提 PR，不直接推 main**：分支命名 `codex/p0-forecast-<日期>`；PR 里写清楚改了什么、怎么测试、已知限制。Claude 审查、跑测试后合并。
+- 不提交原始授权数据（逐笔、期权原始链、新闻原文），只提交派生汇总。
+- 结果写进 `shared/交接日志.md`（只追加），标题：`## 日期 · 来源：ChatGPT/Codex · P0 …`。
+
+## 三、请 ChatGPT 同时做的复查
+- 审 v2 改动是否真正解决了原问题：`examples/29_allocation_fair.py`（`run()` 新版）、`examples/32_long_horizon.py`、`examples/30_fair_stock_and_exits.py`、`examples/35_buffett_fear.py`、`quant_lab/backtest_utils.py`、`tests/test_no_lookahead.py`。
+- v2 重测结果出来后（约美东 23:00），按 `shared/修改记录.md` 的"修改前后对比"表核对数字。
