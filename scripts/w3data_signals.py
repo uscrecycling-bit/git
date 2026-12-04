@@ -17,7 +17,7 @@ import pandas as pd
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "examples"))
-from quant_lab import indicators, reversal  # noqa: E402
+from quant_lab import indicators, resonance, reversal  # noqa: E402
 from quant_lab import pro_model as pm  # noqa: E402
 from quant_lab import signals as sg  # noqa: E402
 
@@ -90,6 +90,24 @@ def main():
     elif "恐惧价值质量" in prev:
         res["恐惧价值质量"] = prev["恐惧价值质量"]
 
+    # 4 多信号共振（quant_lab/resonance.py，#39 回测中）
+    try:
+        from quant_lab import free_data as fd
+        from quant_lab.data import load_fred
+
+        ms = (pd.Timestamp.today() - pd.Timedelta(days=1300)).strftime("%Y-%m-%d")
+        spy_l = pm.download_prices(["SPY"], ms)["Close"]["SPY"].dropna()
+        spy_l = spy_l.loc[spy_l.index < cut]
+        cot = fd.cot_tff("ES", (pd.Timestamp.today() - pd.Timedelta(days=1500)).strftime("%Y-%m-%d"))
+        rs = resonance.signals(spy_l, load_fred("VIXCLS", ms), load_fred("VXVCLS", ms), cot,
+                               fd.liquidity(ms)["净流动性"], fd.credit_rates(ms)["高收益债利差"])
+        row = rs.iloc[-1]
+        res["共振"] = {"看多": None if pd.isna(row["看多共振"]) else int(row["看多共振"]),
+                     "风险": None if pd.isna(row["风险共振"]) else int(row["风险共振"]),
+                     "明细": {k: (None if pd.isna(v) else int(v)) for k, v in row.items() if k[0] in "BR"}}
+    except Exception as ex:  # noqa: BLE001
+        res["共振"] = {"说明": f"计算失败：{str(ex)[:80]}"}
+
     (OUT / "latest.json").write_text(json.dumps(res, ensure_ascii=False, indent=1), encoding="utf-8")
 
     # 统一信号（观察）
@@ -100,6 +118,10 @@ def main():
     fv = res.get("恐惧价值质量", {}).get("名单", [])
     sg.write("W3恐惧价值质量", [{"代码": t, "方向": "多", "强度": 55, "止损": "", "状态": "观察"} for t in fv], day)
 
+    rz = res.get("共振", {})
+    if rz.get("看多") is not None:
+        d = "多" if rz["看多"] >= 4 and (rz["风险"] or 0) <= 1 else "空" if (rz["风险"] or 0) >= 3 else "中性"
+        sg.write("共振", [{"代码": "SPY", "方向": d, "强度": int(rz["看多"] * 100 / 6), "止损": "", "状态": "观察"}], day)
     L = [f"# W3Data 三项信号（{res['日期']} 收盘）", "", "**状态：观察**——三项都在回测中（#59、#60、广度研究），不进入已验证计分。", "",
          "## 1 市场广度（McClellan 19/39，标普当前成分）"]
     L += [f"- 振荡器 {b['振荡器']:+.4f}（5 天前 {b['5日前']:+.4f}），当日涨跌比 {b['当日涨跌比']:+.2f}，覆盖 {b['覆盖率']:.0%} → **{b['判断']}**"] if b else ["- 数据不足"]
@@ -109,6 +131,10 @@ def main():
           f"- **{'⚠️ 预警' if e['预警'] else '无预警'}**", "",
           f"## 3 恐惧 + 价值 + 质量（{res.get('恐惧价值质量', {}).get('计算日', '未计算')}）",
           f"- 名单（{len(fv)} 只）：{'、'.join(fv) or '无'}", "",
+          "## 4 多信号共振（6 看多 + 4 风险，阶段底部/顶部）",
+          (f"- 看多 **{rz['看多']}/6**、风险 **{rz['风险']}/4**；亮灯：" + "、".join(k for k, v in rz["明细"].items() if v == 1)
+           if rz.get("看多") is not None else f"- {rz.get('说明', '数据不足')}"),
+          "- 读法：看多 ≥4 且风险 ≤1 偏多；风险 ≥3 偏防守（#39 回测中，未验证）", "",
           "这些信号同时写进 6A 多空清单（PA / SA / FA 维度，标“观察”）和 data/signals/。不构成投资建议。"]
     (ROOT / "shared" / "W3Data信号.md").write_text("\n".join(L) + "\n", encoding="utf-8")
     print("\n".join(L))

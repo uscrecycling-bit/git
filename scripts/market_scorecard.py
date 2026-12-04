@@ -5,6 +5,8 @@
 """
 from __future__ import annotations
 
+import json
+
 import sys
 from pathlib import Path
 
@@ -119,6 +121,13 @@ def main():
          f"52 周高点 **{hi.iloc[-1]:.1f}**", "",
          "| 类别 | 指标 | 现在 | 判断 | 说明 |", "|---|---|---|:-:|---|"]
     L += [f"| {a} | {b} | {c_} | {d} | {e} |" for a, b, c_, d, e in rows]
+    try:  # 共振（观察，不计入上面的 ✅/⚠️ 计数）
+        rz = json.loads((ROOT / "data" / "w3data" / "latest.json").read_text(encoding="utf-8")).get("共振", {})
+        if rz.get("看多") is not None:
+            L += ["", f"**多信号共振（观察，未计分）**：看多 {rz['看多']}/6、风险 {rz['风险']}/4 —— "
+                  + "、".join(k for k, v in rz["明细"].items() if v == 1)]
+    except Exception:  # noqa: BLE001
+        pass
     L += ["", "✅ 支持底部/上涨 · ⚠️ 偏顶部/风险 · ➖ 中性。检验过可靠的只有恐慌退潮（见底）；顶部类信号历史上预测力弱，主要用来控制风险。",
           "AAII 每周四更新 data/aaii.csv。不构成投资建议。"]
     text = "\n".join(L) + "\n"
