@@ -158,3 +158,6 @@ STOCKS=
 第 55 次请求：v2 回测口径（ChatGPT 审查）重测受影响结论 + 原排队的新检验
 EXAMPLES=29_allocation_fair 32_long_horizon 33_long_horizon_2010 35_buffett_fear 34_etf_risk_warning 36_muse_ideas 30_fair_stock_and_exits
 STOCKS=
+第 56 次请求：v2 重测（同上，仍在排队，合并进来避免被取消）+ #61 CFTC 期货持仓检验
+EXAMPLES=29_allocation_fair 32_long_horizon 33_long_horizon_2010 35_buffett_fear 34_etf_risk_warning 36_muse_ideas 30_fair_stock_and_exits 38_cot_test
+STOCKS=

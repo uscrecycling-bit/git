@@ -129,3 +129,58 @@ def aaii() -> pd.DataFrame:
     keep = {c: c for c in d.columns if str(c).strip() in ("Bullish", "Neutral", "Bearish")}
     d = d[list(keep)].apply(pd.to_numeric, errors="coerce").dropna()
     return (d * 100 if d.max().max() <= 1 else d).sort_index()
+
+
+# ---------------- CFTC：期货持仓（COT，Traders in Financial Futures） ----------------
+CFTC_TFF = "https://publicreporting.cftc.gov/resource/gpe5-46if.json"  # 金融期货，只含期货
+COT_CODES = {"ES": "13874A", "NQ": "209742"}  # E-mini 标普 500、E-mini 纳指 100
+COT_GROUPS = {"交易商": "dealer", "资管": "asset_mgr", "杠杆基金": "lev_money"}
+
+
+def _cot_col(cols, prefix, side):
+    """在 CFTC 字段里找某类交易者的多/空持仓列（字段名偶有 _all 后缀）。"""
+    for c in cols:
+        if c.startswith(prefix) and f"positions_{side}" in c and "spread" not in c and "change" not in c and "pct" not in c:
+            return c
+    return None
+
+
+def cot_parse(rows: list[dict]) -> pd.DataFrame:
+    """把 CFTC JSON 记录转成周表：各类交易者净持仓、占未平仓比例，以及“可用日”。
+    报告是周二的数据、周五下午公布，所以可用日 = 报告日 + 3 天，回测必须用可用日对齐。"""
+    d = pd.DataFrame(rows)
+    if d.empty:
+        return d
+    d["日期"] = pd.to_datetime(d["report_date_as_yyyy_mm_dd"]).dt.normalize()
+    oi_col = "open_interest_all" if "open_interest_all" in d else [c for c in d if c.startswith("open_interest")][0]
+    out = pd.DataFrame({"日期": d["日期"], "未平仓": pd.to_numeric(d[oi_col], errors="coerce")})
+    for name, pre in COT_GROUPS.items():
+        lo, sh = _cot_col(d.columns, pre, "long"), _cot_col(d.columns, pre, "short")
+        if lo and sh:
+            net = pd.to_numeric(d[lo], errors="coerce") - pd.to_numeric(d[sh], errors="coerce")
+            out[f"{name}净持仓"] = net
+            out[f"{name}净占比"] = net / out["未平仓"]
+    out = out.groupby("日期").last().sort_index()
+    out["可用日"] = out.index + pd.Timedelta(days=3)
+    return out
+
+
+def cot_tff(market: str = "ES", start: str = "2006-01-01") -> pd.DataFrame:
+    code = COT_CODES.get(market, market)
+    rows, off = [], 0
+    while True:
+        q = {"cftc_contract_market_code": code, "$where": f"report_date_as_yyyy_mm_dd >= '{start}T00:00:00'",
+             "$order": "report_date_as_yyyy_mm_dd", "$limit": 5000, "$offset": off}
+        r = requests.get(CFTC_TFF, params=q, headers=UA, timeout=60)
+        r.raise_for_status()
+        batch = r.json()
+        rows += batch
+        if len(batch) < 5000:
+            break
+        off += 5000
+    return cot_parse(rows)
+
+
+def pct_rank_trailing(s: pd.Series, window: int = 156) -> pd.Series:
+    """滚动百分位（只用过去 window 周，含当周），避免用全样本。"""
+    return s.rolling(window, min_periods=52).apply(lambda x: (x[:-1] < x[-1]).mean() if len(x) > 1 else np.nan, raw=True)
