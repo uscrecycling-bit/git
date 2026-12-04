@@ -1,0 +1,79 @@
+{
+ "GammaSqueeze": {
+  "live_status": "样本不足",
+  "n20": 0,
+  "mean20": null,
+  "t20": null,
+  "updated": "2026-12-04"
+ },
+ "MartinLuk": {
+  "live_status": "样本不足",
+  "n20": 0,
+  "mean20": null,
+  "t20": null,
+  "updated": "2026-12-04"
+ },
+ "Muse": {
+  "live_status": "样本不足",
+  "n20": 0,
+  "mean20": null,
+  "t20": null,
+  "updated": "2026-12-04"
+ },
+ "W3ETF预警": {
+  "live_status": "样本不足",
+  "n20": 0,
+  "mean20": null,
+  "t20": null,
+  "updated": "2026-12-04"
+ },
+ "W3广度": {
+  "live_status": "样本不足",
+  "n20": 0,
+  "mean20": null,
+  "t20": null,
+  "updated": "2026-12-04"
+ },
+ "W3恐惧价值质量": {
+  "live_status": "样本不足",
+  "n20": 0,
+  "mean20": null,
+  "t20": null,
+  "updated": "2026-12-04"
+ },
+ "共振": {
+  "live_status": "样本不足",
+  "n20": 0,
+  "mean20": null,
+  "t20": null,
+  "updated": "2026-12-04"
+ },
+ "大盘评分卡": {
+  "live_status": "样本不足",
+  "n20": 0,
+  "mean20": null,
+  "t20": null,
+  "updated": "2026-12-04"
+ },
+ "大盘预测": {
+  "live_status": "样本不足",
+  "n20": 0,
+  "mean20": null,
+  "t20": null,
+  "updated": "2026-12-04"
+ },
+ "异常期权": {
+  "live_status": "样本不足",
+  "n20": 0,
+  "mean20": null,
+  "t20": null,
+  "updated": "2026-12-04"
+ },
+ "总仓位": {
+  "live_status": "样本不足",
+  "n20": 0,
+  "mean20": null,
+  "t20": null,
+  "updated": "2026-12-04"
+ }
+}
