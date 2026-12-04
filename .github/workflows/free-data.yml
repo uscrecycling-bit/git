@@ -29,8 +29,6 @@ jobs:
           APCA_API_KEY_ID: ${{ secrets.APCA_API_KEY_ID }}
           APCA_API_SECRET_KEY: ${{ secrets.APCA_API_SECRET_KEY }}
         run: python scripts/market_scorecard.py || echo "大盘评分卡出错"
-      - name: 期权数据积累（核心池衍生量，只攒不判）
-        run: python scripts/options_daily.py || echo "期权采集出错"
       - name: 模型共识（统一信号投票）
         run: python scripts/consensus.py || echo "共识出错"
       - name: 聪明钱（SEC 13F + 内部人 Form 4）
@@ -41,7 +39,7 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898341+github-actions[bot]@users.noreply.github.com"
-          git add shared/模型共识.md data/signals data/options_daily shared/期权采集日志.md shared/大盘评分.md shared/宏观环境.md shared/聪明钱.md data/macro data/darkpool data/allocation_log.csv 2>/dev/null || true
+          git add shared/模型共识.md data/signals shared/大盘评分.md shared/宏观环境.md shared/聪明钱.md data/macro data/darkpool data/allocation_log.csv 2>/dev/null || true
           git diff --cached --quiet && exit 0
           git commit -m "宏观环境 $(date -u +%Y-%m-%d)"
           for i in 1 2 3; do git pull --rebase -X theirs && git push && break || git rebase --abort; sleep 5; done
