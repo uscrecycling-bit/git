@@ -149,3 +149,6 @@ STOCKS=
 第 52 次请求：学习 W3Data 公开思路——ETF 热门榜风险警示、巴菲特式「恐惧 + 价值 + 质量」
 EXAMPLES=34_etf_risk_warning 35_buffett_fear
 STOCKS=
+第 53 次请求：合并排队（上一批被并发取消）——2010 起长周期因子 + 两个 W3Data 思路检验
+EXAMPLES=33_long_horizon_2010 34_etf_risk_warning 35_buffett_fear
+STOCKS=
