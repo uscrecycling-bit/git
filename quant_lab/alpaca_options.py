@@ -51,7 +51,9 @@ def contracts(underlying: str, exp_gte, exp_lte) -> pd.DataFrame:
     d = d.rename(columns={"strike_price": "strike", "expiration_date": "expiration"})
     d["strike"] = d["strike"].astype(float)
     d["expiration"] = pd.to_datetime(d["expiration"])
-    return d[["symbol", "type", "strike", "expiration"]].drop_duplicates("symbol")
+    d["oi"] = pd.to_numeric(d.get("open_interest"), errors="coerce")
+    d["oi_date"] = d.get("open_interest_date")
+    return d[["symbol", "type", "strike", "expiration", "oi", "oi_date"]].drop_duplicates("symbol")
 
 
 def option_bars(symbols: list[str], start, end) -> pd.DataFrame:
@@ -168,3 +170,45 @@ def history(underlying: str, start=OPT_START, end=None, log=print) -> pd.DataFra
     allb = pd.concat(parts, ignore_index=True)
     chain = allb[["symbol", "type", "strike", "expiration"]].drop_duplicates("symbol")
     return daily_features(chain, allb[["symbol", "date", "close", "volume", "vwap"]], spot)
+
+
+def flag_unusual(day_bars: pd.DataFrame, chain: pd.DataFrame, spot: float, min_vol: int = 1000,
+                 min_ratio: float = 3.0, min_notional: float = 500_000) -> pd.DataFrame:
+    """异常期权：当天成交量 ≥ min_vol、≥ min_ratio 倍前一日未平仓量（新开仓的迹象）、成交金额 ≥ min_notional。
+    日线看不出买方还是卖方，方向只按合约类型和虚实值描述。"""
+    b = day_bars.merge(chain, on="symbol", how="inner")
+    if b.empty:
+        return b
+    b["金额"] = b["volume"] * b["vwap"].fillna(b["close"]) * 100
+    b["量/仓"] = b["volume"] / b["oi"].where(b["oi"] > 0)
+    b["虚实"] = (b["strike"] / spot - 1).where(b["type"] == "call", 1 - b["strike"] / spot)
+    b["到期天数"] = (b["expiration"] - b["date"]).dt.days
+    hit = b[(b["volume"] >= min_vol) & ((b["量/仓"] >= min_ratio) | b["oi"].fillna(0).eq(0)) & (b["金额"] >= min_notional)]
+    return hit.sort_values("金额", ascending=False)
+
+
+def unusual(underlying: str, max_days: int = 60):
+    """最近一个交易日的异常期权 + 未平仓汇总（用于积累 OI 历史）。"""
+    raw = ad.bars([underlying], pd.Timestamp.today() - pd.Timedelta(days=10), None, adjustment="raw")
+    if underlying not in raw or raw[underlying].empty:
+        return None, None
+    sp = raw[underlying]["Close"]
+    last_day = pd.Timestamp(sp.index[-1]).tz_localize(None).normalize() if sp.index.tz is not None else pd.Timestamp(sp.index[-1]).normalize()
+    spot = float(sp.iloc[-1])
+    ch = contracts(underlying, last_day, last_day + pd.Timedelta(days=max_days))
+    if ch.empty:
+        return None, None
+    oi = {"日期": last_day, "代码": underlying, "现价": spot,
+          "看涨未平仓": float(ch.loc[ch["type"] == "call", "oi"].sum()), "看跌未平仓": float(ch.loc[ch["type"] == "put", "oi"].sum())}
+    oi["PC未平仓"] = oi["看跌未平仓"] / oi["看涨未平仓"] if oi["看涨未平仓"] > 0 else np.nan
+    near = ch[ch["strike"].between(0.7 * spot, 1.3 * spot)]
+    bars = option_bars(near["symbol"].tolist(), last_day, None)
+    if bars.empty:
+        return pd.DataFrame(), oi
+    bars = bars[bars["date"] == bars["date"].max()]
+    oi["看涨成交"] = float(bars.merge(near, on="symbol").query("type == 'call'")["volume"].sum())
+    oi["看跌成交"] = float(bars.merge(near, on="symbol").query("type == 'put'")["volume"].sum())
+    hit = flag_unusual(bars, near, spot)
+    if len(hit):
+        hit.insert(0, "代码", underlying)
+    return hit, oi

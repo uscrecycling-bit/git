@@ -31,3 +31,21 @@ def test_daily_features_pc_iv_skew():
     assert r["看涨成交"] == 1200 and r["看跌成交"] == 800  # 远虚值 FAR 不计入
     assert abs(r["ATM_IV"] - 0.5) < 1e-3
     assert abs(r["偏度"] - 0.15) < 1e-3
+
+
+def test_flag_unusual_volume_vs_oi():
+    day = pd.Timestamp("2025-01-02")
+    exp = day + pd.Timedelta(days=10)
+    chain = pd.DataFrame([
+        {"symbol": "A", "type": "call", "strike": 110.0, "expiration": exp, "oi": 200},     # 新开仓：量 5000 ≫ 仓 200
+        {"symbol": "B", "type": "call", "strike": 100.0, "expiration": exp, "oi": 50000},   # 量大但仓更大：不算异常
+        {"symbol": "C", "type": "put", "strike": 90.0, "expiration": exp, "oi": 100},       # 金额太小
+    ])
+    bars = pd.DataFrame([
+        {"symbol": "A", "date": day, "close": 2.0, "volume": 5000, "vwap": 2.0},
+        {"symbol": "B", "date": day, "close": 5.0, "volume": 8000, "vwap": 5.0},
+        {"symbol": "C", "date": day, "close": 0.05, "volume": 3000, "vwap": 0.05},
+    ])
+    hit = ao.flag_unusual(bars, chain, 100.0)
+    assert list(hit["symbol"]) == ["A"]
+    assert abs(hit["虚实"].iloc[0] - 0.10) < 1e-9 and hit["金额"].iloc[0] == 1_000_000
