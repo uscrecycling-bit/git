@@ -52,3 +52,8 @@ Muse 的详细分工见 `shared/给Muse的说明.md`；ChatGPT 的见 `shared/�
 5. 需要在 GitHub 上跑：PR 合并后由 Claude 写 `backtests/request.txt`（所有脚本写在**同一行** `EXAMPLES=`，分开提交会被并发取消）。
 6. 不提交密钥、原始授权数据（逐笔、原始期权链、新闻全文）；只提交派生汇总。
 7. PR 说明里写：改了什么、测试结果、已知局限；并在 `shared/交接日志.md` 顶部追加一条。
+8. **在 Codex 云端训练**：Codex 环境的 agent 阶段默认没网、也读不到 Secrets，所以数据在 setup 阶段预取。
+   - Environments → Setup script 填：`bash scripts/codex_setup.sh`（装依赖 + 预取价格和历史成分股到 `data_cache/`）
+   - Environment variables 填：`PRICE_CACHE=data_cache/prices.pkl`、`MEMBERS_CACHE=data_cache/members.pkl`
+   - Secrets（用户自己填，可选）：`APCA_API_KEY_ID`、`APCA_API_SECRET_KEY`；不填则用雅虎数据
+   - 之后 `download_prices` 和 `load_members` 自动读缓存，离线也能训练；缓存不提交
