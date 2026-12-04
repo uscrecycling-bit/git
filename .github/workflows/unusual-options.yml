@@ -1,0 +1,36 @@
+# 异常期权扫描（Alpaca 免费档）：每个交易日收盘后
+name: 异常期权
+
+on:
+  schedule:
+    - cron: "43 21 * * 1-5"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -q pandas numpy requests
+      - name: 扫描
+        env:
+          APCA_API_KEY_ID: ${{ secrets.APCA_API_KEY_ID }}
+          APCA_API_SECRET_KEY: ${{ secrets.APCA_API_SECRET_KEY }}
+          PYTHONUNBUFFERED: "1"
+        run: python scripts/unusual_options.py
+      - name: 提交
+        if: always()
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898341+github-actions[bot]@users.noreply.github.com"
+          git add shared/异常期权.md data/options_unusual data/options_oi data/signals 2>/dev/null || true
+          git diff --cached --quiet && exit 0
+          git commit -m "异常期权 $(date -u +%Y-%m-%d)"
+          for i in 1 2 3 4 5; do git pull --rebase -X theirs && git push && break; git rebase --abort 2>/dev/null; sleep $((i*5)); done
