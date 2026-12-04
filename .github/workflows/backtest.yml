@@ -9,8 +9,9 @@ on:
     paths:
       - "backtests/request.txt"
   workflow_dispatch:
-  schedule:
-    - cron: "23 12 * * 6"   # 每周六美东早上：模型自动重训 / 重测（列表见 backtests/weekly.txt）
+  # 每周自动重训已暂停（用户 2026-12-04：“暂停训练”）。恢复时取消下面两行注释。
+  # schedule:
+  #   - cron: "23 12 * * 6"
 
 permissions:
   contents: write
