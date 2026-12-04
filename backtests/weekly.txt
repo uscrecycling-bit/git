@@ -1,3 +1,3 @@
 # 每周六自动重训 / 重测的模型（模型“自己训练”）：用最新一周数据重新训练，前推验证，结果自动提交。
 # 改这一行即可调整列表。
-EXAMPLES=20_ml_v3 37_p0_forecast 39_resonance_test 43_breadth_market 32_long_horizon 35_buffett_fear
+EXAMPLES=39_resonance_test 43_breadth_market 32_long_horizon 35_buffett_fear

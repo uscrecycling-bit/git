@@ -41,11 +41,19 @@ jobs:
             python scripts/scanners.py gamma || echo "Gamma 扫描出错"
             python scripts/options_daily.py || echo "期权采集出错"
           fi
+      - name: 刷新 6A V2 盘中资金
+        if: ${{ hashFiles('docs/sixa.json') != '' }}
+        env:
+          APCA_API_KEY_ID: ${{ secrets.APCA_API_KEY_ID }}
+          APCA_API_SECRET_KEY: ${{ secrets.APCA_API_SECRET_KEY }}
+          APCA_REALTIME: ${{ vars.APCA_REALTIME }}
+        run: python scripts/sixa_v2.py --intraday
       - name: 提交
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898341+github-actions[bot]@users.noreply.github.com"
           git add shared/盘中.md shared/盘中状态.json
+          [ ! -f docs/sixa.json ] || git add docs/sixa.json
           git add shared/扫描*.md reports/scanner data/signals data/options_daily shared/期权采集日志.md 2>/dev/null || true
           git diff --cached --quiet && exit 0
           git commit -m "盘中监测 $(date -u +%H:%M)"

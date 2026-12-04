@@ -28,12 +28,15 @@ def sig(lst, side, dim, text, verified=False):
     lst.append({"方向": side, "维度": dim, "信号": text, "状态": "已验证" if verified else "观察"})
 
 
-def ta_block(tk, S):
+def ta_block(tk, S, history=None):
     from tech_report import indicators, load
 
-    d = indicators(load(tk, start=(pd.Timestamp.today() - pd.Timedelta(days=900)).strftime("%Y-%m-%d")))
+    if history is None:
+        history = load(tk, start=(pd.Timestamp.today() - pd.Timedelta(days=900)).strftime("%Y-%m-%d"))
+    d = indicators(history)
     r, c = d.iloc[-1], d["Close"]
-    info = {"收盘": float(r["Close"]), "ATR%": float(r["ATR14"] / r["Close"])}
+    info = {"收盘": float(r["Close"]), "ATR%": float(r["ATR14"] / r["Close"]),
+            **{name: float(r[name]) for name in ("SMA20", "SMA50", "SMA200", "RSI14", "MACD_hist")}}
     if r["Close"] > r["SMA50"] and r["Close"] > r["SMA200"]:
         sig(S, "多", "TA", f"站上 50 日线（{r['SMA50']:.2f}）和 200 日线（{r['SMA200']:.2f}），趋势向上")
     elif r["Close"] < r["SMA50"] and r["Close"] < r["SMA200"]:
@@ -119,19 +122,23 @@ def levels_block(tk, d, S):
     return out
 
 
-def ma_block(tk, S, card):
+def ma_block(tk, S, card, cutoff=None):
     p = ROOT / "data" / "flow" / f"{tk}.csv"
     info = {}
     if p.exists():
-        f = pd.read_csv(p, index_col=0, parse_dates=True).sort_index().iloc[-15:]
+        f = pd.read_csv(p, index_col=0, parse_dates=True).sort_index()
+        if cutoff is not None:
+            f = f.loc[:pd.Timestamp(cutoff)]
+        f = f.iloc[-15:]
         if len(f) >= 5:
             net, tot = f["大单净买"].sum(), f["成交额"].sum()
             px = f["收盘"]
+            info["逐笔汇总日期"] = f.index[-1].date()
             info["15日大单净买(百万)"] = net / 1e6
             info["大宗均价"] = float((f["大宗均价"] * f["场外大宗"]).sum() / f["场外大宗"].sum()) if f["场外大宗"].sum() else np.nan
-            if net / tot > 0.002:
+            if tot > 0 and net / tot > 0.002:
                 sig(S, "多", "MA", f"近 {len(f)} 日大单净买入 {net/1e6:+.0f} 百万美元")
-            elif net / tot < -0.002:
+            elif tot > 0 and net / tot < -0.002:
                 sig(S, "空", "MA", f"近 {len(f)} 日大单净卖出 {net/1e6:+.0f} 百万美元")
             if px.iloc[-1] > px.iloc[0] * 1.03 and net < 0:
                 sig(S, "空", "MA", "价涨大单卖（背离）")
@@ -140,7 +147,7 @@ def ma_block(tk, S, card):
     else:
         info["说明"] = "逐笔主力资金还在回补，暂缺"
     blk = ROOT / "shared" / "大宗日报.md"
-    if blk.exists():
+    if blk.exists() and cutoff is None:
         import re
 
         m = re.search(rf"^\| {tk} \| (\d+) \| (\d+) \| [\d.]+% \| (\d+)% \| [\d.]+ \| [\d.]+ \| (\d+) / (\d+) \|$", blk.read_text(encoding="utf-8"), re.M)
@@ -167,13 +174,13 @@ def w3data():
         return {}
 
 
-def sa_block(tk, S, card):
+def sa_block(tk, S, card, cutoff=None, w3=None, news=None):
     info = {}
-    w3 = w3data()
+    w3 = w3data() if w3 is None else w3
     fgs = w3.get("恐惧分", {})
     if tk in fgs:
         info["W3恐惧分"] = fgs[tk]
-    if tk in w3.get("价值前20", {}).get("名单", []):
+    if cutoff is None and tk in w3.get("价值前20", {}).get("名单", []):
         sig(S, "多", "FA", "价值因子：盈利收益率在标普前 20%（已验证有效：两期同向、验证期 t 2.0–3.8，持有 6–12 个月）")
     if card:
         fg = card.get("fg")
@@ -192,7 +199,7 @@ def sa_block(tk, S, card):
         if card.get("dp_dir") in ("偏多", "偏空"):
             sig(S, "多" if card["dp_dir"] == "偏多" else "空", "SA", f"FINRA 场外卖空代理{card['dp_dir']}（之前测过效果弱）")
     hp = ROOT / "reports" / "popular"
-    files = sorted(hp.glob("20*.csv"))
+    files = sorted(p for p in hp.glob("20*.csv") if cutoff is None or p.stem <= str(cutoff))
     if files:
         h = pd.read_csv(files[-1])
         col = next((c for c in h.columns if c.lower() in ("ticker", "代码", "symbol")), None)
@@ -203,9 +210,9 @@ def sa_block(tk, S, card):
     try:
         from quant_lab import news_features as nf
 
-        P = nf.panels(nf.load(), pd.DatetimeIndex([pd.Timestamp.today().normalize()]), [tk])
+        P = nf.panels(nf.load(), pd.DatetimeIndex([pd.Timestamp.today().normalize()]), [tk]) if news is None else news
         if P:
-            s5 = P["新闻情绪5"].iloc[-1][tk]
+            s5 = P["新闻情绪5"].iloc[-1].get(tk)
             if pd.notna(s5):
                 info["新闻情绪5日"] = float(s5)
                 if s5 > 0.3:
@@ -216,7 +223,14 @@ def sa_block(tk, S, card):
         pass
     op = ROOT / "data" / "options_feat" / f"{tk}.csv"
     if op.exists():
-        o = pd.read_csv(op).sort_values("date").iloc[-1]
+        options = pd.read_csv(op).sort_values("date")
+        if cutoff is not None:
+            options = options.loc[options["date"].le(str(cutoff))]
+    else:
+        options = []
+    if len(options):
+        o = options.iloc[-1]
+        info["期权读数日期"] = o["date"]
         if pd.notna(o.get("IV价差")):
             info["IV价差"] = float(o["IV价差"])
             if o["IV价差"] > 0.02:
@@ -228,13 +242,17 @@ def sa_block(tk, S, card):
     return info
 
 
-def fa_block(tk, S, card):
+def fa_block(tk, S, card, cutoff=None, archive=None):
     info = {}
     p = ROOT / "backtests" / "results" / "fundamental_z.csv.gz"
-    if p.exists():
-        z = pd.read_csv(p, index_col=[0, 1], parse_dates=[0])
+    if archive is not None or p.exists():
+        z = archive if archive is not None else pd.read_csv(p, index_col=[0, 1], parse_dates=[0])
         try:
-            last = z.xs(tk, level=1).dropna(how="all").iloc[-1]
+            stock = z.xs(tk, level=1).sort_index().dropna(how="all")
+            if cutoff is not None:
+                stock = stock.loc[:pd.Timestamp(cutoff)]
+            last = stock.iloc[-1]
+            info["财务因子日期"] = stock.index[-1].date()
             names = {"盈利收益率": "便宜（盈利收益率高）", "盈利能力": "盈利能力强", "应计质量": "利润现金含量高", "资产增长": "扩张克制", "SUE": "最近财报超预期"}
             neg = {"盈利收益率": "贵（盈利收益率低）", "盈利能力": "盈利能力弱", "应计质量": "利润现金含量低", "资产增长": "扩张过快", "SUE": "最近财报低于预期"}
             for k, v in last.items():
@@ -245,7 +263,7 @@ def fa_block(tk, S, card):
                     sig(S, "多", "FA", f"{names.get(k, k)}（行业内 z {v:+.1f}）")
                 elif v < -0.7:
                     sig(S, "空", "FA", f"{neg.get(k, k)}（行业内 z {v:+.1f}）")
-        except KeyError:
+        except (KeyError, IndexError):
             info["说明"] = "没有该股票的财报因子"
     if card and card.get("value") is not None:
         info["价值分"] = card["value"]
@@ -352,18 +370,29 @@ def ea_block(tk, S):
     return info
 
 
-def model_block(tk):
+def model_block(tk, cutoff=None, archive=None):
     sp, cp = ROOT / "backtests" / "results" / "ml_v3_scores.csv.gz", ROOT / "backtests" / "results" / "calibration.csv"
     if not (sp.exists() and cp.exists()):
         return {}
-    s = pd.read_csv(sp, index_col=0, parse_dates=True).dropna(how="all").iloc[-1].dropna()
+    scores, c = archive if archive is not None else (
+        pd.read_csv(sp, index_col=0, parse_dates=True), pd.read_csv(cp))
+    scores = scores.sort_index().dropna(how="all")
+    if cutoff is not None:
+        scores = scores.loc[:pd.Timestamp(cutoff)]
+    if scores.empty:
+        return {}
+    s = scores.iloc[-1].dropna()
     if tk not in s:
         return {}
     pct = s.rank(pct=True)[tk]
     q = int(min(5, max(1, np.ceil(pct * 5))))
-    c = pd.read_csv(cp)
     c = c[c["期间"].str.contains("验证")].set_index("档")
-    return {"百分位": round(pct * 100), "档": q, "看多概率": float(c.loc[q, "跑赢概率"]), "上涨概率": float(c.loc[q, "上涨概率"])}
+    if q not in c.index:
+        return {}
+    row = c.loc[q]
+    return {"百分位": round(pct * 100), "档": q, "看多概率": float(row["跑赢概率"]),
+            "上涨概率": float(row["上涨概率"]), "月数": int(row["月数"]), "归档评分日": scores.index[-1].date(),
+            "状态": "冻结归档，下月同档历史样本比例，零票"}
 
 
 def run(tk: str, card: dict | None, pa_info, pa_sigs):
@@ -422,15 +451,9 @@ def run(tk: str, card: dict | None, pa_info, pa_sigs):
 
 
 def main(tickers):
-    cards = {}
-    sc = ROOT / "docs" / "scorecard.json"
-    if sc.exists():
-        cards = {r["ticker"]: r for r in json.loads(sc.read_text())["rows"]}
-    pa_sigs: list = []
-    pa_info = pa_block(pa_sigs)
-    rows = [run(t, cards.get(t), pa_info, pa_sigs) for t in tickers]
-    OUT.mkdir(parents=True, exist_ok=True)
-    pd.DataFrame(rows).to_csv(OUT / "汇总.csv", index=False, encoding="utf-8-sig")
+    from scripts.sixa_v2 import requested_reports
+
+    requested_reports(tickers)
 
 
 if __name__ == "__main__":

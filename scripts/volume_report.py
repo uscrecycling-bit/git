@@ -117,24 +117,54 @@ def intraday_big_flow(ticker: str, top_share: float = 0.1) -> pd.DataFrame:
     该段收盘高于开盘记为流入、低于开盘记为流出，金额 = 成交量 × 均价。
     这只是估算，不是真实的逐笔大单数据。
     """
-    import yfinance as yf
+    flow = intraday_flow_batch([ticker], calendar_days=90, top_share=top_share)
+    return flow.get(ticker, pd.DataFrame())
 
-    x = yf.download(ticker, period="60d", interval="5m", auto_adjust=True, progress=False, prepost=False)
-    if isinstance(x.columns, pd.MultiIndex):
-        x.columns = x.columns.get_level_values(0)
-    x = x.dropna()
+
+def intraday_flow_batch(tickers: list[str], calendar_days: int = 1, top_share: float = 0.1):
+    from quant_lab import alpaca_data as ad
+
+    if not ad.has_keys():
+        raise ValueError("盘中资金需要 Alpaca SIP 授权")
+    cutoff = pd.Timestamp(ad._default_end()).tz_convert(ad.NY)
+    now = pd.Timestamp.now(tz=ad.NY)
+    first = (now.date() - pd.Timedelta(days=calendar_days - 1)).isoformat()
+    sessions = ad.market_calendar(first, now.date().isoformat())
+    bounds = {
+        pd.Timestamp(r["date"]).date(): tuple(pd.Timestamp(f"{r['date']} {r[k]}", tz=ad.NY) for k in ("open", "close"))
+        for r in sessions
+    }
+    if not bounds or cutoff <= min(x[0] for x in bounds.values()):
+        return {}
+    bars = ad.bars(tickers, min(x[0] for x in bounds.values()), cutoff, timeframe="5Min", adjustment="split")
+    return {tk: summarize_intraday_flow(frame, bounds, cutoff, top_share) for tk, frame in bars.items()}
+
+
+def summarize_intraday_flow(x, bounds, cutoff, top_share=0.1) -> pd.DataFrame:
+    x = x.sort_index().loc[lambda d: d.index + pd.Timedelta(minutes=5) <= cutoff]
+    x = x.dropna(subset=["Open", "High", "Low", "Close", "Volume"]).loc[lambda d: d["Volume"].gt(0)].copy()
     if x.empty:
         return pd.DataFrame()
-    x["day"] = x.index.tz_convert("America/New_York").date if x.index.tz is not None else x.index.date
+    x["day"] = x.index.date
     x["amt"] = (x["High"] + x["Low"] + x["Close"]) / 3 * x["Volume"]
     x["sgn"] = np.sign(x["Close"] - x["Open"])
     rows = []
     for day, g in x.groupby("day"):
+        if day not in bounds:
+            continue
+        start, end = bounds[day]
+        g = g.loc[(g.index >= start) & (g.index < end)]
+        if g.empty:
+            continue
         cut = g["Volume"].quantile(1 - top_share)
         big = g[g["Volume"] >= cut]
         rows.append({"日期": pd.Timestamp(day), "全天成交额": g["amt"].sum(),
+                     "行情时间": g.index[-1] + pd.Timedelta(minutes=5),
+                     "观察窗收盘": end,
                      "大单流入": big.loc[big["sgn"] > 0, "amt"].sum(), "大单流出": big.loc[big["sgn"] < 0, "amt"].sum(),
                      "全部流入": g.loc[g["sgn"] > 0, "amt"].sum(), "全部流出": g.loc[g["sgn"] < 0, "amt"].sum()})
+    if not rows:
+        return pd.DataFrame()
     t = pd.DataFrame(rows).set_index("日期")
     t["大单净流入"] = t["大单流入"] - t["大单流出"]
     t["全部净流入"] = t["全部流入"] - t["全部流出"]
@@ -183,7 +213,8 @@ def main_force_section(ticker: str, d: pd.DataFrame) -> str:
             out.append("  没有拿到 5 分钟数据")
         else:
             last20 = t.iloc[-20:]
-            out.append(f"  数据：近 {len(t)} 个交易日的 5 分钟 K 线；每天成交量最大的 10% 时段视为大单时段")
+            out.append(f"  数据：Alpaca SIP {len(t)} 个交易日的完整 5 分钟 K 线；"
+                       f"截至 {t['行情时间'].iloc[-1]:%Y-%m-%d %H:%M %Z}，前 10% 放量时段为估算代理")
             for label, sl in (("近 5 日", t.iloc[-5:]), ("近 20 日", last20), (f"近 {len(t)} 日", t)):
                 out.append(f"  {label}：大单净流入 {sl['大单净流入'].sum() / 1e9:+.2f} 十亿美元，占同期成交额 "
                            f"{sl['大单净流入'].sum() / sl['全天成交额'].sum():+.1%}；全部 5 分钟段净流入 {sl['全部净流入'].sum() / 1e9:+.2f} 十亿美元")
