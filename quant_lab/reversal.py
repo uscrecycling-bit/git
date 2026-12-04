@@ -74,6 +74,25 @@ def breadth_series(close: pd.DataFrame, volume: pd.DataFrame | None = None) -> p
     return out
 
 
+def mcclellan_breadth(close: pd.DataFrame, members: pd.DataFrame, min_coverage: float = 0.90) -> pd.DataFrame:
+    """从时点成分计算比率调整的广度及 19/39 EMA 差，覆盖率分母包含没有行情的成员。"""
+    if not 0 < min_coverage <= 1:
+        raise ValueError("覆盖率阈值必须大于 0 且不超过 1")
+    prices = close.reindex(index=members.index, columns=members.columns)
+    prices = prices.where(np.isfinite(prices) & prices.gt(0))
+    changes = prices.diff().where(members)
+    total = members.sum(axis=1)
+    observed = changes.notna().sum(axis=1)
+    coverage = observed / total.where(total > 0)
+    advances = changes.gt(0).sum(axis=1)
+    declines = changes.lt(0).sum(axis=1)
+    moved = advances + declines
+    ratio = ((advances - declines) / moved.where(moved > 0)).where(coverage.ge(min_coverage))
+    fast = ratio.ewm(span=19, min_periods=19, adjust=False, ignore_na=True).mean()
+    slow = ratio.ewm(span=39, min_periods=39, adjust=False, ignore_na=True).mean()
+    return pd.DataFrame({"coverage": coverage, "breadth": ratio, "oscillator": (fast - slow).where(ratio.notna())})
+
+
 def up_volume_days(breadth: pd.DataFrame, since, thresh: float = 0.9) -> pd.DataFrame:
     b = breadth.loc[since:]
     if "上涨成交占比" not in b:
