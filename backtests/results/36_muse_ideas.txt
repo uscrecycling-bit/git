@@ -1,0 +1,684 @@
+[数据源] Alpaca：974/1210 只有数据，2016-01-04 起
+$ABI: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$AGC: possibly delisted; no timezone found
+$APP: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+HTTP Error 404: {"quoteSummary":{"result":null,"error":{"code":"Not Found","description":"Quote not found for symbol: ABC"}}}
+$AGN: possibly delisted; no timezone found
+$ARG: possibly delisted; no timezone found
+$ABMD: possibly delisted; no timezone found
+$ABC: possibly delisted; no timezone found
+$ARC: possibly delisted; no timezone found
+$AMCC: possibly delisted; no timezone found
+$AM: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$AHM: possibly delisted; no timezone found
+$ALXN: possibly delisted; no timezone found
+$AKS: possibly delisted; no timezone found
+$ACAS: possibly delisted; no timezone found
+$ADS: possibly delisted; no timezone found
+$AS: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$ANV: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$AAMRQ: possibly delisted; no timezone found
+$ANDW: possibly delisted; no timezone found
+$ADCT: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$ACKH: possibly delisted; no timezone found
+$AFS-A: possibly delisted; no timezone found
+$AABA: possibly delisted; no timezone found
+$ARNC: possibly delisted; no timezone found
+$ATGE: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$ANDV: possibly delisted; no timezone found
+$ASO: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$AET: possibly delisted; no timezone found
+$ABX: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$AL: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$AES: possibly delisted; no price data found  (1d 2012-01-01 -> 2016-01-14)
+$APCC: possibly delisted; no timezone found
+$ABS: possibly delisted; no timezone found
+$ASN: possibly delisted; no timezone found
+$AMTM: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$ABNB: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$ALTR: possibly delisted; no timezone found
+$ABKFQ: possibly delisted; no timezone found
+$ANTM: possibly delisted; no timezone found
+$ANSS: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$AT: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$ADT: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$APOL: possibly delisted; no timezone found
+$ANRZQ: possibly delisted; no timezone found
+$APC: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$ACS: possibly delisted; no timezone found
+
+46 Failed downloads:
+['ABI', 'APP', 'AM', 'AS', 'ANV', 'ADCT', 'ATGE', 'ASO', 'ABX', 'AL', 'AMTM', 'ABNB', 'ANSS', 'AT', 'ADT', 'APC']: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+['AGC', 'AGN', 'ARG', 'ABMD', 'ABC', 'ARC', 'AMCC', 'AHM', 'ALXN', 'AKS', 'ACAS', 'ADS', 'AAMRQ', 'ANDW', 'ACKH', 'AFS-A', 'AABA', 'ARNC', 'ANDV', 'AET', 'APCC', 'ABS', 'ASN', 'ALTR', 'ABKFQ', 'ANTM', 'APOL', 'ANRZQ', 'ACS']: possibly delisted; no timezone found
+['AES']: possibly delisted; no price data found  (1d 2012-01-01 -> 2016-01-14)
+$BMS: possibly delisted; no timezone found
+$BGEN: possibly delisted; no timezone found
+$BRCM: possibly delisted; no timezone found
+$BMC: possibly delisted; no timezone found
+$BVSN: possibly delisted; no timezone found
+$BHMSQ: possibly delisted; no timezone found
+$BMGCA: possibly delisted; no timezone found
+$BDK: possibly delisted; no timezone found
+$BRL: possibly delisted; no timezone found
+$BK: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$CARR: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$AV: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$BTUUQ: possibly delisted; no timezone found
+$ATVI: possibly delisted; no timezone found
+$BNL: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$AW: possibly delisted; no timezone found
+$BLL: possibly delisted; no timezone found
+$CAM: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$AZA-A: possibly delisted; no timezone found
+$BOL: possibly delisted; no timezone found
+$BLY: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$CBS: possibly delisted; no timezone found
+$BSC: possibly delisted; no timezone found
+$BFO: possibly delisted; no timezone found
+$BHF: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$BJS: possibly delisted; no timezone found
+$BXLT: possibly delisted; no timezone found
+$BEV: possibly delisted; no timezone found
+$BEAM: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$CBSS: possibly delisted; no timezone found
+$BOAT: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$CBB: possibly delisted; no timezone found
+$BGG: possibly delisted; no timezone found
+$BBI: possibly delisted; no timezone found
+$BIG: possibly delisted; no timezone found
+$BNI: possibly delisted; no timezone found
+$BAY: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$AWE: possibly delisted; no timezone found
+$CBE: possibly delisted; no timezone found
+$BT: possibly delisted; no timezone found
+$BBBY: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$BKB: possibly delisted; no timezone found
+$CBH: possibly delisted; no timezone found
+$BCR: possibly delisted; no timezone found
+$BMET: possibly delisted; no timezone found
+$BFI: possibly delisted; no timezone found
+$AVB: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$CA: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$BHGE: possibly delisted; no timezone found
+$BLS: possibly delisted; no timezone found
+$AYE: possibly delisted; no timezone found
+$AVP: possibly delisted; no timezone found
+
+52 Failed downloads:
+['BMS', 'BGEN', 'BRCM', 'BMC', 'BVSN', 'BHMSQ', 'BMGCA', 'BDK', 'BRL', 'BTUUQ', 'ATVI', 'AW', 'BLL', 'AZA-A', 'BOL', 'CBS', 'BSC', 'BFO', 'BJS', 'BXLT', 'BEV', 'CBSS', 'CBB', 'BGG', 'BBI', 'BIG', 'BNI', 'AWE', 'CBE', 'BT', 'BKB', 'CBH', 'BCR', 'BMET', 'BFI', 'BHGE', 'BLS', 'AYE', 'AVP']: possibly delisted; no timezone found
+['BK', 'CARR', 'AV', 'BNL', 'CAM', 'BLY', 'BHF', 'BEAM', 'BOAT', 'BAY', 'BBBY', 'AVB', 'CA']: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$CPNLQ: possibly delisted; no timezone found
+$COIN: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$CDAY: possibly delisted; no timezone found
+$COV: possibly delisted; no timezone found
+$CCE: possibly delisted; no timezone found
+$CEG: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$CEPH: possibly delisted; no timezone found
+$CCB: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$CPQ: possibly delisted; no timezone found
+$CTB: possibly delisted; no timezone found
+$CNG: possibly delisted; no timezone found
+$CTX: possibly delisted; no timezone found
+$CSE: possibly delisted; no timezone found
+$CFC: possibly delisted; no timezone found
+$CMCSK: possibly delisted; no timezone found
+$COL: possibly delisted; no timezone found
+$CHIR: possibly delisted; no timezone found
+$CMVT: possibly delisted; no timezone found
+$CTL: possibly delisted; no timezone found
+$CRWD: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$CR: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$CEN: possibly delisted; no timezone found
+$CIT-A: possibly delisted; no timezone found
+$CRR: possibly delisted; no timezone found
+$CMB: possibly delisted; no timezone found
+$CTXS: possibly delisted; no timezone found
+$CIN: possibly delisted; no timezone found
+$CCTYQ: possibly delisted; no timezone found
+$CITGQ: possibly delisted; no timezone found
+$CNW: possibly delisted; no timezone found
+$CTRA: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$CHK: possibly delisted; no timezone found
+$COG: possibly delisted; no timezone found
+$CELG: possibly delisted; no timezone found
+$CMA: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$CFN: possibly delisted; no timezone found
+$CTLT: possibly delisted; no timezone found
+$CERN: possibly delisted; no timezone found
+$COC-B: possibly delisted; no timezone found
+$CVC: possibly delisted; no timezone found
+$CFL: possibly delisted; no price data found  (1d 2012-01-01 -> 2016-01-14)
+$CPGX: possibly delisted; no timezone found
+$CHA: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$CMX: possibly delisted; no timezone found
+$CSRA: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$CGP: possibly delisted; no timezone found
+$CTVA: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+
+47 Failed downloads:
+['CPNLQ', 'CDAY', 'COV', 'CCE', 'CEPH', 'CPQ', 'CTB', 'CNG', 'CTX', 'CSE', 'CFC', 'CMCSK', 'COL', 'CHIR', 'CMVT', 'CTL', 'CEN', 'CIT-A', 'CRR', 'CMB', 'CTXS', 'CIN', 'CCTYQ', 'CITGQ', 'CNW', 'CHK', 'COG', 'CELG', 'CFN', 'CTLT', 'CERN', 'COC-B', 'CVC', 'CPGX', 'CMX', 'CGP']: possibly delisted; no timezone found
+['COIN', 'CEG', 'CCB', 'CRWD', 'CR', 'CTRA', 'CMA', 'CHA', 'CSRA', 'CTVA']: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+['CFL']: possibly delisted; no price data found  (1d 2012-01-01 -> 2016-01-14)
+$DNR: possibly delisted; no timezone found
+$DF: possibly delisted; no timezone found
+$CYR: possibly delisted; no timezone found
+$EMC: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$DJ: possibly delisted; no timezone found
+$DDR: possibly delisted; no timezone found
+$DGN: possibly delisted; no timezone found
+$DCNAQ: possibly delisted; no timezone found
+$DISH: possibly delisted; no timezone found
+$DWD: possibly delisted; no price data found  (1d 2012-01-01 -> 2016-01-14)
+$EA: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$DFS: possibly delisted; no timezone found
+$DO: possibly delisted; no timezone found
+$ESRX: possibly delisted; no timezone found
+$DI: possibly delisted; no timezone found
+$DNB: possibly delisted; no timezone found
+$DTV: possibly delisted; no timezone found
+$ETFC: possibly delisted; no timezone found
+$EKDKQ: possibly delisted; no timezone found
+$ENDP: possibly delisted; no timezone found
+$DASH: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$EDS: possibly delisted; no timezone found
+$DRE: possibly delisted; no timezone found
+$DISCA: possibly delisted; no timezone found
+$EOP: possibly delisted; no timezone found
+$CXO: possibly delisted; no timezone found
+$ENRNQ: possibly delisted; no timezone found
+$CYM: possibly delisted; no price data found  (1d 2012-01-01 -> 2016-01-14)
+$ECO: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$DPHIQ: possibly delisted; no timezone found
+$DALRQ: possibly delisted; no timezone found
+$CVH: possibly delisted; no timezone found
+$DYN: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$DDOG: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$DEC: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$DELL: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$ESV: possibly delisted; no timezone found
+$EQ: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$DAY: possibly delisted; no timezone found
+$CVG: possibly delisted; no timezone found
+$CVNA: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$DISCK: possibly delisted; no timezone found
+$DWDP: possibly delisted; no timezone found
+$DOW: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$EQR: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+
+45 Failed downloads:
+['DNR', 'DF', 'CYR', 'DJ', 'DDR', 'DGN', 'DCNAQ', 'DISH', 'DFS', 'DO', 'ESRX', 'DI', 'DNB', 'DTV', 'ETFC', 'EKDKQ', 'ENDP', 'EDS', 'DRE', 'DISCA', 'EOP', 'CXO', 'ENRNQ', 'DPHIQ', 'DALRQ', 'CVH', 'ESV', 'DAY', 'CVG', 'DISCK', 'DWDP']: possibly delisted; no timezone found
+['EMC', 'EA', 'DASH', 'ECO', 'DYN', 'DDOG', 'DEC', 'DELL', 'EQ', 'CVNA', 'DOW', 'EQR']: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+['DWD', 'CYM']: possibly delisted; no price data found  (1d 2012-01-01 -> 2016-01-14)
+$FLMIQ: possibly delisted; no timezone found
+$FRC: possibly delisted; no timezone found
+$FII: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$FTL-A: possibly delisted; no timezone found
+$FJ: possibly delisted; no timezone found
+$FPC: possibly delisted; no timezone found
+$FDXF: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$FBF: possibly delisted; no timezone found
+$GIDL: possibly delisted; no timezone found
+$ETS: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$FB: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$GDW: possibly delisted; no timezone found
+$FG: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$FBO: possibly delisted; no price data found  (1d 2012-01-01 -> 2016-01-14)
+$GEHC: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$GEV: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$FOX: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$GP: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$FLT: possibly delisted; no timezone found
+$EVHC: possibly delisted; no timezone found
+$FWLT: possibly delisted; no timezone found
+$GAPTQ: possibly delisted; no timezone found
+$FOXA: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$GAS: possibly delisted; no timezone found
+$FTV: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$GMCR: possibly delisted; no timezone found
+$FRX: possibly delisted; no timezone found
+$FL: possibly delisted; no timezone found
+$FLTWQ: possibly delisted; no timezone found
+$FLIR: possibly delisted; no timezone found
+$FTR: possibly delisted; no timezone found
+$FSH: possibly delisted; no timezone found
+$GDT: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$FDO: possibly delisted; no timezone found
+$GLK: possibly delisted; no timezone found
+$FI: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$EXE: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$FSL: possibly delisted; no timezone found
+$FBHS: possibly delisted; no timezone found
+$FDC: possibly delisted; no timezone found
+$GFS-A: possibly delisted; no timezone found
+$GGP: possibly delisted; no timezone found
+
+42 Failed downloads:
+['FLMIQ', 'FRC', 'FTL-A', 'FJ', 'FPC', 'FBF', 'GIDL', 'GDW', 'FLT', 'EVHC', 'FWLT', 'GAPTQ', 'GAS', 'GMCR', 'FRX', 'FL', 'FLTWQ', 'FLIR', 'FTR', 'FSH', 'FDO', 'GLK', 'FSL', 'FBHS', 'FDC', 'GFS-A', 'GGP']: possibly delisted; no timezone found
+['FII', 'FDXF', 'ETS', 'FB', 'FG', 'GEHC', 'GEV', 'FOX', 'GP', 'FOXA', 'FTV', 'GDT', 'FI', 'EXE']: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+['FBO']: possibly delisted; no price data found  (1d 2012-01-01 -> 2016-01-14)
+$HFS: possibly delisted; no price data found  (1d 2012-01-01 -> 2016-01-14)
+$GPS: possibly delisted; no timezone found
+$IKN: possibly delisted; no timezone found
+$I: possibly delisted; no timezone found
+$HBI: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$GR: possibly delisted; no price data found  (1d 2012-01-01 -> 2016-01-14)
+$HFC: possibly delisted; no timezone found
+$JH: possibly delisted; no timezone found
+$GTW: possibly delisted; no timezone found
+$HMA: possibly delisted; no timezone found
+$HDLM: possibly delisted; no timezone found
+$IGT: possibly delisted; no timezone found
+$IAC: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$HNZ: possibly delisted; no timezone found
+$IMNX: possibly delisted; no timezone found
+$IPG: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$GWF: possibly delisted; no timezone found
+$GX: possibly delisted; no timezone found
+$HI: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$HWM: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$HAR: possibly delisted; no timezone found
+$GRN: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$HET: possibly delisted; no timezone found
+$HM: possibly delisted; no timezone found
+$HONA: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$HOLX: possibly delisted; no timezone found
+$HCR: possibly delisted; no timezone found
+$HSH: possibly delisted; no timezone found
+$HBOC: possibly delisted; no timezone found
+$JAVA: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$HSP: possibly delisted; no timezone found
+$HES: possibly delisted; no timezone found
+$INFO: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$INCLF: possibly delisted; no timezone found
+$JCP: possibly delisted; no timezone found
+$JEC: possibly delisted; no timezone found
+$GPU: possibly delisted; no timezone found
+$HPC: possibly delisted; no timezone found
+$GSX: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$HRS: possibly delisted; no timezone found
+$IR: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$INVH: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$HCBK: possibly delisted; no timezone found
+$HCP: possibly delisted; no timezone found
+$HPH: possibly delisted; no timezone found
+$HOT: possibly delisted; no timezone found
+$GRA: possibly delisted; no timezone found
+$HOOD: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+
+48 Failed downloads:
+['HFS', 'GR']: possibly delisted; no price data found  (1d 2012-01-01 -> 2016-01-14)
+['GPS', 'IKN', 'I', 'HFC', 'JH', 'GTW', 'HMA', 'HDLM', 'IGT', 'HNZ', 'IMNX', 'GWF', 'GX', 'HAR', 'HET', 'HM', 'HOLX', 'HCR', 'HSH', 'HBOC', 'HSP', 'HES', 'INCLF', 'JCP', 'JEC', 'GPU', 'HPC', 'HRS', 'HCBK', 'HCP', 'HPH', 'HOT', 'GRA']: possibly delisted; no timezone found
+['HBI', 'IAC', 'IPG', 'HI', 'HWM', 'GRN', 'HONA', 'JAVA', 'INFO', 'GSX', 'IR', 'INVH', 'HOOD']: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$LSI: possibly delisted; no timezone found
+$KATE: possibly delisted; no timezone found
+$LEHMQ: possibly delisted; no timezone found
+$LIFE: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$JNPR: possibly delisted; no timezone found
+$KVUE: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$JNS: possibly delisted; no timezone found
+$LB: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$LLL: possibly delisted; no timezone found
+$KSU: possibly delisted; no timezone found
+$JOY: possibly delisted; no timezone found
+$KORS: possibly delisted; no timezone found
+$LEG: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$LW: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$LDG: possibly delisted; no timezone found
+$KRFT: possibly delisted; no timezone found
+$LM: possibly delisted; no timezone found
+$LLTC: possibly delisted; no timezone found
+$LO: possibly delisted; no timezone found
+$LUB: possibly delisted; no timezone found
+$LU: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$LDW-B: possibly delisted; no timezone found
+$KRB: possibly delisted; no timezone found
+$KRI: possibly delisted; no timezone found
+$MAY: possibly delisted; no timezone found
+$JWN: possibly delisted; no timezone found
+$JHF: possibly delisted; no timezone found
+$LOR: possibly delisted; no timezone found
+$MDP: possibly delisted; no timezone found
+$MDR: possibly delisted; no timezone found
+$K: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$KM: possibly delisted; no timezone found
+$LVLT: possibly delisted; no timezone found
+$JOS: possibly delisted; no price data found  (1d 2012-01-01 -> 2016-01-14)
+$JNY: possibly delisted; no timezone found
+$LLX: possibly delisted; no price data found  (1d 2012-01-01 -> 2016-01-14)
+$JP: possibly delisted; no timezone found
+$MEE: possibly delisted; no timezone found
+$KSE: possibly delisted; no timezone found
+$KWP: possibly delisted; no timezone found
+$KMG: possibly delisted; no timezone found
+$MEDI: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$MEA: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$LXK: possibly delisted; no timezone found
+
+44 Failed downloads:
+['LSI', 'KATE', 'LEHMQ', 'JNPR', 'JNS', 'LLL', 'KSU', 'JOY', 'KORS', 'LDG', 'KRFT', 'LM', 'LLTC', 'LO', 'LUB', 'LDW-B', 'KRB', 'KRI', 'MAY', 'JWN', 'JHF', 'LOR', 'MDP', 'MDR', 'KM', 'LVLT', 'JNY', 'JP', 'MEE', 'KSE', 'KWP', 'KMG', 'LXK']: possibly delisted; no timezone found
+['LIFE', 'KVUE', 'LB', 'LEG', 'LW', 'LU', 'K', 'MEDI', 'MEA']: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+['JOS', 'LLX']: possibly delisted; no price data found  (1d 2012-01-01 -> 2016-01-14)
+$NOVL: possibly delisted; no timezone found
+$MTLQQ: possibly delisted; no timezone found
+$NVLS: possibly delisted; no timezone found
+$NRTLQ: possibly delisted; no timezone found
+$NCE: possibly delisted; no timezone found
+$MWV: possibly delisted; no timezone found
+$MFE: possibly delisted; no timezone found
+$MKG: possibly delisted; no timezone found
+$MER: possibly delisted; no timezone found
+$MOLX: possibly delisted; no timezone found
+$MST: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$NLOK: possibly delisted; no timezone found
+$MRO: possibly delisted; no timezone found
+$NSI: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$MTL: possibly delisted; no timezone found
+$MYG: possibly delisted; no timezone found
+$MJN: possibly delisted; no timezone found
+$NLV: possibly delisted; no price data found  (1d 2012-01-01 -> 2016-01-14)
+$MWW: possibly delisted; no timezone found
+$NFX: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$MOB: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$MNK: possibly delisted; no timezone found
+$MERQ: possibly delisted; no timezone found
+$NE: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$MIL: possibly delisted; no timezone found
+$MXIM: possibly delisted; no timezone found
+$MNR: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$MON: possibly delisted; no timezone found
+$NLC: possibly delisted; no timezone found
+$MRNA: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$NFB: possibly delisted; no timezone found
+$NLSN: possibly delisted; no timezone found
+$NGH: possibly delisted; no timezone found
+$MEL: possibly delisted; no timezone found
+$NMK: possibly delisted; no timezone found
+$MHS: possibly delisted; no timezone found
+$MIR: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$NBL: possibly delisted; no timezone found
+$NAV: possibly delisted; no timezone found
+$NAE: possibly delisted; no price data found  (1d 2012-01-01 -> 2016-01-14)
+$NCC: possibly delisted; no timezone found
+$MWI: possibly delisted; no timezone found
+$NSM: possibly delisted; no timezone found
+$NCR: possibly delisted; no timezone found
+$MII: possibly delisted; no timezone found
+$MMC: possibly delisted; no timezone found
+$MZIAQ: possibly delisted; no timezone found
+$MYL: possibly delisted; no timezone found
+
+48 Failed downloads:
+['NOVL', 'MTLQQ', 'NVLS', 'NRTLQ', 'NCE', 'MWV', 'MFE', 'MKG', 'MER', 'MOLX', 'NLOK', 'MRO', 'MTL', 'MYG', 'MJN', 'MWW', 'MNK', 'MERQ', 'MIL', 'MXIM', 'MON', 'NLC', 'NFB', 'NLSN', 'NGH', 'MEL', 'NMK', 'MHS', 'NBL', 'NAV', 'NCC', 'MWI', 'NSM', 'NCR', 'MII', 'MMC', 'MZIAQ', 'MYL']: possibly delisted; no timezone found
+['MST', 'NSI', 'NFX', 'MOB', 'NE', 'MNR', 'MRNA', 'MIR']: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+['NLV', 'NAE']: possibly delisted; no price data found  (1d 2012-01-01 -> 2016-01-14)
+$NYN: possibly delisted; no price data found  (1d 2012-01-01 -> 2016-01-14)
+$PD: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$OTIS: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$PBY: possibly delisted; no timezone found
+$OMX: possibly delisted; no timezone found
+$PMI: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$PXD: possibly delisted; no timezone found
+$PAS: possibly delisted; no timezone found
+$PBCT: possibly delisted; no timezone found
+$PETM: possibly delisted; no timezone found
+$PVN: possibly delisted; no timezone found
+$PCL: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$PWER: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$PTV: possibly delisted; no timezone found
+$PPW: possibly delisted; no timezone found
+$PCP: possibly delisted; no timezone found
+$PEAK: possibly delisted; no timezone found
+$PMCS: possibly delisted; no timezone found
+$ORX: possibly delisted; no timezone found
+$PLTR: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$PARA: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$PWJ: possibly delisted; no timezone found
+$PBG: possibly delisted; no timezone found
+$OM: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$PKI: possibly delisted; no timezone found
+$ONE: possibly delisted; no timezone found
+$PLL: possibly delisted; no timezone found
+$PCH: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$OK: possibly delisted; no timezone found
+$PET: possibly delisted; no timezone found
+$PDCO: possibly delisted; no timezone found
+$POM: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$PGL: possibly delisted; no timezone found
+$PCS: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$PVT: possibly delisted; no timezone found
+$PGN: possibly delisted; no timezone found
+$PEL: possibly delisted; no timezone found
+$PX: possibly delisted; no timezone found
+$OAT: possibly delisted; no timezone found
+$PHB: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$PHA: possibly delisted; no timezone found
+$PSFT: possibly delisted; no timezone found
+$ODP: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$PSKY: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$PDG: possibly delisted; no timezone found
+$NYX: possibly delisted; no price data found  (1d 2012-01-01 -> 2016-01-14)
+$OGN: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$PNU: possibly delisted; no timezone found
+$PALM: possibly delisted; no timezone found
+$OWENQ: possibly delisted; no timezone found
+$PRD: possibly delisted; no timezone found
+$NXTL: possibly delisted; no timezone found
+
+52 Failed downloads:
+['NYN', 'NYX']: possibly delisted; no price data found  (1d 2012-01-01 -> 2016-01-14)
+['PD', 'OTIS', 'PMI', 'PCL', 'PWER', 'PLTR', 'PARA', 'OM', 'PCH', 'POM', 'PCS', 'PHB', 'ODP', 'PSKY', 'OGN']: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+['PBY', 'OMX', 'PXD', 'PAS', 'PBCT', 'PETM', 'PVN', 'PTV', 'PPW', 'PCP', 'PEAK', 'PMCS', 'ORX', 'PWJ', 'PBG', 'PKI', 'ONE', 'PLL', 'OK', 'PET', 'PDCO', 'PGL', 'PVT', 'PGN', 'PEL', 'PX', 'OAT', 'PHA', 'PSFT', 'PDG', 'PNU', 'PALM', 'OWENQ', 'PRD', 'NXTL']: possibly delisted; no timezone found
+$RNB: possibly delisted; no timezone found
+$SGID: possibly delisted; no timezone found
+$RE: possibly delisted; no timezone found
+$RYAN: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$RAD: possibly delisted; no timezone found
+$SBNY: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$QTRN: possibly delisted; no timezone found
+$RBK: possibly delisted; no timezone found
+$RAI: possibly delisted; no timezone found
+$RX: possibly delisted; no timezone found
+$SMS: possibly delisted; no timezone found
+$SATS: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$SNDK: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$SEBL: possibly delisted; no timezone found
+$RTN: possibly delisted; no timezone found
+$RHT: possibly delisted; no timezone found
+$ROH: possibly delisted; no timezone found
+$SCG: possibly delisted; no timezone found
+$RYI: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$SOTR: possibly delisted; no timezone found
+$SK: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$SFS: possibly delisted; no timezone found
+$SAI: possibly delisted; no timezone found
+$SAF: possibly delisted; no timezone found
+$SOLS: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$QLGC: possibly delisted; no timezone found
+$RDS-A: possibly delisted; no timezone found
+$RSHCQ: possibly delisted; no timezone found
+$SIVB: possibly delisted; no timezone found
+$QEP: possibly delisted; no timezone found
+$RDDT: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$SAPE: possibly delisted; no timezone found
+$PZE: possibly delisted; no timezone found
+$SHN: possibly delisted; no timezone found
+$SNI: possibly delisted; no timezone found
+$SEE: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$SOLV: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$SBL: possibly delisted; no timezone found
+$RATL: possibly delisted; no timezone found
+$SFA: possibly delisted; no timezone found
+$Q: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$RYC: possibly delisted; no timezone found
+$RAL: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$S: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$RDC: possibly delisted; no timezone found
+$SIAL: possibly delisted; no timezone found
+$SGP: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$RLM: possibly delisted; no timezone found
+$SEG: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$SHLD: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$SMI: possibly delisted; no timezone found
+$SLR: possibly delisted; no timezone found
+$SOV: possibly delisted; no timezone found
+$RBD: possibly delisted; no timezone found
+$QRVO: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$SE: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$RRD: possibly delisted; no timezone found
+$RML: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$SNV: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+
+59 Failed downloads:
+['RNB', 'SGID', 'RE', 'RAD', 'QTRN', 'RBK', 'RAI', 'RX', 'SMS', 'SEBL', 'RTN', 'RHT', 'ROH', 'SCG', 'SOTR', 'SFS', 'SAI', 'SAF', 'QLGC', 'RDS-A', 'RSHCQ', 'SIVB', 'QEP', 'SAPE', 'PZE', 'SHN', 'SNI', 'SBL', 'RATL', 'SFA', 'RYC', 'RDC', 'SIAL', 'RLM', 'SMI', 'SLR', 'SOV', 'RBD', 'RRD']: possibly delisted; no timezone found
+['RYAN', 'SBNY', 'SATS', 'SNDK', 'RYI', 'SK', 'SOLS', 'RDDT', 'SEE', 'SOLV', 'Q', 'RAL', 'S', 'SGP', 'SEG', 'SHLD', 'QRVO', 'SE', 'RML', 'SNV']: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$TWC: possibly delisted; no timezone found
+$TXU: possibly delisted; no timezone found
+$SWN: possibly delisted; no timezone found
+$TIE: possibly delisted; no timezone found
+$TWTR: possibly delisted; no timezone found
+$TSG: possibly delisted; no timezone found
+$TWX: possibly delisted; no timezone found
+$TMC: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$TECH: possibly delisted; no price data found  (1d 2012-01-01 -> 2016-01-14)
+$SWY: possibly delisted; no timezone found
+$UBER: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$TEK: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$TRW: possibly delisted; no timezone found
+$UCM: possibly delisted; no timezone found
+$UAWGQ: possibly delisted; no timezone found
+$TSS: possibly delisted; no timezone found
+$STO: possibly delisted; no timezone found
+$TTD: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$STR: possibly delisted; no timezone found
+$TOS: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$TNB: possibly delisted; no timezone found
+$SVU: possibly delisted; no timezone found
+$TEG: possibly delisted; no timezone found
+$STJ: possibly delisted; no timezone found
+$UA: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$TIN: possibly delisted; no timezone found
+$TDM: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$TGNA: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$SRR: possibly delisted; no timezone found
+$TOY: possibly delisted; no timezone found
+$UCL: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$TMK: possibly delisted; no timezone found
+$SPLS: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$TCOMA: possibly delisted; no timezone found
+$STI: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$TUP: possibly delisted; no timezone found
+$THY: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$TA: possibly delisted; no timezone found
+$TMC-A: possibly delisted; no timezone found
+$TLAB: possibly delisted; no timezone found
+$SUNEQ: possibly delisted; no timezone found
+$SYMC: possibly delisted; no timezone found
+$TE: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$SRCL: possibly delisted; no timezone found
+$TRB: possibly delisted; no timezone found
+$TIF: possibly delisted; no timezone found
+$SXCL: possibly delisted; no timezone found
+
+47 Failed downloads:
+['TWC', 'TXU', 'SWN', 'TIE', 'TWTR', 'TSG', 'TWX', 'SWY', 'TRW', 'UCM', 'UAWGQ', 'TSS', 'STO', 'STR', 'TNB', 'SVU', 'TEG', 'STJ', 'TIN', 'SRR', 'TOY', 'TMK', 'TCOMA', 'TUP', 'TA', 'TMC-A', 'TLAB', 'SUNEQ', 'SYMC', 'SRCL', 'TRB', 'TIF', 'SXCL']: possibly delisted; no timezone found
+['TMC', 'UBER', 'TEK', 'TTD', 'TOS', 'UA', 'TDM', 'TGNA', 'UCL', 'SPLS', 'STI', 'THY', 'TE']: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+['TECH']: possibly delisted; no price data found  (1d 2012-01-01 -> 2016-01-14)
+$WIN: possibly delisted; no timezone found
+$UVN: possibly delisted; no timezone found
+$XL: possibly delisted; no timezone found
+$WLTW: possibly delisted; no timezone found
+$XTO: possibly delisted; no price data found  (1d 2012-01-01 -> 2016-01-14)
+$UN: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$VTSS: possibly delisted; no timezone found
+$WMX: possibly delisted; no price data found  (1d 2012-01-01 -> 2016-01-14)
+$WWY: possibly delisted; no timezone found
+$WCOEQ: possibly delisted; no timezone found
+$VLTO: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$VAR: possibly delisted; no timezone found
+$USH: possibly delisted; no price data found  (1d 2012-01-01 -> 2016-01-14)
+$WNDXQ: possibly delisted; no timezone found
+$XLNX: possibly delisted; no timezone found
+$WAI: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$VAT: possibly delisted; no price data found  (1d 2012-01-01 -> 2016-01-14)
+$WPX: possibly delisted; no timezone found
+$USW: possibly delisted; no timezone found
+$UPR: possibly delisted; no timezone found
+$UK: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$UPC: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$WYE: possibly delisted; no timezone found
+$VICI: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$VST: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$WCG: possibly delisted; no timezone found
+$WBA: possibly delisted; no timezone found
+$X: possibly delisted; no timezone found
+$WYND: possibly delisted; no timezone found
+$WFT: possibly delisted; no timezone found
+$WLL: possibly delisted; no timezone found
+$XEC: possibly delisted; no timezone found
+$VIAC: possibly delisted; no timezone found
+$WBD: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$UMG: possibly delisted; no timezone found
+$VIAB: possibly delisted; no timezone found
+$USHC: possibly delisted; no timezone found
+$VSTNQ: possibly delisted; no timezone found
+$WAMUQ: possibly delisted; no timezone found
+$VNT: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$VRT: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$WLP: possibly delisted; no timezone found
+$UTX: possibly delisted; no timezone found
+$WRK: possibly delisted; no timezone found
+$WFM: possibly delisted; no timezone found
+$USS: possibly delisted; no price data found  (1d 2012-01-01 -> 2016-01-14)
+$WLA: possibly delisted; no timezone found
+
+47 Failed downloads:
+['WIN', 'UVN', 'XL', 'WLTW', 'VTSS', 'WWY', 'WCOEQ', 'VAR', 'WNDXQ', 'XLNX', 'WPX', 'USW', 'UPR', 'WYE', 'WCG', 'WBA', 'X', 'WYND', 'WFT', 'WLL', 'XEC', 'VIAC', 'UMG', 'VIAB', 'USHC', 'VSTNQ', 'WAMUQ', 'WLP', 'UTX', 'WRK', 'WFM', 'WLA']: possibly delisted; no timezone found
+['XTO', 'WMX', 'USH', 'VAT', 'USS']: possibly delisted; no price data found  (1d 2012-01-01 -> 2016-01-14)
+['UN', 'VLTO', 'WAI', 'UK', 'UPC', 'VICI', 'VST', 'WBD', 'VNT', 'VRT']: Data doesn't exist for startDate = 1325394000, endDate = 1452747600
+$YRCW: possibly delisted; no timezone found
+$YNR: possibly delisted; no timezone found
+
+2 Failed downloads:
+['YRCW', 'YNR']: possibly delisted; no timezone found
+[数据源] 2016 年以前用雅虎补齐，共 1210 只
+/home/runner/work/git/git/backtests/results/../../examples/36_muse_ideas.py:59: RuntimeWarning: invalid value encountered in divide
+  out[t_idx, j] = np.where(den > 0, num / den, np.nan)
+[数据源] Alpaca：1/1 只有数据，2016-01-04 起
+[数据源] 2016 年以前用雅虎补齐，共 1 只
+===== Muse 登记的想法 #2 / #53–#56 =====
+
+#2 MartinLuk A/B：事件研究（相对同池等权超额，次日收盘起算，扣 0.2% 往返；按月聚类算 t）
+  A 回调               信号 46422 个：5日 发现 -0.26%（t -1.9）/ 验证 -0.23%（t -1.9）；21日 发现 -0.15%（t -2.4）/ 验证 -0.34%（t -1.1）；63日 发现 +1.44%（t -3.2）/ 验证 +0.54%（t +0.6）
+  B 紧凑突破             信号 6571 个：5日 发现 -0.23%（t -1.8）/ 验证 -0.24%（t -1.9）；21日 发现 -0.44%（t -1.9）/ 验证 -0.37%（t -1.7）；63日 发现 +1.09%（t -3.1）/ 验证 +0.63%（t +0.7）
+  A+B 合并             信号 48035 个：5日 发现 -0.27%（t -1.9）/ 验证 -0.24%（t -1.9）；21日 发现 -0.17%（t -2.4）/ 验证 -0.34%（t -1.1）；63日 发现 +1.43%（t -3.2）/ 验证 +0.58%（t +0.6）
+  A+B 裸信号（去掉共同过滤）    信号 716437 个：5日 发现 -0.25%（t -9.9）/ 验证 -0.22%（t -10.0）；21日 发现 -0.32%（t -5.0）/ 验证 -0.24%（t -4.5）；63日 发现 -0.36%（t -2.9）/ 验证 -0.43%（t -4.3）
+
+#53 环境过滤版：交易模拟（次日开盘买、止损信号日低、跌破 21EMA 次日开盘卖或满 60 天；R = 止损距离）
+  A 回调    ＋SPY>200 日线  发现 12613 笔 胜率 19% 期望 -0.29R（t -4.1）；验证 21235 笔 胜率 16% 期望 -0.37R（t -4.1）
+  A 回调    无过滤          发现 15089 笔 胜率 19% 期望 -0.24R（t -3.8）；验证 26340 笔 胜率 17% 期望 -0.34R（t -4.1）
+  B 紧凑突破  ＋SPY>200 日线  发现 1934 笔 胜率 19% 期望 -0.24R（t -3.6）；验证 3198 笔 胜率 18% 期望 -0.54R（t -3.1）
+  B 紧凑突破  无过滤          发现 2316 笔 胜率 20% 期望 -0.23R（t -3.2）；验证 3904 笔 胜率 18% 期望 -0.43R（t -2.8）
+  A+B 合并  ＋SPY>200 日线  发现 13101 笔 胜率 18% 期望 -0.30R（t -4.3）；验证 22013 笔 胜率 16% 期望 -0.37R（t -4.1）
+  A+B 合并  无过滤          发现 15651 笔 胜率 19% 期望 -0.25R（t -3.9）；验证 27292 笔 胜率 17% 期望 -0.34R（t -4.1）
+
+#54 杠铃法（90% 国债利率现金 ＋ 10% 60 日动量前 5，月度再平衡，开盘到开盘、扣成本）
+  【发现期 2013–2020】杠铃 年化  +2.4%  夏普 1.00  最大回撤  -2.6%
+                同等仓位基准（10% SPY＋90% 现金）年化  +2.2%  夏普 1.38  最大回撤  -3.6%
+                SPY 买入持有 年化 +15.1%  夏普 0.97  最大回撤 -32.0%
+  【验证期 2021 起】杠铃 年化  +6.4%  夏普 1.70  最大回撤  -3.6%
+                同等仓位基准（10% SPY＋90% 现金）年化  +4.5%  夏普 2.62  最大回撤  -2.2%
+                SPY 买入持有 年化 +13.7%  夏普 0.85  最大回撤 -26.3%
+
+#55 金字塔买入 vs 同信号一次性全仓（60 日新高突破，S&P 当时成分；收益按计划满仓的比例计）
+  金字塔（1/3×3）   发现 14056 笔 每笔 -0.06%（胜率 18%，平均投入 40%，每 1 元投入 -0.16%）；验证 15305 笔 每笔 -0.03%（胜率 19%，平均投入 41%，每 1 元投入 -0.08%）
+  一次性全仓        发现 14056 笔 每笔 -0.14%（胜率 22%，平均投入 100%，每 1 元投入 -0.14%）；验证 15304 笔 每笔 -0.10%（胜率 23%，平均投入 100%，每 1 元投入 -0.10%）
+
+#56 懒人波段（SPY 周线 10 周线＋RSI>50，止损 −7%，空仓拿国债）
+  【发现期 2003–2014】懒人波段 年化  +4.5%  夏普 0.50  最大回撤 -18.5%  持仓时间 66%  换仓 90 次
+                同等平均仓位固定 SPY 年化  +6.7%  夏普 0.62  最大回撤 -39.0%
+                SPY 买入持有 年化  +9.0%  夏普 0.58  最大回撤 -54.6%
+  【验证期 2015 起】懒人波段 年化  +4.0%  夏普 0.42  最大回撤 -22.7%  持仓时间 69%  换仓 105 次
+                同等平均仓位固定 SPY 年化  +9.8%  夏普 0.86  最大回撤 -22.7%
+                SPY 买入持有 年化 +12.9%  夏普 0.81  最大回撤 -31.7%
+
+怎么读：按统一训练方案第四节——两段同向、和公平基准比、验证期显著才算有效。不构成投资建议。
