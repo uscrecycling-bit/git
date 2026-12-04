@@ -140,3 +140,6 @@ STOCKS=
 第 49 次请求：长周期经典因子（动量 12-1、质量、价值、低波动、综合），持有 3/6/12 个月，前 20% vs 同池等权
 EXAMPLES=32_long_horizon
 STOCKS=
+第 50 次请求：#51 重跑（Muse 复查）：分组改用当时 S&P 成分；VCP 与同款止损的随机基准比
+EXAMPLES=31_smallmid_setups
+STOCKS=
