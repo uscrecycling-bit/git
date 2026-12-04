@@ -1,0 +1,77 @@
+b6a6ade — python -m pytest -q --tb=short shared/codex_audit_checks_20261203.py
+F.FFFFFFF                                                                [100%]
+================================== FAILURES ===================================
+_______ test_sparse_price_labels_must_mature_before_6a_weights_use_them _______
+shared\codex_audit_checks_20261203.py:38: in test_sparse_price_labels_must_mature_before_6a_weights_use_them
+    pd.testing.assert_series_equal(weights(prices).iloc[3], weights(changed).iloc[3])
+pandas/_libs/testing.pyx:64: in pandas._libs.testing.assert_almost_equal
+    ???
+pandas/_libs/testing.pyx:227: in pandas._libs.testing.assert_almost_equal
+    ???
+E   AssertionError: Series are different
+E   
+E   Series values are different (100.0 %)
+E   [index]: [ascending, descending]
+E   [left]:  [1.0, 0.0]
+E   [right]: [0.0, 1.0]
+E   At positional index 0, first diff: 1.0 != 0.0
+_________ test_discovery_cohort_exit_must_precede_validation_boundary _________
+shared\codex_audit_checks_20261203.py:55: in test_discovery_cohort_exit_must_precede_validation_boundary
+    assert not (discovery[0] and exit_at >= split), f"Discovery batch exits at {exit_at.date()}"
+E   AssertionError: Discovery batch exits at 2021-01-04
+E   assert not (np.True_ and Timestamp('2021-01-04 00:00:00') >= Timestamp('2021-01-01 00:00:00'))
+_____________ test_exit_open_fallback_cannot_use_that_days_close ______________
+shared\codex_audit_checks_20261203.py:62: in test_exit_open_fallback_cannot_use_that_days_close
+    assert backtest_utils.exit_prices(opens, closes, 0, 2, ["A"])["A"] == 105
+E   assert np.float64(120.0) == 105
+____________ test_annual_feature_waits_for_every_component_filing _____________
+shared\codex_audit_checks_20261203.py:80: in test_annual_feature_waits_for_every_component_filing
+    assert panel.reindex(columns=["A"]).isna().all().all(), panel
+E   AssertionError:                A
+E     2021-02-02  0.25
+E   assert np.False_
+E    +  where np.False_ = all()
+E    +    where all = A    False\ndtype: bool.all
+E    +      where A    False\ndtype: bool = all()
+E    +        where all =                 A\n2021-02-02  False.all
+E    +          where                 A\n2021-02-02  False = isna()
+E    +            where isna =                A\n2021-02-02  0.25.isna
+E    +              where                A\n2021-02-02  0.25 = reindex(columns=['A'])
+E    +                where reindex =                A\n2021-02-02  0.25.reindex
+____ test_ml_long_short_selection_cannot_depend_on_exit_price_availability ____
+shared\codex_audit_checks_20261203.py:95: in test_ml_long_short_selection_cannot_depend_on_exit_price_availability
+    assert ls.iloc[0] == pytest.approx(0.0)
+E   assert np.float64(0.01) == 0.0 ± 1.0e-12
+E     
+E     comparison failed
+E     Obtained: 0.01
+E     Expected: 0.0 ± 1.0e-12
+__________ test_pro_simulation_pays_entry_cost_before_market_return ___________
+shared\codex_audit_checks_20261203.py:105: in test_pro_simulation_pays_entry_cost_before_market_return
+    assert (1 + returns).prod() == pytest.approx(2 / 1.001)
+E   assert np.float64(1.999) == 1.9980019980019983 ± 2.0e-06
+E     
+E     comparison failed
+E     Obtained: 1.999
+E     Expected: 1.9980019980019983 ± 2.0e-06
+_ test_explicit_alpaca_source_is_not_silently_overridden_by_unverified_cache __
+shared\codex_audit_checks_20261203.py:119: in test_explicit_alpaca_source_is_not_silently_overridden_by_unverified_cache
+    assert result["Close"].iloc[0, 0] == 100.0
+E   assert np.float64(999.0) == 100.0
+---------------------------- Captured stdout call -----------------------------
+[数据源] 缓存 prices.pkl：1/1 只
+____________ test_cot_holiday_week_waits_until_the_actual_release _____________
+shared\codex_audit_checks_20261203.py:125: in test_cot_holiday_week_waits_until_the_actual_release
+    assert free_data.cot_parse(rows)["可用日"].iloc[0] == actual_release
+E   AssertionError: assert Timestamp('2026-06-19 00:00:00') == Timestamp('2026-06-22 00:00:00')
+=========================== short test summary info ===========================
+FAILED shared/codex_audit_checks_20261203.py::test_sparse_price_labels_must_mature_before_6a_weights_use_them
+FAILED shared/codex_audit_checks_20261203.py::test_discovery_cohort_exit_must_precede_validation_boundary
+FAILED shared/codex_audit_checks_20261203.py::test_exit_open_fallback_cannot_use_that_days_close
+FAILED shared/codex_audit_checks_20261203.py::test_annual_feature_waits_for_every_component_filing
+FAILED shared/codex_audit_checks_20261203.py::test_ml_long_short_selection_cannot_depend_on_exit_price_availability
+FAILED shared/codex_audit_checks_20261203.py::test_pro_simulation_pays_entry_cost_before_market_return
+FAILED shared/codex_audit_checks_20261203.py::test_explicit_alpaca_source_is_not_silently_overridden_by_unverified_cache
+FAILED shared/codex_audit_checks_20261203.py::test_cot_holiday_week_waits_until_the_actual_release
+8 failed, 1 passed in 1.63s
+Exit code: 1
