@@ -1,0 +1,16 @@
+Base: f68d1f5a3012d0fc19578ec8958f6fc43718e8fc
+$ python -m pytest -q
+........................................................................ [ 56%]
+........................................................                 [100%]
+============================== warnings summary ===============================
+tests/test_level_test.py: 12 warnings
+  quant_lab\level_test.py:137: Pandas4Warning: The 'lsuffix' and 'rsuffix' keywords in DataFrame.join are deprecated and will be removed in a future version. Use the 'suffixes' keyword instead.
+    both = real.join(fake, lsuffix="_r", rsuffix="_f")
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+128 passed, 12 warnings in 68.29s (0:01:08)
+Exit code: 0
+
+Focused resonance tests: 7 passed.
+Synthetic Alpaca, CFTC and FRED run through the normal resonance entry point: passed.
+Market-data run: Alpaca SIP authorization or a verified single-source PRICE_CACHE was unavailable.
