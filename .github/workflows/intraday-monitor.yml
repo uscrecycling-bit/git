@@ -1,11 +1,18 @@
-# 盘中监测：美东交易时段每 30 分钟运行一次，更新 shared/盘中.md，新触发推送 Discord。
-# GitHub 用 UTC；13:45–21:15 UTC 覆盖冬令时 8:45–16:15 和夏令时 9:45–17:15，脚本只看最新行情。
-# 注意：GitHub 的定时任务在高峰期可能延迟几分钟到十几分钟。
+# 美东工作日每 15 分钟排程，从盘前开盘到收盘后 22 分钟。
 name: 盘中监测
 
 on:
   schedule:
-    - cron: "7,37 14-20 * * 1-5"
+    - cron: "22,37,52 4 * * 1-5"
+      timezone: "America/New_York"
+    - cron: "7,22,37,52 5-14 * * 1-5"
+      timezone: "America/New_York"
+    - cron: "7,22,52 15 * * 1-5"
+      timezone: "America/New_York"
+    - cron: "37 15 * * 1-5"
+      timezone: "America/New_York"
+    - cron: "7,22 16 * * 1-5"
+      timezone: "America/New_York"
   workflow_dispatch:
 
 permissions:
@@ -13,7 +20,7 @@ permissions:
 
 concurrency:
   group: intraday-monitor
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   monitor:
@@ -30,17 +37,17 @@ jobs:
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
           APCA_API_KEY_ID: ${{ secrets.APCA_API_KEY_ID }}
           APCA_API_SECRET_KEY: ${{ secrets.APCA_API_SECRET_KEY }}
+          APCA_REALTIME: ${{ vars.APCA_REALTIME }}
         run: python scripts/intraday_monitor.py
       - name: Gamma Squeeze 扫描（只在收盘前后那一轮跑，雅虎 OI 夜里会清零）
+        if: github.event.schedule == '37 15 * * 1-5' || github.event_name == 'workflow_dispatch'
         env:
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
           APCA_API_KEY_ID: ${{ secrets.APCA_API_KEY_ID }}
           APCA_API_SECRET_KEY: ${{ secrets.APCA_API_SECRET_KEY }}
         run: |
-          if [ "$(date -u +%H)" = "20" ] && [ "$(date -u +%M)" -ge 30 ] || [ "${{ github.event_name }}" = workflow_dispatch ]; then
-            python scripts/scanners.py gamma || echo "Gamma 扫描出错"
-            python scripts/options_daily.py || echo "期权采集出错"
-          fi
+          python scripts/scanners.py gamma || echo "Gamma 扫描出错"
+          python scripts/options_daily.py || echo "期权采集出错"
       - name: 提交
         run: |
           git config user.name "github-actions[bot]"
@@ -49,4 +56,9 @@ jobs:
           git add shared/扫描*.md reports/scanner data/signals data/options_daily shared/期权采集日志.md 2>/dev/null || true
           git diff --cached --quiet && exit 0
           git commit -m "盘中监测 $(date -u +%H:%M)"
-          for i in 1 2 3 4 5; do git pull --rebase -X theirs && git push && break; git rebase --abort 2>/dev/null; sleep $((i*5)); done
+          for i in 1 2 3 4 5; do
+            git pull --rebase -X theirs && git push && exit 0
+            git rebase --abort 2>/dev/null || true
+            sleep $((i*5))
+          done
+          exit 1
