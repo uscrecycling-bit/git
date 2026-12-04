@@ -33,8 +33,14 @@ def load_all() -> pd.DataFrame:
     return pd.concat(parts, ignore_index=True) if parts else pd.DataFrame(columns=COLS)
 
 
-def consensus(sig: pd.DataFrame, max_age_days: int = 3) -> pd.DataFrame:
-    """第 1 阶段投票：有效 2 票、部分有效/观察 1 票、无效 0 票；只用每个模型最近一天、且不超过 max_age_days 天的信号。"""
+VALIDATED = ("有效", "部分有效")
+
+
+def consensus(sig: pd.DataFrame, max_age_days: int = 3, statuses=None) -> pd.DataFrame:
+    """第 1 阶段投票：有效 2 票、部分有效/观察 1 票、无效 0 票；只用每个模型最近一天、且不超过 max_age_days 天的信号。
+    statuses：只统计这些状态的模型（ChatGPT 审查后：已验证的和观察中的要分开投票，不能混在一起）。"""
+    if statuses is not None and not sig.empty:
+        sig = sig[sig["状态"].isin(statuses)]
     if sig.empty:
         return pd.DataFrame(columns=["代码", "看多", "看空", "净票", "共识", "模型"])
     sig = sig.copy()

@@ -16,15 +16,43 @@ from quant_lab.data import load_fred  # noqa: E402
 COST = 0.001
 
 
-def run(w: pd.Series, o: pd.Series, c: pd.Series, bill_d: pd.Series) -> pd.Series:
-    """w = 收盘时决定的目标仓位；次日开盘调到 w。当天收益 = 开盘前用旧仓位（昨收→今开）+ 开盘后用新仓位（今开→今收）。"""
+def run(w: pd.Series, o: pd.Series, c: pd.Series, bill_d: pd.Series, rebalance: str = "signal") -> pd.Series:
+    """按真实持仓模拟（ChatGPT 审查后改）：股票部分随价格漂移，不再假设每天免费调回目标仓位。
+    rebalance="signal"：只有目标仓位变了，才在次日开盘调到新目标；"monthly"：每月第一个交易日开盘调回目标（固定仓位基准用）。
+    成本 = 实际买卖金额 × 0.10%。现金按当天国债利率计息。收益口径：昨收 → 今收。"""
     w = w.reindex(c.index).ffill().fillna(0)
-    prev = w.shift(1).fillna(0)          # 今天开盘执行的是昨天收盘的信号
-    prev2 = w.shift(2).fillna(0)         # 今天开盘前持有的仓位
-    on = o / c.shift(1) - 1
-    day = c / o - 1
-    r = prev2 * on + prev * day + (1 - prev) * bill_d - (prev - prev2).abs() * COST
-    return r.fillna(0)
+    tgt = w.shift(1).fillna(0)            # 昨天收盘的决定，今天开盘执行
+    month_start = pd.Series(c.index.to_period("M"), index=c.index)
+    month_start = month_start != month_start.shift(1)
+    eq, stock = 1.0, 0.0                  # 总资产、股票市值（以昨收计）
+    out = np.empty(len(c))
+    C, O, B, T = c.values, o.values, bill_d.reindex(c.index).fillna(0).values, tgt.values
+    prev_t = np.nan
+    for i in range(len(c)):
+        if i == 0 or not np.isfinite(C[i - 1]):
+            out[i] = 0.0
+            prev_t = T[i]
+            continue
+        # 1) 昨收 → 今开：股票随隔夜涨跌漂移
+        s_open = stock * (O[i] / C[i - 1])
+        cash = eq - stock
+        eq_open = s_open + cash
+        # 2) 开盘按规则调仓
+        need = (rebalance == "signal" and T[i] != prev_t) or (rebalance == "monthly" and month_start.iloc[i]) or i == 1
+        cost = 0.0
+        if need:
+            target_val = T[i] * eq_open
+            cost = abs(target_val - s_open) * COST
+            s_open = target_val
+            cash = eq_open - s_open - cost
+        prev_t = T[i]
+        # 3) 今开 → 今收：股票涨跌、现金计息
+        s_close = s_open * (C[i] / O[i])
+        cash = cash * (1 + B[i])
+        new_eq = s_close + cash
+        out[i] = new_eq / eq - 1
+        eq, stock = new_eq, s_close
+    return pd.Series(out, index=c.index)
 
 
 def stats(r):
@@ -57,18 +85,23 @@ def main():
         "三档 100/60/20": n.map({2: 1.0, 1: 0.6, 0: 0.2}),
         "三档 + VIX 倒挂 −20%": (n.map({2: 1.0, 1: 0.6, 0: 0.2}) - 0.2 * inv).clip(0, 1),
     }
-    L = ["===== 仓位规则公平复测（次日开盘执行，单边 0.10% 成本，空仓拿国债）=====", ""]
-    for lab, a in (("全期 2003 起", "2003-06-01"), ("验证期 2015 起", "2015-01-01")):
+    L = ["===== 仓位规则公平复测 v2（持仓漂移、按实际调仓扣 0.10%、空仓拿国债；ChatGPT 审查后修订）=====",
+         "基准事先确定：①固定 50% / 75% / 100% SPY（每月调回）；②「发现期平均仓位」的固定 SPY 用于验证期（不再用验证期自己的平均仓位，避免后视）。", ""]
+    disc_avg = {name: w.reindex(c.index).ffill().loc["2003-06-01":"2014-12-31"].mean() for name, w in rules.items()}
+    for lab, a, b in (("发现期 2003–2014", "2003-06-01", "2014-12-31"), ("验证期 2015 起", "2015-01-01", None)):
         L.append(f"【{lab}】")
         for name, w in rules.items():
-            r = run(w, o, c, bill_d).loc[a:]
-            avg = w.reindex(c.index).ffill().loc[a:].mean()
-            same = run(pd.Series(avg, index=c.index), o, c, bill_d).loc[a:]
+            r = run(w, o, c, bill_d).loc[a:b]
+            avg = w.reindex(c.index).ffill().loc[a:b].mean()
             L.append(f"  {name:<22} {stats(r)}  平均仓位 {avg:.0%}")
-            L.append(f"  {'  ↳ 同等平均仓位的固定 SPY':<22} {stats(same)}")
-        L.append(f"  {'固定 75% SPY':<22} {stats(run(pd.Series(0.75, index=c.index), o, c, bill_d).loc[a:])}")
-        L.append(f"  {'100% SPY':<22} {stats(run(pd.Series(1.0, index=c.index), o, c, bill_d).loc[a:])}")
+            if b is None:
+                same = run(pd.Series(disc_avg[name], index=c.index), o, c, bill_d, "monthly").loc[a:b]
+                L.append(f"  {'  ↳ 固定 SPY（发现期平均仓位 ' + format(disc_avg[name], '.0%') + '）':<22} {stats(same)}")
+        for fx in (0.5, 0.75, 1.0):
+            L.append(f"  {'固定 ' + format(fx, '.0%') + ' SPY（月调）':<22} {stats(run(pd.Series(fx, index=c.index), o, c, bill_d, 'monthly').loc[a:b])}")
         L.append("")
+    L += ["已知限制：FRED 用的是现在的数据版本（未用 ALFRED 历史版本），美联储资产负债表很少修订，影响预计很小；",
+          "流动性信号晚一周使用（周三数据周四公布），VIX 用当天收盘、次日开盘才执行。"]
     L += ["怎么读：规则要比「同等平均仓位的固定 SPY」夏普更高、回撤更小，才说明择时本身有价值，而不只是仓位低。不构成投资建议。"]
     print("\n".join(L))
 

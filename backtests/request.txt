@@ -155,3 +155,6 @@ STOCKS=
 第 54 次请求：合并排队——33 长周期 2010 版、34 W3Data ETF 警示、35 巴菲特式恐惧、36 Muse 想法（#2/#53–#56）
 EXAMPLES=33_long_horizon_2010 34_etf_risk_warning 35_buffett_fear 36_muse_ideas
 STOCKS=
+第 55 次请求：v2 回测口径（ChatGPT 审查）重测受影响结论 + 原排队的新检验
+EXAMPLES=29_allocation_fair 32_long_horizon 33_long_horizon_2010 35_buffett_fear 34_etf_risk_warning 36_muse_ideas 30_fair_stock_and_exits
+STOCKS=

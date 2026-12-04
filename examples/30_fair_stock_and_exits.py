@@ -17,6 +17,7 @@ import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+from quant_lab import backtest_utils as bu  # noqa: E402
 from quant_lab import pro_model as pm  # noqa: E402
 from quant_lab import scanners as sc  # noqa: E402
 
@@ -47,10 +48,10 @@ def part_a(P, members, L):
         mi = members.index.searchsorted(d, side="right") - 1
         mem = members["set"].iloc[mi] if mi >= 0 else set()
         sc_ = s.loc[d].dropna()
-        cols = [t for t in sc_.index if t in mem and t in o.columns and np.isfinite(o.iloc[a].get(t, np.nan)) and np.isfinite(o.iloc[b].get(t, np.nan))]
+        cols = [t for t in sc_.index if t in mem and t in o.columns and np.isfinite(o.iloc[a].get(t, np.nan))]
         if len(cols) < 100:
             continue
-        r = o.iloc[b][cols] / o.iloc[a][cols] - 1
+        r = bu.exit_prices(o, c, a, b, cols) / o.iloc[a][cols] - 1  # 持有期内退市的按最后有效价计（不删）
         top = sc_[cols].rank(pct=True) >= 0.8
         w = pd.Series(0.0, index=cols)
         w[top] = 1 / top.sum()

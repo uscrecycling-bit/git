@@ -13,16 +13,20 @@ from quant_lab import signals as sg  # noqa: E402
 
 def main():
     sig = sg.load_all()
-    c = sg.consensus(sig)
     day = pd.to_datetime(sig["日期"]).max() if len(sig) else pd.Timestamp.today()
     L = [f"# 模型共识 · {day:%Y-%m-%d}", "",
-         "> 按 `shared/统一训练方案.md` 第六节投票：状态为「有效」算 2 票，「部分有效」「观察」算 1 票，「无效」不计。",
-         "> 现在所有模型都还是「观察」级别，共识只是汇总，不是买卖建议。不构成投资建议。", ""]
-    if c.empty:
-        L.append("今天没有信号。")
-    else:
-        L += ["| 代码 | 看多票 | 看空票 | 净票 | 共识 | 哪些模型 |", "|---|---:|---:|---:|---|---|"]
-        L += [f"| {r['代码']} | {r['看多']:g} | {r['看空']:g} | {r['净票']:+g} | {r['共识']} | {r['模型']} |" for _, r in c.iterrows()]
+         "> 按 `shared/统一训练方案.md` 第六节投票。**已验证的模型和观察中的模型分开统计，不混在一起**（ChatGPT 审查意见）。不构成投资建议。", ""]
+
+    def table(c):
+        if c.empty:
+            return ["（没有）", ""]
+        out = ["| 代码 | 看多票 | 看空票 | 净票 | 共识 | 哪些模型 |", "|---|---:|---:|---:|---|---|"]
+        out += [f"| {r['代码']} | {r['看多']:g} | {r['看空']:g} | {r['净票']:+g} | {r['共识']} | {r['模型']} |" for _, r in c.iterrows()]
+        return out + [""]
+
+    L += ["## 一、已验证模型的共识（状态为「有效」「部分有效」）", ""] + table(sg.consensus(sig, statuses=sg.VALIDATED))
+    L += ["目前还没有模型达到「有效」；这一栏为空是正常的。", "",
+          "## 二、观察中的模型（只作参考，不进入决策）", ""] + table(sg.consensus(sig, statuses=("观察",)))
     models = sig.groupby("模型").agg(最近=("日期", "max"), 条数=("代码", "size"), 状态=("状态", "last")) if len(sig) else pd.DataFrame()
     if len(models):
         L += ["", "## 参与的模型", "", "| 模型 | 最近信号日 | 累计信号 | 状态 |", "|---|---|---:|---|"]

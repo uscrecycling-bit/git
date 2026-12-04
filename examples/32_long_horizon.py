@@ -20,6 +20,7 @@ import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+from quant_lab import backtest_utils as bu  # noqa: E402
 from quant_lab import pro_model as pm  # noqa: E402
 
 SPLIT = pd.Timestamp("2021-01-01")
@@ -78,22 +79,30 @@ def main():
                     continue
                 mem = in_members(d)
                 s = rk.loc[d].dropna() if d in rk.index else pd.Series(dtype=float)
-                cols = [t for t in s.index if t in mem and np.isfinite(o.iat[a, o.columns.get_loc(t)]) and np.isfinite(o.iat[b, o.columns.get_loc(t)])]
+                # 只用买入日能拿到的信息选股（买入日有开盘价）；持有期内退市的照样算（ChatGPT 审查：不能用期末价格筛股票）
+                cols = [t for t in s.index if t in mem and np.isfinite(o.iat[a, o.columns.get_loc(t)])]
                 if len(cols) < 150:
                     continue
-                r = o.iloc[b][cols] / o.iloc[a][cols] - 1
+                exit_px = bu.exit_prices(o, c, a, b, cols)
+                r = exit_px / o.iloc[a][cols] - 1
+                n_del = int((~np.isfinite(o.iloc[b][cols].values.astype(float))).sum())
                 top = s[cols] >= s[cols].quantile(0.8)
-                rows.append({"d": d, "ex": r[top].mean() - r.mean() - 2 * COST})
+                # 策略和基准都按单边 0.10% 买卖一次（同口径），超额里成本相互抵消
+                rows.append({"d": d, "ex": (r[top].mean() - 2 * COST) - (r.mean() - 2 * COST), "n_del": n_del})
             if not rows:
                 continue
-            df = pd.DataFrame(rows).set_index("d")["ex"]
+            full = pd.DataFrame(rows).set_index("d")
+            df = full["ex"]
+            disc, val = bu.split_cohorts(df.index, H, SPLIT)  # 跨越分界的批次两边都不用
             parts = []
-            for lab, part in (("发现期", df[df.index < SPLIT]), ("验证期", df[df.index >= SPLIT])):
+            for lab, part in (("发现期", df[disc]), ("验证期", df[val])):
                 step = max(1, H // 3)
                 nono = part.iloc[::step]
                 t = nono.mean() / nono.std() * np.sqrt(len(nono)) if len(nono) > 2 and nono.std() > 0 else np.nan
+                nw = bu.newey_west_t(part, max(0, H // 3 - 1))
                 ann = (1 + part.mean()) ** (12 / H) - 1
-                parts.append(f"{lab} 超额 {part.mean():+.2%}/期（年化约 {ann:+.1%}，t {t:+.1f}，跑赢 {(part > 0).mean():.0%}）")
+                parts.append(f"{lab} {len(part)} 批 超额 {part.mean():+.2%}/期（年化约 {ann:+.1%}，t {t:+.1f}，NW-t {nw:+.1f}，跑赢 {(part > 0).mean():.0%}）")
+            parts.append(f"持有期内退市平均 {full['n_del'].mean():.1f} 只/批")
             L.append(f"  {name:<14} " + "；".join(parts))
         L.append("")
     L += ["怎么读：发现期和验证期都为正、验证期 t ≥ 2，才算这个因子在长周期上有效。不构成投资建议。"]

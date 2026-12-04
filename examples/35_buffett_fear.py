@@ -21,6 +21,7 @@ import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+from quant_lab import backtest_utils as bu  # noqa: E402
 from quant_lab import pro_model as pm  # noqa: E402
 
 SPLIT = pd.Timestamp("2021-01-01")
@@ -81,8 +82,8 @@ def main():
             b = idx.searchsorted(d + pd.DateOffset(months=H), side="right")
             if b >= len(idx) or a >= len(idx):
                 continue
-            ok = [t for t in cols if np.isfinite(o.iat[a, o.columns.get_loc(t)]) and np.isfinite(o.iat[b, o.columns.get_loc(t)])]
-            r = o.iloc[b][ok] / o.iloc[a][ok] - 1
+            ok = [t for t in cols if np.isfinite(o.iat[a, o.columns.get_loc(t)])]
+            r = bu.exit_prices(o, c, a, b, ok) / o.iloc[a][ok] - 1  # 持有期内退市的按最后有效价计（不删）
             for k, m in picks.items():
                 sel = [t for t in m[m].index if t in r.index]
                 if len(sel) >= 5:
@@ -94,7 +95,8 @@ def main():
                 continue
             df = pd.DataFrame(rows[H], columns=["d", "ex", "n"]).set_index("d")
             out = []
-            for lab, part in (("发现期", df[df.index < SPLIT]), ("验证期", df[df.index >= SPLIT])):
+            disc, val = bu.split_cohorts(df.index, H, SPLIT)
+            for lab, part in (("发现期", df[disc]), ("验证期", df[val])):
                 nono = part["ex"].iloc[::H]
                 t = nono.mean() / nono.std() * np.sqrt(len(nono)) if len(nono) > 2 and nono.std() > 0 else np.nan
                 out.append(f"{lab} 超额 {part['ex'].mean():+.2%}/批（年化约 {(1 + part['ex'].mean()) ** (12 / H) - 1:+.1%}，t {t:+.1f}，"
