@@ -1,0 +1,49 @@
+name: 方向预测日报
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/daily-direction-forecast.yml
+      - scripts/daily_direction_forecast.py
+      - quant_lab/direction_forecast.py
+  schedule:
+    - cron: "37 21 * * 1-5"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: daily-direction-forecast
+  cancel-in-progress: false
+
+jobs:
+  forecast:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -q -r requirements.txt
+      - name: 更新收盘方向概率
+        env:
+          APCA_API_KEY_ID: ${{ secrets.APCA_API_KEY_ID }}
+          APCA_API_SECRET_KEY: ${{ secrets.APCA_API_SECRET_KEY }}
+        run: python scripts/daily_direction_forecast.py
+      - name: 发布日报
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898341+github-actions[bot]@users.noreply.github.com"
+          git add shared/方向预测日报.md
+          if git diff --cached --quiet; then exit 0; fi
+          git commit -m "更新方向预测日报"
+          for attempt in 1 2 3; do
+            git pull --rebase && git push && exit 0
+            if [ -d .git/rebase-merge ] || [ -d .git/rebase-apply ]; then git rebase --abort; fi
+            sleep 5
+          done
+          exit 1

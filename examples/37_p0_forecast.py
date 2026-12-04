@@ -16,22 +16,11 @@ sys.path.insert(0, str(ROOT / "examples"))
 from quant_lab import alpaca_data, free_data, news_features, pro_model, scanners
 from quant_lab import direction_forecast as df
 from quant_lab.data import load_fred
+from quant_lab.direction_forecast import HORIZONS, SYMBOLS, price_features
 
 
-SYMBOLS = ("SPY", "QQQ", "AAPL", "MSFT", "GOOGL", "AMZN", "META", "NVDA", "TSLA")
-HORIZONS = (1, 5, 20)
 FIRST_TEST, HOLDOUT = "2020-01-01", "2024-01-01"
 START = alpaca_data.ALPACA_START.strftime("%Y-%m-%d")
-
-
-def price_features(close: pd.Series) -> pd.DataFrame:
-    close = close.where(close.gt(0))
-    daily = np.log(close).diff()
-    return pd.DataFrame({
-        **{f"过去收益{n}": close.pct_change(n, fill_method=None) for n in (5, 20, 60)},
-        **{f"相对均线{n}": close / close.rolling(n).mean() - 1 for n in (50, 200)},
-        "过去波动20": daily.rolling(20).std() * np.sqrt(252),
-    })
 
 
 def read_features(path: Path, date: str, columns: list[str]) -> pd.DataFrame:
@@ -150,8 +139,9 @@ def run(panel: dict[str, pd.DataFrame]) -> None:
             predictions = df.walk_forward(price, families, target, horizon, FIRST_TEST, HOLDOUT)
             if not predictions.empty:
                 results[horizon].append(predictions.assign(symbol=symbol))
-            current = df.predict_block(price, {}, target, latest, sessions[-1:], horizon)
-            current = "数据不足" if current.empty else " / ".join(f"{current.iloc[0][name]:.1%}" for name in reversed(df.MODELS))
+            probabilities = df.latest_probabilities(price, target, horizon)
+            current = "数据不足" if probabilities.isna().all() else " / ".join(
+                f"{probabilities[name]:.1%}" for name in reversed(df.MODELS))
             print(f"{symbol:5} {horizon:2}日 | {current}")
     for symbol in sorted(set(SYMBOLS) - set(symbols)):
         print(f"{symbol} | Alpaca 行情缺失")

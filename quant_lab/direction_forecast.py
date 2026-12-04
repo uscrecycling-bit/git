@@ -11,6 +11,24 @@ from sklearn.preprocessing import StandardScaler
 
 
 MODELS = ("上行频率", "20/60日动量", "价格逻辑回归")
+SYMBOLS = ("SPY", "QQQ", "AAPL", "MSFT", "GOOGL", "AMZN", "META", "NVDA", "TSLA")
+HORIZONS = (1, 5, 20)
+
+
+def price_features(close: pd.Series) -> pd.DataFrame:
+    close = close.where(close.gt(0))
+    daily = np.log(close).diff()
+    return pd.DataFrame({
+        **{f"过去收益{n}": close.pct_change(n, fill_method=None) for n in (5, 20, 60)},
+        **{f"相对均线{n}": close / close.rolling(n).mean() - 1 for n in (50, 200)},
+        "过去波动20": daily.rolling(20).std() * np.sqrt(252),
+    })
+
+
+def latest_probabilities(price: pd.DataFrame, target: pd.DataFrame, horizon: int) -> pd.Series:
+    dates = price.index[-1:]
+    block = predict_block(price, {}, target, dates[0], dates, horizon)
+    return block.reindex(columns=list(MODELS)).iloc[0] if not block.empty else pd.Series(np.nan, index=MODELS)
 
 
 def labels(opening: pd.Series, horizon: int) -> pd.DataFrame:

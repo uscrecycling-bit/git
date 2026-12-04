@@ -49,7 +49,7 @@ _LAST = [0.0]
 MIN_INTERVAL = float(os.getenv("APCA_MIN_INTERVAL", "0.32"))  # 免费档 200 次/分钟，留余量
 
 
-def _get(url: str, params: dict, session=None) -> dict:
+def _get(url: str, params: dict, session=None) -> dict | list[dict]:
     import requests
 
     s = session or requests
@@ -67,6 +67,19 @@ def _get(url: str, params: dict, session=None) -> dict:
         return r.json()
     r.raise_for_status()
     return {}
+
+
+def market_calendar(start: str, end: str) -> list[dict]:
+    """Regular-session dates and local close times, including early closes."""
+    from requests import HTTPError
+
+    params = {"start": start, "end": end}
+    try:
+        return _get("https://paper-api.alpaca.markets/v2/calendar", params)
+    except HTTPError as exc:
+        if exc.response is None or exc.response.status_code not in (401, 403):
+            raise
+        return _get("https://api.alpaca.markets/v2/calendar", params)
 
 
 def _paged(url: str, params: dict, key: str, session=None):
