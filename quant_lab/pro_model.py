@@ -521,12 +521,14 @@ def simulate(open_px: pd.DataFrame, targets: pd.DataFrame, cost_bps: pd.DataFram
         scales[d] = scale
         seg = r.iloc[a:b].fillna(0.0)
         growth = (1 + seg).cumprod()
-        values = growth.mul(tgt, axis=1)
-        cash = 1 - tgt.sum()
+        # 先从开盘净值里付手续费，再按扣费后的净值建仓（Codex 审查 P1）：
+        # 成交额随扣费后净值缩放，E' + E'·tc = 1 → E' = 1 / (1 + tc)
+        eq = 1.0 / (1.0 + tc)
+        values = growth.mul(tgt * eq, axis=1)
+        cash = eq * (1 - tgt.sum())
         port = values.sum(axis=1) + cash
         prev = pd.concat([pd.Series([1.0]), port.iloc[:-1].reset_index(drop=True)]).values
         dret = port.values / prev - 1
-        dret[0] -= tc
         daily.iloc[a:b] = dret
         hist.extend(dret.tolist())
         current = values.iloc[-1] / port.iloc[-1]

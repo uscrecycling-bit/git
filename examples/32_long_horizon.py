@@ -93,7 +93,7 @@ def main():
                 continue
             full = pd.DataFrame(rows).set_index("d")
             df = full["ex"]
-            disc, val = bu.split_cohorts(df.index, H, SPLIT)  # 跨越分界的批次两边都不用
+            disc, val = bu.split_cohorts(df.index, H, SPLIT, sessions=o.index)  # 跨越分界的批次两边都不用
             parts = []
             for lab, part in (("发现期", df[disc]), ("验证期", df[val])):
                 step = max(1, H // 3)

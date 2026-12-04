@@ -95,7 +95,7 @@ def main():
                 continue
             df = pd.DataFrame(rows[H], columns=["d", "ex", "n"]).set_index("d")
             out = []
-            disc, val = bu.split_cohorts(df.index, H, SPLIT)
+            disc, val = bu.split_cohorts(df.index, H, SPLIT, sessions=o.index)
             for lab, part in (("发现期", df[disc]), ("验证期", df[val])):
                 nono = part["ex"].iloc[::H]
                 t = nono.mean() / nono.std() * np.sqrt(len(nono)) if len(nono) > 2 and nono.std() > 0 else np.nan

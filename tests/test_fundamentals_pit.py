@@ -48,7 +48,8 @@ def test_sue_events_available_only_after_filing():
 
 def test_annual_events_use_first_report():
     a = fp.annual_events(facts())
-    row = a[a["filed"] == pd.Timestamp("2017-02-15")].iloc[0]
+    # 每个特征单独一条事件；这里各字段同日申报，合并后检查数值
+    row = a[a["filed"] == pd.Timestamp("2017-02-15")].groupby("filed").first().iloc[0]
     assert row["净利润"] == 110.0  # 没被 2018 年的重述值 999 覆盖
     assert row["盈利能力"] == 300.0 / 1100.0
     assert np.isclose(row["资产增长"], -0.1)

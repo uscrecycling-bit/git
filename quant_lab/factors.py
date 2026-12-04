@@ -30,10 +30,16 @@ def compute(universe: dict[str, pd.DataFrame]) -> dict[str, pd.DataFrame]:
 
 
 def forward_returns(universe: dict[str, pd.DataFrame], horizon: int = 21) -> pd.DataFrame:
-    """未来 horizon 天的收益（只用于检验，不能当作信号）。"""
-    return pd.DataFrame(
-        {tk: px["Close"].shift(-horizon) / px["Close"] - 1 for tk, px in universe.items()}
-    )
+    """未来 horizon 个交易日的收益（只用于检验，不能当作信号）。
+    在统一交易日历（所有标的日期的并集）上平移，不在单只股票自己的行上平移：
+    停牌或缺数据时，标签的结束日仍是日历上的第 d+horizon 天，缺价就记缺失，
+    这样"标签何时成熟"对所有股票一致（Codex 审查 P0）。"""
+    cal = pd.DatetimeIndex(sorted(set().union(*[px.index for px in universe.values()]))) if universe else pd.DatetimeIndex([])
+    out = {}
+    for tk, px in universe.items():
+        c = px["Close"].reindex(cal)
+        out[tk] = c.shift(-horizon) / c - 1
+    return pd.DataFrame(out, index=cal)
 
 
 def information_coefficient(factor: pd.DataFrame, fwd: pd.DataFrame, min_names: int = 5) -> pd.Series:

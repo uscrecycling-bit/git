@@ -39,7 +39,17 @@ def part_a(P, members, L):
     o, c = P["Open"], P["Close"]
     idx = c.index
     rows = []
-    prev_w = None
+    prev = {"top": None, "ew": None}  # 上期期末（已按实际收益漂移）的持仓
+
+    def turnover(key, w, r):
+        """同一账本：上期持仓按实际收益漂移后，与本期目标权重之差 = 换手（Codex 审查：策略和基准成本同口径）。"""
+        pw = prev[key]
+        u = w.index.union(pw.index) if pw is not None else w.index
+        to = 1.0 if pw is None else (w.reindex(u, fill_value=0) - pw.reindex(u, fill_value=0)).abs().sum()
+        g = w * (1 + r.reindex(w.index).fillna(0))
+        prev[key] = g / g.sum() if g.sum() > 0 else g
+        return to
+
     for i, d in enumerate(s.index[:-1]):
         a = idx.searchsorted(d, side="right")
         b = idx.searchsorted(s.index[i + 1], side="right")
@@ -55,13 +65,14 @@ def part_a(P, members, L):
         top = sc_[cols].rank(pct=True) >= 0.8
         w = pd.Series(0.0, index=cols)
         w[top] = 1 / top.sum()
-        to = 1.0 if prev_w is None else (w.reindex(prev_w.index.union(w.index), fill_value=0) - prev_w.reindex(prev_w.index.union(w.index), fill_value=0)).abs().sum()
-        prev_w = w
-        rows.append({"date": d, "top": (w * r).sum() - to * COST, "ew": r.mean() - COST * 0.1})  # 等权基准每月少量再平衡成本
+        ew = pd.Series(1 / len(cols), index=cols)
+        to_top, to_ew = turnover("top", w, r), turnover("ew", ew, r)
+        rows.append({"date": d, "entry": idx[a], "exit": idx[b],
+                     "top": (w * r).sum() - to_top * COST, "ew": r.mean() - to_ew * COST})
     df = pd.DataFrame(rows).set_index("date")
     L += ["A. 选股层公平检验（次日开盘成交、扣成本、同股票池等权基准）", ""]
-    for lab, a_, b_ in (("发现期 2013–2020", None, SPLIT), ("验证期 2021 起", SPLIT, None)):
-        x = df.loc[a_:b_]
+    # 按实际成交日切分：发现期 = 退出在分界前，验证期 = 入场在分界及之后（Codex 审查）
+    for lab, x in (("发现期 2013–2020", df[df["exit"] < SPLIT]), ("验证期 2021 起", df[df["entry"] >= SPLIT])):
         ex = x["top"] - x["ew"]
         ann = lambda r: (1 + r).prod() ** (12 / len(r)) - 1  # noqa: E731
         L.append(f"  【{lab}】{len(x)} 个月：前 20% 年化 {ann(x['top']):+.1%} vs 等权 {ann(x['ew']):+.1%}；"

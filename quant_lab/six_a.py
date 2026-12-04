@@ -137,9 +137,10 @@ def rolling_ic_weights(
     还没有足够历史时，所有因子等权。
     """
     ics = pd.DataFrame({k: factors.information_coefficient(f, fwd) for k, f in factor_tables.items()})
-    known = ics.shift(horizon + 1)  # 延迟到 IC 真正可知的那天
     dates = next(iter(factor_tables.values())).index
-    known = known.reindex(dates)
+    # 先放到完整交易日历上再按天延迟；不能按 IC 表的行数延迟（缺 IC 的日子会让延迟变短，Codex 审查 P0）
+    cal = dates.union(fwd.index).union(ics.index)
+    known = ics.reindex(cal).shift(horizon + 1).reindex(dates)
     mean_ic = known.rolling(window, min_periods=min_obs).mean()
     w = mean_ic.clip(lower=0).fillna(0.0)  # 还没有 IC 历史的因子，权重记 0
     total = w.sum(axis=1)

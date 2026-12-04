@@ -105,22 +105,37 @@ def train(data, feats, target, rebal):
 
 
 def long_short(score, fwd, elig, spy_fwd):
-    ls, top, bot = {}, {}, {}
+    """信号日先冻结排名（只用当天可得的分数和资格），再看收益；不能先删"未来没有退出价"的股票再排名
+    （Codex 审查 P0）。入选但缺退出收益的股票不计入均值，缺失数另行报告，偏差方向见说明。
+    对冲 beta 只用此前已到期的月份估计（扩展窗口，滞后 1 期），不用全样本。"""
+    ls, top, bot, miss = {}, {}, {}, {}
     for d in score.index.intersection(fwd.index):
         s = score.loc[d].where(elig.loc[d]).dropna()
-        y = fwd.loc[d].reindex(s.index)
-        ok = y.notna()
-        s, y = s[ok], y[ok]
         if len(s) < 50:
             continue
         hi, lo = s >= s.quantile(1 - Q), s <= s.quantile(Q)
+        y = fwd.loc[d].reindex(s.index)
         top[d], bot[d] = y[hi].mean(), y[lo].mean()
+        miss[d] = int(y[hi | lo].isna().sum())
         ls[d] = top[d] - bot[d]
-    ls, top, bot = pd.Series(ls), pd.Series(top), pd.Series(bot)
+    ls, top, bot = pd.Series(ls, dtype=float), pd.Series(top, dtype=float), pd.Series(bot, dtype=float)
     m = spy_fwd.reindex(top.index)
-    beta = np.cov(top, m)[0, 1] / m.var() if len(top) > 12 else np.nan
-    hedged = top - beta * m
-    ls_beta = np.cov(ls, m)[0, 1] / m.var() if len(ls) > 12 else np.nan
+
+    def past_beta(y):
+        b = pd.Series(np.nan, index=y.index)
+        for i in range(13, len(y)):
+            yy, mm = y.iloc[:i - 1], m.iloc[:i - 1]  # 滞后 1 期：上个月的标签到本月才成熟
+            ok = yy.notna() & mm.notna()
+            if ok.sum() > 12 and mm[ok].var() > 0:
+                b.iloc[i] = np.cov(yy[ok], mm[ok])[0, 1] / mm[ok].var()
+        return b
+
+    bt = past_beta(top)
+    hedged = top - bt * m
+    beta = float(bt.dropna().iloc[-1]) if bt.notna().any() else np.nan
+    lb = past_beta(ls)
+    ls_beta = float(lb.dropna().iloc[-1]) if lb.notna().any() else np.nan
+    long_short.missing = pd.Series(miss, dtype=float)
     return ls, hedged, beta, ls_beta
 
 

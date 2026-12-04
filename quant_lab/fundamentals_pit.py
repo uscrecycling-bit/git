@@ -67,7 +67,8 @@ def quarterly_eps(facts: dict) -> pd.DataFrame:
             continue  # 已经有这个季度
         win = q[(q["end"] > a["end"] - pd.Timedelta(days=300)) & (q["end"] < a["end"] - pd.Timedelta(days=60))]
         if len(win) == 3:
-            extra.append({"end": a["end"], "filed": a["filed"], "val": a["val"] - win["val"].sum()})
+            # 推出的 Q4 要等年报和前三季都已申报才可用（取最晚的申报日，Codex 审查 P0）
+            extra.append({"end": a["end"], "filed": max(a["filed"], win["filed"].max()), "val": a["val"] - win["val"].sum()})
     if extra:
         q = pd.concat([q, pd.DataFrame(extra)], ignore_index=True)
     return q.sort_values("end").reset_index(drop=True)
@@ -78,18 +79,22 @@ def sue_events(q: pd.DataFrame, min_hist: int = 4, window: int = 8) -> pd.DataFr
     if len(q) < min_hist + 4:
         return pd.DataFrame(columns=["filed", "SUE"])
     q = q.sort_values("end").reset_index(drop=True)
-    diffs = []
+    diffs, avail = [], []
     for i, r in q.iterrows():
         prev = q[(q["end"] < r["end"] - pd.Timedelta(days=340)) & (q["end"] > r["end"] - pd.Timedelta(days=390))]
         diffs.append(r["val"] - prev["val"].iloc[-1] if len(prev) else np.nan)
-    q["d"] = diffs
+        # 同比差要等本季和去年同季都已申报（迟报的基数不能提前用）
+        avail.append(max(r["filed"], prev["filed"].iloc[-1]) if len(prev) else r["filed"])
+    q["d"], q["avail"] = diffs, avail
     out = []
     for i in range(len(q)):
-        hist = q["d"].iloc[max(0, i - window):i].dropna()
-        if len(hist) >= min_hist and pd.notna(q["d"].iloc[i]):
-            sd = hist.std(ddof=1)
+        win = q.iloc[max(0, i - window):i]
+        win = win[win["d"].notna()]
+        if len(win) >= min_hist and pd.notna(q["d"].iloc[i]):
+            sd = win["d"].std(ddof=1)
             if sd > 0:
-                out.append({"filed": q["filed"].iloc[i], "SUE": float(np.clip(q["d"].iloc[i] / sd, -10, 10))})
+                when = max(q["avail"].iloc[i], win["avail"].max())  # 用到的所有数据都已公开
+                out.append({"filed": when, "SUE": float(np.clip(q["d"].iloc[i] / sd, -10, 10))})
     return pd.DataFrame(out)
 
 
@@ -102,28 +107,40 @@ def annual_events(facts: dict) -> pd.DataFrame:
     if gp.empty:
         rev = _duration(_rows(facts, REV_TAGS, "USD"), 350, 380)
         cogs = _duration(_rows(facts, COGS_TAGS, "USD"), 350, 380)
-        gp = rev.merge(cogs[["end", "val"]], on="end", suffixes=("", "_c"))
+        gp = rev.merge(cogs[["end", "val", "filed"]], on="end", suffixes=("", "_c"))
         gp["val"] = gp["val"] - gp["val_c"]
     ocf = _duration(_rows(facts, OCF_TAGS, "USD"), 350, 380)
     assets = _instant(_rows(facts, ASSET_TAGS, "USD"))
 
     def near(df, end, tol=10):
+        """返回 (数值, 申报日)；找不到返回 (nan, NaT)。"""
         if df.empty:
-            return np.nan
+            return np.nan, pd.NaT
         m = df[abs((df["end"] - end).dt.days) <= tol]
-        return float(m["val"].iloc[0]) if len(m) else np.nan
+        if not len(m):
+            return np.nan, pd.NaT
+        f = m["filed"].iloc[0]
+        if "filed_c" in m:  # 毛利由收入−成本推出：两者都申报了才可用
+            f = max(f, m["filed_c"].iloc[0])
+        return float(m["val"].iloc[0]), f
 
+    # 每个特征单独成一条事件，申报日 = 参与计算的所有字段里最晚的那个（Codex 审查 P0：
+    # 以前只沿用净利润的申报日，晚申报的毛利、现金流、资产会被提前用上）
     out = []
     for _, r in ni.iterrows():
-        a = near(assets, r["end"])
-        a_prev = near(assets, r["end"] - pd.Timedelta(days=365), tol=20)
+        a, fa = near(assets, r["end"])
+        a_prev, fp = near(assets, r["end"] - pd.Timedelta(days=365), tol=20)
         if not a or np.isnan(a) or a <= 0:
             continue
-        g, o = near(gp, r["end"]), near(ocf, r["end"])
-        out.append({"filed": r["filed"], "净利润": r["val"],
-                    "盈利能力": g / a if pd.notna(g) else np.nan,
-                    "应计质量": -(r["val"] - o) / a if pd.notna(o) else np.nan,
-                    "资产增长": -(a / a_prev - 1) if pd.notna(a_prev) and a_prev > 0 else np.nan})
+        g, fg = near(gp, r["end"])
+        o, fo = near(ocf, r["end"])
+        out.append({"filed": r["filed"], "净利润": r["val"]})
+        if pd.notna(g):
+            out.append({"filed": max(fa, fg), "盈利能力": g / a})
+        if pd.notna(o):
+            out.append({"filed": max(r["filed"], fa, fo), "应计质量": -(r["val"] - o) / a})
+        if pd.notna(a_prev) and a_prev > 0:
+            out.append({"filed": max(fa, fp), "资产增长": -(a / a_prev - 1)})
     return pd.DataFrame(out)
 
 
