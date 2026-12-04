@@ -126,7 +126,7 @@ def section_direction(L):
         try:
             from quant_lab import signals as sg
             sg.write("总仓位", [{"代码": "SPY", "方向": {"进攻": "多", "中性": "中性", "防守": "空"}[st["档位"]],
-                               "强度": int(st["股票仓位上限"] * 100), "止损": "", "状态": "观察"}], pd.Timestamp.today())
+                               "强度": int(st["股票仓位上限"] * 100), "止损": "", "状态": "观察"}], px.index[-1])
         except Exception as e:  # noqa: BLE001
             print(f"写信号失败：{e}")
         try:
