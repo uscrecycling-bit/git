@@ -1,4 +1,4 @@
-# 给 AI 智能体的使用说明（Claude / Muse / Duet / 其他）
+# 给 AI 智能体的使用说明（Claude / Muse / ChatGPT / Codex / 其他）
 
 这个仓库是一个美股量化研究系统（6A 框架：FA 基本面、TA 技术、MA 资金、SA 情绪、PA 政策、EA 事件）。
 任何 AI 智能体都可以按下面的方式**读取结果**或**运行模型**。只做研究，不下单，不构成投资建议。
@@ -37,8 +37,18 @@ python examples/14_ml_model.py              # 自己的 ML 模型（LightGBM 前
 ## 4. 协作规则
 - **先读 `shared/统一训练方案.md`**：想法登记格式、统一检验标准、统一信号格式（`data/signals/*.csv`）、合并与晋级规则都在那里。
 - 结论以回测为准：没有经过检验的信号只能叫“观察”。新想法写进 `shared/待检验.md`。
-- 只追加、不删除别人在 `shared/` 里写的内容；代码改动（`scripts/`、`quant_lab/`、`examples/`、`.github/`）交给 Claude，并附测试。
+- 只追加、不删除别人在 `shared/` 里写的内容。
+- 代码改动（`scripts/`、`quant_lab/`、`examples/`、`.github/`）：Claude 可直接改；**Codex 和其他 AI 只能新建分支提 PR**，附测试，由 Claude 审查合并。
 - 不提交密钥、账号或个人信息；密钥只放 GitHub Secrets。
 - 不代替用户下单、发消息或做交易决定。
 
 Muse 的详细分工见 `shared/给Muse的说明.md`；ChatGPT 的见 `shared/给ChatGPT的说明.md`。
+
+## 5. 给 Codex（自动读取本文件）
+1. 当前任务见 `shared/给ChatGPT和Codex的交接-2026-12-03.md`：第二节 P0 预测实验（`examples/37_p0_forecast.py` + `tests/test_p0_forecast.py`）。
+2. 分支命名 `codex/<任务>-<日期>`，例如 `codex/p0-forecast-20261204`；**不要推 main**。
+3. 提交前本地跑 `python -m pytest -q`，全部通过；不能用未来数据（标签从 t+1 开盘价起算，特征只用 t 日收盘前可得的数据）。
+4. 取价格用 `quant_lab.pro_model.download_prices`；回测工具用 `quant_lab/backtest_utils.py`（`exit_prices`、`newey_west_t`、`split_cohorts`）。
+5. 需要在 GitHub 上跑：PR 合并后由 Claude 写 `backtests/request.txt`（所有脚本写在**同一行** `EXAMPLES=`，分开提交会被并发取消）。
+6. 不提交密钥、原始授权数据（逐笔、原始期权链、新闻全文）；只提交派生汇总。
+7. PR 说明里写：改了什么、测试结果、已知局限；并在 `shared/交接日志.md` 顶部追加一条。
