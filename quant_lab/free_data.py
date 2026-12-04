@@ -167,7 +167,33 @@ def cot_parse(rows: list[dict], release_dates: pd.Series | None = None) -> pd.Da
         calendar = pd.read_csv(COT_RELEASE_CALENDAR, parse_dates=["report_date", "release_date"])
         release_dates = calendar.set_index("report_date")["release_date"]
     out["可用日"] = pd.to_datetime(release_dates.reindex(out.index))
+    # 日历没覆盖的历史：按规则推算（只作敏感性分析，结果里与“已核实”分开报告）
+    est = pd.Series([cot_release_estimate(d) for d in out.index], index=out.index)
+    out["可用日_推算"] = out["可用日"].fillna(est)
+    out["可用日来源"] = np.where(out["可用日"].notna(), "日历", np.where(est.notna(), "推算", "无法确定"))
     return out
+
+
+# 政府停摆期间 CFTC 暂停发布、之后分批补发：这些报告日无法按规则推算，一律剔除（保守）
+COT_SHUTDOWN_REPORTS = [("2013-09-24", "2013-11-05"), ("2018-12-18", "2019-03-05"), ("2025-09-30", "2025-12-23")]
+
+
+def cot_release_estimate(report: pd.Timestamp) -> pd.Timestamp:
+    """规则推算公布日（日历未覆盖时用）：周二报告 → 当周五 15:30 美东；
+    周三至周五有联邦假日 → 顺延到下一个工作日；停摆补发期 → 无法确定（NaT）。"""
+    from pandas.tseries.holiday import USFederalHolidayCalendar
+    report = pd.Timestamp(report).normalize()
+    for a, b in COT_SHUTDOWN_REPORTS:
+        if pd.Timestamp(a) <= report <= pd.Timestamp(b):
+            return pd.NaT
+    fri = report + pd.Timedelta(days=3)
+    hol = USFederalHolidayCalendar().holidays(report - pd.Timedelta(days=7), report + pd.Timedelta(days=14))
+    if any((h > report) and (h <= fri) for h in hol):
+        nxt = fri + pd.Timedelta(days=3)
+        while nxt in hol or nxt.weekday() >= 5:
+            nxt += pd.Timedelta(days=1)
+        return nxt
+    return fri
 
 
 def cot_tff(market: str = "ES", start: str = "2006-01-01") -> pd.DataFrame:

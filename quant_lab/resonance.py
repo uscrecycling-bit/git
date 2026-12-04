@@ -53,7 +53,9 @@ def signals(spy_close: pd.Series, vix: pd.Series, vix3m: pd.Series | None = None
     if cot is not None and "杠杆基金净占比" in cot:
         pr = _pct_rank(cot["杠杆基金净占比"], 156, 52)
         b4 = (pr >= 0.8).astype(float).where(pr.notna())
-        out["B4期货回补"] = _align(b4, cot["可用日"], idx)
+        avail = cot["可用日_推算"] if "可用日_推算" in cot else cot["可用日"]
+        ok = avail.notna()
+        out["B4期货回补"] = _align(b4[ok], avail[ok], idx)
     if net_liq is not None:
         ch = net_liq - net_liq.shift(13)
         up = (ch > 0).astype(float).where(ch.notna())

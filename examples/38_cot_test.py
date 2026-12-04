@@ -27,8 +27,13 @@ for mkt in ["ES", "NQ"]:
     if d.empty:
         out.append(f"- {mkt}：无 COT 数据")
         continue
-    verified = d.dropna(subset=["可用日"]).sort_values("可用日", kind="stable")
-    out.append(f"- {mkt} 可核验发布时间 {len(verified)}/{len(d)}；只有这些记录进入百分位和回测。")
+    n_ver = int(d["可用日"].notna().sum())
+    # 官方日历只覆盖近一年多，不够做历史检验；主检验用“日历优先、其余按规则推算”的发布日，
+    # 停摆补发期剔除。另报告只用已核实日期的样本数（Codex PR #4 的严格口径）。
+    verified = d.dropna(subset=["可用日_推算"]).copy()
+    verified["可用日"] = verified["可用日_推算"]
+    verified = verified.sort_values("可用日", kind="stable")
+    out.append(f"- {mkt}：官方日历核实 {n_ver}/{len(d)} 份；规则推算补足后可用 {len(verified)} 份（停摆补发期剔除）。")
     for g in fd.COT_GROUPS:
         col = f"{g}净占比"
         if col not in verified:
@@ -56,7 +61,8 @@ for mkt in ["ES", "NQ"]:
                     row.append(f"{tag} n={len(sel)} 均值 {sel['ret'].mean():+.2%} vs 基准 {s['ret'].mean():+.2%} t={t:.2f}")
                 out.append(f"- {mkt} {g} {nm} 持有{H}日：" + "；".join(row))
     out.append("")
-out += ["判定：发现期和验证期同向、验证期 t ≥ 2 才算有效；发布日覆盖不足时结论待检验。",
+out += ["判定：发现期和验证期同向、验证期 t ≥ 2 才算有效。",
+        "发布日：日历未覆盖的用规则推算（周五 15:30，假日顺延，停摆补发剔除），在下一个开盘成交；属保守近似。",
         "注意：样本是周频，重叠持有期已用 Newey-West 调整，但独立事件数少，结论偏保守。"]
 txt = "\n".join(out)
 print(txt)

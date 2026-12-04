@@ -43,3 +43,14 @@ def test_pct_rank_no_future():
     s2 = s.copy(); s2.iloc[80:] = -1e9
     b = fd.pct_rank_trailing(s2, 60)
     assert a.iloc[:80].equals(b.iloc[:80])
+
+
+def test_release_estimate_fills_history_but_skips_shutdowns():
+    rows = [{"report_date_as_yyyy_mm_dd": d, "open_interest_all": "100"}
+            for d in ["2020-01-07", "2020-11-24", "2019-01-08", "2025-09-30"]]
+    d = fd.cot_parse(rows)
+    assert d.loc["2020-01-07", "可用日_推算"] == pd.Timestamp("2020-01-10")
+    assert d.loc["2020-11-24", "可用日_推算"] == pd.Timestamp("2020-11-30")  # 感恩节周顺延
+    assert pd.isna(d.loc["2019-01-08", "可用日_推算"])                       # 停摆补发：剔除
+    assert d.loc["2025-09-30", "可用日_推算"] == pd.Timestamp("2025-11-19")  # 日历优先
+    assert d.loc["2020-01-07", "可用日来源"] == "推算"
