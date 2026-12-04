@@ -74,6 +74,7 @@ def predict_block(price: pd.DataFrame, families: dict[str, pd.DataFrame], target
             continue
         # Same training coverage for all three legs of the ablation.
         out.loc[covered_test, f"{name}·同期价格"] = fit(price, covered_train, covered_test)
+        out.loc[covered_test, f"{name}·同期上行频率"] = y.loc[covered_train].mean()
         out.loc[covered_test, f"{name}·单独"] = fit(x, covered_train, covered_test)
         out.loc[covered_test, f"{name}·叠加"] = fit(pd.concat([price, x], axis=1), covered_train, covered_test)
     return out.assign(fit_cutoff=cutoff, last_train_exit=target.loc[train, "exit"].max())

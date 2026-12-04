@@ -42,6 +42,33 @@ def test_availability_never_backfills_and_expires():
     assert aligned.loc[days[9], "macro"] == 6
 
 
+def test_breadth_uses_previous_snapshot_and_counts_unpriced_members():
+    dates = pd.bdate_range("2019-01-01", periods=270)
+    close = pd.DataFrame({"A": np.linspace(200, 100, len(dates)),
+                          "B": np.linspace(100, 200, len(dates))}, index=dates)
+    roster = pd.DataFrame({"set": [{"A"}, {"B"}, {"B", "C", "D"}, {"B"}]},
+                          index=dates[[0, 220, 240, 260]])
+    stats = p0.breadth_features(close, roster)
+    assert stats.loc[dates[220], "广度冲洗"] == 1
+    assert stats.loc[dates[221], "广度冲洗"] == 0
+    assert stats.loc[dates[240], "站上200日占比"] == 1
+    assert stats.loc[dates[241]:, "站上200日占比"].isna().all()
+    modified = close.copy()
+    modified.iloc[231:] *= 5
+    pd.testing.assert_frame_equal(stats.iloc[:231], p0.breadth_features(modified, roster).iloc[:231])
+
+
+def test_credit_feature_lags_observations_and_preserves_future_invariance():
+    dates = pd.bdate_range("2024-01-01", periods=40)
+    spread = pd.Series(np.arange(40, dtype=float), index=dates)
+    out = p0.credit_features(spread, dates)
+    assert out.loc[dates[10], "Baa利差"] == spread.iloc[9]
+    assert out.loc[dates[25], "Baa利差变化20"] == 20
+    modified = spread.copy()
+    modified.loc[dates[25]:] *= 2
+    pd.testing.assert_frame_equal(out.loc[:dates[25]], p0.credit_features(modified, dates).loc[:dates[25]])
+
+
 def test_future_changes_leave_prior_probabilities_and_train_rate_unchanged():
     dates = pd.bdate_range("2016-01-04", periods=1000)
     original = prices(dates)
@@ -91,6 +118,8 @@ def test_ablation_matches_coverage_and_preserves_calendar_blocks():
     covered = extra.reindex(out.index).notna().iloc[:, 0]
     assert out.loc[covered, columns].notna().all().all()
     assert out.loc[~covered, columns].isna().all().all()
+    train = df.train_rows(target, dates[1000], 20) & x.notna().all(axis=1) & extra.notna().iloc[:, 0]
+    assert out.loc[covered, "额外数据·同期上行频率"].eq(target.loc[train, "up"].mean()).all()
     assert np.isfinite(df.brier_delta(pd.concat([out, out]), columns[2], columns[0], 20)).all()
 
 
@@ -99,12 +128,17 @@ def test_synthetic_output_emits_probabilities_for_all_symbols(monkeypatch, capsy
     close = prices(dates)
     panel = {key: pd.DataFrame({symbol: close for symbol in p0.SYMBOLS})
              for key in ("Open", "Close", "High", "Low", "Volume")}
-    monkeypatch.setattr(p0, "make_families", lambda panel, sessions, symbols: ((s, {}) for s in symbols))
+    shared = pd.DataFrame({"广度": close.rolling(5).mean(), "信用": close.rolling(20).mean()})
+    combined = {p0.MARKET_FAMILIES[-1]: shared}
+    monkeypatch.setattr(p0, "make_families",
+                        lambda panel, sessions, symbols: ((s, combined if s == "SPY" else {}) for s in symbols))
     p0.run(panel)
     output = capsys.readouterr().out
     for symbol in p0.SYMBOLS:
         for horizon in p0.HORIZONS:
             assert f"{symbol:5} {horizon:2}日 | " in output
-    assert "数据不足" not in output
+    assert "日 | 数据不足" not in output
+    assert output.count("| 广度+信用 数据不足") == 24
+    assert "留出 广度+信用·叠加 对同期历史上涨频率" in output
     assert "校准" in output
     assert "95%区块区间" in output

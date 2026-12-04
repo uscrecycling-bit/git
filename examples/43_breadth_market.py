@@ -63,7 +63,8 @@ def breadth_series(c: pd.DataFrame, mask: pd.DataFrame) -> pd.DataFrame:
     has = mask & sma.notna() & c.notna()
     above = ((c > sma) & has).sum(axis=1) / has.sum(axis=1).replace(0, np.nan)
     out = pd.DataFrame({"上涨占比": ratio, "EMA10": ratio.ewm(span=10, adjust=False).mean(),
-                        "站上200日占比": above, "覆盖": valid.sum(axis=1) / mask.sum(axis=1).replace(0, np.nan)})
+                        "站上200日占比": above, "覆盖": valid.sum(axis=1) / mask.sum(axis=1).replace(0, np.nan),
+                        "200日覆盖": has.sum(axis=1) / mask.sum(axis=1).replace(0, np.nan)})
     return out
 
 
