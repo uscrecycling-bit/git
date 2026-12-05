@@ -544,6 +544,55 @@ def trend_score(x, mkt: float) -> tuple[float, dict]:
     return round(50 + 50 * float(np.clip(total, -1, 1)), 1), {k: round(v, 2) for k, v in parts.items()}
 
 
+# 西蒙斯：捕捉很多不同的信号，每天全部记下来（data/signal_matrix/日期.csv），攒够历史后按每个信号的真实预测力（IC）定权重。
+# 方向：+1 = 数值越大越看多；−1 = 越大越看空。类别权重沿用用户顺序（技术 > 资金 > 情绪）。💭 观察
+SIGNALS = {
+    # 技术（趋势、位置、强弱）
+    "8指标": ("技术", +1), "阶段分": ("技术", +1), "趋势模板": ("技术", +1), "RS评级": ("技术", +1), "相对20": ("技术", +1),
+    "相对60": ("技术", +1), "离52周高": ("技术", +1), "ADX值": ("技术", +1), "书本多空": ("技术", +1),
+    # 资金（主力、筹码）
+    "大单5日": ("资金", +1), "量价比": ("资金", +1), "威科夫分": ("资金", +1), "派发日": ("资金", -1), "回补天数": ("资金", +1),
+    # 情绪
+    "恐贪": ("情绪", -1), "恐慌消退": ("情绪", +1),
+    # 基本面
+    "好公司": ("基本面", +1), "β": ("基本面", -1),
+}
+CAT_W = {"技术": 0.40, "资金": 0.30, "情绪": 0.15, "基本面": 0.15}
+BULL = ("底背离", "弹簧", "回抽支撑", "三重滤网买", "头肩底突破", "布林挤压突破", "海龟55日突破", "达瓦斯箱体突破", "放量突破", "多周期一致多", "趋势模板")
+BEAR = ("顶背离", "上冲回落", "反抽阻力", "跌超8%", "三重滤网卖", "头肩顶跌破", "布林挤压跌破", "海龟55日跌破", "多周期一致空")
+
+
+def signal_matrix(r: pd.DataFrame, good: set) -> pd.DataFrame:
+    """把每只股票的十几个原始信号整理成一张表（一行一只股票）。"""
+    bk = r["书本"].fillna("")
+    wy = r["威科夫"].fillna("")
+    m = pd.DataFrame({
+        "8指标": r["技术"], "阶段分": r["阶段"].fillna("").str[0].map({"②": 1, "①": 0.3, "③": -0.3, "④": -1}),
+        "趋势模板": bk.str.contains("趋势模板").astype(float), "RS评级": r["RS评级"], "相对20": r["相对20"], "相对60": r["相对60"],
+        "离52周高": r["离52周高"], "ADX值": r["ADX值"] * np.sign(r["相对20"].fillna(0)),
+        "书本多空": bk.apply(lambda b: sum(k in b for k in BULL) - sum(k in b for k in BEAR)),
+        "大单5日": r["资金"], "量价比": np.log2(r["量价比"].clip(lower=0.1)),
+        "威科夫分": wy.apply(lambda w: (1 if any(k in w for k in ("SOS", "LPS", "弹簧")) else 0.5 if w.startswith("吸筹") else 0)
+                          - (1 if any(k in w for k in ("SOW", "LPSY", "UTAD")) else 0.5 if w.startswith("派发") else 0)),
+        "派发日": r.get("派发日"), "回补天数": r["回补天数"],
+        "恐贪": r["情绪"], "恐慌消退": (r["情绪档"] == "恐慌消退").astype(float),
+        "好公司": r["代码"].isin(good).astype(float), "β": r["β"],
+    })
+    m.index = r["代码"]
+    return m
+
+
+def multi_signal_score(m: pd.DataFrame) -> pd.Series:
+    """每个信号在全名单里排百分位（−1…+1，按方向翻转），类别内等权平均，类别间按 CAT_W 加权，得 0–100。"""
+    z = pd.DataFrame(index=m.index)
+    for k, (cat, sgn) in SIGNALS.items():
+        if k in m and m[k].notna().sum() > 10:
+            z[k] = (m[k].rank(pct=True) * 2 - 1) * sgn
+    cats = {c: z[[k for k in z if SIGNALS[k][0] == c]].mean(axis=1) for c in CAT_W}
+    tot = sum(CAT_W[c] * cats[c].fillna(0) for c in CAT_W)
+    return (50 + 50 * tot).round(1)
+
+
 def market_factor(ms: dict, mc: dict, liq: str) -> float:
     base = {"确认上升": 1.0, "上升承压": -0.3, "调整中": -1.0}.get(ms.get("状态"), 0.0)
     b200 = mc.get("上200")
@@ -817,6 +866,17 @@ def main():
     for k in fq.columns:
         r[k] = fq[k]
     vs_pool, pool_rule = good_company_set()
+    sm = signal_matrix(r, vs_pool)
+    r["多信号分"] = multi_signal_score(sm).reindex(r["代码"]).to_numpy()
+    try:
+        md = ROOT / "data/signal_matrix"
+        md.mkdir(parents=True, exist_ok=True)
+        sm.assign(多信号分=r.set_index("代码")["多信号分"], 趋势分=r.set_index("代码")["趋势分"]).round(4).to_csv(md / f"{pd.Timestamp(day):%Y-%m-%d}.csv")
+        cr = sm.astype(float).corr(method="spearman")
+        hi_c = [(a, b, cr.loc[a, b]) for i, a in enumerate(cr.index) for b in cr.index[i + 1:] if abs(cr.loc[a, b]) >= 0.7]
+    except Exception as e:  # noqa: BLE001
+        hi_c = []
+        print(f"信号矩阵失败：{e}")
     r["好公司"] = r["代码"].isin(vs_pool)
     r["强趋势"] = (r["阶段"] == "②上升") & r["书本"].fillna("").str.contains("趋势模板") & (r["RS评级"].fillna(0) >= 70)
     both = r[r["好公司"] & r["强趋势"]].sort_values("技术", ascending=False)
@@ -839,11 +899,15 @@ def main():
            f"   - **趋势总分**（0–100，技术 40% + 资金 30% + 情绪 15% + 大盘 15%；≥65 向上、≤35 向下）：最高 "
            + "、".join(f"{x['代码']} {x['趋势分']:.0f}" for _, x in r.sort_values("趋势分", ascending=False).head(8).iterrows())
            + "；最低 " + "、".join(f"{x['代码']} {x['趋势分']:.0f}" for _, x in r.sort_values("趋势分").head(5).iterrows()) + "。",
+           f"   - **多信号分**（西蒙斯：{len(SIGNALS)} 个不同信号，每个排百分位后按类别加权；每天全部存进 data/signal_matrix/，攒够历史后按真实预测力定权重）：最高 "
+           + "、".join(f"{x['代码']} {x['多信号分']:.0f}" for _, x in r.sort_values("多信号分", ascending=False).head(8).iterrows())
+           + "；最低 " + "、".join(f"{x['代码']} {x['多信号分']:.0f}" for _, x in r.sort_values("多信号分").head(5).iterrows()) + "。"
+           + (f" 高度相关（|ρ|≥0.7，信息重复）：{'、'.join(f'{a}–{b} {c:.2f}' for a, b, c in hi_c[:6])}。" if hi_c else ""),
            "", "**整合模型 · 今日候选**（选股池 + 五问 + 趋势总分；按趋势总分排序，前 15 只。✓ 是 / · 否）", "",
-           "| 代码 | 收盘 | 趋势分 | ①大盘 | ②趋势 | ③大户 | ④情绪 | 结论 | 买点（突破） | 止损 | 仓位 | 池 |", "|---|---:|---:|:-:|:-:|:-:|:-:|---|---:|---:|---:|---|"]
+           "| 代码 | 收盘 | 趋势分 | 多信号分 | ①大盘 | ②趋势 | ③大户 | ④情绪 | 结论 | 买点（突破） | 止损 | 仓位 | 池 |", "|---|---:|---:|---:|:-:|:-:|:-:|:-:|---|---:|---:|---:|---|"]
     cand = r[r["结论"].str.match("✅|🟡")].sort_values("趋势分", ascending=False).head(15)
     ck = lambda b: "✓" if bool(b) else "·"  # noqa: E731
-    box += [f"| {x['代码']} | {x['收盘']:.2f} | {x['趋势分']:.0f} | {ck(x['Q1大盘'])} | {ck(x['Q2趋势'])} | {ck(x['Q3大户'])} | {ck(x['Q4情绪'])} | "
+    box += [f"| {x['代码']} | {x['收盘']:.2f} | {x['趋势分']:.0f} | {x['多信号分']:.0f} | {ck(x['Q1大盘'])} | {ck(x['Q2趋势'])} | {ck(x['Q3大户'])} | {ck(x['Q4情绪'])} | "
             f"{x['结论']} | {'—' if pd.isna(x['买点']) else f'{float(x["买点"]):.2f}'} | {x['止损价']:.2f}（{x['止损%']:+.0%}） | {x['仓位%']:.1%} | "
             f"{'好公司+强趋势' if x['好公司'] and x['强趋势'] else '好公司' if x['好公司'] else '强势股' if x['强趋势'] else '—'} |" for _, x in cand.iterrows()] or ["| 今天没有 | | | | | | | | | | | |"]
     # 🔥 热门榜 × 整合模型（用户：W3Data 热门股榜值得参考；我们自建的热度榜 reports/popular/，ApeWisdom 提及 + FINRA 暗池代理）
