@@ -1,0 +1,23 @@
+{
+  "release": "https://github.com/uscrecycling-bit/git/releases/tag/data-prices",
+  "files": {
+    "alpaca": {
+      "file": "prices_alpaca.pkl.gz",
+      "source": "alpaca",
+      "first_session": "2016-01-04",
+      "last_session": "2026-12-04",
+      "tickers": 2990,
+      "sessions": 2747,
+      "sha256_unzipped": "ce419dc9fd4c823839c9ebe7f116e0e5eb8c9ebed4b1e1967e99b3396a91a46e"
+    },
+    "spliced": {
+      "file": "prices_spliced.pkl.gz",
+      "source": "alpaca_spliced",
+      "first_session": "2005-01-03",
+      "last_session": "2026-12-04",
+      "tickers": 3000,
+      "sessions": 5516,
+      "sha256_unzipped": "7b48897ddcdfb88be70e9b93ff7fa06cf488164c09a0c2313c1a28774c712cc3"
+    }
+  }
+}
