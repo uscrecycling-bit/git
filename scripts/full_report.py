@@ -1,7 +1,7 @@
 """完整分析报告（模型自动出）：技术（详细）+ 主力资金（详细）+ 情绪 + 大盘 + 基本面/事件 + 情景与交易计划。
 
 用法：python scripts/full_report.py NVDA [TSLA ...]
-输出：reports/full/<代码>.md、shared/分析报告/<代码>.md；结论写入统一信号 data/signals/分析报告.csv（观察，零票，纸面打分）。
+输出：reports/full/<代码>.md、shared/分析报告/<代码>.md；历史优势明确时写入观察信号。
 环境变量 FULL_PUSH=1 且有 DISCORD_WEBHOOK_URL 时，把摘要推到 Discord。
 
 标注：✅ 回测验证有效 · 📐 计算 / 历史统计 · 💭 观察或规则判断（未回测）。不构成投资建议。
@@ -44,7 +44,7 @@ def quiet(fn, *a):
     try:
         with redirect_stdout(buf):
             fn(*a)
-    except Exception as e:  # noqa: BLE001
+    except (Exception, SystemExit) as e:
         return f"出错：{type(e).__name__}"
     return None
 
@@ -384,7 +384,7 @@ def fund_block(t):
 
 # ---------------- 计划 ----------------
 
-def plan_block(close, atr, res, sup, stats):
+def plan_block(close, atr, res, sup):
     R = [x for x in res if x["价位"] > close * 1.003]
     S = [x for x in sup if x["价位"] < close * 0.997]
     kr = next((x for x in R if x["星"] >= 3), R[0] if R else None)          # 关键阻力
@@ -395,16 +395,6 @@ def plan_block(close, atr, res, sup, stats):
          f"| 🐂 向上 | 放量收盘站上 {f(kr['价位']) if kr else '—'} → {f(kr2['价位']) if kr2 else '—'} |",
          f"| ➖ 震荡 | {f(ks['价位']) if ks else '—'} – {f(kr['价位']) if kr else '—'} 之间 |",
          f"| 🐻 向下 | 收盘跌破 {f(ks['价位']) if ks else '—'} → {f(ks2['价位']) if ks2 else '—'} |", ""]
-    if stats:
-        L += ["📐 相同打分组合的样本外历史频率", "",
-              "| 持有交易日 | 上涨比例 | 平均超额 | 期末跌超 5% 比例 | 样本 / 交易日 |",
-              "|---|---:|---:|---:|---:|"]
-        for horizon, row in stats:
-            L.append(f"| {horizon} | {row['up']:.1%} | {row['mean_excess']:+.2%} | "
-                     f"{row['loss_5']:.1%} | {row['samples']} / {row['dates']} |")
-        L.append("")
-    else:
-        L += ["当前组合的样本外历史统计不足。", ""]
     rows = []
     if ks and kr:
         entry = ks["价位"]
@@ -520,12 +510,44 @@ def chart_money(t, mf, path):
     return True
 
 
-def summary_block(t, close, stance, total, ts, ms, ss, ks, fx, mf, res, sup, atr):
-    """八、总结判断：一句话结论 + 理由 + 怎么做 + 什么情况改判断（💭 规则生成）。"""
-    R = [x for x in res if x["价位"] > close * 1.003]
-    S = [x for x in sup if x["价位"] < close * 0.997]
-    kr = next((x for x in R if x["星"] >= 3), R[0] if R else None)
-    ks_ = next((x for x in S if x["星"] >= 2), S[0] if S else None)
+def direction_text(direction, stats):
+    if direction:
+        relative = "跑赢" if direction > 0 else "跑输"
+        return f"历史同档显著{relative}同池基准，{'相对偏多' if direction > 0 else '相对偏空'}"
+    if not stats:
+        return "历史上无明显优势，中性（样本不足或交易日尚未完成）"
+    return "历史上无明显优势，中性"
+
+
+def calibration_table(scores, stats):
+    by_horizon = dict(stats)
+    lines = [f"📐 样本外组合 `{calibration.combination(*scores)}`（技术 / 资金 / 情绪 / 大盘，NA 为缺失）", "",
+             "| 持有交易日 | 上涨比例 | 同池平均超额 | Newey–West t | 样本 / 交易日 | 期末跌超 5% |",
+             "|---|---:|---:|---:|---:|---:|"]
+    for horizon in calibration.HORIZONS:
+        row = by_horizon.get(horizon)
+        if row is None:
+            lines.append(f"| {horizon} | — | — | — | 样本不足 | — |")
+        else:
+            lines.append(f"| {horizon} | {row['up']:.1%} | {row['mean_excess']:+.2%} | "
+                         f"{f(row.get('newey_west_t'))} | {row['samples']} / {row['dates']} | {row['loss_5']:.1%} |")
+    return [*lines, ""]
+
+
+def save_report_signals(processed, rows):
+    from quant_lab import signals as sg
+
+    path = sg.DIR / "分析报告.csv"
+    old = pd.read_csv(path, dtype={"日期": str}) if path.is_file() else pd.DataFrame(columns=sg.COLS)
+    for day, symbols in processed.items():
+        current = old[(old["日期"] == str(day)) & ~old["代码"].isin(symbols)]
+        keep = current.drop(columns=["日期"]).to_dict("records")
+        new = rows.get(day, [])
+        if path.is_file() or new:
+            sg.write("分析报告", keep + new, day)
+
+
+def summary_block(t, close, conclusion, ts, ms, ss, ks, fx, mf):
     pats = dict(fx["pats"])
     why = []
     pat = next((f"{k}：{v.split('，')[-2] if '，' in v else v}" for k, v in fx["pats"] if k in ("双底", "双顶", "下降三角形", "上升三角形")), None)
@@ -537,24 +559,12 @@ def summary_block(t, close, stance, total, ts, ms, ss, ks, fx, mf, res, sup, atr
                    f"{'净买' if mf['sgn'] > 0 else '净卖'}" + ("；**价涨资金出（派发）**" if mf["dist"] else "；**价跌资金进（吸筹）**" if mf["accu"] else ""))
     why.append(f"情绪（{ARROW[ss]}）：" + ("恐慌开始消退 ✅" if ss == 1 else "偏贪婪，追高风险大" if ss == -1 else "没有极端读数" if ss == 0 else "情绪数据不足"))
     why.append(f"大盘（{ARROW[ks]}）：" + ("SPY 在 200 日线上方" if ks == 1 else "SPY 在 200 日线下方，降低仓位" if ks == -1 else "大盘数据不足"))
-    if stance == "偏多":
-        act = f"回踩 {f(ks_['价位']) if ks_ else '支撑'} 附近止跌再买（见方案 A），不追高；放量站上 {f(kr['价位']) if kr else '阻力'} 可加仓。"
-    elif stance == "偏空":
-        act = f"不买；有持仓的反弹到 {f(kr['价位']) if kr else '阻力'} 附近减仓，收盘跌破 {f(ks_['价位']) if ks_ else '支撑'} 离场。"
-    else:
-        act = f"先观望，在 {f(ks_['价位']) if ks_ else '支撑'} – {f(kr['价位']) if kr else '阻力'} 区间等方向；只做盈亏比 ≥1.5 倍的方案。"
-    one = {"偏多": "可以找机会做多", "偏空": "以防守为主", "中性": "方向不明，等信号"}[stance]
-    L = [f"**一句话：{t} {stance}，{one}。**（四项合计 {total:+d}；💭 规则判断，未回测）", "", "**理由**", ""]
+    L = [f"**一句话：{t} · {conclusion}。**", "", "**当前读数**", ""]
     L += [f"{i}. {w}" for i, w in enumerate(why, 1)]
-    L += ["", f"**怎么做**：{act}", "", "**什么情况改判断**", "",
-          f"- 转多：放量收盘站上 {f(kr['价位']) if kr else '关键阻力'}，同时大单连续 3 天净买入",
-          f"- 转空：收盘跌破 {f(ks_['价位']) if ks_ else '关键支撑'}，或大单连续 5 天净卖出",
-          "- 加分：恐惧贪婪跌到 25 以下后回升（✅ 恐慌消退）"]
     return L
 
 
 def main(tickers):
-    from quant_lab import signals as sg
     spy_d = load("SPY", start="2016-01-04")
 
     spy = spy_d["Close"]
@@ -570,7 +580,7 @@ def main(tickers):
     sh = ROOT / "shared" / "分析报告"
     out_dir.mkdir(parents=True, exist_ok=True)
     sh.mkdir(parents=True, exist_ok=True)
-    sig_rows, day = [], None
+    sig_rows, processed = {}, {}
     for t in tickers:
         t = t.upper().replace(".", "-")
         import levels_report
@@ -587,18 +597,17 @@ def main(tickers):
         lv_txt = (RES / f"levels_{t}.txt").read_text(encoding="utf-8") if (RES / f"levels_{t}.txt").is_file() else ""
         res, sup = parse_levels(lv_txt)
         score_tuple = (ts, ms, ss, ks)
-        total = sum(v for v in score_tuple if v is not None)
         stats = []
         if d.attrs.get("source") == "alpaca_sip" and pd.Timestamp(day) in completed:
             stats = calibration.scenario_stats(ROOT / "data/full_report_calibration.json", score_tuple, day)
-        stance = "偏多" if total >= 2 else "偏空" if total <= -2 else "中性"
+        direction = calibration.historical_direction(stats)
+        conclusion = direction_text(direction, stats)
         close, atr = fx["close"], fx["atr"]
         head = [f"# {t} 完整分析报告 · {day} 收盘 {close:.2f}", "",
-                f"> **模型结论：{stance}**（技术 {ts:+d}、资金 {ms if ms is not None else '缺省'}、情绪 {ss if ss is not None else '缺省'}、大盘 {ks if ks is not None else '缺省'}，合计 {total:+d}）。"
-                "打分是 💭 规则，未回测；✅ 只有价值因子、恐慌消退、波动预测经过验证。不构成投资建议。", "",
-                "## 一、结论速览", "", "| 维度 | 判断 |", "|---|---|",
-                f"| 技术 | {ARROW[ts]} |", f"| 主力资金 | {ARROW[ms]} |", f"| 情绪 | {ARROW[ss]}（逆向：恐慌消退 = 多，贪婪 = 空） |",
-                f"| 大盘 | {ARROW[ks]} |", ""]
+                "## 一、结论速览", "", f"> **{conclusion}。** 不构成投资建议。", "",
+                *calibration_table(score_tuple, stats), "| 维度 | 描述 |", "|---|---|",
+                f"| 技术 | {ARROW[ts]} |", f"| 主力资金 | {ARROW[ms]} |",
+                f"| 情绪 | {ARROW[ss]} |", f"| 大盘 | {ARROW[ks]} |", ""]
         lv_lines = ["", "### 2.5 关键价位（★ 越多越重要）", "", "| 阻力 | 距离 | 依据 |", "|---|---|---|"]
         lv_lines += [f"| {x['价位']:.2f} {'★' * x['星']} | {x['距离%']:+.1f}% | {x['依据'][:40]} |" for x in res[:6]]
         lv_lines += ["", "| 支撑 | 距离 | 依据 |", "|---|---|---|"]
@@ -606,11 +615,11 @@ def main(tickers):
         img_t, img_m = out_dir / f"{t}_技术图.png", out_dir / f"{t}_资金图.png"
         ok_t = quiet(chart_tech, t, d, res, sup, fx["pats"], img_t) is None and img_t.is_file()
         ok_m = quiet(chart_money, t, mf, img_m) is None and img_m.is_file()
-        summ = summary_block(t, close, stance, total, ts, ms, ss, ks, fx, mf, res, sup, atr)
+        summ = summary_block(t, close, conclusion, ts, ms, ss, ks, fx, mf)
         body = (head + ["## 二、技术分析（详细）", ""] + (["![技术图](IMG_T)", ""] if ok_t else []) + tl + lv_lines
                 + ["", "## 三、主力资金（详细）", ""] + (["![资金图](IMG_M)", ""] if ok_m else []) + ml
                 + ["## 四、情绪", ""] + sl + ["", "## 五、大盘环境", ""] + kl + ["", "## 六、基本面与事件", ""] + fund_block(t)
-                + ["", "## 七、情景与交易计划", ""] + plan_block(close, atr, res, sup, stats)
+                + ["", "## 七、情景与交易计划", ""] + plan_block(close, atr, res, sup)
                 + ["", "## 八、总结判断", ""] + summ
                 + ["", "---", "数据：Alpaca SIP（日线、逐笔）、雅虎延迟期权、FINRA、SEC、Finnhub、FRED、Cboe。"
                    + (f" 注意：{e1 or ''} {e2 or ''}" if (e1 or e2) else ""), "不构成投资建议。"])
@@ -619,10 +628,14 @@ def main(tickers):
         text = text.replace("IMG_T", f"../../reports/full/{img_t.name}").replace("IMG_M", f"../../reports/full/{img_m.name}")
         (sh / f"{t}.md").write_text(text, encoding="utf-8")
         print(text)
-        if stance != "中性":
-            stop = (res[0]["价位"] if res else close + 2 * atr) if stance == "偏空" else (sup[1]["价位"] if len(sup) > 1 else close - 2 * atr)
-            sig_rows.append({"代码": t, "方向": "多" if stance == "偏多" else "空", "强度": 50 + 5 * abs(total),
-                             "止损": round(float(stop), 2), "状态": "观察"})
+        if pd.Timestamp(day) in completed and d.attrs.get("source") == "alpaca_sip":
+            processed.setdefault(day, set()).add(t)
+        if direction:
+            resistance = next((x["价位"] for x in res if x["价位"] > close), close + 2 * atr)
+            support = next((x["价位"] for x in sup if x["价位"] < close), close - 2 * atr)
+            sig_rows.setdefault(day, []).append({"代码": t, "方向": "多" if direction > 0 else "空",
+                                                 "强度": 50, "止损": round(resistance if direction < 0 else support, 2),
+                                                 "状态": "观察"})
         if os.getenv("FULL_PUSH") == "1" and os.getenv("DISCORD_WEBHOOK_URL"):
             import requests
             short = "\n".join([f"📊 **{t} 完整分析 · {day}**", ""] + summ)
@@ -633,14 +646,7 @@ def main(tickers):
             finally:
                 for v in files.values():
                     v[1].close()
-    if sig_rows and day:
-        f_ = ROOT / "data" / "signals" / "分析报告.csv"
-        keep = []
-        if f_.is_file():  # 同一天分多次跑时，保留当天其他股票的结论
-            old = pd.read_csv(f_, dtype={"日期": str})
-            same = old[(old["日期"] == str(day)) & ~old["代码"].isin([r["代码"] for r in sig_rows])]
-            keep = same.drop(columns=["日期"]).to_dict("records")
-        sg.write("分析报告", keep + sig_rows, day)
+    save_report_signals(processed, sig_rows)
 
 
 if __name__ == "__main__":
