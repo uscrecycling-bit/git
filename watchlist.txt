@@ -47,3 +47,6 @@ IONQ
 RGTI
 QBTS
 QUBT
+
+# 重点
+SPCX

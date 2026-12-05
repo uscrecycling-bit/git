@@ -1,0 +1,32 @@
+name: 补充数据（做空 / Put-Call / 融资 / 美元利率 / 新闻）
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "25 23 * * 1-5"
+permissions:
+  contents: write
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -q requests pandas numpy openpyxl xlrd
+      - name: 抓取
+        env:
+          FINNHUB_API_KEY: ${{ secrets.FINNHUB_API_KEY }}
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT }}
+        run: python scripts/extra_data.py all --push || echo "部分来源失败（旧数据保留）"
+      - name: 提交
+        if: always()
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898341+github-actions[bot]@users.noreply.github.com"
+          git add data/earnings_calendar.csv data/sector_map.csv data/short_interest data/macro shared/补充数据.md shared/新闻摘要.md 2>/dev/null || true
+          git diff --cached --quiet && exit 0
+          git commit -m "补充数据 $(date -u +%Y-%m-%d)"
+          for i in 1 2 3; do git pull --rebase -X theirs && git push && break || git rebase --abort; sleep 5; done
