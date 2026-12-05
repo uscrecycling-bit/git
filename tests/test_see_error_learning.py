@@ -16,7 +16,7 @@ def _frame(n=200):
             "预测波动20": 0.25 if stress else 0.12,
             "上涨20": 1.0,
             "收益20": 0.01,
-            "行业_pit": "technology" if i % 3 else "healthcare",
+            "industry_pit": "technology" if i % 3 else "healthcare",
             "size_bucket_pit": "large" if i % 4 else "small",
         })
     return pd.DataFrame(rows, index=ix)
@@ -41,7 +41,7 @@ def test_error_analysis_uses_only_matured_rows_and_finds_persistent_forecast_sta
 
 
 def test_missing_industry_and_characteristics_are_reported_not_imputed():
-    frame = _frame().drop(columns=["行业_pit", "size_bucket_pit"])
+    frame = _frame().drop(columns=["industry_pit", "size_bucket_pit"])
     analysis = analyze_errors(frame)
 
     assert analysis["dimensions_missing"] == ["industry", "stock_characteristics"]
@@ -94,7 +94,7 @@ def test_qualifying_error_hypothesis_uses_shared_aoe_queue_with_zero_budget():
     registry = {"agents": []}
     capabilities = {"agents": {}}
     fake = FakeQueue()
-    analysis = analyze_errors(_frame().drop(columns=["行业_pit", "size_bucket_pit"]))
+    analysis = analyze_errors(_frame().drop(columns=["industry_pit", "size_bucket_pit"]))
     result = queue_error_tasks(
         analysis,
         issue_queue=fake,
