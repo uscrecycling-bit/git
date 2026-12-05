@@ -11,6 +11,7 @@ HORIZONS = (5, 20)
 COST = 0.001
 MIN_DATES = 60
 MIN_SAMPLES = 120
+MIN_ABS_T = 2.576  # Two-sided normal approximation, p < 0.01.
 
 
 def trend_score(close):
@@ -67,3 +68,12 @@ def scenario_stats(path, scores, as_of):
                 and stats["samples"] >= MIN_SAMPLES and stats["dates"] >= MIN_DATES]
     except (OSError, ValueError, TypeError, KeyError, AttributeError):
         return []
+
+def historical_direction(stats):
+    """Return the relative direction only when significant horizons agree."""
+    directions = set()
+    for _, row in stats:
+        t = row.get("newey_west_t")
+        if t is not None and np.isfinite(t) and abs(t) >= MIN_ABS_T:
+            directions.add(1 if t > 0 else -1)
+    return directions.pop() if len(directions) == 1 else 0
