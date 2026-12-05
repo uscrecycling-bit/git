@@ -99,3 +99,9 @@ MegaFG 公开页面（只用浏览器查看，不自动抓取）：https://www.w
 - 任务 10：**广度背离**——SPY 新高 / 新低时站上 200 日线比例与 McClellan 是否同步，进 6A PA 展示。
 - 任务 11：**一页总览** `shared/6A总览.md`：牛 / 怂概率、六维读数、W3Data 三件套、关键价位、事件，✅📐💭 标注，手机一屏半内。
 每项都要：只用当时可得数据、防偷看测试、只提 PR、开 PR 前 rebase。
+
+---
+## 追加（2026-12-04 22:15）· Codex 任务 6.5（排在任务 7 之前）：修期权历史补齐
+- 现象：`scripts/options_hist.py TSLA` 首次运行即失败：`400 Bad Request` 于 `data.alpaca.markets/v1beta1/options/bars`（见 `shared/期权历史.md`）；之后定时任务（`options-hist.yml`，22:17 UTC）没有任何运行记录。
+- 请排查：①参数（symbols 每批数量、start/end 格式与时区、`limit`、免费档最近 15 分钟限制、2024-02 之前的日期）；②合约接口 `/v2/options/contracts` 的过期合约查询；③定时任务为何未触发（是否被 GitHub 停用）。
+- 修好后用 TSLA 一只验证（日志里每月合约数 / 日线数），再放开全部标的；只存派生指标；提速（批量、并发上限内）。分支 `codex/options-hist-fix-<日期>`，只提 PR。
