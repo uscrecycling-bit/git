@@ -273,6 +273,11 @@ def main():
         nm = f"{x['代码']}{x['财报']}" + (f"（{x['行业']} {x['相对行业20']:+.0%}）" if pd.notna(x["相对行业20"]) else "")
         return f"| {nm} | {x['阶段']} | {x['收盘']:.2f} | {x['5日']:+.1%} | {int(x['技术']):+d} | {mf} | {sc} | {dc} | {sr} | {x['书本'] or ''} | {x['共振']} |"
     top, bot = r.head(20), r.tail(15).iloc[::-1]
+    fx = ROOT / "focus.txt"
+    focus = [ln.strip() for ln in fx.read_text(encoding="utf-8").splitlines() if ln.strip() and not ln.startswith("#")] if fx.is_file() else []
+    fr = r.set_index("代码").reindex([f for f in focus if f in set(r["代码"])]).reset_index()
+    if len(fr):
+        L += ["**⭐ 重点关注**（SPX 用 SPY 代表）", ""] + head + [line(x) for _, x in fr.iterrows()] + [""]
     strong = r[(r["相对20"] > 0) & (r["相对60"] > 0) & (r["技术"] >= 4) & (r["ADX值"] >= 20) & ~(r["相对行业20"] < 0)
                & (r["阶段"] == "②上升")].sort_values("相对60", ascending=False).head(15)
     st_count = r["阶段"].value_counts()
@@ -322,7 +327,12 @@ def push(r, day, above):
     g = r[r["共振"].str.startswith("🟢")].head(10)
     b = r[r["共振"].str.startswith("🔴")].head(8)
     fmt = lambda x: f"{x['代码']} {x['收盘']:.2f} 技术{int(x['技术']):+d} 资金{'—' if pd.isna(x['资金']) else format(x['资金'], '+.1%')} {x['情绪档']}"  # noqa: E731
+    fx = ROOT / "focus.txt"
+    focus = [ln.strip() for ln in fx.read_text(encoding="utf-8").splitlines() if ln.strip() and not ln.startswith("#")] if fx.is_file() else []
+    fl = [f"{x['代码']} {x['阶段']} 技术{int(x['技术']):+d} 资金{'—' if pd.isna(x['资金']) else format(x['资金'], '+.1%')} {x['情绪档']}"
+          for _, x in r[r["代码"].isin(focus)].iterrows()]
     msg = [f"🎯 **共振榜 · {day}**（技术 7 指标 + 资金 + 情绪；大盘 {'200 日线上方' if above else '200 日线下方，仓位减半'}）",
+           "**⭐ 重点**：" + ("；".join(fl) or "—"),
            "**💪 强势股**：" + ("、".join(st["代码"]) or "无"),
            "**🔥 恐慌吸筹**：" + ("、".join(r[r["书本"].str.contains("恐慌吸筹", na=False)]["代码"]) or "无"),
            "**🟢 共振多**：" + ("；".join(fmt(x) for _, x in g.iterrows()) or "无"),
