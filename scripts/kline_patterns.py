@@ -175,10 +175,15 @@ def evaluate(df: pd.DataFrame, sym: str) -> list[dict]:
 
 
 def export_flow_universe(end):
-    """把主力资金名单（约 160 只）的 Alpaca 复权日 K 也存进 data/kline（2016 年起全部；用户 2026-12-05：关键是训练数据和回测），
+    """把主力资金名单（约 160 只）+ 标普 500 全部成分的 Alpaca 复权日 K 存进 data/kline（2016 年起全部；用户 2026-12-05：关键是训练数据和回测），
     让没有 Alpaca 钥匙的 AI（Muse / Codex 云端）检验时和资金数据用同一个来源，不用雅虎。"""
     import flow_backfill as fb
     names = [t for t in fb.default_tickers()]
+    # 扩大到标普 500 全部成分（用户 2026-12-05：才 157 只太少）；data/sector_map.csv 存着当前成分（雅虎格式 BRK-B → Alpaca BRK.B）
+    sm = ROOT / "data/sector_map.csv"
+    if sm.is_file():
+        names += [str(t).replace("-", ".") for t in pd.read_csv(sm)["代码"] if str(t).replace("-", ".") not in names]
+    names = list(dict.fromkeys(names))
     out = ROOT / "data/kline"
     start = pd.Timestamp("2016-01-04", tz="UTC")
     for i in range(0, len(names), 50):
