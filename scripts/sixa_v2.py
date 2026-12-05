@@ -185,6 +185,9 @@ def make_snapshot(tickers, now, live=True, archive_recommendation=False):
                 recommendations[ticker] = recommendation
         pa = {"广度": market.get("breadth"), "共振": market.get("resonance"), "波动率": market.get("volatility"), "信用": market.get("credit"),
               "ETF预警": market.get("etf_risk")}
+        divergence = (market.get("breadth") or {}).get("背离")
+        if divergence:
+            pa["广度背离"] = divergence
         dims = {key: sixa.section(key, values, marks, source, stamp) for key, values, source, stamp in (
             ("FA", fa_metrics, "SEC-derived archive / scorecard", fa_metrics.get("财务因子日期")),
             ("TA", ta, ta_source, ta_date),
