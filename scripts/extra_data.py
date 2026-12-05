@@ -140,6 +140,26 @@ def fred():
             f"10 年美债 {r['10年美债']:.2f}%（20 天 {ch['10年美债']:+.2f}）"]
 
 
+# ---------- 4a2. 净流动性（德鲁肯米勒：流动性决定大盘） ----------
+def liquidity():
+    """净流动性 = 美联储资产负债表（WALCL，百万→十亿）− 财政部账户 TGA（WTREGEN，十亿）− 逆回购（RRPONTSYD，十亿）。
+    周度；WALCL 周三数据周四发布，只用于展示和观察，回测要按发布日（Codex 任务 27）。"""
+    from quant_lab.data import load_fred
+    start = (pd.Timestamp.today() - pd.Timedelta(days=900)).strftime("%Y-%m-%d")
+    d = pd.DataFrame({"美联储资产": load_fred("WALCL", start) / 1000, "TGA": load_fred("WTREGEN", start),
+                      "逆回购": load_fred("RRPONTSYD", start)}).ffill().dropna()
+    d = d[d.index.dayofweek == 2] if (d.index.dayofweek == 2).sum() > 20 else d.resample("W-WED").last().dropna()
+    d["净流动性"] = d["美联储资产"] - d["TGA"] - d["逆回购"]
+    d["4周变化"] = d["净流动性"].diff(4)
+    d["13周变化"] = d["净流动性"].diff(13)
+    d.index.name = "日期"
+    MACRO.mkdir(parents=True, exist_ok=True)
+    d.round(1).to_csv(MACRO / "net_liquidity.csv")
+    r = d.iloc[-1]
+    trend = "上升" if r["4周变化"] > 0 and r["13周变化"] > 0 else "下降" if r["4周变化"] < 0 and r["13周变化"] < 0 else "震荡"
+    return [f"**净流动性（FRED，{d.index[-1]:%Y-%m-%d}）**：{r['净流动性']:,.0f} 十亿美元，4 周 {r['4周变化']:+,.0f}、13 周 {r['13周变化']:+,.0f} → {trend}"]
+
+
 # ---------- 4b. 财报日程（Finnhub，未来 30 天全部公司） ----------
 def earnings():
     from quant_lab import finnhub
@@ -186,7 +206,7 @@ def news(n_per: int = 2):
 
 
 def main(which: str, push: bool):
-    jobs = {"short": short_interest, "pc": cboe_pc, "margin": margin, "fred": fred, "earnings": earnings}
+    jobs = {"short": short_interest, "pc": cboe_pc, "margin": margin, "fred": fred, "liquidity": liquidity, "earnings": earnings}
     lines, news_lines = [], []
     for k, fn in jobs.items():
         if which in (k, "all"):
