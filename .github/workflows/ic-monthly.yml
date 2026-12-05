@@ -1,0 +1,29 @@
+name: 统一模型打分层月度 IC
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "20 10 6 * *"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: research-monthly-ic
+  cancel-in-progress: false
+
+jobs:
+  monthly:
+    runs-on: ubuntu-latest
+    timeout-minutes: 65
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r requirements.txt
+      - run: python scripts/fetch_price_cache.py spliced
+      - run: python -u examples/monthly_ic_data_center.py --cache data_cache/prices_spliced.pkl --manifest data/prices_manifest.json --output out/monthly_ic.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: monthly-ic-research
+          path: out/monthly_ic.json
