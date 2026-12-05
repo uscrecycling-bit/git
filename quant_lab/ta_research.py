@@ -25,6 +25,7 @@ class Event:
     side: int = 1
     level: float = np.nan
     target: float = np.nan
+    match: int = -1
 
 
 def frame_on_calendar(frame, calendar):
@@ -118,12 +119,11 @@ def confirmation_group(fund, volume, side):
 
 
 def pattern_events(prices, patterns):
-    active = set()
+    seen = {}
     for i in range(89, len(prices)):
         window = prices.iloc[i-89:i+1]
         if window[["High", "Low", "Close"]].isna().any().any():
             continue
-        crossed = set()
         fresh = []
         for name, text in patterns(window, scoring_only=True):
             hit = PATTERN.search(text) if name in ARM else None
@@ -131,11 +131,10 @@ def pattern_events(prices, patterns):
                 continue
             line, target = float(hit[1]), float(hit[3])
             side = ARM[name]
-            key = name, line, target
-            crossed.add(key)
-            if key not in active and side * (target - line) > 0:
+            key = name, text[:hit.start(2)], target
+            if i - seen.get(key, -100) >= 90 and side * (target - line) > 0:
                 fresh.append((name, side, line, target))
-        active = crossed
+                seen[key] = i
         for name, side, line, target in fresh:
             yield Event("T9" if name.startswith("双") else "T10", i, name, side, line, target)
 
@@ -150,7 +149,7 @@ def gap_events(prices):
             yield Event("T8", i, "向上" if side > 0 else "向下", side, previous.iloc[i])
 
 
-def generate(prices, spy, flow, options, patterns):
+def generate(prices, spy, flow, options, patterns, universe=None):
     index = prices.index
     fund = fund_confirmation(flow, index)
     opt = options_confirmation(options, index)
@@ -186,20 +185,21 @@ def generate(prices, spy, flow, options, patterns):
                     yield Event("E7", i, bits, level=level)
 
     rng = np.random.default_rng(SEED)
+    source = universe.to_numpy() if universe is not None else np.ones(len(index))
     for kind, level in historical_support(prices).items():
         bounce, broke = support_signals(prices, level)
         control = level.notna() & ~bounce & prices["Close"].ge(level * .99)
         matches = pd.Series(False, index=index)
-        for i in np.flatnonzero(bounce):
+        for i in np.flatnonzero(bounce & (source != 0)):
             month = index[i].to_period("M")
-            allowed = np.flatnonzero(control & ~matches & (index.to_period("M") == month))
+            allowed = np.flatnonzero(control & ~matches & (index.to_period("M") == month) & (source == source[i]))
             # Match within month and fold using already defined dates and events, without realized labels.
             allowed = allowed[(index[allowed] < SPLIT) == (index[i] < SPLIT)]
             if len(allowed):
                 j = int(rng.choice(allowed))
                 matches.iloc[j] = True
-                yield Event("T7/"+kind, i, "触碰", level=level.iloc[i])
-                yield Event("T7/"+kind, j, "随机", level=level.iloc[j])
+                yield Event("T7/"+kind, i, "触碰", level=level.iloc[i], match=i)
+                yield Event("T7/"+kind, j, "随机", level=level.iloc[j], match=i)
         for i in np.flatnonzero(broke):
             counts["E5 原技术破位"] += 1
             group = confirmation_group(fund.iloc[i], ratio.iloc[i], -1)
@@ -237,6 +237,8 @@ def forward(prices, h, side):
 
 def evaluate_path(event, path, complete=True):
     k, level = event.test.split("/")[0], event.level
+    if k not in {"T6", "T7", "T8", "T9", "T10", "E1"}:
+        return ""
     closes = path["Close"]
     observed = np.isfinite(path[["High", "Low", "Close"]].to_numpy()).all(axis=1)
     complete = complete and bool(observed.all())

@@ -68,7 +68,8 @@ def load_prices(tickers, start, end):
 
 def evaluate_symbol(symbol, d, spy, is_pit, is_watched):
     flow, opt = histories("flow", symbol), histories("options_hist", symbol)
-    observations = ta.generate(d, spy, flow, opt, patterns)
+    scope = is_pit.astype(int) + (~is_pit).astype(int) * (2 if is_watched else 0)
+    observations = ta.generate(d, spy, flow, opt, patterns, scope)
     dates, rows, counts = d.index, [], {}
     labels = {(h, side): ta.forward(d, h, side) for h in ta.HORIZONS for side in (-1, 1)}
     for event in observations:
@@ -97,7 +98,7 @@ def evaluate_symbol(symbol, d, spy, is_pit, is_watched):
             path = d.iloc[i+1:exit_+1]
             outcome = ta.evaluate_path(event, path)
             rows.append((event.test, event.group, phase, sample, dates[i], symbol, h, event.side, value,
-                         bool(proxy.iloc[i]), outcome))
+                         bool(proxy.iloc[i]), outcome, event.match))
     return rows, counts
 
 
@@ -120,13 +121,21 @@ def breadth_coverage(by_ticker, sessions):
 
 
 def matched_comparisons(sample, key):
+    if key.startswith("T7/"):
+        paired = sample[sample.group.eq("触碰")].merge(sample[sample.group.eq("随机")],
+                 on=["symbol", "match"], suffixes=("_hit", "_control"), validate="one_to_one")
+        if not paired.empty:
+            difference = paired.excess_hit - paired.excess_control
+            yield "触碰−同股同月随机超额", difference.groupby(paired.date_hit).mean().dropna()
+            known = paired.outcome_hit.isin(["守住", "跌破"]) & paired.outcome_control.isin(["守住", "跌破"])
+            hold = paired.outcome_hit.eq("守住").astype(float) - paired.outcome_control.eq("守住").astype(float)
+            yield "触碰−同股同月随机守住率", hold.where(known).groupby(paired.date_hit).mean().dropna()
+        return
     per_day = sample.groupby(["date", "group"])["excess"].mean().unstack()
     if key == "T5":
         comparisons = [("高位−低位", ["高位"], ["低位"])]
     elif key.startswith("T6/"):
         comparisons = [("放量−不放量", ["放量"], ["不放量"])]
-    elif key.startswith("T7/"):
-        comparisons = [("触碰−随机", ["触碰"], ["随机"])]
     elif key.startswith("E1/"):
         comparisons = [("确认−对照", ["确认"], ["对照"])]
     elif key.startswith(("E2/", "E5/")):
@@ -140,6 +149,11 @@ def matched_comparisons(sample, key):
         comparisons += [(f"剔除第 {i+1} 项", ["1111"], ["1111"[:i] + "0" + "1111"[i+1:]]) for i in range(4)]
     else:
         return
+    if key.startswith("E1/"):
+        flags = sample.loc[sample.outcome.isin(["失败", "守住"])].copy()
+        flags["held"] = flags.outcome.eq("守住").astype(float)
+        held = flags.groupby(["date", "group"])["held"].mean().unstack().reindex(columns=["确认", "对照"])
+        yield "确认−对照守住率", (held["确认"] - held["对照"]).dropna()
     for name, yes, no in comparisons:
         left = per_day.reindex(columns=yes).mean(axis=1)
         right = per_day.reindex(columns=no).mean(axis=1)
@@ -182,7 +196,7 @@ def render_report(frame, counts, metadata, group):
             t = newey_west_t(late, h-1) if len(late) >= 60 else np.nan
             p = min(1., 100 * erfc(abs(t) / sqrt(2))) if np.isfinite(t) else np.nan
             good = (not metadata["smoke"] and len(early) >= 60 and p < .01 and early.mean() * late.mean() > 0
-                    and (not test.startswith(("E1", "E5", "E7")) or metadata["ratio"] >= .9))
+                    and late.mean() > 0 and (not test.startswith(("E1", "E5", "E7")) or metadata["ratio"] >= .9))
             p_text = f"{p:.4g}" if np.isfinite(p) else "—"
             lines.append(f"| {test} | {h} | {name} | {len(early)} / {pct(early.mean())} | "
                          f"{len(late)} / {pct(late.mean())} | {num(t)} | {p_text} | {'待复核' if good else '观察'} |")
@@ -250,7 +264,7 @@ def main(args):
                 counters[key] = counters.get(key, 0) + num
             if i % 50 == 0:
                 print(f"SCORED {i}/{len(tasks)}", flush=True)
-    events = pd.DataFrame(merged, columns=["test", "group", "phase", "sample", "date", "symbol", "h", "side", "value", "proxy", "outcome"])
+    events = pd.DataFrame(merged, columns=["test", "group", "phase", "sample", "date", "symbol", "h", "side", "value", "proxy", "outcome", "match"])
     events["excess"] = np.nan
     for (h, side), rows in events.groupby(["h", "side"]):
         events.loc[rows.index, "excess"] = rows.value.to_numpy() - benchmark[h, side].reindex(rows.date).to_numpy()

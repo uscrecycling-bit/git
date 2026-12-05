@@ -51,3 +51,16 @@ def test_execution_and_intrabar_shape_ambiguity():
     assert ta.evaluate_path(ta.Event("T9",0,"双底",1,100,110), both) == "失败"
     hit = pd.DataFrame({"High":[111.], "Low":[101.], "Close":[108.]})
     assert ta.evaluate_path(ta.Event("T10",0,"上升三角形",1,100,110), hit) == "达标"
+
+
+def test_t7_control_matches_the_same_stock_and_registered_pair_across_dates():
+    import runpy
+    from pathlib import Path
+
+    report = runpy.run_path(str(Path(__file__).resolve().parents[1] / "examples/49_ta_research.py"))
+    d = pd.DataFrame({"group": ["触碰", "随机", "随机"], "symbol": ["A", "A", "B"], "match": [7, 7, 7],
+                      "date": pd.to_datetime(["2023-01-10", "2023-01-13", "2023-01-10"]),
+                      "outcome": ["守住", "跌破", "守住"], "excess": [.02, -.01, 10.]})
+    out = dict(report["matched_comparisons"](d, "T7/VWAP"))
+    assert np.isclose(out["触碰−同股同月随机超额"].loc["2023-01-10"], .03)
+    assert out["触碰−同股同月随机守住率"].loc["2023-01-10"] == 1

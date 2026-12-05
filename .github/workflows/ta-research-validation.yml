@@ -4,6 +4,9 @@ on:
     paths: ['examples/49_ta_research.py', 'quant_lab/ta_research.py', '.github/workflows/ta-research-validation.yml']
 permissions:
   contents: read
+concurrency:
+  group: task20-technical-research
+  cancel-in-progress: true
 jobs:
   research:
     if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'codex/technical-research-20261205'
@@ -23,6 +26,7 @@ jobs:
         env:
           APCA_API_KEY_ID: ${{ secrets.APCA_API_KEY_ID }}
           APCA_API_SECRET_KEY: ${{ secrets.APCA_API_SECRET_KEY }}
+          APCA_MIN_INTERVAL: "0.75"
         run: python -u examples/49_ta_research.py --export-etfs --export-only
       - name: 写入该任务的 PR 分支
         run: |
@@ -37,6 +41,7 @@ jobs:
         env:
           APCA_API_KEY_ID: ${{ secrets.APCA_API_KEY_ID }}
           APCA_API_SECRET_KEY: ${{ secrets.APCA_API_SECRET_KEY }}
+          APCA_MIN_INTERVAL: "0.75"
         run: python -u examples/49_ta_research.py --smoke
       - uses: actions/upload-artifact@v4
         with:
@@ -46,6 +51,7 @@ jobs:
         env:
           APCA_API_KEY_ID: ${{ secrets.APCA_API_KEY_ID }}
           APCA_API_SECRET_KEY: ${{ secrets.APCA_API_SECRET_KEY }}
+          APCA_MIN_INTERVAL: "0.75"
         run: python -u examples/49_ta_research.py
       - uses: actions/upload-artifact@v4
         with:
