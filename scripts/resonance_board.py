@@ -255,6 +255,54 @@ def book_signals(d: pd.DataFrame) -> list[str]:
     return out
 
 
+def bottom_check(d, mf, sd):
+    """底部买入判断（用户 2026-12-05：把六七八个指标分析好，判断能不能买、还是等底）。💭 观察，进成绩单检验。
+    前提：在底部区（离 60 日高点跌 ≥10%，或温斯坦 ①④ 阶段）。8 项：
+    技术 6 项 = ① 止跌（近 5 日没创 20 日新低）② 站回 20 日线 ③ RSI 超卖后回升（20 日内 ≤35，现在 ≥45，或底背离）
+    ④ MACD 金叉或柱子连升 3 天 ⑤ 恐慌放量（20 日内有放量 ≥2 倍的下跌日，或威科夫弹簧）⑥ 站上机构成本（60 日低点起的 VWAP）；
+    ⑦ 资金：5 日大单净买 > 0.5% ⑧ 情绪：恐慌消退。
+    结论：技术 ≥4（含站回 20 日线）且资金、情绪都满足 → ✅ 可以买；技术 ≥4 且资金或情绪有一个 → 🟡 试探 1/3；否则 ⏳ 等底。止损 = 20 日最低 − 0.5 ATR，最多 8%。"""
+    c, h, l, v = d["Close"], d["High"], d["Low"], d["Volume"]
+    if len(c) < 80:
+        return None
+    dd = c.iloc[-1] / h.tail(60).max() - 1
+    stg = stage(d)
+    if dd > -0.10 and stg[:1] not in ("①", "④"):
+        return None
+    ok = {}
+    ok["止跌"] = l.tail(5).min() > l.iloc[-20:-5].min()
+    m20 = c.rolling(20).mean()
+    ok["站回20日线"] = c.iloc[-1] > m20.iloc[-1]
+    dl = c.diff()
+    rsi = 100 - 100 / (1 + dl.clip(lower=0).ewm(alpha=1 / 14).mean() / (-dl.clip(upper=0)).ewm(alpha=1 / 14).mean())
+    bk = book_signals(d)
+    ok["RSI回升"] = (rsi.tail(20).min() <= 35 and rsi.iloc[-1] >= 45) or "底背离" in bk
+    macd = c.ewm(span=12).mean() - c.ewm(span=26).mean()
+    hist = macd - macd.ewm(span=9).mean()
+    ok["MACD转强"] = (hist.iloc[-1] > 0 >= hist.iloc[-2]) or bool((hist.diff().tail(3) > 0).all())
+    vm = v.rolling(50).mean()
+    ok["恐慌放量"] = bool(((c.diff() < 0) & (v >= 2 * vm)).tail(20).any()) or "弹簧" in bk
+    x = d.tail(60)
+    tp = (x["High"] + x["Low"] + x["Close"]) / 3
+    since = x["Low"].idxmin()
+    avwap = float((tp.loc[since:] * x["Volume"].loc[since:]).sum() / x["Volume"].loc[since:].sum())
+    ok["站上机构成本"] = c.iloc[-1] > avwap
+    ntech = sum(ok.values())
+    mon, sen = mf is not None and mf > 0.005, sd > 0
+    ok["资金流入"], ok["恐慌消退"] = mon, sen
+    if ntech >= 4 and ok["站回20日线"] and mon and sen:
+        verdict = "✅ 可以买"
+    elif ntech >= 4 and (mon or sen):
+        verdict = "🟡 试探 1/3"
+    else:
+        verdict = "⏳ 等底"
+    tr = pd.concat([h - l, (h - c.shift()).abs(), (l - c.shift()).abs()], axis=1).max(axis=1)
+    # 止损：20 日最低 − 0.5 ATR；但最多 8%（欧奈尔 / Elder），低点太远就用 8% 并缩小仓位
+    stop = float(max(l.tail(20).min() - 0.5 * tr.tail(14).mean(), c.iloc[-1] * 0.92))
+    return {"底部分": sum(ok.values()), "底部技术": ntech, "底部满足": "、".join(k for k, b in ok.items() if b),
+            "底部缺": "、".join(k for k, b in ok.items() if not b), "底部结论": verdict, "底部止损": stop, "离60日高": float(dd)}
+
+
 def money(t: str):
     p = F / f"{t}.csv"
     if not p.is_file():
@@ -331,7 +379,8 @@ def main():
         rows.append({"代码": t, "收盘": float(d["Close"].iloc[-1]), "5日": float(d["Close"].iloc[-1] / d["Close"].iloc[-6] - 1),
                      "技术": ts, "多头指标": "、".join(good), "资金": mf, "情绪": sc, "情绪档": sl, "共振": tag,
                      "回补天数": float(SHORT.get(t, np.nan)), "阶段": stg, "书本": "、".join(book + (["🔥恐慌吸筹"] if panic_buy else [])), "行业": etf, "相对行业20": rel_sec,
-                     "财报": f"⚠️{str(ed)[5:]}" if earn else "", "排序": ts + 2 * ms + 2 * sd, **ex})
+                     "财报": f"⚠️{str(ed)[5:]}" if earn else "", "排序": ts + 2 * ms + 2 * sd, **ex,
+                     **(bottom_check(d, mf, sd) or {})})
     r = pd.DataFrame(rows).sort_values(["排序", "技术"], ascending=False)
     day = pd.read_csv(K / "SPY.csv", index_col=0).index[-1]
     m200 = spy.rolling(200).mean().iloc[-1]
@@ -358,6 +407,16 @@ def main():
         L += ["**⭐ 重点关注**（SPX 用 SPY 代表）", ""] + head + [line(x) for _, x in fr.iterrows()] + [""]
     strong = r[(r["相对20"] > 0) & (r["相对60"] > 0) & (r["技术"] >= 4) & (r["ADX值"] >= 20) & ~(r["相对行业20"] < 0)
                & (r["阶段"] == "②上升")].sort_values("相对60", ascending=False).head(15)
+    # 🔻 底部判断：重点关注里在底部区的全部列出，其他只列 ✅ / 🟡
+    if "底部结论" in r.columns:
+        bz = r[r["底部结论"].notna()]
+        bz = bz[bz["代码"].isin(focus) | bz["底部结论"].str.match("✅|🟡")].sort_values(["底部分", "底部技术"], ascending=False)
+        L += ["**🔻 底部判断**（8 项：止跌、站回 20 日线、RSI 回升、MACD 转强、恐慌放量、站上机构成本 + 资金流入 + 恐慌消退；"
+              "技术 ≥4（含站回 20 日线）且资金、情绪都有 → ✅ 可以买；技术 ≥4 且资金或情绪有一个 → 🟡 试探 1/3；否则 ⏳ 等底。止损最多 8%。💭 观察）", "",
+              "| 代码 | 收盘 | 离60日高 | 得分 | 结论 | 已满足 | 还缺 | 止损 |", "|---|---:|---:|---:|---|---|---|---:|"]
+        L += [f"| {x['代码']} | {x['收盘']:.2f} | {x['离60日高']:+.0%} | {int(x['底部分'])}/8 | {x['底部结论']} | {x['底部满足'] or '—'} | {x['底部缺'] or '—'} | {x['底部止损']:.2f} |"
+              for _, x in bz.iterrows()] or ["| 今天没有 | | | | | | | |"]
+        L += [""]
     st_count = r["阶段"].value_counts()
     L += [f"**温斯坦阶段分布**：" + "，".join(f"{k} {st_count.get(k, 0)} 只" for k in ("①筑底", "②上升", "③做顶", "④下跌")), ""]
     L += ["**💪 强势股**（第②阶段上升、20 日和 60 日都跑赢 SPY、不输所属行业、技术 ≥+4、ADX ≥20，按 60 日相对强度排序）", ""] + head + [line(x) for _, x in strong.iterrows()] + [""]
@@ -388,6 +447,12 @@ def main():
                "状态": "观察"} for _, x in strong.iterrows() if not x["财报"]]
         if st:
             sg.write("强势股", st, day)
+        if "底部结论" in r.columns:
+            bb = [{"代码": x["代码"], "方向": "多", "强度": 60 if x["底部结论"].startswith("✅") else 50,
+                   "止损": round(float(x["底部止损"]), 2), "状态": "观察"}
+                  for _, x in r[r["底部结论"].fillna("").str.match("✅|🟡")].iterrows() if not x["财报"]]
+            if bb:
+                sg.write("底部买入", bb, day)
     except Exception as e:  # noqa: BLE001
         print(f"写信号失败：{e}")
     print(out)
