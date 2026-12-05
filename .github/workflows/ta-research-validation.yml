@@ -1,0 +1,60 @@
+name: 任务 20 技术研究实机验证
+on:
+  pull_request:
+    paths: ['examples/49_ta_research.py', 'quant_lab/ta_research.py', '.github/workflows/ta-research-validation.yml']
+permissions:
+  contents: read
+jobs:
+  research:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'codex/technical-research-20261205'
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 155
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: codex/technical-research-20261205
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -q -r requirements.txt
+      - name: 导出 13 只 ETF 的长历史
+        env:
+          APCA_API_KEY_ID: ${{ secrets.APCA_API_KEY_ID }}
+          APCA_API_SECRET_KEY: ${{ secrets.APCA_API_SECRET_KEY }}
+        run: python -u examples/49_ta_research.py --export-etfs --export-only
+      - name: 写入该任务的 PR 分支
+        run: |
+          git config user.name github-actions
+          git config user.email github-actions@users.noreply.github.com
+          git add -- data/kline_long
+          if ! git diff --cached --quiet; then
+            git commit -m "Archive Alpaca ETF daily history for Task 20"
+            git push origin HEAD:refs/heads/codex/technical-research-20261205
+          fi
+      - name: 真实 Alpaca 样本验收
+        env:
+          APCA_API_KEY_ID: ${{ secrets.APCA_API_KEY_ID }}
+          APCA_API_SECRET_KEY: ${{ secrets.APCA_API_SECRET_KEY }}
+        run: python -u examples/49_ta_research.py --smoke
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ta-research-smoke
+          path: shared/技术研究-?-2026-12-05.md
+      - name: 全量时点成分及关注名单回测
+        env:
+          APCA_API_KEY_ID: ${{ secrets.APCA_API_KEY_ID }}
+          APCA_API_SECRET_KEY: ${{ secrets.APCA_API_SECRET_KEY }}
+        run: python -u examples/49_ta_research.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ta-research-full
+          path: shared/技术研究-?-2026-12-05.md
+      - name: 保存结果到该任务的 PR 分支
+        run: |
+          git add -- shared/技术研究-B-2026-12-05.md shared/技术研究-C-2026-12-05.md shared/技术研究-E-2026-12-05.md
+          if ! git diff --cached --quiet; then
+            git commit -m "Record Alpaca technical research findings"
+            git push origin HEAD:refs/heads/codex/technical-research-20261205
+          fi
