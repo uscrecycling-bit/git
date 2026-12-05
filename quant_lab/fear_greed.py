@@ -1,18 +1,4 @@
-"""巴菲特式恐惧贪婪指数（自研，v2）：0 = 极度恐惧，100 = 极度贪婪。
-
-思路（“别人贪婪时我恐惧，别人恐惧时我贪婪”）：衡量的是**市场参与者的情绪有多极端**，不是预测。
-每个分项都和这只股票**自己过去 3 年**比（滚动分位，只用当天及以前的数据），再加权平均：
-  价格位置  1 距 52 周高低点的位置          权重 1.0
-            2 相对 200 日线的偏离            权重 1.0
-  动能      3 RSI(14)                        权重 1.0
-            4 过去 20 日涨跌                 权重 1.0
-  资金      5 20 日上涨日成交占比            权重 1.0
-            6 成交量放大程度（5 日/60 日）× 方向 权重 0.5
-  波动      7 近 20 日波动（反向：越高越恐惧） 权重 1.0
-  期权（有数据时）8 Put/Call 成交比（反向）      权重 1.0
-                  9 偏度：下跌保险溢价（反向）  权重 1.0
-分档：≤10 极度恐惧、≤25 恐惧、<75 中性、≥75 贪婪、≥90 极度贪婪。
-同时给出“驱动分项”（最极端的三项），让人一眼看懂为什么贪婪 / 恐惧。不构成投资建议。"""
+"""Fear and greed v3 observations, with v2 preserved for comparison."""
 from __future__ import annotations
 
 import numpy as np
@@ -26,8 +12,8 @@ def _rank(s: pd.Series) -> pd.Series:
     return s.rolling(WIN, min_periods=MINP).apply(lambda x: (x[:-1] < x[-1]).mean() + 0.5 * (x[:-1] == x[-1]).mean(), raw=True)
 
 
-def components(d: pd.DataFrame, opt: pd.DataFrame | None = None) -> pd.DataFrame:
-    """d：Close、Volume（日线）；opt：可选，含 PC成交、偏度（按日期）。返回各分项的 0–1 分位（越高越贪婪）。"""
+def raw_stock_components(d: pd.DataFrame, opt=None) -> pd.DataFrame:
+    """d：Close、Volume（日线）；opt：可选，含 PC成交、偏度（按日期）。返回各分项原值（越高越贪婪）。"""
     c, v = d["Close"], d["Volume"]
     delta = c.diff()
     up = delta.clip(lower=0).ewm(alpha=1 / 14, adjust=False).mean()
@@ -49,13 +35,70 @@ def components(d: pd.DataFrame, opt: pd.DataFrame | None = None) -> pd.DataFrame
             raw["PutCall(反向)"] = -o["PC成交"].rolling(5, min_periods=3).mean()
         if "偏度" in o:
             raw["下跌保险(反向)"] = -o["偏度"].rolling(5, min_periods=3).mean()
-    return pd.DataFrame({k: _rank(s) for k, s in raw.items()})
+    return pd.DataFrame(raw)
+
+
+def components_v2(d, opt=None):
+    return raw_stock_components(d, opt).apply(_rank)
+
+
+def normalized(raw):
+    prior = raw.shift(1).rolling(WIN, min_periods=MINP)
+    mean, spread = prior.mean(), prior.std(ddof=0)
+    z = (raw - mean) / spread.replace(0, np.nan)
+    z = z.mask(spread.eq(0) & raw.eq(mean), 0)
+    return z.clip(-2.5, 2.5) / 5 + .5
+
+
+def components(d, opt=None, benchmark=None):
+    raw = raw_stock_components(d, opt)
+    if benchmark is not None:
+        raw["20日风险偏好"] = d["Close"].pct_change(20, fill_method=None) - benchmark.reindex(d.index).pct_change(20, fill_method=None)
+    return normalized(raw)
+
+
+def score(comp):
+    core = ("52周位置", "相对200日线", "RSI", "20日涨跌")
+    return (comp.mean(axis=1) * 100).where(comp.loc[:, core].notna().all(axis=1))
+
+
+def market_components(close, volume, members, vix, put_call):
+    spy = close["SPY"]
+    stocks = close.reindex(columns=members.columns)
+    vol = volume.reindex_like(stocks)
+    ret = stocks.pct_change(fill_method=None)
+    high = stocks.shift().rolling(252, min_periods=200).max()
+    low = stocks.shift().rolling(252, min_periods=200).min()
+    eligible = members & stocks.notna() & high.notna() & low.notna()
+    count = eligible.sum(axis=1)
+    strength = ((stocks.gt(high) & eligible).sum(axis=1) - (stocks.lt(low) & eligible).sum(axis=1)) / count.where(count >= 300)
+    usable = members & ret.notna() & vol.gt(0)
+    adv = vol.where(usable & ret.gt(0), 0).sum(axis=1)
+    dec = vol.where(usable & ret.lt(0), 0).sum(axis=1)
+    balanced = ((adv - dec) / (adv + dec).replace(0, np.nan)).where(usable.sum(axis=1) >= 300)
+    osc = balanced.ewm(span=19, min_periods=19).mean() - balanced.ewm(span=39, min_periods=39).mean()
+    summation = osc.fillna(0).cumsum().where(balanced.notna())
+    vix = vix.reindex(spy.index)
+    raw = pd.DataFrame({
+        "市场动量": spy / spy.rolling(125).mean() - 1,
+        "新高新低": strength,
+        "上涨/下跌成交量广度": summation,
+        "期权 Put/Call": -put_call.reindex(spy.index).rolling(5, min_periods=3).mean(),
+        "市场波动": -(vix / vix.rolling(50, min_periods=40).mean() - 1),
+        "避险需求": (spy / close["IEF"]).pct_change(20, fill_method=None),
+        "高收益债需求": (close["HYG"] / close["LQD"]).pct_change(20, fill_method=None),
+    })
+    return normalized(raw)
+
+
+def market_score(comp):
+    return (comp.mean(axis=1) * 100).where(comp.notna().sum(axis=1) >= 5)
 
 
 WEIGHT = {"放量方向": 0.5}
 
 
-def score(comp: pd.DataFrame) -> pd.Series:
+def score_v2(comp: pd.DataFrame) -> pd.Series:
     w = pd.Series({c: WEIGHT.get(c, 1.0) for c in comp.columns})
     ok = comp.notna()
     s = (comp.fillna(0) * w).sum(axis=1) / (ok * w).sum(axis=1).replace(0, np.nan)

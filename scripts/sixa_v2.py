@@ -104,6 +104,16 @@ def make_snapshot(tickers, now, live=True, archive_recommendation=False):
     recommendations = {}
     dix_metrics = sixa.dated_json(ROOT / "data/dix/latest.json", "as_of", day, 7)
     market["dix"] = dix_metrics or {"status": "missing"}
+    fear = sixa.dated_json(ROOT / "data/fear_greed/market_v3.json", "as_of", day, 7)
+    market["fear_greed_v3"] = fear or {"status": "missing"}
+    stock_fear = ROOT / "data/fear_greed/latest.csv"
+    fear_rows = {}
+    if stock_fear.is_file():
+        data = isolated(errors, "fear_greed_v3", lambda: pd.read_csv(stock_fear), pd.DataFrame())
+        if {"代码", "日期", "分数", "v2对照"}.issubset(data.columns):
+            data = data[data["日期"].map(lambda d: sixa.current_day(d, day, 7))]
+            fear_rows = data.sort_values("日期").drop_duplicates("代码", keep="last").set_index("代码").to_dict("index")
+
     card = sixa.dated_json(ROOT / "docs/scorecard.json", "data_date", day, 10)
     cards = {r["ticker"]: r for r in card.get("rows", [])}
     news = isolated(errors, "news", lambda: news_features.panels(
@@ -143,6 +153,11 @@ def make_snapshot(tickers, now, live=True, archive_recommendation=False):
         if ticker in ("SPY", "QQQ") and dix_metrics:
             ma["DIX 场外卖空代理"] = dix_metrics
         sa = isolated(issues, "SA", lambda: blocks.sa_block(ticker, marks, item, day, state, news), {})
+        if ticker in fear_rows:
+            data = fear_rows[ticker]
+            sa["恐惧贪婪 v3"] = {"as_of": data["日期"], "score": data["分数"], "v2": data["v2对照"]}
+        if ticker in ("SPY", "QQQ") and fear:
+            sa["大盘恐惧贪婪 v3"] = fear
         fa_metrics = isolated(issues, "FA", lambda: blocks.fa_block(ticker, marks, item, day, fa), {})
         company = live and ticker not in ("SPY", "QQQ")
         provider_enabled = bool(company and client.token)
