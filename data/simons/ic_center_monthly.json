@@ -1,0 +1,5763 @@
+{
+  "状态": "观察",
+  "价格清单": {
+    "file": "prices_spliced.pkl.gz",
+    "source": "alpaca_spliced",
+    "first_session": "2005-01-03",
+    "last_session": "2026-12-04",
+    "tickers": 3000,
+    "sessions": 5516,
+    "sha256_unzipped": "7b48897ddcdfb88be70e9b93ff7fa06cf488164c09a0c2313c1a28774c712cc3"
+  },
+  "价格起日": "2005-01-03",
+  "价格末日": "2026-12-04",
+  "股票数": 2859,
+  "PIT名单最后日期": "2026-08-18",
+  "覆盖": [
+    {
+      "date": "2006-01-31",
+      "pit_price_coverage": 0.5472837022132797,
+      "pit_roster_size": 497
+    },
+    {
+      "date": "2006-02-28",
+      "pit_price_coverage": 0.5492957746478874,
+      "pit_roster_size": 497
+    },
+    {
+      "date": "2006-03-31",
+      "pit_price_coverage": 0.5492957746478874,
+      "pit_roster_size": 497
+    },
+    {
+      "date": "2006-04-28",
+      "pit_price_coverage": 0.5553319919517102,
+      "pit_roster_size": 497
+    },
+    {
+      "date": "2006-05-31",
+      "pit_price_coverage": 0.5553319919517102,
+      "pit_roster_size": 497
+    },
+    {
+      "date": "2006-06-30",
+      "pit_price_coverage": 0.5573440643863179,
+      "pit_roster_size": 497
+    },
+    {
+      "date": "2006-07-31",
+      "pit_price_coverage": 0.5573440643863179,
+      "pit_roster_size": 497
+    },
+    {
+      "date": "2006-08-31",
+      "pit_price_coverage": 0.5573440643863179,
+      "pit_roster_size": 497
+    },
+    {
+      "date": "2006-09-29",
+      "pit_price_coverage": 0.5573440643863179,
+      "pit_roster_size": 497
+    },
+    {
+      "date": "2006-10-31",
+      "pit_price_coverage": 0.5593561368209256,
+      "pit_roster_size": 497
+    },
+    {
+      "date": "2006-11-30",
+      "pit_price_coverage": 0.5633802816901409,
+      "pit_roster_size": 497
+    },
+    {
+      "date": "2006-12-29",
+      "pit_price_coverage": 0.5674044265593562,
+      "pit_roster_size": 497
+    },
+    {
+      "date": "2007-01-31",
+      "pit_price_coverage": 0.5653923541247485,
+      "pit_roster_size": 497
+    },
+    {
+      "date": "2007-02-28",
+      "pit_price_coverage": 0.5674044265593562,
+      "pit_roster_size": 497
+    },
+    {
+      "date": "2007-03-30",
+      "pit_price_coverage": 0.5734406438631791,
+      "pit_roster_size": 497
+    },
+    {
+      "date": "2007-04-30",
+      "pit_price_coverage": 0.5774647887323944,
+      "pit_roster_size": 497
+    },
+    {
+      "date": "2007-05-31",
+      "pit_price_coverage": 0.5774647887323944,
+      "pit_roster_size": 497
+    },
+    {
+      "date": "2007-06-29",
+      "pit_price_coverage": 0.5774647887323944,
+      "pit_roster_size": 497
+    },
+    {
+      "date": "2007-07-31",
+      "pit_price_coverage": 0.579476861167002,
+      "pit_roster_size": 497
+    },
+    {
+      "date": "2007-08-31",
+      "pit_price_coverage": 0.5814889336016097,
+      "pit_roster_size": 497
+    },
+    {
+      "date": "2007-09-28",
+      "pit_price_coverage": 0.5855130784708249,
+      "pit_roster_size": 497
+    },
+    {
+      "date": "2007-10-31",
+      "pit_price_coverage": 0.5915492957746479,
+      "pit_roster_size": 497
+    },
+    {
+      "date": "2007-11-30",
+      "pit_price_coverage": 0.5955734406438632,
+      "pit_roster_size": 497
+    },
+    {
+      "date": "2007-12-31",
+      "pit_price_coverage": 0.5995975855130785,
+      "pit_roster_size": 497
+    },
+    {
+      "date": "2008-01-31",
+      "pit_price_coverage": 0.6036217303822937,
+      "pit_roster_size": 497
+    },
+    {
+      "date": "2008-02-29",
+      "pit_price_coverage": 0.6036217303822937,
+      "pit_roster_size": 497
+    },
+    {
+      "date": "2008-03-31",
+      "pit_price_coverage": 0.6036217303822937,
+      "pit_roster_size": 497
+    },
+    {
+      "date": "2008-04-30",
+      "pit_price_coverage": 0.6056338028169014,
+      "pit_roster_size": 497
+    },
+    {
+      "date": "2008-05-30",
+      "pit_price_coverage": 0.607645875251509,
+      "pit_roster_size": 497
+    },
+    {
+      "date": "2008-06-30",
+      "pit_price_coverage": 0.6056338028169014,
+      "pit_roster_size": 497
+    },
+    {
+      "date": "2008-07-31",
+      "pit_price_coverage": 0.6044176706827309,
+      "pit_roster_size": 498
+    },
+    {
+      "date": "2008-08-29",
+      "pit_price_coverage": 0.608433734939759,
+      "pit_roster_size": 498
+    },
+    {
+      "date": "2008-09-30",
+      "pit_price_coverage": 0.608433734939759,
+      "pit_roster_size": 498
+    },
+    {
+      "date": "2008-10-31",
+      "pit_price_coverage": 0.6124497991967871,
+      "pit_roster_size": 498
+    },
+    {
+      "date": "2008-11-28",
+      "pit_price_coverage": 0.6124497991967871,
+      "pit_roster_size": 498
+    },
+    {
+      "date": "2008-12-31",
+      "pit_price_coverage": 0.6144578313253012,
+      "pit_roster_size": 498
+    },
+    {
+      "date": "2009-01-30",
+      "pit_price_coverage": 0.6184738955823293,
+      "pit_roster_size": 498
+    },
+    {
+      "date": "2009-02-27",
+      "pit_price_coverage": 0.6204819277108434,
+      "pit_roster_size": 498
+    },
+    {
+      "date": "2009-03-31",
+      "pit_price_coverage": 0.627254509018036,
+      "pit_roster_size": 499
+    },
+    {
+      "date": "2009-04-30",
+      "pit_price_coverage": 0.627254509018036,
+      "pit_roster_size": 499
+    },
+    {
+      "date": "2009-05-29",
+      "pit_price_coverage": 0.627254509018036,
+      "pit_roster_size": 499
+    },
+    {
+      "date": "2009-06-30",
+      "pit_price_coverage": 0.6285140562248996,
+      "pit_roster_size": 498
+    },
+    {
+      "date": "2009-07-31",
+      "pit_price_coverage": 0.6332665330661322,
+      "pit_roster_size": 499
+    },
+    {
+      "date": "2009-08-31",
+      "pit_price_coverage": 0.6352705410821643,
+      "pit_roster_size": 499
+    },
+    {
+      "date": "2009-09-30",
+      "pit_price_coverage": 0.6332665330661322,
+      "pit_roster_size": 499
+    },
+    {
+      "date": "2009-10-30",
+      "pit_price_coverage": 0.6352705410821643,
+      "pit_roster_size": 499
+    },
+    {
+      "date": "2009-11-30",
+      "pit_price_coverage": 0.6372745490981964,
+      "pit_roster_size": 499
+    },
+    {
+      "date": "2009-12-31",
+      "pit_price_coverage": 0.6412825651302605,
+      "pit_roster_size": 499
+    },
+    {
+      "date": "2010-01-29",
+      "pit_price_coverage": 0.642570281124498,
+      "pit_roster_size": 498
+    },
+    {
+      "date": "2010-02-26",
+      "pit_price_coverage": 0.6492985971943888,
+      "pit_roster_size": 499
+    },
+    {
+      "date": "2010-03-31",
+      "pit_price_coverage": 0.6533066132264529,
+      "pit_roster_size": 499
+    },
+    {
+      "date": "2010-04-30",
+      "pit_price_coverage": 0.6546184738955824,
+      "pit_roster_size": 498
+    },
+    {
+      "date": "2010-05-28",
+      "pit_price_coverage": 0.6533066132264529,
+      "pit_roster_size": 499
+    },
+    {
+      "date": "2010-06-30",
+      "pit_price_coverage": 0.655310621242485,
+      "pit_roster_size": 499
+    },
+    {
+      "date": "2010-07-30",
+      "pit_price_coverage": 0.6566265060240963,
+      "pit_roster_size": 498
+    },
+    {
+      "date": "2010-08-31",
+      "pit_price_coverage": 0.6559356136820925,
+      "pit_roster_size": 497
+    },
+    {
+      "date": "2010-09-30",
+      "pit_price_coverage": 0.6559356136820925,
+      "pit_roster_size": 497
+    },
+    {
+      "date": "2010-10-29",
+      "pit_price_coverage": 0.6559356136820925,
+      "pit_roster_size": 497
+    },
+    {
+      "date": "2010-11-30",
+      "pit_price_coverage": 0.6559356136820925,
+      "pit_roster_size": 497
+    },
+    {
+      "date": "2010-12-31",
+      "pit_price_coverage": 0.6559356136820925,
+      "pit_roster_size": 497
+    },
+    {
+      "date": "2011-01-31",
+      "pit_price_coverage": 0.6559356136820925,
+      "pit_roster_size": 497
+    },
+    {
+      "date": "2011-02-28",
+      "pit_price_coverage": 0.6559356136820925,
+      "pit_roster_size": 497
+    },
+    {
+      "date": "2011-03-31",
+      "pit_price_coverage": 0.6559356136820925,
+      "pit_roster_size": 497
+    },
+    {
+      "date": "2011-04-29",
+      "pit_price_coverage": 0.6599597585513078,
+      "pit_roster_size": 497
+    },
+    {
+      "date": "2011-05-31",
+      "pit_price_coverage": 0.6599597585513078,
+      "pit_roster_size": 497
+    },
+    {
+      "date": "2011-06-30",
+      "pit_price_coverage": 0.6599597585513078,
+      "pit_roster_size": 497
+    },
+    {
+      "date": "2011-07-29",
+      "pit_price_coverage": 0.6639839034205232,
+      "pit_roster_size": 497
+    },
+    {
+      "date": "2011-08-31",
+      "pit_price_coverage": 0.6639839034205232,
+      "pit_roster_size": 497
+    },
+    {
+      "date": "2011-09-30",
+      "pit_price_coverage": 0.6659959758551308,
+      "pit_roster_size": 497
+    },
+    {
+      "date": "2011-10-31",
+      "pit_price_coverage": 0.6680080482897385,
+      "pit_roster_size": 497
+    },
+    {
+      "date": "2011-11-30",
+      "pit_price_coverage": 0.6680080482897385,
+      "pit_roster_size": 497
+    },
+    {
+      "date": "2011-12-30",
+      "pit_price_coverage": 0.676056338028169,
+      "pit_roster_size": 497
+    },
+    {
+      "date": "2012-01-31",
+      "pit_price_coverage": 0.6740442655935613,
+      "pit_roster_size": 497
+    },
+    {
+      "date": "2012-02-29",
+      "pit_price_coverage": 0.6740442655935613,
+      "pit_roster_size": 497
+    },
+    {
+      "date": "2012-03-30",
+      "pit_price_coverage": 0.676056338028169,
+      "pit_roster_size": 497
+    },
+    {
+      "date": "2012-04-30",
+      "pit_price_coverage": 0.6780684104627767,
+      "pit_roster_size": 497
+    },
+    {
+      "date": "2012-05-31",
+      "pit_price_coverage": 0.6800804828973843,
+      "pit_roster_size": 497
+    },
+    {
+      "date": "2012-06-29",
+      "pit_price_coverage": 0.682092555331992,
+      "pit_roster_size": 497
+    },
+    {
+      "date": "2012-07-31",
+      "pit_price_coverage": 0.6875,
+      "pit_roster_size": 496
+    },
+    {
+      "date": "2012-08-31",
+      "pit_price_coverage": 0.6861167002012073,
+      "pit_roster_size": 497
+    },
+    {
+      "date": "2012-09-28",
+      "pit_price_coverage": 0.6901408450704225,
+      "pit_roster_size": 497
+    },
+    {
+      "date": "2012-10-31",
+      "pit_price_coverage": 0.6901408450704225,
+      "pit_roster_size": 497
+    },
+    {
+      "date": "2012-11-30",
+      "pit_price_coverage": 0.6901408450704225,
+      "pit_roster_size": 497
+    },
+    {
+      "date": "2012-12-31",
+      "pit_price_coverage": 0.6961770623742455,
+      "pit_roster_size": 497
+    },
+    {
+      "date": "2013-01-31",
+      "pit_price_coverage": 0.6981891348088531,
+      "pit_roster_size": 497
+    },
+    {
+      "date": "2013-02-28",
+      "pit_price_coverage": 0.7002012072434608,
+      "pit_roster_size": 497
+    },
+    {
+      "date": "2013-03-28",
+      "pit_price_coverage": 0.7002012072434608,
+      "pit_roster_size": 497
+    },
+    {
+      "date": "2013-04-30",
+      "pit_price_coverage": 0.7002012072434608,
+      "pit_roster_size": 497
+    },
+    {
+      "date": "2013-05-31",
+      "pit_price_coverage": 0.7022132796780685,
+      "pit_roster_size": 497
+    },
+    {
+      "date": "2013-06-28",
+      "pit_price_coverage": 0.704225352112676,
+      "pit_roster_size": 497
+    },
+    {
+      "date": "2013-07-31",
+      "pit_price_coverage": 0.7062374245472837,
+      "pit_roster_size": 497
+    },
+    {
+      "date": "2013-08-30",
+      "pit_price_coverage": 0.7062374245472837,
+      "pit_roster_size": 497
+    },
+    {
+      "date": "2013-09-30",
+      "pit_price_coverage": 0.7082494969818913,
+      "pit_roster_size": 497
+    },
+    {
+      "date": "2013-10-31",
+      "pit_price_coverage": 0.710261569416499,
+      "pit_roster_size": 497
+    },
+    {
+      "date": "2013-11-29",
+      "pit_price_coverage": 0.710261569416499,
+      "pit_roster_size": 497
+    },
+    {
+      "date": "2013-12-31",
+      "pit_price_coverage": 0.7082494969818913,
+      "pit_roster_size": 497
+    },
+    {
+      "date": "2014-01-31",
+      "pit_price_coverage": 0.710261569416499,
+      "pit_roster_size": 497
+    },
+    {
+      "date": "2014-02-28",
+      "pit_price_coverage": 0.710261569416499,
+      "pit_roster_size": 497
+    },
+    {
+      "date": "2014-03-31",
+      "pit_price_coverage": 0.710261569416499,
+      "pit_roster_size": 497
+    },
+    {
+      "date": "2014-04-30",
+      "pit_price_coverage": 0.7108433734939759,
+      "pit_roster_size": 498
+    },
+    {
+      "date": "2014-05-30",
+      "pit_price_coverage": 0.714859437751004,
+      "pit_roster_size": 498
+    },
+    {
+      "date": "2014-06-30",
+      "pit_price_coverage": 0.714859437751004,
+      "pit_roster_size": 498
+    },
+    {
+      "date": "2014-07-31",
+      "pit_price_coverage": 0.7188755020080321,
+      "pit_roster_size": 498
+    },
+    {
+      "date": "2014-08-29",
+      "pit_price_coverage": 0.717434869739479,
+      "pit_roster_size": 499
+    },
+    {
+      "date": "2014-09-30",
+      "pit_price_coverage": 0.7194388777555111,
+      "pit_roster_size": 499
+    },
+    {
+      "date": "2014-10-31",
+      "pit_price_coverage": 0.7194388777555111,
+      "pit_roster_size": 499
+    },
+    {
+      "date": "2014-11-28",
+      "pit_price_coverage": 0.717434869739479,
+      "pit_roster_size": 499
+    },
+    {
+      "date": "2014-12-31",
+      "pit_price_coverage": 0.7194388777555111,
+      "pit_roster_size": 499
+    },
+    {
+      "date": "2015-01-30",
+      "pit_price_coverage": 0.7214428857715431,
+      "pit_roster_size": 499
+    },
+    {
+      "date": "2015-02-27",
+      "pit_price_coverage": 0.7214428857715431,
+      "pit_roster_size": 499
+    },
+    {
+      "date": "2015-03-31",
+      "pit_price_coverage": 0.728,
+      "pit_roster_size": 500
+    },
+    {
+      "date": "2015-04-30",
+      "pit_price_coverage": 0.73,
+      "pit_roster_size": 500
+    },
+    {
+      "date": "2015-05-29",
+      "pit_price_coverage": 0.73,
+      "pit_roster_size": 500
+    },
+    {
+      "date": "2015-06-30",
+      "pit_price_coverage": 0.73,
+      "pit_roster_size": 500
+    },
+    {
+      "date": "2015-07-31",
+      "pit_price_coverage": 0.738,
+      "pit_roster_size": 500
+    },
+    {
+      "date": "2015-08-31",
+      "pit_price_coverage": 0.738,
+      "pit_roster_size": 500
+    },
+    {
+      "date": "2015-09-30",
+      "pit_price_coverage": 0.7375745526838966,
+      "pit_roster_size": 503
+    },
+    {
+      "date": "2015-10-30",
+      "pit_price_coverage": 0.7395626242544732,
+      "pit_roster_size": 503
+    },
+    {
+      "date": "2015-11-30",
+      "pit_price_coverage": 0.7435387673956262,
+      "pit_roster_size": 503
+    },
+    {
+      "date": "2015-12-31",
+      "pit_price_coverage": 0.7450199203187251,
+      "pit_roster_size": 502
+    },
+    {
+      "date": "2016-01-29",
+      "pit_price_coverage": 0.9544554455445544,
+      "pit_roster_size": 505
+    },
+    {
+      "date": "2016-02-29",
+      "pit_price_coverage": 0.9584158415841584,
+      "pit_roster_size": 505
+    },
+    {
+      "date": "2016-03-31",
+      "pit_price_coverage": 0.9584158415841584,
+      "pit_roster_size": 505
+    },
+    {
+      "date": "2016-04-29",
+      "pit_price_coverage": 0.9604743083003953,
+      "pit_roster_size": 506
+    },
+    {
+      "date": "2016-05-31",
+      "pit_price_coverage": 0.9624505928853755,
+      "pit_roster_size": 506
+    },
+    {
+      "date": "2016-06-30",
+      "pit_price_coverage": 0.9643564356435643,
+      "pit_roster_size": 505
+    },
+    {
+      "date": "2016-07-29",
+      "pit_price_coverage": 0.9663366336633663,
+      "pit_roster_size": 505
+    },
+    {
+      "date": "2016-08-31",
+      "pit_price_coverage": 0.9663366336633663,
+      "pit_roster_size": 505
+    },
+    {
+      "date": "2016-09-30",
+      "pit_price_coverage": 0.9664031620553359,
+      "pit_roster_size": 506
+    },
+    {
+      "date": "2016-10-31",
+      "pit_price_coverage": 0.9664031620553359,
+      "pit_roster_size": 506
+    },
+    {
+      "date": "2016-11-30",
+      "pit_price_coverage": 0.9683794466403162,
+      "pit_roster_size": 506
+    },
+    {
+      "date": "2016-12-30",
+      "pit_price_coverage": 0.9683794466403162,
+      "pit_roster_size": 506
+    },
+    {
+      "date": "2017-01-31",
+      "pit_price_coverage": 0.9703557312252964,
+      "pit_roster_size": 506
+    },
+    {
+      "date": "2017-02-28",
+      "pit_price_coverage": 0.9702970297029703,
+      "pit_roster_size": 505
+    },
+    {
+      "date": "2017-03-31",
+      "pit_price_coverage": 0.9703557312252964,
+      "pit_roster_size": 506
+    },
+    {
+      "date": "2017-04-28",
+      "pit_price_coverage": 0.9703557312252964,
+      "pit_roster_size": 506
+    },
+    {
+      "date": "2017-05-31",
+      "pit_price_coverage": 0.9723320158102767,
+      "pit_roster_size": 506
+    },
+    {
+      "date": "2017-06-30",
+      "pit_price_coverage": 0.974308300395257,
+      "pit_roster_size": 506
+    },
+    {
+      "date": "2017-07-31",
+      "pit_price_coverage": 0.974308300395257,
+      "pit_roster_size": 506
+    },
+    {
+      "date": "2017-08-31",
+      "pit_price_coverage": 0.9762845849802372,
+      "pit_roster_size": 506
+    },
+    {
+      "date": "2017-09-29",
+      "pit_price_coverage": 0.9762845849802372,
+      "pit_roster_size": 506
+    },
+    {
+      "date": "2017-10-31",
+      "pit_price_coverage": 0.9762845849802372,
+      "pit_roster_size": 506
+    },
+    {
+      "date": "2017-11-30",
+      "pit_price_coverage": 0.9782608695652174,
+      "pit_roster_size": 506
+    },
+    {
+      "date": "2017-12-29",
+      "pit_price_coverage": 0.9762845849802372,
+      "pit_roster_size": 506
+    },
+    {
+      "date": "2018-01-31",
+      "pit_price_coverage": 0.9782608695652174,
+      "pit_roster_size": 506
+    },
+    {
+      "date": "2018-02-28",
+      "pit_price_coverage": 0.9782608695652174,
+      "pit_roster_size": 506
+    },
+    {
+      "date": "2018-03-29",
+      "pit_price_coverage": 0.9782608695652174,
+      "pit_roster_size": 506
+    },
+    {
+      "date": "2018-04-30",
+      "pit_price_coverage": 0.9782608695652174,
+      "pit_roster_size": 506
+    },
+    {
+      "date": "2018-05-31",
+      "pit_price_coverage": 0.9782608695652174,
+      "pit_roster_size": 506
+    },
+    {
+      "date": "2018-06-29",
+      "pit_price_coverage": 0.9802371541501976,
+      "pit_roster_size": 506
+    },
+    {
+      "date": "2018-07-31",
+      "pit_price_coverage": 0.9802371541501976,
+      "pit_roster_size": 506
+    },
+    {
+      "date": "2018-08-31",
+      "pit_price_coverage": 0.9802371541501976,
+      "pit_roster_size": 506
+    },
+    {
+      "date": "2018-09-28",
+      "pit_price_coverage": 0.9821782178217822,
+      "pit_roster_size": 505
+    },
+    {
+      "date": "2018-10-31",
+      "pit_price_coverage": 0.9821782178217822,
+      "pit_roster_size": 505
+    },
+    {
+      "date": "2018-11-30",
+      "pit_price_coverage": 0.9821073558648111,
+      "pit_roster_size": 503
+    },
+    {
+      "date": "2018-12-31",
+      "pit_price_coverage": 0.9821782178217822,
+      "pit_roster_size": 505
+    },
+    {
+      "date": "2019-01-31",
+      "pit_price_coverage": 0.9821782178217822,
+      "pit_roster_size": 505
+    },
+    {
+      "date": "2019-02-28",
+      "pit_price_coverage": 0.9821782178217822,
+      "pit_roster_size": 505
+    },
+    {
+      "date": "2019-03-29",
+      "pit_price_coverage": 0.9821782178217822,
+      "pit_roster_size": 505
+    },
+    {
+      "date": "2019-04-30",
+      "pit_price_coverage": 0.9821782178217822,
+      "pit_roster_size": 505
+    },
+    {
+      "date": "2019-05-31",
+      "pit_price_coverage": 0.9821782178217822,
+      "pit_roster_size": 505
+    },
+    {
+      "date": "2019-06-28",
+      "pit_price_coverage": 0.9821782178217822,
+      "pit_roster_size": 505
+    },
+    {
+      "date": "2019-07-31",
+      "pit_price_coverage": 0.9821782178217822,
+      "pit_roster_size": 505
+    },
+    {
+      "date": "2019-08-30",
+      "pit_price_coverage": 0.9821782178217822,
+      "pit_roster_size": 505
+    },
+    {
+      "date": "2019-09-30",
+      "pit_price_coverage": 0.9821782178217822,
+      "pit_roster_size": 505
+    },
+    {
+      "date": "2019-10-31",
+      "pit_price_coverage": 0.9841584158415841,
+      "pit_roster_size": 505
+    },
+    {
+      "date": "2019-11-29",
+      "pit_price_coverage": 0.9841584158415841,
+      "pit_roster_size": 505
+    },
+    {
+      "date": "2019-12-31",
+      "pit_price_coverage": 0.9881188118811881,
+      "pit_roster_size": 505
+    },
+    {
+      "date": "2020-01-31",
+      "pit_price_coverage": 0.9881188118811881,
+      "pit_roster_size": 505
+    },
+    {
+      "date": "2020-02-28",
+      "pit_price_coverage": 0.9881188118811881,
+      "pit_roster_size": 505
+    },
+    {
+      "date": "2020-03-31",
+      "pit_price_coverage": 0.9881188118811881,
+      "pit_roster_size": 505
+    },
+    {
+      "date": "2020-04-30",
+      "pit_price_coverage": 0.9881188118811881,
+      "pit_roster_size": 505
+    },
+    {
+      "date": "2020-05-29",
+      "pit_price_coverage": 0.9881188118811881,
+      "pit_roster_size": 505
+    },
+    {
+      "date": "2020-06-30",
+      "pit_price_coverage": 0.9881188118811881,
+      "pit_roster_size": 505
+    },
+    {
+      "date": "2020-07-31",
+      "pit_price_coverage": 0.9881188118811881,
+      "pit_roster_size": 505
+    },
+    {
+      "date": "2020-08-31",
+      "pit_price_coverage": 0.9881188118811881,
+      "pit_roster_size": 505
+    },
+    {
+      "date": "2020-09-30",
+      "pit_price_coverage": 0.9881188118811881,
+      "pit_roster_size": 505
+    },
+    {
+      "date": "2020-10-30",
+      "pit_price_coverage": 0.9881188118811881,
+      "pit_roster_size": 505
+    },
+    {
+      "date": "2020-11-30",
+      "pit_price_coverage": 0.9881188118811881,
+      "pit_roster_size": 505
+    },
+    {
+      "date": "2020-12-31",
+      "pit_price_coverage": 0.9881188118811881,
+      "pit_roster_size": 505
+    },
+    {
+      "date": "2021-01-29",
+      "pit_price_coverage": 0.9881188118811881,
+      "pit_roster_size": 505
+    },
+    {
+      "date": "2021-02-26",
+      "pit_price_coverage": 0.9881188118811881,
+      "pit_roster_size": 505
+    },
+    {
+      "date": "2021-03-31",
+      "pit_price_coverage": 0.9881188118811881,
+      "pit_roster_size": 505
+    },
+    {
+      "date": "2021-04-30",
+      "pit_price_coverage": 0.9881188118811881,
+      "pit_roster_size": 505
+    },
+    {
+      "date": "2021-05-28",
+      "pit_price_coverage": 0.9881188118811881,
+      "pit_roster_size": 505
+    },
+    {
+      "date": "2021-06-30",
+      "pit_price_coverage": 0.9881188118811881,
+      "pit_roster_size": 505
+    },
+    {
+      "date": "2021-07-30",
+      "pit_price_coverage": 0.9881188118811881,
+      "pit_roster_size": 505
+    },
+    {
+      "date": "2021-08-31",
+      "pit_price_coverage": 0.9881188118811881,
+      "pit_roster_size": 505
+    },
+    {
+      "date": "2021-09-30",
+      "pit_price_coverage": 0.9881188118811881,
+      "pit_roster_size": 505
+    },
+    {
+      "date": "2021-10-29",
+      "pit_price_coverage": 0.9881188118811881,
+      "pit_roster_size": 505
+    },
+    {
+      "date": "2021-11-30",
+      "pit_price_coverage": 0.9881188118811881,
+      "pit_roster_size": 505
+    },
+    {
+      "date": "2021-12-31",
+      "pit_price_coverage": 0.9881188118811881,
+      "pit_roster_size": 505
+    },
+    {
+      "date": "2022-01-31",
+      "pit_price_coverage": 0.9900990099009901,
+      "pit_roster_size": 505
+    },
+    {
+      "date": "2022-02-28",
+      "pit_price_coverage": 0.9920792079207921,
+      "pit_roster_size": 505
+    },
+    {
+      "date": "2022-03-31",
+      "pit_price_coverage": 0.9920792079207921,
+      "pit_roster_size": 505
+    },
+    {
+      "date": "2022-04-29",
+      "pit_price_coverage": 0.9920634920634921,
+      "pit_roster_size": 504
+    },
+    {
+      "date": "2022-05-31",
+      "pit_price_coverage": 0.9940476190476191,
+      "pit_roster_size": 504
+    },
+    {
+      "date": "2022-06-30",
+      "pit_price_coverage": 0.9940357852882704,
+      "pit_roster_size": 503
+    },
+    {
+      "date": "2022-07-29",
+      "pit_price_coverage": 0.9940357852882704,
+      "pit_roster_size": 503
+    },
+    {
+      "date": "2022-08-31",
+      "pit_price_coverage": 0.9940357852882704,
+      "pit_roster_size": 503
+    },
+    {
+      "date": "2022-09-30",
+      "pit_price_coverage": 0.9920477137176938,
+      "pit_roster_size": 503
+    },
+    {
+      "date": "2022-10-31",
+      "pit_price_coverage": 0.9920477137176938,
+      "pit_roster_size": 503
+    },
+    {
+      "date": "2022-11-30",
+      "pit_price_coverage": 0.9940357852882704,
+      "pit_roster_size": 503
+    },
+    {
+      "date": "2022-12-30",
+      "pit_price_coverage": 0.9940357852882704,
+      "pit_roster_size": 503
+    },
+    {
+      "date": "2023-01-31",
+      "pit_price_coverage": 0.9940357852882704,
+      "pit_roster_size": 503
+    },
+    {
+      "date": "2023-02-28",
+      "pit_price_coverage": 0.9940357852882704,
+      "pit_roster_size": 503
+    },
+    {
+      "date": "2023-03-31",
+      "pit_price_coverage": 0.9940357852882704,
+      "pit_roster_size": 503
+    },
+    {
+      "date": "2023-04-28",
+      "pit_price_coverage": 0.9940357852882704,
+      "pit_roster_size": 503
+    },
+    {
+      "date": "2023-05-31",
+      "pit_price_coverage": 0.9960238568588469,
+      "pit_roster_size": 503
+    },
+    {
+      "date": "2023-06-30",
+      "pit_price_coverage": 0.9940357852882704,
+      "pit_roster_size": 503
+    },
+    {
+      "date": "2023-07-31",
+      "pit_price_coverage": 0.9940357852882704,
+      "pit_roster_size": 503
+    },
+    {
+      "date": "2023-08-31",
+      "pit_price_coverage": 0.9940357852882704,
+      "pit_roster_size": 503
+    },
+    {
+      "date": "2023-09-29",
+      "pit_price_coverage": 0.9940357852882704,
+      "pit_roster_size": 503
+    },
+    {
+      "date": "2023-10-31",
+      "pit_price_coverage": 0.9940357852882704,
+      "pit_roster_size": 503
+    },
+    {
+      "date": "2023-11-30",
+      "pit_price_coverage": 0.9940357852882704,
+      "pit_roster_size": 503
+    },
+    {
+      "date": "2023-12-29",
+      "pit_price_coverage": 0.9940357852882704,
+      "pit_roster_size": 503
+    },
+    {
+      "date": "2024-01-31",
+      "pit_price_coverage": 0.9940357852882704,
+      "pit_roster_size": 503
+    },
+    {
+      "date": "2024-02-29",
+      "pit_price_coverage": 0.9940357852882704,
+      "pit_roster_size": 503
+    },
+    {
+      "date": "2024-03-28",
+      "pit_price_coverage": 0.9940357852882704,
+      "pit_roster_size": 503
+    },
+    {
+      "date": "2024-04-30",
+      "pit_price_coverage": 0.9940357852882704,
+      "pit_roster_size": 503
+    },
+    {
+      "date": "2024-05-31",
+      "pit_price_coverage": 0.9940357852882704,
+      "pit_roster_size": 503
+    },
+    {
+      "date": "2024-06-28",
+      "pit_price_coverage": 0.9940357852882704,
+      "pit_roster_size": 503
+    },
+    {
+      "date": "2024-07-31",
+      "pit_price_coverage": 0.9940357852882704,
+      "pit_roster_size": 503
+    },
+    {
+      "date": "2024-08-30",
+      "pit_price_coverage": 0.9940357852882704,
+      "pit_roster_size": 503
+    },
+    {
+      "date": "2024-09-30",
+      "pit_price_coverage": 0.9940357852882704,
+      "pit_roster_size": 503
+    },
+    {
+      "date": "2024-10-31",
+      "pit_price_coverage": 0.9940357852882704,
+      "pit_roster_size": 503
+    },
+    {
+      "date": "2024-11-29",
+      "pit_price_coverage": 0.9940357852882704,
+      "pit_roster_size": 503
+    },
+    {
+      "date": "2024-12-31",
+      "pit_price_coverage": 0.9940357852882704,
+      "pit_roster_size": 503
+    },
+    {
+      "date": "2025-01-31",
+      "pit_price_coverage": 0.9940357852882704,
+      "pit_roster_size": 503
+    },
+    {
+      "date": "2025-02-28",
+      "pit_price_coverage": 0.9940357852882704,
+      "pit_roster_size": 503
+    },
+    {
+      "date": "2025-03-31",
+      "pit_price_coverage": 0.9940357852882704,
+      "pit_roster_size": 503
+    },
+    {
+      "date": "2025-04-30",
+      "pit_price_coverage": 0.9940357852882704,
+      "pit_roster_size": 503
+    },
+    {
+      "date": "2025-05-30",
+      "pit_price_coverage": 0.9940357852882704,
+      "pit_roster_size": 503
+    },
+    {
+      "date": "2025-06-30",
+      "pit_price_coverage": 0.9940357852882704,
+      "pit_roster_size": 503
+    },
+    {
+      "date": "2025-07-31",
+      "pit_price_coverage": 0.9940357852882704,
+      "pit_roster_size": 503
+    },
+    {
+      "date": "2025-08-29",
+      "pit_price_coverage": 0.9940357852882704,
+      "pit_roster_size": 503
+    },
+    {
+      "date": "2025-09-30",
+      "pit_price_coverage": 0.9940357852882704,
+      "pit_roster_size": 503
+    },
+    {
+      "date": "2025-10-31",
+      "pit_price_coverage": 0.9940476190476191,
+      "pit_roster_size": 504
+    },
+    {
+      "date": "2025-11-28",
+      "pit_price_coverage": 0.9940357852882704,
+      "pit_roster_size": 503
+    },
+    {
+      "date": "2025-12-31",
+      "pit_price_coverage": 0.9960238568588469,
+      "pit_roster_size": 503
+    },
+    {
+      "date": "2026-01-30",
+      "pit_price_coverage": 0.9980119284294234,
+      "pit_roster_size": 503
+    },
+    {
+      "date": "2026-02-27",
+      "pit_price_coverage": 0.9980119284294234,
+      "pit_roster_size": 503
+    },
+    {
+      "date": "2026-03-31",
+      "pit_price_coverage": 0.9960238568588469,
+      "pit_roster_size": 503
+    },
+    {
+      "date": "2026-04-30",
+      "pit_price_coverage": 0.9960238568588469,
+      "pit_roster_size": 503
+    },
+    {
+      "date": "2026-05-29",
+      "pit_price_coverage": 0.9980119284294234,
+      "pit_roster_size": 503
+    },
+    {
+      "date": "2026-06-30",
+      "pit_price_coverage": 1.0,
+      "pit_roster_size": 504
+    },
+    {
+      "date": "2026-07-31",
+      "pit_price_coverage": 1.0,
+      "pit_roster_size": 503
+    },
+    {
+      "date": "2026-08-31",
+      "pit_price_coverage": null,
+      "pit_roster_size": 0
+    },
+    {
+      "date": "2026-09-30",
+      "pit_price_coverage": null,
+      "pit_roster_size": 0
+    },
+    {
+      "date": "2026-10-30",
+      "pit_price_coverage": null,
+      "pit_roster_size": 0
+    },
+    {
+      "date": "2026-11-30",
+      "pit_price_coverage": null,
+      "pit_roster_size": 0
+    }
+  ],
+  "股票池": {
+    "PIT 标普 500": {
+      "结果": {
+        "发现": {
+          "单项": {
+            "动量12-1": {
+              "months": 154,
+              "mean": -0.004604531849073155,
+              "nw_t": -0.2843283714992255
+            },
+            "动量6-1": {
+              "months": 154,
+              "mean": -0.008988330606099684,
+              "nw_t": -0.6497209686838612
+            },
+            "短期反转1月": {
+              "months": 154,
+              "mean": 0.012543883518381656,
+              "nw_t": 1.0119221462757961
+            },
+            "低波动(252日)": {
+              "months": 154,
+              "mean": -0.0010465219531607401,
+              "nw_t": -0.0484944798164087
+            },
+            "低波动(60日)": {
+              "months": 154,
+              "mean": 0.003200608648519086,
+              "nw_t": 0.16025544077765655
+            },
+            "低贝塔(BAB)": {
+              "months": 154,
+              "mean": -0.00927596587999612,
+              "nw_t": -0.3949341908677324
+            },
+            "彩票MAX(低更好)": {
+              "months": 154,
+              "mean": 0.006419101579391738,
+              "nw_t": 0.41582716454854285
+            },
+            "离52周高": {
+              "months": 154,
+              "mean": -0.010734611830069431,
+              "nw_t": -0.5786965016303566
+            },
+            "非流动性Amihud": {
+              "months": 154,
+              "mean": 0.002974157731810228,
+              "nw_t": 0.2932586872101794
+            },
+            "相对60": {
+              "months": 154,
+              "mean": -0.012146384780702381,
+              "nw_t": -0.910386177382785
+            },
+            "RS原始": {
+              "months": 154,
+              "mean": -0.008398311826920692,
+              "nw_t": -0.5892379941279241
+            },
+            "趋势模板": {
+              "months": 153,
+              "mean": -0.007078390739925527,
+              "nw_t": -0.6309946725599027
+            },
+            "阶段分": {
+              "months": 154,
+              "mean": -0.007160697950814641,
+              "nw_t": -0.5643105950746294
+            },
+            "站上200日": {
+              "months": 154,
+              "mean": -0.008211134831140809,
+              "nw_t": -0.6353147027773733
+            },
+            "量价比": {
+              "months": 154,
+              "mean": -0.018311002346482176,
+              "nw_t": -1.9117552245558667
+            },
+            "派发日": {
+              "months": 154,
+              "mean": 0.004502394616304699,
+              "nw_t": 0.46142317161188445
+            },
+            "区间位置": {
+              "months": 154,
+              "mean": -0.019507861409404567,
+              "nw_t": -1.525985598083621
+            }
+          },
+          "合成": {
+            "加权 IC": {
+              "months": 0,
+              "mean": null,
+              "nw_t": null
+            },
+            "等权 IC": {
+              "months": 0,
+              "mean": null,
+              "nw_t": null
+            },
+            "加权净多空": {
+              "months": 0,
+              "mean": null,
+              "nw_t": null
+            },
+            "等权净多空": {
+              "months": 0,
+              "mean": null,
+              "nw_t": null
+            }
+          }
+        },
+        "验证": {
+          "单项": {
+            "动量12-1": {
+              "months": 68,
+              "mean": 0.010513597240940946,
+              "nw_t": 0.5454748705942232
+            },
+            "动量6-1": {
+              "months": 68,
+              "mean": -0.004760034048571658,
+              "nw_t": -0.2711753521334361
+            },
+            "短期反转1月": {
+              "months": 68,
+              "mean": -0.012713134373942156,
+              "nw_t": -0.7675422048527374
+            },
+            "低波动(252日)": {
+              "months": 68,
+              "mean": -0.011687545348348259,
+              "nw_t": -0.4451297294939382
+            },
+            "低波动(60日)": {
+              "months": 68,
+              "mean": -0.008820276957372421,
+              "nw_t": -0.3505418592610523
+            },
+            "低贝塔(BAB)": {
+              "months": 68,
+              "mean": -0.02133919917746934,
+              "nw_t": -0.6461357577087188
+            },
+            "彩票MAX(低更好)": {
+              "months": 68,
+              "mean": -0.01441040927618017,
+              "nw_t": -0.6930514612673726
+            },
+            "离52周高": {
+              "months": 68,
+              "mean": 0.0020375841182983553,
+              "nw_t": 0.09829043036452816
+            },
+            "非流动性Amihud": {
+              "months": 68,
+              "mean": -0.008240050303002363,
+              "nw_t": -0.6646471827963832
+            },
+            "相对60": {
+              "months": 68,
+              "mean": -0.011216386266372651,
+              "nw_t": -0.603600564270412
+            },
+            "RS原始": {
+              "months": 68,
+              "mean": 0.0032941187980014717,
+              "nw_t": 0.1771016931798729
+            },
+            "趋势模板": {
+              "months": 68,
+              "mean": -0.005342001804062947,
+              "nw_t": -0.34252736915382137
+            },
+            "阶段分": {
+              "months": 68,
+              "mean": 0.0029633186274382883,
+              "nw_t": 0.19812660095102097
+            },
+            "站上200日": {
+              "months": 68,
+              "mean": 0.0056141610392096775,
+              "nw_t": 0.37657025653922443
+            },
+            "量价比": {
+              "months": 68,
+              "mean": 0.008944990792656206,
+              "nw_t": 0.6262472968519834
+            },
+            "派发日": {
+              "months": 68,
+              "mean": -0.0028850707450120802,
+              "nw_t": -0.21861273036938175
+            },
+            "区间位置": {
+              "months": 68,
+              "mean": 0.001783707721783318,
+              "nw_t": 0.11620569440462293
+            }
+          },
+          "合成": {
+            "加权 IC": {
+              "months": 0,
+              "mean": null,
+              "nw_t": null
+            },
+            "等权 IC": {
+              "months": 0,
+              "mean": null,
+              "nw_t": null
+            },
+            "加权净多空": {
+              "months": 0,
+              "mean": null,
+              "nw_t": null
+            },
+            "等权净多空": {
+              "months": 0,
+              "mean": null,
+              "nw_t": null
+            }
+          }
+        }
+      },
+      "每月": [
+        {
+          "date": "2006-01-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 0,
+          "universe": 0,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2006-02-28",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 0,
+          "universe": 0,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2006-03-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 0,
+          "universe": 0,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2006-04-28",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 0,
+          "universe": 0,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2006-05-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 0,
+          "universe": 0,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2006-06-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 0,
+          "universe": 0,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2006-07-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 0,
+          "universe": 0,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2006-08-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 0,
+          "universe": 0,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2006-09-29",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 0,
+          "universe": 0,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2006-10-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 0,
+          "universe": 0,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2006-11-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 0,
+          "universe": 0,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2006-12-29",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 0,
+          "universe": 0,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2007-01-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 0,
+          "universe": 0,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2007-02-28",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 0,
+          "universe": 0,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2007-03-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 0,
+          "universe": 0,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2007-04-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 0,
+          "universe": 0,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2007-05-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 0,
+          "universe": 0,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2007-06-29",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 0,
+          "universe": 0,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2007-07-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 0,
+          "universe": 0,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2007-08-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 0,
+          "universe": 0,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2007-09-28",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 0,
+          "universe": 0,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2007-10-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 0,
+          "universe": 0,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2007-11-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 0,
+          "universe": 0,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2007-12-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 0,
+          "universe": 0,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2008-01-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 234,
+          "universe": 234,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2008-02-29",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 234,
+          "universe": 234,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2008-03-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 235,
+          "universe": 235,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2008-04-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 237,
+          "universe": 237,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2008-05-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 237,
+          "universe": 237,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2008-06-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 235,
+          "universe": 235,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2008-07-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 233,
+          "universe": 233,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2008-08-29",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 235,
+          "universe": 235,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2008-09-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 233,
+          "universe": 233,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2008-10-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 231,
+          "universe": 231,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2008-11-28",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 226,
+          "universe": 226,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2008-12-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 226,
+          "universe": 226,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2009-01-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 225,
+          "universe": 225,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2009-02-27",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 221,
+          "universe": 221,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2009-03-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 228,
+          "universe": 228,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2009-04-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 233,
+          "universe": 233,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2009-05-29",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 237,
+          "universe": 237,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2009-06-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 237,
+          "universe": 237,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2009-07-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 241,
+          "universe": 241,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2009-08-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 243,
+          "universe": 243,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2009-09-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 242,
+          "universe": 242,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2009-10-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 241,
+          "universe": 241,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2009-11-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 245,
+          "universe": 245,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2009-12-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 248,
+          "universe": 248,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2010-01-29",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 247,
+          "universe": 247,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2010-02-26",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 251,
+          "universe": 251,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2010-03-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 254,
+          "universe": 254,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2010-04-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 254,
+          "universe": 254,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2010-05-28",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 254,
+          "universe": 254,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2010-06-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 254,
+          "universe": 254,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2010-07-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 256,
+          "universe": 256,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2010-08-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 254,
+          "universe": 254,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2010-09-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 254,
+          "universe": 254,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2010-10-29",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 254,
+          "universe": 254,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2010-11-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 253,
+          "universe": 253,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2010-12-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 253,
+          "universe": 253,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2011-01-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 254,
+          "universe": 254,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2011-02-28",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 253,
+          "universe": 253,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2011-03-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 254,
+          "universe": 254,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2011-04-29",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 256,
+          "universe": 256,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2011-05-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 256,
+          "universe": 256,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2011-06-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 256,
+          "universe": 256,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2011-07-29",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 257,
+          "universe": 257,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2011-08-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 255,
+          "universe": 255,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2011-09-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 255,
+          "universe": 255,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2011-10-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 258,
+          "universe": 258,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2011-11-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 258,
+          "universe": 258,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2011-12-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 261,
+          "universe": 261,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2012-01-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 264,
+          "universe": 264,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2012-02-29",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 263,
+          "universe": 263,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2012-03-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 265,
+          "universe": 265,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2012-04-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 265,
+          "universe": 265,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2012-05-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 265,
+          "universe": 265,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2012-06-29",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 265,
+          "universe": 265,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2012-07-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 267,
+          "universe": 267,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2012-08-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 266,
+          "universe": 266,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2012-09-28",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 267,
+          "universe": 267,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2012-10-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 268,
+          "universe": 268,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2012-11-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 268,
+          "universe": 268,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2012-12-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 270,
+          "universe": 270,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2013-01-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 272,
+          "universe": 272,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2013-02-28",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 273,
+          "universe": 273,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2013-03-28",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 273,
+          "universe": 273,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2013-04-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 273,
+          "universe": 273,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2013-05-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 273,
+          "universe": 273,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2013-06-28",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 275,
+          "universe": 275,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2013-07-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 276,
+          "universe": 276,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2013-08-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 275,
+          "universe": 275,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2013-09-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 277,
+          "universe": 277,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2013-10-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 279,
+          "universe": 279,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2013-11-29",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 280,
+          "universe": 280,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2013-12-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 280,
+          "universe": 280,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2014-01-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 281,
+          "universe": 281,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2014-02-28",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 281,
+          "universe": 281,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2014-03-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 281,
+          "universe": 281,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2014-04-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 281,
+          "universe": 281,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2014-05-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 283,
+          "universe": 283,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2014-06-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 283,
+          "universe": 283,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2014-07-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 285,
+          "universe": 285,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2014-08-29",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 285,
+          "universe": 285,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2014-09-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 285,
+          "universe": 285,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2014-10-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 285,
+          "universe": 285,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2014-11-28",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 285,
+          "universe": 285,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2014-12-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 285,
+          "universe": 285,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2015-01-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 287,
+          "universe": 287,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2015-02-27",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 287,
+          "universe": 287,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2015-03-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 290,
+          "universe": 290,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2015-04-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 291,
+          "universe": 291,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2015-05-29",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 291,
+          "universe": 291,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2015-06-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 291,
+          "universe": 291,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2015-07-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 294,
+          "universe": 294,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2015-08-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 293,
+          "universe": 293,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2015-09-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 295,
+          "universe": 295,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2015-10-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 296,
+          "universe": 296,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2015-11-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 298,
+          "universe": 298,
+          "exit_proxies": 3
+        },
+        {
+          "date": "2015-12-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 295,
+          "universe": 298,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2016-01-29",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 297,
+          "universe": 297,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2016-02-29",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 386,
+          "universe": 386,
+          "exit_proxies": 1
+        },
+        {
+          "date": "2016-03-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 386,
+          "universe": 386,
+          "exit_proxies": 1
+        },
+        {
+          "date": "2016-04-29",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 387,
+          "universe": 387,
+          "exit_proxies": 2
+        },
+        {
+          "date": "2016-05-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 389,
+          "universe": 389,
+          "exit_proxies": 3
+        },
+        {
+          "date": "2016-06-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 388,
+          "universe": 389,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2016-07-29",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 389,
+          "universe": 389,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2016-08-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 389,
+          "universe": 389,
+          "exit_proxies": 1
+        },
+        {
+          "date": "2016-09-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 390,
+          "universe": 390,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2016-10-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 390,
+          "universe": 390,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2016-11-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 391,
+          "universe": 391,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2016-12-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 391,
+          "universe": 391,
+          "exit_proxies": 1
+        },
+        {
+          "date": "2017-01-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 391,
+          "universe": 391,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2017-02-28",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 391,
+          "universe": 391,
+          "exit_proxies": 2
+        },
+        {
+          "date": "2017-03-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 392,
+          "universe": 392,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2017-04-28",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 391,
+          "universe": 391,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2017-05-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 392,
+          "universe": 392,
+          "exit_proxies": 1
+        },
+        {
+          "date": "2017-06-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 393,
+          "universe": 393,
+          "exit_proxies": 1
+        },
+        {
+          "date": "2017-07-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 393,
+          "universe": 393,
+          "exit_proxies": 1
+        },
+        {
+          "date": "2017-08-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 394,
+          "universe": 394,
+          "exit_proxies": 1
+        },
+        {
+          "date": "2017-09-29",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 394,
+          "universe": 394,
+          "exit_proxies": 1
+        },
+        {
+          "date": "2017-10-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 395,
+          "universe": 395,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2017-11-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 395,
+          "universe": 395,
+          "exit_proxies": 1
+        },
+        {
+          "date": "2017-12-29",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 394,
+          "universe": 394,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2018-01-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 396,
+          "universe": 396,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2018-02-28",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 396,
+          "universe": 396,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2018-03-29",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 396,
+          "universe": 396,
+          "exit_proxies": 1
+        },
+        {
+          "date": "2018-04-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 396,
+          "universe": 396,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2018-05-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 396,
+          "universe": 396,
+          "exit_proxies": 1
+        },
+        {
+          "date": "2018-06-29",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 396,
+          "universe": 396,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2018-07-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 397,
+          "universe": 397,
+          "exit_proxies": 1
+        },
+        {
+          "date": "2018-08-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 397,
+          "universe": 397,
+          "exit_proxies": 1
+        },
+        {
+          "date": "2018-09-28",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 396,
+          "universe": 397,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2018-10-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 397,
+          "universe": 397,
+          "exit_proxies": 2
+        },
+        {
+          "date": "2018-11-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 394,
+          "universe": 394,
+          "exit_proxies": 1
+        },
+        {
+          "date": "2018-12-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 395,
+          "universe": 396,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2019-01-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 396,
+          "universe": 396,
+          "exit_proxies": 1
+        },
+        {
+          "date": "2019-02-28",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 396,
+          "universe": 396,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2019-03-29",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 396,
+          "universe": 396,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2019-04-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 396,
+          "universe": 396,
+          "exit_proxies": 1
+        },
+        {
+          "date": "2019-05-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 395,
+          "universe": 396,
+          "exit_proxies": 1
+        },
+        {
+          "date": "2019-06-28",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 395,
+          "universe": 395,
+          "exit_proxies": 1
+        },
+        {
+          "date": "2019-07-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 396,
+          "universe": 396,
+          "exit_proxies": 1
+        },
+        {
+          "date": "2019-08-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 396,
+          "universe": 396,
+          "exit_proxies": 1
+        },
+        {
+          "date": "2019-09-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 396,
+          "universe": 396,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2019-10-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 397,
+          "universe": 397,
+          "exit_proxies": 2
+        },
+        {
+          "date": "2019-11-29",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 396,
+          "universe": 396,
+          "exit_proxies": 2
+        },
+        {
+          "date": "2019-12-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 398,
+          "universe": 398,
+          "exit_proxies": 1
+        },
+        {
+          "date": "2020-01-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 399,
+          "universe": 399,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2020-02-28",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 399,
+          "universe": 399,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2020-03-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 395,
+          "universe": 395,
+          "exit_proxies": 2
+        },
+        {
+          "date": "2020-04-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 397,
+          "universe": 397,
+          "exit_proxies": 1
+        },
+        {
+          "date": "2020-05-29",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 397,
+          "universe": 397,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2020-06-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 398,
+          "universe": 398,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2020-07-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 398,
+          "universe": 398,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2020-08-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 397,
+          "universe": 397,
+          "exit_proxies": 1
+        },
+        {
+          "date": "2020-09-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 397,
+          "universe": 397,
+          "exit_proxies": 2
+        },
+        {
+          "date": "2020-10-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 397,
+          "universe": 397,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2020-11-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 397,
+          "universe": 397,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2020-12-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 399,
+          "universe": 399,
+          "exit_proxies": 2
+        },
+        {
+          "date": "2021-01-29",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 399,
+          "universe": 399,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2021-02-26",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 399,
+          "universe": 399,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2021-03-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 399,
+          "universe": 399,
+          "exit_proxies": 1
+        },
+        {
+          "date": "2021-04-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 399,
+          "universe": 399,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2021-05-28",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 399,
+          "universe": 399,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2021-06-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 399,
+          "universe": 399,
+          "exit_proxies": 1
+        },
+        {
+          "date": "2021-07-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 399,
+          "universe": 399,
+          "exit_proxies": 1
+        },
+        {
+          "date": "2021-08-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 399,
+          "universe": 399,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2021-09-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 399,
+          "universe": 399,
+          "exit_proxies": 1
+        },
+        {
+          "date": "2021-10-29",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 399,
+          "universe": 399,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2021-11-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 399,
+          "universe": 399,
+          "exit_proxies": 1
+        },
+        {
+          "date": "2021-12-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 399,
+          "universe": 399,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2022-01-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 400,
+          "universe": 400,
+          "exit_proxies": 1
+        },
+        {
+          "date": "2022-02-28",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 399,
+          "universe": 399,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2022-03-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 400,
+          "universe": 400,
+          "exit_proxies": 1
+        },
+        {
+          "date": "2022-04-29",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 398,
+          "universe": 398,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2022-05-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 400,
+          "universe": 400,
+          "exit_proxies": 3
+        },
+        {
+          "date": "2022-06-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 399,
+          "universe": 399,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2022-07-29",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 399,
+          "universe": 399,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2022-08-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 399,
+          "universe": 399,
+          "exit_proxies": 1
+        },
+        {
+          "date": "2022-09-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 397,
+          "universe": 398,
+          "exit_proxies": 2
+        },
+        {
+          "date": "2022-10-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 398,
+          "universe": 398,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2022-11-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 399,
+          "universe": 399,
+          "exit_proxies": 1
+        },
+        {
+          "date": "2022-12-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 399,
+          "universe": 399,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2023-01-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 399,
+          "universe": 399,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2023-02-28",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 398,
+          "universe": 398,
+          "exit_proxies": 1
+        },
+        {
+          "date": "2023-03-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 399,
+          "universe": 399,
+          "exit_proxies": 1
+        },
+        {
+          "date": "2023-04-28",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 398,
+          "universe": 398,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2023-05-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 400,
+          "universe": 400,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2023-06-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 399,
+          "universe": 399,
+          "exit_proxies": 1
+        },
+        {
+          "date": "2023-07-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 399,
+          "universe": 399,
+          "exit_proxies": 1
+        },
+        {
+          "date": "2023-08-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 399,
+          "universe": 399,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2023-09-29",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 399,
+          "universe": 399,
+          "exit_proxies": 1
+        },
+        {
+          "date": "2023-10-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 399,
+          "universe": 399,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2023-11-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 399,
+          "universe": 399,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2023-12-29",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 399,
+          "universe": 399,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2024-01-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 399,
+          "universe": 399,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2024-02-29",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 399,
+          "universe": 399,
+          "exit_proxies": 1
+        },
+        {
+          "date": "2024-03-28",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 399,
+          "universe": 399,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2024-04-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 399,
+          "universe": 399,
+          "exit_proxies": 1
+        },
+        {
+          "date": "2024-05-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 399,
+          "universe": 399,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2024-06-28",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 399,
+          "universe": 399,
+          "exit_proxies": 1
+        },
+        {
+          "date": "2024-07-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 399,
+          "universe": 399,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2024-08-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 399,
+          "universe": 399,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2024-09-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 399,
+          "universe": 399,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2024-10-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 400,
+          "universe": 400,
+          "exit_proxies": 1
+        },
+        {
+          "date": "2024-11-29",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 400,
+          "universe": 400,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2024-12-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 400,
+          "universe": 400,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2025-01-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 400,
+          "universe": 400,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2025-02-28",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 400,
+          "universe": 400,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2025-03-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 400,
+          "universe": 400,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2025-04-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 400,
+          "universe": 400,
+          "exit_proxies": 1
+        },
+        {
+          "date": "2025-05-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 400,
+          "universe": 400,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2025-06-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 400,
+          "universe": 400,
+          "exit_proxies": 2
+        },
+        {
+          "date": "2025-07-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 400,
+          "universe": 400,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2025-08-29",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 399,
+          "universe": 399,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2025-09-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 400,
+          "universe": 400,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2025-10-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 400,
+          "universe": 400,
+          "exit_proxies": 1
+        },
+        {
+          "date": "2025-11-28",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 399,
+          "universe": 399,
+          "exit_proxies": 1
+        },
+        {
+          "date": "2025-12-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 401,
+          "universe": 401,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2026-01-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 401,
+          "universe": 401,
+          "exit_proxies": 1
+        },
+        {
+          "date": "2026-02-27",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 401,
+          "universe": 401,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2026-03-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 401,
+          "universe": 401,
+          "exit_proxies": 1
+        },
+        {
+          "date": "2026-04-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 401,
+          "universe": 401,
+          "exit_proxies": 1
+        },
+        {
+          "date": "2026-05-29",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 401,
+          "universe": 401,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2026-06-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 402,
+          "universe": 402,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2026-07-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 402,
+          "universe": 402,
+          "exit_proxies": 1
+        },
+        {
+          "date": "2026-08-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 0,
+          "universe": 0,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2026-09-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 0,
+          "universe": 0,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2026-10-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 0,
+          "universe": 0,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2026-11-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 0,
+          "universe": 0,
+          "exit_proxies": 0
+        }
+      ],
+      "最新": {
+        "date": "2026-11-30",
+        "weights": {},
+        "scored_weights": {},
+        "labels": 0,
+        "universe": 0,
+        "exit_proxies": 0
+      }
+    },
+    "约 3000 扩展池（描述）": {
+      "结果": {
+        "发现": {
+          "单项": {
+            "动量12-1": {
+              "months": 178,
+              "mean": 0.004900192730796472,
+              "nw_t": 0.40234880121227035
+            },
+            "动量6-1": {
+              "months": 178,
+              "mean": -0.0023229716492268763,
+              "nw_t": -0.21490337920512978
+            },
+            "短期反转1月": {
+              "months": 178,
+              "mean": 0.012966903576661451,
+              "nw_t": 1.446874187178625
+            },
+            "低波动(252日)": {
+              "months": 178,
+              "mean": -0.0002443768062937284,
+              "nw_t": -0.016123242766531255
+            },
+            "低波动(60日)": {
+              "months": 178,
+              "mean": 0.0044537156924321026,
+              "nw_t": 0.3218036932648276
+            },
+            "低贝塔(BAB)": {
+              "months": 178,
+              "mean": -0.008208654146206364,
+              "nw_t": -0.5292350805403573
+            },
+            "彩票MAX(低更好)": {
+              "months": 178,
+              "mean": 0.00760047595727611,
+              "nw_t": 0.7505907390027169
+            },
+            "离52周高": {
+              "months": 178,
+              "mean": -0.0036270135849601455,
+              "nw_t": -0.25273242306369087
+            },
+            "非流动性Amihud": {
+              "months": 178,
+              "mean": 0.003417081300823338,
+              "nw_t": 0.49522326561499813
+            },
+            "相对60": {
+              "months": 178,
+              "mean": -0.0039397618167357484,
+              "nw_t": -0.37447898971526017
+            },
+            "RS原始": {
+              "months": 178,
+              "mean": -0.0024460980220875374,
+              "nw_t": -0.22007988141327126
+            },
+            "趋势模板": {
+              "months": 178,
+              "mean": -0.00025652046547294615,
+              "nw_t": -0.031158848483825365
+            },
+            "阶段分": {
+              "months": 178,
+              "mean": 0.0007661817434306678,
+              "nw_t": 0.0776794172207494
+            },
+            "站上200日": {
+              "months": 178,
+              "mean": -0.0016650418768232433,
+              "nw_t": -0.1650418407942099
+            },
+            "量价比": {
+              "months": 178,
+              "mean": -0.009373514669483758,
+              "nw_t": -1.4413031064903954
+            },
+            "派发日": {
+              "months": 178,
+              "mean": 0.004937994555683961,
+              "nw_t": 0.819858008809478
+            },
+            "区间位置": {
+              "months": 178,
+              "mean": -0.013423181986927867,
+              "nw_t": -1.3549927328043454
+            }
+          },
+          "合成": {
+            "加权 IC": {
+              "months": 0,
+              "mean": null,
+              "nw_t": null
+            },
+            "等权 IC": {
+              "months": 0,
+              "mean": null,
+              "nw_t": null
+            },
+            "加权净多空": {
+              "months": 0,
+              "mean": null,
+              "nw_t": null
+            },
+            "等权净多空": {
+              "months": 0,
+              "mean": null,
+              "nw_t": null
+            }
+          }
+        },
+        "验证": {
+          "单项": {
+            "动量12-1": {
+              "months": 71,
+              "mean": 0.006405367955834309,
+              "nw_t": 0.4459619614761173
+            },
+            "动量6-1": {
+              "months": 71,
+              "mean": 0.0015099924119619,
+              "nw_t": 0.11557687892037627
+            },
+            "短期反转1月": {
+              "months": 71,
+              "mean": -0.016701374355432043,
+              "nw_t": -1.533685816202431
+            },
+            "低波动(252日)": {
+              "months": 71,
+              "mean": 0.027547682471934697,
+              "nw_t": 1.245043927604832
+            },
+            "低波动(60日)": {
+              "months": 71,
+              "mean": 0.03379263128082049,
+              "nw_t": 1.4956622739520353
+            },
+            "低贝塔(BAB)": {
+              "months": 71,
+              "mean": 0.00837990450269162,
+              "nw_t": 0.31246724465074704
+            },
+            "彩票MAX(低更好)": {
+              "months": 71,
+              "mean": 0.02111713767499276,
+              "nw_t": 1.133351671440301
+            },
+            "离52周高": {
+              "months": 71,
+              "mean": 0.03165284547525727,
+              "nw_t": 1.8398607159094447
+            },
+            "非流动性Amihud": {
+              "months": 71,
+              "mean": -0.009162620687974472,
+              "nw_t": -0.7998744572535034
+            },
+            "相对60": {
+              "months": 71,
+              "mean": -0.0016134510051883568,
+              "nw_t": -0.11336944081868527
+            },
+            "RS原始": {
+              "months": 71,
+              "mean": 0.006796611428204434,
+              "nw_t": 0.44753419769931385
+            },
+            "趋势模板": {
+              "months": 71,
+              "mean": 0.006385402897992536,
+              "nw_t": 0.6055608139290365
+            },
+            "阶段分": {
+              "months": 71,
+              "mean": 0.012936757080899112,
+              "nw_t": 0.9936274774949013
+            },
+            "站上200日": {
+              "months": 71,
+              "mean": 0.012460446288824539,
+              "nw_t": 0.9987970061603706
+            },
+            "量价比": {
+              "months": 71,
+              "mean": 0.012683499658509418,
+              "nw_t": 1.3254783507152743
+            },
+            "派发日": {
+              "months": 71,
+              "mean": -0.0040217445963225285,
+              "nw_t": -0.47884845371938217
+            },
+            "区间位置": {
+              "months": 71,
+              "mean": 0.013205736409547445,
+              "nw_t": 1.1367857373348143
+            }
+          },
+          "合成": {
+            "加权 IC": {
+              "months": 0,
+              "mean": null,
+              "nw_t": null
+            },
+            "等权 IC": {
+              "months": 0,
+              "mean": null,
+              "nw_t": null
+            },
+            "加权净多空": {
+              "months": 0,
+              "mean": null,
+              "nw_t": null
+            },
+            "等权净多空": {
+              "months": 0,
+              "mean": null,
+              "nw_t": null
+            }
+          }
+        }
+      },
+      "每月": [
+        {
+          "date": "2006-01-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 817,
+          "universe": 817,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2006-02-28",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 821,
+          "universe": 821,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2006-03-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 829,
+          "universe": 829,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2006-04-28",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 835,
+          "universe": 835,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2006-05-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 833,
+          "universe": 833,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2006-06-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 835,
+          "universe": 835,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2006-07-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 834,
+          "universe": 834,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2006-08-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 837,
+          "universe": 837,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2006-09-29",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 839,
+          "universe": 839,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2006-10-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 843,
+          "universe": 843,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2006-11-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 850,
+          "universe": 850,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2006-12-29",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 859,
+          "universe": 859,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2007-01-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 864,
+          "universe": 864,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2007-02-28",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 866,
+          "universe": 866,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2007-03-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 865,
+          "universe": 865,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2007-04-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 873,
+          "universe": 873,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2007-05-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 876,
+          "universe": 876,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2007-06-29",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 879,
+          "universe": 879,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2007-07-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 879,
+          "universe": 879,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2007-08-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 879,
+          "universe": 879,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2007-09-28",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 882,
+          "universe": 882,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2007-10-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 885,
+          "universe": 885,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2007-11-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 882,
+          "universe": 882,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2007-12-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 888,
+          "universe": 888,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2008-01-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 886,
+          "universe": 886,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2008-02-29",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 888,
+          "universe": 888,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2008-03-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 884,
+          "universe": 884,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2008-04-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 892,
+          "universe": 892,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2008-05-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 892,
+          "universe": 892,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2008-06-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 879,
+          "universe": 879,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2008-07-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 879,
+          "universe": 879,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2008-08-29",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 884,
+          "universe": 884,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2008-09-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 870,
+          "universe": 870,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2008-10-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 828,
+          "universe": 828,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2008-11-28",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 795,
+          "universe": 795,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2008-12-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 807,
+          "universe": 807,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2009-01-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 789,
+          "universe": 789,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2009-02-27",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 755,
+          "universe": 755,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2009-03-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 781,
+          "universe": 781,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2009-04-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 823,
+          "universe": 823,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2009-05-29",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 835,
+          "universe": 835,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2009-06-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 841,
+          "universe": 841,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2009-07-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 865,
+          "universe": 865,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2009-08-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 875,
+          "universe": 875,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2009-09-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 882,
+          "universe": 882,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2009-10-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 875,
+          "universe": 875,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2009-11-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 885,
+          "universe": 885,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2009-12-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 897,
+          "universe": 897,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2010-01-29",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 893,
+          "universe": 893,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2010-02-26",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 897,
+          "universe": 897,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2010-03-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 914,
+          "universe": 914,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2010-04-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 925,
+          "universe": 925,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2010-05-28",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 921,
+          "universe": 921,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2010-06-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 916,
+          "universe": 916,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2010-07-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 926,
+          "universe": 926,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2010-08-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 917,
+          "universe": 917,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2010-09-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 932,
+          "universe": 932,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2010-10-29",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 935,
+          "universe": 935,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2010-11-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 942,
+          "universe": 942,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2010-12-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 952,
+          "universe": 952,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2011-01-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 959,
+          "universe": 959,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2011-02-28",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 961,
+          "universe": 961,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2011-03-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 961,
+          "universe": 961,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2011-04-29",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 962,
+          "universe": 962,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2011-05-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 962,
+          "universe": 962,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2011-06-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 963,
+          "universe": 963,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2011-07-29",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 962,
+          "universe": 962,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2011-08-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 954,
+          "universe": 954,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2011-09-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 941,
+          "universe": 941,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2011-10-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 953,
+          "universe": 953,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2011-11-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 949,
+          "universe": 949,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2011-12-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 952,
+          "universe": 952,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2012-01-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 965,
+          "universe": 965,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2012-02-29",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 973,
+          "universe": 973,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2012-03-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 977,
+          "universe": 977,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2012-04-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 978,
+          "universe": 978,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2012-05-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 961,
+          "universe": 961,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2012-06-29",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 969,
+          "universe": 969,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2012-07-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 963,
+          "universe": 963,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2012-08-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 969,
+          "universe": 969,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2012-09-28",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 976,
+          "universe": 976,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2012-10-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 973,
+          "universe": 973,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2012-11-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 981,
+          "universe": 981,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2012-12-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 983,
+          "universe": 983,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2013-01-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 993,
+          "universe": 993,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2013-02-28",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 993,
+          "universe": 993,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2013-03-28",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1001,
+          "universe": 1001,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2013-04-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1004,
+          "universe": 1004,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2013-05-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1008,
+          "universe": 1008,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2013-06-28",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1009,
+          "universe": 1009,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2013-07-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1015,
+          "universe": 1015,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2013-08-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1020,
+          "universe": 1020,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2013-09-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1025,
+          "universe": 1025,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2013-10-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1033,
+          "universe": 1033,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2013-11-29",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1042,
+          "universe": 1042,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2013-12-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1048,
+          "universe": 1048,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2014-01-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1051,
+          "universe": 1051,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2014-02-28",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1053,
+          "universe": 1053,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2014-03-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1057,
+          "universe": 1057,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2014-04-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1061,
+          "universe": 1061,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2014-05-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1068,
+          "universe": 1068,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2014-06-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1075,
+          "universe": 1075,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2014-07-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1076,
+          "universe": 1076,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2014-08-29",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1087,
+          "universe": 1087,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2014-09-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1082,
+          "universe": 1082,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2014-10-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1082,
+          "universe": 1082,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2014-11-28",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1083,
+          "universe": 1083,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2014-12-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1088,
+          "universe": 1088,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2015-01-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1093,
+          "universe": 1093,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2015-02-27",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1095,
+          "universe": 1095,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2015-03-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1097,
+          "universe": 1097,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2015-04-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1108,
+          "universe": 1108,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2015-05-29",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1107,
+          "universe": 1107,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2015-06-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1112,
+          "universe": 1112,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2015-07-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1117,
+          "universe": 1117,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2015-08-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1115,
+          "universe": 1115,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2015-09-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1105,
+          "universe": 1105,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2015-10-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1117,
+          "universe": 1117,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2015-11-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1125,
+          "universe": 1125,
+          "exit_proxies": 25
+        },
+        {
+          "date": "2015-12-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1099,
+          "universe": 1125,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2016-01-29",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1084,
+          "universe": 1084,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2016-02-29",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1488,
+          "universe": 1488,
+          "exit_proxies": 2
+        },
+        {
+          "date": "2016-03-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1502,
+          "universe": 1502,
+          "exit_proxies": 1
+        },
+        {
+          "date": "2016-04-29",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1513,
+          "universe": 1513,
+          "exit_proxies": 2
+        },
+        {
+          "date": "2016-05-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1508,
+          "universe": 1508,
+          "exit_proxies": 4
+        },
+        {
+          "date": "2016-06-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1518,
+          "universe": 1520,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2016-07-29",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1525,
+          "universe": 1525,
+          "exit_proxies": 1
+        },
+        {
+          "date": "2016-08-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1531,
+          "universe": 1531,
+          "exit_proxies": 1
+        },
+        {
+          "date": "2016-09-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1539,
+          "universe": 1539,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2016-10-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1542,
+          "universe": 1542,
+          "exit_proxies": 1
+        },
+        {
+          "date": "2016-11-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1557,
+          "universe": 1557,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2016-12-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1562,
+          "universe": 1562,
+          "exit_proxies": 3
+        },
+        {
+          "date": "2017-01-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1564,
+          "universe": 1564,
+          "exit_proxies": 1
+        },
+        {
+          "date": "2017-02-28",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1568,
+          "universe": 1568,
+          "exit_proxies": 2
+        },
+        {
+          "date": "2017-03-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1566,
+          "universe": 1566,
+          "exit_proxies": 1
+        },
+        {
+          "date": "2017-04-28",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1569,
+          "universe": 1569,
+          "exit_proxies": 1
+        },
+        {
+          "date": "2017-05-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1572,
+          "universe": 1572,
+          "exit_proxies": 1
+        },
+        {
+          "date": "2017-06-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1586,
+          "universe": 1586,
+          "exit_proxies": 2
+        },
+        {
+          "date": "2017-07-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1593,
+          "universe": 1593,
+          "exit_proxies": 1
+        },
+        {
+          "date": "2017-08-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1592,
+          "universe": 1592,
+          "exit_proxies": 1
+        },
+        {
+          "date": "2017-09-29",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1599,
+          "universe": 1599,
+          "exit_proxies": 1
+        },
+        {
+          "date": "2017-10-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1595,
+          "universe": 1596,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2017-11-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1603,
+          "universe": 1603,
+          "exit_proxies": 1
+        },
+        {
+          "date": "2017-12-29",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1606,
+          "universe": 1606,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2018-01-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1614,
+          "universe": 1614,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2018-02-28",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1617,
+          "universe": 1617,
+          "exit_proxies": 1
+        },
+        {
+          "date": "2018-03-29",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1616,
+          "universe": 1616,
+          "exit_proxies": 1
+        },
+        {
+          "date": "2018-04-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1625,
+          "universe": 1625,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2018-05-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1641,
+          "universe": 1641,
+          "exit_proxies": 2
+        },
+        {
+          "date": "2018-06-29",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1641,
+          "universe": 1641,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2018-07-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1649,
+          "universe": 1649,
+          "exit_proxies": 1
+        },
+        {
+          "date": "2018-08-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1652,
+          "universe": 1652,
+          "exit_proxies": 1
+        },
+        {
+          "date": "2018-09-28",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1652,
+          "universe": 1653,
+          "exit_proxies": 4
+        },
+        {
+          "date": "2018-10-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1647,
+          "universe": 1647,
+          "exit_proxies": 3
+        },
+        {
+          "date": "2018-11-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1650,
+          "universe": 1650,
+          "exit_proxies": 3
+        },
+        {
+          "date": "2018-12-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1631,
+          "universe": 1633,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2019-01-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1653,
+          "universe": 1653,
+          "exit_proxies": 1
+        },
+        {
+          "date": "2019-02-28",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1655,
+          "universe": 1655,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2019-03-29",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1654,
+          "universe": 1654,
+          "exit_proxies": 1
+        },
+        {
+          "date": "2019-04-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1663,
+          "universe": 1663,
+          "exit_proxies": 1
+        },
+        {
+          "date": "2019-05-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1660,
+          "universe": 1661,
+          "exit_proxies": 2
+        },
+        {
+          "date": "2019-06-28",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1678,
+          "universe": 1679,
+          "exit_proxies": 3
+        },
+        {
+          "date": "2019-07-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1673,
+          "universe": 1673,
+          "exit_proxies": 2
+        },
+        {
+          "date": "2019-08-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1669,
+          "universe": 1669,
+          "exit_proxies": 2
+        },
+        {
+          "date": "2019-09-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1674,
+          "universe": 1675,
+          "exit_proxies": 1
+        },
+        {
+          "date": "2019-10-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1683,
+          "universe": 1683,
+          "exit_proxies": 2
+        },
+        {
+          "date": "2019-11-29",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1686,
+          "universe": 1686,
+          "exit_proxies": 2
+        },
+        {
+          "date": "2019-12-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1694,
+          "universe": 1694,
+          "exit_proxies": 3
+        },
+        {
+          "date": "2020-01-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1698,
+          "universe": 1699,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2020-02-28",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1681,
+          "universe": 1681,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2020-03-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1620,
+          "universe": 1620,
+          "exit_proxies": 2
+        },
+        {
+          "date": "2020-04-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1654,
+          "universe": 1654,
+          "exit_proxies": 2
+        },
+        {
+          "date": "2020-05-29",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1665,
+          "universe": 1665,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2020-06-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1677,
+          "universe": 1677,
+          "exit_proxies": 1
+        },
+        {
+          "date": "2020-07-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1691,
+          "universe": 1692,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2020-08-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1708,
+          "universe": 1708,
+          "exit_proxies": 1
+        },
+        {
+          "date": "2020-09-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1708,
+          "universe": 1708,
+          "exit_proxies": 2
+        },
+        {
+          "date": "2020-10-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1711,
+          "universe": 1711,
+          "exit_proxies": 2
+        },
+        {
+          "date": "2020-11-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1756,
+          "universe": 1756,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2020-12-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1778,
+          "universe": 1778,
+          "exit_proxies": 3
+        },
+        {
+          "date": "2021-01-29",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1789,
+          "universe": 1789,
+          "exit_proxies": 1
+        },
+        {
+          "date": "2021-02-26",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1814,
+          "universe": 1814,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2021-03-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1823,
+          "universe": 1823,
+          "exit_proxies": 2
+        },
+        {
+          "date": "2021-04-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1833,
+          "universe": 1833,
+          "exit_proxies": 1
+        },
+        {
+          "date": "2021-05-28",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1857,
+          "universe": 1857,
+          "exit_proxies": 3
+        },
+        {
+          "date": "2021-06-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1864,
+          "universe": 1865,
+          "exit_proxies": 1
+        },
+        {
+          "date": "2021-07-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1877,
+          "universe": 1877,
+          "exit_proxies": 1
+        },
+        {
+          "date": "2021-08-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1891,
+          "universe": 1891,
+          "exit_proxies": 1
+        },
+        {
+          "date": "2021-09-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1891,
+          "universe": 1892,
+          "exit_proxies": 1
+        },
+        {
+          "date": "2021-10-29",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1902,
+          "universe": 1902,
+          "exit_proxies": 1
+        },
+        {
+          "date": "2021-11-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1906,
+          "universe": 1906,
+          "exit_proxies": 2
+        },
+        {
+          "date": "2021-12-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1910,
+          "universe": 1910,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2022-01-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1907,
+          "universe": 1907,
+          "exit_proxies": 2
+        },
+        {
+          "date": "2022-02-28",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1909,
+          "universe": 1909,
+          "exit_proxies": 1
+        },
+        {
+          "date": "2022-03-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1912,
+          "universe": 1912,
+          "exit_proxies": 4
+        },
+        {
+          "date": "2022-04-29",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1897,
+          "universe": 1897,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2022-05-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1885,
+          "universe": 1885,
+          "exit_proxies": 3
+        },
+        {
+          "date": "2022-06-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1862,
+          "universe": 1862,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2022-07-29",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1880,
+          "universe": 1880,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2022-08-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1884,
+          "universe": 1884,
+          "exit_proxies": 2
+        },
+        {
+          "date": "2022-09-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1863,
+          "universe": 1864,
+          "exit_proxies": 2
+        },
+        {
+          "date": "2022-10-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1869,
+          "universe": 1869,
+          "exit_proxies": 1
+        },
+        {
+          "date": "2022-11-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1880,
+          "universe": 1880,
+          "exit_proxies": 2
+        },
+        {
+          "date": "2022-12-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1872,
+          "universe": 1872,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2023-01-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1897,
+          "universe": 1897,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2023-02-28",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1894,
+          "universe": 1894,
+          "exit_proxies": 1
+        },
+        {
+          "date": "2023-03-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1895,
+          "universe": 1895,
+          "exit_proxies": 1
+        },
+        {
+          "date": "2023-04-28",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1891,
+          "universe": 1891,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2023-05-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1899,
+          "universe": 1899,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2023-06-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1905,
+          "universe": 1905,
+          "exit_proxies": 2
+        },
+        {
+          "date": "2023-07-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1913,
+          "universe": 1913,
+          "exit_proxies": 2
+        },
+        {
+          "date": "2023-08-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1911,
+          "universe": 1911,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2023-09-29",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1896,
+          "universe": 1896,
+          "exit_proxies": 2
+        },
+        {
+          "date": "2023-10-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1886,
+          "universe": 1886,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2023-11-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1907,
+          "universe": 1907,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2023-12-29",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1925,
+          "universe": 1926,
+          "exit_proxies": 1
+        },
+        {
+          "date": "2024-01-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1919,
+          "universe": 1920,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2024-02-29",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1929,
+          "universe": 1929,
+          "exit_proxies": 2
+        },
+        {
+          "date": "2024-03-28",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1936,
+          "universe": 1936,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2024-04-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1931,
+          "universe": 1931,
+          "exit_proxies": 1
+        },
+        {
+          "date": "2024-05-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1955,
+          "universe": 1955,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2024-06-28",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1947,
+          "universe": 1947,
+          "exit_proxies": 1
+        },
+        {
+          "date": "2024-07-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1961,
+          "universe": 1961,
+          "exit_proxies": 1
+        },
+        {
+          "date": "2024-08-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1961,
+          "universe": 1961,
+          "exit_proxies": 2
+        },
+        {
+          "date": "2024-09-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1966,
+          "universe": 1967,
+          "exit_proxies": 1
+        },
+        {
+          "date": "2024-10-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1973,
+          "universe": 1973,
+          "exit_proxies": 2
+        },
+        {
+          "date": "2024-11-29",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1995,
+          "universe": 1995,
+          "exit_proxies": 1
+        },
+        {
+          "date": "2024-12-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1986,
+          "universe": 1986,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2025-01-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1988,
+          "universe": 1988,
+          "exit_proxies": 1
+        },
+        {
+          "date": "2025-02-28",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1982,
+          "universe": 1982,
+          "exit_proxies": 1
+        },
+        {
+          "date": "2025-03-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1981,
+          "universe": 1981,
+          "exit_proxies": 1
+        },
+        {
+          "date": "2025-04-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1974,
+          "universe": 1974,
+          "exit_proxies": 2
+        },
+        {
+          "date": "2025-05-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1976,
+          "universe": 1976,
+          "exit_proxies": 1
+        },
+        {
+          "date": "2025-06-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 1993,
+          "universe": 1993,
+          "exit_proxies": 4
+        },
+        {
+          "date": "2025-07-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 2011,
+          "universe": 2011,
+          "exit_proxies": 3
+        },
+        {
+          "date": "2025-08-29",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 2024,
+          "universe": 2024,
+          "exit_proxies": 1
+        },
+        {
+          "date": "2025-09-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 2038,
+          "universe": 2038,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2025-10-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 2054,
+          "universe": 2054,
+          "exit_proxies": 2
+        },
+        {
+          "date": "2025-11-28",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 2057,
+          "universe": 2058,
+          "exit_proxies": 3
+        },
+        {
+          "date": "2025-12-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 2055,
+          "universe": 2056,
+          "exit_proxies": 1
+        },
+        {
+          "date": "2026-01-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 2070,
+          "universe": 2071,
+          "exit_proxies": 2
+        },
+        {
+          "date": "2026-02-27",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 2070,
+          "universe": 2070,
+          "exit_proxies": 1
+        },
+        {
+          "date": "2026-03-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 2074,
+          "universe": 2074,
+          "exit_proxies": 2
+        },
+        {
+          "date": "2026-04-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 2081,
+          "universe": 2081,
+          "exit_proxies": 1
+        },
+        {
+          "date": "2026-05-29",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 2100,
+          "universe": 2100,
+          "exit_proxies": 1
+        },
+        {
+          "date": "2026-06-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 2112,
+          "universe": 2112,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2026-07-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 2121,
+          "universe": 2121,
+          "exit_proxies": 4
+        },
+        {
+          "date": "2026-08-31",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 2119,
+          "universe": 2119,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2026-09-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 2119,
+          "universe": 2119,
+          "exit_proxies": 4
+        },
+        {
+          "date": "2026-10-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 2114,
+          "universe": 2115,
+          "exit_proxies": 0
+        },
+        {
+          "date": "2026-11-30",
+          "weights": {},
+          "scored_weights": {},
+          "labels": 0,
+          "universe": 2114,
+          "exit_proxies": 0
+        }
+      ],
+      "最新": {
+        "date": "2026-11-30",
+        "weights": {},
+        "scored_weights": {},
+        "labels": 0,
+        "universe": 2114,
+        "exit_proxies": 0
+      }
+    }
+  }
+}
