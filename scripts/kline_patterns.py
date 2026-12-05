@@ -174,6 +174,28 @@ def evaluate(df: pd.DataFrame, sym: str) -> list[dict]:
     return rows
 
 
+def export_flow_universe(end):
+    """把主力资金名单（约 160 只）的 Alpaca 复权日 K 也存进 data/kline（最近 400 天），
+    让没有 Alpaca 钥匙的 AI（Muse / Codex 云端）检验时和资金数据用同一个来源，不用雅虎。"""
+    import flow_backfill as fb
+    names = [t for t in fb.default_tickers()]
+    out = ROOT / "data/kline"
+    start = end - pd.Timedelta(days=600)
+    for i in range(0, len(names), 50):
+        part = names[i:i + 50]
+        try:
+            got = ad.bars(part, start.to_pydatetime(), end.to_pydatetime(), adjustment="all")
+        except Exception as e:  # noqa: BLE001
+            print(f"导出 {part[0]}… 失败：{type(e).__name__}")
+            continue
+        for sym, df in got.items():
+            if df is None or len(df) < 20:
+                continue
+            df = df.copy()
+            df.index = df.index.tz_localize(None).normalize() if df.index.tz is not None else df.index.normalize()
+            df[["Open", "High", "Low", "Close", "Volume"]].tail(400).round(4).to_csv(out / f"{sym.replace('.', '-')}.csv", index_label="日期")
+
+
 def main():
     end = pd.Timestamp(ad._default_end())
     start = pd.Timestamp("2016-01-04", tz="UTC")
@@ -187,7 +209,7 @@ def main():
             continue
         df = df.copy()
         df.index = df.index.tz_localize(None).normalize() if df.index.tz is not None else df.index.normalize()
-        df[["Open", "High", "Low", "Close", "Volume"]].tail(160).round(4).to_csv(out / f"{sym}.csv", index_label="日期")
+        df[["Open", "High", "Low", "Close", "Volume"]].tail(400).round(4).to_csv(out / f"{sym}.csv", index_label="日期")
         rows += evaluate(df, sym)
         last = patterns(df).iloc[-1]
         cx = context(df).iloc[-1]
@@ -232,6 +254,7 @@ def main():
     lines += [f"| {k} | {int(v['次数'])} | {v['超额'] * 100:+.2f} |" for k, v in tot.iterrows()]
     lines += ["", "参考：尼森《日本蜡烛图技术》（语境与确认）；布尔科夫斯基 thepatternsite.com、《蜡烛图形态百科》（突破确认、实测方向）。"]
     (ROOT / "shared/K线形态.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    export_flow_universe(end)
     print("\n".join(lines))
 
 
