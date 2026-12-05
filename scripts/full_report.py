@@ -242,7 +242,7 @@ def money_block(t, close):
     txt_mf = (RES / f"mainforce_{t}.txt").read_text(encoding="utf-8") if (RES / f"mainforce_{t}.txt").is_file() else ""
     txt_lv = (RES / f"levels_{t}.txt").read_text(encoding="utf-8") if (RES / f"levels_{t}.txt").is_file() else ""
     daily = RES / f"mainforce_{t}_daily.csv"
-    L, score = [], 0
+    L, score, mf = [], 0, {}
     if daily.is_file():
         D = pd.read_csv(daily, index_col=0)
         big = D["大单净买"] / 1e6
@@ -261,6 +261,7 @@ def money_block(t, close):
         accu = p15 < -0.03 and b15 > 0
         score = (1 if b5 > 0 and b15 > 0 else -1 if b5 < 0 and b15 < 0 else 0)
         score = -1 if dist else 1 if accu else score
+        mf = {"D": D, "b5": b5, "b15": b15, "streak": streak, "sgn": sgn, "dist": dist, "accu": accu, "p15": p15, "upbig": upbig}
         L += ["### 3.1 资金结论（💭 未回测）", "",
               f"- 近 15 天：价格 {pct(p15)}；大单净买 **{b15:+,.0f}M**；主动净流入 {act.sum():+,.0f}M；近 5 天大单 **{b5:+,.0f}M**",
               f"- 最新一天大单 {big.iloc[-1]:+,.0f}M，已连续 **{streak} 天{'净买入' if sgn > 0 else '净卖出'}**",
@@ -277,7 +278,7 @@ def money_block(t, close):
               "### 3.7 期权仓位", "", "```"] + section(txt_lv, "四、期权", "五、") + ["```", ""]
     if not L:
         L = ["（没有资金数据：需要 Alpaca 钥匙）", ""]
-    return L, score
+    return L, score, mf
 
 
 # ---------------- 情绪 / 大盘 / 基本面 ----------------
@@ -412,6 +413,128 @@ def plan_block(close, atr, res, sup, total, pats):
     return L
 
 
+
+def _plt():
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    plt.rcParams["font.sans-serif"] = ["WenQuanYi Micro Hei", "WenQuanYi Zen Hei", "Noto Sans CJK SC", "DejaVu Sans"]
+    plt.rcParams["axes.unicode_minus"] = False
+    return plt
+
+
+def chart_tech(t, d, res, sup, pats, path, n=90):
+    """技术图：K 线 + 20/50/200 日线 + 关键价位 + 形态颈线/目标；下方成交量（涨蓝跌红）+ 50 日均量。"""
+    plt = _plt()
+    D = indicators(d)
+    x = D.tail(n)
+    idx = np.arange(len(x))
+    up = x["Close"] >= x["Open"]
+    fig, (a, b) = plt.subplots(2, 1, figsize=(10, 7.5), sharex=True, gridspec_kw={"height_ratios": [3, 1]})
+    col = np.where(up, "#257de0", "#ec4647")
+    a.vlines(idx, x["Low"], x["High"], color=col, lw=1)
+    a.bar(idx, (x["Close"] - x["Open"]).abs().clip(lower=x["Close"] * 0.0008), bottom=x[["Open", "Close"]].min(axis=1), color=col, width=0.7)
+    for k, c_, ls in (("SMA20", "#f47230", "--"), ("SMA50", "#00b894", ":"), ("SMA200", "#6a4ce2", "-.")):
+        a.plot(idx, x[k], color=c_, ls=ls, lw=1.5, label=k.replace("SMA", "") + " 日线")
+    gap = float(x["Close"].iloc[-1]) * 0.012  # 价位太近时只标星多的那个，避免文字重叠
+    for name, lst, col_, va in (("阻力", res, "#b91c1c", "bottom"), ("支撑", sup, "#15803d", "top")):
+        shown = []
+        for lv in sorted(lst[:5], key=lambda q: -q["星"]):
+            if any(abs(lv["价位"] - s_) < gap for s_ in shown) or len(shown) >= 3:
+                continue
+            shown.append(lv["价位"])
+            a.axhline(lv["价位"], color=col_, lw=0.8, alpha=0.7)
+            a.text(len(x) - 1, lv["价位"], f" {name} {lv['价位']:.2f} {'★' * lv['星']}", color=col_, va=va, ha="right", fontsize=8)
+    txt = " ".join(p for _, p in pats)
+    for lab, rx, c_ in (("颈线", r"颈线 ([\d.]+)", "#6a4ce2"), ("底边", r"底边 ≈ ([\d.]+)", "#6a4ce2"),
+                        ("顶边", r"顶边 ≈ ([\d.]+)", "#6a4ce2"), ("目标", r"量度目标 ≈ ([\d.]+)", "#0f766e")):
+        m = re.search(rx, txt)
+        if m:
+            v = float(m[1])
+            a.axhline(v, color=c_, lw=1.4, ls="--")
+            a.text(0, v, f"{lab} {v:.2f}", color=c_, va="bottom", fontsize=9, fontweight="bold")
+    a.set_title(f"{t} 技术图（近 {n} 个交易日）：K 线、均线、关键价位、形态", loc="left", fontsize=12)
+    a.legend(loc="upper left", fontsize=8, ncol=3)
+    a.grid(alpha=0.25)
+    b.bar(idx, x["Volume"] / 1e6, color=col, width=0.7)
+    b.plot(idx, D["Volume"].rolling(50).mean().tail(n).to_numpy() / 1e6, color="#888780", ls="--", lw=1.2, label="50 日均量")
+    b.set_title("成交量（百万股；蓝 = 上涨日，红 = 下跌日）", loc="left", fontsize=10)
+    b.legend(loc="upper left", fontsize=8)
+    b.grid(alpha=0.25, axis="y")
+    ticks = idx[:: max(len(idx) // 8, 1)]
+    b.set_xticks(ticks)
+    b.set_xticklabels([str(x.index[i].date())[5:] for i in ticks])
+    fig.tight_layout()
+    fig.savefig(path, dpi=110)
+    plt.close(fig)
+
+
+def chart_money(t, mf, path):
+    """资金图：股价、每天大单净买（蓝买红卖）、大单累计净买。"""
+    D = mf.get("D")
+    if D is None or not len(D):
+        return False
+    plt = _plt()
+    xs = [str(i)[5:10] for i in D.index]
+    big = D["大单净买"] / 1e6
+    fig, (a, b, c) = plt.subplots(3, 1, figsize=(10, 8), sharex=True, gridspec_kw={"height_ratios": [1.2, 1.3, 1]})
+    a.plot(xs, D["收盘"], marker="o", color="#257de0", lw=2)
+    a.set_title("① 收盘价", loc="left", fontsize=11)
+    a.grid(alpha=0.25)
+    b.bar(xs, big, color=np.where(big >= 0, "#257de0", "#ec4647"))
+    for i, v in enumerate(big):
+        b.annotate(f"{v:+.0f}", (xs[i], v), textcoords="offset points", xytext=(0, 6 if v >= 0 else -12), ha="center", fontsize=8)
+    b.axhline(0, color="#333", lw=0.8)
+    b.set_title("② 每天大单（≥20 万美元）净买入，百万美元：蓝 = 买，红 = 卖", loc="left", fontsize=11)
+    b.grid(alpha=0.25, axis="y")
+    c.plot(xs, big.cumsum(), color="#6a4ce2", lw=2, marker="s", ms=4)
+    c.fill_between(xs, big.cumsum(), 0, color="#6a4ce2", alpha=0.1)
+    c.axhline(0, color="#333", lw=0.8)
+    c.set_title(f"③ 大单累计净买（{len(xs)} 天合计 {big.sum():+,.0f}M）", loc="left", fontsize=11)
+    c.grid(alpha=0.25)
+    plt.setp(c.get_xticklabels(), rotation=45)
+    fig.suptitle(f"{t} 主力资金图（Alpaca 全市场逐笔）", fontsize=13, fontweight="bold")
+    fig.tight_layout()
+    fig.savefig(path, dpi=110)
+    plt.close(fig)
+    return True
+
+
+def summary_block(t, close, stance, total, ts, ms, ss, ks, fx, mf, res, sup, atr):
+    """八、总结判断：一句话结论 + 理由 + 怎么做 + 什么情况改判断（💭 规则生成）。"""
+    R = [x for x in res if x["价位"] > close * 1.003]
+    S = [x for x in sup if x["价位"] < close * 0.997]
+    kr = next((x for x in R if x["星"] >= 3), R[0] if R else None)
+    ks_ = next((x for x in S if x["星"] >= 2), S[0] if S else None)
+    pats = dict(fx["pats"])
+    why = []
+    pat = next((f"{k}：{v.split('，')[-2] if '，' in v else v}" for k, v in fx["pats"] if k in ("双底", "双顶", "下降三角形", "上升三角形")), None)
+    trend = "价格在 50 日线和 200 日线下方" if close < fx["m50"] and close < fx["m200"] else \
+        "价格在 50 日线和 200 日线上方" if close > fx["m50"] and close > fx["m200"] else "价格在 50 日线和 200 日线之间"
+    why.append(f"技术（{ARROW[ts]}）：{trend}" + (f"；{pat}" if pat else "") + (f"；{pats['结构']}" if "结构" in pats else ""))
+    if mf:
+        why.append(f"资金（{ARROW[ms]}）：15 天大单 {mf['b15']:+,.0f}M、近 5 天 {mf['b5']:+,.0f}M，连续 {mf['streak']} 天"
+                   f"{'净买' if mf['sgn'] > 0 else '净卖'}" + ("；**价涨资金出（派发）**" if mf["dist"] else "；**价跌资金进（吸筹）**" if mf["accu"] else ""))
+    why.append(f"情绪（{ARROW[ss]}）：" + ("恐慌开始消退 ✅" if ss > 0 else "偏贪婪，追高风险大" if ss < 0 else "没有极端读数"))
+    why.append(f"大盘（{ARROW[ks]}）：" + ("SPY 在 200 日线上方" if ks > 0 else "SPY 在 200 日线下方，降低仓位"))
+    if stance == "偏多":
+        act = f"回踩 {f(ks_['价位']) if ks_ else '支撑'} 附近止跌再买（见方案 A），不追高；放量站上 {f(kr['价位']) if kr else '阻力'} 可加仓。"
+    elif stance == "偏空":
+        act = f"不买；有持仓的反弹到 {f(kr['价位']) if kr else '阻力'} 附近减仓，收盘跌破 {f(ks_['价位']) if ks_ else '支撑'} 离场。"
+    else:
+        act = f"先观望，在 {f(ks_['价位']) if ks_ else '支撑'} – {f(kr['价位']) if kr else '阻力'} 区间等方向；只做盈亏比 ≥1.5 倍的方案。"
+    one = {"偏多": "可以找机会做多", "偏空": "以防守为主", "中性": "方向不明，等信号"}[stance]
+    L = [f"**一句话：{t} {stance}，{one}。**（四项合计 {total:+d}；💭 规则判断，未回测）", "", "**理由**", ""]
+    L += [f"{i}. {w}" for i, w in enumerate(why, 1)]
+    L += ["", f"**怎么做**：{act}", "", "**什么情况改判断**", "",
+          f"- 转多：放量收盘站上 {f(kr['价位']) if kr else '关键阻力'}，同时大单连续 3 天净买入",
+          f"- 转空：收盘跌破 {f(ks_['价位']) if ks_ else '关键支撑'}，或大单连续 5 天净卖出",
+          "- 加分：恐惧贪婪跌到 25 以下后回升（✅ 恐慌消退）"]
+    return L
+
+
 def main(tickers):
     from quant_lab import signals as sg
     spy_d = load("SPY", start=(pd.Timestamp.today() - pd.Timedelta(days=1400)).strftime("%Y-%m-%d"))
@@ -430,7 +553,7 @@ def main(tickers):
         d = load(t, start=(pd.Timestamp.today() - pd.Timedelta(days=1400)).strftime("%Y-%m-%d"))
         day = d.index[-1].date()
         tl, ts, fx = tech_block(t, d, spy)
-        ml, ms = money_block(t, fx["close"])
+        ml, ms, mf = money_block(t, fx["close"])
         sl, ss = sentiment_block(t, d, spy)
         kl, ks = market_block(spy)
         lv_txt = (RES / f"levels_{t}.txt").read_text(encoding="utf-8") if (RES / f"levels_{t}.txt").is_file() else ""
@@ -448,13 +571,20 @@ def main(tickers):
         lv_lines += [f"| {x['价位']:.2f} {'★' * x['星']} | {x['距离%']:+.1f}% | {x['依据'][:40]} |" for x in res[:6]]
         lv_lines += ["", "| 支撑 | 距离 | 依据 |", "|---|---|---|"]
         lv_lines += [f"| {x['价位']:.2f} {'★' * x['星']} | {x['距离%']:+.1f}% | {x['依据'][:40]} |" for x in sup[:6]]
-        body = (head + ["## 二、技术分析（详细）", ""] + tl + lv_lines + ["", "## 三、主力资金（详细）", ""] + ml
+        img_t, img_m = out_dir / f"{t}_技术图.png", out_dir / f"{t}_资金图.png"
+        ok_t = quiet(chart_tech, t, d, res, sup, fx["pats"], img_t) is None and img_t.is_file()
+        ok_m = quiet(chart_money, t, mf, img_m) is None and img_m.is_file()
+        summ = summary_block(t, close, stance, total, ts, ms, ss, ks, fx, mf, res, sup, atr)
+        body = (head + ["## 二、技术分析（详细）", ""] + (["![技术图](IMG_T)", ""] if ok_t else []) + tl + lv_lines
+                + ["", "## 三、主力资金（详细）", ""] + (["![资金图](IMG_M)", ""] if ok_m else []) + ml
                 + ["## 四、情绪", ""] + sl + ["", "## 五、大盘环境", ""] + kl + ["", "## 六、基本面与事件", ""] + fund_block(t)
                 + ["", "## 七、情景与交易计划", ""] + plan_block(close, atr, res, sup, total, fx["pats"])
+                + ["", "## 八、总结判断", ""] + summ
                 + ["", "---", "数据：Alpaca SIP（日线、逐笔）、雅虎延迟期权、FINRA、SEC、Finnhub、FRED、Cboe。"
                    + (f" 注意：{e1 or ''} {e2 or ''}" if (e1 or e2) else ""), "不构成投资建议。"])
         text = "\n".join(body) + "\n"
-        (out_dir / f"{t}.md").write_text(text, encoding="utf-8")
+        (out_dir / f"{t}.md").write_text(text.replace("IMG_T", img_t.name).replace("IMG_M", img_m.name), encoding="utf-8")
+        text = text.replace("IMG_T", f"../../reports/full/{img_t.name}").replace("IMG_M", f"../../reports/full/{img_m.name}")
         (sh / f"{t}.md").write_text(text, encoding="utf-8")
         print(text)
         if stance != "中性":
@@ -463,8 +593,14 @@ def main(tickers):
                              "止损": round(float(stop), 2), "状态": "观察"})
         if os.getenv("FULL_PUSH") == "1" and os.getenv("DISCORD_WEBHOOK_URL"):
             import requests
-            short = "\n".join(head[:3] + ["", "**计划**"] + plan_block(close, atr, res, sup, total, fx["pats"])[:9])
-            requests.post(os.environ["DISCORD_WEBHOOK_URL"], json={"content": short[:1990], "username": "量化信号"}, timeout=30)
+            short = "\n".join([f"📊 **{t} 完整分析 · {day}**", ""] + summ)
+            files = {f"f{i}": (p.name, open(p, "rb"), "image/png") for i, p in enumerate((img_t, img_m)) if p.is_file()}
+            try:
+                requests.post(os.environ["DISCORD_WEBHOOK_URL"], data={"content": short[:1990], "username": "量化信号"},
+                              files=files or None, timeout=60)
+            finally:
+                for v in files.values():
+                    v[1].close()
     if sig_rows and day:
         f_ = ROOT / "data" / "signals" / "分析报告.csv"
         keep = []
