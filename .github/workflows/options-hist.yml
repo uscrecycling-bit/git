@@ -3,12 +3,18 @@ name: 期权历史
 
 on:
   schedule:
-    - cron: "17 22 * * 1-5"
+    - cron: "47 22 * * 1-5"
   workflow_dispatch:
     inputs:
       tickers:
         description: "代码（空格分隔，留空 = 核心 + watchlist）"
         required: false
+        default: ""
+      start:
+        description: "起始日期，留空沿用增量回补"
+        default: ""
+      end:
+        description: "结束日期，留空使用最新已完成交易日"
         default: ""
 
 permissions:
@@ -33,7 +39,15 @@ jobs:
           APCA_API_KEY_ID: ${{ secrets.APCA_API_KEY_ID }}
           APCA_API_SECRET_KEY: ${{ secrets.APCA_API_SECRET_KEY }}
           PYTHONUNBUFFERED: "1"
-        run: python scripts/options_hist.py ${{ github.event.inputs.tickers }}
+          TICKERS: ${{ inputs.tickers }}
+          START_DATE: ${{ inputs.start }}
+          END_DATE: ${{ inputs.end }}
+        run: |
+          read -ra symbols <<< "$TICKERS"
+          bounds=()
+          if [ -n "$START_DATE" ]; then bounds+=(--start "$START_DATE"); fi
+          if [ -n "$END_DATE" ]; then bounds+=(--end "$END_DATE"); fi
+          python scripts/options_hist.py "${bounds[@]}" "${symbols[@]}"
       - name: 提交
         if: always()
         run: |

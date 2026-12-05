@@ -56,3 +56,62 @@ def test_flag_unusual_skips_expiring_contracts():
     chain = pd.DataFrame([{"symbol": "Z", "type": "call", "strike": 100.0, "expiration": day, "oi": 10}])
     bars = pd.DataFrame([{"symbol": "Z", "date": day, "close": 1.0, "volume": 90000, "vwap": 1.0}])
     assert ao.flag_unusual(bars, chain, 100.0).empty
+
+
+def test_option_requests_clamp_both_dates_and_deduplicate(monkeypatch):
+    calls = []
+    monkeypatch.setattr(ao.ad, "_default_end", lambda: pd.Timestamp("2024-02-02T21:00Z"))
+
+    def paged(url, params, key, session):
+        calls.append(params)
+        sym = params["symbols"]
+        bar = {"t": "2024-02-02T05:00Z", "c": 3, "v": 10}
+        yield {sym: [bar]}
+        yield {sym: [bar]}
+
+    monkeypatch.setattr(ao.ad, "_paged", paged)
+    out = ao.option_bars(["X", "X"], "2024-01-01", "2024-02-03")
+    assert out["symbol"].tolist() == ["X"] and len(calls) == 1
+    assert calls[0]["start"] == "2024-02-01T05:00:00Z"
+    assert calls[0]["end"] == "2024-02-02T21:00:00Z"
+    assert ao.option_bars(["X"], "2024-02-04", None).empty
+
+
+def test_expired_contracts_paginate_and_paper_auth_uses_live(monkeypatch):
+    import json
+    import requests
+
+    seen = []
+
+    def get(url, params, session):
+        seen.append((url, params.copy()))
+        if "paper-api" in url:
+            resp = requests.Response()
+            resp.status_code = 403
+            resp._content = json.dumps({"message": "Forbidden"}).encode()
+            raise requests.HTTPError(response=resp)
+        if params["status"] == "active":
+            return {"option_contracts": []}
+        row = {"symbol": "B" if params.get("page_token") else "A", "expiration_date": "2024-03-15",
+               "type": "call", "strike_price": "100"}
+        return {"option_contracts": [row], "next_page_token": None if row["symbol"] == "B" else "next"}
+
+    monkeypatch.setattr(ao.ad, "_get", get)
+    data = ao.contracts("TSLA", "2024-03-01", "2024-03-31")
+    assert data["symbol"].tolist() == ["A", "B"]
+    assert seen[-1][1]["page_token"] == "next"
+
+
+def test_daily_features_rejects_beyond_45d_and_empty_filter():
+    day = pd.Timestamp("2025-01-02")
+    chain = pd.DataFrame([{"symbol": "FAR", "type": "put", "strike": 100., "expiration": day + pd.Timedelta(days=46)}])
+    bars = pd.DataFrame([{"symbol": "FAR", "date": day, "close": 4., "volume": 100., "vwap": 4.}])
+    assert ao.daily_features(chain, bars, pd.Series({day: 100.})).empty
+
+
+def test_merge_keeps_existing_days_missing_from_refresh():
+    from scripts.options_hist import merge_history
+
+    old = pd.DataFrame({"x": [1, 2, 3]}, index=pd.to_datetime(["2024-02-01", "2024-02-02", "2024-02-05"]))
+    new = pd.DataFrame({"x": [4]}, index=old.index[1:2])
+    assert merge_history(old, new)["x"].tolist() == [1, 4, 3]

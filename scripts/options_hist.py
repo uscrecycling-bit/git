@@ -1,7 +1,7 @@
 """用 Alpaca 免费档（2024-02 起）补齐 / 增量更新期权派生指标 → data/options_hist/<代码>.csv
 用法：python scripts/options_hist.py [代码 ...]（默认：核心 7 只 + watchlist.txt）
 只写派生指标（P/C 成交、平值 IV、偏度），不写原始合约行情。不构成投资建议。"""
-import os
+import argparse
 import sys
 from pathlib import Path
 
@@ -15,34 +15,56 @@ OUT = ROOT / "data" / "options_hist"
 CORE = ["SPY", "QQQ", "TSLA", "NVDA", "META", "GOOGL", "AAPL", "MSFT", "AMZN"]
 
 
-def main(tks):
+def merge_history(old, new):
+    data = pd.concat([old, new]).sort_index(kind="stable")
+    return data.loc[~data.index.duplicated(keep="last")]
+
+
+def main(tks, start=None, end=None):
     OUT.mkdir(parents=True, exist_ok=True)
-    log = []
+    log, failures = [], 0
     for tk in tks:
         p = OUT / f"{tk}.csv"
         old = pd.read_csv(p, index_col=0, parse_dates=True) if p.exists() else pd.DataFrame()
-        start = max(ao.OPT_START, old.index.max() - pd.Timedelta(days=50)) if len(old) else ao.OPT_START
+        first = start or (max(ao.OPT_START, old.index.max() - pd.Timedelta(days=50)) if len(old) else ao.OPT_START)
         try:
-            new = ao.history(tk, start)
+            new = ao.history(tk, first, end, log=lambda message: print(message, flush=True))
         except Exception as e:  # noqa: BLE001
-            log.append(f"| {tk} | 失败：{str(e)[:80]} |")
+            failures += 1
+            reason = str(e).replace("|", "／").replace("\n", " ") if isinstance(e, RuntimeError) else type(e).__name__
+            log.append(f"| {tk} | 失败 · {reason} |")
+            print(log[-1], flush=True)
             continue
         if new.empty:
-            log.append(f"| {tk} | 没有期权数据 |")
+            failures += 1
+            log.append(f"| {tk} | 没有可用的完整期权日线 |")
+            print(log[-1], flush=True)
             continue
-        df = pd.concat([old[old.index < new.index.min()], new]) if len(old) else new
-        df.round(5).to_csv(p, encoding="utf-8")
+        df = merge_history(old, new)
+        temporary = p.with_suffix(".tmp")
+        df.round(5).to_csv(temporary, encoding="utf-8")
+        temporary.replace(p)
         log.append(f"| {tk} | {df.index.min():%Y-%m-%d} – {df.index.max():%Y-%m-%d}，{len(df)} 天；最新 P/C {df['PC成交'].iloc[-1]:.2f}、ATM IV {df['ATM_IV'].iloc[-1]:.0%} |")
         print(log[-1], flush=True)
-    txt = ["# 期权历史（Alpaca 免费档，2024-02 起）", "", "| 代码 | 覆盖 |", "|---|---|", *log, "",
+    txt = ["# 期权历史（Alpaca，2024-02 起）", "", "| 代码 | 覆盖 |", "|---|---|", *log, "",
            "口径见 `quant_lab/alpaca_options.py`：近价合约（0.75–1.25 倍）、到期前 45 天；ATM IV 取约 30 天到期。只保存派生指标。"]
     (ROOT / "shared" / "期权历史.md").write_text("\n".join(txt) + "\n", encoding="utf-8")
+    return 1 if failures else 0
 
 
 if __name__ == "__main__":
-    args = [a.upper() for a in sys.argv[1:]]
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("tickers", metavar="代码", nargs="*")
+    parser.add_argument("--start", type=pd.Timestamp, metavar="YYYY-MM-DD")
+    parser.add_argument("--end", type=pd.Timestamp, metavar="YYYY-MM-DD")
+    a = parser.parse_args()
+    args = list(dict.fromkeys(t.upper().replace(".", "-") for t in a.tickers))
     if not args:
         wl = [ln.split("#")[0].strip().upper() for ln in (ROOT / "watchlist.txt").read_text(encoding="utf-8").splitlines()]
         wl = [x for x in wl if x and x.replace(".", "").replace("-", "").isalnum()]
         args = list(dict.fromkeys(CORE + wl))
-    main(args)
+    if a.start is not None and a.end is not None and a.start > a.end:
+        parser.error('起始日期晚于结束日期')
+    if not ao.ad.has_keys():
+        parser.error('未配置 Alpaca 授权')
+    raise SystemExit(main(args, a.start, a.end))
