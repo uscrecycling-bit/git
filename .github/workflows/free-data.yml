@@ -78,6 +78,7 @@ jobs:
           git add shared/6A总览.md
           git add docs/sixa.json
           [ ! -d data/finnhub/recommendation ] || git add data/finnhub/recommendation
+          [ ! -d data/finnhub/eps_estimates ] || git add data/finnhub/eps_estimates
           [ ! -d data/dix ] || git add data/dix/*.csv data/dix/*.json
           git diff --cached --quiet && exit 0
           git commit -m "宏观环境 $(date -u +%Y-%m-%d)"

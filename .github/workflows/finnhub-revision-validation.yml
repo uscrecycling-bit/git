@@ -1,0 +1,41 @@
+name: Finnhub 预期修正采集验收
+on:
+  pull_request:
+    paths: ['quant_lab/finnhub.py', 'examples/48_finnhub_revisions.py']
+permissions:
+  contents: read
+jobs:
+  preview:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'codex/finnhub-eps-revision-20261205'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -q pandas requests
+      - name: 验证免费财报日历的预期与落盘
+        env:
+          FINNHUB_API_KEY: ${{ secrets.FINNHUB_API_KEY }}
+        run: |
+          python - <<'PY'
+          import tempfile
+          from pathlib import Path
+          import pandas as pd
+          from quant_lab.finnhub import Client, archive_eps, archive_recommendations
+          now = pd.Timestamp.now(tz="America/New_York")
+          client = Client()
+          symbols = ("AAPL", "NVDA", "GOOGL", "TSLA", "MSFT")
+          estimates = {s: row for s in symbols if (row := client.next_earnings(s, now.date()))}
+          recs = {s: row for s in symbols if (row := client.recommendation(s, now.date()))}
+          with tempfile.TemporaryDirectory() as d:
+              path = Path(d)
+              archive_eps(path, now, estimates)
+              archive_recommendations(path, now, recs)
+              exp = [s for s, row in estimates.items() if "eps_estimate" in row]
+              print("FINNHUB VERIFIED RECOMMENDATIONS", len(recs), "EPS", len(exp), ",".join(exp))
+              assert recs and exp
+          PY
