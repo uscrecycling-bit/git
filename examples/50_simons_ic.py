@@ -50,23 +50,36 @@ fwd = O.shift(-21) / O.shift(-1) - 1
 ex = fwd.sub(fwd.mean(axis=1), axis=0)
 dates = C.index[260::5]
 dates = [d for d in dates if ex.loc[d].notna().sum() > 50]
+SPLIT = pd.Timestamp("2021-01-01")  # 发现期 / 验证期
 out = []
+
+
+def stat(ics):
+    ics = pd.Series(ics, dtype=float)
+    t = ics.mean() / ics.std(ddof=1) * np.sqrt(len(ics)) if len(ics) > 2 else np.nan
+    return round(ics.mean(), 3), round(t, 2), round((ics > 0).mean(), 2), len(ics)
+
+
 for k, s in sig.items():
-    ics = []
+    ic = {}
     for d in dates:
         a, b = s.loc[d], ex.loc[d]
         ok = a.notna() & b.notna()
         if ok.sum() > 40 and a[ok].nunique() > 1:
-            ics.append(a[ok].rank().corr(b[ok].rank()))
-    ics = pd.Series(ics)
-    t = ics.mean() / ics.std(ddof=1) * np.sqrt(len(ics)) if len(ics) > 2 else np.nan
-    out.append({"信号": k, "截面数": len(ics), "平均IC": round(ics.mean(), 3), "t": round(t, 2), "IC>0比例": round((ics > 0).mean(), 2)})
+            ic[d] = a[ok].rank().corr(b[ok].rank())
+    ic = pd.Series(ic)
+    m_all, t_all, p_all, n_all = stat(ic)
+    m1, t1, _, n1 = stat(ic[ic.index < SPLIT])
+    m2, t2, _, n2 = stat(ic[ic.index >= SPLIT])
+    ok_ = bool(np.sign(m1) == np.sign(m2) and abs(t2) > 2) if n1 > 2 and n2 > 2 else False
+    out.append({"信号": k, "截面数": n_all, "平均IC": m_all, "t": t_all, "IC>0比例": p_all,
+                "发现期IC": m1, "发现期t": t1, "验证期IC": m2, "验证期t": t2, "两期有效": ok_})
 res = pd.DataFrame(out).sort_values("平均IC", ascending=False)
 print(f"股票 {C.shape[1]} 只，截面 {len(dates)} 个（{dates[0].date()} 至 {dates[-1].date()}），持有 20 日超额")
 print(res.to_string(index=False))
-w = res.set_index("信号")["平均IC"].clip(lower=0)
+w = res.set_index("信号").apply(lambda x: x["验证期IC"] if x["两期有效"] and x["验证期IC"] > 0 else 0.0, axis=1)
 w = (w / w.sum()).round(3) if w.sum() > 0 else w
 os.makedirs(os.path.join(ROOT, "data/simons"), exist_ok=True)
-json.dump({"说明": "西蒙斯模型第一版 IC（初步，💭）：只含价格 / 成交量信号；负 IC 的权重为 0。", "区间": [str(dates[0].date()), str(dates[-1].date())],
+json.dump({"说明": "西蒙斯模型 IC（💭）：价格 / 成交量信号；发现期 2016–2020、验证期 2021 起，两期同向且验证期 |t|>2 才给权重（按验证期 IC）。", "区间": [str(dates[0].date()), str(dates[-1].date())],
            "截面数": len(dates), "结果": res.to_dict("records"), "建议权重": w.to_dict()},
-          open(os.path.join(ROOT, "data/simons/ic_v1.json"), "w"), ensure_ascii=False, indent=1)
+          open(os.path.join(ROOT, f"data/simons/ic_v{os.getenv('IC_VERSION', '2')}.json"), "w"), ensure_ascii=False, indent=1)
