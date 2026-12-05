@@ -18,7 +18,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--input", default="data/forecast/spy_oos.csv")
     parser.add_argument("--out", default="reports/see/daily_review")
-    parser.add_argument("--enqueue", action="store_true", help="Create a deduplicated GitHub Issue when the registered trigger fires")
+    parser.add_argument("--enqueue", action="store_true", help="Route a registered forecast-drift alert through the shared AOE queue")
     args = parser.parse_args()
     input_path = ROOT / args.input
     if not input_path.is_file():
