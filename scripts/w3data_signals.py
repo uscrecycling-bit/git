@@ -17,7 +17,7 @@ import pandas as pd
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "examples"))
-from quant_lab import indicators, resonance, reversal  # noqa: E402
+from quant_lab import breadth_divergence, indicators, resonance, reversal, sixa  # noqa: E402
 from quant_lab import pro_model as pm  # noqa: E402
 from quant_lab import signals as sg  # noqa: E402
 
@@ -45,7 +45,14 @@ def main():
     st = (pd.Timestamp.today() - pd.Timedelta(days=420)).strftime("%Y-%m-%d")
     uni = pm.load_universe()["yf"].tolist()
     e34 = load("e34", "34_etf_risk_warning.py")
-    px = pm.download_prices(sorted(set(uni) | set(e34.RISK) | set(e34.OTHER)), st)
+    roster, historical = None, set()
+    if pm.price_source().startswith("alpaca"):
+        roster = load("he", "18_honest_eval.py").load_members()
+        if roster is not None and not roster.empty:
+            roster = roster.sort_index()
+            first = max(0, roster.index.searchsorted(pd.Timestamp(st), side="right") - 1)
+            historical = set().union(*roster["set"].iloc[first:])
+    px = pm.download_prices(sorted(set(uni) | set(e34.RISK) | set(e34.OTHER) | historical), st)
     now = pd.Timestamp.now(tz="America/New_York")
     cut = now.normalize().tz_localize(None) + (pd.Timedelta(days=1) if now.hour * 60 + now.minute >= 16 * 60 + 15 else pd.Timedelta(0))
     px = {k: v.loc[v.index < cut] for k, v in px.items()}  # 只用已收盘的日线（16:15 美东之后包含当天）
@@ -68,6 +75,20 @@ def main():
     above = float((c[cols].iloc[-1][has] > sma.iloc[-1][has]).mean()) if has.any() else float("nan")
     res.setdefault("广度", {})["站上200日比例"] = round(above, 3)
     res["广度"]["冲洗"] = bool(above <= 0.20)
+    divergence = {"status": "missing"}
+    if historical:
+        snapshots = roster.copy()
+        snapshots.index += pd.Timedelta(days=1)
+        stock_names = sorted(historical - {"SPY"})
+        spy = c["SPY"].dropna()
+        matrix = px.get("RawClose", c).reindex(index=spy.index, columns=stock_names)
+        mask_fn = load("breadth_market", "43_breadth_market.py").member_mask
+        mask = mask_fn(snapshots, matrix.index, stock_names)
+        divergence = breadth_divergence.latest(spy, breadth_divergence.measures(matrix, mask), day)
+        i = snapshots.index.searchsorted(spy.index[-1], side="right") - 1
+        if i >= 0:
+            divergence["roster_as_of"] = roster.index[i].date().isoformat()
+    res["广度"]["背离"] = sixa.clean(divergence)
 
     # 2 ETF 风险预警
     etf = [t for t in e34.RISK + e34.OTHER if t in c.columns]
@@ -123,6 +144,7 @@ def main():
 
     # 统一信号（观察）
     b = res.get("广度", {})
+    div = b.get("背离", {})
     # W3Data 指标全部保留（用户要求）：按检验状态写入，无效的 0 票但继续纸面跟踪
     sg.write("W3广度", [{"代码": "SPY", "方向": b.get("判断", "中性"), "强度": 50, "止损": "", "状态": "无效"}] if b else [], day)
     e = res["ETF预警"]
@@ -142,6 +164,10 @@ def main():
          "## 1 市场广度（McClellan 19/39，标普当前成分）"]
     L += [f"- 振荡器 {b['振荡器']:+.4f}（5 天前 {b['5日前']:+.4f}），当日涨跌比 {b['当日涨跌比']:+.2f}，覆盖 {b['覆盖率']:.0%} → {b['判断']}（5 日方向无增量，只展示）",
           f"- 站上 200 日线比例 **{b.get('站上200日比例', float('nan')):.0%}**；≤20% = 广度冲洗（🟡 部分有效的底部区，#63）→ {'⚠️ 冲洗中，逆向偏多' if b.get('冲洗') else '未冲洗'}"] if b else ["- 数据不足"]
+    if div.get("condition"):
+        detail = "，".join(f"{label}{div[key]['finding']}" for key, label in
+                         (("above_200d", "200 日线广度"), ("mcclellan", "McClellan")) if key in div)
+        L.append(f"- 63 日价格极值观察（时点成分） {div['condition']}" + (f"，{detail}" if detail else ""))
     L += ["", "## 2 ETF 风险预警",
           f"- 热门前 10：{'、'.join(e['前10'])}",
           f"- 其中反向/VIX 类：{'、'.join(e['热门前10里反向/VIX类']) or '无'}；SPY 离 52 周高点 3% 内：{'是' if e['SPY离52周高点3%内'] else '否'}",
