@@ -7,10 +7,11 @@
 """
 from __future__ import annotations
 
+from itertools import combinations
 import math
 
 import numpy as np
-from scipy.stats import kurtosis, norm, skew
+from scipy.stats import kurtosis, norm, rankdata, skew
 
 EULER = 0.5772156649015329
 
@@ -51,3 +52,38 @@ def purged_splits(n: int, k: int = 5, embargo: int = 0, horizon: int = 0):
         lo, hi = part[0], part[-1]
         train = idx[(idx < lo - horizon) | (idx > hi + embargo)]
         yield train, part
+
+
+
+def pbo_cscv(returns, blocks=8):
+    """CSCV on synchronized strategy returns, using per-period Sharpe.
+
+    The columns are all tested variants. Keep explicit cash returns and a
+    shared calendar. PBO is the fraction of train winners at or below the
+    median on the complementary rows. Tied train winners receive equal weight.
+    """
+    matrix = np.asarray(returns, dtype=float)
+    if matrix.ndim != 2 or matrix.shape[1] < 2 or not np.isfinite(matrix).all():
+        raise ValueError("PBO requires synchronized, finite returns for at least two variants")
+    if blocks < 4 or blocks > 14 or blocks % 2 or matrix.shape[0] < 2 * blocks:
+        raise ValueError("Use an even 4–14 blocks with at least two observations per block")
+    chunks = np.array_split(np.arange(len(matrix)), blocks)
+    half = blocks // 2
+    ranks, skipped = [], 0
+
+    def sharpe(part):
+        sub = matrix[np.concatenate([chunks[i] for i in part])]
+        sd = sub.std(axis=0, ddof=1)
+        return np.divide(sub.mean(axis=0), sd, out=np.full(len(sd), np.nan), where=sd > 0)
+
+    for left in combinations(range(blocks), half):
+        right = [i for i in range(blocks) if i not in left]
+        inside, outside = sharpe(left), sharpe(right)
+        if not (np.isfinite(inside).all() and np.isfinite(outside).all()):
+            skipped += 1
+            continue
+        winners = inside == np.max(inside)
+        quantiles = rankdata(outside) / (matrix.shape[1] + 1)
+        ranks.append(float((quantiles[winners] <= .5).mean()))
+    return {"pbo": float(np.mean(ranks)) if ranks else np.nan, "splits": len(ranks),
+            "skipped": skipped, "trials": matrix.shape[1]}
