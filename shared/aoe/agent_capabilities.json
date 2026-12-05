@@ -1,0 +1,13 @@
+{
+  "schema_version": "1.0",
+  "source_registry": "shared/research_lab/agents.json",
+  "policy": "Capabilities extend PR #47 identity registry. repository_pr is a task queue only; it does not invoke agents.",
+  "agents": {
+    "claude": {"adapter": "repository_pr", "external_api_enabled": false, "capabilities": ["system_review", "independent_review", "code", "architecture", "documentation"]},
+    "codex": {"adapter": "repository_pr", "external_api_enabled": false, "capabilities": ["code", "data_engineering", "testing", "quant_research", "architecture"]},
+    "muse": {"adapter": "repository_pr", "external_api_enabled": false, "capabilities": ["strategy_research", "quant_research", "independent_review"]},
+    "chatgpt": {"adapter": "repository_pr", "external_api_enabled": false, "capabilities": ["architecture", "quant_research", "independent_review", "documentation"]},
+    "gemini": {"adapter": "repository_pr", "external_api_enabled": false, "capabilities": ["quant_research", "independent_review", "documentation"]}
+  }
+}
+

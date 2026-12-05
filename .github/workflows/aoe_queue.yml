@@ -1,0 +1,44 @@
+name: AOE task queue
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "shared/aoe/pending_tasks/*.json"
+  issues:
+    types: [opened]
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: aoe-task-queue-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  queue:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Test routing and queue safeguards
+        run: PYTHONPATH=. python -m pytest -q tests/test_aoe.py
+      - name: Publish pending tasks to GitHub Issues
+        if: github.event_name != 'issues'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: |
+          python scripts/aoe.py queue-dir shared/aoe/pending_tasks
+      - name: Route eligible SEE diagnostic issue to research Agents
+        if: github.event_name == 'issues'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: python scripts/aoe.py route-issue "$GITHUB_EVENT_PATH"
+
