@@ -1,0 +1,66 @@
+name: 任务 23 恐惧贪婪真实历史
+on:
+  pull_request:
+    paths:
+      - examples/52_fear_greed_study.py
+      - quant_lab/fear_greed_study.py
+      - .github/workflows/fear-greed-study-validation.yml
+
+permissions:
+  contents: read
+
+jobs:
+  research:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'codex/fear-greed-study-20261205'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    permissions:
+      contents: write
+    env:
+      APCA_API_KEY_ID: ${{ secrets.APCA_API_KEY_ID }}
+      APCA_API_SECRET_KEY: ${{ secrets.APCA_API_SECRET_KEY }}
+      SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT }}
+      APCA_MIN_INTERVAL: "0.65"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: codex/fear-greed-study-20261205
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -q -r requirements.txt
+      - name: 重建 F0
+        run: |
+          python -u examples/52_fear_greed_study.py --session 2026-12-04 --history-only --price-checkpoint "$RUNNER_TEMP/fear-greed-prices.pkl"
+          python - <<'PY'
+          import pandas as pd
+          market = pd.read_csv("data/fear_greed/history_market.csv")
+          stocks = pd.read_parquet("data/fear_greed/history_stocks.parquet")
+          assert market.date.min().startswith("2016") and market.date.is_unique
+          assert market.research_score.notna().sum() > 0 and stocks.research_score.notna().sum() > 0
+          assert not stocks.duplicated(["date", "ticker"]).any()
+          print("F0 VALIDATED", len(market), len(stocks), stocks.ticker.nunique())
+          PY
+      - name: 保存经检验的 F0 派生档案
+        run: |
+          git config user.name github-actions
+          git config user.email github-actions@users.noreply.github.com
+          git add data/fear_greed/history_market.csv data/fear_greed/history_stocks.parquet shared/恐惧贪婪研究-F0-2026-12-05.md
+          if ! git diff --cached --quiet; then
+            git commit -m "Archive point-in-time fear and greed histories"
+            git push origin HEAD:refs/heads/codex/fear-greed-study-20261205
+          fi
+      - name: 跑 F4 困境过滤与 F5 确认比较
+        run: python -u examples/52_fear_greed_study.py --session 2026-12-04 --price-checkpoint "$RUNNER_TEMP/fear-greed-prices.pkl" --output "$RUNNER_TEMP/fear-greed"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fear-greed-study-reports
+          path: ${{ runner.temp }}/fear-greed/shared/
+      - name: 保存 F4 F5 派生报告
+        run: |
+          cp "$RUNNER_TEMP"/fear-greed/shared/恐惧贪婪研究-F{4,5}-2026-12-05.md shared/
+          git add shared/恐惧贪婪研究-F{4,5}-2026-12-05.md
+          if ! git diff --cached --quiet; then
+            git commit -m "Record F4 distress and F5 confirmation findings"
+            git push origin HEAD:refs/heads/codex/fear-greed-study-20261205
+          fi

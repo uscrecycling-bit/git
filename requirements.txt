@@ -6,3 +6,4 @@ matplotlib>=3.7
 duckdb
 lightgbm
 scikit-learn
+pyarrow
