@@ -243,11 +243,16 @@ def main():
                 rel_sec = float(d["Close"].iloc[-1] / d["Close"].iloc[-21] - e.iloc[-1] / e.iloc[-21])
         ed = EARNINGS.get(t)
         earn = bool(ed) and 0 <= (pd.Timestamp(ed) - today).days <= 5
+        drop20 = float(d["Close"].iloc[-1] / d["Close"].iloc[-21] - 1)
+        drop5 = float(d["Close"].iloc[-1] / d["Close"].iloc[-6] - 1)
+        # 恐慌吸筹（用户 2026-12-05：大跌 + 极度恐慌 + 主力资金买入）：20 日跌 ≥15% 或 5 日跌 ≥10%，
+        # 恐惧贪婪 ≤25，近 5 天大单净买 / 成交额 > +0.5%。💭 观察，进成绩单检验
+        panic_buy = (drop20 <= -0.15 or drop5 <= -0.10) and sc is not None and sc <= 25 and mf is not None and mf > 0.005
         tag = "🟢 共振多" if ts >= 4 and ms > 0 and sd >= 0 else "🔴 共振空" if ts <= -4 and ms < 0 else \
             "🟡 技术多" if ts >= 4 else "🟠 技术空" if ts <= -4 else ""  # 8 项里净多 ≥4（约 6 多 2 空）
         rows.append({"代码": t, "收盘": float(d["Close"].iloc[-1]), "5日": float(d["Close"].iloc[-1] / d["Close"].iloc[-6] - 1),
                      "技术": ts, "多头指标": "、".join(good), "资金": mf, "情绪": sc, "情绪档": sl, "共振": tag,
-                     "回补天数": float(SHORT.get(t, np.nan)), "阶段": stg, "书本": "、".join(book), "行业": etf, "相对行业20": rel_sec,
+                     "回补天数": float(SHORT.get(t, np.nan)), "阶段": stg, "书本": "、".join(book + (["🔥恐慌吸筹"] if panic_buy else [])), "行业": etf, "相对行业20": rel_sec,
                      "财报": f"⚠️{str(ed)[5:]}" if earn else "", "排序": ts + 2 * ms + 2 * sd, **ex})
     r = pd.DataFrame(rows).sort_values(["排序", "技术"], ascending=False)
     day = pd.read_csv(K / "SPY.csv", index_col=0).index[-1]
@@ -275,6 +280,9 @@ def main():
     L += ["**💪 强势股**（第②阶段上升、20 日和 60 日都跑赢 SPY、不输所属行业、技术 ≥+4、ADX ≥20，按 60 日相对强度排序）", ""] + head + [line(x) for _, x in strong.iterrows()] + [""]
     L += ["**偏多前 20**", ""] + head + [line(x) for _, x in top.iterrows()]
     L += ["", "**偏空前 15**", ""] + head + [line(x) for _, x in bot.iterrows()]
+    pbk = r[r["书本"].str.contains("恐慌吸筹", na=False)]
+    L += ["", "**🔥 恐慌吸筹**（大跌：20 日 ≤−15% 或 5 日 ≤−10%；极度恐慌：恐惧贪婪 ≤25；主力买入：近 5 天大单净买 > 成交额 0.5%）", ""]
+    L += head + ([line(x) for _, x in pbk.iterrows()] or ["| 今天没有 | | | | | | | | | | |"])
     bk = r[r["书本"].str.contains("弹簧|回抽支撑|底背离|上冲回落|反抽阻力|顶背离", na=False)]
     L += ["", "**📘 书本信号**（墨菲背离、威科夫弹簧 / 上冲回落、支撑阻力互换回抽；💭 未回测）", ""] + head + [line(x) for _, x in bk.iterrows()]
     L += ["", "不构成投资建议。"]
@@ -289,6 +297,10 @@ def main():
                 "状态": "观察"} for _, x in r[r["共振"].str.match("🟢|🔴")].iterrows() if not x["财报"]]
         if sig:
             sg.write("共振榜", sig, day)
+        pb = [{"代码": x["代码"], "方向": "多", "强度": 55, "止损": round(float(x["收盘"]) * 0.92, 2), "状态": "观察"}
+              for _, x in r[r["书本"].str.contains("恐慌吸筹", na=False)].iterrows() if not x["财报"]]
+        if pb:
+            sg.write("恐慌吸筹", pb, day)
         st = [{"代码": x["代码"], "方向": "多", "强度": 55, "止损": round(float(x["支撑"]), 2) if pd.notna(x["支撑"]) else None,
                "状态": "观察"} for _, x in strong.iterrows() if not x["财报"]]
         if st:
@@ -312,6 +324,7 @@ def push(r, day, above):
     fmt = lambda x: f"{x['代码']} {x['收盘']:.2f} 技术{int(x['技术']):+d} 资金{'—' if pd.isna(x['资金']) else format(x['资金'], '+.1%')} {x['情绪档']}"  # noqa: E731
     msg = [f"🎯 **共振榜 · {day}**（技术 7 指标 + 资金 + 情绪；大盘 {'200 日线上方' if above else '200 日线下方，仓位减半'}）",
            "**💪 强势股**：" + ("、".join(st["代码"]) or "无"),
+           "**🔥 恐慌吸筹**：" + ("、".join(r[r["书本"].str.contains("恐慌吸筹", na=False)]["代码"]) or "无"),
            "**🟢 共振多**：" + ("；".join(fmt(x) for _, x in g.iterrows()) or "无"),
            "**🔴 共振空**：" + ("；".join(fmt(x) for _, x in b.iterrows()) or "无"), "💭 观察、未回测。不构成投资建议。"]
     requests.post(url, json={"content": "\n".join(msg)[:1990], "username": "量化信号"}, timeout=30)
