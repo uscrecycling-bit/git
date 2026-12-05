@@ -508,6 +508,42 @@ def market_lines(mc: dict) -> tuple[str, str]:
     return b, e
 
 
+TREND_W = {"技术": 0.40, "资金": 0.30, "情绪": 0.15, "大盘": 0.15}  # 用户顺序：技术 > 资金 > 情绪；任务 26 以后按各信号历史 IC 改权重
+
+
+def trend_score(x, mkt: float) -> tuple[float, dict]:
+    """趋势总分 0–100（西蒙斯：多个信号合成一个分数；💭 观察，权重是先验，待任务 26 用历史 IC 校准）。
+    每项先变成 −1…+1：
+    技术 = 0.4×(8 指标/8) + 0.3×阶段（②+1、④−1、①③0）+ 0.15×趋势模板 + 0.15×(RS 评级−50)/50
+    资金 = 0.6×大单（5 日净买 ÷ 成交额，±1.5% 封顶）+ 0.4×量价比（log2，±1 封顶）
+    情绪 = 恐慌消退 +1、贪婪 −0.5、恐慌 −0.3、其他 0
+    大盘 = mkt（确认上升 +1、上升承压 −0.3、调整中 −1，再加广度、流动性微调）
+    分数 = 50 + 50 × 加权和；≥65 趋势向上、≤35 趋势向下、其他震荡。"""
+    g = lambda k, d=None: d if k not in x or pd.isna(x[k]) or x[k] == "" else x[k]  # noqa: E731
+    st = str(g("阶段", ""))
+    tech = (0.4 * float(g("技术", 0)) / 8 + 0.3 * (1 if st.startswith("②") else -1 if st.startswith("④") else 0)
+            + 0.15 * (1 if "趋势模板" in str(g("书本", "")) else 0) + 0.15 * (float(g("RS评级", 50)) - 50) / 50)
+    mf = g("资金")
+    ud = g("量价比")
+    money_ = 0.6 * (float(np.clip(float(mf) / 0.015, -1, 1)) if mf is not None else 0) + 0.4 * (float(np.clip(np.log2(float(ud)), -1, 1)) if ud else 0)
+    emo = str(g("情绪档", ""))
+    senti = 1.0 if emo == "恐慌消退" else -0.5 if emo == "贪婪" else -0.3 if emo == "恐慌" else 0.0
+    parts = {"技术": tech, "资金": money_, "情绪": senti, "大盘": mkt}
+    total = sum(TREND_W[k] * v for k, v in parts.items())
+    return round(50 + 50 * float(np.clip(total, -1, 1)), 1), {k: round(v, 2) for k, v in parts.items()}
+
+
+def market_factor(ms: dict, mc: dict, liq: str) -> float:
+    base = {"确认上升": 1.0, "上升承压": -0.3, "调整中": -1.0}.get(ms.get("状态"), 0.0)
+    b200 = mc.get("上200")
+    adj = (0.2 if b200 and b200 > 0.6 else -0.2 if b200 and b200 < 0.4 else 0) + (0.2 if liq == "上升" else -0.2 if liq == "下降" else 0)
+    return float(np.clip(base + adj, -1, 1))
+
+
+def trend_word(sc: float) -> str:
+    return "趋势向上" if sc >= 65 else "趋势向下" if sc <= 35 else "震荡"
+
+
 def decide(x) -> str:
     """单只股票的统一结论（共振榜“今日决定”和完整报告共用）。用户框架：技术第一、资金第二、情绪第三，三项同向才做；
     方法来自六位大师。顺序：顶部离场 > 底部判断 > 四大师 + 三项同向。💭 观察"""
@@ -731,6 +767,10 @@ def main():
     # 📌 今日决定（一屏）：大盘能不能做 → 买什么 → 卖什么 → 重点关注
     r["结论"] = r.apply(decide, axis=1)
     mctx = market_context()
+    mk = market_factor(ms_spy, mctx, liq_trend)
+    tsr = r.apply(lambda x: trend_score(x, mk), axis=1)
+    r["趋势分"] = [a for a, _ in tsr]
+    r["趋势分项"] = [str(b) for _, b in tsr]
     vs_pool = value_set()
     r["好公司"] = r["代码"].isin(vs_pool)
     r["强趋势"] = (r["阶段"] == "②上升") & r["书本"].fillna("").str.contains("趋势模板")
@@ -751,10 +791,13 @@ def main():
            f"     · 好公司 + 强趋势（首选，{len(both)} 只）：{nm(both, 12)}",
            f"     · 好公司、等趋势转强（{len(val_wait)} 只）：{nm(val_wait, 12)}",
            f"     · 强势股（趋势好，基本面待查，{len(strong_only)} 只）：{nm(strong_only, 12)}",
+           f"   - **趋势总分**（0–100，技术 40% + 资金 30% + 情绪 15% + 大盘 15%；≥65 向上、≤35 向下）：最高 "
+           + "、".join(f"{x['代码']} {x['趋势分']:.0f}" for _, x in r.sort_values("趋势分", ascending=False).head(8).iterrows())
+           + "；最低 " + "、".join(f"{x['代码']} {x['趋势分']:.0f}" for _, x in r.sort_values("趋势分").head(5).iterrows()) + "。",
            f"2. **可以买 ✅**（{len(buy)} 只）：{nm(buy)}",
            f"3. **试探 1/3 🟡**（{len(tryb)} 只）：{nm(tryb)}",
            f"4. **减仓 / 离场 🟠🔴**（{len(sell)} 只）：{nm(sell)}",
-           "5. **重点关注**：" + "；".join(f"{x['代码']} {x['结论'].split('（')[0]}" for _, x in r[r["代码"].isin(focus)].iterrows()),
+           "5. **重点关注**：" + "；".join(f"{x['代码']} {x['结论'].split('（')[0]}（趋势分 {x['趋势分']:.0f} {trend_word(x['趋势分'])}）" for _, x in r[r["代码"].isin(focus)].iterrows()),
            "", "下面是明细和附录（大师各项、底部 / 顶部、强势股、书本信号），用来查原因，不用每天看。", ""]
     L[box_at:box_at] = box
     L += ["", "不构成投资建议。"]
@@ -781,6 +824,11 @@ def main():
                "状态": "观察"} for _, x in fm.iterrows() if not x["财报"]]
         if fs:
             sg.write("四大师", fs, day)
+        ts_sig = [{"代码": x["代码"], "方向": "多" if x["趋势分"] >= 65 else "空", "强度": int(x["趋势分"]) if x["趋势分"] >= 65 else int(100 - x["趋势分"]),
+                   "止损": round(float(x["支撑"]), 2) if x["趋势分"] >= 65 and pd.notna(x["支撑"]) else None, "状态": "观察"}
+                  for _, x in r.iterrows() if (x["趋势分"] >= 65 or x["趋势分"] <= 35) and not x["财报"]]
+        if ts_sig:
+            sg.write("趋势总分", ts_sig, day)
         if "底部结论" in r.columns:
             bb = [{"代码": x["代码"], "方向": "多", "强度": 60 if x["底部结论"].startswith("✅") else 50,
                    "止损": round(float(x["底部止损"]), 2), "状态": "观察"}

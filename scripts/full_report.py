@@ -468,7 +468,9 @@ def masters_block(t, day, extra=None):
         f"- **欧奈尔派发日（个股，25 日）**：{int(g('派发日', 0)) if g('派发日', None) is not None else '—'}（≥4 要小心）。",
         f"- **空头回补天数**：{f(g('回补天数', None), 1)}。", "",
     ]
-    return f"{verdict}｜止损 {stop_txt}", overview, detail_t, detail_m
+    tsc = g("趋势分", None)
+    tsc_txt = f"｜趋势总分 {float(tsc):.0f}（{rb.trend_word(float(tsc))}）" if tsc is not None else ""
+    return f"{verdict}{tsc_txt}｜止损 {stop_txt}", overview, detail_t, detail_m
 
 
 
