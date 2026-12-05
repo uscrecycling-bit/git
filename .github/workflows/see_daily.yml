@@ -1,0 +1,39 @@
+name: SEE daily forecast review
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "45 23 * * 1-5"
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: see-daily-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install pandas numpy pytest
+      - name: Run SEE review tests
+        run: PYTHONPATH=. python -m pytest -q tests/test_see_forecast_review.py tests/test_see_task_queue.py
+      - name: Review matured SPY predictions and queue diagnosis if needed
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: python scripts/see_daily.py --enqueue
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: see-daily-review
+          path: reports/see/daily_review/
+          if-no-files-found: warn
+
