@@ -41,8 +41,10 @@ def main():
     collected = {}
     if wanted:
         symbols = sorted(set().union(*(roster["set"].iloc[i] for i in set(wanted.values()))))
-        bars = ad.bars([symbol.replace("-", ".") for symbol in symbols], min(wanted),
-                       max(wanted) + pd.Timedelta(days=1), adjustment="raw")
+        end = pd.Timestamp(max(wanted)) + pd.Timedelta(days=1)
+        end = end.tz_localize("America/New_York") if end.tzinfo is None else end
+        end = min(end, pd.Timestamp(ad._default_end()))  # 免费档不能请求最近 15 分钟
+        bars = ad.bars([symbol.replace("-", ".") for symbol in symbols], min(wanted), end, adjustment="raw")
         nominal = pd.DataFrame({symbol.replace(".", "-"): f["Close"].set_axis(
             f.index.tz_localize(None).normalize()) for symbol, f in bars.items()})
         with ThreadPoolExecutor(max_workers=4) as pool:

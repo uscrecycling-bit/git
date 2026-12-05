@@ -4,89 +4,88 @@
   "n20": 0,
   "mean20": null,
   "t20": null,
-  "updated": "2026-12-04"
+  "updated": "2026-12-05"
  },
  "MartinLuk": {
-  "live_status": "保留跟踪",
+  "live_status": "样本不足",
   "n20": 0,
   "mean20": null,
   "t20": null,
-  "updated": "2026-12-04",
-  "reason": "#2/#53/#51：S&P 与中小盘验证期期望为负",
-  "note": "用户 2026-12-04：模型和 W3Data 指标全部保留；按回测状态计票（无效=0 票），继续纸面跟踪"
+  "updated": "2026-12-05"
  },
  "Muse": {
   "live_status": "样本不足",
   "n20": 0,
   "mean20": null,
   "t20": null,
-  "updated": "2026-12-04"
+  "updated": "2026-12-05"
  },
  "W3ETF预警": {
-  "live_status": "保留跟踪",
+  "live_status": "样本不足",
   "n20": 0,
   "mean20": null,
   "t20": null,
-  "updated": "2026-12-04",
-  "reason": "#59 无效",
-  "note": "用户 2026-12-04：模型和 W3Data 指标全部保留；按回测状态计票（无效=0 票），继续纸面跟踪"
+  "updated": "2026-12-05"
  },
  "W3广度": {
-  "live_status": "保留跟踪",
+  "live_status": "样本不足",
   "n20": 0,
   "mean20": null,
   "t20": null,
-  "updated": "2026-12-04",
-  "reason": "5 日方向无增量（阶段用法见 #63 冲洗）",
-  "note": "用户 2026-12-04：模型和 W3Data 指标全部保留；按回测状态计票（无效=0 票），继续纸面跟踪"
+  "updated": "2026-12-05"
  },
  "W3恐惧价值质量": {
-  "live_status": "保留跟踪",
+  "live_status": "样本不足",
   "n20": 0,
   "mean20": null,
   "t20": null,
-  "updated": "2026-12-04",
-  "reason": "#60 恐惧为负增量，已由“价值因子”取代",
-  "note": "用户 2026-12-04：模型和 W3Data 指标全部保留；按回测状态计票（无效=0 票），继续纸面跟踪"
+  "updated": "2026-12-05"
  },
  "共振": {
   "live_status": "样本不足",
   "n20": 0,
   "mean20": null,
   "t20": null,
-  "updated": "2026-12-04"
+  "updated": "2026-12-05"
  },
  "大盘评分卡": {
   "live_status": "样本不足",
   "n20": 0,
   "mean20": null,
   "t20": null,
-  "updated": "2026-12-04"
+  "updated": "2026-12-05"
  },
  "大盘预测": {
   "live_status": "样本不足",
   "n20": 0,
   "mean20": null,
   "t20": null,
-  "updated": "2026-12-04"
+  "updated": "2026-12-05"
  },
  "异常期权": {
   "live_status": "样本不足",
   "n20": 0,
   "mean20": null,
   "t20": null,
-  "updated": "2026-12-04"
+  "updated": "2026-12-05"
  },
  "总仓位": {
   "live_status": "样本不足",
   "n20": 0,
   "mean20": null,
   "t20": null,
-  "updated": "2026-12-04"
+  "updated": "2026-12-05"
  },
  "VCP": {
   "live_status": "保留跟踪",
   "reason": "#51b：对同止损随机入场无优势",
   "note": "用户 2026-12-04：模型和 W3Data 指标全部保留；按回测状态计票（无效=0 票），继续纸面跟踪"
+ },
+ "价值因子": {
+  "live_status": "样本不足",
+  "n20": 0,
+  "mean20": null,
+  "t20": null,
+  "updated": "2026-12-05"
  }
 }

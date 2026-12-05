@@ -88,6 +88,18 @@ def credit_context(day):
             "spread_pct": spread.iloc[-1], "change_20_observations_pp": spread.diff(20).iloc[-1]}
 
 
+def kline_today(history):
+    """今天出现的蜡烛图形态 + 尼森语境（位置、量）。只作观察，零票；历史表现见 shared/K线形态.md。"""
+    import kline_patterns as kp
+    p, cx = kp.patterns(history), kp.context(history)
+    names = [n for n in p.columns[p.iloc[-1].to_numpy()] if n != "十字星"] + (["十字星"] if p["十字星"].iloc[-1] else [])
+    if not names:
+        return None
+    last = cx.iloc[-1]
+    return {"形态": names, "位置": "在支撑" if last["近支撑"] else "在阻力" if last["近阻力"] else "半空中",
+            "量": "放量" if last["放量"] else "缩量", "说明": "单根形态回测无效，需位置+放量+次日确认"}
+
+
 def make_snapshot(tickers, now, live=True, archive_recommendation=False):
     from scripts import sixa_report as blocks
 
@@ -111,7 +123,7 @@ def make_snapshot(tickers, now, live=True, archive_recommendation=False):
     if stock_fear.is_file():
         data = isolated(errors, "fear_greed_v3", lambda: pd.read_csv(stock_fear), pd.DataFrame())
         if {"代码", "日期", "分数", "v2对照"}.issubset(data.columns):
-            data = data[data["日期"].map(lambda d: sixa.current_day(d, day, 7))]
+            data = data[data["日期"].map(lambda d: sixa.current_day(d, day, 7) is not None).astype(bool)]
             fear_rows = data.sort_values("日期").drop_duplicates("代码", keep="last").set_index("代码").to_dict("index")
 
     card = sixa.dated_json(ROOT / "docs/scorecard.json", "data_date", day, 10)
@@ -145,6 +157,9 @@ def make_snapshot(tickers, now, live=True, archive_recommendation=False):
                 info, series = isolated(issues, "TA", lambda: blocks.ta_block(ticker, marks, history), ({}, None))
                 if series is not None:
                     ta, ta_date, ta_source = info, series.index[-1].date(), "Alpaca SIP / tech_report"
+                    candle = isolated(issues, "K线形态", lambda: kline_today(history), None)
+                    if candle:
+                        ta["K线形态（观察）"] = candle
                     lv = isolated(issues, "levels", lambda: blocks.levels_block(ticker, series, marks), {})
                     if lv:
                         levels = {key: [{"price": price, "basis": basis} for price, basis in lv[zh]]
