@@ -1,0 +1,38 @@
+name: SEE regression tests
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/see_*.yml"
+      - "simons_evolution/**"
+      - "scripts/see_daily.py"
+      - "tests/test_see_*.py"
+      - "quant_lab/**"
+      - "data/forecast/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: see-regression-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  full-suite:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements.txt
+      - name: Install existing project dependencies
+        run: python -m pip install -r requirements.txt
+      - name: Run complete repository test suite
+        run: python -m pytest -q
+      - name: Compile SEE modules
+        run: python -m compileall -q simons_evolution scripts/see_daily.py
+
