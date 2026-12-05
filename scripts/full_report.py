@@ -394,6 +394,90 @@ def market_block(spy, snapshot):
 
 # ---------------- 计划 ----------------
 
+def masters_block(t, day):
+    """六位大师框架（shared/核心系统-大师方法.md）：读当天共振榜（data/resonance_board.csv）+ 大盘状态 + 净流动性。
+    返回 (一句话结论, 总览表行, 技术细节行, 资金细节行)。全部 💭 观察。"""
+    import resonance_board as rb
+    p = ROOT / "data/resonance_board.csv"
+    if not p.is_file():
+        return None, [], [], []
+    r = pd.read_csv(p).set_index("代码")
+    if t not in r.index:
+        return None, ["> 这只股票不在共振榜名单里（data/kline），六位大师判断留空。", ""], [], []
+    x = r.loc[t]
+    g = lambda k, d="—": d if k not in x or pd.isna(x[k]) or x[k] == "" else x[k]  # noqa: E731
+    spy_m = rb.market_status(rb.load(rb.K / "SPY.csv"))
+    gate = {"确认上升": "正常仓位", "上升承压": "新仓减半", "调整中": "不开新仓"}[spy_m["状态"]]
+    liq = "数据未到"
+    lp = ROOT / "data/macro/net_liquidity.csv"
+    if lp.is_file():
+        lq = pd.read_csv(lp, index_col=0)
+        if len(lq) > 13:
+            a, b = lq["4周变化"].iloc[-1], lq["13周变化"].iloc[-1]
+            liq = "上升" if a > 0 and b > 0 else "下降" if a < 0 and b < 0 else "震荡"
+    ck = lambda b: "✓" if bool(b) is True else "✗"  # noqa: E731
+    n4 = int(g("四师", 0))
+    tech, mon, emo = int(g("技术", 0)), g("资金", None), g("情绪档", "")
+    mon_ok = mon is not None and float(mon) > 0.005
+    emo_ok = emo in ("恐慌消退", "中性")
+    bottom, top = g("底部结论", ""), g("顶部结论", "")
+    if top.startswith("🔴"):
+        verdict = "🔴 离场：顶部 / 派发信号齐全"
+    elif top.startswith("🟠"):
+        verdict = "🟠 减仓 1/3：顶部 / 派发信号出现"
+    elif bottom.startswith("✅") or (n4 >= 3 and tech >= 4 and mon_ok and emo_ok):
+        verdict = "✅ 可以买" + ("（大盘" + spy_m["状态"] + " → " + gate + "）")
+    elif bottom.startswith("🟡") or (n4 >= 3 and tech >= 4 and (mon_ok or emo_ok)):
+        verdict = "🟡 试探 1/3（资金或情绪还没确认）"
+    else:
+        verdict = "⏳ 等：条件不够（四大师 / 技术 / 资金 / 情绪没有同向）"
+    stop = g("底部止损", None)
+    sup = g("支撑", None)
+    stop_txt = f"{float(stop):.2f}" if stop is not None else (f"{float(sup) * 0.99:.2f}（支撑下方）" if sup is not None else "—")
+    overview = [
+        "| 大师 | 问题 | 回答 | 通过 |", "|---|---|---|:-:|",
+        f"| 德鲁肯米勒 | 大盘的水多不多？ | 净流动性 {liq} | {ck(liq == '上升') if liq != '数据未到' else '—'} |",
+        f"| 欧奈尔（大盘） | 能不能进场？ | SPY {spy_m['状态']}，派发日 {spy_m['派发日']}，"
+        f"{'跟进日 ' + pd.Timestamp(spy_m['跟进日']).strftime('%m-%d') if spy_m['跟进日'] is not None else '还没有跟进日'} → {gate} | {ck(spy_m['状态'] == '确认上升')} |",
+        f"| 欧奈尔（个股） | 是不是龙头？ | RS 评级 {int(float(g('RS评级', 0)))}，离 52 周高 {float(g('离52周高', 0)):+.0%} | {ck(g('师_欧奈尔', False))} |",
+        f"| 米勒维尼 | 在不在上升趋势？ | 温斯坦 {g('阶段')}，{'符合' if '趋势模板' in str(g('书本', '')) else '不符合'}趋势模板 | {ck(g('师_米勒维尼', False))} |",
+        f"| 威科夫 | 大户在吸筹还是派发？ | {g('威科夫', '没有明显区间')}，量价比 {float(g('量价比', float('nan'))):.2f} | {ck(g('师_威科夫', False))} |",
+        f"| 巴菲特 | 便不便宜、稳不稳？ | {'价值前 20%' if g('师_巴菲特', False) else '不在价值前 20% 或 β≥1'}，β {float(g('β', float('nan'))):.2f} | {ck(g('师_巴菲特', False))} |",
+        f"| 泰珀 | 恐慌时能不能买？ | {'泰珀买点' if g('泰珀', False) else '不是恐慌吸筹买点'} | {ck(g('泰珀', False))} |",
+        "", f"**四大师 {n4}/4**（≥3 入选）｜技术 {tech:+d}/8｜资金 {'—' if mon is None else f'{float(mon):+.1%}'}｜情绪 {g('情绪')} {emo}｜共振 {g('共振')}", "",
+    ]
+    detail_t = [
+        "### 2.0 大师技术判断（💭 观察）", "",
+        f"- **趋势（米勒维尼 / 温斯坦）**：{g('阶段')}；{'✓ 符合' if '趋势模板' in str(g('书本', '')) else '✗ 不符合'}趋势模板；ADX {float(g('ADX值', float('nan'))):.0f}（≥20 有趋势）。",
+        f"- **相对强度（欧奈尔）**：RS 评级 {int(float(g('RS评级', 0)))}；20 日 / 60 日跑赢 SPY {float(g('相对20', float('nan'))):+.1%} / {float(g('相对60', float('nan'))):+.1%}；离 52 周高 {float(g('离52周高', 0)):+.0%}。",
+        f"- **8 指标共振**：{tech:+d}/8，偏多指标：{g('多头指标')}。",
+        f"- **股性（欧内斯特·陈）**：{g('股性')}（Hurst {float(g('Hurst', float('nan'))):.2f}，半衰期 {float(g('半衰期', float('nan'))):.0f} 天）→ "
+        + ("低买高卖，别追突破。" if g("股性") == "回归型" else "突破追随。" if g("股性") == "趋势型" else "两种方法都要确认。"),
+        f"- **书本信号**：{g('书本')}。",
+        f"- **底部判断**：{bottom or '不在底部区'}" + (f"（{int(g('底部分', 0))}/8；已满足：{g('底部满足')}；还缺：{g('底部缺')}）" if bottom else "") + "。",
+        f"- **顶部 / 派发判断**：{top or '不在顶部区'}" + (f"（{int(g('顶部分', 0))}/8；派发日 {int(g('派发日', 0))}；已满足：{g('顶部满足')}；还缺：{g('顶部缺')}）" if top else "") + "。",
+        f"- **支撑 / 阻力（机构成本、成交密集区）**：{f(g('支撑', None))} / {f(g('阻力', None))}。", "",
+    ]
+    detail_m = [
+        "### 3.0 大师资金判断（💭 观察）", "",
+        f"- **主力大单（5 日净买 ÷ 成交额）**：{'—' if mon is None else f'{float(mon):+.2%}'} → "
+        + ("流入，确认上涨。" if mon_ok else "流出，没有确认。" if mon is not None and float(mon) < -0.005 else "中性。"),
+        f"- **威科夫筹码**：{g('威科夫', '没有明显吸筹 / 派发区间')}；量价比 {float(g('量价比', float('nan'))):.2f}（>1.2 吸筹、<0.8 派发）。",
+        f"- **欧奈尔派发日（个股，25 日）**：{int(g('派发日', 0)) if g('派发日', None) is not None else '—'}（≥4 要小心）。",
+        f"- **空头回补天数**：{f(g('回补天数', None), 1)}。", "",
+    ]
+    return f"{verdict}｜止损 {stop_txt}", overview, detail_t, detail_m
+
+
+
+def quiet_masters(t, day):
+    try:
+        return masters_block(t, day)
+    except Exception as exc:  # noqa: BLE001  报告其他部分照常出
+        print(f"{t} 六位大师判断失败：{type(exc).__name__} {exc}")
+        return None, [], [], []
+
+
 def plan_block(close, atr, res, sup):
     R = [x for x in res if x["价位"] > close * 1.003]
     S = [x for x in sup if x["价位"] < close * 0.997]
@@ -653,8 +737,11 @@ def main(tickers, *, daily_session=None):
             if d.attrs.get("source") == "alpaca_sip" and pd.Timestamp(day) in completed else []
             for name, _, _, score in dimensions
         }
-        head = [f"# {t} 完整分析报告 · {day} 收盘 {close:.2f}", "",
-                "## 一、五维一览", "", f"> **{conclusion}。** 不构成投资建议。", "",
+        mv, mo, mt, mm = quiet_masters(t, day)
+        head = [f"# {t} 完整分析报告 · {day} 收盘 {close:.2f}", ""]
+        if mv:
+            head += ["## 〇、六位大师结论（核心系统，💭 观察）", "", f"> **{mv}**", ""] + mo
+        head += ["## 一、五维一览", "", f"> **{conclusion}。** 不构成投资建议。", "",
                 "| 维度 | 问题 | 回答 | 描述判断 | 历史校准 |", "|---|---|---|---|---|"]
         head += [f"| {name} | {question} | {answer} | 💭 {ARROW[value] if value is not None else '中性（未判方向）'} | "
                  f"{pillar_summary(standalone[name])} |" for name, question, answer, value in dimensions]
@@ -672,8 +759,8 @@ def main(tickers, *, daily_session=None):
         def render(prefix):
             content = list(head)
             blocks = [
-                ("二", "技术面", tl + lv_lines, img_t if ok_t else None),
-                ("三", "资金面", ml, img_m if ok_m else None),
+                ("二", "技术面", mt + tl + lv_lines, img_t if ok_t else None),
+                ("三", "资金面", mm + ml, img_m if ok_m else None),
                 ("四", "情绪面", sl, img_s if ok_s else None),
                 ("五", "期权面", ol, None),
                 ("六", "基本面", fl, None),
