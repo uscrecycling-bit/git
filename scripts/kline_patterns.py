@@ -14,6 +14,8 @@ import sys
 from pathlib import Path
 
 import numpy as np
+import os
+
 import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -183,7 +185,29 @@ def export_flow_universe(end):
     sm = ROOT / "data/sector_map.csv"
     if sm.is_file():
         names += [str(t).replace("-", ".") for t in pd.read_csv(sm)["代码"] if str(t).replace("-", ".") not in names]
+    # 再加“最活跃”的美股（用户 2026-12-05：继续把股票接多一点）：Alpaca 全部普通股按近 20 日成交额排名，取前 LIQUID_TOP 只
+    try:
+        top_n = int(os.getenv("LIQUID_TOP", "800"))
+        a = ad.assets()["symbol"].tolist()
+        recent = end - pd.Timedelta(days=35)
+        dv = {}
+        for i in range(0, len(a), 200):
+            try:
+                got = ad.bars(a[i:i + 200], recent.to_pydatetime(), end.to_pydatetime(), adjustment="all")
+            except Exception:  # noqa: BLE001
+                continue
+            for sym, df in got.items():
+                if df is not None and len(df) >= 10 and float(df["Close"].iloc[-1]) >= 5:
+                    dv[sym] = float((df["Close"] * df["Volume"]).tail(20).median())
+        liquid = sorted(dv, key=dv.get, reverse=True)[:top_n]
+        pd.DataFrame({"代码": [t.replace(".", "-") for t in liquid], "20日成交额中位": [round(dv[t]) for t in liquid]}).to_csv(
+            ROOT / "data/universe_liquid.csv", index=False)
+        names += [t for t in liquid if t not in names]
+        print(f"最活跃股票 {len(liquid)} 只（成交额排名，股价 ≥5 美元）")
+    except Exception as e:  # noqa: BLE001
+        print(f"活跃股名单失败：{type(e).__name__}")
     names = list(dict.fromkeys(names))
+    print(f"导出日 K：{len(names)} 只")
     out = ROOT / "data/kline"
     start = pd.Timestamp("2016-01-04", tz="UTC")
     for i in range(0, len(names), 50):
