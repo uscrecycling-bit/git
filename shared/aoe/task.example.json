@@ -1,0 +1,16 @@
+{
+  "schema_version": "1.0",
+  "task_id": "0123456789abcdef01234567",
+  "title": "Independently review SPY 20-session forecast calibration",
+  "kind": "forecast_error_review",
+  "priority": 2,
+  "required_capabilities": ["quant_research", "independent_review"],
+  "created_by": "see",
+  "exclude_agents": ["codex"],
+  "independent_review_required": true,
+  "depends_on": [],
+  "preregistration_ref": "shared/待检验.md#spy-forecast-calibration",
+  "expected_artifacts": ["review report", "reproducible metrics"],
+  "budget": {"external_api_usd": 0, "max_attempts": 3}
+}
+
