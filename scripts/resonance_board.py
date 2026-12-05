@@ -86,6 +86,10 @@ def tech(d: pd.DataFrame, spy: pd.Series):
     return sum(items.values()), [n for n, v_ in items.items() if v_ > 0], extra
 
 
+SIF = ROOT / "data/short_interest/latest.csv"
+SHORT = pd.read_csv(SIF).set_index("代码")["回补天数"] if SIF.is_file() else pd.Series(dtype=float)
+
+
 def money(t: str):
     p = F / f"{t}.csv"
     if not p.is_file():
@@ -143,7 +147,7 @@ def main():
             "🟡 技术多" if ts >= 4 else "🟠 技术空" if ts <= -4 else ""  # 8 项里净多 ≥4（约 6 多 2 空）
         rows.append({"代码": t, "收盘": float(d["Close"].iloc[-1]), "5日": float(d["Close"].iloc[-1] / d["Close"].iloc[-6] - 1),
                      "技术": ts, "多头指标": "、".join(good), "资金": mf, "情绪": sc, "情绪档": sl, "共振": tag,
-                     "排序": ts + 2 * ms + 2 * sd, **ex})
+                     "回补天数": float(SHORT.get(t, np.nan)), "排序": ts + 2 * ms + 2 * sd, **ex})
     r = pd.DataFrame(rows).sort_values(["排序", "技术"], ascending=False)
     day = pd.read_csv(K / "SPY.csv", index_col=0).index[-1]
     m200 = spy.rolling(200).mean().iloc[-1]
@@ -153,13 +157,14 @@ def main():
          f"名单里站上 200 日线 {breadth:.0%}。", "",
          "技术 = 8 个指标共振（均线/RSI/MACD/趋势线/机构位/成交量/相对强度/ADX，−8 到 +8）；资金 = 近 5 天大单净买 ÷ 成交额；情绪 = 恐惧贪婪 v3。"
          "🟢 技术 ≥+4 且资金流入且不贪婪；🔴 技术 ≤−4 且资金流出。💭 观察、未回测。", ""]
-    head = ["| 代码 | 收盘 | 5日 | 技术 | 资金 | 情绪 | 支撑 / 阻力 | 共振 |", "|---|---:|---:|---:|---:|---|---|---|"]
+    head = ["| 代码 | 收盘 | 5日 | 技术 | 资金 | 情绪 | 空头回补天数 | 支撑 / 阻力 | 共振 |", "|---|---:|---:|---:|---:|---|---:|---|---|"]
 
     def line(x):
         mf = "—" if pd.isna(x["资金"]) else f"{x['资金']:+.1%}"
         sc = "—" if pd.isna(x["情绪"]) else f"{x['情绪']:.0f} {x['情绪档']}"
         sr = f"{x['支撑']:.2f} / {x['阻力']:.2f}".replace("nan", "—")
-        return f"| {x['代码']} | {x['收盘']:.2f} | {x['5日']:+.1%} | {int(x['技术']):+d} | {mf} | {sc} | {sr} | {x['共振']} |"
+        dc = "—" if pd.isna(x["回补天数"]) else f"{x['回补天数']:.1f}"
+        return f"| {x['代码']} | {x['收盘']:.2f} | {x['5日']:+.1%} | {int(x['技术']):+d} | {mf} | {sc} | {dc} | {sr} | {x['共振']} |"
     top, bot = r.head(20), r.tail(15).iloc[::-1]
     strong = r[(r["相对20"] > 0) & (r["相对60"] > 0) & (r["技术"] >= 4) & (r["ADX值"] >= 20)].sort_values("相对60", ascending=False).head(15)
     L += ["**💪 强势股**（20 日和 60 日都跑赢 SPY、技术 ≥+4、ADX ≥20，按 60 日相对强度排序）", ""] + head + [line(x) for _, x in strong.iterrows()] + [""]
