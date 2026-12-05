@@ -11,7 +11,7 @@ SSD 是唯一证券数据存储。采集程序仍写入仓库现有 `data/` 结�
 | 基本面与事件 | `data/earnings_calendar.csv` 及已有源文件 | 现有数据工作流 | 先检查字段与发布时间；非时点数据不得用于历史训练。 |
 | 宏观 | `data/macro/` | 现有宏观工作流 | 使用实际发布日期和修订版本，不得把当前修订值冒充历史时点值。 |
 
-`python scripts/ssd.py catalog` 显示发现的数据集合。`python scripts/ssd.py audit` 只读核验本地日线及 `data/prices_manifest.json`。报告不修复原始值；错误必须回到对应数据源处理。价格面板实际内容仍在同一 GitHub Release，不放进 git 历史。
+`python scripts/ssd_cli.py catalog` 显示发现的数据集合。`python scripts/ssd_cli.py audit` 只读核验本地日线及 `data/prices_manifest.json`。报告不修复原始值；错误必须回到对应数据源处理。价格面板实际内容仍在同一 GitHub Release，不放进 git 历史。
 
 ## 数据完整性状态
 

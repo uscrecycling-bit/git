@@ -7,7 +7,7 @@ on:
   pull_request:
     paths:
       - "ssd/**"
-      - "scripts/ssd.py"
+      - "scripts/ssd_cli.py"
       - "tests/test_ssd.py"
       - "data/prices_manifest.json"
 
@@ -31,7 +31,7 @@ jobs:
       - name: Test shared read-only interface
         run: PYTHONPATH=. pytest -q tests/test_ssd.py
       - name: Audit current SSD snapshot
-        run: python scripts/ssd.py audit --output data/ssd/quality_report.json
+        run: python scripts/ssd_cli.py audit --output data/ssd/quality_report.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:
