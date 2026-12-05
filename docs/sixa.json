@@ -1,6 +1,6 @@
 {
   "schema_version": "2.0",
-  "generated_at": "2026-12-04T22:44:04.566943-05:00",
+  "generated_at": "2026-12-04T22:55:23.372582-05:00",
   "last_allowed_close": "2026-12-04",
   "training_status": {
     "ml_v3": "frozen",
@@ -196,14 +196,14 @@
           "event_rate": 0.648559670781893,
           "first_signal": "2022-01-03T00:00:00",
           "last_signal": "2026-11-04T00:00:00",
-          "brier_skill": -0.011370297732602452
+          "brier_skill": -0.011370328506162153
         },
         "down_over_5pct": {
           "sample_count": 1215,
           "event_rate": 0.22962962962962963,
           "first_signal": "2022-01-03T00:00:00",
           "last_signal": "2026-11-04T00:00:00",
-          "brier_skill": 0.05677271548281748
+          "brier_skill": 0.05677265010141086
         }
       }
     },
@@ -1008,7 +1008,7 @@
             "Finnhub 观察": {
               "source": "Finnhub",
               "status": "observation",
-              "observed_at": "2026-12-04T22:44:04.566943-05:00",
+              "observed_at": "2026-12-04T22:55:23.372582-05:00",
               "recommendation": {
                 "period": "2026-12-01",
                 "buy_share": 0.647059,
@@ -1333,7 +1333,7 @@
             "Finnhub 观察": {
               "source": "Finnhub",
               "status": "observation",
-              "observed_at": "2026-12-04T22:44:04.566943-05:00",
+              "observed_at": "2026-12-04T22:55:23.372582-05:00",
               "recommendation": {
                 "period": "2026-12-01",
                 "buy_share": 0.96875,
@@ -1664,7 +1664,7 @@
             "Finnhub 观察": {
               "source": "Finnhub",
               "status": "observation",
-              "observed_at": "2026-12-04T22:44:04.566943-05:00",
+              "observed_at": "2026-12-04T22:55:23.372582-05:00",
               "recommendation": {
                 "period": "2026-12-01",
                 "buy_share": 0.867647,
@@ -1990,7 +1990,7 @@
             "Finnhub 观察": {
               "source": "Finnhub",
               "status": "observation",
-              "observed_at": "2026-12-04T22:44:04.566943-05:00",
+              "observed_at": "2026-12-04T22:55:23.372582-05:00",
               "recommendation": {
                 "period": "2026-12-01",
                 "buy_share": 0.942857,
@@ -2311,7 +2311,7 @@
             "Finnhub 观察": {
               "source": "Finnhub",
               "status": "observation",
-              "observed_at": "2026-12-04T22:44:04.566943-05:00",
+              "observed_at": "2026-12-04T22:55:23.372582-05:00",
               "recommendation": {
                 "period": "2026-12-01",
                 "buy_share": 0.882353,
@@ -2351,7 +2351,16 @@
             "SMA200": 626.529075,
             "RSI14": 48.76544166227766,
             "MACD_hist": 5.402027143307954,
-            "上涨日成交占比": 0.49259531928775024
+            "上涨日成交占比": 0.49259531928775024,
+            "K线形态（观察）": {
+              "形态": [
+                "倒锤子",
+                "两只跳空乌鸦"
+              ],
+              "位置": "在阻力",
+              "量": "缩量",
+              "说明": "单根形态回测无效，需位置+放量+次日确认"
+            }
           },
           "signals": [
             {
@@ -2649,7 +2658,7 @@
             "Finnhub 观察": {
               "source": "Finnhub",
               "status": "observation",
-              "observed_at": "2026-12-04T22:44:04.566943-05:00",
+              "observed_at": "2026-12-04T22:55:23.372582-05:00",
               "recommendation": {
                 "period": "2026-12-01",
                 "buy_share": 0.816901,
@@ -2987,7 +2996,7 @@
             "Finnhub 观察": {
               "source": "Finnhub",
               "status": "observation",
-              "observed_at": "2026-12-04T22:44:04.566943-05:00",
+              "observed_at": "2026-12-04T22:55:23.372582-05:00",
               "recommendation": {
                 "period": "2026-12-01",
                 "buy_share": 0.555556,
@@ -3308,7 +3317,7 @@
   "unavailable": [],
   "intraday": {
     "source": "Alpaca SIP 5Min volume proxy",
-    "checked_at": "2026-12-04T22:44:04.566943-05:00",
+    "checked_at": "2026-12-04T22:55:23.372582-05:00",
     "status": "observation"
   }
 }
