@@ -529,8 +529,10 @@ def _plt():
     return plt
 
 
-def chart_tech(t, d, res, sup, pats, path, n=90):
-    """技术图：K 线 + 20/50/200 日线 + 关键价位 + 形态颈线/目标；下方成交量（涨蓝跌红）+ 50 日均量。"""
+def chart_tech(t, d, res, sup, pats, path, n=90, marks=None):
+    """技术图：K 线 + 20/50/150/200 日线（米勒维尼趋势模板）+ 威科夫交易区间 + 关键价位 + 形态颈线/目标
+    + 结论 / 买点 / 止损线；下方成交量（涨蓝跌红）+ 50 日均量 + 欧奈尔派发日（▼）。"""
+    marks = marks or {}
     plt = _plt()
     D = indicators(d)
     x = D.tail(n)
@@ -540,8 +542,21 @@ def chart_tech(t, d, res, sup, pats, path, n=90):
     col = np.where(up, "#257de0", "#ec4647")
     a.vlines(idx, x["Low"], x["High"], color=col, lw=1)
     a.bar(idx, (x["Close"] - x["Open"]).abs().clip(lower=x["Close"] * 0.0008), bottom=x[["Open", "Close"]].min(axis=1), color=col, width=0.7)
-    for k, c_, ls in (("SMA20", "#f47230", "--"), ("SMA50", "#00b894", ":"), ("SMA200", "#6a4ce2", "-.")):
-        a.plot(idx, x[k], color=c_, ls=ls, lw=1.5, label=k.replace("SMA", "") + " 日线")
+    D["SMA150"] = D["Close"].rolling(150).mean()
+    x = D.tail(n)
+    for k, c_, ls in (("SMA20", "#f47230", "--"), ("SMA50", "#00b894", ":"), ("SMA150", "#0ea5e9", (0, (5, 2))), ("SMA200", "#6a4ce2", "-.")):
+        if k in x:
+            a.plot(idx, x[k], color=c_, ls=ls, lw=1.5, label=k.replace("SMA", "") + " 日线")
+    # 威科夫交易区间：近 60 日高低（不含今天），淡色方框
+    w60 = D.iloc[-61:-1]
+    if len(w60) >= 40 and w60["High"].max() / w60["Low"].min() - 1 <= 0.30:
+        a.axhspan(w60["Low"].min(), w60["High"].max(), xmin=max(0, (len(x) - 61) / len(x)), xmax=1, color="#a3a3a3", alpha=0.10)
+        a.text(max(0, len(x) - 61), w60["High"].max(), " 威科夫区间（60 日）", fontsize=8, color="#525252", va="bottom")
+    for lab, key, col_, ls_ in (("买点", "买点", "#1d4ed8", "-"), ("止损", "止损", "#dc2626", "-")):
+        v = marks.get(key)
+        if v is not None and np.isfinite(v):
+            a.axhline(v, color=col_, lw=1.8, ls=ls_, alpha=0.9)
+            a.text(0, v, f" {lab} {v:.2f}", color=col_, va="bottom", fontsize=9, fontweight="bold")
     gap = float(x["Close"].iloc[-1]) * 0.012  # 价位太近时只标星多的那个，避免文字重叠
     for name, lst, col_, va in (("阻力", res, "#b91c1c", "bottom"), ("支撑", sup, "#15803d", "top")):
         shown = []
@@ -559,12 +574,16 @@ def chart_tech(t, d, res, sup, pats, path, n=90):
             v = float(m[1])
             a.axhline(v, color=c_, lw=1.4, ls="--")
             a.text(0, v, f"{lab} {v:.2f}", color=c_, va="bottom", fontsize=9, fontweight="bold")
-    a.set_title(f"{t} 技术图（近 {n} 个交易日）：K 线、均线、关键价位、形态", loc="left", fontsize=12)
+    a.set_title(f"{t} 技术图（近 {n} 日）" + (f"｜{re.sub(r'[^\w\s（）/+，、｜.:-]', '', marks['结论']).strip()}" if marks.get("结论") else "") + "\nK 线、均线（20/50/150/200）、威科夫区间、关键价位、买点 / 止损", loc="left", fontsize=11)
     a.legend(loc="upper left", fontsize=8, ncol=3)
     a.grid(alpha=0.25)
     b.bar(idx, x["Volume"] / 1e6, color=col, width=0.7)
     b.plot(idx, D["Volume"].rolling(50).mean().tail(n).to_numpy() / 1e6, color="#888780", ls="--", lw=1.2, label="50 日均量")
-    b.set_title("成交量（百万股；蓝 = 上涨日，红 = 下跌日）", loc="left", fontsize=10)
+    dist = ((D["Close"].pct_change() <= -0.002) & (D["Volume"] > D["Volume"].shift())).tail(n).to_numpy()
+    di = idx[dist]
+    if len(di):
+        b.scatter(di, (x["Volume"].to_numpy()[dist] / 1e6) * 1.05, marker="v", color="#7f1d1d", s=18, label="派发日（欧奈尔）", zorder=3)
+    b.set_title("成交量（百万股；蓝 = 上涨日，红 = 下跌日；▼ = 派发日）", loc="left", fontsize=10)
     b.legend(loc="upper left", fontsize=8)
     b.grid(alpha=0.25, axis="y")
     ticks = idx[:: max(len(idx) // 8, 1)]
@@ -575,17 +594,23 @@ def chart_tech(t, d, res, sup, pats, path, n=90):
     plt.close(fig)
 
 
-def chart_money(t, mf, path):
-    """资金图：股价、每天大单净买（蓝买红卖）、大单累计净买。"""
+def chart_money(t, mf, path, d=None):
+    """资金图：① 收盘价 ② 每天大单净买（蓝买红卖）③ 大单累计净买 ④ 近 60 日大单累计（data/flow）
+    ⑤ 威科夫量价比（20 日上涨日量 ÷ 下跌日量，>1.2 吸筹、<0.8 派发）。"""
     D = mf.get("D")
     if D is None or not len(D):
         return False
     plt = _plt()
     xs = [str(i)[5:10] for i in D.index]
     big = D["大单净买"] / 1e6
-    fig, (a, b, c) = plt.subplots(3, 1, figsize=(10, 8), sharex=True, gridspec_kw={"height_ratios": [1.2, 1.3, 1]})
+    fp = ROOT / "data" / "flow" / f"{t}.csv"
+    F = pd.read_csv(fp, index_col=0, parse_dates=True).tail(60) if fp.is_file() else None
+    extra = F is not None and len(F) >= 20
+    rows = 5 if (extra and d is not None) else 4 if (extra or d is not None) else 3
+    fig, axes = plt.subplots(rows, 1, figsize=(10, 2.3 * rows + 1), gridspec_kw={"height_ratios": [1.2, 1.3, 1] + [1.1] * (rows - 3)})
+    a, b, c = axes[:3]
     a.plot(xs, D["收盘"], marker="o", color="#257de0", lw=2)
-    a.set_title("① 收盘价", loc="left", fontsize=11)
+    a.set_title("① 收盘价（近 15 日）", loc="left", fontsize=11)
     a.grid(alpha=0.25)
     b.bar(xs, big, color=np.where(big >= 0, "#257de0", "#ec4647"))
     for i, v in enumerate(big):
@@ -598,8 +623,36 @@ def chart_money(t, mf, path):
     c.axhline(0, color="#333", lw=0.8)
     c.set_title(f"③ 大单累计净买（{len(xs)} 天合计 {big.sum():+,.0f}M）", loc="left", fontsize=11)
     c.grid(alpha=0.25)
-    plt.setp(c.get_xticklabels(), rotation=45)
-    fig.suptitle(f"{t} 主力资金图（Alpaca 全市场逐笔）", fontsize=13, fontweight="bold")
+    plt.setp(c.get_xticklabels(), rotation=45, fontsize=8)
+    k = 3
+    if extra:
+        e = axes[k]
+        k += 1
+        cum = (F["大单净买"] / 1e6).cumsum()
+        ex_ = [str(i)[5:10] for i in F.index]
+        e.plot(ex_, cum, color="#0f766e", lw=2, label="大单累计（左轴，百万美元）")
+        e.fill_between(ex_, cum, 0, color="#0f766e", alpha=0.08)
+        e.axhline(0, color="#333", lw=0.8)
+        e2 = e.twinx()
+        e2.plot(ex_, F["收盘"], color="#9ca3af", lw=1.2, label="收盘（右轴）")
+        e.set_title(f"④ 近 {len(F)} 日大单累计 vs 股价：同向 = 资金确认，背离 = 小心（合计 {cum.iloc[-1]:+,.0f}M）", loc="left", fontsize=11)
+        e.set_xticks(ex_[:: max(len(ex_) // 8, 1)])
+        e.grid(alpha=0.25)
+    if d is not None and len(d) > 40:
+        g_ = axes[k]
+        ch = d["Close"].diff()
+        upv = d["Volume"].where(ch > 0, 0).rolling(20).sum()
+        dnv = d["Volume"].where(ch < 0, 0).rolling(20).sum()
+        ud = (upv / dnv.replace(0, np.nan)).tail(60)
+        ux = [str(i)[5:10] for i in ud.index]
+        g_.plot(ux, ud, color="#7c3aed", lw=2)
+        g_.axhline(1.2, color="#15803d", ls="--", lw=1)
+        g_.axhline(0.8, color="#b91c1c", ls="--", lw=1)
+        g_.axhline(1.0, color="#333", lw=0.6)
+        g_.set_title(f"⑤ 威科夫量价比（20 日上涨日量 ÷ 下跌日量）：现在 {ud.iloc[-1]:.2f}；>1.2 吸筹、<0.8 派发", loc="left", fontsize=11)
+        g_.set_xticks(ux[:: max(len(ux) // 8, 1)])
+        g_.grid(alpha=0.25)
+    fig.suptitle(f"{t} 主力资金图（Alpaca 全市场逐笔 + 威科夫量价）", fontsize=13, fontweight="bold")
     fig.tight_layout()
     fig.savefig(path, dpi=110)
     plt.close(fig)
@@ -754,8 +807,16 @@ def main(tickers, *, daily_session=None):
         lv_lines += ["", "| 支撑 | 距离 | 依据 |", "|---|---|---|"]
         lv_lines += [f"| {x['价位']:.2f} {'★' * x['星']} | {x['距离%']:+.1f}% | {x['依据'][:40]} |" for x in sup[:6]]
         img_t, img_m, img_s = (out_dir / f"{t}_{name}.png" for name in ("技术图", "资金图", "恐惧贪婪图"))
-        ok_t = quiet(chart_tech, t, d, res, sup, fx["pats"], img_t) is None and img_t.is_file()
-        ok_m = bool(mf and len(mf["D"])) and quiet(chart_money, t, mf, img_m) is None and img_m.is_file()
+        marks = {}
+        if mv:
+            marks["结论"] = mv.split("｜")[0]
+            mm_ = re.search(r"止损 ([\d.]+)", mv)
+            if mm_:
+                marks["止损"] = float(mm_[1])
+        if res:
+            marks["买点"] = float(res[0]["价位"])  # 最近阻力 = 放量突破买点
+        ok_t = quiet(chart_tech, t, d, res, sup, fx["pats"], img_t, 90, marks) is None and img_t.is_file()
+        ok_m = bool(mf and len(mf["D"])) and quiet(chart_money, t, mf, img_m, d) is None and img_m.is_file()
         ok_s = curve.notna().any() and quiet(chart_sentiment, t, curve, img_s) is None and img_s.is_file()
         summ = summary_block(t, close, conclusion, ts, ms, ss, fx, mf)
 
