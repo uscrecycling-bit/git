@@ -63,13 +63,15 @@ jobs:
           SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT }}
           APCA_API_KEY_ID: ${{ secrets.APCA_API_KEY_ID }}
           APCA_API_SECRET_KEY: ${{ secrets.APCA_API_SECRET_KEY }}
-        run: python scripts/sixa_v2.py
+          FINNHUB_API_KEY: ${{ secrets.FINNHUB_API_KEY }}
+        run: python scripts/sixa_v2.py --archive-recommendations
       - name: 提交
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898341+github-actions[bot]@users.noreply.github.com"
           git add shared/模型共识.md data/signals shared/大盘评分.md shared/宏观环境.md shared/聪明钱.md shared/期货持仓.md shared/W3Data信号.md shared/大盘预测.md shared/恐惧贪婪.md data/fear_greed shared/模型成绩单.md data/model_registry.json data/forecast data/w3data data/macro data/darkpool data/allocation_log.csv 2>/dev/null || true
           git add docs/sixa.json
+          [ ! -d data/finnhub/recommendation ] || git add data/finnhub/recommendation
           git diff --cached --quiet && exit 0
           git commit -m "宏观环境 $(date -u +%Y-%m-%d)"
           for i in 1 2 3; do git pull --rebase -X theirs && git push && break || git rebase --abort; sleep 5; done

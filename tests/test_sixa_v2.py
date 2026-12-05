@@ -123,7 +123,9 @@ def test_live_composition_wires_technical_rotation_events_and_flow(tmp_path, mon
     monkeypatch.setattr(sixa_v2.news_features, "load", lambda: pd.DataFrame())
     monkeypatch.setattr(sixa_v2, "market_tape", lambda day, tickers: tape)
     monkeypatch.setattr(sixa_v2, "credit_context", lambda day: {"as_of": day, "spread_pct": 2.1})
-    monkeypatch.setattr(sixa_report, "ea_block", lambda ticker, items: {"下次财报": "2027-01-20"})
+    monkeypatch.setattr(sixa_report, "ea_block", lambda ticker, items, **kwargs: {"下次财报": "2027-01-20"})
+    monkeypatch.setattr(sixa_v2.economic_calendar, "upcoming", lambda now: {})
+    monkeypatch.delenv("FINNHUB_API_KEY", raising=False)
     monkeypatch.setattr(sixa_v2, "intraday_flow", lambda *a: {
         "status": "observation", "rows": {"NVDA": {"status": "observation", "large_bar_net_usd": 500}}})
     result = sixa_v2.make_snapshot(["NVDA"], stamp)

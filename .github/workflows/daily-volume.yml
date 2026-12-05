@@ -67,6 +67,7 @@ jobs:
 
       - name: 每日扫描（Martin Luk，Gamma 扫描在盘中监测最后一轮跑）
         env:
+          FINNHUB_API_KEY: ${{ secrets.FINNHUB_API_KEY }}
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
           APCA_API_KEY_ID: ${{ secrets.APCA_API_KEY_ID }}
           APCA_API_SECRET_KEY: ${{ secrets.APCA_API_SECRET_KEY }}
