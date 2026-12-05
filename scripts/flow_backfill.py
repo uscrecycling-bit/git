@@ -23,6 +23,16 @@ from quant_lab import alpaca_data as ad  # noqa: E402
 from quant_lab import sip_sessions as sip  # noqa: E402
 
 MAG7 = ["AAPL", "MSFT", "GOOGL", "AMZN", "META", "NVDA", "TSLA"]
+# 2026-12-05 扩充（用户：增加股票数量，ETF 也做）：大盘 / 行业 ETF + 热门股 + watchlist.txt
+ETFS = ["SPY", "QQQ", "IWM", "DIA", "SMH", "XLK", "XLF", "XLE", "XLV", "XLI", "XLY", "XLP", "XLU", "XLB", "XLRE", "XLC"]
+HOT = ["AMD", "AVGO", "MU", "TSM", "PLTR", "COIN", "MSTR", "NFLX", "ORCL", "CRM", "VST", "CRWD", "PANW", "SNDK"]
+
+
+def default_tickers() -> list[str]:
+    wl = ROOT / "watchlist.txt"
+    extra = [ln.strip().upper() for ln in wl.read_text(encoding="utf-8").splitlines()
+             if ln.strip() and not ln.startswith("#")] if wl.is_file() else []
+    return list(dict.fromkeys(MAG7 + ETFS + HOT + extra))  # 先做旧名单，预算用完下次接着补
 DEST = ROOT / "data" / "flow"
 COLS = ["收盘", "VWAP", "成交额", "主动净流入", "大单净买", "特大单净买", "场外占比", "场外大宗", "大宗均价",
         "大单买额", "大单买股", "大单卖额", "大单卖股"]
@@ -113,4 +123,4 @@ def main(tickers: list[str]):
 
 
 if __name__ == "__main__":
-    main([a.upper() for a in sys.argv[1:]] or MAG7)
+    main([a.upper() for a in sys.argv[1:]] or default_tickers())
