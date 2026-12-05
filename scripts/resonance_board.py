@@ -123,6 +123,26 @@ EARN = ROOT / "data/earnings_calendar.csv"
 EARNINGS = pd.read_csv(EARN).set_index("代码")["日期"].to_dict() if EARN.is_file() else {}
 
 
+def stage(d: pd.DataFrame) -> str:
+    """温斯坦四阶段（30 周均线）：1 筑底、2 上升（只在这里买）、3 做顶、4 下跌（不碰）。
+    规则（自己的话）：周收盘 vs 30 周线，30 周线近 5 周的斜率；均线走平（|斜率|<1.5%）时，
+    看之前 26 周是涨还是跌来区分筑底和做顶。"""
+    w = d["Close"].resample("W-FRI").last().dropna()
+    if len(w) < 36:
+        return ""
+    ma = w.rolling(30).mean()
+    slope = ma.iloc[-1] / ma.iloc[-6] - 1
+    above = w.iloc[-1] > ma.iloc[-1]
+    if abs(slope) < 0.015:
+        prior = w.iloc[-1] / w.iloc[-27] - 1 if len(w) > 27 else 0
+        if prior > 0.10:
+            return "③做顶"
+        if prior < -0.10:
+            return "①筑底"
+        return "③做顶" if above else "①筑底"
+    return "②上升" if slope > 0 and above else "④下跌" if slope < 0 and not above else ("③做顶" if slope > 0 else "①筑底")
+
+
 def money(t: str):
     p = F / f"{t}.csv"
     if not p.is_file():
@@ -175,6 +195,7 @@ def main():
         if d is None:
             continue
         ts, good, ex = tech(d, spy)
+        stg = stage(d)
         mf = money(t)
         sc, sd, sl = mood(d, spy, t)
         ms = 0 if mf is None else (1 if mf > 0.005 else -1 if mf < -0.005 else 0)
@@ -191,7 +212,7 @@ def main():
             "🟡 技术多" if ts >= 4 else "🟠 技术空" if ts <= -4 else ""  # 8 项里净多 ≥4（约 6 多 2 空）
         rows.append({"代码": t, "收盘": float(d["Close"].iloc[-1]), "5日": float(d["Close"].iloc[-1] / d["Close"].iloc[-6] - 1),
                      "技术": ts, "多头指标": "、".join(good), "资金": mf, "情绪": sc, "情绪档": sl, "共振": tag,
-                     "回补天数": float(SHORT.get(t, np.nan)), "行业": etf, "相对行业20": rel_sec,
+                     "回补天数": float(SHORT.get(t, np.nan)), "阶段": stg, "行业": etf, "相对行业20": rel_sec,
                      "财报": f"⚠️{str(ed)[5:]}" if earn else "", "排序": ts + 2 * ms + 2 * sd, **ex})
     r = pd.DataFrame(rows).sort_values(["排序", "技术"], ascending=False)
     day = pd.read_csv(K / "SPY.csv", index_col=0).index[-1]
@@ -202,7 +223,7 @@ def main():
          f"名单里站上 200 日线 {breadth:.0%}。", "",
          "技术 = 8 个指标共振（均线/RSI/MACD/趋势线/机构位/成交量/相对强度/ADX，−8 到 +8）；资金 = 近 5 天大单净买 ÷ 成交额；情绪 = 恐惧贪婪 v3。"
          "🟢 技术 ≥+4 且资金流入且不贪婪；🔴 技术 ≤−4 且资金流出。💭 观察、未回测。", ""]
-    head = ["| 代码 | 收盘 | 5日 | 技术 | 资金 | 情绪 | 空头回补天数 | 支撑 / 阻力 | 共振 |", "|---|---:|---:|---:|---:|---|---:|---|---|"]
+    head = ["| 代码 | 阶段 | 收盘 | 5日 | 技术 | 资金 | 情绪 | 空头回补天数 | 支撑 / 阻力 | 共振 |", "|---|---|---:|---:|---:|---:|---|---:|---|---|"]
 
     def line(x):
         mf = "—" if pd.isna(x["资金"]) else f"{x['资金']:+.1%}"
@@ -210,10 +231,13 @@ def main():
         sr = f"{x['支撑']:.2f} / {x['阻力']:.2f}".replace("nan", "—")
         dc = "—" if pd.isna(x["回补天数"]) else f"{x['回补天数']:.1f}"
         nm = f"{x['代码']}{x['财报']}" + (f"（{x['行业']} {x['相对行业20']:+.0%}）" if pd.notna(x["相对行业20"]) else "")
-        return f"| {nm} | {x['收盘']:.2f} | {x['5日']:+.1%} | {int(x['技术']):+d} | {mf} | {sc} | {dc} | {sr} | {x['共振']} |"
+        return f"| {nm} | {x['阶段']} | {x['收盘']:.2f} | {x['5日']:+.1%} | {int(x['技术']):+d} | {mf} | {sc} | {dc} | {sr} | {x['共振']} |"
     top, bot = r.head(20), r.tail(15).iloc[::-1]
-    strong = r[(r["相对20"] > 0) & (r["相对60"] > 0) & (r["技术"] >= 4) & (r["ADX值"] >= 20) & ~(r["相对行业20"] < 0)].sort_values("相对60", ascending=False).head(15)
-    L += ["**💪 强势股**（20 日和 60 日都跑赢 SPY、20 日不输所属行业 ETF、技术 ≥+4、ADX ≥20，按 60 日相对强度排序）", ""] + head + [line(x) for _, x in strong.iterrows()] + [""]
+    strong = r[(r["相对20"] > 0) & (r["相对60"] > 0) & (r["技术"] >= 4) & (r["ADX值"] >= 20) & ~(r["相对行业20"] < 0)
+               & (r["阶段"] == "②上升")].sort_values("相对60", ascending=False).head(15)
+    st_count = r["阶段"].value_counts()
+    L += [f"**温斯坦阶段分布**：" + "，".join(f"{k} {st_count.get(k, 0)} 只" for k in ("①筑底", "②上升", "③做顶", "④下跌")), ""]
+    L += ["**💪 强势股**（第②阶段上升、20 日和 60 日都跑赢 SPY、不输所属行业、技术 ≥+4、ADX ≥20，按 60 日相对强度排序）", ""] + head + [line(x) for _, x in strong.iterrows()] + [""]
     L += ["**偏多前 20**", ""] + head + [line(x) for _, x in top.iterrows()]
     L += ["", "**偏空前 15**", ""] + head + [line(x) for _, x in bot.iterrows()]
     L += ["", "不构成投资建议。"]
@@ -245,7 +269,7 @@ def push(r, day, above):
     url = os.getenv("DISCORD_WEBHOOK_URL", "").strip()
     if not url:
         return
-    st = r[(r["相对20"] > 0) & (r["相对60"] > 0) & (r["技术"] >= 4) & (r["ADX值"] >= 20)].sort_values("相对60", ascending=False).head(8)
+    st = r[(r["相对20"] > 0) & (r["相对60"] > 0) & (r["技术"] >= 4) & (r["ADX值"] >= 20) & (r["阶段"] == "②上升")].sort_values("相对60", ascending=False).head(8)
     g = r[r["共振"].str.startswith("🟢")].head(10)
     b = r[r["共振"].str.startswith("🔴")].head(8)
     fmt = lambda x: f"{x['代码']} {x['收盘']:.2f} 技术{int(x['技术']):+d} 资金{'—' if pd.isna(x['资金']) else format(x['资金'], '+.1%')} {x['情绪档']}"  # noqa: E731
