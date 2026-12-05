@@ -593,6 +593,28 @@ def multi_signal_score(m: pd.DataFrame) -> pd.Series:
     return (50 + 50 * tot).round(1)
 
 
+# 西蒙斯 × 大师：每位大师 = 一个“小模型”，用他自己的信号打 0–100 分；再把六个小模型合成大师综合分（先等权，攒够历史后按 IC 定权重）。
+MASTER_SIGNALS = {
+    "欧奈尔": {"RS评级": +1, "离52周高": +1, "派发日": -1, "大单5日": +1},          # 龙头、接近新高、没有派发、机构在买
+    "米勒维尼": {"趋势模板": +1, "阶段分": +1, "相对60": +1, "ADX值": +1},          # 第②阶段、趋势模板、相对强度、趋势强
+    "威科夫": {"威科夫分": +1, "量价比": +1, "大单5日": +1, "书本多空": +1},        # 吸筹 / 派发、量价、主力、弹簧等
+    "巴菲特": {"好公司": +1, "β": -1, "恐贪": -1},                              # 好公司、低波动、别人恐惧我贪婪
+    "泰珀": {"恐慌消退": +1, "恐贪": -1, "大单5日": +1, "好公司": +1, "离52周高": -1},  # 大跌 + 恐慌 + 主力买 + 便宜
+    "德鲁肯米勒": {"相对20": +1, "相对60": +1, "8指标": +1},                       # 个股部分：顺着资金和趋势重仓；大盘部分看流动性闸门
+}
+
+
+def master_scores(m: pd.DataFrame) -> pd.DataFrame:
+    pr = {k: m[k].rank(pct=True) * 2 - 1 for k in m if m[k].notna().sum() > 10}
+    out = {}
+    for name, sig in MASTER_SIGNALS.items():
+        cols = [pr[k] * s_ for k, s_ in sig.items() if k in pr]
+        out[name] = (50 + 50 * pd.concat(cols, axis=1).mean(axis=1)).round(0) if cols else pd.Series(50, index=m.index)
+    df = pd.DataFrame(out)
+    df["大师综合"] = df.mean(axis=1).round(0)
+    return df
+
+
 def market_factor(ms: dict, mc: dict, liq: str) -> float:
     base = {"确认上升": 1.0, "上升承压": -0.3, "调整中": -1.0}.get(ms.get("状态"), 0.0)
     b200 = mc.get("上200")
@@ -868,10 +890,13 @@ def main():
     vs_pool, pool_rule = good_company_set()
     sm = signal_matrix(r, vs_pool)
     r["多信号分"] = multi_signal_score(sm).reindex(r["代码"]).to_numpy()
+    msc = master_scores(sm)
+    for k in msc.columns:
+        r["大师_" + k] = msc[k].reindex(r["代码"]).to_numpy()
     try:
         md = ROOT / "data/signal_matrix"
         md.mkdir(parents=True, exist_ok=True)
-        sm.assign(多信号分=r.set_index("代码")["多信号分"], 趋势分=r.set_index("代码")["趋势分"]).round(4).to_csv(md / f"{pd.Timestamp(day):%Y-%m-%d}.csv")
+        sm.assign(多信号分=r.set_index("代码")["多信号分"], 趋势分=r.set_index("代码")["趋势分"], **{"大师_" + k: msc[k] for k in msc.columns}).round(4).to_csv(md / f"{pd.Timestamp(day):%Y-%m-%d}.csv")
         cr = sm.astype(float).corr(method="spearman")
         hi_c = [(a, b, cr.loc[a, b]) for i, a in enumerate(cr.index) for b in cr.index[i + 1:] if abs(cr.loc[a, b]) >= 0.7]
     except Exception as e:  # noqa: BLE001
@@ -903,7 +928,12 @@ def main():
            + "、".join(f"{x['代码']} {x['多信号分']:.0f}" for _, x in r.sort_values("多信号分", ascending=False).head(8).iterrows())
            + "；最低 " + "、".join(f"{x['代码']} {x['多信号分']:.0f}" for _, x in r.sort_values("多信号分").head(5).iterrows()) + "。"
            + (f" 高度相关（|ρ|≥0.7，信息重复）：{'、'.join(f'{a}–{b} {c:.2f}' for a, b, c in hi_c[:6])}。" if hi_c else ""),
-           "", "**整合模型 · 今日候选**（选股池 + 五问 + 趋势总分；按趋势总分排序，前 15 只。✓ 是 / · 否）", "",
+           "", f"**🎓 大师分**（西蒙斯 × 六位大师：每位大师用自己的信号给每只股票打 0–100 分，再合成“大师综合”；>65 偏多、<35 偏空。大盘闸门另看第 1 条）", "",
+           "| 代码 | 欧奈尔 | 米勒维尼 | 威科夫 | 巴菲特 | 泰珀 | 德鲁肯米勒 | **大师综合** | 结论 |", "|---|---:|---:|---:|---:|---:|---:|---:|---|"]
+    show = pd.concat([r.sort_values("大师_大师综合", ascending=False).head(10), r[r["代码"].isin(focus)]]).drop_duplicates("代码")
+    box += [f"| {x['代码']} | " + " | ".join(f"{x['大师_' + k]:.0f}" for k in MASTER_SIGNALS) + f" | **{x['大师_大师综合']:.0f}** | {x['结论'].split('（')[0]} |"
+            for _, x in show.iterrows()]
+    box += ["", "**整合模型 · 今日候选**（选股池 + 五问 + 趋势总分；按趋势总分排序，前 15 只。✓ 是 / · 否）", "",
            "| 代码 | 收盘 | 趋势分 | 多信号分 | ①大盘 | ②趋势 | ③大户 | ④情绪 | 结论 | 买点（突破） | 止损 | 仓位 | 池 |", "|---|---:|---:|---:|:-:|:-:|:-:|:-:|---|---:|---:|---:|---|"]
     cand = r[r["结论"].str.match("✅|🟡")].sort_values("趋势分", ascending=False).head(15)
     ck = lambda b: "✓" if bool(b) else "·"  # noqa: E731
