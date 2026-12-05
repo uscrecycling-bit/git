@@ -27,6 +27,7 @@ jobs:
           pip install -q -r requirements.txt
       - name: 生成关注名单报告
         env:
+          SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT }}
           APCA_API_KEY_ID: ${{ secrets.APCA_API_KEY_ID }}
           APCA_API_SECRET_KEY: ${{ secrets.APCA_API_SECRET_KEY }}
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}

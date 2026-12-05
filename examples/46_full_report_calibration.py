@@ -16,12 +16,14 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "scripts"))
 
 from full_report import pattern_score, patterns
-from quant_lab import alpaca_data, fear_greed, pro_model, scanners
+from quant_lab import alpaca_data, fear_greed, pro_model, report_evidence, scanners
 from quant_lab import full_report_calibration as cal
 from quant_lab.backtest_utils import newey_west_t
 
 FIELDS = ("Open", "High", "Low", "Close", "Volume")
 OUT = ROOT / "data" / "full_report_calibration.json"
+PILLARS = {"技术面": "tech", "资金面": "money", "情绪面": "mood", "期权面": "option", "基本面": "fundamental"}
+
 
 
 def history_for_symbol(symbol, data, session_index, eligible, spy):
@@ -39,7 +41,17 @@ def history_for_symbol(symbol, data, session_index, eligible, spy):
     flow = (pd.read_csv(path, index_col=0, parse_dates=True).sort_index().reindex(session_index)
             if path.is_file() else pd.DataFrame(index=session_index, columns=["收盘", "大单净买"], dtype=float))
     money = cal.money_score(flow["收盘"], flow["大单净买"])
+    option_h = report_evidence.dated_csv(ROOT / "data/options_hist" / f"{symbol}.csv", "日期", session_index[-1])
+    option = report_evidence.option_state(option_h, data["Close"], session_index)
+    value_file = ROOT / "data/signals/价值因子.csv"
+    if value_file.is_file():
+        value = pd.read_csv(value_file, parse_dates=["日期"])
+        flags = value.loc[value["代码"].eq(symbol) & value["方向"].eq("多") & value["状态"].isin(["有效", "部分有效"]), "日期"]
+    else:
+        flags = []
+    fundamental = pd.Series(1., index=pd.DatetimeIndex(flags).unique()).reindex(session_index)
     return pd.concat([tech.rename("tech"), money.rename("money"), mood.rename("mood"),
+                      option.rename("option"), fundamental.rename("fundamental"),
                       market.rename("market")], axis=1).reindex(dates).dropna(subset=["tech", "mood", "market"])
 
 
@@ -61,7 +73,7 @@ def describe(group, horizon):
             "newey_west_t": float(excess_t) if np.isfinite(excess_t) else None}
 
 
-def summarize(scores, prices, members):
+def summarize(scores, prices, members, *, by_pillar=None):
     sessions = prices["Close"].index
     output = {"discovery": {}, "validation": {}}
     for horizon in cal.HORIZONS:
@@ -77,6 +89,12 @@ def summarize(scores, prices, members):
             sample = sample.dropna(subset=["returns", "excess"])
             for key, group in sample.groupby("combination", sort=True):
                 output[phase].setdefault(key, {})[str(horizon)] = describe(group, horizon)
+            if by_pillar is not None:
+                for name, column in PILLARS.items():
+                    stats = by_pillar[phase].setdefault(name, {})
+                    if column in sample:
+                        for score, group in sample.groupby(column):
+                            stats.setdefault(str(int(score)), {})[str(horizon)] = describe(group, horizon)
     return output
 
 
@@ -121,20 +139,21 @@ def main():
             frame = job.result()
             if not frame.empty:
                 frame["combination"] = [cal.combination(*row) for row in frame.itertuples(index=False, name=None)]
-                frames[symbol] = frame[["combination"]]
+                frames[symbol] = frame
             if i % 50 == 0:
                 print(f"Scored {i}/{len(jobs)} symbols.", flush=True)
     if not frames:
         raise SystemExit("没有可校准的评分记录。")
     scores = pd.concat(frames, names=["symbol", "date"]).swaplevel().sort_index()
-    result = summarize(scores, prices, members)
+    standalone = {"discovery": {}, "validation": {}}
+    result = summarize(scores, prices, members, by_pillar=standalone)
     if not all(result.values()):
         raise SystemExit("发现期或验证期没有完成标签的样本。")
     artifact = {"schema": 1, "source": "alpaca_sip", "as_of": str(sessions[-1].date()),
                 "split": str(cal.SPLIT.date()), "pit_end": str(history.index.max().date()),
                 "cost_each_side": cal.COST, "pool": "PIT S&P 500 plus fixed current watchlist",
                 "ticker_coverage": {"requested": len(symbols), "bars": len(columns), "scored": len(frames)},
-                **result}
+                "standalone": standalone, **result}
     temporary = OUT.with_suffix(".tmp")
     temporary.write_text(json.dumps(artifact, ensure_ascii=False, indent=2, allow_nan=False) + "\n", encoding="utf-8")
     temporary.replace(OUT)

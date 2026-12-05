@@ -54,20 +54,37 @@ def combination(technology, money, sentiment, market):
     return "/".join(str(int(v)) if pd.notna(v) else "NA" for v in (technology, money, sentiment, market))
 
 
+def validation_artifact(path, as_of):
+    try:
+        artifact = json.loads(path.read_text(encoding="utf-8"))
+        artifact_date = pd.Timestamp(artifact["as_of"])
+        if (artifact["schema"] == 1 and artifact["source"] == "alpaca_sip"
+                and pd.notna(artifact_date) and artifact_date <= pd.Timestamp(as_of)):
+            return artifact
+    except (OSError, ValueError, TypeError, KeyError, AttributeError):
+        pass
+    return {}
+
+
+def covered_horizons(by_horizon):
+    return [(h, stats) for h in HORIZONS if (stats := by_horizon.get(str(h)))
+            and stats.get("samples", 0) >= MIN_SAMPLES and stats.get("dates", 0) >= MIN_DATES]
+
+
 def scenario_stats(path, scores, as_of):
     """Only use a fit whose last outcome was already known on the report date."""
     if any(pd.isna(v) for v in (scores[0], scores[2], scores[3])):
         return []
-    try:
-        artifact = json.loads(path.read_text(encoding="utf-8"))
-        if (artifact["schema"] != 1 or artifact["source"] != "alpaca_sip"
-                or pd.Timestamp(artifact["as_of"]) > pd.Timestamp(as_of)):
-            return []
-        by_horizon = artifact["validation"].get(combination(*scores), {})
-        return [(h, stats) for h in HORIZONS if (stats := by_horizon.get(str(h)))
-                and stats["samples"] >= MIN_SAMPLES and stats["dates"] >= MIN_DATES]
-    except (OSError, ValueError, TypeError, KeyError, AttributeError):
+    validated = validation_artifact(path, as_of).get("validation", {})
+    return covered_horizons(validated.get(combination(*scores), {}))
+
+
+def pillar_history(path, name, score, as_of):
+    if pd.isna(score):
         return []
+    report = validation_artifact(path, as_of).get("standalone", {}).get("validation", {})
+    return covered_horizons(report.get(name, {}).get(str(int(score)), {}))
+
 
 def historical_direction(stats):
     """Return the relative direction only when significant horizons agree."""

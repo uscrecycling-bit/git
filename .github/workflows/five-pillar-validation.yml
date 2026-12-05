@@ -1,0 +1,44 @@
+name: 任务 19 五维报告验收
+on:
+  pull_request:
+    paths: ['scripts/full_report.py', 'quant_lab/report_evidence.py']
+permissions:
+  contents: read
+jobs:
+  preview:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'codex/five-dimension-report-20261205'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: |
+          sudo apt-get install -y -qq fonts-wqy-microhei > /dev/null
+          pip install -q -r requirements.txt
+      - name: 实机生成四份报告
+        env:
+          APCA_API_KEY_ID: ${{ secrets.APCA_API_KEY_ID }}
+          APCA_API_SECRET_KEY: ${{ secrets.APCA_API_SECRET_KEY }}
+          SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT }}
+          RESULT_DIR_STOCK: ${{ runner.temp }}
+        run: |
+          python scripts/daily_full_report.py --session 2026-12-04 --tickers NVDA TSLA GOOGL VST >/tmp/report-run.log
+          tail -n 2 /tmp/report-run.log
+          python - <<'PY'
+          from pathlib import Path
+          for t in ["NVDA","TSLA","GOOGL","VST"]:
+              p = Path("reports/full") / f"{t}.md"
+              text = p.read_text()
+              headers = ["## 二、技术面","## 三、资金面","## 四、情绪面","## 五、期权面","## 六、基本面","## 九、大盘背景"]
+              assert [text.index(x) for x in headers] == sorted(text.index(x) for x in headers)
+              assert "| 估值 |" in text and (p.parent / f"{t}_恐惧贪婪图.png").stat().st_size > 0
+              print("VERIFIED FIVE PILLARS", t, "SEC period available", "年度财务期" in text)
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: five-dimension-previews
+          path: reports/full/
