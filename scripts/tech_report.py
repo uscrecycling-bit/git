@@ -24,7 +24,9 @@ def load(ticker: str, start: str = "2023-01-01") -> pd.DataFrame:
             d = ad.daily(ticker, start)
             if len(d) > 50:
                 print(f"数据源：Alpaca SIP（{ticker}）")
-                return d[["Open", "High", "Low", "Close", "Volume"]]
+                out = d[["Open", "High", "Low", "Close", "Volume"]]
+                out.attrs["source"] = "alpaca_sip"
+                return out
         except Exception as e:  # noqa: BLE001
             print(f"Alpaca 失败，改用雅虎：{e}")
     import yfinance as yf
