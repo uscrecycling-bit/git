@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - "aoe/**"
+      - ".github/workflows/aoe_queue.yml"
       - "scripts/aoe.py"
       - "tests/test_aoe.py"
       - "shared/aoe/**"
