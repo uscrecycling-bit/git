@@ -555,9 +555,11 @@ SIGNALS = {
     # 情绪
     "恐贪": ("情绪", -1), "恐慌消退": ("情绪", +1),
     # 基本面
-    "好公司": ("基本面", +1), "β": ("基本面", -1),
+    "好公司": ("基本面", +1), "β": ("基本面", -1), "6A价值因子": ("基本面", +1), "低波动": ("基本面", +1),
+    # 其他模型的结论也当信号（西蒙斯：一个统一模型吸收所有方法；用户 2026-12-05“西蒙斯集合了所有模型的方法”）
+    "大道至简结论": ("模型", +1), "底部判断": ("模型", +1), "顶部判断": ("模型", -1),
 }
-CAT_W = {"技术": 0.40, "资金": 0.30, "情绪": 0.15, "基本面": 0.15}
+CAT_W = {"技术": 0.35, "资金": 0.30, "情绪": 0.10, "基本面": 0.15, "模型": 0.10}
 BULL = ("底背离", "弹簧", "回抽支撑", "三重滤网买", "头肩底突破", "布林挤压突破", "海龟55日突破", "达瓦斯箱体突破", "放量突破", "多周期一致多", "趋势模板")
 BEAR = ("顶背离", "上冲回落", "反抽阻力", "跌超8%", "三重滤网卖", "头肩顶跌破", "布林挤压跌破", "海龟55日跌破", "多周期一致空")
 
@@ -577,6 +579,11 @@ def signal_matrix(r: pd.DataFrame, good: set) -> pd.DataFrame:
         "派发日": r.get("派发日"), "回补天数": r["回补天数"],
         "恐贪": r["情绪"], "恐慌消退": (r["情绪档"] == "恐慌消退").astype(float),
         "好公司": r["代码"].isin(good).astype(float), "β": r["β"],
+        "6A价值因子": r["代码"].isin(value_set()).astype(float),
+        "低波动": -r["波动60"],  # 训练第 1 次 IC 最高（+0.21）
+        "大道至简结论": r["结论"].fillna("").str[0].map({"✅": 1.0, "🟡": 0.5, "⏳": 0.0, "🟠": -0.5, "🔴": -1.0}) if "结论" in r else np.nan,
+        "底部判断": r["底部结论"].fillna("").str[0].map({"✅": 1.0, "🟡": 0.5, "⏳": 0.1}).fillna(0) if "底部结论" in r else 0,
+        "顶部判断": r["顶部结论"].fillna("").str[0].map({"🔴": 1.0, "🟠": 0.5}).fillna(0) if "顶部结论" in r else 0,
     })
     m.index = r["代码"]
     return m
@@ -760,7 +767,7 @@ def main():
                      **(bottom_check(d, mf, sd) or {}), **(top_check(d, mf, sd, sc) or {}), "量价比": updown_vol(d), "威科夫": wyckoff(d),
                      "区间位置": float((d["Close"].iloc[-1] - d["Low"].iloc[-61:-1].min()) / max(d["High"].iloc[-61:-1].max() - d["Low"].iloc[-61:-1].min(), 1e-9)),
                      # 欧奈尔 RS 原始分：近 3 个月权重加倍（0.4×3月 + 0.2×6月 + 0.2×9月 + 0.2×12月），之后在全名单里排百分位
-                     "RS原始": rs_raw(d["Close"]), "β": beta_vs(d["Close"], spy), **dict(zip(("Hurst", "半衰期", "股性"), stock_type(d["Close"]))), "离52周高": float(d["Close"].iloc[-1] / d["High"].tail(252).max() - 1)})
+                     "RS原始": rs_raw(d["Close"]), "β": beta_vs(d["Close"], spy), "波动60": float(d["Close"].pct_change().tail(60).std()), **dict(zip(("Hurst", "半衰期", "股性"), stock_type(d["Close"]))), "离52周高": float(d["Close"].iloc[-1] / d["High"].tail(252).max() - 1)})
     r = pd.DataFrame(rows).sort_values(["排序", "技术"], ascending=False)
     r["RS评级"] = (r["RS原始"].rank(pct=True) * 99).round()
     # 威科夫修正（用户 2026-12-05：TSLA 按威科夫是派发）：区间位置 + 主力大单比“之前是涨是跌”更能说明筹码去向。
@@ -935,7 +942,7 @@ def main():
            + "、".join(f"{x['代码']} {x['多信号分']:.0f}{'（好公司）' if x['好公司'] else ''}" for _, x in r[~r["代码"].isin(
                ["SPY", "QQQ", "IWM", "DIA", "VOO", "VTI", "TQQQ", "SOXL", "SMH", "XBI", "GLD", "SLV", "TLT", "FXI"]) & ~r["代码"].str.startswith("XL")]
                .sort_values("多信号分", ascending=False).head(10).iterrows()) + "。",
-           f"   - **多信号分**（西蒙斯：{len(SIGNALS)} 个不同信号，每个排百分位后按类别加权；每天全部存进 data/signal_matrix/，攒够历史后按真实预测力定权重）：最高 "
+           f"   - **多信号分**（西蒙斯：{len(SIGNALS)} 个不同信号——技术、资金、情绪、基本面，加上 6A 价值因子和大道至简 / 底部 / 顶部的结论——每个排百分位后按类别加权；每天全部存进 data/signal_matrix/，攒够历史后按真实预测力定权重）：最高 "
            + "、".join(f"{x['代码']} {x['多信号分']:.0f}" for _, x in r.sort_values("多信号分", ascending=False).head(8).iterrows())
            + "；最低 " + "、".join(f"{x['代码']} {x['多信号分']:.0f}" for _, x in r.sort_values("多信号分").head(5).iterrows()) + "。"
            + (f" 高度相关（|ρ|≥0.7，信息重复）：{'、'.join(f'{a}–{b} {c:.2f}' for a, b, c in hi_c[:6])}。" if hi_c else ""),
