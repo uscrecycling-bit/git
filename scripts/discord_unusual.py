@@ -1,4 +1,4 @@
-"""把最新异常期权汇总推到 Discord（DISCORD_WEBHOOK_URL），附 CSV 明细。不打印网址。不构成投资建议。"""
+"""把最新异常期权汇总推到 Discord（DISCORD_WEBHOOK_URL），只发文字不附文件。不打印网址。不构成投资建议。"""
 import glob
 import os
 import sys
@@ -30,10 +30,8 @@ lines.append("**有方向意义的大单（剔除深度价内）**")
 for _, r in top.iterrows():
     lines.append(f"• {r['代码']} {r['方向']} {r['行权价']:g}（{r['到期']}，{int(r['到期天数'])} 天，虚值 {r['虚值%']:+.1f}%）"
                  f" {r['成交额(百万$)']:.1f} 百万，量/仓 {r['量/仓']}")
-lines.append("明细见附件 CSV。不构成投资建议。")
+lines.append("不构成投资建议。")
 msg = "\n".join(lines)[:1990]
-with open(f, "rb") as fh:
-    r = requests.post(url, data={"content": msg, "username": "量化信号"},
-                      files={"file": (f"异常期权-{day}.csv", fh, "text/csv")}, timeout=60)
+r = requests.post(url, json={"content": msg, "username": "量化信号"}, timeout=60)
 print("✅ 已推送" if r.status_code in (200, 204) else f"❌ Discord 返回 {r.status_code}")
 sys.exit(0 if r.status_code in (200, 204) else 1)
