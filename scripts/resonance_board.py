@@ -625,12 +625,24 @@ def main():
             x = lq.iloc[-1]
             liq_trend = "上升" if x["4周变化"] > 0 and x["13周变化"] > 0 else "下降" if x["4周变化"] < 0 and x["13周变化"] < 0 else "震荡"
             liq_txt = f"净流动性 {x['净流动性']:,.0f} 十亿美元（{lq.index[-1]}；4 周 {x['4周变化']:+,.0f}，13 周 {x['13周变化']:+,.0f}）→ **{liq_trend}**"
+    # 泰珀（Appaloosa）：极度恐慌 + 政策托底时大胆买便宜货。信用利差高位回落 = 恐慌消退的宏观确认
+    cs_txt, cs_turn = "高收益债利差：数据还没到", False
+    cp = ROOT / "data/macro/credit_spread.csv"
+    if cp.is_file():
+        hy = pd.read_csv(cp, index_col=0)["高收益利差"].dropna()
+        if len(hy) > 60:
+            pctl = float((hy.tail(252) <= hy.iloc[-1]).mean())
+            cs_turn = hy.tail(20).max() >= hy.tail(252).quantile(0.8) and hy.iloc[-1] <= hy.tail(20).max() - 0.3
+            cs_txt = f"高收益债利差 {hy.iloc[-1]:.2f}%（1 年分位 {pctl:.0%}，20 天 {hy.iloc[-1] - hy.iloc[-21]:+.2f}）" + ("→ **高位回落，恐慌在消退**" if cs_turn else "")
+    r["泰珀"] = r["书本"].fillna("").str.contains("恐慌吸筹") & (r["代码"].isin(value_set()) | (r["β"] < 1)) & (liq_trend != "下降")
     fm = r[r["四师"] >= 3].sort_values(["四师", "RS评级"], ascending=False).head(15)
     ck = lambda b: "✓" if b else "·"  # noqa: E731
     L += [f"**🎯 四大师系统**（威科夫 = 吸筹 SOS/LPS/弹簧 或量价比 ≥1.2 且不在派发区；欧奈尔 = RS ≥80 且离 52 周高 ≤15%；"
           f"巴菲特 = 价值因子前 20% 且 β<1；米勒维尼 = 趋势模板。≥3 项入选，4 项最强。大盘闸门（欧奈尔 M）：**{gate}**。💭 观察）", "",
           f"**德鲁肯米勒**（流动性 + 仓位）：{liq_txt}。流动性下降且大盘承压 → 现金为主；"
           "四大师 ≥3 且技术、资金、情绪三项同向 = 高把握，单笔风险可到 2%，其他 1%；看错立刻止损。", "",
+          f"**泰珀**（恐慌 + 托底时买便宜货）：{cs_txt}。泰珀买点 = 🔥恐慌吸筹 + 便宜或低 β + 流动性不在下降；今天："
+          + ("、".join(r.loc[r["泰珀"], "代码"]) or "没有") + "。", "",
           "| 代码 | 收盘 | 威科夫 | 欧奈尔 | 巴菲特 | 米勒维尼 | 合计 | 技术 | 资金 | 情绪 | 支撑 |", "|---|---:|:-:|:-:|:-:|:-:|---:|---:|---:|---|---:|"]
     L += [f"| {x['代码']} | {x['收盘']:.2f} | {ck(x['师_威科夫'])} | {ck(x['师_欧奈尔'])} | {ck(x['师_巴菲特'])} | {ck(x['师_米勒维尼'])} | {int(x['四师'])}/4 | "
           f"{x['技术']:+d} | {'—' if pd.isna(x['资金']) else f'{x["资金"]:+.1%}'} | {'—' if pd.isna(x['情绪']) else f'{x["情绪"]:.0f}'} | "

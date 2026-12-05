@@ -157,7 +157,16 @@ def liquidity():
     d.round(1).to_csv(MACRO / "net_liquidity.csv")
     r = d.iloc[-1]
     trend = "上升" if r["4周变化"] > 0 and r["13周变化"] > 0 else "下降" if r["4周变化"] < 0 and r["13周变化"] < 0 else "震荡"
-    return [f"**净流动性（FRED，{d.index[-1]:%Y-%m-%d}）**：{r['净流动性']:,.0f} 十亿美元，4 周 {r['4周变化']:+,.0f}、13 周 {r['13周变化']:+,.0f} → {trend}"]
+    lines = []
+    try:  # 泰珀看信用：高收益债利差（BAMLH0A0HYM2，%）暴涨 = 恐慌，见顶回落 = 恐慌消退
+        hy = load_fred("BAMLH0A0HYM2", start).dropna()
+        hy.index.name = "日期"
+        hy.rename("高收益利差").round(3).to_csv(MACRO / "credit_spread.csv")
+        lines.append(f"**高收益债利差（FRED，{hy.index[-1]:%Y-%m-%d}）**：{hy.iloc[-1]:.2f}%（20 天 {hy.iloc[-1] - hy.iloc[-21]:+.2f}，"
+                     f"1 年分位 {(hy.tail(252) <= hy.iloc[-1]).mean():.0%}）")
+    except Exception as e:  # noqa: BLE001
+        LOG.append(f"信用利差失败：{type(e).__name__}")
+    return lines + [f"**净流动性（FRED，{d.index[-1]:%Y-%m-%d}）**：{r['净流动性']:,.0f} 十亿美元，4 周 {r['4周变化']:+,.0f}、13 周 {r['13周变化']:+,.0f} → {trend}"]
 
 
 # ---------- 4b. 财报日程（Finnhub，未来 30 天全部公司） ----------
