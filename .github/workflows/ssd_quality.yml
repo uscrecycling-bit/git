@@ -1,0 +1,40 @@
+name: SSD data quality
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "20 23 * * 1-5"
+  pull_request:
+    paths:
+      - "ssd/**"
+      - "scripts/ssd.py"
+      - "tests/test_ssd.py"
+      - "data/prices_manifest.json"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ssd-quality-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install pandas pytest
+      - name: Test shared read-only interface
+        run: PYTHONPATH=. pytest -q tests/test_ssd.py
+      - name: Audit current SSD snapshot
+        run: python scripts/ssd.py audit --output data/ssd/quality_report.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ssd-quality-report
+          path: data/ssd/quality_report.json
+
