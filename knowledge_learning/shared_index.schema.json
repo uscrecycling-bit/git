@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "SKB citation-only shared index",
+  "type": "object",
+  "required": ["schema_version", "scope", "source_text_included", "sources", "research_candidates", "experiment_results"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "scope": {"const": "citation_metadata_and_reviewed_research_status_only"},
+    "source_text_included": {"const": false},
+    "generated_at": {"type": "string", "format": "date-time"},
+    "sources": {"type": "array", "items": {"$ref": "#/$defs/source"}},
+    "research_candidates": {"type": "array", "items": {"$ref": "#/$defs/candidate"}},
+    "experiment_results": {"type": "array", "items": {"$ref": "#/$defs/experiment"}}
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "source": {"type": "object", "required": ["source_id", "title", "authors", "version", "media_type", "rights_basis"], "properties": {
+      "source_id": {"type": "string", "pattern": "^[a-f0-9]{64}$"}, "title": {"type": "string"}, "authors": {"type": "array", "items": {"type": "string"}},
+      "version": {"type": "string"}, "media_type": {"enum": ["pdf", "epub", "txt"]}, "rights_basis": {"enum": ["owned_or_licensed", "open_access_license", "public_domain", "written_permission"]}, "doi": {"type": ["string", "null"]}, "isbn": {"type": ["string", "null"]}
+    }, "additionalProperties": false},
+    "candidate": {"type": "object", "required": ["candidate_id", "kind", "factor_terms", "review_status", "research_verdict", "source"], "properties": {
+      "candidate_id": {"type": "string"}, "kind": {"enum": ["factor", "formula", "trading_rule"]}, "factor_terms": {"type": "string", "maxLength": 200},
+      "review_status": {"enum": ["needs_human_review", "approved_for_research", "rejected"]}, "research_verdict": {"enum": ["untested", "supported", "not_supported", "inconclusive"]},
+      "source": {"type": "object", "required": ["source_id", "title", "authors", "version", "unit_ref", "chapter", "page"], "properties": {
+        "source_id": {"type": "string"}, "title": {"type": "string"}, "authors": {"type": "array", "items": {"type": "string"}}, "version": {"type": "string"}, "unit_ref": {"type": "string"}, "chapter": {"type": "string"}, "page": {"type": ["integer", "null"]}
+      }, "additionalProperties": false}
+    }, "additionalProperties": false},
+    "experiment": {"type": "object", "required": ["experiment_id", "candidate_id", "status", "metrics"], "properties": {
+      "experiment_id": {"type": "string"}, "candidate_id": {"type": "string"}, "status": {"enum": ["complete", "failed", "blocked", "inconclusive"]}, "metrics": {"type": "object", "additionalProperties": {"type": ["string", "number", "boolean"]}}
+    }, "additionalProperties": false}
+  }
+}
+

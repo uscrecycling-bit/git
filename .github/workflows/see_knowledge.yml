@@ -1,0 +1,49 @@
+name: SEE knowledge learning
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - ".github/workflows/see_knowledge.yml"
+      - "knowledge_learning/**"
+      - "scripts/skle.py"
+      - "tests/test_knowledge_learning.py"
+      - "requirements.txt"
+      - ".gitignore"
+      - "shared/skb/**"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: see-knowledge-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  learn-and-report:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements.txt
+      - name: Install repository dependencies
+        run: python -m pip install -r requirements.txt
+      - name: Run full repository regression suite
+        run: python -m pytest -q
+      - name: Scan repository-visible sources with explicit rights metadata
+        run: python scripts/skle.py scan --library knowledge_learning/library --store "$RUNNER_TEMP/skle.sqlite3" > "$RUNNER_TEMP/skle-scan.json"
+      - name: Generate citation-only learning report
+        run: python scripts/skle.py report --store "$RUNNER_TEMP/skle.sqlite3" --output "$RUNNER_TEMP/skle-report.md"
+      - name: Upload safe run summary
+        uses: actions/upload-artifact@v4
+        with:
+          name: skle-learning-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/skle-scan.json
+            ${{ runner.temp }}/skle-report.md
+          retention-days: 30
+
