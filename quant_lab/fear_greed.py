@@ -62,7 +62,7 @@ def score(comp):
     return (comp.mean(axis=1) * 100).where(comp.loc[:, core].notna().all(axis=1))
 
 
-def market_components(close, volume, members, vix, put_call):
+def raw_market_components(close, volume, members, vix, put_call):
     spy = close["SPY"]
     stocks = close.reindex(columns=members.columns)
     vol = volume.reindex_like(stocks)
@@ -88,7 +88,11 @@ def market_components(close, volume, members, vix, put_call):
         "避险需求": (spy / close["IEF"]).pct_change(20, fill_method=None),
         "高收益债需求": (close["HYG"] / close["LQD"]).pct_change(20, fill_method=None),
     })
-    return normalized(raw)
+    return raw
+
+
+def market_components(close, volume, members, vix, put_call):
+    return normalized(raw_market_components(close, volume, members, vix, put_call))
 
 
 def market_score(comp):

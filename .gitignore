@@ -11,3 +11,4 @@ __pycache__/
 !data/**/*.csv
 data_cache/
 *.pkl
+data/fear_greed/history_stocks.parquet
