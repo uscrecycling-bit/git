@@ -1,14 +1,13 @@
 # 逐笔主力资金回补：约 160 只（ETF + 大盘股 + 热门 + 电力 + 量子 + watchlist）每天一行汇总，存 data/flow/。
 # 每次最多跑约 5.3 小时，未补完的下次接着补；concurrency 保证同一时间只跑一个。
-# 一直补（用户 2026-12-05）：工作日收盘后 + 凌晨各一轮（避开盘中，不和盘中监测抢 Alpaca 限额），周末每 6 小时一轮。
+# 不停补（用户 2026-12-05）：每 6 小时触发一轮 + 收盘后一轮，排队接力，基本 24 小时在跑；工作日限速给盘中监测让路，周末全速。
 name: 主力资金回补
 
 on:
   schedule:
     # 收盘后，冬令时 17:37 / 夏令时 18:37 美东。补最近一周的缺口。
     - cron: "37 22 * * 1-5"
-    - cron: "7 4 * * 2-6"
-    - cron: "7 */6 * * 0,6"
+    - cron: "7 */6 * * *"
   workflow_dispatch:
     inputs:
       tickers:
@@ -46,10 +45,10 @@ jobs:
           FLOW_END: ${{ inputs.end }}
           FLOW_TICKERS: ${{ inputs.tickers }}
         run: |
-          if [ "$GITHUB_EVENT_NAME" = schedule ]; then
-            export FLOW_START=$(TZ=America/New_York date -d '7 days ago' +%F)
-            export FLOW_BUDGET_MIN=60
-          fi
+          # 定时运行也补完整历史（一年 / 第二层 120 天），新日期优先；预算约 5.3 小时，用完下一轮接着补
+          export FLOW_BUDGET_MIN=320
+          # 不停补：工作日放慢到约 100 次/分钟，给盘中监测留出 Alpaca 限额；周末全速
+          if [ "$(date -u +%u)" -ge 6 ]; then export APCA_MIN_INTERVAL=0.32; else export APCA_MIN_INTERVAL=0.6; fi
           [ -z "$FLOW_START" ] && unset FLOW_START
           read -r -a tickers <<< "$FLOW_TICKERS"
           python scripts/flow_backfill.py "${tickers[@]}"
