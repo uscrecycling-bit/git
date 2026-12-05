@@ -25,7 +25,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 
 from tech_report import indicators, load, swing_levels  # noqa: E402
 from quant_lab import full_report_calibration as calibration  # noqa: E402
-from quant_lab import sip_sessions  # noqa: E402
+from quant_lab import report_evidence as evidence, sip_sessions  # noqa: E402
 
 RES = Path(os.environ.get("RESULT_DIR_STOCK", ROOT / "backtests" / "results"))
 ARROW = {None: "— 数据不足", 1: "🐂 偏多", 0: "➖ 中性", -1: "🐻 偏空"}
@@ -231,6 +231,8 @@ def tech_block(t, d, spy):
          + ("**放量上涨、缩量下跌（健康）**" if upv > dnv * 1.1 else "**缩量上涨、放量下跌（偏弱）**" if dnv > upv * 1.1 else "量能均衡"),
          f"- 20 日上涨日成交占比 {(v.where(up, 0).tail(20).sum() / v.tail(20).sum()):.0%}；OBV 近 21 天 {pct(obv21, 0)}（占同期成交量）",
          "", "### 2.4 形态（📐 识别 · 💭 未回测）", ""]
+    if "ADX14" in D:
+        L += [f"- ADX(14) {f(r['ADX14'], 1)}，+DI {f(r['PDI14'], 1)}，−DI {f(r['MDI14'], 1)}", ""]
     L += [f"- **{k}**：{txt}" for k, txt in pats] or ["- 没有识别出清晰形态。"]
     ct = candle_today(d)
     if ct:
@@ -250,10 +252,12 @@ def money_block(t, close, sessions=None, *, archive=False):
         if not daily.is_file() and "-" in t:
             daily = ROOT / "data/flow" / f"{t.replace('-', '.')}.csv"
     L, score, mf = [], None, {}
-    if daily.is_file():
+    if daily.is_file() and (sessions is None or len(sessions)):
         D = pd.read_csv(daily, index_col=0, parse_dates=True).sort_index()
         if sessions is not None:
             D = D.reindex(sessions[-15:])
+        if D.empty:
+            return ["资金逐笔档案没有有效记录。"], None, {}
         big = D["大单净买"] / 1e6
         act = D["主动净流入"] / 1e6
         streak, sgn = 0, np.sign(big.iloc[-1])
@@ -271,6 +275,17 @@ def money_block(t, close, sessions=None, *, archive=False):
         value = calibration.money_score(D["收盘"], D["大单净买"]).iloc[-1]
         score = int(value) if pd.notna(value) else None
         mf = {"D": D.dropna(subset=["收盘", "大单净买"]), "b5": b5, "b15": b15, "streak": streak, "sgn": sgn, "dist": dist, "accu": accu, "p15": p15, "upbig": upbig}
+        ratios = evidence.flow_ratios(D)
+        L += [f"- 大单净额 / 筛选后成交额，5 日 {pct(ratios[5])}，15 日 {pct(ratios[15])}。"]
+        if sessions is not None and t in evidence.FUNDS:
+            peer = evidence.FUNDS[t]
+            ref = evidence.flow_ratios(evidence.flow_frame(ROOT, peer, sessions[-15:]))
+            L += [f"- 同行业 ETF {peer}，相同交易日资金比例，5 日 {pct(ref[5])}，15 日 {pct(ref[15])}。"]
+        if archive:
+            cols = [c for c in ("收盘", "成交额", "大单净买", "场外大宗") if c in D]
+            L += ["", "| 交易日 | " + " | ".join(cols) + " |", "|---|" + "---:|" * len(cols)]
+            L += ["| " + str(d.date()) + " | " + " | ".join(f(row[c]) for c in cols) + " |" for d,row in D.iterrows()]
+            L.append("")
         if score is None:
             L += ["### 3.1 资金结论", "", f"- 最近 15 个交易日有 {len(mf['D'])} 个完整逐笔汇总，资金评分留空。", ""]
         else:
@@ -295,48 +310,65 @@ def money_block(t, close, sessions=None, *, archive=False):
 
 # ---------------- 情绪 / 大盘 / 基本面 ----------------
 
-def sentiment_block(t, d, spy):
+def sentiment_block(t, d, spy, snapshot):
     from quant_lab import fear_greed as fg
-    L, score = [], None
-    try:
-        comp = fg.components(d, benchmark=spy)
-        s = fg.score(comp)
-        now, ago = float(s.iloc[-1]), float(s.iloc[-6])
-        L.append(f"- 恐惧贪婪 v3：**{now:.0f}（{fg.label(now)}）**，5 天前 {ago:.0f}；主要原因：{fg.drivers(comp.iloc[-1])}")
-        low5 = float(s.tail(10).min())
-        value = calibration.stock_sentiment(s).iloc[-1]
-        score = int(value) if pd.notna(value) else None
-        if score is None:
-            L.append("- 恐惧贪婪缺少有效历史。")
-        elif score == 1:
-            L.append(f"- ✅ **恐慌消退**：近 10 天最低 {low5:.0f}，现在回升到 {now:.0f}（回测有效的买入条件）")
-        elif score == -1:
-            L.append("- 💭 贪婪区：追高风险大")
-        elif now <= 25:
-            L.append("- 💭 恐惧区，还没回升：等恐慌消退")
-    except Exception as e:  # noqa: BLE001
-        L.append(f"- 恐惧贪婪计算失败：{type(e).__name__}")
-    six = sixa_item(t)
-    sa = six.get("dimensions", {}).get("SA", {}).get("metrics", {}) if six else {}
-    soc = sa.get("社交热度") or {}
-    if soc:
-        L.append(f"- 社交热度：排名 {soc.get('热度排名')}，提及 {soc.get('提及次数')}（前一天 {soc.get('24h前提及')}）；暗池 {soc.get('暗池方向')}")
-    if sa.get("W3恐惧分") is not None:
-        L.append(f"- W3 恐惧分：{sa['W3恐惧分']}")
-    return L, score
+
+    comp = fg.components(d, benchmark=spy)
+    curve = fg.score(comp)
+    current = curve.iloc[-1]
+    rule = calibration.stock_sentiment(curve).iloc[-1]
+    signal = int(rule) if pd.notna(rule) else None
+    low = curve.tail(10).min()
+    if signal == 1:
+        state = "恐慌消退"
+    elif pd.isna(current):
+        state = "数据不足"
+    elif current <= 25:
+        state = "恐慌"
+    elif current >= 75:
+        state = "贪婪"
+    else:
+        state = "中性"
+    prior = curve.iloc[:-1].tail(252).dropna()
+    percentile = prior.le(current).mean() if len(prior) >= 120 and pd.notna(current) else np.nan
+    answer = f"{state}，v3 {f(current, 1)}"
+    lines = [f"- 近 10 日最低 {f(low, 1)}，5 日变化 {f(current-curve.iloc[-6], 1)}，"
+             f"20 日变化 {f(current-curve.iloc[-21], 1)}，过去一年历史分位 {evidence.label_number(percentile, True)}。",
+             "- 恐慌 ≤25，近 10 日触及 25 以下或等于 25 后回升超过 5 分为恐慌消退，贪婪 ≥75。",
+             f"- 主要驱动 {fg.drivers(comp.iloc[-1])}。", "",
+             "| 个股分项 | 分数 |", "|---|---:|"]
+    lines += [f"| {key} | {f(value*100, 1)} |" for key, value in comp.iloc[-1].items()]
+    market = snapshot.get("market", {}).get("fear_greed_v3") or {}
+    if evidence.day_value(market.get("as_of"), d.index[-1]) is not None:
+        lines += ["", f"- 大盘 v3 {f(market.get('score'), 1)}。" + "，".join(f"{k} {f(v, 1)}" for k,v in market.get("components", {}).items())]
+    sa = snapshot.get("instruments", {}).get(t, {}).get("dimensions", {}).get("SA", {}).get("metrics", {})
+    social = sa.get("社交热度") or {}
+    if evidence.day_value(social.get("数据日期"), d.index[-1]) is not None:
+        lines.append(f"- 热度排名 {social.get('热度排名')}，提及 {social.get('提及次数')} 次。")
+    aaii = evidence.dated_csv(ROOT / "data/aaii.csv", "week_ending", d.index[-1] - pd.Timedelta(days=2))
+    if len(aaii):
+        row = aaii.iloc[-1]
+        lines.append(f"- AAII {row.week_ending.date()}，看多 {row.bullish}%，看空 {row.bearish}%。")
+    return answer, lines, signal, curve
 
 
-def sixa_item(t):
-    p = ROOT / "docs/sixa.json"
-    if not p.is_file():
-        return {}
-    try:
-        return json.loads(p.read_text(encoding="utf-8")).get("instruments", {}).get(t, {})
-    except Exception:  # noqa: BLE001
-        return {}
+def chart_sentiment(ticker, curve, path):
+    plt = _plt()
+    last = curve.tail(252).dropna()
+    if last.empty:
+        return False
+    fig, ax = plt.subplots(figsize=(9, 3))
+    ax.axhspan(0, 25, alpha=.14, color="red")
+    ax.axhspan(75, 100, alpha=.14, color="green")
+    ax.plot(last.index, last)
+    ax.set(ylim=(0, 100), title=f"{ticker} Fear & Greed v3", ylabel="0–100")
+    fig.tight_layout()
+    fig.savefig(path, dpi=130)
+    plt.close(fig)
+    return True
 
 
-def market_block(spy):
+def market_block(spy, snapshot):
     L, score = [], None
     if spy is not None and len(spy) > 200:
         m200 = spy.rolling(200).mean().iloc[-1]
@@ -344,7 +376,7 @@ def market_block(spy):
         score = int(calibration.market_score(spy).iloc[-1])
         L.append(f"- SPY {spy.iloc[-1]:.2f}，200 日线 {m200:.2f}（{pct(spy.iloc[-1] / m200 - 1)}）→ {'在上方，可正常仓位' if above else '**跌破，总仓位降到 40–60%**'}")
     try:
-        m = json.loads((ROOT / "docs/sixa.json").read_text(encoding="utf-8")).get("market", {})
+        m = snapshot.get("market", {})
         b, rz, vol = m.get("breadth") or {}, m.get("resonance") or {}, m.get("volatility") or {}
         if b:
             L.append(f"- 广度：站上 200 日线 {b.get('站上200日比例', 0):.0%}，McClellan {b.get('振荡器', 0):+.3f}，冲洗 {'是 🟡' if b.get('冲洗') else '否'}")
@@ -358,32 +390,6 @@ def market_block(spy):
     except Exception:  # noqa: BLE001
         pass
     return L, score
-
-
-def fund_block(t):
-    six = sixa_item(t)
-    L = []
-    if six:
-        fa = six.get("dimensions", {}).get("FA", {}).get("metrics", {})
-        ea = six.get("dimensions", {}).get("EA", {}).get("metrics", {})
-        if fa:
-            L.append(f"- 价值分 {fa.get('价值分')}（前 20% 才算 ✅ 价值因子入选）；盈利能力 z {fa.get('盈利能力')}；应计质量 z {fa.get('应计质量')}；SUE {fa.get('SUE')}")
-            fh = (fa.get("Finnhub 观察") or {}).get("recommendation") or {}
-            if fh:
-                L.append(f"- 分析师买入占比 {fh.get('buy_share', 0):.0%}，近 1 月变化 {fh.get('change_1m_pp', 0):+.1f} 个百分点")
-        if ea:
-            e = ea.get("Finnhub 下次财报") or {}
-            if e:
-                L.append(f"- 下次财报 {e.get('date')}（{e.get('days_to_earnings')} 天后，{e.get('session', '')}）")
-            if ea.get("近90天内部人"):
-                L.append(f"- 近 90 天内部人：{ea['近90天内部人']}")
-            cal = ea.get("美国官方日程") or {}
-            if cal:
-                L.append("- 宏观日程：" + "，".join(f"{k} {v.get('date')}" for k, v in cal.items()))
-        hw = six.get("historical_win_rate") or {}
-        if hw:
-            L.append(f"- 📐 历史同档：下月上涨比例 {hw.get('上涨概率', 0):.0%}（{hw.get('月数')} 个月样本）")
-    return L or ["- （6A 没有覆盖这只股票的基本面 / 事件数据）"]
 
 
 # ---------------- 计划 ----------------
@@ -538,6 +544,14 @@ def calibration_table(scores, stats):
     return [*lines, ""]
 
 
+def pillar_summary(stats):
+    if not stats:
+        return "历史上无明显优势（样本不足或尚未校准）"
+    description = "；".join(f"{h} 日超额 {pct(row['mean_excess'], 2)} / t {f(row.get('newey_west_t'))} / n={row['samples']}"
+                           for h, row in stats)
+    return description if calibration.historical_direction(stats) else f"历史上无明显优势。{description}"
+
+
 def save_report_signals(processed, rows):
     from quant_lab import signals as sg
 
@@ -551,7 +565,7 @@ def save_report_signals(processed, rows):
             sg.write("分析报告", keep + new, day)
 
 
-def summary_block(t, close, conclusion, ts, ms, ss, ks, fx, mf):
+def summary_block(t, close, conclusion, ts, ms, ss, fx, mf):
     pats = dict(fx["pats"])
     why = []
     pat = next((f"{k}：{v.split('，')[-2] if '，' in v else v}" for k, v in fx["pats"] if k in ("双底", "双顶", "下降三角形", "上升三角形")), None)
@@ -562,7 +576,6 @@ def summary_block(t, close, conclusion, ts, ms, ss, ks, fx, mf):
         why.append(f"资金（{ARROW[ms]}）：15 天大单 {mf['b15']:+,.0f}M、近 5 天 {mf['b5']:+,.0f}M，连续 {mf['streak']} 天"
                    f"{'净买' if mf['sgn'] > 0 else '净卖'}" + ("；**价涨资金出（派发）**" if mf["dist"] else "；**价跌资金进（吸筹）**" if mf["accu"] else ""))
     why.append(f"情绪（{ARROW[ss]}）：" + ("恐慌开始消退 ✅" if ss == 1 else "偏贪婪，追高风险大" if ss == -1 else "没有极端读数" if ss == 0 else "情绪数据不足"))
-    why.append(f"大盘（{ARROW[ks]}）：" + ("SPY 在 200 日线上方" if ks == 1 else "SPY 在 200 日线下方，降低仓位" if ks == -1 else "大盘数据不足"))
     L = [f"**一句话：{t} · {conclusion}。**", "", "**当前读数**", ""]
     L += [f"{i}. {w}" for i, w in enumerate(why, 1)]
     return L
@@ -611,9 +624,12 @@ def main(tickers, *, daily_session=None):
         e2 = None if daily_session is not None else quiet(main_force_report.main, t)
         tl, ts, fx = tech_block(t, d, spy)
         ml, ms, mf = money_block(t, fx["close"], spy.loc[:d.index[-1]].index, archive=daily_session is not None)
-        sl, ss = sentiment_block(t, d, spy)
+        snapshot = evidence.cutoff_snapshot(ROOT, day)
+        emotion, sl, ss, curve = sentiment_block(t, d, spy, snapshot)
+        option_answer, ol, option_score = evidence.option_block(ROOT, t, d, day, snapshot)
+        fundamental_answer, fl, fs = evidence.fundamental_block(ROOT, t, day, snapshot)
         stock_spy = spy.loc[:d.index[-1]]
-        kl, ks = market_block(stock_spy if d.index[-1] in stock_spy.index else None)
+        kl, ks = market_block(stock_spy if d.index[-1] in stock_spy.index else None, snapshot)
         lv_txt = (RES / f"levels_{t}.txt").read_text(encoding="utf-8") if (RES / f"levels_{t}.txt").is_file() else ""
         res, sup = parse_levels(lv_txt)
         score_tuple = (ts, ms, ss, ks)
@@ -623,29 +639,60 @@ def main(tickers, *, daily_session=None):
         direction = calibration.historical_direction(stats)
         conclusion = direction_text(direction, stats)
         close, atr = fx["close"], fx["atr"]
+        price_state = "站上" if close >= fx["m50"] else "低于"
+        dimensions = [
+            ("技术面", "趋势怎样，价格到了什么位置？", f"收盘 {close:.2f}，{price_state} 50 日线 {fx['m50']:.2f}", ts),
+            ("资金面", "流向持续吗，是否确认走势？",
+             f"近 5 / 15 日净额 {f(mf.get('b5'), 0)} / {f(mf.get('b15'), 0)} 百万美元", ms),
+            ("情绪面", "处于恐慌、恐慌消退、中性还是贪婪？", emotion, ss),
+            ("期权面", "波动和下行保护的价格多高？", option_answer, option_score),
+            ("基本面", "盈利、现金流、估值和预期在怎么变？", fundamental_answer, fs),
+        ]
+        standalone = {
+            name: calibration.pillar_history(ROOT / "data/full_report_calibration.json", name, score, day)
+            if d.attrs.get("source") == "alpaca_sip" and pd.Timestamp(day) in completed else []
+            for name, _, _, score in dimensions
+        }
         head = [f"# {t} 完整分析报告 · {day} 收盘 {close:.2f}", "",
-                "## 一、结论速览", "", f"> **{conclusion}。** 不构成投资建议。", "",
-                *calibration_table(score_tuple, stats), "| 维度 | 描述 |", "|---|---|",
-                f"| 技术 | {ARROW[ts]} |", f"| 主力资金 | {ARROW[ms]} |",
-                f"| 情绪 | {ARROW[ss]} |", f"| 大盘 | {ARROW[ks]} |", ""]
+                "## 一、五维一览", "", f"> **{conclusion}。** 不构成投资建议。", "",
+                "| 维度 | 问题 | 回答 | 描述判断 | 历史校准 |", "|---|---|---|---|---|"]
+        head += [f"| {name} | {question} | {answer} | 💭 {ARROW[value] if value is not None else '中性（未判方向）'} | "
+                 f"{pillar_summary(standalone[name])} |" for name, question, answer, value in dimensions]
+        head += ["", *calibration_table(score_tuple, stats)]
         lv_lines = ["", "### 2.5 关键价位（★ 越多越重要）", "", "| 阻力 | 距离 | 依据 |", "|---|---|---|"]
         lv_lines += [f"| {x['价位']:.2f} {'★' * x['星']} | {x['距离%']:+.1f}% | {x['依据'][:40]} |" for x in res[:6]]
         lv_lines += ["", "| 支撑 | 距离 | 依据 |", "|---|---|---|"]
         lv_lines += [f"| {x['价位']:.2f} {'★' * x['星']} | {x['距离%']:+.1f}% | {x['依据'][:40]} |" for x in sup[:6]]
-        img_t, img_m = out_dir / f"{t}_技术图.png", out_dir / f"{t}_资金图.png"
+        img_t, img_m, img_s = (out_dir / f"{t}_{name}.png" for name in ("技术图", "资金图", "恐惧贪婪图"))
         ok_t = quiet(chart_tech, t, d, res, sup, fx["pats"], img_t) is None and img_t.is_file()
-        ok_m = quiet(chart_money, t, mf, img_m) is None and img_m.is_file()
-        summ = summary_block(t, close, conclusion, ts, ms, ss, ks, fx, mf)
-        body = (head + ["## 二、技术分析（详细）", ""] + (["![技术图](IMG_T)", ""] if ok_t else []) + tl + lv_lines
-                + ["", "## 三、主力资金（详细）", ""] + (["![资金图](IMG_M)", ""] if ok_m else []) + ml
-                + ["## 四、情绪", ""] + sl + ["", "## 五、大盘环境", ""] + kl + ["", "## 六、基本面与事件", ""] + fund_block(t)
-                + ["", "## 七、情景与交易计划", ""] + plan_block(close, atr, res, sup)
-                + ["", "## 八、总结判断", ""] + summ
-                + ["", "---", "数据：Alpaca SIP（日线、逐笔）、雅虎延迟期权、FINRA、SEC、Finnhub、FRED、Cboe。"
-                   + (f" 注意：{e1 or ''} {e2 or ''}" if (e1 or e2) else ""), "不构成投资建议。"])
-        text = "\n".join(body) + "\n"
-        (out_dir / f"{t}.md").write_text(text.replace("IMG_T", img_t.name).replace("IMG_M", img_m.name), encoding="utf-8")
-        text = text.replace("IMG_T", f"../../reports/full/{img_t.name}").replace("IMG_M", f"../../reports/full/{img_m.name}")
+        ok_m = bool(mf and len(mf["D"])) and quiet(chart_money, t, mf, img_m) is None and img_m.is_file()
+        ok_s = curve.notna().any() and quiet(chart_sentiment, t, curve, img_s) is None and img_s.is_file()
+        summ = summary_block(t, close, conclusion, ts, ms, ss, fx, mf)
+
+        def render(prefix):
+            content = list(head)
+            blocks = [
+                ("二", "技术面", tl + lv_lines, img_t if ok_t else None),
+                ("三", "资金面", ml, img_m if ok_m else None),
+                ("四", "情绪面", sl, img_s if ok_s else None),
+                ("五", "期权面", ol, None),
+                ("六", "基本面", fl, None),
+            ]
+            for (number, name, section_lines, chart), (_, _, answer, value) in zip(blocks, dimensions):
+                content += [f"## {number}、{name}", "", answer, ""]
+                if chart:
+                    content += [f"![{name}]({prefix}{chart.name})", ""]
+                content += section_lines + ["", f"**维度结论** {ARROW[value] if value is not None else '中性（未判方向）'}。{answer}。",
+                                            f"📐 历史校准 {pillar_summary(standalone[name])}。", ""]
+            content += ["## 七、情景与交易计划", ""] + plan_block(close, atr, res, sup)
+            content += ["", "## 八、总结判断", ""] + summ
+            content += ["", "## 九、大盘背景", ""] + kl
+            content += ["", "---", "数据：Alpaca SIP、FINRA、SEC、Finnhub、FRED、Cboe；期权仓位估算按档案标记。"
+                        + (f" 注意：{e1 or ''} {e2 or ''}" if (e1 or e2) else ""), "不构成投资建议。"]
+            return "\n".join(content) + "\n"
+
+        (out_dir / f"{t}.md").write_text(render(""), encoding="utf-8")
+        text = render("../../reports/full/")
         (sh / f"{t}.md").write_text(text, encoding="utf-8")
         print(text)
         if pd.Timestamp(day) in completed and d.attrs.get("source") == "alpaca_sip":
