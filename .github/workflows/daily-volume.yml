@@ -52,6 +52,7 @@ jobs:
           python scripts/popular_stocks.py 25 || echo "热度榜出错"
           python scripts/discord_popular.py || echo "热度榜推送失败"
           python scripts/resonance_board.py --push || echo "共振榜出错"
+          python scripts/paper_portfolio.py || echo "模型组合出错"
 
       - name: 评分卡（docs/scorecard.json，网页 docs/index.html）
         run: python scripts/scorecard.py || echo "评分卡出错"
@@ -87,7 +88,7 @@ jobs:
           git config user.email "41898341+github-actions[bot]@users.noreply.github.com"
           git add reports/volume
           [ -d reports/popular ] && git add reports/popular
-          git add shared/共振榜.md data/resonance_board.csv 2>/dev/null || true
+          git add shared/共振榜.md data/resonance_board.csv shared/模型组合.md data/paper_portfolio 2>/dev/null || true
           [ -f docs/scorecard.json ] && git add docs/scorecard.json
           [ -f shared/提醒.md ] && git add shared/提醒.md
           git add backtests/results/mainforce_* 2>/dev/null || true
