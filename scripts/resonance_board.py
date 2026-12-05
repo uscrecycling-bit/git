@@ -572,8 +572,8 @@ def signal_matrix(r: pd.DataFrame, good: set) -> pd.DataFrame:
         "离52周高": r["离52周高"], "ADX值": r["ADX值"] * np.sign(r["相对20"].fillna(0)),
         "书本多空": bk.apply(lambda b: sum(k in b for k in BULL) - sum(k in b for k in BEAR)),
         "大单5日": r["资金"], "量价比": np.log2(r["量价比"].clip(lower=0.1)),
-        "威科夫分": wy.apply(lambda w: (1 if any(k in w for k in ("SOS", "LPS", "弹簧")) else 0.5 if w.startswith("吸筹") else 0)
-                          - (1 if any(k in w for k in ("SOW", "LPSY", "UTAD")) else 0.5 if w.startswith("派发") else 0)),
+        "威科夫分": wy.apply(lambda w: (1 if any(k in w for k in ("SOS", "LPS", "弹簧", "底部承接")) else 0.5 if w.startswith("吸筹") else 0)
+                          - (1 if any(k in w for k in ("SOW", "LPSY", "UTAD", "顶部出货")) else 0.5 if w.startswith("派发") else 0)),
         "派发日": r.get("派发日"), "回补天数": r["回补天数"],
         "恐贪": r["情绪"], "恐慌消退": (r["情绪档"] == "恐慌消退").astype(float),
         "好公司": r["代码"].isin(good).astype(float), "β": r["β"],
@@ -758,10 +758,17 @@ def main():
                      "回补天数": float(SHORT.get(t, np.nan)), "阶段": stg, "书本": "、".join(book + (["🔥恐慌吸筹"] if panic_buy else [])), "行业": etf, "相对行业20": rel_sec,
                      "财报": f"⚠️{str(ed)[5:]}" if earn else "", "排序": ts + 2 * ms + 2 * sd, **ex,
                      **(bottom_check(d, mf, sd) or {}), **(top_check(d, mf, sd, sc) or {}), "量价比": updown_vol(d), "威科夫": wyckoff(d),
+                     "区间位置": float((d["Close"].iloc[-1] - d["Low"].iloc[-61:-1].min()) / max(d["High"].iloc[-61:-1].max() - d["Low"].iloc[-61:-1].min(), 1e-9)),
                      # 欧奈尔 RS 原始分：近 3 个月权重加倍（0.4×3月 + 0.2×6月 + 0.2×9月 + 0.2×12月），之后在全名单里排百分位
                      "RS原始": rs_raw(d["Close"]), "β": beta_vs(d["Close"], spy), **dict(zip(("Hurst", "半衰期", "股性"), stock_type(d["Close"]))), "离52周高": float(d["Close"].iloc[-1] / d["High"].tail(252).max() - 1)})
     r = pd.DataFrame(rows).sort_values(["排序", "技术"], ascending=False)
     r["RS评级"] = (r["RS原始"].rank(pct=True) * 99).round()
+    # 威科夫修正（用户 2026-12-05：TSLA 按威科夫是派发）：区间位置 + 主力大单比“之前是涨是跌”更能说明筹码去向。
+    # 价格在区间上 1/3、主力 5 日净卖 >0.5%（或个股派发日 ≥5）→ 顶部出货（派发迹象）；在下 1/3、主力净买 >0.5% → 底部吸筹。
+    top_sell = (r["区间位置"] >= 0.67) & ((r["资金"] < -0.005) | (r["派发日"].fillna(0) >= 5) & (r["资金"].fillna(0) <= 0))
+    bot_buy = (r["区间位置"] <= 0.33) & (r["资金"] > 0.005)
+    r.loc[top_sell, "威科夫"] = "派发迹象·顶部出货（价在区间上沿、主力在卖）"
+    r.loc[bot_buy & ~r["威科夫"].fillna("").str.contains("SOS|LPS"), "威科夫"] = "吸筹迹象·底部承接（价在区间下沿、主力在买）"
     day = pd.read_csv(K / "SPY.csv", index_col=0).index[-1]
     m200 = spy.rolling(200).mean().iloc[-1]
     breadth = r["上200"].mean()
