@@ -111,7 +111,7 @@ def make_snapshot(tickers, now, live=True, archive_recommendation=False):
     if stock_fear.is_file():
         data = isolated(errors, "fear_greed_v3", lambda: pd.read_csv(stock_fear), pd.DataFrame())
         if {"代码", "日期", "分数", "v2对照"}.issubset(data.columns):
-            data = data[data["日期"].map(lambda d: sixa.current_day(d, day, 7))]
+            data = data[data["日期"].map(lambda d: sixa.current_day(d, day, 7) is not None).astype(bool)]
             fear_rows = data.sort_values("日期").drop_duplicates("代码", keep="last").set_index("代码").to_dict("index")
 
     card = sixa.dated_json(ROOT / "docs/scorecard.json", "data_date", day, 10)
