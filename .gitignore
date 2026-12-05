@@ -19,3 +19,10 @@ data/fear_greed/history_stocks.parquet
 /knowledge_learning/outbox/
 /knowledge_learning/reports/
 *.meta.json
+
+# Private, user-provided copyrighted or licensed learning material and extracted text
+/knowledge_learning/library/
+/knowledge_learning/store/
+/knowledge_learning/outbox/
+/knowledge_learning/reports/
+*.meta.json
