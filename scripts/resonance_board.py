@@ -414,6 +414,19 @@ def stock_type(c, n=252):
     return hurst, hl, kind
 
 
+def beta_vs(c, spy, n=252):
+    x = pd.concat([c.pct_change(), spy.pct_change()], axis=1).dropna().tail(n)
+    return float(x.cov().iloc[0, 1] / x.iloc[:, 1].var()) if len(x) > 120 else np.nan
+
+
+def value_set():
+    p = ROOT / "data/signals/价值因子.csv"
+    if not p.is_file():
+        return set()
+    v = pd.read_csv(p, dtype={"日期": str})
+    return set(v.loc[v["日期"] == v["日期"].max(), "代码"])
+
+
 def rs_raw(c):
     if len(c) < 253:
         return np.nan
@@ -533,7 +546,7 @@ def main():
                      "财报": f"⚠️{str(ed)[5:]}" if earn else "", "排序": ts + 2 * ms + 2 * sd, **ex,
                      **(bottom_check(d, mf, sd) or {}), **(top_check(d, mf, sd, sc) or {}), "量价比": updown_vol(d), "威科夫": wyckoff(d),
                      # 欧奈尔 RS 原始分：近 3 个月权重加倍（0.4×3月 + 0.2×6月 + 0.2×9月 + 0.2×12月），之后在全名单里排百分位
-                     "RS原始": rs_raw(d["Close"]), **dict(zip(("Hurst", "半衰期", "股性"), stock_type(d["Close"]))), "离52周高": float(d["Close"].iloc[-1] / d["High"].tail(252).max() - 1)})
+                     "RS原始": rs_raw(d["Close"]), "β": beta_vs(d["Close"], spy), **dict(zip(("Hurst", "半衰期", "股性"), stock_type(d["Close"]))), "离52周高": float(d["Close"].iloc[-1] / d["High"].tail(252).max() - 1)})
     r = pd.DataFrame(rows).sort_values(["排序", "技术"], ascending=False)
     r["RS评级"] = (r["RS原始"].rank(pct=True) * 99).round()
     day = pd.read_csv(K / "SPY.csv", index_col=0).index[-1]
@@ -594,6 +607,24 @@ def main():
         L += [""]
     st_count = r["阶段"].value_counts()
     L += [f"**温斯坦阶段分布**：" + "，".join(f"{k} {st_count.get(k, 0)} 只" for k in ("①筑底", "②上升", "③做顶", "④下跌")), ""]
+    # 🎯 四大师系统（用户 2026-12-05 定：威科夫、欧奈尔、巴菲特、米勒维尼）
+    vs = value_set()
+    r["师_威科夫"] = r["威科夫"].fillna("").str.contains("SOS|LPS|弹簧") | ((r["量价比"] >= 1.2) & ~r["威科夫"].fillna("").str.startswith("派发"))
+    r["师_欧奈尔"] = (r["RS评级"] >= 80) & (r["离52周高"] >= -0.15)
+    r["师_巴菲特"] = r["代码"].isin(vs) & (r["β"] < 1)
+    r["师_米勒维尼"] = r["书本"].fillna("").str.contains("趋势模板")
+    r["四师"] = r[["师_威科夫", "师_欧奈尔", "师_巴菲特", "师_米勒维尼"]].sum(axis=1)
+    ms_spy = market_status(load(K / "SPY.csv"))
+    gate = {"确认上升": "大盘确认上升 → 正常仓位", "上升承压": "大盘承压 → 新仓减半", "调整中": "大盘调整 → 只观察、不开新仓"}[ms_spy["状态"]]
+    fm = r[r["四师"] >= 3].sort_values(["四师", "RS评级"], ascending=False).head(15)
+    ck = lambda b: "✓" if b else "·"  # noqa: E731
+    L += [f"**🎯 四大师系统**（威科夫 = 吸筹 SOS/LPS/弹簧 或量价比 ≥1.2 且不在派发区；欧奈尔 = RS ≥80 且离 52 周高 ≤15%；"
+          f"巴菲特 = 价值因子前 20% 且 β<1；米勒维尼 = 趋势模板。≥3 项入选，4 项最强。大盘闸门（欧奈尔 M）：**{gate}**。💭 观察）", "",
+          "| 代码 | 收盘 | 威科夫 | 欧奈尔 | 巴菲特 | 米勒维尼 | 合计 | 技术 | 资金 | 情绪 | 支撑 |", "|---|---:|:-:|:-:|:-:|:-:|---:|---:|---:|---|---:|"]
+    L += [f"| {x['代码']} | {x['收盘']:.2f} | {ck(x['师_威科夫'])} | {ck(x['师_欧奈尔'])} | {ck(x['师_巴菲特'])} | {ck(x['师_米勒维尼'])} | {int(x['四师'])}/4 | "
+          f"{x['技术']:+d} | {'—' if pd.isna(x['资金']) else f'{x["资金"]:+.1%}'} | {'—' if pd.isna(x['情绪']) else f'{x["情绪"]:.0f}'} | "
+          f"{'—' if pd.isna(x['支撑']) else f'{x["支撑"]:.2f}'} |" for _, x in fm.iterrows()] or ["| 今天没有 | | | | | | | | | | |"]
+    L += [""]
     # 🏆 欧奈尔候选（CAN SLIM 价格部分：L 龙头 RS ≥80，N 离 52 周高点 ≤15%，量价比 ≥1 有人在买，第②阶段；C/A 盈利增长待 SEC 数据）
     cs = r[(r["RS评级"] >= 80) & (r["离52周高"] >= -0.15) & (r["量价比"] >= 1) & (r["阶段"] == "②上升")].sort_values("RS评级", ascending=False).head(12)
     L += ["**🏆 欧奈尔候选**（RS 评级 ≥80、离 52 周高点 ≤15%、量价比 ≥1、第②阶段；买点 = 放量突破，离买点 >5% 不追；跌 7–8% 止损；盈利增长 C/A 待接 SEC 数据。💭 观察）", "",
@@ -629,6 +660,10 @@ def main():
                "状态": "观察"} for _, x in strong.iterrows() if not x["财报"]]
         if st:
             sg.write("强势股", st, day)
+        fs = [{"代码": x["代码"], "方向": "多", "强度": 50 + 5 * int(x["四师"]), "止损": round(float(x["支撑"]), 2) if pd.notna(x["支撑"]) else None,
+               "状态": "观察"} for _, x in fm.iterrows() if not x["财报"]]
+        if fs:
+            sg.write("四大师", fs, day)
         if "底部结论" in r.columns:
             bb = [{"代码": x["代码"], "方向": "多", "强度": 60 if x["底部结论"].startswith("✅") else 50,
                    "止损": round(float(x["底部止损"]), 2), "状态": "观察"}
