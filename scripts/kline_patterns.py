@@ -180,7 +180,7 @@ def export_flow_universe(end):
     import flow_backfill as fb
     names = [t for t in fb.default_tickers()]
     out = ROOT / "data/kline"
-    start = end - pd.Timedelta(days=600)
+    start = end - pd.Timedelta(days=1250)
     for i in range(0, len(names), 50):
         part = names[i:i + 50]
         try:
@@ -193,7 +193,7 @@ def export_flow_universe(end):
                 continue
             df = df.copy()
             df.index = df.index.tz_localize(None).normalize() if df.index.tz is not None else df.index.normalize()
-            df[["Open", "High", "Low", "Close", "Volume"]].tail(400).round(4).to_csv(out / f"{sym.replace('.', '-')}.csv", index_label="日期")
+            df[["Open", "High", "Low", "Close", "Volume"]].tail(800).round(4).to_csv(out / f"{sym.replace('.', '-')}.csv", index_label="日期")
 
 
 def main():
@@ -209,7 +209,7 @@ def main():
             continue
         df = df.copy()
         df.index = df.index.tz_localize(None).normalize() if df.index.tz is not None else df.index.normalize()
-        df[["Open", "High", "Low", "Close", "Volume"]].tail(400).round(4).to_csv(out / f"{sym}.csv", index_label="日期")
+        df[["Open", "High", "Low", "Close", "Volume"]].tail(800).round(4).to_csv(out / f"{sym}.csv", index_label="日期")
         rows += evaluate(df, sym)
         last = patterns(df).iloc[-1]
         cx = context(df).iloc[-1]
