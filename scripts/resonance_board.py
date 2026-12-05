@@ -991,6 +991,17 @@ def main():
                   for _, x in r.iterrows() if (x["趋势分"] >= 65 or x["趋势分"] <= 35) and not x["财报"]]
         if ts_sig:
             sg.write("趋势总分", ts_sig, day)
+        # 西蒙斯模型独立记分（不参与“结论”）：多信号分、大师综合各自 ≥65 记多、≤35 记空，和整合模型在成绩单上比赛
+        for col, model in (("多信号分", "西蒙斯多信号"), ("大师_大师综合", "大师综合")):
+            if col in r.columns:
+                rows_ = [{"代码": x["代码"], "方向": "多" if x[col] >= 65 else "空", "强度": int(x[col] if x[col] >= 65 else 100 - x[col]),
+                          "止损": None, "状态": "观察"} for _, x in r.iterrows() if pd.notna(x[col]) and (x[col] >= 65 or x[col] <= 35) and not x["财报"]]
+                if rows_:
+                    sg.write(model, rows_, day)
+        im = [{"代码": x["代码"], "方向": "多", "强度": 60 if x["结论"].startswith("✅") else 50, "止损": float(x["止损价"]), "状态": "观察"}
+              for _, x in r.iterrows() if str(x["结论"]).startswith(("✅", "🟡")) and not x["财报"]]
+        if im:
+            sg.write("整合模型", im, day)
         if "底部结论" in r.columns:
             bb = [{"代码": x["代码"], "方向": "多", "强度": 60 if x["底部结论"].startswith("✅") else 50,
                    "止损": round(float(x["底部止损"]), 2), "状态": "观察"}
