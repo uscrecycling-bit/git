@@ -555,28 +555,59 @@ def trend_word(sc: float) -> str:
     return "趋势向上" if sc >= 65 else "趋势向下" if sc <= 35 else "震荡"
 
 
-def decide(x) -> str:
-    """单只股票的统一结论（共振榜“今日决定”和完整报告共用）。用户框架：技术第一、资金第二、情绪第三，三项同向才做；
-    方法来自六位大师。顺序：顶部离场 > 底部判断 > 四大师 + 三项同向。💭 观察"""
-    g = lambda k, d=None: d if k not in x or pd.isna(x[k]) or x[k] == "" else x[k]  # noqa: E731
-    top, bottom = str(g("顶部结论", "")), str(g("底部结论", ""))
-    tech, mon, emo, n4 = int(g("技术", 0)), g("资金"), str(g("情绪档", "")), int(g("四师", 0) or 0)
-    mon_ok = mon is not None and float(mon) > 0.005
-    emo_ok = emo != "贪婪"
-    if top.startswith("🔴"):
-        return "🔴 离场（顶部 / 派发齐全）"
-    if top.startswith("🟠"):
-        return "🟠 减仓 1/3（顶部 / 派发信号）"
-    if bottom.startswith("✅"):
-        return "✅ 可以买（底部确认：技术 + 资金 + 情绪）"
-    if n4 >= 3 and tech >= 4 and mon_ok and emo_ok:
-        return "✅ 可以买（四大师 ≥3 + 三项同向）"
-    if bottom.startswith("🟡"):
-        return "🟡 试探 1/3（底部信号，资金或情绪还缺一个）"
-    if n4 >= 3 and tech >= 4 and (mon_ok or emo == "恐慌消退"):
-        return "🟡 试探 1/3（四大师 ≥3，资金或情绪还缺一个）"
-    return "⏳ 等（三项不同向）"
+MARKET_STATE = {"状态": None}  # main() 里填 SPY 欧奈尔状态，decide() 用来定仓位
 
+
+def five_questions(x, market_state=None) -> dict:
+    """整合模型（用户 2026-12-05：“这个模型需要整合”）。一只股票只走这一条线：
+    顶部 / 派发先看（卖出优先）→ 五问 → 结论 + 计划（买点、止损、仓位）。
+    Q1 大盘能做吗（欧奈尔 + 德鲁肯米勒）：确认上升 = 正常；上升承压 = 仓位减半；调整中 = 不开新仓
+    Q2 在上升趋势里吗（米勒维尼 + 欧奈尔 + 温斯坦）：第②阶段且（趋势模板或技术 ≥+4），或底部判断 ✅ / 🟡（趋势刚开始）
+    Q3 大户在买吗（主力大单 + 威科夫）：5 日大单 > +0.5%，或威科夫 SOS / LPS / 弹簧，或量价比 ≥1.2
+    Q4 情绪不贪婪吗（巴菲特恐惧贪婪）：个股不贪婪（恐慌消退加分）
+    Q5 最多亏多少（欧奈尔 / 索普）：止损 = 支撑下方 1%，最多 8%；仓位 = 1% 风险 ÷ 止损距离，单只 ≤10%，大盘承压减半
+    结论：五问全是且趋势总分 ≥60 → ✅ 买；Q2 是、其余缺一个（或只是底部刚开始）→ 🟡 试探 1/3；Q2 否 → ⏳ 等；顶部 🔴 / 🟠 优先。
+    主力 5 日大单净卖 >0.5% → Q3 直接为否。💭 观察"""
+    g = lambda k, d=None: d if k not in x or pd.isna(x[k]) or x[k] == "" else x[k]  # noqa: E731
+    ms = market_state or MARKET_STATE.get("状态") or "上升承压"
+    close = float(g("收盘", np.nan))
+    top, bottom = str(g("顶部结论", "")), str(g("底部结论", ""))
+    stg, tech = str(g("阶段", "")), int(g("技术", 0))
+    q1 = ms != "调整中"
+    q2 = (stg.startswith("②") and ("趋势模板" in str(g("书本", "")) or tech >= 4)) or bottom.startswith(("✅", "🟡"))
+    mf, ud, wy = g("资金"), g("量价比"), str(g("威科夫", ""))
+    out_flow = mf is not None and float(mf) < -0.005  # 主力在卖：一票否决（用户：主力资金第二重要）
+    q3 = not out_flow and ((mf is not None and float(mf) > 0.005) or any(k in wy for k in ("SOS", "LPS", "弹簧"))
+                           or (ud is not None and float(ud) >= 1.2 and not wy.startswith("派发")))
+    q4 = str(g("情绪档", "")) != "贪婪"
+    sup, bstop = g("支撑"), g("底部止损")
+    stop = float(bstop) if bottom and bstop is not None else (float(sup) * 0.99 if sup is not None else close * 0.92)
+    stop = max(stop, close * 0.92) if np.isfinite(close) else stop
+    risk = (close - stop) / close if np.isfinite(close) and close > stop else 0.08
+    size = min(0.01 / max(risk, 0.01), 0.10) * (0.5 if ms == "上升承压" else 1.0)
+    if top.startswith("🔴"):
+        v = "🔴 离场（顶部 / 派发齐全）"
+    elif top.startswith("🟠"):
+        v = "🟠 减仓 1/3（顶部 / 派发信号）"
+    elif not q2:
+        v = "⏳ 等（不在上升趋势）"
+    elif not q1:
+        v = "⏳ 等（大盘调整中，不开新仓）"
+    elif q3 and q4 and float(g("趋势分", 60)) >= 60 and not (bottom.startswith("🟡") and not stg.startswith("②")):
+        v = "✅ 买（五问全是）"
+    elif q3 or q4 or str(g("情绪档", "")) == "恐慌消退":
+        why = "大户还没买" if not q3 else "情绪贪婪" if not q4 else "底部刚开始" if not stg.startswith("②") else "趋势总分 <60"
+        v = f"🟡 试探 1/3（{why}）"
+    else:
+        v = "⏳ 等（大户没买、情绪也不对）"
+    return {"Q1大盘": q1, "Q2趋势": q2, "Q3大户": q3, "Q4情绪": q4, "止损价": round(stop, 2), "止损%": round(-risk, 3),
+            "仓位%": round(size if v.startswith(("✅", "🟡")) else 0.0, 3) * (1 / 3 if v.startswith("🟡") else 1), "结论": v,
+            "买点": g("阻力")}
+
+
+def decide(x) -> str:
+    """统一结论（共振榜和完整报告共用）= 整合模型 five_questions 的结论。"""
+    return five_questions(x)["结论"]
 
 def money(t: str):
     p = F / f"{t}.csv"
@@ -776,12 +807,15 @@ def main():
     bk = r[r["书本"].str.contains("弹簧|回抽支撑|底背离|上冲回落|反抽阻力|顶背离|三重滤网|放量突破|头肩|布林挤压突破|布林挤压跌破|海龟|达瓦斯", na=False)]
     L += ["", "**📘 书本信号**（墨菲背离、威科夫弹簧 / 上冲回落、支撑阻力互换、Elder 三重滤网、欧奈尔放量突破、Shannon 多周期一致、米勒维尼趋势模板；💭 未回测）", ""] + head + [line(x) for _, x in bk.iterrows()]
     # 📌 今日决定（一屏）：大盘能不能做 → 买什么 → 卖什么 → 重点关注
-    r["结论"] = r.apply(decide, axis=1)
     mctx = market_context()
     mk = market_factor(ms_spy, mctx, liq_trend)
     tsr = r.apply(lambda x: trend_score(x, mk), axis=1)
     r["趋势分"] = [a for a, _ in tsr]
     r["趋势分项"] = [str(b) for _, b in tsr]
+    MARKET_STATE["状态"] = ms_spy["状态"]
+    fq = r.apply(lambda x: five_questions(x, ms_spy["状态"]), axis=1, result_type="expand")
+    for k in fq.columns:
+        r[k] = fq[k]
     vs_pool, pool_rule = good_company_set()
     r["好公司"] = r["代码"].isin(vs_pool)
     r["强趋势"] = (r["阶段"] == "②上升") & r["书本"].fillna("").str.contains("趋势模板") & (r["RS评级"].fillna(0) >= 70)
@@ -805,6 +839,29 @@ def main():
            f"   - **趋势总分**（0–100，技术 40% + 资金 30% + 情绪 15% + 大盘 15%；≥65 向上、≤35 向下）：最高 "
            + "、".join(f"{x['代码']} {x['趋势分']:.0f}" for _, x in r.sort_values("趋势分", ascending=False).head(8).iterrows())
            + "；最低 " + "、".join(f"{x['代码']} {x['趋势分']:.0f}" for _, x in r.sort_values("趋势分").head(5).iterrows()) + "。",
+           "", "**整合模型 · 今日候选**（选股池 + 五问 + 趋势总分；按趋势总分排序，前 15 只。✓ 是 / · 否）", "",
+           "| 代码 | 收盘 | 趋势分 | ①大盘 | ②趋势 | ③大户 | ④情绪 | 结论 | 买点（突破） | 止损 | 仓位 | 池 |", "|---|---:|---:|:-:|:-:|:-:|:-:|---|---:|---:|---:|---|"]
+    cand = r[r["结论"].str.match("✅|🟡")].sort_values("趋势分", ascending=False).head(15)
+    ck = lambda b: "✓" if bool(b) else "·"  # noqa: E731
+    box += [f"| {x['代码']} | {x['收盘']:.2f} | {x['趋势分']:.0f} | {ck(x['Q1大盘'])} | {ck(x['Q2趋势'])} | {ck(x['Q3大户'])} | {ck(x['Q4情绪'])} | "
+            f"{x['结论']} | {'—' if pd.isna(x['买点']) else f'{float(x["买点"]):.2f}'} | {x['止损价']:.2f}（{x['止损%']:+.0%}） | {x['仓位%']:.1%} | "
+            f"{'好公司+强趋势' if x['好公司'] and x['强趋势'] else '好公司' if x['好公司'] else '强势股' if x['强趋势'] else '—'} |" for _, x in cand.iterrows()] or ["| 今天没有 | | | | | | | | | | | |"]
+    # 🔥 热门榜 × 整合模型（用户：W3Data 热门股榜值得参考；我们自建的热度榜 reports/popular/，ApeWisdom 提及 + FINRA 暗池代理）
+    hot_rows = []
+    hp = sorted((ROOT / "reports/popular").glob("20*.csv"))
+    if hp:
+        hot = pd.read_csv(hp[-1], encoding="utf-8-sig").head(20)
+        rr = r.set_index("代码")
+        box += ["", f"**🔥 热门榜 × 整合模型**（{hp[-1].stem}，社交提及前 20；暗池 = FINRA 场外卖空占比偏离，💭 未验证；结论来自五问）", "",
+                "| # | 代码 | 收盘 | 涨跌 | 提及 | 暗池 | 恐惧贪婪 | 趋势分 | 结论 |", "|---:|---|---:|---:|---:|---|---:|---:|---|"]
+        for _, h in hot.iterrows():
+            t = str(h["代码"])
+            x = rr.loc[t] if t in rr.index else None
+            box.append(f"| {int(h['热度排名'])} | {t} | {h['收盘']:.2f} | {h['涨跌幅']:+.1%} | {int(h['提及次数'])} | {h['暗池方向']} | "
+                       f"{'—' if pd.isna(h['恐惧贪婪']) else f'{h["恐惧贪婪"]:.0f}'} | {'—' if x is None else f'{x["趋势分"]:.0f}'} | "
+                       f"{'不在共振榜名单' if x is None else x['结论']} |")
+            hot_rows.append(t)
+    box += ["",
            f"2. **可以买 ✅**（{len(buy)} 只）：{nm(buy)}",
            f"3. **试探 1/3 🟡**（{len(tryb)} 只）：{nm(tryb)}",
            f"4. **减仓 / 离场 🟠🔴**（{len(sell)} 只）：{nm(sell)}",
