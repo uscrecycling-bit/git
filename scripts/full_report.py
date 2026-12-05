@@ -25,6 +25,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 
 from tech_report import indicators, load, swing_levels  # noqa: E402
 from quant_lab import full_report_calibration as calibration  # noqa: E402
+from quant_lab import sip_sessions  # noqa: E402
 
 RES = Path(os.environ.get("RESULT_DIR_STOCK", ROOT / "backtests" / "results"))
 ARROW = {None: "— 数据不足", 1: "🐂 偏多", 0: "➖ 中性", -1: "🐻 偏空"}
@@ -266,12 +267,15 @@ def money_block(t, close, sessions=None):
         value = calibration.money_score(D["收盘"], D["大单净买"]).iloc[-1]
         score = int(value) if pd.notna(value) else None
         mf = {"D": D.dropna(subset=["收盘", "大单净买"]), "b5": b5, "b15": b15, "streak": streak, "sgn": sgn, "dist": dist, "accu": accu, "p15": p15, "upbig": upbig}
-        L += ["### 3.1 资金结论（💭 未回测）", "",
-              f"- 近 15 天：价格 {pct(p15)}；大单净买 **{b15:+,.0f}M**；主动净流入 {act.sum():+,.0f}M；近 5 天大单 **{b5:+,.0f}M**",
-              f"- 最新一天大单 {big.iloc[-1]:+,.0f}M，已连续 **{streak} 天{'净买入' if sgn > 0 else '净卖出'}**",
-              f"- 上涨日的大单合计 {upbig:+,.0f}M → " + ("**涨的时候大户在卖（派发）**" if upbig < 0 else "上涨有大单跟进"),
-              "- 判断：" + ("**价涨资金出 → 派发**" if dist else "**价跌资金进 → 吸筹**" if accu else
-                         "资金与价格同向" if np.sign(b15) == np.sign(p15) else "资金中性"), ""]
+        if score is None:
+            L += ["### 3.1 资金结论", "", f"- 最近 15 个交易日有 {len(mf['D'])} 个完整逐笔汇总，资金评分留空。", ""]
+        else:
+            L += ["### 3.1 资金结论（💭 未回测）", "",
+                  f"- 近 15 天：价格 {pct(p15)}；大单净买 **{b15:+,.0f}M**；主动净流入 {act.sum():+,.0f}M；近 5 天大单 **{b5:+,.0f}M**",
+                  f"- 最新一天大单 {big.iloc[-1]:+,.0f}M，已连续 **{streak} 天{'净买入' if sgn > 0 else '净卖出'}**",
+                  f"- 上涨日的大单合计 {upbig:+,.0f}M → " + ("**涨的时候大户在卖（派发）**" if upbig < 0 else "上涨有大单跟进"),
+                  "- 判断：" + ("**价涨资金出 → 派发**" if dist else "**价跌资金进 → 吸筹**" if accu else
+                             "资金与价格同向" if np.sign(b15) == np.sign(p15) else "资金中性"), ""]
     if txt_mf:
         L += ["### 3.2 区间合计（Alpaca 全市场逐笔）", "", "```"] + section(txt_mf, "一、区间合计", "二、") + ["```", "",
               "### 3.3 逐日", "", "```"] + section(txt_mf, "二、逐日", "三、") + ["```", "",
@@ -552,7 +556,16 @@ def summary_block(t, close, stance, total, ts, ms, ss, ks, fx, mf, res, sup, atr
 def main(tickers):
     from quant_lab import signals as sg
     spy_d = load("SPY", start="2016-01-04")
+
     spy = spy_d["Close"]
+    completed = set()
+    if spy_d.attrs.get("source") == "alpaca_sip" and not spy.empty:
+        last = spy.index[-1]
+        try:
+            schedule = sip_sessions.session_schedule(last - pd.Timedelta(days=10), last)
+            completed = set(sip_sessions.completed_sessions(schedule))
+        except Exception:  # Keep the report available when the trading calendar is unavailable.
+            pass
     out_dir = ROOT / "reports" / "full"
     sh = ROOT / "shared" / "分析报告"
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -576,7 +589,7 @@ def main(tickers):
         score_tuple = (ts, ms, ss, ks)
         total = sum(v for v in score_tuple if v is not None)
         stats = []
-        if d.attrs.get("source") == spy_d.attrs.get("source") == "alpaca_sip":
+        if d.attrs.get("source") == "alpaca_sip" and pd.Timestamp(day) in completed:
             stats = calibration.scenario_stats(ROOT / "data/full_report_calibration.json", score_tuple, day)
         stance = "偏多" if total >= 2 else "偏空" if total <= -2 else "中性"
         close, atr = fx["close"], fx["atr"]
