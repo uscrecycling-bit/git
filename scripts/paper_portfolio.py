@@ -131,11 +131,25 @@ def report(orders, trades, navdf, spy) -> None:
         pnl = f"{px / bp - 1:+.1%}" if held else "—"
         rm = f"{(px - bp) / (bp - float(o['止损'])):+.1f}R" if held and bp > float(o["止损"]) else "—"
         L.append(f"| {o['订单号']} | {o['代码']} | {o['状态']} | {o['股数']} | {o['参考价']} | {o['触发价'] or '—'} | {o['止损']} | {o['理由']} | {px:.2f} | {pnl} | {rm} |")
+    # 马科维茨 / 索普：相关性高的仓位是同一个赌注。近 120 日收益相关性 >0.7 → 只留一个或都减半
+    live = [o["代码"] for _, o in orders.iterrows() if o["状态"] in ("待成交", "持有")]
+    if len(live) >= 2:
+        rets = pd.DataFrame({t: bars(t)["Close"].pct_change() for t in dict.fromkeys(live)}).tail(120)
+        cm = rets.corr()
+        pairs = [(a, b, cm.loc[a, b]) for i, a in enumerate(cm.index) for b in cm.index[i + 1:]]
+        hi = [f"{a}–{b} {c:.2f}" for a, b, c in sorted(pairs, key=lambda x: -x[2]) if c > 0.7]
+        ev = cm.values
+        n_eff = len(cm) ** 2 / ev.sum()  # 等权下的“有效独立赌注数”
+        L += ["", f"**相关性检查（马科维茨 / 索普，近 120 日）**：有效独立赌注约 {n_eff:.1f} 个（共 {len(cm)} 个仓位）。"
+              + (f"相关性 >0.7：{'、'.join(hi)} → 相当于同一个赌注，只留一个或都减半。" if hi else "没有相关性 >0.7 的仓位。"),
+              "", "| | " + " | ".join(cm.columns) + " |", "|---|" + "---:|" * len(cm.columns)]
+        L += [f"| {a} | " + " | ".join(f"{cm.loc[a, b]:.2f}" for b in cm.columns) + " |" for a in cm.index]
     L += ["", "## 规则", "",
           "- 选股：🟢共振多（技术 + 资金 + 情绪同向）且符合米勒维尼趋势模板优先；其次💪强势股 + 趋势模板、情绪不贪婪。",
           "- 仓位：单笔风险 ≤1%，单只 ≤10%；SPY 在 200 日线下方总仓位 ≤50%；当月亏 6% 停止开新仓。",
           "- 止损：支撑下方 1–1.5 倍 ATR，最多 8%；收盘跌破 → 次日开盘卖。不摊平；盈利后才加码。",
           "- 止盈（欧奈尔）：收盘盈利 ≥20% → 次日开盘先卖一半，剩下的用止损保护。",
+          "- 分散（马科维茨 / 索普）：两个仓位近 120 日相关性 >0.7 视为同一个赌注，只留一个或各减半。",
           "- R 倍数（Van Tharp）：盈亏 ÷ 初始风险（买价 − 止损）；目标是平均每笔 >0.5R。",
           "- 成交：收盘决定、次日开盘成交、单边 0.10%。每周六复盘调仓（Claude 写订单）。"]
     (ROOT / "shared" / "模型组合.md").write_text("\n".join(L) + "\n", encoding="utf-8")
