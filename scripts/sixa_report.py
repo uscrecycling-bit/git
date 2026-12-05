@@ -330,21 +330,22 @@ def pa_block(S):
     return info
 
 
-def ea_block(tk, S):
+def ea_block(tk, S, *, include_calendar=True):
     info = {}
-    try:
-        import yfinance as yf
+    if include_calendar:
+        try:
+            import yfinance as yf
 
-        cal = yf.Ticker(tk).calendar
-        ed = cal.get("Earnings Date") if isinstance(cal, dict) else None
-        if ed:
-            d0 = pd.Timestamp(ed[0] if isinstance(ed, list) else ed)
-            days = (d0 - pd.Timestamp.today().normalize()).days
-            info["下次财报"] = str(d0.date())
-            if 0 <= days <= 14:
-                sig(S, "中", "EA", f"{days} 天后发布财报，波动可能放大")
-    except Exception:  # noqa: BLE001
-        pass
+            cal = yf.Ticker(tk).calendar
+            ed = cal.get("Earnings Date") if isinstance(cal, dict) else None
+            if ed:
+                d0 = pd.Timestamp(ed[0] if isinstance(ed, list) else ed)
+                days = (d0 - pd.Timestamp.today().normalize()).days
+                info["下次财报"] = str(d0.date())
+                if 0 <= days <= 14:
+                    sig(S, "中", "EA", f"{days} 天后发布财报，波动可能放大")
+        except Exception:  # noqa: BLE001
+            pass
     if os.getenv("SEC_USER_AGENT"):
         try:
             from quant_lab import sec_edgar as se

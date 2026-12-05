@@ -31,6 +31,7 @@ jobs:
       - name: 生成报告
         env:
           REPORT: ${{ inputs.report }}
+          FINNHUB_API_KEY: ${{ secrets.FINNHUB_API_KEY }}
           TICKERS: ${{ inputs.tickers }}
           SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT }}
           APCA_API_KEY_ID: ${{ secrets.APCA_API_KEY_ID }}

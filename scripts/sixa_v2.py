@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "scripts"))
 
-from quant_lab import alpaca_data, news_features, sector_rotation, signals, sixa
+from quant_lab import alpaca_data, economic_calendar, finnhub, news_features, sector_rotation, signals, sixa
 from quant_lab.data import load_fred
 
 CORE = ("SPY", "QQQ", "AAPL", "MSFT", "GOOGL", "AMZN", "META", "NVDA", "TSLA")
@@ -88,7 +88,7 @@ def credit_context(day):
             "spread_pct": spread.iloc[-1], "change_20_observations_pp": spread.diff(20).iloc[-1]}
 
 
-def make_snapshot(tickers, now, live=True):
+def make_snapshot(tickers, now, live=True, archive_recommendation=False):
     from scripts import sixa_report as blocks
 
     day = now.date() if (now.hour, now.minute) >= (16, 16) else (now - pd.Timedelta(days=1)).date()
@@ -96,6 +96,12 @@ def make_snapshot(tickers, now, live=True):
     tape = isolated(errors, "daily_prices", lambda: market_tape(day, tickers), {}) if live else {}
     market, state = isolated(errors, "macro", lambda: market_context(day), ({}, {}))
     market["credit"] = isolated(errors, "credit", lambda: credit_context(day), None) if live else None
+    official = isolated(errors, "official_calendar", lambda: economic_calendar.upcoming(now), {}) if live else {}
+    market["official_calendar"] = official
+    client = finnhub.Client() if live else None
+    if client is not None and not client.token:
+        errors["finnhub"] = "missing_api_key"
+    recommendations = {}
     card = sixa.dated_json(ROOT / "docs/scorecard.json", "data_date", day, 10)
     cards = {r["ticker"]: r for r in card.get("rows", [])}
     news = isolated(errors, "news", lambda: news_features.panels(
@@ -134,7 +140,30 @@ def make_snapshot(tickers, now, live=True):
         ma = isolated(issues, "MA", lambda: blocks.ma_block(ticker, marks, item, day), {})
         sa = isolated(issues, "SA", lambda: blocks.sa_block(ticker, marks, item, day, state, news), {})
         fa_metrics = isolated(issues, "FA", lambda: blocks.fa_block(ticker, marks, item, day, fa), {})
-        ea = isolated(issues, "EA", lambda: blocks.ea_block(ticker, marks), {}) if live and ticker not in ("SPY", "QQQ") else {}
+        company = live and ticker not in ("SPY", "QQQ")
+        provider_enabled = bool(company and client.token)
+        ea = isolated(issues, "EA", lambda: blocks.ea_block(
+            ticker, marks, include_calendar=not provider_enabled), {}) if company else {}
+        if official:
+            ea["美国官方日程"] = official
+        recommendation, beats, earning = None, None, None
+        if provider_enabled:
+            observed_day = now.date()
+            earning = isolated(issues, "finnhub_earnings_calendar",
+                               lambda: client.next_earnings(ticker, observed_day), None)
+            recommendation = isolated(issues, "finnhub_recommendation",
+                                      lambda: client.recommendation(ticker, observed_day), None)
+            beats = isolated(issues, "finnhub_earnings_surprises",
+                             lambda: client.earnings_beats(ticker, observed_day), None)
+            if earning:
+                ea["Finnhub 下次财报"] = earning
+                ea["财报风险提示"] = finnhub.earnings_warning(earning)
+            if recommendation or beats:
+                fa_metrics["Finnhub 观察"] = {"source": "Finnhub", "status": "observation",
+                                             "observed_at": now, "recommendation": recommendation,
+                                             "eps_surprises": beats}
+            if recommendation:
+                recommendations[ticker] = recommendation
         pa = {"广度": market.get("breadth"), "共振": market.get("resonance"), "波动率": market.get("volatility"), "信用": market.get("credit"),
               "ETF预警": market.get("etf_risk")}
         dims = {key: sixa.section(key, values, marks, source, stamp) for key, values, source, stamp in (
@@ -143,7 +172,8 @@ def make_snapshot(tickers, now, live=True):
             ("MA", ma, "Alpaca SIP daily trade aggregates", ma.get("逐笔汇总日期")),
             ("SA", sa, "scorecard / options / news / W3Data observations", card.get("data_date")),
             ("PA", pa, "W3Data derived / Cboe", market.get("as_of")),
-            ("EA", ea, "Earnings calendar / SEC filings" if live else None, now.date() if ea else None))}
+            ("EA", ea, "Finnhub / Federal Reserve / BLS / SEC" if provider_enabled
+             else "Federal Reserve / BLS / SEC / Legacy" if live else None, now.date() if ea else None))}
         if "当日大单净买估算(百万美元)" not in ma:
             dims["MA"]["status"] = "missing"
         if ticker in formal:
@@ -154,6 +184,9 @@ def make_snapshot(tickers, now, live=True):
                                issues, "ml_archive", lambda: blocks.model_block(ticker, day, ml), {}) if ml else {},
                            "options_gex": isolated(issues, "GEX", lambda: sixa.option_snapshot(ROOT, ticker, day), {}),
                            "unavailable": sorted(issues)}
+    if archive_recommendation:
+        isolated(errors, "finnhub_archive",
+                 lambda: finnhub.archive_recommendations(ROOT, now, recommendations), None)
     probabilities = isolated(errors, "market_forecast", lambda: sixa.market_probabilities(ROOT / "data/forecast/spy_oos.csv", day), {})
     market["probabilities"] = probabilities or {"status": "missing"}
     rotation = isolated(errors, "sector_rotation", lambda: sector_rotation.latest(tape["Close"]), {}) if "Close" in tape else {}
@@ -215,6 +248,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--offline", action="store_true", help="只汇总仓库中已有产物")
     parser.add_argument("--intraday", action="store_true", help="只刷新现有快照的盘中资金")
+    parser.add_argument("--archive-recommendations", action="store_true", help="保存当日 Finnhub 推荐趋势派生值")
     parser.add_argument("--out", type=Path, default=OUT)
     args = parser.parse_args()
     now = pd.Timestamp.now(tz=alpaca_data.NY)
@@ -227,7 +261,8 @@ def main():
         flow = intraday_flow(list(snapshot["instruments"]), now)
         sixa.attach_intraday(snapshot, flow)
     else:
-        snapshot = make_snapshot(list(CORE), now, live=not args.offline)
+        snapshot = make_snapshot(list(CORE), now, live=not args.offline,
+                                 archive_recommendation=args.archive_recommendations)
     sixa.write_json(args.out, snapshot)
     print(f"{args.out}: {len(snapshot['instruments'])} instruments, intraday {snapshot['intraday']['status']}")
 

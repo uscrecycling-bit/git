@@ -8,6 +8,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 import pandas as pd
 
+from quant_lab import finnhub
 from quant_lab import plans as pl
 from quant_lab import signals as sg
 from quant_lab.pro_model import download_prices
@@ -56,6 +57,23 @@ for r in sorted(rows, key=lambda x: list(icon).index(x.get("信号")) if x.get("
     pos = f"{r['建议仓位%']}%" if r.get("建议仓位%") else ""
     L.append(f"| {icon.get(r.get('信号'), '')} | {r.get('代码')} | {r.get('方案')} | {r.get('信号')} | {r.get('收盘', '')} | "
              f"{r.get('依据', '')} | {pos} | {r.get('RSI', '')} | {r.get('量比', '')} |")
+client = finnhub.Client()
+if client.token:
+    warnings, unavailable = [], []
+    today = pd.Timestamp.now(tz="America/New_York").date()
+    for ticker in sorted(set(plans["代码"]) - {"SPY", "QQQ"}):
+        try:
+            note = finnhub.earnings_warning(client.next_earnings(ticker, today, horizon=3))
+        except (finnhub.FinnhubError, TypeError, AttributeError):
+            unavailable.append(ticker)
+            continue
+        if note:
+            warnings.append(f"- {ticker} {note}")
+    if warnings or unavailable:
+        L += ["", "## 财报风险（观察）", *warnings]
+        if unavailable:
+            L.append("- Finnhub 财报日历缺数据 " + "、".join(unavailable))
+
 L += ["", "说明：",
       "- 计划写在 `shared/交易计划.csv`（任何人/AI 可追加；状态填 已结束/取消 即停止监控）。",
       "- 信号只看收盘：突破要放量（量比≥1.5）；回踩要确认（阳线收回 / 长下影 / RSI 低位拐头）；跌破止损即失效。",
