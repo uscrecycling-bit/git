@@ -1,0 +1,10 @@
+{
+  "title": "Example Open Research Paper",
+  "authors": ["Example Author"],
+  "doi": "10.0000/example",
+  "version": "1",
+  "rights_basis": "open_access_license",
+  "rights_reference": "https://example.org/license",
+  "authorized_for_private_research": true
+}
+
