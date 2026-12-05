@@ -19,9 +19,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from quant_lab import pro_model as pm  # noqa: E402
 from quant_lab.data import load_fred  # noqa: E402
+from quant_lab.sector_rotation import SECTORS, mom  # noqa: E402
 
-SECTORS = {"XLK": "科技", "XLF": "金融", "XLV": "医疗", "XLY": "可选消费", "XLP": "必需消费", "XLE": "能源",
-           "XLI": "工业", "XLB": "材料", "XLU": "公用事业", "XLRE": "房地产", "XLC": "通信"}
 THEMES = {"SMH": "半导体", "IGV": "软件", "XBI": "生物科技", "ITA": "军工", "URA": "铀/核能", "GDX": "金矿",
           "KRE": "地区银行", "XHB": "住房建筑", "TAN": "太阳能", "COPX": "铜矿"}
 SPLIT = pd.Timestamp("2015-01-01")
@@ -37,10 +36,6 @@ def perf(r: pd.Series) -> str:
     sh = r.mean() / r.std() * np.sqrt(12)
     dd = (eq / eq.cummax() - 1).min()
     return f"年化 {cagr:+6.1%}  夏普 {sh:4.2f}  最大回撤 {dd:+6.1%}"
-
-
-def mom(m: pd.DataFrame) -> pd.DataFrame:
-    return (m / m.shift(3) - 1 + m / m.shift(6) - 1 + m / m.shift(12) - 1) / 3
 
 
 def turnover_cost(w: pd.DataFrame) -> pd.Series:

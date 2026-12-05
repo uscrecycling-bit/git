@@ -55,8 +55,13 @@ jobs:
         run: |
           mkdir -p backtests/results
           cd backtests/results
-          for ex in ${EXAMPLES:-01_rsi_backtest 02_multifactor 03_moon_event_study 05_six_a_model 06_institutional_model}; do
+          for ex in ${EXAMPLES:-01_rsi_backtest 02_multifactor 03_moon_event_study 06_institutional_model}; do
             [ "$ex" = none ] && continue
+            case "$ex" in
+              20_ml_v3|37_p0_forecast|05_six_a_model)
+                echo "$ex 冻结或暂停，保留现有归档和原脚本"
+                continue ;;
+            esac
             echo "::group::$ex"
             timeout 45m python ../../examples/$ex.py > $ex.txt 2>&1 || echo "（运行出错或超过 45 分钟，退出码 $?）" >> $ex.txt
             cat $ex.txt

@@ -1,0 +1,234 @@
+"""Publish the shared 6A snapshot; legacy reports are rendered from the same data."""
+from __future__ import annotations
+
+import argparse
+import os
+import re
+import sys
+from pathlib import Path
+
+import pandas as pd
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "scripts"))
+
+from quant_lab import alpaca_data, news_features, sector_rotation, signals, sixa
+from quant_lab.data import load_fred
+
+CORE = ("SPY", "QQQ", "AAPL", "MSFT", "GOOGL", "AMZN", "META", "NVDA", "TSLA")
+OUT = ROOT / "docs/sixa.json"
+ARCHIVE = ROOT / "backtests/results"
+
+
+def market_tape(day, tickers):
+    from quant_lab import pro_model
+
+    os.environ["PRICE_SOURCE"] = "alpaca"
+    start = (pd.Timestamp(day) - pd.Timedelta(days=900)).date().isoformat()
+    panel = pro_model.download_prices(list(dict.fromkeys([*tickers, *sector_rotation.SECTORS])), start)
+    return {key: frame.sort_index().loc[:pd.Timestamp(day)] for key, frame in panel.items()}
+
+
+def isolated(errors, label, calculate, default):
+    try:
+        return calculate()
+    except Exception as exc:
+        errors[label] = type(exc).__name__
+        return default
+
+
+def intraday_flow(tickers, now):
+    from scripts.volume_report import intraday_flow_batch
+
+    result = {"source": "Alpaca SIP 5Min volume proxy", "checked_at": now,
+              "status": "missing", "rows": {}}
+    try:
+        raw = intraday_flow_batch(tickers)
+    except Exception as exc:
+        return {**result, "reason": type(exc).__name__}
+    for ticker, frame in raw.items():
+        if frame.empty:
+            continue
+        last = frame.iloc[-1]
+        seen = last["行情时间"]
+        if seen.date() != now.date() or seen > now or min(now, last["观察窗收盘"]) - seen > pd.Timedelta(minutes=35):
+            continue
+        result["rows"][ticker] = {"status": "observation", "as_of": seen, "partial_session": seen < last["观察窗收盘"],
+                                  "turnover_usd": last["全天成交额"], "large_bar_net_usd": last["大单净流入"],
+                                  "large_bar_net_share": last["大单净流入占比"], "all_bar_net_usd": last["全部净流入"]}
+    result["status"] = "observation" if result["rows"] else "missing"
+    return result
+
+
+def market_context(day):
+    state = sixa.dated_json(ROOT / "data/w3data/latest.json", "日期", day, 7)
+    market = {"as_of": state.get("日期"), "source": "data/w3data/latest.json", "status": "observation" if state else "missing",
+              "breadth": state.get("广度"), "resonance": state.get("共振"), "etf_risk": state.get("ETF预警")}
+    path = ROOT / "data/macro/vol_family.csv"
+    if path.is_file():
+        frame = pd.read_csv(path).dropna(subset=["DATE", "VIX"]).sort_values("DATE")
+        frame = frame.loc[frame["DATE"].map(lambda d: bool(sixa.current_day(d, day, 7)))]
+        if len(frame):
+            row = frame.iloc[-1]
+            ratio = row["VIX"] / row["VIX3M"] if row["VIX3M"] > 0 else None
+            market["volatility"] = {"as_of": row["DATE"], "source": "Cboe/data/macro/vol_family.csv",
+                                    "vix": row["VIX"], "vix_3m": row["VIX3M"], "vix_ratio": ratio,
+                                    "vvix": row["VVIX"], "skew": row["SKEW"]}
+    return market, state
+
+
+def credit_context(day):
+    start = pd.Timestamp(day) - pd.Timedelta(days=60)
+    spread = load_fred("BAA10Y", start.strftime("%Y-%m-%d")).dropna().sort_index().loc[
+        lambda s: s.index < pd.Timestamp(day)]
+    if spread.empty or not sixa.current_day(spread.index[-1], day, 7):
+        return None
+    return {"status": "observation", "source": "FRED BAA10Y", "as_of": spread.index[-1].date(),
+            "spread_pct": spread.iloc[-1], "change_20_observations_pp": spread.diff(20).iloc[-1]}
+
+
+def make_snapshot(tickers, now, live=True):
+    from scripts import sixa_report as blocks
+
+    day = now.date() if (now.hour, now.minute) >= (16, 16) else (now - pd.Timedelta(days=1)).date()
+    errors = {}
+    tape = isolated(errors, "daily_prices", lambda: market_tape(day, tickers), {}) if live else {}
+    market, state = isolated(errors, "macro", lambda: market_context(day), ({}, {}))
+    market["credit"] = isolated(errors, "credit", lambda: credit_context(day), None) if live else None
+    card = sixa.dated_json(ROOT / "docs/scorecard.json", "data_date", day, 10)
+    cards = {r["ticker"]: r for r in card.get("rows", [])}
+    news = isolated(errors, "news", lambda: news_features.panels(
+        news_features.load(), pd.DatetimeIndex([pd.Timestamp(day)]), tickers), {})
+    fundamental = ARCHIVE / "fundamental_z.csv.gz"
+    fa = isolated(errors, "fundamentals", lambda: pd.read_csv(fundamental, index_col=[0, 1], parse_dates=[0]), None) if fundamental.is_file() else None
+    ml_scores, ml_calibration = ARCHIVE / "ml_v3_scores.csv.gz", ARCHIVE / "calibration.csv"
+    ml = isolated(errors, "frozen_ml_archive", lambda: (
+        pd.read_csv(ml_scores, index_col=0, parse_dates=True), pd.read_csv(ml_calibration)), None
+    ) if ml_scores.is_file() and ml_calibration.is_file() else None
+    registered = isolated(errors, "formal_signals", signals.load_all, pd.DataFrame(columns=signals.COLS))
+    formal = sixa.approved_votes(registered, state, day)
+    results = {}
+    flow = intraday_flow(tickers, now) if live else {"source": "Alpaca SIP 5Min volume proxy", "status": "not_requested", "rows": {}}
+    for ticker in tickers:
+        marks, issues = [], {}
+        item = cards.get(ticker, {})
+        ta, levels = {}, {}
+        ta_date = card.get("data_date") if item else None
+        ta_source = "docs/scorecard.json (legacy Yahoo-derived snapshot)" if item else None
+        if item:
+            ta = {"收盘": item.get("price"), "日涨跌": item.get("chg1d"), "20日实际波动(%)": item.get("rv20")}
+            levels = {"support": [{"price": item["sup"], "basis": item.get("sup_src")}] if item.get("sup") else [],
+                      "resistance": [{"price": item["res"], "basis": item.get("res_src")}] if item.get("res") else [],
+                      "touch_10d_random_walk": {k: item[k] / 100 for k in ("p_sup10", "p_res10", "p_res_first") if item.get(k) is not None}}
+        if ticker in tape.get("Close", ()):
+            history = pd.DataFrame({k: tape[k][ticker] for k in ("Open", "High", "Low", "Close", "Volume")}).dropna()
+            if len(history) >= 60:
+                info, series = isolated(issues, "TA", lambda: blocks.ta_block(ticker, marks, history), ({}, None))
+                if series is not None:
+                    ta, ta_date, ta_source = info, series.index[-1].date(), "Alpaca SIP / tech_report"
+                    lv = isolated(issues, "levels", lambda: blocks.levels_block(ticker, series, marks), {})
+                    if lv:
+                        levels = {key: [{"price": price, "basis": basis} for price, basis in lv[zh]]
+                                  for key, zh in (("support", "支撑"), ("resistance", "阻力"))}
+        ma = isolated(issues, "MA", lambda: blocks.ma_block(ticker, marks, item, day), {})
+        sa = isolated(issues, "SA", lambda: blocks.sa_block(ticker, marks, item, day, state, news), {})
+        fa_metrics = isolated(issues, "FA", lambda: blocks.fa_block(ticker, marks, item, day, fa), {})
+        ea = isolated(issues, "EA", lambda: blocks.ea_block(ticker, marks), {}) if live and ticker not in ("SPY", "QQQ") else {}
+        pa = {"广度": market.get("breadth"), "共振": market.get("resonance"), "波动率": market.get("volatility"), "信用": market.get("credit"),
+              "ETF预警": market.get("etf_risk")}
+        dims = {key: sixa.section(key, values, marks, source, stamp) for key, values, source, stamp in (
+            ("FA", fa_metrics, "SEC-derived archive / scorecard", fa_metrics.get("财务因子日期")),
+            ("TA", ta, ta_source, ta_date),
+            ("MA", ma, "Alpaca SIP daily trade aggregates", ma.get("逐笔汇总日期")),
+            ("SA", sa, "scorecard / options / news / W3Data observations", card.get("data_date")),
+            ("PA", pa, "W3Data derived / Cboe", market.get("as_of")),
+            ("EA", ea, "Earnings calendar / SEC filings" if live else None, now.date() if ea else None))}
+        if ticker in formal:
+            dims["FA"]["status"] = "validated"
+        results[ticker] = {"price": ta.get("收盘"), "price_as_of": ta_date, "price_source": ta_source,
+                           "dimensions": dims, "formal_score": formal.get(ticker),
+                           "key_levels": levels, "historical_win_rate": isolated(
+                               issues, "ml_archive", lambda: blocks.model_block(ticker, day, ml), {}) if ml else {},
+                           "options_gex": isolated(issues, "GEX", lambda: sixa.option_snapshot(ROOT, ticker, day), {}),
+                           "unavailable": sorted(issues)}
+    probabilities = isolated(errors, "market_forecast", lambda: sixa.market_probabilities(ROOT / "data/forecast/spy_oos.csv", day), {})
+    market["probabilities"] = probabilities or {"status": "missing"}
+    rotation = isolated(errors, "sector_rotation", lambda: sector_rotation.latest(tape["Close"]), {}) if "Close" in tape else {}
+    market["sector_rotation"] = rotation or {"status": "missing"}
+    return sixa.attach_intraday({"schema_version": "2.0", "generated_at": now, "last_allowed_close": day,
+                                 "training_status": sixa.FROZEN, "formal_model_registry": sixa.FORMAL_MODELS,
+                                 "market": market, "instruments": results, "unavailable": sorted(errors)}, flow)
+
+
+def requested_reports(tickers):
+    vals = checked_tickers(tickers)
+    snapshot = make_snapshot(vals, pd.Timestamp.now(tz=alpaca_data.NY))
+    dest = ROOT / "shared/多空清单"
+    sixa.write_json(dest / "analysis.json", snapshot)
+    summary = []
+    for ticker, row in snapshot["instruments"].items():
+        formal = row["formal_score"]
+        lean = formal["label"] if formal else "无经验证打分"
+        lines = [f"# {ticker} 6A V2.0", "", f"**正式评分** {lean}"]
+        for dim, part in row["dimensions"].items():
+            lines.extend(["", f"## {dim} {part['label']}"])
+            lines.extend(f"- {sig['direction']} {sig['description']}（观察）" for sig in part["signals"])
+            for key, value in part["metrics"].items():
+                if value is not None:
+                    lines.append(f"- {key} {sixa.clean(value)}")
+            if part["status"] == "missing":
+                lines.append("- 数据缺失")
+        levels = row["key_levels"]
+        lines += ["", "## 关键价位（观察）"]
+        for key, label in (("support", "支撑"), ("resistance", "阻力")):
+            lines.extend(f"- {label} {entry['price']:.2f}（{entry.get('basis') or '已归档'}）"
+                         for entry in levels.get(key, []))
+        if row["options_gex"]:
+            gex = row["options_gex"]
+            lines += ["", f"## 期权 GEX（观察，{gex['as_of']}）", f"- 标的上涨 1% 的估算敞口 {gex['gex_usd_per_1pct']:,.0f} 美元"]
+        hist = row["historical_win_rate"]
+        if hist:
+            lines += ["", "## 冻结模型历史档位（零票）",
+                      f"- 验证期同档 {hist['月数']} 个月，上涨比例 {hist['上涨概率']:.1%}，跑赢中位数比例 {hist['看多概率']:.1%}"]
+        lines.extend(["", "[这一批标的的统一结果](analysis.json)"])
+        (dest / f"{ticker}.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+        observations = [item for part in row["dimensions"].values() for item in part["signals"]]
+        long = [item["description"] for item in observations if item["direction"] == "多"]
+        short = [item["description"] for item in observations if item["direction"] == "空"]
+        summary.append({"代码": ticker, "收盘": row["price"], "偏多信号": "；".join(long), "偏空信号": "；".join(short),
+                        "偏多项": len(long), "偏空项": len(short), "倾向": lean,
+                        "正式净票": formal["net_votes"] if formal else None})
+    pd.DataFrame(summary).to_csv(dest / "汇总.csv", index=False, encoding="utf-8-sig")
+
+
+def checked_tickers(tickers):
+    tickers = list(dict.fromkeys(t.upper().replace(".", "-") for t in tickers))
+    if not tickers or any(not re.fullmatch(r"[A-Z0-9][A-Z0-9-]{0,9}", t) for t in tickers):
+        raise ValueError("请使用有效股票代码。")
+    return tickers
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--offline", action="store_true", help="只汇总仓库中已有产物")
+    parser.add_argument("--intraday", action="store_true", help="只刷新现有快照的盘中资金")
+    parser.add_argument("--out", type=Path, default=OUT)
+    args = parser.parse_args()
+    now = pd.Timestamp.now(tz=alpaca_data.NY)
+    if args.intraday:
+        if args.offline:
+            parser.error("--intraday 需要行情接口")
+        snapshot = sixa.read_json(args.out)
+        if snapshot.get("schema_version") != "2.0":
+            parser.error("先生成完整 6A V2 快照")
+        flow = intraday_flow(list(snapshot["instruments"]), now)
+        sixa.attach_intraday(snapshot, flow)
+    else:
+        snapshot = make_snapshot(list(CORE), now, live=not args.offline)
+    sixa.write_json(args.out, snapshot)
+    print(f"{args.out}: {len(snapshot['instruments'])} instruments, intraday {snapshot['intraday']['status']}")
+
+
+if __name__ == "__main__":
+    main()

@@ -40,7 +40,7 @@ jobs:
           if [ "$REPORT" = scorecard ]; then python scripts/scorecard.py; exit 0; fi
           if [ "$REPORT" = blocks ]; then python scripts/block_trades_report.py; exit 0; fi
           if [ "$REPORT" = scanner ]; then python scripts/scanners.py luk; python scripts/scanners.py gamma; python scripts/signal_review.py; exit 0; fi
-          if [ "$REPORT" = sixa ]; then python scripts/sixa_report.py $(echo "$TICKERS" | tr -cd 'A-Za-z0-9.^ \-'); exit 0; fi
+          if [ "$REPORT" = sixa ]; then python scripts/sixa_report.py $(echo "$TICKERS" | tr -cd 'A-Za-z0-9.^ \-'); exit $?; fi
           case "$REPORT" in
             hourly) s=hourly_report;; levels) s=levels_report;; tech) s=tech_report;;
             weekly) s=weekly_report;; mainforce) s=main_force_report;;
