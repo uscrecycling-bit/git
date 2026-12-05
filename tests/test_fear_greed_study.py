@@ -70,3 +70,33 @@ def test_short_path_fundamentals_and_market_runner(monkeypatch):
     market = scores.rename(columns={"A": "research_score"})
     r5 = runner.market_research(px, members, market, set())
     assert len([line for line in r5 if line.startswith("## F5")]) == 9
+
+
+def test_cboe_confirmation_uses_dated_total_and_rejects_wrong_session():
+    from examples.fear_greed_cboe_history import dated_ratio, event_windows
+
+    day = '2020-03-16'
+    page = '<script>{"selectedDate":"2020-03-16"}</script><td>TOTAL PUT/CALL RATIO</td><td class="ratio">1.28</td>'
+    assert dated_ratio(page, day) == 1.28
+    assert dated_ratio(page, '2020-03-17') is None
+    assert dated_ratio(page.replace('TOTAL', 'EQUITY'), day) is None
+    assert dated_ratio(page.replace('1.28', '0.00'), day) is None
+
+    spec = importlib.util.spec_from_file_location('study_runner', Path('examples/52_fear_greed_study.py'))
+    runner = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(runner)
+    index = pd.bdate_range('2019-10-07', periods=134)
+    ratio = pd.Series(.85, index=index)
+    ratio.iloc[128] = 1.5
+    ratio.iloc[129] = 1.0
+    flags = runner.cboe_confirm(ratio, index)
+    assert not flags.iloc[129]
+    assert flags.iloc[130]
+    ratio.iloc[129] = np.nan
+    assert pd.isna(runner.cboe_confirm(ratio, index).iloc[130])
+
+    clock = pd.bdate_range("2019", periods=300)
+    score = pd.Series(35.0, index=clock)
+    score.iloc[264:266] = [20.0, 26.0]
+    window = event_windows(score, s)
+    assert window == set(clock[11:265].strftime("%Y-%m-%d"))

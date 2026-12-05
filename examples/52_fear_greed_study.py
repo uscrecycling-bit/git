@@ -176,10 +176,8 @@ def market_research(px, members, market, watch):
     signals["F5b-任一"] = signals["F5b-5日线"] | signals["F5b-底背离"] | signals["F5b-弹簧"]
     signals["F5c-七巨头"] = group_flow(index, MAG7)
     signals["F5c-关注名单"] = group_flow(index, watch)
-    pc = study.option_asof(archive(DATA / "macro" / "cboe_pc.csv", "总P/C", index), index)
-    threshold = pc.shift(2).rolling(252, min_periods=126).quantile(.90)
-    signals["F5d-Cboe"] = (pc.shift().ge(threshold) & pc.lt(pc.shift())).where(
-        pc.notna() & pc.shift().notna() & threshold.notna())
+    pc = archive(DATA / "macro" / "cboe_pc.csv", "总P/C", index)
+    signals["F5d-Cboe"] = cboe_confirm(pc, index)
     panic = study.spaced(study.turn(market.research_score))
     greed = study.spaced(study.turn(market.research_score, upwards=False))
     lines = ["# F5 大盘恐惧贪婪与确认信号", "",
@@ -188,25 +186,37 @@ def market_research(px, members, market, watch):
              "- 表中无样本或统计不可估时显示 nan。", ""]
     for name, confirm in sorted(signals.items()):
         base = greed if name.startswith("F5e") else panic
-        yes, no = base & confirm.eq(True), base & confirm.eq(False)
-        lines += [f"## {name}", "",
-                  f"- 可观察 {int((base & confirm.notna()).sum())}/{int(base.sum())} 次，确认 {int(yes.sum())} 次。", "",
-                  "| 周期 | 发现日期 双组 | 发现差 | 验证日期 双组 | 验证差 | NW t | 状态 |",
-                  "|---:|---:|---:|---:|---:|---:|---|"]
-        for horizon in study.HORIZONS:
-            ret = study.net_returns(px["Open"].SPY, close.SPY, horizon)
-            if name.startswith("F5e"):
-                ret = -ret
-            result = {phase: study.difference(ret.where(yes).loc[mask], ret.where(no).loc[mask], horizon)
-                      for phase, mask in study.phase_dates(index, horizon).items()}
-            lines.append(format_test(horizon, result["发现"], result["验证"]))
-        lines += ["", "| 周期 | 阶段 | 确认净回报 | 未确认净回报 |", "|---:|---|---:|---:|"]
-        for horizon in study.HORIZONS:
-            ret = study.net_returns(px["Open"].SPY, close.SPY, horizon)
-            for phase, mask in study.phase_dates(index, horizon).items():
-                lines.append(f"| {horizon} | {phase} | {ret.loc[yes & mask].mean():+.2%} | "
-                             f"{ret.loc[no & mask].mean():+.2%} |")
-        lines.append("")
+        lines += confirmation_lines(name, confirm, base, px["Open"].SPY, close.SPY)
+    return lines
+
+
+def cboe_confirm(observed, index):
+    pc = study.option_asof(observed, index)
+    threshold = pc.shift(2).rolling(252, min_periods=126).quantile(.90)
+    return (pc.shift().ge(threshold) & pc.lt(pc.shift())).where(
+        pc.notna() & pc.shift().notna() & threshold.notna())
+
+
+def confirmation_lines(name, confirm, base, opens, close):
+    yes, no = base & confirm.eq(True), base & confirm.eq(False)
+    lines = [f"## {name}", "",
+              f"- 可观察 {int((base & confirm.notna()).sum())}/{int(base.sum())} 次，确认 {int(yes.sum())} 次。", "",
+              "| 周期 | 发现日期 双组 | 发现差 | 验证日期 双组 | 验证差 | NW t | 状态 |",
+              "|---:|---:|---:|---:|---:|---:|---|"]
+    for horizon in study.HORIZONS:
+        ret = study.net_returns(opens, close, horizon)
+        if name.startswith("F5e"):
+            ret = -ret
+        result = {phase: study.difference(ret.where(yes).loc[mask], ret.where(no).loc[mask], horizon)
+                  for phase, mask in study.phase_dates(close.index, horizon).items()}
+        lines.append(format_test(horizon, result["发现"], result["验证"]))
+    lines += ["", "| 周期 | 阶段 | 确认净回报 | 未确认净回报 |", "|---:|---|---:|---:|"]
+    for horizon in study.HORIZONS:
+        ret = study.net_returns(opens, close, horizon)
+        for phase, mask in study.phase_dates(close.index, horizon).items():
+            lines.append(f"| {horizon} | {phase} | {ret.loc[yes & mask].mean():+.2%} | "
+                         f"{ret.loc[no & mask].mean():+.2%} |")
+    lines.append("")
     return lines
 
 
