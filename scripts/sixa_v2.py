@@ -286,6 +286,10 @@ def main():
         snapshot = make_snapshot(list(CORE), now, live=not args.offline,
                                  archive_recommendation=args.archive_recommendations)
     sixa.write_json(args.out, snapshot)
+    if not args.intraday and args.out.resolve() == OUT.resolve():
+        from scripts import sixa_overview
+
+        sixa_overview.write_report(snapshot, ROOT)
     print(f"{args.out}: {len(snapshot['instruments'])} instruments, intraday {snapshot['intraday']['status']}")
 
 
