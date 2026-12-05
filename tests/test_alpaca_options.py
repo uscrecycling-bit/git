@@ -70,11 +70,15 @@ def test_option_requests_clamp_both_dates_and_deduplicate(monkeypatch):
         yield {sym: [bar]}
 
     monkeypatch.setattr(ao.ad, "_paged", paged)
-    out = ao.option_bars(["X", "X"], "2024-01-01", "2024-02-03")
-    assert out["symbol"].tolist() == ["X"] and len(calls) == 1
+    ordinary = "TSLA240315C00200000"
+    adjusted = "1TSLA240501P00187500"
+    out = ao.option_bars([ordinary, adjusted, ordinary], "2024-01-01", "2024-02-03")
+    assert out["symbol"].tolist() == [ordinary] and len(calls) == 1
     assert calls[0]["start"] == "2024-02-01T05:00:00Z"
     assert calls[0]["end"] == "2024-02-02T21:00:00Z"
-    assert ao.option_bars(["X"], "2024-02-04", None).empty
+    assert ao.option_bars([ordinary], "2024-02-04", None).empty
+    assert ao.option_bars([adjusted], "2024-02-01", "2024-02-02").empty
+    assert len(calls) == 1
 
 
 def test_expired_contracts_paginate_and_paper_auth_uses_live(monkeypatch):

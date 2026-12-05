@@ -5,7 +5,7 @@
   合约范围  到期前 45 天内、行权价在标的价格 0.75–1.25 倍之间（远虚值合约不取，P/C 只代表近价合约）
   ATM_IV    到期 20–45 天里最接近 30 天的到期日，取最接近现价的看涨、看跌各一只，用收盘价反推 IV 后平均
   偏度      同一到期日 约 90% 行权价看跌 IV − 约 110% 行权价看涨 IV
-  标的价格  Alpaca 不复权日线（行权价是未复权的；拆股后的合约 OCC 会调整代码，这里按当天价格匹配）
+  标的价格  Alpaca 不复权日线（行权价是未复权的；按当天价格匹配，排除 Alpaca 日线接口不支持的调整合约代码）
 不构成投资建议。"""
 from __future__ import annotations
 
@@ -25,6 +25,7 @@ from quant_lab import alpaca_data as ad, sip_sessions
 DATA = "https://data.alpaca.markets/v1beta1/options/bars"
 OPT_START = pd.Timestamp("2024-02-01")
 RATE = 0.04
+OPTION_BAR_SYMBOL = re.compile(r"[A-Z]{1,5}[0-9]{6,7}[CP][0-9]{8}")
 
 
 BAR_COLUMNS = ["symbol", "date", "close", "volume", "vwap"]
@@ -118,7 +119,8 @@ def option_bars(symbols: list[str], start, end) -> pd.DataFrame:
     safe = pd.Timestamp(ad._default_end())
     lower = max(pd.Timestamp(ad._iso(start)), pd.Timestamp(ad._iso(OPT_START)))
     upper = min(pd.Timestamp(ad._iso(end)), safe) if end is not None else safe
-    symbols = list(dict.fromkeys(symbols))
+    # The contract catalog also returns adjusted roots rejected by the market data endpoint.
+    symbols = list(dict.fromkeys(s for s in symbols if OPTION_BAR_SYMBOL.fullmatch(s)))
     if not symbols or upper < lower:
         return pd.DataFrame(columns=BAR_COLUMNS)
     batches = [symbols[i:i + 50] for i in range(0, len(symbols), 50)]
@@ -238,9 +240,12 @@ def history(underlying: str, start=OPT_START, end=None, log=print) -> pd.DataFra
         ch = pd.concat([catalogs[m] for m in catalog_months], ignore_index=True).drop_duplicates("symbol")
         ch = ch[ch["strike"].between(0.75 * trading.min(), 1.25 * trading.max())
                 & ch["expiration"].between(first + pd.Timedelta(days=1), last + pd.Timedelta(days=45))]
+        usable = ch["symbol"].str.fullmatch(OPTION_BAR_SYMBOL, na=False)
+        excluded = int((~usable).sum())
+        ch = ch.loc[usable]
         bars = option_bars(ch["symbol"].tolist(), first, last + pd.Timedelta(days=1, seconds=-1))
         features = daily_features(ch, bars, trading)
-        log(f"  {underlying} {month:%Y-%m}：候选合约 {len(ch)}，日线 {len(bars)}，"
+        log(f"  {underlying} {month:%Y-%m}：候选合约 {len(ch)}，排除非兼容代码 {excluded}，日线 {len(bars)}，"
             f"派生 {len(features)}/{len(trading)} 个标的交易日")
         if not features.empty:
             parts.append(features)
