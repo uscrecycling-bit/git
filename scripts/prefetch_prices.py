@@ -22,8 +22,11 @@ P0 = ["SPY", "QQQ", "IWM", "DIA", "AAPL", "MSFT", "GOOGL", "AMZN", "META", "NVDA
 tickers = list(P0)
 os.makedirs(os.path.dirname(OUT) or ".", exist_ok=True)
 try:
-    wl = open("shared/关注股.txt", encoding="utf-8").read().split()
-    tickers += [t.strip().upper() for t in wl if t.strip() and not t.startswith("#")]
+    # 每行一个代码，# 后面是注释（之前整篇 split 会把注释里的词当成代码）
+    for line in open("shared/关注股.txt", encoding="utf-8"):
+        code = line.split("#", 1)[0].strip().upper()
+        if code:
+            tickers.append(code)
 except FileNotFoundError:
     pass
 try:
@@ -40,7 +43,12 @@ try:
 except Exception as e:  # 成分股取不到时只用固定池
     print("[预取] 成分股列表不可用：", e)
 
-tickers = list(dict.fromkeys(t for t in tickers if t.replace("^", "").replace(".", "").replace("-", "").isalnum()))
+import re as _re
+
+# 只留合法美股代码（ASCII 大写字母 / 数字 / . / -）：之前 isalnum() 会放过中文词（如“扫描”“这里”），Alpaca 整批 400。
+# Alpaca 没有指数（^VIX 等），alpaca / alpaca_spliced 来源时去掉 ^ 开头的代码。
+_alp = price_source().startswith("alpaca")
+tickers = list(dict.fromkeys(t for t in tickers if _re.fullmatch(r"\^?[A-Z][A-Z0-9.\-]{0,9}", str(t)) and not (_alp and str(t).startswith("^"))))
 
 # 扩大股票池（PREFETCH_BROAD=3000）：在 S&P 历史成分之外，按近一年日均成交额补足到 N 只美股普通股。
 # 补进来的是“现在仍在交易”的股票 → 有幸存者偏差；名单另存 broad_universe.csv，回测时可区分。
