@@ -1,0 +1,55 @@
+"""统一模型（2026-12-05 用户定方向：把大道至简 / 6A、西蒙斯、三合一合成一个模型，三层）。💭 观察，进成绩单“统一模型”。
+
+① 大盘闸门（原 6A）：只用已验证 / 部分验证的大盘信号决定能不能开新仓、总仓位上限。
+   - 广度（🟡 广度冲洗部分有效；站上 200 日比例是闸门阈值）：标普 500 站上 200 日线 ≥50% 正常；40–50% 减半；<40% 不开新仓。
+   - 恐慌消退（✅，登记 #43“VIX 倒挂结束”）：VIX/VIX3M 近 10 日最高 >1.05 且现在 <0.95。广度 <40% 时，恐慌消退或广度冲洗可以解除“不开新仓”，改为减半。
+   - 波动预测（✅，data/forecast/spy_oos.csv 的 20 日预测波动）：波动目标，上限系数 = 长期基准波动 ÷ 预测波动，限制在 0.3–1。
+   - 欧奈尔大盘状态（💭 未验证，用户 2026-12-05 要求加入）：上升承压 / 调整中 → 系数 0.5（只减半，不关闭）；确认上升 → 1。
+   - 总仓位上限 = 广度系数 × 波动系数 × 欧奈尔系数；数据缺失按减半处理并注明。
+② 选股打分（原西蒙斯）：只有统一回测验证过的因子有权重——现在只有 ✅ 价值因子（data/signals/价值因子.csv 最新一期）。
+   其他信号（多信号分、大师分、趋势分等）权重 0，继续每天存进 data/signal_matrix/ 观察；
+   西蒙斯训练第 3 次（data/simons/ic_v3.json）17 个价格 / 成交量信号全部不显著，等数据中心全量数据测出 p<0.01 再加。
+③ 纪律（原大道至简）：顶部 / 派发信号先卖（🔴 离场、🟠 减仓 1/3，优先于买入）；止损 = 支撑下方 1%，最多 8%；
+   单只仓位 = min(1% 风险 ÷ 止损距离, 10%, 总仓位上限 ÷ 入选只数)。
+"""
+from __future__ import annotations
+
+from pathlib import Path
+
+import pandas as pd
+
+from .discipline import MAX_SINGLE, RISK_PER_TRADE, apply_discipline
+from .gate import (
+    BREADTH_OK, BREADTH_WEAK, PANIC_LOOKBACK, PANIC_NOW, PANIC_PEAK,
+    STALE_DAYS, VOL_FLOOR, market_gate, panic_subsiding, vol_factor,
+)
+from .scoring import score_candidates
+
+
+def unified_calls(board: pd.DataFrame, picks: set, gate: dict) -> pd.DataFrame:
+    """Apply the supplied gate, score validated picks, then enforce position discipline."""
+    rows = board.set_index("代码")
+    return apply_discipline(rows, score_candidates(rows.index, picks), gate)
+
+
+def load_inputs(root: Path) -> tuple[pd.DataFrame | None, pd.DataFrame | None]:
+    """读 VIX 期限（data/macro/vol_family.csv）和 SPY 波动预测（data/forecast/spy_oos.csv）。"""
+    vf = fc = None
+    p = root / "data/macro/vol_family.csv"
+    if p.is_file():
+        vf = pd.read_csv(p, index_col=0, parse_dates=True).sort_index()
+    p = root / "data/forecast/spy_oos.csv"
+    if p.is_file():
+        fc = pd.read_csv(p, index_col=0, parse_dates=True).sort_index()
+    return vf, fc
+
+
+def headline(gate: dict, calls: pd.DataFrame, n_show: int = 12) -> str:
+    """共振榜第一行。"""
+    buy = calls[calls["统一结论"].str.startswith("✅")].sort_values("代码")
+    sell = calls[calls["统一结论"].str.match("🔴|🟠")]
+    names = lambda d: "、".join(d["代码"].head(n_show)) + (f" 等 {len(d)} 只" if len(d) > n_show else "") if len(d) else "没有"  # noqa: E731
+    return (f"**🧭 统一模型**（① 大盘闸门 → ② 只用已验证因子打分 → ③ 纪律；💭 观察）：闸门 **{gate['状态']}**，总仓位 ≤{gate['仓位上限']:.0%}"
+            f"（{'；'.join(gate['理由'])}）。✅ 买 {names(buy)}"
+            + (f"（每只约 {buy['统一仓位'].median():.1%}）" if len(buy) else "")
+            + f"；🟠🔴 减仓 / 离场 {names(sell)}。")
