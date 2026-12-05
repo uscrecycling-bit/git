@@ -197,3 +197,5 @@ STOCKS=
 第 68 次请求：#63 广度判断大盘阶段 + #39 共振重测 + P0
 EXAMPLES=43_breadth_market 39_resonance_test 37_p0_forecast
 STOCKS=
+
+EXAMPLES=39_resonance_test 43_breadth_market 32_long_horizon 35_buffett_fear 46_full_report_calibration

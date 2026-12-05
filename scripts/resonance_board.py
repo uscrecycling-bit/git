@@ -1,0 +1,424 @@
+"""共振榜（大道至简）：技术 7 个指标共振 + 资金 + 情绪，像 W3Data 热门股那样一张表扫完全部股票。
+
+（旧说明作废，现为技术 8 项：均线、RSI、MACD、趋势线、机构支撑阻力、成交量、相对强度、ADX）
+技术 7 项（旧）：
+  ① 收盘 vs 20 日线  ② 20 日线 vs 50 日线  ③ 收盘 vs 200 日线  ④ MACD 柱（正且放大 / 负且放大）
+  ⑤ RSI14（50–70 多，30–50 且下行 空）  ⑥ 量价（近 10 天上涨日均量 vs 下跌日均量）  ⑦ 突破（收盘创 20 日新高 / 新低）
+资金：近 5 天大单净买 ÷ 成交额（data/flow；没有数据就留空）
+情绪：恐惧贪婪 v3（≤25 后回升 = 恐慌消退 多；≥75 = 贪婪 空）
+共振：技术合计 ≥ +4 且 资金流入 且 情绪不贪婪 → 🟢；技术 ≤ −4 且 资金流出 → 🔴；其余按技术合计排序。
+数据全部来自仓库（data/kline、data/flow，均为 Alpaca），💭 观察、未回测，零票。不构成投资建议。
+"""
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from quant_lab import fear_greed as fg  # noqa: E402
+
+K, F = ROOT / "data/kline", ROOT / "data/flow"
+
+
+def inst_levels(d: pd.DataFrame, n: int = 60):
+    """机构成本线：60 日低点起 VWAP、60 日高点起 VWAP、60 日成交密集价（POC）。"""
+    x = d.tail(n)
+    tp = (x["High"] + x["Low"] + x["Close"]) / 3
+    vw = lambda since: float((tp.loc[since:] * x["Volume"].loc[since:]).sum() / x["Volume"].loc[since:].sum())  # noqa: E731
+    bins = np.linspace(x["Low"].min(), x["High"].max(), 31)
+    vol = pd.Series(x["Volume"].to_numpy(), index=pd.cut(tp, bins)).groupby(level=0, observed=False).sum()
+    poc = float(vol.idxmax().mid) if vol.sum() > 0 else np.nan
+    return {"低点成本": vw(x["Low"].idxmin()), "高点成本": vw(x["High"].idxmax()), "密集区": poc}
+
+
+def adx(d: pd.DataFrame, n: int = 14):
+    h, l, c = d["High"], d["Low"], d["Close"]
+    up, dn = h.diff(), -l.diff()
+    pdm = up.where((up > dn) & (up > 0), 0.0)
+    ndm = dn.where((dn > up) & (dn > 0), 0.0)
+    tr = pd.concat([h - l, (h - c.shift()).abs(), (l - c.shift()).abs()], axis=1).max(axis=1)
+    atr = tr.ewm(alpha=1 / n, adjust=False).mean()
+    pdi = 100 * pdm.ewm(alpha=1 / n, adjust=False).mean() / atr
+    ndi = 100 * ndm.ewm(alpha=1 / n, adjust=False).mean() / atr
+    dx = 100 * (pdi - ndi).abs() / (pdi + ndi).replace(0, np.nan)
+    return dx.ewm(alpha=1 / n, adjust=False).mean(), pdi, ndi
+
+
+def tech(d: pd.DataFrame, spy: pd.Series):
+    """技术 8 项（用户定）：均线、RSI、MACD、趋势线、机构支撑阻力、成交量、相对强度、ADX。各 +1 / 0 / −1。"""
+    c, v = d["Close"], d["Volume"]
+    last = float(c.iloc[-1])
+    m20, m50, m200 = (c.rolling(n).mean().iloc[-1] for n in (20, 50, 200))
+    ma = 1 if last > m20 > m50 and (np.isnan(m200) or last > m200) else -1 if last < m20 < m50 and (np.isnan(m200) or last < m200) else 0
+    dl = c.diff()
+    rsi = 100 - 100 / (1 + dl.clip(lower=0).ewm(alpha=1 / 14).mean() / (-dl.clip(upper=0)).ewm(alpha=1 / 14).mean())
+    r = float(rsi.iloc[-1])
+    rs_ = 1 if 50 <= r <= 75 else -1 if r < 45 else 0
+    e12, e26 = c.ewm(span=12, adjust=False).mean(), c.ewm(span=26, adjust=False).mean()
+    h = (e12 - e26) - (e12 - e26).ewm(span=9, adjust=False).mean()
+    macd = 1 if h.iloc[-1] > 0 and h.iloc[-1] >= h.iloc[-2] else -1 if h.iloc[-1] < 0 and h.iloc[-1] <= h.iloc[-2] else 0
+    y = c.tail(40).to_numpy()  # 40 日回归趋势线：方向 + 价格在线上 / 线下
+    k, b0 = np.polyfit(np.arange(len(y)), y, 1)
+    fit = k * (len(y) - 1) + b0
+    trend = 1 if k > 0 and last >= fit else -1 if k < 0 and last <= fit else 0
+    lv = inst_levels(d)
+    hi_cost, lo_cost, poc = lv["高点成本"], lv["低点成本"], lv["密集区"]
+    inst = 1 if last > max(hi_cost, poc) else -1 if last < min(lo_cost, poc) else 0
+    x = d.tail(10)
+    upv = x["Volume"][x["Close"].diff() > 0].mean()
+    dnv = x["Volume"][x["Close"].diff() <= 0].mean()
+    vol = 0 if not (np.isfinite(upv) and np.isfinite(dnv)) else 1 if upv > dnv * 1.1 else -1 if dnv > upv * 1.1 else 0
+    sp = spy.reindex(c.index).ffill()
+    rel20 = last / c.iloc[-21] - sp.iloc[-1] / sp.iloc[-21]
+    rel60 = last / c.iloc[-61] - sp.iloc[-1] / sp.iloc[-61] if len(c) > 61 else np.nan
+    rel = 1 if rel20 > 0 and (np.isnan(rel60) or rel60 > 0) else -1 if rel20 < 0 and (np.isnan(rel60) or rel60 < 0) else 0
+    a, pdi, ndi = adx(d)
+    adx_ = 1 if a.iloc[-1] >= 25 and pdi.iloc[-1] > ndi.iloc[-1] else -1 if a.iloc[-1] >= 25 and ndi.iloc[-1] > pdi.iloc[-1] else 0
+    items = {"均线": ma, "RSI": rs_, "MACD": macd, "趋势线": trend, "机构位": inst, "成交量": vol, "相对强度": rel, "ADX": adx_}
+    below = [p for p in (lo_cost, hi_cost, poc, m50, m200) if np.isfinite(p) and p < last]
+    above = [p for p in (lo_cost, hi_cost, poc, m50, m200) if np.isfinite(p) and p > last]
+    extra = {"上200": bool(np.isfinite(m200) and last > m200), "RSI值": r, "ADX值": float(a.iloc[-1]), "相对20": rel20, "相对60": rel60,
+             "支撑": max(below) if below else np.nan, "阻力": min(above) if above else np.nan}
+    return sum(items.values()), [n for n, v_ in items.items() if v_ > 0], extra
+
+
+SIF = ROOT / "data/short_interest/latest.csv"
+SHORT = pd.read_csv(SIF).set_index("代码")["回补天数"] if SIF.is_file() else pd.Series(dtype=float)
+
+
+GICS_ETF = {"Information Technology": "XLK", "Financials": "XLF", "Health Care": "XLV", "Consumer Discretionary": "XLY",
+            "Consumer Staples": "XLP", "Energy": "XLE", "Industrials": "XLI", "Utilities": "XLU", "Materials": "XLB",
+            "Real Estate": "XLRE", "Communication Services": "XLC"}
+EXTRA_SECTOR = {"TSM": "SMH", "ARM": "SMH", "NVDA": "SMH", "AMD": "SMH", "AVGO": "SMH", "MU": "SMH", "QCOM": "SMH", "INTC": "SMH",
+                "AMAT": "SMH", "LRCX": "SMH", "KLAC": "SMH", "MRVL": "SMH", "ON": "SMH", "TXN": "SMH", "SNDK": "SMH", "SMCI": "SMH",
+                "COIN": "XLF", "HOOD": "XLF", "SOFI": "XLF", "MSTR": "XLK", "SHOP": "XLK", "SNOW": "XLK", "NET": "XLK", "ZS": "XLK",
+                "DDOG": "XLK", "IONQ": "XLK", "RGTI": "XLK", "QBTS": "XLK", "QUBT": "XLK", "LAES": "XLK", "ARQQ": "XLK", "NBIS": "XLK",
+                "APP": "XLK", "RDDT": "XLC", "BABA": "XLY", "PDD": "XLY", "NIO": "XLY", "RIVN": "XLY", "OKLO": "XLU", "SMR": "XLU",
+                "NNE": "XLU", "CCJ": "XLE", "LEU": "XLE", "TLN": "XLU", "VST": "XLU", "CEG": "XLU", "NRG": "XLU", "GEV": "XLI",
+                "VRT": "XLI", "ETN": "XLI", "PWR": "XLI", "BWXT": "XLI", "UBER": "XLI"}
+
+
+def sector_map() -> dict:
+    p = ROOT / "data/sector_map.csv"
+    m = {}
+    if p.is_file():
+        m = pd.read_csv(p).set_index("代码")["行业ETF"].to_dict()
+    else:
+        try:
+            from quant_lab import pro_model as pm
+            u = pm.load_universe()
+            m = {r["yf"]: GICS_ETF.get(r["sector"], "SPY") for _, r in u.iterrows()}
+            pd.DataFrame({"代码": list(m), "行业ETF": list(m.values())}).to_csv(p, index=False)
+        except Exception:  # noqa: BLE001
+            m = {}
+    m.update(EXTRA_SECTOR)  # 半导体等用更细的 SMH
+    return m
+
+
+EARN = ROOT / "data/earnings_calendar.csv"
+EARNINGS = pd.read_csv(EARN).set_index("代码")["日期"].to_dict() if EARN.is_file() else {}
+
+
+def stage(d: pd.DataFrame) -> str:
+    """温斯坦四阶段（30 周均线）：1 筑底、2 上升（只在这里买）、3 做顶、4 下跌（不碰）。
+    规则（自己的话）：周收盘 vs 30 周线，30 周线近 5 周的斜率；均线走平（|斜率|<1.5%）时，
+    看之前 26 周是涨还是跌来区分筑底和做顶。"""
+    w = d["Close"].resample("W-FRI").last().dropna()
+    if len(w) < 36:
+        return ""
+    ma = w.rolling(30).mean()
+    slope = ma.iloc[-1] / ma.iloc[-6] - 1
+    above = w.iloc[-1] > ma.iloc[-1]
+    if abs(slope) < 0.015:
+        prior = w.iloc[-1] / w.iloc[-27] - 1 if len(w) > 27 else 0
+        if prior > 0.10:
+            return "③做顶"
+        if prior < -0.10:
+            return "①筑底"
+        return "③做顶" if above else "①筑底"
+    return "②上升" if slope > 0 and above else "④下跌" if slope < 0 and not above else ("③做顶" if slope > 0 else "①筑底")
+
+
+def book_signals(d: pd.DataFrame) -> list[str]:
+    """书本规则（自己的话，💭 未回测）：
+    墨菲 背离：近 20 日收盘创新高 / 新低，但 RSI14 没有同步创新高 / 新低。
+    威科夫 弹簧 / 上冲回落：盘中跌破（突破）60 日区间下沿（上沿），收盘又回到区间内，且放量。
+    角色互换 回抽：前 5–20 日收盘突破过 60 日高点，现在回到该价位 ±2% 并守住（阻力变支撑）；跌破同理。
+    欧奈尔 8% 止损：距 20 日内高点已跌超 8%（持有者应止损）。"""
+    out = []
+    c, h, l, v = d["Close"], d["High"], d["Low"], d["Volume"]
+    dl = c.diff()
+    rsi = 100 - 100 / (1 + dl.clip(lower=0).ewm(alpha=1 / 14).mean() / (-dl.clip(upper=0)).ewm(alpha=1 / 14).mean())
+    w_c, w_r = c.tail(40), rsi.tail(40)
+    if c.iloc[-1] >= w_c.iloc[-20:].max() and c.iloc[-1] > w_c.iloc[:-5].max() and rsi.iloc[-1] < w_r.iloc[:-5].max() - 2:
+        out.append("顶背离")
+    if c.iloc[-1] <= w_c.iloc[-20:].min() and c.iloc[-1] < w_c.iloc[:-5].min() and rsi.iloc[-1] > w_r.iloc[:-5].min() + 2:
+        out.append("底背离")
+    lo60, hi60 = l.iloc[-61:-1].min(), h.iloc[-61:-1].max()
+    vol_up = v.iloc[-1] >= 1.3 * v.tail(50).mean()
+    if l.iloc[-1] < lo60 and c.iloc[-1] > lo60 and vol_up:
+        out.append("弹簧")
+    if h.iloc[-1] > hi60 and c.iloc[-1] < hi60 and vol_up:
+        out.append("上冲回落")
+    prior_hi = h.iloc[-80:-20].max()
+    broke_up = (c.iloc[-20:-5] > prior_hi).any()
+    if broke_up and abs(c.iloc[-1] / prior_hi - 1) <= 0.02 and c.iloc[-1] >= prior_hi * 0.99:
+        out.append("回抽支撑")
+    prior_lo = l.iloc[-80:-20].min()
+    broke_dn = (c.iloc[-20:-5] < prior_lo).any()
+    if broke_dn and abs(c.iloc[-1] / prior_lo - 1) <= 0.02 and c.iloc[-1] <= prior_lo * 1.01:
+        out.append("反抽阻力")
+    if c.iloc[-1] <= h.tail(20).max() * 0.92:
+        out.append("跌超8%")
+    # Elder 三重滤网：周线趋势（13 周 EMA 方向）+ 日线回调（2 日力度指数 < 0）→ 顺势回调买点；反之为反弹卖点
+    w = c.resample("W-FRI").last().dropna()
+    if len(w) > 15:
+        e13 = w.ewm(span=13, adjust=False).mean()
+        force2 = (c.diff() * v).ewm(span=2, adjust=False).mean()
+        if e13.iloc[-1] > e13.iloc[-2] and force2.iloc[-1] < 0:
+            out.append("三重滤网买")
+        elif e13.iloc[-1] < e13.iloc[-2] and force2.iloc[-1] > 0:
+            out.append("三重滤网卖")
+    # 爱德华兹与迈吉 头肩顶 / 头肩底：近 80 日三个摆动高点（低点），中间最高（最低），两肩相差 ≤5%，
+    # 收盘跌破（突破）两肩之间的颈线才算成立
+    def swings(x, kind, wnd=4):
+        arr = x.to_numpy()
+        idx = []
+        for i in range(wnd, len(arr) - wnd):
+            seg = arr[i - wnd:i + wnd + 1]
+            if (kind == "hi" and arr[i] == seg.max()) or (kind == "lo" and arr[i] == seg.min()):
+                idx.append(i)
+        return idx
+    hh, ll = h.tail(80), l.tail(80)
+    for kind, src, opp in (("顶", hh, ll), ("底", ll, hh)):
+        pts = swings(src, "hi" if kind == "顶" else "lo")
+        if len(pts) >= 3:
+            a, b, e = pts[-3:]
+            ls_, hd, rs = src.iloc[a], src.iloc[b], src.iloc[e]
+            ok = (hd > max(ls_, rs) if kind == "顶" else hd < min(ls_, rs)) and abs(ls_ - rs) / ls_ <= 0.05
+            if ok:
+                neck = min(opp.iloc[a:b + 1].min(), opp.iloc[b:e + 1].min()) if kind == "顶" else \
+                    max(opp.iloc[a:b + 1].max(), opp.iloc[b:e + 1].max())
+                last = float(c.iloc[-1])
+                if kind == "顶" and last < neck:
+                    out.append("头肩顶跌破")
+                elif kind == "底" and last > neck:
+                    out.append("头肩底突破")
+    # 布林格《布林线》 挤压：20 日布林带宽处于近 120 日最低 10%（波动收缩），之后收盘突破上轨 / 下轨
+    mid = c.rolling(20).mean()
+    sd = c.rolling(20).std()
+    bw = (4 * sd / mid)
+    if len(bw.dropna()) > 120:
+        squeeze = bw.iloc[-6:-1].min() <= bw.tail(120).quantile(0.10)
+        if squeeze and c.iloc[-1] > (mid + 2 * sd).iloc[-1]:
+            out.append("布林挤压突破")
+        elif squeeze and c.iloc[-1] < (mid - 2 * sd).iloc[-1]:
+            out.append("布林挤压跌破")
+        elif bw.iloc[-1] <= bw.tail(120).quantile(0.10):
+            out.append("布林挤压中")
+    # 海龟（唐奇安通道）：收盘突破前 55 日最高 / 跌破前 55 日最低
+    if c.iloc[-1] > h.iloc[-56:-1].max():
+        out.append("海龟55日突破")
+    elif c.iloc[-1] < l.iloc[-56:-1].min():
+        out.append("海龟55日跌破")
+    # 达瓦斯箱体：近 20 日高低区间 ≤ 12%（箱体），收盘突破箱顶且放量
+    box_hi, box_lo = h.iloc[-21:-1].max(), l.iloc[-21:-1].min()
+    if (box_hi - box_lo) / box_lo <= 0.12 and c.iloc[-1] > box_hi and v.iloc[-1] >= 1.2 * v.iloc[-51:-1].mean():
+        out.append("达瓦斯箱体突破")
+    # 欧奈尔 放量突破：收盘创 50 日新高，且成交量 ≥ 50 日均量 1.4 倍
+    if c.iloc[-1] > h.iloc[-51:-1].max() and v.iloc[-1] >= 1.4 * v.iloc[-51:-1].mean():
+        out.append("放量突破")
+    # Shannon 多周期一致：周线 10 周线向上且价格在上方 + 日线在 20 日线和 60 日 VWAP（从 60 日低点起）上方
+    if len(w) > 12:
+        w10 = w.rolling(10).mean()
+        x = d.tail(60)
+        tp = (x["High"] + x["Low"] + x["Close"]) / 3
+        since = x["Low"].idxmin()
+        avwap = float((tp.loc[since:] * x["Volume"].loc[since:]).sum() / x["Volume"].loc[since:].sum())
+        m20 = c.rolling(20).mean().iloc[-1]
+        if w.iloc[-1] > w10.iloc[-1] > w10.iloc[-2] and c.iloc[-1] > m20 and c.iloc[-1] > avwap:
+            out.append("多周期一致多")
+        elif w.iloc[-1] < w10.iloc[-1] < w10.iloc[-2] and c.iloc[-1] < m20 and c.iloc[-1] < avwap:
+            out.append("多周期一致空")
+    # 米勒维尼 趋势模板（7 条价格条件；第 8 条相对强度由强势股筛选负责）：
+    # 价 > 50 > 150 > 200 日线；200 日线比 1 个月前高；比 52 周低点高 ≥30%；离 52 周高点 ≤25%
+    if len(c) >= 252:
+        m50, m150, m200 = (c.rolling(n).mean() for n in (50, 150, 200))
+        lo52, hi52 = l.tail(252).min(), h.tail(252).max()
+        if (c.iloc[-1] > m50.iloc[-1] > m150.iloc[-1] > m200.iloc[-1] and m200.iloc[-1] > m200.iloc[-22]
+                and c.iloc[-1] >= 1.3 * lo52 and c.iloc[-1] >= 0.75 * hi52):
+            out.append("趋势模板")
+    return out
+
+
+def money(t: str):
+    p = F / f"{t}.csv"
+    if not p.is_file():
+        return None
+    f = pd.read_csv(p).tail(5)
+    if len(f) < 5 or f["成交额"].sum() <= 0:
+        return None
+    return float(f["大单净买"].sum() / f["成交额"].sum())
+
+
+LATEST = ROOT / "data/fear_greed/latest.csv"
+FG = pd.read_csv(LATEST).set_index("代码") if LATEST.is_file() else pd.DataFrame()
+
+
+def mood(d, spy, t=None):
+    if t in FG.index and "分数" in FG.columns:  # 每日报告已算好的 v3 分数优先（3 年历史）
+        now, ago = float(FG.at[t, "分数"]), float(FG.at[t, "5日前"]) if "5日前" in FG.columns else np.nan
+        if np.isfinite(ago) and ago <= 25 and now >= ago + 5:
+            return now, 1, "恐慌消退"
+        if now >= 75:
+            return now, -1, "贪婪"
+        return now, 0, "恐慌" if now <= 25 else "中性"
+    try:
+        s = fg.score(fg.components(d, benchmark=spy)).dropna()
+    except Exception:  # noqa: BLE001
+        return None, 0, ""
+    if s.empty:
+        return None, 0, ""
+    now, low = float(s.iloc[-1]), float(s.tail(10).min())
+    if low <= 25 and now >= low + 5:
+        return now, 1, "恐慌消退"
+    if now >= 75:
+        return now, -1, "贪婪"
+    return now, 0, "恐慌" if now <= 25 else "中性"
+
+
+def load(p):
+    d = pd.read_csv(p, index_col=0, parse_dates=True)
+    return d if len(d) >= 60 else None
+
+
+def main():
+    spy = load(K / "SPY.csv")["Close"]
+    smap = sector_map()
+    today = pd.Timestamp(pd.read_csv(K / "SPY.csv", index_col=0).index[-1])
+    rows = []
+    for p in sorted(K.glob("*.csv")):
+        t = p.stem
+        d = load(p)
+        if d is None:
+            continue
+        ts, good, ex = tech(d, spy)
+        stg = stage(d)
+        book = book_signals(d)
+        mf = money(t)
+        sc, sd, sl = mood(d, spy, t)
+        ms = 0 if mf is None else (1 if mf > 0.005 else -1 if mf < -0.005 else 0)
+        etf = smap.get(t, "SPY")
+        ep = K / f"{etf}.csv"
+        rel_sec = np.nan
+        if ep.is_file() and etf != t:
+            e = pd.read_csv(ep, index_col=0, parse_dates=True)["Close"].reindex(d.index).ffill()
+            if len(e.dropna()) > 21:
+                rel_sec = float(d["Close"].iloc[-1] / d["Close"].iloc[-21] - e.iloc[-1] / e.iloc[-21])
+        ed = EARNINGS.get(t)
+        earn = bool(ed) and 0 <= (pd.Timestamp(ed) - today).days <= 5
+        drop20 = float(d["Close"].iloc[-1] / d["Close"].iloc[-21] - 1)
+        drop5 = float(d["Close"].iloc[-1] / d["Close"].iloc[-6] - 1)
+        # 恐慌吸筹（用户 2026-12-05：大跌 + 极度恐慌 + 主力资金买入）：20 日跌 ≥15% 或 5 日跌 ≥10%，
+        # 恐惧贪婪 ≤25，近 5 天大单净买 / 成交额 > +0.5%。💭 观察，进成绩单检验
+        panic_buy = (drop20 <= -0.15 or drop5 <= -0.10) and sc is not None and sc <= 25 and mf is not None and mf > 0.005
+        tag = "🟢 共振多" if ts >= 4 and ms > 0 and sd >= 0 else "🔴 共振空" if ts <= -4 and ms < 0 else \
+            "🟡 技术多" if ts >= 4 else "🟠 技术空" if ts <= -4 else ""  # 8 项里净多 ≥4（约 6 多 2 空）
+        rows.append({"代码": t, "收盘": float(d["Close"].iloc[-1]), "5日": float(d["Close"].iloc[-1] / d["Close"].iloc[-6] - 1),
+                     "技术": ts, "多头指标": "、".join(good), "资金": mf, "情绪": sc, "情绪档": sl, "共振": tag,
+                     "回补天数": float(SHORT.get(t, np.nan)), "阶段": stg, "书本": "、".join(book + (["🔥恐慌吸筹"] if panic_buy else [])), "行业": etf, "相对行业20": rel_sec,
+                     "财报": f"⚠️{str(ed)[5:]}" if earn else "", "排序": ts + 2 * ms + 2 * sd, **ex})
+    r = pd.DataFrame(rows).sort_values(["排序", "技术"], ascending=False)
+    day = pd.read_csv(K / "SPY.csv", index_col=0).index[-1]
+    m200 = spy.rolling(200).mean().iloc[-1]
+    breadth = r["上200"].mean()
+    L = [f"# 共振榜 · {day} 收盘（{len(r)} 只）", "",
+         f"**大盘广度**：SPY {spy.iloc[-1]:.2f}，200 日线 {m200:.2f}（{'上方' if spy.iloc[-1] > m200 else '**下方，仓位减半**'}）；"
+         f"名单里站上 200 日线 {breadth:.0%}。", "",
+         "技术 = 8 个指标共振（均线/RSI/MACD/趋势线/机构位/成交量/相对强度/ADX，−8 到 +8）；资金 = 近 5 天大单净买 ÷ 成交额；情绪 = 恐惧贪婪 v3。"
+         "🟢 技术 ≥+4 且资金流入且不贪婪；🔴 技术 ≤−4 且资金流出。💭 观察、未回测。", ""]
+    head = ["| 代码 | 阶段 | 收盘 | 5日 | 技术 | 资金 | 情绪 | 空头回补天数 | 支撑 / 阻力 | 书本信号 | 共振 |", "|---|---|---:|---:|---:|---:|---|---:|---|---|---|"]
+
+    def line(x):
+        mf = "—" if pd.isna(x["资金"]) else f"{x['资金']:+.1%}"
+        sc = "—" if pd.isna(x["情绪"]) else f"{x['情绪']:.0f} {x['情绪档']}"
+        sr = f"{x['支撑']:.2f} / {x['阻力']:.2f}".replace("nan", "—")
+        dc = "—" if pd.isna(x["回补天数"]) else f"{x['回补天数']:.1f}"
+        nm = f"{x['代码']}{x['财报']}" + (f"（{x['行业']} {x['相对行业20']:+.0%}）" if pd.notna(x["相对行业20"]) else "")
+        return f"| {nm} | {x['阶段']} | {x['收盘']:.2f} | {x['5日']:+.1%} | {int(x['技术']):+d} | {mf} | {sc} | {dc} | {sr} | {x['书本'] or ''} | {x['共振']} |"
+    top, bot = r.head(20), r.tail(15).iloc[::-1]
+    fx = ROOT / "focus.txt"
+    focus = [ln.strip() for ln in fx.read_text(encoding="utf-8").splitlines() if ln.strip() and not ln.startswith("#")] if fx.is_file() else []
+    fr = r.set_index("代码").reindex([f for f in focus if f in set(r["代码"])]).reset_index()
+    if len(fr):
+        L += ["**⭐ 重点关注**（SPX 用 SPY 代表）", ""] + head + [line(x) for _, x in fr.iterrows()] + [""]
+    strong = r[(r["相对20"] > 0) & (r["相对60"] > 0) & (r["技术"] >= 4) & (r["ADX值"] >= 20) & ~(r["相对行业20"] < 0)
+               & (r["阶段"] == "②上升")].sort_values("相对60", ascending=False).head(15)
+    st_count = r["阶段"].value_counts()
+    L += [f"**温斯坦阶段分布**：" + "，".join(f"{k} {st_count.get(k, 0)} 只" for k in ("①筑底", "②上升", "③做顶", "④下跌")), ""]
+    L += ["**💪 强势股**（第②阶段上升、20 日和 60 日都跑赢 SPY、不输所属行业、技术 ≥+4、ADX ≥20，按 60 日相对强度排序）", ""] + head + [line(x) for _, x in strong.iterrows()] + [""]
+    L += ["**偏多前 20**", ""] + head + [line(x) for _, x in top.iterrows()]
+    L += ["", "**偏空前 15**", ""] + head + [line(x) for _, x in bot.iterrows()]
+    pbk = r[r["书本"].str.contains("恐慌吸筹", na=False)]
+    L += ["", "**🔥 恐慌吸筹**（大跌：20 日 ≤−15% 或 5 日 ≤−10%；极度恐慌：恐惧贪婪 ≤25；主力买入：近 5 天大单净买 > 成交额 0.5%）", ""]
+    L += head + ([line(x) for _, x in pbk.iterrows()] or ["| 今天没有 | | | | | | | | | | |"])
+    bk = r[r["书本"].str.contains("弹簧|回抽支撑|底背离|上冲回落|反抽阻力|顶背离|三重滤网|放量突破|头肩|布林挤压突破|布林挤压跌破|海龟|达瓦斯", na=False)]
+    L += ["", "**📘 书本信号**（墨菲背离、威科夫弹簧 / 上冲回落、支撑阻力互换、Elder 三重滤网、欧奈尔放量突破、Shannon 多周期一致、米勒维尼趋势模板；💭 未回测）", ""] + head + [line(x) for _, x in bk.iterrows()]
+    L += ["", "不构成投资建议。"]
+    out = "\n".join(L)
+    (ROOT / "shared/共振榜.md").write_text(out + "\n", encoding="utf-8")
+    r.drop(columns=["排序"]).to_csv(ROOT / "data/resonance_board.csv", index=False)
+    # 进成绩单：🟢/🔴 共振与💪强势股按统一信号格式记录（观察，0 票），模型成绩单自动按真实走势打分
+    try:
+        from quant_lab import signals as sg
+        sig = [{"代码": x["代码"], "方向": "多" if x["共振"].startswith("🟢") else "空", "强度": 60,
+                "止损": round(float(x["支撑"] if x["共振"].startswith("🟢") else x["阻力"]), 2) if pd.notna(x["支撑"] if x["共振"].startswith("🟢") else x["阻力"]) else None,
+                "状态": "观察"} for _, x in r[r["共振"].str.match("🟢|🔴")].iterrows() if not x["财报"]]
+        if sig:
+            sg.write("共振榜", sig, day)
+        pb = [{"代码": x["代码"], "方向": "多", "强度": 55, "止损": round(float(x["收盘"]) * 0.92, 2), "状态": "观察"}
+              for _, x in r[r["书本"].str.contains("恐慌吸筹", na=False)].iterrows() if not x["财报"]]
+        if pb:
+            sg.write("恐慌吸筹", pb, day)
+        st = [{"代码": x["代码"], "方向": "多", "强度": 55, "止损": round(float(x["支撑"]), 2) if pd.notna(x["支撑"]) else None,
+               "状态": "观察"} for _, x in strong.iterrows() if not x["财报"]]
+        if st:
+            sg.write("强势股", st, day)
+    except Exception as e:  # noqa: BLE001
+        print(f"写信号失败：{e}")
+    print(out)
+    return r, day, spy.iloc[-1] > m200
+
+
+def push(r, day, above):
+    import os
+
+    import requests
+    url = os.getenv("DISCORD_WEBHOOK_URL", "").strip()
+    if not url:
+        return
+    st = r[(r["相对20"] > 0) & (r["相对60"] > 0) & (r["技术"] >= 4) & (r["ADX值"] >= 20) & (r["阶段"] == "②上升")].sort_values("相对60", ascending=False).head(8)
+    g = r[r["共振"].str.startswith("🟢")].head(10)
+    b = r[r["共振"].str.startswith("🔴")].head(8)
+    fmt = lambda x: f"{x['代码']} {x['收盘']:.2f} 技术{int(x['技术']):+d} 资金{'—' if pd.isna(x['资金']) else format(x['资金'], '+.1%')} {x['情绪档']}"  # noqa: E731
+    fx = ROOT / "focus.txt"
+    focus = [ln.strip() for ln in fx.read_text(encoding="utf-8").splitlines() if ln.strip() and not ln.startswith("#")] if fx.is_file() else []
+    fl = [f"{x['代码']} {x['阶段']} 技术{int(x['技术']):+d} 资金{'—' if pd.isna(x['资金']) else format(x['资金'], '+.1%')} {x['情绪档']}"
+          for _, x in r[r["代码"].isin(focus)].iterrows()]
+    msg = [f"🎯 **共振榜 · {day}**（技术 7 指标 + 资金 + 情绪；大盘 {'200 日线上方' if above else '200 日线下方，仓位减半'}）",
+           "**⭐ 重点**：" + ("；".join(fl) or "—"),
+           "**💪 强势股**：" + ("、".join(st["代码"]) or "无"),
+           "**🔥 恐慌吸筹**：" + ("、".join(r[r["书本"].str.contains("恐慌吸筹", na=False)]["代码"]) or "无"),
+           "**🟢 共振多**：" + ("；".join(fmt(x) for _, x in g.iterrows()) or "无"),
+           "**🔴 共振空**：" + ("；".join(fmt(x) for _, x in b.iterrows()) or "无"), "💭 观察、未回测。不构成投资建议。"]
+    requests.post(url, json={"content": "\n".join(msg)[:1990], "username": "量化信号"}, timeout=30)
+
+
+if __name__ == "__main__":
+    res = main()
+    if "--push" in sys.argv:
+        push(*res)
