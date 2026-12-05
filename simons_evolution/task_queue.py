@@ -38,3 +38,27 @@ def queue_alert(
         token or os.getenv("GITHUB_TOKEN", ""),
     )
     return client.enqueue(task, registry, capabilities)
+
+
+def queue_error_tasks(
+    analysis: dict,
+    *,
+    repository: str | None = None,
+    token: str | None = None,
+    root: str | Path = PROJECT_ROOT,
+    issue_queue=None,
+    agent_loader: Callable | None = None,
+) -> list[dict]:
+    """Publish stable SEE error hypotheses/data gaps through AOE; never call an Agent."""
+    from .error_learning import build_error_tasks
+
+    tasks = build_error_tasks(analysis)
+    if not tasks:
+        return []
+    loader = agent_loader or load_agents
+    registry, capabilities = loader(root)
+    client = issue_queue or GitHubIssues(
+        repository or os.getenv("GITHUB_REPOSITORY", ""),
+        token or os.getenv("GITHUB_TOKEN", ""),
+    )
+    return [client.enqueue(task, registry, capabilities) for task in tasks]
