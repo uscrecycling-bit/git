@@ -134,8 +134,9 @@ def main(tickers: list[str]):
     for item in missing:
         print(item, flush=True)
     print(f"新增 {done} 个股票交易日，预算内未运行 {left} 个，失败或无数据项 {len(missing)} 个。")
-    # 接力回补：预算用完、留到下一轮是正常的；有进展就算成功（绿色），只有一天都没补上才报错。
-    if done == 0 and (left or missing):
+    # 指定日期区间时（手动补某几天）：有缺失就报错。定时接力回补：预算用完、个别日期缺数据是正常的，有进展就算成功（绿色）。
+    explicit = bool(os.getenv("FLOW_START") or os.getenv("FLOW_END"))
+    if (explicit and (left or missing)) or (done == 0 and (left or missing)):
         raise SystemExit(1)
 
 
