@@ -64,3 +64,15 @@ def test_t7_control_matches_the_same_stock_and_registered_pair_across_dates():
     out = dict(report["matched_comparisons"](d, "T7/VWAP"))
     assert np.isclose(out["触碰−同股同月随机超额"].loc["2023-01-10"], .03)
     assert out["触碰−同股同月随机守住率"].loc["2023-01-10"] == 1
+
+
+def test_triangle_parser_matches_actual_top_and_bottom_wording():
+    d = prices(94)
+
+    def labels(frame, scoring_only):
+        return [("上升三角形", "低点 99.00 → 100.00 → 101.00，顶边 ≈ 105.20，已向上突破，量度目标 ≈ 111.40"),
+                ("下降三角形", "高点 122.00 → 115.00 → 109.00，底边 ≈ 105.20，已向下跌破，量度目标 ≈ 88.40")]
+
+    out = list(ta.pattern_events(d, labels))
+    assert len(out) == 2 and all(e.test == "T10" for e in out)
+    assert [(e.side, e.level, e.target) for e in out] == [(1, 105.2, 111.4), (-1, 105.2, 88.4)]
