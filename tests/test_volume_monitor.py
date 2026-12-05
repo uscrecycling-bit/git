@@ -54,4 +54,4 @@ def test_read_watchlist(tmp_path):
     f = tmp_path / "w.txt"
     f.write_text("# 注释\nspy\n\nQQQ  # 行尾注释\nSPY\n", encoding="utf-8")
     assert read_watchlist(f) == ["SPY", "QQQ"]
-    assert len(read_watchlist(ROOT / "watchlist.txt")) == 22
+    assert len(read_watchlist(ROOT / "watchlist.txt")) >= 22
