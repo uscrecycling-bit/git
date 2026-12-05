@@ -94,6 +94,14 @@ def context(df: pd.DataFrame) -> pd.DataFrame:
     x["近支撑"] = (l <= lo60 * 1.03) | ((l - ma50).abs() / ma50 < 0.03)
     x["近阻力"] = (h >= hi60 * 0.97) | ((h - ma50).abs() / ma50 < 0.03)
     x["放量"] = df["Volume"] >= df["Volume"].rolling(20).mean()
+    x["明显放量"] = df["Volume"] >= 1.5 * df["Volume"].rolling(20).mean()
+    ma200 = c.rolling(200).mean()
+    d = c.diff()
+    rsi = 100 - 100 / (1 + d.clip(lower=0).ewm(alpha=1 / 14).mean() / (-d.clip(upper=0)).ewm(alpha=1 / 14).mean())
+    ret20 = c / c.shift(20) - 1
+    # 趋势：看涨形态要顺大趋势（200 日线上）或超跌之后（RSI<30 或 20 日跌 >10%）；看跌反之
+    x["趋势利多"] = (c > ma200) | (rsi < 30) | (ret20 < -0.10)
+    x["趋势利空"] = (c < ma200) | (rsi > 70) | (ret20 > 0.10)
     return x
 
 
@@ -156,6 +164,11 @@ def evaluate(df: pd.DataFrame, sym: str) -> list[dict]:
         for i in np.flatnonzero(ok.to_numpy()):
             if i + 1 < n and theory * (c[i + 1] - c[i]) > 0:
                 rows.append({"形态": name, "代码": sym, "版本": "C 尼森语境", "方向": theory, "收益": ret(i + 1, theory), "基准": base})
+        trend = x["趋势利多"] if theory > 0 else x["趋势利空"]
+        ok4 = hit & place & trend & x["明显放量"]
+        for i in np.flatnonzero(ok4.to_numpy()):
+            if i + 1 < n and theory * (c[i + 1] - c[i]) > 0:
+                rows.append({"形态": name, "代码": sym, "版本": "D 四条件", "方向": theory, "收益": ret(i + 1, theory), "基准": base})
     return rows
 
 
@@ -178,6 +191,10 @@ def main():
         cx = context(df).iloc[-1]
         for name in last[last].index:
             where = "在支撑" if cx["近支撑"] else "在阻力" if cx["近阻力"] else "半空中"
+            bull = name in BULL
+            met = sum([bool(cx["近支撑"] if bull else cx["近阻力"]), bool(cx["趋势利多"] if bull else cx["趋势利空"]),
+                       bool(cx["明显放量"])])
+            where += f"（四条件已满足 {met}/3，等次日确认）"
             today.append((sym, name, df.index[-1].date(), df["Close"].iloc[-1], where, "放量" if cx["放量"] else "缩量"))
     r = pd.DataFrame(rows).dropna(subset=["收益"])
     r["超额"] = r["收益"] - r["方向"] * r["基准"]
@@ -190,21 +207,22 @@ def main():
              f"样本：关注池 {len(WATCH)} 只，2016 年至今日 K（Alpaca，复权）。收盘确认 → 次日开盘入场 → 持有 10 个交易日，扣 0.10% 单边成本。",
              "**超额** = 按形态方向做的收益，减去同一只股票任意 10 天的平均（看跌形态按做空算）。只作观察，零票；没分发现/验证期，不构成投资建议。", "",
              "三种用法：**A 原始**（形态一出现就做）；**B 布氏确认**（布尔科夫斯基：等 5 天内收盘突破形态高点或跌破低点，按突破方向做）；",
-             "**C 尼森语境**（尼森：看涨形态要在支撑、看跌形态要在阻力，当天放量，次日收盘朝形态方向确认）。", "",
+             "**C 尼森语境**（尼森：看涨形态要在支撑、看跌形态要在阻力，当天放量，次日收盘朝形态方向确认）；",
+             "**D 四条件**（① 位置：支撑/阻力 ② 趋势：顺 200 日线或超跌/超涨之后 ③ 明显放量 ≥1.5 倍 20 日均量 ④ 次日确认）。", "",
              "## 今天出现的形态", "", "| 代码 | 形态 | 收盘 | 位置 | 量 |", "|---|---|---|---|---|"]
     lines += [f"| {s_} | {n_} | {c_:.2f} | {w_} | {v_} |" for s_, n_, d_, c_, w_, v_ in today if d_ == day] or ["| — | 无 | — | — | — |"]
     lines += ["", "## 各形态三种用法对比（10 日）", "",
-              "| 形态 | 理论 | 布氏实测 | 按理论方向突破率 | A 超额% (次数) | B 超额% (次数) | C 超额% (次数) | C 胜率 |",
-              "|---|---|---|---|---|---|---|---|"]
+              "| 形态 | 理论 | 布氏实测 | 按理论方向突破率 | A 超额% (次数) | B 超额% (次数) | C 超额% (次数) | D 超额% (次数) | D 胜率 |",
+              "|---|---|---|---|---|---|---|---|---|"]
     names = r.groupby("形态").size().sort_values(ascending=False).index
     for nm in names:
         def cell(v):
             q = g[(g["形态"] == nm) & (g["版本"] == v)]
             return (f"{q['超额'].iloc[0] * 100:+.2f} ({q['次数'].iloc[0]})", q["胜率"].iloc[0]) if len(q) else ("— (0)", np.nan)
-        (a_, _), (b_, _), (c_, cw) = cell("A 原始"), cell("B 布氏确认"), cell("C 尼森语境")
+        (a_, _), (b_, _), (c_, _), (d_, cw) = cell("A 原始"), cell("B 布氏确认"), cell("C 尼森语境"), cell("D 四条件")
         th = "涨" if nm in BULL else "跌"
         bk = {1: "涨", -1: "跌"}.get(BULKOWSKI.get(nm), th)
-        lines.append(f"| {nm} | {th} | {bk} | {rev.get(nm, np.nan) * 100:.0f}% | {a_} | {b_} | {c_} | "
+        lines.append(f"| {nm} | {th} | {bk} | {rev.get(nm, np.nan) * 100:.0f}% | {a_} | {b_} | {c_} | {d_} | "
                      f"{'' if np.isnan(cw) else f'{cw * 100:.0f}%'} |")
     tot = g.groupby("版本").apply(lambda q: pd.Series({"次数": q["次数"].sum(),
                                                       "超额": np.average(q["超额"], weights=q["次数"])}))

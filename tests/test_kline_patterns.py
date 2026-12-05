@@ -18,6 +18,7 @@ def _df(seed=0, n=400):
 
 def test_no_lookahead():
     a = _df()
+    a = a.astype(float)
     b = a.copy()
     b.iloc[300:] *= 1.5  # 改动未来
     pa, pb = k.patterns(a).iloc[:300], k.patterns(b).iloc[:300]
