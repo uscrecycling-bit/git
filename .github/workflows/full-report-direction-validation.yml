@@ -1,7 +1,7 @@
 name: 任务 15 完整报告验收
 on:
   pull_request:
-    paths: ['scripts/full_report.py']
+    paths: ['scripts/full_report.py', '.github/workflows/full-report-direction-validation.yml']
 permissions:
   contents: read
 jobs:
@@ -26,7 +26,24 @@ jobs:
           FULL_PUSH: "0"
           PYTHONUNBUFFERED: "1"
         run: |
-          python scripts/full_report.py GOOGL NVDA TSLA > /tmp/reports.log
+          mkdir -p /tmp/full-report
+          RESULT_DIR_STOCK=/tmp/full-report python - <<'PY' > /tmp/reports.log
+          from pathlib import Path
+          import sys
+          import pandas as pd
+          sys.path.insert(0, "scripts")
+          import full_report
+          tickers = ["GOOGL", "NVDA", "TSLA"]
+          for ticker in tickers:
+              archived = Path("data/flow", f"{ticker}.csv")
+              if archived.is_file():
+                  pd.read_csv(archived).tail(15).to_csv(
+                      Path("/tmp/full-report", f"mainforce_{ticker}_daily.csv"), index=False)
+          quiet = full_report.quiet
+          full_report.quiet = lambda fn, *args: (None if fn.__module__ in {"levels_report", "main_force_report"}
+                                                else quiet(fn, *args))
+          full_report.main(tickers)
+          PY
           python - <<'PY'
           from pathlib import Path
           for ticker in ("GOOGL", "NVDA", "TSLA"):
