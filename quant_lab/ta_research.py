@@ -1,6 +1,7 @@
 """Causal signal events and execution for the preregistered technical study."""
 from __future__ import annotations
 
+from collections import deque
 from dataclasses import dataclass
 import re
 
@@ -11,7 +12,6 @@ from quant_lab import fear_greed, full_report_calibration as cal
 
 SPLIT = pd.Timestamp("2021-01-01")
 COST = .001
-SEED = 20261205
 HORIZONS = (5, 10, 20, 60)
 ARM = {"双底": 1, "双顶": -1, "上升三角形": 1, "下降三角形": -1}
 PATTERN = re.compile(r"(?:颈线|底边|顶边) (?:≈ )?([\d.]+)，(已突破颈线|已跌破颈线|已向上突破|已向下跌破).*量度目标 ≈ ([\d.]+)")
@@ -149,6 +149,42 @@ def gap_events(prices):
             yield Event("T8", i, "向上" if side > 0 else "向下", side, previous.iloc[i])
 
 
+
+def prospective_support_pairs(index, hits, controls, source):
+    """Queue touches as they occur and take the first eligible later control."""
+    previous_month = None
+    pending = {1: deque(), 2: deque()}
+    for j, month in enumerate(index.to_period("M")):
+        if month != previous_month:
+            pending = {1: deque(), 2: deque()}
+            previous_month = month
+        pool = source[j]
+        if pool not in pending:
+            continue
+        queue = pending[pool]
+        if hits[j]:
+            queue.append(j)
+        if controls[j] and queue and j - queue[0] >= max(windows("T7")):
+            yield queue.popleft(), j
+
+
+def support_events(prices, universe=None, levels=None):
+    source = universe.to_numpy() if universe is not None else np.ones(len(prices), dtype=int)
+    stats = {}
+    for kind, level in (historical_support(prices) if levels is None else levels).items():
+        hits, _ = support_signals(prices, level)
+        enters_band = prices["Low"].le(level * 1.01) & prices["High"].ge(level * .99)
+        has_bar = prices[["High", "Low", "Close"]].notna().all(axis=1)
+        controls = level.notna() & has_bar & ~enters_band & prices["Close"].ge(level * .99)
+        pairs = list(prospective_support_pairs(prices.index, hits.to_numpy(), controls.to_numpy(), source))
+        for pool, label in ((1, "PIT"), (2, "fixed_watch")):
+            stats[f"T7/{kind} {label} 触碰"] = int((hits & (source == pool)).sum())
+            stats[f"T7/{kind} {label} 配对"] = sum(source[i] == pool for i, _ in pairs)
+        for i, j in pairs:
+            yield Event("T7/" + kind, i, "触碰", level=level.iloc[i], match=i)
+            yield Event("T7/" + kind, j, "后续对照", level=level.iloc[j], match=i)
+    yield stats
+
 def generate(prices, spy, flow, options, patterns, universe=None):
     index = prices.index
     fund = fund_confirmation(flow, index)
@@ -184,22 +220,10 @@ def generate(prices, spy, flow, options, patterns, universe=None):
                     bits = f"{int(flag>0)}{int(volume>=1.5)}{int(mood==1)}{int(hedge)}"
                     yield Event("E7", i, bits, level=level)
 
-    rng = np.random.default_rng(SEED)
-    source = universe.to_numpy() if universe is not None else np.ones(len(index))
-    for kind, level in historical_support(prices).items():
-        bounce, broke = support_signals(prices, level)
-        control = level.notna() & ~bounce & prices["Close"].ge(level * .99)
-        matches = pd.Series(False, index=index)
-        for i in np.flatnonzero(bounce & (source != 0)):
-            month = index[i].to_period("M")
-            allowed = np.flatnonzero(control & ~matches & (index.to_period("M") == month) & (source == source[i]))
-            # Match within month and fold using already defined dates and events, without realized labels.
-            allowed = allowed[(index[allowed] < SPLIT) == (index[i] < SPLIT)]
-            if len(allowed):
-                j = int(rng.choice(allowed))
-                matches.iloc[j] = True
-                yield Event("T7/"+kind, i, "触碰", level=level.iloc[i], match=i)
-                yield Event("T7/"+kind, j, "随机", level=level.iloc[j], match=i)
+    levels = historical_support(prices)
+    yield from support_events(prices, universe, levels)
+    for kind, level in levels.items():
+        _, broke = support_signals(prices, level)
         for i in np.flatnonzero(broke):
             counts["E5 原技术破位"] += 1
             group = confirmation_group(fund.iloc[i], ratio.iloc[i], -1)
