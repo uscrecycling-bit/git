@@ -3,7 +3,12 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 from pathlib import Path
+
+# A script run by path normally puts ``scripts/`` rather than the repository
+# root on sys.path. Keep the CLI usable without requiring package installation.
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from ssd.data_access import catalog_dict
 from ssd.quality import audit

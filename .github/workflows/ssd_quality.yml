@@ -29,7 +29,7 @@ jobs:
           python-version: "3.12"
       - run: pip install pandas pytest
       - name: Test shared read-only interface
-        run: pytest -q tests/test_ssd.py
+        run: PYTHONPATH=. pytest -q tests/test_ssd.py
       - name: Audit current SSD snapshot
         run: python scripts/ssd.py audit --output data/ssd/quality_report.json
       - uses: actions/upload-artifact@v4
