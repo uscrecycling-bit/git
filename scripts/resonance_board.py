@@ -174,6 +174,30 @@ def book_signals(d: pd.DataFrame) -> list[str]:
         out.append("反抽阻力")
     if c.iloc[-1] <= h.tail(20).max() * 0.92:
         out.append("跌超8%")
+    # Elder 三重滤网：周线趋势（13 周 EMA 方向）+ 日线回调（2 日力度指数 < 0）→ 顺势回调买点；反之为反弹卖点
+    w = c.resample("W-FRI").last().dropna()
+    if len(w) > 15:
+        e13 = w.ewm(span=13, adjust=False).mean()
+        force2 = (c.diff() * v).ewm(span=2, adjust=False).mean()
+        if e13.iloc[-1] > e13.iloc[-2] and force2.iloc[-1] < 0:
+            out.append("三重滤网买")
+        elif e13.iloc[-1] < e13.iloc[-2] and force2.iloc[-1] > 0:
+            out.append("三重滤网卖")
+    # 欧奈尔 放量突破：收盘创 50 日新高，且成交量 ≥ 50 日均量 1.4 倍
+    if c.iloc[-1] > h.iloc[-51:-1].max() and v.iloc[-1] >= 1.4 * v.iloc[-51:-1].mean():
+        out.append("放量突破")
+    # Shannon 多周期一致：周线 10 周线向上且价格在上方 + 日线在 20 日线和 60 日 VWAP（从 60 日低点起）上方
+    if len(w) > 12:
+        w10 = w.rolling(10).mean()
+        x = d.tail(60)
+        tp = (x["High"] + x["Low"] + x["Close"]) / 3
+        since = x["Low"].idxmin()
+        avwap = float((tp.loc[since:] * x["Volume"].loc[since:]).sum() / x["Volume"].loc[since:].sum())
+        m20 = c.rolling(20).mean().iloc[-1]
+        if w.iloc[-1] > w10.iloc[-1] > w10.iloc[-2] and c.iloc[-1] > m20 and c.iloc[-1] > avwap:
+            out.append("多周期一致多")
+        elif w.iloc[-1] < w10.iloc[-1] < w10.iloc[-2] and c.iloc[-1] < m20 and c.iloc[-1] < avwap:
+            out.append("多周期一致空")
     return out
 
 
@@ -288,8 +312,8 @@ def main():
     pbk = r[r["书本"].str.contains("恐慌吸筹", na=False)]
     L += ["", "**🔥 恐慌吸筹**（大跌：20 日 ≤−15% 或 5 日 ≤−10%；极度恐慌：恐惧贪婪 ≤25；主力买入：近 5 天大单净买 > 成交额 0.5%）", ""]
     L += head + ([line(x) for _, x in pbk.iterrows()] or ["| 今天没有 | | | | | | | | | | |"])
-    bk = r[r["书本"].str.contains("弹簧|回抽支撑|底背离|上冲回落|反抽阻力|顶背离", na=False)]
-    L += ["", "**📘 书本信号**（墨菲背离、威科夫弹簧 / 上冲回落、支撑阻力互换回抽；💭 未回测）", ""] + head + [line(x) for _, x in bk.iterrows()]
+    bk = r[r["书本"].str.contains("弹簧|回抽支撑|底背离|上冲回落|反抽阻力|顶背离|三重滤网|放量突破", na=False)]
+    L += ["", "**📘 书本信号**（墨菲背离、威科夫弹簧 / 上冲回落、支撑阻力互换、Elder 三重滤网、欧奈尔放量突破、Shannon 多周期一致；💭 未回测）", ""] + head + [line(x) for _, x in bk.iterrows()]
     L += ["", "不构成投资建议。"]
     out = "\n".join(L)
     (ROOT / "shared/共振榜.md").write_text(out + "\n", encoding="utf-8")
