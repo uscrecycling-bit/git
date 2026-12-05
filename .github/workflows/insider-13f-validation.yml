@@ -1,7 +1,7 @@
 name: 任务 5 SEC 申报数据验收
 on:
   pull_request:
-    paths: ['examples/40_insider_13f.py']
+    paths: ['examples/40_insider_13f.py', '.github/workflows/insider-13f-validation.yml']
 permissions:
   contents: read
 jobs:
@@ -23,4 +23,5 @@ jobs:
         run: |
           curl --fail --silent --show-error --max-time 120 --user-agent "$SEC_USER_AGENT" -o /tmp/form4.zip https://www.sec.gov/files/datastandardsinnovation/data/insider-transactions-data-sets/2026q3_form345.zip
           curl --fail --silent --show-error --max-time 120 --user-agent "$SEC_USER_AGENT" -o /tmp/form13f.zip https://www.sec.gov/files/datastandardsinnovation/data/form-13f-data-sets/01jun2026-31aug2026_form13f.zip
-          python examples/40_insider_13f.py --form4 /tmp/form4.zip --form13f /tmp/form13f.zip --parse-only
+          curl --fail --silent --show-error --max-time 120 --user-agent "$SEC_USER_AGENT" -o /tmp/prev13f.zip https://www.sec.gov/files/structureddata/data/form-13f-data-sets/01mar2026-31may2026_form13f.zip
+          python examples/40_insider_13f.py --form4 /tmp/form4.zip --form13f /tmp/prev13f.zip /tmp/form13f.zip --parse-only
