@@ -26,7 +26,7 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898341+github-actions[bot]@users.noreply.github.com"
-          git add data/short_interest data/macro shared/补充数据.md shared/新闻摘要.md 2>/dev/null || true
+          git add data/earnings_calendar.csv data/sector_map.csv data/short_interest data/macro shared/补充数据.md shared/新闻摘要.md 2>/dev/null || true
           git diff --cached --quiet && exit 0
           git commit -m "补充数据 $(date -u +%Y-%m-%d)"
           for i in 1 2 3; do git pull --rebase -X theirs && git push && break || git rebase --abort; sleep 5; done

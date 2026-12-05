@@ -140,6 +140,25 @@ def fred():
             f"10 年美债 {r['10年美债']:.2f}%（20 天 {ch['10年美债']:+.2f}）"]
 
 
+# ---------- 4b. 财报日程（Finnhub，未来 30 天全部公司） ----------
+def earnings():
+    from quant_lab import finnhub
+    cli = finnhub.Client()
+    if not cli.token:
+        raise RuntimeError("没有 FINNHUB_API_KEY")
+    day = pd.Timestamp.today().normalize()
+    raw = cli.get("/calendar/earnings", **{"from": day.strftime("%Y-%m-%d"), "to": (day + pd.Timedelta(days=30)).strftime("%Y-%m-%d")})
+    ev = (raw or {}).get("earningsCalendar", [])
+    d = pd.DataFrame([{"代码": str(e.get("symbol", "")).replace(".", "-"), "日期": e.get("date"), "时段": e.get("hour", "")} for e in ev])
+    if d.empty:
+        raise RuntimeError("Finnhub 财报日程为空")
+    d.drop_duplicates("代码").sort_values("日期").to_csv(ROOT / "data/earnings_calendar.csv", index=False)
+    soon = d[pd.to_datetime(d["日期"]) <= day + pd.Timedelta(days=7)]
+    import flow_backfill as fb
+    mine = soon[soon["代码"].isin(fb.default_tickers())]
+    return [f"**7 天内财报（名单内）**：" + ("、".join(f"{r['代码']} {r['日期'][5:]}" for _, r in mine.iterrows()) or "无")]
+
+
 # ---------- 5. 新闻摘要（Finnhub 公司新闻，只存标题和链接） ----------
 def news(n_per: int = 2):
     from quant_lab import finnhub
@@ -167,7 +186,7 @@ def news(n_per: int = 2):
 
 
 def main(which: str, push: bool):
-    jobs = {"short": short_interest, "pc": cboe_pc, "margin": margin, "fred": fred}
+    jobs = {"short": short_interest, "pc": cboe_pc, "margin": margin, "fred": fred, "earnings": earnings}
     lines, news_lines = [], []
     for k, fn in jobs.items():
         if which in (k, "all"):

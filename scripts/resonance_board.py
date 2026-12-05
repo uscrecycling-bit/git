@@ -90,6 +90,39 @@ SIF = ROOT / "data/short_interest/latest.csv"
 SHORT = pd.read_csv(SIF).set_index("代码")["回补天数"] if SIF.is_file() else pd.Series(dtype=float)
 
 
+GICS_ETF = {"Information Technology": "XLK", "Financials": "XLF", "Health Care": "XLV", "Consumer Discretionary": "XLY",
+            "Consumer Staples": "XLP", "Energy": "XLE", "Industrials": "XLI", "Utilities": "XLU", "Materials": "XLB",
+            "Real Estate": "XLRE", "Communication Services": "XLC"}
+EXTRA_SECTOR = {"TSM": "SMH", "ARM": "SMH", "NVDA": "SMH", "AMD": "SMH", "AVGO": "SMH", "MU": "SMH", "QCOM": "SMH", "INTC": "SMH",
+                "AMAT": "SMH", "LRCX": "SMH", "KLAC": "SMH", "MRVL": "SMH", "ON": "SMH", "TXN": "SMH", "SNDK": "SMH", "SMCI": "SMH",
+                "COIN": "XLF", "HOOD": "XLF", "SOFI": "XLF", "MSTR": "XLK", "SHOP": "XLK", "SNOW": "XLK", "NET": "XLK", "ZS": "XLK",
+                "DDOG": "XLK", "IONQ": "XLK", "RGTI": "XLK", "QBTS": "XLK", "QUBT": "XLK", "LAES": "XLK", "ARQQ": "XLK", "NBIS": "XLK",
+                "APP": "XLK", "RDDT": "XLC", "BABA": "XLY", "PDD": "XLY", "NIO": "XLY", "RIVN": "XLY", "OKLO": "XLU", "SMR": "XLU",
+                "NNE": "XLU", "CCJ": "XLE", "LEU": "XLE", "TLN": "XLU", "VST": "XLU", "CEG": "XLU", "NRG": "XLU", "GEV": "XLI",
+                "VRT": "XLI", "ETN": "XLI", "PWR": "XLI", "BWXT": "XLI", "UBER": "XLI"}
+
+
+def sector_map() -> dict:
+    p = ROOT / "data/sector_map.csv"
+    m = {}
+    if p.is_file():
+        m = pd.read_csv(p).set_index("代码")["行业ETF"].to_dict()
+    else:
+        try:
+            from quant_lab import pro_model as pm
+            u = pm.load_universe()
+            m = {r["yf"]: GICS_ETF.get(r["sector"], "SPY") for _, r in u.iterrows()}
+            pd.DataFrame({"代码": list(m), "行业ETF": list(m.values())}).to_csv(p, index=False)
+        except Exception:  # noqa: BLE001
+            m = {}
+    m.update(EXTRA_SECTOR)  # 半导体等用更细的 SMH
+    return m
+
+
+EARN = ROOT / "data/earnings_calendar.csv"
+EARNINGS = pd.read_csv(EARN).set_index("代码")["日期"].to_dict() if EARN.is_file() else {}
+
+
 def money(t: str):
     p = F / f"{t}.csv"
     if not p.is_file():
@@ -133,6 +166,8 @@ def load(p):
 
 def main():
     spy = load(K / "SPY.csv")["Close"]
+    smap = sector_map()
+    today = pd.Timestamp(pd.read_csv(K / "SPY.csv", index_col=0).index[-1])
     rows = []
     for p in sorted(K.glob("*.csv")):
         t = p.stem
@@ -143,11 +178,21 @@ def main():
         mf = money(t)
         sc, sd, sl = mood(d, spy, t)
         ms = 0 if mf is None else (1 if mf > 0.005 else -1 if mf < -0.005 else 0)
+        etf = smap.get(t, "SPY")
+        ep = K / f"{etf}.csv"
+        rel_sec = np.nan
+        if ep.is_file() and etf != t:
+            e = pd.read_csv(ep, index_col=0, parse_dates=True)["Close"].reindex(d.index).ffill()
+            if len(e.dropna()) > 21:
+                rel_sec = float(d["Close"].iloc[-1] / d["Close"].iloc[-21] - e.iloc[-1] / e.iloc[-21])
+        ed = EARNINGS.get(t)
+        earn = bool(ed) and 0 <= (pd.Timestamp(ed) - today).days <= 5
         tag = "🟢 共振多" if ts >= 4 and ms > 0 and sd >= 0 else "🔴 共振空" if ts <= -4 and ms < 0 else \
             "🟡 技术多" if ts >= 4 else "🟠 技术空" if ts <= -4 else ""  # 8 项里净多 ≥4（约 6 多 2 空）
         rows.append({"代码": t, "收盘": float(d["Close"].iloc[-1]), "5日": float(d["Close"].iloc[-1] / d["Close"].iloc[-6] - 1),
                      "技术": ts, "多头指标": "、".join(good), "资金": mf, "情绪": sc, "情绪档": sl, "共振": tag,
-                     "回补天数": float(SHORT.get(t, np.nan)), "排序": ts + 2 * ms + 2 * sd, **ex})
+                     "回补天数": float(SHORT.get(t, np.nan)), "行业": etf, "相对行业20": rel_sec,
+                     "财报": f"⚠️{str(ed)[5:]}" if earn else "", "排序": ts + 2 * ms + 2 * sd, **ex})
     r = pd.DataFrame(rows).sort_values(["排序", "技术"], ascending=False)
     day = pd.read_csv(K / "SPY.csv", index_col=0).index[-1]
     m200 = spy.rolling(200).mean().iloc[-1]
@@ -164,16 +209,31 @@ def main():
         sc = "—" if pd.isna(x["情绪"]) else f"{x['情绪']:.0f} {x['情绪档']}"
         sr = f"{x['支撑']:.2f} / {x['阻力']:.2f}".replace("nan", "—")
         dc = "—" if pd.isna(x["回补天数"]) else f"{x['回补天数']:.1f}"
-        return f"| {x['代码']} | {x['收盘']:.2f} | {x['5日']:+.1%} | {int(x['技术']):+d} | {mf} | {sc} | {dc} | {sr} | {x['共振']} |"
+        nm = f"{x['代码']}{x['财报']}" + (f"（{x['行业']} {x['相对行业20']:+.0%}）" if pd.notna(x["相对行业20"]) else "")
+        return f"| {nm} | {x['收盘']:.2f} | {x['5日']:+.1%} | {int(x['技术']):+d} | {mf} | {sc} | {dc} | {sr} | {x['共振']} |"
     top, bot = r.head(20), r.tail(15).iloc[::-1]
-    strong = r[(r["相对20"] > 0) & (r["相对60"] > 0) & (r["技术"] >= 4) & (r["ADX值"] >= 20)].sort_values("相对60", ascending=False).head(15)
-    L += ["**💪 强势股**（20 日和 60 日都跑赢 SPY、技术 ≥+4、ADX ≥20，按 60 日相对强度排序）", ""] + head + [line(x) for _, x in strong.iterrows()] + [""]
+    strong = r[(r["相对20"] > 0) & (r["相对60"] > 0) & (r["技术"] >= 4) & (r["ADX值"] >= 20) & ~(r["相对行业20"] < 0)].sort_values("相对60", ascending=False).head(15)
+    L += ["**💪 强势股**（20 日和 60 日都跑赢 SPY、20 日不输所属行业 ETF、技术 ≥+4、ADX ≥20，按 60 日相对强度排序）", ""] + head + [line(x) for _, x in strong.iterrows()] + [""]
     L += ["**偏多前 20**", ""] + head + [line(x) for _, x in top.iterrows()]
     L += ["", "**偏空前 15**", ""] + head + [line(x) for _, x in bot.iterrows()]
     L += ["", "不构成投资建议。"]
     out = "\n".join(L)
     (ROOT / "shared/共振榜.md").write_text(out + "\n", encoding="utf-8")
     r.drop(columns=["排序"]).to_csv(ROOT / "data/resonance_board.csv", index=False)
+    # 进成绩单：🟢/🔴 共振与💪强势股按统一信号格式记录（观察，0 票），模型成绩单自动按真实走势打分
+    try:
+        from quant_lab import signals as sg
+        sig = [{"代码": x["代码"], "方向": "多" if x["共振"].startswith("🟢") else "空", "强度": 60,
+                "止损": round(float(x["支撑"] if x["共振"].startswith("🟢") else x["阻力"]), 2) if pd.notna(x["支撑"] if x["共振"].startswith("🟢") else x["阻力"]) else None,
+                "状态": "观察"} for _, x in r[r["共振"].str.match("🟢|🔴")].iterrows() if not x["财报"]]
+        if sig:
+            sg.write("共振榜", sig, day)
+        st = [{"代码": x["代码"], "方向": "多", "强度": 55, "止损": round(float(x["支撑"]), 2) if pd.notna(x["支撑"]) else None,
+               "状态": "观察"} for _, x in strong.iterrows() if not x["财报"]]
+        if st:
+            sg.write("强势股", st, day)
+    except Exception as e:  # noqa: BLE001
+        print(f"写信号失败：{e}")
     print(out)
     return r, day, spy.iloc[-1] > m200
 
