@@ -69,6 +69,7 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898341+github-actions[bot]@users.noreply.github.com"
           git add shared/模型共识.md data/signals shared/大盘评分.md shared/宏观环境.md shared/聪明钱.md shared/期货持仓.md shared/W3Data信号.md shared/大盘预测.md shared/恐惧贪婪.md data/fear_greed shared/模型成绩单.md data/model_registry.json data/forecast data/w3data data/macro data/darkpool data/allocation_log.csv 2>/dev/null || true
+          git add shared/6A总览.md
           git add docs/sixa.json
           git diff --cached --quiet && exit 0
           git commit -m "宏观环境 $(date -u +%Y-%m-%d)"
