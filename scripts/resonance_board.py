@@ -944,7 +944,7 @@ def main():
     tryb = r[r["结论"].str.startswith("🟡")].sort_values(["四师", "技术"], ascending=False)
     sell = r[r["结论"].str.match("🔴|🟠")]
     nm = lambda d, n=8: "、".join(d["代码"].head(n)) or "没有"  # noqa: E731
-    FINAL_LINE = (f"**🧭 三合一最终结论**（6A 管大盘、大道至简管纪律、西蒙斯管打分）：✅ 买 "
+    FINAL_LINE = (f"**🧭 最终结论**（两个模型都同意才买：大道至简〔含 6A〕管大盘和纪律，西蒙斯管打分）：✅ 买 "
            + ("、".join(r[r["最终结论"] == "✅ 买"].sort_values("多信号分", ascending=False)["代码"].head(12)) or "没有")
            + "；🟡 试探 " + ("、".join(r[r["最终结论"] == "🟡 试探 1/3"].sort_values("多信号分", ascending=False)["代码"].head(12)) or "没有")
            + "；🟠🔴 减仓 / 离场 " + ("、".join(r[r["最终结论"].str.match("🟠|🔴")]["代码"].head(12)) or "没有") + "。")
