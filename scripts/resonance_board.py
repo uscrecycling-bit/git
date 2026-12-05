@@ -924,6 +924,10 @@ def main():
            f"   - **趋势总分**（0–100，技术 40% + 资金 30% + 情绪 15% + 大盘 15%；≥65 向上、≤35 向下）：最高 "
            + "、".join(f"{x['代码']} {x['趋势分']:.0f}" for _, x in r.sort_values("趋势分", ascending=False).head(8).iterrows())
            + "；最低 " + "、".join(f"{x['代码']} {x['趋势分']:.0f}" for _, x in r.sort_values("趋势分").head(5).iterrows()) + "。",
+           "   - **西蒙斯选股**（不分池子，全名单按多信号分排名，前 10；好公司、趋势、RS 都已是它的信号）："
+           + "、".join(f"{x['代码']} {x['多信号分']:.0f}{'（好公司）' if x['好公司'] else ''}" for _, x in r[~r["代码"].isin(
+               ["SPY", "QQQ", "IWM", "DIA", "VOO", "VTI", "TQQQ", "SOXL", "SMH", "XBI", "GLD", "SLV", "TLT", "FXI"]) & ~r["代码"].str.startswith("XL")]
+               .sort_values("多信号分", ascending=False).head(10).iterrows()) + "。",
            f"   - **多信号分**（西蒙斯：{len(SIGNALS)} 个不同信号，每个排百分位后按类别加权；每天全部存进 data/signal_matrix/，攒够历史后按真实预测力定权重）：最高 "
            + "、".join(f"{x['代码']} {x['多信号分']:.0f}" for _, x in r.sort_values("多信号分", ascending=False).head(8).iterrows())
            + "；最低 " + "、".join(f"{x['代码']} {x['多信号分']:.0f}" for _, x in r.sort_values("多信号分").head(5).iterrows()) + "。"
