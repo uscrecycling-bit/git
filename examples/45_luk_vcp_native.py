@@ -139,9 +139,11 @@ def report(result):
         wins = group.native.gt(0)
         loss = -group.native.loc[group.native.lt(0)].mean()
         payoff = group.native[wins].mean() / loss if loss > 0 else np.nan
-        print(*key, "n/meanR/win/payoff/randomR/difference/t",
-              len(group), group.native.mean(), wins.mean(), payoff, group.random.mean(),
-              edge.mean(), newey_west_t(edge, 119 if not key[-1] else 19))
+        horizon = 20 if key[-1] else CAP
+        t_stat = newey_west_t(edge, horizon - 1) if len(edge) >= 2 * horizon else np.nan
+        print(*key, "n/dates/meanR/win/payoff/randomR/difference/t",
+              len(group), len(edge), group.native.mean(), wins.mean(), payoff, group.random.mean(),
+              edge.mean(), t_stat)
 
 
 def main(smoke):
