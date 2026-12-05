@@ -102,6 +102,8 @@ def make_snapshot(tickers, now, live=True, archive_recommendation=False):
     if client is not None and not client.token:
         errors["finnhub"] = "missing_api_key"
     recommendations = {}
+    dix_metrics = sixa.dated_json(ROOT / "data/dix/latest.json", "as_of", day, 7)
+    market["dix"] = dix_metrics or {"status": "missing"}
     card = sixa.dated_json(ROOT / "docs/scorecard.json", "data_date", day, 10)
     cards = {r["ticker"]: r for r in card.get("rows", [])}
     news = isolated(errors, "news", lambda: news_features.panels(
@@ -138,6 +140,8 @@ def make_snapshot(tickers, now, live=True, archive_recommendation=False):
                         levels = {key: [{"price": price, "basis": basis} for price, basis in lv[zh]]
                                   for key, zh in (("support", "支撑"), ("resistance", "阻力"))}
         ma = isolated(issues, "MA", lambda: blocks.ma_block(ticker, marks, item, day), {})
+        if ticker in ("SPY", "QQQ") and dix_metrics:
+            ma["DIX 场外卖空代理"] = dix_metrics
         sa = isolated(issues, "SA", lambda: blocks.sa_block(ticker, marks, item, day, state, news), {})
         fa_metrics = isolated(issues, "FA", lambda: blocks.fa_block(ticker, marks, item, day, fa), {})
         company = live and ticker not in ("SPY", "QQQ")
@@ -174,7 +178,7 @@ def make_snapshot(tickers, now, live=True, archive_recommendation=False):
             ("PA", pa, "W3Data derived / Cboe", market.get("as_of")),
             ("EA", ea, "Finnhub / Federal Reserve / BLS / SEC" if provider_enabled
              else "Federal Reserve / BLS / SEC / Legacy" if live else None, now.date() if ea else None))}
-        if "当日大单净买估算(百万美元)" not in ma:
+        if "当日大单净买估算(百万美元)" not in ma and "DIX 场外卖空代理" not in ma:
             dims["MA"]["status"] = "missing"
         if ticker in formal:
             dims["FA"]["status"] = "validated"
