@@ -398,6 +398,13 @@ def wyckoff(d):
     return zone + ("·" + "→".join(ev) if ev else "")
 
 
+def rs_raw(c):
+    if len(c) < 253:
+        return np.nan
+    ret = lambda n: c.iloc[-1] / c.iloc[-1 - n] - 1  # noqa: E731
+    return float(0.4 * ret(63) + 0.2 * ret(126) + 0.2 * ret(189) + 0.2 * ret(252))
+
+
 def market_status(d):
     """欧奈尔大盘状态（CAN SLIM 的 M，💭 观察）：
     派发日 = 下跌 ≥0.2% 且量比前一天大（25 日窗口；涨离当天收盘 6% 以上的旧派发日作废）。
@@ -508,8 +515,11 @@ def main():
                      "技术": ts, "多头指标": "、".join(good), "资金": mf, "情绪": sc, "情绪档": sl, "共振": tag,
                      "回补天数": float(SHORT.get(t, np.nan)), "阶段": stg, "书本": "、".join(book + (["🔥恐慌吸筹"] if panic_buy else [])), "行业": etf, "相对行业20": rel_sec,
                      "财报": f"⚠️{str(ed)[5:]}" if earn else "", "排序": ts + 2 * ms + 2 * sd, **ex,
-                     **(bottom_check(d, mf, sd) or {}), **(top_check(d, mf, sd, sc) or {}), "量价比": updown_vol(d), "威科夫": wyckoff(d)})
+                     **(bottom_check(d, mf, sd) or {}), **(top_check(d, mf, sd, sc) or {}), "量价比": updown_vol(d), "威科夫": wyckoff(d),
+                     # 欧奈尔 RS 原始分：近 3 个月权重加倍（0.4×3月 + 0.2×6月 + 0.2×9月 + 0.2×12月），之后在全名单里排百分位
+                     "RS原始": rs_raw(d["Close"]), "离52周高": float(d["Close"].iloc[-1] / d["High"].tail(252).max() - 1)})
     r = pd.DataFrame(rows).sort_values(["排序", "技术"], ascending=False)
+    r["RS评级"] = (r["RS原始"].rank(pct=True) * 99).round()
     day = pd.read_csv(K / "SPY.csv", index_col=0).index[-1]
     m200 = spy.rolling(200).mean().iloc[-1]
     breadth = r["上200"].mean()
@@ -564,6 +574,13 @@ def main():
         L += [""]
     st_count = r["阶段"].value_counts()
     L += [f"**温斯坦阶段分布**：" + "，".join(f"{k} {st_count.get(k, 0)} 只" for k in ("①筑底", "②上升", "③做顶", "④下跌")), ""]
+    # 🏆 欧奈尔候选（CAN SLIM 价格部分：L 龙头 RS ≥80，N 离 52 周高点 ≤15%，量价比 ≥1 有人在买，第②阶段；C/A 盈利增长待 SEC 数据）
+    cs = r[(r["RS评级"] >= 80) & (r["离52周高"] >= -0.15) & (r["量价比"] >= 1) & (r["阶段"] == "②上升")].sort_values("RS评级", ascending=False).head(12)
+    L += ["**🏆 欧奈尔候选**（RS 评级 ≥80、离 52 周高点 ≤15%、量价比 ≥1、第②阶段；买点 = 放量突破，离买点 >5% 不追；跌 7–8% 止损；盈利增长 C/A 待接 SEC 数据。💭 观察）", "",
+          "| 代码 | 收盘 | RS评级 | 离52周高 | 量价比 | 技术 | 资金 | 书本信号 |", "|---|---:|---:|---:|---:|---:|---:|---|"]
+    L += [f"| {x['代码']} | {x['收盘']:.2f} | {int(x['RS评级'])} | {x['离52周高']:+.0%} | {x['量价比']:.2f} | {x['技术']:+d} | "
+          f"{'—' if pd.isna(x['资金']) else f'{x["资金"]:+.1%}'} | {x['书本'] or '—'} |" for _, x in cs.iterrows()] or ["| 今天没有 | | | | | | | |"]
+    L += [""]
     L += ["**💪 强势股**（第②阶段上升、20 日和 60 日都跑赢 SPY、不输所属行业、技术 ≥+4、ADX ≥20，按 60 日相对强度排序）", ""] + head + [line(x) for _, x in strong.iterrows()] + [""]
     L += ["**偏多前 20**", ""] + head + [line(x) for _, x in top.iterrows()]
     L += ["", "**偏空前 15**", ""] + head + [line(x) for _, x in bot.iterrows()]

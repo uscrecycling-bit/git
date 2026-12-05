@@ -63,11 +63,24 @@ def run() -> None:
             b = bars(t)
             bought = trades[(trades["代码"] == t) & (trades["原因"] == o["订单号"]) & (trades["动作"] == "买")]
             since = pd.Timestamp(bought["日期"].iloc[0])
+            buy_px = float(bought["价格"].iloc[0])
+            sold = trades[(trades["原因"].str.startswith(o["订单号"])) & (trades["动作"] == "卖")]
+            left = int(o["股数"]) - int(sold["股数"].sum())
+            # 欧奈尔：盈利 20% 先卖一半（只卖一次）
+            tp_key = o["订单号"] + "止盈"
+            if left > 0 and tp_key not in set(trades["原因"]):
+                hit = b[(b.index >= since) & (b["Close"] >= buy_px * 1.20)]
+                if not hit.empty:
+                    dt, px = next_open(t, hit.index[0])
+                    if dt is not None:
+                        n = left // 2
+                        trades.loc[len(trades)] = [dt.strftime("%Y-%m-%d"), t, "卖", n, round(px * (1 - COST), 4), tp_key]
+                        left -= n
             br = b[(b.index >= since) & (b["Close"] < float(o["止损"]))]
-            if not br.empty:
+            if left > 0 and not br.empty:
                 dt, px = next_open(t, br.index[0])
                 if dt is not None:
-                    trades.loc[len(trades)] = [dt.strftime("%Y-%m-%d"), t, "卖", int(o["股数"]), round(px * (1 - COST), 4), o["订单号"]]
+                    trades.loc[len(trades)] = [dt.strftime("%Y-%m-%d"), t, "卖", left, round(px * (1 - COST), 4), o["订单号"]]
                     orders.at[i, "状态"] = "已止损"
 
     # 2) 每日净值（从第一笔成交开始）
@@ -109,16 +122,21 @@ def report(orders, trades, navdf, spy) -> None:
     else:
         L += ["**净值** 1,000,000（尚未成交：订单在下一个交易日开盘成交）", ""]
     L += [f"**大盘**：SPY {spy['Close'].iloc[-1]:.2f}，200 日线 {m200:.2f}（{'上方' if spy['Close'].iloc[-1] > m200 else '下方 → 总仓位 ≤50%'}）", "",
-          "| 订单 | 代码 | 状态 | 股数 | 参考价 | 触发价 | 止损 | 理由 | 现价 | 盈亏 |", "|---|---|---|---:|---:|---:|---:|---|---:|---:|"]
+          "| 订单 | 代码 | 状态 | 股数 | 参考价 | 触发价 | 止损 | 理由 | 现价 | 盈亏 | R 倍数 |", "|---|---|---|---:|---:|---:|---:|---|---:|---:|---:|"]
     for _, o in orders.iterrows():
         px = float(bars(o["代码"])["Close"].iloc[-1])
         b = trades[(trades["原因"] == o["订单号"]) & (trades["动作"] == "买")]
-        pnl = f"{px / float(b['价格'].iloc[0]) - 1:+.1%}" if len(b) and o["状态"] == "持有" else "—"
-        L.append(f"| {o['订单号']} | {o['代码']} | {o['状态']} | {o['股数']} | {o['参考价']} | {o['触发价'] or '—'} | {o['止损']} | {o['理由']} | {px:.2f} | {pnl} |")
+        held = len(b) and o["状态"] == "持有"
+        bp = float(b["价格"].iloc[0]) if len(b) else float(o["参考价"])
+        pnl = f"{px / bp - 1:+.1%}" if held else "—"
+        rm = f"{(px - bp) / (bp - float(o['止损'])):+.1f}R" if held and bp > float(o["止损"]) else "—"
+        L.append(f"| {o['订单号']} | {o['代码']} | {o['状态']} | {o['股数']} | {o['参考价']} | {o['触发价'] or '—'} | {o['止损']} | {o['理由']} | {px:.2f} | {pnl} | {rm} |")
     L += ["", "## 规则", "",
           "- 选股：🟢共振多（技术 + 资金 + 情绪同向）且符合米勒维尼趋势模板优先；其次💪强势股 + 趋势模板、情绪不贪婪。",
           "- 仓位：单笔风险 ≤1%，单只 ≤10%；SPY 在 200 日线下方总仓位 ≤50%；当月亏 6% 停止开新仓。",
           "- 止损：支撑下方 1–1.5 倍 ATR，最多 8%；收盘跌破 → 次日开盘卖。不摊平；盈利后才加码。",
+          "- 止盈（欧奈尔）：收盘盈利 ≥20% → 次日开盘先卖一半，剩下的用止损保护。",
+          "- R 倍数（Van Tharp）：盈亏 ÷ 初始风险（买价 − 止损）；目标是平均每笔 >0.5R。",
           "- 成交：收盘决定、次日开盘成交、单边 0.10%。每周六复盘调仓（Claude 写订单）。"]
     (ROOT / "shared" / "模型组合.md").write_text("\n".join(L) + "\n", encoding="utf-8")
 
