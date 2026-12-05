@@ -96,6 +96,16 @@ def make_snapshot(tickers, now, live=True):
     tape = isolated(errors, "daily_prices", lambda: market_tape(day, tickers), {}) if live else {}
     market, state = isolated(errors, "macro", lambda: market_context(day), ({}, {}))
     market["credit"] = isolated(errors, "credit", lambda: credit_context(day), None) if live else None
+    fear = sixa.dated_json(ROOT / "data/fear_greed/market_v3.json", "as_of", day, 7)
+    market["fear_greed_v3"] = fear or {"status": "missing"}
+    stock_fear = ROOT / "data/fear_greed/latest.csv"
+    fear_rows = {}
+    if stock_fear.is_file():
+        data = isolated(errors, "fear_greed_v3", lambda: pd.read_csv(stock_fear), pd.DataFrame())
+        if {"代码", "日期", "分数", "v2对照"}.issubset(data.columns):
+            data = data[data["日期"].map(lambda d: sixa.current_day(d, day, 7))]
+            fear_rows = data.sort_values("日期").drop_duplicates("代码", keep="last").set_index("代码").to_dict("index")
+
     card = sixa.dated_json(ROOT / "docs/scorecard.json", "data_date", day, 10)
     cards = {r["ticker"]: r for r in card.get("rows", [])}
     news = isolated(errors, "news", lambda: news_features.panels(
@@ -133,6 +143,11 @@ def make_snapshot(tickers, now, live=True):
                                   for key, zh in (("support", "支撑"), ("resistance", "阻力"))}
         ma = isolated(issues, "MA", lambda: blocks.ma_block(ticker, marks, item, day), {})
         sa = isolated(issues, "SA", lambda: blocks.sa_block(ticker, marks, item, day, state, news), {})
+        if ticker in fear_rows:
+            data = fear_rows[ticker]
+            sa["恐惧贪婪 v3"] = {"as_of": data["日期"], "score": data["分数"], "v2": data["v2对照"]}
+        if ticker in ("SPY", "QQQ") and fear:
+            sa["大盘恐惧贪婪 v3"] = fear
         fa_metrics = isolated(issues, "FA", lambda: blocks.fa_block(ticker, marks, item, day, fa), {})
         ea = isolated(issues, "EA", lambda: blocks.ea_block(ticker, marks), {}) if live and ticker not in ("SPY", "QQQ") else {}
         pa = {"广度": market.get("breadth"), "共振": market.get("resonance"), "波动率": market.get("volatility"), "信用": market.get("credit"),
