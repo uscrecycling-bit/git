@@ -20,6 +20,7 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "scripts"))
 
 from quant_lab import alpaca_data as ad  # noqa: E402
+from quant_lab import sip_sessions as sip  # noqa: E402
 
 MAG7 = ["AAPL", "MSFT", "GOOGL", "AMZN", "META", "NVDA", "TSLA"]
 DEST = ROOT / "data" / "flow"
@@ -39,40 +40,76 @@ def main(tickers: list[str]):
     import main_force_report as mf
 
     if not ad.has_keys():
-        print("需要 Alpaca 钥匙")
-        return
+        raise SystemExit("需要 Alpaca 钥匙")
     DEST.mkdir(parents=True, exist_ok=True)
     budget = float(os.getenv("FLOW_BUDGET_MIN", "320")) * 60
     start = pd.Timestamp(os.getenv("FLOW_START", (pd.Timestamp.today() - pd.Timedelta(days=365)).strftime("%Y-%m-%d")))
-    t0 = time.time()
-    todo = {}
+    today = pd.Timestamp.now(tz=ad.NY).date()
+    end = pd.Timestamp(os.getenv("FLOW_END") or today)
+    if start > end:
+        raise SystemExit("FLOW_START 必须早于或等于 FLOW_END")
+    t0 = time.monotonic()
+    schedule = sip.session_schedule(start, end)
+    ready = sip.completed_sessions(schedule)
+    deferred = sorted(set(schedule) - set(ready))
+    if deferred:
+        print("尚未可取的交易日 " + "、".join(str(day.date()) for day in deferred), flush=True)
+    if not schedule:
+        if start == end:
+            raise SystemExit("目标日期没有常规交易时段")
+        print("该日期范围没有常规交易时段。", flush=True)
+        return
+    if not ready:
+        if start == end:
+            raise SystemExit("目标交易日尚不可完整采集")
+        return
+    todo, missing = {}, []
     for tk in tickers:
-        days = ad.daily(tk, start.strftime("%Y-%m-%d")).index
         have = set(load(tk).index.normalize())
+        if start == end:
+            days = [start]
+        else:
+            try:
+                daily = ad.daily(tk, str(start.date()))
+            except Exception as exc:
+                missing.append(f"{tk} 日线缺数据（{sip.fetch_error(exc)}）")
+                todo[tk] = []
+                continue
+            days = [d for d in daily.index if d in ready]
+            if not days:
+                missing.append(f"{tk} 没有可用 SIP 日线")
         todo[tk] = [d for d in sorted(days, reverse=True) if d not in have]  # 新的先补
         print(f"{tk}：已有 {len(have)} 天，待补 {len(todo[tk])} 天", flush=True)
     done = 0
-    while any(todo.values()) and time.time() - t0 < budget:
+    while any(todo.values()) and time.monotonic() - t0 < budget:
         for tk in tickers:  # 轮流补，保证每只都在增长
-            if not todo[tk] or time.time() - t0 >= budget:
+            if not todo[tk] or time.monotonic() - t0 >= budget:
                 continue
             d = todo[tk].pop(0)
             try:
-                r = mf.day_stats(tk, d, step=1.0)
+                r = mf.day_stats(tk, d, step=1.0, bounds=ready[d])
             except Exception as e:  # noqa: BLE001
-                print(f"  {tk} {d.date()} 失败：{e}", flush=True)
+                missing.append(f"{tk} {d.date()} 缺数据（{sip.fetch_error(e)}）")
                 continue
-            if not r:
+            if r is None:
+                missing.append(f"{tk} {d.date()} 没有可用逐笔")
                 continue
             row = pd.DataFrame([r[0]]).set_index("日期")
             row.index = pd.to_datetime(row.index)
             cur = pd.concat([load(tk), row[COLS]]).sort_index()
-            cur[~cur.index.duplicated(keep="last")].to_csv(DEST / f"{tk}.csv")
+            path = DEST / f"{tk}.csv"
+            temporary = path.with_suffix(".tmp")
+            cur[~cur.index.duplicated(keep="last")].to_csv(temporary)
+            temporary.replace(path)
             done += 1
             if done % 20 == 0:
-                print(f"  已补 {done} 天，用时 {(time.time()-t0)/60:.0f} 分钟", flush=True)
+                print(f"  已补 {done} 天，用时 {(time.monotonic()-t0)/60:.0f} 分钟", flush=True)
     left = sum(len(v) for v in todo.values())
-    print(f"本次补了 {done} 天；还剩 {left} 天{'（下次继续）' if left else '（全部完成）'}")
+    for item in missing:
+        print(item, flush=True)
+    print(f"新增 {done} 个股票交易日，预算内未运行 {left} 个，失败或无数据项 {len(missing)} 个。")
+    if left or missing:
+        raise SystemExit(1)
 
 
 if __name__ == "__main__":

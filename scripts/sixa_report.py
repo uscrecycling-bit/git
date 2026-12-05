@@ -123,46 +123,42 @@ def levels_block(tk, d, S):
 
 
 def ma_block(tk, S, card, cutoff=None):
-    p = ROOT / "data" / "flow" / f"{tk}.csv"
-    info = {}
-    if p.exists():
-        f = pd.read_csv(p, index_col=0, parse_dates=True).sort_index()
-        if cutoff is not None:
-            f = f.loc[:pd.Timestamp(cutoff)]
-        f = f.iloc[-15:]
-        if len(f) >= 5:
-            net, tot = f["大单净买"].sum(), f["成交额"].sum()
-            px = f["收盘"]
-            info["逐笔汇总日期"] = f.index[-1].date()
-            info["15日大单净买(百万)"] = net / 1e6
-            info["大宗均价"] = float((f["大宗均价"] * f["场外大宗"]).sum() / f["场外大宗"].sum()) if f["场外大宗"].sum() else np.nan
-            if tot > 0 and net / tot > 0.002:
-                sig(S, "多", "MA", f"近 {len(f)} 日大单净买入 {net/1e6:+.0f} 百万美元")
-            elif tot > 0 and net / tot < -0.002:
-                sig(S, "空", "MA", f"近 {len(f)} 日大单净卖出 {net/1e6:+.0f} 百万美元")
-            if px.iloc[-1] > px.iloc[0] * 1.03 and net < 0:
-                sig(S, "空", "MA", "价涨大单卖（背离）")
-            elif px.iloc[-1] < px.iloc[0] * 0.97 and net > 0:
-                sig(S, "多", "MA", "价跌大单买（背离，可能有人吸筹）")
-    else:
-        info["说明"] = "逐笔主力资金还在回补，暂缺"
-    blk = ROOT / "shared" / "大宗日报.md"
-    if blk.exists() and cutoff is None:
-        import re
+    import re
 
-        m = re.search(rf"^\| {tk} \| (\d+) \| (\d+) \| [\d.]+% \| (\d+)% \| [\d.]+ \| [\d.]+ \| (\d+) / (\d+) \|$", blk.read_text(encoding="utf-8"), re.M)
-        if m:
-            above, below = int(m.group(4)), int(m.group(5))
-            if above > 1.3 * below:
-                sig(S, "多", "MA", f"今日大宗多在 VWAP 上方成交（{above} / {below} 百万）")
-            elif below > 1.3 * above:
-                sig(S, "空", "MA", f"今日大宗多在 VWAP 下方成交（{above} / {below} 百万）")
+    day = pd.Timestamp(cutoff or pd.Timestamp.now(tz="America/New_York").date()).normalize()
+    if day.tzinfo is not None:
+        day = day.tz_convert("America/New_York").tz_localize(None).normalize()
+    p = ROOT / "data" / "flow" / f"{tk}.csv"
+    info = {"逐笔状态": "当日缺数据", "资金用途": "观察"}
+    if p.is_file():
+        daily = pd.read_csv(p, index_col=0, parse_dates=True).sort_index()
+        daily = daily.loc[~daily.index.duplicated(keep="last")].loc[:day].tail(15)
+        daily = daily.dropna(subset=["大单净买", "成交额"])
+        daily = daily.loc[daily["成交额"] > 0]
+        if not daily.empty:
+            latest = daily.index[-1]
+            info["逐笔汇总日期"] = str(latest.date())
+            if latest == day:
+                info["逐笔状态"] = "当日已更新"
+                info["当日大单净买估算(百万美元)"] = float(daily.iloc[-1]["大单净买"] / 1e6)
+            if len(daily) >= 5:
+                info[f"近{len(daily)}个有数据交易日大单净买(百万美元)"] = float(daily["大单净买"].sum() / 1e6)
+                if daily["场外大宗"].sum() > 0:
+                    info["大宗均价"] = float(
+                        (daily["大宗均价"] * daily["场外大宗"]).sum() / daily["场外大宗"].sum()
+                    )
+    blk = ROOT / "shared" / "大宗日报.md"
+    if blk.is_file():
+        report = blk.read_text(encoding="utf-8")
+        if report.splitlines()[:1] == [f"# 大宗交易日报 {day.date()}"]:
+            row = re.search(
+                rf"^\| {re.escape(tk)} \| \d+ \| \d+ \| [\d.]+% \| [\d.]+% \| [\d.]+ \| [\d.]+ \| (\d+) / (\d+) \|$",
+                report, re.M,
+            )
+            if row:
+                info["大宗高于/低于当日VWAP(百万美元)"] = f"{row[1]} / {row[2]}"
     if card and card.get("moneyflow") is not None:
-        mf = card["moneyflow"]
-        if mf >= 60:
-            sig(S, "多", "MA", f"资金面分数 {mf}（全市场前 40%）")
-        elif mf <= 40:
-            sig(S, "空", "MA", f"资金面分数 {mf}（全市场后 40%）")
+        info["评分卡资金代理"] = card["moneyflow"]
     return info
 
 
@@ -398,13 +394,16 @@ def model_block(tk, cutoff=None, archive=None):
 def run(tk: str, card: dict | None, pa_info, pa_sigs):
     S = list(pa_sigs)
     secs = {}
+    trade_day = None
     for name, fn in (("TA", lambda: ta_block(tk, S)), ):
         try:
             secs["TA"], d = fn()
+            if not d.empty:
+                trade_day = d.index[-1]
             secs["价位"] = levels_block(tk, d, S)
         except Exception as e:  # noqa: BLE001
             secs["TA"] = {"说明": f"失败：{e}"}
-    for key, fn in (("MA", lambda: ma_block(tk, S, card)), ("SA", lambda: sa_block(tk, S, card)),
+    for key, fn in (("MA", lambda: ma_block(tk, S, card, cutoff=trade_day)), ("SA", lambda: sa_block(tk, S, card)),
                     ("FA", lambda: fa_block(tk, S, card)), ("EA", lambda: ea_block(tk, S))):
         try:
             secs[key] = fn()

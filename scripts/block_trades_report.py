@@ -20,6 +20,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from quant_lab import alpaca_data as ad  # noqa: E402
+from quant_lab import sip_sessions as sip  # noqa: E402
 
 MAG7 = ["AAPL", "MSFT", "GOOGL", "AMZN", "META", "NVDA", "TSLA"]
 TECH = MAG7 + ["AVGO", "AMD", "ORCL", "PLTR", "NFLX", "CRM", "ADBE", "MU", "INTC", "QCOM", "TSM", "SMCI", "ARM", "COIN", "MSTR"]
@@ -27,15 +28,16 @@ MIN_SH, MIN_USD, BIG_USD = 10_000, 2_000_000, 10_000_000
 AUCTION = {"O", "Q", "M", "6", "5"}  # 开盘/收盘/再开盘集合竞价相关条件码
 
 
-def stock_blocks(day: pd.Timestamp) -> tuple[list[str], list[dict]]:
+def stock_blocks(bounds) -> tuple[list[str], list[dict]]:
     L, summary = [], []
     for tk in MAG7:
         try:
-            t = ad.classify(ad.trades(tk, day + pd.Timedelta(hours=9, minutes=30), day + pd.Timedelta(hours=16)))
+            t = sip.session_trades(tk, bounds)
         except Exception as e:  # noqa: BLE001
-            L.append(f"- {tk}：取数失败（{e}）")
+            L.append(f"- {tk} 缺数据（{sip.fetch_error(e)}）")
             continue
         if t.empty:
+            L.append(f"- {tk} 缺数据（没有可用逐笔）")
             continue
         vwap = (t["price"] * t["size"]).sum() / t["size"].sum()
         # 开盘/收盘集合竞价的大单是撮合价成交，不是某个大户的主动大宗，单独列出、不算进大宗
@@ -96,17 +98,26 @@ def option_unusual() -> list[dict]:
 
 
 def main(day: str | None = None):
-    if day:
-        d = pd.Timestamp(day)
-    else:
-        d = ad.daily("SPY", (pd.Timestamp.today() - pd.Timedelta(days=10)).strftime("%Y-%m-%d")).index[-1] if ad.has_keys() else pd.Timestamp.today().normalize()
+    today = pd.Timestamp.now(tz=ad.NY).tz_localize(None).normalize()
+    d = pd.Timestamp(day) if day else today
+    schedule, calendar_error = {}, None
+    if ad.has_keys():
+        try:
+            since = d if day else d - pd.Timedelta(days=10)
+            schedule = sip.session_schedule(since, d)
+            if not day and schedule:
+                d = max(schedule)
+        except Exception as exc:
+            calendar_error = sip.fetch_error(exc)
+    bounds = sip.completed_sessions(schedule).get(d)
     L = [f"# 大宗交易日报 {d.date()}", "",
          "> 只描述成交，不代表方向判断；没有回测过预测力。不构成投资建议。", "",
          "## 一、七大科技股：股票大宗成交（Alpaca 全市场逐笔）",
          f"标准：单笔 ≥ {MIN_SH:,} 股且 ≥ {MIN_USD/1e6:.0f} 百万美元，或单笔 ≥ {BIG_USD/1e6:.0f} 百万美元。"
          "场外成交（含暗池）看不出买卖方向；成交价高于 VWAP 通常偏向买方愿意加价，低于 VWAP 偏向卖方让价，仅供参考。"]
-    if ad.has_keys():
-        det, summ = stock_blocks(d)
+    if bounds is not None:
+        det, summ = stock_blocks(bounds)
+        L.append(f"完整交易时段 {bounds[0]:%H:%M}–{bounds[1]:%H:%M}（美东），标的覆盖 {len(summ)}/{len(MAG7)}。")
         if summ:
             S = pd.DataFrame(summ).sort_values("金额", ascending=False)
             L += ["", "| 代码 | 大宗笔数 | 金额（百万$） | 占成交额 | 场外占比 | 大宗均价 | 全天 VWAP | 高于/低于 VWAP（百万$） |",
@@ -115,13 +126,19 @@ def main(day: str | None = None):
                 L.append(f"| {r['代码']} | {r['笔数']} | {r['金额']/1e6:.0f} | {r['占成交额']:.1%} | {r['场外占比']:.0%} | "
                          f"{r['大宗均价']:.2f} | {r['VWAP']:.2f} | {r['高于VWAP金额']/1e6:.0f} / {r['低于VWAP金额']/1e6:.0f} |")
         L += det
+    elif not ad.has_keys():
+        L.append("\n股票逐笔缺数据（未配置 Alpaca 授权）。")
+    elif calendar_error:
+        L.append(f"\n股票逐笔缺数据（无法读取交易日历，{calendar_error}）。")
+    elif d not in schedule:
+        L.append("\n该日无常规交易时段。")
     else:
-        L.append("\n（未设置 Alpaca 钥匙，跳过）")
+        L.append("\n股票逐笔待更新，完整交易时段尚不可取。")
 
     L += ["", "## 二、科技股异常期权成交（雅虎期权链，日终近似）",
           "标准：成交量 ≥ 1000 张、成交量 > 未平仓量（多为新开仓）、权利金 ≥ 50 万美元。看不出买卖方向，也拆不出单笔。"]
     try:
-        O = pd.DataFrame(option_unusual())
+        O = pd.DataFrame(option_unusual()) if d == today else pd.DataFrame()
     except Exception as e:  # noqa: BLE001
         O = pd.DataFrame()
         L.append(f"（期权数据失败：{e}）")
@@ -136,8 +153,10 @@ def main(day: str | None = None):
         calls = O.loc[O["类型"] == "看涨", "权利金"].sum()
         puts = O.loc[O["类型"] == "看跌", "权利金"].sum()
         L.append(f"\n合计：看涨权利金 {calls/1e6:.0f} 百万，看跌 {puts/1e6:.0f} 百万。")
-    elif O.empty:
-        L.append("\n今天没有符合条件的期权成交。")
+    elif d != today:
+        L.append("\n历史回补仅含股票逐笔汇总。本入口提供当日期权快照。")
+    else:
+        L.append("\n今天没有可列出的符合条件的期权成交。")
     L += ["", "说明：真正的期权大单（逐笔、扫单、主动买卖方向）需要 ThetaData（$80/月）或 Alpaca 实时版。"]
     text = "\n".join(L)
     print(text)

@@ -156,13 +156,17 @@ def trades(symbol: str, start, end=None, session=None) -> pd.DataFrame:
     return d[["price", "size", "exchange", "conditions"]]
 
 
-def classify(tr: pd.DataFrame) -> pd.DataFrame:
+def classify(tr: pd.DataFrame, *, bounds=None) -> pd.DataFrame:
     """主动买/卖分类（tick rule：比上一笔不同价格高 = 买，低 = 卖）。
     剔除非常规成交条件码；标记场外（暗池）成交。有报价数据时可换成 Lee-Ready，口径更准。"""
     t = tr.copy()
     bad = t["conditions"].apply(lambda c: bool(SKIP_CONDITIONS.intersection(c)))
     t = t[~bad]
-    t = t.between_time("09:30", "15:59") if len(t) else t
+    if len(t):
+        if bounds is None:
+            t = t.between_time("09:30", "15:59")
+        else:
+            t = t.loc[(t.index >= bounds[0]) & (t.index < bounds[1])]
     dp = t["price"].diff()
     sign = np.sign(dp).replace(0, np.nan).ffill().fillna(0)
     t["side"] = sign.astype(int)
