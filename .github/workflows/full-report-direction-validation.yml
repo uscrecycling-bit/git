@@ -1,0 +1,60 @@
+name: 任务 15 完整报告验收
+on:
+  pull_request:
+    paths: ['scripts/full_report.py', '.github/workflows/full-report-direction-validation.yml']
+permissions:
+  contents: read
+jobs:
+  report:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'codex/full-report-direction-20261205'
+    timeout-minutes: 45
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: |
+          sudo apt-get install -y -qq fonts-wqy-microhei > /dev/null
+          pip install -q -r requirements.txt
+      - name: Alpaca 真实完整报告
+        env:
+          APCA_API_KEY_ID: ${{ secrets.APCA_API_KEY_ID }}
+          APCA_API_SECRET_KEY: ${{ secrets.APCA_API_SECRET_KEY }}
+          FULL_PUSH: "0"
+          PYTHONUNBUFFERED: "1"
+        run: |
+          mkdir -p /tmp/full-report
+          RESULT_DIR_STOCK=/tmp/full-report python - <<'PY' > /tmp/reports.log
+          from pathlib import Path
+          import sys
+          import pandas as pd
+          sys.path.insert(0, "scripts")
+          import full_report
+          tickers = ["GOOGL", "NVDA", "TSLA"]
+          for ticker in tickers:
+              archived = Path("data/flow", f"{ticker}.csv")
+              if archived.is_file():
+                  pd.read_csv(archived).tail(15).to_csv(
+                      Path("/tmp/full-report", f"mainforce_{ticker}_daily.csv"), index=False)
+          quiet = full_report.quiet
+          full_report.quiet = lambda fn, *args: (None if fn.__module__ in {"levels_report", "main_force_report"}
+                                                else quiet(fn, *args))
+          full_report.main(tickers)
+          PY
+          python - <<'PY'
+          from pathlib import Path
+          for ticker in ("GOOGL", "NVDA", "TSLA"):
+              text = Path("reports/full", f"{ticker}.md").read_text()
+              first = text.split("## 一、结论速览", 1)[1].split("## 二、", 1)[0]
+              assert "Newey–West t" in first and "| 5 |" in first and "| 20 |" in first
+              assert "合计" not in first
+              print("VERIFIED", ticker)
+              print(first)
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: full-report-direction-preview
+          path: reports/full/
