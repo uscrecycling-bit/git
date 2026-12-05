@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SQRC 管理中心</title>
+<style>
+:root{--bg:#f4f6f8;--card:#fff;--ink:#1d2833;--muted:#65727f;--line:#dce3e9;--blue:#2457a7;--green:#16794a;--red:#b23b32;--amber:#9a6700}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans SC",sans-serif}
+header,main,footer{max-width:1100px;margin:auto;padding:18px}h1{font-size:24px;margin:0}.sub{color:var(--muted);font-size:12px;margin-top:4px}
+nav{margin-top:12px}a{color:var(--blue)}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px;margin:12px 0}
+section{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;min-width:0}
+h2{font-size:15px;margin:0 0 8px}.big{font-size:22px;font-weight:700}.muted{color:var(--muted);font-size:12px}.ok{color:var(--green)}.warn{color:var(--amber)}.bad{color:var(--red)}
+ul{padding-left:20px;margin:6px 0}li{margin:4px 0;overflow-wrap:anywhere}.table{display:grid;gap:8px}.row{padding-bottom:8px;border-bottom:1px solid var(--line)}.badge{display:inline-block;border:1px solid var(--line);border-radius:999px;padding:1px 8px;font-size:11px;margin-left:4px}
+footer{color:var(--muted);font-size:12px}
+@media(max-width:560px){header,main,footer{padding:12px}h1{font-size:21px}}
+</style></head><body>
+<header><h1>西蒙斯量化研究中心 · 管理中心</h1><div class="sub" id="stamp">正在读取仓库数据…</div><nav><a href="index.html">← 返回 Quant Lab 评分卡</a> · <a href="https://github.com/uscrecycling-bit/git">GitHub 仓库</a></nav></header>
+<main>
+<div class="grid" id="summary"></div>
+<div class="grid">
+<section><h2>SSD 数据库</h2><div id="db">读取中…</div></section>
+<section><h2>SQM / SEE 状态</h2><div id="model">读取中…</div></section>
+<section><h2>模型成绩与竞争</h2><div id="score">读取中…</div></section>
+<section><h2>SKB 知识库</h2><div id="knowledge">读取中…</div></section>
+</div>
+<div class="grid">
+<section><h2>Agent 任务队列</h2><div id="tasks">读取中…</div></section>
+<section><h2>待审变更</h2><div id="prs">读取中…</div></section>
+<section><h2>最近自动运行与异常</h2><div id="runs">读取中…</div></section>
+<section><h2>预算与权限</h2><div id="budget">读取中…</div></section>
+</div>
+</main><footer>只展示公开仓库及 GitHub Actions 的已提交数据。缺少来源时显示“未接入”；空榜单不代表模型有效或无效。该页面不下单，不改变正式权重。<br>仓库统计更新时间见每张卡片的来源日期。页面读取失败时可直接查看对应 GitHub 文件。</footer>
+<script type="module">
+const owner="uscrecycling-bit",repo="git",raw="https://raw.githubusercontent.com/"+owner+"/"+repo+"/main/",api="https://api.github.com/repos/"+owner+"/"+repo;
+async function get(url){const r=await fetch(url,{cache:"no-store"});if(!r.ok)throw Error("HTTP "+r.status);return r.json()}
+function set(id,html){document.getElementById(id).innerHTML=html}
+function esc(v){return String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
+function link(url,label){return '<a target="_blank" rel="noopener" href="'+esc(url)+'">'+esc(label)+'</a>'}
+function unavailable(name){return '<span class="muted">'+esc(name)+'：未接入或文件尚未发布</span>'}
+const parts=await Promise.allSettled([
+get(raw+"data/prices_manifest.json"),get(raw+"docs/sixa.json"),get(raw+"shared/research_lab/leaderboard.json"),
+get(raw+"shared/research_lab/agents.json"),get(raw+"shared/skb/knowledge_index.json"),
+get(api+"/actions/runs?branch=main&per_page=15"),get(api+"/pulls?state=open&per_page=100"),get(api+"/issues?state=open&labels=enhancement&per_page=100"),
+get(raw+"shared/aoe/agent_capabilities.json")
+]);
+const val=i=>parts[i].status==="fulfilled"?parts[i].value:null;
+const manifest=val(0),sixa=val(1),leaderboard=val(2),agents=val(3),kb=val(4),actions=val(5),prs=val(6),issues=val(7),caps=val(8);
+document.getElementById("stamp").textContent="数据来自 uscrecycling-bit/git main · 页面不缓存浏览器请求 · "+new Date().toLocaleString();
+let info=[];
+if(manifest){const f=manifest.files||{},p=f.spliced||f.alpaca||{},key=f.spliced?"spliced":"alpaca";info.push(["证券数量",p.tickers??"—",esc(key)+" · "+esc(p.first_session)+" 至 "+esc(p.last_session)]);info.push(["价格数据末日",p.last_session||"—","来源 "+esc(p.source||key)]);}
+if(sixa){info.push(["正式登记因子",Object.keys(sixa.formal_model_registry||{}).length,"不表示已经全面验证"]);info.push(["模型数据日",sixa.last_allowed_close||"—","ML v3："+esc(sixa.training_status?.ml_v3||"未知")+"；P0训练："+esc(sixa.training_status?.p0_training||"未知")]);}
+set("summary",info.map(x=>'<section><div class="muted">'+x[0]+'</div><div class="big">'+x[1]+'</div><div class="muted">'+x[2]+'</div></section>').join("")||'<section>'+unavailable("摘要")+'</section>');
+if(manifest){const f=manifest.files||{},p=f.spliced||f.alpaca||{};set("db",'<div class="big">'+esc(p.tickers??"—")+' securities</div><p>Dataset: '+esc(f.spliced?"spliced":"alpaca")+' ('+esc(p.source||"")+")</p><p>覆盖区间："+esc(p.first_session||"—")+" → "+esc(p.last_session||"—")+"</p><p>交易日数："+esc(p.sessions??"—")+"</p><p>数据哈希："+esc((p.sha256_unzipped||"").slice(0,16))+"…</p>"+link(manifest.release||"https://github.com/"+owner+"/"+repo+"/releases/tag/data-prices","查看数据 Release"));}else set("db",unavailable("prices_manifest"));
+if(sixa){const m=sixa.market||{},r=m.resonance||{};set("model",'<p>最近允许收盘：<b>'+esc(sixa.last_allowed_close||"—")+'</b></p><p>训练状态：ML v3 <b>'+esc(sixa.training_status?.ml_v3||"未知")+'</b> · 旧 6A 择时 <b>'+esc(sixa.training_status?.legacy_6a_timing||"未知")+'</b> · P0 <b>'+esc(sixa.training_status?.p0_training||"未知")+'</b></p><p>正式登记：'+esc(Object.keys(sixa.formal_model_registry||{}).join("、")||"无")+'</p><p>市场状态：'+esc(m.status||"未标注")+' · 看多共振 '+esc(r["看多"]??"—")+' · 风险共振 '+esc(r["风险"]??"—")+'</p><p class="muted">来源：docs/sixa.json；共振计数是观测值，不是经校准的概率。</p>');}else set("model",unavailable("sixa.json"));
+if(leaderboard){const panels=leaderboard.panels||[];set("score",'<p>可比排行榜面板：<b>'+panels.length+'</b></p>'+(panels.length?'<ul>'+panels.map(x=>'<li>'+esc(x.name||x.benchmark_id||"panel")+'</li>').join("")+'</ul>':'<p class="warn">尚无注册 benchmark 结果；不展示虚构成绩。</p>')+'<p>'+link("https://github.com/"+owner+"/"+repo+"/blob/main/shared/research_lab/leaderboard.json","查看排行榜数据")+'</p>');}else set("score",unavailable("leaderboard.json"));
+if(kb){const items=kb.items||kb.entries||[];set("knowledge",'<p>共享索引条目：<b>'+items.length+'</b></p><p>'+link("https://github.com/"+owner+"/"+repo+"/tree/main/shared/skb","查看共享知识索引")+'</p><p class="muted">本地文档不会上传至公开仓库；未发布索引时不计入共享学习进度。</p>');}else set("knowledge",unavailable("SKB shared index"));
+if(issues){const q=(issues||[]).filter(x=>x.title?.startsWith("[AOE]"));set("tasks",'<p>开放的 AOE 任务：<b>'+q.length+'</b></p>'+(q.length?'<div class="table">'+q.slice(0,8).map(x=>'<div class="row">'+link(x.html_url,x.title)+'<div class="muted">'+esc(x.state)+' · '+esc((x.labels||[]).map(y=>y.name).join(", "))+'</div></div>').join("")+'</div>':'<p class="muted">当前没有公开的 AOE 队列任务。</p>'));}else set("tasks",unavailable("GitHub Issues API"));
+if(prs){set("prs",'<p>开放 PR：<b>'+prs.length+'</b></p><div class="table">'+prs.slice(0,10).map(x=>'<div class="row">'+link(x.html_url,"#"+x.number+" "+x.title)+'<span class="badge">'+esc(x.draft?"draft":"open")+'</span><div class="muted">base '+esc(x.base.ref)+' · '+esc(x.user.login)+'</div></div>').join("")+'</div>');}else set("prs",unavailable("GitHub Pull Requests API"));
+if(actions){const runs=actions.workflow_runs||[],failed=runs.filter(x=>x.conclusion==="failure");set("runs",'<p>最近运行数：<b>'+runs.length+'</b> · 最近失败：<b class="'+(failed.length?"bad":"ok")+'">'+failed.length+'</b></p><div class="table">'+runs.slice(0,8).map(x=>'<div class="row">'+link(x.html_url,x.name||x.path)+' <span class="badge">'+esc(x.status)+(x.conclusion?"/"+esc(x.conclusion):"")+'</span><div class="muted">'+esc(x.created_at||"")+'</div></div>').join("")+'</div>');}else set("runs",unavailable("GitHub Actions API"));
+if(agents){const n=(agents.agents||[]).length;const allDisabled=caps&&Object.values(caps.agents||{}).every(x=>x.external_api_enabled===false);set("budget",'<p>注册 Agent：<b>'+n+'</b></p><p>外部 AI API：<b>'+(allDisabled?"配置为关闭":"未公开/未接入")+'</b></p><p>当前仓库没有公开费用账本；本页不估算账单金额。</p><p class="muted">Agent 注册不代表已建立自动调用连接。</p>');}else set("budget",unavailable("agent registry / budget config"));
+</script></body></html>

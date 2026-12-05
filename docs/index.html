@@ -25,6 +25,7 @@ main{max-width:980px;margin:auto;padding:8px 12px 40px;display:grid;gap:10px}
 .lv{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:6px;font-size:12.5px}
 .lv div{background:var(--bg);border-radius:8px;padding:6px 8px}.lv b{font-variant-numeric:tabular-nums}.lv .src{color:var(--mute);font-size:11px;display:block;margin-top:2px}
 .first{font-size:12px;color:var(--mute);margin-top:6px}
+ .manager-link{display:inline-block;margin-top:6px;color:var(--acc);font-size:13px;text-decoration:none;border:1px solid var(--line);border-radius:999px;padding:4px 10px}.manager-link:hover{text-decoration:underline}
 footer{max-width:980px;margin:auto;padding:0 16px 30px;color:var(--mute);font-size:12px}
 @media(max-width:520px){.scores{grid-template-columns:repeat(5,1fr);gap:5px}.s .l{font-size:10px}}
 </style>
@@ -32,6 +33,7 @@ footer{max-width:980px;margin:auto;padding:0 16px 30px;color:var(--mute);font-si
 <body>
 <header>
   <h1>Quant Lab 评分卡</h1>
+  <a class="manager-link" href="management.html">打开 SQRC 管理中心 →</a>
   <div class="meta" id="meta">加载中…</div>
   <div class="bar" id="filters">
     <button data-g="全部" class="on">全部</button><button data-g="七大">七大</button><button data-g="自选">自选</button><button data-g="指数">指数</button>
