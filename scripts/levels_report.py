@@ -66,12 +66,12 @@ def big_prints_section(ticker: str) -> list[str]:
         return ["", f"八、逐笔大单 / 场外大宗：取数失败（{e}）"]
 
 
-def main(ticker: str):
+def main(ticker: str, prices=None):
     import yfinance as yf
     from tech_report import load
 
     ticker = ticker.upper().replace(".", "-")
-    d = load(ticker, start=(pd.Timestamp.today() - pd.Timedelta(days=800)).strftime("%Y-%m-%d"))
+    d = prices if prices is not None else load(ticker, start=(pd.Timestamp.today() - pd.Timedelta(days=800)).strftime("%Y-%m-%d"))
     spot = float(d["Close"].iloc[-1])
     L: list[tuple[float, str, float]] = []
     lines = [f"===== {ticker} 机构阻力位 / 支撑位 | 数据截至 {d.index[-1].date()} | 收盘 {spot:.2f} =====", ""]
@@ -170,7 +170,8 @@ def main(ticker: str):
         mark = "  ← 现价" if lo_ <= spot < lo_ + step else ""
         lines.append(f"  {lo_:7.1f}–{lo_+step:7.1f}  {int(r['天数']):4d}  {r['上涨日成交额']/1e8:11.0f}  {r['下跌日成交额']/1e8:11.0f}  {r['净额']/1e8:+10.0f}{mark}")
     lines.append("  看法：现价上方净额为负（卖盘多）的价区，是之前大量卖出/被套的地方，反弹到那里容易遇到抛压。")
-    lines += big_prints_section(ticker)
+    if prices is None:
+        lines += big_prints_section(ticker)
     lines += ["", "提醒：这些价位描述的是筹码和仓位分布，不保证价格会在那里停住。不构成投资建议。"]
 
     text = "\n".join(lines)
