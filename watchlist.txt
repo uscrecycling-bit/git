@@ -30,3 +30,20 @@ WMT
 XOM
 JPM
 HD
+
+# 电力（AI 用电 / 核电 / 电网）
+VST
+CEG
+NRG
+TLN
+GEV
+OKLO
+SMR
+CCJ
+VRT
+
+# 量子计算
+IONQ
+RGTI
+QBTS
+QUBT

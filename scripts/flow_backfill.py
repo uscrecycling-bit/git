@@ -35,6 +35,9 @@ TIER2 = ["BRK.B", "LLY", "V", "MA", "COST", "PEP", "MRK", "ABBV", "BAC", "WFC", 
          "ANET", "SHOP", "UBER", "ABNB", "PYPL", "SQ", "HOOD", "SOFI", "RIVN", "NIO", "BABA", "PDD", "DIS", "NKE",
          "SBUX", "MCD", "T", "VZ", "TMUS", "PFE", "JNJ", "TMO", "DHR", "NEE", "CEG", "SNOW", "DDOG", "NET", "ZS",
          "MRVL", "ON", "SMR", "OKLO", "IONQ", "RGTI", "NBIS", "APP", "RDDT"]
+# 主题：电力（AI 用电 / 核电 / 电网）与量子计算（2026-12-05 用户点名），补一年
+POWER = ["VST", "CEG", "NRG", "TLN", "GEV", "NEE", "SO", "DUK", "OKLO", "SMR", "NNE", "CCJ", "LEU", "BWXT", "ETN", "VRT", "PWR", "URA", "XLU"]
+QUANTUM = ["IONQ", "RGTI", "QBTS", "QUBT", "LAES", "ARQQ", "IBM", "QTUM"]
 TIER2_DAYS = int(os.getenv("FLOW_TIER2_DAYS", "120"))
 
 
@@ -42,7 +45,7 @@ def default_tickers() -> list[str]:
     wl = ROOT / "watchlist.txt"
     extra = [ln.strip().upper() for ln in wl.read_text(encoding="utf-8").splitlines()
              if ln.strip() and not ln.startswith("#")] if wl.is_file() else []
-    return list(dict.fromkeys(MAG7 + ETFS + HOT + extra + TIER2_ETF + TIER2))  # 轮流补、新日期优先，预算用完下次接着补
+    return list(dict.fromkeys(MAG7 + ETFS + HOT + POWER + QUANTUM + extra + TIER2_ETF + TIER2))  # 轮流补、新日期优先，预算用完下次接着补
 DEST = ROOT / "data" / "flow"
 COLS = ["收盘", "VWAP", "成交额", "主动净流入", "大单净买", "特大单净买", "场外占比", "场外大宗", "大宗均价",
         "大单买额", "大单买股", "大单卖额", "大单卖股"]
@@ -98,7 +101,7 @@ def main(tickers: list[str]):
             days = [d for d in daily.index if d in ready]
             if not days:
                 missing.append(f"{tk} 没有可用 SIP 日线")
-        if tk in TIER2 or tk in TIER2_ETF:  # 第二层只要最近 TIER2_DAYS 天
+        if (tk in TIER2 or tk in TIER2_ETF) and tk not in POWER + QUANTUM:  # 第二层只要最近 TIER2_DAYS 天
             cut = pd.Timestamp(today) - pd.Timedelta(days=TIER2_DAYS)
             days = [d for d in days if d >= cut]
         todo[tk] = [d for d in sorted(days, reverse=True) if d not in have]  # 新的先补

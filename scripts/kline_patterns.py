@@ -22,7 +22,8 @@ from quant_lab import alpaca_data as ad  # noqa: E402
 
 WATCH = ["SPY", "QQQ", "IWM", "DIA", "SMH", "XLK", "XLF", "XLE", "XLV", "XLI", "XLY", "XLP", "XLU", "XLB", "XLRE", "XLC",
          "NVDA", "AAPL", "MSFT", "AMZN", "GOOGL", "META", "TSLA", "AMD", "AVGO", "MU", "TSM", "PLTR", "COIN", "MSTR",
-         "NFLX", "ORCL", "CRM", "VST", "CRWD", "PANW", "SNDK", "ADBE", "NOW", "UNH", "JPM", "XOM", "WMT", "HD", "KO", "PG"]
+         "NFLX", "ORCL", "CRM", "VST", "CRWD", "PANW", "SNDK", "ADBE", "NOW", "UNH", "JPM", "XOM", "WMT", "HD", "KO", "PG",
+         "CEG", "NRG", "TLN", "GEV", "OKLO", "SMR", "CCJ", "VRT", "ETN", "IONQ", "RGTI", "QBTS", "QUBT"]
 COST = 0.001
 
 
