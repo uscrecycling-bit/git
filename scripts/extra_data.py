@@ -73,21 +73,23 @@ def short_interest():
 
 # ---------- 2. Cboe 全市场 Put/Call（每日市场统计） ----------
 def cboe_pc(days: int = 10):
+    """Cboe 每日市场统计页面（公开 HTML 表格，?dt=日期）。"""
+    names = {"总P/C": "TOTAL PUT/CALL RATIO", "股票P/C": "EQUITY PUT/CALL RATIO",
+             "指数P/C": "INDEX PUT/CALL RATIO", "SPX P/C": "SPX + SPXW + SPXO PUT/CALL RATIO"}
+    hdr = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Safari/537.36"}
     rows = []
     for day in pd.bdate_range(end=pd.Timestamp.today().normalize() - pd.Timedelta(days=1), periods=days):
-        url = f"https://cdn.cboe.com/api/global/us_options/market_statistics/daily/{day:%Y-%m-%d}_daily_options"
-        r = requests.get(url, headers=UA, timeout=30)
+        r = requests.get("https://www.cboe.com/us/options/market_statistics/daily/", params={"dt": f"{day:%Y-%m-%d}"},
+                         headers=hdr, timeout=30)
         if r.status_code != 200:
             continue
-        j = r.json()
+        text = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", r.text))
         rec = {"日期": f"{day:%Y-%m-%d}"}
-        for it in j.get("ratios", []):
-            n, v = str(it.get("name", "")).upper(), it.get("value")
-            key = "总P/C" if "TOTAL" in n else "股票P/C" if "EQUITY" in n else "指数P/C" if "INDEX" in n and "VIX" not in n \
-                else "SPX P/C" if "SPX" in n else None
-            if key:
-                rec[key] = float(v)
-        if len(rec) > 1:
+        for k, label in names.items():
+            m = re.search(re.escape(label) + r"\s+([0-9]*\.[0-9]+)", text)
+            if m:
+                rec[k] = float(m.group(1))
+        if "总P/C" in rec:
             rows.append(rec)
     if not rows:
         raise RuntimeError("Cboe 没有返回数据")
