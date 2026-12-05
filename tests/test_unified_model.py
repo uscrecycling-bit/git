@@ -1,0 +1,78 @@
+import numpy as np
+import pandas as pd
+
+from quant_lab import unified_model as um
+
+
+def _vix(ratios, end="2026-12-04"):
+    idx = pd.bdate_range(end=end, periods=len(ratios))
+    return pd.DataFrame({"VIX": np.array(ratios) * 20, "VIX3M": 20.0}, index=idx)
+
+
+def _fc(pred, base=0.16, end="2026-12-04"):
+    return pd.DataFrame({"预测波动20": [pred], "基准波动20": [base]}, index=pd.DatetimeIndex([end]))
+
+
+def test_panic_subsiding_needs_recent_inversion_and_relief():
+    assert um.panic_subsiding(_vix([0.9] * 8 + [1.10, 0.93]))["消退"]
+    assert not um.panic_subsiding(_vix([0.9] * 10))["消退"]
+    assert not um.panic_subsiding(_vix([0.9] * 8 + [1.10, 1.02]))["消退"]  # 还在倒挂
+    # 倒挂发生在 10 个交易日之前，不算
+    assert not um.panic_subsiding(_vix([1.2] + [0.9] * 10))["消退"]
+
+
+def test_panic_ignores_future_rows_and_stale_data():
+    vf = _vix([0.9] * 12 + [1.2, 0.9, 0.9], end="2026-12-08")
+    assert um.panic_subsiding(vf)["消退"]
+    # asof 在倒挂那天之前：看不到之后的倒挂
+    assert not um.panic_subsiding(vf, asof=vf.index[11])["消退"]
+    assert um.panic_subsiding(vf, asof=pd.Timestamp("2026-12-30"))["可用"] is False
+
+
+def test_vol_factor_targets_baseline():
+    assert um.vol_factor(_fc(0.12))["系数"] == 1.0
+    assert um.vol_factor(_fc(0.32))["系数"] == 0.5
+    assert um.vol_factor(_fc(1.0))["系数"] == um.VOL_FLOOR
+    assert um.vol_factor(None)["系数"] == 0.5
+
+
+def test_oneil_only_halves_never_closes():
+    calm = {"可用": True, "消退": False, "倒挂中": False, "比值": .9, "近期最高": .9}
+    vol1 = {"可用": True, "系数": 1.0, "预测波动": .12, "基准波动": .16}
+    assert um.market_gate(0.62, False, calm, vol1, {"状态": "确认上升"})["仓位上限"] == 1.0
+    assert um.market_gate(0.62, False, calm, vol1, {"状态": "上升承压", "派发日": 9})["仓位上限"] == 0.5
+    g = um.market_gate(0.62, False, calm, vol1, {"状态": "调整中"})
+    assert g["状态"] == "减半" and g["仓位上限"] == 0.5
+
+
+def test_gate_breadth_levels_and_relief():
+    calm, vol1 = {"可用": True, "消退": False, "倒挂中": False, "比值": .9, "近期最高": .9}, {"可用": True, "系数": 1.0, "预测波动": .12, "基准波动": .16}
+    up = {"状态": "确认上升"}
+    assert um.market_gate(0.62, False, calm, vol1, up)["状态"] == "开放"
+    assert um.market_gate(0.45, False, calm, vol1, up)["仓位上限"] == 0.5
+    assert um.market_gate(0.30, False, calm, vol1)["状态"] == "关闭"
+    relief = dict(calm, 消退=True)
+    assert um.market_gate(0.30, False, relief, vol1, up)["仓位上限"] == 0.5
+    assert um.market_gate(0.30, True, calm, vol1, up)["仓位上限"] == 0.5
+    assert um.market_gate(0.62, False, calm, dict(vol1, 系数=0.5), up)["状态"] == "减半"
+
+
+def test_calls_only_value_factor_gets_weight_and_tops_sell_first():
+    board = pd.DataFrame({"代码": ["A", "B", "C", "D"], "顶部结论": ["", "", "🔴 离场", "🟠 减仓"],
+                          "止损%": [-0.05, -0.05, -0.05, -0.05]})
+    gate = {"状态": "开放", "仓位上限": 1.0}
+    out = um.unified_calls(board, {"A", "C"}, gate).set_index("代码")
+    assert out.loc["A", "统一结论"].startswith("✅")
+    assert out.loc["B", "统一结论"].startswith("—") and out.loc["B", "选股分"] == 0
+    assert out.loc["C", "统一结论"].startswith("🔴")  # 顶部先卖，哪怕入选价值因子
+    assert out.loc["D", "统一结论"].startswith("🟠")
+    # 1% 风险 / 5% 止损 = 20%，被单只 10% 和 上限÷入选数（1/2）限制 → 10%
+    assert out.loc["A", "统一仓位"] == 0.10
+
+
+def test_calls_respect_closed_gate_and_cap_split():
+    board = pd.DataFrame({"代码": list("ABCDEFGHIJ"), "顶部结论": "", "止损%": -0.08})
+    out = um.unified_calls(board, set("ABCDEFGHIJ"), {"状态": "减半", "仓位上限": 0.5})
+    assert np.isclose(out["统一仓位"].sum(), 0.5)
+    closed = um.unified_calls(board, {"A"}, {"状态": "关闭", "仓位上限": 0.0})
+    assert closed.set_index("代码").loc["A", "统一结论"].startswith("⏳")
