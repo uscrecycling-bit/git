@@ -82,7 +82,15 @@ def scenario_stats(path, scores, as_of):
 def pillar_history(path, name, score, as_of):
     if pd.isna(score):
         return []
-    report = validation_artifact(path, as_of).get("standalone", {}).get("validation", {})
+    artifact = validation_artifact(path, as_of)
+    standalone = artifact.get("standalone", {})
+    try:
+        cutoff = standalone.get("as_of", artifact.get("as_of"))
+        if not cutoff or pd.Timestamp(cutoff) > pd.Timestamp(as_of):
+            return []
+    except (TypeError, ValueError):
+        return []
+    report = standalone.get("validation", {})
     return covered_horizons(report.get(name, {}).get(str(int(score)), {}))
 
 
