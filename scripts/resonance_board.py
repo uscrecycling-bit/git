@@ -731,6 +731,12 @@ def main():
     # 📌 今日决定（一屏）：大盘能不能做 → 买什么 → 卖什么 → 重点关注
     r["结论"] = r.apply(decide, axis=1)
     mctx = market_context()
+    vs_pool = value_set()
+    r["好公司"] = r["代码"].isin(vs_pool)
+    r["强趋势"] = (r["阶段"] == "②上升") & r["书本"].fillna("").str.contains("趋势模板")
+    both = r[r["好公司"] & r["强趋势"]].sort_values("技术", ascending=False)
+    val_wait = r[r["好公司"] & ~r["强趋势"]].sort_values("技术", ascending=False)
+    strong_only = r[~r["好公司"] & r["强趋势"]].sort_values("RS评级", ascending=False)
     buy = r[r["结论"].str.startswith("✅")].sort_values(["四师", "技术"], ascending=False)
     tryb = r[r["结论"].str.startswith("🟡")].sort_values(["四师", "技术"], ascending=False)
     sell = r[r["结论"].str.match("🔴|🟠")]
@@ -741,6 +747,10 @@ def main():
            + ("；SPY 在 200 日线下方 → 总仓位 ≤50%" if spy.iloc[-1] <= m200 else "") + "。",
            f"   - 广度：{market_lines(mctx)[0]}。",
            f"   - 情绪：{market_lines(mctx)[1]}。",
+           f"   - **选股池**（用户定：基本面好 = 价值前 20%；趋势好 = 第②阶段 + 趋势模板）：",
+           f"     · 好公司 + 强趋势（首选，{len(both)} 只）：{nm(both, 12)}",
+           f"     · 好公司、等趋势转强（{len(val_wait)} 只）：{nm(val_wait, 12)}",
+           f"     · 强势股（趋势好，基本面待查，{len(strong_only)} 只）：{nm(strong_only, 12)}",
            f"2. **可以买 ✅**（{len(buy)} 只）：{nm(buy)}",
            f"3. **试探 1/3 🟡**（{len(tryb)} 只）：{nm(tryb)}",
            f"4. **减仓 / 离场 🟠🔴**（{len(sell)} 只）：{nm(sell)}",
