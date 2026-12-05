@@ -113,7 +113,7 @@ def make_snapshot(tickers, now, live=True, archive_recommendation=False):
     client = finnhub.Client() if live else None
     if client is not None and not client.token:
         errors["finnhub"] = "missing_api_key"
-    recommendations = {}
+    recommendations, earnings_estimates = {}, {}
     dix_metrics = sixa.dated_json(ROOT / "data/dix/latest.json", "as_of", day, 7)
     market["dix"] = dix_metrics or {"status": "missing"}
     fear = sixa.dated_json(ROOT / "data/fear_greed/market_v3.json", "as_of", day, 7)
@@ -190,6 +190,7 @@ def make_snapshot(tickers, now, live=True, archive_recommendation=False):
             beats = isolated(issues, "finnhub_earnings_surprises",
                              lambda: client.earnings_beats(ticker, observed_day), None)
             if earning:
+                earnings_estimates[ticker] = earning
                 ea["Finnhub 下次财报"] = earning
                 ea["财报风险提示"] = finnhub.earnings_warning(earning)
             if recommendation or beats:
@@ -222,8 +223,25 @@ def make_snapshot(tickers, now, live=True, archive_recommendation=False):
                            "options_gex": isolated(issues, "GEX", lambda: sixa.option_snapshot(ROOT, ticker, day), {}),
                            "unavailable": sorted(issues)}
     if archive_recommendation:
+        watchlist = ROOT / "watchlist.txt"
+        if client is not None and client.token and watchlist.is_file():
+            from quant_lab.scanners import read_watchlist
+
+            for ticker in checked_tickers([*tickers, *read_watchlist(watchlist)]):
+                if ticker in tickers:
+                    continue
+                recommendation = isolated(errors, f"finnhub_rec_{ticker}",
+                                          lambda: client.recommendation(ticker, now.date()), None)
+                earning = isolated(errors, f"finnhub_eps_{ticker}",
+                                   lambda: client.next_earnings(ticker, now.date()), None)
+                if recommendation:
+                    recommendations[ticker] = recommendation
+                if earning:
+                    earnings_estimates[ticker] = earning
         isolated(errors, "finnhub_archive",
                  lambda: finnhub.archive_recommendations(ROOT, now, recommendations), None)
+        isolated(errors, "finnhub_eps_archive",
+                 lambda: finnhub.archive_eps(ROOT, now, earnings_estimates), None)
     probabilities = isolated(errors, "market_forecast", lambda: sixa.market_probabilities(ROOT / "data/forecast/spy_oos.csv", day), {})
     market["probabilities"] = probabilities or {"status": "missing"}
     rotation = isolated(errors, "sector_rotation", lambda: sector_rotation.latest(tape["Close"]), {}) if "Close" in tape else {}

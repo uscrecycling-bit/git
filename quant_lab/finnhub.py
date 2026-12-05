@@ -15,6 +15,7 @@ import requests
 API = "https://finnhub.io/api/v1"
 RATINGS = ("strongBuy", "buy", "hold", "sell", "strongSell")
 FIELDS = ("ticker", "observed_at", "period", "buy_share", "change_1m_pp", "change_3m_pp")
+EPS_FIELDS = ("ticker", "observed_at", "release_date", "fiscal_year", "fiscal_quarter", "eps_estimate")
 
 
 class FinnhubError(RuntimeError):
@@ -75,9 +76,14 @@ class Client:
             release = provider_date(row.get("date"))
             if (row.get("symbol") == ticker and release is not None
                     and 0 <= (release - day).days <= horizon and row.get("epsActual") is None):
+                estimate = row.get("epsEstimate")
+                year, quarter = row.get("year"), row.get("quarter")
                 events.append({"date": release.isoformat(), "days_to_earnings": (release - day).days,
                                "session": {"bmo": "盘前", "amc": "盘后", "dmh": "盘中"}.get(row.get("hour")),
                                "source": "Finnhub", "status": "observation"})
+                if (type(estimate) in (float, int) and math.isfinite(estimate)
+                        and type(year) is int and type(quarter) is int and 1 <= quarter <= 4):
+                    events[-1].update(eps_estimate=estimate, fiscal_year=year, fiscal_quarter=quarter)
         return min(events, key=lambda event: event["date"]) if events else None
 
     def recommendation(self, ticker, day):
@@ -130,9 +136,19 @@ def provider_date(value):
 
 def archive_recommendations(root: Path, observed_at, rows):
     """Keep one per ticker each NY date, including the capture time and derived values."""
+    return archive_observations(root / "data/finnhub/recommendation", observed_at, rows, FIELDS)
+
+
+def archive_eps(root: Path, observed_at, events):
+    rows = {ticker: {"release_date": event["date"], **{k: event[k] for k in EPS_FIELDS[3:]}}
+            for ticker, event in events.items() if "eps_estimate" in event}
+    return archive_observations(root / "data/finnhub/eps_estimates", observed_at, rows, EPS_FIELDS)
+
+
+def archive_observations(folder, observed_at, rows, fields):
     if not rows:
         return
-    target = root / "data/finnhub/recommendation" / f"{observed_at.date()}.csv"
+    target = folder / f"{observed_at.date()}.csv"
     target.parent.mkdir(parents=True, exist_ok=True)
     current = {}
     if target.is_file():
@@ -144,7 +160,7 @@ def archive_recommendations(root: Path, observed_at, rows):
             current[ticker] = {"ticker": ticker, "observed_at": stamp, **metrics}
     with NamedTemporaryFile("w", encoding="utf-8", newline="", dir=target.parent, delete=False) as stream:
         temporary = Path(stream.name)
-        writer = csv.DictWriter(stream, fieldnames=FIELDS)
+        writer = csv.DictWriter(stream, fieldnames=fields)
         writer.writeheader()
         writer.writerows(current[ticker] for ticker in sorted(current))
     try:
