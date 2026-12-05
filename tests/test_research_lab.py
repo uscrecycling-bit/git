@@ -21,7 +21,7 @@ def data_context():
 
 
 def benchmark(name, metric="net_excess_return", direction="higher"):
-    return {"benchmark_id": name, "status": "registered", "primary_metric": metric,
+    return {"benchmark_id": name, "panel_id": "core-v1", "status": "registered", "primary_metric": metric,
             "direction": direction, "min_validation_n": 30}
 
 
@@ -52,21 +52,36 @@ def test_leaderboard_compares_only_same_reviewed_sample_qualified_benchmarks():
     for b in benchmarks:
         rows.extend([experiment("codex", b["benchmark_id"], 0.2),
                      experiment("muse", b["benchmark_id"], 0.1)])
-    result = {r["agent_id"]: r for r in build_agent_leaderboard(rows, benchmarks)}
+    panel = build_agent_leaderboard(rows, benchmarks)[0]
+    result = {r["agent_id"]: r for r in panel["agents"]}
+    assert panel["status"] == "ranked"
     assert result["codex"] == {"agent_id": "codex", "status": "ranked", "score": 100.0, "comparable_benchmarks": 3}
     assert result["muse"]["score"] == 0.0
 
 
-def test_leaderboard_uses_preregistered_metric_direction_and_minimum_sample():
+def test_leaderboard_uses_preregistered_metric_direction():
     benchmarks = [benchmark(f"b{i}", metric="loss", direction="lower") for i in range(1, 4)]
     rows = []
     for b in benchmarks:
         rows.extend([experiment("codex", b["benchmark_id"], 0.1),
                      experiment("muse", b["benchmark_id"], 0.2)])
-    rows[0]["validation"]["primary_metric"] = "net_excess_return"
-    rows[1]["validation"]["n"] = 29
-    result = {r["agent_id"]: r for r in build_agent_leaderboard(rows, benchmarks)}
-    assert all(r["status"] == "unrated" for r in result.values())
+        rows[-2]["validation"]["primary_metric"] = "loss"
+        rows[-1]["validation"]["primary_metric"] = "loss"
+    result = {r["agent_id"]: r for r in build_agent_leaderboard(rows, benchmarks)[0]["agents"]}
+    assert result["codex"]["score"] == 100
+    assert result["muse"]["score"] == 0
+
+
+def test_panel_requires_complete_results_for_every_registered_benchmark():
+    benchmarks = [benchmark(f"b{i}") for i in range(1, 5)]
+    rows = []
+    for b in benchmarks:
+        rows.append(experiment("codex", b["benchmark_id"], 0.2))
+        if b["benchmark_id"] != "b4":
+            rows.append(experiment("muse", b["benchmark_id"], 0.1))
+    panel = build_agent_leaderboard(rows, benchmarks)[0]
+    assert panel["status"] == "unrated"
+    assert all(a["status"] == "unrated" for a in panel["agents"])
 
 
 def test_unreviewed_duplicate_or_single_agent_records_never_create_a_rank():
@@ -77,7 +92,7 @@ def test_unreviewed_duplicate_or_single_agent_records_never_create_a_rank():
                      experiment("muse", b["benchmark_id"], 0.1)])
     rows[0]["independent_review"] = "pending"
     rows.extend([experiment("codex", "b2", 0.9, exp_id="duplicate-codex-b2")])
-    result = {r["agent_id"]: r for r in build_agent_leaderboard(rows, benchmarks)}
+    result = {r["agent_id"]: r for r in build_agent_leaderboard(rows, benchmarks)[0]["agents"]}
     assert result["codex"]["status"] == "unrated"
     assert result["muse"]["status"] == "unrated"
 

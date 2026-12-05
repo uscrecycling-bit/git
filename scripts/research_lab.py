@@ -53,8 +53,8 @@ def main() -> int:
         result = {
             "schema_version": "1.0",
             "generated_from": "shared/research_lab/experiments/",
-            "minimum_comparable_benchmarks_per_agent": 3,
-            "agents": build_agent_leaderboard(experiments, benchmarks),
+            "minimum_comparable_benchmarks_per_panel": 3,
+            "panels": build_agent_leaderboard(experiments, benchmarks),
             "note": "Agent research ranking compares only reviewed, sample-qualified results on identical registered benchmarks; it is not a model-performance or investment ranking.",
         }
         text = json.dumps(result, ensure_ascii=False, indent=2) + "\n"

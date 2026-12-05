@@ -1,14 +1,8 @@
 {
   "schema_version": "1.0",
   "generated_from": "shared/research_lab/experiments/",
-  "minimum_comparable_benchmarks_per_agent": 3,
-  "agents": [
-    {"agent_id": "chatgpt", "status": "unrated", "score": null, "comparable_benchmarks": 0},
-    {"agent_id": "claude", "status": "unrated", "score": null, "comparable_benchmarks": 0},
-    {"agent_id": "codex", "status": "unrated", "score": null, "comparable_benchmarks": 0},
-    {"agent_id": "gemini", "status": "unrated", "score": null, "comparable_benchmarks": 0},
-    {"agent_id": "muse", "status": "unrated", "score": null, "comparable_benchmarks": 0}
-  ],
+  "minimum_comparable_benchmarks_per_panel": 3,
+  "panels": [],
   "note": "No benchmark has been registered. This is not a model-performance ranking."
 }
 

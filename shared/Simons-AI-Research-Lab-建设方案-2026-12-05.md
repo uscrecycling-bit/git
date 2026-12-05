@@ -56,7 +56,7 @@ PR #42 的预注册假设、统一基准、样本外验证、复核和零权重�
 
 ### Agent 研究排行榜
 
-排行榜评价研究实验，不直接代表模型盈利能力。只在相同预注册任务、数据版本、股票池、验证期、主指标和成本下比较；每个 Agent/benchmark 只计一个预注册版本。报告验证期净超额、验证样本数、显著性、复现/独立复核状态和覆盖率。未完成复核或不满足统一门槛的项目显示“未评级”，不能靠重复提交择优。Agent 排名不能自动改变生产票数或权重。
+排行榜评价研究实验，不直接代表模型盈利能力。只在固定预注册的 benchmark 面板中比较；入榜 Agent 必须在面板内所有 benchmark 上使用相同数据版本、股票池、验证期、主指标和成本，至少覆盖三个 benchmark。报告验证期净超额、验证样本数、显著性、复现/独立复核状态和覆盖率。未完成复核或不满足统一门槛的项目显示“未评级”，不能靠重复提交择优。Agent 排名不能自动改变生产票数或权重。
 
 ## 分阶段路线图
 
@@ -71,7 +71,7 @@ PR #42 的预注册假设、统一基准、样本外验证、复核和零权重�
 
 ## 第一阶段文件和明确不做事项
 
-本阶段新增研究任务 Issue 模板、`quant_lab/research_lab.py`、`scripts/research_lab.py`、`shared/research_lab/` 契约、示例记录和 `tests/test_research_lab.py`。排行榜仅接受已复核、达到各 benchmark 最低样本数的同任务结果；没有可比结果时返回未评级榜单。不得修改 `quant_lab/unified_model.py`、`data/model_registry.json` 或正式模型权重。
+本阶段新增研究任务 Issue 模板、`quant_lab/research_lab.py`、`scripts/research_lab.py`、`shared/research_lab/` 契约、示例记录和 `tests/test_research_lab.py`。排行榜仅接受已复核、达到各 benchmark 最低样本数且同一面板完整覆盖的结果；没有可比结果时返回空面板。不得修改 `quant_lab/unified_model.py`、`data/model_registry.json` 或正式模型权重。
 
 本阶段不启动真实训练、不下载/复制 Release 数据、不新增付费数据源、不自动调用任一 AI API、不向个人账户或交易接口发送数据，也不自动晋级信号。其余阶段逐个独立 PR、测试并由 Claude 审核。
 

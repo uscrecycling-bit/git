@@ -4,6 +4,7 @@ from __future__ import annotations
 import math
 import re
 from collections import Counter
+from datetime import date
 from typing import Any
 
 AGENT_IDS = frozenset({"claude", "codex", "muse", "chatgpt", "gemini"})
@@ -28,14 +29,22 @@ def validate_data_context(context: dict[str, Any]) -> None:
     _require(required <= context.keys(), f"data context missing {sorted(required - context.keys())}")
     _require(bool(str(context["dataset_id"]).strip()), "dataset_id must be non-empty")
     _require(bool(str(context["source"]).strip()), "source must be non-empty")
-    _require(bool(str(context["as_of"]).strip()), "as_of must be non-empty")
+    try:
+        date.fromisoformat(context["as_of"])
+    except (TypeError, ValueError):
+        raise LabValidationError("as_of must be an ISO date") from None
     _require(bool(SHA256_RE.fullmatch(str(context["manifest_sha256"]))), "manifest_sha256 must be lowercase SHA-256")
     _require(isinstance(context["point_in_time"], bool), "point_in_time must be boolean")
     coverage = context["coverage"]
     _require(isinstance(coverage, dict) and {"start", "end", "symbols"} <= coverage.keys(),
              "coverage requires start, end and symbols")
-    _require(coverage["start"] <= coverage["end"], "coverage start must not be after end")
-    _require(isinstance(coverage["symbols"], int) and coverage["symbols"] >= 0,
+    try:
+        coverage_start = date.fromisoformat(coverage["start"])
+        coverage_end = date.fromisoformat(coverage["end"])
+    except (TypeError, ValueError):
+        raise LabValidationError("coverage dates must be ISO dates") from None
+    _require(coverage_start <= coverage_end, "coverage start must not be after end")
+    _require(type(coverage["symbols"]) is int and coverage["symbols"] >= 0,
              "coverage.symbols must be a non-negative integer")
 
 
@@ -59,6 +68,8 @@ def validate_benchmarks(registry: dict[str, Any]) -> None:
         bid = benchmark.get("benchmark_id")
         _require(isinstance(bid, str) and bid and bid not in ids, "benchmark_id must be unique and non-empty")
         ids.add(bid)
+        _require(isinstance(benchmark.get("panel_id"), str) and benchmark["panel_id"],
+                 f"{bid}: panel_id is required for apples-to-apples ranking")
         _require(benchmark.get("status") in {"registered", "retired"}, f"{bid}: invalid status")
         _require(benchmark.get("primary_metric"), f"{bid}: primary_metric required")
         _require(benchmark.get("direction") in {"higher", "lower"}, f"{bid}: direction must be explicit")
@@ -86,9 +97,13 @@ def validate_experiment(record: dict[str, Any], benchmark_by_id: dict[str, dict[
         value = validation.get("value")
         _require(isinstance(value, (int, float)) and math.isfinite(value), "validation value must be finite")
         n = validation.get("n")
-        _require(isinstance(n, int) and n >= 0, "validation n must be a non-negative integer")
-        _require(bool(validation.get("start")) and bool(validation.get("end")), "validation period dates required")
-        _require(validation["start"] <= validation["end"], "validation start must not be after end")
+        _require(type(n) is int and n >= 0, "validation n must be a non-negative integer")
+        try:
+            val_start = date.fromisoformat(validation["start"])
+            val_end = date.fromisoformat(validation["end"])
+        except (TypeError, ValueError):
+            raise LabValidationError("validation dates must be ISO dates") from None
+        _require(val_start <= val_end, "validation start must not be after end")
     else:
         _require(validation is None, "non-complete experiments must not publish validation results")
 
@@ -103,7 +118,7 @@ def build_agent_leaderboard(experiments: list[dict[str, Any]],
     """
     bmap = {b["benchmark_id"]: b for b in benchmarks if b.get("status") == "registered"}
     counts = Counter((e.get("agent_id"), e.get("benchmark_id")) for e in experiments)
-    eligible: dict[str, list[tuple[str, float]]] = {}
+    eligible: dict[str, dict[str, float]] = {}
     for exp in experiments:
         key = (exp.get("agent_id"), exp.get("benchmark_id"))
         benchmark = bmap.get(exp.get("benchmark_id"))
@@ -116,30 +131,43 @@ def build_agent_leaderboard(experiments: list[dict[str, Any]],
                 or not isinstance(result.get("value"), (int, float))
                 or not math.isfinite(result["value"])):
             continue
-        eligible.setdefault(exp["benchmark_id"], []).append((exp["agent_id"], float(result["value"])))
+        eligible.setdefault(exp["benchmark_id"], {})[exp["agent_id"]] = float(result["value"])
 
-    points: dict[str, list[float]] = {}
-    for benchmark_id, rows in eligible.items():
-        if len({agent for agent, _ in rows}) < 2:
-            continue
-        benchmark = bmap[benchmark_id]
-        ordered = sorted(rows, key=lambda row: row[1], reverse=benchmark["direction"] == "higher")
-        n = len(ordered)
-        i = 0
-        while i < n:
-            j = i + 1
-            while j < n and ordered[j][1] == ordered[i][1]:
-                j += 1
-            percentile = 100.0 if n == 1 else 100.0 * (1.0 - ((i + j - 1) / 2) / (n - 1))
-            for agent, _ in ordered[i:j]:
-                points.setdefault(agent, []).append(percentile)
-            i = j
+    panels: dict[str, list[str]] = {}
+    for benchmark_id, benchmark in bmap.items():
+        panels.setdefault(benchmark["panel_id"], []).append(benchmark_id)
 
-    return [
-        {"agent_id": agent,
-         "status": "ranked" if len(points.get(agent, [])) >= MIN_RANKED_BENCHMARKS else "unrated",
-         "score": round(sum(points[agent]) / len(points[agent]), 2) if len(points.get(agent, [])) >= MIN_RANKED_BENCHMARKS else None,
-         "comparable_benchmarks": len(points.get(agent, []))}
-        for agent in sorted(AGENT_IDS)
-    ]
+    result = []
+    for panel_id, benchmark_ids in sorted(panels.items()):
+        benchmark_ids.sort()
+        common_agents = set(AGENT_IDS)
+        for benchmark_id in benchmark_ids:
+            common_agents &= eligible.get(benchmark_id, {}).keys()
+        can_rank = len(benchmark_ids) >= MIN_RANKED_BENCHMARKS and len(common_agents) >= 2
+        points: dict[str, list[float]] = {agent: [] for agent in common_agents}
+        if can_rank:
+            for benchmark_id in benchmark_ids:
+                values = eligible[benchmark_id]
+                ordered = sorted(((agent, values[agent]) for agent in common_agents),
+                                 key=lambda row: row[1],
+                                 reverse=bmap[benchmark_id]["direction"] == "higher")
+                n = len(ordered)
+                i = 0
+                while i < n:
+                    j = i + 1
+                    while j < n and ordered[j][1] == ordered[i][1]:
+                        j += 1
+                    percentile = 100.0 * (1.0 - ((i + j - 1) / 2) / (n - 1))
+                    for agent, _ in ordered[i:j]:
+                        points[agent].append(percentile)
+                    i = j
+        rows = []
+        for agent in sorted(AGENT_IDS):
+            ranked = can_rank and agent in common_agents
+            rows.append({"agent_id": agent, "status": "ranked" if ranked else "unrated",
+                         "score": round(sum(points[agent]) / len(points[agent]), 2) if ranked else None,
+                         "comparable_benchmarks": len(benchmark_ids) if ranked else 0})
+        result.append({"panel_id": panel_id, "status": "ranked" if can_rank else "unrated",
+                       "benchmarks": benchmark_ids, "agents": rows})
+    return result
 
