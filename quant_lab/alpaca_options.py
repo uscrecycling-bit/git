@@ -1,72 +1,135 @@
-"""Alpaca 免费档期权历史（2024-02 起，延迟 15 分钟的 OPRA 日线）→ 每只标的的每日派生指标。
+"""Alpaca 期权历史（2024-02 起，默认行情按账户权限）→ 每只标的的每日派生指标。
 
 只保存派生指标（成交量 P/C、平值隐含波动率、偏度），不保存原始合约行情（授权数据不进公开仓库）。
 口径：
   合约范围  到期前 45 天内、行权价在标的价格 0.75–1.25 倍之间（远虚值合约不取，P/C 只代表近价合约）
   ATM_IV    到期 20–45 天里最接近 30 天的到期日，取最接近现价的看涨、看跌各一只，用收盘价反推 IV 后平均
   偏度      同一到期日 约 90% 行权价看跌 IV − 约 110% 行权价看涨 IV
-  标的价格  Alpaca 不复权日线（行权价是未复权的；拆股后的合约 OCC 会调整代码，这里按当天价格匹配）
+  标的价格  Alpaca 不复权日线（行权价是未复权的；按当天价格匹配，排除 Alpaca 日线接口不支持的调整合约代码）
 不构成投资建议。"""
 from __future__ import annotations
 
 import math
+import re
+import time
+from concurrent.futures import ThreadPoolExecutor
+from threading import Lock, local
+
+import requests
 
 import numpy as np
 import pandas as pd
 
-from quant_lab import alpaca_data as ad
+from quant_lab import alpaca_data as ad, sip_sessions
 
 DATA = "https://data.alpaca.markets/v1beta1/options/bars"
 OPT_START = pd.Timestamp("2024-02-01")
 RATE = 0.04
+OPTION_BAR_SYMBOL = re.compile(r"[A-Z]{1,5}[0-9]{6,7}[CP][0-9]{8}")
+
+
+BAR_COLUMNS = ["symbol", "date", "close", "volume", "vwap"]
+CHAIN_COLUMNS = ["symbol", "type", "strike", "expiration", "oi", "oi_date"]
+
+
+class _ThrottledSession:
+    """One persistent HTTP connection per worker under a shared request budget."""
+
+    def __init__(self):
+        self._lock, self._local = Lock(), local()
+        self._next = 0.0
+
+    def get(self, *args, **kwargs):
+        if not hasattr(self._local, "session"):
+            self._local.session = requests.Session()
+        with self._lock:
+            time.sleep(max(0, self._next - time.monotonic()))
+            self._next = time.monotonic() + ad.MIN_INTERVAL
+        return self._local.session.get(*args, **kwargs)
+
+
+_SESSION = _ThrottledSession()
+
+
+def _error_message(exc):
+    status = sip_sessions.fetch_error(exc)
+    try:
+        message = str(exc.response.json().get("message", ""))
+    except (AttributeError, ValueError):
+        message = ""
+    # Retain the useful API response but never echo URLs, credentials or the entire symbol list.
+    message = re.sub(r"https?://\S+", "[URL]", message)
+    for value in (ad._headers().values() if ad.has_keys() else ()):
+        if value:
+            message = message.replace(value, "[REDACTED]")
+    return status + (f" [{message[:180]}]" if message else "")
+
+
+def _contract_pages(underlying, exp_gte, exp_lte, status):
+    params = {"underlying_symbols": underlying, "status": status, "limit": 10000,
+              "expiration_date_gte": str(pd.Timestamp(exp_gte).date()),
+              "expiration_date_lte": str(pd.Timestamp(exp_lte).date())}
+    for base in ("https://paper-api.alpaca.markets", "https://api.alpaca.markets"):
+        try:
+            return list(ad._paged(base + "/v2/options/contracts", params, "option_contracts", _SESSION))
+        except requests.HTTPError as exc:
+            if base.endswith("paper-api.alpaca.markets") and exc.response.status_code in (401, 403):
+                continue
+            raise RuntimeError(f"期权合约 {status} {_error_message(exc)}") from None
 
 
 def contracts(underlying: str, exp_gte, exp_lte) -> pd.DataFrame:
-    """含已到期合约（status=inactive）。"""
-    import requests
-
-    rows = []
-    for status in ("active", "inactive"):
-        for base in ("https://api.alpaca.markets", "https://paper-api.alpaca.markets"):
-            params = {"underlying_symbols": underlying, "status": status, "limit": 10000,
-                      "expiration_date_gte": str(pd.Timestamp(exp_gte).date()),
-                      "expiration_date_lte": str(pd.Timestamp(exp_lte).date())}
-            ok = False
-            while True:
-                r = requests.get(f"{base}/v2/options/contracts", params=params, headers=ad._headers(), timeout=60)
-                if r.status_code != 200:
-                    break
-                ok = True
-                js = r.json()
-                rows += js.get("option_contracts") or []
-                tok = js.get("next_page_token")
-                if not tok:
-                    break
-                params["page_token"] = tok
-            if ok:
-                break
+    """Query both active and inactive contracts and follow all pagination tokens."""
+    rows = [row for status in ("active", "inactive")
+            for page in _contract_pages(underlying, exp_gte, exp_lte, status) for row in page]
     if not rows:
-        return pd.DataFrame(columns=["symbol", "type", "strike", "expiration"])
-    d = pd.DataFrame(rows)
-    d = d.rename(columns={"strike_price": "strike", "expiration_date": "expiration"})
-    d["strike"] = d["strike"].astype(float)
-    d["expiration"] = pd.to_datetime(d["expiration"])
+        return pd.DataFrame(columns=CHAIN_COLUMNS)
+    d = pd.DataFrame(rows).rename(columns={"strike_price": "strike", "expiration_date": "expiration"})
+    d["strike"] = pd.to_numeric(d["strike"], errors="coerce")
+    d["expiration"] = pd.to_datetime(d["expiration"], errors="coerce")
     d["oi"] = pd.to_numeric(d.get("open_interest"), errors="coerce")
     d["oi_date"] = d.get("open_interest_date")
-    return d[["symbol", "type", "strike", "expiration", "oi", "oi_date"]].drop_duplicates("symbol")
+    return d[CHAIN_COLUMNS].dropna(subset=["strike", "expiration"]).drop_duplicates("symbol")
+
+
+def _option_batch(symbols, start, end):
+    params = {"symbols": ",".join(symbols), "timeframe": "1Day", "limit": 10000,
+              "start": ad._iso(start), "end": ad._iso(end)}
+    out = []
+    try:
+        for page in ad._paged(DATA, params, "bars", _SESSION):
+            for sym, bars in (page or {}).items():
+                for bar in bars:
+                    day = pd.Timestamp(bar["t"]).tz_convert(ad.NY).normalize().tz_localize(None)
+                    out.append({"symbol": sym, "date": day, "close": bar["c"],
+                                "volume": bar["v"], "vwap": bar.get("vw")})
+    except requests.HTTPError as exc:
+        message = _error_message(exc)
+        status = exc.response.status_code
+        # Reduce an oversized request. Nothing is published if a smaller request still fails.
+        if len(symbols) > 1 and (status == 414 or status == 400 and
+                                 any(word in message.lower() for word in ("too many symbols", "maximum of", "uri too long"))):
+            mid = len(symbols) // 2
+            return _option_batch(symbols[:mid], start, end) + _option_batch(symbols[mid:], start, end)
+        raise RuntimeError(f"期权日线 {ad._iso(start)} – {ad._iso(end)}，{len(symbols)} 合约，{message}") from None
+    return out
 
 
 def option_bars(symbols: list[str], start, end) -> pd.DataFrame:
-    out = []
-    for i in range(0, len(symbols), 100):
-        params = {"symbols": ",".join(symbols[i:i + 100]), "timeframe": "1Day", "limit": 10000,
-                  "start": ad._iso(start), "end": ad._iso(end if end is not None else ad._default_end())}
-        for page in ad._paged(DATA, params, "bars"):
-            for sym, bars in (page or {}).items():
-                for b in bars:
-                    out.append({"symbol": sym, "date": pd.Timestamp(b["t"]).tz_convert(ad.NY).normalize().tz_localize(None),
-                                "close": b["c"], "volume": b["v"], "vwap": b.get("vw")})
-    return pd.DataFrame(out)
+    safe = pd.Timestamp(ad._default_end())
+    lower = max(pd.Timestamp(ad._iso(start)), pd.Timestamp(ad._iso(OPT_START)))
+    upper = min(pd.Timestamp(ad._iso(end)), safe) if end is not None else safe
+    # The contract catalog also returns adjusted roots rejected by the market data endpoint.
+    symbols = list(dict.fromkeys(s for s in symbols if OPTION_BAR_SYMBOL.fullmatch(s)))
+    if not symbols or upper < lower:
+        return pd.DataFrame(columns=BAR_COLUMNS)
+    batches = [symbols[i:i + 50] for i in range(0, len(symbols), 50)]
+    if len(batches) == 1:
+        data = _option_batch(batches[0], lower, upper)
+    else:
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            data = [row for batch in pool.map(lambda x: _option_batch(x, lower, upper), batches) for row in batch]
+    return pd.DataFrame(data, columns=BAR_COLUMNS).drop_duplicates(["symbol", "date"])
 
 
 def _ncdf(x):
@@ -107,7 +170,9 @@ def daily_features(chain: pd.DataFrame, bars: pd.DataFrame, spot: pd.Series) -> 
     b["S"] = b["date"].map(spot)
     b = b.dropna(subset=["S"])
     b["dte"] = (b["expiration"] - b["date"]).dt.days
-    b = b[(b["dte"] >= 1) & (b["strike"].between(0.75 * b["S"], 1.25 * b["S"]))]
+    b = b[b["dte"].between(1, 45) & b["strike"].between(0.75 * b["S"], 1.25 * b["S"])]
+    if b.empty:
+        return pd.DataFrame()
     rows = []
     for day, g in b.groupby("date"):
         cv, pv = g.loc[g["type"] == "call", "volume"].sum(), g.loc[g["type"] == "put", "volume"].sum()
@@ -142,34 +207,49 @@ def daily_features(chain: pd.DataFrame, bars: pd.DataFrame, spot: pd.Series) -> 
 
 
 def history(underlying: str, start=OPT_START, end=None, log=print) -> pd.DataFrame:
-    """按到期月份分批：取当月到期的合约 → 只取近价行权价 → 取到期前 45 天的日线 → 汇总。"""
-    end = pd.Timestamp(end or pd.Timestamp.today()).normalize()
-    # 免费档不能查最近 15 分钟：统一用 alpaca_data 的默认安全截止时间
-    raw = ad.bars([underlying], pd.Timestamp(start) - pd.Timedelta(days=10), None, adjustment="raw")
-    spot = raw[underlying]["Close"] if underlying in raw else pd.Series(dtype=float)
-    spot.index = pd.DatetimeIndex(spot.index).tz_localize(None).normalize() if getattr(spot.index, "tz", None) else pd.DatetimeIndex(spot.index).normalize()
-    if spot.empty:
+    """Use disjoint trade months and cache adjacent expiration-month contract catalogs."""
+    now = pd.Timestamp.now(tz=ad.NY)
+    start = max(pd.Timestamp(start).normalize(), OPT_START)
+    end = min(pd.Timestamp(end or now.date()).normalize(), pd.Timestamp(now.date()))
+    if start > end:
         return pd.DataFrame()
-    parts = []
-    for m0 in pd.date_range(pd.Timestamp(start).to_period("M").start_time, end + pd.Timedelta(days=46), freq="MS"):
-        m1 = m0 + pd.offsets.MonthEnd(0)
-        ch = contracts(underlying, m0, m1)
-        if ch.empty:
-            continue
-        win = spot.loc[m0 - pd.Timedelta(days=46): m1]
-        if win.empty:
-            continue
-        ch = ch[ch["strike"].between(0.75 * win.min(), 1.25 * win.max())]
-        b = option_bars(ch["symbol"].tolist(), max(m0 - pd.Timedelta(days=46), pd.Timestamp(start)),
-                        None if m1 >= end else m1 + pd.Timedelta(days=1))
-        log(f"  {underlying} {m0:%Y-%m}：合约 {len(ch)}，日线 {len(b)}")
-        if len(b):
-            parts.append(b.merge(ch, on="symbol"))
-    if not parts:
+    schedule = sip_sessions.session_schedule(start, end)
+    # Some listed options trade 15 minutes beyond the stock close.
+    ready = sip_sessions.completed_sessions(schedule, pd.Timestamp(ad._default_end()) - pd.Timedelta(minutes=15))
+    if not ready:
         return pd.DataFrame()
-    allb = pd.concat(parts, ignore_index=True)
-    chain = allb[["symbol", "type", "strike", "expiration"]].drop_duplicates("symbol")
-    return daily_features(chain, allb[["symbol", "date", "close", "volume", "vwap"]], spot)
+    end = max(ready)
+    end_quote = min(pd.Timestamp(ad._iso(end + pd.Timedelta(days=1, seconds=-1))), pd.Timestamp(ad._default_end()))
+    raw = ad.bars([underlying], start, end_quote, adjustment="raw")
+    if underlying not in raw or raw[underlying].empty:
+        return pd.DataFrame()
+    spot = raw[underlying]["Close"].copy()
+    spot.index = spot.index.tz_convert(ad.NY).tz_localize(None).normalize()
+    spot = spot.reindex(sorted(ready)).dropna()
+
+    catalogs, parts = {}, []
+    for month in pd.date_range(start.to_period("M").start_time, end, freq="MS"):
+        trading = spot.loc[max(month, start): min(month + pd.offsets.MonthEnd(0), end)]
+        if trading.empty:
+            continue
+        first, last = trading.index[[0, -1]]
+        catalog_months = pd.date_range(month, last + pd.Timedelta(days=45), freq="MS")
+        for exp_month in catalog_months:
+            if exp_month not in catalogs:
+                catalogs[exp_month] = contracts(underlying, exp_month, exp_month + pd.offsets.MonthEnd(0))
+        ch = pd.concat([catalogs[m] for m in catalog_months], ignore_index=True).drop_duplicates("symbol")
+        ch = ch[ch["strike"].between(0.75 * trading.min(), 1.25 * trading.max())
+                & ch["expiration"].between(first + pd.Timedelta(days=1), last + pd.Timedelta(days=45))]
+        usable = ch["symbol"].str.fullmatch(OPTION_BAR_SYMBOL, na=False)
+        excluded = int((~usable).sum())
+        ch = ch.loc[usable]
+        bars = option_bars(ch["symbol"].tolist(), first, last + pd.Timedelta(days=1, seconds=-1))
+        features = daily_features(ch, bars, trading)
+        log(f"  {underlying} {month:%Y-%m}：候选合约 {len(ch)}，排除非兼容代码 {excluded}，日线 {len(bars)}，"
+            f"派生 {len(features)}/{len(trading)} 个标的交易日")
+        if not features.empty:
+            parts.append(features)
+    return pd.concat(parts).sort_index() if parts else pd.DataFrame()
 
 
 def flag_unusual(day_bars: pd.DataFrame, chain: pd.DataFrame, spot: float, min_vol: int = 1000,
