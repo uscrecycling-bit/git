@@ -1,0 +1,70 @@
+# 行情数据中心：Actions 用密钥从 Alpaca 拉全量日线 → 发布到仓库的 Release「data-prices」
+# → 任何聊天 / Codex / Muse 不用密钥就能下载，离线训练、回测（PRICE_CACHE 模式）。
+#
+# 为什么放 Release 而不是直接 git 提交：全量面板 100MB 以上，超过 GitHub 单文件上限；
+# 每天重写还会让 git 历史无限膨胀。Release 附件每次覆盖，仓库本身保持轻。
+# 仓库里只提交一个小清单 data/prices_manifest.json（版本、日期范围、股票数、校验和）。
+#
+# 下载用：python scripts/fetch_price_cache.py   （详见脚本说明）
+name: 行情数据中心
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "47 22 * * 1-5"   # 美东收盘后（夏令时 18:47 / 冬令时 17:47）
+
+permissions:
+  contents: write
+
+concurrency:
+  group: price-data
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: 安装依赖
+        run: pip install -r requirements.txt
+
+      - name: 拉取行情（两份：Alpaca 单源 2016 起 / Alpaca+雅虎衔接 2005 起）
+        env:
+          APCA_API_KEY_ID: ${{ secrets.APCA_API_KEY_ID }}
+          APCA_API_SECRET_KEY: ${{ secrets.APCA_API_SECRET_KEY }}
+          PYTHONUNBUFFERED: "1"
+          PREFETCH_BROAD: "3000"   # S&P 历史成分（约 750–980 只）+ 按成交额补足到 3000 只（约等于罗素 3000 规模）
+        run: |
+          mkdir -p out
+          PRICE_SOURCE=alpaca         python scripts/prefetch_prices.py out/prices_alpaca.pkl  2016-01-04
+          PRICE_SOURCE=alpaca_spliced python scripts/prefetch_prices.py out/prices_spliced.pkl 2005-01-01
+          ls -la out
+
+      - name: 压缩并写清单
+        run: |
+          python scripts/fetch_price_cache.py --manifest out data/prices_manifest.json
+          gzip -9 out/*.pkl
+          ls -la out
+
+      - name: 发布到 Release data-prices（覆盖旧附件）
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view data-prices >/dev/null 2>&1 || \
+            gh release create data-prices --title "行情数据（自动更新）" \
+              --notes "Actions 自动生成的日线面板，供离线训练。仅研究用途，不构成投资建议。下载：python scripts/fetch_price_cache.py"
+          gh release upload data-prices out/*.pkl.gz out/*.csv --clobber
+
+      - name: 提交清单
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898341+github-actions[bot]@users.noreply.github.com"
+          git add data/prices_manifest.json
+          git commit -m "行情数据中心 $(date -u +%Y-%m-%d)" || exit 0
+          for i in 1 2 3 4 5; do git pull --rebase -X theirs && git push && break; git rebase --abort 2>/dev/null; sleep $((i*5)); done

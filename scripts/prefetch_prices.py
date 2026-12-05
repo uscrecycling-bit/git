@@ -41,6 +41,37 @@ except Exception as e:  # 成分股取不到时只用固定池
     print("[预取] 成分股列表不可用：", e)
 
 tickers = list(dict.fromkeys(t for t in tickers if t.replace("^", "").replace(".", "").replace("-", "").isalnum()))
+
+# 扩大股票池（PREFETCH_BROAD=3000）：在 S&P 历史成分之外，按近一年日均成交额补足到 N 只美股普通股。
+# 补进来的是“现在仍在交易”的股票 → 有幸存者偏差；名单另存 broad_universe.csv，回测时可区分。
+BROAD = int(os.getenv("PREFETCH_BROAD", "0") or 0)
+if BROAD > len(tickers):
+    try:
+        from quant_lab import alpaca_data as ad
+
+        listing = ad.assets()
+        have = set(tickers)
+        symbols = [s for s in listing["symbol"] if s.replace(".", "-") not in have]
+        recent_start = (pd.Timestamp.now() - pd.DateOffset(years=1)).strftime("%Y-%m-%d")
+        dollar = {}
+        for i in range(0, len(symbols), 200):  # 分批，单批失败不影响其他
+            try:
+                recent = ad.bars(symbols[i:i + 200], recent_start, timeframe="1Day", adjustment="raw")
+            except Exception as e:  # noqa: BLE001
+                print("[预取] 成交额批次失败：", type(e).__name__)
+                continue
+            for s, d in recent.items():
+                if len(d) >= 120 and float(d["Close"].iloc[-1]) >= 5:
+                    dollar[s] = float((d["Close"] * d["Volume"]).median())
+        dollar = pd.Series(dollar, dtype=float)
+        extra = [s.replace(".", "-") for s in dollar.sort_values(ascending=False).index[: BROAD - len(tickers)]]
+        tickers += extra
+        pd.DataFrame({"ticker": extra, "median_dollar_volume": [round(dollar[s.replace("-", ".")] if s.replace("-", ".") in dollar else dollar.get(s, float("nan"))) for s in extra]}).to_csv(
+            os.path.join(os.path.dirname(OUT) or ".", "broad_universe.csv"), index=False)
+        print(f"[预取] 扩大股票池：按成交额补 {len(extra)} 只（股价 ≥5，近一年 ≥120 个交易日）")
+    except Exception as e:  # noqa: BLE001  扩池失败时照常用 S&P 历史成分
+        print("[预取] 扩大股票池失败：", type(e).__name__, e)
+
 print(f"[预取] {len(tickers)} 只，{START} 起")
 source = price_source()
 panel = download_prices(tickers, START, use_cache=False)
