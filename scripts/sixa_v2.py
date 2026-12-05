@@ -144,6 +144,8 @@ def make_snapshot(tickers, now, live=True):
             ("SA", sa, "scorecard / options / news / W3Data observations", card.get("data_date")),
             ("PA", pa, "W3Data derived / Cboe", market.get("as_of")),
             ("EA", ea, "Earnings calendar / SEC filings" if live else None, now.date() if ea else None))}
+        if "当日大单净买估算(百万美元)" not in ma:
+            dims["MA"]["status"] = "missing"
         if ticker in formal:
             dims["FA"]["status"] = "validated"
         results[ticker] = {"price": ta.get("收盘"), "price_as_of": ta_date, "price_source": ta_source,

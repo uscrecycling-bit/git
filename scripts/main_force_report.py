@@ -23,12 +23,17 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from quant_lab import alpaca_data as ad  # noqa: E402
+from quant_lab import sip_sessions as sip  # noqa: E402
 
 BIG, HUGE, BLOCK = 200_000, 1_000_000, 10_000
 
 
-def day_stats(ticker: str, day: pd.Timestamp, step: float):
-    t = ad.classify(ad.trades(ticker, day + pd.Timedelta(hours=9, minutes=30), day + pd.Timedelta(hours=16)))
+def day_stats(ticker: str, day: pd.Timestamp, step: float, *, bounds=None):
+    if bounds is None:
+        bounds = sip.completed_sessions(sip.session_schedule(day, day)).get(day)
+    if bounds is None:
+        return None
+    t = sip.session_trades(ticker, bounds)
     if t.empty:
         return None
     on, off = t[~t["off_exchange"]], t[t["off_exchange"]]
@@ -64,16 +69,30 @@ def main(ticker: str, days: int = 15):
     if not ad.has_keys():
         print("需要 Alpaca 钥匙（APCA_API_KEY_ID / APCA_API_SECRET_KEY）")
         return
-    dd = ad.daily(ticker, (pd.Timestamp.today() - pd.Timedelta(days=days * 2 + 10)).strftime("%Y-%m-%d"))
-    dlist = list(dd.index[-days:])
-    spot = float(dd["Close"].iloc[-1])
+    today = pd.Timestamp.now(tz=ad.NY).date()
+    start = pd.Timestamp(today) - pd.Timedelta(days=days * 2 + 10)
+    schedule = sip.completed_sessions(sip.session_schedule(start, today))
+    dd = ad.daily(ticker, str(start.date()))
+    if not schedule or dd.empty:
+        raise SystemExit("缺少完整交易日或 Alpaca SIP 日线")
+    dlist = sorted(dd.index.intersection(schedule))[-days:]
+    if not dlist:
+        raise SystemExit("没有可核实的完整 SIP 交易日")
+    spot = float(dd.loc[dlist[-1], "Close"])
     step = round(spot * 0.01, 2)
-    res = []
-    for d in dlist:  # 逐日顺序取，配合限速，避免 429
-        r = day_stats(ticker, d, step)
-        if r:
-            res.append(r)
-        print(f"  {d.date()} 完成", flush=True)
+    res, missing = [], []
+    for d in dlist:
+        try:
+            result = day_stats(ticker, d, step, bounds=schedule[d])
+        except Exception as exc:
+            missing.append(f"{d.date()} {sip.fetch_error(exc)}")
+            continue
+        if result is None:
+            missing.append(f"{d.date()} 没有可用逐笔")
+        else:
+            res.append(result)
+    if not res:
+        raise SystemExit("缺少 Alpaca SIP 逐笔数据\n" + "\n".join(missing))
     D = pd.DataFrame([r[0] for r in res]).set_index("日期")
     B = pd.concat([r[1] for r in res]).groupby(level=0).sum().sort_index()
     B.index.name = "价区下沿"
@@ -84,6 +103,8 @@ def main(ticker: str, days: int = 15):
     blk_cost = (blk["大宗均价"] * blk["场外大宗"]).sum() / blk["场外大宗"].sum() if len(blk) else np.nan
 
     L = [f"===== {ticker} 主力资金建仓区 | 最近 {len(D)} 个交易日 {D.index[0]} ~ {D.index[-1]} | 现价 {spot:.2f} =====", "",
+         f"数据覆盖 {len(res)}/{len(dlist)} 个已完成交易日。"
+         + (" 缺失 " + "，".join(missing) if missing else ""), "",
          "一、区间合计",
          f"  成交额 {D['成交额'].sum()/1e9:.1f} 十亿美元；主动净流入 {D['主动净流入'].sum()/1e6:+.0f} 百万",
          f"  大单（≥20 万）净买入 {D['大单净买'].sum()/1e6:+.0f} 百万；特大单（≥100 万）净买入 {D['特大单净买'].sum()/1e6:+.0f} 百万",

@@ -2,6 +2,9 @@
 name: 主力资金回补
 
 on:
+  schedule:
+    # 收盘后，冬令时 17:37 / 夏令时 18:37 美东。补最近一周的缺口。
+    - cron: "37 22 * * 1-5"
   workflow_dispatch:
     inputs:
       tickers:
@@ -9,6 +12,9 @@ on:
         default: ""
       start:
         description: 回补起始日（YYYY-MM-DD，留空 = 一年前）
+        default: ""
+      end:
+        description: 回补结束日（YYYY-MM-DD，含当天；留空 = 今天）
         default: ""
 
 permissions:
@@ -32,11 +38,17 @@ jobs:
         env:
           APCA_API_KEY_ID: ${{ secrets.APCA_API_KEY_ID }}
           APCA_API_SECRET_KEY: ${{ secrets.APCA_API_SECRET_KEY }}
-          FLOW_BUDGET_MIN: "320"
           FLOW_START: ${{ inputs.start }}
+          FLOW_END: ${{ inputs.end }}
+          FLOW_TICKERS: ${{ inputs.tickers }}
         run: |
+          if [ "$GITHUB_EVENT_NAME" = schedule ]; then
+            export FLOW_START=$(TZ=America/New_York date -d '7 days ago' +%F)
+            export FLOW_BUDGET_MIN=60
+          fi
           [ -z "$FLOW_START" ] && unset FLOW_START
-          python scripts/flow_backfill.py ${{ inputs.tickers }}
+          read -r -a tickers <<< "$FLOW_TICKERS"
+          python scripts/flow_backfill.py "${tickers[@]}"
       - name: 提交
         if: always()
         run: |
