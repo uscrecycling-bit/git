@@ -58,12 +58,12 @@ def test_t7_control_matches_the_same_stock_and_registered_pair_across_dates():
     from pathlib import Path
 
     report = runpy.run_path(str(Path(__file__).resolve().parents[1] / "examples/49_ta_research.py"))
-    d = pd.DataFrame({"group": ["触碰", "随机", "随机"], "symbol": ["A", "A", "B"], "match": [7, 7, 7],
+    d = pd.DataFrame({"group": ["触碰", "后续对照", "后续对照"], "symbol": ["A", "A", "B"], "match": [7, 7, 7],
                       "date": pd.to_datetime(["2023-01-10", "2023-01-13", "2023-01-10"]),
                       "outcome": ["守住", "跌破", "守住"], "excess": [.02, -.01, 10.]})
     out = dict(report["matched_comparisons"](d, "T7/VWAP"))
-    assert np.isclose(out["触碰−同股同月随机超额"].loc["2023-01-10"], .03)
-    assert out["触碰−同股同月随机守住率"].loc["2023-01-10"] == 1
+    assert np.isclose(out["触碰−同股同月后续对照超额"].loc["2023-01-10"], .03)
+    assert out["触碰−同股同月后续对照守住率"].loc["2023-01-10"] == 1
 
 
 def test_triangle_parser_matches_actual_top_and_bottom_wording():
@@ -76,3 +76,16 @@ def test_triangle_parser_matches_actual_top_and_bottom_wording():
     out = list(ta.pattern_events(d, labels))
     assert len(out) == 2 and all(e.test == "T10" for e in out)
     assert [(e.side, e.level, e.target) for e in out] == [(1, 105.2, 111.4), (-1, 105.2, 88.4)]
+
+
+def test_t7_control_is_forward_nonoverlapping_and_prefix_invariant():
+    dates = pd.bdate_range("2023-01-02", periods=27)
+    hit = np.zeros(len(dates), dtype=bool)
+    hit[[4, 5, 17]] = True
+    control = np.ones(len(dates), dtype=bool)
+    control[hit] = False
+    source = np.ones(len(dates), dtype=int)
+    source[14] = 2  # a different pool cannot take the first eligible slot
+    result = list(ta.prospective_support_pairs(dates, hit, control, source))
+    assert result == [(4, 15), (5, 16)]
+    assert list(ta.prospective_support_pairs(dates[:16], hit[:16], control[:16], source[:16])) == [(4, 15)]

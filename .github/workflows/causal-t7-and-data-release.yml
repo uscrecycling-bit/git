@@ -1,0 +1,98 @@
+name: T7 时点复算与恐惧贪婪数据发布
+on:
+  pull_request:
+    paths: [.github/workflows/causal-t7-and-data-release.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  t7:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'codex/t7-causal-control-20261205'
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: codex/t7-causal-control-20261205
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r requirements.txt
+      - name: 复算 T7 控制点
+        env:
+          APCA_API_KEY_ID: ${{ secrets.APCA_API_KEY_ID }}
+          APCA_API_SECRET_KEY: ${{ secrets.APCA_API_SECRET_KEY }}
+          APCA_MIN_INTERVAL: "0.65"
+        run: |
+          python -m pytest -q tests/test_ta_research.py
+          python -u examples/49_ta_research.py --t7-only
+          tail -12 shared/研究/技术研究-T7修正-2026-12-05.md
+      - uses: actions/upload-artifact@v4
+        with:
+          name: t7-causal-results
+          path: shared/研究/技术研究-T7修正-2026-12-05.md
+      - name: 归档复算结果
+        run: |
+          git config user.name github-actions
+          git config user.email github-actions@users.noreply.github.com
+          git add shared/研究/技术研究-T7修正-2026-12-05.md
+          git commit -m "Archive the prospective T7 rerun"
+          git push origin HEAD:refs/heads/codex/t7-causal-control-20261205
+  fear-history:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'codex/t7-causal-control-20261205'
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      SOURCE_SHA: 11b6e0a0a343d08353076f4f1c4919304e3fadf7
+      BASE_SHA: ${{ github.event.pull_request.base.sha }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install pyarrow
+      - name: 校验并发布已审查的 F0 派生档案
+        run: |
+          set -euo pipefail
+          git fetch --no-tags --depth=1 origin "$SOURCE_SHA"
+          mkdir -p "$RUNNER_TEMP/fear"
+          cd "$RUNNER_TEMP/fear"
+          git -C "$GITHUB_WORKSPACE" show "$SOURCE_SHA:data/fear_greed/history_stocks.parquet" > history_stocks.parquet
+          git -C "$GITHUB_WORKSPACE" show "$SOURCE_SHA:data/fear_greed/history_market.csv" > history_market.csv
+          python - <<'PY'
+          import os
+          import hashlib
+          import json
+          from pathlib import Path
+          import pyarrow.parquet as pq
+          file = Path("history_stocks.parquet")
+          parquet = pq.ParquetFile(file)
+          assert parquet.metadata.num_rows == 1359017
+          assert {"date", "ticker", "research_score"} <= set(parquet.schema.names)
+          manifest = {
+              "source_commit": os.environ["SOURCE_SHA"], "stock_rows": 1359017, "tickers": 741,
+              "first_session": "2016-01-04", "last_session": "2026-12-04",
+              "files": {p.name: {"sha256": hashlib.file_digest(p.open("rb"), "sha256").hexdigest(), "bytes": p.stat().st_size}
+                        for p in map(Path, ("history_stocks.parquet", "history_market.csv"))},
+          }
+          print(json.dumps(manifest, indent=2))
+          Path("fear_greed_manifest.json").write_text(json.dumps(manifest, indent=2)+"\n")
+          PY
+          if gh release view data-fear-greed --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            sha256sum history_stocks.parquet history_market.csv > "$RUNNER_TEMP/expected.sha"
+            mkdir -p "$RUNNER_TEMP/published-fear"
+            gh release download data-fear-greed --repo "$GITHUB_REPOSITORY" --dir "$RUNNER_TEMP/published-fear" --pattern 'history_*'
+            (cd "$RUNNER_TEMP/published-fear" && sha256sum -c "$RUNNER_TEMP/expected.sha")
+          else
+            gh release create data-fear-greed --repo "$GITHUB_REPOSITORY" --target "$BASE_SHA" \
+              --title '恐惧贪婪历史数据（F0，2026-12-04）' \
+              --notes 'Alpaca SIP、FRED VIX 和仓库当时可得档案派生的 v3 历史。个股 741 只、1,359,017 行。见清单 SHA-256。' \
+              history_stocks.parquet history_market.csv fear_greed_manifest.json
+          fi
+          gh release view data-fear-greed --repo "$GITHUB_REPOSITORY" --json url,assets

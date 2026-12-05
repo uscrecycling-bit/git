@@ -66,10 +66,10 @@ def load_prices(tickers, start, end):
     return {k: f.reindex(sessions) for k, f in prices.items()}
 
 
-def evaluate_symbol(symbol, d, spy, is_pit, is_watched):
-    flow, opt = histories("flow", symbol), histories("options_hist", symbol)
+def evaluate_symbol(symbol, d, spy, is_pit, is_watched, t7_only=False):
     scope = is_pit.astype(int) + (~is_pit).astype(int) * (2 if is_watched else 0)
-    observations = ta.generate(d, spy, flow, opt, patterns, scope)
+    observations = (ta.support_events(d, scope) if t7_only else
+                    ta.generate(d, spy, histories("flow", symbol), histories("options_hist", symbol), patterns, scope))
     dates, rows, counts = d.index, [], {}
     labels = {(h, side): ta.forward(d, h, side) for h in ta.HORIZONS for side in (-1, 1)}
     for event in observations:
@@ -122,14 +122,16 @@ def breadth_coverage(by_ticker, sessions):
 
 def matched_comparisons(sample, key):
     if key.startswith("T7/"):
-        paired = sample[sample.group.eq("触碰")].merge(sample[sample.group.eq("随机")],
+        paired = sample[sample.group.eq("触碰")].merge(sample[sample.group.eq("后续对照")],
                  on=["symbol", "match"], suffixes=("_hit", "_control"), validate="one_to_one")
         if not paired.empty:
+            if not paired.date_control.gt(paired.date_hit).all():
+                raise ValueError("T7 control must follow the touch")
             difference = paired.excess_hit - paired.excess_control
-            yield "触碰−同股同月随机超额", difference.groupby(paired.date_hit).mean().dropna()
+            yield "触碰−同股同月后续对照超额", difference.groupby(paired.date_hit).mean().dropna()
             known = paired.outcome_hit.isin(["守住", "跌破"]) & paired.outcome_control.isin(["守住", "跌破"])
             hold = paired.outcome_hit.eq("守住").astype(float) - paired.outcome_control.eq("守住").astype(float)
-            yield "触碰−同股同月随机守住率", hold.where(known).groupby(paired.date_hit).mean().dropna()
+            yield "触碰−同股同月后续对照守住率", hold.where(known).groupby(paired.date_hit).mean().dropna()
         return
     per_day = sample.groupby(["date", "group"])["excess"].mean().unstack()
     if key == "T5":
@@ -174,7 +176,13 @@ def render_report(frame, counts, metadata, group):
     lines = [f"# 技术研究 {group} 组 · 2026-12-05", "", metadata["headline"],
              f"- Alpaca 价格会话 {metadata['first']} 至 {metadata['last']}，价格可用标的 {metadata['symbols']}。",
              f"- PIT 名单截至 {metadata['pit']}，扩展名单只作描述。代理退出数 {int(subset.proxy.sum())}。",
-             f"- 逐笔文件覆盖 {metadata['coverage'][0]}/{metadata['coverage'][1]} 个期望标的交易日；覆盖不足时逐笔结果作观察。", ""]
+             ""]
+    if not metadata.get("t7_only"):
+        lines.append(f"- 逐笔文件覆盖 {metadata['coverage'][0]}/{metadata['coverage'][1]} 个期望标的交易日。覆盖不足时逐笔结果作观察。")
+    if metadata.get("t7_only"):
+        lines += ["- 对照在触碰后至少 10 个交易日，同股同月按当日首次符合要求的非触碰日配对。",
+                  "- 原始触碰和配对数包含未成熟结果。",
+                  *[f"- {k} {v}" for k, v in sorted(counts.items()) if k.startswith("T7/")]]
     if group == "E":
         lines += [f"- {k} {v}" for k, v in sorted(counts.items()) if k.startswith("E")]
     lines += ["", "| 检验 | 组 | 阶段 | 股票池 | 周期 | 样本 / 日期 | 胜率 | 平均超额 | 日期 NW t | 路径结果 |",
@@ -186,7 +194,7 @@ def render_report(frame, counts, metadata, group):
         lines.append(f"| {test} | {bucket} | {phase} | {pool} | {h} | {len(rows)} / {len(daily)} | "
                      f"{rows.value.gt(0).mean():.1%} | {pct(daily.mean())} | {num(t)} | {path or '—'} |")
 
-    lines += ["", "## 同日比较", "",
+    lines += ["", "## 配对及同日比较", "",
               "| 检验 | 周期 | 比较 | 发现日期 / 超额 | 验证日期 / 超额 | 验证 t | 校正 p | 结论 |",
               "|---|---:|---|---:|---:|---:|---:|---|"]
     for (test, h), rows in subset.loc[subset["sample"].eq("PIT")].groupby(["test", "h"]):
@@ -242,8 +250,8 @@ def main(args):
     members.loc[members.index > history.index.max()] = False
     # Use the PIT cross-section for the full benchmark, SPY only in the smoke test.
     benchmark = {}
-    for h in ta.HORIZONS:
-        for side in (-1, 1):
+    for h in ((5, 10) if args.t7_only else ta.HORIZONS):
+        for side in ((1,) if args.t7_only else (-1, 1)):
             rets, _ = ta.forward(prices, h, side)
             pool = rets.where(members)
             benchmark[h, side] = rets["SPY"] if args.smoke else pool.mean(axis=1).where(pool.count(axis=1).ge(30))
@@ -253,7 +261,7 @@ def main(args):
             continue
         d = pd.DataFrame({k: prices[k][name] for k in FIELDS})
         if d["Close"].count() >= 89:
-            tasks.append((name, d, prices["Close"]["SPY"], members[name], name in fixed))
+            tasks.append((name, d, prices["Close"]["SPY"], members[name], name in fixed, args.t7_only))
     merged, counters = [], {}
     with ProcessPoolExecutor(max_workers=min(4, os.cpu_count() or 1)) as executor:
         futures = [executor.submit(evaluate_symbol, *task) for task in tasks]
@@ -269,15 +277,16 @@ def main(args):
     for (h, side), rows in events.groupby(["h", "side"]):
         events.loc[rows.index, "excess"] = rows.value.to_numpy() - benchmark[h, side].reindex(rows.date).to_numpy()
     expected = default_tickers()
-    coverage = breadth_coverage(expected, sessions)
+    coverage = (0, 0) if args.t7_only else breadth_coverage(expected, sessions)
     samples = len(events)
-    meta = {"smoke": args.smoke, "headline": "真实链路验收，样本有限，SPY 仅作验收基准，结果只描述。"
+    meta = {"smoke": args.smoke, "t7_only": args.t7_only, "headline": "真实链路验收，样本有限，SPY 仅作验收基准，结果只描述。"
             if args.smoke else "全量研究。发现和验证分段结果列示，扩展池仅供描述。",
             "first": str(sessions[0].date()), "last": str(sessions[-1].date()), "symbols": len(tasks),
             "coverage": coverage, "ratio": coverage[0] / coverage[1] if coverage[1] else 0,
             "pit": str(history.index.max().date())}
-    for group in "BCE":
-        path = ROOT / f"shared/研究/技术研究-{group}-2026-12-05.md"
+    for group in ("B" if args.t7_only else "BCE"):
+        path = ROOT / ("shared/研究/技术研究-T7修正-2026-12-05.md" if args.t7_only
+                       else f"shared/研究/技术研究-{group}-2026-12-05.md")
         path.write_text(render_report(events, counters, meta, group), encoding="utf-8")
     print("TA RESEARCH", "smoke" if args.smoke else "full", "symbols", len(tasks), "events", samples,
           "counts", events.groupby(events.test.str.split("/").str[0]).size().to_dict(),
@@ -287,6 +296,7 @@ def main(args):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--smoke", action="store_true")
+    parser.add_argument("--t7-only", action="store_true")
     parser.add_argument("--export-etfs", action="store_true")
     parser.add_argument("--export-only", action="store_true")
     main(parser.parse_args())
