@@ -1,0 +1,6 @@
+{
+  "schema_version": "1.0",
+  "policy": "Register a benchmark only after its hypothesis, primary metric, data snapshot, split, costs and comparison are preregistered under shared/统一训练方案.md.",
+  "benchmarks": []
+}
+
