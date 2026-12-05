@@ -4,7 +4,8 @@
    - 广度（🟡 广度冲洗部分有效；站上 200 日比例是闸门阈值）：标普 500 站上 200 日线 ≥50% 正常；40–50% 减半；<40% 不开新仓。
    - 恐慌消退（✅，登记 #43“VIX 倒挂结束”）：VIX/VIX3M 近 10 日最高 >1.05 且现在 <0.95。广度 <40% 时，恐慌消退或广度冲洗可以解除“不开新仓”，改为减半。
    - 波动预测（✅，data/forecast/spy_oos.csv 的 20 日预测波动）：波动目标，上限系数 = 长期基准波动 ÷ 预测波动，限制在 0.3–1。
-   - 总仓位上限 = 广度系数 × 波动系数；数据缺失按减半处理并注明。
+   - 欧奈尔大盘状态（💭 未验证，用户 2026-12-05 要求加入）：上升承压 / 调整中 → 系数 0.5（只减半，不关闭）；确认上升 → 1。
+   - 总仓位上限 = 广度系数 × 波动系数 × 欧奈尔系数；数据缺失按减半处理并注明。
 ② 选股打分（原西蒙斯）：只有统一回测验证过的因子有权重——现在只有 ✅ 价值因子（data/signals/价值因子.csv 最新一期）。
    其他信号（多信号分、大师分、趋势分等）权重 0，继续每天存进 data/signal_matrix/ 观察；
    西蒙斯训练第 3 次（data/simons/ic_v3.json）17 个价格 / 成交量信号全部不显著，等数据中心全量数据测出 p<0.01 再加。
@@ -64,7 +65,7 @@ def vol_factor(forecast: pd.DataFrame | None, asof=None) -> dict:
     return {"可用": True, "日期": str(pd.Timestamp(f.index[-1]).date()), "预测波动": round(pred, 4), "基准波动": round(base, 4), "系数": round(k, 2)}
 
 
-def market_gate(above200: float | None, flush: bool, panic: dict, vol: dict) -> dict:
+def market_gate(above200: float | None, flush: bool, panic: dict, vol: dict, oneil: dict | None = None) -> dict:
     """第一层：大盘闸门。返回 状态（开放 / 减半 / 关闭）、总仓位上限、理由。"""
     why = []
     relief = bool(flush) or bool(panic.get("消退"))
@@ -88,9 +89,15 @@ def market_gate(above200: float | None, flush: bool, panic: dict, vol: dict) -> 
     if flush:
         why.append("🟡 广度冲洗")
     why.append(f"预测波动 {vol['预测波动']:.0%} vs 基准 {vol['基准波动']:.0%} → 系数 {vol['系数']:.2f}" if vol.get("可用") else "波动预测缺失 → 系数 0.5")
-    cap = round(b * float(vol.get("系数", 0.5)), 2)
+    st = (oneil or {}).get("状态")
+    o = 1.0 if st == "确认上升" else 0.5
+    if st:
+        why.append(f"欧奈尔 {st}（派发日 {oneil.get('派发日', '—')}）" + ("" if o == 1 else " → 减半"))
+    else:
+        why.append("欧奈尔状态缺失 → 减半")
+    cap = round(b * float(vol.get("系数", 0.5)) * o, 2)
     state = "关闭" if cap <= 0 else "开放" if cap >= 0.8 else "减半"
-    return {"状态": state, "仓位上限": cap, "广度系数": b, "波动系数": vol.get("系数", 0.5), "理由": why}
+    return {"状态": state, "仓位上限": cap, "广度系数": b, "波动系数": vol.get("系数", 0.5), "欧奈尔系数": o, "理由": why}
 
 
 def unified_calls(board: pd.DataFrame, picks: set, gate: dict) -> pd.DataFrame:

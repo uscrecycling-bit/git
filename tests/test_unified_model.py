@@ -36,15 +36,25 @@ def test_vol_factor_targets_baseline():
     assert um.vol_factor(None)["系数"] == 0.5
 
 
+def test_oneil_only_halves_never_closes():
+    calm = {"可用": True, "消退": False, "倒挂中": False, "比值": .9, "近期最高": .9}
+    vol1 = {"可用": True, "系数": 1.0, "预测波动": .12, "基准波动": .16}
+    assert um.market_gate(0.62, False, calm, vol1, {"状态": "确认上升"})["仓位上限"] == 1.0
+    assert um.market_gate(0.62, False, calm, vol1, {"状态": "上升承压", "派发日": 9})["仓位上限"] == 0.5
+    g = um.market_gate(0.62, False, calm, vol1, {"状态": "调整中"})
+    assert g["状态"] == "减半" and g["仓位上限"] == 0.5
+
+
 def test_gate_breadth_levels_and_relief():
     calm, vol1 = {"可用": True, "消退": False, "倒挂中": False, "比值": .9, "近期最高": .9}, {"可用": True, "系数": 1.0, "预测波动": .12, "基准波动": .16}
-    assert um.market_gate(0.62, False, calm, vol1)["状态"] == "开放"
-    assert um.market_gate(0.45, False, calm, vol1)["仓位上限"] == 0.5
+    up = {"状态": "确认上升"}
+    assert um.market_gate(0.62, False, calm, vol1, up)["状态"] == "开放"
+    assert um.market_gate(0.45, False, calm, vol1, up)["仓位上限"] == 0.5
     assert um.market_gate(0.30, False, calm, vol1)["状态"] == "关闭"
     relief = dict(calm, 消退=True)
-    assert um.market_gate(0.30, False, relief, vol1)["仓位上限"] == 0.5
-    assert um.market_gate(0.30, True, calm, vol1)["仓位上限"] == 0.5
-    assert um.market_gate(0.62, False, calm, dict(vol1, 系数=0.5))["状态"] == "减半"
+    assert um.market_gate(0.30, False, relief, vol1, up)["仓位上限"] == 0.5
+    assert um.market_gate(0.30, True, calm, vol1, up)["仓位上限"] == 0.5
+    assert um.market_gate(0.62, False, calm, dict(vol1, 系数=0.5), up)["状态"] == "减半"
 
 
 def test_calls_only_value_factor_gets_weight_and_tops_sell_first():

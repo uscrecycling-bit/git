@@ -926,7 +926,7 @@ def main():
     # 🧭 统一模型（三层：大盘闸门 / 只用已验证因子打分 / 纪律），放共振榜第一行；原三个模型继续单独记成绩作对照
     from quant_lab import unified_model as um
     vf_, fc_ = um.load_inputs(ROOT)
-    ugate = um.market_gate(mctx.get("上200"), bool(mctx.get("冲洗")), um.panic_subsiding(vf_, asof=day), um.vol_factor(fc_, asof=day))
+    ugate = um.market_gate(mctx.get("上200"), bool(mctx.get("冲洗")), um.panic_subsiding(vf_, asof=day), um.vol_factor(fc_, asof=day), ms_spy)
     ucall = um.unified_calls(r, value_set(), ugate).set_index("代码")
     for k in ("选股分", "统一结论", "统一仓位"):
         r[k] = ucall[k].reindex(r["代码"]).to_numpy()
