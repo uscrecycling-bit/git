@@ -1,6 +1,10 @@
 name: Discord 推送测试
 on:
   workflow_dispatch:
+    inputs:
+      what:
+        description: "test 或 unusual"
+        default: "test"
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -10,7 +14,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install -q requests
+      - run: pip install -q requests pandas
       - env:
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
-        run: python scripts/discord_test.py
+        run: |
+          if [ "${{ github.event.inputs.what }}" = "unusual" ]; then python scripts/discord_unusual.py; else python scripts/discord_test.py; fi

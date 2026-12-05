@@ -25,6 +25,11 @@ jobs:
           APCA_API_SECRET_KEY: ${{ secrets.APCA_API_SECRET_KEY }}
           PYTHONUNBUFFERED: "1"
         run: python scripts/unusual_options.py
+      - name: 推送到 Discord
+        if: success()
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+        run: python scripts/discord_unusual.py || echo "推送失败"
       - name: 提交
         if: always()
         run: |
