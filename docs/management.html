@@ -18,6 +18,7 @@ footer{color:var(--muted);font-size:12px}
 <div class="grid">
 <section><h2>SSD 数据库</h2><div id="db">读取中…</div></section>
 <section><h2>SQM / SEE 状态</h2><div id="model">读取中…</div></section>
+<section><h2>历史预测准确率（20 日）</h2><div id="accuracy">读取中…</div></section>
 <section><h2>模型成绩与竞争</h2><div id="score">读取中…</div></section>
 <section><h2>SKB 知识库</h2><div id="knowledge">读取中…</div></section>
 </div>
@@ -31,6 +32,7 @@ footer{color:var(--muted);font-size:12px}
 <script type="module">
 const owner="uscrecycling-bit",repo="git",raw="https://raw.githubusercontent.com/"+owner+"/"+repo+"/main/",api="https://api.github.com/repos/"+owner+"/"+repo;
 async function get(url){const r=await fetch(url,{cache:"no-store"});if(!r.ok)throw Error("HTTP "+r.status);return r.json()}
+async function getText(url){const r=await fetch(url,{cache:"no-store"});if(!r.ok)throw Error("HTTP "+r.status);return r.text()}
 function set(id,html){document.getElementById(id).innerHTML=html}
 function esc(v){return String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
 function link(url,label){return '<a target="_blank" rel="noopener" href="'+esc(url)+'">'+esc(label)+'</a>'}
@@ -39,10 +41,10 @@ const parts=await Promise.allSettled([
 get(raw+"data/prices_manifest.json"),get(raw+"docs/sixa.json"),get(raw+"shared/research_lab/leaderboard.json"),
 get(raw+"shared/research_lab/agents.json"),get(raw+"shared/skb/knowledge_index.json"),
 get(api+"/actions/runs?branch=main&per_page=15"),get(api+"/pulls?state=open&per_page=100"),get(api+"/issues?state=open&labels=enhancement&per_page=100"),
-get(raw+"shared/aoe/agent_capabilities.json")
+get(raw+"shared/aoe/agent_capabilities.json"),getText(raw+"data/forecast/spy_oos.csv")
 ]);
 const val=i=>parts[i].status==="fulfilled"?parts[i].value:null;
-const manifest=val(0),sixa=val(1),leaderboard=val(2),agents=val(3),kb=val(4),actions=val(5),prs=val(6),issues=val(7),caps=val(8);
+const manifest=val(0),sixa=val(1),leaderboard=val(2),agents=val(3),kb=val(4),actions=val(5),prs=val(6),issues=val(7),caps=val(8),forecast=val(9);
 document.getElementById("stamp").textContent="数据来自 uscrecycling-bit/git main · 页面不缓存浏览器请求 · "+new Date().toLocaleString();
 let info=[];
 if(manifest){const f=manifest.files||{},p=f.spliced||f.alpaca||{},key=f.spliced?"spliced":"alpaca";info.push(["证券数量",p.tickers??"—",esc(key)+" · "+esc(p.first_session)+" 至 "+esc(p.last_session)]);info.push(["价格数据末日",p.last_session||"—","来源 "+esc(p.source||key)]);}
@@ -56,4 +58,17 @@ if(issues){const q=(issues||[]).filter(x=>x.title?.startsWith("[AOE]"));set("tas
 if(prs){set("prs",'<p>开放 PR：<b>'+prs.length+'</b></p><div class="table">'+prs.slice(0,10).map(x=>'<div class="row">'+link(x.html_url,"#"+x.number+" "+x.title)+'<span class="badge">'+esc(x.draft?"draft":"open")+'</span><div class="muted">base '+esc(x.base.ref)+' · '+esc(x.user.login)+'</div></div>').join("")+'</div>');}else set("prs",unavailable("GitHub Pull Requests API"));
 if(actions){const runs=actions.workflow_runs||[],failed=runs.filter(x=>x.conclusion==="failure");set("runs",'<p>最近运行数：<b>'+runs.length+'</b> · 最近失败：<b class="'+(failed.length?"bad":"ok")+'">'+failed.length+'</b></p><div class="table">'+runs.slice(0,8).map(x=>'<div class="row">'+link(x.html_url,x.name||x.path)+' <span class="badge">'+esc(x.status)+(x.conclusion?"/"+esc(x.conclusion):"")+'</span><div class="muted">'+esc(x.created_at||"")+'</div></div>').join("")+'</div>');}else set("runs",unavailable("GitHub Actions API"));
 if(agents){const n=(agents.agents||[]).length;const allDisabled=caps&&Object.values(caps.agents||{}).every(x=>x.external_api_enabled===false);set("budget",'<p>注册 Agent：<b>'+n+'</b></p><p>外部 AI API：<b>'+(allDisabled?"配置为关闭":"未公开/未接入")+'</b></p><p>当前仓库没有公开费用账本；本页不估算账单金额。</p><p class="muted">Agent 注册不代表已建立自动调用连接。</p>');}else set("budget",unavailable("agent registry / budget config"));
+if(forecast){
+ const lines=forecast.trim().split(/\r?\n/);
+ const headers=lines.shift().split(",");
+ const col={p:headers.indexOf("预测上涨20"),b:headers.indexOf("基准上涨20"),y:headers.indexOf("上涨20"),ret:headers.indexOf("收益20")};
+ let rows=lines.map(line=>line.split(",")).filter(r=>r.length>=headers.length);
+ rows=rows.slice(0,-21).filter(r=>[col.p,col.b,col.y,col.ret].every(i=>i>=0&&r[i]!==""&&Number.isFinite(Number(r[i]))));
+ const metric=s=>{const n=s.length;if(!n)return null;const bp=s.reduce((a,r)=>a+(Number(r[col.p])-Number(r[col.y]))**2,0)/n;const bb=s.reduce((a,r)=>a+(Number(r[col.b])-Number(r[col.y]))**2,0)/n;return{n,skill:bb>0?1-bp/bb:null,accuracy:s.filter(r=>(Number(r[col.p])>=.5)===(Number(r[col.y])===1)).length/n,win:s.filter(r=>Number(r[col.ret])>0).length/n,mean:s.reduce((a,r)=>a+Number(r[col.ret]),0)/n}};
+ const all=metric(rows),recent=metric(rows.slice(-252));
+ if(!all||all.n<60){set("accuracy",'<p class="warn">成熟样本不足以报告预测成绩。已成熟样本：'+(all?.n||0)+'。</p>'+link("https://github.com/"+owner+"/"+repo+"/blob/main/data/forecast/spy_oos.csv","查看 OOS 预测数据"));}
+ else {const pct=x=>(x*100).toFixed(1)+"%";const skill=x=>x==null?"—":(x>=0?"+":"")+(x*100).toFixed(1)+"%";const asof=rows.at(-1)?.[0]||"—";
+ set("accuracy",'<p>20 日预测 · 成熟截至 <b>'+esc(asof)+'</b></p><p>成熟样本：<b>'+all.n+'</b> · 最近窗口：'+recent.n+' 条</p><p>最近 Brier 技能分：<b>'+skill(recent.skill)+'</b> · 分类准确率：'+pct(recent.accuracy)+'</p><p>最近方向胜率：'+pct(recent.win)+' · 平均 20 日收益：'+pct(recent.mean)+'</p><p class="muted">按现有 SEE 规则排除末尾 H+1=21 行，要求预测、基准、标签及收益齐全；不重训、不调整模型。未成熟预测不计入。' + link("https://github.com/"+owner+"/"+repo+"/blob/main/simons_evolution/forecast_review.py","复核计算规则") + '</p>'+link("https://github.com/"+owner+"/"+repo+"/blob/main/data/forecast/spy_oos.csv","查看 OOS 预测数据"));
+ }
+}else set("accuracy",unavailable("SPY OOS forecast table"));
 </script></body></html>

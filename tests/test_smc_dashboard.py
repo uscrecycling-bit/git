@@ -29,6 +29,8 @@ def test_smc_page_uses_real_sources_and_handles_missing_data():
     assert parser.module_scripts == 1
     assert "data/prices_manifest.json" in page
     assert "docs/sixa.json" in page
+    assert "data/forecast/spy_oos.csv" in page
+    assert "H+1=21" in page
     assert "shared/research_lab/leaderboard.json" in page
     assert "/actions/runs?branch=main" in page
     assert "未接入" in page
