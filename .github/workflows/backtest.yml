@@ -9,9 +9,9 @@ on:
     paths:
       - "backtests/request.txt"
   workflow_dispatch:
-  # 每周自动重训已暂停（用户 2026-12-04：“暂停训练”）。恢复时取消下面两行注释。
-  # schedule:
-  #   - cron: "23 12 * * 6"
+  # 每周自动重训（用户 2026-12-05 恢复：“跑”）：每周六 12:23 UTC。
+  schedule:
+    - cron: "23 12 * * 6"
 
 permissions:
   contents: write
