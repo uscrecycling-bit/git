@@ -622,6 +622,24 @@ def master_scores(m: pd.DataFrame) -> pd.DataFrame:
     return df
 
 
+def final_call(x, gate_state: str) -> str:
+    """三合一最终结论（用户 2026-12-05：“三个模型能不能融合成一个”）：
+    6A 管大盘闸门（欧奈尔状态 + 广度 + 流动性：调整中不开新仓）；大道至简管纪律（顶部先卖、五问、止损仓位）；
+    西蒙斯管打分（多信号分已吸收 6A 价值因子和大道至简结论）。
+    🔴 / 🟠：大道至简的顶部信号；✅ 买：西蒙斯 ≥60 且大道至简 ✅；🟡 试探：西蒙斯 ≥55 且大道至简 ✅ 或 🟡；
+    ⏳ 等：其他；大盘调整中时 ✅ / 🟡 都改成 ⏳。三个模型照常各自记分，用来检验融合是否更好。💭 观察"""
+    v, sc = str(x.get("结论", "")), float(x.get("多信号分", 50) if pd.notna(x.get("多信号分")) else 50)
+    if v.startswith(("🔴", "🟠")):
+        return v.split("（")[0]
+    if gate_state == "调整中":
+        return "⏳ 等"
+    if v.startswith("✅") and sc >= 60:
+        return "✅ 买"
+    if v.startswith(("✅", "🟡")) and sc >= 55:
+        return "🟡 试探 1/3"
+    return "⏳ 等"
+
+
 def market_factor(ms: dict, mc: dict, liq: str) -> float:
     base = {"确认上升": 1.0, "上升承压": -0.3, "调整中": -1.0}.get(ms.get("状态"), 0.0)
     b200 = mc.get("上200")
@@ -904,6 +922,7 @@ def main():
     vs_pool, pool_rule = good_company_set()
     sm = signal_matrix(r, vs_pool)
     r["多信号分"] = multi_signal_score(sm).reindex(r["代码"]).to_numpy()
+    r["最终结论"] = r.apply(lambda x: final_call(x, ms_spy["状态"]), axis=1)
     msc = master_scores(sm)
     for k in msc.columns:
         r["大师_" + k] = msc[k].reindex(r["代码"]).to_numpy()
@@ -925,6 +944,10 @@ def main():
     tryb = r[r["结论"].str.startswith("🟡")].sort_values(["四师", "技术"], ascending=False)
     sell = r[r["结论"].str.match("🔴|🟠")]
     nm = lambda d, n=8: "、".join(d["代码"].head(n)) or "没有"  # noqa: E731
+    FINAL_LINE = (f"**🧭 三合一最终结论**（6A 管大盘、大道至简管纪律、西蒙斯管打分）：✅ 买 "
+           + ("、".join(r[r["最终结论"] == "✅ 买"].sort_values("多信号分", ascending=False)["代码"].head(12)) or "没有")
+           + "；🟡 试探 " + ("、".join(r[r["最终结论"] == "🟡 试探 1/3"].sort_values("多信号分", ascending=False)["代码"].head(12)) or "没有")
+           + "；🟠🔴 减仓 / 离场 " + ("、".join(r[r["最终结论"].str.match("🟠|🔴")]["代码"].head(12)) or "没有") + "。")
     box = ["## 📌 今日决定（技术第一、资金第二、情绪第三，三项同向才做；方法来自六位大师。💭 观察）", "",
            f"1. **大盘能不能做**（欧奈尔 + 德鲁肯米勒）：SPY {ms_spy['状态']}，派发日 {ms_spy['派发日']}，"
            f"{'有跟进日' if ms_spy['跟进日'] is not None else '没有跟进日'}；净流动性 {liq_trend or '数据未到'} → **{gate}**"
@@ -977,8 +1000,10 @@ def main():
            f"2. **可以买 ✅**（{len(buy)} 只）：{nm(buy)}",
            f"3. **试探 1/3 🟡**（{len(tryb)} 只）：{nm(tryb)}",
            f"4. **减仓 / 离场 🟠🔴**（{len(sell)} 只）：{nm(sell)}",
-           "5. **重点关注**：" + "；".join(f"{x['代码']} {x['结论'].split('（')[0]}（趋势分 {x['趋势分']:.0f} {trend_word(x['趋势分'])}）" for _, x in r[r["代码"].isin(focus)].iterrows()),
+           "5. **重点关注**（最终结论｜大道至简｜西蒙斯分）：" + "；".join(f"{x['代码']} **{x['最终结论']}**｜{x['结论'].split('（')[0]}｜{x['多信号分']:.0f}" for _, x in r[r["代码"].isin(focus)].iterrows()),
            "", "下面是明细和附录（大师各项、底部 / 顶部、强势股、书本信号），用来查原因，不用每天看。", ""]
+    box.insert(2, FINAL_LINE)
+    box.insert(3, "")
     L[box_at:box_at] = box
     L += ["", "不构成投资建议。"]
     out = "\n".join(L)
@@ -1016,6 +1041,11 @@ def main():
                           "止损": None, "状态": "观察"} for _, x in r.iterrows() if pd.notna(x[col]) and (x[col] >= 65 or x[col] <= 35) and not x["财报"]]
                 if rows_:
                     sg.write(model, rows_, day)
+        fc = [{"代码": x["代码"], "方向": "空" if x["最终结论"].startswith(("🟠", "🔴")) else "多",
+               "强度": 60 if x["最终结论"].startswith(("✅", "🔴")) else 50, "止损": float(x["止损价"]) if x["最终结论"].startswith(("✅", "🟡")) else None,
+               "状态": "观察"} for _, x in r.iterrows() if not x["最终结论"].startswith("⏳") and not x["财报"]]
+        if fc:
+            sg.write("三合一", fc, day)
         im = [{"代码": x["代码"], "方向": "多", "强度": 60 if x["结论"].startswith("✅") else 50, "止损": float(x["止损价"]), "状态": "观察"}
               for _, x in r.iterrows() if str(x["结论"]).startswith(("✅", "🟡")) and not x["财报"]]
         if im:
