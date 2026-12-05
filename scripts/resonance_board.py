@@ -143,6 +143,40 @@ def stage(d: pd.DataFrame) -> str:
     return "②上升" if slope > 0 and above else "④下跌" if slope < 0 and not above else ("③做顶" if slope > 0 else "①筑底")
 
 
+def book_signals(d: pd.DataFrame) -> list[str]:
+    """书本规则（自己的话，💭 未回测）：
+    墨菲 背离：近 20 日收盘创新高 / 新低，但 RSI14 没有同步创新高 / 新低。
+    威科夫 弹簧 / 上冲回落：盘中跌破（突破）60 日区间下沿（上沿），收盘又回到区间内，且放量。
+    角色互换 回抽：前 5–20 日收盘突破过 60 日高点，现在回到该价位 ±2% 并守住（阻力变支撑）；跌破同理。
+    欧奈尔 8% 止损：距 20 日内高点已跌超 8%（持有者应止损）。"""
+    out = []
+    c, h, l, v = d["Close"], d["High"], d["Low"], d["Volume"]
+    dl = c.diff()
+    rsi = 100 - 100 / (1 + dl.clip(lower=0).ewm(alpha=1 / 14).mean() / (-dl.clip(upper=0)).ewm(alpha=1 / 14).mean())
+    w_c, w_r = c.tail(40), rsi.tail(40)
+    if c.iloc[-1] >= w_c.iloc[-20:].max() and c.iloc[-1] > w_c.iloc[:-5].max() and rsi.iloc[-1] < w_r.iloc[:-5].max() - 2:
+        out.append("顶背离")
+    if c.iloc[-1] <= w_c.iloc[-20:].min() and c.iloc[-1] < w_c.iloc[:-5].min() and rsi.iloc[-1] > w_r.iloc[:-5].min() + 2:
+        out.append("底背离")
+    lo60, hi60 = l.iloc[-61:-1].min(), h.iloc[-61:-1].max()
+    vol_up = v.iloc[-1] >= 1.3 * v.tail(50).mean()
+    if l.iloc[-1] < lo60 and c.iloc[-1] > lo60 and vol_up:
+        out.append("弹簧")
+    if h.iloc[-1] > hi60 and c.iloc[-1] < hi60 and vol_up:
+        out.append("上冲回落")
+    prior_hi = h.iloc[-80:-20].max()
+    broke_up = (c.iloc[-20:-5] > prior_hi).any()
+    if broke_up and abs(c.iloc[-1] / prior_hi - 1) <= 0.02 and c.iloc[-1] >= prior_hi * 0.99:
+        out.append("回抽支撑")
+    prior_lo = l.iloc[-80:-20].min()
+    broke_dn = (c.iloc[-20:-5] < prior_lo).any()
+    if broke_dn and abs(c.iloc[-1] / prior_lo - 1) <= 0.02 and c.iloc[-1] <= prior_lo * 1.01:
+        out.append("反抽阻力")
+    if c.iloc[-1] <= h.tail(20).max() * 0.92:
+        out.append("跌超8%")
+    return out
+
+
 def money(t: str):
     p = F / f"{t}.csv"
     if not p.is_file():
@@ -196,6 +230,7 @@ def main():
             continue
         ts, good, ex = tech(d, spy)
         stg = stage(d)
+        book = book_signals(d)
         mf = money(t)
         sc, sd, sl = mood(d, spy, t)
         ms = 0 if mf is None else (1 if mf > 0.005 else -1 if mf < -0.005 else 0)
@@ -212,7 +247,7 @@ def main():
             "🟡 技术多" if ts >= 4 else "🟠 技术空" if ts <= -4 else ""  # 8 项里净多 ≥4（约 6 多 2 空）
         rows.append({"代码": t, "收盘": float(d["Close"].iloc[-1]), "5日": float(d["Close"].iloc[-1] / d["Close"].iloc[-6] - 1),
                      "技术": ts, "多头指标": "、".join(good), "资金": mf, "情绪": sc, "情绪档": sl, "共振": tag,
-                     "回补天数": float(SHORT.get(t, np.nan)), "阶段": stg, "行业": etf, "相对行业20": rel_sec,
+                     "回补天数": float(SHORT.get(t, np.nan)), "阶段": stg, "书本": "、".join(book), "行业": etf, "相对行业20": rel_sec,
                      "财报": f"⚠️{str(ed)[5:]}" if earn else "", "排序": ts + 2 * ms + 2 * sd, **ex})
     r = pd.DataFrame(rows).sort_values(["排序", "技术"], ascending=False)
     day = pd.read_csv(K / "SPY.csv", index_col=0).index[-1]
@@ -223,7 +258,7 @@ def main():
          f"名单里站上 200 日线 {breadth:.0%}。", "",
          "技术 = 8 个指标共振（均线/RSI/MACD/趋势线/机构位/成交量/相对强度/ADX，−8 到 +8）；资金 = 近 5 天大单净买 ÷ 成交额；情绪 = 恐惧贪婪 v3。"
          "🟢 技术 ≥+4 且资金流入且不贪婪；🔴 技术 ≤−4 且资金流出。💭 观察、未回测。", ""]
-    head = ["| 代码 | 阶段 | 收盘 | 5日 | 技术 | 资金 | 情绪 | 空头回补天数 | 支撑 / 阻力 | 共振 |", "|---|---|---:|---:|---:|---:|---|---:|---|---|"]
+    head = ["| 代码 | 阶段 | 收盘 | 5日 | 技术 | 资金 | 情绪 | 空头回补天数 | 支撑 / 阻力 | 书本信号 | 共振 |", "|---|---|---:|---:|---:|---:|---|---:|---|---|---|"]
 
     def line(x):
         mf = "—" if pd.isna(x["资金"]) else f"{x['资金']:+.1%}"
@@ -231,7 +266,7 @@ def main():
         sr = f"{x['支撑']:.2f} / {x['阻力']:.2f}".replace("nan", "—")
         dc = "—" if pd.isna(x["回补天数"]) else f"{x['回补天数']:.1f}"
         nm = f"{x['代码']}{x['财报']}" + (f"（{x['行业']} {x['相对行业20']:+.0%}）" if pd.notna(x["相对行业20"]) else "")
-        return f"| {nm} | {x['阶段']} | {x['收盘']:.2f} | {x['5日']:+.1%} | {int(x['技术']):+d} | {mf} | {sc} | {dc} | {sr} | {x['共振']} |"
+        return f"| {nm} | {x['阶段']} | {x['收盘']:.2f} | {x['5日']:+.1%} | {int(x['技术']):+d} | {mf} | {sc} | {dc} | {sr} | {x['书本'] or ''} | {x['共振']} |"
     top, bot = r.head(20), r.tail(15).iloc[::-1]
     strong = r[(r["相对20"] > 0) & (r["相对60"] > 0) & (r["技术"] >= 4) & (r["ADX值"] >= 20) & ~(r["相对行业20"] < 0)
                & (r["阶段"] == "②上升")].sort_values("相对60", ascending=False).head(15)
@@ -240,6 +275,8 @@ def main():
     L += ["**💪 强势股**（第②阶段上升、20 日和 60 日都跑赢 SPY、不输所属行业、技术 ≥+4、ADX ≥20，按 60 日相对强度排序）", ""] + head + [line(x) for _, x in strong.iterrows()] + [""]
     L += ["**偏多前 20**", ""] + head + [line(x) for _, x in top.iterrows()]
     L += ["", "**偏空前 15**", ""] + head + [line(x) for _, x in bot.iterrows()]
+    bk = r[r["书本"].str.contains("弹簧|回抽支撑|底背离|上冲回落|反抽阻力|顶背离", na=False)]
+    L += ["", "**📘 书本信号**（墨菲背离、威科夫弹簧 / 上冲回落、支撑阻力互换回抽；💭 未回测）", ""] + head + [line(x) for _, x in bk.iterrows()]
     L += ["", "不构成投资建议。"]
     out = "\n".join(L)
     (ROOT / "shared/共振榜.md").write_text(out + "\n", encoding="utf-8")
