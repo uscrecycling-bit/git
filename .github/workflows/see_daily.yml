@@ -23,9 +23,9 @@ jobs:
         with:
           python-version: "3.12"
       - run: python -m pip install pandas numpy pytest
-      - name: Run SEE review tests
-        run: PYTHONPATH=. python -m pytest -q tests/test_see_forecast_review.py tests/test_see_task_queue.py
-      - name: Review matured SPY predictions and queue diagnosis if needed
+      - name: Run SEE forecast and error-learning tests
+        run: PYTHONPATH=. python -m pytest -q tests/test_see_forecast_review.py tests/test_see_task_queue.py tests/test_see_error_learning.py
+      - name: Review matured SPY predictions, stratify errors, and queue AOE tasks
         env:
           GITHUB_TOKEN: ${{ github.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}

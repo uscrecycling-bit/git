@@ -21,3 +21,9 @@ To let the daily GitHub Action create issues, it uses the repository-scoped `GIT
 
 This is the first operational SEE loop, not the entire autonomous research roadmap. Separate approved stages are needed for factor discovery, bounded candidate training, purged validation, model competition, and upgrade requests.
 
+
+## Matured forecast error analysis
+
+`simons_evolution.error_learning` reuses the existing maturity gate, groups SPY probability Brier errors by a forecast-time market-state proxy, and accepts security groups only from explicit point-in-time fields. A group is only a research candidate after minimum sample thresholds and positive error excess in both chronological halves. Daily Actions publish the report and send stable, deduplicated hypothesis or missing-data tasks to the existing AOE GitHub Issues queue. These are exploratory diagnostics, not significance claims, signals, or weight changes.
+
+The current forecast archive is SPY-only and has no industry/security characteristics, so those dimensions are reported missing; AOE receives one coverage task instead of SEE fabricating groups. The follow-up must use non-overlapping outcomes or 20-session blocks and the unified validation standard.
