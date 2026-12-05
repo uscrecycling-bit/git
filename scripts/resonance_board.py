@@ -303,6 +303,101 @@ def bottom_check(d, mf, sd):
             "底部缺": "、".join(k for k, b in ok.items() if not b), "底部结论": verdict, "底部止损": stop, "离60日高": float(dd)}
 
 
+def updown_vol(d, n=20):
+    """量价比：近 n 日上涨日成交量 ÷ 下跌日成交量（>1.2 吸筹、<0.8 派发）。"""
+    x = d.tail(n + 1)
+    ch = x["Close"].diff().iloc[1:]
+    v = x["Volume"].iloc[1:]
+    dn = v[ch < 0].sum()
+    return float(v[ch > 0].sum() / dn) if dn > 0 else np.nan
+
+
+def top_check(d, mf, sd, sc):
+    """顶部 / 派发判断（用户 2026-12-05：底部与顶部，派送筹码，量价）。💭 观察，进成绩单检验。
+    前提：在顶部区（离 60 日高点 ≤10%，或温斯坦 ②③ 阶段且离高点 ≤15%）。8 项：
+    技术与量价 6 项 = ① 滞涨（近 5 日没创 20 日新高）② 跌破 20 日线 ③ RSI 超买后回落（20 日内 ≥70，现在 ≤55，或顶背离）
+    ④ MACD 死叉或柱子连降 3 天 ⑤ 派发日 ≥4（欧奈尔：近 25 日下跌 ≥0.2% 且量比前一天大）
+    ⑥ 放量滞涨（威科夫：量 ≥1.5 倍但收在当天区间下 1/3，或上冲回落）；⑦ 资金：5 日大单净卖 > 0.5% ⑧ 情绪：贪婪（≥75）或从贪婪回落。
+    结论：技术 ≥4（含跌破 20 日线）且资金、情绪都满足 → 🔴 离场；技术 ≥4 且资金或情绪有一个 → 🟠 减仓 1/3；否则 持有。"""
+    c, h, l, v = d["Close"], d["High"], d["Low"], d["Volume"]
+    if len(c) < 80:
+        return None
+    dd = c.iloc[-1] / h.tail(60).max() - 1
+    stg = stage(d)
+    if not (dd >= -0.10 or (stg[:1] in ("②", "③") and dd >= -0.15)):
+        return None
+    ok = {}
+    ok["滞涨"] = h.tail(5).max() < h.iloc[-20:-5].max()
+    ok["跌破20日线"] = c.iloc[-1] < c.rolling(20).mean().iloc[-1]
+    dl = c.diff()
+    rsi = 100 - 100 / (1 + dl.clip(lower=0).ewm(alpha=1 / 14).mean() / (-dl.clip(upper=0)).ewm(alpha=1 / 14).mean())
+    bk = book_signals(d)
+    ok["RSI回落"] = (rsi.tail(20).max() >= 70 and rsi.iloc[-1] <= 55) or "顶背离" in bk
+    macd = c.ewm(span=12).mean() - c.ewm(span=26).mean()
+    hist = macd - macd.ewm(span=9).mean()
+    ok["MACD转弱"] = (hist.iloc[-1] < 0 <= hist.iloc[-2]) or bool((hist.diff().tail(3) < 0).all())
+    pct = c.pct_change()
+    dist = int(((pct <= -0.002) & (v > v.shift())).tail(25).sum())
+    ok["派发日≥4"] = dist >= 4
+    rng = (h - l).replace(0, np.nan)
+    churn = (v >= 1.5 * v.rolling(50).mean()) & ((c - l) / rng <= 1 / 3)
+    ok["放量滞涨"] = bool(churn.tail(10).any()) or "上冲回落" in bk
+    ntech = sum(ok.values())
+    mon = mf is not None and mf < -0.005
+    sen = sd < 0 or (sc is not None and sc >= 70)
+    ok["资金流出"], ok["贪婪"] = mon, sen
+    if ntech >= 4 and ok["跌破20日线"] and mon and sen:
+        verdict = "🔴 离场"
+    elif ntech >= 4 and (mon or sen):
+        verdict = "🟠 减仓 1/3"
+    else:
+        verdict = "持有"
+    return {"离60日高": float(dd), "顶部分": sum(ok.values()), "顶部技术": ntech, "派发日": dist, "顶部满足": "、".join(k for k, b in ok.items() if b),
+            "顶部缺": "、".join(k for k, b in ok.items() if not b), "顶部结论": verdict}
+
+
+def wyckoff(d):
+    """威科夫阶段（简化，💭 观察）：近 60 日形成交易区间（高低差 ≤30%），看区间之前 60 日的趋势：
+    之前下跌 → 吸筹区；之前上涨 → 派发区。区间里的事件（自己的话）：
+    吸筹：SC 卖出高潮（区间低点附近放量 ≥2 倍大跌）→ 弹簧（跌破区间下沿又收回）→ SOS 强势信号（放量收在区间上沿上方）→ LPS 最后支撑（突破后回踩上沿守住）。
+    派发：BC 买入高潮（区间高点附近放量 ≥2 倍大涨）→ UTAD 上冲回落（突破上沿又收回）→ SOW 弱势信号（放量收在区间下沿下方）→ LPSY 最后供应（跌破后反抽下沿失败）。"""
+    c, h, l, v = d["Close"], d["High"], d["Low"], d["Volume"]
+    if len(c) < 130:
+        return ""
+    rh, rl = h.iloc[-61:-1].max(), l.iloc[-61:-1].min()
+    if rh / rl - 1 > 0.30:
+        return ""
+    before = c.iloc[-61] / c.iloc[-121] - 1
+    vm = v.rolling(50).mean()
+    pct = c.pct_change()
+    w = d.tail(60)
+    big = v.tail(60) >= 2 * vm.tail(60)
+    ev = []
+    if before <= -0.10:
+        zone = "吸筹区"
+        if (big & (pct.tail(60) <= -0.03) & (w["Low"] <= rl * 1.03)).any():
+            ev.append("SC")
+        if ((w["Low"] < rl * 1.0001) & (w["Close"] > rl)).tail(10).any() and l.iloc[-1] > rl:
+            ev.append("弹簧")
+        if c.iloc[-1] > rh and v.iloc[-1] >= 1.3 * vm.iloc[-1]:
+            ev.append("SOS")
+        elif (c.iloc[-10:-1] > rh).any() and c.iloc[-1] >= rh * 0.98:
+            ev.append("LPS")
+    elif before >= 0.10:
+        zone = "派发区"
+        if (big & (pct.tail(60) >= 0.03) & (w["High"] >= rh * 0.97)).any():
+            ev.append("BC")
+        if ((w["High"] > rh * 0.9999) & (w["Close"] < rh)).tail(10).any() and h.iloc[-1] < rh:
+            ev.append("UTAD")
+        if c.iloc[-1] < rl and v.iloc[-1] >= 1.3 * vm.iloc[-1]:
+            ev.append("SOW")
+        elif (c.iloc[-10:-1] < rl).any() and c.iloc[-1] <= rl * 1.02:
+            ev.append("LPSY")
+    else:
+        return ""
+    return zone + ("·" + "→".join(ev) if ev else "")
+
+
 def money(t: str):
     p = F / f"{t}.csv"
     if not p.is_file():
@@ -380,7 +475,7 @@ def main():
                      "技术": ts, "多头指标": "、".join(good), "资金": mf, "情绪": sc, "情绪档": sl, "共振": tag,
                      "回补天数": float(SHORT.get(t, np.nan)), "阶段": stg, "书本": "、".join(book + (["🔥恐慌吸筹"] if panic_buy else [])), "行业": etf, "相对行业20": rel_sec,
                      "财报": f"⚠️{str(ed)[5:]}" if earn else "", "排序": ts + 2 * ms + 2 * sd, **ex,
-                     **(bottom_check(d, mf, sd) or {})})
+                     **(bottom_check(d, mf, sd) or {}), **(top_check(d, mf, sd, sc) or {}), "量价比": updown_vol(d), "威科夫": wyckoff(d)})
     r = pd.DataFrame(rows).sort_values(["排序", "技术"], ascending=False)
     day = pd.read_csv(K / "SPY.csv", index_col=0).index[-1]
     m200 = spy.rolling(200).mean().iloc[-1]
@@ -413,9 +508,21 @@ def main():
         bz = bz[bz["代码"].isin(focus) | bz["底部结论"].str.match("✅|🟡")].sort_values(["底部分", "底部技术"], ascending=False)
         L += ["**🔻 底部判断**（8 项：止跌、站回 20 日线、RSI 回升、MACD 转强、恐慌放量、站上机构成本 + 资金流入 + 恐慌消退；"
               "技术 ≥4（含站回 20 日线）且资金、情绪都有 → ✅ 可以买；技术 ≥4 且资金或情绪有一个 → 🟡 试探 1/3；否则 ⏳ 等底。止损最多 8%。💭 观察）", "",
-              "| 代码 | 收盘 | 离60日高 | 得分 | 结论 | 已满足 | 还缺 | 止损 |", "|---|---:|---:|---:|---|---|---|---:|"]
-        L += [f"| {x['代码']} | {x['收盘']:.2f} | {x['离60日高']:+.0%} | {int(x['底部分'])}/8 | {x['底部结论']} | {x['底部满足'] or '—'} | {x['底部缺'] or '—'} | {x['底部止损']:.2f} |"
+              "| 代码 | 收盘 | 离60日高 | 得分 | 结论 | 威科夫 | 量价比 | 已满足 | 还缺 | 止损 |", "|---|---:|---:|---:|---|---|---:|---|---|---:|"]
+        L += [f"| {x['代码']} | {x['收盘']:.2f} | {x['离60日高']:+.0%} | {int(x['底部分'])}/8 | {x['底部结论']} | {x['威科夫'] or '—'} | {x['量价比']:.2f} | {x['底部满足'] or '—'} | {x['底部缺'] or '—'} | {x['底部止损']:.2f} |"
               for _, x in bz.iterrows()] or ["| 今天没有 | | | | | | | |"]
+        L += [""]
+    if "顶部结论" in r.columns:
+        tz = r[r["顶部结论"].notna()]
+        tz = tz[tz["代码"].isin(focus) | tz["顶部结论"].str.match("🔴|🟠")].sort_values(["顶部分", "顶部技术"], ascending=False)
+        L += ["**🔺 顶部 / 派发判断**（8 项：滞涨、跌破 20 日线、RSI 超买回落、MACD 转弱、派发日 ≥4、放量滞涨 + 资金流出 + 贪婪；"
+              "技术 ≥4（含跌破 20 日线）且资金、情绪都有 → 🔴 离场；技术 ≥4 且资金或情绪有一个 → 🟠 减仓 1/3；否则持有。"
+              "量价比 = 20 日上涨日量 ÷ 下跌日量，>1.2 吸筹、<0.8 派发。💭 观察）", "",
+              "| 代码 | 收盘 | 离60日高 | 得分 | 结论 | 派发日 | 量价比 | 威科夫 | 已满足 | 还缺 |", "|---|---:|---:|---:|---|---:|---:|---|---|---|"]
+        L += [f"| {x['代码']} | {x['收盘']:.2f} | {x['离60日高']:+.0%} | {int(x['顶部分'])}/8 | {x['顶部结论']} | {int(x['派发日'])} | {x['量价比']:.2f} | {x['威科夫'] or '—'} | {x['顶部满足'] or '—'} | {x['顶部缺'] or '—'} |"
+              if pd.notna(x.get('离60日高')) else
+              f"| {x['代码']} | {x['收盘']:.2f} | — | {int(x['顶部分'])}/8 | {x['顶部结论']} | {int(x['派发日'])} | {x['量价比']:.2f} | {x['威科夫'] or '—'} | {x['顶部满足'] or '—'} | {x['顶部缺'] or '—'} |"
+              for _, x in tz.iterrows()] or ["| 今天没有 | | | | | | | | |"]
         L += [""]
     st_count = r["阶段"].value_counts()
     L += [f"**温斯坦阶段分布**：" + "，".join(f"{k} {st_count.get(k, 0)} 只" for k in ("①筑底", "②上升", "③做顶", "④下跌")), ""]
