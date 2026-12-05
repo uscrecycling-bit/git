@@ -426,19 +426,22 @@ def masters_block(t, day, extra=None):
     sup = g("支撑", None)
     stop_txt = f"{float(stop):.2f}" if stop is not None else (f"{float(sup) * 0.99:.2f}（支撑下方）" if sup is not None else "—")
     ex = extra or {}
+    mc = rb.market_context()
+    br = f"标普站上 200 日 {mc['上200']:.0%}，McClellan {mc['振荡器']:+.3f}" + ("，🟡 广度冲洗" if mc.get("冲洗") else "") if mc.get("上200") is not None else "广度数据未到"
+    fgm = f"大盘恐惧贪婪 {mc['恐贪']:.0f}（{mc['恐贪档']}）" if mc.get("恐贪") is not None else "大盘恐惧贪婪未到"
     tdir = "偏多" if tech >= 4 else "偏空" if tech <= -4 else "中性"
     mdir = "流入" if mon_ok else "流出" if mon is not None and float(mon) < -0.005 else "中性"
     sdir = "恐慌消退（好时机）" if emo == "恐慌消退" else "贪婪（不追）" if emo == "贪婪" else emo or "—"
     same = tech >= 4 and mon_ok and emo != "贪婪"
     overview = [
         "| 方向 | 问题 | 用谁的方法 | 回答 | 判断 |", "|---|---|---|---|---|",
-        f"| **大盘** | 能不能做、做多少？ | 欧奈尔 + 德鲁肯米勒 | SPY {spy_m['状态']}，派发日 {spy_m['派发日']}，"
-        f"{'跟进日 ' + pd.Timestamp(spy_m['跟进日']).strftime('%m-%d') if spy_m['跟进日'] is not None else '没有跟进日'}；净流动性 {liq} | {gate} |",
+        f"| **大盘** | 能不能做、做多少？ | 欧奈尔 + 德鲁肯米勒 + 市场广度 | SPY {spy_m['状态']}，派发日 {spy_m['派发日']}，"
+        f"{'跟进日 ' + pd.Timestamp(spy_m['跟进日']).strftime('%m-%d') if spy_m['跟进日'] is not None else '没有跟进日'}；净流动性 {liq}；{br} | {gate} |",
         f"| **① 技术** | 趋势怎样，到了什么位置？ | 米勒维尼 + 欧奈尔 RS + 8 指标 | 温斯坦 {g('阶段')}，{'符合' if '趋势模板' in str(g('书本', '')) else '不符合'}趋势模板，"
         f"RS {int(float(g('RS评级', 0)))}，8 指标 {tech:+d}，支撑 {f(g('支撑', None))} / 阻力 {f(g('阻力', None))} | {tdir} |",
         f"| **② 资金** | 大户在买还是在卖？ | 主力大单 + 威科夫 | 5 日大单 {'—' if mon is None else f'{float(mon):+.1%}'}，{g('威科夫', '无明显区间')}，"
         f"量价比 {float(g('量价比', float('nan'))):.2f}，派发日 {int(float(g('派发日', 0))) if g('派发日', None) is not None else '—'} | {mdir} |",
-        f"| **③ 情绪** | 时机到没有？ | 恐惧贪婪 + 泰珀 | {ex.get('情绪', g('情绪档'))}；{'泰珀买点' if g('泰珀', False) else '不是泰珀买点'} | {sdir} |",
+        f"| **③ 情绪** | 时机到没有？ | 恐惧贪婪（巴菲特：别人恐惧我贪婪）+ 泰珀 | 个股 {ex.get('情绪', g('情绪档'))}；{fgm}；{'泰珀买点' if g('泰珀', False) else '不是泰珀买点'} | {sdir} |",
         f"| 基本面 | 便不便宜、好不好？ | 巴菲特 | {'价值前 20%' if g('师_巴菲特', False) else '不在价值前 20% 或 β≥1'}（β {float(g('β', float('nan'))):.2f}）；{ex.get('基本面', '')} | "
         f"{'便宜稳健' if g('师_巴菲特', False) else '—'} |",
         f"| 期权 | 支撑阻力、恐慌还是贪婪？ | Put/Call 墙 + P/C 比 | {ex.get('期权', '—')} | — |",

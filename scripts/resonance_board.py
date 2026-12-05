@@ -14,6 +14,8 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
+import json
+
 import numpy as np
 import pandas as pd
 
@@ -467,6 +469,45 @@ def market_status(d):
     return {"状态": st, "派发日": dist, "低点": lo_i, "低点后天数": days, "跟进日": ftd, "离60日高": off_hi}
 
 
+def market_context() -> dict:
+    """6A 的大盘广度 + 情绪（巴菲特“别人恐惧我贪婪”）：
+    标普 500 全成分广度（data/w3data/latest.json：站上 200 日比例、McClellan 振荡器、广度冲洗 🟡）+
+    大盘恐惧贪婪 v3（data/fear_greed/market_v3.json，CNN 七类本地代理：动量、新高新低、涨跌成交量、Put/Call、波动、避险、高收益债）。"""
+    out = {}
+    try:
+        w = json.loads((ROOT / "data/w3data/latest.json").read_text(encoding="utf-8"))["广度"]
+        out.update(上200=w.get("站上200日比例"), 振荡器=w.get("振荡器"), 振荡器5日前=w.get("5日前"), 广度判断=w.get("判断"), 冲洗=w.get("冲洗"))
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        fgm = json.loads((ROOT / "data/fear_greed/market_v3.json").read_text(encoding="utf-8"))
+        sc = float(fgm["score"])
+        out.update(恐贪=sc, 恐贪日=str(fgm.get("as_of", ""))[:10], 分项=fgm.get("components", {}))
+        out["恐贪档"] = "极度恐惧" if sc <= 25 else "恐惧" if sc <= 45 else "中性" if sc < 55 else "贪婪" if sc < 75 else "极度贪婪"
+    except Exception:  # noqa: BLE001
+        pass
+    return out
+
+
+def market_lines(mc: dict) -> tuple[str, str]:
+    """返回（广度一句，情绪一句）。"""
+    if mc.get("上200") is not None:
+        osc = mc.get("振荡器")
+        b = (f"标普 500 站上 200 日线 {mc['上200']:.0%}（<40% 弱、>60% 健康），McClellan 振荡器 {osc:+.3f}"
+             f"（5 日前 {mc.get('振荡器5日前', float('nan')):+.3f}，{'转强' if osc is not None and osc > mc.get('振荡器5日前', 0) else '转弱'}），"
+             f"{'🟡 广度冲洗（恐慌抛售后常见反弹）' if mc.get('冲洗') else '没有广度冲洗'}")
+    else:
+        b = "标普广度：数据未到"
+    if mc.get("恐贪") is not None:
+        comp = mc.get("分项", {})
+        ex = [k for k, v in comp.items() if v is not None and (v <= 15 or v >= 85)]
+        e = (f"大盘恐惧贪婪 {mc['恐贪']:.0f}（{mc['恐贪档']}；巴菲特：别人恐惧我贪婪，≤25 后回升 = ✅ 恐慌消退买点，≥75 不追）"
+             + (f"；极端分项：{'、'.join(f'{k} {comp[k]:.0f}' for k in ex)}" if ex else ""))
+    else:
+        e = "大盘恐惧贪婪：数据未到"
+    return b, e
+
+
 def decide(x) -> str:
     """单只股票的统一结论（共振榜“今日决定”和完整报告共用）。用户框架：技术第一、资金第二、情绪第三，三项同向才做；
     方法来自六位大师。顺序：顶部离场 > 底部判断 > 四大师 + 三项同向。💭 观察"""
@@ -689,6 +730,7 @@ def main():
     L += ["", "**📘 书本信号**（墨菲背离、威科夫弹簧 / 上冲回落、支撑阻力互换、Elder 三重滤网、欧奈尔放量突破、Shannon 多周期一致、米勒维尼趋势模板；💭 未回测）", ""] + head + [line(x) for _, x in bk.iterrows()]
     # 📌 今日决定（一屏）：大盘能不能做 → 买什么 → 卖什么 → 重点关注
     r["结论"] = r.apply(decide, axis=1)
+    mctx = market_context()
     buy = r[r["结论"].str.startswith("✅")].sort_values(["四师", "技术"], ascending=False)
     tryb = r[r["结论"].str.startswith("🟡")].sort_values(["四师", "技术"], ascending=False)
     sell = r[r["结论"].str.match("🔴|🟠")]
@@ -697,6 +739,8 @@ def main():
            f"1. **大盘能不能做**（欧奈尔 + 德鲁肯米勒）：SPY {ms_spy['状态']}，派发日 {ms_spy['派发日']}，"
            f"{'有跟进日' if ms_spy['跟进日'] is not None else '没有跟进日'}；净流动性 {liq_trend or '数据未到'} → **{gate}**"
            + ("；SPY 在 200 日线下方 → 总仓位 ≤50%" if spy.iloc[-1] <= m200 else "") + "。",
+           f"   - 广度：{market_lines(mctx)[0]}。",
+           f"   - 情绪：{market_lines(mctx)[1]}。",
            f"2. **可以买 ✅**（{len(buy)} 只）：{nm(buy)}",
            f"3. **试探 1/3 🟡**（{len(tryb)} 只）：{nm(tryb)}",
            f"4. **减仓 / 离场 🟠🔴**（{len(sell)} 只）：{nm(sell)}",
