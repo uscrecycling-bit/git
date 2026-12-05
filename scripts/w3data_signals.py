@@ -117,8 +117,16 @@ def main():
         # 价值因子（盈利收益率前 20%）：#32/#33/#35 两期同向、验证期 t 2.0–3.8 → 有效（持有 6–12 个月）
         top = panels["盈利收益率"].iloc[-1].dropna()
         res["价值前20"] = {"计算日": f"{day:%Y-%m-%d}", "名单": sorted(top[top >= top.quantile(0.8)].index.tolist())}
+        # 好公司（选股池“基本面好”，用户 2026-12-05：价值投资角度选基本面好的股票；巴菲特 / AQR = 便宜 + 质量）：
+        # 盈利收益率 ≥ 60% 分位（便宜）且 盈利能力 ≥ 50%（毛利 / 总资产高）且 应计质量 ≥ 40%（利润有现金支撑）。💭 观察
+        acc = panels["应计质量"].iloc[-1].rank(pct=True)
+        good = (v >= 0.6) & (q.reindex(v.index) >= 0.5) & (acc.reindex(v.index) >= 0.4)
+        res["好公司"] = {"计算日": f"{day:%Y-%m-%d}", "名单": sorted(good[good].index.tolist()),
+                       "规则": "盈利收益率 ≥60% 分位 + 盈利能力 ≥50% + 应计质量 ≥40%（SEC 按申报日）",
+                       "分数": {t: {"便宜": round(float(v.get(t, np.nan)), 2), "盈利能力": round(float(q.get(t, np.nan)), 2),
+                                  "应计质量": round(float(acc.get(t, np.nan)), 2)} for t in good[good].index}}
     else:
-        for k in ("恐惧价值质量", "价值前20"):
+        for k in ("恐惧价值质量", "价值前20", "好公司"):
             if k in prev:
                 res[k] = prev[k]
 

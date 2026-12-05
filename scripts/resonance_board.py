@@ -421,6 +421,17 @@ def beta_vs(c, spy, n=252):
     return float(x.cov().iloc[0, 1] / x.iloc[:, 1].var()) if len(x) > 120 else np.nan
 
 
+def good_company_set():
+    """选股池“基本面好”：优先用 W3 的“好公司”（便宜 + 盈利能力 + 应计质量，SEC 按申报日，每周五更新）；没有就退回价值前 20%。"""
+    try:
+        w = json.loads((ROOT / "data/w3data/latest.json").read_text(encoding="utf-8"))
+        if w.get("好公司", {}).get("名单"):
+            return set(w["好公司"]["名单"]), "好公司（便宜 + 盈利能力 + 应计质量）"
+    except Exception:  # noqa: BLE001
+        pass
+    return value_set(), "价值前 20%"
+
+
 def value_set():
     p = ROOT / "data/signals/价值因子.csv"
     if not p.is_file():
@@ -771,9 +782,9 @@ def main():
     tsr = r.apply(lambda x: trend_score(x, mk), axis=1)
     r["趋势分"] = [a for a, _ in tsr]
     r["趋势分项"] = [str(b) for _, b in tsr]
-    vs_pool = value_set()
+    vs_pool, pool_rule = good_company_set()
     r["好公司"] = r["代码"].isin(vs_pool)
-    r["强趋势"] = (r["阶段"] == "②上升") & r["书本"].fillna("").str.contains("趋势模板")
+    r["强趋势"] = (r["阶段"] == "②上升") & r["书本"].fillna("").str.contains("趋势模板") & (r["RS评级"].fillna(0) >= 70)
     both = r[r["好公司"] & r["强趋势"]].sort_values("技术", ascending=False)
     val_wait = r[r["好公司"] & ~r["强趋势"]].sort_values("技术", ascending=False)
     strong_only = r[~r["好公司"] & r["强趋势"]].sort_values("RS评级", ascending=False)
@@ -787,7 +798,7 @@ def main():
            + ("；SPY 在 200 日线下方 → 总仓位 ≤50%" if spy.iloc[-1] <= m200 else "") + "。",
            f"   - 广度：{market_lines(mctx)[0]}。",
            f"   - 情绪：{market_lines(mctx)[1]}。",
-           f"   - **选股池**（用户定：基本面好 = 价值前 20%；趋势好 = 第②阶段 + 趋势模板）：",
+           f"   - **选股池**（用户定：基本面好 = {pool_rule}；趋势好 = 第②阶段 + 趋势模板 + RS ≥70）：",
            f"     · 好公司 + 强趋势（首选，{len(both)} 只）：{nm(both, 12)}",
            f"     · 好公司、等趋势转强（{len(val_wait)} 只）：{nm(val_wait, 12)}",
            f"     · 强势股（趋势好，基本面待查，{len(strong_only)} 只）：{nm(strong_only, 12)}",
