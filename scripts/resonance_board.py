@@ -398,6 +398,39 @@ def wyckoff(d):
     return zone + ("·" + "→".join(ev) if ev else "")
 
 
+def market_status(d):
+    """欧奈尔大盘状态（CAN SLIM 的 M，💭 观察）：
+    派发日 = 下跌 ≥0.2% 且量比前一天大（25 日窗口；涨离当天收盘 6% 以上的旧派发日作废）。
+    跟进日 = 从近期低点（40 日最低收盘）起，第 4 天或以后，指数涨 ≥1.25% 且量比前一天大，且之后没跌破那个低点。
+    状态：有跟进日且派发日 <5 → 确认上升；派发日 ≥5 → 上升承压；离 60 日高点 ≥8% 且没有跟进日 → 调整中。"""
+    c, v = d["Close"], d["Volume"]
+    pct = c.pct_change()
+    is_dist = (pct <= -0.002) & (v > v.shift())
+    w = is_dist.tail(25)
+    dist = int(sum(1 for i in w[w].index if c.iloc[-1] <= c.loc[i] * 1.06))
+    tail = c.tail(40)
+    lo_i = tail.idxmin()
+    pos = list(c.index).index(lo_i)
+    ftd = None
+    for j in range(pos + 4, len(c)):
+        if pct.iloc[j] >= 0.0125 and v.iloc[j] > v.iloc[j - 1] and c.iloc[j:].min() > c.loc[lo_i]:
+            ftd = c.index[j]
+            break
+    off_hi = c.iloc[-1] / c.tail(60).max() - 1
+    if ftd is not None and dist < 5:
+        st = "确认上升"
+    elif dist >= 5 and off_hi > -0.08:
+        st = "上升承压"
+    elif off_hi <= -0.08 and ftd is None:
+        st = "调整中"
+    elif ftd is not None:
+        st = "上升承压"
+    else:
+        st = "上升承压" if dist >= 4 else "确认上升"
+    days = len(c) - 1 - pos
+    return {"状态": st, "派发日": dist, "低点": lo_i, "低点后天数": days, "跟进日": ftd, "离60日高": off_hi}
+
+
 def money(t: str):
     p = F / f"{t}.csv"
     if not p.is_file():
@@ -483,6 +516,11 @@ def main():
     L = [f"# 共振榜 · {day} 收盘（{len(r)} 只）", "",
          f"**大盘广度**：SPY {spy.iloc[-1]:.2f}，200 日线 {m200:.2f}（{'上方' if spy.iloc[-1] > m200 else '**下方，仓位减半**'}）；"
          f"名单里站上 200 日线 {breadth:.0%}。", "",
+         "**欧奈尔大盘状态**（派发日 25 天内 ≥5 = 承压；跟进日 = 低点后第 4 天起放量涨 ≥1.25%，确认见底）：" + "；".join(
+             f"{t} {m['状态']}（派发日 {m['派发日']}，低点 {pd.Timestamp(m['低点']):%m-%d} 后第 {m['低点后天数']} 天，"
+             f"跟进日 {pd.Timestamp(m['跟进日']):%m-%d}）" if m["跟进日"] is not None else
+             f"{t} {m['状态']}（派发日 {m['派发日']}，低点 {pd.Timestamp(m['低点']):%m-%d} 后第 {m['低点后天数']} 天，还没有跟进日）"
+             for t, m in ((t, market_status(load(K / f"{t}.csv"))) for t in ("SPY", "QQQ"))), "",
          "技术 = 8 个指标共振（均线/RSI/MACD/趋势线/机构位/成交量/相对强度/ADX，−8 到 +8）；资金 = 近 5 天大单净买 ÷ 成交额；情绪 = 恐惧贪婪 v3。"
          "🟢 技术 ≥+4 且资金流入且不贪婪；🔴 技术 ≤−4 且资金流出。💭 观察、未回测。", ""]
     head = ["| 代码 | 阶段 | 收盘 | 5日 | 技术 | 资金 | 情绪 | 空头回补天数 | 支撑 / 阻力 | 书本信号 | 共振 |", "|---|---|---:|---:|---:|---:|---|---:|---|---|---|"]
