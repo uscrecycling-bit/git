@@ -183,6 +183,31 @@ def book_signals(d: pd.DataFrame) -> list[str]:
             out.append("三重滤网买")
         elif e13.iloc[-1] < e13.iloc[-2] and force2.iloc[-1] > 0:
             out.append("三重滤网卖")
+    # 爱德华兹与迈吉 头肩顶 / 头肩底：近 80 日三个摆动高点（低点），中间最高（最低），两肩相差 ≤5%，
+    # 收盘跌破（突破）两肩之间的颈线才算成立
+    def swings(x, kind, wnd=4):
+        arr = x.to_numpy()
+        idx = []
+        for i in range(wnd, len(arr) - wnd):
+            seg = arr[i - wnd:i + wnd + 1]
+            if (kind == "hi" and arr[i] == seg.max()) or (kind == "lo" and arr[i] == seg.min()):
+                idx.append(i)
+        return idx
+    hh, ll = h.tail(80), l.tail(80)
+    for kind, src, opp in (("顶", hh, ll), ("底", ll, hh)):
+        pts = swings(src, "hi" if kind == "顶" else "lo")
+        if len(pts) >= 3:
+            a, b, e = pts[-3:]
+            ls_, hd, rs = src.iloc[a], src.iloc[b], src.iloc[e]
+            ok = (hd > max(ls_, rs) if kind == "顶" else hd < min(ls_, rs)) and abs(ls_ - rs) / ls_ <= 0.05
+            if ok:
+                neck = min(opp.iloc[a:b + 1].min(), opp.iloc[b:e + 1].min()) if kind == "顶" else \
+                    max(opp.iloc[a:b + 1].max(), opp.iloc[b:e + 1].max())
+                last = float(c.iloc[-1])
+                if kind == "顶" and last < neck:
+                    out.append("头肩顶跌破")
+                elif kind == "底" and last > neck:
+                    out.append("头肩底突破")
     # 欧奈尔 放量突破：收盘创 50 日新高，且成交量 ≥ 50 日均量 1.4 倍
     if c.iloc[-1] > h.iloc[-51:-1].max() and v.iloc[-1] >= 1.4 * v.iloc[-51:-1].mean():
         out.append("放量突破")
@@ -312,7 +337,7 @@ def main():
     pbk = r[r["书本"].str.contains("恐慌吸筹", na=False)]
     L += ["", "**🔥 恐慌吸筹**（大跌：20 日 ≤−15% 或 5 日 ≤−10%；极度恐慌：恐惧贪婪 ≤25；主力买入：近 5 天大单净买 > 成交额 0.5%）", ""]
     L += head + ([line(x) for _, x in pbk.iterrows()] or ["| 今天没有 | | | | | | | | | | |"])
-    bk = r[r["书本"].str.contains("弹簧|回抽支撑|底背离|上冲回落|反抽阻力|顶背离|三重滤网|放量突破", na=False)]
+    bk = r[r["书本"].str.contains("弹簧|回抽支撑|底背离|上冲回落|反抽阻力|顶背离|三重滤网|放量突破|头肩", na=False)]
     L += ["", "**📘 书本信号**（墨菲背离、威科夫弹簧 / 上冲回落、支撑阻力互换、Elder 三重滤网、欧奈尔放量突破、Shannon 多周期一致；💭 未回测）", ""] + head + [line(x) for _, x in bk.iterrows()]
     L += ["", "不构成投资建议。"]
     out = "\n".join(L)
