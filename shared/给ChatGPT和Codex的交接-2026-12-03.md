@@ -81,3 +81,11 @@ MegaFG 公开页面（只用浏览器查看，不自动抓取）：https://www.w
 1. 在 TSLA、NVDA、SPY 和另外几只的 MegaFG 图上，把长柱出现的日期和当天的价格、成交量、跳空、期权/社交数据对照，提出 2–3 个可检验的复刻假设，写清依据（只记录日期和柱的方向/大致量级，不复制代码或原始数据）。
 2. 选最接近的假设实现 `quant_lab/megafg.py`（只用当时可得的数据），并检验：恐惧事件后个股 20/60/120 日超额（对同行业、同估值配对组），标普时点成分，发现 / 验证期分开，防偷看未来测试。
 3. 结果写 `shared/MegaFG复刻研究-<日期>.md`，状态先标“观察”。分支 `codex/megafg-<日期>`，只提 PR。
+
+---
+## 追加（2026-12-04 22:00）· Codex 任务 7：Finnhub 接入 6A V2（EA / FA）
+`FINNHUB_API_KEY` 已在 GitHub Secrets 接通（`scripts/finnhub_check.py` 检查通过）。免费档 60 次/分钟。
+1. `quant_lab/finnhub.py`：财报日历（`/calendar/earnings`）、推荐趋势（`/stock/recommendation`）、财报超预期（`/stock/earnings`，免费档 4 季）。限速、重试、不打印 key。
+2. 6A V2：EA 维度加“距下次财报 N 天”（≤3 天操作台风险提示），加联储 / CPI / 非农日程（官方日历）；FA 维度加推荐趋势变化（强买+买 占比 1 个月 / 3 个月变化）和近 4 季超预期次数。状态“观察”、0 票。
+3. 每日把推荐趋势快照存 `data/finnhub/recommendation/<日期>.csv`（派生字段，供以后检验）。
+4. 只提 PR，分支 `codex/finnhub-6a-<日期>`，带测试；开 PR 前先 rebase。
