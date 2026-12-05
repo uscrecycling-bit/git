@@ -36,7 +36,8 @@ jobs:
         run: |
           python scripts/aoe.py queue-dir shared/aoe/pending_tasks
       - name: Route eligible SEE diagnostic issue to research Agents
-        if: github.event_name == 'issues'
+        # 公开仓库：只处理机器人（SEE）或仓库主人开的 Issue，外人开的不路由
+        if: github.event_name == 'issues' && (github.event.issue.user.login == 'github-actions[bot]' || github.event.issue.author_association == 'OWNER')
         env:
           GITHUB_TOKEN: ${{ github.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}
