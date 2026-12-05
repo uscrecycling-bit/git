@@ -398,6 +398,22 @@ def wyckoff(d):
     return zone + ("·" + "→".join(ev) if ev else "")
 
 
+def stock_type(c, n=252):
+    """欧内斯特·陈《量化交易》：先分清股性。用近 1 年对数价格：
+    Hurst 指数（<0.45 均值回归、>0.55 趋势、之间随机）+ 均值回归半衰期（Δp 对 p 回归，半衰期 = −ln2 / 斜率）。💭 观察"""
+    p = np.log(c.tail(n).astype(float))
+    if len(p) < 120:
+        return np.nan, np.nan, ""
+    lags = range(2, 21)
+    tau = [np.std(p.values[lag:] - p.values[:-lag]) for lag in lags]
+    hurst = float(np.polyfit(np.log(list(lags)), np.log(tau), 1)[0])
+    dp, lagp = p.diff().iloc[1:].values, p.shift().iloc[1:].values
+    beta = np.polyfit(lagp - lagp.mean(), dp, 1)[0]
+    hl = float(-np.log(2) / beta) if beta < 0 else np.inf
+    kind = "回归型" if hurst < 0.45 else "趋势型" if hurst > 0.55 else "随机型"
+    return hurst, hl, kind
+
+
 def rs_raw(c):
     if len(c) < 253:
         return np.nan
@@ -517,7 +533,7 @@ def main():
                      "财报": f"⚠️{str(ed)[5:]}" if earn else "", "排序": ts + 2 * ms + 2 * sd, **ex,
                      **(bottom_check(d, mf, sd) or {}), **(top_check(d, mf, sd, sc) or {}), "量价比": updown_vol(d), "威科夫": wyckoff(d),
                      # 欧奈尔 RS 原始分：近 3 个月权重加倍（0.4×3月 + 0.2×6月 + 0.2×9月 + 0.2×12月），之后在全名单里排百分位
-                     "RS原始": rs_raw(d["Close"]), "离52周高": float(d["Close"].iloc[-1] / d["High"].tail(252).max() - 1)})
+                     "RS原始": rs_raw(d["Close"]), **dict(zip(("Hurst", "半衰期", "股性"), stock_type(d["Close"]))), "离52周高": float(d["Close"].iloc[-1] / d["High"].tail(252).max() - 1)})
     r = pd.DataFrame(rows).sort_values(["排序", "技术"], ascending=False)
     r["RS评级"] = (r["RS原始"].rank(pct=True) * 99).round()
     day = pd.read_csv(K / "SPY.csv", index_col=0).index[-1]
@@ -548,6 +564,10 @@ def main():
     fr = r.set_index("代码").reindex([f for f in focus if f in set(r["代码"])]).reset_index()
     if len(fr):
         L += ["**⭐ 重点关注**（SPX 用 SPY 代表）", ""] + head + [line(x) for _, x in fr.iterrows()] + [""]
+        if "股性" in fr.columns:
+            L += ["**股性**（欧内斯特·陈：Hurst <0.45 回归型 → 低买高卖；>0.55 趋势型 → 突破追随；半衰期 = 偏离后回到一半要几天）：" + "；".join(
+                f"{x['代码']} {x['股性'] or '—'}（H {x['Hurst']:.2f}" + (f"，半衰期 {x['半衰期']:.0f} 天）" if np.isfinite(x["半衰期"]) and x["半衰期"] < 250 else "）")
+                for _, x in fr.iterrows() if pd.notna(x.get("Hurst"))), ""]
     strong = r[(r["相对20"] > 0) & (r["相对60"] > 0) & (r["技术"] >= 4) & (r["ADX值"] >= 20) & ~(r["相对行业20"] < 0)
                & (r["阶段"] == "②上升")].sort_values("相对60", ascending=False).head(15)
     # 🔻 底部判断：重点关注里在底部区的全部列出，其他只列 ✅ / 🟡
