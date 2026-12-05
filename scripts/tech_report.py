@@ -58,6 +58,21 @@ def indicators(df: pd.DataFrame) -> pd.DataFrame:
     d["ATR14"] = tr.ewm(alpha=1 / 14, adjust=False).mean()
     d["VOL20"], d["VOL60"] = d["Volume"].rolling(20).mean(), d["Volume"].rolling(60).mean()
     d["OBV"] = (np.sign(c.diff()).fillna(0) * d["Volume"]).cumsum()
+    # 2026-12-05 新增（观察，待 #64 检验）：短均线、趋势强度、随机指标、离 52 周高点
+    d["EMA9"], d["EMA21"] = c.ewm(span=9, adjust=False).mean(), c.ewm(span=21, adjust=False).mean()
+    up_move, dn_move = d["High"].diff(), -d["Low"].diff()
+    plus_dm = up_move.where((up_move > dn_move) & (up_move > 0), 0.0)
+    minus_dm = dn_move.where((dn_move > up_move) & (dn_move > 0), 0.0)
+    atr_w = tr.ewm(alpha=1 / 14, adjust=False, min_periods=14).mean()
+    d["PDI14"] = 100 * plus_dm.ewm(alpha=1 / 14, adjust=False, min_periods=14).mean() / atr_w
+    d["MDI14"] = 100 * minus_dm.ewm(alpha=1 / 14, adjust=False, min_periods=14).mean() / atr_w
+    dx = 100 * (d["PDI14"] - d["MDI14"]).abs() / (d["PDI14"] + d["MDI14"]).replace(0, np.nan)
+    d["ADX14"] = dx.ewm(alpha=1 / 14, adjust=False, min_periods=14).mean()
+    lo14, hi14 = d["Low"].rolling(14).min(), d["High"].rolling(14).max()
+    d["STOCH_K"] = 100 * (c - lo14) / (hi14 - lo14).replace(0, np.nan)
+    d["STOCH_D"] = d["STOCH_K"].rolling(3).mean()
+    d["FROM_52W_HIGH"] = c / d["High"].rolling(252, min_periods=120).max() - 1
+    d["OBV_SLOPE20"] = d["OBV"].diff(20) / d["Volume"].rolling(20).sum().replace(0, np.nan)
     return d
 
 

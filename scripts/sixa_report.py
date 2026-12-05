@@ -24,8 +24,17 @@ OUT = ROOT / "shared" / "多空清单"
 VERIFIED = {"非流动性", "VIX倒挂结束", "VIX恐慌回落"}
 
 
-def sig(lst, side, dim, text, verified=False):
-    lst.append({"方向": side, "维度": dim, "信号": text, "状态": "已验证" if verified else "观察"})
+def sig(lst, side, dim, text, verified=False, status=None):
+    lst.append({"方向": side, "维度": dim, "信号": text, "状态": status or ("已验证" if verified else "观察")})
+
+
+def verified_lean(S) -> str:
+    """综合结论只由已验证信号决定；观察项数量再多也不构成方向（用户 2026-12-05）。"""
+    bull = sum(x["方向"] == "多" for x in S if x["状态"] == "已验证")
+    bear = sum(x["方向"] == "空" for x in S if x["状态"] == "已验证")
+    if not bull and not bear:
+        return "无验证信号"
+    return "偏多" if bull > bear else "偏空" if bear > bull else "多空分歧"
 
 
 def ta_block(tk, S, history=None):
@@ -65,7 +74,44 @@ def ta_block(tk, S, history=None):
     breakout_block(d, S)
     up = (d["Volume"].where(c.diff() > 0, 0).iloc[-20:].sum()) / d["Volume"].iloc[-20:].sum()
     info["上涨日成交占比"] = float(up)
+    info.update(risk_block(d, S))
+    info.update(extra_indicators(r))
     return info, d
+
+
+def extra_indicators(r) -> dict:
+    """新增技术指标只展示数值（观察，#64 预先登记、待检验），不产生多空信号、不计票。"""
+    out = {}
+    for key, col, nd in (("EMA9", "EMA9", 2), ("EMA21", "EMA21", 2), ("ADX14", "ADX14", 1), ("+DI", "PDI14", 1),
+                         ("-DI", "MDI14", 1), ("随机K", "STOCH_K", 1), ("随机D", "STOCH_D", 1),
+                         ("离52周高点", "FROM_52W_HIGH", 3), ("OBV20日斜率", "OBV_SLOPE20", 3)):
+        v = r.get(col)
+        if v is not None and pd.notna(v):
+            out[key] = round(float(v), nd)
+    if "ADX14" in out:
+        strength = "趋势明显" if out["ADX14"] >= 25 else "无明显趋势" if out["ADX14"] < 20 else "趋势偏弱"
+        side = "多头占优" if out.get("+DI", 0) > out.get("-DI", 0) else "空头占优"
+        out["趋势强度（观察）"] = f"{strength}，{side}"
+    return out
+
+
+def risk_block(d, S):
+    """技术面里经过检验、但只用于风控的部分（不预测涨跌，不计票）：
+    #27 趋势过滤（200 日线）：回撤约减半、少赚 2–3%/年；#26 海龟 2N 止损与 20 日低点离场：回撤明显减小。"""
+    r, c = d.iloc[-1], d["Close"]
+    out = {}
+    if pd.notna(r.get("SMA200")):
+        above = r["Close"] > r["SMA200"]
+        out["风控·200日线"] = "上方" if above else "下方"
+        sig(S, "中", "TA", f"趋势过滤：收盘{'在' if above else '跌破'} 200 日线（{r['SMA200']:.2f}）"
+            + ("，按 #27 规则可正常持仓" if above else "，按 #27 规则应降低仓位（降回撤，不预测涨跌）"), status="风控有效")
+    atr = r.get("ATR14")
+    if pd.notna(atr) and len(c) >= 21:
+        stop, low20 = r["Close"] - 2 * atr, float(d["Low"].iloc[-21:-1].min()) if "Low" in d else float(c.iloc[-21:-1].min())
+        out["风控·2倍ATR止损"], out["风控·20日低点"] = round(float(stop), 2), round(low20, 2)
+        sig(S, "中", "TA", f"止损参考：2 倍 ATR {stop:.2f}（距现价 {stop / r['Close'] - 1:+.1%}）、前 20 日低点 {low20:.2f}（#26 海龟规则）",
+            status="风控有效")
+    return out
 
 
 def breakout_block(d, S):
@@ -159,7 +205,22 @@ def ma_block(tk, S, card, cutoff=None):
                 info["大宗高于/低于当日VWAP(百万美元)"] = f"{row[1]} / {row[2]}"
     if card and card.get("moneyflow") is not None:
         info["评分卡资金代理"] = card["moneyflow"]
+    flow_context(info, S)
     return info
+
+
+def flow_context(info, S):
+    """主力资金只描述、不给方向：#21 大单 / 主动净流入 IC 不显著，#10 吸筹派发、CMF 无效。"""
+    net = next((v for k, v in info.items() if k.startswith("近") and "大单净买" in k), None)
+    if net is None:
+        return
+    today = info.get("当日大单净买估算(百万美元)")
+    text = f"近 15 个有数据交易日大单净{'买' if net >= 0 else '卖'} {abs(net):,.0f} 百万美元"
+    if today is not None:
+        text += f"，当日净{'买' if today >= 0 else '卖'} {abs(today):,.0f} 百万美元"
+    if info.get("大宗均价"):
+        text += f"；场外大宗均价 {info['大宗均价']:.2f}"
+    sig(S, "中", "MA", text + "（#21 回测无预测力，只作描述）")
 
 
 def w3data():
@@ -184,7 +245,9 @@ def sa_block(tk, S, card, cutoff=None, w3=None, news=None):
         if fg is not None and fg >= 75:
             sig(S, "空", "SA", f"恐惧贪婪 {fg}（过热，逆向偏空）")
         elif fg is not None and fg <= 25:
-            sig(S, "多", "SA", f"恐惧贪婪 {fg}（极度恐惧，逆向偏多）")
+            # #60：个股恐惧对价值质量组合是负增量（验证期 3 个月 −1.73%/批，p 0.03）；
+            # 极度恐惧常见于财务困境股（Campbell 等 2008），所以不作逆向看多。
+            sig(S, "中", "SA", f"恐惧贪婪 {fg}（个股极度恐惧：回测不是买点，先查负债、现金流等困境迹象）")
         iv, rv = card.get("iv"), card.get("rv20")
         if iv and rv:
             info["IV/RV"] = f"{iv}/{rv}"
@@ -193,7 +256,8 @@ def sa_block(tk, S, card, cutoff=None, w3=None, news=None):
             elif iv > rv * 1.3:
                 sig(S, "空", "SA", f"期权隐含波动 {iv}% 明显高于实际 {rv}%（有人在买保护）")
         if card.get("dp_dir") in ("偏多", "偏空"):
-            sig(S, "多" if card["dp_dir"] == "偏多" else "空", "SA", f"FINRA 场外卖空代理{card['dp_dir']}（之前测过效果弱）")
+            # #9：FINRA 场外卖空占比 / DIX 回测无预测力（IC t 0.6），只描述，不给方向
+            sig(S, "中", "SA", f"FINRA 场外卖空代理{card['dp_dir']}（#9 回测无预测力，只作描述）")
     hp = ROOT / "reports" / "popular"
     files = sorted(p for p in hp.glob("20*.csv") if cutoff is None or p.stem <= str(cutoff))
     if files:
@@ -414,10 +478,11 @@ def run(tk: str, card: dict | None, pa_info, pa_sigs):
     mdl = model_block(tk)
     bull = [x for x in S if x["方向"] == "多"]
     bear = [x for x in S if x["方向"] == "空"]
-    lean = "偏多" if len(bull) > len(bear) + 1 else "偏空" if len(bear) > len(bull) + 1 else "多空分歧"
+    lean = verified_lean(S)
     px = secs.get("TA", {}).get("收盘", np.nan)
     L = [f"# {tk} 6A 多空清单（{pd.Timestamp.today().date()}，收盘 {px:.2f}）", "",
-         f"**综合：偏多 {len(bull)} 项、偏空 {len(bear)} 项 → {lean}**（信号大多还没通过回测，只描述现状）", ""]
+         f"**综合（只计已验证信号）：{lean}**", "",
+         f"观察项：偏多 {len(bull)} 项、偏空 {len(bear)} 项（未通过回测，只描述现状，不构成方向）", ""]
     if mdl:
         L += [f"**模型**：全市场百分位 {mdl['百分位']}（第 {mdl['档']} 档）；历史上这一档下个月跑赢中位数的概率 {mdl['看多概率']:.1%}、上涨概率 {mdl['上涨概率']:.1%}。"
               + ("接近 50%，没有可靠方向。" if abs(mdl["看多概率"] - 0.5) < 0.02 else ""), ""]
