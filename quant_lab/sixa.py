@@ -15,7 +15,7 @@ from quant_lab import signals
 
 DIMENSIONS = {"FA": "基本面", "TA": "技术面", "MA": "主力资金", "SA": "市场情绪", "PA": "宏观环境", "EA": "事件驱动"}
 FROZEN = {"ml_v3": "frozen", "legacy_6a_timing": "frozen", "p0_training": "paused"}
-FORMAL_MODELS = {"价值因子": {"dimension": "FA", "horizon": "6–12 months", "evidence": "shared/回测结果-2026-12-04.md"}}
+FORMAL_MODELS = {"价值因子": {"dimension": "FA", "horizon": "6–12 months", "evidence": "shared/研究/回测结果-2026-12-04.md"}}
 
 
 def clean(value):
