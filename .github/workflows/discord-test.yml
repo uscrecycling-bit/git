@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       what:
-        description: "test 或 unusual"
+        description: "test / unusual / popular"
         default: "test"
 jobs:
   test:
@@ -18,4 +18,4 @@ jobs:
       - env:
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
         run: |
-          if [ "${{ github.event.inputs.what }}" = "unusual" ]; then python scripts/discord_unusual.py; else python scripts/discord_test.py; fi
+          case "${{ github.event.inputs.what }}" in unusual) python scripts/discord_unusual.py;; popular) python scripts/discord_popular.py;; *) python scripts/discord_test.py;; esac
