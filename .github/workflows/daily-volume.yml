@@ -36,7 +36,7 @@ jobs:
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
           APCA_API_KEY_ID: ${{ secrets.APCA_API_KEY_ID }}
           APCA_API_SECRET_KEY: ${{ secrets.APCA_API_SECRET_KEY }}
-        run: python scripts/daily_volume.py
+        run: python scripts/daily_volume.py || echo "成交量日报出错"
 
       - name: 价位提醒（读 shared/监测价位.csv）
         env:
@@ -46,7 +46,11 @@ jobs:
         run: python scripts/level_alerts.py || echo "价位提醒出错"
 
       - name: 自建热度榜（社交热度 + 暗池代理 + 恐惧贪婪 + IV）
-        run: python scripts/popular_stocks.py 25 || echo "热度榜出错"
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+        run: |
+          python scripts/popular_stocks.py 25 || echo "热度榜出错"
+          python scripts/discord_popular.py || echo "热度榜推送失败"
 
       - name: 评分卡（docs/scorecard.json，网页 docs/index.html）
         run: python scripts/scorecard.py || echo "评分卡出错"

@@ -40,6 +40,12 @@ def send_discord(text: str, dry_run: bool = True, webhook_url: str | None = None
     if not url:
         raise RuntimeError("请设置环境变量 DISCORD_WEBHOOK_URL")
     body = json.dumps({"content": text[:2000]}).encode("utf-8")  # Discord 单条上限 2000 字符
-    req = urllib.request.Request(url, data=body, headers={"Content-Type": "application/json"})
-    with urllib.request.urlopen(req, timeout=15) as resp:
-        return 200 <= resp.status < 300
+    # Discord 前面的 Cloudflare 会拒绝默认的 Python-urllib 标识（403），所以带上自己的 User-Agent
+    req = urllib.request.Request(url, data=body, headers={"Content-Type": "application/json",
+                                                          "User-Agent": "DiscordBot (https://github.com/uscrecycling-bit/git, 1.0)"})
+    try:
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            return 200 <= resp.status < 300
+    except Exception as e:  # noqa: BLE001  推送失败不让整个日报任务中断；不打印网址
+        print(f"Discord 推送失败：{type(e).__name__} {getattr(e, 'code', '')}")
+        return False
