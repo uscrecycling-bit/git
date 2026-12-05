@@ -13,6 +13,8 @@
 | 各项研究结论（最新在最上面） | `shared/交接日志.md` | Markdown |
 | 哪些信号测过、有效还是无效 | `shared/待检验.md` | Markdown 表格 |
 | 关键价位清单 | `shared/监测价位.csv` | CSV：代码,价位,方向,说明 |
+| 主力资金逐日汇总（约 160 只，持续回补） | `data/flow/<代码>.csv` | CSV：收盘、VWAP、主动净流入、大单净买、场外大宗等 |
+| 完整分析报告（模型自动生成，含技术图、资金图） | `shared/分析报告/<代码>.md`、`reports/full/` | Markdown + PNG |
 | 单只股票的详细报告 | `backtests/results/{stock,tech,vol,senti,levels,hourly}_<代码>.txt` | 文本 |
 | 回测和检验结果 | `backtests/results/NN_*.txt` | 文本 |
 
