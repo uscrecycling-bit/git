@@ -7,7 +7,7 @@ on:
       report:
         description: 报告类型
         type: choice
-        options: [scanner, sixa, blocks, hourly, levels, tech, weekly, mainforce, volume, sentiment, stock, scorecard]
+        options: [full, scanner, sixa, blocks, hourly, levels, tech, weekly, mainforce, volume, sentiment, stock, scorecard]
         default: hourly
       tickers:
         description: 股票代码（空格分隔）
@@ -38,6 +38,7 @@ jobs:
           APCA_API_SECRET_KEY: ${{ secrets.APCA_API_SECRET_KEY }}
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
         run: |
+          if [ "$REPORT" = full ]; then mkdir -p backtests/results; RESULT_DIR_STOCK=backtests/results FULL_PUSH=1 python scripts/full_report.py $(echo "$TICKERS" | tr -cd 'A-Za-z0-9.^ \-'); exit $?; fi
           if [ "$REPORT" = scorecard ]; then python scripts/scorecard.py; exit 0; fi
           if [ "$REPORT" = blocks ]; then python scripts/block_trades_report.py; exit 0; fi
           if [ "$REPORT" = scanner ]; then python scripts/scanners.py luk; python scripts/scanners.py gamma; python scripts/signal_review.py; exit 0; fi
@@ -63,6 +64,8 @@ jobs:
           [ -d shared/多空清单 ] && git add shared/多空清单
           git add shared/扫描*.md shared/信号复盘.md data/signals 2>/dev/null || true
           [ -d reports/scanner ] && git add reports/scanner
+          [ -d reports/full ] && git add reports/full
+          [ -d shared/分析报告 ] && git add shared/分析报告
           [ -d data/scanner ] && git add data/scanner
           git diff --cached --quiet && exit 0
           git commit -m "快速报告 ${{ inputs.report }} $(date -u +%H:%M)"
