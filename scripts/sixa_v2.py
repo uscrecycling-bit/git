@@ -96,6 +96,8 @@ def make_snapshot(tickers, now, live=True):
     tape = isolated(errors, "daily_prices", lambda: market_tape(day, tickers), {}) if live else {}
     market, state = isolated(errors, "macro", lambda: market_context(day), ({}, {}))
     market["credit"] = isolated(errors, "credit", lambda: credit_context(day), None) if live else None
+    dix_metrics = sixa.dated_json(ROOT / "data/dix/latest.json", "as_of", day, 7)
+    market["dix"] = dix_metrics or {"status": "missing"}
     card = sixa.dated_json(ROOT / "docs/scorecard.json", "data_date", day, 10)
     cards = {r["ticker"]: r for r in card.get("rows", [])}
     news = isolated(errors, "news", lambda: news_features.panels(
@@ -132,6 +134,8 @@ def make_snapshot(tickers, now, live=True):
                         levels = {key: [{"price": price, "basis": basis} for price, basis in lv[zh]]
                                   for key, zh in (("support", "支撑"), ("resistance", "阻力"))}
         ma = isolated(issues, "MA", lambda: blocks.ma_block(ticker, marks, item, day), {})
+        if ticker in ("SPY", "QQQ") and dix_metrics:
+            ma["DIX 场外卖空代理"] = dix_metrics
         sa = isolated(issues, "SA", lambda: blocks.sa_block(ticker, marks, item, day, state, news), {})
         fa_metrics = isolated(issues, "FA", lambda: blocks.fa_block(ticker, marks, item, day, fa), {})
         ea = isolated(issues, "EA", lambda: blocks.ea_block(ticker, marks), {}) if live and ticker not in ("SPY", "QQQ") else {}
@@ -144,7 +148,7 @@ def make_snapshot(tickers, now, live=True):
             ("SA", sa, "scorecard / options / news / W3Data observations", card.get("data_date")),
             ("PA", pa, "W3Data derived / Cboe", market.get("as_of")),
             ("EA", ea, "Earnings calendar / SEC filings" if live else None, now.date() if ea else None))}
-        if "当日大单净买估算(百万美元)" not in ma:
+        if "当日大单净买估算(百万美元)" not in ma and "DIX 场外卖空代理" not in ma:
             dims["MA"]["status"] = "missing"
         if ticker in formal:
             dims["FA"]["status"] = "validated"
