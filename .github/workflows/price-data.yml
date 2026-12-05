@@ -39,7 +39,7 @@ jobs:
           APCA_API_KEY_ID: ${{ secrets.APCA_API_KEY_ID }}
           APCA_API_SECRET_KEY: ${{ secrets.APCA_API_SECRET_KEY }}
           PYTHONUNBUFFERED: "1"
-          PREFETCH_BROAD: "3000"   # S&P 历史成分（约 750–980 只）+ 按成交额补足到 3000 只（约等于罗素 3000 规模）
+          PREFETCH_BROAD: "5000"   # S&P 历史成分（约 750–980 只）+ 按成交额补足到 5000 只（用户 2026-12-05：数据库继续增加股票；SQRC 目标 5000）
         run: |
           mkdir -p out
           PRICE_SOURCE=alpaca         python scripts/prefetch_prices.py out/prices_alpaca.pkl  2016-01-04
