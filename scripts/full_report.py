@@ -565,7 +565,7 @@ def save_report_signals(processed, rows):
             sg.write("分析报告", keep + new, day)
 
 
-def summary_block(t, close, conclusion, ts, ms, ss, ks, fx, mf):
+def summary_block(t, close, conclusion, ts, ms, ss, fx, mf):
     pats = dict(fx["pats"])
     why = []
     pat = next((f"{k}：{v.split('，')[-2] if '，' in v else v}" for k, v in fx["pats"] if k in ("双底", "双顶", "下降三角形", "上升三角形")), None)
@@ -576,7 +576,6 @@ def summary_block(t, close, conclusion, ts, ms, ss, ks, fx, mf):
         why.append(f"资金（{ARROW[ms]}）：15 天大单 {mf['b15']:+,.0f}M、近 5 天 {mf['b5']:+,.0f}M，连续 {mf['streak']} 天"
                    f"{'净买' if mf['sgn'] > 0 else '净卖'}" + ("；**价涨资金出（派发）**" if mf["dist"] else "；**价跌资金进（吸筹）**" if mf["accu"] else ""))
     why.append(f"情绪（{ARROW[ss]}）：" + ("恐慌开始消退 ✅" if ss == 1 else "偏贪婪，追高风险大" if ss == -1 else "没有极端读数" if ss == 0 else "情绪数据不足"))
-    why.append(f"大盘（{ARROW[ks]}）：" + ("SPY 在 200 日线上方" if ks == 1 else "SPY 在 200 日线下方，降低仓位" if ks == -1 else "大盘数据不足"))
     L = [f"**一句话：{t} · {conclusion}。**", "", "**当前读数**", ""]
     L += [f"{i}. {w}" for i, w in enumerate(why, 1)]
     return L
@@ -668,7 +667,7 @@ def main(tickers, *, daily_session=None):
         ok_t = quiet(chart_tech, t, d, res, sup, fx["pats"], img_t) is None and img_t.is_file()
         ok_m = bool(mf and len(mf["D"])) and quiet(chart_money, t, mf, img_m) is None and img_m.is_file()
         ok_s = curve.notna().any() and quiet(chart_sentiment, t, curve, img_s) is None and img_s.is_file()
-        summ = summary_block(t, close, conclusion, ts, ms, ss, ks, fx, mf)
+        summ = summary_block(t, close, conclusion, ts, ms, ss, fx, mf)
 
         def render(prefix):
             content = list(head)

@@ -118,7 +118,8 @@ def option_block(root, ticker, prices, day, snapshot):
             answer = f"{date.date()} 平值 IV {iv:.1%}，IV 减已实现波动 {label_number(iv - rv, True)}"
     gex = snapshot.get("instruments", {}).get(ticker, {}).get("options_gex") or {}
     if day_value(gex.get("as_of"), day) is not None:
-        rows.update({"GEX 估算日期": str(gex["as_of"]), "GEX 估算美元 / 价格变化 1%": label_number(gex.get("gex_usd_per_1pct")),
+        rows.update({"GEX 估算日期": str(gex["as_of"]), "GEX 归档来源": str(gex.get("source", "—")).replace("|", "／"),
+                     "GEX 估算美元 / 价格变化 1%": label_number(gex.get("gex_usd_per_1pct")),
                      "看涨墙 / 看跌墙": f"{label_number(gex.get('call_wall'))} / {label_number(gex.get('put_wall'))}",
                      "GEX 翻转位": label_number(gex.get("flip"))})
     for key, value in rows.items():
@@ -132,9 +133,43 @@ def ticker_map():
     return sec_smart_money.ticker_cik()
 
 
+def issuer_cik(ticker):
+    ids = ticker_map()
+    return ids.get(ticker) or ids.get(ticker.replace("-", "."))
+
+
 def fundamental_inputs(ticker):
-    cik = ticker_map().get(ticker) or ticker_map().get(ticker.replace("-", "."))
+    cik = issuer_cik(ticker)
     return sec_edgar.fetch_company_facts_by_cik(cik) if cik else {}
+
+
+def insider_summary(ticker, day, limit=24):
+    """Derive P/S totals from filings known strictly before the report session."""
+    cik = issuer_cik(ticker)
+    if not cik:
+        return None
+    cutoff = pd.Timestamp(day)
+    filings = sec_edgar.list_filings(cik)
+    recent = filings.loc[filings.filingDate.ge(cutoff - pd.Timedelta(days=90))
+                         & filings.filingDate.lt(cutoff)].sort_values("filingDate", ascending=False)
+    totals = {"P": 0., "S": 0.}
+    read = 0
+    for _, row in recent.head(limit).iterrows():
+        try:
+            xml = sec_edgar._get(row.xml_url)
+            if b"<aff10b5One>1</aff10b5One>" in xml or b"<aff10b5One>true</aff10b5One>" in xml:
+                read += 1
+                continue
+            transactions = sec_edgar.parse_form4(xml)
+        except Exception:
+            continue
+        read += 1
+        if len(transactions):
+            use = transactions.loc[(transactions.isDirector | transactions.isOfficer) & transactions.code.isin(totals)]
+            amounts = (use.shares * use.price).groupby(use.code).sum()
+            for code, dollars in amounts.items():
+                totals[code] += dollars
+    return totals, read, len(recent)
 
 
 def fundamental_tables(facts):
@@ -339,6 +374,16 @@ def fundamental_block(root, ticker, day, snapshot):
         if not events.empty:
             events = events.loc[events["ticker"].eq(ticker) & events.filed.lt(pd.Timestamp(day))].tail(3)
         readings = "，".join(f"{row['filed'].date()} {row.get('summary', '')}" for _, row in events.iterrows())
+        if not readings and folder == "form4" and out:
+            try:
+                result = insider_summary(ticker, day)
+                if result:
+                    totals, read, total = result
+                    readings = f"最近 90 日读取 {read}/{total} 份，高管及董事申报买入 ${totals['P']:,.0f}、卖出 ${totals['S']:,.0f}"
+                    if total and not read:
+                        readings = f"近 90 日有 {total} 份申报，文件读取留空"
+            except Exception:
+                pass
         lines.append(f"  - {name} {readings or '—'}")
     answer = f"营收同比 {label_number(out.get('rev_yoy'), True)}，FCF 同比 {label_number(out.get('fcf_yoy'), True)}，SUE {label_number(out.get('sue', fa.get('SUE')))}"
     return answer, lines, 1 if decision.get("net_votes", 0) > 0 else None

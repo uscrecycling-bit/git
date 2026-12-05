@@ -22,6 +22,7 @@ from quant_lab.backtest_utils import newey_west_t
 
 FIELDS = ("Open", "High", "Low", "Close", "Volume")
 OUT = ROOT / "data" / "full_report_calibration.json"
+JOINT_COLUMNS = ["tech", "money", "mood", "market"]
 PILLARS = {"技术面": "tech", "资金面": "money", "情绪面": "mood", "期权面": "option", "基本面": "fundamental"}
 
 
@@ -52,7 +53,11 @@ def history_for_symbol(symbol, data, session_index, eligible, spy):
     fundamental = pd.Series(1., index=pd.DatetimeIndex(flags).unique()).reindex(session_index)
     return pd.concat([tech.rename("tech"), money.rename("money"), mood.rename("mood"),
                       option.rename("option"), fundamental.rename("fundamental"),
-                      market.rename("market")], axis=1).reindex(dates).dropna(subset=["tech", "mood", "market"])
+                      market.rename("market")], axis=1, sort=True).reindex(dates).dropna(subset=["tech", "mood", "market"])
+
+
+def joint_keys(frame):
+    return [cal.combination(*row) for row in frame[JOINT_COLUMNS].itertuples(index=False, name=None)]
 
 
 def label_returns(opens, closes, horizon):
@@ -138,7 +143,7 @@ def main():
         for i, (symbol, job) in enumerate(jobs.items(), 1):
             frame = job.result()
             if not frame.empty:
-                frame["combination"] = [cal.combination(*row) for row in frame.itertuples(index=False, name=None)]
+                frame["combination"] = joint_keys(frame)
                 frames[symbol] = frame
             if i % 50 == 0:
                 print(f"Scored {i}/{len(jobs)} symbols.", flush=True)
