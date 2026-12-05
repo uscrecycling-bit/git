@@ -1,14 +1,18 @@
-# 逐笔主力资金回补：七大科技股每天一行汇总，存 data/flow/。每次最多跑约 5.3 小时，未补完的下次接着补。
+# 逐笔主力资金回补：约 160 只（ETF + 大盘股 + 热门 + 电力 + 量子 + watchlist）每天一行汇总，存 data/flow/。
+# 每次最多跑约 5.3 小时，未补完的下次接着补；concurrency 保证同一时间只跑一个。
+# 一直补（用户 2026-12-05）：工作日收盘后 + 凌晨各一轮（避开盘中，不和盘中监测抢 Alpaca 限额），周末每 6 小时一轮。
 name: 主力资金回补
 
 on:
   schedule:
     # 收盘后，冬令时 17:37 / 夏令时 18:37 美东。补最近一周的缺口。
     - cron: "37 22 * * 1-5"
+    - cron: "7 4 * * 2-6"
+    - cron: "7 */6 * * 0,6"
   workflow_dispatch:
     inputs:
       tickers:
-        description: 股票代码（空格分隔，留空 = 七大科技股）
+        description: 股票代码（空格分隔，留空 = 默认全名单）
         default: ""
       start:
         description: 回补起始日（YYYY-MM-DD，留空 = 一年前）
