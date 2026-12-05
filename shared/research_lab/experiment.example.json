@@ -1,0 +1,21 @@
+{
+  "schema_version": "1.0",
+  "experiment_id": "example-do-not-score",
+  "task_id": "shared/待检验.md#replace-with-registered-hypothesis",
+  "agent_id": "codex",
+  "benchmark_id": "register-before-running",
+  "status": "preregistered",
+  "preregistration_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+  "code_commit": "0000000000000000000000000000000000000000",
+  "data": {
+    "dataset_id": "data-prices",
+    "source": "Alpaca SIP",
+    "as_of": "YYYY-MM-DD",
+    "manifest_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+    "point_in_time": true,
+    "coverage": {"start": "YYYY-MM-DD", "end": "YYYY-MM-DD", "symbols": 0}
+  },
+  "independent_review": "pending",
+  "validation": null
+}
+

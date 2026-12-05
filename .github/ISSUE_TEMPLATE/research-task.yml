@@ -1,0 +1,52 @@
+name: Research task
+description: Register a preregistered quantitative research task for the Simons AI Research Lab.
+title: "[Research] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Before execution, register the hypothesis in `shared/待检验.md` and follow `shared/统一训练方案.md`. Do not include credentials, personal holdings, or licensed raw data.
+  - type: input
+    id: hypothesis_ref
+    attributes:
+      label: Hypothesis reference
+      description: Link to the exact registered hypothesis/section and its commit SHA.
+      placeholder: shared/待检验.md#... @ <commit>
+    validations:
+      required: true
+  - type: textarea
+    id: entry_exit
+    attributes:
+      label: Entry, exit, and stop rules
+      description: State rules precisely; close signal, next open execution, and cost assumption.
+    validations:
+      required: true
+  - type: textarea
+    id: universe
+    attributes:
+      label: Point-in-time universe and period
+      description: Include delisted symbols, frequency, discovery/validation split, and data source/version.
+    validations:
+      required: true
+  - type: textarea
+    id: benchmark
+    attributes:
+      label: Primary metric and fair baseline
+      description: Choose one primary metric and define a comparable baseline before running.
+    validations:
+      required: true
+  - type: input
+    id: candidate_agent
+    attributes:
+      label: Research Agent
+      description: claude, codex, muse, chatgpt, or gemini.
+    validations:
+      required: true
+  - type: textarea
+    id: risks
+    attributes:
+      label: Leakage, multiple-testing, and replication risks
+      description: Describe point-in-time safeguards, attempted variants, and independent reviewer.
+    validations:
+      required: true
+

@@ -1,0 +1,59 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/uscrecycling-bit/git/main/shared/research_lab/experiment.schema.json",
+  "title": "Simons AI Research Lab experiment record",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "experiment_id", "task_id", "agent_id", "benchmark_id", "status", "preregistration_sha256", "code_commit", "data", "independent_review", "validation"],
+  "properties": {
+    "schema_version": {"const": "1.0"},
+    "experiment_id": {"type": "string", "minLength": 1},
+    "task_id": {"type": "string", "minLength": 1},
+    "agent_id": {"enum": ["claude", "codex", "muse", "chatgpt", "gemini"]},
+    "benchmark_id": {"type": "string", "minLength": 1},
+    "status": {"enum": ["preregistered", "running", "complete", "blocked", "failed"]},
+    "preregistration_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "code_commit": {"type": "string", "pattern": "^[0-9a-f]{7,40}$"},
+    "data": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["dataset_id", "source", "as_of", "manifest_sha256", "point_in_time", "coverage"],
+      "properties": {
+        "dataset_id": {"type": "string", "minLength": 1},
+        "source": {"type": "string", "minLength": 1},
+        "as_of": {"type": "string", "format": "date"},
+        "manifest_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+        "point_in_time": {"type": "boolean"},
+        "coverage": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["start", "end", "symbols"],
+          "properties": {
+            "start": {"type": "string", "format": "date"},
+            "end": {"type": "string", "format": "date"},
+            "symbols": {"type": "integer", "minimum": 0}
+          }
+        }
+      }
+    },
+    "independent_review": {"enum": ["pending", "passed", "failed"]},
+    "validation": {
+      "oneOf": [
+        {"type": "null"},
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["primary_metric", "value", "n", "start", "end"],
+          "properties": {
+            "primary_metric": {"type": "string", "minLength": 1},
+            "value": {"type": "number"},
+            "n": {"type": "integer", "minimum": 0},
+            "start": {"type": "string", "format": "date"},
+            "end": {"type": "string", "format": "date"}
+          }
+        }
+      ]
+    }
+  }
+}
+

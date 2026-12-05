@@ -1,0 +1,12 @@
+{
+  "schema_version": "1.0",
+  "policy": "Research work is submitted through repository branches and pull requests. Direct AI-to-AI API calls are not configured.",
+  "agents": [
+    {"agent_id": "claude", "enabled": true, "role": "maintainer_reviewer", "adapter": "repository_pr", "external_api_enabled": false},
+    {"agent_id": "codex", "enabled": true, "role": "independent_researcher", "adapter": "repository_pr", "external_api_enabled": false},
+    {"agent_id": "muse", "enabled": true, "role": "independent_researcher", "adapter": "repository_pr", "external_api_enabled": false},
+    {"agent_id": "chatgpt", "enabled": true, "role": "independent_researcher", "adapter": "repository_pr", "external_api_enabled": false},
+    {"agent_id": "gemini", "enabled": true, "role": "independent_researcher", "adapter": "repository_pr", "external_api_enabled": false}
+  ]
+}
+
