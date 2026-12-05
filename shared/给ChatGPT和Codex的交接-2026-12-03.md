@@ -19,7 +19,7 @@
 
 ## 二、P0 实现任务（给 Codex）
 
-按 `shared/ChatGPT预测能力提升方案-2026-12-03.md` 的 P0，新建 `examples/37_p0_forecast.py` 和对应测试：
+按 `shared/归档/ChatGPT预测能力提升方案-2026-12-03.md` 的 P0，新建 `examples/37_p0_forecast.py` 和对应测试：
 
 1. **股票池**：固定 SPY、QQQ、AAPL、MSFT、GOOGL、AMZN、META、NVDA、TSLA（不按今天成分倒推历史选股能力）。
 2. **标签**：信号日 t 收盘出信号，从 **t+1 开盘** 起算未来 1 / 5 / 20 个交易日收益和是否上涨；标签结束时点写清楚。
