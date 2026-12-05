@@ -241,10 +241,14 @@ def tech_block(t, d, spy):
 
 # ---------------- 资金 ----------------
 
-def money_block(t, close, sessions=None):
+def money_block(t, close, sessions=None, *, archive=False):
     txt_mf = (RES / f"mainforce_{t}.txt").read_text(encoding="utf-8") if (RES / f"mainforce_{t}.txt").is_file() else ""
     txt_lv = (RES / f"levels_{t}.txt").read_text(encoding="utf-8") if (RES / f"levels_{t}.txt").is_file() else ""
-    daily = RES / f"mainforce_{t}_daily.csv"
+    daily = ROOT / "data/flow" / f"{t}.csv" if archive else RES / f"mainforce_{t}_daily.csv"
+    if archive:
+        txt_mf = ""
+        if not daily.is_file() and "-" in t:
+            daily = ROOT / "data/flow" / f"{t.replace('-', '.')}.csv"
     L, score, mf = [], None, {}
     if daily.is_file():
         D = pd.read_csv(daily, index_col=0, parse_dates=True).sort_index()
@@ -564,10 +568,12 @@ def summary_block(t, close, conclusion, ts, ms, ss, ks, fx, mf):
     return L
 
 
-def main(tickers):
+def main(tickers, *, daily_session=None):
     spy_d = load("SPY", start="2016-01-04")
 
     spy = spy_d["Close"]
+    if daily_session is not None:
+        spy = spy.loc[:daily_session]
     completed = set()
     if spy_d.attrs.get("source") == "alpaca_sip" and not spy.empty:
         last = spy.index[-1]
@@ -580,17 +586,31 @@ def main(tickers):
     sh = ROOT / "shared" / "分析报告"
     out_dir.mkdir(parents=True, exist_ok=True)
     sh.mkdir(parents=True, exist_ok=True)
-    sig_rows, processed = {}, {}
+    sig_rows, processed, notifications, failed = {}, {}, [], []
     for t in tickers:
         t = t.upper().replace(".", "-")
         import levels_report
         import main_force_report
-        e1 = quiet(levels_report.main, t)
-        e2 = quiet(main_force_report.main, t)
-        d = load(t, start="2016-01-04")
+        try:
+            d = load(t, start="2016-01-04")
+            if daily_session is not None:
+                d = d.loc[:daily_session]
+                if d.empty or d.index[-1] != daily_session or d.attrs.get("source") != "alpaca_sip":
+                    print(f"{t} 缺少目标交易日 Alpaca SIP 日线。")
+                    failed.append(t)
+                    continue
+            if len(d) < 22:
+                failed.append(t)
+                continue
+        except Exception as exc:
+            print(f"{t} 日线读取失败（{type(exc).__name__}）")
+            failed.append(t)
+            continue
         day = d.index[-1].date()
+        e1 = quiet(levels_report.main, t, d) if daily_session is not None else quiet(levels_report.main, t)
+        e2 = None if daily_session is not None else quiet(main_force_report.main, t)
         tl, ts, fx = tech_block(t, d, spy)
-        ml, ms, mf = money_block(t, fx["close"], spy.loc[:d.index[-1]].index)
+        ml, ms, mf = money_block(t, fx["close"], spy.loc[:d.index[-1]].index, archive=daily_session is not None)
         sl, ss = sentiment_block(t, d, spy)
         stock_spy = spy.loc[:d.index[-1]]
         kl, ks = market_block(stock_spy if d.index[-1] in stock_spy.index else None)
@@ -636,7 +656,9 @@ def main(tickers):
             sig_rows.setdefault(day, []).append({"代码": t, "方向": "多" if direction > 0 else "空",
                                                  "强度": 50, "止损": round(resistance if direction < 0 else support, 2),
                                                  "状态": "观察"})
-        if os.getenv("FULL_PUSH") == "1" and os.getenv("DISCORD_WEBHOOK_URL"):
+        if direction:
+            notifications.append((t, "\n".join([f"📊 **{t} 完整分析 · {day}**", "", *summ, "不构成投资建议。"])))
+        if direction and daily_session is None and os.getenv("FULL_PUSH") == "1" and os.getenv("DISCORD_WEBHOOK_URL"):
             import requests
             short = "\n".join([f"📊 **{t} 完整分析 · {day}**", ""] + summ)
             files = {f"f{i}": (p.name, open(p, "rb"), "image/png") for i, p in enumerate((img_t, img_m)) if p.is_file()}
@@ -647,6 +669,7 @@ def main(tickers):
                 for v in files.values():
                     v[1].close()
     save_report_signals(processed, sig_rows)
+    return notifications, failed
 
 
 if __name__ == "__main__":
