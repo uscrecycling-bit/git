@@ -208,6 +208,27 @@ def book_signals(d: pd.DataFrame) -> list[str]:
                     out.append("头肩顶跌破")
                 elif kind == "底" and last > neck:
                     out.append("头肩底突破")
+    # 布林格《布林线》 挤压：20 日布林带宽处于近 120 日最低 10%（波动收缩），之后收盘突破上轨 / 下轨
+    mid = c.rolling(20).mean()
+    sd = c.rolling(20).std()
+    bw = (4 * sd / mid)
+    if len(bw.dropna()) > 120:
+        squeeze = bw.iloc[-6:-1].min() <= bw.tail(120).quantile(0.10)
+        if squeeze and c.iloc[-1] > (mid + 2 * sd).iloc[-1]:
+            out.append("布林挤压突破")
+        elif squeeze and c.iloc[-1] < (mid - 2 * sd).iloc[-1]:
+            out.append("布林挤压跌破")
+        elif bw.iloc[-1] <= bw.tail(120).quantile(0.10):
+            out.append("布林挤压中")
+    # 海龟（唐奇安通道）：收盘突破前 55 日最高 / 跌破前 55 日最低
+    if c.iloc[-1] > h.iloc[-56:-1].max():
+        out.append("海龟55日突破")
+    elif c.iloc[-1] < l.iloc[-56:-1].min():
+        out.append("海龟55日跌破")
+    # 达瓦斯箱体：近 20 日高低区间 ≤ 12%（箱体），收盘突破箱顶且放量
+    box_hi, box_lo = h.iloc[-21:-1].max(), l.iloc[-21:-1].min()
+    if (box_hi - box_lo) / box_lo <= 0.12 and c.iloc[-1] > box_hi and v.iloc[-1] >= 1.2 * v.iloc[-51:-1].mean():
+        out.append("达瓦斯箱体突破")
     # 欧奈尔 放量突破：收盘创 50 日新高，且成交量 ≥ 50 日均量 1.4 倍
     if c.iloc[-1] > h.iloc[-51:-1].max() and v.iloc[-1] >= 1.4 * v.iloc[-51:-1].mean():
         out.append("放量突破")
@@ -337,7 +358,7 @@ def main():
     pbk = r[r["书本"].str.contains("恐慌吸筹", na=False)]
     L += ["", "**🔥 恐慌吸筹**（大跌：20 日 ≤−15% 或 5 日 ≤−10%；极度恐慌：恐惧贪婪 ≤25；主力买入：近 5 天大单净买 > 成交额 0.5%）", ""]
     L += head + ([line(x) for _, x in pbk.iterrows()] or ["| 今天没有 | | | | | | | | | | |"])
-    bk = r[r["书本"].str.contains("弹簧|回抽支撑|底背离|上冲回落|反抽阻力|顶背离|三重滤网|放量突破|头肩", na=False)]
+    bk = r[r["书本"].str.contains("弹簧|回抽支撑|底背离|上冲回落|反抽阻力|顶背离|三重滤网|放量突破|头肩|布林挤压突破|布林挤压跌破|海龟|达瓦斯", na=False)]
     L += ["", "**📘 书本信号**（墨菲背离、威科夫弹簧 / 上冲回落、支撑阻力互换、Elder 三重滤网、欧奈尔放量突破、Shannon 多周期一致；💭 未回测）", ""] + head + [line(x) for _, x in bk.iterrows()]
     L += ["", "不构成投资建议。"]
     out = "\n".join(L)
