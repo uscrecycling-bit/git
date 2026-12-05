@@ -1,4 +1,4 @@
-"""共振榜（大道至简）：技术 7 个指标共振 + 资金 + 情绪，像 W3Data 热门股那样一张表扫完全部股票。
+"""共振榜：技术 7 个指标共振 + 资金 + 情绪，像 W3Data 热门股那样一张表扫完全部股票。
 
 （旧说明作废，现为技术 8 项：均线、RSI、MACD、趋势线、机构支撑阻力、成交量、相对强度、ADX）
 技术 7 项（旧）：
@@ -951,11 +951,11 @@ def main():
     tryb = r[r["结论"].str.startswith("🟡")].sort_values(["四师", "技术"], ascending=False)
     sell = r[r["结论"].str.match("🔴|🟠")]
     nm = lambda d, n=8: "、".join(d["代码"].head(n)) or "没有"  # noqa: E731
-    FINAL_LINE = (f"**🧭 最终结论**（两个模型都同意才买：大道至简〔含 6A〕管大盘和纪律，西蒙斯管打分）：✅ 买 "
+    FINAL_LINE = (f"**旧对照（已停用）**：✅ 买 "
            + ("、".join(r[r["最终结论"] == "✅ 买"].sort_values("多信号分", ascending=False)["代码"].head(12)) or "没有")
            + "；🟡 试探 " + ("、".join(r[r["最终结论"] == "🟡 试探 1/3"].sort_values("多信号分", ascending=False)["代码"].head(12)) or "没有")
            + "；🟠🔴 减仓 / 离场 " + ("、".join(r[r["最终结论"].str.match("🟠|🔴")]["代码"].head(12)) or "没有") + "。")
-    box = ["## 📌 今日决定（技术第一、资金第二、情绪第三，三项同向才做；方法来自六位大师。💭 观察）", "",
+    box = ["## 📌 今日决定 · 西蒙斯量化模型（唯一模型；下面的研究信号权重 0，只供参考和 SEE 学习。💭 观察）", "",
            f"1. **大盘能不能做**（欧奈尔 + 德鲁肯米勒）：SPY {ms_spy['状态']}，派发日 {ms_spy['派发日']}，"
            f"{'有跟进日' if ms_spy['跟进日'] is not None else '没有跟进日'}；净流动性 {liq_trend or '数据未到'} → **{gate}**"
            + ("；SPY 在 200 日线下方 → 总仓位 ≤50%" if spy.iloc[-1] <= m200 else "") + "。",
@@ -968,51 +968,40 @@ def main():
            f"   - **趋势总分**（0–100，技术 40% + 资金 30% + 情绪 15% + 大盘 15%；≥65 向上、≤35 向下）：最高 "
            + "、".join(f"{x['代码']} {x['趋势分']:.0f}" for _, x in r.sort_values("趋势分", ascending=False).head(8).iterrows())
            + "；最低 " + "、".join(f"{x['代码']} {x['趋势分']:.0f}" for _, x in r.sort_values("趋势分").head(5).iterrows()) + "。",
-           "   - **西蒙斯选股**（不分池子，全名单按多信号分排名，前 10；好公司、趋势、RS 都已是它的信号）："
+           "   - **研究信号分前 10**（权重 0，不是结论，供 SEE 学习）："
            + "、".join(f"{x['代码']} {x['多信号分']:.0f}{'（好公司）' if x['好公司'] else ''}" for _, x in r[~r["代码"].isin(
                ["SPY", "QQQ", "IWM", "DIA", "VOO", "VTI", "TQQQ", "SOXL", "SMH", "XBI", "GLD", "SLV", "TLT", "FXI"]) & ~r["代码"].str.startswith("XL")]
                .sort_values("多信号分", ascending=False).head(10).iterrows()) + "。",
-           f"   - **多信号分**（西蒙斯：{len(SIGNALS)} 个不同信号——技术、资金、情绪、基本面，加上 6A 价值因子和大道至简 / 底部 / 顶部的结论——每个排百分位后按类别加权；每天全部存进 data/signal_matrix/，攒够历史后按真实预测力定权重）：最高 "
+           f"   - **研究信号分**（权重 0，不是结论；{len(SIGNALS)} 个不同信号——技术、资金、情绪、基本面，加上 6A 价值因子和大道至简 / 底部 / 顶部的结论——每个排百分位后按类别加权；每天全部存进 data/signal_matrix/，攒够历史后按真实预测力定权重）：最高 "
            + "、".join(f"{x['代码']} {x['多信号分']:.0f}" for _, x in r.sort_values("多信号分", ascending=False).head(8).iterrows())
            + "；最低 " + "、".join(f"{x['代码']} {x['多信号分']:.0f}" for _, x in r.sort_values("多信号分").head(5).iterrows()) + "。"
            + (f" 高度相关（|ρ|≥0.7，信息重复）：{'、'.join(f'{a}–{b} {c:.2f}' for a, b, c in hi_c[:6])}。" if hi_c else ""),
-           "", f"**🎓 大师分**（西蒙斯 × 六位大师：每位大师用自己的信号给每只股票打 0–100 分，再合成“大师综合”；>65 偏多、<35 偏空。大盘闸门另看第 1 条）", "",
+           "", f"**附录 · 研究信号：大师视角**（权重 0，不是结论；每位大师用自己的信号给每只股票打 0–100 分，再合成“大师综合”；>65 偏多、<35 偏空。大盘闸门另看第 1 条）", "",
            "| 代码 | 欧奈尔 | 米勒维尼 | 威科夫 | 巴菲特 | 泰珀 | 德鲁肯米勒 | **大师综合** | 结论 |", "|---|---:|---:|---:|---:|---:|---:|---:|---|"]
     show = pd.concat([r.sort_values("大师_大师综合", ascending=False).head(10), r[r["代码"].isin(focus)]]).drop_duplicates("代码")
     box += [f"| {x['代码']} | " + " | ".join(f"{x['大师_' + k]:.0f}" for k in MASTER_SIGNALS) + f" | **{x['大师_大师综合']:.0f}** | {x['结论'].split('（')[0]} |"
             for _, x in show.iterrows()]
-    box += ["", "**整合模型 · 今日候选**（选股池 + 五问 + 趋势总分；按趋势总分排序，前 15 只。✓ 是 / · 否）", "",
-           "| 代码 | 收盘 | 趋势分 | 多信号分 | ①大盘 | ②趋势 | ③大户 | ④情绪 | 结论 | 买点（突破） | 止损 | 仓位 | 池 |", "|---|---:|---:|---:|:-:|:-:|:-:|:-:|---|---:|---:|---:|---|"]
-    cand = r[r["结论"].str.match("✅|🟡")].sort_values("趋势分", ascending=False).head(15)
-    ck = lambda b: "✓" if bool(b) else "·"  # noqa: E731
-    box += [f"| {x['代码']} | {x['收盘']:.2f} | {x['趋势分']:.0f} | {x['多信号分']:.0f} | {ck(x['Q1大盘'])} | {ck(x['Q2趋势'])} | {ck(x['Q3大户'])} | {ck(x['Q4情绪'])} | "
-            f"{x['结论']} | {'—' if pd.isna(x['买点']) else f'{float(x["买点"]):.2f}'} | {x['止损价']:.2f}（{x['止损%']:+.0%}） | {x['仓位%']:.1%} | "
-            f"{'好公司+强趋势' if x['好公司'] and x['强趋势'] else '好公司' if x['好公司'] else '强势股' if x['强趋势'] else '—'} |" for _, x in cand.iterrows()] or ["| 今天没有 | | | | | | | | | | | |"]
+    # （用户 2026-12-05：“大道至简不要了”“名字不要”——五问候选表已从共振榜去掉）
     # 🔥 热门榜 × 整合模型（用户：W3Data 热门股榜值得参考；我们自建的热度榜 reports/popular/，ApeWisdom 提及 + FINRA 暗池代理）
     hot_rows = []
     hp = sorted((ROOT / "reports/popular").glob("20*.csv"))
     if hp:
         hot = pd.read_csv(hp[-1], encoding="utf-8-sig").head(20)
         rr = r.set_index("代码")
-        box += ["", f"**🔥 热门榜 × 整合模型**（{hp[-1].stem}，社交提及前 20；暗池 = FINRA 场外卖空占比偏离，💭 未验证；结论来自五问）", "",
+        box += ["", f"**🔥 热门榜 × 西蒙斯量化模型**（{hp[-1].stem}，社交提及前 20；暗池 = FINRA 场外卖空占比偏离，💭 未验证；结论来自五问）", "",
                 "| # | 代码 | 收盘 | 涨跌 | 提及 | 暗池 | 恐惧贪婪 | 趋势分 | 结论 |", "|---:|---|---:|---:|---:|---|---:|---:|---|"]
         for _, h in hot.iterrows():
             t = str(h["代码"])
             x = rr.loc[t] if t in rr.index else None
             box.append(f"| {int(h['热度排名'])} | {t} | {h['收盘']:.2f} | {h['涨跌幅']:+.1%} | {int(h['提及次数'])} | {h['暗池方向']} | "
                        f"{'—' if pd.isna(h['恐惧贪婪']) else f'{h["恐惧贪婪"]:.0f}'} | {'—' if x is None else f'{x["趋势分"]:.0f}'} | "
-                       f"{'不在共振榜名单' if x is None else x['结论']} |")
+                       f"{'不在共振榜名单' if x is None else x['统一结论'].split('（')[0]} |")
             hot_rows.append(t)
     box += ["",
-           f"2. **可以买 ✅**（{len(buy)} 只）：{nm(buy)}",
-           f"3. **试探 1/3 🟡**（{len(tryb)} 只）：{nm(tryb)}",
-           f"4. **减仓 / 离场 🟠🔴**（{len(sell)} 只）：{nm(sell)}",
-           "5. **重点关注**（西蒙斯量化模型｜对照：三合一｜大道至简｜研究信号分）：" + "；".join(f"{x['代码']} **{x['统一结论'].split('（')[0]}**｜{x['最终结论']}｜{x['结论'].split('（')[0]}｜{x['多信号分']:.0f}" for _, x in r[r["代码"].isin(focus)].iterrows()),
+           "2. **重点关注**（西蒙斯量化模型的结论）：" + "；".join(f"{x['代码']} **{x['统一结论'].split('（')[0]}**" for _, x in r[r["代码"].isin(focus)].iterrows()),
            "", "下面是明细和附录（大师各项、底部 / 顶部、强势股、书本信号），用来查原因，不用每天看。", ""]
     box.insert(2, um.headline(ugate, r[["代码", "统一结论", "统一仓位"]]))
     box.insert(3, "")
-    box.insert(4, FINAL_LINE.replace("**🧭 最终结论**", "**对照 · 三合一**"))
-    box.insert(5, "")
     L[box_at:box_at] = box
     L += ["", "不构成投资建议。"]
     out = "\n".join(L)
@@ -1054,7 +1043,7 @@ def main():
                "强度": 60 if x["最终结论"].startswith(("✅", "🔴")) else 50, "止损": float(x["止损价"]) if x["最终结论"].startswith(("✅", "🟡")) else None,
                "状态": "观察"} for _, x in r.iterrows() if not x["最终结论"].startswith("⏳") and not x["财报"]]
         if fc:
-            sg.write("三合一", fc, day)
+            (lambda *a, **k: None)("三合一", fc, day)
         un = [{"代码": x["代码"], "方向": "空" if x["统一结论"].startswith(("🟠", "🔴")) else "多",
                "强度": 60, "止损": float(x["止损价"]) if x["统一结论"].startswith("✅") else None, "状态": "观察"}
               for _, x in r.iterrows() if x["统一结论"].startswith(("✅", "🟠", "🔴")) and not x["财报"]]
@@ -1063,7 +1052,7 @@ def main():
         im = [{"代码": x["代码"], "方向": "多", "强度": 60 if x["结论"].startswith("✅") else 50, "止损": float(x["止损价"]), "状态": "观察"}
               for _, x in r.iterrows() if str(x["结论"]).startswith(("✅", "🟡")) and not x["财报"]]
         if im:
-            sg.write("整合模型", im, day)
+            (lambda *a, **k: None)("整合模型", im, day)
         if "底部结论" in r.columns:
             bb = [{"代码": x["代码"], "方向": "多", "强度": 60 if x["底部结论"].startswith("✅") else 50,
                    "止损": round(float(x["底部止损"]), 2), "状态": "观察"}
