@@ -467,6 +467,29 @@ def market_status(d):
     return {"状态": st, "派发日": dist, "低点": lo_i, "低点后天数": days, "跟进日": ftd, "离60日高": off_hi}
 
 
+def decide(x) -> str:
+    """单只股票的统一结论（共振榜“今日决定”和完整报告共用）。用户框架：技术第一、资金第二、情绪第三，三项同向才做；
+    方法来自六位大师。顺序：顶部离场 > 底部判断 > 四大师 + 三项同向。💭 观察"""
+    g = lambda k, d=None: d if k not in x or pd.isna(x[k]) or x[k] == "" else x[k]  # noqa: E731
+    top, bottom = str(g("顶部结论", "")), str(g("底部结论", ""))
+    tech, mon, emo, n4 = int(g("技术", 0)), g("资金"), str(g("情绪档", "")), int(g("四师", 0) or 0)
+    mon_ok = mon is not None and float(mon) > 0.005
+    emo_ok = emo != "贪婪"
+    if top.startswith("🔴"):
+        return "🔴 离场（顶部 / 派发齐全）"
+    if top.startswith("🟠"):
+        return "🟠 减仓 1/3（顶部 / 派发信号）"
+    if bottom.startswith("✅"):
+        return "✅ 可以买（底部确认：技术 + 资金 + 情绪）"
+    if n4 >= 3 and tech >= 4 and mon_ok and emo_ok:
+        return "✅ 可以买（四大师 ≥3 + 三项同向）"
+    if bottom.startswith("🟡"):
+        return "🟡 试探 1/3（底部信号，资金或情绪还缺一个）"
+    if n4 >= 3 and tech >= 4 and (mon_ok or emo == "恐慌消退"):
+        return "🟡 试探 1/3（四大师 ≥3，资金或情绪还缺一个）"
+    return "⏳ 等（三项不同向）"
+
+
 def money(t: str):
     p = F / f"{t}.csv"
     if not p.is_file():
@@ -562,6 +585,7 @@ def main():
              for t, m in ((t, market_status(load(K / f"{t}.csv"))) for t in ("SPY", "QQQ"))), "",
          "技术 = 8 个指标共振（均线/RSI/MACD/趋势线/机构位/成交量/相对强度/ADX，−8 到 +8）；资金 = 近 5 天大单净买 ÷ 成交额；情绪 = 恐惧贪婪 v3。"
          "🟢 技术 ≥+4 且资金流入且不贪婪；🔴 技术 ≤−4 且资金流出。💭 观察、未回测。", ""]
+    box_at = 2  # “今日决定”放在标题下面，最后插入
     head = ["| 代码 | 阶段 | 收盘 | 5日 | 技术 | 资金 | 情绪 | 空头回补天数 | 支撑 / 阻力 | 书本信号 | 共振 |", "|---|---|---:|---:|---:|---:|---|---:|---|---|---|"]
 
     def line(x):
@@ -663,6 +687,22 @@ def main():
     L += head + ([line(x) for _, x in pbk.iterrows()] or ["| 今天没有 | | | | | | | | | | |"])
     bk = r[r["书本"].str.contains("弹簧|回抽支撑|底背离|上冲回落|反抽阻力|顶背离|三重滤网|放量突破|头肩|布林挤压突破|布林挤压跌破|海龟|达瓦斯", na=False)]
     L += ["", "**📘 书本信号**（墨菲背离、威科夫弹簧 / 上冲回落、支撑阻力互换、Elder 三重滤网、欧奈尔放量突破、Shannon 多周期一致、米勒维尼趋势模板；💭 未回测）", ""] + head + [line(x) for _, x in bk.iterrows()]
+    # 📌 今日决定（一屏）：大盘能不能做 → 买什么 → 卖什么 → 重点关注
+    r["结论"] = r.apply(decide, axis=1)
+    buy = r[r["结论"].str.startswith("✅")].sort_values(["四师", "技术"], ascending=False)
+    tryb = r[r["结论"].str.startswith("🟡")].sort_values(["四师", "技术"], ascending=False)
+    sell = r[r["结论"].str.match("🔴|🟠")]
+    nm = lambda d, n=8: "、".join(d["代码"].head(n)) or "没有"  # noqa: E731
+    box = ["## 📌 今日决定（技术第一、资金第二、情绪第三，三项同向才做；方法来自六位大师。💭 观察）", "",
+           f"1. **大盘能不能做**（欧奈尔 + 德鲁肯米勒）：SPY {ms_spy['状态']}，派发日 {ms_spy['派发日']}，"
+           f"{'有跟进日' if ms_spy['跟进日'] is not None else '没有跟进日'}；净流动性 {liq_trend or '数据未到'} → **{gate}**"
+           + ("；SPY 在 200 日线下方 → 总仓位 ≤50%" if spy.iloc[-1] <= m200 else "") + "。",
+           f"2. **可以买 ✅**（{len(buy)} 只）：{nm(buy)}",
+           f"3. **试探 1/3 🟡**（{len(tryb)} 只）：{nm(tryb)}",
+           f"4. **减仓 / 离场 🟠🔴**（{len(sell)} 只）：{nm(sell)}",
+           "5. **重点关注**：" + "；".join(f"{x['代码']} {x['结论'].split('（')[0]}" for _, x in r[r["代码"].isin(focus)].iterrows()),
+           "", "下面是明细和附录（大师各项、底部 / 顶部、强势股、书本信号），用来查原因，不用每天看。", ""]
+    L[box_at:box_at] = box
     L += ["", "不构成投资建议。"]
     out = "\n".join(L)
     (ROOT / "shared/共振榜.md").write_text(out + "\n", encoding="utf-8")

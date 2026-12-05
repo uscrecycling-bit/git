@@ -394,7 +394,7 @@ def market_block(spy, snapshot):
 
 # ---------------- 计划 ----------------
 
-def masters_block(t, day):
+def masters_block(t, day, extra=None):
     """六位大师框架（shared/核心系统-大师方法.md）：读当天共振榜（data/resonance_board.csv）+ 大盘状态 + 净流动性。
     返回 (一句话结论, 总览表行, 技术细节行, 资金细节行)。全部 💭 观察。"""
     import resonance_board as rb
@@ -421,30 +421,29 @@ def masters_block(t, day):
     mon_ok = mon is not None and float(mon) > 0.005
     emo_ok = emo in ("恐慌消退", "中性")
     bottom, top = g("底部结论", ""), g("顶部结论", "")
-    if top.startswith("🔴"):
-        verdict = "🔴 离场：顶部 / 派发信号齐全"
-    elif top.startswith("🟠"):
-        verdict = "🟠 减仓 1/3：顶部 / 派发信号出现"
-    elif bottom.startswith("✅") or (n4 >= 3 and tech >= 4 and mon_ok and emo_ok):
-        verdict = "✅ 可以买" + ("（大盘" + spy_m["状态"] + " → " + gate + "）")
-    elif bottom.startswith("🟡") or (n4 >= 3 and tech >= 4 and (mon_ok or emo_ok)):
-        verdict = "🟡 试探 1/3（资金或情绪还没确认）"
-    else:
-        verdict = "⏳ 等：条件不够（四大师 / 技术 / 资金 / 情绪没有同向）"
+    verdict = rb.decide(x) + ("（大盘" + spy_m["状态"] + " → " + gate + "）" if not rb.decide(x).startswith("⏳") else "")
     stop = g("底部止损", None)
     sup = g("支撑", None)
     stop_txt = f"{float(stop):.2f}" if stop is not None else (f"{float(sup) * 0.99:.2f}（支撑下方）" if sup is not None else "—")
+    ex = extra or {}
+    tdir = "偏多" if tech >= 4 else "偏空" if tech <= -4 else "中性"
+    mdir = "流入" if mon_ok else "流出" if mon is not None and float(mon) < -0.005 else "中性"
+    sdir = "恐慌消退（好时机）" if emo == "恐慌消退" else "贪婪（不追）" if emo == "贪婪" else emo or "—"
+    same = tech >= 4 and mon_ok and emo != "贪婪"
     overview = [
-        "| 大师 | 问题 | 回答 | 通过 |", "|---|---|---|:-:|",
-        f"| 德鲁肯米勒 | 大盘的水多不多？ | 净流动性 {liq} | {ck(liq == '上升') if liq != '数据未到' else '—'} |",
-        f"| 欧奈尔（大盘） | 能不能进场？ | SPY {spy_m['状态']}，派发日 {spy_m['派发日']}，"
-        f"{'跟进日 ' + pd.Timestamp(spy_m['跟进日']).strftime('%m-%d') if spy_m['跟进日'] is not None else '还没有跟进日'} → {gate} | {ck(spy_m['状态'] == '确认上升')} |",
-        f"| 欧奈尔（个股） | 是不是龙头？ | RS 评级 {int(float(g('RS评级', 0)))}，离 52 周高 {float(g('离52周高', 0)):+.0%} | {ck(g('师_欧奈尔', False))} |",
-        f"| 米勒维尼 | 在不在上升趋势？ | 温斯坦 {g('阶段')}，{'符合' if '趋势模板' in str(g('书本', '')) else '不符合'}趋势模板 | {ck(g('师_米勒维尼', False))} |",
-        f"| 威科夫 | 大户在吸筹还是派发？ | {g('威科夫', '没有明显区间')}，量价比 {float(g('量价比', float('nan'))):.2f} | {ck(g('师_威科夫', False))} |",
-        f"| 巴菲特 | 便不便宜、稳不稳？ | {'价值前 20%' if g('师_巴菲特', False) else '不在价值前 20% 或 β≥1'}，β {float(g('β', float('nan'))):.2f} | {ck(g('师_巴菲特', False))} |",
-        f"| 泰珀 | 恐慌时能不能买？ | {'泰珀买点' if g('泰珀', False) else '不是恐慌吸筹买点'} | {ck(g('泰珀', False))} |",
-        "", f"**四大师 {n4}/4**（≥3 入选）｜技术 {tech:+d}/8｜资金 {'—' if mon is None else f'{float(mon):+.1%}'}｜情绪 {g('情绪')} {emo}｜共振 {g('共振')}", "",
+        "| 方向 | 问题 | 用谁的方法 | 回答 | 判断 |", "|---|---|---|---|---|",
+        f"| **大盘** | 能不能做、做多少？ | 欧奈尔 + 德鲁肯米勒 | SPY {spy_m['状态']}，派发日 {spy_m['派发日']}，"
+        f"{'跟进日 ' + pd.Timestamp(spy_m['跟进日']).strftime('%m-%d') if spy_m['跟进日'] is not None else '没有跟进日'}；净流动性 {liq} | {gate} |",
+        f"| **① 技术** | 趋势怎样，到了什么位置？ | 米勒维尼 + 欧奈尔 RS + 8 指标 | 温斯坦 {g('阶段')}，{'符合' if '趋势模板' in str(g('书本', '')) else '不符合'}趋势模板，"
+        f"RS {int(float(g('RS评级', 0)))}，8 指标 {tech:+d}，支撑 {f(g('支撑', None))} / 阻力 {f(g('阻力', None))} | {tdir} |",
+        f"| **② 资金** | 大户在买还是在卖？ | 主力大单 + 威科夫 | 5 日大单 {'—' if mon is None else f'{float(mon):+.1%}'}，{g('威科夫', '无明显区间')}，"
+        f"量价比 {float(g('量价比', float('nan'))):.2f}，派发日 {int(float(g('派发日', 0))) if g('派发日', None) is not None else '—'} | {mdir} |",
+        f"| **③ 情绪** | 时机到没有？ | 恐惧贪婪 + 泰珀 | {ex.get('情绪', g('情绪档'))}；{'泰珀买点' if g('泰珀', False) else '不是泰珀买点'} | {sdir} |",
+        f"| 基本面 | 便不便宜、好不好？ | 巴菲特 | {'价值前 20%' if g('师_巴菲特', False) else '不在价值前 20% 或 β≥1'}（β {float(g('β', float('nan'))):.2f}）；{ex.get('基本面', '')} | "
+        f"{'便宜稳健' if g('师_巴菲特', False) else '—'} |",
+        f"| 期权 | 支撑阻力、恐慌还是贪婪？ | Put/Call 墙 + P/C 比 | {ex.get('期权', '—')} | — |",
+        "", f"**三项同向？** 技术 {tdir}｜资金 {mdir}｜情绪 {emo or '—'} → {'✅ 同向' if same else '❌ 不同向，等'}。"
+        f"　**四大师** {n4}/4（威科夫 {ck(g('师_威科夫', False))} 欧奈尔 {ck(g('师_欧奈尔', False))} 巴菲特 {ck(g('师_巴菲特', False))} 米勒维尼 {ck(g('师_米勒维尼', False))}）", "",
     ]
     detail_t = [
         "### 2.0 大师技术判断（💭 观察）", "",
@@ -470,9 +469,9 @@ def masters_block(t, day):
 
 
 
-def quiet_masters(t, day):
+def quiet_masters(t, day, extra=None):
     try:
-        return masters_block(t, day)
+        return masters_block(t, day, extra)
     except Exception as exc:  # noqa: BLE001  报告其他部分照常出
         print(f"{t} 六位大师判断失败：{type(exc).__name__} {exc}")
         return None, [], [], []
@@ -737,13 +736,14 @@ def main(tickers, *, daily_session=None):
             if d.attrs.get("source") == "alpaca_sip" and pd.Timestamp(day) in completed else []
             for name, _, _, score in dimensions
         }
-        mv, mo, mt, mm = quiet_masters(t, day)
-        head = [f"# {t} 完整分析报告 · {day} 收盘 {close:.2f}", ""]
+        mv, mo, mt, mm = quiet_masters(t, day, {"情绪": emotion, "期权": option_answer, "基本面": fundamental_answer})
+        head = [f"# {t} 完整分析报告 · {day} 收盘 {close:.2f}", "",
+                "## 一、结论与六个方向（技术第一、资金第二、情绪第三；方法来自六位大师，💭 观察）", ""]
         if mv:
-            head += ["## 〇、六位大师结论（核心系统，💭 观察）", "", f"> **{mv}**", ""] + mo
-        head += ["## 一、五维一览", "", f"> **{conclusion}。** 不构成投资建议。", "",
-                "| 维度 | 问题 | 回答 | 描述判断 | 历史校准 |", "|---|---|---|---|---|"]
-        head += [f"| {name} | {question} | {answer} | 💭 {ARROW[value] if value is not None else '中性（未判方向）'} | "
+            head += [f"> **{mv}**", ""] + mo
+        head += ["### 历史校准（五维打分，📐）", "", f"> {conclusion}。", "",
+                "| 维度 | 描述判断 | 历史校准 |", "|---|---|---|"]
+        head += [f"| {name} | 💭 {ARROW[value] if value is not None else '中性（未判方向）'} | "
                  f"{pillar_summary(standalone[name])} |" for name, question, answer, value in dimensions]
         head += ["", *calibration_table(score_tuple, stats)]
         lv_lines = ["", "### 2.5 关键价位（★ 越多越重要）", "", "| 阻力 | 距离 | 依据 |", "|---|---|---|"]
