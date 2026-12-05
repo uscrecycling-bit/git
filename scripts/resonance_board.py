@@ -923,6 +923,13 @@ def main():
     sm = signal_matrix(r, vs_pool)
     r["多信号分"] = multi_signal_score(sm).reindex(r["代码"]).to_numpy()
     r["最终结论"] = r.apply(lambda x: final_call(x, ms_spy["状态"]), axis=1)
+    # 🧭 统一模型（三层：大盘闸门 / 只用已验证因子打分 / 纪律），放共振榜第一行；原三个模型继续单独记成绩作对照
+    from quant_lab import unified_model as um
+    vf_, fc_ = um.load_inputs(ROOT)
+    ugate = um.market_gate(mctx.get("上200"), bool(mctx.get("冲洗")), um.panic_subsiding(vf_, asof=day), um.vol_factor(fc_, asof=day))
+    ucall = um.unified_calls(r, value_set(), ugate).set_index("代码")
+    for k in ("选股分", "统一结论", "统一仓位"):
+        r[k] = ucall[k].reindex(r["代码"]).to_numpy()
     msc = master_scores(sm)
     for k in msc.columns:
         r["大师_" + k] = msc[k].reindex(r["代码"]).to_numpy()
@@ -1000,10 +1007,12 @@ def main():
            f"2. **可以买 ✅**（{len(buy)} 只）：{nm(buy)}",
            f"3. **试探 1/3 🟡**（{len(tryb)} 只）：{nm(tryb)}",
            f"4. **减仓 / 离场 🟠🔴**（{len(sell)} 只）：{nm(sell)}",
-           "5. **重点关注**（最终结论｜大道至简｜西蒙斯分）：" + "；".join(f"{x['代码']} **{x['最终结论']}**｜{x['结论'].split('（')[0]}｜{x['多信号分']:.0f}" for _, x in r[r["代码"].isin(focus)].iterrows()),
+           "5. **重点关注**（统一模型｜对照：三合一｜大道至简｜西蒙斯分）：" + "；".join(f"{x['代码']} **{x['统一结论'].split('（')[0]}**｜{x['最终结论']}｜{x['结论'].split('（')[0]}｜{x['多信号分']:.0f}" for _, x in r[r["代码"].isin(focus)].iterrows()),
            "", "下面是明细和附录（大师各项、底部 / 顶部、强势股、书本信号），用来查原因，不用每天看。", ""]
-    box.insert(2, FINAL_LINE)
+    box.insert(2, um.headline(ugate, r[["代码", "统一结论", "统一仓位"]]))
     box.insert(3, "")
+    box.insert(4, FINAL_LINE.replace("**🧭 最终结论**", "**对照 · 三合一**"))
+    box.insert(5, "")
     L[box_at:box_at] = box
     L += ["", "不构成投资建议。"]
     out = "\n".join(L)
@@ -1046,6 +1055,11 @@ def main():
                "状态": "观察"} for _, x in r.iterrows() if not x["最终结论"].startswith("⏳") and not x["财报"]]
         if fc:
             sg.write("三合一", fc, day)
+        un = [{"代码": x["代码"], "方向": "空" if x["统一结论"].startswith(("🟠", "🔴")) else "多",
+               "强度": 60, "止损": float(x["止损价"]) if x["统一结论"].startswith("✅") else None, "状态": "观察"}
+              for _, x in r.iterrows() if x["统一结论"].startswith(("✅", "🟠", "🔴")) and not x["财报"]]
+        if un:
+            sg.write("统一模型", un, day)
         im = [{"代码": x["代码"], "方向": "多", "强度": 60 if x["结论"].startswith("✅") else 50, "止损": float(x["止损价"]), "状态": "观察"}
               for _, x in r.iterrows() if str(x["结论"]).startswith(("✅", "🟡")) and not x["财报"]]
         if im:
