@@ -20,4 +20,15 @@ def next_batch(have_dir: Path, existing: list[str], env: str, default: int = 10)
 
     pool = [str(t).upper().replace(".", "-") for t in pd.read_csv(src).iloc[:, 0].dropna()]
     have = {p.stem.upper() for p in Path(have_dir).glob("*.csv")} | {t.upper() for t in existing}
+    skip = Path(have_dir) / "_自动扩充失败.txt"  # 连续失败的（新上市数据不够、代码格式不兼容）不再每轮重试，免得浪费时间预算
+    if skip.exists():
+        have |= {ln.split()[0].upper() for ln in skip.read_text(encoding="utf-8").splitlines() if ln.strip()}
     return [t for t in pool if t not in have][:n]
+
+
+def record_failure(have_dir: Path, ticker: str, reason: str) -> None:
+    """自动扩充补失败的代码记进跳过名单（只记自动扩充的；核心名单照常每天重试）。"""
+    f = Path(have_dir) / "_自动扩充失败.txt"
+    old = f.read_text(encoding="utf-8") if f.exists() else ""
+    if ticker.upper() not in {ln.split()[0].upper() for ln in old.splitlines() if ln.strip()}:
+        f.write_text(old + f"{ticker.upper()} {reason[:60]}\n", encoding="utf-8")

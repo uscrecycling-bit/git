@@ -20,6 +20,9 @@ def merge_history(old, new):
     return data.loc[~data.index.duplicated(keep="last")]
 
 
+AUTO_ADDED: set = set()
+
+
 def main(tks, start=None, end=None):
     import os
     import time
@@ -43,6 +46,10 @@ def main(tks, start=None, end=None):
             reason = str(e).replace("|", "／").replace("\n", " ") if isinstance(e, RuntimeError) else type(e).__name__
             log.append(f"| {tk} | 失败 · {reason} |")
             print(log[-1], flush=True)
+            if tk in AUTO_ADDED:
+                from quant_lab.auto_expand import record_failure
+
+                record_failure(OUT, tk, reason)
             continue
         if new.empty:
             failures += 1
@@ -79,6 +86,8 @@ if __name__ == "__main__":
         from quant_lab.auto_expand import next_batch  # 每天按成交额自动多补 OPTIONS_AUTO_ADD（默认 10）只
 
         add = next_batch(OUT, args, "OPTIONS_AUTO_ADD")
+        global AUTO_ADDED
+        AUTO_ADDED = set(add)
         if add:
             print(f"[期权历史] 自动扩充：{' '.join(add)}")
         args += add
