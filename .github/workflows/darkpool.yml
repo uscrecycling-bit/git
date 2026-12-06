@@ -1,0 +1,58 @@
+# 暗池数据中心：FINRA 每日场外卖空量（全部股票，向前增量 + 向后补到 2010）和每周 ATS 暗池成交量。
+# 只存派生汇总，发布到 Release data-prices（finra_short.parquet、darkpool_ats.parquet），清单写 data/prices_manifest.json。
+# 历史没补完时每 6 小时接着补，补完后每轮只增量（几分钟）。
+name: 暗池数据中心
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "7 23 * * 1-5"    # 收盘后 FINRA 当天文件发布后
+    - cron: "27 */6 * * *"    # 补历史
+
+permissions:
+  contents: write
+
+concurrency:
+  group: darkpool
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 200
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: 安装依赖
+        run: pip install -q -r requirements.txt
+      - name: 下载上一版和代码名单
+        run: |
+          mkdir -p prev out
+          base="https://github.com/${{ github.repository }}/releases/download/data-prices"
+          for f in finra_short.parquet darkpool_ats.parquet broad_universe.csv delisted_universe.csv; do
+            curl -fsSL -o "prev/$f" "$base/$f" || rm -f "prev/$f"
+          done
+          ls -la prev
+      - name: 补暗池数据
+        env:
+          SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT }}
+          DP_BUDGET_MIN: "170"
+          PYTHONUNBUFFERED: "1"
+        run: python scripts/build_darkpool.py out prev/finra_short.parquet prev/darkpool_ats.parquet prev/broad_universe.csv prev/delisted_universe.csv data/universe_liquid.csv
+      - name: 发布到 Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ls -la out
+          for f in out/*.parquet; do gh release upload data-prices "$f" --clobber; done
+      - name: 写清单
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898341+github-actions[bot]@users.noreply.github.com"
+          git pull -q --rebase origin main || true
+          python scripts/fetch_price_cache.py --manifest-add out data/prices_manifest.json
+          git add data/prices_manifest.json
+          git commit -m "暗池数据中心 $(date -u +%Y-%m-%d)" || exit 0
+          for i in 1 2 3 4 5; do git pull --rebase -X theirs && git push && break; git rebase --abort 2>/dev/null; sleep $((i*5)); done

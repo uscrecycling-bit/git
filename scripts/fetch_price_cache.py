@@ -33,7 +33,7 @@ TAG = "data-prices"
 FILES = {"alpaca": "prices_alpaca.pkl", "spliced": "prices_spliced.pkl"}
 SOURCE = {"alpaca": "alpaca", "spliced": "alpaca_spliced"}
 # 全部股票的派生数据（scripts/build_stock_data.py 生成；parquet，不压缩包装）
-PARQUET = {"features": "stock_features.parquet", "finra": "finra_short.parquet", "fundamentals": "fundamentals_pit.parquet"}
+PARQUET = {"features": "stock_features.parquet", "finra": "finra_short.parquet", "ats": "darkpool_ats.parquet", "fundamentals": "fundamentals_pit.parquet"}
 OUT_DIR = "data_cache"
 
 
@@ -50,7 +50,7 @@ def _parquet_entry(path: str, name: str) -> dict:
     import pyarrow.parquet as pq
 
     cols = pq.read_schema(path).names
-    dcol = "date" if "date" in cols else "filed"
+    dcol = next(c for c in ("date", "filed", "week") if c in cols)
     x = pd.read_parquet(path, columns=[dcol, "ticker"])
     return {"file": name, "first_session": str(pd.Timestamp(x[dcol].min()).date()),
             "last_session": str(pd.Timestamp(x[dcol].max()).date()), "tickers": int(x["ticker"].nunique()),

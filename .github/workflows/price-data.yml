@@ -49,9 +49,7 @@ jobs:
 
       - name: 全部股票派生数据（特征 + FINRA 暗池卖空，增量）
         run: |
-          curl -fsSL -o out/finra_prev.parquet "https://github.com/${{ github.repository }}/releases/download/data-prices/finra_short.parquet" || rm -f out/finra_prev.parquet
-          python scripts/build_stock_data.py out/prices_alpaca.pkl out out/finra_prev.parquet
-          rm -f out/finra_prev.parquet
+          python scripts/build_stock_data.py out/prices_alpaca.pkl out
           ls -la out
 
       - name: 压缩并写清单

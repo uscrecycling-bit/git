@@ -10,6 +10,7 @@
 """
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
 
@@ -129,10 +130,11 @@ def main(argv: list[str]) -> int:
     f = features(panel)
     f.to_parquet(out / "stock_features.parquet", index=False, compression="zstd")
     print(f"[数据中心] 特征：{f['ticker'].nunique()} 只 × {f['date'].nunique()} 天 = {len(f)} 行")
-    tickers = sorted(f["ticker"].unique())
-    fs = finra(tickers, prev)
-    if len(fs):
-        fs.to_parquet(out / "finra_short.parquet", index=False, compression="zstd")
+    # 暗池卖空量已搬到 scripts/build_darkpool.py（暗池数据中心工作流），这里不再写 finra_short.parquet
+    if prev is not None and os.environ.get("BUILD_FINRA_HERE") == "1":
+        fs = finra(sorted(f["ticker"].unique()), prev)
+        if len(fs):
+            fs.to_parquet(out / "finra_short.parquet", index=False, compression="zstd")
     return 0
 
 
