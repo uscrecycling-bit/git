@@ -1,7 +1,7 @@
 """SQRC Stock Dashboard：按 W3Data 个股仪表盘的样式画（用户 2026-12-06：“根据里面的，创造与他一样的图型”）。
 
 同样 6 张、同样顺序、同样画法，竖着排成一张长图，手机上从上往下看：
-1. Fear Greed Index：上图收盘价折线；下图按巴菲特“别人恐惧我贪婪”出柱——个股恐贪分处于一年内最低 10%（别人恐惧）→ 红色 Greed Score 向上；最高 10%（别人贪婪）→ 绿色 Fear Score 向下
+1. Fear Greed Index（SQRC-FG V1.1）：上图收盘价；中图 0–100 总分 + CNN 五档底色 + 五类分；下图巴菲特出柱——≤25 极度恐惧 → 红色 Greed 向上，≥75 极度贪婪 → 绿色 Fear 向下
 2. Darkpool Short Volume：FINRA 场外卖空量，柱子从 365 日均值画起，高于均值绿、低于红
 3. Short Term Trend：L（看多，绿）/ S（看空，红）分数柱（自算近似：DI 差 × ADX；W3Data MegaTrend 公式未公开）
 4. Option Call Volume：看涨成交量，从 365 日均值画起，高于绿、低于红
@@ -47,32 +47,68 @@ def _avg365(s: pd.Series) -> float:
     return float(s[s.index > s.index[-1] - pd.Timedelta(days=365)].mean())
 
 
-def buffett_fg(d: pd.DataFrame, t: str) -> pd.Series:
-    """个股恐惧贪婪（0–100，越高越贪婪），按网上公开的 CNN Fear & Greed 七项理论逐项换成个股版本：
-    动量（收盘 vs 125 日线）、强度（52 周高低位置）、广度（20 日上涨日成交占比）、Put/Call（5 日均，反向）、
-    波动（IV vs 50 日均，反向）、避险（个股 20 日收益 − TLT）、风险偏好（个股 20 日收益 − SPY）。
-    每项按过去 2 年的均值和标准差标准化（CNN：偏离平常的程度），再等权平均。只用 t 日及以前的数据。"""
+CLASSES = {"价格": ["动量", "强度", "RSI"], "成交": ["广度"], "期权": ["PutCall", "恐慌溢价"],
+           "空头": ["卖空压力"], "相对": ["避险", "风险偏好"]}  # SQRC-FG V1.1：五大类各 20%（shared/设计/个股恐惧贪婪-SQRC-FG-V1.0.md）
+
+
+def fg_detail(d: pd.DataFrame, t: str) -> pd.DataFrame:
+    """SQRC-FG V1.1：9 个分项 → 每项 0–100 分（2 年均值 / 标准差标准化，截 ±2.5）→ 类内平均 → 五类等权 = 总分。
+    返回各分项分、五类分、“总分”、“项数”。少于 5 项当天不出分（不补造）。只用 t 日及以前的数据。"""
     k = lambda x: pd.read_csv(ROOT / "data/kline" / f"{x}.csv", index_col=0, parse_dates=True)["Close"]  # noqa: E731
     c, v = d["Close"], d["Volume"]
     comp = {"动量": c / c.rolling(125).mean() - 1}
     hi, lo = c.rolling(252).max(), c.rolling(252).min()
     comp["强度"] = (c - lo) / (hi - lo).replace(0, np.nan)
-    comp["广度"] = v.where(c.diff() > 0, 0).rolling(20).sum() / v.rolling(20).sum()
+    dc = c.diff()
+    up, dn = dc.clip(lower=0).ewm(alpha=1 / 14).mean(), (-dc.clip(upper=0)).ewm(alpha=1 / 14).mean()
+    comp["RSI"] = 100 - 100 / (1 + up / dn.replace(0, np.nan))
+    comp["广度"] = v.where(dc > 0, 0).rolling(20).sum() / v.rolling(20).sum()
     for name in ("options_full", "options_hist"):
         op = ROOT / "data" / name / f"{t}.csv"
         if op.is_file():
             o = pd.read_csv(op, index_col=0, parse_dates=True).reindex(c.index)
             comp["PutCall"] = -o["PC成交"].rolling(5, min_periods=3).mean()
-            comp["波动"] = -(o["ATM_IV"] / o["ATM_IV"].rolling(50, min_periods=20).mean())
+            comp["恐慌溢价"] = -(o["ATM_IV"] / o["ATM_IV"].rolling(50, min_periods=20).mean())
             break
+    fp = ROOT / "data" / "finra_short" / f"{t}.csv"
+    if fp.is_file():
+        f = pd.read_csv(fp, parse_dates=["date"]).set_index("date")
+        comp["卖空压力"] = -(f["short"] / f["total"]).reindex(c.index).rolling(5, min_periods=3).mean()
     for x, name in (("TLT", "避险"), ("SPY", "风险偏好")):
         try:
             comp[name] = c.pct_change(20) - k(x).reindex(c.index).pct_change(20)
         except FileNotFoundError:
             pass
     z = pd.DataFrame(comp)
-    m, sd = z.rolling(504, min_periods=200).mean(), z.rolling(504, min_periods=200).std()
-    return ((((z - m) / sd).clip(-2.5, 2.5) / 5 + .5).mean(axis=1) * 100)
+    m, sd = z.rolling(504, min_periods=120).mean(), z.rolling(504, min_periods=120).std()
+    sc = (((z - m) / sd).clip(-2.5, 2.5) / 5 + .5) * 100
+    out = sc.copy()
+    for cls, cols in CLASSES.items():
+        cc = [x for x in cols if x in sc]
+        if cc:
+            out[cls] = sc[cc].mean(axis=1)
+    cls = [x for x in CLASSES if x in out]
+    out["项数"] = sc.notna().sum(axis=1)
+    out["总分"] = out[cls].mean(axis=1).where(out["项数"] >= 5)
+    return out
+
+
+def buffett_fg(d: pd.DataFrame, t: str) -> pd.Series:
+    """个股恐惧贪婪总分（0–100，越高越贪婪）= fg_detail 的“总分”。"""
+    return fg_detail(d, t)["总分"]
+
+
+def fg_signal(score: pd.Series) -> str:
+    """巴菲特出信号：≥75 极度贪婪 → 该恐惧；≤25 且比 3 天前回升 ≥5 → 该贪婪（恐慌回升确认，不接飞刀）。"""
+    s = score.dropna()
+    if s.empty:
+        return ""
+    x = s.iloc[-1]
+    if x >= 75:
+        return "该恐惧（极度贪婪）"
+    if x <= 25:
+        return "该贪婪（极度恐惧，已回升）" if len(s) > 3 and x - s.iloc[-4] >= 5 else "极度恐惧，等回升"
+    return ""
 
 
 def _lvl(x: float) -> str:
@@ -139,27 +175,42 @@ def draw(t: str) -> list[Path]:
     plt = _plt()
     out = []
     # 1 Fear Greed：价格 + 极端柱
-    fig, (a1, a2) = plt.subplots(2, 1, figsize=(8, 6), gridspec_kw={"height_ratios": [1.3, 1], "hspace": .45})
+    fig, (a1, a3, a2) = plt.subplots(3, 1, figsize=(8, 9), gridspec_kw={"height_ratios": [1.3, 1.1, 1], "hspace": .55})
     px = d["Close"].tail(N)
-    a1.plot(np.arange(len(px)), px.values, color="black", lw=1.2)
+    x = np.arange(len(px))
+    a1.plot(x, px.values, color="black", lw=1.2)
     a1.set_xlim(-.6, len(px) - .4)
-    fgs = buffett_fg(d, t).reindex(px.index)
+    det = fg_detail(d, t).reindex(px.index)
+    fgs = det["总分"]
     _frame(a1, f"{t} Fear Greed Index", px.index[-1], f"{px.iloc[-1]:.2f}", GREEN if px.iloc[-1] >= px.iloc[-2] else RED, None)
-    # 巴菲特口径（用户 2026-12-06：“根据巴菲特的方法”；对照 W3Data TSLA 图反推）：
-    #   别人恐惧 → 该贪婪 → Greed Score（红柱向上）；别人贪婪 → 该恐惧 → Fear Score（绿柱向下）。
-    #   “别人恐惧 / 贪婪”用个股恐惧贪婪分在过去一年里的分位：≤10% 为恐惧、≥90% 为贪婪；柱高 = 偏离程度 × 2000（刻度 ±200，同 W3Data）。
-    # 用户 2026-12-06：“极度贪婪就是一个信号”——按 CNN 分档：≥75 极度贪婪 → 绿色 Fear 柱（该恐惧）；≤25 极度恐惧 → 红色 Greed 柱（该贪婪）
+    # 中图（用户 2026-12-06：“分数做得更细，看得清楚”）：0–100 总分折线 + CNN 五档底色 + 右侧五类分
+    for y0, y1, col in ((0, 25, "#f6c9c7"), (25, 45, "#fbe3d6"), (45, 55, "#eeeeee"), (55, 75, "#dcebd5"), (75, 100, "#bfdcb3")):
+        a3.axhspan(y0, y1, color=col, lw=0)
+    a3.plot(x, fgs.values, color="#333", lw=1.4)
+    if fgs.notna().any():
+        a3.scatter([x[-1]], [fgs.iloc[-1]], color="#333", s=18, zorder=3)
+    a3.set_ylim(0, 100); a3.set_xlim(-.6, len(px) - .4); a3.set_yticks([0, 25, 45, 55, 75, 100])
+    a3.set_xticks([]); a3.tick_params(axis="y", labelsize=8, colors="#666")
+    last = fgs.dropna()
+    if len(last):
+        s0 = last.iloc[-1]
+        ch = s0 - last.iloc[-6] if len(last) > 5 else np.nan
+        a3.text(0, 1.04, f"Score {s0:.1f}  {_lvl(s0)}   5d {ch:+.1f}", transform=a3.transAxes, fontsize=10, fontweight="bold",
+                color=RED if s0 <= 45 else GREEN if s0 >= 55 else "#444")
+        row = det.iloc[-1]
+        parts = [f"{e} {row[c]:.0f}" for c, e in (("价格", "Price"), ("成交", "Volume"), ("期权", "Options"), ("空头", "Short"), ("相对", "Relative")) if c in det and pd.notna(row[c])]
+        a3.text(1, 1.04, " · ".join(parts), transform=a3.transAxes, fontsize=7.5, ha="right", color="#555")
+    for sp in a3.spines.values():
+        sp.set_color("#d0d0d0")
     g = ((50 - fgs) * 4).where(fgs <= 25, 0).fillna(0)
     f = (-(fgs - 50) * 4).where(fgs >= 75, 0).fillna(0)
-    x = np.arange(len(px))
     a2.bar(x, g.values, color=RED, width=.6)
     a2.bar(x, f.values, color=GREEN, width=.6)
     a2.axhline(0, color=GREY, lw=.6)
     a2.set_ylim(-210, 210)
     a2.set_xlim(-.6, len(px) - .4)
-    last = fgs.dropna()
     a2.text(0, 1.04, f"{px.index[-1]:%y-%m-%d}", transform=a2.transAxes, fontsize=9, fontweight="bold")
-    a2.text(.3, 1.04, f"Greed {g.iloc[-1]:.0f}   Fear {f.iloc[-1]:.0f}   (score {last.iloc[-1]:.0f} {_lvl(last.iloc[-1])})" if len(last) else "", transform=a2.transAxes, fontsize=9)
+    a2.text(.3, 1.04, f"Greed {g.iloc[-1]:.0f}   Fear {f.iloc[-1]:.0f}", transform=a2.transAxes, fontsize=9)
     a2.grid(axis="y", color="#e6e6e6", lw=.8); a2.set_xticks([]); a2.tick_params(axis="y", labelsize=8, colors="#666")
     for sp in a2.spines.values():
         sp.set_color("#d0d0d0")

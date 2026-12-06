@@ -85,6 +85,40 @@ def stock_dashboards() -> list[str]:
     return L
 
 
+def fg_signals() -> list[str]:
+    """个股恐惧贪婪 SQRC-FG 的信号（用户 2026-12-06：“幸运模型更多是给你一些信号”）。图在 Stock Dashboard 第 1 页；
+    这里只给信号：关注股的总分、分档、5 日变化、巴菲特信号；有信号的写入 data/signals/SQRC-FG.csv（观察，0 票）。"""
+    import stock_dashboard as sd  # noqa: PLC0415
+
+    f = ROOT / "focus.txt"
+    tick = [x.split("#")[0].strip().upper() for x in f.read_text(encoding="utf-8").splitlines() if x.split("#")[0].strip()] if f.is_file() else []
+    L = ["| 股票 | 分数 | 分档 | 5 日变化 | 巴菲特信号 |", "|---|---:|---|---:|---|"]
+    rows = []
+    for t in dict.fromkeys(tick):
+        kp = ROOT / "data/kline" / f"{t}.csv"
+        if not kp.is_file():
+            continue
+        try:
+            s = sd.buffett_fg(pd.read_csv(kp, index_col=0, parse_dates=True), t).dropna()
+        except Exception:  # noqa: BLE001
+            continue
+        if s.empty:
+            continue
+        x, ch, sig = s.iloc[-1], (s.iloc[-1] - s.iloc[-6]) if len(s) > 5 else float("nan"), sd.fg_signal(s)
+        L.append(f"| {t} | {x:.1f} | {sd._lvl(x)} | {ch:+.1f} | {sig or '—'} |")
+        if sig.startswith("该"):
+            rows.append({"日期": f"{s.index[-1]:%Y-%m-%d}", "代码": t, "方向": "多" if sig.startswith("该贪婪") else "空",
+                         "强度": round(abs(x - 50) * 2), "止损": "", "模型": "SQRC-FG", "状态": "观察"})
+    if rows:
+        out = ROOT / "data" / "signals" / "SQRC-FG.csv"
+        new = pd.DataFrame(rows)
+        if out.is_file():
+            old = pd.read_csv(out, dtype=str)
+            new = pd.concat([old, new.astype(str)]).drop_duplicates(["日期", "代码"], keep="last")
+        new.to_csv(out, index=False)
+    return L + ["", "≤25 极度恐惧且 3 天回升 ≥5 → 该贪婪；≥75 极度贪婪 → 该恐惧。详细图见 Stock Dashboard 第 1 页。💭 观察，未验证。", ""]
+
+
 def main() -> int:
     r = market_fg_chart()
     add = ["", "## 大盘恐惧贪婪（MegaFG 式，已作为第 10 个仪表盘进模型，反向计分）", ""]
@@ -95,6 +129,7 @@ def main() -> int:
                 + "。巴菲特：别人恐惧我贪婪，所以在模型里越恐惧越看多。", ""]
     else:
         add += ["暂无数据。", ""]
+    add += ["## 个股恐惧贪婪信号（SQRC-FG）", ""] + fg_signals()
     add += ["## 个股仪表盘（Stock Dashboard · 关注股）", "",
             "六格：恐惧贪婪 + 股价、场外 / 暗池卖空量、短期趋势、看涨期权成交、Put/Call、隐含波动率（后五格和 365 日均值比）。💭 观察。", ""]
     add += stock_dashboards()
