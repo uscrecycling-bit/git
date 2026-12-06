@@ -268,7 +268,7 @@ Codex 恢复用量后按这个顺序做（均按统一检验标准，PR 提交�
 2. **任务 34 暗池信号回测**（数据：Release `finra_short.parquet` 2010 起、`darkpool_position.parquet`、`data/flow`）：
    - 暗池仓位（净卖空 20 日累计）分位极值、W3方向（卖空 ≥250 日均）、净卖空方向、拆单吸筹 / 派发（`scripts/split_flow_signals.py`）后 5 / 20 / 60 日超额；
    - 全市场时点标普成分，统一回测标准，2016 起只用 Alpaca 价格；发现 / 验证按退出日隔离，NW-t，p<0.01；
-   - 产出 `examples/60_darkpool_signals.py` + 测试 + `backtests/暗池信号.md`；新信号 0 票。
+   - 产出 `examples/61_darkpool_signals.py` + 测试 + `backtests/暗池信号.md`；新信号 0 票。
 3. **任务 35 SQRC-FG 全市场回测**（`shared/设计/个股恐惧贪婪-SQRC-FG-V1.0.md` 第六节）：极度恐惧（≤25 且 3 天回升 ≥5）/ 极度贪婪（≥75）后 5 / 20 / 60 日超额，按股性（Hurst / RS）分组；分项消融。
 4. **任务 31 先做“底部判断”部分**（用户：好股票要在底部建仓）：共振榜底部判断 ✅ / 🟡 的事件回测，并和 PR #76 的“大师 + 底部”结果对照。
 5. **任务 25 巴菲特质量**：PR #76 合并后直接用新字段（股东权益、有息负债、经营现金流、F 分数）。
