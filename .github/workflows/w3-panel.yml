@@ -40,10 +40,14 @@ jobs:
           python scripts/sbi_charts.py || echo "幸运模型详细图出错"
           python scripts/sbi_dashboard.py || echo "幸运模型仪表盘出错"
           python scripts/stock_dashboard.py || echo "Stock Dashboard 出错"
+      - name: 暗池大单价位 + DIX 核对（免费数据）
+        run: |
+          python scripts/darkpool_levels.py || echo "暗池价位出错"
+          python scripts/dix_check.py || echo "DIX 核对出错"
       - name: 提交
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898341+github-actions[bot]@users.noreply.github.com"
-          git add reports/w3panel reports/dashboard data/finra_short shared/热门榜.md shared/幸运模型.md reports/sbi data/sbi data/signals/幸运模型.csv
+          git add reports/w3panel reports/dashboard data/finra_short shared/热门榜.md shared/幸运模型.md reports/sbi data/sbi data/signals/幸运模型.csv data/darkpool/levels.csv shared/暗池价位.md data/dix/核对.json
           git commit -m "W3 风格个股面板 $(date -u +%Y-%m-%d)" || exit 0
           for i in 1 2 3 4 5; do git pull --rebase -X theirs && git push && break; git rebase --abort 2>/dev/null; sleep $((i*5)); done
