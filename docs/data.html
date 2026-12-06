@@ -47,21 +47,21 @@ const bust = "?d=" + new Date().toISOString().slice(0,10);
 const img = p => `<img loading="lazy" alt="" src="${RAW}${encodeURI(p)}${bust}">`;
 const link = (p, t) => `<a href="${BLOB}${encodeURI(p)}">${t}</a>`;
 const items = [
-  {t:"个股仪表盘", s:"恐惧贪婪、暗池卖空、短期趋势、看涨成交、Put/Call、IV", tabs:true},
-  {t:"今日热门股", s:"社交热度前列 + 暗池 + 恐惧贪婪 + IV", html:()=>link("reports/popular/最新.md","打开热度榜")},
-  {t:"热门 ETF", s:"当日涨跌 + 暗池资金流", html:()=>link("shared/热门榜.md","打开热门榜（ETF 部分）")},
-  {t:"今日涨幅榜", s:"股价 ≥5、成交额 ≥2000 万美元", html:()=>link("shared/热门榜.md","打开热门榜（涨幅部分）") + " · " + link("shared/今日清单.md","今日清单")},
-  {t:"大盘恐惧贪婪", s:"SPY 一年 K 线 + 贪婪分 / 恐惧分", html:()=>img("reports/sbi/大盘恐惧贪婪.png") + `<div class="links">${link("shared/幸运模型.md","幸运模型全文")}</div>`},
-  {t:"模型成绩单", s:"（替代 W3Data 的分享排行）各模型信号对错统计", html:()=>link("shared/模型成绩单.md","打开成绩单") + " · " + link("shared/模拟盘.md","模拟盘")},
-  {t:"十倍股", s:"过去 6 年里 2 年内涨 10 倍以上", html:()=>link("shared/热门榜.md","打开热门榜（十倍股部分）")},
-  {t:"个股恐惧贪婪", s:"关注股的恐惧贪婪曲线", tabs2:true},
-  {t:"趋势 · 共振榜", s:"技术 8 指标 + 资金 + 情绪，875 只", html:()=>link("shared/共振榜.md","打开共振榜") + " · " + link("shared/今日清单.md","今日清单")},
-  {t:"麦克莱伦广度", s:"振荡器 + 累积指数", html:()=>img("reports/sbi/详细/10a_McClellan振荡器.png") + img("reports/sbi/详细/10b_McClellan累积.png")},
-  {t:"看涨期权成交量", s:"SPY，和 365 日均值比", html:()=>img("reports/sbi/详细/11_SPY看涨期权量.png")},
-  {t:"Put / Call 比", s:"SPY，和 365 日均值比", html:()=>img("reports/sbi/详细/12_SPY_PutCall.png") + img("reports/sbi/详细/12b_SPY期权IV.png")},
-  {t:"暗池卖空量", s:"SPY，FINRA 场外卖空", html:()=>img("reports/sbi/详细/13_SPY暗池卖空.png")},
-  {t:"DIX 暗池指数", s:"暗池买入比例", html:()=>img("reports/sbi/详细/14_DIX暗池指数.png")},
-  {t:"10 年美债", s:"收益率趋势（还有美元、净流动性等）", html:()=>img("reports/sbi/详细/15_10年美债.png") + img("reports/sbi/详细/16_美元指数.png") + img("reports/sbi/详细/21_净流动性.png")},
+  {t:"Stock Dashboard", s:"恐惧贪婪、暗池卖空、短期趋势、看涨成交、Put/Call、IV", tabs:true},
+  {t:"Most Popular Stocks Today", s:"社交热度前列 + 暗池 + 恐惧贪婪 + IV", html:()=>link("reports/popular/最新.md","打开热度榜")},
+  {t:"Top ETFs Today", s:"当日涨跌 + 暗池资金流", html:()=>link("shared/热门榜.md","打开热门榜（ETF 部分）")},
+  {t:"Top Gainer Stocks Today", s:"股价 ≥5、成交额 ≥2000 万美元", html:()=>link("shared/热门榜.md","打开热门榜（涨幅部分）") + " · " + link("shared/今日清单.md","今日清单")},
+  {t:"Fear Greed Investing", s:"SPY 一年 K 线 + 贪婪分 / 恐惧分", html:()=>img("reports/sbi/大盘恐惧贪婪.png") + `<div class="links">${link("shared/幸运模型.md","幸运模型全文")}</div>`},
+  {t:"Model Scorecard", s:"（替代 W3Data 的分享排行）各模型信号对错统计", html:()=>link("shared/模型成绩单.md","打开成绩单") + " · " + link("shared/模拟盘.md","模拟盘")},
+  {t:"Tenbagger Stocks", s:"过去 6 年里 2 年内涨 10 倍以上", html:()=>link("shared/热门榜.md","打开热门榜（十倍股部分）")},
+  {t:"Stock Fear Greed", s:"关注股的恐惧贪婪曲线", tabs2:true},
+  {t:"Trend · Resonance Board", s:"技术 8 指标 + 资金 + 情绪，875 只", html:()=>link("shared/共振榜.md","打开共振榜") + " · " + link("shared/今日清单.md","今日清单")},
+  {t:"Market Breadth McClellan Oscillator", s:"振荡器 + 累积指数", html:()=>img("reports/sbi/详细/10a_McClellan振荡器.png") + img("reports/sbi/详细/10b_McClellan累积.png")},
+  {t:"Option Call Volume", s:"SPY，和 365 日均值比", html:()=>img("reports/sbi/详细/11_SPY看涨期权量.png")},
+  {t:"Put Call Ratio", s:"SPY，和 365 日均值比", html:()=>img("reports/sbi/详细/12_SPY_PutCall.png") + img("reports/sbi/详细/12b_SPY期权IV.png")},
+  {t:"Darkpool Short Volume", s:"SPY，FINRA 场外卖空", html:()=>img("reports/sbi/详细/13_SPY暗池卖空.png")},
+  {t:"Dark Pool Index DIX", s:"暗池买入比例", html:()=>img("reports/sbi/详细/14_DIX暗池指数.png")},
+  {t:"10 Year Treasury Yield Trend", s:"收益率趋势（还有美元、净流动性等）", html:()=>img("reports/sbi/详细/15_10年美债.png") + img("reports/sbi/详细/16_美元指数.png") + img("reports/sbi/详细/21_净流动性.png")},
 ];
 const L = document.getElementById("list");
 L.innerHTML = items.map((x,i)=>`<details data-i="${i}"><summary><span class="n">${i+1}</span><span class="t">${x.t}<span class="s">${x.s}</span></span></summary><div class="body"></div></details>`).join("");
