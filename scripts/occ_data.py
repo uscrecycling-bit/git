@@ -36,6 +36,14 @@ def _get(path: str, params: dict) -> requests.Response | None:
 def probe() -> int:
     d = (pd.Timestamp.today() - pd.tseries.offsets.BDay(2)).strftime("%Y%m%d")
     old = "20120604"
+    for path, params in (("onn-volume-download", {"productKind": "options", "reportType": "D", "reportDate": d, "reportFormat": "percent", "issues": "all", "reportView": "raw"}),
+                         ("series-search", {"symbolType": "U", "symbol": "AAPL"})):
+        r = _get(path, params)
+        if r is not None:
+            ls = r.text.splitlines()
+            print(f"[OCC 样例] {path}：{len(ls)} 行")
+            for l in ls[:14] + ["…"] + ls[len(ls) // 2:len(ls) // 2 + 4]:
+                print(f"[OCC 样例] | {l[:220]}")
     tries = [
         ("onn-volume-download", {"productKind": "options", "reportType": "D", "reportDate": d, "reportFormat": "contracts", "issues": "all", "reportView": "raw"}),
         ("onn-volume-download", {"productKind": "options", "reportType": "D", "reportDate": d, "reportFormat": "percent", "issues": "all", "reportView": "raw"}),
