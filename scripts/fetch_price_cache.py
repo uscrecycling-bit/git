@@ -7,6 +7,8 @@
     python scripts/fetch_price_cache.py            # 下载两份到 data_cache/
     python scripts/fetch_price_cache.py alpaca     # 只下 Alpaca 单源（2016 起）
     python scripts/fetch_price_cache.py spliced    # 只下 Alpaca+雅虎衔接（2005 起）
+    python scripts/fetch_price_cache.py features   # 全部股票派生特征（恐惧贪婪、短/中/长趋势、OBV、CMF…，近 3 年）
+    python scripts/fetch_price_cache.py finra      # 全部股票 FINRA 暗池卖空量（近约 400 个交易日）
 
 下载后按提示设置环境变量，例如：
     export PRICE_CACHE=data_cache/prices_alpaca.pkl PRICE_SOURCE=alpaca
@@ -29,6 +31,8 @@ REPO = os.getenv("PRICE_REPO", "uscrecycling-bit/git")
 TAG = "data-prices"
 FILES = {"alpaca": "prices_alpaca.pkl", "spliced": "prices_spliced.pkl"}
 SOURCE = {"alpaca": "alpaca", "spliced": "alpaca_spliced"}
+# 全部股票的派生数据（scripts/build_stock_data.py 生成；parquet，不压缩包装）
+PARQUET = {"features": "stock_features.parquet", "finra": "finra_short.parquet"}
 OUT_DIR = "data_cache"
 
 
@@ -60,6 +64,14 @@ def write_manifest(folder: str, manifest_path: str) -> None:
             "sessions": int(close.shape[0]),
             "sha256_unzipped": _sha256(path),
         }
+    for key, name in PARQUET.items():
+        path = os.path.join(folder, name)
+        if not os.path.exists(path):
+            continue
+        x = pd.read_parquet(path, columns=["date", "ticker"])
+        entries[key] = {"file": name, "first_session": str(pd.Timestamp(x["date"].min()).date()),
+                        "last_session": str(pd.Timestamp(x["date"].max()).date()), "tickers": int(x["ticker"].nunique()),
+                        "rows": int(len(x)), "sha256_unzipped": _sha256(path)}
     os.makedirs(os.path.dirname(manifest_path) or ".", exist_ok=True)
     with open(manifest_path, "w", encoding="utf-8") as f:
         json.dump({"release": f"https://github.com/{REPO}/releases/tag/{TAG}", "files": entries},
@@ -68,7 +80,20 @@ def write_manifest(folder: str, manifest_path: str) -> None:
     print(json.dumps(entries, ensure_ascii=False, indent=2))
 
 
+def download_parquet(key: str) -> str:
+    name = PARQUET[key]
+    url = f"https://github.com/{REPO}/releases/download/{TAG}/{name}"
+    os.makedirs(OUT_DIR, exist_ok=True)
+    out_path = os.path.join(OUT_DIR, name)
+    print(f"[下载] {url}")
+    with urllib.request.urlopen(url) as resp, open(out_path, "wb") as f:
+        shutil.copyfileobj(resp, f)
+    return out_path
+
+
 def download(key: str) -> str:
+    if key in PARQUET:
+        return download_parquet(key)
     name = FILES[key]
     url = f"https://github.com/{REPO}/releases/download/{TAG}/{name}.gz"
     os.makedirs(OUT_DIR, exist_ok=True)
@@ -98,10 +123,13 @@ def main(argv: list[str]) -> None:
         return
     keys = argv or list(FILES)
     for key in keys:
-        if key not in FILES:
-            raise SystemExit(f"未知选项 {key}，可选：{', '.join(FILES)}")
+        if key not in FILES and key not in PARQUET:
+            raise SystemExit(f"未知选项 {key}，可选：{', '.join(list(FILES) + list(PARQUET))}")
         path = download(key)
-        print(f"  export PRICE_CACHE={path} PRICE_SOURCE={SOURCE[key]}")
+        if key in FILES:
+            print(f"  export PRICE_CACHE={path} PRICE_SOURCE={SOURCE[key]}")
+        else:
+            print(f"  pd.read_parquet('{path}')")
 
 
 if __name__ == "__main__":

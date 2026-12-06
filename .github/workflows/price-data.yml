@@ -47,6 +47,13 @@ jobs:
           PRICE_SOURCE=alpaca_spliced python scripts/prefetch_prices.py out/prices_spliced.pkl 2005-01-01
           ls -la out
 
+      - name: 全部股票派生数据（特征 + FINRA 暗池卖空，增量）
+        run: |
+          curl -fsSL -o out/finra_prev.parquet "https://github.com/${{ github.repository }}/releases/download/data-prices/finra_short.parquet" || rm -f out/finra_prev.parquet
+          python scripts/build_stock_data.py out/prices_alpaca.pkl out out/finra_prev.parquet
+          rm -f out/finra_prev.parquet
+          ls -la out
+
       - name: 压缩并写清单
         run: |
           python scripts/fetch_price_cache.py --manifest out data/prices_manifest.json
@@ -60,7 +67,7 @@ jobs:
           gh release view data-prices >/dev/null 2>&1 || \
             gh release create data-prices --title "行情数据（自动更新）" \
               --notes "Actions 自动生成的日线面板，供离线训练。仅研究用途，不构成投资建议。下载：python scripts/fetch_price_cache.py"
-          gh release upload data-prices out/*.pkl.gz out/*.csv --clobber
+          gh release upload data-prices out/*.pkl.gz out/*.csv out/*.parquet --clobber
 
       - name: 提交清单
         run: |
