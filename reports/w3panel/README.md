@@ -7,3 +7,7 @@
 - [QQQ](QQQ.png)
 - [SPY](SPY.png)
 - [AMD](AMD.png)
+- [META](META.png)
+- [SOXX](SOXX.png)
+- [NVDA](NVDA.png)
+- [VST](VST.png)
