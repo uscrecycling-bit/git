@@ -951,10 +951,7 @@ def main():
     tryb = r[r["结论"].str.startswith("🟡")].sort_values(["四师", "技术"], ascending=False)
     sell = r[r["结论"].str.match("🔴|🟠")]
     nm = lambda d, n=8: "、".join(d["代码"].head(n)) or "没有"  # noqa: E731
-    FINAL_LINE = (f"**旧对照（已停用）**：✅ 买 "
-           + ("、".join(r[r["最终结论"] == "✅ 买"].sort_values("多信号分", ascending=False)["代码"].head(12)) or "没有")
-           + "；🟡 试探 " + ("、".join(r[r["最终结论"] == "🟡 试探 1/3"].sort_values("多信号分", ascending=False)["代码"].head(12)) or "没有")
-           + "；🟠🔴 减仓 / 离场 " + ("、".join(r[r["最终结论"].str.match("🟠|🔴")]["代码"].head(12)) or "没有") + "。")
+    # （旧三合一对照行已按用户 2026-12-05 决定删除；FINAL_LINE 死代码一并移除——Muse 审核 2026-12-05）
     box = ["## 📌 今日决定 · 西蒙斯量化模型（唯一模型；下面的研究信号权重 0，只供参考和 SEE 学习。💭 观察）", "",
            f"1. **大盘能不能做**（欧奈尔 + 德鲁肯米勒）：SPY {ms_spy['状态']}，派发日 {ms_spy['派发日']}，"
            f"{'有跟进日' if ms_spy['跟进日'] is not None else '没有跟进日'}；净流动性 {liq_trend or '数据未到'} → **{gate}**"
@@ -988,7 +985,7 @@ def main():
     if hp:
         hot = pd.read_csv(hp[-1], encoding="utf-8-sig").head(20)
         rr = r.set_index("代码")
-        box += ["", f"**🔥 热门榜 × 西蒙斯量化模型**（{hp[-1].stem}，社交提及前 20；暗池 = FINRA 场外卖空占比偏离，💭 未验证；结论来自五问）", "",
+        box += ["", f"**🔥 热门榜 × 西蒙斯量化模型**（{hp[-1].stem}，社交提及前 20；暗池 = FINRA 场外卖空占比偏离，💭 未验证；结论 = SQM 统一结论）", "",
                 "| # | 代码 | 收盘 | 涨跌 | 提及 | 暗池 | 恐惧贪婪 | 趋势分 | 结论 |", "|---:|---|---:|---:|---:|---|---:|---:|---|"]
         for _, h in hot.iterrows():
             t = str(h["代码"])
@@ -1043,7 +1040,7 @@ def main():
                "强度": 60 if x["最终结论"].startswith(("✅", "🔴")) else 50, "止损": float(x["止损价"]) if x["最终结论"].startswith(("✅", "🟡")) else None,
                "状态": "观察"} for _, x in r.iterrows() if not x["最终结论"].startswith("⏳") and not x["财报"]]
         if fc:
-            (lambda *a, **k: None)("三合一", fc, day)
+            pass  # 三合一成绩单已停记（用户 2026-12-05 定，历史文件保留）；不要改回 sg.write——Muse 审核 2026-12-05 注明
         un = [{"代码": x["代码"], "方向": "空" if x["统一结论"].startswith(("🟠", "🔴")) else "多",
                "强度": 60, "止损": float(x["止损价"]) if x["统一结论"].startswith("✅") else None, "状态": "观察"}
               for _, x in r.iterrows() if x["统一结论"].startswith(("✅", "🟠", "🔴")) and not x["财报"]]
@@ -1052,7 +1049,7 @@ def main():
         im = [{"代码": x["代码"], "方向": "多", "强度": 60 if x["结论"].startswith("✅") else 50, "止损": float(x["止损价"]), "状态": "观察"}
               for _, x in r.iterrows() if str(x["结论"]).startswith(("✅", "🟡")) and not x["财报"]]
         if im:
-            (lambda *a, **k: None)("整合模型", im, day)
+            pass  # 整合模型成绩单已停记（用户 2026-12-05 定，历史文件保留）；不要改回 sg.write——Muse 审核 2026-12-05 注明
         if "底部结论" in r.columns:
             bb = [{"代码": x["代码"], "方向": "多", "强度": 60 if x["底部结论"].startswith("✅") else 50,
                    "止损": round(float(x["底部止损"]), 2), "状态": "观察"}
@@ -1080,7 +1077,7 @@ def push(r, day, above):
     focus = [ln.strip() for ln in fx.read_text(encoding="utf-8").splitlines() if ln.strip() and not ln.startswith("#")] if fx.is_file() else []
     fl = [f"{x['代码']} {x['阶段']} 技术{int(x['技术']):+d} 资金{'—' if pd.isna(x['资金']) else format(x['资金'], '+.1%')} {x['情绪档']}"
           for _, x in r[r["代码"].isin(focus)].iterrows()]
-    msg = [f"🎯 **共振榜 · {day}**（技术 7 指标 + 资金 + 情绪；大盘 {'200 日线上方' if above else '200 日线下方，仓位减半'}）",
+    msg = [f"🎯 **共振榜 · {day}**（技术 8 指标 + 资金 + 情绪；大盘 {'200 日线上方' if above else '200 日线下方，仓位减半'}）",
            "**⭐ 重点**：" + ("；".join(fl) or "—"),
            "**💪 强势股**：" + ("、".join(st["代码"]) or "无"),
            "**🔥 恐慌吸筹**：" + ("、".join(r[r["书本"].str.contains("恐慌吸筹", na=False)]["代码"]) or "无"),
