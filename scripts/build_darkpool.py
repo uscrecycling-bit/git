@@ -142,7 +142,7 @@ def daily(old: pd.DataFrame, want: set[str]) -> pd.DataFrame:
 
 # ---------------- 每周 ATS（真正的暗池） ----------------
 ATS_COLS = {"issueSymbolIdentifier": "ticker", "totalWeeklyShareQuantity": "ats_shares",
-            "totalWeeklyTradeCount": "ats_trades", "weekStartDate": "week", "tierIdentifier": "tier",
+            "totalWeeklyTradeCount": "ats_trades", "totalNotionalSum": "ats_notional", "weekStartDate": "week", "tierIdentifier": "tier",
             "initialPublishedDate": "available", "lastUpdateDate": "updated"}
 
 
@@ -165,8 +165,9 @@ def ats_week(week: pd.Timestamp, code: str = "ATS_W_SMBL") -> pd.DataFrame | Non
             try:
                 part = pd.read_csv(io.BytesIO(raw)).to_dict("records")
             except Exception:  # noqa: BLE001
-                _diag(f"parse_{code}", f"{code} {week.date()} 解析失败，开头：{raw[:200]!r}")
-                return None
+                if raw.strip():
+                    _diag(f"parse_{code}", f"{code} {week.date()} 解析失败，开头：{raw[:200]!r}")
+                return None           # 空响应 = 这周 FINRA 还没公布（延后 2–4 周），正常
         if isinstance(part, dict):
             _diag(f"dict_{code}", f"{code} {week.date()} 返回对象：{str(part)[:200]}")
             part = part.get("data") or part.get("rows") or []
@@ -202,6 +203,8 @@ def ats(old: pd.DataFrame, want: set[str]) -> pd.DataFrame:
 
 def _ats_kind(old: pd.DataFrame, want: set[str], code: str, kind: str) -> pd.DataFrame:
     have = set(pd.to_datetime(old["week"]).unique()) if len(old) else set()
+    if len(old) and ("ats_notional" not in old or old["ats_notional"].isna().all()):
+        have = set()          # 旧数据没有成交金额：整段重取一次
     mon = pd.Timestamp.today().normalize() - pd.Timedelta(days=pd.Timestamp.today().weekday())
     weeks = [w for w in pd.date_range(end=mon, periods=52 * 12, freq="W-MON")[::-1] if w not in have or w > mon - pd.Timedelta(days=42)]
     new, empty_run, first = [], 0, True
@@ -221,7 +224,7 @@ def _ats_kind(old: pd.DataFrame, want: set[str], code: str, kind: str) -> pd.Dat
             continue
         empty_run = 0
         df = df.rename(columns=ATS_COLS)
-        keep = [c for c in ("week", "ticker", "ats_shares", "ats_trades", "tier", "available", "updated") if c in df.columns]
+        keep = [c for c in ("week", "ticker", "ats_shares", "ats_trades", "ats_notional", "tier", "available", "updated") if c in df.columns]
         df = df[keep]
         if want:
             df = df[df["ticker"].isin(want)]
@@ -237,11 +240,11 @@ def _ats_kind(old: pd.DataFrame, want: set[str], code: str, kind: str) -> pd.Dat
         # 没有发布日期字段时保守估计：周一起 + 一级 14 天 / 其他 28 天
         lag = x.get("tier", pd.Series("", index=x.index)).astype(str).str.contains("T1").map({True: 14, False: 28})
         x["available"] = x["week"] + pd.to_timedelta(lag + 4, unit="D")
-    for c in ("ats_shares", "ats_trades"):
+    for c in ("ats_shares", "ats_trades", "ats_notional"):
         if c in x:
             x[c] = pd.to_numeric(x[c], errors="coerce").astype("float32")
     # 同一周同一只若有多档（tier）记录，相加
-    agg = {c: "sum" for c in ("ats_shares", "ats_trades") if c in x}
+    agg = {c: "sum" for c in ("ats_shares", "ats_trades", "ats_notional") if c in x}
     agg.update({c: "first" for c in ("tier", "available", "updated") if c in x})
     x = x.groupby(["week", "ticker"], as_index=False).agg(agg)
     return x.assign(kind=kind)
