@@ -1,0 +1,30 @@
+# 论文自动学习：每周六从 arXiv 量化金融板块抓新论文（只用 CC0 元数据），挑出相关的 → shared/论文周报.md。
+# 之后周六下午的 Claude 定时任务会读周报，把值得检验的排进待检验清单。不改模型、不下载全文。
+name: 论文自动学习
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "43 14 * * 6"   # 周六美东上午（冬令时 9:43），在 SEE 周报之前
+
+permissions:
+  contents: write
+
+jobs:
+  scout:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: 抓 arXiv 新论文并打分
+        run: python scripts/paper_scout.py 8
+      - name: 提交周报
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898341+github-actions[bot]@users.noreply.github.com"
+          git add shared/论文周报.md data/knowledge/papers.csv
+          git commit -m "论文周报 $(date -u +%Y-%m-%d)" || exit 0
+          for i in 1 2 3 4 5; do git pull --rebase -X theirs && git push && break; git rebase --abort 2>/dev/null; sleep $((i*5)); done
