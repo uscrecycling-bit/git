@@ -38,7 +38,7 @@ TOPICS = {
     "机器学习选股": (2, ["machine learning", "gradient boosting", "neural network", "return prediction", "stock selection"]),
     "期权信号": (1, ["option-implied", "put-call", "implied volatility", "skew"]),
 }
-SKIP = ["cryptocurrenc", "bitcoin", "decentralized finance", "defi ", "blockchain"]
+SKIP = ["cryptocurrenc", "bitcoin", "decentralized finance", "defi", "blockchain", "digital asset", "crypto", "stablecoin", "ethereum"]
 
 
 def fetch(days: int) -> list[dict]:
@@ -82,12 +82,12 @@ def parse(xml: bytes) -> list[dict]:
 
 def score(p: dict) -> dict:
     text = (p["标题"] + " " + p["_摘要"]).lower()
-    if any(s in text for s in SKIP):
+    if any(re.search(rf"\b{re.escape(k)}", text) for k in SKIP):
         p.update(主题="", 相关分=0)
         return p
     hits, s = [], 0
     for name, (w, kws) in TOPICS.items():
-        n = sum(1 for k in kws if k in text)
+        n = sum(1 for k in kws if re.search(rf"\b{re.escape(k)}\b", text))  # 整词匹配（避免 evaluation 命中 valuation）
         if n:
             hits.append(name)
             s += w * min(n, 2)
@@ -138,7 +138,7 @@ def main(argv: list[str]) -> int:
     seen = load_seen()
     fresh = [p for p in papers if p["arxiv_id"] not in seen]
     save(fresh)
-    picks = sorted([p for p in fresh if p["相关分"] >= 4], key=lambda p: -p["相关分"])[:12]
+    picks = sorted([p for p in papers if p["相关分"] >= 4], key=lambda p: -p["相关分"])[:12]
     MD.write_text(render(picks, len(papers), datetime.now(timezone.utc).strftime("%Y-%m-%d")), encoding="utf-8")
     print(f"论文：本周 {len(papers)} 篇，新增 {len(fresh)}，入选 {len(picks)} → {MD.relative_to(ROOT)}")
     return 0
