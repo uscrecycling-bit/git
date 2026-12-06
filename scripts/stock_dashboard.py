@@ -79,7 +79,7 @@ def _bars_from_avg(ax, s: pd.Series, title: str, t: str, up=GREEN, down=RED):
     _frame(ax, f"{t} {title}", v.index[-1], _fmt(v.iloc[-1]), up if v.iloc[-1] >= avg else down, avg)
 
 
-ITEMS = ["1_FearGreed", "2_DarkpoolShort", "3_ShortTermTrend", "4_CallVolume", "5_PutCallRatio", "6_OptionIV"]
+ITEMS = ["1_FearGreed", "2_DarkpoolShort", "3_ShortTermTrend", "4_CallVolume", "5_PutVolume", "6_PutCallRatio", "7_OptionIV"]  # 看涨、看跌分开（用户 2026-12-06）
 
 
 def _save(fig, t: str, name: str) -> Path:
@@ -154,8 +154,11 @@ def draw(t: str) -> list[Path]:
     _bars_from_avg(ax, o.get("看涨成交", pd.Series(dtype=float)).astype(float), "Option Call Volume", t)
     out.append(_save(fig, t, ITEMS[3]))
     fig, ax = plt.subplots(figsize=(8, 4.5))
-    _bars_from_avg(ax, o.get("PC成交", pd.Series(dtype=float)).astype(float), "Option Put Call Ratio", t)
+    _bars_from_avg(ax, o.get("看跌成交", pd.Series(dtype=float)).astype(float), "Option Put Volume", t)
     out.append(_save(fig, t, ITEMS[4]))
+    fig, ax = plt.subplots(figsize=(8, 4.5))
+    _bars_from_avg(ax, o.get("PC成交", pd.Series(dtype=float)).astype(float), "Option Put Call Ratio", t)
+    out.append(_save(fig, t, ITEMS[5]))
     fig, a6 = plt.subplots(figsize=(8, 4.5))
     iv = (o["ATM_IV"] * 100).dropna() if "ATM_IV" in o else pd.Series(dtype=float)
     if iv.empty:
@@ -170,7 +173,7 @@ def draw(t: str) -> list[Path]:
         lo, hi = v.min(), v.max()
         a6.set_ylim(lo - (hi - lo) * .05, hi + (hi - lo) * .25)
         _frame(a6, f"{t} Option IV", v.index[-1], f"{v.iloc[-1]:.2f}", RED if v.iloc[-1] >= avg else BLUE, avg)
-    out.append(_save(fig, t, ITEMS[5]))
+    out.append(_save(fig, t, ITEMS[6]))
     return out
 
 
