@@ -106,7 +106,7 @@ def test_rejects_failed_or_unsafe_upgrade_gates(mutation, expected):
 
 def test_rejects_weight_change_over_policy_limit():
     candidate = competition()
-    candidate["champion_weights"] = {"价值因子": .5, "新因子": .5}
+    candidate["champion_weights"] = {"价值因子": .4, "新因子": .6}
     candidate["challenger_weights"] = {"价值因子": 1.0}
     result = evaluate_competition(policy(validated_factors=["价值因子", "新因子"]),
                                   research({"价值因子": 1}), candidate)
