@@ -47,7 +47,8 @@ jobs:
         run: |
           # 定时运行也补完整历史（一年 / 第二层 120 天），新日期优先；预算约 5.3 小时，用完下一轮接着补
           export FLOW_BUDGET_MIN=320
-          export FLOW_AUTO_ADD=30   # 每轮按成交额自动多补 30 只（用户 2026-12-06：把数据库填满）
+          export FLOW_AUTO_ADD=60   # 每轮按成交额自动多补 60 只（用户 2026-12-06：“我需要每日的数据”）
+          export FLOW_NEW_DAYS=60   # 自动扩充的只补最近 60 天，先求覆盖面
           # 不停补：工作日放慢到约 100 次/分钟，给盘中监测留出 Alpaca 限额；周末全速
           if [ "$(date -u +%u)" -ge 6 ]; then export APCA_MIN_INTERVAL=0.32; else export APCA_MIN_INTERVAL=0.6; fi
           [ -z "$FLOW_START" ] && unset FLOW_START

@@ -39,12 +39,19 @@ TIER2 = ["BRK.B", "LLY", "V", "MA", "COST", "PEP", "MRK", "ABBV", "BAC", "WFC", 
 POWER = ["VST", "CEG", "NRG", "TLN", "GEV", "NEE", "SO", "DUK", "OKLO", "SMR", "NNE", "CCJ", "LEU", "BWXT", "ETN", "VRT", "PWR", "URA", "XLU"]
 QUANTUM = ["IONQ", "RGTI", "QBTS", "QUBT", "LAES", "ARQQ", "IBM", "QTUM"]
 TIER2_DAYS = int(os.getenv("FLOW_TIER2_DAYS", "120"))
+# 自动扩充的股票（不在上面任何名单里的）只补最近 FLOW_NEW_DAYS 天（用户 2026-12-06：“我需要每日的数据”——
+# 先让更多股票有最近每天的暗池大单 / 主力资金，深历史以后再补）
+NEW_DAYS = int(os.getenv("FLOW_NEW_DAYS", "60"))
+
+
+NAMED = set(MAG7 + ETFS + HOT + POWER + QUANTUM + TIER2_ETF + TIER2)
 
 
 def default_tickers() -> list[str]:
     wl = ROOT / "watchlist.txt"
     extra = [ln.strip().upper() for ln in wl.read_text(encoding="utf-8").splitlines()
              if ln.strip() and not ln.startswith("#")] if wl.is_file() else []
+    NAMED.update(extra)
     base = list(dict.fromkeys(MAG7 + ETFS + HOT + POWER + QUANTUM + extra + TIER2_ETF + TIER2))  # 轮流补、新日期优先，预算用完下次接着补
     from quant_lab.auto_expand import next_batch  # 每次按成交额自动多补 FLOW_AUTO_ADD（默认 10）只（用户 2026-12-06：自动增加）
 
@@ -110,6 +117,9 @@ def main(tickers: list[str]):
         if (tk in TIER2 or tk in TIER2_ETF) and tk not in POWER + QUANTUM:  # 第二层只要最近 TIER2_DAYS 天
             cut = pd.Timestamp(today) - pd.Timedelta(days=TIER2_DAYS)
             days = [d for d in days if d >= cut]
+        elif tk not in NAMED:                                               # 自动扩充：只要最近 NEW_DAYS 天
+            cut = pd.Timestamp(today) - pd.Timedelta(days=NEW_DAYS)
+            days = [d for d in days if d >= cut]
         todo[tk] = [d for d in sorted(days, reverse=True) if d not in have]  # 新的先补
         print(f"{tk}：已有 {len(have)} 天，待补 {len(todo[tk])} 天", flush=True)
     done = 0
@@ -147,4 +157,6 @@ def main(tickers: list[str]):
 
 
 if __name__ == "__main__":
-    main([a.upper() for a in sys.argv[1:]] or default_tickers())
+    _args = [a.upper() for a in sys.argv[1:]]
+    NAMED.update(_args)            # 手动点名的股票不受 60 天限制
+    main(_args or default_tickers())
