@@ -40,7 +40,8 @@ jobs:
           APCA_API_KEY_ID: ${{ secrets.APCA_API_KEY_ID }}
           APCA_API_SECRET_KEY: ${{ secrets.APCA_API_SECRET_KEY }}
           PYTHONUNBUFFERED: "1"
-          OPTIONS_AUTO_ADD: "40"      # 每轮按成交额自动多补 40 只（约 6 分钟 / 只）
+          OPTIONS_AUTO_ADD: "80"      # 每轮按成交额自动多补 80 只（新股票只补约 1 年，约 2 分钟 / 只）
+          OPTIONS_NEW_DAYS: "400"
           OPTIONS_BUDGET_MIN: "260"   # 到点就停、先提交，避免超时丢掉已补的
           TICKERS: ${{ inputs.tickers }}
           START_DATE: ${{ inputs.start }}

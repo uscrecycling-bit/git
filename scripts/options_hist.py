@@ -38,7 +38,16 @@ def main(tks, start=None, end=None):
             break
         p = OUT / f"{tk}.csv"
         old = pd.read_csv(p, index_col=0, parse_dates=True) if p.exists() else pd.DataFrame()
-        first = start or (max(ao.OPT_START, old.index.max() - pd.Timedelta(days=50)) if len(old) else ao.OPT_START)
+        if start:
+            first = start
+        elif len(old):
+            first = max(ao.OPT_START, old.index.max() - pd.Timedelta(days=50))
+        elif tk in AUTO_ADDED:
+            # 用户 2026-12-06：“期权数据太少了”——自动扩充的新股票先只补约 1 年（够算 365 日均值），快约 3 倍；
+            # 核心 / 关注 / 自选股仍从 2024-02 补全。以后要更长再往回补。
+            first = max(ao.OPT_START, pd.Timestamp.today().normalize() - pd.Timedelta(days=int(os.getenv("OPTIONS_NEW_DAYS", "400"))))
+        else:
+            first = ao.OPT_START
         try:
             new = ao.history(tk, first, end, log=lambda message: print(message, flush=True))
         except Exception as e:  # noqa: BLE001
