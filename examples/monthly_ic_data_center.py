@@ -178,6 +178,8 @@ def main():
     parser.add_argument("--cache", type=Path, required=True)
     parser.add_argument("--manifest", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--finra", type=Path, help="finra_short.parquet：加暗池候选因子（2010 起）")
+    parser.add_argument("--fundamentals", type=Path, help="fundamentals_pit.parquet：加 SEC 基本面候选因子（按申报日）")
     cfg = parser.parse_args()
     p, spy, provenance = load_data(cfg.cache, cfg.manifest)
     members = legacy.load_members()
@@ -190,6 +192,15 @@ def main():
     exits = pd.Series([spy.index[b] if b is not None else pd.NaT for _, _, b in schedule], index=dates)
     entries = pd.Series([spy.index[a] for _, a, _ in schedule], index=dates)
     features = factor_snapshots(p, spy, dates)
+    from quant_lab import extra_factors as xf
+    if cfg.finra and cfg.finra.exists():
+        for k, v in xf.darkpool_factors(pd.read_parquet(cfg.finra), p["Close"], p["Volume"]).items():
+            features[k] = v.reindex(dates)
+        print("加入暗池候选因子", xf.DP_NAMES, flush=True)
+    if cfg.fundamentals and cfg.fundamentals.exists():
+        for k, v in xf.fundamental_factors(pd.read_parquet(cfg.fundamentals), dates, p["Close"].columns).items():
+            features[k] = v
+        print("加入基本面候选因子", xf.FA_NAMES, flush=True)
     cohorts, cover = month_book(p, schedule, members)
     result = {"状态": "观察", "价格清单": provenance, "价格起日": str(spy.index[0].date()),
               "价格末日": str(spy.index[-1].date()), "股票数": int(p["Close"].shape[1]),

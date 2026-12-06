@@ -1,6 +1,6 @@
 """免费官方数据源（都不需要密钥）：
   FRED   美联储流动性（资产负债表、逆回购、财政部存款账户）、信用利差、收益率曲线
-  CBOE   VIX9D / VIX / VIX3M / VVIX / SKEW 每日历史 CSV
+  CBOE   VIX9D / VIX / VIX3M / VVIX / SKEW / VXN 每日历史 CSV（全历史）
   FINRA  ATS（暗池）每周按股票成交汇总（官方，延迟 2–4 周）
 只保存派生指标，不提交原始授权数据。不构成投资建议。
 """
@@ -56,7 +56,7 @@ def cboe(symbol: str) -> pd.Series:
 
 def vol_family() -> pd.DataFrame:
     out = {}
-    for s in ("VIX9D", "VIX", "VIX3M", "VVIX", "SKEW"):
+    for s in ("VIX9D", "VIX", "VIX3M", "VVIX", "SKEW", "VXN"):   # VXN = 纳指波动率
         try:
             out[s] = cboe(s)
         except Exception as e:  # noqa: BLE001

@@ -1,0 +1,38 @@
+# Cboe 免费历史补全：Put/Call 存档（2006–2019）+ 2019 年以后逐天补，每 6 小时一轮，补完后几乎不请求。
+name: Cboe 历史补全
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "43 */6 * * *"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: cboe-history
+  cancel-in-progress: false
+
+jobs:
+  fill:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -q requests pandas numpy
+      - name: 补 Put/Call 历史 + 波动率家族全历史
+        env:
+          CBOE_DAYS: "250"
+        run: |
+          python scripts/cboe_history.py
+          python -c "import sys; sys.path.insert(0,'.'); from quant_lab import free_data as fd; v=fd.vol_family(); v.round(3).to_csv('data/macro/vol_family.csv'); print('波动率家族', v.index[0].date(), '~', v.index[-1].date(), list(v.columns))" || echo "波动率家族取不到，保留旧文件"
+      - name: 提交
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898341+github-actions[bot]@users.noreply.github.com"
+          git add data/macro/cboe_pc.csv data/macro/cboe_pc_tried.txt data/macro/vol_family.csv
+          git commit -m "Cboe 历史补全 $(date -u +%Y-%m-%d)" || exit 0
+          for i in 1 2 3 4 5; do git pull --rebase -X theirs && git push && break; git rebase --abort 2>/dev/null; sleep $((i*5)); done

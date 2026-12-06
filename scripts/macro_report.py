@@ -79,7 +79,7 @@ def section_vol(L):
     L.append("")
     p = ROOT / "data" / "macro"
     p.mkdir(parents=True, exist_ok=True)
-    v.tail(800).round(3).to_csv(p / "vol_family.csv")  # 指数收盘价是公开数据，留档供日后检验
+    v.round(3).to_csv(p / "vol_family.csv")  # 全历史（VIX 1990 起）；指数收盘价是公开数据，留档供日后检验
 
 
 def section_darkpool(L):

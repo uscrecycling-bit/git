@@ -55,6 +55,7 @@ CHECKS = [
     ("暗池每日卖空量（FINRA）", "darkpool.yml", _manifest("finra"), 1),
     ("主力资金", "flow-backfill.yml", _dir_max("data/flow"), 1),
     ("期权历史", "options-hist.yml", _dir_max("data/options_hist"), 1),
+    ("期权特征（ThetaData，周度）", "options-feat.yml", _dir_max("data/options_feat", col="date"), 7),
     ("DIX 暗池指数", "w3-panel.yml", _csv_last("data/dix/history.csv", "date"), 1),
     ("幸运模型", "w3-panel.yml", _csv_last("data/sbi/history.csv", None), 1),
     ("基本面（SEC，按申报日）", "fundamentals-macro.yml", _manifest("fundamentals"), 7),
@@ -133,7 +134,8 @@ def main(argv):
     md += [f"| `{a}` | {b} | {c} |" for a, b, c in runs]
     md += ["", "## 自动处理", ""]
     md += [f"- `{a}`：{b} → {c}" for a, b, c in acts] or ["- 全部正常，没有要处理的"]
-    cov = [("期权历史", len(list((ROOT / "data/options_hist").glob("*.csv")))),
+    cov = [("期权历史（Alpaca）", len(list((ROOT / "data/options_hist").glob("*.csv")))),
+           ("期权特征（ThetaData）", len(list((ROOT / "data/options_feat").glob("*.csv")))),
            ("主力资金", len(list((ROOT / "data/flow").glob("*.csv"))))]
     md += ["", "## 覆盖进度", ""] + [f"- {a}：{n} 只" for a, n in cov] + [""]
     (ROOT / "shared" / "数据库体检.md").write_text("\n".join(md), encoding="utf-8")

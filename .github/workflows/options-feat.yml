@@ -1,4 +1,5 @@
 # 期权特征回补：启动 Theta Terminal v3（账号来自 Secrets），取免费档日终期权数据，算特征存 data/options_feat/。
+# 用户 2026-12-06“接通”：每 6 小时自动一轮（与 Alpaca 期权历史限速分开，两边同时补），每轮按成交额自动扩充。
 name: 期权特征回补
 
 on:
@@ -7,6 +8,8 @@ on:
       tickers:
         description: 股票代码（空格分隔，留空 = 七大科技股 + SPY/QQQ）
         default: ""
+  schedule:
+    - cron: "51 */6 * * *"
 
 permissions:
   contents: write
@@ -60,6 +63,7 @@ jobs:
           APCA_API_KEY_ID: ${{ secrets.APCA_API_KEY_ID }}
           APCA_API_SECRET_KEY: ${{ secrets.APCA_API_SECRET_KEY }}
           OPT_BUDGET_MIN: "300"
+          THETA_AUTO_ADD: "25"
         run: python scripts/options_feat_backfill.py ${{ inputs.tickers }}
       - name: 提交
         if: always()
