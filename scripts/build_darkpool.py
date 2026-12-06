@@ -40,19 +40,33 @@ def _left() -> float:
     return BUDGET - (time.time() - T0)
 
 
+_DIAG: dict[str, int] = {}
+
+
+def _diag(key: str, msg: str) -> None:
+    """同类问题只打印前 3 次，方便看日志排查（不含任何密钥）。"""
+    _DIAG[key] = _DIAG.get(key, 0) + 1
+    if _DIAG[key] <= 3:
+        print(f"[诊断] {msg}")
+
+
 def _get(url: str, data: bytes | None = None, tries: int = 3) -> bytes | None:
     for i in range(tries):
         try:
             req = urllib.request.Request(url, data=data, headers={
-                "User-Agent": UA, "Accept": "application/json, text/plain, */*",
+                "User-Agent": UA, "Accept": "application/json" if "api.finra.org" in url else "*/*",
                 **({"Content-Type": "application/json"} if data else {})})
             with urllib.request.urlopen(req, timeout=60) as r:
                 return r.read()
         except urllib.error.HTTPError as e:
-            if e.code in (403, 404):
+            if "api.finra.org" in url:
+                body = e.read()[:300].decode(errors="ignore") if hasattr(e, "read") else ""
+                _diag("finra_api", f"FINRA 接口 HTTP {e.code}：{body}")
+            if e.code in (400, 401, 403, 404):
                 return None
-        except Exception:  # noqa: BLE001
-            pass
+        except Exception as e:  # noqa: BLE001
+            if "api.finra.org" in url:
+                _diag("finra_api_x", f"FINRA 接口异常 {type(e).__name__}: {str(e)[:200]}")
         time.sleep(2 * (i + 1))
     return None
 
@@ -147,8 +161,17 @@ def ats_week(week: pd.Timestamp, code: str = "ATS_W_SMBL") -> pd.DataFrame | Non
         try:
             part = json.loads(raw)
         except ValueError:
-            return None
+            # FINRA 有时回 CSV
+            try:
+                part = pd.read_csv(io.BytesIO(raw)).to_dict("records")
+            except Exception:  # noqa: BLE001
+                _diag(f"parse_{code}", f"{code} {week.date()} 解析失败，开头：{raw[:200]!r}")
+                return None
+        if isinstance(part, dict):
+            _diag(f"dict_{code}", f"{code} {week.date()} 返回对象：{str(part)[:200]}")
+            part = part.get("data") or part.get("rows") or []
         if not part:
+            _diag(f"empty_{code}", f"{code} {week.date()} 返回空")
             break
         rows += part
         if len(part) < 5000:
