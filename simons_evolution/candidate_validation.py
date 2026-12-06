@@ -179,6 +179,11 @@ def validate_candidate(
     benchmark_returns = benchmark_returns - boundary_turnover * cost_bps / 10_000
 
     discovery_benchmark = benchmark_exposure * open_returns.loc[discovery_returns.index]
+    discovery_boundary_turnover = pd.Series(0.0, index=discovery_returns.index)
+    if len(discovery_boundary_turnover):
+        discovery_boundary_turnover.iloc[0] += benchmark_exposure
+        discovery_boundary_turnover.iloc[-1] += benchmark_exposure
+    discovery_benchmark = discovery_benchmark - discovery_boundary_turnover * cost_bps / 10_000
     discovery_result = _period_metrics(discovery_returns, discovery_benchmark, n_trials)
     validation_result = _period_metrics(validation_returns, benchmark_returns, n_trials)
     min_n = int(params["minimum_validation_observations"])
