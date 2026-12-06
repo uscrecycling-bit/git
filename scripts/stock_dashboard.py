@@ -47,6 +47,34 @@ def _avg365(s: pd.Series) -> float:
     return float(s[s.index > s.index[-1] - pd.Timedelta(days=365)].mean())
 
 
+def buffett_fg(d: pd.DataFrame, t: str) -> pd.Series:
+    """个股恐惧贪婪（0–100，越高越贪婪），按网上公开的 CNN Fear & Greed 七项理论逐项换成个股版本：
+    动量（收盘 vs 125 日线）、强度（52 周高低位置）、广度（20 日上涨日成交占比）、Put/Call（5 日均，反向）、
+    波动（IV vs 50 日均，反向）、避险（个股 20 日收益 − TLT）、风险偏好（个股 20 日收益 − SPY）。
+    每项按过去 2 年的均值和标准差标准化（CNN：偏离平常的程度），再等权平均。只用 t 日及以前的数据。"""
+    k = lambda x: pd.read_csv(ROOT / "data/kline" / f"{x}.csv", index_col=0, parse_dates=True)["Close"]  # noqa: E731
+    c, v = d["Close"], d["Volume"]
+    comp = {"动量": c / c.rolling(125).mean() - 1}
+    hi, lo = c.rolling(252).max(), c.rolling(252).min()
+    comp["强度"] = (c - lo) / (hi - lo).replace(0, np.nan)
+    comp["广度"] = v.where(c.diff() > 0, 0).rolling(20).sum() / v.rolling(20).sum()
+    for name in ("options_full", "options_hist"):
+        op = ROOT / "data" / name / f"{t}.csv"
+        if op.is_file():
+            o = pd.read_csv(op, index_col=0, parse_dates=True).reindex(c.index)
+            comp["PutCall"] = -o["PC成交"].rolling(5, min_periods=3).mean()
+            comp["波动"] = -(o["ATM_IV"] / o["ATM_IV"].rolling(50, min_periods=20).mean())
+            break
+    for x, name in (("TLT", "避险"), ("SPY", "风险偏好")):
+        try:
+            comp[name] = c.pct_change(20) - k(x).reindex(c.index).pct_change(20)
+        except FileNotFoundError:
+            pass
+    z = pd.DataFrame(comp)
+    m, sd = z.rolling(504, min_periods=200).mean(), z.rolling(504, min_periods=200).std()
+    return ((((z - m) / sd).clip(-2.5, 2.5) / 5 + .5).mean(axis=1) * 100)
+
+
 def _frame(ax, title: str, day, value: str, vcolor: str, avg: float | None):
     ax.set_title(title, fontsize=14, color="#444", pad=24)
     ax.text(0, 1.02, f"{day:%y-%m-%d}", transform=ax.transAxes, fontsize=9, fontweight="bold")
@@ -110,12 +138,12 @@ def draw(t: str) -> list[Path]:
     px = d["Close"].tail(N)
     a1.plot(np.arange(len(px)), px.values, color="black", lw=1.2)
     a1.set_xlim(-.6, len(px) - .4)
-    fgs = fg.score(fg.components(d, benchmark=spy)).reindex(px.index)
+    fgs = buffett_fg(d, t).reindex(px.index)
     _frame(a1, f"{t} Fear Greed Index", px.index[-1], f"{px.iloc[-1]:.2f}", GREEN if px.iloc[-1] >= px.iloc[-2] else RED, None)
     # 巴菲特口径（用户 2026-12-06：“根据巴菲特的方法”；对照 W3Data TSLA 图反推）：
     #   别人恐惧 → 该贪婪 → Greed Score（红柱向上）；别人贪婪 → 该恐惧 → Fear Score（绿柱向下）。
     #   “别人恐惧 / 贪婪”用个股恐惧贪婪分在过去一年里的分位：≤10% 为恐惧、≥90% 为贪婪；柱高 = 偏离程度 × 2000（刻度 ±200，同 W3Data）。
-    full = fg.score(fg.components(d, benchmark=spy))
+    full = buffett_fg(d, t)
     pct = full.rolling(252, min_periods=120).apply(lambda z: (z[:-1] < z[-1]).mean(), raw=True).reindex(px.index)
     g = ((0.10 - pct).clip(lower=0) * 2000).fillna(0)
     f = (-(pct - 0.90).clip(lower=0) * 2000).fillna(0)
