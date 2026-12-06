@@ -34,7 +34,7 @@ PC_ARCHIVE = {"总P/C": "totalpc.csv", "股票P/C": "equitypc.csv", "指数P/C":
 PC_ARCHIVE_URL = "https://cdn.cboe.com/resources/options/volume_and_call_put_ratios/"
 PC_DAILY_URL = "https://www.cboe.com/us/options/market_statistics/daily/"
 PC_LABELS = {"总P/C": "TOTAL PUT/CALL RATIO", "股票P/C": "EQUITY PUT/CALL RATIO",
-             "指数P/C": "INDEX PUT/CALL RATIO", "SPX P/C": "SPX + SPXW + SPXO PUT/CALL RATIO"}
+             "指数P/C": "INDEX PUT/CALL RATIO", "SPX P/C": r"SPX \+ SPXW(?: \+ SPXO)? PUT/CALL RATIO"}
 VIX_URL = "https://cdn.cboe.com/api/global/us_indices/daily_prices/{}_History.csv"
 VIX_NAMES = ["VIX9D", "VIX", "VIX3M", "VVIX", "SKEW"]
 CHAIN_URL = "https://cdn.cboe.com/api/global/delayed_quotes/options/{}.json"
@@ -43,16 +43,20 @@ OCC = re.compile(r"^(?P<root>[A-Z0-9.]+?)(?P<ymd>\d{6})(?P<cp>[CP])(?P<k>\d{8})$
 SM_URL = "https://squeezemetrics.com/monitor/static/DIX.csv"
 
 
-def get(url, **kw):
+LAST_ERR: dict = {}
+
+
+def get(url, headers=None, **kw):
     for i in range(3):
         try:
-            r = requests.get(url, headers=HDR, timeout=40, **kw)
+            r = requests.get(url, headers=headers or HDR, timeout=40, **kw)
             if r.status_code == 200:
                 return r
+            LAST_ERR.update(code=r.status_code, body=r.text[:120].replace("\n", " "))
             if r.status_code not in (429, 500, 502, 503, 504):
                 return None
-        except requests.RequestException:
-            pass
+        except requests.RequestException as e:
+            LAST_ERR.update(code=type(e).__name__, body=str(e)[:120])
         time.sleep(3 * (i + 1))
     return None
 
@@ -76,7 +80,7 @@ def parse_pc_day(html: str) -> dict:
     text = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", html))
     out = {}
     for k, label in PC_LABELS.items():
-        m = re.search(re.escape(label) + r"\s+([0-9]*\.[0-9]+)", text)
+        m = re.search((label if k == "SPX P/C" else re.escape(label)) + r"\s+([0-9]*\.[0-9]+)", text)
         if m:
             out[k] = float(m.group(1))
     return out
@@ -223,17 +227,26 @@ def chain_tickers() -> list[str]:
 def chains(tickers: list[str] | None = None):
     CHAIN.mkdir(parents=True, exist_ok=True)
     ok = miss = 0
+    why: dict = {}
+    hdr = dict(HDR, Accept="application/json, text/plain, */*", Referer="https://www.cboe.com/", Origin="https://www.cboe.com")
     for t in tickers or chain_tickers():
         sym = INDEX_ROOTS.get(t, t.replace("-", "."))
-        r = get(CHAIN_URL.format(sym))
+        LAST_ERR.clear()
+        r = get(CHAIN_URL.format(sym), headers=hdr)
         rec = None
         if r is not None:
             try:
                 rec = summarize_chain(r.json())
+                if rec is None:
+                    LAST_ERR.update(code="空链", body=r.text[:120])
             except ValueError:
-                rec = None
+                LAST_ERR.update(code="非JSON", body=r.text[:120])
         if rec is None:
             miss += 1
+            k = str(LAST_ERR.get("code"))
+            if k not in why:
+                why[k] = f"{t}: {LAST_ERR.get('body', '')}"
+            why[k + "#"] = why.get(k + "#", 0) + 1
             continue
         p = CHAIN / f"{t}.csv"
         old = pd.read_csv(p, dtype={"日期": str}) if p.is_file() else pd.DataFrame()
@@ -242,6 +255,8 @@ def chains(tickers: list[str] | None = None):
         ok += 1
         time.sleep(0.4)
     print(f"[期权链] 成功 {ok} 只，没取到 {miss} 只")
+    for k, v in why.items():
+        print(f"  [期权链 原因] {k}: {v}")
 
 
 # ---------- SqueezeMetrics GEX（只核对） ----------
