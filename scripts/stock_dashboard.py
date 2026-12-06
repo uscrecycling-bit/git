@@ -8,7 +8,7 @@
 5. Option Put Call Ratio：同上
 6. Option IV：折线，高于 365 日均值的段红、低于蓝
 每张图左上角“日期 最新值”、右侧“AVG=均值 AveragePeriod=365”。只用我们自己的数据。💭 观察，不构成投资建议。
-输出 reports/dashboard/<代码>.png。用法：python scripts/stock_dashboard.py [代码 ...]（默认 focus.txt）
+输出 reports/dashboard/<代码>/<序号_名称>.png，6 个项目各一张（用户 2026-12-06：“一项项列出来进行制作”）。用法：python scripts/stock_dashboard.py [代码 ...]（默认 focus.txt）
 """
 from __future__ import annotations
 
@@ -79,20 +79,34 @@ def _bars_from_avg(ax, s: pd.Series, title: str, t: str, up=GREEN, down=RED):
     _frame(ax, f"{t} {title}", v.index[-1], _fmt(v.iloc[-1]), up if v.iloc[-1] >= avg else down, avg)
 
 
-def draw(t: str) -> Path | None:
+ITEMS = ["1_FearGreed", "2_DarkpoolShort", "3_ShortTermTrend", "4_CallVolume", "5_PutCallRatio", "6_OptionIV"]
+
+
+def _save(fig, t: str, name: str) -> Path:
+    d = OUT / t
+    d.mkdir(parents=True, exist_ok=True)
+    p = d / f"{name}.png"
+    fig.text(.99, .01, "SQRC · own data · not investment advice", ha="right", fontsize=7, color="#999")
+    fig.savefig(p, dpi=110, bbox_inches="tight")
+    import matplotlib.pyplot as plt  # noqa: PLC0415
+    plt.close(fig)
+    return p
+
+
+def draw(t: str) -> list[Path]:
+    """6 个项目各出一张图：reports/dashboard/<代码>/<序号_名称>.png。"""
     from quant_lab import fear_greed as fg  # noqa: PLC0415
-    import w3_panel  # noqa: PLC0415  复用 FINRA 缓存、趋势代理
+    import w3_panel  # noqa: PLC0415  复用趋势代理
 
     kp = ROOT / "data" / "kline" / f"{t}.csv"
     if not kp.is_file():
-        return None
+        return []
     d = pd.read_csv(kp, index_col=0, parse_dates=True)
     spy = pd.read_csv(ROOT / "data/kline/SPY.csv", index_col=0, parse_dates=True)["Close"]
     plt = _plt()
-    fig = plt.figure(figsize=(8, 30))
-    gs = fig.add_gridspec(7, 1, height_ratios=[1.2, .9, 1.6, 1.6, 1.6, 1.6, 1.6], hspace=.5)
+    out = []
     # 1 Fear Greed：价格 + 极端柱
-    a1, a2 = fig.add_subplot(gs[0]), fig.add_subplot(gs[1])
+    fig, (a1, a2) = plt.subplots(2, 1, figsize=(8, 6), gridspec_kw={"height_ratios": [1.3, 1], "hspace": .45})
     px = d["Close"].tail(N)
     a1.plot(np.arange(len(px)), px.values, color="black", lw=1.2)
     a1.set_xlim(-.6, len(px) - .4)
@@ -107,20 +121,22 @@ def draw(t: str) -> Path | None:
     a2.set_ylim(-210, 210)
     a2.set_xlim(-.6, len(px) - .4)
     last = fgs.dropna()
-    lg, lf = (g.iloc[-1], f.iloc[-1])
     a2.text(0, 1.04, f"{px.index[-1]:%y-%m-%d}", transform=a2.transAxes, fontsize=9, fontweight="bold")
-    a2.text(.3, 1.04, f"Greed {lg:.0f}   Fear {lf:.0f}   (score {last.iloc[-1]:.0f})" if len(last) else "", transform=a2.transAxes, fontsize=9)
+    a2.text(.3, 1.04, f"Greed {g.iloc[-1]:.0f}   Fear {f.iloc[-1]:.0f}   (score {last.iloc[-1]:.0f})" if len(last) else "", transform=a2.transAxes, fontsize=9)
     a2.grid(axis="y", color="#e6e6e6", lw=.8); a2.set_xticks([]); a2.tick_params(axis="y", labelsize=8, colors="#666")
     for sp in a2.spines.values():
         sp.set_color("#d0d0d0")
+    out.append(_save(fig, t, ITEMS[0]))
     # 2 Darkpool Short Volume
-    fs = None
+    fs = pd.Series(dtype=float)
     fp = ROOT / "data" / "finra_short" / f"{t}.csv"
     if fp.is_file():
         fs = pd.read_csv(fp, parse_dates=["date"]).set_index("date")["short"]
-    _bars_from_avg(fig.add_subplot(gs[2]), fs if fs is not None else pd.Series(dtype=float), "Darkpool Short Volume", t)
+    fig, ax = plt.subplots(figsize=(8, 4.5))
+    _bars_from_avg(ax, fs, "Darkpool Short Volume", t)
+    out.append(_save(fig, t, ITEMS[1]))
     # 3 Short Term Trend
-    a3 = fig.add_subplot(gs[3])
+    fig, a3 = plt.subplots(figsize=(8, 4.5))
     ts = w3_panel.trend_strength(d).tail(N) * 10
     x = np.arange(len(ts))
     a3.bar(x, ts.values, color=np.where(ts.values >= 0, GREEN, RED), width=.75)
@@ -128,14 +144,19 @@ def draw(t: str) -> Path | None:
     a3.set_xlim(-.6, len(ts) - .4)
     L, S = max(ts.iloc[-1], 0), max(-ts.iloc[-1], 0)
     _frame(a3, f"{t} Short Term Trend", ts.index[-1], f"L: {L:.0f}     S: {S:.0f}", GREEN if L > 0 else RED, None)
+    out.append(_save(fig, t, ITEMS[2]))
     # 4–6 期权（全量口径优先）
     op = ROOT / "data" / "options_full" / f"{t}.csv"
     if not op.is_file():
         op = ROOT / "data" / "options_hist" / f"{t}.csv"
     o = pd.read_csv(op, parse_dates=["日期"]).set_index("日期").sort_index() if op.is_file() else pd.DataFrame()
-    _bars_from_avg(fig.add_subplot(gs[4]), o.get("看涨成交", pd.Series(dtype=float)).astype(float), "Option Call Volume", t)
-    _bars_from_avg(fig.add_subplot(gs[5]), o.get("PC成交", pd.Series(dtype=float)).astype(float), "Option Put Call Ratio", t)
-    a6 = fig.add_subplot(gs[6])
+    fig, ax = plt.subplots(figsize=(8, 4.5))
+    _bars_from_avg(ax, o.get("看涨成交", pd.Series(dtype=float)).astype(float), "Option Call Volume", t)
+    out.append(_save(fig, t, ITEMS[3]))
+    fig, ax = plt.subplots(figsize=(8, 4.5))
+    _bars_from_avg(ax, o.get("PC成交", pd.Series(dtype=float)).astype(float), "Option Put Call Ratio", t)
+    out.append(_save(fig, t, ITEMS[4]))
+    fig, a6 = plt.subplots(figsize=(8, 4.5))
     iv = (o["ATM_IV"] * 100).dropna() if "ATM_IV" in o else pd.Series(dtype=float)
     if iv.empty:
         a6.set_title(f"{t} Option IV", fontsize=14, color="#444"); a6.text(.5, .5, "No data yet", ha="center", transform=a6.transAxes, color="#999"); a6.set_xticks([]); a6.set_yticks([])
@@ -149,12 +170,8 @@ def draw(t: str) -> Path | None:
         lo, hi = v.min(), v.max()
         a6.set_ylim(lo - (hi - lo) * .05, hi + (hi - lo) * .25)
         _frame(a6, f"{t} Option IV", v.index[-1], f"{v.iloc[-1]:.2f}", RED if v.iloc[-1] >= avg else BLUE, avg)
-    fig.text(.5, .004, "SQRC · own data (Alpaca, FINRA) · not investment advice", ha="center", fontsize=8, color="#888")
-    OUT.mkdir(parents=True, exist_ok=True)
-    p = OUT / f"{t}.png"
-    fig.savefig(p, dpi=100, bbox_inches="tight")
-    plt.close(fig)
-    return p
+    out.append(_save(fig, t, ITEMS[5]))
+    return out
 
 
 if __name__ == "__main__":

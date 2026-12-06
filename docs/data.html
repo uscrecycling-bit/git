@@ -20,7 +20,7 @@ summary::-webkit-details-marker{display:none}
 .n{flex:none;width:36px;height:36px;border-radius:8px;background:var(--ink);color:var(--bg);display:grid;place-items:center;font-weight:700}
 .t{font-weight:600;font-size:17px}.s{color:var(--mute);font-size:13px;display:block;font-weight:400}
 .body{padding:0 14px 14px}
-.body img{width:100%;height:auto;border-radius:8px;border:1px solid var(--line);background:#fff}
+.body img{display:block;margin-bottom:10px;width:100%;height:auto;border-radius:8px;border:1px solid var(--line);background:#fff}
 .body a{color:var(--acc)}
 .tabs{display:flex;gap:6px;flex-wrap:wrap;margin:4px 0 10px}
 .tabs button{font:inherit;font-size:14px;border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:999px;padding:8px 14px;min-height:44px;cursor:pointer}
@@ -43,6 +43,8 @@ const RAW = "https://raw.githubusercontent.com/uscrecycling-bit/git/main/";
 const BLOB = "https://github.com/uscrecycling-bit/git/blob/main/";
 const FOCUS = ["TSLA","SPCX","GOOGL","QQQ","SPY","AMD"];
 const FG = ["TSLA","GOOGL","AMD","NVDA","META"];
+const ITEMS = ["1_FearGreed","2_DarkpoolShort","3_ShortTermTrend","4_CallVolume","5_PutCallRatio","6_OptionIV"];
+const dash = t => ITEMS.map(n => img(`reports/dashboard/${t}/${n}.png`)).join("");
 const bust = "?d=" + new Date().toISOString().slice(0,10);
 const img = p => `<img loading="lazy" alt="" src="${RAW}${encodeURI(p)}${bust}">`;
 const link = (p, t) => `<a href="${BLOB}${encodeURI(p)}">${t}</a>`;
@@ -65,19 +67,19 @@ const items = [
 ];
 const L = document.getElementById("list");
 L.innerHTML = items.map((x,i)=>`<details data-i="${i}"><summary><span class="n">${i+1}</span><span class="t">${x.t}<span class="s">${x.s}</span></span></summary><div class="body"></div></details>`).join("");
-const tabs = (dir, name, list = FOCUS) => `<div class="tabs">${list.map((t,j)=>`<button data-t="${t}" class="${j?"":"on"}">${t}</button>`).join("")}</div><div class="pic" data-dir="${dir}" data-name="${name}">${img(dir + list[0] + name)}</div>`;
+const tabs = (dir, name, list = FOCUS) => `<div class="tabs">${list.map((t,j)=>`<button data-t="${t}" class="${j?"":"on"}">${t}</button>`).join("")}</div><div class="pic" data-dir="${dir}" data-name="${name}">${dir === "dash" ? dash(list[0]) : img(dir + list[0] + name)}</div>`;
 L.addEventListener("toggle", e => {
   const d = e.target; if (!d.open) return;
   const b = d.querySelector(".body"); if (b.dataset.done) return;
   const x = items[+d.dataset.i];
-  b.innerHTML = x.tabs ? tabs("reports/dashboard/", ".png") + `<div class="links">${link("shared/幸运模型.md","每只的读法")}</div>`
+  b.innerHTML = x.tabs ? tabs("dash", "") + `<div class="links">${link("shared/幸运模型.md","每只的读法")}</div>`
               : x.tabs2 ? tabs("reports/full/", "_恐惧贪婪图.png", FG) : x.html();
   b.dataset.done = 1;
 }, true);
 L.addEventListener("click", e => {
   const btn = e.target.closest(".tabs button"); if (!btn) return;
   const box = btn.parentElement; box.querySelectorAll("button").forEach(z=>z.classList.toggle("on", z===btn));
-  const pic = box.nextElementSibling; pic.innerHTML = img(pic.dataset.dir + btn.dataset.t + pic.dataset.name);
+  const pic = box.nextElementSibling; pic.innerHTML = pic.dataset.dir === "dash" ? dash(btn.dataset.t) : img(pic.dataset.dir + btn.dataset.t + pic.dataset.name);
 });
 L.querySelector("details").open = true;
 }
