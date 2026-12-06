@@ -51,12 +51,19 @@ jobs:
           if [ -n "$START_DATE" ]; then bounds+=(--start "$START_DATE"); fi
           if [ -n "$END_DATE" ]; then bounds+=(--end "$END_DATE"); fi
           python scripts/options_hist.py "${bounds[@]}" "${symbols[@]}"
+      - name: 关注股期权全量口径（全部行权价、0–60 天到期；个股仪表盘对齐 W3Data）
+        if: ${{ !cancelled() }}
+        env:
+          APCA_API_KEY_ID: ${{ secrets.APCA_API_KEY_ID }}
+          APCA_API_SECRET_KEY: ${{ secrets.APCA_API_SECRET_KEY }}
+          PYTHONUNBUFFERED: "1"
+        run: timeout 120m python scripts/options_full.py || echo "全量口径未完成，下轮接着补"
       - name: 提交
         if: ${{ !cancelled() }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898341+github-actions[bot]@users.noreply.github.com"
-          git add data/options_hist shared/期权历史.md 2>/dev/null || true
+          git add data/options_hist data/options_full shared/期权历史.md 2>/dev/null || true
           git diff --cached --quiet && exit 0
           git commit -m "期权历史 $(date -u +%Y-%m-%d)"
           for i in 1 2 3 4 5; do

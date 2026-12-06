@@ -162,15 +162,19 @@ def implied_vol(price, S, K, T, call, r=RATE):
     return 0.5 * (lo + hi)
 
 
-def daily_features(chain: pd.DataFrame, bars: pd.DataFrame, spot: pd.Series) -> pd.DataFrame:
-    """chain：合约表；bars：合约日线；spot：标的不复权收盘价。返回每天一行的派生指标。"""
+def daily_features(chain: pd.DataFrame, bars: pd.DataFrame, spot: pd.Series, dte=(1, 45), band=(0.75, 1.25)) -> pd.DataFrame:
+    """chain：合约表；bars：合约日线；spot：标的不复权收盘价。返回每天一行的派生指标。
+    dte / band：成交量统计的到期天数和行权价范围；band=None 为全部行权价（“全量”口径，接近 W3Data 的全链成交）。"""
     if bars.empty:
         return pd.DataFrame()
     b = bars.merge(chain, on="symbol", how="inner")
     b["S"] = b["date"].map(spot)
     b = b.dropna(subset=["S"])
     b["dte"] = (b["expiration"] - b["date"]).dt.days
-    b = b[b["dte"].between(1, 45) & b["strike"].between(0.75 * b["S"], 1.25 * b["S"])]
+    keep = b["dte"].between(*dte)
+    if band is not None:
+        keep &= b["strike"].between(band[0] * b["S"], band[1] * b["S"])
+    b = b[keep]
     if b.empty:
         return pd.DataFrame()
     rows = []
@@ -206,7 +210,7 @@ def daily_features(chain: pd.DataFrame, bars: pd.DataFrame, spot: pd.Series) -> 
     return pd.DataFrame(rows).set_index("日期").sort_index()
 
 
-def history(underlying: str, start=OPT_START, end=None, log=print) -> pd.DataFrame:
+def history(underlying: str, start=OPT_START, end=None, log=print, dte=(1, 45), band=(0.75, 1.25)) -> pd.DataFrame:
     """Use disjoint trade months and cache adjacent expiration-month contract catalogs."""
     now = pd.Timestamp.now(tz=ad.NY)
     start = max(pd.Timestamp(start).normalize(), OPT_START)
@@ -233,18 +237,20 @@ def history(underlying: str, start=OPT_START, end=None, log=print) -> pd.DataFra
         if trading.empty:
             continue
         first, last = trading.index[[0, -1]]
-        catalog_months = pd.date_range(month, last + pd.Timedelta(days=45), freq="MS")
+        catalog_months = pd.date_range(month, last + pd.Timedelta(days=dte[1]), freq="MS")
         for exp_month in catalog_months:
             if exp_month not in catalogs:
                 catalogs[exp_month] = contracts(underlying, exp_month, exp_month + pd.offsets.MonthEnd(0))
         ch = pd.concat([catalogs[m] for m in catalog_months], ignore_index=True).drop_duplicates("symbol")
-        ch = ch[ch["strike"].between(0.75 * trading.min(), 1.25 * trading.max())
-                & ch["expiration"].between(first + pd.Timedelta(days=1), last + pd.Timedelta(days=45))]
+        keep = ch["expiration"].between(first + pd.Timedelta(days=dte[0]), last + pd.Timedelta(days=dte[1]))
+        if band is not None:
+            keep &= ch["strike"].between(band[0] * trading.min(), band[1] * trading.max())
+        ch = ch[keep]
         usable = ch["symbol"].str.fullmatch(OPTION_BAR_SYMBOL, na=False)
         excluded = int((~usable).sum())
         ch = ch.loc[usable]
         bars = option_bars(ch["symbol"].tolist(), first, last + pd.Timedelta(days=1, seconds=-1))
-        features = daily_features(ch, bars, trading)
+        features = daily_features(ch, bars, trading, dte, band)
         log(f"  {underlying} {month:%Y-%m}：候选合约 {len(ch)}，排除非兼容代码 {excluded}，日线 {len(bars)}，"
             f"派生 {len(features)}/{len(trading)} 个标的交易日")
         if not features.empty:

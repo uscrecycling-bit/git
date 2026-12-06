@@ -156,7 +156,9 @@ def draw(t: str) -> Path | None:
     ax[3].set_xticks([])
     ax[3].grid(alpha=0.25)
     # 4–6 期权
-    of = ROOT / "data" / "options_hist" / f"{t}.csv"
+    of = ROOT / "data" / "options_full" / f"{t}.csv"  # 全量口径优先（接近 W3Data），没有再用近价口径
+    if not of.is_file():
+        of = ROOT / "data" / "options_hist" / f"{t}.csv"
     o = pd.read_csv(of, parse_dates=["日期"]).set_index("日期").sort_index() if of.exists() else pd.DataFrame()
     _bars_vs_avg(ax[4], o["看涨成交"] if "看涨成交" in o else pd.Series(dtype=float), "看涨期权成交量", lambda v: f"{v / 1e6:.2f}M" if v >= 1e6 else f"{v / 1e3:.0f}K")
     _bars_vs_avg(ax[5], o["PC成交"] if "PC成交" in o else pd.Series(dtype=float), "Put/Call 成交比", lambda v: f"{v:.2f}")

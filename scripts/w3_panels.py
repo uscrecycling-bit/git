@@ -63,7 +63,10 @@ def panel_data(t: str, d: pd.DataFrame, fg_curve: pd.Series | None) -> dict:
     out["short"] = fs[fs.index <= end] if fs is not None else None
     fl = _csv(ROOT / "data/flow" / f"{t}.csv", "日期")
     out["flow"] = (fl["大单净买"] / 1e6)[fl.index <= end] if fl is not None and "大单净买" in fl else None
-    oh = _csv(ROOT / "data/options_hist" / f"{t}.csv", "日期")
+    # 期权：优先全量口径 data/options_full（全部行权价、0–60 天到期，接近 W3Data），没有再用近价口径 options_hist
+    oh = _csv(ROOT / "data/options_full" / f"{t}.csv", "日期")
+    if oh is None or oh.empty:
+        oh = _csv(ROOT / "data/options_hist" / f"{t}.csv", "日期")
     if oh is not None:
         oh = oh[oh.index <= end]
         out["call"], out["pc"], out["iv"] = oh.get("看涨成交"), oh.get("PC成交"), oh.get("ATM_IV") * 100 if "ATM_IV" in oh else None
