@@ -35,3 +35,19 @@ def test_invalid_or_unimplemented_weight_compositions_fail_closed(tmp_path, weig
     policy.write_text(json.dumps({"当前可晋级因子": ["价值因子", "动量"]}), encoding="utf-8")
     with pytest.raises(ValueError):
         load_weights(path, policy)
+
+
+def test_corrupt_weight_file_falls_back(tmp_path, monkeypatch):
+    import pandas as pd
+    import pytest
+
+    from quant_lab.unified_model import scoring
+
+    bad = tmp_path / "weights.json"
+    bad.write_text('{"价值因子": 0.3}', encoding="utf-8")  # 不等于 1
+    monkeypatch.setattr(scoring, "ROOT", tmp_path)
+    (tmp_path / "data" / "simons").mkdir(parents=True)
+    (tmp_path / "data" / "simons" / "weights.json").write_text('{"价值因子": 0.3}', encoding="utf-8")
+    with pytest.warns(UserWarning):
+        s = scoring.score_candidates(pd.Index(["A", "B"]), {"A"})
+    assert s["A"] == 100.0 and s["B"] == 0.0

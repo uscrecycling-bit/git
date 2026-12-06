@@ -50,6 +50,15 @@ def score_candidates(tickers: pd.Index, value_picks: set, weights: dict[str, flo
                      policy_path: Path | None = None) -> pd.Series:
     """Return 0–100 scores. Current one-factor portfolio is membership-weighted only."""
     approved = _approved(policy_path)
-    weights = load_weights(policy_path=policy_path) if weights is None else validate_weights(weights, approved_factors=approved)
+    if weights is None:
+        try:
+            weights = load_weights(policy_path=policy_path)
+        except (ValueError, OSError) as e:  # Claude 审核 #73：权重文件坏了不能让每日 SQM 崩，退回已验证的默认权重并报警
+            import warnings
+
+            warnings.warn(f"SQM 权重文件无效，退回默认权重：{e}")
+            weights = validate_weights(DEFAULT_WEIGHTS, approved_factors=approved)
+    else:
+        weights = validate_weights(weights, approved_factors=approved)
     value_weight = float(weights.get("价值因子", 0.0))
     return pd.Series(tickers.isin(value_picks), index=tickers, dtype=float) * (100.0 * value_weight)

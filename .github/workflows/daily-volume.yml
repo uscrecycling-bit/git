@@ -103,6 +103,7 @@ jobs:
           [ -f shared/大宗日报.md ] && git add shared/大宗日报.md
           [ -d reports/blocks ] && git add reports/blocks
           git add shared/扫描*.md shared/信号复盘.md shared/操作台.md data/signals 2>/dev/null || true
+          git add shared/模型成绩单.md data/simons/paper_competition.json data/model_registry.json 2>/dev/null || true
           [ -d reports/scanner ] && git add reports/scanner
           [ -d data/scanner ] && git add data/scanner
           if git diff --cached --quiet; then
