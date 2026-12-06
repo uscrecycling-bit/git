@@ -1,0 +1,59 @@
+name: 模拟盘（Alpaca paper · 三线）
+
+# 只连 Alpaca 模拟地址（scripts/paper_trading.py 写死 PAPER_URL，并校验账号以 PA 开头）。用户 2026-12-06 批准，Claude 负责。
+# 时间按美东冬令时写的 UTC；3 月夏令时开始后各提前 1 小时（Claude 记得改）。
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "open / guard / close"
+        required: true
+        default: close
+  schedule:
+    - cron: "35 14 * * 1-5"   # 9:35 开盘后：离场 + 新开仓
+    - cron: "7 15 * * 1-5"    # 10:07：确认成交、挂止损
+    - cron: "13 21 * * 1-5"   # 16:13 收盘后：对账、净值、报告
+
+permissions:
+  contents: write
+
+concurrency:
+  group: paper-trading
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements.txt
+      - run: pip install -q -r requirements.txt
+      - name: 模式
+        id: m
+        run: |
+          case "${{ github.event.schedule }}" in
+            "35 14 * * 1-5") echo "mode=open" >> "$GITHUB_OUTPUT" ;;
+            "7 15 * * 1-5") echo "mode=guard" >> "$GITHUB_OUTPUT" ;;
+            "13 21 * * 1-5") echo "mode=close" >> "$GITHUB_OUTPUT" ;;
+            *) echo "mode=${{ github.event.inputs.mode || 'close' }}" >> "$GITHUB_OUTPUT" ;;
+          esac
+      - name: 运行（不打印密钥）
+        env:
+          APCA_PAPER_KEY_ID: ${{ secrets.APCA_PAPER_KEY_ID }}
+          APCA_PAPER_SECRET_KEY: ${{ secrets.APCA_PAPER_SECRET_KEY }}
+          APCA_API_KEY_ID: ${{ secrets.APCA_API_KEY_ID }}
+          APCA_API_SECRET_KEY: ${{ secrets.APCA_API_SECRET_KEY }}
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+        run: python scripts/paper_trading.py "${{ steps.m.outputs.mode }}"
+      - name: 提交状态和报告
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898341+github-actions[bot]@users.noreply.github.com"
+          git add data/paper_trading shared/模拟盘.md 2>/dev/null || true
+          git commit -m "模拟盘 ${{ steps.m.outputs.mode }} $(date +%Y-%m-%d)" || exit 0
+          for i in 1 2 3 4 5; do git pull --rebase -X theirs && git push && break; git rebase --abort 2>/dev/null; sleep $((i*5)); done

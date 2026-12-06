@@ -1,0 +1,457 @@
+"""Alpaca 模拟账户 · 短 / 中 / 长三线自动操作（设计见 shared/设计/Alpaca模拟账户-三线操作系统-V1.0.md）。
+
+只连 Alpaca **模拟**地址（PAPER_URL 写死），启动时校验账号是模拟账户（account_number 以 PA 开头），否则退出。
+用户 2026-12-06 批准；Claude 专门负责。不碰真实账户，不构成投资建议。
+
+用法（GitHub Actions paper-trading.yml）：
+  python scripts/paper_trading.py open     # 开盘后 9:35：同步 → 按上一交易日收盘信号离场 → 新开仓 → 挂止损
+  python scripts/paper_trading.py guard    # 10:05：同步成交 → 确保每个持仓都有止损单
+  python scripts/paper_trading.py close    # 收盘后 16:10：同步 → 确保止损 → 记净值 → 写报告 → Discord
+  python scripts/paper_trading.py plan     # 本地 / 无密钥：只打印今天会买卖什么（不连账户）
+密钥：优先 APCA_PAPER_KEY_ID / APCA_PAPER_SECRET_KEY，没有就用 APCA_API_KEY_ID / APCA_API_SECRET_KEY。
+"""
+from __future__ import annotations
+
+import json
+import os
+import sys
+from datetime import date
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+ROOT = Path(__file__).resolve().parents[1]
+D = ROOT / "data" / "paper_trading"
+K = ROOT / "data" / "kline"
+PAPER_URL = "https://paper-api.alpaca.markets"  # 写死：永远不连真实账户
+
+LINES = {  # 资金占比、最多几只、单笔风险（占总资金）、订单前缀
+    "短线": {"share": 0.30, "max_n": 3, "risk": 0.005, "pre": "S"},
+    "中线": {"share": 0.30, "max_n": 4, "risk": 0.01, "pre": "M"},
+    "长线": {"share": 0.40, "max_n": 8, "risk": 0.01, "pre": "L"},
+}
+MAX_POS = 0.10       # 单只 ≤ 总资金 10%
+MONTH_STOP = -0.06   # 当月亏 6% 暂停新开仓
+LONG_STOP = 0.15     # 长线止损 15%
+COLS = ["线", "代码", "入场日", "入场价", "股数", "止损", "初始风险", "批次", "已减半", "状态", "备注"]
+
+
+# ---------- 数据 ----------
+def kline(t: str) -> pd.DataFrame:
+    return pd.read_csv(K / f"{t}.csv", index_col=0, parse_dates=True)
+
+
+def atr14(b: pd.DataFrame) -> float:
+    tr = pd.concat([b["High"] - b["Low"], (b["High"] - b["Close"].shift()).abs(), (b["Low"] - b["Close"].shift()).abs()], axis=1).max(axis=1)
+    return float(tr.ewm(alpha=1 / 14, adjust=False).mean().iloc[-1])
+
+
+def load_state() -> pd.DataFrame:
+    p = D / "持仓.csv"
+    if p.is_file():
+        s = pd.read_csv(p, dtype=str).fillna("")
+        return s.reindex(columns=COLS, fill_value="")
+    return pd.DataFrame(columns=COLS)
+
+
+def save_state(s: pd.DataFrame) -> None:
+    D.mkdir(parents=True, exist_ok=True)
+    s.to_csv(D / "持仓.csv", index=False)
+
+
+def switch_on() -> bool:
+    p = D / "开关.json"
+    return not p.is_file() or json.loads(p.read_text(encoding="utf-8")).get("enabled", True) is True
+
+
+def value_lists() -> tuple[set, set]:
+    sys.path.insert(0, str(ROOT / "scripts"))
+    import resonance_board as rb  # noqa: PLC0415
+    good, _ = rb.good_company_set()
+    return rb.value_set(), good
+
+
+# ---------- 选股（纯函数，可测试） ----------
+def pick_short(r: pd.DataFrame, taken: set, n: int) -> pd.DataFrame:
+    """短线·技术：②上升、技术 ≥4、ADX ≥20、20/60 日跑赢 SPY、5 日大单不为负、情绪非贪婪、SQM 非 🟠/🔴；按 20 日相对强度。"""
+    m = ((r["阶段"] == "②上升") & (r["技术"] >= 4) & (r["ADX值"] >= 20) & (r["相对20"] > 0) & (r["相对60"] > 0)
+         & ~(r["资金"] < 0) & ~r["情绪档"].astype(str).str.contains("贪婪") & ~r["统一结论"].astype(str).str.match("🟠|🔴")
+         & ~r["代码"].isin(taken))
+    return r[m].sort_values("相对20", ascending=False).head(n)
+
+
+def pick_mid(r: pd.DataFrame, taken: set, n: int) -> pd.DataFrame:
+    """中线·SQM：✅（价值因子）+ ②上升 + 技术 ≥3；按趋势分。"""
+    m = r["统一结论"].astype(str).str.startswith("✅") & (r["阶段"] == "②上升") & (r["技术"] >= 3) & ~r["代码"].isin(taken)
+    return r[m].sort_values("趋势分", ascending=False).head(n)
+
+
+def pick_long(r: pd.DataFrame, taken: set, n: int, value: set, good: set) -> pd.DataFrame:
+    """长线·价值 + 基本面：价值前 20% ∩ 好公司 ∩ 非④下跌；按趋势分（同等便宜里先买走势健康的）。"""
+    m = r["代码"].isin(value & good) & (r["阶段"] != "④下跌") & ~r["代码"].isin(taken)
+    return r[m].sort_values("趋势分", ascending=False).head(n)
+
+
+def not_correlated(t: str, held: list, day=None, hi: float = 0.7) -> bool:
+    if not held:
+        return True
+    try:
+        px = pd.DataFrame({x: kline(x)["Close"] for x in held + [t]})
+        if day is not None:
+            px = px[px.index <= day]
+        c = px.pct_change().tail(120).corr()[t].drop(t)
+        return not (c > hi).any()
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def shares(equity: float, line: str, px: float, stop: float, line_room: float, gate: float, batch: float = 1.0) -> int:
+    """股数 = min(单笔风险 ÷ 每股风险, 单只 10%, 该线剩余额度) × 大盘闸门 × 批次比例。"""
+    if px <= 0 or stop >= px:
+        return 0
+    risk = equity * LINES[line]["risk"] * gate
+    n = min(risk / (px - stop), equity * MAX_POS / px, max(line_room, 0) / px) * batch
+    return max(int(n), 0)
+
+
+def stop_for(line: str, row: pd.Series, a: float) -> float:
+    c = float(row["收盘"])
+    if line == "短线":
+        return round(c + 0.3 * a - a, 2)            # 限价（收盘 + 0.3ATR）下方 1 ATR
+    if line == "中线":
+        s = min(float(row["止损价"]) if pd.notna(row["止损价"]) else c - a, c - a)
+        return round(max(s, c * 0.92), 2)           # 最多 8%
+    return round(c * (1 - LONG_STOP), 2)
+
+
+def exit_reason(p: pd.Series, row: pd.Series | None, b: pd.DataFrame, value: set, good: set, month_start: bool) -> tuple[str, str]:
+    """返回（动作, 原因）：动作 = 'all' / 'half' / ''。只用上一交易日收盘及以前的数据。"""
+    c = float(b["Close"].iloc[-1])
+    entry, r0 = float(p["入场价"]), float(p["初始风险"] or 0)
+    held_days = int((b.index > pd.Timestamp(p["入场日"])).sum())
+    halved = p["已减半"] == "1"
+    sqm_sell = row is not None and bool(pd.Series([str(row["统一结论"])]).str.match("🟠|🔴").iloc[0])
+    if p["线"] == "短线":
+        if r0 > 0 and not halved and c >= entry + 2 * r0:
+            return "half", "+2R 先卖一半"
+        if halved and c < b["Close"].tail(10).mean():
+            return "all", "减半后跌破 10 日线"
+        if held_days >= 10 and (r0 <= 0 or c < entry + r0):
+            return "all", "10 天没到 +1R（时间止损）"
+        if sqm_sell:
+            return "all", "SQM 顶部 / 派发"
+    elif p["线"] == "中线":
+        if not halved and c >= entry * 1.20:
+            return "half", "+20% 先卖一半"
+        if len(b) >= 50 and c < b["Close"].tail(50).mean():
+            return "all", "收盘跌破 50 日线"
+        if sqm_sell:
+            return "all", "SQM 顶部 / 派发"
+    elif p["线"] == "长线" and month_start:
+        if p["代码"] not in value:
+            return "all", "月度复核：掉出价值前 20%"
+        if p["代码"] not in good:
+            return "all", "月度复核：不再是好公司（盈利能力 / 应计质量）"
+    return "", ""
+
+
+# ---------- Alpaca 模拟账户 ----------
+class Paper:
+    def __init__(self) -> None:
+        import requests  # noqa: PLC0415
+        k = os.getenv("APCA_PAPER_KEY_ID") or os.getenv("APCA_API_KEY_ID") or ""
+        s = os.getenv("APCA_PAPER_SECRET_KEY") or os.getenv("APCA_API_SECRET_KEY") or ""
+        if not k or not s:
+            raise SystemExit("没有 Alpaca 密钥")
+        self.h = requests.Session()
+        self.h.headers.update({"APCA-API-KEY-ID": k, "APCA-API-SECRET-KEY": s})
+        acct = self.get("/v2/account")
+        if not str(acct.get("account_number", "")).startswith("PA"):
+            raise SystemExit("不是 Alpaca 模拟账户，拒绝运行")
+        self.acct = acct
+
+    def _req(self, method: str, path: str, **kw):
+        r = self.h.request(method, PAPER_URL + path, timeout=30, **kw)
+        if r.status_code in (401, 403):
+            raise SystemExit(f"模拟地址拒绝这组密钥（HTTP {r.status_code}）：需要在 Alpaca Paper 页面生成模拟密钥，存为 APCA_PAPER_KEY_ID / APCA_PAPER_SECRET_KEY")
+        r.raise_for_status()
+        return r.json() if r.text else {}
+
+    def get(self, path, **params):
+        return self._req("GET", path, params=params)
+
+    def order(self, sym: str, qty: int, side: str, typ: str = "market", tif: str = "day", limit=None, stop=None, cid: str = ""):
+        body = {"symbol": sym, "qty": str(qty), "side": side, "type": typ, "time_in_force": tif}
+        if limit is not None:
+            body["limit_price"] = f"{limit:.2f}"
+        if stop is not None:
+            body["stop_price"] = f"{stop:.2f}"
+        if cid:
+            body["client_order_id"] = cid[:48]
+        return self._req("POST", "/v2/orders", json=body)
+
+    def cancel(self, oid: str):
+        return self._req("DELETE", f"/v2/orders/{oid}")
+
+    def open_orders(self, sym: str | None = None) -> list:
+        o = self.get("/v2/orders", status="open", limit=500)
+        return [x for x in o if sym is None or x["symbol"] == sym]
+
+    def positions(self) -> dict:
+        return {p["symbol"]: p for p in self.get("/v2/positions")}
+
+
+# ---------- 流程 ----------
+def sync(api: Paper, s: pd.DataFrame) -> pd.DataFrame:
+    """按 Alpaca 实际持仓更新状态：待成交 → 持有（记成交均价）；持有但仓位没了 → 已平仓（多半是止损触发）。"""
+    pos = api.positions()
+    open_buys = {o["symbol"] for o in api.open_orders() if o["side"] == "buy"}
+    for i, p in s.iterrows():
+        t = p["代码"]
+        if p["状态"] == "待成交":
+            if t in pos:
+                s.at[i, "状态"] = "持有"
+                s.at[i, "入场价"] = f"{float(pos[t]['avg_entry_price']):.2f}"
+                s.at[i, "股数"] = str(int(float(pos[t]["qty"])))
+                s.at[i, "初始风险"] = f"{float(s.at[i, '入场价']) - float(p['止损']):.2f}"
+            elif t not in open_buys:
+                s.at[i, "状态"] = "未成交撤销"
+        elif p["状态"] == "持有":
+            if t not in pos:
+                s.at[i, "状态"] = "已平仓"
+                s.at[i, "备注"] = (p["备注"] + "｜仓位已清（止损触发或手动）").strip("｜")
+            else:
+                s.at[i, "股数"] = str(int(float(pos[t]["qty"])))
+    return s
+
+
+def ensure_stops(api: Paper, s: pd.DataFrame) -> None:
+    """每个持仓都要有覆盖全部股数的 GTC 止损单；不对就撤掉重挂。"""
+    pos = api.positions()
+    for _, p in s[s["状态"] == "持有"].iterrows():
+        t = p["代码"]
+        if t not in pos:
+            continue
+        qty = int(float(pos[t]["qty"]))
+        stops = [o for o in api.open_orders(t) if o["side"] == "sell" and o["type"] == "stop"]
+        if sum(int(float(o["qty"])) for o in stops) == qty and all(abs(float(o["stop_price"]) - float(p["止损"])) < 0.01 for o in stops):
+            continue
+        for o in stops:
+            api.cancel(o["id"])
+        if qty > 0:
+            api.order(t, qty, "sell", "stop", "gtc", stop=float(p["止损"]), cid=f"{LINES[p['线']]['pre']}-STOP-{t}-{date.today():%m%d}")
+
+
+def month_paused(equity: float) -> bool:
+    p = D / "净值.csv"
+    if not p.is_file():
+        return False
+    nv = pd.read_csv(p, parse_dates=["日期"])
+    prev = nv[nv["日期"] < pd.Timestamp(date.today().replace(day=1))]
+    if prev.empty:
+        return False
+    return equity / float(prev["净值"].iloc[-1]) - 1 <= MONTH_STOP
+
+
+def plan(s: pd.DataFrame, equity: float, mv: dict, month_start: bool) -> tuple[list, list]:
+    """返回（卖单计划, 买单计划）。只用 data/resonance_board.csv 与 data/kline（上一交易日收盘）。"""
+    r = pd.read_csv(ROOT / "data/resonance_board.csv")
+    rr = r.set_index("代码")
+    value, good = value_lists()
+    spy = kline("SPY")["Close"]
+    gate = 0.5 if spy.iloc[-1] < spy.tail(200).mean() else 1.0
+    sells = []
+    for i, p in s[s["状态"] == "持有"].iterrows():
+        act, why = exit_reason(p, rr.loc[p["代码"]] if p["代码"] in rr.index else None, kline(p["代码"]), value, good, month_start)
+        if act:
+            sells.append({"i": i, "代码": p["代码"], "动作": act, "原因": why})
+    buys = []
+    if month_paused(equity):
+        return sells, buys
+    active = s[s["状态"].isin(["持有", "待成交"])]
+    taken = set(active["代码"])
+    held = list(taken)
+    for line, cfg in LINES.items():
+        if line == "短线" and gate < 1:
+            continue  # 大盘承压：短线暂停
+        mine = active[active["线"] == line]
+        room = equity * cfg["share"] - sum(mv.get(t, 0.0) for t in mine["代码"])
+        slots = cfg["max_n"] - len(mine)
+        if line == "长线":
+            if not month_start:
+                continue
+            for i, p in mine.iterrows():  # 已有长线：第 2、3 批
+                if p["状态"] == "持有" and int(p["批次"] or 1) < 3 and p["代码"] in value & good and p["代码"] in rr.index:
+                    row = rr.loc[p["代码"]]
+                    n = shares(equity, line, float(row["收盘"]), float(p["止损"]), room, gate, 1 / 3)
+                    if n > 0:
+                        buys.append({"线": line, "代码": p["代码"], "股数": n, "类型": "market", "限价": None, "止损": float(p["止损"]), "加仓行": i})
+                        room -= n * float(row["收盘"])
+            cand = pick_long(r, taken, 3 * cfg["max_n"], value, good)
+        elif line == "中线":
+            cand = pick_mid(r, taken, 3 * cfg["max_n"])
+        else:
+            cand = pick_short(r, taken, 3 * cfg["max_n"])
+        for _, row in cand.iterrows():
+            if slots <= 0 or room <= 0:
+                break
+            t = row["代码"]
+            if not not_correlated(t, held):
+                continue
+            try:
+                a = atr14(kline(t))
+            except Exception:  # noqa: BLE001
+                continue
+            stop = stop_for(line, row, a)
+            lim = round(float(row["收盘"]) + 0.3 * a, 2) if line == "短线" else None
+            px = lim or float(row["收盘"])
+            n = shares(equity, line, px, stop, room, gate, 1 / 3 if line == "长线" else 1.0)
+            if n <= 0:
+                continue
+            buys.append({"线": line, "代码": t, "股数": n, "类型": "limit" if lim else "market", "限价": lim, "止损": stop})
+            taken.add(t)
+            held.append(t)
+            room -= n * px
+            slots -= 1
+    return sells, buys
+
+
+def first_trading_day_of_month(api: Paper) -> bool:
+    today = date.today()
+    cal = api.get("/v2/calendar", start=today.replace(day=1).isoformat(), end=today.isoformat())
+    return bool(cal) and cal[0]["date"] == today.isoformat()
+
+
+def run_open(api: Paper) -> list[str]:
+    clock = api.get("/v2/clock")
+    if not clock.get("is_open"):
+        return ["今天休市，不操作"]
+    s = sync(api, load_state())
+    for o in api.open_orders():  # 昨天没成交的买入限价单撤掉
+        if o["side"] == "buy" and not str(o["submitted_at"]).startswith(date.today().isoformat()):
+            api.cancel(o["id"])
+    pos = api.positions()
+    mv = {t: float(p["market_value"]) for t, p in pos.items()}
+    equity = float(api.get("/v2/account")["equity"])
+    sells, buys = plan(s, equity, mv, first_trading_day_of_month(api))
+    log = []
+    for x in sells:
+        p = s.loc[x["i"]]
+        t = p["代码"]
+        if t not in pos:
+            continue
+        qty = int(float(pos[t]["qty"]))
+        n = qty if x["动作"] == "all" else qty // 2
+        if n <= 0:
+            continue
+        for o in api.open_orders(t):
+            if o["side"] == "sell":
+                api.cancel(o["id"])
+        api.order(t, n, "sell", cid=f"{LINES[p['线']]['pre']}-SELL-{t}-{date.today():%m%d}")
+        if x["动作"] == "all":
+            s.at[x["i"], "状态"] = "已卖出"
+        else:
+            s.at[x["i"], "已减半"] = "1"
+        s.at[x["i"], "备注"] = (p["备注"] + f"｜{date.today()} {x['原因']}").strip("｜")
+        log.append(f"🔴 {p['线']} 卖 {t} {n} 股：{x['原因']}")
+    for b in buys:
+        api.order(b["代码"], b["股数"], "buy", b["类型"], "day", limit=b["限价"], cid=f"{LINES[b['线']]['pre']}-BUY-{b['代码']}-{date.today():%m%d}")
+        if "加仓行" in b:
+            i = b["加仓行"]
+            s.at[i, "批次"] = str(int(s.at[i, "批次"] or 1) + 1)
+            s.at[i, "备注"] = (s.at[i, "备注"] + f"｜{date.today()} 第 {s.at[i, '批次']} 批 {b['股数']} 股").strip("｜")
+            s.at[i, "状态"] = "持有"
+        else:
+            s.loc[len(s)] = {"线": b["线"], "代码": b["代码"], "入场日": date.today().isoformat(), "入场价": "", "股数": str(b["股数"]),
+                             "止损": f"{b['止损']:.2f}", "初始风险": "", "批次": "1", "已减半": "", "状态": "待成交", "备注": ""}
+        log.append(f"🟢 {b['线']} 买 {b['代码']} {b['股数']} 股（{'限价 ' + format(b['限价'], '.2f') if b['限价'] else '市价'}，止损 {b['止损']:.2f}）")
+    save_state(s)
+    return log or ["今天没有买卖"]
+
+
+def run_guard(api: Paper) -> list[str]:
+    s = sync(api, load_state())
+    save_state(s)
+    ensure_stops(api, s)
+    return []
+
+
+def run_close(api: Paper) -> list[str]:
+    s = sync(api, load_state())
+    save_state(s)
+    ensure_stops(api, s)
+    acct = api.get("/v2/account")
+    pos = api.positions()
+    eq = float(acct["equity"])
+    line_mv = {ln: sum(float(pos[t]["market_value"]) for t in s[(s["线"] == ln) & (s["状态"] == "持有")]["代码"] if t in pos) for ln in LINES}
+    p = D / "净值.csv"
+    nv = pd.read_csv(p) if p.is_file() else pd.DataFrame(columns=["日期", "净值", "现金", "短线市值", "中线市值", "长线市值", "SPY"])
+    spy = float(kline("SPY")["Close"].iloc[-1])
+    nv = nv[nv["日期"] != date.today().isoformat()]
+    nv.loc[len(nv)] = [date.today().isoformat(), round(eq, 2), round(float(acct["cash"]), 2), *(round(line_mv[ln], 2) for ln in LINES), spy]
+    nv.to_csv(p, index=False)
+    report(s, nv, pos)
+    first = nv.iloc[0]
+    return [f"📒 模拟盘 {date.today()}：净值 {eq:,.0f}（累计 {eq / float(first['净值']) - 1:+.2%}，SPY {spy / float(first['SPY']) - 1:+.2%}）"
+            + "；" + "，".join(f"{ln} {line_mv[ln]:,.0f}" for ln in LINES)]
+
+
+def report(s: pd.DataFrame, nv: pd.DataFrame, pos: dict) -> None:
+    first, last = nv.iloc[0], nv.iloc[-1]
+    L = [f"# Alpaca 模拟账户 · 三线 · {last['日期']}", "",
+         "💭 Alpaca **模拟账户**（paper），不碰真实账户，不构成投资建议。规则：`shared/设计/Alpaca模拟账户-三线操作系统-V1.0.md`；Claude 负责。", "",
+         f"**净值** {float(last['净值']):,.0f}（自 {first['日期']} {float(last['净值']) / float(first['净值']) - 1:+.2%}；同期 SPY {float(last['SPY']) / float(first['SPY']) - 1:+.2%}）　现金 {float(last['现金']):,.0f}", ""]
+    for ln in LINES:
+        rows = s[(s["线"] == ln) & (s["状态"].isin(["持有", "待成交"]))]
+        L += [f"## {ln}（目标 {LINES[ln]['share']:.0%}，最多 {LINES[ln]['max_n']} 只）", ""]
+        if rows.empty:
+            L += ["空仓。", ""]
+            continue
+        L += ["| 代码 | 状态 | 入场日 | 入场价 | 股数 | 止损 | 现价 | 盈亏 | R 倍数 |", "|---|---|---|---:|---:|---:|---:|---:|---:|"]
+        for _, p in rows.iterrows():
+            q = pos.get(p["代码"])
+            cur = float(q["current_price"]) if q else np.nan
+            ent = float(p["入场价"]) if p["入场价"] else np.nan
+            r0 = float(p["初始风险"]) if p["初始风险"] else np.nan
+            L.append(f"| {p['代码']} | {p['状态']} | {p['入场日']} | {ent:.2f} | {p['股数']} | {p['止损']} | {cur:.2f} | {cur / ent - 1:+.1%} | {(cur - ent) / r0:+.1f} |"
+                     if q and ent == ent else f"| {p['代码']} | {p['状态']} | {p['入场日']} | — | {p['股数']} | {p['止损']} | — | — | — |")
+        L += [""]
+    done = s[s["状态"].isin(["已卖出", "已平仓"])]
+    if len(done):
+        L += ["## 已结束", ""] + [f"- {p['线']} {p['代码']}（{p['入场日']} 入 {p['入场价']}）：{p['备注']}" for _, p in done.tail(20).iterrows()] + [""]
+    (ROOT / "shared" / "模拟盘.md").write_text("\n".join(L) + "\n", encoding="utf-8")
+
+
+def discord(lines: list[str]) -> None:
+    url = os.getenv("DISCORD_WEBHOOK_URL", "").strip()
+    if not url or not lines:
+        return
+    import requests  # noqa: PLC0415
+    requests.post(url, json={"content": "\n".join(lines)[:1990], "username": "模拟盘"}, timeout=30)
+
+
+def main(mode: str) -> int:
+    if mode == "plan":  # 不连账户：用空仓、10 万估算
+        sells, buys = plan(load_state(), 100_000.0, {}, month_start=True)
+        print(json.dumps({"卖": sells, "买": buys}, ensure_ascii=False, indent=1, default=str))
+        return 0
+    if not switch_on():
+        print("模拟盘总开关关闭：不下单")
+        return 0
+    try:
+        api = Paper()
+    except SystemExit as e:
+        discord([f"⚠️ 模拟盘没有运行：{e}"])
+        print(e)
+        return 0
+    out = {"open": run_open, "guard": run_guard, "close": run_close}[mode](api)
+    for x in out:
+        print(x)
+    if mode in ("open", "close"):
+        discord(out)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1] if len(sys.argv) > 1 else "plan"))
