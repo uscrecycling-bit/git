@@ -1,7 +1,7 @@
 """SQRC Stock Dashboard：按 W3Data 个股仪表盘的样式画（用户 2026-12-06：“根据里面的，创造与他一样的图型”）。
 
 同样 6 张、同样顺序、同样画法，竖着排成一张长图，手机上从上往下看：
-1. Fear Greed Index：上图收盘价折线；下图只在极端时出柱——贪婪（≥75）红柱向上、恐惧（≤25）绿柱向下，柱高 = 偏离 50 的分数 × 4
+1. Fear Greed Index：上图收盘价折线；下图按巴菲特“别人恐惧我贪婪”出柱——个股恐贪分处于一年内最低 10%（别人恐惧）→ 红色 Greed Score 向上；最高 10%（别人贪婪）→ 绿色 Fear Score 向下
 2. Darkpool Short Volume：FINRA 场外卖空量，柱子从 365 日均值画起，高于均值绿、低于红
 3. Short Term Trend：L（看多，绿）/ S（看空，红）分数柱（自算近似：DI 差 × ADX；W3Data MegaTrend 公式未公开）
 4. Option Call Volume：看涨成交量，从 365 日均值画起，高于绿、低于红
@@ -112,8 +112,13 @@ def draw(t: str) -> list[Path]:
     a1.set_xlim(-.6, len(px) - .4)
     fgs = fg.score(fg.components(d, benchmark=spy)).reindex(px.index)
     _frame(a1, f"{t} Fear Greed Index", px.index[-1], f"{px.iloc[-1]:.2f}", GREEN if px.iloc[-1] >= px.iloc[-2] else RED, None)
-    g = ((fgs - 50) * 4).where(fgs >= 75, 0).fillna(0)
-    f = ((fgs - 50) * 4).where(fgs <= 25, 0).fillna(0)
+    # 巴菲特口径（用户 2026-12-06：“根据巴菲特的方法”；对照 W3Data TSLA 图反推）：
+    #   别人恐惧 → 该贪婪 → Greed Score（红柱向上）；别人贪婪 → 该恐惧 → Fear Score（绿柱向下）。
+    #   “别人恐惧 / 贪婪”用个股恐惧贪婪分在过去一年里的分位：≤10% 为恐惧、≥90% 为贪婪；柱高 = 偏离程度 × 2000（刻度 ±200，同 W3Data）。
+    full = fg.score(fg.components(d, benchmark=spy))
+    pct = full.rolling(252, min_periods=120).apply(lambda z: (z[:-1] < z[-1]).mean(), raw=True).reindex(px.index)
+    g = ((0.10 - pct).clip(lower=0) * 2000).fillna(0)
+    f = (-(pct - 0.90).clip(lower=0) * 2000).fillna(0)
     x = np.arange(len(px))
     a2.bar(x, g.values, color=RED, width=.6)
     a2.bar(x, f.values, color=GREEN, width=.6)
