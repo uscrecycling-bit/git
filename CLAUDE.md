@@ -1,6 +1,6 @@
 # 给 Claude Code 的说明（本地终端、GitHub Actions 里的 @claude、网页版都会自动读这个文件）
 
-先读 `shared/从这里开始.md`（模型记忆，聊天被删也能恢复）和 `AGENTS.md`（所有 AI 的共同规则），再读这里。只做研究和信号，**不下单、不构成投资建议**。
+先读 `shared/从这里开始.md`（模型记忆，聊天被删也能恢复）和 `AGENTS.md`（所有 AI 的共同规则），再读这里。只做研究和信号，**不碰真实账户、不构成投资建议**；唯一例外：用户 2026-12-06 批准的 Alpaca **模拟账户**（paper-api，见 `shared/设计/Alpaca模拟账户-三线操作系统-V1.0.md`）。
 
 ## 你的角色：审核与合并（Claude 是唯一能直接改 main 的 AI）
 - Codex / ChatGPT / Muse 都只能提 PR 或写 `shared/`；**由 Claude 审核后合并**。
