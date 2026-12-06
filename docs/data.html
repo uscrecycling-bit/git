@@ -48,8 +48,8 @@ footer{max-width:1100px;margin:auto;padding:0 max(5vw,16px) 30px;color:var(--mut
 {
 const RAW = "https://raw.githubusercontent.com/uscrecycling-bit/git/main/";
 const BLOB = "https://github.com/uscrecycling-bit/git/blob/main/";
-const FOCUS = ["TSLA","SPCX","GOOGL","QQQ","SPY","AMD"];
-const FG = ["TSLA","GOOGL","AMD","NVDA","META"];
+const FOCUS = ["TSLA","SPCX","GOOGL","QQQ","SPY","AMD","META","SOXX","NVDA"];
+const FG = ["TSLA","SPCX","GOOGL","QQQ","SPY","AMD","META","SOXX","NVDA"];
 const ITEMS = ["1_FearGreed","2_DarkpoolShort","3_ShortTermTrend","4_CallVolume","5_PutCallRatio","6_OptionIV"];
 const dash = t => ITEMS.map(n => img(`reports/dashboard/${t}/${n}.png`)).join("");
 const bust = "?d=" + new Date().toISOString().slice(0,10);
@@ -83,7 +83,7 @@ const items = [
   {t:"Fear Greed Investing", s:"SPY 一年 K 线 + 贪婪分 / 恐惧分", html:()=>img("reports/sbi/大盘恐惧贪婪.png") + `<div class="links">${link("shared/幸运模型.md","幸运模型全文")}</div>`},
   {t:"Model Scorecard", s:"（替代 W3Data 的分享排行）各模型信号对错统计", html:()=>link("shared/模型成绩单.md","打开成绩单") + " · " + link("shared/模拟盘.md","模拟盘")},
   {t:"Tenbagger Stocks", s:"过去 6 年里 2 年内涨 10 倍以上", html:()=>link("shared/热门榜.md","打开热门榜（十倍股部分）")},
-  {t:"Stock Fear Greed", s:"关注股的恐惧贪婪曲线", tabs2:true},
+  {t:"Stock Fear Greed", s:"关注股 SQRC-FG 0–100（9 项五类）", tabs2:true},
   {t:"Trend · Resonance Board", s:"技术 8 指标 + 资金 + 情绪，875 只", html:()=>link("shared/共振榜.md","打开共振榜") + " · " + link("shared/今日清单.md","今日清单")},
   {t:"Market Breadth McClellan Oscillator", s:"振荡器 + 累积指数", html:()=>img("reports/sbi/详细/10a_McClellan振荡器.png") + img("reports/sbi/详细/10b_McClellan累积.png")},
   {t:"Option Call Volume", s:"SPY，和 365 日均值比", html:()=>img("reports/sbi/详细/11_SPY看涨期权量.png")},
@@ -100,7 +100,7 @@ L.addEventListener("toggle", e => {
   const b = d.querySelector(".body"); if (b.dataset.done) return;
   const x = items[+d.dataset.i];
   b.innerHTML = x.tabs ? tabs("dash", "") + `<div class="links">${link("shared/幸运模型.md","每只的读法")}</div>`
-              : x.tabs2 ? tabs("reports/full/", "_恐惧贪婪图.png", FG) : x.html();
+              : x.tabs2 ? tabs("reports/dashboard/", "/1_FearGreed.png", FG) : x.html();
   b.dataset.done = 1;
 }, true);
 L.addEventListener("click", e => {

@@ -1,7 +1,10 @@
-# 重点关注（用户 2026-12-05）：共振榜顶部单列，每天推 Discord。SPX 用 SPY 代表。
+# 重点关注（用户 2026-12-05；2026-12-06 加 META、SOXX、NVDA）：共振榜顶部单列，每天推 Discord。SPX 用 SPY 代表。
 TSLA
 SPCX
 GOOGL
 QQQ
 SPY
 AMD
+META
+SOXX
+NVDA
