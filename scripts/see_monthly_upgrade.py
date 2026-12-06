@@ -8,7 +8,8 @@ from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from simons_evolution.auto_upgrade import UpgradeEvaluationError, build_report
+from simons_evolution.auto_upgrade import UpgradeEvaluationError, build_report, load_json
+from simons_evolution.upgrade_lifecycle import advance, initial_state, load_month_result, save_state
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -44,7 +45,9 @@ def render_markdown(report: dict) -> str:
                            ("deflated_sharpe_probability", "打折夏普概率"),
                            ("max_drawdown", "最大回撤"), ("turnover", "换手")):
             lines.append(f"| {label} | {report['champion'][key]:.4f} | {report['challenger'][key]:.4f} |")
-    lines += ["", "不下单。目前只生成审计报告（正式权重接口和同日双模型纸面成绩尚未接通）。",
+    if report.get("lifecycle_action"):
+        lines.append(f"- 试用状态动作：{report['lifecycle_action']}")
+    lines += ["", "不下单。目前只生成审计报告（正式权重接口和候选专属试用成绩尚待接通）。",
               "候选晋级需相同 Alpaca 快照、发现期与验证期隔离、次日开盘成交、单边 0.10% 成本、独立复查；"
               "通过后按用户选择 B 全自动执行试用 / 转正 / 回滚，总开关 data/simons/auto_upgrade.json。", ""]
     return "\n".join(lines)
@@ -58,6 +61,8 @@ def main() -> int:
     parser.add_argument("--research", type=Path)
     parser.add_argument("--competition", type=Path, default=ROOT / "out/champion_challenger.json")
     parser.add_argument("--output", type=Path)
+    parser.add_argument("--state", type=Path, default=ROOT / "data/simons/upgrade_state.json")
+    parser.add_argument("--trial-result", type=Path, default=ROOT / "data/simons/trial_monthly_result.json")
     args = parser.parse_args()
     if args.schedule_check:
         run = load_switch(args.policy) and (args.force or is_first_saturday())
@@ -79,7 +84,21 @@ def main() -> int:
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(report, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     args.output.with_suffix(".md").write_text(render_markdown(report), encoding="utf-8")
-    print(f"SEE 月度升级检查：{report['status']} → {args.output}")
+    if not failed:
+        policy = load_json(args.policy)
+        if args.state.is_file():
+            state = load_json(args.state)
+        else:
+            weights_path = ROOT / "data/simons/weights.json"
+            weights = load_json(weights_path) if weights_path.is_file() else {"价值因子": 1.0}
+            state = initial_state(weights)
+        trial_result = load_month_result(args.trial_result, repository_root=ROOT)
+        state, action = advance(state, policy, report=report, month_result=trial_result)
+        report["lifecycle_action"] = action
+        save_state(args.state, state)
+        args.output.write_text(json.dumps(report, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        args.output.with_suffix(".md").write_text(render_markdown(report), encoding="utf-8")
+    print(f"SEE 月度升级检查：{report['status']} → lifecycle={report.get('lifecycle_action', 'unchanged')}")
     return 1 if failed else 0
 
 
