@@ -1134,6 +1134,19 @@ def today_list(r: pd.DataFrame, day, above: bool) -> list[str]:
     L += ["| 代码 | 收盘 | 5 日 | 5 日大单 | 情绪 | 底部判断 |", "|---|---:|---:|---:|---|---|"] + [
         f"| {x['代码']} | {x['收盘']:.2f} | {x['5日']:+.1%} | {'—' if pd.isna(x['资金']) else format(x['资金'], '+.1%')} | {x['情绪档']} | {x['底部结论']} |"
         for _, x in pk.iterrows()] if len(pk) else ["今天没有。"]
+    # 📡 三方信号（用户 2026-12-06：“幸运信号，顺哥信号，鲍教授信号”）：只展示最新判断，观察 0 票
+    src = [("幸运模型", "🍀 幸运模型（W3Data 方法）", "shared/幸运模型.md"), ("顺哥", "👤 顺哥", "shared/顺哥操作.md"), ("鲍博士", "🎓 鲍教授", "shared/鲍博士信号.md")]
+    rows3 = []
+    for name, label, doc in src:
+        f = ROOT / "data/signals" / f"{name}.csv"
+        if f.is_file():
+            g = pd.read_csv(f, dtype={"日期": str})
+            if len(g):
+                d0 = g["日期"].max()
+                last = g[g["日期"] == d0]
+                rows3.append(f"- **{label}**（{d0}）：" + "，".join(f"{x['代码']} {x['方向']}" for _, x in last.iterrows()) + f" → `{doc}`")
+    if rows3:
+        L += ["", "## 📡 三方信号（最新判断；观察，成绩单自动打分）", ""] + rows3
     L += ["", "## 🟠 减仓 / 离场（顶部或派发信号，持有者先卖）", "",
           ("、".join(f"{x['代码']} {x['收盘']:.2f}" for _, x in sell.iterrows()) or "没有"), ""]
     return L
