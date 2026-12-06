@@ -38,6 +38,7 @@ jobs:
         run: |
           python scripts/sbi_report.py || echo "幸运模型出错"
           python scripts/sbi_charts.py || echo "幸运模型详细图出错"
+          python scripts/sbi_dashboard.py || echo "幸运模型仪表盘出错"
       - name: 提交
         run: |
           git config user.name "github-actions[bot]"

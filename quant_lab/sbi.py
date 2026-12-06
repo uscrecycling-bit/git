@@ -87,7 +87,7 @@ def _breadth_osc() -> pd.Series:
 
 
 def gauges() -> pd.DataFrame:
-    """9 个仪表盘的原始值（已统一方向：越高越看多）。缺数据的列为空。"""
+    """10 个仪表盘的原始值（已统一方向：越高越看多）。缺数据的列为空。"""
     s = spy()
     out = {}
     c, h, l, v = s["Close"], s["High"], s["Low"], s["Volume"]
@@ -126,6 +126,10 @@ def gauges() -> pd.DataFrame:
     nl = _csv("data/macro/net_liquidity.csv")
     if not nl.empty and "4周变化" in nl:
         out["净流动性"] = nl["4周变化"].reindex(c.index, method="ffill")
+    # 10 大盘恐惧贪婪（MegaFG 式；用户 2026-12-06 “添加进入模型”）：巴菲特“别人恐惧我贪婪”→ 反向，越恐惧越看多
+    fgm = _csv("data/fear_greed/history_market.csv")
+    if not fgm.empty and "score" in fgm:
+        out["大盘恐惧贪婪"] = -fgm["score"]
     # 宏观数据可能晚 1–2 天发布：最多向前沿用 3 个交易日（只用过去的值）
     g = pd.DataFrame({k: v.reindex(v.index.union(c.index)).ffill(limit=3).reindex(c.index) if len(v) else pd.Series(np.nan, index=c.index)
                       for k, v in out.items()})
