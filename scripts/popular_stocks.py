@@ -16,6 +16,41 @@ sys.path.insert(0, str(ROOT))
 from quant_lab import popular as pp  # noqa: E402
 
 
+SECTOR = {"XLK": "TECHNOLOGY", "XLF": "FINANCIAL", "XLV": "HEALTHCARE", "XLY": "CONSUMER CYCLICAL", "XLP": "CONSUMER DEFENSIVE",
+          "XLE": "ENERGY", "XLI": "INDUSTRIALS", "XLB": "BASIC MATERIALS", "XLU": "UTILITIES", "XLRE": "REAL ESTATE",
+          "XLC": "COMMUNICATION SERVICES"}
+
+
+def build_latest() -> Path | None:
+    """网页第 2 项用的宽表（用户 2026-12-06：“页面是横着连在一起”“最后面来源也写着”），列同 W3Data：
+    Rank、Symbol、Price、PriceChg%、DarkPool Moneyflow（FINRA 场外卖空股数，百万股）、Fear Greed Index、OptionIV、YTD%、ListDate（第一次上榜日）、Datetime、Info（名称 + 行业）。"""
+    out = ROOT / "reports" / "popular"
+    days = sorted(out.glob("20??-??-??.csv"))
+    if not days:
+        return None
+    first: dict[str, str] = {}
+    for f in days:
+        for tk in pd.read_csv(f, encoding="utf-8-sig", usecols=["代码"])["代码"]:
+            first.setdefault(tk, f.stem)
+    t = pd.read_csv(days[-1], encoding="utf-8-sig").sort_values("热度排名")
+    sm = ROOT / "data" / "sector_map.csv"
+    sec = pd.read_csv(sm).set_index("代码")["行业ETF"].map(SECTOR).to_dict() if sm.is_file() else {}
+    flow = {"偏多": "Bullish", "偏空": "Bearish", "中性": "Neutral"}
+    import html  # noqa: PLC0415
+    w = pd.DataFrame({
+        "Rank": t["热度排名"].astype(int), "Symbol": t["代码"], "Price": t["收盘"].round(2), "PriceDate": t["数据日期"],
+        "PriceChg%": (t["涨跌幅"] * 100).round(2),
+        "DarkPoolFlow": t["暗池W3"].fillna("") if "暗池W3" in t else t["暗池方向"].map(flow).fillna(""),
+        "DarkPoolM": (t["暗池买盘$"] / t["收盘"] / 1e6).round(2), "DarkPoolDate": t["暗池日期"],
+        "FearGreed": t["恐惧贪婪"].round(1), "OptionIV": (t["期权IV"] * 100).round(2), "YTD%": (t["年内涨幅"] * 100).round(2),
+        "ListDate": t["代码"].map(first), "Datetime": days[-1].stem,
+        "Info": [html.unescape(str(n)) + (f"; {sec[c]}" if c in sec else "") for n, c in zip(t["名称"].fillna(""), t["代码"])],
+    })
+    p = out / "latest.csv"
+    w.to_csv(p, index=False)
+    return p
+
+
 def main(top: int = 25):
     import yfinance as yf
 
@@ -59,6 +94,19 @@ def main(top: int = 25):
     dp = pp.darkpool_signal(fh[fh["Symbol"].isin(t.index)] if not fh.empty else fh, pd.Series(closes))
     t = t.join(dp[["暗池日期", "场外卖空占比", "偏离z", "暗池方向", "暗池买盘$"]] if len(dp) else pd.DataFrame(index=t.index))
 
+    # 用户 2026-12-06：“dark pool 数据很重要”。W3Data 的 DarkPool Moneyflow 反推 = FINRA 场外卖空**股数**（GOOGL 12-04：2.76M 对上）；
+    # Bullish / Bearish 先按它 Dashboard 的画法：卖空股数 ≥ 365 日均值（本地 data/finra_short 有就用，没有用近 20 日均）→ Bullish。待监控核对。
+    if not fh.empty:
+        g = fh[fh["Symbol"].isin(t.index)].sort_values("Date").groupby("Symbol")["ShortVolume"]
+        avg20 = g.apply(lambda x: x.iloc[:-1].mean())
+        avg = {}
+        for tk in t.index:
+            f = ROOT / "data" / "finra_short" / f"{tk}.csv"
+            avg[tk] = float(pd.read_csv(f)["short"].tail(250).mean()) if f.is_file() else avg20.get(tk, np.nan)
+        t["暗池股数"] = t["暗池买盘$"] / t["收盘"]
+        t["暗池均值股数"] = pd.Series(avg)
+        t["暗池W3"] = np.where(t["暗池股数"] >= t["暗池均值股数"], "Bullish", np.where(t["暗池均值股数"].notna(), "Bearish", ""))
+
     ivs = {}
     for tk in t.index:
         try:
@@ -88,8 +136,12 @@ def main(top: int = 25):
             f"{f(r['恐惧贪婪'], '{:.0f}')} {r['情绪']} | {f(r['期权IV'] * 100 if pd.notna(r['期权IV']) else np.nan, '{:.0f}')} |")
     text = "\n".join(lines) + "\n"
     (out / "最新.md").write_text(text, encoding="utf-8")
+    build_latest()
     print(text)
 
 
 if __name__ == "__main__":
+    if sys.argv[1:] == ["latest"]:
+        print(build_latest())
+        sys.exit(0)
     main(int(sys.argv[1]) if len(sys.argv) > 1 else 25)
