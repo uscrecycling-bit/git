@@ -43,13 +43,13 @@ const RAW = "https://raw.githubusercontent.com/uscrecycling-bit/git/main/";
 const BLOB = "https://github.com/uscrecycling-bit/git/blob/main/";
 const FOCUS = ["TSLA","SPCX","GOOGL","QQQ","SPY","AMD"];
 const FG = ["TSLA","GOOGL","AMD","NVDA","META"];
-const ITEMS = ["1_FearGreed","2_DarkpoolShort","3_ShortTermTrend","4_CallVolume","5_PutVolume","6_PutCallRatio","7_OptionIV"];
+const ITEMS = ["1_FearGreed","2_DarkpoolShort","3_ShortTermTrend","4_CallVolume","5_PutCallRatio","6_OptionIV"];
 const dash = t => ITEMS.map(n => img(`reports/dashboard/${t}/${n}.png`)).join("");
 const bust = "?d=" + new Date().toISOString().slice(0,10);
 const img = p => `<img loading="lazy" alt="" src="${RAW}${encodeURI(p)}${bust}">`;
 const link = (p, t) => `<a href="${BLOB}${encodeURI(p)}">${t}</a>`;
 const items = [
-  {t:"Stock Dashboard", s:"恐惧贪婪、暗池卖空、短期趋势、看涨成交、看跌成交、Put/Call、IV", tabs:true},
+  {t:"Stock Dashboard", s:"恐惧贪婪、暗池卖空、短期趋势、看涨成交、Put/Call、IV", tabs:true},
   {t:"Most Popular Stocks Today", s:"社交热度前列 + 暗池 + 恐惧贪婪 + IV", html:()=>link("reports/popular/最新.md","打开热度榜")},
   {t:"Top ETFs Today", s:"当日涨跌 + 暗池资金流", html:()=>link("shared/热门榜.md","打开热门榜（ETF 部分）")},
   {t:"Top Gainer Stocks Today", s:"股价 ≥5、成交额 ≥2000 万美元", html:()=>link("shared/热门榜.md","打开热门榜（涨幅部分）") + " · " + link("shared/今日清单.md","今日清单")},
