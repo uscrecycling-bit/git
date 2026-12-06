@@ -5,6 +5,7 @@
 
 输出 fundamentals_pit.parquet（长表）：ticker, filed（申报日 = 最早可用日）, field, value
   field：净利润、盈利能力、应计质量、资产增长（年度）；SUE、EPS（季度）；股数（dei）
+         + 选股大师用（2026-12-06）：营业利润、营收、经营现金流、总资产、流动资产/负债、有息负债、现金、固定资产、股东权益、EPS年、稀释股数、F分数、F项数、EPS3年增速
 用法：python scripts/build_fundamentals.py <股票清单文件或 parquet> <输出目录>
 💭 研究数据，不构成投资建议。
 """
@@ -42,6 +43,9 @@ def events_for(facts: dict) -> pd.DataFrame:
         s = fp.sue_events(q)
         if not s.empty and {"filed", "SUE"} <= set(s.columns):
             parts.append(s[["filed", "SUE"]].rename(columns={"SUE": "value"}).assign(field="SUE"))
+    m = fp.master_events(facts)  # 选股大师（格林布拉特 / 皮奥特洛斯基 / 林奇）用的年度原始数和 F 分数
+    if not m.empty:
+        parts.append(m)
     sh = fp.shares_events(facts)
     if not sh.empty:
         parts.append(sh.rename(columns={"shares": "value"}).assign(field="股数"))
