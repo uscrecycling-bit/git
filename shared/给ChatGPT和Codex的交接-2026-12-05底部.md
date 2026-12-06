@@ -51,3 +51,14 @@ scripts/                 ⑤ 输出层：resonance_board.py（只负责组装和
 5. **经济日历**（CPI、FOMC、非农、GDP 等发布日）→ `data/macro/econ_calendar.csv`。
 6. **国会议员交易**（公开披露）→ 观察用。
 期权历史、主力资金已自动每天各扩 10 只（`quant_lab/auto_expand.py`），不用排。周六 Claude 定时任务会检查进度。
+
+## 新任务（2026-12-06，用户“做”）：CME 每日公报每天存档
+
+- 背景：CME Daily Bulletin 免费，但网站只放最新一天（第二天被覆盖），历史要付费（DataMine）。所以**从现在起每天存**，攒历史。
+- 取：`https://www.cmegroup.com/daily_bulletin/current/` 下的分节 PDF（终版约芝加哥时间 10:00 发布；初版约 00:00）。先做：
+  - PG01C 股指期货 / 期权汇总（ES、NQ、MES、MNQ 成交量、持仓量及变化）
+  - ES、NQ 期权按行权价的看涨 / 看跌持仓量（对应分节页，用 Section00 目录页查页号）→ 算期货 put/call wall
+  - 10 年美债、30 天联邦基金期货结算价 / 持仓（PG02A、Section10）
+- 存：只存解析出的汇总数到 `data/cme/`（按日一行或长表），**不提交原始 PDF**；工作流每个交易日美东 12:30 跑一次（取终版），失败由 `scripts/data_watchdog.py` 重跑（加进 CHECKS）。
+- 解析用 pdfplumber / pdftotext；单元测试用一页样例文本。可用时间：t 日数据 t+1 上午可用，回测按此对齐。
+- 观察用，0 票；攒满 3 年再进每月检验。
