@@ -51,8 +51,25 @@ def spy() -> pd.DataFrame:
     return _csv("data/kline/SPY.csv")
 
 
+_OSC = None
+
+
+def breadth_oscillator() -> pd.Series:
+    """McClellan 振荡器（比率调整 19/39 EMA 差，×1000），只算一次。"""
+    global _OSC
+    if _OSC is None:
+        _OSC = _breadth_osc()
+    return _OSC
+
+
 def breadth_summation() -> pd.Series:
-    """McClellan 累积指数（比率调整，×1000），用 data/kline 里的个股（现有名单，非时点成分 → 💭）。"""
+    """McClellan 累积指数 = 振荡器累加。"""
+    osc = breadth_oscillator()
+    return osc.fillna(0).cumsum().where(osc.notna())
+
+
+def _breadth_osc() -> pd.Series:
+    """用 data/kline 里的个股（现有名单，非时点成分 → 💭）。"""
     from quant_lab.reversal import mcclellan_breadth
 
     etf = {"SPY", "QQQ", "IWM", "DIA", "VOO", "TQQQ", "SQQQ", "SOXL", "SOXX", "SMH", "ARKK", "GLD", "TLT", "IBIT"}
@@ -66,7 +83,7 @@ def breadth_summation() -> pd.Series:
     close = pd.DataFrame(closes).sort_index()
     members = close.notna()
     mb = mcclellan_breadth(close, members, min_coverage=0.5)
-    return (mb["oscillator"] * 1000).fillna(0).cumsum().where(mb["oscillator"].notna())
+    return mb["oscillator"] * 1000
 
 
 def gauges() -> pd.DataFrame:

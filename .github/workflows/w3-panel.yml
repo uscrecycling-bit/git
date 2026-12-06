@@ -35,7 +35,9 @@ jobs:
           APCA_API_SECRET_KEY: ${{ secrets.APCA_API_SECRET_KEY }}
         run: python scripts/hot_lists.py || echo "热门榜出错"
       - name: SBI 西蒙斯多空仪表盘（9 个大盘仪表盘 7 档评级 + 总评 + 每档回测）
-        run: python scripts/sbi_report.py || echo "SBI 出错"
+        run: |
+          python scripts/sbi_report.py || echo "SBI 出错"
+          python scripts/sbi_charts.py || echo "SBI 详细图出错"
       - name: 提交
         run: |
           git config user.name "github-actions[bot]"
