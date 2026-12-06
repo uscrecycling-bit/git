@@ -33,10 +33,10 @@ jobs:
           PYTHONUNBUFFERED: "1"
         run: |
           mkdir -p out
-          src=data_cache/stock_features.parquet
-          python scripts/fetch_price_cache.py features || true
-          if [ ! -f "$src" ]; then ls data/kline | sed 's/\.csv$//' > /tmp/tickers.txt; src=/tmp/tickers.txt; fi
-          python scripts/build_fundamentals.py "$src" out
+          mkdir -p data_cache
+          curl -fsSL -o data_cache/alpaca_tickers.csv "https://github.com/${{ github.repository }}/releases/download/data-prices/alpaca_tickers.csv"
+          curl -fsSL -o data_cache/alpaca_sessions.csv "https://github.com/${{ github.repository }}/releases/download/data-prices/alpaca_sessions.csv"
+          python scripts/build_fundamentals.py data_cache/alpaca_tickers.csv out data_cache/alpaca_sessions.csv
           python scripts/fetch_price_cache.py --manifest-add out data/prices_manifest.json
       - name: 发布基本面到 Release
         env:

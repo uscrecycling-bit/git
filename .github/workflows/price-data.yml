@@ -45,6 +45,7 @@ jobs:
           mkdir -p out
           PRICE_SOURCE=alpaca         python scripts/prefetch_prices.py out/prices_alpaca.pkl  2016-01-04
           PRICE_SOURCE=alpaca_spliced python scripts/prefetch_prices.py out/prices_spliced.pkl 2005-01-01
+          python scripts/export_price_universe.py out/prices_alpaca.pkl out
           ls -la out
 
       - name: 全部股票派生数据（特征 + FINRA 暗池卖空，增量）
