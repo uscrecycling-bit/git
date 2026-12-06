@@ -820,6 +820,14 @@ def main(tickers, *, daily_session=None):
         ok_t = quiet(chart_tech, t, d, res, sup, fx["pats"], img_t, 90, marks) is None and img_t.is_file()
         ok_m = bool(mf and len(mf["D"])) and quiet(chart_money, t, mf, img_m, d) is None and img_m.is_file()
         ok_s = curve.notna().any() and quiet(chart_sentiment, t, curve, img_s) is None and img_s.is_file()
+        # 六宫格（用户 2026-12-06：“报告必出这个给我”，W3Data 式，用我们自己的数据）
+        img_w = out_dir / f"{t}_六宫格.png"
+        try:
+            import w3_panels  # noqa: PLC0415
+            w3_sum = w3_panels.draw(t, d, curve, img_w)
+            w3_lines = w3_panels.read_lines(w3_sum)
+        except Exception as exc:  # noqa: BLE001
+            w3_lines, img_w = [f"- 六宫格生成失败：{type(exc).__name__}"], None
         summ = summary_block(t, close, conclusion, ts, ms, ss, fx, mf)
 
         def render(prefix):
@@ -837,6 +845,10 @@ def main(tickers, *, daily_session=None):
                     content += [f"![{name}]({prefix}{chart.name})", ""]
                 content += section_lines + ["", f"**维度结论** {ARROW[value] if value is not None else '中性（未判方向）'}。{answer}。",
                                             f"📐 历史校准 {pillar_summary(standalone[name])}。", ""]
+            content += ["## 六宫格（恐惧贪婪 · 场外卖空 · 短线主力 · 看涨成交 · Put/Call · IV）", ""]
+            if img_w is not None and img_w.is_file():
+                content += [f"![六宫格]({prefix}{img_w.name})", ""]
+            content += w3_lines + ["", "💭 观察：六格都和 365 日均值比；期权口径为我们的近月合约汇总，数值和 W3Data 网站不同，看方向不看绝对值。", ""]
             content += ["## 七、情景与交易计划", ""] + plan_block(close, atr, res, sup)
             content += ["", "## 八、总结判断", ""] + summ
             content += ["", "## 九、大盘背景", ""] + kl
@@ -861,7 +873,7 @@ def main(tickers, *, daily_session=None):
         if direction and daily_session is None and os.getenv("FULL_PUSH") == "1" and os.getenv("DISCORD_WEBHOOK_URL"):
             import requests
             short = "\n".join([f"📊 **{t} 完整分析 · {day}**", ""] + summ)
-            files = {f"f{i}": (p.name, open(p, "rb"), "image/png") for i, p in enumerate((img_t, img_m)) if p.is_file()}
+            files = {f"f{i}": (p.name, open(p, "rb"), "image/png") for i, p in enumerate((img_t, img_m, img_w)) if p is not None and p.is_file()}
             try:
                 requests.post(os.environ["DISCORD_WEBHOOK_URL"], data={"content": short[:1990], "username": "量化信号"},
                               files=files or None, timeout=60)
