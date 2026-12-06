@@ -54,9 +54,17 @@ jobs:
           rm -f out/finra_prev.parquet
           ls -la out
 
+      - name: 全市场暗池周数据（FINRA ATS，每只股票 × 每家暗池 → 每只每周汇总，增量）
+        continue-on-error: true
+        timeout-minutes: 60
+        run: |
+          curl -fsSL -o out/dpw_prev.parquet "https://github.com/${{ github.repository }}/releases/download/data-prices/darkpool_weekly.parquet" || rm -f out/dpw_prev.parquet
+          python scripts/darkpool_weekly_all.py out out/dpw_prev.parquet 26 || echo "暗池周数据出错"
+          rm -f out/dpw_prev.parquet
+
       - name: 压缩并写清单
         run: |
-          git pull -q --rebase origin main || true   # 先拿最新清单，保留基本面等其他工作流写的条目
+          git pull -q --rebase --autostash origin main || true   # 先拿最新清单，保留基本面等其他工作流写的条目
           python scripts/fetch_price_cache.py --manifest out data/prices_manifest.json
           gzip -9 out/*.pkl
           ls -la out
@@ -75,5 +83,7 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898341+github-actions[bot]@users.noreply.github.com"
           git add data/prices_manifest.json
+          [ ! -d data/darkpool_position ] || git add data/darkpool_position
+          [ ! -d data/darkpool_weekly ] || git add data/darkpool_weekly
           git commit -m "行情数据中心 $(date -u +%Y-%m-%d)" || exit 0
           for i in 1 2 3 4 5; do git pull --rebase -X theirs && git push && break; git rebase --abort 2>/dev/null; sleep $((i*5)); done

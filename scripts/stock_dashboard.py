@@ -2,7 +2,7 @@
 
 同样 6 张、同样顺序、同样画法，竖着排成一张长图，手机上从上往下看：
 1. Fear Greed Index（SQRC-FG V1.1）：上图收盘价；中图 0–100 总分 + CNN 五档底色 + 五类分；下图巴菲特出柱——≤25 极度恐惧 → 红色 Greed 向上，≥75 极度贪婪 → 绿色 Fear 向下
-2. Darkpool Short Volume：FINRA 场外卖空量，柱子从 365 日均值画起，高于均值绿、低于红
+2. Darkpool Short Volume：FINRA 场外卖空量，柱子从 365 日均值画起，高于均值绿、低于红；下图暗池仓位（净卖空 20 日累计，Stockgrid 口径）
 3. Short Term Trend：L（看多，绿）/ S（看空，红）分数柱（自算近似：DI 差 × ADX；W3Data MegaTrend 公式未公开）
 4. Option Call Volume：看涨成交量，从 365 日均值画起，高于绿、低于红
 5. Option Put Call Ratio：同上
@@ -222,10 +222,27 @@ def draw(t: str) -> list[Path]:
     # 2 Darkpool Short Volume
     fs = pd.Series(dtype=float)
     fp = ROOT / "data" / "finra_short" / f"{t}.csv"
+    raw = pd.DataFrame()
     if fp.is_file():
-        fs = pd.read_csv(fp, parse_dates=["date"]).set_index("date")["short"]
-    fig, ax = plt.subplots(figsize=(8, 4.5))
+        raw = pd.read_csv(fp, parse_dates=["date"])
+        fs = raw.set_index("date")["short"]
+    fig, (ax, ax2) = plt.subplots(2, 1, figsize=(8, 8), gridspec_kw={"hspace": .5})
     _bars_from_avg(ax, fs, "Darkpool Short Volume", t)
+    # 下图：暗池仓位（净卖空 20 日累计，Stockgrid 口径；用户 2026-12-06：“暗池数据太重要了”）
+    if len(raw):
+        from quant_lab import dp_position as dpp  # noqa: PLC0415
+        dp = dpp.compute(raw.assign(ticker=t)).set_index("date")
+        pos = dp["暗池仓位"].dropna().tail(N)
+        if len(pos):
+            xx = np.arange(len(pos))
+            ax2.fill_between(xx, 0, pos.values, where=pos.values >= 0, color=GREEN, alpha=.35, lw=0)
+            ax2.fill_between(xx, 0, pos.values, where=pos.values < 0, color=RED, alpha=.35, lw=0)
+            ax2.plot(xx, pos.values, color="#333", lw=1.2)
+            ax2.axhline(0, color=GREY, lw=.6)
+            ax2.set_xlim(-.6, len(pos) - .4)
+            ns = dp["净卖空"].iloc[-1]
+            _frame(ax2, f"{t} Dark Pool Position (20d net short)", pos.index[-1], f"{_fmt(pos.iloc[-1])}   today {'+' if ns >= 0 else ''}{_fmt(ns)}",
+                   GREEN if pos.iloc[-1] >= 0 else RED, None)
     out.append(_save(fig, t, ITEMS[1]))
     # 3 Short Term Trend
     fig, a3 = plt.subplots(figsize=(8, 4.5))

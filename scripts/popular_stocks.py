@@ -46,6 +46,12 @@ def build_latest() -> Path | None:
         "ListDate": t["代码"].map(first), "Datetime": days[-1].stem,
         "Info": [html.unescape(str(n)) + (f"; {sec[c]}" if c in sec else "") for n, c in zip(t["名称"].fillna(""), t["代码"])],
     })
+    # 暗池仓位（data/darkpool_position/latest.csv，全市场每天由行情数据中心算出）
+    dl = ROOT / "data" / "darkpool_position" / "latest.csv"
+    if dl.is_file():
+        dp = pd.read_csv(dl).set_index("ticker")
+        w["DPPosition$M"] = (w["Symbol"].map(dp["暗池仓位$"]) / 1e6).round(1) if "暗池仓位$" in dp else np.nan
+        w["NetShortM"] = (w["Symbol"].map(dp["净卖空"]) / 1e6).round(2)
     p = out / "latest.csv"
     w.to_csv(p, index=False)
     return p
