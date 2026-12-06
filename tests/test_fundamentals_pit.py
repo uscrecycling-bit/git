@@ -87,3 +87,15 @@ def test_asof_panel_mixed_datetime_units():
     dates = pd.DatetimeIndex(pd.to_datetime(["2020-03-31"])).astype("datetime64[us]")
     p = fp.asof_panel(ev, "v", dates, max_age_days=120)
     assert p.iloc[0, 0] == 2.0
+
+
+def test_asof_panel_uses_verified_usable_session_when_present():
+    ev = {"X": pd.DataFrame({
+        "filed": pd.to_datetime(["2020-02-15"]),
+        "usable_from_session": pd.to_datetime(["2020-02-18"]),
+        "v": [1.0],
+    })}
+    dates = pd.to_datetime(["2020-02-17", "2020-02-18"])
+    p = fp.asof_panel(ev, "v", pd.DatetimeIndex(dates), max_age_days=120)
+    assert np.isnan(p.loc["2020-02-17", "X"])
+    assert p.loc["2020-02-18", "X"] == 1.0

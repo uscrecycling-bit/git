@@ -15,6 +15,8 @@ from __future__ import annotations
 
 import os
 import time
+import json
+from email.utils import parsedate_to_datetime
 import xml.etree.ElementTree as ET
 
 import pandas as pd
@@ -31,13 +33,115 @@ def _get(url: str) -> bytes:
     ua = os.environ.get("SEC_USER_AGENT")
     if not ua:
         raise RuntimeError('请先设置环境变量 SEC_USER_AGENT，例如 "Zhang San zhangsan@example.com"')
-    wait = 0.12 - (time.time() - _last_call[0])  # 控制在每秒 10 次以内
-    if wait > 0:
-        time.sleep(wait)
-    r = requests.get(url, headers={"User-Agent": ua, "Accept-Encoding": "gzip, deflate"}, timeout=30)
-    _last_call[0] = time.time()
-    r.raise_for_status()
-    return r.content
+    # Only retry transient transport failures, rate limiting, and server errors.
+    # Permanent client errors (notably 404/403) should not be amplified.
+    for attempt in range(5):
+        wait = 0.12 - (time.time() - _last_call[0])
+        if wait > 0:
+            time.sleep(wait)
+        try:
+            r = requests.get(url, headers={"User-Agent": ua, "Accept-Encoding": "gzip, deflate"}, timeout=30)
+            _last_call[0] = time.time()
+            r.raise_for_status()
+            return r.content
+        except requests.HTTPError as exc:
+            status = exc.response.status_code if exc.response is not None else None
+            transient = status in {408, 425, 429} or (status is not None and status >= 500)
+            retry_after = exc.response.headers.get("Retry-After") if exc.response is not None else None
+            if not transient or attempt == 4:
+                raise
+            try:
+                if retry_after:
+                    try:
+                        delay = max(0.0, float(retry_after))
+                    except ValueError:
+                        retry_at = parsedate_to_datetime(retry_after)
+                        delay = max(0.0, retry_at.timestamp() - time.time())
+                    delay = min(60.0, delay)
+                else:
+                    delay = 0.5 * (2 ** attempt)
+            except (TypeError, ValueError, OverflowError):
+                delay = 0.5 * (2 ** attempt)
+            time.sleep(delay)
+        except (requests.Timeout, requests.ConnectionError):
+            _last_call[0] = time.time()
+            if attempt == 4:
+                raise
+            time.sleep(0.5 * (2 ** attempt))
+    raise RuntimeError("SEC request retry loop exhausted")
+
+
+def _accession_key(value: str) -> str:
+    return str(value).replace("-", "").strip()
+
+
+def _submission_records(payload: dict) -> list[dict]:
+    """Flatten one SEC submissions response (recent or archived) by accession."""
+    recent = payload.get("filings", {}).get("recent", payload)
+    if not isinstance(recent, dict):
+        return []
+    accessions = recent.get("accessionNumber", [])
+    dates = recent.get("filingDate", [])
+    accepted = recent.get("acceptanceDateTime", [])
+    periods = recent.get("reportDate", [])
+    forms = recent.get("form", [])
+    out = []
+    for i, acc in enumerate(accessions):
+        if not acc:
+            continue
+        out.append({
+            "accession": _accession_key(acc),
+            "filed": dates[i] if i < len(dates) else None,
+            "accepted_at": accepted[i] if i < len(accepted) else None,
+            "period_end": periods[i] if i < len(periods) else None,
+            "form": forms[i] if i < len(forms) else None,
+        })
+    return out
+
+
+def submission_metadata_by_cik(cik: int, required_accessions: set[str] | None = None) -> dict[str, dict]:
+    """Get filing dates, report periods and acceptance timestamps for XBRL accessions.
+
+    The SEC submissions endpoint keeps only a recent window in ``recent`` and points
+    older filings to supplemental JSON files. Fetch only historical files needed to
+    resolve the XBRL accessions, rather than silently assigning a guessed timestamp.
+    """
+    cik = int(cik)
+    payload = json.loads(_get(f"https://data.sec.gov/submissions/CIK{cik:010d}.json"))
+    records = _submission_records(payload)
+    found = {r["accession"]: r for r in records}
+    wanted = {_accession_key(a) for a in (required_accessions or set())}
+    missing = wanted - found.keys()
+    for item in payload.get("filings", {}).get("files", []):
+        name = item.get("name")
+        if not name or not missing:
+            continue
+        # Filing dates in accession numbers encode their filing year. This skips
+        # unrelated history shards while still covering old companyfacts facts.
+        years = {f"20{a[10:12]}" for a in missing if len(a) >= 12 and a[10:12].isdigit()}
+        filing_from = str(item.get("filingFrom", ""))[:4]
+        filing_to = str(item.get("filingTo", "9999"))[:4]
+        if years and not any(filing_from <= year <= filing_to for year in years):
+            continue
+        archived = json.loads(_get(f"https://data.sec.gov/submissions/{name}"))
+        for row in _submission_records(archived):
+            if row["accession"] in missing:
+                found[row["accession"]] = row
+        missing = wanted - found.keys()
+    return found
+
+
+def accession_numbers(facts: dict) -> set[str]:
+    """Distinct XBRL accession numbers needed to resolve a company's PIT events."""
+    out = set()
+    for namespace in facts.get("facts", {}).values():
+        for concept in namespace.values():
+            for values in concept.get("units", {}).values():
+                for row in values:
+                    acc = row.get("accn")
+                    if acc and row.get("form") in {"10-K", "10-Q", "10-K/A", "10-Q/A", "20-F", "40-F"}:
+                        out.add(_accession_key(acc))
+    return out
 
 
 def ticker_to_cik(ticker: str) -> int:

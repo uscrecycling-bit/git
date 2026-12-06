@@ -35,14 +35,14 @@ def _rows(facts: dict, tags: list[str], unit: str, ns: str = "us-gaap") -> pd.Da
         for r in g.get(tag, {}).get("units", {}).get(unit, []):
             if r.get("form") not in FORMS or "filed" not in r or "end" not in r:
                 continue
-            out.append((r.get("start"), r["end"], r["filed"], float(r["val"]), pri))
+            out.append((r.get("start"), r["end"], r["filed"], float(r["val"]), pri, r.get("accn")))
     if not out:
-        return pd.DataFrame(columns=["start", "end", "filed", "val", "days"])
-    d = pd.DataFrame(out, columns=["start", "end", "filed", "val", "pri"])
+        return pd.DataFrame(columns=["start", "end", "filed", "val", "days", "accession"])
+    d = pd.DataFrame(out, columns=["start", "end", "filed", "val", "pri", "accession"])
     d["end"], d["filed"] = pd.to_datetime(d["end"]), pd.to_datetime(d["filed"])
     d["start"] = pd.to_datetime(d["start"])
     d["days"] = (d["end"] - d["start"]).dt.days
-    d = d.sort_values(["filed", "pri"]).drop_duplicates(["start", "end"], keep="first")
+    d = d.sort_values(["filed", "pri", "accession"]).drop_duplicates(["start", "end"], keep="first")
     return d.drop(columns="pri")
 
 
@@ -57,11 +57,11 @@ def _instant(d: pd.DataFrame) -> pd.DataFrame:
 
 
 def quarterly_eps(facts: dict) -> pd.DataFrame:
-    """季度 EPS 事件（含由年报推出的 Q4），列：end, filed, val。"""
+    """季度 EPS 事件（含由年报推出的 Q4），保留来源 accession。"""
     r = _rows(facts, EPS_TAGS, "USD/shares")
     if r.empty:
-        return r[["end", "filed", "val"]]
-    q = _duration(r, 75, 105)[["end", "filed", "val"]]
+        return r[["end", "filed", "val", "accession"]]
+    q = _duration(r, 75, 105)[["end", "filed", "val", "accession"]]
     fy = _duration(r, 350, 380)
     extra = []
     for _, a in fy.iterrows():
@@ -71,7 +71,8 @@ def quarterly_eps(facts: dict) -> pd.DataFrame:
             filed = max(a["filed"], win["filed"].max())
             direct = (q["end"] - a["end"]).abs() <= pd.Timedelta(days=10)
             if not (direct & (q["filed"] <= filed)).any():
-                extra.append({"end": a["end"], "filed": filed, "val": a["val"] - win["val"].sum()})
+                extra.append({"end": a["end"], "filed": filed, "val": a["val"] - win["val"].sum(),
+                              "accession": a["accession"]})
                 # A later direct disclosure supersedes the estimate only once it is published.
                 q.loc[direct, "end"] = a["end"]
     if extra:
@@ -82,12 +83,14 @@ def quarterly_eps(facts: dict) -> pd.DataFrame:
 def sue_events(q: pd.DataFrame, min_hist: int = 4, window: int = 8) -> pd.DataFrame:
     """Replay filing events so a later filing cannot change SUE on earlier dates."""
     if q.empty:
-        return pd.DataFrame(columns=["filed", "SUE"])
-    known = {}
+        return pd.DataFrame(columns=["filed", "period_end", "SUE"])
+    known, known_accessions = {}, {}
     last = None
     out = []
     for filed, filings in q.groupby("filed", sort=True):
         known.update(zip(filings["end"], filings["val"]))
+        if "accession" in filings:
+            known_accessions.update(zip(filings["end"], filings["accession"]))
         if len(known) < min_hist + 4:
             continue
         ends = sorted(known)
@@ -105,76 +108,82 @@ def sue_events(q: pd.DataFrame, min_hist: int = 4, window: int = 8) -> pd.DataFr
             value = float(np.clip(diffs[-1] / sd, -10, 10))
             event = (ends[-1], value)
             if event != last:
-                out.append({"filed": filed, "SUE": value})
+                out.append({"filed": filed, "period_end": ends[-1], "accession": known_accessions.get(ends[-1]), "SUE": value})
                 last = event
-    return pd.DataFrame(out, columns=["filed", "SUE"])
+    return pd.DataFrame(out, columns=["filed", "period_end", "accession", "SUE"])
 
 
 def annual_events(facts: dict) -> pd.DataFrame:
     """年度因子事件：filed, 盈利能力, 应计质量, 资产增长, 净利润（给盈利收益率用）。"""
     ni = _duration(_rows(facts, NI_TAGS, "USD"), 350, 380)
     if ni.empty:
-        return pd.DataFrame()
+        return pd.DataFrame(columns=["filed", "period_end", "accession"])
     gp = _duration(_rows(facts, GP_TAGS, "USD"), 350, 380)
     if gp.empty:
         rev = _duration(_rows(facts, REV_TAGS, "USD"), 350, 380)
         cogs = _duration(_rows(facts, COGS_TAGS, "USD"), 350, 380)
-        gp = rev.merge(cogs[["end", "val", "filed"]], on="end", suffixes=("", "_c"))
+        gp = rev.merge(cogs[["end", "val", "filed", "accession"]], on="end", suffixes=("", "_c"))
         gp["val"] = gp["val"] - gp["val_c"]
     ocf = _duration(_rows(facts, OCF_TAGS, "USD"), 350, 380)
     assets = _instant(_rows(facts, ASSET_TAGS, "USD"))
 
     def near(df, end, tol=10):
-        """返回 (数值, 申报日)；找不到返回 (nan, NaT)。"""
+        """返回 (数值, 申报日, accession)；找不到返回空值。"""
         if df.empty:
-            return np.nan, pd.NaT
+            return np.nan, pd.NaT, None
         m = df[abs((df["end"] - end).dt.days) <= tol]
         if not len(m):
-            return np.nan, pd.NaT
+            return np.nan, pd.NaT, None
         f = m["filed"].iloc[0]
+        acc = m["accession"].iloc[0] if "accession" in m else None
         if "filed_c" in m:  # 毛利由收入−成本推出：两者都申报了才可用
             f = max(f, m["filed_c"].iloc[0])
-        return float(m["val"].iloc[0]), f
+            if m["filed_c"].iloc[0] > m["filed"].iloc[0]:
+                acc = m["accession_c"].iloc[0]
+        return float(m["val"].iloc[0]), f, acc
 
     # 每个特征单独成一条事件，申报日 = 参与计算的所有字段里最晚的那个（Codex 审查 P0：
     # 以前只沿用净利润的申报日，晚申报的毛利、现金流、资产会被提前用上）
     out = []
     for _, r in ni.iterrows():
-        a, fa = near(assets, r["end"])
-        a_prev, fp = near(assets, r["end"] - pd.Timedelta(days=365), tol=20)
+        a, fa, aa = near(assets, r["end"])
+        a_prev, fp, ap = near(assets, r["end"] - pd.Timedelta(days=365), tol=20)
         if not a or np.isnan(a) or a <= 0:
             continue
-        g, fg = near(gp, r["end"])
-        o, fo = near(ocf, r["end"])
-        out.append({"filed": r["filed"], "净利润": r["val"]})
+        g, fg, ag = near(gp, r["end"])
+        o, fo, ao = near(ocf, r["end"])
+        out.append({"filed": r["filed"], "period_end": r["end"], "accession": r["accession"], "净利润": r["val"]})
         if pd.notna(g):
-            out.append({"filed": max(fa, fg), "盈利能力": g / a})
+            out.append({"filed": max(fa, fg), "period_end": r["end"], "accession": ag if fg >= fa else aa, "盈利能力": g / a})
         if pd.notna(o):
-            out.append({"filed": max(r["filed"], fa, fo), "应计质量": -(r["val"] - o) / a})
+            choices = [(r["filed"], r["accession"]), (fa, aa), (fo, ao)]
+            acc = max(choices, key=lambda x: (x[0], str(x[1] or "")))[1]
+            out.append({"filed": max(r["filed"], fa, fo), "period_end": r["end"], "accession": acc, "应计质量": -(r["val"] - o) / a})
         if pd.notna(a_prev) and a_prev > 0:
-            out.append({"filed": max(fa, fp), "资产增长": -(a / a_prev - 1)})
+            out.append({"filed": max(fa, fp), "period_end": r["end"], "accession": aa if fa >= fp else ap, "资产增长": -(a / a_prev - 1)})
     return pd.DataFrame(out)
 
 
 def shares_events(facts: dict) -> pd.DataFrame:
     r = _rows(facts, ["EntityCommonStockSharesOutstanding"], "shares", ns="dei")
     if r.empty:
-        return pd.DataFrame(columns=["filed", "shares"])
-    r = r.sort_values("filed").groupby("filed", as_index=False)["val"].sum()  # 多类股相加
-    return r.rename(columns={"val": "shares"})
+        return pd.DataFrame(columns=["filed", "period_end", "accession", "shares"])
+    r = r.sort_values("filed").groupby(["filed", "end", "accession"], as_index=False, dropna=False)["val"].sum()  # 多类股相加
+    return r.rename(columns={"val": "shares", "end": "period_end"})
 
 
 def asof_panel(events: dict[str, pd.DataFrame], col: str, dates: pd.DatetimeIndex, max_age_days: int) -> pd.DataFrame:
-    """把每只股票的事件表按"申报日 ≤ 调仓日"对齐到月度面板；太旧（超过 max_age_days）的视为缺失。"""
+    """按可用日（有 provenance 时为 usable_from_session，否则为 filed）对齐事件。"""
     left = pd.DataFrame({"date": pd.DatetimeIndex(dates).astype("datetime64[ns]")})
     cols = {}
     for tk, ev in events.items():
         if ev is None or ev.empty or col not in ev:
             continue
-        e = ev[["filed", col]].dropna().sort_values("filed")
+        available = "usable_from_session" if "usable_from_session" in ev.columns else "filed"
+        e = ev[[available, col]].dropna().sort_values(available)
         if e.empty:
             continue
-        e = e.rename(columns={"filed": "date"})
+        e = e.rename(columns={available: "date"})
         e["date"] = e["date"].astype("datetime64[ns]")
         e["_t"] = e["date"]
         m = pd.merge_asof(left, e, on="date", direction="backward")
