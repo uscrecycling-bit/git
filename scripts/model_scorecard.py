@@ -19,6 +19,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from quant_lab import pro_model as pm  # noqa: E402
 from quant_lab import signals as sg  # noqa: E402
+from simons_evolution.paper_competition import compare_paired  # noqa: E402
 
 INDEX = {"SPY", "QQQ", "IWM", "DIA"}
 
@@ -64,6 +65,12 @@ def main():
          "| 模型 | 回测状态 | 信号数 | 5 日已到期 | 5 日平均 | 20 日已到期 | 20 日平均 | 20 日胜率 | t | 自动结论 |",
          "|---|---|---|---|---|---|---|---|---|---|"]
     s5, s20 = score(sig, o, 5), score(sig, o, 20)
+    paired = {str(h): compare_paired(frame, horizon=h) for h, frame in ((5, s5), (20, s20))}
+    pair_path = ROOT / "data" / "simons" / "paper_competition.json"
+    pair_path.parent.mkdir(parents=True, exist_ok=True)
+    pair_path.write_text(json.dumps({"updated": f"{pd.Timestamp.now(tz='UTC'):%Y-%m-%dT%H:%M:%SZ}",
+                                     "method": "same date and ticker; close signal, next open entry; 10bp per side",
+                                     "comparisons": paired}, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     for m, g in sig.groupby("模型"):
         a = s5[s5["模型"] == m]["方向收益"] if len(s5) else pd.Series(dtype=float)
         b = s20[s20["模型"] == m]["方向收益"] if len(s20) else pd.Series(dtype=float)
@@ -83,6 +90,17 @@ def main():
                  f"{f(b.mean() if len(b) else None)} | {'' if b.empty else f'{(b > 0).mean():.0%}'} | "
                  f"{'' if not np.isfinite(t) else f'{t:+.2f}'} | {live} |")
     reg_path.write_text(json.dumps(reg, ensure_ascii=False, indent=1), encoding="utf-8")
+    L += ["", "## 冠军 / 挑战者配对纸面成绩", "",
+          "冠军为统一模型；挑战者为西蒙斯多信号研究流。只比较同一信号日、同一股票且双方均有已到期结果的样本；每边扣 0.10% 入场与 0.10% 出场成本。未配对样本数和覆盖率一并报告。5/20 日滚动窗口重叠，配对 t 仅描述，不作为晋级显著性证据。", "",
+          "| 持有期 | 配对数 | 覆盖率 | 冠军净均值 | 挑战者净均值 | 挑战者胜率 | 配对 t | 状态 |",
+          "|---:|---:|---:|---:|---:|---:|---:|---|"]
+    for h in ("5", "20"):
+        p = paired[h]
+        fmt = lambda v: "—" if v is None else f"{v:+.2%}"  # noqa: E731
+        pct = lambda v: "—" if v is None else f"{v:.0%}"  # noqa: E731
+        tval = "—" if p["paired_t"] is None else f"{p['paired_t']:+.2f}"
+        L.append(f"| {h} 日 | {p['paired_observations']} | {pct(p['paired_coverage'])} | {fmt(p['mean_champion_net'])} | "
+                 f"{fmt(p['mean_challenger_net'])} | {pct(p['challenger_win_rate'])} | {tval} | {p['status']} |")
     L += ["", "说明：纸面跟踪只看信号发出之后的真实行情，是最诚实的样本外成绩；但信号少时运气成分大，所以升级仍要经过统一回测。",
           "每周六另有模型自动重训 / 重测（`backtests/weekly.txt`），大盘预测每天用最新已到期数据重训。不构成投资建议。"]
     (ROOT / "shared" / "模型成绩单.md").write_text("\n".join(L) + "\n", encoding="utf-8")
