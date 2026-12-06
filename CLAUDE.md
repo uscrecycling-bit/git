@@ -21,6 +21,7 @@
 - 验证有效 ✅：价值因子（12 个月）、恐慌消退、波动预测。部分有效 🟡：广度冲洗。其余观察或无效（全部保留跟踪，无效的 0 票）。
 - 完整分析报告（`scripts/full_report.py`，快速报告类型 `full`）：任务 14 校准发现四项打分**没有正向预测力**；任务 15 把结论改为历史校准统计（PR 进行中）。
 - 主力资金 `data/flow/` 正从 7 只扩到约 160 只，持续回补中；任务 16 等覆盖率 ≥90% 才跑。
+- **幸运模型**（用户叫“W3data”，SQRC 管理中心的一部分）：`quant_lab/sbi.py`、`scripts/sbi_report.py`、`scripts/sbi_charts.py` → `shared/幸运模型.md`、`reports/sbi/`；总评记入 `data/signals/幸运模型.csv`（观察，0 票）。初步回测：广度 / OBV / CMF / 总评在 20 日上偏反向，待复核。
 - Codex 任务队列和 Muse 任务分别见 `shared/给ChatGPT和Codex的交接-2026-12-03.md` 末尾、`shared/给Muse的说明.md`。
 
 ## 给用户写分析时

@@ -1,4 +1,4 @@
-"""SBI 西蒙斯多空仪表盘（Simons Bullish-Bearish Index）：把大盘指标都翻成同一套 7 档评级，再合成总评。
+"""幸运模型（Simons Bullish-Bearish Index）：把大盘指标都翻成同一套 7 档评级，再合成总评。
 
 学自 W3Data 的 Bullish Bearish Index / Market MegaTrend（见 shared/W3Data学习笔记.md），数据全部用我们自己的。
 属于 SQRC 管理中心（SMC）的观察工具：不进 SQM、不改票数；每一档之后的收益 / 回撤由 backtest_levels 统计。

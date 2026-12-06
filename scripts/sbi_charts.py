@@ -1,4 +1,4 @@
-"""SBI 详细图（W3Data 页面样式）：每项一张——上面近一年 SPY 价格（背景颜色 = 该指标当天的 7 档评级），
+"""幸运模型详细图（W3Data 页面样式）：每项一张——上面近一年 SPY 价格（背景颜色 = 该指标当天的 7 档评级），
 下面是指标本身：柱子以 365 天平均为基线，高于平均绿、低于平均红；标题行写最新日期、最新值、AVG。
 输出 reports/sbi/详细/{序号}_{名称}.png。💭 观察，不构成投资建议。
 """
@@ -99,7 +99,7 @@ def chart(key, title, raw, rate, kind, spy, plt):
     a2.axhline(avg, color="#888", lw=0.9, ls="--")
     a2.set_title(f"{r.index[-1]:%Y-%m-%d}  {fmt(r.iloc[-1])}    AVG={fmt(avg)}（365 天）", loc="left", fontsize=10, color="#333")
     a2.grid(alpha=0.25)
-    fig.text(0.99, 0.01, "SBI 西蒙斯多空仪表盘 · 背景色 = 7 档评级（红 = 看空，绿 = 看多）· 观察，不构成投资建议", ha="right", fontsize=8, color="#777")
+    fig.text(0.99, 0.01, "幸运模型 · 背景色 = 7 档评级（红 = 看空，绿 = 看多）· 观察，不构成投资建议", ha="right", fontsize=8, color="#777")
     fig.autofmt_xdate()
     fig.tight_layout(rect=(0, 0.02, 1, 1))
     OUT.mkdir(parents=True, exist_ok=True)
@@ -115,7 +115,7 @@ def main() -> int:
     plt = _plt()
     spy = sbi.spy()
     made = [p for item in series_list() if (p := chart(*item, spy, plt))]
-    print(f"SBI 详细图 {len(made)} 张 → {OUT.relative_to(ROOT)}")
+    print(f"幸运模型详细图 {len(made)} 张 → {OUT.relative_to(ROOT)}")
     return 0
 
 

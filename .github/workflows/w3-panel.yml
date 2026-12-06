@@ -34,14 +34,14 @@ jobs:
           APCA_API_KEY_ID: ${{ secrets.APCA_API_KEY_ID }}
           APCA_API_SECRET_KEY: ${{ secrets.APCA_API_SECRET_KEY }}
         run: python scripts/hot_lists.py || echo "热门榜出错"
-      - name: SBI 西蒙斯多空仪表盘（9 个大盘仪表盘 7 档评级 + 总评 + 每档回测）
+      - name: 幸运模型（9 个大盘仪表盘 7 档评级 + 总评 + 每档回测）
         run: |
-          python scripts/sbi_report.py || echo "SBI 出错"
-          python scripts/sbi_charts.py || echo "SBI 详细图出错"
+          python scripts/sbi_report.py || echo "幸运模型出错"
+          python scripts/sbi_charts.py || echo "幸运模型详细图出错"
       - name: 提交
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898341+github-actions[bot]@users.noreply.github.com"
-          git add reports/w3panel data/finra_short shared/热门榜.md shared/多空仪表盘.md reports/sbi data/sbi
+          git add reports/w3panel data/finra_short shared/热门榜.md shared/幸运模型.md reports/sbi data/sbi data/signals/幸运模型.csv
           git commit -m "W3 风格个股面板 $(date -u +%Y-%m-%d)" || exit 0
           for i in 1 2 3 4 5; do git pull --rebase -X theirs && git push && break; git rebase --abort 2>/dev/null; sleep $((i*5)); done

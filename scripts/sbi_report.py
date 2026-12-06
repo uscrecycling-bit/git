@@ -1,7 +1,7 @@
-"""SBI 西蒙斯多空仪表盘：每日生成 9 个仪表盘 + 总评的 7 档评级、仪表图、每档历史回测。
+"""幸运模型：每日生成 9 个仪表盘 + 总评的 7 档评级、仪表图、每档历史回测。
 
 输出：
-  shared/多空仪表盘.md        今日读数 + 每档之后 SPY 20 / 60 日表现（10 年回测，不重叠样本）
+  shared/幸运模型.md        今日读数 + 每档之后 SPY 20 / 60 日表现（10 年回测，不重叠样本）
   reports/sbi/仪表盘.png       W3Data 风格的 9 个半圆仪表 + 总评
   data/sbi/history.csv         每日各仪表盘档位分数（−3…+3）和总评
 💭 观察工具，属于 SQRC 管理中心（SMC），不进 SQM、不改票数。不构成投资建议。
@@ -19,7 +19,7 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "scripts"))
 from quant_lab import sbi  # noqa: E402
 
-MD = ROOT / "shared" / "多空仪表盘.md"
+MD = ROOT / "shared" / "幸运模型.md"
 PNG = ROOT / "reports" / "sbi" / "仪表盘.png"
 HIST = ROOT / "data" / "sbi" / "history.csv"
 COLORS = ["#8b0000", "#d9434e", "#f4a3a8", "#7a1f8a", "#a8d8a0", "#4caf50", "#1b6e20"]
@@ -61,12 +61,12 @@ def draw(sc: pd.DataFrame, cols: list[str]) -> None:
     last = sc.iloc[-1]
     fig, axes = plt.subplots(4, 3, figsize=(10, 12))
     axes = axes.ravel()
-    gauge(axes[0], last["总评"], "SBI 总评", f"{last['总评分']:+.2f}（{int(last['有效数'])} 个）")
+    gauge(axes[0], last["总评"], "幸运模型总评", f"{last['总评分']:+.2f}（{int(last['有效数'])} 个）")
     for ax in axes[1:3]:
         ax.axis("off")
     for ax, k in zip(axes[3:], cols):
         gauge(ax, last[k], k, "")
-    fig.suptitle(f"SBI 西蒙斯多空仪表盘 · {sc.index[-1]:%Y-%m-%d} · 观察，不构成投资建议", fontsize=13)
+    fig.suptitle(f"幸运模型 · {sc.index[-1]:%Y-%m-%d} · 观察，不构成投资建议", fontsize=13)
     fig.tight_layout(rect=(0, 0, 1, 0.97))
     PNG.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(PNG, dpi=90)
@@ -77,9 +77,9 @@ def render(g: pd.DataFrame, sc: pd.DataFrame, bt: pd.DataFrame) -> str:
     last = sc.iloc[-1]
     day = sc.index[-1].date()
     tot = last["总评"]
-    L = [f"# SBI 西蒙斯多空仪表盘 · {day}", "",
-         "学自 W3Data 的多空指数（见 `shared/W3Data学习笔记.md`），数据全部是我们自己的。9 个大盘指标都按“过去 3 年历史分位”翻成同一套 7 档，"
-         "再平均成总评。💭 观察工具（SQRC 管理中心），不进 SQM、不改票数。不构成投资建议。", "",
+    L = [f"# 幸运模型 · {day}", "",
+         "幸运模型：专门学习 W3Data 的方法（见 `shared/W3Data学习笔记.md`），再用我们自己的数据训练。9 个大盘指标都按“过去 3 年历史分位”翻成同一套 7 档，"
+         "再平均成总评。💭 属于 SQRC，和 SQM 独立分开，不进 SQM、不改票数。不构成投资建议。", "",
          f"## 今日总评：**{sbi.label(tot)}**（{last['总评分']:+.2f}，{int(last['有效数'])} 个仪表盘有效）", ""]
     b = bt[(bt["仪表盘"] == "总评") & (bt["档位"] == sbi.label(tot))]
     for _, r in b.iterrows():
@@ -109,6 +109,19 @@ def render(g: pd.DataFrame, sc: pd.DataFrame, bt: pd.DataFrame) -> str:
     return "\n".join(L)
 
 
+def publish(sc: pd.DataFrame) -> None:
+    """总评写进 data/signals（成绩单单独打分，观察 0 票）。不进 SQM、不写今日清单——SQM 独立。"""
+    last = sc.iloc[-1]
+    day = sc.index[-1]
+    tot = last["总评"]
+    if pd.notna(tot):
+        from quant_lab import signals as sg
+
+        direction = "多" if tot >= 1 else ("空" if tot <= -1 else "中性")
+        sg.write("幸运模型", [{"代码": "SPY", "方向": direction, "强度": int(abs(tot) * 20), "止损": "", "状态": "观察"}], day)
+
+
+
 def main() -> int:
     g = sbi.gauges()
     sc = sbi.score_table(g)
@@ -118,7 +131,8 @@ def main() -> int:
     sc.dropna(how="all", subset=list(g.columns)).round(3).to_csv(HIST, date_format="%Y-%m-%d")
     MD.write_text(render(g, sc, bt), encoding="utf-8")
     draw(sc, list(g.columns))
-    print(f"SBI：{sc.index[-1].date()} 总评 {sbi.label(sc['总评'].iloc[-1])}（{sc['总评分'].iloc[-1]:+.2f}）")
+    publish(sc)
+    print(f"幸运模型：{sc.index[-1].date()} 总评 {sbi.label(sc['总评'].iloc[-1])}（{sc['总评分'].iloc[-1]:+.2f}）")
     return 0
 
 
