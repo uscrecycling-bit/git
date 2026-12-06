@@ -1,4 +1,4 @@
-"""真人经验快速事件检验（Alpaca 日线 data/kline；VIX 来自 FRED，t 日收盘可得）。
+"""恐慌 / 追涨 / 确认条件快速事件检验（Alpaca 日线 data/kline；VIX 来自 FRED，t 日收盘可得）。
 收盘信号 → 次日开盘入场 → 持有 N 日后的收盘，单边 0.10% 成本；同一规则 N 日内只计一次（不重叠）；NW 用不重叠样本的普通 t 近似。"""
 import sys
 import numpy as np
@@ -36,12 +36,12 @@ for t in ["QQQ", "SPY"]:
     print(f"\n== {t}（{b.index[0].date()}–{b.index[-1].date()}）")
     for n in (20, 60):
         bb = base(b, n)
-        # 真人A：恐慌日左侧布局（指数单日跌 ≥3% 且 VIX ≥30）
-        show(f"A 恐慌日买入 {n}日", fwd(b, (r <= -0.03) & (v >= 30), n), bb)
-        # 真人A：不追大涨日（单日涨 ≥3% 的次日买）
-        show(f"A 大涨日次日追买 {n}日", fwd(b, r >= 0.03, n), bb)
-        # 真人C：确认条件（收盘站上 200 日线且 VIX<20，首次满足）
+        # 恐慌日左侧布局（指数单日跌 ≥3% 且 VIX ≥30）
+        show(f"恐慌日买入 {n}日", fwd(b, (r <= -0.03) & (v >= 30), n), bb)
+        # 不追大涨日（单日涨 ≥3% 的次日买）
+        show(f"大涨日次日追买 {n}日", fwd(b, r >= 0.03, n), bb)
+        # 确认条件（收盘站上 200 日线且 VIX<20，首次满足）
         ok = (b["Close"] > ma200) & (v < 20)
-        show(f"C 站上200日+VIX<20 首日 {n}日", fwd(b, ok & ~ok.shift(1, fill_value=False), n), bb)
-        # 真人B：恐慌中定投（VIX ≥30 的日子每 20 日买一次）
-        show(f"B 恐慌期定投 {n}日", fwd(b, v >= 30, n), bb)
+        show(f"站上200日+VIX<20 首日 {n}日", fwd(b, ok & ~ok.shift(1, fill_value=False), n), bb)
+        # 恐慌中定投（VIX ≥30 的日子每 20 日买一次）
+        show(f"恐慌期定投 {n}日", fwd(b, v >= 30, n), bb)

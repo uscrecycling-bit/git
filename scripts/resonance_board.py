@@ -1139,20 +1139,7 @@ def today_list(r: pd.DataFrame, day, above: bool) -> list[str]:
     if lp.is_file():
         head = [ln for ln in lp.read_text(encoding="utf-8").splitlines() if ln.startswith("## 今日总评") or ln.startswith("- 历史上总评")][:2]
         if head:
-            L += ["", "## 🤖 幸运模型（独立模型，学 W3Data 方法；观察，不进 SQM；≠ 真人A）", ""] + [h.replace("## ", "") for h in head] + ["详情 → `shared/幸运模型.md`"]
-    # 📡 真人信号（匿名代号；用户 2026-12-06：三位真人的操作进数据库，个人信息只在私人库 sqrc-private）：最新方向；观察，成绩单打分
-    src = [("真人A", "🍀 真人A", "shared/真人信号.md"), ("真人B", "👤 真人B", "shared/真人信号.md"), ("真人C", "🎓 真人C", "shared/真人信号.md")]
-    rows3 = []
-    for name, label, doc in src:
-        f = ROOT / "data/signals" / f"{name}.csv"
-        if f.is_file():
-            g = pd.read_csv(f, dtype={"日期": str})
-            if len(g):
-                d0 = g["日期"].max()
-                last = g[g["日期"] == d0]
-                rows3.append(f"- **{label}**（{d0}）：" + "，".join(f"{x['代码']} {x['方向']}" for _, x in last.iterrows()) + f" → `{doc}`")
-    if rows3:
-        L += ["", "## 📡 真人信号（匿名；观察，成绩单自动打分）", ""] + rows3
+            L += ["", "## 🤖 幸运模型（独立模型，学 W3Data 方法；观察，不进 SQM）", ""] + [h.replace("## ", "") for h in head] + ["详情 → `shared/幸运模型.md`"]
     L += ["", "## 🟠 减仓 / 离场（顶部或派发信号，持有者先卖）", "",
           ("、".join(f"{x['代码']} {x['收盘']:.2f}" for _, x in sell.iterrows()) or "没有"), ""]
     return L
