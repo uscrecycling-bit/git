@@ -1,10 +1,11 @@
 """模型纸面组合（只是模拟，不下单）。
 
-规则（shared/模型组合.md 有完整说明）：
+规则（shared/模型组合.md 有完整说明；以下纪律由 size_order() 在成交前执行，Muse 审核 P1/P2）：
 - 起始 100 万美元纸面资金；收盘决定 → 次日开盘成交；单边成本 0.10%。
 - 单笔风险 ≤ 1% 总资金，单只 ≤ 10%；SPY 在 200 日线下方时总仓位 ≤ 50%。
 - 收盘跌破止损 → 次日开盘卖出；条件单（触发价）收盘站上才在次日开盘买入。
-- 当月累计亏损 6% → 暂停新开仓。
+- 当月累计亏损 6% → 暂停新开仓；与已有持仓近 120 日相关 >0.7 → 股数减半。
+- 次日开盘价已在止损下方 → 订单作废（不穿止损买入）。
 
 数据：data/paper_portfolio/订单.csv（计划，人工或 Claude 写）→ 本脚本每天收盘后：
 成交、检查止损、按收盘价算净值，写 持仓.csv / 净值.csv / shared/模型组合.md。
@@ -32,6 +33,68 @@ def next_open(t: str, day: pd.Timestamp):
     return (after.index[0], float(after["Open"].iloc[0])) if len(after) else (None, None)
 
 
+RISK = 0.01        # 单笔风险 ≤ 总资金 1%
+MAX_POS = 0.10     # 单只 ≤ 10%
+CAP_BELOW200 = 0.50  # SPY 在 200 日线下方 → 总仓位 ≤ 50%
+MONTH_STOP = -0.06   # 当月累计亏损 6% → 暂停新开仓
+CORR_HI = 0.70       # 与已有持仓近 120 日相关 > 0.7 → 股数减半
+
+
+def book(trades: pd.DataFrame, d: pd.Timestamp) -> tuple[float, float, dict]:
+    """截至 d 收盘：现金、持仓市值、各代码股数（只用 d 及以前的成交和收盘价）。"""
+    cash, held = START, {}
+    for _, tr in trades[pd.to_datetime(trades["日期"]) <= d].iterrows():
+        sgn = -1 if tr["动作"] == "买" else 1
+        cash += sgn * float(tr["股数"]) * float(tr["价格"])
+        held[tr["代码"]] = held.get(tr["代码"], 0) - sgn * int(tr["股数"])
+    val = 0.0
+    for t, n in held.items():
+        if n:
+            b = bars(t)
+            val += n * float(b["Close"][b.index <= d].iloc[-1])
+    return cash, val, {t: n for t, n in held.items() if n}
+
+
+def size_order(t: str, want: int, px: float, stop: float, d: pd.Timestamp, trades: pd.DataFrame, spy: pd.DataFrame) -> tuple[int, str]:
+    """按纪律把计划股数裁到合规（d = 信号日收盘，px = 次日开盘价）。返回（股数, 说明）。股数 0 = 不买。"""
+    if px <= stop:
+        return 0, f"开盘 {px:.2f} 已在止损 {stop} 下方，作废"
+    cash, val, held = book(trades, d)
+    nav = cash + val
+    why = []
+    # 当月亏损 6% 暂停
+    nv = pd.read_csv(D / "净值.csv") if (D / "净值.csv").exists() else pd.DataFrame()
+    if len(nv):
+        nv["日期"] = pd.to_datetime(nv["日期"])
+        prev = nv[nv["日期"] < d.replace(day=1)]
+        m0 = float(prev["净值"].iloc[-1]) if len(prev) else START
+        if nav / m0 - 1 <= MONTH_STOP:
+            return 0, f"当月亏损 {nav / m0 - 1:.1%} ≥6%，暂停新开仓"
+    n = want
+    n_risk = int(nav * RISK // (px - stop))
+    if n > n_risk:
+        n, _ = n_risk, why.append(f"单笔风险 1% → {n_risk} 股")
+    n_pos = int(nav * MAX_POS // px)
+    if n > n_pos:
+        n, _ = n_pos, why.append(f"单只 10% → {n_pos} 股")
+    sc = spy["Close"][spy.index <= d]
+    cap = CAP_BELOW200 if len(sc) >= 200 and sc.iloc[-1] < sc.tail(200).mean() else 1.0
+    room = max(0, int((nav * cap - val) // px))
+    if n > room:
+        n, _ = room, why.append(f"总仓位上限 {cap:.0%} → {room} 股")
+    others = [h for h in held if h != t]
+    if others and n > 0:
+        rets = pd.DataFrame({x: bars(x)["Close"][lambda s: s.index <= d].pct_change() for x in others + [t]}).tail(120)
+        c = rets.corr()[t].drop(t)
+        if (c > CORR_HI).any():
+            n //= 2
+            why.append(f"与 {c.idxmax()} 相关 {c.max():.2f} → 减半")
+    if n * px > cash:
+        n = int(cash // (px * (1 + COST)))
+        why.append(f"现金不足 → {n} 股")
+    return max(n, 0), "；".join(why)
+
+
 def run() -> None:
     orders = pd.read_csv(D / "订单.csv", dtype=str).fillna("")
     trades_p = D / "成交.csv"
@@ -56,7 +119,16 @@ def run() -> None:
             dt, px = next_open(t, sig_day)
             if dt is None:
                 continue
-            trades.loc[len(trades)] = [dt.strftime("%Y-%m-%d"), t, "买", int(o["股数"]), round(px * (1 + COST), 4), o["订单号"]]
+            n, why = size_order(t, int(o["股数"]), px, float(o["止损"]), sig_day, trades, spy)
+            if n <= 0:
+                orders.at[i, "状态"] = "已作废"
+                orders.at[i, "理由"] = f"{o['理由']}｜{why}"
+                done.add(key_buy)
+                continue
+            if n != int(o["股数"]):
+                orders.at[i, "理由"] = f"{o['理由']}｜纪律调整 {o['股数']}→{n}：{why}"
+                orders.at[i, "股数"] = str(n)
+            trades.loc[len(trades)] = [dt.strftime("%Y-%m-%d"), t, "买", n, round(px * (1 + COST), 4), o["订单号"]]
             orders.at[i, "状态"] = "持有"
             done.add(key_buy)
         if orders.at[i, "状态"] == "持有":
@@ -68,12 +140,12 @@ def run() -> None:
             left = int(o["股数"]) - int(sold["股数"].sum())
             # 欧奈尔：盈利 20% 先卖一半（只卖一次）
             tp_key = o["订单号"] + "止盈"
-            if left > 0 and tp_key not in set(trades["原因"]):
+            if left > 1 and tp_key not in set(trades["原因"]):
                 hit = b[(b.index >= since) & (b["Close"] >= buy_px * 1.20)]
                 if not hit.empty:
                     dt, px = next_open(t, hit.index[0])
                     if dt is not None:
-                        n = left // 2
+                        n = left // 2  # left > 1 保证 n ≥ 1（Muse 审核 P3：不记 0 股卖出）
                         trades.loc[len(trades)] = [dt.strftime("%Y-%m-%d"), t, "卖", n, round(px * (1 - COST), 4), tp_key]
                         left -= n
             br = b[(b.index >= since) & (b["Close"] < float(o["止损"]))]

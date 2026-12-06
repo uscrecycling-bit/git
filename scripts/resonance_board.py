@@ -480,18 +480,27 @@ def market_status(d):
     return {"状态": st, "派发日": dist, "低点": lo_i, "低点后天数": days, "跟进日": ftd, "离60日高": off_hi}
 
 
-def market_context() -> dict:
+BREADTH_STALE_DAYS = 7  # 与 quant_lab/unified_model/gate.py 的 STALE_DAYS 一致（Muse 审核 R7）
+
+
+def market_context(asof=None) -> dict:
     """6A 的大盘广度 + 情绪（巴菲特“别人恐惧我贪婪”）：
     标普 500 全成分广度（data/w3data/latest.json：站上 200 日比例、McClellan 振荡器、广度冲洗 🟡）+
     大盘恐惧贪婪 v3（data/fear_greed/market_v3.json，CNN 七类本地代理：动量、新高新低、涨跌成交量、Put/Call、波动、避险、高收益债）。"""
     out = {}
     try:
-        w = json.loads((ROOT / "data/w3data/latest.json").read_text(encoding="utf-8"))["广度"]
+        wj = json.loads((ROOT / "data/w3data/latest.json").read_text(encoding="utf-8"))
+        w = wj["广度"]
+        out["广度日"] = str(wj.get("日期", ""))[:10]
+        if asof is not None and (not out["广度日"] or (pd.Timestamp(asof) - pd.Timestamp(out["广度日"])).days > BREADTH_STALE_DAYS):
+            raise ValueError("广度数据过期")  # 过期 → 当作缺失，闸门按“广度数据缺失 → 减半”
         out.update(上200=w.get("站上200日比例"), 振荡器=w.get("振荡器"), 振荡器5日前=w.get("5日前"), 广度判断=w.get("判断"), 冲洗=w.get("冲洗"))
     except Exception:  # noqa: BLE001
         pass
     try:
         fgm = json.loads((ROOT / "data/fear_greed/market_v3.json").read_text(encoding="utf-8"))
+        if asof is not None and fgm.get("as_of") and (pd.Timestamp(asof) - pd.Timestamp(str(fgm["as_of"])[:10])).days > BREADTH_STALE_DAYS:
+            raise ValueError("恐贪数据过期")
         sc = float(fgm["score"])
         out.update(恐贪=sc, 恐贪日=str(fgm.get("as_of", ""))[:10], 分项=fgm.get("components", {}))
         out["恐贪档"] = "极度恐惧" if sc <= 25 else "恐惧" if sc <= 45 else "中性" if sc < 55 else "贪婪" if sc < 75 else "极度贪婪"
@@ -910,7 +919,7 @@ def main():
     bk = r[r["书本"].str.contains("弹簧|回抽支撑|底背离|上冲回落|反抽阻力|顶背离|三重滤网|放量突破|头肩|布林挤压突破|布林挤压跌破|海龟|达瓦斯", na=False)]
     L += ["", "**📘 书本信号**（墨菲背离、威科夫弹簧 / 上冲回落、支撑阻力互换、Elder 三重滤网、欧奈尔放量突破、Shannon 多周期一致、米勒维尼趋势模板；💭 未回测）", ""] + head + [line(x) for _, x in bk.iterrows()]
     # 📌 今日决定（一屏）：大盘能不能做 → 买什么 → 卖什么 → 重点关注
-    mctx = market_context()
+    mctx = market_context(day)
     mk = market_factor(ms_spy, mctx, liq_trend)
     tsr = r.apply(lambda x: trend_score(x, mk), axis=1)
     r["趋势分"] = [a for a, _ in tsr]
