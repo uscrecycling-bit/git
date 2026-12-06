@@ -20,7 +20,7 @@ def merge_history(old, new):
     return data.loc[~data.index.duplicated(keep="last")]
 
 
-AUTO_ADDED: set = set()
+AUTO_ADDED = set()  # 不加注解：__main__ 块里有 global（带注解会 SyntaxError）
 
 
 def main(tks, start=None, end=None):
