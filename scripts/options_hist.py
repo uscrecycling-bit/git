@@ -21,9 +21,18 @@ def merge_history(old, new):
 
 
 def main(tks, start=None, end=None):
+    import os
+    import time
+
     OUT.mkdir(parents=True, exist_ok=True)
     log, failures = [], 0
+    budget = float(os.getenv("OPTIONS_BUDGET_MIN", "0") or 0) * 60  # 时间预算：到点就停，已完成的照常提交，下次接着补
+    t0 = time.time()
     for tk in tks:
+        if budget and time.time() - t0 > budget:
+            log.append(f"| （预算 {budget / 60:.0f} 分钟用完，剩余下次接着补） | |")
+            print(log[-1], flush=True)
+            break
         p = OUT / f"{tk}.csv"
         old = pd.read_csv(p, index_col=0, parse_dates=True) if p.exists() else pd.DataFrame()
         first = start or (max(ao.OPT_START, old.index.max() - pd.Timedelta(days=50)) if len(old) else ao.OPT_START)
