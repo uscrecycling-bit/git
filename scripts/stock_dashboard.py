@@ -195,8 +195,12 @@ def draw(t: str) -> list[Path]:
     if len(last):
         s0 = last.iloc[-1]
         ch = s0 - last.iloc[-6] if len(last) > 5 else np.nan
-        a3.text(0, 1.04, f"Score {s0:.1f}  {_lvl(s0)}   5d {ch:+.1f}", transform=a3.transAxes, fontsize=10, fontweight="bold",
+        a3.text(0, 1.04, f"Score {s0:.1f} / 100   5d {ch:+.1f}", transform=a3.transAxes, fontsize=10, fontweight="bold",
                 color=RED if s0 <= 45 else GREEN if s0 >= 55 else "#444")
+        # 用户 2026-12-06：“用数字比较好”——线上每 5 天标一次分数，最后一天必标
+        for i in list(range(len(x) - 1, -1, -5)):
+            if pd.notna(fgs.iloc[i]):
+                a3.annotate(f"{fgs.iloc[i]:.0f}", (x[i], fgs.iloc[i]), textcoords="offset points", xytext=(0, 6), ha="center", fontsize=7, color="#333")
         row = det.iloc[-1]
         parts = [f"{e} {row[c]:.0f}" for c, e in (("价格", "Price"), ("成交", "Volume"), ("期权", "Options"), ("空头", "Short"), ("相对", "Relative")) if c in det and pd.notna(row[c])]
         a3.text(1, 1.04, " · ".join(parts), transform=a3.transAxes, fontsize=7.5, ha="right", color="#555")
