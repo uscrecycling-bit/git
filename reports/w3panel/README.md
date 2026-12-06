@@ -11,3 +11,5 @@
 - [SOXX](SOXX.png)
 - [NVDA](NVDA.png)
 - [VST](VST.png)
+- [MU](MU.png)
+- [GEV](GEV.png)
