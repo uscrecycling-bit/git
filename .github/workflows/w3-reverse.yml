@@ -1,0 +1,35 @@
+name: W3Data 口径反推（期权）
+
+# 手动运行：用 Alpaca 全链期权日线，按多种口径算某只股票某天的看涨成交 / P/C / IV，
+# 对照 W3Data 数值，结果写 data/options_full/_反推.json。只读行情数据，不下单。
+on:
+  workflow_dispatch:
+    inputs:
+      ticker: {description: "代码", default: "TSLA"}
+      day: {description: "日期 YYYY-MM-DD", default: "2026-12-04"}
+
+permissions:
+  contents: write
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -q pandas numpy requests
+      - name: 反推
+        env:
+          APCA_API_KEY_ID: ${{ secrets.APCA_API_KEY_ID }}
+          APCA_API_SECRET_KEY: ${{ secrets.APCA_API_SECRET_KEY }}
+        run: python scripts/w3_reverse.py "${{ inputs.ticker }}" "${{ inputs.day }}"
+      - name: 提交
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898341+github-actions[bot]@users.noreply.github.com"
+          git add data/options_full/_反推.json
+          git commit -m "W3Data 口径反推 ${{ inputs.ticker }} ${{ inputs.day }}" || exit 0
+          for i in 1 2 3 4 5; do git pull --rebase -X theirs && git push && break; git rebase --abort 2>/dev/null; sleep $((i*5)); done
