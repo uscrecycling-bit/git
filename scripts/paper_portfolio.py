@@ -95,8 +95,69 @@ def size_order(t: str, want: int, px: float, stop: float, d: pd.Timestamp, trade
     return max(n, 0), "；".join(why)
 
 
+MAX_N = 5  # 模拟盘最多同时 5 只（用户 2026-12-06：“自己选三到五只股票去交易，看看效果”）
+
+
+def atr14(t: str, d: pd.Timestamp) -> float:
+    b = bars(t)[lambda x: x.index <= d]
+    tr = pd.concat([b["High"] - b["Low"], (b["High"] - b["Close"].shift()).abs(), (b["Low"] - b["Close"].shift()).abs()], axis=1).max(axis=1)
+    return float(tr.ewm(alpha=1 / 14, adjust=False).mean().iloc[-1])
+
+
+def auto_pick(orders: pd.DataFrame, day: pd.Timestamp) -> pd.DataFrame:
+    """西蒙斯量化模型自动选股：今日清单 🟢 可以买（SQM ✅ + ②上升 + 技术 ≥3，按趋势分）补满 MAX_N 只。
+    止损 = 共振榜止损价与“收盘 − 1 倍 ATR”取低者，最多 8%（风控：止损 ≥1 ATR）。与已有 / 已选相关 >0.7 跳过。
+    已持有的若 SQM 转为 🟠/🔴（顶部 / 派发）→ 标记“SQM卖出”，次日开盘卖。"""
+    bp = ROOT / "data/resonance_board.csv"
+    if not bp.is_file():
+        return orders
+    r = pd.read_csv(bp)
+    if ((orders["计划日期"] == f"{day:%Y-%m-%d}") & orders["理由"].str.startswith("SQM 自动选股")).any():  # 当天已选过
+        return orders
+    sell = set(r.loc[r["统一结论"].astype(str).str.match("🟠|🔴"), "代码"])
+    for i, o in orders.iterrows():
+        if o["状态"] == "持有" and o["代码"] in sell:
+            orders.at[i, "状态"] = "SQM卖出"
+            orders.at[i, "理由"] = f"{o['理由']}｜{day:%Y-%m-%d} SQM 顶部 / 派发信号"
+            orders.at[i, "卖出日"] = f"{day:%Y-%m-%d}"
+    active = orders[orders["状态"].isin(["待成交", "持有"])]
+    slots = MAX_N - len(active)
+    if slots <= 0:
+        return orders
+    c = r[r["统一结论"].astype(str).str.startswith("✅") & (r["阶段"] == "②上升") & (r["技术"] >= 3)].sort_values("趋势分", ascending=False)
+    chosen = list(active["代码"])
+    n0 = max([int(x[1:]) for x in orders["订单号"] if str(x).startswith("P") and str(x)[1:].isdigit()] or [0])
+    for _, x in c.iterrows():
+        t = x["代码"]
+        if slots <= 0:
+            break
+        if t in chosen:
+            continue
+        try:
+            rets = pd.DataFrame({k: bars(k)["Close"][lambda s: s.index <= day].pct_change() for k in chosen + [t]}).tail(120)
+            if chosen and (rets.corr()[t].drop(t) > 0.7).any():
+                continue
+            a = atr14(t, day)
+        except Exception:
+            continue
+        px = float(x["收盘"])
+        stop = min(float(x["止损价"]), px - a)
+        stop = round(max(stop, px * 0.92), 2)
+        n0 += 1
+        est = int(min(START * RISK / (px - stop), START * MAX_POS / px))  # 估算；成交时 size_order 按当时净值、闸门、相关性再裁
+        orders.loc[len(orders)] = {"订单号": f"P{n0:03d}", "计划日期": f"{day:%Y-%m-%d}", "代码": t, "股数": str(est), "参考价": f"{px:.2f}",
+                                   "触发价": "", "止损": f"{stop}", "状态": "待成交",
+                                   "理由": f"SQM 自动选股：✅价值因子 + ②上升 + 技术{int(x['技术']):+d}，趋势分 {x['趋势分']:.0f}；止损=min(支撑止损, 收盘−1ATR {a:.2f})，最多 8%；股数按单笔 1% 风险与单只 10% 估算，成交时再按纪律裁"}
+        chosen.append(t)
+        slots -= 1
+    return orders
+
+
 def run() -> None:
     orders = pd.read_csv(D / "订单.csv", dtype=str).fillna("")
+    if "卖出日" not in orders.columns:
+        orders["卖出日"] = ""
+    orders = auto_pick(orders, bars("SPY").index[-1])
     trades_p = D / "成交.csv"
     trades = pd.read_csv(trades_p, dtype={"日期": str}) if trades_p.exists() else pd.DataFrame(
         columns=["日期", "代码", "动作", "股数", "价格", "原因"])
@@ -131,7 +192,7 @@ def run() -> None:
             trades.loc[len(trades)] = [dt.strftime("%Y-%m-%d"), t, "买", n, round(px * (1 + COST), 4), o["订单号"]]
             orders.at[i, "状态"] = "持有"
             done.add(key_buy)
-        if orders.at[i, "状态"] == "持有":
+        if orders.at[i, "状态"] in ("持有", "SQM卖出"):
             b = bars(t)
             bought = trades[(trades["代码"] == t) & (trades["原因"] == o["订单号"]) & (trades["动作"] == "买")]
             since = pd.Timestamp(bought["日期"].iloc[0])
@@ -148,6 +209,12 @@ def run() -> None:
                         n = left // 2  # left > 1 保证 n ≥ 1（Muse 审核 P3：不记 0 股卖出）
                         trades.loc[len(trades)] = [dt.strftime("%Y-%m-%d"), t, "卖", n, round(px * (1 - COST), 4), tp_key]
                         left -= n
+            if orders.at[i, "状态"] == "SQM卖出" and left > 0:
+                dt, px = next_open(t, pd.Timestamp(o["卖出日"]))
+                if dt is not None:
+                    trades.loc[len(trades)] = [dt.strftime("%Y-%m-%d"), t, "卖", left, round(px * (1 - COST), 4), o["订单号"] + "SQM"]
+                    orders.at[i, "状态"] = "已卖出"
+                continue
             br = b[(b.index >= since) & (b["Close"] < float(o["止损"]))]
             if left > 0 and not br.empty:
                 dt, px = next_open(t, br.index[0])
@@ -217,7 +284,8 @@ def report(orders, trades, navdf, spy) -> None:
               "", "| | " + " | ".join(cm.columns) + " |", "|---|" + "---:|" * len(cm.columns)]
         L += [f"| {a} | " + " | ".join(f"{cm.loc[a, b]:.2f}" for b in cm.columns) + " |" for a in cm.index]
     L += ["", "## 规则", "",
-          "- 选股：🟢共振多（技术 + 资金 + 情绪同向）且符合米勒维尼趋势模板优先；其次💪强势股 + 趋势模板、情绪不贪婪。",
+          "- 选股（2026-12-06 起全自动）：西蒙斯量化模型每天从今日清单 🟢 可以买（SQM ✅ + ②上升 + 技术 ≥3，按趋势分）补满最多 5 只；与已有持仓相关 >0.7 跳过。",
+          "- 卖出：跌破止损（支撑止损与收盘−1ATR 取低，最多 8%）、盈利 20% 先卖一半、SQM 出现顶部 / 派发信号 → 次日开盘卖。",
           "- 仓位：单笔风险 ≤1%，单只 ≤10%；SPY 在 200 日线下方总仓位 ≤50%；当月亏 6% 停止开新仓。",
           "- 止损：支撑下方 1–1.5 倍 ATR，最多 8%；收盘跌破 → 次日开盘卖。不摊平；盈利后才加码。",
           "- 止盈（欧奈尔）：收盘盈利 ≥20% → 次日开盘先卖一半，剩下的用止损保护。",
