@@ -1,0 +1,50 @@
+arxiv_id,日期,标题,作者,分类,链接,主题,相关分
+2612.05866,2026-12-03,"The Consensus Trap: LLM-Driven Algorithmic Trading, Crowding, and Fragility in Digital Asset Markets",Yiyao Yang,stat.AP q-fin.TR,http://arxiv.org/abs/2612.05866v1,恐慌/情绪、资金流/微观结构、市场广度/择时、机器学习选股,14
+2612.05357,2026-12-03,Mean-Reverting Neural Controlled Stochastic Differential Equations for Financial Volatility Forecasting,"Sayan Dhan, Aryan Bhambu, Selvaraju Natarajan",cs.LG q-fin.CP stat.ML,http://arxiv.org/abs/2612.05357v1,价值因子、低波动/波动预测,9
+2612.05081,2026-12-03,Symbolic Knowledge Distillation for Auditable Credit Scoring at GXS Bank,"Yihang Zhang, Arif Nurhidayat, Tianhui Tan, Xifeng Ruan",cs.LG q-fin.RM,http://arxiv.org/abs/2612.05081v1,,0
+2612.04972,2026-12-03,Do Large Language Models Chase Trends? Evidence from Look-Ahead-Free Daily Forecasts of the Nasdaq-100,Yujing Liu,cs.LG cs.CL q-fin.ST,http://arxiv.org/abs/2612.04972v1,价值因子,4
+2612.04902,2026-12-03,Optimal Reinsurance Premium Differentiation with Endogenous Classification among Competing Insurers,"Ruimeng Hu, Byungdoo Kong",q-fin.RM math.OC,http://arxiv.org/abs/2612.04902v1,,0
+2612.04137,2026-12-02,Reinforcement Learning of Active Weights for Portfolio Optimization,"Joshua Rosaler, Keiko Kimura, Hanyi Chen, Guanchao Feng",q-fin.CP cs.LG q-fin.PM q-fin.RM stat.AP,http://arxiv.org/abs/2612.04137v1,,0
+2612.04096,2026-12-02,Diffusion of the correlation matrix of stock returns: empirical patterns and a model driven by the volatility of risk factors,Sebastien Valeyre,q-fin.PM,http://arxiv.org/abs/2612.04096v1,,1
+2612.04031,2026-12-02,Contract Rolls Change the Persistence Benchmark for Commodity Futures Forecasts,Abhijit Gupta,cs.CE econ.EM q-fin.ST stat.AP,http://arxiv.org/abs/2612.04031v1,,0
+2612.03947,2026-12-02,VolSDEFactor: Learning Symbolic Factors for Stochastic Volatility Forecasting,"Sayan Dhan, Selvaraju Natarajan",cs.LG cs.AI q-fin.CP,http://arxiv.org/abs/2612.03947v1,低波动/波动预测、机器学习选股,6
+2612.03885,2026-12-02,Geometry-Adapted Spectral Pricing of Two-Asset Knockout Options,"Alvin Yadav, Sören Petrat",q-fin.CP math.NA q-fin.PR,http://arxiv.org/abs/2612.03885v1,价值因子,3
+2612.03869,2026-12-02,Maximum Ignorance Probability and Rare Events,Nassim Nicholas Taleb,stat.ME q-fin.RM,http://arxiv.org/abs/2612.03869v1,,0
+2612.03801,2026-12-02,On the concept of prospective reserves: unbiased predictors,"Marcus C. Christiansen, Ole W. Wendt",q-fin.RM,http://arxiv.org/abs/2612.03801v1,,0
+2612.03609,2026-12-02,From Forecast Error to Trading Outcomes: A Chronological Decision-Layer Evaluation of Frozen Models in Hourly Bitcoin,"Jan Wołyniak, Robert Ślepaczuk",q-fin.ST q-fin.CP,http://arxiv.org/abs/2612.03609v1,,0
+2612.03106,2026-12-02,Scaling Past Memorization,"Bradford Levy, Humzah Merchant",cs.AI q-fin.GN q-fin.PM,http://arxiv.org/abs/2612.03106v1,市场广度/择时,3
+2612.02999,2026-12-02,Modeling and Forecasting Financial Tail Risk with Scale-Mixture Skew-t Innovations,"Cathy W. S. Chen, Edward M. H. Lin, Yasuhiro Omori",stat.ME q-fin.RM,http://arxiv.org/abs/2612.02999v1,价值因子、低波动/波动预测、期权信号,7
+2612.02996,2026-12-02,"Valid Inference with AI-Generated Covariates in Clustered Business Panels: Informative Validation, Temporal Contamination and Stabilization","Yousef Nejatbakhsh, Malihe Aliasgari, Sina Shokoohyar, Reza Kia",cs.LG q-fin.ST,http://arxiv.org/abs/2612.02996v1,,0
+2612.02887,2026-12-01,Observable-Augmented Martingale Optimal Transport for Robust Pricing and Hedging of Multi-Asset Exotics,"Charlie Che, Pradeepta Das, Tongseok Lim, Yue Sun",q-fin.MF math.OC math.PR q-fin.CP,http://arxiv.org/abs/2612.02887v1,,0
+2612.02319,2026-12-01,"Options Flow in Spot Crypto ETFs Does Not Predict the Weekend: A Pre-Specified Null, a Contrarian Lead, and a Frozen Forward Test",Henry Zhang,q-fin.TR q-fin.ST,http://arxiv.org/abs/2612.02319v1,,0
+2612.02302,2026-12-01,Testing the Premises Behind Popular Technical-Analysis Scripts under Pre-Registration,Henry Zhang,q-fin.TR q-fin.ST,http://arxiv.org/abs/2612.02302v1,市场广度/择时,3
+2612.02021,2026-12-01,Does End-to-End Portfolio Optimization Always Need Constrained Decision-Focused Learning?,"Christian Abou Hamad, Dorian Delacour, Theodore Gourgues-Nassans, Carl Handouka",q-fin.PM cs.LG q-fin.ST,http://arxiv.org/abs/2612.02021v1,,1
+2612.01811,2026-12-01,Augmenting LSTM performance on financial time series forecasting via architecture search,"Gianluca Peri, Francesco D'Angelo, Andrea Nocentini, Pier Paolo Panti",cs.LG q-fin.TR,http://arxiv.org/abs/2612.01811v2,机器学习选股,2
+2612.01559,2026-12-01,The construction premium,"Christoph Scheuch, Stefan Voigt",q-fin.PM,http://arxiv.org/abs/2612.01559v1,,0
+2612.01403,2026-12-01,"The critical transaction cost in market impact games: a proof for convex decay kernels, and counterexamples","Akash Deep, Svetlozar T. Rachev",q-fin.TR q-fin.MF,http://arxiv.org/abs/2612.01403v1,,0
+2612.01108,2026-12-01,Settlement Observability under CFTC Section 16.03: Part I: What the Disclosure Record Can Identify,Maksym Nechepurenko,q-fin.TR,http://arxiv.org/abs/2612.01108v1,价值因子、市场广度/择时,6
+2612.01061,2026-12-01,Uniform Estimation of Portfolio Fourth Moments in a Basis of Sign Symmetry,"Xiaoyu Li, Zhizhou Sha, Shuozhe Li",math.ST q-fin.PM q-fin.RM q-fin.ST,http://arxiv.org/abs/2612.01061v1,,0
+2612.00542,2026-11-30,Volatility of volatility and leverage under infinite-variation jumps: a square-root law,Yi Liu,math.ST q-fin.ST stat.ME,http://arxiv.org/abs/2612.00542v1,,0
+2611.41833,2026-11-30,Two Faces of Financial Chaos,"Masoud Ataei, Shengyuan Chen, Zijiang Yang, Sepideh Forouzi",q-fin.ST econ.EM physics.soc-ph stat.AP,http://arxiv.org/abs/2611.41833v1,恐慌/情绪、市场广度/择时、期权信号,8
+2611.41813,2026-11-30,"NoLBERT Calls It: What Managers Will Say, and When the Market Knows It","Kevin Foley, Jonathan Hartadi, Shivesh Prakash, Hino Wirachapong Suwanphibun",q-fin.GN cs.CL q-fin.ST q-fin.TR,http://arxiv.org/abs/2611.41813v1,,0
+2611.41694,2026-11-30,Asymptotic Diversification of Value-at-Risk with Heterogeneous Tails,"Yongzhao Chen, Ka Chun Cheung, Hok Kan Ling, Qihe Tang",math.ST q-fin.RM stat.ME,http://arxiv.org/abs/2611.41694v1,,0
+2611.41688,2026-11-30,Random Basket Quotes: Minimax Distributional Recovery and Price Estimation,"Tongseok Lim, Yichen Zhang",math.ST q-fin.ST,http://arxiv.org/abs/2611.41688v1,,0
+2611.41626,2026-11-30,A Portfolio Underwriting AMM for Tail Liquidity in Rare-Event Prediction Markets,"Weilin Li, Stefanos Chaliasos, Jiahua Xu",cs.GT cs.CR q-fin.RM q-fin.TR,http://arxiv.org/abs/2611.41626v1,,0
+2611.41622,2026-11-30,The Pairing Bias: Pricing and Liquidity Distortions in Graph-Structured Markets,"Weilin Li, Jiahua Xu",q-fin.TR cs.CE q-fin.PR,http://arxiv.org/abs/2611.41622v1,价值因子,4
+2611.41377,2026-11-30,When the Peg Breaks: Modeling and Measuring Stablecoin Depeg Losses across DeFi,"Weilin Li, Jiahua Xu",cs.CR q-fin.RM,http://arxiv.org/abs/2611.41377v1,,0
+2611.41189,2026-11-30,Anchored Identification of Market Regimes for Dynamic Asset Allocation,"Antoine Allain, Florian Kogelbauer",q-fin.PM,http://arxiv.org/abs/2611.41189v1,市场广度/择时,4
+2611.40781,2026-11-30,When the Benchmark Is the Decision: A Construction Audit for Matched-Benchmark Evaluation of Regularised Allocation Rules,Jiahao Chen,q-fin.PM,http://arxiv.org/abs/2611.40781v1,价值因子,4
+2611.40394,2026-11-30,Does News Sentiment Add to Return Forecasts? A Leakage-Controlled Walk-Forward Evaluation with Market-Aligned Labels,Sohom Mandal,q-fin.TR q-fin.RM,http://arxiv.org/abs/2611.40394v1,价值因子、恐慌/情绪,10
+2611.39911,2026-11-29,Portfolio Optimisation with Causal Networks,Joshua Muthu,q-fin.PM cs.LG q-fin.ST stat.ML,http://arxiv.org/abs/2611.39911v1,风控/仓位,3
+2611.39750,2026-11-29,"Earnings Price Discovery Outside Regular Hours: Evidence from S&P 1500 Releases, 2016-2026",Philipp D. Dubach,q-fin.TR q-fin.PM q-fin.ST,http://arxiv.org/abs/2611.39750v1,,1
+2612.02489,2026-11-29,Geometric Centering in Generalized Cox-Ross-Rubinstein Trees,"Hsuan-Chi Chen, David Dávila",q-fin.CP,http://arxiv.org/abs/2612.02489v1,,1
+2611.39301,2026-11-29,When Does Learning Improve Correlation Mixtures for Value-at-Risk and Expected Shortfall?,"Yifan He, Svetlozar T. Rachev",q-fin.RM q-fin.ST,http://arxiv.org/abs/2611.39301v1,价值因子,4
+2611.39297,2026-11-29,QuantCortex: Auditing Financial ML Backtests with Evaluation Contracts and Executable Checks,"Jimmy Chan, Kevin Lee",cs.LG q-fin.PM q-fin.ST,http://arxiv.org/abs/2611.39297v1,价值因子、机器学习选股,5
+2611.39245,2026-11-29,Constructing Multiscale Pattern Dictionaries for Financial Time Series with a Regularized Procrustes -- DTW Divergence,"Koutarou Tamura, Jun-ichi Maskawa",cs.LG q-fin.ST stat.ML,http://arxiv.org/abs/2611.39245v1,,0
+2611.39172,2026-11-29,FinRegimeBench: Evaluation Protocols Change Conclusions in Self-Supervised Market Regime Identification,"Weijia Han, Lisha Qu",cs.LG q-fin.ST,http://arxiv.org/abs/2611.39172v1,价值因子、市场广度/择时,6
+2611.38999,2026-11-28,High-Frequency Financial Data for Public Randomness,"Silvia Onofri, Andrey Shternshis, Stefano Marmi, Jeremy Clark",cs.CR q-fin.ST q-fin.TR,http://arxiv.org/abs/2611.38999v1,,0
+2611.38974,2026-11-28,Conditional Extreme Market Risk Forecasting from Intraday Return Curves,"Mohamed Chaouch, Amina Angelika Bouchentouf",stat.ME q-fin.RM q-fin.ST,http://arxiv.org/abs/2611.38974v1,低波动/波动预测,4
+2611.38845,2026-11-28,Consumption and Wealth Tails in Heterogeneous-Agent Models: The Pareto Trap,Shu Hu,econ.TH math.PR q-fin.ST,http://arxiv.org/abs/2611.38845v1,,0
+2611.38503,2026-11-28,"Unanimously Bullish: Correlated Bias Among Independent LLM Trading Signals, and Why Per-Call and Portfolio Scoring Disagree",Qiyu Zhang,cs.AI cs.LG q-fin.TR,http://arxiv.org/abs/2611.38503v1,,1
+2611.38494,2026-11-28,Estimation History and Retransformation in Machine-Learning Range-Variance Forecasting,"Nicholas Appiah, A. Alexandre Trindade, Svetlozar T Rachev",stat.ML cs.LG q-fin.ST,http://arxiv.org/abs/2611.38494v1,机器学习选股,2
+2611.38469,2026-11-28,Model Order Selection for Overparameterized Hidden Markov Models,"Ghaleb Khalil, Tim Leung",stat.ML cs.LG math.ST q-fin.ST,http://arxiv.org/abs/2611.38469v1,,0
