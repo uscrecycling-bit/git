@@ -43,9 +43,7 @@ def test_close_signal_executes_at_next_open_and_charges_one_way_turnover_cost(tm
     pd.DataFrame({"Date": dates, "Signal": [0, 1, 1, 1, 1]}).to_csv(tmp_path / "signals.csv", index=False)
     report = validate_candidate(
         tmp_path / "signals.csv", tmp_path / "prices.csv", tmp_path / "result.json",
-        parameters={"discovery_fraction": 0.5, "minimum_validation_observations": 1,
-                    "minimum_validation_t": 999, "maximum_validation_p": 0,
-                    "minimum_deflated_sharpe_probability": 1},
+        parameters={"discovery_fraction": 0.5},
         code_commit="b" * 40,
     )
     # Close signal on day 1 enters day 2 open (100); next open is day 3 (110).
