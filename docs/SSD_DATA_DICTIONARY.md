@@ -29,3 +29,14 @@ SSD 是唯一证券数据存储。采集程序仍写入仓库现有 `data/` 结�
 | **DIX 核对** | `data/dix/核对.json` | `scripts/dix_check.py`（每日） | 我们的 DIX 和 SqueezeMetrics 免费 DIX 的相关系数；不存对方数据，只做核对。 |
 
 > **只人工核对、不接进系统**（用户 2026-12-06 定）：ChartExchange、Stockgrid 等网站的暗池页面可以免费浏览，拿来人工比对我们的暗池数据；不写爬虫、不存它们的数据、不进回测和信号。
+
+## 期权和暗池数据库表（Release `data-prices`，数据库看门狗每天早晚各合成一次）
+
+| 表 | 来源 | 读法 |
+|---|---|---|
+| `options_daily.parquet` | `data/options_hist`（看涨 / 看跌成交、PC、ATM IV、偏度…） | `python scripts/fetch_price_cache.py options` |
+| `options_feat.parquet` | `data/options_feat` | `… options_feat` |
+| `flow_daily.parquet` | `data/flow`（主力资金 + 场外占比、场外大宗、大宗均价） | `… flow` |
+| `darkpool_levels.parquet` | `data/darkpool/levels.csv` | `… dp_levels` |
+
+都是长表 `date, ticker, …`，只有派生汇总。

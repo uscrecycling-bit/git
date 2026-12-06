@@ -33,7 +33,9 @@ TAG = "data-prices"
 FILES = {"alpaca": "prices_alpaca.pkl", "spliced": "prices_spliced.pkl"}
 SOURCE = {"alpaca": "alpaca", "spliced": "alpaca_spliced"}
 # 全部股票的派生数据（scripts/build_stock_data.py 生成；parquet，不压缩包装）
-PARQUET = {"features": "stock_features.parquet", "finra": "finra_short.parquet", "ats": "darkpool_ats.parquet", "fundamentals": "fundamentals_pit.parquet"}
+PARQUET = {"features": "stock_features.parquet", "finra": "finra_short.parquet", "ats": "darkpool_ats.parquet",
+           "options": "options_daily.parquet", "options_feat": "options_feat.parquet",
+           "flow": "flow_daily.parquet", "dp_levels": "darkpool_levels.parquet", "fundamentals": "fundamentals_pit.parquet"}
 OUT_DIR = "data_cache"
 
 
