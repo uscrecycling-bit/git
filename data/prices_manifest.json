@@ -6,18 +6,18 @@
       "source": "alpaca",
       "first_session": "2016-01-04",
       "last_session": "2026-12-04",
-      "tickers": 2990,
+      "tickers": 3987,
       "sessions": 2747,
-      "sha256_unzipped": "ce419dc9fd4c823839c9ebe7f116e0e5eb8c9ebed4b1e1967e99b3396a91a46e"
+      "sha256_unzipped": "e249466fc4fee59e00c8b95f97d2e1a482f2e51bcd1df8c57890018c04a40a66"
     },
     "spliced": {
       "file": "prices_spliced.pkl.gz",
       "source": "alpaca_spliced",
       "first_session": "2005-01-03",
       "last_session": "2026-12-04",
-      "tickers": 3000,
+      "tickers": 4191,
       "sessions": 5516,
-      "sha256_unzipped": "7b48897ddcdfb88be70e9b93ff7fa06cf488164c09a0c2313c1a28774c712cc3"
+      "sha256_unzipped": "d02db9d0a0e1d76edd0205a323309b8f0b2bc7f6a2ceaf59c5eadbdbb11cc262"
     }
   }
 }
