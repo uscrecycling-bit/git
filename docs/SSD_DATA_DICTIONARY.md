@@ -7,7 +7,7 @@ SSD 是唯一证券数据存储。采集程序仍写入仓库现有 `data/` 结�
 | 日线行情 | `data/kline/`、Release `data-prices` | Alpaca 及现有行情工作流 | 逐标的 K 线和大面板是不同交付形态；需读取清单里的来源、复权和日期覆盖。 |
 | **全部股票派生特征** | Release `data-prices` 的 `stock_features.parquet` | 行情数据中心工作流（`scripts/build_stock_data.py`） | 面板里全部股票（约 4400 只）近 3 年逐日：恐惧贪婪、短 / 中 / 长期趋势（DI 差 × ADX，14 / 50 / 150）、OBV 偏离、CMF20、52 周位置、相对 200 日；只用当天及以前数据。`python scripts/fetch_price_cache.py features`。 |
 | **全部股票暗池卖空** | Release `data-prices` 的 `finra_short.parquet` | 暗池数据中心工作流（`scripts/build_darkpool.py`，FINRA Reg SHO 每日文件；2018 年前把各设施文件相加） | 全部股票每日场外卖空量 / 总量，向后补到 2010 年，每日增量。t 日晚上可用。`python scripts/fetch_price_cache.py finra`。 |
-| **全部股票暗池成交（ATS 每周）** | Release `data-prices` 的 `darkpool_ats.parquet` | 同上（FINRA OTC Transparency 每周 ATS 汇总） | 每只股票每周在暗池（ATS）成交的股数和笔数。FINRA 延后 2–4 周公布，回测只能按 `available` 列（可用日）用。`python scripts/fetch_price_cache.py ats`。 |
+| **全部股票暗池成交（每周）** | Release `data-prices` 的 `darkpool_ats.parquet` | 同上（FINRA OTC Transparency 每周汇总） | 每只股票每周场外成交股数和笔数；`kind` = ATS（暗池）或 非ATS（券商内部撮合 / 做市商）。FINRA 延后 2–4 周公布，回测只能按 `available` 列（可用日）用。`python scripts/fetch_price_cache.py ats`。 |
 | **全部股票 PIT 基本面** | Release `data-prices` 的 `fundamentals_pit.parquet` | 基本面与宏观长历史工作流（每周六，`scripts/build_fundamentals.py`） | SEC companyfacts，**按申报日**：净利润、盈利能力、应计质量、资产增长（年度）、EPS 季度、SUE、股数；同期重述只用首次公布。`python scripts/fetch_price_cache.py fundamentals`。 |
 | **宏观长历史** | `data/macro/fred_long.csv` | 同上（`scripts/build_macro_long.py`） | FRED 2005 起：10 年 / 2 年美债、10Y−2Y、美元广义指数、VIX、高收益债利差、联邦基金利率、美联储资产、TGA、逆回购、M2；周频次日发布、M2 滞后约 4 周，回测按发布滞后对齐。 |
 | 主力资金 | `data/flow/`、`data/darkpool/` | 现有资金流工作流 | 推断字段、标的和时段覆盖有限；缺失不等于 0。 |
@@ -25,4 +25,5 @@ SSD 是唯一证券数据存储。采集程序仍写入仓库现有 `data/` 结�
 ## 扩容策略
 
 现有定时发布目标保留 3,000。后续 5,000 目标应通过手动运行、先生成候选 universe 和质量报告，再完整发布。活跃资产清单天然有幸存者偏差；回测应继续使用有时点的历史成分与退市证券数据，不能用当前 5,000 名单代替。
-
+| **暗池大单价位** | `data/darkpool/levels.csv`、`shared/暗池价位.md` | `scripts/darkpool_levels.py`（W3 面板工作流，每日） | 主力资金数据里场外大宗按 1% 价格档累加，近 60 日金额最多 3 档 = 支撑 / 阻力。观察用。 |
+| **DIX 核对** | `data/dix/核对.json` | `scripts/dix_check.py`（每日） | 我们的 DIX 和 SqueezeMetrics 免费 DIX 的相关系数；不存对方数据，只做核对。 |

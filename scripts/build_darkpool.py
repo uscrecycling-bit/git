@@ -4,8 +4,8 @@
                          date, ticker, short, total。向前每天增量，向后一直补到 2010 年；
                          2018 年前没有合并文件（CNMS）时，把各报告设施的文件（FNSQ、FNYX、FNQC、FORF、FNRA）相加。
                          当天收盘后 FINRA 发布，t 日数据 t 日晚上可用。
-  darkpool_ats.parquet   FINRA 每周 ATS（真正的暗池）成交量，按股票汇总：
-                         week, ticker, ats_shares, ats_trades, tier, available（可用日）。
+  darkpool_ats.parquet   FINRA 每周场外成交量，按股票汇总；kind = ATS（真正的暗池）或 非ATS（券商内部撮合 / 做市商）：
+                         week, ticker, kind, ats_shares, ats_trades, tier, available（可用日）。
                          FINRA 延后公布（一级 NMS 股票约 2 周，其余约 4 周），回测只能按 available 用。
 
 用法：python scripts/build_darkpool.py <输出目录> [上一版 finra_short.parquet] [上一版 darkpool_ats.parquet] [代码名单.csv ...]
@@ -132,11 +132,14 @@ ATS_COLS = {"issueSymbolIdentifier": "ticker", "totalWeeklyShareQuantity": "ats_
             "initialPublishedDate": "available", "lastUpdateDate": "updated"}
 
 
-def ats_week(week: pd.Timestamp) -> pd.DataFrame | None:
+KINDS = {"ATS_W_SMBL": "ATS", "OTC_W_SMBL": "非ATS"}   # ATS = 暗池；非ATS = 券商内部撮合 / 做市商
+
+
+def ats_week(week: pd.Timestamp, code: str = "ATS_W_SMBL") -> pd.DataFrame | None:
     rows, off = [], 0
     while True:
         body = {"limit": 5000, "offset": off,
-                "compareFilters": [{"compareType": "equal", "fieldName": "summaryTypeCode", "fieldValue": "ATS_W_SMBL"},
+                "compareFilters": [{"compareType": "equal", "fieldName": "summaryTypeCode", "fieldValue": code},
                                    {"compareType": "equal", "fieldName": "weekStartDate", "fieldValue": f"{week:%Y-%m-%d}"}]}
         raw = _get(ATS_API, json.dumps(body).encode())
         if raw is None:
@@ -155,22 +158,42 @@ def ats_week(week: pd.Timestamp) -> pd.DataFrame | None:
 
 
 def ats(old: pd.DataFrame, want: set[str]) -> pd.DataFrame:
+    if len(old) and "kind" not in old:
+        old = old.assign(kind="ATS")
+    parts = [old]
+    for code, kind in KINDS.items():
+        sub = old[old["kind"] == kind] if len(old) else old
+        parts.append(_ats_kind(sub, want, code, kind))
+    x = pd.concat(parts, ignore_index=True)
+    if x.empty or "ticker" not in x:
+        return x
+    for c in ("week", "available", "updated"):
+        if c in x:
+            x[c] = pd.to_datetime(x[c], errors="coerce")
+    x = x.drop_duplicates(["week", "ticker", "kind"], keep="last").sort_values(["week", "kind", "ticker"])
+    for kind in x["kind"].unique():
+        k = x[x["kind"] == kind]
+        print(f"[暗池 {kind}] 共 {k['week'].nunique()} 周 {k['week'].min().date()} ~ {k['week'].max().date()}，{k['ticker'].nunique()} 只")
+    return x.reset_index(drop=True)
+
+
+def _ats_kind(old: pd.DataFrame, want: set[str], code: str, kind: str) -> pd.DataFrame:
     have = set(pd.to_datetime(old["week"]).unique()) if len(old) else set()
     mon = pd.Timestamp.today().normalize() - pd.Timedelta(days=pd.Timestamp.today().weekday())
     weeks = [w for w in pd.date_range(end=mon, periods=52 * 12, freq="W-MON")[::-1] if w not in have or w > mon - pd.Timedelta(days=42)]
     new, empty_run, first = [], 0, True
     for w in weeks:
-        if _left() < 60:
-            print("[暗池 ATS] 本轮时间用完")
+        if _left() < (60 if kind != "ATS" else 900):   # ATS 用到只剩 15 分钟，留给非 ATS
+            print(f"[暗池 {kind}] 本轮时间用完")
             break
-        df = ats_week(w)
+        df = ats_week(w, code)
         if first and df is not None and len(df):
-            print("[暗池 ATS] 字段：", list(df.columns))
+            print(f"[暗池 {kind}] 字段：", list(df.columns))
             first = False
         if df is None or df.empty:
             empty_run += 1
             if empty_run >= 12 and w < mon - pd.Timedelta(days=120):
-                print(f"[暗池 ATS] {w.date()} 之前没有数据，停")
+                print(f"[暗池 {kind}] {w.date()} 之前没有数据，停")
                 break
             continue
         empty_run = 0
@@ -181,9 +204,9 @@ def ats(old: pd.DataFrame, want: set[str]) -> pd.DataFrame:
             df = df[df["ticker"].isin(want)]
         new.append(df)
     if not new:
-        print("[暗池 ATS] 没取到新数据")
-        return old
-    x = pd.concat([old] + new, ignore_index=True)
+        print(f"[暗池 {kind}] 没取到新数据")
+        return old.iloc[0:0]
+    x = pd.concat(new, ignore_index=True)
     for c in ("week", "available", "updated"):
         if c in x:
             x[c] = pd.to_datetime(x[c], errors="coerce")
@@ -197,9 +220,8 @@ def ats(old: pd.DataFrame, want: set[str]) -> pd.DataFrame:
     # 同一周同一只若有多档（tier）记录，相加
     agg = {c: "sum" for c in ("ats_shares", "ats_trades") if c in x}
     agg.update({c: "first" for c in ("tier", "available", "updated") if c in x})
-    x = x.groupby(["week", "ticker"], as_index=False).agg(agg).sort_values(["week", "ticker"])
-    print(f"[暗池 ATS] 共 {x['week'].nunique()} 周 {x['week'].min().date()} ~ {x['week'].max().date()}，{x['ticker'].nunique()} 只")
-    return x.reset_index(drop=True)
+    x = x.groupby(["week", "ticker"], as_index=False).agg(agg)
+    return x.assign(kind=kind)
 
 
 def _tickers(paths: list[Path]) -> set[str]:

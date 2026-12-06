@@ -22,3 +22,17 @@ def test_frame_filters_tickers():
     df = pd.DataFrame({"Symbol": ["AAPL", "ZZZZ"], "ShortVolume": [1.0, 2.0], "TotalVolume": [3.0, 4.0]})
     out = bdp._frame(pd.Timestamp("2020-01-02"), df, {"AAPL"})
     assert list(out["ticker"]) == ["AAPL"]
+
+
+def test_ats_two_kinds(monkeypatch):
+    def fake(week, code="ATS_W_SMBL"):
+        if week < pd.Timestamp.today() - pd.Timedelta(days=60):
+            return None
+        return pd.DataFrame({"issueSymbolIdentifier": ["AAPL", "AAPL"], "totalWeeklyShareQuantity": [10, 5],
+                             "totalWeeklyTradeCount": [2, 1], "weekStartDate": [f"{week:%Y-%m-%d}"] * 2,
+                             "tierIdentifier": ["T1", "T1"]})
+    monkeypatch.setattr(bdp, "ats_week", fake)
+    x = bdp.ats(pd.DataFrame(columns=["week", "ticker"]), {"AAPL"})
+    assert set(x["kind"]) == {"ATS", "非ATS"}
+    assert (x["ats_shares"] == 15).all()          # 同周多档相加
+    assert (x["available"] > x["week"]).all()     # 可用日晚于周起
