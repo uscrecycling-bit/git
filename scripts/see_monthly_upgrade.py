@@ -1,0 +1,82 @@
+"""Report the monthly, fail-closed SEE model-upgrade decision."""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+from datetime import datetime
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+from simons_evolution.auto_upgrade import build_report
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def is_first_saturday(now: datetime | None = None) -> bool:
+    local = (now or datetime.now(ZoneInfo("America/New_York"))).astimezone(ZoneInfo("America/New_York"))
+    return local.weekday() == 5 and local.day <= 7
+
+
+def load_switch(path: Path) -> bool:
+    policy = json.loads(path.read_text(encoding="utf-8"))
+    return isinstance(policy, dict) and policy.get("enabled") is True
+
+
+def render_markdown(report: dict) -> str:
+    status = report["status"]
+    lines = [f"# SEE 月度冠军 / 挑战者检查 · {report['report_date']}", "",
+             f"**状态：`{status}`**", ""]
+    if report.get("snapshot"):
+        snap = report["snapshot"]
+        lines += [f"- 数据源：{snap.get('source', '未注明')}",
+                  f"- 数据区间：{snap.get('first_session', '?')} 至 {snap.get('last_session', '?')}",
+                  f"- 数据快照 SHA-256：`{snap.get('sha256_unzipped', '缺失')}`"]
+    if report.get("research_date"):
+        lines.append(f"- 因子权重计算日：{report['research_date']}")
+    lines += ["", "## 结果", ""]
+    for reason in report.get("reasons", []):
+        lines.append(f"- {reason}")
+    if report.get("champion") and report.get("challenger"):
+        lines += ["", "| 指标 | Champion | Challenger |", "|---|---:|---:|"]
+        for key, label in (("rank_ic", "Rank IC"), ("excess_return", "超额收益"),
+                           ("newey_west_t", "Newey–West t"),
+                           ("deflated_sharpe_probability", "打折夏普概率"),
+                           ("max_drawdown", "最大回撤"), ("turnover", "换手")):
+            lines.append(f"| {label} | {report['champion'][key]:.4f} | {report['challenger'][key]:.4f} |")
+    lines += ["", "本流程只生成研究报告和升级建议；不下单、不自动更改正式权重、不自动合并。",
+              "候选晋级需相同 Alpaca 快照、发现期与验证期隔离、次日开盘成交、单边 0.10% 成本、独立复查及聊天明确批准。", ""]
+    return "\n".join(lines)
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--schedule-check", action="store_true", help="Write GitHub Actions run output for first Saturday only")
+    parser.add_argument("--force", action="store_true", help="Run outside the monthly schedule")
+    parser.add_argument("--policy", type=Path, default=ROOT / "data/simons/auto_upgrade.json")
+    parser.add_argument("--research", type=Path)
+    parser.add_argument("--competition", type=Path, default=ROOT / "out/champion_challenger.json")
+    parser.add_argument("--output", type=Path)
+    args = parser.parse_args()
+    if args.schedule_check:
+        run = load_switch(args.policy) and (args.force or is_first_saturday())
+        target = os.environ.get("GITHUB_OUTPUT")
+        if target:
+            with Path(target).open("a", encoding="utf-8") as handle:
+                handle.write(f"run={'true' if run else 'false'}\n")
+        else:
+            print(f"run={'true' if run else 'false'}")
+        return 0
+    if args.research is None or args.output is None:
+        parser.error("--research and --output are required unless --schedule-check is used")
+    report = build_report(args.policy, args.research, args.competition)
+    report["report_date"] = datetime.now(ZoneInfo("America/New_York")).date().isoformat()
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    args.output.write_text(json.dumps(report, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    args.output.with_suffix(".md").write_text(render_markdown(report), encoding="utf-8")
+    print(f"SEE 月度升级检查：{report['status']} → {args.output}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

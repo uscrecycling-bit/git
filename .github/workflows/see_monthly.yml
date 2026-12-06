@@ -1,0 +1,62 @@
+name: SEE monthly Champion Challenger
+
+on:
+  workflow_dispatch: {}
+  schedule:
+    - cron: "17 15 1-7 * 6" # The script applies the first-Saturday ET check (cron fields may match either field).
+
+permissions:
+  contents: write
+
+concurrency:
+  group: see-monthly-upgrade
+  cancel-in-progress: false
+
+jobs:
+  monthly:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements.txt
+      - name: Check first Saturday and global switch
+        id: schedule
+        env:
+          FORCE_RUN: ${{ github.event_name == 'workflow_dispatch' }}
+        run: |
+          args=()
+          if [ "$FORCE_RUN" = "true" ]; then args+=(--force); fi
+          python scripts/see_monthly_upgrade.py --schedule-check "${args[@]}"
+      - name: Install existing project dependencies
+        if: steps.schedule.outputs.run == 'true'
+        run: python -m pip install -r requirements.txt
+      - name: Fetch the versioned Alpaca data-center snapshot
+        if: steps.schedule.outputs.run == 'true'
+        run: python scripts/fetch_price_cache.py spliced
+      - name: Train monthly walk-forward IC challenger weights
+        if: steps.schedule.outputs.run == 'true'
+        run: python -u examples/monthly_ic_data_center.py --cache data_cache/prices_spliced.pkl --manifest data/prices_manifest.json --output out/monthly_ic.json
+      - name: Apply Champion Challenger and approval gates
+        if: steps.schedule.outputs.run == 'true'
+        run: python scripts/see_monthly_upgrade.py --research out/monthly_ic.json --output "reports/see/monthly_upgrade/$(date +%Y-%m).json"
+      - name: Upload reproducible monthly research result
+        if: always() && steps.schedule.outputs.run == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: see-monthly-upgrade-${{ github.run_number }}
+          path: |
+            out/monthly_ic.json
+            reports/see/monthly_upgrade/
+          if-no-files-found: warn
+      - name: Publish monthly audit report
+        if: steps.schedule.outputs.run == 'true'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898341+github-actions[bot]@users.noreply.github.com"
+          git add reports/see/monthly_upgrade/
+          git commit -m "SEE 月度升级评估 $(date +%Y-%m)" || exit 0
+          for i in 1 2 3 4 5; do git pull --rebase -X theirs && git push && break; git rebase --abort 2>/dev/null; sleep $((i*5)); done
