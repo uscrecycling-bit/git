@@ -74,6 +74,14 @@
       "tickers": 153,
       "rows": 459,
       "sha256_unzipped": "400494c532c704714c186b00fe830478e751c8753ed92217a3a91180f067ff39"
+    },
+    "ats": {
+      "file": "darkpool_ats.parquet",
+      "first_session": "2021-12-06",
+      "last_session": "2026-11-09",
+      "tickers": 3822,
+      "rows": 1617142,
+      "sha256_unzipped": "179f931b6e80ef41a3e94ff86fb98bfdea45162cac98d5660e3b10453d892a86"
     }
   }
 }
