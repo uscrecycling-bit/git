@@ -41,7 +41,7 @@ footer{max-width:1100px;margin:auto;padding:0 max(5vw,16px) 30px;color:var(--mut
 {
 const RAW = "https://raw.githubusercontent.com/uscrecycling-bit/git/main/";
 const BLOB = "https://github.com/uscrecycling-bit/git/blob/main/";
-const FOCUS = ["TSLA","GOOGL","QQQ","SPY","AMD"];
+const FOCUS = ["TSLA","SPCX","GOOGL","QQQ","SPY","AMD"];
 const FG = ["TSLA","GOOGL","AMD","NVDA","META"];
 const bust = "?d=" + new Date().toISOString().slice(0,10);
 const img = p => `<img loading="lazy" alt="" src="${RAW}${encodeURI(p)}${bust}">`;
@@ -70,7 +70,7 @@ L.addEventListener("toggle", e => {
   const d = e.target; if (!d.open) return;
   const b = d.querySelector(".body"); if (b.dataset.done) return;
   const x = items[+d.dataset.i];
-  b.innerHTML = x.tabs ? tabs("reports/w3panel/", ".png") + `<div class="links">${link("shared/幸运模型.md","每只的读法")}</div>`
+  b.innerHTML = x.tabs ? tabs("reports/dashboard/", ".png") + `<div class="links">${link("shared/幸运模型.md","每只的读法")}</div>`
               : x.tabs2 ? tabs("reports/full/", "_恐惧贪婪图.png", FG) : x.html();
   b.dataset.done = 1;
 }, true);

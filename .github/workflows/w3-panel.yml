@@ -39,10 +39,11 @@ jobs:
           python scripts/sbi_report.py || echo "幸运模型出错"
           python scripts/sbi_charts.py || echo "幸运模型详细图出错"
           python scripts/sbi_dashboard.py || echo "幸运模型仪表盘出错"
+          python scripts/stock_dashboard.py || echo "Stock Dashboard 出错"
       - name: 提交
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898341+github-actions[bot]@users.noreply.github.com"
-          git add reports/w3panel data/finra_short shared/热门榜.md shared/幸运模型.md reports/sbi data/sbi data/signals/幸运模型.csv
+          git add reports/w3panel reports/dashboard data/finra_short shared/热门榜.md shared/幸运模型.md reports/sbi data/sbi data/signals/幸运模型.csv
           git commit -m "W3 风格个股面板 $(date -u +%Y-%m-%d)" || exit 0
           for i in 1 2 3 4 5; do git pull --rebase -X theirs && git push && break; git rebase --abort 2>/dev/null; sleep $((i*5)); done
