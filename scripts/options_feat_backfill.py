@@ -1,4 +1,6 @@
 """期权特征回补（ThetaData 免费档日终数据）：七大科技股 + SPY/QQQ，每周最后一个交易日一行，存 data/options_feat/<代码>.csv。
+用户 2026-12-06：“接通”——每 6 小时自动跑，并按成交额自动扩充 THETA_AUTO_ADD 只（优先 Alpaca 期权历史还没覆盖的股票）。
+ThetaData 的限速和 Alpaca 分开算，两边同时补。注意：回测仍以 Alpaca（data/options_hist）为准，这张表用于补覆盖和交叉核对。
 只存算好的特征（IV 价差、偏斜、ATM IV、看跌/看涨比、GEX），不存原始期权数据。可续跑；时间预算 OPT_BUDGET_MIN。
 需要已启动的 Theta Terminal v3。
 """
@@ -24,7 +26,16 @@ START = os.getenv("OPT_START", "2023-06-01")
 def main(tickers):
     DEST.mkdir(parents=True, exist_ok=True)
     budget, t0 = float(os.getenv("OPT_BUDGET_MIN", "320")) * 60, time.time()
-    closes = {t: ad.daily(t, START)["Close"] for t in tickers}
+    closes = {}
+    for t in list(tickers):
+        try:
+            closes[t] = ad.daily(t, START)["Close"]
+        except Exception as e:  # noqa: BLE001
+            print(f"{t}：取不到股价（{type(e).__name__}），跳过", flush=True)
+            if t in AUTO_ADDED:
+                from quant_lab.auto_expand import record_failure  # noqa: PLC0415
+                record_failure(DEST, t, f"股价 {type(e).__name__}")
+            tickers.remove(t)
     todo = {}
     for t in tickers:
         c = closes[t]
@@ -62,5 +73,21 @@ def main(tickers):
     print(f"本次补了 {n} 个（股票×周）；还剩 {sum(len(v) for v in todo.values())}")
 
 
+AUTO_ADDED: set[str] = set()
+
+
+def default_tickers() -> list[str]:
+    """核心 9 只 + 已开始补的 + 自动扩充（跳过 Alpaca 期权历史已覆盖的）。"""
+    from quant_lab.auto_expand import next_batch  # noqa: PLC0415
+
+    have = sorted(p.stem for p in DEST.glob("*.csv"))
+    alpaca = [p.stem for p in (ROOT / "data" / "options_hist").glob("*.csv")]
+    add = next_batch(DEST, TICKERS + have + alpaca, "THETA_AUTO_ADD", default=0)
+    AUTO_ADDED.update(add)
+    if add:
+        print(f"[ThetaData] 自动扩充：{' '.join(add)}", flush=True)
+    return list(dict.fromkeys(TICKERS + have + add))
+
+
 if __name__ == "__main__":
-    main([a.upper() for a in sys.argv[1:]] or TICKERS)
+    main([a.upper() for a in sys.argv[1:]] or default_tickers())
