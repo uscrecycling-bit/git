@@ -26,6 +26,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - run: python -m pip install -q pytest
       - name: Test routing and queue safeguards
         run: PYTHONPATH=. python -m pytest -q tests/test_aoe.py
       - name: Publish pending tasks to GitHub Issues
