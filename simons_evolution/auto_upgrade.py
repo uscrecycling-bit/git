@@ -148,7 +148,10 @@ def evaluate_competition(
     challenger = _metrics(competition["challenger"], "Challenger")
     champion_weights = _weights(competition["champion_weights"], "Champion")
     challenger_weights = _weights(competition["challenger_weights"], "Challenger")
-    if set(challenger_weights) - set(policy.get("validated_factors", [])):
+    approved_factors = policy.get("当前可晋级因子", policy.get("validated_factors", []))
+    if not isinstance(approved_factors, list) or any(not isinstance(name, str) for name in approved_factors):
+        raise UpgradeEvaluationError("当前可晋级因子 must be a list of factor names")
+    if set(challenger_weights) - set(approved_factors):
         return {"status": "blocked_unvalidated_factor", "eligible": False,
                 "reasons": ["Challenger uses a factor not listed in the approved validation registry."]}
     if (set(trained_weights) != set(challenger_weights)

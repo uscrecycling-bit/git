@@ -58,7 +58,7 @@ def competition():
 
 
 def policy(**overrides):
-    return {"enabled": True, "单次权重最大变化": .5, "validated_factors": ["价值因子"], **overrides}
+    return {"enabled": True, "单次权重最大变化": .5, "当前可晋级因子": ["价值因子"], **overrides}
 
 
 def test_missing_trained_candidate_fails_closed():
@@ -108,7 +108,7 @@ def test_rejects_weight_change_over_policy_limit():
     candidate = competition()
     candidate["champion_weights"] = {"价值因子": .4, "新因子": .6}
     candidate["challenger_weights"] = {"价值因子": 1.0}
-    result = evaluate_competition(policy(validated_factors=["价值因子", "新因子"]),
+    result = evaluate_competition(policy(**{"当前可晋级因子": ["价值因子", "新因子"]}),
                                   research({"价值因子": 1}), candidate)
     assert result["status"] == "blocked_weight_change_limit"
 
