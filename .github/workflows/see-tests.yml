@@ -34,5 +34,5 @@ jobs:
       - name: Run complete repository test suite
         run: python -m pytest -q
       - name: Compile SEE modules
-        run: python -m compileall -q simons_evolution scripts/see_daily.py
+        run: python -m compileall -q simons_evolution scripts/see_daily.py scripts/see_monthly_upgrade.py
 
