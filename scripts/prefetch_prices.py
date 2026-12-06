@@ -80,6 +80,40 @@ if BROAD > len(tickers):
     except Exception as e:  # noqa: BLE001  扩池失败时照常用 S&P 历史成分
         print("[预取] 扩大股票池失败：", type(e).__name__, e)
 
+# 补退市股（PREFETCH_DELISTED=N）：Alpaca 已退市的美股普通股，按 START 以来的月度成交额挑最活跃的 N 只。
+# 目的：减少幸存者偏差（只用现存股票会高估策略）。条件：≥12 个月数据、月成交额中位数 ≥ 2000 万美元、股价中位数 ≥ 5。
+# 注意：退市后代码可能被新公司重用——仍在交易的代码已排除；名单另存 delisted_universe.csv，回测时可区分或剔除。
+DELISTED = int(os.getenv("PREFETCH_DELISTED", "0") or 0)
+if DELISTED > 0:
+    try:
+        from quant_lab import alpaca_data as ad
+
+        dead = ad.assets(status="inactive")
+        have = set(tickers)
+        symbols = [s for s in dead["symbol"] if s.replace(".", "-") not in have]
+        stats = {}
+        for i in range(0, len(symbols), 200):
+            try:
+                monthly = ad.bars(symbols[i:i + 200], START, timeframe="1Month", adjustment="raw")
+            except Exception as e:  # noqa: BLE001
+                print("[预取] 退市股批次失败：", type(e).__name__)
+                continue
+            for s, d in monthly.items():
+                if len(d) >= 12 and float(d["Close"].median()) >= 5:
+                    dv = float((d["Close"] * d["Volume"]).median())
+                    if dv >= 2e7:
+                        stats[s] = (dv, str(d.index.max().date()))
+        ranked = sorted(stats, key=lambda s: -stats[s][0])[:DELISTED]
+        extra = [s.replace(".", "-") for s in ranked]
+        tickers += extra
+        pd.DataFrame({"ticker": extra,
+                      "median_monthly_dollar_volume": [round(stats[s][0]) for s in ranked],
+                      "last_bar": [stats[s][1] for s in ranked]}).to_csv(
+            os.path.join(os.path.dirname(OUT) or ".", "delisted_universe.csv"), index=False)
+        print(f"[预取] 补退市股 {len(extra)} 只（候选 {len(symbols)}，合格 {len(stats)}）")
+    except Exception as e:  # noqa: BLE001
+        print("[预取] 补退市股失败：", type(e).__name__, e)
+
 print(f"[预取] {len(tickers)} 只，{START} 起")
 source = price_source()
 panel = download_prices(tickers, START, use_cache=False)

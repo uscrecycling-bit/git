@@ -254,20 +254,24 @@ def daily_panel(tickers: list[str], start: str, end=None) -> dict[str, pd.DataFr
             "RawClose": sp["Close"], "Volume": sp["Volume"], "Dividends": div}
 
 
-def assets(min_price_hint: bool = True) -> pd.DataFrame:
-    """可交易的美股普通股清单（Alpaca 交易 API 的 assets，先试实盘地址再试模拟盘）。
-    只包含现在仍在交易的股票 → 用它做股票池会有幸存者偏差（退市股不在里面），结论要打折。"""
+def assets(min_price_hint: bool = True, status: str = "active") -> pd.DataFrame:
+    """美股普通股清单（Alpaca 交易 API 的 assets，先试实盘地址再试模拟盘）。
+    status="active"：现在仍在交易的 → 单用它做股票池有幸存者偏差。
+    status="inactive"：已退市 / 停牌的（不要求 tradable、不限交易所），用来补退市股、减少幸存者偏差。"""
     import requests
 
     for base in ("https://api.alpaca.markets", "https://paper-api.alpaca.markets"):
-        r = requests.get(f"{base}/v2/assets", params={"status": "active", "asset_class": "us_equity"},
+        r = requests.get(f"{base}/v2/assets", params={"status": status, "asset_class": "us_equity"},
                          headers=_headers(), timeout=60)
         if r.status_code == 200:
             d = pd.DataFrame(r.json())
             break
     else:
         raise RuntimeError(f"取不到 assets：{r.status_code} {r.text[:120]}")
-    d = d[d["tradable"] & d["exchange"].isin(["NYSE", "NASDAQ", "AMEX", "ARCA", "BATS"])]
+    if status == "active":
+        d = d[d["tradable"] & d["exchange"].isin(["NYSE", "NASDAQ", "AMEX", "ARCA", "BATS"])]
+    else:
+        d = d[d["exchange"].isin(["NYSE", "NASDAQ", "AMEX", "ARCA", "BATS"])]
     name = d["name"].fillna("").str.upper()
     etf_like = name.str.contains(r"\bETF\b|\bETN\b|\bFUND\b|\bTRUST\b|PROSHARES|ISHARES|DIREXION|SPDR|INVESCO QQQ|WARRANT|\bUNITS?\b|RIGHTS?\b|PREFERRED|DEPOSITARY SHARES REPRESENTING", regex=True)
     sym_ok = ~d["symbol"].str.contains(r"[^A-Z.]", regex=True)
