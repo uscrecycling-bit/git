@@ -1,0 +1,38 @@
+# 数据库看门狗：每天早上检查每份数据是否最新、工作流上一轮是否失败；过期或失败自动重跑。写 shared/数据库体检.md。
+name: 数据库看门狗
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "13 12 * * *"    # 美东早上 7:13（冬令时）
+    - cron: "53 3 * * *"     # 美东晚上 22:53，补一次晚间漏跑
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: data-watchdog
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -q pandas
+      - name: 体检并自动重跑
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python scripts/data_watchdog.py
+      - name: 提交体检报告
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898341+github-actions[bot]@users.noreply.github.com"
+          git add shared/数据库体检.md
+          git commit -m "数据库体检 $(date -u +%Y-%m-%d)" || exit 0
+          for i in 1 2 3 4 5; do git pull --rebase -X theirs && git push && break; git rebase --abort 2>/dev/null; sleep $((i*5)); done
