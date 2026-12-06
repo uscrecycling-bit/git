@@ -1,15 +1,15 @@
-# OCC 免费批量数据：按账户类型（客户 / 机构 / 做市商）的每日期权成交量，按标的。
-# 每 6 小时一轮：向前增量 + 向后补历史；发布到 Release data-prices 的 occ_volume.parquet。手动可选 probe 看接口格式。
+# OCC 免费数据：每天存约 600 只的期权未平仓量汇总（看涨 / 看跌墙、未平仓 P/C）。OCC 没有历史，只能每天攒。
+# 发布到 Release data-prices 的 occ_oi.parquet。手动可选 probe 看接口格式。
 name: OCC 期权数据
 
 on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "probe = 只探测接口；backfill = 补数据"
-        default: backfill
+        description: "probe = 只探测接口；oi = 存当天未平仓汇总"
+        default: oi
   schedule:
-    - cron: "33 */6 * * *"
+    - cron: "33 13 * * 2-6"   # 美东早上 8:33（OCC 上一交易日数已出）
 
 permissions:
   contents: write
@@ -37,15 +37,15 @@ jobs:
           OCC_BUDGET_MIN: "110"
         run: |
           mkdir -p prev out
-          curl -fsSL -o prev/occ_volume.parquet "https://github.com/${{ github.repository }}/releases/download/data-prices/occ_volume.parquet" || rm -f prev/occ_volume.parquet
-          python scripts/occ_data.py backfill out prev/occ_volume.parquet
+          curl -fsSL -o prev/occ_oi.parquet "https://github.com/${{ github.repository }}/releases/download/data-prices/occ_oi.parquet" || rm -f prev/occ_oi.parquet
+          python scripts/occ_data.py oi out prev/occ_oi.parquet
       - name: 发布并写清单
         if: ${{ inputs.mode != 'probe' }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          [ -f out/occ_volume.parquet ] || exit 0
-          gh release upload data-prices out/occ_volume.parquet --clobber
+          [ -f out/occ_oi.parquet ] || exit 0
+          gh release upload data-prices out/occ_oi.parquet --clobber
           git config user.name "github-actions[bot]"
           git config user.email "41898341+github-actions[bot]@users.noreply.github.com"
           git pull -q --rebase origin main || true

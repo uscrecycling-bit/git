@@ -2,8 +2,10 @@
 
 子命令：
   probe     试几个批量接口，打印返回的开头，确认格式和历史长度（只打印公开统计数的表头）
-  backfill  每日“按账户类型的成交量”（客户 / 机构自营 / 做市商 × 看涨 / 看跌，按标的）→ Release occ_volume.parquet
-            向前每日增量，向后按时间预算补历史；连续 60 个交易日没有文件视为到头。
+  oi        每日未平仓量汇总（期权系列查询，OCC 上一交易日数）：约 600 只（指数 + 流动池），
+            总看涨 / 看跌未平仓、未平仓 P/C、60 天内看涨墙 / 看跌墙 → Release occ_oi.parquet。
+            OCC 只给当前数、没有历史，所以每天存一份攒历史。
+  （按账户类型的成交量接口只给百分比、只回溯 2 年，暂不接。）
 只存 OCC 公开的汇总统计数。
 """
 from __future__ import annotations
@@ -64,68 +66,75 @@ def probe() -> int:
     return 0
 
 
-def parse_account(txt: str, day: pd.Timestamp) -> pd.DataFrame:
-    """按账户类型成交量（raw 视图）：找含 symbol / underlying 的表头行，其余数字列原样保留为 float32。"""
-    lines = [l for l in txt.splitlines() if l.strip()]
-    head = next((i for i, l in enumerate(lines) if any(k in l.lower() for k in ("symbol", "underlying", "issue"))), None)
-    if head is None:
-        return pd.DataFrame()
-    sep = "\t" if "\t" in lines[head] else ","
-    df = pd.read_csv(io.StringIO("\n".join(lines[head:])), sep=sep, dtype=str)
-    df.columns = [c.strip() for c in df.columns]
-    key = next(c for c in df.columns if any(k in c.lower() for k in ("symbol", "underlying", "issue")))
-    out = pd.DataFrame({"date": day, "ticker": df[key].str.strip()})
-    for c in df.columns:
-        if c == key:
+def parse_series(txt: str, symbol: str) -> pd.DataFrame:
+    """期权系列查询：每个到期日 × 行权价的看涨 / 看跌未平仓量（OCC 上一交易日数）。调整过的系列（如 2AAPL）不要。"""
+    rows = []
+    for l in txt.splitlines():
+        f = [x.strip() for x in l.split("\t")]
+        f = [x for x in f if x != ""]
+        if len(f) < 8 or f[0] != symbol or not f[1].isdigit():
             continue
-        v = pd.to_numeric(df[c].str.replace(",", "").str.replace("%", ""), errors="coerce")
-        if v.notna().mean() > .8:
-            out[c] = v.astype("float32")
-    return out.dropna(subset=["ticker"])
+        try:
+            exp = pd.Timestamp(int(f[1]), int(f[2]), int(f[3]))
+            strike = int(f[4]) + int(f[5]) / 1000
+            # C/P 列可能是 "C P"、"C" 或 "P"，未平仓量是它后面的两个数
+            nums = [x for x in f[6:] if x.replace(",", "").isdigit()]
+            call, put = float(nums[0].replace(",", "")), float(nums[1].replace(",", ""))
+        except (ValueError, IndexError):
+            continue
+        rows.append((exp, strike, call, put))
+    return pd.DataFrame(rows, columns=["expiry", "strike", "call_oi", "put_oi"])
 
 
-def account_day(day: pd.Timestamp) -> pd.DataFrame | None:
-    r = _get("onn-volume-download", {"productKind": "options", "reportType": "D", "reportDate": f"{day:%Y%m%d}",
-                                     "reportFormat": os.environ.get("OCC_FORMAT", "contracts"), "issues": "all", "reportView": "raw"})
-    if r is None or r.status_code != 200 or len(r.text) < 200:
-        return None
-    df = parse_account(r.text, day)
-    return df if len(df) else None
+def summarize(ch: pd.DataFrame, day: pd.Timestamp) -> dict:
+    """派生汇总：总看涨 / 看跌未平仓、未平仓 P/C、60 天内看涨墙 / 看跌墙（未平仓最多的行权价）。"""
+    if ch.empty:
+        return {}
+    near = ch[(ch["expiry"] >= day) & (ch["expiry"] <= day + pd.Timedelta(days=60))]
+    near = near if len(near) else ch
+    by = near.groupby("strike")[["call_oi", "put_oi"]].sum()
+    c, p = ch["call_oi"].sum(), ch["put_oi"].sum()
+    return {"call_oi": c, "put_oi": p, "oi_pc": p / c if c else None,
+            "call_wall": float(by["call_oi"].idxmax()) if by["call_oi"].max() > 0 else None,
+            "put_wall": float(by["put_oi"].idxmax()) if by["put_oi"].max() > 0 else None,
+            "near_call_oi": near["call_oi"].sum(), "near_put_oi": near["put_oi"].sum(), "n_series": len(ch)}
 
 
-def backfill(out: Path, prev: Path | None) -> int:
-    old = pd.read_parquet(prev) if prev and prev.exists() else pd.DataFrame(columns=["date", "ticker"])
-    have = set(pd.to_datetime(old["date"]).unique()) if len(old) else set()
-    today = pd.Timestamp.today().normalize()
-    first = min(have) if have else today
-    fwd = list(pd.bdate_range(max(have) + pd.Timedelta(days=1) if have else today - pd.Timedelta(days=10), today))
-    back = list(reversed(pd.bdate_range(pd.Timestamp(os.environ.get("OCC_START", "2010-01-01")), first - pd.Timedelta(days=1))))
-    new, miss = [], 0
-    for days, is_back in ((fwd, False), (back, True)):
-        for d in days:
-            if time.time() - T0 > BUDGET:
-                print("[OCC] 本轮时间用完")
-                break
-            df = account_day(d)
-            time.sleep(.5)
-            if df is None:
-                miss += is_back
-                if is_back and miss >= 60:
-                    print(f"[OCC] 历史到头：{d.date()} 之前没有")
-                    break
-                continue
-            miss = 0
-            new.append(df)
-    if not new and not len(old):
-        print("[OCC] 一天都没取到（先跑 probe 看格式）")
+def tickers(n: int) -> list[str]:
+    core = ["SPY", "QQQ", "IWM", "DIA", "SPX", "NDX", "RUT", "VIX"]
+    pool = []
+    src = ROOT / "data" / "universe_liquid.csv"
+    if src.exists():
+        pool = [str(t).upper().replace("-", ".") for t in pd.read_csv(src).iloc[:, 0].dropna()]
+    return list(dict.fromkeys(core + pool))[:n]
+
+
+def oi_daily(out: Path, prev: Path | None) -> int:
+    """每天存一次 OCC 未平仓量汇总（OCC 只给当前数，没有历史，只能从现在起攒）。"""
+    day = (pd.Timestamp.today().normalize() - pd.tseries.offsets.BDay(1)).normalize()   # OCC 数是上一交易日的
+    rows = []
+    for t in tickers(int(os.environ.get("OCC_N", "600"))):
+        if time.time() - T0 > BUDGET:
+            print("[OCC] 本轮时间用完")
+            break
+        r = _get("series-search", {"symbolType": "U", "symbol": t})
+        time.sleep(.3)
+        if r is None or r.status_code != 200:
+            continue
+        sm = summarize(parse_series(r.text, t), day)
+        if sm:
+            rows.append({"date": day, "ticker": t.replace(".", "-"), **sm})
+    old = pd.read_parquet(prev) if prev and prev.exists() else pd.DataFrame()
+    if not rows:
+        print("[OCC] 一只都没取到")
         return 1
-    x = pd.concat([old] + new, ignore_index=True)
+    x = pd.concat([old, pd.DataFrame(rows)], ignore_index=True)
     x["date"] = pd.to_datetime(x["date"])
     x = x.drop_duplicates(["date", "ticker"], keep="last").sort_values(["date", "ticker"])
     out.mkdir(parents=True, exist_ok=True)
-    x.to_parquet(out / "occ_volume.parquet", index=False, compression="zstd")
-    print(f"[OCC] 新增 {len(new)} 天；共 {x['date'].nunique()} 天 {x['date'].min().date()} ~ {x['date'].max().date()}，"
-          f"{x['ticker'].nunique()} 个标的；列：{list(x.columns)}")
+    x.to_parquet(out / "occ_oi.parquet", index=False, compression="zstd")
+    spy = next((r for r in rows if r["ticker"] == "SPY"), None)
+    print(f"[OCC] {day.date()} 取到 {len(rows)} 只；累计 {x['date'].nunique()} 天" + (f"；SPY 未平仓 P/C {spy['oi_pc']:.2f}，看涨墙 {spy['call_wall']}，看跌墙 {spy['put_wall']}" if spy else ""))
     return 0
 
 
@@ -133,4 +142,4 @@ if __name__ == "__main__":
     cmd = sys.argv[1] if len(sys.argv) > 1 else "probe"
     if cmd == "probe":
         sys.exit(probe())
-    sys.exit(backfill(Path(sys.argv[2] if len(sys.argv) > 2 else "out"), Path(sys.argv[3]) if len(sys.argv) > 3 else None))
+    sys.exit(oi_daily(Path(sys.argv[2] if len(sys.argv) > 2 else "out"), Path(sys.argv[3]) if len(sys.argv) > 3 else None))
