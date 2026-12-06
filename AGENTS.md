@@ -66,4 +66,4 @@ Muse 的详细分工见 `shared/给Muse的说明.md`；ChatGPT 的见 `shared/�
 9. **避免合并冲突**：开 PR 前先 `git fetch origin && git rebase origin/main`。`shared/交接日志.md` 和 `shared/待检验.md` 经常被多方同时修改：只在**文件顶部（交接日志）或表格末尾（待检验）追加**，不要改动已有行。
 
 ## 真人信号匿名（用户 2026-12-06）
-- 群友 / 老师等真人的姓名、群名、仓位、成本、原文与摘要**不进公开库**；完整记录放私人库 `uscrecycling-bit/sqrc-private`。公开库只写匿名代号（真人A/B/C…）+ 日期、代码、方向（`data/signals/真人X.csv`）。
+- 群友 / 老师等真人的姓名、群名、仓位、成本、原文与摘要**不进公开库**；完整记录放私人库 `uscrecycling-bit/gittest1`（`真人信号/` 文件夹）。公开库只写匿名代号（真人A/B/C…）+ 日期、代码、方向（`data/signals/真人X.csv`）。
