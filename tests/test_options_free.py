@@ -58,3 +58,9 @@ def test_summarize_chain_walls_pc_gex():
 
 def test_summarize_chain_empty_returns_none():
     assert of.summarize_chain({"data": {"current_price": 10, "options": []}}) is None
+
+
+def test_summarize_chain_weekend_rolls_back_to_friday():
+    js = {"timestamp": "2026-12-05 10:00:00", "data": {"current_price": 100.0, "options": [
+        {"option": "ABC261218C00105000", "open_interest": 5, "volume": 1, "iv": 0.4, "gamma": 0.01}]}}
+    assert of.summarize_chain(js)["日期"] == "2026-12-04"

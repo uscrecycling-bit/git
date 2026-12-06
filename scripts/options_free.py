@@ -57,7 +57,7 @@ def get(url, headers=None, **kw):
                 return None
         except requests.RequestException as e:
             LAST_ERR.update(code=type(e).__name__, body=str(e)[:120])
-        time.sleep(3 * (i + 1))
+        time.sleep((20 if LAST_ERR.get("code") == 429 else 3) * (i + 1))
     return None
 
 
@@ -188,6 +188,8 @@ def summarize_chain(js: dict, max_days: int = 60) -> dict | None:
         return None
     c = pd.DataFrame(rows)
     asof = pd.Timestamp(str(js.get("timestamp", ""))[:10] or pd.Timestamp.today().date())
+    if asof.weekday() >= 5:  # 周末抓到的是周五收盘后的链
+        asof -= pd.Timedelta(days=asof.weekday() - 4)
     c["days"] = (c["exp"] - asof).dt.days
     c = c[c["days"] >= 0]
     call, put = c[c.cp == "C"], c[c.cp == "P"]
@@ -228,11 +230,12 @@ def chains(tickers: list[str] | None = None):
     CHAIN.mkdir(parents=True, exist_ok=True)
     ok = miss = 0
     why: dict = {}
+    dates: dict = {}
     hdr = dict(HDR, Accept="application/json, text/plain, */*", Referer="https://www.cboe.com/", Origin="https://www.cboe.com")
     for t in tickers or chain_tickers():
         sym = INDEX_ROOTS.get(t, t.replace("-", "."))
         LAST_ERR.clear()
-        r = get(CHAIN_URL.format(sym), headers=hdr)
+        r = get(CHAIN_URL.format(sym) + f"?_={int(time.time())}", headers=hdr)  # 绕过 CDN 旧缓存
         rec = None
         if r is not None:
             try:
@@ -253,8 +256,9 @@ def chains(tickers: list[str] | None = None):
         pd.concat([old, pd.DataFrame([rec])], ignore_index=True).drop_duplicates("日期", keep="last") \
             .sort_values("日期").to_csv(p, index=False)
         ok += 1
+        dates[rec["日期"]] = dates.get(rec["日期"], 0) + 1
         time.sleep(0.4)
-    print(f"[期权链] 成功 {ok} 只，没取到 {miss} 只")
+    print(f"[期权链] 成功 {ok} 只，没取到 {miss} 只；数据日期分布 {dict(sorted(dates.items()))}")
     for k, v in why.items():
         print(f"  [期权链 原因] {k}: {v}")
 
