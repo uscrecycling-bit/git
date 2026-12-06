@@ -116,7 +116,37 @@ def _lvl(x: float) -> str:
     return "Extreme Fear" if x <= 25 else "Fear" if x < 45 else "Neutral" if x <= 55 else "Greed" if x < 75 else "Extreme Greed"
 
 
-def _frame(ax, title: str, day, value: str, vcolor: str, avg: float | None):
+def _dates(ax, idx, n=6):
+    """底部日期刻度（用户 2026-12-06：“还可以提高”——加日期，知道每根柱是哪天）。"""
+    idx = pd.DatetimeIndex(idx)
+    if len(idx) < 2:
+        return
+    pos = np.unique(np.linspace(0, len(idx) - 1, n).round().astype(int))
+    fmt = "%y-%m" if (idx[-1] - idx[0]).days > 200 else "%m-%d"
+    ax.set_xticks(pos)
+    ax.set_xticklabels([idx[i].strftime(fmt) for i in pos], fontsize=7.5, color="#666")
+    ax.tick_params(axis="x", length=0)
+
+
+def _badge(ax, text: str, color: str):
+    """右上角信号牌：Bullish / Bearish 等。"""
+    ax.text(1, 1.02, f" {text} ", transform=ax.transAxes, fontsize=9, fontweight="bold", ha="right", color="white",
+            bbox={"boxstyle": "round,pad=.25", "fc": color, "ec": "none"})
+
+
+def _price(ax, px: pd.Series, idx):
+    """淡灰色股价线（右轴），对照看指标和价格是否同步。"""
+    v = px.reindex(pd.DatetimeIndex(idx)).ffill()
+    if v.notna().sum() < 2:
+        return
+    a = ax.twinx()
+    a.plot(np.arange(len(v)), v.values, color="#9a9a9a", lw=1, alpha=.8)
+    a.tick_params(axis="y", labelsize=7, colors="#aaa", length=0)
+    for sp in a.spines.values():
+        sp.set_visible(False)
+
+
+def _frame(ax, title: str, day, value: str, vcolor: str, avg: float | None, idx=None, badge=None):
     ax.set_title(title, fontsize=14, color="#444", pad=24)
     ax.text(0, 1.02, f"{day:%y-%m-%d}", transform=ax.transAxes, fontsize=9, fontweight="bold")
     ax.text(.3, 1.02, value, transform=ax.transAxes, fontsize=10, fontweight="bold", color=vcolor)
@@ -125,6 +155,10 @@ def _frame(ax, title: str, day, value: str, vcolor: str, avg: float | None):
         ax.text(.01, .84, f"AVG={_fmt(avg)} AveragePeriod=365", transform=ax.transAxes, fontsize=8, va="top")
     ax.grid(axis="y", color="#e6e6e6", lw=.8)
     ax.set_xticks([])
+    if idx is not None:
+        _dates(ax, idx)
+    if badge:
+        _badge(ax, *badge)
     for sp in ax.spines.values():
         sp.set_color("#d0d0d0")
     ax.tick_params(axis="y", labelsize=8, colors="#666")
@@ -132,7 +166,7 @@ def _frame(ax, title: str, day, value: str, vcolor: str, avg: float | None):
     ax.yaxis.set_major_formatter(FuncFormatter(lambda y, _: _fmt(y)))
 
 
-def _bars_from_avg(ax, s: pd.Series, title: str, t: str, up=GREEN, down=RED):
+def _bars_from_avg(ax, s: pd.Series, title: str, t: str, up=GREEN, down=RED, words=("Bullish", "Bearish"), px=None):
     s = s.dropna()
     if s.empty:
         ax.set_title(f"{t} {title}", fontsize=14, color="#444"); ax.text(.5, .5, "No data yet", ha="center", transform=ax.transAxes, color="#999"); ax.set_xticks([]); ax.set_yticks([])
@@ -145,10 +179,14 @@ def _bars_from_avg(ax, s: pd.Series, title: str, t: str, up=GREEN, down=RED):
     pad = (hi - lo) * .08 or abs(avg) * .1 or 1
     ax.set_ylim(lo - pad, hi + pad * 3)
     ax.set_xlim(-.6, len(v) - .4)
-    _frame(ax, f"{t} {title}", v.index[-1], _fmt(v.iloc[-1]), up if v.iloc[-1] >= avg else down, avg)
+    hi_ = v.iloc[-1] >= avg
+    _frame(ax, f"{t} {title}", v.index[-1], _fmt(v.iloc[-1]), up if hi_ else down, avg, idx=v.index,
+           badge=(words[0], up) if hi_ else (words[1], down))
+    if px is not None:
+        _price(ax, px, v.index)
 
 
-ITEMS = ["1_FearGreed", "2_DarkpoolShort", "3_ShortTermTrend", "4_CallVolume", "5_PutCallRatio", "6_OptionIV"]  # 和 W3Data 一样 6 项（用户 2026-12-06 选定，不要看跌成交量）
+ITEMS = ["1_FearGreed", "2_DarkpoolShort", "3_ShortTermTrend", "4_CallVolume", "5_PutCallRatio", "6_OptionIV", "7_DarkpoolMoneyFlow"]  # 和 W3Data 一样 6 项（用户 2026-12-06 选定，不要看跌成交量）
 
 
 def _save(fig, t: str, name: str) -> Path:
@@ -182,7 +220,10 @@ def draw(t: str) -> list[Path]:
     a1.set_xlim(-.6, len(px) - .4)
     det = fg_detail(d, t).reindex(px.index)
     fgs = det["总分"]
-    _frame(a1, f"{t} Fear Greed Index", px.index[-1], f"{px.iloc[-1]:.2f}", GREEN if px.iloc[-1] >= px.iloc[-2] else RED, None)
+    _s = fg_detail(d, t)["总分"].reindex(px.index).dropna()
+    _lv = _lvl(_s.iloc[-1]) if len(_s) else None
+    _frame(a1, f"{t} Fear Greed Index", px.index[-1], f"{px.iloc[-1]:.2f}", GREEN if px.iloc[-1] >= px.iloc[-2] else RED, None,
+           idx=px.index, badge=(_lv, RED if "Fear" in _lv else GREEN if "Greed" in _lv else GREY) if _lv else None)
     # 中图（用户 2026-12-06：“分数做得更细，看得清楚”）：0–100 总分折线 + CNN 五档底色 + 右侧五类分
     for y0, y1, col in ((0, 25, "#f6c9c7"), (25, 45, "#fbe3d6"), (45, 55, "#eeeeee"), (55, 75, "#dcebd5"), (75, 100, "#bfdcb3")):
         a3.axhspan(y0, y1, color=col, lw=0)
@@ -215,7 +256,10 @@ def draw(t: str) -> list[Path]:
     a2.set_xlim(-.6, len(px) - .4)
     a2.text(0, 1.04, f"{px.index[-1]:%y-%m-%d}", transform=a2.transAxes, fontsize=9, fontweight="bold")
     a2.text(.3, 1.04, f"Greed {g.iloc[-1]:.0f}   Fear {f.iloc[-1]:.0f}", transform=a2.transAxes, fontsize=9)
-    a2.grid(axis="y", color="#e6e6e6", lw=.8); a2.set_xticks([]); a2.tick_params(axis="y", labelsize=8, colors="#666")
+    a2.grid(axis="y", color="#e6e6e6", lw=.8); _dates(a2, px.index); a2.tick_params(axis="y", labelsize=8, colors="#666")
+    if not (g.abs().sum() or f.abs().sum()):
+        a2.text(.5, .7, "No extreme readings in window (≤25 → Greed bar, ≥75 → Fear bar)", transform=a2.transAxes,
+                ha="center", va="center", fontsize=8.5, color="#999")
     for sp in a2.spines.values():
         sp.set_color("#d0d0d0")
     out.append(_save(fig, t, ITEMS[0]))
@@ -227,7 +271,7 @@ def draw(t: str) -> list[Path]:
         raw = pd.read_csv(fp, parse_dates=["date"])
         fs = raw.set_index("date")["short"]
     fig, (ax, ax2) = plt.subplots(2, 1, figsize=(8, 8), gridspec_kw={"hspace": .5})
-    _bars_from_avg(ax, fs, "Darkpool Short Volume", t)
+    _bars_from_avg(ax, fs, "Darkpool Short Volume", t, px=d["Close"])
     # 下图：暗池仓位（净卖空 20 日累计，Stockgrid 口径；用户 2026-12-06：“暗池数据太重要了”）
     if len(raw):
         from quant_lab import dp_position as dpp  # noqa: PLC0415
@@ -242,7 +286,9 @@ def draw(t: str) -> list[Path]:
             ax2.set_xlim(-.6, len(pos) - .4)
             ns = dp["净卖空"].iloc[-1]
             _frame(ax2, f"{t} Dark Pool Position (20d net short)", pos.index[-1], f"{_fmt(pos.iloc[-1])}   today {'+' if ns >= 0 else ''}{_fmt(ns)}",
-                   GREEN if pos.iloc[-1] >= 0 else RED, None)
+                   GREEN if pos.iloc[-1] >= 0 else RED, None, idx=pos.index,
+                   badge=("Bullish", GREEN) if pos.iloc[-1] >= 0 else ("Bearish", RED))
+            _price(ax2, d["Close"], pos.index)
     out.append(_save(fig, t, ITEMS[1]))
     # 3 Short Term Trend
     fig, a3 = plt.subplots(figsize=(8, 4.5))
@@ -252,7 +298,9 @@ def draw(t: str) -> list[Path]:
     a3.axhline(0, color=GREY, lw=.6)
     a3.set_xlim(-.6, len(ts) - .4)
     L, S = max(ts.iloc[-1], 0), max(-ts.iloc[-1], 0)
-    _frame(a3, f"{t} Short Term Trend", ts.index[-1], f"L: {L:.0f}     S: {S:.0f}", GREEN if L > 0 else RED, None)
+    _frame(a3, f"{t} Short Term Trend", ts.index[-1], f"L: {L:.0f}     S: {S:.0f}", GREEN if L > 0 else RED, None,
+           idx=ts.index, badge=("Bullish", GREEN) if L > 0 else ("Bearish", RED))
+    _price(a3, d["Close"], ts.index)
     out.append(_save(fig, t, ITEMS[2]))
     # 4–6 期权（全量口径优先）
     op = ROOT / "data" / "options_full" / f"{t}.csv"
@@ -260,10 +308,10 @@ def draw(t: str) -> list[Path]:
         op = ROOT / "data" / "options_hist" / f"{t}.csv"
     o = pd.read_csv(op, parse_dates=["日期"]).set_index("日期").sort_index() if op.is_file() else pd.DataFrame()
     fig, ax = plt.subplots(figsize=(8, 4.5))
-    _bars_from_avg(ax, o.get("看涨成交", pd.Series(dtype=float)).astype(float), "Option Call Volume", t)
+    _bars_from_avg(ax, o.get("看涨成交", pd.Series(dtype=float)).astype(float), "Option Call Volume", t, px=d["Close"])
     out.append(_save(fig, t, ITEMS[3]))
     fig, ax = plt.subplots(figsize=(8, 4.5))
-    _bars_from_avg(ax, o.get("PC成交", pd.Series(dtype=float)).astype(float), "Option Put Call Ratio", t)
+    _bars_from_avg(ax, o.get("PC成交", pd.Series(dtype=float)).astype(float), "Option Put Call Ratio", t, words=("Fear", "Greed"), px=d["Close"])
     out.append(_save(fig, t, ITEMS[4]))
     fig, a6 = plt.subplots(figsize=(8, 4.5))
     iv = (o["ATM_IV"] * 100).dropna() if "ATM_IV" in o else pd.Series(dtype=float)
@@ -278,8 +326,38 @@ def draw(t: str) -> list[Path]:
         a6.set_xlim(-1, len(v))
         lo, hi = v.min(), v.max()
         a6.set_ylim(lo - (hi - lo) * .05, hi + (hi - lo) * .25)
-        _frame(a6, f"{t} Option IV", v.index[-1], f"{v.iloc[-1]:.2f}", RED if v.iloc[-1] >= avg else BLUE, avg)
+        _frame(a6, f"{t} Option IV", v.index[-1], f"{v.iloc[-1]:.2f}", RED if v.iloc[-1] >= avg else BLUE, avg, idx=v.index,
+               badge=("IV High", RED) if v.iloc[-1] >= avg else ("IV Low", BLUE))
     out.append(_save(fig, t, ITEMS[5]))
+    # 7 Darkpool MoneyFlow（金额版；用户 2026-12-06：“dark pool 资金流动在 W3data 多次出现”）
+    #   上：每天暗池卖空金额 = FINRA 卖空股数 × 收盘，从 365 日均值画起（W3 口径：高于均值 Bullish）
+    #   下：场外大宗成交金额（主力资金，Alpaca 逐笔派生）柱 + 大宗均价线 vs 收盘
+    fig, (m1, m2) = plt.subplots(2, 1, figsize=(8, 8), gridspec_kw={"hspace": .5})
+    usd = (fs * d["Close"].reindex(fs.index)).dropna() if len(fs) else pd.Series(dtype=float)
+    _bars_from_avg(m1, usd, "Darkpool MoneyFlow ($ short)", t, px=d["Close"])
+    fl = ROOT / "data" / "flow" / f"{t}.csv"
+    if fl.is_file():
+        q = pd.read_csv(fl, parse_dates=["日期"]).set_index("日期").sort_index().tail(N)
+        if {"场外大宗", "大宗均价"} <= set(q.columns) and q["场外大宗"].notna().any():
+            xx = np.arange(len(q))
+            above = (q["大宗均价"] >= q["收盘"]).values
+            m2.bar(xx, q["场外大宗"].values, color=np.where(above, GREEN, RED), width=.75, alpha=.85)
+            m2.set_xlim(-.6, len(q) - .4)
+            share = q["场外占比"].iloc[-1] if "场外占比" in q else np.nan
+            _frame(m2, f"{t} Darkpool Block Prints ($)", q.index[-1],
+                   f"{_fmt(q['场外大宗'].iloc[-1])}   avg px {q['大宗均价'].iloc[-1]:.2f}   off-exch {share:.0%}",
+                   GREEN if above[-1] else RED, None, idx=q.index,
+                   badge=("Blocks above close", GREEN) if above[-1] else ("Blocks below close", RED))
+            a = m2.twinx()
+            a.plot(xx, q["收盘"].values, color="#9a9a9a", lw=1)
+            a.scatter(xx, q["大宗均价"].values, s=8, color="#333", zorder=3)
+            a.tick_params(axis="y", labelsize=7, colors="#aaa", length=0)
+            for sp in a.spines.values():
+                sp.set_visible(False)
+            m2.text(.01, .84, "bar = block $; dot = block avg price; grey = close", transform=m2.transAxes, fontsize=7.5, va="top", color="#666")
+    else:
+        m2.axis("off")
+    out.append(_save(fig, t, ITEMS[6]))
     return out
 
 
