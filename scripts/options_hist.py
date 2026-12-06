@@ -62,7 +62,11 @@ if __name__ == "__main__":
     if not args:
         wl = [ln.split("#")[0].strip().upper() for ln in (ROOT / "watchlist.txt").read_text(encoding="utf-8").splitlines()]
         wl = [x for x in wl if x and x.replace(".", "").replace("-", "").isalnum()]
-        args = list(dict.fromkeys(CORE + wl))
+        focus = []
+        if (ROOT / "focus.txt").exists():  # 用户重点关注（W3 风格个股面板要用期权历史）
+            focus = [ln.split("#")[0].strip().upper() for ln in (ROOT / "focus.txt").read_text(encoding="utf-8").splitlines()]
+            focus = [x for x in focus if x and x.replace(".", "").replace("-", "").isalnum()]
+        args = list(dict.fromkeys(CORE + focus + wl))
     if a.start is not None and a.end is not None and a.start > a.end:
         parser.error('起始日期晚于结束日期')
     if not ao.ad.has_keys():
