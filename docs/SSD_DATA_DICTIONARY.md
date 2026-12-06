@@ -7,6 +7,8 @@ SSD 是唯一证券数据存储。采集程序仍写入仓库现有 `data/` 结�
 | 日线行情 | `data/kline/`、Release `data-prices` | Alpaca 及现有行情工作流 | 逐标的 K 线和大面板是不同交付形态；需读取清单里的来源、复权和日期覆盖。 |
 | **全部股票派生特征** | Release `data-prices` 的 `stock_features.parquet` | 行情数据中心工作流（`scripts/build_stock_data.py`） | 面板里全部股票（约 4400 只）近 3 年逐日：恐惧贪婪、短 / 中 / 长期趋势（DI 差 × ADX，14 / 50 / 150）、OBV 偏离、CMF20、52 周位置、相对 200 日；只用当天及以前数据。`python scripts/fetch_price_cache.py features`。 |
 | **全部股票暗池卖空** | Release `data-prices` 的 `finra_short.parquet` | 同上（FINRA CNMS 每日文件，增量） | 面板里全部代码近约 400 个交易日的场外卖空量 / 总量（派生日度汇总）。`python scripts/fetch_price_cache.py finra`。 |
+| **全部股票 PIT 基本面** | Release `data-prices` 的 `fundamentals_pit.parquet` | 基本面与宏观长历史工作流（每周六，`scripts/build_fundamentals.py`） | SEC companyfacts，**按申报日**：净利润、盈利能力、应计质量、资产增长（年度）、EPS 季度、SUE、股数；同期重述只用首次公布。`python scripts/fetch_price_cache.py fundamentals`。 |
+| **宏观长历史** | `data/macro/fred_long.csv` | 同上（`scripts/build_macro_long.py`） | FRED 2005 起：10 年 / 2 年美债、10Y−2Y、美元广义指数、VIX、高收益债利差、联邦基金利率、美联储资产、TGA、逆回购、M2；周频次日发布、M2 滞后约 4 周，回测按发布滞后对齐。 |
 | 主力资金 | `data/flow/`、`data/darkpool/` | 现有资金流工作流 | 推断字段、标的和时段覆盖有限；缺失不等于 0。 |
 | 期权 | `data/options_hist/`、`data/options_feat/`、`data/options_oi/` | 现有期权工作流 | 合约、历史和特征覆盖不完整；必须保留观测时间。 |
 | 情绪 | `data/fear_greed/`、`data/aaii.csv`、`data/news_sent/` | 现有情绪工作流 | 来源和发布时间不同，禁止用后续发布值做时点回测。 |

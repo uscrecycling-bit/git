@@ -9,6 +9,7 @@
     python scripts/fetch_price_cache.py spliced    # 只下 Alpaca+雅虎衔接（2005 起）
     python scripts/fetch_price_cache.py features   # 全部股票派生特征（恐惧贪婪、短/中/长趋势、OBV、CMF…，近 3 年）
     python scripts/fetch_price_cache.py finra      # 全部股票 FINRA 暗池卖空量（近约 400 个交易日）
+    python scripts/fetch_price_cache.py fundamentals  # 全部股票 PIT 基本面（SEC，按申报日）
 
 下载后按提示设置环境变量，例如：
     export PRICE_CACHE=data_cache/prices_alpaca.pkl PRICE_SOURCE=alpaca
@@ -32,7 +33,7 @@ TAG = "data-prices"
 FILES = {"alpaca": "prices_alpaca.pkl", "spliced": "prices_spliced.pkl"}
 SOURCE = {"alpaca": "alpaca", "spliced": "alpaca_spliced"}
 # 全部股票的派生数据（scripts/build_stock_data.py 生成；parquet，不压缩包装）
-PARQUET = {"features": "stock_features.parquet", "finra": "finra_short.parquet"}
+PARQUET = {"features": "stock_features.parquet", "finra": "finra_short.parquet", "fundamentals": "fundamentals_pit.parquet"}
 OUT_DIR = "data_cache"
 
 
@@ -42,6 +43,32 @@ def _sha256(path: str) -> str:
         for block in iter(lambda: f.read(1 << 20), b""):
             h.update(block)
     return h.hexdigest()
+
+
+def _parquet_entry(path: str, name: str) -> dict:
+    import pandas as pd
+    import pyarrow.parquet as pq
+
+    cols = pq.read_schema(path).names
+    dcol = "date" if "date" in cols else "filed"
+    x = pd.read_parquet(path, columns=[dcol, "ticker"])
+    return {"file": name, "first_session": str(pd.Timestamp(x[dcol].min()).date()),
+            "last_session": str(pd.Timestamp(x[dcol].max()).date()), "tickers": int(x["ticker"].nunique()),
+            "rows": int(len(x)), "sha256_unzipped": _sha256(path)}
+
+
+def add_to_manifest(folder: str, manifest_path: str) -> None:
+    """只更新 folder 里有的 parquet 条目，保留清单里其他条目（基本面等单独工作流用）。"""
+    m = json.load(open(manifest_path, encoding="utf-8")) if os.path.exists(manifest_path) else {"files": {}}
+    for key, name in PARQUET.items():
+        path = os.path.join(folder, name)
+        if os.path.exists(path):
+            m.setdefault("files", {})[key] = _parquet_entry(path, name)
+    m.setdefault("release", f"https://github.com/{REPO}/releases/tag/{TAG}")
+    with open(manifest_path, "w", encoding="utf-8") as f:
+        json.dump(m, f, ensure_ascii=False, indent=2)
+        f.write("\n")
+    print(json.dumps(m["files"], ensure_ascii=False, indent=2)[:2000])
 
 
 def write_manifest(folder: str, manifest_path: str) -> None:
@@ -68,10 +95,10 @@ def write_manifest(folder: str, manifest_path: str) -> None:
         path = os.path.join(folder, name)
         if not os.path.exists(path):
             continue
-        x = pd.read_parquet(path, columns=["date", "ticker"])
-        entries[key] = {"file": name, "first_session": str(pd.Timestamp(x["date"].min()).date()),
-                        "last_session": str(pd.Timestamp(x["date"].max()).date()), "tickers": int(x["ticker"].nunique()),
-                        "rows": int(len(x)), "sha256_unzipped": _sha256(path)}
+        entries[key] = _parquet_entry(path, name)
+    if os.path.exists(manifest_path):  # 保留别的工作流写的条目（如基本面）
+        for k, v in json.load(open(manifest_path, encoding="utf-8")).get("files", {}).items():
+            entries.setdefault(k, v)
     os.makedirs(os.path.dirname(manifest_path) or ".", exist_ok=True)
     with open(manifest_path, "w", encoding="utf-8") as f:
         json.dump({"release": f"https://github.com/{REPO}/releases/tag/{TAG}", "files": entries},
@@ -120,6 +147,9 @@ def download(key: str) -> str:
 def main(argv: list[str]) -> None:
     if argv[:1] == ["--manifest"]:
         write_manifest(argv[1], argv[2])
+        return
+    if argv[:1] == ["--manifest-add"]:
+        add_to_manifest(argv[1], argv[2])
         return
     keys = argv or list(FILES)
     for key in keys:

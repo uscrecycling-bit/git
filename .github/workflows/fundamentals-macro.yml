@@ -1,0 +1,51 @@
+# 数据中心：全部股票 PIT 基本面（SEC，按申报日）+ 宏观长历史（FRED，2005 起）。每周六 + 手动。
+# 基本面发布到 Release data-prices 的 fundamentals_pit.parquet；宏观写进仓库 data/macro/fred_long.csv（公开数据，小）。
+name: 基本面与宏观长历史
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "11 13 * * 6"   # 周六美东上午 8:11（冬令时），在周报之前
+
+permissions:
+  contents: write
+
+concurrency:
+  group: fundamentals-macro
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: 安装依赖
+        run: pip install -q -r requirements.txt
+      - name: 宏观长历史（FRED）
+        run: python scripts/build_macro_long.py
+      - name: 全部股票基本面（SEC companyfacts，按申报日）
+        env:
+          SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT }}
+          PYTHONUNBUFFERED: "1"
+        run: |
+          mkdir -p out
+          src=data_cache/stock_features.parquet
+          python scripts/fetch_price_cache.py features || true
+          if [ ! -f "$src" ]; then ls data/kline | sed 's/\.csv$//' > /tmp/tickers.txt; src=/tmp/tickers.txt; fi
+          python scripts/build_fundamentals.py "$src" out
+          python scripts/fetch_price_cache.py --manifest-add out data/prices_manifest.json
+      - name: 发布基本面到 Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload data-prices out/fundamentals_pit.parquet --clobber
+      - name: 提交宏观和清单
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898341+github-actions[bot]@users.noreply.github.com"
+          git add data/macro/fred_long.csv data/prices_manifest.json
+          git commit -m "基本面与宏观长历史 $(date -u +%Y-%m-%d)" || exit 0
+          for i in 1 2 3 4 5; do git pull --rebase -X theirs && git push && break; git rebase --abort 2>/dev/null; sleep $((i*5)); done
