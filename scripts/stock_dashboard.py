@@ -75,6 +75,11 @@ def buffett_fg(d: pd.DataFrame, t: str) -> pd.Series:
     return ((((z - m) / sd).clip(-2.5, 2.5) / 5 + .5).mean(axis=1) * 100)
 
 
+def _lvl(x: float) -> str:
+    """CNN 分档。"""
+    return "Extreme Fear" if x <= 25 else "Fear" if x < 45 else "Neutral" if x <= 55 else "Greed" if x < 75 else "Extreme Greed"
+
+
 def _frame(ax, title: str, day, value: str, vcolor: str, avg: float | None):
     ax.set_title(title, fontsize=14, color="#444", pad=24)
     ax.text(0, 1.02, f"{day:%y-%m-%d}", transform=ax.transAxes, fontsize=9, fontweight="bold")
@@ -143,10 +148,9 @@ def draw(t: str) -> list[Path]:
     # 巴菲特口径（用户 2026-12-06：“根据巴菲特的方法”；对照 W3Data TSLA 图反推）：
     #   别人恐惧 → 该贪婪 → Greed Score（红柱向上）；别人贪婪 → 该恐惧 → Fear Score（绿柱向下）。
     #   “别人恐惧 / 贪婪”用个股恐惧贪婪分在过去一年里的分位：≤10% 为恐惧、≥90% 为贪婪；柱高 = 偏离程度 × 2000（刻度 ±200，同 W3Data）。
-    full = buffett_fg(d, t)
-    pct = full.rolling(252, min_periods=120).apply(lambda z: (z[:-1] < z[-1]).mean(), raw=True).reindex(px.index)
-    g = ((0.10 - pct).clip(lower=0) * 2000).fillna(0)
-    f = (-(pct - 0.90).clip(lower=0) * 2000).fillna(0)
+    # 用户 2026-12-06：“极度贪婪就是一个信号”——按 CNN 分档：≥75 极度贪婪 → 绿色 Fear 柱（该恐惧）；≤25 极度恐惧 → 红色 Greed 柱（该贪婪）
+    g = ((50 - fgs) * 4).where(fgs <= 25, 0).fillna(0)
+    f = (-(fgs - 50) * 4).where(fgs >= 75, 0).fillna(0)
     x = np.arange(len(px))
     a2.bar(x, g.values, color=RED, width=.6)
     a2.bar(x, f.values, color=GREEN, width=.6)
@@ -155,7 +159,7 @@ def draw(t: str) -> list[Path]:
     a2.set_xlim(-.6, len(px) - .4)
     last = fgs.dropna()
     a2.text(0, 1.04, f"{px.index[-1]:%y-%m-%d}", transform=a2.transAxes, fontsize=9, fontweight="bold")
-    a2.text(.3, 1.04, f"Greed {g.iloc[-1]:.0f}   Fear {f.iloc[-1]:.0f}   (score {last.iloc[-1]:.0f})" if len(last) else "", transform=a2.transAxes, fontsize=9)
+    a2.text(.3, 1.04, f"Greed {g.iloc[-1]:.0f}   Fear {f.iloc[-1]:.0f}   (score {last.iloc[-1]:.0f} {_lvl(last.iloc[-1])})" if len(last) else "", transform=a2.transAxes, fontsize=9)
     a2.grid(axis="y", color="#e6e6e6", lw=.8); a2.set_xticks([]); a2.tick_params(axis="y", labelsize=8, colors="#666")
     for sp in a2.spines.values():
         sp.set_color("#d0d0d0")
