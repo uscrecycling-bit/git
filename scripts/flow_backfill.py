@@ -45,7 +45,13 @@ def default_tickers() -> list[str]:
     wl = ROOT / "watchlist.txt"
     extra = [ln.strip().upper() for ln in wl.read_text(encoding="utf-8").splitlines()
              if ln.strip() and not ln.startswith("#")] if wl.is_file() else []
-    return list(dict.fromkeys(MAG7 + ETFS + HOT + POWER + QUANTUM + extra + TIER2_ETF + TIER2))  # 轮流补、新日期优先，预算用完下次接着补
+    base = list(dict.fromkeys(MAG7 + ETFS + HOT + POWER + QUANTUM + extra + TIER2_ETF + TIER2))  # 轮流补、新日期优先，预算用完下次接着补
+    from quant_lab.auto_expand import next_batch  # 每次按成交额自动多补 FLOW_AUTO_ADD（默认 10）只（用户 2026-12-06：自动增加）
+
+    add = next_batch(DEST, base, "FLOW_AUTO_ADD")
+    if add:
+        print(f"[主力资金] 自动扩充：{' '.join(add)}")
+    return base + add
 DEST = ROOT / "data" / "flow"
 COLS = ["收盘", "VWAP", "成交额", "主动净流入", "大单净买", "特大单净买", "场外占比", "场外大宗", "大宗均价",
         "大单买额", "大单买股", "大单卖额", "大单卖股"]

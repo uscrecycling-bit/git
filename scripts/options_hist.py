@@ -67,6 +67,12 @@ if __name__ == "__main__":
             focus = [ln.split("#")[0].strip().upper() for ln in (ROOT / "focus.txt").read_text(encoding="utf-8").splitlines()]
             focus = [x for x in focus if x and x.replace(".", "").replace("-", "").isalnum()]
         args = list(dict.fromkeys(CORE + focus + wl))
+        from quant_lab.auto_expand import next_batch  # 每天按成交额自动多补 OPTIONS_AUTO_ADD（默认 10）只
+
+        add = next_batch(OUT, args, "OPTIONS_AUTO_ADD")
+        if add:
+            print(f"[期权历史] 自动扩充：{' '.join(add)}")
+        args += add
     if a.start is not None and a.end is not None and a.start > a.end:
         parser.error('起始日期晚于结束日期')
     if not ao.ad.has_keys():
