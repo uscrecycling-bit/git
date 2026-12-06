@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "current_version": "v0001",
+  "versions": [
+    {
+      "version": "v0001",
+      "action": "baseline",
+      "candidate_id": "production",
+      "weights": {
+        "价值因子": 1.0
+      },
+      "date": "2026-12-05"
+    }
+  ]
+}
