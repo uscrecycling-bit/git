@@ -57,7 +57,9 @@ jobs:
           APCA_API_KEY_ID: ${{ secrets.APCA_API_KEY_ID }}
           APCA_API_SECRET_KEY: ${{ secrets.APCA_API_SECRET_KEY }}
           PYTHONUNBUFFERED: "1"
-        run: timeout 120m python scripts/options_full.py || echo "全量口径未完成，下轮接着补"
+        run: |
+          python scripts/w3_reverse.py TSLA 2026-12-04 || echo "反推 W3Data 口径失败"
+          timeout 120m python scripts/options_full.py || echo "全量口径未完成，下轮接着补"
       - name: 提交
         if: ${{ !cancelled() }}
         run: |
