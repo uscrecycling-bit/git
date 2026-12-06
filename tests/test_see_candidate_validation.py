@@ -69,3 +69,15 @@ def test_rejects_invalid_exposures_and_duplicate_dates(tmp_path):
     frame.to_csv(sig, index=False)
     with pytest.raises(CandidateValidationError, match="duplicate dates"):
         validate_candidate(sig, px, tmp_path / "out.json", code_commit="c" * 40)
+
+def test_rejects_missing_signal_sessions_and_gate_overrides(tmp_path):
+    sig, px = _write_inputs(tmp_path, n=12)
+    frame = pd.read_csv(sig).drop(index=4)
+    frame.to_csv(sig, index=False)
+    with pytest.raises(CandidateValidationError, match="every price session"):
+        validate_candidate(sig, px, tmp_path / "out.json", code_commit="d" * 40)
+
+    sig, px = _write_inputs(tmp_path, n=12)
+    with pytest.raises(CandidateValidationError, match="gates are locked"):
+        validate_candidate(sig, px, tmp_path / "out.json",
+                           parameters={"cost_bps_one_way": 5}, code_commit="d" * 40)
