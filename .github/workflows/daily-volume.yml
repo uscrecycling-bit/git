@@ -59,6 +59,12 @@ jobs:
       - name: 评分卡（docs/scorecard.json，网页 docs/index.html）
         run: python scripts/scorecard.py || echo "评分卡出错"
 
+      - name: Champion / Challenger 纸面成绩配对记分
+        env:
+          APCA_API_KEY_ID: ${{ secrets.APCA_API_KEY_ID }}
+          APCA_API_SECRET_KEY: ${{ secrets.APCA_API_SECRET_KEY }}
+        run: python scripts/model_scorecard.py || echo "纸面成绩记分失败"
+
       - name: 主力资金跟踪（Alpaca 逐笔，最近 5 个交易日）
         env:
           APCA_API_KEY_ID: ${{ secrets.APCA_API_KEY_ID }}
