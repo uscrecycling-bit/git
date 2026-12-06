@@ -22,7 +22,8 @@ jobs:
           python-version: '3.12'
       - run: pip install -r requirements.txt
       - run: python scripts/fetch_price_cache.py spliced
-      - run: python -u examples/monthly_ic_data_center.py --cache data_cache/prices_spliced.pkl --manifest data/prices_manifest.json --output out/monthly_ic.json
+      - run: python scripts/fetch_price_cache.py finra && python scripts/fetch_price_cache.py fundamentals
+      - run: python -u examples/monthly_ic_data_center.py --cache data_cache/prices_spliced.pkl --manifest data/prices_manifest.json --output out/monthly_ic.json --finra data_cache/finra_short.parquet --fundamentals data_cache/fundamentals_pit.parquet
       - uses: actions/upload-artifact@v4
         with:
           name: monthly-ic-research
