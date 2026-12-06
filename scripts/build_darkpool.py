@@ -54,7 +54,7 @@ def _get(url: str, data: bytes | None = None, tries: int = 3) -> bytes | None:
     for i in range(tries):
         try:
             req = urllib.request.Request(url, data=data, headers={
-                "User-Agent": UA, "Accept": "application/json, text/plain, */*",
+                "User-Agent": UA, "Accept": "application/json" if "api.finra.org" in url else "*/*",
                 **({"Content-Type": "application/json"} if data else {})})
             with urllib.request.urlopen(req, timeout=60) as r:
                 return r.read()
@@ -161,7 +161,15 @@ def ats_week(week: pd.Timestamp, code: str = "ATS_W_SMBL") -> pd.DataFrame | Non
         try:
             part = json.loads(raw)
         except ValueError:
-            return None
+            # FINRA 有时回 CSV
+            try:
+                part = pd.read_csv(io.BytesIO(raw)).to_dict("records")
+            except Exception:  # noqa: BLE001
+                _diag(f"parse_{code}", f"{code} {week.date()} 解析失败，开头：{raw[:200]!r}")
+                return None
+        if isinstance(part, dict):
+            _diag(f"dict_{code}", f"{code} {week.date()} 返回对象：{str(part)[:200]}")
+            part = part.get("data") or part.get("rows") or []
         if not part:
             _diag(f"empty_{code}", f"{code} {week.date()} 返回空")
             break
