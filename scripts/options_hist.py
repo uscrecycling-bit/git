@@ -20,7 +20,7 @@ def merge_history(old, new):
     return data.loc[~data.index.duplicated(keep="last")]
 
 
-AUTO_ADDED = set()  # 不加注解：__main__ 块里有 global（带注解会 SyntaxError）
+AUTO_ADDED = set()  # __main__ 块在模块作用域直接赋值，不用 global
 
 
 def main(tks, start=None, end=None):
@@ -86,7 +86,6 @@ if __name__ == "__main__":
         from quant_lab.auto_expand import next_batch  # 每天按成交额自动多补 OPTIONS_AUTO_ADD（默认 10）只
 
         add = next_batch(OUT, args, "OPTIONS_AUTO_ADD")
-        global AUTO_ADDED
         AUTO_ADDED = set(add)
         if add:
             print(f"[期权历史] 自动扩充：{' '.join(add)}")
