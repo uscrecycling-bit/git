@@ -26,6 +26,7 @@ jobs:
       - name: 安装依赖
         run: pip install -q -r requirements.txt
       - name: 宏观长历史（FRED）
+        id: macro
         run: python scripts/build_macro_long.py
       - name: 全部股票基本面（SEC companyfacts，按申报日）
         env:
@@ -37,15 +38,43 @@ jobs:
           python scripts/fetch_price_cache.py features || true
           if [ ! -f "$src" ]; then ls data/kline | sed 's/\.csv$//' > /tmp/tickers.txt; src=/tmp/tickers.txt; fi
           python scripts/build_fundamentals.py "$src" out
-          python scripts/fetch_price_cache.py --manifest-add out data/prices_manifest.json
-      - name: 发布基本面到 Release
+      - name: 检查待发布的基本面与旧版本
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p previous
+          gh release download data-prices --pattern fundamentals_pit.parquet --dir previous
+          python scripts/validate_fundamentals_release.py \
+            out/fundamentals_pit.parquet previous/fundamentals_pit.parquet \
+            data/prices_manifest.json out/fundamentals_quality.json
+      - name: 上传验收报告
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: fundamentals-quality
+          path: out/fundamentals_quality.json
+      - name: 准备新版清单
+        run: python scripts/fetch_price_cache.py --manifest-add out data/prices_manifest.json
+      - name: 发布合格的基本面到 Release
+        id: publish
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release upload data-prices out/fundamentals_pit.parquet --clobber
-      - name: 提交宏观和清单
+      - name: 提交已成功的数据产出
+        if: ${{ !cancelled() && (steps.macro.outcome == 'success' || steps.publish.outcome == 'success') }}
+        env:
+          MACRO_OK: ${{ steps.macro.outcome == 'success' }}
+          FUNDAMENTALS_OK: ${{ steps.publish.outcome == 'success' }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898341+github-actions[bot]@users.noreply.github.com"
-          git add data/macro/fred_long.csv data/prices_manifest.json
-          git commit -m "基本面与宏观长历史 $(date -u +%Y-%m-%d)" || exit 0
-          for i in 1 2 3 4 5; do git pull --rebase -X theirs && git push && break; git rebase --abort 2>/dev/null; sleep $((i*5)); done
+          if [ "$MACRO_OK" = "true" ]; then git add data/macro/fred_long.csv; fi
+          if [ "$FUNDAMENTALS_OK" = "true" ]; then git add data/prices_manifest.json; fi
+          git diff --cached --quiet && exit 0
+          git commit -m "基本面与宏观长历史 $(date -u +%Y-%m-%d)"
+          for i in 1 2 3 4 5; do
+            if git pull --rebase && git push; then exit 0; fi
+            git rebase --abort 2>/dev/null || true
+            sleep "$((i*5))"
+          done
+          exit 1
