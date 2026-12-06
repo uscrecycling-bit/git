@@ -1,6 +1,6 @@
 """期权全量口径（用户 2026-12-06：个股仪表盘第 1 项要和 W3Data 对得上——“数据第一”）。
 
-和 data/options_hist 的区别：成交量统计**全部行权价**、到期 0–60 天（含当日到期），接近 W3Data 的全链成交；
+和 data/options_hist 的区别：成交量统计**全部行权价、全部到期日**（含当日到期），接近 W3Data 的全链成交；
 ATM IV 口径不变（约 30 天到期、最接近现价）。只存派生日度数：data/options_full/<代码>.csv。
 默认处理 focus.txt 的关注股，按已有最后日期增量补。用法：python scripts/options_full.py [代码 ...]
 """
@@ -22,7 +22,7 @@ def run(t: str) -> str:
     p = OUT / f"{t}.csv"
     old = pd.read_csv(p, index_col=0, parse_dates=True) if p.is_file() else pd.DataFrame()
     start = old.index.max() + pd.Timedelta(days=1) if len(old) else ao.OPT_START
-    new = ao.history(t, start=start, dte=(0, 60), band=None)
+    new = ao.history(t, start=start, dte=(0, 900), band=None)  # 全部到期日：反推证实 W3Data 用全部合约（TSLA 12-04 看涨 1,104,584、P/C 0.85 与截图一致）
     if new.empty:
         return f"{t}：没有新数据"
     df = pd.concat([old, new])
