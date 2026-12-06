@@ -103,7 +103,7 @@ def daily(old: pd.DataFrame, want: set[str]) -> pd.DataFrame:
     with ThreadPoolExecutor(8) as ex:
         for batch_days, is_back in ((fwd, False), (back, True)):
             for i in range(0, len(batch_days), 16):
-                if _left() < 120:
+                if _left() < 1800:   # 给每周 ATS 留 30 分钟
                     print("[暗池] 本轮时间用完，下一轮接着补")
                     break
                 chunk = batch_days[i:i + 16]
