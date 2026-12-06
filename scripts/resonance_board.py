@@ -1071,6 +1071,74 @@ def main():
     return r, day, spy.iloc[-1] > m200
 
 
+def today_list(r: pd.DataFrame, day, above: bool) -> list[str]:
+    """📋 今日清单（用户 2026-12-05：“给一份热门榜，我知道关注哪些、买入哪些”）。
+    买入资格只来自 SQM 统一结论 ✅（已验证价值因子 + 闸门）；再按技术第一的原则要求 ②上升 且 技术 ≥3，
+    按趋势分排序取前 10（排序只是展示，💭 未验证）。关注 = 热门榜 + 底部 / 共振信号（观察，不是买入）。"""
+    hot = []
+    hp = sorted((ROOT / "reports/popular").glob("20*.csv"))
+    if hp:
+        hot = [str(t) for t in pd.read_csv(hp[-1], encoding="utf-8-sig")["代码"].head(15)]
+    rr = r.set_index("代码")
+    buy = r[r["统一结论"].str.startswith("✅") & (r["阶段"] == "②上升") & (r["技术"] >= 3)].sort_values("趋势分", ascending=False).head(10)
+    sell = r[r["统一结论"].str.match("🟠|🔴")]
+    bottom = r[r["底部结论"].astype(str).str.startswith("✅")]
+    reso = r[r["共振"].astype(str).str.startswith("🟢")]
+    pct = lambda x: f"{(x['收盘'] - x['止损价']) / x['收盘']:.1%}" if pd.notna(x["止损价"]) else "—"  # noqa: E731
+    L = [f"# 📋 今日清单 · {day}", "",
+         f"大盘：SPY {'在 200 日线上方' if above else '在 200 日线下方 → 新仓减半'}。💭 研究参考，不下单，不构成投资建议。", ""]
+    fx = ROOT / "focus.txt"
+    focus = [ln.strip() for ln in fx.read_text(encoding="utf-8").splitlines() if ln.strip() and not ln.startswith("#")] if fx.is_file() else []
+    focus = [t for t in dict.fromkeys(focus) if t in rr.index]
+    if focus:
+        L += ["## ⭐ 我关注的（focus.txt）", "", "| 代码 | 收盘 | 5 日 | 阶段 | 技术 | 资金 5 日 | 情绪 | 支撑 / 阻力 | SQM |", "|---|---:|---:|---|---:|---:|---|---|---|"]
+        for t in focus:
+            x = rr.loc[t]
+            bt = f"；底部{x['底部结论']}" if str(x["底部结论"]).startswith(("✅", "🟡")) else ""
+            na = lambda v, f="{}": "—" if pd.isna(v) else f.format(v)  # noqa: E731
+            L.append(f"| {t} | {x['收盘']:.2f} | {x['5日']:+.1%} | {na(x['阶段'])} | {int(x['技术']):+d} | {'—' if pd.isna(x['资金']) else format(x['资金'], '+.1%')} | "
+                     f"{na(x['情绪档'])} | {na(x['支撑'], '{:.0f}')} / {na(x['阻力'], '{:.0f}')} | {str(x['统一结论']).split('（')[0]}{bt} |")
+        L += [""]
+    L += ["## 🟢 可以买（SQM ✅ 且技术确认：②上升、技术 ≥3；按趋势分排序前 10）", ""]
+    if len(buy):
+        L += ["| 代码 | 收盘 | 止损 | 止损距离 | 趋势分 | 技术 | 情绪 |", "|---|---:|---:|---:|---:|---:|---|"]
+        L += [f"| {x['代码']} | {x['收盘']:.2f} | {x['止损价']:.2f} | {pct(x)} | {x['趋势分']:.0f} | {int(x['技术']):+d} | {x['情绪档']} |" for _, x in buy.iterrows()]
+        L += ["", "仓位：单笔风险 1% ÷ 止损距离，单只 ≤10%，总仓位按大盘闸门；不超过 5 只同时新开。"]
+    else:
+        L += ["今天没有：先等。"]
+    L += ["", "## 👀 重点关注（还不能买，等信号）", ""]
+    seen = set(buy["代码"])
+    def note(t):
+        x = rr.loc[t]
+        bits = [x["阶段"], f"技术{int(x['技术']):+d}"]
+        if str(x["底部结论"]).startswith(("✅", "🟡")):
+            bits.append(f"底部 {x['底部结论']}（缺：{x['底部缺']}）" if isinstance(x["底部缺"], str) and x["底部缺"] else f"底部 {x['底部结论']}")
+        if str(x["共振"]).startswith(("🟢", "🔴")):
+            bits.append(x["共振"])
+        return f"- **{t}** {x['收盘']:.2f}：" + "，".join(map(str, bits))
+    hot_in = [t for t in hot if t in rr.index and t not in seen][:8]
+    if hot_in:
+        L += ["**🔥 热门（社交提及前 15）**", ""] + [note(t) for t in hot_in] + [""]
+        seen |= set(hot_in)
+    sig = [t for t in list(bottom["代码"]) + list(reso["代码"]) if t not in seen]
+    sig = list(dict.fromkeys(sig))[:8]
+    if sig:
+        L += ["**📈 底部信号 / 共振多**（底部检查通过只是候选，仍要等站回 20 日线）", ""] + [note(t) for t in sig] + [""]
+    st = r[(r["相对20"] > 0) & (r["相对60"] > 0) & (r["技术"] >= 4) & (r["ADX值"] >= 20) & (r["阶段"] == "②上升")].sort_values("相对60", ascending=False).head(10)
+    L += ["## 💪 强势股（②上升、技术 ≥4、ADX ≥20、20 日和 60 日都跑赢 SPY；欧奈尔 / 米勒维尼找龙头用，回踩支撑才考虑）", ""]
+    L += ["| 代码 | 收盘 | 60 日相对 SPY | RS | 技术 | SQM |", "|---|---:|---:|---:|---:|---|"] + [
+        f"| {x['代码']} | {x['收盘']:.2f} | {x['相对60']:+.1%} | {x['RS评级']:.0f} | {int(x['技术']):+d} | {str(x['统一结论']).split('（')[0]} |"
+        for _, x in st.iterrows()] if len(st) else ["今天没有。"]
+    pk = r[r["书本"].astype(str).str.contains("恐慌吸筹", na=False)]
+    L += ["", "## 🔥 恐慌吸筹（大跌 + 极度恐慌 + 主力在买；泰珀 / 巴菲特“别人恐惧我贪婪”，等止跌再试探）", ""]
+    L += ["| 代码 | 收盘 | 5 日 | 5 日大单 | 情绪 | 底部判断 |", "|---|---:|---:|---:|---|---|"] + [
+        f"| {x['代码']} | {x['收盘']:.2f} | {x['5日']:+.1%} | {'—' if pd.isna(x['资金']) else format(x['资金'], '+.1%')} | {x['情绪档']} | {x['底部结论']} |"
+        for _, x in pk.iterrows()] if len(pk) else ["今天没有。"]
+    L += ["", "## 🟠 减仓 / 离场（顶部或派发信号，持有者先卖）", "",
+          ("、".join(f"{x['代码']} {x['收盘']:.2f}" for _, x in sell.iterrows()) or "没有"), ""]
+    return L
+
+
 def push(r, day, above):
     import os
 
@@ -1093,9 +1161,12 @@ def push(r, day, above):
            "**🟢 共振多**：" + ("；".join(fmt(x) for _, x in g.iterrows()) or "无"),
            "**🔴 共振空**：" + ("；".join(fmt(x) for _, x in b.iterrows()) or "无"), "💭 观察、未回测。不构成投资建议。"]
     requests.post(url, json={"content": "\n".join(msg)[:1990], "username": "量化信号"}, timeout=30)
+    tl = [ln for ln in today_list(r, day, above) if ln and not ln.startswith("|---")]
+    requests.post(url, json={"content": "\n".join(tl)[:1990], "username": "量化信号"}, timeout=30)
 
 
 if __name__ == "__main__":
     res = main()
+    (ROOT / "shared" / "今日清单.md").write_text("\n".join(today_list(*res)) + "\n", encoding="utf-8")
     if "--push" in sys.argv:
         push(*res)
