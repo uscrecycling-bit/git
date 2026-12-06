@@ -72,6 +72,9 @@ def _metrics(record: dict[str, Any], label: str) -> dict[str, Any]:
     return record
 
 
+ALPACA_FIRST_SESSION = "2016-01-04"
+
+
 def evaluate_competition(
     policy: dict[str, Any], research: dict[str, Any], competition: dict[str, Any] | None,
 ) -> dict[str, Any]:
@@ -143,6 +146,11 @@ def evaluate_competition(
         raise UpgradeEvaluationError("validation dates must use YYYY-MM-DD") from exc
     if not discovery_start <= discovery_end < start <= end:
         raise UpgradeEvaluationError("Discovery and validation dates must be ordered and non-overlapping")
+    # 数据单源（CLAUDE.md）：2016 前是雅虎衔接，只能用于发现期；决定升级的验证期必须是纯 Alpaca 区间
+    alpaca_start = date.fromisoformat(str(policy.get("验证期最早日期", ALPACA_FIRST_SESSION)))
+    if start < alpaca_start:
+        return {"status": "blocked_validation_not_alpaca", "eligible": False,
+                "reasons": [f"Validation must start on or after {alpaca_start} (Alpaca-only data); spliced Yahoo history is discovery-only."]}
 
     champion = _metrics(competition["champion"], "Champion")
     challenger = _metrics(competition["challenger"], "Challenger")
@@ -177,13 +185,17 @@ def evaluate_competition(
     if challenger["newey_west_t"] < float(policy.get("最少Newey-West t", 2.0)): reasons.append("Newey-West t is below the required threshold.")
     if challenger["p_value"] >= .01: reasons.append("Validation p-value is not below 0.01.")
     if challenger["deflated_sharpe_probability"] < float(policy.get("最少打折夏普概率", .95)): reasons.append("Deflated Sharpe probability is below the required threshold.")
-    if challenger["max_drawdown"] < champion["max_drawdown"]: reasons.append("Maximum drawdown is worse than Champion.")
-    if challenger["turnover"] > champion["turnover"]: reasons.append("Turnover is worse than Champion.")
+    # 用户 2026-12-05“你安排”：主门槛（跑赢 + DSR + NW t + p<0.01）不放松；回撤 / 换手 / 分行情改为“不明显变差”
+    dd_tol = float(policy.get("回撤容忍", 0.02))
+    reg_tol = float(policy.get("分行情超额容忍", 0.01))
+    to_mult = float(policy.get("换手上限倍数", 1.5))
+    if challenger["max_drawdown"] < champion["max_drawdown"] - dd_tol: reasons.append("Maximum drawdown is materially worse than Champion.")
+    if challenger["turnover"] > champion["turnover"] * to_mult: reasons.append("Turnover exceeds the allowed multiple of Champion.")
     for regime in regimes_c:
-        if regimes_n[regime]["excess_return"] < regimes_c[regime]["excess_return"]:
-            reasons.append(f"Challenger is worse in the {regime} regime.")
-        if regimes_n[regime]["max_drawdown"] < regimes_c[regime]["max_drawdown"]:
-            reasons.append(f"Challenger drawdown is worse in the {regime} regime.")
+        if regimes_n[regime]["excess_return"] < regimes_c[regime]["excess_return"] - reg_tol:
+            reasons.append(f"Challenger is materially worse in the {regime} regime.")
+        if regimes_n[regime]["max_drawdown"] < regimes_c[regime]["max_drawdown"] - dd_tol:
+            reasons.append(f"Challenger drawdown is materially worse in the {regime} regime.")
     return {
         "status": "eligible_for_trial_pr" if not reasons else "not_eligible",
         "eligible": not reasons,

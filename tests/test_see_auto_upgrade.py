@@ -92,7 +92,8 @@ def test_all_locked_gates_pass_only_to_trial_pr():
     (lambda c: c["challenger"].update(newey_west_t=1.9), "not_eligible"),
     (lambda c: c["challenger"].update(deflated_sharpe_probability=.94), "not_eligible"),
     (lambda c: c["challenger"].update(p_value=.02), "not_eligible"),
-    (lambda c: c["challenger"].update(turnover=.6), "not_eligible"),
+    (lambda c: c["challenger"].update(turnover=.8), "not_eligible"),
+    (lambda c: c.update(discovery_start="2005-01-03", discovery_end="2014-12-31", validation_start="2015-01-02"), "blocked_validation_not_alpaca"),
     (lambda c: c["challenger"]["regimes"]["调整"].update(excess_return=-.1), "not_eligible"),
     (lambda c: c.update(challenger_weights={"价值因子": .4, "新因子": .6}), "blocked_unvalidated_factor"),
 ])
@@ -131,3 +132,11 @@ def test_global_switch_requires_explicit_boolean_true(tmp_path):
     assert load_switch(policy_file)
     policy_file.write_text('{"enabled":"true"}', encoding="utf-8")
     assert not load_switch(policy_file)
+
+
+def test_small_turnover_or_regime_slack_does_not_block():
+    candidate = competition()
+    candidate["challenger"].update(turnover=.6)
+    candidate["challenger"]["regimes"]["调整"].update(excess_return=.005)
+    result = evaluate_competition(policy(), research({"价值因子": 1.0}), candidate)
+    assert result["status"] == "eligible_for_trial_pr", result["reasons"]

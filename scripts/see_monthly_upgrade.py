@@ -8,7 +8,7 @@ from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from simons_evolution.auto_upgrade import build_report
+from simons_evolution.auto_upgrade import UpgradeEvaluationError, build_report
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -70,13 +70,17 @@ def main() -> int:
         return 0
     if args.research is None or args.output is None:
         parser.error("--research and --output are required unless --schedule-check is used")
-    report = build_report(args.policy, args.research, args.competition)
+    failed = False
+    try:
+        report = build_report(args.policy, args.research, args.competition)
+    except UpgradeEvaluationError as exc:  # 格式错误也先写报告，再让步骤失败（Claude 审核 #70 第 4 条）
+        report, failed = {"schema_version": "1.0", "status": "invalid_competition_record", "eligible": False, "reasons": [str(exc)]}, True
     report["report_date"] = datetime.now(ZoneInfo("America/New_York")).date().isoformat()
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(report, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     args.output.with_suffix(".md").write_text(render_markdown(report), encoding="utf-8")
     print(f"SEE 月度升级检查：{report['status']} → {args.output}")
-    return 0
+    return 1 if failed else 0
 
 
 if __name__ == "__main__":
