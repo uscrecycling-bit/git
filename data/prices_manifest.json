@@ -18,6 +18,14 @@
       "tickers": 4631,
       "sessions": 5516,
       "sha256_unzipped": "da962dcabc38c4de8db8df0d320760d314bf94c8878b0719abecf4d49f7b90d6"
+    },
+    "fundamentals": {
+      "file": "fundamentals_pit.parquet",
+      "first_session": "2009-04-15",
+      "last_session": "2026-12-04",
+      "tickers": 828,
+      "rows": 156880,
+      "sha256_unzipped": "60cb0b0b5aabbda87c0532819f03656630069b47dd43c401d9c2266677ee8edf"
     }
   }
 }
