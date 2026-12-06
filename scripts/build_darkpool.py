@@ -1,0 +1,237 @@
+"""暗池数据中心：两份数据，都只存派生汇总，随 Release `data-prices` 发布。
+
+  finra_short.parquet    FINRA 每日场外卖空量（Reg SHO，含暗池 / ATS 和券商内部撮合）
+                         date, ticker, short, total。向前每天增量，向后一直补到 2010 年；
+                         2018 年前没有合并文件（CNMS）时，把各报告设施的文件（FNSQ、FNYX、FNQC、FORF、FNRA）相加。
+                         当天收盘后 FINRA 发布，t 日数据 t 日晚上可用。
+  darkpool_ats.parquet   FINRA 每周 ATS（真正的暗池）成交量，按股票汇总：
+                         week, ticker, ats_shares, ats_trades, tier, available（可用日）。
+                         FINRA 延后公布（一级 NMS 股票约 2 周，其余约 4 周），回测只能按 available 用。
+
+用法：python scripts/build_darkpool.py <输出目录> [上一版 finra_short.parquet] [上一版 darkpool_ats.parquet] [代码名单.csv ...]
+环境变量：DP_BUDGET_MIN（本轮分钟数，默认 150）、DP_START（向后补到哪天，默认 2010-01-01）。
+"""
+from __future__ import annotations
+
+import io
+import json
+import os
+import sys
+import time
+import urllib.request
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+import pandas as pd
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+CDN = "https://cdn.finra.org/equity/regsho/daily/{fac}shvol{d:%Y%m%d}.txt"
+FACILITIES = ("FNSQ", "FNYX", "FNQC", "FORF", "FNRA")   # 合并文件 CNMS 出现之前的各报告设施
+ATS_API = "https://api.finra.org/data/group/otcMarket/name/weeklySummary"
+UA = os.environ.get("SEC_USER_AGENT") or "SQRC research"
+T0 = time.time()
+BUDGET = float(os.environ.get("DP_BUDGET_MIN", "150")) * 60
+START = pd.Timestamp(os.environ.get("DP_START", "2010-01-01"))
+
+
+def _left() -> float:
+    return BUDGET - (time.time() - T0)
+
+
+def _get(url: str, data: bytes | None = None, tries: int = 3) -> bytes | None:
+    for i in range(tries):
+        try:
+            req = urllib.request.Request(url, data=data, headers={
+                "User-Agent": UA, "Accept": "application/json, text/plain, */*",
+                **({"Content-Type": "application/json"} if data else {})})
+            with urllib.request.urlopen(req, timeout=60) as r:
+                return r.read()
+        except urllib.error.HTTPError as e:
+            if e.code in (403, 404):
+                return None
+        except Exception:  # noqa: BLE001
+            pass
+        time.sleep(2 * (i + 1))
+    return None
+
+
+def _parse(txt: bytes) -> pd.DataFrame | None:
+    try:
+        df = pd.read_csv(io.StringIO(txt.decode(errors="ignore")), sep="|", dtype={"Symbol": str})
+    except Exception:  # noqa: BLE001
+        return None
+    if not {"Symbol", "ShortVolume", "TotalVolume"} <= set(df.columns):
+        return None
+    for c in ("ShortVolume", "TotalVolume"):
+        df[c] = pd.to_numeric(df[c], errors="coerce")
+    return df.dropna(subset=["ShortVolume", "TotalVolume"])[["Symbol", "ShortVolume", "TotalVolume"]]
+
+
+def finra_day(d: pd.Timestamp) -> pd.DataFrame | None:
+    """先拿合并文件；没有就把各设施文件相加。都没有返回 None。"""
+    raw = _get(CDN.format(fac="CNMS", d=d))
+    if raw is not None and (df := _parse(raw)) is not None:
+        return df
+    parts = []
+    for fac in FACILITIES:
+        raw = _get(CDN.format(fac=fac, d=d), tries=2)
+        if raw is not None and (df := _parse(raw)) is not None:
+            parts.append(df)
+    if not parts:
+        return None
+    return pd.concat(parts).groupby("Symbol", as_index=False)[["ShortVolume", "TotalVolume"]].sum()
+
+
+def _frame(d, df, want):
+    if want:
+        df = df[df["Symbol"].isin(want)]
+    return pd.DataFrame({"date": d, "ticker": df["Symbol"].values,
+                         "short": df["ShortVolume"].astype("float32").values,
+                         "total": df["TotalVolume"].astype("float32").values})
+
+
+def daily(old: pd.DataFrame, want: set[str]) -> pd.DataFrame:
+    have = set(pd.to_datetime(old["date"]).unique()) if len(old) else set()
+    today = pd.Timestamp.today().normalize()
+    first = min(have) if have else today
+    # 先补最近（向前），再往回补历史（向后，从新到旧）
+    fwd = [d for d in pd.bdate_range(max(have) + pd.Timedelta(days=1) if have else today - pd.Timedelta(days=30), today)]
+    back = [d for d in reversed(pd.bdate_range(START, first - pd.Timedelta(days=1)))]
+    new, misses_back, done_back = [], 0, False
+    with ThreadPoolExecutor(8) as ex:
+        for batch_days, is_back in ((fwd, False), (back, True)):
+            for i in range(0, len(batch_days), 16):
+                if _left() < 1800:   # 给每周 ATS 留 30 分钟
+                    print("[暗池] 本轮时间用完，下一轮接着补")
+                    break
+                chunk = batch_days[i:i + 16]
+                for d, df in zip(chunk, ex.map(finra_day, chunk)):
+                    if df is None:
+                        if is_back:
+                            misses_back += 1
+                        continue
+                    misses_back = 0
+                    new.append(_frame(d, df, want))
+                if is_back and misses_back >= 60:      # 连续 60 个交易日都没有文件：历史到头了
+                    done_back = True
+                    print(f"[暗池] 历史到头：{chunk[-1].date()} 之前没有文件")
+                    break
+    x = pd.concat([old] + new, ignore_index=True) if new else old
+    x["date"] = pd.to_datetime(x["date"])
+    x = x.drop_duplicates(["date", "ticker"], keep="last").sort_values(["date", "ticker"]).reset_index(drop=True)
+    print(f"[暗池] 每日卖空量：新增 {len(new)} 天；共 {x['date'].nunique()} 天 "
+          f"{x['date'].min().date()} ~ {x['date'].max().date()}，{x['ticker'].nunique()} 只{'（历史已补完）' if done_back else ''}")
+    return x
+
+
+# ---------------- 每周 ATS（真正的暗池） ----------------
+ATS_COLS = {"issueSymbolIdentifier": "ticker", "totalWeeklyShareQuantity": "ats_shares",
+            "totalWeeklyTradeCount": "ats_trades", "weekStartDate": "week", "tierIdentifier": "tier",
+            "initialPublishedDate": "available", "lastUpdateDate": "updated"}
+
+
+def ats_week(week: pd.Timestamp) -> pd.DataFrame | None:
+    rows, off = [], 0
+    while True:
+        body = {"limit": 5000, "offset": off,
+                "compareFilters": [{"compareType": "equal", "fieldName": "summaryTypeCode", "fieldValue": "ATS_W_SMBL"},
+                                   {"compareType": "equal", "fieldName": "weekStartDate", "fieldValue": f"{week:%Y-%m-%d}"}]}
+        raw = _get(ATS_API, json.dumps(body).encode())
+        if raw is None:
+            return None if not rows else pd.DataFrame(rows)
+        try:
+            part = json.loads(raw)
+        except ValueError:
+            return None
+        if not part:
+            break
+        rows += part
+        if len(part) < 5000:
+            break
+        off += 5000
+    return pd.DataFrame(rows)
+
+
+def ats(old: pd.DataFrame, want: set[str]) -> pd.DataFrame:
+    have = set(pd.to_datetime(old["week"]).unique()) if len(old) else set()
+    mon = pd.Timestamp.today().normalize() - pd.Timedelta(days=pd.Timestamp.today().weekday())
+    weeks = [w for w in pd.date_range(end=mon, periods=52 * 12, freq="W-MON")[::-1] if w not in have or w > mon - pd.Timedelta(days=42)]
+    new, empty_run, first = [], 0, True
+    for w in weeks:
+        if _left() < 60:
+            print("[暗池 ATS] 本轮时间用完")
+            break
+        df = ats_week(w)
+        if first and df is not None and len(df):
+            print("[暗池 ATS] 字段：", list(df.columns))
+            first = False
+        if df is None or df.empty:
+            empty_run += 1
+            if empty_run >= 12 and w < mon - pd.Timedelta(days=120):
+                print(f"[暗池 ATS] {w.date()} 之前没有数据，停")
+                break
+            continue
+        empty_run = 0
+        df = df.rename(columns=ATS_COLS)
+        keep = [c for c in ("week", "ticker", "ats_shares", "ats_trades", "tier", "available", "updated") if c in df.columns]
+        df = df[keep]
+        if want:
+            df = df[df["ticker"].isin(want)]
+        new.append(df)
+    if not new:
+        print("[暗池 ATS] 没取到新数据")
+        return old
+    x = pd.concat([old] + new, ignore_index=True)
+    for c in ("week", "available", "updated"):
+        if c in x:
+            x[c] = pd.to_datetime(x[c], errors="coerce")
+    if "available" not in x or x["available"].isna().all():
+        # 没有发布日期字段时保守估计：周一起 + 一级 14 天 / 其他 28 天
+        lag = x.get("tier", pd.Series("", index=x.index)).astype(str).str.contains("T1").map({True: 14, False: 28})
+        x["available"] = x["week"] + pd.to_timedelta(lag + 4, unit="D")
+    for c in ("ats_shares", "ats_trades"):
+        if c in x:
+            x[c] = pd.to_numeric(x[c], errors="coerce").astype("float32")
+    # 同一周同一只若有多档（tier）记录，相加
+    agg = {c: "sum" for c in ("ats_shares", "ats_trades") if c in x}
+    agg.update({c: "first" for c in ("tier", "available", "updated") if c in x})
+    x = x.groupby(["week", "ticker"], as_index=False).agg(agg).sort_values(["week", "ticker"])
+    print(f"[暗池 ATS] 共 {x['week'].nunique()} 周 {x['week'].min().date()} ~ {x['week'].max().date()}，{x['ticker'].nunique()} 只")
+    return x.reset_index(drop=True)
+
+
+def _tickers(paths: list[Path]) -> set[str]:
+    want: set[str] = set()
+    for p in paths:
+        if p.exists():
+            df = pd.read_csv(p)
+            col = next((c for c in df.columns if c.lower() in ("ticker", "symbol", "代码")), df.columns[0])
+            want |= set(df[col].dropna().astype(str).str.replace("-", ".", regex=False))
+            want |= set(df[col].dropna().astype(str))
+    for f in (ROOT / "data" / "kline").glob("*.csv"):
+        want.add(f.stem)
+    return want
+
+
+def main(argv: list[str]) -> int:
+    out = Path(argv[0])
+    out.mkdir(parents=True, exist_ok=True)
+    prev_d = Path(argv[1]) if len(argv) > 1 else None
+    prev_a = Path(argv[2]) if len(argv) > 2 else None
+    want = _tickers([Path(p) for p in argv[3:]])
+    print(f"[暗池] 代码名单 {len(want)} 只（空 = 全部）")
+    old = pd.read_parquet(prev_d) if prev_d and prev_d.exists() else pd.DataFrame(columns=["date", "ticker", "short", "total"])
+    d = daily(old, want)
+    if len(d):
+        d.to_parquet(out / "finra_short.parquet", index=False, compression="zstd")
+    olda = pd.read_parquet(prev_a) if prev_a and prev_a.exists() else pd.DataFrame(columns=["week", "ticker"])
+    a = ats(olda, want)
+    if len(a):
+        a.to_parquet(out / "darkpool_ats.parquet", index=False, compression="zstd")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

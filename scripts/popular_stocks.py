@@ -50,7 +50,8 @@ def build_latest() -> Path | None:
     dl = ROOT / "data" / "darkpool_position" / "latest.csv"
     if dl.is_file():
         dp = pd.read_csv(dl).set_index("ticker")
-        w["DPPosition$M"] = (w["Symbol"].map(dp["暗池仓位$"]) / 1e6).round(1) if "暗池仓位$" in dp else np.nan
+        pos_usd = w["Symbol"].map(dp["暗池仓位$"]) if "暗池仓位$" in dp else pd.Series(np.nan, index=w.index)
+        w["DPPosition$M"] = (pos_usd.fillna(w["Symbol"].map(dp["暗池仓位"]) * w["Price"]) / 1e6).round(1)
         w["NetShortM"] = (w["Symbol"].map(dp["净卖空"]) / 1e6).round(2)
     p = out / "latest.csv"
     w.to_csv(p, index=False)

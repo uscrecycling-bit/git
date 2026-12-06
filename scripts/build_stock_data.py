@@ -5,13 +5,12 @@
                            （DI 差 × ADX，周期 14 / 50 / 150，学自 W3Data MegaTrend 三档）、OBV 偏离、CMF20、
                            52 周位置、相对 200 日线；近 3 年
   finra_short.parquet      FINRA 每日场外卖空量（CNMS，含暗池）：面板里全部代码，近约 400 个交易日，按天增量
-  darkpool_position.parquet  由上表算出的暗池仓位（净卖空 20 日累计，Stockgrid 口径）+ W3 式方向（quant_lab/dp_position.py）；
-                           最新一天另存仓库 data/darkpool_position/latest.csv
 用法：python scripts/build_stock_data.py <价格面板.pkl> <输出目录> [上一版 finra_short.parquet]
 所有字段只用当天及以前的数据。💭 观察数据，不构成投资建议。
 """
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
 
@@ -131,20 +130,11 @@ def main(argv: list[str]) -> int:
     f = features(panel)
     f.to_parquet(out / "stock_features.parquet", index=False, compression="zstd")
     print(f"[数据中心] 特征：{f['ticker'].nunique()} 只 × {f['date'].nunique()} 天 = {len(f)} 行")
-    tickers = sorted(f["ticker"].unique())
-    fs = finra(tickers, prev)
-    if len(fs):
-        fs.to_parquet(out / "finra_short.parquet", index=False, compression="zstd")
-        # 暗池仓位（用户 2026-12-06：“暗池数据太重要了”“接通”）：全部股票逐日 → Release；最新一天 → 仓库 data/darkpool_position/latest.csv
-        from quant_lab import dp_position as dpp  # noqa: PLC0415
-        dp = dpp.compute(fs, f[["date", "ticker", "收盘"]])
-        dp.to_parquet(out / "darkpool_position.parquet", index=False, compression="zstd")
-        last = dpp.latest(dp)
-        d = ROOT / "data" / "darkpool_position"
-        d.mkdir(parents=True, exist_ok=True)
-        cols = ["date", "ticker", "收盘", "short", "total", "卖空占比", "净卖空", "净卖空$", "暗池仓位", "暗池仓位$", "卖空均值", "W3方向", "净卖空方向"]
-        last[[c for c in cols if c in last]].round(4).to_csv(d / "latest.csv", index=False)
-        print(f"[数据中心] 暗池仓位：{last['ticker'].nunique()} 只，最新 {last['date'].max():%Y-%m-%d}")
+    # 暗池卖空量已搬到 scripts/build_darkpool.py（暗池数据中心工作流），这里不再写 finra_short.parquet
+    if prev is not None and os.environ.get("BUILD_FINRA_HERE") == "1":
+        fs = finra(sorted(f["ticker"].unique()), prev)
+        if len(fs):
+            fs.to_parquet(out / "finra_short.parquet", index=False, compression="zstd")
     return 0
 
 

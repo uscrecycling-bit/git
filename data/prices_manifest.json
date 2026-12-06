@@ -29,11 +29,11 @@
     },
     "finra": {
       "file": "finra_short.parquet",
-      "first_session": "2025-05-27",
+      "first_session": "2010-01-04",
       "last_session": "2026-12-04",
-      "tickers": 3825,
-      "rows": 1357604,
-      "sha256_unzipped": "d60d7f2eaed9d5614ad787e7fb8183008549247f1217e6a9eabf92944f12e997"
+      "tickers": 4282,
+      "rows": 10615509,
+      "sha256_unzipped": "430e1cb9b5b00d1af89d7f7c4af8d5cf1fce204a0b17a817a67f296395b8e958"
     },
     "fundamentals": {
       "file": "fundamentals_pit.parquet",
