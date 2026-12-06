@@ -48,6 +48,39 @@ NAMES = {"SH": "反向标普", "PSQ": "反向纳指", "DOG": "反向道指", "SD
          "MTUM": "动量因子", "QUAL": "质量因子", "USMV": "低波因子", "VLUE": "价值因子"}
 
 
+BOARD = ROOT / "data" / "resonance_board.csv"
+
+
+def load_board() -> pd.DataFrame:
+    if not BOARD.exists():
+        return pd.DataFrame()
+    return pd.read_csv(BOARD).drop_duplicates("代码").set_index("代码")
+
+
+def verdict(t: str, board: pd.DataFrame) -> str:
+    """每只的结论，和 📋 今日清单同一口径：买入资格只来自 SQM（已验证价值因子 + 大盘闸门），再要技术确认（②上升、技术 ≥3）。"""
+    if board.empty or t not in board.index:
+        return "— 无数据"
+    x = board.loc[t]
+    sqm = str(x.get("统一结论", "") or "")
+    stage = str(x.get("阶段", "") or "")
+    tech = x.get("技术", np.nan)
+    tech = float(tech) if pd.notna(tech) else np.nan
+    stop = x.get("止损价", np.nan)
+    stop_txt = f"，止损 {float(stop):.2f}" if pd.notna(stop) else ""
+    if sqm.startswith("🟠"):
+        return "🟠 减仓"
+    if sqm.startswith("✅") and stage == "②上升" and tech >= 3:
+        return f"✅ 可以买{stop_txt}"
+    if sqm.startswith("✅"):
+        return "🟡 SQM 入选，等技术确认"
+    if stage == "④下跌":
+        return "⛔ 下跌中，回避"
+    if stage == "②上升" and tech >= 3:
+        return "👀 强势，未入选 SQM，只观察"
+    return "⏳ 等"
+
+
 def load_kline(t: str) -> pd.DataFrame | None:
     f = KLINE / f"{t}.csv"
     if not f.exists():
@@ -145,17 +178,26 @@ def top_gainers(top: int = 15) -> pd.DataFrame:
     return x.sort_values("1日", ascending=False).head(top).reset_index(drop=True)
 
 
-def render(etf: pd.DataFrame, ten: pd.DataFrame, gain: pd.DataFrame | None = None) -> str:
+def render(etf: pd.DataFrame, ten: pd.DataFrame, gain: pd.DataFrame | None = None, board: pd.DataFrame | None = None) -> str:
+    board = load_board() if board is None else board
+    gain = pd.DataFrame() if gain is None else gain
     day = etf["日期"].max().date() if not etf.empty else pd.Timestamp.now().date()
-    L = [f"# 🔥 热门榜 · {day}", "", "仿 W3Data 的 Top ETFs / Top Gainers / Tenbagger 榜，每个交易日收盘后更新。💭 观察，不是买卖建议，不构成投资建议。", ""]
+    L = [f"# 🔥 热门榜 · {day}", "", "仿 W3Data 的 Top ETFs / Top Gainers / Tenbagger 榜，每个交易日收盘后更新。不构成投资建议。", "",
+         "**结论怎么看**（和 📋 今日清单同一口径）：✅ 可以买 = SQM 入选（已验证价值因子 + 大盘闸门）且技术确认（②上升、技术 ≥3），附止损；"
+         "🟡 = SQM 入选但技术还没确认；👀 = 走势强但没入选 SQM，只观察；⏳ 等；⛔ 下跌中回避；🟠 减仓。上榜本身不是买入理由。", ""]
+    names = list(dict.fromkeys(list(etf.get("代码", [])) + list(gain.get("代码", [])) if gain is not None else list(etf.get("代码", []))))
+    names += [t for t in (ten.get("代码", []) if not ten.empty else []) if t not in names]
+    v = {t: verdict(t, board) for t in names}
+    pick = lambda k: "、".join(t for t, x in v.items() if x.startswith(k)) or "无"  # noqa: E731
+    L += [f"**今天一句话**：✅ 可以买 → {pick('✅')}；🟡 等技术确认 → {pick('🟡')}；🟠 减仓 → {pick('🟠')}。", ""]
     L += ["## 📊 今日热门 ETF（20 日涨幅 + 资金流 各半）", ""]
     if etf.empty:
         L += ["数据不足。", ""]
     else:
-        L += ["| # | 代码 | 名称 | 收盘 | 1 日 | 20 日 | 资金流 |", "|---:|---|---|---:|---:|---:|---:|"]
+        L += ["| # | 代码 | 名称 | 收盘 | 1 日 | 20 日 | 资金流 | 结论 |", "|---:|---|---|---:|---:|---:|---:|---|"]
         for i, r in etf.iterrows():
             flag = " ⚠️" if r["代码"] in INVERSE else ""
-            L.append(f"| {i + 1} | {r['代码']}{flag} | {r['名称']} | {r['收盘']:.2f} | {r['1日']:+.1%} | {r['20日']:+.1%} | {r['资金流CMF']:+.2f} |")
+            L.append(f"| {i + 1} | {r['代码']}{flag} | {r['名称']} | {r['收盘']:.2f} | {r['1日']:+.1%} | {r['20日']:+.1%} | {r['资金流CMF']:+.2f} | {verdict(r['代码'], board)} |")
         inv = [t for t in etf.head(10)["代码"] if t in INVERSE]
         L += ["", f"**风险预警**：前 10 里反向 / VIX 类 → {'、'.join(inv) if inv else '无'}。"
                   "（W3Data 读法：市场上涨或接近高点时它们上榜 = 风险信号；#34 回测无效，只作参考）", ""]
@@ -164,17 +206,17 @@ def render(etf: pd.DataFrame, ten: pd.DataFrame, gain: pd.DataFrame | None = Non
     if gain.empty:
         L += ["数据不足。", ""]
     else:
-        L += ["| # | 代码 | 收盘 | 涨幅 | 量比 | 成交额 |", "|---:|---|---:|---:|---:|---:|"]
+        L += ["| # | 代码 | 收盘 | 涨幅 | 量比 | 成交额 | 结论 |", "|---:|---|---:|---:|---:|---:|---|"]
         for i, r in gain.iterrows():
-            L.append(f"| {i + 1} | {r['代码']} | {r['收盘']:.2f} | {r['1日']:+.1%} | {r['量比']:.1f} | {r['成交额'] / 1e6:,.0f}M |")
+            L.append(f"| {i + 1} | {r['代码']} | {r['收盘']:.2f} | {r['1日']:+.1%} | {r['量比']:.1f} | {r['成交额'] / 1e6:,.0f}M | {verdict(r['代码'], board)} |")
         L += ["", "放量（量比 ≥2）的大涨更可能是机构行为；缩量大涨容易回吐。", ""]
     L += ["## 🚀 十倍股（W3Data 口径：过去 6 年里，2 年之内涨了 10 倍以上；按到达时间新的在前）", ""]
     if ten.empty:
         L += ["今天没有。", ""]
     else:
-        L += ["| # | 代码 | 收盘 | 最大倍数 | 起点 → 到达 | 1 年 | 离 52 周高点 | 200 日线 |", "|---:|---|---:|---:|---|---:|---:|---|"]
+        L += ["| # | 代码 | 收盘 | 最大倍数 | 起点 → 到达 | 1 年 | 离 52 周高点 | 200 日线 | 结论 |", "|---:|---|---:|---:|---|---:|---:|---|---|"]
         for i, r in ten.iterrows():
-            L.append(f"| {i + 1} | {r['代码']} | {r['收盘']:.2f} | {r['倍数']:.1f}× | {r['起点']:%Y-%m} → {r['到达']:%Y-%m} | {r['1年']:+.0%} | {r['离52周高点']:+.0%} | {r['200日线']} |")
+            L.append(f"| {i + 1} | {r['代码']} | {r['收盘']:.2f} | {r['倍数']:.1f}× | {r['起点']:%Y-%m} → {r['到达']:%Y-%m} | {r['1年']:+.0%} | {r['离52周高点']:+.0%} | {r['200日线']} | {verdict(r['代码'], board)} |")
         L += ["", "已经涨了十倍的股票，波动通常很大；回踩支撑、趋势模板仍成立才考虑，止损照纪律。", ""]
     return "\n".join(L)
 
