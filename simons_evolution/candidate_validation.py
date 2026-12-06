@@ -131,8 +131,13 @@ def validate_candidate(
     seed = int(params["seed"])
     if not 0.5 <= fraction < 0.9:
         raise CandidateValidationError("discovery_fraction must be in [0.5, 0.9)")
-    if cost_bps < 0 or n_trials < 1:
-        raise CandidateValidationError("cost must be non-negative and n_trials must be positive")
+    locked = {"cost_bps_one_way", "minimum_validation_observations", "minimum_validation_t",
+              "maximum_validation_p", "minimum_deflated_sharpe_probability"}
+    changed = [key for key in locked if params[key] != DEFAULT_PARAMETERS[key]]
+    if changed:
+        raise CandidateValidationError(f"standard validation gates are locked: {sorted(changed)}")
+    if n_trials < 1:
+        raise CandidateValidationError("n_trials must be positive")
 
     sig_path, px_path = Path(signal_path), Path(prices_path)
     signals = _load_csv(sig_path, {"Signal"}, "signals")
@@ -144,7 +149,12 @@ def validate_candidate(
     if (prices["Open"] <= 0).any() or not np.isfinite(prices["Open"]).all():
         raise CandidateValidationError("Open prices must be finite and positive")
 
-    aligned = prices.join(signals[["Signal"]], how="inner").sort_index()
+    if len(signals) < 4:
+        raise CandidateValidationError("need at least four signal sessions")
+    expected_sessions = prices.index[(prices.index >= signals.index.min()) & (prices.index <= signals.index.max())]
+    if not signals.index.equals(expected_sessions):
+        raise CandidateValidationError("signals must include every price session in their date range")
+    aligned = prices.loc[signals.index].join(signals[["Signal"]], how="inner").sort_index()
     if len(aligned) < 4:
         raise CandidateValidationError("need at least four aligned sessions")
     open_returns = aligned["Open"].shift(-1).div(aligned["Open"]).sub(1)
@@ -170,7 +180,6 @@ def validate_candidate(
     # Exposure is chosen without looking at validation returns; only entry/exit friction
     # at the two validation boundaries is charged.
     benchmark_exposure = float(position.loc[discovery_returns.index].mean())
-    val_position = position.loc[validation_returns.index]
     benchmark_returns = benchmark_exposure * open_returns.loc[validation_returns.index]
     boundary_turnover = pd.Series(0.0, index=validation_returns.index)
     if len(boundary_turnover):
