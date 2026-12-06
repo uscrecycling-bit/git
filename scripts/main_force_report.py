@@ -26,6 +26,7 @@ from quant_lab import alpaca_data as ad  # noqa: E402
 from quant_lab import sip_sessions as sip  # noqa: E402
 
 BIG, HUGE, BLOCK = 200_000, 1_000_000, 10_000
+MID, SPLIT_N = 50_000, 5
 
 
 def day_stats(ticker: str, day: pd.Timestamp, step: float, *, bounds=None):
@@ -48,6 +49,12 @@ def day_stats(ticker: str, day: pd.Timestamp, step: float, *, bounds=None):
     }).fillna(0.0)
     bb = big[big["side"] > 0]
     bs = big[big["side"] < 0]
+    # 拆单（用户 2026-12-06：“主力资金有些分开买入，也要注意”）：大单 = 单笔 ≥20 万抓不到算法拆单，另记两项
+    #   中单净买：单笔 5 万–20 万美元；拆单净买：同一分钟里同样股数（≥100 股）出现 ≥5 笔的成交（算法 / 冰山单的足迹），按方向加总
+    mid = on[(on["dollars"] >= MID) & (on["dollars"] < BIG)]
+    small = on[(on["dollars"] < BIG) & (on["size"] >= 100)]
+    key = [small.index.floor("1min"), small["size"]]
+    algo = small[small.groupby(key)["size"].transform("size") >= SPLIT_N] if len(small) else small
     row = {
         "日期": day.date(), "收盘": float(t["price"].iloc[-1]),
         "VWAP": float((t["price"] * t["size"]).sum() / t["size"].sum()),
@@ -60,6 +67,9 @@ def day_stats(ticker: str, day: pd.Timestamp, step: float, *, bounds=None):
         "大宗均价": float((blocks["price"] * blocks["size"]).sum() / blocks["size"].sum()) if len(blocks) else np.nan,
         "大单买额": float(bb["dollars"].sum()), "大单买股": float(bb["size"].sum()),
         "大单卖额": float(bs["dollars"].sum()), "大单卖股": float(bs["size"].sum()),
+        "中单净买": float((mid["side"] * mid["dollars"]).sum()),
+        "拆单净买": float((algo["side"] * algo["dollars"]).sum()),
+        "拆单额": float(algo["dollars"].sum()),
     }
     return row, bins
 
