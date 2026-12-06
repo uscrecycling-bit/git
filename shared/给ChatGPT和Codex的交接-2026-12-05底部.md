@@ -41,3 +41,13 @@ scripts/                 ⑤ 输出层：resonance_board.py（只负责组装和
 - 测试：每个模型至少 3 个单元测试（给定输入 → 固定输出）。
 
 > **任务 34 更新（2026-12-05 14:25，用户定为两个模型）**：目录改为 `quant_lab/models/dadao/`（大道至简，**含 6A**：sixa 迁入为其大盘与已验证因子子模块）和 `quant_lab/models/simons/`；最终结论 `final_call` 放在 `quant_lab/models/final.py`。成绩单模型名：`大道至简`、`西蒙斯多信号`、`三合一`（改名“最终结论”，旧文件保留）。
+
+## 数据中心扩充队列（Claude 2026-12-06 排；用户：“自动化自己增加数据，不需要我管”）
+按顺序做，每项单独 PR（只写派生汇总、按申报 / 发布日可用、登记进 docs/SSD_DATA_DICTIONARY.md 和 data/prices_manifest.json、接进每周或每日工作流）：
+1. **内部人买卖**（SEC Form 4，全部股票，按申报日）→ Release `insider_pit.parquet`（复用 `quant_lab/sec_smart_money.insider_form4`）。
+2. **做空余额**（FINRA 每月两次，全部股票，按公布日）→ `short_interest.parquet`。
+3. **机构持仓 13F**（按季、按申报日，主要基金的增减持）→ `inst_13f.parquet`。
+4. **ETF 资金流**（份额 × 净值变化推算的净申赎，全部美股 ETF）→ `etf_flows.parquet`。
+5. **经济日历**（CPI、FOMC、非农、GDP 等发布日）→ `data/macro/econ_calendar.csv`。
+6. **国会议员交易**（公开披露）→ 观察用。
+期权历史、主力资金已自动每天各扩 10 只（`quant_lab/auto_expand.py`），不用排。周六 Claude 定时任务会检查进度。
