@@ -28,3 +28,10 @@ def test_render_has_codex_prompt():
     md = ps.render([p], 2, "2026-12-05")
     assert "粘贴给 Codex" in md and "2612.01234" in md
     assert "本周没有" in ps.render([], 0, "2026-12-05")
+
+
+def test_whole_word_and_crypto_skip():
+    p = {"标题": "An evaluation protocol", "_摘要": "We evaluate digital asset markets.", "arxiv_id": "x", "链接": "", "作者": ""}
+    assert ps.score(dict(p))["相关分"] == 0
+    q = {"标题": "Evaluation of trading rules", "_摘要": "A careful evaluation on US stocks.", "arxiv_id": "y", "链接": "", "作者": ""}
+    assert "价值因子" not in ps.score(dict(q))["主题"]
