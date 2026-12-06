@@ -20,7 +20,9 @@ def fetch_issues(repo: str, token: str) -> list[dict]:
                                                **({"Authorization": f"Bearer {token}"} if token else {})})
     with urllib.request.urlopen(req, timeout=30) as resp:
         items = json.load(resp)
-    return [i for i in items if "pull_request" not in i and i.get("user", {}).get("login") == "github-actions[bot]"]
+    owner = repo.split("/")[0]  # 和 AOE 一致：只收机器人或仓库主人（含代用户操作的 Claude 会话）开的
+    return [i for i in items if "pull_request" not in i
+            and i.get("user", {}).get("login") in {"github-actions[bot]", owner}]
 
 
 def render(issues: list[dict], repo: str, today: str) -> str:
