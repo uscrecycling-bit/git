@@ -27,9 +27,10 @@ K = ROOT / "data" / "kline"
 PAPER_URL = "https://paper-api.alpaca.markets"  # 写死：永远不连真实账户
 
 LINES = {  # 资金占比、最多几只、单笔风险（占总资金）、订单前缀
-    "短线": {"share": 0.30, "max_n": 3, "risk": 0.005, "pre": "S"},
-    "中线": {"share": 0.30, "max_n": 4, "risk": 0.01, "pre": "M"},
-    "长线": {"share": 0.40, "max_n": 8, "risk": 0.01, "pre": "L"},
+    # 用户 2026-12-06：“先注重在中短线跟中线，长线不要” → 长线停用（share 0），资金给短线 40%、中线 60%
+    "短线": {"share": 0.40, "max_n": 4, "risk": 0.005, "pre": "S"},
+    "中线": {"share": 0.60, "max_n": 5, "risk": 0.01, "pre": "M"},
+    "长线": {"share": 0.0, "max_n": 0, "risk": 0.01, "pre": "L"},
 }
 MAX_POS = 0.10       # 单只 ≤ 总资金 10%
 MONTH_STOP = -0.06   # 当月亏 6% 暂停新开仓
@@ -74,9 +75,11 @@ def value_lists() -> tuple[set, set]:
 
 # ---------- 选股（纯函数，可测试） ----------
 def pick_short(r: pd.DataFrame, taken: set, n: int) -> pd.DataFrame:
-    """短线·技术：②上升、技术 ≥4、ADX ≥20、20/60 日跑赢 SPY、5 日大单不为负、情绪非贪婪、SQM 非 🟠/🔴；按 20 日相对强度。"""
-    m = ((r["阶段"] == "②上升") & (r["技术"] >= 4) & (r["ADX值"] >= 20) & (r["相对20"] > 0) & (r["相对60"] > 0)
-         & ~(r["资金"] < 0) & ~r["情绪档"].astype(str).str.contains("贪婪") & ~r["统一结论"].astype(str).str.match("🟠|🔴")
+    """短线 = 技术 + 资金 + 情绪三者同向（用户 2026-12-06：“短线就依赖你那个技术分析跟资金分析、情绪分析”）：
+    技术：②上升、技术 ≥4、ADX ≥20、20 日跑赢 SPY；资金：5 日大单净流入（>0）；情绪：不贪婪（恐慌消退 / 中性最好）；
+    SQM 没有顶部 / 派发信号。按 20 日相对强度排序。💭 未验证，观察。"""
+    m = ((r["阶段"] == "②上升") & (r["技术"] >= 4) & (r["ADX值"] >= 20) & (r["相对20"] > 0)
+         & (r["资金"] > 0) & ~r["情绪档"].astype(str).str.contains("贪婪") & ~r["统一结论"].astype(str).str.match("🟠|🔴")
          & ~r["代码"].isin(taken))
     return r[m].sort_values("相对20", ascending=False).head(n)
 
@@ -259,8 +262,14 @@ def plan(s: pd.DataFrame, equity: float, mv: dict, month_start: bool) -> tuple[l
     r = pd.read_csv(ROOT / "data/resonance_board.csv")
     rr = r.set_index("代码")
     value, good = value_lists()
-    spy = kline("SPY")["Close"]
+    spyb = kline("SPY")
+    spy = spyb["Close"]
     gate = 0.5 if spy.iloc[-1] < spy.tail(200).mean() else 1.0
+    try:  # 欧奈尔大盘状态：“调整中”才暂停短线；“上升承压”只减半（闸门已减半）
+        import resonance_board as rb  # noqa: PLC0415
+        oneil = rb.market_status(spyb)["状态"]
+    except Exception:  # noqa: BLE001
+        oneil = ""
     sells = []
     for i, p in s[s["状态"] == "持有"].iterrows():
         act, why = exit_reason(p, rr.loc[p["代码"]] if p["代码"] in rr.index else None, kline(p["代码"]), value, good, month_start)
@@ -273,8 +282,10 @@ def plan(s: pd.DataFrame, equity: float, mv: dict, month_start: bool) -> tuple[l
     taken = set(active["代码"])
     held = list(taken)
     for line, cfg in LINES.items():
-        if line == "短线" and gate < 1:
-            continue  # 大盘承压：短线暂停
+        if cfg["max_n"] <= 0:
+            continue  # 停用的线
+        if line == "短线" and "调整" in str(oneil):
+            continue  # 欧奈尔“调整中”：短线暂停
         mine = active[active["线"] == line]
         room = equity * cfg["share"] - sum(mv.get(t, 0.0) for t in mine["代码"])
         slots = cfg["max_n"] - len(mine)
@@ -402,7 +413,7 @@ def report(s: pd.DataFrame, nv: pd.DataFrame, pos: dict) -> None:
     L = [f"# Alpaca 模拟账户 · 三线 · {last['日期']}", "",
          "💭 Alpaca **模拟账户**（paper），不碰真实账户，不构成投资建议。规则：`shared/设计/Alpaca模拟账户-三线操作系统-V1.0.md`；Claude 负责。", "",
          f"**净值** {float(last['净值']):,.0f}（自 {first['日期']} {float(last['净值']) / float(first['净值']) - 1:+.2%}；同期 SPY {float(last['SPY']) / float(first['SPY']) - 1:+.2%}）　现金 {float(last['现金']):,.0f}", ""]
-    for ln in LINES:
+    for ln in [x for x in LINES if LINES[x]["max_n"] > 0 or (s["线"] == x).any()]:
         rows = s[(s["线"] == ln) & (s["状态"].isin(["持有", "待成交"]))]
         L += [f"## {ln}（目标 {LINES[ln]['share']:.0%}，最多 {LINES[ln]['max_n']} 只）", ""]
         if rows.empty:

@@ -25,7 +25,7 @@ def test_paper_url_is_hardcoded():
 
 def test_pickers():
     r = board()
-    assert list(pt.pick_short(r, set(), 3)["代码"]) == ["AAA"]           # BBB 资金流出、DDD 贪婪且 SQM 卖出
+    assert list(pt.pick_short(r, set(), 3)["代码"]) == ["AAA"]           # BBB 资金流出、DDD 贪婪且 SQM 卖出（短线要技术 + 资金 + 情绪同向）
     assert list(pt.pick_mid(r, set(), 3)["代码"]) == ["AAA"]             # CCC 不在上升阶段
     assert list(pt.pick_mid(r, {"AAA"}, 3)["代码"]) == []                  # 已持有不重复
     assert list(pt.pick_long(r, set(), 3, {"AAA", "CCC"}, {"AAA", "CCC"})["代码"]) == ["AAA"]  # 排除④下跌
