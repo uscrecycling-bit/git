@@ -29,10 +29,15 @@ jobs:
           sudo apt-get install -y -qq fonts-wqy-zenhei >/dev/null 2>&1 || true
       - name: 更新 FINRA 卖空量并画图
         run: python scripts/w3_panel.py
+      - name: 热门榜（今日热门 ETF 需 Alpaca + FINRA；放在这里是因为 FINRA 当日文件傍晚才发布）
+        env:
+          APCA_API_KEY_ID: ${{ secrets.APCA_API_KEY_ID }}
+          APCA_API_SECRET_KEY: ${{ secrets.APCA_API_SECRET_KEY }}
+        run: python scripts/hot_lists.py || echo "热门榜出错"
       - name: 提交
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898341+github-actions[bot]@users.noreply.github.com"
-          git add reports/w3panel data/finra_short
+          git add reports/w3panel data/finra_short shared/热门榜.md
           git commit -m "W3 风格个股面板 $(date -u +%Y-%m-%d)" || exit 0
           for i in 1 2 3 4 5; do git pull --rebase -X theirs && git push && break; git rebase --abort 2>/dev/null; sleep $((i*5)); done

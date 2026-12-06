@@ -107,6 +107,86 @@ def etf_frames() -> dict[str, pd.DataFrame]:
     return frames
 
 
+# ---------- 今日热门 ETF（W3Data 口径：当日涨幅 + 当日暗池资金流，全部美股 ETF）----------
+# 用户 2026-12-05 贴了 W3Data 12-04 真实榜单：VXX、BUG、UVXY、DRAM、SNXX…… 列为 Price、PriceChg%、DarkPool MoneyFlow
+# （Bullish 3M）、OptionIV、YTD%。按关注度排（见 today_etf_table），股票池 = Alpaca 全部美股 ETF。详见 shared/W3Data学习笔记.md。
+
+
+def all_etfs() -> pd.DataFrame:
+    import requests
+
+    from quant_lab import alpaca_data as ad
+
+    for base in ("https://api.alpaca.markets", "https://paper-api.alpaca.markets"):
+        r = requests.get(f"{base}/v2/assets", params={"status": "active", "asset_class": "us_equity"}, headers=ad._headers(), timeout=60)
+        if r.status_code == 200:
+            d = pd.DataFrame(r.json())
+            break
+    else:
+        raise RuntimeError(f"取不到 assets：{r.status_code}")
+    d = d[d["tradable"] & d["exchange"].isin(["NYSE", "NASDAQ", "AMEX", "ARCA", "BATS"])]
+    name = d["name"].fillna("").str.upper()
+    etf = name.str.contains(r"\bETF\b|\bETN\b|PROSHARES|ISHARES|DIREXION|SPDR|INVESCO QQQ|\bFUND\b", regex=True)
+    return d[etf & ~d["symbol"].str.contains(r"[^A-Z]", regex=True)][["symbol", "name"]].reset_index(drop=True)
+
+
+def today_etf_table(bars: dict[str, pd.DataFrame], names: dict[str, str], dark: pd.DataFrame, top: int = 15) -> pd.DataFrame:
+    """bars：{代码: 日线}；dark：popular.darkpool_signal 的输出（index=代码，含 偏离z、暗池方向、暗池买盘$）。"""
+    rows = []
+    for t, d in bars.items():
+        c, v = d["Close"].dropna(), d["Volume"]
+        if len(c) < 21 or c.iloc[-1] < 2:
+            continue
+        if float((c * v.reindex(c.index)).tail(20).median()) < 5e6:  # 日成交额中位数 ≥500 万美元，去掉冷门
+            continue
+        prev_year = c[c.index.year < c.index[-1].year]
+        ytd = float(c.iloc[-1] / prev_year.iloc[-1] - 1) if len(prev_year) else np.nan
+        rows.append({"代码": t, "名称": names.get(t, NAMES.get(t, "")), "收盘": float(c.iloc[-1]),
+                     "1日": float(c.iloc[-1] / c.iloc[-2] - 1), "年内": ytd, "日期": c.index[-1]})
+    x = pd.DataFrame(rows)
+    if x.empty:
+        return x
+    x = x[x["日期"] == x["日期"].max()].set_index("代码")
+    if not dark.empty:
+        x = x.join(dark[["偏离z", "暗池方向", "暗池买盘$"]], how="left")
+    else:
+        x["偏离z"], x["暗池方向"], x["暗池买盘$"] = np.nan, "", np.nan
+    # W3Data 真实榜单（12-04）显示按“关注度”排：SOXL −19.8% 排第 10、BIL +0.03% 但暗池 8.9M 排第 6，
+    # 所以用 当日涨跌幅绝对值 分位 + 暗池卖空金额 分位 各半，而不是按涨幅。
+    flow_rank = x["暗池买盘$"].rank(pct=True).fillna(0.5)
+    x["热度分"] = 50 * x["1日"].abs().rank(pct=True) + 50 * flow_rank
+    return x.sort_values(["热度分"], ascending=False).head(top).reset_index()
+
+
+def today_etfs() -> pd.DataFrame:
+    if not os.getenv("APCA_API_KEY_ID"):
+        return pd.DataFrame()
+    try:
+        from quant_lab import alpaca_data as ad
+        from quant_lab import popular as pp
+
+        listing = all_etfs()
+        names = dict(zip(listing["symbol"], listing["name"]))
+        start = f"{pd.Timestamp.now().year - 1}-12-20"
+        bars = {}
+        syms = listing["symbol"].tolist()
+        for i in range(0, len(syms), 200):
+            try:
+                for t, d in ad.bars(syms[i:i + 200], start, timeframe="1Day", adjustment="all").items():
+                    d = d.copy()
+                    d.index = pd.to_datetime(d.index).tz_localize(None).normalize()
+                    bars[t] = d
+            except Exception as e:  # noqa: BLE001
+                print("[热门榜] ETF 批次失败：", type(e).__name__)
+        closes = pd.Series({t: float(d["Close"].iloc[-1]) for t, d in bars.items() if len(d)})
+        dark = pp.darkpool_signal(pp.finra_history(21), closes)
+        print(f"[热门榜] 今日 ETF：候选 {len(bars)} 只")
+        return today_etf_table(bars, names, dark)
+    except Exception as e:  # noqa: BLE001
+        print("[热门榜] 今日 ETF 失败：", type(e).__name__, e)
+        return pd.DataFrame()
+
+
 def hot_etfs(frames: dict[str, pd.DataFrame], top: int = 15) -> pd.DataFrame:
     rows = []
     for t, d in frames.items():
@@ -178,19 +258,35 @@ def top_gainers(top: int = 15) -> pd.DataFrame:
     return x.sort_values("1日", ascending=False).head(top).reset_index(drop=True)
 
 
-def render(etf: pd.DataFrame, ten: pd.DataFrame, gain: pd.DataFrame | None = None, board: pd.DataFrame | None = None) -> str:
+def render(etf: pd.DataFrame, ten: pd.DataFrame, gain: pd.DataFrame | None = None, board: pd.DataFrame | None = None,
+           today: pd.DataFrame | None = None) -> str:
     board = load_board() if board is None else board
     gain = pd.DataFrame() if gain is None else gain
     day = etf["日期"].max().date() if not etf.empty else pd.Timestamp.now().date()
     L = [f"# 🔥 热门榜 · {day}", "", "仿 W3Data 的 Top ETFs / Top Gainers / Tenbagger 榜，每个交易日收盘后更新。不构成投资建议。", "",
          "**结论怎么看**（和 📋 今日清单同一口径）：✅ 可以买 = SQM 入选（已验证价值因子 + 大盘闸门）且技术确认（②上升、技术 ≥3），附止损；"
          "🟡 = SQM 入选但技术还没确认；👀 = 走势强但没入选 SQM，只观察；⏳ 等；⛔ 下跌中回避；🟠 减仓。上榜本身不是买入理由。", ""]
-    names = list(dict.fromkeys(list(etf.get("代码", [])) + list(gain.get("代码", [])) if gain is not None else list(etf.get("代码", []))))
+    names = list(dict.fromkeys(list(etf.get("代码", [])) + list(gain.get("代码", []))))
     names += [t for t in (ten.get("代码", []) if not ten.empty else []) if t not in names]
     v = {t: verdict(t, board) for t in names}
     pick = lambda k: "、".join(t for t, x in v.items() if x.startswith(k)) or "无"  # noqa: E731
     L += [f"**今天一句话**：✅ 可以买 → {pick('✅')}；🟡 等技术确认 → {pick('🟡')}；🟠 减仓 → {pick('🟠')}。", ""]
-    L += ["## 📊 今日热门 ETF（20 日涨幅 + 资金流 各半）", ""]
+    today = pd.DataFrame() if today is None else today
+    L += ["## 📊 今日热门 ETF（仿 W3Data：当日涨跌幅度 + 暗池资金流，按关注度排，全部美股 ETF）", ""]
+    if today.empty:
+        L += ["今天没取到（需要 Alpaca 和 FINRA 数据，收盘后在 GitHub 上自动生成）。", ""]
+    else:
+        L += ["| # | 代码 | 名称 | 收盘 | 当日 | 暗池资金流 | 年内 | 结论 |", "|---:|---|---|---:|---:|---|---:|---|"]
+        for i, r in today.iterrows():
+            vix = any(k in str(r["名称"]).upper() for k in ("VIX", "VOLATILITY")) or r["代码"] in INVERSE
+            flag = " ⚠️" if vix or "SHORT" in str(r["名称"]).upper() or "INVERSE" in str(r["名称"]).upper() or "BEAR" in str(r["名称"]).upper() else ""
+            money = f"{r['暗池方向']} {r['暗池买盘$'] / 1e6:.1f}M" if pd.notna(r.get("暗池买盘$")) else "—"
+            ytd = f"{r['年内']:+.1%}" if pd.notna(r["年内"]) else "—"
+            L.append(f"| {i + 1} | {r['代码']}{flag} | {str(r['名称'])[:28]} | {r['收盘']:.2f} | {r['1日']:+.1%} | {money} | {ytd} | {verdict(r['代码'], board)} |")
+        warn = [r["代码"] for _, r in today.head(10).iterrows() if any(k in str(r["名称"]).upper() for k in ("VIX", "VOLATILITY", "SHORT", "INVERSE", "BEAR")) or r["代码"] in INVERSE]
+        L += ["", f"**风险预警**（W3Data 读法）：前 10 里反向 / VIX 类 → {'、'.join(warn) if warn else '无'}。"
+                  "市场上涨或接近高点时出现才算预警；#34 回测预警本身无效，只作参考。", ""]
+    L += ["## 📊 趋势热门 ETF（20 日涨幅 + 20 日资金流，约 70 只常用 ETF）", ""]
     if etf.empty:
         L += ["数据不足。", ""]
     else:
@@ -225,7 +321,8 @@ def main() -> int:
     etf = hot_etfs(etf_frames())
     ten = tenbaggers()
     gain = top_gainers()
-    OUT.write_text(render(etf, ten, gain), encoding="utf-8")
+    today = today_etfs()
+    OUT.write_text(render(etf, ten, gain, today=today), encoding="utf-8")
     print(f"热门榜：ETF {len(etf)} 只，涨幅榜 {len(gain)} 只，十倍股 {len(ten)} 只 → {OUT.relative_to(ROOT)}")
     return 0
 
