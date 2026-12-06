@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SQRC 数据中心</title>
+<style>
+/* VOICE 报纸图表台；IDEA W3Data “Popular Data” 15 项目录；PICTURE 每项一张每日更新的图；COLOUR 冰蓝底 + 墨色 + 一个强调色；LAYOUT 编号列表，点开看图 */
+:root{color-scheme:light dark;--bg:light-dark(#dff1f7,#06222e);--card:light-dark(#fff,#0c3242);--ink:light-dark(#06222e,#e6f3f7);--mute:light-dark(#4b6470,#9fb9c3);--acc:#ff2e7e;--line:light-dark(#c4dde6,#1d4a5c)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 -apple-system,"PingFang SC","Noto Sans SC",Inter,sans-serif;overflow-x:clip}
+header{padding:24px max(5vw,16px) 8px;max-width:1100px;margin:auto}
+h1{font-size:clamp(28px,6vw,40px);line-height:1.05;margin:0 0 6px}
+.meta{color:var(--mute);font-size:14px}
+main{max-width:1100px;margin:auto;padding:8px max(5vw,12px) 40px;display:grid;gap:12px}
+details{background:var(--card);border:1px solid var(--line);border-radius:14px}
+summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:12px;padding:12px 14px;min-height:56px}
+summary::-webkit-details-marker{display:none}
+.n{flex:none;width:36px;height:36px;border-radius:8px;background:var(--ink);color:var(--bg);display:grid;place-items:center;font-weight:700}
+.t{font-weight:600;font-size:17px}.s{color:var(--mute);font-size:13px;display:block;font-weight:400}
+.body{padding:0 14px 14px}
+.body img{width:100%;height:auto;border-radius:8px;border:1px solid var(--line);background:#fff}
+.body a{color:var(--acc)}
+.tabs{display:flex;gap:6px;flex-wrap:wrap;margin:4px 0 10px}
+.tabs button{font:inherit;font-size:14px;border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:999px;padding:8px 14px;min-height:44px;cursor:pointer}
+.tabs button.on{background:var(--ink);color:var(--bg)}
+.links{display:flex;gap:10px;flex-wrap:wrap;margin-top:8px;font-size:14px}
+footer{max-width:1100px;margin:auto;padding:0 max(5vw,16px) 30px;color:var(--mute);font-size:13px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<header>
+<h1>SQRC 数据中心</h1>
+<div class="meta">仿 W3Data “Popular Data” 15 项，全部用我们自己的数据（Alpaca、FINRA、SEC、FRED），每个交易日收盘后自动更新。点每一项展开看。💭 研究参考，不构成投资建议。</div>
+</header>
+<main id="list"></main>
+<footer>数据与图都在 GitHub 仓库 uscrecycling-bit/git，本页只是目录。图片按每日最新版本显示；如果看到旧图，下拉刷新。</footer>
+<script>
+{
+const RAW = "https://raw.githubusercontent.com/uscrecycling-bit/git/main/";
+const BLOB = "https://github.com/uscrecycling-bit/git/blob/main/";
+const FOCUS = ["TSLA","GOOGL","QQQ","SPY","AMD"];
+const FG = ["TSLA","GOOGL","AMD","NVDA","META"];
+const bust = "?d=" + new Date().toISOString().slice(0,10);
+const img = p => `<img loading="lazy" alt="" src="${RAW}${encodeURI(p)}${bust}">`;
+const link = (p, t) => `<a href="${BLOB}${encodeURI(p)}">${t}</a>`;
+const items = [
+  {t:"个股仪表盘", s:"恐惧贪婪、暗池卖空、短期趋势、看涨成交、Put/Call、IV", tabs:true},
+  {t:"今日热门股", s:"社交热度前列 + 暗池 + 恐惧贪婪 + IV", html:()=>link("reports/popular/最新.md","打开热度榜")},
+  {t:"热门 ETF", s:"当日涨跌 + 暗池资金流", html:()=>link("shared/热门榜.md","打开热门榜（ETF 部分）")},
+  {t:"今日涨幅榜", s:"股价 ≥5、成交额 ≥2000 万美元", html:()=>link("shared/热门榜.md","打开热门榜（涨幅部分）") + " · " + link("shared/今日清单.md","今日清单")},
+  {t:"大盘恐惧贪婪", s:"SPY 一年 K 线 + 贪婪分 / 恐惧分", html:()=>img("reports/sbi/大盘恐惧贪婪.png") + `<div class="links">${link("shared/幸运模型.md","幸运模型全文")}</div>`},
+  {t:"模型成绩单", s:"（替代 W3Data 的分享排行）各模型信号对错统计", html:()=>link("shared/模型成绩单.md","打开成绩单") + " · " + link("shared/模拟盘.md","模拟盘")},
+  {t:"十倍股", s:"过去 6 年里 2 年内涨 10 倍以上", html:()=>link("shared/热门榜.md","打开热门榜（十倍股部分）")},
+  {t:"个股恐惧贪婪", s:"关注股的恐惧贪婪曲线", tabs2:true},
+  {t:"趋势 · 共振榜", s:"技术 8 指标 + 资金 + 情绪，875 只", html:()=>link("shared/共振榜.md","打开共振榜") + " · " + link("shared/今日清单.md","今日清单")},
+  {t:"麦克莱伦广度", s:"振荡器 + 累积指数", html:()=>img("reports/sbi/详细/10a_McClellan振荡器.png") + img("reports/sbi/详细/10b_McClellan累积.png")},
+  {t:"看涨期权成交量", s:"SPY，和 365 日均值比", html:()=>img("reports/sbi/详细/11_SPY看涨期权量.png")},
+  {t:"Put / Call 比", s:"SPY，和 365 日均值比", html:()=>img("reports/sbi/详细/12_SPY_PutCall.png") + img("reports/sbi/详细/12b_SPY期权IV.png")},
+  {t:"暗池卖空量", s:"SPY，FINRA 场外卖空", html:()=>img("reports/sbi/详细/13_SPY暗池卖空.png")},
+  {t:"DIX 暗池指数", s:"暗池买入比例", html:()=>img("reports/sbi/详细/14_DIX暗池指数.png")},
+  {t:"10 年美债", s:"收益率趋势（还有美元、净流动性等）", html:()=>img("reports/sbi/详细/15_10年美债.png") + img("reports/sbi/详细/16_美元指数.png") + img("reports/sbi/详细/21_净流动性.png")},
+];
+const L = document.getElementById("list");
+L.innerHTML = items.map((x,i)=>`<details data-i="${i}"><summary><span class="n">${i+1}</span><span class="t">${x.t}<span class="s">${x.s}</span></span></summary><div class="body"></div></details>`).join("");
+const tabs = (dir, name, list = FOCUS) => `<div class="tabs">${list.map((t,j)=>`<button data-t="${t}" class="${j?"":"on"}">${t}</button>`).join("")}</div><div class="pic" data-dir="${dir}" data-name="${name}">${img(dir + list[0] + name)}</div>`;
+L.addEventListener("toggle", e => {
+  const d = e.target; if (!d.open) return;
+  const b = d.querySelector(".body"); if (b.dataset.done) return;
+  const x = items[+d.dataset.i];
+  b.innerHTML = x.tabs ? tabs("reports/w3panel/", ".png") + `<div class="links">${link("shared/幸运模型.md","每只的读法")}</div>`
+              : x.tabs2 ? tabs("reports/full/", "_恐惧贪婪图.png", FG) : x.html();
+  b.dataset.done = 1;
+}, true);
+L.addEventListener("click", e => {
+  const btn = e.target.closest(".tabs button"); if (!btn) return;
+  const box = btn.parentElement; box.querySelectorAll("button").forEach(z=>z.classList.toggle("on", z===btn));
+  const pic = box.nextElementSibling; pic.innerHTML = img(pic.dataset.dir + btn.dataset.t + pic.dataset.name);
+});
+L.querySelector("details").open = true;
+}
+</script>
+</body>
+</html>
