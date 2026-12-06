@@ -1,0 +1,42 @@
+# 免费期权 / 波动率数据（Cboe 期权链派生汇总、VIX 家族长历史、Cboe P/C 长历史、SqueezeMetrics GEX 只核对）
+name: 免费期权数据（Cboe）
+on:
+  schedule:
+    - cron: "13 23 * * 1-5"
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "daily = 每日（VIX + 期权链 + GEX 核对）；backfill = 另外一次性回补 Cboe P/C（存档 2006–2019 + 每日页 2019-10 起）"
+        default: daily
+permissions:
+  contents: write
+concurrency:
+  group: options-free
+  cancel-in-progress: false
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -q requests pandas numpy
+      - name: Cboe P/C 长历史回补
+        if: ${{ inputs.mode == 'backfill' }}
+        run: |
+          python scripts/options_free.py pc_archive || echo "存档失败"
+          python scripts/options_free.py pc_backfill --start 2019-10-07 || echo "每日页回补中断（已存的保留）"
+      - name: 每日：VIX 家族 + 期权链 + GEX 核对
+        if: ${{ !cancelled() }}
+        run: python scripts/options_free.py all
+      - name: 提交
+        if: ${{ !cancelled() }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898341+github-actions[bot]@users.noreply.github.com"
+          git add data/macro/cboe_pc.csv data/macro/vix_family_long.csv data/options_chain 2>/dev/null || true
+          git diff --cached --quiet && exit 0
+          git commit -m "免费期权数据 $(date -u +%Y-%m-%d)"
+          for i in 1 2 3; do git pull --rebase -X theirs && git push && break || git rebase --abort; sleep 5; done
