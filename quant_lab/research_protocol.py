@@ -34,11 +34,17 @@ SEAL_START = pd.Timestamp("2025-07-01")
 REGISTRY = ROOT / "data" / "research" / "test_registry.csv"
 ALPHA = 0.01
 MIN_N = 30
+SEAL_MIN_N = 12      # 封存段最少观测（月频约 1 年）
+SEAL_MIN_T = 1.0     # 封存段样本短：只要求三段同号且封存段 NW-t ≥ 1（方向一致、不弱），预注册，改动需用户批准
 FIELDS = ["时间", "提交", "研究族", "研究", "因子", "参数", "股票池", "持有期", "阶段", "开始", "结束",
           "n", "均值", "nw_t", "p", "触碰封存段", "备注", "假设", "数据快照", "种子", "失败原因"]
 BUDGETS = ROOT / "data" / "research" / "budgets.csv"
 BUDGET_FIELDS = ["登记时间", "研究族", "预算", "假设", "说明"]
 VARIANT = ["研究", "因子", "参数", "股票池", "持有期"]
+
+
+HYPOTHESES = ROOT / "data" / "research" / "hypotheses.csv"
+HYPOTHESIS_FIELDS = ["时间", "来源", "研究族", "假设", "预算", "诊断", "状态"]
 
 
 class BudgetExceeded(RuntimeError):
@@ -149,6 +155,36 @@ def set_budget(family: str, budget: int, *, hypothesis: str, note: str = "", pat
     return row
 
 
+def propose_hypothesis(*, source: str, family: str, claim: str, budget: int, detail: str = "",
+                       path: Path = HYPOTHESES, budgets: Path | None = None) -> bool:
+    """把一条新假设放进待检验队列（自动升级闭环第 1–2 步），同时登记试验预算。
+    同一研究族已在队列里就不重复加（返回 False）。预算已登记过的不改。"""
+    budgets = path.parent / "budgets.csv" if budgets is None else budgets
+    if path.exists():
+        q = pd.read_csv(path, dtype=str)
+        if (q["研究族"] == family).any():
+            return False
+    if budget_status(family, path.parent / "test_registry.csv", budgets)["预算"] is None:
+        set_budget(family, budget, hypothesis=claim, note=f"自动登记（来源：{source}）", path=budgets)
+    row = {"时间": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "来源": source, "研究族": family,
+           "假设": claim, "预算": int(budget), "诊断": detail, "状态": "待检验"}
+    path.parent.mkdir(parents=True, exist_ok=True)
+    new = not path.exists()
+    with path.open("a", newline="", encoding="utf-8") as f:
+        w = csv.DictWriter(f, fieldnames=HYPOTHESIS_FIELDS, lineterminator="\n")
+        if new:
+            w.writeheader()
+        w.writerow(row)
+    return True
+
+
+def pending_hypotheses(path: Path = HYPOTHESES) -> pd.DataFrame:
+    if not path.exists():
+        return pd.DataFrame(columns=HYPOTHESIS_FIELDS)
+    q = pd.read_csv(path, dtype=str)
+    return q[q["状态"] == "待检验"].reset_index(drop=True)
+
+
 def budget_status(family: str, path: Path = REGISTRY, budgets: Path | None = None) -> dict:
     """{"预算": int|None, "已用": 不同变体数, "剩余": int|None, "_变体": set}。"""
     budgets = path.parent / "budgets.csv" if budgets is None else budgets
@@ -229,6 +265,17 @@ def seal_reviews(path: Path = REGISTRY) -> pd.DataFrame:
     return s.reset_index(drop=True)
 
 
+def cleared_for_promotion(path: Path = REGISTRY) -> pd.DataFrame:
+    """走完整条科学验证线的因子：晋级资格 + 封存段复核（三段同号、封存段 n ≥ SEAL_MIN_N、
+    方向一致的 NW-t ≥ SEAL_MIN_T）。这是 SEE 自动试用 / 权重变化唯一认可的新因子来源。"""
+    s = seal_reviews(path)
+    if s.empty:
+        return s
+    t = s["nw_t"].astype(float) * np.sign(s["验证期均值"].astype(float))
+    ok = s["三段同号"].astype(bool) & (s["n"].astype(int) >= SEAL_MIN_N) & (t >= SEAL_MIN_T)
+    return s[ok].reset_index(drop=True)
+
+
 def seal_report(path: Path = REGISTRY) -> str:
     """封存段复核的 Markdown 摘要（写进 shared/研究/封存段复核.md）。"""
     s = seal_reviews(path)
@@ -247,6 +294,10 @@ def seal_report(path: Path = REGISTRY) -> str:
                          f"{x['验证期均值']:.4f} | {'✅' if x['三段同号'] else '❌'} |")
         if (s["n"] < MIN_N).any():
             lines += ["", f"⚠️ 封存段样本 n < {MIN_N} 的只作方向参考，不足以单独下结论。"]
+        clr = cleared_for_promotion(path)
+        lines += ["", f"走完验证线（三段同号、封存段 n ≥ {SEAL_MIN_N}、同向 NW-t ≥ {SEAL_MIN_T}）：" +
+                  ("无" if clr.empty else "、".join(clr["因子"].astype(str) + "（" + clr["研究族"].astype(str) + "）")),
+                  "这些因子才可能进入 SEE 自动试用；正式权重仍按 data/simons/auto_upgrade.json 的门槛和用户规则。"]
     lines += ["", f"等待复核：{len(pend)} 条" + ("" if pend.empty else "（" + "、".join(pend["因子"].astype(str)) + "）")]
     return "\n".join(lines) + "\n"
 

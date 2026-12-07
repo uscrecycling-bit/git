@@ -75,10 +75,21 @@ def _metrics(record: dict[str, Any], label: str) -> dict[str, Any]:
 ALPACA_FIRST_SESSION = "2016-01-04"
 
 
+def cleared_factors(registry: Path | None = None) -> set[str]:
+    """AQMRE 验证线走完的因子名（research_protocol.cleared_for_promotion）。"""
+    from quant_lab import research_protocol as rp
+    frame = rp.cleared_for_promotion(registry or rp.REGISTRY)
+    return set() if frame.empty else set(frame["因子"].astype(str))
+
+
 def evaluate_competition(
     policy: dict[str, Any], research: dict[str, Any], competition: dict[str, Any] | None,
+    *, cleared: set[str] | None = None,
 ) -> dict[str, Any]:
-    """Return a reviewable status; no status here authorizes an automatic merge."""
+    """Return a reviewable status; no status here authorizes an automatic merge.
+
+    AQMRE 闸门（2026-12-07）：挑战者里有正权重、又不在“历史已验证因子”里的新因子，必须已经走完
+    AQMRE 验证线（测试登记表晋级资格 + 封存段复核），否则 blocked_registry_gate。"""
     if policy.get("enabled") is not True:
         return {"status": "disabled", "eligible": False, "reasons": ["auto_upgrade.json enabled is not true"]}
 
@@ -162,6 +173,14 @@ def evaluate_competition(
     if set(challenger_weights) - set(approved_factors):
         return {"status": "blocked_unvalidated_factor", "eligible": False,
                 "reasons": ["Challenger uses a factor not listed in the approved validation registry."]}
+    grandfathered = set(policy.get("历史已验证因子", ["价值因子"]))
+    new_factors = {name for name, w in challenger_weights.items() if w > 0} - grandfathered
+    if new_factors:
+        passed = cleared_factors() if cleared is None else set(cleared)
+        missing = sorted(new_factors - passed)
+        if missing:
+            return {"status": "blocked_registry_gate", "eligible": False,
+                    "reasons": ["New factor(s) have not cleared the AQMRE registry + sealed-segment review: " + ", ".join(missing)]}
     if (set(trained_weights) != set(challenger_weights)
             or any(abs(float(weight) - challenger_weights[name]) > 1e-8
                    for name, weight in trained_weights.items())):

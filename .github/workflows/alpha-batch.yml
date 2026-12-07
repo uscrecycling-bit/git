@@ -37,11 +37,14 @@ jobs:
           ARGS="--cache data_cache/prices_spliced.pkl --manifest data/prices_manifest.json --finra data_cache/finra_short.parquet --fundamentals data_cache/fundamentals_pit.parquet"
           if [ -n "$ONLY" ]; then ARGS="$ARGS --only $ONLY"; fi
           python -u scripts/alpha_batch.py $ARGS
+      - name: AQMRE 状态页
+        if: always()
+        run: python scripts/aqmre_status.py
       - name: 提交登记表和报告
         if: always()
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898341+github-actions[bot]@users.noreply.github.com"
-          git add data/research/test_registry.csv data/research/budgets.csv shared/研究/Alpha批量检验.md
+          git add data/research/ shared/研究/Alpha批量检验.md shared/研究/AQMRE状态.md
           git commit -m "AQMRE 因子批量检验 $(date -u +%Y-%m-%d)" || exit 0
           for i in 1 2 3 4 5; do git pull --rebase && git push && break; git rebase --abort 2>/dev/null; sleep $((i*5)); done

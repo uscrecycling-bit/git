@@ -13,6 +13,7 @@ sys.path.insert(0, str(ROOT))
 from simons_evolution.forecast_review import load_forecasts, render_markdown, review  # noqa: E402
 from simons_evolution.error_learning import analyze_errors, render_error_markdown  # noqa: E402
 from simons_evolution.task_queue import queue_alert, queue_error_tasks  # noqa: E402
+from simons_evolution.hypothesis_bridge import register_error_hypotheses  # noqa: E402
 
 
 def main() -> int:
@@ -34,6 +35,9 @@ def main() -> int:
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     (out / f"{stamp}.json").write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     (out / f"{stamp}.md").write_text(render_markdown(result) + chr(10) + render_error_markdown(error_analysis), encoding="utf-8")
+    added = register_error_hypotheses(error_analysis)
+    if added:
+        print(json.dumps({"new_hypotheses": added}, ensure_ascii=False))
     print(json.dumps({"status": result["status"], "matured_n": result["matured_n"], "alert": result["alert"], "error_hypotheses": len(error_analysis.get("hypotheses", [])), "missing_dimensions": error_analysis.get("dimensions_missing", [])}, ensure_ascii=False))
     if args.enqueue:
         queued = {"drift_alert": None, "error_tasks": []}

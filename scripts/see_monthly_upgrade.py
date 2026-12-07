@@ -4,14 +4,17 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import sys
 from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
 from simons_evolution.auto_upgrade import UpgradeEvaluationError, build_report, load_json
 from simons_evolution.upgrade_lifecycle import advance, initial_state, load_month_result, save_state
 
-ROOT = Path(__file__).resolve().parents[1]
 
 
 def is_first_saturday(now: datetime | None = None) -> bool:

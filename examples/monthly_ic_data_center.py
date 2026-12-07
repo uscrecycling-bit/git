@@ -261,7 +261,9 @@ def main():
     if cfg.seal_review:
         seal_review(result, entries, exits)
     for model in result["股票池"].values():
-        model.pop("_ic", None)
+        ic = model.pop("_ic", None)
+        if ic is not None:   # 每个因子的逐月 IC（只含已成熟月份），给 AQMRE 衰减监测用
+            model["每月IC"] = {f: {str(d.date()): float(v) for d, v in ic[f].dropna().items()} for f in ic}
     cfg.output.parent.mkdir(parents=True, exist_ok=True)
     temp = cfg.output.with_suffix(".tmp")
     temp.write_text(json.dumps(result, ensure_ascii=False, allow_nan=False, indent=2)+"\n", encoding="utf-8")
