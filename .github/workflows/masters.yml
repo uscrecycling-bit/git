@@ -1,11 +1,9 @@
 # 选股大师（格林布拉特 / 皮奥特洛斯基 / 林奇）：统一回测 + 本月候选。
 # 数据都从 Release data-prices 下载（Alpaca 行情 + SEC 点时基本面），不需要密钥；成分股历史从公开 CSV 取。
-# 基本面每周六由 fundamentals-macro 重跑，所以本工作流排在周六下午；也可手动运行。
+# 2026-12-06 用户定：选股只用六位大师，这三位不要 → 停掉定时，只留手动运行（不再自动写 data/signals/选股大师.csv）。
 name: 选股大师
 on:
   workflow_dispatch:
-  schedule:
-    - cron: "43 19 * * 6"
 permissions:
   contents: write
 concurrency:
