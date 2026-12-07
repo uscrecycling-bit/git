@@ -11,7 +11,7 @@ on:
 permissions:
   contents: write
 concurrency:
-  group: options-free
+  group: cboe-pc-writer
   cancel-in-progress: false
 jobs:
   run:
