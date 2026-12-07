@@ -456,4 +456,3 @@ def institution_wyckoff_row(history: pd.DataFrame) -> dict:
             _ = bc, utad, sow, lpsy
     return {"机构支撑阻力": inst, "威科夫信号": signal,
             "威科夫派发": zone == "派发区", "量价比": ratio}
-
