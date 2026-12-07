@@ -83,7 +83,7 @@ def audit(finra: pd.DataFrame, volume: pd.DataFrame, members_path: str | Path | 
     tickers = set(unique["ticker"].astype(str)) & set(panel.columns)
     dates = panel.index
     expected_panel = panel.loc[(panel.index >= unique.date.min()) & (panel.index <= unique.date.max()), sorted(tickers)]
-    expected = expected_panel.stack(dropna=True).rename("volume").reset_index()
+    expected = expected_panel.stack().rename("volume").reset_index()
     expected.columns = ["date", "ticker", "volume"]
     expected["volume"] = pd.to_numeric(expected["volume"], errors="coerce")
     expected = expected[np.isfinite(expected["volume"]) & (expected["volume"] > 0)]
@@ -224,4 +224,5 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
+
 
