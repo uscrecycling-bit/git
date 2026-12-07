@@ -51,6 +51,11 @@ jobs:
           export FLOW_NEW_DAYS=60   # 自动扩充的只补最近 60 天，先求覆盖面
           # 不停补：工作日放慢到约 100 次/分钟，给盘中监测留出 Alpaca 限额；周末全速
           if [ "$(date -u +%u)" -ge 6 ]; then export APCA_MIN_INTERVAL=0.32; else export APCA_MIN_INTERVAL=0.6; fi
+          # 自动升级：识别到 Algo Trader Plus（1 万次/分钟）就全速，不再给盘中让路；每轮多补 300 只、补满一年
+          if [ "$(python scripts/alpaca_plan.py)" = plus ]; then
+            echo "Alpaca 付费档：全速"
+            export APCA_MIN_INTERVAL=0.01 FLOW_AUTO_ADD=300 FLOW_NEW_DAYS=365
+          fi
           [ -z "$FLOW_START" ] && unset FLOW_START
           read -r -a tickers <<< "$FLOW_TICKERS"
           python scripts/flow_backfill.py "${tickers[@]}"

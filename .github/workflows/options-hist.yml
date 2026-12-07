@@ -47,6 +47,11 @@ jobs:
           START_DATE: ${{ inputs.start }}
           END_DATE: ${{ inputs.end }}
         run: |
+          # 自动升级：识别到 Algo Trader Plus（1 万次/分钟）就全速——每轮多补 500 只、新股票补到 2024-02 起全部历史
+          if [ "$(python scripts/alpaca_plan.py)" = plus ]; then
+            echo "Alpaca 付费档：全速"
+            export APCA_MIN_INTERVAL=0.01 APCA_WORKERS=8 OPTIONS_AUTO_ADD=500 OPTIONS_NEW_DAYS=1100
+          fi
           read -ra symbols <<< "$TICKERS"
           bounds=()
           if [ -n "$START_DATE" ]; then bounds+=(--start "$START_DATE"); fi

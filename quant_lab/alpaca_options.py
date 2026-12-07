@@ -12,6 +12,7 @@ from __future__ import annotations
 import math
 import re
 import time
+import os
 from concurrent.futures import ThreadPoolExecutor
 from threading import Lock, local
 
@@ -127,7 +128,7 @@ def option_bars(symbols: list[str], start, end) -> pd.DataFrame:
     if len(batches) == 1:
         data = _option_batch(batches[0], lower, upper)
     else:
-        with ThreadPoolExecutor(max_workers=2) as pool:
+        with ThreadPoolExecutor(max_workers=int(os.getenv("APCA_WORKERS", "2"))) as pool:  # 付费档自动加线程（scripts/alpaca_plan.py）
             data = [row for batch in pool.map(lambda x: _option_batch(x, lower, upper), batches) for row in batch]
     return pd.DataFrame(data, columns=BAR_COLUMNS).drop_duplicates(["symbol", "date"])
 
