@@ -91,12 +91,11 @@ def summarize(ch: pd.DataFrame, day: pd.Timestamp) -> dict:
     if ch.empty:
         return {}
     near = ch[(ch["expiry"] >= day) & (ch["expiry"] <= day + pd.Timedelta(days=60))]
-    near = near if len(near) else ch
-    by = near.groupby("strike")[["call_oi", "put_oi"]].sum()
+    by = near.groupby("strike")[["call_oi", "put_oi"]].sum() if len(near) else pd.DataFrame()
     c, p = ch["call_oi"].sum(), ch["put_oi"].sum()
     return {"call_oi": c, "put_oi": p, "oi_pc": p / c if c else None,
-            "call_wall": float(by["call_oi"].idxmax()) if by["call_oi"].max() > 0 else None,
-            "put_wall": float(by["put_oi"].idxmax()) if by["put_oi"].max() > 0 else None,
+            "call_wall": float(by["call_oi"].idxmax()) if len(by) and by["call_oi"].max() > 0 else None,
+            "put_wall": float(by["put_oi"].idxmax()) if len(by) and by["put_oi"].max() > 0 else None,
             "near_call_oi": near["call_oi"].sum(), "near_put_oi": near["put_oi"].sum(), "n_series": len(ch)}
 
 
