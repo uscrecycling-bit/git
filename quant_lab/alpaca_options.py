@@ -83,8 +83,10 @@ def contracts(underlying: str, exp_gte, exp_lte) -> pd.DataFrame:
     """Query both active and inactive contracts and follow all pagination tokens."""
     rows = [row for status in ("active", "inactive")
             for page in _contract_pages(underlying, exp_gte, exp_lte, status) for row in page]
-    if not rows:
-        return pd.DataFrame(columns=CHAIN_COLUMNS)
+    if not rows:  # 带类型的空表：新上市股票（GEV 等）早期月份没有合约，空表和有数据的月份拼接后到期日不能变成 object
+        return pd.DataFrame({"symbol": pd.Series(dtype=object), "type": pd.Series(dtype=object),
+                             "strike": pd.Series(dtype=float), "expiration": pd.Series(dtype="datetime64[ns]"),
+                             "oi": pd.Series(dtype=float), "oi_date": pd.Series(dtype=object)})[CHAIN_COLUMNS]
     d = pd.DataFrame(rows).rename(columns={"strike_price": "strike", "expiration_date": "expiration"})
     d["strike"] = pd.to_numeric(d["strike"], errors="coerce")
     d["expiration"] = pd.to_datetime(d["expiration"], errors="coerce")
@@ -169,6 +171,9 @@ def daily_features(chain: pd.DataFrame, bars: pd.DataFrame, spot: pd.Series, dte
     if bars.empty:
         return pd.DataFrame()
     b = bars.merge(chain, on="symbol", how="inner")
+    b["expiration"] = pd.to_datetime(b["expiration"], errors="coerce")  # 防止 object 类型的到期日（GEV TypeError）
+    b["date"] = pd.to_datetime(b["date"], errors="coerce")
+    b["strike"] = pd.to_numeric(b["strike"], errors="coerce")
     b["S"] = b["date"].map(spot)
     b = b.dropna(subset=["S"])
     b["dte"] = (b["expiration"] - b["date"]).dt.days

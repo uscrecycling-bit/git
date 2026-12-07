@@ -119,3 +119,17 @@ def test_merge_keeps_existing_days_missing_from_refresh():
     old = pd.DataFrame({"x": [1, 2, 3]}, index=pd.to_datetime(["2024-02-01", "2024-02-02", "2024-02-05"]))
     new = pd.DataFrame({"x": [4]}, index=old.index[1:2])
     assert merge_history(old, new)["x"].tolist() == [1, 4, 3]
+
+
+def test_daily_features_handles_empty_catalog_concat():
+    """GEV 等新上市股票：早期月份合约目录为空，拼接后到期日曾变成 object，导致 TypeError。"""
+    import pandas as pd
+    from quant_lab import alpaca_options as ao
+    empty = pd.DataFrame(columns=ao.CHAIN_COLUMNS)
+    real = pd.DataFrame({"symbol": ["GEV240419C00150000"], "type": ["call"], "strike": [150.0],
+                         "expiration": pd.to_datetime(["2024-04-19"]), "oi": [1.0], "oi_date": ["2024-04-01"]})
+    chain = pd.concat([empty, real], ignore_index=True)
+    bars = pd.DataFrame({"symbol": ["GEV240419C00150000"], "date": pd.to_datetime(["2024-04-03"]),
+                         "close": [5.0], "volume": [10], "vwap": [5.0]})
+    out = ao.daily_features(chain, bars, pd.Series([150.0], index=pd.to_datetime(["2024-04-03"])))
+    assert len(out) == 1 and out["看涨成交"].iloc[0] == 10
