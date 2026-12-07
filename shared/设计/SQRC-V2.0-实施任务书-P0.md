@@ -14,7 +14,7 @@
 - 同时列出**重复实现**（同一件事两处写，例如 P/C 写入、IC 计算、分位函数），给出合并建议。
 - 验收：表格覆盖 `quant_lab/`、`scripts/`、`examples/`、`.github/workflows/` 全部文件；每个“缺”都对应后续任务编号。不改代码。
 
-## 任务 41　统一回测验证标准：封存数据 + 测试登记表
+## 任务 41　统一回测验证标准：封存数据 + 测试登记表（✅ Claude 2026-12-07 已做第一版：`quant_lab/research_protocol.py`、`quant_lab/mre/multitest.py`、`monthly_ic_data_center.py --research`；`run_study` 通用入口和 62_pc_vix 接入留给 Codex）
 
 - `quant_lab/research_protocol.py`：
   1. **封存段**：2025-07-01 起的数据为最终验证段（常量，可配置但改动需用户批准）。发现期 / 验证期研究**不得触碰**封存段；只有“晋级评审”时运行一次，结果写入登记表，不得反复调参后重跑。
@@ -29,7 +29,7 @@
 - `quant_lab/mre/`，只放被多处用到的纯函数，每个函数写公式（docstring 里 LaTeX 或文字），带单测：
   - 横截面：Spearman / Pearson IC、IC 衰减、ICIR、分组收益（单调性检验）、换手率
   - 时间序列：Newey–West（自动滞后 + 手动）、块自助法置信区间、滚动分位（只用过去）
-  - 多重检验：Holm、Bonferroni、BH-FDR、Deflated Sharpe Ratio
+  - 多重检验：Holm、Bonferroni、BH-FDR（✅ 已在 `quant_lab/mre/multitest.py`）、Deflated Sharpe Ratio
   - 概率：Brier、对数损失、可靠性曲线、等渗回归校准
   - 市场状态：SPY 与 200 日线 + 趋势 + 波动三态（复用 `quant_lab/regime.py`，不重写）
 - 把任务 40 找到的重复实现改为调用 MRE（每处一个小提交，结果不变）。

@@ -180,8 +180,16 @@ def main():
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--finra", type=Path, help="finra_short.parquet：加暗池候选因子（2010 起）")
     parser.add_argument("--fundamentals", type=Path, help="fundamentals_pit.parquet：加 SEC 基本面候选因子（按申报日）")
+    parser.add_argument("--research", action="store_true",
+                        help="研究模式（V2.0 任务 41）：价格截到封存段之前，每个因子结果写入测试登记表；默认生产模式不变")
     cfg = parser.parse_args()
     p, spy, provenance = load_data(cfg.cache, cfg.manifest)
+    if cfg.research:
+        from quant_lab import research_protocol as rp
+        keep = spy.index < rp.SEAL_START
+        spy = spy[keep]
+        p = {k: v.loc[spy.index] for k, v in p.items()}
+        print(f"研究模式：价格截到 {spy.index[-1].date()}（封存段 {rp.SEAL_START.date()} 起不用）", flush=True)
     members = legacy.load_members()
     if members is None or members.empty:
         raise SystemExit("PIT constituent history is required")
@@ -206,6 +214,18 @@ def main():
               "价格末日": str(spy.index[-1].date()), "股票数": int(p["Close"].shape[1]),
               "PIT名单最后日期": str(members.index[-1].date()), "覆盖": cover,
               "股票池": {label: evaluate_pool(book, features, exits, entries) for label, book in cohorts.items()}}
+    if cfg.research:
+        rp.check_window(spy.index[-1])
+        for label, model in result["股票池"].items():
+            for phase, name in (("发现", "发现期"), ("验证", "验证期")):
+                for fac, s in model["结果"][phase]["单项"].items():
+                    if s["months"] and s["nw_t"] is not None:
+                        rp.register(family=f"每月IC单项·{label}", study="monthly_ic_data_center", factor=fac,
+                                    phase=name, start=spy.index[0] if name == "发现期" else SPLIT,
+                                    end=SPLIT if name == "发现期" else spy.index[-1], n=s["months"],
+                                    mean=s["mean"], nw_t=s["nw_t"], universe=label, horizon="1个月")
+        ok = rp.promotable()
+        print("进入晋级评审资格：", [] if ok.empty else ok[["研究族", "因子"]].values.tolist(), flush=True)
     cfg.output.parent.mkdir(parents=True, exist_ok=True)
     temp = cfg.output.with_suffix(".tmp")
     temp.write_text(json.dumps(result, ensure_ascii=False, allow_nan=False, indent=2)+"\n", encoding="utf-8")
