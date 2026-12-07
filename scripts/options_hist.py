@@ -55,6 +55,10 @@ def main(tks, start=None, end=None):
             reason = str(e).replace("|", "／").replace("\n", " ") if isinstance(e, RuntimeError) else type(e).__name__
             log.append(f"| {tk} | 失败 · {reason} |")
             print(log[-1], flush=True)
+            if not isinstance(e, RuntimeError):  # 只在运行日志里打印出错位置（不含密钥），方便排查 GEV / NBIS 等的 TypeError
+                import traceback
+
+                print("".join(traceback.format_exception(type(e), e, e.__traceback__)[-6:]), flush=True)
             if tk in AUTO_ADDED:
                 from quant_lab.auto_expand import record_failure
 
