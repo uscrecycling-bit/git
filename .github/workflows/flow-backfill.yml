@@ -49,8 +49,8 @@ jobs:
           export FLOW_BUDGET_MIN=320
           export FLOW_AUTO_ADD=60   # 每轮按成交额自动多补 60 只（用户 2026-12-06：“我需要每日的数据”）
           export FLOW_NEW_DAYS=60   # 自动扩充的只补最近 60 天，先求覆盖面
-          # 不停补：工作日放慢到约 100 次/分钟，给盘中监测留出 Alpaca 限额；周末全速
-          if [ "$(date -u +%u)" -ge 6 ]; then export APCA_MIN_INTERVAL=0.32; else export APCA_MIN_INTERVAL=0.6; fi
+          # 免费档 200 次/分钟由主力资金和期权两条流水线平分（各约 100 次/分钟）；两条都日夜在跑，周末也不再单独全速（2026-12-07）
+          export APCA_MIN_INTERVAL=0.6
           # 自动升级：识别到 Algo Trader Plus（1 万次/分钟）就全速，不再给盘中让路；每轮多补 300 只、补满一年
           if [ "$(python scripts/alpaca_plan.py)" = plus ]; then
             echo "Alpaca 付费档：全速"

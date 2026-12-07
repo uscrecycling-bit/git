@@ -47,6 +47,8 @@ jobs:
           START_DATE: ${{ inputs.start }}
           END_DATE: ${{ inputs.end }}
         run: |
+          # 免费档 200 次/分钟由期权和主力资金两条流水线平分（各约 100 次/分钟），避免一起超限被 429 退避（2026-12-07）
+          export APCA_MIN_INTERVAL=0.6
           # 自动升级：识别到 Algo Trader Plus（1 万次/分钟）就全速——每轮多补 500 只、新股票补到 2024-02 起全部历史
           if [ "$(python scripts/alpaca_plan.py)" = plus ]; then
             echo "Alpaca 付费档：全速"
