@@ -1,0 +1,224 @@
+{
+  "schema_version": 1,
+  "data_semantics": {
+    "source": "FINRA Reg SHO daily off-exchange short-volume files",
+    "short": "off-exchange reported short volume; includes ATS and broker-dealer/internalization activity",
+    "total": "off-exchange reported total volume; not consolidated all-market volume",
+    "availability": "daily files are published by FINRA in the evening; treat date t data as available after the close of t, never intraday on t",
+    "availability_column_present": false,
+    "share_comparison_note": "total <= Alpaca-spliced full-market panel Volume is a reconciliation diagnostic, not a guarantee of identical reporting scope"
+  },
+  "summary": {
+    "raw_rows": 10615509,
+    "valid_rows": 10615509,
+    "unique_date_ticker_rows": 10615509,
+    "tickers": 4282,
+    "first_date": "2010-01-04",
+    "last_date": "2026-12-04",
+    "invalid_dates": 0,
+    "invalid_tickers": 0,
+    "duplicate_rows_in_duplicate_keys": 0,
+    "duplicate_keys": 0,
+    "negative_volume_rows": 0,
+    "short_greater_than_total_rows": 0
+  },
+  "annual_coverage": [
+    {
+      "year": 2010,
+      "rows": 444550,
+      "tickers": 2043,
+      "observed_dates": 252,
+      "panel_ticker_sessions": 138612,
+      "missing_panel_ticker_sessions": 1480,
+      "missing_rate_vs_panel_sessions": 0.010677286237843765
+    },
+    {
+      "year": 2011,
+      "rows": 453603,
+      "tickers": 2070,
+      "observed_dates": 252,
+      "panel_ticker_sessions": 143849,
+      "missing_panel_ticker_sessions": 2538,
+      "missing_rate_vs_panel_sessions": 0.017643501171367197
+    },
+    {
+      "year": 2012,
+      "rows": 461576,
+      "tickers": 2126,
+      "observed_dates": 250,
+      "panel_ticker_sessions": 145793,
+      "missing_panel_ticker_sessions": 2780,
+      "missing_rate_vs_panel_sessions": 0.01906813084304459
+    },
+    {
+      "year": 2013,
+      "rows": 489836,
+      "tickers": 2208,
+      "observed_dates": 252,
+      "panel_ticker_sessions": 150950,
+      "missing_panel_ticker_sessions": 2981,
+      "missing_rate_vs_panel_sessions": 0.019748261013580657
+    },
+    {
+      "year": 2014,
+      "rows": 521707,
+      "tickers": 2268,
+      "observed_dates": 252,
+      "panel_ticker_sessions": 156171,
+      "missing_panel_ticker_sessions": 2733,
+      "missing_rate_vs_panel_sessions": 0.017500048024281078
+    },
+    {
+      "year": 2015,
+      "rows": 548205,
+      "tickers": 2385,
+      "observed_dates": 252,
+      "panel_ticker_sessions": 161526,
+      "missing_panel_ticker_sessions": 2486,
+      "missing_rate_vs_panel_sessions": 0.01539071109295098
+    },
+    {
+      "year": 2016,
+      "rows": 575101,
+      "tickers": 2470,
+      "observed_dates": 252,
+      "panel_ticker_sessions": 569956,
+      "missing_panel_ticker_sessions": 20315,
+      "missing_rate_vs_panel_sessions": 0.03564310227456154
+    },
+    {
+      "year": 2017,
+      "rows": 606027,
+      "tickers": 2583,
+      "observed_dates": 251,
+      "panel_ticker_sessions": 601626,
+      "missing_panel_ticker_sessions": 17693,
+      "missing_rate_vs_panel_sessions": 0.029408635929963133
+    },
+    {
+      "year": 2018,
+      "rows": 635239,
+      "tickers": 2721,
+      "observed_dates": 251,
+      "panel_ticker_sessions": 637854,
+      "missing_panel_ticker_sessions": 18383,
+      "missing_rate_vs_panel_sessions": 0.02882007481335854
+    },
+    {
+      "year": 2019,
+      "rows": 645744,
+      "tickers": 2761,
+      "observed_dates": 252,
+      "panel_ticker_sessions": 653368,
+      "missing_panel_ticker_sessions": 18542,
+      "missing_rate_vs_panel_sessions": 0.028379106414761667
+    },
+    {
+      "year": 2020,
+      "rows": 664359,
+      "tickers": 2806,
+      "observed_dates": 253,
+      "panel_ticker_sessions": 668343,
+      "missing_panel_ticker_sessions": 14252,
+      "missing_rate_vs_panel_sessions": 0.021324379846875033
+    },
+    {
+      "year": 2021,
+      "rows": 698774,
+      "tickers": 3008,
+      "observed_dates": 252,
+      "panel_ticker_sessions": 703634,
+      "missing_panel_ticker_sessions": 14304,
+      "missing_rate_vs_panel_sessions": 0.020328750458334873
+    },
+    {
+      "year": 2022,
+      "rows": 713313,
+      "tickers": 2998,
+      "observed_dates": 251,
+      "panel_ticker_sessions": 718371,
+      "missing_panel_ticker_sessions": 15511,
+      "missing_rate_vs_panel_sessions": 0.021591907245698948
+    },
+    {
+      "year": 2023,
+      "rows": 725654,
+      "tickers": 3005,
+      "observed_dates": 250,
+      "panel_ticker_sessions": 728934,
+      "missing_panel_ticker_sessions": 13452,
+      "missing_rate_vs_panel_sessions": 0.018454345660924035
+    },
+    {
+      "year": 2024,
+      "rows": 764539,
+      "tickers": 3170,
+      "observed_dates": 252,
+      "panel_ticker_sessions": 768295,
+      "missing_panel_ticker_sessions": 12684,
+      "missing_rate_vs_panel_sessions": 0.016509283543430585
+    },
+    {
+      "year": 2025,
+      "rows": 823740,
+      "tickers": 3593,
+      "observed_dates": 250,
+      "panel_ticker_sessions": 832618,
+      "missing_panel_ticker_sessions": 15028,
+      "missing_rate_vs_panel_sessions": 0.018049093341724536
+    },
+    {
+      "year": 2026,
+      "rows": 843542,
+      "tickers": 3811,
+      "observed_dates": 233,
+      "panel_ticker_sessions": 845727,
+      "missing_panel_ticker_sessions": 13687,
+      "missing_rate_vs_panel_sessions": 0.016183709400314758
+    }
+  ],
+  "historical_constituent_coverage": {
+    "available": true,
+    "snapshots": 1123,
+    "ever_constituents": 848,
+    "ever_constituents_with_finra": 647,
+    "former_constituents_proxy": 345,
+    "former_constituents_with_finra": 146,
+    "coverage_rate_former_proxy": 0.42318840579710143,
+    "note": "former constituents are inferred from historical S&P membership snapshots, not an authoritative delisting list"
+  },
+  "panel_reconciliation": {
+    "matched_finra_ticker_sessions": 8436778,
+    "panel_positive_volume_ticker_sessions_in_finra_observation_bounds": 8625627,
+    "missing_finra_rows_vs_panel_sessions": 188849,
+    "missing_rate_vs_panel_sessions": 0.02189394463729999,
+    "total_le_full_market_volume_count": 8134118,
+    "total_le_full_market_volume_rate": 0.964126115443597,
+    "median_offexchange_total_to_panel_volume": 0.2867822712118666,
+    "p99_offexchange_total_to_panel_volume": 10.780172450146365
+  },
+  "2018_facility_seam_diagnostic": {
+    "pre_window": "last 60 observed FINRA dates before 2018-01-01 within 2017-Q4",
+    "post_window": "first 60 observed FINRA dates from 2018-Q1",
+    "pre_dates": 60,
+    "post_dates": 60,
+    "pre_median_daily_total": 1150850304.0,
+    "post_median_daily_total": 1261750784.0,
+    "median_total_ratio_post_to_pre": 1.09636390209198,
+    "pre_median_short_share": 0.42041122913360596,
+    "post_median_short_share": 0.42811018228530884,
+    "interpretation": "descriptive seam check only; universe and facility reporting changed, so a level shift is not by itself evidence of a data defect"
+  },
+  "method_note": "Missing-session denominator uses positive-volume Alpaca-spliced ticker sessions between each ticker's first and last FINRA observation; absent FINRA row is not imputed as zero.",
+  "snapshots": {
+    "finra_short.parquet": {
+      "sha256": "430e1cb9b5b00d1af89d7f7c4af8d5cf1fce204a0b17a817a67f296395b8e958"
+    },
+    "prices_spliced.pkl": {
+      "sha256": "fb5de57fdf9ec376ccb2974b72364b5e7ac5a075acf2170bdadf3479f6b82543"
+    },
+    "members.pkl": {
+      "sha256": "5ba9d79c958f2f490deaa791cd5f50685ee6abe318013eddcb73d0b46798e843"
+    }
+  }
+}
