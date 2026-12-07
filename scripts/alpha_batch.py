@@ -79,7 +79,10 @@ def report(results: list[dict], universe: str = UNIVERSE) -> str:
     lines = [f"# Alpha 批量检验 · {universe}（AQMRE 任务 43，自动生成）", "",
              f"口径：{universe}；收盘信号 → 次日开盘、持有 {'/'.join(map(str, HORIZONS))} 日开盘退出、单边 0.10%；"
              f"发现期 / 验证期分界 {SPLIT.date()}；研究数据截到 {rp.SEAL_START.date()} 之前；IC = 每日 Spearman（对超额收益）；"
-             "NW 滞后 ≥ 持有期。全部为“观察”，0 票。", "",
+             "NW 滞后 ≥ 持有期。全部为“观察”，0 票。", ""] + ([
+             "⚠️ **幸存者偏差**：价格面板只含现存股票和曾经的标普成分（含已退市），已退市的非标普小盘股不在里面。"
+             "这个股票池的结果只作线索，走完验证线也不能直接晋级，须在时点标普 500（含退市）上复现。", ""]
+             if universe != UNIVERSE else []) + [
              "| 研究族 | 因子 | 持有期 | 发现 IC | 发现 t | 验证 IC | 验证 t | 验证 n | 验证多空 |", "|---|---|---|---|---|---|---|---|---|"]
     for r in sorted(results, key=lambda r: -abs(r["验证期"]["NW_t"]) if np.isfinite(r["验证期"]["NW_t"]) else 0):
         d, v = r["发现期"], r["验证期"]
@@ -102,6 +105,8 @@ def main():
     ap.add_argument("--finra", type=Path)
     ap.add_argument("--fundamentals", type=Path)
     ap.add_argument("--only", help="只跑某个研究族（调试用）")
+    ap.add_argument("--seal-review", action="store_true",
+                    help="只对本股票池里取得晋级资格、还没复核过的变体做封存段复核（每个只做一次）")
     ap.add_argument("--pool", choices=["pit", "liquid"], default="pit",
                     help="pit = 时点标普 500（含退市）；liquid = 约 3000 流动池（研究族名加后缀，单独预算）")
     cfg = ap.parse_args()
@@ -126,6 +131,24 @@ def main():
     finra = pd.read_parquet(cfg.finra) if cfg.finra and cfg.finra.exists() else None
     fund = pd.read_parquet(cfg.fundamentals) if cfg.fundamentals and cfg.fundamentals.exists() else None
     fams = families(p, spy, finra, fund)
+    if cfg.seal_review:
+        pend = rp.pending_seal_reviews()
+        pend = pend[(pend["研究"] == "alpha_batch")] if not pend.empty else pend
+        done = []
+        for _, row in pend.iterrows():
+            base = str(row["研究族"])[: len(str(row["研究族"])) - len(suffix)] if suffix else str(row["研究族"])
+            if (suffix and not str(row["研究族"]).endswith(suffix)) or base not in fams or row["因子"] not in fams[base]:
+                continue
+            h = int(str(row["持有期"]).rstrip("日"))
+            v = rp.seal_study(fams[base][row["因子"]].reindex(index=idx, columns=cols), p["Open"], p["Close"],
+                              horizon=h, family=row["研究族"], study="alpha_batch", factor=row["因子"],
+                              params=row["参数"], universe=universe, universe_name=uname,
+                              horizon_label=row["持有期"], data_sha=info.get("sha256_unzipped", ""))
+            done.append(f"{row['因子']} {row['持有期']}：封存段 IC {v['IC均值']:.4f} t={v['NW_t']:.2f} n={v['n']}")
+        out = ROOT / "shared" / "研究" / "封存段复核.md"
+        out.write_text(rp.seal_report(), encoding="utf-8")
+        print("封存段复核：", done or "无", flush=True)
+        return
     results = []
     for base, factors in fams.items():
         if cfg.only and base != cfg.only:

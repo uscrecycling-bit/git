@@ -9,7 +9,7 @@ on:
         required: false
         default: all
         type: choice
-        options: [all, pit, liquid, darkpool_refine]
+        options: [all, pit, liquid, darkpool_refine, seal_review]
       only:
         description: 只跑某个研究族（留空 = 全部）
         required: false
@@ -46,6 +46,11 @@ jobs:
           if [ "$MODE" = all ] || [ "$MODE" = pit ]; then python -u scripts/alpha_batch.py $ARGS --pool pit; fi
           if [ "$MODE" = all ] || [ "$MODE" = darkpool_refine ]; then python -u scripts/darkpool_refine.py --cache data_cache/prices_spliced.pkl --manifest data/prices_manifest.json --finra data_cache/finra_short.parquet; fi
           if [ "$MODE" = all ] || [ "$MODE" = liquid ]; then python -u scripts/alpha_batch.py $ARGS --pool liquid; fi
+          # 封存段复核：新取得资格的变体只复核一次（每月自动，跟在批量检验之后）
+          if [ "$MODE" = all ] || [ "$MODE" = seal_review ]; then
+            python -u scripts/alpha_batch.py $ARGS --pool pit --seal-review
+            python -u scripts/alpha_batch.py $ARGS --pool liquid --seal-review
+          fi
       - name: AQMRE 状态页
         if: always()
         run: python scripts/aqmre_status.py

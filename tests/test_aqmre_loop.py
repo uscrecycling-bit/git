@@ -91,3 +91,14 @@ def test_see_monthly_script_imports_without_pythonpath(tmp_path):
     out = subprocess.run([sys.executable, "scripts/see_monthly_upgrade.py", "--schedule-check"], capture_output=True,
                          text=True, cwd=".", env={"PATH": "/usr/bin:/bin"})
     assert out.returncode == 0 and out.stdout.startswith("run=")
+
+
+def test_biased_pool_not_cleared(tmp_path):
+    reg = tmp_path / "test_registry.csv"
+    base = dict(family="日频·基本面·约3000流动池", study="alpha_batch", horizon="20日", path=reg)
+    rp.register(factor="回购", phase="发现期", start="2010-01-01", end="2020-12-31", n=1000, mean=0.01, nw_t=4.0, **base)
+    rp.register(factor="回购", phase="验证期", start="2021-01-01", end="2025-06-30", n=1000, mean=0.04, nw_t=5.0, **base)
+    rp.register(factor="回购", phase="封存段", start=rp.SEAL_START, end="2026-11-30", n=300, mean=0.03, nw_t=3.0, **base)
+    assert rp.cleared_for_promotion(reg).empty
+    assert len(rp.cleared_for_promotion(reg, include_biased=True)) == 1
+    assert "幸存者偏差" in rp.seal_report(reg)

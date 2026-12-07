@@ -69,3 +69,14 @@ def test_final_review_uses_sealed_segment(tmp_path):
                        final_review=True, path=tmp_path / "r.csv", budgets=tmp_path / "b.csv")
     assert out["阶段"]["验证期"]["结束"] >= rp.SEAL_START
     assert rp.load(tmp_path / "r.csv")["触碰封存段"].astype(bool).iloc[-1]
+
+
+def test_seal_study_once_and_only_sealed_period(tmp_path):
+    sig, o, c = _panel(start="2023-01-02", n_days=800)
+    reg = tmp_path / "r.csv"
+    v = rp.seal_study(sig, o, c, horizon=1, family="封", study="t", factor="s", path=reg, budgets=tmp_path / "b.csv")
+    r = rp.load(reg)
+    assert list(r["阶段"]) == ["封存段"] and pd.Timestamp(r["开始"].iloc[0]) >= rp.SEAL_START - pd.Timedelta(days=3)
+    assert v["IC均值"] > 0
+    with pytest.raises(rp.SealedDataError):
+        rp.seal_study(sig, o, c, horizon=1, family="封", study="t", factor="s", path=reg, budgets=tmp_path / "b.csv")

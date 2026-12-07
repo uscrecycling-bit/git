@@ -271,7 +271,14 @@ def seal_reviews(path: Path = REGISTRY) -> pd.DataFrame:
     return s.reset_index(drop=True)
 
 
-def cleared_for_promotion(path: Path = REGISTRY) -> pd.DataFrame:
+BIASED_POOLS = ("扩展池（描述）", "流动池")   # 价格面板里只有“现存 + 曾是标普成分”的股票：有幸存者偏差
+
+
+def biased(family: str) -> bool:
+    return any(m in str(family) for m in BIASED_POOLS)
+
+
+def cleared_for_promotion(path: Path = REGISTRY, *, include_biased: bool = False) -> pd.DataFrame:
     """走完整条科学验证线的因子：晋级资格 + 封存段复核（三段同号、封存段 n ≥ SEAL_MIN_N、
     方向一致的 NW-t ≥ SEAL_MIN_T）。这是 SEE 自动试用 / 权重变化唯一认可的新因子来源。"""
     s = seal_reviews(path)
@@ -279,6 +286,8 @@ def cleared_for_promotion(path: Path = REGISTRY) -> pd.DataFrame:
         return s
     t = s["nw_t"].astype(float) * np.sign(s["验证期均值"].astype(float))
     ok = s["三段同号"].astype(bool) & (s["n"].astype(int) >= SEAL_MIN_N) & (t >= SEAL_MIN_T)
+    if not include_biased:   # 有幸存者偏差的股票池只能作参考，要在时点标普 500（含退市）上复现才算
+        ok &= ~s["研究族"].map(biased)
     return s[ok].reset_index(drop=True)
 
 
@@ -301,6 +310,11 @@ def seal_report(path: Path = REGISTRY) -> str:
         if (s["n"] < MIN_N).any():
             lines += ["", f"⚠️ 封存段样本 n < {MIN_N} 的只作方向参考，不足以单独下结论。"]
         clr = cleared_for_promotion(path)
+        b = cleared_for_promotion(path, include_biased=True)
+        b = b[b["研究族"].map(biased)]
+        if not b.empty:
+            lines += ["", "⚠️ 以下在“约 3000 流动池 / 扩展池”通过封存段，但这个股票池有幸存者偏差（价格面板里没有已退市的非标普小盘股），"
+                      "只作线索，须在时点标普 500（含退市）上复现：" + "、".join(b["因子"].astype(str) + "（" + b["持有期"].astype(str) + "）")]
         lines += ["", f"走完验证线（三段同号、封存段 n ≥ {SEAL_MIN_N}、同向 NW-t ≥ {SEAL_MIN_T}）：" +
                   ("无" if clr.empty else "、".join(clr["因子"].astype(str) + "（" + clr["研究族"].astype(str) + "）")),
                   "这些因子才可能进入 SEE 自动试用；正式权重仍按 data/simons/auto_upgrade.json 的门槛和用户规则。"]
@@ -372,3 +386,26 @@ def run_study(signal: pd.DataFrame, open_: pd.DataFrame, close: pd.DataFrame, *,
                      failure="" if nw["n"] >= min_n else f"样本不足 n={nw['n']}<{min_n}",
                      note="final_review" if final_review else "")
     return out
+
+
+def seal_study(signal: pd.DataFrame, open_: pd.DataFrame, close: pd.DataFrame, *, horizon: int, family: str,
+               study: str, factor: str, params: str = "", universe: pd.DataFrame | None = None,
+               universe_name: str = "", horizon_label: str | None = None, data_sha: str = "", cost: float = 0.001,
+               path: Path = REGISTRY, budgets: Path | None = None) -> dict:
+    """封存段复核（晋级评审，每个变体只做一次）：同一套口径，只统计入场日 ≥ SEAL_START 的样本，
+    登记为阶段“封存段”。已复核过的（同族同研究同因子同参数同持有期）直接报错，防止反复看封存段。"""
+    label = horizon_label or f"{horizon}日"
+    r = load(path)
+    if not r.empty and ((r["研究族"] == family) & (r["研究"] == study) & (r["因子"] == factor)
+                        & (r["参数"] == str(params)) & (r["持有期"] == label) & (r["阶段"] == "封存段")).any():
+        raise SealedDataError(f"{family} · {factor} · {params} · {label} 已做过封存段复核，不能重复")
+    out = run_study(signal, open_, close, horizon=horizon, family=family, study=study, factor=factor,
+                    split=SEAL_START, universe=universe, universe_name=universe_name, cost=cost,
+                    final_review=True, register_results=False)
+    v = out["阶段"]["验证期"]
+    if v["n"] > 0:
+        register(family=family, study=study, factor=factor, phase="封存段", start=v["开始"], end=v["结束"], n=v["n"],
+                 mean=v["IC均值"], nw_t=v["NW_t"] if np.isfinite(v["NW_t"]) else float("nan"), params=params,
+                 universe=universe_name, horizon=label, data_sha=data_sha, path=path, budgets=budgets,
+                 note="晋级评审（封存段，只复核一次）")
+    return v
