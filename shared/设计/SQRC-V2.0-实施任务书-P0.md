@@ -24,7 +24,7 @@
 - 改造：`examples/monthly_ic_data_center.py`、`examples/62_pc_vix_study.py` 至少两处接入 `run_study` 和登记表作为示范。
 - 验收：单测覆盖“触碰封存段会报错”“登记表追加不覆盖”“多重检验结果正确”；两处示范结果与原结果一致（数字对得上）。
 
-## 任务 42　MRE 数学与统计库（第一版）
+## 任务 42　MRE 数学与统计库（第一版）（✅ Claude 2026-12-07 完成：`quant_lab/mre/`、`tests/test_mre.py`；重复实现剩 `forecast_review._brier` 待任务 40 列入）
 
 - `quant_lab/mre/`，只放被多处用到的纯函数，每个函数写公式（docstring 里 LaTeX 或文字），带单测：
   - 横截面：Spearman / Pearson IC、IC 衰减、ICIR、分组收益（单调性检验）、换手率
