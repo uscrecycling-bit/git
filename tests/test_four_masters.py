@@ -195,4 +195,3 @@ def test_report_includes_zero_event_rules_and_deflated_sharpe_column():
     cells = market_row.strip("|").split("|")
     assert cells[5:7] == [" — ", " — "]
     assert cells[10:13] == [" — ", " — ", " — "]
-
