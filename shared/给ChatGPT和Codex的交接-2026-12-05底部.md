@@ -62,3 +62,9 @@ scripts/                 ⑤ 输出层：resonance_board.py（只负责组装和
 - 存：只存解析出的汇总数到 `data/cme/`（按日一行或长表），**不提交原始 PDF**；工作流每个交易日美东 12:30 跑一次（取终版），失败由 `scripts/data_watchdog.py` 重跑（加进 CHECKS）。
 - 解析用 pdfplumber / pdftotext；单元测试用一页样例文本。可用时间：t 日数据 t+1 上午可用，回测按此对齐。
 - 观察用，0 票；攒满 3 年再进每月检验。
+
+## 审核流程（2026-12-07，用户定）
+- GitHub 上的 `@claude` 自动审核不可用（仓库没有 `CLAUDE_CODE_OAUTH_TOKEN`），**不要再在 PR 里 @claude**。
+- 交 PR 后由用户在聊天里告诉 Claude（“codex有”），Claude 审核并合并到 main。
+- 已合并：#79（任务 37，按分支合并，PR 头被误推所以显示关闭）、#80（34 PR-A）、#81（36）、#82（38）。#77 待按审核意见修改。下一步：任务 39；DPM PR-B。
+- **不要强推已开 PR 的分支到 main 的提交**（#79 就是这样被自动关闭的）。
