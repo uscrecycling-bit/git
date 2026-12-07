@@ -47,33 +47,33 @@
       "file": "options_daily.parquet",
       "first_session": "2024-02-01",
       "last_session": "2026-12-04",
-      "tickers": 62,
-      "rows": 42073,
-      "sha256_unzipped": "7e8c7c967bdb7dc2aea5ed1a55a78f15e83415ea60983be07661298782fbc3bf"
+      "tickers": 179,
+      "rows": 89683,
+      "sha256_unzipped": "c94e8118028c2e9f5a13abb48cc11b15e1789b42131d11890f5a2b3aefe9332a"
     },
     "options_feat": {
       "file": "options_feat.parquet",
       "first_session": "2023-06-02",
-      "last_session": "2026-12-02",
-      "tickers": 9,
-      "rows": 1656,
-      "sha256_unzipped": "d7b86cbfacb8c1bf7120d30d2e48d555f302483850d4f4092ebc2c6ca2d7e4dd"
+      "last_session": "2026-12-04",
+      "tickers": 58,
+      "rows": 10010,
+      "sha256_unzipped": "2c51c8d61973628dc657f10a26105e05d0183056504c0cd9f0b2f23b7e1413e5"
     },
     "flow": {
       "file": "flow_daily.parquet",
       "first_session": "2025-12-03",
       "last_session": "2026-12-04",
-      "tickers": 167,
-      "rows": 11063,
-      "sha256_unzipped": "156ddb5966abdce31684b88b06e47b58ffe6d292a9a9285739106d6c04fbbff4"
+      "tickers": 196,
+      "rows": 11938,
+      "sha256_unzipped": "7102c7c0544b68fb793d8eb45c8627bfe8095a2f5a2dcbf0c771528e3c4a28de"
     },
     "dp_levels": {
       "file": "darkpool_levels.parquet",
       "first_session": "2026-12-04",
       "last_session": "2026-12-04",
-      "tickers": 153,
-      "rows": 459,
-      "sha256_unzipped": "400494c532c704714c186b00fe830478e751c8753ed92217a3a91180f067ff39"
+      "tickers": 155,
+      "rows": 465,
+      "sha256_unzipped": "3d597ed3716959e0007dba8b859dc0d66f97995e16b74ef680c02cc8199def82"
     },
     "ats": {
       "file": "darkpool_ats.parquet",
@@ -90,6 +90,14 @@
       "tickers": 597,
       "rows": 597,
       "sha256_unzipped": "cc521a7ac30e797ccf7448decd5fc10e18158f93b1fdd8b492fc50cde011dd68"
+    },
+    "options_unified": {
+      "file": "options_unified.parquet",
+      "first_session": "2023-06-02",
+      "last_session": "2026-12-04",
+      "tickers": 642,
+      "rows": 100464,
+      "sha256_unzipped": "02d69d275a680fbe2180e512535648822a85987e161462c82c91f77f1671f25f"
     }
   }
 }
