@@ -17,6 +17,7 @@ import numpy as np
 import pandas as pd
 from scipy.stats import t as student_t
 
+from quant_lab.mre.timeseries import newey_west_t
 from quant_lab.overfit import deflated_sharpe
 
 DEFAULT_PARAMETERS = {
@@ -71,20 +72,12 @@ def _load_csv(path: str | Path, required: set[str], label: str) -> pd.DataFrame:
 
 
 def _newey_west_t(values: pd.Series, max_lags: int = 5) -> float:
+    """统一调用 MRE（任务 42）；滞后截到 n−1，与原实现数字一致。"""
     x = np.asarray(values, dtype=float)
     x = x[np.isfinite(x)]
-    n = len(x)
-    if n < 3:
+    if len(x) < 3:
         return float("nan")
-    centered = x - x.mean()
-    lags = min(max_lags, n - 1)
-    long_run_var = float(centered @ centered) / n
-    for lag in range(1, lags + 1):
-        covariance = float(centered[lag:] @ centered[:-lag]) / n
-        long_run_var += 2.0 * (1.0 - lag / (lags + 1.0)) * covariance
-    if long_run_var <= 0:
-        return float("nan")
-    return float(x.mean() / np.sqrt(long_run_var / n))
+    return float(newey_west_t(x, min(max_lags, len(x) - 1)))
 
 
 def _period_metrics(strategy: pd.Series, benchmark: pd.Series, n_trials: int) -> dict[str, Any]:

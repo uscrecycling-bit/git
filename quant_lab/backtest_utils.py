@@ -20,16 +20,10 @@ def exit_prices(o: pd.DataFrame, c: pd.DataFrame, a: int, b: int, cols) -> pd.Se
 
 
 def newey_west_t(x: pd.Series, lags: int) -> float:
-    """重叠样本（例如每季度一批、每批持有 12 个月）用 Newey-West 调整后的 t 值。"""
-    x = pd.Series(x).dropna().values
-    n = len(x)
-    if n < 3:
-        return np.nan
-    e = x - x.mean()
-    s = (e @ e) / n
-    for k in range(1, min(lags, n - 1) + 1):
-        s += 2 * (1 - k / (lags + 1)) * (e[k:] @ e[:-k]) / n
-    return x.mean() / np.sqrt(s / n) if s > 0 else np.nan
+    """重叠样本（例如每季度一批、每批持有 12 个月）用 Newey-West 调整后的 t 值。
+    公式和实现统一在 `quant_lab.mre.timeseries`（任务 42）；这里保留旧接口，数字不变。"""
+    from quant_lab.mre.timeseries import newey_west_t as _nw
+    return _nw(pd.Series(x).dropna().values, lags)
 
 
 def split_cohorts(dates: pd.DatetimeIndex, holding_months: int | None, split: pd.Timestamp,

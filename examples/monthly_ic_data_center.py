@@ -170,7 +170,35 @@ def evaluate_pool(book, features, exits, entries):
         labels = ("加权 IC", "等权 IC", "加权净多空", "等权净多空")
         final[phase] = {"单项": {f: summary(hist_ic.loc[mask, f]) for f in hist_ic},
                         "合成": {name: summary([row[i] for row in details]) for i, name in enumerate(labels)}}
-    return {"结果": final, "每月": history, "最新": history[-1]}
+    return {"结果": final, "每月": history, "最新": history[-1], "_ic": hist_ic}
+
+
+def seal_review(result, entries, exits):
+    """封存段复核（V2.0 任务 41 第 4 条）：每个待复核因子只算一次、登记一次。"""
+    from quant_lab import research_protocol as rp
+    pending = rp.pending_seal_reviews()
+    pending = pending[pending["研究"] == "monthly_ic_data_center"] if not pending.empty else pending
+    sealed = entries.ge(rp.SEAL_START) & exits.notna()
+    done = []
+    for _, row in pending.iterrows():
+        label = str(row["研究族"]).split("·", 1)[-1]
+        model = result["股票池"].get(label)
+        if model is None or row["因子"] not in model["_ic"]:
+            continue
+        x = model["_ic"].loc[sealed.reindex(model["_ic"].index, fill_value=False), row["因子"]].dropna()
+        if len(x) < 3:
+            continue
+        rp.check_window(exits[sealed].max(), final_review=True)
+        s = summary(x)
+        rp.register(family=row["研究族"], study=row["研究"], factor=row["因子"], phase="封存段",
+                    start=rp.SEAL_START, end=exits[sealed].max(), n=s["months"], mean=s["mean"],
+                    nw_t=s["nw_t"] if s["nw_t"] is not None else float("nan"), universe=label,
+                    horizon=row["持有期"], note="晋级评审（每月自动，只复核一次）")
+        done.append(row["因子"])
+    out = ROOT / "shared" / "研究" / "封存段复核.md"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(rp.seal_report(), encoding="utf-8")
+    print("封存段复核：本次", done or "无", flush=True)
 
 
 def main():
@@ -182,7 +210,11 @@ def main():
     parser.add_argument("--fundamentals", type=Path, help="fundamentals_pit.parquet：加 SEC 基本面候选因子（按申报日）")
     parser.add_argument("--research", action="store_true",
                         help="研究模式（V2.0 任务 41）：价格截到封存段之前，每个因子结果写入测试登记表；默认生产模式不变")
+    parser.add_argument("--seal-review", action="store_true",
+                        help="封存段复核：对登记表里取得晋级资格、还没复核过的单项因子，在封存段上算一次并登记（只能和生产模式一起用）")
     cfg = parser.parse_args()
+    if cfg.research and cfg.seal_review:
+        raise SystemExit("--research 和 --seal-review 不能同时用：研究模式看不到封存段")
     p, spy, provenance = load_data(cfg.cache, cfg.manifest)
     if cfg.research:
         from quant_lab import research_protocol as rp
@@ -220,12 +252,16 @@ def main():
             for phase, name in (("发现", "发现期"), ("验证", "验证期")):
                 for fac, s in model["结果"][phase]["单项"].items():
                     if s["months"] and s["nw_t"] is not None:
-                        rp.register(family=f"每月IC单项·{label}", study="monthly_ic_data_center", factor=fac,
+                        rp.register(skip_duplicate=True, family=f"每月IC单项·{label}", study="monthly_ic_data_center", factor=fac,
                                     phase=name, start=spy.index[0] if name == "发现期" else SPLIT,
                                     end=SPLIT if name == "发现期" else spy.index[-1], n=s["months"],
                                     mean=s["mean"], nw_t=s["nw_t"], universe=label, horizon="1个月")
         ok = rp.promotable()
         print("进入晋级评审资格：", [] if ok.empty else ok[["研究族", "因子"]].values.tolist(), flush=True)
+    if cfg.seal_review:
+        seal_review(result, entries, exits)
+    for model in result["股票池"].values():
+        model.pop("_ic", None)
     cfg.output.parent.mkdir(parents=True, exist_ok=True)
     temp = cfg.output.with_suffix(".tmp")
     temp.write_text(json.dumps(result, ensure_ascii=False, allow_nan=False, indent=2)+"\n", encoding="utf-8")
