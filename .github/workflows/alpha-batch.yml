@@ -4,6 +4,12 @@ name: AQMRE 因子批量检验
 on:
   workflow_dispatch:
     inputs:
+      mode:
+        description: pit = 时点标普 500；liquid = 约 3000 流动池；darkpool_refine = 预注册暗池细化；all = 全部
+        required: false
+        default: all
+        type: choice
+        options: [all, pit, liquid, darkpool_refine]
       only:
         description: 只跑某个研究族（留空 = 全部）
         required: false
@@ -21,7 +27,7 @@ concurrency:
 jobs:
   batch:
     runs-on: ubuntu-latest
-    timeout-minutes: 150
+    timeout-minutes: 300
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -33,10 +39,13 @@ jobs:
       - name: 批量检验
         env:
           ONLY: ${{ github.event.inputs.only }}
+          MODE: ${{ github.event.inputs.mode || 'all' }}
         run: |
           ARGS="--cache data_cache/prices_spliced.pkl --manifest data/prices_manifest.json --finra data_cache/finra_short.parquet --fundamentals data_cache/fundamentals_pit.parquet"
           if [ -n "$ONLY" ]; then ARGS="$ARGS --only $ONLY"; fi
-          python -u scripts/alpha_batch.py $ARGS
+          if [ "$MODE" = all ] || [ "$MODE" = pit ]; then python -u scripts/alpha_batch.py $ARGS --pool pit; fi
+          if [ "$MODE" = all ] || [ "$MODE" = darkpool_refine ]; then python -u scripts/darkpool_refine.py --cache data_cache/prices_spliced.pkl --manifest data/prices_manifest.json --finra data_cache/finra_short.parquet; fi
+          if [ "$MODE" = all ] || [ "$MODE" = liquid ]; then python -u scripts/alpha_batch.py $ARGS --pool liquid; fi
       - name: AQMRE 状态页
         if: always()
         run: python scripts/aqmre_status.py
@@ -45,6 +54,6 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898341+github-actions[bot]@users.noreply.github.com"
-          git add data/research/ shared/研究/Alpha批量检验.md shared/研究/AQMRE状态.md
+          git add data/research/ shared/研究/
           git commit -m "AQMRE 因子批量检验 $(date -u +%Y-%m-%d)" || exit 0
           for i in 1 2 3 4 5; do git pull --rebase && git push && break; git rebase --abort 2>/dev/null; sleep $((i*5)); done

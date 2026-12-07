@@ -66,3 +66,14 @@ def test_seal_review_once(tmp_path):
     md = rp.seal_report(path)
     assert "✅" in md and "n < 30" in md and "等待复核：0 条" in md
     assert list(rp.promotable(path)["因子"]) == ["A"]         # 封存段登记不影响晋级资格判断
+
+
+def test_variants_with_different_params_are_separate(tmp_path):
+    path = tmp_path / "reg.csv"
+    for v, t in (("V1", 5.0), ("V2", 0.3)):
+        rp.register(family="族", study="s", factor="F", params=v, phase="发现期", start="2010-01-01",
+                    end="2020-12-31", n=100, mean=-0.02, nw_t=-4.0, horizon="20日", path=path)
+        rp.register(family="族", study="s", factor="F", params=v, phase="验证期", start="2021-01-01",
+                    end="2025-06-30", n=100, mean=-0.02, nw_t=-t, horizon="20日", path=path)
+    ok = rp.promotable(path)
+    assert list(ok["参数"]) == ["V1"]

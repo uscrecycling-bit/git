@@ -28,6 +28,7 @@ from quant_lab import research_protocol as rp  # noqa: E402
 SPLIT = pd.Timestamp("2021-01-01")
 HORIZONS = (5, 20)
 UNIVERSE = "PIT 标普 500（含退市）"
+LIQUID = "约 3000 流动池"   # 收盘价 ≥ 5 且 20 日成交额中位数不低于当日全市场 20% 分位（同每月 IC 扩展池）
 REPORT = ROOT / "shared" / "研究" / "Alpha批量检验.md"
 HYPOTHESES = {
     "日频·经典技术": "学术与共振榜的价格 / 成交量信号（动量、反转、低波动、52 周高点、趋势模板等）对未来 5/20 日超额收益有横截面排序能力",
@@ -35,6 +36,14 @@ HYPOTHESES = {
     "日频·暗池": "FINRA 场外卖空 / 场外成交结构反映知情交易，对未来超额收益有排序能力（方向待检验）",
     "日频·基本面": "按申报日可得的基本面（SUE、应计、资产增长、盈利能力、回购）对未来超额收益有排序能力",
 }
+
+
+def liquid_mask(p: dict) -> pd.DataFrame:
+    """当日可得：原始收盘价 ≥ 5、20 日成交额中位数 ≥ 当日横截面 20% 分位。"""
+    dollar = (p["RawClose"] * p["Volume"]).rolling(20, min_periods=15).median()
+    ok = p["RawClose"].ge(5) & dollar.gt(0)
+    cut = dollar.where(ok).quantile(0.2, axis=1)
+    return ok & dollar.ge(cut, axis=0)
 
 
 def pit_mask(members: pd.Series, index: pd.DatetimeIndex, columns) -> pd.DataFrame:
@@ -52,22 +61,23 @@ def families(p, spy, finra=None, fund=None) -> dict:
     from quant_lab import extra_factors as xf
     legacy = import_module("51_simons_ic_monthly")
     C, O, V = p["Close"], p["Open"], p["Volume"]
-    out = {"日频·经典技术": legacy.signals(O, p["High"], p["Low"], C, V, spy)}
+    f32 = lambda d: {k: v.astype("float32") for k, v in d.items()}  # noqa: E731  省内存（约 3000 只时）
+    out = {"日频·经典技术": f32(legacy.signals(O, p["High"], p["Low"], C, V, spy))}
     cand = {}
     cand.update(cf.ta_factors2(C, O, spy))
     cand.update(cf.ma_factors(C, V))
-    out["日频·候选TA/MA"] = cand
+    out["日频·候选TA/MA"] = f32(cand)
     if finra is not None:
-        out["日频·暗池"] = xf.darkpool_factors(finra, C, V)
+        out["日频·暗池"] = f32(xf.darkpool_factors(finra, C, V))
     if fund is not None:
-        out["日频·基本面"] = xf.fundamental_factors(fund, C.index, C.columns)
+        out["日频·基本面"] = f32(xf.fundamental_factors(fund, C.index, C.columns))
     return out
 
 
-def report(results: list[dict]) -> str:
+def report(results: list[dict], universe: str = UNIVERSE) -> str:
     ok = rp.promotable()
-    lines = ["# Alpha 批量检验（AQMRE 任务 43，自动生成）", "",
-             f"口径：{UNIVERSE}；收盘信号 → 次日开盘、持有 {'/'.join(map(str, HORIZONS))} 日开盘退出、单边 0.10%；"
+    lines = [f"# Alpha 批量检验 · {universe}（AQMRE 任务 43，自动生成）", "",
+             f"口径：{universe}；收盘信号 → 次日开盘、持有 {'/'.join(map(str, HORIZONS))} 日开盘退出、单边 0.10%；"
              f"发现期 / 验证期分界 {SPLIT.date()}；研究数据截到 {rp.SEAL_START.date()} 之前；IC = 每日 Spearman（对超额收益）；"
              "NW 滞后 ≥ 持有期。全部为“观察”，0 票。", "",
              "| 研究族 | 因子 | 持有期 | 发现 IC | 发现 t | 验证 IC | 验证 t | 验证 n | 验证多空 |", "|---|---|---|---|---|---|---|---|---|"]
@@ -92,6 +102,8 @@ def main():
     ap.add_argument("--finra", type=Path)
     ap.add_argument("--fundamentals", type=Path)
     ap.add_argument("--only", help="只跑某个研究族（调试用）")
+    ap.add_argument("--pool", choices=["pit", "liquid"], default="pit",
+                    help="pit = 时点标普 500（含退市）；liquid = 约 3000 流动池（研究族名加后缀，单独预算）")
     cfg = ap.parse_args()
     mic = import_module("monthly_ic_data_center")
     legacy = import_module("51_simons_ic_monthly")
@@ -99,29 +111,36 @@ def main():
     members = legacy.load_members()
     if members is None or members.empty:
         raise SystemExit("需要时点标普成分名单")
-    ever = set().union(*members.values)
-    cols = [c for c in p["Close"].columns if c in ever]
-    p = {k: v[cols] for k, v in p.items()}
+    if cfg.pool == "pit":
+        ever = set().union(*members.values)
+        cols = [c for c in p["Close"].columns if c in ever]
+        p = {k: v[cols] for k, v in p.items()}
+        universe = pit_mask(members, p["Close"].index, cols) & p["RawClose"].ge(5)
+        uname, suffix = UNIVERSE, ""
+    else:
+        cols = list(p["Close"].columns)
+        universe = liquid_mask(p)
+        uname, suffix = LIQUID, "·约3000流动池"
     idx = p["Close"].index
-    universe = pit_mask(members, idx, cols) & p["RawClose"].ge(5)
     print(f"股票 {len(cols)}（曾为成分），交易日 {len(idx)}，{idx[0].date()}–{idx[-1].date()}", flush=True)
     finra = pd.read_parquet(cfg.finra) if cfg.finra and cfg.finra.exists() else None
     fund = pd.read_parquet(cfg.fundamentals) if cfg.fundamentals and cfg.fundamentals.exists() else None
     fams = families(p, spy, finra, fund)
     results = []
-    for fam, factors in fams.items():
-        if cfg.only and fam != cfg.only:
+    for base, factors in fams.items():
+        if cfg.only and base != cfg.only:
             continue
+        fam = base + suffix
         st = rp.budget_status(fam)
         if st["预算"] is None:
-            rp.set_budget(fam, len(factors) * len(HORIZONS), hypothesis=HYPOTHESES[fam],
+            rp.set_budget(fam, len(factors) * len(HORIZONS), hypothesis=HYPOTHESES[base],
                           note=f"任务 43 首轮：{len(factors)} 个因子 × 持有期 {HORIZONS}，参数沿用现有定义、不调参")
         for name, sig in factors.items():
             for h in HORIZONS:
                 try:
                     out = rp.run_study(sig.reindex(index=idx, columns=cols), p["Open"], p["Close"], horizon=h,
                                        family=fam, study="alpha_batch", factor=name, split=SPLIT,
-                                       universe=universe, universe_name=UNIVERSE, hypothesis=HYPOTHESES[fam],
+                                       universe=universe, universe_name=uname, hypothesis=HYPOTHESES[base],
                                        data_sha=info.get("sha256_unzipped", ""))
                 except rp.BudgetExceeded as e:
                     print("超预算，停：", e, flush=True)
@@ -129,9 +148,10 @@ def main():
                 results.append({"族": fam, "因子": name, "h": f"{h}日", **out["阶段"]})
                 v = out["阶段"]["验证期"]
                 print(f"{fam} · {name} · {h}日：验证 IC {v['IC均值']:.4f} t={v['NW_t']:.2f} n={v['n']}", flush=True)
-    REPORT.parent.mkdir(parents=True, exist_ok=True)
-    REPORT.write_text(report(results), encoding="utf-8")
-    print("报告：", REPORT, flush=True)
+    out = REPORT if cfg.pool == "pit" else REPORT.with_name("Alpha批量检验-约3000流动池.md")
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(report(results, uname), encoding="utf-8")
+    print("报告：", out, flush=True)
 
 
 if __name__ == "__main__":

@@ -118,7 +118,7 @@ def register(*, family: str, study: str, factor: str, phase: str, start, end, n:
     return row
 
 
-KEY = ["研究族", "研究", "因子", "持有期"]
+KEY = ["研究族", "研究", "因子", "参数", "持有期"]   # 同一因子的不同变体（参数）分开算
 
 
 def migrate(path: Path = REGISTRY) -> bool:
@@ -211,7 +211,13 @@ def _already(path, family, study, factor, params, universe, horizon, phase, star
 
 def load(path: Path = REGISTRY) -> pd.DataFrame:
     text = {c: str for c in ("提交", "参数", "股票池", "持有期", "备注", "假设", "数据快照", "种子", "失败原因")}
-    return pd.read_csv(path, dtype=text) if path.exists() else pd.DataFrame(columns=FIELDS)
+    if not path.exists():
+        return pd.DataFrame(columns=FIELDS)
+    r = pd.read_csv(path, dtype=text)
+    for c in text:
+        if c in r:
+            r[c] = r[c].fillna("")
+    return r
 
 
 def adjusted(path: Path = REGISTRY, phase: str = "验证期") -> pd.DataFrame:
