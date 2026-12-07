@@ -8,7 +8,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: research-monthly-ic
+  group: research-registry
   cancel-in-progress: false
 
 jobs:

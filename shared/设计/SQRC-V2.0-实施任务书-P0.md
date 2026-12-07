@@ -14,7 +14,7 @@
 - 同时列出**重复实现**（同一件事两处写，例如 P/C 写入、IC 计算、分位函数），给出合并建议。
 - 验收：表格覆盖 `quant_lab/`、`scripts/`、`examples/`、`.github/workflows/` 全部文件；每个“缺”都对应后续任务编号。不改代码。
 
-## 任务 41　统一回测验证标准：封存数据 + 测试登记表（✅ Claude 2026-12-07 已做第一版：`quant_lab/research_protocol.py`、`quant_lab/mre/multitest.py`、`monthly_ic_data_center.py --research`；`run_study` 通用入口和 62_pc_vix 接入留给 Codex）
+## 任务 41　统一回测验证标准（✅ `run_study` 已由 Claude 2026-12-07 写好，见任务 43）：封存数据 + 测试登记表（✅ Claude 2026-12-07 已做第一版：`quant_lab/research_protocol.py`、`quant_lab/mre/multitest.py`、`monthly_ic_data_center.py --research`；`run_study` 通用入口和 62_pc_vix 接入留给 Codex）
 
 - `quant_lab/research_protocol.py`：
   1. **封存段**：2025-07-01 起的数据为最终验证段（常量，可配置但改动需用户批准）。发现期 / 验证期研究**不得触碰**封存段；只有“晋级评审”时运行一次，结果写入登记表，不得反复调参后重跑。
@@ -43,3 +43,18 @@
 - 任务 46　MRE V2.0（用户 2026-12-07 提案，PR #84 评论）：① 登记表加列（假设、数据快照 SHA、随机种子、试验预算、失败原因），每个研究族先登记试验预算，变体全部计入 Holm 与 DSR 的 n_trials；② P1 基准模型（等权、历史概率、Logistic、Ridge）进 `quant_lab/mre/`；③ P2（HMM / Kalman / GARCH / LightGBM）只在 43 之后，验证期须胜过等权与 Ridge 基准；统计套利 / 协整等 G1 达成后再评估（缺借券成本）。复用 41、42，不另建注册表。
 
 阶段门：P0（40–42）全部合并 → 才开始 43；P1 出现 ≥3 个通过因子 → 才开始组合优化 / 风险预算（P3）。
+
+---
+
+## 任务分配（2026-12-07，用户：“现在安排任务”“你在做数学 AQMRE”“数学已经建立起来，你负责这块”）
+
+定位：专业的自主量化金融研究中心，AQMRE 是核心。**AQMRE 全部由 Claude 负责开发和维护**（任务 40、43、46 及门 2 / 门 3 的数学部分）。所有检验接 `research_protocol`：先 `set_budget` 登记假设和试验预算，`run_study` / `register` 登记结果，研究数据截到封存段（2025-07-01）之前。
+
+| 谁 | 任务 | 门 |
+|---|---|---|
+| **Claude（AQMRE 负责人）** | ✅ 统计库（42）、试验预算与登记表加列、简单基准（等权 / 历史概率 / Logistic / Ridge）、`run_study` 统一入口、`scripts/alpha_batch.py` + 工作流“AQMRE 因子批量检验”（43 首轮）<br>⏳ 任务 40 差距表 → 43 结果解读 → 门 2：HMM 市场状态、GARCH、LightGBM 因子交互（须胜过等权与 Ridge）→ 门 3：组合与风险；每月封存段复核结果报用户；审核合并全部 PR | 1→3 |
+| **Codex** | ① #77 按两条 P1 修改 ② 任务 39 六位大师回测，规则用 Muse《大师规则预注册》，经 `run_study` 跑并登记 ③ 任务 44 西蒙斯 / 幸运模型分开成绩单 ④ 重点池资金补满 252 天（#83）+ 小时线采集。**不写 AQMRE 数学代码**，用它 | 1 |
+| **ChatGPT** | ① 按 PR #84 意见改 AQMRE 方案（阶段门、砍工具、示例时点、看板加试验次数）② #67 + #68 合并为一个 BCM/TCM 方案，收窄到六位大师 ③ 门 2 预注册：HMM / GARCH / LightGBM 各写假设、特征、参数上限（= 试验预算）、对照基准 ④ 晋级独立复查 | 1→2 |
+| **Muse** | ① 把已完成的 5 份研究推到 `shared/研究/` ② 给每个因子族写试验预算建议 ③ 12/7 收盘后核对 6A 第一份真实报告；12/11 给 Claude 判断打分 ④ 每周预测错误复盘 | 1 |
+
+规则不变：不用未来数据、缺数留空、新信号 0 票、不加付费、不改正式权重、不交易；晋级须用户批准。

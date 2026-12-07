@@ -1,0 +1,47 @@
+# AQMRE 任务 43：候选因子批量检验（日频、时点标普 500、统一口径），结果进测试登记表。
+# 研究数据截到封存段（2025-07-01）之前；同一检验重跑不重复登记；超试验预算自动停。
+name: AQMRE 因子批量检验
+on:
+  workflow_dispatch:
+    inputs:
+      only:
+        description: 只跑某个研究族（留空 = 全部）
+        required: false
+        default: ""
+  schedule:
+    - cron: "37 9 8 * *"   # 每月 8 日（每月 IC 之后）
+
+permissions:
+  contents: write
+
+concurrency:
+  group: research-registry
+  cancel-in-progress: false
+
+jobs:
+  batch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r requirements.txt
+      - run: python scripts/fetch_price_cache.py spliced
+      - run: python scripts/fetch_price_cache.py finra && python scripts/fetch_price_cache.py fundamentals
+      - name: 批量检验
+        env:
+          ONLY: ${{ github.event.inputs.only }}
+        run: |
+          ARGS="--cache data_cache/prices_spliced.pkl --manifest data/prices_manifest.json --finra data_cache/finra_short.parquet --fundamentals data_cache/fundamentals_pit.parquet"
+          if [ -n "$ONLY" ]; then ARGS="$ARGS --only $ONLY"; fi
+          python -u scripts/alpha_batch.py $ARGS
+      - name: 提交登记表和报告
+        if: always()
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898341+github-actions[bot]@users.noreply.github.com"
+          git add data/research/test_registry.csv data/research/budgets.csv shared/研究/Alpha批量检验.md
+          git commit -m "AQMRE 因子批量检验 $(date -u +%Y-%m-%d)" || exit 0
+          for i in 1 2 3 4 5; do git pull --rebase && git push && break; git rebase --abort 2>/dev/null; sleep $((i*5)); done

@@ -11,6 +11,10 @@
 5. 同一个检验（同族、同研究、同因子、同参数、同股票池、同持有期、同阶段、同区间、同 n、同均值）每月重跑
    不再重复登记（skip_duplicate=True）——数据没变就不是新的检验，不该增加多重检验次数；代码或数据一变，结果
    不同就照常登记。
+6. 试验预算（AQMRE，2026-12-07）：每个研究族开跑前在 data/research/budgets.csv 登记“最多试几个变体”和假设
+   （`set_budget`）。变体 = 不同的（研究, 因子, 参数, 股票池, 持有期）；超预算的新变体 `register` 直接报错
+   （BudgetExceeded），提高预算要另登一行、写理由，留痕。所有变体都计入族内 Holm 和 DSR 的试验次数。
+   登记表另记：假设、数据快照（SHA-256）、随机种子、失败原因（失败的试验也要登记）。
 """
 from __future__ import annotations
 
@@ -31,7 +35,14 @@ REGISTRY = ROOT / "data" / "research" / "test_registry.csv"
 ALPHA = 0.01
 MIN_N = 30
 FIELDS = ["时间", "提交", "研究族", "研究", "因子", "参数", "股票池", "持有期", "阶段", "开始", "结束",
-          "n", "均值", "nw_t", "p", "触碰封存段", "备注"]
+          "n", "均值", "nw_t", "p", "触碰封存段", "备注", "假设", "数据快照", "种子", "失败原因"]
+BUDGETS = ROOT / "data" / "research" / "budgets.csv"
+BUDGET_FIELDS = ["登记时间", "研究族", "预算", "假设", "说明"]
+VARIANT = ["研究", "因子", "参数", "股票池", "持有期"]
+
+
+class BudgetExceeded(RuntimeError):
+    """研究族的试验次数超出预先登记的预算。"""
 
 
 class SealedDataError(RuntimeError):
@@ -70,20 +81,31 @@ def p_from_t(t: float) -> float:
 
 def register(*, family: str, study: str, factor: str, phase: str, start, end, n: int, mean: float,
              nw_t: float, p: float | None = None, params: str = "", universe: str = "", horizon: str = "",
-             note: str = "", path: Path = REGISTRY, skip_duplicate: bool = False) -> dict | None:
-    """追加一行登记；p 不给就按 NW-t 正态近似。skip_duplicate=True 时完全相同的检验已登记过就跳过（返回 None）。"""
+             note: str = "", path: Path = REGISTRY, skip_duplicate: bool = False, hypothesis: str = "",
+             data_sha: str = "", seed: int | str = "", failure: str = "",
+             budgets: Path | None = None) -> dict | None:
+    """追加一行登记；p 不给就按 NW-t 正态近似。skip_duplicate=True 时完全相同的检验已登记过就跳过（返回 None）。
+    研究族登记了预算时，新变体超预算会抛 BudgetExceeded；budgets 默认与登记表同目录的 budgets.csv。"""
     p = p_from_t(nw_t) if p is None else p
     if skip_duplicate and _already(path, family, study, factor, params, universe, horizon, phase, start, end, n, mean):
         return None
+    budgets = path.parent / "budgets.csv" if budgets is None else budgets
+    st = budget_status(family, path, budgets)
+    variant = (str(study), str(factor), str(params), str(universe), str(horizon))
+    if st["预算"] is not None and variant not in st["_变体"] and st["已用"] >= st["预算"]:
+        raise BudgetExceeded(f"研究族“{family}”已试 {st['已用']} 个变体，预算 {st['预算']}；"
+                             f"要继续须先用 set_budget 提高预算并写明理由")
+    migrate(path)
     row = {"时间": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "提交": _commit(),
            "研究族": family, "研究": study, "因子": factor, "参数": params, "股票池": universe, "持有期": horizon,
            "阶段": phase, "开始": str(pd.Timestamp(start).date()), "结束": str(pd.Timestamp(end).date()),
            "n": int(n), "均值": float(mean), "nw_t": float(nw_t), "p": float(p),
-           "触碰封存段": bool(pd.Timestamp(end) >= SEAL_START), "备注": note}
+           "触碰封存段": bool(pd.Timestamp(end) >= SEAL_START), "备注": note,
+           "假设": hypothesis, "数据快照": data_sha, "种子": seed, "失败原因": failure}
     path.parent.mkdir(parents=True, exist_ok=True)
     new = not path.exists()
     with path.open("a", newline="", encoding="utf-8") as f:
-        w = csv.DictWriter(f, fieldnames=FIELDS)
+        w = csv.DictWriter(f, fieldnames=FIELDS, lineterminator="\n")
         if new:
             w.writeheader()
         w.writerow(row)
@@ -91,6 +113,52 @@ def register(*, family: str, study: str, factor: str, phase: str, start, end, n:
 
 
 KEY = ["研究族", "研究", "因子", "持有期"]
+
+
+def migrate(path: Path = REGISTRY) -> bool:
+    """旧登记表补齐新列（原有值原样保留，只加空列）。返回是否改动。"""
+    if not path.exists():
+        return False
+    with path.open(encoding="utf-8") as f:
+        header = next(csv.reader(f), [])
+    if header == FIELDS:
+        return False
+    old = pd.read_csv(path, dtype=str, keep_default_na=False)
+    for c in FIELDS:
+        if c not in old:
+            old[c] = ""
+    old[FIELDS].to_csv(path, index=False, encoding="utf-8")
+    return True
+
+
+def set_budget(family: str, budget: int, *, hypothesis: str, note: str = "", path: Path = BUDGETS) -> dict:
+    """登记 / 提高研究族的试验预算（追加一行，最新的一行生效）。假设必须写。"""
+    if not hypothesis.strip():
+        raise ValueError("预算登记必须写明假设")
+    if int(budget) < 1:
+        raise ValueError("budget must be positive")
+    row = {"登记时间": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "研究族": family,
+           "预算": int(budget), "假设": hypothesis, "说明": note}
+    path.parent.mkdir(parents=True, exist_ok=True)
+    new = not path.exists()
+    with path.open("a", newline="", encoding="utf-8") as f:
+        w = csv.DictWriter(f, fieldnames=BUDGET_FIELDS, lineterminator="\n")
+        if new:
+            w.writeheader()
+        w.writerow(row)
+    return row
+
+
+def budget_status(family: str, path: Path = REGISTRY, budgets: Path | None = None) -> dict:
+    """{"预算": int|None, "已用": 不同变体数, "剩余": int|None, "_变体": set}。"""
+    budgets = path.parent / "budgets.csv" if budgets is None else budgets
+    b = pd.read_csv(budgets, dtype={"预算": int}) if budgets.exists() else pd.DataFrame(columns=BUDGET_FIELDS)
+    b = b[b["研究族"] == family]
+    cap = int(b["预算"].iloc[-1]) if len(b) else None
+    r = load(path)
+    r = r[r["研究族"] == family] if not r.empty else r
+    used = set() if r.empty else set(map(tuple, r[VARIANT].fillna("").astype(str).values))
+    return {"预算": cap, "已用": len(used), "剩余": None if cap is None else cap - len(used), "_变体": used}
 
 
 def _already(path, family, study, factor, params, universe, horizon, phase, start, end, n, mean) -> bool:
@@ -106,7 +174,8 @@ def _already(path, family, study, factor, params, universe, horizon, phase, star
 
 
 def load(path: Path = REGISTRY) -> pd.DataFrame:
-    return pd.read_csv(path) if path.exists() else pd.DataFrame(columns=FIELDS)
+    text = {c: str for c in ("提交", "参数", "股票池", "持有期", "备注", "假设", "数据快照", "种子", "失败原因")}
+    return pd.read_csv(path, dtype=text) if path.exists() else pd.DataFrame(columns=FIELDS)
 
 
 def adjusted(path: Path = REGISTRY, phase: str = "验证期") -> pd.DataFrame:
@@ -180,3 +249,69 @@ def seal_report(path: Path = REGISTRY) -> str:
             lines += ["", f"⚠️ 封存段样本 n < {MIN_N} 的只作方向参考，不足以单独下结论。"]
     lines += ["", f"等待复核：{len(pend)} 条" + ("" if pend.empty else "（" + "、".join(pend["因子"].astype(str)) + "）")]
     return "\n".join(lines) + "\n"
+
+
+def forward_open_returns(open_: pd.DataFrame, close: pd.DataFrame, horizon: int, cost: float = 0.001) -> pd.DataFrame:
+    """统一口径的未来收益：t 日收盘信号 → t+1 开盘买入 → t+1+h 开盘卖出，单边成本 cost。
+    r = P_exit·(1−c) / (P_entry·(1+c)) − 1。退出日没有开盘价（退市 / 停牌）时用退出日之前最后一个有效收盘价
+    （同 backtest_utils.exit_prices，不把退市股从样本里删掉）；样本末尾退出日还没到的一律 NaN。结果的索引是信号日 t。"""
+    entry = open_.shift(-1)
+    exit_ = open_.shift(-(horizon + 1))
+    fallback = close.ffill().shift(-horizon)
+    exit_ = exit_.where(exit_.notna(), fallback.where(entry.notna()))
+    exit_.iloc[max(0, len(exit_) - horizon - 1):] = np.nan   # 样本末尾：退出日还没到，不是退市，不能用收盘价代替
+    with np.errstate(divide="ignore", invalid="ignore"):
+        r = exit_ * (1 - cost) / (entry * (1 + cost)) - 1
+    return r.where(entry > 0).replace([np.inf, -np.inf], np.nan)
+
+
+def run_study(signal: pd.DataFrame, open_: pd.DataFrame, close: pd.DataFrame, *, horizon: int, family: str,
+              study: str, factor: str, split, universe: pd.DataFrame | None = None, universe_name: str = "",
+              params: str = "", hypothesis: str = "", data_sha: str = "", seed="", cost: float = 0.001,
+              min_n: int = 30, quantiles: int = 5, final_review: bool = False, register_results: bool = True,
+              path: Path = REGISTRY, budgets: Path | None = None) -> dict:
+    """统一入口（任务 41 第 4 条 / 任务 43）。signal：日期×股票，t 日收盘可得。
+    1. 研究模式先把全部输入截到封存段之前（final_review=True 时不截）；
+    2. 未来收益按 forward_open_returns，减去当日横截面均值成超额收益；
+    3. 逐日 Spearman IC、分组多空（最高组 − 最低组）；
+    4. 按实际成交日 split_cohorts(holding_sessions=h，入场 t+1、退出 t+1+h) 分发现 / 验证，跨界的两边都不用；
+    5. NW 滞后 = max(h, 自动)；两段都登记（检验受试验预算约束）。"""
+    from quant_lab.backtest_utils import split_cohorts
+    from quant_lab.mre.cross_section import ic_series, quantile_returns
+    from quant_lab.mre.timeseries import newey_west, nw_auto_lags
+
+    if not final_review:
+        signal, open_, close = (truncate(x) for x in (signal, open_, close))
+        if universe is not None:
+            universe = truncate(universe)
+    sessions = pd.DatetimeIndex(open_.index)
+    fwd = forward_open_returns(open_, close, horizon, cost)
+    sig = signal.reindex(index=sessions, columns=open_.columns)
+    if universe is not None:
+        sig = sig.where(universe.reindex(index=sessions, columns=open_.columns).fillna(False).astype(bool))
+    excess = fwd.sub(fwd.where(sig.notna()).mean(axis=1), axis=0)
+    ic = ic_series(sig, excess, "spearman", min_n=max(5, quantiles * 2))
+    spread = quantile_returns(sig, excess, q=quantiles)["多空"]
+    dates = ic.dropna().index
+    disc, val = split_cohorts(dates, None, pd.Timestamp(split), sessions=sessions, holding_sessions=horizon)
+    exit_pos = sessions.searchsorted(dates, side="right") + horizon
+    last_exit = sessions[min(int(exit_pos.max()), len(sessions) - 1)] if len(dates) else sessions[-1]
+    check_window(last_exit, final_review=final_review)
+    out = {"ic": ic, "spread": spread, "阶段": {}}
+    for phase, mask in (("发现期", disc), ("验证期", val)):
+        x = ic.loc[dates[mask]]
+        lags = max(horizon, nw_auto_lags(len(x)))
+        nw = newey_west(x, lags)
+        sp = newey_west(spread.reindex(x.index).dropna(), lags)
+        res = {"n": nw["n"], "开始": x.index.min() if len(x) else pd.NaT, "结束": x.index.max() if len(x) else pd.NaT,
+               "IC均值": nw["mean"], "NW_t": nw["t"], "p": nw["p"], "多空均值": sp["mean"], "多空NW_t": sp["t"],
+               "滞后": lags, "样本够": nw["n"] >= min_n}
+        out["阶段"][phase] = res
+        if register_results and nw["n"] > 0:
+            register(family=family, study=study, factor=factor, phase=phase, start=res["开始"], end=res["结束"],
+                     n=nw["n"], mean=nw["mean"], nw_t=nw["t"] if np.isfinite(nw["t"]) else float("nan"),
+                     params=params, universe=universe_name, horizon=f"{horizon}日", hypothesis=hypothesis,
+                     data_sha=data_sha, seed=seed, path=path, budgets=budgets, skip_duplicate=True,
+                     failure="" if nw["n"] >= min_n else f"样本不足 n={nw['n']}<{min_n}",
+                     note="final_review" if final_review else "")
+    return out
