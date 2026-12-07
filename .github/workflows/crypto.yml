@@ -8,7 +8,7 @@ permissions:
 jobs:
   run:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -16,6 +16,8 @@ jobs:
           python-version: "3.12"
       - run: pip install -q requests pandas
       - run: python scripts/crypto_report.py
+      - name: 加密数据中心（Coinbase 日线 2015 起、CoinMetrics 链上、Deribit DVOL / 资金费率）
+        run: python scripts/crypto_data.py || echo "加密数据中心有来源失败，保留旧文件"
       - name: 提交
         if: always()
         run: |
