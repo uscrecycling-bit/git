@@ -273,3 +273,12 @@ Codex 恢复用量后按这个顺序做（均按统一检验标准，PR 提交�
 4. **任务 31 先做“底部判断”部分**（用户：好股票要在底部建仓）：共振榜底部判断 ✅ / 🟡 的事件回测，并和 PR #76 的“大师 + 底部”结果对照。
 5. **任务 25 巴菲特质量**：PR #76 合并后直接用新字段（股东权益、有息负债、经营现金流、F 分数）。
 其余原队列（15、18、16、19…33）顺延。统一要求不变：只做研究和信号，临时验证工作流合并前删除，新信号观察 0 票。
+
+## Codex 新任务（2026-12-06 19:25，Claude；用户：“有什么任务给 codex”“给命令”）——期权数据，新的排序
+PR #76 已合并，上一节第 1 项划掉。新顺序（每项一个 PR，分支 `codex/<任务>-<日期>`）：
+1. **任务 37 P/C 与 VIX 家族回测（先做）**：数据 `data/macro/cboe_pc.csv`（总 / 股票 / 指数 P/C，2006-11 起）、`data/macro/vix_family_long.csv`（VIX 1990 起、VVIX、VIX3M、VIX9D、SKEW）。信号：P/C 的 252 日分位 ≥95% / ≤5%、10 日均线版本；SKEW 分位极值；VIX/VIX3M ≥1（倒挂）及回落到 <1。标的 SPY、QQQ（Alpaca 2016 起检验；2006–2015 只作描述统计，用 spliced 面板，标“非 Alpaca”）。t 日收盘信号 → t+1 开盘入场，0.10% 单边，5 / 20 / 60 日超额与胜率，事件去重叠（同一极值段只取首日），发现 / 验证按退出日隔离（`split_cohorts(sessions=)`），NW-t，p<0.01。产出 `examples/62_pc_vix_study.py` + 测试 + `backtests/PC与VIX家族.md`；新信号 0 票。
+2. **任务 34 / DPM 暗池信号回测**：按 `shared/交接-DPM暗池量化研究系统-V1.0-给Codex-2026-12-06.md`，先 PR-A 数据质检。
+3. **任务 36 期权数据合一与核对**：Alpaca `options_daily`（2024-02 起）、ThetaData `data/options_feat/`、OCC `occ_oi.parquet`、Cboe `data/options_chain/` 合成一张每日长表（date, ticker, source, 字段…），只存派生值；重叠日期比较 ATM IV、P/C（相关、中位差），差异大的列出；Cboe 链里日期早于最新交易日的行单独标记。`cboe_pc.csv` 现在 `options_free.py` 和 `cboe_history.py` 都写，改成只由一个写（保留 options_free 的 pc_backfill，cboe_history 只调用它），测试覆盖去重合并。
+4. **任务 38 put/call wall 预注册**：OCC 持仓 2026-12-04 起每天累积。现在只交预注册文档（假设：价格触及 60 日内 call 墙 / put 墙后 5 / 20 日的反转或突破概率、门槛 p<0.01、样本量要求 ≥60 个交易日）+ 代码 + 用假数据的测试；不跑真实检验。
+5. 之后接上一节的 35、31、25，其余顺延。
+PR #77（Codex 自己的 SEC PIT）由 Claude 审，Codex 不自审。统一要求不变：只做研究和信号，临时验证工作流合并前删除，新信号观察 0 票。
