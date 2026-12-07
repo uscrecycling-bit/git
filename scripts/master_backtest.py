@@ -131,21 +131,22 @@ def summarize(res, sessions):
     return lines, js
 
 
-def candidates(S, c, rebal, sector, names) -> tuple[list[str], list[dict]]:
+def candidates(S, c, rebal, sector, names, pool=None) -> tuple[list[str], list[dict]]:
+    """本月候选；pool = 当前标普 500 成分（和回测同一个池子，避免小盘股混进来）。"""
     d = rebal[-1]
     bot = ms.bottom(c).iloc[-1]
     last_day = c.index[-1]
     L, sig = [], []
     for name in ms.MASTERS:
-        picks = ms.pick(S[name].loc[d], TOP)
-        L += [f"## {name}（前 {TOP}，{d:%Y-%m-%d} 月末数据）", "",
-              "| # | 代码 | 名称 | 底部 | 离 52 周高 | 站上 20 日线 |", "|---:|---|---|---|---:|---|"]
+        picks = ms.pick(S[name].loc[d], TOP, pool)
+        L += [f"## {name}（标普 500 里前 {TOP}，{d:%Y-%m-%d} 月末数据）", "",
+              "| # | 代码 | 行业 | 底部 | 离 52 周高 | 站上 20 日线 |", "|---:|---|---|---|---:|---|"]
         for i, t in enumerate(picks, 1):
             cc = c[t].dropna()
             dd = cc.iloc[-1] / cc.tail(252).max() - 1 if len(cc) else np.nan
             above = bool(len(cc) >= 20 and cc.iloc[-1] > cc.tail(20).mean())
             b = bool(bot.get(t, False))
-            L.append(f"| {i} | {t} | {names.get(t, '')} | {'✅ 底部' if b else '—'} | {dd:+.0%} | {'是' if above else '否'} |")
+            L.append(f"| {i} | {t} | {names.get(t) or sector.get(t, '')} | {'✅ 底部' if b else '—'} | {dd:+.0%} | {'是' if above else '否'} |")
             sig.append({"日期": f"{last_day:%Y-%m-%d}", "代码": t, "方向": "多", "强度": TOP + 1 - i, "止损": "",
                         "模型": f"大师-{name}{'+底部' if b else ''}", "状态": "观察"})
         L.append("")
@@ -185,7 +186,8 @@ def main(argv: list[str]) -> int:
         u = pd.read_csv(nm)
         if {"ticker", "name"} <= set(u.columns):
             names = dict(zip(u["ticker"], u["name"]))
-    C, sig = candidates(S, c, rebal, sector, names)
+    cur = mem["set"].iloc[-1] if len(mem) else None
+    C, sig = candidates(S, c, rebal, sector, names, set(cur) & set(c.columns) if cur else None)
     (ROOT / "shared" / "选股大师候选.md").write_text("\n".join(
         ["# 选股大师候选（每月更新）", "", "三位大师各自的前 20 名；✅ 底部 = 离 52 周高点跌 ≥20% 且重新站上 20 日线（好股票底部建仓的候选）。",
          "这是**候选池**，买不买看技术、资金、情绪综合判断。回测见 `shared/选股大师回测.md`。💭 观察，不构成投资建议。", ""] + C), encoding="utf-8")
