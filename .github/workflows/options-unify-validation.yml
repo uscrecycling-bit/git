@@ -1,0 +1,47 @@
+name: Options source unification validation (temporary)
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "scripts/options_sources.py"
+      - "scripts/build_repo_tables.py"
+      - "scripts/options_free.py"
+      - "scripts/cboe_history.py"
+      - "scripts/extra_data.py"
+      - "tests/test_options_sources.py"
+      - "tests/test_cboe_pc_single_writer.py"
+      - ".github/workflows/options-unify-validation.yml"
+permissions:
+  contents: write
+concurrency:
+  group: options-unify-validation-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.head_ref }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -q -r requirements.txt
+      - name: Run full repository test suite
+        run: python -m pytest -q
+      - name: Fetch the OCC snapshot used by the unified options audit
+        run: python scripts/fetch_price_cache.py occ
+      - name: Build the real source-tagged options table and overlap report
+        run: python scripts/build_repo_tables.py out
+      - name: Save real-data source audit to this branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_REF: ${{ github.head_ref }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898341+github-actions[bot]@users.noreply.github.com"
+          git add reports/options/
+          git diff --cached --quiet && exit 0
+          git commit -m "Record options source overlap audit"
+          git push origin "HEAD:${HEAD_REF}"
