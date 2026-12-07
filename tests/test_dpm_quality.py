@@ -62,5 +62,7 @@ def test_report_is_explicit_about_proxy_and_availability():
     assert "无法量化退市覆盖" in text
     assert "available" not in text.lower() or "available" in text.lower()
     assert "没有逐行 `available` 时间戳" in text
+    assert "P99 场外/面板量比" in text
+
 
 
