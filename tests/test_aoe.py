@@ -204,3 +204,13 @@ def test_result_collection_and_independent_review_are_gated_by_shared_contract(t
     with pytest.raises(FileExistsError):
         save_result(record, root=tmp_path)
 
+
+
+def test_router_splits_executor_and_reviewer_when_no_single_agent_has_all():
+    caps = {"agents": {**CAPS["agents"], "codex": {"capabilities": ["quant_research", "data_engineering", "code"],
+                                                    "adapter": "repository_pr", "external_api_enabled": False}}}
+    task = {**TASK, "required_capabilities": ["data_engineering", "independent_review", "quant_research"],
+            "exclude_agents": []}
+    routed = route_task(task, REGISTRY, caps)
+    assert routed[0] == "codex" and routed[1] != "codex"
+    assert "independent_review" in caps["agents"][routed[1]]["capabilities"]

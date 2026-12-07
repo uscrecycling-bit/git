@@ -41,10 +41,15 @@ def main() -> int:
     print(json.dumps({"status": result["status"], "matured_n": result["matured_n"], "alert": result["alert"], "error_hypotheses": len(error_analysis.get("hypotheses", [])), "missing_dimensions": error_analysis.get("dimensions_missing", [])}, ensure_ascii=False))
     if args.enqueue:
         queued = {"drift_alert": None, "error_tasks": []}
-        if result["alert"]:
-            queued["drift_alert"] = queue_alert(result["alert"])
-        if error_analysis["status"] == "ok":
-            queued["error_tasks"] = queue_error_tasks(error_analysis)
+        try:   # 排队失败（路由 / GitHub）不挡住假设登记和报告；错误原样打印
+            if result["alert"]:
+                queued["drift_alert"] = queue_alert(result["alert"])
+            if error_analysis["status"] == "ok":
+                queued["error_tasks"] = queue_error_tasks(error_analysis)
+        except Exception as exc:  # noqa: BLE001
+            queued["error"] = f"{type(exc).__name__}: {exc}"
+            print(json.dumps({"queue": queued}, ensure_ascii=False))
+            return 1
         print(json.dumps({"queue": queued}, ensure_ascii=False))
     return 0
 
