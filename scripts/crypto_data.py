@@ -136,6 +136,7 @@ def deribit_dvol(cur: str) -> pd.Series:
     d = pd.DataFrame(rows, columns=["ts", "o", "h", "l", "c"])
     s = pd.Series(d["c"].astype(float).values, index=pd.to_datetime(d["ts"], unit="ms").dt.normalize(), name="DVOL")
     s = s[~s.index.duplicated(keep="last")].sort_index()
+    s = s[s.index < pd.Timestamp.utcnow().tz_localize(None).normalize()]   # 今天没收完的不要
     print(f"[Deribit] DVOL {cur}：{s.index[0].date()} ~ {s.index[-1].date()}，{len(s)} 天")
     return s
 
