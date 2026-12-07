@@ -176,7 +176,7 @@ def render_markdown(report: dict) -> str:
         f"- 日期无效 {s['invalid_dates']:,}；重复键 {s['duplicate_keys']:,} 组（涉及 {s['duplicate_rows_in_duplicate_keys']:,} 行）。",
         f"- 负成交量 {s['negative_volume_rows']:,} 行；short 大于 total {s['short_greater_than_total_rows']:,} 行。",
         f"- 面板匹配 {r['matched_finra_ticker_sessions']:,} 个证券日；在 FINRA 每只证券首末观测区间内，面板正成交量证券日缺 FINRA 行 {r['missing_finra_rows_vs_panel_sessions']:,} / {r['panel_positive_volume_ticker_sessions_in_finra_observation_bounds']:,}（{_pct(r['missing_rate_vs_panel_sessions'])}）。",
-        f"- FINRA 场外 total 不高于面板全市场 Volume 的比例：{_pct(r['total_le_full_market_volume_rate'])}（{r['total_le_full_market_volume_count']:,}/{r['matched_finra_ticker_sessions']:,}）。这是范围核对，不保证两端报告口径完全相同。",
+        f"- FINRA 场外 total 不高于面板全市场 Volume 的比例：{_pct(r['total_le_full_market_volume_rate'])}（{r['total_le_full_market_volume_count']:,}/{r['matched_finra_ticker_sessions']:,}）；P99 场外/面板量比 {_fmt(r['p99_offexchange_total_to_panel_volume'])}。高于面板 Volume 的证券日需再核对范围和个股价格/拆并股因素。",
         "", "## 年度覆盖", "", "| 年份 | 行数 | 证券数 | 有记录日期 | 面板正成交量证券日 | 缺失证券日 | 缺失比例 |", "|---:|---:|---:|---:|---:|---:|---:|"]
     for y in report["annual_coverage"]:
         lines.append(f"| {y['year']} | {y['rows']:,} | {y['tickers']:,} | {y['observed_dates']:,} | {y['panel_ticker_sessions']:,} | {y['missing_panel_ticker_sessions']:,} | {_pct(y['missing_rate_vs_panel_sessions'])} |")
@@ -224,5 +224,6 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
+
 
 
