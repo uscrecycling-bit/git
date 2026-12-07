@@ -35,6 +35,7 @@ summary::-webkit-details-marker{display:none}
 .src{color:var(--mute);font-size:13px;margin-top:8px}
 footer{max-width:1100px;margin:auto;padding:0 max(5vw,16px) 30px;color:var(--mute);font-size:13px}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+.live{max-width:1100px;margin:auto;padding:0 max(5vw,12px);}
 </style>
 </head>
 <body>
@@ -42,6 +43,14 @@ footer{max-width:1100px;margin:auto;padding:0 max(5vw,16px) 30px;color:var(--mut
 <h1>SQRC Data Center</h1>
 <div class="meta">仿 W3Data “Popular Data” 15 项，全部用我们自己的数据（Alpaca、FINRA、SEC、FRED），每个交易日收盘后自动更新。点每一项展开看。💭 研究参考，不构成投资建议。</div>
 </header>
+<section class="live" aria-label="实时行情">
+<h2 style="font-size:18px;margin:4px 0 6px">实时行情</h2>
+<p class="meta" style="margin:0 0 8px">TradingView 免费行情小工具（含盘前盘后，部分可能延迟），只供看价；下面各项是收盘后的系统数据。</p>
+<div class="tradingview-widget-container"><div class="tradingview-widget-container__widget"></div>
+<script type="text/javascript" src="https://s3.tradingview.com/external-embedding/embed-widget-market-quotes.js" async>
+{"width": "100%", "height": 620, "symbolsGroups": [{"name": "重点股票", "symbols": [{"name": "NASDAQ:TSLA", "displayName": "TSLA"}, {"name": "NASDAQ:NVDA", "displayName": "NVDA"}, {"name": "NASDAQ:AMD", "displayName": "AMD"}, {"name": "NYSE:TSM", "displayName": "TSM"}, {"name": "NASDAQ:MU", "displayName": "MU"}, {"name": "NASDAQ:META", "displayName": "META"}, {"name": "NASDAQ:GOOGL", "displayName": "GOOGL"}, {"name": "NASDAQ:AAPL", "displayName": "AAPL"}, {"name": "NASDAQ:MSFT", "displayName": "MSFT"}, {"name": "NASDAQ:AMZN", "displayName": "AMZN"}, {"name": "NASDAQ:SPCX", "displayName": "SPCX"}, {"name": "NYSE:GEV", "displayName": "GEV"}, {"name": "NYSE:VST", "displayName": "VST"}, {"name": "NASDAQ:SOXX", "displayName": "SOXX"}]}, {"name": "主要指数", "symbols": [{"name": "AMEX:SPY", "displayName": "SPY 标普 500"}, {"name": "NASDAQ:QQQ", "displayName": "QQQ 纳指 100"}, {"name": "AMEX:DIA", "displayName": "DIA 道指"}, {"name": "AMEX:IWM", "displayName": "IWM 罗素 2000"}, {"name": "TVC:VIX", "displayName": "VIX 恐慌指数"}]}], "showSymbolLogo": false, "isTransparent": true, "colorTheme": "light", "locale": "zh_CN"}
+</script></div>
+</section>
 <main id="list"></main>
 <footer>数据与图都在 GitHub 仓库 uscrecycling-bit/git，本页只是目录。图片按每日最新版本显示；如果看到旧图，下拉刷新。</footer>
 <script>
