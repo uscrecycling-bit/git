@@ -18,6 +18,25 @@ def test_split_cohorts_drops_straddlers():
     assert list(disc) == [True, False, False] and list(val) == [False, False, True]
 
 
+def test_split_cohorts_uses_actual_session_exit_for_session_horizons():
+    sessions = pd.bdate_range("2024-01-01", periods=15)
+    signals = pd.DatetimeIndex([sessions[0], sessions[4], sessions[5], sessions[9]])
+    discovery, validation = bu.split_cohorts(
+        signals, None, sessions[10], sessions=sessions, holding_sessions=5
+    )
+    # First exits pre-split; second exits exactly on split; third straddles; last enters on split.
+    assert list(discovery) == [True, False, False, False]
+    assert list(validation) == [False, False, False, True]
+
+
+def test_split_cohorts_requires_session_calendar_for_session_horizon():
+    import pytest
+
+    with pytest.raises(ValueError, match="sessions is required"):
+        bu.split_cohorts(pd.DatetimeIndex(["2024-01-01"]), None,
+                         pd.Timestamp("2024-02-01"), holding_sessions=5)
+
+
 def test_newey_west_reduces_t_for_autocorrelated():
     rng = np.random.default_rng(0)
     e = rng.normal(0.01, 0.02, 400)
