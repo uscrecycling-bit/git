@@ -108,6 +108,9 @@ def _frame(d, df, want):
 
 def daily(old: pd.DataFrame, want: set[str]) -> pd.DataFrame:
     have = set(pd.to_datetime(old["date"]).unique()) if len(old) else set()
+    if os.environ.get("DP_REFILL") == "1":
+        have = set()          # 名单加了新代码（如历史成分）：全部日期重取一遍，新代码的历史一起补上
+        print("[暗池] DP_REFILL=1：全部日期重取")
     today = pd.Timestamp.today().normalize()
     first = min(have) if have else today
     # 先补最近（向前），再往回补历史（向后，从新到旧）
@@ -253,6 +256,12 @@ def _ats_kind(old: pd.DataFrame, want: set[str], code: str, kind: str) -> pd.Dat
 def _tickers(paths: list[Path]) -> set[str]:
     want: set[str] = set()
     for p in paths:
+        if p.exists() and p.name.startswith("members"):
+            # 时点标普成分（含已退市 / 改名的历史成分）——防幸存者偏差（Codex 质检 #80 发现只覆盖 42%）
+            m = pd.read_pickle(p)
+            for st in m["set"]:
+                want |= {str(t) for t in st} | {str(t).replace("-", ".") for t in st}
+            continue
         if p.exists():
             df = pd.read_csv(p)
             col = next((c for c in df.columns if c.lower() in ("ticker", "symbol", "代码")), df.columns[0])

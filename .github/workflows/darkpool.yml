@@ -5,6 +5,10 @@ name: 暗池数据中心
 
 on:
   workflow_dispatch:
+    inputs:
+      refill:
+        description: "1 = 全部日期重取（代码名单加了新代码时用）"
+        default: "0"
   schedule:
     - cron: "7 23 * * 1-5"    # 收盘后 FINRA 当天文件发布后
     - cron: "27 */6 * * *"    # 补历史
@@ -31,7 +35,7 @@ jobs:
         run: |
           mkdir -p prev out
           base="https://github.com/${{ github.repository }}/releases/download/data-prices"
-          for f in finra_short.parquet darkpool_ats.parquet broad_universe.csv delisted_universe.csv stock_features.parquet; do
+          for f in finra_short.parquet darkpool_ats.parquet broad_universe.csv delisted_universe.csv stock_features.parquet members.pkl.gz; do
             curl -fsSL -o "prev/$f" "$base/$f" || rm -f "prev/$f"
           done
           ls -la prev
@@ -39,8 +43,9 @@ jobs:
         env:
           SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT }}
           DP_BUDGET_MIN: "170"
+          DP_REFILL: ${{ inputs.refill }}
           PYTHONUNBUFFERED: "1"
-        run: python scripts/build_darkpool.py out prev/finra_short.parquet prev/darkpool_ats.parquet prev/broad_universe.csv prev/delisted_universe.csv data/universe_liquid.csv
+        run: python scripts/build_darkpool.py out prev/finra_short.parquet prev/darkpool_ats.parquet prev/broad_universe.csv prev/delisted_universe.csv data/universe_liquid.csv prev/members.pkl.gz
       - name: 暗池仓位（净卖空 20 日累计，全市场）
         continue-on-error: true
         run: |
