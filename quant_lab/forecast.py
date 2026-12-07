@@ -129,9 +129,9 @@ def walk_forward(f: pd.DataFrame, y: pd.DataFrame, start="2012-01-01", step="QS"
 
 
 def brier(p, y):
-    p, y = np.asarray(p), np.asarray(y)
-    ok = np.isfinite(p) & np.isfinite(y)
-    return float(np.mean((p[ok] - y[ok]) ** 2))
+    """统一到 AQMRE（`quant_lab.mre.brier`，同样剔除 NaN）；保留旧接口和参数顺序。"""
+    from quant_lab.mre.probability import brier as _brier
+    return _brier(y, p)
 
 
 def auc(p, y):
