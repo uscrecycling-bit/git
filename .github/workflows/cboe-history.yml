@@ -10,7 +10,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: cboe-history
+  group: cboe-pc-writer
   cancel-in-progress: false
 
 jobs:
