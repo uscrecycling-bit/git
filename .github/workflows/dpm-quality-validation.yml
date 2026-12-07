@@ -1,8 +1,9 @@
 name: Temporary DPM quality validation
 on:
+  pull_request:
+    branches: [main]
   push:
     branches: [codex/34-dpm-qa-20261206]
-  workflow_dispatch:
 permissions:
   contents: write
 concurrency:
@@ -15,7 +16,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.ref_name }}
+          ref: ${{ github.head_ref || github.ref_name }}
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -33,4 +34,4 @@ jobs:
           git config user.email 41898282+github-actions[bot]@users.noreply.github.com
           git add reports/dpm/数据质量.md reports/dpm/数据质量.json
           git commit -m "data: generate DPM quality audit"
-          git push
+          git push origin HEAD:${{ github.head_ref || github.ref_name }}
