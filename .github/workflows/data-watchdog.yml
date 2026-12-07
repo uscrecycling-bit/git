@@ -29,6 +29,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: python scripts/data_watchdog.py
+      - name: 下载 OCC 上一版汇总，作为统一期权表输入
+        run: python scripts/fetch_price_cache.py occ
       - name: 期权 / 主力资金 / 暗池价位合成数据库表，发布到 Release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -42,5 +44,6 @@ jobs:
           git pull -q --rebase origin main || true
           python scripts/fetch_price_cache.py --manifest-add out data/prices_manifest.json
           git add shared/数据库体检.md data/prices_manifest.json
+          git add reports/options/ 2>/dev/null || true
           git commit -m "数据库体检 $(date -u +%Y-%m-%d)" || exit 0
           for i in 1 2 3 4 5; do git pull --rebase -X theirs && git push && break; git rebase --abort 2>/dev/null; sleep $((i*5)); done

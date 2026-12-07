@@ -1,21 +1,18 @@
-"""把仓库里按股票分散存的派生数据合成数据库表，发布到 Release `data-prices`，写进清单，所有 AI 一行就能读：
-
-  options_daily.parquet   期权每日汇总（data/options_hist）：看涨 / 看跌成交、PC、ATM IV、偏度…
-  options_feat.parquet    期权特征（data/options_feat）
-  flow_daily.parquet      主力资金 + 暗池大单（data/flow）：主动净流入、大单、场外占比、场外大宗、大宗均价…
-  darkpool_levels.parquet 暗池大单价位（data/darkpool/levels.csv）
-
-每张表都是长表：date, ticker, 其余列。只有派生汇总，没有逐笔和原始期权链。
-用法：python scripts/build_repo_tables.py <输出目录>
-"""
+"""Build shared derived-data Parquet tables and the source-tagged options table."""
 from __future__ import annotations
 
+import json
 import sys
 from pathlib import Path
 
 import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT / "scripts") not in sys.path:
+    sys.path.insert(0, str(ROOT / "scripts"))
+from options_sources import (build_unified, compare_sources, load_cboe_chain_folder,
+                             load_latest_session, render_markdown, snapshot_sha256)  # noqa: E402
+
 TABLES = {"options_daily.parquet": "data/options_hist", "options_feat.parquet": "data/options_feat",
           "flow_daily.parquet": "data/flow"}
 
@@ -46,11 +43,44 @@ def stack(folder: Path) -> pd.DataFrame:
 def main(argv: list[str]) -> int:
     out = Path(argv[0] if argv else "out")
     out.mkdir(parents=True, exist_ok=True)
+    sources = {}
     for name, folder in TABLES.items():
-        t = stack(ROOT / folder)
-        if len(t):
-            t.to_parquet(out / name, index=False, compression="zstd")
-            print(f"[数据库表] {name}：{t['ticker'].nunique()} 只，{t['date'].min().date()} ~ {t['date'].max().date()}，{len(t)} 行")
+        table = stack(ROOT / folder)
+        if len(table):
+            table.to_parquet(out / name, index=False, compression="zstd")
+            print(f"[数据库表] {name}：{table['ticker'].nunique()} 只，{table['date'].min().date()} ~ {table['date'].max().date()}，{len(table)} 行")
+        if name in ("options_daily.parquet", "options_feat.parquet"):
+            sources[name] = table
+
+    # OCC is a Release input, fetched before this build by data-watchdog.yml.
+    occ_path = ROOT / "data_cache" / "occ_oi.parquet"
+    occ = pd.read_parquet(occ_path) if occ_path.exists() else pd.DataFrame()
+    cboe = load_cboe_chain_folder(ROOT / "data" / "options_chain")
+    unified = build_unified(sources.get("options_daily.parquet", pd.DataFrame()),
+                            sources.get("options_feat.parquet", pd.DataFrame()), occ, cboe,
+                            latest_session=load_latest_session(ROOT / "data" / "prices_manifest.json"))
+    if len(unified):
+        unified.to_parquet(out / "options_unified.parquet", index=False, compression="zstd")
+        print(f"[数据库表] options_unified.parquet：{len(unified)} 行；来源 {unified['source'].value_counts().to_dict()}")
+        latest = load_latest_session(ROOT / "data" / "prices_manifest.json")
+        audit = compare_sources(unified, latest)
+        audit["snapshots"] = {
+            "options_daily_source_dir": snapshot_sha256(ROOT / "data" / "options_hist"),
+            "options_feat_source_dir": snapshot_sha256(ROOT / "data" / "options_feat"),
+            "occ_oi.parquet": snapshot_sha256(occ_path),
+            "cboe_options_chain_dir": snapshot_sha256(ROOT / "data" / "options_chain"),
+            "prices_manifest.json": snapshot_sha256(ROOT / "data" / "prices_manifest.json"),
+            "options_unified.parquet": snapshot_sha256(out / "options_unified.parquet"),
+        }
+        report_dir = ROOT / "reports" / "options"
+        report_dir.mkdir(parents=True, exist_ok=True)
+        (report_dir / "来源核对.json").write_text(
+            json.dumps(audit, ensure_ascii=False, indent=2, allow_nan=False) + "\n", encoding="utf-8"
+        )
+        (report_dir / "来源核对.md").write_text(render_markdown(audit), encoding="utf-8")
+    else:
+        print("[数据库表] 四路期权来源目前都没有可用摘要；不生成空表")
+
     lv = ROOT / "data/darkpool/levels.csv"
     if lv.exists():
         x = pd.read_csv(lv).rename(columns={"日期": "date", "代码": "ticker"})

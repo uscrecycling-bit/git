@@ -5,6 +5,9 @@ on:
     - cron: "25 23 * * 1-5"
 permissions:
   contents: write
+concurrency:
+  group: cboe-pc-writer
+  cancel-in-progress: false
 jobs:
   run:
     runs-on: ubuntu-latest

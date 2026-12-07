@@ -10,6 +10,7 @@
     python scripts/fetch_price_cache.py features   # 全部股票派生特征（恐惧贪婪、短/中/长趋势、OBV、CMF…，近 3 年）
     python scripts/fetch_price_cache.py finra      # 全部股票 FINRA 暗池卖空量（近约 400 个交易日）
     python scripts/fetch_price_cache.py fundamentals  # 全部股票 PIT 基本面（SEC，按申报日）
+    python scripts/fetch_price_cache.py options_unified  # 四路期权派生摘要合一（仅 Release 资产）
 
 下载后按提示设置环境变量，例如：
     export PRICE_CACHE=data_cache/prices_alpaca.pkl PRICE_SOURCE=alpaca
@@ -34,7 +35,7 @@ FILES = {"alpaca": "prices_alpaca.pkl", "spliced": "prices_spliced.pkl"}
 SOURCE = {"alpaca": "alpaca", "spliced": "alpaca_spliced"}
 # 全部股票的派生数据（scripts/build_stock_data.py 生成；parquet，不压缩包装）
 PARQUET = {"features": "stock_features.parquet", "finra": "finra_short.parquet", "ats": "darkpool_ats.parquet",
-           "options": "options_daily.parquet", "options_feat": "options_feat.parquet",
+           "options": "options_daily.parquet", "options_feat": "options_feat.parquet", "options_unified": "options_unified.parquet",
            "flow": "flow_daily.parquet", "dp_levels": "darkpool_levels.parquet", "occ": "occ_oi.parquet", "fundamentals": "fundamentals_pit.parquet"}
 OUT_DIR = "data_cache"
 
