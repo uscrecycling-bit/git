@@ -29,6 +29,8 @@ SSD 是唯一证券数据存储。采集程序仍写入仓库现有 `data/` 结�
 | **DIX 核对** | `data/dix/核对.json` | `scripts/dix_check.py`（每日） | 我们的 DIX 和 SqueezeMetrics 免费 DIX 的相关系数；不存对方数据，只做核对。 |
 
 > **只人工核对、不接进系统**（用户 2026-12-06 定）：ChartExchange、Stockgrid 等网站的暗池页面可以免费浏览，拿来人工比对我们的暗池数据；不写爬虫、不存它们的数据、不进回测和信号。
+> **Unusual Whales**（2026-12-06 用户定）同样只供人工浏览（可先用 7 天免费试用，需要再订网页版，不订 API）：历史只有约 90 天、算法不公开，不进数据库、回测和信号。
+> **数据订阅决定**（2026-12-06）：期权 + 暗池的主数据订 **Alpaca Algo Trader Plus**（$99/月，SIP 全市场逐笔含场外 D 标记、OPRA 期权、1 万次/分钟）；ThetaData Options Standard 等要做 2016–2023 期权回测时再订一个月。
 
 ## 期权和暗池数据库表（Release `data-prices`，数据库看门狗每天早晚各合成一次）
 
