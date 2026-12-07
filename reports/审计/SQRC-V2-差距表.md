@@ -18,7 +18,7 @@
 | Backtesting 回测 | `backtest.py`、`backtest_utils.py`、`event_study.py`、`event_labels.py`、`overfit.py`、`research_protocol.run_study` | 🟡 backtest.yml 最近失败 | 56 个 examples 各自写回测，只有少数接 split_cohorts；没有统一登记 | 新研究一律 `run_study`；旧结论按需重跑登记 | 41 ✅、43 |
 | Portfolio 组合 | `allocation.py`、`scripts/paper_portfolio.py`、`paper_trading.py`、`model_arena.py` | ✅ 模拟盘每日 | 没有优化器（Markowitz / HRP / 风险平价）；协方差收缩刚有 | 门 3（≥3 个因子过关）再做 | 门 3 |
 | Risk 风险 | `unified_model/discipline.py`（1% 风险、8% 止损）、ATR 止损（3 处实现） | ✅ 随模拟盘 | 无 VaR / CVaR / 回撤预算；ATR 重复 | 门 3；ATR 合并 | 门 3、40-重复 |
-| Self-Evolution 自我进化 | `simons_evolution/`（候选验证、错误学习、预测复盘、权重登记、升级生命周期）、`aoe/`、`see_*.yml` | 🟡 see_daily / see_weekly 从未运行；see_monthly 失败 | 错误学习没有自动生成研究任务；晋级没接登记表 | 晋级只认 `research_protocol.promotable` + 封存段复核 | 45、44 |
+| Self-Evolution 自我进化 | `simons_evolution/`（候选验证、错误学习、预测复盘、权重登记、升级生命周期）、`aoe/`、`see_*.yml` | 🟡 see_daily / see_weekly 新加、待首跑；see_monthly 失败（导入错误，已修） | 错误学习没有自动生成研究任务；晋级没接登记表 | 晋级只认 `research_protocol.promotable` + 封存段复核 | 45、44 |
 
 ## 2. AQMRE 六个方向
 
@@ -93,7 +93,7 @@
 | `w3-reverse.yml` | ✅ | 2026-12-06 | 2026-12-06 |
 | `pages-build-deployment` | ✅ | 2026-12-07 | 2026-12-07 |
 
-需要处理：`backtest.yml`、`see_monthly.yml`（最近失败）；`see_daily.yml`、`see_weekly.yml`（从未运行，定时可能没生效）；`full-report-direction-validation.yml`（删）。→ Codex 修复，Claude 复查。
+需要处理：`backtest.yml`（最近失败）→ Codex。`see_monthly.yml` 失败原因是脚本找不到 `simons_evolution` 包（缺 sys.path）→ Claude 已在 AQMRE 自动升级 PR 修复。`see_daily.yml`、`see_weekly.yml` 是 12-06 晚才加的，定时还没到，不是故障。`full-report-direction-validation.yml` 已删。
 
 ## 5. 全部代码清单（quant_lab / scripts / examples / simons_evolution / ssd / aoe）
 

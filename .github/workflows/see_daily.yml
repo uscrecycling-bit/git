@@ -6,7 +6,7 @@ on:
     - cron: "45 23 * * 1-5"
 
 permissions:
-  contents: read
+  contents: write
   issues: write
 
 concurrency:
@@ -22,7 +22,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: python -m pip install pandas numpy pytest
+      - run: python -m pip install pandas numpy scipy pytest
       - name: Run SEE forecast and error-learning tests
         run: PYTHONPATH=. python -m pytest -q tests/test_see_forecast_review.py tests/test_see_task_queue.py tests/test_see_error_learning.py
       - name: Review matured SPY predictions, stratify errors, and queue AOE tasks
@@ -30,6 +30,13 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}
         run: python scripts/see_daily.py --enqueue
+      - name: 提交新假设（AQMRE 待检验队列）
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898341+github-actions[bot]@users.noreply.github.com"
+          git add data/research/hypotheses.csv data/research/budgets.csv 2>/dev/null || true
+          git commit -m "SEE 错误学习 → AQMRE 新假设 $(date -u +%Y-%m-%d)" || exit 0
+          for i in 1 2 3 4 5; do git pull --rebase && git push && break; git rebase --abort 2>/dev/null; sleep $((i*5)); done
       - uses: actions/upload-artifact@v4
         if: always()
         with:
