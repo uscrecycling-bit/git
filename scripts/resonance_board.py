@@ -145,6 +145,88 @@ def stage(d: pd.DataFrame) -> str:
     return "②上升" if slope > 0 and above else "④下跌" if slope < 0 and not above else ("③做顶" if slope > 0 else "①筑底")
 
 
+def five_methods(x) -> tuple[str, int]:
+    """用户 2026-12-06 选的五大技术方法，各给一句结论，并数几项偏多（0–5）：
+    道氏（趋势）· 威科夫（量价、吸筹派发）· 米勒维尼（趋势模板 / VCP 突破）· 欧奈尔（RS ≥80 龙头 + 放量突破）· 温斯坦（阶段）。"""
+    g = lambda k: x.get(k, "") if isinstance(x.get(k, ""), str) else ""  # noqa: E731
+    book, wy, dw, vc, st = g("书本"), g("威科夫"), g("道氏"), g("VCP"), g("阶段")
+    rs = x.get("RS评级", np.nan)
+    m = "模板" if "趋势模板" in book else ""
+    m = "+".join([y for y in (m, vc) if y]) or "—"
+    o = f"RS{int(rs)}" if pd.notna(rs) else "RS—"
+    if "放量突破" in book:
+        o += " 突破"
+    parts = [f"道氏{dw or '—'}", f"威科夫{wy.split('（')[0] or '—'}", f"米勒维尼{m}", f"欧奈尔{o}", f"温斯坦{st or '—'}"]
+    bull = sum([dw == "上升", any(k in wy for k in ("吸筹", "SOS", "LPS", "弹簧", "底部承接")),
+                "趋势模板" in book or vc in ("VCP收缩", "VCP突破"), pd.notna(rs) and rs >= 80, st == "②上升"])
+    return " · ".join(parts), int(bull)
+
+
+def _swings(x: pd.Series, k: int = 5) -> tuple[list, list]:
+    """摆动高低点（左右各 k 天里最高 / 最低）；只用已确认的点（最后 k 天不算）。"""
+    v = x.to_numpy()
+    hi, lo = [], []
+    for i in range(k, len(v) - k):
+        w = v[i - k:i + k + 1]
+        if v[i] == w.max():
+            hi.append((i, v[i]))
+        elif v[i] == w.min():
+            lo.append((i, v[i]))
+    return hi, lo
+
+
+def dow(d: pd.DataFrame, days: int = 180) -> str:
+    """道氏理论（用户 2026-12-06 选的五大技术方法之一：判断趋势）。自己的话：
+    看近 180 天收盘的摆动高低点——最近两个高点一个比一个高、两个低点也一个比一个高 = 上升趋势；
+    都一个比一个低 = 下降趋势；其余 = 震荡。收盘跌破最近摆动低点（上升中）记“上升受损”，站上最近摆动高点（下降中）记“下降受损”。💭 观察"""
+    c = d["Close"].tail(days)
+    if len(c) < 60:
+        return ""
+    hi, lo = _swings(c)
+    if len(hi) < 2 or len(lo) < 2:
+        return "震荡"
+    hh, hl = hi[-1][1] > hi[-2][1], lo[-1][1] > lo[-2][1]
+    lh, ll = hi[-1][1] < hi[-2][1], lo[-1][1] < lo[-2][1]
+    last = c.iloc[-1]
+    if hh and hl:
+        return "上升受损" if last < lo[-1][1] else "上升"
+    if lh and ll:
+        return "下降受损" if last > hi[-1][1] else "下降"
+    return "震荡"
+
+
+def vcp(d: pd.DataFrame) -> str:
+    """米勒维尼 VCP（波动收缩形态，用户 2026-12-06：“米勒维尼——寻找突破机会”）。自己的话：
+    前提在上升趋势（收盘 > 50 日 > 200 日线）；近 120 天里从摆动高点到之后低点的回调至少 2 次，而且一次比一次浅
+    （每次 ≤ 上次 ×0.8），最后一次 ≤12%；近 10 天均量 < 50 日均量 ×0.8（量缩）。
+    收盘在枢轴（最近摆动高点）下方 6% 以内 = “VCP收缩”；收盘突破枢轴且量 ≥1.4 倍 = “VCP突破”。💭 观察，Codex 任务 33 另做原法回测"""
+    c, h, l, v = d["Close"], d["High"], d["Low"], d["Volume"]
+    if len(c) < 200:
+        return ""
+    m50, m200 = c.rolling(50).mean().iloc[-1], c.rolling(200).mean().iloc[-1]
+    if not (c.iloc[-1] > m50 > m200):
+        return ""
+    x = c.tail(120)
+    hi, lo = _swings(x, 4)
+    depths = []
+    for i, (j, p) in enumerate(hi):
+        nxt = hi[i + 1][0] if i + 1 < len(hi) else len(x)
+        lows = [q for (m, q) in lo if j < m < nxt]
+        if lows:
+            depths.append(1 - min(lows) / p)
+    if len(depths) < 2:
+        return ""
+    seq = depths[-3:]
+    tight = all(seq[i] <= seq[i - 1] * 0.8 for i in range(1, len(seq))) and depths[-1] <= 0.12
+    dry = v.tail(10).mean() < 0.8 * v.tail(50).mean()
+    pivot = hi[-1][1]
+    if tight and c.iloc[-1] > pivot and v.iloc[-1] >= 1.4 * v.iloc[-51:-1].mean():
+        return "VCP突破"
+    if tight and dry and pivot * 0.94 <= c.iloc[-1] <= pivot:
+        return "VCP收缩"
+    return ""
+
+
 def book_signals(d: pd.DataFrame) -> list[str]:
     """书本规则（自己的话，💭 未回测）：
     墨菲 背离：近 20 日收盘创新高 / 新低，但 RSI14 没有同步创新高 / 新低。
@@ -794,9 +876,11 @@ def main():
                      **(bottom_check(d, mf, sd) or {}), **(top_check(d, mf, sd, sc) or {}), "量价比": updown_vol(d), "威科夫": wyckoff(d),
                      "区间位置": float((d["Close"].iloc[-1] - d["Low"].iloc[-61:-1].min()) / max(d["High"].iloc[-61:-1].max() - d["Low"].iloc[-61:-1].min(), 1e-9)),
                      # 欧奈尔 RS 原始分：近 3 个月权重加倍（0.4×3月 + 0.2×6月 + 0.2×9月 + 0.2×12月），之后在全名单里排百分位
+                     "道氏": dow(d), "VCP": vcp(d),
                      "RS原始": rs_raw(d["Close"]), "β": beta_vs(d["Close"], spy), "波动60": float(d["Close"].pct_change().tail(60).std()), **dict(zip(("Hurst", "半衰期", "股性"), stock_type(d["Close"]))), "离52周高": float(d["Close"].iloc[-1] / d["High"].tail(252).max() - 1)})
     r = pd.DataFrame(rows).sort_values(["排序", "技术"], ascending=False)
     r["RS评级"] = (r["RS原始"].rank(pct=True) * 99).round()
+    r[["五大方法", "五大多头"]] = r.apply(five_methods, axis=1, result_type="expand")
     # 威科夫修正（用户 2026-12-05：TSLA 按威科夫是派发）：区间位置 + 主力大单比“之前是涨是跌”更能说明筹码去向。
     # 价格在区间上 1/3、主力 5 日净卖 >0.5%（或个股派发日 ≥5）→ 顶部出货（派发迹象）；在下 1/3、主力净买 >0.5% → 底部吸筹。
     top_sell = (r["区间位置"] >= 0.67) & ((r["资金"] < -0.005) | (r["派发日"].fillna(0) >= 5) & (r["资金"].fillna(0) <= 0))
@@ -836,6 +920,10 @@ def main():
             L += ["**股性**（欧内斯特·陈：Hurst <0.45 回归型 → 低买高卖；>0.55 趋势型 → 突破追随；半衰期 = 偏离后回到一半要几天）：" + "；".join(
                 f"{x['代码']} {x['股性'] or '—'}（H {x['Hurst']:.2f}" + (f"，半衰期 {x['半衰期']:.0f} 天）" if np.isfinite(x["半衰期"]) and x["半衰期"] < 250 else "）")
                 for _, x in fr.iterrows() if pd.notna(x.get("Hurst"))), ""]
+        if "五大方法" in fr.columns:
+            L += ["**五大技术方法**（用户 2026-12-06 选定：道氏判趋势 · 威科夫看量价吸筹派发 · 米勒维尼找突破 · 欧奈尔认强势股 · 温斯坦判阶段；“几项偏多”只是计数，💭 未回测）", "",
+                  "| 代码 | 几项偏多 | 道氏 · 威科夫 · 米勒维尼 · 欧奈尔 · 温斯坦 |", "|---|---:|---|"]
+            L += [f"| {x['代码']} | {int(x['五大多头'])}/5 | {x['五大方法']} |" for _, x in fr.iterrows()] + [""]
     strong = r[(r["相对20"] > 0) & (r["相对60"] > 0) & (r["技术"] >= 4) & (r["ADX值"] >= 20) & ~(r["相对行业20"] < 0)
                & (r["阶段"] == "②上升")].sort_values("相对60", ascending=False).head(15)
     # 🔻 底部判断：重点关注里在底部区的全部列出，其他只列 ✅ / 🟡
@@ -1098,6 +1186,9 @@ def today_list(r: pd.DataFrame, day, above: bool) -> list[str]:
             na = lambda v, f="{}": "—" if pd.isna(v) else f.format(v)  # noqa: E731
             L.append(f"| {t} | {x['收盘']:.2f} | {x['5日']:+.1%} | {na(x['阶段'])} | {int(x['技术']):+d} | {'—' if pd.isna(x['资金']) else format(x['资金'], '+.1%')} | "
                      f"{na(x['情绪档'])} | {na(x['支撑'], '{:.0f}')} / {na(x['阻力'], '{:.0f}')} | {str(x['统一结论']).split('（')[0]}{bt} |")
+        if "五大方法" in rr.columns:
+            L += ["", "**五大技术方法**（道氏 · 威科夫 · 米勒维尼 · 欧奈尔 · 温斯坦；几项偏多 / 5，💭 未回测）：", ""]
+            L += [f"- **{t}** {int(rr.loc[t, '五大多头'])}/5：{rr.loc[t, '五大方法']}" for t in focus if pd.notna(rr.loc[t, "五大多头"])]
         L += [""]
     L += ["## 🟢 可以买（SQM ✅ 且技术确认：②上升、技术 ≥3；按趋势分排序前 10）", ""]
     if len(buy):
