@@ -1,0 +1,2 @@
+时间,来源,研究族,假设,预算,诊断,状态
+2026-12-07T12:06:55Z,SEE错误学习,SEE错误学习·forecast_market_state=stress_forecast,SPY 20 日上涨概率预测在“forecast_market_state=stress_forecast”时持续偏差（两段 Brier 都高于其余样本）；检验：该状态下单独再校准或改用历史概率基准，样本外 Brier 是否显著下降,2,"{""n"": 457, ""brier"": 0.23675031382056896, ""complement_brier"": 0.2333698887414962, ""early_n"": 156, ""early_excess"": 0.010537361584885302, ""late_n"": 301, ""late_excess"": 0.005530679965656732}",待检验
