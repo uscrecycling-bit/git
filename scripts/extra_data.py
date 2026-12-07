@@ -71,35 +71,26 @@ def short_interest():
             "、".join(f"{r['代码']} {r['回补天数']:.1f} 天（空头 {r['空头变化']:+.0%}）" for _, r in top.iterrows())]
 
 
-# ---------- 2. Cboe 全市场 Put/Call（每日市场统计） ----------
+# ---------- 2. Cboe 全市场 Put/Call（唯一写入实现：options_free.py） ----------
 def cboe_pc(days: int = 10):
-    """Cboe 每日市场统计页面（公开 HTML 表格，?dt=日期）。"""
-    names = {"总P/C": "TOTAL PUT/CALL RATIO", "股票P/C": "EQUITY PUT/CALL RATIO",
-             "指数P/C": "INDEX PUT/CALL RATIO", "SPX P/C": "SPX + SPXW + SPXO PUT/CALL RATIO"}
-    hdr = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Safari/537.36"}
-    rows = []
-    for day in pd.bdate_range(end=pd.Timestamp.today().normalize() - pd.Timedelta(days=1), periods=days):
-        r = requests.get("https://www.cboe.com/us/options/market_statistics/daily/", params={"dt": f"{day:%Y-%m-%d}"},
-                         headers=hdr, timeout=30)
-        if r.status_code != 200:
-            continue
-        text = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", r.text))
-        rec = {"日期": f"{day:%Y-%m-%d}"}
-        for k, label in names.items():
-            m = re.search(re.escape(label) + r"\s+([0-9]*\.[0-9]+)", text)
-            if m:
-                rec[k] = float(m.group(1))
-        if "总P/C" in rec:
-            rows.append(rec)
-    if not rows:
-        raise RuntimeError("Cboe 没有返回数据")
-    out = merge_save(pd.DataFrame(rows), MACRO / "cboe_pc.csv", "日期")
+    """委托 options_free.pc_backfill 更新同一 P/C 文件；本模块不直接写 cboe_pc.csv。"""
+    import options_free
+
+    path = MACRO / "cboe_pc.csv"
+    start = "2019-10-07"
+    if path.is_file():
+        old = pd.read_csv(path, parse_dates=["日期"])
+        if not old.empty:
+            start = max(pd.Timestamp(start), old["日期"].max() - pd.offsets.BDay(days))
+            start = start.strftime("%Y-%m-%d")
+    options_free.pc_backfill(start, None)
+    out = pd.read_csv(path, parse_dates=["日期"])
     x = out["股票P/C"].dropna() if "股票P/C" in out else out["总P/C"].dropna()
     pct = (x < x.iloc[-1]).mean() if len(x) > 20 else np.nan
-    return [f"**Cboe Put/Call（{out['日期'].iloc[-1]}）**：总 {out['总P/C'].iloc[-1]:.2f}"
-            + (f"，股票 {out['股票P/C'].iloc[-1]:.2f}" if "股票P/C" in out else "")
+    latest = out.iloc[-1]
+    return [f"**Cboe Put/Call（{latest['日期']:%Y-%m-%d}）**：总 {latest['总P/C']:.2f}"
+            + (f"，股票 {latest['股票P/C']:.2f}" if "股票P/C" in out else "")
             + (f"（历史分位 {pct:.0%}；高 = 恐慌，低 = 贪婪）" if np.isfinite(pct) else "（累积中）")]
-
 
 # ---------- 3. 融资余额（FINRA 月度 margin statistics） ----------
 def margin():
