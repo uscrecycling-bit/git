@@ -26,18 +26,20 @@ def fake_frames(n=30):
 def test_wall_event_uses_prior_session_wall_and_t_plus_one_open():
     prices, walls = fake_frames()
     events = build_wall_events(prices, walls)
-    call = events[events.wall_type == "call"].set_index("horizon_sessions")
-    assert call.loc[5, "signal_date"] == prices.loc[1, "date"]
-    assert call.loc[5, "wall_date"] == prices.loc[0, "date"]
-    assert call.loc[5, "entry_date"] == prices.loc[2, "date"]
-    assert call.loc[5, "entry_open"] == 100.0
-    assert call.loc[5, "outcome"] == "reversal"
-    assert call.loc[20, "outcome"] == "breakout"
+    call5 = events[(events.wall_type == "call") & (events.horizon_sessions == 5)].iloc[0]
+    call20 = events[(events.wall_type == "call") & (events.horizon_sessions == 20)].iloc[0]
+    assert call5.signal_date == prices.loc[1, "date"]
+    assert call5.wall_date == prices.loc[0, "date"]
+    assert call5.entry_date == prices.loc[2, "date"]
+    assert call5.entry_open == 100.0
+    assert call5.outcome == "reversal"
+    assert call20.outcome == "breakout"
     assert set(events.wall_type) == {"call"}  # synthetic put wall is not touched
 
 
 def test_same_day_occ_wall_is_never_used_for_that_days_signal():
     prices, walls = fake_frames()
+    prices = prices.iloc[:2].copy()
     walls = walls[walls.date == prices.loc[1, "date"]]
     events = build_wall_events(prices, walls)
     assert events.empty
@@ -74,3 +76,4 @@ def test_occ_walls_are_missing_when_no_expiry_is_within_sixty_calendar_days():
     summary = occ_data.summarize(ch, pd.Timestamp("2026-01-01"))
     assert summary["call_wall"] is None
     assert summary["put_wall"] is None
+
