@@ -4,77 +4,77 @@
   "n20": 0,
   "mean20": null,
   "t20": null,
-  "updated": "2026-12-05"
+  "updated": "2026-12-08"
  },
  "MartinLuk": {
   "live_status": "样本不足",
   "n20": 0,
   "mean20": null,
   "t20": null,
-  "updated": "2026-12-05"
+  "updated": "2026-12-08"
  },
  "Muse": {
   "live_status": "样本不足",
   "n20": 0,
   "mean20": null,
   "t20": null,
-  "updated": "2026-12-05"
+  "updated": "2026-12-08"
  },
  "W3ETF预警": {
   "live_status": "样本不足",
   "n20": 0,
   "mean20": null,
   "t20": null,
-  "updated": "2026-12-05"
+  "updated": "2026-12-08"
  },
  "W3广度": {
   "live_status": "样本不足",
   "n20": 0,
   "mean20": null,
   "t20": null,
-  "updated": "2026-12-05"
+  "updated": "2026-12-08"
  },
  "W3恐惧价值质量": {
   "live_status": "样本不足",
   "n20": 0,
   "mean20": null,
   "t20": null,
-  "updated": "2026-12-05"
+  "updated": "2026-12-08"
  },
  "共振": {
   "live_status": "样本不足",
   "n20": 0,
   "mean20": null,
   "t20": null,
-  "updated": "2026-12-05"
+  "updated": "2026-12-08"
  },
  "大盘评分卡": {
   "live_status": "样本不足",
   "n20": 0,
   "mean20": null,
   "t20": null,
-  "updated": "2026-12-05"
+  "updated": "2026-12-08"
  },
  "大盘预测": {
   "live_status": "样本不足",
   "n20": 0,
   "mean20": null,
   "t20": null,
-  "updated": "2026-12-05"
+  "updated": "2026-12-08"
  },
  "异常期权": {
   "live_status": "样本不足",
   "n20": 0,
   "mean20": null,
   "t20": null,
-  "updated": "2026-12-05"
+  "updated": "2026-12-08"
  },
  "总仓位": {
   "live_status": "样本不足",
   "n20": 0,
   "mean20": null,
   "t20": null,
-  "updated": "2026-12-05"
+  "updated": "2026-12-08"
  },
  "VCP": {
   "live_status": "保留跟踪",
@@ -86,6 +86,146 @@
   "n20": 0,
   "mean20": null,
   "t20": null,
-  "updated": "2026-12-05"
+  "updated": "2026-12-08"
+ },
+ "Claude判断": {
+  "live_status": "样本不足",
+  "n20": 0,
+  "mean20": null,
+  "t20": null,
+  "updated": "2026-12-08"
+ },
+ "三合一": {
+  "live_status": "样本不足",
+  "n20": 0,
+  "mean20": null,
+  "t20": null,
+  "updated": "2026-12-08"
+ },
+ "交易计划": {
+  "live_status": "样本不足",
+  "n20": 0,
+  "mean20": null,
+  "t20": null,
+  "updated": "2026-12-08"
+ },
+ "共振榜": {
+  "live_status": "样本不足",
+  "n20": 0,
+  "mean20": null,
+  "t20": null,
+  "updated": "2026-12-08"
+ },
+ "四大师": {
+  "live_status": "样本不足",
+  "n20": 0,
+  "mean20": null,
+  "t20": null,
+  "updated": "2026-12-08"
+ },
+ "大师-林奇": {
+  "live_status": "样本不足",
+  "n20": 0,
+  "mean20": null,
+  "t20": null,
+  "updated": "2026-12-08"
+ },
+ "大师-林奇+底部": {
+  "live_status": "样本不足",
+  "n20": 0,
+  "mean20": null,
+  "t20": null,
+  "updated": "2026-12-08"
+ },
+ "大师-格林布拉特": {
+  "live_status": "样本不足",
+  "n20": 0,
+  "mean20": null,
+  "t20": null,
+  "updated": "2026-12-08"
+ },
+ "大师-格林布拉特+底部": {
+  "live_status": "样本不足",
+  "n20": 0,
+  "mean20": null,
+  "t20": null,
+  "updated": "2026-12-08"
+ },
+ "大师-皮奥特洛斯基": {
+  "live_status": "样本不足",
+  "n20": 0,
+  "mean20": null,
+  "t20": null,
+  "updated": "2026-12-08"
+ },
+ "大师-皮奥特洛斯基+底部": {
+  "live_status": "样本不足",
+  "n20": 0,
+  "mean20": null,
+  "t20": null,
+  "updated": "2026-12-08"
+ },
+ "大师综合": {
+  "live_status": "样本不足",
+  "n20": 0,
+  "mean20": null,
+  "t20": null,
+  "updated": "2026-12-08"
+ },
+ "幸运模型": {
+  "live_status": "样本不足",
+  "n20": 0,
+  "mean20": null,
+  "t20": null,
+  "updated": "2026-12-08"
+ },
+ "底部买入": {
+  "live_status": "样本不足",
+  "n20": 0,
+  "mean20": null,
+  "t20": null,
+  "updated": "2026-12-08"
+ },
+ "强势股": {
+  "live_status": "样本不足",
+  "n20": 0,
+  "mean20": null,
+  "t20": null,
+  "updated": "2026-12-08"
+ },
+ "拆单监控": {
+  "live_status": "样本不足",
+  "n20": 0,
+  "mean20": null,
+  "t20": null,
+  "updated": "2026-12-08"
+ },
+ "整合模型": {
+  "live_status": "样本不足",
+  "n20": 0,
+  "mean20": null,
+  "t20": null,
+  "updated": "2026-12-08"
+ },
+ "统一模型": {
+  "live_status": "样本不足",
+  "n20": 0,
+  "mean20": null,
+  "t20": null,
+  "updated": "2026-12-08"
+ },
+ "西蒙斯多信号": {
+  "live_status": "样本不足",
+  "n20": 0,
+  "mean20": null,
+  "t20": null,
+  "updated": "2026-12-08"
+ },
+ "趋势总分": {
+  "live_status": "样本不足",
+  "n20": 0,
+  "mean20": null,
+  "t20": null,
+  "updated": "2026-12-08"
  }
 }

@@ -1,0 +1,40 @@
+{
+  "updated": "2026-12-08T07:47:09Z",
+  "method": "same date and ticker; close signal, next open entry; 10bp per side",
+  "comparisons": {
+    "5": {
+      "horizon": 5,
+      "champion": "统一模型",
+      "challenger": "西蒙斯多信号",
+      "status": "no_paired_observations",
+      "union_observations": 0,
+      "paired_observations": 0,
+      "paired_coverage": 0.0,
+      "mean_champion_net": null,
+      "mean_challenger_net": null,
+      "mean_delta_net": null,
+      "challenger_win_rate": null,
+      "paired_t": null,
+      "paired_t_note": "descriptive_only_overlapping_horizons",
+      "round_trip_cost": 0.002,
+      "records": []
+    },
+    "20": {
+      "horizon": 20,
+      "champion": "统一模型",
+      "challenger": "西蒙斯多信号",
+      "status": "no_paired_observations",
+      "union_observations": 0,
+      "paired_observations": 0,
+      "paired_coverage": 0.0,
+      "mean_champion_net": null,
+      "mean_challenger_net": null,
+      "mean_delta_net": null,
+      "challenger_win_rate": null,
+      "paired_t": null,
+      "paired_t_note": "descriptive_only_overlapping_horizons",
+      "round_trip_cost": 0.002,
+      "records": []
+    }
+  }
+}
