@@ -8,6 +8,10 @@ on:
   schedule:
     # GitHub 用 UTC 时间。22:17 UTC = 美东冬令时 17:17 / 夏令时 18:17，都在收盘之后。
     - cron: "17 22 * * 1-5"
+  # 2026-12-07：GitHub 定时经常被丢 → 行情数据中心一跑完就接着出日报（事件触发，不靠定时）
+  workflow_run:
+    workflows: ["行情数据中心"]
+    types: [completed]
   workflow_dispatch:
 
 permissions:
@@ -19,6 +23,8 @@ concurrency:
 
 jobs:
   monitor:
+    # 行情那一轮失败就不出日报（避免用旧数据）
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
