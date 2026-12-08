@@ -119,7 +119,7 @@
     "options_feat_source_dir": "c5b8fe44b254b6cae2db7ff0282623bfe262ea3be1109c794a222ed8824727ee",
     "occ_oi.parquet": "cc521a7ac30e797ccf7448decd5fc10e18158f93b1fdd8b492fc50cde011dd68",
     "cboe_options_chain_dir": "ddca1628aea2186aa4d96a6eb47248152a3866304c78c5d3154b5703a0d368ea",
-    "prices_manifest.json": "2a74de0b826db0b9fa71c8784d9f5bcb9205882a0e24ffed98efc21afb81025b",
+    "prices_manifest.json": "0dcd33b068aa1d320cacf244b01da398feb75afaefe553303642d7286d65d2e9",
     "options_unified.parquet": "cc3bca34e367daefa76a6b153a16dd37456029d4abef55c29b17e08ac2b39cad"
   }
 }

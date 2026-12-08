@@ -73,7 +73,7 @@
       "last_session": "2026-12-07",
       "tickers": 156,
       "rows": 468,
-      "sha256_unzipped": "25c193d3bf4584036c7825df13a4b906a522cd827d362a9da45006014ea0898b"
+      "sha256_unzipped": "9738ce90a3fd8eaec85e37e9258b704f640f8467d442e5e347938b064a2268d3"
     },
     "ats": {
       "file": "darkpool_ats.parquet",
