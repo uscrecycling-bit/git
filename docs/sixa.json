@@ -406,7 +406,15 @@
             }
           },
           "signals": [],
-          "intraday": null
+          "intraday": {
+            "status": "observation",
+            "as_of": "2026-12-08T16:00:00-05:00",
+            "partial_session": false,
+            "turnover_usd": 20322377458.0443,
+            "large_bar_net_usd": -3794451752.265733,
+            "large_bar_net_share": -0.18671298474302067,
+            "all_bar_net_usd": -643452585.4713669
+          }
         },
         "SA": {
           "label": "市场情绪",
@@ -744,7 +752,15 @@
             }
           },
           "signals": [],
-          "intraday": null
+          "intraday": {
+            "status": "observation",
+            "as_of": "2026-12-08T16:00:00-05:00",
+            "partial_session": false,
+            "turnover_usd": 18570346437.707138,
+            "large_bar_net_usd": -1633480891.7424667,
+            "large_bar_net_share": -0.0879617888240189,
+            "all_bar_net_usd": 189015244.37459946
+          }
         },
         "SA": {
           "label": "市场情绪",
@@ -1072,7 +1088,15 @@
             "评分卡资金代理": 30
           },
           "signals": [],
-          "intraday": null
+          "intraday": {
+            "status": "observation",
+            "as_of": "2026-12-08T16:00:00-05:00",
+            "partial_session": false,
+            "turnover_usd": 8617101058.964298,
+            "large_bar_net_usd": 2409114911.9978,
+            "large_bar_net_share": 0.27957370994176955,
+            "all_bar_net_usd": 3377271071.3388324
+          }
         },
         "SA": {
           "label": "市场情绪",
@@ -1394,7 +1418,15 @@
             "评分卡资金代理": 1
           },
           "signals": [],
-          "intraday": null
+          "intraday": {
+            "status": "observation",
+            "as_of": "2026-12-08T16:00:00-05:00",
+            "partial_session": false,
+            "turnover_usd": 9334742139.7904,
+            "large_bar_net_usd": 1564267017.6783335,
+            "large_bar_net_share": 0.16757474328192393,
+            "all_bar_net_usd": 1560500856.103466
+          }
         },
         "SA": {
           "label": "市场情绪",
@@ -1707,7 +1739,15 @@
             "评分卡资金代理": 18
           },
           "signals": [],
-          "intraday": null
+          "intraday": {
+            "status": "observation",
+            "as_of": "2026-12-08T16:00:00-05:00",
+            "partial_session": false,
+            "turnover_usd": 6015842662.5996,
+            "large_bar_net_usd": -1715824719.2955668,
+            "large_bar_net_share": -0.28521768529001307,
+            "all_bar_net_usd": -1473176321.5571332
+          }
         },
         "SA": {
           "label": "市场情绪",
@@ -2025,7 +2065,15 @@
             "评分卡资金代理": 24
           },
           "signals": [],
-          "intraday": null
+          "intraday": {
+            "status": "observation",
+            "as_of": "2026-12-08T16:00:00-05:00",
+            "partial_session": false,
+            "turnover_usd": 6069841318.978701,
+            "large_bar_net_usd": 309068541.67746663,
+            "large_bar_net_share": 0.050918718535704635,
+            "all_bar_net_usd": 192353352.06383324
+          }
         },
         "SA": {
           "label": "市场情绪",
@@ -2352,7 +2400,15 @@
             "评分卡资金代理": 35
           },
           "signals": [],
-          "intraday": null
+          "intraday": {
+            "status": "observation",
+            "as_of": "2026-12-08T16:00:00-05:00",
+            "partial_session": false,
+            "turnover_usd": 9610652019.4062,
+            "large_bar_net_usd": -1363653310.7318668,
+            "large_bar_net_share": -0.14188978104485786,
+            "all_bar_net_usd": -2332654736.7665997
+          }
         },
         "SA": {
           "label": "市场情绪",
@@ -2687,7 +2743,15 @@
             "评分卡资金代理": 29
           },
           "signals": [],
-          "intraday": null
+          "intraday": {
+            "status": "observation",
+            "as_of": "2026-12-08T16:00:00-05:00",
+            "partial_session": false,
+            "turnover_usd": 25151518053.782635,
+            "large_bar_net_usd": 147075928.82219982,
+            "large_bar_net_share": 0.005847596495277171,
+            "all_bar_net_usd": 989673162.4412975
+          }
         },
         "SA": {
           "label": "市场情绪",
@@ -3012,7 +3076,15 @@
             "评分卡资金代理": 40
           },
           "signals": [],
-          "intraday": null
+          "intraday": {
+            "status": "observation",
+            "as_of": "2026-12-08T16:00:00-05:00",
+            "partial_session": false,
+            "turnover_usd": 12731339267.277533,
+            "large_bar_net_usd": -1648082093.0764334,
+            "large_bar_net_share": -0.12945080313053814,
+            "all_bar_net_usd": -201478278.95040035
+          }
         },
         "SA": {
           "label": "市场情绪",
@@ -3245,7 +3317,7 @@
   "unavailable": [],
   "intraday": {
     "source": "Alpaca SIP 5Min volume proxy",
-    "checked_at": "2026-12-08T02:05:10.824626-05:00",
-    "status": "missing"
+    "checked_at": "2026-12-08T16:27:43.008185-05:00",
+    "status": "observation"
   }
 }
