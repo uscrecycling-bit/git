@@ -3,8 +3,8 @@
   "sources": [
     {
       "source": "alpaca",
-      "rows": 89683,
-      "tickers": 179,
+      "rows": 113900,
+      "tickers": 263,
       "first_date": "2024-02-01",
       "last_date": "2026-12-04"
     },
@@ -39,23 +39,23 @@
       "field": "atm_iv",
       "left_source": "alpaca",
       "right_source": "thetadata",
-      "overlap_rows": 4084,
+      "overlap_rows": 5797,
       "first_overlap": "2024-02-09",
       "last_overlap": "2026-12-04",
-      "pearson_correlation": 0.8239647699534288,
-      "median_left_minus_right": -0.008502200245857239,
-      "median_absolute_difference": 0.013838663697242737
+      "pearson_correlation": 0.8726632927780053,
+      "median_left_minus_right": -0.006810620427131653,
+      "median_absolute_difference": 0.014498263597488403
     },
     {
       "field": "atm_iv",
       "left_source": "alpaca",
       "right_source": "cboe",
-      "overlap_rows": 114,
+      "overlap_rows": 123,
       "first_overlap": "2026-11-23",
       "last_overlap": "2026-12-04",
-      "pearson_correlation": 0.9900674581623902,
-      "median_left_minus_right": -0.006310004878044118,
-      "median_absolute_difference": 0.015425008893013015
+      "pearson_correlation": 0.9906917750759531,
+      "median_left_minus_right": -0.006709987688064578,
+      "median_absolute_difference": 0.014990007925033577
     },
     {
       "field": "atm_iv",
@@ -64,7 +64,7 @@
       "overlap_rows": 16,
       "first_overlap": "2026-12-04",
       "last_overlap": "2026-12-04",
-      "pearson_correlation": 0.9988945492039045,
+      "pearson_correlation": 0.9988945492039044,
       "median_left_minus_right": -0.0035365670204162702,
       "median_absolute_difference": 0.004689725685119633
     },
@@ -72,23 +72,23 @@
       "field": "pc_volume",
       "left_source": "alpaca",
       "right_source": "thetadata",
-      "overlap_rows": 4424,
+      "overlap_rows": 6182,
       "first_overlap": "2024-02-09",
       "last_overlap": "2026-12-04",
-      "pearson_correlation": 0.8661377850382519,
-      "median_left_minus_right": -0.027370363473892212,
-      "median_absolute_difference": 0.08123892545700073
+      "pearson_correlation": 0.8814189904231927,
+      "median_left_minus_right": -0.018107712268829346,
+      "median_absolute_difference": 0.09325842559337616
     },
     {
       "field": "pc_volume",
       "left_source": "alpaca",
       "right_source": "cboe",
-      "overlap_rows": 114,
+      "overlap_rows": 123,
       "first_overlap": "2026-11-23",
       "last_overlap": "2026-12-04",
-      "pearson_correlation": 0.30769006779476465,
-      "median_left_minus_right": -0.007160003924369829,
-      "median_absolute_difference": 0.16061498465538027
+      "pearson_correlation": 0.36782620520072384,
+      "median_left_minus_right": -0.007359999036788967,
+      "median_absolute_difference": 0.162549995803833
     },
     {
       "field": "pc_volume",
@@ -108,18 +108,18 @@
       "overlap_rows": 55,
       "first_overlap": "2026-12-04",
       "last_overlap": "2026-12-04",
-      "pearson_correlation": 0.9952080130183114,
+      "pearson_correlation": 0.9952080130183115,
       "median_left_minus_right": -0.005701442319463457,
       "median_absolute_difference": 0.009975085715074106
     }
   ],
   "method_note": "Only exact date/ticker overlaps are compared. Volume P/C (Alpaca/ThetaData/Cboe) and open-interest P/C (OCC/Cboe) are kept as separate measures; provider methods and coverage differ.",
   "snapshots": {
-    "options_daily_source_dir": "f79494595d97d6c1b2de7891dc0b6abe090d63a3f9ab97c2cca8ba4cac8894fd",
+    "options_daily_source_dir": "72ac29756c58a3ff0d29887cb0318ff6f3cb2874c6cb4439eedecbb952104a7e",
     "options_feat_source_dir": "e48a5225cf3bcc1666333289b3789e3be0705e777ff6442d538c73455bfff597",
     "occ_oi.parquet": "cc521a7ac30e797ccf7448decd5fc10e18158f93b1fdd8b492fc50cde011dd68",
     "cboe_options_chain_dir": "3aa428e829915f38f616c01bcd11bd9f456f9d524bac3015f4780ec17e154e4a",
-    "prices_manifest.json": "92d968d41a954540868c1552720802d115c947f3ac0c0bfa7c423a22b89ac4bd",
-    "options_unified.parquet": "02d69d275a680fbe2180e512535648822a85987e161462c82c91f77f1671f25f"
+    "prices_manifest.json": "eb156cbedc9ae2838cd946b608b72a71d5c0919f9b81433bea16393d16714a0f",
+    "options_unified.parquet": "5893978b0224d57c08478da6eae85ad43fc5d925f1b4b037ba24497663cccb62"
   }
 }
