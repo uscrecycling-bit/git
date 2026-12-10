@@ -30,10 +30,10 @@
     "finra": {
       "file": "finra_short.parquet",
       "first_session": "2010-01-04",
-      "last_session": "2026-12-09",
-      "tickers": 4669,
-      "rows": 11747899,
-      "sha256_unzipped": "437902ba6d6a090d97cb1b063e98805748eb25763f899b42e46c7a1e00e752c5"
+      "last_session": "2026-12-10",
+      "tickers": 4687,
+      "rows": 11751721,
+      "sha256_unzipped": "9e19da240c566b9d62b5519aa519bfd5f1964108eb1ecd6fdd68cdc03998f453"
     },
     "fundamentals": {
       "file": "fundamentals_pit.parquet",
@@ -79,9 +79,9 @@
       "file": "darkpool_ats.parquet",
       "first_session": "2021-12-06",
       "last_session": "2026-11-16",
-      "tickers": 4039,
-      "rows": 1625156,
-      "sha256_unzipped": "db5b703f27d96f87c2fda6ac710bfe8b48fa8c38dadee3623bb9d2227cc9fdf2"
+      "tickers": 4043,
+      "rows": 1625164,
+      "sha256_unzipped": "2f32fdf7ee4a19ac524e871d09adcc6baf434389a05f324fc2783783ca3f6d99"
     },
     "occ": {
       "file": "occ_oi.parquet",
