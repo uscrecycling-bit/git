@@ -10,27 +10,27 @@
     },
     {
       "source": "thetadata",
-      "rows": 22802,
-      "tickers": 133,
+      "rows": 27076,
+      "tickers": 158,
       "first_date": "2023-06-02",
-      "last_date": "2026-12-08"
+      "last_date": "2026-12-09"
     },
     {
       "source": "occ",
-      "rows": 1194,
-      "tickers": 609,
+      "rows": 1791,
+      "tickers": 613,
       "first_date": "2026-12-04",
-      "last_date": "2026-12-08"
+      "last_date": "2026-12-09"
     },
     {
       "source": "cboe",
-      "rows": 325,
-      "tickers": 189,
+      "rows": 405,
+      "tickers": 198,
       "first_date": "2026-11-23",
-      "last_date": "2026-12-09",
+      "last_date": "2026-12-10",
       "latest_market_session": "2026-12-09",
-      "stale_rows": 262,
-      "stale_tickers": 189,
+      "stale_rows": 270,
+      "stale_tickers": 197,
       "stale_latest_date": "2026-12-08"
     }
   ],
@@ -61,12 +61,12 @@
       "field": "atm_iv",
       "left_source": "thetadata",
       "right_source": "cboe",
-      "overlap_rows": 16,
+      "overlap_rows": 31,
       "first_overlap": "2026-12-04",
-      "last_overlap": "2026-12-04",
-      "pearson_correlation": 0.9988945492039044,
-      "median_left_minus_right": -0.0035365670204162702,
-      "median_absolute_difference": 0.004689725685119633
+      "last_overlap": "2026-12-09",
+      "pearson_correlation": 0.99723588119313,
+      "median_left_minus_right": -0.002531999158859266,
+      "median_absolute_difference": 0.005885140132904032
     },
     {
       "field": "pc_volume",
@@ -94,32 +94,32 @@
       "field": "pc_volume",
       "left_source": "thetadata",
       "right_source": "cboe",
-      "overlap_rows": 16,
+      "overlap_rows": 31,
       "first_overlap": "2026-12-04",
-      "last_overlap": "2026-12-04",
-      "pearson_correlation": 0.9723910913196375,
-      "median_left_minus_right": -0.0020211840867996322,
-      "median_absolute_difference": 0.11851212275028228
+      "last_overlap": "2026-12-09",
+      "pearson_correlation": 0.8927843471048097,
+      "median_left_minus_right": -0.001357399845123286,
+      "median_absolute_difference": 0.12570773792266854
     },
     {
       "field": "pc_open_interest",
       "left_source": "occ",
       "right_source": "cboe",
-      "overlap_rows": 107,
+      "overlap_rows": 151,
       "first_overlap": "2026-12-04",
-      "last_overlap": "2026-12-08",
-      "pearson_correlation": 0.9971202452656748,
-      "median_left_minus_right": -0.0006936798771742803,
-      "median_absolute_difference": 0.006652517739363373
+      "last_overlap": "2026-12-09",
+      "pearson_correlation": 0.9969478044767014,
+      "median_left_minus_right": -0.0029515959575099338,
+      "median_absolute_difference": 0.008159557969067976
     }
   ],
   "method_note": "Only exact date/ticker overlaps are compared. Volume P/C (Alpaca/ThetaData/Cboe) and open-interest P/C (OCC/Cboe) are kept as separate measures; provider methods and coverage differ.",
   "snapshots": {
     "options_daily_source_dir": "72ac29756c58a3ff0d29887cb0318ff6f3cb2874c6cb4439eedecbb952104a7e",
-    "options_feat_source_dir": "9898d4158a35e1fce2709a2cb35fbd308f1f405122c75987aebe46793301d19d",
-    "occ_oi.parquet": "cda2867ccf1b51d432853e5c34b5c05431e6e2df865b3641f286c746046e3bf8",
-    "cboe_options_chain_dir": "184d783909db43d2864b7165634baae73c8023d7ae5104f90d25ada88a5161d5",
-    "prices_manifest.json": "e5b01e7894ba1011d4a55bfcf59da85b1d5b6d793d1cd5bed301aa5cb16aa27a",
-    "options_unified.parquet": "5bacbaafb5aaf1b5dff7f91450039f76e941d6309754231587650986b5fd5e93"
+    "options_feat_source_dir": "b451c81f4e8d45a0142d14b25dcf97c80e3b056089ad5f5159f2d8b76a81039c",
+    "occ_oi.parquet": "8787e6292e2a2fea3a70738603ffee5e5a267aff26b1d9cdb23872d0d500089a",
+    "cboe_options_chain_dir": "25ad67c5f50557d26e37a8e52cce92650b5c74d9e452e0aac6138ff1b3b1a23a",
+    "prices_manifest.json": "b3c7796109dbafab967f11096ad69eb8cec99f2d460f7bf3f05f64f1948af4f0",
+    "options_unified.parquet": "537b3f398edcdf23325ee1b0218d6967d573a85ead66320752a99721f67977a8"
   }
 }
