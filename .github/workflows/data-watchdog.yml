@@ -28,6 +28,7 @@ jobs:
       - name: 体检并自动重跑
         env:
           GH_TOKEN: ${{ github.token }}
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
         run: python scripts/data_watchdog.py
       - name: 下载 OCC 上一版汇总，作为统一期权表输入
         run: python scripts/fetch_price_cache.py occ

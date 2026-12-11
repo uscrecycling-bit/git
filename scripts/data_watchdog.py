@@ -95,6 +95,48 @@ def expected_day(today):
     return (today - pd.tseries.offsets.BDay(1)).normalize()
 
 
+def coverage(folder, want, col="日期"):
+    """覆盖率：最后一行日期 ≥ want 的文件占比（用户 2026-12-11：只看“最新一份”会掩盖只更新了 24% 的情况）。"""
+    files = list((ROOT / folder).glob("*.csv"))
+    if not files:
+        return 0, 0
+    fresh = 0
+    for p in files:
+        try:
+            with open(p, "rb") as fh:
+                fh.seek(0, 2)
+                fh.seek(max(fh.tell() - 400, 0))
+                tail = fh.read().decode("utf-8", "ignore").strip().splitlines()[-1]
+            d = pd.Timestamp(tail.split(",")[0])
+        except Exception:  # noqa: BLE001
+            continue
+        fresh += d >= want
+    return fresh, len(files)
+
+
+REPORTS = [("共振榜", "shared/共振榜.md"), ("主力资金榜", "shared/主力资金榜.md"), ("大盘评分卡", "shared/大盘评分.md")]
+
+
+def report_day(path):
+    import re
+    p = ROOT / path
+    if not p.exists():
+        return None
+    m = re.search(r"(20\d\d-\d\d-\d\d)", p.read_text(encoding="utf-8").splitlines()[0])
+    return pd.Timestamp(m.group(1)) if m else None
+
+
+def notify(lines):
+    hook = os.environ.get("DISCORD_WEBHOOK_URL")
+    if not hook or not lines:
+        return
+    body = json.dumps({"content": ("⚠️ 数据体检：\n" + "\n".join(lines))[:1900]}).encode()
+    try:
+        urllib.request.urlopen(urllib.request.Request(hook, data=body, headers={"Content-Type": "application/json"}), timeout=20)
+    except Exception as e:  # noqa: BLE001
+        print("Discord 通知失败：", type(e).__name__)
+
+
 def main(argv):
     dry = "--dry" in argv or not TOKEN
     today = pd.Timestamp.now(tz="America/New_York").tz_localize(None).normalize()
@@ -134,6 +176,23 @@ def main(argv):
     md += [f"| `{a}` | {b} | {c} |" for a, b, c in runs]
     md += ["", "## 自动处理", ""]
     md += [f"- `{a}`：{b} → {c}" for a, b, c in acts] or ["- 全部正常，没有要处理的"]
+    alerts = [f"{a} {c}" for a, b, c, d in rows if c != "✅"]
+    md += ["", "## 覆盖率（最新交易日有数据的股票占比，<80% 报警）", "", "| 数据 | 最新的 / 全部 | 覆盖率 |", "|---|---:|---:|"]
+    for name, folder in [("主力资金（逐笔）", "data/flow"), ("日 K", "data/kline")]:
+        f, n = coverage(folder, want)
+        pct = 100 * f / n if n else 0
+        md.append(f"| {name} | {f} / {n} | {'✅' if pct >= 80 else '⚠️'} {pct:.0f}% |")
+        if pct < 80:
+            alerts.append(f"{name}覆盖率 {pct:.0f}%（{f}/{n}）")
+    md += ["", "## 报告是否最新", "", "| 报告 | 报告日期 | 状态 |", "|---|---|---|"]
+    for name, path in REPORTS:
+        d = report_day(path)
+        ok = d is not None and d >= want
+        md.append(f"| {name} | {'—' if d is None else d.date()} | {'✅' if ok else '⚠️ 没更新'} |")
+        if not ok:
+            alerts.append(f"{name}停在 {'—' if d is None else d.date()}")
+    if not dry:
+        notify(alerts)
     cov = [("期权历史（Alpaca）", len(list((ROOT / "data/options_hist").glob("*.csv")))),
            ("期权特征（ThetaData）", len(list((ROOT / "data/options_feat").glob("*.csv")))),
            ("主力资金", len(list((ROOT / "data/flow").glob("*.csv"))))]
