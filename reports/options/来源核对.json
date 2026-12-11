@@ -1,5 +1,5 @@
 {
-  "latest_market_session": "2026-12-09",
+  "latest_market_session": "2026-12-10",
   "sources": [
     {
       "source": "alpaca",
@@ -28,10 +28,10 @@
       "tickers": 198,
       "first_date": "2026-11-23",
       "last_date": "2026-12-10",
-      "latest_market_session": "2026-12-09",
-      "stale_rows": 270,
+      "latest_market_session": "2026-12-10",
+      "stale_rows": 333,
       "stale_tickers": 197,
-      "stale_latest_date": "2026-12-08"
+      "stale_latest_date": "2026-12-09"
     }
   ],
   "overlap_comparisons": [
@@ -119,7 +119,7 @@
     "options_feat_source_dir": "b451c81f4e8d45a0142d14b25dcf97c80e3b056089ad5f5159f2d8b76a81039c",
     "occ_oi.parquet": "8787e6292e2a2fea3a70738603ffee5e5a267aff26b1d9cdb23872d0d500089a",
     "cboe_options_chain_dir": "25ad67c5f50557d26e37a8e52cce92650b5c74d9e452e0aac6138ff1b3b1a23a",
-    "prices_manifest.json": "b3c7796109dbafab967f11096ad69eb8cec99f2d460f7bf3f05f64f1948af4f0",
-    "options_unified.parquet": "537b3f398edcdf23325ee1b0218d6967d573a85ead66320752a99721f67977a8"
+    "prices_manifest.json": "1992804fa25ec6356aa00a06fcd56993e0648ae247169772eec60c59f719b0d8",
+    "options_unified.parquet": "99667f12707ba75fe9c672dc084965ed2fe8c077551dec5749766d6b49e97e12"
   }
 }
