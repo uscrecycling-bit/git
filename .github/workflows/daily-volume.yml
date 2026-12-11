@@ -42,14 +42,14 @@ jobs:
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
           APCA_API_KEY_ID: ${{ secrets.APCA_API_KEY_ID }}
           APCA_API_SECRET_KEY: ${{ secrets.APCA_API_SECRET_KEY }}
-        run: python scripts/daily_volume.py || echo "成交量日报出错"
+        run: python scripts/daily_volume.py || { echo "成交量日报出错"; echo "成交量日报" >> "$RUNNER_TEMP/failed.txt"; }
 
       - name: 价位提醒（读 shared/监测价位.csv）
         env:
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
           APCA_API_KEY_ID: ${{ secrets.APCA_API_KEY_ID }}
           APCA_API_SECRET_KEY: ${{ secrets.APCA_API_SECRET_KEY }}
-        run: python scripts/level_alerts.py || echo "价位提醒出错"
+        run: python scripts/level_alerts.py || { echo "价位提醒出错"; echo "价位提醒" >> "$RUNNER_TEMP/failed.txt"; }
 
       - name: 自建热度榜（社交热度 + 暗池代理 + 恐惧贪婪 + IV）
         env:
@@ -57,13 +57,13 @@ jobs:
           APCA_API_KEY_ID: ${{ secrets.APCA_API_KEY_ID }}
           APCA_API_SECRET_KEY: ${{ secrets.APCA_API_SECRET_KEY }}
         run: |
-          python scripts/popular_stocks.py 25 || echo "热度榜出错"
+          python scripts/popular_stocks.py 25 || { echo "热度榜出错"; echo "热度榜" >> "$RUNNER_TEMP/failed.txt"; }
           python scripts/discord_popular.py || echo "热度榜推送失败"
-          python scripts/resonance_board.py --push || echo "共振榜出错"
-          python scripts/paper_portfolio.py || echo "模型组合出错"
+          python scripts/resonance_board.py --push || { echo "共振榜出错"; echo "共振榜" >> "$RUNNER_TEMP/failed.txt"; }
+          python scripts/paper_portfolio.py || { echo "模型组合出错"; echo "模型组合" >> "$RUNNER_TEMP/failed.txt"; }
 
       - name: 评分卡（docs/scorecard.json，网页 docs/index.html）
-        run: python scripts/scorecard.py || echo "评分卡出错"
+        run: python scripts/scorecard.py || { echo "评分卡出错"; echo "评分卡" >> "$RUNNER_TEMP/failed.txt"; }
 
       - name: Champion / Challenger 纸面成绩配对记分
         env:
@@ -77,13 +77,13 @@ jobs:
           APCA_API_SECRET_KEY: ${{ secrets.APCA_API_SECRET_KEY }}
           RESULT_DIR_STOCK: backtests/results
         run: |
-          for tk in TSLA; do python scripts/main_force_report.py $tk 5 > /dev/null || echo "$tk 主力资金出错"; done
+          for tk in TSLA; do python scripts/main_force_report.py $tk 5 > /dev/null || { echo "$tk 主力资金出错"; echo "$tk 主力资金" >> "$RUNNER_TEMP/failed.txt"; }; done
 
       - name: 大宗交易日报（七大股票大宗 + 科技股异常期权）
         env:
           APCA_API_KEY_ID: ${{ secrets.APCA_API_KEY_ID }}
           APCA_API_SECRET_KEY: ${{ secrets.APCA_API_SECRET_KEY }}
-        run: python scripts/block_trades_report.py || echo "大宗日报出错"
+        run: python scripts/block_trades_report.py || { echo "大宗日报出错"; echo "大宗日报" >> "$RUNNER_TEMP/failed.txt"; }
 
       - name: 每日扫描（Martin Luk，Gamma 扫描在盘中监测最后一轮跑）
         env:
@@ -92,9 +92,15 @@ jobs:
           APCA_API_KEY_ID: ${{ secrets.APCA_API_KEY_ID }}
           APCA_API_SECRET_KEY: ${{ secrets.APCA_API_SECRET_KEY }}
         run: |
-          python scripts/scanners.py luk || echo "扫描出错"
-          python scripts/signal_review.py || echo "复盘出错"
-          python scripts/plan_monitor.py || echo "操作台出错"
+          python scripts/scanners.py luk || { echo "扫描出错"; echo "扫描" >> "$RUNNER_TEMP/failed.txt"; }
+          python scripts/signal_review.py || { echo "复盘出错"; echo "复盘" >> "$RUNNER_TEMP/failed.txt"; }
+          python scripts/plan_monitor.py || { echo "操作台出错"; echo "操作台" >> "$RUNNER_TEMP/failed.txt"; }
+
+      - name: 出错提醒（被跳过的步骤发 Discord）
+        if: always()
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+        run: python scripts/notify_failures.py "${{ github.workflow }}"
 
       - name: 提交日报
         run: |

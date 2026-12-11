@@ -33,17 +33,23 @@ jobs:
         env:
           APCA_API_KEY_ID: ${{ secrets.APCA_API_KEY_ID }}
           APCA_API_SECRET_KEY: ${{ secrets.APCA_API_SECRET_KEY }}
-        run: python scripts/hot_lists.py || echo "热门榜出错"
+        run: python scripts/hot_lists.py || { echo "热门榜出错"; echo "热门榜" >> "$RUNNER_TEMP/failed.txt"; }
       - name: 幸运模型（9 个大盘仪表盘 7 档评级 + 总评 + 每档回测）
         run: |
-          python scripts/sbi_report.py || echo "幸运模型出错"
-          python scripts/sbi_charts.py || echo "幸运模型详细图出错"
-          python scripts/sbi_dashboard.py || echo "幸运模型仪表盘出错"
-          python scripts/stock_dashboard.py || echo "Stock Dashboard 出错"
+          python scripts/sbi_report.py || { echo "幸运模型出错"; echo "幸运模型" >> "$RUNNER_TEMP/failed.txt"; }
+          python scripts/sbi_charts.py || { echo "幸运模型详细图出错"; echo "幸运模型详细图" >> "$RUNNER_TEMP/failed.txt"; }
+          python scripts/sbi_dashboard.py || { echo "幸运模型仪表盘出错"; echo "幸运模型仪表盘" >> "$RUNNER_TEMP/failed.txt"; }
+          python scripts/stock_dashboard.py || { echo "Stock Dashboard 出错"; echo "Stock Dashboard " >> "$RUNNER_TEMP/failed.txt"; }
       - name: 暗池大单价位 + DIX 核对（免费数据）
         run: |
-          python scripts/darkpool_levels.py || echo "暗池价位出错"
-          python scripts/dix_check.py || echo "DIX 核对出错"
+          python scripts/darkpool_levels.py || { echo "暗池价位出错"; echo "暗池价位" >> "$RUNNER_TEMP/failed.txt"; }
+          python scripts/dix_check.py || { echo "DIX 核对出错"; echo "DIX 核对" >> "$RUNNER_TEMP/failed.txt"; }
+      - name: 出错提醒（被跳过的步骤发 Discord）
+        if: always()
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+        run: python scripts/notify_failures.py "${{ github.workflow }}"
+
       - name: 提交
         run: |
           git config user.name "github-actions[bot]"
