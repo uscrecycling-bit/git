@@ -227,5 +227,12 @@
   "mean20": null,
   "t20": null,
   "updated": "2026-12-11"
+ },
+ "恐慌吸筹": {
+  "live_status": "样本不足",
+  "n20": 0,
+  "mean20": null,
+  "t20": null,
+  "updated": "2026-12-11"
  }
 }
