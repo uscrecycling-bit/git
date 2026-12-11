@@ -66,4 +66,4 @@ jobs:
           git add data/prices_manifest.json
           [ ! -d data/darkpool_position ] || git add data/darkpool_position
           git commit -m "暗池数据中心 $(date -u +%Y-%m-%d)" || exit 0
-          for i in 1 2 3 4 5; do git pull --rebase -X theirs && git push && break; git rebase --abort 2>/dev/null; sleep $((i*5)); done
+          for i in 1 2 3 4 5; do git pull --rebase --autostash -X theirs && git push && break; git rebase --abort 2>/dev/null; sleep $((i*5)); done

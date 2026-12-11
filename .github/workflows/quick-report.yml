@@ -69,4 +69,4 @@ jobs:
           [ -d data/scanner ] && git add data/scanner
           git diff --cached --quiet && exit 0
           git commit -m "快速报告 ${{ inputs.report }} $(date -u +%H:%M)"
-          for i in 1 2 3 4 5; do git pull --rebase -X theirs && git push && break; git rebase --abort 2>/dev/null; sleep $((i*5)); done
+          for i in 1 2 3 4 5; do git pull --rebase --autostash -X theirs && git push && break; git rebase --abort 2>/dev/null; sleep $((i*5)); done

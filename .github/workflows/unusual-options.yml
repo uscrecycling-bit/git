@@ -38,4 +38,4 @@ jobs:
           git add shared/异常期权.md data/options_unusual data/options_oi data/signals 2>/dev/null || true
           git diff --cached --quiet && exit 0
           git commit -m "异常期权 $(date -u +%Y-%m-%d)"
-          for i in 1 2 3 4 5; do git pull --rebase -X theirs && git push && break; git rebase --abort 2>/dev/null; sleep $((i*5)); done
+          for i in 1 2 3 4 5; do git pull --rebase --autostash -X theirs && git push && break; git rebase --abort 2>/dev/null; sleep $((i*5)); done

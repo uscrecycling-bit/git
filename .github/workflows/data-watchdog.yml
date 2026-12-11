@@ -46,4 +46,4 @@ jobs:
           git add shared/数据库体检.md data/prices_manifest.json
           git add reports/options/ 2>/dev/null || true
           git commit -m "数据库体检 $(date -u +%Y-%m-%d)" || exit 0
-          for i in 1 2 3 4 5; do git pull --rebase -X theirs && git push && break; git rebase --abort 2>/dev/null; sleep $((i*5)); done
+          for i in 1 2 3 4 5; do git pull --rebase --autostash -X theirs && git push && break; git rebase --abort 2>/dev/null; sleep $((i*5)); done

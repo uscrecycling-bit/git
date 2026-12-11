@@ -70,4 +70,4 @@ jobs:
           [ ! -f data/signals/拆单吸筹.csv ] || git add data/signals/拆单吸筹.csv
           git diff --cached --quiet && exit 0
           git commit -m "主力资金回补 $(date -u +%Y-%m-%d)"
-          for i in 1 2 3 4 5; do git pull --rebase -X theirs && git push && break; git rebase --abort 2>/dev/null; sleep $((i*5)); done
+          for i in 1 2 3 4 5; do git pull --rebase --autostash -X theirs && git push && break; git rebase --abort 2>/dev/null; sleep $((i*5)); done

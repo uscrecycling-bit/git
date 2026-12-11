@@ -32,4 +32,4 @@ jobs:
           git add data/earnings_calendar.csv data/sector_map.csv data/short_interest data/macro shared/补充数据.md shared/新闻摘要.md 2>/dev/null || true
           git diff --cached --quiet && exit 0
           git commit -m "补充数据 $(date -u +%Y-%m-%d)"
-          for i in 1 2 3; do git pull --rebase -X theirs && git push && break || git rebase --abort; sleep 5; done
+          for i in 1 2 3; do git pull --rebase --autostash -X theirs && git push && break || git rebase --abort; sleep 5; done

@@ -39,4 +39,4 @@ jobs:
           git add data/macro/cboe_pc.csv data/macro/vix_family_long.csv data/options_chain 2>/dev/null || true
           git diff --cached --quiet && exit 0
           git commit -m "免费期权数据 $(date -u +%Y-%m-%d)"
-          for i in 1 2 3; do git pull --rebase -X theirs && git push && break || git rebase --abort; sleep 5; done
+          for i in 1 2 3; do git pull --rebase --autostash -X theirs && git push && break || git rebase --abort; sleep 5; done

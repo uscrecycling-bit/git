@@ -88,4 +88,4 @@ jobs:
           [ ! -d data/dix ] || git add data/dix/*.csv data/dix/*.json
           git diff --cached --quiet && exit 0
           git commit -m "宏观环境 $(date -u +%Y-%m-%d)"
-          for i in 1 2 3; do git pull --rebase -X theirs && git push && break || git rebase --abort; sleep 5; done
+          for i in 1 2 3; do git pull --rebase --autostash -X theirs && git push && break || git rebase --abort; sleep 5; done

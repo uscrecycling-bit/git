@@ -64,4 +64,4 @@ jobs:
           if [ -f data/simons/upgrade_state.json ]; then git add data/simons/upgrade_state.json; fi
           git add reports/see/monthly_upgrade/ data/simons/upgrade_state.json
           git commit -m "SEE 月度升级评估 $(date +%Y-%m)" || exit 0
-          for i in 1 2 3 4 5; do git pull --rebase -X theirs && git push && break; git rebase --abort 2>/dev/null; sleep $((i*5)); done
+          for i in 1 2 3 4 5; do git pull --rebase --autostash -X theirs && git push && break; git rebase --abort 2>/dev/null; sleep $((i*5)); done

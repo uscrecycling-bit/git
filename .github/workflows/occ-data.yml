@@ -52,4 +52,4 @@ jobs:
           python scripts/fetch_price_cache.py --manifest-add out data/prices_manifest.json
           git add data/prices_manifest.json
           git commit -m "OCC 期权数据 $(date -u +%Y-%m-%d)" || exit 0
-          for i in 1 2 3 4 5; do git pull --rebase -X theirs && git push && break; git rebase --abort 2>/dev/null; sleep $((i*5)); done
+          for i in 1 2 3 4 5; do git pull --rebase --autostash -X theirs && git push && break; git rebase --abort 2>/dev/null; sleep $((i*5)); done

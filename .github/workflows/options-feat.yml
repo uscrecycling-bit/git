@@ -74,4 +74,4 @@ jobs:
           [ -d data/options_feat ] && git add data/options_feat
           git diff --cached --quiet && exit 0
           git commit -m "期权特征回补 $(date -u +%Y-%m-%d)"
-          for i in 1 2 3 4 5; do git pull --rebase -X theirs && git push && break; git rebase --abort 2>/dev/null; sleep $((i*5)); done
+          for i in 1 2 3 4 5; do git pull --rebase --autostash -X theirs && git push && break; git rebase --abort 2>/dev/null; sleep $((i*5)); done
