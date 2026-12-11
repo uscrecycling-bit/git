@@ -33,3 +33,13 @@ def test_technical_uptrend_stage():
     k = pd.DataFrame({"Close": c, "High": c + 1, "Low": c - 1})
     t = mfb.technical(k)
     assert t["阶段"] == "②上升" and t["上50日"] and t["上200日"]
+
+
+def test_footprint_accumulation_on_up_volume():
+    n = 120
+    c = pd.Series(100 + np.cumsum(np.where(np.arange(n) % 2 == 0, 1.0, -0.8)))
+    up = c.diff() > 0
+    v = pd.Series(np.where(up, 3e6, 1e6))
+    k = pd.DataFrame({"Close": c, "High": c + 0.2, "Low": c - 1.0, "Volume": v})
+    f = mfb.footprint(k)
+    assert f["量比UD"] > 1.2 and f["CMF"] > 0.05 and f["量价分"] >= 2 and f["量价"] == "🟢 量价吸筹"
