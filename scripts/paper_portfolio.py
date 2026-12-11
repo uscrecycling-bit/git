@@ -63,7 +63,7 @@ def size_order(t: str, want: int, px: float, stop: float, d: pd.Timestamp, trade
     nav = cash + val
     why = []
     # 当月亏损 6% 暂停
-    nv = pd.read_csv(D / "净值.csv") if (D / "净值.csv").exists() else pd.DataFrame()
+    nv = pd.read_csv(D / "净值.csv") if (D / "净值.csv").exists() and (D / "净值.csv").stat().st_size > 5 else pd.DataFrame()
     if len(nv):
         nv["日期"] = pd.to_datetime(nv["日期"])
         prev = nv[nv["日期"] < d.replace(day=1)]

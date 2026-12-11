@@ -485,14 +485,20 @@ def wyckoff(d):
 def stock_type(c, n=252):
     """欧内斯特·陈《量化交易》：先分清股性。用近 1 年对数价格：
     Hurst 指数（<0.45 均值回归、>0.55 趋势、之间随机）+ 均值回归半衰期（Δp 对 p 回归，半衰期 = −ln2 / 斜率）。💭 观察"""
-    p = np.log(c.tail(n).astype(float))
+    c = pd.to_numeric(c.tail(n), errors="coerce")
+    p = np.log(c[c > 0]).dropna()  # 缺值 / 非正价格会让 polyfit 不收敛，整张共振榜跟着停（2026-12-05 起）
     if len(p) < 120:
         return np.nan, np.nan, ""
     lags = range(2, 21)
     tau = [np.std(p.values[lag:] - p.values[:-lag]) for lag in lags]
-    hurst = float(np.polyfit(np.log(list(lags)), np.log(tau), 1)[0])
-    dp, lagp = p.diff().iloc[1:].values, p.shift().iloc[1:].values
-    beta = np.polyfit(lagp - lagp.mean(), dp, 1)[0]
+    if not np.all(np.isfinite(tau)) or min(tau) <= 0:
+        return np.nan, np.nan, ""
+    try:
+        hurst = float(np.polyfit(np.log(list(lags)), np.log(tau), 1)[0])
+        dp, lagp = p.diff().iloc[1:].values, p.shift().iloc[1:].values
+        beta = np.polyfit(lagp - lagp.mean(), dp, 1)[0]
+    except (np.linalg.LinAlgError, ValueError):
+        return np.nan, np.nan, ""
     hl = float(-np.log(2) / beta) if beta < 0 else np.inf
     kind = "回归型" if hurst < 0.45 else "趋势型" if hurst > 0.55 else "随机型"
     return hurst, hl, kind
