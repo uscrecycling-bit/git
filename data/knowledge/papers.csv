@@ -48,3 +48,35 @@ arxiv_id,日期,标题,作者,分类,链接,主题,相关分
 2611.38503,2026-11-28,"Unanimously Bullish: Correlated Bias Among Independent LLM Trading Signals, and Why Per-Call and Portfolio Scoring Disagree",Qiyu Zhang,cs.AI cs.LG q-fin.TR,http://arxiv.org/abs/2611.38503v1,,1
 2611.38494,2026-11-28,Estimation History and Retransformation in Machine-Learning Range-Variance Forecasting,"Nicholas Appiah, A. Alexandre Trindade, Svetlozar T Rachev",stat.ML cs.LG q-fin.ST,http://arxiv.org/abs/2611.38494v1,机器学习选股,2
 2611.38469,2026-11-28,Model Order Selection for Overparameterized Hidden Markov Models,"Ghaleb Khalil, Tim Leung",stat.ML cs.LG math.ST q-fin.ST,http://arxiv.org/abs/2611.38469v1,,0
+2612.17089,2026-12-10,Managing AI risk: an insurance perspective,"Ofelia Bonesini, Alessandro Doldi, Beatrice Ongarato",q-fin.MF cs.AI q-fin.RM,http://arxiv.org/abs/2612.17089v1,,0
+2612.16166,2026-12-10,"Machine-Checked Proof Companions for a Quant Library: What Derived Limits Disclose, and What They Cost",Ye Yang,q-fin.CP cs.LO,http://arxiv.org/abs/2612.16166v1,,0
+2612.16128,2026-12-10,Asymmetric Information-Based Stock Trading Statistical Modeling and Data Analysis: An Information Transmission Approach,"Yuan Zhao, Atah Abdi, Ali Abdi",eess.SP q-fin.ST q-fin.TR,http://arxiv.org/abs/2612.16128v1,,0
+2612.15979,2026-12-10,Exact Simulation of the SABR Model: The General Case,"Haodong Gao, Siyi Wang",q-fin.RM q-fin.CP q-fin.MF,http://arxiv.org/abs/2612.15979v1,,0
+2612.15955,2026-12-10,rwa-lens: Web Provenance and Reader Verification for Address Roles in Tokenized Real-World Asset Analytics,"Rischan Mafrur, Muhammad Syafrudin, Emre Atay Tümer",cs.CE cs.DB q-fin.CP,http://arxiv.org/abs/2612.15955v1,,0
+2612.15892,2026-12-09,Screening and Monitoring AI Agents in a Permissionless Market: Evidence from Two Snapshots of ERC-8004 on 13 Blockchains,"Rischan Mafrur, Muhammad Syafrudin, Ganjar Alfian",cs.CE cs.AI q-fin.CP,http://arxiv.org/abs/2612.15892v1,,0
+2612.15702,2026-12-09,"Portfolio Selection Forecasts Are a Belle Art, Not Economics or Finance",Victor Olkhov,econ.GN q-fin.GN q-fin.MF q-fin.PM q-fin.PR,http://arxiv.org/abs/2612.15702v1,,0
+2612.14486,2026-12-09,"When Does Hindsight Supervision Help Commodity Futures Forecasting? Evidence from Matched Neural Controls, Latent Factor Audits, and Signal-to-Noise Transitions",Abhijit Gupta,cs.CE cs.LG econ.EM q-fin.ST stat.AP,http://arxiv.org/abs/2612.14486v1,,0
+2612.14298,2026-12-09,Understanding Stablecoin Depegging through Role-Aware Fund Flow Analysis,"Yuexin Xiang, Wenxuan Wang, Yuquan Li, Tsz Hon Yuen",q-fin.RM,http://arxiv.org/abs/2612.14298v1,,0
+2612.14020,2026-12-08,Semantic Dispersion in Earnings Conference Calls and Stock Market Reactions,"Pierpaolo Luchetti, Roy Cerqueti",q-fin.ST,http://arxiv.org/abs/2612.14020v1,,1
+2612.13479,2026-12-08,"The Fundamental Matrix: Diversification, the Square-Root Formula, and Manifolds of Constant Risk","Christiane Scholl, Joachim Paulusch",math.SG math.DG q-fin.RM,http://arxiv.org/abs/2612.13479v1,,0
+2612.13072,2026-12-08,Performance as a Path: Function-on-Scalar and Scalar-on-Function Regression for Comparing Trading-Strategy Backtest Paths,Krzysztof Ozimek,q-fin.ST,http://arxiv.org/abs/2612.13072v1,,1
+2612.12578,2026-12-08,Learning tilt intensity and direction in end-to-end portfolio optimization with dual-space governance,"Huijia Wang, Angelos Stefanidis, Zhengyong Jiang, Jionglong Su",q-fin.PM cs.LG,http://arxiv.org/abs/2612.12578v1,,1
+2612.12276,2026-12-08,Invisible Hand Theorem at Walras's Bourse,"Rabee Tourky, Nicholas Yannelis",math.ST econ.TH math.PR q-fin.ST,http://arxiv.org/abs/2612.12276v1,,0
+2612.13783,2026-12-07,Correlated Risk in Agentic Liability,Shuo Li Liu,econ.TH q-fin.RM,http://arxiv.org/abs/2612.13783v1,,0
+2612.12087,2026-12-07,Adverse Selection and Fill Timing in Limit Orders: A Dynamic Competing-Risks Framework,"Chun Hin Cheung, Guanqiao Feng, Shravanth Srinivas, Bhiksha Ramakrishnan",q-fin.TR cs.LG q-fin.CP stat.ML,http://arxiv.org/abs/2612.12087v1,,0
+2612.12082,2026-12-07,Fractional distributions and polynomially tilted stable law,Stephen H. Lihn,q-fin.ST,http://arxiv.org/abs/2612.12082v1,,0
+2612.11937,2026-12-07,"SAVIN: Scalable, Auditable, Valued Impacts on Nature","Andreas G. F. Hoepner, Fabiola I. Schneider",q-fin.RM,http://arxiv.org/abs/2612.11937v1,,0
+2612.11615,2026-12-07,Common shock multivariate Hawkes processes and multiscale statistical calibration,"Thomas Deschatre, Pierre Gruet, Marc Hoffmann",math.ST q-fin.ST q-fin.TR,http://arxiv.org/abs/2612.11615v1,市场广度/择时,3
+2612.11507,2026-12-07,Forecasting Index Rebalancing with Private Inventories,"Khizar Qureshi, Jose Blanchet",q-fin.MF math.OC q-fin.TR,http://arxiv.org/abs/2612.11507v1,,1
+2612.10829,2026-12-07,Optimal Dynamic Prevention in the Classical Risk Model,"Jonathan Klinge, Maren Diane Schmeck",q-fin.MF q-fin.RM,http://arxiv.org/abs/2612.10829v1,,0
+2612.10760,2026-12-07,Beyond the Final IC: Recording and Benchmarking the Process of LLM Alpha Mining with QBX,"Yichong Bai, Qi Wang, Zheng Xing, Xi Mao",cs.CE cs.AI q-fin.CP,http://arxiv.org/abs/2612.10760v1,,0
+2612.10372,2026-12-07,Cost-aware inventory control in RFQ markets,"Nalin Dhiman, Kritika Thakur",physics.soc-ph eess.SY math.OC q-fin.CP q-fin.TR,http://arxiv.org/abs/2612.10372v1,,0
+2612.10349,2026-12-07,"Bounds on Trading Exposure in Event Contracts: Position Limits, Accountability Levels, and Incentives to Influence Outcomes",Maksym Nechepurenko,q-fin.TR,http://arxiv.org/abs/2612.10349v1,,0
+2612.09863,2026-12-06,Spectral pricing of Parisian options under piecewise-constant local volatility,Andrey Itkin,q-fin.PR math.PR q-fin.CP q-fin.MF,http://arxiv.org/abs/2612.09863v1,,0
+2612.09851,2026-12-06,"One Order, One Vote: How GRPO's Reward Normalization Reweights an Execution Desk, Measured Exactly",Nilay Tiwari,q-fin.TR cs.LG,http://arxiv.org/abs/2612.09851v1,,0
+2612.09652,2026-12-06,"Environmental, Social, and Governance-aware portfolio investing in the presence of the risk-free asset and cardinality constraint","Przemysław Juszczuk, Ignacy Kaliszewski, Janusz Miroforidis",q-fin.PM math.OC,http://arxiv.org/abs/2612.09652v1,,0
+2612.09376,2026-12-06,Structural Attention and Sentiment,"Minyi Hu, Yan Liu, Zheyuan Yang, Wu Zhu",q-fin.ST q-fin.GN,http://arxiv.org/abs/2612.09376v1,恐慌/情绪,3
+2612.08991,2026-12-05,What Would a Specification Have Caught? An Empirical Census of Degenerate-State Defects in a Quant Library,Ye Yang,q-fin.CP cs.SE,http://arxiv.org/abs/2612.08991v1,,0
+2612.08823,2026-12-05,Context Trading in the G20 Context,"N. S. Gonchar, O. P. Dovzhyk, A. S. Zhokhin, W. H. Kozyrsky",q-fin.TR,http://arxiv.org/abs/2612.08823v1,,0
+2612.08778,2026-12-05,Risk Budget Allocation: Does the Risk Metric Matter?,"Caterina Pastorino, Pierpaolo Uberti",q-fin.RM q-fin.GN,http://arxiv.org/abs/2612.08778v1,,0
+2612.08253,2026-12-04,Implementing Portfolio Weights Across Time Scales: A Spectral Multiresolution Framework for Strategic and Tactical Sleeves,Iro Tasitsiomi,q-fin.TR math.OC q-fin.PM,http://arxiv.org/abs/2612.08253v1,,0
