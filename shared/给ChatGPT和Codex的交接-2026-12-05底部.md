@@ -71,3 +71,9 @@ scripts/                 ⑤ 输出层：resonance_board.py（只负责组装和
 
 ## SQRC V2.0 第一批（2026-12-07，用户定）
 任务书：`shared/设计/SQRC-V2.0-实施任务书-P0.md`。顺序：任务 39（原主线）可并行；**任务 40 审计差距表 → 41 封存数据 + 测试登记表 → 42 MRE 统计库**，三项合并后才开始 43（Alpha 批量研究）。
+
+
+## SEE 周报任务（2026-12-12，Claude 周六例行）
+1. **Issue #88**（PR，分支 `codex/see-pit-forecast-fields-<日期>`）：每日 SEE 预测存档加点时字段（industry_pit、market_cap_bucket_pit、beta_bucket_pit、volatility_bucket_pit、liquidity_bucket_pit），只写预测当日可得值，旧记录留空**不回填**；附覆盖率审计和“不回填”测试。检验标准：测试证明修改历史分类不会改变已存记录；`python -m pytest -q` 通过。
+2. **AOE 告警去重**（#86/#90 重复引出）：`forecast_skill_nonpositive` 按 kind 去重（已有开放 Issue 就评论更新、不新开）；开 Issue 的门槛改为最近 252 条损失差 NW t（滞后 20）显著 >0（p<0.01）。误差分层筛选（#87 类）也加同样的显著性门槛。依据：`backtests/SEE预测校准审计-2026-12-12.md`。
+3. **Issue #64 第 2 项**：现任冠军（价值因子 100%）的点时历史评分 / 收益 / 换手 / 行情状态记录，供每月挑战者同日同基准比较；缺数据就写 blocked，不造数。
