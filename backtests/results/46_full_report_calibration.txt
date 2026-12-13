@@ -1,0 +1,19 @@
+[数据源] Alpaca SIP 单源（2016 起）
+Alpaca SIP: 747 tickers / 756 requested; PIT through 2026-08-18; price through 2026-12-11
+Scored 50/731 symbols.
+Scored 100/731 symbols.
+Scored 150/731 symbols.
+Scored 200/731 symbols.
+Scored 250/731 symbols.
+Scored 300/731 symbols.
+Scored 350/731 symbols.
+/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pandas/core/arraylike.py:438: RuntimeWarning: invalid value encountered in log
+  result = getattr(ufunc, method)(*inputs, **kwargs)
+Scored 400/731 symbols.
+Scored 450/731 symbols.
+Scored 500/731 symbols.
+Scored 550/731 symbols.
+Scored 600/731 symbols.
+Scored 650/731 symbols.
+Scored 700/731 symbols.
+CALIBRATED 1145066 score rows; 54 validation combinations.
