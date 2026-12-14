@@ -78,10 +78,10 @@
     "ats": {
       "file": "darkpool_ats.parquet",
       "first_session": "2021-12-06",
-      "last_session": "2026-11-16",
-      "tickers": 4052,
-      "rows": 1625182,
-      "sha256_unzipped": "4f2eaddb8eab51f69939be95045b924a9ce50296505c64abbb764a37cf1e7a69"
+      "last_session": "2026-11-23",
+      "tickers": 4054,
+      "rows": 1632875,
+      "sha256_unzipped": "de8500dfe6306557baa039aed6a9c4196ebd850afecff4d0633fb0b4d258acde"
     },
     "occ": {
       "file": "occ_oi.parquet",
