@@ -1,23 +1,80 @@
 {
-  "updated": "2026-12-12T12:58:32Z",
+  "updated": "2026-12-15T00:41:28Z",
   "method": "same date and ticker; close signal, next open entry; 10bp per side",
   "comparisons": {
     "5": {
       "horizon": 5,
       "champion": "统一模型",
       "challenger": "西蒙斯多信号",
-      "status": "no_paired_observations",
-      "union_observations": 0,
-      "paired_observations": 0,
-      "paired_coverage": 0.0,
-      "mean_champion_net": null,
-      "mean_challenger_net": null,
-      "mean_delta_net": null,
-      "challenger_win_rate": null,
-      "paired_t": null,
+      "status": "ok",
+      "union_observations": 175,
+      "paired_observations": 8,
+      "paired_coverage": 0.045714285714285714,
+      "mean_champion_net": -0.029441289426883233,
+      "mean_challenger_net": -0.0331274733400127,
+      "mean_delta_net": -0.0036861839131294705,
+      "challenger_win_rate": 0.125,
+      "paired_t": -0.13756933949753017,
       "paired_t_note": "descriptive_only_overlapping_horizons",
       "round_trip_cost": 0.002,
-      "records": []
+      "records": [
+        {
+          "date": "2026-12-04",
+          "ticker": "ALL",
+          "champion_net": -0.06235380995541917,
+          "challenger_net": -0.06235380995541917,
+          "delta_net": 0.0
+        },
+        {
+          "date": "2026-12-04",
+          "ticker": "EG",
+          "champion_net": -0.0599377083474425,
+          "challenger_net": -0.0599377083474425,
+          "delta_net": 0.0
+        },
+        {
+          "date": "2026-12-04",
+          "ticker": "EIX",
+          "champion_net": -0.029259390977812827,
+          "challenger_net": -0.029259390977812827,
+          "delta_net": 0.0
+        },
+        {
+          "date": "2026-12-04",
+          "ticker": "EXC",
+          "champion_net": -0.024681754553629753,
+          "challenger_net": -0.024681754553629753,
+          "delta_net": 0.0
+        },
+        {
+          "date": "2026-12-04",
+          "ticker": "ORCL",
+          "champion_net": 0.07597744573413123,
+          "challenger_net": -0.07997744573413124,
+          "delta_net": -0.15595489146826247
+        },
+        {
+          "date": "2026-12-04",
+          "ticker": "PCG",
+          "champion_net": -0.03222911557035657,
+          "challenger_net": -0.03222911557035657,
+          "delta_net": 0.0
+        },
+        {
+          "date": "2026-12-04",
+          "ticker": "SMCI",
+          "champion_net": -0.06523271008161335,
+          "challenger_net": 0.06123271008161335,
+          "delta_net": 0.1264654201632267
+        },
+        {
+          "date": "2026-12-04",
+          "ticker": "WRB",
+          "champion_net": -0.03781327166292292,
+          "challenger_net": -0.03781327166292292,
+          "delta_net": 0.0
+        }
+      ]
     },
     "20": {
       "horizon": 20,
