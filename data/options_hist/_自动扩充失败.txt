@@ -3,3 +3,4 @@ NBIS TypeError
 BRK-B HTTPError
 ALAB TypeError
 BRK-A HTTPError
+PBR-A HTTPError
