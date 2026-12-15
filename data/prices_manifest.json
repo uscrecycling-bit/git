@@ -46,10 +46,10 @@
     "options": {
       "file": "options_daily.parquet",
       "first_session": "2024-02-01",
-      "last_session": "2026-12-11",
-      "tickers": 582,
-      "rows": 200087,
-      "sha256_unzipped": "9016ca54cc2ef43ca17773da59aee98322abd2603042cbf8acf150373deed5d2"
+      "last_session": "2026-12-14",
+      "tickers": 660,
+      "rows": 221026,
+      "sha256_unzipped": "a70c4484548aaeac58b6c8e36587d36e496b767fbd9827ded0c512eb1a8fc78e"
     },
     "options_feat": {
       "file": "options_feat.parquet",
@@ -95,9 +95,9 @@
       "file": "options_unified.parquet",
       "first_session": "2023-06-02",
       "last_session": "2026-12-14",
-      "tickers": 680,
-      "rows": 256017,
-      "sha256_unzipped": "577df086f734d8bcd42d3340cbe65786845a15c0fefdae9b49a805aec937bdea"
+      "tickers": 716,
+      "rows": 276956,
+      "sha256_unzipped": "480fb631074a4e009124d48db24ed040ea2e294457ecb31496c49af31c11be33"
     }
   }
 }
