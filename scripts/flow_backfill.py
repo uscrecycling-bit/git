@@ -30,6 +30,10 @@ HOT = ["AMD", "AVGO", "MU", "TSM", "PLTR", "COIN", "MSTR", "NFLX", "ORCL", "CRM"
 
 # 第二层（2026-12-05 “继续增加”）：只补最近 120 天，控制运行时间
 TIER2_ETF = ["SOXX", "XBI", "KRE", "ARKK", "GLD", "SLV", "TLT", "HYG", "IBIT", "TQQQ", "SQQQ", "SOXL", "EEM", "FXI", "KWEB", "XOP", "ITA", "XHB"]
+# 大型 ETF（用户 2026-12-15：“大的 ETF”；按资产规模，顺哥持有的 VOO 也在内）：日 K + 主力资金，排在七巨头之后优先采
+BIG_ETF = ["VOO", "IVV", "VTI", "QQQM", "SPLG", "VUG", "VTV", "VGT", "SCHD", "RSP", "VIG", "IWF", "IWD", "IJH", "IJR", "MDY",
+           "VEA", "IEFA", "VXUS", "VWO", "IEMG", "EFA", "EWJ", "EWZ", "AGG", "BND", "LQD", "IEF", "SHY", "SGOV",
+           "JEPI", "JEPQ", "MAGS", "IGV", "GDX", "URA", "TAN", "USO", "VNQ", "ETHA", "BITO", "UVXY", "VXX"]
 TIER2 = ["BRK.B", "LLY", "V", "MA", "COST", "PEP", "MRK", "ABBV", "BAC", "WFC", "GS", "MS", "C", "CVX", "CAT", "DE", "GE",
          "BA", "LMT", "RTX", "HON", "UNP", "UPS", "QCOM", "INTC", "TXN", "AMAT", "LRCX", "KLAC", "ARM", "SMCI", "DELL",
          "ANET", "SHOP", "UBER", "ABNB", "PYPL", "SQ", "HOOD", "SOFI", "RIVN", "NIO", "BABA", "PDD", "DIS", "NKE",
@@ -44,7 +48,7 @@ TIER2_DAYS = int(os.getenv("FLOW_TIER2_DAYS", "120"))
 NEW_DAYS = int(os.getenv("FLOW_NEW_DAYS", "60"))
 
 
-NAMED = set(MAG7 + ETFS + HOT + POWER + QUANTUM + TIER2_ETF + TIER2)
+NAMED = set(MAG7 + ETFS + HOT + POWER + QUANTUM + TIER2_ETF + BIG_ETF + TIER2)
 
 
 def default_tickers() -> list[str]:
@@ -52,7 +56,7 @@ def default_tickers() -> list[str]:
     extra = [ln.strip().upper() for ln in wl.read_text(encoding="utf-8").splitlines()
              if ln.strip() and not ln.startswith("#")] if wl.is_file() else []
     NAMED.update(extra)
-    base = list(dict.fromkeys(MAG7 + ETFS + HOT + POWER + QUANTUM + extra + TIER2_ETF + TIER2))  # 轮流补、新日期优先，预算用完下次接着补
+    base = list(dict.fromkeys(MAG7 + ETFS + HOT + POWER + QUANTUM + extra + TIER2_ETF + BIG_ETF + TIER2))  # 轮流补、新日期优先，预算用完下次接着补
     from quant_lab.auto_expand import next_batch  # 每次按成交额自动多补 FLOW_AUTO_ADD（默认 10）只（用户 2026-12-06：自动增加）
 
     add = next_batch(DEST, base, "FLOW_AUTO_ADD")
@@ -68,7 +72,7 @@ def by_size(tickers: list[str]) -> list[str]:
     """大股票先采（用户 2026-12-15：“先采集大股票”）：七巨头和指数 ETF 固定最前，其余按 20 日成交额从大到小；
     轮流补时每一轮都按这个顺序，时间预算用完时没轮到的是小股票。"""
     src = ROOT / "data" / "universe_liquid.csv"
-    pinned = [t for t in MAG7 + ETFS if t in tickers]
+    pinned = [t for t in dict.fromkeys(MAG7 + ETFS + ["SOXX", "VOO", "IVV", "VTI", "QQQM"] + TIER2_ETF + BIG_ETF) if t in tickers]
     if not src.exists():
         return list(dict.fromkeys(pinned + tickers))
     rank = {str(t).upper().replace(".", "-"): i for i, t in enumerate(pd.read_csv(src).iloc[:, 0])}
@@ -129,7 +133,7 @@ def main(tickers: list[str]):
             days = [d for d in daily.index if d in ready]
             if not days:
                 missing.append(f"{tk} 没有可用 SIP 日线")
-        if (tk in TIER2 or tk in TIER2_ETF) and tk not in POWER + QUANTUM:  # 第二层只要最近 TIER2_DAYS 天
+        if (tk in TIER2 or tk in TIER2_ETF or tk in BIG_ETF) and tk not in POWER + QUANTUM:  # 第二层只要最近 TIER2_DAYS 天
             cut = pd.Timestamp(today) - pd.Timedelta(days=TIER2_DAYS)
             days = [d for d in days if d >= cut]
         elif tk not in NAMED:                                               # 自动扩充：只要最近 NEW_DAYS 天
