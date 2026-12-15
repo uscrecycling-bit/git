@@ -36,6 +36,21 @@ summary::-webkit-details-marker{display:none}
 footer{max-width:1100px;margin:auto;padding:0 max(5vw,16px) 30px;color:var(--mute);font-size:13px}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 .live{max-width:1100px;margin:auto;padding:0 max(5vw,12px);}
+
+:root{color-scheme:light}
+/* 2026-12-15 用户：“做一个与那个一样”——15 项照 W3Data Popular Data：白卡片、灰色编号方块、蓝色分隔线、深蓝链接字 */
+body{background:#e9e9e9;color:#222}
+header .meta,header h1{color:#222}
+.w3card{max-width:1100px;margin:8px auto 16px;background:#fff;border-radius:18px;padding:22px max(4vw,16px) 18px}
+.w3h{font:700 24px/1.2 -apple-system,"PingFang SC",sans-serif;color:#333;margin:4px 0 18px}
+.w3card main{padding:0;gap:10px;max-width:none}
+.w3card details{background:#fff;border:0;border-radius:0}
+.w3card summary{padding:0;gap:0;min-height:54px;align-items:stretch}
+.w3card .n{width:46px;height:auto;min-height:54px;border-radius:0;background:#666;color:#fff;font-size:18px}
+.w3card .t{flex:1;display:flex;flex-direction:column;justify-content:center;padding:6px 12px;border-top:3px solid #7cc4f5;color:#1f3a93;font-weight:400;font-size:18px}
+.w3card .s{color:#777;font-size:12px}
+.w3card .body{padding:12px 0 6px}
+.live{margin-top:8px}
 </style>
 </head>
 <body>
@@ -43,6 +58,8 @@ footer{max-width:1100px;margin:auto;padding:0 max(5vw,16px) 30px;color:var(--mut
 <h1>SQRC Data Center</h1>
 <div class="meta">仿 W3Data “Popular Data” 15 项，全部用我们自己的数据（Alpaca、FINRA、SEC、FRED），每个交易日收盘后自动更新。点每一项展开看。💭 研究参考，不构成投资建议。</div>
 </header>
+
+<div class="w3card"><h2 class="w3h">Popular Data</h2><main id="list"></main></div>
 <section class="live" aria-label="实时行情">
 <h2 style="font-size:18px;margin:4px 0 6px">实时行情</h2>
 <p class="meta" style="margin:0 0 8px">TradingView 免费行情小工具（含盘前盘后，部分可能延迟），只供看价；下面各项是收盘后的系统数据。</p>
@@ -59,7 +76,6 @@ footer{max-width:1100px;margin:auto;padding:0 max(5vw,16px) 30px;color:var(--mut
 })();
 </script>
 </section>
-<main id="list"></main>
 <footer>数据与图都在 GitHub 仓库 uscrecycling-bit/git，本页只是目录。图片按每日最新版本显示；如果看到旧图，下拉刷新。</footer>
 <script>
 {
