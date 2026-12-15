@@ -187,7 +187,7 @@ def export_flow_universe(end):
         names += [str(t).replace("-", ".") for t in pd.read_csv(sm)["代码"] if str(t).replace("-", ".") not in names]
     # 再加“最活跃”的美股（用户 2026-12-05：继续把股票接多一点）：Alpaca 全部普通股按近 20 日成交额排名，取前 LIQUID_TOP 只
     try:
-        top_n = int(os.getenv("LIQUID_TOP", "800"))
+        top_n = int(os.getenv("LIQUID_TOP", "1500"))  # 2026-12-15 用户“继续增加股票”：800 → 1500
         a = ad.assets()["symbol"].tolist()
         recent = end - pd.Timedelta(days=35)
         dv = {}
