@@ -58,7 +58,22 @@ def default_tickers() -> list[str]:
     add = next_batch(DEST, base, "FLOW_AUTO_ADD")
     if add:
         print(f"[主力资金] 自动扩充：{' '.join(add)}")
-    return base + add
+    # 以前自动扩充进来的股票也要每天更新（2026-12-15 发现：843 只建档、每天只有约 160 只在更新，
+    # 因为只有 base + 当次新增的在名单里；之前加进来的从此没人管）
+    kept = [p.stem for p in DEST.glob("*.csv") if not p.stem.startswith("_")]
+    return by_size(base + add + kept)
+
+
+def by_size(tickers: list[str]) -> list[str]:
+    """大股票先采（用户 2026-12-15：“先采集大股票”）：七巨头和指数 ETF 固定最前，其余按 20 日成交额从大到小；
+    轮流补时每一轮都按这个顺序，时间预算用完时没轮到的是小股票。"""
+    src = ROOT / "data" / "universe_liquid.csv"
+    pinned = [t for t in MAG7 + ETFS if t in tickers]
+    if not src.exists():
+        return list(dict.fromkeys(pinned + tickers))
+    rank = {str(t).upper().replace(".", "-"): i for i, t in enumerate(pd.read_csv(src).iloc[:, 0])}
+    rest = sorted((t for t in tickers if t not in pinned), key=lambda t: rank.get(t.upper().replace(".", "-"), 10**6))
+    return list(dict.fromkeys(pinned + rest))
 DEST = ROOT / "data" / "flow"
 COLS = ["收盘", "VWAP", "成交额", "主动净流入", "大单净买", "特大单净买", "场外占比", "场外大宗", "大宗均价",
         "大单买额", "大单买股", "大单卖额", "大单卖股", "中单净买", "拆单净买", "拆单额"]  # 后三列 2026-12-06 起新增，旧行为空

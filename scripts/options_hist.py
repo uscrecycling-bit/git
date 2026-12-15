@@ -103,6 +103,12 @@ if __name__ == "__main__":
         if add:
             print(f"[期权历史] 自动扩充：{' '.join(add)}")
         args += add
+        # 以前自动扩充的也每天更新，大股票先采（用户 2026-12-15：“先采集大股票”；之前只更新核心名单 + 当次新增，覆盖 236/806）
+        kept = [p.stem for p in OUT.glob("*.csv") if not p.stem.startswith("_")]
+        src = ROOT / "data" / "universe_liquid.csv"
+        rank = {str(t).upper(): i for i, t in enumerate(pd.read_csv(src).iloc[:, 0])} if src.exists() else {}
+        core = list(dict.fromkeys(CORE + focus))
+        args = core + sorted(dict.fromkeys(t for t in args + kept if t not in core), key=lambda t: rank.get(t, 10**6))
     if a.start is not None and a.end is not None and a.start > a.end:
         parser.error('起始日期晚于结束日期')
     if not ao.ad.has_keys():
