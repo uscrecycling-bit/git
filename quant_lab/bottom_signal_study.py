@@ -1,0 +1,214 @@
+"""Evaluate the archived resonance-board bottom buy signals without recreating history."""
+from __future__ import annotations
+
+import json
+import math
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+from quant_lab.backtest_utils import newey_west_t, split_cohorts
+
+HORIZONS = (5, 20, 60)
+SPLIT = pd.Timestamp("2021-01-04")
+ONE_WAY_COST = 0.001
+
+
+def members_at(history: pd.DataFrame, date: pd.Timestamp) -> frozenset[str]:
+    date = pd.Timestamp(date)
+    if not len(history) or date > history.index.max():
+        return frozenset()
+    pos = history.index.searchsorted(date, side="right") - 1
+    return history["members"].iloc[pos] if pos >= 0 else frozenset()
+
+
+def load_members(path: Path) -> pd.DataFrame:
+    raw = pd.read_csv(path, parse_dates=["date"])
+    if not {"date", "tickers"}.issubset(raw.columns):
+        raise ValueError("PIT membership file must contain date,tickers")
+    raw = raw.dropna(subset=["date", "tickers"]).sort_values("date")
+    raw["members"] = raw["tickers"].astype(str).str.replace(".", "-", regex=False).str.split(",").apply(frozenset)
+    return raw[["date", "members"]].drop_duplicates("date", keep="last").set_index("date")
+
+
+def archived_events(signals: pd.DataFrame, members: pd.DataFrame, *,
+                    sessions: pd.DatetimeIndex, cooldown_sessions: int = 20) -> tuple[pd.DataFrame, dict]:
+    """Map strength 60/50 to ✅/🟡 and retain only the first event per ticker/label/cooldown."""
+    required = {"日期", "代码", "强度"}
+    if required - set(signals.columns):
+        raise ValueError(f"signal archive missing columns: {sorted(required - set(signals.columns))}")
+    x = signals.loc[:, ["日期", "代码", "强度"]].copy()
+    x["date"] = pd.to_datetime(x.pop("日期")).dt.normalize()
+    x["ticker"] = x.pop("代码").astype(str).str.upper()
+    strength = pd.to_numeric(x.pop("强度"), errors="coerce")
+    x["label"] = strength.map({60: "✅", 50: "🟡"})
+    x = x.dropna(subset=["label"]).sort_values(["ticker", "label", "date"], kind="stable")
+    archive_label_counts = x.groupby("label").size().to_dict()
+    archive_dates = int(x.date.nunique())
+    in_pit = np.fromiter((str(row.ticker) in members_at(members, row.date) for row in x.itertuples()),
+                         dtype=bool, count=len(x))
+    x["in_pit"] = in_pit
+    candidates = x.loc[x.in_pit].copy().reset_index(drop=True)
+    sessions = pd.DatetimeIndex(sessions)
+    last: dict[tuple[str, str], int] = {}
+    keep = []
+    for i, row in candidates.iterrows():
+        key = (row.ticker, row.label)
+        pos = int(sessions.searchsorted(row.date, side="left"))
+        if pos >= len(sessions) or sessions[pos] != row.date:
+            continue
+        if key not in last or pos - last[key] >= cooldown_sessions:
+            keep.append(i)
+            last[key] = pos
+    dropped = {"archive_rows": int(len(signals)), "valid_labels": int(len(x)),
+               "archive_dates": archive_dates, "archive_label_counts": archive_label_counts,
+               "pit_events_before_cooldown": int(len(candidates)),
+               "pit_events_after_cooldown": int(len(keep)),
+               "excluded_non_pit": int((~x.in_pit).sum()),
+               "excluded_after_members_snapshot": int(x.date.gt(members.index.max()).sum()),
+               "label_counts": candidates.groupby("label").size().to_dict()}
+    return candidates.loc[keep].reset_index(drop=True), dropped
+
+
+def event_returns(events: pd.DataFrame, opens: pd.DataFrame, members: pd.DataFrame,
+                  *, horizons: tuple[int, ...] = HORIZONS, split: pd.Timestamp = SPLIT,
+                  cost: float = ONE_WAY_COST) -> tuple[pd.DataFrame, dict]:
+    sessions, columns = pd.DatetimeIndex(opens.index), pd.Index(opens.columns)
+    price = opens.to_numpy(dtype=float, copy=False)
+    rows, coverage = [], {}
+    for horizon in horizons:
+        possible, pending, pending_signal_date, no_price, straddlers = {}, {}, {}, {}, {}
+        local = events.copy()
+        local["si"] = sessions.get_indexer(pd.to_datetime(local["date"]))
+        local["ti"] = columns.get_indexer(local["ticker"].astype(str))
+        for event in local.itertuples(index=False):
+            if event.si < 0:
+                label = str(event.label)
+                if pd.Timestamp(event.date) > sessions[-1]:
+                    pending_signal_date[label] = pending_signal_date.get(label, 0) + 1
+                else:
+                    no_price[label] = no_price.get(label, 0) + 1
+                continue
+            if event.ti < 0:
+                no_price[str(event.label)] = no_price.get(str(event.label), 0) + 1
+                continue
+            label = str(event.label)
+            entry_i, exit_i = event.si + 1, event.si + horizon + 1
+            if exit_i >= len(sessions):
+                pending[label] = pending.get(label, 0) + 1
+                continue
+            disc, val = split_cohorts(pd.DatetimeIndex([pd.Timestamp(event.date)]), None, split,
+                                      sessions=sessions, holding_sessions=horizon)
+            phase = "发现期" if disc[0] else "验证期" if val[0] else "跨界"
+            if phase == "跨界":
+                straddlers[label] = straddlers.get(label, 0) + 1
+                continue
+            possible[(label, phase)] = possible.get((label, phase), 0) + 1
+            entry_px, exit_px = price[entry_i, event.ti], price[exit_i, event.ti]
+            if not np.isfinite(entry_px) or not np.isfinite(exit_px) or min(entry_px, exit_px) <= 0:
+                no_price[(label, phase)] = no_price.get((label, phase), 0) + 1
+                continue
+            ret = exit_px / entry_px * (1 - cost) ** 2 - 1
+            roster = members_at(members, pd.Timestamp(event.date))
+            inds = columns.get_indexer(list(roster))
+            inds = inds[inds >= 0]
+            a, b = price[entry_i, inds], price[exit_i, inds]
+            valid = np.isfinite(a) & np.isfinite(b) & (a > 0) & (b > 0)
+            if not valid.any():
+                no_price[(label, phase)] = no_price.get((label, phase), 0) + 1
+                continue
+            benchmark = float(np.mean(b[valid] / a[valid] * (1 - cost) ** 2 - 1))
+            rows.append({"date": pd.Timestamp(event.date), "ticker": event.ticker, "label": event.label,
+                         "horizon": horizon, "asset_return": ret, "benchmark": benchmark,
+                         "excess": ret - benchmark, "entry": sessions[entry_i], "exit": sessions[exit_i]})
+        coverage[horizon] = {label: {"possible_pit_events": possible.get((label, "发现期"), 0) + possible.get((label, "验证期"), 0),
+                                     "possible_by_phase": {phase: possible.get((label, phase), 0) for phase in ("发现期", "验证期")},
+                                     "pending_exit": pending.get(label, 0),
+                                     "pending_signal_date": pending_signal_date.get(label, 0),
+                                     "missing_price": sum(no_price.get((label, phase), 0) for phase in ("发现期", "验证期")),
+                                     "straddler": straddlers.get(label, 0)}
+                             for label in ("✅", "🟡")}
+    result = pd.DataFrame(rows)
+    if result.empty:
+        return result, coverage
+    result["phase"] = "跨界/不可用"
+    for horizon, group in result.groupby("horizon"):
+        discovery, validation = split_cohorts(pd.DatetimeIndex(group["date"]), None, split,
+                                               sessions=sessions, holding_sessions=int(horizon))
+        result.loc[group.index, "phase"] = np.select([discovery, validation], ["发现期", "验证期"],
+                                                       default="跨界/不可用")
+    result = result.loc[result.phase.ne("跨界/不可用")].reset_index(drop=True)
+    return result, coverage
+
+
+def summarize(group: pd.DataFrame, sessions: pd.DatetimeIndex) -> dict:
+    if group.empty:
+        return {"n": 0, "days": 0, "mean": np.nan, "win": np.nan, "excess": np.nan,
+                "excess_win": np.nan, "nw_t": np.nan, "p": np.nan}
+    daily = group.groupby("date", sort=True)["excess"].mean()
+    calendar = sessions[(sessions >= daily.index.min()) & (sessions <= daily.index.max())]
+    daily = daily.reindex(calendar, fill_value=0.)
+    t = newey_west_t(daily, lags=max(1, int(group.horizon.iloc[0]))) if len(daily) >= 30 else np.nan
+    return {"n": len(group), "days": int(group.date.nunique()), "mean": float(group.asset_return.mean()),
+            "win": float(group.asset_return.gt(0).mean()), "excess": float(group.excess.mean()),
+            "excess_win": float(group.excess.gt(0).mean()), "nw_t": t,
+            "p": math.erfc(abs(t) / math.sqrt(2)) if np.isfinite(t) else np.nan}
+
+
+def master_bottom_baseline(path: Path) -> dict[str, dict]:
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    return {key: value for key, value in raw.items() if "|大师+底部|" in key}
+
+
+def render(events: pd.DataFrame, results: pd.DataFrame, coverage: dict, audit: dict,
+           sessions: pd.DatetimeIndex, baseline: dict[str, dict], snapshot_sha: str,
+           member_last: pd.Timestamp) -> str:
+    lines = ["# 共振榜底部判断事件回测（任务 31）", "",
+             "**结论：底部 ✅/🟡 目前不足以判断，信号观察、0 票。** 现有档案只有 5 个信号日，事件高度同日相关；只有最早日能结算 5 日结果，20/60 日尚未成熟，不能进行有效的发现/样本外比较。", "",
+             "## 冻结规则与口径", "",
+             "- 来源为既有 `data/signals/底部买入.csv`：强度 60 映射原评分器 ✅，强度 50 映射 🟡；不从今日状态倒推历史。每只股票/标签 20 个交易日冷却，仅保留首个事件。",
+             "- 只纳入信号日 PIT 标普成分；PIT 快照截至最后日期后不外推。收盘信号 → 次日开盘入场 → 第 5/20/60 个后续开盘退出；双边各扣 0.10%。基准是信号日 PIT 标普池同期开盘等权，超额=股票净收益−基准净收益。",
+             "- 发现/验证按计划退出日使用 `backtest_utils.split_cohorts(sessions=...)`；跨界剔除。Newey–West t 按信号日组合均值、滞后为持有期；少于 30 个有效信号日不计算显著性。", "",
+             "## 信号档案与成熟情况", "",
+             f"- 文件 SHA-256：`{snapshot_sha}`；原档案 {audit['archive_rows']} 行，{audit['valid_labels']} 行可映射 ✅/🟡，覆盖 {audit['archive_dates']} 个日期；标签计数 {audit['archive_label_counts']}。",
+             f"- PIT 成分快照截至 {member_last:%Y-%m-%d}；原档案中 {audit['excluded_after_members_snapshot']} 行信号晚于该快照，不能验证其 S&P 成分身份。保守剔除后 {audit['pit_events_before_cooldown']} 条，20 日冷却后 {audit['pit_events_after_cooldown']} 条。", "",
+             f"- Alpaca SIP 价格快照截至 {sessions.max():%Y-%m-%d}；原始信号中最早的 12-04 批次有机会形成 5 日描述值，但 12-10 之后尚未成熟；所有日期都晚于 PIT 成分快照，不能计入正式样本。", "",
+             "| 标签 | 期限 | 阶段 | PIT 可回测事件 | 未到期 | 缺价 | 有效事件 | 信号日 | 均值收益 | 胜率 | 超额均值 | 超额胜率 | NW-t | p |",
+             "|---|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|"]
+    labels = ("✅", "🟡")
+    for label in labels:
+        for horizon in HORIZONS:
+            cv = coverage.get(horizon, {})
+            group = results.loc[results.label.eq(label) & results.horizon.eq(horizon)] if not results.empty else pd.DataFrame()
+            for phase in ("发现期", "验证期"):
+                part = group.loc[group.phase.eq(phase)] if not group.empty else group
+                s = summarize(part, sessions)
+                label_cov = cv.get(label, {})
+                pending = label_cov.get("pending_exit", 0) + label_cov.get("pending_signal_date", 0)
+                possible = label_cov.get("possible_by_phase", {}).get(phase, 0)
+                if s["n"] < 30 or s["days"] < 30:
+                    vals = ["不足以判断"] * 7
+                else:
+                    vals = [f"{s['mean']:+.2%}", f"{s['win']:.1%}", f"{s['excess']:+.2%}",
+                            f"{s['excess_win']:.1%}", f"{s['nw_t']:.2f}", f"{s['p']:.4g}", ""]
+                lines.append(f"| {label} | {horizon} | {phase} | {possible} | {pending} | {label_cov.get('missing_price', 0)} | {s['n']} | {s['days']} | "
+                             f"{vals[0]} | {vals[1]} | {vals[2]} | {vals[3]} | {vals[4]} | {vals[5]} |")
+    lines += ["", "## PR #76「大师 + 底部」历史对照", "",
+              "下面是仓库 `data/masters/回测.json` 已保存的 PR #76 结果，按其原始月度批次和原始发现/验证定义照录；1 个月近似 20 交易日、3 个月近似 60 日。它不是本次每日 ✅/🟡 事件研究的公平对照，不能把两组差异解释成底部信号的增量效果。", "",
+              "| 大师规则 | 持有(月) | 发现批次 | 发现超额/批 | 发现 p | 验证批次 | 验证超额/批 | 验证 p | 原结论 |",
+              "|---|---:|---:|---:|---:|---:|---:|---:|---|"]
+    for key in sorted(baseline):
+        d = baseline[key]
+        d1, v1 = d.get("发现期", {}), d.get("验证期", {})
+        lines.append(f"| {d.get('大师', key.split('|')[0])} | {d.get('H')} | {d1.get('批数', 0)} | {d1.get('超额每期', float('nan')):+.2%} | {d1.get('p', float('nan')):.4g} | "
+                     f"{v1.get('批数', 0)} | {v1.get('超额每期', float('nan')):+.2%} | {v1.get('p', float('nan')):.4g} | {d.get('结论', '')} |")
+    lines += ["", "## 判读限制", "",
+              f"- {audit['archive_rows']} 条原始记录分布在 {audit['archive_dates']} 个近端交易日；它们不能当作独立样本。同一天的股票回报共受市场冲击，且唯一已成熟日期最多只有一个横截面日期。该日的横截面描述值不报告为显著性证据。",
+              "- 20/60 日的最新入场尚未到计划退出日；不得提前结算或删去未成熟样本。所有成熟事件都落在验证期，发现期为零，样本外方向一致性无法检查。",
+              "- 当前信号档案不保存完整 8 项原始条件及分数明细；ETF/非 PIT 标的被排除。无法从单日 `signal_matrix` 安全重建更早信号。",
+              "- PR #76 的“大师 + 底部”已有历史数据，但该规则构造、月度再平衡、标的池与本次底部✅/🟡触发不同，只作上下文参照。", "",
+              "状态：继续观察，正式 0 票；等积累跨多个不同市场时期的完整逐日信号归档后再做正式检验。", "",
+              "以上是历史统计研究，不构成投资建议。"]
+    return "\n".join(lines) + "\n"
+
