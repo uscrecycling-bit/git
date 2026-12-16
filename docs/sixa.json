@@ -454,15 +454,7 @@
               "score_eligible": false
             }
           ],
-          "intraday": {
-            "status": "observation",
-            "as_of": "2026-12-15T16:00:00-05:00",
-            "partial_session": false,
-            "turnover_usd": 42776552824.63044,
-            "large_bar_net_usd": -8550725465.592801,
-            "large_bar_net_share": -0.19989281279040683,
-            "all_bar_net_usd": -11991341789.557835
-          }
+          "intraday": null
         },
         "SA": {
           "label": "市场情绪",
@@ -842,15 +834,7 @@
               "score_eligible": false
             }
           ],
-          "intraday": {
-            "status": "observation",
-            "as_of": "2026-12-15T16:00:00-05:00",
-            "partial_session": false,
-            "turnover_usd": 22472733226.609962,
-            "large_bar_net_usd": 1250032162.8965664,
-            "large_bar_net_share": 0.05562439380610826,
-            "all_bar_net_usd": -1722031408.6012325
-          }
+          "intraday": null
         },
         "SA": {
           "label": "市场情绪",
@@ -1220,15 +1204,7 @@
               "score_eligible": false
             }
           ],
-          "intraday": {
-            "status": "observation",
-            "as_of": "2026-12-15T16:00:00-05:00",
-            "partial_session": false,
-            "turnover_usd": 9001828404.434032,
-            "large_bar_net_usd": -1358550425.3172002,
-            "large_bar_net_share": -0.15091938707118865,
-            "all_bar_net_usd": -3177008482.4867663
-          }
+          "intraday": null
         },
         "SA": {
           "label": "市场情绪",
@@ -1592,15 +1568,7 @@
               "score_eligible": false
             }
           ],
-          "intraday": {
-            "status": "observation",
-            "as_of": "2026-12-15T16:00:00-05:00",
-            "partial_session": false,
-            "turnover_usd": 8086190780.327767,
-            "large_bar_net_usd": -1284560152.21,
-            "large_bar_net_share": -0.1588585017478318,
-            "all_bar_net_usd": -3157199653.935834
-          }
+          "intraday": null
         },
         "SA": {
           "label": "市场情绪",
@@ -1962,15 +1930,7 @@
               "score_eligible": false
             }
           ],
-          "intraday": {
-            "status": "observation",
-            "as_of": "2026-12-15T16:00:00-05:00",
-            "partial_session": false,
-            "turnover_usd": 5167457610.141001,
-            "large_bar_net_usd": -1212164466.266667,
-            "large_bar_net_share": -0.2345765669926011,
-            "all_bar_net_usd": -1765440893.7628005
-          }
+          "intraday": null
         },
         "SA": {
           "label": "市场情绪",
@@ -2333,15 +2293,7 @@
               "score_eligible": false
             }
           ],
-          "intraday": {
-            "status": "observation",
-            "as_of": "2026-12-15T16:00:00-05:00",
-            "partial_session": false,
-            "turnover_usd": 6398107414.433767,
-            "large_bar_net_usd": -1840235655.586833,
-            "large_bar_net_share": -0.287621875718336,
-            "all_bar_net_usd": -2638504688.623433
-          }
+          "intraday": null
         },
         "SA": {
           "label": "市场情绪",
@@ -2688,15 +2640,7 @@
               "score_eligible": false
             }
           ],
-          "intraday": {
-            "status": "observation",
-            "as_of": "2026-12-15T16:00:00-05:00",
-            "partial_session": false,
-            "turnover_usd": 5773755978.682799,
-            "large_bar_net_usd": -821908293.5454333,
-            "large_bar_net_share": -0.14235244727695265,
-            "all_bar_net_usd": -1507199819.2449336
-          }
+          "intraday": null
         },
         "SA": {
           "label": "市场情绪",
@@ -3076,15 +3020,7 @@
               "score_eligible": false
             }
           ],
-          "intraday": {
-            "status": "observation",
-            "as_of": "2026-12-15T16:00:00-05:00",
-            "partial_session": false,
-            "turnover_usd": 29966944574.71883,
-            "large_bar_net_usd": -2320223811.259267,
-            "large_bar_net_share": -0.07742610547011487,
-            "all_bar_net_usd": -5168613160.567097
-          }
+          "intraday": null
         },
         "SA": {
           "label": "市场情绪",
@@ -3460,15 +3396,7 @@
               "score_eligible": false
             }
           ],
-          "intraday": {
-            "status": "observation",
-            "as_of": "2026-12-15T16:00:00-05:00",
-            "partial_session": false,
-            "turnover_usd": 9184487283.855732,
-            "large_bar_net_usd": 22420537.57493353,
-            "large_bar_net_share": 0.0024411311031312336,
-            "all_bar_net_usd": -451066962.07979965
-          }
+          "intraday": null
         },
         "SA": {
           "label": "市场情绪",
@@ -3707,7 +3635,7 @@
   "unavailable": [],
   "intraday": {
     "source": "Alpaca SIP 5Min volume proxy",
-    "checked_at": "2026-12-15T23:43:40.435257-05:00",
-    "status": "observation"
+    "checked_at": "2026-12-16T04:11:09.624595-05:00",
+    "status": "missing"
   }
 }
