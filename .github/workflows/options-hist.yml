@@ -5,6 +5,10 @@ on:
   schedule:
     - cron: "47 22 * * 1-5"
     - cron: "17 */6 * * *"   # 每天每 6 小时一轮，全天不停填（用户 2026-12-06：数据库一直工作）
+  # GitHub 常漏定时（2026-12-15 主力资金收盘后那轮没跑）：行情数据中心跑完就接着跑
+  workflow_run:
+    workflows: ["行情数据中心"]
+    types: [completed]
   workflow_dispatch:
     inputs:
       tickers:

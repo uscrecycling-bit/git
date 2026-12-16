@@ -8,6 +8,10 @@ on:
     # 收盘后，冬令时 17:37 / 夏令时 18:37 美东。补最近一周的缺口。
     - cron: "37 22 * * 1-5"
     - cron: "7 */6 * * *"
+  # GitHub 常漏定时（2026-12-15 主力资金收盘后那轮没跑）：行情数据中心跑完就接着跑
+  workflow_run:
+    workflows: ["行情数据中心"]
+    types: [completed]
   workflow_dispatch:
     inputs:
       tickers:
