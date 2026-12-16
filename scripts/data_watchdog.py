@@ -191,6 +191,18 @@ def main(argv):
         md.append(f"| {name} | {'—' if d is None else d.date()} | {'✅' if ok else '⚠️ 没更新'} |")
         if not ok:
             alerts.append(f"{name}停在 {'—' if d is None else d.date()}")
+    # 仓库大小（用户 2026-12-15：GitHub 建议 <1 GB；超过 800 MB 提醒，考虑把日 K 搬去 Release）
+    try:
+        import subprocess
+        kb = int(subprocess.run(["gh", "api", f"repos/{os.environ.get('GITHUB_REPOSITORY', 'uscrecycling-bit/git')}", "--jq", ".size"],
+                                capture_output=True, text=True, timeout=30).stdout.strip() or 0)
+    except Exception:  # noqa: BLE001
+        kb = 0
+    if kb:
+        mb = kb / 1024
+        md += ["", "## 仓库大小", "", f"- 主仓库约 {mb:.0f} MB（GitHub 建议 1 GB 以内）：{'✅' if mb < 800 else '⚠️ 接近上限，考虑把日 K 搬去 Release'}"]
+        if mb >= 800:
+            alerts.append(f"主仓库约 {mb:.0f} MB，接近 GitHub 建议的 1 GB")
     if not dry:
         notify(alerts)
     cov = [("期权历史（Alpaca）", len(list((ROOT / "data/options_hist").glob("*.csv")))),
