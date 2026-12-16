@@ -1102,6 +1102,14 @@ def main():
            "", "下面是明细和附录（大师各项、底部 / 顶部、强势股、书本信号），用来查原因，不用每天看。", ""]
     box.insert(2, um.headline(ugate, r[["代码", "统一结论", "统一仓位"]]))
     box.insert(3, "")
+    try:  # 现金流警示：只加一行显示，不改 统一结论 / 仓位 / 信号
+        from quant_lab import cashflow_flags as cf
+        fp = ROOT / "data/cashflow_flags.csv"
+        note = cf.board_note(pd.read_csv(fp) if fp.is_file() else None, r.loc[r["统一结论"].str.startswith("✅"), "代码"])
+        if note:
+            box[4:4] = [note, ""]
+    except Exception as e:  # noqa: BLE001  提示出错不影响共振榜
+        print(f"[现金流警示] 跳过：{e}")
     L[box_at:box_at] = box
     L += ["", "不构成投资建议。"]
     out = "\n".join(L)
