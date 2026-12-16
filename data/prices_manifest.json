@@ -55,25 +55,25 @@
       "file": "options_feat.parquet",
       "first_session": "2023-06-02",
       "last_session": "2026-12-15",
-      "tickers": 308,
-      "rows": 56333,
-      "sha256_unzipped": "c060430d73a1cb01f4803bc725872654680d6d2737102e109d1a815aaa5e5442"
+      "tickers": 333,
+      "rows": 60584,
+      "sha256_unzipped": "787e2cfb19fb570817a9f6f02b4a2c4e596f71f783ad8a0406b1d3d99c76f5de"
     },
     "flow": {
       "file": "flow_daily.parquet",
       "first_session": "2025-12-03",
-      "last_session": "2026-12-14",
-      "tickers": 853,
-      "rows": 34032,
-      "sha256_unzipped": "50ac88df94466259a9c65e0330ca51ca48bfb384f6f65b7a7831e92f2f1ab072"
+      "last_session": "2026-12-15",
+      "tickers": 951,
+      "rows": 37952,
+      "sha256_unzipped": "4dca14798b3c88bb08ed5955fe819e713affa124ce042ffb1e87268db03be695"
     },
     "dp_levels": {
       "file": "darkpool_levels.parquet",
-      "first_session": "2026-12-07",
-      "last_session": "2026-12-14",
-      "tickers": 356,
-      "rows": 1062,
-      "sha256_unzipped": "50d31f2eb43b0d23dc06a6ddb009190cccb93263e7ed6cdbd5fdef5c9f1d8b9f"
+      "first_session": "2026-12-15",
+      "last_session": "2026-12-15",
+      "tickers": 544,
+      "rows": 1629,
+      "sha256_unzipped": "41e4cb938182925ff3b4fe33f35662954b7c581b749737533203ade328f00ce7"
     },
     "ats": {
       "file": "darkpool_ats.parquet",
@@ -94,10 +94,10 @@
     "options_unified": {
       "file": "options_unified.parquet",
       "first_session": "2023-06-02",
-      "last_session": "2026-12-15",
-      "tickers": 854,
-      "rows": 319352,
-      "sha256_unzipped": "4dd6c5df2cfa904d1ee4b927ac145f2648f056f9e9c7f3bdbb024fad4cf6b970"
+      "last_session": "2026-12-16",
+      "tickers": 964,
+      "rows": 325021,
+      "sha256_unzipped": "8a850d1ed73d77ee9527bda2685d7bbe481b7269558da8cbaf846f37208d79aa"
     }
   }
 }
