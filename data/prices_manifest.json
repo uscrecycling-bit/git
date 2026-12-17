@@ -30,10 +30,10 @@
     "finra": {
       "file": "finra_short.parquet",
       "first_session": "2010-01-04",
-      "last_session": "2026-12-16",
-      "tickers": 4796,
-      "rows": 11767016,
-      "sha256_unzipped": "c5623b8d8bf8510894c8d3a97aa5a51f34faa5d76f3becd795b6b408a89eea0f"
+      "last_session": "2026-12-17",
+      "tickers": 4802,
+      "rows": 11770886,
+      "sha256_unzipped": "656bda67d86977a0f431e6c8ec89dfa3e4398f0c2686df19287ad9537215fb0e"
     },
     "fundamentals": {
       "file": "fundamentals_pit.parquet",
