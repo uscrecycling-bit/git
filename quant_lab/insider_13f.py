@@ -7,6 +7,7 @@ from zipfile import ZipFile
 import pandas as pd
 
 from quant_lab.sec_smart_money import FUNDS
+from quant_lab.backtest_utils import split_cohorts
 
 
 def read_tables(path, *tables):
@@ -107,3 +108,20 @@ def next_entries(events, sessions):
     result = events.loc[positions < len(sessions)].copy()
     result["entry"] = sessions[positions[positions < len(sessions)]]
     return result.drop_duplicates(["entry", "ticker"])
+
+
+def cohort_for_trade(signal, entry_idx, exit_idx, sessions, split):
+    """Classify a 13F trade by its actual next-open entry and exit sessions."""
+    sessions = pd.DatetimeIndex(sessions)
+    if not (0 <= entry_idx < exit_idx < len(sessions)):
+        return None
+    discovery, validation = split_cohorts(
+        pd.DatetimeIndex([pd.Timestamp(signal)]), None, pd.Timestamp(split),
+        sessions=sessions, holding_sessions=exit_idx - entry_idx,
+    )
+    if discovery[0]:
+        return "discovery"
+    if validation[0]:
+        return "validation"
+    return None
+

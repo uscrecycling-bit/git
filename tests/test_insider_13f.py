@@ -32,3 +32,27 @@ def test_third_fund_crosses_consensus_after_filing_only():
     assert sec.consensus_events(sec.map_votes(votes.iloc[:2], mapping)).empty
     mapping["known_on"] = pd.Timestamp("2024-05-11")
     assert sec.consensus_events(sec.map_votes(votes, mapping)).empty
+
+
+def test_13f_cohorts_use_actual_next_open_entry_and_exit_sessions():
+    sessions = pd.DatetimeIndex([
+        "2020-12-28", "2020-12-29", "2020-12-30", "2020-12-31",
+        "2021-01-04", "2021-01-05", "2021-01-06", "2021-01-07", "2021-01-08",
+    ])
+    split = pd.Timestamp("2021-01-04")
+    # Signal on the second-last 2020 session: entry is Dec 31, exit is Jan 4.
+    signal = pd.Timestamp("2020-12-30")
+    entry_idx = sessions.get_loc(pd.Timestamp("2020-12-31"))
+    exit_idx = sessions.get_loc(pd.Timestamp("2021-01-04"))
+    assert sec.cohort_for_trade(signal, entry_idx, exit_idx, sessions, split) is None
+    # A trade whose next-open entry and actual exit both precede the split is discovery.
+    exit_idx = sessions.get_loc(pd.Timestamp("2020-12-30"))
+    entry_idx = sessions.get_loc(pd.Timestamp("2020-12-29"))
+    signal = pd.Timestamp("2020-12-28")
+    assert sec.cohort_for_trade(signal, entry_idx, exit_idx, sessions, split) == "discovery"
+    # A trade entered after the split remains validation even after a later exit.
+    signal = pd.Timestamp("2021-01-04")
+    entry_idx = sessions.get_loc(pd.Timestamp("2021-01-05"))
+    exit_idx = sessions.get_loc(pd.Timestamp("2021-01-08"))
+    assert sec.cohort_for_trade(signal, entry_idx, exit_idx, sessions, split) == "validation"
+

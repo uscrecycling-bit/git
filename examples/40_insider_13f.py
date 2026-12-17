@@ -39,14 +39,6 @@ def universe_on(members, day):
     return members["set"].iloc[pos] if pos >= 0 and day <= members.index.max() else set()
 
 
-def cohort(entry, exit_day):
-    if exit_day < SPLIT:
-        return "discovery"
-    if entry >= SPLIT:
-        return "validation"
-    return None
-
-
 def evaluation(events, prices, members, industry):
     opens, closes = prices["Open"], prices["Close"]
     sessions = opens.index
@@ -60,7 +52,10 @@ def evaluation(events, prices, members, industry):
                 continue
             signal = sessions[a - 1]
             b = sessions.searchsorted(entry + pd.DateOffset(months=horizon), side="left")
-            if b >= len(sessions) or (phase := cohort(entry, sessions[b])) is None:
+            if b >= len(sessions):
+                continue
+            phase = sec.cohort_for_trade(signal, a, b, sessions, SPLIT)
+            if phase is None:
                 continue
             sector = industries_at(industry, signal)
             names = sorted(set(opens.columns) & set(sector.index) & universe_on(members, signal))
@@ -130,3 +125,4 @@ if __name__ == "__main__":
     parser.add_argument("--start", default="2016-01-04")
     parser.add_argument("--parse-only", action="store_true")
     main(parser.parse_args())
+
