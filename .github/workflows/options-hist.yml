@@ -3,12 +3,7 @@ name: 期权历史
 
 on:
   schedule:
-    - cron: "47 22 * * 1-5"
-    - cron: "17 */6 * * *"   # 每天每 6 小时一轮，全天不停填（用户 2026-12-06：数据库一直工作）
-  # GitHub 常漏定时（2026-12-15 主力资金收盘后那轮没跑）：行情数据中心跑完就接着跑
-  workflow_run:
-    workflows: ["行情数据中心"]
-    types: [completed]
+    - cron: "47 22 * * 1-5"   # 工作日收盘后；避免长任务反复入队互相取消
   workflow_dispatch:
     inputs:
       tickers:
@@ -32,7 +27,7 @@ concurrency:
 jobs:
   hist:
     runs-on: ubuntu-latest
-    timeout-minutes: 300
+    timeout-minutes: 210
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -46,7 +41,7 @@ jobs:
           PYTHONUNBUFFERED: "1"
           OPTIONS_AUTO_ADD: "80"      # 每轮按成交额自动多补 80 只（新股票只补约 1 年，约 2 分钟 / 只）
           OPTIONS_NEW_DAYS: "400"
-          OPTIONS_BUDGET_MIN: "260"   # 到点就停、先提交，避免超时丢掉已补的
+          OPTIONS_BUDGET_MIN: "180"   # 给提交步骤留 30 分钟缓冲
           TICKERS: ${{ inputs.tickers }}
           START_DATE: ${{ inputs.start }}
           END_DATE: ${{ inputs.end }}
@@ -63,8 +58,33 @@ jobs:
           if [ -n "$START_DATE" ]; then bounds+=(--start "$START_DATE"); fi
           if [ -n "$END_DATE" ]; then bounds+=(--end "$END_DATE"); fi
           python scripts/options_hist.py "${bounds[@]}" "${symbols[@]}"
-      - name: 关注股期权全量口径（全部行权价、0–60 天到期；个股仪表盘对齐 W3Data）
-        if: ${{ !cancelled() }}
+      - name: 提交
+        if: always()
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898341+github-actions[bot]@users.noreply.github.com"
+          git add data/options_hist shared/期权历史.md 2>/dev/null || true
+          git diff --cached --quiet && exit 0
+          git commit -m "期权历史 $(date -u +%Y-%m-%d)"
+          for i in 1 2 3 4 5; do
+            if git pull --rebase --autostash -X theirs && git push; then exit 0; fi
+            git rebase --abort 2>/dev/null || true
+            sleep $((i*5))
+          done
+          exit 1
+
+  full:
+    needs: hist
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 130
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -q pandas numpy requests
+      - name: 关注股期权全量口径（独立作业，避免阻断历史提交）
         env:
           APCA_API_KEY_ID: ${{ secrets.APCA_API_KEY_ID }}
           APCA_API_SECRET_KEY: ${{ secrets.APCA_API_SECRET_KEY }}
@@ -72,14 +92,14 @@ jobs:
         run: |
           python scripts/w3_reverse.py TSLA 2026-12-04 || echo "反推 W3Data 口径失败"
           timeout 120m python scripts/options_full.py || echo "全量口径未完成，下轮接着补"
-      - name: 提交
-        if: ${{ !cancelled() }}
+      - name: 提交全量期权结果
+        if: always()
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898341+github-actions[bot]@users.noreply.github.com"
-          git add data/options_hist data/options_full shared/期权历史.md 2>/dev/null || true
+          git add data/options_full 2>/dev/null || true
           git diff --cached --quiet && exit 0
-          git commit -m "期权历史 $(date -u +%Y-%m-%d)"
+          git commit -m "全量期权回补 $(date -u +%Y-%m-%d)"
           for i in 1 2 3 4 5; do
             if git pull --rebase --autostash -X theirs && git push; then exit 0; fi
             git rebase --abort 2>/dev/null || true
