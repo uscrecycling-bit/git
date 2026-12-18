@@ -45,6 +45,7 @@ jobs:
           read -ra syms <<< "$(echo "$TICKERS" | tr '[:lower:]' '[:upper:]' | tr -cd 'A-Z0-9. \n-')"
           python scripts/darkpool_direction.py $TARGET_DATE "${syms[@]}"
       - name: 提交派生汇总
+        if: always()
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
