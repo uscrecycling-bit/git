@@ -8,7 +8,7 @@
       "last_session": "2026-12-17",
       "tickers": 4452,
       "sessions": 2756,
-      "sha256_unzipped": "e82ff1a6401b1c86351ead4dad620c72e5018f5167198e4f173a2145fdf26985"
+      "sha256_unzipped": "ac2ac7193d2f4ffe4db88930447b58dcbb2a9d825573dbfb4880be1f12b1cd24"
     },
     "spliced": {
       "file": "prices_spliced.pkl.gz",
@@ -17,7 +17,7 @@
       "last_session": "2026-12-17",
       "tickers": 4642,
       "sessions": 5525,
-      "sha256_unzipped": "c838a0797843efc8a453c39cc2adbeeed91c286a449858292845086f4f625382"
+      "sha256_unzipped": "251b1b150ba91ea1faeaab68fb34d37674b724129c34df074f5b8f72ac8ba2a4"
     },
     "features": {
       "file": "stock_features.parquet",
@@ -25,7 +25,7 @@
       "last_session": "2026-12-17",
       "tickers": 3930,
       "rows": 2701696,
-      "sha256_unzipped": "11cab6f1d08464c27a6a0103185266542b1791599593031fba309508e7f9c2f7"
+      "sha256_unzipped": "154feedfbc31510f2f91dbdfdcc1030e168734f40d77c07dc2a26fbf7fb0dc05"
     },
     "finra": {
       "file": "finra_short.parquet",
