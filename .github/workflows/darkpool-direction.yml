@@ -7,6 +7,10 @@ on:
         description: "股票代码，空格分隔"
         required: false
         default: "TSLA"
+      days:
+        description: "最近几个完整交易日（填了交易日则忽略）"
+        required: false
+        default: "1"
       target_date:
         description: "交易日 YYYY-MM-DD（留空 = 最近完整交易日）"
         required: false
@@ -22,7 +26,7 @@ concurrency:
 jobs:
   direction:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -35,6 +39,7 @@ jobs:
           APCA_API_SECRET_KEY: ${{ secrets.APCA_API_SECRET_KEY }}
           TICKERS: ${{ inputs.tickers }}
           TARGET_DATE: ${{ inputs.target_date }}
+          DP_DAYS: ${{ inputs.days }}
           PYTHONUNBUFFERED: "1"
         run: |
           read -ra syms <<< "$(echo "$TICKERS" | tr '[:lower:]' '[:upper:]' | tr -cd 'A-Z0-9. \n-')"

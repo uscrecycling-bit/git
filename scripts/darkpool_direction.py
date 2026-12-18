@@ -34,16 +34,26 @@ def upsert(path: Path, new: pd.DataFrame, keys: list[str]) -> None:
     new.to_csv(path, index=False)
 
 
-def run(day, tickers):
-    sched = ss.completed_sessions(ss.session_schedule(pd.Timestamp.now(tz=ad.NY) - pd.Timedelta(days=10), pd.Timestamp.now(tz=ad.NY)))
+def run(day, tickers, days: int = 1):
+    sched = ss.completed_sessions(ss.session_schedule(pd.Timestamp.now(tz=ad.NY) - pd.Timedelta(days=max(10, days * 2)), pd.Timestamp.now(tz=ad.NY)))
     if not sched:
         print("没有完整交易日")
         return 1
-    day = pd.Timestamp(day) if day else max(sched)
-    if day not in sched:
-        print(f"{day.date()} 不是已完成的交易日")
-        return 1
-    bounds = sched[day]
+    if day:
+        targets = [pd.Timestamp(day)]
+    else:
+        targets = sorted(sched)[-days:]
+    code = 0
+    for d in targets:
+        if d not in sched:
+            print(f"{d.date()} 不是已完成的交易日")
+            code = 1
+            continue
+        code |= run_day(d, sched[d], tickers)
+    return code
+
+
+def run_day(day, bounds, tickers):
     rows, bad = [], 0
     for t in tickers:
         t0 = time.time()
@@ -75,4 +85,5 @@ def run(day, tickers):
 if __name__ == "__main__":
     args = sys.argv[1:]
     day = args.pop(0) if args and re.fullmatch(r"\d{4}-\d{2}-\d{2}", args[0]) else None
-    sys.exit(run(day, [a.upper() for a in args] or ["TSLA"]))
+    import os
+    sys.exit(run(day, [a.upper() for a in args] or ["TSLA"], int(os.getenv("DP_DAYS", "1") or 1)))
