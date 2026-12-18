@@ -1,0 +1,72 @@
+name: 重点股盘后主力资金
+
+on:
+  schedule:
+    # 两个 UTC 时间覆盖夏令时 / 冬令时；ET 窗口闸门只允许当地 16:20 后的一次执行
+    - cron: "20 20 * * 1-5"
+    - cron: "20 21 * * 1-5"
+  workflow_dispatch:
+    inputs:
+      target_date:
+        description: "目标交易日（YYYY-MM-DD，留空 = 今天美东日期）"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+concurrency:
+  group: flow-today
+  cancel-in-progress: false
+
+jobs:
+  focus-flow:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -q pandas numpy requests matplotlib
+      - name: 采集关注股当天逐笔
+        env:
+          APCA_API_KEY_ID: ${{ secrets.APCA_API_KEY_ID }}
+          APCA_API_SECRET_KEY: ${{ secrets.APCA_API_SECRET_KEY }}
+          TARGET_DATE: ${{ inputs.target_date }}
+          EVENT_NAME: ${{ github.event_name }}
+          PYTHONUNBUFFERED: "1"
+        run: |
+          target="$TARGET_DATE"
+          if [ -z "$target" ]; then
+            target=$(python -c 'from datetime import datetime; from zoneinfo import ZoneInfo; print(datetime.now(ZoneInfo("America/New_York")).date())')
+          fi
+          if [ "$EVENT_NAME" = "schedule" ]; then
+            allowed=$(python -c 'from datetime import datetime; from zoneinfo import ZoneInfo; n=datetime.now(ZoneInfo("America/New_York")); print("yes" if n.weekday()<5 and n.hour==16 and n.minute>=20 else "no")')
+            if [ "$allowed" != "yes" ]; then
+              echo "此定时项不对应本地 16:20–16:59 ET，退出以避开夏令时重复触发"
+              exit 0
+            fi
+          fi
+          mapfile -t symbols < <(sed 's/#.*//' focus.txt | tr '[:lower:]' '[:upper:]' | grep -E '^[A-Z][A-Z0-9.-]*$' | awk '!seen[$0]++')
+          if [ "${#symbols[@]}" -eq 0 ]; then
+            echo "focus.txt 没有有效股票"
+            exit 1
+          fi
+          export FLOW_ALLOW_DURING_QUIET_HOUR=1
+          export FLOW_BUDGET_MIN=35 FLOW_AUTO_ADD=0 FLOW_START="$target" FLOW_END="$target"
+          python scripts/flow_backfill.py "${symbols[@]}"
+      - name: 提交当天关注股
+        if: always()
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898341+github-actions[bot]@users.noreply.github.com"
+          git add data/flow
+          git diff --cached --quiet && exit 0
+          git commit -m "关注股主力资金 $(date -u +%Y-%m-%d)"
+          for i in 1 2 3 4 5; do
+            if git pull --rebase --autostash -X theirs && git push; then exit 0; fi
+            git rebase --abort 2>/dev/null || true
+            sleep $((i*5))
+          done
+          exit 1
