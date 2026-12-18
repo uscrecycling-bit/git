@@ -268,7 +268,19 @@ def ensure_stops(api: Paper, s: pd.DataFrame) -> None:
                 cid = f"{LINES[p['线']]['pre']}-STOP-{t}-{datetime.now():%m%d%H%M%S}"
                 api.order(t, qty, "sell", "stop", "gtc", stop=float(p["止损"]), cid=cid)
         except Exception as exc:  # 一只出错不影响其他持仓挂止损
-            print(f"⚠️ {t} 止损单没挂上：{type(exc).__name__}")
+            resp = getattr(exc, "response", None)
+            msg = ""
+            if resp is not None:
+                try:
+                    msg = resp.json().get("message", "")
+                except ValueError:
+                    pass
+            if "less than current price" in msg and qty > 0:
+                # 现价已在止损价下方 = 止损已触发：按规则离场（收盘后挂的市价单在下一个开盘成交）
+                api.order(t, qty, "sell", "market", "day", cid=f"{LINES[p['线']]['pre']}-STOPX-{t}-{datetime.now():%m%d%H%M%S}")
+                print(f"🔴 {t} 现价已低于止损 {float(p['止损']):.2f}：挂市价卖出 {qty} 股")
+            else:
+                print(f"⚠️ {t} 止损单没挂上：{type(exc).__name__} {msg}")
 
 
 def month_paused(equity: float) -> bool:
@@ -391,6 +403,12 @@ def run_open(api: Paper) -> list[str]:
             s.at[x["i"], "已减半"] = "1"
         s.at[x["i"], "备注"] = (p["备注"] + f"｜{date.today()} {x['原因']}").strip("｜")
         log.append(f"🔴 {p['线']} 卖 {t} {n} 股：{x['原因']}")
+    # GitHub 定时常延迟数小时：开盘 1 小时后才跑到这里就不再开新仓（规则是“次日开盘入场”），离场照做
+    ts = pd.Timestamp(clock.get("timestamp")).tz_convert("America/New_York")
+    if ts.hour * 60 + ts.minute > 10 * 60 + 35:
+        if buys:
+            log.append(f"⏰ 开盘步骤 {ts:%H:%M} 才运行（定时延迟），今天不开新仓：跳过 {', '.join(b['代码'] for b in buys)}")
+        buys = []
     for b in buys:
         api.order(b["代码"], b["股数"], "buy", b["类型"], "day", limit=b["限价"], cid=f"{LINES[b['线']]['pre']}-BUY-{b['代码']}-{date.today():%m%d}")
         if "加仓行" in b:
