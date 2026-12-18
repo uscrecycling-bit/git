@@ -1,7 +1,7 @@
 {
   "schema_version": "2.0",
-  "generated_at": "2026-12-16T21:58:17.814467-05:00",
-  "last_allowed_close": "2026-12-16",
+  "generated_at": "2026-12-17T20:57:09.220811-05:00",
+  "last_allowed_close": "2026-12-17",
   "training_status": {
     "ml_v3": "frozen",
     "legacy_6a_timing": "frozen",
@@ -15,24 +15,24 @@
     }
   },
   "market": {
-    "as_of": "2026-12-16",
+    "as_of": "2026-12-17",
     "source": "data/w3data/latest.json",
     "status": "observation",
     "breadth": {
-      "振荡器": -0.0633,
-      "5日前": -0.008,
-      "当日涨跌比": 0.203,
+      "振荡器": -0.0207,
+      "5日前": -0.0516,
+      "当日涨跌比": 0.649,
       "覆盖率": 1.0,
-      "判断": "空",
-      "站上200日比例": 0.456,
+      "判断": "中性",
+      "站上200日比例": 0.506,
       "冲洗": false,
       "背离": {
-        "as_of": "2026-12-16",
+        "as_of": "2026-12-17",
         "status": "observation",
         "lookback_sessions": 63,
         "current": {
-          "above_200d": 0.4274193548387097,
-          "mcclellan": -0.06562601913950523,
+          "above_200d": 0.4657258064516129,
+          "mcclellan": -0.022378868488628613,
           "coverage": 0.9860834990059643
         },
         "condition": "无新高新低",
@@ -60,23 +60,21 @@
         "SH",
         "DOG",
         "SDS",
-        "QID",
-        "SPXU",
-        "VIXY"
+        "SPXU"
       ],
       "SPY离52周高点3%内": false,
       "预警": false,
       "前10": [
         "DOG",
         "IEF",
-        "QID",
+        "ITA",
         "SDS",
         "SH",
+        "SMH",
         "SPXU",
-        "TLT",
-        "VIXY",
         "XBI",
-        "XLC"
+        "XLC",
+        "XLI"
       ]
     },
     "volatility": {
@@ -91,9 +89,9 @@
     "credit": {
       "status": "observation",
       "source": "FRED BAA10Y",
-      "as_of": "2026-12-15",
+      "as_of": "2026-12-16",
       "spread_pct": 1.65,
-      "change_20_observations_pp": 0.1499999999999999
+      "change_20_observations_pp": 0.11999999999999988
     },
     "official_calendar": {
       "FOMC": {
@@ -116,18 +114,18 @@
     "dix": {
       "status": "observation",
       "source": "FINRA CNMS + Alpaca SIP",
-      "as_of": "2026-12-16T00:00:00",
-      "ratio": 0.4102658240674475,
+      "as_of": "2026-12-17T00:00:00",
+      "ratio": 0.4353101057650459,
       "stock_coverage": 0.9860834990059643,
       "n_stocks": 496,
       "roster_as_of": "2026-08-18",
-      "percentile": 0.06349206349206349,
+      "percentile": 0.23809523809523808,
       "forward_stats": {
         "20": {
           "all": {
-            "n": 253,
-            "mean_return": 0.005769541678976693,
-            "positive_share": 0.5652173913043478
+            "n": 254,
+            "mean_return": 0.0056490236986256525,
+            "positive_share": 0.562992125984252
           },
           "bottom_20": {
             "n": 59,
@@ -142,9 +140,9 @@
         },
         "60": {
           "all": {
-            "n": 213,
-            "mean_return": 0.028953337438212497,
-            "positive_share": 0.7089201877934272
+            "n": 214,
+            "mean_return": 0.02854328747995781,
+            "positive_share": 0.705607476635514
           },
           "bottom_20": {
             "n": 47,
@@ -152,64 +150,64 @@
             "positive_share": 0.9361702127659575
           },
           "top_20": {
-            "n": 40,
-            "mean_return": 0.017872202459789925,
-            "positive_share": 0.55
+            "n": 41,
+            "mean_return": 0.016002213286909903,
+            "positive_share": 0.5365853658536586
           }
         }
       },
-      "last_closed_session": "2026-12-16T00:00:00",
+      "last_closed_session": "2026-12-17T00:00:00",
       "latest_session_available": true,
-      "roster_age_days": 120
+      "roster_age_days": 121
     },
     "fear_greed_v3": {
-      "as_of": "2026-12-16T00:00:00",
+      "as_of": "2026-12-17T00:00:00",
       "status": "observation",
-      "score": 23.293297066593656,
+      "score": 32.15052638291407,
       "coverage": 7,
       "components": {
-        "市场动量": 0.0,
-        "新高新低": 24.398718198113823,
+        "市场动量": 9.090028009542717,
+        "新高新低": 35.36559560759268,
         "上涨/下跌成交量广度": 0.0,
-        "期权 Put/Call": 77.64672744403104,
-        "市场波动": 30.981244032442156,
-        "避险需求": 10.414417761191707,
-        "高收益债需求": 19.61197203037687
+        "期权 Put/Call": 75.42820562613616,
+        "市场波动": 39.26305683082869,
+        "避险需求": 32.27493141862727,
+        "高收益债需求": 33.631867187670956
       },
       "source": "CNN 七类框架的本地代理，Alpaca SIP / FRED VIX / SPY Put/Call"
     },
     "probabilities": {
       "ticker": "SPY",
-      "as_of": "2026-12-16",
+      "as_of": "2026-12-17",
       "horizon_sessions": 20,
       "status": "observation",
       "source": "data/forecast/spy_oos.csv",
-      "up": 0.67541,
-      "not_up": 0.32459000000000005,
-      "down_over_5pct": 0.35003,
-      "annualized_volatility": 0.16819,
+      "up": 0.70871,
+      "not_up": 0.29129000000000005,
+      "down_over_5pct": 0.31032,
+      "annualized_volatility": 0.15969,
       "baseline_up": 0.67597,
       "baseline_down_over_5pct": 0.21602,
       "meaning": "Quarterly walk-forward series; downside event is measured from next open and is independent of positive return.",
       "historical": {
         "up": {
-          "sample_count": 1223,
-          "event_rate": 0.6443172526573998,
+          "sample_count": 1224,
+          "event_rate": 0.6437908496732027,
           "first_signal": "2022-01-03T00:00:00",
-          "last_signal": "2026-11-16T00:00:00",
-          "brier_skill": -0.00979760712610278
+          "last_signal": "2026-11-17T00:00:00",
+          "brier_skill": -0.009653436425615114
         },
         "down_over_5pct": {
-          "sample_count": 1223,
-          "event_rate": 0.2346688470973017,
+          "sample_count": 1224,
+          "event_rate": 0.23529411764705882,
           "first_signal": "2022-01-03T00:00:00",
-          "last_signal": "2026-11-16T00:00:00",
-          "brier_skill": 0.06120418249110238
+          "last_signal": "2026-11-17T00:00:00",
+          "brier_skill": 0.06209121056499056
         }
       }
     },
     "sector_rotation": {
-      "as_of": "2026-12-16",
+      "as_of": "2026-12-17",
       "status": "observation",
       "period": "3/6/12 months",
       "source": "Alpaca SIP / quant_lab.sector_rotation",
@@ -218,77 +216,77 @@
           "ticker": "XLE",
           "name": "能源",
           "rank": 1,
-          "momentum": 0.10585968731286514,
+          "momentum": 0.13486457507242622,
           "above_10m": false
         },
         {
           "ticker": "XLV",
           "name": "医疗",
           "rank": 2,
-          "momentum": 0.1053503262374682,
+          "momentum": 0.11450203019747003,
           "above_10m": true
         },
         {
           "ticker": "XLP",
           "name": "必需消费",
           "rank": 3,
-          "momentum": 0.10075124690808542,
+          "momentum": 0.10451578605619789,
           "above_10m": true
         },
         {
           "ticker": "XLRE",
           "name": "房地产",
           "rank": 4,
-          "momentum": 0.0608718143497727,
+          "momentum": 0.07178114516461272,
           "above_10m": true
-        },
-        {
-          "ticker": "XLB",
-          "name": "材料",
-          "rank": 5,
-          "momentum": 0.000877141362162881,
-          "above_10m": false
         },
         {
           "ticker": "XLU",
           "name": "公用事业",
+          "rank": 5,
+          "momentum": 0.017935840295593808,
+          "above_10m": false
+        },
+        {
+          "ticker": "XLB",
+          "name": "材料",
           "rank": 6,
-          "momentum": -0.0001735051778295471,
+          "momentum": 0.011942324610430433,
           "above_10m": false
         },
         {
           "ticker": "XLF",
           "name": "金融",
           "rank": 7,
-          "momentum": -0.008786343744853023,
-          "above_10m": false
+          "momentum": 0.011347392361138242,
+          "above_10m": true
         },
         {
           "ticker": "XLY",
           "name": "可选消费",
           "rank": 8,
-          "momentum": -0.0117595305103065,
+          "momentum": 0.005942120888829579,
           "above_10m": false
         },
         {
           "ticker": "XLC",
           "name": "通信",
           "rank": 9,
-          "momentum": -0.022670904321706414,
-          "above_10m": false
+          "momentum": -0.0018307986050368763,
+          "above_10m": true
         },
         {
           "ticker": "XLI",
           "name": "工业",
           "rank": 10,
-          "momentum": -0.04460692017808806,
+          "momentum": -0.023604024593694335,
           "above_10m": false
         },
         {
           "ticker": "XLK",
           "name": "科技",
           "rank": 11,
-          "momentum": -0.09548643504190253,
+          "momentum": -0.043829661880248096,
           "above_10m": false
         }
       ]
@@ -296,8 +294,8 @@
   },
   "instruments": {
     "SPY": {
-      "price": 696.15,
-      "price_as_of": "2026-12-16",
+      "price": 719.14,
+      "price_as_of": "2026-12-17",
       "price_source": "Alpaca SIP / tech_report",
       "dimensions": {
         "FA": {
@@ -313,29 +311,29 @@
         "TA": {
           "label": "技术面",
           "status": "observation",
-          "as_of": "2026-12-16",
+          "as_of": "2026-12-17",
           "source": "Alpaca SIP / tech_report",
           "metrics": {
-            "收盘": 696.15,
-            "ATR%": 0.018563847768334425,
-            "SMA20": 718.0625,
-            "SMA50": 744.0908000000001,
-            "SMA200": 733.4657000000001,
-            "RSI14": 36.12487209313426,
-            "MACD_hist": -2.628698264342921,
-            "上涨日成交占比": 0.3893659534373184,
+            "收盘": 719.14,
+            "ATR%": 0.018980199972093468,
+            "SMA20": 717.5095,
+            "SMA50": 742.9292,
+            "SMA200": 733.6624499999999,
+            "RSI14": 47.99431143899435,
+            "MACD_hist": -0.8340162773124611,
+            "上涨日成交占比": 0.4431536620311129,
             "风控·200日线": "下方",
-            "风控·2倍ATR止损": 670.3,
+            "风控·2倍ATR止损": 691.84,
             "风控·20日低点": 686.75,
-            "EMA9": 707.0,
-            "EMA21": 719.57,
-            "ADX14": 33.9,
-            "+DI": 11.2,
-            "-DI": 36.8,
-            "随机K": 15.7,
-            "随机D": 6.7,
-            "离52周高点": -0.109,
-            "OBV20日斜率": -0.221,
+            "EMA9": 709.43,
+            "EMA21": 719.53,
+            "ADX14": 33.0,
+            "+DI": 20.6,
+            "-DI": 32.4,
+            "随机K": 58.6,
+            "随机D": 24.8,
+            "离52周高点": -0.08,
+            "OBV20日斜率": -0.114,
             "趋势强度（观察）": "趋势明显，空头占优"
           },
           "signals": [
@@ -346,27 +344,32 @@
             },
             {
               "direction": "空",
-              "description": "周线跌破 30 周线（747.38）",
-              "score_eligible": false
-            },
-            {
-              "direction": "中",
-              "description": "趋势过滤：收盘跌破 200 日线（733.47），按 #27 规则应降低仓位（降回撤，不预测涨跌）",
-              "score_eligible": false
-            },
-            {
-              "direction": "中",
-              "description": "止损参考：2 倍 ATR 670.30（距现价 -3.7%）、前 20 日低点 686.75（#26 海龟规则）",
-              "score_eligible": false
-            },
-            {
-              "direction": "空",
-              "description": "离上方阻力 700.00 不到 2%",
+              "description": "周线跌破 30 周线（748.15）",
               "score_eligible": false
             },
             {
               "direction": "多",
-              "description": "靠近下方支撑 684.83（3% 以内）",
+              "description": "口袋支点：上涨日成交量超过前 10 天任何一个下跌日（12-17）",
+              "score_eligible": false
+            },
+            {
+              "direction": "中",
+              "description": "趋势过滤：收盘跌破 200 日线（733.66），按 #27 规则应降低仓位（降回撤，不预测涨跌）",
+              "score_eligible": false
+            },
+            {
+              "direction": "中",
+              "description": "止损参考：2 倍 ATR 691.84（距现价 -3.8%）、前 20 日低点 686.75（#26 海龟规则）",
+              "score_eligible": false
+            },
+            {
+              "direction": "空",
+              "description": "离上方阻力 722.75 不到 2%",
+              "score_eligible": false
+            },
+            {
+              "direction": "多",
+              "description": "靠近下方支撑 713.60（3% 以内）",
               "score_eligible": false
             }
           ]
@@ -374,29 +377,29 @@
         "MA": {
           "label": "主力资金",
           "status": "observation",
-          "as_of": "2026-12-15",
+          "as_of": "2026-12-16",
           "source": "Alpaca SIP daily trade aggregates",
           "metrics": {
             "逐笔状态": "当日缺数据",
             "资金用途": "观察",
-            "逐笔汇总日期": "2026-12-15",
-            "近15个有数据交易日大单净买(百万美元)": 1218.172140824,
-            "大宗均价": 719.2230560589132,
+            "逐笔汇总日期": "2026-12-16",
+            "近15个有数据交易日大单净买(百万美元)": 486.9605143600004,
+            "大宗均价": 717.3178235373387,
             "DIX 场外卖空代理": {
               "status": "observation",
               "source": "FINRA CNMS + Alpaca SIP",
-              "as_of": "2026-12-16T00:00:00",
-              "ratio": 0.4102658240674475,
+              "as_of": "2026-12-17T00:00:00",
+              "ratio": 0.4353101057650459,
               "stock_coverage": 0.9860834990059643,
               "n_stocks": 496,
               "roster_as_of": "2026-08-18",
-              "percentile": 0.06349206349206349,
+              "percentile": 0.23809523809523808,
               "forward_stats": {
                 "20": {
                   "all": {
-                    "n": 253,
-                    "mean_return": 0.005769541678976693,
-                    "positive_share": 0.5652173913043478
+                    "n": 254,
+                    "mean_return": 0.0056490236986256525,
+                    "positive_share": 0.562992125984252
                   },
                   "bottom_20": {
                     "n": 59,
@@ -411,9 +414,9 @@
                 },
                 "60": {
                   "all": {
-                    "n": 213,
-                    "mean_return": 0.028953337438212497,
-                    "positive_share": 0.7089201877934272
+                    "n": 214,
+                    "mean_return": 0.02854328747995781,
+                    "positive_share": 0.705607476635514
                   },
                   "bottom_20": {
                     "n": 47,
@@ -421,21 +424,21 @@
                     "positive_share": 0.9361702127659575
                   },
                   "top_20": {
-                    "n": 40,
-                    "mean_return": 0.017872202459789925,
-                    "positive_share": 0.55
+                    "n": 41,
+                    "mean_return": 0.016002213286909903,
+                    "positive_share": 0.5365853658536586
                   }
                 }
               },
-              "last_closed_session": "2026-12-16T00:00:00",
+              "last_closed_session": "2026-12-17T00:00:00",
               "latest_session_available": true,
-              "roster_age_days": 120
+              "roster_age_days": 121
             }
           },
           "signals": [
             {
               "direction": "中",
-              "description": "近 15 个有数据交易日大单净买 1,218 百万美元；场外大宗均价 719.22（#21 回测无预测力，只作描述）",
+              "description": "近 15 个有数据交易日大单净买 487 百万美元；场外大宗均价 717.32（#21 回测无预测力，只作描述）",
               "score_eligible": false
             }
           ],
@@ -452,54 +455,54 @@
         "SA": {
           "label": "市场情绪",
           "status": "observation",
-          "as_of": "2026-12-16",
+          "as_of": "2026-12-17",
           "source": "scorecard / options / news / W3Data observations",
           "metrics": {
-            "恐惧贪婪": 7,
-            "IV/RV": "22/28",
+            "恐惧贪婪": 21,
+            "IV/RV": "17/31",
             "社交热度": {
               "代码": "SPY",
               "热度排名": 2,
               "名称": "SPDR S&amp;P 500 ETF Trust",
-              "提及次数": 580,
-              "24h前提及": 378.0,
+              "提及次数": 366,
+              "24h前提及": 581.0,
               "24h前排名": 2,
-              "收盘": 697.4299926757812,
-              "涨跌幅": -0.011144331546502961,
-              "年内涨幅": 0.030732939635150336,
-              "数据日期": "2026-12-14",
-              "恐惧贪婪": 2.1438133486326256,
+              "收盘": 696.1500244140625,
+              "涨跌幅": 0.011008346296260685,
+              "年内涨幅": 0.02884127242425305,
+              "数据日期": "2026-12-16",
+              "恐惧贪婪": 6.826666666666667,
               "情绪": "极度恐惧",
               "热度变化": 0,
-              "暗池日期": "2026-12-15",
-              "场外卖空占比": 0.48679702453894413,
-              "偏离z": 0.09220949250259632,
+              "暗池日期": "2026-12-16",
+              "场外卖空占比": 0.46184898561138005,
+              "偏离z": -0.13667192579463416,
               "暗池方向": "中性",
-              "暗池买盘$": 9893658057.67675,
-              "暗池股数": 14185879.818157,
-              "暗池均值股数": 9977337.410430893,
+              "暗池买盘$": 7420451708.928138,
+              "暗池股数": 10659270.916745,
+              "暗池均值股数": 9952299.81409787,
               "暗池W3": "Bullish",
-              "期权IV": null
+              "期权IV": 0.21692677612304687
             },
             "期权读数日期": "2026-12-16",
             "恐惧贪婪 v3": {
-              "as_of": "2026-12-16",
-              "score": 24.0,
-              "v2": 15.6
+              "as_of": "2026-12-17",
+              "score": 30.9,
+              "v2": 15.3
             },
             "大盘恐惧贪婪 v3": {
-              "as_of": "2026-12-16T00:00:00",
+              "as_of": "2026-12-17T00:00:00",
               "status": "observation",
-              "score": 23.293297066593656,
+              "score": 32.15052638291407,
               "coverage": 7,
               "components": {
-                "市场动量": 0.0,
-                "新高新低": 24.398718198113823,
+                "市场动量": 9.090028009542717,
+                "新高新低": 35.36559560759268,
                 "上涨/下跌成交量广度": 0.0,
-                "期权 Put/Call": 77.64672744403104,
-                "市场波动": 30.981244032442156,
-                "避险需求": 10.414417761191707,
-                "高收益债需求": 19.61197203037687
+                "期权 Put/Call": 75.42820562613616,
+                "市场波动": 39.26305683082869,
+                "避险需求": 32.27493141862727,
+                "高收益债需求": 33.631867187670956
               },
               "source": "CNN 七类框架的本地代理，Alpaca SIP / FRED VIX / SPY Put/Call"
             }
@@ -507,7 +510,17 @@
           "signals": [
             {
               "direction": "中",
-              "description": "恐惧贪婪 7（个股极度恐惧：回测不是买点，先查负债、现金流等困境迹象）",
+              "description": "恐惧贪婪 21（个股极度恐惧：回测不是买点，先查负债、现金流等困境迹象）",
+              "score_eligible": false
+            },
+            {
+              "direction": "多",
+              "description": "期权隐含波动 17% 远低于实际波动 31%（期权市场不恐慌）",
+              "score_eligible": false
+            },
+            {
+              "direction": "中",
+              "description": "FINRA 场外卖空代理偏多（#9 回测无预测力，只作描述）",
               "score_eligible": false
             }
           ]
@@ -515,24 +528,24 @@
         "PA": {
           "label": "宏观环境",
           "status": "observation",
-          "as_of": "2026-12-16",
+          "as_of": "2026-12-17",
           "source": "W3Data derived / Cboe",
           "metrics": {
             "广度": {
-              "振荡器": -0.0633,
-              "5日前": -0.008,
-              "当日涨跌比": 0.203,
+              "振荡器": -0.0207,
+              "5日前": -0.0516,
+              "当日涨跌比": 0.649,
               "覆盖率": 1.0,
-              "判断": "空",
-              "站上200日比例": 0.456,
+              "判断": "中性",
+              "站上200日比例": 0.506,
               "冲洗": false,
               "背离": {
-                "as_of": "2026-12-16",
+                "as_of": "2026-12-17",
                 "status": "observation",
                 "lookback_sessions": 63,
                 "current": {
-                  "above_200d": 0.4274193548387097,
-                  "mcclellan": -0.06562601913950523,
+                  "above_200d": 0.4657258064516129,
+                  "mcclellan": -0.022378868488628613,
                   "coverage": 0.9860834990059643
                 },
                 "condition": "无新高新低",
@@ -567,41 +580,39 @@
             "信用": {
               "status": "observation",
               "source": "FRED BAA10Y",
-              "as_of": "2026-12-15",
+              "as_of": "2026-12-16",
               "spread_pct": 1.65,
-              "change_20_observations_pp": 0.1499999999999999
+              "change_20_observations_pp": 0.11999999999999988
             },
             "ETF预警": {
               "热门前10里反向/VIX类": [
                 "SH",
                 "DOG",
                 "SDS",
-                "QID",
-                "SPXU",
-                "VIXY"
+                "SPXU"
               ],
               "SPY离52周高点3%内": false,
               "预警": false,
               "前10": [
                 "DOG",
                 "IEF",
-                "QID",
+                "ITA",
                 "SDS",
                 "SH",
+                "SMH",
                 "SPXU",
-                "TLT",
-                "VIXY",
                 "XBI",
-                "XLC"
+                "XLC",
+                "XLI"
               ]
             },
             "广度背离": {
-              "as_of": "2026-12-16",
+              "as_of": "2026-12-17",
               "status": "observation",
               "lookback_sessions": 63,
               "current": {
-                "above_200d": 0.4274193548387097,
-                "mcclellan": -0.06562601913950523,
+                "above_200d": 0.4657258064516129,
+                "mcclellan": -0.022378868488628613,
                 "coverage": 0.9860834990059643
               },
               "condition": "无新高新低",
@@ -613,7 +624,7 @@
         "EA": {
           "label": "事件驱动",
           "status": "observation",
-          "as_of": "2026-12-16",
+          "as_of": "2026-12-17",
           "source": "Federal Reserve / BLS / SEC / Legacy",
           "metrics": {
             "美国官方日程": {
@@ -642,40 +653,40 @@
       "key_levels": {
         "support": [
           {
-            "price": 684.8338999999993,
-            "basis": "近1年成交最密集；整数关口"
+            "price": 713.5951181157227,
+            "basis": "整数关口；VWAP 一年前起；VWAP 年初起；VWAP 近60日低点起；VWAP 放量日2026-11-20起；VWAP 放量日2026-11-23起"
           },
           {
-            "price": 650.0,
-            "basis": "整数关口"
+            "price": 700.0,
+            "basis": "整数关口；整数关口"
           }
         ],
         "resistance": [
           {
-            "price": 700.0,
-            "basis": "整数关口；整数关口；整数关口"
+            "price": 722.7548013078862,
+            "basis": "整数关口；VWAP 放量日2026-11-05起"
           },
           {
-            "price": 713.915187904998,
-            "basis": "VWAP 一年前起；VWAP 年初起；VWAP 近60日低点起；VWAP 放量日2026-11-20起；VWAP 放量日2026-11-23起"
+            "price": 736.5226438817049,
+            "basis": "VWAP 52周低点起；VWAP 52周高点起"
           }
         ]
       },
       "historical_win_rate": {},
       "options_gex": {
         "status": "observation",
-        "as_of": "2026-12-15",
-        "source": "data/options_daily/2026-12-15.csv",
-        "gex_usd_per_1pct": -7532201254.8159,
-        "flip": 360.0,
-        "call_wall": 750.0,
-        "put_wall": 480.0
+        "as_of": "2026-12-17",
+        "source": "data/options_daily/2026-12-17.csv",
+        "gex_usd_per_1pct": 1099507724.7783,
+        "flip": 721.0,
+        "call_wall": 775.0,
+        "put_wall": 650.0
       },
       "unavailable": []
     },
     "QQQ": {
-      "price": 638.94,
-      "price_as_of": "2026-12-16",
+      "price": 667.39,
+      "price_as_of": "2026-12-17",
       "price_source": "Alpaca SIP / tech_report",
       "dimensions": {
         "FA": {
@@ -691,38 +702,30 @@
         "TA": {
           "label": "技术面",
           "status": "observation",
-          "as_of": "2026-12-16",
+          "as_of": "2026-12-17",
           "source": "Alpaca SIP / tech_report",
           "metrics": {
-            "收盘": 638.94,
-            "ATR%": 0.02691461787942973,
-            "SMA20": 646.303,
-            "SMA50": 681.3334,
-            "SMA200": 685.70155,
-            "RSI14": 44.117475638016465,
-            "MACD_hist": -0.055367046530083286,
-            "上涨日成交占比": 0.4425996719622001,
+            "收盘": 667.39,
+            "ATR%": 0.02700270963031647,
+            "SMA20": 646.6969999999999,
+            "SMA50": 679.5265999999999,
+            "SMA200": 685.9951000000001,
+            "RSI14": 53.30249964217292,
+            "MACD_hist": 2.1936775401064974,
+            "上涨日成交占比": 0.44967993666325584,
             "风控·200日线": "下方",
-            "风控·2倍ATR止损": 604.55,
+            "风控·2倍ATR止损": 631.35,
             "风控·20日低点": 606.23,
-            "EMA9": 640.74,
-            "EMA21": 650.83,
-            "ADX14": 24.4,
-            "+DI": 19.2,
-            "-DI": 28.4,
-            "随机K": 25.6,
-            "随机D": 29.6,
-            "离52周高点": -0.162,
-            "OBV20日斜率": -0.115,
-            "趋势强度（观察）": "趋势偏弱，空头占优",
-            "K线形态（观察）": {
-              "形态": [
-                "锤子线"
-              ],
-              "位置": "半空中",
-              "量": "缩量",
-              "说明": "单根形态回测无效，需位置+放量+次日确认"
-            }
+            "EMA9": 646.07,
+            "EMA21": 652.33,
+            "ADX14": 22.9,
+            "+DI": 27.2,
+            "-DI": 25.1,
+            "随机K": 83.6,
+            "随机D": 45.6,
+            "离52周高点": -0.125,
+            "OBV20日斜率": -0.101,
+            "趋势强度（观察）": "趋势偏弱，多头占优"
           },
           "signals": [
             {
@@ -731,28 +734,38 @@
               "score_eligible": false
             },
             {
-              "direction": "空",
-              "description": "周线跌破 30 周线（700.68）",
-              "score_eligible": false
-            },
-            {
-              "direction": "中",
-              "description": "趋势过滤：收盘跌破 200 日线（685.70），按 #27 规则应降低仓位（降回撤，不预测涨跌）",
-              "score_eligible": false
-            },
-            {
-              "direction": "中",
-              "description": "止损参考：2 倍 ATR 604.55（距现价 -5.4%）、前 20 日低点 606.23（#26 海龟规则）",
+              "direction": "多",
+              "description": "MACD 柱为正且放大",
               "score_eligible": false
             },
             {
               "direction": "空",
-              "description": "离上方阻力 642.14 不到 2%",
+              "description": "周线跌破 30 周线（701.63）",
               "score_eligible": false
             },
             {
               "direction": "多",
-              "description": "靠近下方支撑 630.00（3% 以内）",
+              "description": "口袋支点：上涨日成交量超过前 10 天任何一个下跌日（12-17）",
+              "score_eligible": false
+            },
+            {
+              "direction": "中",
+              "description": "趋势过滤：收盘跌破 200 日线（686.00），按 #27 规则应降低仓位（降回撤，不预测涨跌）",
+              "score_eligible": false
+            },
+            {
+              "direction": "中",
+              "description": "止损参考：2 倍 ATR 631.35（距现价 -5.4%）、前 20 日低点 606.23（#26 海龟规则）",
+              "score_eligible": false
+            },
+            {
+              "direction": "空",
+              "description": "离上方阻力 673.29 不到 2%",
+              "score_eligible": false
+            },
+            {
+              "direction": "多",
+              "description": "靠近下方支撑 659.97（3% 以内）",
               "score_eligible": false
             }
           ]
@@ -760,29 +773,29 @@
         "MA": {
           "label": "主力资金",
           "status": "observation",
-          "as_of": "2026-12-15",
+          "as_of": "2026-12-16",
           "source": "Alpaca SIP daily trade aggregates",
           "metrics": {
             "逐笔状态": "当日缺数据",
             "资金用途": "观察",
-            "逐笔汇总日期": "2026-12-15",
-            "近15个有数据交易日大单净买(百万美元)": 396.41126123,
-            "大宗均价": 648.6301023544677,
+            "逐笔汇总日期": "2026-12-16",
+            "近15个有数据交易日大单净买(百万美元)": 122.44139920399994,
+            "大宗均价": 648.5667284332759,
             "DIX 场外卖空代理": {
               "status": "observation",
               "source": "FINRA CNMS + Alpaca SIP",
-              "as_of": "2026-12-16T00:00:00",
-              "ratio": 0.4102658240674475,
+              "as_of": "2026-12-17T00:00:00",
+              "ratio": 0.4353101057650459,
               "stock_coverage": 0.9860834990059643,
               "n_stocks": 496,
               "roster_as_of": "2026-08-18",
-              "percentile": 0.06349206349206349,
+              "percentile": 0.23809523809523808,
               "forward_stats": {
                 "20": {
                   "all": {
-                    "n": 253,
-                    "mean_return": 0.005769541678976693,
-                    "positive_share": 0.5652173913043478
+                    "n": 254,
+                    "mean_return": 0.0056490236986256525,
+                    "positive_share": 0.562992125984252
                   },
                   "bottom_20": {
                     "n": 59,
@@ -797,9 +810,9 @@
                 },
                 "60": {
                   "all": {
-                    "n": 213,
-                    "mean_return": 0.028953337438212497,
-                    "positive_share": 0.7089201877934272
+                    "n": 214,
+                    "mean_return": 0.02854328747995781,
+                    "positive_share": 0.705607476635514
                   },
                   "bottom_20": {
                     "n": 47,
@@ -807,21 +820,21 @@
                     "positive_share": 0.9361702127659575
                   },
                   "top_20": {
-                    "n": 40,
-                    "mean_return": 0.017872202459789925,
-                    "positive_share": 0.55
+                    "n": 41,
+                    "mean_return": 0.016002213286909903,
+                    "positive_share": 0.5365853658536586
                   }
                 }
               },
-              "last_closed_session": "2026-12-16T00:00:00",
+              "last_closed_session": "2026-12-17T00:00:00",
               "latest_session_available": true,
-              "roster_age_days": 120
+              "roster_age_days": 121
             }
           },
           "signals": [
             {
               "direction": "中",
-              "description": "近 15 个有数据交易日大单净买 396 百万美元；场外大宗均价 648.63（#21 回测无预测力，只作描述）",
+              "description": "近 15 个有数据交易日大单净买 122 百万美元；场外大宗均价 648.57（#21 回测无预测力，只作描述）",
               "score_eligible": false
             }
           ],
@@ -838,67 +851,67 @@
         "SA": {
           "label": "市场情绪",
           "status": "observation",
-          "as_of": "2026-12-16",
+          "as_of": "2026-12-17",
           "source": "scorecard / options / news / W3Data observations",
           "metrics": {
-            "恐惧贪婪": 20,
-            "IV/RV": "30/42",
+            "恐惧贪婪": 37,
+            "IV/RV": "24/45",
             "社交热度": {
               "代码": "QQQ",
-              "热度排名": 3,
+              "热度排名": 4,
               "名称": "Invesco QQQ ETF",
-              "提及次数": 227,
-              "24h前提及": 111.0,
-              "24h前排名": 5,
-              "收盘": 631.7999877929688,
-              "涨跌幅": -0.01369096184800167,
-              "年内涨幅": 0.03197366323543149,
-              "数据日期": "2026-12-14",
-              "恐惧贪婪": 8.016829221648498,
+              "提及次数": 160,
+              "24h前提及": 218.0,
+              "24h前排名": 3,
+              "收盘": 638.9400024414062,
+              "涨跌幅": 0.019807467422524594,
+              "年内涨幅": 0.043636067817049096,
+              "数据日期": "2026-12-16",
+              "恐惧贪婪": 19.845079365079364,
               "情绪": "极度恐惧",
-              "热度变化": 2,
-              "暗池日期": "2026-12-15",
-              "场外卖空占比": 0.5756664537034003,
-              "偏离z": 1.1402809500997027,
-              "暗池方向": "偏多",
-              "暗池买盘$": 6026191020.900724,
-              "暗池股数": 9538130.954943,
-              "暗池均值股数": 8969723.38443804,
-              "暗池W3": "Bullish",
-              "期权IV": null
+              "热度变化": -1,
+              "暗池日期": "2026-12-16",
+              "场外卖空占比": 0.48355983233386374,
+              "偏离z": -0.7263878389131012,
+              "暗池方向": "偏空",
+              "暗池买盘$": 4320112362.512045,
+              "暗池股数": 6761374.06643,
+              "暗池均值股数": 8961271.512703758,
+              "暗池W3": "Bearish",
+              "期权IV": 0.29895720581054686
             },
             "期权读数日期": "2026-12-16",
             "恐惧贪婪 v3": {
-              "as_of": "2026-12-16",
-              "score": 27.0,
-              "v2": 15.8
+              "as_of": "2026-12-17",
+              "score": 36.6,
+              "v2": 19.9
             },
             "大盘恐惧贪婪 v3": {
-              "as_of": "2026-12-16T00:00:00",
+              "as_of": "2026-12-17T00:00:00",
               "status": "observation",
-              "score": 23.293297066593656,
+              "score": 32.15052638291407,
               "coverage": 7,
               "components": {
-                "市场动量": 0.0,
-                "新高新低": 24.398718198113823,
+                "市场动量": 9.090028009542717,
+                "新高新低": 35.36559560759268,
                 "上涨/下跌成交量广度": 0.0,
-                "期权 Put/Call": 77.64672744403104,
-                "市场波动": 30.981244032442156,
-                "避险需求": 10.414417761191707,
-                "高收益债需求": 19.61197203037687
+                "期权 Put/Call": 75.42820562613616,
+                "市场波动": 39.26305683082869,
+                "避险需求": 32.27493141862727,
+                "高收益债需求": 33.631867187670956
               },
               "source": "CNN 七类框架的本地代理，Alpaca SIP / FRED VIX / SPY Put/Call"
             }
           },
           "signals": [
             {
-              "direction": "中",
-              "description": "恐惧贪婪 20（个股极度恐惧：回测不是买点，先查负债、现金流等困境迹象）",
+              "direction": "多",
+              "description": "期权隐含波动 24% 远低于实际波动 45%（期权市场不恐慌）",
               "score_eligible": false
             },
             {
               "direction": "中",
-              "description": "FINRA 场外卖空代理偏空（#9 回测无预测力，只作描述）",
+              "description": "FINRA 场外卖空代理偏多（#9 回测无预测力，只作描述）",
               "score_eligible": false
             }
           ]
@@ -906,24 +919,24 @@
         "PA": {
           "label": "宏观环境",
           "status": "observation",
-          "as_of": "2026-12-16",
+          "as_of": "2026-12-17",
           "source": "W3Data derived / Cboe",
           "metrics": {
             "广度": {
-              "振荡器": -0.0633,
-              "5日前": -0.008,
-              "当日涨跌比": 0.203,
+              "振荡器": -0.0207,
+              "5日前": -0.0516,
+              "当日涨跌比": 0.649,
               "覆盖率": 1.0,
-              "判断": "空",
-              "站上200日比例": 0.456,
+              "判断": "中性",
+              "站上200日比例": 0.506,
               "冲洗": false,
               "背离": {
-                "as_of": "2026-12-16",
+                "as_of": "2026-12-17",
                 "status": "observation",
                 "lookback_sessions": 63,
                 "current": {
-                  "above_200d": 0.4274193548387097,
-                  "mcclellan": -0.06562601913950523,
+                  "above_200d": 0.4657258064516129,
+                  "mcclellan": -0.022378868488628613,
                   "coverage": 0.9860834990059643
                 },
                 "condition": "无新高新低",
@@ -958,41 +971,39 @@
             "信用": {
               "status": "observation",
               "source": "FRED BAA10Y",
-              "as_of": "2026-12-15",
+              "as_of": "2026-12-16",
               "spread_pct": 1.65,
-              "change_20_observations_pp": 0.1499999999999999
+              "change_20_observations_pp": 0.11999999999999988
             },
             "ETF预警": {
               "热门前10里反向/VIX类": [
                 "SH",
                 "DOG",
                 "SDS",
-                "QID",
-                "SPXU",
-                "VIXY"
+                "SPXU"
               ],
               "SPY离52周高点3%内": false,
               "预警": false,
               "前10": [
                 "DOG",
                 "IEF",
-                "QID",
+                "ITA",
                 "SDS",
                 "SH",
+                "SMH",
                 "SPXU",
-                "TLT",
-                "VIXY",
                 "XBI",
-                "XLC"
+                "XLC",
+                "XLI"
               ]
             },
             "广度背离": {
-              "as_of": "2026-12-16",
+              "as_of": "2026-12-17",
               "status": "observation",
               "lookback_sessions": 63,
               "current": {
-                "above_200d": 0.4274193548387097,
-                "mcclellan": -0.06562601913950523,
+                "above_200d": 0.4657258064516129,
+                "mcclellan": -0.022378868488628613,
                 "coverage": 0.9860834990059643
               },
               "condition": "无新高新低",
@@ -1004,7 +1015,7 @@
         "EA": {
           "label": "事件驱动",
           "status": "observation",
-          "as_of": "2026-12-16",
+          "as_of": "2026-12-17",
           "source": "Federal Reserve / BLS / SEC / Legacy",
           "metrics": {
             "美国官方日程": {
@@ -1033,40 +1044,40 @@
       "key_levels": {
         "support": [
           {
-            "price": 630.0,
-            "basis": "整数关口"
+            "price": 659.9747756673924,
+            "basis": "VWAP 一年前起；整数关口；VWAP 年初起"
           },
           {
-            "price": 600.4887666666667,
-            "basis": "整数关口；整数关口；近1年成交最密集"
+            "price": 654.5901266223395,
+            "basis": "VWAP 放量日2026-11-05起；近60天成交最密集；VWAP 放量日2026-10-30起"
           }
         ],
         "resistance": [
           {
-            "price": 642.1363941297385,
-            "basis": "整数关口；VWAP 近60日低点起；VWAP 放量日2026-11-20起"
+            "price": 673.2889605444132,
+            "basis": "整数关口；VWAP 52周高点起"
           },
           {
-            "price": 653.8145831216294,
-            "basis": "整数关口；VWAP 放量日2026-11-05起；近60天成交最密集"
+            "price": 687.7862181213465,
+            "basis": "VWAP 52周低点起"
           }
         ]
       },
       "historical_win_rate": {},
       "options_gex": {
         "status": "observation",
-        "as_of": "2026-12-15",
-        "source": "data/options_daily/2026-12-15.csv",
-        "gex_usd_per_1pct": -3710487307.0103,
-        "flip": 549.78,
+        "as_of": "2026-12-17",
+        "source": "data/options_daily/2026-12-17.csv",
+        "gex_usd_per_1pct": 3494941186.6643,
+        "flip": 384.78,
         "call_wall": 700.0,
         "put_wall": 550.0
       },
       "unavailable": []
     },
     "AAPL": {
-      "price": 326.57,
-      "price_as_of": "2026-12-16",
+      "price": 328.73,
+      "price_as_of": "2026-12-17",
       "price_source": "Alpaca SIP / tech_report",
       "dimensions": {
         "FA": {
@@ -1085,7 +1096,7 @@
             "Finnhub 观察": {
               "source": "Finnhub",
               "status": "observation",
-              "observed_at": "2026-12-16T21:58:17.814467-05:00",
+              "observed_at": "2026-12-17T20:57:09.220811-05:00",
               "recommendation": {
                 "period": "2026-12-01",
                 "buy_share": 0.647059,
@@ -1110,33 +1121,33 @@
         "TA": {
           "label": "技术面",
           "status": "observation",
-          "as_of": "2026-12-16",
+          "as_of": "2026-12-17",
           "source": "Alpaca SIP / tech_report",
           "metrics": {
-            "收盘": 326.57,
-            "ATR%": 0.022069742448867453,
-            "SMA20": 346.6565,
-            "SMA50": 345.56859999999995,
-            "SMA200": 309.53454999999997,
-            "RSI14": 32.43348894096749,
-            "MACD_hist": -3.1589815045152085,
-            "上涨日成交占比": 0.32640053011844156,
+            "收盘": 328.73,
+            "ATR%": 0.021432070889667674,
+            "SMA20": 345.4705,
+            "SMA50": 345.415,
+            "SMA200": 309.86895,
+            "RSI14": 35.227305635660954,
+            "MACD_hist": -3.0373563397022147,
+            "上涨日成交占比": 0.34788430746192545,
             "风控·200日线": "上方",
-            "风控·2倍ATR止损": 312.16,
-            "风控·20日低点": 327.63,
-            "EMA9": 338.02,
-            "EMA21": 343.51,
-            "ADX14": 18.3,
-            "+DI": 13.1,
-            "-DI": 35.3,
-            "随机K": 9.3,
-            "随机D": 4.8,
-            "离52周高点": -0.095,
-            "OBV20日斜率": -0.347,
+            "风控·2倍ATR止损": 314.64,
+            "风控·20日低点": 323.2,
+            "EMA9": 336.16,
+            "EMA21": 342.17,
+            "ADX14": 19.9,
+            "+DI": 13.8,
+            "-DI": 33.6,
+            "随机K": 15.3,
+            "随机D": 8.2,
+            "离52周高点": -0.089,
+            "OBV20日斜率": -0.304,
             "趋势强度（观察）": "无明显趋势，空头占优",
             "K线形态（观察）": {
               "形态": [
-                "十字星"
+                "看涨吞没"
               ],
               "位置": "在支撑",
               "量": "放量",
@@ -1145,38 +1156,28 @@
           },
           "signals": [
             {
-              "direction": "空",
-              "description": "MACD 柱为负且放大",
+              "direction": "多",
+              "description": "周线在 30 周线（326.00）上方",
               "score_eligible": false
             },
             {
               "direction": "多",
-              "description": "超卖：布林%B -0.05、RSI 32",
-              "score_eligible": false
-            },
-            {
-              "direction": "多",
-              "description": "周线在 30 周线（325.93）上方",
+              "description": "口袋支点：上涨日成交量超过前 10 天任何一个下跌日（12-17）",
               "score_eligible": false
             },
             {
               "direction": "中",
-              "description": "趋势过滤：收盘在 200 日线（309.53），按 #27 规则可正常持仓",
+              "description": "趋势过滤：收盘在 200 日线（309.87），按 #27 规则可正常持仓",
               "score_eligible": false
             },
             {
               "direction": "中",
-              "description": "止损参考：2 倍 ATR 312.16（距现价 -4.4%）、前 20 日低点 327.63（#26 海龟规则）",
-              "score_eligible": false
-            },
-            {
-              "direction": "空",
-              "description": "离上方阻力 330.00 不到 2%",
+              "description": "止损参考：2 倍 ATR 314.64（距现价 -4.3%）、前 20 日低点 323.20（#26 海龟规则）",
               "score_eligible": false
             },
             {
               "direction": "多",
-              "description": "靠近下方支撑 326.09（3% 以内）",
+              "description": "靠近下方支撑 328.02（3% 以内）",
               "score_eligible": false
             }
           ]
@@ -1184,21 +1185,21 @@
         "MA": {
           "label": "主力资金",
           "status": "missing",
-          "as_of": "2026-12-15",
+          "as_of": "2026-12-16",
           "source": "Alpaca SIP daily trade aggregates",
           "metrics": {
             "逐笔状态": "当日缺数据",
             "资金用途": "观察",
-            "逐笔汇总日期": "2026-12-15",
-            "近15个有数据交易日大单净买(百万美元)": -1056.9142179230003,
-            "大宗均价": 343.8389437284871,
-            "大宗高于/低于当日VWAP(百万美元)": "55 / 95",
-            "评分卡资金代理": 9
+            "逐笔汇总日期": "2026-12-16",
+            "近15个有数据交易日大单净买(百万美元)": -1366.8269968930006,
+            "大宗均价": 342.0177382078631,
+            "大宗高于/低于当日VWAP(百万美元)": "113 / 82",
+            "评分卡资金代理": 17
           },
           "signals": [
             {
               "direction": "中",
-              "description": "近 15 个有数据交易日大单净卖 1,057 百万美元；场外大宗均价 343.84（#21 回测无预测力，只作描述）",
+              "description": "近 15 个有数据交易日大单净卖 1,367 百万美元；场外大宗均价 342.02（#21 回测无预测力，只作描述）",
               "score_eligible": false
             }
           ],
@@ -1215,28 +1216,23 @@
         "SA": {
           "label": "市场情绪",
           "status": "observation",
-          "as_of": "2026-12-16",
+          "as_of": "2026-12-17",
           "source": "scorecard / options / news / W3Data observations",
           "metrics": {
-            "W3恐惧分": 48.1,
-            "恐惧贪婪": 9,
-            "IV/RV": "29/20",
+            "W3恐惧分": 44.7,
+            "恐惧贪婪": 12,
+            "IV/RV": "25/20",
             "期权读数日期": "2026-12-16",
             "恐惧贪婪 v3": {
-              "as_of": "2026-12-16",
-              "score": 31.3,
-              "v2": 20.0
+              "as_of": "2026-12-17",
+              "score": 34.0,
+              "v2": 18.7
             }
           },
           "signals": [
             {
               "direction": "中",
-              "description": "恐惧贪婪 9（个股极度恐惧：回测不是买点，先查负债、现金流等困境迹象）",
-              "score_eligible": false
-            },
-            {
-              "direction": "空",
-              "description": "期权隐含波动 29% 明显高于实际 20%（有人在买保护）",
+              "description": "恐惧贪婪 12（个股极度恐惧：回测不是买点，先查负债、现金流等困境迹象）",
               "score_eligible": false
             },
             {
@@ -1249,24 +1245,24 @@
         "PA": {
           "label": "宏观环境",
           "status": "observation",
-          "as_of": "2026-12-16",
+          "as_of": "2026-12-17",
           "source": "W3Data derived / Cboe",
           "metrics": {
             "广度": {
-              "振荡器": -0.0633,
-              "5日前": -0.008,
-              "当日涨跌比": 0.203,
+              "振荡器": -0.0207,
+              "5日前": -0.0516,
+              "当日涨跌比": 0.649,
               "覆盖率": 1.0,
-              "判断": "空",
-              "站上200日比例": 0.456,
+              "判断": "中性",
+              "站上200日比例": 0.506,
               "冲洗": false,
               "背离": {
-                "as_of": "2026-12-16",
+                "as_of": "2026-12-17",
                 "status": "observation",
                 "lookback_sessions": 63,
                 "current": {
-                  "above_200d": 0.4274193548387097,
-                  "mcclellan": -0.06562601913950523,
+                  "above_200d": 0.4657258064516129,
+                  "mcclellan": -0.022378868488628613,
                   "coverage": 0.9860834990059643
                 },
                 "condition": "无新高新低",
@@ -1301,41 +1297,39 @@
             "信用": {
               "status": "observation",
               "source": "FRED BAA10Y",
-              "as_of": "2026-12-15",
+              "as_of": "2026-12-16",
               "spread_pct": 1.65,
-              "change_20_observations_pp": 0.1499999999999999
+              "change_20_observations_pp": 0.11999999999999988
             },
             "ETF预警": {
               "热门前10里反向/VIX类": [
                 "SH",
                 "DOG",
                 "SDS",
-                "QID",
-                "SPXU",
-                "VIXY"
+                "SPXU"
               ],
               "SPY离52周高点3%内": false,
               "预警": false,
               "前10": [
                 "DOG",
                 "IEF",
-                "QID",
+                "ITA",
                 "SDS",
                 "SH",
+                "SMH",
                 "SPXU",
-                "TLT",
-                "VIXY",
                 "XBI",
-                "XLC"
+                "XLC",
+                "XLI"
               ]
             },
             "广度背离": {
-              "as_of": "2026-12-16",
+              "as_of": "2026-12-17",
               "status": "observation",
               "lookback_sessions": 63,
               "current": {
-                "above_200d": 0.4274193548387097,
-                "mcclellan": -0.06562601913950523,
+                "above_200d": 0.4657258064516129,
+                "mcclellan": -0.022378868488628613,
                 "coverage": 0.9860834990059643
               },
               "condition": "无新高新低",
@@ -1347,10 +1341,10 @@
         "EA": {
           "label": "事件驱动",
           "status": "observation",
-          "as_of": "2026-12-16",
+          "as_of": "2026-12-17",
           "source": "Finnhub / Federal Reserve / BLS / SEC",
           "metrics": {
-            "近90天内部人": "公开市场买入 0 笔、卖出 36 笔",
+            "近90天内部人": "公开市场买入 0 笔、卖出 38 笔",
             "美国官方日程": {
               "FOMC": {
                 "date": "2027-01-27",
@@ -1371,7 +1365,7 @@
             },
             "Finnhub 下次财报": {
               "date": "2027-01-27",
-              "days_to_earnings": 42,
+              "days_to_earnings": 41,
               "session": null,
               "source": "Finnhub",
               "status": "observation",
@@ -1388,8 +1382,8 @@
       "key_levels": {
         "support": [
           {
-            "price": 326.0899999999999,
-            "basis": "VWAP 近60日低点起"
+            "price": 328.0214529825511,
+            "basis": "VWAP 近60日低点起；整数关口"
           },
           {
             "price": 320.0,
@@ -1398,12 +1392,12 @@
         ],
         "resistance": [
           {
-            "price": 330.0,
-            "basis": "整数关口"
+            "price": 346.0838985544433,
+            "basis": "VWAP 放量日2026-11-20起；VWAP 52周高点起；VWAP 放量日2026-11-05起；VWAP 放量日2026-11-04起"
           },
           {
-            "price": 347.1668376649375,
-            "basis": "VWAP 放量日2026-11-20起；VWAP 52周高点起；VWAP 放量日2026-11-05起；VWAP 放量日2026-11-04起"
+            "price": 350.25617999999974,
+            "basis": "整数关口；近60天成交最密集"
           }
         ]
       },
@@ -1420,8 +1414,8 @@
       "unavailable": []
     },
     "MSFT": {
-      "price": 422.29,
-      "price_as_of": "2026-12-16",
+      "price": 439.2,
+      "price_as_of": "2026-12-17",
       "price_source": "Alpaca SIP / tech_report",
       "dimensions": {
         "FA": {
@@ -1440,7 +1434,7 @@
             "Finnhub 观察": {
               "source": "Finnhub",
               "status": "observation",
-              "observed_at": "2026-12-16T21:58:17.814467-05:00",
+              "observed_at": "2026-12-17T20:57:09.220811-05:00",
               "recommendation": {
                 "period": "2026-12-01",
                 "buy_share": 0.96875,
@@ -1465,30 +1459,38 @@
         "TA": {
           "label": "技术面",
           "status": "observation",
-          "as_of": "2026-12-16",
+          "as_of": "2026-12-17",
           "source": "Alpaca SIP / tech_report",
           "metrics": {
-            "收盘": 422.29,
-            "ATR%": 0.03602426550318196,
-            "SMA20": 468.27299999999997,
-            "SMA50": 504.42,
-            "SMA200": 447.54815,
-            "RSI14": 27.82576880385703,
-            "MACD_hist": -4.55196458150402,
-            "上涨日成交占比": 0.3445725169146906,
+            "收盘": 439.2,
+            "ATR%": 0.0353621571739857,
+            "SMA20": 464.8675,
+            "SMA50": 502.6292000000001,
+            "SMA200": 447.73019999999997,
+            "RSI14": 37.16946213119691,
+            "MACD_hist": -2.966421746627333,
+            "上涨日成交占比": 0.3601448860542607,
             "风控·200日线": "下方",
-            "风控·2倍ATR止损": 391.86,
-            "风控·20日低点": 421.42,
-            "EMA9": 442.48,
-            "EMA21": 465.27,
-            "ADX14": 30.4,
-            "+DI": 13.7,
-            "-DI": 38.0,
-            "随机K": 4.4,
-            "随机D": 1.9,
-            "离52周高点": -0.243,
-            "OBV20日斜率": -0.311,
-            "趋势强度（观察）": "趋势明显，空头占优"
+            "风控·2倍ATR止损": 408.14,
+            "风控·20日低点": 418.67,
+            "EMA9": 441.82,
+            "EMA21": 462.9,
+            "ADX14": 30.2,
+            "+DI": 19.7,
+            "-DI": 34.5,
+            "随机K": 26.6,
+            "随机D": 10.7,
+            "离52周高点": -0.213,
+            "OBV20日斜率": -0.28,
+            "趋势强度（观察）": "趋势明显，空头占优",
+            "K线形态（观察）": {
+              "形态": [
+                "早晨之星"
+              ],
+              "位置": "在支撑",
+              "量": "放量",
+              "说明": "单根形态回测无效，需位置+放量+次日确认"
+            }
           },
           "signals": [
             {
@@ -1497,18 +1499,8 @@
               "score_eligible": false
             },
             {
-              "direction": "多",
-              "description": "超卖：布林%B 0.07、RSI 28",
-              "score_eligible": false
-            },
-            {
               "direction": "空",
-              "description": "周线跌破 30 周线（465.45）",
-              "score_eligible": false
-            },
-            {
-              "direction": "空",
-              "description": "跌破 55 日低点 435.70（12-14）",
+              "description": "周线跌破 30 周线（466.01）",
               "score_eligible": false
             },
             {
@@ -1517,23 +1509,28 @@
               "score_eligible": false
             },
             {
-              "direction": "中",
-              "description": "趋势过滤：收盘跌破 200 日线（447.55），按 #27 规则应降低仓位（降回撤，不预测涨跌）",
+              "direction": "多",
+              "description": "口袋支点：上涨日成交量超过前 10 天任何一个下跌日（12-17）",
               "score_eligible": false
             },
             {
               "direction": "中",
-              "description": "止损参考：2 倍 ATR 391.86（距现价 -7.2%）、前 20 日低点 421.42（#26 海龟规则）",
+              "description": "趋势过滤：收盘跌破 200 日线（447.73），按 #27 规则应降低仓位（降回撤，不预测涨跌）",
+              "score_eligible": false
+            },
+            {
+              "direction": "中",
+              "description": "止损参考：2 倍 ATR 408.14（距现价 -7.1%）、前 20 日低点 418.67（#26 海龟规则）",
               "score_eligible": false
             },
             {
               "direction": "空",
-              "description": "离上方阻力 430.00 不到 2%",
+              "description": "离上方阻力 440.00 不到 2%",
               "score_eligible": false
             },
             {
               "direction": "多",
-              "description": "靠近下方支撑 421.61（3% 以内）",
+              "description": "靠近下方支撑 435.45（3% 以内）",
               "score_eligible": false
             }
           ]
@@ -1541,21 +1538,21 @@
         "MA": {
           "label": "主力资金",
           "status": "missing",
-          "as_of": "2026-12-15",
+          "as_of": "2026-12-16",
           "source": "Alpaca SIP daily trade aggregates",
           "metrics": {
             "逐笔状态": "当日缺数据",
             "资金用途": "观察",
-            "逐笔汇总日期": "2026-12-15",
-            "近15个有数据交易日大单净买(百万美元)": -1333.6493593250002,
-            "大宗均价": 461.7059644582377,
-            "大宗高于/低于当日VWAP(百万美元)": "122 / 95",
+            "逐笔汇总日期": "2026-12-16",
+            "近15个有数据交易日大单净买(百万美元)": -1062.481033815,
+            "大宗均价": 453.4916366154875,
+            "大宗高于/低于当日VWAP(百万美元)": "81 / 12",
             "评分卡资金代理": 1
           },
           "signals": [
             {
               "direction": "中",
-              "description": "近 15 个有数据交易日大单净卖 1,334 百万美元；场外大宗均价 461.71（#21 回测无预测力，只作描述）",
+              "description": "近 15 个有数据交易日大单净卖 1,062 百万美元；场外大宗均价 453.49（#21 回测无预测力，只作描述）",
               "score_eligible": false
             }
           ],
@@ -1572,52 +1569,47 @@
         "SA": {
           "label": "市场情绪",
           "status": "observation",
-          "as_of": "2026-12-16",
+          "as_of": "2026-12-17",
           "source": "scorecard / options / news / W3Data observations",
           "metrics": {
-            "W3恐惧分": 20.8,
-            "恐惧贪婪": 15,
-            "IV/RV": "42/33",
+            "W3恐惧分": 26.7,
+            "恐惧贪婪": 24,
+            "IV/RV": "36/37",
             "社交热度": {
               "代码": "MSFT",
-              "热度排名": 14,
+              "热度排名": 19,
               "名称": "Microsoft",
-              "提及次数": 55,
-              "24h前提及": 37.0,
-              "24h前排名": 11,
-              "收盘": 428.19000244140625,
-              "涨跌幅": -0.026641815651242018,
-              "年内涨幅": -0.10727655000208369,
-              "数据日期": "2026-12-14",
-              "恐惧贪婪": 13.98259705488621,
+              "提及次数": 25,
+              "24h前提及": 54.0,
+              "24h前排名": 12,
+              "收盘": 422.2900085449219,
+              "涨跌幅": 2.3704095988286156e-05,
+              "年内涨幅": -0.11957731105723457,
+              "数据日期": "2026-12-16",
+              "恐惧贪婪": 14.657777777777776,
               "情绪": "极度恐惧",
-              "热度变化": -3,
-              "暗池日期": "2026-12-15",
-              "场外卖空占比": 0.25900111369059925,
-              "偏离z": -1.6114597013597285,
+              "热度变化": -7,
+              "暗池日期": "2026-12-16",
+              "场外卖空占比": 0.3053375374802883,
+              "偏离z": -0.800117147273651,
               "暗池方向": "偏空",
-              "暗池买盘$": 1120031943.4898915,
-              "暗池股数": 2615735.8581560003,
-              "暗池均值股数": 3360648.0640024,
+              "暗池买盘$": 1223514335.490938,
+              "暗池股数": 2897331.953713,
+              "暗池均值股数": 3353867.5602273,
               "暗池W3": "Bearish",
-              "期权IV": null
+              "期权IV": 0.4236507830810547
             },
             "期权读数日期": "2026-12-16",
             "恐惧贪婪 v3": {
-              "as_of": "2026-12-16",
-              "score": 24.5,
-              "v2": 13.9
+              "as_of": "2026-12-17",
+              "score": 25.3,
+              "v2": 11.5
             }
           },
           "signals": [
             {
               "direction": "中",
-              "description": "恐惧贪婪 15（个股极度恐惧：回测不是买点，先查负债、现金流等困境迹象）",
-              "score_eligible": false
-            },
-            {
-              "direction": "中",
-              "description": "FINRA 场外卖空代理偏空（#9 回测无预测力，只作描述）",
+              "description": "恐惧贪婪 24（个股极度恐惧：回测不是买点，先查负债、现金流等困境迹象）",
               "score_eligible": false
             }
           ]
@@ -1625,24 +1617,24 @@
         "PA": {
           "label": "宏观环境",
           "status": "observation",
-          "as_of": "2026-12-16",
+          "as_of": "2026-12-17",
           "source": "W3Data derived / Cboe",
           "metrics": {
             "广度": {
-              "振荡器": -0.0633,
-              "5日前": -0.008,
-              "当日涨跌比": 0.203,
+              "振荡器": -0.0207,
+              "5日前": -0.0516,
+              "当日涨跌比": 0.649,
               "覆盖率": 1.0,
-              "判断": "空",
-              "站上200日比例": 0.456,
+              "判断": "中性",
+              "站上200日比例": 0.506,
               "冲洗": false,
               "背离": {
-                "as_of": "2026-12-16",
+                "as_of": "2026-12-17",
                 "status": "observation",
                 "lookback_sessions": 63,
                 "current": {
-                  "above_200d": 0.4274193548387097,
-                  "mcclellan": -0.06562601913950523,
+                  "above_200d": 0.4657258064516129,
+                  "mcclellan": -0.022378868488628613,
                   "coverage": 0.9860834990059643
                 },
                 "condition": "无新高新低",
@@ -1677,41 +1669,39 @@
             "信用": {
               "status": "observation",
               "source": "FRED BAA10Y",
-              "as_of": "2026-12-15",
+              "as_of": "2026-12-16",
               "spread_pct": 1.65,
-              "change_20_observations_pp": 0.1499999999999999
+              "change_20_observations_pp": 0.11999999999999988
             },
             "ETF预警": {
               "热门前10里反向/VIX类": [
                 "SH",
                 "DOG",
                 "SDS",
-                "QID",
-                "SPXU",
-                "VIXY"
+                "SPXU"
               ],
               "SPY离52周高点3%内": false,
               "预警": false,
               "前10": [
                 "DOG",
                 "IEF",
-                "QID",
+                "ITA",
                 "SDS",
                 "SH",
+                "SMH",
                 "SPXU",
-                "TLT",
-                "VIXY",
                 "XBI",
-                "XLC"
+                "XLC",
+                "XLI"
               ]
             },
             "广度背离": {
-              "as_of": "2026-12-16",
+              "as_of": "2026-12-17",
               "status": "observation",
               "lookback_sessions": 63,
               "current": {
-                "above_200d": 0.4274193548387097,
-                "mcclellan": -0.06562601913950523,
+                "above_200d": 0.4657258064516129,
+                "mcclellan": -0.022378868488628613,
                 "coverage": 0.9860834990059643
               },
               "condition": "无新高新低",
@@ -1723,7 +1713,7 @@
         "EA": {
           "label": "事件驱动",
           "status": "observation",
-          "as_of": "2026-12-16",
+          "as_of": "2026-12-17",
           "source": "Finnhub / Federal Reserve / BLS / SEC",
           "metrics": {
             "近90天内部人": "公开市场买入 0 笔、卖出 6 笔",
@@ -1747,7 +1737,7 @@
             },
             "Finnhub 下次财报": {
               "date": "2027-01-26",
-              "days_to_earnings": 41,
+              "days_to_earnings": 40,
               "session": null,
               "source": "Finnhub",
               "status": "observation",
@@ -1764,22 +1754,22 @@
       "key_levels": {
         "support": [
           {
-            "price": 421.6133333333334,
-            "basis": "整数关口；VWAP 近60日低点起"
+            "price": 435.45285648221534,
+            "basis": "VWAP 年初起；VWAP 一年前起"
           },
           {
-            "price": 400.0,
-            "basis": "整数关口；整数关口"
+            "price": 430.2583104497076,
+            "basis": "整数关口；VWAP 近60日低点起"
           }
         ],
         "resistance": [
           {
-            "price": 430.0,
+            "price": 440.0,
             "basis": "整数关口"
           },
           {
-            "price": 435.48893318719365,
-            "basis": "VWAP 年初起；VWAP 一年前起"
+            "price": 450.0,
+            "basis": "整数关口"
           }
         ]
       },
@@ -1796,8 +1786,8 @@
       "unavailable": []
     },
     "GOOGL": {
-      "price": 266.0,
-      "price_as_of": "2026-12-16",
+      "price": 279.92,
+      "price_as_of": "2026-12-17",
       "price_source": "Alpaca SIP / tech_report",
       "dimensions": {
         "FA": {
@@ -1811,11 +1801,11 @@
             "盈利能力": -0.1,
             "应计质量": -0.14,
             "资产增长": -0.8,
-            "价值分": 35,
+            "价值分": 34,
             "Finnhub 观察": {
               "source": "Finnhub",
               "status": "observation",
-              "observed_at": "2026-12-16T21:58:17.814467-05:00",
+              "observed_at": "2026-12-17T20:57:09.220811-05:00",
               "recommendation": {
                 "period": "2026-12-01",
                 "buy_share": 0.867647,
@@ -1840,29 +1830,29 @@
         "TA": {
           "label": "技术面",
           "status": "observation",
-          "as_of": "2026-12-16",
+          "as_of": "2026-12-17",
           "source": "Alpaca SIP / tech_report",
           "metrics": {
-            "收盘": 266.0,
-            "ATR%": 0.03726327048274299,
-            "SMA20": 279.084,
-            "SMA50": 300.0206,
-            "SMA200": 333.93495,
-            "RSI14": 37.23901622442347,
-            "MACD_hist": -1.0358009633913907,
-            "上涨日成交占比": 0.3927037228642074,
+            "收盘": 279.92,
+            "ATR%": 0.03667027041637541,
+            "SMA20": 278.969,
+            "SMA50": 298.61440000000005,
+            "SMA200": 333.82300000000004,
+            "RSI14": 47.794052757955534,
+            "MACD_hist": -0.038810912378024476,
+            "上涨日成交占比": 0.3998099905441688,
             "风控·200日线": "下方",
-            "风控·2倍ATR止损": 246.18,
-            "风控·20日低点": 262.07,
-            "EMA9": 272.8,
-            "EMA21": 280.15,
-            "ADX14": 18.9,
-            "+DI": 19.3,
-            "-DI": 35.6,
-            "随机K": 16.5,
-            "随机D": 9.7,
-            "离52周高点": -0.348,
-            "OBV20日斜率": -0.215,
+            "风控·2倍ATR止损": 259.39,
+            "风控·20日低点": 259.0,
+            "EMA9": 274.22,
+            "EMA21": 280.13,
+            "ADX14": 18.1,
+            "+DI": 27.1,
+            "-DI": 31.9,
+            "随机K": 49.3,
+            "随机D": 22.3,
+            "离52周高点": -0.314,
+            "OBV20日斜率": -0.2,
             "趋势强度（观察）": "无明显趋势，空头占优"
           },
           "signals": [
@@ -1873,32 +1863,22 @@
             },
             {
               "direction": "空",
-              "description": "MACD 柱为负且放大",
-              "score_eligible": false
-            },
-            {
-              "direction": "空",
-              "description": "周线跌破 30 周线（329.39）",
+              "description": "周线跌破 30 周线（329.86）",
               "score_eligible": false
             },
             {
               "direction": "中",
-              "description": "趋势过滤：收盘跌破 200 日线（333.93），按 #27 规则应降低仓位（降回撤，不预测涨跌）",
+              "description": "趋势过滤：收盘跌破 200 日线（333.82），按 #27 规则应降低仓位（降回撤，不预测涨跌）",
               "score_eligible": false
             },
             {
               "direction": "中",
-              "description": "止损参考：2 倍 ATR 246.18（距现价 -7.5%）、前 20 日低点 262.07（#26 海龟规则）",
+              "description": "止损参考：2 倍 ATR 259.39（距现价 -7.3%）、前 20 日低点 259.00（#26 海龟规则）",
               "score_eligible": false
             },
             {
               "direction": "空",
-              "description": "离上方阻力 270.00 不到 2%",
-              "score_eligible": false
-            },
-            {
-              "direction": "多",
-              "description": "靠近下方支撑 263.92（3% 以内）",
+              "description": "离上方阻力 281.41 不到 2%",
               "score_eligible": false
             }
           ]
@@ -1906,21 +1886,21 @@
         "MA": {
           "label": "主力资金",
           "status": "missing",
-          "as_of": "2026-12-15",
+          "as_of": "2026-12-16",
           "source": "Alpaca SIP daily trade aggregates",
           "metrics": {
             "逐笔状态": "当日缺数据",
             "资金用途": "观察",
-            "逐笔汇总日期": "2026-12-15",
-            "近15个有数据交易日大单净买(百万美元)": 465.05295781000007,
-            "大宗均价": 279.99372878314546,
-            "大宗高于/低于当日VWAP(百万美元)": "38 / 43",
-            "评分卡资金代理": 12
+            "逐笔汇总日期": "2026-12-16",
+            "近15个有数据交易日大单净买(百万美元)": 445.074827155,
+            "大宗均价": 279.44324330528804,
+            "大宗高于/低于当日VWAP(百万美元)": "88 / 6",
+            "评分卡资金代理": 14
           },
           "signals": [
             {
               "direction": "中",
-              "description": "近 15 个有数据交易日大单净买 465 百万美元；场外大宗均价 279.99（#21 回测无预测力，只作描述）",
+              "description": "近 15 个有数据交易日大单净买 445 百万美元；场外大宗均价 279.44（#21 回测无预测力，只作描述）",
               "score_eligible": false
             }
           ],
@@ -1937,47 +1917,47 @@
         "SA": {
           "label": "市场情绪",
           "status": "observation",
-          "as_of": "2026-12-16",
+          "as_of": "2026-12-17",
           "source": "scorecard / options / news / W3Data observations",
           "metrics": {
-            "W3恐惧分": 22.4,
-            "恐惧贪婪": 17,
-            "IV/RV": "45/46",
+            "W3恐惧分": 35.4,
+            "恐惧贪婪": 30,
+            "IV/RV": "39/49",
             "社交热度": {
               "代码": "GOOGL",
-              "热度排名": 11,
+              "热度排名": 9,
               "名称": "Alphabet (Google)",
-              "提及次数": 61,
-              "24h前提及": 35.0,
-              "24h前排名": 13,
-              "收盘": 266.5899963378906,
-              "涨跌幅": -0.008406210579570583,
-              "年内涨幅": -0.14595947296295997,
-              "数据日期": "2026-12-14",
-              "恐惧贪婪": 9.048575253394532,
+              "提及次数": 52,
+              "24h前提及": 60.0,
+              "24h前排名": 11,
+              "收盘": 266.0,
+              "涨跌幅": 0.013063154892424267,
+              "年内涨幅": -0.14784965263995586,
+              "数据日期": "2026-12-16",
+              "恐惧贪婪": 16.747301587301585,
               "情绪": "极度恐惧",
               "热度变化": 2,
-              "暗池日期": "2026-12-15",
-              "场外卖空占比": 0.22689611264565948,
-              "偏离z": -1.3847593422767557,
-              "暗池方向": "偏空",
-              "暗池买盘$": 629202978.1627043,
-              "暗池股数": 2360189.755077,
-              "暗池均值股数": 4069638.5353862518,
+              "暗池日期": "2026-12-16",
+              "场外卖空占比": 0.3294770328445647,
+              "偏离z": 0.13427146529102874,
+              "暗池方向": "中性",
+              "暗池买盘$": 1041885701.654098,
+              "暗池股数": 3916863.540053,
+              "暗池均值股数": 4068499.961546464,
               "暗池W3": "Bearish",
-              "期权IV": null
+              "期权IV": 0.4456842541503906
             },
             "期权读数日期": "2026-12-16",
             "恐惧贪婪 v3": {
-              "as_of": "2026-12-16",
-              "score": 25.6,
-              "v2": 12.0
+              "as_of": "2026-12-17",
+              "score": 32.0,
+              "v2": 16.4
             }
           },
           "signals": [
             {
               "direction": "中",
-              "description": "恐惧贪婪 17（个股极度恐惧：回测不是买点，先查负债、现金流等困境迹象）",
+              "description": "FINRA 场外卖空代理偏多（#9 回测无预测力，只作描述）",
               "score_eligible": false
             }
           ]
@@ -1985,24 +1965,24 @@
         "PA": {
           "label": "宏观环境",
           "status": "observation",
-          "as_of": "2026-12-16",
+          "as_of": "2026-12-17",
           "source": "W3Data derived / Cboe",
           "metrics": {
             "广度": {
-              "振荡器": -0.0633,
-              "5日前": -0.008,
-              "当日涨跌比": 0.203,
+              "振荡器": -0.0207,
+              "5日前": -0.0516,
+              "当日涨跌比": 0.649,
               "覆盖率": 1.0,
-              "判断": "空",
-              "站上200日比例": 0.456,
+              "判断": "中性",
+              "站上200日比例": 0.506,
               "冲洗": false,
               "背离": {
-                "as_of": "2026-12-16",
+                "as_of": "2026-12-17",
                 "status": "observation",
                 "lookback_sessions": 63,
                 "current": {
-                  "above_200d": 0.4274193548387097,
-                  "mcclellan": -0.06562601913950523,
+                  "above_200d": 0.4657258064516129,
+                  "mcclellan": -0.022378868488628613,
                   "coverage": 0.9860834990059643
                 },
                 "condition": "无新高新低",
@@ -2037,41 +2017,39 @@
             "信用": {
               "status": "observation",
               "source": "FRED BAA10Y",
-              "as_of": "2026-12-15",
+              "as_of": "2026-12-16",
               "spread_pct": 1.65,
-              "change_20_observations_pp": 0.1499999999999999
+              "change_20_observations_pp": 0.11999999999999988
             },
             "ETF预警": {
               "热门前10里反向/VIX类": [
                 "SH",
                 "DOG",
                 "SDS",
-                "QID",
-                "SPXU",
-                "VIXY"
+                "SPXU"
               ],
               "SPY离52周高点3%内": false,
               "预警": false,
               "前10": [
                 "DOG",
                 "IEF",
-                "QID",
+                "ITA",
                 "SDS",
                 "SH",
+                "SMH",
                 "SPXU",
-                "TLT",
-                "VIXY",
                 "XBI",
-                "XLC"
+                "XLC",
+                "XLI"
               ]
             },
             "广度背离": {
-              "as_of": "2026-12-16",
+              "as_of": "2026-12-17",
               "status": "observation",
               "lookback_sessions": 63,
               "current": {
-                "above_200d": 0.4274193548387097,
-                "mcclellan": -0.06562601913950523,
+                "above_200d": 0.4657258064516129,
+                "mcclellan": -0.022378868488628613,
                 "coverage": 0.9860834990059643
               },
               "condition": "无新高新低",
@@ -2083,7 +2061,7 @@
         "EA": {
           "label": "事件驱动",
           "status": "observation",
-          "as_of": "2026-12-16",
+          "as_of": "2026-12-17",
           "source": "Finnhub / Federal Reserve / BLS / SEC",
           "metrics": {
             "近90天内部人": "公开市场买入 0 笔、卖出 4 笔",
@@ -2107,7 +2085,7 @@
             },
             "Finnhub 下次财报": {
               "date": "2027-02-02",
-              "days_to_earnings": 48,
+              "days_to_earnings": 47,
               "session": "盘后",
               "source": "Finnhub",
               "status": "observation",
@@ -2124,22 +2102,22 @@
       "key_levels": {
         "support": [
           {
-            "price": 263.92,
-            "basis": "VWAP 52周低点起；VWAP 近60日低点起"
+            "price": 270.60131124667,
+            "basis": "整数关口；VWAP 52周低点起；VWAP 近60日低点起"
           },
           {
-            "price": 260.0,
+            "price": 250.0,
             "basis": "整数关口"
           }
         ],
         "resistance": [
           {
-            "price": 270.0,
-            "basis": "整数关口"
+            "price": 281.4058557014892,
+            "basis": "整数关口；近60天成交最密集；VWAP 放量日2026-11-30起；VWAP 放量日2026-10-30起；VWAP 放量日2026-10-29起"
           },
           {
-            "price": 281.76969836270627,
-            "basis": "近60天成交最密集；VWAP 放量日2026-11-30起；VWAP 放量日2026-10-30起；VWAP 放量日2026-10-29起"
+            "price": 300.0,
+            "basis": "整数关口；整数关口"
           }
         ]
       },
@@ -2154,18 +2132,18 @@
       },
       "options_gex": {
         "status": "observation",
-        "as_of": "2026-12-15",
-        "source": "data/options_daily/2026-12-15.csv",
-        "gex_usd_per_1pct": -63667562.2756,
-        "flip": 140.0,
+        "as_of": "2026-12-17",
+        "source": "data/options_daily/2026-12-17.csv",
+        "gex_usd_per_1pct": 126291446.4217,
+        "flip": 150.0,
         "call_wall": 300.0,
         "put_wall": 225.0
       },
       "unavailable": []
     },
     "AMZN": {
-      "price": 250.29,
-      "price_as_of": "2026-12-16",
+      "price": 259.43,
+      "price_as_of": "2026-12-17",
       "price_source": "Alpaca SIP / tech_report",
       "dimensions": {
         "FA": {
@@ -2183,7 +2161,7 @@
             "Finnhub 观察": {
               "source": "Finnhub",
               "status": "observation",
-              "observed_at": "2026-12-16T21:58:17.814467-05:00",
+              "observed_at": "2026-12-17T20:57:09.220811-05:00",
               "recommendation": {
                 "period": "2026-12-01",
                 "buy_share": 0.942857,
@@ -2208,68 +2186,63 @@
         "TA": {
           "label": "技术面",
           "status": "observation",
-          "as_of": "2026-12-16",
+          "as_of": "2026-12-17",
           "source": "Alpaca SIP / tech_report",
           "metrics": {
-            "收盘": 250.29,
-            "ATR%": 0.033287283730005036,
-            "SMA20": 255.20549999999997,
-            "SMA50": 256.39599999999996,
-            "SMA200": 249.267,
-            "RSI14": 45.05309819078178,
-            "MACD_hist": -0.783597914942638,
-            "上涨日成交占比": 0.41637769129515717,
+            "收盘": 259.43,
+            "ATR%": 0.03257668327326901,
+            "SMA20": 254.79000000000002,
+            "SMA50": 256.3862,
+            "SMA200": 249.48005,
+            "RSI14": 53.315269881785376,
+            "MACD_hist": -0.1935706749320093,
+            "上涨日成交占比": 0.4205029351767495,
             "风控·200日线": "上方",
-            "风控·2倍ATR止损": 233.63,
+            "风控·2倍ATR止损": 242.53,
             "风控·20日低点": 235.96,
-            "EMA9": 253.29,
-            "EMA21": 255.06,
-            "ADX14": 9.2,
-            "+DI": 21.2,
-            "-DI": 28.4,
-            "随机K": 22.1,
-            "随机D": 42.0,
-            "离52周高点": -0.129,
-            "OBV20日斜率": -0.167,
-            "趋势强度（观察）": "无明显趋势，空头占优",
+            "EMA9": 254.52,
+            "EMA21": 255.46,
+            "ADX14": 8.6,
+            "+DI": 26.5,
+            "-DI": 26.0,
+            "随机K": 64.7,
+            "随机D": 44.9,
+            "离52周高点": -0.097,
+            "OBV20日斜率": -0.159,
+            "趋势强度（观察）": "无明显趋势，多头占优",
             "K线形态（观察）": {
               "形态": [
-                "十字星"
+                "早晨之星"
               ],
-              "位置": "在阻力",
+              "位置": "在支撑",
               "量": "放量",
               "说明": "单根形态回测无效，需位置+放量+次日确认"
             }
           },
           "signals": [
             {
-              "direction": "空",
-              "description": "MACD 柱为负且放大",
-              "score_eligible": false
-            },
-            {
-              "direction": "空",
-              "description": "周线跌破 30 周线（252.95）",
-              "score_eligible": false
-            },
-            {
-              "direction": "中",
-              "description": "趋势过滤：收盘在 200 日线（249.27），按 #27 规则可正常持仓",
-              "score_eligible": false
-            },
-            {
-              "direction": "中",
-              "description": "止损参考：2 倍 ATR 233.63（距现价 -6.7%）、前 20 日低点 235.96（#26 海龟规则）",
-              "score_eligible": false
-            },
-            {
-              "direction": "空",
-              "description": "离上方阻力 250.84 不到 2%",
+              "direction": "多",
+              "description": "站上 50 日线（256.39）和 200 日线（249.48），趋势向上",
               "score_eligible": false
             },
             {
               "direction": "多",
-              "description": "靠近下方支撑 246.03（3% 以内）",
+              "description": "周线在 30 周线（253.25）上方",
+              "score_eligible": false
+            },
+            {
+              "direction": "中",
+              "description": "趋势过滤：收盘在 200 日线（249.48），按 #27 规则可正常持仓",
+              "score_eligible": false
+            },
+            {
+              "direction": "中",
+              "description": "止损参考：2 倍 ATR 242.53（距现价 -6.5%）、前 20 日低点 235.96（#26 海龟规则）",
+              "score_eligible": false
+            },
+            {
+              "direction": "多",
+              "description": "靠近下方支撑 258.55（3% 以内）",
               "score_eligible": false
             }
           ]
@@ -2277,21 +2250,21 @@
         "MA": {
           "label": "主力资金",
           "status": "missing",
-          "as_of": "2026-12-15",
+          "as_of": "2026-12-16",
           "source": "Alpaca SIP daily trade aggregates",
           "metrics": {
             "逐笔状态": "当日缺数据",
             "资金用途": "观察",
-            "逐笔汇总日期": "2026-12-15",
-            "近15个有数据交易日大单净买(百万美元)": -658.5216306000002,
-            "大宗均价": 255.69526919150877,
-            "大宗高于/低于当日VWAP(百万美元)": "49 / 46",
-            "评分卡资金代理": 59
+            "逐笔汇总日期": "2026-12-16",
+            "近15个有数据交易日大单净买(百万美元)": -906.5302397150001,
+            "大宗均价": 255.52986332545296,
+            "大宗高于/低于当日VWAP(百万美元)": "137 / 116",
+            "评分卡资金代理": 53
           },
           "signals": [
             {
               "direction": "中",
-              "description": "近 15 个有数据交易日大单净卖 659 百万美元；场外大宗均价 255.70（#21 回测无预测力，只作描述）",
+              "description": "近 15 个有数据交易日大单净卖 907 百万美元；场外大宗均价 255.53（#21 回测无预测力，只作描述）",
               "score_eligible": false
             }
           ],
@@ -2308,72 +2281,42 @@
         "SA": {
           "label": "市场情绪",
           "status": "observation",
-          "as_of": "2026-12-16",
+          "as_of": "2026-12-17",
           "source": "scorecard / options / news / W3Data observations",
           "metrics": {
-            "W3恐惧分": 59.5,
-            "恐惧贪婪": 28,
-            "IV/RV": "40/38",
-            "社交热度": {
-              "代码": "AMZN",
-              "热度排名": 20,
-              "名称": "Amazon",
-              "提及次数": 28,
-              "24h前提及": 10.0,
-              "24h前排名": 42,
-              "收盘": 253.27999877929688,
-              "涨跌幅": 0.0035262862704572573,
-              "年内涨幅": 0.0973052194021029,
-              "数据日期": "2026-12-14",
-              "恐惧贪婪": 33.18894626123542,
-              "情绪": "恐惧",
-              "热度变化": 22,
-              "暗池日期": "2026-12-15",
-              "场外卖空占比": 0.2896767111264826,
-              "偏离z": -1.5631702363731688,
-              "暗池方向": "偏空",
-              "暗池买盘$": 1058776286.1465671,
-              "暗池股数": 4180260.151806,
-              "暗池均值股数": 6280087.0805861,
-              "暗池W3": "Bearish",
-              "期权IV": null
-            },
+            "W3恐惧分": 65.5,
+            "恐惧贪婪": 45,
+            "IV/RV": "33/38",
             "期权读数日期": "2026-12-16",
             "恐惧贪婪 v3": {
-              "as_of": "2026-12-16",
-              "score": 33.6,
-              "v2": 17.1
+              "as_of": "2026-12-17",
+              "score": 43.8,
+              "v2": 25.4
             }
           },
-          "signals": [
-            {
-              "direction": "中",
-              "description": "FINRA 场外卖空代理偏空（#9 回测无预测力，只作描述）",
-              "score_eligible": false
-            }
-          ]
+          "signals": []
         },
         "PA": {
           "label": "宏观环境",
           "status": "observation",
-          "as_of": "2026-12-16",
+          "as_of": "2026-12-17",
           "source": "W3Data derived / Cboe",
           "metrics": {
             "广度": {
-              "振荡器": -0.0633,
-              "5日前": -0.008,
-              "当日涨跌比": 0.203,
+              "振荡器": -0.0207,
+              "5日前": -0.0516,
+              "当日涨跌比": 0.649,
               "覆盖率": 1.0,
-              "判断": "空",
-              "站上200日比例": 0.456,
+              "判断": "中性",
+              "站上200日比例": 0.506,
               "冲洗": false,
               "背离": {
-                "as_of": "2026-12-16",
+                "as_of": "2026-12-17",
                 "status": "observation",
                 "lookback_sessions": 63,
                 "current": {
-                  "above_200d": 0.4274193548387097,
-                  "mcclellan": -0.06562601913950523,
+                  "above_200d": 0.4657258064516129,
+                  "mcclellan": -0.022378868488628613,
                   "coverage": 0.9860834990059643
                 },
                 "condition": "无新高新低",
@@ -2408,41 +2351,39 @@
             "信用": {
               "status": "observation",
               "source": "FRED BAA10Y",
-              "as_of": "2026-12-15",
+              "as_of": "2026-12-16",
               "spread_pct": 1.65,
-              "change_20_observations_pp": 0.1499999999999999
+              "change_20_observations_pp": 0.11999999999999988
             },
             "ETF预警": {
               "热门前10里反向/VIX类": [
                 "SH",
                 "DOG",
                 "SDS",
-                "QID",
-                "SPXU",
-                "VIXY"
+                "SPXU"
               ],
               "SPY离52周高点3%内": false,
               "预警": false,
               "前10": [
                 "DOG",
                 "IEF",
-                "QID",
+                "ITA",
                 "SDS",
                 "SH",
+                "SMH",
                 "SPXU",
-                "TLT",
-                "VIXY",
                 "XBI",
-                "XLC"
+                "XLC",
+                "XLI"
               ]
             },
             "广度背离": {
-              "as_of": "2026-12-16",
+              "as_of": "2026-12-17",
               "status": "observation",
               "lookback_sessions": 63,
               "current": {
-                "above_200d": 0.4274193548387097,
-                "mcclellan": -0.06562601913950523,
+                "above_200d": 0.4657258064516129,
+                "mcclellan": -0.022378868488628613,
                 "coverage": 0.9860834990059643
               },
               "condition": "无新高新低",
@@ -2454,7 +2395,7 @@
         "EA": {
           "label": "事件驱动",
           "status": "observation",
-          "as_of": "2026-12-16",
+          "as_of": "2026-12-17",
           "source": "Finnhub / Federal Reserve / BLS / SEC",
           "metrics": {
             "近90天内部人": "公开市场买入 0 笔、卖出 55 笔",
@@ -2478,7 +2419,7 @@
             },
             "Finnhub 下次财报": {
               "date": "2027-02-03",
-              "days_to_earnings": 49,
+              "days_to_earnings": 48,
               "session": "盘后",
               "source": "Finnhub",
               "status": "observation",
@@ -2495,22 +2436,18 @@
       "key_levels": {
         "support": [
           {
-            "price": 246.0281904673877,
-            "basis": "VWAP 52周低点起"
+            "price": 258.5529008057178,
+            "basis": "VWAP 52周高点起；VWAP 放量日2026-11-05起；VWAP 放量日2026-11-04起；整数关口"
           },
           {
-            "price": 242.88615853923517,
-            "basis": "VWAP 一年前起；VWAP 年初起"
+            "price": 255.72182762405183,
+            "basis": "近60天成交最密集；VWAP 近60日低点起；VWAP 放量日2026-10-30起"
           }
         ],
         "resistance": [
           {
-            "price": 250.8423833333334,
-            "basis": "整数关口；整数关口；近60天成交最密集"
-          },
-          {
-            "price": 254.19242500000024,
-            "basis": "近1年成交最密集"
+            "price": 300.0,
+            "basis": "整数关口；整数关口"
           }
         ]
       },
@@ -2527,8 +2464,8 @@
       "unavailable": []
     },
     "META": {
-      "price": 677.91,
-      "price_as_of": "2026-12-16",
+      "price": 703.8,
+      "price_as_of": "2026-12-17",
       "price_source": "Alpaca SIP / tech_report",
       "dimensions": {
         "FA": {
@@ -2546,7 +2483,7 @@
             "Finnhub 观察": {
               "source": "Finnhub",
               "status": "observation",
-              "observed_at": "2026-12-16T21:58:17.814467-05:00",
+              "observed_at": "2026-12-17T20:57:09.220811-05:00",
               "recommendation": {
                 "period": "2026-12-01",
                 "buy_share": 0.882353,
@@ -2576,35 +2513,35 @@
         "TA": {
           "label": "技术面",
           "status": "observation",
-          "as_of": "2026-12-16",
+          "as_of": "2026-12-17",
           "source": "Alpaca SIP / tech_report",
           "metrics": {
-            "收盘": 677.91,
-            "ATR%": 0.03829833177223756,
-            "SMA20": 633.317,
-            "SMA50": 649.7528,
-            "SMA200": 626.5956000000001,
-            "RSI14": 58.62597835234254,
-            "MACD_hist": 5.992274932655652,
-            "上涨日成交占比": 0.49278664164277985,
+            "收盘": 703.8,
+            "ATR%": 0.03775998530348804,
+            "SMA20": 637.7115000000001,
+            "SMA50": 649.4136,
+            "SMA200": 626.7870499999999,
+            "RSI14": 63.48184299288738,
+            "MACD_hist": 7.469064050982551,
+            "上涨日成交占比": 0.5367475606659149,
             "风控·200日线": "上方",
-            "风控·2倍ATR止损": 625.98,
+            "风控·2倍ATR止损": 650.65,
             "风控·20日低点": 558.25,
-            "EMA9": 658.15,
-            "EMA21": 645.77,
-            "ADX14": 16.3,
-            "+DI": 22.6,
-            "-DI": 16.2,
-            "随机K": 79.6,
-            "随机D": 75.0,
-            "离52周高点": -0.13,
-            "OBV20日斜率": -0.014,
+            "EMA9": 667.28,
+            "EMA21": 651.04,
+            "ADX14": 17.4,
+            "+DI": 28.9,
+            "-DI": 14.7,
+            "随机K": 90.5,
+            "随机D": 80.8,
+            "离52周高点": -0.097,
+            "OBV20日斜率": 0.073,
             "趋势强度（观察）": "无明显趋势，多头占优"
           },
           "signals": [
             {
               "direction": "多",
-              "description": "站上 50 日线（649.75）和 200 日线（626.60），趋势向上",
+              "description": "站上 50 日线（649.41）和 200 日线（626.79），趋势向上",
               "score_eligible": false
             },
             {
@@ -2613,33 +2550,43 @@
               "score_eligible": false
             },
             {
-              "direction": "多",
-              "description": "周线在 30 周线（626.16）上方",
-              "score_eligible": false
-            },
-            {
               "direction": "空",
-              "description": "缩量上涨：20 日涨 +9.6%，量只有 60 日均量的 79%",
-              "score_eligible": false
-            },
-            {
-              "direction": "中",
-              "description": "趋势过滤：收盘在 200 日线（626.60），按 #27 规则可正常持仓",
-              "score_eligible": false
-            },
-            {
-              "direction": "中",
-              "description": "止损参考：2 倍 ATR 625.98（距现价 -7.7%）、前 20 日低点 558.25（#26 海龟规则）",
-              "score_eligible": false
-            },
-            {
-              "direction": "空",
-              "description": "离上方阻力 680.00 不到 2%",
+              "description": "位置偏高：布林%B 0.97、RSI 63，短线过度伸展",
               "score_eligible": false
             },
             {
               "direction": "多",
-              "description": "靠近下方支撑 666.26（3% 以内）",
+              "description": "周线在 30 周线（627.02）上方",
+              "score_eligible": false
+            },
+            {
+              "direction": "空",
+              "description": "缩量上涨：20 日涨 +14.3%，量只有 60 日均量的 82%",
+              "score_eligible": false
+            },
+            {
+              "direction": "多",
+              "description": "口袋支点：上涨日成交量超过前 10 天任何一个下跌日（12-17）",
+              "score_eligible": false
+            },
+            {
+              "direction": "中",
+              "description": "趋势过滤：收盘在 200 日线（626.79），按 #27 规则可正常持仓",
+              "score_eligible": false
+            },
+            {
+              "direction": "中",
+              "description": "止损参考：2 倍 ATR 650.65（距现价 -7.6%）、前 20 日低点 558.25（#26 海龟规则）",
+              "score_eligible": false
+            },
+            {
+              "direction": "空",
+              "description": "离上方阻力 710.00 不到 2%",
+              "score_eligible": false
+            },
+            {
+              "direction": "多",
+              "description": "靠近下方支撑 700.00（3% 以内）",
               "score_eligible": false
             }
           ]
@@ -2647,21 +2594,21 @@
         "MA": {
           "label": "主力资金",
           "status": "missing",
-          "as_of": "2026-12-15",
+          "as_of": "2026-12-16",
           "source": "Alpaca SIP daily trade aggregates",
           "metrics": {
             "逐笔状态": "当日缺数据",
             "资金用途": "观察",
-            "逐笔汇总日期": "2026-12-15",
-            "近15个有数据交易日大单净买(百万美元)": 77.04727297000001,
-            "大宗均价": 644.2528325486603,
-            "大宗高于/低于当日VWAP(百万美元)": "56 / 16",
+            "逐笔汇总日期": "2026-12-16",
+            "近15个有数据交易日大单净买(百万美元)": 246.00177734000013,
+            "大宗均价": 649.886636499666,
+            "大宗高于/低于当日VWAP(百万美元)": "106 / 65",
             "评分卡资金代理": 44
           },
           "signals": [
             {
               "direction": "中",
-              "description": "近 15 个有数据交易日大单净买 77 百万美元；场外大宗均价 644.25（#21 回测无预测力，只作描述）",
+              "description": "近 15 个有数据交易日大单净买 246 百万美元；场外大宗均价 649.89（#21 回测无预测力，只作描述）",
               "score_eligible": false
             }
           ],
@@ -2678,23 +2625,23 @@
         "SA": {
           "label": "市场情绪",
           "status": "observation",
-          "as_of": "2026-12-16",
+          "as_of": "2026-12-17",
           "source": "scorecard / options / news / W3Data observations",
           "metrics": {
-            "W3恐惧分": 82.7,
-            "恐惧贪婪": 77,
-            "IV/RV": "48/52",
+            "W3恐惧分": 87.5,
+            "恐惧贪婪": 85,
+            "IV/RV": "40/53",
             "期权读数日期": "2026-12-16",
             "恐惧贪婪 v3": {
-              "as_of": "2026-12-16",
-              "score": 50.8,
-              "v2": 43.8
+              "as_of": "2026-12-17",
+              "score": 58.6,
+              "v2": 43.5
             }
           },
           "signals": [
             {
               "direction": "空",
-              "description": "恐惧贪婪 77（过热，逆向偏空）",
+              "description": "恐惧贪婪 85（过热，逆向偏空）",
               "score_eligible": false
             },
             {
@@ -2707,24 +2654,24 @@
         "PA": {
           "label": "宏观环境",
           "status": "observation",
-          "as_of": "2026-12-16",
+          "as_of": "2026-12-17",
           "source": "W3Data derived / Cboe",
           "metrics": {
             "广度": {
-              "振荡器": -0.0633,
-              "5日前": -0.008,
-              "当日涨跌比": 0.203,
+              "振荡器": -0.0207,
+              "5日前": -0.0516,
+              "当日涨跌比": 0.649,
               "覆盖率": 1.0,
-              "判断": "空",
-              "站上200日比例": 0.456,
+              "判断": "中性",
+              "站上200日比例": 0.506,
               "冲洗": false,
               "背离": {
-                "as_of": "2026-12-16",
+                "as_of": "2026-12-17",
                 "status": "observation",
                 "lookback_sessions": 63,
                 "current": {
-                  "above_200d": 0.4274193548387097,
-                  "mcclellan": -0.06562601913950523,
+                  "above_200d": 0.4657258064516129,
+                  "mcclellan": -0.022378868488628613,
                   "coverage": 0.9860834990059643
                 },
                 "condition": "无新高新低",
@@ -2759,41 +2706,39 @@
             "信用": {
               "status": "observation",
               "source": "FRED BAA10Y",
-              "as_of": "2026-12-15",
+              "as_of": "2026-12-16",
               "spread_pct": 1.65,
-              "change_20_observations_pp": 0.1499999999999999
+              "change_20_observations_pp": 0.11999999999999988
             },
             "ETF预警": {
               "热门前10里反向/VIX类": [
                 "SH",
                 "DOG",
                 "SDS",
-                "QID",
-                "SPXU",
-                "VIXY"
+                "SPXU"
               ],
               "SPY离52周高点3%内": false,
               "预警": false,
               "前10": [
                 "DOG",
                 "IEF",
-                "QID",
+                "ITA",
                 "SDS",
                 "SH",
+                "SMH",
                 "SPXU",
-                "TLT",
-                "VIXY",
                 "XBI",
-                "XLC"
+                "XLC",
+                "XLI"
               ]
             },
             "广度背离": {
-              "as_of": "2026-12-16",
+              "as_of": "2026-12-17",
               "status": "observation",
               "lookback_sessions": 63,
               "current": {
-                "above_200d": 0.4274193548387097,
-                "mcclellan": -0.06562601913950523,
+                "above_200d": 0.4657258064516129,
+                "mcclellan": -0.022378868488628613,
                 "coverage": 0.9860834990059643
               },
               "condition": "无新高新低",
@@ -2805,7 +2750,7 @@
         "EA": {
           "label": "事件驱动",
           "status": "observation",
-          "as_of": "2026-12-16",
+          "as_of": "2026-12-17",
           "source": "Finnhub / Federal Reserve / BLS / SEC",
           "metrics": {
             "近90天内部人": "公开市场买入 0 笔、卖出 96 笔",
@@ -2829,7 +2774,7 @@
             },
             "Finnhub 下次财报": {
               "date": "2027-01-26",
-              "days_to_earnings": 41,
+              "days_to_earnings": 40,
               "session": "盘后",
               "source": "Finnhub",
               "status": "observation",
@@ -2846,22 +2791,22 @@
       "key_levels": {
         "support": [
           {
-            "price": 666.263044921033,
-            "basis": "VWAP 52周高点起；整数关口"
+            "price": 700.0,
+            "basis": "整数关口；整数关口；整数关口"
           },
           {
-            "price": 650.0,
-            "basis": "整数关口"
+            "price": 664.9388168656219,
+            "basis": "VWAP 52周高点起"
           }
         ],
         "resistance": [
           {
-            "price": 680.0,
+            "price": 710.0,
             "basis": "整数关口"
           },
           {
-            "price": 700.0,
-            "basis": "整数关口；整数关口"
+            "price": 750.0,
+            "basis": "整数关口"
           }
         ]
       },
@@ -2876,18 +2821,18 @@
       },
       "options_gex": {
         "status": "observation",
-        "as_of": "2026-12-15",
-        "source": "data/options_daily/2026-12-15.csv",
-        "gex_usd_per_1pct": 618160944.2606,
-        "flip": 680.0,
+        "as_of": "2026-12-17",
+        "source": "data/options_daily/2026-12-17.csv",
+        "gex_usd_per_1pct": 1441872102.7017,
+        "flip": 655.0,
         "call_wall": 750.0,
         "put_wall": 600.0
       },
       "unavailable": []
     },
     "NVDA": {
-      "price": 123.28,
-      "price_as_of": "2026-12-16",
+      "price": 137.77,
+      "price_as_of": "2026-12-17",
       "price_source": "Alpaca SIP / tech_report",
       "dimensions": {
         "FA": {
@@ -2902,11 +2847,11 @@
             "应计质量": -2.05,
             "资产增长": -2.64,
             "盈利收益率": -0.02,
-            "价值分": 54,
+            "价值分": 53,
             "Finnhub 观察": {
               "source": "Finnhub",
               "status": "observation",
-              "observed_at": "2026-12-16T21:58:17.814467-05:00",
+              "observed_at": "2026-12-17T20:57:09.220811-05:00",
               "recommendation": {
                 "period": "2026-12-01",
                 "buy_share": 0.816901,
@@ -2941,29 +2886,29 @@
         "TA": {
           "label": "技术面",
           "status": "observation",
-          "as_of": "2026-12-16",
+          "as_of": "2026-12-17",
           "source": "Alpaca SIP / tech_report",
           "metrics": {
-            "收盘": 123.28,
-            "ATR%": 0.07448571912566372,
-            "SMA20": 140.1815,
-            "SMA50": 177.67980000000003,
-            "SMA200": 198.83774999999997,
-            "RSI14": 33.01821228933984,
-            "MACD_hist": -0.17038689429331733,
-            "上涨日成交占比": 0.3562462951720681,
+            "收盘": 137.77,
+            "ATR%": 0.06976108882275517,
+            "SMA20": 139.534,
+            "SMA50": 175.6934,
+            "SMA200": 198.615,
+            "RSI14": 43.897012055853594,
+            "MACD_hist": 1.104557411494886,
+            "上涨日成交占比": 0.4129715558903476,
             "风控·200日线": "下方",
-            "风控·2倍ATR止损": 104.91,
-            "风控·20日低点": 119.11,
-            "EMA9": 129.11,
-            "EMA21": 142.39,
-            "ADX14": 44.9,
-            "+DI": 14.2,
-            "-DI": 39.6,
-            "随机K": 12.1,
-            "随机D": 4.2,
-            "离52周高点": -0.493,
-            "OBV20日斜率": -0.288,
+            "风控·2倍ATR止损": 118.55,
+            "风控·20日低点": 118.25,
+            "EMA9": 130.84,
+            "EMA21": 141.97,
+            "ADX14": 43.2,
+            "+DI": 23.0,
+            "-DI": 35.2,
+            "随机K": 47.1,
+            "随机D": 19.8,
+            "离52周高点": -0.433,
+            "OBV20日斜率": -0.174,
             "趋势强度（观察）": "趋势明显，空头占优"
           },
           "signals": [
@@ -2973,18 +2918,18 @@
               "score_eligible": false
             },
             {
-              "direction": "空",
-              "description": "周线跌破 30 周线（197.12）",
+              "direction": "多",
+              "description": "MACD 柱为正且放大",
               "score_eligible": false
             },
             {
               "direction": "空",
-              "description": "放量下跌：20 日跌 -20.6%",
+              "description": "周线跌破 30 周线（197.61）",
               "score_eligible": false
             },
             {
               "direction": "空",
-              "description": "跌破 52 周新低 123.88（12-14）",
+              "description": "放量下跌：20 日跌 -8.6%",
               "score_eligible": false
             },
             {
@@ -2993,18 +2938,23 @@
               "score_eligible": false
             },
             {
-              "direction": "中",
-              "description": "趋势过滤：收盘跌破 200 日线（198.84），按 #27 规则应降低仓位（降回撤，不预测涨跌）",
-              "score_eligible": false
-            },
-            {
-              "direction": "中",
-              "description": "止损参考：2 倍 ATR 104.91（距现价 -14.9%）、前 20 日低点 119.11（#26 海龟规则）",
-              "score_eligible": false
-            },
-            {
               "direction": "多",
-              "description": "靠近下方支撑 121.99（3% 以内）",
+              "description": "口袋支点：上涨日成交量超过前 10 天任何一个下跌日（12-17）",
+              "score_eligible": false
+            },
+            {
+              "direction": "中",
+              "description": "趋势过滤：收盘跌破 200 日线（198.62），按 #27 规则应降低仓位（降回撤，不预测涨跌）",
+              "score_eligible": false
+            },
+            {
+              "direction": "中",
+              "description": "止损参考：2 倍 ATR 118.55（距现价 -14.0%）、前 20 日低点 118.25（#26 海龟规则）",
+              "score_eligible": false
+            },
+            {
+              "direction": "空",
+              "description": "离上方阻力 140.41 不到 2%",
               "score_eligible": false
             }
           ]
@@ -3012,21 +2962,21 @@
         "MA": {
           "label": "主力资金",
           "status": "missing",
-          "as_of": "2026-12-15",
+          "as_of": "2026-12-16",
           "source": "Alpaca SIP daily trade aggregates",
           "metrics": {
             "逐笔状态": "当日缺数据",
             "资金用途": "观察",
-            "逐笔汇总日期": "2026-12-15",
-            "近15个有数据交易日大单净买(百万美元)": -4994.679007509999,
-            "大宗均价": 138.95930512390936,
-            "大宗高于/低于当日VWAP(百万美元)": "437 / 315",
-            "评分卡资金代理": 31
+            "逐笔汇总日期": "2026-12-16",
+            "近15个有数据交易日大单净买(百万美元)": -3574.093335830001,
+            "大宗均价": 135.79020807586227,
+            "大宗高于/低于当日VWAP(百万美元)": "438 / 400",
+            "评分卡资金代理": 40
           },
           "signals": [
             {
               "direction": "中",
-              "description": "近 15 个有数据交易日大单净卖 4,995 百万美元；场外大宗均价 138.96（#21 回测无预测力，只作描述）",
+              "description": "近 15 个有数据交易日大单净卖 3,574 百万美元；场外大宗均价 135.79（#21 回测无预测力，只作描述）",
               "score_eligible": false
             }
           ],
@@ -3043,57 +2993,52 @@
         "SA": {
           "label": "市场情绪",
           "status": "observation",
-          "as_of": "2026-12-16",
+          "as_of": "2026-12-17",
           "source": "scorecard / options / news / W3Data observations",
           "metrics": {
-            "W3恐惧分": 7.0,
-            "恐惧贪婪": 7,
-            "IV/RV": "69/138",
+            "W3恐惧分": 17.9,
+            "恐惧贪婪": 15,
+            "IV/RV": "59/144",
             "社交热度": {
               "代码": "NVDA",
               "热度排名": 1,
               "名称": "NVIDIA",
-              "提及次数": 1113,
-              "24h前提及": 603.0,
+              "提及次数": 826,
+              "24h前提及": 1062.0,
               "24h前排名": 1,
-              "收盘": 123.62000274658203,
-              "涨跌幅": -0.0306594218626276,
-              "年内涨幅": -0.3345452270948588,
-              "数据日期": "2026-12-14",
-              "恐惧贪婪": 4.523809523809523,
+              "收盘": 123.27999877929688,
+              "涨跌幅": 0.03405466798375367,
+              "年内涨幅": -0.3363754912738721,
+              "数据日期": "2026-12-16",
+              "恐惧贪婪": 6.746666666666666,
               "情绪": "极度恐惧",
               "热度变化": 0,
-              "暗池日期": "2026-12-15",
-              "场外卖空占比": 0.3199512837191623,
-              "偏离z": -0.011073573388168372,
-              "暗池方向": "中性",
-              "暗池买盘$": 5363128237.2561035,
-              "暗池股数": 43383984.129578,
-              "暗池均值股数": 36764268.60013714,
-              "暗池W3": "Bullish",
-              "期权IV": null
+              "暗池日期": "2026-12-16",
+              "场外卖空占比": 0.25960887691353607,
+              "偏离z": -1.2160735560980631,
+              "暗池方向": "偏空",
+              "暗池买盘$": 4068659412.1701665,
+              "暗池股数": 33003402.437196,
+              "暗池均值股数": 36294160.3297695,
+              "暗池W3": "Bearish",
+              "期权IV": 0.6909210595703126
             },
             "期权读数日期": "2026-12-16",
             "恐惧贪婪 v3": {
-              "as_of": "2026-12-16",
-              "score": 17.5,
-              "v2": 9.4
+              "as_of": "2026-12-17",
+              "score": 26.1,
+              "v2": 12.0
             }
           },
           "signals": [
             {
               "direction": "中",
-              "description": "恐惧贪婪 7（个股极度恐惧：回测不是买点，先查负债、现金流等困境迹象）",
+              "description": "恐惧贪婪 15（个股极度恐惧：回测不是买点，先查负债、现金流等困境迹象）",
               "score_eligible": false
             },
             {
               "direction": "多",
-              "description": "期权隐含波动 69% 远低于实际波动 138%（期权市场不恐慌）",
-              "score_eligible": false
-            },
-            {
-              "direction": "中",
-              "description": "FINRA 场外卖空代理偏空（#9 回测无预测力，只作描述）",
+              "description": "期权隐含波动 59% 远低于实际波动 144%（期权市场不恐慌）",
               "score_eligible": false
             }
           ]
@@ -3101,24 +3046,24 @@
         "PA": {
           "label": "宏观环境",
           "status": "observation",
-          "as_of": "2026-12-16",
+          "as_of": "2026-12-17",
           "source": "W3Data derived / Cboe",
           "metrics": {
             "广度": {
-              "振荡器": -0.0633,
-              "5日前": -0.008,
-              "当日涨跌比": 0.203,
+              "振荡器": -0.0207,
+              "5日前": -0.0516,
+              "当日涨跌比": 0.649,
               "覆盖率": 1.0,
-              "判断": "空",
-              "站上200日比例": 0.456,
+              "判断": "中性",
+              "站上200日比例": 0.506,
               "冲洗": false,
               "背离": {
-                "as_of": "2026-12-16",
+                "as_of": "2026-12-17",
                 "status": "observation",
                 "lookback_sessions": 63,
                 "current": {
-                  "above_200d": 0.4274193548387097,
-                  "mcclellan": -0.06562601913950523,
+                  "above_200d": 0.4657258064516129,
+                  "mcclellan": -0.022378868488628613,
                   "coverage": 0.9860834990059643
                 },
                 "condition": "无新高新低",
@@ -3153,41 +3098,39 @@
             "信用": {
               "status": "observation",
               "source": "FRED BAA10Y",
-              "as_of": "2026-12-15",
+              "as_of": "2026-12-16",
               "spread_pct": 1.65,
-              "change_20_observations_pp": 0.1499999999999999
+              "change_20_observations_pp": 0.11999999999999988
             },
             "ETF预警": {
               "热门前10里反向/VIX类": [
                 "SH",
                 "DOG",
                 "SDS",
-                "QID",
-                "SPXU",
-                "VIXY"
+                "SPXU"
               ],
               "SPY离52周高点3%内": false,
               "预警": false,
               "前10": [
                 "DOG",
                 "IEF",
-                "QID",
+                "ITA",
                 "SDS",
                 "SH",
+                "SMH",
                 "SPXU",
-                "TLT",
-                "VIXY",
                 "XBI",
-                "XLC"
+                "XLC",
+                "XLI"
               ]
             },
             "广度背离": {
-              "as_of": "2026-12-16",
+              "as_of": "2026-12-17",
               "status": "observation",
               "lookback_sessions": 63,
               "current": {
-                "above_200d": 0.4274193548387097,
-                "mcclellan": -0.06562601913950523,
+                "above_200d": 0.4657258064516129,
+                "mcclellan": -0.022378868488628613,
                 "coverage": 0.9860834990059643
               },
               "condition": "无新高新低",
@@ -3199,7 +3142,7 @@
         "EA": {
           "label": "事件驱动",
           "status": "observation",
-          "as_of": "2026-12-16",
+          "as_of": "2026-12-17",
           "source": "Finnhub / Federal Reserve / BLS / SEC",
           "metrics": {
             "近90天内部人": "公开市场买入 0 笔、卖出 22 笔",
@@ -3223,7 +3166,7 @@
             },
             "Finnhub 下次财报": {
               "date": "2027-02-23",
-              "days_to_earnings": 69,
+              "days_to_earnings": 68,
               "session": "盘后",
               "source": "Finnhub",
               "status": "observation",
@@ -3240,22 +3183,22 @@
       "key_levels": {
         "support": [
           {
-            "price": 121.99000000000002,
-            "basis": "VWAP 52周低点起；VWAP 近60日低点起"
+            "price": 129.58996496509076,
+            "basis": "VWAP 52周低点起；VWAP 近60日低点起；整数关口"
           },
           {
-            "price": 120.0,
-            "basis": "整数关口"
+            "price": 100.0,
+            "basis": "整数关口；整数关口"
           }
         ],
         "resistance": [
           {
-            "price": 130.0,
-            "basis": "整数关口"
+            "price": 140.40536261502123,
+            "basis": "整数关口；VWAP 放量日2026-11-20起"
           },
           {
-            "price": 141.5416037248093,
-            "basis": "VWAP 放量日2026-11-20起；VWAP 放量日2026-11-23起"
+            "price": 141.67987104867075,
+            "basis": "VWAP 放量日2026-11-23起"
           }
         ]
       },
@@ -3270,18 +3213,18 @@
       },
       "options_gex": {
         "status": "observation",
-        "as_of": "2026-12-15",
-        "source": "data/options_daily/2026-12-15.csv",
-        "gex_usd_per_1pct": -170426191.7259,
-        "flip": null,
-        "call_wall": 170.0,
+        "as_of": "2026-12-17",
+        "source": "data/options_daily/2026-12-17.csv",
+        "gex_usd_per_1pct": 348944990.2958,
+        "flip": 133.0,
+        "call_wall": 200.0,
         "put_wall": 100.0
       },
       "unavailable": []
     },
     "TSLA": {
-      "price": 363.56,
-      "price_as_of": "2026-12-16",
+      "price": 376.03,
+      "price_as_of": "2026-12-17",
       "price_source": "Alpaca SIP / tech_report",
       "dimensions": {
         "FA": {
@@ -3300,7 +3243,7 @@
             "Finnhub 观察": {
               "source": "Finnhub",
               "status": "observation",
-              "observed_at": "2026-12-16T21:58:17.814467-05:00",
+              "observed_at": "2026-12-17T20:57:09.220811-05:00",
               "recommendation": {
                 "period": "2026-12-01",
                 "buy_share": 0.555556,
@@ -3335,29 +3278,29 @@
         "TA": {
           "label": "技术面",
           "status": "observation",
-          "as_of": "2026-12-16",
+          "as_of": "2026-12-17",
           "source": "Alpaca SIP / tech_report",
           "metrics": {
-            "收盘": 363.56,
-            "ATR%": 0.050851254734293305,
-            "SMA20": 381.1805,
-            "SMA50": 381.27520000000004,
-            "SMA200": 379.2844,
-            "RSI14": 44.498068365441576,
-            "MACD_hist": -4.01453727243236,
-            "上涨日成交占比": 0.4710165573797176,
+            "收盘": 376.03,
+            "ATR%": 0.04899063300906763,
+            "SMA20": 380.796,
+            "SMA50": 381.2396,
+            "SMA200": 379.13485000000003,
+            "RSI14": 49.4137594371549,
+            "MACD_hist": -2.4993876556722823,
+            "上涨日成交占比": 0.4706226700523217,
             "风控·200日线": "下方",
-            "风控·2倍ATR止损": 326.59,
+            "风控·2倍ATR止损": 339.19,
             "风控·20日低点": 343.6,
-            "EMA9": 367.73,
-            "EMA21": 376.28,
-            "ADX14": 15.2,
-            "+DI": 24.5,
-            "-DI": 31.6,
-            "随机K": 23.0,
-            "随机D": 23.6,
-            "离52周高点": -0.271,
-            "OBV20日斜率": -0.058,
+            "EMA9": 369.39,
+            "EMA21": 376.26,
+            "ADX14": 14.5,
+            "+DI": 26.5,
+            "-DI": 29.5,
+            "随机K": 37.3,
+            "随机D": 28.8,
+            "离52周高点": -0.246,
+            "OBV20日斜率": -0.059,
             "趋势强度（观察）": "无明显趋势，空头占优"
           },
           "signals": [
@@ -3367,28 +3310,28 @@
               "score_eligible": false
             },
             {
-              "direction": "空",
-              "description": "周线跌破 30 周线（371.86）",
+              "direction": "多",
+              "description": "周线在 30 周线（372.27）上方",
               "score_eligible": false
             },
             {
               "direction": "中",
-              "description": "趋势过滤：收盘跌破 200 日线（379.28），按 #27 规则应降低仓位（降回撤，不预测涨跌）",
+              "description": "趋势过滤：收盘跌破 200 日线（379.13），按 #27 规则应降低仓位（降回撤，不预测涨跌）",
               "score_eligible": false
             },
             {
               "direction": "中",
-              "description": "止损参考：2 倍 ATR 326.59（距现价 -10.2%）、前 20 日低点 343.60（#26 海龟规则）",
+              "description": "止损参考：2 倍 ATR 339.19（距现价 -9.8%）、前 20 日低点 343.60（#26 海龟规则）",
               "score_eligible": false
             },
             {
               "direction": "空",
-              "description": "离上方阻力 365.99 不到 2%",
+              "description": "离上方阻力 378.47 不到 2%",
               "score_eligible": false
             },
             {
               "direction": "多",
-              "description": "靠近下方支撑 360.11（3% 以内）",
+              "description": "靠近下方支撑 370.00（3% 以内）",
               "score_eligible": false
             }
           ]
@@ -3396,21 +3339,21 @@
         "MA": {
           "label": "主力资金",
           "status": "missing",
-          "as_of": "2026-12-15",
+          "as_of": "2026-12-16",
           "source": "Alpaca SIP daily trade aggregates",
           "metrics": {
             "逐笔状态": "当日缺数据",
             "资金用途": "观察",
-            "逐笔汇总日期": "2026-12-15",
-            "近15个有数据交易日大单净买(百万美元)": -1575.32934373,
-            "大宗均价": 374.57181230716037,
-            "大宗高于/低于当日VWAP(百万美元)": "17 / 17",
-            "评分卡资金代理": 37
+            "逐笔汇总日期": "2026-12-16",
+            "近15个有数据交易日大单净买(百万美元)": -1419.3051043199996,
+            "大宗均价": 373.4981714980254,
+            "大宗高于/低于当日VWAP(百万美元)": "13 / 16",
+            "评分卡资金代理": 29
           },
           "signals": [
             {
               "direction": "中",
-              "description": "近 15 个有数据交易日大单净卖 1,575 百万美元；场外大宗均价 374.57（#21 回测无预测力，只作描述）",
+              "description": "近 15 个有数据交易日大单净卖 1,419 百万美元；场外大宗均价 373.50（#21 回测无预测力，只作描述）",
               "score_eligible": false
             }
           ],
@@ -3427,47 +3370,47 @@
         "SA": {
           "label": "市场情绪",
           "status": "observation",
-          "as_of": "2026-12-16",
+          "as_of": "2026-12-17",
           "source": "scorecard / options / news / W3Data observations",
           "metrics": {
-            "W3恐惧分": 45.4,
-            "恐惧贪婪": 36,
-            "IV/RV": "51/73",
+            "W3恐惧分": 51.3,
+            "恐惧贪婪": 49,
+            "IV/RV": "43/74",
             "社交热度": {
               "代码": "TSLA",
-              "热度排名": 8,
+              "热度排名": 24,
               "名称": "Tesla",
-              "提及次数": 72,
-              "24h前提及": 61.0,
-              "24h前排名": 7,
-              "收盘": 362.57000732421875,
-              "涨跌幅": 0.03837670298471285,
-              "年内涨幅": -0.1937872312993144,
-              "数据日期": "2026-12-14",
-              "恐惧贪婪": 32.66972652514822,
+              "提及次数": 19,
+              "24h前提及": 74.0,
+              "24h前排名": 10,
+              "收盘": 363.55999755859375,
+              "涨跌幅": -0.0071549379255880785,
+              "年内涨幅": -0.19158588327901782,
+              "数据日期": "2026-12-16",
+              "恐惧贪婪": 36.46349206349206,
               "情绪": "恐惧",
-              "热度变化": -1,
-              "暗池日期": "2026-12-15",
-              "场外卖空占比": 0.3917276096808589,
-              "偏离z": -2.3459021150537978,
+              "热度变化": -14,
+              "暗池日期": "2026-12-16",
+              "场外卖空占比": 0.33554313075680503,
+              "偏离z": -2.8107934896959352,
               "暗池方向": "偏空",
-              "暗池买盘$": 1995358091.9831457,
-              "暗池股数": 5503373.284263,
-              "暗池均值股数": 12256318.753109176,
+              "暗池买盘$": 1273541209.258931,
+              "暗池股数": 3502973.973515,
+              "暗池均值股数": 12119711.033003235,
               "暗池W3": "Bearish",
-              "期权IV": null
+              "期权IV": 0.5112963909912109
             },
             "期权读数日期": "2026-12-16",
             "恐惧贪婪 v3": {
-              "as_of": "2026-12-16",
-              "score": 44.1,
-              "v2": 35.8
+              "as_of": "2026-12-17",
+              "score": 45.2,
+              "v2": 28.9
             }
           },
           "signals": [
             {
               "direction": "多",
-              "description": "期权隐含波动 51% 远低于实际波动 73%（期权市场不恐慌）",
+              "description": "期权隐含波动 43% 远低于实际波动 74%（期权市场不恐慌）",
               "score_eligible": false
             },
             {
@@ -3480,24 +3423,24 @@
         "PA": {
           "label": "宏观环境",
           "status": "observation",
-          "as_of": "2026-12-16",
+          "as_of": "2026-12-17",
           "source": "W3Data derived / Cboe",
           "metrics": {
             "广度": {
-              "振荡器": -0.0633,
-              "5日前": -0.008,
-              "当日涨跌比": 0.203,
+              "振荡器": -0.0207,
+              "5日前": -0.0516,
+              "当日涨跌比": 0.649,
               "覆盖率": 1.0,
-              "判断": "空",
-              "站上200日比例": 0.456,
+              "判断": "中性",
+              "站上200日比例": 0.506,
               "冲洗": false,
               "背离": {
-                "as_of": "2026-12-16",
+                "as_of": "2026-12-17",
                 "status": "observation",
                 "lookback_sessions": 63,
                 "current": {
-                  "above_200d": 0.4274193548387097,
-                  "mcclellan": -0.06562601913950523,
+                  "above_200d": 0.4657258064516129,
+                  "mcclellan": -0.022378868488628613,
                   "coverage": 0.9860834990059643
                 },
                 "condition": "无新高新低",
@@ -3532,41 +3475,39 @@
             "信用": {
               "status": "observation",
               "source": "FRED BAA10Y",
-              "as_of": "2026-12-15",
+              "as_of": "2026-12-16",
               "spread_pct": 1.65,
-              "change_20_observations_pp": 0.1499999999999999
+              "change_20_observations_pp": 0.11999999999999988
             },
             "ETF预警": {
               "热门前10里反向/VIX类": [
                 "SH",
                 "DOG",
                 "SDS",
-                "QID",
-                "SPXU",
-                "VIXY"
+                "SPXU"
               ],
               "SPY离52周高点3%内": false,
               "预警": false,
               "前10": [
                 "DOG",
                 "IEF",
-                "QID",
+                "ITA",
                 "SDS",
                 "SH",
+                "SMH",
                 "SPXU",
-                "TLT",
-                "VIXY",
                 "XBI",
-                "XLC"
+                "XLC",
+                "XLI"
               ]
             },
             "广度背离": {
-              "as_of": "2026-12-16",
+              "as_of": "2026-12-17",
               "status": "observation",
               "lookback_sessions": 63,
               "current": {
-                "above_200d": 0.4274193548387097,
-                "mcclellan": -0.06562601913950523,
+                "above_200d": 0.4657258064516129,
+                "mcclellan": -0.022378868488628613,
                 "coverage": 0.9860834990059643
               },
               "condition": "无新高新低",
@@ -3578,7 +3519,7 @@
         "EA": {
           "label": "事件驱动",
           "status": "observation",
-          "as_of": "2026-12-16",
+          "as_of": "2026-12-17",
           "source": "Finnhub / Federal Reserve / BLS / SEC",
           "metrics": {
             "近90天内部人": "公开市场买入 0 笔、卖出 3 笔",
@@ -3602,7 +3543,7 @@
             },
             "Finnhub 下次财报": {
               "date": "2027-01-26",
-              "days_to_earnings": 41,
+              "days_to_earnings": 40,
               "session": "盘后",
               "source": "Finnhub",
               "status": "observation",
@@ -3619,22 +3560,22 @@
       "key_levels": {
         "support": [
           {
-            "price": 360.1141019842937,
-            "basis": "整数关口；VWAP 放量日2026-12-07起"
+            "price": 370.0,
+            "basis": "整数关口"
           },
           {
-            "price": 350.0,
-            "basis": "整数关口"
+            "price": 366.06401539605844,
+            "basis": "VWAP 52周低点起"
           }
         ],
         "resistance": [
           {
-            "price": 365.99079638529764,
-            "basis": "VWAP 52周低点起"
+            "price": 378.4739057317466,
+            "basis": "VWAP 近60日低点起；VWAP 放量日2026-11-05起；近60天成交最密集；整数关口；VWAP 放量日2026-10-16起"
           },
           {
-            "price": 370.0,
-            "basis": "整数关口"
+            "price": 391.25647666848613,
+            "basis": "VWAP 年初起；VWAP 52周高点起"
           }
         ]
       },
@@ -3649,10 +3590,10 @@
       },
       "options_gex": {
         "status": "observation",
-        "as_of": "2026-12-15",
-        "source": "data/options_daily/2026-12-15.csv",
-        "gex_usd_per_1pct": 240750153.7278,
-        "flip": 380.0,
+        "as_of": "2026-12-17",
+        "source": "data/options_daily/2026-12-17.csv",
+        "gex_usd_per_1pct": 334447150.7639,
+        "flip": 372.5,
         "call_wall": 400.0,
         "put_wall": 300.0
       },
@@ -3662,7 +3603,7 @@
   "unavailable": [],
   "intraday": {
     "source": "Alpaca SIP 5Min volume proxy",
-    "checked_at": "2026-12-17T19:27:11.278012-05:00",
+    "checked_at": "2026-12-17T20:57:09.220811-05:00",
     "status": "observation"
   }
 }
