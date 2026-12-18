@@ -21,6 +21,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 
 from quant_lab import alpaca_data as ad  # noqa: E402
 from quant_lab import sip_sessions as sip  # noqa: E402
+from quant_lab.flow_quiet_window import wait_for_alpaca_capacity  # noqa: E402
 
 MAG7 = ["AAPL", "MSFT", "GOOGL", "AMZN", "META", "NVDA", "TSLA"]
 # 2026-12-05 扩充（用户：增加股票数量，ETF 也做）：大盘 / 行业 ETF + 热门股 + watchlist.txt
@@ -106,6 +107,7 @@ def main(tickers: list[str]):
     if start > end:
         raise SystemExit("FLOW_START 必须早于或等于 FLOW_END")
     t0 = time.monotonic()
+    wait_for_alpaca_capacity()
     schedule = sip.session_schedule(start, end)
     ready = sip.completed_sessions(schedule)
     deferred = sorted(set(schedule) - set(ready))
@@ -129,6 +131,7 @@ def main(tickers: list[str]):
             days = [start]
         else:
             try:
+                wait_for_alpaca_capacity()
                 daily = ad.daily(tk, str(start.date()))
             except Exception as exc:
                 missing.append(f"{tk} 日线缺数据（{sip.fetch_error(exc)}）")
@@ -152,6 +155,7 @@ def main(tickers: list[str]):
                 continue
             d = todo[tk].pop(0)
             try:
+                wait_for_alpaca_capacity()
                 r = mf.day_stats(tk, d, step=1.0, bounds=ready[d])
             except Exception as e:  # noqa: BLE001
                 missing.append(f"{tk} {d.date()} 缺数据（{sip.fetch_error(e)}）")
