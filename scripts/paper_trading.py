@@ -74,19 +74,28 @@ def value_lists() -> tuple[set, set]:
 
 
 # ---------- 选股（纯函数，可测试） ----------
+def no_earnings(r: pd.DataFrame) -> pd.Series:
+    """财报前不开新仓（用户 2026-12-17 同意：12-17 中线买了次日发财报的 CCL）。
+    共振榜“财报”列在 5 个自然日（约 3 个交易日）内有财报时标 ⚠️MM-DD；已持仓照常管理。"""
+    if "财报" not in r:
+        return pd.Series(True, index=r.index)
+    return r["财报"].fillna("").astype(str).str.strip().eq("")
+
+
 def pick_short(r: pd.DataFrame, taken: set, n: int) -> pd.DataFrame:
     """短线 = 技术 + 资金 + 情绪三者同向（用户 2026-12-06：“短线就依赖你那个技术分析跟资金分析、情绪分析”）：
     技术：②上升、技术 ≥4、ADX ≥20、20 日跑赢 SPY；资金：5 日大单净流入（>0）；情绪：不贪婪（恐慌消退 / 中性最好）；
     SQM 没有顶部 / 派发信号。按 20 日相对强度排序。💭 未验证，观察。"""
     m = ((r["阶段"] == "②上升") & (r["技术"] >= 4) & (r["ADX值"] >= 20) & (r["相对20"] > 0)
          & (r["资金"] > 0) & ~r["情绪档"].astype(str).str.contains("贪婪") & ~r["统一结论"].astype(str).str.match("🟠|🔴")
-         & ~r["代码"].isin(taken))
+         & ~r["代码"].isin(taken) & no_earnings(r))
     return r[m].sort_values("相对20", ascending=False).head(n)
 
 
 def pick_mid(r: pd.DataFrame, taken: set, n: int) -> pd.DataFrame:
     """中线·SQM：✅（价值因子）+ ②上升 + 技术 ≥3；按趋势分。"""
-    m = r["统一结论"].astype(str).str.startswith("✅") & (r["阶段"] == "②上升") & (r["技术"] >= 3) & ~r["代码"].isin(taken)
+    m = (r["统一结论"].astype(str).str.startswith("✅") & (r["阶段"] == "②上升") & (r["技术"] >= 3)
+         & ~r["代码"].isin(taken) & no_earnings(r))
     return r[m].sort_values("趋势分", ascending=False).head(n)
 
 

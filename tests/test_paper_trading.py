@@ -51,3 +51,13 @@ def test_exit_rules():
     pl = pd.Series({"线": "长线", "代码": "AAA", "入场日": "2026-10-01", "入场价": "100", "初始风险": "15", "已减半": "", "状态": "持有"})
     assert pt.exit_reason(pl, None, b, set(), set(), True)[0] == "all"           # 月度复核掉出价值
     assert pt.exit_reason(pl, None, b, set(), set(), False)[0] == ""             # 非月初不复核
+
+
+def test_pick_mid_and_short_skip_upcoming_earnings():
+    import pandas as pd
+    base = dict(统一结论="✅ 买（价值因子）", 阶段="②上升", 技术=5, 趋势分=60.0, ADX值=25.0, 相对20=0.05,
+                资金=1.0, 情绪档="中性")
+    r = pd.DataFrame([{**base, "代码": "AAA", "财报": ""}, {**base, "代码": "BBB", "财报": "⚠️12-18"},
+                      {**base, "代码": "CCC", "财报": None}])
+    assert set(pt.pick_mid(r, set(), 5)["代码"]) == {"AAA", "CCC"}
+    assert set(pt.pick_short(r, set(), 5)["代码"]) == {"AAA", "CCC"}
