@@ -37,7 +37,7 @@ def test_data_page_uses_volume_label_and_explains_threshold():
     page = (Path(__file__).resolve().parents[1] / "docs" / "data.html").read_text(encoding="utf-8")
     assert "暗池卖空量（百万股）" in page
     assert "高于过去 365 日均值 = 牛" in page
-    assert "至少需要 250 个交易日历史" in page
+    assert "至少需要 250 个有效交易日" in page
     assert "旧数据为卖空占比偏离 20 日均" not in page
 
 
