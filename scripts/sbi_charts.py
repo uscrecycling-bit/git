@@ -81,7 +81,7 @@ def chart(key, title, raw, rate, kind, spy, plt):
             return None
         fig, (a1, a2) = plt.subplots(2, 1, figsize=(10, 7), sharex=True, gridspec_kw={"height_ratios": [1.2, 1]})
         a1.plot(px.index, px["Close"], color="#222", lw=1.2)
-        a1.set_title(f"{title}\\n截至 {px.index[-1]:%Y-%m-%d} · 暗池卖空量历史不足 250 个交易日：数据不足", loc="left", fontsize=11)
+        a1.set_title(f"{title}\n截至 {px.index[-1]:%Y-%m-%d} · 暗池卖空量历史不足 250 个交易日：数据不足", loc="left", fontsize=11)
         a1.grid(alpha=0.25)
         a2.text(0.5, 0.5, "数据不足：需至少 250 个交易日历史", ha="center", va="center", transform=a2.transAxes)
         a2.set_ylabel("百万股")
@@ -123,10 +123,10 @@ def chart(key, title, raw, rate, kind, spy, plt):
     a1.plot(px.index, px["Close"], color="#222", lw=1.2)
     if kind == "short":
         state_label = f"{state_text}（{n}/250 日）" if state_text == "数据不足" else state_text
-        a1.set_title(f"{title}\\nFINRA 截至 {latest:%Y-%m-%d} · {raw.iloc[-1]/1e6:.2f} 百万股 · 判断：{state_label}", loc="left", fontsize=11)
+        a1.set_title(f"{title}\nFINRA 截至 {latest:%Y-%m-%d} · {raw.iloc[-1]/1e6:.2f} 百万股 · 判断：{state_label}", loc="left", fontsize=11)
     else:
         last_sc = sc.dropna().iloc[-1] if sc.notna().any() else np.nan
-        a1.set_title(f"{title}\\n{px.index[-1]:%Y-%m-%d}  SPY {px['Close'].iloc[-1]:.2f}    今日评级：{sbi.label(last_sc)}", loc="left", fontsize=11)
+        a1.set_title(f"{title}\n{px.index[-1]:%Y-%m-%d}  SPY {px['Close'].iloc[-1]:.2f}    今日评级：{sbi.label(last_sc)}", loc="left", fontsize=11)
     a1.grid(alpha=0.25)
     # 下：指标；暗池卖空量使用 365 日滚动均值，数据不足时仍明确显示不足。
     if kind == "short":
