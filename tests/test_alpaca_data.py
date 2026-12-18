@@ -58,15 +58,31 @@ def _trades():
 
 def test_classify_and_flow():
     t = ad.classify(_trades())
-    assert len(t) == 5  # 平均价成交（W）被剔除
-    assert list(t["side"]) == [0, 1, 1, -1, 1]
+    assert len(t) == 6  # 特殊条件码成交保留在成交额中，但不参与方向分类
+    assert list(t["side"]) == [0, 1, 1, -1, 1, 0]
+    assert t.iloc[-1]["direction_eligible"] == False
     f = ad.flow_summary(t, big_dollars=200_000, block_shares=10_000)
     assert f["大单净流入"] == pytest.approx(101 * 3000)
     assert f["场外大宗额"] == pytest.approx(100.5 * 20000)
     assert f["主动净流入"] == pytest.approx(101 * 3000 + 101 * 100 + 102 * 100)
+    assert f["成交额"] == pytest.approx((t["price"] * t["size"]).sum())
+    assert ad.excluded_condition_turnover(t)["W"] == pytest.approx(102 * 50)
+
+
+def test_closing_auction_is_counted_but_has_unknown_direction():
+    close = pd.Timestamp("2024-01-02 16:00", tz=ad.NY)
+    tr = pd.DataFrame({"price": [100, 101], "size": [100, 500], "exchange": ["Q", "Q"],
+                       "conditions": [[], []]}, index=[close - pd.Timedelta(seconds=1), close])
+    classified = ad.classify(tr, bounds=(close.normalize() + pd.Timedelta(hours=9, minutes=30), close))
+    assert classified["dollars"].sum() == pytest.approx(60_500)
+    assert classified["side"].tolist() == [0, 0]
+    assert classified["closing_auction"].tolist() == [False, True]
+    summary = ad.flow_summary(classified)
+    assert summary["收盘竞价额"] == pytest.approx(50_500)
 
 
 def test_big_print_levels():
     t = ad.classify(_trades())
     lv = ad.big_print_levels(t, min_dollars=200_000)
     assert len(lv) == 2 and lv["dollars"].iloc[0] == pytest.approx(100.5 * 20000)
+
