@@ -1,0 +1,49 @@
+name: 暗池方向估算（试点）
+
+on:
+  workflow_dispatch:
+    inputs:
+      tickers:
+        description: "股票代码，空格分隔"
+        required: false
+        default: "TSLA"
+      target_date:
+        description: "交易日 YYYY-MM-DD（留空 = 最近完整交易日）"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+concurrency:
+  group: darkpool-direction
+  cancel-in-progress: false
+
+jobs:
+  direction:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -q pandas numpy requests
+      - name: 逐笔成交 + 报价匹配（原始数据不落盘）
+        env:
+          APCA_API_KEY_ID: ${{ secrets.APCA_API_KEY_ID }}
+          APCA_API_SECRET_KEY: ${{ secrets.APCA_API_SECRET_KEY }}
+          TICKERS: ${{ inputs.tickers }}
+          TARGET_DATE: ${{ inputs.target_date }}
+          PYTHONUNBUFFERED: "1"
+        run: |
+          read -ra syms <<< "$(echo "$TICKERS" | tr '[:lower:]' '[:upper:]' | tr -cd 'A-Z0-9. \n-')"
+          python scripts/darkpool_direction.py $TARGET_DATE "${syms[@]}"
+      - name: 提交派生汇总
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add data/darkpool/direction_daily.csv data/darkpool/direction_levels || true
+          git diff --cached --quiet && exit 0
+          git commit -m "暗池方向估算（试点）"
+          for i in 1 2 3; do git pull --rebase --autostash -X theirs && git push && break; sleep 5; done
