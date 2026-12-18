@@ -80,7 +80,9 @@ def by_size(tickers: list[str]) -> list[str]:
     return list(dict.fromkeys(pinned + rest))
 DEST = ROOT / "data" / "flow"
 COLS = ["收盘", "VWAP", "成交额", "主动净流入", "大单净买", "特大单净买", "场外占比", "场外大宗", "大宗均价",
-        "大单买额", "大单买股", "大单卖额", "大单卖股", "中单净买", "拆单净买", "拆单额"]  # 后三列 2026-12-06 起新增，旧行为空
+        "大单买额", "大单买股", "大单卖额", "大单卖股", "中单净买", "拆单净买", "拆单额",
+        "收盘竞价额", *[f"条件剔除额_{code}" for code in sorted(ad.SKIP_CONDITIONS)],
+        *[f"条件剔除占比_{code}" for code in sorted(ad.SKIP_CONDITIONS)]]
 
 
 def load(tk: str) -> pd.DataFrame:
@@ -120,7 +122,9 @@ def main(tickers: list[str]):
         return
     todo, missing = {}, []
     for tk in tickers:
-        have = set(load(tk).index.normalize())
+        # One-time schema/data repair: explicit date ranges can be recalculated
+        # without deleting unrelated dates. Only the matching rows are replaced.
+        have = set() if os.getenv("FLOW_REBUILD") == "1" else set(load(tk).index.normalize())
         if start == end:
             days = [start]
         else:
@@ -179,3 +183,4 @@ if __name__ == "__main__":
     _args = [a.upper() for a in sys.argv[1:]]
     NAMED.update(_args)            # 手动点名的股票不受 60 天限制
     main(_args or default_tickers())
+
