@@ -23,6 +23,10 @@ on:
       end:
         description: 回补结束日（YYYY-MM-DD，含当天；留空 = 今天）
         default: ""
+      rebuild:
+        description: 重算输入日期范围（用于修复成交额口径）
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -48,6 +52,7 @@ jobs:
           FLOW_START: ${{ inputs.start }}
           FLOW_END: ${{ inputs.end }}
           FLOW_TICKERS: ${{ inputs.tickers }}
+          FLOW_REBUILD: ${{ inputs.rebuild && '1' || '0' }}
         run: |
           # 定时运行也补完整历史（一年 / 第二层 120 天），新日期优先；预算约 5.3 小时，用完下一轮接着补
           export FLOW_BUDGET_MIN=320
