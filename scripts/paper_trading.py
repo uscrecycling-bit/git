@@ -15,7 +15,8 @@ from __future__ import annotations
 import json
 import os
 import sys
-from datetime import date
+import time
+from datetime import date, datetime
 from pathlib import Path
 
 import numpy as np
@@ -187,6 +188,12 @@ class Paper:
         r = self.h.request(method, PAPER_URL + path, timeout=30, **kw)
         if r.status_code in (401, 403):
             raise SystemExit(f"模拟地址拒绝这组密钥（HTTP {r.status_code}）：需要在 Alpaca Paper 页面生成模拟密钥，存为 APCA_PAPER_KEY_ID / APCA_PAPER_SECRET_KEY")
+        if r.status_code >= 400:  # 打印 Alpaca 的错误说明（不含密钥），便于排查
+            try:
+                msg = r.json().get("message", "")
+            except ValueError:
+                msg = ""
+            print(f"Alpaca {method} {path.split('?')[0]} → HTTP {r.status_code} {msg}")
         r.raise_for_status()
         return r.json() if r.text else {}
 
@@ -249,10 +256,19 @@ def ensure_stops(api: Paper, s: pd.DataFrame) -> None:
         stops = [o for o in api.open_orders(t) if o["side"] == "sell" and o["type"] == "stop"]
         if sum(int(float(o["qty"])) for o in stops) == qty and all(abs(float(o["stop_price"]) - float(p["止损"])) < 0.01 for o in stops):
             continue
-        for o in stops:
-            api.cancel(o["id"])
-        if qty > 0:
-            api.order(t, qty, "sell", "stop", "gtc", stop=float(p["止损"]), cid=f"{LINES[p['线']]['pre']}-STOP-{t}-{date.today():%m%d}")
+        try:
+            for o in stops:
+                api.cancel(o["id"])
+            # 撤单是异步的：等股数从“挂单占用”里释放，否则新止损单会被 422 拒绝
+            for _ in range(20):
+                if not [o for o in api.open_orders(t) if o["side"] == "sell" and o["type"] == "stop"]:
+                    break
+                time.sleep(0.5)
+            if qty > 0:
+                cid = f"{LINES[p['线']]['pre']}-STOP-{t}-{datetime.now():%m%d%H%M%S}"
+                api.order(t, qty, "sell", "stop", "gtc", stop=float(p["止损"]), cid=cid)
+        except Exception as exc:  # 一只出错不影响其他持仓挂止损
+            print(f"⚠️ {t} 止损单没挂上：{type(exc).__name__}")
 
 
 def month_paused(equity: float) -> bool:
