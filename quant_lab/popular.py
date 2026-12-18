@@ -109,6 +109,15 @@ def darkpool_short_average(short: pd.Series, *, window: str = "365D", min_obs: i
     return avg, state
 
 
+def darkpool_short_observations(short: pd.Series, *, window: str = "365D") -> pd.Series:
+    """Count valid observations contributing to the trailing calendar-window mean."""
+    x = pd.to_numeric(short, errors="coerce").dropna().sort_index()
+    if not isinstance(x.index, pd.DatetimeIndex):
+        raise TypeError("short-volume series must use a DatetimeIndex")
+    x = x.loc[~x.index.duplicated(keep="last")]
+    return x.rolling(window, min_periods=1).count()
+
+
 # ---------- 个股恐惧贪婪 ----------
 def fear_greed(d: pd.DataFrame) -> float:
     """d：单只股票日线。五项各自在过去一年里的分位，取平均 ×100。"""

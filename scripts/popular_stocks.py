@@ -43,6 +43,7 @@ def build_latest() -> Path | None:
         "DarkPoolFlow": t["暗池W3"].fillna("数据不足") if "暗池W3" in t else pd.Series("数据不足", index=t.index),
         "DarkPoolM": (t["暗池股数"] / 1e6).round(2) if "暗池股数" in t else np.nan,
         "DarkPoolDate": t["暗池日期"] if "暗池日期" in t else pd.Series("", index=t.index),
+        "DarkPoolDays": t["暗池均值天数"] if "暗池均值天数" in t else pd.Series(0, index=t.index),
         "FearGreed": t["恐惧贪婪"].round(1), "OptionIV": (t["期权IV"] * 100).round(2), "YTD%": (t["年内涨幅"] * 100).round(2),
         "ListDate": t["代码"].map(first), "Datetime": days[-1].stem,
         "Info": [html.unescape(str(n)) + (f"; {sec[c]}" if c in sec else "") for n, c in zip(t["名称"].fillna(""), t["代码"])],
@@ -105,7 +106,7 @@ def main(top: int = 25):
     # W3 规则：当前 FINRA 场外卖空股数高于过去 365 日均值 = 牛；低于 = 熊。
     # 必须至少有 250 个交易日观测，不足时不退回 20 日均值，明确输出“数据不足”。
     t["暗池股数"] = t["暗池买盘$"] / t["收盘"] if "暗池买盘$" in t else np.nan
-    labels, means = {}, {}
+    labels, means, mean_days = {}, {}, {}
     for tk in t.index:
         f = ROOT / "data" / "finra_short" / f"{tk}.csv"
         if f.is_file():
@@ -119,9 +120,12 @@ def main(top: int = 25):
         if current_date is not None and pd.notna(current_date) and pd.notna(current_volume):
             history.loc[pd.Timestamp(current_date).normalize()] = float(current_volume)
         average, state = pp.darkpool_short_average(history)
+        observations = pp.darkpool_short_observations(history)
         labels[tk] = state.iloc[-1] if len(state) else "数据不足"
         means[tk] = average.iloc[-1] if len(average) else np.nan
+        mean_days[tk] = int(observations.iloc[-1]) if len(observations) else 0
     t["暗池均值股数"] = pd.Series(means)
+    t["暗池均值天数"] = pd.Series(mean_days)
     t["暗池W3"] = pd.Series(labels)
 
     ivs = {}

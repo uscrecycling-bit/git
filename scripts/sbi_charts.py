@@ -106,7 +106,7 @@ def chart(key, title, raw, rate, kind, spy, plt):
     sc = score.reindex(px.index, method="ffill")
     if kind == "short":
         latest = raw.index[-1]
-        n = int(raw.loc[latest - pd.Timedelta(days=365):latest].count())
+        n = int(pp.darkpool_short_observations(raw).iloc[-1])
         state = regime.iloc[-1]
         mean = avg_series.iloc[-1]
         state_text = "数据不足" if state == "数据不足" else {"Bullish": "牛", "Bearish": "熊", "Neutral": "中性"}[state]
@@ -137,7 +137,7 @@ def chart(key, title, raw, rate, kind, spy, plt):
         a2.plot(r.index, avg_r.values / 1e6, color="#222", lw=1.0, ls="--", label="365 日均")
         a2.set_ylabel("百万股")
         a2.legend(fontsize=8, loc="upper left")
-        a2.set_title(f"{latest:%Y-%m-%d}  {raw.iloc[-1]/1e6:.2f} 百万股    365 日均={mean_text}", loc="left", fontsize=10, color="#333")
+        a2.set_title(f"{latest:%Y-%m-%d}  {raw.iloc[-1]/1e6:.2f} 百万股    365 日均={mean_text}（{n} 个有效交易日）", loc="left", fontsize=10, color="#333")
     else:
         if kind == "bar":
             a2.bar(r.index, r.values - avg, bottom=avg, width=1.0, color=["#3f9a3f" if x >= avg else "#d9434e" for x in r.values])

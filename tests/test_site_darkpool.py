@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from quant_lab.popular import darkpool_short_average
+from quant_lab.popular import darkpool_short_average, darkpool_short_observations
 
 
 def test_darkpool_short_labels_require_250_trading_days():
@@ -39,3 +39,19 @@ def test_data_page_uses_volume_label_and_explains_threshold():
     assert "高于过去 365 日均值 = 牛" in page
     assert "至少需要 250 个交易日历史" in page
     assert "旧数据为卖空占比偏离 20 日均" not in page
+
+
+
+def test_darkpool_short_observations_reports_actual_rolling_window_count():
+    idx = pd.bdate_range(end="2026-12-18", periods=260)
+    values = pd.Series(range(260), index=idx, dtype=float)
+    counts = darkpool_short_observations(values)
+    assert counts.iloc[-1] == 260
+    assert counts.iloc[-1] < 365
+
+
+def test_data_page_marks_unvalidated_and_displays_actual_mean_sample_count():
+    page = (Path(__file__).resolve().parents[1] / "docs" / "data.html").read_text(encoding="utf-8")
+    assert "365日均样本" in page
+    assert "💭 未验证" in page
+    assert "不计入模型投票" in page
