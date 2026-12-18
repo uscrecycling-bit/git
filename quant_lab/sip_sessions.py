@@ -22,7 +22,10 @@ def completed_sessions(schedule, cutoff=None):
 
 
 def session_trades(ticker, bounds):
-    return ad.classify(ad.trades(ticker, *bounds), bounds=bounds)
+    # Alpaca's end bound is exclusive. Extend the request by one second so a
+    # print timestamped exactly at the exchange close (closing auction) arrives;
+    # classify() then filters strictly to <= close and excludes after-hours.
+    return ad.classify(ad.trades(ticker, bounds[0], bounds[1] + pd.Timedelta(seconds=1)), bounds=bounds)
 
 
 def fetch_error(exc):
@@ -39,3 +42,4 @@ def fetch_error(exc):
     if code in (42210000, 40010001):
         suffix += "，请核对 SIP 权限与最近 15 分钟限制"
     return f"HTTP {response.status_code}{suffix}"
+
