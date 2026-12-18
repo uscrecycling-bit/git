@@ -2,6 +2,8 @@ name: 模拟盘（Alpaca paper · 三线）
 
 # 只连 Alpaca 模拟地址（scripts/paper_trading.py 写死 PAPER_URL，并校验账号以 PA 开头）。用户 2026-12-06 批准，Claude 负责。
 # 时间按美东冬令时写的 UTC；3 月夏令时开始后各提前 1 小时（Claude 记得改）。
+env:
+  TZ: America/New_York   # 日期按美东记账（12-17 晚上补跑时被记成 12-18）
 on:
   workflow_dispatch:
     inputs:
