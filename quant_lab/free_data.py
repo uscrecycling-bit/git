@@ -28,14 +28,30 @@ def _to_billions(s: pd.Series) -> pd.Series:
     return s / 1000 if len(s) and s.iloc[0] > 1e5 else s
 
 
+def net_liquidity_panel(walcl_millions: pd.Series, tga_millions: pd.Series,
+                        rrp_billions: pd.Series) -> pd.DataFrame:
+    """Build Wednesday snapshots in $bn from FRED raw series.
+
+    WALCL and WTREGEN are reported in millions of dollars; RRPONTSYD is
+    reported in billions. Normalize units before subtraction, then calculate
+    changes from the normalized series.
+    """
+    d = pd.concat({
+        "美联储总资产": walcl_millions / 1000,
+        "逆回购": rrp_billions,
+        "财政部账户": tga_millions / 1000,
+    }, axis=1).sort_index().ffill().dropna()
+    d = d[d.index.day_of_week == 2] if (d.index.day_of_week == 2).sum() > 20 else d.resample("W-WED").last().dropna()
+    d["净流动性"] = d["美联储总资产"] - d["逆回购"] - d["财政部账户"]
+    d["4周变化"] = d["净流动性"].diff(4)
+    d["13周变化"] = d["净流动性"].diff(13)
+    return d
+
+
 def liquidity(start: str = "2015-01-01") -> pd.DataFrame:
     """净流动性 = 美联储总资产 − 逆回购 − 财政部存款账户（十亿美元，周频）。"""
-    walcl = _to_billions(load_fred("WALCL", start))
-    rrp = _to_billions(load_fred("RRPONTSYD", start)).resample("W-WED").mean()
-    tga = _to_billions(load_fred("WTREGEN", start))
-    d = pd.concat({"美联储总资产": walcl, "逆回购": rrp, "财政部账户": tga}, axis=1).sort_index().ffill().dropna()
-    d["净流动性"] = d["美联储总资产"] - d["逆回购"] - d["财政部账户"]
-    return d
+    return net_liquidity_panel(load_fred("WALCL", start), load_fred("WTREGEN", start),
+                               load_fred("RRPONTSYD", start))
 
 
 def credit_rates(start: str = "2015-01-01") -> pd.DataFrame:
@@ -215,3 +231,4 @@ def cot_tff(market: str = "ES", start: str = "2006-01-01") -> pd.DataFrame:
 def pct_rank_trailing(s: pd.Series, window: int = 156) -> pd.Series:
     """滚动百分位（只用过去 window 周，含当周），避免用全样本。"""
     return s.rolling(window, min_periods=52).apply(lambda x: (x[:-1] < x[-1]).mean() if len(x) > 1 else np.nan, raw=True)
+
