@@ -28,13 +28,14 @@ def test_session_trade_keeps_final_minute_and_excludes_after_close(monkeypatch):
     }, index=[OPEN, CLOSE - pd.Timedelta(seconds=1), CLOSE])
 
     def trades(ticker, start, end):
-        assert (ticker, start, end) == ("AAPL", OPEN, CLOSE)
+        assert (ticker, start, end) == ("AAPL", OPEN, CLOSE + pd.Timedelta(seconds=1))
         return ticks
 
     monkeypatch.setattr(sip.ad, "trades", trades)
     data = sip.session_trades("AAPL", (OPEN, CLOSE))
-    assert data["price"].tolist() == [100, 101]
-    assert data["side"].tolist() == [0, 1]
+    assert data["price"].tolist() == [100, 101, 102]
+    assert data["side"].tolist() == [0, 1, 0]
+    assert data["closing_auction"].tolist() == [False, False, True]
 
 
 def test_backfill_exact_day_never_persists_missing_as_zero(monkeypatch, tmp_path, capsys):
@@ -114,3 +115,4 @@ def test_sixa_flow_marks_stale_and_does_not_score_large_trades(monkeypatch, tmp_
         assert row["dimensions"]["MA"]["status"] == status
         assert row["dimensions"]["MA"]["as_of"] == as_of
         assert row["formal_score"] is None
+

@@ -157,22 +157,41 @@ def trades(symbol: str, start, end=None, session=None) -> pd.DataFrame:
 
 
 def classify(tr: pd.DataFrame, *, bounds=None) -> pd.DataFrame:
-    """主动买/卖分类（tick rule：比上一笔不同价格高 = 买，低 = 卖）。
-    剔除非常规成交条件码；标记场外（暗池）成交。有报价数据时可换成 Lee-Ready，口径更准。"""
+    """按常规交易时段保留成交额，并只对可分类成交使用 tick rule。
+
+    特殊条件码仍计入成交额，但方向记为 0；收盘时点成交（收盘竞价）也
+    单独标记且不作方向推断。这样成交额可与官方成交额核对，资金方向不
+    会把无法可靠分类的成交硬塞进买卖方向。
+    """
     t = tr.copy()
-    bad = t["conditions"].apply(lambda c: bool(SKIP_CONDITIONS.intersection(c)))
-    t = t[~bad]
     if len(t):
         if bounds is None:
-            t = t.between_time("09:30", "15:59")
+            t = t.between_time("09:30", "16:00")
         else:
-            t = t.loc[(t.index >= bounds[0]) & (t.index < bounds[1])]
-    dp = t["price"].diff()
-    sign = np.sign(dp).replace(0, np.nan).ffill().fillna(0)
-    t["side"] = sign.astype(int)
+            t = t.loc[(t.index >= bounds[0]) & (t.index <= bounds[1])]
+    bad = t["conditions"].apply(lambda c: bool(SKIP_CONDITIONS.intersection(c)))
+    closing = pd.Series(False, index=t.index)
+    if bounds is not None:
+        closing = pd.Series(t.index == pd.Timestamp(bounds[1]), index=t.index)
+    eligible = t.loc[~bad & ~closing]
+    dp = eligible["price"].diff()
+    sign = np.sign(dp).replace(0, np.nan).ffill().fillna(0).astype(int)
+    t["side"] = 0
+    t.loc[eligible.index, "side"] = sign
+    t["direction_eligible"] = ~bad & ~closing
+    t["closing_auction"] = closing
     t["dollars"] = t["price"] * t["size"]
     t["off_exchange"] = t["exchange"].eq(OFF_EXCHANGE)
     return t
+
+
+def excluded_condition_turnover(t: pd.DataFrame) -> dict[str, float]:
+    """成交额按被方向过滤的条件码拆分；同笔多条件会分别计入对应码。"""
+    totals = {}
+    for code in sorted(SKIP_CONDITIONS):
+        mask = t["conditions"].apply(lambda values: code in values)
+        totals[code] = float(t.loc[mask, "price"].mul(t.loc[mask, "size"]).sum())
+    return totals
 
 
 def flow_summary(t: pd.DataFrame, big_dollars: float = 200_000, block_shares: int = 10_000) -> dict:
@@ -180,13 +199,15 @@ def flow_summary(t: pd.DataFrame, big_dollars: float = 200_000, block_shares: in
     场外成交方向不可靠（价格常是中间价），所以场外大宗只统计金额和成交均价，不计入净流入。"""
     if t.empty:
         return {}
-    on = t[~t["off_exchange"]]
+    eligible = t[t["direction_eligible"]] if "direction_eligible" in t else t
+    on = eligible[~eligible["off_exchange"]]
     big = on[on["dollars"] >= big_dollars]
     off = t[t["off_exchange"]]
     blocks = off[off["size"] >= block_shares]
     tot = t["dollars"].sum()
     return {
         "成交额": tot,
+        "收盘竞价额": float(t.loc[t.get("closing_auction", False), "dollars"].sum()) if "closing_auction" in t else 0.0,
         "主动净流入": float((on["side"] * on["dollars"]).sum()),
         "大单净流入": float((big["side"] * big["dollars"]).sum()),
         "大单笔数": int(len(big)),
@@ -276,3 +297,4 @@ def assets(min_price_hint: bool = True, status: str = "active") -> pd.DataFrame:
     etf_like = name.str.contains(r"\bETF\b|\bETN\b|\bFUND\b|\bTRUST\b|PROSHARES|ISHARES|DIREXION|SPDR|INVESCO QQQ|WARRANT|\bUNITS?\b|RIGHTS?\b|PREFERRED|DEPOSITARY SHARES REPRESENTING", regex=True)
     sym_ok = ~d["symbol"].str.contains(r"[^A-Z.]", regex=True)
     return d[~etf_like & sym_ok][["symbol", "name", "exchange"]].reset_index(drop=True)
+
