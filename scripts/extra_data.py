@@ -133,16 +133,14 @@ def fred():
 
 # ---------- 4a2. 净流动性（德鲁肯米勒：流动性决定大盘） ----------
 def liquidity():
-    """净流动性 = 美联储资产负债表（WALCL，百万→十亿）− 财政部账户 TGA（WTREGEN，十亿）− 逆回购（RRPONTSYD，十亿）。
+    """净流动性：WALCL、WTREGEN 原始单位百万美元；RRPONTSYD 原始单位十亿美元。
     周度；WALCL 周三数据周四发布，只用于展示和观察，回测要按发布日（Codex 任务 27）。"""
     from quant_lab.data import load_fred
+    from quant_lab.free_data import net_liquidity_panel
     start = (pd.Timestamp.today() - pd.Timedelta(days=900)).strftime("%Y-%m-%d")
-    d = pd.DataFrame({"美联储资产": load_fred("WALCL", start) / 1000, "TGA": load_fred("WTREGEN", start),
-                      "逆回购": load_fred("RRPONTSYD", start)}).ffill().dropna()
-    d = d[d.index.dayofweek == 2] if (d.index.dayofweek == 2).sum() > 20 else d.resample("W-WED").last().dropna()
-    d["净流动性"] = d["美联储资产"] - d["TGA"] - d["逆回购"]
-    d["4周变化"] = d["净流动性"].diff(4)
-    d["13周变化"] = d["净流动性"].diff(13)
+    d = net_liquidity_panel(load_fred("WALCL", start), load_fred("WTREGEN", start),
+                            load_fred("RRPONTSYD", start))
+    d = d.rename(columns={"美联储总资产": "美联储资产", "财政部账户": "TGA"})
     d.index.name = "日期"
     MACRO.mkdir(parents=True, exist_ok=True)
     d.round(1).to_csv(MACRO / "net_liquidity.csv")
@@ -236,3 +234,4 @@ def main(which: str, push: bool):
 if __name__ == "__main__":
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
     sys.exit(main(args[0] if args else "all", "--push" in sys.argv))
+
