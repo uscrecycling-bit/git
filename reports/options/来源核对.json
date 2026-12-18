@@ -1,5 +1,5 @@
 {
-  "latest_market_session": "2026-12-16",
+  "latest_market_session": "2026-12-17",
   "sources": [
     {
       "source": "alpaca",
@@ -10,17 +10,17 @@
     },
     {
       "source": "thetadata",
-      "rows": 68818,
-      "tickers": 383,
+      "rows": 73053,
+      "tickers": 407,
       "first_date": "2023-06-02",
       "last_date": "2026-12-16"
     },
     {
       "source": "occ",
-      "rows": 3579,
-      "tickers": 627,
+      "rows": 4177,
+      "tickers": 629,
       "first_date": "2026-12-04",
-      "last_date": "2026-12-15"
+      "last_date": "2026-12-16"
     },
     {
       "source": "cboe",
@@ -28,10 +28,10 @@
       "tickers": 1018,
       "first_date": "2026-11-20",
       "last_date": "2026-12-17",
-      "latest_market_session": "2026-12-16",
-      "stale_rows": 1338,
-      "stale_tickers": 985,
-      "stale_latest_date": "2026-12-15"
+      "latest_market_session": "2026-12-17",
+      "stale_rows": 1446,
+      "stale_tickers": 1018,
+      "stale_latest_date": "2026-12-16"
     }
   ],
   "overlap_comparisons": [
@@ -105,21 +105,21 @@
       "field": "pc_open_interest",
       "left_source": "occ",
       "right_source": "cboe",
-      "overlap_rows": 329,
+      "overlap_rows": 406,
       "first_overlap": "2026-12-04",
-      "last_overlap": "2026-12-15",
-      "pearson_correlation": 0.9926069766055166,
-      "median_left_minus_right": -0.006056777219611398,
-      "median_absolute_difference": 0.010415934956289674
+      "last_overlap": "2026-12-16",
+      "pearson_correlation": 0.9934295755437067,
+      "median_left_minus_right": -0.005639639013650222,
+      "median_absolute_difference": 0.010236361809925432
     }
   ],
   "method_note": "Only exact date/ticker overlaps are compared. Volume P/C (Alpaca/ThetaData/Cboe) and open-interest P/C (OCC/Cboe) are kept as separate measures; provider methods and coverage differ.",
   "snapshots": {
     "options_daily_source_dir": "72043898b7b14f4d34d113ec4de740a2f8a87933244ac9fc654b928ba65f33ba",
-    "options_feat_source_dir": "628371af33ccb94533b62054f421fb91fcb26de9b57c46d5211aa8bae52c2317",
-    "occ_oi.parquet": "20cffa1bd3cf430871cd9bb49734f27ef8be5907c7f1c53427d7fca7a8490e7c",
+    "options_feat_source_dir": "cddf45e36fccea51d781434c5cd1dddf2e0fa470a40cee9a2a313e5be9e6fd42",
+    "occ_oi.parquet": "c7302baafcd06697ea245e25d1a288ed085d2e25e16ee0ec42c02243e9ca9cc3",
     "cboe_options_chain_dir": "f4329ad522a7c40cf772cbb883b886ad2f592d91964f3e3b8b016cd0ec361944",
-    "prices_manifest.json": "b50166bdffde73781c00cf0ff9a5fff49a74562902f4d44ec1f560c536ac0972",
-    "options_unified.parquet": "f47d5f13ba4d1fe0c8bd3fb532dfbde5f46fc082c5a911a0daaec9bb3102cb8e"
+    "prices_manifest.json": "5206cd5d7fafe48893bc5b3f1d3d691fbf9614b8efcd13e91f8e730659dab0a4",
+    "options_unified.parquet": "71d01fb6e040aea4719feb6e27b9bc3eaf22452c81c2849a9a18711a0ad82a26"
   }
 }
