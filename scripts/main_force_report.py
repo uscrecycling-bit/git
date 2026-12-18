@@ -37,7 +37,8 @@ def day_stats(ticker: str, day: pd.Timestamp, step: float, *, bounds=None):
     t = sip.session_trades(ticker, bounds)
     if t.empty:
         return None
-    on, off = t[~t["off_exchange"]], t[t["off_exchange"]]
+    eligible = t[t["direction_eligible"]]
+    on, off = eligible[~eligible["off_exchange"]], t[t["off_exchange"]]
     big, huge = on[on["dollars"] >= BIG], on[on["dollars"] >= HUGE]
     blocks = off[off["size"] >= BLOCK]
     lvl = lambda s: (np.floor(s / step) * step).round(2)  # noqa: E731
@@ -55,10 +56,16 @@ def day_stats(ticker: str, day: pd.Timestamp, step: float, *, bounds=None):
     small = on[(on["dollars"] < BIG) & (on["size"] >= 100)]
     key = [small.index.floor("1min"), small["size"]]
     algo = small[small.groupby(key)["size"].transform("size") >= SPLIT_N] if len(small) else small
+    condition_dollars = ad.excluded_condition_turnover(t)
+    total_dollars = float(t["dollars"].sum())
     row = {
         "日期": day.date(), "收盘": float(t["price"].iloc[-1]),
         "VWAP": float((t["price"] * t["size"]).sum() / t["size"].sum()),
-        "成交额": float(t["dollars"].sum()),
+        "成交额": total_dollars,
+        "收盘竞价额": float(t.loc[t["closing_auction"], "dollars"].sum()),
+        **{f"条件剔除额_{code}": value for code, value in condition_dollars.items()},
+        **{f"条件剔除占比_{code}": value / total_dollars if total_dollars else np.nan
+           for code, value in condition_dollars.items()},
         "主动净流入": float((on["side"] * on["dollars"]).sum()),
         "大单净买": float((big["side"] * big["dollars"]).sum()),
         "特大单净买": float((huge["side"] * huge["dollars"]).sum()),
@@ -228,3 +235,4 @@ def chart_levels(ticker, act, step, spot, buy_cost, ndays, path):
 
 if __name__ == "__main__":
     main(sys.argv[1] if len(sys.argv) > 1 else "TSLA", int(sys.argv[2]) if len(sys.argv) > 2 else 15)
+
