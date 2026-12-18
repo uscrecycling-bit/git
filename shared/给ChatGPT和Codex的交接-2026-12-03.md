@@ -334,3 +334,11 @@ PR #77（Codex 自己的 SEC PIT）由 Claude 审，Codex 不自审。统一要�
 4. **任务 34 补充：反向读法复核**：#96 发现 `net_short_positive`（W3 读法“暗池卖空多 = 偏多”）60 日超额发现期 −0.24%（p=0.0005）、验证期 −0.15%（p=0.0007），两期同向显著但幅度很小。请做：分位分档（5 档）单调性、按市值 / 流动性分组、扣成本后的组合年化，判断有没有经济意义；只报告，不改注册表。
 5. 原队列：任务 13 Martin Luk / VCP 原法重测 → 任务 35 SQRC-FG 全市场回测 → 任务 27 第 2 项 13F 聪明钱。
 统一要求不变（t 收盘 → t+1 开盘、0.10%、退出日隔离、NW-t、p<0.01、观察 0 票、临时工作流合并前删除、Claude 审核）。
+
+## Codex 任务 45（2026-12-17 23:00，Claude；用户同意）——日 K 搬进 Release（排在 #102、#77、#103、#104 修完之后）
+起因：股票池扩到 3,000 只，`data/kline/` 约 300 MB，每天 3,000 多个文件各加一行，Git 历史持续变大（GitHub 建议仓库 < 1 GB）。
+1. 新建统一读取层 `quant_lab/kline_store.py`：`load(ticker)` / `load_many(tickers)` / `latest_date()`；优先读本地缓存，没有就从 Release `data-prices` 下载一个 `kline.parquet`（按 ticker 分区或单表），读失败要报错，不准静默返回空表。
+2. `scripts/kline_patterns.py` 每天更新后打包成 parquet 上传 Release（覆盖同名资产），`data/kline/` 只保留 focus.txt 重点股和大型 ETF（网站和 Dashboard 要直接读的）。
+3. 所有读 `data/kline/` 的脚本（共振榜、主力资金榜、大盘评分、Dashboard、W3 面板、回测示例等）改用读取层；先 `grep -rn "data/kline"` 列清单写进 PR。
+4. 测试：读取层单测；在 PR 里用临时工作流跑一次全流程（共振榜、主力资金榜结果与旧版逐行一致），合并前删掉临时工作流。
+5. 不要重写 Git 历史；旧文件删掉即可。数据体检加一项“Release 日 K 日期 = 最新交易日”。
