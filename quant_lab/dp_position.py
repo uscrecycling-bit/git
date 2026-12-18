@@ -35,6 +35,18 @@ def compute(fs: pd.DataFrame, close: pd.DataFrame | None = None, window: int = 2
     return x
 
 
+def position_rolling_mean(position: pd.Series, window: int = 20) -> tuple[pd.Series, pd.Series]:
+    """Compare each position value with that ticker's trailing rolling mean."""
+    x = pd.to_numeric(position, errors="coerce").sort_index()
+    average = x.rolling(window=window, min_periods=window).mean()
+    state = pd.Series("数据不足", index=x.index, dtype="object")
+    ready = average.notna()
+    state.loc[ready & x.gt(average)] = "Above 20d mean"
+    state.loc[ready & x.lt(average)] = "Below 20d mean"
+    state.loc[ready & x.eq(average)] = "At 20d mean"
+    return average, state
+
+
 def latest(dp: pd.DataFrame) -> pd.DataFrame:
     """每只股票最新一天一行，按暗池仓位$（没有就按股数）从高到低。"""
     last = dp.sort_values("date").groupby("ticker").tail(1)

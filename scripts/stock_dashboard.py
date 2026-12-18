@@ -146,13 +146,13 @@ def _price(ax, px: pd.Series, idx):
         sp.set_visible(False)
 
 
-def _frame(ax, title: str, day, value: str, vcolor: str, avg: float | None, idx=None, badge=None):
+def _frame(ax, title: str, day, value: str, vcolor: str, avg: float | None, idx=None, badge=None, avg_period: int = 365):
     ax.set_title(title, fontsize=14, color="#444", pad=24)
     ax.text(0, 1.02, f"{day:%y-%m-%d}", transform=ax.transAxes, fontsize=9, fontweight="bold")
     ax.text(.3, 1.02, value, transform=ax.transAxes, fontsize=10, fontweight="bold", color=vcolor)
     ax.text(.01, .93, "SQRC", transform=ax.transAxes, fontsize=11, fontweight="bold", va="top")
     if avg is not None:
-        ax.text(.01, .84, f"AVG={_fmt(avg)} AveragePeriod=365", transform=ax.transAxes, fontsize=8, va="top")
+        ax.text(.01, .84, f"AVG={_fmt(avg)} AveragePeriod={avg_period}", transform=ax.transAxes, fontsize=8, va="top")
     ax.grid(axis="y", color="#e6e6e6", lw=.8)
     ax.set_xticks([])
     if idx is not None:
@@ -278,16 +278,25 @@ def draw(t: str) -> list[Path]:
         dp = dpp.compute(raw.assign(ticker=t)).set_index("date")
         pos = dp["暗池仓位"].dropna().tail(N)
         if len(pos):
+            from quant_lab.dp_position import position_rolling_mean  # noqa: PLC0415
+            pos_avg, pos_state = position_rolling_mean(pos, window=20)
             xx = np.arange(len(pos))
-            ax2.fill_between(xx, 0, pos.values, where=pos.values >= 0, color=GREEN, alpha=.35, lw=0)
-            ax2.fill_between(xx, 0, pos.values, where=pos.values < 0, color=RED, alpha=.35, lw=0)
-            ax2.plot(xx, pos.values, color="#333", lw=1.2)
-            ax2.axhline(0, color=GREY, lw=.6)
+            avg_values = pos_avg.to_numpy(dtype=float)
+            above = pos.gt(pos_avg).fillna(False).to_numpy()
+            ax2.fill_between(xx, pos.values, avg_values, where=above, color=GREEN, alpha=.3, lw=0)
+            ax2.fill_between(xx, pos.values, avg_values, where=~above & pos_avg.notna().to_numpy(), color=RED, alpha=.3, lw=0)
+            ax2.plot(xx, pos.values, color="#333", lw=1.2, label="DP Position")
+            ax2.plot(xx, avg_values, color="#e87520", lw=1.0, ls="--", label="20d mean")
             ax2.set_xlim(-.6, len(pos) - .4)
+            ax2.legend(fontsize=8, loc="upper left")
             ns = dp["净卖空"].iloc[-1]
-            _frame(ax2, f"{t} Dark Pool Position (20d net short)", pos.index[-1], f"{_fmt(pos.iloc[-1])}   today {'+' if ns >= 0 else ''}{_fmt(ns)}",
-                   GREEN if pos.iloc[-1] >= 0 else RED, None, idx=pos.index,
-                   badge=("Bullish", GREEN) if pos.iloc[-1] >= 0 else ("Bearish", RED))
+            state = pos_state.iloc[-1]
+            mean_latest = pos_avg.iloc[-1]
+            state_color = GREEN if state == "Above 20d mean" else RED if state == "Below 20d mean" else GREY
+            value = f"{_fmt(pos.iloc[-1])} vs 20d avg {_fmt(mean_latest)}; today net short {_fmt(ns)}"
+            _frame(ax2, f"{t} Dark Pool Position (20d net short)", pos.index[-1], value,
+                   state_color, mean_latest if pd.notna(mean_latest) else None, idx=pos.index,
+                   badge=(state, state_color), avg_period=20)
             _price(ax2, d["Close"], pos.index)
     out.append(_save(fig, t, ITEMS[1]))
     # 3 Short Term Trend
