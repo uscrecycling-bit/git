@@ -39,8 +39,18 @@ def kline(t: str) -> pd.DataFrame | None:
     return pd.read_csv(f, index_col=0, parse_dates=True).sort_index() if f.exists() else None
 
 
+def _expected_sessions(end: pd.Timestamp, bootstrap_days: int) -> pd.DatetimeIndex:
+    """Use the existing Alpaca SPY calendar to define actual market sessions."""
+    spy = ROOT / "data" / "kline" / "SPY.csv"
+    if spy.is_file():
+        prices = pd.read_csv(spy, index_col=0, parse_dates=True)
+        dates = pd.DatetimeIndex(prices.index).tz_localize(None).normalize()
+        return dates[dates <= end].drop_duplicates().sort_values()[-bootstrap_days:]
+    return pd.DatetimeIndex(pd.bdate_range(end=end, periods=bootstrap_days))
+
+
 def update_finra(tickers: list[str], bootstrap_days: int = 260) -> None:
-    """按缺的交易日去 FINRA 下载 CNMS 日文件，只保留这几只的卖空量。没网络就跳过。"""
+    """Fill each focus ticker's own missing recent sessions from FINRA CNMS."""
     from quant_lab import popular as pp
 
     FINRA.mkdir(parents=True, exist_ok=True)
@@ -48,15 +58,23 @@ def update_finra(tickers: list[str], bootstrap_days: int = 260) -> None:
     for t in tickers:
         f = FINRA / f"{t}.csv"
         have[t] = pd.read_csv(f, parse_dates=["date"]) if f.exists() else pd.DataFrame(columns=["date", "short", "total"])
-    last = min((h["date"].max() for h in have.values() if len(h)), default=None)
     end = pd.Timestamp.today().normalize()
-    start = (last + pd.Timedelta(days=1)) if last is not None and pd.notna(last) else end - pd.tseries.offsets.BDay(bootstrap_days)
-    days = [d for d in pd.bdate_range(start, end)]
+    sessions = _expected_sessions(end, bootstrap_days)
+    starts = {}
+    for t in tickers:
+        known = pd.DatetimeIndex(pd.to_datetime(have[t]["date"]).dt.normalize()) if len(have[t]) else pd.DatetimeIndex([])
+        missing = sessions.difference(known)
+        starts[t] = missing.min() if len(missing) else (known.max() + pd.Timedelta(days=1) if len(known) else end)
+    days = [d for d in sessions if any(d >= starts[t] and d not in set(pd.to_datetime(have[t]["date"]).dt.normalize())
+                                       for t in tickers)]
     if not days:
         return
     new = {t: [] for t in tickers}
     fails = 0
     for d in days:
+        active = [t for t in tickers if d >= starts[t] and d not in set(pd.to_datetime(have[t]["date"]).dt.normalize())]
+        if not active:
+            continue
         df = pp.finra_day(d)
         if df is None:
             fails += 1
@@ -64,7 +82,7 @@ def update_finra(tickers: list[str], bootstrap_days: int = 260) -> None:
                 print("[W3面板] FINRA 取不到，跳过暗池更新")
                 return
             continue
-        sub = df[df["Symbol"].isin(tickers)]
+        sub = df[df["Symbol"].isin(active)]
         for _, r in sub.iterrows():
             new[r["Symbol"]].append({"date": d, "short": r["ShortVolume"], "total": r["TotalVolume"]})
     for t in tickers:
@@ -204,3 +222,4 @@ def main(argv: list[str]) -> int:
 
 if __name__ == "__main__":
     sys.exit(main(sys.argv[1:]))
+
