@@ -83,7 +83,7 @@ const RAW = "https://raw.githubusercontent.com/uscrecycling-bit/git/main/";
 const BLOB = "https://github.com/uscrecycling-bit/git/blob/main/";
 const FOCUS = ["TSLA","SPCX","GOOGL","QQQ","SPY","AMD","META","SOXX","NVDA","VST","MU","GEV","TSM"];
 const FG = ["TSLA","SPCX","GOOGL","QQQ","SPY","AMD","META","SOXX","NVDA","VST","MU","GEV","TSM"];
-const ITEMS = ["1_FearGreed","2_DarkpoolShort","3_ShortTermTrend","4_CallVolume","5_PutCallRatio","6_OptionIV"];
+const ITEMS = ["1_FearGreed","2_DarkpoolShort","3_ShortTermTrend","4_CallVolume","5_PutCallRatio","6_OptionIV","8_DarkpoolMetrics"];
 const dash = t => ITEMS.map(n => img(`reports/dashboard/${t}/${n}.png`)).join("");
 const bust = "?d=" + new Date().toISOString().slice(0,10);
 const img = p => `<img loading="lazy" alt="" src="${RAW}${encodeURI(p)}${bust}">`;
@@ -118,6 +118,7 @@ async function popular() {
   } catch (e) { document.getElementById("pop").textContent = "载入失败"; }
 }
 const items = [
+  {t:"暗池 / 场外指标", s:"ATS 暗池成交量、场外成交占比、场外卖空占比；各与自身 20 期均值比较", html:()=>tabs("reports/dashboard/", "/8_DarkpoolMetrics.png")},
   {t:"Stock Dashboard", s:"恐惧贪婪、暗池卖空、短期趋势、看涨成交、Put/Call、IV", tabs:true},
   {t:"Most Popular Stocks Today", s:"社交热度前列 + 暗池 + 恐惧贪婪 + IV（左右滑动）", html:()=>{popular(); return `<div id="pop" class="wide">载入中…</div>`;}},
   {t:"Top ETFs Today", s:"当日涨跌 + 暗池资金流", html:()=>link("shared/热门榜.md","打开热门榜（ETF 部分）")},

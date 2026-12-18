@@ -40,6 +40,7 @@ jobs:
           python scripts/sbi_charts.py || { echo "幸运模型详细图出错"; echo "幸运模型详细图" >> "$RUNNER_TEMP/failed.txt"; }
           python scripts/sbi_dashboard.py || { echo "幸运模型仪表盘出错"; echo "幸运模型仪表盘" >> "$RUNNER_TEMP/failed.txt"; }
           python scripts/stock_dashboard.py || { echo "Stock Dashboard 出错"; echo "Stock Dashboard " >> "$RUNNER_TEMP/failed.txt"; }
+          python scripts/darkpool_metrics_chart.py || { echo "暗池场外指标图出错"; echo "暗池场外指标图" >> "$RUNNER_TEMP/failed.txt"; }
       - name: 暗池大单价位 + DIX 核对（免费数据）
         run: |
           python scripts/darkpool_levels.py || { echo "暗池价位出错"; echo "暗池价位" >> "$RUNNER_TEMP/failed.txt"; }
