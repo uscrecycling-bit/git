@@ -1,0 +1,114 @@
+{
+  "research_only": true,
+  "evidence": "local live retrieval; not a GitHub Actions run",
+  "sources": {
+    "treasury": {
+      "status": "success",
+      "rows": 9248,
+      "first": "1990-01-02",
+      "last": "2026-12-18",
+      "observed_at": "2026-12-19T19:06:22.436213+00:00"
+    },
+    "bls": {
+      "status": "success",
+      "rows": 355,
+      "first": "2017-01-01",
+      "last": "2026-11-01",
+      "observed_at": "2026-12-19T19:04:53.861462+00:00"
+    },
+    "nasdaqlisted.txt": {
+      "status": "success",
+      "rows": 5583,
+      "first": "2026-12-18T18:01:00",
+      "last": "2026-12-18T18:01:00",
+      "observed_at": "2026-12-19T19:04:53.861462+00:00"
+    },
+    "otherlisted.txt": {
+      "status": "success",
+      "rows": 7691,
+      "first": "2026-12-18T18:01:00",
+      "last": "2026-12-18T18:01:00",
+      "observed_at": "2026-12-19T19:04:53.861462+00:00"
+    },
+    "eia": {
+      "status": "success",
+      "rows": 2307,
+      "first": "1982-08-20",
+      "last": "2026-12-11",
+      "observed_at": "2026-12-19T19:05:57.466252+00:00"
+    },
+    "alfred_UNRATE_2020-03-01": {
+      "status": "success",
+      "rows": 865,
+      "first": "1948-01-01",
+      "last": "2020-01-01",
+      "actual_vintage_date": "2020-03-01",
+      "requested_vintage_date": "2020-03-01",
+      "observed_at": "2026-12-19T19:07:40.750245+00:00"
+    },
+    "alfred_CPIAUCSL_2020-03-01": {
+      "status": "success",
+      "rows": 877,
+      "first": "1947-01-01",
+      "last": "2020-01-01",
+      "actual_vintage_date": "2020-03-01",
+      "requested_vintage_date": "2020-03-01",
+      "observed_at": "2026-12-19T19:07:40.750245+00:00"
+    },
+    "alfred_PAYEMS_2020-03-01": {
+      "status": "success",
+      "rows": 973,
+      "first": "1939-01-01",
+      "last": "2020-01-01",
+      "actual_vintage_date": "2020-03-01",
+      "requested_vintage_date": "2020-03-01",
+      "observed_at": "2026-12-19T19:07:40.750245+00:00"
+    },
+    "alfred_GDPC1_2020-03-01": {
+      "status": "success",
+      "rows": 292,
+      "first": "1947-01-01",
+      "last": "2019-10-01",
+      "actual_vintage_date": "2020-03-01",
+      "requested_vintage_date": "2020-03-01",
+      "observed_at": "2026-12-19T19:07:40.750245+00:00"
+    },
+    "alfred_UNRATE_2026-12-18": {
+      "status": "success",
+      "rows": 946,
+      "first": "1948-01-01",
+      "last": "2026-11-01",
+      "actual_vintage_date": "2026-12-17",
+      "requested_vintage_date": "2026-12-18",
+      "observed_at": "2026-12-19T19:07:40.750245+00:00"
+    },
+    "alfred_CPIAUCSL_2026-12-18": {
+      "status": "success",
+      "rows": 958,
+      "first": "1947-01-01",
+      "last": "2026-11-01",
+      "actual_vintage_date": "2026-12-17",
+      "requested_vintage_date": "2026-12-18",
+      "observed_at": "2026-12-19T19:07:40.750245+00:00"
+    },
+    "alfred_PAYEMS_2026-12-18": {
+      "status": "success",
+      "rows": 1055,
+      "first": "1939-01-01",
+      "last": "2026-11-01",
+      "actual_vintage_date": "2026-12-17",
+      "requested_vintage_date": "2026-12-18",
+      "observed_at": "2026-12-19T19:07:40.750245+00:00"
+    },
+    "alfred_GDPC1_2026-12-18": {
+      "status": "success",
+      "rows": 319,
+      "first": "1947-01-01",
+      "last": "2026-07-01",
+      "actual_vintage_date": "2026-12-17",
+      "requested_vintage_date": "2026-12-18",
+      "observed_at": "2026-12-19T19:07:40.750245+00:00"
+    }
+  },
+  "all_tested_sources_success": true
+}
