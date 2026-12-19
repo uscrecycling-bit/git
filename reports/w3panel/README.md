@@ -14,3 +14,5 @@
 - [MU](MU.png)
 - [GEV](GEV.png)
 - [TSM](TSM.png)
+- [AAPL](AAPL.png)
+- [MSFT](MSFT.png)
