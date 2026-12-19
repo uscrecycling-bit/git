@@ -67,10 +67,14 @@ def test_nyfed_overnight_sum_in_billions():
         {"operationDate": "2026-12-18", "term": "Overnight", "totalAmtAccepted": 500000000},
         {"operationDate": "2026-12-18", "term": "7-Day", "totalAmtAccepted": 9000000000},
         {"operationDate": "2026-12-17", "term": "Overnight", "totalAmtAccepted": 0},
+        # search 接口真实格式：没有 term 字段
+        {"operationDate": "2026-12-16", "operationType": "Reverse Repo", "totalAmtAccepted": 9871000000},
+        {"operationDate": "2026-12-16", "operationType": "Repo", "totalAmtAccepted": 1000000000},
     ]}}
     s = nyfed.parse_operations(js)
     assert s.loc["2026-12-18"] == pytest.approx(2.0)
     assert s.loc["2026-12-17"] == 0.0
+    assert s.loc["2026-12-16"] == pytest.approx(9.871)
 
 
 def test_load_fred_rrp_uses_nyfed(monkeypatch):

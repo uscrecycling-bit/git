@@ -18,7 +18,10 @@ def parse_operations(js: dict) -> pd.Series:
     ops = (js.get("repo") or {}).get("operations") or []
     vals: dict[pd.Timestamp, float] = {}
     for op in ops:
-        if str(op.get("term", "")).strip().lower() != "overnight":
+        # search 接口不返回 term 字段：只要是逆回购且没有标成非隔夜就算
+        if str(op.get("operationType", "Reverse Repo")).strip().lower() != "reverse repo":
+            continue
+        if op.get("term") and str(op["term"]).strip().lower() != "overnight":
             continue
         amt = pd.to_numeric(op.get("totalAmtAccepted"), errors="coerce")
         if pd.isna(amt):
