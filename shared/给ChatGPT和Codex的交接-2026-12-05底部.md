@@ -77,3 +77,8 @@ scripts/                 ⑤ 输出层：resonance_board.py（只负责组装和
 1. **Issue #88**（PR，分支 `codex/see-pit-forecast-fields-<日期>`）：每日 SEE 预测存档加点时字段（industry_pit、market_cap_bucket_pit、beta_bucket_pit、volatility_bucket_pit、liquidity_bucket_pit），只写预测当日可得值，旧记录留空**不回填**；附覆盖率审计和“不回填”测试。检验标准：测试证明修改历史分类不会改变已存记录；`python -m pytest -q` 通过。
 2. **AOE 告警去重**（#86/#90 重复引出）：`forecast_skill_nonpositive` 按 kind 去重（已有开放 Issue 就评论更新、不新开）；开 Issue 的门槛改为最近 252 条损失差 NW t（滞后 20）显著 >0（p<0.01）。误差分层筛选（#87 类）也加同样的显著性门槛。依据：`backtests/SEE预测校准审计-2026-12-12.md`。
 3. **Issue #64 第 2 项**：现任冠军（价值因子 100%）的点时历史评分 / 收益 / 换手 / 行情状态记录，供每月挑战者同日同基准比较；缺数据就写 blocked，不造数。
+
+## SEE 周报任务（2026-12-19，Claude 周六例行）
+- **12-12 三项仍未开始，优先第 2 项告警去重**：本周同一 `forecast_skill_nonpositive` 告警又重复开了 #91、#108、#110（已作为 #86 重复关闭）。检验标准不变：同 kind 已有开放 Issue 只评论不新开；开 Issue 门槛 = 最近 252 条损失差 NW t（滞后 20）显著 >0、p<0.01；测试覆盖“已有开放 Issue 不新开”和“不显著不开”。
+- **论文入库编号**：`knowledge_learning` / `paper_scout` 写 `data/knowledge/papers.csv` 时 arxiv_id 要按字符串读写（现有 `2612.2352` 应为 `2612.23520`），修复并补测试，旧行改正。
+- **FRED 403（12-19 起）**：`quant_lab/data.load_fred` 已由 Claude 加 User-Agent 和可选 `FRED_API_KEY` 官方 API 回退；若下一次运行仍 403，把所有 FRED 调用改走官方 API（需用户在 Secrets 加 `FRED_API_KEY`，免费申请），并在数据看门狗里单列 FRED 状态。
