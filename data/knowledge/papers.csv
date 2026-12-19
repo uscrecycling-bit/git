@@ -80,3 +80,33 @@ arxiv_id,日期,标题,作者,分类,链接,主题,相关分
 2612.08823,2026-12-05,Context Trading in the G20 Context,"N. S. Gonchar, O. P. Dovzhyk, A. S. Zhokhin, W. H. Kozyrsky",q-fin.TR,http://arxiv.org/abs/2612.08823v1,,0
 2612.08778,2026-12-05,Risk Budget Allocation: Does the Risk Metric Matter?,"Caterina Pastorino, Pierpaolo Uberti",q-fin.RM q-fin.GN,http://arxiv.org/abs/2612.08778v1,,0
 2612.08253,2026-12-04,Implementing Portfolio Weights Across Time Scales: A Spectral Multiresolution Framework for Strategic and Tactical Sleeves,Iro Tasitsiomi,q-fin.TR math.OC q-fin.PM,http://arxiv.org/abs/2612.08253v1,,0
+2612.29093,2026-12-17,AFPA: Alternating FBSDE--PINN Algorithm for Structural Carbon Allowance Pricing,"Erwan Chartier, Matthias Ehrhardt",q-fin.CP q-fin.MF,http://arxiv.org/abs/2612.29093v1,,0
+2612.28838,2026-12-17,Undated but Datable: Masked Bond-Market News and the Limits of LLM Backtests,"Yuki Oda, Kiyoshi Izumi",q-fin.CP cs.CL,http://arxiv.org/abs/2612.28838v1,,0
+2612.28446,2026-12-17,Conic Reformulations and Lagrangian Decomposition for the Multiproduct Newsvendor Problem with a Fixed-Cost Budget Constraint,"Tatyana Chernonog, Noam Goldberg",math.OC q-fin.PM,http://arxiv.org/abs/2612.28446v1,,0
+2612.28139,2026-12-17,Calibrating Local Rough Volatility Models: A Lifted Optimal-Transport Formulation Solved by Neural Operators,"Liexin Cheng, Xue Cheng, Shuaiqiang Liu",q-fin.CP q-fin.PR,http://arxiv.org/abs/2612.28139v1,,0
+2612.26674,2026-12-16,On the Geometry of Signal-Driven Allocations: Between Mean-Variance and Isotropy,"Louis Jeannerod, Maxime Lapides, Florent Segonne",q-fin.PM,http://arxiv.org/abs/2612.26674v1,,0
+2612.26164,2026-12-16,TickSSM 3: Nested Multi-Horizon Order-Flow Forecasting with Fused Continuous-Time Scans,Anubhav Pandey,q-fin.ST cs.LG q-fin.RM,http://arxiv.org/abs/2612.26164v1,低波动/波动预测、资金流/微观结构,5
+2612.26143,2026-12-16,Sequential Admission and Predictive Participation of Symbolic Rules in Self-Evolving Agents under Delayed Feedback,"Weiran Zhao, Ting Gao",stat.AP q-fin.CP q-fin.ST stat.ML,http://arxiv.org/abs/2612.26143v1,,0
+2612.25661,2026-12-16,Oligopolistic Kyle Models: Discrete-Time Limits and Continuous-Time Admissibility,"Seongjin Kim, Jin Hyuk Choi, Byung Hwa Lim",q-fin.TR q-fin.MF,http://arxiv.org/abs/2612.25661v1,,0
+2612.25615,2026-12-15,Flexible $L$-Estimation of the Enriched Truncated Exponentiated Generalized Family of Distributions,"Amina Issoufou Anaroua, Chudamani Poudyal",math.ST q-fin.RM stat.AP stat.ME,http://arxiv.org/abs/2612.25615v1,,0
+2612.25552,2026-12-15,Field theory and intrinsic metric of the implied volatility surface,"Victor Le Coz, Pavel Ioselevich, Jean-Philippe Bouchaud",q-fin.ST q-fin.MF,http://arxiv.org/abs/2612.25552v1,期权信号,1
+2612.25119,2026-12-15,Pareto Optimality for Distortion Risk Measures Beyond Risk Aversion,"Mario Ghossoub, Qinghua Ren, Ruodu Wang",q-fin.RM econ.TH,http://arxiv.org/abs/2612.25119v1,,0
+2612.24839,2026-12-15,Real options with endogenous technical expiry: a hybrid numerical approach to LPG conversion,Andrea Molent,q-fin.CP,http://arxiv.org/abs/2612.24839v1,,0
+2612.23867,2026-12-15,Optimal insurance design with expectiles and heterogeneous beliefs,"Xia Han, Liyuan Lin, Jiacong Wang",q-fin.RM,http://arxiv.org/abs/2612.23867v1,风控/仓位,2
+2612.23520,2026-12-15,Bayesian Computation and Monte Carlo Evaluation of Hysteretic Threshold Conditional Autoregressive Range Models,"Edward M. H. Lin, Cathy W. S. Chen",stat.ME q-fin.RM,http://arxiv.org/abs/2612.23520v1,市场广度/择时,4
+2612.23417,2026-12-14,LEXICON: Making Factors Talk with Language-Grounded Anchors in Stock Return Prediction,"Namhyoung Kim, Jiwon Park, Yosep Na, Jae Wook Song",cs.LG q-fin.CP q-fin.PM q-fin.ST,http://arxiv.org/abs/2612.23417v1,,0
+2612.23261,2026-12-14,Can a Fund Deliver a Forecast?,"Yiming Ma, Xinyu Chen",q-fin.PM q-fin.MF,http://arxiv.org/abs/2612.23261v1,,0
+2612.23208,2026-12-14,Global Fidelity Hides Queue Churn: Evaluating Compressed Tree Ensembles for Retrospective Fraud Review,"Zhaoyi Li, Chuhong Xu, Hang Xiao, Kainan Zhou",cs.AI cs.CY cs.LG q-fin.CP q-fin.RM,http://arxiv.org/abs/2612.23208v1,,0
+2612.22065,2026-12-14,Markovian Anticipated Backward Stochastic Differential Equations and Their Time Discretization,"Cyril B{é}n{é}zet, St{é}phane Cr{é}pey, Aur{é}lien Grenard",math.PR q-fin.CP,http://arxiv.org/abs/2612.22065v1,价值因子,3
+2612.21695,2026-12-14,Probabilistic mid-price forecasting with relative order book representations,"Peiguang Zhang, Heping Fang, Peng Yang",q-fin.TR,http://arxiv.org/abs/2612.21695v1,,1
+2612.21541,2026-12-14,Corporate Bond Valuation with Machine Learning: Model Choice and Investment Performance,Kaname Imagawa,q-fin.ST,http://arxiv.org/abs/2612.21541v1,价值因子、机器学习选股,5
+2612.21517,2026-12-14,Optimal Insurance with Background Risk under Monotone Mean-Variance Preferences,"Xia Han, Jianxuan Li",q-fin.RM,http://arxiv.org/abs/2612.21517v1,价值因子、风控/仓位,5
+2612.21344,2026-12-14,Implied Volatility Surface Forecasting Under Earnings-Driven Distribution Shift: Transfer from Ordinary Trading Days,"Hyunoh Yeo, Jaehoon Lee, Seunghan Lee, Jun Seo",cs.AI q-fin.CP q-fin.PR,http://arxiv.org/abs/2612.21344v1,期权信号,1
+2612.20338,2026-12-13,From Predictive Evidence to Ethical Judgment: A Retrospective Audit of Automobile Insurance Models,Michelle L. Wu,cs.CY cs.LG math.OC q-fin.RM,http://arxiv.org/abs/2612.20338v1,,0
+2612.20293,2026-12-12,Factor-splitting tensor trains for high-accuracy pricing of worst-of autocallables,"Xiaotian Xu, Zihao Tang, Yewei Yuan, Junpeng Hu",q-fin.CP q-fin.PR,http://arxiv.org/abs/2612.20293v1,,0
+2612.20291,2026-12-12,The CDS-Bond Basis in Mature Markets and Implications for Russia,Egor S. Galkin,q-fin.ST,http://arxiv.org/abs/2612.20291v1,,1
+2612.20289,2026-12-12,Hyperbolic Geometry of Correlation,Egor S. Galkin,q-fin.ST q-fin.MF,http://arxiv.org/abs/2612.20289v2,,0
+2612.19974,2026-12-12,Multi-Period Portfolio Optimization via Spatio-Temporal Graph Attention Networks for Tactical Wealth Accumulation, Supriadi,q-fin.PM,http://arxiv.org/abs/2612.19974v1,,0
+2612.19711,2026-12-12,Passive-Action Residual Flow Matching for Agent-Responsive Limit Order Book Simulation,"Ximan Sun, Yanhui Ren, Zhipeng Cao",cs.LG q-fin.TR,http://arxiv.org/abs/2612.19711v1,,0
+2612.19691,2026-12-12,Spectral pricing of Asian options under tiled local volatility,"Andrey Itkin, Dmitry Muravey",q-fin.CP,http://arxiv.org/abs/2612.19691v1,,0
+2612.19340,2026-12-11,The Missing Response Rule: How AI Informed Traders Misjudge Their Own Price Impact,Victoria Ruojie Li,econ.GN q-fin.TR,http://arxiv.org/abs/2612.19340v1,资金流/微观结构,2
