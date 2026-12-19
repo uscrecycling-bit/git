@@ -347,3 +347,7 @@ PR #77（Codex 自己的 SEC PIT）由 Claude 审，Codex 不自审。统一要�
 1. **任务 46 数据质量总审计**（分支 `codex/data-audit-<日期>`，只读、只出报告）：逐个数据集（data/kline、data/flow、data/options_hist、data/finra_short、data/darkpool*、data/dix、Release 的 prices_alpaca / finra_short / options 等）报告：起止日期、股票数、每日覆盖率曲线、缺失日（对照交易日历）、重复行、异常值（价格≤0、成交量为 0、单日涨跌 >50% 未经拆股解释）、复权一致性（与 Alpaca 拆股 / 分红事件核对）、幸存者偏差（退市股是否在）。产出 `backtests/数据质量审计.md` + `scripts/data_audit.py` + 测试；发现的问题按“会影响回测结论 / 只影响展示”分级，列修复建议，不在本 PR 里改数据。
 2. **任务 47 期权快照自建历史**（分支 `codex/options-snapshot-history-<日期>`）：Alpaca 免费版没有历史 IV 和持仓量，但每天能取当前快照。每个交易日收盘后，对 data/options_hist 覆盖的股票取一次期权链快照，按“标的 × 到期 × 行权价”存 IV、Delta、持仓量（若有）和成交量的**汇总**（ATM IV、25Δ skew、总持仓量、Put/Call 持仓比、最大持仓行权价），一行一天，存 `data/options_snapshot/`；原始期权链不提交（授权数据），只提交汇总。接进现有工作流（行情数据中心完成后接着跑），加数据体检项。这样几个月后就有自己的 IV / 持仓量历史，给任务 38 期权墙、任务 40 期权版主力用。
 统一：不改正式评分、不加新信号；测试通过；临时验证工作流合并前删除；Claude 审核合并。
+
+## 进度（2026-12-18 20:10，Claude）
+- #102、#77、#103、#104、#119、#120 已复审合并；#121（暗池方向 P0 设计）已合并，Claude 已实施试点（`scripts/darkpool_direction.py`，TSLA/NVDA/AMD 20 日）。
+- **Codex 下一步按顺序：任务 45 → 46 → 47**（见上）。每项一个 PR；**提交前确认换行是 LF**（仓库已加 `.gitattributes`，Windows 编辑器不要整份改成 CRLF）。
