@@ -1,0 +1,48 @@
+name: 免费公共数据扩展
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "27 23 * * 1-5"
+permissions:
+  contents: write
+concurrency:
+  group: free-source-extensions
+  cancel-in-progress: false
+jobs:
+  collect:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install xlrd==2.0.2
+      - run: python -m unittest discover -s tests -p test_free_source_extensions.py
+      - name: 下载免费数据（失败保留旧文件）
+        id: collect
+        continue-on-error: true
+        run: |
+          python scripts/free_source_extensions.py --private-dir "$RUNNER_TEMP/sqrc-free-private"
+      - name: 仅归档政府公开数值与验收状态
+        if: always()
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898341+github-actions[bot]@users.noreply.github.com"
+          for path in data/macro/free_sources/{treasury_curve.csv,bls_current.csv,eia_crude_stocks_current.csv,status.json}; do
+            [ ! -f "$path" ] || git add "$path"
+          done
+          if git diff --cached --quiet; then exit 0; fi
+          git commit -m "免费公共数据扩展 $(date -u +%Y-%m-%d)"
+          for i in 1 2 3; do
+            if git pull --rebase --autostash && git push; then exit 0; fi
+            git rebase --abort 2>/dev/null || true
+            sleep 5
+          done
+          exit 1
+      - name: 采集失败明确报错
+        if: always() && steps.collect.outcome != 'success'
+        run: |
+          echo "::error::部分免费数据采集失败，请查看 data/macro/free_sources/status.json，不覆盖失败来源的旧数据。"
+          exit 1
