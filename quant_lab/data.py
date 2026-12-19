@@ -30,14 +30,14 @@ def load_fred(series_id: str, start: str | None = None) -> pd.Series:
 
     FRED 取不到时：国债收益率（DGS*、T10Y2Y）和 TGA（WTREGEN）改从财政部取（quant_lab.treasury），
     隔夜逆回购（RRPONTSYD）改从纽约联储取（quant_lab.nyfed），
-    美联储总资产（WALCL）改从 H.4.1 整包取（quant_lab.fed_h41），口径和单位相同；其他序列照旧报错，不补造。
+    美联储总资产（WALCL）、广义美元指数（DTWEXBGS）改从美联储 H.4.1 / H.10 整包取（quant_lab.fed_h41），口径和单位相同；其他序列照旧报错，不补造。
     """
     try:
         return _load_fred_only(series_id, start)
     except Exception as exc:
         from quant_lab import fed_h41, nyfed, treasury
 
-        for name, mod in (("财政部", treasury), ("纽约联储", nyfed), ("美联储 H.4.1", fed_h41)):
+        for name, mod in (("财政部", treasury), ("纽约联储", nyfed), ("美联储", fed_h41)):
             if series_id in mod.SERIES:
                 print(f"[宏观] FRED {series_id} 失败（{type(exc).__name__}），改用{name}数据")
                 return mod.load(series_id, start)
