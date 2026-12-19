@@ -125,10 +125,39 @@ EARN = ROOT / "data/earnings_calendar.csv"
 EARNINGS = pd.read_csv(EARN).set_index("代码")["日期"].to_dict() if EARN.is_file() else {}
 
 
-def stage(d: pd.DataFrame) -> str:
+def stage(d: pd.DataFrame, *, history: bool = False):
     """温斯坦四阶段（30 周均线）：1 筑底、2 上升（只在这里买）、3 做顶、4 下跌（不碰）。
     规则（自己的话）：周收盘 vs 30 周线，30 周线近 5 周的斜率；均线走平（|斜率|<1.5%）时，
     看之前 26 周是涨还是跌来区分筑底和做顶。"""
+    if history:
+        # Historical mode applies this same production rule at each daily
+        # close, treating the current week as an in-progress week. It exists
+        # for causal research replay; the live scalar path below is unchanged.
+        close = d["Close"].astype(float)
+        weekly = close.groupby(close.index.to_period("W-FRI")).last()
+        period = close.index.to_period("W-FRI")
+        week_no = weekly.index.get_indexer(period)
+        w = weekly.to_numpy(dtype=float)
+        prefix = np.r_[0.0, np.cumsum(w)]
+        current = close.to_numpy(dtype=float)
+        avg = np.full(len(close), np.nan)
+        previous_avg = np.full(len(close), np.nan)
+        previous_price = np.full(len(close), np.nan)
+        for i, wi in enumerate(week_no):
+            if wi >= 35:
+                avg[i] = (prefix[wi] - prefix[wi - 29] + current[i]) / 30
+                previous_avg[i] = np.mean(w[wi - 34:wi - 4])
+                previous_price[i] = w[wi - 26]
+        slope = avg / previous_avg - 1
+        trend = current / previous_price - 1
+        above = current > avg
+        flat = np.abs(slope) < .015
+        code = np.select([flat & (trend > .10), flat & (trend < -.10), flat,
+                          (slope > 0) & above, (slope < 0) & ~above],
+                         [3, 1, np.where(above, 3, 1), 2, 4],
+                         default=np.where(slope > 0, 3, 1))
+        labels = np.array(["", "①筑底", "②上升", "③做顶", "④下跌"])
+        return pd.Series(np.where(np.isfinite(slope), labels[code], ""), index=close.index)
     w = d["Close"].resample("W-FRI").last().dropna()
     if len(w) < 36:
         return ""
@@ -1102,14 +1131,6 @@ def main():
            "", "下面是明细和附录（大师各项、底部 / 顶部、强势股、书本信号），用来查原因，不用每天看。", ""]
     box.insert(2, um.headline(ugate, r[["代码", "统一结论", "统一仓位"]]))
     box.insert(3, "")
-    try:  # 现金流警示：只加一行显示，不改 统一结论 / 仓位 / 信号
-        from quant_lab import cashflow_flags as cf
-        fp = ROOT / "data/cashflow_flags.csv"
-        note = cf.board_note(pd.read_csv(fp) if fp.is_file() else None, r.loc[r["统一结论"].str.startswith("✅"), "代码"])
-        if note:
-            box[4:4] = [note, ""]
-    except Exception as e:  # noqa: BLE001  提示出错不影响共振榜
-        print(f"[现金流警示] 跳过：{e}")
     L[box_at:box_at] = box
     L += ["", "不构成投资建议。"]
     out = "\n".join(L)
@@ -1281,3 +1302,4 @@ if __name__ == "__main__":
     (ROOT / "shared" / "今日清单.md").write_text("\n".join(today_list(*res)) + "\n", encoding="utf-8")
     if "--push" in sys.argv:
         push(*res)
+
