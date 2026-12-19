@@ -1,0 +1,26 @@
+# 临时验证工作流（合并前删除）
+name: 临时探测 美联储 DDP
+on:
+  push:
+    branches: [claude/fed-walcl-20261219]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          python3 -u - <<'PY'
+          import requests
+          H={"User-Agent":"Mozilla/5.0 (research; quant_lab)"}
+          for s in ["RESPPANWW_N.WW","RESPPA_N.WW","RESH4ST_N.WW"]:
+              u=f"https://www.federalreserve.gov/datadownload/Output.aspx?rel=H41&series=&lastobs=6&from=&to=&filetype=csv&label=include&layout=seriescolumn&type=package"
+              break
+          for u in ["https://www.federalreserve.gov/datadownload/Output.aspx?rel=H41&series=RESPPANWW_N.WW&lastobs=6&from=&to=&filetype=csv&label=include&layout=seriescolumn",
+                    "https://www.federalreserve.gov/datadownload/Output.aspx?rel=H10&series=JRXWTFB_N.B&lastobs=6&from=&to=&filetype=csv&label=include&layout=seriescolumn"]:
+              try:
+                  r=requests.get(u,headers=H,timeout=60); print("PROBE",r.status_code,u); print(r.text[:1200])
+              except Exception as e: print("PROBE ERR",u,e)
+          PY
