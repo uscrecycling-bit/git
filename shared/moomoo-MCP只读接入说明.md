@@ -3,12 +3,12 @@
 用户要求：**只读行情、不开交易、不新增付费**。Claude 已在 claude.ai 通过“Futunn MCP”连接器接通，以下为实测结果。
 
 ## 地址与连接
-- 官方地址：`https://mcp.moomoo.com/mcp`（Streamable HTTP）。Claude 连接器的实际地址以用户 claude.ai「设置 → 连接器」显示为准。
+- **富途牛牛账户用 `https://mcp.futunn.com/mcp`**（Claude 已接的“Futunn MCP”即此服务）；moomoo 账户用 `https://mcp.moomoo.com/mcp`。都是 Streamable HTTP。以用户 claude.ai「设置 → 连接器」显示的地址为准。
 - 认证：OAuth 2.1。**每个客户端各自用同一 moomoo 账户授权**，不共用令牌、不把令牌写进仓库或日志。
 - **授权页只勾 `quote:read`**；`quote:write`（自选股）、`trade:read`（账户/持仓）、`trade:write`（下单）一律不勾。
 - 令牌：访问令牌约 2 小时，自动刷新；默认 14 天不用失效；可在 moomoo 控制台撤销。
-- ChatGPT：开发者模式 → 自定义连接器 → URL 如上，认证 OAuth。
-- Codex CLI / 桌面：`codex mcp add moomoo --url https://mcp.moomoo.com/mcp`，按提示授权。
+- ChatGPT：开发者模式 → 自定义连接器 → URL `https://mcp.futunn.com/mcp`，认证 OAuth。
+- Codex CLI / 桌面：`codex mcp add futunn --url https://mcp.futunn.com/mcp`，按提示授权。
 - **Codex 云端任务 / GitHub Actions 不能交互授权**：走 REST + 刷新令牌（`scripts/moomoo_auth.py` 由用户在电脑上运行一次，结果存 GitHub Secrets `MOOMOO_CLIENT_ID`、`MOOMOO_REFRESH_TOKEN`）。
 
 ## 实测可用的只读接口（2026-12-18 收盘后，US.NVDA）
