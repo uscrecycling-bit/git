@@ -15,27 +15,18 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install -q -r requirements.txt
-      - name: 对照已存 FRED 数值
+      - name: 诊断原始响应
         run: |
           python - <<'PY'
-          import pandas as pd
-          from quant_lab import treasury, nyfed, fama_french, data
-          nl = pd.read_csv("data/macro/net_liquidity.csv", index_col=0, parse_dates=True)
-          fl = pd.read_csv("data/macro/fred_long.csv", index_col=0, parse_dates=True)
-          def cmp(name, a, b):
-              j = pd.concat([a.rename("备用"), b.rename("FRED")], axis=1).dropna()
-              d = (j["备用"] - j["FRED"]).abs()
-              print(f"{name}: 重叠 {len(j)} 天，最大差 {d.max():.4f}，中位差 {d.median():.4f}，最新 {j.index.max():%Y-%m-%d} 备用={j.iloc[-1,0]:.3f} FRED={j.iloc[-1,1]:.3f}")
-          for sid, col in [("DGS10","10年美债"),("DGS2","2年美债"),("T10Y2Y","10Y减2Y利差")]:
-              s = treasury.load(sid, "2024-01-01"); print(sid, len(s), s.index.max())
-              if col in fl: cmp(sid, s, fl[col])
-          tga = treasury.load("WTREGEN", "2024-06-01") / 1000
-          print("WTREGEN", len(tga), tga.index.max()); cmp("TGA(十亿)", tga, nl["TGA"])
-          rrp = nyfed.load("RRPONTSYD", "2024-06-01")
-          print("RRP", len(rrp), rrp.index.max()); cmp("逆回购(十亿)", rrp, nl["逆回购"])
-          ff = fama_french.load_all(); print("French", ff.shape, ff.index.min(), ff.index.max())
-          try:
-              s = data._load_fred_only("DGS10"); print("FRED 直连现在正常", s.index.max())
-          except Exception as e:
-              print("FRED 直连仍失败：", type(e).__name__, str(e)[:80])
+          import json, requests
+          from quant_lab import treasury, nyfed
+          H={"User-Agent":"Mozilla/5.0 (research; quant_lab)"}
+          r=requests.get(treasury.DTS_URL,params={"filter":"record_date:eq:2026-12-16","page[size]":50},headers=H,timeout=60).json()
+          for row in r["data"]: print({k:row[k] for k in row if k in ("record_date","account_type","close_today_bal","open_today_bal","open_month_bal")})
+          for u in [nyfed.URL+"?startDate=2026-12-01&endDate=2026-12-18",
+                    "https://markets.newyorkfed.org/api/rp/reverserepo/all/results/lastTwoWeeks.json",
+                    "https://markets.newyorkfed.org/api/rp/results/search.json?startDate=2026-12-01&endDate=2026-12-18&operationTypes=Reverse%20Repo"]:
+              try:
+                  x=requests.get(u,headers=H,timeout=60); print(u, x.status_code); print(x.text[:1500])
+              except Exception as e: print(u, e)
           PY
