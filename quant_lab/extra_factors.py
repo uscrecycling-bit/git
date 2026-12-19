@@ -48,19 +48,34 @@ def darkpool_factors(fin: pd.DataFrame, close: pd.DataFrame, volume: pd.DataFram
 
 
 def _asof(fund: pd.DataFrame, field: str, dates: pd.DatetimeIndex, columns, stale_days: int = 400) -> pd.DataFrame:
-    """每个截面日：申报日 < 截面日的最新一条值；太久没更新算缺失。"""
-    x = fund[fund["field"] == field][["ticker", "filed", "value"]].dropna()
+    """Use next-session availability when supplied; legacy rows retain strict filed < signal."""
+    dates = pd.DatetimeIndex(dates)
+    use_cols = ["ticker", "filed", "value"]
+    use_cols += [c for c in ("period_end", "accession", "usable_from_session") if c in fund.columns]
+    x = fund.loc[fund["field"].eq(field), use_cols].dropna(subset=["ticker", "filed", "value"]).copy()
     if x.empty:
         return pd.DataFrame(np.nan, index=dates, columns=columns, dtype="float32")
-    x = x.sort_values("filed").drop_duplicates(["ticker", "filed"], keep="last")
-    val = x.pivot(index="filed", columns="ticker", values="value")
-    when = x.assign(f=x["filed"]).pivot(index="filed", columns="ticker", values="f")
-    # 申报日严格早于截面日：用截面日前一天 asof
-    look = dates - pd.Timedelta(days=1)
-    v = val.sort_index().ffill().reindex(look, method="ffill")
-    w = when.sort_index().ffill().reindex(look, method="ffill")
+    x["filed"] = pd.to_datetime(x["filed"])
+    if "usable_from_session" in x:
+        usable = pd.to_datetime(x["usable_from_session"], errors="coerce")
+        # Old cached rows have no acceptance/session provenance. Shift their filed date one
+        # calendar day to preserve the existing strict '< signal date' rule on daily sessions.
+        x["available"] = usable.fillna(x["filed"] + pd.Timedelta(days=1))
+    else:
+        x["available"] = x["filed"] + pd.Timedelta(days=1)
+    ordering = ["ticker", "available", "filed"]
+    if "period_end" in x:
+        x["period_end"] = pd.to_datetime(x["period_end"], errors="coerce")
+        ordering.append("period_end")
+    if "accession" in x:
+        ordering.append("accession")
+    x = x.sort_values(ordering).drop_duplicates(["ticker", "available"], keep="last")
+    val = x.pivot(index="available", columns="ticker", values="value")
+    reported = x.pivot(index="available", columns="ticker", values="filed")
+    v = val.sort_index().ffill().reindex(dates, method="ffill")
+    w = reported.sort_index().ffill().reindex(dates, method="ffill")
     v.index = w.index = dates
-    age = (pd.DataFrame(np.repeat(dates.values[:, None], w.shape[1], 1), index=dates, columns=w.columns) - w)
+    age = pd.DataFrame(np.repeat(dates.values[:, None], w.shape[1], 1), index=dates, columns=w.columns) - w
     v = v.where(age.le(pd.Timedelta(days=stale_days)))
     return v.reindex(columns=columns).astype("float32")
 
@@ -79,3 +94,4 @@ def fundamental_factors(fund: pd.DataFrame, dates: pd.DatetimeIndex, columns) ->
     sh_1y.index = dates
     out["回购(股数减少)"] = -np.log(sh / sh_1y.replace(0, np.nan)).replace([np.inf, -np.inf], np.nan)
     return out
+

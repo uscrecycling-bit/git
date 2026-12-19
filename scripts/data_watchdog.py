@@ -49,6 +49,16 @@ def _csv_last(path, col):
     return f
 
 
+def _sp500_last():
+    def f():
+        p = ROOT / "data/sp500_members_manifest.json"
+        if not p.exists():
+            return None
+        d = json.loads(p.read_text(encoding="utf-8"))
+        return pd.Timestamp(d["last_snapshot"]) if d.get("last_snapshot") else None
+    return f
+
+
 CHECKS = [
     ("行情面板（Alpaca）", "price-data.yml", _manifest("alpaca"), 1),
     ("全部股票特征", "price-data.yml", _manifest("features"), 1),
@@ -59,6 +69,7 @@ CHECKS = [
     ("DIX 暗池指数", "w3-panel.yml", _csv_last("data/dix/history.csv", "date"), 1),
     ("幸运模型", "w3-panel.yml", _csv_last("data/sbi/history.csv", None), 1),
     ("基本面（SEC，按申报日）", "fundamentals-macro.yml", _manifest("fundamentals"), 7),
+    ("PIT 标普成分", "sp500-members.yml", _sp500_last(), 6),
 ]
 WATCH_RUNS = sorted({c[1] for c in CHECKS} | {"free-data.yml", "extra-data.yml"})
 
@@ -191,18 +202,6 @@ def main(argv):
         md.append(f"| {name} | {'—' if d is None else d.date()} | {'✅' if ok else '⚠️ 没更新'} |")
         if not ok:
             alerts.append(f"{name}停在 {'—' if d is None else d.date()}")
-    # 仓库大小（用户 2026-12-15：GitHub 建议 <1 GB；超过 800 MB 提醒，考虑把日 K 搬去 Release）
-    try:
-        import subprocess
-        kb = int(subprocess.run(["gh", "api", f"repos/{os.environ.get('GITHUB_REPOSITORY', 'uscrecycling-bit/git')}", "--jq", ".size"],
-                                capture_output=True, text=True, timeout=30).stdout.strip() or 0)
-    except Exception:  # noqa: BLE001
-        kb = 0
-    if kb:
-        mb = kb / 1024
-        md += ["", "## 仓库大小", "", f"- 主仓库约 {mb:.0f} MB（GitHub 建议 1 GB 以内）：{'✅' if mb < 800 else '⚠️ 接近上限，考虑把日 K 搬去 Release'}"]
-        if mb >= 800:
-            alerts.append(f"主仓库约 {mb:.0f} MB，接近 GitHub 建议的 1 GB")
     if not dry:
         notify(alerts)
     cov = [("期权历史（Alpaca）", len(list((ROOT / "data/options_hist").glob("*.csv")))),
@@ -216,3 +215,4 @@ def main(argv):
 
 if __name__ == "__main__":
     sys.exit(main(sys.argv[1:]))
+

@@ -26,17 +26,49 @@ jobs:
       - name: 安装依赖
         run: pip install -q -r requirements.txt
       - name: 宏观长历史（FRED）
-        run: python scripts/build_macro_long.py
+        run: |
+          if ! python scripts/build_macro_long.py; then
+            echo "宏观长历史采集失败" >> "$RUNNER_TEMP/failed.txt"
+          fi
       - name: 全部股票基本面（SEC companyfacts，按申报日）
         env:
           SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT }}
+          APCA_API_KEY_ID: ${{ secrets.APCA_API_KEY_ID }}
+          APCA_API_SECRET_KEY: ${{ secrets.APCA_API_SECRET_KEY }}
+          GH_TOKEN: ${{ github.token }}
           PYTHONUNBUFFERED: "1"
         run: |
           mkdir -p out
-          src=data_cache/stock_features.parquet
-          python scripts/fetch_price_cache.py features || true
-          if [ ! -f "$src" ]; then ls data/kline | sed 's/\.csv$//' > /tmp/tickers.txt; src=/tmp/tickers.txt; fi
-          python scripts/build_fundamentals.py "$src" out
+          mkdir -p data_cache
+          if ! gh release download data-prices --pattern fundamentals_pit.parquet --dir data_cache; then
+            echo "旧 fundamentals_pit.parquet 下载失败；为避免覆盖已发布快照，停止采集" >> "$RUNNER_TEMP/failed.txt"
+            exit 1
+          fi
+          mv data_cache/fundamentals_pit.parquet data_cache/fundamentals_previous.parquet
+          if ! curl --fail --silent --show-error -L -o data_cache/alpaca_tickers.csv "https://github.com/${{ github.repository }}/releases/download/data-prices/alpaca_tickers.csv"; then
+            find data/kline -maxdepth 1 -type f -name '*.csv' -printf '%f\n' | sed 's/\.csv$//' | sort -u > data_cache/alpaca_tickers_fallback.csv
+            if [ ! -s data_cache/alpaca_tickers_fallback.csv ]; then
+              echo "Release 股票清单下载失败且 data/kline 后备名单为空" >> "$RUNNER_TEMP/failed.txt"
+              exit 1
+            fi
+            mv data_cache/alpaca_tickers_fallback.csv data_cache/alpaca_tickers.csv
+            echo "Release alpaca_tickers.csv 下载失败；已回退 data/kline 名单" >> "$RUNNER_TEMP/failed.txt"
+          fi
+          if ! curl --fail --silent --show-error -L -o data_cache/alpaca_sessions.csv "https://github.com/${{ github.repository }}/releases/download/data-prices/alpaca_sessions.csv"; then
+            python - <<'PY'
+          from datetime import datetime, timedelta, timezone
+          import csv
+          from quant_lab.alpaca_data import market_calendar
+          start = "1970-01-01"
+          end = (datetime.now(timezone.utc).date() + timedelta(days=30)).isoformat()
+          rows = market_calendar(start, end)
+          with open("data_cache/alpaca_sessions.csv", "w", newline="", encoding="utf-8") as f:
+              w = csv.writer(f); w.writerow(["session"]); w.writerows([[r["date"]] for r in rows])
+          PY
+            echo "Release alpaca_sessions.csv 下载失败；已回退 Alpaca 官方日历 API" >> "$RUNNER_TEMP/failed.txt"
+          fi
+          python scripts/build_fundamentals.py data_cache/alpaca_tickers.csv out data_cache/alpaca_sessions.csv \
+            --previous data_cache/fundamentals_previous.parquet
           python scripts/fetch_price_cache.py --manifest-add out data/prices_manifest.json
       - name: 发布基本面到 Release
         env:
@@ -51,3 +83,9 @@ jobs:
           git add data/macro/fred_long.csv data/prices_manifest.json data/cashflow_flags.csv shared/财务质量.md
           git commit -m "基本面与宏观长历史 $(date -u +%Y-%m-%d)" || exit 0
           for i in 1 2 3 4 5; do git pull --rebase --autostash -X theirs && git push && break; git rebase --abort 2>/dev/null; sleep $((i*5)); done
+      - name: 失败或后备通知（Discord）
+        if: always()
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+        run: python scripts/notify_failures.py "基本面与宏观长历史"
+

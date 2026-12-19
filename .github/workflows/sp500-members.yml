@@ -1,0 +1,61 @@
+# 更新含历史调入/调出的 S&P 500 PIT 快照；数据来源 commit 与 SHA 写入 manifest。
+name: PIT 标普成分更新
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "37 23 * * 1-5"
+  workflow_run:
+    workflows: ["行情数据中心"]
+    types: [completed]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sp500-members
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: pip install -q -r requirements.txt
+      - name: Download current Alpaca sessions
+        run: python scripts/fetch_price_cache.py alpaca
+      - name: Fetch and audit PIT members
+        env:
+          PYTHONUNBUFFERED: "1"
+        run: |
+          mkdir -p out
+          if ! python scripts/update_sp500_members.py --price-cache data_cache/prices_alpaca.pkl \
+              --output out/sp500_members.csv --manifest data/sp500_members_manifest.json \
+              --license-output out/sp500_source_LICENSE.txt; then
+            echo "S&P PIT update failed or snapshot is more than 5 Alpaca sessions stale" >> "$RUNNER_TEMP/failed.txt"
+            exit 1
+          fi
+      - name: Publish validated PIT snapshot
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload data-prices out/sp500_members.csv out/sp500_source_LICENSE.txt --clobber
+      - name: Commit source manifest
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898341+github-actions[bot]@users.noreply.github.com"
+          git pull -q --rebase origin main || true
+          git add data/sp500_members_manifest.json
+          git commit -m "PIT 标普成分数据源清单 $(date -u +%Y-%m-%d)" || exit 0
+          for i in 1 2 3 4 5; do git pull --rebase --autostash -X theirs && git push && break; git rebase --abort 2>/dev/null; sleep $((i*5)); done
+      - name: Failure alert (Discord)
+        if: always()
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+        run: python scripts/notify_failures.py "PIT 标普成分更新"
+

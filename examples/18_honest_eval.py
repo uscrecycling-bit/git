@@ -26,29 +26,36 @@ sys.path.insert(0, str(ROOT / "examples"))
 from quant_lab import pro_model as pm  # noqa: E402
 
 v2 = importlib.import_module("15_ml_v2")
-MEMBERS_URL = "https://raw.githubusercontent.com/fja05680/sp500/master/S%26P%20500%20Historical%20Components%20%26%20Changes%20(Updated).csv"
+MEMBERS_URL = "https://raw.githubusercontent.com/chinobing/historical_sp500_constituents/main/sp_500_historical_components.csv"
+MEMBERS_RELEASE_URL = "https://github.com/uscrecycling-bit/git/releases/download/data-prices/sp500_members.csv"
 T_BAR = 3.0
 Q = 0.2
 
 
-def load_members() -> pd.DataFrame | None:
+def load_members() -> pd.DataFrame:
     import os
 
     import requests
 
     cache = os.getenv("MEMBERS_CACHE")
     if cache and os.path.exists(cache):  # 离线模式（Codex 等）：用预取的历史成分股
-        return pd.read_pickle(cache)
+        if str(cache).lower().endswith(".csv"):
+            from quant_lab.sp500_members import parse_snapshots
+            d = parse_snapshots(Path(cache).read_bytes())
+            return d[["date", "set"]].set_index("date")
+        cached = pd.read_pickle(cache)
+        if not isinstance(cached, pd.DataFrame) or cached.empty:
+            raise RuntimeError(f"historical S&P membership cache is empty or invalid: {cache}")
+        return cached
 
     try:
-        r = requests.get(MEMBERS_URL, timeout=60)
+        r = requests.get(MEMBERS_RELEASE_URL, timeout=60)
         r.raise_for_status()
-        d = pd.read_csv(io.StringIO(r.text), parse_dates=["date"]).sort_values("date")
-        d["set"] = d["tickers"].str.replace(".", "-", regex=False).str.split(",").apply(set)
+        from quant_lab.sp500_members import parse_snapshots
+        d = parse_snapshots(r.content)
         return d[["date", "set"]].set_index("date")
     except Exception as e:  # noqa: BLE001
-        print(f"历史成分股名单下载失败（{e}），退回当前名单——结果仍有幸存者偏差")
-        return None
+        raise RuntimeError(f"historical S&P membership unavailable; refusing survivorship-biased fallback: {e}") from e
 
 
 def make_mask(members: pd.DataFrame):
@@ -211,3 +218,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+

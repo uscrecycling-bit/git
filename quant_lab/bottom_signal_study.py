@@ -1,4 +1,4 @@
-"""Evaluate the archived resonance-board bottom buy signals without recreating history."""
+"""Rebuild and evaluate resonance-board bottom signals from point-in-time daily bars."""
 from __future__ import annotations
 
 import json
@@ -13,6 +13,104 @@ from quant_lab.backtest_utils import newey_west_t, split_cohorts
 HORIZONS = (5, 20, 60)
 SPLIT = pd.Timestamp("2021-01-04")
 ONE_WAY_COST = 0.001
+
+
+def rebuild_daily_events(prices: dict, members: pd.DataFrame, flow: pd.DataFrame,
+                         *, start: str = "2016-01-04", end: str | None = None) -> tuple[pd.DataFrame, dict]:
+    """Re-run the production bottom_check causally on every eligible daily PIT bar.
+
+    Flow is converted to the production 5-session large-order net-buy/turnover ratio.
+    Stock sentiment is calculated from the repository's price-only fear/greed v3
+    recipe, timestamp by timestamp; today's precomputed ``latest.csv`` is never used.
+    """
+    from quant_lab import fear_greed as fg
+
+    price_sessions = pd.DatetimeIndex(prices["Close"].index)
+    sessions = price_sessions[(price_sessions >= pd.Timestamp(start)) &
+                               (price_sessions <= pd.Timestamp(end) if end else True)]
+    if not len(sessions):
+        return pd.DataFrame(), {"sessions": 0, "excluded_after_members_snapshot": 0}
+    if len(members):
+        sessions = sessions[sessions <= members.index.max()]
+    close = prices["Close"].reindex(sessions)
+    spy = close["SPY"] if "SPY" in close else pd.Series(dtype=float)
+    # Preserve exactly the current function's accepted market inputs.
+    flow = flow.copy()
+    flow["date"] = pd.to_datetime(flow["date"]).dt.normalize()
+    flow["ticker"] = flow["ticker"].astype(str).str.upper()
+    flow["ratio"] = pd.to_numeric(flow["大单净买"], errors="coerce") / pd.to_numeric(flow["成交额"], errors="coerce").replace(0, np.nan)
+    flow = flow.sort_values("date").groupby("ticker", sort=False)
+    flow_by_ticker = {}
+    for ticker, part in flow:
+        part = part.drop_duplicates("date", keep="last").set_index("date")
+        # Production ``money`` sums raw amounts over the latest five rows, not daily ratios.
+        numerator = pd.to_numeric(part["大单净买"], errors="coerce").rolling(5, min_periods=5).sum()
+        denominator = pd.to_numeric(part["成交额"], errors="coerce").rolling(5, min_periods=5).sum()
+        flow_by_ticker[ticker] = (numerator / denominator.replace(0, np.nan)).reindex(sessions)
+
+    rows, audit = [], {"sessions": len(sessions), "checked_bars": 0,
+                       "missing_flow_bars": 0, "missing_sentiment_bars": 0,
+                       "invalid_price_bars": 0,
+                       "excluded_after_members_snapshot": 0,
+                       "signal_counts": {"✅": 0, "🟡": 0}}
+    last_member_date = members.index.max()
+    audit["excluded_after_members_snapshot"] = int((price_sessions > last_member_date).sum())
+    first_pos = int(sessions.searchsorted(members.index.min(), side="left")) if len(members) else len(sessions)
+    roster_cache = {d: members_at(members, d) for d in sessions[first_pos:] if d <= last_member_date}
+    universe = set().union(*(set(x) for x in members.members)) if len(members) else set()
+    # Symbol-wise computation keeps every indicator causal: each call sees bars through t only.
+    for ticker in close.columns:
+        if ticker == "SPY" or ticker not in universe:
+            continue
+        series = {k: prices[k][ticker].reindex(sessions) for k in ("Open", "High", "Low", "Close", "Volume")
+                  if k in prices and ticker in prices[k].columns}
+        if len(series) != 5:
+            continue
+        bars = pd.DataFrame(series)
+        valid = bars[["Open", "High", "Low", "Close", "Volume"]].notna().all(axis=1) & \
+                bars[["Open", "High", "Low", "Close"]].gt(0).all(axis=1) & bars["Volume"].ge(0)
+        audit["invalid_price_bars"] += int((~valid).sum())
+        bars = bars.loc[valid]
+        if len(bars) < 80:
+            continue
+        # The stock fear/greed score uses price inputs only. Every rank is lagged by the
+        # shared calculator, so a score at t cannot use future observations.
+        bench = spy.reindex(bars.index)
+        sentiment = fg.score(fg.components(bars, benchmark=bench))
+        money = flow_by_ticker.get(ticker, pd.Series(index=sessions, dtype=float)).reindex(bars.index)
+        signals = daily_bottom_rule(bars, money, sentiment)
+        audit["checked_bars"] += sum(1 for d in bars.index[79:] if ticker in roster_cache.get(d, ()))
+        audit["missing_flow_bars"] += sum(1 for d in bars.index[79:] if ticker in roster_cache.get(d, ()) and
+                                           not np.isfinite(money.get(d, np.nan)))
+        audit["missing_sentiment_bars"] += sum(1 for d in bars.index[79:] if ticker in roster_cache.get(d, ()) and
+                                                not np.isfinite(sentiment.get(d, np.nan)))
+        for date, signal in signals.iterrows():
+            if date not in roster_cache:
+                continue
+            if ticker not in roster_cache.get(date, ()):
+                continue
+            label = str(signal.label)
+            rows.append({"date": date, "ticker": ticker, "label": label,
+                         "tech_score": int(signal.tech_score), "fund_flow": signal.money,
+                         "sentiment": signal.sentiment, "signal_score": int(signal.signal_score)})
+            audit["signal_counts"][label] += 1
+    events = pd.DataFrame(rows)
+    if events.empty:
+        return events, audit
+    # A contiguous bottom episode per ticker/label contributes its first session only.
+    events = events.sort_values(["ticker", "label", "date"], kind="stable")
+    event_rows = []
+    for _, group in events.groupby(["ticker", "label"], sort=False):
+        last = None
+        for idx, row in group.iterrows():
+            pos = sessions.get_loc(row.date)
+            if last is None or pos - last >= 20:
+                event_rows.append(idx)
+                last = pos
+
+    events = events.loc[event_rows].reset_index(drop=True)
+    audit["first_event_after_20_session_cooldown"] = len(events)
+    return events.reset_index(drop=True), audit
 
 
 def members_at(history: pd.DataFrame, date: pd.Timestamp) -> frozenset[str]:
@@ -30,6 +128,78 @@ def load_members(path: Path) -> pd.DataFrame:
     raw = raw.dropna(subset=["date", "tickers"]).sort_values("date")
     raw["members"] = raw["tickers"].astype(str).str.replace(".", "-", regex=False).str.split(",").apply(frozenset)
     return raw[["date", "members"]].drop_duplicates("date", keep="last").set_index("date")
+
+
+def bottom_zone_mask(bars: pd.DataFrame) -> pd.Series:
+    """Use the production resonance-board stage rule for every historical date."""
+    from scripts.resonance_board import stage
+
+    c = bars["Close"]
+    dd = c / bars["High"].rolling(60, min_periods=60).max() - 1
+    stages = stage(bars, history=True)
+    return (dd.le(-0.10) | stages.isin(["①筑底", "④下跌"])).fillna(False)
+
+
+def daily_bottom_rule(bars: pd.DataFrame, money: pd.Series, sentiment: pd.Series) -> pd.DataFrame:
+    """Vectorized equivalent of bottom_check, returning only ✅/🟡 daily labels."""
+    c, h, l, v = (bars[k].astype(float) for k in ("Close", "High", "Low", "Volume"))
+    m20 = c.rolling(20).mean()
+    stop_fall = l.rolling(5).min() > l.shift(5).rolling(15).min()
+    above_20 = c > m20
+    delta = c.diff()
+    rsi = 100 - 100 / (1 + delta.clip(lower=0).ewm(alpha=1 / 14).mean() /
+                       (-delta.clip(upper=0)).ewm(alpha=1 / 14).mean())
+    prev35_close_min = c.rolling(35).min().shift(5)
+    prev35_rsi_min = rsi.rolling(35).min().shift(5)
+    bottom_div = (c <= c.rolling(20).min()) & (c < prev35_close_min) & (rsi > prev35_rsi_min + 2)
+    rsi_turn = (rsi.rolling(20).min() <= 35) & (rsi >= 45) | bottom_div
+    macd = c.ewm(span=12).mean() - c.ewm(span=26).mean()
+    hist = macd - macd.ewm(span=9).mean()
+    macd_turn = (hist > 0) & (hist.shift(1) <= 0) | hist.diff().gt(0).rolling(3).min().gt(0)
+    vm50 = v.rolling(50).mean()
+    panic_day = (c.diff() < 0) & (v >= 2 * vm50)
+    prior_low60 = l.shift(1).rolling(60).min()
+    vol_up = v >= 1.3 * vm50
+    spring = (l < prior_low60) & (c > prior_low60) & vol_up
+    panic = panic_day.astype(float).rolling(20).max().fillna(0).gt(0) | spring
+
+    # VWAP since the first occurrence of the lowest low in the trailing 60 sessions.
+    tpv = ((h + l + c) / 3 * v).to_numpy(dtype=float)
+    vol = v.to_numpy(dtype=float)
+    lows = l.to_numpy(dtype=float)
+    avwap = np.full(len(bars), np.nan)
+    if len(bars) >= 60:
+        tpw = np.lib.stride_tricks.sliding_window_view(tpv, 60)
+        vw = np.lib.stride_tricks.sliding_window_view(vol, 60)
+        lw = np.lib.stride_tricks.sliding_window_view(lows, 60)
+        anchor = lw.argmin(axis=1)
+        tp_cum, v_cum = np.cumsum(tpw, axis=1), np.cumsum(vw, axis=1)
+        row = np.arange(len(anchor))
+        before_tp = np.where(anchor > 0, tp_cum[row, np.maximum(anchor - 1, 0)], 0.)
+        before_v = np.where(anchor > 0, v_cum[row, np.maximum(anchor - 1, 0)], 0.)
+        den = v_cum[:, -1] - before_v
+        avwap[59:] = np.divide(tp_cum[:, -1] - before_tp, den,
+                               out=np.full(len(den), np.nan), where=den > 0)
+    above_cost = c.to_numpy(dtype=float) > avwap
+    tech = (stop_fall.fillna(False).to_numpy(dtype=bool).astype(int) +
+            above_20.fillna(False).to_numpy(dtype=bool).astype(int) +
+            rsi_turn.fillna(False).to_numpy(dtype=bool).astype(int) +
+            macd_turn.fillna(False).to_numpy(dtype=bool).astype(int) +
+            panic.fillna(False).to_numpy(dtype=bool).astype(int) + above_cost.astype(int))
+    mf = pd.to_numeric(money.reindex(bars.index), errors="coerce").to_numpy(dtype=float)
+    sen = pd.to_numeric(sentiment.reindex(bars.index), errors="coerce").to_numpy(dtype=float)
+    # Production mood(sd) is 1 only when the 10-session trough <=25 has rebounded >=5.
+    low10 = pd.Series(sen, index=bars.index).rolling(10, min_periods=1).min().to_numpy()
+    mood_up = np.isfinite(sen) & np.isfinite(low10) & (low10 <= 25) & (sen >= low10 + 5)
+    mon = np.isfinite(mf) & (mf > 0.005)
+    labels = np.full(len(bars), "", dtype=object)
+    zone = bottom_zone_mask(bars).to_numpy(dtype=bool)
+    eligible = np.arange(len(bars)) >= 79
+    buy = eligible & zone & (tech >= 4) & above_20.fillna(False).to_numpy(dtype=bool) & mon & mood_up
+    probe = eligible & zone & (tech >= 4) & (mon | mood_up) & ~buy
+    labels[buy], labels[probe] = "✅", "🟡"
+    return pd.DataFrame({"label": labels, "tech_score": tech, "money": mf, "sentiment": sen,
+                         "signal_score": tech + mon.astype(int) + mood_up.astype(int)}, index=bars.index).loc[lambda x: x.label.ne("")]
 
 
 def archived_events(signals: pd.DataFrame, members: pd.DataFrame, *,
@@ -211,4 +381,5 @@ def render(events: pd.DataFrame, results: pd.DataFrame, coverage: dict, audit: d
               "状态：继续观察，正式 0 票；等积累跨多个不同市场时期的完整逐日信号归档后再做正式检验。", "",
               "以上是历史统计研究，不构成投资建议。"]
     return "\n".join(lines) + "\n"
+
 
