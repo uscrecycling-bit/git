@@ -3,7 +3,7 @@
 只覆盖 FRED 里本来就转载自财政部的序列，口径相同，输出单位与 FRED 一致：
   DGS1MO … DGS30  每日国债收益率曲线（%）            ← home.treasury.gov Daily Treasury Par Yield Curve
   T10Y2Y          10 年 − 2 年（百分点）              ← 同上相减
-  WTREGEN         财政部一般账户 TGA 周三余额（百万美元） ← fiscaldata 每日国库报表 DTS 期末余额，取周三
+  WTREGEN         财政部一般账户 TGA 周均值（截至周三，百万美元） ← fiscaldata 每日国库报表 DTS 期末余额
 免费、不需要密钥。WALCL / RRPONTSYD / BAML / DTWEX 不是财政部数据，不在这里。
 """
 from __future__ import annotations
@@ -92,12 +92,14 @@ def parse_dts(rows: list[dict]) -> pd.Series:
     return pd.Series(vals, name="WTREGEN", dtype=float).sort_index()
 
 
-def to_wednesday(daily: pd.Series) -> pd.Series:
-    """按 FRED WTREGEN 口径取每周三余额；周三无报表（假日）用之前最近一个工作日。"""
+def to_week_average(daily: pd.Series) -> pd.Series:
+    """按 FRED WTREGEN 口径（H.4.1 周均值，截至周三的 7 个自然日，周末 / 假日沿用前一工作日余额）。"""
     if daily.empty:
         return daily
-    wed = pd.date_range(daily.index.min(), daily.index.max(), freq="W-WED")
-    return daily.reindex(daily.index.union(wed)).ffill().reindex(wed).dropna().rename("WTREGEN")
+    cal = pd.date_range(daily.index.min(), daily.index.max())
+    filled = daily.reindex(cal).ffill()
+    wk = filled.resample("W-WED").agg(["mean", "count"])
+    return wk.loc[wk["count"] == 7, "mean"].rename("WTREGEN")
 
 
 def tga(start: str | None = None) -> pd.Series:
@@ -111,7 +113,7 @@ def tga(start: str | None = None) -> pd.Series:
         if page >= int(js.get("meta", {}).get("total-pages", 1)):
             break
         page += 1
-    s = to_wednesday(parse_dts(rows))
+    s = to_week_average(parse_dts(rows))
     return s.loc[start:] if start else s
 
 

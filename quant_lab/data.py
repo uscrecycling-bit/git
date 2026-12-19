@@ -51,7 +51,13 @@ def _load_fred_only(series_id: str, start: str | None = None) -> pd.Series:
     ua = os.environ.get("SEC_USER_AGENT") or "Mozilla/5.0 (research; quant_lab)"
     url = f"https://fred.stlouisfed.org/graph/fredgraph.csv?id={series_id}"
     try:
-        df = pd.read_csv(url, na_values=".", storage_options={"User-Agent": ua})
+        import io
+
+        import requests
+
+        r = requests.get(url, headers={"User-Agent": ua}, timeout=30)  # 超时也算失败，好走备用源
+        r.raise_for_status()
+        df = pd.read_csv(io.StringIO(r.text), na_values=".")
     except Exception:
         key = os.environ.get("FRED_API_KEY")
         if not key:
@@ -59,7 +65,9 @@ def _load_fred_only(series_id: str, start: str | None = None) -> pd.Series:
         api = ("https://api.stlouisfed.org/fred/series/observations"
                f"?series_id={series_id}&api_key={key}&file_type=json")
         try:
-            obs = pd.read_json(api, storage_options={"User-Agent": ua})["observations"]
+            r = requests.get(api, headers={"User-Agent": ua}, timeout=30)
+            r.raise_for_status()
+            obs = r.json()["observations"]
         except Exception as exc:  # 不把带密钥的 URL 带进日志
             raise RuntimeError(f"FRED API 取数失败：{type(exc).__name__}") from None
         df = pd.DataFrame({"date": [o["date"] for o in obs],

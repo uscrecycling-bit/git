@@ -17,7 +17,7 @@ jobs:
       - run: pip install -q -r requirements.txt
       - name: 对照
         run: |
-          python - <<'PY'
+          python -u - <<'PY'
           import pandas as pd
           from quant_lab import treasury, nyfed, fama_french, data
           nl = pd.read_csv("data/macro/net_liquidity.csv", index_col=0, parse_dates=True)
@@ -41,7 +41,7 @@ jobs:
           for lag in range(-7,8):
               j=pd.concat([dd.shift(lag).rename("a"), nl["TGA"].rename("b")],axis=1).dropna()
               print("CMP TGA lag",lag,"中位差",round((j.a-j.b).abs().median(),2))
-          for name,wk in [("周均值(周三结束)", d.resample("W-WED").mean()), ("周均值(周五结束)", d.resample("W-FRI").mean())]:
+          for name,wk in [("周均值(周三结束)", treasury.to_week_average(d*1000)/1000), ("周三值", dd[dd.index.dayofweek==2])]:
               j=pd.concat([wk.rename("a"), nl["TGA"].rename("b")],axis=1).dropna()
               print("CMP", name, "中位差", round((j.a-j.b).abs().median(),2), "n", len(j))
           ff = fama_french.load_all(); print("CMP French", ff.shape, ff.index.min(), ff.index.max())

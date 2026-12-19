@@ -37,15 +37,15 @@ def test_parse_dts_both_schemas_and_wednesday():
     daily = treasury.parse_dts(rows)
     assert daily.loc["2021-09-29"] == 100
     assert daily.loc["2026-12-16"] == 810000
-    wed = treasury.to_wednesday(daily.loc["2026-12-01":])
-    assert list(wed.index) == [pd.Timestamp("2026-12-16")]
-    assert wed.iloc[0] == 810000
 
 
-def test_wednesday_holiday_uses_prior_day():
-    daily = pd.Series({pd.Timestamp("2026-12-22"): 5.0, pd.Timestamp("2026-12-24"): 7.0})  # 12-23 周三缺
-    wed = treasury.to_wednesday(daily)
-    assert wed.loc["2026-12-23"] == 5.0
+def test_week_average_seven_calendar_days():
+    # 周四 12-10 至周三 12-16：工作日 100…；周末沿用周五
+    daily = pd.Series({pd.Timestamp(d): v for d, v in [
+        ("2026-12-10", 70.0), ("2026-12-11", 70.0), ("2026-12-14", 70.0), ("2026-12-15", 70.0), ("2026-12-16", 140.0)]})
+    wk = treasury.to_week_average(daily)
+    assert list(wk.index) == [pd.Timestamp("2026-12-16")]  # 首周不满 7 天不出
+    assert wk.iloc[0] == pytest.approx(80.0)  # 6 天 70 + 1 天 140
 
 
 def test_load_fred_falls_back_only_for_treasury_series(monkeypatch):
