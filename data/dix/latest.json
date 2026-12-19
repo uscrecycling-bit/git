@@ -1,49 +1,49 @@
 {
   "status": "observation",
   "source": "FINRA CNMS + Alpaca SIP",
-  "as_of": "2026-12-17T00:00:00",
-  "ratio": 0.4353101057650459,
-  "stock_coverage": 0.9860834990059643,
-  "n_stocks": 496,
-  "roster_as_of": "2026-08-18",
-  "percentile": 0.23809523809523808,
+  "as_of": "2026-12-18T00:00:00",
+  "ratio": 0.4705023290133557,
+  "stock_coverage": 0.9960238568588469,
+  "n_stocks": 501,
+  "roster_as_of": "2026-12-17",
+  "percentile": 0.8134920634920635,
   "forward_stats": {
     "20": {
       "all": {
-        "n": 254,
-        "mean_return": 0.0056490236986256525,
-        "positive_share": 0.562992125984252
+        "n": 255,
+        "mean_return": 0.005716652105384642,
+        "positive_share": 0.5647058823529412
       },
       "bottom_20": {
-        "n": 59,
-        "mean_return": 0.005203837837081122,
-        "positive_share": 0.5932203389830508
+        "n": 60,
+        "mean_return": 0.0054956914942651015,
+        "positive_share": 0.6
       },
       "top_20": {
         "n": 51,
-        "mean_return": 0.014632248206151801,
+        "mean_return": 0.014633954575527996,
         "positive_share": 0.6666666666666666
       }
     },
     "60": {
       "all": {
-        "n": 214,
-        "mean_return": 0.02854328747995781,
-        "positive_share": 0.705607476635514
+        "n": 215,
+        "mean_return": 0.02817553095569251,
+        "positive_share": 0.7023255813953488
       },
       "bottom_20": {
         "n": 47,
-        "mean_return": 0.0412737531594127,
+        "mean_return": 0.041274518295458563,
         "positive_share": 0.9361702127659575
       },
       "top_20": {
-        "n": 41,
-        "mean_return": 0.016002213286909903,
-        "positive_share": 0.5365853658536586
+        "n": 42,
+        "mean_return": 0.01441440670976716,
+        "positive_share": 0.5238095238095238
       }
     }
   },
-  "last_closed_session": "2026-12-17T00:00:00",
+  "last_closed_session": "2026-12-18T00:00:00",
   "latest_session_available": true,
-  "roster_age_days": 121
+  "roster_age_days": 1
 }
