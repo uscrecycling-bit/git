@@ -27,8 +27,26 @@ def load_csv(path: str) -> pd.DataFrame:
 
 def load_fred(series_id: str, start: str | None = None) -> pd.Series:
     """从 FRED 下载宏观数据（免费、不需要密钥），如 DGS10（10 年期国债收益率）、DGS2。"""
+    import os
+
+    # 2026-12-19 起 FRED 对无 User-Agent 的请求返回 403：显式带上 UA；
+    # 若配置了 FRED_API_KEY（GitHub Secret，可选），失败时改走官方 API。
+    ua = os.environ.get("SEC_USER_AGENT") or "Mozilla/5.0 (research; quant_lab)"
     url = f"https://fred.stlouisfed.org/graph/fredgraph.csv?id={series_id}"
-    df = pd.read_csv(url, na_values=".")
+    try:
+        df = pd.read_csv(url, na_values=".", storage_options={"User-Agent": ua})
+    except Exception:
+        key = os.environ.get("FRED_API_KEY")
+        if not key:
+            raise
+        api = ("https://api.stlouisfed.org/fred/series/observations"
+               f"?series_id={series_id}&api_key={key}&file_type=json")
+        try:
+            obs = pd.read_json(api, storage_options={"User-Agent": ua})["observations"]
+        except Exception as exc:  # 不把带密钥的 URL 带进日志
+            raise RuntimeError(f"FRED API 取数失败：{type(exc).__name__}") from None
+        df = pd.DataFrame({"date": [o["date"] for o in obs],
+                           series_id: pd.to_numeric([o["value"] for o in obs], errors="coerce")})
     s = pd.Series(df.iloc[:, 1].values, index=pd.to_datetime(df.iloc[:, 0]), name=series_id).astype(float)
     return s.loc[start:] if start else s
 
