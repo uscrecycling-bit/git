@@ -20,21 +20,25 @@ EXCLUDE_SECTORS = {"XLF", "XLU"}  # 神奇公式原书剔除金融和公用事�
 
 
 def asof(fund: pd.DataFrame, dates: pd.DatetimeIndex, max_age_days: int = 450) -> dict[str, pd.DataFrame]:
-    """fund：长表 ticker, filed, field, value → {字段: 调仓日 × 股票}，只用申报日 ≤ 调仓日、且不超过 max_age_days 的最新值。"""
+    """长表按 usable_from_session 对齐；兼容旧快照时回退到 filed。"""
     dates = pd.DatetimeIndex(dates)
     out = {}
     f = fund[fund["field"].isin(FIELDS)].copy()
     f["filed"] = pd.to_datetime(f["filed"])
+    f["available"] = (pd.to_datetime(f["usable_from_session"], errors="coerce").fillna(f["filed"])
+                      if "usable_from_session" in f else f["filed"])
     left = pd.DataFrame({"date": dates.astype("datetime64[ns]")})
     for field, g in f.groupby("field"):
         cols = {}
         for tk, e in g.groupby("ticker"):
-            e = e[["filed", "value"]].sort_values("filed").drop_duplicates("filed", keep="last")
-            e = e.rename(columns={"filed": "date"})
+            order = ["available", "filed"] + (["period_end"] if "period_end" in e else []) + (["accession"] if "accession" in e else [])
+            e = e[order[:2] + (["period_end"] if "period_end" in e else []) + (["accession"] if "accession" in e else []) + ["value"]]
+            e = e.sort_values(order).drop_duplicates("available", keep="last")
+            e = e.rename(columns={"available": "date"})
             e["date"] = e["date"].astype("datetime64[ns]")
             e["_t"] = e["date"]
             m = pd.merge_asof(left, e, on="date", direction="backward")
-            age = (m["date"] - m["_t"]).dt.days
+            age = (m["date"] - m["filed"]).dt.days
             cols[tk] = m["value"].where(age <= max_age_days).to_numpy()
         out[field] = pd.DataFrame(cols, index=dates)
     return out
@@ -81,3 +85,4 @@ def pick(score_row: pd.Series, n: int = 20, allowed=None) -> list[str]:
     if allowed is not None:
         s = s[s.index.isin(allowed)]
     return list(s.sort_values(ascending=False).index[:n])
+

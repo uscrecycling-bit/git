@@ -45,3 +45,13 @@ def test_no_future_fundamentals():
     fund = pd.DataFrame({"ticker": ["A"], "filed": [pd.Timestamp("2020-03-01")], "field": ["F分数"], "value": [9.0]})
     P = ms.asof(fund, pd.DatetimeIndex(["2020-02-28", "2020-03-31"]))
     assert np.isnan(P["F分数"].iloc[0, 0]) and P["F分数"].iloc[1, 0] == 9
+
+
+def test_master_screens_respects_usable_session_when_present():
+    fund = pd.DataFrame({"ticker": ["A"], "filed": pd.to_datetime(["2020-02-14"]),
+                         "usable_from_session": pd.to_datetime(["2020-02-18"]),
+                         "field": ["F分数"], "value": [8.]})
+    p = ms.asof(fund, pd.DatetimeIndex(["2020-02-17", "2020-02-18"]))
+    assert np.isnan(p["F分数"].iloc[0, 0])
+    assert p["F分数"].iloc[1, 0] == 8.
+
