@@ -10,17 +10,21 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
       - run: |
           python3 -u - <<'PY'
-          import requests
+          import requests, re, io, zipfile
           H={"User-Agent":"Mozilla/5.0 (research; quant_lab)"}
-          for s in ["RESPPANWW_N.WW","RESPPA_N.WW","RESH4ST_N.WW"]:
-              u=f"https://www.federalreserve.gov/datadownload/Output.aspx?rel=H41&series=&lastobs=6&from=&to=&filetype=csv&label=include&layout=seriescolumn&type=package"
-              break
-          for u in ["https://www.federalreserve.gov/datadownload/Output.aspx?rel=H41&series=RESPPANWW_N.WW&lastobs=6&from=&to=&filetype=csv&label=include&layout=seriescolumn",
-                    "https://www.federalreserve.gov/datadownload/Output.aspx?rel=H10&series=JRXWTFB_N.B&lastobs=6&from=&to=&filetype=csv&label=include&layout=seriescolumn"]:
-              try:
-                  r=requests.get(u,headers=H,timeout=60); print("PROBE",r.status_code,u); print(r.text[:1200])
-              except Exception as e: print("PROBE ERR",u,e)
+          r=requests.get("https://www.federalreserve.gov/datadownload/Output.aspx?rel=H41&filetype=zip",headers=H,timeout=120)
+          print("PROBE zip",r.status_code,r.headers.get("content-type"),len(r.content))
+          if r.status_code==200 and r.content[:2]==b"PK":
+              z=zipfile.ZipFile(io.BytesIO(r.content)); print("PROBE files",z.namelist()[:10])
+              for n in z.namelist():
+                  t=z.read(n).decode("utf-8","ignore")
+                  for code in ["RESPPANWW_N.WW","RESPPA_N.WW"]:
+                      i=t.find(code)
+                      if i>=0: print("PROBE found",code,"in",n,":",t[max(0,i-300):i+600].replace("\n"," ")[:900])
+          for u in ["https://www.federalreserve.gov/datadownload/Choose.aspx?rel=H41",
+                    "https://www.federalreserve.gov/datadownload/Build.aspx?rel=H41"]:
+              r=requests.get(u,headers=H,timeout=60); print("PROBE",r.status_code,u)
+              for m in re.findall(r'series=([0-9a-f]{32})[^"]*"[^>]*>([^<]{0,120})', r.text)[:15]: print("PROBE hash",m)
           PY
