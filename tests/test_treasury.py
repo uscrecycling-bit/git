@@ -83,3 +83,22 @@ def test_load_fred_rrp_uses_nyfed(monkeypatch):
     monkeypatch.setattr(data, "_load_fred_only", lambda *a, **k: (_ for _ in ()).throw(OSError("403")))
     monkeypatch.setattr(nyfed, "load", lambda sid, start=None: pd.Series([3.0], name=sid))
     assert data.load_fred("RRPONTSYD").iloc[0] == 3.0
+
+
+H41_XML = b"""<?xml version="1.0"?>
+<message:MessageGroup xmlns:message="m" xmlns:kf="k" xmlns:frb="f">
+ <frb:DataSet>
+  <kf:Series SERIES_NAME="RESPPA_N.WA" UNIT="Currency"><frb:Obs TIME_PERIOD="2026-12-16" OBS_VALUE="1.0"/></kf:Series>
+  <kf:Series SERIES_NAME="RESPPA_N.WW" UNIT="Currency">
+   <frb:Obs TIME_PERIOD="2026-12-09" OBS_VALUE="6745000"/>
+   <frb:Obs TIME_PERIOD="2026-12-16" OBS_VALUE="6749700"/>
+  </kf:Series>
+ </frb:DataSet>
+</message:MessageGroup>"""
+
+
+def test_fed_h41_parse_picks_named_series():
+    from quant_lab import fed_h41
+
+    s = fed_h41.parse_xml(H41_XML, "RESPPA_N.WW")
+    assert len(s) == 2 and s.loc["2026-12-16"] == 6749700
