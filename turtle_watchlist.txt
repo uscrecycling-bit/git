@@ -1,0 +1,8 @@
+# 海龟模型 · 用户 Watchlist（2026-12-19）：一行一个代码，# 开头是注释
+TSLA
+NVDA
+SPCX
+AMD
+AVGO
+META
+VST

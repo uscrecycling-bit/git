@@ -179,7 +179,7 @@ async function today() {
       `<span class="it">${Object.entries(names).map(([k,n]) => `${mark(last[k])}${n}`).join(" · ")}</span>`;
   } catch (e) { document.getElementById("ro").textContent = "Risk On / Off 载入失败"; }
   try {
-    const wl = (await (await fetch(RAW + "watchlist.txt" + bust)).text()).split("\n").map(l => l.split("#")[0]).join(" ").split(/[\s,]+/).filter(Boolean).map(x => x.toUpperCase());
+    const wl = (await (await fetch(RAW + "turtle_watchlist.txt" + bust)).text()).split("\n").map(l => l.split("#")[0]).join(" ").split(/[\s,]+/).filter(Boolean).map(x => x.toUpperCase());
     const r = await get("data/turtle_scan.csv"), h = r.shift(), o = r.map(x => Object.fromEntries(h.map((k,i)=>[k,x[i]])));
     const st = x => x["事件"] ? `<span class="tg ${x["事件"]==="入场"||x["事件"]==="加仓"?"up":x["事件"].includes("跳过")?"gr":"dn"}">${esc(x["事件"])}</span>`
       : +x["持仓Unit"] > 0 ? `<span class="up">持有 ${x["持仓Unit"]} Unit</span>` : `<span class="gr">空仓 ${(+x["距突破"]*100).toFixed(1)}%</span>`;

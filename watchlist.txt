@@ -1,2 +1,52 @@
-# 用户海龟 Watchlist（2026-12-19）
-TSLA NVDA SPCX AMD AVGO META VST
+# 每日成交量监控名单：一行一个股票代码，# 开头是注释
+# 改完提交到 GitHub，下一次自动运行就会生效
+
+# 大盘
+SPY
+QQQ
+
+# AI / SaaS
+NVDA
+MSFT
+GOOGL
+META
+AMZN
+CRM
+ADBE
+NOW
+
+# 机器人 / 清洁能源 / 老龄化
+ISRG
+ROK
+ENPH
+FSLR
+UNH
+ABT
+
+# 传统行业
+KO
+PG
+WMT
+XOM
+JPM
+HD
+
+# 电力（AI 用电 / 核电 / 电网）
+VST
+CEG
+NRG
+TLN
+GEV
+OKLO
+SMR
+CCJ
+VRT
+
+# 量子计算
+IONQ
+RGTI
+QBTS
+QUBT
+
+# 重点
+SPCX

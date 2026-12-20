@@ -39,7 +39,7 @@ def watchlist(top: int) -> tuple[list[str], set[str]]:
     focus = read_list("focus.txt")
     liq = pd.read_csv(ROOT / "data" / "universe_liquid.csv")["代码"].head(top).tolist()
     seen, out = set(), []
-    for t in read_list("watchlist.txt") + focus + liq:
+    for t in read_list("turtle_watchlist.txt") + focus + liq:
         if t not in seen and (KL / f"{t}.csv").exists():
             seen.add(t)
             out.append(t)
@@ -109,7 +109,7 @@ def render(df: pd.DataFrame, state: str) -> str:
             lines.append("| " + " | ".join("" if pd.isna(v) else str(v) for v in r) + " |")
         return lines
 
-    wl = read_list("watchlist.txt")
+    wl = read_list("turtle_watchlist.txt")
     w = df[df["代码"].isin(wl)].copy()
     if len(w):
         def status(r):
@@ -130,7 +130,7 @@ def render(df: pd.DataFrame, state: str) -> str:
     out = [f"# 海龟交易信号（{day} 收盘）", "",
            "Trend Following（右侧）· 收盘确认突破 → 次日开盘入场 · 1 Unit = 账户 1% ÷ N（按 10 万美元示例）· 💭 观察 0 票", "",
            f"**大盘闸门：{gate}**　·　⭐ 重点股　📅 财报 5 天内（不开新仓）", "",
-           "## 🐢 我的 Watchlist（watchlist.txt）", ""] + (wl_lines if len(w) else ["（watchlist.txt 为空）"]) + ["",
+           "## 🐢 我的 Watchlist（turtle_watchlist.txt）", ""] + (wl_lines if len(w) else ["（turtle_watchlist.txt 为空）"]) + ["",
            f"## 🆕 今日新入场（{new['代码'].nunique()} 只；S1+S2 同时触发：{', '.join(sorted(both)) or '无'}）", ""]
     out += table(new.sort_values(["系统", "N占价"], ascending=[False, True]))
     for title, ev in (("➕ 加仓（+0.5N）", "加仓"), ("🔴 离场 / 止损（明天开盘卖出）", ("离场", "止损"))):
