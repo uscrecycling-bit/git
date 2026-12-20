@@ -52,11 +52,15 @@ def test_load_fred_falls_back_only_for_treasury_series(monkeypatch):
     def boom(*a, **k):
         raise OSError("HTTP Error 403: Forbidden")
 
+    from quant_lab import fed_h41
+
     monkeypatch.setattr(data, "_load_fred_only", boom)
     monkeypatch.setattr(treasury, "load", lambda sid, start=None: pd.Series([1.0], name=sid))
+    monkeypatch.setattr(fed_h41, "load", lambda sid, start=None: pd.Series([2.0], name=sid))
     assert data.load_fred("DGS10").name == "DGS10"
+    assert data.load_fred("WALCL").iloc[0] == 2.0  # 已接美联储 H.4.1 备用源
     with pytest.raises(OSError):
-        data.load_fred("WALCL")  # 非财政部序列：照旧报错，不补造
+        data.load_fred("BAMLH0A0HYM2")  # 无官方备用源：照旧报错，不补造
 
 
 def test_nyfed_overnight_sum_in_billions():
