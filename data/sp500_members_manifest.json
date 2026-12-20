@@ -1,0 +1,109 @@
+{
+  "source_repository": "chinobing/historical_sp500_constituents",
+  "source_file": "sp_500_historical_components.csv",
+  "source_commit": "0d7bf5913bcdec278fa20012fcd59c9ba8d8cb28",
+  "source_url": "https://raw.githubusercontent.com/chinobing/historical_sp500_constituents/0d7bf5913bcdec278fa20012fcd59c9ba8d8cb28/sp_500_historical_components.csv",
+  "source_license": "https://github.com/chinobing/historical_sp500_constituents/blob/0d7bf5913bcdec278fa20012fcd59c9ba8d8cb28/LICENSE",
+  "source_is_official_spdj": false,
+  "sha256": "3c66cea725e7323e04b1592ac983f40e94e4180a9a215cacb23a407f0c63c6a4",
+  "first_snapshot": "1996-01-02",
+  "last_snapshot": "2026-12-18",
+  "latest_market_session": "2026-12-18",
+  "trading_sessions_behind": 0,
+  "snapshot_rows": 2842,
+  "latest_member_count": 503,
+  "historical_members_retained": true,
+  "splice_date": "2026-08-18",
+  "old_source_commit": "a2430f2af0c79ddf0748e91de11bdeb1616ab5a7",
+  "old_source_sha256": "36326709d46d6cd25834de5df457b16f5f96fad3a06b9beac28f7b88aa0b0d54",
+  "new_source_duplicate_rows": 18,
+  "source_comparison": {
+    "2016-01-04": {
+      "old_count": 504,
+      "new_count": 471,
+      "old_only": [
+        "AABA",
+        "ADT",
+        "AGN",
+        "ARNC",
+        "BHGE",
+        "CCE",
+        "CCEP",
+        "CHK",
+        "DNB",
+        "DO",
+        "DOW",
+        "EMC",
+        "FOSL",
+        "FOX",
+        "FOXA",
+        "GAS",
+        "HAR",
+        "HCP",
+        "HOT",
+        "IR",
+        "LLL",
+        "MNK",
+        "MON",
+        "PCL",
+        "PCP",
+        "POM",
+        "PX",
+        "RIG",
+        "SE",
+        "SIG",
+        "URBN",
+        "WYND",
+        "XL"
+      ],
+      "new_only": []
+    },
+    "2018-01-02": {
+      "old_count": 505,
+      "new_count": 491,
+      "old_only": [
+        "AGN",
+        "ARNC",
+        "BHGE",
+        "CHK",
+        "FOX",
+        "FOXA",
+        "HCP",
+        "IR",
+        "LLL",
+        "MON",
+        "PX",
+        "SIG",
+        "WYND",
+        "XL"
+      ],
+      "new_only": []
+    },
+    "2020-01-02": {
+      "old_count": 505,
+      "new_count": 499,
+      "old_only": [
+        "AGN",
+        "ARNC",
+        "DOW",
+        "FOX",
+        "FOXA",
+        "IR"
+      ],
+      "new_only": []
+    },
+    "2024-01-02": {
+      "old_count": 503,
+      "new_count": 503,
+      "old_only": [],
+      "new_only": []
+    },
+    "2026-08-18": {
+      "old_count": 503,
+      "new_count": 503,
+      "old_only": [],
+      "new_only": []
+    }
+  },
+  "new_source_commit": "0d7bf5913bcdec278fa20012fcd59c9ba8d8cb28"
+}
