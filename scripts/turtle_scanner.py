@@ -27,12 +27,19 @@ ACCOUNT = 100_000
 RISK = 0.01
 
 
+def read_list(name: str) -> list[str]:
+    p = ROOT / name
+    if not p.exists():
+        return []
+    return [t.strip().upper() for line in p.read_text().splitlines()
+            for t in line.split("#")[0].replace(",", " ").split() if t.strip()]
+
+
 def watchlist(top: int) -> tuple[list[str], set[str]]:
-    focus = [t.strip().upper() for line in (ROOT / "focus.txt").read_text().splitlines()
-             for t in line.split("#")[0].replace(",", " ").split() if t.strip()]
+    focus = read_list("focus.txt")
     liq = pd.read_csv(ROOT / "data" / "universe_liquid.csv")["代码"].head(top).tolist()
     seen, out = set(), []
-    for t in focus + liq:
+    for t in read_list("watchlist.txt") + focus + liq:
         if t not in seen and (KL / f"{t}.csv").exists():
             seen.add(t)
             out.append(t)
@@ -102,11 +109,28 @@ def render(df: pd.DataFrame, state: str) -> str:
             lines.append("| " + " | ".join("" if pd.isna(v) else str(v) for v in r) + " |")
         return lines
 
+    wl = read_list("watchlist.txt")
+    w = df[df["代码"].isin(wl)].copy()
+    if len(w):
+        def status(r):
+            if r["事件"]:
+                return r["事件"]
+            if r["持仓Unit"] > 0:
+                return f"持有 {r['持仓Unit']} Unit"
+            return f"空仓（距突破 {r['距突破']:+.1%}）"
+        w["状态"] = w.apply(status, axis=1)
+        w["代码"] = pd.Categorical(w["代码"], wl, ordered=True)
+        w = w.sort_values(["代码", "系统"])
+        wl_lines = ["| 代码 | 系统 | 收盘 | 状态 | 突破价 | 离场线 | 止损 | N | 1Unit股数 |", "|---|---|---|---|---|---|---|---|---|"]
+        for _, r in w.iterrows():
+            stop = "" if pd.isna(r["止损"]) else r["止损"]
+            wl_lines.append(f"| {r['代码']}{'📅' if r['财报5天内'] else ''} | {r['系统']} | {r['收盘']} | {r['状态']} | {r['突破价']} | {r['离场线']} | {stop} | {r['N']} | {r['1Unit股数']} |")
     new = df[df["事件"] == "入场"]
     both = set(new[new["系统"] == "S1"]["代码"]) & set(new[new["系统"] == "S2"]["代码"])
     out = [f"# 海龟交易信号（{day} 收盘）", "",
            "Trend Following（右侧）· 收盘确认突破 → 次日开盘入场 · 1 Unit = 账户 1% ÷ N（按 10 万美元示例）· 💭 观察 0 票", "",
            f"**大盘闸门：{gate}**　·　⭐ 重点股　📅 财报 5 天内（不开新仓）", "",
+           "## 🐢 我的 Watchlist（watchlist.txt）", ""] + (wl_lines if len(w) else ["（watchlist.txt 为空）"]) + ["",
            f"## 🆕 今日新入场（{new['代码'].nunique()} 只；S1+S2 同时触发：{', '.join(sorted(both)) or '无'}）", ""]
     out += table(new.sort_values(["系统", "N占价"], ascending=[False, True]))
     for title, ev in (("➕ 加仓（+0.5N）", "加仓"), ("🔴 离场 / 止损（明天开盘卖出）", ("离场", "止损"))):
