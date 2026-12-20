@@ -51,6 +51,12 @@ header .meta,header h1{color:#222}
 .w3card .s{color:#777;font-size:12px}
 .w3card .body{padding:12px 0 6px}
 .live{margin-top:8px}
+.ro{display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px;padding:12px 14px;border-radius:12px;background:#f4f6f8;margin-bottom:14px}
+.ro .st{font:700 22px/1.2 -apple-system,"PingFang SC",sans-serif}
+.ro .on{color:#2e7d32}.ro .off{color:#c62828}.ro .mid{color:#b26a00}
+.ro .it{font-size:13px;color:#555}
+.w3sub{font-size:17px;margin:4px 0 8px;color:#333}
+.wide .tg{font-weight:600}
 </style>
 </head>
 <body>
@@ -59,6 +65,12 @@ header .meta,header h1{color:#222}
 <div class="meta">仿 W3Data “Popular Data” 15 项，全部用我们自己的数据（Alpaca、FINRA、SEC、FRED），每个交易日收盘后自动更新。点每一项展开看。💭 研究参考，不构成投资建议。</div>
 </header>
 
+<div class="w3card" id="today"><h2 class="w3h">今日一览</h2>
+<div id="ro" class="ro">Risk On / Off 载入中…</div>
+<h3 class="w3sub">🐢 海龟信号 · 我的 Watchlist</h3>
+<div id="turtle" class="wide">载入中…</div>
+<div class="src">海龟：S1 = 20 日突破 / 10 日离场，S2 = 55 日突破 / 20 日离场；收盘确认 → 次日开盘；1 Unit = 10 万美元 × 1% ÷ N。💭 观察 0 票。<a href="https://github.com/uscrecycling-bit/git/blob/main/shared/海龟信号.md">完整海龟信号</a> · <a href="https://github.com/uscrecycling-bit/git/blob/main/shared/RiskOnOff.md">Risk On / Off 详情</a></div>
+</div>
 <div class="w3card"><h2 class="w3h">Popular Data</h2><main id="list"></main></div>
 <section class="live" aria-label="实时行情">
 <h2 style="font-size:18px;margin:4px 0 6px">实时行情</h2>
@@ -152,6 +164,30 @@ L.addEventListener("click", e => {
   const pic = box.nextElementSibling; pic.innerHTML = pic.dataset.dir === "dash" ? dash(btn.dataset.t) : img(pic.dataset.dir + btn.dataset.t + pic.dataset.name);
 });
 L.querySelector("details").open = true;
+async function today() {
+  const get = async p => csv(await (await fetch(RAW + p + bust)).text()).filter(r => r.length > 1);
+  try {
+    const r = await get("data/risk_on_off.csv"), h = r.shift(), last = Object.fromEntries(h.map((k,i)=>[k, r[r.length-1][i]]));
+    const prev = r.length > 5 ? +r[r.length-6][h.indexOf("score")] : NaN;
+    const cls = {"Risk On":"on","Risk Off":"off"}[last.state] || "mid";
+    const names = {trend_spy:"SPY>200日线",trend_qqq:"QQQ>200日线",vix_level:"VIX",vix_term:"VIX期限结构",breadth:"广度",iwm_spy:"小盘/大盘",hyg_ief:"高收益债/国债",xly_xlp:"可选/必需",smh_spy:"半导体/大盘"};
+    const mark = v => v === "" ? "–" : +v > 0 ? "✅" : +v < 0 ? "❌" : "➖";
+    document.getElementById("ro").innerHTML = `<span class="st ${cls}">${esc(last.state)}</span><span>总分 <b>${(+last.score>0?"+":"")}${(+last.score).toFixed(0)}</b> / 9${Number.isFinite(prev) ? `（5 日前 ${(prev>0?"+":"")}${prev.toFixed(0)}）` : ""} · ${md(last.date)}</span>` +
+      `<span class="it">${Object.entries(names).map(([k,n]) => `${mark(last[k])}${n}`).join(" · ")}</span>`;
+  } catch (e) { document.getElementById("ro").textContent = "Risk On / Off 载入失败"; }
+  try {
+    const wl = (await (await fetch(RAW + "watchlist.txt" + bust)).text()).split("\n").map(l => l.split("#")[0]).join(" ").split(/[\s,]+/).filter(Boolean).map(x => x.toUpperCase());
+    const r = await get("data/turtle_scan.csv"), h = r.shift(), o = r.map(x => Object.fromEntries(h.map((k,i)=>[k,x[i]])));
+    const st = x => x["事件"] ? `<span class="tg ${x["事件"]==="入场"||x["事件"]==="加仓"?"up":x["事件"].includes("跳过")?"gr":"dn"}">${esc(x["事件"])}</span>`
+      : +x["持仓Unit"] > 0 ? `<span class="up">持有 ${x["持仓Unit"]} Unit</span>` : `<span class="gr">空仓 ${(+x["距突破"]*100).toFixed(1)}%</span>`;
+    const rows = wl.map(t => { const s1 = o.find(x => x["代码"]===t && x["系统"]==="S1"), s2 = o.find(x => x["代码"]===t && x["系统"]==="S2");
+      if (!s1) return `<tr><td class="sym">${esc(t)}</td><td colspan="6" class="gr">无数据</td></tr>`;
+      const stop = [s1, s2].map(x => x && x["止损"]).filter(Boolean)[0] || "";
+      return `<tr><td class="sym">${esc(t)}${s1["财报5天内"]==="True"?" 📅":""}</td><td>$${s1["收盘"]}</td><td>${st(s1)}</td><td>${s2 ? st(s2) : ""}</td><td class="num">${stop}</td><td>${s1["N"]}</td><td>${s1["1Unit股数"]}</td></tr>`; }).join("");
+    document.getElementById("turtle").innerHTML = `<table><tr><th>代码</th><th>收盘</th><th>S1（20日）</th><th>S2（55日）</th><th>止损</th><th>N</th><th>1 Unit 股数</th></tr>${rows}</table>`;
+  } catch (e) { document.getElementById("turtle").textContent = "海龟信号载入失败"; }
+}
+today();
 }
 </script>
 </body>
