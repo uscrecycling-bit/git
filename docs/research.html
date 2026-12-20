@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>个股研究报告中心 · SQRC</title>
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f1f5f9,#0a1624);--card:light-dark(#fff,#122134);--ink:light-dark(#16283b,#e8f1fb);--muted:light-dark(#586b7d,#9aafc3);--line:light-dark(#d9e2ec,#2d4056);--accent:light-dark(#16678a,#65c5ef);--head:light-dark(#eaf1f7,#172b41)}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.65 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Noto Sans SC",sans-serif}
+main{max-width:1280px;padding:0 26px 30px;margin:auto}a{color:var(--accent);text-decoration:none}a:hover{text-decoration:underline}a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+nav{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:18px 0;border-bottom:1px solid var(--line)}nav strong{font-size:20px;color:var(--ink);letter-spacing:.06em}h1{font-size:clamp(27px,4vw,38px);margin:0;line-height:1.2;letter-spacing:-.03em}h2{font-size:19px;margin:0 0 12px}h3{font-size:16px;margin:0 0 6px}p{margin:6px 0 12px}.muted{color:var(--muted);font-size:13px}.head{display:flex;justify-content:space-between;gap:18px;align-items:end;padding:25px 0 17px}.head p{color:var(--muted);margin:6px 0 0}.panel{background:var(--card);border:1px solid var(--line);border-radius:10px;min-width:0;padding:18px}
+button,input,select{font:inherit;color:var(--ink);padding:9px 12px;border:1px solid var(--line);border-radius:7px;background:var(--card);min-width:0}button{cursor:pointer;font-weight:600}button:hover:not(:disabled){border-color:var(--accent)}button:disabled{cursor:wait;opacity:.7}.primary{background:var(--accent);border-color:var(--accent);color:light-dark(#fff,#0c2235)}
+.notice{border:1px solid var(--line);border-left:3px solid var(--accent);border-radius:6px;background:var(--card);padding:10px 12px;color:var(--muted);margin:0 0 12px;font-size:13px;overflow-wrap:anywhere}.layout{display:grid;grid-template-columns:minmax(250px,310px) minmax(0,1fr);gap:16px;align-items:start}.archive{position:sticky;top:10px}.filters{display:grid;grid-template-columns:1fr 1fr;gap:7px;margin-bottom:10px}.filters input{grid-column:1/-1;width:100%}.filters select{width:100%;font-size:14px}.count{font-size:12px;color:var(--muted);margin:8px 0}.list{display:grid;gap:6px;max-height:670px;overflow:auto;overscroll-behavior:contain}.report-btn{text-align:left;display:block;width:100%;font-weight:500;overflow-wrap:anywhere;font-size:14px}.report-btn[aria-pressed=true]{border-color:var(--accent);box-shadow:inset 3px 0 var(--accent);background:var(--head)}.report-btn strong{display:block;color:var(--ink);font-size:15px}.report-btn small{color:var(--muted);display:block;line-height:1.45}.empty{text-align:center;padding:25px 8px;color:var(--muted)}
+.report{min-width:0}.report-top{display:flex;justify-content:space-between;align-items:start;gap:10px;flex-wrap:wrap}.report-top h2{font-size:24px;line-height:1.35;overflow-wrap:anywhere}.actions{display:flex;flex-wrap:wrap;gap:7px;align-items:center}.actions button,.actions a{font-size:13px}.metadata{display:flex;gap:6px 20px;flex-wrap:wrap;font-size:13px;color:var(--muted);padding-bottom:12px;border-bottom:1px solid var(--line);margin:8px 0 17px}.metadata b{color:var(--ink)}.conclusion{padding:13px 16px;border:1px solid var(--line);border-left:3px solid var(--accent);border-radius:7px;margin:12px 0 18px;background:var(--head);white-space:pre-line;overflow-wrap:anywhere}.dimension-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:0 0 16px}.dimension{padding:14px;border:1px solid var(--line);border-radius:8px;min-width:0}.dimension .label{color:var(--muted);font-size:13px}.dimension h3{font-size:17px;line-height:1.45;margin:5px 0 7px;overflow-wrap:anywhere}.dimension p{font-size:13px;line-height:1.6;color:var(--muted);margin:0;overflow-wrap:anywhere}.section{padding:13px 0;border-top:1px solid var(--line);white-space:pre-line;overflow-wrap:anywhere}.section h3{margin:0 0 6px}.section p{margin:0}.section .segment{font-size:14px}.full{border-top:1px solid var(--line);margin-top:8px;padding-top:14px}.full summary{font-weight:700;font-size:17px;cursor:pointer}.full-body{padding-top:14px;overflow-wrap:anywhere}.full-body h2{margin:19px 0 8px;font-size:19px}.full-body h3{margin:18px 0 7px}.full-body p{white-space:pre-line;margin:6px 0 10px;line-height:1.65}.full-body ul{padding-left:24px}.full-body pre{white-space:pre-wrap;background:var(--bg);padding:10px;border-radius:6px;overflow-wrap:anywhere}.table-wrap{overflow-x:auto;max-width:100%;margin:10px 0}.table-wrap table{border-collapse:collapse;width:100%;font-size:13px;text-align:left}.table-wrap td,.table-wrap th{border:1px solid var(--line);padding:7px 10px;vertical-align:top;overflow-wrap:anywhere}.table-wrap th{background:var(--head)}.evidence{margin-top:12px;font-size:12px;overflow-wrap:anywhere}footer{font-size:12px;color:var(--muted);margin-top:18px}.result-label{font-weight:700;color:var(--ink)}
+@media(max-width:800px){main{padding:0 14px 25px}.layout{grid-template-columns:1fr}.archive{position:static}.list{max-height:230px}.head{align-items:start}.panel{padding:14px}}
+@media(max-width:420px){.dimension-grid{grid-template-columns:1fr}.head{flex-direction:column;gap:10px}.report-top h2{font-size:22px}.metadata{gap:6px 15px}.list{max-height:210px}}
+@media print{:root{color-scheme:light;--bg:#fff;--card:#fff;--ink:#111;--muted:#444;--line:#ccc;--head:#f2f2f2;--accent:#333}body{background:#fff}main{max-width:none;padding:0}nav,.head,.notice,.archive,.actions,footer,#copy-status{display:none!important}.layout{display:block}.report{border:0;padding:0}.dimension-grid{grid-template-columns:1fr 1fr}.dimension,.conclusion,.section,.metadata{break-inside:avoid}.full{display:block}.full-body{font-size:12px}table{break-inside:auto}tr{break-inside:avoid}.table-wrap{overflow:visible}.full summary{display:none}a{color:#222}}
+</style>
+</head>
+<body>
+<main>
+  <nav aria-label="页面导航"><a href="data.html"><strong>SQRC</strong></a><a href="data.html">← 返回数据中心</a></nav>
+  <header class="head"><div><h1>个股研究报告中心</h1><p>ChatGPT 独立研究归档 · 技术、资金、情绪、威科夫</p></div><button type="button" class="primary" id="refresh">刷新档案</button></header>
+  <div id="notice" class="notice" role="status">正在读取正式分支中的研究报告归档…</div>
+  <div class="layout">
+    <aside class="panel archive">
+      <h2>历史研究报告</h2>
+      <div class="filters"><input id="search" type="search" placeholder="搜索股票或报告" aria-label="搜索股票或报告"><select id="ticker" aria-label="筛选股票"><option value="">所有股票</option></select><select id="date" aria-label="筛选行情日"><option value="">所有行情日</option></select></div>
+      <div class="count" id="count" aria-live="polite">读取中…</div>
+      <div class="list" id="list" aria-label="选择报告"></div>
+      <p class="muted">目录筛选日期来自档案文件名；正文区显示报告明确注明的实际日期。</p>
+    </aside>
+    <article class="panel report" id="report" aria-live="polite"><p class="empty">选择档案后查看分析结论。</p></article>
+  </div>
+  <footer>仅展示正式分支的公开研究报告。报告可能是盘中快照、补记或尚未验证的观察，不能作为实时行情、已验证预测或正式交易信号。<a href="https://github.com/uscrecycling-bit/git/tree/main/shared/分析报告/ChatGPT">GitHub 档案目录</a>。</footer>
+</main>
+<script type="module" src="research.mjs"></script>
+</body>
+</html>
