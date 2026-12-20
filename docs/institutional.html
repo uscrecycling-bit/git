@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>机构数据中心 · SQRC</title>
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f2f6fa,#0a1421);--panel:light-dark(#fff,#111f30);--ink:light-dark(#16283a,#e5effa);--muted:light-dark(#53677b,#9caec2);--line:light-dark(#d8e1e9,#293b50);--accent:light-dark(#12688b,#60c5e6);--green:light-dark(#14774b,#67d6a1);--amber:light-dark(#976000,#ffc66c);--red:light-dark(#ac2929,#ff9595);--blue:light-dark(#3b638c,#abd0f9)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
+a{color:var(--accent);text-decoration:none}a:hover{text-decoration:underline}a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+.shell{max-width:1420px;margin:auto;padding:0 32px 36px}
+.top{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:20px 0;border-bottom:1px solid var(--line);font-weight:650}
+.brand{display:flex;align-items:center;gap:10px}.brand strong{font-size:20px;letter-spacing:.08em;color:var(--ink)}.brand span{font-size:13px;color:var(--muted);font-weight:500}
+.head{display:flex;justify-content:space-between;align-items:end;gap:20px;padding:30px 0 22px}.head h1{font-size:clamp(27px,3.1vw,40px);letter-spacing:-.04em;line-height:1.15;margin:0 0 8px}.subtitle{margin:0;color:var(--muted)}.head-tools{display:flex;align-items:center;gap:12px;flex-wrap:wrap;justify-content:flex-end}
+button,input,select{font:inherit;color:var(--ink);border:1px solid var(--line);border-radius:7px;background:var(--panel);padding:9px 12px}button{cursor:pointer;font-weight:600}button:hover:not(:disabled){border-color:var(--accent)}button:disabled{opacity:.65;cursor:wait}.refresh{background:var(--accent);border-color:var(--accent);color:light-dark(#fff,#092436)}
+.meta{display:flex;gap:12px 24px;flex-wrap:wrap;padding:10px 0 19px;font-size:13px;color:var(--muted)}.meta b{color:var(--ink);font-variant-numeric:tabular-nums}
+.metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}.metric{min-width:0;padding:18px 20px;border:1px solid var(--line);background:var(--panel);border-radius:10px}.metric .name{font-size:14px;color:var(--muted)}.metric .value{font-size:30px;letter-spacing:-.035em;font-weight:700;font-variant-numeric:tabular-nums;margin:5px 0 0;line-height:1.35}.metric small{font-size:12px;color:var(--muted)}.metric .unit{font-size:13px;font-weight:500;color:var(--muted);margin-left:5px}
+.health{display:grid;grid-template-columns:1.15fr 1fr;gap:12px;margin:14px 0 26px}.panel{border:1px solid var(--line);background:var(--panel);border-radius:10px;padding:18px 20px;min-width:0}.panel h2{font-size:16px;margin:0 0 10px}.health .panel p{margin:0 0 9px;font-size:13px;color:var(--muted)}.coverage-row{display:grid;grid-template-columns:112px 1fr auto;align-items:center;gap:10px;margin-top:12px;font-size:13px}.track{height:8px;background:var(--line);border-radius:6px;overflow:hidden}.track i{display:block;height:100%;background:var(--green);border-radius:6px}.track .low{background:var(--amber)}.number{font-variant-numeric:tabular-nums;white-space:nowrap}.status-line{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:9px 0}.pill{display:inline-flex;gap:6px;align-items:center;font-size:12px;font-weight:650;border:1px solid currentColor;padding:2px 8px;border-radius:6px;white-space:normal}.pill:before{content:"";border-radius:50%;width:7px;height:7px;background:currentColor;flex:none}.ok{color:var(--green)}.warning,.pending,.private{color:var(--amber)}.failed{color:var(--red)}.stored,.delayed{color:var(--blue)}
+.notice{padding:12px 14px;border:1px solid var(--line);border-left:3px solid var(--amber);border-radius:6px;color:var(--muted);font-size:13px;margin:0 0 16px;overflow-wrap:anywhere}
+.catalog-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 12px}.catalog-head h2{font-size:21px;margin:0}.catalog-head span{color:var(--muted);font-size:13px}
+.filters{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12px}.tabs{display:flex;flex-wrap:wrap;gap:6px}.tab{font-size:13px;font-weight:500;padding:7px 10px}.tab[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:light-dark(#fff,#092436)}.searches{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.searches input{width:200px}.searches select{max-width:190px}
+.group{margin-bottom:18px;border:1px solid var(--line);border-radius:9px;overflow:hidden;background:var(--panel)}.group h3{font-size:15px;margin:0;padding:12px 16px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;gap:8px}.group h3 small{font-weight:400;color:var(--muted)}
+table{width:100%;border-collapse:collapse;table-layout:fixed;text-align:left;font-size:13px}thead{background:var(--bg);color:var(--muted)}th{font-weight:600;vertical-align:top}th,td{padding:10px 13px;vertical-align:top;overflow-wrap:anywhere}td{border-top:1px solid var(--line)}tr:first-child td{border-top:0}td strong{font-size:14px}.sub{font-size:12px;color:var(--muted);display:block;margin-top:3px}.date{font-variant-numeric:tabular-nums}.row-note{font-size:12px;color:var(--muted);margin-top:5px;line-height:1.5}.links{display:flex;flex-wrap:wrap;gap:5px 10px}.empty{padding:24px;text-align:center;color:var(--muted)}footer{margin:24px 0 0;font-size:12px;color:var(--muted);border-top:1px solid var(--line);padding-top:18px}footer p{margin:5px 0}
+@media(max-width:900px){.shell{padding:0 16px 25px}.head{align-items:start;flex-direction:column}.head-tools{justify-content:flex-start}.metrics{grid-template-columns:1fr 1fr}.health{grid-template-columns:1fr}table{table-layout:auto}th,td{padding:10px 8px}}
+@media(max-width:650px){.top{padding:14px 0}.brand span{display:none}.head{padding:22px 0 12px}.metric{padding:13px}.metric .value{font-size:26px}.panel{padding:14px}.coverage-row{grid-template-columns:90px 1fr auto;gap:7px;font-size:12px}.searches{width:100%}.searches input{flex:1;min-width:0;width:auto}.searches select{max-width:43%}.group h3{padding:12px}.group table,.group tbody,.group tr,.group td{display:block;width:100%}.group thead,.group colgroup{display:none}.group tr{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:14px;border-bottom:1px solid var(--line)}.group tr:last-child{border-bottom:0}.group td{border:0;padding:0;min-width:0}.group td:before{content:attr(data-label);display:block;color:var(--muted);font-size:11px;margin-bottom:3px}.group td:first-child,.group td:last-child,.group td:nth-child(5){grid-column:1/-1}.group td:first-child:before{display:none}.catalog-head{align-items:start}.links{gap:6px 12px}}
+</style>
+</head>
+<body>
+<main class="shell">
+  <nav class="top" aria-label="页面导航"><a class="brand" href="data.html"><strong>SQRC</strong><span>量化研究中心</span></a><a href="data.html">← 返回数据图表</a></nav>
+  <header class="head"><div><h1>机构数据中心</h1><p class="subtitle">Institutional Data Center · 数据覆盖与采集质量</p></div><div class="head-tools"><a href="https://github.com/uscrecycling-bit/git/actions">采集工作流</a><button class="refresh" id="refresh" type="button">刷新数据</button></div></header>
+  <div class="meta" id="meta" aria-live="polite">正在读取正式分支的最新资料…</div>
+  <div class="metrics" id="metrics" aria-label="历史数据覆盖"></div>
+  <div class="health">
+    <section class="panel"><h2>最新交易日覆盖率</h2><div id="coverage">正在读取体检报告…</div></section>
+    <section class="panel"><h2>数据库状态</h2><div id="health" aria-live="polite">正在读取各来源…</div></section>
+  </div>
+  <div id="notice" class="notice" hidden></div>
+  <section aria-labelledby="catalog-title">
+    <div class="catalog-head"><h2 id="catalog-title">数据目录</h2><span id="visible-count" aria-live="polite"></span></div>
+    <div class="filters"><div class="tabs" id="tabs" aria-label="数据分类"></div><div class="searches"><input id="search" type="search" placeholder="搜索数据或供应商" aria-label="搜索数据或供应商"><select id="status" aria-label="筛选状态"><option value="">全部状态</option><option value="attention">需关注 / 待验证</option><option value="ok">最新数据</option><option value="stored">已有数据</option><option value="delayed">延迟发布</option><option value="failed">采集异常</option><option value="private">私有归档待验证</option></select></div></div>
+    <div id="catalog"><div class="empty">正在加载…</div></div>
+  </section>
+  <noscript><p>此只读页面需要启用 JavaScript；也可以直接阅读 <a href="https://github.com/uscrecycling-bit/git/blob/main/shared/数据库体检.md">数据库体检</a>。</p></noscript>
+  <footer><p>口径：历史覆盖是清单登记的标的数、行数或交易日数，不保证最后一天全部有数据。各表可能重叠，不能将行数或标的数直接相加。</p><p>数据状态以正式分支公开证据为准，并非供应商实时连通性检测。报告期、申报日、观察时间与页面读取时间分别展示；延迟来源不按股票交易日强行判定。</p><p><a href="https://github.com/uscrecycling-bit/git">源代码</a> · <a href="https://github.com/uscrecycling-bit/git/blob/main/shared/数据库体检.md">体检报告</a> · 仅供研究，不构成投资建议。</p></footer>
+</main>
+<script type="module" src="institutional.mjs"></script>
+</body>
+</html>
