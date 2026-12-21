@@ -19,6 +19,8 @@ def test_refresh_rotates_and_persists(tmp_path):
  store=TokenStore(tmp_path/"token.json"); oauth=LocalOAuth(cfg(),m,store)
  t=oauth.refresh(Token("old","refresh",0))
  assert t.access_token=="new" and store.load().refresh_token=="rotated"
+ assert m.calls[0][1]["headers"]["Authorization"].startswith("Basic ")
+ assert m.calls[0][1]["data"]["grant_type"]=="refresh_token"
 def test_oauth_never_auto_starts_interactive_listener():
  with pytest.raises(RuntimeError,match="trusted-device"): LocalOAuth(cfg(),Mock(),TokenStore("/tmp/nope")).authorize()
 def test_get_contract_and_metadata():
