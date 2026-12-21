@@ -597,6 +597,13 @@ def test_free_chat_requires_private_mention_and_both_allowlists():
         assert not may_handle_message(**changed)
 
 
+def test_router_does_not_analyze_greetings_after_remembered_ticker():
+    assert parse_intent("你好", "MU").tool == "help"
+    assert parse_intent("谢谢", "TSLA").tool == "help"
+    assert parse_intent("它怎么样", "MU") == type(parse_intent("分析MU"))("analyze", "MU")
+    assert parse_intent("继续看", "TSLA") == type(parse_intent("分析TSLA"))("analyze", "TSLA")
+
+
 def test_router_rejects_non_allowlisted_tool():
     with pytest.raises(ValueError, match="tool_not_allowed"):
         validate_intent(type("Intent", (), {"tool": "shell", "ticker": "", "detail": False})())
