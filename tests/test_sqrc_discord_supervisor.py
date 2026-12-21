@@ -139,6 +139,6 @@ def test_logger_rotates_while_writing(tmp_path):
 def test_docs_define_single_gateway_owner_and_optional_chat_archive_flags():
     root = Path(__file__).resolve().parents[1]
     docs = (root / "docs/sqrc-ai-quant-bot-v1.md").read_text(encoding="utf-8")
-    assert "仅允许一个进程使用同一 Discord token" in docs
+    assert "Only one process may use a given Discord bot token at a time" in docs
     assert "SQRC_DISCORD_MESSAGE_CONTENT_ENABLED=true" in docs
     assert "SQRC_DISCORD_REPORT_CHANNEL_ID" in docs
