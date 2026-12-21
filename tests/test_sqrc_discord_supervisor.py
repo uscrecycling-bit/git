@@ -79,6 +79,9 @@ def test_deployment_templates_are_restartable_and_query_only():
     assert "--env-file" in runner and "supervisor.log" in runner
     assert "-AtStartup" in windows and "-RestartCount 999" in windows
     assert "SQRC_DISCORD_BOT_TOKEN" in windows and "Write-Output $token" not in windows
+    assert '"SQRC_DISCORD_MESSAGE_CONTENT_ENABLED=$messageContent"' in windows
+    assert '"SQRC_DISCORD_REPORT_CHANNEL_ID=$archiveChannelId"' in windows
+    assert "^(?!0+$)[0-9]{1,20}$" in windows
     assert "<key>KeepAlive</key>" in mac and "<key>RunAtLoad</key>" in mac
     assert "CHANGE_ME" in mac  # template requires explicit host paths
 
