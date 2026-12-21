@@ -82,7 +82,7 @@ if ($messageContent -notin @("true", "false")) {
     $token = $null
     throw "Free-form chat setting must be true or false."
 }
-if ($archiveChannelId -and $archiveChannelId -notmatch '^(?!0+$)[0-9]{1,20}
+if ($archiveChannelId -and $archiveChannelId -notmatch '^(?!0+$)[0-9]{1,20}$') {
     $token = $null
     throw "Report archive channel ID must contain digits only."
 }
