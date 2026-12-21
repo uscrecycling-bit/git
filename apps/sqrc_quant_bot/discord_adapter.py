@@ -13,6 +13,7 @@ from pathlib import Path
 from .alerts import AlertEngine, render_alert
 from .analysis import AnalysisService, render_text
 from .charting import render_card
+from .conversation import ConversationStore, current_full_report, detailed_report, may_handle_message, parse_intent, validate_intent, with_current_snapshot_context
 from .data import RepositoryReader, normalize_symbol
 from .stream import AlpacaWebSocket
 
@@ -33,24 +34,27 @@ def _write_gateway_health(path: Path, state: str) -> None:
 
 
 def parse_chinese_query(query: str, default_ticker: str = "") -> tuple[str, str]:
-    """Parse narrow local commands; no model call and no conversation data stored here."""
-    text = str(query).strip()
-    upper = text.upper()
-    candidates = [x.replace(".", "-") for x in SYMBOL_PATTERN.findall(upper) if x not in NON_SYMBOLS]
-    ticker = candidates[0] if candidates else default_ticker
-    if any(w in upper for w in ("WAVE", "波浪", "浪形", "浪图", "浪数", "第几浪", "艾略特")):
-        return "wave", ticker
-    if any(w in upper for w in ("海龟", "TURTLE", "S1", "S2", "止损", "突破")):
-        return "turtle", ticker
-    if any(w in text for w in ("资金", "主力", "恐惧贪婪", "情绪")):
-        return "flow", ticker
-    if any(w in text for w in ("状态", "数据源", "连接", "延迟")):
-        return "status", ""
-    if any(w in text for w in ("大盘", "市场")):
-        return "market", ""
-    if any(w in text for w in ("报价", "现价", "收盘价", "价格")):
-        return "quote", ticker
-    return ("analyze", ticker) if ticker else ("help", "")
+    """Compatibility wrapper for the local Chinese tool router."""
+    intent = validate_intent(parse_intent(query, default_ticker))
+    return intent.tool, intent.ticker
+
+
+
+def message_content_opted_in(env=None) -> bool:
+    """Privileged Discord message content is opt-in; slash commands do not need it."""
+    import os as _os
+    values = _os.environ if env is None else env
+    return str(values.get("SQRC_DISCORD_MESSAGE_CONTENT_ENABLED", "")).strip().lower() in {"1", "true", "yes"}
+
+
+async def send_private_reply(user, *, content=None, file=None, allowed_mentions=None):
+    """Only DM the addressed user; never fall back to a public channel reply."""
+    kwargs = {"allowed_mentions": allowed_mentions}
+    if content is not None:
+        kwargs["content"] = content
+    if file is not None:
+        kwargs["file"] = file
+    return await user.send(**kwargs)
 
 
 def _ids(name: str) -> set[int]:
@@ -106,9 +110,19 @@ def run_discord_bot(root: Path | None = None, *, live_alerts: bool = False,
     stream = AlpacaWebSocket(watch, alert_engine.on_event, feed=feed)
     worker = threading.Thread(target=stream.run, name="sqrc-alpaca-stream", daemon=True)
     intents = discord.Intents.none()
+    # Required only for explicit private-channel mentions/replies. Enable this
+    # privileged intent in the Discord Developer Portal; slash commands remain.
+    intents.guilds = True
+    message_content_enabled = message_content_opted_in()
+    intents.messages = message_content_enabled
+    intents.message_content = message_content_enabled
     loop_ref = {"loop": None}
     # The query remembers only each user's last stock, never another user's context.
-    user_symbols: dict[int, str] = {}
+    user_symbols: dict[tuple[int, int, int], str] = {}
+    conversations = ConversationStore()
+
+    def interaction_key(interaction):
+        return (int(interaction.guild_id or 0), int(interaction.channel_id or 0), int(interaction.user.id))
 
     class SQRCClient(discord.Client):
         async def setup_hook(self):
@@ -177,7 +191,7 @@ def run_discord_bot(root: Path | None = None, *, live_alerts: bool = False,
         if not await require_access(interaction):
             return
         ticker = normalize_symbol(ticker)
-        user_symbols[interaction.user.id] = ticker
+        user_symbols[interaction_key(interaction)] = ticker
         await interaction.response.defer(ephemeral=True, thinking=True)
         card = await asyncio.to_thread(service.analyze, ticker)
         await interaction.followup.send(render_text(card), ephemeral=True)
@@ -202,8 +216,35 @@ def run_discord_bot(root: Path | None = None, *, live_alerts: bool = False,
             return
         audit_interaction(interaction, True, "analysis_ok")
 
-    async def analyze_cmd(interaction: discord.Interaction, ticker: str):
-        await analyze_response(interaction, ticker)
+    async def analyze_cmd(interaction: discord.Interaction, ticker: str, detail: bool = False):
+        if detail:
+            await report_response(interaction, ticker)
+        else:
+            await analyze_response(interaction, ticker)
+
+    async def report_response(interaction: discord.Interaction, ticker: str):
+        if not await require_access(interaction):
+            return
+        ticker = normalize_symbol(ticker)
+        user_symbols[interaction_key(interaction)] = ticker
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        card = await asyncio.to_thread(service.analyze, ticker)
+        report = with_current_snapshot_context(current_full_report(root, ticker, card.get("as_of")) or detailed_report(card), card)
+        for start in range(0, len(report), 1800):
+            await interaction.followup.send(report[start:start + 1800], ephemeral=True)
+        if card.get("result_status") == "snapshot":
+            try:
+                with tempfile.TemporaryDirectory(prefix="sqrc-report-") as temp:
+                    rendered = await asyncio.to_thread(render_card, service, ticker, Path(temp))
+                    for chart in rendered.get("charts", []):
+                        if Path(chart).is_file():
+                            await interaction.followup.send(file=discord.File(chart), ephemeral=True)
+            except (OSError, ValueError, KeyError):
+                pass
+        audit_interaction(interaction, True, "analysis_ok" if card.get("result_status") == "snapshot" else "analysis_degraded")
+
+    async def report_cmd(interaction: discord.Interaction, ticker: str):
+        await report_response(interaction, ticker)
 
     async def wave_cmd(interaction: discord.Interaction, ticker: str):
         await analyze_response(interaction, ticker, "wave")
@@ -212,7 +253,7 @@ def run_discord_bot(root: Path | None = None, *, live_alerts: bool = False,
         if not await require_access(interaction):
             return
         ticker = normalize_symbol(ticker)
-        user_symbols[interaction.user.id] = ticker
+        user_symbols[interaction_key(interaction)] = ticker
         await interaction.response.defer(ephemeral=True, thinking=True)
         card = await asyncio.to_thread(service.analyze, ticker)
         states = card.get("turtle", {})
@@ -238,7 +279,7 @@ def run_discord_bot(root: Path | None = None, *, live_alerts: bool = False,
         if not await require_access(interaction):
             return
         ticker = normalize_symbol(ticker)
-        user_symbols[interaction.user.id] = ticker
+        user_symbols[interaction_key(interaction)] = ticker
         await interaction.response.defer(ephemeral=True, thinking=True)
         card = await asyncio.to_thread(service.analyze, ticker)
         historical, sentiment = card.get("flow", {}), card.get("sentiment", {})
@@ -303,10 +344,16 @@ def run_discord_bot(root: Path | None = None, *, live_alerts: bool = False,
     async def ask_cmd(interaction: discord.Interaction, question: str):
         if not await require_access(interaction):
             return
-        default = user_symbols.get(interaction.user.id, "")
+        key = interaction_key(interaction)
+        default = conversations.last_ticker(key) or user_symbols.get(key, "")
         mode, ticker = parse_chinese_query(question, default)
+        if mode == "clear":
+            conversations.clear(key)
+            user_symbols.pop(key, None)
+            return await interaction.response.send_message("本账号在当前频道的临时上下文已清除。", ephemeral=True)
         if ticker:
-            user_symbols[interaction.user.id] = ticker
+            user_symbols[key] = ticker
+            conversations.remember(key, question, "", ticker)
         if mode == "help":
             return await interaction.response.send_message(
                 "可问：分析MU、MU现在处于第几浪、看TSLA海龟、看MU主力资金和情绪、MU报价、查看连接状态。"
@@ -319,6 +366,8 @@ def run_discord_bot(root: Path | None = None, *, live_alerts: bool = False,
             return await interaction.response.send_message("请提供股票代码。当前不会用其他用户的股票上下文。", ephemeral=True)
         if mode == "flow":
             return await flow_cmd(interaction, ticker)
+        if mode == "report":
+            return await report_response(interaction, ticker)
         if mode == "quote":
             return await quote_cmd(interaction, ticker)
         if mode == "wave":
@@ -327,8 +376,117 @@ def run_discord_bot(root: Path | None = None, *, live_alerts: bool = False,
             return await turtle_cmd(interaction, ticker)
         return await analyze_cmd(interaction, ticker)
 
+    async def handle_free_chat(message):
+        """Only authorized explicit mentions/replies in a private allowlisted channel."""
+        if not message_content_enabled or message.author.bot or message.webhook_id or message.guild is None:
+            return
+        uid, cid, gid = int(message.author.id), int(message.channel.id), int(message.guild.id)
+        # Enforce both lists before parsing text or calling any model/tool.
+        try:
+            private_channel = message.channel.permissions_for(message.guild.default_role).view_channel is False
+        except (AttributeError, TypeError):
+            return
+        if not private_channel or uid not in users or cid not in channels:
+            return
+        bot_id = int(client.user.id) if client.user else 0
+        content = str(message.content or "")
+        mentioned = bool(bot_id and re.search(rf"<@!?{bot_id}>", content))
+        replied = False
+        reference = getattr(message, "reference", None)
+        if reference and getattr(reference, "message_id", None):
+            referenced = getattr(reference, "resolved", None)
+            if referenced is None:
+                try:
+                    referenced = await message.channel.fetch_message(reference.message_id)
+                except (discord.DiscordException, OSError):
+                    referenced = None
+            replied = bool(referenced and getattr(getattr(referenced, "author", None), "id", None) == bot_id)
+        if not may_handle_message(user_id=uid, channel_id=cid, guild_id=gid,
+                                  is_bot=message.author.bot, private_channel=private_channel,
+                                  addressed_to_bot=(mentioned or replied), users=users, channels=channels):
+            return
+        if mentioned:
+            content = re.sub(rf"<@!?{bot_id}>", " ", content).strip()
+        content = (content or "请分析")[:800]
+        key = (gid, cid, uid)
+        try:
+            intent = validate_intent(parse_intent(content, conversations.last_ticker(key)))
+        except ValueError:
+            return
+        if intent.tool == "clear":
+            conversations.clear(key)
+            await send_private_reply(message.author, content="本频道本账号的临时对话上下文已清除。", allowed_mentions=discord.AllowedMentions.none())
+            return
+        if not conversations.allow_request(key):
+            return
+        if intent.tool == "help":
+            response = "可以直接问：分析特斯拉、它现在第几浪、有没有大单买入、给我详细报告。结果来自现有只读模块；缺失数据会标明不可用。"
+            await send_private_reply(message.author, content=response, allowed_mentions=discord.AllowedMentions.none())
+            conversations.remember(key, content, response)
+            return
+        ticker = intent.ticker
+        if intent.tool in {"analyze", "report", "wave", "turtle", "flow", "quote"} and not ticker:
+            response = "请先说股票代码或名称，例如“分析特斯拉”。我不会跨账号或频道猜测标的。"
+            await send_private_reply(message.author, content=response, allowed_mentions=discord.AllowedMentions.none())
+            conversations.remember(key, content, response)
+            return
+        attachments = []
+        try:
+            if intent.tool == "status":
+                response = "SQRC 机器人当前只提供仓库日线快照查询；此聊天未启动实时行情流或预警。"
+            elif intent.tool == "market":
+                card = await asyncio.to_thread(service.analyze, "SPY")
+                response = render_text(card)
+            else:
+                card = await asyncio.to_thread(service.analyze, normalize_symbol(ticker))
+                if intent.tool == "report":
+                    response = with_current_snapshot_context(current_full_report(root, ticker, card.get("as_of")) or detailed_report(card), card)
+                elif intent.tool == "wave":
+                    wave = card.get("elliott", {})
+                    response = f"{ticker} 波浪：{wave.get('label') or '数据不足'}；方向 {wave.get('direction') or '不足'}；暂定={wave.get('provisional', '未知')}。截至 {card.get('as_of') or '未知'}，仓库日线快照，非实时。"
+                elif intent.tool == "turtle":
+                    states = card.get("turtle", {})
+                    response = f"{ticker} 海龟 S1/S2（历史模型状态，非持仓）：" + "；".join(f"{name} 事件={states.get(name, {}).get('event') or '无新事件'}，止损={states.get(name, {}).get('stop') or '数据不足'}" for name in ("S1", "S2")) + f"。截至 {card.get('as_of') or '未知'}。"
+                elif intent.tool == "flow":
+                    flow, sentiment = card.get("flow", {}), card.get("sentiment", {})
+                    values = flow.get("values", {})
+                    detail = "；".join(f"{name}={value:,.0f}" for name, value in values.items() if value is not None) or "日线资金字段不足"
+                    response = (f"{ticker} 资金/情绪：日线资金 {flow.get('status')}，截至 {flow.get('as_of') or '未知'}；{detail}。"
+                                f"情绪 {sentiment.get('score') if sentiment.get('score') is not None else '数据不足'} ({sentiment.get('label', '未知')})，截至 {sentiment.get('as_of') or '未知'}。"
+                                "盘中逐笔大单未在此查询，不能判断实时大单买入。")
+                elif intent.tool == "quote":
+                    response = render_text(card).splitlines()[0] + "。这是仓库日线快照，不是实时报价。"
+                else:
+                    response = render_text(card)
+                if card.get("result_status") == "snapshot" and intent.tool in {"report", "wave", "turtle", "analyze"}:
+                    with tempfile.TemporaryDirectory(prefix="sqrc-chat-") as temp:
+                        rendered = await asyncio.to_thread(render_card, service, ticker, Path(temp))
+                        indices = [1] if intent.tool == "wave" else [2] if intent.tool == "turtle" else [0, 1, 2] if intent.tool == "report" else [0]
+                        import shutil
+                        for index in indices:
+                            target = runtime_root / f"chat-{gid}-{cid}-{uid}-{index}.png"
+                            shutil.copyfile(rendered["charts"][index], target)
+                            attachments.append(target)
+            for start in range(0, len(response), 1800):
+                await send_private_reply(message.author, content=response[start:start + 1800], allowed_mentions=discord.AllowedMentions.none())
+            for image in attachments:
+                if Path(image).is_file():
+                    with discord.File(image) as upload:
+                        await send_private_reply(message.author, file=upload, allowed_mentions=discord.AllowedMentions.none())
+                    Path(image).unlink(missing_ok=True)
+            conversations.remember(key, content, response, ticker)
+        except (discord.DiscordException, OSError, ValueError, KeyError) as exc:
+            for image in attachments:
+                Path(image).unlink(missing_ok=True)
+            print("sqrc_discord_chat_error=" + type(exc).__name__, flush=True)
+
+    @client.event
+    async def on_message(message):
+        await handle_free_chat(message)
+
     commands = [
-        app_commands.Command(name="analyze", description="显示股票分析快照", callback=analyze_cmd),
+        app_commands.Command(name="analyze", description="显示股票分析快照，可选详细报告", callback=analyze_cmd),
+        app_commands.Command(name="report", description="显示只读详细分析和图表", callback=report_cmd),
         app_commands.Command(name="wave", description="显示艾略特标签与确认拐点图", callback=wave_cmd),
         app_commands.Command(name="turtle", description="显示海龟 S1/S2 状态与图", callback=turtle_cmd),
         app_commands.Command(name="flow", description="查看主力资金快照和情绪", callback=flow_cmd),
@@ -418,3 +576,4 @@ def run_discord_bot(root: Path | None = None, *, live_alerts: bool = False,
         if worker.is_alive():
             worker.join(timeout=5)
         runtime.cleanup()
+
