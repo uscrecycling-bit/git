@@ -16,6 +16,8 @@ from datetime import datetime, timezone
 
 ROOT = Path(__file__).resolve().parents[1]
 REQUIRED = ("SQRC_DISCORD_BOT_TOKEN", "SQRC_DISCORD_USER_IDS", "SQRC_DISCORD_CHANNEL_IDS")
+OPTIONAL = ("SQRC_DISCORD_MESSAGE_CONTENT_ENABLED", "SQRC_DISCORD_REPORT_CHANNEL_ID")
+ALLOWED = frozenset(REQUIRED + OPTIONAL)
 
 
 def configure_logger(log_file: Path | None = None, *, max_bytes: int = 5 * 1024 * 1024,
@@ -88,7 +90,7 @@ def _read_env_file(path: Path) -> dict[str, str]:
             raise ValueError(f"invalid_environment_line:{line_number}")
         name, value = line.split("=", 1)
         name = name.strip()
-        if name not in REQUIRED:
+        if name not in ALLOWED:
             raise ValueError(f"unsupported_environment_name:{name}")
         if name in values:
             raise ValueError(f"duplicate_environment_name:{name}")
@@ -97,6 +99,10 @@ def _read_env_file(path: Path) -> dict[str, str]:
             raise ValueError(f"empty_environment_value:{name}")
         if len(value) >= 2 and value[0] == value[-1] and value[0] in {"'", '"'}:
             raise ValueError(f"quoted_values_not_supported:{name}")
+        if name == "SQRC_DISCORD_MESSAGE_CONTENT_ENABLED" and value.lower() not in {"true", "false", "1", "0", "yes", "no"}:
+            raise ValueError("invalid_environment_value:SQRC_DISCORD_MESSAGE_CONTENT_ENABLED")
+        if name == "SQRC_DISCORD_REPORT_CHANNEL_ID" and not value.isdigit():
+            raise ValueError("invalid_environment_value:SQRC_DISCORD_REPORT_CHANNEL_ID")
         values[name] = value
     missing = [name for name in REQUIRED if not values.get(name)]
     if missing:
