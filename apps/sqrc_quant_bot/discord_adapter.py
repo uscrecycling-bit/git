@@ -5,6 +5,7 @@ import asyncio
 import json
 import os
 import re
+import sqlite3
 import tempfile
 import threading
 import uuid
@@ -17,6 +18,7 @@ from .charting import render_card
 from .conversation import ConversationStore, current_full_report, detailed_report, may_handle_message, parse_intent, validate_intent, with_current_snapshot_context
 from .data import RepositoryReader, normalize_symbol
 from .stream import AlpacaWebSocket
+from .report_archive import ReportArchiveStore, make_report_id, private_archive_channel_allowed, publish_report
 
 SYMBOL_PATTERN = re.compile(r"(?<![A-Z0-9])[A-Z]{1,5}(?:[.-][A-Z0-9]{1,4})?(?![A-Z0-9])")
 NON_SYMBOLS = {"S1", "S2", "RSI", "MACD", "SMA", "ATR", "ADX", "RVOL", "OBV", "AI"}
@@ -58,6 +60,16 @@ def format_quote(card: dict, ticker: str) -> str:
     return (f"{ticker} 最近仓库日线收盘 {close:.2f}，截至 {card.get('as_of') or '未知'}"
             f"{change_text}。来源 {card.get('data_source') or '未知'}；"
             f"质量 {card.get('data_quality') or '未知'}。不是实时报价。")
+
+def report_render_matches(card: dict, rendered: dict) -> bool:
+    """Reject charts rendered from a different ticker/date/source snapshot."""
+    rendered_card = rendered.get("card") if isinstance(rendered, dict) else None
+    return (isinstance(rendered_card, dict)
+            and str(rendered_card.get("ticker", "")).upper() == str(card.get("ticker", "")).upper()
+            and rendered_card.get("as_of") == card.get("as_of")
+            and rendered_card.get("data_source") == card.get("data_source")
+            and rendered_card.get("result_status") == "snapshot")
+
 
 def parse_chinese_query(query: str, default_ticker: str = "") -> tuple[str, str]:
     """Compatibility wrapper for the local Chinese tool router."""
@@ -126,6 +138,15 @@ def run_discord_bot(root: Path | None = None, *, live_alerts: bool = False,
         raise RuntimeError("只读联机测试要求同时配置 SQRC_DISCORD_USER_IDS 与 SQRC_DISCORD_CHANNEL_IDS。")
     reader = RepositoryReader(root)
     service = AnalysisService(reader)
+    raw_report_channel = os.getenv("SQRC_DISCORD_REPORT_CHANNEL_ID", "").strip()
+    report_archive_enabled = raw_report_channel.isdigit() and int(raw_report_channel) > 0
+    report_archive_channel_id = int(raw_report_channel) if report_archive_enabled else 0
+    try:
+        report_archive_store = (ReportArchiveStore(root / ".sqrc_bot_runtime" / "report-archive.sqlite3")
+                                if report_archive_enabled else None)
+    except (OSError, ValueError, sqlite3.Error):
+        report_archive_enabled = False
+        report_archive_store = None
     watch = sorted(set(reader.watchlist()) | {"MU", "SPCX", "TSLA", "VST"})
     feed = os.getenv("SQRC_ALPACA_FEED", "sip").strip().lower()
     runtime = tempfile.TemporaryDirectory(prefix="sqrc-query-only-")
@@ -247,6 +268,58 @@ def run_discord_bot(root: Path | None = None, *, live_alerts: bool = False,
         else:
             await analyze_response(interaction, ticker)
 
+    async def archive_detailed_report(guild, ticker: str, card: dict, report: str, chart_paths: list[str]):
+        """Persist a validated report only to the explicitly configured private channel."""
+        if not report_archive_enabled or report_archive_store is None:
+            return "disabled"
+        try:
+            channel = client.get_channel(report_archive_channel_id)
+            if channel is None:
+                channel = await client.fetch_channel(report_archive_channel_id)
+            if (guild is None or getattr(channel, "guild", None) is None
+                    or getattr(client, "user", None) is None):
+                return "blocked"
+            if getattr(channel, "type", None) not in {discord.ChannelType.text, discord.ChannelType.news}:
+                return "blocked"
+            if not private_archive_channel_allowed(
+                    channel, guild_id=int(guild.id), authorized_user_ids=users,
+                    bot_user_id=int(client.user.id)):
+                return "blocked"
+            model_version = str(card.get("model_version") or
+                                os.getenv("SQRC_REPORT_MODEL_VERSION", "未单独标记"))
+            report_id = make_report_id(ticker, card.get("as_of") or "", model_version, report)
+            archived_text = (f"报告编号：{report_id}\n标的：{ticker}\n"
+                             f"行情日期：{card.get('as_of') or '未知'}\n"
+                             f"数据来源：{card.get('data_source') or '未知'}\n"
+                             f"数据质量：{card.get('data_quality') or card.get('result_status') or '未知'}\n"
+                             f"模型版本：{model_version}\n\n{report}")
+            embed = discord.Embed(
+                title=f"{ticker} 量化分析报告 · {card.get('as_of') or '日期未知'}",
+                description=archived_text[:3800],
+            )
+            embed.add_field(name="数据来源", value=str(card.get("data_source") or "未知")[:1024], inline=True)
+            embed.add_field(name="数据质量", value=str(card.get("data_quality") or "未知")[:1024], inline=True)
+            embed.add_field(name="模型版本", value=model_version[:1024], inline=True)
+            embed.set_footer(text=f"SQRC_REPORT_ID:{report_id}")
+            import io
+            files = [discord.File(io.BytesIO(archived_text.encode("utf-8")),
+                                  filename=f"{ticker}-{card.get('as_of') or 'unknown'}-{report_id[:8]}.md")]
+            files.extend(discord.File(path) for path in chart_paths)
+            try:
+                outcome = await publish_report(
+                    channel, report_archive_store, report_id, ticker=ticker, as_of=str(card.get("as_of") or ""),
+                    content=f"SQRC_REPORT_ID:{report_id}", embed=embed, files=files,
+                    allowed_mentions=discord.AllowedMentions.none(), bot_user_id=int(client.user.id),
+                )
+            finally:
+                for item in files:
+                    close = getattr(item, "close", None)
+                    if close:
+                        close()
+            return outcome
+        except (OSError, ValueError, TypeError, KeyError, AttributeError, sqlite3.Error, discord.DiscordException):
+            return "failed"
+
     async def report_response(interaction: discord.Interaction, ticker: str):
         if not await require_access(interaction):
             return
@@ -254,26 +327,46 @@ def run_discord_bot(root: Path | None = None, *, live_alerts: bool = False,
         conversations.remember(interaction_key(interaction), "", "", ticker)
         await interaction.response.defer(ephemeral=True, thinking=True)
         card = await asyncio.to_thread(service.analyze, ticker)
-        report = with_current_snapshot_context(
-            current_full_report(root, ticker, card.get("as_of")) or detailed_report(card), card)
+        report = with_current_snapshot_context(current_full_report(root, ticker, card.get("as_of")) or detailed_report(card), card)
         for start in range(0, len(report), 1800):
             await interaction.followup.send(report[start:start + 1800], ephemeral=True)
-        if card.get("result_status") != "snapshot" or card.get("data_quality") != "fresh" or not card.get("as_of"):
+        if (card.get("result_status") != "snapshot" or card.get("data_quality") != "fresh"
+                or not card.get("as_of")):
+            if report_archive_enabled:
+                await interaction.followup.send("报告数据缺失或过期，因此未写入归档。", ephemeral=True)
             audit_interaction(interaction, True, "analysis_degraded")
             return
         try:
             with tempfile.TemporaryDirectory(prefix="sqrc-report-") as temp:
                 rendered = await asyncio.to_thread(render_card, service, ticker, Path(temp))
-                charts = list(rendered.get("charts", []))
-                if not report_snapshot_ready(card, charts):
+                if not report_render_matches(card, rendered):
                     audit_interaction(interaction, True, "analysis_degraded")
                     return
-                for chart in charts:
-                    with discord.File(chart) as attachment:
-                        await interaction.followup.send(file=attachment, ephemeral=True)
+                chart_paths = [str(path) for path in rendered.get("charts", [])]
+                if len(chart_paths) != 3 or not all(Path(path).is_file() for path in chart_paths):
+                    audit_interaction(interaction, True, "analysis_degraded")
+                    return
+                for chart in chart_paths:
+                    await interaction.followup.send(file=discord.File(chart), ephemeral=True)
+                archive_state = await archive_detailed_report(interaction.guild, ticker, card, report, chart_paths)
         except (OSError, ValueError, KeyError, discord.DiscordException):
             audit_interaction(interaction, True, "analysis_degraded")
             return
+        if archive_state in {"blocked", "failed"}:
+            await interaction.followup.send(
+                "报告已在本次私密回复显示，但未保存到私人分析记录；请检查归档频道配置和权限。",
+                ephemeral=True,
+            )
+            audit_interaction(interaction, True, "analysis_archive_failed")
+            return
+        if archive_state == "sent":
+            await interaction.followup.send("详细报告和图表已保存到预配置私人分析记录。", ephemeral=True)
+        elif archive_state == "duplicate":
+            await interaction.followup.send("这份相同数据版本的报告已归档；未重复发送。", ephemeral=True)
+        elif archive_state == "in_flight":
+            await interaction.followup.send("这份报告的归档仍在处理中，尚未确认成功；稍后请查私人分析记录。", ephemeral=True)
+        elif archive_state == "disabled":
+            await interaction.followup.send("私人报告归档未启用；本次内容只保留在临时私密回复中。", ephemeral=True)
         audit_interaction(interaction, True, "analysis_ok")
 
     async def report_cmd(interaction: discord.Interaction, ticker: str):
