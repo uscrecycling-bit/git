@@ -254,19 +254,27 @@ def run_discord_bot(root: Path | None = None, *, live_alerts: bool = False,
         conversations.remember(interaction_key(interaction), "", "", ticker)
         await interaction.response.defer(ephemeral=True, thinking=True)
         card = await asyncio.to_thread(service.analyze, ticker)
-        report = with_current_snapshot_context(current_full_report(root, ticker, card.get("as_of")) or detailed_report(card), card)
+        report = with_current_snapshot_context(
+            current_full_report(root, ticker, card.get("as_of")) or detailed_report(card), card)
         for start in range(0, len(report), 1800):
             await interaction.followup.send(report[start:start + 1800], ephemeral=True)
-        if card.get("result_status") == "snapshot":
-            try:
-                with tempfile.TemporaryDirectory(prefix="sqrc-report-") as temp:
-                    rendered = await asyncio.to_thread(render_card, service, ticker, Path(temp))
-                    for chart in rendered.get("charts", []):
-                        if Path(chart).is_file():
-                            await interaction.followup.send(file=discord.File(chart), ephemeral=True)
-            except (OSError, ValueError, KeyError):
-                pass
-        audit_interaction(interaction, True, "analysis_ok" if card.get("result_status") == "snapshot" else "analysis_degraded")
+        if card.get("result_status") != "snapshot" or card.get("data_quality") != "fresh" or not card.get("as_of"):
+            audit_interaction(interaction, True, "analysis_degraded")
+            return
+        try:
+            with tempfile.TemporaryDirectory(prefix="sqrc-report-") as temp:
+                rendered = await asyncio.to_thread(render_card, service, ticker, Path(temp))
+                charts = list(rendered.get("charts", []))
+                if not report_snapshot_ready(card, charts):
+                    audit_interaction(interaction, True, "analysis_degraded")
+                    return
+                for chart in charts:
+                    with discord.File(chart) as attachment:
+                        await interaction.followup.send(file=attachment, ephemeral=True)
+        except (OSError, ValueError, KeyError, discord.DiscordException):
+            audit_interaction(interaction, True, "analysis_degraded")
+            return
+        audit_interaction(interaction, True, "analysis_ok")
 
     async def report_cmd(interaction: discord.Interaction, ticker: str):
         await report_response(interaction, ticker)
@@ -368,6 +376,8 @@ def run_discord_bot(root: Path | None = None, *, live_alerts: bool = False,
         if mode == "clear":
             conversations.clear(key)
             return await interaction.response.send_message("本账号在当前频道的临时上下文已清除。", ephemeral=True)
+        if mode == "clarify":
+            return await interaction.response.send_message("检测到多个股票代码，请一次指定一个标的再查询。", ephemeral=True)
         if ticker:
             conversations.remember(key, question, "", ticker)
             conversations.remember(key, question, "", ticker)
@@ -433,6 +443,9 @@ def run_discord_bot(root: Path | None = None, *, live_alerts: bool = False,
         if intent.tool == "clear":
             conversations.clear(key)
             await send_private_reply(message.author, content="本频道本账号的临时对话上下文已清除。", allowed_mentions=discord.AllowedMentions.none())
+            return
+        if intent.tool == "clarify":
+            await send_private_reply(message.author, content="检测到多个股票代码，请一次指定一个标的再查询。", allowed_mentions=discord.AllowedMentions.none())
             return
         if not conversations.allow_request(key):
             return
