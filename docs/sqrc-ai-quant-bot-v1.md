@@ -37,21 +37,42 @@ The manual GitHub Actions workflow `SQRC Discord 只读联机测试` runs a boun
 
 ### Long-running read-only service
 
-The Discord library reconnects the Gateway after transient network loss. `scripts/sqrc_discord_supervisor.py` restarts the bot process after an unrecoverable exit with capped exponential backoff, writes credential-free supervisor and gateway health files under `.sqrc_bot_runtime/`, and removes all `APCA_*` and `SQRC_ALPACA_*` environment variables from the child process. It never passes a live-alert flag. Health check:
+The Discord library reconnects the Gateway after transient network loss. scripts/sqrc_discord_supervisor.py restarts the bot process after an unrecoverable exit with capped exponential backoff and writes credential-free health files under .sqrc_bot_runtime/. It removes APCA_* and SQRC_ALPACA_* from the child process. Its optional --env-file accepts only the three Discord settings, does not execute shell syntax, and never includes values in errors. On POSIX, group/world-readable env files are refused.
 
-```powershell
-python scripts/sqrc_discord_supervisor.py status --root .
-```
+#### Windows (Task Scheduler)
 
-On the current Windows workstation, the short path is to provision the three Discord values outside the repository through the account's approved local credential/environment mechanism, then run:
+From the repository root, run:
 
-```powershell
-python scripts/sqrc_discord_supervisor.py run --root .
-```
+    python -m pip install -r requirements.txt
+    .\deploy\windows\install-sqrc-discord-task.ps1
 
-The process restarts after a crash while that supervisor stays running. Press `Ctrl+C` to stop it. The computer must stay powered, awake, and connected. To start it at boot or keep it running after logout, create a Windows Task Scheduler task under an authorized service account and provision credentials using that account's approved local mechanism; set the task to restart on failure. The repository does not install a background task or copy GitHub Secrets to Windows. For Linux, use a systemd service with `Restart=always` and a mode-600, host-local environment file outside the repository. For macOS, launch the same supervisor from a user LaunchAgent configured with the user's secure environment. No hosted runtime or paid subscription is included.
+The installer asks for the Discord token with hidden input and the two allowlists. It writes them under %LOCALAPPDATA%\SQRC\discord-bot.env and restricts the file to the current Windows account and SYSTEM. It separately asks for the Windows account password so Task Scheduler can run at boot after sign-out. Neither value is written to the repository or printed. The task starts after boot, runs with least privilege, has no time limit, retries a stopped supervisor, and writes .sqrc_bot_runtime\supervisor.log (rotated at 5 MB).
 
-Slash commands are `/analyze`, `/wave`, `/turtle`, `/flow`, `/quote`, `/market`, `/status`, and `/ask`. `/flow` shows the daily fund snapshot, provisional in-memory intraday estimate and fear/greed value with timestamps. `/quote` is explicitly the latest repository close, not a real-time quote. If both user and channel allowlists are configured, both must match. Chinese `/ask` is a fixed local router with only per-user last-symbol context; it is not a conversational AI and makes no external model calls. Alerts use a persistent per-channel outbox: a channel is marked delivered only after Discord's send succeeds, missing cached channels use `fetch_channel`, and failures retry up to five times before remaining visible as failed. Delivery is at-least-once across a crash between Discord acceptance and local acknowledgement. Alerts are suppressed when data is stale, delayed, outside the regular session or has an unresolved reconnect gap. The bot process must stay running for streaming/Discord operation; this PR does not deploy or claim a running service.
+    python scripts/sqrc_discord_supervisor.py status --root .
+    Get-ScheduledTask -TaskName "SQRC Discord Read-Only Bot"
+    Get-Content .sqrc_bot_runtime\supervisor.log -Wait
+    Stop-ScheduledTask -TaskName "SQRC Discord Read-Only Bot"
+    Start-ScheduledTask -TaskName "SQRC Discord Read-Only Bot"
+    Unregister-ScheduledTask -TaskName "SQRC Discord Read-Only Bot" -Confirm:$false
+
+The host must stay powered, awake, and connected. Disable sleep on AC power in Windows power settings; after an update or power loss, the task starts again at boot. A task cannot provide service while the computer is asleep or offline. The local env file is plaintext protected by Windows ACL; anyone with access to the service account or SYSTEM can read it. Use a dedicated account if other people share the computer.
+
+#### Linux (systemd)
+
+Install the repository for an unprivileged sqrcbot user, create /opt/sqrc/git/.sqrc_bot_runtime writable by that account, and copy deploy/systemd/sqrc-discord.service to /etc/systemd/system/. Put the three NAME=value lines in /etc/sqrc/discord-bot.env and restrict it with chmod 600. Update paths in the unit if needed, then run:
+
+    sudo systemctl daemon-reload
+    sudo systemctl enable --now sqrc-discord.service
+    sudo systemctl status sqrc-discord.service
+    sudo journalctl -u sqrc-discord.service -f
+    sudo systemctl restart sqrc-discord.service
+    sudo systemctl stop sqrc-discord.service
+
+#### macOS (launchd)
+
+Copy deploy/macos/com.uscrecycling.sqrc-discord.plist to ~/Library/LaunchAgents/, replace each /Users/CHANGE_ME path with absolute paths for the service account, and create ~/.config/sqrc/discord-bot.env with mode 600 using the same three names. Load with launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.uscrecycling.sqrc-discord.plist; inspect with launchctl print gui/$(id -u)/com.uscrecycling.sqrc-discord; stop with launchctl bootout gui/$(id -u)/com.uscrecycling.sqrc-discord. A LaunchAgent starts at user login, so keep that account logged in and prevent sleep for continuous service. For unattended service before login, use an appropriately administered LaunchDaemon and dedicated account.
+
+These are deployment artifacts only. No host in this task has been authorized or configured, so this PR does not claim that the bot is online. No GitHub Actions loop is used as a 24/7 host. The service is query-only; it does not enable live alerts, Alpaca streaming, paper/live orders, or model weight changes.
 
 ## Alpaca feed authorization
 

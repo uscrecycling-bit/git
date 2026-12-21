@@ -27,8 +27,49 @@ def _write_json(path: Path, payload: dict) -> None:
     os.replace(temp, path)
 
 
-def _clean_environment(health_path: Path) -> dict[str, str]:
-    env = os.environ.copy()
+def _read_env_file(path: Path) -> dict[str, str]:
+    """Read a strict KEY=value file containing only the three Discord settings.
+
+    Values are never included in errors or logs. No shell expansion, command
+    execution, quoting, or interpolation is supported.
+    """
+    try:
+        mode = path.stat().st_mode
+    except OSError as exc:
+        raise ValueError(f"cannot_read_environment_file:{path}") from exc
+    if os.name != "nt" and mode & 0o077:
+        raise ValueError(f"environment_file_permissions_too_open:{path}")
+    values: dict[str, str] = {}
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except (OSError, UnicodeError) as exc:
+        raise ValueError(f"invalid_environment_file:{path}") from exc
+    for line_number, raw in enumerate(lines, 1):
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        if "=" not in line:
+            raise ValueError(f"invalid_environment_line:{line_number}")
+        name, value = line.split("=", 1)
+        name = name.strip()
+        if name not in REQUIRED:
+            raise ValueError(f"unsupported_environment_name:{name}")
+        if name in values:
+            raise ValueError(f"duplicate_environment_name:{name}")
+        value = value.strip()
+        if not value or "\n" in value or "\r" in value:
+            raise ValueError(f"empty_environment_value:{name}")
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in {"'", '"'}:
+            raise ValueError(f"quoted_values_not_supported:{name}")
+        values[name] = value
+    missing = [name for name in REQUIRED if not values.get(name)]
+    if missing:
+        raise ValueError("missing_required_environment_names:" + ",".join(missing))
+    return values
+
+
+def _clean_environment(health_path: Path, source: dict[str, str] | None = None) -> dict[str, str]:
+    env = (os.environ if source is None else source).copy()
     for name in tuple(env):
         if name.startswith("APCA_") or name.startswith("SQRC_ALPACA_"):
             env.pop(name, None)
@@ -66,6 +107,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Run the read-only SQRC Discord bot with process restart and health status.")
     parser.add_argument("action", nargs="?", choices=("run", "status"), default="run")
     parser.add_argument("--root", type=Path, default=ROOT)
+    parser.add_argument("--env-file", type=Path, help="strict local KEY=value file; never printed")
     parser.add_argument("--restart-delay", type=int, default=10)
     args = parser.parse_args(argv)
     root = args.root.resolve()
@@ -76,7 +118,14 @@ def main(argv: list[str] | None = None) -> int:
         return _read_status(root)
     if not 1 <= args.restart_delay <= 300:
         parser.error("--restart-delay must be between 1 and 300 seconds")
-    missing = [name for name in REQUIRED if not os.getenv(name, "").strip()]
+    source_env = os.environ.copy()
+    if args.env_file:
+        try:
+            source_env.update(_read_env_file(args.env_file.resolve()))
+        except ValueError as exc:
+            print(f"sqrc_service_config_error={exc}", file=sys.stderr)
+            return 2
+    missing = [name for name in REQUIRED if not source_env.get(name, "").strip()]
     if missing:
         print("sqrc_service_config_error=missing_required_environment_names:" + ",".join(missing), file=sys.stderr)
         return 2
@@ -90,7 +139,7 @@ def main(argv: list[str] | None = None) -> int:
 
     attempts = 0
     bot_script = root / "scripts" / "sqrc_quant_bot.py"
-    child_env = _clean_environment(gateway_path)
+    child_env = _clean_environment(gateway_path, source_env)
     print("sqrc_service_started=true mode=query_only", flush=True)
     try:
         while not stopping.is_set():
