@@ -133,6 +133,7 @@ def run_discord_bot(root: Path | None = None, *, live_alerts: bool = False,
         card = await asyncio.to_thread(service.analyze, ticker)
         await interaction.followup.send(render_text(card), ephemeral=True)
         if card.get("result_status") != "snapshot":
+            audit_interaction(interaction, True, "response_sent")
             return
         with tempfile.TemporaryDirectory(prefix="sqrc-bot-") as temp:
             rendered = await asyncio.to_thread(render_card, service, ticker, Path(temp))
