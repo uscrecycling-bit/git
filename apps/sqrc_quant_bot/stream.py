@@ -370,6 +370,8 @@ class AlpacaWebSocket:
                         self.status.gap_unverified_symbols.add(ticker)
                     elif previous_bar is not None and not same_session:
                         self.status.baseline_symbols.discard(ticker)
+                    if ticker in self.status.gap_unverified_symbols:
+                        self.status.baseline_symbols.discard(ticker)
                     self._last_bar_at[ticker] = event_time
                     self.status.gap_status = "none" if not self.status.gap_unverified_symbols else "gap_detected_backfill_required"
                 self.status.state = "streaming" if self.status.gap_status == "none" else "streaming_gap_unverified"
