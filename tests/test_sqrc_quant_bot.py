@@ -106,7 +106,7 @@ def test_nyse_session_freshness_distinguishes_stale_future_and_gaps():
     assert _quality_status([pd.Timestamp("2026-12-17").date()], now)[0] == "stale"
     assert _quality_status([pd.Timestamp("2026-12-16").date(), pd.Timestamp("2026-12-18").date()], now)[0] == "gappy"
     assert _quality_status([pd.Timestamp("2026-12-21").date()], now)[0] == "future"
-    assert _quality_status([pd.Timestamp("2026-12-19").date()], now)[0] == "invalid"
+    assert _quality_status([pd.Timestamp("2026-12-12").date(), pd.Timestamp("2026-12-18").date()], now)[0] == "invalid"
 
 
 def test_chinese_query_routes_without_external_ai():
