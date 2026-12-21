@@ -50,7 +50,7 @@ From the repository root, run:
     python -m pip install -r requirements.txt
     .\deploy\windows\install-sqrc-discord-task.ps1
 
-The installer asks for the Discord token with hidden input, the two allowlists, and whether to enable free-form chat (default false); a private report channel ID is optional. It writes them under %LOCALAPPDATA%\SQRC\discord-bot.env and restricts the file to the current Windows account and SYSTEM. It separately asks for the Windows account password so Task Scheduler can run at boot after sign-out. Neither value is written to the repository or printed. The task starts after boot, runs with least privilege, has no time limit, retries a stopped supervisor, and writes .sqrc_bot_runtime\supervisor.log (rotated at 5 MB).
+The installer asks for the Discord token with hidden input, the two allowlists, and whether to enable free-form chat (default false); a private report channel ID is optional. It writes them under %LOCALAPPDATA%\SQRC\discord-bot.env and restricts the file to the current Windows account and SYSTEM. It separately asks for the Windows account password so Task Scheduler can run at boot after sign-out. Neither value is written to the repository or printed. The task starts after boot, runs with least privilege, has no time limit, retries a stopped supervisor, and writes .sqrc_bot_runtime\supervisor.log (rotated during runtime at 5 MB with two backups).
 
     python scripts/sqrc_discord_supervisor.py status --root .
     Get-ScheduledTask -TaskName "SQRC Discord Read-Only Bot"
