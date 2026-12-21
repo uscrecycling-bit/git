@@ -35,6 +35,10 @@ def main(argv: list[str] | None = None) -> int:
     probe.add_argument("--feeds", nargs="+", choices=sorted(FEEDS), default=["sip", "boats", "overnight"])
     discord = sub.add_parser("discord")
     discord.add_argument("--root", default=str(ROOT))
+    discord.add_argument("--enable-live-alerts", action="store_true",
+                         help="explicitly enable Alpaca stream and alert delivery; default is read-only query mode")
+    discord.add_argument("--duration-minutes", type=int, default=0,
+                         help="stop after N minutes (0 means run until stopped)")
     args = parser.parse_args(argv)
     reader = RepositoryReader(ROOT)
     service = AnalysisService(reader)
@@ -83,7 +87,10 @@ def main(argv: list[str] | None = None) -> int:
         return 0 if all(x.get("authorized") for x in result.values()) else 1
     if args.command == "discord":
         from apps.sqrc_quant_bot.discord_adapter import run_discord_bot
-        run_discord_bot(Path(args.root))
+        if not 0 <= args.duration_minutes <= 60:
+            parser.error("--duration-minutes must be between 0 and 60")
+        run_discord_bot(Path(args.root), live_alerts=args.enable_live_alerts,
+                        duration_minutes=args.duration_minutes)
         return 0
     return 2
 

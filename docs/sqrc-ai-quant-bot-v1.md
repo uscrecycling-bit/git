@@ -21,6 +21,8 @@ python scripts/sqrc_quant_bot.py check-feeds --feeds sip boats overnight
 python scripts/sqrc_quant_bot.py replay MU --system S1
 ```
 
+`discord` defaults to isolated query-only mode: it reads only the repository snapshot, does not start an Alpaca WebSocket and does not load prior alert outbox state. `--enable-live-alerts` is an explicit opt-in and remains blocked from deployment until the outstanding live-stream review findings are closed. For a bounded local read-only session, run `python scripts/sqrc_quant_bot.py discord --duration-minutes 10`.
+
 Dashboard and chart files are written to ignored `.sqrc_bot_runtime/`. The replay command walks historical bars through the existing Turtle state function, shows state changes, and has no simulated fills or orders.
 
 ## Optional Discord gateway
@@ -30,6 +32,8 @@ Set `SQRC_DISCORD_BOT_TOKEN`, `SQRC_DISCORD_USER_IDS` and/or `SQRC_DISCORD_CHANN
 ```powershell
 python scripts/sqrc_quant_bot.py discord
 ```
+
+The manual GitHub Actions workflow `SQRC Discord 只读联机测试` runs a 5/10/15-minute session, passes only the Discord bot token and user/channel allowlists, verifies the bot can fetch all configured allowlist channels, registers slash commands only in those guilds, and uploads a seven-day redacted audit artifact. It does not receive Alpaca or broker secrets. After the workflow is merged into the default branch, run it manually and during its online window send `/status`, `/analyze SPCX`, and `/wave MU` from an authorized user in an allowlisted channel. The audit records command names and the two requested tickers, never user IDs or free text. A successful action run proves login/channel access/command registration; the command tests must be exercised in Discord during that window to verify responses.
 
 Slash commands are `/analyze`, `/wave`, `/turtle`, `/flow`, `/quote`, `/market`, `/status`, and `/ask`. `/flow` shows the daily fund snapshot, provisional in-memory intraday estimate and fear/greed value with timestamps. `/quote` is explicitly the latest repository close, not a real-time quote. If both user and channel allowlists are configured, both must match. Chinese `/ask` is a fixed local router with only per-user last-symbol context; it is not a conversational AI and makes no external model calls. Alerts use a persistent per-channel outbox: a channel is marked delivered only after Discord's send succeeds, missing cached channels use `fetch_channel`, and failures retry up to five times before remaining visible as failed. Delivery is at-least-once across a crash between Discord acceptance and local acknowledgement. Alerts are suppressed when data is stale, delayed, outside the regular session or has an unresolved reconnect gap. The bot process must stay running for streaming/Discord operation; this PR does not deploy or claim a running service.
 

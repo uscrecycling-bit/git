@@ -119,6 +119,26 @@ def test_chinese_query_routes_without_external_ai():
     assert parse_chinese_query("看 MU 主力资金和情绪") == ("flow", "MU")
 
 
+def test_discord_cli_defaults_to_query_only(tmp_path, monkeypatch):
+    from apps.sqrc_quant_bot import discord_adapter
+    from scripts import sqrc_quant_bot as cli
+    calls = []
+    monkeypatch.setattr(discord_adapter, "run_discord_bot",
+                        lambda root, **kwargs: calls.append((root, kwargs)))
+    assert cli.main(["discord", "--root", str(tmp_path), "--duration-minutes", "10"]) == 0
+    assert calls == [(tmp_path, {"live_alerts": False, "duration_minutes": 10})]
+
+
+def test_query_only_launch_requires_both_discord_allowlists(monkeypatch):
+    pytest.importorskip("discord")
+    from apps.sqrc_quant_bot.discord_adapter import run_discord_bot
+    monkeypatch.setenv("SQRC_DISCORD_BOT_TOKEN", "dummy-token")
+    monkeypatch.setenv("SQRC_DISCORD_USER_IDS", "123")
+    monkeypatch.delenv("SQRC_DISCORD_CHANNEL_IDS", raising=False)
+    with pytest.raises(RuntimeError, match="requires|要求|同时配置"):
+        run_discord_bot(Path.cwd(), duration_minutes=1)
+
+
 def test_allowlist_requires_both_when_both_configured():
     class User:
         def __init__(self, user_id):

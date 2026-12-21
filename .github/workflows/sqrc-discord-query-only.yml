@@ -1,0 +1,76 @@
+name: SQRC Discord 只读联机测试
+
+on:
+  workflow_dispatch:
+    inputs:
+      duration_minutes:
+        description: "机器人在线窗口（分钟）"
+        type: choice
+        options: ["5", "10", "15"]
+        default: "10"
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sqrc-discord-query-only
+  cancel-in-progress: true
+
+jobs:
+  query-only:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements.txt
+      - name: Install repository dependencies
+        run: python -m pip install -r requirements.txt
+      - name: Start Discord bot in isolated query-only mode
+        env:
+          SQRC_DISCORD_BOT_TOKEN: ${{ secrets.SQRC_DISCORD_BOT_TOKEN }}
+          SQRC_DISCORD_USER_IDS: ${{ secrets.SQRC_DISCORD_USER_IDS }}
+          SQRC_DISCORD_CHANNEL_IDS: ${{ secrets.SQRC_DISCORD_CHANNEL_IDS }}
+          SQRC_BOT_AUDIT_FILE: ${{ runner.temp }}/sqrc-discord-audit.jsonl
+          SQRC_DURATION_MINUTES: ${{ inputs.duration_minutes }}
+        run: |
+          set -euo pipefail
+          test -n "$SQRC_DISCORD_BOT_TOKEN" || { echo "Missing SQRC_DISCORD_BOT_TOKEN" >&2; exit 2; }
+          test -n "$SQRC_DISCORD_USER_IDS" || { echo "Missing SQRC_DISCORD_USER_IDS" >&2; exit 2; }
+          test -n "$SQRC_DISCORD_CHANNEL_IDS" || { echo "Missing SQRC_DISCORD_CHANNEL_IDS" >&2; exit 2; }
+          python scripts/sqrc_quant_bot.py discord --root "$GITHUB_WORKSPACE" --duration-minutes "$SQRC_DURATION_MINUTES"
+      - name: Verify authorized command responses
+        env:
+          SQRC_BOT_AUDIT_FILE: ${{ runner.temp }}/sqrc-discord-audit.jsonl
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+          path = Path(os.environ["SQRC_BOT_AUDIT_FILE"])
+          rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+          completed = {(row.get("command"), row.get("ticker")) for row in rows
+                       if row.get("event") == "command" and row.get("allowed") is True
+                       and row.get("phase") == "response_sent"}
+          required = {("status", None), ("analyze", "SPCX"), ("wave", "MU")}
+          missing = required - completed
+          if missing:
+              print("query_only_acceptance=failed missing=" + ",".join(f"{name}:{ticker or '-'}" for name, ticker in sorted(missing)))
+              raise SystemExit(1)
+          print("query_only_acceptance=passed commands=status,analyze:SPCX,wave:MU")
+          PY
+      - name: Save redacted command audit
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sqrc-discord-query-only-audit-${{ github.run_id }}
+          path: ${{ runner.temp }}/sqrc-discord-audit.jsonl
+          if-no-files-found: ignore
+          retention-days: 7
+
