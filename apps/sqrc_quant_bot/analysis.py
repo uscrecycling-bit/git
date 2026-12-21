@@ -67,8 +67,17 @@ def _sentiment_row(dataset: Dataset) -> dict[str, Any]:
 
 
 class AnalysisService:
-    def __init__(self, reader: RepositoryReader | None = None):
+    def __init__(self, reader: RepositoryReader | None = None, *, market_data_provider=None, prefer_schwab: bool = False):
         self.reader = reader or RepositoryReader()
+        self.market_data_provider = market_data_provider
+        self.prefer_schwab = bool(prefer_schwab)
+
+    def market_data_status(self) -> dict[str, Any]:
+        """Expose safe provider selection; existing repository/Alpaca-Yahoo path stays default."""
+        from .provider_router import select_market_data_provider
+        return select_market_data_provider(schwab=self.market_data_provider,
+                                           fallback=type("ExistingProvider", (), {"name": "repository_alpaca_yahoo"})(),
+                                           prefer_schwab=self.prefer_schwab)
 
     def analyze(self, raw_symbol: str) -> dict[str, Any]:
         ticker = normalize_symbol(raw_symbol)
