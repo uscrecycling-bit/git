@@ -45,6 +45,26 @@ jobs:
           test -n "$SQRC_DISCORD_USER_IDS" || { echo "Missing SQRC_DISCORD_USER_IDS" >&2; exit 2; }
           test -n "$SQRC_DISCORD_CHANNEL_IDS" || { echo "Missing SQRC_DISCORD_CHANNEL_IDS" >&2; exit 2; }
           python scripts/sqrc_quant_bot.py discord --root "$GITHUB_WORKSPACE" --duration-minutes "$SQRC_DURATION_MINUTES"
+      - name: Verify authorized command responses
+        env:
+          SQRC_BOT_AUDIT_FILE: ${{ runner.temp }}/sqrc-discord-audit.jsonl
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+          path = Path(os.environ["SQRC_BOT_AUDIT_FILE"])
+          rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+          completed = {(row.get("command"), row.get("ticker")) for row in rows
+                       if row.get("event") == "command" and row.get("allowed") is True
+                       and row.get("phase") == "response_sent"}
+          required = {("status", None), ("analyze", "SPCX"), ("wave", "MU")}
+          missing = required - completed
+          if missing:
+              print("query_only_acceptance=failed missing=" + ",".join(f"{name}:{ticker or '-'}" for name, ticker in sorted(missing)))
+              raise SystemExit(1)
+          print("query_only_acceptance=passed commands=status,analyze:SPCX,wave:MU")
+          PY
       - name: Save redacted command audit
         if: always()
         uses: actions/upload-artifact@v4

@@ -94,15 +94,9 @@ def run_discord_bot(root: Path | None = None, *, live_alerts: bool = False,
     client = SQRCClient(intents=intents)
     tree = app_commands.CommandTree(client)
 
-    async def reject(interaction):
-        if not interaction.response.is_done():
-            await interaction.response.send_message("此命令未获授权。", ephemeral=True)
-
-    async def require_access(interaction) -> bool:
-        allowed = _allowed(interaction, users, channels)
+    def audit_interaction(interaction, allowed: bool, phase: str):
         command_name = str((interaction.data or {}).get("name", "unknown"))
-        audit = {"event": "command_access", "command": command_name,
-                 "allowed": allowed}
+        audit = {"event": "command", "command": command_name, "allowed": allowed, "phase": phase}
         if command_name in {"analyze", "wave"}:
             options = (interaction.data or {}).get("options", [])
             ticker_value = next((item.get("value") for item in options
@@ -117,6 +111,14 @@ def run_discord_bot(root: Path | None = None, *, live_alerts: bool = False,
         if audit_path:
             with open(audit_path, "a", encoding="utf-8") as audit_file:
                 audit_file.write(json.dumps(audit, ensure_ascii=False) + "\n")
+
+    async def reject(interaction):
+        if not interaction.response.is_done():
+            await interaction.response.send_message("此命令未获授权。", ephemeral=True)
+
+    async def require_access(interaction) -> bool:
+        allowed = _allowed(interaction, users, channels)
+        audit_interaction(interaction, allowed, "authorized" if allowed else "denied")
         if allowed:
             return True
         await reject(interaction)
@@ -138,6 +140,7 @@ def run_discord_bot(root: Path | None = None, *, live_alerts: bool = False,
             selected = paths if chart_kind is None else [paths[1 if chart_kind == "wave" else 2]]
             for image in selected:
                 await interaction.followup.send(file=discord.File(image), ephemeral=True)
+        audit_interaction(interaction, True, "response_sent")
 
     async def analyze_cmd(interaction: discord.Interaction, ticker: str):
         await analyze_response(interaction, ticker)
@@ -226,6 +229,7 @@ def run_discord_bot(root: Path | None = None, *, live_alerts: bool = False,
             f"Discord告警待投递={delivery['pending']} · 失败={delivery['failed']}\n"
             f"运行模式={'只读查询（未启动行情流/告警）' if query_only else '实时观察'}；"
             f"自选标的：{', '.join(watch[:40])}；没有可验证事件时不发方向预警。", ephemeral=True)
+        audit_interaction(interaction, True, "response_sent")
 
     async def ask_cmd(interaction: discord.Interaction, question: str):
         if not await require_access(interaction):
@@ -314,6 +318,7 @@ def run_discord_bot(root: Path | None = None, *, live_alerts: bool = False,
                     print(f"sqrc_discord_commands_registered guild_commands={len(synced)}", flush=True)
                 client._query_commands_synced = True
                 print(f"sqrc_discord_ready=true mode=query_only guilds={len(guild_ids)} channels_verified={accessible_channels}", flush=True)
+                print(f"sqrc_discord_identity={client.user.name if client.user else 'unknown'}", flush=True)
             except Exception as exc:
                 print(f"sqrc_discord_ready=false mode=query_only error={type(exc).__name__}", flush=True)
                 await client.close()
