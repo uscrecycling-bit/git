@@ -158,7 +158,7 @@ def test_websocket_auth_subscription_delay_and_disconnect(monkeypatch):
     client.now_provider = lambda: now
     client._on_message(ws, bar(now - timedelta(minutes=1), 100))  # per-symbol baseline, intentionally not delivered
     client._on_message(ws, bar(now, 101))
-    assert len(received) == 2 and received[0]["_backfill"] is True and received[1]["_gap_clear"] is True
+    assert len(received) == 2 and received[0]["_baseline_only"] is True and received[1]["_gap_clear"] is True
     assert client.snapshot()["realtime_claim_allowed"] is False
     client._on_close(ws, 1006, "disconnect")
     assert client.status.authenticated is False

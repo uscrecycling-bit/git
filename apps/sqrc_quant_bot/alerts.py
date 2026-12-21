@@ -36,7 +36,8 @@ class AlertEngine:
         self._lock = threading.RLock()
 
     def _analysis(self, ticker: str) -> dict:
-        path = self.service.reader.root / "data" / "kline" / f"{ticker}.csv"
+        reader = getattr(self.service, "reader", None)
+        path = Path(reader.root if reader is not None else self.root) / "data" / "kline" / f"{ticker}.csv"
         try:
             stat = path.stat()
             version = (stat.st_mtime_ns, stat.st_size)
