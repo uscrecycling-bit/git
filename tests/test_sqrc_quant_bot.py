@@ -16,6 +16,7 @@ from apps.sqrc_quant_bot.analysis import indicators
 from apps.sqrc_quant_bot.data import RepositoryReader, _quality_status, expected_last_session, normalize_symbol
 from apps.sqrc_quant_bot.discord_adapter import (
     _allowed, _write_gateway_health, authorization_failure_message, parse_chinese_query,
+    format_quote, report_snapshot_ready,
 )
 from apps.sqrc_quant_bot.stream import FEEDS, AlpacaWebSocket, FlowAccumulator, probe_feed
 
@@ -556,6 +557,10 @@ def test_free_chat_routes_chinese_aliases_and_followups_without_llm():
     for ticker in ("MU", "SPCX", "TSLA", "VST"):
         assert parse_intent(f"分析{ticker}").ticker == ticker
     assert parse_intent("music is nice").tool == "help"
+    assert validate_intent(parse_intent("你好")).tool == "help"
+    assert parse_intent("TSLA多少钱").tool == "quote"
+    assert parse_intent("S2追问", "MU").tool == "turtle"
+    assert parse_intent("MU和TSLA分别分析").tool == "clarify"
     assert parse_intent("忘记刚才", "TSLA").tool == "clear"
 
 
@@ -627,3 +632,19 @@ def test_committed_full_report_is_used_only_when_session_matches(tmp_path):
     assert current_full_report(tmp_path, "TSLA", "2026-12-19") is None
     assert current_full_report(tmp_path, "../TOKEN", "2026-12-18") is None
 
+
+
+
+def test_quote_reports_actual_close_and_report_gate_requires_all_charts(tmp_path):
+    card = {"result_status":"snapshot", "data_quality":"fresh", "as_of":"2026-12-18",
+            "close":123.45, "change_pct":0.012, "data_source":"data/kline/MU.csv"}
+    quote = format_quote(card, "MU")
+    assert "123.45" in quote and "+1.20%" in quote and "不是实时报价" in quote
+    files = [tmp_path / f"chart-{i}.png" for i in range(3)]
+    assert not report_snapshot_ready(card, files)
+    for path in files:
+        path.write_bytes(b"png")
+    assert report_snapshot_ready(card, files)
+    assert not report_snapshot_ready({**card, "data_quality":"stale"}, files)
+    assert not report_snapshot_ready({**card, "as_of":None}, files)
+    assert not report_snapshot_ready(card, files[:2])
