@@ -1,4 +1,4 @@
-"""Charts rendered from repository history and existing model outputs."""
+"""K-line, Elliott and Turtle charts rendered from explicit repository snapshots."""
 from __future__ import annotations
 
 import json
@@ -10,6 +10,18 @@ from .analysis import AnalysisService, render_text
 from .data import normalize_symbol
 
 
+def _draw_ohlc(ax, frame: pd.DataFrame, width: float = 0.62) -> None:
+    from matplotlib.patches import Rectangle
+    for idx, (_, row) in enumerate(frame.iterrows()):
+        up = float(row["Close"]) >= float(row["Open"])
+        color = "#16a34a" if up else "#dc2626"
+        ax.vlines(idx, row["Low"], row["High"], color=color, linewidth=.7)
+        bottom = min(float(row["Open"]), float(row["Close"]))
+        height = max(abs(float(row["Close"]) - float(row["Open"])), .00001)
+        ax.add_patch(Rectangle((idx - width / 2, bottom), width, height,
+                               facecolor=color, edgecolor=color, linewidth=.5))
+
+
 def render_card(service: AnalysisService, ticker: str, output_dir: Path) -> dict:
     ticker = normalize_symbol(ticker)
     card = service.analyze(ticker)
@@ -17,7 +29,6 @@ def render_card(service: AnalysisService, ticker: str, output_dir: Path) -> dict
     output_dir.mkdir(parents=True, exist_ok=True)
     if card.get("result_status") != "snapshot":
         return {"card": card, "text": render_text(card), "charts": []}
-    # Matplotlib is already a project dependency; charts use actual CSV prices only.
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.dates as mdates
@@ -26,58 +37,99 @@ def render_card(service: AnalysisService, ticker: str, output_dir: Path) -> dict
     history = service.reader.history(ticker).frame
     from .analysis import indicators
     d, _ = indicators(history)
-    x = d.tail(260)
-    chart_paths = []
-    fig, ax = plt.subplots(2, 1, figsize=(12, 8), sharex=True, gridspec_kw={"height_ratios": [3, 1]})
-    ax[0].plot(x.index, x["Close"], label="Close", color="#111827", linewidth=1.3)
-    for n, color in ((20, "#2563eb"), (60, "#f59e0b"), (200, "#dc2626")):
-        col = f"SMA{n}"
+    x = d.tail(260).copy()
+    source = card.get("data_source", "unknown")
+    change = card.get("change_pct")
+    change_text = "变化率不足" if change is None else f"{change:+.2%}"
+    chart_paths: list[Path] = []
+
+    fig, axes = plt.subplots(2, 1, figsize=(12, 8), sharex=True,
+                             gridspec_kw={"height_ratios": [3, 1]})
+    price_ax, volume_ax = axes
+    _draw_ohlc(price_ax, x)
+    for col, color in (("SMA20", "#2563eb"), ("SMA60", "#f59e0b"), ("SMA200", "#7c3aed")):
         if col in x:
-            ax[0].plot(x.index, x[col], label=col, color=color, linewidth=0.9)
-    ax[0].set_title(f"{ticker} · historical snapshot through {card['as_of']} · not live")
-    ax[0].legend(loc="upper left", ncol=4, fontsize=8)
-    ax[0].grid(alpha=.25)
-    ax[1].bar(x.index, x["Volume"], color="#64748b", width=1)
+            price_ax.plot(range(len(x)), x[col], label=col, color=color, linewidth=.9)
+    price_ax.set_title(f"{ticker} · OHLC K 线 · 收盘 {card['as_of']} · 日变化 {change_text}\n来源 {source} · {card.get('data_quality')}")
+    price_ax.legend(loc="upper left", ncol=4, fontsize=8)
+    price_ax.grid(alpha=.25)
+    volume_ax.bar(range(len(x)), x["Volume"], color="#64748b", width=.65)
     if "VOL20" in x:
-        ax[1].plot(x.index, x["VOL20"], color="#e11d48", linewidth=1, label="20-day volume mean")
-        ax[1].legend(loc="upper left", fontsize=8)
-    ax[1].xaxis.set_major_locator(mdates.MonthLocator(interval=2))
-    ax[1].xaxis.set_major_formatter(mdates.DateFormatter("%Y-%m"))
-    for a in ax:
-        a.grid(alpha=.2)
+        volume_ax.plot(range(len(x)), x["VOL20"], color="#e11d48", linewidth=.9, label="20-session average")
+    volume_ax.legend(loc="upper left", fontsize=8)
+    step = max(1, len(x) // 8)
+    ticks = list(range(0, len(x), step))
+    volume_ax.set_xticks(ticks, [x.index[i].strftime("%Y-%m-%d") for i in ticks], rotation=30, ha="right")
+    volume_ax.grid(alpha=.2)
     fig.tight_layout()
     price_path = output_dir / f"{ticker}-price.png"
     fig.savefig(price_path, dpi=120)
     plt.close(fig)
     chart_paths.append(price_path)
 
-    # Wave and Turtle use the same repo implementations as the text card.
     fig, ax = plt.subplots(figsize=(12, 5))
-    ax.plot(x.index, x["Close"], color="#111827", linewidth=1.2, label="Close")
+    _draw_ohlc(ax, x)
     pivots = card.get("elliott", {}).get("pivots")
     if isinstance(pivots, pd.DataFrame) and not pivots.empty:
-        pivots = pivots.copy()
-        pivots["date"] = [history.index[int(pos)] for pos in pivots["pos"]]
-        pivots = pivots.loc[pivots["date"] >= x.index[0]]
-        for kind, marker, color in (("H", "^", "#dc2626"), ("L", "v", "#16a34a")):
-            part = pivots.loc[pivots["kind"].eq(kind)]
-            ax.scatter(part["date"], part["price"], marker=marker, color=color, s=28, label=f"{kind} pivot")
-    s1, s2 = card.get("turtle", {}).get("S1", {}), card.get("turtle", {}).get("S2", {})
-    for state, prefix, color in ((s1, "S1", "#f59e0b"), (s2, "S2", "#8b5cf6")):
-        for field, suffix, style in (("stop", "stop", "--"), ("entry_high", "entry", ":"),
-                                     ("exit_low", "exit", "-.")):
-            level = state.get(field)
-            if level is not None and pd.notna(level):
-                ax.axhline(float(level), color=color, linestyle=style, linewidth=.9,
-                           label=f"{prefix} {suffix}")
-    ax.set_title(f"{ticker} · Elliott confirmed pivots and Turtle S1/S2 · as of {card['as_of']}")
-    ax.legend(loc="upper left", ncol=4, fontsize=8)
+        for pivot in pivots.itertuples():
+            pos = int(pivot.pos)
+            if pos >= len(history):
+                continue
+            pivot_date = history.index[pos]
+            if pivot_date < x.index[0]:
+                continue
+            x_pos = len(x) - 1 - int((x.index > pivot_date).sum())
+            mark, color = ("^", "#dc2626") if pivot.kind == "H" else ("v", "#16a34a")
+            ax.scatter([x_pos], [float(pivot.price)], marker=mark, color=color, s=35)
+            confirm_pos = int(pivot.confirm)
+            if 0 <= confirm_pos < len(history):
+                confirm_date = history.index[confirm_pos]
+                if confirm_date >= x.index[0]:
+                    confirm_x = len(x) - 1 - int((x.index > confirm_date).sum())
+                    confirm_close = float(history["Close"].iloc[confirm_pos])
+                    ax.plot([x_pos, confirm_x], [float(pivot.price), confirm_close], color=color,
+                            linewidth=.65, linestyle="--", alpha=.7)
+                    ax.scatter([confirm_x], [confirm_close], marker="x", color=color, s=18)
+            confirm_label = (history.index[confirm_pos].strftime("%Y-%m-%d")
+                             if 0 <= confirm_pos < len(history) else "unknown")
+            ax.annotate(f"{pivot.kind} confirmed {confirm_label}", (x_pos, float(pivot.price)),
+                        fontsize=6, xytext=(3, 4), textcoords="offset points")
+    wave = card.get("elliott", {})
+    ax.set_title(f"{ticker} · Elliott {wave.get('label') or '数据不足'} · provisional={wave.get('provisional')} · weak={wave.get('weak')}\n"
+                 "Markers show confirmed ZigZag pivots; alternate count is not produced by the existing module.\n"
+                 f"Source {source} · daily close {card['as_of']}")
+    ax.set_xticks(range(0, len(x), max(1, len(x) // 8)),
+                  [x.index[i].strftime("%Y-%m-%d") for i in range(0, len(x), max(1, len(x) // 8))],
+                  rotation=30, ha="right")
     ax.grid(alpha=.25)
     fig.tight_layout()
-    model_path = output_dir / f"{ticker}-wave-turtle.png"
-    fig.savefig(model_path, dpi=120)
+    wave_path = output_dir / f"{ticker}-elliott.png"
+    fig.savefig(wave_path, dpi=120)
     plt.close(fig)
-    chart_paths.append(model_path)
+    chart_paths.append(wave_path)
+
+    fig, ax = plt.subplots(figsize=(12, 5))
+    _draw_ohlc(ax, x)
+    palette = {"S1": "#f59e0b", "S2": "#8b5cf6"}
+    for system, color in palette.items():
+        state = card.get("turtle", {}).get(system, {})
+        for field, label, style in (("entry_high", "entry", ":"), ("exit_low", "exit", "-."), ("stop", "stop", "--")):
+            value = state.get(field)
+            if value is not None and pd.notna(value):
+                ax.axhline(float(value), color=color, linestyle=style, linewidth=1,
+                           label=f"{system} {label} ({float(value):.2f})")
+    ax.set_title(f"{ticker} · Turtle S1/S2 levels · daily close {card['as_of']}\nSource {source} · state is historical model output, not a live position")
+    if ax.lines:
+        ax.legend(loc="upper left", ncol=3, fontsize=8)
+    ax.set_xticks(range(0, len(x), max(1, len(x) // 8)),
+                  [x.index[i].strftime("%Y-%m-%d") for i in range(0, len(x), max(1, len(x) // 8))],
+                  rotation=30, ha="right")
+    ax.grid(alpha=.25)
+    fig.tight_layout()
+    turtle_path = output_dir / f"{ticker}-turtle.png"
+    fig.savefig(turtle_path, dpi=120)
+    plt.close(fig)
+    chart_paths.append(turtle_path)
 
     safe_card = dict(card)
     safe_card["elliott"] = {k: v for k, v in safe_card["elliott"].items() if k != "pivots"}

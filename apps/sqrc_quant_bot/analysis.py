@@ -29,7 +29,7 @@ def indicators(history: pd.DataFrame) -> tuple[pd.DataFrame, dict[str, Any]]:
 
     d = existing_indicators(history.copy())
     d["SMA60"] = d["Close"].rolling(60, min_periods=60).mean()
-    d["RVOL20"] = d["Volume"] / d["VOL20"].replace(0, np.nan)
+    d["RVOL20"] = d["Volume"] / d["VOL20"].shift(1).replace(0, np.nan)
     resistance, support = swing_levels(d, window=5, lookback=120)
     spot = float(d["Close"].iloc[-1])
     levels = {
@@ -42,7 +42,8 @@ def indicators(history: pd.DataFrame) -> tuple[pd.DataFrame, dict[str, Any]]:
     values.update(levels)
     values["coverage"] = {"SMA20": int(d["Close"].notna().sum()) >= 20,
                            "SMA60": int(d["Close"].notna().sum()) >= 60,
-                           "SMA200": int(d["Close"].notna().sum()) >= 200}
+                           "SMA200": int(d["Close"].notna().sum()) >= 200,
+                           "RVOL20": int(d["Volume"].notna().sum()) >= 21}
     return d, values
 
 
@@ -122,7 +123,10 @@ class AnalysisService:
         return {"ticker": ticker, "result_status": "snapshot", "as_of": data.as_of,
                 "session": "daily_snapshot", "feed": "Alpaca-derived repository snapshot",
                 "data_source": data.source, "freshness": "historical snapshot; not live",
-                "close": _number(latest["Close"]), "indicators": tech,
+                "data_quality": data.status, "data_quality_detail": data.detail,
+                "close": _number(latest["Close"]),
+                "change_pct": _number(latest["Close"] / history["Close"].iloc[-2] - 1) if len(history) > 1 else None,
+                "indicators": tech,
                 "flow": flow, "sentiment": sentiment, "elliott": wave, "turtle": turtle,
                 "methods": methods, "signal_type": {"mean_reversion": "观察；未经此处独立回测",
                                                        "trend_following": "观察；未经此处独立回测"},

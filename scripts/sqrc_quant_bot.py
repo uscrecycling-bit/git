@@ -68,7 +68,9 @@ def main(argv: list[str] | None = None) -> int:
                  "feed_configured": os.getenv("SQRC_ALPACA_FEED", "sip"),
                  "known_feeds": sorted(FEEDS), "discord_token_present": bool(os.getenv("SQRC_DISCORD_BOT_TOKEN")),
                  "watchlist_count": len(reader.watchlist()), "read_only": True,
-                 "latest_repository_snapshot": {t: reader.history(t).as_of for t in ("MU", "SPCX", "TSLA", "VST")}}
+                 "latest_repository_snapshot": {t: {"as_of": reader.history(t).as_of,
+                                                       "data_quality": reader.history(t).status}
+                                                 for t in ("MU", "SPCX", "TSLA", "VST")}}
         print(json.dumps(state, ensure_ascii=False, indent=2))
         return 0
     if args.command == "check-feeds":

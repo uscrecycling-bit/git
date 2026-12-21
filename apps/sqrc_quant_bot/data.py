@@ -1,14 +1,17 @@
-"""Read-only access to the repository's existing point-in-time snapshots."""
+"""Read-only access with NYSE-session freshness and data-quality labels."""
 from __future__ import annotations
 
 import re
+import math
 from dataclasses import dataclass
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[2]
+ET = ZoneInfo("America/New_York")
 SYMBOL_RE = re.compile(r"^[A-Z][A-Z0-9.-]{0,9}$")
 
 
@@ -28,8 +31,47 @@ class Dataset:
     detail: str = ""
 
 
+def _sessions(start: date, end: date, now: datetime | None = None) -> list[date]:
+    """Use an exchange calendar, including holidays and exceptional closures."""
+    import pandas_market_calendars as mcal
+
+    calendar = mcal.get_calendar("NYSE")
+    schedule = calendar.schedule(start_date=start.isoformat(), end_date=end.isoformat())
+    return [idx.date() for idx in schedule.index]
+
+
+def expected_last_session(now: datetime | None = None) -> date:
+    now = now or datetime.now(ET)
+    today = now.astimezone(ET).date()
+    import pandas_market_calendars as mcal
+
+    schedule = mcal.get_calendar("NYSE").schedule(start_date=(today - timedelta(days=14)).isoformat(),
+                                                   end_date=today.isoformat())
+    now_utc = now.astimezone(ZoneInfo("UTC"))
+    available = [idx.date() for idx, row in schedule.iterrows()
+                 if pd.Timestamp(row["market_close"]).to_pydatetime().astimezone(ZoneInfo("UTC")) <= now_utc]
+    return available[-1] if available else schedule.index[0].date() - timedelta(days=1)
+
+
+def _quality_status(dates: list[date], now: datetime | None = None) -> tuple[str, str]:
+    if not dates:
+        return "empty", "没有有效交易日期"
+    expected = expected_last_session(now)
+    last = max(dates)
+    if last > expected:
+        return "future", f"文件最新日期 {last} 晚于最近已收盘交易日 {expected}"
+    if last < expected:
+        return "stale", f"数据停在 {last}；最近已收盘交易日为 {expected}"
+    sessions = set(_sessions(min(dates), expected, now))
+    observed = set(dates)
+    gaps = sorted(sessions - observed)
+    if gaps:
+        return "gappy", f"覆盖 {min(dates)} 至 {last}；缺少 {len(gaps)} 个 NYSE 交易日，最近缺口 {gaps[-1]}"
+    return "fresh", f"覆盖至最近已收盘 NYSE 交易日 {expected}；交易日历检查通过"
+
+
 class RepositoryReader:
-    """Loads committed Alpaca-derived history, daily flow, and fear/greed data."""
+    """Loads committed daily history, daily flow, and fear/greed data only."""
 
     def __init__(self, root: Path = ROOT):
         self.root = Path(root)
@@ -40,68 +82,84 @@ class RepositoryReader:
         if not path.is_file():
             return Dataset(None, "data/kline", None, "missing", f"没有 {ticker} 日线文件")
         try:
-            frame = pd.read_csv(path)
-            frame = frame.rename(columns={"日期": "Date"})
+            frame = pd.read_csv(path).rename(columns={"日期": "Date"})
             required = {"Date", "Open", "High", "Low", "Close", "Volume"}
             if not required.issubset(frame.columns):
                 return Dataset(None, str(path.relative_to(self.root)), None, "invalid", "日线字段不完整")
-            frame["Date"] = pd.to_datetime(frame["Date"], errors="coerce")
+            frame["Date"] = pd.to_datetime(frame["Date"], errors="coerce").dt.normalize()
             for col in ("Open", "High", "Low", "Close", "Volume"):
                 frame[col] = pd.to_numeric(frame[col], errors="coerce")
-            frame = frame.dropna(subset=list(required)).drop_duplicates("Date", keep="last").sort_values("Date")
-            frame = frame.set_index("Date")
+            if frame[["Date", "Open", "High", "Low", "Close", "Volume"]].isna().any().any():
+                return Dataset(None, str(path.relative_to(self.root)), None, "invalid", "日线含无法解析的日期或 OHLCV")
+            frame = frame.dropna(subset=list(required)).sort_values("Date")
             if frame.empty:
                 return Dataset(None, str(path.relative_to(self.root)), None, "empty", "日线没有有效记录")
-            as_of = frame.index[-1].date().isoformat()
-            return Dataset(frame, str(path.relative_to(self.root)), as_of, "snapshot", "Alpaca 派生日线快照")
+            dates = [x.date() for x in frame["Date"]]
+            if len(set(dates)) != len(dates):
+                return Dataset(None, str(path.relative_to(self.root)), None, "invalid", "日线日期重复")
+            if any(not all(math.isfinite(float(v)) for v in row)
+                   for row in frame[["Open", "High", "Low", "Close", "Volume"]].to_numpy()):
+                return Dataset(None, str(path.relative_to(self.root)), None, "invalid", "OHLCV 含非有限数值")
+            if ((frame["High"] < frame[["Open", "Low", "Close"]].max(axis=1)).any()
+                    or (frame["Low"] > frame[["Open", "High", "Close"]].min(axis=1)).any()
+                    or (frame["Volume"] < 0).any()):
+                return Dataset(None, str(path.relative_to(self.root)), None, "invalid", "OHLCV 关系或成交量不合理")
+            as_of = dates[-1].isoformat()
+            try:
+                status, detail = _quality_status(dates)
+            except ImportError:
+                status, detail = "calendar_unavailable", "缺少 pandas-market-calendars，不能确认 NYSE 交易日新鲜度"
+            return Dataset(frame.set_index("Date"), str(path.relative_to(self.root)), as_of, status,
+                           "Alpaca 派生日线快照；" + detail)
         except (OSError, ValueError, pd.errors.ParserError) as exc:
             return Dataset(None, str(path.relative_to(self.root)), None, "invalid", type(exc).__name__)
+
+    def _daily_file(self, path: Path, ticker: str, date_col: str, missing_message: str, source: str, detail: str) -> Dataset:
+        if not path.is_file():
+            return Dataset(None, source, None, "missing", missing_message)
+        try:
+            frame = pd.read_csv(path)
+            if date_col not in frame.columns:
+                date_col = next((key for key in ("Date", "date") if key in frame.columns), date_col)
+                if date_col not in frame.columns:
+                    return Dataset(None, source, None, "invalid", "缺少日期字段")
+            frame[date_col] = pd.to_datetime(frame[date_col], errors="coerce").dt.normalize()
+            frame = frame.dropna(subset=[date_col]).sort_values(date_col)
+            if frame.empty:
+                return Dataset(None, source, None, "empty", "没有有效日期记录")
+            if ticker and "代码" in frame:
+                frame = frame.loc[frame["代码"].astype(str).str.upper().eq(ticker)]
+            if frame.empty:
+                return Dataset(None, source, None, "missing", f"没有 {ticker} 数据")
+            dates = [x.date() for x in frame[date_col]]
+            if len(set(dates)) != len(dates):
+                frame = frame.drop_duplicates(date_col, keep="last")
+                dates = [x.date() for x in frame[date_col]]
+            try:
+                status, quality = _quality_status(dates)
+            except ImportError:
+                status, quality = "calendar_unavailable", "缺少交易日历库，不能确认数据新鲜度"
+            return Dataset(frame, source, dates[-1].isoformat(), status, detail + "；" + quality)
+        except (OSError, ValueError, pd.errors.ParserError) as exc:
+            return Dataset(None, source, None, "invalid", type(exc).__name__)
 
     def flow(self, ticker: str) -> Dataset:
         ticker = normalize_symbol(ticker)
         path = self.root / "data" / "flow" / f"{ticker}.csv"
-        if not path.is_file():
-            return Dataset(None, str(path.relative_to(self.root)), None, "missing", "没有主力资金汇总文件")
-        try:
-            frame = pd.read_csv(path)
-            date_col = "日期" if "日期" in frame.columns else "Date"
-            if date_col not in frame.columns:
-                return Dataset(None, str(path.relative_to(self.root)), None, "invalid", "缺少日期字段")
-            frame[date_col] = pd.to_datetime(frame[date_col], errors="coerce")
-            frame = frame.dropna(subset=[date_col]).sort_values(date_col)
-            if frame.empty:
-                return Dataset(None, str(path.relative_to(self.root)), None, "empty", "资金汇总没有有效记录")
-            as_of = frame.iloc[-1][date_col].date().isoformat()
-            age = (datetime.now(timezone.utc).date() - date.fromisoformat(as_of)).days
-            status = "snapshot" if age <= 4 else "stale"
-            return Dataset(frame, str(path.relative_to(self.root)), as_of, status, "每日派生汇总；不是实时主力流")
-        except (OSError, ValueError, pd.errors.ParserError) as exc:
-            return Dataset(None, str(path.relative_to(self.root)), None, "invalid", type(exc).__name__)
+        return self._daily_file(path, "", "日期", "没有主力资金汇总文件", str(path.relative_to(self.root)),
+                                "每日派生汇总；不是实时主力流")
 
     def sentiment(self, ticker: str) -> Dataset:
         ticker = normalize_symbol(ticker)
         path = self.root / "data" / "fear_greed" / "latest.csv"
-        if not path.is_file():
-            return Dataset(None, str(path.relative_to(self.root)), None, "missing", "恐惧贪婪快照缺失")
-        try:
-            frame = pd.read_csv(path)
-            if "代码" not in frame.columns:
-                return Dataset(None, str(path.relative_to(self.root)), None, "invalid", "缺少代码字段")
-            row = frame.loc[frame["代码"].astype(str).str.upper().eq(ticker)]
-            if row.empty:
-                return Dataset(None, str(path.relative_to(self.root)), None, "missing", f"没有 {ticker} 个股情绪记录")
-            row = row.tail(1).copy()
-            as_of = str(row.iloc[0].get("日期", "")) or None
-            status = "snapshot"
-            if as_of:
-                try:
-                    if (date.today() - date.fromisoformat(as_of[:10])).days > 4:
-                        status = "stale"
-                except ValueError:
-                    status = "invalid"
-            return Dataset(row, str(path.relative_to(self.root)), as_of, status, "每日恐惧贪婪快照；非盘中情绪流")
-        except (OSError, ValueError, pd.errors.ParserError) as exc:
-            return Dataset(None, str(path.relative_to(self.root)), None, "invalid", type(exc).__name__)
+        if path.is_file():
+            try:
+                if "代码" not in pd.read_csv(path, nrows=1).columns:
+                    return Dataset(None, str(path.relative_to(self.root)), None, "invalid", "个股恐惧贪婪文件缺少代码字段")
+            except (OSError, pd.errors.ParserError) as exc:
+                return Dataset(None, str(path.relative_to(self.root)), None, "invalid", type(exc).__name__)
+        return self._daily_file(path, ticker, "日期", "恐惧贪婪快照缺失", str(path.relative_to(self.root)),
+                                "每日个股恐惧贪婪快照；非盘中情绪流")
 
     def watchlist(self) -> list[str]:
         path = self.root / "watchlist.txt"
