@@ -26,6 +26,8 @@ def parse_chinese_query(query: str, default_ticker: str = "") -> tuple[str, str]
         return "turtle", ticker
     if any(w in text for w in ("状态", "数据源", "连接", "延迟")):
         return "status", ""
+    if any(w in text for w in ("资金", "主力", "恐惧贪婪", "情绪")):
+        return "flow", ticker
     if any(w in text for w in ("大盘", "市场")):
         return "market", ""
     return ("analyze", ticker) if ticker else ("help", "")
@@ -114,6 +116,30 @@ def run_discord_bot(root: Path | None = None) -> None:
             rendered = render_card(service, ticker, Path(temp))
             await interaction.followup.send(file=discord.File(rendered["charts"][1]), ephemeral=True)
 
+    async def flow_cmd(interaction: discord.Interaction, ticker: str):
+        if not allowed(interaction):
+            return await reject(interaction)
+        ticker = ticker.upper().replace(".", "-")
+        card = service.analyze(ticker)
+        historical = card.get("flow", {})
+        sentiment = card.get("sentiment", {})
+        live = alert_engine.flows.get(ticker)
+        provisional = live.snapshot() if live else {"status": "not_monitored", "last_event_at": None}
+        values = historical.get("values", {})
+        value_text = "；".join(f"{k}={v:,.0f}" for k, v in values.items() if v is not None) or "数值缺失"
+        score = sentiment.get("score")
+        message = (f"{ticker} 资金与情绪监控\n"
+                   f"日线资金：{historical.get('status')} · {historical.get('as_of') or '无日期'} · "
+                   f"{value_text}（{historical.get('detail', '')}）\n"
+                   f"盘中资金估算：{provisional.get('status')} · 成交额={provisional.get('turnover', 0):,.0f} · "
+                   f"tick-rule 主动净额={provisional.get('active_tick_net', 0):,.0f} · "
+                   f"大单估算={provisional.get('large_order_net', 0):,.0f} · "
+                   f"截至 {provisional.get('last_event_at') or '暂无'}\n"
+                   f"个股恐惧贪婪：{score if score is not None else '数据不足'} "
+                   f"({sentiment.get('label', '未知')}) · {sentiment.get('status')} · {sentiment.get('as_of') or '无日期'}\n"
+                   "盘中方向是未验证的 tick-rule 观察值；每日汇总不是实时资金。以上不构成交易信号。")
+        await interaction.response.send_message(message, ephemeral=True)
+
     async def market_cmd(interaction: discord.Interaction):
         if not allowed(interaction):
             return await reject(interaction)
@@ -139,6 +165,8 @@ def run_discord_bot(root: Path | None = None) -> None:
             return await status_cmd(interaction)
         if mode == "market":
             return await market_cmd(interaction)
+        if mode == "flow":
+            return await flow_cmd(interaction, ticker)
         if not ticker:
             return await interaction.response.send_message("请在问题中提供股票代码。", ephemeral=True)
         if mode == "wave":
@@ -150,6 +178,7 @@ def run_discord_bot(root: Path | None = None) -> None:
     tree.add_command(app_commands.Command(name="analyze", description="显示技术、资金、情绪和模型快照", callback=analyze_cmd))
     tree.add_command(app_commands.Command(name="wave", description="显示艾略特波浪编码和实际图", callback=wave_cmd))
     tree.add_command(app_commands.Command(name="turtle", description="显示海龟 S1/S2 状态与图", callback=turtle_cmd))
+    tree.add_command(app_commands.Command(name="flow", description="查看主力资金和恐惧贪婪监控", callback=flow_cmd))
     tree.add_command(app_commands.Command(name="market", description="显示大盘和恐惧贪婪快照", callback=market_cmd))
     tree.add_command(app_commands.Command(name="status", description="查看行情授权、延迟和服务状态", callback=status_cmd))
     tree.add_command(app_commands.Command(name="ask", description="用中文查询股票和模型状态", callback=ask_cmd))

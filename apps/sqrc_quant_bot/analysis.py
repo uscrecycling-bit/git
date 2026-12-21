@@ -139,9 +139,17 @@ def render_text(card: dict[str, Any]) -> str:
              f"收盘 {card['close']:.2f} | SMA20/60/200 {fmt(i['SMA20'])}/{fmt(i['SMA60'])}/{fmt(i['SMA200'])}",
              f"RSI14 {fmt(i['RSI14'])} | MACD {fmt(i['MACD'])} | ADX14 {fmt(i['ADX14'])} | ATR14 {fmt(i['ATR14'])} | RVOL20 {fmt(i['RVOL20'])} | OBV斜率20 {fmt(i['OBV_SLOPE20'])}",
              f"支撑 {fmt(i['support'])} | 阻力 {fmt(i['resistance'])}",
-             f"资金：{card['flow']['status']}，截至 {card['flow']['as_of'] or '未知'}；情绪：{card['sentiment']['status']}，截至 {card['sentiment']['as_of'] or '未知'}",
+             f"资金快照：{card['flow']['status']}，截至 {card['flow']['as_of'] or '未知'}；"
+             f"主动净流入 {_flow_value(card['flow'], '主动净流入')}，大单净买 {_flow_value(card['flow'], '大单净买')}；"
+             f"恐惧贪婪：{card['sentiment'].get('score') if card['sentiment'].get('score') is not None else '数据不足'} "
+             f"({card['sentiment'].get('label', '未知')})，截至 {card['sentiment']['as_of'] or '未知'}",
              f"波浪：{card['elliott'].get('label') or card['elliott'].get('status')}（{card['elliott'].get('direction') or '方向不足'}，暂定={card['elliott'].get('provisional', True)}）",
              f"海龟 S1：{card['turtle'].get('S1', {}).get('event') or '无新事件'}；S2：{card['turtle'].get('S2', {}).get('event') or '无新事件'}",
              "观察 0 票；不构成交易指令。"]
     return "\n".join(lines)
+
+
+def _flow_value(flow: dict[str, Any], key: str) -> str:
+    value = flow.get("values", {}).get(key)
+    return "数据不足" if value is None else f"{value:,.0f}"
 

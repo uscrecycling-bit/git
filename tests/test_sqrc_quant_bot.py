@@ -52,6 +52,7 @@ def test_chinese_query_routes_without_external_ai():
     assert parse_chinese_query("看 MU 波浪") == ("wave", "MU")
     assert parse_chinese_query("TSLA 海龟 S2") == ("turtle", "TSLA")
     assert parse_chinese_query("查看状态") == ("status", "")
+    assert parse_chinese_query("看 MU 主力资金和情绪") == ("flow", "MU")
 
 
 def test_feed_probe_requires_credentials(monkeypatch):

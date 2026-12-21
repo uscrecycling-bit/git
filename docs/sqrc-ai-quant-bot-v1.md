@@ -31,7 +31,7 @@ Set `SQRC_DISCORD_BOT_TOKEN`, `SQRC_DISCORD_USER_IDS` and/or `SQRC_DISCORD_CHANN
 python scripts/sqrc_quant_bot.py discord
 ```
 
-Slash commands are `/analyze`, `/wave`, `/turtle`, `/market`, `/status`, and `/ask`. The Chinese `/ask` router uses a fixed local vocabulary and does not call an LLM. Alerts are limited to configured channels and deduplicated per level/event/day. The bot process must stay running for streaming/Discord operation; this PR does not deploy or claim a running service.
+Slash commands are `/analyze`, `/wave`, `/turtle`, `/flow`, `/market`, `/status`, and `/ask`. `/flow` shows the daily fund snapshot, provisional in-memory intraday estimate and fear/greed value with timestamps. The Chinese `/ask` router uses a fixed local vocabulary and does not call an LLM. Alerts are limited to configured channels and deduplicated per level/event/day. The bot process must stay running for streaming/Discord operation; this PR does not deploy or claim a running service.
 
 ## Alpaca feed authorization
 
