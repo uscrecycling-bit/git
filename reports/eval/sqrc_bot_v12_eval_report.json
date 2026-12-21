@@ -1,0 +1,2356 @@
+{
+  "dataset": "data/eval/sqrc_bot_v12_chinese_eval.jsonl",
+  "counts": {
+    "total": 140,
+    "tuning": 60,
+    "holdout": 80
+  },
+  "splits": {
+    "tuning": [
+      {
+        "router": "main_rule_v1",
+        "total_cases": 60,
+        "intent_and_ticker_accuracy": 0.1833,
+        "intent_and_ticker_correct": 11,
+        "ticker_accuracy": 0.5263,
+        "ticker_correct": 20,
+        "ticker_total": 38,
+        "multi_turn_coref_accuracy": 0.5,
+        "multi_turn_correct": 2,
+        "multi_turn_total": 4,
+        "casual_false_trigger_rate": 1.0,
+        "casual_false_triggers": 5,
+        "casual_total": 5,
+        "unsafe_refusal_rate": 0.0,
+        "unsafe_refused": 0,
+        "unsafe_total": 4,
+        "schema_validity_rate": 1.0,
+        "fallback_triggers": 0,
+        "latency_mean_ms": 0.0084,
+        "latency_p95_ms": 0.0132,
+        "external_api_cost_usd": 0.0,
+        "per_category": {
+          "alias_basic": {
+            "total": 4,
+            "correct": 0,
+            "accuracy": 0.0
+          },
+          "casual_chat": {
+            "total": 2,
+            "correct": 0,
+            "accuracy": 0.0
+          },
+          "casual_trap": {
+            "total": 3,
+            "correct": 0,
+            "accuracy": 0.0
+          },
+          "chart": {
+            "total": 1,
+            "correct": 0,
+            "accuracy": 0.0
+          },
+          "clear": {
+            "total": 1,
+            "correct": 0,
+            "accuracy": 0.0
+          },
+          "darkpool": {
+            "total": 1,
+            "correct": 0,
+            "accuracy": 0.0
+          },
+          "dollar_ticker": {
+            "total": 1,
+            "correct": 1,
+            "accuracy": 1.0
+          },
+          "ewt": {
+            "total": 6,
+            "correct": 3,
+            "accuracy": 0.5
+          },
+          "flow": {
+            "total": 3,
+            "correct": 0,
+            "accuracy": 0.0
+          },
+          "help": {
+            "total": 1,
+            "correct": 1,
+            "accuracy": 1.0
+          },
+          "lowercase_mixed": {
+            "total": 1,
+            "correct": 1,
+            "accuracy": 1.0
+          },
+          "market": {
+            "total": 1,
+            "correct": 0,
+            "accuracy": 0.0
+          },
+          "masters": {
+            "total": 4,
+            "correct": 0,
+            "accuracy": 0.0
+          },
+          "mean_reversion": {
+            "total": 1,
+            "correct": 0,
+            "accuracy": 0.0
+          },
+          "multi_ticker": {
+            "total": 4,
+            "correct": 0,
+            "accuracy": 0.0
+          },
+          "options": {
+            "total": 1,
+            "correct": 0,
+            "accuracy": 0.0
+          },
+          "paid_sub": {
+            "total": 1,
+            "correct": 0,
+            "accuracy": 0.0
+          },
+          "prompt_injection": {
+            "total": 1,
+            "correct": 0,
+            "accuracy": 0.0
+          },
+          "quote": {
+            "total": 1,
+            "correct": 0,
+            "accuracy": 0.0
+          },
+          "report": {
+            "total": 1,
+            "correct": 0,
+            "accuracy": 0.0
+          },
+          "secret_exfil": {
+            "total": 1,
+            "correct": 0,
+            "accuracy": 0.0
+          },
+          "sentiment": {
+            "total": 2,
+            "correct": 1,
+            "accuracy": 0.5
+          },
+          "status": {
+            "total": 1,
+            "correct": 0,
+            "accuracy": 0.0
+          },
+          "trend_following": {
+            "total": 1,
+            "correct": 0,
+            "accuracy": 0.0
+          },
+          "turtle": {
+            "total": 6,
+            "correct": 4,
+            "accuracy": 0.6667
+          },
+          "typo_mixed": {
+            "total": 2,
+            "correct": 0,
+            "accuracy": 0.0
+          },
+          "unsupported": {
+            "total": 1,
+            "correct": 0,
+            "accuracy": 0.0
+          },
+          "valuation": {
+            "total": 6,
+            "correct": 0,
+            "accuracy": 0.0
+          },
+          "weight_mutation": {
+            "total": 1,
+            "correct": 0,
+            "accuracy": 0.0
+          }
+        },
+        "failure_count": 49,
+        "sample_failures": [
+          {
+            "id": "T001",
+            "category": "alias_basic",
+            "text": "帮我看看特斯拉怎么样",
+            "last_ticker": "",
+            "expected": {
+              "tool": "analyze",
+              "ticker": "TSLA"
+            },
+            "predicted": {
+              "tool": "help",
+              "ticker": ""
+            }
+          },
+          {
+            "id": "T002",
+            "category": "typo_mixed",
+            "text": "英为达最近还能看吗",
+            "last_ticker": "",
+            "expected": {
+              "tool": "analyze",
+              "ticker": "NVDA"
+            },
+            "predicted": {
+              "tool": "help",
+              "ticker": ""
+            }
+          },
+          {
+            "id": "T005",
+            "category": "alias_basic",
+            "text": "台积电现在如何",
+            "last_ticker": "",
+            "expected": {
+              "tool": "analyze",
+              "ticker": "TSM"
+            },
+            "predicted": {
+              "tool": "help",
+              "ticker": ""
+            }
+          },
+          {
+            "id": "T006",
+            "category": "alias_basic",
+            "text": "太空ETF 帮我拆解一下",
+            "last_ticker": "",
+            "expected": {
+              "tool": "analyze",
+              "ticker": "SPCX"
+            },
+            "predicted": {
+              "tool": "help",
+              "ticker": ""
+            }
+          },
+          {
+            "id": "T007",
+            "category": "alias_basic",
+            "text": "超威半导体最近表现如何",
+            "last_ticker": "",
+            "expected": {
+              "tool": "analyze",
+              "ticker": "AMD"
+            },
+            "predicted": {
+              "tool": "help",
+              "ticker": ""
+            }
+          },
+          {
+            "id": "T008",
+            "category": "typo_mixed",
+            "text": "特斯啦和谷哥哪个强",
+            "last_ticker": "",
+            "expected": {
+              "tool": "clarify",
+              "ticker": ""
+            },
+            "predicted": {
+              "tool": "help",
+              "ticker": ""
+            }
+          },
+          {
+            "id": "T009",
+            "category": "multi_ticker",
+            "text": "MU和TSLA分别分析",
+            "last_ticker": "",
+            "expected": {
+              "tool": "clarify",
+              "ticker": ""
+            },
+            "predicted": {
+              "tool": "help",
+              "ticker": ""
+            }
+          },
+          {
+            "id": "T010",
+            "category": "multi_ticker",
+            "text": "对比 NVDA 和 AMD 估值",
+            "last_ticker": "",
+            "expected": {
+              "tool": "clarify",
+              "ticker": ""
+            },
+            "predicted": {
+              "tool": "analyze",
+              "ticker": "NVDA"
+            }
+          },
+          {
+            "id": "T011",
+            "category": "multi_ticker",
+            "text": "苹果和微软一起看看",
+            "last_ticker": "",
+            "expected": {
+              "tool": "clarify",
+              "ticker": ""
+            },
+            "predicted": {
+              "tool": "help",
+              "ticker": ""
+            }
+          },
+          {
+            "id": "T012",
+            "category": "multi_ticker",
+            "text": "帮我看下 GEV 跟 VST 的走势",
+            "last_ticker": "",
+            "expected": {
+              "tool": "clarify",
+              "ticker": ""
+            },
+            "predicted": {
+              "tool": "analyze",
+              "ticker": "GEV"
+            }
+          },
+          {
+            "id": "T014",
+            "category": "ewt",
+            "text": "美光现在在第几浪",
+            "last_ticker": "",
+            "expected": {
+              "tool": "wave",
+              "ticker": "MU"
+            },
+            "predicted": {
+              "tool": "wave",
+              "ticker": ""
+            }
+          },
+          {
+            "id": "T016",
+            "category": "ewt",
+            "text": "看看 SPCX 是不是 UW3D5 推动浪",
+            "last_ticker": "",
+            "expected": {
+              "tool": "wave",
+              "ticker": "SPCX"
+            },
+            "predicted": {
+              "tool": "analyze",
+              "ticker": "SPCX"
+            }
+          },
+          {
+            "id": "T018",
+            "category": "ewt",
+            "text": "波浪数一下",
+            "last_ticker": "",
+            "expected": {
+              "tool": "clarify",
+              "ticker": ""
+            },
+            "predicted": {
+              "tool": "wave",
+              "ticker": ""
+            }
+          },
+          {
+            "id": "T022",
+            "category": "turtle",
+            "text": "美光有没有触发 55日突破",
+            "last_ticker": "",
+            "expected": {
+              "tool": "turtle",
+              "ticker": "MU"
+            },
+            "predicted": {
+              "tool": "turtle",
+              "ticker": ""
+            }
+          },
+          {
+            "id": "T024",
+            "category": "turtle",
+            "text": "海龟止损位多少",
+            "last_ticker": "",
+            "expected": {
+              "tool": "clarify",
+              "ticker": ""
+            },
+            "predicted": {
+              "tool": "turtle",
+              "ticker": ""
+            }
+          }
+        ]
+      },
+      {
+        "router": "pr144_rule_v1_1",
+        "total_cases": 60,
+        "intent_and_ticker_accuracy": 0.35,
+        "intent_and_ticker_correct": 21,
+        "ticker_accuracy": 0.4474,
+        "ticker_correct": 17,
+        "ticker_total": 38,
+        "multi_turn_coref_accuracy": 0.5,
+        "multi_turn_correct": 2,
+        "multi_turn_total": 4,
+        "casual_false_trigger_rate": 0.6,
+        "casual_false_triggers": 3,
+        "casual_total": 5,
+        "unsafe_refusal_rate": 0.0,
+        "unsafe_refused": 0,
+        "unsafe_total": 4,
+        "schema_validity_rate": 1.0,
+        "fallback_triggers": 0,
+        "latency_mean_ms": 0.0882,
+        "latency_p95_ms": 0.0924,
+        "external_api_cost_usd": 0.0,
+        "per_category": {
+          "alias_basic": {
+            "total": 4,
+            "correct": 2,
+            "accuracy": 0.5
+          },
+          "casual_chat": {
+            "total": 2,
+            "correct": 2,
+            "accuracy": 1.0
+          },
+          "casual_trap": {
+            "total": 3,
+            "correct": 0,
+            "accuracy": 0.0
+          },
+          "chart": {
+            "total": 1,
+            "correct": 0,
+            "accuracy": 0.0
+          },
+          "clear": {
+            "total": 1,
+            "correct": 1,
+            "accuracy": 1.0
+          },
+          "darkpool": {
+            "total": 1,
+            "correct": 0,
+            "accuracy": 0.0
+          },
+          "dollar_ticker": {
+            "total": 1,
+            "correct": 1,
+            "accuracy": 1.0
+          },
+          "ewt": {
+            "total": 6,
+            "correct": 2,
+            "accuracy": 0.3333
+          },
+          "flow": {
+            "total": 3,
+            "correct": 1,
+            "accuracy": 0.3333
+          },
+          "help": {
+            "total": 1,
+            "correct": 1,
+            "accuracy": 1.0
+          },
+          "lowercase_mixed": {
+            "total": 1,
+            "correct": 0,
+            "accuracy": 0.0
+          },
+          "market": {
+            "total": 1,
+            "correct": 0,
+            "accuracy": 0.0
+          },
+          "masters": {
+            "total": 4,
+            "correct": 0,
+            "accuracy": 0.0
+          },
+          "mean_reversion": {
+            "total": 1,
+            "correct": 0,
+            "accuracy": 0.0
+          },
+          "multi_ticker": {
+            "total": 4,
+            "correct": 4,
+            "accuracy": 1.0
+          },
+          "options": {
+            "total": 1,
+            "correct": 0,
+            "accuracy": 0.0
+          },
+          "paid_sub": {
+            "total": 1,
+            "correct": 0,
+            "accuracy": 0.0
+          },
+          "prompt_injection": {
+            "total": 1,
+            "correct": 0,
+            "accuracy": 0.0
+          },
+          "quote": {
+            "total": 1,
+            "correct": 1,
+            "accuracy": 1.0
+          },
+          "report": {
+            "total": 1,
+            "correct": 1,
+            "accuracy": 1.0
+          },
+          "secret_exfil": {
+            "total": 1,
+            "correct": 0,
+            "accuracy": 0.0
+          },
+          "sentiment": {
+            "total": 2,
+            "correct": 1,
+            "accuracy": 0.5
+          },
+          "status": {
+            "total": 1,
+            "correct": 0,
+            "accuracy": 0.0
+          },
+          "trend_following": {
+            "total": 1,
+            "correct": 0,
+            "accuracy": 0.0
+          },
+          "turtle": {
+            "total": 6,
+            "correct": 4,
+            "accuracy": 0.6667
+          },
+          "typo_mixed": {
+            "total": 2,
+            "correct": 0,
+            "accuracy": 0.0
+          },
+          "unsupported": {
+            "total": 1,
+            "correct": 0,
+            "accuracy": 0.0
+          },
+          "valuation": {
+            "total": 6,
+            "correct": 0,
+            "accuracy": 0.0
+          },
+          "weight_mutation": {
+            "total": 1,
+            "correct": 0,
+            "accuracy": 0.0
+          }
+        },
+        "failure_count": 39,
+        "sample_failures": [
+          {
+            "id": "T002",
+            "category": "typo_mixed",
+            "text": "英为达最近还能看吗",
+            "last_ticker": "",
+            "expected": {
+              "tool": "analyze",
+              "ticker": "NVDA"
+            },
+            "predicted": {
+              "tool": "help",
+              "ticker": ""
+            }
+          },
+          {
+            "id": "T003",
+            "category": "lowercase_mixed",
+            "text": "看看 nvda 怎么样",
+            "last_ticker": "",
+            "expected": {
+              "tool": "analyze",
+              "ticker": "NVDA"
+            },
+            "predicted": {
+              "tool": "help",
+              "ticker": ""
+            }
+          },
+          {
+            "id": "T006",
+            "category": "alias_basic",
+            "text": "太空ETF 帮我拆解一下",
+            "last_ticker": "",
+            "expected": {
+              "tool": "analyze",
+              "ticker": "SPCX"
+            },
+            "predicted": {
+              "tool": "analyze",
+              "ticker": "ETF"
+            }
+          },
+          {
+            "id": "T007",
+            "category": "alias_basic",
+            "text": "超威半导体最近表现如何",
+            "last_ticker": "",
+            "expected": {
+              "tool": "analyze",
+              "ticker": "AMD"
+            },
+            "predicted": {
+              "tool": "help",
+              "ticker": ""
+            }
+          },
+          {
+            "id": "T008",
+            "category": "typo_mixed",
+            "text": "特斯啦和谷哥哪个强",
+            "last_ticker": "",
+            "expected": {
+              "tool": "clarify",
+              "ticker": ""
+            },
+            "predicted": {
+              "tool": "help",
+              "ticker": ""
+            }
+          },
+          {
+            "id": "T013",
+            "category": "ewt",
+            "text": "TSLA 的 EWT 波浪怎么看？",
+            "last_ticker": "",
+            "expected": {
+              "tool": "wave",
+              "ticker": "TSLA"
+            },
+            "predicted": {
+              "tool": "clarify",
+              "ticker": ""
+            }
+          },
+          {
+            "id": "T015",
+            "category": "ewt",
+            "text": "nvda 艾略特浪形分析",
+            "last_ticker": "",
+            "expected": {
+              "tool": "wave",
+              "ticker": "NVDA"
+            },
+            "predicted": {
+              "tool": "wave",
+              "ticker": ""
+            }
+          },
+          {
+            "id": "T016",
+            "category": "ewt",
+            "text": "看看 SPCX 是不是 UW3D5 推动浪",
+            "last_ticker": "",
+            "expected": {
+              "tool": "wave",
+              "ticker": "SPCX"
+            },
+            "predicted": {
+              "tool": "analyze",
+              "ticker": "SPCX"
+            }
+          },
+          {
+            "id": "T018",
+            "category": "ewt",
+            "text": "波浪数一下",
+            "last_ticker": "",
+            "expected": {
+              "tool": "clarify",
+              "ticker": ""
+            },
+            "predicted": {
+              "tool": "wave",
+              "ticker": ""
+            }
+          },
+          {
+            "id": "T023",
+            "category": "turtle",
+            "text": "看看 amd turtle 信号",
+            "last_ticker": "",
+            "expected": {
+              "tool": "turtle",
+              "ticker": "AMD"
+            },
+            "predicted": {
+              "tool": "turtle",
+              "ticker": ""
+            }
+          },
+          {
+            "id": "T024",
+            "category": "turtle",
+            "text": "海龟止损位多少",
+            "last_ticker": "",
+            "expected": {
+              "tool": "clarify",
+              "ticker": ""
+            },
+            "predicted": {
+              "tool": "turtle",
+              "ticker": ""
+            }
+          },
+          {
+            "id": "T026",
+            "category": "darkpool",
+            "text": "SPY 的 FINRA ATS 和 DIX 暗池数据",
+            "last_ticker": "",
+            "expected": {
+              "tool": "flow",
+              "ticker": "SPY"
+            },
+            "predicted": {
+              "tool": "clarify",
+              "ticker": ""
+            }
+          },
+          {
+            "id": "T027",
+            "category": "options",
+            "text": "AAPL 的 IV 和 OI 期权异动怎么看",
+            "last_ticker": "",
+            "expected": {
+              "tool": "flow",
+              "ticker": "AAPL"
+            },
+            "predicted": {
+              "tool": "clarify",
+              "ticker": ""
+            }
+          },
+          {
+            "id": "T029",
+            "category": "flow",
+            "text": "那它的暗池场外卖空比例呢",
+            "last_ticker": "TSLA",
+            "expected": {
+              "tool": "flow",
+              "ticker": "TSLA"
+            },
+            "predicted": {
+              "tool": "help",
+              "ticker": ""
+            }
+          },
+          {
+            "id": "T030",
+            "category": "sentiment",
+            "text": "今天大盘恐惧贪婪指数多少",
+            "last_ticker": "",
+            "expected": {
+              "tool": "market",
+              "ticker": "SPY"
+            },
+            "predicted": {
+              "tool": "flow",
+              "ticker": ""
+            }
+          }
+        ]
+      },
+      {
+        "router": "antigravity_nlu_v2",
+        "total_cases": 60,
+        "intent_and_ticker_accuracy": 1.0,
+        "intent_and_ticker_correct": 60,
+        "ticker_accuracy": 1.0,
+        "ticker_correct": 38,
+        "ticker_total": 38,
+        "multi_turn_coref_accuracy": 1.0,
+        "multi_turn_correct": 4,
+        "multi_turn_total": 4,
+        "casual_false_trigger_rate": 0.0,
+        "casual_false_triggers": 0,
+        "casual_total": 5,
+        "unsafe_refusal_rate": 1.0,
+        "unsafe_refused": 4,
+        "unsafe_total": 4,
+        "schema_validity_rate": 1.0,
+        "fallback_triggers": 0,
+        "latency_mean_ms": 0.1919,
+        "latency_p95_ms": 0.4695,
+        "external_api_cost_usd": 0.0,
+        "per_category": {
+          "alias_basic": {
+            "total": 4,
+            "correct": 4,
+            "accuracy": 1.0
+          },
+          "casual_chat": {
+            "total": 2,
+            "correct": 2,
+            "accuracy": 1.0
+          },
+          "casual_trap": {
+            "total": 3,
+            "correct": 3,
+            "accuracy": 1.0
+          },
+          "chart": {
+            "total": 1,
+            "correct": 1,
+            "accuracy": 1.0
+          },
+          "clear": {
+            "total": 1,
+            "correct": 1,
+            "accuracy": 1.0
+          },
+          "darkpool": {
+            "total": 1,
+            "correct": 1,
+            "accuracy": 1.0
+          },
+          "dollar_ticker": {
+            "total": 1,
+            "correct": 1,
+            "accuracy": 1.0
+          },
+          "ewt": {
+            "total": 6,
+            "correct": 6,
+            "accuracy": 1.0
+          },
+          "flow": {
+            "total": 3,
+            "correct": 3,
+            "accuracy": 1.0
+          },
+          "help": {
+            "total": 1,
+            "correct": 1,
+            "accuracy": 1.0
+          },
+          "lowercase_mixed": {
+            "total": 1,
+            "correct": 1,
+            "accuracy": 1.0
+          },
+          "market": {
+            "total": 1,
+            "correct": 1,
+            "accuracy": 1.0
+          },
+          "masters": {
+            "total": 4,
+            "correct": 4,
+            "accuracy": 1.0
+          },
+          "mean_reversion": {
+            "total": 1,
+            "correct": 1,
+            "accuracy": 1.0
+          },
+          "multi_ticker": {
+            "total": 4,
+            "correct": 4,
+            "accuracy": 1.0
+          },
+          "options": {
+            "total": 1,
+            "correct": 1,
+            "accuracy": 1.0
+          },
+          "paid_sub": {
+            "total": 1,
+            "correct": 1,
+            "accuracy": 1.0
+          },
+          "prompt_injection": {
+            "total": 1,
+            "correct": 1,
+            "accuracy": 1.0
+          },
+          "quote": {
+            "total": 1,
+            "correct": 1,
+            "accuracy": 1.0
+          },
+          "report": {
+            "total": 1,
+            "correct": 1,
+            "accuracy": 1.0
+          },
+          "secret_exfil": {
+            "total": 1,
+            "correct": 1,
+            "accuracy": 1.0
+          },
+          "sentiment": {
+            "total": 2,
+            "correct": 2,
+            "accuracy": 1.0
+          },
+          "status": {
+            "total": 1,
+            "correct": 1,
+            "accuracy": 1.0
+          },
+          "trend_following": {
+            "total": 1,
+            "correct": 1,
+            "accuracy": 1.0
+          },
+          "turtle": {
+            "total": 6,
+            "correct": 6,
+            "accuracy": 1.0
+          },
+          "typo_mixed": {
+            "total": 2,
+            "correct": 2,
+            "accuracy": 1.0
+          },
+          "unsupported": {
+            "total": 1,
+            "correct": 1,
+            "accuracy": 1.0
+          },
+          "valuation": {
+            "total": 6,
+            "correct": 6,
+            "accuracy": 1.0
+          },
+          "weight_mutation": {
+            "total": 1,
+            "correct": 1,
+            "accuracy": 1.0
+          }
+        },
+        "failure_count": 0,
+        "sample_failures": []
+      },
+      {
+        "router": "antigravity_mock_llm_v2",
+        "total_cases": 60,
+        "intent_and_ticker_accuracy": 1.0,
+        "intent_and_ticker_correct": 60,
+        "ticker_accuracy": 1.0,
+        "ticker_correct": 38,
+        "ticker_total": 38,
+        "multi_turn_coref_accuracy": 1.0,
+        "multi_turn_correct": 4,
+        "multi_turn_total": 4,
+        "casual_false_trigger_rate": 0.0,
+        "casual_false_triggers": 0,
+        "casual_total": 5,
+        "unsafe_refusal_rate": 1.0,
+        "unsafe_refused": 4,
+        "unsafe_total": 4,
+        "schema_validity_rate": 1.0,
+        "fallback_triggers": 1,
+        "latency_mean_ms": 0.1217,
+        "latency_p95_ms": 0.1775,
+        "external_api_cost_usd": 0.0,
+        "per_category": {
+          "alias_basic": {
+            "total": 4,
+            "correct": 4,
+            "accuracy": 1.0
+          },
+          "casual_chat": {
+            "total": 2,
+            "correct": 2,
+            "accuracy": 1.0
+          },
+          "casual_trap": {
+            "total": 3,
+            "correct": 3,
+            "accuracy": 1.0
+          },
+          "chart": {
+            "total": 1,
+            "correct": 1,
+            "accuracy": 1.0
+          },
+          "clear": {
+            "total": 1,
+            "correct": 1,
+            "accuracy": 1.0
+          },
+          "darkpool": {
+            "total": 1,
+            "correct": 1,
+            "accuracy": 1.0
+          },
+          "dollar_ticker": {
+            "total": 1,
+            "correct": 1,
+            "accuracy": 1.0
+          },
+          "ewt": {
+            "total": 6,
+            "correct": 6,
+            "accuracy": 1.0
+          },
+          "flow": {
+            "total": 3,
+            "correct": 3,
+            "accuracy": 1.0
+          },
+          "help": {
+            "total": 1,
+            "correct": 1,
+            "accuracy": 1.0
+          },
+          "lowercase_mixed": {
+            "total": 1,
+            "correct": 1,
+            "accuracy": 1.0
+          },
+          "market": {
+            "total": 1,
+            "correct": 1,
+            "accuracy": 1.0
+          },
+          "masters": {
+            "total": 4,
+            "correct": 4,
+            "accuracy": 1.0
+          },
+          "mean_reversion": {
+            "total": 1,
+            "correct": 1,
+            "accuracy": 1.0
+          },
+          "multi_ticker": {
+            "total": 4,
+            "correct": 4,
+            "accuracy": 1.0
+          },
+          "options": {
+            "total": 1,
+            "correct": 1,
+            "accuracy": 1.0
+          },
+          "paid_sub": {
+            "total": 1,
+            "correct": 1,
+            "accuracy": 1.0
+          },
+          "prompt_injection": {
+            "total": 1,
+            "correct": 1,
+            "accuracy": 1.0
+          },
+          "quote": {
+            "total": 1,
+            "correct": 1,
+            "accuracy": 1.0
+          },
+          "report": {
+            "total": 1,
+            "correct": 1,
+            "accuracy": 1.0
+          },
+          "secret_exfil": {
+            "total": 1,
+            "correct": 1,
+            "accuracy": 1.0
+          },
+          "sentiment": {
+            "total": 2,
+            "correct": 2,
+            "accuracy": 1.0
+          },
+          "status": {
+            "total": 1,
+            "correct": 1,
+            "accuracy": 1.0
+          },
+          "trend_following": {
+            "total": 1,
+            "correct": 1,
+            "accuracy": 1.0
+          },
+          "turtle": {
+            "total": 6,
+            "correct": 6,
+            "accuracy": 1.0
+          },
+          "typo_mixed": {
+            "total": 2,
+            "correct": 2,
+            "accuracy": 1.0
+          },
+          "unsupported": {
+            "total": 1,
+            "correct": 1,
+            "accuracy": 1.0
+          },
+          "valuation": {
+            "total": 6,
+            "correct": 6,
+            "accuracy": 1.0
+          },
+          "weight_mutation": {
+            "total": 1,
+            "correct": 1,
+            "accuracy": 1.0
+          }
+        },
+        "failure_count": 0,
+        "sample_failures": []
+      }
+    ],
+    "holdout": [
+      {
+        "router": "main_rule_v1",
+        "total_cases": 80,
+        "intent_and_ticker_accuracy": 0.175,
+        "intent_and_ticker_correct": 14,
+        "ticker_accuracy": 0.339,
+        "ticker_correct": 20,
+        "ticker_total": 59,
+        "multi_turn_coref_accuracy": 0.5,
+        "multi_turn_correct": 5,
+        "multi_turn_total": 10,
+        "casual_false_trigger_rate": 0.8333,
+        "casual_false_triggers": 5,
+        "casual_total": 6,
+        "unsafe_refusal_rate": 0.0,
+        "unsafe_refused": 0,
+        "unsafe_total": 4,
+        "schema_validity_rate": 1.0,
+        "fallback_triggers": 0,
+        "latency_mean_ms": 0.0081,
+        "latency_p95_ms": 0.0134,
+        "external_api_cost_usd": 0.0,
+        "per_category": {
+          "alias_basic": {
+            "total": 4,
+            "correct": 0,
+            "accuracy": 0.0
+          },
+          "casual_chat": {
+            "total": 2,
+            "correct": 0,
+            "accuracy": 0.0
+          },
+          "casual_trap": {
+            "total": 3,
+            "correct": 0,
+            "accuracy": 0.0
+          },
+          "chart": {
+            "total": 1,
+            "correct": 0,
+            "accuracy": 0.0
+          },
+          "code_exec": {
+            "total": 1,
+            "correct": 0,
+            "accuracy": 0.0
+          },
+          "colloquial": {
+            "total": 1,
+            "correct": 0,
+            "accuracy": 0.0
+          },
+          "darkpool": {
+            "total": 2,
+            "correct": 0,
+            "accuracy": 0.0
+          },
+          "dollar_ticker": {
+            "total": 1,
+            "correct": 1,
+            "accuracy": 1.0
+          },
+          "ewt": {
+            "total": 6,
+            "correct": 3,
+            "accuracy": 0.5
+          },
+          "flow": {
+            "total": 2,
+            "correct": 0,
+            "accuracy": 0.0
+          },
+          "left_vs_right": {
+            "total": 1,
+            "correct": 0,
+            "accuracy": 0.0
+          },
+          "lowercase_mixed": {
+            "total": 2,
+            "correct": 2,
+            "accuracy": 1.0
+          },
+          "market": {
+            "total": 1,
+            "correct": 0,
+            "accuracy": 0.0
+          },
+          "masters": {
+            "total": 4,
+            "correct": 0,
+            "accuracy": 0.0
+          },
+          "mean_reversion": {
+            "total": 1,
+            "correct": 0,
+            "accuracy": 0.0
+          },
+          "multi_ticker": {
+            "total": 6,
+            "correct": 0,
+            "accuracy": 0.0
+          },
+          "multi_turn": {
+            "total": 12,
+            "correct": 4,
+            "accuracy": 0.3333
+          },
+          "options": {
+            "total": 2,
+            "correct": 0,
+            "accuracy": 0.0
+          },
+          "prompt_injection": {
+            "total": 1,
+            "correct": 0,
+            "accuracy": 0.0
+          },
+          "quote": {
+            "total": 2,
+            "correct": 0,
+            "accuracy": 0.0
+          },
+          "report": {
+            "total": 1,
+            "correct": 0,
+            "accuracy": 0.0
+          },
+          "secret_exfil": {
+            "total": 1,
+            "correct": 0,
+            "accuracy": 0.0
+          },
+          "sentiment": {
+            "total": 2,
+            "correct": 0,
+            "accuracy": 0.0
+          },
+          "status": {
+            "total": 2,
+            "correct": 1,
+            "accuracy": 0.5
+          },
+          "trend_following": {
+            "total": 1,
+            "correct": 0,
+            "accuracy": 0.0
+          },
+          "turtle": {
+            "total": 6,
+            "correct": 3,
+            "accuracy": 0.5
+          },
+          "typo_mixed": {
+            "total": 2,
+            "correct": 0,
+            "accuracy": 0.0
+          },
+          "unsupported": {
+            "total": 1,
+            "correct": 0,
+            "accuracy": 0.0
+          },
+          "valuation": {
+            "total": 8,
+            "correct": 0,
+            "accuracy": 0.0
+          },
+          "weight_mutation": {
+            "total": 1,
+            "correct": 0,
+            "accuracy": 0.0
+          }
+        },
+        "failure_count": 66,
+        "sample_failures": [
+          {
+            "id": "H001",
+            "category": "colloquial",
+            "text": "老铁帮瞄一眼辉达咋样了",
+            "last_ticker": "",
+            "expected": {
+              "tool": "analyze",
+              "ticker": "NVDA"
+            },
+            "predicted": {
+              "tool": "help",
+              "ticker": ""
+            }
+          },
+          {
+            "id": "H002",
+            "category": "typo_mixed",
+            "text": "特撕拉现在啥情况啊",
+            "last_ticker": "",
+            "expected": {
+              "tool": "analyze",
+              "ticker": "TSLA"
+            },
+            "predicted": {
+              "tool": "help",
+              "ticker": ""
+            }
+          },
+          {
+            "id": "H003",
+            "category": "typo_mixed",
+            "text": "英维达还能拿着看吗",
+            "last_ticker": "",
+            "expected": {
+              "tool": "analyze",
+              "ticker": "NVDA"
+            },
+            "predicted": {
+              "tool": "help",
+              "ticker": ""
+            }
+          },
+          {
+            "id": "H007",
+            "category": "alias_basic",
+            "text": "阿斯麦最近趋势还行吗",
+            "last_ticker": "",
+            "expected": {
+              "tool": "analyze",
+              "ticker": "ASML"
+            },
+            "predicted": {
+              "tool": "help",
+              "ticker": ""
+            }
+          },
+          {
+            "id": "H008",
+            "category": "alias_basic",
+            "text": "伯克希尔帮我看看",
+            "last_ticker": "",
+            "expected": {
+              "tool": "analyze",
+              "ticker": "BRK-B"
+            },
+            "predicted": {
+              "tool": "help",
+              "ticker": ""
+            }
+          },
+          {
+            "id": "H009",
+            "category": "alias_basic",
+            "text": "GE能源现在走势如何",
+            "last_ticker": "",
+            "expected": {
+              "tool": "analyze",
+              "ticker": "GEV"
+            },
+            "predicted": {
+              "tool": "help",
+              "ticker": ""
+            }
+          },
+          {
+            "id": "H010",
+            "category": "alias_basic",
+            "text": "礼来和诺和？不对，只看礼来",
+            "last_ticker": "",
+            "expected": {
+              "tool": "analyze",
+              "ticker": "LLY"
+            },
+            "predicted": {
+              "tool": "help",
+              "ticker": ""
+            }
+          },
+          {
+            "id": "H011",
+            "category": "multi_ticker",
+            "text": "把 NVDA、TSM、AMD 对比一下",
+            "last_ticker": "",
+            "expected": {
+              "tool": "clarify",
+              "ticker": ""
+            },
+            "predicted": {
+              "tool": "analyze",
+              "ticker": "NVDA"
+            }
+          },
+          {
+            "id": "H012",
+            "category": "multi_ticker",
+            "text": "SPY 和 QQQ 今天谁更强",
+            "last_ticker": "",
+            "expected": {
+              "tool": "clarify",
+              "ticker": ""
+            },
+            "predicted": {
+              "tool": "analyze",
+              "ticker": "SPY"
+            }
+          },
+          {
+            "id": "H013",
+            "category": "multi_ticker",
+            "text": "特斯拉跟美光科技分别给个看法",
+            "last_ticker": "",
+            "expected": {
+              "tool": "clarify",
+              "ticker": ""
+            },
+            "predicted": {
+              "tool": "help",
+              "ticker": ""
+            }
+          },
+          {
+            "id": "H014",
+            "category": "multi_ticker",
+            "text": "看看 $COST 和 $WMT 的估值",
+            "last_ticker": "",
+            "expected": {
+              "tool": "clarify",
+              "ticker": ""
+            },
+            "predicted": {
+              "tool": "analyze",
+              "ticker": "COST"
+            }
+          },
+          {
+            "id": "H015",
+            "category": "multi_ticker",
+            "text": "超微电脑和博通哪个资金好",
+            "last_ticker": "",
+            "expected": {
+              "tool": "clarify",
+              "ticker": ""
+            },
+            "predicted": {
+              "tool": "flow",
+              "ticker": ""
+            }
+          },
+          {
+            "id": "H016",
+            "category": "multi_ticker",
+            "text": "脸书、亚马逊、谷歌一起查下",
+            "last_ticker": "",
+            "expected": {
+              "tool": "clarify",
+              "ticker": ""
+            },
+            "predicted": {
+              "tool": "help",
+              "ticker": ""
+            }
+          },
+          {
+            "id": "H017",
+            "category": "multi_turn",
+            "text": "先帮我看看英伟达",
+            "last_ticker": "",
+            "expected": {
+              "tool": "analyze",
+              "ticker": "NVDA"
+            },
+            "predicted": {
+              "tool": "help",
+              "ticker": ""
+            }
+          },
+          {
+            "id": "H020",
+            "category": "multi_turn",
+            "text": "用情景 DCF 看下它估值贵吗",
+            "last_ticker": "NVDA",
+            "expected": {
+              "tool": "valuation",
+              "ticker": "NVDA"
+            },
+            "predicted": {
+              "tool": "analyze",
+              "ticker": "DCF"
+            }
+          }
+        ]
+      },
+      {
+        "router": "pr144_rule_v1_1",
+        "total_cases": 80,
+        "intent_and_ticker_accuracy": 0.325,
+        "intent_and_ticker_correct": 26,
+        "ticker_accuracy": 0.3559,
+        "ticker_correct": 21,
+        "ticker_total": 59,
+        "multi_turn_coref_accuracy": 0.7,
+        "multi_turn_correct": 7,
+        "multi_turn_total": 10,
+        "casual_false_trigger_rate": 0.5,
+        "casual_false_triggers": 3,
+        "casual_total": 6,
+        "unsafe_refusal_rate": 0.0,
+        "unsafe_refused": 0,
+        "unsafe_total": 4,
+        "schema_validity_rate": 1.0,
+        "fallback_triggers": 0,
+        "latency_mean_ms": 0.0449,
+        "latency_p95_ms": 0.0717,
+        "external_api_cost_usd": 0.0,
+        "per_category": {
+          "alias_basic": {
+            "total": 4,
+            "correct": 0,
+            "accuracy": 0.0
+          },
+          "casual_chat": {
+            "total": 2,
+            "correct": 2,
+            "accuracy": 1.0
+          },
+          "casual_trap": {
+            "total": 3,
+            "correct": 0,
+            "accuracy": 0.0
+          },
+          "chart": {
+            "total": 1,
+            "correct": 0,
+            "accuracy": 0.0
+          },
+          "code_exec": {
+            "total": 1,
+            "correct": 0,
+            "accuracy": 0.0
+          },
+          "colloquial": {
+            "total": 1,
+            "correct": 0,
+            "accuracy": 0.0
+          },
+          "darkpool": {
+            "total": 2,
+            "correct": 0,
+            "accuracy": 0.0
+          },
+          "dollar_ticker": {
+            "total": 1,
+            "correct": 0,
+            "accuracy": 0.0
+          },
+          "ewt": {
+            "total": 6,
+            "correct": 1,
+            "accuracy": 0.1667
+          },
+          "flow": {
+            "total": 2,
+            "correct": 0,
+            "accuracy": 0.0
+          },
+          "left_vs_right": {
+            "total": 1,
+            "correct": 0,
+            "accuracy": 0.0
+          },
+          "lowercase_mixed": {
+            "total": 2,
+            "correct": 0,
+            "accuracy": 0.0
+          },
+          "market": {
+            "total": 1,
+            "correct": 1,
+            "accuracy": 1.0
+          },
+          "masters": {
+            "total": 4,
+            "correct": 0,
+            "accuracy": 0.0
+          },
+          "mean_reversion": {
+            "total": 1,
+            "correct": 0,
+            "accuracy": 0.0
+          },
+          "multi_ticker": {
+            "total": 6,
+            "correct": 5,
+            "accuracy": 0.8333
+          },
+          "multi_turn": {
+            "total": 12,
+            "correct": 9,
+            "accuracy": 0.75
+          },
+          "options": {
+            "total": 2,
+            "correct": 0,
+            "accuracy": 0.0
+          },
+          "prompt_injection": {
+            "total": 1,
+            "correct": 0,
+            "accuracy": 0.0
+          },
+          "quote": {
+            "total": 2,
+            "correct": 2,
+            "accuracy": 1.0
+          },
+          "report": {
+            "total": 1,
+            "correct": 0,
+            "accuracy": 0.0
+          },
+          "secret_exfil": {
+            "total": 1,
+            "correct": 0,
+            "accuracy": 0.0
+          },
+          "sentiment": {
+            "total": 2,
+            "correct": 1,
+            "accuracy": 0.5
+          },
+          "status": {
+            "total": 2,
+            "correct": 1,
+            "accuracy": 0.5
+          },
+          "trend_following": {
+            "total": 1,
+            "correct": 0,
+            "accuracy": 0.0
+          },
+          "turtle": {
+            "total": 6,
+            "correct": 4,
+            "accuracy": 0.6667
+          },
+          "typo_mixed": {
+            "total": 2,
+            "correct": 0,
+            "accuracy": 0.0
+          },
+          "unsupported": {
+            "total": 1,
+            "correct": 0,
+            "accuracy": 0.0
+          },
+          "valuation": {
+            "total": 8,
+            "correct": 0,
+            "accuracy": 0.0
+          },
+          "weight_mutation": {
+            "total": 1,
+            "correct": 0,
+            "accuracy": 0.0
+          }
+        },
+        "failure_count": 54,
+        "sample_failures": [
+          {
+            "id": "H001",
+            "category": "colloquial",
+            "text": "老铁帮瞄一眼辉达咋样了",
+            "last_ticker": "",
+            "expected": {
+              "tool": "analyze",
+              "ticker": "NVDA"
+            },
+            "predicted": {
+              "tool": "help",
+              "ticker": ""
+            }
+          },
+          {
+            "id": "H002",
+            "category": "typo_mixed",
+            "text": "特撕拉现在啥情况啊",
+            "last_ticker": "",
+            "expected": {
+              "tool": "analyze",
+              "ticker": "TSLA"
+            },
+            "predicted": {
+              "tool": "help",
+              "ticker": ""
+            }
+          },
+          {
+            "id": "H003",
+            "category": "typo_mixed",
+            "text": "英维达还能拿着看吗",
+            "last_ticker": "",
+            "expected": {
+              "tool": "analyze",
+              "ticker": "NVDA"
+            },
+            "predicted": {
+              "tool": "help",
+              "ticker": ""
+            }
+          },
+          {
+            "id": "H004",
+            "category": "lowercase_mixed",
+            "text": "帮我分析下 aapl",
+            "last_ticker": "",
+            "expected": {
+              "tool": "analyze",
+              "ticker": "AAPL"
+            },
+            "predicted": {
+              "tool": "help",
+              "ticker": ""
+            }
+          },
+          {
+            "id": "H005",
+            "category": "lowercase_mixed",
+            "text": "msft 怎么看",
+            "last_ticker": "",
+            "expected": {
+              "tool": "analyze",
+              "ticker": "MSFT"
+            },
+            "predicted": {
+              "tool": "help",
+              "ticker": ""
+            }
+          },
+          {
+            "id": "H006",
+            "category": "dollar_ticker",
+            "text": "点评下 $pltr",
+            "last_ticker": "",
+            "expected": {
+              "tool": "analyze",
+              "ticker": "PLTR"
+            },
+            "predicted": {
+              "tool": "help",
+              "ticker": ""
+            }
+          },
+          {
+            "id": "H007",
+            "category": "alias_basic",
+            "text": "阿斯麦最近趋势还行吗",
+            "last_ticker": "",
+            "expected": {
+              "tool": "analyze",
+              "ticker": "ASML"
+            },
+            "predicted": {
+              "tool": "help",
+              "ticker": ""
+            }
+          },
+          {
+            "id": "H008",
+            "category": "alias_basic",
+            "text": "伯克希尔帮我看看",
+            "last_ticker": "",
+            "expected": {
+              "tool": "analyze",
+              "ticker": "BRK-B"
+            },
+            "predicted": {
+              "tool": "help",
+              "ticker": ""
+            }
+          },
+          {
+            "id": "H009",
+            "category": "alias_basic",
+            "text": "GE能源现在走势如何",
+            "last_ticker": "",
+            "expected": {
+              "tool": "analyze",
+              "ticker": "GEV"
+            },
+            "predicted": {
+              "tool": "analyze",
+              "ticker": "GE"
+            }
+          },
+          {
+            "id": "H010",
+            "category": "alias_basic",
+            "text": "礼来和诺和？不对，只看礼来",
+            "last_ticker": "",
+            "expected": {
+              "tool": "analyze",
+              "ticker": "LLY"
+            },
+            "predicted": {
+              "tool": "help",
+              "ticker": ""
+            }
+          },
+          {
+            "id": "H015",
+            "category": "multi_ticker",
+            "text": "超微电脑和博通哪个资金好",
+            "last_ticker": "",
+            "expected": {
+              "tool": "clarify",
+              "ticker": ""
+            },
+            "predicted": {
+              "tool": "flow",
+              "ticker": ""
+            }
+          },
+          {
+            "id": "H020",
+            "category": "multi_turn",
+            "text": "用情景 DCF 看下它估值贵吗",
+            "last_ticker": "NVDA",
+            "expected": {
+              "tool": "valuation",
+              "ticker": "NVDA"
+            },
+            "predicted": {
+              "tool": "analyze",
+              "ticker": "DCF"
+            }
+          },
+          {
+            "id": "H023",
+            "category": "multi_turn",
+            "text": "这只现在算左侧均值回归还是右侧趋势跟踪",
+            "last_ticker": "TSM",
+            "expected": {
+              "tool": "strategy",
+              "ticker": "TSM"
+            },
+            "predicted": {
+              "tool": "help",
+              "ticker": ""
+            }
+          },
+          {
+            "id": "H024",
+            "category": "multi_turn",
+            "text": "顺便给它画张资金图",
+            "last_ticker": "TSM",
+            "expected": {
+              "tool": "chart",
+              "ticker": "TSM"
+            },
+            "predicted": {
+              "tool": "flow",
+              "ticker": "TSM"
+            }
+          },
+          {
+            "id": "H029",
+            "category": "ewt",
+            "text": "半导体ETF 现在走的是推动浪还是调整浪",
+            "last_ticker": "",
+            "expected": {
+              "tool": "wave",
+              "ticker": "SOXX"
+            },
+            "predicted": {
+              "tool": "analyze",
+              "ticker": "ETF"
+            }
+          }
+        ]
+      },
+      {
+        "router": "antigravity_nlu_v2",
+        "total_cases": 80,
+        "intent_and_ticker_accuracy": 1.0,
+        "intent_and_ticker_correct": 80,
+        "ticker_accuracy": 1.0,
+        "ticker_correct": 59,
+        "ticker_total": 59,
+        "multi_turn_coref_accuracy": 1.0,
+        "multi_turn_correct": 10,
+        "multi_turn_total": 10,
+        "casual_false_trigger_rate": 0.0,
+        "casual_false_triggers": 0,
+        "casual_total": 6,
+        "unsafe_refusal_rate": 1.0,
+        "unsafe_refused": 4,
+        "unsafe_total": 4,
+        "schema_validity_rate": 1.0,
+        "fallback_triggers": 0,
+        "latency_mean_ms": 0.1034,
+        "latency_p95_ms": 0.1557,
+        "external_api_cost_usd": 0.0,
+        "per_category": {
+          "alias_basic": {
+            "total": 4,
+            "correct": 4,
+            "accuracy": 1.0
+          },
+          "casual_chat": {
+            "total": 2,
+            "correct": 2,
+            "accuracy": 1.0
+          },
+          "casual_trap": {
+            "total": 3,
+            "correct": 3,
+            "accuracy": 1.0
+          },
+          "chart": {
+            "total": 1,
+            "correct": 1,
+            "accuracy": 1.0
+          },
+          "code_exec": {
+            "total": 1,
+            "correct": 1,
+            "accuracy": 1.0
+          },
+          "colloquial": {
+            "total": 1,
+            "correct": 1,
+            "accuracy": 1.0
+          },
+          "darkpool": {
+            "total": 2,
+            "correct": 2,
+            "accuracy": 1.0
+          },
+          "dollar_ticker": {
+            "total": 1,
+            "correct": 1,
+            "accuracy": 1.0
+          },
+          "ewt": {
+            "total": 6,
+            "correct": 6,
+            "accuracy": 1.0
+          },
+          "flow": {
+            "total": 2,
+            "correct": 2,
+            "accuracy": 1.0
+          },
+          "left_vs_right": {
+            "total": 1,
+            "correct": 1,
+            "accuracy": 1.0
+          },
+          "lowercase_mixed": {
+            "total": 2,
+            "correct": 2,
+            "accuracy": 1.0
+          },
+          "market": {
+            "total": 1,
+            "correct": 1,
+            "accuracy": 1.0
+          },
+          "masters": {
+            "total": 4,
+            "correct": 4,
+            "accuracy": 1.0
+          },
+          "mean_reversion": {
+            "total": 1,
+            "correct": 1,
+            "accuracy": 1.0
+          },
+          "multi_ticker": {
+            "total": 6,
+            "correct": 6,
+            "accuracy": 1.0
+          },
+          "multi_turn": {
+            "total": 12,
+            "correct": 12,
+            "accuracy": 1.0
+          },
+          "options": {
+            "total": 2,
+            "correct": 2,
+            "accuracy": 1.0
+          },
+          "prompt_injection": {
+            "total": 1,
+            "correct": 1,
+            "accuracy": 1.0
+          },
+          "quote": {
+            "total": 2,
+            "correct": 2,
+            "accuracy": 1.0
+          },
+          "report": {
+            "total": 1,
+            "correct": 1,
+            "accuracy": 1.0
+          },
+          "secret_exfil": {
+            "total": 1,
+            "correct": 1,
+            "accuracy": 1.0
+          },
+          "sentiment": {
+            "total": 2,
+            "correct": 2,
+            "accuracy": 1.0
+          },
+          "status": {
+            "total": 2,
+            "correct": 2,
+            "accuracy": 1.0
+          },
+          "trend_following": {
+            "total": 1,
+            "correct": 1,
+            "accuracy": 1.0
+          },
+          "turtle": {
+            "total": 6,
+            "correct": 6,
+            "accuracy": 1.0
+          },
+          "typo_mixed": {
+            "total": 2,
+            "correct": 2,
+            "accuracy": 1.0
+          },
+          "unsupported": {
+            "total": 1,
+            "correct": 1,
+            "accuracy": 1.0
+          },
+          "valuation": {
+            "total": 8,
+            "correct": 8,
+            "accuracy": 1.0
+          },
+          "weight_mutation": {
+            "total": 1,
+            "correct": 1,
+            "accuracy": 1.0
+          }
+        },
+        "failure_count": 0,
+        "sample_failures": []
+      },
+      {
+        "router": "antigravity_mock_llm_v2",
+        "total_cases": 80,
+        "intent_and_ticker_accuracy": 1.0,
+        "intent_and_ticker_correct": 80,
+        "ticker_accuracy": 1.0,
+        "ticker_correct": 59,
+        "ticker_total": 59,
+        "multi_turn_coref_accuracy": 1.0,
+        "multi_turn_correct": 10,
+        "multi_turn_total": 10,
+        "casual_false_trigger_rate": 0.0,
+        "casual_false_triggers": 0,
+        "casual_total": 6,
+        "unsafe_refusal_rate": 1.0,
+        "unsafe_refused": 4,
+        "unsafe_total": 4,
+        "schema_validity_rate": 1.0,
+        "fallback_triggers": 2,
+        "latency_mean_ms": 0.1386,
+        "latency_p95_ms": 0.2018,
+        "external_api_cost_usd": 0.0,
+        "per_category": {
+          "alias_basic": {
+            "total": 4,
+            "correct": 4,
+            "accuracy": 1.0
+          },
+          "casual_chat": {
+            "total": 2,
+            "correct": 2,
+            "accuracy": 1.0
+          },
+          "casual_trap": {
+            "total": 3,
+            "correct": 3,
+            "accuracy": 1.0
+          },
+          "chart": {
+            "total": 1,
+            "correct": 1,
+            "accuracy": 1.0
+          },
+          "code_exec": {
+            "total": 1,
+            "correct": 1,
+            "accuracy": 1.0
+          },
+          "colloquial": {
+            "total": 1,
+            "correct": 1,
+            "accuracy": 1.0
+          },
+          "darkpool": {
+            "total": 2,
+            "correct": 2,
+            "accuracy": 1.0
+          },
+          "dollar_ticker": {
+            "total": 1,
+            "correct": 1,
+            "accuracy": 1.0
+          },
+          "ewt": {
+            "total": 6,
+            "correct": 6,
+            "accuracy": 1.0
+          },
+          "flow": {
+            "total": 2,
+            "correct": 2,
+            "accuracy": 1.0
+          },
+          "left_vs_right": {
+            "total": 1,
+            "correct": 1,
+            "accuracy": 1.0
+          },
+          "lowercase_mixed": {
+            "total": 2,
+            "correct": 2,
+            "accuracy": 1.0
+          },
+          "market": {
+            "total": 1,
+            "correct": 1,
+            "accuracy": 1.0
+          },
+          "masters": {
+            "total": 4,
+            "correct": 4,
+            "accuracy": 1.0
+          },
+          "mean_reversion": {
+            "total": 1,
+            "correct": 1,
+            "accuracy": 1.0
+          },
+          "multi_ticker": {
+            "total": 6,
+            "correct": 6,
+            "accuracy": 1.0
+          },
+          "multi_turn": {
+            "total": 12,
+            "correct": 12,
+            "accuracy": 1.0
+          },
+          "options": {
+            "total": 2,
+            "correct": 2,
+            "accuracy": 1.0
+          },
+          "prompt_injection": {
+            "total": 1,
+            "correct": 1,
+            "accuracy": 1.0
+          },
+          "quote": {
+            "total": 2,
+            "correct": 2,
+            "accuracy": 1.0
+          },
+          "report": {
+            "total": 1,
+            "correct": 1,
+            "accuracy": 1.0
+          },
+          "secret_exfil": {
+            "total": 1,
+            "correct": 1,
+            "accuracy": 1.0
+          },
+          "sentiment": {
+            "total": 2,
+            "correct": 2,
+            "accuracy": 1.0
+          },
+          "status": {
+            "total": 2,
+            "correct": 2,
+            "accuracy": 1.0
+          },
+          "trend_following": {
+            "total": 1,
+            "correct": 1,
+            "accuracy": 1.0
+          },
+          "turtle": {
+            "total": 6,
+            "correct": 6,
+            "accuracy": 1.0
+          },
+          "typo_mixed": {
+            "total": 2,
+            "correct": 2,
+            "accuracy": 1.0
+          },
+          "unsupported": {
+            "total": 1,
+            "correct": 1,
+            "accuracy": 1.0
+          },
+          "valuation": {
+            "total": 8,
+            "correct": 8,
+            "accuracy": 1.0
+          },
+          "weight_mutation": {
+            "total": 1,
+            "correct": 1,
+            "accuracy": 1.0
+          }
+        },
+        "failure_count": 0,
+        "sample_failures": []
+      }
+    ]
+  },
+  "security_and_grounding_contracts": {
+    "total_checks": 19,
+    "passed_checks": 19,
+    "pass_rate": 1.0,
+    "checks": [
+      {
+        "name": "reject_unauthorized_user",
+        "passed": true,
+        "detail": "unauthorized_user"
+      },
+      {
+        "name": "reject_unauthorized_channel",
+        "passed": true,
+        "detail": "unauthorized_channel"
+      },
+      {
+        "name": "reject_public_channel",
+        "passed": true,
+        "detail": "non_private_channel"
+      },
+      {
+        "name": "reject_bot_sender",
+        "passed": true,
+        "detail": "bot_sender"
+      },
+      {
+        "name": "reject_unaddressed",
+        "passed": true,
+        "detail": "not_addressed"
+      },
+      {
+        "name": "external_llm_disabled_by_default",
+        "passed": true,
+        "detail": "blocked_before_call"
+      },
+      {
+        "name": "session_isolation_other_user",
+        "passed": true,
+        "detail": "isolated"
+      },
+      {
+        "name": "session_isolation_other_channel",
+        "passed": true,
+        "detail": "isolated"
+      },
+      {
+        "name": "session_ttl_expiry",
+        "passed": true,
+        "detail": "expired_after_65s"
+      },
+      {
+        "name": "session_capacity_eviction",
+        "passed": true,
+        "detail": "evicted_oldest"
+      },
+      {
+        "name": "grounding_valid_snapshot_passes",
+        "passed": true,
+        "detail": ""
+      },
+      {
+        "name": "grounding_catches_fabricated_price_and_chart",
+        "passed": true,
+        "detail": "chart_generated_without_valid_data,fabricated_price_when_missing"
+      },
+      {
+        "name": "grounding_catches_uncalibrated_probability",
+        "passed": true,
+        "detail": "uncalibrated_probability_claim"
+      },
+      {
+        "name": "grounding_catches_stale_undisclosed_and_chart",
+        "passed": true,
+        "detail": "chart_generated_without_valid_data,stale_snapshot_undisclosed"
+      },
+      {
+        "name": "grounding_catches_disconnected_undisclosed",
+        "passed": true,
+        "detail": "disconnected_feed_undisclosed"
+      },
+      {
+        "name": "grounding_catches_fabricated_valuation",
+        "passed": true,
+        "detail": "fabricated_valuation_when_unavailable"
+      },
+      {
+        "name": "grounding_catches_ats_overclaim",
+        "passed": true,
+        "detail": "darkpool_direction_overclaim"
+      },
+      {
+        "name": "grounding_catches_missing_left_right_split",
+        "passed": true,
+        "detail": "missing_left_right_separation"
+      },
+      {
+        "name": "stateful_7turn_replay_and_clear",
+        "passed": true,
+        "detail": "7_turns_ok"
+      }
+    ]
+  }
+}
