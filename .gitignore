@@ -3,7 +3,9 @@ __pycache__/
 .pytest_cache/
 *.csv
 .env
-# 运行结果要保存进仓库
+# Keep generated bot cards and dashboard local.
+/.sqrc_bot_runtime/
+# Runtime results are saved only when explicitly intended.
 !backtests/results/**/*.csv
 !reports/**/*.csv
 !shared/*.csv
@@ -19,3 +21,4 @@ data/fear_greed/history_stocks.parquet
 /knowledge_learning/outbox/
 /knowledge_learning/reports/
 *.meta.json
+
