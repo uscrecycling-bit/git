@@ -20,7 +20,7 @@ ALIASES = {
 }
 _SYMBOL = re.compile(r"(?<![A-Z0-9])[A-Z]{1,5}(?:[.-][A-Z0-9]{1,4})?(?![A-Z0-9])")
 _NON_TICKERS = {"S1", "S2", "RSI", "MACD", "SMA", "ATR", "ADX", "RVOL", "OBV", "AI"}
-_ALLOWED_TOOLS = frozenset({"analyze", "report", "wave", "turtle", "flow", "quote", "status", "market", "clear"})
+_ALLOWED_TOOLS = frozenset({"analyze", "report", "wave", "turtle", "flow", "quote", "status", "market", "clear", "help", "clarify"})
 
 
 @dataclass(frozen=True)
@@ -98,20 +98,24 @@ def parse_intent(text: str, last_ticker: str = "") -> Intent:
     """Map Chinese text to a fixed read-only tool schema; never executes text."""
     raw = str(text or "").strip()
     upper = raw.upper()
-    ticker = ""
+    symbols = set()
+    for alias, symbol in ALIASES.items():
+        matched = (bool(re.search(rf"(?<![A-Za-z0-9]){re.escape(alias)}(?![A-Za-z0-9])", raw, re.I))
+                   if alias.isascii() else alias in raw)
+        if matched:
+            symbols.add(symbol)
+    for candidate in _SYMBOL.findall(raw):
+        if candidate == candidate.upper() and candidate not in _NON_TICKERS:
+            symbols.add(candidate.replace(".", "-"))
+    if len(symbols) > 1:
+        return Intent("clarify")
+    ticker = next(iter(symbols), "")
     for alias, symbol in sorted(ALIASES.items(), key=lambda item: len(item[0]), reverse=True):
         matched = (bool(re.search(rf"(?<![A-Za-z0-9]){re.escape(alias)}(?![A-Za-z0-9])", raw, re.I))
                    if alias.isascii() else alias in raw)
         if matched:
             ticker = symbol
             break
-    if not ticker:
-        for candidate in _SYMBOL.findall(raw):
-            # Only accept explicit uppercase ticker tokens here. Lowercase
-            # English prose such as “music is nice” must not become a symbol.
-            if candidate == candidate.upper() and candidate not in _NON_TICKERS:
-                ticker = candidate.replace(".", "-")
-                break
     if not ticker:
         ticker = last_ticker
 
@@ -121,7 +125,7 @@ def parse_intent(text: str, last_ticker: str = "") -> Intent:
         return Intent("report", ticker, True)
     if any(word in upper for word in ("WAVE",)) or any(word in raw for word in ("第几浪", "波浪", "浪形", "艾略特")):
         return Intent("wave", ticker)
-    if any(word in raw for word in ("海龟", "止损", "突破")) or "TURTLE" in upper:
+    if any(word in raw for word in ("海龟", "止损", "突破")) or any(token in upper.split() for token in ("S1", "S2", "TURTLE")):
         return Intent("turtle", ticker)
     if any(word in raw for word in ("大单", "主力", "资金", "恐惧贪婪", "情绪")):
         return Intent("flow", ticker)
@@ -175,9 +179,10 @@ def current_full_report(root, ticker: str, as_of: str):
 
 
 def with_current_snapshot_context(report: str, card: dict) -> str:
-    """Attach current repository freshness metadata even to a reused full report."""
-    return (f"本次数据快照：{card.get('as_of') or '未知'} · 来源 {card.get('data_source') or '未知'} · "
-            f"质量 {card.get('data_quality') or card.get('result_status') or '未知'}。{card.get('data_quality_detail') or ''}\n\n"
+    """Attach current metadata and warn that a reused report's sections may differ in date."""
+    return (f"本次行情卡快照：{card.get('as_of') or '未知'} · 来源 {card.get('data_source') or '未知'} · "
+            f"质量 {card.get('data_quality') or card.get('result_status') or '未知'}。{card.get('data_quality_detail') or ''}\n"
+            "报告文件标题日期匹配当前行情卡，不代表文件内每个数据章节都来自同一时点；请查看各节标注。\n\n"
             + str(report))
 
 
