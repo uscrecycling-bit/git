@@ -600,8 +600,10 @@ def test_free_chat_requires_private_mention_and_both_allowlists():
 def test_router_does_not_analyze_greetings_after_remembered_ticker():
     assert parse_intent("你好", "MU").tool == "help"
     assert parse_intent("谢谢", "TSLA").tool == "help"
-    assert parse_intent("它怎么样", "MU") == type(parse_intent("分析MU"))("analyze", "MU")
-    assert parse_intent("继续看", "TSLA") == type(parse_intent("分析TSLA"))("analyze", "TSLA")
+    result = parse_intent("它怎么样", "MU")
+    assert (result.tool, result.ticker) == ("analyze", "MU")
+    result = parse_intent("继续看", "TSLA")
+    assert (result.tool, result.ticker) == ("analyze", "TSLA")
 
 
 def test_router_rejects_non_allowlisted_tool():
