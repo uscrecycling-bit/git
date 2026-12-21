@@ -197,35 +197,151 @@ def with_current_snapshot_context(report: str, card: dict) -> str:
 
 
 def detailed_report(card: dict) -> str:
-    """Render only fields supplied by SQRC; unavailable dimensions are explicit."""
+    """Explain the available snapshot while separating observations from validated signals."""
     from .analysis import render_text
 
     if card.get("result_status") != "snapshot":
         return render_text(card)
     i = card.get("indicators", {})
-    def show(value):
-        return "数据不足" if value is None else f"{value:.2f}"
+    close = card.get("close")
+
+    def show(value, digits=2):
+        if value is None:
+            return "数据不足"
+        try:
+            return f"{float(value):,.{digits}f}"
+        except (TypeError, ValueError):
+            return "数据不足"
+
+    def sma_position(value):
+        if close is None or value is None or not value:
+            return "无法比较（历史不足）"
+        distance = float(close) / float(value) - 1
+        side = "上方" if distance >= 0 else "下方"
+        return f"收盘在均线{side} {abs(distance):.2%}"
+
+    rsi = i.get("RSI14")
+    if rsi is None:
+        rsi_note = "RSI历史不足，不能判断动能区间"
+    elif rsi >= 70:
+        rsi_note = "处于常见的偏热区；趋势强时可长时间维持，不能单独当作反转信号"
+    elif rsi <= 30:
+        rsi_note = "处于常见的偏弱区；不能单独当作见底信号"
+    else:
+        rsi_note = "处于常见的30–70中间区间"
+
+    adx = i.get("ADX14")
+    if adx is None:
+        adx_note = "ADX历史不足"
+    elif adx >= 25:
+        adx_note = "按常见经验阈值，趋势强度较高；ADX本身不提供方向"
+    elif adx >= 20:
+        adx_note = "按常见经验阈值，趋势强度开始显现；ADX本身不提供方向"
+    else:
+        adx_note = "按常见经验阈值，趋势强度偏弱；ADX本身不提供方向"
+
+    atr_pct = (float(i["ATR14"]) / float(close)) if i.get("ATR14") is not None and close else None
+    rvol = i.get("RVOL20")
+    if rvol is None:
+        rvol_note = "对比均量所需历史不足"
+    elif rvol > 1:
+        rvol_note = f"高于此前20日均量约 {(float(rvol) - 1):.1%}"
+    else:
+        rvol_note = f"低于此前20日均量约 {(1 - float(rvol)):.1%}"
+
+    wave = card.get("elliott", {})
+    wave_label = wave.get("label") or "未能确认"
+    raw_pivots = wave.get("pivots")
+    if raw_pivots is None:
+        pivots = []
+    elif hasattr(raw_pivots, "to_dict"):
+        try:
+            pivots = raw_pivots.to_dict(orient="records")
+        except (TypeError, ValueError):
+            pivots = []
+    elif isinstance(raw_pivots, (list, tuple)):
+        pivots = list(raw_pivots)
+    else:
+        pivots = []
+    pivot_text = "；".join(
+        f"{item.get('kind', '?')} {item.get('price', '?')}（确认日 {item.get('confirm', '?')}）"
+        for item in pivots[-6:] if isinstance(item, dict)
+    ) or "模块未提供可列出的已确认拐点"
+    turtle_lines = []
+    for name in ("S1", "S2"):
+        state = card.get("turtle", {}).get(name, {})
+        if not isinstance(state, dict):
+            state = {}
+        turtle_lines.append(
+            f"- **{name}**：事件 {state.get('event') or '无新事件'}；"
+            f"N {show(state.get('N'))}；入场通道 {show(state.get('entry_high'))}；"
+            f"离场通道 {show(state.get('exit_low'))}；模型止损 {show(state.get('stop'))}；"
+            f"模型单位数 {show(state.get('units'), 0)}。这些是模型状态，不是实际持仓或下单建议。"
+        )
+
+    flow = card.get("flow", {})
+    flow_values = flow.get("values", {}) if isinstance(flow.get("values", {}), dict) else {}
+    flow_fields = "；".join(f"{key} {show(value)}（数据源原始单位）"
+                            for key, value in flow_values.items()) or "没有可用字段"
+    sentiment = card.get("sentiment", {})
+    methods = card.get("methods", {})
+    method_lines = "\n".join(f"- **{name}**：{value}" for name, value in methods.items()) or "- 数据不足"
 
     lines = [
-        f"# {card['ticker']} 只读详细分析报告",
-        f"数据日期：{card.get('as_of') or '未知'}；来源：{card.get('data_source') or '未知'}；会话：仓库日线快照（非实时）",
-        f"质量：{card.get('data_quality', '未知')}。{card.get('data_quality_detail', '')}",
-        "## 技术面（优先）",
-        f"收盘 {show(card.get('close'))}；SMA20/60/200 {show(i.get('SMA20'))}/{show(i.get('SMA60'))}/{show(i.get('SMA200'))}；",
-        f"RSI14 {show(i.get('RSI14'))}；MACD {show(i.get('MACD'))}；ADX14 {show(i.get('ADX14'))}；ATR14 {show(i.get('ATR14'))}；RVOL20 {show(i.get('RVOL20'))}；OBV斜率20 {show(i.get('OBV_SLOPE20'))}。",
-        f"支撑/阻力：{show(i.get('support'))}/{show(i.get('resistance'))}（现有 swing-levels 算法；不代表确定价位）。",
-        f"艾略特：{card.get('elliott', {}).get('label') or '不可用'}；方向 {card.get('elliott', {}).get('direction') or '不足'}；暂定={card.get('elliott', {}).get('provisional', '未知')}。备选浪计数：现有模块未提供。",
-        "海龟：" + "；".join(f"{name} {card.get('turtle', {}).get(name, {}).get('event') or '无新事件'} / 止损 {show(card.get('turtle', {}).get(name, {}).get('stop'))}" for name in ("S1", "S2")),
-        "## 资金与情绪",
-        f"资金：{card.get('flow', {}).get('status', '未知')}，截至 {card.get('flow', {}).get('as_of') or '未知'}；" + ("、".join(f"{k} {show(v)}" for k, v in card.get('flow', {}).get('values', {}).items()) or "无字段可用") + "。盘中逐笔大单/净方向：本报告未读取实时流，不能据此确认。",
-        f"情绪：{card.get('sentiment', {}).get('score') if card.get('sentiment', {}).get('score') is not None else '数据不足'} ({card.get('sentiment', {}).get('label', '未知')})，截至 {card.get('sentiment', {}).get('as_of') or '未知'}。",
-        "## 其他维度与结论",
-        "期权、基本面及宏观：本只读分析卡没有足够的同一时点数据，未纳入结论。",
-        f"均值回归：{card.get('signal_type', {}).get('mean_reversion', '观察')}；趋势跟随：{card.get('signal_type', {}).get('trend_following', '观察')}。未经此处独立样本外校准，不给概率、胜率或仓位。",
-        "结论：研究观察，不是买卖指令；正式权重 0。",
-        "## 快速摘要",
+        f"# {card['ticker']} 只读量化分析报告",
+        f"报告数据日：{card.get('as_of') or '未知'}；来源：{card.get('data_source') or '未知'}；"
+        "数据类型：仓库日线快照，非实时行情。",
+        f"数据质量：{card.get('data_quality', '未知')}。{card.get('data_quality_detail', '')}",
+        "",
+        "## ① 技术面（优先）",
+        f"- **均线位置**：收盘 {show(close)}；SMA20 {show(i.get('SMA20'))}（{sma_position(i.get('SMA20'))}）；"
+        f"SMA60 {show(i.get('SMA60'))}（{sma_position(i.get('SMA60'))}）；"
+        f"SMA200 {show(i.get('SMA200'))}（{sma_position(i.get('SMA200'))}）。这里只描述当前相对位置；"
+        "该卡未计算均线的历史斜率或交叉日期。",
+        f"- **RSI(14)**：{show(rsi)}。{rsi_note}；阈值为常见读法，不是本模型验证过的交易规则。",
+        f"- **MACD**：MACD {show(i.get('MACD'))}，信号线 {show(i.get('MACD_signal'))}。"
+        "当前卡未提供前值对比，因此不声称发生金叉、死叉或柱体扩大。",
+        f"- **ADX(14)**：{show(adx)}。{adx_note}。",
+        f"- **波动**：ATR(14) {show(i.get('ATR14'))}，约为收盘价的 {show(atr_pct * 100) if atr_pct is not None else '数据不足'}%；"
+        "ATR衡量近期绝对波幅，不判断涨跌方向。",
+        f"- **相对成交量**：RVOL20 {show(rvol)}。{rvol_note}；基准使用此前20日均量，"
+        "高成交量本身不区分买卖方向。",
+        f"- **OBV**：20日斜率 {show(i.get('OBV_SLOPE20'))}；这是价格方向与成交量累计的观察项，"
+        "不是机构资金身份识别。",
+        f"- **支撑/阻力**：{show(i.get('support'))} / {show(i.get('resistance'))}。"
+        "由现有 swing-levels 方法从近期摆动高低点识别（回看上限120日）；它们是候选价区，不是确定价位。",
+        "",
+        "## 波浪与海龟模型（观察）",
+        f"- **艾略特波浪**：标签 {wave_label}；方向 {wave.get('direction') or '不足'}；"
+        f"暂定={wave.get('provisional', '未知')}；模块 {wave.get('model', '未知')}。"
+        f"最近可列出的确认拐点：{pivot_text}。模块未输出备选计数或失效价位时，不补造替代浪形。",
+        *turtle_lines,
+        "",
+        "## 其他技术方法观察（未经单独验证）",
+        method_lines,
+        "",
+        "## ② 主力资金与 ③ 市场情绪",
+        f"- **资金**：状态 {flow.get('status', '未知')}；截至 {flow.get('as_of') or '未知'}；"
+        f"字段：{flow_fields}。当前卡仅读取数据源提供的最新行，没有足够的1/5/20日累计窗口；"
+        "字段不能证明具体机构身份或盘中实时净买卖。",
+        f"- **恐惧贪婪**：{show(sentiment.get('score'))}（{sentiment.get('label', '未知')}）；"
+        f"截至 {sentiment.get('as_of') or '未知'}。来源状态 {sentiment.get('status', '未知')}。"
+        "评分刻度及阈值沿用源数据，不把它转换成上涨概率。",
+        "",
+        "## ④ 期权、⑤ 基本面、⑥ 宏观",
+        "本分析卡没有为该标的提供同一时点、可核对来源的数据，因此这三项标记为数据不足，"
+        "不参与结论，也不推测期权墙、估值或宏观方向。",
+        "",
+        "## 结论与验证状态",
+        "- 均值回归和趋势跟随均为观察项；这里没有独立样本外校准，不报告胜率、概率或仓位。",
+        "- 当前报告是单一数据日快照，未计算SMA/价格的多期变化路径或相对SPY强弱，"
+        "也没有用缺失数据补值。",
+        "- 信号状态：观察；正式权重 0。内容是研究说明，不是买卖指令。",
+        "",
+        "## 原始行情卡摘要",
         render_text(card),
     ]
     return "\n".join(lines)
+
 
 
