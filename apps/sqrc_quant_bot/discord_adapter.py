@@ -67,7 +67,7 @@ def run_discord_bot(root: Path | None = None) -> None:
     service = AnalysisService(reader)
     watch = sorted(set(reader.watchlist()) | {"MU", "SPCX", "TSLA", "VST"})
     feed = os.getenv("SQRC_ALPACA_FEED", "sip").strip().lower()
-    alert_engine = AlertEngine(service, root, watch, feed=feed)
+    alert_engine = AlertEngine(service, root, watch, feed=feed, channels=sorted(channels))
     gap_recovery = None
     if os.getenv("SQRC_ALPACA_GAP_BACKFILL", "").strip() == "1":
         from .gap_backfill import fetch_minute_bars
@@ -191,10 +191,13 @@ def run_discord_bot(root: Path | None = None) -> None:
         if not await require_access(interaction):
             return
         state = stream.snapshot()
+        delivery = alert_engine.delivery_status()
         await interaction.response.send_message(
             f"行情流：{state['state']} · feed={state['actual_feed']} · 认证={state['authenticated']} · "
             f"订阅确认={state['subscription_acknowledged']} · 数据过期={state['data_delayed']} · "
             f"gap={state['gap_status']} · 事件时间={state['last_event_at'] or '暂无'} · 接收时间={state['last_received_at'] or '暂无'}\n"
+            f"队列={state['event_queue_depth']} · 丢弃={state['events_dropped']} · 最大处理延迟={state['max_processing_lag_seconds']:.2f}s\n"
+            f"Discord告警待投递={delivery['pending']} · 失败={delivery['failed']}\n"
             f"自选标的：{', '.join(watch[:40])}；没有可验证事件时不发方向预警。", ephemeral=True)
 
     async def ask_cmd(interaction: discord.Interaction, question: str):
@@ -237,14 +240,25 @@ def run_discord_bot(root: Path | None = None) -> None:
     for command in commands:
         tree.add_command(command)
 
-    async def send_alert(alert: dict):
-        for channel_id in channels:
-            channel = client.get_channel(channel_id)
-            if channel is not None:
+    delivery_lock = asyncio.Lock()
+
+    async def deliver_pending():
+        async with delivery_lock:
+            for key, channel_key, alert, _attempts in alert_engine.pending_deliveries():
                 try:
+                    channel = client.get_channel(int(channel_key))
+                    if channel is None:
+                        channel = await client.fetch_channel(int(channel_key))
                     await channel.send(render_alert(alert))
-                except (discord.DiscordException, OSError):
-                    continue
+                except (discord.DiscordException, OSError, ValueError) as exc:
+                    alert_engine.acknowledge_delivery(key, channel_key, type(exc).__name__)
+                else:
+                    alert_engine.acknowledge_delivery(key, channel_key)
+
+    async def delivery_worker():
+        while not client.is_closed():
+            await deliver_pending()
+            await asyncio.sleep(10)
 
     def on_ready_start():
         loop_ref["loop"] = asyncio.get_running_loop()
@@ -254,12 +268,16 @@ def run_discord_bot(root: Path | None = None) -> None:
     @client.event
     async def on_ready():
         on_ready_start()
+        if not getattr(client, "_delivery_worker_started", False):
+            client._delivery_worker_started = True
+            asyncio.create_task(delivery_worker())
 
     def route_event(event: dict):
-        for alert in alert_engine.on_event(event):
+        alerts = alert_engine.on_event(event)
+        if alerts:
             loop = loop_ref.get("loop")
             if loop and not loop.is_closed():
-                loop.call_soon_threadsafe(lambda item=alert: asyncio.create_task(send_alert(item)))
+                loop.call_soon_threadsafe(lambda: asyncio.create_task(deliver_pending()))
 
     alert_engine.service = service
     # Route through a small proxy so flow ticks and bars share the same feed envelope.

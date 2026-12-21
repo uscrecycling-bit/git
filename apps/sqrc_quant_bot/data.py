@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import re
 import math
+from functools import lru_cache
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -53,6 +54,38 @@ def expected_last_session(now: datetime | None = None) -> date:
     return available[-1] if available else schedule.index[0].date() - timedelta(days=1)
 
 
+@lru_cache(maxsize=64)
+def session_hours(day: date) -> tuple[datetime, datetime] | None:
+    """Return the actual NYSE open/close for a date, including half days."""
+    import pandas_market_calendars as mcal
+    schedule = mcal.get_calendar("NYSE").schedule(start_date=day.isoformat(), end_date=day.isoformat())
+    if schedule.empty:
+        return None
+    row = schedule.iloc[0]
+    opened = pd.Timestamp(row["market_open"]).to_pydatetime().astimezone(ET)
+    closed = pd.Timestamp(row["market_close"]).to_pydatetime().astimezone(ET)
+    return opened, closed
+
+
+def market_segment(value: datetime) -> tuple[date, str]:
+    local = value.astimezone(ET)
+    hours = session_hours(local.date())
+    if hours is None:
+        return local.date(), "closed"
+    opened, closed = hours
+    if opened <= local < closed:
+        return local.date(), "regular"
+    if local.hour >= 20 or local.hour < 4:
+        return local.date(), "overnight"
+    if local.hour < opened.hour or (local.hour == opened.hour and local.minute < opened.minute):
+        return local.date(), "premarket"
+    return local.date(), "postmarket"
+
+
+def is_regular_session(value: datetime) -> bool:
+    return market_segment(value)[1] == "regular"
+
+
 def _quality_status(dates: list[date], now: datetime | None = None) -> tuple[str, str]:
     if not dates:
         return "empty", "没有有效交易日期"
@@ -64,6 +97,9 @@ def _quality_status(dates: list[date], now: datetime | None = None) -> tuple[str
         return "stale", f"数据停在 {last}；最近已收盘交易日为 {expected}"
     sessions = set(_sessions(min(dates), expected, now))
     observed = set(dates)
+    extras = sorted(observed - sessions)
+    if extras:
+        return "invalid", f"包含非 NYSE 交易日记录：{', '.join(str(x) for x in extras[:5])}"
     gaps = sorted(sessions - observed)
     if gaps:
         return "gappy", f"覆盖 {min(dates)} 至 {last}；缺少 {len(gaps)} 个 NYSE 交易日，最近缺口 {gaps[-1]}"
@@ -102,6 +138,7 @@ class RepositoryReader:
                 return Dataset(None, str(path.relative_to(self.root)), None, "invalid", "OHLCV 含非有限数值")
             if ((frame["High"] < frame[["Open", "Low", "Close"]].max(axis=1)).any()
                     or (frame["Low"] > frame[["Open", "High", "Close"]].min(axis=1)).any()
+                    or (frame[["Open", "High", "Low", "Close"]] <= 0).any().any()
                     or (frame["Volume"] < 0).any()):
                 return Dataset(None, str(path.relative_to(self.root)), None, "invalid", "OHLCV 关系或成交量不合理")
             as_of = dates[-1].isoformat()

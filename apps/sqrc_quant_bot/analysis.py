@@ -76,6 +76,9 @@ class AnalysisService:
         if data.frame is None:
             return {"ticker": ticker, "result_status": data.status, "message": data.detail,
                     "source": data.source, "as_of": data.as_of}
+        if data.status in {"future", "invalid", "calendar_unavailable"}:
+            return {"ticker": ticker, "result_status": data.status, "message": data.detail,
+                    "source": data.source, "as_of": data.as_of}
         history = data.frame
         enriched, tech = indicators(history)
         latest = history.iloc[-1]
@@ -140,6 +143,7 @@ def render_text(card: dict[str, Any]) -> str:
     i = card["indicators"]
     fmt = lambda x: "数据不足" if x is None else f"{x:.2f}"
     lines = [f"📊 {card['ticker']} 行情卡 · 截至 {card['as_of']}（仓库日线快照，不是实时）",
+             f"数据质量：{card.get('data_quality', '未知')}；{card.get('data_quality_detail', '')}",
              f"收盘 {card['close']:.2f} | SMA20/60/200 {fmt(i['SMA20'])}/{fmt(i['SMA60'])}/{fmt(i['SMA200'])}",
              f"RSI14 {fmt(i['RSI14'])} | MACD {fmt(i['MACD'])} | ADX14 {fmt(i['ADX14'])} | ATR14 {fmt(i['ATR14'])} | RVOL20 {fmt(i['RVOL20'])} | OBV斜率20 {fmt(i['OBV_SLOPE20'])}",
              f"支撑 {fmt(i['support'])} | 阻力 {fmt(i['resistance'])}",

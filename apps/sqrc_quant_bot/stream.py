@@ -4,14 +4,16 @@ from __future__ import annotations
 import json
 import math
 import os
+import queue
 import threading
 from collections import deque
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 from typing import Callable
 
 from quant_lab.alpaca_data import SKIP_CONDITIONS
+from .data import is_regular_session, session_hours
 
 FEEDS = {
     "sip": "v2/sip", "iex": "v2/iex", "delayed_sip": "v2/delayed_sip",
@@ -60,6 +62,8 @@ class FlowAccumulator:
     last_timestamp: str | None = None
     last_feed: str | None = None
     last_received_at: str | None = None
+    coverage_start: str | None = None
+    incomplete_reason: str | None = None
     out_of_order_count: int = 0
     _seen_ids: set[str] = field(default_factory=set, repr=False)
     _id_order: deque[str] = field(default_factory=deque, repr=False)
@@ -83,14 +87,17 @@ class FlowAccumulator:
         exchange = str(trade.get("x", ""))
         dollars = price * size
         with self._lock:
-            if session and self.session_date and session != self.session_date:
-                self._reset_session(session)
-            elif not self.session_date:
-                self.session_date = session
             previous = parse_time(self.last_timestamp) if self.last_timestamp else None
             if previous is not None and event_time < previous:
                 self.out_of_order_count += 1
                 return self.snapshot()
+            if self.session_date and session < self.session_date:
+                self.out_of_order_count += 1
+                return self.snapshot()
+            if session and self.session_date and session != self.session_date:
+                self._reset_session(session)
+            elif not self.session_date:
+                self.session_date = session
             if event_id and event_id in self._seen_ids:
                 return self.snapshot()
             if event_id:
@@ -101,14 +108,16 @@ class FlowAccumulator:
             self.last_feed = str(trade.get("_feed", "unknown"))
             self.last_received_at = str(trade.get("_received_at", "")) or None
             local = event_time.astimezone(ET)
-            minute = local.hour * 60 + local.minute
-            is_close_auction = minute == 16 * 60
-            is_regular_session = 9 * 60 + 30 <= minute < 16 * 60
+            hours = session_hours(local.date())
+            is_close_auction = bool(hours and local.replace(second=0, microsecond=0) == hours[1].replace(second=0, microsecond=0))
+            is_regular_session = bool(hours and hours[0] <= local < hours[1])
             is_off_exchange = exchange == "D"
             if is_close_auction:
                 self.close_auction_turnover += dollars
             if is_off_exchange:
                 self.off_exchange_turnover += dollars
+            if self.coverage_start is None:
+                self.coverage_start = stamp
             if (is_regular_session and not is_off_exchange
                     and not conditions.intersection(SKIP_CONDITIONS)):
                 self.eligible_trade_count += 1
@@ -137,12 +146,19 @@ class FlowAccumulator:
         self.last_feed = self.last_received_at = None
         self._seen_ids.clear()
         self._id_order.clear()
+        self.coverage_start = None
+        self.incomplete_reason = None
+
+    def mark_incomplete(self, reason: str) -> None:
+        with self._lock:
+            self.incomplete_reason = str(reason)[:120]
 
     def snapshot(self) -> dict:
         with self._lock:
             have_data = self.trade_count > 0
             have_directional_data = self.eligible_trade_count > 0
-            return {"status": "provisional_tick_rule_estimate" if have_data else "no_data",
+            return {"status": ("partial_after_gap" if self.incomplete_reason else
+                                "partial_intraday_estimate" if have_data else "no_data"),
                     "session": self.session_date or None,
                     "turnover": self.turnover if have_data else None,
                     "active_tick_estimate": self.tick_net if have_directional_data else None,
@@ -152,6 +168,9 @@ class FlowAccumulator:
                     "trade_count": self.trade_count, "eligible_trade_count": self.eligible_trade_count,
                     "last_event_at": self.last_timestamp, "feed": self.last_feed,
                     "last_received_at": self.last_received_at,
+                    "coverage_start": self.coverage_start,
+                    "coverage": "partial; minute-bar recovery cannot restore trade-level tick flow" if have_data else "unknown",
+                    "incomplete_reason": self.incomplete_reason,
                     "out_of_order_count": self.out_of_order_count,
                     "direction_rule": "regular-session eligible on-exchange trades only; tick-rule estimate, not institutional net flow"}
 
@@ -160,7 +179,8 @@ class AlpacaWebSocket:
     MAX_EVENT_AGE_SECONDS = 120
 
     def __init__(self, tickers: list[str], on_event: Callable[[dict], None], feed: str | None = None,
-                 gap_recovery: Callable[[str, datetime, datetime, str], list[dict]] | None = None):
+                 gap_recovery: Callable[[str, datetime, datetime, str], list[dict]] | None = None,
+                 now_provider: Callable[[], datetime] | None = None):
         self.tickers = sorted({str(t).strip().upper().replace(".", "-") for t in tickers if str(t).strip()})
         self.feed = (feed or os.getenv("SQRC_ALPACA_FEED", "sip")).strip().lower()
         if self.feed not in FEEDS:
@@ -172,12 +192,52 @@ class AlpacaWebSocket:
         self._last_ordered: dict[tuple[str, str], datetime] = {}
         self._last_bar_at: dict[str, datetime] = {}
         self.gap_recovery = gap_recovery
+        self.now_provider = now_provider or (lambda: datetime.now(timezone.utc))
         self._backfill_attempts = 0
         self._max_backfill_attempts = 20
+        self._events: queue.Queue[dict] = queue.Queue(maxsize=2000)
+        self._dispatcher_active = False
+        self.events_dropped = 0
+        self.max_processing_lag_seconds = 0.0
 
     @staticmethod
     def credentials_present() -> bool:
         return bool(os.getenv("APCA_API_KEY_ID") and os.getenv("APCA_API_SECRET_KEY"))
+
+    def _now(self) -> datetime:
+        value = self.now_provider()
+        return value.astimezone(timezone.utc)
+
+    def _emit(self, event: dict) -> None:
+        if not self._dispatcher_active:
+            self.on_event(event)
+            return
+        try:
+            self._events.put_nowait(event)
+        except queue.Full:
+            self.events_dropped += 1
+            ticker = str(event.get("S", "")).upper().replace(".", "-")
+            if ticker:
+                self.status.gap_unverified_symbols.add(ticker)
+                self.status.baseline_symbols.discard(ticker)
+            self.status.gap_status = "event_queue_overflow"
+            self.status.state = "streaming_gap_unverified"
+
+    def _dispatch_loop(self) -> None:
+        while not self.stop_event.is_set() or not self._events.empty():
+            try:
+                event = self._events.get(timeout=0.25)
+            except queue.Empty:
+                continue
+            received = parse_time(event.get("_received_at", ""))
+            if received:
+                self.max_processing_lag_seconds = max(
+                    self.max_processing_lag_seconds,
+                    max(0.0, (datetime.now(timezone.utc) - received).total_seconds()))
+            try:
+                self.on_event(event)
+            finally:
+                self._events.task_done()
 
     def _on_open(self, ws):
         if self.status.reconnects:
@@ -240,20 +300,29 @@ class AlpacaWebSocket:
                 if previous and event_time == previous and kind == "b":
                     continue
                 self._last_ordered[key] = event_time
-                now = datetime.now(timezone.utc).isoformat()
+                now = self._now().isoformat()
                 self.status.last_event_at = str(row.get("t"))
                 self.status.last_received_at = now
                 if kind == "b" and ticker not in self.status.baseline_symbols:
-                    self.status.baseline_symbols.add(ticker)
-                    self.status.baseline_established = set(self.tickers).issubset(self.status.baseline_symbols)
                     previous_bar = self._last_bar_at.get(ticker)
-                    self._last_bar_at[ticker] = event_time
+                    received_time = datetime.fromisoformat(now.replace("Z", "+00:00"))
+                    event_age = (received_time - event_time).total_seconds()
+                    if not (-5 <= event_age <= self.MAX_EVENT_AGE_SECONDS and is_regular_session(event_time)):
+                        self.status.gap_unverified_symbols.add(ticker)
+                        self.status.gap_status = "stale_or_nonregular_baseline"
+                        self.status.state = "streaming_gap_unverified"
+                        self._emit(dict(row, _feed=self.feed, _received_at=now,
+                                           _gap_clear=False, _baseline_only=True))
+                        continue
                     if ticker in self.status.gap_unverified_symbols:
                         same_session = (previous_bar is not None and
                                         previous_bar.astimezone(ET).date() == event_time.astimezone(ET).date())
-                        new_session = (previous_bar is not None and not same_session)
                         gap = (event_time - previous_bar).total_seconds() if same_session else None
-                        if new_session or (gap is not None and 0 <= gap <= 120):
+                        if previous_bar is None and self.status.reconnects == 0:
+                            self.status.gap_unverified_symbols.discard(ticker)
+                        elif previous_bar is not None and not same_session:
+                            self.status.gap_unverified_symbols.discard(ticker)
+                        elif gap == 60:
                             self.status.gap_unverified_symbols.discard(ticker)
                         elif (same_session and previous_bar is not None and self.gap_recovery is not None
                               and self._backfill_attempts < self._max_backfill_attempts):
@@ -264,10 +333,16 @@ class AlpacaWebSocket:
                                 valid = [item for item in recovered if parse_time(item.get("t", ""))
                                          and previous_bar < parse_time(item.get("t", "")) < event_time
                                          and item.get("c") is not None]
-                                last_recovered = parse_time(valid[-1].get("t", "")) if valid else None
-                                if last_recovered and (event_time - last_recovered).total_seconds() <= 120:
+                                required, cursor = [], previous_bar.replace(second=0, microsecond=0) + timedelta(minutes=1)
+                                end_minute = event_time.replace(second=0, microsecond=0)
+                                while cursor < end_minute and len(required) <= 1000:
+                                    required.append(cursor)
+                                    cursor += timedelta(minutes=1)
+                                recovered_times = [parse_time(item.get("t", "")) for item in valid]
+                                recovered_times = [x.replace(second=0, microsecond=0) for x in recovered_times if x]
+                                if len(required) <= 1000 and recovered_times == required:
                                     for item in valid:
-                                        self.on_event({"T": "b", "S": ticker, **item, "_feed": self.feed,
+                                        self._emit({"T": "b", "S": ticker, **item, "_feed": self.feed,
                                                        "_received_at": now, "_gap_clear": False, "_backfill": True})
                                     self.status.gap_unverified_symbols.discard(ticker)
                                 else:
@@ -277,19 +352,30 @@ class AlpacaWebSocket:
                                 self.status.message = f"gap backfill unavailable: {type(exc).__name__}"
                         else:
                             self.status.gap_unverified_symbols.add(ticker)
+                    self._last_bar_at[ticker] = event_time
+                    self.status.baseline_symbols.add(ticker)
+                    self.status.baseline_established = set(self.tickers).issubset(self.status.baseline_symbols)
                     self.status.gap_status = "none" if not self.status.gap_unverified_symbols else "gap_detected_backfill_required"
                     self.status.state = "streaming" if not self.status.gap_unverified_symbols else "streaming_gap_unverified"
-                    self.on_event(dict(row, _feed=self.feed, _received_at=now,
-                                       _gap_clear=ticker not in self.status.gap_unverified_symbols, _backfill=True))
+                    self._emit(dict(row, _feed=self.feed, _received_at=now,
+                                       _gap_clear=ticker not in self.status.gap_unverified_symbols, _baseline_only=True))
                     continue
                 if kind == "b":
+                    previous_bar = self._last_bar_at.get(ticker)
+                    age = (self._now() - event_time).total_seconds()
+                    same_session = previous_bar is not None and previous_bar.astimezone(ET).date() == event_time.astimezone(ET).date()
+                    if not (-5 <= age <= self.MAX_EVENT_AGE_SECONDS) or not is_regular_session(event_time):
+                        self.status.gap_unverified_symbols.add(ticker)
+                    elif previous_bar is not None and same_session and (event_time - previous_bar).total_seconds() != 60:
+                        self.status.gap_unverified_symbols.add(ticker)
+                    elif previous_bar is not None and not same_session:
+                        self.status.baseline_symbols.discard(ticker)
                     self._last_bar_at[ticker] = event_time
-                    if self.status.gap_status == "none":
-                        self.status.state = "streaming"
+                    self.status.gap_status = "none" if not self.status.gap_unverified_symbols else "gap_detected_backfill_required"
                 self.status.state = "streaming" if self.status.gap_status == "none" else "streaming_gap_unverified"
                 enriched = dict(row, _feed=self.feed, _received_at=now,
                                 _gap_clear=ticker in self.status.baseline_symbols and ticker not in self.status.gap_unverified_symbols)
-                self.on_event(enriched)
+                self._emit(enriched)
 
     def _on_close(self, _ws, code, message):
         self.status.authenticated = False
@@ -311,6 +397,9 @@ class AlpacaWebSocket:
             self.status.message = "缺少现有 Alpaca 环境凭据；没有进行订阅更改。"
             return
         import websocket
+        self._dispatcher_active = True
+        dispatcher = threading.Thread(target=self._dispatch_loop, name="sqrc-stream-dispatch", daemon=True)
+        dispatcher.start()
         backoff = 1.0
         url = "wss://stream.data.alpaca.markets/" + FEEDS[self.feed]
         while not self.stop_event.is_set():
@@ -327,6 +416,7 @@ class AlpacaWebSocket:
             self.status.state = "reconnecting"
             self.stop_event.wait(backoff)
             backoff = min(60.0, backoff * 2)
+        dispatcher.join(timeout=5)
 
     def stop(self):
         self.stop_event.set()
@@ -334,7 +424,7 @@ class AlpacaWebSocket:
             self._socket.close()
 
     def snapshot(self) -> dict:
-        now = datetime.now(timezone.utc)
+        now = self._now()
         received = parse_time(self.status.last_received_at or "")
         event_time = parse_time(self.status.last_event_at or "")
         received_age = (now - received).total_seconds() if received else None
@@ -354,6 +444,8 @@ class AlpacaWebSocket:
                 "data_delayed": not fresh,
                 "gap_status": self.status.gap_status, "reconnects": self.status.reconnects,
                 "backfill_attempts": self._backfill_attempts,
+                "event_queue_depth": self._events.qsize(), "events_dropped": self.events_dropped,
+                "max_processing_lag_seconds": self.max_processing_lag_seconds,
                 "message": self.status.message, "realtime_claim_allowed": realtime_allowed}
 
 

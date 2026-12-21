@@ -10,6 +10,7 @@ import threading
 from zoneinfo import ZoneInfo
 
 from .analysis import AnalysisService
+from .data import is_regular_session
 from .stream import FlowAccumulator, parse_time
 
 ET = ZoneInfo("America/New_York")
@@ -18,17 +19,35 @@ ET = ZoneInfo("America/New_York")
 class AlertEngine:
     MAX_EVENT_AGE_SECONDS = 120
 
-    def __init__(self, service: AnalysisService, root: Path, tickers: list[str], feed: str = "unknown"):
+    def __init__(self, service: AnalysisService, root: Path, tickers: list[str], feed: str = "unknown",
+                 channels: list[int] | None = None):
         self.service = service
         self.root = Path(root)
         self.tickers = {t.upper().replace(".", "-") for t in tickers}
         self.flows = {t: FlowAccumulator() for t in self.tickers}
         self.feed = feed
+        self.channels = [str(x) for x in (channels or [])]
         self.state_path = self.root / ".sqrc_bot_runtime" / "alert_state.json"
         self._last_close: dict[str, float] = {}
         self._last_event_at: dict[str, datetime] = {}
         self._sent = self._load_sent()
+        self._pending = self._load_pending()
+        self._analysis_cache: dict[str, tuple[tuple[int, int] | None, dict]] = {}
         self._lock = threading.RLock()
+
+    def _analysis(self, ticker: str) -> dict:
+        path = self.service.reader.root / "data" / "kline" / f"{ticker}.csv"
+        try:
+            stat = path.stat()
+            version = (stat.st_mtime_ns, stat.st_size)
+        except OSError:
+            version = None
+        cached = self._analysis_cache.get(ticker)
+        if cached and cached[0] == version:
+            return cached[1]
+        card = self.service.analyze(ticker)
+        self._analysis_cache[ticker] = (version, card)
+        return card
 
     def _load_sent(self) -> set[str]:
         try:
@@ -37,11 +56,53 @@ class AlertEngine:
         except (OSError, ValueError, TypeError):
             return set()
 
+    def _load_pending(self) -> dict:
+        try:
+            data = json.loads(self.state_path.read_text(encoding="utf-8"))
+            return data.get("pending", {}) if isinstance(data.get("pending", {}), dict) else {}
+        except (OSError, ValueError, TypeError):
+            return {}
+
     def _persist(self) -> None:
         self.state_path.parent.mkdir(parents=True, exist_ok=True)
         temp = self.state_path.with_suffix(".tmp")
-        temp.write_text(json.dumps({"sent": sorted(self._sent)[-5000:]}, ensure_ascii=False), encoding="utf-8")
+        temp.write_text(json.dumps({"sent": sorted(self._sent)[-5000:], "pending": self._pending}, ensure_ascii=False), encoding="utf-8")
         os.replace(temp, self.state_path)
+
+    def pending_deliveries(self) -> list[tuple[str, str, dict, int]]:
+        with self._lock:
+            rows = []
+            for key, item in self._pending.items():
+                for channel, state in item.get("channels", {}).items():
+                    if state.get("status") == "pending" and int(state.get("attempts", 0)) < 5:
+                        rows.append((key, channel, item["alert"], int(state.get("attempts", 0))))
+            return rows
+
+    def delivery_status(self) -> dict[str, int]:
+        with self._lock:
+            return {"pending": sum(state.get("status") == "pending" for item in self._pending.values()
+                                    for state in item.get("channels", {}).values()),
+                    "failed": sum(state.get("status") == "failed" for item in self._pending.values()
+                                  for state in item.get("channels", {}).values())}
+
+    def acknowledge_delivery(self, key: str, channel: str, error: str | None = None) -> None:
+        with self._lock:
+            item = self._pending.get(key)
+            if not item or channel not in item.get("channels", {}):
+                return
+            state = item["channels"][channel]
+            state["attempts"] = int(state.get("attempts", 0)) + 1
+            if error is None:
+                state["status"] = "sent"
+                state.pop("error", None)
+            else:
+                state["error"] = str(error)[:160]
+                state["status"] = "pending" if state["attempts"] < 5 else "failed"
+            if item["channels"] and all(value.get("status") == "sent" for value in item["channels"].values()):
+                self._sent.add(key)
+                del self._pending[key]
+                self._sent = set(sorted(self._sent)[-5000:])
+            self._persist()
 
     def on_event(self, event: dict) -> list[dict]:
         ticker = str(event.get("S", "")).upper().replace(".", "-")
@@ -75,19 +136,27 @@ class AlertEngine:
         if (received - event_time).total_seconds() < -5:
             return []
         feed = str(event.get("_feed", self.feed))
-        if (feed == "delayed_sip" or age > self.MAX_EVENT_AGE_SECONDS
+        if (feed == "delayed_sip" or age > self.MAX_EVENT_AGE_SECONDS or not is_regular_session(event_time)
                 or not bool(event.get("_gap_clear", False))):
+            self.flows[ticker].mark_incomplete("bar feed stale, delayed, or has an unresolved coverage gap")
+            with self._lock:
+                self._last_close.pop(ticker, None)
+                self._last_event_at.pop(ticker, None)
             return []
         with self._lock:
             previous_time = self._last_event_at.get(ticker)
-            if previous_time and event_time <= previous_time:
+            if previous_time and (event_time <= previous_time or
+                                  event_time.astimezone(ET).date() != previous_time.astimezone(ET).date() or
+                                  (event_time - previous_time).total_seconds() != 60):
+                self._last_close.pop(ticker, None)
+                self._last_event_at.pop(ticker, None)
                 return []
             self._last_event_at[ticker] = event_time
             previous = self._last_close.get(ticker)
             self._last_close[ticker] = price
-        if previous is None:
+        if previous is None or event.get("_baseline_only"):
             return []
-        card = self.service.analyze(ticker)
+        card = self._analysis(ticker)
         if card.get("result_status") != "snapshot" or card.get("data_quality") != "fresh":
             return []
         levels = card.get("indicators", {})
@@ -131,13 +200,19 @@ class AlertEngine:
         for label, level in crossings:
             key = f"{ticker}|{label}|{session}|{level:.6f}"
             with self._lock:
-                if key in self._sent:
+                if key in self._sent or key in self._pending:
                     continue
-                self._sent.add(key)
+                routes = self.channels or ["unconfigured"]
+                self._pending[key] = {"alert": {"ticker": ticker, "event": label, "price": price, "level": level,
+                                                "timestamp": stamp, "received_at": event.get("_received_at"),
+                                                "latency_seconds": age, "feed": feed, "status": "盘中暂定观察",
+                                                "flow": self.flows[ticker].snapshot()},
+                                      "channels": {channel: ({"status": "pending", "attempts": 0} if self.channels else
+                                                              {"status": "failed", "attempts": 0,
+                                                               "error": "no alert channel configured"})
+                                                   for channel in routes}}
                 self._persist()
-            output.append({"ticker": ticker, "event": label, "price": price, "level": level,
-                           "timestamp": stamp, "received_at": event.get("_received_at"), "latency_seconds": age,
-                           "feed": feed, "status": "盘中暂定观察", "flow": self.flows[ticker].snapshot()})
+                output.append(self._pending[key]["alert"])
         return output
 
 
