@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import asyncio
 from datetime import datetime, timedelta, timezone
 import json
 from pathlib import Path
+from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 
 import pandas as pd
@@ -126,7 +128,14 @@ def test_discord_cli_defaults_to_query_only(tmp_path, monkeypatch):
     monkeypatch.setattr(discord_adapter, "run_discord_bot",
                         lambda root, **kwargs: calls.append((root, kwargs)))
     assert cli.main(["discord", "--root", str(tmp_path), "--duration-minutes", "10"]) == 0
-    assert calls == [(tmp_path, {"live_alerts": False, "duration_minutes": 10})]
+    assert calls == [(tmp_path, {"duration_minutes": 10})]
+
+
+def test_discord_cli_does_not_expose_live_alert_switch():
+    from scripts import sqrc_quant_bot as cli
+    with pytest.raises(SystemExit) as error:
+        cli.main(["discord", "--enable-live-alerts"])
+    assert error.value.code == 2
 
 
 def test_query_only_launch_requires_both_discord_allowlists(monkeypatch):
@@ -137,6 +146,63 @@ def test_query_only_launch_requires_both_discord_allowlists(monkeypatch):
     monkeypatch.delenv("SQRC_DISCORD_CHANNEL_IDS", raising=False)
     with pytest.raises(RuntimeError, match="requires|要求|同时配置"):
         run_discord_bot(Path.cwd(), duration_minutes=1)
+
+
+def test_live_alert_mode_is_rejected_even_with_credentials(monkeypatch):
+    from apps.sqrc_quant_bot.discord_adapter import run_discord_bot
+    monkeypatch.setenv("SQRC_DISCORD_BOT_TOKEN", "dummy-token")
+    monkeypatch.setenv("SQRC_DISCORD_USER_IDS", "123")
+    monkeypatch.setenv("SQRC_DISCORD_CHANNEL_IDS", "456")
+    monkeypatch.setenv("APCA_API_KEY_ID", "present-but-unused")
+    monkeypatch.setenv("APCA_API_SECRET_KEY", "present-but-unused")
+    with pytest.raises(RuntimeError, match="只允许只读查询"):
+        run_discord_bot(Path.cwd(), live_alerts=True, duration_minutes=1)
+
+
+def test_query_only_lifecycle_never_starts_alpaca_or_outbox(monkeypatch, tmp_path):
+    pytest.importorskip("discord")
+    import discord
+    from discord import app_commands
+    from apps.sqrc_quant_bot import discord_adapter
+    monkeypatch.setenv("SQRC_DISCORD_BOT_TOKEN", "dummy-token")
+    monkeypatch.setenv("SQRC_DISCORD_USER_IDS", "123")
+    monkeypatch.setenv("SQRC_DISCORD_CHANNEL_IDS", "456")
+    monkeypatch.setenv("APCA_API_KEY_ID", "present-but-unused")
+    monkeypatch.setenv("APCA_API_SECRET_KEY", "present-but-unused")
+    calls = {"stream": 0, "outbox": 0, "sync": 0}
+
+    def forbidden_stream(_self):
+        calls["stream"] += 1
+        raise AssertionError("query-only must not open Alpaca")
+
+    def forbidden_outbox(_self):
+        calls["outbox"] += 1
+        raise AssertionError("query-only must not dispatch alert outbox")
+
+    async def fetch_channel(_self, _channel_id):
+        return SimpleNamespace(guild=SimpleNamespace(id=999))
+
+    async def sync_tree(_self, guild=None):
+        calls["sync"] += 1
+        return ["status", "analyze", "wave", "turtle"]
+
+    def copy_global_to(_self, guild=None):
+        return None
+
+    def fake_run(_self, _token, **_kwargs):
+        async def lifecycle():
+            await _self.setup_hook()
+            await _self.on_ready()
+        asyncio.run(lifecycle())
+
+    monkeypatch.setattr(discord_adapter.AlpacaWebSocket, "run", forbidden_stream)
+    monkeypatch.setattr(discord_adapter.AlertEngine, "pending_deliveries", forbidden_outbox)
+    monkeypatch.setattr(discord.Client, "fetch_channel", fetch_channel)
+    monkeypatch.setattr(discord.Client, "run", fake_run)
+    monkeypatch.setattr(app_commands.CommandTree, "copy_global_to", copy_global_to)
+    monkeypatch.setattr(app_commands.CommandTree, "sync", sync_tree)
+    discord_adapter.run_discord_bot(tmp_path, live_alerts=False, duration_minutes=0)
+    assert calls == {"stream": 0, "outbox": 0, "sync": 1}
 
 
 def test_allowlist_requires_both_when_both_configured():
@@ -402,4 +468,3 @@ def test_real_snapshot_chart_rendering(ticker: str, tmp_path: Path):
 
 def test_probe_feed_table_is_explicit():
     assert {"sip", "iex", "boats", "overnight"}.issubset(FEEDS)
-

@@ -55,6 +55,8 @@ def _allowed(interaction, users: set[int], channels: set[int]) -> bool:
 def run_discord_bot(root: Path | None = None, *, live_alerts: bool = False,
                     duration_minutes: int = 0) -> None:
     """Run private read-only commands; no LLM or broker-order client is loaded."""
+    if live_alerts:
+        raise RuntimeError("实时行情流与主动预警尚未通过审核；本版本只允许只读查询。")
     import discord
     from discord import app_commands
 
@@ -65,22 +67,17 @@ def run_discord_bot(root: Path | None = None, *, live_alerts: bool = False,
         raise RuntimeError("缺少 SQRC_DISCORD_BOT_TOKEN；请在 Secret 环境变量设置。")
     if not users and not channels:
         raise RuntimeError("请配置用户或频道白名单。")
-    query_only = not live_alerts
-    if query_only and (not users or not channels):
+    query_only = True
+    if not users or not channels:
         raise RuntimeError("只读联机测试要求同时配置 SQRC_DISCORD_USER_IDS 与 SQRC_DISCORD_CHANNEL_IDS。")
     reader = RepositoryReader(root)
     service = AnalysisService(reader)
     watch = sorted(set(reader.watchlist()) | {"MU", "SPCX", "TSLA", "VST"})
     feed = os.getenv("SQRC_ALPACA_FEED", "sip").strip().lower()
-    runtime = tempfile.TemporaryDirectory(prefix="sqrc-query-only-") if query_only else None
-    runtime_root = Path(runtime.name) if runtime else root
-    alert_engine = AlertEngine(service, runtime_root, watch, feed=feed,
-                               channels=[] if query_only else sorted(channels))
-    gap_recovery = None
-    if live_alerts and os.getenv("SQRC_ALPACA_GAP_BACKFILL", "").strip() == "1":
-        from .gap_backfill import fetch_minute_bars
-        gap_recovery = fetch_minute_bars
-    stream = AlpacaWebSocket(watch, alert_engine.on_event, feed=feed, gap_recovery=gap_recovery)
+    runtime = tempfile.TemporaryDirectory(prefix="sqrc-query-only-")
+    runtime_root = Path(runtime.name)
+    alert_engine = AlertEngine(service, runtime_root, watch, feed=feed, channels=[])
+    stream = AlpacaWebSocket(watch, alert_engine.on_event, feed=feed)
     worker = threading.Thread(target=stream.run, name="sqrc-alpaca-stream", daemon=True)
     intents = discord.Intents.none()
     loop_ref = {"loop": None}
@@ -89,23 +86,35 @@ def run_discord_bot(root: Path | None = None, *, live_alerts: bool = False,
 
     class SQRCClient(discord.Client):
         async def setup_hook(self):
-            print("sqrc_discord_login=authenticated mode=" + ("query_only" if query_only else "live_alerts"), flush=True)
+            print("sqrc_discord_login=authenticated mode=query_only", flush=True)
 
     client = SQRCClient(intents=intents)
     tree = app_commands.CommandTree(client)
 
     def audit_interaction(interaction, allowed: bool, phase: str):
         command_name = str((interaction.data or {}).get("name", "unknown"))
-        audit = {"event": "command", "command": command_name, "allowed": allowed, "phase": phase}
-        if command_name in {"analyze", "wave"}:
+        if not allowed:
+            audit = {"event": "denied_command_count"}
+        elif phase == "connectivity_ok" and command_name == "status":
+            audit = {"event": "acceptance_case", "case": "status", "result": "connectivity_ok"}
+        elif command_name in {"analyze", "wave", "turtle"} and phase in {"analysis_ok", "analysis_degraded"}:
             options = (interaction.data or {}).get("options", [])
             ticker_value = next((item.get("value") for item in options
                                  if isinstance(item, dict) and item.get("name") == "ticker"), None)
-            if ticker_value:
-                try:
-                    audit["ticker"] = normalize_symbol(ticker_value)
-                except ValueError:
-                    audit["ticker"] = "invalid"
+            try:
+                pair = (command_name, normalize_symbol(ticker_value)) if ticker_value else None
+            except ValueError:
+                pair = None
+            accepted = {("analyze", "SPCX"), ("wave", "MU"), ("turtle", "TSLA")}
+            if pair in accepted:
+                audit = {"event": "acceptance_case", "case": f"{pair[0]}:{pair[1]}",
+                         "result": phase}
+                if phase == "analysis_degraded":
+                    audit["data_quality"] = "not_fresh_or_unavailable"
+            else:
+                audit = {"event": "other_command_count"}
+        else:
+            audit = {"event": "other_command_count"}
         print("sqrc_discord_audit=" + json.dumps(audit, ensure_ascii=False), flush=True)
         audit_path = os.getenv("SQRC_BOT_AUDIT_FILE", "").strip()
         if audit_path:
@@ -133,15 +142,25 @@ def run_discord_bot(root: Path | None = None, *, live_alerts: bool = False,
         card = await asyncio.to_thread(service.analyze, ticker)
         await interaction.followup.send(render_text(card), ephemeral=True)
         if card.get("result_status") != "snapshot":
-            audit_interaction(interaction, True, "response_sent")
+            audit_interaction(interaction, True, "analysis_degraded")
             return
-        with tempfile.TemporaryDirectory(prefix="sqrc-bot-") as temp:
-            rendered = await asyncio.to_thread(render_card, service, ticker, Path(temp))
-            paths = rendered["charts"]
-            selected = paths if chart_kind is None else [paths[1 if chart_kind == "wave" else 2]]
-            for image in selected:
-                await interaction.followup.send(file=discord.File(image), ephemeral=True)
-        audit_interaction(interaction, True, "response_sent")
+        if card.get("data_quality") != "fresh" or not card.get("as_of"):
+            audit_interaction(interaction, True, "analysis_degraded")
+            return
+        try:
+            with tempfile.TemporaryDirectory(prefix="sqrc-bot-") as temp:
+                rendered = await asyncio.to_thread(render_card, service, ticker, Path(temp))
+                paths = rendered["charts"]
+                selected = paths if chart_kind is None else [paths[1 if chart_kind == "wave" else 2]]
+                if len(selected) != (3 if chart_kind is None else 1) or not all(Path(path).is_file() for path in selected):
+                    audit_interaction(interaction, True, "analysis_degraded")
+                    return
+                for image in selected:
+                    await interaction.followup.send(file=discord.File(image), ephemeral=True)
+        except (OSError, ValueError, KeyError):
+            audit_interaction(interaction, True, "analysis_degraded")
+            return
+        audit_interaction(interaction, True, "analysis_ok")
 
     async def analyze_cmd(interaction: discord.Interaction, ticker: str):
         await analyze_response(interaction, ticker)
@@ -166,7 +185,14 @@ def run_discord_bot(root: Path | None = None, *, live_alerts: bool = False,
         if card.get("result_status") == "snapshot":
             with tempfile.TemporaryDirectory(prefix="sqrc-turtle-") as temp:
                 rendered = await asyncio.to_thread(render_card, service, ticker, Path(temp))
-                await interaction.followup.send(file=discord.File(rendered["charts"][2]), ephemeral=True)
+                chart = Path(rendered["charts"][2])
+                if chart.is_file() and card.get("data_quality") == "fresh" and card.get("as_of"):
+                    await interaction.followup.send(file=discord.File(chart), ephemeral=True)
+                    audit_interaction(interaction, True, "analysis_ok")
+                else:
+                    audit_interaction(interaction, True, "analysis_degraded")
+        else:
+            audit_interaction(interaction, True, "analysis_degraded")
 
     async def flow_cmd(interaction: discord.Interaction, ticker: str):
         if not await require_access(interaction):
@@ -230,7 +256,7 @@ def run_discord_bot(root: Path | None = None, *, live_alerts: bool = False,
             f"Discord告警待投递={delivery['pending']} · 失败={delivery['failed']}\n"
             f"运行模式={'只读查询（未启动行情流/告警）' if query_only else '实时观察'}；"
             f"自选标的：{', '.join(watch[:40])}；没有可验证事件时不发方向预警。", ephemeral=True)
-        audit_interaction(interaction, True, "response_sent")
+        audit_interaction(interaction, True, "connectivity_ok")
 
     async def ask_cmd(interaction: discord.Interaction, question: str):
         if not await require_access(interaction):
@@ -294,8 +320,6 @@ def run_discord_bot(root: Path | None = None, *, live_alerts: bool = False,
 
     def on_ready_start():
         loop_ref["loop"] = asyncio.get_running_loop()
-        if live_alerts and not worker.is_alive():
-            worker.start()
 
     @client.event
     async def on_ready():
@@ -319,14 +343,11 @@ def run_discord_bot(root: Path | None = None, *, live_alerts: bool = False,
                     print(f"sqrc_discord_commands_registered guild_commands={len(synced)}", flush=True)
                 client._query_commands_synced = True
                 print(f"sqrc_discord_ready=true mode=query_only guilds={len(guild_ids)} channels_verified={accessible_channels}", flush=True)
-                print(f"sqrc_discord_identity={client.user.name if client.user else 'unknown'}", flush=True)
+                print(f"sqrc_discord_identity_verified={client.user is not None}", flush=True)
             except Exception as exc:
                 print(f"sqrc_discord_ready=false mode=query_only error={type(exc).__name__}", flush=True)
                 await client.close()
                 return
-        if live_alerts and not getattr(client, "_delivery_worker_started", False):
-            client._delivery_worker_started = True
-            asyncio.create_task(delivery_worker())
         if duration_minutes > 0 and not getattr(client, "_shutdown_scheduled", False):
             client._shutdown_scheduled = True
             asyncio.get_running_loop().call_later(duration_minutes * 60, lambda: asyncio.create_task(client.close()))
@@ -344,10 +365,6 @@ def run_discord_bot(root: Path | None = None, *, live_alerts: bool = False,
     try:
         client.run(token, log_handler=None)
     finally:
-        if live_alerts:
-            stream.stop()
         if worker.is_alive():
             worker.join(timeout=5)
-        if runtime:
-            runtime.cleanup()
-
+        runtime.cleanup()

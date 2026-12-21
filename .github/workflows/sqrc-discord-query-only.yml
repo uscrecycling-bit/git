@@ -19,12 +19,15 @@ concurrency:
 
 jobs:
   query-only:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.ref }}
+          # Immutable source snapshot reviewed for the query-only Discord run.
+          ref: 6f1b83ad9e4ec2337df3db3d3cf087df0e3c8a03
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -54,16 +57,27 @@ jobs:
           import os
           from pathlib import Path
           path = Path(os.environ["SQRC_BOT_AUDIT_FILE"])
-          rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
-          completed = {(row.get("command"), row.get("ticker")) for row in rows
-                       if row.get("event") == "command" and row.get("allowed") is True
-                       and row.get("phase") == "response_sent"}
-          required = {("status", None), ("analyze", "SPCX"), ("wave", "MU")}
-          missing = required - completed
-          if missing:
-              print("query_only_acceptance=failed missing=" + ",".join(f"{name}:{ticker or '-'}" for name, ticker in sorted(missing)))
+          if not path.is_file():
+              print("connectivity_ok=false audit_missing=true")
               raise SystemExit(1)
-          print("query_only_acceptance=passed commands=status,analyze:SPCX,wave:MU")
+          rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+          cases = {(row.get("case"), row.get("result")) for row in rows
+                   if row.get("event") == "acceptance_case"}
+          connectivity_ok = ("status", "connectivity_ok") in cases
+          analysis_required = {"analyze:SPCX", "wave:MU", "turtle:TSLA"}
+          analysis_ok = {name for name, result in cases if result == "analysis_ok"}
+          missing_analysis = analysis_required - analysis_ok
+          degraded_analysis = {name for name, result in cases if result == "analysis_degraded"}
+          print(f"connectivity_ok={str(connectivity_ok).lower()}")
+          if not connectivity_ok:
+              print("analysis_ok=false reason=status_response_missing")
+              raise SystemExit(1)
+          if missing_analysis:
+              print("analysis_ok=false missing=" + ",".join(sorted(missing_analysis)))
+              if degraded_analysis:
+                  print("analysis_degraded=" + ",".join(sorted(degraded_analysis)))
+              raise SystemExit(1)
+          print("analysis_ok=true cases=analyze:SPCX,wave:MU,turtle:TSLA")
           PY
       - name: Save redacted command audit
         if: always()
@@ -73,4 +87,3 @@ jobs:
           path: ${{ runner.temp }}/sqrc-discord-audit.jsonl
           if-no-files-found: ignore
           retention-days: 7
-
