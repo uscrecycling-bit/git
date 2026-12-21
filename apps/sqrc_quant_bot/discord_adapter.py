@@ -7,6 +7,7 @@ import os
 import re
 import tempfile
 import threading
+from datetime import datetime, timezone
 from pathlib import Path
 
 from .alerts import AlertEngine, render_alert
@@ -17,6 +18,18 @@ from .stream import AlpacaWebSocket
 
 SYMBOL_PATTERN = re.compile(r"(?<![A-Z0-9])[A-Z]{1,5}(?:[.-][A-Z0-9]{1,4})?(?![A-Z0-9])")
 NON_SYMBOLS = {"S1", "S2", "RSI", "MACD", "SMA", "ATR", "ADX", "RVOL", "OBV", "AI"}
+
+
+def _write_gateway_health(path: Path, state: str) -> None:
+    """Persist a credential-free gateway heartbeat for a local service check."""
+    payload = {"state": state, "updated_at": datetime.now(timezone.utc).isoformat(), "mode": "query_only"}
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        temp_path = path.with_suffix(path.suffix + ".tmp")
+        temp_path.write_text(json.dumps(payload, ensure_ascii=False) + "\n", encoding="utf-8")
+        os.replace(temp_path, path)
+    except OSError as exc:
+        print(f"sqrc_discord_health_write_failed={type(exc).__name__}", flush=True)
 
 
 def parse_chinese_query(query: str, default_ticker: str = "") -> tuple[str, str]:
@@ -76,6 +89,8 @@ def run_discord_bot(root: Path | None = None, *, live_alerts: bool = False,
     feed = os.getenv("SQRC_ALPACA_FEED", "sip").strip().lower()
     runtime = tempfile.TemporaryDirectory(prefix="sqrc-query-only-")
     runtime_root = Path(runtime.name)
+    health_path = Path(os.getenv("SQRC_BOT_HEALTH_FILE", str(root / ".sqrc_bot_runtime" / "discord-gateway.json")))
+    _write_gateway_health(health_path, "starting")
     alert_engine = AlertEngine(service, runtime_root, watch, feed=feed, channels=[])
     stream = AlpacaWebSocket(watch, alert_engine.on_event, feed=feed)
     worker = threading.Thread(target=stream.run, name="sqrc-alpaca-stream", daemon=True)
@@ -88,6 +103,14 @@ def run_discord_bot(root: Path | None = None, *, live_alerts: bool = False,
         async def setup_hook(self):
             print("sqrc_discord_login=authenticated mode=query_only", flush=True)
 
+    async def on_disconnect():
+        _write_gateway_health(health_path, "reconnecting")
+        print("sqrc_discord_gateway_reconnecting=true", flush=True)
+
+    async def on_resumed():
+        _write_gateway_health(health_path, "connected")
+        print("sqrc_discord_gateway_resumed=true", flush=True)
+
     client = SQRCClient(intents=intents)
     tree = app_commands.CommandTree(client)
 
@@ -97,7 +120,8 @@ def run_discord_bot(root: Path | None = None, *, live_alerts: bool = False,
             audit = {"event": "denied_command_count"}
         elif phase == "connectivity_ok" and command_name == "status":
             audit = {"event": "acceptance_case", "case": "status", "result": "connectivity_ok"}
-        elif command_name in {"analyze", "wave", "turtle"} and phase in {"analysis_ok", "analysis_degraded"}:
+        elif command_name in {"analyze", "wave", "turtle", "quote"} and phase in {
+                "analysis_ok", "analysis_degraded", "quote_ok", "quote_degraded"}:
             options = (interaction.data or {}).get("options", [])
             ticker_value = next((item.get("value") for item in options
                                  if isinstance(item, dict) and item.get("name") == "ticker"), None)
@@ -105,11 +129,11 @@ def run_discord_bot(root: Path | None = None, *, live_alerts: bool = False,
                 pair = (command_name, normalize_symbol(ticker_value)) if ticker_value else None
             except ValueError:
                 pair = None
-            accepted = {("analyze", "SPCX"), ("wave", "MU"), ("turtle", "TSLA")}
+            accepted = {("analyze", "SPCX"), ("wave", "MU"), ("turtle", "TSLA"), ("quote", "TSLA")}
             if pair in accepted:
                 audit = {"event": "acceptance_case", "case": f"{pair[0]}:{pair[1]}",
                          "result": phase}
-                if phase == "analysis_degraded":
+                if phase in {"analysis_degraded", "quote_degraded"}:
                     audit["data_quality"] = "not_fresh_or_unavailable"
             else:
                 audit = {"event": "other_command_count"}
@@ -237,6 +261,8 @@ def run_discord_bot(root: Path | None = None, *, live_alerts: bool = False,
                        f"{ticker.upper()} 最新仓库日线收盘 {card['close']:.2f}，截至 {card['as_of']}；变化率不足")
             message += f"\n来源 {card.get('data_source')}；数据状态 {card.get('data_quality')}。不是实时报价。"
         await interaction.followup.send(message, ephemeral=True)
+        fresh = card.get("result_status") == "snapshot" and card.get("data_quality") == "fresh" and bool(card.get("as_of"))
+        audit_interaction(interaction, True, "quote_ok" if fresh else "quote_degraded")
 
     async def market_cmd(interaction: discord.Interaction):
         if not await require_access(interaction):
@@ -297,6 +323,8 @@ def run_discord_bot(root: Path | None = None, *, live_alerts: bool = False,
     ]
     for command in commands:
         tree.add_command(command)
+    client.event(on_disconnect)
+    client.event(on_resumed)
 
     delivery_lock = asyncio.Lock()
 
@@ -348,6 +376,8 @@ def run_discord_bot(root: Path | None = None, *, live_alerts: bool = False,
                 print(f"sqrc_discord_ready=false mode=query_only error={type(exc).__name__}", flush=True)
                 await client.close()
                 return
+        _write_gateway_health(health_path, "connected")
+        print("sqrc_discord_gateway_connected=true mode=query_only", flush=True)
         if duration_minutes > 0 and not getattr(client, "_shutdown_scheduled", False):
             client._shutdown_scheduled = True
             asyncio.get_running_loop().call_later(duration_minutes * 60, lambda: asyncio.create_task(client.close()))
@@ -365,6 +395,7 @@ def run_discord_bot(root: Path | None = None, *, live_alerts: bool = False,
     try:
         client.run(token, log_handler=None)
     finally:
+        _write_gateway_health(health_path, "stopped")
         if worker.is_alive():
             worker.join(timeout=5)
         runtime.cleanup()
