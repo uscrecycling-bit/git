@@ -6,7 +6,7 @@ Transport is injected. This module has no account, position or order endpoints.
 from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime, timezone, timedelta
-import json, os, secrets, tempfile, time
+import json, os, secrets, tempfile, time, base64
 from pathlib import Path
 from typing import Any, Protocol
 from urllib.parse import urlencode, urlparse, parse_qs
@@ -72,11 +72,11 @@ class LocalOAuth:
         return self.AUTH+"?"+urlencode({"client_id":self.config.app_key,"redirect_uri":self.config.callback_url,"response_type":"code","state":state})
     def exchange(self,code):
         if not self.config.ready(): raise RuntimeError("schwab_disabled_or_unconfigured")
-        result=self.transport.request("POST",self.TOKEN,headers={"Content-Type":"application/x-www-form-urlencoded"},data={"grant_type":"authorization_code","code":code,"redirect_uri":self.config.callback_url,"client_id":self.config.app_key,"client_secret":self.config.app_secret},timeout=10)
+        result=self.transport.request("POST",self.TOKEN,headers={"Content-Type":"application/x-www-form-urlencoded","Authorization":"Basic "+base64.b64encode((self.config.app_key+":"+self.config.app_secret).encode()).decode()},data={"grant_type":"authorization_code","code":code,"redirect_uri":self.config.callback_url},timeout=10)
         token=Token(result["access_token"],result["refresh_token"],time.time()+float(result.get("expires_in",1800)))
         self.store.save(token); return token
     def refresh(self,token):
-        result=self.transport.request("POST",self.TOKEN,headers={"Content-Type":"application/x-www-form-urlencoded"},data={"grant_type":"refresh_token","refresh_token":token.refresh_token,"client_id":self.config.app_key,"client_secret":self.config.app_secret},timeout=10)
+        result=self.transport.request("POST",self.TOKEN,headers={"Content-Type":"application/x-www-form-urlencoded","Authorization":"Basic "+base64.b64encode((self.config.app_key+":"+self.config.app_secret).encode()).decode()},data={"grant_type":"refresh_token","refresh_token":token.refresh_token},timeout=10)
         updated=Token(result["access_token"],result.get("refresh_token",token.refresh_token),time.time()+float(result.get("expires_in",1800)))
         self.store.save(updated); return updated
     def authorize(self):
