@@ -125,7 +125,7 @@ def parse_intent(text: str, last_ticker: str = "") -> Intent:
         return Intent("report", ticker, True)
     if any(word in upper for word in ("WAVE",)) or any(word in raw for word in ("第几浪", "波浪", "浪形", "艾略特")):
         return Intent("wave", ticker)
-    if any(word in raw for word in ("海龟", "止损", "突破")) or any(token in upper.split() for token in ("S1", "S2", "TURTLE")):
+    if any(word in raw for word in ("海龟", "止损", "突破")) or (bool(re.search(r"(?<![A-Z0-9])S[12](?![A-Z0-9])", upper)) or "TURTLE" in upper):
         return Intent("turtle", ticker)
     if any(word in raw for word in ("大单", "主力", "资金", "恐惧贪婪", "情绪")):
         return Intent("flow", ticker)
@@ -133,7 +133,7 @@ def parse_intent(text: str, last_ticker: str = "") -> Intent:
         return Intent("status")
     if any(word in raw for word in ("大盘", "市场")):
         return Intent("market", "SPY")
-    if any(word in raw for word in ("报价", "现价", "收盘价", "价格")):
+    if any(word in raw for word in ("报价", "现价", "收盘价", "价格", "多少钱")):
         return Intent("quote", ticker)
     if any(word in raw for word in ("分析", "看看", "怎么看", "怎么样", "如何")) and ticker:
         return Intent("analyze", ticker)
