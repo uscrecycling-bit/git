@@ -186,6 +186,7 @@ class AlpacaWebSocket:
         self.status.subscription_acknowledged = False
         self.status.subscribed_symbols.clear()
         self.status.baseline_established = False
+        self.status.baseline_symbols.clear()
         self.status.state = "authenticating"
         ws.send(json.dumps({"action": "auth", "key": os.environ["APCA_API_KEY_ID"],
                             "secret": os.environ["APCA_API_SECRET_KEY"]}))
