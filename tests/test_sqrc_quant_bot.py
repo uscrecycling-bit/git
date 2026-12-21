@@ -16,7 +16,7 @@ from apps.sqrc_quant_bot.analysis import indicators
 from apps.sqrc_quant_bot.data import RepositoryReader, _quality_status, expected_last_session, normalize_symbol
 from apps.sqrc_quant_bot.discord_adapter import (
     _allowed, _write_gateway_health, authorization_failure_message, parse_chinese_query,
-    format_quote, report_snapshot_ready,
+    format_quote, report_snapshot_ready, report_render_matches,
 )
 from apps.sqrc_quant_bot.stream import FEEDS, AlpacaWebSocket, FlowAccumulator, probe_feed
 
@@ -520,6 +520,28 @@ def test_real_snapshot_chart_rendering(ticker: str, tmp_path: Path):
         pytest.skip(f"{ticker} snapshot unavailable in checkout")
     assert len(result["charts"]) == 3
     assert all(Path(chart).is_file() and Path(chart).stat().st_size > 1000 for chart in result["charts"])
+
+
+def test_detailed_report_accepts_real_pandas_elliott_pivots():
+    base = {"ticker": "MU", "result_status": "snapshot", "as_of": "2026-12-18",
+            "data_source": "data/kline/MU.csv", "data_quality": "fresh",
+            "indicators": {}, "turtle": {}, "flow": {}, "sentiment": {}, "methods": {}}
+    populated = {**base, "elliott": {"pivots": pd.DataFrame([
+        {"kind": "H", "price": 120.0, "confirm": "2026-12-17"},
+    ])}}
+    report = detailed_report(populated)
+    assert "120.0" in report and "2026-12-17" in report
+    empty = {**base, "elliott": {"pivots": pd.DataFrame(columns=["kind", "price", "confirm"])}}
+    assert "模块未提供可列出的已确认拐点" in detailed_report(empty)
+
+
+def test_report_render_must_match_the_analyzed_snapshot():
+    card = {"ticker": "MU", "as_of": "2026-12-18",
+            "data_source": "data/kline/MU.csv", "result_status": "snapshot"}
+    assert report_render_matches(card, {"card": dict(card), "charts": ["a.png", "b.png", "c.png"]})
+    assert not report_render_matches(card, {"card": {**card, "as_of": "2026-12-19"}})
+    assert not report_render_matches(card, {"card": {**card, "data_source": "other.csv"}})
+    assert not report_render_matches(card, {"card": {**card, "ticker": "TSLA"}})
 
 
 def test_probe_feed_table_is_explicit():
