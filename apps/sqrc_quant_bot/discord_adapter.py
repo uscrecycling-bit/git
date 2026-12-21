@@ -1,0 +1,291 @@
+"""Discord slash commands and stateless, per-user-local Chinese query routing."""
+from __future__ import annotations
+
+import asyncio
+import os
+import re
+import tempfile
+import threading
+from pathlib import Path
+
+from .alerts import AlertEngine, render_alert
+from .analysis import AnalysisService, render_text
+from .charting import render_card
+from .data import RepositoryReader, normalize_symbol
+from .stream import AlpacaWebSocket
+
+SYMBOL_PATTERN = re.compile(r"(?<![A-Z0-9])[A-Z]{1,5}(?:[.-][A-Z0-9]{1,4})?(?![A-Z0-9])")
+NON_SYMBOLS = {"S1", "S2", "RSI", "MACD", "SMA", "ATR", "ADX", "RVOL", "OBV", "AI"}
+
+
+def parse_chinese_query(query: str, default_ticker: str = "") -> tuple[str, str]:
+    """Parse narrow local commands; no model call and no conversation data stored here."""
+    text = str(query).strip()
+    upper = text.upper()
+    candidates = [x.replace(".", "-") for x in SYMBOL_PATTERN.findall(upper) if x not in NON_SYMBOLS]
+    ticker = candidates[0] if candidates else default_ticker
+    if any(w in upper for w in ("WAVE", "波浪", "浪形", "浪图", "浪数", "第几浪", "艾略特")):
+        return "wave", ticker
+    if any(w in upper for w in ("海龟", "TURTLE", "S1", "S2", "止损", "突破")):
+        return "turtle", ticker
+    if any(w in text for w in ("资金", "主力", "恐惧贪婪", "情绪")):
+        return "flow", ticker
+    if any(w in text for w in ("状态", "数据源", "连接", "延迟")):
+        return "status", ""
+    if any(w in text for w in ("大盘", "市场")):
+        return "market", ""
+    if any(w in text for w in ("报价", "现价", "收盘价", "价格")):
+        return "quote", ticker
+    return ("analyze", ticker) if ticker else ("help", "")
+
+
+def _ids(name: str) -> set[int]:
+    return {int(value.strip()) for value in os.getenv(name, "").split(",") if value.strip().isdigit()}
+
+
+def _allowed(interaction, users: set[int], channels: set[int]) -> bool:
+    user_ok = interaction.user.id in users if users else None
+    channel_ok = interaction.channel_id in channels if channels else None
+    if user_ok is not None and channel_ok is not None:
+        return user_ok and channel_ok
+    return bool(user_ok if user_ok is not None else channel_ok)
+
+
+def run_discord_bot(root: Path | None = None) -> None:
+    """Run private read-only commands; no LLM or broker-order client is loaded."""
+    import discord
+    from discord import app_commands
+
+    root = Path(root or RepositoryReader().root)
+    token = os.getenv("SQRC_DISCORD_BOT_TOKEN", "").strip()
+    users, channels = _ids("SQRC_DISCORD_USER_IDS"), _ids("SQRC_DISCORD_CHANNEL_IDS")
+    if not token:
+        raise RuntimeError("缺少 SQRC_DISCORD_BOT_TOKEN；请在 Secret 环境变量设置。")
+    if not users and not channels:
+        raise RuntimeError("请配置用户或频道白名单。")
+    reader = RepositoryReader(root)
+    service = AnalysisService(reader)
+    watch = sorted(set(reader.watchlist()) | {"MU", "SPCX", "TSLA", "VST"})
+    feed = os.getenv("SQRC_ALPACA_FEED", "sip").strip().lower()
+    alert_engine = AlertEngine(service, root, watch, feed=feed, channels=sorted(channels))
+    gap_recovery = None
+    if os.getenv("SQRC_ALPACA_GAP_BACKFILL", "").strip() == "1":
+        from .gap_backfill import fetch_minute_bars
+        gap_recovery = fetch_minute_bars
+    stream = AlpacaWebSocket(watch, alert_engine.on_event, feed=feed, gap_recovery=gap_recovery)
+    worker = threading.Thread(target=stream.run, name="sqrc-alpaca-stream", daemon=True)
+    intents = discord.Intents.none()
+    loop_ref = {"loop": None}
+    # The query remembers only each user's last stock, never another user's context.
+    user_symbols: dict[int, str] = {}
+
+    class SQRCClient(discord.Client):
+        async def setup_hook(self):
+            await tree.sync()
+
+    client = SQRCClient(intents=intents)
+    tree = app_commands.CommandTree(client)
+
+    async def reject(interaction):
+        if not interaction.response.is_done():
+            await interaction.response.send_message("此命令未获授权。", ephemeral=True)
+
+    async def require_access(interaction) -> bool:
+        if _allowed(interaction, users, channels):
+            return True
+        await reject(interaction)
+        return False
+
+    async def analyze_response(interaction, ticker: str, chart_kind: str | None = None):
+        if not await require_access(interaction):
+            return
+        ticker = normalize_symbol(ticker)
+        user_symbols[interaction.user.id] = ticker
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        card = await asyncio.to_thread(service.analyze, ticker)
+        await interaction.followup.send(render_text(card), ephemeral=True)
+        if card.get("result_status") != "snapshot":
+            return
+        with tempfile.TemporaryDirectory(prefix="sqrc-bot-") as temp:
+            rendered = await asyncio.to_thread(render_card, service, ticker, Path(temp))
+            paths = rendered["charts"]
+            selected = paths if chart_kind is None else [paths[1 if chart_kind == "wave" else 2]]
+            for image in selected:
+                await interaction.followup.send(file=discord.File(image), ephemeral=True)
+
+    async def analyze_cmd(interaction: discord.Interaction, ticker: str):
+        await analyze_response(interaction, ticker)
+
+    async def wave_cmd(interaction: discord.Interaction, ticker: str):
+        await analyze_response(interaction, ticker, "wave")
+
+    async def turtle_cmd(interaction: discord.Interaction, ticker: str):
+        if not await require_access(interaction):
+            return
+        ticker = normalize_symbol(ticker)
+        user_symbols[interaction.user.id] = ticker
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        card = await asyncio.to_thread(service.analyze, ticker)
+        states = card.get("turtle", {})
+        lines = [render_text(card), f"{ticker} 海龟历史状态截至 {card.get('as_of')}（不是实际持仓）"]
+        for name in ("S1", "S2"):
+            state = states.get(name, {})
+            lines.append(f"{name}：{state.get('event') or '无新事件'}；Units={state.get('units')}；N={state.get('N')}；止损={state.get('stop')}")
+        lines.append("仅观察，不下单。")
+        await interaction.followup.send("\n".join(lines), ephemeral=True)
+        if card.get("result_status") == "snapshot":
+            with tempfile.TemporaryDirectory(prefix="sqrc-turtle-") as temp:
+                rendered = await asyncio.to_thread(render_card, service, ticker, Path(temp))
+                await interaction.followup.send(file=discord.File(rendered["charts"][2]), ephemeral=True)
+
+    async def flow_cmd(interaction: discord.Interaction, ticker: str):
+        if not await require_access(interaction):
+            return
+        ticker = normalize_symbol(ticker)
+        user_symbols[interaction.user.id] = ticker
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        card = await asyncio.to_thread(service.analyze, ticker)
+        historical, sentiment = card.get("flow", {}), card.get("sentiment", {})
+        provisional = alert_engine.flows[ticker].snapshot() if ticker in alert_engine.flows else {"status": "not_monitored"}
+        values = historical.get("values", {})
+        value_text = "；".join(f"{key}={value:,.0f}" for key, value in values.items() if value is not None) or "数值缺失"
+        score = sentiment.get("score")
+        live_turnover = provisional.get("turnover")
+        live_active = provisional.get("active_tick_estimate")
+        live_large = provisional.get("large_trade_tick_estimate")
+        message = (f"{ticker} 资金与情绪监控\n"
+                   f"日线资金：{historical.get('status')} · {historical.get('as_of') or '无日期'} · {value_text}"
+                   f"（{historical.get('detail', '')}）\n"
+                   f"盘中 tick-rule 估算：{provisional.get('status')} · "
+                   f"成交额={live_turnover if live_turnover is not None else '暂无'} · "
+                   f"主动净额估算={live_active if live_active is not None else '暂无'} · "
+                   f"大额逐笔估算={live_large if live_large is not None else '暂无'} · "
+                   f"feed={provisional.get('feed') or '暂无'} · 事件 {provisional.get('last_event_at') or '暂无'} · "
+                   f"接收 {provisional.get('last_received_at') or '暂无'}\n"
+                   f"个股恐惧贪婪：{score if score is not None else '数据不足'} ({sentiment.get('label', '未知')}) · "
+                   f"{sentiment.get('status')} · {sentiment.get('as_of') or '无日期'}\n"
+                   "盘中方向不是机构净买卖，仅为未验证 tick-rule 观察；日线资金不是实时值。")
+        await interaction.followup.send(message, ephemeral=True)
+
+    async def quote_cmd(interaction: discord.Interaction, ticker: str):
+        if not await require_access(interaction):
+            return
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        card = await asyncio.to_thread(service.analyze, normalize_symbol(ticker))
+        if card.get("result_status") != "snapshot":
+            message = render_text(card)
+        else:
+            change = card.get("change_pct")
+            message = (f"{ticker.upper()} 最新仓库日线收盘 {card['close']:.2f}，截至 {card['as_of']}；"
+                       f"日变化 {change:+.2%}" if change is not None else
+                       f"{ticker.upper()} 最新仓库日线收盘 {card['close']:.2f}，截至 {card['as_of']}；变化率不足")
+            message += f"\n来源 {card.get('data_source')}；数据状态 {card.get('data_quality')}。不是实时报价。"
+        await interaction.followup.send(message, ephemeral=True)
+
+    async def market_cmd(interaction: discord.Interaction):
+        if not await require_access(interaction):
+            return
+        await analyze_response(interaction, "SPY")
+
+    async def status_cmd(interaction: discord.Interaction):
+        if not await require_access(interaction):
+            return
+        state = stream.snapshot()
+        delivery = alert_engine.delivery_status()
+        await interaction.response.send_message(
+            f"行情流：{state['state']} · feed={state['actual_feed']} · 认证={state['authenticated']} · "
+            f"订阅确认={state['subscription_acknowledged']} · 数据过期={state['data_delayed']} · "
+            f"gap={state['gap_status']} · 事件时间={state['last_event_at'] or '暂无'} · 接收时间={state['last_received_at'] or '暂无'}\n"
+            f"队列={state['event_queue_depth']} · 丢弃={state['events_dropped']} · 最大处理延迟={state['max_processing_lag_seconds']:.2f}s\n"
+            f"Discord告警待投递={delivery['pending']} · 失败={delivery['failed']}\n"
+            f"自选标的：{', '.join(watch[:40])}；没有可验证事件时不发方向预警。", ephemeral=True)
+
+    async def ask_cmd(interaction: discord.Interaction, question: str):
+        if not await require_access(interaction):
+            return
+        default = user_symbols.get(interaction.user.id, "")
+        mode, ticker = parse_chinese_query(question, default)
+        if ticker:
+            user_symbols[interaction.user.id] = ticker
+        if mode == "help":
+            return await interaction.response.send_message(
+                "可问：分析MU、MU现在处于第几浪、看TSLA海龟、看MU主力资金和情绪、MU报价、查看连接状态。"
+                "这是本地规则路由，不是有上下文的 AI 对话。", ephemeral=True)
+        if mode == "status":
+            return await status_cmd(interaction)
+        if mode == "market":
+            return await market_cmd(interaction)
+        if not ticker:
+            return await interaction.response.send_message("请提供股票代码。当前不会用其他用户的股票上下文。", ephemeral=True)
+        if mode == "flow":
+            return await flow_cmd(interaction, ticker)
+        if mode == "quote":
+            return await quote_cmd(interaction, ticker)
+        if mode == "wave":
+            return await wave_cmd(interaction, ticker)
+        if mode == "turtle":
+            return await turtle_cmd(interaction, ticker)
+        return await analyze_cmd(interaction, ticker)
+
+    commands = [
+        app_commands.Command(name="analyze", description="显示股票分析快照", callback=analyze_cmd),
+        app_commands.Command(name="wave", description="显示艾略特标签与确认拐点图", callback=wave_cmd),
+        app_commands.Command(name="turtle", description="显示海龟 S1/S2 状态与图", callback=turtle_cmd),
+        app_commands.Command(name="flow", description="查看主力资金快照和情绪", callback=flow_cmd),
+        app_commands.Command(name="quote", description="查看最近仓库日线收盘（非实时报价）", callback=quote_cmd),
+        app_commands.Command(name="market", description="查看 SPY 和大盘日线分析", callback=market_cmd),
+        app_commands.Command(name="status", description="查看 feed、时延和断线状态", callback=status_cmd),
+        app_commands.Command(name="ask", description="本地中文规则路由查询，不调用 AI", callback=ask_cmd),
+    ]
+    for command in commands:
+        tree.add_command(command)
+
+    delivery_lock = asyncio.Lock()
+
+    async def deliver_pending():
+        async with delivery_lock:
+            for key, channel_key, alert, _attempts in alert_engine.pending_deliveries():
+                try:
+                    channel = client.get_channel(int(channel_key))
+                    if channel is None:
+                        channel = await client.fetch_channel(int(channel_key))
+                    await channel.send(render_alert(alert))
+                except (discord.DiscordException, OSError, ValueError) as exc:
+                    alert_engine.acknowledge_delivery(key, channel_key, type(exc).__name__)
+                else:
+                    alert_engine.acknowledge_delivery(key, channel_key)
+
+    async def delivery_worker():
+        while not client.is_closed():
+            await deliver_pending()
+            await asyncio.sleep(10)
+
+    def on_ready_start():
+        loop_ref["loop"] = asyncio.get_running_loop()
+        if not worker.is_alive():
+            worker.start()
+
+    @client.event
+    async def on_ready():
+        on_ready_start()
+        if not getattr(client, "_delivery_worker_started", False):
+            client._delivery_worker_started = True
+            asyncio.create_task(delivery_worker())
+
+    def route_event(event: dict):
+        alerts = alert_engine.on_event(event)
+        if alerts:
+            loop = loop_ref.get("loop")
+            if loop and not loop.is_closed():
+                loop.call_soon_threadsafe(lambda: asyncio.create_task(deliver_pending()))
+
+    alert_engine.service = service
+    # Route through a small proxy so flow ticks and bars share the same feed envelope.
+    stream.on_event = route_event
+    try:
+        client.run(token, log_handler=None)
+    finally:
+        stream.stop()
+        if worker.is_alive():
+            worker.join(timeout=5)
+
