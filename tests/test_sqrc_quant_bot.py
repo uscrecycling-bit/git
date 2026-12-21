@@ -44,7 +44,7 @@ def test_flow_accumulator_labels_auction_and_off_exchange_separately():
     assert closing["active_tick_estimate"] == before
     dark = flow.add({"p": 10.3, "s": 100, "t": "2026-12-18T21:00:01.000Z", "c": [], "x": "D"})
     assert dark["off_exchange_turnover"] == pytest.approx(1030)
-    assert dark["status"] == "provisional_intraday"
+    assert dark["status"] == "provisional_tick_rule_estimate"
 
 
 def test_flow_accumulator_uses_new_york_trading_date():
@@ -168,7 +168,9 @@ def test_websocket_old_event_never_counts_as_realtime():
     assert client.snapshot()["realtime_claim_allowed"] is False
 
 
-def test_websocket_reconnect_gap_is_detected_and_blocks_directional_events():
+def test_websocket_reconnect_gap_is_detected_and_blocks_directional_events(monkeypatch):
+    monkeypatch.setenv("APCA_API_KEY_ID", "test-key")
+    monkeypatch.setenv("APCA_API_SECRET_KEY", "test-secret")
     events = []
     client = AlpacaWebSocket(["MU"], events.append, feed="sip")
     class FakeSocket:
@@ -195,7 +197,9 @@ def test_websocket_reconnect_gap_is_detected_and_blocks_directional_events():
     assert events[-1]["_gap_clear"] is False
 
 
-def test_websocket_reconnect_uses_bounded_mock_minute_backfill():
+def test_websocket_reconnect_uses_bounded_mock_minute_backfill(monkeypatch):
+    monkeypatch.setenv("APCA_API_KEY_ID", "test-key")
+    monkeypatch.setenv("APCA_API_SECRET_KEY", "test-secret")
     events, calls = [], []
     def recover(ticker, start, end, feed):
         calls.append((ticker, feed, end - start))
