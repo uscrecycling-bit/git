@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from scripts.sqrc_discord_supervisor import REQUIRED, _clean_environment, _read_env_file
+from scripts.sqrc_discord_supervisor import OPTIONAL, REQUIRED, _clean_environment, _read_env_file, configure_logger
 
 
 def _write_config(path: Path, *, mode: int = 0o600) -> Path:
@@ -92,3 +92,53 @@ def test_macos_launch_agent_is_valid_plist():
     assert config["KeepAlive"] is True
     assert config["RunAtLoad"] is True
     assert "--env-file" in config["ProgramArguments"]
+
+
+
+def test_optional_chat_and_report_settings_are_explicit_and_validated(tmp_path):
+    path = _write_config(tmp_path / "discord.env")
+    with path.open("a", encoding="utf-8") as stream:
+        stream.write("SQRC_DISCORD_MESSAGE_CONTENT_ENABLED=true\\n")
+        stream.write("SQRC_DISCORD_REPORT_CHANNEL_ID=444\\n")
+    values = _read_env_file(path)
+    assert set(values).issuperset(REQUIRED)
+    assert set(values).intersection(OPTIONAL) == set(OPTIONAL)
+    assert values["SQRC_DISCORD_MESSAGE_CONTENT_ENABLED"] == "true"
+
+
+def test_windows_installer_secures_directory_and_empty_file_before_secret_write():
+    root = Path(__file__).resolve().parents[1]
+    source = (root / "deploy/windows/install-sqrc-discord-task.ps1").read_text(encoding="utf-8")
+    assert source.index("Set-SqrcRestrictedAcl $Directory $true") < source.index("Read-Host \"Discord bot token")
+    assert source.index("Set-SqrcRestrictedAcl $EnvFile $false") < source.index("[IO.File]::WriteAllLines($EnvFile")
+    assert "Refusing to overwrite an existing credential file" in source
+    assert "ReparsePoint" in source
+
+
+def test_service_runner_uses_rotating_logger_instead_of_shell_append():
+    root = Path(__file__).resolve().parents[1]
+    runner = (root / "deploy/windows/run-sqrc-discord-task.ps1").read_text(encoding="utf-8")
+    assert "--log-file $LogFile" in runner
+    assert "*>>" not in runner
+
+
+def test_logger_rotates_while_writing(tmp_path):
+    path = tmp_path / "runtime" / "supervisor.log"
+    logger = configure_logger(path, max_bytes=180, backup_count=2)
+    for index in range(20):
+        logger.info("line=%s payload=%s", index, "x" * 60)
+    for handler in list(logger.handlers):
+        handler.flush()
+        handler.close()
+        logger.removeHandler(handler)
+    files = [item for item in path.parent.iterdir() if item.name.startswith("supervisor.log")]
+    assert len(files) <= 3
+    assert sum(item.stat().st_size for item in files) <= 3 * 180 + 256
+
+
+def test_docs_define_single_gateway_owner_and_optional_chat_archive_flags():
+    root = Path(__file__).resolve().parents[1]
+    docs = (root / "docs/sqrc-ai-quant-bot-v1.md").read_text(encoding="utf-8")
+    assert "仅允许一个进程使用同一 Discord token" in docs
+    assert "SQRC_DISCORD_MESSAGE_CONTENT_ENABLED=true" in docs
+    assert "SQRC_DISCORD_REPORT_CHANNEL_ID" in docs
