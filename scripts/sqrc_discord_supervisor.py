@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import argparse
 import json
+import logging
+from logging.handlers import RotatingFileHandler
 import os
 from pathlib import Path
 import signal
@@ -14,6 +16,40 @@ from datetime import datetime, timezone
 
 ROOT = Path(__file__).resolve().parents[1]
 REQUIRED = ("SQRC_DISCORD_BOT_TOKEN", "SQRC_DISCORD_USER_IDS", "SQRC_DISCORD_CHANNEL_IDS")
+
+
+def configure_logger(log_file: Path | None = None, *, max_bytes: int = 5 * 1024 * 1024,
+                    backup_count: int = 2) -> logging.Logger:
+    """Stream service output and rotate an optional persistent log while running."""
+    logger = logging.getLogger("sqrc_discord_supervisor")
+    logger.setLevel(logging.INFO)
+    logger.propagate = False
+    for handler in list(logger.handlers):
+        logger.removeHandler(handler)
+        handler.close()
+    formatter = logging.Formatter("%(asctime)s %(message)s")
+    console = logging.StreamHandler(sys.stdout)
+    console.setFormatter(formatter)
+    logger.addHandler(console)
+    if log_file is not None:
+        log_file = Path(log_file)
+        log_file.parent.mkdir(parents=True, exist_ok=True)
+        disk = RotatingFileHandler(log_file, maxBytes=max_bytes, backupCount=backup_count,
+                                   encoding="utf-8", delay=False)
+        disk.setFormatter(formatter)
+        logger.addHandler(disk)
+    return logger
+
+
+def _relay_child_output(stream, logger: logging.Logger) -> None:
+    """Drain child output continuously and route it through the bounded logger."""
+    if stream is None:
+        return
+    try:
+        for line in iter(stream.readline, ""):
+            logger.info("sqrc_discord_child %s", line.rstrip())
+    finally:
+        stream.close()
 
 
 def _utc_now() -> str:
@@ -109,6 +145,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--root", type=Path, default=ROOT)
     parser.add_argument("--env-file", type=Path, help="strict local KEY=value file; never printed")
     parser.add_argument("--restart-delay", type=int, default=10)
+    parser.add_argument("--log-file", type=Path, help="optional rotating service log")
     args = parser.parse_args(argv)
     root = args.root.resolve()
     runtime = root / ".sqrc_bot_runtime"
@@ -137,18 +174,23 @@ def main(argv: list[str] | None = None) -> int:
     if hasattr(signal, "SIGTERM"):
         signal.signal(signal.SIGTERM, request_stop)
 
+    logger = configure_logger(args.log_file)
     attempts = 0
     bot_script = root / "scripts" / "sqrc_quant_bot.py"
     child_env = _clean_environment(gateway_path, source_env)
-    print("sqrc_service_started=true mode=query_only", flush=True)
+    logger.info("sqrc_service_started=true mode=query_only")
     try:
         while not stopping.is_set():
             started = time.monotonic()
             child = subprocess.Popen(
                 [sys.executable, str(bot_script), "discord", "--root", str(root)],
-                cwd=root, env=child_env,
+                cwd=root, env=child_env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                text=True, encoding="utf-8", errors="replace", bufsize=1,
             )
-            print(f"sqrc_service_child_started=true restart_count={attempts}", flush=True)
+            relay = threading.Thread(target=_relay_child_output, args=(child.stdout, logger),
+                                     name="sqrc-discord-log", daemon=True)
+            relay.start()
+            logger.info("sqrc_service_child_started=true restart_count=%s", attempts)
             while child.poll() is None and not stopping.wait(10):
                 _write_json(supervisor_path, {"state": "running", "updated_at": _utc_now(),
                                               "restart_count": attempts, "child_pid": child.pid,
@@ -162,6 +204,7 @@ def main(argv: list[str] | None = None) -> int:
                     child.wait()
                 break
             code = child.wait()
+            relay.join(timeout=10)
             if stopping.is_set():
                 break
             attempts += 1
@@ -169,14 +212,18 @@ def main(argv: list[str] | None = None) -> int:
             _write_json(supervisor_path, {"state": "restarting", "updated_at": _utc_now(),
                                           "restart_count": attempts, "last_exit_code": code,
                                           "restart_in_seconds": delay, "mode": "query_only"})
-            print(f"sqrc_service_child_exited exit_code={code} restart_in_seconds={delay}", flush=True)
+            logger.info("sqrc_service_child_exited exit_code=%s restart_in_seconds=%s", code, delay)
             if time.monotonic() - started > 900:
                 attempts = 0
             stopping.wait(delay)
     finally:
         _write_json(supervisor_path, {"state": "stopped", "updated_at": _utc_now(),
                                       "restart_count": attempts, "mode": "query_only"})
-        print("sqrc_service_stopped=true", flush=True)
+        logger.info("sqrc_service_stopped=true")
+        for handler in list(logger.handlers):
+            handler.flush()
+            handler.close()
+            logger.removeHandler(handler)
     return 0
 
 
