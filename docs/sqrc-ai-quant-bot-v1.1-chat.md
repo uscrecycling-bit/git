@@ -21,3 +21,8 @@ Run the existing read-only service using python scripts/sqrc_quant_bot.py discor
 
 Responses use committed SQRC daily snapshots and identify their date/source. They do not claim live prices. The bot does not infer institutional identity or live large-order direction when the needed verified feed is unavailable. The detailed report does not invent options/fundamental/macro coverage, probabilities, win rates, or positions. All outputs remain observation-only with formal model weight zero.
 
+## 私人分析报告归档（单独显式启用）
+- 默认关闭。只有设定 `SQRC_DISCORD_REPORT_CHANNEL_ID` 后才尝试归档；目标必须是本次请求所在服务器的私有文字频道，@everyone 和普通角色均不可见，只允许白名单用户及机器人账号的直接成员覆盖查看；不接受任何角色级可见权限。机器人需要查看历史、发送消息、嵌入和附件权限。
+- `/report`、默认深度分析的 `/analyze` 及自然语言“分析特斯拉/给我详细报告”在数据为可用且当次三张图均成功生成后，发送一份含结论卡、完整 Markdown 和图表的普通持久消息。用户原始问题、Discord ID、凭据、持仓不会写入报告；用户回复本身仍是 DM/ephemeral。
+- `.sqrc_bot_runtime/report-archive.sqlite3` 只保存 report_id、ticker、行情日期、状态和时间。report_id 基于报告内容/版本生成；送出前扫描历史消息恢复“Discord 已收到但本地确认前崩溃”的情况，已送出的相同版本不重复发送。失败保留待重试。
+- 频道未配置或权限不满足时，不向任意频道降级发送；本次临时私密回复仍可见，并明确提示未归档。真实 Discord 频道权限和手机重开后的持久可见性仍需用户授权环境联测。
