@@ -107,69 +107,54 @@ class DataTools:
                 "detail": reason, "license_flags": ["default_denied"], "data": None}
 
 def make_handler(tools: DataTools, access: AccessControl):
-    sessions = {}
-    lock = threading.Lock()
+    """Stateless MCP Streamable HTTP transport (current protocol 2026-07-28)."""
+    version="2026-07-28"
     class Handler(BaseHTTPRequestHandler):
-        server_version = "SQRCDataMCP/1"
-        def log_message(self, fmt, *args): return
-        def auth(self):
-            value=self.headers.get("Authorization","")
-            return access.authorize(value[7:]) if value.startswith("Bearer ") else None
-        def send(self,status,payload,ctype="application/json",sid=None):
+        server_version="SQRCDataMCP/1"
+        def log_message(self,fmt,*args): return
+        def send(self,status,payload):
             raw=json.dumps(payload,ensure_ascii=False,allow_nan=False).encode()
-            self.send_response(status); self.send_header("Content-Type",ctype)
-            self.send_header("Content-Length",str(len(raw)))
-            if sid: self.send_header("MCP-Session-Id",sid)
-            self.end_headers(); self.wfile.write(raw)
-        def do_GET(self):
-            agent=self.auth(); sid=self.headers.get("MCP-Session-Id","")
-            with lock: valid=sessions.get(sid)==agent
-            if not agent or not valid: return self.send(401,{"error":"unauthorized_or_invalid_session"})
-            if "text/event-stream" not in self.headers.get("Accept",""): return self.send(406,{"error":"accept_must_include_text_event_stream"})
-            raw=b'event: message\\ndata: {"jsonrpc":"2.0","method":"notifications/ready"}\\n\\n'
-            self.send_response(200); self.send_header("Content-Type","text/event-stream"); self.send_header("Cache-Control","no-cache")
+            self.send_response(status); self.send_header("Content-Type","application/json")
             self.send_header("Content-Length",str(len(raw))); self.end_headers(); self.wfile.write(raw)
-        def do_DELETE(self):
-            agent=self.auth(); sid=self.headers.get("MCP-Session-Id","")
-            with lock:
-                if not agent or sessions.get(sid)!=agent: return self.send(401,{"error":"unauthorized_or_invalid_session"})
-                sessions.pop(sid,None)
-            self.send(200,{})
         def do_POST(self):
             if self.path!="/mcp": return self.send(404,{"error":"not_found"})
-            agent=self.auth()
-            if not agent: return self.send(401,{"error":"unauthorized_or_rate_limited"})
-            sid=self.headers.get("MCP-Session-Id","")
+            auth=self.headers.get("Authorization","")
+            if not auth.startswith("Bearer ") or not access.authorize(auth[7:]):
+                return self.send(401,{"error":"unauthorized_or_rate_limited"})
             try:
                 size=int(self.headers.get("Content-Length","0"))
                 if not 0<size<=65536: raise ValueError("request_size_invalid")
                 req=json.loads(self.rfile.read(size))
                 if not isinstance(req,dict) or req.get("jsonrpc")!="2.0": raise ValueError("jsonrpc_invalid")
-                method,params=req.get("method"),req.get("params") or {}
-                if method=="initialize":
-                    sid=secrets.token_urlsafe(24)
-                    with lock: sessions[sid]=agent
-                    result={"protocolVersion":"2025-03-26","capabilities":{"tools":{}},"serverInfo":{"name":"sqrc-data-readonly","version":"1"}}
-                else:
-                    with lock: valid=sessions.get(sid)==agent
-                    if not valid: return self.send(400,{"error":"session_required"})
-                    if method=="notifications/initialized": return self.send(202,{},sid=sid)
-                    if method=="tools/list":
-                        result={"tools":[{"name":n,"description":"Read-only SQRC data; missing inputs explicit.",
-                          "inputSchema":{"type":"object","properties":{k:{"type":v} for k,v in spec.items()},
-                          "required":["ticker"],"additionalProperties":False}} for n,spec in TOOLS.items()]}
-                    elif method=="tools/call":
-                        name=params.get("name"); args=params.get("arguments") or {}
-                        if name=="ohlcv" and "limit" not in args: args["limit"]=20
-                        data=tools.call(name,args)
-                        result={"content":[{"type":"text","text":json.dumps(data,ensure_ascii=False,allow_nan=False)}],"structuredContent":data,"isError":False}
-                    else: raise ValueError("method_not_supported")
-                payload={"jsonrpc":"2.0","id":req.get("id"),"result":result}
-                if "text/event-stream" in self.headers.get("Accept",""):
-                    raw=("event: message\\ndata: "+json.dumps(payload,ensure_ascii=False)+"\\n\\n").encode()
-                    self.send_response(200); self.send_header("Content-Type","text/event-stream"); self.send_header("MCP-Session-Id",sid)
-                    self.send_header("Content-Length",str(len(raw))); self.end_headers(); self.wfile.write(raw); return
-                self.send(200,payload,sid=sid)
+                method=req.get("method"); meta=(req.get("params") or {}).get("_meta",{})
+                body_version=meta.get("io.modelcontextprotocol/protocolVersion")
+                header_version=self.headers.get("MCP-Protocol-Version")
+                if body_version!=version or header_version!=body_version:
+                    return self.send(400,{"jsonrpc":"2.0","id":req.get("id"),"error":{"code":-32002,"message":"UnsupportedProtocolVersionError","data":{"supported":["2026-07-28"]}}})
+                if self.headers.get("Mcp-Method")!=method:
+                    raise ValueError("method_header_body_mismatch")
+                name=(req.get("params") or {}).get("name")
+                if method=="tools/call" and self.headers.get("Mcp-Name")!=name:
+                    raise ValueError("name_header_body_mismatch")
+                if method=="server/discover":
+                    result={"protocolVersions":[version],"capabilities":{"tools":{}},
+                            "serverInfo":{"name":"sqrc-data-readonly","version":"1"}}
+                elif method=="tools/list":
+                    result={"tools":[{"name":n,"description":"Read-only SQRC data; missing/unlicensed inputs are explicit.",
+                      "inputSchema":{"type":"object","properties":{k:{"type":v} for k,v in spec.items()},
+                      "required":["ticker"],"additionalProperties":False}} for n,spec in TOOLS.items()]}
+                elif method=="tools/call":
+                    args=(req.get("params") or {}).get("arguments") or {}
+                    if name=="ohlcv" and "limit" not in args: args["limit"]=20
+                    data=tools.call(name,args)
+                    result={"content":[{"type":"text","text":json.dumps(data,ensure_ascii=False,allow_nan=False)}],
+                            "structuredContent":data,"isError":False}
+                else: raise ValueError("method_not_supported")
+                self.send(200,{"jsonrpc":"2.0","id":req.get("id"),"result":result})
             except (ValueError,TypeError,json.JSONDecodeError) as exc:
                 self.send(400,{"jsonrpc":"2.0","id":None,"error":{"code":-32602,"message":str(exc)}})
+        def do_GET(self):
+            self.send(405,{"error":"stateless_server_no_get_stream"})
+        def do_DELETE(self):
+            self.send(405,{"error":"stateless_server_no_session"})
     return Handler
