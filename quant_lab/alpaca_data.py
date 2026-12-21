@@ -142,18 +142,46 @@ def hourly(symbol: str, days: int = 60) -> pd.DataFrame:
     return pd.concat(parts) if parts else pd.DataFrame()
 
 
-def trades(symbol: str, start, end=None, session=None) -> pd.DataFrame:
-    """逐笔成交：time, price, size, exchange, conditions。"""
-    params = {"start": _iso(start), "end": _iso(end or _default_end()), "limit": 10000, "feed": "sip"}
+def trades(symbol: str, start, end=None, session=None, feed: str = "sip") -> pd.DataFrame:
+    """逐笔成交：time, price, size, exchange, conditions, trade_id。feed 只允许 sip 或 iex。"""
+    params = {"start": _iso(start), "end": _iso(end or _default_end()), "limit": 10000, "feed": _feed(feed)}
     rows = []
     for page in _paged(f"{BASE}/{symbol}/trades", params, "trades", session):
         rows.extend(page)
     if not rows:
-        return pd.DataFrame(columns=["price", "size", "exchange", "conditions"])
-    d = pd.DataFrame(rows).rename(columns={"p": "price", "s": "size", "x": "exchange", "c": "conditions"})
+        return pd.DataFrame(columns=["price", "size", "exchange", "conditions", "trade_id"])
+    d = pd.DataFrame(rows).rename(columns={"p": "price", "s": "size", "x": "exchange", "c": "conditions", "i": "trade_id"})
     d.index = pd.to_datetime(d.pop("t"), utc=True).dt.tz_convert(NY)
     d["conditions"] = d.get("conditions", pd.Series([[]] * len(d), index=d.index)).apply(lambda c: c or [])
-    return d[["price", "size", "exchange", "conditions"]]
+    if "trade_id" not in d.columns:
+        d["trade_id"] = pd.NA
+    return d[["price", "size", "exchange", "conditions", "trade_id"]]
+
+
+def quotes(symbol: str, start, end=None, session=None, feed: str = "sip") -> pd.DataFrame:
+    """逐笔报价：bid/ask 及数量。只取调用方给出的时间窗，不做日线或快照替代。"""
+    params = {"start": _iso(start), "end": _iso(end or _default_end()), "limit": 10000, "feed": _feed(feed)}
+    rows = []
+    for page in _paged(f"{BASE}/{symbol}/quotes", params, "quotes", session):
+        rows.extend(page)
+    cols = ["bid", "bid_size", "ask", "ask_size", "bid_exchange", "ask_exchange", "conditions"]
+    if not rows:
+        return pd.DataFrame(columns=cols)
+    d = pd.DataFrame(rows).rename(columns={"bp": "bid", "bs": "bid_size", "ap": "ask", "as": "ask_size",
+                                           "bx": "bid_exchange", "ax": "ask_exchange", "c": "conditions"})
+    d.index = pd.to_datetime(d.pop("t"), utc=True).dt.tz_convert(NY)
+    for col in cols:
+        if col not in d.columns:
+            d[col] = pd.NA
+    d["conditions"] = d["conditions"].apply(lambda c: c or [] if isinstance(c, list) or c is None or (isinstance(c, float) and pd.isna(c)) else c)
+    return d[cols]
+
+
+def _feed(feed: str) -> str:
+    feed = (feed or "sip").lower()
+    if feed not in {"sip", "iex"}:
+        raise ValueError("feed 只能是 sip 或 iex")
+    return feed
 
 
 def classify(tr: pd.DataFrame, *, bounds=None) -> pd.DataFrame:

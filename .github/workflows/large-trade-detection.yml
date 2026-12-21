@@ -1,0 +1,22 @@
+# 只跑大单检测的合成样本和适配器测试。不读取 Secrets，不连行情，不发 Discord。
+name: large-trade-detection
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install pandas numpy pytest requests
+      - run: python -m pytest -q tests/test_large_trade.py tests/test_large_trade_replay.py tests/test_large_trade_alpaca.py tests/test_alpaca_data.py
+      - run: python scripts/large_trade_replay.py >/tmp/large-trade-replay.json
