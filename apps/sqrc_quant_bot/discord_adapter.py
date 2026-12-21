@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 import re
 import tempfile
@@ -51,7 +52,8 @@ def _allowed(interaction, users: set[int], channels: set[int]) -> bool:
     return bool(user_ok if user_ok is not None else channel_ok)
 
 
-def run_discord_bot(root: Path | None = None) -> None:
+def run_discord_bot(root: Path | None = None, *, live_alerts: bool = False,
+                    duration_minutes: int = 0) -> None:
     """Run private read-only commands; no LLM or broker-order client is loaded."""
     import discord
     from discord import app_commands
@@ -63,13 +65,19 @@ def run_discord_bot(root: Path | None = None) -> None:
         raise RuntimeError("缺少 SQRC_DISCORD_BOT_TOKEN；请在 Secret 环境变量设置。")
     if not users and not channels:
         raise RuntimeError("请配置用户或频道白名单。")
+    query_only = not live_alerts
+    if query_only and (not users or not channels):
+        raise RuntimeError("只读联机测试要求同时配置 SQRC_DISCORD_USER_IDS 与 SQRC_DISCORD_CHANNEL_IDS。")
     reader = RepositoryReader(root)
     service = AnalysisService(reader)
     watch = sorted(set(reader.watchlist()) | {"MU", "SPCX", "TSLA", "VST"})
     feed = os.getenv("SQRC_ALPACA_FEED", "sip").strip().lower()
-    alert_engine = AlertEngine(service, root, watch, feed=feed, channels=sorted(channels))
+    runtime = tempfile.TemporaryDirectory(prefix="sqrc-query-only-") if query_only else None
+    runtime_root = Path(runtime.name) if runtime else root
+    alert_engine = AlertEngine(service, runtime_root, watch, feed=feed,
+                               channels=[] if query_only else sorted(channels))
     gap_recovery = None
-    if os.getenv("SQRC_ALPACA_GAP_BACKFILL", "").strip() == "1":
+    if live_alerts and os.getenv("SQRC_ALPACA_GAP_BACKFILL", "").strip() == "1":
         from .gap_backfill import fetch_minute_bars
         gap_recovery = fetch_minute_bars
     stream = AlpacaWebSocket(watch, alert_engine.on_event, feed=feed, gap_recovery=gap_recovery)
@@ -81,7 +89,7 @@ def run_discord_bot(root: Path | None = None) -> None:
 
     class SQRCClient(discord.Client):
         async def setup_hook(self):
-            await tree.sync()
+            print("sqrc_discord_login=authenticated mode=" + ("query_only" if query_only else "live_alerts"), flush=True)
 
     client = SQRCClient(intents=intents)
     tree = app_commands.CommandTree(client)
@@ -91,7 +99,25 @@ def run_discord_bot(root: Path | None = None) -> None:
             await interaction.response.send_message("此命令未获授权。", ephemeral=True)
 
     async def require_access(interaction) -> bool:
-        if _allowed(interaction, users, channels):
+        allowed = _allowed(interaction, users, channels)
+        command_name = str((interaction.data or {}).get("name", "unknown"))
+        audit = {"event": "command_access", "command": command_name,
+                 "allowed": allowed}
+        if command_name in {"analyze", "wave"}:
+            options = (interaction.data or {}).get("options", [])
+            ticker_value = next((item.get("value") for item in options
+                                 if isinstance(item, dict) and item.get("name") == "ticker"), None)
+            if ticker_value:
+                try:
+                    audit["ticker"] = normalize_symbol(ticker_value)
+                except ValueError:
+                    audit["ticker"] = "invalid"
+        print("sqrc_discord_audit=" + json.dumps(audit, ensure_ascii=False), flush=True)
+        audit_path = os.getenv("SQRC_BOT_AUDIT_FILE", "").strip()
+        if audit_path:
+            with open(audit_path, "a", encoding="utf-8") as audit_file:
+                audit_file.write(json.dumps(audit, ensure_ascii=False) + "\n")
+        if allowed:
             return True
         await reject(interaction)
         return False
@@ -198,6 +224,7 @@ def run_discord_bot(root: Path | None = None) -> None:
             f"gap={state['gap_status']} · 事件时间={state['last_event_at'] or '暂无'} · 接收时间={state['last_received_at'] or '暂无'}\n"
             f"队列={state['event_queue_depth']} · 丢弃={state['events_dropped']} · 最大处理延迟={state['max_processing_lag_seconds']:.2f}s\n"
             f"Discord告警待投递={delivery['pending']} · 失败={delivery['failed']}\n"
+            f"运行模式={'只读查询（未启动行情流/告警）' if query_only else '实时观察'}；"
             f"自选标的：{', '.join(watch[:40])}；没有可验证事件时不发方向预警。", ephemeral=True)
 
     async def ask_cmd(interaction: discord.Interaction, question: str):
@@ -262,15 +289,41 @@ def run_discord_bot(root: Path | None = None) -> None:
 
     def on_ready_start():
         loop_ref["loop"] = asyncio.get_running_loop()
-        if not worker.is_alive():
+        if live_alerts and not worker.is_alive():
             worker.start()
 
     @client.event
     async def on_ready():
         on_ready_start()
-        if not getattr(client, "_delivery_worker_started", False):
+        if query_only and not getattr(client, "_query_commands_synced", False):
+            try:
+                guild_ids = set()
+                accessible_channels = 0
+                for channel_id in sorted(channels):
+                    channel = await client.fetch_channel(channel_id)
+                    guild = getattr(channel, "guild", None)
+                    if guild is not None:
+                        guild_ids.add(guild.id)
+                        accessible_channels += 1
+                if not guild_ids or accessible_channels != len(channels):
+                    raise RuntimeError("机器人未能读取全部白名单频道。")
+                for guild_id in sorted(guild_ids):
+                    guild = discord.Object(id=guild_id)
+                    tree.copy_global_to(guild=guild)
+                    synced = await tree.sync(guild=guild)
+                    print(f"sqrc_discord_commands_registered guild_commands={len(synced)}", flush=True)
+                client._query_commands_synced = True
+                print(f"sqrc_discord_ready=true mode=query_only guilds={len(guild_ids)} channels_verified={accessible_channels}", flush=True)
+            except Exception as exc:
+                print(f"sqrc_discord_ready=false mode=query_only error={type(exc).__name__}", flush=True)
+                await client.close()
+                return
+        if live_alerts and not getattr(client, "_delivery_worker_started", False):
             client._delivery_worker_started = True
             asyncio.create_task(delivery_worker())
+        if duration_minutes > 0 and not getattr(client, "_shutdown_scheduled", False):
+            client._shutdown_scheduled = True
+            asyncio.get_running_loop().call_later(duration_minutes * 60, lambda: asyncio.create_task(client.close()))
 
     def route_event(event: dict):
         alerts = alert_engine.on_event(event)
@@ -285,7 +338,10 @@ def run_discord_bot(root: Path | None = None) -> None:
     try:
         client.run(token, log_handler=None)
     finally:
-        stream.stop()
+        if live_alerts:
+            stream.stop()
         if worker.is_alive():
             worker.join(timeout=5)
+        if runtime:
+            runtime.cleanup()
 
