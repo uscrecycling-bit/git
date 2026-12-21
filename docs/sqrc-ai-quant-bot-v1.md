@@ -27,7 +27,7 @@ Dashboard and chart files are written to ignored `.sqrc_bot_runtime/`. The repla
 
 ## Optional Discord gateway
 
-Set `SQRC_DISCORD_BOT_TOKEN`, `SQRC_DISCORD_USER_IDS`, and `SQRC_DISCORD_CHANNEL_IDS` in the host's protected environment. Both the user and channel allowlists are required. The bot checks that it can read each allowlisted channel before registering guild commands. Then run:
+Set `SQRC_DISCORD_BOT_TOKEN`, `SQRC_DISCORD_USER_IDS`, and `SQRC_DISCORD_CHANNEL_IDS` in the host's protected environment. Both the user and channel allowlists are required. On a denied slash command, the bot privately reports whether the user or channel ID matched when exactly one side matched; if neither matched, it returns a generic denial. It never echoes IDs or weakens authorization. The bot checks that it can read each allowlisted channel before registering guild commands. Then run:
 
 ```powershell
 python scripts/sqrc_quant_bot.py discord

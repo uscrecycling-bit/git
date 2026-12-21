@@ -13,7 +13,9 @@ import pytest
 from apps.sqrc_quant_bot.alerts import AlertEngine
 from apps.sqrc_quant_bot.analysis import indicators
 from apps.sqrc_quant_bot.data import RepositoryReader, _quality_status, expected_last_session, normalize_symbol
-from apps.sqrc_quant_bot.discord_adapter import _allowed, _write_gateway_health, parse_chinese_query
+from apps.sqrc_quant_bot.discord_adapter import (
+    _allowed, _write_gateway_health, authorization_failure_message, parse_chinese_query,
+)
 from apps.sqrc_quant_bot.stream import FEEDS, AlpacaWebSocket, FlowAccumulator, probe_feed
 
 
@@ -250,6 +252,23 @@ def test_allowlist_requires_both_when_both_configured():
     assert _allowed(Interaction(1, 2), {1}, {2}) is True
     assert _allowed(Interaction(1, 3), {1}, {2}) is False
     assert _allowed(Interaction(4, 2), {1}, {2}) is False
+
+
+def test_authorization_diagnostic_names_the_failed_allowlist_without_echoing_ids():
+    class User:
+        def __init__(self, user_id):
+            self.id = user_id
+    class Interaction:
+        def __init__(self, user_id, channel_id):
+            self.user, self.channel_id = User(user_id), channel_id
+    msg = authorization_failure_message(Interaction(123, 999), {123}, {456})
+    assert "用户 ID 匹配" in msg and "频道 ID 不匹配" in msg
+    assert "123" not in msg and "456" not in msg and "999" not in msg
+    msg = authorization_failure_message(Interaction(999, 456), {123}, {456})
+    assert "频道 ID 匹配" in msg and "用户 ID 不匹配" in msg
+    assert "123" not in msg and "456" not in msg and "999" not in msg
+    msg = authorization_failure_message(Interaction(999, 999), {123}, {456})
+    assert msg == "未授权：当前账号与频道均未通过白名单验证。"
 
 
 def test_websocket_auth_subscription_delay_and_disconnect(monkeypatch):

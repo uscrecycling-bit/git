@@ -65,6 +65,17 @@ def _allowed(interaction, users: set[int], channels: set[int]) -> bool:
     return bool(user_ok if user_ok is not None else channel_ok)
 
 
+def authorization_failure_message(interaction, users: set[int], channels: set[int]) -> str:
+    """Give a private, non-enumerating reason without echoing IDs or names."""
+    user_matches = interaction.user.id in users
+    channel_matches = interaction.channel_id in channels
+    if user_matches and not channel_matches:
+        return "未授权：用户 ID 匹配，频道 ID 不匹配。请在授权频道使用。"
+    if channel_matches and not user_matches:
+        return "未授权：频道 ID 匹配，用户 ID 不匹配。请使用获授权的账号。"
+    return "未授权：当前账号与频道均未通过白名单验证。"
+
+
 def run_discord_bot(root: Path | None = None, *, live_alerts: bool = False,
                     duration_minutes: int = 0) -> None:
     """Run private read-only commands; no LLM or broker-order client is loaded."""
@@ -150,16 +161,16 @@ def run_discord_bot(root: Path | None = None, *, live_alerts: bool = False,
             with open(audit_path, "a", encoding="utf-8") as audit_file:
                 audit_file.write(json.dumps(audit, ensure_ascii=False) + "\n")
 
-    async def reject(interaction):
+    async def reject(interaction, message: str):
         if not interaction.response.is_done():
-            await interaction.response.send_message("此命令未获授权。", ephemeral=True)
+            await interaction.response.send_message(message, ephemeral=True)
 
     async def require_access(interaction) -> bool:
         allowed = _allowed(interaction, users, channels)
         audit_interaction(interaction, allowed, "authorized" if allowed else "denied")
         if allowed:
             return True
-        await reject(interaction)
+        await reject(interaction, authorization_failure_message(interaction, users, channels))
         return False
 
     async def analyze_response(interaction, ticker: str, chart_kind: str | None = None):
