@@ -43,13 +43,13 @@ The Discord library reconnects the Gateway after transient network loss. `script
 python scripts/sqrc_discord_supervisor.py status --root .
 ```
 
-On the current Windows workstation, the short path is to provision the three Discord values outside the repository in the Windows account's protected environment, then run:
+On the current Windows workstation, the short path is to provision the three Discord values outside the repository through the account's approved local credential/environment mechanism, then run:
 
 ```powershell
 python scripts/sqrc_discord_supervisor.py run --root .
 ```
 
-The process restarts after a crash while that supervisor stays running. Press `Ctrl+C` to stop it. The computer must stay powered, awake, and connected. To start it at boot or keep it running after logout, create a Windows Task Scheduler task under an authorized service account and set that account's protected environment; set the task to restart on failure. The repository does not install a background task or copy GitHub Secrets to Windows. For Linux, use a systemd service with `Restart=always` and a mode-600, host-local environment file outside the repository. For macOS, launch the same supervisor from a user LaunchAgent configured with the user's secure environment. No hosted runtime or paid subscription is included.
+The process restarts after a crash while that supervisor stays running. Press `Ctrl+C` to stop it. The computer must stay powered, awake, and connected. To start it at boot or keep it running after logout, create a Windows Task Scheduler task under an authorized service account and provision credentials using that account's approved local mechanism; set the task to restart on failure. The repository does not install a background task or copy GitHub Secrets to Windows. For Linux, use a systemd service with `Restart=always` and a mode-600, host-local environment file outside the repository. For macOS, launch the same supervisor from a user LaunchAgent configured with the user's secure environment. No hosted runtime or paid subscription is included.
 
 Slash commands are `/analyze`, `/wave`, `/turtle`, `/flow`, `/quote`, `/market`, `/status`, and `/ask`. `/flow` shows the daily fund snapshot, provisional in-memory intraday estimate and fear/greed value with timestamps. `/quote` is explicitly the latest repository close, not a real-time quote. If both user and channel allowlists are configured, both must match. Chinese `/ask` is a fixed local router with only per-user last-symbol context; it is not a conversational AI and makes no external model calls. Alerts use a persistent per-channel outbox: a channel is marked delivered only after Discord's send succeeds, missing cached channels use `fetch_channel`, and failures retry up to five times before remaining visible as failed. Delivery is at-least-once across a crash between Discord acceptance and local acknowledgement. Alerts are suppressed when data is stale, delayed, outside the regular session or has an unresolved reconnect gap. The bot process must stay running for streaming/Discord operation; this PR does not deploy or claim a running service.
 

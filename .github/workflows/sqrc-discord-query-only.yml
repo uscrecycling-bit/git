@@ -25,16 +25,21 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          # Immutable source snapshot reviewed for the query-only Discord run.
-          ref: 6f1b83ad9e4ec2337df3db3d3cf087df0e3c8a03
+          # Immutable reviewed bot implementation; market snapshots are checked out separately below.
+          ref: ca9af981e5127e0e4508fee22ad6756f6ceb61da
+          path: bot-source
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: main
           persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
           cache: pip
-          cache-dependency-path: requirements.txt
-      - name: Install repository dependencies
-        run: python -m pip install -r requirements.txt
+          cache-dependency-path: bot-source/requirements.txt
+      - name: Install reviewed bot dependencies
+        run: python -m pip install -r bot-source/requirements.txt
       - name: Start Discord bot in isolated query-only mode
         env:
           SQRC_DISCORD_BOT_TOKEN: ${{ secrets.SQRC_DISCORD_BOT_TOKEN }}
@@ -47,7 +52,7 @@ jobs:
           test -n "$SQRC_DISCORD_BOT_TOKEN" || { echo "Missing SQRC_DISCORD_BOT_TOKEN" >&2; exit 2; }
           test -n "$SQRC_DISCORD_USER_IDS" || { echo "Missing SQRC_DISCORD_USER_IDS" >&2; exit 2; }
           test -n "$SQRC_DISCORD_CHANNEL_IDS" || { echo "Missing SQRC_DISCORD_CHANNEL_IDS" >&2; exit 2; }
-          python scripts/sqrc_quant_bot.py discord --root "$GITHUB_WORKSPACE" --duration-minutes "$SQRC_DURATION_MINUTES"
+          python bot-source/scripts/sqrc_quant_bot.py discord --root "$GITHUB_WORKSPACE" --duration-minutes "$SQRC_DURATION_MINUTES"
       - name: Verify authorized command responses
         env:
           SQRC_BOT_AUDIT_FILE: ${{ runner.temp }}/sqrc-discord-audit.jsonl
@@ -64,8 +69,8 @@ jobs:
           cases = {(row.get("case"), row.get("result")) for row in rows
                    if row.get("event") == "acceptance_case"}
           connectivity_ok = ("status", "connectivity_ok") in cases
-          analysis_required = {"analyze:SPCX", "wave:MU", "turtle:TSLA"}
-          analysis_ok = {name for name, result in cases if result == "analysis_ok"}
+          analysis_required = {"analyze:SPCX", "wave:MU", "turtle:TSLA", "quote:TSLA"}
+          analysis_ok = {name for name, result in cases if result in {"analysis_ok", "quote_ok"}}
           missing_analysis = analysis_required - analysis_ok
           degraded_analysis = {name for name, result in cases if result == "analysis_degraded"}
           print(f"connectivity_ok={str(connectivity_ok).lower()}")
@@ -77,7 +82,7 @@ jobs:
               if degraded_analysis:
                   print("analysis_degraded=" + ",".join(sorted(degraded_analysis)))
               raise SystemExit(1)
-          print("analysis_ok=true cases=analyze:SPCX,wave:MU,turtle:TSLA")
+          print("analysis_ok=true cases=analyze:SPCX,wave:MU,turtle:TSLA,quote:TSLA")
           PY
       - name: Save redacted command audit
         if: always()
