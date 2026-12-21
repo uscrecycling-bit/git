@@ -98,8 +98,8 @@ def test_macos_launch_agent_is_valid_plist():
 def test_optional_chat_and_report_settings_are_explicit_and_validated(tmp_path):
     path = _write_config(tmp_path / "discord.env")
     with path.open("a", encoding="utf-8") as stream:
-        stream.write("SQRC_DISCORD_MESSAGE_CONTENT_ENABLED=true\\n")
-        stream.write("SQRC_DISCORD_REPORT_CHANNEL_ID=444\\n")
+        stream.write("SQRC_DISCORD_MESSAGE_CONTENT_ENABLED=true\n")
+        stream.write("SQRC_DISCORD_REPORT_CHANNEL_ID=444\n")
     values = _read_env_file(path)
     assert set(values).issuperset(REQUIRED)
     assert set(values).intersection(OPTIONAL) == set(OPTIONAL)
