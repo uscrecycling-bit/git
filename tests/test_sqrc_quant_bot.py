@@ -189,9 +189,11 @@ def test_query_only_lifecycle_never_starts_alpaca_or_outbox(monkeypatch, tmp_pat
     def copy_global_to(_self, guild=None):
         return None
 
-    async def fake_run(_self, _token, **_kwargs):
-        await _self.setup_hook()
-        await _self.on_ready()
+    def fake_run(_self, _token, **_kwargs):
+        async def lifecycle():
+            await _self.setup_hook()
+            await _self.on_ready()
+        asyncio.run(lifecycle())
 
     monkeypatch.setattr(discord_adapter.AlpacaWebSocket, "run", forbidden_stream)
     monkeypatch.setattr(discord_adapter.AlertEngine, "pending_deliveries", forbidden_outbox)
