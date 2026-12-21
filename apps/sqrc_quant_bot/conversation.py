@@ -323,7 +323,7 @@ def detailed_report(card: dict) -> str:
         "## ② 主力资金与 ③ 市场情绪",
         f"- **资金**：状态 {flow.get('status', '未知')}；截至 {flow.get('as_of') or '未知'}；"
         f"字段：{flow_fields}。当前卡仅读取数据源提供的最新行，没有足够的1/5/20日累计窗口；"
-        "字段不能证明具体机构身份或盘中实时净买卖。",
+        "字段不能证明具体机构身份或盘中实时净买卖；由于本卡没有接入实时逐笔流，不能据此确认盘中大单方向。",
         f"- **恐惧贪婪**：{show(sentiment.get('score'))}（{sentiment.get('label', '未知')}）；"
         f"截至 {sentiment.get('as_of') or '未知'}。来源状态 {sentiment.get('status', '未知')}。"
         "评分刻度及阈值沿用源数据，不把它转换成上涨概率。",
