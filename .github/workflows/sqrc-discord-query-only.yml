@@ -25,13 +25,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          # Immutable reviewed bot implementation; market snapshots are checked out separately below.
-          ref: bb4f3b5bb70de6f5fd72dd059c617107aff47dc9
-          path: bot-source
+          # Current market-data snapshot from main.
+          ref: main
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          ref: main
+          # Checkout reviewed code after the workspace snapshot so checkout cleanup cannot remove it.
+          ref: bb4f3b5bb70de6f5fd72dd059c617107aff47dc9
+          path: bot-source
           persist-credentials: false
       - uses: actions/setup-python@v5
         with:
