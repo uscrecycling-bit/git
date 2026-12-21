@@ -37,11 +37,13 @@ function Set-SqrcRestrictedAcl([string]$Path, [bool]$IsDirectory) {
     if (-not $actual.AreAccessRulesProtected -or $rules.Count -ne 2) {
         throw "Could not verify restricted credential-path permissions."
     }
-    $allowed = @($identity, "SYSTEM")
+    $currentSid = ([Security.Principal.NTAccount]::new($identity)).Translate([Security.Principal.SecurityIdentifier]).Value
+    $allowedSids = @($currentSid, "S-1-5-18")
     foreach ($rule in $rules) {
+        $ruleSid = $rule.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value
         if ($rule.AccessControlType -ne [Security.AccessControl.AccessControlType]::Allow -or
             $rule.FileSystemRights -ne [Security.AccessControl.FileSystemRights]::FullControl -or
-            $rule.IdentityReference.Value -notin $allowed) {
+            $ruleSid -notin $allowedSids) {
             throw "Credential-path permissions include an unexpected principal or right."
         }
     }
