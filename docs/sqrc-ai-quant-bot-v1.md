@@ -35,9 +35,13 @@ python scripts/sqrc_quant_bot.py discord
 
 The manual GitHub Actions workflow `SQRC Discord 只读联机测试` runs a bounded 5/10/15-minute session, passes only the Discord bot token and the two allowlists, verifies all configured channels, and registers slash commands in those guilds. It checks in-run `/status`, `/quote TSLA`, `/analyze SPCX`, `/wave MU`, and `/turtle TSLA` responses before passing. Data freshness is checked against the latest repository snapshot, while the executable bot code stays pinned to a reviewed SHA. It does not receive Alpaca or broker secrets. Run it only from `main`; a green run records login/connectivity and command results separately.
 
+### One Discord gateway at a time
+
+Only one process may use a given Discord bot token at a time. Do not overlap the bounded GitHub Actions test with the Windows Task Scheduler, systemd, launchd, or another host. Stop the service before a GitHub Actions test; confirm the Actions run has ended before starting the service. Do not run the same token on multiple hosts. Confirm the selected owner with the host supervisor status and the Actions run page.
+
 ### Long-running read-only service
 
-The Discord library reconnects the Gateway after transient network loss. scripts/sqrc_discord_supervisor.py restarts the bot process after an unrecoverable exit with capped exponential backoff and writes credential-free health files under .sqrc_bot_runtime/. It removes APCA_* and SQRC_ALPACA_* from the child process. Its optional --env-file accepts only the three Discord settings, does not execute shell syntax, and never includes values in errors. On POSIX, group/world-readable env files are refused.
+The Discord library reconnects the Gateway after transient network loss. scripts/sqrc_discord_supervisor.py restarts the bot process after an unrecoverable exit with capped exponential backoff and writes credential-free health files under .sqrc_bot_runtime/. It removes APCA_* and SQRC_ALPACA_* from the child process. Its optional --env-file accepts the three required Discord settings plus two validated optional settings, does not execute shell syntax, and never includes values in errors. `SQRC_DISCORD_MESSAGE_CONTENT_ENABLED=true` is opt-in only and requires Message Content Intent in the Developer Portal; `SQRC_DISCORD_REPORT_CHANNEL_ID` is omitted by default and must point to a private channel checked by the bot. On POSIX, group/world-readable env files are refused.
 
 #### Windows (Task Scheduler)
 
@@ -46,7 +50,7 @@ From the repository root, run:
     python -m pip install -r requirements.txt
     .\deploy\windows\install-sqrc-discord-task.ps1
 
-The installer asks for the Discord token with hidden input and the two allowlists. It writes them under %LOCALAPPDATA%\SQRC\discord-bot.env and restricts the file to the current Windows account and SYSTEM. It separately asks for the Windows account password so Task Scheduler can run at boot after sign-out. Neither value is written to the repository or printed. The task starts after boot, runs with least privilege, has no time limit, retries a stopped supervisor, and writes .sqrc_bot_runtime\supervisor.log (rotated at 5 MB).
+The installer asks for the Discord token with hidden input, the two allowlists, and whether to enable free-form chat (default false); a private report channel ID is optional. It writes them under %LOCALAPPDATA%\SQRC\discord-bot.env and restricts the file to the current Windows account and SYSTEM. It separately asks for the Windows account password so Task Scheduler can run at boot after sign-out. Neither value is written to the repository or printed. The task starts after boot, runs with least privilege, has no time limit, retries a stopped supervisor, and writes .sqrc_bot_runtime\supervisor.log (rotated at 5 MB).
 
     python scripts/sqrc_discord_supervisor.py status --root .
     Get-ScheduledTask -TaskName "SQRC Discord Read-Only Bot"
