@@ -13,7 +13,9 @@ import pytest
 from apps.sqrc_quant_bot.alerts import AlertEngine
 from apps.sqrc_quant_bot.analysis import indicators
 from apps.sqrc_quant_bot.data import RepositoryReader, _quality_status, expected_last_session, normalize_symbol
-from apps.sqrc_quant_bot.discord_adapter import _allowed, parse_chinese_query
+from apps.sqrc_quant_bot.discord_adapter import (
+    _allowed, _write_gateway_health, authorization_failure_message, parse_chinese_query,
+)
 from apps.sqrc_quant_bot.stream import FEEDS, AlpacaWebSocket, FlowAccumulator, probe_feed
 
 
@@ -159,6 +161,41 @@ def test_live_alert_mode_is_rejected_even_with_credentials(monkeypatch):
         run_discord_bot(Path.cwd(), live_alerts=True, duration_minutes=1)
 
 
+def test_service_environment_removes_alpaca_and_audit_secrets(monkeypatch, tmp_path):
+    from scripts.sqrc_discord_supervisor import _clean_environment
+    monkeypatch.setenv("SQRC_DISCORD_BOT_TOKEN", "private-placeholder")
+    monkeypatch.setenv("SQRC_DISCORD_USER_IDS", "123")
+    monkeypatch.setenv("SQRC_DISCORD_CHANNEL_IDS", "456")
+    monkeypatch.setenv("APCA_API_KEY_ID", "private-alpaca-placeholder")
+    monkeypatch.setenv("APCA_API_SECRET_KEY", "private-alpaca-placeholder")
+    monkeypatch.setenv("SQRC_ALPACA_FEED", "sip")
+    monkeypatch.setenv("SQRC_BOT_AUDIT_FILE", "private-audit-path")
+    clean = _clean_environment(tmp_path / "health.json")
+    assert clean["SQRC_DISCORD_BOT_TOKEN"] == "private-placeholder"
+    assert not any(key.startswith("APCA_") or key.startswith("SQRC_ALPACA_") for key in clean)
+    assert "SQRC_BOT_AUDIT_FILE" not in clean
+    assert clean["SQRC_BOT_HEALTH_FILE"].endswith("health.json")
+
+
+def test_gateway_health_is_credential_free_and_status_fails_when_not_connected(tmp_path, capsys):
+    from scripts.sqrc_discord_supervisor import _read_status, _write_json
+    gateway = tmp_path / ".sqrc_bot_runtime" / "discord-gateway.json"
+    _write_gateway_health(gateway, "connected")
+    payload = json.loads(gateway.read_text(encoding="utf-8"))
+    assert payload["state"] == "connected" and payload["mode"] == "query_only"
+    assert set(payload) == {"state", "updated_at", "mode"}
+    assert _read_status(tmp_path) == 1  # no running supervisor heartbeat
+    now = datetime.now(timezone.utc).isoformat()
+    _write_json(tmp_path / ".sqrc_bot_runtime" / "discord-supervisor.json",
+                {"state": "running", "updated_at": now, "restart_count": 0, "mode": "query_only"})
+    assert _read_status(tmp_path) == 0
+    _write_gateway_health(gateway, "reconnecting")
+    assert _read_status(tmp_path) == 1
+    captured = capsys.readouterr().out
+    assert "private-placeholder" not in captured
+    assert "token" not in captured.lower()
+
+
 def test_query_only_lifecycle_never_starts_alpaca_or_outbox(monkeypatch, tmp_path):
     pytest.importorskip("discord")
     import discord
@@ -215,6 +252,23 @@ def test_allowlist_requires_both_when_both_configured():
     assert _allowed(Interaction(1, 2), {1}, {2}) is True
     assert _allowed(Interaction(1, 3), {1}, {2}) is False
     assert _allowed(Interaction(4, 2), {1}, {2}) is False
+
+
+def test_authorization_diagnostic_names_the_failed_allowlist_without_echoing_ids():
+    class User:
+        def __init__(self, user_id):
+            self.id = user_id
+    class Interaction:
+        def __init__(self, user_id, channel_id):
+            self.user, self.channel_id = User(user_id), channel_id
+    msg = authorization_failure_message(Interaction(123, 999), {123}, {456})
+    assert "用户 ID 匹配" in msg and "频道 ID 不匹配" in msg
+    assert "123" not in msg and "456" not in msg and "999" not in msg
+    msg = authorization_failure_message(Interaction(999, 456), {123}, {456})
+    assert "频道 ID 匹配" in msg and "用户 ID 不匹配" in msg
+    assert "123" not in msg and "456" not in msg and "999" not in msg
+    msg = authorization_failure_message(Interaction(999, 999), {123}, {456})
+    assert msg == "未授权：当前账号与频道均未通过白名单验证。"
 
 
 def test_websocket_auth_subscription_delay_and_disconnect(monkeypatch):

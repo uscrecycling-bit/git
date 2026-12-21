@@ -1,0 +1,135 @@
+"""Small OS-supervised launcher for the read-only Discord query bot."""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+from pathlib import Path
+import signal
+import subprocess
+import sys
+import threading
+import time
+from datetime import datetime, timezone
+
+ROOT = Path(__file__).resolve().parents[1]
+REQUIRED = ("SQRC_DISCORD_BOT_TOKEN", "SQRC_DISCORD_USER_IDS", "SQRC_DISCORD_CHANNEL_IDS")
+
+
+def _utc_now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def _write_json(path: Path, payload: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temp = path.with_suffix(path.suffix + ".tmp")
+    temp.write_text(json.dumps(payload, ensure_ascii=False) + "\n", encoding="utf-8")
+    os.replace(temp, path)
+
+
+def _clean_environment(health_path: Path) -> dict[str, str]:
+    env = os.environ.copy()
+    for name in tuple(env):
+        if name.startswith("APCA_") or name.startswith("SQRC_ALPACA_"):
+            env.pop(name, None)
+    env["SQRC_BOT_HEALTH_FILE"] = str(health_path)
+    env.pop("SQRC_BOT_AUDIT_FILE", None)
+    return env
+
+
+def _read_status(root: Path) -> int:
+    base = root / ".sqrc_bot_runtime"
+    result = {}
+    for name, filename in (("supervisor", "discord-supervisor.json"), ("gateway", "discord-gateway.json")):
+        path = base / filename
+        try:
+            row = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError, TypeError):
+            row = {"state": "missing", "updated_at": None}
+        result[name] = row
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+    stamp = result["supervisor"].get("updated_at")
+    gateway_stamp = result["gateway"].get("updated_at")
+    if (result["supervisor"].get("state") != "running"
+            or result["gateway"].get("state") != "connected" or not stamp or not gateway_stamp):
+        return 1
+    try:
+        now = datetime.now(timezone.utc)
+        age = (now - datetime.fromisoformat(stamp)).total_seconds()
+        gateway_age = (now - datetime.fromisoformat(gateway_stamp)).total_seconds()
+    except (TypeError, ValueError):
+        return 1
+    return 0 if 0 <= age <= 45 and 0 <= gateway_age <= 45 else 1
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Run the read-only SQRC Discord bot with process restart and health status.")
+    parser.add_argument("action", nargs="?", choices=("run", "status"), default="run")
+    parser.add_argument("--root", type=Path, default=ROOT)
+    parser.add_argument("--restart-delay", type=int, default=10)
+    args = parser.parse_args(argv)
+    root = args.root.resolve()
+    runtime = root / ".sqrc_bot_runtime"
+    supervisor_path = runtime / "discord-supervisor.json"
+    gateway_path = runtime / "discord-gateway.json"
+    if args.action == "status":
+        return _read_status(root)
+    if not 1 <= args.restart_delay <= 300:
+        parser.error("--restart-delay must be between 1 and 300 seconds")
+    missing = [name for name in REQUIRED if not os.getenv(name, "").strip()]
+    if missing:
+        print("sqrc_service_config_error=missing_required_environment_names:" + ",".join(missing), file=sys.stderr)
+        return 2
+
+    stopping = threading.Event()
+    def request_stop(_signum, _frame):
+        stopping.set()
+    signal.signal(signal.SIGINT, request_stop)
+    if hasattr(signal, "SIGTERM"):
+        signal.signal(signal.SIGTERM, request_stop)
+
+    attempts = 0
+    bot_script = root / "scripts" / "sqrc_quant_bot.py"
+    child_env = _clean_environment(gateway_path)
+    print("sqrc_service_started=true mode=query_only", flush=True)
+    try:
+        while not stopping.is_set():
+            started = time.monotonic()
+            child = subprocess.Popen(
+                [sys.executable, str(bot_script), "discord", "--root", str(root)],
+                cwd=root, env=child_env,
+            )
+            print(f"sqrc_service_child_started=true restart_count={attempts}", flush=True)
+            while child.poll() is None and not stopping.wait(10):
+                _write_json(supervisor_path, {"state": "running", "updated_at": _utc_now(),
+                                              "restart_count": attempts, "child_pid": child.pid,
+                                              "mode": "query_only"})
+            if stopping.is_set() and child.poll() is None:
+                child.terminate()
+                try:
+                    child.wait(timeout=15)
+                except subprocess.TimeoutExpired:
+                    child.kill()
+                    child.wait()
+                break
+            code = child.wait()
+            if stopping.is_set():
+                break
+            attempts += 1
+            delay = min(300, args.restart_delay * (2 ** min(attempts - 1, 5)))
+            _write_json(supervisor_path, {"state": "restarting", "updated_at": _utc_now(),
+                                          "restart_count": attempts, "last_exit_code": code,
+                                          "restart_in_seconds": delay, "mode": "query_only"})
+            print(f"sqrc_service_child_exited exit_code={code} restart_in_seconds={delay}", flush=True)
+            if time.monotonic() - started > 900:
+                attempts = 0
+            stopping.wait(delay)
+    finally:
+        _write_json(supervisor_path, {"state": "stopped", "updated_at": _utc_now(),
+                                      "restart_count": attempts, "mode": "query_only"})
+        print("sqrc_service_stopped=true", flush=True)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
