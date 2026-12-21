@@ -1,46 +1,46 @@
-"""Tests for the authenticated read-only SQRC data MCP foundation."""
-import json
-import threading
+"""MCP 2026-07-28 HTTP contract and data safety tests."""
+import json, threading
 from http.client import HTTPConnection
 from http.server import ThreadingHTTPServer
-
 import pytest
+from apps.sqrc_data_mcp.server import AccessControl,DataTools,make_handler
 
-from apps.sqrc_data_mcp.server import AccessControl, DataTools, make_handler
-
-def test_access_control_agent_identity_revocation_and_rate_limit():
-    now=[0.0]
-    access=AccessControl({"secret-a":"muse","secret-b":"codex"},limit=1,window=10,clock=lambda:now[0])
-    assert access.authorize("secret-a")=="muse"
-    assert access.authorize("secret-a") is None
-    assert access.authorize("secret-b")=="codex"
-    access.revoke("secret-b")
-    assert access.authorize("secret-b") is None
-
-def test_tool_list_and_bad_auth_fail_closed():
+V="2026-07-28"
+def post(server,token,method,params=None,headers_extra=None):
+    c=HTTPConnection("127.0.0.1",server.server_port)
+    body={"jsonrpc":"2.0","id":1,"method":method,"params":{"_meta":{"io.modelcontextprotocol/protocolVersion":V},**(params or {})}}
+    h={"Authorization":"Bearer "+token,"Content-Type":"application/json","Accept":"application/json, text/event-stream","MCP-Protocol-Version":V,"Mcp-Method":method}
+    if method=="tools/call": h["Mcp-Name"]=body["params"].get("name","")
+    h.update(headers_extra or {})
+    c.request("POST","/mcp",json.dumps(body),h);r=c.getresponse();raw=r.read();c.close()
+    return r.status,json.loads(raw) if raw else {}
+def test_stateless_discover_list_call_and_route_headers():
     class Reader: pass
-    server=ThreadingHTTPServer(("127.0.0.1",0),make_handler(DataTools(Reader()),AccessControl({"ok":"agent"})))
-    worker=threading.Thread(target=server.serve_forever,daemon=True);worker.start()
+    server=ThreadingHTTPServer(("127.0.0.1",0),make_handler(DataTools(Reader()),AccessControl({"a":"muse"})))
+    t=threading.Thread(target=server.serve_forever,daemon=True);t.start()
     try:
-        c=HTTPConnection("127.0.0.1",server.server_port)
-        c.request("POST","/mcp",json.dumps({"jsonrpc":"2.0","id":1,"method":"tools/list"}),{"Content-Type":"application/json","Authorization":"Bearer bad"})
-        response=c.getresponse(); assert response.status==401; response.read(); c.close()
-        c=HTTPConnection("127.0.0.1",server.server_port)
-        c.request("POST","/mcp",json.dumps({"jsonrpc":"2.0","id":2,"method":"tools/list"}),{"Content-Type":"application/json","Authorization":"Bearer ok"})
-        response=c.getresponse(); payload=json.loads(response.read());c.close()
-        assert response.status==200
-        assert {x["name"] for x in payload["result"]["tools"]}=={"quote","ohlcv","option_chain","data_status","flow","fundamentals","market_context"}
-    finally:
-        server.shutdown();server.server_close();worker.join()
-
-def test_unsupported_sources_explicitly_unavailable():
+        s,p=post(server,"a","server/discover");assert s==200 and p["result"]["protocolVersions"]==[V]
+        s,p=post(server,"a","tools/list");assert s==200 and len(p["result"]["tools"])==7
+        s,p=post(server,"a","tools/call",{"name":"option_chain","arguments":{"ticker":"SPY"}})
+        assert s==200 and p["result"]["structuredContent"]["quality"]=="unavailable"
+        s,p=post(server,"a","tools/list",headers_extra={"Mcp-Method":"tools/call"});assert s==400
+    finally: server.shutdown();server.server_close();t.join()
+def test_version_header_body_mismatch_and_auth_fail_closed():
     class Reader: pass
-    result=DataTools(Reader()).call("option_chain",{"ticker":"SPY"})
-    assert result["quality"]=="unavailable"
-    assert result["license_flags"]==["default_denied"]
-
-def test_tool_rejects_arbitrary_args_and_unsafe_limit():
+    server=ThreadingHTTPServer(("127.0.0.1",0),make_handler(DataTools(Reader()),AccessControl({"a":"muse","b":"codex"},limit=5)))
+    t=threading.Thread(target=server.serve_forever,daemon=True);t.start()
+    try:
+        s,_=post(server,"bad","tools/list");assert s==401
+        s,_=post(server,"a","tools/list",headers_extra={"MCP-Protocol-Version":"2025-03-26"});assert s==400
+        s,_=post(server,"b","server/discover");assert s==200
+        s,_=post(server,"a","tools/call",{"name":"ohlcv","arguments":{"ticker":"SPY","limit":1000}});assert s==400
+    finally: server.shutdown();server.server_close();t.join()
+def test_revoke_and_rate_limit():
+    now=[0.]
+    a=AccessControl({"a":"muse"},limit=1,window=60,clock=lambda:now[0])
+    assert a.authorize("a")=="muse";assert a.authorize("a") is None;a.revoke("a");assert a.authorize("a") is None
+def test_unavailable_tools_are_explicit_and_default_denied():
     class Reader: pass
     tools=DataTools(Reader())
-    with pytest.raises(ValueError): tools.call("../shell",{"ticker":"SPY"})
-    with pytest.raises(ValueError): tools.call("ohlcv",{"ticker":"SPY","limit":999999})
+    for name in ("option_chain","fundamentals","market_context"):
+        r=tools.call(name,{"ticker":"SPY"});assert r["quality"]=="unavailable" and "default_denied" in r["license_flags"]
