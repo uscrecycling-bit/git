@@ -277,7 +277,7 @@ class AlpacaWebSocket:
                                 self.status.message = f"gap backfill unavailable: {type(exc).__name__}"
                         else:
                             self.status.gap_unverified_symbols.add(ticker)
-                            self.status.gap_status = "none" if not self.status.gap_unverified_symbols else "gap_detected_backfill_required"
+                    self.status.gap_status = "none" if not self.status.gap_unverified_symbols else "gap_detected_backfill_required"
                     self.status.state = "streaming" if not self.status.gap_unverified_symbols else "streaming_gap_unverified"
                     self.on_event(dict(row, _feed=self.feed, _received_at=now,
                                        _gap_clear=ticker not in self.status.gap_unverified_symbols, _backfill=True))
