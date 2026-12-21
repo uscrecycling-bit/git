@@ -20,7 +20,10 @@ BASE = "https://mba.tuck.dartmouth.edu/pages/faculty/ken.french/ftp/"
 FILES = {
     "ff5": "F-F_Research_Data_5_Factors_2x3_daily_CSV.zip",
     "mom": "F-F_Momentum_Factor_daily_CSV.zip",
+    "ind12": "12_Industry_Portfolios_daily_CSV.zip",
 }
+# French missing-value codes in the raw percent tables.
+_MISSING = {-99.99, -999.0}
 
 
 def parse_ff_csv(text: str) -> pd.DataFrame:
@@ -36,9 +39,10 @@ def parse_ff_csv(text: str) -> pd.DataFrame:
             continue
         rows.append(parts)
     header = [h.strip() for h in lines[start].split(",")][1:]
-    df = pd.DataFrame([r[1:] for r in rows], index=pd.to_datetime([r[0] for r in rows], format="%Y%m%d"),
-                      columns=header).astype(float) / 100
-    return df
+    raw = pd.DataFrame([r[1:] for r in rows], index=pd.to_datetime([r[0] for r in rows], format="%Y%m%d"),
+                       columns=header).astype(float)
+    raw = raw.mask(raw.isin(_MISSING) | (raw <= -99.99))
+    return raw / 100
 
 
 def load(kind: str = "ff5") -> pd.DataFrame:
@@ -55,6 +59,14 @@ def load_all() -> pd.DataFrame:
     mom = load("mom")
     mom.columns = ["Mom"]
     return ff.join(mom, how="inner")
+
+
+def load_industry_12() -> pd.DataFrame:
+    """12 个行业组合的日度市值加权收益（小数）。文件里第一块是 value-weighted。"""
+    df = load("ind12")
+    if df.shape[1] != 12:
+        raise ValueError(f"French 12 行业列数异常：{list(df.columns)}")
+    return df
 
 
 def to_monthly(daily: pd.DataFrame | pd.Series) -> pd.DataFrame | pd.Series:

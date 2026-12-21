@@ -30,7 +30,7 @@ jobs:
           if ! python scripts/build_macro_long.py; then
             echo "宏观长历史采集失败" >> "$RUNNER_TEMP/failed.txt"
           fi
-      - name: Kenneth French 因子（FF5 + 动量，业绩归因用）
+      - name: Kenneth French 因子（FF5 + 动量 + 12 行业，业绩归因用）
         run: |
           if ! python scripts/save_ff_factors.py; then
             echo "French 因子下载失败，沿用旧文件" >> "$RUNNER_TEMP/failed.txt"
@@ -85,7 +85,7 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898341+github-actions[bot]@users.noreply.github.com"
-          git add data/macro/ff_factors.csv 2>/dev/null || true
+          git add data/macro/ff_factors.csv data/macro/ff_industry_12.csv 2>/dev/null || true
           git add data/macro/fred_long.csv data/prices_manifest.json data/cashflow_flags.csv shared/财务质量.md
           git commit -m "基本面与宏观长历史 $(date -u +%Y-%m-%d)" || exit 0
           for i in 1 2 3 4 5; do git pull --rebase --autostash -X theirs && git push && break; git rebase --abort 2>/dev/null; sleep $((i*5)); done
