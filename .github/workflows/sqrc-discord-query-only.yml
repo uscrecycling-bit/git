@@ -26,7 +26,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           # Immutable reviewed bot implementation; market snapshots are checked out separately below.
-          ref: ca9af981e5127e0e4508fee22ad6756f6ceb61da
+          ref: bb4f3b5bb70de6f5fd72dd059c617107aff47dc9
           path: bot-source
           persist-credentials: false
       - uses: actions/checkout@v4
