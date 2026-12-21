@@ -75,6 +75,64 @@ try {
 }
 $userIds = (Read-Host "Authorized Discord user IDs (comma-separated)").Trim()
 $channelIds = (Read-Host "Authorized Discord channel IDs (comma-separated)").Trim()
+$messageContent = (Read-Host "Enable free-form private chat? Enter true/false (default false)").Trim().ToLowerInvariant()
+if ([string]::IsNullOrWhiteSpace($messageContent)) { $messageContent = "false" }
+$archiveChannelId = (Read-Host "Optional private report archive channel ID (blank disables archive)").Trim()
+if ($messageContent -notin @("true", "false")) {
+    $token = $null
+    throw "Free-form chat setting must be true or false."
+}
+if ($archiveChannelId -and $archiveChannelId -notmatch '^\\d+
+    $token = $null
+    throw "The token and both allowlists are required."
+}
+if ($token.Contains([char]10) -or $token.Contains([char]13) -or $userIds.Contains([char]10) -or $userIds.Contains([char]13) -or $channelIds.Contains([char]10) -or $channelIds.Contains([char]13)) {
+    $token = $null
+    throw "Values must each fit on one line."
+}
+$lines = @(
+    "SQRC_DISCORD_BOT_TOKEN=$token",
+    "SQRC_DISCORD_USER_IDS=$userIds",
+    "SQRC_DISCORD_CHANNEL_IDS=$channelIds",
+    "SQRC_DISCORD_MESSAGE_CONTENT_ENABLED=$messageContent"
+)
+if ($archiveChannelId) {
+    $lines += "SQRC_DISCORD_REPORT_CHANNEL_ID=$archiveChannelId"
+}
+$token = $null
+$userIds = $null
+$channelIds = $null
+$messageContent = $null
+$archiveChannelId = $null
+try {
+    # Create an empty file exclusively, lock down and verify its ACL, then write secrets.
+    $stream = [IO.File]::Open($EnvFile, [IO.FileMode]::CreateNew,
+        [IO.FileAccess]::Write, [IO.FileShare]::None)
+    $stream.Dispose()
+    Set-SqrcRestrictedAcl $EnvFile $false
+    [IO.File]::WriteAllLines($EnvFile, $lines, [Text.UTF8Encoding]::new($false))
+} catch {
+    Remove-Item -LiteralPath $EnvFile -Force -ErrorAction SilentlyContinue
+    $lines = $null
+    throw "Credential file setup failed before safe completion."
+}
+$lines = $null
+
+$credential = Get-Credential -UserName $identity -Message "Windows account password for Task Scheduler (not the Discord token)."
+$actionArgs = '-NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File "' + $Runner + '" -RepoRoot "' + $RepoRoot + '" -EnvFile "' + $EnvFile + '"'
+$action = New-ScheduledTaskAction -Execute (Join-Path $env:SystemRoot "System32\WindowsPowerShell\v1.0\powershell.exe") -Argument $actionArgs
+$trigger = New-ScheduledTaskTrigger -AtStartup -RandomDelay (New-TimeSpan -Seconds 30)
+$settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1) -StartWhenAvailable -MultipleInstances IgnoreNew -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
+$principal = New-ScheduledTaskPrincipal -UserId $identity -LogonType Password -RunLevel Limited
+$definition = New-ScheduledTask -Action $action -Trigger $trigger -Settings $settings -Principal $principal
+Register-ScheduledTask -TaskName $TaskName -InputObject $definition -User $credential.UserName -Password $credential.GetNetworkCredential().Password -Force | Out-Null
+Start-ScheduledTask -TaskName $TaskName
+Write-Output "Task installed and started. No credential value was printed."
+Write-Output ("Check with: python scripts/sqrc_discord_supervisor.py status --root " + $RepoRoot)
+) {
+    $token = $null
+    throw "Report archive channel ID must contain digits only."
+}
 if ([string]::IsNullOrWhiteSpace($token) -or [string]::IsNullOrWhiteSpace($userIds) -or [string]::IsNullOrWhiteSpace($channelIds)) {
     $token = $null
     throw "The token and both allowlists are required."
