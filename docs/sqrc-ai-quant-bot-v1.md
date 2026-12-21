@@ -21,7 +21,7 @@ python scripts/sqrc_quant_bot.py check-feeds --feeds sip boats overnight
 python scripts/sqrc_quant_bot.py replay MU --system S1
 ```
 
-`discord` defaults to isolated query-only mode: it reads only the repository snapshot, does not start an Alpaca WebSocket and does not load prior alert outbox state. `--enable-live-alerts` is an explicit opt-in and remains blocked from deployment until the outstanding live-stream review findings are closed. For a bounded local read-only session, run `python scripts/sqrc_quant_bot.py discord --duration-minutes 10`.
+`discord` runs only in isolated query-only mode: it reads repository snapshots, never starts an Alpaca WebSocket or alert delivery worker, and does not load prior alert outbox state. The live-alert CLI option has been removed and the adapter rejects attempts to enable it. For a bounded local read-only session, run `python scripts/sqrc_quant_bot.py discord --duration-minutes 10`. The manual GitHub workflow verifies `/status` connectivity separately from `/analyze SPCX`, `/wave MU`, and `/turtle TSLA`. Analysis passes only when a fresh, dated snapshot and the required chart attachments are sent. Audit output records only those fixed acceptance case names/results and aggregate counts; it excludes IDs, usernames, arbitrary tickers, and free text.
 
 Dashboard and chart files are written to ignored `.sqrc_bot_runtime/`. The replay command walks historical bars through the existing Turtle state function, shows state changes, and has no simulated fills or orders.
 
@@ -44,4 +44,3 @@ The client uses the existing `APCA_API_KEY_ID` and `APCA_API_SECRET_KEY` environ
 ## Validation and boundaries
 
 Tests cover parsing/normalization, NYSE-calendar freshness and non-session dates, RVOL against prior completed sessions, flow event dedup/order/session filtering, mocked WebSocket auth/subscription/disconnect/staleness/gaps/partial backfill/queue overflow, alert direction and per-channel outbox acknowledgement/retry, three separate chart types and real snapshot cards for MU/SPCX/TSLA/VST. Discord gateway and live Alpaca delivery require credentials and cannot be established by offline tests. An unresolved same-session gap remains `gap_detected_backfill_required` and blocks direction alerts; missing bars are never fabricated. No paper broker fills or orders are implemented, no model is promoted, and no live/paper order is supported.
-
