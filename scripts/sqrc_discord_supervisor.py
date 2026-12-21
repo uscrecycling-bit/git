@@ -49,13 +49,17 @@ def _read_status(root: Path) -> int:
         result[name] = row
     print(json.dumps(result, ensure_ascii=False, indent=2))
     stamp = result["supervisor"].get("updated_at")
-    if result["supervisor"].get("state") != "running" or result["gateway"].get("state") != "connected" or not stamp:
+    gateway_stamp = result["gateway"].get("updated_at")
+    if (result["supervisor"].get("state") != "running"
+            or result["gateway"].get("state") != "connected" or not stamp or not gateway_stamp):
         return 1
     try:
-        age = (datetime.now(timezone.utc) - datetime.fromisoformat(stamp)).total_seconds()
+        now = datetime.now(timezone.utc)
+        age = (now - datetime.fromisoformat(stamp)).total_seconds()
+        gateway_age = (now - datetime.fromisoformat(gateway_stamp)).total_seconds()
     except (TypeError, ValueError):
         return 1
-    return 0 if age <= 45 else 1
+    return 0 if 0 <= age <= 45 and 0 <= gateway_age <= 45 else 1
 
 
 def main(argv: list[str] | None = None) -> int:

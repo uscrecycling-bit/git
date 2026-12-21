@@ -176,13 +176,19 @@ def test_service_environment_removes_alpaca_and_audit_secrets(monkeypatch, tmp_p
 
 
 def test_gateway_health_is_credential_free_and_status_fails_when_not_connected(tmp_path, capsys):
-    from scripts.sqrc_discord_supervisor import _read_status
+    from scripts.sqrc_discord_supervisor import _read_status, _write_json
     gateway = tmp_path / ".sqrc_bot_runtime" / "discord-gateway.json"
     _write_gateway_health(gateway, "connected")
     payload = json.loads(gateway.read_text(encoding="utf-8"))
     assert payload["state"] == "connected" and payload["mode"] == "query_only"
     assert set(payload) == {"state", "updated_at", "mode"}
     assert _read_status(tmp_path) == 1  # no running supervisor heartbeat
+    now = datetime.now(timezone.utc).isoformat()
+    _write_json(tmp_path / ".sqrc_bot_runtime" / "discord-supervisor.json",
+                {"state": "running", "updated_at": now, "restart_count": 0, "mode": "query_only"})
+    assert _read_status(tmp_path) == 0
+    _write_gateway_health(gateway, "reconnecting")
+    assert _read_status(tmp_path) == 1
     captured = capsys.readouterr().out
     assert "private-placeholder" not in captured
     assert "token" not in captured.lower()

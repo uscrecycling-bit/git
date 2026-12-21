@@ -114,6 +114,11 @@ def run_discord_bot(root: Path | None = None, *, live_alerts: bool = False,
     client = SQRCClient(intents=intents)
     tree = app_commands.CommandTree(client)
 
+    async def gateway_health_worker():
+        while not client.is_closed():
+            _write_gateway_health(health_path, "connected" if client.is_ready() else "reconnecting")
+            await asyncio.sleep(10)
+
     def audit_interaction(interaction, allowed: bool, phase: str):
         command_name = str((interaction.data or {}).get("name", "unknown"))
         if not allowed:
@@ -378,6 +383,9 @@ def run_discord_bot(root: Path | None = None, *, live_alerts: bool = False,
                 return
         _write_gateway_health(health_path, "connected")
         print("sqrc_discord_gateway_connected=true mode=query_only", flush=True)
+        if not getattr(client, "_gateway_health_task_started", False):
+            client._gateway_health_task_started = True
+            asyncio.create_task(gateway_health_worker())
         if duration_minutes > 0 and not getattr(client, "_shutdown_scheduled", False):
             client._shutdown_scheduled = True
             asyncio.get_running_loop().call_later(duration_minutes * 60, lambda: asyncio.create_task(client.close()))
