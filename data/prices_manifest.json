@@ -33,7 +33,7 @@
       "last_session": "2026-12-18",
       "tickers": 4809,
       "rows": 11774719,
-      "sha256_unzipped": "76cf537abbc116addacc55ceb30c0116af8f762736c350f8472c348430b4913c"
+      "sha256_unzipped": "a0c35458ae4c23b10a713abddf9730bc0ebc09177b3f1c1f98674e122fa55df7"
     },
     "fundamentals": {
       "file": "fundamentals_pit.parquet",
@@ -78,10 +78,10 @@
     "ats": {
       "file": "darkpool_ats.parquet",
       "first_session": "2021-12-06",
-      "last_session": "2026-11-23",
-      "tickers": 4163,
-      "rows": 1633329,
-      "sha256_unzipped": "e839ace49c96d0dae690d4714db685745b17ea0957b6a8c64016a7d381cd7500"
+      "last_session": "2026-11-30",
+      "tickers": 4166,
+      "rows": 1641266,
+      "sha256_unzipped": "9bdb19c5c1f62188d5917e56f671272275ddeefa8c2df64af00f91df1d426f4a"
     },
     "occ": {
       "file": "occ_oi.parquet",
