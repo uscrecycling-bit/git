@@ -137,7 +137,17 @@ def parse_intent(text: str, last_ticker: str = "") -> Intent:
         return Intent("quote", ticker)
     if any(word in raw for word in ("分析", "看看", "怎么看", "怎么样", "如何")) and ticker:
         return Intent("analyze", ticker)
-    if ticker:
+    # A remembered ticker is context, not an instruction. Do not turn greetings,
+    # thanks, or unrelated text into surprise analyses.
+    explicit_ticker = bool(ticker and (symbols or any(
+        (re.search(rf"(?<![A-Za-z0-9]){re.escape(alias)}(?![A-Za-z0-9])", raw, re.I)
+         if alias.isascii() else alias in raw)
+        for alias in ALIASES
+    )))
+    analysis_followup = any(word in raw for word in (
+        "分析", "看看", "怎么看", "怎么样", "如何", "再看", "继续看", "帮我看",
+    ))
+    if ticker and (explicit_ticker or analysis_followup):
         return Intent("analyze", ticker)
     return Intent("help")
 
