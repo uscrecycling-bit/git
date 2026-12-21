@@ -138,25 +138,35 @@ class AnalysisService:
 
 
 def render_text(card: dict[str, Any]) -> str:
+    """Render partial snapshots without assuming optional fields are present."""
     if card.get("result_status") != "snapshot":
         return f"{card.get('ticker', '?')}：{card.get('message', '数据不可用')}（{card.get('result_status', 'unknown')}）"
-    i = card["indicators"]
-    fmt = lambda x: "数据不足" if x is None else f"{x:.2f}"
-    lines = [f"📊 {card['ticker']} 行情卡 · 截至 {card['as_of']}（仓库日线快照，不是实时）",
+    indicators = card.get("indicators") if isinstance(card.get("indicators"), dict) else {}
+
+    def fmt(value):
+        try:
+            return "数据不足" if value is None else f"{float(value):.2f}"
+        except (TypeError, ValueError):
+            return "数据不足"
+
+    close = fmt(card.get("close"))
+    flow = card.get("flow") if isinstance(card.get("flow"), dict) else {}
+    sentiment = card.get("sentiment") if isinstance(card.get("sentiment"), dict) else {}
+    elliott = card.get("elliott") if isinstance(card.get("elliott"), dict) else {}
+    turtle = card.get("turtle") if isinstance(card.get("turtle"), dict) else {}
+    lines = [f"📊 {card.get('ticker', '?')} 行情卡 · 截至 {card.get('as_of') or '未知'}（仓库日线快照，不是实时）",
              f"数据质量：{card.get('data_quality', '未知')}；{card.get('data_quality_detail', '')}",
-             f"收盘 {card['close']:.2f} | SMA20/60/200 {fmt(i['SMA20'])}/{fmt(i['SMA60'])}/{fmt(i['SMA200'])}",
-             f"RSI14 {fmt(i['RSI14'])} | MACD {fmt(i['MACD'])} | ADX14 {fmt(i['ADX14'])} | ATR14 {fmt(i['ATR14'])} | RVOL20 {fmt(i['RVOL20'])} | OBV斜率20 {fmt(i['OBV_SLOPE20'])}",
-             f"支撑 {fmt(i['support'])} | 阻力 {fmt(i['resistance'])}",
-             f"资金快照：{card['flow']['status']}，截至 {card['flow']['as_of'] or '未知'}；"
-             f"主动净流入 {_flow_value(card['flow'], '主动净流入')}，大单净买 {_flow_value(card['flow'], '大单净买')}；"
-             f"恐惧贪婪：{card['sentiment'].get('score') if card['sentiment'].get('score') is not None else '数据不足'} "
-             f"({card['sentiment'].get('label', '未知')})，截至 {card['sentiment']['as_of'] or '未知'}",
-             f"波浪：{card['elliott'].get('label') or card['elliott'].get('status')}（{card['elliott'].get('direction') or '方向不足'}，暂定={card['elliott'].get('provisional', True)}）",
-             f"海龟 S1：{card['turtle'].get('S1', {}).get('event') or '无新事件'}；S2：{card['turtle'].get('S2', {}).get('event') or '无新事件'}",
+             f"收盘 {close} | SMA20/60/200 {fmt(indicators.get('SMA20'))}/{fmt(indicators.get('SMA60'))}/{fmt(indicators.get('SMA200'))}",
+             f"RSI14 {fmt(indicators.get('RSI14'))} | MACD {fmt(indicators.get('MACD'))} | ADX14 {fmt(indicators.get('ADX14'))} | ATR14 {fmt(indicators.get('ATR14'))} | RVOL20 {fmt(indicators.get('RVOL20'))} | OBV斜率20 {fmt(indicators.get('OBV_SLOPE20'))}",
+             f"支撑 {fmt(indicators.get('support'))} | 阻力 {fmt(indicators.get('resistance'))}",
+             f"资金快照：{flow.get('status', '未知')}，截至 {flow.get('as_of') or '未知'}；"
+             f"主动净流入 {_flow_value(flow, '主动净流入')}，大单净买 {_flow_value(flow, '大单净买')}；"
+             f"恐惧贪婪：{sentiment.get('score') if sentiment.get('score') is not None else '数据不足'} "
+             f"({sentiment.get('label', '未知')})，截至 {sentiment.get('as_of') or '未知'}",
+             f"波浪：{elliott.get('label') or elliott.get('status') or '数据不足'}（{elliott.get('direction') or '方向不足'}，暂定={elliott.get('provisional', True)}）",
+             f"海龟 S1：{(turtle.get('S1') or {}).get('event') or '无新事件'}；S2：{(turtle.get('S2') or {}).get('event') or '无新事件'}",
              "观察 0 票；不构成交易指令。"]
-    return "\n".join(lines)
-
-
+    return "\\n".join(lines)
 def _flow_value(flow: dict[str, Any], key: str) -> str:
     value = flow.get("values", {}).get(key)
     return "数据不足" if value is None else f"{value:,.0f}"
