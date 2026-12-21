@@ -7,6 +7,7 @@ import os
 import re
 import tempfile
 import threading
+import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -32,6 +33,31 @@ def _write_gateway_health(path: Path, state: str) -> None:
     except OSError as exc:
         print(f"sqrc_discord_health_write_failed={type(exc).__name__}", flush=True)
 
+
+def report_snapshot_ready(card: dict, chart_paths) -> bool:
+    """A report passes only with a fresh dated snapshot and all three existing chart files."""
+    try:
+        paths = list(chart_paths)
+        return (card.get("result_status") == "snapshot"
+                and card.get("data_quality") == "fresh"
+                and bool(card.get("as_of"))
+                and len(paths) == 3
+                and all(Path(path).is_file() for path in paths))
+    except (OSError, TypeError, ValueError):
+        return False
+
+
+def format_quote(card: dict, ticker: str) -> str:
+    """Use the actual close value and source, not the generic analysis heading."""
+    if card.get("result_status") != "snapshot":
+        return render_text(card)
+    close, change = card.get("close"), card.get("change_pct")
+    if close is None:
+        return f"{ticker} 收盘价数据不足；截至 {card.get('as_of') or '未知'}，不是实时报价。"
+    change_text = f"；日变化 {change:+.2%}" if change is not None else "；变化率数据不足"
+    return (f"{ticker} 最近仓库日线收盘 {close:.2f}，截至 {card.get('as_of') or '未知'}"
+            f"{change_text}。来源 {card.get('data_source') or '未知'}；"
+            f"质量 {card.get('data_quality') or '未知'}。不是实时报价。")
 
 def parse_chinese_query(query: str, default_ticker: str = "") -> tuple[str, str]:
     """Compatibility wrapper for the local Chinese tool router."""
@@ -118,7 +144,6 @@ def run_discord_bot(root: Path | None = None, *, live_alerts: bool = False,
     intents.message_content = message_content_enabled
     loop_ref = {"loop": None}
     # The query remembers only each user's last stock, never another user's context.
-    user_symbols: dict[tuple[int, int, int], str] = {}
     conversations = ConversationStore()
 
     def interaction_key(interaction):
@@ -191,7 +216,7 @@ def run_discord_bot(root: Path | None = None, *, live_alerts: bool = False,
         if not await require_access(interaction):
             return
         ticker = normalize_symbol(ticker)
-        user_symbols[interaction_key(interaction)] = ticker
+        conversations.remember(interaction_key(interaction), "", "", ticker)
         await interaction.response.defer(ephemeral=True, thinking=True)
         card = await asyncio.to_thread(service.analyze, ticker)
         await interaction.followup.send(render_text(card), ephemeral=True)
@@ -226,7 +251,7 @@ def run_discord_bot(root: Path | None = None, *, live_alerts: bool = False,
         if not await require_access(interaction):
             return
         ticker = normalize_symbol(ticker)
-        user_symbols[interaction_key(interaction)] = ticker
+        conversations.remember(interaction_key(interaction), "", "", ticker)
         await interaction.response.defer(ephemeral=True, thinking=True)
         card = await asyncio.to_thread(service.analyze, ticker)
         report = with_current_snapshot_context(current_full_report(root, ticker, card.get("as_of")) or detailed_report(card), card)
@@ -253,7 +278,7 @@ def run_discord_bot(root: Path | None = None, *, live_alerts: bool = False,
         if not await require_access(interaction):
             return
         ticker = normalize_symbol(ticker)
-        user_symbols[interaction_key(interaction)] = ticker
+        conversations.remember(interaction_key(interaction), "", "", ticker)
         await interaction.response.defer(ephemeral=True, thinking=True)
         card = await asyncio.to_thread(service.analyze, ticker)
         states = card.get("turtle", {})
@@ -279,7 +304,7 @@ def run_discord_bot(root: Path | None = None, *, live_alerts: bool = False,
         if not await require_access(interaction):
             return
         ticker = normalize_symbol(ticker)
-        user_symbols[interaction_key(interaction)] = ticker
+        conversations.remember(interaction_key(interaction), "", "", ticker)
         await interaction.response.defer(ephemeral=True, thinking=True)
         card = await asyncio.to_thread(service.analyze, ticker)
         historical, sentiment = card.get("flow", {}), card.get("sentiment", {})
@@ -309,14 +334,7 @@ def run_discord_bot(root: Path | None = None, *, live_alerts: bool = False,
             return
         await interaction.response.defer(ephemeral=True, thinking=True)
         card = await asyncio.to_thread(service.analyze, normalize_symbol(ticker))
-        if card.get("result_status") != "snapshot":
-            message = render_text(card)
-        else:
-            change = card.get("change_pct")
-            message = (f"{ticker.upper()} 最新仓库日线收盘 {card['close']:.2f}，截至 {card['as_of']}；"
-                       f"日变化 {change:+.2%}" if change is not None else
-                       f"{ticker.upper()} 最新仓库日线收盘 {card['close']:.2f}，截至 {card['as_of']}；变化率不足")
-            message += f"\n来源 {card.get('data_source')}；数据状态 {card.get('data_quality')}。不是实时报价。"
+        message = format_quote(card, ticker.upper())
         await interaction.followup.send(message, ephemeral=True)
         fresh = card.get("result_status") == "snapshot" and card.get("data_quality") == "fresh" and bool(card.get("as_of"))
         audit_interaction(interaction, True, "quote_ok" if fresh else "quote_degraded")
@@ -345,14 +363,13 @@ def run_discord_bot(root: Path | None = None, *, live_alerts: bool = False,
         if not await require_access(interaction):
             return
         key = interaction_key(interaction)
-        default = conversations.last_ticker(key) or user_symbols.get(key, "")
+        default = conversations.last_ticker(key)
         mode, ticker = parse_chinese_query(question, default)
         if mode == "clear":
             conversations.clear(key)
-            user_symbols.pop(key, None)
             return await interaction.response.send_message("本账号在当前频道的临时上下文已清除。", ephemeral=True)
         if ticker:
-            user_symbols[key] = ticker
+            conversations.remember(key, question, "", ticker)
             conversations.remember(key, question, "", ticker)
         if mode == "help":
             return await interaction.response.send_message(
@@ -455,7 +472,7 @@ def run_discord_bot(root: Path | None = None, *, live_alerts: bool = False,
                                 f"情绪 {sentiment.get('score') if sentiment.get('score') is not None else '数据不足'} ({sentiment.get('label', '未知')})，截至 {sentiment.get('as_of') or '未知'}。"
                                 "盘中逐笔大单未在此查询，不能判断实时大单买入。")
                 elif intent.tool == "quote":
-                    response = render_text(card).splitlines()[0] + "。这是仓库日线快照，不是实时报价。"
+                    response = format_quote(card, ticker)
                 else:
                     response = render_text(card)
                 if card.get("result_status") == "snapshot" and intent.tool in {"report", "wave", "turtle", "analyze"}:
@@ -464,7 +481,7 @@ def run_discord_bot(root: Path | None = None, *, live_alerts: bool = False,
                         indices = [1] if intent.tool == "wave" else [2] if intent.tool == "turtle" else [0, 1, 2] if intent.tool == "report" else [0]
                         import shutil
                         for index in indices:
-                            target = runtime_root / f"chat-{gid}-{cid}-{uid}-{index}.png"
+                            target = runtime_root / f"chat-{gid}-{cid}-{uid}-{uuid.uuid4().hex}-{index}.png"
                             shutil.copyfile(rendered["charts"][index], target)
                             attachments.append(target)
             for start in range(0, len(response), 1800):
