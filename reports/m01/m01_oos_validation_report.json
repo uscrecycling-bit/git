@@ -1,0 +1,300 @@
+{
+  "model_id": "sqrc.v3.m01_market_regime",
+  "status": "completed_rolling_oos",
+  "min_train_sessions": 252,
+  "oos_step_sessions": 63,
+  "sealed_cutoff": "2025-07-01",
+  "total_folds": 40,
+  "pre_seal_oos": {
+    "sessions": 2134,
+    "per_state_fwd_20d": {
+      "strong_bull": {
+        "state_zh": "强势牛市",
+        "days": 757,
+        "share": 0.3547,
+        "fwd_obs": 757,
+        "mean_fwd_20d": 0.0136,
+        "positive_rate": 0.7688
+      },
+      "weak_bull": {
+        "state_zh": "弱势牛市",
+        "days": 641,
+        "share": 0.3004,
+        "fwd_obs": 641,
+        "mean_fwd_20d": 0.0052,
+        "positive_rate": 0.6708
+      },
+      "top_risk": {
+        "state_zh": "顶部风险",
+        "days": 188,
+        "share": 0.0881,
+        "fwd_obs": 188,
+        "mean_fwd_20d": 0.0034,
+        "positive_rate": 0.5745
+      },
+      "bear": {
+        "state_zh": "熊市",
+        "days": 174,
+        "share": 0.0815,
+        "fwd_obs": 174,
+        "mean_fwd_20d": 0.036,
+        "positive_rate": 0.6897
+      },
+      "bottom_building": {
+        "state_zh": "底部构筑",
+        "days": 24,
+        "share": 0.0112,
+        "fwd_obs": 24,
+        "mean_fwd_20d": 0.0595,
+        "positive_rate": 1.0
+      },
+      "recovery_confirmed": {
+        "state_zh": "复苏确认",
+        "days": 222,
+        "share": 0.104,
+        "fwd_obs": 222,
+        "mean_fwd_20d": 0.0134,
+        "positive_rate": 0.6667
+      },
+      "unknown": {
+        "state_zh": "未知状态",
+        "days": 128,
+        "share": 0.06,
+        "fwd_obs": 128,
+        "mean_fwd_20d": 0.0051,
+        "positive_rate": 0.5469
+      }
+    },
+    "warnings_eval": {
+      "W1_index_up_breadth_down": {
+        "events": 29,
+        "mean_fwd_20d": 0.0067,
+        "hit_rate": 0.1724,
+        "false_alarm_rate": 0.8276,
+        "median_lead_days": 13
+      },
+      "W2_new_high_narrow_participation": {
+        "events": 18,
+        "mean_fwd_20d": -0.001,
+        "hit_rate": 0.1667,
+        "false_alarm_rate": 0.8333,
+        "median_lead_days": 11
+      },
+      "W3_tech_smallcap_divergence": {
+        "events": 39,
+        "mean_fwd_20d": -0.0019,
+        "hit_rate": 0.2051,
+        "false_alarm_rate": 0.7949,
+        "median_lead_days": 15.0
+      },
+      "W4_vix_bond_vol_stress": {
+        "events": 23,
+        "mean_fwd_20d": 0.0297,
+        "hit_rate": 0.2609,
+        "false_alarm_rate": 0.7391,
+        "median_lead_days": 7.5
+      },
+      "W5_expanding_new_lows": {
+        "events": 0,
+        "mean_fwd_20d": null,
+        "hit_rate": null,
+        "false_alarm_rate": null,
+        "median_lead_days": null
+      },
+      "W6_breadth_repair_from_extreme": {
+        "events": 10,
+        "mean_fwd_20d": 0.0092,
+        "hit_rate": 0.4,
+        "false_alarm_rate": 0.6,
+        "median_lead_days": 12.5
+      }
+    }
+  },
+  "sealed_oos": {
+    "sessions": 372,
+    "per_state_fwd_20d": {
+      "strong_bull": {
+        "state_zh": "强势牛市",
+        "days": 88,
+        "share": 0.2366,
+        "fwd_obs": 88,
+        "mean_fwd_20d": -0.0001,
+        "positive_rate": 0.5
+      },
+      "weak_bull": {
+        "state_zh": "弱势牛市",
+        "days": 120,
+        "share": 0.3226,
+        "fwd_obs": 117,
+        "mean_fwd_20d": 0.0024,
+        "positive_rate": 0.6068
+      },
+      "top_risk": {
+        "state_zh": "顶部风险",
+        "days": 93,
+        "share": 0.25,
+        "fwd_obs": 93,
+        "mean_fwd_20d": 0.0064,
+        "positive_rate": 0.6882
+      },
+      "bear": {
+        "state_zh": "熊市",
+        "days": 19,
+        "share": 0.0511,
+        "fwd_obs": 7,
+        "mean_fwd_20d": 0.1042,
+        "positive_rate": 1.0
+      },
+      "bottom_building": {
+        "state_zh": "底部构筑",
+        "days": 9,
+        "share": 0.0242,
+        "fwd_obs": 4,
+        "mean_fwd_20d": 0.0873,
+        "positive_rate": 1.0
+      },
+      "recovery_confirmed": {
+        "state_zh": "复苏确认",
+        "days": 43,
+        "share": 0.1156,
+        "fwd_obs": 43,
+        "mean_fwd_20d": 0.0304,
+        "positive_rate": 0.907
+      }
+    },
+    "warnings_eval": {
+      "W1_index_up_breadth_down": {
+        "events": 13,
+        "mean_fwd_20d": 0.0097,
+        "hit_rate": 0.0,
+        "false_alarm_rate": 1.0,
+        "median_lead_days": null
+      },
+      "W2_new_high_narrow_participation": {
+        "events": 9,
+        "mean_fwd_20d": 0.0081,
+        "hit_rate": 0.0,
+        "false_alarm_rate": 1.0,
+        "median_lead_days": null
+      },
+      "W3_tech_smallcap_divergence": {
+        "events": 3,
+        "mean_fwd_20d": -0.0303,
+        "hit_rate": 0.3333,
+        "false_alarm_rate": 0.6667,
+        "median_lead_days": 6
+      },
+      "W4_vix_bond_vol_stress": {
+        "events": 0,
+        "mean_fwd_20d": null,
+        "hit_rate": null,
+        "false_alarm_rate": null,
+        "median_lead_days": null
+      },
+      "W5_expanding_new_lows": {
+        "events": 0,
+        "mean_fwd_20d": null,
+        "hit_rate": null,
+        "false_alarm_rate": null,
+        "median_lead_days": null
+      },
+      "W6_breadth_repair_from_extreme": {
+        "events": 3,
+        "mean_fwd_20d": 0.0296,
+        "hit_rate": 0.3333,
+        "false_alarm_rate": 0.6667,
+        "median_lead_days": 7
+      }
+    }
+  },
+  "folds_sample_tail": [
+    {
+      "fold": 33,
+      "train_end": "2025-01-07",
+      "oos_start": "2025-01-08",
+      "oos_end": "2025-04-09",
+      "sessions": 63,
+      "touches_seal": false,
+      "spy_oos_return": -0.0665,
+      "dominant_state": "weak_bull",
+      "unknown_share": 0.0
+    },
+    {
+      "fold": 34,
+      "train_end": "2025-04-09",
+      "oos_start": "2025-04-10",
+      "oos_end": "2025-07-11",
+      "sessions": 63,
+      "touches_seal": true,
+      "spy_oos_return": 0.1923,
+      "dominant_state": "recovery_confirmed",
+      "unknown_share": 0.0
+    },
+    {
+      "fold": 35,
+      "train_end": "2025-07-11",
+      "oos_start": "2025-07-14",
+      "oos_end": "2025-10-09",
+      "sessions": 63,
+      "touches_seal": true,
+      "spy_oos_return": 0.0772,
+      "dominant_state": "top_risk",
+      "unknown_share": 0.0
+    },
+    {
+      "fold": 36,
+      "train_end": "2025-10-09",
+      "oos_start": "2025-10-10",
+      "oos_end": "2026-01-09",
+      "sessions": 63,
+      "touches_seal": true,
+      "spy_oos_return": 0.066,
+      "dominant_state": "weak_bull",
+      "unknown_share": 0.0
+    },
+    {
+      "fold": 37,
+      "train_end": "2026-01-09",
+      "oos_start": "2026-01-12",
+      "oos_end": "2026-04-13",
+      "sessions": 63,
+      "touches_seal": true,
+      "spy_oos_return": -0.0103,
+      "dominant_state": "strong_bull",
+      "unknown_share": 0.0
+    },
+    {
+      "fold": 38,
+      "train_end": "2026-04-13",
+      "oos_start": "2026-04-14",
+      "oos_end": "2026-07-14",
+      "sessions": 63,
+      "touches_seal": true,
+      "spy_oos_return": 0.0854,
+      "dominant_state": "recovery_confirmed",
+      "unknown_share": 0.0
+    },
+    {
+      "fold": 39,
+      "train_end": "2026-07-14",
+      "oos_start": "2026-07-15",
+      "oos_end": "2026-10-12",
+      "sessions": 63,
+      "touches_seal": true,
+      "spy_oos_return": 0.0334,
+      "dominant_state": "strong_bull",
+      "unknown_share": 0.0
+    },
+    {
+      "fold": 40,
+      "train_end": "2026-10-12",
+      "oos_start": "2026-10-13",
+      "oos_end": "2026-12-21",
+      "sessions": 49,
+      "touches_seal": true,
+      "spy_oos_return": -0.0567,
+      "dominant_state": "weak_bull",
+      "unknown_share": 0.0
+    }
+  ]
+}
