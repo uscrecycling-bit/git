@@ -40,7 +40,10 @@ def evaluate(board: pd.DataFrame, picks: set, gate: dict, *, as_of=None) -> pd.D
         rows = rows.loc[dates == target].copy()
     rows = rows.set_index("代码")
     scores = score_candidates(rows.index, picks)
-    return apply_discipline(rows, scores, gate)
+    result = apply_discipline(rows, scores, gate)
+    if "price_as_of" in rows.columns:
+        result["price_as_of"] = rows["price_as_of"].to_numpy()
+    return result
 
 
 class SQM:
