@@ -104,7 +104,8 @@ def parse_intent(text: str, last_ticker: str = "") -> Intent:
                    if alias.isascii() else alias in raw)
         if matched:
             symbols.add(symbol)
-    for candidate in _SYMBOL.findall(raw):
+    scan_text = re.sub(r"(?<![A-Za-z0-9])F(?=(?:分数|-?score))", " ", raw, flags=re.I)
+    for candidate in _SYMBOL.findall(scan_text):
         if candidate == candidate.upper() and candidate not in _NON_TICKERS:
             symbols.add(candidate.replace(".", "-"))
     if len(symbols) > 1:
