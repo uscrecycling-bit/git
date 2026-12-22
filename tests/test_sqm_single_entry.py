@@ -88,7 +88,7 @@ def test_nyse_calendar_weekend_holiday_and_stale_source(tmp_path):
 
 
 def test_website_sixa_discord_and_report_share_one_formal_result(tmp_path):
-    day = "2026-12-04"
+    day = expected_completed_session()
     path = tmp_path / "data" / "resonance_board.csv"
     path.parent.mkdir()
     pd.DataFrame([{"代码": "TSLA", "price_as_of": day, "统一结论": "✅ 买（价值因子）",
