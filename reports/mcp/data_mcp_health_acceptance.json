@@ -10,22 +10,25 @@
     "VST"
   ],
   "multi_agent_snapshot_ids": {
-    "muse": "sqrc-data-2:data/kline/TSLA.csv:TSLA:2026-12-18:181fe985ee3f54ec",
-    "claude": "sqrc-data-2:data/kline/TSLA.csv:TSLA:2026-12-18:181fe985ee3f54ec",
-    "chatgpt": "sqrc-data-2:data/kline/TSLA.csv:TSLA:2026-12-18:181fe985ee3f54ec",
-    "codex": "sqrc-data-2:data/kline/TSLA.csv:TSLA:2026-12-18:181fe985ee3f54ec",
-    "antigravity": "sqrc-data-2:data/kline/TSLA.csv:TSLA:2026-12-18:181fe985ee3f54ec"
+    "muse": "sqrc-data-2:data/kline/TSLA.csv:TSLA:2026-12-18:6ae326924e32f5eb",
+    "claude": "sqrc-data-2:data/kline/TSLA.csv:TSLA:2026-12-18:6ae326924e32f5eb",
+    "chatgpt": "sqrc-data-2:data/kline/TSLA.csv:TSLA:2026-12-18:6ae326924e32f5eb",
+    "codex": "sqrc-data-2:data/kline/TSLA.csv:TSLA:2026-12-18:6ae326924e32f5eb",
+    "antigravity": "sqrc-data-2:data/kline/TSLA.csv:TSLA:2026-12-18:6ae326924e32f5eb"
   },
   "checks": {
-    "multi_agent_same_snapshot_id": true,
+    "multi_agent_same_snapshot_id_across_different_received_at": true,
     "snapshot_id_changes_on_data_mutation": true,
+    "default_deny_blocks_new_agent_before_reader_call": true,
+    "future_event_and_heartbeat_rejected": true,
+    "unbound_provider_no_spoofing": true,
     "data_status_zero_row_leakage": true,
     "ohlcv_explicit_dates_preserved": true,
+    "single_day_gap_spcx_fails_valid": true,
     "stale_qqq_not_realtime": true,
-    "gappy_spcx_detected": true,
     "disconnected_vst_detected": true,
+    "unknown_adjustment_not_default_true": true,
     "schwab_disabled_default_denied": true,
-    "license_gate_default_denied": true,
     "no_institutional_flow_overclaim": true
   },
   "all_passed": true,
@@ -33,8 +36,8 @@
     {
       "ticker": "TSLA",
       "source": "data/kline/TSLA.csv",
-      "source_provider": "alpaca",
-      "source_verified": true,
+      "source_provider": "repository",
+      "adjustment_status": "adjusted",
       "as_of": "2026-12-18",
       "received_at": "2026-12-21T15:30:00Z",
       "session": "closed_daily_snapshot",
@@ -49,11 +52,16 @@
       "ohlcv_integrity": {
         "valid": true,
         "bar_count": 5,
+        "frequency": "1d",
+        "calendar_source": "builtin_nyse_fallback",
         "ordered": true,
         "has_duplicates": false,
         "duplicate_dates": [],
+        "non_trading_dates": [],
         "gap_count": 0,
         "gaps": [],
+        "halted_sessions": [],
+        "pre_listing_excluded": 0,
         "invalid_rows": 0,
         "issues": []
       },
@@ -61,15 +69,14 @@
       "flow_status": "fresh",
       "flow_institutional_inferred": false,
       "option_chain_status": "unavailable",
-      "option_chain_boundary": "option_chain_volume_is_not_directional_block_flow",
-      "snapshot_id_status": "sqrc-data-2:data/kline/TSLA.csv:TSLA:2026-12-18:58c7a77c667d22a6",
-      "snapshot_id_ohlcv": "sqrc-data-2:data/kline/TSLA.csv:TSLA:2026-12-18:181fe985ee3f54ec"
+      "snapshot_id_status": "sqrc-data-2:data/kline/TSLA.csv:TSLA:2026-12-18:5dea32dba9a3d2c4",
+      "snapshot_id_quote": "sqrc-data-2:data/kline/TSLA.csv:TSLA:2026-12-18:6ae326924e32f5eb"
     },
     {
       "ticker": "NVDA",
       "source": "data/kline/NVDA.csv",
-      "source_provider": "alpaca",
-      "source_verified": true,
+      "source_provider": "repository",
+      "adjustment_status": "unknown",
       "as_of": "2026-12-18",
       "received_at": "2026-12-21T15:30:00Z",
       "session": "closed_daily_snapshot",
@@ -84,11 +91,16 @@
       "ohlcv_integrity": {
         "valid": true,
         "bar_count": 5,
+        "frequency": "1d",
+        "calendar_source": "builtin_nyse_fallback",
         "ordered": true,
         "has_duplicates": false,
         "duplicate_dates": [],
+        "non_trading_dates": [],
         "gap_count": 0,
         "gaps": [],
+        "halted_sessions": [],
+        "pre_listing_excluded": 0,
         "invalid_rows": 0,
         "issues": []
       },
@@ -96,15 +108,14 @@
       "flow_status": "missing",
       "flow_institutional_inferred": false,
       "option_chain_status": "unavailable",
-      "option_chain_boundary": "option_chain_volume_is_not_directional_block_flow",
-      "snapshot_id_status": "sqrc-data-2:data/kline/NVDA.csv:NVDA:2026-12-18:66c447a0039cb518",
-      "snapshot_id_ohlcv": "sqrc-data-2:data/kline/NVDA.csv:NVDA:2026-12-18:b0927992a57e52da"
+      "snapshot_id_status": "sqrc-data-2:data/kline/NVDA.csv:NVDA:2026-12-18:bc93f619d2a4356e",
+      "snapshot_id_quote": "sqrc-data-2:data/kline/NVDA.csv:NVDA:2026-12-18:2f59a7f2de371834"
     },
     {
       "ticker": "SPY",
       "source": "yahoo_finance:SPY",
       "source_provider": "yahoo_finance",
-      "source_verified": true,
+      "adjustment_status": "unknown",
       "as_of": "2026-12-18",
       "received_at": "2026-12-21T15:30:00Z",
       "session": "closed_daily_snapshot",
@@ -119,11 +130,16 @@
       "ohlcv_integrity": {
         "valid": true,
         "bar_count": 5,
+        "frequency": "1d",
+        "calendar_source": "builtin_nyse_fallback",
         "ordered": true,
         "has_duplicates": false,
         "duplicate_dates": [],
+        "non_trading_dates": [],
         "gap_count": 0,
         "gaps": [],
+        "halted_sessions": [],
+        "pre_listing_excluded": 0,
         "invalid_rows": 0,
         "issues": []
       },
@@ -131,15 +147,14 @@
       "flow_status": "missing",
       "flow_institutional_inferred": false,
       "option_chain_status": "unavailable",
-      "option_chain_boundary": "option_chain_volume_is_not_directional_block_flow",
-      "snapshot_id_status": "sqrc-data-2:yahoo_finance:SPY:SPY:2026-12-18:4e864539c19b30c0",
-      "snapshot_id_ohlcv": "sqrc-data-2:yahoo_finance:SPY:SPY:2026-12-18:7bb2fc35fd2d2274"
+      "snapshot_id_status": "sqrc-data-2:yahoo_finance:SPY:SPY:2026-12-18:61b51f4d432bb6fe",
+      "snapshot_id_quote": "sqrc-data-2:yahoo_finance:SPY:SPY:2026-12-18:428a38188f38fe78"
     },
     {
       "ticker": "QQQ",
       "source": "data/kline/QQQ.csv",
-      "source_provider": "alpaca",
-      "source_verified": true,
+      "source_provider": "repository",
+      "adjustment_status": "adjusted",
       "as_of": "2026-12-11",
       "received_at": "2026-12-21T15:30:00Z",
       "session": "closed_daily_snapshot",
@@ -154,11 +169,16 @@
       "ohlcv_integrity": {
         "valid": true,
         "bar_count": 4,
+        "frequency": "1d",
+        "calendar_source": "builtin_nyse_fallback",
         "ordered": true,
         "has_duplicates": false,
         "duplicate_dates": [],
+        "non_trading_dates": [],
         "gap_count": 0,
         "gaps": [],
+        "halted_sessions": [],
+        "pre_listing_excluded": 0,
         "invalid_rows": 0,
         "issues": []
       },
@@ -166,15 +186,14 @@
       "flow_status": "missing",
       "flow_institutional_inferred": false,
       "option_chain_status": "unavailable",
-      "option_chain_boundary": "option_chain_volume_is_not_directional_block_flow",
-      "snapshot_id_status": "sqrc-data-2:data/kline/QQQ.csv:QQQ:2026-12-11:f8d12bbc4332ffc1",
-      "snapshot_id_ohlcv": "sqrc-data-2:data/kline/QQQ.csv:QQQ:2026-12-11:d3a851dd2e61c147"
+      "snapshot_id_status": "sqrc-data-2:data/kline/QQQ.csv:QQQ:2026-12-11:189d0aa032aefaa4",
+      "snapshot_id_quote": "sqrc-data-2:data/kline/QQQ.csv:QQQ:2026-12-11:3b5cfef8632ff471"
     },
     {
       "ticker": "SPCX",
       "source": "data/kline/SPCX.csv",
-      "source_provider": "alpaca",
-      "source_verified": true,
+      "source_provider": "repository",
+      "adjustment_status": "unknown",
       "as_of": "2026-12-18",
       "received_at": "2026-12-21T15:30:00Z",
       "session": "closed_daily_snapshot",
@@ -183,42 +202,44 @@
       "freshness": "gappy",
       "is_realtime": false,
       "stream_status": "gap_detected",
-      "coverage": 5,
+      "coverage": 4,
       "data_status_rows_redacted": true,
       "ohlcv_all_bars_have_dates": true,
       "ohlcv_integrity": {
-        "valid": true,
-        "bar_count": 5,
+        "valid": false,
+        "bar_count": 4,
+        "frequency": "1d",
+        "calendar_source": "builtin_nyse_fallback",
         "ordered": true,
         "has_duplicates": false,
         "duplicate_dates": [],
-        "gap_count": 3,
+        "non_trading_dates": [],
+        "gap_count": 1,
         "gaps": [
-          "2026-12-11",
-          "2026-12-14",
           "2026-12-15"
         ],
+        "halted_sessions": [],
+        "pre_listing_excluded": 0,
         "invalid_rows": 0,
         "issues": [
-          "date_gaps:3"
+          "date_gaps:1"
         ]
       },
       "quote_is_realtime": false,
       "flow_status": "missing",
       "flow_institutional_inferred": false,
       "option_chain_status": "unavailable",
-      "option_chain_boundary": "option_chain_volume_is_not_directional_block_flow",
-      "snapshot_id_status": "sqrc-data-2:data/kline/SPCX.csv:SPCX:2026-12-18:ebafb90c3a7c2710",
-      "snapshot_id_ohlcv": "sqrc-data-2:data/kline/SPCX.csv:SPCX:2026-12-18:381b227b71293bf4"
+      "snapshot_id_status": "sqrc-data-2:data/kline/SPCX.csv:SPCX:2026-12-18:017daea15c191845",
+      "snapshot_id_quote": "sqrc-data-2:data/kline/SPCX.csv:SPCX:2026-12-18:01f81577f57a12b1"
     },
     {
       "ticker": "VST",
       "source": "alpaca:stream:VST",
-      "source_provider": "alpaca",
-      "source_verified": true,
+      "source_provider": "repository",
+      "adjustment_status": "unknown",
       "as_of": "2026-12-18T14:00:00Z",
       "received_at": "2026-12-21T15:30:00Z",
-      "session": "delayed_or_offline",
+      "session": "regular",
       "delay": "unavailable",
       "delay_seconds": 264600.0,
       "freshness": "missing",
@@ -232,9 +253,8 @@
       "flow_status": "missing",
       "flow_institutional_inferred": false,
       "option_chain_status": "unavailable",
-      "option_chain_boundary": "option_chain_volume_is_not_directional_block_flow",
-      "snapshot_id_status": "sqrc-data-2:alpaca:stream:VST:VST:2026-12-18T14:00:00Z:9c5244cd39917269",
-      "snapshot_id_ohlcv": "sqrc-data-2:alpaca:stream:VST:VST:2026-12-18T14:00:00Z:df9fca386abd016b"
+      "snapshot_id_status": "sqrc-data-2:alpaca:stream:VST:VST:2026-12-18T14:00:00Z:c234c22c2b36dcc0",
+      "snapshot_id_quote": "sqrc-data-2:alpaca:stream:VST:VST:2026-12-18T14:00:00Z:eba0dc7ba8a58b8a"
     }
   ]
 }
