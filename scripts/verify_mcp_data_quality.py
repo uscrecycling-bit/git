@@ -1,23 +1,29 @@
 """Simulated offline acceptance matrix and sanitized health report for SQRC Data MCP.
 
-Covers the 6 core verification tickers required by PR #157 / ChatGPT review:
+Covers the 6 core verification tickers required by PR #157 / PR #159 / ChatGPT review:
 - TSLA: fresh Alpaca-derived repository daily snapshot + daily derived flow (non-tick)
 - NVDA: fresh Alpaca-derived repository daily snapshot
-- SPY:  Yahoo Finance delayed normalized format
+- SPY:  explicitly bound Yahoo Finance delayed provider (hard-locked is_realtime=False)
 - QQQ:  stale snapshot (verifies is_realtime=False and stream_status=stale_snapshot)
-- SPCX: gappy OHLCV history + missing flow (verifies gap detection and explicit missingness)
+- SPCX: single-day & multi-day NYSE trading gap + missing flow (verifies valid=False & gap detection)
 - VST:  disconnected stream + Schwab disabled default-deny check (zero fabricated data)
 
-Also verifies multi-Agent same-snapshot consistency (muse, claude, chatgpt, codex,
-antigravity), content-hash mutation sensitivity, metadata-only `data_status`,
-default-deny license enforcement, and option-chain/flow inference boundaries.
+Also verifies:
+- Multi-Agent (`muse`, `claude`, `chatgpt`, `codex`, `antigravity`) querying at
+  DIFFERENT `received_at` timestamps receive the EXACT SAME `snapshot_id`
+- Content mutation changes `snapshot_id`
+- Default-deny `LicensePolicy()` denies ungranted agents BEFORE calling reader
+- Future event/heartbeat timestamps are rejected and never marked realtime
+- Unbound provider requests return `unavailable` without spoofing another reader
+- Unknown `adjusted` stays `None` / `"unknown"` (never defaults to `True`)
+- `data_status` leaks zero market rows
 
 No secrets, no network calls, no Schwab OAuth, no paid services, no trading.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import json
 from pathlib import Path
 import sys
@@ -27,12 +33,13 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from apps.sqrc_data_mcp.schemas import assess_freshness_and_stream  # noqa: E402
 from apps.sqrc_data_mcp.server import (  # noqa: E402
     AccessControl,
-    AgentGrant,
     DataTools,
     LicenseDeniedError,
     LicensePolicy,
+    ProviderBinding,
     UnifiedMarketDataClient,
 )
 
@@ -50,11 +57,12 @@ class MockDataset:
     as_of: str | None
     status: str
     detail: str = ""
-    provider: str = "alpaca"
     license_id: str | None = None
     is_streaming: bool = False
     last_heartbeat_at: str | None = None
     is_daily_snapshot: bool = True
+    adjustment_status: str = "unknown"
+    frequency: str = "1d"
 
 
 def _sample_bars(dates: list[str], base: float) -> list[dict[str, Any]]:
@@ -73,8 +81,8 @@ def _sample_bars(dates: list[str], base: float) -> list[dict[str, Any]]:
     return rows
 
 
-class AcceptanceMockReader:
-    """Deterministic simulated repository reader for the 6-ticker acceptance matrix."""
+class AcceptanceRepositoryReader:
+    """Deterministic simulated repository reader for Alpaca-derived snapshots."""
 
     def __init__(self, *, tsla_close_bump: float = 0.0):
         self._tsla_close_bump = tsla_close_bump
@@ -83,44 +91,19 @@ class AcceptanceMockReader:
         recent = ["2026-12-14", "2026-12-15", "2026-12-16", "2026-12-17", "2026-12-18"]
         if ticker == "TSLA":
             bars = _sample_bars(recent, 372.0 + self._tsla_close_bump)
-            return MockDataset(bars, "data/kline/TSLA.csv", "2026-12-18", "fresh", "Alpaca 派生日线快照（模拟验收）", provider="alpaca")
+            return MockDataset(bars, "data/kline/TSLA.csv", "2026-12-18", "fresh", "Alpaca 派生日线快照（模拟验收）", adjustment_status="adjusted")
         if ticker == "NVDA":
             bars = _sample_bars(recent, 134.0)
-            return MockDataset(bars, "data/kline/NVDA.csv", "2026-12-18", "fresh", "Alpaca 派生日线快照（模拟验收）", provider="alpaca")
-        if ticker == "SPY":
-            bars = _sample_bars(recent, 715.0)
-            return MockDataset(
-                bars,
-                "yahoo_finance:SPY",
-                "2026-12-18",
-                "fresh",
-                "Yahoo Finance 延迟日线快照（模拟验收）",
-                provider="yahoo_finance",
-                license_id="yahoo_unofficial_delayed",
-            )
+            return MockDataset(bars, "data/kline/NVDA.csv", "2026-12-18", "fresh", "Alpaca 派生日线快照（模拟验收）", adjustment_status="unknown")
         if ticker == "QQQ":
             stale_dates = ["2026-12-08", "2026-12-09", "2026-12-10", "2026-12-11"]
             bars = _sample_bars(stale_dates, 650.0)
-            return MockDataset(
-                bars,
-                "data/kline/QQQ.csv",
-                "2026-12-11",
-                "stale",
-                "旧快照停在 2026-12-11（模拟验收：不得标实时）",
-                provider="alpaca",
-            )
+            return MockDataset(bars, "data/kline/QQQ.csv", "2026-12-11", "stale", "旧快照停在 2026-12-11（不得标实时）", adjustment_status="adjusted")
         if ticker == "SPCX":
-            # Intentional 3-weekday gap between 2026-12-10 and 2026-12-16
-            gappy_dates = ["2026-12-09", "2026-12-10", "2026-12-16", "2026-12-17", "2026-12-18"]
+            # Missing single Tuesday 2026-12-15 -> must trigger gap_count=1 and valid=False
+            gappy_dates = ["2026-12-14", "2026-12-16", "2026-12-17", "2026-12-18"]
             bars = _sample_bars(gappy_dates, 148.0)
-            return MockDataset(
-                bars,
-                "data/kline/SPCX.csv",
-                "2026-12-18",
-                "gappy",
-                "历史存在交易日缺口（模拟验收）",
-                provider="alpaca",
-            )
+            return MockDataset(bars, "data/kline/SPCX.csv", "2026-12-18", "fresh", "缺失单交易日 2026-12-15（模拟验收）", adjustment_status="unknown")
         if ticker == "VST":
             return MockDataset(
                 None,
@@ -128,18 +111,26 @@ class AcceptanceMockReader:
                 "2026-12-18T14:00:00Z",
                 "missing",
                 "行情流断流 / 无可用快照（模拟验收）",
-                provider="alpaca",
                 is_streaming=True,
-                last_heartbeat_at="2026-12-21T15:00:00Z",  # 30 minutes stale -> disconnected!
+                last_heartbeat_at="2026-12-21T15:00:00Z",
                 is_daily_snapshot=False,
             )
-        return MockDataset(None, "data/kline", None, "missing", f"无 {ticker} 模拟数据", provider="alpaca")
+        return MockDataset(None, "data/kline", None, "missing", f"无 {ticker} 模拟数据")
 
     def flow(self, ticker: str) -> MockDataset:
         if ticker == "TSLA":
             rows = [{"日期": "2026-12-18", "收盘": 376.03, "主动净流入": 125000000.0, "大单净买": 85000000.0}]
-            return MockDataset(rows, "data/flow/TSLA.csv", "2026-12-18", "fresh", "每日派生汇总；无逐笔不推断机构净流入", provider="alpaca")
-        return MockDataset(None, f"data/flow/{ticker}.csv", None, "missing", "没有主力资金汇总文件", provider="alpaca")
+            return MockDataset(rows, "data/flow/TSLA.csv", "2026-12-18", "fresh", "每日派生汇总；无逐笔不推断机构净流入")
+        return MockDataset(None, f"data/flow/{ticker}.csv", None, "missing", "没有主力资金汇总文件")
+
+
+class AcceptanceYahooReader:
+    """Separate bound mock Yahoo reader (offline format simulation, no network)."""
+
+    def history(self, ticker: str) -> MockDataset:
+        recent = ["2026-12-14", "2026-12-15", "2026-12-16", "2026-12-17", "2026-12-18"]
+        bars = _sample_bars(recent, 715.0)
+        return MockDataset(bars, f"yahoo_finance:{ticker}", "2026-12-18", "fresh", "Yahoo 延迟模拟快照（非实时）", adjustment_status="unknown")
 
 
 def run_acceptance_matrix(
@@ -147,23 +138,48 @@ def run_acceptance_matrix(
     json_out: Path | None = DEFAULT_JSON_OUT,
     md_out: Path | None = DEFAULT_MD_OUT,
 ) -> dict[str, Any]:
-    reader = AcceptanceMockReader()
-    tools = DataTools(reader, now_fn=lambda: FIXED_NOW, schwab_enabled=False)
-    tokens = {
-        "tok_muse": "muse",
-        "tok_claude": "claude",
-        "tok_chatgpt": "chatgpt",
-        "tok_codex": "codex",
-        "tok_antigravity": "antigravity",
+    agents = ("muse", "claude", "chatgpt", "codex", "antigravity")
+    policy = LicensePolicy.repository_readonly(
+        agents,
+        extra_sources={"yahoo_finance_delayed"},
+        extra_licenses={"yahoo_unofficial_delayed"},
+    )
+    providers = {
+        "repository": ProviderBinding(
+            provider="repository",
+            reader=AcceptanceRepositoryReader(),
+            source_id="repository_snapshot",
+            license_id="repository_snapshot_private",
+            realtime_entitled=False,
+            connection_mode="repository_snapshot",
+        ),
+        "yahoo_finance": ProviderBinding(
+            provider="yahoo_finance",
+            reader=AcceptanceYahooReader(),
+            source_id="yahoo_finance_delayed",
+            license_id="yahoo_unofficial_delayed",
+            realtime_entitled=False,
+            connection_mode="simulated_format_binding",
+        ),
     }
-    access = AccessControl(tokens, limit=100, window=60)
+
+    clock_offset = [0]
+    tools = DataTools(
+        providers=providers,
+        license_policy=policy,
+        now_fn=lambda: FIXED_NOW + timedelta(seconds=clock_offset[0]),
+        schwab_enabled=False,
+    )
+    tokens = {f"tok_{a}": a for a in agents}
+    access = AccessControl(tokens, limit=100, window=60, policy=policy)
     client = UnifiedMarketDataClient(tools=tools, access=access)
 
     matrix: list[dict[str, Any]] = []
     for ticker in ACCEPTANCE_TICKERS:
-        status_res = client.query(token="tok_antigravity", tool="data_status", arguments={"ticker": ticker})
-        ohlcv_res = client.query(token="tok_antigravity", tool="ohlcv", arguments={"ticker": ticker, "limit": 5})
-        quote_res = client.query(token="tok_antigravity", tool="quote", arguments={"ticker": ticker})
+        prov = "yahoo_finance" if ticker == "SPY" else "repository"
+        status_res = client.query(token="tok_antigravity", tool="data_status", arguments={"ticker": ticker, "provider": prov})
+        ohlcv_res = client.query(token="tok_antigravity", tool="ohlcv", arguments={"ticker": ticker, "limit": 5, "provider": prov})
+        quote_res = client.query(token="tok_antigravity", tool="quote", arguments={"ticker": ticker, "provider": prov})
         flow_res = client.query(token="tok_antigravity", tool="flow", arguments={"ticker": ticker})
         opt_res = client.query(token="tok_antigravity", tool="option_chain", arguments={"ticker": ticker})
 
@@ -173,7 +189,7 @@ def run_acceptance_matrix(
             "ticker": ticker,
             "source": status_res["source"],
             "source_provider": status_res["source_provider"],
-            "source_verified": status_res["source_verified"],
+            "adjustment_status": status_res["adjustment_status"],
             "as_of": status_res["as_of"],
             "received_at": status_res["received_at"],
             "session": status_res["session"],
@@ -190,48 +206,79 @@ def run_acceptance_matrix(
             "flow_status": flow_res["freshness"],
             "flow_institutional_inferred": flow_res.get("institutional_net_flow_inferred", False),
             "option_chain_status": opt_res["quality"],
-            "option_chain_boundary": opt_res.get("inference_boundary", ""),
             "snapshot_id_status": status_res["snapshot_id"],
-            "snapshot_id_ohlcv": ohlcv_res["snapshot_id"],
+            "snapshot_id_quote": quote_res["snapshot_id"],
         })
 
-    # Multi-Agent same-snapshot verification (5 AI agents get identical snapshot_id)
-    agent_ids = {
-        agent: client.query(token=tok, tool="ohlcv", arguments={"ticker": "TSLA", "limit": 5})["snapshot_id"]
-        for tok, agent in tokens.items()
-    }
-    same_snapshot_all_agents = len(set(agent_ids.values())) == 1
+    # Multi-Agent DIFFERENT request timestamps -> IDENTICAL quote snapshot_id!
+    agent_ids: dict[str, str] = {}
+    for idx, (tok, agent) in enumerate(tokens.items()):
+        clock_offset[0] = idx * 3  # +0s, +3s, +6s, +9s, +12s different received_at!
+        agent_ids[agent] = client.query(token=tok, tool="quote", arguments={"ticker": "TSLA"})["snapshot_id"]
+    same_snapshot_diff_receive_times = len(set(agent_ids.values())) == 1
 
-    # Content-hash mutation check: changing TSLA close changes snapshot_id
-    mutated_tools = DataTools(AcceptanceMockReader(tsla_close_bump=2.5), now_fn=lambda: FIXED_NOW)
-    mutated_id = mutated_tools.call("ohlcv", {"ticker": "TSLA", "limit": 5}, agent="muse")["snapshot_id"]
+    # Content-hash mutation check
+    mutated_tools = DataTools(
+        AcceptanceRepositoryReader(tsla_close_bump=2.5),
+        license_policy=policy,
+        now_fn=lambda: FIXED_NOW,
+    )
+    mutated_id = mutated_tools.call("quote", {"ticker": "TSLA"}, agent="muse")["snapshot_id"]
     hash_changes_on_mutation = mutated_id != agent_ids["muse"]
 
-    # Default-deny Schwab check (no OAuth, no fabricated data)
-    schwab_res = tools.call("quote", {"ticker": "VST", "provider": "schwab"}, agent="muse")
-    schwab_default_denied = schwab_res["quality"] == "unavailable" and schwab_res["data"] is None and "default_denied" in schwab_res["license_flags"]
+    # Default-deny policy check (empty policy rejects ungranted new-agent BEFORE reader call)
+    class SpyReader:
+        called = False
 
-    # Default-deny license check for restricted agent
-    restricted_policy = LicensePolicy(
-        grants={"limited_agent": AgentGrant(allowed_tools=frozenset({"data_status"}), allowed_licenses=frozenset())}
-    )
-    restricted_tools = DataTools(reader, license_policy=restricted_policy, now_fn=lambda: FIXED_NOW)
+        def history(self, ticker: str):
+            self.called = True
+            raise AssertionError("reader must not be called for unauthorized agent")
+
+    spy = SpyReader()
+    strict_tools = DataTools(spy, license_policy=LicensePolicy(), now_fn=lambda: FIXED_NOW)
     try:
-        restricted_tools.call("quote", {"ticker": "TSLA"}, agent="limited_agent")
-        license_gate_enforced = False
+        strict_tools.call("quote", {"ticker": "TSLA"}, agent="new-agent")
+        default_deny_before_reader = False
     except LicenseDeniedError:
-        license_gate_enforced = True
+        default_deny_before_reader = not spy.called
+
+    # Future event/heartbeat rejected
+    future_check = assess_freshness_and_stream(
+        as_of="2026-12-21T16:30:00Z",
+        quality_status="fresh",
+        provider="alpaca",
+        received_at="2026-12-21T15:30:00Z",
+        is_streaming=True,
+        realtime_entitled=True,
+        last_heartbeat_at="2026-12-21T16:30:00Z",
+        is_daily_snapshot=False,
+    )
+    future_rejected = future_check["future_timestamp_rejected"] and not future_check["is_realtime"]
+
+    # Unbound provider returns unavailable without spoofing repository
+    unbound_res = tools.call("quote", {"ticker": "TSLA", "provider": "alpaca"}, agent="muse")
+    unbound_provider_rejected = unbound_res["quality"] == "unavailable" and unbound_res["data"] is None
+
+    # Schwab disabled default-denied
+    schwab_res = tools.call("quote", {"ticker": "VST", "provider": "schwab"}, agent="muse")
+    schwab_default_denied = schwab_res["quality"] == "unavailable" and schwab_res["data"] is None
+
+    spcx_row = next(r for r in matrix if r["ticker"] == "SPCX")
+    nvda_row = next(r for r in matrix if r["ticker"] == "NVDA")
 
     checks = {
-        "multi_agent_same_snapshot_id": same_snapshot_all_agents,
+        "multi_agent_same_snapshot_id_across_different_received_at": same_snapshot_diff_receive_times,
         "snapshot_id_changes_on_data_mutation": hash_changes_on_mutation,
+        "default_deny_blocks_new_agent_before_reader_call": default_deny_before_reader,
+        "future_event_and_heartbeat_rejected": future_rejected,
+        "unbound_provider_no_spoofing": unbound_provider_rejected,
         "data_status_zero_row_leakage": all(row["data_status_rows_redacted"] for row in matrix),
         "ohlcv_explicit_dates_preserved": all(row["ohlcv_all_bars_have_dates"] for row in matrix),
+        "single_day_gap_spcx_fails_valid": (spcx_row["ohlcv_integrity"] or {}).get("valid") is False and (spcx_row["ohlcv_integrity"] or {}).get("gap_count") == 1,
         "stale_qqq_not_realtime": next(r for r in matrix if r["ticker"] == "QQQ")["is_realtime"] is False,
-        "gappy_spcx_detected": (next(r for r in matrix if r["ticker"] == "SPCX")["ohlcv_integrity"] or {}).get("gap_count", 0) > 0,
         "disconnected_vst_detected": next(r for r in matrix if r["ticker"] == "VST")["stream_status"] == "disconnected",
+        "unknown_adjustment_not_default_true": nvda_row["adjustment_status"] == "unknown",
         "schwab_disabled_default_denied": schwab_default_denied,
-        "license_gate_default_denied": license_gate_enforced,
         "no_institutional_flow_overclaim": all(not row["flow_institutional_inferred"] for row in matrix),
     }
 
@@ -256,7 +303,7 @@ def run_acceptance_matrix(
 
 def render_markdown(report: dict[str, Any]) -> str:
     lines = [
-        "# SQRC MCP 数据中心脱敏健康与质量验收报告（PR #157 升级 · 模拟验收）",
+        "# SQRC MCP 数据中心脱敏健康与质量验收报告（PR #159 复审修复 · 模拟验收）",
         "",
         f"- 验收模式：`{report['mode']}`（离线模拟验收，**非实时联机验收**；零密钥、零受限原始行情、零 Schwab OAuth 改动、不自动交易、不新增付费）",
         f"- 验收基准时间（UTC）：`{report['generated_at']}`",
@@ -264,21 +311,20 @@ def render_markdown(report: dict[str, Any]) -> str:
         "",
         "## 一、6 标的模拟验收矩阵（TSLA / NVDA / SPY / QQQ / SPCX / VST）",
         "",
-        "| 标的 | 数据源 | 行情时点 (`as_of`) | 接收时点 (`received_at`) | 时段 | 延迟 | 新鲜度 | 实时标记 | 断流状态 | 覆盖行数 | `data_status` 脱敏 | OHLCV 日期完整 |",
-        "|---|---|---|---|---|---|---|---|---|---:|---|---|",
+        "| 标的 | 数据源 | 复权口径 | 行情时点 (`as_of`) | 接收时点 (`received_at`) | 时段 | 延迟 | 新鲜度 | 实时标记 | 断流状态 | 覆盖行数 | `data_status` 脱敏 |",
+        "|---|---|---|---|---|---|---|---|---|---|---:|---|",
     ]
     for r in report["matrix"]:
         lines.append(
-            f"| {r['ticker']} | `{r['source']}` ({r['source_provider']}) | {r['as_of'] or '缺失'} "
+            f"| {r['ticker']} | `{r['source']}` ({r['source_provider']}) | `{r['adjustment_status']}` | {r['as_of'] or '缺失'} "
             f"| {r['received_at']} | {r['session']} | {r['delay']} | {r['freshness']} "
             f"| {'是' if r['is_realtime'] else '否'} | `{r['stream_status']}` | {r['coverage']} "
-            f"| {'✅ 无行泄露' if r['data_status_rows_redacted'] else '❌'} "
-            f"| {'✅' if r['ohlcv_all_bars_have_dates'] else '❌'} |"
+            f"| {'✅ 无行泄露' if r['data_status_rows_redacted'] else '❌'} |"
         )
 
     lines += [
         "",
-        "## 二、核心安全与一致性检查项",
+        "## 二、核心安全、日历与一致性检查项",
         "",
         "| 检查项 | 结果 |",
         "|---|---|",
@@ -291,7 +337,7 @@ def render_markdown(report: dict[str, Any]) -> str:
         "## 三、边界声明",
         "",
         "- **联机限制**：本报告基于离线模拟数据验收契约；真实多客户端联机验收与 Schwab 实时接入须在 Codex #156 OAuth 与上游许可通过后单独执行。",
-        "- **推断边界**：旧快照一律标记 `is_realtime=False`；无逐笔数据时不推断机构净流入；期权链保持默认拒绝，且不把期权链成交量等同于方向性大单。",
+        "- **推断边界**：旧快照/未来时间戳一律 `is_realtime=False`；未知复权标为 `unknown`；无逐笔不推断机构净流入；期权链默认拒绝且不把期权链成交量当大单。",
         "- 复现命令：`python scripts/verify_mcp_data_quality.py`。不构成投资建议。",
     ]
     return "\n".join(lines) + "\n"
