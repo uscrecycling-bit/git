@@ -6,8 +6,8 @@ on:
       duration_minutes:
         description: "机器人在线窗口（分钟）"
         type: choice
-        options: ["5", "10", "15"]
-        default: "10"
+        options: ["5", "10", "15", "60"]
+        default: "60"
         required: true
       message_content_intent:
         description: "仅在 Discord Developer Portal 已启用 Message Content Intent 后选择 enabled"
@@ -27,7 +27,7 @@ jobs:
   query-only:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
         with:
