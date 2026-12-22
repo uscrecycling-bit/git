@@ -324,7 +324,8 @@ def sqm_payload(results: dict[str, dict], ticker: str, as_of) -> dict:
     result = current_result(results, ticker, as_of)
     return {"status": result["status"], "as_of": result["as_of"],
             "conclusion": result["conclusion"], "position_pct": round(result["position"] * 100, 2),
-            "source": "data/resonance_board.csv"}
+            "source": "data/resonance_board.csv",
+            **({"last_exit": result["last_exit"]} if result.get("last_exit") else {})}
 
 def requested_reports(tickers):
     vals = checked_tickers(tickers)

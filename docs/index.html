@@ -53,7 +53,7 @@ const fgl=v=>v==null?"—":v<20?"极度恐惧":v<40?"恐惧":v<60?"中性":v<80?
 function score(l,v,total){return `<div class="s${total?" total":""}"><div class="l">${l}</div><div class="v">${v??"—"}</div><div class="b"><i style="width:${v??0}%"></i></div></div>`}
 function card(r){
   const hold=r.sqm_status==="current"&&r.formal_position_pct>0?`<span class="hold">SQM仓位 ${r.formal_position_pct}%</span>`:"";
-  const sqm=r.sqm_status==="current"&&r.formal_conclusion?`<div class="tag">SQM正式结论：${r.formal_conclusion}</div>`:`<div class="tag">SQM正式结论：数据未更新或缺失（不进正式名单）</div>`;
+  const sqm=r.sqm_status==="current"&&r.formal_conclusion?`<div class="tag">SQM正式结论：${r.formal_conclusion}</div>`:`<div class="tag">SQM正式结论：数据未更新或缺失（不进正式名单）${r.sqm_last_exit?`<br>⚠️ 最近一次离场信号仍需留意（${r.sqm_as_of}）：${r.sqm_last_exit}`:""}</div>`;
   const v3data=ANALYSIS[r.ticker]?.analysis;
   const v3=v3data?.status==="current"?`<details class="v3"><summary>V3 十域观察（${v3data.as_of}，0 票）</summary><div>${Object.values(v3data.domains||{}).map(x=>`${x.domain_zh||x.domain}：${x.direction||"unavailable"}（${x.score??"—"}）`).join(" · ")}</div></details>`:`<details class="v3"><summary>V3 十域观察：数据缺失或过期</summary></details>`;
   const dp=r.dp_dir?`暗池 ${r.dp_dir} ${r.dp_z>0?"+":""}${r.dp_z}`:"暗池 —";
