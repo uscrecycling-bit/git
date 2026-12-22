@@ -116,6 +116,8 @@ def kline_today(history):
 def v3_bundle_status(bundle, domain_results, target_day):
     """Mark the published V3 bundle current only when its kline is current and no input/evidence is future dated."""
     target = pd.Timestamp(target_day).date()
+    if not domain_results:
+        return "unavailable"
     kline = bundle.get("kline")
     if kline is None or not kline.as_of or pd.Timestamp(kline.as_of).date() != target:
         return "stale"
