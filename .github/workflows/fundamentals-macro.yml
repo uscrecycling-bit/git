@@ -50,16 +50,19 @@ jobs:
             exit 1
           fi
           mv data_cache/fundamentals_pit.parquet data_cache/fundamentals_previous.parquet
-          if ! curl --fail --silent --show-error -L -o data_cache/alpaca_tickers.csv "https://github.com/${{ github.repository }}/releases/download/data-prices/alpaca_tickers.csv"; then
-            find data/kline -maxdepth 1 -type f -name '*.csv' -printf '%f\n' | sed 's/\.csv$//' | sort -u > data_cache/alpaca_tickers_fallback.csv
-            if [ ! -s data_cache/alpaca_tickers_fallback.csv ]; then
+          if ! gh release download data-prices --pattern alpaca_tickers.csv --dir data_cache --clobber; then
+            {
+              echo "ticker"
+              find data/kline -maxdepth 1 -type f -name '*.csv' -printf '%f\n' | sed 's/\.csv$//' | sort -u
+            } > data_cache/alpaca_tickers_fallback.csv
+            if [ "$(wc -l < data_cache/alpaca_tickers_fallback.csv)" -le 1 ]; then
               echo "Release 股票清单下载失败且 data/kline 后备名单为空" >> "$RUNNER_TEMP/failed.txt"
               exit 1
             fi
             mv data_cache/alpaca_tickers_fallback.csv data_cache/alpaca_tickers.csv
             echo "Release alpaca_tickers.csv 下载失败；已回退 data/kline 名单" >> "$RUNNER_TEMP/failed.txt"
           fi
-          if ! curl --fail --silent --show-error -L -o data_cache/alpaca_sessions.csv "https://github.com/${{ github.repository }}/releases/download/data-prices/alpaca_sessions.csv"; then
+          if ! gh release download data-prices --pattern alpaca_sessions.csv --dir data_cache --clobber; then
             python - <<'PY'
           from datetime import datetime, timedelta, timezone
           import csv
