@@ -74,11 +74,16 @@ class M01Report:
     def render_markdown_report(self) -> str:
         top_ev = "\n".join(f"- **{e['signal']}**：{e['detail']}" for e in self.top_risk_evidence) or "- 当前无显著顶部风险预警"
         bot_ev = "\n".join(f"- **{e['signal']}**：{e['detail']}" for e in self.bottom_risk_evidence) or "- 当前无显著底部构筑/修复信号"
-        sec_lines = "\n".join(
-            f"| {r['rank']} | {r['ticker']} ({r['name']}) | {r['momentum_3_6_12m']:.2%} | {'是' if r['above_10m_ma'] else '否'} | "
-            f"{(f'{r[\"rs_vs_spy_63d\"]:+.2%}' if r.get('rs_vs_spy_63d') is not None else '—')} |"
-            for r in self.sector_rotation_ranking
-        ) or "| — | 数据不足 | — | — | — |"
+        sec_rows_md = []
+        for r in self.sector_rotation_ranking:
+            rs63 = r.get("rs_vs_spy_63d")
+            rs63_txt = f"{rs63:+.2%}" if rs63 is not None else "—"
+            mom_val = r.get("momentum_3_6_12m")
+            mom_txt = f"{mom_val:.2%}" if mom_val is not None else "—"
+            sec_rows_md.append(
+                f"| {r['rank']} | {r['ticker']} ({r['name']}) | {mom_txt} | {'是' if r['above_10m_ma'] else '否'} | {rs63_txt} |"
+            )
+        sec_lines = "\n".join(sec_rows_md) or "| — | 数据不足 | — | — | — |"
         lines = [
             f"# SQRC V3.0 · M01 市场环境深度分析报告（截至 {self.as_of or '未知'}）",
             "",
