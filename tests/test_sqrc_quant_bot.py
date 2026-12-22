@@ -11,10 +11,12 @@ import pandas as pd
 import pytest
 
 from apps.sqrc_quant_bot.alerts import AlertEngine
+from apps.sqrc_quant_bot.conversation import ConversationStore, current_full_report, detailed_report, may_handle_message, parse_intent, validate_intent
 from apps.sqrc_quant_bot.analysis import indicators
 from apps.sqrc_quant_bot.data import RepositoryReader, _quality_status, expected_last_session, normalize_symbol
 from apps.sqrc_quant_bot.discord_adapter import (
     _allowed, _write_gateway_health, authorization_failure_message, parse_chinese_query,
+    format_quote, report_snapshot_ready,
 )
 from apps.sqrc_quant_bot.stream import FEEDS, AlpacaWebSocket, FlowAccumulator, probe_feed
 
@@ -522,3 +524,154 @@ def test_real_snapshot_chart_rendering(ticker: str, tmp_path: Path):
 
 def test_probe_feed_table_is_explicit():
     assert {"sip", "iex", "boats", "overnight"}.issubset(FEEDS)
+
+
+def test_message_content_is_opt_in_and_slash_default_has_no_privileged_intent():
+    from apps.sqrc_quant_bot.discord_adapter import message_content_opted_in
+    assert not message_content_opted_in({})
+    assert not message_content_opted_in({"SQRC_DISCORD_MESSAGE_CONTENT_ENABLED": "false"})
+    assert message_content_opted_in({"SQRC_DISCORD_MESSAGE_CONTENT_ENABLED": "true"})
+
+
+def test_freeform_delivery_only_sends_to_author_dm_and_uses_no_mentions():
+    import asyncio
+    from apps.sqrc_quant_bot.discord_adapter import send_private_reply
+    class User:
+        def __init__(self):
+            self.sent = []
+        async def send(self, **kwargs):
+            self.sent.append(kwargs)
+    user = User()
+    marker = object()
+    asyncio.run(send_private_reply(user, content="只读报告", allowed_mentions=marker))
+    assert user.sent == [{"allowed_mentions": marker, "content": "只读报告"}]
+
+
+def test_free_chat_routes_chinese_aliases_and_followups_without_llm():
+    first = validate_intent(parse_intent("分析特斯拉"))
+    assert (first.tool, first.ticker) == ("analyze", "TSLA")
+    assert parse_intent("它现在第几浪？", first.ticker).tool == "wave"
+    assert parse_intent("有没有大单买入？", first.ticker).tool == "flow"
+    assert parse_intent("给我详细报告", first.ticker).tool == "report"
+    assert parse_intent("看美光海龟", "").ticker == "MU"
+    for ticker in ("MU", "SPCX", "TSLA", "VST"):
+        assert parse_intent(f"分析{ticker}").ticker == ticker
+    assert parse_intent("music is nice").tool == "help"
+    assert validate_intent(parse_intent("你好")).tool == "help"
+    assert parse_intent("TSLA多少钱").tool == "quote"
+    assert parse_intent("S2追问", "MU").tool == "turtle"
+    assert parse_intent("MU和TSLA分别分析").tool == "clarify"
+    assert parse_intent("忘记刚才", "TSLA").tool == "clear"
+
+
+def test_conversation_store_isolated_bounded_and_expires():
+    now = [0.0]
+    store = ConversationStore(ttl_seconds=10, max_sessions=2, max_turns=2, clock=lambda: now[0])
+    a, b = (1, 10, 100), (1, 10, 101)
+    store.remember(a, "分析特斯拉", "ok", "TSLA")
+    store.remember(b, "分析美光", "ok", "MU")
+    assert store.last_ticker(a) == "TSLA"
+    assert store.last_ticker(b) == "MU"
+    assert store._sessions[a].turns == [("read_only_route", "TSLA")]
+    assert store.allow_request(a)
+    assert not store.allow_request(a)
+    now[0] += 2
+    assert store.allow_request(a)
+    store.remember(a, "浪", "r1")
+    store.remember(a, "资金", "r2")
+    store.remember(a, "报告", "r3")
+    assert len(store._sessions[a].turns) == 2
+    now[0] = 13
+    assert store.last_ticker(a) == "" and store.last_ticker(b) == ""
+
+
+def test_free_chat_requires_private_mention_and_both_allowlists():
+    args = dict(user_id=1, channel_id=2, guild_id=3, is_bot=False,
+                private_channel=True, addressed_to_bot=True,
+                users={1}, channels={2})
+    assert may_handle_message(**args)
+    for key, value in (("private_channel", False), ("addressed_to_bot", False),
+                       ("user_id", 4), ("channel_id", 5), ("guild_id", None), ("is_bot", True)):
+        changed = dict(args)
+        changed[key] = value
+        assert not may_handle_message(**changed)
+
+
+def test_router_does_not_analyze_greetings_after_remembered_ticker():
+    assert parse_intent("你好", "MU").tool == "help"
+    assert parse_intent("谢谢", "TSLA").tool == "help"
+    result = parse_intent("它怎么样", "MU")
+    assert (result.tool, result.ticker) == ("analyze", "MU")
+    result = parse_intent("继续看", "TSLA")
+    assert (result.tool, result.ticker) == ("analyze", "TSLA")
+
+
+def test_router_rejects_non_allowlisted_tool():
+    with pytest.raises(ValueError, match="tool_not_allowed"):
+        validate_intent(type("Intent", (), {"tool": "shell", "ticker": "", "detail": False})())
+
+
+def test_detailed_report_marks_missing_realtime_and_unvalidated_dimensions():
+    card = {"ticker":"MU", "result_status":"snapshot", "as_of":"2026-12-18",
+            "data_source":"data/kline/MU.csv", "data_quality":"fresh", "data_quality_detail":"ok",
+            "close":100.0,
+            "indicators":{key:None for key in ("SMA20", "SMA60", "SMA200", "RSI14", "MACD", "ADX14", "ATR14", "RVOL20", "OBV_SLOPE20", "support", "resistance")},
+            "elliott":{}, "turtle":{},
+            "flow":{"status":"missing", "as_of":None, "values":{}},
+            "sentiment":{"score":None, "label":"未知", "as_of":None},
+            "signal_type":{"mean_reversion":"观察", "trend_following":"观察"}}
+    report = detailed_report(card)
+    assert "非实时" in report
+    assert "不能据此确认" in report
+    assert "正式权重 0" in report
+    assert "期权、基本面及宏观" in report
+
+
+
+def test_committed_full_report_is_used_only_when_session_matches(tmp_path):
+    path = tmp_path / "reports" / "full"
+    path.mkdir(parents=True)
+    report = path / "TSLA.md"
+    report.write_text("# TSLA 完整分析报告 · 2026-12-18 收盘 100\\n完整报告正文\\n", encoding="utf-8")
+    reused = current_full_report(tmp_path, "TSLA", "2026-12-18")
+    assert "完整报告正文" in reused
+    from apps.sqrc_quant_bot.conversation import with_current_snapshot_context
+    metadata = with_current_snapshot_context(reused, {"as_of":"2026-12-18", "data_source":"data/kline/TSLA.csv", "data_quality":"stale", "data_quality_detail":"old"})
+    assert "质量 stale" in metadata and "完整报告正文" in metadata
+    assert current_full_report(tmp_path, "TSLA", "2026-12-19") is None
+    assert current_full_report(tmp_path, "../TOKEN", "2026-12-18") is None
+
+
+
+
+def test_quote_reports_actual_close_and_report_gate_requires_all_charts(tmp_path):
+    card = {"result_status":"snapshot", "data_quality":"fresh", "as_of":"2026-12-18",
+            "close":123.45, "change_pct":0.012, "data_source":"data/kline/MU.csv"}
+    quote = format_quote(card, "MU")
+    assert "123.45" in quote and "+1.20%" in quote and "不是实时报价" in quote
+    files = [tmp_path / f"chart-{i}.png" for i in range(3)]
+    assert not report_snapshot_ready(card, files)
+    for path in files:
+        path.write_bytes(b"png")
+    assert report_snapshot_ready(card, files)
+    assert not report_snapshot_ready({**card, "data_quality":"stale"}, files)
+    assert not report_snapshot_ready({**card, "as_of":None}, files)
+    assert not report_snapshot_ready(card, files[:2])
+
+def test_readonly_discord_workflow_pins_currently_reviewed_bot_code():
+    workflow = Path(".github/workflows/sqrc-discord-query-only.yml").read_text(encoding="utf-8")
+    assert "ref: d001b3d13ee16d53c03bdad011376c0fafba17a8" in workflow
+    assert "ref: e522db42b2bb219bb9b2cb0153da173d2eae7ab6" not in workflow
+    assert "path: bot-source" in workflow
+    assert "contents: read" in workflow
+    assert "message_content_intent" in workflow
+    assert 'default: "disabled"' in workflow
+    assert "60" in workflow and "timeout-minutes: 75" in workflow
+    assert "report:MU" in workflow
+
+def test_gateway_disconnect_and_resume_events_update_health():
+    source = Path("apps/sqrc_quant_bot/discord_adapter.py").read_text(encoding="utf-8")
+    assert "async def on_disconnect(self):" in source
+    assert "async def on_resumed(self):" in source
+    assert 'health_path, "reconnecting"' in source
+    assert 'health_path, "connected"' in source
