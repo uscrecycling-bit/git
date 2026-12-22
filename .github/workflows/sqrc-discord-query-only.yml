@@ -6,8 +6,14 @@ on:
       duration_minutes:
         description: "机器人在线窗口（分钟）"
         type: choice
-        options: ["5", "10", "15"]
-        default: "10"
+        options: ["5", "10", "15", "60"]
+        default: "60"
+        required: true
+      message_content_intent:
+        description: "仅在 Discord Developer Portal 已启用 Message Content Intent 后选择 enabled"
+        type: choice
+        options: ["disabled", "enabled"]
+        default: "disabled"
         required: true
 
 permissions:
@@ -21,7 +27,7 @@ jobs:
   query-only:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
         with:
@@ -31,7 +37,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           # Checkout reviewed code after the workspace snapshot so checkout cleanup cannot remove it.
-          ref: e522db42b2bb219bb9b2cb0153da173d2eae7ab6
+          ref: d001b3d13ee16d53c03bdad011376c0fafba17a8
           path: bot-source
           persist-credentials: false
       - uses: actions/setup-python@v5
@@ -46,6 +52,7 @@ jobs:
           SQRC_DISCORD_BOT_TOKEN: ${{ secrets.SQRC_DISCORD_BOT_TOKEN }}
           SQRC_DISCORD_USER_IDS: ${{ secrets.SQRC_DISCORD_USER_IDS }}
           SQRC_DISCORD_CHANNEL_IDS: ${{ secrets.SQRC_DISCORD_CHANNEL_IDS }}
+          SQRC_DISCORD_MESSAGE_CONTENT_ENABLED: ${{ inputs.message_content_intent == 'enabled' }}
           SQRC_BOT_AUDIT_FILE: ${{ runner.temp }}/sqrc-discord-audit.jsonl
           SQRC_DURATION_MINUTES: ${{ inputs.duration_minutes }}
         run: |
@@ -70,7 +77,7 @@ jobs:
           cases = {(row.get("case"), row.get("result")) for row in rows
                    if row.get("event") == "acceptance_case"}
           connectivity_ok = ("status", "connectivity_ok") in cases
-          analysis_required = {"analyze:SPCX", "wave:MU", "turtle:TSLA", "quote:TSLA"}
+          analysis_required = {"analyze:SPCX", "wave:MU", "turtle:TSLA", "quote:TSLA", "report:MU"}
           analysis_ok = {name for name, result in cases if result in {"analysis_ok", "quote_ok"}}
           missing_analysis = analysis_required - analysis_ok
           degraded_analysis = {name for name, result in cases if result == "analysis_degraded"}
@@ -83,7 +90,7 @@ jobs:
               if degraded_analysis:
                   print("analysis_degraded=" + ",".join(sorted(degraded_analysis)))
               raise SystemExit(1)
-          print("analysis_ok=true cases=analyze:SPCX,wave:MU,turtle:TSLA,quote:TSLA")
+          print("analysis_ok=true cases=analyze:SPCX,wave:MU,turtle:TSLA,quote:TSLA,report:MU")
           PY
       - name: Save redacted command audit
         if: always()
