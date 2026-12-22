@@ -2,6 +2,7 @@
 列：日期, 代码, 方向(多/空/中性), 强度(0–100), 止损, 模型, 状态(有效/部分有效/观察/无效)"""
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pandas as pd
@@ -12,8 +13,19 @@ COLS = ["日期", "代码", "方向", "强度", "止损", "模型", "状态"]
 WEIGHT = {"有效": 2, "部分有效": 1, "观察": 1, "无效": 0}
 
 
+def retired() -> set[str]:
+    """已退役的旧模型（data/retired_models.json，用户 2026-12-22：不再使用原有的模型）。文件缺失 = 没有退役。"""
+    p = DIR.parent / "retired_models.json"
+    return set(json.loads(p.read_text(encoding="utf-8")).get("退役", {})) if p.is_file() else set()
+
+
 def write(model: str, rows: list[dict], day) -> Path:
-    """写入当天信号；同一天重跑会覆盖当天的行，保留历史。"""
+    """写入当天信号；同一天重跑会覆盖当天的行，保留历史。退役模型不再写新信号，原文件一行不动。"""
+    old_models = retired()
+    left = [r for r in rows if r.get("模型", model) not in old_models]
+    if model in old_models or (rows and not left):
+        return DIR / f"{model}.csv"
+    rows = left
     DIR.mkdir(parents=True, exist_ok=True)
     day = pd.Timestamp(day).strftime("%Y-%m-%d")
     new = pd.DataFrame([{**r, "日期": day, "模型": r.get("模型", model)} for r in rows], columns=COLS)
@@ -61,9 +73,10 @@ def consensus(sig: pd.DataFrame, max_age_days: int = 3, statuses=None) -> pd.Dat
 
 
 def drop_demoted(sig: pd.DataFrame) -> pd.DataFrame:
-    """模型成绩单自动降级的模型不再计票（data/model_registry.json，由 scripts/model_scorecard.py 维护）。"""
-    import json
-
+    """模型成绩单自动降级的模型不再计票（data/model_registry.json，由 scripts/model_scorecard.py 维护）；退役的旧模型也不计票。"""
+    out = retired()
+    if out and not sig.empty:
+        sig = sig[~sig["模型"].isin(out)]
     p = DIR.parent / "model_registry.json"
     if sig.empty or not p.exists():
         return sig

@@ -44,3 +44,25 @@ def test_demoted_models_do_not_vote(tmp_path, monkeypatch):
                         for m in ("坏模型", "好模型")])
     out = sg.drop_demoted(sig)
     assert list(out["模型"]) == ["好模型"]
+
+
+def test_retired_models_stop_writing_and_voting_but_keep_history(tmp_path, monkeypatch):
+    import json
+    d = tmp_path / "signals"
+    monkeypatch.setattr(sg, "DIR", d)
+    row = lambda m: {"代码": "SPY", "方向": "多", "状态": "观察", "模型": m}  # noqa: E731
+    sg.write("旧", [row("旧")], "2026-12-21")
+    sg.write("混合", [row("旧"), row("新")], "2026-12-21")
+    before = (d / "旧.csv").read_text(encoding="utf-8")
+    (tmp_path / "retired_models.json").write_text(json.dumps({"退役": {"旧": "重复"}}), encoding="utf-8")
+    sg.write("旧", [row("旧")], "2026-12-21")          # 同一天重跑也不能抹掉历史
+    sg.write("旧", [], "2026-12-22")
+    assert (d / "旧.csv").read_text(encoding="utf-8") == before
+    sg.write("混合", [row("旧"), row("新")], "2026-12-22")
+    m = pd.read_csv(d / "混合.csv")
+    assert list(m.loc[m["日期"] == "2026-12-22", "模型"]) == ["新"]
+    assert set(sg.drop_demoted(sg.load_all())["模型"]) == {"新"}
+
+
+def test_formal_model_is_never_retired():
+    assert not {"价值因子", "统一模型"} & sg.retired()
