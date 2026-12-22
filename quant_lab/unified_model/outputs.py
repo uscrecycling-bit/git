@@ -1,11 +1,12 @@
 """Shared SQM published-result reader for downstream report consumers."""
 from __future__ import annotations
 
-from datetime import datetime, timedelta
+from datetime import timedelta
 from pathlib import Path
 
 import pandas as pd
 import pandas_market_calendars as mcal
+
 
 def load_formal_results(path: Path) -> dict[str, dict]:
     """Read the latest published SQM CSV without inventing a fallback decision."""
@@ -30,6 +31,7 @@ def load_formal_results(path: Path) -> dict[str, dict]:
                                "position": float(position) if pd.notna(position) else 0.0,
                                "source_status": str(row["正式状态"]).strip()}
     return result
+
 
 def latest_exchange_session(as_of) -> str:
     """Latest NYSE session on or before the requested calendar date."""
