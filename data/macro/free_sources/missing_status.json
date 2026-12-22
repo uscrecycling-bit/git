@@ -1,0 +1,22 @@
+{
+  "observed_at": "2026-12-20T16:04:00.215105+00:00",
+  "research_only": true,
+  "sources": {
+    "ftd": {
+      "status": "success",
+      "files_indexed": 260,
+      "files_downloaded": 2,
+      "focus_rows": 24205,
+      "market_rows": 2703,
+      "first": "2016-01-04",
+      "last": "2026-11-30",
+      "latest_source_file": "cnsfails202611b.zip"
+    },
+    "tsa": {
+      "status": "success",
+      "rows": 2908,
+      "first": "2019-01-01",
+      "last": "2026-12-17"
+    }
+  }
+}

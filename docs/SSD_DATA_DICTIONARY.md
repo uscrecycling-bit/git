@@ -17,6 +17,9 @@ SSD 是唯一证券数据存储。采集程序仍写入仓库现有 `data/` 结�
 | 宏观 | `data/macro/` | 现有宏观工作流 | 使用实际发布日期和修订版本，不得把当前修订值冒充历史时点值。 |
 | 宏观备用源（2026-12-19） | `quant_lab/treasury.py`、`nyfed.py`、`fed_h41.py` | `load_fred` 失败时自动切换 | FRED 取不到时：DGS*/T10Y2Y、WTREGEN（TGA 周均值）← 财政部；RRPONTSYD ← 纽约联储；WALCL ← 美联储 H.4.1；DTWEXBGS ← 美联储 H.10。与 FRED 对照 2024–2026 差 ≤0.05 十亿 / 收益率与美元指数零差。BAMLH0A0HYM2（ICE 版权）、BAA10Y 等无免费官方替代，失败照旧报错、保留旧数据。 |
 | French 因子 | `data/macro/ff_factors.csv` | 基本面与宏观长历史（每周六，`scripts/save_ff_factors.py`） | Kenneth French FF5 + 动量日度收益（小数），1963-07 起，官方约滞后 1–2 个月；只用于业绩归因。 |
+| French 12 行业 | `data/macro/ff_industry_12.csv` | 同上 | Kenneth French 12 行业组合日度市值加权收益（小数）；缺失码 −99.99/−999 留空。 |
+| SEC 交收失败 FTD | `data/macro/free_sources/sec_ftd_focus.csv`、`sec_ftd_market.csv` | 免费公共数据扩展（`scripts/free_missing_sources.py`） | 官方半个月 ZIP 的派生汇总：关注名单逐日余额 + 全市场合计。不是每日新增卖空。按 SEC 公布窗口估计 `usable_from_date`（上半月次月 1 日、下半月次月 16 日），不是精确发布时间。 |
+| TSA 安检人数 | `data/macro/free_sources/tsa_checkpoint.csv` | 同上 | TSA 官方每日检查点旅客吞吐量；次日可用。观察用，0 票。 |
 
 `python scripts/ssd_cli.py catalog` 显示发现的数据集合。`python scripts/ssd_cli.py audit` 只读核验本地日线及 `data/prices_manifest.json`。报告不修复原始值；错误必须回到对应数据源处理。价格面板实际内容仍在同一 GitHub Release，不放进 git 历史。
 
