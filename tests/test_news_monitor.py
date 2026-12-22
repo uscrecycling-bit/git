@@ -66,3 +66,14 @@ def test_one_dead_source_does_not_stop_the_rest(monkeypatch):
     out = []
     monkeypatch.setattr(nm, "send", lambda m: out.append(m) or True)
     assert nm.main(["--send"]) == 0 and len(out) == 1 and "AMD" in out[0]
+
+
+def test_alpaca_reads_every_page(monkeypatch):
+    """ad.news 逐页返回列表；从网络层模拟，两页都要读到。"""
+    pages = {None: {"news": [item("AMD To Acquire AI Startup", i=1)], "next_page_token": "p2"}, "p2": {"news": [item("AMD CFO To Step Down", i=2)], "next_page_token": None}}
+    monkeypatch.setattr(nm.ad, "_get", lambda url, params, session=None: pages[params.get("page_token")])
+    now = pd.Timestamp.now(tz=nm.NY)
+    assert [e["id"] for e in nm.alpaca(now, now)] == ["n1", "n2"]
+    monkeypatch.setattr(nm, "feed", lambda k: [{"title": "CNBC title", "link": "https://c"}])
+    msg = nm.digest("早报", 16)
+    assert "AI Startup" in msg and "CNBC title" in msg
