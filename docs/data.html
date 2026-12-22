@@ -55,6 +55,11 @@ header .meta,header h1{color:#222}
 .ro .st{font:700 22px/1.2 -apple-system,"PingFang SC",sans-serif}
 .ro .on{color:#2e7d32}.ro .off{color:#c62828}.ro .mid{color:#b26a00}
 .ro .it{font-size:13px;color:#555}
+.tcards{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:10px;margin-bottom:16px}
+.tc{background:#0f1420;color:#e8ecf3;border-radius:12px;padding:12px 14px;font:13px/1.5 -apple-system,"PingFang SC",sans-serif}
+.tc .t{color:#9aa4b2;font-weight:700;letter-spacing:.06em;font-size:12px}
+.tc .p{font:800 26px/1.2 -apple-system,sans-serif;color:#fff}.tc .ch{font-weight:700;margin-left:6px;font-size:14px}
+.tc .g{color:#34d27b}.tc .r{color:#ff5b5b}.tc .m{color:#9aa4b2;font-size:12px}
 .w3sub{font-size:17px;margin:4px 0 8px;color:#333}
 .wide .tg{font-weight:600}
 
@@ -70,6 +75,8 @@ header .meta,header h1{color:#222}
 
 <div class="w3card" id="today"><h2 class="w3h">今日一览</h2>
 <div id="ro" class="ro">Risk On / Off 载入中…</div>
+<h3 class="w3sub">📈 趋势卡</h3>
+<div id="tcards" class="tcards">载入中…</div>
 <h3 class="w3sub">🐢 海龟信号 · 我的 Watchlist</h3>
 <div id="turtle" class="wide">载入中…</div>
 <div class="src">海龟：S1 = 20 日突破 / 10 日离场，S2 = 55 日突破 / 20 日离场；收盘确认 → 次日开盘；1 Unit = 10 万美元 × 1% ÷ N。💭 观察 0 票。<a href="https://github.com/uscrecycling-bit/git/blob/main/shared/海龟信号.md">完整海龟信号</a> · <a href="https://github.com/uscrecycling-bit/git/blob/main/shared/RiskOnOff.md">Risk On / Off 详情</a></div>
@@ -196,6 +203,19 @@ async function today() {
   } catch (e) { document.getElementById("turtle").textContent = "海龟信号载入失败"; }
 }
 today();
+async function tcards() {
+  try {
+    const r = csv(await (await fetch(RAW + "data/trend_cards.csv" + bust)).text()).filter(x => x.length > 1), h = r.shift();
+    const o = r.map(x => Object.fromEntries(h.map((k,i)=>[k,x[i]])));
+    const ma = (x,n) => { const v = x["DMA"+n]; if (!v) return `${n}DMA —`; return `${n}DMA: <span class="${+x["收盘"] > +v ? "g" : "r"}">${(+v).toFixed(0)}</span>`; };
+    document.getElementById("tcards").innerHTML = o.map(x => { const up = +x["涨跌%"] >= 0;
+      return `<div class="tc"><div class="t">${esc(x["代码"])}</div><div><span class="p">${(+x["收盘"]).toFixed(2)}</span><span class="ch ${up?"g":"r"}">${up?"▲":"▼"} ${(+x["涨跌%"]).toFixed(2)}%</span></div>` +
+        `<div class="${x["趋势"].startsWith("Bull")?"g":"r"}">${esc(x["趋势"])}${x["排列"] ? " · " + esc(x["排列"]) : ""}</div>` +
+        `<div class="g" style="color:#5fb0ff">EWT: ${esc(x["EWT"])}${x["EWT状态"] ? ` <span class="m">(${esc(x["EWT状态"])})</span>` : ""}</div>` +
+        `<div class="m">${ma(x,20)} · ${ma(x,60)} · ${ma(x,200)}</div><div class="m">${md(x["日期"])} 收盘 · 距52周高 ${x["距52周高%"]}%</div></div>`; }).join("");
+  } catch (e) { document.getElementById("tcards").textContent = "趋势卡载入失败"; }
+}
+tcards();
 }
 </script>
 </body>
