@@ -153,13 +153,13 @@ def run_discord_bot(root: Path | None = None, *, live_alerts: bool = False,
         async def setup_hook(self):
             print("sqrc_discord_login=authenticated mode=query_only", flush=True)
 
-    async def on_disconnect():
-        _write_gateway_health(health_path, "reconnecting")
-        print("sqrc_discord_gateway_reconnecting=true", flush=True)
+        async def on_disconnect(self):
+            _write_gateway_health(health_path, "reconnecting")
+            print("sqrc_discord_gateway_reconnecting=true", flush=True)
 
-    async def on_resumed():
-        _write_gateway_health(health_path, "connected")
-        print("sqrc_discord_gateway_resumed=true", flush=True)
+        async def on_resumed(self):
+            _write_gateway_health(health_path, "connected")
+            print("sqrc_discord_gateway_resumed=true", flush=True)
 
     client = SQRCClient(intents=intents)
     tree = app_commands.CommandTree(client)
