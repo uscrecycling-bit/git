@@ -16,7 +16,7 @@ from datetime import datetime, timezone
 
 ROOT = Path(__file__).resolve().parents[1]
 REQUIRED = ("SQRC_DISCORD_BOT_TOKEN", "SQRC_DISCORD_USER_IDS", "SQRC_DISCORD_CHANNEL_IDS")
-OPTIONAL = ("SQRC_DISCORD_MESSAGE_CONTENT_ENABLED", "SQRC_DISCORD_REPORT_CHANNEL_ID")
+OPTIONAL = ("SQRC_DISCORD_MESSAGE_CONTENT_ENABLED", "SQRC_DISCORD_REPORT_CHANNEL_ID", "SQRC_DISCORD_PUBLIC_REPLIES")
 ALLOWED = frozenset(REQUIRED + OPTIONAL)
 
 
@@ -99,6 +99,8 @@ def _read_env_file(path: Path) -> dict[str, str]:
             raise ValueError(f"empty_environment_value:{name}")
         if len(value) >= 2 and value[0] == value[-1] and value[0] in {"'", '"'}:
             raise ValueError(f"quoted_values_not_supported:{name}")
+        if name == "SQRC_DISCORD_PUBLIC_REPLIES" and value.lower() not in {"true", "false", "1", "0", "yes", "no"}:
+            raise ValueError("invalid_environment_value:SQRC_DISCORD_PUBLIC_REPLIES")
         if name == "SQRC_DISCORD_MESSAGE_CONTENT_ENABLED" and value.lower() not in {"true", "false", "1", "0", "yes", "no"}:
             raise ValueError("invalid_environment_value:SQRC_DISCORD_MESSAGE_CONTENT_ENABLED")
         if name == "SQRC_DISCORD_REPORT_CHANNEL_ID" and not value.isdigit():

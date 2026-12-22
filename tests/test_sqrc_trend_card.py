@@ -26,3 +26,10 @@ def test_chinese_routes_to_trend():
         fn = next(f for n, f in inspect.getmembers(conv, inspect.isfunction) if "intent" in n.lower() and "parse" in n.lower())
         intent = fn("美光的趋势卡")
     assert intent.tool == "trend"
+
+
+def test_public_replies_flag_default_private():
+    from apps.sqrc_quant_bot.discord_adapter import public_replies_enabled
+    assert public_replies_enabled({}) is False
+    assert public_replies_enabled({"SQRC_DISCORD_PUBLIC_REPLIES": "true"}) is True
+    assert public_replies_enabled({"SQRC_DISCORD_PUBLIC_REPLIES": "no"}) is False

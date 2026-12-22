@@ -138,6 +138,12 @@ def parse_archive_allowed_sources(env=None) -> tuple[str, ...]:
     return tuple(item.strip() for item in raw.split(",") if item.strip())
 
 
+def public_replies_enabled(values=None) -> bool:
+    """SQRC_DISCORD_PUBLIC_REPLIES=true → 查询结果公开发在频道里（群友可见）；默认私密。"""
+    values = os.environ if values is None else values
+    return str(values.get("SQRC_DISCORD_PUBLIC_REPLIES", "")).strip().lower() in {"1", "true", "yes"}
+
+
 async def send_private_reply(user, *, content=None, file=None, allowed_mentions=None):
     """Only DM the addressed user; never fall back to a public channel reply."""
     kwargs = {"allowed_mentions": allowed_mentions}
@@ -314,6 +320,18 @@ def run_discord_bot(root: Path | None = None, *, live_alerts: bool = False,
     users = _ids("SQRC_DISCORD_USER_IDS")
     channels = _ids("SQRC_DISCORD_CHANNEL_IDS")
     archive_readers = _ids("SQRC_REPORT_ARCHIVE_READER_IDS")
+    PRIV = not public_replies_enabled()  # 公开模式：查询结果发在频道里，群友可见
+
+    async def reply_out(message, *, content=None, file=None, allowed_mentions=None):
+        """自由对话回复：公开模式回到原频道，否则私信提问者。"""
+        if PRIV:
+            return await send_private_reply(message.author, content=content, file=file, allowed_mentions=allowed_mentions)
+        kwargs = {"allowed_mentions": allowed_mentions or discord.AllowedMentions.none()}
+        if content is not None:
+            kwargs["content"] = content
+        if file is not None:
+            kwargs["file"] = file
+        return await message.channel.send(**kwargs)
     if not token:
         raise RuntimeError("缺少 SQRC_DISCORD_BOT_TOKEN；请在 Secret 环境变量设置。")
     if not users and not channels:
@@ -472,9 +490,9 @@ def run_discord_bot(root: Path | None = None, *, live_alerts: bool = False,
             return
         ticker = normalize_symbol(ticker)
         conversations.remember(interaction_key(interaction), "", "", ticker)
-        await interaction.response.defer(ephemeral=True, thinking=True)
+        await interaction.response.defer(ephemeral=PRIV, thinking=True)
         card, history = await asyncio.to_thread(service.analyze_with_history, ticker)
-        await interaction.followup.send(render_text(card), ephemeral=True)
+        await interaction.followup.send(render_text(card), ephemeral=PRIV)
         if card.get("result_status") != "snapshot" or card.get("data_quality") != "fresh" or not card.get("as_of"):
             audit_interaction(interaction, True, "analysis_degraded")
             return
@@ -493,7 +511,7 @@ def run_discord_bot(root: Path | None = None, *, live_alerts: bool = False,
                     return
                 for image in selected:
                     with discord.File(image) as upload:
-                        await interaction.followup.send(file=upload, ephemeral=True)
+                        await interaction.followup.send(file=upload, ephemeral=PRIV)
         except (OSError, ValueError, KeyError, discord.DiscordException):
             audit_interaction(interaction, True, "analysis_degraded")
             return
@@ -504,16 +522,16 @@ def run_discord_bot(root: Path | None = None, *, live_alerts: bool = False,
             return
         ticker = normalize_symbol(ticker)
         conversations.remember(interaction_key(interaction), "", "", ticker)
-        await interaction.response.defer(ephemeral=True, thinking=True)
+        await interaction.response.defer(ephemeral=PRIV, thinking=True)
         card, history = await asyncio.to_thread(service.analyze_with_history, ticker)
         report = with_current_snapshot_context(
             current_full_report(root, ticker, card.get("as_of")) or detailed_report(card), card,
         )
         for start in range(0, len(report), 1800):
-            await interaction.followup.send(report[start:start + 1800], ephemeral=True)
+            await interaction.followup.send(report[start:start + 1800], ephemeral=PRIV)
         if card.get("result_status") != "snapshot" or card.get("data_quality") != "fresh" or not card.get("as_of"):
             if report_archive_enabled:
-                await interaction.followup.send("报告数据缺失或过期，因此未写入归档。", ephemeral=True)
+                await interaction.followup.send("报告数据缺失或过期，因此未写入归档。", ephemeral=PRIV)
             audit_interaction(interaction, True, "analysis_degraded")
             return
         try:
@@ -527,13 +545,13 @@ def run_discord_bot(root: Path | None = None, *, live_alerts: bool = False,
                     return
                 for chart in charts:
                     with discord.File(chart) as attachment:
-                        await interaction.followup.send(file=attachment, ephemeral=True)
+                        await interaction.followup.send(file=attachment, ephemeral=PRIV)
                 archive_state = await archive_detailed_report(interaction.guild, ticker, card, rendered, report)
         except (OSError, ValueError, KeyError, discord.DiscordException):
             audit_interaction(interaction, True, "analysis_degraded")
             return
         if report_archive_enabled or archive_state != "disabled":
-            await interaction.followup.send(_archive_status_notice(archive_state), ephemeral=True)
+            await interaction.followup.send(_archive_status_notice(archive_state), ephemeral=PRIV)
         audit_interaction(interaction, True, "analysis_ok")
 
     async def analyze_cmd(interaction: discord.Interaction, ticker: str, detail: bool = True):
@@ -553,7 +571,7 @@ def run_discord_bot(root: Path | None = None, *, live_alerts: bool = False,
             return
         ticker = normalize_symbol(ticker)
         conversations.remember(interaction_key(interaction), "", "", ticker)
-        await interaction.response.defer(ephemeral=True, thinking=True)
+        await interaction.response.defer(ephemeral=PRIV, thinking=True)
         card, history = await asyncio.to_thread(service.analyze_with_history, ticker)
         states = card.get("turtle", {})
         lines = [render_text(card), f"{ticker} 海龟历史状态截至 {card.get('as_of')}（不是实际持仓）"]
@@ -561,7 +579,7 @@ def run_discord_bot(root: Path | None = None, *, live_alerts: bool = False,
             state = states.get(name, {})
             lines.append(f"{name}：{state.get('event') or '无新事件'}；Units={state.get('units')}；N={state.get('N')}；止损={state.get('stop')}")
         lines.append("仅观察，不下单。")
-        await interaction.followup.send("\n".join(lines), ephemeral=True)
+        await interaction.followup.send("\n".join(lines), ephemeral=PRIV)
         if card.get("result_status") == "snapshot":
             with tempfile.TemporaryDirectory(prefix="sqrc-turtle-") as temp:
                 rendered = await asyncio.to_thread(
@@ -571,7 +589,7 @@ def run_discord_bot(root: Path | None = None, *, live_alerts: bool = False,
                 if (chart is not None and report_render_matches(card, rendered, verify_png=True)
                         and card.get("data_quality") == "fresh" and card.get("as_of")):
                     with discord.File(chart) as upload:
-                        await interaction.followup.send(file=upload, ephemeral=True)
+                        await interaction.followup.send(file=upload, ephemeral=PRIV)
                     audit_interaction(interaction, True, "analysis_ok")
                 else:
                     audit_interaction(interaction, True, "analysis_degraded")
@@ -583,7 +601,7 @@ def run_discord_bot(root: Path | None = None, *, live_alerts: bool = False,
             return
         ticker = normalize_symbol(ticker)
         conversations.remember(interaction_key(interaction), "", "", ticker)
-        await interaction.response.defer(ephemeral=True, thinking=True)
+        await interaction.response.defer(ephemeral=PRIV, thinking=True)
         card = await asyncio.to_thread(service.analyze, ticker)
         historical, sentiment = card.get("flow", {}), card.get("sentiment", {})
         provisional = alert_engine.flows[ticker].snapshot() if ticker in alert_engine.flows else {"status": "not_monitored"}
@@ -611,43 +629,43 @@ def run_discord_bot(root: Path | None = None, *, live_alerts: bool = False,
                    f"个股恐惧贪婪：{score if score is not None else '数据不足'} ({sentiment.get('label', '未知')}) · "
                    f"{sentiment.get('status')} · {sentiment.get('as_of') or '无日期'}\n"
                    "盘中方向不是机构净买卖，仅为未验证 tick-rule 观察；日线资金不是实时值。")
-        await interaction.followup.send(message, ephemeral=True)
+        await interaction.followup.send(message, ephemeral=PRIV)
 
     async def valuation_cmd(interaction: discord.Interaction, ticker: str):
         if not await require_access(interaction):
             return
         ticker = normalize_symbol(ticker)
         conversations.remember(interaction_key(interaction), "", "", ticker)
-        await interaction.response.defer(ephemeral=True, thinking=True)
+        await interaction.response.defer(ephemeral=PRIV, thinking=True)
         card = await asyncio.to_thread(service.analyze, ticker)
-        await interaction.followup.send(format_valuation_summary(card), ephemeral=True)
+        await interaction.followup.send(format_valuation_summary(card), ephemeral=PRIV)
 
     async def anomalies_cmd(interaction: discord.Interaction, ticker: str):
         if not await require_access(interaction):
             return
         ticker = normalize_symbol(ticker)
         conversations.remember(interaction_key(interaction), "", "", ticker)
-        await interaction.response.defer(ephemeral=True, thinking=True)
+        await interaction.response.defer(ephemeral=PRIV, thinking=True)
         scan = await asyncio.to_thread(scan_eod_block_anomalies, reader, ticker)
-        await interaction.followup.send(render_block_anomaly_report(scan), ephemeral=True)
+        await interaction.followup.send(render_block_anomaly_report(scan), ephemeral=PRIV)
 
     async def quote_cmd(interaction: discord.Interaction, ticker: str):
         if not await require_access(interaction):
             return
-        await interaction.response.defer(ephemeral=True, thinking=True)
+        await interaction.response.defer(ephemeral=PRIV, thinking=True)
         card = await asyncio.to_thread(service.analyze, normalize_symbol(ticker))
         message = format_quote(card, ticker.upper())
-        await interaction.followup.send(message, ephemeral=True)
+        await interaction.followup.send(message, ephemeral=PRIV)
         fresh = card.get("result_status") == "snapshot" and card.get("data_quality") == "fresh" and bool(card.get("as_of"))
         audit_interaction(interaction, True, "quote_ok" if fresh else "quote_degraded")
 
     async def trend_cmd(interaction: discord.Interaction, ticker: str):
         if not await require_access(interaction):
             return
-        await interaction.response.defer(ephemeral=True, thinking=True)
+        await interaction.response.defer(ephemeral=PRIV, thinking=True)
         sym = normalize_symbol(ticker)
         c = await asyncio.to_thread(build_trend_card, root, sym)
-        await interaction.followup.send(format_trend_card(c, sym), ephemeral=True)
+        await interaction.followup.send(format_trend_card(c, sym), ephemeral=PRIV)
         audit_interaction(interaction, True, "trend_ok" if c else "trend_degraded")
 
     async def market_cmd(interaction: discord.Interaction):
@@ -748,22 +766,22 @@ def run_discord_bot(root: Path | None = None, *, live_alerts: bool = False,
             return
         if intent.tool == "clear":
             conversations.clear(key)
-            await send_private_reply(message.author, content="本频道本账号的临时对话上下文已清除。", allowed_mentions=discord.AllowedMentions.none())
+            await reply_out(message, content="本频道本账号的临时对话上下文已清除。", allowed_mentions=discord.AllowedMentions.none())
             return
         if intent.tool == "clarify":
-            await send_private_reply(message.author, content="检测到多个股票代码，请一次指定一个标的再查询。", allowed_mentions=discord.AllowedMentions.none())
+            await reply_out(message, content="检测到多个股票代码，请一次指定一个标的再查询。", allowed_mentions=discord.AllowedMentions.none())
             return
         if not conversations.allow_request(key):
             return
         if intent.tool == "help":
             response = "可以直接问：分析特斯拉、它现在第几浪、有没有大单买入、估值怎么样、期权大单异动、给我详细报告。结果来自现有只读模块；缺失数据会标明不可用。"
-            await send_private_reply(message.author, content=response, allowed_mentions=discord.AllowedMentions.none())
+            await reply_out(message, content=response, allowed_mentions=discord.AllowedMentions.none())
             conversations.remember(key, content, response)
             return
         ticker = intent.ticker
         if intent.tool in {"analyze", "report", "trend", "wave", "turtle", "flow", "valuation", "anomaly", "quote"} and not ticker:
             response = "请先说股票代码或名称，例如“分析特斯拉”。我不会跨账号或频道猜测标的。"
-            await send_private_reply(message.author, content=response, allowed_mentions=discord.AllowedMentions.none())
+            await reply_out(message, content=response, allowed_mentions=discord.AllowedMentions.none())
             conversations.remember(key, content, response)
             return
         attachments = []
@@ -833,14 +851,14 @@ def run_discord_bot(root: Path | None = None, *, live_alerts: bool = False,
                             elif report_archive_enabled:
                                 archive_notice = "报告数据缺失或过期，因此未写入归档。"
             for start in range(0, len(response), 1800):
-                await send_private_reply(message.author, content=response[start:start + 1800], allowed_mentions=discord.AllowedMentions.none())
+                await reply_out(message, content=response[start:start + 1800], allowed_mentions=discord.AllowedMentions.none())
             for image in attachments:
                 if Path(image).is_file():
                     with discord.File(image) as upload:
-                        await send_private_reply(message.author, file=upload, allowed_mentions=discord.AllowedMentions.none())
+                        await reply_out(message, file=upload, allowed_mentions=discord.AllowedMentions.none())
                     Path(image).unlink(missing_ok=True)
             if archive_notice:
-                await send_private_reply(message.author, content=archive_notice, allowed_mentions=discord.AllowedMentions.none())
+                await reply_out(message, content=archive_notice, allowed_mentions=discord.AllowedMentions.none())
             conversations.remember(key, content, response, ticker)
         except (discord.DiscordException, OSError, ValueError, KeyError) as exc:
             for image in attachments:

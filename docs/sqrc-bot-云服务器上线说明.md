@@ -38,6 +38,8 @@ SQRC_DISCORD_CHANNEL_IDS=频道ID
 SQRC_DISCORD_MESSAGE_CONTENT_ENABLED=true
 ```
 （可选）`SQRC_DISCORD_REPORT_CHANNEL_ID=私有归档频道ID`
+（可选）`SQRC_DISCORD_PUBLIC_REPLIES=true`：查询结果公开发在频道里，群友都能看见（默认只有提问者看得到）
+群友也要能提问：把他们的 ID 用逗号加进 `SQRC_DISCORD_USER_IDS`（全部是只读查询）
 ```bash
 chown root:root /etc/sqrc/discord-bot.env && chmod 600 /etc/sqrc/discord-bot.env
 ```
