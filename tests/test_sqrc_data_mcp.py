@@ -575,9 +575,10 @@ class TestExistingRegressionsCalendarPolicyAndAcceptance(unittest.TestCase):
         except ImportError:
             return
         if (ROOT / "data" / "kline" / "SPY.csv").is_file():
-            tools = DataTools(RepositoryReader(ROOT), license_policy=_policy("muse"), now_fn=lambda: FIXED_NOW)
+            tools = DataTools(RepositoryReader(ROOT), license_policy=_policy("muse"))
             ohlcv = tools.call("ohlcv", {"ticker": "SPY", "limit": 5}, agent="muse")
             self.assertEqual(len(ohlcv["data"]), 5)
+            self.assertFalse(ohlcv["future_timestamp_rejected"])
             self.assertTrue(all(b["date"] and b["event_time"] for b in ohlcv["data"]))
             st = tools.call("data_status", {"ticker": "SPY"}, agent="muse")
             self.assertIsNone(st["data"])
