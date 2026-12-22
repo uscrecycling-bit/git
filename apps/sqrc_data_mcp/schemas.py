@@ -174,7 +174,8 @@ def _nyse_schedule_map(start_iso: str, end_iso: str) -> tuple[dict[str, tuple[da
 def nyse_session_bounds(day: date) -> tuple[datetime | None, datetime | None, bool, str]:
     """Return `(open_et, close_et, is_half_day, calendar_source)` for a date."""
     d_iso = day.isoformat()
-    sched, cal_source = _nyse_schedule_map(d_iso, d_iso)
+    # 按整年取一次交易日历并缓存；逐日调用 pandas_market_calendars 会让几千根 K 线卡住数分钟
+    sched, cal_source = _nyse_schedule_map(f"{day.year}-01-01", f"{day.year}-12-31")
     if cal_source == "calendar_range_unknown":
         return None, None, False, cal_source
     if d_iso not in sched:
