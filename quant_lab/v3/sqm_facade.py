@@ -37,23 +37,57 @@ def _weights_version(weights: dict[str, float]) -> str:
     return "sqm_weights:" + hashlib.sha256(encoded).hexdigest()[:16]
 
 
+def _resolve_target_date(as_of: str) -> pd.Timestamp:
+    """Resolve target trading session date using PR #167 `latest_exchange_session` when available."""
+    latest_fn = getattr(unified_model, "latest_exchange_session", None)
+    if callable(latest_fn):
+        return pd.Timestamp(latest_fn(as_of)).normalize()
+    ts = pd.to_datetime(as_of, errors="raise")
+    return pd.Timestamp(ts).normalize()
+
+
 def _invoke_official_sqm(
     board_df: pd.DataFrame,
     picks: set[str],
     gate: dict[str, Any],
     *,
-    as_of: str | None = None,
-) -> tuple[pd.DataFrame, str]:
-    """Invoke the sole official SQM entrypoint (`SQM.evaluate` from PR #167; `unified_calls` pre-merge).
+    as_of: str | None,
+) -> tuple[pd.DataFrame, str, list[str]]:
+    """Invoke the sole official SQM entrypoint with a strict fail-closed date gate.
 
-    NEVER re-implements or duplicates a second composite scoring pipeline inside V3.
+    Rules:
+    - `as_of` MUST be present (cannot bypass formal date gate with missing date).
+    - `board_df` MUST include `price_as_of` (cannot bypass formal date gate with missing column).
+    - Rows with missing, unparseable, or non-matching `price_as_of` are strictly excluded.
+    - When Codex PR #167 `SQM.evaluate` is available, ALWAYS passes `as_of=as_of` directly.
+    - Prior to PR #167 merge (`unified_calls`), applies the identical fail-closed date filter
+      before delegating to `unified_calls`.
     """
+    if as_of is None or not str(as_of).strip():
+        raise ValueError("SQM formal evaluation requires a valid as_of date; missing dates cannot bypass the date gate")
+    if "price_as_of" not in board_df.columns:
+        raise ValueError("SQM as_of evaluation requires price_as_of for every row; missing dates cannot bypass the date gate")
+
+    target_date = _resolve_target_date(str(as_of)).date()
+    parsed_dates = pd.to_datetime(board_df["price_as_of"], errors="coerce").dt.date
+    keep_mask = parsed_dates == target_date
+    excluded = [str(sym) for sym in board_df.loc[~keep_mask, "代码"].tolist()]
+
     sqm_cls = getattr(unified_model, "SQM", None)
     if sqm_cls is not None and callable(getattr(sqm_cls, "evaluate", None)):
-        if as_of is not None and "price_as_of" in board_df.columns:
-            return sqm_cls.evaluate(board_df, picks, gate, as_of=as_of), "quant_lab.unified_model.SQM.evaluate"
-        return sqm_cls.evaluate(board_df, picks, gate), "quant_lab.unified_model.SQM.evaluate"
-    return unified_model.unified_calls(board_df, picks, gate), "quant_lab.unified_model.unified_calls_compat_for_SQM.evaluate"
+        # Always pass `as_of` strictly into Codex PR #167 SQM.evaluate (never omit!)
+        if not bool(keep_mask.any()):
+            empty = pd.DataFrame(columns=["代码", "选股分", "统一结论", "统一仓位", "price_as_of"])
+            return empty, "quant_lab.unified_model.SQM.evaluate", excluded
+        return sqm_cls.evaluate(board_df, picks, gate, as_of=as_of), "quant_lab.unified_model.SQM.evaluate", excluded
+
+    filtered = board_df.loc[keep_mask].copy()
+    if filtered.empty:
+        empty = pd.DataFrame(columns=["代码", "选股分", "统一结论", "统一仓位", "price_as_of"])
+        return empty, "quant_lab.unified_model.unified_calls_compat_for_SQM.evaluate", excluded
+    res = unified_model.unified_calls(filtered, picks, gate)
+    res["price_as_of"] = filtered["price_as_of"].to_numpy()
+    return res, "quant_lab.unified_model.unified_calls_compat_for_SQM.evaluate", excluded
 
 
 class SQMFacade:
@@ -94,6 +128,8 @@ class SQMFacade:
         """Evaluate one or more SnapshotBundles strictly via `quant_lab.unified_model.SQM.evaluate`.
 
         - Gate: reuses `quant_lab.unified_model.gate` (`panic_subsiding`, `vol_factor`, `market_gate`).
+        - Date Gate (fail-closed): requires valid `as_of` and per-row `price_as_of`; missing or
+          mismatched dates NEVER bypass formal evaluation.
         - Formal scoring & discipline: delegated 100% to `quant_lab.unified_model.SQM.evaluate`
           (PR #167 single official entry; `unified_calls` alias pre-merge) — zero second scoring path!
         - Observations: optional 10-domain `AnalysisResult` diagnostics strictly isolated (`vote_weight=0.0`).
@@ -110,7 +146,9 @@ class SQMFacade:
         mkt_snap = mkt_bundle.get("market_context")
         mkt_raw = (mkt_bundle.raw_frames.get("market_context") or {}) if mkt_bundle.raw_frames else {}
         as_of_candidates = [s.as_of for b in bundle_list for s in b.snapshots.values() if s.as_of]
-        resolved_as_of = as_of or (max(as_of_candidates) if as_of_candidates else None)
+        resolved_as_of = as_of if (as_of is not None and str(as_of).strip()) else (max(as_of_candidates) if as_of_candidates else None)
+        if resolved_as_of is None:
+            raise ValueError("SQM formal evaluation requires a valid as_of date; missing dates cannot bypass the date gate")
 
         panic = panic_subsiding(mkt_raw.get("vol_family"), asof=mkt_snap.as_of if mkt_snap else resolved_as_of)
         vol = vol_factor(mkt_raw.get("spy_forecast"), asof=mkt_snap.as_of if mkt_snap else resolved_as_of)
@@ -132,7 +170,7 @@ class SQMFacade:
         else:
             picks = {str(sym).upper() for sym in value_picks}
 
-        # 3) Build board DataFrame matching `SQM.evaluate` contract (including `price_as_of` when available)
+        # 3) Build board DataFrame matching `SQM.evaluate` contract (ALWAYS includes `price_as_of`!)
         if board_overrides is not None:
             board_df = board_overrides.copy()
             if "代码" not in board_df.columns:
@@ -140,16 +178,18 @@ class SQMFacade:
         else:
             rows = []
             for b in bundle_list:
-                row: dict[str, Any] = {"代码": b.symbol, "顶部结论": "", "止损%": -0.08}
                 k_snap = b.get("kline")
-                if k_snap is not None and k_snap.as_of:
-                    row["price_as_of"] = k_snap.as_of
-                rows.append(row)
+                rows.append({
+                    "代码": b.symbol,
+                    "顶部结论": "",
+                    "止损%": -0.08,
+                    "price_as_of": k_snap.as_of if (k_snap is not None and k_snap.as_of) else None,
+                })
             board_df = pd.DataFrame(rows)
 
-        # Single authoritative formal evaluation: delegate 100% to SQM.evaluate (PR #167)
-        decisions_df, sqm_entrypoint = _invoke_official_sqm(
-            board_df, picks, gate, as_of=as_of,
+        # Single authoritative formal evaluation with fail-closed date gate
+        decisions_df, sqm_entrypoint, excluded_symbols = _invoke_official_sqm(
+            board_df, picks, gate, as_of=resolved_as_of,
         )
 
         official_decisions = [
@@ -184,6 +224,9 @@ class SQMFacade:
         provenance = {
             "model_authority": "sole_official_sqm_facade",
             "sqm_entrypoint": sqm_entrypoint,
+            "date_gate_enforced": True,
+            "date_gate_as_of": resolved_as_of,
+            "date_gate_excluded_symbols": excluded_symbols,
             "weights_frozen": True,
             "weights_path": str(self.weights_path),
             "as_of": resolved_as_of,
