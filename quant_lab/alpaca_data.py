@@ -174,11 +174,13 @@ def classify(tr: pd.DataFrame, *, bounds=None) -> pd.DataFrame:
     closing = pd.Series(False, index=t.index)
     if bounds is not None:
         closing = pd.Series(t.index == pd.Timestamp(bounds[1]), index=t.index)
-    eligible = t.loc[~bad & ~closing]
-    dp = eligible["price"].diff()
-    sign = np.sign(dp).replace(0, np.nan).ffill().fillna(0).astype(int)
-    t["side"] = 0
-    t.loc[eligible.index, "side"] = sign
+    # 按位置赋值：大成交量 ETF 同一纳秒常有多笔，时间索引会重复，按标签对齐会报 "duplicate labels"
+    ok = (~bad & ~closing).to_numpy()
+    dp = np.diff(t["price"].to_numpy(float)[ok], prepend=np.nan)
+    sign = pd.Series(np.sign(dp)).replace(0, np.nan).ffill().fillna(0).astype(int).to_numpy()
+    side = np.zeros(len(t), dtype=int)
+    side[ok] = sign
+    t["side"] = side
     t["direction_eligible"] = ~bad & ~closing
     t["closing_auction"] = closing
     t["dollars"] = t["price"] * t["size"]
