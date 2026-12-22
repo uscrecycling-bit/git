@@ -175,7 +175,7 @@ def run_discord_bot(root: Path | None = None, *, live_alerts: bool = False,
             audit = {"event": "denied_command_count"}
         elif phase == "connectivity_ok" and command_name == "status":
             audit = {"event": "acceptance_case", "case": "status", "result": "connectivity_ok"}
-        elif command_name in {"analyze", "wave", "turtle", "quote"} and phase in {
+        elif command_name in {"analyze", "wave", "turtle", "quote", "report"} and phase in {
                 "analysis_ok", "analysis_degraded", "quote_ok", "quote_degraded"}:
             options = (interaction.data or {}).get("options", [])
             ticker_value = next((item.get("value") for item in options
@@ -184,7 +184,8 @@ def run_discord_bot(root: Path | None = None, *, live_alerts: bool = False,
                 pair = (command_name, normalize_symbol(ticker_value)) if ticker_value else None
             except ValueError:
                 pair = None
-            accepted = {("analyze", "SPCX"), ("wave", "MU"), ("turtle", "TSLA"), ("quote", "TSLA")}
+            accepted = {("analyze", "SPCX"), ("wave", "MU"), ("turtle", "TSLA"),
+                        ("quote", "TSLA"), ("report", "MU")}
             if pair in accepted:
                 audit = {"event": "acceptance_case", "case": f"{pair[0]}:{pair[1]}",
                          "result": phase}
