@@ -21,6 +21,7 @@ import pandas as pd
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from quant_lab import alpaca_data as ad  # noqa: E402
+from quant_lab import bar_outliers as outliers  # noqa: E402
 
 WATCH = ["SPY", "QQQ", "IWM", "DIA", "SMH", "XLK", "XLF", "XLE", "XLV", "XLI", "XLY", "XLP", "XLU", "XLB", "XLRE", "XLC",
          "NVDA", "AAPL", "MSFT", "AMZN", "GOOGL", "META", "TSLA", "AMD", "AVGO", "MU", "TSM", "PLTR", "COIN", "MSTR",
@@ -210,6 +211,7 @@ def export_flow_universe(end):
     print(f"导出日 K：{len(names)} 只")
     out = ROOT / "data/kline"
     start = pd.Timestamp("2016-01-04", tz="UTC")
+    fixes = outliers.load()
     for i in range(0, len(names), 50):
         part = names[i:i + 50]
         try:
@@ -222,6 +224,12 @@ def export_flow_universe(end):
                 continue
             df = df.copy()
             df.index = df.index.tz_localize(None).normalize() if df.index.tz is not None else df.index.normalize()
+            df, new, unknown = outliers.clean(df, sym, fixes, outliers.fetch_minutes)
+            fixes = outliers.save(fixes, new)
+            for r in new:
+                print(f"异常价改正：{r['代码']} {r['日期']} {r['字段']}")
+            if unknown:
+                print("异常价未核实：" + "；".join(unknown))
             df[["Open", "High", "Low", "Close", "Volume"]].round(4).to_csv(out / f"{sym.replace('.', '-')}.csv", index_label="日期")
 
 
@@ -232,12 +240,15 @@ def main():
     out = ROOT / "data/kline"
     out.mkdir(parents=True, exist_ok=True)
     rows, today = [], []
+    fixes = outliers.load()
     for sym in WATCH:
         df = data.get(sym)
         if df is None or len(df) < 80:
             continue
         df = df.copy()
         df.index = df.index.tz_localize(None).normalize() if df.index.tz is not None else df.index.normalize()
+        df, new, _ = outliers.clean(df, sym, fixes, outliers.fetch_minutes)
+        fixes = outliers.save(fixes, new)
         df[["Open", "High", "Low", "Close", "Volume"]].tail(800).round(4).to_csv(out / f"{sym}.csv", index_label="日期")
         rows += evaluate(df, sym)
         last = patterns(df).iloc[-1]

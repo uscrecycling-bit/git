@@ -26,6 +26,7 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898341+github-actions[bot]@users.noreply.github.com"
           git add data/kline data/universe_liquid.csv shared/K线形态.md 2>/dev/null || true
+          [ ! -f data/kline_corrections.csv ] || git add data/kline_corrections.csv
           git diff --cached --quiet && exit 0
           git commit -m "K线形态 $(date -u +%Y-%m-%d)"
           for i in 1 2 3; do git pull --rebase --autostash -X theirs && git push && break || git rebase --abort; sleep 5; done
