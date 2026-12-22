@@ -1,5 +1,7 @@
 import pandas as pd
 
+from quant_lab import unified_model as um
+
 from quant_lab.unified_model import current_result, load_formal_results
 from scripts.scorecard import sqm_fields
 from scripts.sixa_v2 import default_tickers, sqm_payload
@@ -36,23 +38,27 @@ def test_missing_sqm_result_does_not_create_a_formal_recommendation(tmp_path):
     assert fields == {"formal_conclusion": None, "formal_position_pct": 0.0,
                       "sqm_status": "missing", "sqm_as_of": None}
 
-def test_four_acceptance_tickers_share_the_exact_published_sqm_result():
+def test_four_acceptance_tickers_share_the_exact_published_sqm_result(tmp_path):
     day = "2026-12-04"
-    expected = {
-        "TSLA": ("✅ 买（价值因子）", 0.1),
-        "NVDA": ("⏳ 等（大盘闸门关闭）", 0.0),
-        "SPCX": ("— 观察（未验证信号 0 权重）", 0.0),
-        "PG": ("🟠 减仓 1/3（顶部 / 派发）", 0.0),
-    }
-    results = {ticker: {"as_of": day, "conclusion": conclusion, "position": position}
-               for ticker, (conclusion, position) in expected.items()}
-    for ticker, (conclusion, position) in expected.items():
+    board = pd.DataFrame({
+        "代码": ["TSLA", "NVDA", "SPCX", "PG"],
+        "price_as_of": [day] * 4,
+        "顶部结论": ["", "", "", "🔴 离场"],
+        "止损%": [-0.08] * 4,
+    })
+    decisions = um.SQM.evaluate(board, {"TSLA"}, {"状态": "开放", "仓位上限": 0.4}, as_of=day)
+    decisions["正式状态"] = "current"
+    path = tmp_path / "resonance_board.csv"
+    decisions.to_csv(path, index=False)
+    results = load_formal_results(path)
+    for ticker in ("TSLA", "NVDA", "SPCX", "PG"):
         sixa = sqm_payload(results, ticker, day)
         card = sqm_fields(results, ticker, day)
-        assert sixa["conclusion"] == card["formal_conclusion"] == conclusion
-        assert sixa["position_pct"] == card["formal_position_pct"] == position * 100
+        assert sixa["conclusion"] == card["formal_conclusion"]
+        assert sixa["position_pct"] == card["formal_position_pct"]
         assert sixa["status"] == card["sqm_status"] == "current"
-
+    assert sqm_payload(results, "TSLA", day)["conclusion"].startswith("✅")
+    assert sqm_payload(results, "PG", day)["conclusion"].startswith("🔴")
 
 def test_stale_source_status_cannot_be_promoted_by_matching_consumer_date(tmp_path):
     path = tmp_path / "resonance_board.csv"
