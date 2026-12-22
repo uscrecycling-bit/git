@@ -161,6 +161,9 @@ class ResearchCommander:
         session.last_results = scoped
         session.last_cached_at = self.clock()
         session.last_auth = _auth_stamp(self)
+        session.last_subject = session.session_id
+        session.last_bot_digest = _safe_digest(self.bot)
+        session.last_data_digest = _safe_digest(self.data)
         session.last_ok = (not scoped and evidence == "dependency") or (
             bool(scoped) and all(row.get("ok") is True for row in scoped)
         )
@@ -186,12 +189,54 @@ class ResearchCommander:
 def _can_replay(self, session: ResearchSession) -> bool:
     if session.last_evidence in {None, "not_connected"} or not session.last_ok:
         return False
+    if session.last_subject != session.session_id:
+        _drop_market_cache(session)
+        return False
     if session.last_auth != _auth_stamp(self):
+        _drop_market_cache(session)
+        return False
+    if not _credentials_current(self, session):
+        _drop_market_cache(session)
         return False
     if session.last_cached_at is None:
         return False
-    ttl = 5.0 if session.last_evidence == "live" else 30.0
-    return self.clock() - session.last_cached_at <= ttl
+    ttl = 5.0 if session.last_evidence in {"live", "mixed"} else 30.0
+    if self.clock() - session.last_cached_at > ttl:
+        _drop_market_cache(session)
+        return False
+    return True
+
+
+def _credentials_current(self, session: ResearchSession) -> bool:
+    for client, saved in ((self.bot, session.last_bot_digest), (self.data, session.last_data_digest)):
+        if getattr(client, "mode", "") != "live":
+            continue
+        current = _safe_digest(client)
+        if not current or current != saved:
+            return False
+        if hasattr(client, "_live_permission_current") and not client._live_permission_current(saved):
+            return False
+    return True
+
+
+def _safe_digest(client) -> str | None:
+    digest = getattr(client, "_token_digest", None)
+    if digest is None:
+        return None
+    try:
+        return digest()
+    except Exception:
+        return None
+
+
+def _drop_market_cache(session: ResearchSession) -> None:
+    session.last_reply = None
+    session.last_results = []
+    session.last_ok = False
+    session.last_signature = None
+    session.last_evidence = None
+    session.last_bot_digest = None
+    session.last_data_digest = None
 
 
 def _auth_stamp(self) -> str:

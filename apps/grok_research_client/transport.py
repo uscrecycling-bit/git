@@ -328,7 +328,13 @@ class ReadOnlyMcpClient:
                 tool, arguments, request_id, ok=False, status="unauthorized",
                 reason="unauthorized", invoked=False,
             )
-        token = self.token_supplier()
+        try:
+            token = self.token_supplier()
+        except Exception:
+            return self._envelope(
+                tool, arguments, request_id, ok=False, status="unauthorized",
+                reason="unauthorized", invoked=False,
+            )
         if not isinstance(token, str) or not token or token.startswith("env:"):
             return self._envelope(
                 tool, arguments, request_id, ok=False, status="unauthorized",
@@ -393,7 +399,15 @@ class ReadOnlyMcpClient:
         mapped = map_payload(payload if isinstance(payload, dict) else {})
         requested = arguments.get("symbol") or arguments.get("ticker")
         observed = _observed_symbol(payload if isinstance(payload, dict) else {}, mapped)
-        if requested and observed and observed != requested:
+        if requested and not observed:
+            mapped["data"] = None
+            mapped["events"] = None
+            mapped["is_realtime"] = False
+            if mapped["ok"] is True:
+                mapped["ok"] = False
+                mapped["status"] = "rejected"
+                mapped["reason"] = "symbol_missing"
+        elif requested and observed != requested:
             mapped["ok"] = False
             mapped["status"] = "rejected"
             mapped["reason"] = "symbol_mismatch"

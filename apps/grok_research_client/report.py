@@ -58,6 +58,7 @@ _REASON = {
     "rpc_error": "响应标明失败",
     "rpc_id_mismatch": "响应编号不一致",
     "symbol_mismatch": "标的与请求不一致",
+    "symbol_missing": "结果没有可核验的标的",
     "request_id_collision": "请求编号冲突",
     "not_ok": "结果未成功",
     "malformed_result": "结果格式无效",

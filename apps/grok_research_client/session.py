@@ -20,6 +20,9 @@ class ResearchSession:
     last_cached_at: float | None = None
     last_auth: str | None = None
     last_ok: bool = False
+    last_subject: str | None = None
+    last_bot_digest: str | None = None
+    last_data_digest: str | None = None
     history: list[dict] = field(default_factory=list)
 
     def remember(

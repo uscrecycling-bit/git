@@ -64,6 +64,8 @@ def test_chinese_multiturn_across_the_six_names():
             "ok": True,
             "status": "ok",
             "source": "mock",
+            "symbol": symbol,
+            "ticker": symbol,
             "as_of": "2026-12-19",
             "freshness": "daily_snapshot",
             "market_open": False,
@@ -150,6 +152,8 @@ def test_follow_up_uses_session_ticker_and_timeframe():
     def handler(tool, args):
         seen.append(tool)
         return {"ok": True, "status": "ok", "source": "mock", "as_of": "2026-12-19", "market_open": False,
+                "symbol": args.get("symbol") or args.get("ticker"),
+                "ticker": args.get("ticker") or args.get("symbol"),
                 "freshness": "daily_snapshot", "model_version": "m", "data": {"close": 10}}
 
     cmd = commander(handler)
@@ -168,6 +172,8 @@ def test_stale_close_is_not_called_realtime():
     def handler(tool, args):
         return {
             "ok": True, "status": "ok", "source": "mock-snapshot", "as_of": "2026-12-19",
+            "symbol": args.get("symbol") or args.get("ticker"),
+            "ticker": args.get("ticker") or args.get("symbol"),
             "freshness": "daily_snapshot", "market_open": False, "model_version": "m",
             "data": {"close": 412.5},
         }
@@ -203,11 +209,13 @@ def test_missing_flow_and_option_volume_are_not_promoted():
 
 
 def test_uncalibrated_probability_is_dropped_and_calibrated_is_quoted():
-    def raw(data):
+    def raw(data, args):
+        symbol = args.get("symbol") or args.get("ticker")
         return {"ok": True, "status": "ok", "source": "mock", "as_of": "2026-12-19",
+                "symbol": symbol, "ticker": symbol,
                 "market_open": False, "freshness": "daily_snapshot", "model_version": "m", "data": data}
 
-    dropped = commander(lambda tool, args: raw({"up_probability": 0.8, "down_probability": 0.2})).handle(
+    dropped = commander(lambda tool, args: raw({"up_probability": 0.8, "down_probability": 0.2}, args)).handle(
         "详细分析 QQQ", ResearchSession("s"))
     assert "0.8" not in dropped.reply
     assert "未经校准" in dropped.reply
@@ -215,7 +223,7 @@ def test_uncalibrated_probability_is_dropped_and_calibrated_is_quoted():
     kept = commander(lambda tool, args: raw({
         "up_probability": 0.55, "down_probability": 0.45,
         "probability_calibrated": True, "calibration_method": "walk_forward", "sample_size": 120,
-    })).handle("详细分析 QQQ", ResearchSession("s"))
+    }, args)).handle("详细分析 QQQ", ResearchSession("s"))
     assert "0.55" in kept.reply
     assert "walk_forward" in kept.reply
     assert "样本 120" in kept.reply
@@ -272,6 +280,8 @@ def test_duplicate_request_does_not_call_again():
     def handler(tool, args):
         calls["n"] += 1
         return {"ok": True, "status": "ok", "source": "mock", "as_of": "2026-12-19",
+                "symbol": args.get("symbol") or args.get("ticker"),
+                "ticker": args.get("ticker") or args.get("symbol"),
                 "market_open": False, "freshness": "daily_snapshot", "model_version": "m", "data": {"close": 10}}
 
     cmd = commander(handler)
@@ -371,6 +381,7 @@ def test_live_transport_stays_closed_without_authorization():
             "id": "live-1",
             "result": {"structuredContent": {
                 "schema_version": "sqrc-bot-readonly-1",
+                "ticker": "SPY",
                 "ok": True, "status": "ok", "source": "injected", "as_of": "2026-12-19",
                 "data": {"echo": "plain-token-value"},
             }},
@@ -549,6 +560,8 @@ def test_failed_probability_and_bool_sample_are_dropped():
             "ok": False,
             "status": "unavailable",
             "source": "mock",
+            "symbol": args.get("symbol") or args.get("ticker"),
+            "ticker": args.get("ticker") or args.get("symbol"),
             "as_of": "2026-12-19",
             "model_version": "m",
             "data": {
@@ -598,6 +611,7 @@ def test_news_does_not_reuse_another_ticker():
         symbol = args.get("symbol") or args.get("ticker")
         return {
             "ok": True, "status": "ok", "source": "mock", "as_of": "2026-12-19",
+            "symbol": symbol, "ticker": symbol,
             "market_open": False, "freshness": "daily_snapshot", "model_version": "m",
             "license_flags": ["display_authorized"],
             "events": [{"source": "公司", "title": f"{symbol}事件", "published_at": "2026-12-18",
@@ -625,6 +639,7 @@ def test_revoked_live_permission_does_not_reuse_cache():
             "id": request["body"]["id"],
             "result": {"structuredContent": {
                 "schema_version": "sqrc-bot-readonly-1",
+                "ticker": "SPY",
                 "ok": True, "status": "ok", "source": "injected", "as_of": "2026-12-22T15:00:00Z",
                 "data": {"close": 321},
             }},
@@ -691,6 +706,8 @@ def test_failed_session_retries_when_a_model_client_appears():
 
     def handler(tool, args):
         return {"ok": True, "status": "ok", "source": "mock", "as_of": "2026-12-19",
+                "symbol": args.get("symbol") or args.get("ticker"),
+                "ticker": args.get("ticker") or args.get("symbol"),
                 "market_open": False, "freshness": "daily_snapshot", "model_version": "m",
                 "data": {"close": 5}}
 
@@ -701,5 +718,123 @@ def test_failed_session_retries_when_a_model_client_appears():
     assert second.evidence == "mock"
     assert second.calls
     assert "收盘 5" in second.reply
+
+
+def _live_pair(opener, supplier, *, data_mode="live", data_handler=None):
+    bot = ReadOnlyMcpClient(
+        "bot", mode="live", endpoint="https://bot.example.test", opener=opener,
+        token_supplier=supplier, allow_live=True, allowed_hosts={"bot.example.test"},
+    )
+    if data_mode == "live":
+        data = ReadOnlyMcpClient(
+            "data", mode="live", endpoint="https://data.example.test", opener=opener,
+            token_supplier=supplier, allow_live=True, allowed_hosts={"data.example.test"},
+        )
+    else:
+        data = ReadOnlyMcpClient("data", mode="mock", handler=data_handler)
+    return ResearchCommander(bot=bot, data=data)
+
+
+def _rpc_quote(request, close):
+    args = request["body"]["params"]["arguments"]
+    symbol = args.get("symbol") or args.get("ticker")
+    return {"http_status": 200, "body": {
+        "jsonrpc": "2.0",
+        "id": request["body"]["id"],
+        "result": {"structuredContent": {
+            "schema_version": "sqrc-bot-readonly-1",
+            "ok": True, "status": "ok", "source": "injected",
+            "ticker": symbol, "symbol": symbol, "as_of": "2026-12-19",
+            "model_version": "m",
+            "archive_report_id": "ARCH-1", "archive_authorized": True,
+            "data": {"close": close},
+        }},
+    }}
+
+
+def test_session_replay_stops_when_live_credentials_change():
+    calls = {"n": 0}
+    state = {"token": "plain-token-value"}
+
+    def supplier():
+        if state["token"] == "boom":
+            raise RuntimeError("super-secret-token")
+        return state["token"]
+
+    def opener(request):
+        calls["n"] += 1
+        return _rpc_quote(request, 88)
+
+    cmd = _live_pair(opener, supplier)
+    session = ResearchSession("desk")
+    first = cmd.handle("分析TSLA", session)
+    assert first.evidence == "live"
+    assert "收盘 88" in first.reply
+    assert first.archive_report_id == "ARCH-1"
+    opened = calls["n"]
+    state["token"] = "boom"
+    second = cmd.handle("分析TSLA", session)
+    assert second.duplicate is False
+    assert second.archive_report_id is None
+    assert "收盘 88" not in second.reply
+    assert "super-secret-token" not in second.reply
+    assert calls["n"] == opened
+
+
+def test_mixed_reply_is_not_reused_after_token_rotation():
+    calls = {"n": 0}
+    state = {"token": "plain-token-value"}
+
+    def supplier():
+        return state["token"]
+
+    def opener(request):
+        calls["n"] += 1
+        return _rpc_quote(request, 88)
+
+    def data_handler(tool, args):
+        symbol = args.get("ticker") or args.get("symbol")
+        return {"ok": True, "status": "ok", "source": "mock", "as_of": "2026-12-19",
+                "symbol": symbol, "ticker": symbol, "model_version": "m",
+                "market_open": False, "freshness": "daily_snapshot", "data": {"close": 3}}
+
+    cmd = _live_pair(opener, supplier, data_mode="mock", data_handler=data_handler)
+    session = ResearchSession("desk")
+    first = cmd.handle("分析TSLA", session)
+    assert first.evidence == "mixed"
+    assert "收盘 88" in first.reply
+    opened = calls["n"]
+    state["token"] = "plain-token-rotated"
+    second = cmd.handle("分析TSLA", session)
+    assert second.duplicate is False
+    assert calls["n"] > opened
+    session.session_id = "other-desk"
+    third = cmd.handle("分析TSLA", session)
+    assert third.duplicate is False
+
+
+def test_live_success_without_symbol_is_not_labeled():
+    def opener(request):
+        return {"http_status": 200, "body": {
+            "jsonrpc": "2.0",
+            "id": request["body"]["id"],
+            "result": {"structuredContent": {
+                "schema_version": "sqrc-bot-readonly-1",
+                "ok": True, "status": "ok", "source": "injected",
+                "as_of": "2026-12-19", "data": {"close": 99},
+            }},
+        }}
+
+    client = ReadOnlyMcpClient(
+        "data", mode="live", endpoint="https://data.example.test", opener=opener,
+        token_supplier=lambda: "plain-token-value", allow_live=True,
+        allowed_hosts={"data.example.test"},
+    )
+    result = client.call("quote", {"ticker": "SPY"}, "missing-symbol", subject="reviewer")
+    assert result["ok"] is False
+    assert result["reason"] == "symbol_missing"
+    assert result["data"] is None
+    assert result["evidence"] != "live"
+
 
 
