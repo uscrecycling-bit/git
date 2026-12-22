@@ -38,12 +38,13 @@ def _synthetic_lifecycle_ohlcv(n_days: int = 380) -> pd.DataFrame:
     p3 = np.linspace(129.0, 178.0, 55)
     p4 = np.linspace(177.0, 170.0, 25)
     p5 = np.linspace(168.0, 108.0, 80)
-    close = np.concatenate([p1, p2, p3, p4, p5])
+    close = np.concatenate([p1, p2, p3, p4, p5])[:n_days]
     open_px = np.concatenate([[close[0]], close[:-1] * 1.001])
     high = np.maximum(open_px, close) * 1.012
     low = np.minimum(open_px, close) * 0.988
     vol = np.full(n_days, 1_000_000.0)
-    vol[160:180] = 2_000_000.0  # breakout volume
+    if n_days > 160:
+        vol[160:min(180, n_days)] = 2_000_000.0  # breakout volume
     return pd.DataFrame({"Open": open_px, "High": high, "Low": low, "Close": close, "Volume": vol}, index=dates)
 
 
