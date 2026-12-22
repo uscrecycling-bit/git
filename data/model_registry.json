@@ -4,77 +4,77 @@
   "n20": 0,
   "mean20": null,
   "t20": null,
-  "updated": "2026-12-19"
+  "updated": "2026-12-22"
  },
  "MartinLuk": {
   "live_status": "样本不足",
   "n20": 0,
   "mean20": null,
   "t20": null,
-  "updated": "2026-12-19"
+  "updated": "2026-12-22"
  },
  "Muse": {
   "live_status": "样本不足",
   "n20": 0,
   "mean20": null,
   "t20": null,
-  "updated": "2026-12-19"
+  "updated": "2026-12-22"
  },
  "W3ETF预警": {
   "live_status": "样本不足",
   "n20": 0,
   "mean20": null,
   "t20": null,
-  "updated": "2026-12-19"
+  "updated": "2026-12-22"
  },
  "W3广度": {
   "live_status": "样本不足",
   "n20": 0,
   "mean20": null,
   "t20": null,
-  "updated": "2026-12-19"
+  "updated": "2026-12-22"
  },
  "W3恐惧价值质量": {
   "live_status": "样本不足",
   "n20": 0,
   "mean20": null,
   "t20": null,
-  "updated": "2026-12-19"
+  "updated": "2026-12-22"
  },
  "共振": {
   "live_status": "样本不足",
   "n20": 0,
   "mean20": null,
   "t20": null,
-  "updated": "2026-12-19"
+  "updated": "2026-12-22"
  },
  "大盘评分卡": {
   "live_status": "样本不足",
   "n20": 0,
   "mean20": null,
   "t20": null,
-  "updated": "2026-12-19"
+  "updated": "2026-12-22"
  },
  "大盘预测": {
   "live_status": "样本不足",
   "n20": 0,
   "mean20": null,
   "t20": null,
-  "updated": "2026-12-19"
+  "updated": "2026-12-22"
  },
  "异常期权": {
   "live_status": "样本不足",
   "n20": 0,
   "mean20": null,
   "t20": null,
-  "updated": "2026-12-19"
+  "updated": "2026-12-22"
  },
  "总仓位": {
   "live_status": "样本不足",
   "n20": 0,
   "mean20": null,
   "t20": null,
-  "updated": "2026-12-19"
+  "updated": "2026-12-22"
  },
  "VCP": {
   "live_status": "保留跟踪",
@@ -86,160 +86,181 @@
   "n20": 0,
   "mean20": null,
   "t20": null,
-  "updated": "2026-12-19"
+  "updated": "2026-12-22"
  },
  "Claude判断": {
   "live_status": "样本不足",
   "n20": 0,
   "mean20": null,
   "t20": null,
-  "updated": "2026-12-19"
+  "updated": "2026-12-22"
  },
  "三合一": {
   "live_status": "样本不足",
   "n20": 0,
   "mean20": null,
   "t20": null,
-  "updated": "2026-12-19"
+  "updated": "2026-12-22"
  },
  "交易计划": {
   "live_status": "样本不足",
   "n20": 0,
   "mean20": null,
   "t20": null,
-  "updated": "2026-12-19"
+  "updated": "2026-12-22"
  },
  "共振榜": {
   "live_status": "样本不足",
   "n20": 0,
   "mean20": null,
   "t20": null,
-  "updated": "2026-12-19"
+  "updated": "2026-12-22"
  },
  "四大师": {
   "live_status": "样本不足",
   "n20": 0,
   "mean20": null,
   "t20": null,
-  "updated": "2026-12-19"
+  "updated": "2026-12-22"
  },
  "大师-林奇": {
   "live_status": "样本不足",
   "n20": 0,
   "mean20": null,
   "t20": null,
-  "updated": "2026-12-19"
+  "updated": "2026-12-22"
  },
  "大师-林奇+底部": {
   "live_status": "样本不足",
   "n20": 0,
   "mean20": null,
   "t20": null,
-  "updated": "2026-12-19"
+  "updated": "2026-12-22"
  },
  "大师-格林布拉特": {
   "live_status": "样本不足",
   "n20": 0,
   "mean20": null,
   "t20": null,
-  "updated": "2026-12-19"
+  "updated": "2026-12-22"
  },
  "大师-格林布拉特+底部": {
   "live_status": "样本不足",
   "n20": 0,
   "mean20": null,
   "t20": null,
-  "updated": "2026-12-19"
+  "updated": "2026-12-22"
  },
  "大师-皮奥特洛斯基": {
   "live_status": "样本不足",
   "n20": 0,
   "mean20": null,
   "t20": null,
-  "updated": "2026-12-19"
+  "updated": "2026-12-22"
  },
  "大师-皮奥特洛斯基+底部": {
   "live_status": "样本不足",
   "n20": 0,
   "mean20": null,
   "t20": null,
-  "updated": "2026-12-19"
+  "updated": "2026-12-22"
  },
  "大师综合": {
   "live_status": "样本不足",
   "n20": 0,
   "mean20": null,
   "t20": null,
-  "updated": "2026-12-19"
+  "updated": "2026-12-22"
  },
  "幸运模型": {
   "live_status": "样本不足",
   "n20": 0,
   "mean20": null,
   "t20": null,
-  "updated": "2026-12-19"
+  "updated": "2026-12-22"
  },
  "底部买入": {
   "live_status": "样本不足",
   "n20": 0,
   "mean20": null,
   "t20": null,
-  "updated": "2026-12-19"
+  "updated": "2026-12-22"
  },
  "强势股": {
   "live_status": "样本不足",
   "n20": 0,
   "mean20": null,
   "t20": null,
-  "updated": "2026-12-19"
+  "updated": "2026-12-22"
  },
  "拆单监控": {
   "live_status": "样本不足",
   "n20": 0,
   "mean20": null,
   "t20": null,
-  "updated": "2026-12-19"
+  "updated": "2026-12-22"
  },
  "整合模型": {
   "live_status": "样本不足",
   "n20": 0,
   "mean20": null,
   "t20": null,
-  "updated": "2026-12-19"
+  "updated": "2026-12-22"
  },
  "统一模型": {
   "live_status": "样本不足",
   "n20": 0,
   "mean20": null,
   "t20": null,
-  "updated": "2026-12-19"
+  "updated": "2026-12-22"
  },
  "西蒙斯多信号": {
   "live_status": "样本不足",
   "n20": 0,
   "mean20": null,
   "t20": null,
-  "updated": "2026-12-19"
+  "updated": "2026-12-22"
  },
  "趋势总分": {
   "live_status": "样本不足",
   "n20": 0,
   "mean20": null,
   "t20": null,
-  "updated": "2026-12-19"
+  "updated": "2026-12-22"
  },
  "恐慌吸筹": {
   "live_status": "样本不足",
   "n20": 0,
   "mean20": null,
   "t20": null,
-  "updated": "2026-12-19"
+  "updated": "2026-12-22"
  },
  "分析报告": {
   "live_status": "样本不足",
   "n20": 0,
   "mean20": null,
   "t20": null,
-  "updated": "2026-12-19"
+  "updated": "2026-12-22"
+ },
+ "Grok判断": {
+  "live_status": "样本不足",
+  "n20": 0,
+  "mean20": null,
+  "t20": null,
+  "updated": "2026-12-22"
+ },
+ "波浪": {
+  "live_status": "样本不足",
+  "n20": 0,
+  "mean20": null,
+  "t20": null,
+  "updated": "2026-12-22"
+ },
+ "海龟": {
+  "live_status": "样本不足",
+  "n20": 0,
+  "mean20": null,
+  "t20": null,
+  "updated": "2026-12-22"
  }
 }
