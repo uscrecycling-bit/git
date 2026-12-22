@@ -657,3 +657,10 @@ def test_quote_reports_actual_close_and_report_gate_requires_all_charts(tmp_path
     assert not report_snapshot_ready({**card, "data_quality":"stale"}, files)
     assert not report_snapshot_ready({**card, "as_of":None}, files)
     assert not report_snapshot_ready(card, files[:2])
+
+def test_readonly_discord_workflow_pins_currently_reviewed_bot_code():
+    workflow = Path(".github/workflows/sqrc-discord-query-only.yml").read_text(encoding="utf-8")
+    assert "ref: 6d8e34e71ba7eae3067806834ed61b98287a8e36" in workflow
+    assert "ref: e522db42b2bb219bb9b2cb0153da173d2eae7ab6" not in workflow
+    assert "path: bot-source" in workflow
+    assert "contents: read" in workflow
