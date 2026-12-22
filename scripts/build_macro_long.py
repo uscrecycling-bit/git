@@ -63,7 +63,8 @@ def main() -> int:
     x.index.name = "日期"
     OUT.parent.mkdir(parents=True, exist_ok=True)
     x.round(4).to_csv(OUT, date_format="%Y-%m-%d")
-    print(f"[宏观] {len(x)} 行 × {x.shape[1]} 列（本次更新 {fetched}/{len(SERIES)}） → {OUT.relative_to(ROOT)}")
+    label = OUT.relative_to(ROOT) if OUT.is_relative_to(ROOT) else OUT
+    print(f"[宏观] {len(x)} 行 × {x.shape[1]} 列（本次更新 {fetched}/{len(SERIES)}） → {label}")
     return 0
 
 
