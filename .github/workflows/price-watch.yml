@@ -1,0 +1,55 @@
+# 重点股盘中价格监控：开盘到收盘连续运行，每 5 分钟查一次，有新情况才发 Discord。
+# 单个任务最长 6 小时，一班结束会自动叫下一班；GitHub 定时常晚到，所以排多个启动点，同组排队不会重复。
+name: 重点股价格监控
+
+on:
+  schedule:
+    - cron: "42,57 8 * * 1-5"
+      timezone: "America/New_York"
+    - cron: "12,27,47 9 * * 1-5"
+      timezone: "America/New_York"
+    - cron: "17 10,11,12,13,14 * * 1-5"
+      timezone: "America/New_York"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: price-watch
+  cancel-in-progress: false
+
+jobs:
+  watch:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    outputs:
+      relay: ${{ steps.loop.outputs.relay }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -q pandas numpy requests
+      - name: 监控
+        id: loop
+        env:
+          PYTHONUNBUFFERED: "1"
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          APCA_API_KEY_ID: ${{ secrets.APCA_API_KEY_ID }}
+          APCA_API_SECRET_KEY: ${{ secrets.APCA_API_SECRET_KEY }}
+        run: python scripts/price_watch.py --send --minutes 335
+
+  relay:
+    needs: watch
+    if: needs.watch.result == 'success' && needs.watch.outputs.relay == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: 叫下一班
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X POST "repos/${{ github.repository }}/actions/workflows/price-watch.yml/dispatches" -f ref=main
