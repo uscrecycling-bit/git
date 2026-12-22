@@ -31,6 +31,7 @@ from .conversation import (
     with_current_snapshot_context,
 )
 from .data import DEFAULT_ARCHIVE_ALLOWED_SOURCE_PREFIXES, RepositoryReader, normalize_symbol
+from quant_lab.unified_model import expected_completed_session, format_formal_sqm
 from .report_archive import (
     ReportArchiveStore,
     archive_permission_disclosure,
@@ -113,6 +114,13 @@ def format_quote(card: dict, ticker: str) -> str:
     return (f"{ticker} 最近仓库日线收盘 {close:.2f}，截至 {card.get('as_of') or '未知'}"
             f"{change_text}。来源 {card.get('data_source') or '未知'}；"
             f"质量 {card.get('data_quality') or '未知'}。不是实时报价。")
+
+
+def append_sqm_result(text: str, root: Path, ticker: str) -> str:
+    """Attach only the central SQM result to a Discord stock response."""
+    if "### SQM 正式模型结论" in text or "SQM 正式结论：" in text:
+        return text
+    return text.rstrip() + "\\n\\n" + format_formal_sqm(root, ticker, expected_completed_session())
 
 
 def parse_chinese_query(query: str, default_ticker: str = "") -> tuple[str, str]:
@@ -492,7 +500,7 @@ def run_discord_bot(root: Path | None = None, *, live_alerts: bool = False,
         conversations.remember(interaction_key(interaction), "", "", ticker)
         await interaction.response.defer(ephemeral=PRIV, thinking=True)
         card, history = await asyncio.to_thread(service.analyze_with_history, ticker)
-        await interaction.followup.send(render_text(card), ephemeral=PRIV)
+        await interaction.followup.send(append_sqm_result(render_text(card), root, ticker), ephemeral=PRIV)
         if card.get("result_status") != "snapshot" or card.get("data_quality") != "fresh" or not card.get("as_of"):
             audit_interaction(interaction, True, "analysis_degraded")
             return
@@ -527,6 +535,7 @@ def run_discord_bot(root: Path | None = None, *, live_alerts: bool = False,
         report = with_current_snapshot_context(
             current_full_report(root, ticker, card.get("as_of")) or detailed_report(card), card,
         )
+        report = append_sqm_result(report, root, ticker)
         for start in range(0, len(report), 1800):
             await interaction.followup.send(report[start:start + 1800], ephemeral=PRIV)
         if card.get("result_status") != "snapshot" or card.get("data_quality") != "fresh" or not card.get("as_of"):
@@ -825,6 +834,7 @@ def run_discord_bot(root: Path | None = None, *, live_alerts: bool = False,
                     response = format_quote(card, norm_ticker)
                 else:
                     response = render_text(card)
+                response = append_sqm_result(response, root, norm_ticker)
                 if card.get("result_status") == "snapshot" and intent.tool in {"report", "wave", "turtle", "analyze"}:
                     with tempfile.TemporaryDirectory(prefix="sqrc-chat-") as temp:
                         rendered = await asyncio.to_thread(
