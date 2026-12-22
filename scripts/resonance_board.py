@@ -875,7 +875,7 @@ def load(p):
 def main():
     spy = load(K / "SPY.csv")["Close"]
     smap = sector_map()
-    today = pd.Timestamp(pd.read_csv(K / "SPY.csv", index_col=0).index[-1])
+    today = pd.Timestamp(um.expected_completed_session())
     rows = []
     for p in sorted(K.glob("*.csv")):
         t = p.stem
@@ -922,7 +922,7 @@ def main():
     bot_buy = (r["区间位置"] <= 0.33) & (r["资金"] > 0.005)
     r.loc[top_sell, "威科夫"] = "派发迹象·顶部出货（价在区间上沿、主力在卖）"
     r.loc[bot_buy & ~r["威科夫"].fillna("").str.contains("SOS|LPS"), "威科夫"] = "吸筹迹象·底部承接（价在区间下沿、主力在买）"
-    day = pd.read_csv(K / "SPY.csv", index_col=0).index[-1]
+    day = today.date().isoformat()
     m200 = spy.rolling(200).mean().iloc[-1]
     breadth = r["上200"].mean()
     L = [f"# 共振榜 · {day} 收盘（{len(r)} 只）", "",
