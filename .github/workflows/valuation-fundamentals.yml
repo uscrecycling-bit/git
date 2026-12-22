@@ -1,5 +1,5 @@
 # V3.0 C01：估值用的 SEC 季度基本面。重点股票每个交易日更新；全部股票每周日更新到 Release。
-# 合并前：pull_request 触发只产出附件，不提交、不发布（临时验证用，合并前删掉 pull_request 段）。
+# 权限：采集任务只读，密钥只在采集任务；发布任务可写，但没有密钥，只在 main 上运行。PR 不触发本任务，PR 的测试只用无密钥的固定样本。
 name: 估值季度基本面（SEC）
 
 on:
@@ -7,41 +7,48 @@ on:
   schedule:
     - cron: "17 3 * * 2-6"    # 美东晚上（周一到周五收盘后），重点股票
     - cron: "41 12 * * 0"     # 周日，全部股票
-  pull_request:
-    paths:
-      - ".github/workflows/valuation-fundamentals.yml"
-      - "scripts/build_valuation_fundamentals.py"
-      - "quant_lab/valuation/sec_quarterly.py"
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
-  group: valuation-fundamentals
+  group: valuation-fundamentals-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
-  build:
+  collect:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 120
     env:
-      SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT }}
-      GH_TOKEN: ${{ github.token }}
       PYTHONUNBUFFERED: "1"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install -q pandas numpy pyarrow requests
-      - name: 交易日历和股票清单
+      - run: pip install -q pandas numpy pyarrow requests "pandas_market_calendars>=4.4,<6"
+      - name: 股票清单和上一版
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -p data_cache out/focus out/all
-          gh release download data-prices --pattern alpaca_sessions.csv --pattern sp500_members.csv --pattern alpaca_tickers.csv --dir data_cache --clobber
+          gh release download data-prices --pattern sp500_members.csv --dir data_cache --clobber
+          if gh release view data-prices --json assets --jq '.assets[].name' | grep -qx fundamentals_quarterly.parquet; then
+            gh release download data-prices --pattern fundamentals_quarterly.parquet --dir data_cache --clobber
+          fi
       - name: 重点股票
-        run: python scripts/build_valuation_fundamentals.py data/valuation/tickers.txt out/focus data_cache/alpaca_sessions.csv --focus
-      - name: 全部股票（每周日、手动、验证）
+        env:
+          SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT }}
+          APCA_API_KEY_ID: ${{ secrets.APCA_API_KEY_ID }}
+          APCA_API_SECRET_KEY: ${{ secrets.APCA_API_SECRET_KEY }}
+        run: python scripts/build_valuation_fundamentals.py data/valuation/tickers.txt out/focus --focus --splits --previous data/valuation/fundamentals_focus.csv
+      - name: 全部股票（每周日、手动）
         if: github.event_name != 'schedule' || github.event.schedule == '41 12 * * 0'
+        env:
+          SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT }}
+          APCA_API_KEY_ID: ${{ secrets.APCA_API_KEY_ID }}
+          APCA_API_SECRET_KEY: ${{ secrets.APCA_API_SECRET_KEY }}
         run: |
           python - <<'PY'
           import pandas as pd, pathlib
@@ -52,21 +59,49 @@ jobs:
           pathlib.Path("data_cache/all.txt").write_text("\n".join(sorted(s) + u))
           print(len(s), len(u))
           PY
-          python scripts/build_valuation_fundamentals.py data_cache/all.txt out/all data_cache/alpaca_sessions.csv
+          python scripts/build_valuation_fundamentals.py data_cache/all.txt out/all --splits --previous data_cache/fundamentals_quarterly.parquet
       - uses: actions/upload-artifact@v4
         with:
           name: valuation-fundamentals
           path: out
-          retention-days: 7
-      - name: 发布全部股票到 Release（不在 PR 里运行）
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && hashFiles('out/all/fundamentals_quarterly.parquet') != ''
-        run: gh release upload data-prices out/all/fundamentals_quarterly.parquet --clobber
-      - name: 提交重点股票（不在 PR 里运行）
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+          retention-days: 14
+
+  publish:
+    needs: collect
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -q pandas numpy pyarrow
+      - uses: actions/download-artifact@v4
+        with:
+          name: valuation-fundamentals
+          path: out
+      - name: 发布全部股票
+        if: hashFiles('out/all/fundamentals_quarterly.parquet') != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          cp out/focus/fundamentals_focus.csv out/focus/collection_report.json data/valuation/
+          cp out/all/splits.csv out/all/valuation_splits.csv
+          gh release upload data-prices out/all/fundamentals_quarterly.parquet out/all/valuation_splits.csv --clobber
+      - name: 提交重点股票、估值输入和报告
+        run: |
+          cp out/focus/fundamentals_focus.csv out/focus/splits.csv out/focus/collection_report.json data/valuation/
+          python scripts/valuation_inputs.py
+          python scripts/valuation_report.py
           git config user.name "github-actions[bot]"
           git config user.email "41898341+github-actions[bot]@users.noreply.github.com"
-          git add data/valuation/fundamentals_focus.csv data/valuation/collection_report.json
-          git commit -m "估值季度基本面 $(date -u +%Y-%m-%d)" || exit 0
-          for i in 1 2 3 4 5; do git pull --rebase --autostash -X theirs && git push && break; git rebase --abort 2>/dev/null; sleep $((i*5)); done
+          git add data/valuation reports/valuation
+          if git diff --cached --quiet; then echo "没有变化"; exit 0; fi
+          git commit -m "估值季度基本面 $(date -u +%Y-%m-%d)"
+          for i in 1 2 3 4 5; do
+            if git pull --rebase --autostash && git push; then exit 0; fi
+            git rebase --abort 2>/dev/null || :
+            sleep $((i*5))
+          done
+          echo "推送失败"; exit 1

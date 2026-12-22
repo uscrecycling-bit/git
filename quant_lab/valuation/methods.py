@@ -46,9 +46,9 @@ def growth_cap(rev: float) -> float:
     return next(c for lim, c in P.G_CAP if rev < lim)
 
 
-def start_growth(rev, yoy, cagr) -> float:
+def start_growth(rev, yoy, cagr, shrink=None) -> float:
     x = [v for v in (yoy, cagr) if v is not None]
-    g = P.G_SHRINK * sum(x) / len(x) if x else P.TERMINAL_G
+    g = (P.G_SHRINK if shrink is None else shrink) * sum(x) / len(x) if x else P.TERMINAL_G
     return min(max(g, P.G_RANGE[0]), P.G_RANGE[1], growth_cap(rev))
 
 
@@ -92,8 +92,8 @@ def margins(f: Facts) -> tuple:
     return min(now, avg), (now + avg) / 2, max(now, avg)
 
 
-def gross_margins(f: Facts) -> tuple:
-    return tuple(f.gross / f.rev * k for k in P.GM_TO_EBIT)
+def gross_margins(f: Facts, k=None) -> tuple:
+    return tuple(f.gross / f.rev * x for x in (k or P.GM_TO_EBIT))
 
 
 def _need(f, *names):
@@ -108,7 +108,7 @@ def _corp(f: Facts, method):
     if f.business in ("bank", "reit"):
         return na(method, "银行和 REIT 不用企业价值类方法")
     lack = _need(f, "rev", "ebit", "cash", "debt")
-    return miss(method, *lack) if lack else None
+    return miss(method, *lack) if lack else na(method, "营收为零") if f.rev <= 0 else None
 
 
 # ---------- 方法 ----------
@@ -120,7 +120,7 @@ def dcf(f: Facts, dr=0.0, dg=0.0, thin=False) -> Result:
         return na("DCF", "营业亏损，改用 EV/Sales 情景")
     m = margins(f)
     if thin and f.gross:
-        m = tuple(max(a, b) for a, b in zip(m, gross_margins(f)))
+        m = tuple(max(a, b) for a, b in zip(m, gross_margins(f, P.GM_THIN)))
     if m[0] <= 0:
         m = (max(m[1], 0.01) / 2, max(m[1], 0.01), max(m[2], 0.01))
     g, r, k = start_growth(f.rev, f.rev_yoy, f.rev_cagr3) + dg, wacc(f) + dr, roic(f)
@@ -134,7 +134,7 @@ def fcfe(f: Facts) -> Result:
         return miss("FCFE", *lack)
     if f.ni <= 0 or f.equity <= 0:
         return na("FCFE", "净利润或净资产为负")
-    roe = min(max(f.ni / f.equity, 0.12), 0.35)
+    roe = min(max(f.ni_used / f.equity, 0.12), 0.35)
     g, r = start_growth(f.rev, f.rev_yoy, f.rev_cagr3), cost_of_equity(f)
     v = tuple(f.eps * fair_pe(g * P.G_MULT[i] if g > 0 else g, r + P.R_SHIFT[i], roe, gt=term_g(f)) for i in range(3))
     return Result("FCFE", "ok", v, inputs={"股权成本": r, "起始增长": g, "ROE（限 12%–35%）": roe})
@@ -147,9 +147,9 @@ def pe(f: Facts) -> Result:
         return na("PE", "过去 12 个月净利润为负")
     if f.business == "reit":
         return na("PE", "REIT 折旧失真")
-    if f.business != "bank" and f.ebit and f.rev and f.ebit / f.rev < 0.05:
+    if f.business != "bank" and f.ebit is not None and f.rev and f.ebit / f.rev < 0.05:
         return na("PE", "利润率低于 5%，PE 被放大，没有参考意义")
-    roe = min(max(f.ni / f.equity, 0.12), 0.35) if f.equity and f.equity > 0 else 0.35
+    roe = min(max(f.ni_used / f.equity, 0.12), 0.35) if f.equity and f.equity > 0 else 0.35
     g, r = start_growth(f.rev, f.rev_yoy, f.rev_cagr3), cost_of_equity(f)
     sh = P.R_SHIFT_STABLE if f.business in ("bank", "power") else P.R_SHIFT
     mult = tuple(fair_pe(g * P.G_MULT[i] if g > 0 else g, r + sh[i], roe, gt=term_g(f)) for i in range(3))
@@ -163,7 +163,7 @@ def forward_pe(f: Facts) -> Result:
         return na("Forward PE", "预期每股收益为负")
     if f.business == "reit":
         return na("Forward PE", "REIT 折旧失真")
-    roe = min(max(f.ni / f.equity, 0.12), 0.35) if f.equity and f.equity > 0 and f.ni and f.ni > 0 else 0.15
+    roe = min(max(f.ni_used / f.equity, 0.12), 0.35) if f.equity and f.equity > 0 and f.ni and f.ni > 0 else 0.15
     g, r = start_growth(f.rev, f.rev_yoy, f.rev_cagr3), cost_of_equity(f)
     if is_peak(f):
         return na("Forward PE", "周期高点的预期利润不能长期外推")
@@ -180,17 +180,19 @@ def is_peak(f: Facts) -> bool:
 
 
 def peg(f: Facts) -> Result:
-    if f.ni is None or f.rev_yoy is None:
-        return miss("PEG", *_need(f, "ni", "rev_yoy"))
-    g = start_growth(f.rev, f.rev_yoy, f.rev_cagr3)
+    """PEG 只用每股收益的实际同比（TTM，两期都已公布）。增长低于 8% 或高于 50% 时不适用：前者没有意义，后者不可能长期持续。"""
+    if f.ni is None or f.eps_yoy is None:
+        return miss("PEG", *_need(f, "ni", "eps_yoy"))
     if f.ni <= 0:
         return na("PEG", "净利润为负")
-    if g < 0.08:
-        return na("PEG", f"可持续增长只有 {g:.0%}，低于 8%，PEG 不适用")
+    if not P.PEG_G[0] <= f.eps_yoy <= P.PEG_G[1]:
+        return na("PEG", f"每股收益同比 {f.eps_yoy:.0%}，不在 {P.PEG_G[0]:.0%}–{P.PEG_G[1]:.0%} 之间，PEG 不适用")
+    if f.ni_used != f.ni:
+        return na("PEG", "净利润含大额非经营收益，每股收益增长不可比")
     if is_peak(f):
         return na("PEG", "周期高点的利润和增长都不可持续")
-    v = tuple(f.eps * g * 100 * x for x in P.PEG)
-    return Result("PEG", "ok", v, inputs={"可持续增长": g, "PEG": P.PEG, "当前PEG": f.price / f.eps / (g * 100)})
+    v = tuple(f.eps * f.eps_yoy * 100 * x for x in P.PEG)
+    return Result("PEG", "ok", v, inputs={"每股收益同比增长": f.eps_yoy, "PEG": P.PEG, "当前PEG": f.price / f.eps / (f.eps_yoy * 100)})
 
 
 def ev_sales(f: Facts, dr=0.0, dg=0.0) -> Result:
@@ -200,10 +202,12 @@ def ev_sales(f: Facts, dr=0.0, dg=0.0) -> Result:
     lack = _need(f, "rev", "gross", "ebit", "cash", "debt")
     if lack:
         return miss(m, *lack)
+    if f.rev <= 0:
+        return na(m, "营收为零")
     hyper = (f.q_yoy or 0) > P.HYPER_YOY and f.rev_run
     base = (f.rev, (f.rev + f.rev_run) / 2, f.rev_run) if hyper else (f.rev,) * 3
     r, m1 = wacc(f) + dr, gross_margins(f)
-    gs = tuple(start_growth(b, f.rev_yoy, f.rev_cagr3) + dg for b in base)
+    gs = tuple(start_growth(b, f.rev_yoy, f.rev_cagr3, P.G_SHRINK_LOSS) + dg for b in base)
     ev = tuple(fcff_ev(base[i], gs[i] * P.G_MULT[i] if gs[i] > 0 else gs[i], f.ebit / f.rev, m1[i], r + P.R_SHIFT[i], P.ROIC_DEFAULT, gt=term_g(f)) for i in range(3))
     return Result(m, "ok", tuple(_ps(f, x) for x in ev), inputs={"折现率WACC": r, "营收基数": base, "起始增长": gs, "成熟期营业利润率": m1,
                   "合理EV/Sales": tuple(e / b for e, b in zip(ev, base)), "当前EV/Sales(TTM)": (f.mcap + f.net_debt) / f.rev})
@@ -230,7 +234,7 @@ def ev_ebitda(f: Facts) -> Result:
 
 
 def normalized(f: Facts, dr=0.0, dg=0.0) -> Result:
-    m = "周期正常化"
+    m = "利润率正常化"
     bad = _corp(f, m)
     if bad:
         return bad
@@ -262,6 +266,29 @@ def pb_roe(f: Facts, dr=0.0, dg=0.0) -> Result:
     gt = term_g(f) + dg
     mult = tuple((roe * P.BANK_ROE[i] - gt) / (r + P.R_SHIFT_STABLE[i] - gt) for i in range(3))
     return Result(m, "ok", tuple(max(x, 0) * b for x in mult), inputs={"每股净资产": b, "ROE": roe, "股权成本": r, "合理PB": mult, "当前PB": f.price / b})
+
+
+def residual_income(f: Facts, dr=0.0, dg=0.0) -> Result:
+    """剩余收益：净资产 + 未来（ROE − 股权成本）× 净资产 的现值。ROE 在 10 年内向股权成本回落一半，之后不再有超额收益的增长。"""
+    m = "剩余收益模型"
+    if f.business != "bank":
+        return na(m, "主要用于银行和保险")
+    lack = _need(f, "ni", "equity")
+    if lack:
+        return miss(m, *lack)
+    if f.ni <= 0 or f.equity <= 0:
+        return na(m, "ROE 或净资产为负")
+    r0, roe0, b0 = cost_of_equity(f) + dr, f.ni / f.equity, f.equity / f.shares
+    pay, v = min(max((f.dps or 0) / f.eps, 0.3), 1.0), []        # 回购也减少留存，派发率至少按 30%
+    for i in range(3):
+        r, roe, b, x = r0 + P.R_SHIFT_STABLE[i], roe0 * P.BANK_ROE[i] + dg, b0, b0
+        end = r + P.RI_KEEP * (roe - r)
+        for t in range(1, P.YEARS + 1):
+            q = roe + (end - roe) * t / P.YEARS
+            x += (q - r) * b / (1 + r) ** t
+            b *= 1 + max(q, 0) * (1 - pay)
+        v.append(max(x + (end - r) * b / r / (1 + r) ** P.YEARS, 0))
+    return Result(m, "ok", tuple(v), inputs={"每股净资产": b0, "ROE": roe0, "股权成本": r0, "派息率": pay, "10年后保留的超额ROE比例": P.RI_KEEP, "当前PB": f.price / b0})
 
 
 def ddm(f: Facts) -> Result:
@@ -326,5 +353,5 @@ def sotp(f: Facts, dr=0.0, dg=0.0) -> Result:
 
 
 METHODS = {"DCF": dcf, "FCFE": fcfe, "PE": pe, "Forward PE": forward_pe, "PEG": peg, "EV/Sales 情景": ev_sales, "EV/EBITDA": ev_ebitda,
-           "周期正常化": normalized, "PB-ROE": pb_roe, "股息折现 DDM": ddm, "P/AFFO": p_affo, "P/FFO": p_ffo, "NAV 资产净值": nav, "分部估值 SOTP": sotp}
-SENSITIVE = {"DCF", "EV/Sales 情景", "周期正常化", "PB-ROE", "P/AFFO", "分部估值 SOTP"}
+           "利润率正常化": normalized, "PB-ROE": pb_roe, "剩余收益模型": residual_income, "股息折现 DDM": ddm, "P/AFFO": p_affo, "P/FFO": p_ffo, "NAV 资产净值": nav, "分部估值 SOTP": sotp}
+SENSITIVE = {"DCF", "EV/Sales 情景", "利润率正常化", "PB-ROE", "剩余收益模型", "P/AFFO", "分部估值 SOTP"}

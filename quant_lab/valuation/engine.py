@@ -3,12 +3,14 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 from datetime import datetime, timezone
 
 from . import params as P
 from .classify import ROUTES, classify
 from .facts import Facts
-from .methods import METHODS, SENSITIVE, dcf, ev_sales, fcff_ev, growth_cap, term_g, wacc
+from .snapshot import to_snapshot
+from .methods import METHODS, SENSITIVE, Result, dcf, ev_sales, fcff_ev, growth_cap, term_g, wacc
 
 ALGO = "sqrc.v3.valuation.adaptive"
 WHY_NOT = {   # 路由没选到的方法，按类型说明原因
@@ -19,15 +21,20 @@ def _hash(x) -> str:
     return hashlib.sha256(json.dumps(x, sort_keys=True, ensure_ascii=False, default=str).encode()).hexdigest()
 
 
-def run_method(name: str, f: Facts, kind: str, **kw):
-    if name == "DCF" and kind == "薄利转型":
-        return dcf(f, thin=True, **kw)
-    return METHODS[name](f, **kw)
+def run_method(name: str, f: Facts, kind: str, **kw) -> Result:
+    """每个方法独立失败：算不出来或得到非有限数，只影响这一个方法，并写明原因。"""
+    try:
+        r = dcf(f, thin=True, **kw) if name == "DCF" and kind == "薄利转型" else METHODS[name](f, **kw)
+    except (ArithmeticError, TypeError, ValueError, IndexError) as e:
+        return Result(name, "不适用", reason=f"计算失败：{type(e).__name__}")
+    if r.status == "ok" and not all(isinstance(x, (int, float)) and math.isfinite(x) for x in r.values):
+        return Result(name, "不适用", reason="结果不是有限数字")
+    return r
 
 
 def implied_growth(f: Facts) -> float | None:
     """反推：营收从当前（TTM）起要以多高的起始增长率（10 年内线性降到 3%），基准利润率下才值现在的价格。"""
-    if f.business in ("bank", "reit") or None in (f.rev, f.ebit, f.cash, f.debt):
+    if f.business in ("bank", "reit") or None in (f.rev, f.ebit, f.cash, f.debt) or f.rev <= 0:
         return None
     if f.ebit <= 0 or f.ebit / f.rev < 0.05:
         r = ev_sales(f)
@@ -61,7 +68,7 @@ def evaluate(f: Facts) -> dict:
     kind, why = classify(f)
     primary, others = ROUTES[kind]
     table = {n: run_method(n, f, kind) for n in METHODS}
-    used = primary if table[primary].status == "ok" else next((n for n in others if table[n].status == "ok"), None)
+    used = primary if primary and table[primary].status == "ok" else next((n for n in others if table[n].status == "ok"), None)
     out = {"类型": kind, "分类理由": why, "主方法": used, "原定主方法": primary, "参考方法": [n for n in others if n != used and table[n].status == "ok"], "方法": {}}
     for n, r in table.items():
         role = "主方法" if n == used else "参考" if n in others and r.status == "ok" else "未采用"
@@ -77,27 +84,28 @@ def evaluate(f: Facts) -> dict:
     mos = 1 - f.price / base if base > 0 else None
     sens = None
     if used in SENSITIVE:
-        kw = lambda dr, dg: run_method(used, f, kind, dr=dr, dg=dg).values[1]  # noqa: E731
+        kw = lambda dr, dg: (lambda r: None if r.status != "ok" else round(max(r.values[1], 0), 2))(run_method(used, f, kind, dr=dr, dg=dg))  # noqa: E731
         step = 0.005 if f.business in ("bank", "reit") else 0.01
         gs = 0.005 if f.business in ("bank", "reit") else 0.03
-        sens = {"折现率步长": step, "增长步长": gs, "表": [[round(max(kw(a * step, b * gs), 0), 2) for b in (-1, 0, 1)] for a in (-1, 0, 1)]}
+        sens = {"折现率步长": step, "增长步长": gs, "表": [[kw(a * step, b * gs) for b in (-1, 0, 1)] for a in (-1, 0, 1)]}
     bias = P.CLASS_BIAS[kind]
-    judge = bias is None or P.BIAS_OK[0] <= bias <= P.BIAS_OK[1]
+    judge = kind in P.VALIDATED and used == primary        # 只有通过独立验证的类型 + 原定主方法才给方向；其余只给研究区间
     where = "bullish" if f.price < v[0] else "bearish" if f.price > v[2] else "neutral"
     if not judge and where != "neutral":
-        label = f"现价{'低于' if where == 'bullish' else '高于'}模型区间，但不能据此判断{'低估' if where == 'bullish' else '高估'}"
+        label = f"现价{'低于' if where == 'bullish' else '高于'}模型区间，但历史检验没有证明能预测涨跌，不能据此判断{'低估' if where == 'bullish' else '高估'}"
+    if not judge:
         where = "unavailable"
-    elif bias is None and where != "neutral":
-        label += "，但该方法没有回测过，只供参考"
     # 可信度：扣分制，规则公开；不是概率
     minus = []
-    if not judge:
-        minus.append(f"历史回测中，这类企业的模型价值中位数是市价的 {bias:.0%}，有系统偏差")
     if bias is None:
-        minus.append("这类企业的主方法没有做过历史回测")
+        minus.append("这类企业的主方法没有做过历史检验")
+    elif kind not in P.UNBIASED:
+        minus.append(f"没有通过事先写定的偏差标准（检验段里模型价值约为市价的 {bias:.0%}）")
+    elif kind not in P.VALIDATED:
+        minus.append("估值没有明显偏差，但历史检验没有证明能预测涨跌")
     if used != primary:
         minus.append(f"原定主方法 {primary} 算不出来")
-    if kind in ("IPO 高成长", "亏损成长", "薄利转型"):
+    if kind in ("IPO 高成长", "亏损成长", "暂时亏损", "薄利转型"):
         minus.append("主要靠远期利润率假设")
     if kind == "周期":
         minus.append("利润处在周期极端位置，正常化结果依赖历史能否重演")
@@ -116,9 +124,10 @@ def evaluate(f: Facts) -> dict:
                   "反推起始增长": g, "反推10年复合增长": None if g is None else cagr10(g, term_g(f)), "规模增长上限": growth_cap(f.rev) if f.rev else None}
 
 
-def to_analysis_result(f: Facts, res: dict, generated_at: str | None = None) -> dict:
+def to_analysis_result(f: Facts, res: dict, generated_at: str | None = None, history: dict | None = None) -> dict:
     """统一合同 sqrc.analysis_result.v1（PR #165 / #168）。未验证：status=observation、vote_weight=0、probability=None。"""
-    snap = _hash(f.to_dict())
+    generated_at = generated_at or datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+    snap = to_snapshot(f, generated_at)["snapshot_id"]
     miss = sorted({n for n, m in res["方法"].items() if m["状态"] == "缺数据"})
     rng = res["区间"]
     ev = lambda k, v, u: {"name": k, "value": v, "unit": u, "snapshot_id": snap, "source": f.sources.get("财报", ""), "as_of": f.period_end,  # noqa: E731
@@ -135,4 +144,4 @@ def to_analysis_result(f: Facts, res: dict, generated_at: str | None = None) -> 
         "coverage": round(sum(m["状态"] != "缺数据" for m in res["方法"].values()) / len(res["方法"]), 4), "missing_fields": miss,
         "data_quality_status": "partial" if miss or f.notes else "ok",
         "provenance": {"sources": f.sources, "period_end": f.period_end, "available_from": f.available_from, "price_as_of": f.price_as_of, "currency": f.currency, "notes": list(f.notes)},
-        "generated_at": generated_at or datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"), "valuation": res}
+        "generated_at": generated_at, "valuation": res | ({"历史": history} if history else {})}
