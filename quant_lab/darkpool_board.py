@@ -15,6 +15,7 @@ from quant_lab.darkpool_direction import MAX_QUOTE_AGE_S
 
 BIG = 5_000_000
 ULTRA = 50_000_000
+PRE_OPEN = pd.Timedelta(hours=5, minutes=30)  # 盘前 04:00 起；只作对账列，不计入总额
 AFTER_CLOSE = pd.Timedelta(minutes=10)  # 收盘后继续收 10 分钟：收盘价大宗和补报
 VOID = {"canceled", "cancelled", "incorrect"}
 MIN_CLASSIFIED = 0.5  # 盘中大单金额至少一半能分出方向，才给整体偏买 / 偏卖
@@ -27,7 +28,7 @@ def _iso_ns(t: pd.Timestamp) -> str:
 
 def big_prints(symbol: str, bounds, session=None) -> list[dict]:
     """逐页读取成交，只留场外大单，避免把 SPY 全天逐笔放进内存。"""
-    params = {"start": ad._iso(bounds[0]), "end": ad._iso(bounds[1] + AFTER_CLOSE), "limit": 10000, "feed": "sip"}
+    params = {"start": ad._iso(bounds[0] - PRE_OPEN), "end": ad._iso(bounds[1] + AFTER_CLOSE), "limit": 10000, "feed": "sip"}
     out = []
     for page in ad._paged(f"{ad.BASE}/{symbol}/trades", params, "trades", session):
         for r in page:
@@ -65,7 +66,7 @@ def tag(prints: list[dict], close: pd.Timestamp, quote) -> list[dict]:
     return out
 
 
-def summarize(symbol: str, session_date, tagged: list[dict]) -> dict:
+def summarize(symbol: str, session_date, tagged: list[dict], pre: list[dict] = ()) -> dict:
     row = {"session_date": str(pd.Timestamp(session_date).date()), "ticker": symbol, "trades": len(tagged),
            "notional": sum(p["notional"] for p in tagged)}
     day = [p for p in tagged if not p["after"]]
@@ -76,6 +77,13 @@ def summarize(symbol: str, session_date, tagged: list[dict]) -> dict:
         row[f"big_{s}"] = sum(p["notional"] < ULTRA for p in mine)
     after = [p for p in tagged if p["after"]]
     row["after_trades"], row["after_notional"] = len(after), sum(p["notional"] for p in after)
+    row["after_ultra"] = sum(p["notional"] >= ULTRA for p in after)
+    row["pre_trades"], row["pre_notional"] = len(pre), float(sum(p["notional"] for p in pre))
+    codes: dict[str, float] = {}
+    for p in day:
+        for c in sorted(ad.SKIP_CONDITIONS.intersection(p["conditions"])):
+            codes[c] = codes.get(c, 0.0) + p["notional"]
+    row["special_codes"] = " ".join(f"{c}:{v / 1e6:.0f}M" for c, v in sorted(codes.items(), key=lambda x: -x[1]))
     row["special_notional"] = sum(p["notional"] for p in day if p["special"])
     known, total = row["buy_notional"] + row["sell_notional"], sum(p["notional"] for p in day)
     row["classified_fraction"] = round(known / total, 4) if total else None
@@ -87,4 +95,6 @@ def summarize(symbol: str, session_date, tagged: list[dict]) -> dict:
 
 def build(symbol: str, session_date, bounds, session=None) -> dict:
     prints = big_prints(symbol, bounds, session)
-    return summarize(symbol, session_date, tag(prints, bounds[1], lambda t: prior_quote(symbol, t, session)))
+    pre = [p for p in prints if p["time"] < bounds[0]]
+    regular = [p for p in prints if p["time"] >= bounds[0]]
+    return summarize(symbol, session_date, tag(regular, bounds[1], lambda t: prior_quote(symbol, t, session)), pre)

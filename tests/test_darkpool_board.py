@@ -63,3 +63,12 @@ def test_mostly_unknown_has_no_lean():
     r = db.summarize("X", DAY, db.tag(rows, BOUNDS[1], lambda t: {"bp": 10, "ap": 10.1}))
     assert r["lean"] == "不明" and r["classified_fraction"] == pytest.approx(6 / 26, abs=1e-4)
     assert db.summarize("X", DAY, [])["lean"] == "不明"
+
+
+def test_premarket_is_separate_from_total(monkeypatch):
+    page = [raw("08:00", 100, 60_000), raw("10:00", 100, 60_000, c=["@", "4"]), raw("16:01", 100, 600_000)]
+    monkeypatch.setattr(ad, "_paged", lambda *a, **k: iter([page]))
+    monkeypatch.setattr(db, "prior_quote", lambda *a: None)
+    r = db.build("X", DAY, BOUNDS)
+    assert (r["pre_trades"], r["pre_notional"], r["trades"], r["notional"]) == (1, 6e6, 2, 66e6)
+    assert r["after_ultra"] == 1 and r["special_codes"] == "4:6M"
