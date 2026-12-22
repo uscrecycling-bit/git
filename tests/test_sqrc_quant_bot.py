@@ -666,4 +666,5 @@ def test_readonly_discord_workflow_pins_currently_reviewed_bot_code():
     assert "contents: read" in workflow
     assert "message_content_intent" in workflow
     assert 'default: "disabled"' in workflow
+    assert "60" in workflow and "timeout-minutes: 75" in workflow
     assert "report:MU" in workflow
