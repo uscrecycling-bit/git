@@ -76,6 +76,9 @@ header .meta,header h1{color:#222}
 <div class="w3card" id="today"><h2 class="w3h">今日一览</h2>
 <div id="ro" class="ro">Risk On / Off 载入中…</div>
 <h3 class="w3sub">📈 趋势卡</h3>
+<h3 class="w3h" style="font-size:15px">大盘面板</h3>
+<div id="mdash" class="tcards">载入中…</div>
+<h3 class="w3h" style="font-size:15px">个股趋势卡</h3>
 <div id="tcards" class="tcards">载入中…</div>
 <h3 class="w3sub">🐢 海龟信号 · 我的 Watchlist</h3>
 <div id="turtle" class="wide">载入中…</div>
@@ -203,6 +206,24 @@ async function today() {
   } catch (e) { document.getElementById("turtle").textContent = "海龟信号载入失败"; }
 }
 today();
+async function mdash() {
+  try {
+    const r = csv(await (await fetch(RAW + "data/market_dashboard.csv" + bust)).text()).filter(x => x.length > 1), h = r.shift();
+    const o = r.map(x => Object.fromEntries(h.map((k,i)=>[k,x[i]])));
+    const ma = (x,n) => { const v = x["DMA"+n]; if (!v) return ""; return `${n}DMA <span class="${+x["收盘"] > +v ? "g" : "r"}">${(+v).toLocaleString(undefined,{maximumFractionDigits: +v < 100 ? 2 : 0})}</span>`; };
+    const pc = v => `<span class="${+v >= 0 ? "g" : "r"}">${+v >= 0 ? "+" : ""}${(+v).toFixed(1)}%</span>`;
+    document.getElementById("mdash").innerHTML = o.map(x => {
+      if (x["状态"] !== "正常") return `<div class="tc"><div class="t">${esc(x["名称"])}</div><div class="m">缺数据 · ${esc(x["来源"])}</div></div>`;
+      const up = +x["涨跌"] >= 0, unit = x["涨跌单位"] === "bp" ? " bp" : "%";
+      return `<div class="tc"><div class="t">${esc(x["名称"])}</div><div><span class="p">${(+x["收盘"]).toLocaleString(undefined,{maximumFractionDigits:2})}</span><span class="ch ${up?"g":"r"}">${up?"▲":"▼"} ${(+x["涨跌"]).toFixed(2)}${unit}</span></div>` +
+        `<div class="${x["趋势"].startsWith("Bull")?"g":"r"}">${esc(x["趋势"])}</div>` +
+        `<div style="color:#5fb0ff">EWT ${esc(x["EWT"])}${x["EWT状态"] ? ` <span class="m">(${esc(x["EWT状态"])})</span>` : ""}</div>` +
+        `<div class="m">${[20,60,200].map(n => ma(x,n)).filter(Boolean).join(" · ")}${x["排列"] ? ` · <span class="${x["排列"]==="BullStack"?"g":"r"}">${esc(x["排列"])}</span>` : ""}</div>` +
+        `<div class="m">52WD ${pc(x["距52周高%"])} · 52WR ${pc(x["距52周低%"])} · YTD ${pc(x["YTD%"])}</div>` +
+        `<div class="m">${md(x["日期"])} · ${esc(x["来源"])}</div></div>`; }).join("");
+  } catch (e) { document.getElementById("mdash").textContent = "大盘面板载入失败"; }
+}
+mdash();
 async function tcards() {
   try {
     const r = csv(await (await fetch(RAW + "data/trend_cards.csv" + bust)).text()).filter(x => x.length > 1), h = r.shift();
