@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from datetime import timedelta
+import json
 from pathlib import Path
 
 import pandas as pd
@@ -85,3 +86,40 @@ def format_formal_sqm(root: Path, ticker: str, as_of) -> str:
         return f"SQM 正式结论：数据缺失或未更新至预期 NYSE 交易日（{latest_exchange_session(as_of)}），不进正式名单。"
     return (f"SQM 正式结论（{result['as_of']}）：{result['conclusion']}；"
             f"正式仓位 {result['position']:.1%}。来源：共振榜 SQM 发布结果。")
+
+
+
+def shared_analysis_result(root: Path, ticker: str, as_of) -> dict:
+    """Read the canonical V3 analysis bundle published in docs/sixa.json, fail closed if stale."""
+    expected = latest_exchange_session(as_of)
+    path = Path(root) / "docs" / "sixa.json"
+    symbol = str(ticker).strip().upper().replace(".", "-")
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+        item = payload.get("instruments", {}).get(symbol, {}).get("analysis")
+    except (OSError, ValueError, TypeError):
+        item = None
+    if not isinstance(item, dict):
+        return {"status": "missing", "as_of": None, "domains": {}}
+    if item.get("as_of") != expected or item.get("status") != "current":
+        return {"status": "stale", "as_of": item.get("as_of"), "domains": {}}
+    domains = item.get("domains")
+    if not isinstance(domains, dict) or not domains:
+        return {"status": "missing", "as_of": item.get("as_of"), "domains": {}}
+    return {"status": "current", "as_of": item["as_of"], "domains": domains}
+
+
+def format_shared_analysis(root: Path, ticker: str, as_of) -> str:
+    """Render the canonical ten-domain observations without introducing a second analysis."""
+    result = shared_analysis_result(root, ticker, as_of)
+    if result["status"] != "current":
+        return f"V3 十域观察：数据缺失或未更新至预期 NYSE 交易日（{latest_exchange_session(as_of)}），不显示过期分析。"
+    domains = result["domains"]
+    rows = ["V3 十域观察（零票；非正式权重）："]
+    for domain, item in domains.items():
+        direction = item.get("direction", "unavailable")
+        score = item.get("score")
+        score_text = "分数不可用" if score is None else f"观察分 {score}"
+        rows.append(f"- {item.get('domain_zh') or domain}：{direction}；{score_text}；"
+                    f"数据状态 {item.get('data_quality_status') or 'unknown'}")
+    return f"截至 {result['as_of']}\n" + "\n".join(rows)
