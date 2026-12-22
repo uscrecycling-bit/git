@@ -61,3 +61,57 @@ def test_pick_mid_and_short_skip_upcoming_earnings():
                       {**base, "代码": "CCC", "财报": None}])
     assert set(pt.pick_mid(r, set(), 5)["代码"]) == {"AAA", "CCC"}
     assert set(pt.pick_short(r, set(), 5)["代码"]) == {"AAA", "CCC"}
+
+
+def test_gap_below_stop_is_not_bought():
+    assert pt.gap_block(123.28, 128.56)            # 2026-12-18 KOD
+    assert pt.gap_block(128.56, 128.56) and pt.gap_block(None, 10) and pt.gap_block(float("nan"), 10)
+    assert pt.gap_block(130.0, 128.56) == ""
+
+
+class FakeApi:
+    def __init__(self, prices):
+        self.prices, self.sent = prices, []
+
+    def get(self, path, **kw):
+        return {"/v2/clock": {"is_open": True, "timestamp": "2026-12-18T09:36:00-05:00"}, "/v2/account": {"equity": "100000"},
+                "/v2/calendar": []}[path]
+
+    def open_orders(self, sym=None):
+        return []
+
+    def positions(self):
+        return {}
+
+    def last_price(self, sym):
+        return self.prices.get(sym)
+
+    def order(self, sym, *a, **k):
+        self.sent.append(sym)
+
+
+def test_run_open_skips_gapped_order_and_writes_no_position(monkeypatch, tmp_path):
+    monkeypatch.setattr(pt, "D", tmp_path)
+    buy = lambda t: {"线": "短线", "代码": t, "股数": 10, "类型": "limit", "限价": 136.0, "止损": 128.56}  # noqa: E731
+    monkeypatch.setattr(pt, "plan", lambda *a: ([], [buy("KOD"), buy("OK"), buy("NOPX")]))
+    api = FakeApi({"KOD": 123.28, "OK": 135.0})
+    log = pt.run_open(api)
+    assert api.sent == ["OK"] and list(pt.load_state()["代码"]) == ["OK"]
+    assert sum(x.startswith("⛔") for x in log) == 2
+
+
+def test_spy_benchmark_aligned_by_date():
+    close = pd.Series([719.14, 727.39, 731.48], index=pd.to_datetime(["2026-12-17", "2026-12-18", "2026-12-21"]))
+    nv = pd.DataFrame({"日期": ["2026-12-18", "2026-12-20", "2026-12-21", "2026-12-22"], "SPY": [719.14, 1.0, 727.39, float("nan")]})
+    out = pt.fix_spy(nv, close, "2026-12-22", 735.0)
+    assert list(out["SPY"]) == [727.39, 727.39, 731.48, 735.0]
+    assert pd.isna(pt.fix_spy(nv, close, "2026-12-22", None)["SPY"].iloc[-1])
+    assert pt.spy_text(pt.fix_spy(nv, close, "2026-12-22", None)) == "待更新"
+
+
+def test_quote_must_be_from_today(monkeypatch):
+    api = object.__new__(pt.Paper)
+    today = pd.Timestamp(pt.date.today()).tz_localize("America/New_York") + pd.Timedelta(hours=10)
+    q = {"latestTrade": {"p": 10.0, "t": today.isoformat()}, "dailyBar": {"c": 11.0, "t": (today - pd.Timedelta(days=1)).isoformat()}}
+    monkeypatch.setattr(api, "snapshot", lambda s: q, raising=False)
+    assert api.last_price("X") == 10.0 and api.day_close("X") is None
