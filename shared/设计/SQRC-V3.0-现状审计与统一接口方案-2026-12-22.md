@@ -29,6 +29,17 @@
 | SMC/JSON 报告与 AI 共享 | `docs/sixa.json`, `docs/scorecard.json`, `scripts/scorecard.py`, `scripts/resonance_board.py`, 完整报告脚本；`apps/sqrc_data_mcp/` | JSON 与 MCP 已提供共享入口的部分基础。先兼容已有字段和消费者，不平行创建另一个互不兼容的“V3 JSON”。 |
 | 自动运行 | 45 个 workflow（目录盘点）；数据类 `price-data`、`flow-backfill`、`flow-today`、`options-hist`、`ssd_quality`；研究类 `research-lab-check`、`alpha-batch`；SEE daily/weekly/monthly/knowledge 与测试等 | 多工作流已存在。必须从 workflow YAML 和 run 记录核实触发、数据依赖、并发组和最近成功；本次只确认目录/名称存在，未查每条最近运行结果。 |
 
+### 2.1 GitHub Actions 工作流清单（按 main 基线 YAML 触发器静态盘点）
+
+45 个文件按职责分组如下；方括号为触发方式（`manual`=workflow_dispatch，`schedule`=schedule，`push`=push，`PR`=pull_request，`issues/comment`=issues/comment/review_comment，`workflow_run`=workflow_run）。34 个文件声明了顶层 concurrency；这是 YAML 静态情况，不代表运行互不冲突，也不说明最近成功。
+
+- **数据采集/更新/质检**：`price-data` [manual,schedule]、`flow-backfill` [manual,schedule,workflow_run]、`flow-today` [manual,schedule]、`sp500-members` [manual,schedule,workflow_run]、`options-hist` / `options-feat` / `options-free` / `occ-data` / `cboe-history` [manual,schedule]、`fundamentals-macro` / `extra-data` / `free-source-extensions` / `free-data` [manual,schedule]、`data-watchdog` / `ssd_quality` [manual,schedule；ssd_quality 另有 PR]、`finnhub-check` [manual]、`darkpool` [manual,schedule]、`darkpool-direction` [manual]、`unusual-options` [manual,schedule]、`news-sentiment` [manual]、`crypto` [manual,schedule]、`kline-patterns` [manual,schedule]。
+- **研究、回测、统计及 SEE**：`backtest` [push,manual,schedule]、`research-lab-check` [push,PR]、`alpha-batch` / `ic-monthly` [manual,schedule]、`masters` [manual]、`aoe_queue` [manual,push,issues]、`aoe-tests` / `see-tests` [manual,PR]、`see_daily` [manual,schedule,issues]、`see_weekly` [manual,schedule,issues]、`see_monthly` [manual,schedule]、`see_knowledge` [manual,PR]。
+- **报告、面板、监控与 Discord**：`daily-full-report` [manual,schedule]、`daily-volume` [manual,schedule,workflow_run]、`intraday-monitor` [manual,schedule]、`quick-report` [manual]、`w3-panel` [manual,schedule]、`w3-reverse` [manual]、`discord-test` [manual]、`sqrc-discord-query-only` [manual]。
+- **纸面执行与集成机器人**：`paper-trading` / `paper_scout` [manual,schedule]；`claude` [issues/comment/review_comment]。
+
+**重叠核查重点**：日线/价格更新与报告产物（price-data、daily-full-report、quick-report、SEE daily）；资金（flow-backfill、flow-today、daily-volume）；期权（options-hist、options-feat、options-free、occ-data、cboe-history、unusual-options）；研究（backtest、alpha-batch、research-lab-check、SEE 周/月任务）；暗池（darkpool、darkpool-direction）；Discord（discord-test、query-only、daily brief 的 workflow_run 关系）。这些属于运行依赖待核验，不预判重复。建议后续记录每个工作流的输入产物、写入路径、调用脚本、并发组、最近成功 run id；同一数据集指定一个写入者，工作流仅消费已有单源。
+
 ## 3. 重复与重叠清单
 
 此处将“重复”分为**已看到相同责任实现**和**可能重叠、需调用链/输出对照才能确认**。
