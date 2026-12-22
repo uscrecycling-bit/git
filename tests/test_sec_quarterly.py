@@ -66,3 +66,14 @@ def test_missing_is_listed_not_zero():
 @pytest.mark.parametrize("sic,b", [("6022", "bank"), ("6798", "reit"), ("4911", "power"), ("6331", "insurance"), ("3674", "corp"), (None, "corp")])
 def test_business(sic, b):
     assert sq.business_of(sic) == b
+
+
+def test_total_revenue_beats_contract_revenue_and_derived_balance_items():
+    f = company()
+    g = f["facts"]["us-gaap"]
+    g["RevenueFromContractWithCustomerExcludingAssessedTax"] = {"units": {"USD": [dict(x, val=1) for x in g["Revenues"]["units"]["USD"]]}}
+    i = lambda v: {"units": {"USD": [fact(None, "2024-06-30", v, "2024-08-01")]}}  # noqa: E731
+    del g["StockholdersEquity"]
+    g |= {"StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest": i(500), "MinorityInterest": i(30), "DebtSecuritiesCurrent": i(24), "EquitySecuritiesFvNi": i(44)}
+    r = snap(f).loc["2024-06-30"]
+    assert r["营收"] == 460 and r["股东权益"] == 470 and r["短期投资"] == 68

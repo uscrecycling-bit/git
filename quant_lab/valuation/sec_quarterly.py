@@ -13,7 +13,8 @@ import pandas as pd
 PERIODIC = ("10-K", "10-Q", "10-K/A", "10-Q/A", "20-F", "40-F", "10-KT", "10-QT")
 OFFERING = ("S-1", "S-1/A", "424B4", "424B3", "424B1")        # 新上市公司第一份 10-Q 之前只有招股书
 DUR = {   # 累计 / 期间项；按顺序取第一个有值的标签
-    "营收": ["RevenueFromContractWithCustomerExcludingAssessedTax", "Revenues", "RevenuesNetOfInterestExpense", "SalesRevenueNet", "RevenueFromContractWithCustomerIncludingAssessedTax", "RegulatedAndUnregulatedOperatingRevenue"],
+    "营收": ["RevenuesNetOfInterestExpense", "Revenues", "RevenueFromContractWithCustomerExcludingAssessedTax",   # 总营收优先：合同收入不含套期和租赁（VST 差 6%）
+          "SalesRevenueNet", "RevenueFromContractWithCustomerIncludingAssessedTax", "RegulatedAndUnregulatedOperatingRevenue"],
     "营业成本": ["CostOfRevenue", "CostOfGoodsAndServicesSold", "CostOfGoodsSold", "CostOfGoodsAndServiceExcludingDepreciationDepletionAndAmortization"],
     "毛利": ["GrossProfit"],
     "营业利润": ["OperatingIncomeLoss"],
@@ -27,11 +28,12 @@ DUR = {   # 累计 / 期间项；按顺序取第一个有值的标签
 }
 PER_SHARE = {"每股收益": ["EarningsPerShareDiluted", "EarningsPerShareBasicAndDiluted", "EarningsPerShareBasic"], "每股股息": ["CommonStockDividendsPerShareDeclared", "CommonStockDividendsPerShareCashPaid"]}
 INST = {
-    "总资产": ["Assets"], "股东权益": ["StockholdersEquity"], "优先股": ["PreferredStockValue", "PreferredStockValueOutstanding"], "少数股东权益": ["MinorityInterest"], "商誉": ["Goodwill"],
+    "总资产": ["Assets"], "股东权益": ["StockholdersEquity"], "优先股": ["PreferredStockValue", "PreferredStockValueOutstanding"], "少数股东权益": ["MinorityInterest"], "权益含少数": ["StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest"], "商誉": ["Goodwill"],
     "现金等价物": ["CashAndCashEquivalentsAtCarryingValue", "CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents"],
     "短期投资": ["MarketableSecuritiesCurrent", "ShortTermInvestments", "AvailableForSaleSecuritiesDebtSecuritiesCurrent", "DebtSecuritiesAvailableForSaleExcludingAccruedInterestCurrent"],
+    "短期债券": ["DebtSecuritiesCurrent"], "流通股票": ["EquitySecuritiesFvNi", "EquitySecuritiesFvNiCurrent"],     # NVDA 2026 起把短期投资拆成两行
     "长期有价证券": ["MarketableSecuritiesNoncurrent", "AvailableForSaleSecuritiesDebtSecuritiesNoncurrent"],
-    "长期负债": ["LongTermDebtNoncurrent", "LongTermDebtAndCapitalLeaseObligations", "LongTermNotesPayable"],
+    "长期负债": ["LongTermDebtNoncurrent", "LongTermDebtAndCapitalLeaseObligations", "LongTermDebtAndFinanceLeaseObligationsNoncurrent", "LongTermNotesPayable"],
     "一年内到期负债": ["LongTermDebtCurrent", "LongTermDebtAndCapitalLeaseObligationsCurrent", "DebtCurrent"],
     "短期借款": ["CommercialPaper", "ShortTermBorrowings", "OtherShortTermBorrowings"],
     "负债合计标签": ["LongTermDebt", "DebtInstrumentCarryingAmount"],
@@ -170,6 +172,11 @@ def snapshots(facts: dict, meta: dict[str, dict], sessions: pd.DatetimeIndex, an
             r["毛利"] = r["营收"] - r["营业成本"]
         for k, d in ins.items():
             r[k] = instant(d.upto(filed), end)
+        fin = np.isfinite
+        if not fin(r["股东权益"]) and fin(r["权益含少数"]):
+            r["股东权益"] = r["权益含少数"] - (r["少数股东权益"] if fin(r["少数股东权益"]) else 0)
+        if not fin(r["短期投资"]) and fin(r["短期债券"]):
+            r["短期投资"] = r["短期债券"] + (r["流通股票"] if fin(r["流通股票"]) else 0)
         w = wsh[wsh["filed"] <= filed]
         w = w[(abs((w["end"] - end).dt.days) <= 7)]
         r["稀释股数"] = float(w.loc[w["days"].idxmin(), "val"]) if len(w) else np.nan
