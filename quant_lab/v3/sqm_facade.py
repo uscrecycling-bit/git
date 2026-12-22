@@ -18,11 +18,10 @@ from typing import Any
 
 import pandas as pd
 
+import quant_lab.unified_model as unified_model
 from quant_lab.unified_model import (
-    apply_discipline,
     market_gate,
     panic_subsiding,
-    score_candidates,
     vol_factor,
 )
 from quant_lab.unified_model.scoring import DEFAULT_WEIGHTS, load_weights
@@ -38,8 +37,27 @@ def _weights_version(weights: dict[str, float]) -> str:
     return "sqm_weights:" + hashlib.sha256(encoded).hexdigest()[:16]
 
 
+def _invoke_official_sqm(
+    board_df: pd.DataFrame,
+    picks: set[str],
+    gate: dict[str, Any],
+    *,
+    as_of: str | None = None,
+) -> tuple[pd.DataFrame, str]:
+    """Invoke the sole official SQM entrypoint (`SQM.evaluate` from PR #167; `unified_calls` pre-merge).
+
+    NEVER re-implements or duplicates a second composite scoring pipeline inside V3.
+    """
+    sqm_cls = getattr(unified_model, "SQM", None)
+    if sqm_cls is not None and callable(getattr(sqm_cls, "evaluate", None)):
+        if as_of is not None and "price_as_of" in board_df.columns:
+            return sqm_cls.evaluate(board_df, picks, gate, as_of=as_of), "quant_lab.unified_model.SQM.evaluate"
+        return sqm_cls.evaluate(board_df, picks, gate), "quant_lab.unified_model.SQM.evaluate"
+    return unified_model.unified_calls(board_df, picks, gate), "quant_lab.unified_model.unified_calls_compat_for_SQM.evaluate"
+
+
 class SQMFacade:
-    """Sole authoritative formal scoring facade delegating strictly to `quant_lab.unified_model`."""
+    """Sole authoritative formal scoring facade delegating strictly to `quant_lab.unified_model.SQM.evaluate`."""
 
     MODEL_ID = "SQM"
     MODEL_VERSION = "sqm.v1_frozen_champion_via_v3_facade"
@@ -69,14 +87,15 @@ class SQMFacade:
         value_picks: set[str] | None = None,
         board_overrides: pd.DataFrame | None = None,
         oneil: dict[str, Any] | None = None,
+        as_of: str | None = None,
         run_domains: bool = True,
         legacy_comparisons: list[dict[str, Any]] | None = None,
     ) -> SQMResult:
-        """Evaluate one or more SnapshotBundles through the single frozen SQM pipeline.
+        """Evaluate one or more SnapshotBundles strictly via `quant_lab.unified_model.SQM.evaluate`.
 
         - Gate: reuses `quant_lab.unified_model.gate` (`panic_subsiding`, `vol_factor`, `market_gate`).
-        - Scoring: reuses `quant_lab.unified_model.scoring.score_candidates` with frozen weights ONLY.
-        - Discipline: reuses `quant_lab.unified_model.discipline.apply_discipline`.
+        - Formal scoring & discipline: delegated 100% to `quant_lab.unified_model.SQM.evaluate`
+          (PR #167 single official entry; `unified_calls` alias pre-merge) — zero second scoring path!
         - Observations: optional 10-domain `AnalysisResult` diagnostics strictly isolated (`vote_weight=0.0`).
         """
         bundle_list = [bundles] if isinstance(bundles, SnapshotBundle) else list(bundles)
@@ -91,10 +110,10 @@ class SQMFacade:
         mkt_snap = mkt_bundle.get("market_context")
         mkt_raw = (mkt_bundle.raw_frames.get("market_context") or {}) if mkt_bundle.raw_frames else {}
         as_of_candidates = [s.as_of for b in bundle_list for s in b.snapshots.values() if s.as_of]
-        as_of = max(as_of_candidates) if as_of_candidates else None
+        resolved_as_of = as_of or (max(as_of_candidates) if as_of_candidates else None)
 
-        panic = panic_subsiding(mkt_raw.get("vol_family"), asof=mkt_snap.as_of if mkt_snap else as_of)
-        vol = vol_factor(mkt_raw.get("spy_forecast"), asof=mkt_snap.as_of if mkt_snap else as_of)
+        panic = panic_subsiding(mkt_raw.get("vol_family"), asof=mkt_snap.as_of if mkt_snap else resolved_as_of)
+        vol = vol_factor(mkt_raw.get("spy_forecast"), asof=mkt_snap.as_of if mkt_snap else resolved_as_of)
         above200 = mkt_snap.payload.get("above_200d") if mkt_snap else None
         flush = bool(mkt_snap.payload.get("breadth_flush", False)) if mkt_snap else False
         gate = market_gate(above200, flush, panic, vol, oneil=oneil)
@@ -113,7 +132,7 @@ class SQMFacade:
         else:
             picks = {str(sym).upper() for sym in value_picks}
 
-        # 3) Build board DataFrame matching `unified_calls` contract
+        # 3) Build board DataFrame matching `SQM.evaluate` contract (including `price_as_of` when available)
         if board_overrides is not None:
             board_df = board_overrides.copy()
             if "代码" not in board_df.columns:
@@ -121,17 +140,17 @@ class SQMFacade:
         else:
             rows = []
             for b in bundle_list:
-                rows.append({"代码": b.symbol, "顶部结论": "", "止损%": -0.08})
+                row: dict[str, Any] = {"代码": b.symbol, "顶部结论": "", "止损%": -0.08}
+                k_snap = b.get("kline")
+                if k_snap is not None and k_snap.as_of:
+                    row["price_as_of"] = k_snap.as_of
+                rows.append(row)
             board_df = pd.DataFrame(rows)
 
-        indexed_board = board_df.set_index("代码")
-        scores = score_candidates(
-            indexed_board.index,
-            picks,
-            weights=weights,
-            policy_path=self.policy_path,
+        # Single authoritative formal evaluation: delegate 100% to SQM.evaluate (PR #167)
+        decisions_df, sqm_entrypoint = _invoke_official_sqm(
+            board_df, picks, gate, as_of=as_of,
         )
-        decisions_df = apply_discipline(indexed_board, scores, gate)
 
         official_decisions = [
             {
@@ -139,12 +158,14 @@ class SQMFacade:
                 "选股分": float(row["选股分"]),
                 "统一结论": str(row["统一结论"]),
                 "统一仓位": float(row["统一仓位"]),
+                **({"price_as_of": str(row["price_as_of"])} if "price_as_of" in decisions_df.columns and pd.notna(row["price_as_of"]) else {}),
             }
             for _, row in decisions_df.iterrows()
         ]
+        # Derive factor contribution display directly from official SQM output (no duplicate scoring!)
         factor_contributions = {
-            str(sym): {"价值因子": round(float(scores.loc[sym]) / 100.0 * float(weights.get("价值因子", 0.0)), 6)}
-            for sym in indexed_board.index
+            item["代码"]: {"价值因子": round(item["选股分"] / 100.0 * float(weights.get("价值因子", 0.0)), 6)}
+            for item in official_decisions
         }
 
         # 4) Isolated 10-domain observations (strictly vote_weight=0.0, NEVER mixed into official scores)
@@ -162,9 +183,10 @@ class SQMFacade:
         all_snapshot_ids = tuple(sorted({sid for b in bundle_list for sid in b.snapshot_ids}))
         provenance = {
             "model_authority": "sole_official_sqm_facade",
+            "sqm_entrypoint": sqm_entrypoint,
             "weights_frozen": True,
             "weights_path": str(self.weights_path),
-            "as_of": as_of,
+            "as_of": resolved_as_of,
             "datasets": {b.symbol: b.provenance_summary() for b in bundle_list},
             "cross_domain_as_of_delta_days": {b.symbol: b.as_of_delta_days for b in bundle_list},
         }
@@ -173,7 +195,7 @@ class SQMFacade:
             model_version=self.MODEL_VERSION,
             weights_version=weights_ver,
             frozen_weights=weights,
-            as_of=as_of,
+            as_of=resolved_as_of,
             snapshot_ids=all_snapshot_ids,
             gate=gate_with_meta,
             official_decisions=official_decisions,

@@ -219,6 +219,69 @@ def test_sqm_facade_exact_parity_with_unified_model_and_frozen_weights(tmp_path:
     assert ok and not issues
 
 
+def test_sqm_facade_delegates_strictly_to_pr167_sqm_evaluate(monkeypatch):
+    """Requirement 6: When PR #167 SQM.evaluate is present, V3 SQMFacade calls SQM.evaluate directly (no 2nd scoring path)."""
+    import quant_lab.unified_model as unified_model
+
+    captured: dict[str, object] = {}
+
+    class _FakePR167SQM:
+        @staticmethod
+        def evaluate(board: pd.DataFrame, picks: set, gate: dict, *, as_of=None) -> pd.DataFrame:
+            captured["columns"] = list(board.columns)
+            captured["picks"] = set(picks)
+            captured["as_of"] = as_of
+            captured["gate_state"] = gate.get("状态")
+            return pd.DataFrame({
+                "代码": ["AAPL"],
+                "选股分": [100.0],
+                "统一结论": ["✅ 买"],
+                "统一仓位": [0.10],
+                "price_as_of": ["2026-12-18"],
+            })
+
+    monkeypatch.setattr(unified_model, "SQM", _FakePR167SQM, raising=False)
+
+    dates = pd.bdate_range("2026-10-01", periods=30)
+    vf = pd.DataFrame({"VIX": [18.0] * len(dates), "VIX3M": [21.0] * len(dates)}, index=dates)
+    fc = pd.DataFrame({"预测波动20": [0.16] * len(dates), "基准波动20": [0.16] * len(dates)}, index=dates)
+    mkt_snap = DataSnapshot(
+        instrument_id="US:MARKET:SPY", symbol="SPY", asset_class="market_index",
+        dataset="market_context", frequency="1d", session="regular_close",
+        timezone="America/New_York", calendar_version="NYSE:pandas_market_calendars",
+        as_of="2026-12-18", event_time="2026-12-18T21:00:00Z", available_at="2026-12-18T21:00:00Z",
+        generated_at="2026-12-22T00:00:00Z", source="test", provider="test",
+        feed="historical_eod_snapshot", license_scope="internal_readonly_derived",
+        adjustment="not_applicable", units="mixed", corporate_action_version="not_applicable",
+        manifest_version="test", quality=DataQuality(status="ok", coverage=1.0),
+        payload={"above_200d": 0.65, "breadth_flush": False},
+    )
+    k_snap = DataSnapshot(
+        instrument_id="US:EQUITY:AAPL", symbol="AAPL", asset_class="equity",
+        dataset="kline", frequency="1d", session="regular_close",
+        timezone="America/New_York", calendar_version="NYSE:pandas_market_calendars",
+        as_of="2026-12-18", event_time="2026-12-18T21:00:00Z", available_at="2026-12-18T21:00:00Z",
+        generated_at="2026-12-22T00:00:00Z", source="data/kline/AAPL.csv", provider="test",
+        feed="historical_eod_snapshot", license_scope="internal_readonly_derived",
+        adjustment="split_adjusted_unknown_dividend", units="USD/shares",
+        corporate_action_version="provider_adjusted", manifest_version="test",
+        quality=DataQuality(status="ok", coverage=1.0), payload={"close": 230.0},
+    )
+    bundle = SnapshotBundle(
+        instrument_id="US:EQUITY:AAPL", symbol="AAPL",
+        snapshots={"market_context": mkt_snap, "kline": k_snap},
+        raw_frames={"market_context": {"vol_family": vf, "spy_forecast": fc}},
+    )
+
+    res = SQMFacade(root=ROOT).evaluate([bundle], value_picks={"AAPL"}, as_of="2026-12-18", run_domains=False)
+    assert res.provenance["sqm_entrypoint"] == "quant_lab.unified_model.SQM.evaluate"
+    assert captured["as_of"] == "2026-12-18"
+    assert "price_as_of" in captured["columns"]
+    assert captured["picks"] == {"AAPL"}
+    assert res.official_decisions[0]["选股分"] == 100.0
+    assert res.official_decisions[0]["price_as_of"] == "2026-12-18"
+
+
 def test_masters_integration_and_legacy_models_retirement_and_preservation():
     """Requirement 4 & 7: Master algorithms mapped to V3 domains; legacy models preserved & retired from formal scoring."""
     assert len(MASTER_ALGORITHMS) >= 8
