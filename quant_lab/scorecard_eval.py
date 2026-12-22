@@ -51,11 +51,22 @@ def dedupe(sig: pd.DataFrame, days: pd.DatetimeIndex, hold: int) -> pd.DataFrame
     return s[np.array(keep, dtype=bool)] if len(s) else s
 
 
+def fill_exits(o: pd.DataFrame, stale: int = 10) -> pd.DataFrame:
+    """离场价：中间缺的沿用上一个价；序列比最新日期早停 ≥stale 个交易日视为退市 / 被收购，按最后价离场，
+    不能丢掉（丢掉会漏记退市亏损）。只差几天的是数据没更新，保持缺失，等数据到了再算。"""
+    v = o.notna().to_numpy()
+    n = len(o)
+    last = np.where(v.any(axis=0), n - 1 - v[::-1].argmax(axis=0), -1)
+    pending = (np.arange(n)[:, None] > last) & (last > n - 1 - stale)
+    return o.ffill().mask(pending)
+
+
 class Pool:
     """等权股票池：入场前一日的 20 日均成交额达标的股票，同一时间段的平均收益。"""
 
     def __init__(self, opens: pd.DataFrame, dollar: pd.DataFrame, days: pd.DatetimeIndex, min_names: int = 100):
         self.o = opens.reindex(days)
+        self.exit = fill_exits(self.o)
         self.adv = dollar.rolling(20, min_periods=15).mean().reindex(index=days, columns=self.o.columns)
         self.min_names, self.cache = min_names, {}
 
@@ -64,7 +75,7 @@ class Pool:
             v = np.nan
             if i > 0:
                 liquid = (self.adv.iloc[i - 1] >= MIN_DOLLAR).to_numpy()
-                r = (self.o.iloc[j] / self.o.iloc[i] - 1).to_numpy()[liquid]
+                r = (self.exit.iloc[j] / self.o.iloc[i] - 1).to_numpy()[liquid]
                 r = r[np.isfinite(r)]
                 v = float(r.mean()) if len(r) >= self.min_names else np.nan
             self.cache[i, j] = v
@@ -73,7 +84,7 @@ class Pool:
 
 def evaluate(sig: pd.DataFrame, o: pd.DataFrame, pool: Pool) -> pd.DataFrame:
     """每条去重后的信号一行；没到期的按最新开盘价暂算（到期=False，只供参考，不进显著性）。"""
-    days, rows = o.index, []
+    days, rows, ex = o.index, [], fill_exits(o)
     for model, g in sig.groupby("模型"):
         H = hold_days(model)
         s = dedupe(g, days, H)
@@ -86,7 +97,7 @@ def evaluate(sig: pd.DataFrame, o: pd.DataFrame, pool: Pool) -> pd.DataFrame:
             j = i + H if done else len(days) - 1
             if t not in o.columns or j <= i:
                 continue
-            a, b = o[t].iloc[i], o[t].iloc[j]
+            a, b = o[t].iloc[i], ex[t].iloc[j]
             if not (np.isfinite(a) and np.isfinite(b) and a > 0):
                 continue
             ret = b / a - 1

@@ -72,3 +72,15 @@ def test_index_uses_absolute_return():
     o.loc[DAYS[51]:, "SPY"] = 110.0
     r = se.evaluate(sig("X", [(30, "SPY", "多")]), o, pool(o[["AAA"]])).iloc[0]
     assert r["比SPY"] == r["比等权"] == pytest.approx(.098)
+
+
+def test_delisted_loss_is_kept_but_stale_data_waits():
+    o = pd.DataFrame(100.0, index=DAYS, columns=["SPY", "DEAD", "LATE", "A"])
+    o.loc[DAYS[50]:, "DEAD"] = 20.0
+    o.loc[DAYS[60]:, "DEAD"] = np.nan                 # 退市：最后价 20
+    o.loc[DAYS[397]:, "LATE"] = np.nan                # 只是还没更新
+    p = pool(o[["DEAD", "LATE", "A"]])
+    r = se.evaluate(sig("价值因子", [(30, "DEAD", "多")]), o, p).iloc[0]
+    assert r["到期"] and r["比SPY"] == pytest.approx(-.80 - .002)
+    assert p.ret(31, 157) == pytest.approx(-.80 / 3)
+    assert se.evaluate(sig("X", [(379, "LATE", "多")]), o, p).empty is True
