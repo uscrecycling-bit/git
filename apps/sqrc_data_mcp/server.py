@@ -157,6 +157,9 @@ def make_handler(tools: DataTools, access: AccessControl):
                 self.send(200,{"jsonrpc":"2.0","id":req.get("id"),"result":result})
             except (ValueError,TypeError,json.JSONDecodeError) as exc:
                 self.send(400,{"jsonrpc":"2.0","id":None,"error":{"code":-32602,"message":str(exc)}})
+            except Exception:
+                # Return a bounded error instead of dropping the HTTP connection or exposing internals.
+                self.send(500,{"jsonrpc":"2.0","id":None,"error":{"code":-32603,"message":"internal_error"}})
         def do_GET(self):
             self.send(405,{"error":"stateless_server_no_get_stream"})
         def do_DELETE(self):
