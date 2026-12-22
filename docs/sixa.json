@@ -3410,7 +3410,7 @@
   ],
   "intraday": {
     "source": "Alpaca SIP 5Min volume proxy",
-    "checked_at": "2026-12-21T21:04:09.537933-05:00",
+    "checked_at": "2026-12-21T21:22:27.352703-05:00",
     "status": "observation"
   }
 }
