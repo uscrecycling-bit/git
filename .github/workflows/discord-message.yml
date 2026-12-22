@@ -1,0 +1,25 @@
+# 手动把一段文字发到 Discord（用现有的 DISCORD_WEBHOOK_URL）。只能手动触发；换行可以写成 \n。
+# 仓库是公开的：不要在这里填密钥、群聊内容或授权数据。
+name: 发文字到 Discord
+
+on:
+  workflow_dispatch:
+    inputs:
+      message:
+        description: 要发送的文字
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  send:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - env:
+          MESSAGE: ${{ inputs.message }}
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+        run: python3 scripts/discord_message.py --send
