@@ -1,5 +1,6 @@
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
 import pandas as pd
 
@@ -9,7 +10,7 @@ from quant_lab.unified_model import (current_result, expected_completed_session,
                                      latest_exchange_session, load_formal_results, shared_analysis_result, format_shared_analysis)
 from apps.sqrc_quant_bot.discord_adapter import append_sqm_result
 from scripts.scorecard import sqm_fields
-from scripts.sixa_v2 import default_tickers, sqm_payload
+from scripts.sixa_v2 import default_tickers, sqm_payload, v3_bundle_status
 
 
 def test_formal_results_are_shared_and_fail_closed_on_stale_sessions(tmp_path):
@@ -140,3 +141,14 @@ def test_website_sixa_discord_and_report_share_one_formal_result(tmp_path):
     assert 'fetch("sixa.json?' in html
     assert 'ANALYSIS=s.instruments||{}' in html
     assert 'v3data?.status==="current"' in html
+
+def test_v3_publication_rejects_future_and_empty_domain_evidence():
+    day = "2026-12-21"
+    snap = SimpleNamespace(as_of=day)
+    bundle = SimpleNamespace(get=lambda name: snap if name == "kline" else None,
+                             snapshots={"kline": snap, "market_context": snap})
+    current = {"trend": {"signal_time": day, "evidence": [{"as_of": day}]}}
+    future = {"trend": {"signal_time": day, "evidence": [{"as_of": "2026-12-22"}]}}
+    assert v3_bundle_status(bundle, current, day) == "current"
+    assert v3_bundle_status(bundle, future, day) == "stale"
+    assert v3_bundle_status(bundle, {}, day) == "unavailable"
