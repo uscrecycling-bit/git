@@ -875,7 +875,7 @@ def load(p):
 def main():
     spy = load(K / "SPY.csv")["Close"]
     smap = sector_map()
-    today = pd.Timestamp(pd.read_csv(K / "SPY.csv", index_col=0).index[-1])
+    today = pd.Timestamp(um.expected_completed_session())
     rows = []
     for p in sorted(K.glob("*.csv")):
         t = p.stem
@@ -904,7 +904,7 @@ def main():
         panic_buy = (drop20 <= -0.15 or drop5 <= -0.10) and sc is not None and sc <= 25 and mf is not None and mf > 0.005
         tag = "🟢 共振多" if ts >= 4 and ms > 0 and sd >= 0 else "🔴 共振空" if ts <= -4 and ms < 0 else \
             "🟡 技术多" if ts >= 4 else "🟠 技术空" if ts <= -4 else ""  # 8 项里净多 ≥4（约 6 多 2 空）
-        rows.append({"代码": t, "收盘": float(d["Close"].iloc[-1]), "5日": float(d["Close"].iloc[-1] / d["Close"].iloc[-6] - 1),
+        rows.append({"代码": t, "price_as_of": pd.Timestamp(d.index[-1]).date().isoformat(), "收盘": float(d["Close"].iloc[-1]), "5日": float(d["Close"].iloc[-1] / d["Close"].iloc[-6] - 1),
                      "技术": ts, "多头指标": "、".join(good), "资金": mf, "情绪": sc, "情绪档": sl, "共振": tag,
                      "回补天数": float(SHORT.get(t, np.nan)), "阶段": stg, "书本": "、".join(book + (["🔥恐慌吸筹"] if panic_buy else [])), "行业": etf, "相对行业20": rel_sec,
                      "财报": f"⚠️{str(ed)[5:]}" if earn else "", "排序": ts + 2 * ms + 2 * sd, **ex,
@@ -922,7 +922,7 @@ def main():
     bot_buy = (r["区间位置"] <= 0.33) & (r["资金"] > 0.005)
     r.loc[top_sell, "威科夫"] = "派发迹象·顶部出货（价在区间上沿、主力在卖）"
     r.loc[bot_buy & ~r["威科夫"].fillna("").str.contains("SOS|LPS"), "威科夫"] = "吸筹迹象·底部承接（价在区间下沿、主力在买）"
-    day = pd.read_csv(K / "SPY.csv", index_col=0).index[-1]
+    day = today.date().isoformat()
     m200 = spy.rolling(200).mean().iloc[-1]
     breadth = r["上200"].mean()
     L = [f"# 共振榜 · {day} 收盘（{len(r)} 只）", "",
@@ -1059,9 +1059,13 @@ def main():
     from quant_lab import unified_model as um
     vf_, fc_ = um.load_inputs(ROOT)
     ugate = um.market_gate(mctx.get("上200"), bool(mctx.get("冲洗")), um.panic_subsiding(vf_, asof=day), um.vol_factor(fc_, asof=day), ms_spy)
-    ucall = um.unified_calls(r, value_set(), ugate).set_index("代码")
+    ucall = um.SQM.evaluate(r, value_set(), ugate, as_of=day).set_index("代码")
     for k in ("选股分", "统一结论", "统一仓位"):
-        r[k] = ucall[k].reindex(r["代码"]).to_numpy()
+        r[k] = r["代码"].map(ucall[k])
+    r["正式状态"] = np.where(r["price_as_of"].eq(pd.Timestamp(day).date().isoformat()) & r["统一结论"].notna(), "current", "stale")
+    r["统一结论"] = r["统一结论"].fillna("— 数据日期不符（不进正式名单）")
+    r["统一仓位"] = r["统一仓位"].fillna(0.0)
+    r["选股分"] = r["选股分"].fillna(0.0)
     msc = master_scores(sm)
     for k in msc.columns:
         r["大师_" + k] = msc[k].reindex(r["代码"]).to_numpy()

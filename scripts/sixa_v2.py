@@ -15,9 +15,22 @@ sys.path.insert(0, str(ROOT / "scripts"))
 
 from quant_lab import alpaca_data, economic_calendar, finnhub, news_features, sector_rotation, signals, sixa
 from quant_lab.data import load_fred
+from quant_lab.unified_model import current_result, expected_completed_session, load_formal_results
+from quant_lab.v3 import DataCenterAdapter, run_all_domains
 
 CORE = ("SPY", "QQQ", "AAPL", "MSFT", "GOOGL", "AMZN", "META", "NVDA", "TSLA")
 OUT = ROOT / "docs/sixa.json"
+
+
+def default_tickers(root: Path = ROOT) -> list[str]:
+    """Core set plus all focus and daily watchlist symbols, without duplicates."""
+    values = list(CORE)
+    for filename in ("focus.txt", "watchlist.txt"):
+        path = root / filename
+        if path.is_file():
+            values.extend(line.strip().upper().replace(".", "-") for line in path.read_text(encoding="utf-8").splitlines()
+                          if line.strip() and not line.lstrip().startswith("#"))
+    return list(dict.fromkeys(values))
 ARCHIVE = ROOT / "backtests/results"
 
 
@@ -100,10 +113,40 @@ def kline_today(history):
             "量": "放量" if last["放量"] else "缩量", "说明": "单根形态回测无效，需位置+放量+次日确认"}
 
 
+def v3_bundle_status(bundle, domain_results, target_day):
+    """Mark the published V3 bundle current only when its kline is current and no input/evidence is future dated."""
+    target = pd.Timestamp(target_day).date()
+    if not domain_results:
+        return "unavailable"
+    kline = bundle.get("kline")
+    if kline is None or not kline.as_of or pd.Timestamp(kline.as_of).date() != target:
+        return "stale"
+
+    def not_future(value):
+        if value in (None, ""):
+            return True
+        try:
+            return pd.Timestamp(str(value)[:10]).date() <= target
+        except (TypeError, ValueError):
+            return False
+
+    if any(snap.as_of and not not_future(snap.as_of) for snap in bundle.snapshots.values()):
+        return "stale"
+    for result in domain_results.values():
+        item = result.to_dict() if hasattr(result, "to_dict") else result
+        if not_future(item.get("signal_time")) is False:
+            return "stale"
+        for evidence in item.get("evidence", []):
+            evidence = evidence.to_dict() if hasattr(evidence, "to_dict") else evidence
+            if not_future(evidence.get("as_of")) is False:
+                return "stale"
+    return "current"
+
+
 def make_snapshot(tickers, now, live=True, archive_recommendation=False):
     from scripts import sixa_report as blocks
 
-    day = now.date() if (now.hour, now.minute) >= (16, 16) else (now - pd.Timedelta(days=1)).date()
+    day = pd.Timestamp(expected_completed_session(now)).date()
     errors = {}
     tape = isolated(errors, "daily_prices", lambda: market_tape(day, tickers), {}) if live else {}
     market, state = isolated(errors, "macro", lambda: market_context(day), ({}, {}))
@@ -114,6 +157,7 @@ def make_snapshot(tickers, now, live=True, archive_recommendation=False):
     if client is not None and not client.token:
         errors["finnhub"] = "missing_api_key"
     recommendations, earnings_estimates = {}, {}
+    v3_adapter = DataCenterAdapter(root=ROOT)
     dix_metrics = sixa.dated_json(ROOT / "data/dix/latest.json", "as_of", day, 7)
     market["dix"] = dix_metrics or {"status": "missing"}
     fear = sixa.dated_json(ROOT / "data/fear_greed/market_v3.json", "as_of", day, 7)
@@ -139,6 +183,7 @@ def make_snapshot(tickers, now, live=True, archive_recommendation=False):
     registered = isolated(errors, "formal_signals", signals.load_all, pd.DataFrame(columns=signals.COLS))
     formal = sixa.approved_votes(registered, state, day)
     results = {}
+    sqm_results = isolated(errors, "sqm_result", lambda: load_formal_results(ROOT / "data/resonance_board.csv"), {})
     flow = intraday_flow(tickers, now) if live else {"source": "Alpaca SIP 5Min volume proxy", "status": "not_requested", "rows": {}}
     for ticker in tickers:
         marks, issues = [], {}
@@ -216,8 +261,31 @@ def make_snapshot(tickers, now, live=True, archive_recommendation=False):
             dims["MA"]["status"] = "missing"
         if ticker in formal:
             dims["FA"]["status"] = "validated"
+        sqm = sqm_payload(sqm_results, ticker, day)
+        analysis_bundle = isolated(
+            issues, "v3_analysis_domains",
+            lambda: v3_adapter.load_bundle(ticker),
+            None,
+        )
+        if analysis_bundle is None:
+            v3_analysis = {"schema_version": "sqrc.analysis_bundle.v1", "status": "unavailable",
+                           "as_of": None, "source": "quant_lab.v3.run_all_domains", "domains": {}}
+        else:
+            domain_results = isolated(
+                issues, "v3_analysis_domains_run",
+                lambda: run_all_domains(analysis_bundle),
+                {},
+            )
+            v3_analysis = {
+                "schema_version": "sqrc.analysis_bundle.v1",
+                "status": v3_bundle_status(analysis_bundle, domain_results, day),
+                "as_of": analysis_bundle.get("kline").as_of if analysis_bundle.get("kline") else None,
+                "source": "quant_lab.v3.run_all_domains / DataCenterAdapter",
+                "domains": {name: result.to_dict() for name, result in domain_results.items()},
+            }
         results[ticker] = {"price": ta.get("收盘"), "price_as_of": ta_date, "price_source": ta_source,
-                           "dimensions": dims, "formal_score": formal.get(ticker),
+                           "dimensions": dims, "formal_score": formal.get(ticker), "sqm": sqm,
+                           "analysis": v3_analysis,
                            "key_levels": levels, "historical_win_rate": isolated(
                                issues, "ml_archive", lambda: blocks.model_block(ticker, day, ml), {}) if ml else {},
                            "options_gex": isolated(issues, "GEX", lambda: sixa.option_snapshot(ROOT, ticker, day), {}),
@@ -250,6 +318,13 @@ def make_snapshot(tickers, now, live=True, archive_recommendation=False):
                                  "training_status": sixa.FROZEN, "formal_model_registry": sixa.FORMAL_MODELS,
                                  "market": market, "instruments": results, "unavailable": sorted(errors)}, flow)
 
+
+def sqm_payload(results: dict[str, dict], ticker: str, as_of) -> dict:
+    """Project the shared SQM decision into the sixa.json extension contract."""
+    result = current_result(results, ticker, as_of)
+    return {"status": result["status"], "as_of": result["as_of"],
+            "conclusion": result["conclusion"], "position_pct": round(result["position"] * 100, 2),
+            "source": "data/resonance_board.csv"}
 
 def requested_reports(tickers):
     vals = checked_tickers(tickers)
@@ -316,7 +391,7 @@ def main():
         flow = intraday_flow(list(snapshot["instruments"]), now)
         sixa.attach_intraday(snapshot, flow)
     else:
-        snapshot = make_snapshot(list(CORE), now, live=not args.offline,
+        snapshot = make_snapshot(default_tickers(ROOT), now, live=not args.offline,
                                  archive_recommendation=args.archive_recommendations)
     sixa.write_json(args.out, snapshot)
     if not args.intraday and args.out.resolve() == OUT.resolve():

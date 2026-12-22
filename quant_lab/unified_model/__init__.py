@@ -24,12 +24,39 @@ from .gate import (
     STALE_DAYS, VOL_FLOOR, market_gate, panic_subsiding, vol_factor,
 )
 from .scoring import score_candidates
+from .outputs import current_result, expected_completed_session, formal_sqm_result, format_formal_sqm, latest_exchange_session, load_formal_results, shared_analysis_result, format_shared_analysis
+
+
+def evaluate(board: pd.DataFrame, picks: set, gate: dict, *, as_of=None) -> pd.DataFrame:
+    """Evaluate the official SQM path; optionally exclude rows without an as-of daily bar."""
+    if "代码" not in board.columns:
+        raise ValueError("SQM board requires a 代码 column")
+    rows = board.copy()
+    if as_of is not None:
+        if "price_as_of" not in rows.columns:
+            raise ValueError("SQM as_of evaluation requires price_as_of for every row")
+        target = pd.Timestamp(latest_exchange_session(as_of)).date()
+        dates = pd.to_datetime(rows["price_as_of"], errors="coerce").dt.date
+        rows = rows.loc[dates == target].copy()
+    rows = rows.set_index("代码")
+    scores = score_candidates(rows.index, picks)
+    result = apply_discipline(rows, scores, gate)
+    if "price_as_of" in rows.columns:
+        result["price_as_of"] = rows["price_as_of"].to_numpy()
+    return result
+
+
+class SQM:
+    """Public single entry point for official model evaluation."""
+
+    @staticmethod
+    def evaluate(board: pd.DataFrame, picks: set, gate: dict, *, as_of=None) -> pd.DataFrame:
+        return evaluate(board, picks, gate, as_of=as_of)
 
 
 def unified_calls(board: pd.DataFrame, picks: set, gate: dict) -> pd.DataFrame:
-    """Apply the supplied gate, score validated picks, then enforce position discipline."""
-    rows = board.set_index("代码")
-    return apply_discipline(rows, score_candidates(rows.index, picks), gate)
+    """Backward-compatible alias; new consumers should call SQM.evaluate."""
+    return SQM.evaluate(board, picks, gate)
 
 
 def load_inputs(root: Path) -> tuple[pd.DataFrame | None, pd.DataFrame | None]:
