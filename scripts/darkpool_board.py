@@ -33,35 +33,41 @@ def draw(d: pd.DataFrame, day: str, path: Path, failed: list[str]) -> None:
 
     plt.rcParams["font.sans-serif"] = ["Noto Sans CJK SC", "Noto Sans CJK JP", "WenQuanYi Zen Hei", "DejaVu Sans"]
     plt.rcParams["axes.unicode_minus"] = False
-    heads = [("代码", 0.0), ("笔数", 1.3), ("总额", 2.1), ("买", 3.4), ("卖", 4.6), ("方向未知", 5.8),
-             ("超大单 ≥5千万\n买 / 卖 / 未知", 7.2), ("大单 500万–5千万\n买 / 卖 / 未知", 9.0),
-             ("收盘后 10 分钟", 11.0), ("最后一笔", 13.1)]
+    heads = [("代码", 0.0), ("笔数 / 总额", 1.2), ("已知单：买 / 卖", 3.1), ("未知单", 5.3), ("未知单成本", 6.6), ("收盘价", 7.95),
+             ("距成本", 9.0), ("判断", 10.0), ("距全天均价", 10.9), ("收盘后大单（均价）", 12.3), ("昨收盘后大单\n今开 / 今收", 15.2)]
     n = len(d)
-    fig, ax = plt.subplots(figsize=(14.5, 2.4 + 0.42 * n), facecolor="#0d1117")
+    fig, ax = plt.subplots(figsize=(17, 2.6 + 0.42 * n), facecolor="#0d1117")
     ax.set_facecolor("#0d1117")
-    ax.set_xlim(-0.4, 14.3)
-    ax.set_ylim(n + 1.7, -1.9)
+    ax.set_xlim(-0.4, 17.0)
+    ax.set_ylim(n + 2.1, -1.9)
     ax.axis("off")
-    ax.text(6.95, -1.35, f"场外大单（含暗池）· {day} · 单笔 ≥ 500 万美元", color=FG, fontsize=17, ha="center", weight="bold")
+    ax.text(8.3, -1.35, f"场外大单（含暗池）· {day} · 单笔 ≥ 500 万美元", color=FG, fontsize=17, ha="center", weight="bold")
     for h, x in heads:
         ax.text(x, -0.1, h, color=GREY, fontsize=10.5, va="center")
+    tone = {"承接": GREEN, "站上": GREEN, "派发": RED, "跌破": RED}
+
+    def num(v, f):
+        return "—" if v is None or pd.isna(v) else format(v, f)
+
     for i, r in enumerate(d.itertuples(), 1):
         ax.axhline(i - 0.5, color="#21262d", lw=0.8)
-        c = {"偏买": GREEN, "偏卖": RED}.get(r.lean, GREY)
-        ax.plot([-0.2], [i], "o", color=c, ms=8)
-        after = f"{r.after_trades} 笔 {money(r.after_notional)}" if r.after_trades else "—"
-        for x, t, col in [(0, r.ticker, FG), (1.3, str(r.trades), FG), (2.1, money(r.notional), FG),
-                          (3.4, money(r.buy_notional), GREEN), (4.6, money(r.sell_notional), RED),
-                          (5.8, money(r.unknown_notional), GREY),
-                          (11.0, after, FG), (13.1, r.latest or "—", FG)]:
+        after = f"{r.after_trades} 笔 {money(r.after_notional)}（{num(r.after_cost, ',.2f')}）" if r.after_trades else "—"
+        for x, t, col in [(0, r.ticker, FG), (1.2, f"{r.trades} / {money(r.notional)}", FG), (3.1, money(r.buy_notional), GREEN),
+                          (4.15, money(r.sell_notional), RED), (5.3, money(r.unknown_notional), FG), (6.6, num(r.unknown_cost, ",.2f"), FG),
+                          (7.95, num(r.close, ",.2f"), FG), (9.0, num(r.close_vs_cost, "+.2%"), tone.get(r.cost_view, GREY)),
+                          (10.0, r.cost_view, tone.get(r.cost_view, GREY)), (10.9, num(r.close_vs_vwap, "+.2%"), GREY), (12.3, after, FG)]:
             ax.text(x, i, t, color=col, fontsize=11.5, va="center")
-        for x0, k in ((7.2, "ultra"), (9.0, "big")):
-            for j, (s, col) in enumerate((("buy", GREEN), ("sell", RED), ("unknown", GREY))):
-                ax.text(x0 + 0.5 * j, i, str(getattr(r, f"{k}_{s}")), color=col, fontsize=11.5, va="center")
-    note = ("买 / 卖按成交前 1 秒内的买卖报价推断；价差中间、特殊条件和收盘后成交不分方向。圆点：灰 = 能分方向的不到一半。\n"
-            "数据：Alpaca SIP，场外代码 D（含暗池与券商内部撮合）。观察用，不构成投资建议。"
-            + (f" 未取到：{'、'.join(failed)}" if failed else ""))
-    ax.text(-0.3, n + 1.15, note, color=GREY, fontsize=9.5, va="center")
+        if isinstance(r.open_vs_prev_after, str) and r.open_vs_prev_after:
+            ax.text(15.2, i, r.open_vs_prev_after, color=tone.get(r.open_vs_prev_after, GREY), fontsize=11.5, va="center")
+            ax.text(15.95, i, r.close_vs_prev_after, color=tone.get(r.close_vs_prev_after, GREY), fontsize=11.5, va="center")
+        else:
+            ax.text(15.2, i, "—", color=GREY, fontsize=11.5, va="center")
+    void = [f"{r.ticker} {r.void_trades} 笔 {money(r.void_notional)}" for r in d.itertuples() if r.void_trades]
+    note = ("已知单：和成交前报价比得出买 / 卖。未知单：不猜单笔方向；成本 = 组合单（7/V）和价差中间单的成交均价，收盘价高于成本 0.2% 以上记“承接”，低于记“派发”。\n"
+            "承接 / 派发是观察标签，未经检验；要和“距全天均价”对照，两者差不多说明只是跟着大盘走。收盘后大单不定方向，看下一交易日。\n"
+            + (f"已剔除作废成交：{'；'.join(void)}。" if void else "")
+            + "数据：Alpaca SIP，场外代码 D（含暗池与券商内部撮合）。不构成投资建议。" + (f" 未取到：{'、'.join(failed)}" if failed else ""))
+    ax.text(-0.3, n + 1.35, note, color=GREY, fontsize=9.5, va="center")
     fig.savefig(path, dpi=150, bbox_inches="tight", facecolor=fig.get_facecolor())
     plt.close(fig)
 
@@ -71,18 +77,25 @@ def main(argv: list[str]) -> int:
     tickers = [a.upper() for a in argv] or [
         s for s in (ln.split("#")[0].strip().upper() for ln in (ROOT / "focus.txt").read_text(encoding="utf-8").splitlines()) if s]
     now = pd.Timestamp.now(tz=ad.NY)
-    start = pd.Timestamp(day) if day else now - pd.Timedelta(days=10)
-    # 收盘后 10 分钟的成交也要过了免费档延迟才算完整
+    start = (pd.Timestamp(day) if day else now) - pd.Timedelta(days=10)
+    # 收盘后窗口内的成交也要过了免费档延迟才算完整
     done = ss.completed_sessions(ss.session_schedule(start, now), pd.Timestamp(ad._default_end()) - db.AFTER_CLOSE)
     target = pd.Timestamp(day) if day else max(done, default=None)
     if target not in done:
         print("目标日期不是已完成的交易日，或收盘后数据还没过 15 分钟延迟")
         return 1
+    earlier = [d for d in done if d < target]
+    prev = OUT / f"{max(earlier).date()}.csv" if earlier else None
+    prev_cost = {}
+    if prev and prev.exists():
+        old = pd.read_csv(prev)
+        if "after_cost" in old:
+            prev_cost = old.dropna(subset=["after_cost"]).set_index("ticker")["after_cost"].to_dict()
     rows, failed = [], []
     for t in dict.fromkeys(tickers):
         try:
-            rows.append(db.build(t, target, done[target]))
-            print(t, rows[-1]["trades"], "笔", money(rows[-1]["notional"]), "可分方向", rows[-1]["classified_fraction"], flush=True)
+            rows.append(db.build(t, target, done[target], prev_after_cost=prev_cost.get(t)))
+            print(t, rows[-1]["trades"], "笔", money(rows[-1]["notional"]), "未知单", rows[-1]["cost_view"], rows[-1]["close_vs_cost"], flush=True)
         except Exception as exc:  # 不打印 URL 或密钥
             failed.append(t)
             print(f"{t}: 失败 {ss.fetch_error(exc)}", flush=True)

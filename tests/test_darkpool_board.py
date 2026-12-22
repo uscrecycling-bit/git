@@ -23,7 +23,7 @@ def test_big_prints_filters(monkeypatch):
             raw("10:03", 100, 60_000, u="canceled")]
     monkeypatch.setattr(ad, "_paged", lambda *a, **k: iter([page]))
     got = db.big_prints("X", BOUNDS)
-    assert [p["notional"] for p in got] == [5_000_000]
+    assert [(p["notional"], p["void"]) for p in got] == [(5_000_000, False), (6_000_000, True)]
 
 
 def test_prior_quote_is_strictly_before_trade(monkeypatch):
@@ -66,9 +66,36 @@ def test_mostly_unknown_has_no_lean():
 
 
 def test_premarket_is_separate_from_total(monkeypatch):
-    page = [raw("08:00", 100, 60_000), raw("10:00", 100, 60_000, c=["@", "4"]), raw("16:01", 100, 600_000)]
+    page = [raw("08:00", 100, 60_000), raw("10:00", 100, 60_000, c=["@", "4"]), raw("16:01", 100, 600_000),
+            raw("11:00", 100, 1_000_000, u="canceled")]
     monkeypatch.setattr(ad, "_paged", lambda *a, **k: iter([page]))
     monkeypatch.setattr(db, "prior_quote", lambda *a: None)
-    r = db.build("X", DAY, BOUNDS)
+    monkeypatch.setattr(db, "day_bar", lambda *a: {"open": 99.0, "close": 101.0, "vwap": 100.0})
+    r = db.build("X", DAY, BOUNDS, prev_after_cost=100.0)
+    assert (r["void_trades"], r["void_notional"], r["after_cost"]) == (1, 100e6, 100.0)
+    assert (r["open_vs_prev_after"], r["close_vs_prev_after"]) == ("跌破", "站上")
     assert (r["pre_trades"], r["pre_notional"], r["trades"], r["notional"]) == (1, 6e6, 2, 66e6)
     assert r["after_ultra"] == 1 and r["special_codes"] == "4:6M"
+
+
+def unknown(price, n, codes=("7", "V"), after=False, side="unknown"):
+    return {"price": price, "size": n / price, "notional": float(n), "conditions": list(codes), "after": after, "side": side}
+
+
+@pytest.mark.parametrize("close,view", [(101, "承接"), (99, "派发"), (100.1, "贴近"), (None, "样本少")])
+def test_cost_view_uses_only_market_priced_unknown_prints(close, view):
+    rows = [unknown(100, 15e6), unknown(100, 15e6, codes=()), unknown(50, 90e6, codes=("W",)), unknown(50, 90e6, codes=("7", "4")),
+            unknown(50, 90e6, after=True), unknown(50, 90e6, side="buy")]
+    r = db.cost_view(rows, close, 100.0)
+    assert r["unknown_cost"] == pytest.approx(100) and r["cost_trades"] == 2 and r["cost_view"] == view
+
+
+def test_cost_is_share_weighted_and_needs_sample():
+    r = db.cost_view([unknown(100, 10e6), unknown(200, 10e6)], 150, None)
+    assert r["unknown_cost"] == pytest.approx(20e6 / 150_000)
+    assert db.cost_view([unknown(100, 60e6)], 150, None)["cost_view"] == "样本少"
+
+
+def test_follow_up_missing_or_split_is_blank():
+    assert db.follow_up(None, 10, 10)["open_vs_prev_after"] == ""
+    assert db.follow_up(100.0, 25.0, 25.0)["prev_after_cost"] is None
