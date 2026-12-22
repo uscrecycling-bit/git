@@ -11,5 +11,7 @@ pypdf>=7.0,<8.0
 discord.py>=2.7,<3
 websocket-client>=1.8,<2
 pandas-market-calendars>=4.4,<6
+xlrd==2.0.2
+
 
 pandas_market_calendars>=4.4,<6
