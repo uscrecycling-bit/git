@@ -19,6 +19,7 @@ from .alerts import AlertEngine, render_alert
 from .analysis import AnalysisService, compute_snapshot_hash, render_text
 from .block_alerts import render_block_anomaly_report, scan_eod_block_anomalies
 from .charting import file_sha256, render_card, validate_chart_png
+from .trend_card import build_trend_card, format_trend_card
 from .conversation import (
     ConversationStore,
     current_full_report,
@@ -640,6 +641,15 @@ def run_discord_bot(root: Path | None = None, *, live_alerts: bool = False,
         fresh = card.get("result_status") == "snapshot" and card.get("data_quality") == "fresh" and bool(card.get("as_of"))
         audit_interaction(interaction, True, "quote_ok" if fresh else "quote_degraded")
 
+    async def trend_cmd(interaction: discord.Interaction, ticker: str):
+        if not await require_access(interaction):
+            return
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        sym = normalize_symbol(ticker)
+        c = await asyncio.to_thread(build_trend_card, root, sym)
+        await interaction.followup.send(format_trend_card(c, sym), ephemeral=True)
+        audit_interaction(interaction, True, "trend_ok" if c else "trend_degraded")
+
     async def market_cmd(interaction: discord.Interaction):
         if not await require_access(interaction):
             return
@@ -751,7 +761,7 @@ def run_discord_bot(root: Path | None = None, *, live_alerts: bool = False,
             conversations.remember(key, content, response)
             return
         ticker = intent.ticker
-        if intent.tool in {"analyze", "report", "wave", "turtle", "flow", "valuation", "anomaly", "quote"} and not ticker:
+        if intent.tool in {"analyze", "report", "trend", "wave", "turtle", "flow", "valuation", "anomaly", "quote"} and not ticker:
             response = "请先说股票代码或名称，例如“分析特斯拉”。我不会跨账号或频道猜测标的。"
             await send_private_reply(message.author, content=response, allowed_mentions=discord.AllowedMentions.none())
             conversations.remember(key, content, response)
@@ -764,6 +774,9 @@ def run_discord_bot(root: Path | None = None, *, live_alerts: bool = False,
             elif intent.tool == "market":
                 card = await asyncio.to_thread(service.analyze, "SPY")
                 response = render_text(card)
+            elif intent.tool == "trend":
+                sym = normalize_symbol(ticker)
+                response = format_trend_card(await asyncio.to_thread(build_trend_card, root, sym), sym)
             elif intent.tool == "anomaly":
                 scan = await asyncio.to_thread(scan_eod_block_anomalies, reader, normalize_symbol(ticker))
                 response = render_block_anomaly_report(scan)
@@ -847,6 +860,7 @@ def run_discord_bot(root: Path | None = None, *, live_alerts: bool = False,
         app_commands.Command(name="valuation", description="查看 SEC PIT 财报质量与价值因子快照", callback=valuation_cmd),
         app_commands.Command(name="anomalies", description="查看股票大单、期权异动与价量异常观察（标明实时状态）", callback=anomalies_cmd),
         app_commands.Command(name="quote", description="查看最近仓库日线收盘（短卡，非实时报价）", callback=quote_cmd),
+        app_commands.Command(name="trend", description="趋势卡：价格、Bullish/Bearish Trend、EWT、20/60/200DMA", callback=trend_cmd),
         app_commands.Command(name="market", description="查看 SPY 和大盘日线分析", callback=market_cmd),
         app_commands.Command(name="status", description="查看 feed、时延、归档与断线状态", callback=status_cmd),
         app_commands.Command(name="ask", description="本地中文规则路由查询，不调用 AI", callback=ask_cmd),

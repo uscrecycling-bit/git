@@ -20,7 +20,7 @@ ALIASES = {
 }
 _SYMBOL = re.compile(r"(?<![A-Z0-9])[A-Z]{1,5}(?:[.-][A-Z0-9]{1,4})?(?![A-Z0-9])")
 _NON_TICKERS = {"S1", "S2", "RSI", "MACD", "SMA", "ATR", "ADX", "RVOL", "OBV", "AI"}
-_ALLOWED_TOOLS = frozenset({"analyze", "report", "wave", "turtle", "flow", "valuation", "anomaly", "quote", "status", "market", "clear", "help", "clarify"})
+_ALLOWED_TOOLS = frozenset({"analyze", "report", "trend", "wave", "turtle", "flow", "valuation", "anomaly", "quote", "status", "market", "clear", "help", "clarify"})
 
 
 @dataclass(frozen=True)
@@ -128,6 +128,8 @@ def parse_intent(text: str, last_ticker: str = "") -> Intent:
         return Intent("anomaly", ticker)
     if any(word in raw for word in ("估值", "基本面", "现金流", "财报质量", "F分数")) or "/VALUATION" in upper:
         return Intent("valuation", ticker)
+    if any(word in raw for word in ("趋势卡", "趋势", "牛熊", "均线")) or "/TREND" in upper:
+        return Intent("trend", ticker)
     if any(word in upper for word in ("WAVE",)) or any(word in raw for word in ("第几浪", "波浪", "浪形", "艾略特")):
         return Intent("wave", ticker)
     if any(word in raw for word in ("海龟", "止损", "突破")) or (bool(re.search(r"(?<![A-Z0-9])S[12](?![A-Z0-9])", upper)) or "TURTLE" in upper):
