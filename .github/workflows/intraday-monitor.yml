@@ -17,6 +17,7 @@ on:
 
 permissions:
   contents: write
+  actions: read
 
 concurrency:
   group: intraday-monitor
@@ -32,6 +33,12 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install pandas numpy yfinance requests scipy "pandas_market_calendars>=4.4,<6"
+      - name: 重点股价格监控是否在跑
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          n=$(gh api "repos/${{ github.repository }}/actions/workflows/price-watch.yml/runs?status=in_progress" --jq .total_count || echo 0)
+          echo "PRICE_WATCH_ON=$([ "${n:-0}" -gt 0 ] && echo 1 || echo 0)" >> "$GITHUB_ENV"
       - name: 盘中监测
         env:
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}

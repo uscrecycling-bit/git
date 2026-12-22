@@ -211,7 +211,6 @@ def export_flow_universe(end):
     print(f"导出日 K：{len(names)} 只")
     out = ROOT / "data/kline"
     start = pd.Timestamp("2016-01-04", tz="UTC")
-    fixes = outliers.load()
     failed = []
     todo = [names[i:i + 50] for i in range(0, len(names), 50)]
     while todo:
@@ -231,12 +230,8 @@ def export_flow_universe(end):
                 continue
             df = df.copy()
             df.index = df.index.tz_localize(None).normalize() if df.index.tz is not None else df.index.normalize()
-            df, new, unknown = outliers.clean(df, sym, fixes, outliers.fetch_minutes)
-            fixes = outliers.save(fixes, new)
-            for r in new:
-                print(f"异常价改正：{r['代码']} {r['日期']} {r['字段']}")
-            if unknown:
-                print("异常价未核实：" + "；".join(unknown))
+            for x in outliers.suspects(df, sym, outliers.fetch_minutes):
+                print("可疑价（未改动）：" + x)
             df[["Open", "High", "Low", "Close", "Volume"]].round(4).to_csv(out / f"{sym.replace('.', '-')}.csv", index_label="日期")
     return failed
 
@@ -248,15 +243,12 @@ def main():
     out = ROOT / "data/kline"
     out.mkdir(parents=True, exist_ok=True)
     rows, today = [], []
-    fixes = outliers.load()
     for sym in WATCH:
         df = data.get(sym)
         if df is None or len(df) < 80:
             continue
         df = df.copy()
         df.index = df.index.tz_localize(None).normalize() if df.index.tz is not None else df.index.normalize()
-        df, new, _ = outliers.clean(df, sym, fixes, outliers.fetch_minutes)
-        fixes = outliers.save(fixes, new)
         df[["Open", "High", "Low", "Close", "Volume"]].tail(800).round(4).to_csv(out / f"{sym}.csv", index_label="日期")
         rows += evaluate(df, sym)
         last = patterns(df).iloc[-1]

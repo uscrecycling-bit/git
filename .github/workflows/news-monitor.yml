@@ -24,6 +24,8 @@ jobs:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 350
+    outputs:
+      relay: ${{ steps.loop.outputs.relay }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -31,6 +33,7 @@ jobs:
           python-version: "3.12"
       - run: pip install -q pandas numpy requests
       - name: 监控
+        id: loop
         env:
           PYTHONUNBUFFERED: "1"
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
@@ -38,3 +41,16 @@ jobs:
           APCA_API_SECRET_KEY: ${{ secrets.APCA_API_SECRET_KEY }}
           SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT }}
         run: python scripts/news_monitor.py --send --minutes 335
+
+  relay:
+    needs: watch
+    if: needs.watch.result == 'success' && needs.watch.outputs.relay == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: 叫下一班
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X POST "repos/${{ github.repository }}/actions/workflows/news-monitor.yml/dispatches" -f ref=main
