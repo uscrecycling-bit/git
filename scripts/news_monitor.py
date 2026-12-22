@@ -115,7 +115,7 @@ def send(msg: str) -> bool:
 
 
 def alpaca(start, end) -> list[dict]:
-    return pick(list(ad.news(start, end, list(NAMES))))
+    return pick([n for page in ad.news(start, end, list(NAMES)) for n in page])       # ad.news 逐页返回列表
 
 
 def digest(name: str, hours: float) -> str:
