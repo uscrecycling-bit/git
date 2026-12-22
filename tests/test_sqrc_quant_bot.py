@@ -668,3 +668,10 @@ def test_readonly_discord_workflow_pins_currently_reviewed_bot_code():
     assert 'default: "disabled"' in workflow
     assert "60" in workflow and "timeout-minutes: 75" in workflow
     assert "report:MU" in workflow
+
+def test_gateway_disconnect_and_resume_events_update_health():
+    source = Path("apps/sqrc_quant_bot/discord_adapter.py").read_text(encoding="utf-8")
+    assert "async def on_disconnect(self):" in source
+    assert "async def on_resumed(self):" in source
+    assert 'health_path, "reconnecting"' in source
+    assert 'health_path, "connected"' in source
