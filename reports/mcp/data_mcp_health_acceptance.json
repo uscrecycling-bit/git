@@ -10,11 +10,11 @@
     "VST"
   ],
   "multi_agent_snapshot_ids": {
-    "muse": "sqrc-data-2:data/kline/TSLA.csv:TSLA:2026-12-18:6ae326924e32f5eb",
-    "claude": "sqrc-data-2:data/kline/TSLA.csv:TSLA:2026-12-18:6ae326924e32f5eb",
-    "chatgpt": "sqrc-data-2:data/kline/TSLA.csv:TSLA:2026-12-18:6ae326924e32f5eb",
-    "codex": "sqrc-data-2:data/kline/TSLA.csv:TSLA:2026-12-18:6ae326924e32f5eb",
-    "antigravity": "sqrc-data-2:data/kline/TSLA.csv:TSLA:2026-12-18:6ae326924e32f5eb"
+    "muse": "sqrc-data-2:data/kline/TSLA.csv:TSLA:2026-12-18:710f2e08e3111143",
+    "claude": "sqrc-data-2:data/kline/TSLA.csv:TSLA:2026-12-18:710f2e08e3111143",
+    "chatgpt": "sqrc-data-2:data/kline/TSLA.csv:TSLA:2026-12-18:710f2e08e3111143",
+    "codex": "sqrc-data-2:data/kline/TSLA.csv:TSLA:2026-12-18:710f2e08e3111143",
+    "antigravity": "sqrc-data-2:data/kline/TSLA.csv:TSLA:2026-12-18:710f2e08e3111143"
   },
   "checks": {
     "multi_agent_same_snapshot_id_across_different_received_at": true,
@@ -51,6 +51,8 @@
       "ohlcv_all_bars_have_dates": true,
       "ohlcv_integrity": {
         "valid": true,
+        "completeness_verified": true,
+        "gap_check_status": "verified_complete",
         "bar_count": 5,
         "frequency": "1d",
         "calendar_source": "builtin_nyse_fallback",
@@ -69,8 +71,8 @@
       "flow_status": "fresh",
       "flow_institutional_inferred": false,
       "option_chain_status": "unavailable",
-      "snapshot_id_status": "sqrc-data-2:data/kline/TSLA.csv:TSLA:2026-12-18:5dea32dba9a3d2c4",
-      "snapshot_id_quote": "sqrc-data-2:data/kline/TSLA.csv:TSLA:2026-12-18:6ae326924e32f5eb"
+      "snapshot_id_status": "sqrc-data-2:data/kline/TSLA.csv:TSLA:2026-12-18:51bd0b90d78d847e",
+      "snapshot_id_quote": "sqrc-data-2:data/kline/TSLA.csv:TSLA:2026-12-18:710f2e08e3111143"
     },
     {
       "ticker": "NVDA",
@@ -90,6 +92,8 @@
       "ohlcv_all_bars_have_dates": true,
       "ohlcv_integrity": {
         "valid": true,
+        "completeness_verified": true,
+        "gap_check_status": "verified_complete",
         "bar_count": 5,
         "frequency": "1d",
         "calendar_source": "builtin_nyse_fallback",
@@ -108,8 +112,8 @@
       "flow_status": "missing",
       "flow_institutional_inferred": false,
       "option_chain_status": "unavailable",
-      "snapshot_id_status": "sqrc-data-2:data/kline/NVDA.csv:NVDA:2026-12-18:bc93f619d2a4356e",
-      "snapshot_id_quote": "sqrc-data-2:data/kline/NVDA.csv:NVDA:2026-12-18:2f59a7f2de371834"
+      "snapshot_id_status": "sqrc-data-2:data/kline/NVDA.csv:NVDA:2026-12-18:3562ebc8661f1821",
+      "snapshot_id_quote": "sqrc-data-2:data/kline/NVDA.csv:NVDA:2026-12-18:338fc353d64f9c19"
     },
     {
       "ticker": "SPY",
@@ -129,6 +133,8 @@
       "ohlcv_all_bars_have_dates": true,
       "ohlcv_integrity": {
         "valid": true,
+        "completeness_verified": true,
+        "gap_check_status": "verified_complete",
         "bar_count": 5,
         "frequency": "1d",
         "calendar_source": "builtin_nyse_fallback",
@@ -147,8 +153,8 @@
       "flow_status": "missing",
       "flow_institutional_inferred": false,
       "option_chain_status": "unavailable",
-      "snapshot_id_status": "sqrc-data-2:yahoo_finance:SPY:SPY:2026-12-18:61b51f4d432bb6fe",
-      "snapshot_id_quote": "sqrc-data-2:yahoo_finance:SPY:SPY:2026-12-18:428a38188f38fe78"
+      "snapshot_id_status": "sqrc-data-2:yahoo_finance:SPY:SPY:2026-12-18:3a7a249e52e15167",
+      "snapshot_id_quote": "sqrc-data-2:yahoo_finance:SPY:SPY:2026-12-18:8ddb567a2e6731e6"
     },
     {
       "ticker": "QQQ",
@@ -168,6 +174,8 @@
       "ohlcv_all_bars_have_dates": true,
       "ohlcv_integrity": {
         "valid": true,
+        "completeness_verified": true,
+        "gap_check_status": "verified_complete",
         "bar_count": 4,
         "frequency": "1d",
         "calendar_source": "builtin_nyse_fallback",
@@ -186,8 +194,8 @@
       "flow_status": "missing",
       "flow_institutional_inferred": false,
       "option_chain_status": "unavailable",
-      "snapshot_id_status": "sqrc-data-2:data/kline/QQQ.csv:QQQ:2026-12-11:189d0aa032aefaa4",
-      "snapshot_id_quote": "sqrc-data-2:data/kline/QQQ.csv:QQQ:2026-12-11:3b5cfef8632ff471"
+      "snapshot_id_status": "sqrc-data-2:data/kline/QQQ.csv:QQQ:2026-12-11:6418294ff954dcf1",
+      "snapshot_id_quote": "sqrc-data-2:data/kline/QQQ.csv:QQQ:2026-12-11:240c707d6281b3b9"
     },
     {
       "ticker": "SPCX",
@@ -207,6 +215,8 @@
       "ohlcv_all_bars_have_dates": true,
       "ohlcv_integrity": {
         "valid": false,
+        "completeness_verified": false,
+        "gap_check_status": "gaps_detected",
         "bar_count": 4,
         "frequency": "1d",
         "calendar_source": "builtin_nyse_fallback",
@@ -229,8 +239,8 @@
       "flow_status": "missing",
       "flow_institutional_inferred": false,
       "option_chain_status": "unavailable",
-      "snapshot_id_status": "sqrc-data-2:data/kline/SPCX.csv:SPCX:2026-12-18:017daea15c191845",
-      "snapshot_id_quote": "sqrc-data-2:data/kline/SPCX.csv:SPCX:2026-12-18:01f81577f57a12b1"
+      "snapshot_id_status": "sqrc-data-2:data/kline/SPCX.csv:SPCX:2026-12-18:27bb1548531af15c",
+      "snapshot_id_quote": "sqrc-data-2:data/kline/SPCX.csv:SPCX:2026-12-18:f6c33061c4aa73d4"
     },
     {
       "ticker": "VST",
