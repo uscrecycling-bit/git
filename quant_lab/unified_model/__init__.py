@@ -35,7 +35,7 @@ def evaluate(board: pd.DataFrame, picks: set, gate: dict, *, as_of=None) -> pd.D
     if as_of is not None:
         if "price_as_of" not in rows.columns:
             raise ValueError("SQM as_of evaluation requires price_as_of for every row")
-        target = pd.Timestamp(as_of).date()
+        target = pd.Timestamp(latest_exchange_session(as_of)).date()
         dates = pd.to_datetime(rows["price_as_of"], errors="coerce").dt.date
         rows = rows.loc[dates == target].copy()
     rows = rows.set_index("代码")
