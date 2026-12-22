@@ -104,7 +104,7 @@ def test_low_coverage_never_overwrites_the_old_version():
 
 
 def test_workflow_keeps_secrets_and_write_access_apart():
-    import yaml
+    yaml = pytest.importorskip("yaml")
     w = yaml.safe_load((ROOT / ".github/workflows/valuation-fundamentals.yml").read_text(encoding="utf-8"))
     assert "pull_request" not in w[True] and w["permissions"] == {"contents": "read"}
     assert "permissions" not in w["jobs"]["collect"] and "secrets." not in json.dumps(w["jobs"]["publish"], ensure_ascii=False)
