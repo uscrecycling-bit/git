@@ -10,7 +10,7 @@ def load_formal_results(path: Path) -> dict[str, dict]:
     if not path.is_file():
         return {}
     frame = pd.read_csv(path, dtype={"代码": str})
-    required = {"代码", "price_as_of", "统一结论", "统一仓位"}
+    required = {"代码", "price_as_of", "统一结论", "统一仓位", "正式状态"}
     missing = required - set(frame.columns)
     if missing:
         raise ValueError(f"SQM result is missing columns: {sorted(missing)}")
@@ -24,7 +24,8 @@ def load_formal_results(path: Path) -> dict[str, dict]:
         position = pd.to_numeric(row["统一仓位"], errors="coerce")
         result[row["代码"]] = {"as_of": None if pd.isna(stamp) else stamp.date().isoformat(),
                                "conclusion": None if pd.isna(row["统一结论"]) else str(row["统一结论"]),
-                               "position": float(position) if pd.notna(position) else 0.0}
+                               "position": float(position) if pd.notna(position) else 0.0,
+                               "source_status": str(row["正式状态"]).strip()}
     return result
 
 def current_result(results: dict[str, dict], ticker: str, as_of) -> dict:
@@ -33,6 +34,6 @@ def current_result(results: dict[str, dict], ticker: str, as_of) -> dict:
     expected = pd.Timestamp(as_of).date().isoformat()
     if item is None:
         return {"status": "missing", "as_of": None, "conclusion": None, "position": 0.0}
-    if item.get("as_of") != expected or not item.get("conclusion"):
+    if item.get("as_of") != expected or item.get("source_status", "current") != "current" or not item.get("conclusion"):
         return {"status": "stale", "as_of": item.get("as_of"), "conclusion": None, "position": 0.0}
     return {"status": "current", **item}
