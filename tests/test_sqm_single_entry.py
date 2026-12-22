@@ -8,10 +8,10 @@ from scripts.sixa_v2 import default_tickers, sqm_payload
 def test_formal_results_are_shared_and_fail_closed_on_stale_sessions(tmp_path):
     path = tmp_path / "resonance_board.csv"
     pd.DataFrame([
-        {"代码": "TSLA", "price_as_of": "2026-12-04", "统一结论": "✅ 买（价值因子）", "统一仓位": 0.1},
-        {"代码": "NVDA", "price_as_of": "2026-12-03", "统一结论": "✅ 买（价值因子）", "统一仓位": 0.05},
-        {"代码": "SPCX", "price_as_of": "2026-12-04", "统一结论": "— 观察（未验证信号 0 权重）", "统一仓位": 0.0},
-        {"代码": "PG", "price_as_of": "2026-12-04", "统一结论": "⏳ 等（大盘闸门关闭）", "统一仓位": 0.0},
+        {"代码": "TSLA", "price_as_of": "2026-12-04", "统一结论": "✅ 买（价值因子）", "统一仓位": 0.1, "正式状态": "current"},
+        {"代码": "NVDA", "price_as_of": "2026-12-03", "统一结论": "— 数据日期不符（不进正式名单）", "统一仓位": 0.0, "正式状态": "stale"},
+        {"代码": "SPCX", "price_as_of": "2026-12-04", "统一结论": "— 观察（未验证信号 0 权重）", "统一仓位": 0.0, "正式状态": "current"},
+        {"代码": "PG", "price_as_of": "2026-12-04", "统一结论": "⏳ 等（大盘闸门关闭）", "统一仓位": 0.0, "正式状态": "current"},
     ]).to_csv(path, index=False)
     results = load_formal_results(path)
     assert current_result(results, "TSLA", "2026-12-04")["conclusion"] == "✅ 买（价值因子）"
@@ -52,3 +52,12 @@ def test_four_acceptance_tickers_share_the_exact_published_sqm_result():
         assert sixa["conclusion"] == card["formal_conclusion"] == conclusion
         assert sixa["position_pct"] == card["formal_position_pct"] == position * 100
         assert sixa["status"] == card["sqm_status"] == "current"
+
+
+def test_stale_source_status_cannot_be_promoted_by_matching_consumer_date(tmp_path):
+    path = tmp_path / "resonance_board.csv"
+    pd.DataFrame([{"代码": "NVDA", "price_as_of": "2026-12-04",
+                   "统一结论": "— 数据日期不符（不进正式名单）", "统一仓位": 0.0,
+                   "正式状态": "stale"}]).to_csv(path, index=False)
+    result = current_result(load_formal_results(path), "NVDA", "2026-12-04")
+    assert result["status"] == "stale" and result["conclusion"] is None and result["position"] == 0.0
