@@ -431,8 +431,11 @@ def test_six_symbol_e2e_one_snapshot_bundle_and_one_sqm_result():
 
     shared = to_sixa_compat_view(result)
     assert set(shared["instruments"]) == set(symbols)
-    assert shared["formal_model_registry"]["model_id"] == "SQM"
+    assert "价值因子" in shared["formal_model_registry"]
+    assert all(weight["authority"] == "SQM_FROZEN"
+               for weight in shared["formal_model_registry"].values())
     for symbol in symbols:
-        assert shared["instruments"][symbol]["sqm"]["conclusion"] == next(
-            row["统一结论"] for row in result.official_decisions if row["代码"] == symbol
-        )
+        decision = next(row for row in result.official_decisions if row["代码"] == symbol)
+        assert shared["instruments"][symbol]["formal_call"] == decision["统一结论"]
+        assert shared["instruments"][symbol]["formal_position"] == decision["统一仓位"]
+        assert len(shared["instruments"][symbol]["observation_domains"]) == len(DOMAIN_IDS)
