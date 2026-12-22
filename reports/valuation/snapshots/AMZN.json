@@ -1,0 +1,120 @@
+{
+ "schema_version": "sqrc.data_snapshot.v1",
+ "snapshot_id": "snap:valuation_fundamentals:AMZN:2026-12-21:c81836c9d256aba3",
+ "content_hash": "c81836c9d256aba3632c3850f63f2f2b02622bdb5ea7321e266e535ca6c0857e",
+ "manifest_version": "c01.v2",
+ "asset_class": "equity",
+ "timezone": "America/New_York",
+ "calendar_version": "XNYS",
+ "generated_at": "2026-12-21T21:00:00Z",
+ "license_scope": "public_filings_and_derived",
+ "corporate_action_version": "alpaca.splits.v1",
+ "instrument_id": "US.AMZN",
+ "symbol": "AMZN",
+ "dataset": "valuation_fundamentals",
+ "frequency": "quarterly_ttm",
+ "session": "regular",
+ "as_of": "2026-12-21",
+ "event_time": "2026-09-30",
+ "available_at": "2026-10-30",
+ "source": "SEC 10-Q（000101872426000040），申报 2026-10-30，2026-10-30 起可用",
+ "provider": "SEC EDGAR + SQRC",
+ "feed": "companyfacts",
+ "adjustment": "split_adjusted_to_as_of",
+ "units": "USD_bn;USD_per_share;shares_bn",
+ "quality": {
+  "status": "partial",
+  "coverage": 1.0,
+  "missing_fields": [],
+  "reason": "净利润 134.8 十亿美元里有大额非经营收益（多为投资增值）；PE 类方法改用经营口径 78.9；持有的 Anthropic 等股权没有单独加回，价值会低估；第三季度年化没有计入四季度旺季",
+  "checked_at": "2026-12-21T21:00:00Z",
+  "is_realtime": false
+ },
+ "payload": {
+  "affo_ps": null,
+  "available_from": "2026-10-30",
+  "beta": 1.2224,
+  "business": "corp",
+  "cash": 114.226,
+  "currency": "USD",
+  "da": 79.353,
+  "debt": 180.332,
+  "dps": null,
+  "ebit": 104.366,
+  "ebit_margins": [
+   0.051836,
+   0.059314,
+   0.052954,
+   0.02383,
+   0.064114,
+   0.107519,
+   0.111553
+  ],
+  "eps_fwd": 10.117,
+  "eps_fwd_source": "富途：由预期市盈率反推（供应商一致预期）",
+  "eps_yoy": 0.748687,
+  "equity": 613.601,
+  "fcf": -46.892,
+  "ffo_ps": null,
+  "gross": 409.682,
+  "listed": null,
+  "minority": 0.0,
+  "name": "亚马逊 Amazon",
+  "ni": 134.779,
+  "ni_core": 78.90678,
+  "noi": null,
+  "notes": [
+   "净利润 134.8 十亿美元里有大额非经营收益（多为投资增值）；PE 类方法改用经营口径 78.9",
+   "持有的 Anthropic 等股权没有单独加回，价值会低估",
+   "第三季度年化没有计入四季度旺季"
+  ],
+  "period_end": "2026-09-30",
+  "pref": 0.0,
+  "price": 269.62,
+  "price_as_of": "2026-12-21",
+  "q_yoy": 0.120859,
+  "rev": 797.455,
+  "rev_cagr3": 0.12908,
+  "rev_run": 807.776,
+  "rev_yoy": 0.153508,
+  "revs": [
+   280.522,
+   386.064,
+   469.822,
+   513.983,
+   574.785,
+   637.959,
+   716.924
+  ],
+  "rf": 0.0493,
+  "segments": [
+   {
+    "ebit": 34.8,
+    "name": "北美零售",
+    "rev": 451.408,
+    "yoy": 0.06
+   },
+   {
+    "ebit": 6.4,
+    "name": "国际零售",
+    "rev": 172.432,
+    "yoy": 0.05
+   },
+   {
+    "ebit": 71.2,
+    "name": "AWS",
+    "rev": 183.936,
+    "yoy": 0.393
+   }
+  ],
+  "shares": 10.929,
+  "shares_basis": "稀释加权与封面股数取大，已换到当前拆股口径",
+  "sources": {
+   "分部": "亚马逊 2026 年三季报新闻稿（年化）",
+   "无风险利率": "FRED 10 年期美债 2026-12-10",
+   "股价": "SQRC 日线 2026-12-21 收盘",
+   "财报": "SEC 10-Q（000101872426000040），申报 2026-10-30，2026-10-30 起可用"
+  },
+  "symbol": "AMZN"
+ }
+}
