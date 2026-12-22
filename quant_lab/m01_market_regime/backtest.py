@@ -31,7 +31,7 @@ HISTORICAL_PERIODS: tuple[tuple[str, str, str, str], ...] = (
     ("2023_plus", "2023年以来的市场周期", "2023-01-03", "2099-12-31"),
 )
 
-# Pre-registration & Consumed-OOS Ledger (Fix #7)
+# Pre-registration & Consumed-OOS Ledger (Fix #7 & Item #2)
 M01_PREREGISTRATION_LEDGER: dict[str, Any] = {
     "current_version": "m01_v1_preregistered",
     "consumed_oos_windows": [
@@ -41,22 +41,29 @@ M01_PREREGISTRATION_LEDGER: dict[str, Any] = {
             "end": "2025-06-30",
             "status": "consumed_by_v1_audit",
             "rule": "该区间已被 V1 复盘查看，任何后续 V2 参数/规则改动严禁将其再次作为独立样本外验证区间",
-        }
+        },
+        {
+            "window_id": "v1_prior_pr169_sealed_exposure_2025h2_2026",
+            "start": "2025-07-01",
+            "end": "2026-12-21",
+            "status": "consumed_by_prior_pr169_revision_e0d073a5",
+            "rule": "PR #169 早期修订曾在默认报告中输出过该区间汇总，现已永久禁止默认研究流程输出封存段结果，并将此区间诚实登记为已消费样本（M01 V2 不得再宣称其为未触碰独立样本）",
+        },
     ],
     "reserved_sealed_window": {
         "start": SEAL_START.date().isoformat(),
-        "status": "sealed_single_shot_only",
-        "rule": "封存段仅供晋级评审单次验证（final_review=True），禁止用于迭代调参",
+        "status": "sealed_blocked_in_default_research",
+        "rule": "默认研究流程（allow_sealed=False）强制截断 < SEAL_START 且不输出任何封存段指标；仅在全新未来前瞻样本或单次晋级审计（allow_sealed=True）允许开启",
     },
     "v2_preregistered_plan": {
         "max_variant_budget": 5,
         "planned_hypotheses": [
-            "H1: 接入真实 ALFRED 首次发布版本（vintage）宏观序列替代修订后 FRED 快照",
+            "H1: 接入真实 ALFRED/H.4.1 首次发布版本（data/macro/vintage/*.csv）替代修订后 FRED 快照",
             "H2: 接入 data-prices Release 全量 500 股 PIT 成分与退市拼接价格，补齐 2008 完整广度回测",
             "H3: 接入真实 MOVE 债券波动率序列，比较替代 TLT 20日代理后 W4 的误报率变化",
-            "H4: 针对高误报预警在全新前瞻样本（未触碰封存段或未来新增实盘交易日）上独立验证",
+            "H4: 任何 V2 变更仅在未来新增实盘交易日或完全未消费的独立市场资产样本上验证，并采用次日真实开盘价执行口径",
         ],
-        "validation_requirement": "V2 优化方案必须在未查看过的全新前瞻区间或独立 PIT 外部市场验证，并通过 Holm 多重检验与简单 SMA200 基准增量对照",
+        "validation_requirement": "V2 优化方案严禁复用 consumed_oos_windows，必须使用次日真实开盘价执行并通过 Holm 多重检验与简单 SMA200 基准增量对照",
     },
 }
 
@@ -70,6 +77,20 @@ M01_REGIME_EXPOSURE: dict[str, float] = {
     "unknown": 0.50,
     "bear": 0.0,
 }
+
+
+def _restrict_research_scope(
+    macro_panel: pd.DataFrame,
+    breadth_df: pd.DataFrame | None,
+    *,
+    allow_sealed: bool,
+) -> tuple[pd.DataFrame, pd.DataFrame | None]:
+    """Strictly truncate `< SEAL_START` during default research runs (`allow_sealed=False`)."""
+    if allow_sealed:
+        return macro_panel, breadth_df
+    m_sub = macro_panel.loc[macro_panel.index < SEAL_START]
+    b_sub = breadth_df.loc[breadth_df.index < SEAL_START] if (breadth_df is not None and not breadth_df.empty) else breadth_df
+    return m_sub, b_sub
 
 
 def _summarize_state_returns(
@@ -88,7 +109,6 @@ def _summarize_state_returns(
         n_days = len(positions)
         if n_days == 0:
             continue
-        # Strictly non-overlapping trading-day spacing: consecutive sampled positions >= horizon apart!
         non_ov_rets: list[float] = []
         last_pos = -horizon - 1
         for pos in positions:
@@ -120,47 +140,70 @@ def compare_m01_vs_simple_trend_baseline(
     states_df: pd.DataFrame,
     *,
     cost_bps: float = 10.0,
+    allow_sealed: bool = False,
 ) -> dict[str, Any]:
-    """Fair same-sample comparison: M01 regime exposure vs Simple SPY>SMA200 trend filter vs Buy-and-Hold.
+    """Fair same-sample comparison: M01 regime exposure vs Simple SPY>SMA200 vs Buy-and-Hold.
 
-    - Strictly next-day execution: position decided at close `t` earns daily return `t -> t+1`
-      (`weight.shift(1) * spy_ret`), minus `cost_bps / 10000 * |Δweight|`.
-    - Reports annualized return, volatility, Sharpe, max drawdown, turnover, and Newey–West t-stat
-      of the daily excess return `(M01 - Simple_SMA200)` to verify true incremental value honestly.
+    - Strictly respects sealed-period guard (`allow_sealed=False` truncates `< SEAL_START`).
+    - Executable next-trading-day pricing: when `SPY_OPEN` is available, a target weight decided
+      after close `t-1` (`w[t-1]`) executes at real market open `Open[t]` and earns the executable
+      open-to-open return `Open[t+1] / Open[t] - 1`, minus `cost_bps / 10000 * |w[t-1] - w[t-2]|`.
+      Falls back to close-to-close ONLY when `SPY_OPEN` is unavailable, and explicitly tags the
+      degraded execution model.
     """
     if macro_panel is None or macro_panel.empty or "SPY" not in macro_panel:
         return {"status": "missing"}
-    spy = pd.to_numeric(macro_panel["SPY"], errors="coerce")
-    sma200 = macro_panel.get("spy_sma200", spy.rolling(200, min_periods=150).mean())
-    st = states_df["state"].reindex(macro_panel.index)
+    mp = macro_panel if allow_sealed else macro_panel.loc[macro_panel.index < SEAL_START]
+    if mp.empty:
+        return {"status": "insufficient_history"}
 
-    valid = spy.notna() & sma200.notna() & st.notna()
+    spy = pd.to_numeric(mp["SPY"], errors="coerce")
+    sma200 = mp.get("spy_sma200", spy.rolling(200, min_periods=150).mean())
+    st = states_df["state"].reindex(mp.index)
+
+    use_next_open = "SPY_OPEN" in mp.columns and pd.to_numeric(mp["SPY_OPEN"], errors="coerce").notna().sum() >= 60
+    if use_next_open:
+        spy_open = pd.to_numeric(mp["SPY_OPEN"], errors="coerce")
+        valid = spy.notna() & spy_open.notna() & sma200.notna() & st.notna()
+    else:
+        spy_open = None
+        valid = spy.notna() & sma200.notna() & st.notna()
+
     if int(valid.sum()) < 60:
         return {"status": "insufficient_history"}
 
     spy_v = spy.loc[valid]
     sma200_v = sma200.loc[valid]
     st_v = st.loc[valid]
-    daily_ret = spy_v.pct_change().fillna(0.0)
     cost_rate = float(cost_bps) / 10_000.0
 
     w_m01 = st_v.map(lambda s: M01_REGIME_EXPOSURE.get(str(s), 0.50)).astype(float)
     w_sma200 = (spy_v > sma200_v).astype(float)
     w_bh = pd.Series(1.0, index=spy_v.index, dtype=float)
 
+    if use_next_open and spy_open is not None:
+        open_v = spy_open.loc[valid]
+        # Signal decided at close t-1 executes at Open[t], earning Open[t+1] / Open[t] - 1
+        exec_ret = (open_v.shift(-1) / open_v - 1.0)
+        execution_model = "next_trading_day_open_to_open"
+        valid_exec_slice = slice(1, -1)
+    else:
+        exec_ret = spy_v.pct_change()
+        execution_model = "degraded_close_to_close_missing_open"
+        valid_exec_slice = slice(1, None)
+
     def _eval_weights(w: pd.Series) -> tuple[pd.Series, dict[str, Any]]:
         w_exec = w.shift(1).fillna(0.0)
         turnover = w_exec.diff().abs().fillna(0.0)
-        net_ret = w_exec * daily_ret - turnover * cost_rate
-        # Drop initial warmup day
-        net_ret = net_ret.iloc[1:]
+        net_ret = (w_exec * exec_ret - turnover * cost_rate).iloc[valid_exec_slice].dropna()
+        to_slice = turnover.reindex(net_ret.index).fillna(0.0)
         n_d = len(net_ret)
         eq = (1.0 + net_ret).cumprod()
-        ann_ret = float(eq.iloc[-1] ** (252.0 / max(n_d, 1)) - 1.0)
+        ann_ret = float(eq.iloc[-1] ** (252.0 / max(n_d, 1)) - 1.0) if n_d > 0 else 0.0
         ann_vol = float(net_ret.std(ddof=1) * math.sqrt(252.0)) if n_d > 1 else float("nan")
         sharpe = (float(net_ret.mean()) / float(net_ret.std(ddof=1)) * math.sqrt(252.0)) if (n_d > 1 and net_ret.std(ddof=1) > 0) else float("nan")
-        mdd = float((eq / eq.cummax() - 1.0).min())
-        ann_to = float(turnover.iloc[1:].sum() * (252.0 / max(n_d, 1)))
+        mdd = float((eq / eq.cummax() - 1.0).min()) if n_d > 0 else 0.0
+        ann_to = float(to_slice.sum() * (252.0 / max(n_d, 1)))
         return net_ret, {
             "sessions": int(n_d),
             "annualized_return": round(ann_ret, 4),
@@ -186,8 +229,10 @@ def compare_m01_vs_simple_trend_baseline(
 
     return {
         "status": "completed",
+        "execution_model": execution_model,
+        "sealed_included": bool(allow_sealed),
         "cost_bps_per_turnover": cost_bps,
-        "date_range": [spy_v.index.min().date().isoformat(), spy_v.index.max().date().isoformat()],
+        "date_range": [ret_m01.index.min().date().isoformat(), ret_m01.index.max().date().isoformat()] if len(ret_m01) else [],
         "m01_regime_filter": stats_m01,
         "simple_sma200_baseline": stats_sma,
         "spy_buy_and_hold": stats_bh,
@@ -200,9 +245,9 @@ def compare_m01_vs_simple_trend_baseline(
             "beats_sma200_statistically_at_5pct": statistically_significant,
         },
         "honest_conclusion": (
-            "M01 相对简单 SMA200 趋势模型在统计上显著占优（仍需封存段与全新样本复核）"
+            "M01 在次日开盘价可执行口径下相对简单 SMA200 统计显著占优（仍需全新独立样本复核）"
             if statistically_significant
-            else "M01 相对简单 SMA200 趋势模型未达到 5% 统计显著超额收益，必须保持 observation（0 权重），不得升为正式评分"
+            else "M01 在次日开盘价可执行口径下相对简单 SMA200 趋势模型未达到 5% 统计显著超额收益，必须保持 observation（0 权重），不得升为正式评分"
         ),
     }
 
@@ -212,17 +257,22 @@ def run_historical_backtest(
     breadth_df: pd.DataFrame | None = None,
     *,
     horizon_days: int = 20,
+    allow_sealed: bool = False,
 ) -> dict[str, Any]:
-    """Run causal fixed-rule backtest across 4 historical regimes + simple SMA200 baseline comparison."""
+    """Run causal fixed-rule backtest across historical regimes (strictly `< SEAL_START` by default)."""
     if macro_panel is None or macro_panel.empty:
         return {"status": "missing", "periods": {}, "warnings_eval": {}, "baseline_comparison": {"status": "missing"}}
-    warnings_df = compute_risk_warnings(macro_panel, breadth_df)
-    states_df = classify_market_states(macro_panel, breadth_df, warnings_df)
-    spy = macro_panel.get("SPY", pd.Series(np.nan, index=macro_panel.index))
+    mp, bf = _restrict_research_scope(macro_panel, breadth_df, allow_sealed=allow_sealed)
+    if mp.empty:
+        return {"status": "insufficient_pre_seal_history", "periods": {}, "warnings_eval": {}, "baseline_comparison": {"status": "missing"}}
+
+    warnings_df = compute_risk_warnings(mp, bf)
+    states_df = classify_market_states(mp, bf, warnings_df)
+    spy = mp.get("SPY", pd.Series(np.nan, index=mp.index))
 
     periods_out: dict[str, Any] = {}
     for pid, zh, start_s, end_s in HISTORICAL_PERIODS:
-        sub_macro = macro_panel.loc[start_s:end_s]
+        sub_macro = mp.loc[start_s:end_s]
         if sub_macro.empty:
             periods_out[pid] = {
                 "name_zh": zh, "start": start_s, "end": end_s,
@@ -255,19 +305,20 @@ def run_historical_backtest(
         }
 
     warnings_eval = evaluate_warning_signals(spy, warnings_df, horizon_days=horizon_days) if spy.notna().sum() >= 60 else {}
-    baseline_cmp = compare_m01_vs_simple_trend_baseline(macro_panel, states_df)
+    baseline_cmp = compare_m01_vs_simple_trend_baseline(mp, states_df, allow_sealed=allow_sealed)
     return {
         "status": "observation_backtest",
+        "sealed_included": bool(allow_sealed),
         "horizon_days": horizon_days,
-        "date_range": [macro_panel.index.min().date().isoformat(), macro_panel.index.max().date().isoformat()],
-        "total_sessions": int(len(macro_panel)),
+        "date_range": [mp.index.min().date().isoformat(), mp.index.max().date().isoformat()],
+        "total_sessions": int(len(mp)),
         "sealed_cutoff": SEAL_START.date().isoformat(),
         "preregistration": M01_PREREGISTRATION_LEDGER,
         "periods": periods_out,
         "overall_per_state_forward": _summarize_state_returns(spy, states_df["state"], horizon=horizon_days) if spy.notna().sum() >= 60 else {},
         "warnings_eval": warnings_eval,
         "baseline_comparison": baseline_cmp,
-        "note": "所有规则均为固定预注册公式，前瞻统计强制非重叠窗口，未经校准的风险分不得表述为真实概率。",
+        "note": "默认研究流程严格截断于 SEAL_START 之前且不输出封存段结果；基准对比采用次日真实开盘价执行口径；未经校准的风险分不得表述为真实概率。",
     }
 
 
@@ -278,16 +329,25 @@ def rolling_oos_validation(
     min_train_sessions: int = 252,
     oos_step_sessions: int = 63,
     horizon_days: int = 20,
+    allow_sealed: bool = False,
 ) -> dict[str, Any]:
-    """Strict causal rolling OOS validation with non-overlapping stats and SMA200 baseline check."""
-    if macro_panel is None or len(macro_panel) < min_train_sessions + horizon_days + 5:
-        return {"status": "insufficient_history", "folds": [], "pre_seal_summary": {}, "sealed_summary": {}}
+    """Strict causal rolling OOS validation.
 
-    spy = pd.to_numeric(macro_panel.get("SPY"), errors="coerce")
+    Default research mode (`allow_sealed=False`) STRICTLY truncates `< SEAL_START` and redacts
+    all sealed-period outputs (`sealed_summary.metrics_redacted=True`) so sealed data can NEVER
+    be inspected during research or iteration.
+    """
+    if macro_panel is None or macro_panel.empty:
+        return {"status": "insufficient_history", "folds": [], "pre_seal_summary": {}, "sealed_summary": {"status": "sealed_redacted_in_default_research", "metrics_redacted": True}}
+    mp, bf = _restrict_research_scope(macro_panel, breadth_df, allow_sealed=allow_sealed)
+    if len(mp) < min_train_sessions + horizon_days + 5:
+        return {"status": "insufficient_history", "folds": [], "pre_seal_summary": {}, "sealed_summary": {"status": "sealed_redacted_in_default_research", "metrics_redacted": True}}
+
+    spy = pd.to_numeric(mp.get("SPY"), errors="coerce")
     if spy.notna().sum() < min_train_sessions + horizon_days:
-        return {"status": "insufficient_spy_history", "folds": [], "pre_seal_summary": {}, "sealed_summary": {}}
+        return {"status": "insufficient_spy_history", "folds": [], "pre_seal_summary": {}, "sealed_summary": {"status": "sealed_redacted_in_default_research", "metrics_redacted": True}}
 
-    idx = macro_panel.index
+    idx = mp.index
     n = len(idx)
     oos_states_parts: list[pd.Series] = []
     oos_warnings_parts: list[pd.DataFrame] = []
@@ -298,8 +358,8 @@ def rolling_oos_validation(
     while t < n - horizon_days:
         fold_id += 1
         end_i = min(n, t + oos_step_sessions)
-        prefix_macro = macro_panel.iloc[:end_i]
-        prefix_breadth = breadth_df.reindex(prefix_macro.index) if breadth_df is not None else None
+        prefix_macro = mp.iloc[:end_i]
+        prefix_breadth = bf.reindex(prefix_macro.index) if bf is not None else None
         w_prefix = compute_risk_warnings(prefix_macro, prefix_breadth)
         st_prefix = classify_market_states(prefix_macro, prefix_breadth, w_prefix)
 
@@ -329,17 +389,15 @@ def rolling_oos_validation(
         t = end_i
 
     if not oos_states_parts:
-        return {"status": "no_oos_folds", "folds": [], "pre_seal_summary": {}, "sealed_summary": {}}
+        return {"status": "no_oos_folds", "folds": [], "pre_seal_summary": {}, "sealed_summary": {"status": "sealed_redacted_in_default_research", "metrics_redacted": True}}
 
     all_oos_states = pd.concat(oos_states_parts)
     all_oos_warnings = pd.concat(oos_warnings_parts)
 
     pre_mask = all_oos_states.index < SEAL_START
-    seal_mask = all_oos_states.index >= SEAL_START
-
     pre_states_df = pd.DataFrame({"state": all_oos_states[pre_mask]}, index=all_oos_states[pre_mask].index)
     pre_baseline = (
-        compare_m01_vs_simple_trend_baseline(macro_panel.reindex(pre_states_df.index), pre_states_df)
+        compare_m01_vs_simple_trend_baseline(mp.reindex(pre_states_df.index), pre_states_df, allow_sealed=False)
         if len(pre_states_df) >= 60 else {"status": "insufficient_history"}
     )
 
@@ -349,13 +407,26 @@ def rolling_oos_validation(
         "warnings_non_overlap": evaluate_warning_signals(spy, all_oos_warnings[pre_mask], horizon_days=horizon_days) if pre_mask.sum() >= 40 else {},
         "baseline_comparison_vs_sma200": pre_baseline,
     }
-    seal_summary = {
-        "sessions": int(seal_mask.sum()),
-        "per_state_non_overlap": _summarize_state_returns(spy, all_oos_states[seal_mask], horizon=horizon_days) if seal_mask.any() else {},
-        "warnings_non_overlap": evaluate_warning_signals(spy, all_oos_warnings[seal_mask], horizon_days=horizon_days) if seal_mask.sum() >= 40 else {},
-    }
+
+    if not allow_sealed:
+        seal_summary: dict[str, Any] = {
+            "status": "sealed_redacted_in_default_research",
+            "sealed_cutoff": SEAL_START.date().isoformat(),
+            "metrics_redacted": True,
+            "reason": "默认研究流程（allow_sealed=False）严禁输出封存段结果",
+        }
+    else:
+        seal_mask = all_oos_states.index >= SEAL_START
+        seal_summary = {
+            "status": "explicit_final_review_unlocked",
+            "metrics_redacted": False,
+            "sessions": int(seal_mask.sum()),
+            "per_state_non_overlap": _summarize_state_returns(spy, all_oos_states[seal_mask], horizon=horizon_days) if seal_mask.any() else {},
+            "warnings_non_overlap": evaluate_warning_signals(spy, all_oos_warnings[seal_mask], horizon_days=horizon_days) if seal_mask.sum() >= 40 else {},
+        }
     return {
         "status": "completed_rolling_oos",
+        "sealed_included": bool(allow_sealed),
         "min_train_sessions": min_train_sessions,
         "oos_step_sessions": oos_step_sessions,
         "horizon_days": horizon_days,
@@ -365,5 +436,5 @@ def rolling_oos_validation(
         "folds": folds,
         "pre_seal_summary": pre_summary,
         "sealed_summary": seal_summary,
-        "anti_leakage_guarantee": "每个 OOS 窗口仅消费 <=t 数据，前瞻检验强制非重叠间隔 >= horizon_days；已查看研究段记入 consumed_oos_windows，后续 V2 禁止复用为独立验证集。",
+        "anti_leakage_guarantee": "默认研究模式严格截断 < SEAL_START 且不输出封存段指标；采用次日真实开盘价执行口径与严格非重叠窗口；所有已查看区间均登记于 consumed_oos_windows。",
     }

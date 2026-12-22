@@ -16,6 +16,7 @@ from .macro import (
     align_bounded_causal_series,
     align_vintage_series,
     load_macro_and_cross_market_panel,
+    load_vintage_macro_tables,
     resolve_murphy_intermarket,
 )
 from .states import (
@@ -36,6 +37,7 @@ __all__ = [
     "MACRO_SERIES_METADATA",
     "align_vintage_series",
     "align_bounded_causal_series",
+    "load_vintage_macro_tables",
     "load_macro_and_cross_market_panel",
     "resolve_murphy_intermarket",
     "STATE_DEFINITIONS",

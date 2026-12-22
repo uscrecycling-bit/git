@@ -78,22 +78,54 @@ MACRO_SERIES_METADATA: dict[str, dict[str, Any]] = {
 }
 
 
-def _load_kline_close(root: Path, ticker: str) -> pd.Series | None:
+def _load_kline_col(root: Path, ticker: str, col: str = "Close") -> pd.Series | None:
     path = root / "data" / "kline" / f"{ticker}.csv"
     if not path.is_file():
         return None
     try:
         df = pd.read_csv(path).rename(columns={"日期": "Date"})
-        if "Date" not in df.columns or "Close" not in df.columns:
+        if "Date" not in df.columns or col not in df.columns:
             return None
         df["Date"] = pd.to_datetime(df["Date"], errors="coerce").dt.normalize()
-        df["Close"] = pd.to_numeric(df["Close"], errors="coerce")
-        df = df.dropna(subset=["Date", "Close"]).sort_values("Date").drop_duplicates("Date", keep="last")
+        df[col] = pd.to_numeric(df[col], errors="coerce")
+        df = df.dropna(subset=["Date", col]).sort_values("Date").drop_duplicates("Date", keep="last")
         if df.empty:
             return None
-        return pd.Series(df["Close"].to_numpy(dtype=float), index=pd.DatetimeIndex(df["Date"]), name=ticker)
+        return pd.Series(df[col].to_numpy(dtype=float), index=pd.DatetimeIndex(df["Date"]), name=f"{ticker}_{col}" if col != "Close" else ticker)
     except (OSError, ValueError, pd.errors.ParserError):
         return None
+
+
+def _load_kline_close(root: Path, ticker: str) -> pd.Series | None:
+    return _load_kline_col(root, ticker, "Close")
+
+
+def _load_kline_open(root: Path, ticker: str) -> pd.Series | None:
+    return _load_kline_col(root, ticker, "Open")
+
+
+def load_vintage_macro_tables(root: Path | str = ROOT) -> dict[str, pd.DataFrame]:
+    """Discover real PIT macro vintage CSVs under `data/macro/vintage/<FIELD>.csv`.
+
+    Expected schema: `obs_date,release_date,value`.
+    Returns an empty dict when no true vintage CSVs exist in the repository so callers
+    explicitly degrade revisable macro series instead of assuming revised snapshots are PIT.
+    """
+    vdir = Path(root) / "data" / "macro" / "vintage"
+    tables: dict[str, pd.DataFrame] = {}
+    if not vdir.is_dir():
+        return tables
+    for field_name in MACRO_SERIES_METADATA:
+        fp = vdir / f"{field_name}.csv"
+        if not fp.is_file():
+            continue
+        try:
+            df = pd.read_csv(fp)
+            if {"obs_date", "release_date", "value"}.issubset(df.columns) and not df.empty:
+                tables[field_name] = df[["obs_date", "release_date", "value"]].copy()
+        except (OSError, ValueError, pd.errors.ParserError):
+            continue
+    return tables
 
 
 def align_vintage_series(
@@ -233,21 +265,28 @@ def load_macro_and_cross_market_panel(
     root: Path | str = ROOT,
     *,
     etf_closes: dict[str, pd.Series] | None = None,
+    etf_opens: dict[str, pd.Series] | None = None,
     fred_df: pd.DataFrame | None = None,
     vol_df: pd.DataFrame | None = None,
     move_series: pd.Series | None = None,
     vintage_tables: dict[str, pd.DataFrame] | None = None,
     unit_multipliers: dict[str, float] | None = None,
     staleness_overrides: dict[str, int] | None = None,
+    exclude_unverified_revisable: bool = True,
 ) -> tuple[pd.DataFrame, dict[str, Any]]:
-    """Build causal daily Macro + Cross-Market DataFrame with strict staleness expiration and fixed units."""
+    """Build causal daily Macro + Cross-Market DataFrame with strict staleness expiration,
+    fixed units, executable `SPY_OPEN`, and explicit vintage degradation."""
     base = Path(root)
     sources: dict[str, dict[str, Any]] = {}
-    vintage_tables = vintage_tables or {}
+    merged_vintages = load_vintage_macro_tables(base)
+    if vintage_tables:
+        merged_vintages.update(vintage_tables)
+    vintage_tables = merged_vintages
     unit_multipliers = unit_multipliers or {}
     staleness_overrides = staleness_overrides or {}
 
     etfs: dict[str, pd.Series] = {}
+    spy_open_s: pd.Series | None = None
     if etf_closes is not None:
         for sym, s in etf_closes.items():
             if s is not None and not s.dropna().empty:
@@ -257,6 +296,8 @@ def load_macro_and_cross_market_panel(
                     "as_of": pd.DatetimeIndex(etfs[sym.upper()].index).max().date().isoformat(),
                     "status": "ok",
                 }
+        if etf_opens and "SPY" in etf_opens and etf_opens["SPY"] is not None:
+            spy_open_s = pd.to_numeric(etf_opens["SPY"], errors="coerce").dropna().sort_index()
     else:
         for sym in CROSS_MARKET_ETFS:
             s = _load_kline_close(base, sym)
@@ -269,6 +310,7 @@ def load_macro_and_cross_market_panel(
                 }
             else:
                 sources[f"etf:{sym}"] = {"source": f"data/kline/{sym}.csv", "as_of": None, "status": "missing"}
+        spy_open_s = _load_kline_open(base, "SPY")
 
     if fred_df is None:
         fp = base / "data" / "macro" / "fred_long.csv"
@@ -280,7 +322,7 @@ def load_macro_and_cross_market_panel(
                     "as_of": fred_df.index.max().date().isoformat(),
                     "status": "ok",
                     "vintage_verified": False,
-                    "note": "FRED 当前修订快照，不含 ALFRED 历史首次发布版本（vintage），修订类宏观序列存在修订口径限制",
+                    "note": "FRED 当前修订快照，不含 ALFRED 历史首次发布版本（vintage），修订类宏观序列已明确降级",
                 }
             except (OSError, ValueError, pd.errors.ParserError):
                 fred_df = pd.DataFrame()
@@ -332,6 +374,8 @@ def load_macro_and_cross_market_panel(
         return pd.DataFrame(), {"sources": sources, "move_status": "missing", "coverage": 0.0, "staleness_audit": {}}
 
     panel = pd.DataFrame(index=idx)
+    if spy_open_s is not None:
+        panel["SPY_OPEN"] = spy_open_s.reindex(idx)
     for sym in CROSS_MARKET_ETFS:
         if sym in etfs:
             s = etfs[sym].reindex(idx)
@@ -378,7 +422,7 @@ def load_macro_and_cross_market_panel(
             )
             vintage_status[field_name] = (
                 "non_revisable_market_series" if not spec["is_revisable"]
-                else "estimated_lag_current_revised_not_true_vintage"
+                else "degraded_missing_true_vintage"
             )
         staleness_audit[field_name] = {
             "unit": spec.get("canonical_unit") or spec["unit"],
@@ -434,7 +478,11 @@ def load_macro_and_cross_market_panel(
         if "期限" in base_lab.columns:
             panel["base_regime_term"] = base_lab["期限"]
 
-    # Uncalibrated Macro Risk Score (0-100): ONLY consumes non-expired (non-NaN) components!
+    degraded_revisable = sorted(k for k, v in vintage_status.items() if v == "degraded_missing_true_vintage")
+    liq_vintage_verified = ("WALCL" not in degraded_revisable) and ("TGA" not in degraded_revisable)
+
+    # Uncalibrated Macro Risk Score (0-100): ONLY consumes non-expired (non-NaN) components,
+    # AND degrades unverified revisable liquidity out of scoring when `exclude_unverified_revisable=True`!
     risk_components = pd.DataFrame(index=idx)
     risk_components["vix_stress"] = ((panel["VIX"].clip(12.0, 40.0) - 12.0) / 28.0)
     risk_components["term_inv"] = ((panel["vix_term_ratio"].clip(0.85, 1.15) - 0.85) / 0.30)
@@ -444,7 +492,10 @@ def load_macro_and_cross_market_panel(
         risk_components["bond_vol"] = ((panel["MOVE"].clip(60.0, 150.0) - 60.0) / 90.0)
     else:
         risk_components["bond_vol"] = ((panel["tlt_vol_20d"].clip(0.08, 0.30) - 0.08) / 0.22)
-    risk_components["liq_drain"] = np.where(panel["net_liq_chg_13w"].notna(), (panel["net_liq_chg_13w"] < 0).astype(float), np.nan)
+    if exclude_unverified_revisable and not liq_vintage_verified:
+        risk_components["liq_drain"] = np.nan
+    else:
+        risk_components["liq_drain"] = np.where(panel["net_liq_chg_13w"].notna(), (panel["net_liq_chg_13w"] < 0).astype(float), np.nan)
 
     r_weights = pd.Series({
         "vix_stress": 0.25, "term_inv": 0.20, "curve_inv": 0.15,
@@ -454,19 +505,26 @@ def load_macro_and_cross_market_panel(
     panel["macro_risk_score"] = (100.0 * risk_components.fillna(0.0).mul(r_weights, axis=1).sum(axis=1) / avail_w.where(avail_w >= 0.40)).round(2)
 
     key_cols = ("SPY", "QQQ", "IWM", "DIA", "VIX", "VIX3M", "DGS10", "DGS2", "USD_INDEX", "GLD", "USO", "HY_SPREAD", "MOVE")
-    # Latest-day fresh coverage (expired macro values do NOT count as active coverage!)
     present_latest = sum(1 for c in key_cols if c in panel.columns and pd.notna(panel[c].iloc[-1]))
+    vintage_verified_all = len(degraded_revisable) == 0
     meta = {
         "sources": sources,
         "move_status": move_status,
         "bond_vol_note": "MOVE 可用" if move_status == "ok" else "MOVE 缺失，宏观波动子项暂以 TLT 20日年化波动率作代理并显式标注，不冒充 MOVE",
         "coverage": round(present_latest / len(key_cols), 4),
         "staleness_audit": staleness_audit,
-        "vintage_verified_all": all(v in {"true_vintage_release_date", "non_revisable_market_series"} for v in vintage_status.values()),
+        "vintage_verified_all": vintage_verified_all,
+        "vintage_degraded": not vintage_verified_all,
+        "degraded_revisable_series": degraded_revisable,
+        "vintage_degradation_action": (
+            "none_all_true_vintage_or_non_revisable"
+            if vintage_verified_all
+            else ("revisable_liquidity_excluded_from_macro_risk_score" if exclude_unverified_revisable else "revisable_fallback_opted_in_with_warning")
+        ),
         "vintage_disclosure": (
-            "所有宏观序列已接入真实发布版本（vintage）或非修订市场行情"
-            if all(v in {"true_vintage_release_date", "non_revisable_market_series"} for v in vintage_status.values())
-            else "部分 FRED 修订型序列（如 WALCL/TGA/USD）当前使用修订后快照 + 估算滞后，未接入 ALFRED 历史首次发布版本（vintage），不能宣称完全消除修订前视"
+            "所有宏观序列已接入真实历史发布版本（vintage）或非修订市场行情"
+            if vintage_verified_all
+            else f"仓库缺少真实 ALFRED/H.4.1 历史首次发布版本（data/macro/vintage/*.csv），已对修订型序列 {degraded_revisable} 明确降级并默认移出 macro_risk_score 评分"
         ),
         "intermarket": resolve_murphy_intermarket(panel),
     }

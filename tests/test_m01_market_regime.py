@@ -246,6 +246,10 @@ def test_real_repo_m01_engine_causal_prefix_backtest_oos_and_png_chart(tmp_path:
     assert report.is_calibrated_probability is False
     assert report.provenance["move_status"] == "missing"
     assert report.provenance["vintage_verified_all"] is False
+    assert report.provenance["vintage_degraded"] is True
+    assert set(report.provenance["degraded_revisable_series"]) >= {"WALCL", "TGA", "USD_INDEX"}
+    assert report.provenance["vintage_degradation_action"] == "revisable_liquidity_excluded_from_macro_risk_score"
+    assert "SPY_OPEN" in macro_panel.columns and macro_panel["SPY_OPEN"].notna().sum() >= 2000
     assert "staleness_audit" in report.provenance
     assert report.provenance["preregistration"]["consumed_oos_windows"] == M01_PREREGISTRATION_LEDGER["consumed_oos_windows"]
     assert len(report.sector_rotation_ranking) >= 10
@@ -272,16 +276,25 @@ def test_real_repo_m01_engine_causal_prefix_backtest_oos_and_png_chart(tmp_path:
     md = report.render_markdown_report()
     assert "不得表述为真实概率" in md and "vote_weight=0" in md and "Vintage" in md
 
+    # Default research backtest STRICTLY truncates < SEAL_START & executes on real next-day Open!
     bt = run_historical_backtest(macro_panel, breadth_df)
+    assert bt["sealed_included"] is False
+    assert bt["date_range"][1] < "2025-07-01"
     assert set(bt["periods"].keys()) == {"2008_gfc", "2020_covid", "2022_bear", "2023_plus"}
     assert "baseline_comparison" in bt and bt["baseline_comparison"]["status"] == "completed"
+    assert bt["baseline_comparison"]["execution_model"] == "next_trading_day_open_to_open"
+    assert bt["baseline_comparison"]["sealed_included"] is False
     assert "preregistration" in bt
 
+    # Default rolling OOS STRICTLY redacts sealed segment & produces ZERO folds touching >= 2025-07-01!
     oos = rolling_oos_validation(macro_panel, breadth_df, min_train_sessions=252, oos_step_sessions=126)
     assert oos["status"] == "completed_rolling_oos"
+    assert oos["sealed_included"] is False
+    assert oos["sealed_summary"]["metrics_redacted"] is True
+    assert all(not f["touches_seal"] and f["oos_end"] < "2025-07-01" for f in oos["folds"])
     assert oos["total_folds"] >= 10
     assert oos["pre_seal_summary"]["sessions"] > 0
-    assert "baseline_comparison_vs_sma200" in oos["pre_seal_summary"]
+    assert oos["pre_seal_summary"]["baseline_comparison_vs_sma200"]["execution_model"] == "next_trading_day_open_to_open"
 
     chart_path, ok, msg = render_m01_overview_png(
         macro_panel, states_df, tmp_path / "m01_overview.png",

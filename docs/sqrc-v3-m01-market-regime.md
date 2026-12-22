@@ -99,10 +99,14 @@ $$C_t = \frac{|V_t|}{|M_t|}$$
 
 ---
 
-## 六、预注册协议、已消费 OOS 登记与简单趋势基准对照
+## 六、封存段红线、次日开盘价可执行验证与宏观 Vintage 降级纪律
 
-1. **预注册与已消费样本外区间登记（`M01_PREREGISTRATION_LEDGER` / `reports/m01/m01_preregistration.json`）**：
-   - `2017-01-03` 至 `2025-06-30` 研究样本外区间已被 V1 审计查看并登记为 `consumed_oos_windows`；**任何后续 V2 参数/规则改动严禁将该区间再次作为独立样本外验证集**。
-   - `SEAL_START`（`2025-07-01` 起）为单次晋级封存段，严禁用于迭代调参。
-2. **与简单趋势模型公平对照（`compare_m01_vs_simple_trend_baseline`）**：
-   - 在完全相同的次日收盘执行（`exposure.shift(1)`）和单边 10 bps 交易成本下，将 M01 预注册防御仓位映射（`strong_bull/recovery=1.0, weak_bull=0.75, top_risk/bottom_building/unknown=0.50, bear=0.0`）与 **简单趋势基准（`SPY > SMA200` 满仓，否则空仓）** 及 **SPY 买入持有** 同样本对比，如实报告年化收益、最大回撤、Sharpe、年化换手率以及 `M01 - SMA200` 超额收益的 Newey–West $t$ 值。未显著跑赢简单基准前，M01 保持 `observation` 与 `vote_weight=0.0`。
+1. **默认研究流程严禁输出封存段结果（`allow_sealed=False`）**：
+   - `run_historical_backtest`、`rolling_oos_validation` 与 `compare_m01_vs_simple_trend_baseline` 默认强制截断于 `SEAL_START`（`2025-07-01`）之前，**不生成任何触及封存段的折、不输出封存段任何统计指标**（`sealed_summary.metrics_redacted=True`）。
+   - `reports/m01/m01_preregistration.json` 将所有历史已复盘区间（含 `2017-01-03..2025-06-30` 及早期 PR 曾暴露的 `2025-07-01..2026-12-21`）全部登记为 `consumed_oos_windows`，严禁任何后续 V2 参数迭代将其再次作为独立样本外验证集。
+2. **下一交易日真实开盘价可执行对比（`execution_model="next_trading_day_open_to_open"`）**：
+   - 第 $t-1$ 日收盘后确定的仓位 $w_{t-1}$，于第 $t$ 日真实开盘价 $O_t$ 执行成交，持有至第 $t+1$ 日开盘价 $O_{t+1}$，单日净收益为：
+     $$r^{\text{net}}_t = w_{t-1}\left(\frac{O_{t+1}}{O_t} - 1\right) - c\cdot |w_{t-1} - w_{t-2}|, \quad c = 10\text{ bps}$$
+   - M01 防御仓位、`SPY > SMA200` 简单趋势模型与 SPY 买入持有在完全一致的次日开盘价与交易成本口径下公平比较。
+3. **真实 PIT 宏观历史版本加载与明确降级（`load_vintage_macro_tables`）**：
+   - 引擎自动检索 `data/macro/vintage/<FIELD>.csv`（`obs_date,release_date,value`）；当仓库尚无真实 ALFRED/H.4.1 首次发布版本文件时，对可修订宏观序列（`WALCL`、`TGA`、`USD_INDEX`）显式标记 `vintage_degraded=True`，并默认将未获真实 vintage 验证的流动性子项移出 `macro_risk_score`（`exclude_unverified_revisable=True`），绝不以修订后快照冒充无前视宏观数据。

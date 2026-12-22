@@ -7,21 +7,18 @@
       "end": "2025-06-30",
       "status": "consumed_by_v1_audit",
       "rule": "该区间已被 V1 复盘查看，任何后续 V2 参数/规则改动严禁将其再次作为独立样本外验证区间"
+    },
+    {
+      "window_id": "v1_prior_pr169_sealed_exposure_2025h2_2026",
+      "start": "2025-07-01",
+      "end": "2026-12-21",
+      "status": "consumed_by_prior_pr169_revision_e0d073a5",
+      "rule": "PR #169 早期修订曾在默认报告中输出过该区间汇总，现已永久禁止默认研究流程输出封存段结果，并将此区间诚实登记为已消费样本"
     }
   ],
   "reserved_sealed_window": {
     "start": "2025-07-01",
-    "status": "sealed_single_shot_only",
-    "rule": "封存段仅供晋级评审单次验证（final_review=True），禁止用于迭代调参"
-  },
-  "v2_preregistered_plan": {
-    "max_variant_budget": 5,
-    "planned_hypotheses": [
-      "H1: 接入真实 ALFRED 首次发布版本（vintage）宏观序列替代修订后 FRED 快照",
-      "H2: 接入 data-prices Release 全量 500 股 PIT 成分与退市拼接价格，补齐 2008 完整广度回测",
-      "H3: 接入真实 MOVE 债券波动率序列，比较替代 TLT 20日代理后 W4 的误报率变化",
-      "H4: 针对高误报预警在全新前瞻样本（未触碰封存段或未来新增实盘交易日）上独立验证"
-    ],
-    "validation_requirement": "V2 优化方案必须在未查看过的全新前瞻区间或独立 PIT 外部市场验证，并通过 Holm 多重检验与简单 SMA200 基准增量对照"
+    "status": "sealed_blocked_in_default_research",
+    "rule": "默认研究流程（allow_sealed=False）强制截断 < 2025-07-01 且不输出任何封存段指标"
   }
 }

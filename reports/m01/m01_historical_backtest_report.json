@@ -1,22 +1,20 @@
 {
   "status": "observation_backtest",
+  "sealed_included": false,
   "horizon_days": 20,
   "date_range": [
     "2016-01-04",
-    "2026-12-21"
+    "2025-06-30"
   ],
-  "total_sessions": 2758,
+  "total_sessions": 2386,
   "sealed_cutoff": "2025-07-01",
-  "vintage_verified_all": false,
-  "vintage_disclosure": "data/macro/fred_long.csv 为 FRED 修订后快照，未接入 ALFRED 历史首次发布版本；所有宏观前向填充已施加严格过期上限（最新日期 2026-12-21 上 2026-12-11 的日频 FRED 数据已按过期屏蔽为 NaN）",
-  "staleness_latest_audit": {
-    "VIX_expired": false,
-    "HY_SPREAD_expired": true,
-    "DGS10_expired": true,
-    "WALCL_expired": false,
-    "RRP_expired": true,
-    "net_liquidity_missing_sessions": 1
-  },
+  "vintage_degraded": true,
+  "degraded_revisable_series": [
+    "TGA",
+    "USD_INDEX",
+    "WALCL"
+  ],
+  "vintage_degradation_action": "revisable_liquidity_excluded_from_macro_risk_score",
   "preregistration": {
     "current_version": "m01_v1_preregistered",
     "consumed_oos_windows": [
@@ -26,22 +24,19 @@
         "end": "2025-06-30",
         "status": "consumed_by_v1_audit",
         "rule": "该区间已被 V1 复盘查看，任何后续 V2 参数/规则改动严禁将其再次作为独立样本外验证区间"
+      },
+      {
+        "window_id": "v1_prior_pr169_sealed_exposure_2025h2_2026",
+        "start": "2025-07-01",
+        "end": "2026-12-21",
+        "status": "consumed_by_prior_pr169_revision_e0d073a5",
+        "rule": "PR #169 早期修订曾在默认报告中输出过该区间汇总，现已永久禁止默认研究流程输出封存段结果，并将此区间诚实登记为已消费样本"
       }
     ],
     "reserved_sealed_window": {
       "start": "2025-07-01",
-      "status": "sealed_single_shot_only",
-      "rule": "封存段仅供晋级评审单次验证（final_review=True），禁止用于迭代调参"
-    },
-    "v2_preregistered_plan": {
-      "max_variant_budget": 5,
-      "planned_hypotheses": [
-        "H1: 接入真实 ALFRED 首次发布版本（vintage）宏观序列替代修订后 FRED 快照",
-        "H2: 接入 data-prices Release 全量 500 股 PIT 成分与退市拼接价格，补齐 2008 完整广度回测",
-        "H3: 接入真实 MOVE 债券波动率序列，比较替代 TLT 20日代理后 W4 的误报率变化",
-        "H4: 针对高误报预警在全新前瞻样本（未触碰封存段或未来新增实盘交易日）上独立验证"
-      ],
-      "validation_requirement": "V2 优化方案必须在未查看过的全新前瞻区间或独立 PIT 外部市场验证，并通过 Holm 多重检验与简单 SMA200 基准增量对照"
+      "status": "sealed_blocked_in_default_research",
+      "rule": "默认研究流程（allow_sealed=False）强制截断 < 2025-07-01 且不输出任何封存段指标"
     }
   },
   "periods": {
@@ -49,9 +44,8 @@
       "name_zh": "2008年金融危机",
       "start": "2007-10-01",
       "end": "2009-06-30",
-      "coverage_status": "macro_only_in_fred_vol_no_equity_spy_in_repo_kline",
-      "sessions": 0,
-      "note": "仓库 data/kline/SPY.csv 起始于 2016-01-04；2008 仅 FRED/Cboe 宏观波动序列有数据（VIX 峰值 80.86），完整 2008 股票广度需配合 data-prices Release 的 prices_spliced + sp500_members。"
+      "coverage_status": "macro_only_no_equity_spy_in_repo_kline",
+      "sessions": 0
     },
     "2020_covid": {
       "name_zh": "2020年疫情暴跌与复苏",
@@ -69,14 +63,6 @@
         "bottom_building": 7,
         "recovery_confirmed": 62,
         "top_risk": 10
-      },
-      "warning_fire_days": {
-        "W1_index_up_breadth_down": 39,
-        "W2_new_high_narrow_participation": 7,
-        "W3_tech_smallcap_divergence": 11,
-        "W4_vix_bond_vol_stress": 41,
-        "W5_expanding_new_lows": 0,
-        "W6_breadth_repair_from_extreme": 12
       },
       "per_state_forward_non_overlap": {
         "strong_bull": {
@@ -157,14 +143,6 @@
         "bear": 146,
         "recovery_confirmed": 127
       },
-      "warning_fire_days": {
-        "W1_index_up_breadth_down": 0,
-        "W2_new_high_narrow_participation": 1,
-        "W3_tech_smallcap_divergence": 28,
-        "W4_vix_bond_vol_stress": 102,
-        "W5_expanding_new_lows": 0,
-        "W6_breadth_repair_from_extreme": 0
-      },
       "per_state_forward_non_overlap": {
         "strong_bull": {
           "state_zh": "强势牛市",
@@ -219,90 +197,82 @@
       }
     },
     "2023_plus": {
-      "name_zh": "2023年以来的市场周期",
+      "name_zh": "2023年至2025H1（封存前研究段）",
       "start": "2023-01-03",
-      "end": "2026-12-21",
-      "sessions": 996,
+      "end": "2025-06-30",
+      "sessions": 624,
       "coverage_status": "full_equity_and_macro",
-      "spy_period_return": 1.0205,
+      "spy_period_return": 0.6782,
       "spy_max_drawdown": -0.1876,
       "vix_peak": 52.33,
       "state_day_counts": {
-        "bear": 66,
-        "recovery_confirmed": 238,
-        "weak_bull": 172,
-        "top_risk": 140,
-        "strong_bull": 364,
-        "bottom_building": 16
-      },
-      "warning_fire_days": {
-        "W1_index_up_breadth_down": 167,
-        "W2_new_high_narrow_participation": 93,
-        "W3_tech_smallcap_divergence": 96,
-        "W4_vix_bond_vol_stress": 15,
-        "W5_expanding_new_lows": 0,
-        "W6_breadth_repair_from_extreme": 39
+        "bear": 46,
+        "recovery_confirmed": 151,
+        "weak_bull": 114,
+        "top_risk": 96,
+        "strong_bull": 210,
+        "bottom_building": 7
       },
       "per_state_forward_non_overlap": {
         "strong_bull": {
           "state_zh": "强势牛市",
-          "raw_state_days": 364,
-          "share": 0.3655,
-          "n_non_overlap": 27,
-          "mean_fwd_return_non_overlap": 0.0033,
-          "positive_rate_non_overlap": 0.5926,
-          "nw_t_non_overlap": 0.727,
-          "p_value_non_overlap": 0.46718
+          "raw_state_days": 210,
+          "share": 0.3365,
+          "n_non_overlap": 15,
+          "mean_fwd_return_non_overlap": 0.007,
+          "positive_rate_non_overlap": 0.6667,
+          "nw_t_non_overlap": 1.153,
+          "p_value_non_overlap": 0.24887
         },
         "weak_bull": {
           "state_zh": "弱势牛市",
-          "raw_state_days": 172,
-          "share": 0.1727,
-          "n_non_overlap": 17,
-          "mean_fwd_return_non_overlap": 0.0178,
-          "positive_rate_non_overlap": 0.7647,
-          "nw_t_non_overlap": 2.334,
-          "p_value_non_overlap": 0.01959
+          "raw_state_days": 114,
+          "share": 0.1827,
+          "n_non_overlap": 11,
+          "mean_fwd_return_non_overlap": 0.0236,
+          "positive_rate_non_overlap": 0.8182,
+          "nw_t_non_overlap": 2.434,
+          "p_value_non_overlap": 0.01495
         },
         "top_risk": {
           "state_zh": "顶部风险",
-          "raw_state_days": 140,
-          "share": 0.1406,
-          "n_non_overlap": 13,
-          "mean_fwd_return_non_overlap": -0.0013,
-          "positive_rate_non_overlap": 0.5385,
-          "nw_t_non_overlap": -0.167,
-          "p_value_non_overlap": 0.86743
+          "raw_state_days": 96,
+          "share": 0.1538,
+          "n_non_overlap": 8,
+          "mean_fwd_return_non_overlap": -0.0015,
+          "positive_rate_non_overlap": 0.5,
+          "nw_t_non_overlap": -0.125,
+          "p_value_non_overlap": 0.90055
         },
         "bear": {
           "state_zh": "熊市",
-          "raw_state_days": 66,
-          "share": 0.0663,
-          "n_non_overlap": 5,
-          "mean_fwd_return_non_overlap": 0.0578,
-          "positive_rate_non_overlap": 0.8,
-          "nw_t_non_overlap": 4.243,
-          "p_value_non_overlap": 2e-05
+          "raw_state_days": 46,
+          "share": 0.0737,
+          "n_non_overlap": 4,
+          "mean_fwd_return_non_overlap": 0.05,
+          "positive_rate_non_overlap": 0.75,
+          "nw_t_non_overlap": 2.653,
+          "p_value_non_overlap": 0.00798
         },
         "bottom_building": {
           "state_zh": "底部构筑",
-          "raw_state_days": 16,
-          "share": 0.0161,
-          "n_non_overlap": 2,
-          "mean_fwd_return_non_overlap": 0.0814,
+          "raw_state_days": 7,
+          "share": 0.0112,
+          "n_non_overlap": 1,
+          "mean_fwd_return_non_overlap": 0.0732,
           "positive_rate_non_overlap": 1.0,
           "nw_t_non_overlap": null,
           "p_value_non_overlap": null
         },
         "recovery_confirmed": {
           "state_zh": "复苏确认",
-          "raw_state_days": 238,
-          "share": 0.239,
-          "n_non_overlap": 16,
-          "mean_fwd_return_non_overlap": 0.0293,
-          "positive_rate_non_overlap": 0.9375,
-          "nw_t_non_overlap": 4.924,
-          "p_value_non_overlap": 0.0
+          "raw_state_days": 151,
+          "share": 0.242,
+          "n_non_overlap": 9,
+          "mean_fwd_return_non_overlap": 0.0284,
+          "positive_rate_non_overlap": 0.8889,
+          "nw_t_non_overlap": 2.974,
+          "p_value_non_overlap": 0.00294
         }
       }
     }
@@ -310,68 +280,68 @@
   "overall_per_state_forward_non_overlap": {
     "strong_bull": {
       "state_zh": "强势牛市",
-      "raw_state_days": 1070,
-      "share": 0.388,
-      "n_non_overlap": 70,
-      "mean_fwd_return_non_overlap": 0.0039,
-      "positive_rate_non_overlap": 0.6429,
-      "nw_t_non_overlap": 1.153,
-      "p_value_non_overlap": 0.24885
+      "raw_state_days": 916,
+      "share": 0.3839,
+      "n_non_overlap": 58,
+      "mean_fwd_return_non_overlap": 0.005,
+      "positive_rate_non_overlap": 0.6724,
+      "nw_t_non_overlap": 1.306,
+      "p_value_non_overlap": 0.19143
     },
     "weak_bull": {
       "state_zh": "弱势牛市",
-      "raw_state_days": 584,
-      "share": 0.2117,
-      "n_non_overlap": 48,
-      "mean_fwd_return_non_overlap": 0.0145,
-      "positive_rate_non_overlap": 0.75,
-      "nw_t_non_overlap": 3.038,
-      "p_value_non_overlap": 0.00238
+      "raw_state_days": 526,
+      "share": 0.2205,
+      "n_non_overlap": 42,
+      "mean_fwd_return_non_overlap": 0.0155,
+      "positive_rate_non_overlap": 0.7619,
+      "nw_t_non_overlap": 2.957,
+      "p_value_non_overlap": 0.0031
     },
     "top_risk": {
       "state_zh": "顶部风险",
-      "raw_state_days": 190,
-      "share": 0.0689,
-      "n_non_overlap": 17,
-      "mean_fwd_return_non_overlap": -0.0029,
-      "positive_rate_non_overlap": 0.5294,
-      "nw_t_non_overlap": -0.355,
-      "p_value_non_overlap": 0.72225
+      "raw_state_days": 146,
+      "share": 0.0612,
+      "n_non_overlap": 12,
+      "mean_fwd_return_non_overlap": -0.0037,
+      "positive_rate_non_overlap": 0.5,
+      "nw_t_non_overlap": -0.329,
+      "p_value_non_overlap": 0.74195
     },
     "bear": {
       "state_zh": "熊市",
-      "raw_state_days": 286,
-      "share": 0.1037,
-      "n_non_overlap": 18,
-      "mean_fwd_return_non_overlap": 0.0169,
-      "positive_rate_non_overlap": 0.6111,
-      "nw_t_non_overlap": 1.352,
-      "p_value_non_overlap": 0.17653
+      "raw_state_days": 266,
+      "share": 0.1115,
+      "n_non_overlap": 17,
+      "mean_fwd_return_non_overlap": 0.0127,
+      "positive_rate_non_overlap": 0.5882,
+      "nw_t_non_overlap": 1.046,
+      "p_value_non_overlap": 0.29568
     },
     "bottom_building": {
       "state_zh": "底部构筑",
-      "raw_state_days": 34,
-      "share": 0.0123,
-      "n_non_overlap": 4,
-      "mean_fwd_return_non_overlap": 0.0631,
+      "raw_state_days": 25,
+      "share": 0.0105,
+      "n_non_overlap": 3,
+      "mean_fwd_return_non_overlap": 0.0543,
       "positive_rate_non_overlap": 1.0,
-      "nw_t_non_overlap": 6.462,
+      "nw_t_non_overlap": 9.928,
       "p_value_non_overlap": 0.0
     },
     "recovery_confirmed": {
       "state_zh": "复苏确认",
-      "raw_state_days": 443,
-      "share": 0.1606,
-      "n_non_overlap": 30,
-      "mean_fwd_return_non_overlap": 0.0208,
-      "positive_rate_non_overlap": 0.8,
-      "nw_t_non_overlap": 2.614,
-      "p_value_non_overlap": 0.00896
+      "raw_state_days": 356,
+      "share": 0.1492,
+      "n_non_overlap": 23,
+      "mean_fwd_return_non_overlap": 0.0179,
+      "positive_rate_non_overlap": 0.7391,
+      "nw_t_non_overlap": 1.839,
+      "p_value_non_overlap": 0.06592
     },
     "unknown": {
       "state_zh": "未知状态",
       "raw_state_days": 151,
-      "share": 0.0547,
+      "share": 0.0633,
       "n_non_overlap": 8,
       "mean_fwd_return_non_overlap": 0.0118,
       "positive_rate_non_overlap": 0.75,
@@ -381,126 +351,123 @@
   },
   "warnings_eval_non_overlap": {
     "W1_index_up_breadth_down": {
-      "raw_fire_days": 216,
-      "events_non_overlap": 20,
+      "non_overlap_events": 13,
       "confirmation_delay_days": 2,
-      "baseline_hit_rate": 0.1533,
-      "hit_rate": 0.1,
-      "lift_over_baseline": -0.0533,
-      "false_alarm_rate": 0.9,
-      "median_raw_lead_days": 18.5,
-      "net_effective_lead_days": 16.5,
-      "mean_fwd_return_non_overlap": 0.007,
-      "nw_t_non_overlap": 0.893,
-      "p_value_non_overlap": 0.37187
+      "baseline_hit_rate": 0.1597,
+      "hit_rate": 0.0769,
+      "lift_over_baseline": -0.0827,
+      "false_alarm_rate": 0.9231,
+      "median_lead_days": 17.0,
+      "net_effective_lead_days": 15.0,
+      "mean_fwd_return": 0.0104,
+      "nw_t": 0.961,
+      "p_value": 0.33652
     },
     "W2_new_high_narrow_participation": {
-      "raw_fire_days": 113,
-      "events_non_overlap": 21,
+      "non_overlap_events": 14,
       "confirmation_delay_days": 1,
-      "baseline_hit_rate": 0.1533,
-      "hit_rate": 0.1905,
-      "lift_over_baseline": 0.0372,
-      "false_alarm_rate": 0.8095,
-      "median_raw_lead_days": 15.0,
+      "baseline_hit_rate": 0.1597,
+      "hit_rate": 0.2857,
+      "lift_over_baseline": 0.1261,
+      "false_alarm_rate": 0.7143,
+      "median_lead_days": 15.0,
       "net_effective_lead_days": 14.0,
-      "mean_fwd_return_non_overlap": -0.0032,
-      "nw_t_non_overlap": -0.279,
-      "p_value_non_overlap": 0.78051
+      "mean_fwd_return": -0.0127,
+      "nw_t": -0.825,
+      "p_value": 0.40945
     },
     "W3_tech_smallcap_divergence": {
-      "raw_fire_days": 182,
-      "events_non_overlap": 24,
+      "non_overlap_events": 23,
       "confirmation_delay_days": 2,
-      "baseline_hit_rate": 0.1533,
-      "hit_rate": 0.25,
-      "lift_over_baseline": 0.0967,
-      "false_alarm_rate": 0.75,
-      "median_raw_lead_days": 15.0,
+      "baseline_hit_rate": 0.1597,
+      "hit_rate": 0.2609,
+      "lift_over_baseline": 0.1012,
+      "false_alarm_rate": 0.7391,
+      "median_lead_days": 15.0,
       "net_effective_lead_days": 13.0,
-      "mean_fwd_return_non_overlap": 0.0009,
-      "nw_t_non_overlap": 0.12,
-      "p_value_non_overlap": 0.9043
+      "mean_fwd_return": 0.0006,
+      "nw_t": 0.081,
+      "p_value": 0.93546
     },
     "W4_vix_bond_vol_stress": {
-      "raw_fire_days": 155,
-      "events_non_overlap": 15,
+      "non_overlap_events": 15,
       "confirmation_delay_days": 1,
-      "baseline_hit_rate": 0.1533,
+      "baseline_hit_rate": 0.1597,
       "hit_rate": 0.3333,
-      "lift_over_baseline": 0.18,
+      "lift_over_baseline": 0.1737,
       "false_alarm_rate": 0.6667,
-      "median_raw_lead_days": 4.0,
+      "median_lead_days": 4.0,
       "net_effective_lead_days": 3.0,
-      "mean_fwd_return_non_overlap": 0.0242,
-      "nw_t_non_overlap": 1.538,
-      "p_value_non_overlap": 0.12407
+      "mean_fwd_return": 0.0242,
+      "nw_t": 1.538,
+      "p_value": 0.12407
     },
     "W5_expanding_new_lows": {
-      "raw_fire_days": 0,
-      "events_non_overlap": 0,
+      "non_overlap_events": 0,
       "confirmation_delay_days": 3,
-      "baseline_hit_rate": 0.1533,
+      "baseline_hit_rate": 0.1597,
       "hit_rate": null,
       "lift_over_baseline": null,
       "false_alarm_rate": null,
-      "median_raw_lead_days": null,
+      "median_lead_days": null,
       "net_effective_lead_days": null,
-      "mean_fwd_return_non_overlap": null,
-      "nw_t_non_overlap": null,
-      "p_value_non_overlap": null
+      "mean_fwd_return": null,
+      "nw_t": null,
+      "p_value": null
     },
     "W6_breadth_repair_from_extreme": {
-      "raw_fire_days": 76,
-      "events_non_overlap": 15,
+      "non_overlap_events": 12,
       "confirmation_delay_days": 2,
-      "baseline_hit_rate": 0.1533,
-      "hit_rate": 0.4,
-      "lift_over_baseline": 0.2467,
-      "false_alarm_rate": 0.6,
-      "median_raw_lead_days": 12.5,
-      "net_effective_lead_days": 10.5,
-      "mean_fwd_return_non_overlap": 0.0236,
-      "nw_t_non_overlap": 4.059,
-      "p_value_non_overlap": 5e-05
+      "baseline_hit_rate": 0.1681,
+      "hit_rate": 0.4167,
+      "lift_over_baseline": 0.2486,
+      "false_alarm_rate": 0.5833,
+      "median_lead_days": 14.0,
+      "net_effective_lead_days": 12.0,
+      "mean_fwd_return": 0.0253,
+      "nw_t": 3.104,
+      "p_value": 0.00191
     }
   },
   "baseline_comparison": {
     "status": "completed",
-    "sessions": 2608,
-    "cost_bps": 10.0,
-    "execution": "next_close_shift_1",
-    "m01_defensive": {
-      "cagr": 0.088,
-      "ann_vol": 0.115,
-      "sharpe": 0.791,
-      "max_drawdown": -0.2421,
-      "annual_turnover": 5.17
+    "execution_model": "next_trading_day_open_to_open",
+    "sealed_included": false,
+    "cost_bps_per_turnover": 10.0,
+    "date_range": [
+      "2016-08-08",
+      "2025-06-27"
+    ],
+    "m01_regime_filter": {
+      "sessions": 2235,
+      "annualized_return": 0.0947,
+      "annualized_vol": 0.1206,
+      "sharpe": 0.811,
+      "max_drawdown": -0.2371,
+      "annualized_turnover": 4.68
     },
-    "simple_sma200_trend": {
-      "cagr": 0.0993,
-      "ann_vol": 0.1198,
-      "sharpe": 0.85,
-      "max_drawdown": -0.2155,
-      "annual_turnover": 5.22
+    "simple_sma200_baseline": {
+      "sessions": 2235,
+      "annualized_return": 0.0931,
+      "annualized_vol": 0.1238,
+      "sharpe": 0.781,
+      "max_drawdown": -0.2046,
+      "annualized_turnover": 5.52
     },
     "spy_buy_and_hold": {
-      "cagr": 0.1417,
-      "ann_vol": 0.1773,
-      "sharpe": 0.836,
-      "max_drawdown": -0.338,
-      "annual_turnover": 0.0
+      "sessions": 2235,
+      "annualized_return": 0.1428,
+      "annualized_vol": 0.1771,
+      "sharpe": 0.843,
+      "max_drawdown": -0.3205,
+      "annualized_turnover": 0.0
     },
-    "incremental_m01_minus_sma200": {
-      "ann_excess_return": -0.0109,
-      "nw_t": -0.645,
-      "p_value": 0.51884
-    },
-    "incremental_m01_minus_bh": {
-      "ann_excess_return": -0.0573,
-      "nw_t": -1.829,
-      "p_value": 0.06742
+    "incremental_vs_sma200": {
+      "mean_daily_spread": 4e-06,
+      "ann_excess_return": 0.0011,
+      "nw_t": 0.055,
+      "p_value": 0.95631
     }
   },
-  "note": "所有规则均为固定预注册公式，前瞻统计强制非重叠间隔 >= 20 交易日；未经校准的风险分不得表述为真实概率。"
+  "note": "默认研究报告严格截断于 2025-07-01 封存线之前（零封存段输出）；基准对比采用次日真实开盘价 Open[t]->Open[t+1] 可执行收益 + 10 bps 成本。"
 }
