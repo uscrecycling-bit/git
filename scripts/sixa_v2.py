@@ -113,6 +113,34 @@ def kline_today(history):
             "量": "放量" if last["放量"] else "缩量", "说明": "单根形态回测无效，需位置+放量+次日确认"}
 
 
+def v3_bundle_status(bundle, domain_results, target_day):
+    """Mark the published V3 bundle current only when its kline is current and no input/evidence is future dated."""
+    target = pd.Timestamp(target_day).date()
+    kline = bundle.get("kline")
+    if kline is None or not kline.as_of or pd.Timestamp(kline.as_of).date() != target:
+        return "stale"
+
+    def not_future(value):
+        if value in (None, ""):
+            return True
+        try:
+            return pd.Timestamp(str(value)[:10]).date() <= target
+        except (TypeError, ValueError):
+            return False
+
+    if any(snap.as_of and not not_future(snap.as_of) for snap in bundle.snapshots.values()):
+        return "stale"
+    for result in domain_results.values():
+        item = result.to_dict() if hasattr(result, "to_dict") else result
+        if not_future(item.get("signal_time")) is False:
+            return "stale"
+        for evidence in item.get("evidence", []):
+            evidence = evidence.to_dict() if hasattr(evidence, "to_dict") else evidence
+            if not_future(evidence.get("as_of")) is False:
+                return "stale"
+    return "current"
+
+
 def make_snapshot(tickers, now, live=True, archive_recommendation=False):
     from scripts import sixa_report as blocks
 
@@ -248,7 +276,7 @@ def make_snapshot(tickers, now, live=True, archive_recommendation=False):
             )
             v3_analysis = {
                 "schema_version": "sqrc.analysis_bundle.v1",
-                "status": "current" if (analysis_bundle.get("kline") and analysis_bundle.get("kline").as_of == str(day)) else "stale",
+                "status": v3_bundle_status(analysis_bundle, domain_results, day),
                 "as_of": analysis_bundle.get("kline").as_of if analysis_bundle.get("kline") else None,
                 "source": "quant_lab.v3.run_all_domains / DataCenterAdapter",
                 "domains": {name: result.to_dict() for name, result in domain_results.items()},
