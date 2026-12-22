@@ -32,20 +32,38 @@ SERIES = {
 def main() -> int:
     from quant_lab.data import load_fred
 
+    prev = None
+    if OUT.is_file():
+        try:
+            prev = pd.read_csv(OUT, index_col=0, parse_dates=True).sort_index()
+        except Exception:  # noqa: BLE001
+            prev = None
+
     cols = {}
+    fetched = 0
     for sid, name in SERIES.items():
         try:
-            cols[name] = load_fred(sid, "2005-01-01")
-            print(f"[宏观] {sid} {name}：{cols[name].dropna().index.min().date()} → {cols[name].dropna().index.max().date()}")
+            s = load_fred(sid, "2005-01-01")
+            if s is None or s.dropna().empty:
+                raise RuntimeError("返回空序列")
+            cols[name] = s
+            fetched += 1
+            print(f"[宏观] {sid} {name}：{s.dropna().index.min().date()} → {s.dropna().index.max().date()}")
         except Exception as e:  # noqa: BLE001
+            if prev is not None and name in prev.columns:
+                old = pd.to_numeric(prev[name], errors="coerce").dropna()
+                if not old.empty:
+                    cols[name] = old
+                    print(f"[宏观] {sid} 失败（{type(e).__name__}），保留旧列 {name}（至 {old.index.max().date()}）")
+                    continue
             print(f"[宏观] {sid} 失败：{type(e).__name__}")
-    if not cols:
+    if fetched == 0 or not cols:
         return 1
     x = pd.DataFrame(cols).sort_index()
     x.index.name = "日期"
     OUT.parent.mkdir(parents=True, exist_ok=True)
     x.round(4).to_csv(OUT, date_format="%Y-%m-%d")
-    print(f"[宏观] {len(x)} 行 × {x.shape[1]} 列 → {OUT.relative_to(ROOT)}")
+    print(f"[宏观] {len(x)} 行 × {x.shape[1]} 列（本次更新 {fetched}/{len(SERIES)}） → {OUT.relative_to(ROOT)}")
     return 0
 
 
