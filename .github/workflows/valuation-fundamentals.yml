@@ -12,6 +12,7 @@ on:
       - ".github/workflows/valuation-fundamentals.yml"
       - "scripts/build_valuation_fundamentals.py"
       - "quant_lab/valuation/sec_quarterly.py"
+      - "quant_lab/valuation/splits.py"
 
 permissions:
   contents: write
@@ -26,6 +27,8 @@ jobs:
     timeout-minutes: 120
     env:
       SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT }}
+      APCA_API_KEY_ID: ${{ secrets.APCA_API_KEY_ID }}
+      APCA_API_SECRET_KEY: ${{ secrets.APCA_API_SECRET_KEY }}
       GH_TOKEN: ${{ github.token }}
       PYTHONUNBUFFERED: "1"
     steps:
@@ -39,7 +42,12 @@ jobs:
           mkdir -p data_cache out/focus out/all
           gh release download data-prices --pattern alpaca_sessions.csv --pattern sp500_members.csv --pattern alpaca_tickers.csv --dir data_cache --clobber
       - name: 重点股票
-        run: python scripts/build_valuation_fundamentals.py data/valuation/tickers.txt out/focus data_cache/alpaca_sessions.csv --focus
+        run: python scripts/build_valuation_fundamentals.py data/valuation/tickers.txt out/focus data_cache/alpaca_sessions.csv --focus --splits
+      - uses: actions/upload-artifact@v4
+        with:
+          name: valuation-focus
+          path: out/focus
+          retention-days: 7
       - name: 全部股票（每周日、手动、验证）
         if: github.event_name != 'schedule' || github.event.schedule == '41 12 * * 0'
         run: |
@@ -52,21 +60,22 @@ jobs:
           pathlib.Path("data_cache/all.txt").write_text("\n".join(sorted(s) + u))
           print(len(s), len(u))
           PY
-          python scripts/build_valuation_fundamentals.py data_cache/all.txt out/all data_cache/alpaca_sessions.csv
+          python scripts/build_valuation_fundamentals.py data_cache/all.txt out/all data_cache/alpaca_sessions.csv --splits
       - uses: actions/upload-artifact@v4
+        if: always() && hashFiles('out/all/*') != ''
         with:
-          name: valuation-fundamentals
-          path: out
+          name: valuation-all
+          path: out/all
           retention-days: 7
       - name: 发布全部股票到 Release（不在 PR 里运行）
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && hashFiles('out/all/fundamentals_quarterly.parquet') != ''
-        run: gh release upload data-prices out/all/fundamentals_quarterly.parquet --clobber
+        run: cp out/all/splits.csv out/all/valuation_splits.csv && gh release upload data-prices out/all/fundamentals_quarterly.parquet out/all/valuation_splits.csv --clobber
       - name: 提交重点股票（不在 PR 里运行）
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         run: |
-          cp out/focus/fundamentals_focus.csv out/focus/collection_report.json data/valuation/
+          cp out/focus/fundamentals_focus.csv out/focus/splits.csv out/focus/collection_report.json data/valuation/
           git config user.name "github-actions[bot]"
           git config user.email "41898341+github-actions[bot]@users.noreply.github.com"
-          git add data/valuation/fundamentals_focus.csv data/valuation/collection_report.json
+          git add data/valuation/fundamentals_focus.csv data/valuation/splits.csv data/valuation/collection_report.json
           git commit -m "估值季度基本面 $(date -u +%Y-%m-%d)" || exit 0
           for i in 1 2 3 4 5; do git pull --rebase --autostash -X theirs && git push && break; git rebase --abort 2>/dev/null; sleep $((i*5)); done

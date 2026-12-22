@@ -63,39 +63,70 @@ def rows(facts: dict, tags: list[str], unit: str, ns: str = "us-gaap", forms=PER
     return d.sort_values(["filed", "pri"], kind="stable").drop_duplicates(["start", "end"], keep="first")
 
 
-def _pick(d: pd.DataFrame, end, lo, hi, tol=12):
-    x = d[(abs((d["end"] - end).dt.days) <= tol) & (d["days"] >= lo) & (d["days"] <= hi)]
-    return None if x.empty else x.iloc[0]
+class Arr:
+    """rows() 的 numpy 版：天数用整数，查找比 pandas 快一两个数量级。"""
+
+    def __init__(self, d: pd.DataFrame):
+        day = lambda c: d[c].to_numpy("datetime64[D]").astype("int64")  # noqa: E731
+        self.start, self.end, self.filed = day("start"), day("end"), day("filed")
+        self.inst = d["start"].isna().to_numpy()
+        self.days = np.where(self.inst, -1, self.end - self.start)
+        self.val = d["val"].to_numpy(float)
+
+    def upto(self, filed) -> "Arr":
+        m, o = self.filed <= _day(filed), object.__new__(Arr)
+        for k in ("start", "end", "filed", "inst", "days", "val"):
+            setattr(o, k, getattr(self, k)[m])
+        return o
 
 
-def ttm(d: pd.DataFrame, end) -> float:
+def _day(t) -> int:
+    return int(np.datetime64(pd.Timestamp(t), "D").astype("int64"))
+
+
+def _arr(d) -> Arr:
+    return d if isinstance(d, Arr) else Arr(d)
+
+
+def _pick(d: Arr, end: int, lo, hi, tol=12) -> int | None:
+    m = np.flatnonzero((np.abs(d.end - end) <= tol) & (d.days >= lo) & (d.days <= hi))
+    return int(m[0]) if len(m) else None
+
+
+def ttm(d, end) -> float:
     """d 已按“当时可见”截断。"""
-    x = d[(abs((d["end"] - end).dt.days) <= 7) & (d["days"] <= 380)]
-    if x.empty:
+    d, end = _arr(d), _day(end)
+    m = np.flatnonzero((np.abs(d.end - end) <= 7) & (d.days >= 0) & (d.days <= 380))
+    if not len(m):
         return np.nan
-    cur = x.loc[x["days"].idxmax()]
-    if cur["days"] >= 350:
-        return float(cur["val"])
-    fy = _pick(d, cur["start"] - pd.Timedelta(days=1), 350, 380)
-    prev = _pick(d, cur["end"] - pd.Timedelta(days=365), cur["days"] - 14, cur["days"] + 14)
+    c = m[np.argmax(d.days[m])]
+    if d.days[c] >= 350:
+        return float(d.val[c])
+    fy = _pick(d, d.start[c] - 1, 350, 380)
+    prev = _pick(d, d.end[c] - 365, d.days[c] - 14, d.days[c] + 14)
     if fy is not None and prev is not None:
-        return float(fy["val"] + cur["val"] - prev["val"])
-    q = [quarter(d, end - pd.Timedelta(days=91 * k)) for k in range(4)]
+        return float(d.val[fy] + d.val[c] - d.val[prev])
+    q = [_quarter(d, end - 91 * k) for k in range(4)]
     return float(sum(q)) if all(np.isfinite(v) for v in q) else np.nan
 
 
-def quarter(d: pd.DataFrame, end) -> float:
+def _quarter(d: Arr, end: int) -> float:
     x = _pick(d, end, 75, 105)
     if x is not None:
-        return float(x["val"])
+        return float(d.val[x])
     fy = _pick(d, end, 350, 380)
-    nine = None if fy is None else _pick(d, fy["end"] - pd.Timedelta(days=91), 255, 290, tol=16)
-    return float(fy["val"] - nine["val"]) if nine is not None else np.nan
+    nine = None if fy is None else _pick(d, d.end[fy] - 91, 255, 290, tol=16)
+    return float(d.val[fy] - d.val[nine]) if nine is not None else np.nan
 
 
-def instant(d: pd.DataFrame, end) -> float:
-    x = d[d["start"].isna() & (abs((d["end"] - end).dt.days) <= 7)]
-    return np.nan if x.empty else float(x.iloc[0]["val"])
+def quarter(d, end) -> float:
+    return _quarter(_arr(d), _day(end))
+
+
+def instant(d, end) -> float:
+    d = _arr(d)
+    m = np.flatnonzero(d.inst & (np.abs(d.end - _day(end)) <= 7))
+    return float(d.val[m[0]]) if len(m) else np.nan
 
 
 def snapshots(facts: dict, meta: dict[str, dict], sessions: pd.DatetimeIndex, announce: list[tuple] = ()) -> pd.DataFrame:
@@ -103,9 +134,10 @@ def snapshots(facts: dict, meta: dict[str, dict], sessions: pd.DatetimeIndex, an
     dur = {k: rows(facts, v, "USD") for k, v in DUR.items()}
     dur |= {k: rows(facts, v, "USD/shares") for k, v in PER_SHARE.items()}
     ins = {k: rows(facts, v, "USD") for k, v in INST.items()}
+    dur, ins = {k: Arr(v) for k, v in dur.items()}, {k: Arr(v) for k, v in ins.items()}
     wsh = rows(facts, WSH, "shares")
     dei = rows(facts, ["EntityCommonStockSharesOutstanding"], "shares", ns="dei")
-    base = pd.concat([dur["营收"], dur["净利润"]])
+    base = pd.concat([rows(facts, DUR["营收"], "USD"), rows(facts, DUR["净利润"], "USD")])
     base = base[base["days"].between(75, 380)]
     out = []
     has_periodic = False
@@ -123,12 +155,11 @@ def snapshots(facts: dict, meta: dict[str, dict], sessions: pd.DatetimeIndex, an
         nxt = sessions[sessions > acc_ny]
         if not len(nxt):
             continue
-        see = lambda d: d[d["filed"] <= filed]  # noqa: E731,B023
         r = {"period_end": end, "form": form, "accession": accn, "filed": filed, "accepted_at": m["accepted_at"], "usable_from": nxt[0]}
         ann = [a for a in announce if end < pd.Timestamp(a[0]) <= filed]
         r["业绩公布日_8K"] = pd.Timestamp(ann[0][0]) if ann else pd.NaT
         for k, d in dur.items():
-            v = see(d)
+            v = d.upto(filed)
             r[k] = ttm(v, end)
             if k in ("营收", "净利润", "营业利润", "毛利"):
                 r[k + "_季"] = quarter(v, end)
@@ -138,8 +169,8 @@ def snapshots(facts: dict, meta: dict[str, dict], sessions: pd.DatetimeIndex, an
         if not np.isfinite(r["毛利"]) and np.isfinite(r["营收"]) and np.isfinite(r["营业成本"]):
             r["毛利"] = r["营收"] - r["营业成本"]
         for k, d in ins.items():
-            r[k] = instant(see(d), end)
-        w = see(wsh)
+            r[k] = instant(d.upto(filed), end)
+        w = wsh[wsh["filed"] <= filed]
         w = w[(abs((w["end"] - end).dt.days) <= 7)]
         r["稀释股数"] = float(w.loc[w["days"].idxmin(), "val"]) if len(w) else np.nan
         e = dei[(dei["filed"] <= filed) & (dei["accn"] == accn)]

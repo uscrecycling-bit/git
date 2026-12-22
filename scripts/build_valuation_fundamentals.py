@@ -18,6 +18,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from quant_lab import sec_edgar as se  # noqa: E402
 from quant_lab.valuation import sec_quarterly as sq  # noqa: E402
+from quant_lab.valuation import splits  # noqa: E402
 
 
 def read_tickers(p: Path) -> list[str]:
@@ -46,6 +47,7 @@ def main(argv: list[str]) -> int:
     ap.add_argument("out")
     ap.add_argument("sessions")
     ap.add_argument("--focus", action="store_true")
+    ap.add_argument("--splits", action="store_true", help="同时存 Alpaca 拆股记录 splits.csv")
     a = ap.parse_args(argv)
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
@@ -93,6 +95,10 @@ def main(argv: list[str]) -> int:
     else:
         d.to_parquet(out / "fundamentals_quarterly.parquet", index=False, compression="zstd")
     print(len(d), "行", d["代码"].nunique(), "家")
+    if a.splits:
+        x = splits.from_alpaca(sorted(d["代码"].unique()))
+        x.to_csv(out / "splits.csv", index=False)
+        print("拆股", len(x), "条", x["代码"].nunique(), "家，最早", x["除权日"].min() if len(x) else "—")
     return 0
 
 
