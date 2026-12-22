@@ -64,7 +64,14 @@ class DataTools:
     def call(self, name: str, args: dict) -> dict:
         if name not in TOOLS or not isinstance(args, dict):
             raise ValueError("tool_or_arguments_invalid")
+        allowed = set(TOOLS[name])
+        if set(args) - allowed:
+            raise ValueError("unexpected_tool_argument")
         ticker = normalize_symbol(args.get("ticker", "SPY"))
+        # Validate caller-controlled limits before touching any data provider.
+        limit = args.get("limit", 20) if name == "ohlcv" else None
+        if name == "ohlcv" and (not isinstance(limit, int) or isinstance(limit, bool) or not 1 <= limit <= 500):
+            raise ValueError("limit_must_be_1_to_500")
         if name == "option_chain":
             return self._unavailable(ticker, "option_chain", "license_and_provider_validation_pending")
         if name == "fundamentals":
@@ -84,9 +91,6 @@ class DataTools:
             data = {str(k): (None if v != v else v.item() if hasattr(v, "item") else v)
                     for k, v in row.to_dict().items()}
         elif name == "ohlcv":
-            limit = args.get("limit", 20)
-            if not isinstance(limit, int) or isinstance(limit, bool) or not 1 <= limit <= 500:
-                raise ValueError("limit_must_be_1_to_500")
             data = frame.tail(limit).to_dict(orient="records")
             data = json.loads(json.dumps(data, default=str, allow_nan=False))
         else:
