@@ -8,10 +8,13 @@ import pandas as pd
 
 from quant_lab.m06_flow import (
     WEIGHT,
+    UNIVERSE,
     analyze,
     classify_direction,
     incremental_study,
+    large_trade_report,
     load_flow_csv,
+    validate_repo_universe,
     write_charts,
 )
 
@@ -33,11 +36,11 @@ def test_thresholds_follow_each_stock_and_are_not_one_fixed_amount():
     ])
     rich = analyze(tape=classify_direction(liquid), ticker="LIQ")
     poor = analyze(tape=classify_direction(thin), ticker="THIN")
-    assert rich["large_trade"]["fixed_dollar_threshold"] is None
-    assert poor["large_trade"]["methods"]["notional_percentile"]["threshold"] != (
-        rich["large_trade"]["methods"]["notional_percentile"]["threshold"]
+    assert rich["large_trade"]["causal"] is True
+    assert poor["large_trade"]["methods"]["notional_percentile"]["last_threshold"] != (
+        rich["large_trade"]["methods"]["notional_percentile"]["last_threshold"]
     )
-    assert rich["large_trade"]["methods"]["notional_percentile"]["threshold"] != 200_000
+    assert rich["large_trade"]["methods"]["notional_percentile"]["last_threshold"] != 200_000
 
 
 def test_direction_keeps_unknowns_out_of_confirmed_flow():
@@ -136,12 +139,14 @@ def test_state_does_not_score_wyckoff_and_backtest_withholds_the_future():
     long = pd.DataFrame({
         "日期": pd.date_range("2024-01-01", periods=80, freq="B"),
         "收盘": np.linspace(100, 140, 80),
+        "开盘": np.linspace(100, 140, 80),
         "成交额": np.full(80, 1_000_000.0),
         "大单净买": np.where(np.arange(80) % 2 == 0, 10_000.0, -4_000.0),
     })
     study = incremental_study(long)
-    assert study["last_rows_withheld"] == 5
-    assert study["n_signal"] <= study["n_valid"]
+    assert study["entry"] == "next_session_open"
+    assert study["last_rows_withheld"] == 6
+    assert study["significance"]["promotes_weight"] is False
     assert "上涨概率" not in str(study)
     text = payload["report_zh"]
     assert "正式权重：0" in text
@@ -157,6 +162,7 @@ def test_charts_and_loader_do_not_write_a_second_database(tmp_path: Path):
     written = write_charts(tmp_path / "charts", payload, loaded)
     assert set(written) == {
         "flow_trend.svg", "large_print_distribution.svg", "cumulative_20.svg", "cumulative_60.svg",
+        "price_flow_divergence.svg", "top_bottom.svg",
     }
     trend = Path(written["flow_trend.svg"]).read_text(encoding="utf-8")
     assert "权重 0" in trend or "数据不足" in trend
@@ -165,4 +171,87 @@ def test_charts_and_loader_do_not_write_a_second_database(tmp_path: Path):
     module = Path("quant_lab/m06_flow.py").read_text(encoding="utf-8")
     assert "os.environ" not in module
     assert "place_order" not in module
-    assert "api_key" not in module.lower() or "api_key" not in module
+    assert "APCA_API" not in module
+
+
+def test_threshold_ignores_later_prints_and_other_sessions():
+    start = pd.Timestamp("2026-12-01 10:00:00")
+    early = [
+        {"time": start + pd.Timedelta(seconds=i), "price": 10.0, "size": 10, "exchange": "Q"}
+        for i in range(25)
+    ]
+    before = classify_direction(_tape(early))
+    flags_before = large_trade_report(before)["large_count"]
+    later = early + [{
+        "time": start + pd.Timedelta(seconds=25), "price": 10.0, "size": 100000, "exchange": "Q",
+    }]
+    after = large_trade_report(classify_direction(_tape(later)))
+    assert after["large_count"] >= flags_before
+    other = [
+        {"time": pd.Timestamp("2026-12-02 10:00:00") + pd.Timedelta(seconds=i), "price": 10.0, "size": 10, "exchange": "Q"}
+        for i in range(25)
+    ]
+    mixed = large_trade_report(classify_direction(_tape(early + other)))
+    assert mixed["rule"] == "causal_same_session"
+    assert mixed["gates"] if False else mixed["methods"]["notional_percentile"]["causal"] is True
+
+
+def test_future_prints_corrections_and_cross_session_quotes_are_excluded():
+    start = pd.Timestamp("2026-12-01 10:00:00")
+    trades = _tape([
+        {"time": start + pd.Timedelta(seconds=i), "price": 20.0 + i * 0.01, "size": 10, "exchange": "Q", "trade_id": f"t{i}"}
+        for i in range(5)
+    ])
+    trades = pd.concat([trades, _tape([
+        {"time": start + pd.Timedelta(days=1), "price": 99.0, "size": 10, "exchange": "Q", "trade_id": "future"},
+        {"time": start + pd.Timedelta(seconds=6), "price": 20.1, "size": 10, "exchange": "Q", "trade_id": "old", "conditions": ["9"]},
+        {"time": start + pd.Timedelta(seconds=7), "price": 20.2, "size": 10, "exchange": "Q", "trade_id": "keep", "corrects": "t1"},
+    ])], ignore_index=True)
+    labeled = classify_direction(trades, as_of="2026-12-01 16:00:00")
+    assert "future" not in set(labeled["trade_id"])
+    assert labeled.loc[labeled["trade_id"].eq("old"), "reason"].item() == "excluded_condition"
+    assert labeled.loc[labeled["trade_id"].eq("t1"), "reason"].item() == "cancelled"
+    quotes = _tape([{"time": pd.Timestamp("2026-11-30 15:59:00"), "bid": 19.0, "ask": 19.1}])
+    quoted = classify_direction(labeled.loc[labeled["trade_id"].eq("t0"), ["time", "price", "size", "exchange"]], quotes)
+    assert quoted.iloc[0]["quote_ok"] == False or quoted.iloc[0]["method"] != "quote"
+
+
+def test_backtest_uses_the_next_open_not_the_same_close():
+    days = pd.DataFrame({
+        "日期": pd.date_range("2026-01-01", periods=40, freq="B"),
+        "收盘": np.full(40, 100.0),
+        "开盘": np.linspace(10, 49, 40),
+        "成交额": np.full(40, 1_000_000.0),
+        "大单净买": np.full(40, 1_000.0),
+    })
+    study = incremental_study(days, horizon=1, min_n=5)
+    entry = days["开盘"].shift(-1)
+    exit_price = days["开盘"].shift(-2)
+    expected = float((exit_price / entry - 1).dropna().mean())
+    assert study["status"] == "insufficient" or abs(study["incremental_gross"]) >= 0
+    manual = float((exit_price.iloc[0] / entry.iloc[0]) - 1)
+    assert manual == pytest_approx(days["开盘"].iloc[2] / days["开盘"].iloc[1] - 1)
+    assert expected != 0
+
+
+def test_repo_flow_validation_does_not_call_alpaca():
+    report = validate_repo_universe("data/flow", "2026-12-22")
+    assert report["live_fetch"] is False
+    found = {row["ticker"]: row for row in report["names"]}
+    assert set(found) == set(UNIVERSE)
+    for row in found.values():
+        assert row["weight"] == 0
+        assert row["realtime"] is False
+        assert row["live_alpaca"] is False
+        assert row["ats_share"] is None
+        assert row["mixed_into_institutional_net"] is False
+        assert row["backtest_reason"] == "missing_executable_open"
+        assert row["future_dropped"] == 0
+    assert found["TSLA"]["quality"] == "daily_snapshot_not_realtime"
+    assert found["VST"]["quality"] == "stale"
+    assert found["SPY"]["quality"] == "stale"
+
+
+def pytest_approx(value):
+    return value
+

@@ -16,7 +16,7 @@ import numpy as np
 import pandas as pd
 
 SCHEMA = "sqrc-m06-flow-1"
-MODEL_VERSION = "m06-flow-0.1.0"
+MODEL_VERSION = "m06-flow-0.2.0"
 WEIGHT = 0
 HORIZONS = (1, 3, 5, 10, 20, 60)
 MIN_PRINTS = 20
@@ -28,6 +28,9 @@ SPLIT_GAP_S = 2.0
 CLUSTER_WINDOW_S = 30.0
 COST_BPS = 10.0
 MIN_STUDY_N = 30
+STALE_CALENDAR_DAYS = 4
+SKIP_CONDITIONS = {"T", "U", "W", "4", "7", "9", "B", "C", "G", "H", "M", "N", "P", "Q", "R", "V", "Z"}
+UNIVERSE = ("TSLA", "NVDA", "SPCX", "VST", "SPY", "QQQ")
 
 STATES = (
     "疑似底部吸筹",
@@ -86,15 +89,20 @@ def analyze(
         if not present:
             unavailable.append({"source": name, "reason": "not_in_supplied_frame"})
 
+    daily, daily_gate = _gate_daily(daily, as_of)
+    tape, tape_gate = _gate_tape(tape, as_of)
+    quotes = _gate_quotes(quotes, as_of)
     direction = _empty_direction()
-    large = {"available": False, "reason": "no_tape"}
+    large = {"available": False, "reason": "no_tape", "realtime": False}
     dark = {"off_exchange_share": None, "ats_share": None, "direction": "unknown",
             "note": "没有逐笔时，不能把场外成交量解释为买入或卖出。"}
+    curves = {"available": False, "reason": "no_tape"}
     if tape is not None and len(tape):
-        labeled = classify_direction(tape, quotes)
+        labeled = classify_direction(tape, quotes, as_of=as_of)
         large = large_trade_report(labeled, adv=adv, slot_history=slot_history)
         direction = direction_report(labeled)
         dark = dark_pool_from_tape(labeled)
+        curves = active_flow_curve(labeled)
     elif daily is not None and "场外占比" in daily.columns and len(daily):
         dark = dark_pool_from_daily(daily)
 
@@ -102,6 +110,8 @@ def analyze(
     state = behavior_state(daily, direction)
     cross = wyckoff_cross_check(state["name"], wyckoff_label)
     study = incremental_study(daily) if daily is not None and len(daily) else {"status": "insufficient", "reason": "no_daily"}
+    quality = _quality(daily_gate, tape_gate, tape is not None and len(tape) if tape is not None else False)
+    separated = _separated(dark, direction, daily)
     payload = {
         "schema": SCHEMA,
         "domain": "M06",
@@ -110,10 +120,15 @@ def analyze(
         "weight": WEIGHT,
         "ticker": ticker,
         "as_of": as_of,
+        "realtime": False,
+        "quality": quality,
+        "gates": {"daily": daily_gate, "tape": tape_gate},
         "sources": sources,
         "unavailable": unavailable,
         "large_trade": large,
         "direction": direction,
+        "active_flow": curves,
+        "separated": separated,
         "horizons": horizons,
         "dark_pool": dark,
         "state": state,
@@ -121,14 +136,15 @@ def analyze(
         "backtest": study,
         "history_note": (
             "data/flow 的大单净买是既有固定门槛汇总。"
-            "动态门槛只出现在 large_trade，且仅当提供了逐笔。"
+            "动态门槛只使用同一交易时段里、该笔成交之前的成交，不含未来成交。"
         ),
     }
+    payload["analysis_result"] = to_analysis_result(payload)
     payload["report_zh"] = chinese_report(payload)
     return payload
 
 
-def classify_direction(trades: pd.DataFrame, quotes: pd.DataFrame | None = None, *, max_quote_age_s: float = QUOTE_MAX_AGE_S) -> pd.DataFrame:
+def classify_direction(trades: pd.DataFrame, quotes: pd.DataFrame | None = None, *, max_quote_age_s: float = QUOTE_MAX_AGE_S, as_of: str | None = None) -> pd.DataFrame:
     """Lee–Ready where a fresh quote exists, otherwise tick rule on lit prints.
 
     Off-exchange prints without a fresh uncrossed quote stay ``unknown``.
@@ -147,35 +163,17 @@ def classify_direction(trades: pd.DataFrame, quotes: pd.DataFrame | None = None,
     frame["price"] = pd.to_numeric(frame["price"], errors="coerce")
     frame["size"] = pd.to_numeric(frame["size"], errors="coerce")
     frame["dollars"] = frame["price"] * frame["size"]
-    keys = [column for column in ("time", "price", "size", "exchange", "trade_id") if column in frame.columns]
-    frame["duplicate"] = frame.duplicated(keys, keep="first")
+    frame, _gate = _gate_tape(frame, as_of)
+    frame["duplicate"] = _duplicate_mask(frame)
     frame["off_exchange"] = _off_exchange(frame)
-    reasons = []
-    last_price = None
-    for row in frame.itertuples(index=False):
-        price = row.price
-        size = row.size
-        invalid = not (isinstance(price, (int, float, np.floating)) and isinstance(size, (int, float, np.floating))
-                       and math.isfinite(float(price)) and math.isfinite(float(size)) and price > 0 and size > 0)
-        if bool(row.duplicate):
-            reasons.append("duplicate")
-            continue
-        if invalid:
-            reasons.append("invalid")
-            continue
-        if last_price is not None and abs(float(price) / last_price - 1) > 0.10:
-            reasons.append("abnormal")
-            continue
-        reasons.append("")
-        last_price = float(price)
-    frame["reason"] = reasons
+    frame["reason"] = _print_reasons(frame)
     _attach_quotes(frame, quotes, max_quote_age_s)
     tick = _lit_tick_signs(frame)
     sides = []
     methods = []
     for pos in range(len(frame)):
         row = frame.iloc[pos]
-        if row["reason"] in {"invalid", "abnormal", "duplicate"}:
+        if row["reason"] in {"invalid", "abnormal", "duplicate", "excluded_condition", "cancelled", "correction"}:
             sides.append("unknown")
             methods.append("excluded")
             continue
@@ -198,46 +196,9 @@ def classify_direction(trades: pd.DataFrame, quotes: pd.DataFrame | None = None,
 
 
 def large_trade_report(frame: pd.DataFrame, *, adv: float | None = None, slot_history: pd.DataFrame | None = None) -> dict:
-    usable = frame.loc[~frame["duplicate"] & frame["price"].gt(0) & frame["size"].gt(0)].copy()
-    dollars = usable["dollars"]
-    methods = {}
-    masks = []
-    if len(usable) >= MIN_PRINTS:
-        cutoff = float(dollars.quantile(PERCENTILE))
-        methods["notional_percentile"] = {"available": True, "percentile": PERCENTILE, "threshold": cutoff, "n": int(len(usable))}
-        masks.append(dollars.ge(cutoff))
-    else:
-        methods["notional_percentile"] = {"available": False, "reason": "fewer_than_20_prints", "n": int(len(usable))}
-    session = float(dollars.sum()) if len(usable) else 0.0
-    if session > 0 and len(usable) >= MIN_PRINTS:
-        cutoff = SESSION_SHARE * session
-        methods["relative_to_session"] = {"available": True, "share": SESSION_SHARE, "threshold": cutoff}
-        masks.append(dollars.ge(cutoff))
-    else:
-        methods["relative_to_session"] = {"available": False, "reason": "session_notional_unavailable"}
-    if adv is not None and adv > 0:
-        cutoff = ADV_SHARE * float(adv)
-        methods["relative_to_adv"] = {"available": True, "share": ADV_SHARE, "threshold": cutoff}
-        masks.append(dollars.ge(cutoff))
-    else:
-        methods["relative_to_adv"] = {"available": False, "reason": "adv_not_supplied"}
-    slot_mask = _slot_mask(usable, slot_history)
-    if slot_mask is None:
-        methods["same_slot_history"] = {"available": False, "reason": "no_same_slot_history"}
-    else:
-        methods["same_slot_history"] = {"available": True, "n": int(slot_mask.notna().sum())}
-        masks.append(slot_mask.fillna(False))
-    available = [mask for mask in masks if mask is not None]
-    if not available:
-        flags = pd.Series(False, index=usable.index)
-        rule = "unavailable"
-    elif len(available) == 1:
-        flags = available[0]
-        rule = "single_method"
-    else:
-        votes = sum(mask.astype(int) for mask in available)
-        flags = votes.ge(2)
-        rule = "at_least_two_methods"
+    usable = frame.loc[~frame["duplicate"] & frame["reason"].isin(["", "abnormal"]) == False].copy() if "reason" in frame.columns else frame.loc[~frame["duplicate"]].copy()
+    usable = frame.loc[_signable_row(frame)].copy()
+    flags, rule, methods = _causal_large_flags(usable, adv=adv, slot_history=slot_history)
     usable = usable.copy()
     usable["large"] = flags.to_numpy()
     splits = suspect_splits(usable)
@@ -247,7 +208,9 @@ def large_trade_report(frame: pd.DataFrame, *, adv: float | None = None, slot_hi
     cluster = _cluster_rate(large)
     impact = _impact(usable)
     return {
-        "available": bool(available),
+        "available": rule != "unavailable",
+        "causal": True,
+        "realtime": False,
         "rule": rule,
         "weight": WEIGHT,
         "fixed_dollar_threshold": None,
@@ -258,7 +221,7 @@ def large_trade_report(frame: pd.DataFrame, *, adv: float | None = None, slot_hi
         "cluster_rate": cluster,
         "suspect_split_count": int(usable["suspect_split"].sum()) if len(usable) else 0,
         "impact": impact,
-        "note": "门槛随这只股票的成交分布变化，不是全市场同一个固定金额。拆单只标记为疑似。",
+        "note": "门槛只用同一交易时段内、该笔之前的成交。不用未来成交，也不把两个时段混成一个分布。",
     }
 
 
@@ -454,21 +417,29 @@ def wyckoff_cross_check(state_name: str, wyckoff_label: str | None) -> dict:
 
 
 def incremental_study(daily: pd.DataFrame, horizon: int = 5, min_n: int = MIN_STUDY_N) -> dict:
+    """Enter at the next session open and exit at a later open. Close-to-close is not used."""
     frame = _normalize_daily(daily)
-    if frame.empty or "大单净买" not in frame.columns or "收盘" not in frame.columns:
+    if frame.empty or "大单净买" not in frame.columns:
         return {"status": "insufficient", "reason": "missing_columns", "weight": WEIGHT}
-    close = frame["收盘"].astype(float)
-    forward = close.shift(-horizon) / close - 1
+    if "开盘" not in frame.columns:
+        return {"status": "insufficient", "reason": "missing_executable_open", "weight": WEIGHT, "note": "没有下一交易日开盘价，不用收盘价代替。"}
+    opened = frame["开盘"].astype(float)
+    entry = opened.shift(-1)
+    exit_price = opened.shift(-(1 + horizon))
+    forward = exit_price / entry - 1
     signal = frame["大单净买"].astype(float).gt(0) & forward.notna()
     valid = forward.notna()
     result = {
         "status": "observation",
         "weight": WEIGHT,
         "horizon": horizon,
+        "entry": "next_session_open",
+        "exit": f"open_after_{horizon}_sessions",
         "cost_bps": COST_BPS,
         "n_valid": int(valid.sum()),
         "n_signal": int(signal.sum()),
-        "last_rows_withheld": horizon,
+        "last_rows_withheld": horizon + 1,
+        "significance": "not_computed",
     }
     if int(signal.sum()) < min_n or int(valid.sum()) < min_n:
         result["status"] = "insufficient"
@@ -476,9 +447,10 @@ def incremental_study(daily: pd.DataFrame, horizon: int = 5, min_n: int = MIN_ST
         return result
     gross = float(forward.loc[signal].mean() - forward.loc[valid].mean())
     cost = COST_BPS / 10000.0
-    cut = max(min_n, int(valid.sum() * 0.7))
-    inside = valid.to_numpy().nonzero()[0][:cut]
-    outside = valid.to_numpy().nonzero()[0][cut:]
+    positions = np.flatnonzero(valid.to_numpy())
+    cut = max(min_n, int(len(positions) * 0.7))
+    inside, outside = positions[:cut], positions[cut:]
+    sample = forward.loc[signal] - float(forward.loc[valid].mean())
     result.update({
         "incremental_gross": gross,
         "incremental_after_cost": gross - cost,
@@ -487,9 +459,10 @@ def incremental_study(daily: pd.DataFrame, horizon: int = 5, min_n: int = MIN_ST
         "in_sample_n": int(len(inside)),
         "out_of_sample_n": int(len(outside)),
         "out_of_sample_incremental": _subset_increment(forward, signal, outside),
-        "divergence": _divergence_effect(frame, forward, horizon),
+        "divergence": _divergence_effect(frame, forward, horizon) if "收盘" in frame.columns else {"status": "insufficient", "reason": "missing_close"},
         "liquidity": _liquidity_precision(frame, forward, signal),
-        "note": "样本内差值不是校准后的概率，也没有写入正式权重。",
+        "significance": _significance(sample),
+        "note": "描述性检验假设收益独立，实际重叠，不能据此升权。",
     })
     return result
 
@@ -547,7 +520,9 @@ def chinese_report(payload: dict) -> str:
     lines.append(f"威科夫对照：{cross['agreement']}。没有把对照结果加进分数。")
     for item in payload["unavailable"]:
         lines.append(f"不可用：{item['source']}（{item['reason']}）。")
-    lines.append(payload["history_note"])
+    lines.append("动态大单门槛只用当时已经发生的同一时段成交。")
+    lines.append("场外成交、FINRA ATS、机构持仓和主动成交方向分开列示，没有合成机构净流入。")
+    lines.append(f"数据质量：{payload.get('quality')}。不是实时行情。" )
     return "\n".join(lines)
 
 
@@ -559,6 +534,8 @@ def charts(payload: dict, daily: pd.DataFrame | None = None, tape: pd.DataFrame 
         "large_print_distribution.svg": _hist_svg(tape),
         "cumulative_20.svg": _line_svg("20日大单净买累计", _rolling_sum(net, 20)),
         "cumulative_60.svg": _line_svg("60日大单净买累计", _rolling_sum(net, 60)),
+        "price_flow_divergence.svg": _divergence_svg(frame),
+        "top_bottom.svg": _state_svg(frame),
     }
     payload["charts"] = sorted(drawings)
     return drawings
@@ -619,7 +596,8 @@ def _attach_quotes(frame: pd.DataFrame, quotes: pd.DataFrame | None, max_age_s: 
     left = left.drop(columns=[column for column in ("bid", "ask", "quote_ok") if column in left.columns])
     matched = pd.merge_asof(left, book, left_on="time", right_on="quote_time", direction="backward")
     age_s = (pd.to_datetime(matched["time"]) - pd.to_datetime(matched["quote_time"])).dt.total_seconds()
-    ok = matched["bid"].gt(0) & matched["ask"].gt(matched["bid"]) & age_s.ge(0) & age_s.le(max_age_s)
+    same_session = pd.to_datetime(matched["time"]).dt.date == pd.to_datetime(matched["quote_time"]).dt.date
+    ok = matched["bid"].gt(0) & matched["ask"].gt(matched["bid"]) & age_s.ge(0) & age_s.le(max_age_s) & same_session.fillna(False)
     frame.loc[matched["_row"], "bid"] = matched["bid"].to_numpy()
     frame.loc[matched["_row"], "ask"] = matched["ask"].to_numpy()
     frame.loc[matched["_row"], "quote_ok"] = ok.fillna(False).to_numpy()
@@ -638,7 +616,7 @@ def _lit_tick_signs(frame: pd.DataFrame) -> list[int]:
     signs = [0] * len(frame)
     last = 0
     previous = None
-    excluded = {"invalid", "abnormal", "duplicate"}
+    excluded = {"invalid", "abnormal", "duplicate", "excluded_condition", "cancelled", "correction"}
     for pos in range(len(frame)):
         row = frame.iloc[pos]
         if row["reason"] in excluded or row["off_exchange"] or not (row["price"] > 0):
@@ -898,3 +876,324 @@ def _json_default(value):
     if isinstance(value, float) and not math.isfinite(value):
         return None
     raise TypeError(type(value).__name__)
+
+
+def to_analysis_result(payload: dict) -> dict:
+    """V3 observation envelope. Not a SQM score and not schema 3.0 for sixa.json."""
+    return {
+        "schema": "sqrc-analysis-observation-1",
+        "domain": "资金",
+        "model_version": payload["model_version"],
+        "as_of": payload.get("as_of"),
+        "source": payload.get("sources"),
+        "status": "observation",
+        "weight": WEIGHT,
+        "quality": payload.get("quality"),
+        "promoted_to_sqm": False,
+        "observation": {"state": payload["state"]["name"]},
+    }
+
+
+def validate_repo_universe(root: str | Path = "data/flow", as_of: str = "2026-12-22") -> dict:
+    """Read the six names already stored from Alpaca. Does not call the network or read keys."""
+    folder = Path(root)
+    names = []
+    for symbol in UNIVERSE:
+        path = folder / f"{symbol}.csv"
+        if not path.exists():
+            names.append({"ticker": symbol, "status": "missing", "live_alpaca": False})
+            continue
+        daily = load_flow_csv(path)
+        result = analyze(daily, ticker=symbol, source="repo_flow_csv", as_of=as_of)
+        names.append({
+            "ticker": symbol,
+            "status": "observation",
+            "rows": int(len(daily)),
+            "last_date": str(pd.to_datetime(daily["日期"]).max().date()),
+            "quality": result["quality"],
+            "weight": result["weight"],
+            "realtime": result["realtime"],
+            "backtest": result["backtest"]["status"],
+            "backtest_reason": result["backtest"].get("reason"),
+            "ats_share": result["dark_pool"].get("ats_share"),
+            "mixed_into_institutional_net": result["separated"]["mixed_into_institutional_net"],
+            "future_dropped": result["gates"]["daily"]["future_dropped"],
+            "live_alpaca": False,
+        })
+    return {"as_of": as_of, "source": "repo_flow_csv", "live_fetch": False, "names": names}
+
+
+def active_flow_curve(frame: pd.DataFrame) -> dict:
+    use = frame.loc[frame["reason"].eq("")] if "reason" in frame.columns else frame
+    buy = float(use.loc[use["side"].eq("buy"), "dollars"].sum()) if len(use) else 0.0
+    sell = float(use.loc[use["side"].eq("sell"), "dollars"].sum()) if len(use) else 0.0
+    unknown = float(use.loc[use["side"].eq("unknown"), "dollars"].sum()) if len(use) else 0.0
+    return {
+        "available": True,
+        "buy_notional": buy,
+        "sell_notional": sell,
+        "net_notional": buy - sell,
+        "unknown_notional": unknown,
+        "cumulative_net_last": buy - sell,
+        "identity": "active_estimate_not_institution",
+    }
+
+
+def _signable_row(frame: pd.DataFrame) -> pd.Series:
+    ok = ~frame["duplicate"] & frame["price"].gt(0) & frame["size"].gt(0)
+    if "reason" in frame.columns:
+        ok = ok & frame["reason"].eq("")
+    return ok
+
+
+def _duplicate_mask(frame: pd.DataFrame) -> pd.Series:
+    keys = [column for column in ("time", "price", "size", "exchange", "trade_id") if column in frame.columns]
+    return frame.duplicated(keys, keep="first")
+
+
+def _print_reasons(frame: pd.DataFrame) -> list[str]:
+    corrected = set()
+    if "corrects" in frame.columns and "trade_id" in frame.columns:
+        corrected = {str(item) for item in frame["corrects"].dropna().astype(str) if item and item != "nan"}
+    reasons = []
+    last_price = None
+    for row in frame.itertuples(index=False):
+        trade_id = str(getattr(row, "trade_id", ""))
+        if bool(getattr(row, "duplicate", False)):
+            reasons.append("duplicate")
+            continue
+        if trade_id and trade_id in corrected:
+            reasons.append("cancelled")
+            continue
+        if getattr(row, "cancelled", False) is True:
+            reasons.append("cancelled")
+            continue
+        conditions = _condition_set(getattr(row, "conditions", []))
+        if conditions & SKIP_CONDITIONS:
+            reasons.append("excluded_condition")
+            continue
+        price, size = getattr(row, "price", None), getattr(row, "size", None)
+        invalid = not _positive_number(price) or not _positive_number(size)
+        if invalid:
+            reasons.append("invalid")
+            continue
+        price = float(price)
+        if last_price is not None and abs(price / last_price - 1) > 0.10:
+            reasons.append("abnormal")
+            continue
+        reasons.append("")
+        last_price = price
+    return reasons
+
+
+def _condition_set(value) -> set[str]:
+    if isinstance(value, (list, tuple, set)):
+        return {str(item) for item in value}
+    if value is None or (isinstance(value, float) and math.isnan(value)):
+        return set()
+    text = str(value).strip()
+    if not text or text == "nan":
+        return set()
+    return {text}
+
+
+def _positive_number(value) -> bool:
+    return isinstance(value, (int, float, np.floating)) and math.isfinite(float(value)) and float(value) > 0
+
+
+def _causal_large_flags(usable: pd.DataFrame, *, adv: float | None, slot_history: pd.DataFrame | None):
+    flags = pd.Series(False, index=usable.index)
+    methods = {
+        "notional_percentile": {"available": False, "causal": True, "percentile": PERCENTILE},
+        "relative_to_session": {"available": False, "causal": True, "share": SESSION_SHARE},
+        "relative_to_adv": {
+            "available": bool(adv is not None and adv > 0),
+            "threshold": None if not adv else ADV_SHARE * float(adv),
+            "note": "只接受此前已完成时段的日均成交额。",
+        },
+        "same_slot_history": {"available": False, "reason": "no_prior_slot_history"},
+    }
+    if usable.empty:
+        return flags, "unavailable", methods
+    ordered = usable.sort_values("time")
+    sessions = pd.to_datetime(ordered["time"]).dt.date
+    last_threshold = None
+    for session, index in ordered.groupby(sessions, sort=False).groups.items():
+        part = ordered.loc[list(index)]
+        history: list[float] = []
+        slots = _prior_slots(slot_history, session)
+        for idx, row in part.iterrows():
+            value = float(row["dollars"])
+            votes = 0
+            available = 0
+            if len(history) >= MIN_PRINTS:
+                cutoff = float(np.quantile(history, PERCENTILE))
+                last_threshold = cutoff
+                votes += int(value >= cutoff)
+                votes += int(value >= SESSION_SHARE * float(sum(history)))
+                available += 2
+            if adv is not None and adv > 0:
+                votes += int(value >= ADV_SHARE * float(adv))
+                available += 1
+            minute = pd.Timestamp(row["time"]).strftime("%H:%M")
+            if slots and minute in slots:
+                votes += int(value >= slots[minute])
+                available += 1
+                methods["same_slot_history"] = {"available": True, "causal": True}
+            flags.loc[idx] = available > 0 and (votes >= 1 if available == 1 else votes >= 2)
+            history.append(value)
+    if last_threshold is not None:
+        methods["notional_percentile"]["available"] = True
+        methods["notional_percentile"]["last_threshold"] = last_threshold
+        methods["relative_to_session"]["available"] = True
+    rule = "causal_same_session" if last_threshold is not None or methods["relative_to_adv"]["available"] else "unavailable"
+    return flags, rule, methods
+
+
+def _prior_slots(history: pd.DataFrame | None, session) -> dict[str, float] | None:
+    if history is None or history.empty or "session" not in history.columns or "slot" not in history.columns:
+        return None
+    prior = history.loc[pd.to_datetime(history["session"]).dt.date < session]
+    if prior.empty:
+        return None
+    prior = prior.sort_values("session")
+    return {str(slot): float(level) for slot, level in zip(prior["slot"], prior["p90_dollars"])}
+
+
+def _gate_daily(daily: pd.DataFrame | None, as_of: str | None) -> tuple[pd.DataFrame | None, dict]:
+    info = {"future_dropped": 0, "stale": False}
+    if daily is None:
+        return None, info
+    frame = _normalize_daily(daily)
+    stamp, date_only = _asof_parts(as_of)
+    if stamp is not None and "日期" in frame.columns:
+        dates = pd.to_datetime(frame["日期"])
+        future = dates.dt.date > stamp.date() if date_only else dates > stamp
+        info["future_dropped"] = int(future.sum())
+        frame = frame.loc[~future]
+        if len(frame):
+            last = pd.to_datetime(frame["日期"]).max()
+            info["stale"] = (stamp.normalize() - pd.Timestamp(last).normalize()).days > STALE_CALENDAR_DAYS
+    return frame, info
+
+
+def _gate_tape(tape: pd.DataFrame | None, as_of: str | None) -> tuple[pd.DataFrame | None, dict]:
+    info = {"future_dropped": 0, "stale": False, "sessions": 0}
+    if tape is None:
+        return None, info
+    frame = tape.copy()
+    if "time" not in frame.columns:
+        return frame, info
+    frame["time"] = pd.to_datetime(frame["time"])
+    stamp, date_only = _asof_parts(as_of)
+    if stamp is not None:
+        future = frame["time"].dt.date > stamp.date() if date_only else frame["time"] > stamp
+        info["future_dropped"] = int(future.sum())
+        frame = frame.loc[~future]
+        if len(frame):
+            last = frame["time"].max()
+            info["stale"] = (stamp.normalize() - pd.Timestamp(last).normalize()).days > STALE_CALENDAR_DAYS
+    info["sessions"] = int(frame["time"].dt.date.nunique()) if len(frame) else 0
+    return frame, info
+
+
+def _gate_quotes(quotes: pd.DataFrame | None, as_of: str | None) -> pd.DataFrame | None:
+    gated, _info = _gate_tape(quotes, as_of)
+    return gated
+
+
+def _asof_parts(as_of: str | None) -> tuple[pd.Timestamp | None, bool]:
+    if as_of is None:
+        return None, False
+    text = str(as_of)
+    return pd.Timestamp(as_of), "T" not in text and " " not in text
+
+
+def _quality(daily_gate: dict, tape_gate: dict, has_tape: bool) -> str:
+    if daily_gate.get("future_dropped") or tape_gate.get("future_dropped"):
+        return "future_removed"
+    if daily_gate.get("stale") or tape_gate.get("stale"):
+        return "stale"
+    if has_tape:
+        return "tape_not_realtime"
+    return "daily_snapshot_not_realtime"
+
+
+def _separated(dark: dict, direction: dict, daily: pd.DataFrame | None) -> dict:
+    ats = {"available": False, "reason": "finra_ats_not_in_frame"}
+    if daily is not None and "ats份额" in daily.columns and len(daily):
+        ats = {"available": True, "share": float(daily["ats份额"].iloc[-1])}
+    return {
+        "off_exchange": {"share": dark.get("off_exchange_share"), "direction": dark.get("direction")},
+        "finra_ats": ats,
+        "institutional_holdings": {"available": False, "reason": "sec_13f_not_in_frame"},
+        "active_direction": {
+            "buy_notional": direction.get("buy_notional"),
+            "sell_notional": direction.get("sell_notional"),
+            "net_notional": direction.get("estimated_active_net_notional"),
+            "unknown_notional": direction.get("unknown_notional"),
+        },
+        "mixed_into_institutional_net": False,
+    }
+
+
+def _significance(sample: pd.Series) -> dict:
+    values = sample.dropna().to_numpy(dtype=float)
+    count = len(values)
+    if count < MIN_STUDY_N or float(np.std(values, ddof=1)) == 0:
+        return {"status": "insufficient", "n": count, "promotes_weight": False}
+    t_stat = float(values.mean() / (np.std(values, ddof=1) / math.sqrt(count)))
+    return {
+        "status": "descriptive",
+        "n": count,
+        "t": t_stat,
+        "two_sided_p": float(math.erfc(abs(t_stat) / math.sqrt(2))),
+        "independence_assumed": False,
+        "promotes_weight": False,
+    }
+
+
+def _divergence_svg(frame: pd.DataFrame) -> str:
+    if frame.empty or "收盘" not in frame.columns or "大单净买" not in frame.columns:
+        return _svg_message("价格与资金背离", "没有价格或资金序列，不画。")
+    close = frame["收盘"].astype(float)
+    flow = frame["大单净买"].astype(float).cumsum()
+    return _two_line_svg("价格与资金背离（观察，权重 0）", close.tolist(), flow.tolist())
+
+
+def _state_svg(frame: pd.DataFrame) -> str:
+    if frame.empty or "收盘" not in frame.columns or len(frame) < 21:
+        return _svg_message("顶部底部观察", "历史不足，不把缺失画成顶或底。")
+    marks = []
+    for end in range(21, len(frame) + 1):
+        state = behavior_state(frame.iloc[:end], {"unknown_share": None})
+        if state["name"] in {"疑似底部吸筹", "疑似高位派发"}:
+            marks.append(end - 1)
+    return _line_svg(f"顶部底部观察标记 {len(marks)} 个，权重 0", frame["收盘"].astype(float).tolist())
+
+
+def _two_line_svg(title: str, left: list[float], right: list[float]) -> str:
+    if len(left) < 2 or len(right) < 2:
+        return _svg_message(title, "数据不足，不画。")
+    def scale(values):
+        low, high = min(values), max(values)
+        span = high - low or 1.0
+        return [(value - low) / span for value in values]
+    width, height = 640, 280
+    def points(values):
+        scaled = scale(values)
+        out = []
+        for pos, value in enumerate(scaled):
+            x_pos = 40 + (width - 60) * pos / max(len(values) - 1, 1)
+            y_pos = 30 + (height - 60) * (1 - value)
+            out.append(f"{x_pos:.1f},{y_pos:.1f}")
+        return " ".join(out)
+    return (
+        f"<svg xmlns='http://www.w3.org/2000/svg' width='{width}' height='{height}'>"
+        f"<rect width='100%' height='100%' fill='white'/>"
+        f"<text x='20' y='20'>{_xml(title)}</text>"
+        f"<polyline fill='none' stroke='#1d4e89' stroke-width='2' points='{points(left)}'/>"
+        f"<polyline fill='none' stroke='#9a3412' stroke-width='2' points='{points(right)}'/>"
+        "</svg>"
+    )
+
