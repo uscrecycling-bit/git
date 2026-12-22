@@ -15,9 +15,21 @@ sys.path.insert(0, str(ROOT / "scripts"))
 
 from quant_lab import alpaca_data, economic_calendar, finnhub, news_features, sector_rotation, signals, sixa
 from quant_lab.data import load_fred
+from quant_lab.unified_model import current_result, expected_completed_session, load_formal_results
 
 CORE = ("SPY", "QQQ", "AAPL", "MSFT", "GOOGL", "AMZN", "META", "NVDA", "TSLA")
 OUT = ROOT / "docs/sixa.json"
+
+
+def default_tickers(root: Path = ROOT) -> list[str]:
+    """Core set plus all focus and daily watchlist symbols, without duplicates."""
+    values = list(CORE)
+    for filename in ("focus.txt", "watchlist.txt"):
+        path = root / filename
+        if path.is_file():
+            values.extend(line.strip().upper().replace(".", "-") for line in path.read_text(encoding="utf-8").splitlines()
+                          if line.strip() and not line.lstrip().startswith("#"))
+    return list(dict.fromkeys(values))
 ARCHIVE = ROOT / "backtests/results"
 
 
@@ -103,7 +115,7 @@ def kline_today(history):
 def make_snapshot(tickers, now, live=True, archive_recommendation=False):
     from scripts import sixa_report as blocks
 
-    day = now.date() if (now.hour, now.minute) >= (16, 16) else (now - pd.Timedelta(days=1)).date()
+    day = pd.Timestamp(expected_completed_session(now)).date()
     errors = {}
     tape = isolated(errors, "daily_prices", lambda: market_tape(day, tickers), {}) if live else {}
     market, state = isolated(errors, "macro", lambda: market_context(day), ({}, {}))
@@ -139,6 +151,7 @@ def make_snapshot(tickers, now, live=True, archive_recommendation=False):
     registered = isolated(errors, "formal_signals", signals.load_all, pd.DataFrame(columns=signals.COLS))
     formal = sixa.approved_votes(registered, state, day)
     results = {}
+    sqm_results = isolated(errors, "sqm_result", lambda: load_formal_results(ROOT / "data/resonance_board.csv"), {})
     flow = intraday_flow(tickers, now) if live else {"source": "Alpaca SIP 5Min volume proxy", "status": "not_requested", "rows": {}}
     for ticker in tickers:
         marks, issues = [], {}
@@ -216,8 +229,9 @@ def make_snapshot(tickers, now, live=True, archive_recommendation=False):
             dims["MA"]["status"] = "missing"
         if ticker in formal:
             dims["FA"]["status"] = "validated"
+        sqm = sqm_payload(sqm_results, ticker, day)
         results[ticker] = {"price": ta.get("收盘"), "price_as_of": ta_date, "price_source": ta_source,
-                           "dimensions": dims, "formal_score": formal.get(ticker),
+                           "dimensions": dims, "formal_score": formal.get(ticker), "sqm": sqm,
                            "key_levels": levels, "historical_win_rate": isolated(
                                issues, "ml_archive", lambda: blocks.model_block(ticker, day, ml), {}) if ml else {},
                            "options_gex": isolated(issues, "GEX", lambda: sixa.option_snapshot(ROOT, ticker, day), {}),
@@ -250,6 +264,13 @@ def make_snapshot(tickers, now, live=True, archive_recommendation=False):
                                  "training_status": sixa.FROZEN, "formal_model_registry": sixa.FORMAL_MODELS,
                                  "market": market, "instruments": results, "unavailable": sorted(errors)}, flow)
 
+
+def sqm_payload(results: dict[str, dict], ticker: str, as_of) -> dict:
+    """Project the shared SQM decision into the sixa.json extension contract."""
+    result = current_result(results, ticker, as_of)
+    return {"status": result["status"], "as_of": result["as_of"],
+            "conclusion": result["conclusion"], "position_pct": round(result["position"] * 100, 2),
+            "source": "data/resonance_board.csv"}
 
 def requested_reports(tickers):
     vals = checked_tickers(tickers)
@@ -316,7 +337,7 @@ def main():
         flow = intraday_flow(list(snapshot["instruments"]), now)
         sixa.attach_intraday(snapshot, flow)
     else:
-        snapshot = make_snapshot(list(CORE), now, live=not args.offline,
+        snapshot = make_snapshot(default_tickers(ROOT), now, live=not args.offline,
                                  archive_recommendation=args.archive_recommendations)
     sixa.write_json(args.out, snapshot)
     if not args.intraday and args.out.resolve() == OUT.resolve():

@@ -52,14 +52,15 @@ const cls=x=>x>0?"up":x<0?"down":"";
 const fgl=v=>v==null?"—":v<20?"极度恐惧":v<40?"恐惧":v<60?"中性":v<80?"贪婪":"极度贪婪";
 function score(l,v,total){return `<div class="s${total?" total":""}"><div class="l">${l}</div><div class="v">${v??"—"}</div><div class="b"><i style="width:${v??0}%"></i></div></div>`}
 function card(r){
-  const hold=r.weight>0?`<span class="hold">模型持仓 ${r.weight}%</span>`:"";
+  const hold=r.sqm_status==="current"&&r.formal_position_pct>0?`<span class="hold">SQM仓位 ${r.formal_position_pct}%</span>`:"";
+  const sqm=r.sqm_status==="current"&&r.formal_conclusion?`<div class="tag">SQM正式结论：${r.formal_conclusion}</div>`:`<div class="tag">SQM正式结论：数据未更新或缺失（不进正式名单）</div>`;
   const dp=r.dp_dir?`暗池 ${r.dp_dir} ${r.dp_z>0?"+":""}${r.dp_z}`:"暗池 —";
   const res=r.res?`<div>阻力 <b>${r.res}</b>（${pct(r.res/r.price-1)}）<br>10 天内碰到 ${r.p_res10}%<span class="src">${r.res_src}</span></div>`:"<div>阻力 —</div>";
   const sup=r.sup?`<div>支撑 <b>${r.sup}</b>（${pct(r.sup/r.price-1)}）<br>10 天内碰到 ${r.p_sup10}%<span class="src">${r.sup_src}</span></div>`:"<div>支撑 —</div>";
   const first=r.p_res_first!=null?`<div class="first">先到阻力 ${r.p_res_first}% · 先到支撑 ${100-r.p_res_first}%（随机游走基准）</div>`:"";
   return `<div class="c"><div class="top"><span class="tk">${r.ticker}</span><span class="px">${r.price}</span><span class="chg ${cls(r.chg1d)}">${pct(r.chg1d)}</span>${hold}<span class="grp">${r.group}</span></div>
   <div class="scores">${score("总分",r.total,1)}${score("价值",r.value)}${score("动量",r.momentum)}${score("低风险",r.lowrisk)}${score("资金流",r.moneyflow)}</div>
-  <div class="tags"><span class="tag">恐惧贪婪 ${r.fg??"—"} ${fgl(r.fg)}</span><span class="tag">${dp}</span><span class="tag">IV ${r.iv??"—"}%</span>
+  <div class="tags">${sqm}<span class="tag">恐惧贪婪 ${r.fg??"—"} ${fgl(r.fg)}</span><span class="tag">${dp}</span><span class="tag">IV ${r.iv??"—"}%</span>
   <span class="tag">1 月 <span class="${cls(r.chg1m)}">${pct(r.chg1m)}</span></span><span class="tag">年内 <span class="${cls(r.ytd)}">${pct(r.ytd)}</span></span><span class="tag">距高点 ${pct(r.from_high)}</span></div>
   <div class="lv">${res}${sup}</div>${first}</div>`}
 function render(){

@@ -1,0 +1,506 @@
+{
+  "status": "observation_backtest",
+  "horizon_days": 20,
+  "date_range": [
+    "2016-01-04",
+    "2026-12-21"
+  ],
+  "total_sessions": 2758,
+  "sealed_cutoff": "2025-07-01",
+  "vintage_verified_all": false,
+  "vintage_disclosure": "data/macro/fred_long.csv 为 FRED 修订后快照，未接入 ALFRED 历史首次发布版本；所有宏观前向填充已施加严格过期上限（最新日期 2026-12-21 上 2026-12-11 的日频 FRED 数据已按过期屏蔽为 NaN）",
+  "staleness_latest_audit": {
+    "VIX_expired": false,
+    "HY_SPREAD_expired": true,
+    "DGS10_expired": true,
+    "WALCL_expired": false,
+    "RRP_expired": true,
+    "net_liquidity_missing_sessions": 1
+  },
+  "preregistration": {
+    "current_version": "m01_v1_preregistered",
+    "consumed_oos_windows": [
+      {
+        "window_id": "v1_research_oos_2017_2025h1",
+        "start": "2017-01-03",
+        "end": "2025-06-30",
+        "status": "consumed_by_v1_audit",
+        "rule": "该区间已被 V1 复盘查看，任何后续 V2 参数/规则改动严禁将其再次作为独立样本外验证区间"
+      }
+    ],
+    "reserved_sealed_window": {
+      "start": "2025-07-01",
+      "status": "sealed_single_shot_only",
+      "rule": "封存段仅供晋级评审单次验证（final_review=True），禁止用于迭代调参"
+    },
+    "v2_preregistered_plan": {
+      "max_variant_budget": 5,
+      "planned_hypotheses": [
+        "H1: 接入真实 ALFRED 首次发布版本（vintage）宏观序列替代修订后 FRED 快照",
+        "H2: 接入 data-prices Release 全量 500 股 PIT 成分与退市拼接价格，补齐 2008 完整广度回测",
+        "H3: 接入真实 MOVE 债券波动率序列，比较替代 TLT 20日代理后 W4 的误报率变化",
+        "H4: 针对高误报预警在全新前瞻样本（未触碰封存段或未来新增实盘交易日）上独立验证"
+      ],
+      "validation_requirement": "V2 优化方案必须在未查看过的全新前瞻区间或独立 PIT 外部市场验证，并通过 Holm 多重检验与简单 SMA200 基准增量对照"
+    }
+  },
+  "periods": {
+    "2008_gfc": {
+      "name_zh": "2008年金融危机",
+      "start": "2007-10-01",
+      "end": "2009-06-30",
+      "coverage_status": "macro_only_in_fred_vol_no_equity_spy_in_repo_kline",
+      "sessions": 0,
+      "note": "仓库 data/kline/SPY.csv 起始于 2016-01-04；2008 仅 FRED/Cboe 宏观波动序列有数据（VIX 峰值 80.86），完整 2008 股票广度需配合 data-prices Release 的 prices_spliced + sp500_members。"
+    },
+    "2020_covid": {
+      "name_zh": "2020年疫情暴跌与复苏",
+      "start": "2020-01-02",
+      "end": "2020-12-31",
+      "sessions": 253,
+      "coverage_status": "full_equity_and_macro",
+      "spy_period_return": 0.1735,
+      "spy_max_drawdown": -0.338,
+      "vix_peak": 82.69,
+      "state_day_counts": {
+        "strong_bull": 37,
+        "weak_bull": 103,
+        "bear": 34,
+        "bottom_building": 7,
+        "recovery_confirmed": 62,
+        "top_risk": 10
+      },
+      "warning_fire_days": {
+        "W1_index_up_breadth_down": 39,
+        "W2_new_high_narrow_participation": 7,
+        "W3_tech_smallcap_divergence": 11,
+        "W4_vix_bond_vol_stress": 41,
+        "W5_expanding_new_lows": 0,
+        "W6_breadth_repair_from_extreme": 12
+      },
+      "per_state_forward_non_overlap": {
+        "strong_bull": {
+          "state_zh": "强势牛市",
+          "raw_state_days": 37,
+          "share": 0.1462,
+          "n_non_overlap": 2,
+          "mean_fwd_return_non_overlap": -0.0248,
+          "positive_rate_non_overlap": 0.0,
+          "nw_t_non_overlap": null,
+          "p_value_non_overlap": null
+        },
+        "weak_bull": {
+          "state_zh": "弱势牛市",
+          "raw_state_days": 103,
+          "share": 0.4071,
+          "n_non_overlap": 6,
+          "mean_fwd_return_non_overlap": -0.0031,
+          "positive_rate_non_overlap": 0.8333,
+          "nw_t_non_overlap": -0.096,
+          "p_value_non_overlap": 0.92319
+        },
+        "top_risk": {
+          "state_zh": "顶部风险",
+          "raw_state_days": 10,
+          "share": 0.0395,
+          "n_non_overlap": 1,
+          "mean_fwd_return_non_overlap": -0.0659,
+          "positive_rate_non_overlap": 0.0,
+          "nw_t_non_overlap": null,
+          "p_value_non_overlap": null
+        },
+        "bear": {
+          "state_zh": "熊市",
+          "raw_state_days": 34,
+          "share": 0.1344,
+          "n_non_overlap": 2,
+          "mean_fwd_return_non_overlap": 0.0223,
+          "positive_rate_non_overlap": 0.5,
+          "nw_t_non_overlap": null,
+          "p_value_non_overlap": null
+        },
+        "bottom_building": {
+          "state_zh": "底部构筑",
+          "raw_state_days": 7,
+          "share": 0.0277,
+          "n_non_overlap": 1,
+          "mean_fwd_return_non_overlap": 0.0421,
+          "positive_rate_non_overlap": 1.0,
+          "nw_t_non_overlap": null,
+          "p_value_non_overlap": null
+        },
+        "recovery_confirmed": {
+          "state_zh": "复苏确认",
+          "raw_state_days": 62,
+          "share": 0.2451,
+          "n_non_overlap": 4,
+          "mean_fwd_return_non_overlap": 0.0554,
+          "positive_rate_non_overlap": 1.0,
+          "nw_t_non_overlap": 6.092,
+          "p_value_non_overlap": 0.0
+        }
+      }
+    },
+    "2022_bear": {
+      "name_zh": "2022年熊市",
+      "start": "2021-11-01",
+      "end": "2023-03-31",
+      "sessions": 356,
+      "coverage_status": "full_equity_and_macro",
+      "spy_period_return": -0.089,
+      "spy_max_drawdown": -0.245,
+      "vix_peak": 36.45,
+      "state_day_counts": {
+        "strong_bull": 36,
+        "top_risk": 13,
+        "weak_bull": 34,
+        "bear": 146,
+        "recovery_confirmed": 127
+      },
+      "warning_fire_days": {
+        "W1_index_up_breadth_down": 0,
+        "W2_new_high_narrow_participation": 1,
+        "W3_tech_smallcap_divergence": 28,
+        "W4_vix_bond_vol_stress": 102,
+        "W5_expanding_new_lows": 0,
+        "W6_breadth_repair_from_extreme": 0
+      },
+      "per_state_forward_non_overlap": {
+        "strong_bull": {
+          "state_zh": "强势牛市",
+          "raw_state_days": 36,
+          "share": 0.1011,
+          "n_non_overlap": 3,
+          "mean_fwd_return_non_overlap": -0.0183,
+          "positive_rate_non_overlap": 0.3333,
+          "nw_t_non_overlap": -0.848,
+          "p_value_non_overlap": 0.39616
+        },
+        "weak_bull": {
+          "state_zh": "弱势牛市",
+          "raw_state_days": 34,
+          "share": 0.0955,
+          "n_non_overlap": 4,
+          "mean_fwd_return_non_overlap": 0.0053,
+          "positive_rate_non_overlap": 0.25,
+          "nw_t_non_overlap": 0.458,
+          "p_value_non_overlap": 0.64665
+        },
+        "top_risk": {
+          "state_zh": "顶部风险",
+          "raw_state_days": 13,
+          "share": 0.0365,
+          "n_non_overlap": 1,
+          "mean_fwd_return_non_overlap": 0.0607,
+          "positive_rate_non_overlap": 1.0,
+          "nw_t_non_overlap": null,
+          "p_value_non_overlap": null
+        },
+        "bear": {
+          "state_zh": "熊市",
+          "raw_state_days": 146,
+          "share": 0.4101,
+          "n_non_overlap": 9,
+          "mean_fwd_return_non_overlap": 0.0048,
+          "positive_rate_non_overlap": 0.6667,
+          "nw_t_non_overlap": 0.326,
+          "p_value_non_overlap": 0.7443
+        },
+        "recovery_confirmed": {
+          "state_zh": "复苏确认",
+          "raw_state_days": 127,
+          "share": 0.3567,
+          "n_non_overlap": 9,
+          "mean_fwd_return_non_overlap": -0.0119,
+          "positive_rate_non_overlap": 0.4444,
+          "nw_t_non_overlap": -0.82,
+          "p_value_non_overlap": 0.4122
+        }
+      }
+    },
+    "2023_plus": {
+      "name_zh": "2023年以来的市场周期",
+      "start": "2023-01-03",
+      "end": "2026-12-21",
+      "sessions": 996,
+      "coverage_status": "full_equity_and_macro",
+      "spy_period_return": 1.0205,
+      "spy_max_drawdown": -0.1876,
+      "vix_peak": 52.33,
+      "state_day_counts": {
+        "bear": 66,
+        "recovery_confirmed": 238,
+        "weak_bull": 172,
+        "top_risk": 140,
+        "strong_bull": 364,
+        "bottom_building": 16
+      },
+      "warning_fire_days": {
+        "W1_index_up_breadth_down": 167,
+        "W2_new_high_narrow_participation": 93,
+        "W3_tech_smallcap_divergence": 96,
+        "W4_vix_bond_vol_stress": 15,
+        "W5_expanding_new_lows": 0,
+        "W6_breadth_repair_from_extreme": 39
+      },
+      "per_state_forward_non_overlap": {
+        "strong_bull": {
+          "state_zh": "强势牛市",
+          "raw_state_days": 364,
+          "share": 0.3655,
+          "n_non_overlap": 27,
+          "mean_fwd_return_non_overlap": 0.0033,
+          "positive_rate_non_overlap": 0.5926,
+          "nw_t_non_overlap": 0.727,
+          "p_value_non_overlap": 0.46718
+        },
+        "weak_bull": {
+          "state_zh": "弱势牛市",
+          "raw_state_days": 172,
+          "share": 0.1727,
+          "n_non_overlap": 17,
+          "mean_fwd_return_non_overlap": 0.0178,
+          "positive_rate_non_overlap": 0.7647,
+          "nw_t_non_overlap": 2.334,
+          "p_value_non_overlap": 0.01959
+        },
+        "top_risk": {
+          "state_zh": "顶部风险",
+          "raw_state_days": 140,
+          "share": 0.1406,
+          "n_non_overlap": 13,
+          "mean_fwd_return_non_overlap": -0.0013,
+          "positive_rate_non_overlap": 0.5385,
+          "nw_t_non_overlap": -0.167,
+          "p_value_non_overlap": 0.86743
+        },
+        "bear": {
+          "state_zh": "熊市",
+          "raw_state_days": 66,
+          "share": 0.0663,
+          "n_non_overlap": 5,
+          "mean_fwd_return_non_overlap": 0.0578,
+          "positive_rate_non_overlap": 0.8,
+          "nw_t_non_overlap": 4.243,
+          "p_value_non_overlap": 2e-05
+        },
+        "bottom_building": {
+          "state_zh": "底部构筑",
+          "raw_state_days": 16,
+          "share": 0.0161,
+          "n_non_overlap": 2,
+          "mean_fwd_return_non_overlap": 0.0814,
+          "positive_rate_non_overlap": 1.0,
+          "nw_t_non_overlap": null,
+          "p_value_non_overlap": null
+        },
+        "recovery_confirmed": {
+          "state_zh": "复苏确认",
+          "raw_state_days": 238,
+          "share": 0.239,
+          "n_non_overlap": 16,
+          "mean_fwd_return_non_overlap": 0.0293,
+          "positive_rate_non_overlap": 0.9375,
+          "nw_t_non_overlap": 4.924,
+          "p_value_non_overlap": 0.0
+        }
+      }
+    }
+  },
+  "overall_per_state_forward_non_overlap": {
+    "strong_bull": {
+      "state_zh": "强势牛市",
+      "raw_state_days": 1070,
+      "share": 0.388,
+      "n_non_overlap": 70,
+      "mean_fwd_return_non_overlap": 0.0039,
+      "positive_rate_non_overlap": 0.6429,
+      "nw_t_non_overlap": 1.153,
+      "p_value_non_overlap": 0.24885
+    },
+    "weak_bull": {
+      "state_zh": "弱势牛市",
+      "raw_state_days": 584,
+      "share": 0.2117,
+      "n_non_overlap": 48,
+      "mean_fwd_return_non_overlap": 0.0145,
+      "positive_rate_non_overlap": 0.75,
+      "nw_t_non_overlap": 3.038,
+      "p_value_non_overlap": 0.00238
+    },
+    "top_risk": {
+      "state_zh": "顶部风险",
+      "raw_state_days": 190,
+      "share": 0.0689,
+      "n_non_overlap": 17,
+      "mean_fwd_return_non_overlap": -0.0029,
+      "positive_rate_non_overlap": 0.5294,
+      "nw_t_non_overlap": -0.355,
+      "p_value_non_overlap": 0.72225
+    },
+    "bear": {
+      "state_zh": "熊市",
+      "raw_state_days": 286,
+      "share": 0.1037,
+      "n_non_overlap": 18,
+      "mean_fwd_return_non_overlap": 0.0169,
+      "positive_rate_non_overlap": 0.6111,
+      "nw_t_non_overlap": 1.352,
+      "p_value_non_overlap": 0.17653
+    },
+    "bottom_building": {
+      "state_zh": "底部构筑",
+      "raw_state_days": 34,
+      "share": 0.0123,
+      "n_non_overlap": 4,
+      "mean_fwd_return_non_overlap": 0.0631,
+      "positive_rate_non_overlap": 1.0,
+      "nw_t_non_overlap": 6.462,
+      "p_value_non_overlap": 0.0
+    },
+    "recovery_confirmed": {
+      "state_zh": "复苏确认",
+      "raw_state_days": 443,
+      "share": 0.1606,
+      "n_non_overlap": 30,
+      "mean_fwd_return_non_overlap": 0.0208,
+      "positive_rate_non_overlap": 0.8,
+      "nw_t_non_overlap": 2.614,
+      "p_value_non_overlap": 0.00896
+    },
+    "unknown": {
+      "state_zh": "未知状态",
+      "raw_state_days": 151,
+      "share": 0.0547,
+      "n_non_overlap": 8,
+      "mean_fwd_return_non_overlap": 0.0118,
+      "positive_rate_non_overlap": 0.75,
+      "nw_t_non_overlap": 1.418,
+      "p_value_non_overlap": 0.15607
+    }
+  },
+  "warnings_eval_non_overlap": {
+    "W1_index_up_breadth_down": {
+      "raw_fire_days": 216,
+      "events_non_overlap": 20,
+      "confirmation_delay_days": 2,
+      "baseline_hit_rate": 0.1533,
+      "hit_rate": 0.1,
+      "lift_over_baseline": -0.0533,
+      "false_alarm_rate": 0.9,
+      "median_raw_lead_days": 18.5,
+      "net_effective_lead_days": 16.5,
+      "mean_fwd_return_non_overlap": 0.007,
+      "nw_t_non_overlap": 0.893,
+      "p_value_non_overlap": 0.37187
+    },
+    "W2_new_high_narrow_participation": {
+      "raw_fire_days": 113,
+      "events_non_overlap": 21,
+      "confirmation_delay_days": 1,
+      "baseline_hit_rate": 0.1533,
+      "hit_rate": 0.1905,
+      "lift_over_baseline": 0.0372,
+      "false_alarm_rate": 0.8095,
+      "median_raw_lead_days": 15.0,
+      "net_effective_lead_days": 14.0,
+      "mean_fwd_return_non_overlap": -0.0032,
+      "nw_t_non_overlap": -0.279,
+      "p_value_non_overlap": 0.78051
+    },
+    "W3_tech_smallcap_divergence": {
+      "raw_fire_days": 182,
+      "events_non_overlap": 24,
+      "confirmation_delay_days": 2,
+      "baseline_hit_rate": 0.1533,
+      "hit_rate": 0.25,
+      "lift_over_baseline": 0.0967,
+      "false_alarm_rate": 0.75,
+      "median_raw_lead_days": 15.0,
+      "net_effective_lead_days": 13.0,
+      "mean_fwd_return_non_overlap": 0.0009,
+      "nw_t_non_overlap": 0.12,
+      "p_value_non_overlap": 0.9043
+    },
+    "W4_vix_bond_vol_stress": {
+      "raw_fire_days": 155,
+      "events_non_overlap": 15,
+      "confirmation_delay_days": 1,
+      "baseline_hit_rate": 0.1533,
+      "hit_rate": 0.3333,
+      "lift_over_baseline": 0.18,
+      "false_alarm_rate": 0.6667,
+      "median_raw_lead_days": 4.0,
+      "net_effective_lead_days": 3.0,
+      "mean_fwd_return_non_overlap": 0.0242,
+      "nw_t_non_overlap": 1.538,
+      "p_value_non_overlap": 0.12407
+    },
+    "W5_expanding_new_lows": {
+      "raw_fire_days": 0,
+      "events_non_overlap": 0,
+      "confirmation_delay_days": 3,
+      "baseline_hit_rate": 0.1533,
+      "hit_rate": null,
+      "lift_over_baseline": null,
+      "false_alarm_rate": null,
+      "median_raw_lead_days": null,
+      "net_effective_lead_days": null,
+      "mean_fwd_return_non_overlap": null,
+      "nw_t_non_overlap": null,
+      "p_value_non_overlap": null
+    },
+    "W6_breadth_repair_from_extreme": {
+      "raw_fire_days": 76,
+      "events_non_overlap": 15,
+      "confirmation_delay_days": 2,
+      "baseline_hit_rate": 0.1533,
+      "hit_rate": 0.4,
+      "lift_over_baseline": 0.2467,
+      "false_alarm_rate": 0.6,
+      "median_raw_lead_days": 12.5,
+      "net_effective_lead_days": 10.5,
+      "mean_fwd_return_non_overlap": 0.0236,
+      "nw_t_non_overlap": 4.059,
+      "p_value_non_overlap": 5e-05
+    }
+  },
+  "baseline_comparison": {
+    "status": "completed",
+    "sessions": 2608,
+    "cost_bps": 10.0,
+    "execution": "next_close_shift_1",
+    "m01_defensive": {
+      "cagr": 0.088,
+      "ann_vol": 0.115,
+      "sharpe": 0.791,
+      "max_drawdown": -0.2421,
+      "annual_turnover": 5.17
+    },
+    "simple_sma200_trend": {
+      "cagr": 0.0993,
+      "ann_vol": 0.1198,
+      "sharpe": 0.85,
+      "max_drawdown": -0.2155,
+      "annual_turnover": 5.22
+    },
+    "spy_buy_and_hold": {
+      "cagr": 0.1417,
+      "ann_vol": 0.1773,
+      "sharpe": 0.836,
+      "max_drawdown": -0.338,
+      "annual_turnover": 0.0
+    },
+    "incremental_m01_minus_sma200": {
+      "ann_excess_return": -0.0109,
+      "nw_t": -0.645,
+      "p_value": 0.51884
+    },
+    "incremental_m01_minus_bh": {
+      "ann_excess_return": -0.0573,
+      "nw_t": -1.829,
+      "p_value": 0.06742
+    }
+  },
+  "note": "所有规则均为固定预注册公式，前瞻统计强制非重叠间隔 >= 20 交易日；未经校准的风险分不得表述为真实概率。"
+}

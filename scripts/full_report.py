@@ -26,6 +26,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 from tech_report import indicators, load, swing_levels  # noqa: E402
 from quant_lab import full_report_calibration as calibration  # noqa: E402
 from quant_lab import report_evidence as evidence, sip_sessions  # noqa: E402
+from quant_lab import unified_model as um  # noqa: E402
 
 RES = Path(os.environ.get("RESULT_DIR_STOCK", ROOT / "backtests" / "results"))
 ARROW = {None: "— 数据不足", 1: "🐂 偏多", 0: "➖ 中性", -1: "🐻 偏空"}
@@ -799,7 +800,8 @@ def main(tickers, *, daily_session=None):
                 "## 一、结论与六个方向（技术第一、资金第二、情绪第三；方法来自六位大师，💭 观察）", ""]
         if mv:
             head += [f"> **{mv}**", ""] + mo
-        head += ["### 历史校准（五维打分，📐）", "", f"> {conclusion}。", "",
+        head += ["### SQM 正式模型结论", "", um.format_formal_sqm(ROOT, t, um.expected_completed_session()), "",
+                 "### 历史校准（五维打分，📐）", "", f"> {conclusion}。", "",
                 "| 维度 | 描述判断 | 历史校准 |", "|---|---|---|"]
         head += [f"| {name} | 💭 {ARROW[value] if value is not None else '中性（未判方向）'} | "
                  f"{pillar_summary(standalone[name])} |" for name, question, answer, value in dimensions]

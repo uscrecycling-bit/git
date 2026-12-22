@@ -25,6 +25,7 @@ sys.path.insert(0, str(ROOT))
 from quant_lab import levels as lv  # noqa: E402
 from quant_lab import popular as pp  # noqa: E402
 from quant_lab import pro_model as pm  # noqa: E402
+from quant_lab import unified_model as um  # noqa: E402
 
 MAG7 = ["AAPL", "MSFT", "GOOGL", "AMZN", "META", "NVDA", "TSLA"]
 EXTRA = ["SPY", "QQQ"]
@@ -64,6 +65,13 @@ def near_levels(d: pd.DataFrame, spot: float):
     return f(res), f(sup)
 
 
+def sqm_fields(results, ticker: str, as_of) -> dict:
+    """Project the shared official SQM result into the scorecard JSON contract."""
+    result = um.current_result(results, ticker, as_of)
+    return {"formal_conclusion": result["conclusion"],
+            "formal_position_pct": round(result["position"] * 100, 2),
+            "sqm_status": result["status"], "sqm_as_of": result["as_of"]}
+
 def main():
     import yfinance as yf
 
@@ -89,6 +97,8 @@ def main():
 
     # 2) 价格（含非成分股）
     hist = yf.download(tickers, period="2y", auto_adjust=True, progress=False, group_by="ticker")
+    sqm_results = um.load_formal_results(ROOT / "data/resonance_board.csv")
+    target_session = um.expected_completed_session()
     fh = pp.finra_history(days=21)
     closes = {}
     rows = []
@@ -115,6 +125,7 @@ def main():
         row = {
             "ticker": tk, "group": "七大" if tk in MAG7 else ("指数" if tk in EXTRA else "自选"),
             "sector": sectors.get(tk), "price": round(spot, 2),
+            "price_as_of": pd.Timestamp(d.index[-1]).date().isoformat(),
             "chg1d": round(float(c.iloc[-1] / c.iloc[-2] - 1), 4), "chg1m": round(float(c.iloc[-1] / c.iloc[-22] - 1), 4),
             "ytd": round(float(ytd), 4), "from_high": round(float(spot / c.iloc[-252:].max() - 1), 4),
             "fg": None if not np.isfinite(fg := pp.fear_greed(d)) else round(fg),
@@ -129,8 +140,7 @@ def main():
             row["p_res_first"] = round(log(spot / s_px) / log(r_px / s_px) * 100)
         for k, name in (("VALUE", "value"), ("MOMENTUM", "momentum"), ("LOWRISK", "lowrisk"), ("MONEYFLOW", "moneyflow"), ("TOTAL", "total")):
             row[name] = pctl(comp[k], tk) if k in comp else None
-        w = float(res.targets.loc[dte].get(tk, 0.0)) if tk in res.targets.columns else 0.0
-        row["weight"] = round(w * 100, 2)
+        row.update(sqm_fields(sqm_results, tk, target_session))
         rows.append(row)
 
     dp = pp.darkpool_signal(fh[fh["Symbol"].isin(closes)] if not fh.empty else fh, pd.Series(closes))
@@ -143,7 +153,7 @@ def main():
     out = {
         "updated": pd.Timestamp.now(tz="America/New_York").strftime("%Y-%m-%d %H:%M"),
         "data_date": str(hist.index[-1].date()), "model_date": str(dte.date()),
-        "notes": "模型分数 = 全市场百分位（S&P 500 当前成分股，含幸存者偏差）；概率为随机游走基准，不是预测；仅供研究，不构成投资建议。",
+        "notes": "分析分数 = 全市场百分位观察值（S&P 500 当前成分股，含幸存者偏差）；正式结论和仓位只读取当日 data/resonance_board.csv 的 SQM 输出；数据日期不匹配时不展示正式结论。概率为随机游走基准，不是预测；仅供研究，不构成投资建议。",
         "rows": sorted(rows, key=lambda r: ({"七大": 0, "指数": 1, "自选": 2}[r["group"]], -(r["total"] or -1))),
     }
     dest = ROOT / "docs"
