@@ -354,7 +354,7 @@ def test_live_transport_stays_closed_without_authorization():
         "data", mode="live", endpoint="http://evil.test", opener=opener,
         token_supplier=lambda: "plain-token-value", allow_live=True, allowed_hosts={"evil.test"},
     )
-    assert blocked.call("quote", {"ticker": "SPY"}, "h")["reason"] == "live_host_not_authorized"
+    assert blocked.call("quote", {"ticker": "SPY"}, "h", subject="reviewer")["reason"] == "live_host_not_authorized"
     assert opened["n"] == 0
     default = ReadOnlyMcpClient("data")
     assert default.call("quote", {"ticker": "SPY"}, "d")["reason"] == "mcp_not_connected"
@@ -370,6 +370,7 @@ def test_live_transport_stays_closed_without_authorization():
             "jsonrpc": "2.0",
             "id": "live-1",
             "result": {"structuredContent": {
+                "schema_version": "sqrc-bot-readonly-1",
                 "ok": True, "status": "ok", "source": "injected", "as_of": "2026-12-19",
                 "data": {"echo": "plain-token-value"},
             }},
@@ -380,7 +381,7 @@ def test_live_transport_stays_closed_without_authorization():
         token_supplier=lambda: "plain-token-value", allow_live=True,
         allowed_hosts={"data.example.test"},
     )
-    result = live.call("quote", {"ticker": "SPY"}, "live-1")
+    result = live.call("quote", {"ticker": "SPY"}, "live-1", subject="reviewer")
     assert result["evidence"] == "live"
     assert result["invoked"] is True
     assert "plain-token-value" not in str(result)
@@ -612,4 +613,93 @@ def test_news_does_not_reuse_another_ticker():
     assert "TSLA事件" not in later.reply
     assert "NVDA事件" not in later.reply
     assert later.evidence == "dependency"
+
+
+def test_revoked_live_permission_does_not_reuse_cache():
+    calls = {"n": 0}
+
+    def opener(request):
+        calls["n"] += 1
+        return {"http_status": 200, "body": {
+            "jsonrpc": "2.0",
+            "id": request["body"]["id"],
+            "result": {"structuredContent": {
+                "schema_version": "sqrc-bot-readonly-1",
+                "ok": True, "status": "ok", "source": "injected", "as_of": "2026-12-22T15:00:00Z",
+                "data": {"close": 321},
+            }},
+        }}
+
+    client = ReadOnlyMcpClient(
+        "data", mode="live", endpoint="https://data.example.test", opener=opener,
+        token_supplier=lambda: "plain-token-value", allow_live=True,
+        allowed_hosts={"data.example.test"},
+    )
+    first = client.call("quote", {"ticker": "SPY"}, "same", session_id="s", subject="reviewer")
+    assert first["ok"] is True and first["data"]["close"] == 321
+    client.allow_live = False
+    second = client.call("quote", {"ticker": "SPY"}, "same", session_id="s", subject="reviewer")
+    assert second["ok"] is False
+    assert second.get("data") is None
+    assert second["reason"] == "live_not_authorized"
+    assert calls["n"] == 1
+    unknown = ReadOnlyMcpClient(
+        "data", mode="live", endpoint="https://data.example.test", opener=opener,
+        token_supplier=lambda: "plain-token-value", allow_live=True,
+        allowed_hosts={"data.example.test"},
+    ).call("quote", {"ticker": "SPY"}, "other")
+    assert unknown["reason"] == "unknown_subject"
+    assert calls["n"] == 1
+
+
+def test_realtime_claim_rejects_sunday_stale_and_disconnected():
+    from datetime import datetime, timezone
+
+    from apps.grok_research_client.evidence import claim_realtime, unwrap_rpc
+
+    sunday = datetime(2026, 12, 20, 15, 0, tzinfo=timezone.utc)
+    liar = {
+        "evidence": "live", "ok": True, "source": "alpaca", "source_provider": "alpaca",
+        "schema_version": "sqrc-data-2", "license_status": "granted", "source_verified": True,
+        "market_open": True, "market_session": "regular", "is_realtime": True,
+        "delay_seconds": 0, "freshness": "stale", "quality": "stale",
+        "stream_status": "disconnected", "realtime_entitled": False,
+        "as_of": "2026-12-20T15:00:00Z",
+    }
+    assert claim_realtime(liar, now=sunday) is False
+    payload, error = unwrap_rpc({"ok": True, "data": {"close": 42}}, "right", require_id=True)
+    assert error == "rpc_not_envelope"
+    assert payload == {}
+    tuesday = datetime(2026, 12, 22, 15, 0, tzinfo=timezone.utc)
+    good = {
+        "evidence": "live", "ok": True, "source": "alpaca", "source_provider": "alpaca",
+        "license_status": "granted", "source_verified": True, "realtime_entitled": True,
+        "freshness": "fresh", "quality": "fresh", "stream_status": "ok",
+        "connection_mode": "streaming", "heartbeat_age_seconds": 5, "delay_seconds": 10,
+        "as_of": "2026-12-22T14:59:50Z",
+    }
+    assert claim_realtime(good, now=tuesday) is True
+    assert claim_realtime(good, now=sunday) is False
+
+
+def test_failed_session_retries_when_a_model_client_appears():
+    bare = ResearchCommander()
+    session = ResearchSession("s")
+    first = bare.handle("分析TSLA", session)
+    assert first.evidence == "not_connected"
+    assert first.duplicate is False
+
+    def handler(tool, args):
+        return {"ok": True, "status": "ok", "source": "mock", "as_of": "2026-12-19",
+                "market_open": False, "freshness": "daily_snapshot", "model_version": "m",
+                "data": {"close": 5}}
+
+    bare.bot = ReadOnlyMcpClient("bot", mode="mock", handler=handler)
+    bare.data = ReadOnlyMcpClient("data", mode="mock", handler=handler)
+    second = bare.handle("分析TSLA", session)
+    assert second.duplicate is False
+    assert second.evidence == "mock"
+    assert second.calls
+    assert "收盘 5" in second.reply
+
 

@@ -12,6 +12,7 @@ different binding is a collision, not a hit.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import time
 import uuid
@@ -87,6 +88,40 @@ class ReadOnlyMcpClient:
         self._hits: list[float] = []
         self._cache: OrderedDict[str, dict] = OrderedDict()
 
+    def auth_stamp(self) -> str:
+        return json.dumps(
+            {
+                "mode": self.mode,
+                "allow_live": bool(self.allow_live),
+                "endpoint": self.endpoint or "",
+                "hosts": sorted(self.allowed_hosts),
+                "opener": self.opener is not None,
+                "token": self.token_supplier is not None,
+            },
+            sort_keys=True,
+        )
+
+    def _token_digest(self) -> str | None:
+        if self.token_supplier is None:
+            return None
+        try:
+            token = self.token_supplier()
+        except Exception:
+            return None
+        if not isinstance(token, str) or not token or token.startswith("env:"):
+            return None
+        return hashlib.sha256(token.encode()).hexdigest()
+
+    def _live_permission_current(self, previous: str | None) -> bool:
+        if self.mode != "live" or not self.allow_live:
+            return False
+        if not self.endpoint or not host_allowed(self.endpoint, self.allowed_hosts):
+            return False
+        if self.opener is None:
+            return False
+        digest = self._token_digest()
+        return bool(digest) and digest == previous
+
     def revoke_cache(self) -> None:
         self._cache.clear()
 
@@ -106,6 +141,11 @@ class ReadOnlyMcpClient:
         denied = self._denied(tool, arguments, request_id)
         if denied is not None:
             return denied
+        if self.mode == "live" and not (isinstance(subject, str) and subject.strip()):
+            return self._envelope(
+                tool, arguments, request_id, ok=False, status="unauthorized",
+                reason="unknown_subject", invoked=False,
+            )
         binding = self._binding(tool, arguments, session_id, subject)
         if not ephemeral:
             cached = self._lookup(request_id, binding, tool, arguments)
@@ -200,6 +240,12 @@ class ReadOnlyMcpClient:
                 tool, arguments, request_id, ok=False, status="denied",
                 reason="request_id_collision", invoked=False,
             )
+        if entry.get("auth") != self.auth_stamp():
+            self._cache.pop(request_id, None)
+            return None
+        if entry["env"].get("evidence") == "live" and not self._live_permission_current(entry.get("token_digest")):
+            self._cache.pop(request_id, None)
+            return None
         age = self.clock() - entry["stored_at"]
         ttl = _REALTIME_TTL if entry["env"].get("is_realtime") is True else _CACHE_TTL
         if age > ttl:
@@ -214,7 +260,13 @@ class ReadOnlyMcpClient:
         return cached
 
     def _remember(self, request_id: str, binding: str, env: dict) -> None:
-        self._cache[request_id] = {"binding": binding, "stored_at": self.clock(), "env": dict(env)}
+        self._cache[request_id] = {
+            "binding": binding,
+            "stored_at": self.clock(),
+            "auth": self.auth_stamp(),
+            "token_digest": self._token_digest() if env.get("evidence") == "live" else None,
+            "env": dict(env),
+        }
         self._cache.move_to_end(request_id)
         while len(self._cache) > _CACHE_LIMIT:
             self._cache.popitem(last=False)
@@ -375,6 +427,9 @@ class ReadOnlyMcpClient:
             contract=mapped["contract"],
             frequency=mapped["frequency"],
             delay_seconds=mapped["delay_seconds"],
+            connection_mode=mapped["connection_mode"],
+            stream_status=mapped["stream_status"],
+            heartbeat_age_seconds=mapped["heartbeat_age_seconds"],
             archive_report_id=mapped["archive_report_id"],
             archive_authorized=mapped["archive_authorized"] is True,
             events=mapped["events"],
@@ -432,6 +487,9 @@ class ReadOnlyMcpClient:
             "contract": None,
             "frequency": None,
             "delay_seconds": None,
+            "connection_mode": None,
+            "stream_status": None,
+            "heartbeat_age_seconds": None,
             "archive_report_id": None,
             "archive_authorized": False,
             "events": None,

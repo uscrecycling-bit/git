@@ -49,25 +49,43 @@ def finite_number(value: Any) -> float | None:
 
 
 def unwrap_rpc(raw: Any, request_id: str, *, require_id: bool) -> tuple[dict, str | None]:
-    """Return payload, error. isError wins over structuredContent.ok."""
+    """Return payload, error. Live calls must be a JSON-RPC 2.0 envelope.
+
+    isError wins over structuredContent.ok. A bare dict is not an envelope
+    when require_id is set, even if it contains ok=True.
+    """
     if not isinstance(raw, dict):
         return {}, "malformed_result"
+    if require_id:
+        if raw.get("jsonrpc") != "2.0":
+            return {}, "rpc_not_envelope"
+        if type(raw.get("id")) is not str or raw.get("id") != request_id:
+            return {}, "rpc_id_mismatch"
+        if raw.get("error") or raw.get("isError") is True:
+            return {}, "rpc_error"
+        result = raw.get("result")
+        if not isinstance(result, dict) or result.get("isError") is True:
+            return {}, "rpc_error" if isinstance(result, dict) else "malformed_result"
+        content = result.get("structuredContent")
+        if not isinstance(content, dict) or content.get("isError") is True:
+            return {}, "rpc_error" if isinstance(content, dict) else "malformed_result"
+        schema = content.get("schema_version")
+        if schema not in {DATA_SCHEMA, "sqrc-bot-readonly-1"}:
+            return {}, "unknown_schema"
+        return content, None
     rpc = any(key in raw for key in ("jsonrpc", "result", "error", "isError"))
     if not rpc:
         if "id" in raw and str(raw.get("id")) != str(request_id):
             return {}, "rpc_id_mismatch"
         return raw, None
-    if require_id or "id" in raw:
-        if "id" not in raw or str(raw.get("id")) != str(request_id):
-            return {}, "rpc_id_mismatch"
-    if raw.get("error"):
-        return {}, "rpc_error"
-    if raw.get("isError") is True:
+    if "id" in raw and str(raw.get("id")) != str(request_id):
+        return {}, "rpc_id_mismatch"
+    if raw.get("error") or raw.get("isError") is True:
         return {}, "rpc_error"
     result = raw.get("result") if isinstance(raw.get("result"), dict) else raw
-    if result.get("isError") is True:
+    if isinstance(result, dict) and result.get("isError") is True:
         return {}, "rpc_error"
-    content = result.get("structuredContent")
+    content = result.get("structuredContent") if isinstance(result, dict) else None
     if isinstance(content, dict):
         if content.get("isError") is True:
             return {}, "rpc_error"
@@ -92,46 +110,97 @@ def map_payload(raw: dict) -> dict:
 
 
 def claim_realtime(row: dict, *, now: datetime | None = None) -> bool:
-    """True only for an authorized live row that still passes the #159 guard."""
+    """Fail closed. Payload flags alone never prove a live session."""
     if row.get("evidence") != "live" or row.get("ok") is not True:
         return False
-    if row.get("is_realtime") is not True or row.get("market_open") is not True:
+    if row.get("realtime_entitled") is not True:
         return False
-    if row.get("market_session") not in OPEN_SESSIONS:
+    if row.get("freshness") != "fresh" or row.get("quality") != "fresh":
         return False
-    if row.get("license_status") not in (None, "granted"):
+    if row.get("stream_status") != "ok":
+        return False
+    if row.get("connection_mode") not in {"live", "streaming"}:
+        return False
+    heartbeat = finite_number(row.get("heartbeat_age_seconds"))
+    if heartbeat is None or heartbeat < 0 or heartbeat > 90:
+        return False
+    if row.get("license_status") != "granted" or row.get("source_verified") is not True:
         return False
     flags = [flag for flag in (row.get("license_flags") or []) if isinstance(flag, str)]
     if any(flag in _BLOCK_FLAGS for flag in flags):
         return False
-    entitled = "realtime_authorized" in flags or row.get("realtime_entitled") is True
-    if row.get("schema_version") == DATA_SCHEMA:
-        if row.get("license_status") != "granted" or row.get("source_verified") is not True:
-            return False
-    elif not entitled:
-        return False
     source = str(row.get("source") or "").lower()
     provider = str(row.get("source_provider") or source).lower()
-    if provider in NON_REALTIME_SOURCES or source in NON_REALTIME_SOURCES or "mock" in source:
+    if not source or provider in NON_REALTIME_SOURCES or source in NON_REALTIME_SOURCES or "mock" in source:
         return False
     delay = finite_number(row.get("delay_seconds"))
     if delay is None or delay < 0 or delay > _REALTIME_MAX_AGE:
         return False
-    return _as_of_is_fresh(row.get("as_of"), now)
+    current = now or datetime.now(timezone.utc)
+    if not _as_of_is_fresh(row.get("as_of"), current):
+        return False
+    event = _parse_time(row.get("as_of"))
+    if event is None or not in_nyse_regular(current) or not in_nyse_regular(event):
+        return False
+    return True
+
+
+_NYSE_HOLIDAYS = frozenset({
+    "2024-01-01", "2024-01-15", "2024-02-19", "2024-03-29", "2024-05-27",
+    "2024-06-19", "2024-07-04", "2024-09-02", "2024-11-28", "2024-12-25",
+    "2025-01-01", "2025-01-09", "2025-01-20", "2025-02-17", "2025-04-18",
+    "2025-05-26", "2025-06-19", "2025-07-04", "2025-09-01", "2025-11-27",
+    "2025-12-25",
+    "2026-01-01", "2026-01-19", "2026-02-16", "2026-04-03", "2026-05-25",
+    "2026-06-19", "2026-07-03", "2026-09-07", "2026-11-26", "2026-12-25",
+    "2027-01-01", "2027-01-18", "2027-02-15", "2027-03-26", "2027-05-31",
+    "2027-06-18", "2027-07-05", "2027-09-06", "2027-11-25", "2027-12-24",
+})
+_NYSE_EARLY = frozenset({
+    "2024-07-03", "2024-11-29", "2024-12-24",
+    "2025-07-03", "2025-11-28", "2025-12-24",
+    "2026-11-27", "2026-12-24",
+    "2027-11-26",
+})
+
+
+def in_nyse_regular(stamp: datetime) -> bool:
+    """Weekday regular session in New York. Ignores a caller's market_open flag."""
+    try:
+        from zoneinfo import ZoneInfo
+        local = stamp.astimezone(ZoneInfo("America/New_York"))
+    except Exception:
+        return False
+    if local.weekday() >= 5:
+        return False
+    day = local.date().isoformat()
+    if day in _NYSE_HOLIDAYS:
+        return False
+    minutes = local.hour * 60 + local.minute
+    close = 13 * 60 if day in _NYSE_EARLY else 16 * 60
+    return 9 * 60 + 30 <= minutes < close
+
+
+def _parse_time(value: Any) -> datetime | None:
+    if not isinstance(value, str) or len(value) < 19:
+        return None
+    try:
+        stamp = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if stamp.tzinfo is None:
+        stamp = stamp.replace(tzinfo=timezone.utc)
+    return stamp.astimezone(timezone.utc)
 
 
 def _as_of_is_fresh(value: Any, now: datetime | None) -> bool:
-    if not isinstance(value, str) or len(value) < 19:
+    stamp = _parse_time(value)
+    if stamp is None:
         return False
-    text = value.replace("Z", "+00:00")
-    try:
-        stamp = datetime.fromisoformat(text)
-    except ValueError:
-        return False
-    if stamp.tzinfo is None:
-        stamp = stamp.replace(tzinfo=timezone.utc)
     current = now or datetime.now(timezone.utc)
-    age = (current - stamp.astimezone(timezone.utc)).total_seconds()
+    if current.tzinfo is None:
+        current = current.replace(tzinfo=timezone.utc)
+    age = (current.astimezone(timezone.utc) - stamp).total_seconds()
     return 0 <= age <= _REALTIME_MAX_AGE
 
 
@@ -201,6 +270,9 @@ def _common(raw: dict, *, ok: bool, status: str, market_open: bool | None, is_rt
         "contract": contract,
         "frequency": raw.get("frequency") if isinstance(raw.get("frequency"), str) else None,
         "delay_seconds": finite_number(raw.get("delay_seconds")),
+        "connection_mode": raw.get("connection_mode") if isinstance(raw.get("connection_mode"), str) else None,
+        "stream_status": raw.get("stream_status") if isinstance(raw.get("stream_status"), str) else None,
+        "heartbeat_age_seconds": finite_number(raw.get("heartbeat_age_seconds")),
         "archive_report_id": raw.get("archive_report_id") if isinstance(raw.get("archive_report_id"), str) else None,
         "archive_authorized": raw.get("archive_authorized") is True,
         "events": raw.get("events") if isinstance(raw.get("events"), list) else None,

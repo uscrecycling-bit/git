@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import time
 import uuid
 from dataclasses import dataclass, field
 
@@ -43,11 +44,13 @@ class ResearchCommander:
         data: ReadOnlyMcpClient | None = None,
         ledger: FeedbackLedger | None = None,
         ids=None,
+        clock=None,
     ):
         self.bot = bot or ReadOnlyMcpClient("bot")
         self.data = data or ReadOnlyMcpClient("data")
         self.ledger = ledger or FeedbackLedger()
         self._ids = ids or _Ids()
+        self.clock = clock or time.monotonic
 
     def handle(self, text: str, session: ResearchSession | None = None) -> TurnResult:
         session = session or ResearchSession(session_id="local")
@@ -69,7 +72,12 @@ class ResearchCommander:
             {"kind": parsed.kind, "tickers": parsed.tickers, "timeframe": timeframe, "plan": plan},
             ensure_ascii=False,
         )
-        if session.last_signature == signature and session.last_reply and not parsed.refresh:
+        if (
+            session.last_signature == signature
+            and session.last_reply
+            and not parsed.refresh
+            and _can_replay(self, session)
+        ):
             previous = session.history[-1]["request_ids"] if session.history else []
             turn_id = previous[0] if previous else "dup"
             replay_results = _scoped(session.last_results, parsed.tickers)
@@ -151,6 +159,11 @@ class ResearchCommander:
         })
         session.last_evidence = evidence
         session.last_results = scoped
+        session.last_cached_at = self.clock()
+        session.last_auth = _auth_stamp(self)
+        session.last_ok = (not scoped and evidence == "dependency") or (
+            bool(scoped) and all(row.get("ok") is True for row in scoped)
+        )
         session.remember(
             kind=parsed.kind,
             tickers=parsed.tickers,
@@ -168,6 +181,23 @@ class ResearchCommander:
             evidence=evidence,
             archive_report_id=archive_id,
         )
+
+
+def _can_replay(self, session: ResearchSession) -> bool:
+    if session.last_evidence in {None, "not_connected"} or not session.last_ok:
+        return False
+    if session.last_auth != _auth_stamp(self):
+        return False
+    if session.last_cached_at is None:
+        return False
+    ttl = 5.0 if session.last_evidence == "live" else 30.0
+    return self.clock() - session.last_cached_at <= ttl
+
+
+def _auth_stamp(self) -> str:
+    bot = self.bot.auth_stamp() if hasattr(self.bot, "auth_stamp") else ""
+    data = self.data.auth_stamp() if hasattr(self.data, "auth_stamp") else ""
+    return bot + "|" + data
 
 
 def build_plan(kind: str, tickers: list[str]) -> list[tuple[str, str, dict]]:

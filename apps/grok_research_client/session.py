@@ -17,6 +17,9 @@ class ResearchSession:
     last_reply: str | None = None
     last_evidence: str | None = None
     last_results: list[dict] = field(default_factory=list)
+    last_cached_at: float | None = None
+    last_auth: str | None = None
+    last_ok: bool = False
     history: list[dict] = field(default_factory=list)
 
     def remember(
