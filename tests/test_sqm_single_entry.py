@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 
 import pandas as pd
 
@@ -123,7 +124,7 @@ def test_website_sixa_discord_and_report_share_one_formal_result(tmp_path):
         website = sqm_fields(results, ticker, day)
         sixa = sqm_payload(results, ticker, day)
         discord = append_sqm_result("分析正文", tmp_path, ticker)
-        report = format_formal_sqm(tmp_path, ticker, day) + "\\n" + format_shared_analysis(tmp_path, ticker, day)
+        report = format_formal_sqm(tmp_path, ticker, day) + "\n" + format_shared_analysis(tmp_path, ticker, day)
         shared = shared_analysis_result(tmp_path, ticker, day)
         assert website["formal_conclusion"] in discord and website["formal_conclusion"] in report
         assert f"{website['formal_position_pct']:.1f}%" in discord
@@ -133,3 +134,9 @@ def test_website_sixa_discord_and_report_share_one_formal_result(tmp_path):
         assert sixa["position_pct"] == website["formal_position_pct"]
         assert sixa["status"] == website["sqm_status"] == "current"
         assert set(shared["domains"]) == set(domain_ids)
+        assert shared["domains"] == json.loads(sixa_path.read_text(encoding="utf-8"))["instruments"][ticker]["analysis"]["domains"]
+
+    html = (Path(__file__).resolve().parents[1] / "docs" / "index.html").read_text(encoding="utf-8")
+    assert 'fetch("sixa.json?' in html
+    assert 'ANALYSIS=s.instruments||{}' in html
+    assert 'v3data?.status==="current"' in html
