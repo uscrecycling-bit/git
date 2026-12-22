@@ -8,15 +8,18 @@
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import math
+from datetime import date, datetime, time as dt_time
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
 SCHEMA = "sqrc-m06-flow-1"
-MODEL_VERSION = "m06-flow-0.2.0"
+ANALYSIS_SCHEMA = "sqrc.analysis_result.v1"
+MODEL_VERSION = "m06-flow-0.3.0"
 WEIGHT = 0
 HORIZONS = (1, 3, 5, 10, 20, 60)
 MIN_PRINTS = 20
@@ -28,7 +31,6 @@ SPLIT_GAP_S = 2.0
 CLUSTER_WINDOW_S = 30.0
 COST_BPS = 10.0
 MIN_STUDY_N = 30
-STALE_CALENDAR_DAYS = 4
 SKIP_CONDITIONS = {"T", "U", "W", "4", "7", "9", "B", "C", "G", "H", "M", "N", "P", "Q", "R", "V", "Z"}
 UNIVERSE = ("TSLA", "NVDA", "SPCX", "VST", "SPY", "QQQ")
 
@@ -63,6 +65,7 @@ def analyze(
     slot_history: pd.DataFrame | None = None,
     wyckoff_label: str | None = None,
     schwab_authorized: bool = False,
+    opens: pd.DataFrame | None = None,
 ) -> dict:
     """Assemble one observation. ``schwab_authorized`` is ignored on purpose.
 
@@ -103,15 +106,20 @@ def analyze(
         direction = direction_report(labeled)
         dark = dark_pool_from_tape(labeled)
         curves = active_flow_curve(labeled)
+        curves["dynamic_large_net"] = large.get("dynamic_large_net")
+        curves["dynamic_large_buy"] = large.get("dynamic_large_buy")
+        curves["dynamic_large_sell"] = large.get("dynamic_large_sell")
+        curves["ordinary_active_net"] = curves.get("net_notional")
     elif daily is not None and "场外占比" in daily.columns and len(daily):
         dark = dark_pool_from_daily(daily)
 
     horizons = horizon_trends(daily) if daily is not None and len(daily) else {"available": False, "reason": "no_daily"}
     state = behavior_state(daily, direction)
     cross = wyckoff_cross_check(state["name"], wyckoff_label)
-    study = incremental_study(daily) if daily is not None and len(daily) else {"status": "insufficient", "reason": "no_daily"}
-    quality = _quality(daily_gate, tape_gate, tape is not None and len(tape) if tape is not None else False)
+    study = incremental_study(daily, opens=opens) if daily is not None and len(daily) else {"status": "insufficient", "reason": "no_daily"}
+    quality = _quality(daily_gate, tape_gate, bool(tape is not None and len(tape)))
     separated = _separated(dark, direction, daily)
+    snapshot = _flow_snapshot(daily, as_of)
     payload = {
         "schema": SCHEMA,
         "domain": "M06",
@@ -134,6 +142,7 @@ def analyze(
         "state": state,
         "wyckoff_cross_check": cross,
         "backtest": study,
+        "snapshot": snapshot,
         "history_note": (
             "data/flow 的大单净买是既有固定门槛汇总。"
             "动态门槛只使用同一交易时段里、该笔成交之前的成交，不含未来成交。"
@@ -166,6 +175,9 @@ def classify_direction(trades: pd.DataFrame, quotes: pd.DataFrame | None = None,
     frame, _gate = _gate_tape(frame, as_of)
     frame["duplicate"] = _duplicate_mask(frame)
     frame["off_exchange"] = _off_exchange(frame)
+    segments = [_segment(value) for value in frame["time"]]
+    frame["session_date"] = [item[0] for item in segments]
+    frame["segment"] = [item[1] for item in segments]
     frame["reason"] = _print_reasons(frame)
     _attach_quotes(frame, quotes, max_quote_age_s)
     tick = _lit_tick_signs(frame)
@@ -196,7 +208,6 @@ def classify_direction(trades: pd.DataFrame, quotes: pd.DataFrame | None = None,
 
 
 def large_trade_report(frame: pd.DataFrame, *, adv: float | None = None, slot_history: pd.DataFrame | None = None) -> dict:
-    usable = frame.loc[~frame["duplicate"] & frame["reason"].isin(["", "abnormal"]) == False].copy() if "reason" in frame.columns else frame.loc[~frame["duplicate"]].copy()
     usable = frame.loc[_signable_row(frame)].copy()
     flags, rule, methods = _causal_large_flags(usable, adv=adv, slot_history=slot_history)
     usable = usable.copy()
@@ -204,6 +215,8 @@ def large_trade_report(frame: pd.DataFrame, *, adv: float | None = None, slot_hi
     splits = suspect_splits(usable)
     usable["suspect_split"] = splits
     large = usable.loc[usable["large"] & ~usable["suspect_split"]]
+    dynamic_buy = _side_notional(large, "buy")
+    dynamic_sell = _side_notional(large, "sell")
     frequency = float(usable["large"].mean()) if len(usable) else None
     cluster = _cluster_rate(large)
     impact = _impact(usable)
@@ -220,8 +233,11 @@ def large_trade_report(frame: pd.DataFrame, *, adv: float | None = None, slot_hi
         "large_frequency": frequency,
         "cluster_rate": cluster,
         "suspect_split_count": int(usable["suspect_split"].sum()) if len(usable) else 0,
+        "dynamic_large_buy": dynamic_buy,
+        "dynamic_large_sell": dynamic_sell,
+        "dynamic_large_net": dynamic_buy - dynamic_sell,
         "impact": impact,
-        "note": "门槛只用同一交易时段内、该笔之前的成交。不用未来成交，也不把两个时段混成一个分布。",
+        "note": "动态大单净额只统计同一盘前、盘中或盘后里、当时已发生的大单。它不是普通主动成交净额，也不是机构净流入。",
     }
 
 
@@ -416,17 +432,15 @@ def wyckoff_cross_check(state_name: str, wyckoff_label: str | None) -> dict:
     }
 
 
-def incremental_study(daily: pd.DataFrame, horizon: int = 5, min_n: int = MIN_STUDY_N) -> dict:
-    """Enter at the next session open and exit at a later open. Close-to-close is not used."""
+def incremental_study(daily: pd.DataFrame, horizon: int = 5, min_n: int = MIN_STUDY_N, opens: pd.DataFrame | None = None) -> dict:
+    """Enter at the next NYSE session open. Close prices are never a substitute."""
     frame = _normalize_daily(daily)
     if frame.empty or "大单净买" not in frame.columns:
         return {"status": "insufficient", "reason": "missing_columns", "weight": WEIGHT}
-    if "开盘" not in frame.columns:
+    book, open_source = _open_book(frame, opens)
+    if book is None:
         return {"status": "insufficient", "reason": "missing_executable_open", "weight": WEIGHT, "note": "没有下一交易日开盘价，不用收盘价代替。"}
-    opened = frame["开盘"].astype(float)
-    entry = opened.shift(-1)
-    exit_price = opened.shift(-(1 + horizon))
-    forward = exit_price / entry - 1
+    forward = _next_open_returns(frame, book, horizon)
     signal = frame["大单净买"].astype(float).gt(0) & forward.notna()
     valid = forward.notna()
     result = {
@@ -435,11 +449,14 @@ def incremental_study(daily: pd.DataFrame, horizon: int = 5, min_n: int = MIN_ST
         "horizon": horizon,
         "entry": "next_session_open",
         "exit": f"open_after_{horizon}_sessions",
+        "open_source": open_source,
+        "adjustment": "unknown",
         "cost_bps": COST_BPS,
         "n_valid": int(valid.sum()),
         "n_signal": int(signal.sum()),
         "last_rows_withheld": horizon + 1,
-        "significance": "not_computed",
+        "probability": None,
+        "significance": {"status": "not_computed", "method": "newey_west", "promotes_weight": False},
     }
     if int(signal.sum()) < min_n or int(valid.sum()) < min_n:
         result["status"] = "insufficient"
@@ -449,20 +466,19 @@ def incremental_study(daily: pd.DataFrame, horizon: int = 5, min_n: int = MIN_ST
     cost = COST_BPS / 10000.0
     positions = np.flatnonzero(valid.to_numpy())
     cut = max(min_n, int(len(positions) * 0.7))
-    inside, outside = positions[:cut], positions[cut:]
-    sample = forward.loc[signal] - float(forward.loc[valid].mean())
+    outside = positions[cut:]
     result.update({
         "incremental_gross": gross,
         "incremental_after_cost": gross - cost,
         "false_positive_rate": float((forward.loc[signal] <= 0).mean()),
         "persistence_lag1": _persistence(frame["大单净买"].astype(float)),
-        "in_sample_n": int(len(inside)),
+        "in_sample_n": int(len(positions[:cut])),
         "out_of_sample_n": int(len(outside)),
         "out_of_sample_incremental": _subset_increment(forward, signal, outside),
         "divergence": _divergence_effect(frame, forward, horizon) if "收盘" in frame.columns else {"status": "insufficient", "reason": "missing_close"},
         "liquidity": _liquidity_precision(frame, forward, signal),
-        "significance": _significance(sample),
-        "note": "描述性检验假设收益独立，实际重叠，不能据此升权。",
+        "significance": _significance(forward.loc[signal], horizon),
+        "note": "重叠持有用 Newey-West。这不是上涨或下跌概率，也不能升权。",
     })
     return result
 
@@ -520,20 +536,36 @@ def chinese_report(payload: dict) -> str:
     lines.append(f"威科夫对照：{cross['agreement']}。没有把对照结果加进分数。")
     for item in payload["unavailable"]:
         lines.append(f"不可用：{item['source']}（{item['reason']}）。")
-    lines.append("动态大单门槛只用当时已经发生的同一时段成交。")
-    lines.append("场外成交、FINRA ATS、机构持仓和主动成交方向分开列示，没有合成机构净流入。")
-    lines.append(f"数据质量：{payload.get('quality')}。不是实时行情。" )
+    ordinary = (payload.get("active_flow") or {}).get("ordinary_active_net")
+    dynamic = (payload.get("large_trade") or {}).get("dynamic_large_net")
+    if ordinary is None and dynamic is None:
+        lines.append("没有逐笔。动态大单净额和普通主动成交净额都不可用，不互相顶替。")
+    else:
+        lines.append(f"普通主动成交净额 {ordinary}。动态大单净额 {dynamic}。这两个数不相同，也都不是机构净流入。")
+    lines.append("图和正文用同一份过滤后的快照。日频图是固定门槛汇总，不叫动态大单。")
+    lines.append(f"数据质量：{payload.get('quality')}。新鲜度按美东交易日历，不是固定日历日。不是实时行情。")
+    study = payload["backtest"]
+    if study.get("open_source"):
+        lines.append(f"回测开盘价来源：{study['open_source']}。复权状态：未知。")
+    if (study.get("significance") or {}).get("method") == "newey_west" and study.get("status") != "insufficient":
+        lines.append("统计检验是 Newey-West，对应重叠持有。没有给出上涨或下跌概率。")
     return "\n".join(lines)
 
 
 def charts(payload: dict, daily: pd.DataFrame | None = None, tape: pd.DataFrame | None = None) -> dict[str, str]:
-    frame = _normalize_daily(daily) if daily is not None else pd.DataFrame()
-    net = frame["大单净买"].astype(float).tolist() if "大单净买" in frame.columns else []
+    """Draw only the filtered snapshot already used by the report. Extra frames are ignored."""
+    del daily
+    snap = payload.get("snapshot") or {}
+    net = [float(value) for value in snap.get("large_net") or []]
+    close = [float(value) for value in snap.get("close") or []]
+    frame = pd.DataFrame({"收盘": close, "大单净买": net}) if net and close else pd.DataFrame()
+    payload["chart_rows"] = int(snap.get("n") or 0)
+    payload["chart_snapshot_id"] = snap.get("snapshot_id")
     drawings = {
-        "flow_trend.svg": _line_svg("主力资金趋势（大单净买，观察）", net),
+        "flow_trend.svg": _line_svg("固定门槛大单净买（过滤后快照，观察）", net),
         "large_print_distribution.svg": _hist_svg(tape),
-        "cumulative_20.svg": _line_svg("20日大单净买累计", _rolling_sum(net, 20)),
-        "cumulative_60.svg": _line_svg("60日大单净买累计", _rolling_sum(net, 60)),
+        "cumulative_20.svg": _line_svg("20日固定门槛大单净买累计", _rolling_sum(net, 20)),
+        "cumulative_60.svg": _line_svg("60日固定门槛大单净买累计", _rolling_sum(net, 60)),
         "price_flow_divergence.svg": _divergence_svg(frame),
         "top_bottom.svg": _state_svg(frame),
     }
@@ -596,8 +628,12 @@ def _attach_quotes(frame: pd.DataFrame, quotes: pd.DataFrame | None, max_age_s: 
     left = left.drop(columns=[column for column in ("bid", "ask", "quote_ok") if column in left.columns])
     matched = pd.merge_asof(left, book, left_on="time", right_on="quote_time", direction="backward")
     age_s = (pd.to_datetime(matched["time"]) - pd.to_datetime(matched["quote_time"])).dt.total_seconds()
-    same_session = pd.to_datetime(matched["time"]).dt.date == pd.to_datetime(matched["quote_time"]).dt.date
-    ok = matched["bid"].gt(0) & matched["ask"].gt(matched["bid"]) & age_s.ge(0) & age_s.le(max_age_s) & same_session.fillna(False)
+    same_segment = [
+        _segment(left_time) == _segment(right_time)
+        for left_time, right_time in zip(matched["time"], matched["quote_time"])
+        if True
+    ]
+    ok = matched["bid"].gt(0) & matched["ask"].gt(matched["bid"]) & age_s.ge(0) & age_s.le(max_age_s) & pd.Series(same_segment, index=matched.index)
     frame.loc[matched["_row"], "bid"] = matched["bid"].to_numpy()
     frame.loc[matched["_row"], "ask"] = matched["ask"].to_numpy()
     frame.loc[matched["_row"], "quote_ok"] = ok.fillna(False).to_numpy()
@@ -616,9 +652,15 @@ def _lit_tick_signs(frame: pd.DataFrame) -> list[int]:
     signs = [0] * len(frame)
     last = 0
     previous = None
+    current = None
     excluded = {"invalid", "abnormal", "duplicate", "excluded_condition", "cancelled", "correction"}
     for pos in range(len(frame)):
         row = frame.iloc[pos]
+        key = (row.get("session_date"), row.get("segment"))
+        if key != current:
+            current = key
+            previous = None
+            last = 0
         if row["reason"] in excluded or row["off_exchange"] or not (row["price"] > 0):
             continue
         price = float(row["price"])
@@ -879,24 +921,50 @@ def _json_default(value):
 
 
 def to_analysis_result(payload: dict) -> dict:
-    """V3 observation envelope. Not a SQM score and not schema 3.0 for sixa.json."""
+    """Map one observation onto sqrc.analysis_result.v1. Probability stays empty."""
+    net = (payload.get("direction") or {}).get("estimated_active_net_notional")
+    if net is None:
+        direction = None
+    elif net > 0:
+        direction = "up"
+    elif net < 0:
+        direction = "down"
+    else:
+        direction = "flat"
+    snapshot_id = (payload.get("snapshot") or {}).get("snapshot_id")
     return {
-        "schema": "sqrc-analysis-observation-1",
+        "schema": ANALYSIS_SCHEMA,
         "domain": "资金",
-        "model_version": payload["model_version"],
-        "as_of": payload.get("as_of"),
-        "source": payload.get("sources"),
+        "instrument_id": payload.get("ticker") or None,
+        "signal_time": payload.get("as_of"),
+        "snapshot_ids": [snapshot_id] if snapshot_id else [],
+        "algorithm_id": "m06-flow",
+        "algorithm_version": payload["model_version"],
+        "parameters_hash": _parameters_hash(),
         "status": "observation",
-        "weight": WEIGHT,
-        "quality": payload.get("quality"),
-        "promoted_to_sqm": False,
-        "observation": {"state": payload["state"]["name"]},
+        "direction": direction,
+        "score": None,
+        "probability": None,
+        "confidence": None,
+        "evidence": [{
+            "name": "filtered_flow_snapshot",
+            "snapshot_id": snapshot_id,
+            "algorithm_version": payload["model_version"],
+            "unit": "USD",
+            "confirmation": "observation",
+        }],
+        "valid_until": None,
+        "invalidation": "未经验证。权重为 0。不作为交易指令。",
+        "coverage": {"quality": payload.get("quality"), "realtime": False},
+        "missing": [item["source"] for item in payload.get("unavailable") or []],
+        "vote_weight": 0,
     }
 
 
 def validate_repo_universe(root: str | Path = "data/flow", as_of: str = "2026-12-22") -> dict:
-    """Read the six names already stored from Alpaca. Does not call the network or read keys."""
+    """Check the six stored names with kline opens. Does not call Alpaca or read keys."""
     folder = Path(root)
+    kline = folder.parent / "kline"
     names = []
     for symbol in UNIVERSE:
         path = folder / f"{symbol}.csv"
@@ -904,23 +972,72 @@ def validate_repo_universe(root: str | Path = "data/flow", as_of: str = "2026-12
             names.append({"ticker": symbol, "status": "missing", "live_alpaca": False})
             continue
         daily = load_flow_csv(path)
-        result = analyze(daily, ticker=symbol, source="repo_flow_csv", as_of=as_of)
+        opens = _read_opens(kline / f"{symbol}.csv")
+        result = analyze(daily, ticker=symbol, source="repo_flow_csv", as_of=as_of, opens=opens)
+        study = result["backtest"]
         names.append({
             "ticker": symbol,
             "status": "observation",
-            "rows": int(len(daily)),
-            "last_date": str(pd.to_datetime(daily["日期"]).max().date()),
+            "rows": int(result["snapshot"]["n"]),
+            "last_date": (result["snapshot"]["dates"] or [None])[-1],
             "quality": result["quality"],
+            "expected_session": result["gates"]["daily"].get("expected_session"),
             "weight": result["weight"],
+            "vote_weight": result["analysis_result"]["vote_weight"],
+            "schema": result["analysis_result"]["schema"],
+            "probability": result["analysis_result"]["probability"],
             "realtime": result["realtime"],
-            "backtest": result["backtest"]["status"],
-            "backtest_reason": result["backtest"].get("reason"),
+            "backtest": study["status"],
+            "backtest_reason": study.get("reason"),
+            "open_source": study.get("open_source"),
+            "significance": (study.get("significance") or {}).get("method"),
+            "chart_rows": charts(result) and result["chart_rows"],
+            "chart_snapshot_id": result.get("chart_snapshot_id"),
+            "snapshot_id": result["snapshot"]["snapshot_id"],
             "ats_share": result["dark_pool"].get("ats_share"),
             "mixed_into_institutional_net": result["separated"]["mixed_into_institutional_net"],
             "future_dropped": result["gates"]["daily"]["future_dropped"],
             "live_alpaca": False,
         })
-    return {"as_of": as_of, "source": "repo_flow_csv", "live_fetch": False, "names": names}
+    return {
+        "as_of": as_of,
+        "source": "repo_flow_csv",
+        "live_fetch": False,
+        "names": names,
+        "alpaca_tape": accept_alpaca_tape(),
+    }
+
+
+def accept_alpaca_tape(symbols: tuple[str, ...] = UNIVERSE, start: str = "2026-12-19", end: str = "2026-12-19 16:00:00") -> dict:
+    """Run tape acceptance only when Alpaca keys are already authorized. Never prints secrets."""
+    from quant_lab.alpaca_data import has_keys, trades
+
+    if not has_keys():
+        return {
+            "status": "unavailable",
+            "reason": "alpaca_authorization_not_present",
+            "live_fetch": False,
+            "symbols": list(symbols),
+            "note": "当前环境没有 Alpaca 授权。未读取密钥，未编造逐笔。",
+        }
+    checked = []
+    for symbol in symbols:
+        tape = trades(symbol, start, end)
+        if tape is None or tape.empty:
+            checked.append({"ticker": symbol, "status": "empty", "weight": WEIGHT})
+            continue
+        tape = tape.reset_index(names="time")
+        result = analyze(tape=tape, ticker=symbol, source="alpaca_tape", as_of=end)
+        checked.append({
+            "ticker": symbol,
+            "status": result["status"],
+            "weight": result["weight"],
+            "prints": int(len(tape)),
+            "realtime": result["realtime"],
+            "dynamic_large_net": result["large_trade"].get("dynamic_large_net"),
+            "ordinary_active_net": (result.get("active_flow") or {}).get("ordinary_active_net"),
+        })
+    return {"status": "checked", "live_fetch": True, "symbols": checked, "weight": WEIGHT}
 
 
 def active_flow_curve(frame: pd.DataFrame) -> dict:
@@ -957,7 +1074,12 @@ def _print_reasons(frame: pd.DataFrame) -> list[str]:
         corrected = {str(item) for item in frame["corrects"].dropna().astype(str) if item and item != "nan"}
     reasons = []
     last_price = None
+    last_key = None
     for row in frame.itertuples(index=False):
+        key = (getattr(row, "session_date", None), getattr(row, "segment", None))
+        if key != last_key:
+            last_price = None
+            last_key = key
         trade_id = str(getattr(row, "trade_id", ""))
         if bool(getattr(row, "duplicate", False)):
             reasons.append("duplicate")
@@ -1015,12 +1137,17 @@ def _causal_large_flags(usable: pd.DataFrame, *, adv: float | None, slot_history
     }
     if usable.empty:
         return flags, "unavailable", methods
-    ordered = usable.sort_values("time")
-    sessions = pd.to_datetime(ordered["time"]).dt.date
+    ordered = usable.sort_values("time").copy()
+    if "session_date" not in ordered.columns or "segment" not in ordered.columns:
+        segments = [_segment(value) for value in ordered["time"]]
+        ordered["session_date"] = [item[0] for item in segments]
+        ordered["segment"] = [item[1] for item in segments]
+    ordered["_key"] = list(zip(ordered["session_date"], ordered["segment"]))
     last_threshold = None
-    for session, index in ordered.groupby(sessions, sort=False).groups.items():
+    for _key, index in ordered.groupby("_key", sort=False).groups.items():
         part = ordered.loc[list(index)]
         history: list[float] = []
+        session = part["session_date"].iloc[0]
         slots = _prior_slots(slot_history, session)
         for idx, row in part.iterrows():
             value = float(row["dollars"])
@@ -1061,19 +1188,32 @@ def _prior_slots(history: pd.DataFrame | None, session) -> dict[str, float] | No
 
 
 def _gate_daily(daily: pd.DataFrame | None, as_of: str | None) -> tuple[pd.DataFrame | None, dict]:
-    info = {"future_dropped": 0, "stale": False}
+    info = {"future_dropped": 0, "stale": False, "non_session_dropped": 0, "calendar": None}
     if daily is None:
         return None, info
     frame = _normalize_daily(daily)
-    stamp, date_only = _asof_parts(as_of)
-    if stamp is not None and "日期" in frame.columns:
-        dates = pd.to_datetime(frame["日期"])
-        future = dates.dt.date > stamp.date() if date_only else dates > stamp
-        info["future_dropped"] = int(future.sum())
-        frame = frame.loc[~future]
-        if len(frame):
-            last = pd.to_datetime(frame["日期"]).max()
-            info["stale"] = (stamp.normalize() - pd.Timestamp(last).normalize()).days > STALE_CALENDAR_DAYS
+    if as_of is None or "日期" not in frame.columns:
+        return frame, info
+    mask = []
+    for day in pd.to_datetime(frame["日期"]).dt.date:
+        opened, _closed, _half, source = _session_bounds(day)
+        info["calendar"] = source
+        if source == "calendar_range_unknown":
+            mask.append(False)
+            info["future_dropped"] += 1
+            continue
+        if opened is None:
+            info["non_session_dropped"] += 1
+            mask.append(False)
+            continue
+        if not _session_closed(day, as_of):
+            info["future_dropped"] += 1
+            mask.append(False)
+            continue
+        mask.append(True)
+    frame = frame.loc[mask].reset_index(drop=True)
+    if len(frame):
+        info.update(_freshness(pd.to_datetime(frame["日期"]).max().date(), as_of))
     return frame, info
 
 
@@ -1091,8 +1231,10 @@ def _gate_tape(tape: pd.DataFrame | None, as_of: str | None) -> tuple[pd.DataFra
         info["future_dropped"] = int(future.sum())
         frame = frame.loc[~future]
         if len(frame):
-            last = frame["time"].max()
-            info["stale"] = (stamp.normalize() - pd.Timestamp(last).normalize()).days > STALE_CALENDAR_DAYS
+            last = pd.Timestamp(frame["time"].max())
+            if last.tzinfo is not None:
+                last = last.tz_convert("America/New_York")
+            info.update(_freshness(last.date(), as_of))
     info["sessions"] = int(frame["time"].dt.date.nunique()) if len(frame) else 0
     return frame, info
 
@@ -1110,6 +1252,8 @@ def _asof_parts(as_of: str | None) -> tuple[pd.Timestamp | None, bool]:
 
 
 def _quality(daily_gate: dict, tape_gate: dict, has_tape: bool) -> str:
+    if daily_gate.get("calendar") == "calendar_range_unknown" or tape_gate.get("calendar") == "calendar_range_unknown":
+        return "calendar_unavailable"
     if daily_gate.get("future_dropped") or tape_gate.get("future_dropped"):
         return "future_removed"
     if daily_gate.get("stale") or tape_gate.get("stale"):
@@ -1137,19 +1281,26 @@ def _separated(dark: dict, direction: dict, daily: pd.DataFrame | None) -> dict:
     }
 
 
-def _significance(sample: pd.Series) -> dict:
-    values = sample.dropna().to_numpy(dtype=float)
-    count = len(values)
-    if count < MIN_STUDY_N or float(np.std(values, ddof=1)) == 0:
-        return {"status": "insufficient", "n": count, "promotes_weight": False}
-    t_stat = float(values.mean() / (np.std(values, ddof=1) / math.sqrt(count)))
+def _significance(sample: pd.Series, horizon: int) -> dict:
+    values = sample.dropna()
+    count = int(len(values))
+    lags = max(int(horizon) - 1, 0)
+    if count < MIN_STUDY_N:
+        return {"status": "insufficient", "method": "newey_west", "n": count, "lags": lags, "promotes_weight": False, "probability": None}
+    report = _load_newey_west()(values.to_numpy(dtype=float), lags)
+    t_value = report["t"]
+    p_value = report["p"]
     return {
-        "status": "descriptive",
+        "status": "descriptive" if math.isfinite(t_value) else "insufficient_variance",
+        "method": "newey_west",
         "n": count,
-        "t": t_stat,
-        "two_sided_p": float(math.erfc(abs(t_stat) / math.sqrt(2))),
+        "lags": int(report["lags"]),
+        "t": None if not math.isfinite(t_value) else float(t_value),
+        "two_sided_p": None if not math.isfinite(p_value) else float(p_value),
         "independence_assumed": False,
+        "overlapping_returns": True,
         "promotes_weight": False,
+        "probability": None,
     }
 
 
@@ -1196,4 +1347,175 @@ def _two_line_svg(title: str, left: list[float], right: list[float]) -> str:
         f"<polyline fill='none' stroke='#9a3412' stroke-width='2' points='{points(right)}'/>"
         "</svg>"
     )
+
+
+def _load_newey_west():
+    """Load the shared HAC function without importing quant_lab.mre (that pulls SciPy)."""
+    import importlib.util
+
+    cached = getattr(_load_newey_west, "fn", None)
+    if cached is not None:
+        return cached
+    path = Path(__file__).resolve().parent / "mre" / "timeseries.py"
+    spec = importlib.util.spec_from_file_location("_m06_newey_west", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    _load_newey_west.fn = module.newey_west
+    return module.newey_west
+
+
+def _side_notional(frame: pd.DataFrame, side: str) -> float:
+    if frame.empty or "side" not in frame.columns:
+        return 0.0
+    return float(frame.loc[frame["side"].eq(side), "dollars"].sum())
+
+
+def _flow_snapshot(daily: pd.DataFrame | None, as_of: str | None) -> dict:
+    if daily is None or len(daily) == 0:
+        return {"n": 0, "dates": [], "large_net": [], "close": [], "snapshot_id": None, "as_of": as_of, "series": "repo_fixed_threshold_large_net"}
+    frame = _normalize_daily(daily)
+    large = [float(value) for value in frame["大单净买"]] if "大单净买" in frame.columns else []
+    close = [float(value) for value in frame["收盘"]] if "收盘" in frame.columns else []
+    dates = [str(pd.Timestamp(value).date()) for value in frame["日期"]] if "日期" in frame.columns else []
+    blob = json.dumps({"dates": dates, "large_net": large, "close": close}, sort_keys=True)
+    return {
+        "n": int(len(frame)),
+        "dates": dates,
+        "large_net": large,
+        "close": close,
+        "as_of": as_of,
+        "snapshot_id": hashlib.sha256(blob.encode()).hexdigest()[:16],
+        "series": "repo_fixed_threshold_large_net",
+    }
+
+
+def _parameters_hash() -> str:
+    blob = json.dumps({
+        "percentile": PERCENTILE,
+        "session_share": SESSION_SHARE,
+        "adv_share": ADV_SHARE,
+        "min_prints": MIN_PRINTS,
+        "quote_max_age_s": QUOTE_MAX_AGE_S,
+        "cost_bps": COST_BPS,
+    }, sort_keys=True)
+    return hashlib.sha256(blob.encode()).hexdigest()[:16]
+
+
+def _to_et(value) -> pd.Timestamp:
+    stamp = pd.Timestamp(value)
+    if stamp.tzinfo is None:
+        return stamp.tz_localize("America/New_York")
+    return stamp.tz_convert("America/New_York")
+
+
+def _session_bounds(day: date):
+    from apps.sqrc_data_mcp.schemas import nyse_session_bounds
+
+    return nyse_session_bounds(day)
+
+
+def _session_closed(day: date, as_of: str) -> bool:
+    opened, closed, _half, source = _session_bounds(day)
+    if source == "calendar_range_unknown" or opened is None or closed is None:
+        return False
+    return _to_et(as_of).to_pydatetime() >= closed
+
+
+def _expected_session(as_of: str) -> tuple[date | None, str]:
+    local = _to_et(as_of).date()
+    source = "builtin_nyse_fallback"
+    for offset in range(0, 14):
+        day = date.fromordinal(local.toordinal() - offset)
+        opened, closed, _half, source = _session_bounds(day)
+        if source == "calendar_range_unknown":
+            return None, source
+        if opened is None or closed is None:
+            continue
+        if _to_et(as_of).to_pydatetime() >= closed:
+            return day, source
+    return None, source
+
+
+def _freshness(last_day: date, as_of: str) -> dict:
+    expected, source = _expected_session(as_of)
+    if expected is None:
+        return {"stale": False, "expected_session": None, "calendar": source, "last_session": last_day.isoformat()}
+    return {
+        "stale": last_day < expected,
+        "expected_session": expected.isoformat(),
+        "last_session": last_day.isoformat(),
+        "calendar": source,
+    }
+
+
+def _segment(value) -> tuple[date | None, str]:
+    if value is None or pd.isna(value):
+        return None, "missing"
+    local = _to_et(value)
+    opened, closed, _half, source = _session_bounds(local.date())
+    if source == "calendar_range_unknown":
+        return local.date(), "calendar_unknown"
+    if opened is None or closed is None:
+        return local.date(), "closed"
+    moment = local.to_pydatetime()
+    if opened <= moment < closed:
+        return local.date(), "regular"
+    pre_start = opened.replace(hour=4, minute=0, second=0, microsecond=0)
+    post_end = datetime.combine(closed.date(), dt_time(20, 0), tzinfo=closed.tzinfo)
+    if pre_start <= moment < opened:
+        return local.date(), "premarket"
+    if closed <= moment < post_end:
+        return local.date(), "postmarket"
+    return local.date(), "closed"
+
+
+def _read_opens(path: Path) -> pd.DataFrame | None:
+    if not path.exists():
+        return None
+    frame = pd.read_csv(path, usecols=["日期", "Open"])
+    frame["日期"] = pd.to_datetime(frame["日期"], errors="coerce")
+    return frame.dropna(subset=["日期"]).rename(columns={"Open": "开盘"})
+
+
+def _open_book(frame: pd.DataFrame, opens: pd.DataFrame | None) -> tuple[pd.DataFrame | None, str]:
+    if opens is not None:
+        book = opens.copy()
+        if "Open" in book.columns and "开盘" not in book.columns:
+            book = book.rename(columns={"Open": "开盘"})
+        source = "kline_open"
+    elif "开盘" in frame.columns:
+        book = frame[["日期", "开盘"]].copy()
+        source = "supplied_open"
+    else:
+        return None, "missing"
+    book["日期"] = pd.to_datetime(book["日期"], errors="coerce")
+    book["开盘"] = pd.to_numeric(book["开盘"], errors="coerce")
+    book = book.dropna(subset=["日期", "开盘"])
+    if book.empty:
+        return None, "missing"
+    return book, source
+
+
+def _next_open_returns(frame: pd.DataFrame, book: pd.DataFrame, horizon: int) -> pd.Series:
+    lookup: dict[date, float] = {}
+    sessions: list[date] = []
+    for _, row in book.sort_values("日期").iterrows():
+        day = pd.Timestamp(row["日期"]).date()
+        opened, _closed, _half, source = _session_bounds(day)
+        if source == "calendar_range_unknown" or opened is None or day in lookup:
+            continue
+        lookup[day] = float(row["开盘"])
+        sessions.append(day)
+    index = {day: pos for pos, day in enumerate(sessions)}
+    values = []
+    for day in pd.to_datetime(frame["日期"]).dt.date:
+        pos = index.get(day)
+        if pos is None or pos + 1 + horizon >= len(sessions):
+            values.append(np.nan)
+            continue
+        entry = lookup[sessions[pos + 1]]
+        exit_price = lookup[sessions[pos + 1 + horizon]]
+        values.append(exit_price / entry - 1 if entry else np.nan)
+    return pd.Series(values, index=frame.index)
+
 

@@ -158,7 +158,7 @@ def test_charts_and_loader_do_not_write_a_second_database(tmp_path: Path):
     source.write_text("日期,收盘,成交额,大单净买,场外占比\n2026-12-01,100,1000,10,0.4\n", encoding="utf-8")
     loaded = load_flow_csv(source)
     assert list(loaded["收盘"]) == [100]
-    payload = analyze(loaded, ticker="AAPL", source="repo_flow_csv", as_of="2026-12-01")
+    payload = analyze(loaded, ticker="AAPL", source="repo_flow_csv", as_of="2026-12-01 16:00:00")
     written = write_charts(tmp_path / "charts", payload, loaded)
     assert set(written) == {
         "flow_trend.svg", "large_print_distribution.svg", "cumulative_20.svg", "cumulative_60.svg",
@@ -227,11 +227,9 @@ def test_backtest_uses_the_next_open_not_the_same_close():
     study = incremental_study(days, horizon=1, min_n=5)
     entry = days["开盘"].shift(-1)
     exit_price = days["开盘"].shift(-2)
-    expected = float((exit_price / entry - 1).dropna().mean())
-    assert study["status"] == "insufficient" or abs(study["incremental_gross"]) >= 0
-    manual = float((exit_price.iloc[0] / entry.iloc[0]) - 1)
-    assert manual == pytest_approx(days["开盘"].iloc[2] / days["开盘"].iloc[1] - 1)
-    assert expected != 0
+    assert study["open_source"] == "supplied_open"
+    assert study["significance"]["method"] == "newey_west"
+    assert study["probability"] is None
 
 
 def test_repo_flow_validation_does_not_call_alpaca():
@@ -245,13 +243,82 @@ def test_repo_flow_validation_does_not_call_alpaca():
         assert row["live_alpaca"] is False
         assert row["ats_share"] is None
         assert row["mixed_into_institutional_net"] is False
-        assert row["backtest_reason"] == "missing_executable_open"
+        assert row["schema"] == "sqrc.analysis_result.v1"
+        assert row["vote_weight"] == 0
+        assert row["probability"] is None
+        assert row["open_source"] == "kline_open"
+        assert row["significance"] == "newey_west"
+        assert row["backtest"] == "observation"
+        assert row["chart_rows"] == row["rows"]
+        assert row["chart_snapshot_id"] == row["snapshot_id"]
         assert row["future_dropped"] == 0
     assert found["TSLA"]["quality"] == "daily_snapshot_not_realtime"
     assert found["VST"]["quality"] == "stale"
     assert found["SPY"]["quality"] == "stale"
+    assert report["alpaca_tape"]["status"] == "unavailable"
+    assert report["alpaca_tape"]["live_fetch"] is False
 
 
-def pytest_approx(value):
-    return value
+def test_calendar_segments_snapshot_and_distinct_nets():
+    stale = analyze(pd.DataFrame({
+        "日期": ["2026-12-18"], "收盘": [100.0], "成交额": [1.0], "大单净买": [1.0],
+    }), as_of="2026-12-22 07:00:00", ticker="TSLA")
+    assert stale["quality"] == "stale"
+    assert stale["gates"]["daily"]["expected_session"] == "2026-12-21"
+    fresh = analyze(pd.DataFrame({
+        "日期": ["2026-12-24"], "收盘": [100.0], "成交额": [1.0], "大单净买": [1.0],
+    }), as_of="2026-12-26", ticker="SPY")
+    assert fresh["quality"] == "daily_snapshot_not_realtime"
+    assert fresh["analysis_result"]["schema"] == "sqrc.analysis_result.v1"
+    assert fresh["analysis_result"]["probability"] is None
+    assert fresh["analysis_result"]["vote_weight"] == 0
+    labeled = classify_direction(pd.DataFrame([
+        {"time": "2026-12-01 10:00:00", "price": 10.0, "size": 100, "exchange": "Q"},
+        {"time": "2026-12-01 16:30:00", "price": 12.0, "size": 100, "exchange": "Q"},
+    ]))
+    assert list(labeled["segment"]) == ["regular", "postmarket"]
+    assert labeled.iloc[1]["method"] == "unknown"
+    quoted = classify_direction(
+        pd.DataFrame([{"time": "2026-12-01 16:00:00.400", "price": 11.0, "size": 10, "exchange": "Q"}]),
+        pd.DataFrame([{"time": "2026-12-01 15:59:59.800", "bid": 10.0, "ask": 10.1}]),
+    )
+    assert bool(quoted.iloc[0]["quote_ok"]) is False
+    early = pd.Timestamp("2026-11-27 13:30:00")
+    assert classify_direction(pd.DataFrame([
+        {"time": early, "price": 10.0, "size": 10, "exchange": "Q"},
+    ])).iloc[0]["segment"] == "postmarket"
+    base = pd.DataFrame({
+        "日期": ["2026-12-18", "2026-12-21"],
+        "收盘": [10.0, 11.0],
+        "成交额": [1.0, 1.0],
+        "大单净买": [5.0, 9.0],
+    })
+    poisoned = base.copy()
+    poisoned["大单净买"] = [999.0, 999.0]
+    result = analyze(base, as_of="2026-12-22 07:00:00", ticker="QQQ")
+    first = charts(result)["flow_trend.svg"]
+    second = charts(result, daily=poisoned)["flow_trend.svg"]
+    assert first == second
+    assert result["chart_rows"] == result["snapshot"]["n"] == 2
+    assert result["chart_snapshot_id"] == result["snapshot"]["snapshot_id"]
+    prints = [
+        {"time": pd.Timestamp("2026-12-01 10:00:00") + pd.Timedelta(seconds=i), "price": 20.0, "size": 10, "exchange": "Q"}
+        for i in range(24)
+    ]
+    prints.append({
+        "time": pd.Timestamp("2026-12-01 10:00:24"), "price": 20.0, "size": 100000, "exchange": "Q",
+    })
+    labeled = classify_direction(_tape(prints))
+    # Give the large print a known buy so both nets are defined and not equal.
+    labeled.loc[:, "side"] = "buy"
+    report = large_trade_report(labeled)
+    ordinary = float(labeled.loc[labeled["reason"].eq(""), "dollars"].sum())
+    assert report["dynamic_large_net"] != ordinary
+    assert report["dynamic_large_net"] < ordinary
+
+
+def charts(payload, daily=None, tape=None):
+    from quant_lab.m06_flow import charts as draw
+    return draw(payload, daily, tape)
+
 
