@@ -19,7 +19,7 @@ import pandas as pd
 
 SCHEMA = "sqrc-m06-flow-1"
 ANALYSIS_SCHEMA = "sqrc.analysis_result.v1"
-MODEL_VERSION = "m06-flow-0.3.0"
+MODEL_VERSION = "m06-flow-0.4.0"
 WEIGHT = 0
 HORIZONS = (1, 3, 5, 10, 20, 60)
 MIN_PRINTS = 20
@@ -255,7 +255,10 @@ def suspect_splits(frame: pd.DataFrame) -> pd.Series:
         if not split:
             gap = (times.iloc[pos] - times.iloc[pos - 1]).total_seconds()
             same = sides[pos] == sides[pos - 1] and sides[pos] in {"buy", "sell"}
-            split = gap > SPLIT_GAP_S or not same
+            same_segment = True
+            if "segment" in frame.columns:
+                same_segment = frame["segment"].iloc[pos] == frame["segment"].iloc[pos - 1]
+            split = gap > SPLIT_GAP_S or not same or not same_segment
         if not split:
             continue
         run = rows[start:pos]
@@ -338,10 +341,16 @@ def horizon_trends(daily: pd.DataFrame) -> dict:
     signs = np.sign(net.to_numpy())
     streak, streak_side = _streak(signs)
     for horizon in HORIZONS:
-        window_net = net.tail(horizon)
-        window_turn = turnover.tail(horizon)
-        enough = int(window_net.notna().sum()) >= horizon
-        item = {"horizon": horizon, "enough": enough}
+        window = frame.tail(max(horizon * 2, horizon))
+        if "日期" in window.columns:
+            keep = [ _session_bounds(pd.Timestamp(value).date())[0] is not None for value in window["日期"]]
+            window = window.loc[keep].tail(horizon)
+        window_net = window["大单净买"].astype(float) if len(window) else pd.Series(dtype=float)
+        window_turn = window["成交额"].astype(float) if "成交额" in window.columns and len(window) else pd.Series(dtype=float)
+        gaps = _session_gaps(window["日期"]) if "日期" in window.columns and len(window) else 0
+        sessions = int(window_net.notna().sum()) if len(window_net) else 0
+        enough = sessions >= horizon and gaps == 0
+        item = {"horizon": horizon, "enough": enough, "sessions": sessions, "gaps": gaps}
         if enough:
             cumulative = float(window_net.sum())
             base = float(window_turn.sum()) if window_turn.notna().all() else None
@@ -349,7 +358,7 @@ def horizon_trends(daily: pd.DataFrame) -> dict:
                 "cumulative_large_net": cumulative,
                 "cumulative_over_turnover": (cumulative / base) if base else None,
                 "slope": _slope(window_net.to_numpy()),
-                "price_change": _price_change(close, horizon),
+                "price_change": _window_price(window),
             })
             price = item["price_change"]
             if price is None or base is None:
@@ -361,7 +370,7 @@ def horizon_trends(daily: pd.DataFrame) -> dict:
             else:
                 item["divergence"] = "none"
         else:
-            item["reason"] = "insufficient_history"
+            item["reason"] = "trading_day_gap" if gaps else "insufficient_history"
         out["windows"][str(horizon)] = item
     out["consecutive_days"] = streak
     out["consecutive_side"] = streak_side
@@ -517,7 +526,7 @@ def chinese_report(payload: dict) -> str:
         f"场外方向：{dark.get('direction') or 'unknown'}。不能把暗池成交量直接当成买入或卖出。"
     )
     windows = (payload.get("horizons") or {}).get("windows") or {}
-    for key in ("20", "60"):
+    for key in ("1", "3", "5", "10", "20", "60"):
         item = windows.get(key) or {}
         if item.get("enough"):
             lines.append(f"{key} 日大单净买累计 {item['cumulative_large_net']:.0f}，背离 {item['divergence']}。")
@@ -752,6 +761,16 @@ def _slope(values: np.ndarray) -> float | None:
     return float(np.cov(x_axis, clean, ddof=0)[0, 1] / variance)
 
 
+def _window_price(window: pd.DataFrame) -> float | None:
+    if window is None or len(window) < 2 or "收盘" not in window.columns:
+        return None
+    last = float(window["收盘"].iloc[-1])
+    first = float(window["收盘"].iloc[0])
+    if not math.isfinite(last) or not math.isfinite(first) or first == 0:
+        return None
+    return last / first - 1
+
+
 def _price_change(close: pd.Series, horizon: int) -> float | None:
     if len(close) <= horizon or not np.isfinite(close.iloc[-1]) or not np.isfinite(close.iloc[-1 - horizon]):
         return None
@@ -921,7 +940,9 @@ def _json_default(value):
 
 
 def to_analysis_result(payload: dict) -> dict:
-    """Map one observation onto sqrc.analysis_result.v1. Probability stays empty."""
+    """Map one flow observation onto the shared V3 envelope."""
+    from quant_lab.analysis_result import build_analysis_result
+
     net = (payload.get("direction") or {}).get("estimated_active_net_notional")
     if net is None:
         direction = None
@@ -932,33 +953,33 @@ def to_analysis_result(payload: dict) -> dict:
     else:
         direction = "flat"
     snapshot_id = (payload.get("snapshot") or {}).get("snapshot_id")
-    return {
-        "schema": ANALYSIS_SCHEMA,
-        "domain": "资金",
-        "instrument_id": payload.get("ticker") or None,
-        "signal_time": payload.get("as_of"),
-        "snapshot_ids": [snapshot_id] if snapshot_id else [],
-        "algorithm_id": "m06-flow",
-        "algorithm_version": payload["model_version"],
-        "parameters_hash": _parameters_hash(),
-        "status": "observation",
-        "direction": direction,
-        "score": None,
-        "probability": None,
-        "confidence": None,
-        "evidence": [{
+    return build_analysis_result(
+        domain="资金",
+        instrument_id=payload.get("ticker") or None,
+        signal_time=payload.get("as_of"),
+        snapshot_ids=[snapshot_id] if snapshot_id else [],
+        algorithm_id="m06-flow",
+        algorithm_version=payload["model_version"],
+        parameters={
+            "percentile": PERCENTILE,
+            "session_share": SESSION_SHARE,
+            "adv_share": ADV_SHARE,
+            "min_prints": MIN_PRINTS,
+            "quote_max_age_s": QUOTE_MAX_AGE_S,
+            "cost_bps": COST_BPS,
+        },
+        direction=direction,
+        evidence=[{
             "name": "filtered_flow_snapshot",
             "snapshot_id": snapshot_id,
             "algorithm_version": payload["model_version"],
             "unit": "USD",
             "confirmation": "observation",
         }],
-        "valid_until": None,
-        "invalidation": "未经验证。权重为 0。不作为交易指令。",
-        "coverage": {"quality": payload.get("quality"), "realtime": False},
-        "missing": [item["source"] for item in payload.get("unavailable") or []],
-        "vote_weight": 0,
-    }
+        coverage={"quality": payload.get("quality"), "realtime": False},
+        missing=[item["source"] for item in payload.get("unavailable") or []],
+        invalidation="未经验证。权重为 0。不作为交易指令。",
+    )
 
 
 def validate_repo_universe(root: str | Path = "data/flow", as_of: str = "2026-12-22") -> dict:
@@ -1497,25 +1518,56 @@ def _open_book(frame: pd.DataFrame, opens: pd.DataFrame | None) -> tuple[pd.Data
 
 
 def _next_open_returns(frame: pd.DataFrame, book: pd.DataFrame, horizon: int) -> pd.Series:
+    """Entry is the next NYSE session open. A missing session is not filled by a later open."""
     lookup: dict[date, float] = {}
-    sessions: list[date] = []
     for _, row in book.sort_values("日期").iterrows():
         day = pd.Timestamp(row["日期"]).date()
         opened, _closed, _half, source = _session_bounds(day)
-        if source == "calendar_range_unknown" or opened is None or day in lookup:
+        if source == "calendar_range_unknown" or opened is None:
             continue
         lookup[day] = float(row["开盘"])
-        sessions.append(day)
-    index = {day: pos for pos, day in enumerate(sessions)}
     values = []
     for day in pd.to_datetime(frame["日期"]).dt.date:
-        pos = index.get(day)
-        if pos is None or pos + 1 + horizon >= len(sessions):
+        entry_day = _next_nyse_session(day)
+        exit_day = entry_day
+        for _step in range(horizon):
+            exit_day = _next_nyse_session(exit_day) if exit_day is not None else None
+        if entry_day not in lookup or exit_day not in lookup:
             values.append(np.nan)
             continue
-        entry = lookup[sessions[pos + 1]]
-        exit_price = lookup[sessions[pos + 1 + horizon]]
-        values.append(exit_price / entry - 1 if entry else np.nan)
+        entry = lookup[entry_day]
+        values.append(lookup[exit_day] / entry - 1 if entry else np.nan)
     return pd.Series(values, index=frame.index)
+
+
+def _next_nyse_session(day: date | None) -> date | None:
+    if day is None:
+        return None
+    cursor = day.fromordinal(day.toordinal() + 1)
+    for _ in range(14):
+        opened, _closed, _half, source = _session_bounds(cursor)
+        if source == "calendar_range_unknown":
+            return None
+        if opened is not None:
+            return cursor
+        cursor = cursor.fromordinal(cursor.toordinal() + 1)
+    return None
+
+
+def _session_gaps(dates) -> int:
+    days = [pd.Timestamp(value).date() for value in dates]
+    sessions = [day for day in days if _session_bounds(day)[0] is not None]
+    if len(sessions) < 2:
+        return 0
+    expected = []
+    cursor = sessions[0]
+    while cursor <= sessions[-1]:
+        opened, _closed, _half, source = _session_bounds(cursor)
+        if source == "calendar_range_unknown":
+            return len(sessions)
+        if opened is not None:
+            expected.append(cursor)
+        cursor = cursor.fromordinal(cursor.toordinal() + 1)
+    return len(set(expected) - set(sessions))
 
 

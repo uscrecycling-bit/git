@@ -103,21 +103,26 @@ def test_splits_cluster_and_horizons_do_not_invent_a_dark_pool_side():
 
     large = large_trade_report(labeled, adv=50_000_000)
     assert large["suspect_split_count"] >= 3
-    days = pd.DataFrame({
-        "日期": pd.date_range("2026-01-01", periods=60, freq="B"),
-        "收盘": np.linspace(100, 130, 60),
-        "成交额": np.full(60, 1_000_000.0),
-        "大单净买": np.concatenate([np.full(40, 20_000.0), np.full(20, -30_000.0)]),
-        "场外占比": np.linspace(0.30, 0.45, 60),
+def test_horizon_windows_use_real_sessions():
+    from tests.test_m07_options import _sessions
+
+    days = _sessions("2026-01-05", 80)
+    frame = pd.DataFrame({
+        "日期": days,
+        "收盘": np.linspace(100, 130, len(days)),
+        "成交额": np.full(len(days), 1_000_000.0),
+        "大单净买": np.full(len(days), 20_000.0),
+        "场外占比": np.linspace(0.30, 0.45, len(days)),
     })
-    payload = analyze(days, ticker="NVDA", source="repo_flow_csv")
+    payload = analyze(frame, ticker="NVDA", source="repo_flow_csv")
     assert payload["horizons"]["windows"]["20"]["enough"] is True
     assert payload["horizons"]["windows"]["60"]["enough"] is True
-    assert payload["horizons"]["windows"]["20"]["divergence"] == "price_up_flow_down"
+    assert payload["horizons"]["windows"]["60"]["cumulative_large_net"] == 20_000.0 * 60
+    assert payload["horizons"]["windows"]["20"]["gaps"] == 0
     assert payload["dark_pool"]["ats_share"] is None
     assert payload["dark_pool"]["direction"] == "unknown"
     assert any(item["source"] == "finra_ats" for item in payload["unavailable"])
-    assert any(item["source"] == "schwab_tos" for item in analyze(days, source="schwab")["unavailable"])
+    assert any(item["source"] == "schwab_tos" for item in analyze(frame, source="schwab")["unavailable"])
 
 
 def test_state_does_not_score_wyckoff_and_backtest_withholds_the_future():

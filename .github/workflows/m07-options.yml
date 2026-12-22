@@ -1,0 +1,23 @@
+name: M07 options
+
+on:
+  pull_request:
+    paths:
+      - "quant_lab/m07_options.py"
+      - "quant_lab/m06_flow.py"
+      - "quant_lab/analysis_result.py"
+      - "tests/test_m07_options.py"
+      - "tests/test_m06_flow.py"
+      - "docs/m07-options-engine.md"
+      - ".github/workflows/m07-options.yml"
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install -q pandas numpy pytest
+      - run: python -m pytest -q tests/test_m06_flow.py tests/test_m07_options.py
