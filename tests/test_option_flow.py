@@ -15,8 +15,10 @@ def test_parse_only_standard_contracts():
 
 
 def test_condition_sets_read_official_text():
-    multi, void = of.condition_sets({"f": "Multi Leg auto-electronic trade", "I": "Electronic trade", "A": "Transaction previously reported is now cancelled"})
-    assert multi == {"f"} and void == {"A"}
+    multi, void = of.condition_sets({"f": "MLET - Multi Leg autoelectronic trade", "n": "TLET - Stock Options autoelectronic trade",
+                                      "I": "AUTO - Transaction was executed electronically", "A": "CANC - Transaction previously reported",
+                                      "C": "CNCL - Transaction is the last reported and is now cancelled"})
+    assert multi == {"f", "n"} and void == {"A", "C"}
 
 
 def test_chain_keeps_only_target_day(monkeypatch):
