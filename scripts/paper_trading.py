@@ -26,6 +26,7 @@ ROOT = Path(__file__).resolve().parents[1]
 D = ROOT / "data" / "paper_trading"
 K = ROOT / "data" / "kline"
 PAPER_URL = "https://paper-api.alpaca.markets"  # 写死：永远不连真实账户
+DATA_URL = "https://data.alpaca.markets"        # 只读行情（现价、当日收盘），不能下单
 
 LINES = {  # 资金占比、最多几只、单笔风险（占总资金）、订单前缀
     # 用户 2026-12-06：“先注重在中短线跟中线，长线不要” → 长线停用（share 0），资金给短线 40%、中线 60%
@@ -210,6 +211,25 @@ class Paper:
             body["client_order_id"] = cid[:48]
         return self._req("POST", "/v2/orders", json=body)
 
+    def snapshot(self, sym: str) -> dict:
+        """只读行情快照；取不到返回 {}（由调用方决定怎么处理，不猜价格）。"""
+        try:
+            r = self.h.get(f"{DATA_URL}/v2/stocks/{sym}/snapshot", params={"feed": "iex"}, timeout=30)
+            return r.json() or {} if r.status_code == 200 else {}
+        except Exception as exc:  # noqa: BLE001
+            print(f"⚠️ {sym} 行情快照取不到：{type(exc).__name__}")
+            return {}
+
+    def last_price(self, sym: str) -> float | None:
+        """今天的最新成交价；没有今天的成交就返回 None。"""
+        q = self.snapshot(sym).get("latestTrade") or {}
+        return float(q["p"]) if q.get("p") and ny_date(q.get("t")) == date.today() else None
+
+    def day_close(self, sym: str) -> float | None:
+        """今天的日线收盘；日期不是今天就返回 None。"""
+        b = self.snapshot(sym).get("dailyBar") or {}
+        return float(b["c"]) if b.get("c") and ny_date(b.get("t")) == date.today() else None
+
     def cancel(self, oid: str):
         return self._req("DELETE", f"/v2/orders/{oid}")
 
@@ -219,6 +239,39 @@ class Paper:
 
     def positions(self) -> dict:
         return {p["symbol"]: p for p in self.get("/v2/positions")}
+
+
+def ny_date(ts) -> date | None:
+    try:
+        return pd.Timestamp(ts).tz_convert("America/New_York").date()
+    except (TypeError, ValueError):
+        return None
+
+
+def gap_block(price: float | None, stop: float) -> str:
+    """下单前检查跳空：现价已到止损或更低就不买（2026-12-18 KOD：止损 128.56，跳空后 123.28 成交）。返回不买的原因，空 = 可以买。"""
+    if price is None or not np.isfinite(price):
+        return "拿不到今天的现价"
+    return f"现价 {price:.2f} 已在止损 {stop:.2f} 或以下" if price <= stop else ""
+
+
+def fix_spy(nv: pd.DataFrame, close: pd.Series, today: str, today_close: float | None) -> pd.DataFrame:
+    """SPY 基准按日期对齐。收盘步骤 16:13 运行时 data/kline 还没有当天日线，旧写法会记成前一天的收盘。
+    已有日线的日期一律用日线回填；当天用行情快照，取不到就留空，下次运行自动补。"""
+    nv = nv.copy()
+    nv["SPY"] = pd.to_numeric(nv["SPY"], errors="coerce")
+    for i, d in nv["日期"].items():
+        d0 = pd.Timestamp(d)
+        if len(close) and d0 <= close.index[-1]:
+            nv.at[i, "SPY"] = round(float(close.asof(d0)), 2)
+        elif d == today:
+            nv.at[i, "SPY"] = np.nan if today_close is None else round(float(today_close), 2)
+    return nv
+
+
+def spy_text(nv: pd.DataFrame) -> str:
+    a, b = nv["SPY"].iloc[0], nv["SPY"].iloc[-1]
+    return f"{b / a - 1:+.2%}" if pd.notna(a) and pd.notna(b) else "待更新"
 
 
 # ---------- 流程 ----------
@@ -410,6 +463,10 @@ def run_open(api: Paper) -> list[str]:
             log.append(f"⏰ 开盘步骤 {ts:%H:%M} 才运行（定时延迟），今天不开新仓：跳过 {', '.join(b['代码'] for b in buys)}")
         buys = []
     for b in buys:
+        why = gap_block(api.last_price(b["代码"]), float(b["止损"]))
+        if why:
+            log.append(f"⛔ {b['线']} 不买 {b['代码']}：{why}")
+            continue
         api.order(b["代码"], b["股数"], "buy", b["类型"], "day", limit=b["限价"], cid=f"{LINES[b['线']]['pre']}-BUY-{b['代码']}-{date.today():%m%d}")
         if "加仓行" in b:
             i = b["加仓行"]
@@ -441,13 +498,14 @@ def run_close(api: Paper) -> list[str]:
     line_mv = {ln: sum(float(pos[t]["market_value"]) for t in s[(s["线"] == ln) & (s["状态"] == "持有")]["代码"] if t in pos) for ln in LINES}
     p = D / "净值.csv"
     nv = pd.read_csv(p) if p.is_file() else pd.DataFrame(columns=["日期", "净值", "现金", "短线市值", "中线市值", "长线市值", "SPY"])
-    spy = float(kline("SPY")["Close"].iloc[-1])
-    nv = nv[nv["日期"] != date.today().isoformat()]
-    nv.loc[len(nv)] = [date.today().isoformat(), round(eq, 2), round(float(acct["cash"]), 2), *(round(line_mv[ln], 2) for ln in LINES), spy]
+    today = date.today().isoformat()
+    nv = nv[nv["日期"] != today].reset_index(drop=True)
+    nv.loc[len(nv)] = [today, round(eq, 2), round(float(acct["cash"]), 2), *(round(line_mv[ln], 2) for ln in LINES), np.nan]
+    nv = fix_spy(nv, kline("SPY")["Close"], today, api.day_close("SPY"))
     nv.to_csv(p, index=False)
     report(s, nv, pos)
     first = nv.iloc[0]
-    return [f"📒 模拟盘 {date.today()}：净值 {eq:,.0f}（累计 {eq / float(first['净值']) - 1:+.2%}，SPY {spy / float(first['SPY']) - 1:+.2%}）"
+    return [f"📒 模拟盘 {date.today()}：净值 {eq:,.0f}（累计 {eq / float(first['净值']) - 1:+.2%}，SPY {spy_text(nv)}）"
             + "；" + "，".join(f"{ln} {line_mv[ln]:,.0f}" for ln in LINES)]
 
 
@@ -455,7 +513,7 @@ def report(s: pd.DataFrame, nv: pd.DataFrame, pos: dict) -> None:
     first, last = nv.iloc[0], nv.iloc[-1]
     L = [f"# Alpaca 模拟账户 · 三线 · {last['日期']}", "",
          "💭 Alpaca **模拟账户**（paper），不碰真实账户，不构成投资建议。规则：`shared/设计/Alpaca模拟账户-三线操作系统-V1.0.md`；Claude 负责。", "",
-         f"**净值** {float(last['净值']):,.0f}（自 {first['日期']} {float(last['净值']) / float(first['净值']) - 1:+.2%}；同期 SPY {float(last['SPY']) / float(first['SPY']) - 1:+.2%}）　现金 {float(last['现金']):,.0f}", ""]
+         f"**净值** {float(last['净值']):,.0f}（自 {first['日期']} {float(last['净值']) / float(first['净值']) - 1:+.2%}；同期 SPY {spy_text(nv)}）　现金 {float(last['现金']):,.0f}", ""]
     for ln in [x for x in LINES if LINES[x]["max_n"] > 0 or (s["线"] == x).any()]:
         rows = s[(s["线"] == ln) & (s["状态"].isin(["持有", "待成交"]))]
         L += [f"## {ln}（目标 {LINES[ln]['share']:.0%}，最多 {LINES[ln]['max_n']} 只）", ""]
