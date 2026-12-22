@@ -28,7 +28,17 @@ def tickers_from(path: Path) -> list[str]:
     if path.suffix == ".parquet":
         return sorted(pd.read_parquet(path, columns=["ticker"])["ticker"].unique())
     if path.suffix == ".csv":
-        return sorted(pd.read_csv(path, usecols=["ticker"])["ticker"].dropna().astype(str).str.upper().unique())
+        df = pd.read_csv(path)
+        cols_lower = {str(c).strip().lower(): c for c in df.columns}
+        if "ticker" in cols_lower:
+            col = df[cols_lower["ticker"]]
+        elif df.shape[1] == 1:
+            # 兼容无表头的单列后备股票清单（如 fundamentals-macro.yml 回退 data/kline 名单）
+            col = pd.read_csv(path, header=None).iloc[:, 0]
+        else:
+            raise ValueError(f"CSV 缺少 ticker 列：{list(df.columns)}")
+        cleaned = col.dropna().astype(str).str.strip().str.upper()
+        return sorted(cleaned[cleaned != ""].unique())
     return [ln.strip().upper() for ln in path.read_text(encoding="utf-8").splitlines() if ln.strip() and not ln.startswith("#")]
 
 

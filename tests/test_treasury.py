@@ -106,3 +106,83 @@ def test_fed_h41_parse_picks_named_series():
 
     s = fed_h41.parse_xml(H41_XML, "RESPPA_N.WW")
     assert len(s) == 2 and s.loc["2026-12-16"] == 6749700
+
+
+def test_load_fred_vix_falls_back_to_cboe_and_local_csv(monkeypatch, tmp_path):
+    from quant_lab import free_data
+
+    monkeypatch.setattr(data, "_load_fred_only", lambda *a, **k: (_ for _ in ()).throw(OSError("403")))
+
+    # 1) Cboe 在线备用成功
+    monkeypatch.setattr(
+        free_data,
+        "cboe",
+        lambda sym: pd.Series(
+            {"VIX": [17.39, 18.50], "VIX3M": [20.29, 21.00]}[sym],
+            index=pd.to_datetime(["2026-12-18", "2026-12-21"]),
+            name=sym,
+        ),
+    )
+    s = data.load_fred("VIXCLS", start="2026-12-19")
+    assert s.name == "VIXCLS" and list(s.values) == [18.50]
+    s3 = data.load_fred("VXVCLS")
+    assert s3.name == "VXVCLS" and s3.loc["2026-12-18"] == pytest.approx(20.29)
+
+    # 2) Cboe 在线失败时回退到本地 vol_family.csv
+    csv_path = tmp_path / "vol_family.csv"
+    csv_path.write_text("DATE,VIX,VIX3M\n2026-12-17,20.38,22.01\n2026-12-18,17.39,20.29\n", encoding="utf-8")
+    monkeypatch.setattr(free_data, "cboe", lambda sym: (_ for _ in ()).throw(OSError("network down")))
+    s_local = data._load_cboe_vix("VIXCLS", start="2026-12-18", local_path=csv_path)
+    assert s_local.name == "VIXCLS" and list(s_local.values) == [17.39]
+def _load_script_module(rel_path: str, name: str):
+    import importlib.util
+    from pathlib import Path
+
+    path = Path(__file__).resolve().parents[1] / rel_path
+    spec = importlib.util.spec_from_file_location(name, path)
+    mod = importlib.util.module_from_spec(spec)
+    assert spec is not None and spec.loader is not None
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def test_build_macro_long_preserves_existing_columns_on_partial_failure(monkeypatch, tmp_path):
+    bml = _load_script_module("scripts/build_macro_long.py", "test_build_macro_long_mod")
+
+    out = tmp_path / "fred_long.csv"
+    out.write_text(
+        "日期,VIX,高收益债利差\n2026-12-10,20.0,3.76\n2026-12-11,19.5,3.70\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(bml, "OUT", out)
+    monkeypatch.setattr(bml, "SERIES", {"VIXCLS": "VIX", "BAMLH0A0HYM2": "高收益债利差"})
+
+    def fake_load_fred(sid, start=None):
+        if sid == "VIXCLS":
+            return pd.Series([17.39], index=pd.to_datetime(["2026-12-18"]), name=sid)
+        raise OSError("403")
+
+    monkeypatch.setattr(data, "load_fred", fake_load_fred)
+    assert bml.main() == 0
+    df = pd.read_csv(out, index_col=0, parse_dates=True)
+    assert "VIX" in df.columns and df.loc["2026-12-18", "VIX"] == pytest.approx(17.39)
+    # 失败列不得被悄悄清空，必须保留历史值
+    assert "高收益债利差" in df.columns and df.loc["2026-12-11", "高收益债利差"] == pytest.approx(3.70)
+
+
+def test_fundamentals_macro_fallback_ticker_csv_contract(tmp_path):
+    bf = _load_script_module("scripts/build_fundamentals.py", "test_build_fundamentals_mod")
+
+    headed = tmp_path / "headed.csv"
+    headed.write_text("ticker\naapl\nNVDA\n", encoding="utf-8")
+    assert bf.tickers_from(headed) == ["AAPL", "NVDA"]
+
+    # 兼容历史无表头单列回退文件（首行标的不得被误吞成表头）
+    headerless = tmp_path / "headerless.csv"
+    headerless.write_text("A\naapl\nNVDA\n", encoding="utf-8")
+    assert bf.tickers_from(headerless) == ["A", "AAPL", "NVDA"]
+
+    bad = tmp_path / "bad.csv"
+    bad.write_text("foo,bar\n1,2\n", encoding="utf-8")
+    with pytest.raises(ValueError):
+        bf.tickers_from(bad)

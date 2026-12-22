@@ -10,14 +10,15 @@ def apply_discipline(b: pd.DataFrame, score: pd.Series, gate: dict) -> pd.DataFr
     """Turn official scores into actions. The exit rules have first priority."""
     top = b.get("顶部结论", pd.Series("", index=b.index)).fillna("").astype(str)
     risk = b.get("止损%", pd.Series(-0.08, index=b.index)).astype(float).abs().clip(lower=0.01).fillna(0.08)
-    chosen = score.gt(0)
-    n = max(int(chosen.sum()), 1)
+    aligned_score = score if score.index.equals(b.index) else score.reindex(b.index).fillna(0.0)
+    chosen = aligned_score.gt(0)
+    is_exit = top.str.startswith("🔴") | top.str.startswith("🟠")
+    n = max(int((chosen & ~is_exit).sum()), 1)
     per = min(MAX_SINGLE, gate["仓位上限"] / n)
     out = pd.DataFrame(index=b.index)
-    out["选股分"] = score
+    out["选股分"] = aligned_score
     calls, size = [], []
-    for t, sel in zip(b.index, chosen):
-        tp = top.loc[t]
+    for sel, tp, rk in zip(chosen.to_numpy(), top.to_numpy(), risk.to_numpy()):
         if tp.startswith("🔴"):
             calls.append("🔴 离场（顶部 / 派发）")
             size.append(0.0)
@@ -28,7 +29,7 @@ def apply_discipline(b: pd.DataFrame, score: pd.Series, gate: dict) -> pd.DataFr
             calls.append("⏳ 等（大盘闸门关闭）")
             size.append(0.0)
         elif sel:
-            s = round(min(RISK_PER_TRADE / risk.loc[t], per), 4)
+            s = round(min(RISK_PER_TRADE / float(rk), per), 4)
             calls.append("✅ 买（价值因子）" + ("，闸门减半" if gate["状态"] == "减半" else ""))
             size.append(s)
         else:

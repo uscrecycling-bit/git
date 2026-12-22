@@ -139,12 +139,18 @@ def main():
         spy_l = pm.download_prices(["SPY"], ms)["Close"]["SPY"].dropna()
         spy_l = spy_l.loc[spy_l.index < cut]
         cot = fd.cot_tff("ES", (pd.Timestamp.today() - pd.Timedelta(days=1500)).strftime("%Y-%m-%d"))
+        try:
+            baa = load_fred("BAA10Y", ms)
+        except Exception:  # noqa: BLE001
+            baa = None
         rs = resonance.signals(spy_l, load_fred("VIXCLS", ms), load_fred("VXVCLS", ms), cot,
-                               fd.liquidity(ms)["净流动性"], fd.credit_rates(ms)["Baa利差"])
+                               fd.liquidity(ms)["净流动性"], baa)
         row = rs.iloc[-1]
         res["共振"] = {"看多": None if pd.isna(row["看多共振"]) else int(row["看多共振"]),
                      "风险": None if pd.isna(row["风险共振"]) else int(row["风险共振"]),
                      "明细": {k: (None if pd.isna(v) else int(v)) for k, v in row.items() if k[0] in "BR"}}
+        if baa is None:
+            res["共振"]["缺项"] = ["Baa利差"]
     except Exception as ex:  # noqa: BLE001
         res["共振"] = {"说明": f"计算失败：{str(ex)[:80]}"}
 
@@ -165,9 +171,11 @@ def main():
     sg.write("价值因子", [{"代码": t, "方向": "多", "强度": 60, "止损": "", "状态": "有效"} for t in vl], day)
 
     rz = res.get("共振", {})
+    rz_b_total = sum(1 for k in rz.get("明细", {}) if k.startswith("B")) or 6
+    rz_r_total = sum(1 for k in rz.get("明细", {}) if k.startswith("R")) or 4
     if rz.get("看多") is not None:
         d = "多" if rz["看多"] >= 4 and (rz["风险"] or 0) <= 1 else "空" if (rz["风险"] or 0) >= 3 else "中性"
-        sg.write("共振", [{"代码": "SPY", "方向": d, "强度": int(rz["看多"] * 100 / 6), "止损": "", "状态": "观察"}], day)
+        sg.write("共振", [{"代码": "SPY", "方向": d, "强度": int(rz["看多"] * 100 / rz_b_total), "止损": "", "状态": "观察"}], day)
     L = [f"# W3Data 三项信号（{res['日期']} 收盘）", "", "**检验结果（2026-12-04）**：广度振荡器对 SPY 5 日方向无增量；ETF 风险预警无效；“恐惧+价值+质量”里恐惧是负增量（只展示）；**价值因子有效**（6–12 个月，见名单）。", "",
          "## 1 市场广度（McClellan 19/39，标普当前成分）"]
     L += [f"- 振荡器 {b['振荡器']:+.4f}（5 天前 {b['5日前']:+.4f}），当日涨跌比 {b['当日涨跌比']:+.2f}，覆盖 {b['覆盖率']:.0%} → {b['判断']}（5 日方向无增量，只展示）",
@@ -185,7 +193,8 @@ def main():
           f"## ✅ 价值因子：盈利收益率前 20%（{res.get('价值前20', {}).get('计算日', '未计算')}，持有 6–12 个月）",
           f"- {len(vl)} 只：{'、'.join(vl) or '无'}", "",
           "## 4 多信号共振（6 看多 + 4 风险，阶段底部/顶部）",
-          (f"- 看多 **{rz['看多']}/6**、风险 **{rz['风险']}/4**；亮灯：" + "、".join(k for k, v in rz["明细"].items() if v == 1)
+          (f"- 看多 **{rz['看多']}/{rz_b_total}**、风险 **{rz['风险']}/{rz_r_total}**；亮灯：" + "、".join(k for k, v in rz["明细"].items() if v == 1)
+           + (f"（缺项：{'、'.join(rz['缺项'])}）" if rz.get("缺项") else "")
            if rz.get("看多") is not None else f"- {rz.get('说明', '数据不足')}"),
           "- 读法：看多 ≥4 且风险 ≤1 偏多；风险 ≥3 偏防守（#39 回测中，未验证）", "",
           "这些信号同时写进 6A 多空清单（PA / SA / FA 维度，标“观察”）和 data/signals/。不构成投资建议。"]

@@ -30,7 +30,7 @@ jobs:
           if ! python scripts/build_macro_long.py; then
             echo "宏观长历史采集失败" >> "$RUNNER_TEMP/failed.txt"
           fi
-      - name: Kenneth French 因子（FF5 + 动量，业绩归因用）
+      - name: Kenneth French 因子（FF5 + 动量 + 12 行业，业绩归因用）
         run: |
           if ! python scripts/save_ff_factors.py; then
             echo "French 因子下载失败，沿用旧文件" >> "$RUNNER_TEMP/failed.txt"
@@ -50,16 +50,19 @@ jobs:
             exit 1
           fi
           mv data_cache/fundamentals_pit.parquet data_cache/fundamentals_previous.parquet
-          if ! curl --fail --silent --show-error -L -o data_cache/alpaca_tickers.csv "https://github.com/${{ github.repository }}/releases/download/data-prices/alpaca_tickers.csv"; then
-            find data/kline -maxdepth 1 -type f -name '*.csv' -printf '%f\n' | sed 's/\.csv$//' | sort -u > data_cache/alpaca_tickers_fallback.csv
-            if [ ! -s data_cache/alpaca_tickers_fallback.csv ]; then
+          if ! gh release download data-prices --pattern alpaca_tickers.csv --dir data_cache --clobber; then
+            {
+              echo "ticker"
+              find data/kline -maxdepth 1 -type f -name '*.csv' -printf '%f\n' | sed 's/\.csv$//' | sort -u
+            } > data_cache/alpaca_tickers_fallback.csv
+            if [ "$(wc -l < data_cache/alpaca_tickers_fallback.csv)" -le 1 ]; then
               echo "Release 股票清单下载失败且 data/kline 后备名单为空" >> "$RUNNER_TEMP/failed.txt"
               exit 1
             fi
             mv data_cache/alpaca_tickers_fallback.csv data_cache/alpaca_tickers.csv
             echo "Release alpaca_tickers.csv 下载失败；已回退 data/kline 名单" >> "$RUNNER_TEMP/failed.txt"
           fi
-          if ! curl --fail --silent --show-error -L -o data_cache/alpaca_sessions.csv "https://github.com/${{ github.repository }}/releases/download/data-prices/alpaca_sessions.csv"; then
+          if ! gh release download data-prices --pattern alpaca_sessions.csv --dir data_cache --clobber; then
             python - <<'PY'
           from datetime import datetime, timedelta, timezone
           import csv
@@ -85,7 +88,7 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898341+github-actions[bot]@users.noreply.github.com"
-          git add data/macro/ff_factors.csv 2>/dev/null || true
+          git add data/macro/ff_factors.csv data/macro/ff_industry_12.csv 2>/dev/null || true
           git add data/macro/fred_long.csv data/prices_manifest.json data/cashflow_flags.csv shared/财务质量.md
           git commit -m "基本面与宏观长历史 $(date -u +%Y-%m-%d)" || exit 0
           for i in 1 2 3 4 5; do git pull --rebase --autostash -X theirs && git push && break; git rebase --abort 2>/dev/null; sleep $((i*5)); done

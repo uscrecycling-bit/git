@@ -198,10 +198,158 @@ class RepositoryReader:
         return self._daily_file(path, ticker, "日期", "恐惧贪婪快照缺失", str(path.relative_to(self.root)),
                                 "每日个股恐惧贪婪快照；非盘中情绪流")
 
+    def market_sentiment(self) -> Dataset:
+        path = self.root / "data" / "aaii.csv"
+        source = "data/aaii.csv"
+        if not path.is_file():
+            return Dataset(None, source, None, "missing", "AAII 市场情绪周报缺失")
+        try:
+            frame = pd.read_csv(path)
+            if "week_ending" not in frame.columns:
+                return Dataset(None, source, None, "invalid", "AAII 文件缺少 week_ending 字段")
+            frame["week_ending"] = pd.to_datetime(frame["week_ending"], errors="coerce").dt.normalize()
+            frame = frame.dropna(subset=["week_ending"]).sort_values("week_ending")
+            if frame.empty:
+                return Dataset(None, source, None, "empty", "AAII 文件无有效日期记录")
+            as_of = frame["week_ending"].iloc[-1].date().isoformat()
+            return Dataset(frame, source, as_of, "snapshot", "AAII 周度散户情绪快照；非实时")
+        except (OSError, ValueError, pd.errors.ParserError) as exc:
+            return Dataset(None, source, None, "invalid", type(exc).__name__)
+
+    def valuation(self, ticker: str) -> Dataset:
+        """Load real SEC PIT cashflow quality and W3Data value-factor metrics (no fabrication)."""
+        import json
+
+        ticker = normalize_symbol(ticker)
+        records: dict[str, object] = {"ticker": ticker}
+        sources: list[str] = []
+        dates: list[str] = []
+
+        cf_path = self.root / "data" / "cashflow_flags.csv"
+        if cf_path.is_file():
+            try:
+                cf = pd.read_csv(cf_path)
+                if "代码" in cf.columns:
+                    matched = cf.loc[cf["代码"].astype(str).str.upper().eq(ticker)]
+                    if not matched.empty:
+                        row = matched.iloc[-1]
+                        sources.append("data/cashflow_flags.csv")
+                        filing_date = str(row.get("申报日") or "").strip()
+                        if filing_date and filing_date.lower() != "nan":
+                            records["filing_date"] = filing_date
+                            dates.append(filing_date)
+                        records["cashflow_status"] = str(row.get("状态") or "未知")
+                        records["operating_cashflow"] = row.get("经营现金流")
+                        records["net_income"] = row.get("净利润")
+                        records["f_score"] = row.get("F分数")
+                        records["f_items"] = row.get("F项数")
+            except (OSError, ValueError, pd.errors.ParserError):
+                pass
+
+        w3_path = self.root / "data" / "w3data" / "latest.json"
+        if w3_path.is_file():
+            try:
+                payload = json.loads(w3_path.read_text(encoding="utf-8"))
+                good = payload.get("好公司") if isinstance(payload, dict) else None
+                scores = good.get("分数") if isinstance(good, dict) else None
+                val20 = payload.get("价值前20") if isinstance(payload, dict) else None
+                val_list = set(val20.get("名单") or []) if isinstance(val20, dict) else set()
+                in_top20 = ticker in val_list
+                ticker_scores = scores.get(ticker) if isinstance(scores, dict) else None
+                if ticker_scores or in_top20:
+                    sources.append("data/w3data/latest.json")
+                    calc_day = (good.get("计算日") if isinstance(good, dict) else None) or (
+                        val20.get("计算日") if isinstance(val20, dict) else None
+                    ) or payload.get("日期")
+                    if calc_day:
+                        records["w3_as_of"] = str(calc_day)
+                        dates.append(str(calc_day))
+                    records["in_value_top20"] = in_top20
+                    if isinstance(ticker_scores, dict):
+                        records["value_rank"] = ticker_scores.get("便宜")
+                        records["profitability_rank"] = ticker_scores.get("盈利能力")
+                        records["accrual_rank"] = ticker_scores.get("应计质量")
+            except (OSError, ValueError, TypeError):
+                pass
+
+        if not sources:
+            return Dataset(None, "data/cashflow_flags.csv", None, "missing",
+                           f"没有 {ticker} 的 SEC PIT 财报质量或价值因子快照")
+        as_of = max(dates) if dates else None
+        source = "+".join(sources)
+        return Dataset(pd.DataFrame([records]), source, as_of, "snapshot",
+                       "SEC 按申报日 PIT 基本面与 W3Data 价值因子快照；非实时估值")
+
+    def options_unusual(self, ticker: str) -> Dataset:
+        """Load real latest daily unusual options activity snapshot for ticker."""
+        ticker = normalize_symbol(ticker)
+        folder = self.root / "data" / "options_unusual"
+        if not folder.is_dir():
+            return Dataset(None, "data/options_unusual", None, "missing", "没有期权异动快照目录")
+        candidates = sorted(
+            (p for p in folder.glob("*.csv") if re.fullmatch(r"\d{4}-\d{2}-\d{2}", p.stem)),
+            key=lambda p: p.stem,
+        )
+        if not candidates:
+            return Dataset(None, "data/options_unusual", None, "missing", "没有日期格式的期权异动快照")
+        latest_path = candidates[-1]
+        as_of = latest_path.stem
+        source = str(latest_path.relative_to(self.root))
+        try:
+            frame = pd.read_csv(latest_path)
+            if "代码" not in frame.columns:
+                return Dataset(None, source, as_of, "invalid", "期权异动文件缺少代码字段")
+            matched = frame.loc[frame["代码"].astype(str).str.upper().eq(ticker)].copy()
+            if matched.empty:
+                return Dataset(None, source, as_of, "missing", f"{as_of} 期权异动快照中无 {ticker} 记录")
+            try:
+                status, quality = _quality_status([date.fromisoformat(as_of)])
+            except ImportError:
+                status, quality = "calendar_unavailable", "缺少交易日历库，不能确认期权异动新鲜度"
+            return Dataset(matched.reset_index(drop=True), source, as_of, status,
+                           "日度期权异动快照（非盘中实时期权流）；" + quality)
+        except (OSError, ValueError, pd.errors.ParserError) as exc:
+            return Dataset(None, source, as_of, "invalid", type(exc).__name__)
+
     def watchlist(self) -> list[str]:
         path = self.root / "watchlist.txt"
         if not path.is_file():
             return []
         return sorted({normalize_symbol(line.split("#", 1)[0]) for line in path.read_text(encoding="utf-8").splitlines()
                        if line.split("#", 1)[0].strip()})
+
+
+DEFAULT_ARCHIVE_ALLOWED_SOURCE_PREFIXES: tuple[str, ...] = (
+    "data/kline/",
+    "data/flow/",
+    "data/fear_greed/",
+    "data/cashflow_flags.csv",
+    "data/w3data/",
+    "data/options_unusual/",
+    "data/aaii.csv",
+)
+
+
+def source_allowed_for_archive(source: str | None, *, allowed_prefixes: tuple[str, ...] | set[str] | None = None) -> bool:
+    """Default-deny license check for sharing repository datasets in an authorized private archive.
+
+    Every sub-source in a composite source string (joined by '+') must match an explicitly
+    approved prefix; unknown, external, or unlabeled sources are denied.
+    """
+    if not source or not isinstance(source, str):
+        return False
+    prefixes = tuple(allowed_prefixes) if allowed_prefixes is not None else ()
+    if not prefixes:
+        return False
+    parts = [part.strip() for part in source.split("+") if part.strip()]
+    if not parts:
+        return False
+    for part in parts:
+        normalized = part.replace("\\", "/").lstrip("./")
+        if ".." in normalized or normalized.startswith("/"):
+            return False
+        if not any(normalized == pref or normalized.startswith(pref) for pref in prefixes):
+            return False
+    return True
+
 

@@ -1,0 +1,27 @@
+[Unit]
+Description=SQRC read-only Discord research bot
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+User=sqrcbot
+Group=sqrcbot
+WorkingDirectory=/opt/sqrc/git
+EnvironmentFile=/etc/sqrc/discord-bot.env
+ExecStart=/opt/sqrc/venv/bin/python /opt/sqrc/git/scripts/sqrc_discord_supervisor.py run --root /opt/sqrc/git
+Restart=always
+RestartSec=15
+TimeoutStopSec=30
+KillSignal=SIGTERM
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/sqrc/git/.sqrc_bot_runtime
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

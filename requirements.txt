@@ -12,3 +12,4 @@ discord.py>=2.7,<3
 websocket-client>=1.8,<2
 pandas-market-calendars>=4.4,<6
 
+pandas_market_calendars>=4.4,<6
