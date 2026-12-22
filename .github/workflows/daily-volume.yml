@@ -90,6 +90,13 @@ jobs:
           APCA_API_SECRET_KEY: ${{ secrets.APCA_API_SECRET_KEY }}
         run: python scripts/block_trades_report.py || { echo "大宗日报出错"; echo "大宗日报" >> "$RUNNER_TEMP/failed.txt"; }
 
+      - name: 交易大单推送到 Discord（日报有更新才发，避免重发旧的）
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+        run: |
+          if git diff --quiet -- shared/大宗日报.md; then echo "大宗日报没有更新，不推送"; exit 0; fi
+          python scripts/discord_blocks.py --send || { echo "交易大单推送出错"; echo "交易大单推送" >> "$RUNNER_TEMP/failed.txt"; }
+
       - name: 每日扫描（Martin Luk，Gamma 扫描在盘中监测最后一轮跑）
         env:
           FINNHUB_API_KEY: ${{ secrets.FINNHUB_API_KEY }}
