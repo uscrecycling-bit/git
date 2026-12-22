@@ -190,6 +190,10 @@ def main(argv: list[str]) -> int:
         first = False
         if time.time() + 120 > stop or now.hour >= 20:
             print(f"结束，共发送 {sent} 条；失败次数 {fails}")
+            out = os.getenv("GITHUB_OUTPUT")
+            if out:                       # 19:45 前结束就叫下一班，不等 GitHub 定时（2026-12-22 换班空了 67 分钟）
+                with open(out, "a", encoding="utf-8") as f:
+                    f.write(f"relay={'true' if a.minutes and now.weekday() < 5 and (now.hour, now.minute) < (19, 45) else 'false'}\n")
             return 0
         time.sleep(120)
 

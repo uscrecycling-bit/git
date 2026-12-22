@@ -238,7 +238,9 @@ def test_backtest_uses_the_next_open_not_the_same_close():
 
 
 def test_repo_flow_validation_does_not_call_alpaca():
-    report = validate_repo_universe("data/flow", "2026-12-22")
+    # 数据每天增加，日期写死的话新数据一入库就被当成“未来数据”；取现有数据最后一天的次日
+    last = max(pd.read_csv(f"data/flow/{t}.csv", usecols=["日期"])["日期"].max() for t in UNIVERSE)
+    report = validate_repo_universe("data/flow", str((pd.Timestamp(last) + pd.Timedelta(days=1)).date()))
     assert report["live_fetch"] is False
     found = {row["ticker"]: row for row in report["names"]}
     assert set(found) == set(UNIVERSE)
