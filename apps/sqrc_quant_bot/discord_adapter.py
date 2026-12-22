@@ -31,7 +31,7 @@ from .conversation import (
     with_current_snapshot_context,
 )
 from .data import DEFAULT_ARCHIVE_ALLOWED_SOURCE_PREFIXES, RepositoryReader, normalize_symbol
-from quant_lab.unified_model import expected_completed_session, format_formal_sqm
+from quant_lab.unified_model import expected_completed_session, format_formal_sqm, format_shared_analysis
 from .report_archive import (
     ReportArchiveStore,
     archive_permission_disclosure,
@@ -117,11 +117,14 @@ def format_quote(card: dict, ticker: str) -> str:
 
 
 def append_sqm_result(text: str, root: Path, ticker: str) -> str:
-    """Attach only the central SQM result to a Discord stock response."""
-    if "### SQM 正式模型结论" in text or "SQM 正式结论：" in text:
-        return text
-    return text.rstrip() + "\n\n" + format_formal_sqm(root, ticker, expected_completed_session())
-
+    """Attach the canonical SQM decision and V3 domain bundle to a Discord stock response."""
+    session = expected_completed_session()
+    output = text
+    if "SQM 正式结论：" not in output:
+        output = output.rstrip() + "\n\n" + format_formal_sqm(root, ticker, session)
+    if "V3 十域观察（零票；非正式权重）" not in output:
+        output = output.rstrip() + "\n\n" + format_shared_analysis(root, ticker, session)
+    return output
 
 def parse_chinese_query(query: str, default_ticker: str = "") -> tuple[str, str]:
     """Compatibility wrapper for the local Chinese tool router."""
