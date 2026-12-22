@@ -2,8 +2,10 @@
 from __future__ import annotations
 
 from .schemas import (
+    LIVE_VERIFIED_CONNECTION_MODES,
     NON_REALTIME_PROVIDERS,
     SCHEMA_VERSION,
+    VERIFIED_SOURCE_CONNECTION_MODES,
     OHLCVIntegrity,
     assess_freshness_and_stream,
     compute_snapshot_id,
@@ -16,6 +18,7 @@ from .schemas import (
     normalize_yahoo_ohlcv,
     normalize_yahoo_quote,
     nyse_session_bounds,
+    quote_from_canonical_bar,
     validate_ohlcv_bars,
 )
 from .server import (
@@ -30,8 +33,10 @@ from .server import (
 )
 
 __all__ = [
+    "LIVE_VERIFIED_CONNECTION_MODES",
     "NON_REALTIME_PROVIDERS",
     "SCHEMA_VERSION",
+    "VERIFIED_SOURCE_CONNECTION_MODES",
     "AccessControl",
     "AgentGrant",
     "DataTools",
@@ -52,5 +57,6 @@ __all__ = [
     "normalize_yahoo_ohlcv",
     "normalize_yahoo_quote",
     "nyse_session_bounds",
+    "quote_from_canonical_bar",
     "validate_ohlcv_bars",
 ]
