@@ -20,6 +20,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from quant_lab.m01_market_regime import (
+    M01_PREREGISTRATION_LEDGER,
     M01MarketRegimeEngine,
     render_m01_overview_png,
     rolling_oos_validation,
@@ -53,6 +54,9 @@ def main(argv: list[str] | None = None) -> int:
     oos = rolling_oos_validation(macro_panel, breadth_df)
     (out_dir / "m01_oos_validation_report.json").write_text(
         json.dumps(oos, ensure_ascii=False, indent=2) + "\n", encoding="utf-8",
+    )
+    (out_dir / "m01_preregistration.json").write_text(
+        json.dumps(M01_PREREGISTRATION_LEDGER, ensure_ascii=False, indent=2) + "\n", encoding="utf-8",
     )
 
     if not args.skip_chart and not macro_panel.empty and not states_df.empty:

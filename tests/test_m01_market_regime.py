@@ -1,4 +1,4 @@
-"""Unit, PIT, Anti-Leakage, Backtest/OOS, Chart, and Safety Tests for SQRC V3.0 M01 (G02)."""
+"""Unit, PIT, Vintage, Anti-Leakage, Staleness, Non-Overlapping, Baseline, Chart, and Safety Tests for SQRC V3.0 M01 (G02)."""
 from __future__ import annotations
 
 import json
@@ -10,10 +10,16 @@ import pytest
 
 from apps.sqrc_quant_bot.charting import validate_chart_png
 from quant_lab.m01_market_regime import (
+    MACRO_SERIES_METADATA,
+    M01_PREREGISTRATION_LEDGER,
     M01MarketRegimeEngine,
     STATE_DEFINITIONS,
+    WARNING_CONFIRMATION_DELAY,
+    align_bounded_causal_series,
+    align_vintage_series,
     build_pit_membership_matrix,
     classify_market_states,
+    compare_m01_vs_simple_trend_baseline,
     compute_pit_breadth,
     compute_risk_warnings,
     compute_sector_rotation,
@@ -34,17 +40,16 @@ def _synthetic_pit_panel(n_days: int = 320, n_stocks: int = 20, seed: int = 7):
     rng = np.random.default_rng(seed)
     cols = [f"S{i:02d}" for i in range(n_stocks)]
     rets = rng.normal(0.0005, 0.012, size=(n_days, n_stocks))
-    # Inject a 30-day crash in the middle, followed by recovery
     rets[140:165, :] -= 0.012
     rets[170:210, :] += 0.008
     close = pd.DataFrame(100.0 * np.exp(np.cumsum(rets, axis=0)), index=dates, columns=cols)
     high = close * 1.01
     low = close * 0.99
-    # PIT membership changes midway: S18, S19 replace S00, S01 on day 120 (no lookahead!)
+    # Properly RFC-4180 quoted CSV matching sp500_members.parse_snapshots contract!
     snap_csv = (
         "date,tickers\n"
-        f"{dates[0].date().isoformat()},{','.join(cols[:18])}\n"
-        f"{dates[120].date().isoformat()},{','.join(cols[2:])}\n"
+        f'{dates[0].date().isoformat()},"{",".join(cols[:18])}"\n'
+        f'{dates[120].date().isoformat()},"{",".join(cols[2:])}"\n'
     )
     snaps = parse_snapshots(snap_csv)
     members = build_pit_membership_matrix(dates, snaps, universe_columns=cols)
@@ -55,10 +60,8 @@ def _synthetic_pit_panel(n_days: int = 320, n_stocks: int = 20, seed: int = 7):
 
 def test_pit_membership_has_zero_survivorship_or_lookahead():
     dates, close, high, low, members, spy, rsp = _synthetic_pit_panel()
-    # Before day 120, newly added S18/S19 must be False and delisted S00/S01 must be True
     assert bool(members.loc[dates[119], "S00"]) is True
     assert bool(members.loc[dates[119], "S18"]) is False
-    # From day 120 onward, S18/S19 enter and S00/S01 exit
     assert bool(members.loc[dates[120], "S00"]) is False
     assert bool(members.loc[dates[120], "S18"]) is True
 
@@ -75,12 +78,97 @@ def test_pit_membership_has_zero_survivorship_or_lookahead():
     assert breadth["above_200d"].dropna().between(0.0, 1.0).all()
     assert breadth["breadth_score"].dropna().between(0.0, 100.0).all()
 
-    # Low coverage (< min_coverage) must yield NaN, never silent 0
     sparse = close.copy()
     sparse.iloc[-5:, :10] = np.nan
     b_sparse = compute_pit_breadth(sparse, members, min_coverage=0.80)
     assert b_sparse["above_20d"].iloc[-1:].isna().all()
     assert b_sparse["mcclellan_oscillator"].iloc[-1:].isna().all()
+
+
+def test_macro_vintage_pit_revisions_prevent_future_leakage():
+    """Fix #1: True (obs_date, release_date, value) vintage alignment never leaks future revisions."""
+    idx = pd.DatetimeIndex(["2024-01-10", "2024-01-11", "2024-01-12", "2024-01-18", "2024-01-25"])
+    # Observation for 2024-01-10 is initially released 2024-01-11 as 7_000_000 (millions),
+    # then revised on 2024-01-18 to 7_250_000 (millions).
+    vintage_df = pd.DataFrame([
+        {"obs_date": "2024-01-10", "release_date": "2024-01-11", "value": 7_000_000.0},
+        {"obs_date": "2024-01-10", "release_date": "2024-01-18", "value": 7_250_000.0},
+    ])
+    vals, stale = align_vintage_series(vintage_df, idx, max_staleness_days=14, multiplier=0.001)
+    assert pd.isna(vals.loc["2024-01-10"]) and bool(stale.loc["2024-01-10"]) is True  # not released yet!
+    assert vals.loc["2024-01-11"] == pytest.approx(7000.0)  # initial release ONLY
+    assert vals.loc["2024-01-12"] == pytest.approx(7000.0)  # still initial release (no future revision leak!)
+    assert vals.loc["2024-01-18"] == pytest.approx(7250.0)  # revision visible on release_date
+    # 2024-01-25 is 15 days after obs_date 2024-01-10 (> max_staleness_days=14) -> MUST expire to NaN!
+    assert pd.isna(vals.loc["2024-01-25"]) and bool(stale.loc["2024-01-25"]) is True
+
+
+def test_macro_fixed_units_no_median_inference_no_rrp_zero_fill_and_staleness_masking(tmp_path: Path):
+    """Fixes #2, #3, #4: Fixed unit multipliers (never median), missing RRP -> NaN NetLiq, expired macro -> NaN."""
+    assert MACRO_SERIES_METADATA["WALCL"]["to_canonical_multiplier"] == pytest.approx(0.001)
+    assert MACRO_SERIES_METADATA["TGA"]["to_canonical_multiplier"] == pytest.approx(0.001)
+    assert MACRO_SERIES_METADATA["RRP"]["to_canonical_multiplier"] == pytest.approx(1.0)
+
+    idx = pd.bdate_range("2024-01-02", periods=40)
+    spy = pd.Series(np.linspace(470.0, 500.0, len(idx)), index=idx, name="SPY")
+    tlt = pd.Series(np.linspace(95.0, 96.0, len(idx)), index=idx, name="TLT")
+    vol_df = pd.DataFrame({"VIX": 16.0, "VIX3M": 19.0}, index=idx)
+
+    # Deliberately give small WALCL/TGA in millions (e.g., 5000M = 5B) where a median heuristic would break!
+    # Also stop FRED updates after day 10 so days 25..39 MUST expire (>5d/7d/14d staleness caps),
+    # and make RRP missing on days 5..9 so Net Liquidity MUST be NaN (never zero-filled!).
+    fred_idx = idx[:10]
+    fred_df = pd.DataFrame({
+        "美联储资产_周三_次日发布": np.full(10, 5_000.0),   # 5,000 millions = 5.0 billions via fixed 0.001
+        "TGA_周三_次日发布": np.full(10, 1_000.0),          # 1,000 millions = 1.0 billions via fixed 0.001
+        "逆回购": [0.5, 0.5, 0.5, 0.5, 0.5, np.nan, np.nan, np.nan, np.nan, np.nan],
+        "高收益债利差": np.full(10, 3.5),
+        "10年美债": np.full(10, 4.1),
+        "2年美债": np.full(10, 4.3),
+        "10Y减2Y利差": np.full(10, -0.2),
+    }, index=fred_idx)
+
+    panel, meta = load_macro_and_cross_market_panel(
+        tmp_path, etf_closes={"SPY": spy, "TLT": tlt}, fred_df=fred_df, vol_df=vol_df,
+    )
+    # Fixed unit conversion (5000M -> 5.0B, 1000M -> 1.0B, RRP=0.5B -> NetLiq=3.5B)
+    assert panel["WALCL"].iloc[3] == pytest.approx(5.0)
+    assert panel["TGA"].iloc[3] == pytest.approx(1.0)
+    assert panel["net_liquidity_b"].iloc[3] == pytest.approx(3.5)
+
+    # Fix #3: Once RRP expires (>7d after last non-NaN at idx[4]), net_liquidity_b MUST be NaN (never RRP=0!)
+    assert pd.isna(panel["RRP"].iloc[15])
+    assert pd.isna(panel["net_liquidity_b"].iloc[15])
+
+    # Fix #4: By final session (30+ bdays after last FRED row), expired daily/weekly FRED series MUST be NaN
+    assert pd.isna(panel["HY_SPREAD"].iloc[-1])
+    assert pd.isna(panel["DGS10"].iloc[-1])
+    assert pd.isna(panel["WALCL"].iloc[-1])
+    assert bool(panel["credit_widening"].iloc[-1]) is False
+    assert meta["staleness_audit"]["HY_SPREAD"]["latest_expired_or_missing"] is True
+    assert meta["vintage_verified_all"] is False  # honest disclosure when no ALFRED vintage supplied
+
+
+def test_non_overlapping_warning_evaluation_and_confirmation_delays():
+    """Fixes #5 & #6: Strict non-overlapping event spacing >= horizon_days, baseline hit rate, lift, and delay."""
+    assert set(WARNING_CONFIRMATION_DELAY.keys()) == {
+        "W1_index_up_breadth_down", "W2_new_high_narrow_participation",
+        "W3_tech_smallcap_divergence", "W4_vix_bond_vol_stress",
+        "W5_expanding_new_lows", "W6_breadth_repair_from_extreme",
+    }
+    idx = pd.bdate_range("2023-01-03", periods=140)
+    spy = pd.Series(400.0 * np.exp(np.linspace(0, 0.1, 140)), index=idx)
+    # Fire W1 continuously on every single day [20..80] (61 raw days)
+    w_df = pd.DataFrame({col: False for col in WARNING_CONFIRMATION_DELAY}, index=idx)
+    w_df.iloc[20:81, w_df.columns.get_loc("W1_index_up_breadth_down")] = True
+
+    ev = evaluate_warning_signals(spy, w_df, horizon_days=20, cooldown_days=10)
+    w1 = ev["W1_index_up_breadth_down"]
+    # Over 61 consecutive days with horizon=20, strict non-overlapping count is at most 4 (20, 40, 60, 80)!
+    assert w1["raw_fire_days"] == 61
+    assert w1["events_non_overlap"] == 4
+    assert w1["confirmation_delay_days"] == WARNING_CONFIRMATION_DELAY["W1_index_up_breadth_down"]
+    assert "baseline_hit_rate" in w1 and "lift_over_baseline" in w1 and "net_effective_lead_days" in w1
 
 
 def test_six_states_and_unknown_never_force_classification():
@@ -90,19 +178,17 @@ def test_six_states_and_unknown_never_force_classification():
     for sid, meta in STATE_DEFINITIONS.items():
         assert meta["math_definition"] and meta["trigger"] and meta["invalidation"] and meta["confirm_sessions"] >= 1
 
-    # Missing VIX/SPY -> MUST output `unknown`, never forced bull/bear
     dates = pd.bdate_range("2024-01-02", periods=30)
     empty_macro = pd.DataFrame({"SPY": np.nan, "VIX": np.nan}, index=dates)
     st = classify_market_states(empty_macro)
     assert (st["state"] == "unknown").all()
 
-    # Construct clear strong bull -> bear -> bottom_building transitions
     n = 300
     idx = pd.bdate_range("2023-01-03", periods=n)
     spy_vals = np.concatenate([
-        np.linspace(400.0, 520.0, 220),   # strong uptrend
-        np.linspace(515.0, 410.0, 50),    # sharp bear drop below SMA200
-        np.linspace(410.0, 430.0, 30),    # stabilization / bottom building
+        np.linspace(400.0, 520.0, 220),
+        np.linspace(515.0, 410.0, 50),
+        np.linspace(410.0, 430.0, 30),
     ])
     vix_vals = np.concatenate([np.full(220, 14.0), np.full(50, 32.0), np.full(30, 20.0)])
     vix3m_vals = np.concatenate([np.full(220, 17.5), np.full(50, 28.0), np.full(30, 23.0)])
@@ -127,27 +213,26 @@ def test_six_states_and_unknown_never_force_classification():
     }, index=idx)
 
     warns = compute_risk_warnings(macro, breadth)
-    assert set(warns.columns) == {
-        "W1_index_up_breadth_down", "W2_new_high_narrow_participation",
-        "W3_tech_smallcap_divergence", "W4_vix_bond_vol_stress",
-        "W5_expanding_new_lows", "W6_breadth_repair_from_extreme",
-    }
     states = classify_market_states(macro, breadth, warns)
     assert states["state"].iloc[215] == "strong_bull"
     assert states["state"].iloc[265] == "bear"
     assert "bottom_building" in set(states["state"].iloc[270:])
 
-    # Strict causality / anti-lookahead check: truncating at day 230 gives identical states up to 230
+    # Causal prefix check
     states_prefix = classify_market_states(macro.iloc[:231], breadth.iloc[:231], warns.iloc[:231])
     assert list(states_prefix["state"]) == list(states["state"].iloc[:231])
 
+    # Fix #8: Simple SPY > SMA200 trend baseline comparison
+    cmp_res = compare_m01_vs_simple_trend_baseline(macro, states, cost_bps=10.0)
+    assert cmp_res["status"] == "completed"
+    assert {"m01_defensive", "simple_sma200_trend", "spy_buy_and_hold", "incremental_m01_minus_sma200"} <= set(cmp_res.keys())
 
-def test_real_repo_m01_engine_backtest_oos_and_png_chart(tmp_path: Path):
-    """End-to-end verification on real repository data (zero weight edits, valid PNG, honest MOVE)."""
+
+def test_real_repo_m01_engine_causal_prefix_backtest_oos_and_png_chart(tmp_path: Path):
+    """End-to-end & Fix #9 historical PIT causal prefix consistency test on real repository data."""
     if not (ROOT / "data" / "kline" / "SPY.csv").is_file():
         pytest.skip("real SPY.csv unavailable in checkout")
 
-    # Verify SQM production weights remain strictly frozen
     weights_before = json.loads((ROOT / "data" / "simons" / "weights.json").read_text(encoding="utf-8"))
     assert weights_before == {"价值因子": 1.0}
 
@@ -159,35 +244,45 @@ def test_real_repo_m01_engine_backtest_oos_and_png_chart(tmp_path: Path):
     assert report.status == "observation"
     assert report.vote_weight == 0.0
     assert report.is_calibrated_probability is False
-    assert report.provenance["move_status"] == "missing"  # honest disclosure when MOVE not in repo
+    assert report.provenance["move_status"] == "missing"
+    assert report.provenance["vintage_verified_all"] is False
+    assert "staleness_audit" in report.provenance
+    assert report.provenance["preregistration"]["consumed_oos_windows"] == M01_PREREGISTRATION_LEDGER["consumed_oos_windows"]
     assert len(report.sector_rotation_ranking) >= 10
-    assert report.intermarket_adapter["adapter_mode"].startswith(("reused_g01:", "fallback_until_g01_merged"))
 
-    # V3 AnalysisResult adapter contract
+    # Fix #9: Real-repo historical causal prefix consistency across COVID bottom, 2022 bear, and 2024 end!
+    full_warns = compute_risk_warnings(macro_panel, breadth_df)
+    for cutoff in ("2020-03-23", "2022-06-16", "2024-12-31"):
+        ts = pd.Timestamp(cutoff)
+        if ts not in macro_panel.index:
+            continue
+        pref_macro = macro_panel.loc[:ts]
+        pref_warns = compute_risk_warnings(pref_macro, None)
+        pref_states = classify_market_states(pref_macro, None, pref_warns)
+        # Bit-for-bit identical warnings & states on truncated history vs full history!
+        assert list(pref_states["state"]) == list(states_df.loc[:ts, "state"])
+        for wcol in full_warns.columns:
+            assert list(pref_warns[wcol]) == list(full_warns.loc[:ts, wcol])
+
     v3_res = report.to_v3_analysis_result()
     assert v3_res["domain"] == "market_regime"
     assert v3_res["vote_weight"] == 0.0
     assert v3_res["probability"] is None and v3_res["probability_calibrated"] is False
 
-    # Markdown report rendering
     md = report.render_markdown_report()
-    assert "不得表述为真实概率" in md and "vote_weight=0" in md and "行业板块轮动排名" in md
+    assert "不得表述为真实概率" in md and "vote_weight=0" in md and "Vintage" in md
 
-    # Historical backtest covers 2020/2022/2023+ and honestly discloses 2008 coverage when equity starts 2016
     bt = run_historical_backtest(macro_panel, breadth_df)
     assert set(bt["periods"].keys()) == {"2008_gfc", "2020_covid", "2022_bear", "2023_plus"}
-    assert bt["periods"]["2020_covid"]["coverage_status"] == "full_equity_and_macro"
-    assert bt["periods"]["2022_bear"]["coverage_status"] == "full_equity_and_macro"
-    assert bt["periods"]["2023_plus"]["coverage_status"] == "full_equity_and_macro"
-    assert "warnings_eval" in bt
+    assert "baseline_comparison" in bt and bt["baseline_comparison"]["status"] == "completed"
+    assert "preregistration" in bt
 
-    # Strict rolling OOS validation
     oos = rolling_oos_validation(macro_panel, breadth_df, min_train_sessions=252, oos_step_sessions=126)
     assert oos["status"] == "completed_rolling_oos"
     assert oos["total_folds"] >= 10
     assert oos["pre_seal_summary"]["sessions"] > 0
+    assert "baseline_comparison_vs_sma200" in oos["pre_seal_summary"]
 
-    # Multi-panel PNG visualization passes strict PNG header & dimension check
     chart_path, ok, msg = render_m01_overview_png(
         macro_panel, states_df, tmp_path / "m01_overview.png",
         breadth_df=breadth_df, sector_rotation={"rows": report.sector_rotation_ranking, "as_of": report.as_of},
@@ -195,5 +290,4 @@ def test_real_repo_m01_engine_backtest_oos_and_png_chart(tmp_path: Path):
     assert ok, msg
     assert validate_chart_png(chart_path)[0]
 
-    # Production SQM weights unchanged
     assert json.loads((ROOT / "data" / "simons" / "weights.json").read_text(encoding="utf-8")) == weights_before

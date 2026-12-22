@@ -50,12 +50,21 @@ $$C_t = \frac{|V_t|}{|M_t|}$$
 
 ---
 
-## 三、宏观与跨市场指标（因果发布滞后 + 诚实缺数）
+## 三、宏观与跨市场指标（Vintage PIT、固定单位、禁止填零与过期屏蔽）
 
 - **宽基与跨市场**：`SPY`、`QQQ`、`IWM`、`DIA`、`RSP`、`GLD`、`USO`、`TLT`、`HYG`，计算 50/200 日均线、20/63 日动量与 `QQQ/IWM`、`HYG/TLT` 比值。
 - **波动率**：Cboe `VIX`、`VIX3M` 与期限比 $VIX / VIX3M$；债券波动率指数 `MOVE` 在仓库缺失时显式标记 `move_status="missing"`（不伪造），宏观波动子项以 `TLT` 20 日年化波动率作显式标注代理。
-- **利率、美元、信用与流动性（PIT 发布滞后）**：`DGS10`、`DGS2`、`T10Y2Y`、`DTWEXBGS`、`BAMLH0A0HYM2` 均按次日可用对齐；美联储净流动性 $\text{NetLiq}_t = \text{WALCL}_t - \text{TGA}_t - \text{RRP}_t$ 按周三数据、周四发布（+1 日滞后）对齐，避免前视修订。
-- **宏观风险诊断评分（0–100，未校准，越高代表宏观压力越大）**：由 VIX 压力（25%）、VIX 期限倒挂（20%）、收益率曲线倒挂（15%）、高收益信用利差（20%）、债券波动（10%）、13 周净流动性收缩（10%）按可用子项加权构成，严禁解释为崩盘概率。
+- **真实发布日期与历史版本（Vintage）诚实披露**：
+  - 引擎提供 `align_vintage_series(obs_date, release_date, value)`，支持按真实历史首次发布与历次修订日期对齐（$t$ 日仅可见 $\text{release\_date} \le t$ 的记录，且同一观测期取截至 $t$ 日的最新修订版）。
+  - 当前仓库 `data/macro/fred_long.csv` 为 FRED 修订后快照而非 ALFRED 历史首次发布版本（vintage）。对可修订序列（`WALCL`、`TGA`、`USD_INDEX`），元数据显式标记 `vintage_verified_all=False` 与 `vintage_mode="estimated_lag_current_revised_not_true_vintage"`，**绝不宣称“统一延迟 1 天即可完全消除宏观修订前视泄漏”**。
+- **固定单位定义（禁止全样本中位数推断）**：
+  - `MACRO_SERIES_METADATA` 对全部宏观序列定义固定官方单位与固定换算倍率：`WALCL` 与 `TGA` 为 FRED 百万美元（`USD_millions`，固定乘 `0.001` 换算为十亿美元），`RRP` 为 FRED 十亿美元（`USD_billions`，固定乘 `1.0`）。彻底取消任何全样本 `.median()` 尺度推断，避免全样本泄漏。
+- **净流动性严禁对缺失 RRP 填零**：
+  - $\text{NetLiq}_t = \text{WALCL}_t - \text{TGA}_t - \text{RRP}_t$ 要求三项均为非缺失且未过期值；**任一项缺失或过期时净流动性必须输出 `NaN`**，严禁 `RRP.fillna(0.0)` 制造虚假跳变。
+- **前向填充严格过期上限（防过期数据参与评分）**：
+  - 所有宏观序列使用 `align_bounded_causal_series(..., max_staleness_days)` 强制限制最大有效期：日频序列（`VIX`、`VIX3M`、`DGS10`、`DGS2`、`T10Y2Y`、`HY_SPREAD`）上限 5 个日历日，`USD_INDEX`/`RRP` 上限 7 日，周频美联储 H.4.1 资产负债表（`WALCL`/`TGA`）上限 14 日。
+  - 一旦超过上限，值立即置为 `NaN`（记录于 `staleness_audit`），绝不进入 `macro_risk_score`、`credit_widening` 或状态判定。
+- **宏观风险诊断评分（0–100，未校准，越高代表宏观压力越大）**：由未过期的 VIX 压力（25%）、VIX 期限倒挂（20%）、收益率曲线倒挂（15%）、高收益信用利差（20%）、债券波动（10%）、13 周净流动性收缩（10%）按可用子项加权构成（可用权重 $< 0.40$ 输出 `NaN`），严禁解释为崩盘概率。
 
 ---
 
@@ -73,20 +82,27 @@ $$C_t = \frac{|V_t|}{|M_t|}$$
 
 ---
 
-## 五、六类市场风险预警定义与评估口径
+## 五、六类市场风险预警定义、确认延迟与严格非重叠评估
 
-- **W1（指数涨、广度降）**：$\text{Ret}_{20}(\text{SPY}) > 2\%$ 且 $\Delta_{20}B^{(50)} < -8\%$（或 $\Delta_{20}\text{ADLine} < 0$；无 PIT 成分广度时降级为 $\text{RSP/SPY}_{63d} < -3\%$ 代理并显式注明）。
-- **W2（指数创新高、参与度减少）**：$\text{SPY}_t > \max_{1\le k\le 63}\text{SPY}_{t-k}$ 且 63 日广度背离（或 $\text{RSP/SPY}_{63d} < -3\%$）。
-- **W3（科技股与小盘股背离）**：$\text{QQQ}>\text{SMA}_{50} \land \text{IWM}<\text{SMA}_{50} \land (\text{Ret}_{63}(\text{QQQ})-\text{Ret}_{63}(\text{IWM}))>6\%$。
-- **W4（VIX 与债券波动率异常）**：$(\text{VIX}/\text{VIX3M}>1 \lor \text{VIX}\ge 25) \land (\text{MOVE}\ge 110 \text{ 或 } \sigma_{20}(\text{TLT})\ge 18\%)$。
-- **W5（市场新低持续扩大）**：连续 3 日 $nl\%\ge 5\%$ 或 5 日均值大于 20 日均值的 1.5 倍（且高于 3%）。
-- **W6（广度由极弱转向修复）**：过去 20 日 $B^{(200)}\le 25\%$（或 $B^{(50)}\le 15\%$）后，$B^{(20)}$ 较 10 日低点反弹 $\ge 15\%$ 且 $\text{McClellan}>0$（无成分广度时以 VIX 倒挂结束退潮作为显式标注代理）。
+| 预警 | 核心条件 | 确认延迟（交易日） | 评估目标 |
+|---|---|---:|---|
+| **W1（指数涨、广度降）** | $\text{Ret}_{20}(\text{SPY}) > 2\% \land (\Delta_{20}B^{(50)} < -8\% \lor \Delta_{20}\text{ADLine} < 0)$（无 PIT 广度时降级为 $\text{RSP/SPY}_{63d}<-3\%$ 代理） | 2 | 未来 20 日最大回撤 $\le -5\%$ |
+| **W2（指数创新高、参与度减少）** | $\text{SPY}_t > \max_{1\le k\le 63}\text{SPY}_{t-k} \land (\text{Div}_{63} \lor \text{RSP/SPY}_{63d}<-3\%)$ | 1 | 未来 20 日最大回撤 $\le -5\%$ |
+| **W3（科技股与小盘股背离）** | $\text{QQQ}>\text{SMA}_{50} \land \text{IWM}<\text{SMA}_{50} \land (\text{Ret}_{63}(\text{QQQ})-\text{Ret}_{63}(\text{IWM}))>6\%$ | 2 | 未来 20 日最大回撤 $\le -5\%$ |
+| **W4（VIX 与债券波动率异常）** | $(\text{VIX}/\text{VIX3M}>1 \lor \text{VIX}\ge 25) \land (\text{MOVE}\ge 110 \text{ 或 } \sigma_{20}(\text{TLT})\ge 18\%)$ | 1 | 未来 20 日最大回撤 $\le -5\%$ |
+| **W5（市场新低持续扩大）** | 连续 3 日 $nl\%\ge 5\%$ 或 5 日均值 $>1.5\times$ 20 日均值（且 $>3\%$） | 3 | 未来 20 日最大回撤 $\le -5\%$ |
+| **W6（广度由极弱转向修复）** | 过去 20 日极弱后 $B^{(20)}$ 较 10 日低点反弹 $\ge 15\%$ 且 $\text{McClellan}>0$（无成分广度时以 VIX 倒挂退潮为显式代理） | 2 | 未来 20 日最大反弹 $\ge +5\%$ |
 
-每项预警均按 10 日去重冷却期独立统计：20 日前瞻收益均值、Newey–West $t$、命中率（W1–W5 为未来 20 日最大回撤 $\le -5\%$，W6 为未来 20 日最大反弹 $\ge +5\%$）、误报率（$1 - \text{HitRate}$）与中位提前交易日数。
+**严格非重叠评估口径（修复前瞻窗口重叠偏差）**：
+- 对全部状态前瞻收益（`_summarize_state_returns`）和预警评估（`evaluate_warning_signals`），强制要求相邻采样交易日索引间隔 $\Delta \text{pos} \ge H$（默认 $H=20$ 交易日），确保统计检验（`nw_t`, `p_value`）仅基于互不重叠的独立窗口。
+- 每项预警同步输出：独立非重叠事件数 `events_non_overlap`、无条件基准命中率 `baseline_hit_rate`、命中率 `hit_rate`、相对基准增益 `lift_over_baseline`、误报率 `false_alarm_rate`、中位原始提前日数 `median_raw_lead_days`、确认延迟 `confirmation_delay_days` 以及净有效提前日数 `net_effective_lead_days = raw_lead - delay`。
 
 ---
 
-## 六、回测与滚动样本外验证纪律
+## 六、预注册协议、已消费 OOS 登记与简单趋势基准对照
 
-- 固定上述全部规则阈值，**禁止根据 2008 / 2020 / 2022 已知危机结果反向调参后冒充样本外预测**。
-- 滚动 OOS 验证采用递增因果前缀 $[0, t)$ 与 63 交易日步进测试块 $[t, t+63)$，并将研究段（$< \text{2025-07-01}$）与 `SEAL_START` 封存段（$\ge \text{2025-07-01}$）严格分离报告。
+1. **预注册与已消费样本外区间登记（`M01_PREREGISTRATION_LEDGER` / `reports/m01/m01_preregistration.json`）**：
+   - `2017-01-03` 至 `2025-06-30` 研究样本外区间已被 V1 审计查看并登记为 `consumed_oos_windows`；**任何后续 V2 参数/规则改动严禁将该区间再次作为独立样本外验证集**。
+   - `SEAL_START`（`2025-07-01` 起）为单次晋级封存段，严禁用于迭代调参。
+2. **与简单趋势模型公平对照（`compare_m01_vs_simple_trend_baseline`）**：
+   - 在完全相同的次日收盘执行（`exposure.shift(1)`）和单边 10 bps 交易成本下，将 M01 预注册防御仓位映射（`strong_bull/recovery=1.0, weak_bull=0.75, top_risk/bottom_building/unknown=0.50, bear=0.0`）与 **简单趋势基准（`SPY > SMA200` 满仓，否则空仓）** 及 **SPY 买入持有** 同样本对比，如实报告年化收益、最大回撤、Sharpe、年化换手率以及 `M01 - SMA200` 超额收益的 Newey–West $t$ 值。未显著跑赢简单基准前，M01 保持 `observation` 与 `vote_weight=0.0`。

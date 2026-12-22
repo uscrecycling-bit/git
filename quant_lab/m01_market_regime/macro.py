@@ -1,15 +1,13 @@
-"""M01 Macro & Cross-Market Engine — reuses existing repo FRED/Alpaca/Cboe data and G01 Murphy hook.
+"""M01 Macro & Cross-Market Engine — explicit vintage/release-date PIT handling, fixed units,
+strict staleness expiration, no zero-fill on missing RRP, and G01 Murphy reuse hook.
 
-Design rules:
-- Zero paid subscriptions; uses existing `data/kline/` ETFs (`SPY`, `QQQ`, `IWM`, `DIA`, `RSP`,
-  `GLD`, `USO`, `TLT`, `HYG`, `XL*`) and `data/macro/` (`fred_long.csv`, `vol_family.csv`,
-  `credit_spread.csv`, `net_liquidity.csv`, `dollar_rates.csv`).
-- Enforces strict PIT publication lags for macro series (weekly Fed WALCL/TGA shifted +1 calendar day,
-  credit spread lagged +1 session) so revised/late releases never leak into earlier dates.
-- Reuses G01 Murphy Intermarket module automatically if present; falls back cleanly to a minimal
-  cross-market snapshot marked `fallback_until_g01_merged` without duplicating G01.
-- Never fabricates MOVE bond volatility: marks `move_status="missing"` when absent and clearly
-  tags `tlt_vol_20d` as a proxy when used.
+PR #169 Review Fixes:
+1. True vintage / release-date PIT alignment (`align_vintage_series`) + honest disclosure when
+   `fred_long.csv` lacks true ALFRED vintage dates (`vintage_verified=False`).
+2. Zero full-sample median unit inference: fixed explicit `MACRO_SERIES_METADATA` unit multipliers.
+3. Missing RRP / WALCL / TGA NEVER filled with 0.0 when computing Net Liquidity (`NaN` propagated).
+4. Forward-fill strictly bounded by per-series `max_staleness_days`; expired values are masked to
+   `NaN` so stale data NEVER participates in `macro_risk_score`, `credit_widening`, or state rules.
 """
 from __future__ import annotations
 
@@ -25,6 +23,59 @@ from quant_lab.regime import label as base_regime_label
 
 ROOT = Path(__file__).resolve().parents[2]
 CROSS_MARKET_ETFS = ("SPY", "QQQ", "IWM", "DIA", "RSP", "GLD", "USO", "TLT", "HYG")
+
+# Explicit, fixed metadata per macro series (NO sample-median unit guessing!)
+MACRO_SERIES_METADATA: dict[str, dict[str, Any]] = {
+    "VIX": {
+        "source_col": "VIX", "unit": "index_pct", "to_canonical_multiplier": 1.0,
+        "frequency": "daily", "is_revisable": False, "estimated_lag_days": 0, "max_staleness_days": 5,
+    },
+    "VIX3M": {
+        "source_col": "VIX3M", "unit": "index_pct", "to_canonical_multiplier": 1.0,
+        "frequency": "daily", "is_revisable": False, "estimated_lag_days": 0, "max_staleness_days": 5,
+    },
+    "MOVE": {
+        "source_col": "MOVE", "unit": "index_bps", "to_canonical_multiplier": 1.0,
+        "frequency": "daily", "is_revisable": False, "estimated_lag_days": 0, "max_staleness_days": 5,
+    },
+    "DGS10": {
+        "source_col": "10年美债", "unit": "percent", "to_canonical_multiplier": 1.0,
+        "frequency": "daily", "is_revisable": False, "estimated_lag_days": 1, "max_staleness_days": 5,
+    },
+    "DGS2": {
+        "source_col": "2年美债", "unit": "percent", "to_canonical_multiplier": 1.0,
+        "frequency": "daily", "is_revisable": False, "estimated_lag_days": 1, "max_staleness_days": 5,
+    },
+    "T10Y2Y": {
+        "source_col": "10Y减2Y利差", "unit": "percent", "to_canonical_multiplier": 1.0,
+        "frequency": "daily", "is_revisable": False, "estimated_lag_days": 1, "max_staleness_days": 5,
+    },
+    "USD_INDEX": {
+        "source_col": "美元广义指数", "unit": "index_jan2006_100", "to_canonical_multiplier": 1.0,
+        "frequency": "daily", "is_revisable": True, "estimated_lag_days": 2, "max_staleness_days": 7,
+    },
+    "HY_SPREAD": {
+        "source_col": "高收益债利差", "unit": "percent", "to_canonical_multiplier": 1.0,
+        "frequency": "daily", "is_revisable": False, "estimated_lag_days": 1, "max_staleness_days": 5,
+    },
+    # FRED WALCL & WTREGEN (TGA) are officially published in Millions of USD -> fixed /1000.0 to Billions
+    "WALCL": {
+        "source_col": "美联储资产_周三_次日发布", "unit": "USD_millions", "to_canonical_multiplier": 0.001,
+        "canonical_unit": "USD_billions", "frequency": "weekly_wed_h41",
+        "is_revisable": True, "estimated_lag_days": 1, "max_staleness_days": 14,
+    },
+    "TGA": {
+        "source_col": "TGA_周三_次日发布", "unit": "USD_millions", "to_canonical_multiplier": 0.001,
+        "canonical_unit": "USD_billions", "frequency": "weekly_wed_h41",
+        "is_revisable": True, "estimated_lag_days": 1, "max_staleness_days": 14,
+    },
+    # FRED RRPONTSYD is officially published in Billions of USD -> fixed *1.0
+    "RRP": {
+        "source_col": "逆回购", "unit": "USD_billions", "to_canonical_multiplier": 1.0,
+        "canonical_unit": "USD_billions", "frequency": "daily",
+        "is_revisable": False, "estimated_lag_days": 1, "max_staleness_days": 7,
+    },
+}
 
 
 def _load_kline_close(root: Path, ticker: str) -> pd.Series | None:
@@ -45,16 +96,93 @@ def _load_kline_close(root: Path, ticker: str) -> pd.Series | None:
         return None
 
 
-def _align_causal_macro(series: pd.Series | None, idx: pd.DatetimeIndex, lag_days: int = 0) -> pd.Series:
-    """Align a macro series forward-only onto trading dates after applying publication lag."""
+def align_vintage_series(
+    vintage_df: pd.DataFrame,
+    idx: pd.DatetimeIndex,
+    *,
+    max_staleness_days: int,
+    multiplier: float = 1.0,
+) -> tuple[pd.Series, pd.Series]:
+    """True Point-in-Time vintage alignment from `(obs_date, release_date, value)` records.
+
+    For every target date `t` in `idx`:
+    - Considers ONLY records with `release_date <= t` (strictly causal — no future revision leakage).
+    - Picks the latest `obs_date` among available releases; if multiple revisions exist for that
+      `obs_date` with `release_date <= t`, selects the latest `release_date <= t`.
+    - Masks any value whose `t - obs_date > max_staleness_days` to `NaN` (no stale scoring!).
+    Returns `(aligned_values, stale_mask)`.
+    """
+    required = {"obs_date", "release_date", "value"}
+    if vintage_df is None or vintage_df.empty or not required <= set(vintage_df.columns):
+        return pd.Series(np.nan, index=idx, dtype=float), pd.Series(True, index=idx, dtype=bool)
+    df = vintage_df[["obs_date", "release_date", "value"]].copy()
+    df["obs_date"] = pd.to_datetime(df["obs_date"], errors="coerce").dt.normalize()
+    df["release_date"] = pd.to_datetime(df["release_date"], errors="coerce").dt.normalize()
+    df["value"] = pd.to_numeric(df["value"], errors="coerce") * float(multiplier)
+    df = df.dropna(subset=["obs_date", "release_date", "value"]).sort_values(
+        ["release_date", "obs_date"], kind="stable"
+    )
+    if df.empty:
+        return pd.Series(np.nan, index=idx, dtype=float), pd.Series(True, index=idx, dtype=bool)
+
+    rel_ns = df["release_date"].to_numpy(dtype="datetime64[ns]")
+    obs_ns = df["obs_date"].to_numpy(dtype="datetime64[ns]")
+    vals = df["value"].to_numpy(dtype=float)
+
+    out_vals = np.full(len(idx), np.nan, dtype=float)
+    stale_mask = np.ones(len(idx), dtype=bool)
+    idx_ns = idx.to_numpy(dtype="datetime64[ns]")
+    max_age_ns = np.timedelta64(int(max_staleness_days), "D")
+
+    # Incrementally maintain latest-known value per obs_date as release_date <= t advances
+    known_by_obs: dict[Any, float] = {}
+    ptr = 0
+    n_rows = len(rel_ns)
+    latest_obs = None
+    for i, t_ns in enumerate(idx_ns):
+        while ptr < n_rows and rel_ns[ptr] <= t_ns:
+            o = obs_ns[ptr]
+            known_by_obs[o] = vals[ptr]
+            if latest_obs is None or o > latest_obs:
+                latest_obs = o
+            ptr += 1
+        if latest_obs is not None:
+            age = t_ns - latest_obs
+            if age <= max_age_ns:
+                out_vals[i] = known_by_obs[latest_obs]
+                stale_mask[i] = False
+            else:
+                out_vals[i] = np.nan
+                stale_mask[i] = True
+    return pd.Series(out_vals, index=idx, dtype=float), pd.Series(stale_mask, index=idx, dtype=bool)
+
+
+def align_bounded_causal_series(
+    series: pd.Series | None,
+    idx: pd.DatetimeIndex,
+    *,
+    lag_days: int,
+    max_staleness_days: int,
+    multiplier: float = 1.0,
+) -> tuple[pd.Series, pd.Series]:
+    """Forward-only causal alignment with hard staleness cutoff (expired values become `NaN`).
+
+    NOTE: When used without true ALFRED vintage tables, this only enforces an estimated release lag
+    and DOES NOT eliminate historical macro data revisions; callers must disclose `vintage_verified=False`.
+    """
     if series is None or series.dropna().empty:
-        return pd.Series(np.nan, index=idx, dtype=float)
-    s = pd.to_numeric(series, errors="coerce").dropna()
-    s.index = pd.DatetimeIndex(pd.to_datetime(s.index)).normalize() + pd.Timedelta(days=lag_days)
-    s = s.sort_index()
-    s = s[~s.index.duplicated(keep="last")]
-    combined = s.reindex(s.index.union(idx)).sort_index().ffill()
-    return combined.reindex(idx)
+        return pd.Series(np.nan, index=idx, dtype=float), pd.Series(True, index=idx, dtype=bool)
+    s = pd.to_numeric(series, errors="coerce").dropna() * float(multiplier)
+    if s.empty:
+        return pd.Series(np.nan, index=idx, dtype=float), pd.Series(True, index=idx, dtype=bool)
+    obs_dates = pd.DatetimeIndex(pd.to_datetime(s.index)).normalize()
+    avail_dates = obs_dates + pd.Timedelta(days=int(lag_days))
+    frame = pd.DataFrame({
+        "obs_date": obs_dates,
+        "release_date": avail_dates,
+        "value": s.to_numpy(dtype=float),
+    })
+    return align_vintage_series(frame, idx, max_staleness_days=max_staleness_days, multiplier=1.0)
 
 
 def resolve_murphy_intermarket(panel: pd.DataFrame) -> dict[str, Any]:
@@ -69,7 +197,6 @@ def resolve_murphy_intermarket(panel: pd.DataFrame) -> dict[str, Any]:
         except ImportError:
             continue
 
-    # Minimal read-only fallback until G01 merges (does NOT duplicate G01's full intermarket framework)
     if panel is None or panel.empty:
         return {"adapter_mode": "fallback_until_g01_merged", "status": "missing", "signals": {}}
     last = panel.iloc[-1]
@@ -109,10 +236,16 @@ def load_macro_and_cross_market_panel(
     fred_df: pd.DataFrame | None = None,
     vol_df: pd.DataFrame | None = None,
     move_series: pd.Series | None = None,
+    vintage_tables: dict[str, pd.DataFrame] | None = None,
+    unit_multipliers: dict[str, float] | None = None,
+    staleness_overrides: dict[str, int] | None = None,
 ) -> tuple[pd.DataFrame, dict[str, Any]]:
-    """Build causal daily Macro + Cross-Market DataFrame and explicit provenance metadata."""
+    """Build causal daily Macro + Cross-Market DataFrame with strict staleness expiration and fixed units."""
     base = Path(root)
     sources: dict[str, dict[str, Any]] = {}
+    vintage_tables = vintage_tables or {}
+    unit_multipliers = unit_multipliers or {}
+    staleness_overrides = staleness_overrides or {}
 
     etfs: dict[str, pd.Series] = {}
     if etf_closes is not None:
@@ -137,7 +270,6 @@ def load_macro_and_cross_market_panel(
             else:
                 sources[f"etf:{sym}"] = {"source": f"data/kline/{sym}.csv", "as_of": None, "status": "missing"}
 
-    # Load FRED long macro history
     if fred_df is None:
         fp = base / "data" / "macro" / "fred_long.csv"
         if fp.is_file():
@@ -147,6 +279,8 @@ def load_macro_and_cross_market_panel(
                     "source": "data/macro/fred_long.csv",
                     "as_of": fred_df.index.max().date().isoformat(),
                     "status": "ok",
+                    "vintage_verified": False,
+                    "note": "FRED 当前修订快照，不含 ALFRED 历史首次发布版本（vintage），修订类宏观序列存在修订口径限制",
                 }
             except (OSError, ValueError, pd.errors.ParserError):
                 fred_df = pd.DataFrame()
@@ -159,9 +293,9 @@ def load_macro_and_cross_market_panel(
             "source": "injected:fred_long",
             "as_of": pd.DatetimeIndex(fred_df.index).max().date().isoformat() if not fred_df.empty else None,
             "status": "ok" if not fred_df.empty else "missing",
+            "vintage_verified": False,
         }
 
-    # Load Cboe vol_family (VIX / VIX3M)
     if vol_df is None:
         vp = base / "data" / "macro" / "vol_family.csv"
         if vp.is_file():
@@ -171,6 +305,8 @@ def load_macro_and_cross_market_panel(
                     "source": "data/macro/vol_family.csv",
                     "as_of": vol_df.index.max().date().isoformat(),
                     "status": "ok",
+                    "vintage_verified": True,
+                    "note": "交易所/Cboe 每日收盘指数，非修订型宏观统计",
                 }
             except (OSError, ValueError, pd.errors.ParserError):
                 vol_df = pd.DataFrame()
@@ -183,9 +319,9 @@ def load_macro_and_cross_market_panel(
             "source": "injected:vol_family",
             "as_of": pd.DatetimeIndex(vol_df.index).max().date().isoformat() if not vol_df.empty else None,
             "status": "ok" if not vol_df.empty else "missing",
+            "vintage_verified": True,
         }
 
-    # Master trading date index: SPY if available, else union of vol_family / fred_long
     if "SPY" in etfs:
         idx = pd.DatetimeIndex(etfs["SPY"].index).normalize().sort_values().unique()
     elif not vol_df.empty:
@@ -193,7 +329,7 @@ def load_macro_and_cross_market_panel(
     elif not fred_df.empty:
         idx = pd.DatetimeIndex(fred_df.index).normalize().sort_values().unique()
     else:
-        return pd.DataFrame(), {"sources": sources, "move_status": "missing", "coverage": 0.0}
+        return pd.DataFrame(), {"sources": sources, "move_status": "missing", "coverage": 0.0, "staleness_audit": {}}
 
     panel = pd.DataFrame(index=idx)
     for sym in CROSS_MARKET_ETFS:
@@ -207,7 +343,6 @@ def load_macro_and_cross_market_panel(
         else:
             panel[sym] = np.nan
 
-    # Cross-market ratios
     if "QQQ" in etfs and "IWM" in etfs:
         panel["qqq_iwm_ratio"] = panel["QQQ"] / panel["IWM"].where(panel["IWM"] > 0)
         panel["qqq_iwm_ret_diff_63d"] = panel["qqq_ret_63d"] - panel["iwm_ret_63d"]
@@ -224,67 +359,74 @@ def load_macro_and_cross_market_panel(
     else:
         panel["tlt_vol_20d"] = np.nan
 
-    # Volatility: prefer Cboe vol_family VIX/VIX3M, fallback to fred_long VIX
-    vix_s = vol_df["VIX"] if "VIX" in vol_df.columns else (fred_df["VIX"] if "VIX" in fred_df.columns else None)
-    vix3m_s = vol_df["VIX3M"] if "VIX3M" in vol_df.columns else None
-    panel["VIX"] = _align_causal_macro(vix_s, idx, lag_days=0)
-    panel["VIX3M"] = _align_causal_macro(vix3m_s, idx, lag_days=0)
+    staleness_audit: dict[str, dict[str, Any]] = {}
+    vintage_status: dict[str, str] = {}
+
+    def _align_macro_field(field_name: str, raw_series: pd.Series | None) -> pd.Series:
+        spec = MACRO_SERIES_METADATA[field_name]
+        mult = float(unit_multipliers.get(field_name, spec["to_canonical_multiplier"]))
+        max_stale = int(staleness_overrides.get(field_name, spec["max_staleness_days"]))
+        if field_name in vintage_tables:
+            vals, stale_m = align_vintage_series(
+                vintage_tables[field_name], idx, max_staleness_days=max_stale, multiplier=mult,
+            )
+            vintage_status[field_name] = "true_vintage_release_date"
+        else:
+            vals, stale_m = align_bounded_causal_series(
+                raw_series, idx, lag_days=int(spec["estimated_lag_days"]),
+                max_staleness_days=max_stale, multiplier=mult,
+            )
+            vintage_status[field_name] = (
+                "non_revisable_market_series" if not spec["is_revisable"]
+                else "estimated_lag_current_revised_not_true_vintage"
+            )
+        staleness_audit[field_name] = {
+            "unit": spec.get("canonical_unit") or spec["unit"],
+            "multiplier_applied": mult,
+            "max_staleness_days": max_stale,
+            "latest_expired_or_missing": bool(stale_m.iloc[-1]) if len(stale_m) else True,
+            "expired_sessions": int(stale_m.sum()),
+            "valid_sessions": int((~stale_m).sum()),
+            "vintage_mode": vintage_status[field_name],
+        }
+        return vals
+
+    # Volatility: Cboe vol_family VIX/VIX3M (with strict 5-day staleness bound)
+    vix_raw = vol_df["VIX"] if "VIX" in vol_df.columns else (fred_df["VIX"] if "VIX" in fred_df.columns else None)
+    vix3m_raw = vol_df["VIX3M"] if "VIX3M" in vol_df.columns else None
+    panel["VIX"] = _align_macro_field("VIX", vix_raw)
+    panel["VIX3M"] = _align_macro_field("VIX3M", vix3m_raw)
     panel["vix_term_ratio"] = panel["VIX"] / panel["VIX3M"].where(panel["VIX3M"] > 0)
 
-    # MOVE Bond Volatility Index (strictly honest: never fabricated)
-    if move_series is not None and not move_series.dropna().empty:
-        panel["MOVE"] = _align_causal_macro(move_series, idx, lag_days=0)
+    if move_series is not None and not move_series.dropna().empty or "MOVE" in vintage_tables:
+        panel["MOVE"] = _align_macro_field("MOVE", move_series)
         move_status = "ok"
-        sources["macro:MOVE"] = {
-            "source": "injected:MOVE",
-            "as_of": pd.DatetimeIndex(move_series.dropna().index).max().date().isoformat(),
-            "status": "ok",
-        }
+        sources["macro:MOVE"] = {"source": "injected:MOVE", "as_of": panel["MOVE"].dropna().index.max().date().isoformat() if panel["MOVE"].notna().any() else None, "status": "ok"}
     else:
         panel["MOVE"] = np.nan
         move_status = "missing"
-        sources["macro:MOVE"] = {
-            "source": "MOVE_unavailable_in_repo",
-            "as_of": None,
-            "status": "missing",
-        }
+        sources["macro:MOVE"] = {"source": "MOVE_unavailable_in_repo", "as_of": None, "status": "missing"}
+        staleness_audit["MOVE"] = {"unit": "index_bps", "max_staleness_days": 5, "latest_expired_or_missing": True, "expired_sessions": len(idx), "valid_sessions": 0, "vintage_mode": "missing"}
 
-    # FRED rates, USD, credit spread, and PIT Fed Net Liquidity (WALCL - TGA - RRP, lagged +1 day for Thu release)
-    col_map = {
-        "DGS10": ("10年美债", 1),
-        "DGS2": ("2年美债", 1),
-        "T10Y2Y": ("10Y减2Y利差", 1),
-        "USD_INDEX": ("美元广义指数", 1),
-        "HY_SPREAD": ("高收益债利差", 1),
-        "WALCL": ("美联储资产_周三_次日发布", 1),
-        "TGA": ("TGA_周三_次日发布", 1),
-        "RRP": ("逆回购", 1),
-    }
-    for dst, (src_col, lag) in col_map.items():
-        if src_col in fred_df.columns:
-            panel[dst] = _align_causal_macro(fred_df[src_col], idx, lag_days=lag)
-        elif dst in fred_df.columns:
-            panel[dst] = _align_causal_macro(fred_df[dst], idx, lag_days=lag)
-        else:
-            panel[dst] = np.nan
+    # FRED rates, USD, credit spread, and Fed balance sheet (fixed units, bounded staleness!)
+    for field_name in ("DGS10", "DGS2", "T10Y2Y", "USD_INDEX", "HY_SPREAD", "WALCL", "TGA", "RRP"):
+        src_col = MACRO_SERIES_METADATA[field_name]["source_col"]
+        raw_s = fred_df[src_col] if src_col in fred_df.columns else (fred_df[field_name] if field_name in fred_df.columns else None)
+        panel[field_name] = _align_macro_field(field_name, raw_s)
 
     if panel["T10Y2Y"].isna().all() and panel["DGS10"].notna().any() and panel["DGS2"].notna().any():
         panel["T10Y2Y"] = panel["DGS10"] - panel["DGS2"]
     panel["usd_ret_63d"] = panel["USD_INDEX"] / panel["USD_INDEX"].shift(63) - 1.0
     panel["hy_spread_ma60"] = panel["HY_SPREAD"].rolling(60, min_periods=40).mean()
-    panel["credit_widening"] = panel["HY_SPREAD"].gt(panel["hy_spread_ma60"])
-    # WALCL & TGA in fred_long are in millions USD; RRP in billions USD -> normalize to billions
-    if panel["WALCL"].notna().any() and panel["TGA"].notna().any():
-        walcl_b = panel["WALCL"] / 1000.0 if panel["WALCL"].dropna().median() > 100_000 else panel["WALCL"]
-        tga_b = panel["TGA"] / 1000.0 if panel["TGA"].dropna().median() > 20_000 else panel["TGA"]
-        rrp_b = panel["RRP"].fillna(0.0)
-        panel["net_liquidity_b"] = walcl_b - tga_b - rrp_b
-        panel["net_liq_chg_13w"] = panel["net_liquidity_b"] - panel["net_liquidity_b"].shift(65)
-    else:
-        panel["net_liquidity_b"] = np.nan
-        panel["net_liq_chg_13w"] = np.nan
+    panel["credit_widening"] = panel["HY_SPREAD"].gt(panel["hy_spread_ma60"]) & panel["HY_SPREAD"].notna()
 
-    # Reuse quant_lab.regime.label for baseline SPY/VIX/VIX3M regime columns
+    # STRICT FIX #2 & #3:
+    # WALCL & TGA already converted via FIXED unit multiplier (0.001: millions -> billions);
+    # RRP is NEVER zero-filled! Net Liquidity requires ALL THREE non-stale components.
+    all_liq_present = panel["WALCL"].notna() & panel["TGA"].notna() & panel["RRP"].notna()
+    panel["net_liquidity_b"] = (panel["WALCL"] - panel["TGA"] - panel["RRP"]).where(all_liq_present)
+    panel["net_liq_chg_13w"] = panel["net_liquidity_b"] - panel["net_liquidity_b"].shift(65)
+
     if "SPY" in etfs and panel["VIX"].notna().any():
         base_lab = base_regime_label(panel["SPY"], panel["VIX"], panel["VIX3M"] if panel["VIX3M"].notna().any() else None)
         panel["base_regime_trend"] = base_lab["趋势"]
@@ -292,7 +434,7 @@ def load_macro_and_cross_market_panel(
         if "期限" in base_lab.columns:
             panel["base_regime_term"] = base_lab["期限"]
 
-    # Uncalibrated Macro Risk Score (0-100: higher = more macro stress; strictly NOT a probability)
+    # Uncalibrated Macro Risk Score (0-100): ONLY consumes non-expired (non-NaN) components!
     risk_components = pd.DataFrame(index=idx)
     risk_components["vix_stress"] = ((panel["VIX"].clip(12.0, 40.0) - 12.0) / 28.0)
     risk_components["term_inv"] = ((panel["vix_term_ratio"].clip(0.85, 1.15) - 0.85) / 0.30)
@@ -312,12 +454,20 @@ def load_macro_and_cross_market_panel(
     panel["macro_risk_score"] = (100.0 * risk_components.fillna(0.0).mul(r_weights, axis=1).sum(axis=1) / avail_w.where(avail_w >= 0.40)).round(2)
 
     key_cols = ("SPY", "QQQ", "IWM", "DIA", "VIX", "VIX3M", "DGS10", "DGS2", "USD_INDEX", "GLD", "USO", "HY_SPREAD", "MOVE")
-    present_keys = sum(1 for c in key_cols if c in panel.columns and panel[c].notna().any())
+    # Latest-day fresh coverage (expired macro values do NOT count as active coverage!)
+    present_latest = sum(1 for c in key_cols if c in panel.columns and pd.notna(panel[c].iloc[-1]))
     meta = {
         "sources": sources,
         "move_status": move_status,
         "bond_vol_note": "MOVE 可用" if move_status == "ok" else "MOVE 缺失，宏观波动子项暂以 TLT 20日年化波动率作代理并显式标注，不冒充 MOVE",
-        "coverage": round(present_keys / len(key_cols), 4),
+        "coverage": round(present_latest / len(key_cols), 4),
+        "staleness_audit": staleness_audit,
+        "vintage_verified_all": all(v in {"true_vintage_release_date", "non_revisable_market_series"} for v in vintage_status.values()),
+        "vintage_disclosure": (
+            "所有宏观序列已接入真实发布版本（vintage）或非修订市场行情"
+            if all(v in {"true_vintage_release_date", "non_revisable_market_series"} for v in vintage_status.values())
+            else "部分 FRED 修订型序列（如 WALCL/TGA/USD）当前使用修订后快照 + 估算滞后，未接入 ALFRED 历史首次发布版本（vintage），不能宣称完全消除修订前视"
+        ),
         "intermarket": resolve_murphy_intermarket(panel),
     }
     return panel, meta

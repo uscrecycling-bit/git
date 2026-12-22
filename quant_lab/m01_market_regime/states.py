@@ -1,25 +1,14 @@
 """M01 Six Candidate Market States (+ Unknown) and Six Causal Market Risk Warnings.
 
-Section IV (6 states + unknown, never forced):
-1. `strong_bull` (强势牛市)
-2. `weak_bull` (弱势牛市)
-3. `top_risk` (顶部风险)
-4. `bear` (熊市)
-5. `bottom_building` (底部构筑)
-6. `recovery_confirmed` (复苏确认)
-7. `unknown` (未知状态 — emitted when inputs are missing, low-coverage, or unconfirmed)
-
-Section V (6 market risk warnings, evaluated with lead time, hit rate, false-alarm rate, and NW-t):
-- W1: 指数上涨但市场广度下降
-- W2: 指数创新高但参与股票减少
-- W3: 科技股与小盘股趋势背离
-- W4: VIX 与债券波动率异常
-- W5: 市场新低数量持续扩大
-- W6: 市场广度由极弱转向修复（底部修复信号）
+PR #169 Review Fixes:
+- Fix #5: Strict non-overlapping forward evaluation (`min_spacing >= horizon_days`) so overlapping
+  forward windows NEVER inflate Newey–West t-statistics or p-values.
+- Fix #6: Re-evaluates all 6 risk warnings with explicit `confirmation_delay_days`,
+  `net_effective_lead_days`, `baseline_hit_rate`, `lift_over_baseline`, `hit_rate`,
+  `false_alarm_rate`, and strictly non-overlapping `nw_t` / `p_value`.
 """
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass
 import math
 from typing import Any
 
@@ -81,12 +70,22 @@ STATE_DEFINITIONS: dict[str, dict[str, Any]] = {
     },
 }
 
+# Explicit confirmation delay (sessions required before each warning is actionable)
+WARNING_CONFIRMATION_DELAY: dict[str, int] = {
+    "W1_index_up_breadth_down": 2,          # 2-session confirmation to suppress 1-day breadth noise
+    "W2_new_high_narrow_participation": 1,  # confirmed on close of new 63d high session
+    "W3_tech_smallcap_divergence": 2,       # 2-session confirmation of QQQ>SMA50 & IWM<SMA50 split
+    "W4_vix_bond_vol_stress": 1,            # immediate close confirmation on simultaneous vol stress
+    "W5_expanding_new_lows": 3,             # 3-session persistence requirement
+    "W6_breadth_repair_from_extreme": 2,    # 2-session repair confirmation
+}
+
 
 def compute_risk_warnings(
     macro_panel: pd.DataFrame,
     breadth_df: pd.DataFrame | None = None,
 ) -> pd.DataFrame:
-    """Compute all 6 causal market risk warning boolean indicators (Section V)."""
+    """Compute all 6 causal market risk warning boolean indicators with explicit confirmation persistence."""
     idx = macro_panel.index
     b = breadth_df.reindex(idx) if (breadth_df is not None and not breadth_df.empty) else pd.DataFrame(index=idx)
 
@@ -107,50 +106,58 @@ def compute_risk_warnings(
         else macro_panel.get("rsp_spy_rel_63d", pd.Series(np.nan, index=idx))
     )
 
+    def _confirm(raw_bool: pd.Series, k: int) -> pd.Series:
+        s = raw_bool.fillna(False).astype(int)
+        return s.rolling(k, min_periods=k).sum().eq(k).fillna(False)
+
     out = pd.DataFrame(index=idx)
 
-    # W1: 指数上涨但市场广度下降
+    # W1: 指数上涨但市场广度下降 (2-session confirmation)
     breadth_falling = (above_50.diff(20) < -0.08) | (ad_line.diff(20) < 0)
-    # Proxy fallback when PIT breadth unavailable: RSP/SPY drops > 3% while SPY rises > 2%
     proxy_w1 = rsp_spy_63.lt(-0.03) & above_50.isna()
-    out["W1_index_up_breadth_down"] = (spy_ret_20 > 0.02) & (breadth_falling.fillna(False) | proxy_w1.fillna(False))
+    w1_raw = (spy_ret_20 > 0.02) & (breadth_falling.fillna(False) | proxy_w1.fillna(False))
+    out["W1_index_up_breadth_down"] = _confirm(w1_raw, WARNING_CONFIRMATION_DELAY["W1_index_up_breadth_down"])
 
-    # W2: 指数创新高但参与股票减少
+    # W2: 指数创新高但参与股票减少 (1-session confirmation)
     new_hi = spy.gt(spy_prior_hi63)
     narrow = div_63 | (rsp_spy_63.lt(-0.03).fillna(False))
-    out["W2_new_high_narrow_participation"] = new_hi.fillna(False) & narrow
+    out["W2_new_high_narrow_participation"] = _confirm(new_hi.fillna(False) & narrow, WARNING_CONFIRMATION_DELAY["W2_new_high_narrow_participation"])
 
-    # W3: 科技股与小盘股趋势背离
+    # W3: 科技股与小盘股趋势背离 (2-session confirmation)
     if {"QQQ", "IWM", "qqq_sma50", "iwm_sma50", "qqq_iwm_ret_diff_63d"} <= set(macro_panel.columns):
-        out["W3_tech_smallcap_divergence"] = (
+        w3_raw = (
             macro_panel["QQQ"].gt(macro_panel["qqq_sma50"])
             & macro_panel["IWM"].lt(macro_panel["iwm_sma50"])
             & macro_panel["qqq_iwm_ret_diff_63d"].gt(0.06)
-        ).fillna(False)
+        )
+        out["W3_tech_smallcap_divergence"] = _confirm(w3_raw, WARNING_CONFIRMATION_DELAY["W3_tech_smallcap_divergence"])
     else:
         out["W3_tech_smallcap_divergence"] = False
 
-    # W4: VIX 与债券波动率异常 (uses MOVE when available, else explicit TLT 20d vol proxy)
+    # W4: VIX 与债券波动率异常 (non-expired VIX/VIX3M + MOVE or TLT vol proxy)
     vix = macro_panel.get("VIX", pd.Series(np.nan, index=idx))
     vix_ratio = macro_panel.get("vix_term_ratio", pd.Series(np.nan, index=idx))
     move = macro_panel.get("MOVE", pd.Series(np.nan, index=idx))
     tlt_vol = macro_panel.get("tlt_vol_20d", pd.Series(np.nan, index=idx))
     vix_stress = (vix_ratio > 1.0) | (vix >= 25.0)
     bond_stress = np.where(move.notna(), move >= 110.0, tlt_vol >= 0.18)
-    out["W4_vix_bond_vol_stress"] = (vix_stress.fillna(False)) & pd.Series(bond_stress, index=idx).fillna(False)
+    out["W4_vix_bond_vol_stress"] = _confirm(
+        vix_stress.fillna(False) & pd.Series(bond_stress, index=idx).fillna(False),
+        WARNING_CONFIRMATION_DELAY["W4_vix_bond_vol_stress"],
+    )
 
-    # W5: 市场新低数量持续扩大
+    # W5: 市场新低数量持续扩大 (3-session persistence)
     nl_high_3d = (nl_pct >= 0.05).rolling(3, min_periods=3).sum().eq(3)
     nl_expanding = nl_pct.rolling(5, min_periods=3).mean() > (1.5 * nl_pct.rolling(20, min_periods=10).mean()).clip(lower=0.03)
-    out["W5_expanding_new_lows"] = (nl_high_3d | nl_expanding).fillna(False)
+    out["W5_expanding_new_lows"] = _confirm(nl_high_3d | nl_expanding, WARNING_CONFIRMATION_DELAY["W5_expanding_new_lows"])
 
-    # W6: 市场广度由极弱转向修复（正向底部修复观察）
+    # W6: 市场广度由极弱转向修复 (2-session confirmation)
     extreme_weak = (above_200.rolling(20, min_periods=10).min() <= 0.25) | (above_50.rolling(20, min_periods=10).min() <= 0.15)
     repairing = (above_20 - above_20.rolling(10, min_periods=5).min() >= 0.15) & (mcc.fillna(0.0) > 0)
-    # Macro-only fallback when PIT breadth unavailable: VIX term inversion ends after spike
     vix_panic_peak = vix_ratio.shift(1).rolling(10, min_periods=5).max() > 1.05
     vix_relief = vix_panic_peak & (vix_ratio < 0.96) & above_200.isna()
-    out["W6_breadth_repair_from_extreme"] = (extreme_weak.fillna(False) & repairing.fillna(False)) | vix_relief.fillna(False)
+    w6_raw = (extreme_weak.fillna(False) & repairing.fillna(False)) | vix_relief.fillna(False)
+    out["W6_breadth_repair_from_extreme"] = _confirm(w6_raw, WARNING_CONFIRMATION_DELAY["W6_breadth_repair_from_extreme"])
 
     return out.astype(bool)
 
@@ -162,11 +169,7 @@ def classify_market_states(
     *,
     min_breadth_coverage: float = 0.70,
 ) -> pd.DataFrame:
-    """Classify each trading session into one of 6 candidate states or `unknown` with confirmation lags.
-
-    Strictly causal: day `t` uses only data `<= t`. Unconfirmed transitions stay in prior confirmed state
-    or `unknown` rather than forcing classification.
-    """
+    """Classify each trading session into one of 6 candidate states or `unknown` with confirmation lags."""
     idx = macro_panel.index
     if warnings_df is None:
         warnings_df = compute_risk_warnings(macro_panel, breadth_df)
@@ -210,7 +213,6 @@ def classify_market_states(
         v = vix.iloc[i]
         vr = vix_ratio.iloc[i]
 
-        # Trend strength (0-100 uncalibrated diagnostic)
         if pd.notna(p) and pd.notna(m50) and pd.notna(m200) and m200 > 0:
             dist200 = (p / m200 - 1.0)
             dist50 = (p / m50 - 1.0)
@@ -219,7 +221,6 @@ def classify_market_states(
         else:
             trend_strengths.append(None)
 
-        # Missing core inputs -> unknown (never force classification!)
         if pd.isna(p) or pd.isna(m50) or pd.isna(m200) or pd.isna(v):
             raw = "unknown"
         else:
@@ -254,7 +255,6 @@ def classify_market_states(
                 else:
                     raw = "unknown"
             else:
-                # SPY >= SMA200
                 breadth_strong = (a200_v is not None and a200_v >= 0.60) if cov_ok else (pd.isna(rsp_spy_63.iloc[i]) or rsp_spy_63.iloc[i] >= -0.02)
                 if near_high and top_warn:
                     raw = "top_risk"
@@ -284,14 +284,13 @@ def classify_market_states(
         confirm_counts.append(pending_streak)
         recent_bear_history.append(current_confirmed in {"bear", "bottom_building"})
 
-    out = pd.DataFrame({
+    return pd.DataFrame({
         "raw_state": raw_states,
         "state": confirmed_states,
         "state_zh": [STATE_DEFINITIONS[s]["zh"] for s in confirmed_states],
         "confirmation_streak": confirm_counts,
         "trend_strength": trend_strengths,
     }, index=idx)
-    return out
 
 
 def evaluate_warning_signals(
@@ -301,14 +300,17 @@ def evaluate_warning_signals(
     horizon_days: int = 20,
     drawdown_threshold: float = -0.05,
     rebound_threshold: float = 0.05,
-    cooldown_days: int = 10,
+    cooldown_days: int | None = None,
 ) -> dict[str, dict[str, Any]]:
-    """Evaluate effectiveness, lead time, hit rate, false-alarm rate, and NW-t for W1-W6."""
+    """Evaluate W1-W6 with STRICT non-overlapping windows (`spacing >= horizon_days`),
+    explicit confirmation delay, unconditional baseline hit rate, lift, FPR, and NW-t.
+    """
+    # Fix #5: enforce min spacing >= horizon_days so consecutive forward windows NEVER overlap!
+    effective_spacing = max(int(horizon_days), int(cooldown_days or horizon_days))
     spy = pd.to_numeric(spy_close, errors="coerce").reindex(warnings_df.index).dropna()
     wdf = warnings_df.reindex(spy.index).fillna(False).astype(bool)
     fwd_ret = spy.shift(-horizon_days) / spy - 1.0
 
-    # Forward max drawdown / max runup over next `horizon_days`
     spy_vals = spy.to_numpy()
     n = len(spy_vals)
     fwd_min_ret = np.full(n, np.nan)
@@ -330,23 +332,40 @@ def evaluate_warning_signals(
         if len(above):
             days_to_rebound[i] = float(above[0] + 1)
 
+    # Unconditional non-overlapping baseline hit rates for honest lift comparison
+    base_idx = list(range(0, max(0, n - horizon_days), horizon_days))
+    base_dd_hit = float(np.mean([fwd_min_ret[i] <= drawdown_threshold for i in base_idx if np.isfinite(fwd_min_ret[i])])) if base_idx else float("nan")
+    base_reb_hit = float(np.mean([fwd_max_ret[i] >= rebound_threshold for i in base_idx if np.isfinite(fwd_max_ret[i])])) if base_idx else float("nan")
+
     results: dict[str, dict[str, Any]] = {}
     for col in wdf.columns:
         is_positive_signal = col == "W6_breadth_repair_from_extreme"
-        # Deduplicate clustered fires via cooldown so we evaluate distinct signal events
+        confirm_delay = int(WARNING_CONFIRMATION_DELAY.get(col, 1))
         sig = wdf[col].to_numpy()
         event_indices: list[int] = []
-        last_i = -cooldown_days - 1
+        last_i = -effective_spacing - 1
         for i, fired in enumerate(sig):
-            if fired and (i - last_i) > cooldown_days and i + horizon_days < n:
+            if fired and (i - last_i) >= effective_spacing and i + horizon_days < n:
                 event_indices.append(i)
                 last_i = i
         count = len(event_indices)
+        base_hr = base_reb_hit if is_positive_signal else base_dd_hit
         if count == 0:
             results[col] = {
                 "signal_polarity": "bullish_repair" if is_positive_signal else "risk_warning",
-                "events": 0, "mean_fwd_return": None, "nw_t": None, "p_value": None,
-                "hit_rate": None, "false_alarm_rate": None, "median_lead_days": None,
+                "non_overlap_events": 0,
+                "min_spacing_days": effective_spacing,
+                "horizon_days": horizon_days,
+                "confirmation_delay_days": confirm_delay,
+                "mean_fwd_return": None,
+                "nw_t": None,
+                "p_value": None,
+                "hit_rate": None,
+                "baseline_hit_rate": round(base_hr, 4) if math.isfinite(base_hr) else None,
+                "lift_over_baseline": None,
+                "false_alarm_rate": None,
+                "median_lead_days": None,
+                "net_effective_lead_days": None,
             }
             continue
         ev_rets = pd.Series([fwd_ret.iloc[i] for i in event_indices]).dropna()
@@ -360,15 +379,21 @@ def evaluate_warning_signals(
             hits = [bool(np.isfinite(fwd_min_ret[i]) and fwd_min_ret[i] <= drawdown_threshold) for i in event_indices]
             leads = [days_to_trough[i] for i in event_indices if np.isfinite(days_to_trough[i])]
         hit_rate = float(np.mean(hits)) if hits else float("nan")
+        med_lead = float(np.median(leads)) if leads else float("nan")
         results[col] = {
             "signal_polarity": "bullish_repair" if is_positive_signal else "risk_warning",
-            "events": count,
+            "non_overlap_events": count,
+            "min_spacing_days": effective_spacing,
             "horizon_days": horizon_days,
+            "confirmation_delay_days": confirm_delay,
             "mean_fwd_return": round(mean_r, 4) if math.isfinite(mean_r) else None,
             "nw_t": round(t_val, 3) if math.isfinite(t_val) else None,
             "p_value": round(p_val, 5) if math.isfinite(p_val) else None,
             "hit_rate": round(hit_rate, 4) if math.isfinite(hit_rate) else None,
+            "baseline_hit_rate": round(base_hr, 4) if math.isfinite(base_hr) else None,
+            "lift_over_baseline": round(hit_rate - base_hr, 4) if (math.isfinite(hit_rate) and math.isfinite(base_hr)) else None,
             "false_alarm_rate": round(1.0 - hit_rate, 4) if math.isfinite(hit_rate) else None,
-            "median_lead_days": round(float(np.median(leads)), 1) if leads else None,
+            "median_lead_days": round(med_lead, 1) if math.isfinite(med_lead) else None,
+            "net_effective_lead_days": round(med_lead - confirm_delay, 1) if math.isfinite(med_lead) else None,
         }
     return results

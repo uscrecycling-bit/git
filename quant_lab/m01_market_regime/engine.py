@@ -20,6 +20,7 @@ import pandas as pd
 from quant_lab.sector_rotation import SECTORS
 from quant_lab.unified_model.gate import market_gate, panic_subsiding, vol_factor
 
+from .backtest import M01_PREREGISTRATION_LEDGER
 from .breadth import compute_pit_breadth, compute_sector_rotation
 from .macro import _load_kline_close, load_macro_and_cross_market_panel
 from .states import STATE_DEFINITIONS, classify_market_states, compute_risk_warnings
@@ -120,9 +121,11 @@ class M01Report:
             "|---:|---|---:|:---:|---:|",
             sec_lines,
             "",
-            "## 5. 数据来源、时间与覆盖率",
-            f"- 宏观覆盖率：`{self.provenance.get('macro_coverage')}` | 广度模式：`{self.provenance.get('breadth_mode')}` | PIT成分验证：`{self.provenance.get('pit_verified')}`",
+            "## 5. 数据来源、时间、Vintage 与过期审计",
+            f"- 宏观新鲜覆盖率：`{self.provenance.get('macro_coverage')}` | 广度模式：`{self.provenance.get('breadth_mode')}` | PIT成分验证：`{self.provenance.get('pit_verified')}`",
             f"- MOVE 状态：`{self.provenance.get('move_status')}`（{self.provenance.get('bond_vol_note', '')}）",
+            f"- 宏观 Vintage 状态：`vintage_verified_all={self.provenance.get('vintage_verified_all')}`（{self.provenance.get('vintage_disclosure', '')}）",
+            f"- 过期宏观序列（已屏蔽为 NaN、不参与评分）：{', '.join(k for k, v in (self.provenance.get('staleness_audit') or {}).items() if v.get('latest_expired_or_missing')) or '无'}",
             "",
             "*研究观察报告，不构成投资建议。*",
         ]
@@ -197,10 +200,16 @@ class M01MarketRegimeEngine:
         fred_df: pd.DataFrame | None = None,
         vol_df: pd.DataFrame | None = None,
         move_series: pd.Series | None = None,
+        vintage_tables: dict[str, pd.DataFrame] | None = None,
     ) -> tuple[M01Report, pd.DataFrame, pd.DataFrame | None, pd.DataFrame]:
         """Run full M01 evaluation; returns `(M01Report, macro_panel, breadth_df, states_df)`."""
         macro_panel, macro_meta = load_macro_and_cross_market_panel(
-            self.root, etf_closes=etf_closes, fred_df=fred_df, vol_df=vol_df, move_series=move_series,
+            self.root,
+            etf_closes=etf_closes,
+            fred_df=fred_df,
+            vol_df=vol_df,
+            move_series=move_series,
+            vintage_tables=vintage_tables,
         )
         breadth_df: pd.DataFrame | None = None
         breadth_mode = "unavailable_macro_etf_proxy"
@@ -300,6 +309,10 @@ class M01MarketRegimeEngine:
             "pit_verified": bool(pit_verified),
             "move_status": macro_meta.get("move_status", "missing"),
             "bond_vol_note": macro_meta.get("bond_vol_note", ""),
+            "vintage_verified_all": bool(macro_meta.get("vintage_verified_all", False)),
+            "vintage_disclosure": macro_meta.get("vintage_disclosure", ""),
+            "staleness_audit": macro_meta.get("staleness_audit", {}),
+            "preregistration": M01_PREREGISTRATION_LEDGER,
             "sources": macro_meta.get("sources", {}),
         }
 
