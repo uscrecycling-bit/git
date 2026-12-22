@@ -1,0 +1,201 @@
+{
+  "model_id": "sqrc.v3.m01_market_regime",
+  "model_version": "1.0.0",
+  "data_range": [
+    "2016-01-04",
+    "2026-12-21"
+  ],
+  "total_sessions": 2758,
+  "status": "observation_backtest",
+  "vote_weight": 0.0,
+  "is_calibrated_probability": false,
+  "data_coverage_note": "仓库 data/kline/ 覆盖 2016-01-04 至 2026-12-21；2008年金融危机仅具备宏观/波动率数据（vol_family.csv + fred_long.csv），缺权益日线与500成分PIT全量价格（需挂载 Release prices_spliced.pkl.gz + sp500_members.csv 后执行完整2008权益回测）。",
+  "periods": {
+    "2008_gfc": {
+      "name_zh": "2008年金融危机",
+      "coverage_status": "macro_only_no_repo_equity_kline",
+      "macro_sessions_vix": 441,
+      "vix_peak": 80.86,
+      "hy_spread_peak": null
+    },
+    "2020_covid": {
+      "name_zh": "2020年疫情暴跌与复苏",
+      "start": "2020-01-02",
+      "end": "2020-12-31",
+      "sessions": 253,
+      "spy_return": 0.1735,
+      "spy_max_drawdown": -0.338,
+      "vix_peak": 82.69,
+      "state_day_counts": {
+        "strong_bull": 16,
+        "weak_bull": 123,
+        "bear": 31,
+        "unknown": 3,
+        "bottom_building": 8,
+        "recovery_confirmed": 55,
+        "top_risk": 17
+      },
+      "warning_fire_days": {
+        "W1_index_up_breadth_down": 46,
+        "W2_new_high_narrow_participation": 7,
+        "W3_tech_smallcap_divergence": 16,
+        "W4_vix_bond_vol_stress": 41,
+        "W5_expanding_new_lows": 0,
+        "W6_breadth_repair_from_extreme": 13
+      }
+    },
+    "2022_bear": {
+      "name_zh": "2022年熊市",
+      "start": "2021-11-01",
+      "end": "2023-03-31",
+      "sessions": 356,
+      "spy_return": -0.089,
+      "spy_max_drawdown": -0.245,
+      "vix_peak": 36.45,
+      "state_day_counts": {
+        "strong_bull": 27,
+        "top_risk": 13,
+        "weak_bull": 70,
+        "bear": 104,
+        "recovery_confirmed": 80,
+        "unknown": 62
+      },
+      "warning_fire_days": {
+        "W1_index_up_breadth_down": 2,
+        "W2_new_high_narrow_participation": 1,
+        "W3_tech_smallcap_divergence": 33,
+        "W4_vix_bond_vol_stress": 102,
+        "W5_expanding_new_lows": 0,
+        "W6_breadth_repair_from_extreme": 0
+      }
+    },
+    "2023_plus": {
+      "name_zh": "2023年以来的市场周期",
+      "start": "2023-01-03",
+      "end": "2026-12-21",
+      "sessions": 996,
+      "spy_return": 1.0205,
+      "spy_max_drawdown": -0.1876,
+      "vix_peak": 52.33,
+      "state_day_counts": {
+        "unknown": 23,
+        "recovery_confirmed": 81,
+        "weak_bull": 352,
+        "top_risk": 229,
+        "strong_bull": 243,
+        "bear": 51,
+        "bottom_building": 17
+      },
+      "warning_fire_days": {
+        "W1_index_up_breadth_down": 203,
+        "W2_new_high_narrow_participation": 93,
+        "W3_tech_smallcap_divergence": 115,
+        "W4_vix_bond_vol_stress": 15,
+        "W5_expanding_new_lows": 0,
+        "W6_breadth_repair_from_extreme": 41
+      }
+    }
+  },
+  "overall_per_state_fwd_20d": {
+    "strong_bull": {
+      "state_zh": "强势牛市",
+      "days": 903,
+      "share": 0.3274,
+      "fwd_obs": 903,
+      "mean_fwd_20d": 0.0119,
+      "positive_rate": 0.7375
+    },
+    "weak_bull": {
+      "state_zh": "弱势牛市",
+      "days": 804,
+      "share": 0.2915,
+      "fwd_obs": 801,
+      "mean_fwd_20d": 0.0051,
+      "positive_rate": 0.6592
+    },
+    "top_risk": {
+      "state_zh": "顶部风险",
+      "days": 281,
+      "share": 0.1019,
+      "fwd_obs": 281,
+      "mean_fwd_20d": 0.0044,
+      "positive_rate": 0.6121
+    },
+    "bear": {
+      "state_zh": "熊市",
+      "days": 193,
+      "share": 0.07,
+      "fwd_obs": 181,
+      "mean_fwd_20d": 0.0386,
+      "positive_rate": 0.7017
+    },
+    "bottom_building": {
+      "state_zh": "底部构筑",
+      "days": 33,
+      "share": 0.012,
+      "fwd_obs": 28,
+      "mean_fwd_20d": 0.0634,
+      "positive_rate": 1.0
+    },
+    "recovery_confirmed": {
+      "state_zh": "复苏确认",
+      "days": 265,
+      "share": 0.0961,
+      "fwd_obs": 265,
+      "mean_fwd_20d": 0.0161,
+      "positive_rate": 0.7057
+    },
+    "unknown": {
+      "state_zh": "未知状态",
+      "days": 279,
+      "share": 0.1012,
+      "fwd_obs": 279,
+      "mean_fwd_20d": 0.0123,
+      "positive_rate": 0.681
+    }
+  },
+  "warnings_eval_full": {
+    "W1_index_up_breadth_down": {
+      "events": 42,
+      "mean_fwd_20d": 0.0076,
+      "hit_rate": 0.119,
+      "false_alarm_rate": 0.881,
+      "median_lead_days": 13
+    },
+    "W2_new_high_narrow_participation": {
+      "events": 26,
+      "mean_fwd_20d": 0.0015,
+      "hit_rate": 0.1154,
+      "false_alarm_rate": 0.8846,
+      "median_lead_days": 11
+    },
+    "W3_tech_smallcap_divergence": {
+      "events": 42,
+      "mean_fwd_20d": -0.0039,
+      "hit_rate": 0.2143,
+      "false_alarm_rate": 0.7857,
+      "median_lead_days": 13
+    },
+    "W4_vix_bond_vol_stress": {
+      "events": 23,
+      "mean_fwd_20d": 0.0297,
+      "hit_rate": 0.2609,
+      "false_alarm_rate": 0.7391,
+      "median_lead_days": 7.5
+    },
+    "W5_expanding_new_lows": {
+      "events": 0,
+      "mean_fwd_20d": null,
+      "hit_rate": null,
+      "false_alarm_rate": null,
+      "median_lead_days": null
+    },
+    "W6_breadth_repair_from_extreme": {
+      "events": 15,
+      "mean_fwd_20d": 0.0191,
+      "hit_rate": 0.4,
+      "false_alarm_rate": 0.6,
+      "median_lead_days": 8.5
+    }
+  }
+}
