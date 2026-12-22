@@ -9,6 +9,7 @@ from datetime import datetime, timezone
 from . import params as P
 from .classify import ROUTES, classify
 from .facts import Facts
+from .snapshot import to_snapshot
 from .methods import METHODS, SENSITIVE, Result, dcf, ev_sales, fcff_ev, growth_cap, term_g, wacc
 
 ALGO = "sqrc.v3.valuation.adaptive"
@@ -91,17 +92,17 @@ def evaluate(f: Facts) -> dict:
     judge = kind in P.VALIDATED and used == primary        # 只有通过独立验证的类型 + 原定主方法才给方向；其余只给研究区间
     where = "bullish" if f.price < v[0] else "bearish" if f.price > v[2] else "neutral"
     if not judge and where != "neutral":
-        label = f"现价{'低于' if where == 'bullish' else '高于'}模型区间，但方法未通过独立验证，不能据此判断{'低估' if where == 'bullish' else '高估'}"
+        label = f"现价{'低于' if where == 'bullish' else '高于'}模型区间，但历史检验没有证明能预测涨跌，不能据此判断{'低估' if where == 'bullish' else '高估'}"
     if not judge:
         where = "unavailable"
     # 可信度：扣分制，规则公开；不是概率
     minus = []
     if bias is None:
-        minus.append("这类企业的主方法没有做过历史回测")
-    elif not P.BIAS_OK[0] <= bias <= P.BIAS_OK[1]:
-        minus.append(f"历史回测中，这类企业的模型价值中位数是市价的 {bias:.0%}，有系统偏差")
-    elif not judge:
-        minus.append("方法没有通过独立验证")
+        minus.append("这类企业的主方法没有做过历史检验")
+    elif kind not in P.UNBIASED:
+        minus.append(f"没有通过事先写定的偏差标准（检验段里模型价值约为市价的 {bias:.0%}）")
+    elif kind not in P.VALIDATED:
+        minus.append("估值没有明显偏差，但历史检验没有证明能预测涨跌")
     if used != primary:
         minus.append(f"原定主方法 {primary} 算不出来")
     if kind in ("IPO 高成长", "亏损成长", "暂时亏损", "薄利转型"):
@@ -123,9 +124,10 @@ def evaluate(f: Facts) -> dict:
                   "反推起始增长": g, "反推10年复合增长": None if g is None else cagr10(g, term_g(f)), "规模增长上限": growth_cap(f.rev) if f.rev else None}
 
 
-def to_analysis_result(f: Facts, res: dict, generated_at: str | None = None) -> dict:
+def to_analysis_result(f: Facts, res: dict, generated_at: str | None = None, history: dict | None = None) -> dict:
     """统一合同 sqrc.analysis_result.v1（PR #165 / #168）。未验证：status=observation、vote_weight=0、probability=None。"""
-    snap = _hash(f.to_dict())
+    generated_at = generated_at or datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+    snap = to_snapshot(f, generated_at)["snapshot_id"]
     miss = sorted({n for n, m in res["方法"].items() if m["状态"] == "缺数据"})
     rng = res["区间"]
     ev = lambda k, v, u: {"name": k, "value": v, "unit": u, "snapshot_id": snap, "source": f.sources.get("财报", ""), "as_of": f.period_end,  # noqa: E731
@@ -142,4 +144,4 @@ def to_analysis_result(f: Facts, res: dict, generated_at: str | None = None) -> 
         "coverage": round(sum(m["状态"] != "缺数据" for m in res["方法"].values()) / len(res["方法"]), 4), "missing_fields": miss,
         "data_quality_status": "partial" if miss or f.notes else "ok",
         "provenance": {"sources": f.sources, "period_end": f.period_end, "available_from": f.available_from, "price_as_of": f.price_as_of, "currency": f.currency, "notes": list(f.notes)},
-        "generated_at": generated_at or datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"), "valuation": res}
+        "generated_at": generated_at, "valuation": res | ({"历史": history} if history else {})}

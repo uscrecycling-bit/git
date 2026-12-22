@@ -64,7 +64,7 @@ def table(o: pd.DataFrame, years=(3, 5)) -> list[dict]:
             s = o.loc[o.index > end - pd.DateOffset(years=y), k]
             full = o.index[0] <= end - pd.DateOffset(years=y) + pd.Timedelta(days=10)
             x = s.dropna()
-            r[f"{y}年"] = None if not full or len(x) < 250 else {"低20%": float(x.quantile(.2)), "中位": float(x.median()), "高80%": float(x.quantile(.8)),
+            r[f"{y}年"] = None if not full or len(x) < max(250, .7 * len(s)) else {"低20%": float(x.quantile(.2)), "中位": float(x.median()), "高80%": float(x.quantile(.8)),
                                                               "分位": percentile(s, k) if r["当前"] is not None else None, "有效天数占比": round(len(x) / len(s), 2)}
         out.append(r)
     return out
@@ -90,7 +90,7 @@ def fair_values(close: pd.Series, rows: pd.DataFrame, rf: pd.Series, beta: pd.Se
 
 
 def svg(o: pd.DataFrame, q: pd.DataFrame, symbol: str, years=5) -> str:
-    """一张图：上面是收盘价和三情景价值带，下面是四条估值曲线；灰线为中位数。纯 SVG，不依赖绘图库。"""
+    """一张图（只画最近 years 年）：上面是收盘价和三情景价值带，下面是四条估值曲线；灰线为中位数。纯 SVG，不依赖绘图库。"""
     o = o[o.index > o.index[-1] - pd.DateOffset(years=years)]
     keys = [k for k in ("PE", "PEG", "EV_EBITDA", "FCF_Yield") if o[k].notna().sum() >= 40] or [k for k in ("EV_Sales", "PB") if o[k].notna().sum() >= 40]
     W, L, R, top, H = 720, 64, 12, 40, 210
@@ -117,7 +117,7 @@ def svg(o: pd.DataFrame, q: pd.DataFrame, symbol: str, years=5) -> str:
             lo, title, fmt = 0.0, "收盘价（黑）与三情景价值带（蓝）", "${:,.0f}"
         else:
             x = o[keys[i - 1]].dropna()
-            lo, hi = float(x.quantile(.01)), float(x.quantile(.98)) * 1.02
+            lo, hi = float(x.quantile(.01)), max(float(x.quantile(.98)), float(x.iloc[-1])) * 1.02
             lo, title = (min(lo, 0) if keys[i - 1] == "FCF_Yield" else 0.0), NAMES[keys[i - 1]] + "（超出上限的部分截断）"
             fmt = "{:.1%}" if keys[i - 1] == "FCF_Yield" else "{:.1f}"
         base = y0 + 18 + h

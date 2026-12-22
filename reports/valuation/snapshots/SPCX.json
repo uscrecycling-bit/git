@@ -1,0 +1,108 @@
+{
+ "schema_version": "sqrc.data_snapshot.v1",
+ "snapshot_id": "snap:valuation_fundamentals:SPCX:2026-12-21:9db2ae994a3c1b9d",
+ "content_hash": "9db2ae994a3c1b9da1ca158d392e41f78a64508cc7a5c2e16147883aa757a477",
+ "manifest_version": "c01.v2",
+ "asset_class": "equity",
+ "timezone": "America/New_York",
+ "calendar_version": "XNYS",
+ "generated_at": "2026-12-21T21:00:00Z",
+ "license_scope": "public_filings_and_derived",
+ "corporate_action_version": "alpaca.splits.v1",
+ "instrument_id": "US.SPCX",
+ "symbol": "SPCX",
+ "dataset": "valuation_fundamentals",
+ "frequency": "quarterly_ttm",
+ "session": "regular",
+ "as_of": "2026-12-21",
+ "event_time": "2026-09-30",
+ "available_at": "2026-10-23",
+ "source": "SEC 10-Q（000162828026066880），申报 2026-10-22，2026-10-23 起可用",
+ "provider": "SEC EDGAR + SQRC",
+ "feed": "companyfacts",
+ "adjustment": "split_adjusted_to_as_of",
+ "units": "USD_bn;USD_per_share;shares_bn",
+ "quality": {
+  "status": "partial",
+  "coverage": 0.8333,
+  "missing_fields": [
+   "eps_yoy",
+   "beta"
+  ],
+  "reason": "2025 年的折旧、净利润和现金流没有逐项对照招股书原文；股数用 10-Q 封面 A、B 两类合计，不含未行权期权和限制性股票，稀释可能低估；毛利口径不含大部分折旧和研发",
+  "checked_at": "2026-12-21T21:00:00Z",
+  "is_realtime": false
+ },
+ "payload": {
+  "affo_ps": null,
+  "available_from": "2026-10-23",
+  "beta": null,
+  "business": "corp",
+  "cash": 89.855,
+  "currency": "USD",
+  "da": 10.851,
+  "debt": 38.844,
+  "dps": null,
+  "ebit": -0.668,
+  "ebit_margins": [],
+  "eps_fwd": 3.465,
+  "eps_fwd_source": "富途：由预期市盈率反推（供应商一致预期）",
+  "eps_yoy": null,
+  "equity": 176.768,
+  "fcf": -39.198,
+  "ffo_ps": null,
+  "gross": 18.18,
+  "listed": "2026-06-12",
+  "minority": 0.0,
+  "name": "SpaceX",
+  "ni": -2.76,
+  "ni_core": -0.52772,
+  "noi": null,
+  "notes": [
+   "2025 年的折旧、净利润和现金流没有逐项对照招股书原文",
+   "股数用 10-Q 封面 A、B 两类合计，不含未行权期权和限制性股票，稀释可能低估",
+   "毛利口径不含大部分折旧和研发"
+  ],
+  "period_end": "2026-09-30",
+  "pref": 0.0,
+  "price": 151.77,
+  "price_as_of": "2026-12-21",
+  "q_yoy": 1.613881,
+  "rev": 32.043,
+  "rev_cagr3": null,
+  "rev_run": 58.3,
+  "rev_yoy": 1.286,
+  "revs": [],
+  "rf": 0.0493,
+  "segments": [
+   {
+    "ebit": 1.724,
+    "name": "人工智能",
+    "rev": 30.24,
+    "yoy": 8.3
+   },
+   {
+    "ebit": 9.48,
+    "name": "连接（星链）",
+    "rev": 20.992,
+    "yoy": 0.69
+   },
+   {
+    "ebit": -0.028,
+    "name": "航天",
+    "rev": 7.068,
+    "yoy": 0.06
+   }
+  ],
+  "shares": 13.581064,
+  "shares_basis": "稀释加权与封面股数取大，已换到当前拆股口径",
+  "sources": {
+   "分部": "2026 年三季报（年化），分部利润为媒体引述 CNBC",
+   "无风险利率": "FRED 10 年期美债 2026-12-10",
+   "股价": "SQRC 日线 2026-12-21 收盘",
+   "补充": "TTM = 2025 年 + 2026 前三季 − 2025 前三季。10-Q 利润表 https://www.sec.gov/Archives/edgar/data/1181412/000162828026066880/R4.htm、现金流量表 https://www.sec.gov/Archives/edgar/data/1181412/000162828026066880/R8.htm、封面 https://www.sec.gov/Archives/edgar/data/1181412/000162828026066880/R1.htm；2025 年营收和营业亏损来自 SEC 备案的发行材料 https://www.sec.gov/Archives/edgar/data/1181412/000162828026040874/spacexukfwp.htm；2025 年折旧、净利润、现金流、毛利来自富途整理的财报",
+   "财报": "SEC 10-Q（000162828026066880），申报 2026-10-22，2026-10-23 起可用"
+  },
+  "symbol": "SPCX"
+ }
+}

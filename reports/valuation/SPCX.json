@@ -6,11 +6,11 @@
  "symbol": "SPCX",
  "signal_time": "2026-12-21",
  "snapshot_ids": [
-  "2cf5a5ae7a7dfd0caa34a86f45fa5bd7d4a0694e285bc3c53116732e0ce3c3e4"
+  "snap:valuation_fundamentals:SPCX:2026-12-21:9db2ae994a3c1b9d"
  ],
  "algorithm_id": "sqrc.v3.valuation.adaptive",
- "algorithm_version": "1.1.0",
- "parameters_hash": "61041751e0355dd0",
+ "algorithm_version": "2.0.0",
+ "parameters_hash": "ce831397c63c08f8",
  "status": "observation",
  "vote_weight": 0.0,
  "signal_style": "valuation",
@@ -23,52 +23,54 @@
   {
    "name": "fair_value_range",
    "value": [
-    5.415812017095261,
-    9.447405410653,
-    20.735310312221717
+    6.162502189531629,
+    11.189510734770037,
+    24.663723282089894
    ],
    "unit": "USD/share",
-   "snapshot_id": "2cf5a5ae7a7dfd0caa34a86f45fa5bd7d4a0694e285bc3c53116732e0ce3c3e4",
+   "snapshot_id": "snap:valuation_fundamentals:SPCX:2026-12-21:9db2ae994a3c1b9d",
    "source": "SEC 10-Q（000162828026066880），申报 2026-10-22，2026-10-23 起可用",
    "as_of": "2026-09-30",
-   "algorithm_version": "1.1.0",
+   "algorithm_version": "2.0.0",
    "confirmation_status": "provisional"
   },
   {
    "name": "primary_method",
    "value": "EV/Sales 情景",
    "unit": "label",
-   "snapshot_id": "2cf5a5ae7a7dfd0caa34a86f45fa5bd7d4a0694e285bc3c53116732e0ce3c3e4",
+   "snapshot_id": "snap:valuation_fundamentals:SPCX:2026-12-21:9db2ae994a3c1b9d",
    "source": "SEC 10-Q（000162828026066880），申报 2026-10-22，2026-10-23 起可用",
    "as_of": "2026-09-30",
-   "algorithm_version": "1.1.0",
+   "algorithm_version": "2.0.0",
    "confirmation_status": "provisional"
   },
   {
    "name": "company_type",
    "value": "IPO 高成长",
    "unit": "label",
-   "snapshot_id": "2cf5a5ae7a7dfd0caa34a86f45fa5bd7d4a0694e285bc3c53116732e0ce3c3e4",
+   "snapshot_id": "snap:valuation_fundamentals:SPCX:2026-12-21:9db2ae994a3c1b9d",
    "source": "SEC 10-Q（000162828026066880），申报 2026-10-22，2026-10-23 起可用",
    "as_of": "2026-09-30",
-   "algorithm_version": "1.1.0",
+   "algorithm_version": "2.0.0",
    "confirmation_status": "provisional"
   },
   {
    "name": "implied_revenue_cagr_10y",
    "value": null,
    "unit": "ratio",
-   "snapshot_id": "2cf5a5ae7a7dfd0caa34a86f45fa5bd7d4a0694e285bc3c53116732e0ce3c3e4",
+   "snapshot_id": "snap:valuation_fundamentals:SPCX:2026-12-21:9db2ae994a3c1b9d",
    "source": "SEC 10-Q（000162828026066880），申报 2026-10-22，2026-10-23 起可用",
    "as_of": "2026-09-30",
-   "algorithm_version": "1.1.0",
+   "algorithm_version": "2.0.0",
    "confirmation_status": "provisional"
   }
  ],
  "valid_until": null,
  "invalidation": "发布新财报、发生重大融资或并购、10 年期美债变动超过 0.5 个百分点，或股价变动超过 25% 时，需要重新评估",
- "coverage": 1.0,
- "missing_fields": [],
+ "coverage": 0.9333,
+ "missing_fields": [
+  "PEG"
+ ],
  "data_quality_status": "partial",
  "provenance": {
   "sources": {
@@ -140,19 +142,19 @@
     }
    },
    "PEG": {
-    "状态": "不适用",
+    "状态": "缺数据",
     "作用": "未采用",
     "每股": null,
-    "原因": "净利润为负",
+    "原因": "缺少：eps_yoy",
     "输入": {}
    },
    "EV/Sales 情景": {
     "状态": "ok",
     "作用": "主方法",
     "每股": [
-     5.415812017095261,
-     9.447405410653,
-     20.735310312221717
+     6.162502189531629,
+     11.189510734770037,
+     24.663723282089894
     ],
     "原因": "",
     "输入": {
@@ -168,14 +170,14 @@
       0.35
      ],
      "成熟期营业利润率": [
-      0.14184065162437975,
       0.19857691227413166,
-      0.25531317292388356
+      0.25531317292388356,
+      0.31204943357363546
      ],
      "合理EV/Sales": [
-      0.7034762542876706,
-      1.7111412619909605,
-      3.9553443638103447
+      1.0199524587638236,
+      2.234914966684722,
+      4.87047348837655
      ],
      "当前EV/Sales(TTM)": 62.734047476203855
     }
@@ -200,7 +202,7 @@
      "折现率WACC": 0.11999592207041744
     }
    },
-   "周期正常化": {
+   "利润率正常化": {
     "状态": "不适用",
     "作用": "未采用",
     "每股": null,
@@ -296,21 +298,20 @@
    }
   },
   "区间": [
-   5.415812017095261,
-   9.447405410653,
-   20.735310312221717
+   6.162502189531629,
+   11.189510734770037,
+   24.663723282089894
   ],
-  "结论": "现价高于模型区间，但不能据此判断高估",
+  "结论": "现价高于模型区间，但历史检验没有证明能预测涨跌，不能据此判断高估",
   "方向": "unavailable",
-  "安全边际": -15.06472818757862,
-  "基准相对现价": -0.9377518257188311,
+  "安全边际": -12.563595727952007,
+  "基准相对现价": -0.9262732375649335,
   "可信度": "低",
   "扣分": [
-   "历史回测中，这类企业的模型价值中位数是市价的 28%，有系统偏差",
+   "没有通过事先写定的偏差标准（检验段里模型价值约为市价的 46%）",
    "主要靠远期利润率假设",
    "上市不满一年",
    "乐观价值超过悲观价值 3 倍",
-   "参考方法与主方法相差一倍以上",
    "有 3 项数据说明"
   ],
   "敏感性": {
@@ -318,19 +319,19 @@
    "增长步长": 0.03,
    "表": [
     [
-     10.97,
-     11.53,
-     12.13
+     13.15,
+     13.87,
+     14.65
     ],
     [
-     9.11,
-     9.45,
-     9.81
+     10.75,
+     11.19,
+     11.66
     ],
     [
-     7.69,
-     7.86,
-     8.04
+     8.92,
+     9.15,
+     9.38
     ]
    ]
   },

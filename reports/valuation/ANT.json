@@ -6,11 +6,11 @@
  "symbol": "ANT",
  "signal_time": "2026-12-21",
  "snapshot_ids": [
-  "de08ebec137c6d1ebda99e45a895b95fbe76fdf3554f0cc4e8b3f6cf90e26d99"
+  "snap:valuation_fundamentals:ANT:2026-12-21:4381a0b28bd6501d"
  ],
  "algorithm_id": "sqrc.v3.valuation.adaptive",
- "algorithm_version": "1.1.0",
- "parameters_hash": "61041751e0355dd0",
+ "algorithm_version": "2.0.0",
+ "parameters_hash": "ce831397c63c08f8",
  "status": "observation",
  "vote_weight": 0.0,
  "signal_style": "valuation",
@@ -23,45 +23,45 @@
   {
    "name": "fair_value_range",
    "value": [
-    14.447134773005994,
-    18.845027185523556,
-    32.4293044747502
+    15.38994947732055,
+    21.083788878851173,
+    37.53537436236241
    ],
    "unit": "USD/share",
-   "snapshot_id": "de08ebec137c6d1ebda99e45a895b95fbe76fdf3554f0cc4e8b3f6cf90e26d99",
+   "snapshot_id": "snap:valuation_fundamentals:ANT:2026-12-21:4381a0b28bd6501d",
    "source": "424(b)(4) 招股书 2026-11-19（CIK 2130357）；TTM = 2025 年 + 2026 前三季 − 2025 前三季。上市后还没有交过 10-Q，SEC Company Facts 里没有数据",
    "as_of": "2026-09-30",
-   "algorithm_version": "1.1.0",
+   "algorithm_version": "2.0.0",
    "confirmation_status": "provisional"
   },
   {
    "name": "primary_method",
    "value": "EV/Sales 情景",
    "unit": "label",
-   "snapshot_id": "de08ebec137c6d1ebda99e45a895b95fbe76fdf3554f0cc4e8b3f6cf90e26d99",
+   "snapshot_id": "snap:valuation_fundamentals:ANT:2026-12-21:4381a0b28bd6501d",
    "source": "424(b)(4) 招股书 2026-11-19（CIK 2130357）；TTM = 2025 年 + 2026 前三季 − 2025 前三季。上市后还没有交过 10-Q，SEC Company Facts 里没有数据",
    "as_of": "2026-09-30",
-   "algorithm_version": "1.1.0",
+   "algorithm_version": "2.0.0",
    "confirmation_status": "provisional"
   },
   {
    "name": "company_type",
    "value": "IPO 高成长",
    "unit": "label",
-   "snapshot_id": "de08ebec137c6d1ebda99e45a895b95fbe76fdf3554f0cc4e8b3f6cf90e26d99",
+   "snapshot_id": "snap:valuation_fundamentals:ANT:2026-12-21:4381a0b28bd6501d",
    "source": "424(b)(4) 招股书 2026-11-19（CIK 2130357）；TTM = 2025 年 + 2026 前三季 − 2025 前三季。上市后还没有交过 10-Q，SEC Company Facts 里没有数据",
    "as_of": "2026-09-30",
-   "algorithm_version": "1.1.0",
+   "algorithm_version": "2.0.0",
    "confirmation_status": "provisional"
   },
   {
    "name": "implied_revenue_cagr_10y",
    "value": null,
    "unit": "ratio",
-   "snapshot_id": "de08ebec137c6d1ebda99e45a895b95fbe76fdf3554f0cc4e8b3f6cf90e26d99",
+   "snapshot_id": "snap:valuation_fundamentals:ANT:2026-12-21:4381a0b28bd6501d",
    "source": "424(b)(4) 招股书 2026-11-19（CIK 2130357）；TTM = 2025 年 + 2026 前三季 − 2025 前三季。上市后还没有交过 10-Q，SEC Company Facts 里没有数据",
    "as_of": "2026-09-30",
-   "algorithm_version": "1.1.0",
+   "algorithm_version": "2.0.0",
    "confirmation_status": "provisional"
   }
  ],
@@ -134,16 +134,16 @@
     "状态": "缺数据",
     "作用": "未采用",
     "每股": null,
-    "原因": "缺少：ni",
+    "原因": "缺少：ni、eps_yoy",
     "输入": {}
    },
    "EV/Sales 情景": {
     "状态": "ok",
     "作用": "主方法",
     "每股": [
-     14.447134773005994,
-     18.845027185523556,
-     32.4293044747502
+     15.38994947732055,
+     21.083788878851173,
+     37.53537436236241
     ],
     "原因": "",
     "输入": {
@@ -159,14 +159,14 @@
       0.35
      ],
      "成熟期营业利润率": [
-      0.2141561312999603,
       0.2998185838199444,
-      0.3854810363399286
+      0.3854810363399286,
+      0.4711434888599127
      ],
      "合理EV/Sales": [
-      0.6542764996352533,
-      1.956092086548257,
-      5.027944647408304
+      1.126792951237767,
+      2.723922509214723,
+      6.359005461396388
      ],
      "当前EV/Sales(TTM)": 67.8384049549294
     }
@@ -178,7 +178,7 @@
     "原因": "缺少：da",
     "输入": {}
    },
-   "周期正常化": {
+   "利润率正常化": {
     "状态": "不适用",
     "作用": "未采用",
     "每股": null,
@@ -236,17 +236,17 @@
    }
   },
   "区间": [
-   14.447134773005994,
-   18.845027185523556,
-   32.4293044747502
+   15.38994947732055,
+   21.083788878851173,
+   37.53537436236241
   ],
-  "结论": "现价高于模型区间，但不能据此判断高估",
+  "结论": "现价高于模型区间，但历史检验没有证明能预测涨跌，不能据此判断高估",
   "方向": "unavailable",
-  "安全边际": -6.880062922598238,
-  "基准相对现价": -0.8730974600301444,
+  "安全边际": -6.043326076413053,
+  "基准相对现价": -0.85802162371144,
   "可信度": "低",
   "扣分": [
-   "历史回测中，这类企业的模型价值中位数是市价的 28%，有系统偏差",
+   "没有通过事先写定的偏差标准（检验段里模型价值约为市价的 46%）",
    "主要靠远期利润率假设",
    "上市不满一年",
    "有 4 项数据说明"
@@ -256,19 +256,19 @@
    "增长步长": 0.03,
    "表": [
     [
-     20.86,
-     21.44,
-     22.08
+     23.65,
+     24.44,
+     25.31
     ],
     [
-     18.54,
-     18.85,
-     19.17
+     20.65,
+     21.08,
+     21.55
     ],
     [
-     16.77,
-     16.87,
-     16.97
+     18.35,
+     18.52,
+     18.69
     ]
    ]
   },

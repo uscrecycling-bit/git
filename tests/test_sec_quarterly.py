@@ -77,3 +77,20 @@ def test_total_revenue_beats_contract_revenue_and_derived_balance_items():
     g |= {"StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest": i(500), "MinorityInterest": i(30), "DebtSecuritiesCurrent": i(24), "EquitySecuritiesFvNi": i(44)}
     r = snap(f).loc["2024-06-30"]
     assert r["营收"] == 460 and r["股东权益"] == 470 and r["短期投资"] == 68
+
+
+def test_value_without_its_own_filing_metadata_never_leaks_through_another_filing():
+    """审核反例：同一期间先由一份查不到接受时间的申报给出，后来又由另一份有元数据的申报给出不同的值。"""
+    f = company()
+    q = f["facts"]["us-gaap"]["Revenues"]["units"]["USD"]
+    q.append(fact("2024-04-01", "2024-06-30", 777, "2024-07-30", accn="unknown"))      # 更早申报，但没有元数据
+    r = snap(f).loc["2024-06-30"]
+    assert r["营收_季"] == 130 and "unknown" not in r["证据"] and "20240801" in r["证据"]
+
+
+def test_same_day_later_acceptance_is_not_visible():
+    f = company()
+    q = f["facts"]["us-gaap"]["StockholdersEquity"]["units"]["USD"]
+    q[0] = fact(None, "2024-06-30", 500, "2024-08-01", accn="late")
+    m = META | {"late": {"accepted_at": "2024-08-01T21:45:00.000Z"}}
+    assert pd.isna(snap(f, m).loc["2024-06-30", "股东权益"])

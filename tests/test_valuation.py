@@ -44,7 +44,7 @@ def test_bank_pb_formula():
 
 # ---------- 方法选择 ----------
 @pytest.mark.parametrize("change,kind", [
-    ({}, "稳定盈利"), ({"rev_yoy": .4}, "高成长盈利"), ({"ebit": -1}, "亏损成长"), ({"ebit": 1}, "薄利转型"), ({"business": "bank"}, "银行"), ({"business": "reit"}, "REIT"),
+    ({}, "稳定盈利"), ({"rev_yoy": .4}, "高成长盈利"), ({"ebit": -1}, "暂时亏损"), ({"ebit": -1, "ebit_margins": (-.2,) * 6}, "亏损成长"), ({"ebit": 1}, "薄利转型"), ({"business": "bank"}, "银行"), ({"business": "reit"}, "REIT"),
     ({"business": "power"}, "发电公用"), ({"ebit": -1, "listed": "2025-10-01"}, "IPO 高成长"), ({"listed": "2025-10-01"}, "稳定盈利"),
     ({"ebit_margins": (.2, .3, .2, .25, -.3, .05, .25, .5)}, "周期"),
     ({"segments": ({"name": "a", "rev": 30, "yoy": .1, "ebit": 3}, {"name": "b", "rev": 20, "yoy": .3, "ebit": 7})}, "多元化")])
@@ -61,7 +61,7 @@ def test_loss_makers_get_no_pe_or_peg():
     f = replace(BASE, ni=-3, ebit=-2)
     f = replace(f, eps_yoy=.2)
     assert {M.pe(f).status, M.peg(f).status, M.fcfe(f).status, M.dcf(f).status} == {"不适用"}
-    assert evaluate(f)["主方法"] == "EV/Sales 情景"
+    assert evaluate(f)["主方法"] == "利润率正常化" and evaluate(replace(f, ebit_margins=(-.2,) * 6))["主方法"] == "EV/Sales 情景"
 
 
 def test_bank_and_reit_never_use_ev_methods():
@@ -113,7 +113,7 @@ def test_ranges_ordered_and_directions(monkeypatch):
 
 
 def test_no_verdict_where_backtest_shows_bias():
-    f = replace(BASE, ebit=-2, ni=-3, price=1000)
+    f = replace(BASE, ebit=-2, ni=-3, price=1000, ebit_margins=(-.1,) * 6)
     r = evaluate(f)
     assert r["类型"] == "亏损成长" and r["方向"] == "unavailable" and "不能据此判断" in r["结论"] and r["区间"]
 
