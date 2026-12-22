@@ -1,9 +1,11 @@
+import json
+
 import pandas as pd
 
 from quant_lab import unified_model as um
 
 from quant_lab.unified_model import (current_result, expected_completed_session, format_formal_sqm,
-                                     latest_exchange_session, load_formal_results)
+                                     latest_exchange_session, load_formal_results, shared_analysis_result, format_shared_analysis)
 from apps.sqrc_quant_bot.discord_adapter import append_sqm_result
 from scripts.scorecard import sqm_fields
 from scripts.sixa_v2 import default_tickers, sqm_payload
@@ -100,13 +102,34 @@ def test_website_sixa_discord_and_report_share_one_formal_result(tmp_path):
                    "统一仓位": position, "正式状态": "current"}
                   for ticker, conclusion, position in zip(tickers, conclusions, positions)]).to_csv(path, index=False)
     results = load_formal_results(path)
+    domain_ids = ("market_regime", "trend", "bottom", "top", "breakout_growth",
+                  "capital_flow", "options", "sentiment", "valuation", "risk_control")
+    domains = {name: {"domain": name, "domain_zh": f"域-{name}", "direction": "neutral",
+                      "score": 50.0, "vote_weight": 0.0, "probability": None,
+                      "data_quality_status": "ok", "signal_time": day, "evidence": []}
+               for name in domain_ids}
+    docs = tmp_path / "docs"
+    docs.mkdir()
+    sixa_path = docs / "sixa.json"
+    sixa_path.write_text(json.dumps({
+        "schema_version": "2.0",
+        "instruments": {ticker: {"analysis": {"schema_version": "sqrc.analysis_bundle.v1",
+                                                   "status": "current", "as_of": day,
+                                                   "source": "quant_lab.v3.run_all_domains",
+                                                   "domains": domains}}
+                        for ticker in tickers},
+    }), encoding="utf-8")
     for ticker in tickers:
         website = sqm_fields(results, ticker, day)
         sixa = sqm_payload(results, ticker, day)
         discord = append_sqm_result("分析正文", tmp_path, ticker)
-        report = format_formal_sqm(tmp_path, ticker, day)
+        report = format_formal_sqm(tmp_path, ticker, day) + "\\n" + format_shared_analysis(tmp_path, ticker, day)
+        shared = shared_analysis_result(tmp_path, ticker, day)
         assert website["formal_conclusion"] in discord and website["formal_conclusion"] in report
         assert f"{website['formal_position_pct']:.1f}%" in discord
+        assert "V3 十域观察（零票；非正式权重）" in discord
+        assert "域-market_regime" in discord and "域-risk_control" in discord
         assert sixa["conclusion"] == website["formal_conclusion"]
         assert sixa["position_pct"] == website["formal_position_pct"]
         assert sixa["status"] == website["sqm_status"] == "current"
+        assert set(shared["domains"]) == set(domain_ids)
