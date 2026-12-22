@@ -37,7 +37,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           # Checkout reviewed code after the workspace snapshot so checkout cleanup cannot remove it.
-          ref: 6d8e34e71ba7eae3067806834ed61b98287a8e36
+          ref: 90390a728b347663a53e30d24ee1edd1262c8c08
           path: bot-source
           persist-credentials: false
       - uses: actions/setup-python@v5
