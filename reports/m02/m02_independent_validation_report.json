@@ -1,0 +1,305 @@
+{
+  "status": "completed_independent_validation",
+  "sealed_included": false,
+  "sealed_cutoff": "2025-07-01",
+  "preregistration": {
+    "model_id": "sqrc.v3.m02_trend_engine",
+    "version": "m02_v1_preregistered",
+    "excluded_m01_consumed_benchmark": "SPY (2017-01-03..2026-12-21 consumed by M01 PR #169)",
+    "independent_universe": [
+      "QQQ",
+      "IWM",
+      "GLD",
+      "TLT",
+      "AAPL",
+      "MSFT",
+      "NVDA",
+      "TSLA",
+      "AMZN",
+      "GOOGL",
+      "META",
+      "AMD"
+    ],
+    "dev_reference_window": {
+      "start": "2016-01-04",
+      "end": "2021-12-31",
+      "note": "固定经典规则对照段，无网格调参"
+    },
+    "independent_oos_window": {
+      "start": "2022-01-03",
+      "end": "2025-06-30",
+      "status": "consumed_by_m02_v1_independent_eval"
+    },
+    "reserved_sealed_window": {
+      "start": "2025-07-01",
+      "status": "sealed_blocked_in_default_research"
+    }
+  },
+  "dev_reference": {
+    "window": [
+      "2016-01-04",
+      "2021-12-31"
+    ],
+    "assets_evaluated": 12,
+    "symbols": [
+      "QQQ",
+      "IWM",
+      "GLD",
+      "TLT",
+      "AAPL",
+      "MSFT",
+      "NVDA",
+      "TSLA",
+      "AMZN",
+      "GOOGL",
+      "META",
+      "AMD"
+    ],
+    "execution_model": "next_trading_day_open_to_open",
+    "cost_bps": 10.0,
+    "portfolio_stats": {
+      "m02_fusion": {
+        "sessions": 1361,
+        "annualized_return": 0.2087,
+        "annualized_vol": 0.1339,
+        "sharpe": 1.483,
+        "max_drawdown": -0.1405
+      },
+      "simple_sma200": {
+        "sessions": 1361,
+        "annualized_return": 0.2857,
+        "annualized_vol": 0.1816,
+        "sharpe": 1.476,
+        "max_drawdown": -0.2358
+      },
+      "pure_weinstein": {
+        "sessions": 1361,
+        "annualized_return": 0.2432,
+        "annualized_vol": 0.1705,
+        "sharpe": 1.363,
+        "max_drawdown": -0.2218
+      },
+      "pure_turtle_s2": {
+        "sessions": 1361,
+        "annualized_return": 0.1397,
+        "annualized_vol": 0.1256,
+        "sharpe": 1.104,
+        "max_drawdown": -0.1335
+      },
+      "buy_and_hold": {
+        "sessions": 1361,
+        "annualized_return": 0.3974,
+        "annualized_vol": 0.2222,
+        "sharpe": 1.619,
+        "max_drawdown": -0.2834
+      }
+    },
+    "incremental_vs_baselines": {
+      "m02_minus_simple_sma200": {
+        "ann_excess_return": -0.0694,
+        "sharpe_delta": 0.007,
+        "max_drawdown_delta": 0.0953,
+        "nw_t": -2.538,
+        "p_value": 0.01114
+      },
+      "m02_minus_pure_weinstein": {
+        "ann_excess_return": -0.0338,
+        "sharpe_delta": 0.12,
+        "max_drawdown_delta": 0.0813,
+        "nw_t": -1.421,
+        "p_value": 0.15531
+      },
+      "m02_minus_pure_turtle_s2": {
+        "ann_excess_return": 0.0598,
+        "sharpe_delta": 0.379,
+        "max_drawdown_delta": -0.007,
+        "nw_t": 2.371,
+        "p_value": 0.01776
+      },
+      "m02_minus_buy_and_hold": {
+        "ann_excess_return": -0.161,
+        "sharpe_delta": -0.136,
+        "max_drawdown_delta": 0.1429,
+        "nw_t": -3.451,
+        "p_value": 0.00056
+      }
+    },
+    "pooled_phase_20d_non_overlap": {
+      "early_trend": {
+        "n_non_overlap_events": 187,
+        "mean_20d_return": 0.0212,
+        "positive_rate": 0.6738,
+        "nw_t": 4.786,
+        "p_value": 0.0
+      },
+      "trend_continuation": {
+        "n_non_overlap_events": 419,
+        "mean_20d_return": 0.0255,
+        "positive_rate": 0.6444,
+        "nw_t": 5.998,
+        "p_value": 0.0
+      },
+      "trend_exhaustion": {
+        "n_non_overlap_events": 284,
+        "mean_20d_return": 0.0255,
+        "positive_rate": 0.6373,
+        "nw_t": 3.316,
+        "p_value": 0.00091
+      },
+      "range_consolidation": {
+        "n_non_overlap_events": 348,
+        "mean_20d_return": 0.0304,
+        "positive_rate": 0.6609,
+        "nw_t": 5.918,
+        "p_value": 0.0
+      },
+      "trend_reversal": {
+        "n_non_overlap_events": 168,
+        "mean_20d_return": 0.0227,
+        "positive_rate": 0.6607,
+        "nw_t": 3.752,
+        "p_value": 0.00018
+      },
+      "unknown": {
+        "n_non_overlap_events": 12,
+        "mean_20d_return": 0.0085,
+        "positive_rate": 0.75,
+        "nw_t": 0.583,
+        "p_value": 0.55956
+      }
+    }
+  },
+  "independent_oos": {
+    "window": [
+      "2022-01-03",
+      "2025-06-30"
+    ],
+    "assets_evaluated": 12,
+    "symbols": [
+      "QQQ",
+      "IWM",
+      "GLD",
+      "TLT",
+      "AAPL",
+      "MSFT",
+      "NVDA",
+      "TSLA",
+      "AMZN",
+      "GOOGL",
+      "META",
+      "AMD"
+    ],
+    "execution_model": "next_trading_day_open_to_open",
+    "cost_bps": 10.0,
+    "portfolio_stats": {
+      "m02_fusion": {
+        "sessions": 874,
+        "annualized_return": 0.0795,
+        "annualized_vol": 0.108,
+        "sharpe": 0.763,
+        "max_drawdown": -0.1338
+      },
+      "simple_sma200": {
+        "sessions": 874,
+        "annualized_return": 0.0897,
+        "annualized_vol": 0.151,
+        "sharpe": 0.645,
+        "max_drawdown": -0.2225
+      },
+      "pure_weinstein": {
+        "sessions": 874,
+        "annualized_return": 0.0823,
+        "annualized_vol": 0.1319,
+        "sharpe": 0.666,
+        "max_drawdown": -0.1658
+      },
+      "pure_turtle_s2": {
+        "sessions": 874,
+        "annualized_return": 0.091,
+        "annualized_vol": 0.1069,
+        "sharpe": 0.868,
+        "max_drawdown": -0.1331
+      },
+      "buy_and_hold": {
+        "sessions": 874,
+        "annualized_return": 0.1467,
+        "annualized_vol": 0.2727,
+        "sharpe": 0.638,
+        "max_drawdown": -0.4105
+      }
+    },
+    "incremental_vs_baselines": {
+      "m02_minus_simple_sma200": {
+        "ann_excess_return": -0.015,
+        "sharpe_delta": 0.118,
+        "max_drawdown_delta": 0.0887,
+        "nw_t": -0.469,
+        "p_value": 0.63885
+      },
+      "m02_minus_pure_weinstein": {
+        "ann_excess_return": -0.0055,
+        "sharpe_delta": 0.097,
+        "max_drawdown_delta": 0.032,
+        "nw_t": -0.21,
+        "p_value": 0.83329
+      },
+      "m02_minus_pure_turtle_s2": {
+        "ann_excess_return": -0.0104,
+        "sharpe_delta": -0.105,
+        "max_drawdown_delta": -0.0007,
+        "nw_t": -0.312,
+        "p_value": 0.75505
+      },
+      "m02_minus_buy_and_hold": {
+        "ann_excess_return": -0.0917,
+        "sharpe_delta": 0.125,
+        "max_drawdown_delta": 0.2767,
+        "nw_t": -0.932,
+        "p_value": 0.3512
+      }
+    },
+    "pooled_phase_20d_non_overlap": {
+      "early_trend": {
+        "n_non_overlap_events": 93,
+        "mean_20d_return": 0.0149,
+        "positive_rate": 0.6237,
+        "nw_t": 2.568,
+        "p_value": 0.01024
+      },
+      "trend_continuation": {
+        "n_non_overlap_events": 178,
+        "mean_20d_return": 0.0217,
+        "positive_rate": 0.618,
+        "nw_t": 3.026,
+        "p_value": 0.00248
+      },
+      "trend_exhaustion": {
+        "n_non_overlap_events": 124,
+        "mean_20d_return": 0.0166,
+        "positive_rate": 0.5565,
+        "nw_t": 1.989,
+        "p_value": 0.04672
+      },
+      "range_consolidation": {
+        "n_non_overlap_events": 253,
+        "mean_20d_return": 0.0104,
+        "positive_rate": 0.5771,
+        "nw_t": 1.583,
+        "p_value": 0.1134
+      },
+      "trend_reversal": {
+        "n_non_overlap_events": 190,
+        "mean_20d_return": 0.011,
+        "positive_rate": 0.5526,
+        "nw_t": 1.532,
+        "p_value": 0.12559
+      }
+    }
+  },
+  "sealed_summary": {
+    "status": "sealed_redacted_in_default_research",
+    "sealed_cutoff": "2025-07-01",
+    "metrics_redacted": true
+  },
+  "observation_rule": "所有新增 M02 算法维持 status=observation、vote_weight=0.0，不改正式权重，不自动交易。"
+}

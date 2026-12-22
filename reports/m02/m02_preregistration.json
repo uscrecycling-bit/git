@@ -1,0 +1,33 @@
+{
+  "model_id": "sqrc.v3.m02_trend_engine",
+  "version": "m02_v1_preregistered",
+  "excluded_m01_consumed_benchmark": "SPY (2017-01-03..2026-12-21 consumed by M01 PR #169)",
+  "independent_universe": [
+    "QQQ",
+    "IWM",
+    "GLD",
+    "TLT",
+    "AAPL",
+    "MSFT",
+    "NVDA",
+    "TSLA",
+    "AMZN",
+    "GOOGL",
+    "META",
+    "AMD"
+  ],
+  "dev_reference_window": {
+    "start": "2016-01-04",
+    "end": "2021-12-31",
+    "note": "固定经典规则对照段，无网格调参"
+  },
+  "independent_oos_window": {
+    "start": "2022-01-03",
+    "end": "2025-06-30",
+    "status": "consumed_by_m02_v1_independent_eval"
+  },
+  "reserved_sealed_window": {
+    "start": "2025-07-01",
+    "status": "sealed_blocked_in_default_research"
+  }
+}
