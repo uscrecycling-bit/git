@@ -1,0 +1,54 @@
+import pandas as pd
+
+from quant_lab.unified_model import current_result, load_formal_results
+from scripts.scorecard import sqm_fields
+from scripts.sixa_v2 import default_tickers, sqm_payload
+
+
+def test_formal_results_are_shared_and_fail_closed_on_stale_sessions(tmp_path):
+    path = tmp_path / "resonance_board.csv"
+    pd.DataFrame([
+        {"代码": "TSLA", "price_as_of": "2026-12-04", "统一结论": "✅ 买（价值因子）", "统一仓位": 0.1},
+        {"代码": "NVDA", "price_as_of": "2026-12-03", "统一结论": "✅ 买（价值因子）", "统一仓位": 0.05},
+        {"代码": "SPCX", "price_as_of": "2026-12-04", "统一结论": "— 观察（未验证信号 0 权重）", "统一仓位": 0.0},
+        {"代码": "PG", "price_as_of": "2026-12-04", "统一结论": "⏳ 等（大盘闸门关闭）", "统一仓位": 0.0},
+    ]).to_csv(path, index=False)
+    results = load_formal_results(path)
+    assert current_result(results, "TSLA", "2026-12-04")["conclusion"] == "✅ 买（价值因子）"
+    assert current_result(results, "NVDA", "2026-12-04") == {
+        "status": "stale", "as_of": "2026-12-03", "conclusion": None, "position": 0.0}
+    assert sqm_fields(results, "SPCX", "2026-12-04") == {
+        "formal_conclusion": "— 观察（未验证信号 0 权重）", "formal_position_pct": 0.0,
+        "sqm_status": "current", "sqm_as_of": "2026-12-04"}
+    assert sqm_fields(results, "PG", "2026-12-03")["formal_conclusion"] is None
+
+
+def test_sixa_default_tickers_include_all_focus_and_watchlist_symbols(tmp_path):
+    (tmp_path / "focus.txt").write_text("TSLA\nSPCX\n", encoding="utf-8")
+    (tmp_path / "watchlist.txt").write_text("PG\n", encoding="utf-8")
+    tickers = default_tickers(tmp_path)
+    assert {"TSLA", "SPCX", "PG", "SPY", "NVDA"} <= set(tickers)
+    assert len(tickers) == len(set(tickers))
+
+
+def test_missing_sqm_result_does_not_create_a_formal_recommendation(tmp_path):
+    fields = sqm_fields(load_formal_results(tmp_path / "missing.csv"), "TSLA", "2026-12-04")
+    assert fields == {"formal_conclusion": None, "formal_position_pct": 0.0,
+                      "sqm_status": "missing", "sqm_as_of": None}
+
+def test_four_acceptance_tickers_share_the_exact_published_sqm_result():
+    day = "2026-12-04"
+    expected = {
+        "TSLA": ("✅ 买（价值因子）", 0.1),
+        "NVDA": ("⏳ 等（大盘闸门关闭）", 0.0),
+        "SPCX": ("— 观察（未验证信号 0 权重）", 0.0),
+        "PG": ("🟠 减仓 1/3（顶部 / 派发）", 0.0),
+    }
+    results = {ticker: {"as_of": day, "conclusion": conclusion, "position": position}
+               for ticker, (conclusion, position) in expected.items()}
+    for ticker, (conclusion, position) in expected.items():
+        sixa = sqm_payload(results, ticker, day)
+        card = sqm_fields(results, ticker, day)
+        assert sixa["conclusion"] == card["formal_conclusion"] == conclusion
+        assert sixa["position_pct"] == card["formal_position_pct"] == position * 100
+        assert sixa["status"] == card["sqm_status"] == "current"

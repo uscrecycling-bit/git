@@ -1,5 +1,6 @@
 import numpy as np
 import pandas as pd
+import pytest
 
 from quant_lab import unified_model as um
 
@@ -99,3 +100,23 @@ def test_calls_handle_duplicate_tickers_safely():
     out = um.unified_calls(board, {"A", "B"}, {"状态": "开放", "仓位上限": 1.0})
     assert list(out["统一结论"].str[:1]) == ["✅", "🔴", "✅"]
     assert list(out["统一仓位"]) == [0.10, 0.0, 0.10]
+
+def test_sqm_evaluate_is_single_entry_and_excludes_stale_daily_bars():
+    day = "2026-12-04"
+    board = pd.DataFrame({
+        "代码": ["TSLA", "NVDA", "SPCX", "PG", "OLD"],
+        "price_as_of": [day, day, day, day, "2026-12-03"],
+        "顶部结论": [""] * 5,
+        "止损%": [-0.08] * 5,
+    })
+    out = um.SQM.evaluate(board, {"TSLA", "NVDA", "SPCX", "PG", "OLD"},
+                          {"状态": "开放", "仓位上限": 0.4}, as_of=day)
+    assert set(out["代码"]) == {"TSLA", "NVDA", "SPCX", "PG"}
+    assert (out["统一结论"].str.startswith("✅")).all()
+    assert out["统一仓位"].sum() <= 0.4 + 1e-9
+
+
+def test_sqm_evaluate_fails_closed_without_daily_date_column():
+    board = pd.DataFrame({"代码": ["TSLA"], "止损%": [-0.08]})
+    with pytest.raises(ValueError, match="price_as_of"):
+        um.SQM.evaluate(board, {"TSLA"}, {"状态": "开放", "仓位上限": 1.0}, as_of="2026-12-04")
