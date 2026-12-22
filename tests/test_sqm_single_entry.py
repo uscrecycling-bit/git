@@ -76,6 +76,8 @@ def test_nyse_calendar_weekend_holiday_and_stale_source(tmp_path):
     assert latest_exchange_session("2026-12-06") == "2026-12-04"  # Sunday
     assert latest_exchange_session("2026-11-26") == "2026-11-25"  # Thanksgiving
     assert expected_completed_session("2026-12-06T12:00:00-05:00") == "2026-12-04"
+    assert expected_completed_session("2026-11-27T12:59:00-05:00") == "2026-11-25"  # before early close
+    assert expected_completed_session("2026-11-27T13:00:00-05:00") == "2026-11-27"  # early close
 
     path = tmp_path / "data" / "resonance_board.csv"
     path.parent.mkdir()
