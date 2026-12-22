@@ -1,7 +1,7 @@
 """Shared SQM published-result reader for downstream report consumers."""
 from __future__ import annotations
 
-from datetime import datetime, time, timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import pandas as pd
