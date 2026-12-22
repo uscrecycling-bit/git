@@ -1,20 +1,22 @@
 """Authenticated, read-only JSON-RPC / Streamable-HTTP MCP data center for SQRC.
 
-Upgrades PR #157 per Issue #152 and ChatGPT independent review:
-1. Validates tool name, argument schema, ticker, limit, and provider BEFORE
-   accessing any reader/provider; handles missing reader methods without AttributeError.
-2. Preserves explicit `date` and `event_time` on every OHLCV bar, checking
-   monotonic order, duplicates, trading-day gaps, and OHLCV numeric bounds.
-3. `data_status` returns health/freshness/integrity metadata ONLY (`data: None`);
-   `snapshot_id` includes schema version and a stable SHA-256 content hash.
-4. Enforces per-agent x per-dataset x per-license default-deny gating; unknown
-   licenses are denied by default and metadata tags never replace authorization.
-5. Standardizes timestamps (`as_of`, `received_at`), `session`, `delay_seconds`,
-   `freshness`, `is_realtime` guard, and `stream_status` disconnect detection.
-6. Supports unified read-only formatting for Alpaca/repository, Yahoo Finance,
-   and Schwab schema payloads (Schwab live stays disabled; zero OAuth code here).
-7. Never reads/leaks secrets, never fabricates quotes/flow/option block orders,
-   and never exposes trading, account, or arbitrary execution capabilities.
+Addresses all ChatGPT #159 independent review blockers:
+1. True default-deny `LicensePolicy` across `agent x source x dataset x license x usage`.
+   Unknown/ungranted agents and unknown licenses are ALWAYS denied; filenames or
+   caller-supplied provider strings NEVER escalate privileges.
+2. Authorization executes STRICTLY BEFORE invoking any data reader; unauthorized
+   requests never call `reader.history` or `reader.flow`.
+3. Real server-side `ProviderBinding` registry binds each provider to its own
+   reader, source_id, license_id, realtime entitlement, and connection mode.
+   Unbound providers return explicit `unavailable` and NEVER spoof another reader.
+4. `assess_freshness_and_stream` rejects future `as_of` / future `heartbeat`,
+   enforces source-level realtime eligibility (Yahoo & repository snapshots can
+   NEVER become `is_realtime=True`), and checks actual NYSE session hours.
+5. `data_status` returns health/integrity metadata ONLY (`data: None`, zero row
+   leakage); `snapshot_id` hashes normalized market content/source/event_time/
+   frequency/adjustment_status and is strictly separated from `received_at`.
+6. Unknown `adjusted` status stays `None` / `"unknown"` — never defaults to `True`.
+7. Schwab live remains disabled by default; zero OAuth, token, trading, or paid code.
 """
 from __future__ import annotations
 
@@ -30,9 +32,11 @@ import time
 from typing import Any, Callable
 
 from .schemas import (
+    NON_REALTIME_PROVIDERS,
     SCHEMA_VERSION,
     assess_freshness_and_stream,
     compute_snapshot_id,
+    normalize_adjustment_status,
     normalize_alpaca_ohlcv,
     normalize_alpaca_quote,
     normalize_schwab_ohlcv,
@@ -44,7 +48,7 @@ from .schemas import (
 
 try:
     from apps.sqrc_quant_bot.data import RepositoryReader, normalize_symbol
-except ImportError:  # pragma: no cover - allows stdlib-only offline testing without pandas
+except ImportError:  # pragma: no cover - stdlib-only offline testing without pandas
     RepositoryReader = Any  # type: ignore[misc, assignment]
     _FALLBACK_SYMBOL_RE = re.compile(r"^[A-Z][A-Z0-9.-]{0,9}$")
 
@@ -58,104 +62,151 @@ except ImportError:  # pragma: no cover - allows stdlib-only offline testing wit
 PROTOCOL_VERSION = "2026-07-28"
 
 TOOLS: dict[str, dict[str, str]] = {
-    "quote": {"ticker": "string", "provider": "string"},
-    "ohlcv": {"ticker": "string", "limit": "integer", "provider": "string"},
-    "option_chain": {"ticker": "string", "provider": "string"},
-    "data_status": {"ticker": "string", "provider": "string"},
-    "flow": {"ticker": "string", "provider": "string"},
-    "fundamentals": {"ticker": "string", "provider": "string"},
-    "market_context": {"ticker": "string", "provider": "string"},
+    "quote": {"ticker": "string", "provider": "string", "usage": "string"},
+    "ohlcv": {"ticker": "string", "limit": "integer", "provider": "string", "usage": "string"},
+    "option_chain": {"ticker": "string", "provider": "string", "usage": "string"},
+    "data_status": {"ticker": "string", "provider": "string", "usage": "string"},
+    "flow": {"ticker": "string", "provider": "string", "usage": "string"},
+    "fundamentals": {"ticker": "string", "provider": "string", "usage": "string"},
+    "market_context": {"ticker": "string", "provider": "string", "usage": "string"},
 }
 
 SUPPORTED_PROVIDERS = frozenset({"repository", "alpaca", "yahoo_finance", "schwab"})
+SUPPORTED_USAGES = frozenset({"internal_research", "private_agent_query", "third_party_redistribution"})
 
-# Known verified data licenses (any license NOT explicitly approved for an agent is denied!)
-VERIFIED_REPOSITORY_LICENSES = frozenset({
-    "repository_snapshot_private",
-    "alpaca_sip_derived_snapshot",
-    "yahoo_unofficial_delayed",
+_TOOL_DATASET_MAP = {
+    "quote": "kline",
+    "ohlcv": "kline",
+    "data_status": "status_metadata",
+    "flow": "flow",
+    "option_chain": "option_chain",
+    "fundamentals": "fundamentals",
+    "market_context": "market_context",
+}
+
+_DENIED_LICENSES = frozenset({
+    "",
+    "unknown",
+    "unverified",
+    "default_denied",
+    "restricted_third_party",
+    "schwab_unlicensed",
 })
-
-VERIFIED_SOURCE_PREFIXES = (
-    "data/kline",
-    "data/flow",
-    "data/fear_greed",
-    "alpaca",
-    "yahoo_finance",
-    "schwab",
-    "repository_snapshot",
-)
 
 
 class LicenseDeniedError(PermissionError):
-    """Raised when an agent lacks explicit dataset or license authorization."""
+    """Raised when an agent lacks explicit source/dataset/license/usage authorization."""
+
+
+@dataclass(frozen=True)
+class ProviderBinding:
+    """Server-side authoritative binding between a provider key, reader, source, and license."""
+
+    provider: str
+    reader: Any
+    source_id: str
+    license_id: str
+    realtime_entitled: bool = False
+    enabled: bool = True
+    connection_mode: str = "repository_snapshot"
+    adjustment_status: str = "unknown"
+    frequency: str = "1d"
 
 
 @dataclass(frozen=True)
 class AgentGrant:
-    """Explicit per-agent dataset and license permissions (default-deny)."""
+    """Explicit per-agent grant across tools, sources, datasets, licenses, and usages."""
 
     allowed_tools: frozenset[str]
+    allowed_sources: frozenset[str]
+    allowed_datasets: frozenset[str]
     allowed_licenses: frozenset[str]
+    allowed_usages: frozenset[str] = frozenset({"internal_research", "private_agent_query"})
 
 
 class LicensePolicy:
-    """Per-agent x per-dataset x per-license default-deny authorization gate.
+    """Strict default-deny authorization policy over `(agent, tool, source, dataset, license, usage)`.
 
-    Metadata `license_flags` are descriptive ONLY and never substitute for an
-    explicit grant verified here. Unknown licenses or unknown agents are denied.
+    - Empty `LicensePolicy()` denies ALL data access for any ungranted agent.
+    - Explicitly approved `status_only_agents` may query metadata-only `data_status`
+      (which never leaks market rows), and nothing else.
+    - Metadata `license_flags` are descriptive only and NEVER grant authorization.
+    - Unknown/unverified licenses are ALWAYS denied.
     """
-
-    DEFAULT_READONLY_TOOLS = frozenset({
-        "quote",
-        "ohlcv",
-        "data_status",
-        "flow",
-        "option_chain",
-        "fundamentals",
-        "market_context",
-    })
-    DEFAULT_PRIVATE_LICENSES = frozenset({
-        "repository_snapshot_private",
-        "alpaca_sip_derived_snapshot",
-        "yahoo_unofficial_delayed",
-    })
 
     def __init__(
         self,
         grants: dict[str, AgentGrant] | None = None,
         *,
-        default_grant_for_authenticated_agents: AgentGrant | None = None,
+        status_only_agents: set[str] | frozenset[str] | None = None,
     ):
         self._grants: dict[str, AgentGrant] = dict(grants or {})
-        self._default_grant = default_grant_for_authenticated_agents or AgentGrant(
-            allowed_tools=self.DEFAULT_READONLY_TOOLS,
-            allowed_licenses=self.DEFAULT_PRIVATE_LICENSES,
+        self._status_only_agents: frozenset[str] = frozenset(status_only_agents or set())
+
+    @classmethod
+    def repository_readonly(
+        cls,
+        agents: set[str] | list[str] | tuple[str, ...],
+        *,
+        extra_sources: set[str] | None = None,
+        extra_licenses: set[str] | None = None,
+        status_only_agents: set[str] | None = None,
+    ) -> "LicensePolicy":
+        """Explicitly construct grants for approved internal agents on verified repository snapshots."""
+        sources = frozenset({"repository_snapshot", *(extra_sources or set())})
+        licenses = frozenset({"repository_snapshot_private", *(extra_licenses or set())})
+        grant = AgentGrant(
+            allowed_tools=frozenset({"quote", "ohlcv", "data_status", "flow", "option_chain", "fundamentals", "market_context"}),
+            allowed_sources=sources,
+            allowed_datasets=frozenset({"kline", "flow", "status_metadata"}),
+            allowed_licenses=licenses,
+            allowed_usages=frozenset({"internal_research", "private_agent_query"}),
+        )
+        return cls(
+            grants={agent: grant for agent in agents},
+            status_only_agents=status_only_agents,
         )
 
-    def grant_for(self, agent: str | None) -> AgentGrant | None:
+    def check(
+        self,
+        *,
+        agent: str | None,
+        tool: str,
+        source: str | None,
+        dataset: str | None,
+        source_license: str | None,
+        usage: str = "internal_research",
+    ) -> tuple[bool, str]:
         if not agent:
-            return None
-        if agent in self._grants:
-            return self._grants[agent]
-        # Explicit grants dictionary restricts unknown agents when custom grants are configured
-        if self._grants:
-            return None
-        return self._default_grant
+            return False, "agent_missing"
 
-    def check(self, *, agent: str | None, tool: str, source_license: str | None) -> tuple[bool, str]:
-        grant = self.grant_for(agent)
-        if grant is None:
+        # Explicitly approved status-only principals may ONLY read metadata-only `data_status`
+        if agent not in self._grants:
+            if agent in self._status_only_agents and tool == "data_status" and dataset == "status_metadata":
+                if usage in ("internal_research", "private_agent_query"):
+                    return True, "ok_status_metadata_only"
+                return False, f"usage_not_granted:{usage}"
             return False, "agent_not_granted"
+
+        grant = self._grants[agent]
         if tool not in grant.allowed_tools:
             return False, f"tool_not_granted:{tool}"
-        # Status metadata checks only require tool permission (never expose rows)
+        if usage not in grant.allowed_usages:
+            return False, f"usage_not_granted:{usage}"
+        if not source or source not in grant.allowed_sources:
+            return False, f"source_not_granted:{source or 'unknown'}"
+        if not dataset or dataset not in grant.allowed_datasets:
+            return False, f"dataset_not_granted:{dataset or 'unknown'}"
+
+        # Metadata-only status checks still verify agent/tool/source/dataset/usage, never leak rows
         if tool == "data_status":
             return True, "ok"
-        if not source_license or source_license in ("unknown", "unverified", "default_denied", "restricted_third_party"):
-            return False, f"license_default_denied:{source_license or 'unknown'}"
-        if source_license not in grant.allowed_licenses:
-            return False, f"license_not_granted:{source_license}"
+
+        lic = str(source_license or "").strip()
+        if lic in _DENIED_LICENSES:
+            return False, f"license_default_denied:{lic or 'unknown'}"
+        if lic not in grant.allowed_licenses:
+            return False, f"license_not_granted:{lic}"
         return True, "ok"
 
 
@@ -201,28 +252,6 @@ class AccessControl:
             self._revoked.add(digest)
 
 
-def _infer_source_license(source: str | None, provider: str, explicit_license: str | None = None) -> str:
-    if explicit_license:
-        return str(explicit_license)
-    src = str(source or "").lower()
-    if provider == "schwab" or src.startswith("schwab"):
-        return "schwab_unlicensed"
-    if provider == "yahoo_finance" or src.startswith("yahoo"):
-        return "yahoo_unofficial_delayed"
-    if src.startswith("data/kline") or src.startswith("data/flow") or src.startswith("repository_snapshot"):
-        return "repository_snapshot_private"
-    if provider == "alpaca" or src.startswith("alpaca"):
-        return "alpaca_sip_derived_snapshot"
-    return "unknown"
-
-
-def _is_verified_source(source: str | None) -> bool:
-    if not source:
-        return False
-    low = str(source).strip().lower()
-    return any(low.startswith(prefix) for prefix in VERIFIED_SOURCE_PREFIXES)
-
-
 def _sanitize_flow_row(raw: dict[str, Any]) -> dict[str, Any]:
     clean: dict[str, Any] = {}
     for k, v in raw.items():
@@ -235,20 +264,36 @@ def _sanitize_flow_row(raw: dict[str, Any]) -> dict[str, Any]:
 
 
 class DataTools:
-    """Stateless, read-only SQRC data tool executor with strict validation and gating."""
+    """Stateless, read-only SQRC data tool executor with strict pre-reader gating."""
 
     def __init__(
         self,
-        reader: RepositoryReader,
+        reader: RepositoryReader | None = None,
         *,
+        providers: dict[str, ProviderBinding] | None = None,
         license_policy: LicensePolicy | None = None,
         now_fn: Callable[[], datetime] | None = None,
         schwab_enabled: bool = False,
+        max_clock_skew_seconds: float = 2.0,
     ):
-        self.reader = reader
-        self.license_policy = license_policy or LicensePolicy()
+        self._providers: dict[str, ProviderBinding] = dict(providers or {})
+        if reader is not None and "repository" not in self._providers:
+            self._providers["repository"] = ProviderBinding(
+                provider="repository",
+                reader=reader,
+                source_id="repository_snapshot",
+                license_id="repository_snapshot_private",
+                realtime_entitled=False,
+                enabled=True,
+                connection_mode="repository_snapshot",
+                adjustment_status="unknown",
+                frequency="1d",
+            )
+        # Default policy is strict default-deny! Callers MUST supply explicit grants.
+        self.license_policy = license_policy if license_policy is not None else LicensePolicy()
         self._now_fn = now_fn or (lambda: datetime.now(timezone.utc))
         self.schwab_enabled = bool(schwab_enabled)
+        self.max_clock_skew_seconds = float(max_clock_skew_seconds)
 
     def _received_at(self) -> str:
         return utc_now_iso(self._now_fn())
@@ -258,10 +303,10 @@ class DataTools:
         name: str,
         args: dict,
         *,
-        agent: str = "internal_verified",
+        agent: str | None = None,
         policy: LicensePolicy | None = None,
     ) -> dict[str, Any]:
-        # 1) Strict schema / argument validation BEFORE touching any reader/provider!
+        # 1) Strict input schema validation BEFORE touching any provider or reader!
         if name not in TOOLS or not isinstance(args, dict):
             raise ValueError("tool_or_arguments_invalid")
         allowed_args = set(TOOLS[name])
@@ -275,13 +320,17 @@ class DataTools:
         if not isinstance(provider, str) or provider not in SUPPORTED_PROVIDERS:
             raise ValueError("unsupported_provider")
 
+        usage = args.get("usage", "internal_research")
+        if not isinstance(usage, str) or usage not in SUPPORTED_USAGES:
+            raise ValueError("unsupported_usage")
+
         limit: int | None = None
         if name == "ohlcv":
             limit = args.get("limit", 20)
             if not isinstance(limit, int) or isinstance(limit, bool) or not 1 <= limit <= 500:
                 raise ValueError("limit_must_be_1_to_500")
 
-        # 2) Schwab remains disabled by default pending Codex #156 OAuth + licensing acceptance
+        # 2) Disabled Schwab & unimplemented/unlicensed default-deny tools
         if provider == "schwab" and not self.schwab_enabled:
             return self._unavailable(
                 ticker,
@@ -291,8 +340,6 @@ class DataTools:
                 tool=name,
                 inference_boundary="schwab_live_feed_disabled_no_fabricated_quotes",
             )
-
-        # 3) Explicit default-deny tools pending upstream rights/provider validation
         if name == "option_chain":
             return self._unavailable(
                 ticker,
@@ -319,67 +366,124 @@ class DataTools:
                 tool=name,
             )
 
-        # 4) Resolve reader method safely (never raise AttributeError on incomplete readers!)
+        # 3) Resolve real server-side ProviderBinding (NEVER spoof another provider's reader!)
+        binding = self._providers.get(provider)
+        if binding is None or not binding.enabled:
+            return self._unavailable(
+                ticker,
+                source=provider,
+                provider=provider,
+                reason=f"provider_not_bound:{provider}",
+                tool=name,
+            )
+
+        # 4) Enforce per-agent x source x dataset x license x usage gate STRICTLY BEFORE reader access!
+        active_policy = policy or self.license_policy
+        dataset_kind = _TOOL_DATASET_MAP[name]
+        allowed, policy_reason = active_policy.check(
+            agent=agent,
+            tool=name,
+            source=binding.source_id,
+            dataset=dataset_kind,
+            source_license=binding.license_id,
+            usage=usage,
+        )
+        if not allowed:
+            raise LicenseDeniedError(policy_reason)
+
+        # 5) Check reader method existence safely (no AttributeError!)
         method_name = "flow" if name == "flow" else "history"
-        reader_method = getattr(self.reader, method_name, None)
+        reader_method = getattr(binding.reader, method_name, None)
         if not callable(reader_method):
             return self._unavailable(
                 ticker,
-                source=f"{provider}:{method_name}",
-                provider=provider,
+                source=binding.source_id,
+                provider=binding.provider,
                 reason=f"provider_method_unavailable:{method_name}",
                 tool=name,
             )
 
+        # 6) Read from the bound provider reader (only after authorization succeeded!)
         dataset = reader_method(ticker)
         received_at = self._received_at()
-        source = str(getattr(dataset, "source", "") or "unknown")
+
+        # Defense-in-depth: if dataset explicitly declares a stricter/unknown license, re-check policy!
+        ds_explicit_license = getattr(dataset, "license_id", None)
+        effective_license = str(ds_explicit_license) if ds_explicit_license is not None else binding.license_id
+        if effective_license != binding.license_id:
+            post_ok, post_reason = active_policy.check(
+                agent=agent,
+                tool=name,
+                source=binding.source_id,
+                dataset=dataset_kind,
+                source_license=effective_license,
+                usage=usage,
+            )
+            if not post_ok:
+                raise LicenseDeniedError(post_reason)
+
+        # Source & provider ALWAYS reflect the bound server-side provider (no caller spoofing!)
+        source_display = str(getattr(dataset, "source", "") or binding.source_id)
         as_of = getattr(dataset, "as_of", None)
         ds_status = str(getattr(dataset, "status", "missing") or "missing")
         ds_detail = str(getattr(dataset, "detail", "") or "")
-        ds_provider = str(getattr(dataset, "provider", "") or (provider if provider != "repository" else "alpaca"))
-        explicit_license = getattr(dataset, "license_id", None)
-        source_license = _infer_source_license(source, ds_provider, explicit_license)
-        source_verified = _is_verified_source(source)
         is_streaming = bool(getattr(dataset, "is_streaming", False))
         last_heartbeat_at = getattr(dataset, "last_heartbeat_at", None)
         is_daily_snapshot = bool(getattr(dataset, "is_daily_snapshot", not is_streaming))
+        frequency = str(getattr(dataset, "frequency", "") or binding.frequency or "1d")
+        halted_dates = set(getattr(dataset, "halted_dates", ()) or ())
+        listing_date = getattr(dataset, "listing_date", None)
 
-        # 5) Enforce per-agent x per-dataset x per-license gate (default-deny)
-        active_policy = policy or self.license_policy
-        allowed, policy_reason = active_policy.check(
-            agent=agent,
-            tool=name,
-            source_license=source_license,
+        # Explicit adjustment metadata (NEVER default to True when unknown!)
+        raw_adj_bool = getattr(dataset, "adjusted", None)
+        raw_adj_status = getattr(dataset, "adjustment_status", None)
+        if raw_adj_bool is None and raw_adj_status is None:
+            raw_adj_status = binding.adjustment_status
+        adj_bool, adj_status = normalize_adjustment_status(adjusted=raw_adj_bool, adjustment_status=raw_adj_status)
+
+        # Source-level realtime eligibility (Yahoo & repository snapshots are ALWAYS False)
+        effective_rt_entitled = bool(
+            binding.realtime_entitled
+            and binding.provider not in NON_REALTIME_PROVIDERS
+            and bool(getattr(dataset, "realtime_entitled", True))
         )
-        if not allowed:
-            raise LicenseDeniedError(policy_reason)
 
         frame = getattr(dataset, "frame", None)
         if frame is None:
             timing = assess_freshness_and_stream(
                 as_of=as_of,
                 quality_status=ds_status,
+                provider=binding.provider,
                 received_at=received_at,
                 is_streaming=is_streaming,
+                realtime_entitled=effective_rt_entitled,
                 last_heartbeat_at=last_heartbeat_at,
+                max_clock_skew_seconds=self.max_clock_skew_seconds,
                 is_daily_snapshot=is_daily_snapshot,
             )
             snapshot_id = compute_snapshot_id(
                 schema_version=SCHEMA_VERSION,
-                source=source,
+                source=source_display,
                 tool=name,
                 ticker=ticker,
                 as_of=as_of,
                 payload={"status": ds_status, "detail": ds_detail},
+                frequency=frequency,
+                adjustment_status=adj_status,
             )
             return {
                 "ticker": ticker,
-                "source": source,
-                "source_provider": ds_provider,
-                "source_verified": source_verified,
-                "source_license": source_license,
+                "source": source_display,
+                "source_id": binding.source_id,
+                "source_provider": binding.provider,
+                "connection_mode": binding.connection_mode,
+                "source_verified": True,
+                "source_license": effective_license,
                 "license_status": "granted",
+                "usage": usage,
+                "frequency": frequency,
+                "adjusted": adj_bool,
+                "adjustment_status": adj_status,
                 "as_of": timing["as_of"],
                 "received_at": timing["received_at"],
                 "session": timing["session"],
@@ -389,17 +493,18 @@ class DataTools:
                 "is_realtime": False,
                 "stream_status": timing["stream_status"],
                 "heartbeat_age_seconds": timing["heartbeat_age_seconds"],
+                "clock_skew_detected": timing["clock_skew_detected"],
+                "future_timestamp_rejected": timing["future_timestamp_rejected"],
                 "coverage": 0,
                 "quality": timing["freshness"],
                 "detail": ds_detail,
-                "license_flags": ["repository_snapshot", "verify_upstream_terms"],
+                "license_flags": self._license_flags_for(binding.provider),
                 "schema_version": SCHEMA_VERSION,
                 "snapshot_id": snapshot_id,
                 "data": None,
             }
 
-        # 6) Normalize by tool & provider preserving explicit dates and metadata
-        license_flags = self._license_flags_for(ds_provider)
+        # 7) Normalize market content (strictly separated from delivery metadata!)
         ohlcv_integrity = None
         payload_data: Any = None
         hash_material: Any = None
@@ -415,7 +520,16 @@ class DataTools:
             extra["institutional_net_flow_inferred"] = False
             extra["inference_boundary"] = "daily_derived_aggregate_only_no_tick_level_institutional_attribution"
         else:
-            bars, ohlcv_integrity = self._normalize_bars_for_provider(frame, ds_provider, limit=limit if name == "ohlcv" else None)
+            bars, ohlcv_integrity = self._normalize_bars_for_provider(
+                frame,
+                binding.provider,
+                limit=limit if name == "ohlcv" else None,
+                adjusted=adj_bool,
+                adjustment_status=adj_status,
+                frequency=frequency,
+                halted_dates=halted_dates,
+                listing_date=listing_date,
+            )
             coverage = len(bars)
             latest_bar = bars[-1] if bars else None
             if not as_of and latest_bar and latest_bar.get("date"):
@@ -430,11 +544,12 @@ class DataTools:
                 payload_data = self._normalize_quote_for_provider(
                     ticker,
                     quote_raw,
-                    ds_provider,
-                    received_at=received_at,
-                    is_realtime=False,  # refined after freshness check below
+                    binding.provider,
+                    is_realtime=False,  # refined monotonically after freshness check below
+                    adjusted=adj_bool,
+                    adjustment_status=adj_status,
+                    frequency=frequency,
                 )
-                hash_material = payload_data
                 extra["ohlcv_integrity"] = ohlcv_integrity.to_dict()
             elif name == "data_status":
                 # Metadata ONLY: NEVER leak actual market/OHLCV/quote rows!
@@ -456,35 +571,52 @@ class DataTools:
         timing = assess_freshness_and_stream(
             as_of=as_of,
             quality_status=ds_status,
+            provider=binding.provider,
             received_at=received_at,
             is_streaming=is_streaming,
+            realtime_entitled=effective_rt_entitled,
             last_heartbeat_at=last_heartbeat_at,
+            max_clock_skew_seconds=self.max_clock_skew_seconds,
             is_daily_snapshot=is_daily_snapshot,
             ohlcv_integrity=ohlcv_integrity,
         )
 
-        # Synchronize quote realtime/session metadata with freshness & stream guard
+        # Monotonic realtime guard: NEVER upgrade a provider's False (e.g. Yahoo) to True!
         if name == "quote" and isinstance(payload_data, dict):
-            payload_data["is_realtime"] = timing["is_realtime"]
+            source_allows_rt = binding.provider not in NON_REALTIME_PROVIDERS
+            payload_data["is_realtime"] = bool(source_allows_rt and timing["is_realtime"])
             payload_data["session"] = timing["session"]
             hash_material = payload_data
 
+        # If future event/heartbeat was rejected, refuse to serve unverified future market rows
+        if timing["future_timestamp_rejected"] and name in ("quote", "ohlcv", "flow"):
+            payload_data = None
+            hash_material = {"rejected": "future_timestamp_rejected", "as_of": timing["as_of"]}
+
         snapshot_id = compute_snapshot_id(
             schema_version=SCHEMA_VERSION,
-            source=source,
+            source=source_display,
             tool=name,
             ticker=ticker,
             as_of=timing["as_of"],
             payload=hash_material,
+            frequency=frequency,
+            adjustment_status=adj_status,
         )
 
         result = {
             "ticker": ticker,
-            "source": source,
-            "source_provider": ds_provider,
-            "source_verified": source_verified,
-            "source_license": source_license,
+            "source": source_display,
+            "source_id": binding.source_id,
+            "source_provider": binding.provider,
+            "connection_mode": binding.connection_mode,
+            "source_verified": True,
+            "source_license": effective_license,
             "license_status": "granted",
+            "usage": usage,
+            "frequency": frequency,
+            "adjusted": adj_bool,
+            "adjustment_status": adj_status,
             "as_of": timing["as_of"],
             "received_at": timing["received_at"],
             "session": timing["session"],
@@ -494,10 +626,12 @@ class DataTools:
             "is_realtime": timing["is_realtime"],
             "stream_status": timing["stream_status"],
             "heartbeat_age_seconds": timing["heartbeat_age_seconds"],
+            "clock_skew_detected": timing["clock_skew_detected"],
+            "future_timestamp_rejected": timing["future_timestamp_rejected"],
             "coverage": coverage,
             "quality": timing["freshness"],
             "detail": ds_detail,
-            "license_flags": license_flags,
+            "license_flags": self._license_flags_for(binding.provider),
             "schema_version": SCHEMA_VERSION,
             "snapshot_id": snapshot_id,
             "data": payload_data,
@@ -506,12 +640,47 @@ class DataTools:
         return result
 
     @staticmethod
-    def _normalize_bars_for_provider(frame: Any, provider: str, *, limit: int | None):
+    def _normalize_bars_for_provider(
+        frame: Any,
+        provider: str,
+        *,
+        limit: int | None,
+        adjusted: bool | None,
+        adjustment_status: str,
+        frequency: str,
+        halted_dates: set[str],
+        listing_date: str | None,
+    ):
         if provider == "yahoo_finance":
-            return normalize_yahoo_ohlcv(frame, limit=limit)
+            return normalize_yahoo_ohlcv(
+                frame,
+                limit=limit,
+                adjusted=adjusted,
+                adjustment_status=adjustment_status,
+                frequency=frequency,
+                halted_dates=halted_dates,
+                listing_date=listing_date,
+            )
         if provider == "schwab":
-            return normalize_schwab_ohlcv(frame, limit=limit)
-        return normalize_alpaca_ohlcv(frame, limit=limit, provider=provider)
+            return normalize_schwab_ohlcv(
+                frame,
+                limit=limit,
+                adjusted=adjusted,
+                adjustment_status=adjustment_status,
+                frequency=frequency,
+                halted_dates=halted_dates,
+                listing_date=listing_date,
+            )
+        return normalize_alpaca_ohlcv(
+            frame,
+            limit=limit,
+            adjusted=adjusted,
+            adjustment_status=adjustment_status,
+            provider=provider,
+            frequency=frequency,
+            halted_dates=halted_dates,
+            listing_date=listing_date,
+        )
 
     @staticmethod
     def _normalize_quote_for_provider(
@@ -519,14 +688,37 @@ class DataTools:
         raw: dict[str, Any],
         provider: str,
         *,
-        received_at: str,
         is_realtime: bool,
+        adjusted: bool | None,
+        adjustment_status: str,
+        frequency: str,
     ) -> dict[str, Any]:
         if provider == "yahoo_finance":
-            return normalize_yahoo_quote(ticker, raw, received_at=received_at)
+            return normalize_yahoo_quote(
+                ticker,
+                raw,
+                adjusted=adjusted,
+                adjustment_status=adjustment_status,
+                frequency=frequency,
+            )
         if provider == "schwab":
-            return normalize_schwab_quote(ticker, raw, received_at=received_at, is_realtime=is_realtime)
-        return normalize_alpaca_quote(ticker, raw, received_at=received_at, is_realtime=is_realtime, provider=provider)
+            return normalize_schwab_quote(
+                ticker,
+                raw,
+                is_realtime=is_realtime,
+                adjusted=adjusted,
+                adjustment_status=adjustment_status,
+                frequency=frequency,
+            )
+        return normalize_alpaca_quote(
+            ticker,
+            raw,
+            is_realtime=is_realtime,
+            provider=provider,
+            adjusted=adjusted,
+            adjustment_status=adjustment_status,
+            frequency=frequency,
+        )
 
     @staticmethod
     def _extract_generic_rows(frame: Any) -> list[dict[str, Any]]:
@@ -568,14 +760,21 @@ class DataTools:
             ticker=ticker,
             as_of=None,
             payload={"quality": "unavailable", "detail": reason},
+            frequency="unknown",
+            adjustment_status="unknown",
         )
         out: dict[str, Any] = {
             "ticker": ticker,
             "source": source,
+            "source_id": source,
             "source_provider": provider,
+            "connection_mode": "not_connected",
             "source_verified": False,
             "source_license": "default_denied",
             "license_status": "default_denied",
+            "frequency": "unknown",
+            "adjusted": None,
+            "adjustment_status": "unknown",
             "as_of": None,
             "received_at": received_at,
             "session": None,
@@ -585,6 +784,8 @@ class DataTools:
             "is_realtime": False,
             "stream_status": "disconnected",
             "heartbeat_age_seconds": None,
+            "clock_skew_detected": False,
+            "future_timestamp_rejected": False,
             "coverage": 0,
             "quality": "unavailable",
             "detail": reason,
@@ -622,7 +823,12 @@ class UnifiedMarketDataClient:
         agent = self._access.authorize(token)
         if agent is None:
             raise PermissionError("unauthorized_or_rate_limited")
-        return self._tools.call(tool, dict(arguments), agent=agent)
+        return self._tools.call(
+            tool,
+            dict(arguments),
+            agent=agent,
+            policy=self._access.policy if self._access.has_custom_policy else None,
+        )
 
     def _query_http(self, *, token: str, tool: str, arguments: dict[str, Any]) -> dict[str, Any]:
         conn = HTTPConnection(self._host, self._port, timeout=10)
