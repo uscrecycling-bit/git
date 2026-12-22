@@ -151,7 +151,8 @@ def trades(symbol: str, start, end=None, session=None) -> pd.DataFrame:
     if not rows:
         return pd.DataFrame(columns=["price", "size", "exchange", "conditions"])
     d = pd.DataFrame(rows).rename(columns={"p": "price", "s": "size", "x": "exchange", "c": "conditions"})
-    d.index = pd.to_datetime(d.pop("t"), utc=True).dt.tz_convert(NY)
+    # 整秒成交没有小数位（…:00Z），与带小数的混在一起时必须按 ISO8601 逐个解析，否则整只股票整天报 ValueError
+    d.index = pd.to_datetime(d.pop("t"), utc=True, format="ISO8601").dt.tz_convert(NY)
     d["conditions"] = d.get("conditions", pd.Series([[]] * len(d), index=d.index)).apply(lambda c: c or [])
     return d[["price", "size", "exchange", "conditions"]]
 
