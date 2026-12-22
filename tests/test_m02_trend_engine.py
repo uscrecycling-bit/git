@@ -87,10 +87,14 @@ def test_m02_four_lifecycle_phases_unknown_and_strict_causality():
     assert list(p_pre["phase"]) == list(p["phase"].iloc[:cut])
     assert list(p_pre["raw_phase"]) == list(p["raw_phase"].iloc[:cut])
 
-    # Strict non-overlapping forward spacing check
+    # Strict non-overlapping forward spacing check (disjoint blocks bound + exact contiguous 61-day test)
     fwd = summarize_phase_forward_non_overlap(df["Close"], p["phase"], horizon=20)
     for meta in fwd.values():
-        assert meta["n_non_overlap"] <= (meta["raw_days"] // 20) + 1
+        assert meta["n_non_overlap"] <= min(meta["raw_days"], (len(df) // 20) + 1)
+    contig_ph = pd.Series(["unknown"] * 20 + ["early_trend"] * 61 + ["unknown"] * 39, index=df.index[:120])
+    fwd_contig = summarize_phase_forward_non_overlap(df["Close"].iloc[:120], contig_ph, horizon=20)
+    assert fwd_contig["early_trend"]["raw_days"] == 61
+    assert fwd_contig["early_trend"]["n_non_overlap"] == 4
 
 
 def test_real_repo_m02_engine_independent_validation_sealed_redaction_and_png(tmp_path: Path):
