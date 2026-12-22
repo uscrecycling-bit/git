@@ -15,6 +15,10 @@ on:
         description: "交易日 YYYY-MM-DD（留空 = 最近完整交易日）"
         required: false
         default: ""
+      board:
+        description: "只出场外大单看板（股票代码填 FOCUS = focus.txt 全部）"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -32,8 +36,22 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install -q pandas numpy requests
+      - run: pip install -q pandas numpy requests matplotlib
+      - name: 场外大单看板（原始数据不落盘）
+        if: ${{ inputs.board }}
+        env:
+          APCA_API_KEY_ID: ${{ secrets.APCA_API_KEY_ID }}
+          APCA_API_SECRET_KEY: ${{ secrets.APCA_API_SECRET_KEY }}
+          TICKERS: ${{ inputs.tickers }}
+          TARGET_DATE: ${{ inputs.target_date }}
+          PYTHONUNBUFFERED: "1"
+        run: |
+          sudo apt-get install -y -qq fonts-noto-cjk >/dev/null || echo "中文字体安装失败"
+          read -ra syms <<< "$(echo "$TICKERS" | tr '[:lower:]' '[:upper:]' | tr -cd 'A-Z0-9. \n-')"
+          [ "${syms[*]}" = "FOCUS" ] && syms=()
+          python scripts/darkpool_board.py $TARGET_DATE "${syms[@]}"
       - name: 逐笔成交 + 报价匹配（原始数据不落盘）
+        if: ${{ !inputs.board }}
         env:
           APCA_API_KEY_ID: ${{ secrets.APCA_API_KEY_ID }}
           APCA_API_SECRET_KEY: ${{ secrets.APCA_API_SECRET_KEY }}
@@ -50,6 +68,7 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git add data/darkpool/direction_daily.csv data/darkpool/direction_levels || true
+          git add reports/darkpool_board || true
           git diff --cached --quiet && exit 0
-          git commit -m "暗池方向估算（试点）"
+          git commit -m "${{ inputs.board && '场外大单看板' || '暗池方向估算（试点）' }}"
           for i in 1 2 3; do git pull --rebase --autostash -X theirs && git push && break; sleep 5; done
