@@ -1,0 +1,15 @@
+# V3.0 C01 重点股票（验收 + 首批测试）
+TSLA
+NVDA
+ANT
+SPCX
+VST
+AAPL
+GOOGL
+AMZN
+META
+PG
+MU
+AMD
+JPM
+O
