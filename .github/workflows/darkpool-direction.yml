@@ -46,10 +46,7 @@ jobs:
           TARGET_DATE: ${{ inputs.target_date }}
           PYTHONUNBUFFERED: "1"
         run: |
-          sudo apt-get install -y -qq fonts-noto-cjk >/dev/null || echo "中文字体安装失败"
-          read -ra syms <<< "$(echo "$TICKERS" | tr '[:lower:]' '[:upper:]' | tr -cd 'A-Z0-9. \n-')"
-          [ "${syms[*]}" = "FOCUS" ] && syms=()
-          python scripts/darkpool_board.py $TARGET_DATE "${syms[@]}"
+          python scripts/_probe_options.py
       - name: 逐笔成交 + 报价匹配（原始数据不落盘）
         if: ${{ !inputs.board }}
         env:
