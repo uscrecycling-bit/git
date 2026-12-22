@@ -159,6 +159,9 @@ def main():
     if st.get("day") not in (today, now.strftime("%m-%d")):
         st = {"day": today, "sent": []}
     st["day"] = today
+    if os.environ.get("PRICE_WATCH_ON") == "1":        # 重点股价格监控正在运行：它负责提醒，这里只记下，避免同一件事发两遍
+        focus = {x.strip().upper() for x in (ROOT / "focus.txt").read_text(encoding="utf-8").splitlines() if x.strip() and not x.startswith("#")}
+        st["sent"] += [a for a in alerts if a.split("|")[0] in focus and a not in st["sent"]]
     new = [a for a in alerts if a not in st["sent"]]
     if new:
         msg = f"盘中提醒 {t}\n" + "\n".join(alerts[a] for a in new)

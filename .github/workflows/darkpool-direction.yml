@@ -46,7 +46,7 @@ jobs:
           TARGET_DATE: ${{ inputs.target_date }}
           PYTHONUNBUFFERED: "1"
         run: |
-          python scripts/_probe_options.py
+          python scripts/option_flow.py
       - name: 逐笔成交 + 报价匹配（原始数据不落盘）
         if: ${{ !inputs.board }}
         env:
@@ -65,7 +65,7 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git add data/darkpool/direction_daily.csv data/darkpool/direction_levels || true
-          git add reports/darkpool_board || true
+          git add data/option_flow shared/期权大单.md reports/darkpool_board || true
           git diff --cached --quiet && exit 0
           git commit -m "${{ inputs.board && '场外大单看板' || '暗池方向估算（试点）' }}"
           for i in 1 2 3; do git pull --rebase --autostash -X theirs && git push && break; sleep 5; done

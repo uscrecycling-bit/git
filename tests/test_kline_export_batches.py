@@ -16,7 +16,6 @@ def test_one_bad_symbol_only_loses_itself(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(kp, "ROOT", tmp_path)
     monkeypatch.setattr(fb, "default_tickers", lambda: [f"T{i}" for i in range(60)] + ["BRK-B", "BRK.B", "BAD"])
     monkeypatch.setattr(kp.ad, "assets", lambda: pd.DataFrame({"symbol": []}))
-    monkeypatch.setattr(kp.outliers, "load", lambda: pd.DataFrame(columns=kp.outliers.COLS))
     df = pd.DataFrame({"Open": 10.0, "High": 10.1, "Low": 9.9, "Close": 10.0, "Volume": 1e6}, index=pd.bdate_range("2026-11-02", periods=30, tz="UTC"))
 
     def bars(part, *a, **k):
