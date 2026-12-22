@@ -20,6 +20,7 @@ import pandas as pd
 import pytest
 
 from apps.sqrc_quant_bot.data import RepositoryReader
+from scripts.sixa_v2 import make_snapshot
 from quant_lab.research_protocol import SEAL_START, SealedDataError
 from quant_lab.unified_model import market_gate, panic_subsiding, unified_calls, vol_factor
 from quant_lab.v3 import (
@@ -495,3 +496,16 @@ def test_real_repo_data_consistency_and_deterministic_replay(ticker: str):
     assert compat["instruments"][ticker]["formal_call"] == official["统一结论"]
     assert compat["instruments"][ticker]["formal_position"] == official["统一仓位"]
     assert set(compat["instruments"][ticker]["observation_domains"]) == set(DOMAIN_IDS)
+
+    # Exercise the production sixa snapshot producer using repository data, then compare its exact domain bundle.
+    published = make_snapshot([ticker], pd.Timestamp(f"{target_date}T22:00:00Z"), live=False)
+    published_analysis = published["instruments"][ticker]["analysis"]
+    assert published_analysis["status"] == "current"
+    assert published_analysis["as_of"] == target_date
+    assert set(published_analysis["domains"]) == set(DOMAIN_IDS)
+    assert all(result["vote_weight"] == 0.0 for result in published_analysis["domains"].values())
+    assert all(
+        item["direction"] == sqm.observations[ticker][domain]["direction"]
+        and item["score"] == sqm.observations[ticker][domain]["score"]
+        for domain, item in published_analysis["domains"].items()
+    )
