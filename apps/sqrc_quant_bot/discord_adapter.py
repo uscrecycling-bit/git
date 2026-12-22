@@ -528,8 +528,6 @@ def run_discord_bot(root: Path | None = None, *, live_alerts: bool = False,
     ]
     for command in commands:
         tree.add_command(command)
-    client.event(on_disconnect)
-    client.event(on_resumed)
 
     delivery_lock = asyncio.Lock()
 
