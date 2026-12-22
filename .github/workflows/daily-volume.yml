@@ -35,7 +35,7 @@ jobs:
           python-version: "3.12"
 
       - name: 安装依赖
-        run: pip install pandas numpy yfinance requests matplotlib && sudo apt-get install -y -qq fonts-wqy-microhei > /dev/null
+        run: pip install pandas numpy yfinance requests matplotlib scipy && sudo apt-get install -y -qq fonts-wqy-microhei > /dev/null
 
       - name: 运行监控
         env:
