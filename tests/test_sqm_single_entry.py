@@ -2,7 +2,9 @@ import pandas as pd
 
 from quant_lab import unified_model as um
 
-from quant_lab.unified_model import current_result, load_formal_results
+from quant_lab.unified_model import (current_result, expected_completed_session, format_formal_sqm,
+                                     latest_exchange_session, load_formal_results)
+from apps.sqrc_quant_bot.discord_adapter import append_sqm_result
 from scripts.scorecard import sqm_fields
 from scripts.sixa_v2 import default_tickers, sqm_payload
 
@@ -67,3 +69,36 @@ def test_stale_source_status_cannot_be_promoted_by_matching_consumer_date(tmp_pa
                    "正式状态": "stale"}]).to_csv(path, index=False)
     result = current_result(load_formal_results(path), "NVDA", "2026-12-04")
     assert result["status"] == "stale" and result["conclusion"] is None and result["position"] == 0.0
+
+
+
+def test_nyse_calendar_weekend_holiday_and_stale_source(tmp_path):
+    assert latest_exchange_session("2026-12-06") == "2026-12-04"  # Sunday
+    assert latest_exchange_session("2026-11-26") == "2026-11-25"  # Thanksgiving
+    assert expected_completed_session("2026-12-06T12:00:00-05:00") == "2026-12-04"
+
+    path = tmp_path / "data" / "resonance_board.csv"
+    path.parent.mkdir()
+    pd.DataFrame([{"代码": "TSLA", "price_as_of": "2026-12-04",
+                   "统一结论": "✅ 买（价值因子）", "统一仓位": 0.08,
+                   "正式状态": "current"}]).to_csv(path, index=False)
+    assert current_result(load_formal_results(path), "TSLA", "2026-12-06")["status"] == "current"
+    assert current_result(load_formal_results(path), "TSLA", "2026-12-07") == {
+        "status": "stale", "as_of": "2026-12-04", "conclusion": None, "position": 0.0}
+
+
+def test_website_sixa_discord_and_report_share_one_formal_result(tmp_path):
+    day = "2026-12-04"
+    path = tmp_path / "data" / "resonance_board.csv"
+    path.parent.mkdir()
+    pd.DataFrame([{"代码": "TSLA", "price_as_of": day, "统一结论": "✅ 买（价值因子）",
+                   "统一仓位": 0.08, "正式状态": "current"}]).to_csv(path, index=False)
+    results = load_formal_results(path)
+    website = sqm_fields(results, "TSLA", day)
+    sixa = sqm_payload(results, "TSLA", day)
+    discord = append_sqm_result("分析正文", tmp_path, "TSLA")
+    report = format_formal_sqm(tmp_path, "TSLA", day)
+    assert website["formal_conclusion"] in discord and website["formal_conclusion"] in report
+    assert f"{website['formal_position_pct']:.1f}%" in discord
+    assert sixa["conclusion"] == website["formal_conclusion"]
+    assert sixa["position_pct"] == website["formal_position_pct"]
