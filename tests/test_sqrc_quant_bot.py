@@ -660,7 +660,7 @@ def test_quote_reports_actual_close_and_report_gate_requires_all_charts(tmp_path
 
 def test_readonly_discord_workflow_pins_currently_reviewed_bot_code():
     workflow = Path(".github/workflows/sqrc-discord-query-only.yml").read_text(encoding="utf-8")
-    assert "ref: 1e899731446ec9410d61e512ffa2504a40e0eb81" in workflow
+    assert "ref: 1573930257bb7cb8e16f84b542c8e2459ba74f4f" in workflow
     assert "ref: e522db42b2bb219bb9b2cb0153da173d2eae7ab6" not in workflow
     assert "path: bot-source" in workflow
     assert "contents: read" in workflow
