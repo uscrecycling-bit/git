@@ -42,16 +42,27 @@ def latest_exchange_session(as_of) -> str:
 
 
 def expected_completed_session(now=None) -> str:
-    """Expected latest completed NYSE session; a pre-close run expects the prior session."""
+    """Expected latest completed NYSE session, respecting early closes and holidays."""
     stamp = pd.Timestamp.now(tz="America/New_York") if now is None else pd.Timestamp(now)
-    if stamp.tzinfo is None:
-        stamp = stamp.tz_localize("America/New_York")
-    else:
-        stamp = stamp.tz_convert("America/New_York")
+    stamp = stamp.tz_localize("America/New_York") if stamp.tzinfo is None else stamp.tz_convert("America/New_York")
+    calendar = mcal.get_calendar("NYSE")
     day = stamp.date()
-    if stamp.time() < time(16, 15):
-        day -= timedelta(days=1)
-    return latest_exchange_session(day)
+    schedule = calendar.schedule(start_date=day - timedelta(days=14), end_date=day)
+    now_utc = stamp.tz_convert("UTC")
+    completed = [idx for idx, row in schedule.iterrows()
+                 if pd.Timestamp(row["market_close"]) <= now_utc]
+    if not completed:
+        prior = calendar.valid_days(start_date=day - timedelta(days=30), end_date=day - timedelta(days=1))
+        if prior.empty:
+            raise ValueError(f"no completed NYSE session found before {day}")
+        return pd.Timestamp(prior[-1]).date().isoformat()
+    return pd.Timestamp(completed[-1]).date().isoformat()
+
+
+def formal_sqm_result(root: Path, ticker: str, as_of) -> dict:
+    """Read the sole published SQM decision for downstream reports and interfaces."""
+    results = load_formal_results(Path(root) / "data" / "resonance_board.csv")
+    return current_result(results, ticker, as_of)
 
 
 def current_result(results: dict[str, dict], ticker: str, as_of) -> dict:
