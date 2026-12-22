@@ -31,9 +31,9 @@ def parse(symbol: str) -> dict | None:
 
 
 def condition_sets(meta: dict[str, str]) -> tuple[set[str], set[str]]:
-    """(多腿, 作废) 条件码；按官方文字说明识别，不写死字母。"""
+    """(多腿, 作废) 条件码；按官方文字说明识别，不写死字母。只能剔除作废通知本身，被作废的原单可能仍在。"""
     multi = {k for k, v in meta.items() if re.search(r"multi|stock.?option", str(v), re.I)}
-    void = {k for k, v in meta.items() if re.search(r"cancel", str(v), re.I)}
+    void = {k for k, v in meta.items() if re.search(r"cancel|^CANC\b", str(v), re.I)}
     return multi, void
 
 

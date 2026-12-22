@@ -1,2 +1,0 @@
-session_date,ticker,call_volume,put_volume,pc_volume,call_premium,put_premium,pc_premium,big_trades,big_premium,big_call_premium,big_put_premium,ultra_trades,multileg_premium,multileg_share,single_call_premium,single_put_premium
-2026-12-22,MSFT,110043,66046,0.6002,92042994,60006725,0.6519,69,25772771,13045472,12727299,0,10986794,0.4263,4710028,10075949

@@ -1,2 +1,0 @@
-session_date,ticker,call_volume,put_volume,pc_volume,call_premium,put_premium,pc_premium,big_trades,big_premium,big_call_premium,big_put_premium,ultra_trades,multileg_premium,multileg_share,single_call_premium,single_put_premium
-2026-12-22,META,172952,121745,0.7039,428461272,118641419,0.2769,191,86156133,63982623,22173510,6,59907916,0.6953,18892564,7355653

@@ -1,2 +1,0 @@
-session_date,ticker,call_volume,put_volume,pc_volume,call_premium,put_premium,pc_premium,big_trades,big_premium,big_call_premium,big_put_premium,ultra_trades,multileg_premium,multileg_share,single_call_premium,single_put_premium
-2026-12-22,SPCX,608005,254622,0.4188,198305054,74159106,0.374,151,76777871,62023786,14754085,4,14460757,0.1883,51097689,11219425

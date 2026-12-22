@@ -1,2 +1,0 @@
-session_date,ticker,call_volume,put_volume,pc_volume,call_premium,put_premium,pc_premium,big_trades,big_premium,big_call_premium,big_put_premium,ultra_trades,multileg_premium,multileg_share,single_call_premium,single_put_premium
-2026-12-22,SOXX,66017,61184,0.9268,34014537,28759184,0.8455,26,40455673,24207450,16248223,6,30905993,0.7639,1495900,8053780

@@ -1,2 +1,0 @@
-session_date,ticker,call_volume,put_volume,pc_volume,call_premium,put_premium,pc_premium,big_trades,big_premium,big_call_premium,big_put_premium,ultra_trades,multileg_premium,multileg_share,single_call_premium,single_put_premium
-2026-12-22,GOOGL,165669,86386,0.5214,92277144,121138041,1.3128,88,87550999,11937499,75613500,11,79494558,0.908,5708581,2347860

@@ -1,2 +1,0 @@
-session_date,ticker,call_volume,put_volume,pc_volume,call_premium,put_premium,pc_premium,big_trades,big_premium,big_call_premium,big_put_premium,ultra_trades,multileg_premium,multileg_share,single_call_premium,single_put_premium
-2026-12-22,TSM,74876,44365,0.5925,70794230,145679633,2.0578,92,134906767,20020815,114885952,18,91483158,0.6781,5748485,37675124

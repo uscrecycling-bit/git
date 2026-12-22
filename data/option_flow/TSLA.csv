@@ -1,2 +1,0 @@
-session_date,ticker,call_volume,put_volume,pc_volume,call_premium,put_premium,pc_premium,big_trades,big_premium,big_call_premium,big_put_premium,ultra_trades,multileg_premium,multileg_share,single_call_premium,single_put_premium
-2026-12-22,TSLA,507913,402024,0.7915,274357188,173331648,0.6318,129,61807783,42597344,19210439,1,20011482,0.3238,28278196,13518105

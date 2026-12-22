@@ -1,2 +1,0 @@
-session_date,ticker,call_volume,put_volume,pc_volume,call_premium,put_premium,pc_premium,big_trades,big_premium,big_call_premium,big_put_premium,ultra_trades,multileg_premium,multileg_share,single_call_premium,single_put_premium
-2026-12-22,SPY,6349300,7202231,1.1343,991561652,1050183334,1.0591,553,501919483,253267270,248652213,46,291543947,0.5809,76966878,133408658
