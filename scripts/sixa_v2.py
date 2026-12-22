@@ -15,7 +15,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 
 from quant_lab import alpaca_data, economic_calendar, finnhub, news_features, sector_rotation, signals, sixa
 from quant_lab.data import load_fred
-from quant_lab.unified_model import current_result, load_formal_results
+from quant_lab.unified_model import current_result, expected_completed_session, load_formal_results
 
 CORE = ("SPY", "QQQ", "AAPL", "MSFT", "GOOGL", "AMZN", "META", "NVDA", "TSLA")
 OUT = ROOT / "docs/sixa.json"
@@ -115,7 +115,7 @@ def kline_today(history):
 def make_snapshot(tickers, now, live=True, archive_recommendation=False):
     from scripts import sixa_report as blocks
 
-    day = now.date() if (now.hour, now.minute) >= (16, 16) else (now - pd.Timedelta(days=1)).date()
+    day = pd.Timestamp(expected_completed_session(now)).date()
     errors = {}
     tape = isolated(errors, "daily_prices", lambda: market_tape(day, tickers), {}) if live else {}
     market, state = isolated(errors, "macro", lambda: market_context(day), ({}, {}))
