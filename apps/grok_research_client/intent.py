@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from .session import ResearchSession
 
@@ -44,6 +44,11 @@ _COMPARE = re.compile(r"对比|比较|对照|哪个|\bvs\b", re.I)
 _SWITCH = re.compile(r"换成|改看|切换到|只看|再看|换到|改成")
 _REFRESH = re.compile(r"刷新|重新|再查|更新数据")
 _ARCHIVE = re.compile(r"归档|发到频道|分析记录|discord", re.I)
+_FOLLOW = re.compile(r"刚才|那只|这只|这家|它的|继续分析|接着看")
+_KIND_ORDER = (
+    "status", "quote", "report", "ewt", "turtle", "flow", "options",
+    "mean_reversion", "trend", "valuation", "news", "watchlist", "alerts",
+)
 
 
 @dataclass
@@ -54,6 +59,7 @@ class Parsed:
     message: str | None = None
     wants_archive: bool = False
     refresh: bool = False
+    kinds: list[str] = field(default_factory=list)
 
 
 def parse(text: str, session: ResearchSession | None = None) -> Parsed:
@@ -74,30 +80,28 @@ def parse(text: str, session: ResearchSession | None = None) -> Parsed:
         return Parsed("clarify", [], None, ambiguity, wants_archive, refresh)
 
     tickers = _tickers(raw)
-    kind = _kind(raw)
-    if _COMPARE.search(raw) or len(tickers) >= 2:
-        if kind in {"clarify", "quote", "status"}:
-            kind = "compare" if kind != "quote" else "quote"
-        if kind == "compare":
-            kind = "report"
+    kinds = _kinds(raw)
+    if not kinds and (_COMPARE.search(raw) or len(tickers) >= 2):
+        kinds = ["report"]
     if _SWITCH.search(raw) and tickers:
         tickers = tickers[-1:]
-        if kind == "clarify":
-            kind = session.last_kind or "report"
+        if not kinds:
+            kinds = list(session.last_kinds or ([session.last_kind] if session.last_kind else []))
     elif len(tickers) == 1 and session.ticker and _COMPARE.search(raw):
         tickers = [session.ticker, tickers[0]] if session.ticker != tickers[0] else tickers
-    if raw in {"继续", "接着", "然后呢"} and session.last_kind:
-        kind = session.last_kind
-        if not tickers and session.ticker:
-            tickers = [session.ticker]
+    if not kinds and session.last_kind and (
+        raw in {"继续", "接着", "然后呢"} or _FOLLOW.search(raw) or _timeframe(raw)
+    ):
+        kinds = list(session.last_kinds or [session.last_kind])
+    kind = _primary(kinds)
     if kind in NEEDS_TICKER and not tickers:
         if session.ticker:
             tickers = [session.ticker]
         else:
-            return Parsed("clarify", [], _timeframe(raw), "请指定股票代码或名称。", wants_archive, refresh)
+            return Parsed("clarify", [], _timeframe(raw), "请指定股票代码或名称。", wants_archive, refresh, kinds)
     if kind == "clarify":
-        return Parsed("clarify", tickers, _timeframe(raw), "要看状态、行情，还是详细报告？", wants_archive, refresh)
-    return Parsed(kind, tickers, _timeframe(raw), None, wants_archive, refresh)
+        return Parsed("clarify", tickers, _timeframe(raw), "要看状态、行情，还是详细报告？", wants_archive, refresh, kinds)
+    return Parsed(kind, tickers, _timeframe(raw), None, wants_archive, refresh, kinds)
 
 
 def _ambiguity(text: str) -> str | None:
@@ -130,35 +134,50 @@ def _tickers(text: str) -> list[str]:
     return out
 
 
-def _kind(text: str) -> str:
+def _kinds(text: str) -> list[str]:
     lowered = text.lower()
+    found = set()
     if any(word in text for word in ("状态", "健康检查", "在不在线")) or "health" in lowered:
-        return "status"
+        found.add("status")
     if any(word in text for word in ("估值", "市盈率")) or re.search(r"\b(PE|PEG|DCF)\b", text, re.I):
-        return "valuation"
+        found.add("valuation")
     if "期权" in text:
-        return "options"
-    if any(word in text for word in ("暗池", "主力", "资金流", "大单", "净流入")):
-        return "flow"
+        found.add("options")
+    if any(word in text for word in ("暗池", "主力", "资金流", "大单", "净流入", "流入", "流出", "资金")):
+        found.add("flow")
     if any(word in text for word in ("波浪", "艾略特", "第几浪", "哪一浪", "几浪")) or "elliott" in lowered or re.search(r"\bEWT\b", text, re.I):
-        return "ewt"
+        found.add("ewt")
     if "海龟" in text or "turtle" in lowered:
-        return "turtle"
+        found.add("turtle")
     if any(word in text for word in ("左侧", "均值回归")) or "mean reversion" in lowered:
-        return "mean_reversion"
+        found.add("mean_reversion")
     if any(word in text for word in ("右侧", "趋势跟踪")) or "trend following" in lowered:
-        return "trend"
+        found.add("trend")
     if any(word in text for word in ("新闻", "事件", "财报")):
-        return "news"
+        found.add("news")
     if any(word in text for word in ("自选", "观察列表", "关注列表")):
-        return "watchlist"
+        found.add("watchlist")
     if "预警" in text:
-        return "alerts"
+        found.add("alerts")
     if any(word in text for word in ("报价", "现价")):
-        return "quote"
+        found.add("quote")
     if any(word in text for word in ("分析", "报告", "详细", "怎么样", "看一下", "研究", "支撑", "阻力")):
+        found.add("report")
+    return [name for name in _KIND_ORDER if name in found]
+
+
+def _primary(kinds: list[str]) -> str:
+    if not kinds:
+        return "clarify"
+    if len(kinds) == 1:
+        return kinds[0]
+    if "report" in kinds:
         return "report"
-    return "clarify"
+    return kinds[0]
+
+
+def _kind(text: str) -> str:
+    return _primary(_kinds(text))
 
 
 def _timeframe(text: str) -> str | None:

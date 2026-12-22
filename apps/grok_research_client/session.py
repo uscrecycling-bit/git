@@ -13,6 +13,7 @@ class ResearchSession:
     models: list[str] = field(default_factory=list)
     request_ids: list[str] = field(default_factory=list)
     last_kind: str | None = None
+    last_kinds: list[str] = field(default_factory=list)
     last_signature: str | None = None
     last_reply: str | None = None
     last_evidence: str | None = None

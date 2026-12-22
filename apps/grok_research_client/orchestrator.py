@@ -67,7 +67,7 @@ class ResearchCommander:
             )
 
         timeframe = parsed.timeframe or session.timeframe
-        plan = build_plan(parsed.kind, parsed.tickers)
+        plan = build_plan(parsed.kind, parsed.tickers, parsed.kinds)
         signature = json.dumps(
             {"kind": parsed.kind, "tickers": parsed.tickers, "timeframe": timeframe, "plan": plan},
             ensure_ascii=False,
@@ -94,6 +94,7 @@ class ResearchCommander:
                 wants_archive=parsed.wants_archive,
                 duplicate=True,
                 archive_id=archive_id,
+                kinds=parsed.kinds,
             )
             return TurnResult(
                 reply=reply,
@@ -142,6 +143,7 @@ class ResearchCommander:
             wants_archive=parsed.wants_archive,
             duplicate=False,
             archive_id=archive_id,
+            kinds=parsed.kinds,
         )
         per_ticker = _per_ticker(scoped)
         directions = [row["direction"] for row in per_ticker if row.get("direction")]
@@ -175,6 +177,7 @@ class ResearchCommander:
             signature=signature,
             reply=reply,
         )
+        session.last_kinds = list(parsed.kinds or [parsed.kind])
         return TurnResult(
             reply=reply,
             kind=parsed.kind,
@@ -245,7 +248,21 @@ def _auth_stamp(self) -> str:
     return bot + "|" + data
 
 
-def build_plan(kind: str, tickers: list[str]) -> list[tuple[str, str, dict]]:
+def build_plan(kind: str, tickers: list[str], kinds: list[str] | None = None) -> list[tuple[str, str, dict]]:
+    selected = [item for item in (kinds or [kind]) if item]
+    calls: list[tuple[str, str, dict]] = []
+    seen: set[str] = set()
+    for item in selected:
+        for endpoint, tool, args in _calls_for(item, tickers):
+            key = endpoint + "\n" + tool + "\n" + json.dumps(args, ensure_ascii=False, sort_keys=True)
+            if key in seen:
+                continue
+            seen.add(key)
+            calls.append((endpoint, tool, args))
+    return calls
+
+
+def _calls_for(kind: str, tickers: list[str]) -> list[tuple[str, str, dict]]:
     if kind == "status":
         return [("bot", "get_status", {})]
     if kind == "watchlist":
@@ -275,7 +292,8 @@ def build_plan(kind: str, tickers: list[str]) -> list[tuple[str, str, dict]]:
 
 
 def _evidence(parsed: Parsed, plan: list, results: list[dict]) -> str:
-    if not plan and parsed.kind in {"mean_reversion", "trend", "valuation", "news"}:
+    requested = set(parsed.kinds or [parsed.kind])
+    if not plan and requested and requested <= {"mean_reversion", "trend", "valuation", "news"}:
         return "dependency"
     if not results:
         return "not_connected"

@@ -484,6 +484,40 @@ def test_chinese_commands_keep_context_and_do_not_invent_models():
     assert all("timeframe" not in item[1] for item in seen)
 
 
+def test_one_sentence_calls_reviewed_models_and_follow_up_keeps_the_stock():
+    seen = []
+
+    def handler(tool, args):
+        seen.append(tool)
+        symbol = args.get("symbol") or args.get("ticker")
+        return {
+            "ok": True, "status": "ok", "source": "mock", "as_of": "2026-12-19",
+            "symbol": symbol, "ticker": symbol, "model_version": "m",
+            "market_open": False, "freshness": "daily_snapshot",
+            "data": {"label": "观察", "provisional": True},
+        }
+
+    cmd = commander(handler)
+    session = ResearchSession("talk")
+    turn = cmd.handle(
+        "分析特斯拉，现在属于第几浪，主力资金正在流入还是流出，有没有左侧买入信号",
+        session,
+    )
+    assert turn.tickers == ["TSLA"]
+    for tool in ("analyze_stock", "data_status", "get_elliott_wave", "get_main_force_flow", "flow"):
+        assert tool in seen
+    assert "不计算" in turn.reply
+    assert "已调用：" in turn.reply
+    seen.clear()
+    weekly = cmd.handle("周线呢", session)
+    assert weekly.tickers == ["TSLA"]
+    assert "不能标成周线分析" in weekly.reply
+    assert "analyze_stock" in seen
+    fund = cmd.handle("那资金呢", session)
+    assert fund.kind == "flow" and fund.tickers == ["TSLA"]
+    assert seen[-2:] == ["get_main_force_flow", "flow"]
+
+
 def test_mock_and_failed_rows_are_not_labeled_realtime():
     def handler(tool, args):
         return {

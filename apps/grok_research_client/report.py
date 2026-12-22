@@ -100,6 +100,7 @@ def render_report(
     archive_id: str | None,
     timeframe_requested: str | None = None,
     timeframe_sent: bool = False,
+    kinds: list[str] | None = None,
 ) -> str:
     scoped = _scoped(results, tickers)
     lines = [
@@ -110,6 +111,7 @@ def render_report(
         _timeframe_line(timeframe, timeframe_requested, timeframe_sent, scoped),
         "声明：研究观察，不是买卖指令。本端不下单，也不改正式模型权重。",
     ]
+    lines.extend(_called_models(scoped, kinds or [kind]))
     if duplicate:
         lines.append("（重复请求，未再次调用模型）")
     lines.append("")
@@ -192,6 +194,27 @@ def _reason(row: dict) -> str:
     if not code:
         return "无"
     return _REASON.get(str(code), str(code))
+
+
+def _called_models(results: list[dict], kinds: list[str]) -> list[str]:
+    tools: list[str] = []
+    for row in results:
+        tool = row.get("tool")
+        if isinstance(tool, str) and tool not in tools:
+            tools.append(tool)
+    lines = ["已调用：" + ("、".join(tools) if tools else "无")]
+    missing = [
+        label for name, label in (
+            ("mean_reversion", "左侧均值回归"),
+            ("trend", "右侧趋势跟踪"),
+            ("valuation", "估值"),
+            ("news", "新闻"),
+        )
+        if name in kinds
+    ]
+    if missing:
+        lines.append("没有已审核工具，本端不计算：" + "、".join(missing))
+    return lines
 
 
 def _quality(results: list[dict]) -> list[str]:
