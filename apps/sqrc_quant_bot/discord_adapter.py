@@ -120,7 +120,7 @@ def append_sqm_result(text: str, root: Path, ticker: str) -> str:
     """Attach only the central SQM result to a Discord stock response."""
     if "### SQM 正式模型结论" in text or "SQM 正式结论：" in text:
         return text
-    return text.rstrip() + "\\n\\n" + format_formal_sqm(root, ticker, expected_completed_session())
+    return text.rstrip() + "\n\n" + format_formal_sqm(root, ticker, expected_completed_session())
 
 
 def parse_chinese_query(query: str, default_ticker: str = "") -> tuple[str, str]:
