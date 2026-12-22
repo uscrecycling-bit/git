@@ -74,3 +74,12 @@ def current_result(results: dict[str, dict], ticker: str, as_of) -> dict:
     if item.get("as_of") != expected or item.get("source_status", "current") != "current" or not item.get("conclusion"):
         return {"status": "stale", "as_of": item.get("as_of"), "conclusion": None, "position": 0.0}
     return {"status": "current", **item}
+
+
+def format_formal_sqm(root: Path, ticker: str, as_of) -> str:
+    """Render the shared formal SQM result without re-scoring or filling missing data."""
+    result = formal_sqm_result(root, ticker, as_of)
+    if result["status"] != "current":
+        return f"SQM 正式结论：数据缺失或未更新至预期 NYSE 交易日（{latest_exchange_session(as_of)}），不进正式名单。"
+    return (f"SQM 正式结论（{result['as_of']}）：{result['conclusion']}；"
+            f"正式仓位 {result['position']:.1%}。来源：共振榜 SQM 发布结果。")
