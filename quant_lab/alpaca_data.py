@@ -178,7 +178,8 @@ def classify(tr: pd.DataFrame, *, bounds=None) -> pd.DataFrame:
     dp = eligible["price"].diff()
     sign = np.sign(dp).replace(0, np.nan).ffill().fillna(0).astype(int)
     t["side"] = 0
-    t.loc[eligible.index, "side"] = sign
+    # 同一时间戳常有多笔成交，按时间标签赋值会报 duplicate labels；改为按位置写入
+    t.loc[(~bad & ~closing).to_numpy(), "side"] = sign.to_numpy()
     t["direction_eligible"] = ~bad & ~closing
     t["closing_auction"] = closing
     t["dollars"] = t["price"] * t["size"]
