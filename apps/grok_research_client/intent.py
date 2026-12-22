@@ -39,9 +39,9 @@ _REFUSE = re.compile(
     re.I,
 )
 _SPX = re.compile(r"(?<![A-Za-z])SPX(?![A-Za-z])")
-_TICKER = re.compile(r"\b[A-Z]{1,5}\b")
+_TICKER = re.compile(r"(?<![A-Z0-9])[A-Z]{1,5}(?![A-Z0-9])")
 _COMPARE = re.compile(r"对比|比较|对照|哪个|\bvs\b", re.I)
-_SWITCH = re.compile(r"换成|改看|切换到|只看")
+_SWITCH = re.compile(r"换成|改看|切换到|只看|再看|换到|改成")
 _REFRESH = re.compile(r"刷新|重新|再查|更新数据")
 _ARCHIVE = re.compile(r"归档|发到频道|分析记录|discord", re.I)
 
@@ -82,6 +82,8 @@ def parse(text: str, session: ResearchSession | None = None) -> Parsed:
             kind = "report"
     if _SWITCH.search(raw) and tickers:
         tickers = tickers[-1:]
+        if kind == "clarify":
+            kind = session.last_kind or "report"
     elif len(tickers) == 1 and session.ticker and _COMPARE.search(raw):
         tickers = [session.ticker, tickers[0]] if session.ticker != tickers[0] else tickers
     if raw in {"继续", "接着", "然后呢"} and session.last_kind:
@@ -138,7 +140,7 @@ def _kind(text: str) -> str:
         return "options"
     if any(word in text for word in ("暗池", "主力", "资金流", "大单", "净流入")):
         return "flow"
-    if any(word in text for word in ("波浪", "艾略特")) or "elliott" in lowered or re.search(r"\bEWT\b", text, re.I):
+    if any(word in text for word in ("波浪", "艾略特", "第几浪", "哪一浪", "几浪")) or "elliott" in lowered or re.search(r"\bEWT\b", text, re.I):
         return "ewt"
     if "海龟" in text or "turtle" in lowered:
         return "turtle"

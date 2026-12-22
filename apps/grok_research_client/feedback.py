@@ -26,6 +26,10 @@ class FeedbackLedger:
             "model_versions": list(entry.get("model_versions") or ["unspecified"]),
             "as_of": list(entry.get("as_of") or []),
             "direction": entry.get("direction") if entry.get("direction") in {"多", "空", "中性"} else None,
+            "per_ticker": [
+                row for row in (entry.get("per_ticker") or [])
+                if isinstance(row, dict) and isinstance(row.get("ticker"), str)
+            ],
             "evidence": entry.get("evidence"),
             "invalidation": entry.get("invalidation") if isinstance(entry.get("invalidation"), str) else None,
             "created_at": datetime.now(timezone.utc).isoformat(),

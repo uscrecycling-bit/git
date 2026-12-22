@@ -78,6 +78,7 @@ def test_chinese_multiturn_across_the_six_names():
                 "methods": {"Wyckoff": "服务端观察句"},
                 "pe": 12.3,
             }
+            base["license_flags"] = ["display_authorized"]
             base["events"] = [
                 {"source": "公司", "title": "同一件事", "published_at": "2026-12-18", "event_time": "2026-12-01", "trust": "company"},
                 {"source": "公司", "title": "同一件事", "published_at": "2026-12-18", "event_time": "2026-12-01", "trust": "company"},
@@ -101,13 +102,17 @@ def test_chinese_multiturn_across_the_six_names():
     assert "不是真实联机证据" in first.reply
     assert "12.3" not in first.reply
     assert "服务端观察 Wyckoff" in first.reply
-    assert first.archive_report_id == "R-158"
+    assert first.archive_report_id is None
+    assert "不能标成已授权归档" in first.reply
+    assert first.reply.count("同一件事") == 1
+    assert "发布 2026-12-18" in first.reply
+    assert "事件 2026-12-01" in first.reply
     assert session.ticker == "TSLA"
     news = cmd.handle("有什么新闻", session)
     assert news.calls == []
-    assert news.reply.count("同一件事") == 1
-    assert "发布 2026-12-18" in news.reply
-    assert "事件 2026-12-01" in news.reply
+    assert news.evidence == "dependency"
+    assert "同一件事" not in news.reply
+    assert "不复用" in news.reply
 
     wave = cmd.handle("换成英伟达，看波浪", session)
     assert wave.tickers == ["NVDA"]
@@ -361,10 +366,14 @@ def test_live_transport_stays_closed_without_authorization():
         assert request["headers"]["Mcp-Method"] == "tools/call"
         assert request["headers"]["Mcp-Name"] == "quote"
         assert "plain-token-value" not in str(request["body"])
-        return {"http_status": 200, "body": {"result": {"structuredContent": {
-            "ok": True, "status": "ok", "source": "injected", "as_of": "2026-12-19",
-            "data": {"echo": "plain-token-value"},
-        }}}}
+        return {"http_status": 200, "body": {
+            "jsonrpc": "2.0",
+            "id": "live-1",
+            "result": {"structuredContent": {
+                "ok": True, "status": "ok", "source": "injected", "as_of": "2026-12-19",
+                "data": {"echo": "plain-token-value"},
+            }},
+        }}
 
     live = ReadOnlyMcpClient(
         "data", mode="live", endpoint="https://data.example.test", opener=opener_ok,
@@ -387,9 +396,15 @@ def test_news_license_hides_text_and_missing_event_time_is_labeled():
     assert hidden["count_withheld"] == 1
     shown = adapt_events([
         {"source": "交易所", "title": "停牌", "published_at": "2026-12-20T21:00:00Z", "trust": "exchange"},
-    ])
+    ], ["display_authorized"])
+    assert shown["status"] == "ok"
     assert shown["items"][0]["event_time_known"] is False
     assert shown["items"][0]["published_at"] != shown["items"][0]["event_time"]
+    withheld = adapt_events([
+        {"source": "交易所", "title": "不应出现", "published_at": "2026-12-20", "event_time": "2026-12-20"},
+    ])
+    assert withheld["items"] == []
+    assert withheld["reason"] == "license_not_declared"
 
 
 def test_feedback_without_direction_does_not_invent_a_score():
@@ -418,3 +433,183 @@ def test_cli_offline(capsys):
     out = capsys.readouterr().out
     assert "未接通" in out
     assert "不是买卖指令" in out
+
+
+def test_chinese_commands_keep_context_and_do_not_invent_models():
+    from apps.grok_research_client.intent import parse
+
+    stuck = parse("分析TSLA")
+    assert stuck.kind == "report" and stuck.tickers == ["TSLA"]
+    named = parse("分析特斯拉")
+    assert named.tickers == ["TSLA"] and named.kind == "report"
+
+    seen = []
+
+    def handler(tool, args):
+        seen.append((tool, dict(args)))
+        return {"ok": True, "status": "ok", "source": "mock", "as_of": "2026-12-19",
+                "market_open": False, "freshness": "daily_snapshot", "model_version": "m",
+                "data": {"label": "观察", "provisional": True}}
+
+    cmd = commander(handler)
+    session = ResearchSession("talk")
+    cmd.handle("分析特斯拉", session)
+    wave = cmd.handle("现在属于第几浪？", session)
+    assert wave.kind == "ewt" and wave.tickers == ["TSLA"]
+    assert any(item[0] == "get_elliott_wave" and item[1] == {"symbol": "TSLA"} for item in seen)
+    left = cmd.handle("有没有左侧买入信号？", session)
+    assert left.kind == "mean_reversion" and left.tickers == ["TSLA"] and left.calls == []
+    assert "不计算" in left.reply
+    flow = cmd.handle("主力资金正在流入还是流出？", session)
+    assert flow.kind == "flow" and flow.tickers == ["TSLA"]
+    compared = cmd.handle("对比 NVDA 和 TSLA", session)
+    assert compared.tickers == ["NVDA", "TSLA"]
+    again = cmd.handle("继续分析刚才那只股票", session)
+    assert again.tickers == ["TSLA"] and again.kind == "report"
+    weekly = cmd.handle("NVDA 周线分析", session)
+    assert weekly.tickers == ["NVDA"]
+    assert "不能标成周线分析" in weekly.reply
+    assert all("timeframe" not in item[1] for item in seen)
+
+
+def test_mock_and_failed_rows_are_not_labeled_realtime():
+    def handler(tool, args):
+        return {
+            "ok": False,
+            "status": "ok",
+            "market_open": True,
+            "freshness": "realtime",
+            "license_flags": ["realtime_authorized"],
+            "as_of": "2000-01-01T00:00:00Z",
+            "source": "mock",
+            "data": {"close": 10},
+        }
+
+    result = commander(handler).handle("TSLA 现价", ResearchSession("s"))
+    assert result.evidence == "mock"
+    assert "已授权实时" not in result.reply
+    assert "不是实时" in result.reply
+    assert "收盘 10" not in result.reply
+
+    closed = ReadOnlyMcpClient("data", mode="live")
+    blocked = closed.call("quote", {"ticker": "SPY"}, "unauth")
+    assert blocked["evidence"] != "live"
+    assert blocked["ok"] is False
+
+
+def test_request_id_cannot_cross_symbols_or_denied_tools():
+    def handler(tool, args):
+        ticker = args.get("ticker") or args.get("symbol")
+        return {"ok": True, "status": "ok", "source": "mock", "as_of": "2026-12-19",
+                "ticker": ticker, "data": {"close": 111 if ticker == "TSLA" else 222}}
+
+    data = ReadOnlyMcpClient("data", mode="mock", handler=handler)
+    first = data.call("quote", {"ticker": "TSLA"}, "same", session_id="s")
+    assert first["ok"] is True and first["data"]["close"] == 111
+    collided = data.call("quote", {"ticker": "NVDA"}, "same", session_id="s")
+    assert collided["ok"] is False
+    assert collided["reason"] == "request_id_collision"
+    assert collided.get("data") is None
+    denied = data.call("place_order", {"ticker": "NVDA"}, "same", session_id="s")
+    assert denied["status"] == "denied"
+    assert denied["tool"] == "place_order"
+    assert denied["ok"] is False
+    replay = data.call("quote", {"ticker": "TSLA"}, "same", session_id="s")
+    assert replay["duplicate"] is True
+    assert replay["data"]["close"] == 111
+
+
+def test_rpc_error_and_wrong_id_are_not_accepted():
+    def wrong(tool, args):
+        return {
+            "jsonrpc": "2.0",
+            "id": "wrong",
+            "result": {"isError": True, "structuredContent": {"ok": True, "status": "ok", "data": {"close": 9}}},
+        }
+
+    def flagged(tool, args):
+        return {
+            "jsonrpc": "2.0",
+            "id": "right",
+            "result": {"isError": True, "structuredContent": {"ok": True, "status": "ok", "data": {"close": 9}}},
+        }
+
+    mismatch = ReadOnlyMcpClient("bot", mode="mock", handler=wrong).call("get_quote", {"symbol": "TSLA"}, "right")
+    errored = ReadOnlyMcpClient("bot", mode="mock", handler=flagged).call("get_quote", {"symbol": "TSLA"}, "right")
+    assert mismatch["reason"] == "rpc_id_mismatch"
+    assert errored["reason"] == "rpc_error"
+    assert mismatch.get("data") is None and errored.get("data") is None
+    assert mismatch["evidence"] != "live" and errored["evidence"] != "live"
+
+
+def test_failed_probability_and_bool_sample_are_dropped():
+    def handler(tool, args):
+        return {
+            "ok": False,
+            "status": "unavailable",
+            "source": "mock",
+            "as_of": "2026-12-19",
+            "model_version": "m",
+            "data": {
+                "up_probability": 0.9,
+                "down_probability": 0.9,
+                "probability_calibrated": True,
+                "calibration_method": "x",
+                "sample_size": True,
+            },
+        }
+
+    result = commander(handler).handle("详细分析 QQQ", ResearchSession("s"))
+    assert "0.9" not in result.reply
+    assert "未经校准" in result.reply
+    assert "已校准值" not in result.reply
+
+
+def test_data_contract_v2_snapshot_is_not_realtime_and_symbols_stay_apart():
+    def handler(tool, args):
+        return {
+            "schema_version": "sqrc-data-2",
+            "ticker": "NVDA",
+            "source": "yahoo_finance",
+            "source_provider": "yahoo_finance",
+            "source_verified": True,
+            "license_status": "granted",
+            "session": "closed_daily_snapshot",
+            "freshness": "fresh",
+            "quality": "fresh",
+            "is_realtime": True,
+            "as_of": "2000-01-01",
+            "delay_seconds": 1,
+            "frequency": "1d",
+            "license_flags": ["yahoo_unofficial_delayed"],
+            "data": {"close": 77},
+        }
+
+    result = commander(handler).handle("TSLA 现价", ResearchSession("s"))
+    assert "已授权实时" not in result.reply
+    assert "不是实时" in result.reply
+    assert "收盘 77" not in result.reply
+    assert result.evidence != "live"
+
+
+def test_news_does_not_reuse_another_ticker():
+    def handler(tool, args):
+        symbol = args.get("symbol") or args.get("ticker")
+        return {
+            "ok": True, "status": "ok", "source": "mock", "as_of": "2026-12-19",
+            "market_open": False, "freshness": "daily_snapshot", "model_version": "m",
+            "license_flags": ["display_authorized"],
+            "events": [{"source": "公司", "title": f"{symbol}事件", "published_at": "2026-12-18",
+                        "event_time": "2026-12-01", "trust": "company"}],
+            "data": {},
+        }
+
+    cmd = commander(handler)
+    session = ResearchSession("s")
+    first = cmd.handle("详细分析 TSLA", session)
+    assert "TSLA事件" in first.reply
+    later = cmd.handle("NVDA 新闻", session)
+    assert "TSLA事件" not in later.reply
+    assert "NVDA事件" not in later.reply
+    assert later.evidence == "dependency"
+

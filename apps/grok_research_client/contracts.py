@@ -48,7 +48,11 @@ DENIED_TOOLS = frozenset({
     "post_message",
 })
 
-# Capabilities the user asked for that have no reviewed read-only tool yet.
+# Reviewed read-only contracts. Timeframe is intentionally not an argument:
+# #145 tools and #159 sqrc-data-2 quote/ohlcv do not accept one. The client
+# must say so instead of pretending a weekly run happened.
+DATA_SCHEMA = "sqrc-data-2"
+BOT_SCHEMA = "sqrc-bot-readonly-1"
 DEPENDENCIES = (
     {
         "capability": "mean_reversion",

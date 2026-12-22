@@ -4,21 +4,32 @@ Default mode is not_connected. Mock mode is for tests. Live mode refuses
 unless the caller passes an allowlisted https host, an explicit token
 callback, and an injected opener. Nothing here reads secrets from the
 process environment or opens a socket by itself.
+
+Authorization and argument checks run before the cache. A request id is
+bound to endpoint + session + subject + tool + arguments. Reuse with a
+different binding is a collision, not a hit.
 """
 
 from __future__ import annotations
 
+import json
 import time
-from collections import deque
+import uuid
+from collections import OrderedDict
 from typing import Any, Callable
 from urllib.parse import urlparse
 
 from .contracts import BOT_TOOLS, DATA_TOOLS, DENIED_TOOLS, MCP_PATH, PROTOCOL_VERSION
+from .evidence import claim_realtime, map_payload, unwrap_rpc
 from .safety import arguments_ok, redact
 
 Handler = Callable[[str, dict], dict]
 Opener = Callable[[dict], dict]
 TokenSupplier = Callable[[], str]
+
+_CACHE_LIMIT = 64
+_CACHE_TTL = 30.0
+_REALTIME_TTL = 5.0
 
 
 def _strip_secret(value, secret: str):
@@ -73,39 +84,38 @@ class ReadOnlyMcpClient:
         self.window = window
         self.clock = clock
         self._allowed = allowed
-        self._hits: deque[float] = deque()
-        self._cache: dict[str, dict] = {}
+        self._hits: list[float] = []
+        self._cache: OrderedDict[str, dict] = OrderedDict()
 
-    def call(self, tool: str, arguments: dict | None = None, request_id: str | None = None) -> dict:
+    def revoke_cache(self) -> None:
+        self._cache.clear()
+
+    def call(
+        self,
+        tool: str,
+        arguments: dict | None = None,
+        request_id: str | None = None,
+        *,
+        session_id: str | None = None,
+        subject: str | None = None,
+    ) -> dict:
         arguments = dict(arguments or {})
-        request_id = request_id or "missing-request-id"
-        if request_id in self._cache:
-            cached = dict(self._cache[request_id])
-            cached["duplicate"] = True
-            cached["invoked"] = False
-            return cached
-        if tool in DENIED_TOOLS or tool not in self._allowed:
-            return self._store(self._envelope(
-                tool, arguments, request_id, ok=False, status="denied",
-                reason="tool_not_authorized", invoked=False,
-            ))
-        spec = self._allowed[tool]
-        if set(arguments) - set(spec):
-            return self._store(self._envelope(
-                tool, arguments, request_id, ok=False, status="denied",
-                reason="unexpected_tool_argument", invoked=False,
-            ))
-        bad = arguments_ok(arguments)
-        if bad:
-            return self._store(self._envelope(
-                tool, arguments, request_id, ok=False, status="denied",
-                reason=bad, invoked=False,
-            ))
+        ephemeral = not request_id or request_id == "missing-request-id"
+        if ephemeral:
+            request_id = "ephemeral-" + uuid.uuid4().hex
+        denied = self._denied(tool, arguments, request_id)
+        if denied is not None:
+            return denied
+        binding = self._binding(tool, arguments, session_id, subject)
+        if not ephemeral:
+            cached = self._lookup(request_id, binding, tool, arguments)
+            if cached is not None:
+                return cached
         if self._limited():
-            return self._store(self._envelope(
+            return self._envelope(
                 tool, arguments, request_id, ok=False, status="rate_limited",
                 reason="client_rate_limit", invoked=False,
-            ))
+            )
         if self.mode == "not_connected":
             env = self._envelope(
                 tool, arguments, request_id, ok=False, status="unavailable",
@@ -120,7 +130,10 @@ class ReadOnlyMcpClient:
                 tool, arguments, request_id, ok=False, status="unavailable",
                 reason="unknown_mode", invoked=False,
             )
-        return self._store(redact(env))
+        env = redact(env)
+        if not ephemeral:
+            self._remember(request_id, binding, env)
+        return env
 
     def build_request(self, tool: str, arguments: dict, request_id: str, token: str) -> dict:
         base = (self.endpoint or "").rstrip("/")
@@ -144,6 +157,67 @@ class ReadOnlyMcpClient:
                 },
             },
         }
+
+    def _denied(self, tool: str, arguments: dict, request_id: str) -> dict | None:
+        if tool in DENIED_TOOLS or tool not in self._allowed:
+            return self._envelope(
+                tool, arguments, request_id, ok=False, status="denied",
+                reason="tool_not_authorized", invoked=False,
+            )
+        spec = self._allowed[tool]
+        if set(arguments) - set(spec):
+            return self._envelope(
+                tool, arguments, request_id, ok=False, status="denied",
+                reason="unexpected_tool_argument", invoked=False,
+            )
+        bad = arguments_ok(arguments)
+        if bad:
+            return self._envelope(
+                tool, arguments, request_id, ok=False, status="denied",
+                reason=bad, invoked=False,
+            )
+        return None
+
+    def _binding(self, tool: str, arguments: dict, session_id: str | None, subject: str | None) -> str:
+        return json.dumps(
+            {
+                "endpoint": self.name,
+                "session_id": session_id or "",
+                "subject": subject or "",
+                "tool": tool,
+                "arguments": arguments,
+            },
+            ensure_ascii=False,
+            sort_keys=True,
+        )
+
+    def _lookup(self, request_id: str, binding: str, tool: str, arguments: dict) -> dict | None:
+        entry = self._cache.get(request_id)
+        if entry is None:
+            return None
+        if entry["binding"] != binding:
+            return self._envelope(
+                tool, arguments, request_id, ok=False, status="denied",
+                reason="request_id_collision", invoked=False,
+            )
+        age = self.clock() - entry["stored_at"]
+        ttl = _REALTIME_TTL if entry["env"].get("is_realtime") is True else _CACHE_TTL
+        if age > ttl:
+            self._cache.pop(request_id, None)
+            return None
+        cached = dict(entry["env"])
+        cached["duplicate"] = True
+        cached["invoked"] = False
+        if cached.get("is_realtime") is True and not claim_realtime(cached):
+            cached["is_realtime"] = False
+            cached["reason"] = cached.get("reason") or "stale_cache"
+        return cached
+
+    def _remember(self, request_id: str, binding: str, env: dict) -> None:
+        self._cache[request_id] = {"binding": binding, "stored_at": self.clock(), "env": dict(env)}
+        self._cache.move_to_end(request_id)
+        while len(self._cache) > _CACHE_LIMIT:
+            self._cache.popitem(last=False)
 
     def _from_handler(self, tool: str, arguments: dict, request_id: str) -> dict:
         if self.handler is None:
@@ -179,7 +253,7 @@ class ReadOnlyMcpClient:
                     tool, arguments, request_id, ok=False, status="unavailable",
                     reason="handler_error", invoked=True, attempts=attempts,
                 )
-        return self._normalize(tool, arguments, request_id, raw, attempts=attempts)
+        return self._normalize(tool, arguments, request_id, raw, attempts=attempts, require_id=False)
 
     def _live(self, tool: str, arguments: dict, request_id: str) -> dict:
         if not self.allow_live:
@@ -243,60 +317,92 @@ class ReadOnlyMcpClient:
                 reason="bad_gateway", invoked=True,
             )
         body = raw.get("body") if isinstance(raw.get("body"), dict) else raw
-        result = body.get("result") if isinstance(body, dict) else None
-        content = result.get("structuredContent") if isinstance(result, dict) else None
-        if not isinstance(content, dict):
+        return _strip_secret(
+            self._normalize(tool, arguments, request_id, body, attempts=1, require_id=True),
+            token,
+        )
+
+    def _normalize(
+        self,
+        tool: str,
+        arguments: dict,
+        request_id: str,
+        raw: Any,
+        attempts: int,
+        *,
+        require_id: bool,
+    ) -> dict:
+        payload, rpc_error = unwrap_rpc(raw, request_id, require_id=require_id)
+        if rpc_error:
             return self._envelope(
                 tool, arguments, request_id, ok=False, status="unavailable",
-                reason="malformed_result", invoked=True,
+                reason=rpc_error, invoked=True, attempts=attempts,
             )
-        return _strip_secret(self._normalize(tool, arguments, request_id, content, attempts=1), token)
-
-    def _normalize(self, tool: str, arguments: dict, request_id: str, raw: Any, attempts: int) -> dict:
-        if not isinstance(raw, dict):
-            raw = {}
-        status = str(raw.get("status") or ("ok" if raw.get("ok") else "unavailable"))
-        ok = raw.get("ok")
-        if ok is None:
-            ok = status in {"ok", "snapshot", "available"}
-        archive_ok = raw.get("archive_authorized") is True and isinstance(raw.get("archive_report_id"), str)
-        return self._envelope(
+        mapped = map_payload(payload if isinstance(payload, dict) else {})
+        requested = arguments.get("symbol") or arguments.get("ticker")
+        observed = _observed_symbol(payload if isinstance(payload, dict) else {}, mapped)
+        if requested and observed and observed != requested:
+            mapped["ok"] = False
+            mapped["status"] = "rejected"
+            mapped["reason"] = "symbol_mismatch"
+            mapped["data"] = None
+            mapped["events"] = None
+            mapped["is_realtime"] = False
+        if self.mode != "live":
+            mapped["is_realtime"] = False
+        env = self._envelope(
             tool, arguments, request_id,
-            ok=bool(ok),
-            status=status,
-            reason=raw.get("reason") or raw.get("detail"),
+            ok=mapped["ok"] is True,
+            status=mapped["status"],
+            reason=mapped["reason"],
             invoked=True,
             attempts=attempts,
-            source=raw.get("source"),
-            as_of=raw.get("as_of"),
-            freshness=raw.get("freshness"),
-            coverage=raw.get("coverage"),
-            quality=raw.get("quality") or raw.get("data_quality"),
-            license_flags=list(raw.get("license_flags") or []),
-            model_version=raw.get("model_version"),
-            market_session=raw.get("session") or raw.get("market_session"),
-            market_open=raw.get("market_open") if isinstance(raw.get("market_open"), bool) else None,
-            archive_report_id=raw.get("archive_report_id") if archive_ok else None,
-            archive_authorized=archive_ok,
-            events=raw.get("events") if isinstance(raw.get("events"), list) else None,
-            data=raw.get("data") if isinstance(raw.get("data"), dict) else None,
+            source=mapped["source"],
+            source_provider=mapped["source_provider"],
+            source_verified=mapped["source_verified"],
+            as_of=mapped["as_of"],
+            freshness=mapped["freshness"],
+            coverage=mapped["coverage"],
+            quality=mapped["quality"],
+            license_flags=mapped["license_flags"],
+            license_status=mapped["license_status"],
+            model_version=mapped["model_version"],
+            market_session=mapped["market_session"],
+            market_open=mapped["market_open"],
+            is_realtime=mapped["is_realtime"] is True,
+            realtime_entitled=mapped["realtime_entitled"],
+            schema_version=mapped["schema_version"],
+            contract=mapped["contract"],
+            frequency=mapped["frequency"],
+            delay_seconds=mapped["delay_seconds"],
+            archive_report_id=mapped["archive_report_id"],
+            archive_authorized=mapped["archive_authorized"] is True,
+            events=mapped["events"],
+            data=mapped["data"],
         )
+        if env["is_realtime"] is True and not claim_realtime(env):
+            env["is_realtime"] = False
+        return env
 
     def _limited(self) -> bool:
         now = self.clock()
-        while self._hits and now - self._hits[0] >= self.window:
-            self._hits.popleft()
+        self._hits = [stamp for stamp in self._hits if now - stamp < self.window]
         if len(self._hits) >= self.limit:
             return True
         self._hits.append(now)
         return False
 
-    def _store(self, env: dict) -> dict:
-        self._cache[env["request_id"]] = env
-        return dict(env)
+    def _channel(self, *, invoked: bool, ok: bool) -> str:
+        if self.mode == "mock":
+            return "mock"
+        if self.mode == "live" and self.allow_live and invoked and ok:
+            return "live"
+        return "not_connected"
 
     def _envelope(self, tool: str, arguments: dict, request_id: str, **fields: Any) -> dict:
         symbol = arguments.get("symbol") or arguments.get("ticker")
+        ok = fields.get("ok") is True
+        invoked = fields.get("invoked") is True
         env = {
             "endpoint": self.name,
             "tool": tool,
@@ -309,19 +415,40 @@ class ReadOnlyMcpClient:
             "duplicate": False,
             "attempts": 0,
             "source": None,
+            "source_provider": None,
+            "source_verified": False,
             "as_of": None,
             "freshness": None,
             "coverage": None,
             "quality": None,
             "license_flags": [],
+            "license_status": None,
             "model_version": None,
             "market_session": None,
             "market_open": None,
+            "is_realtime": False,
+            "realtime_entitled": False,
+            "schema_version": None,
+            "contract": None,
+            "frequency": None,
+            "delay_seconds": None,
             "archive_report_id": None,
             "archive_authorized": False,
             "events": None,
             "data": None,
-            "evidence": self.mode,
+            "evidence": "not_connected",
         }
         env.update(fields)
+        env["ok"] = env.get("ok") is True
+        env["evidence"] = self._channel(invoked=bool(env.get("invoked")), ok=env["ok"])
+        if env["evidence"] != "live":
+            env["is_realtime"] = False
         return env
+
+
+def _observed_symbol(raw: dict, mapped: dict) -> str | None:
+    data = mapped.get("data") if isinstance(mapped.get("data"), dict) else {}
+    for candidate in (raw.get("ticker"), raw.get("symbol"), data.get("ticker"), data.get("symbol")):
+        if isinstance(candidate, str) and candidate:
+            return candidate
+    return None

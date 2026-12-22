@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import uuid
 from dataclasses import dataclass, field
 
 from .feedback import FeedbackLedger
@@ -27,11 +28,12 @@ class TurnResult:
 
 class _Ids:
     def __init__(self):
+        self.prefix = uuid.uuid4().hex[:8]
         self.n = 0
 
     def __call__(self) -> str:
         self.n += 1
-        return f"req-{self.n}"
+        return f"req-{self.prefix}-{self.n}"
 
 
 class ResearchCommander:
@@ -69,15 +71,31 @@ class ResearchCommander:
         )
         if session.last_signature == signature and session.last_reply and not parsed.refresh:
             previous = session.history[-1]["request_ids"] if session.history else []
+            turn_id = previous[0] if previous else "dup"
+            replay_results = _scoped(session.last_results, parsed.tickers)
+            archive_id = authorized_archive_id(replay_results, parsed.tickers)
+            reply = render_report(
+                kind=parsed.kind,
+                tickers=parsed.tickers,
+                timeframe=timeframe,
+                timeframe_requested=parsed.timeframe,
+                timeframe_sent=False,
+                request_id=turn_id,
+                evidence=session.last_evidence or "not_connected",
+                results=replay_results,
+                wants_archive=parsed.wants_archive,
+                duplicate=True,
+                archive_id=archive_id,
+            )
             return TurnResult(
-                reply="（重复请求，未再次调用模型）\n" + session.last_reply,
+                reply=reply,
                 kind=parsed.kind,
                 tickers=list(parsed.tickers),
                 request_ids=list(previous),
                 calls=[],
                 duplicate=True,
                 evidence=session.last_evidence or "not_connected",
-                archive_report_id=authorized_archive_id(session.last_results),
+                archive_report_id=archive_id,
             )
 
         turn_id = self._ids()
@@ -87,7 +105,11 @@ class ResearchCommander:
             for endpoint, tool, args in plan:
                 request_id = self._ids()
                 client = self.bot if endpoint == "bot" else self.data
-                result = client.call(tool, args, request_id)
+                result = client.call(
+                    tool, args, request_id,
+                    session_id=session.session_id,
+                    subject=session.session_id,
+                )
                 results.append(result)
                 calls.append({
                     "endpoint": endpoint,
@@ -97,37 +119,38 @@ class ResearchCommander:
                     "invoked": bool(result.get("invoked")),
                     "status": result.get("status"),
                 })
-        elif parsed.kind == "news":
-            results = list(session.last_results)
-
-        evidence = _evidence(parsed, plan, results)
-        archive_id = authorized_archive_id(results)
+        scoped = _scoped(results, parsed.tickers)
+        evidence = _evidence(parsed, plan, scoped)
+        archive_id = authorized_archive_id(scoped, parsed.tickers)
         reply = render_report(
             kind=parsed.kind,
             tickers=parsed.tickers,
             timeframe=timeframe,
+            timeframe_requested=parsed.timeframe,
+            timeframe_sent=False,
             request_id=turn_id,
             evidence=evidence,
-            results=results,
+            results=scoped,
             wants_archive=parsed.wants_archive,
             duplicate=False,
             archive_id=archive_id,
         )
-        direction = _direction(results)
-        invalidation = _invalidation(results)
+        per_ticker = _per_ticker(scoped)
+        directions = [row["direction"] for row in per_ticker if row.get("direction")]
+        invalidations = [row["invalidation"] for row in per_ticker if row.get("invalidation")]
         self.ledger.record({
             "request_id": turn_id,
             "tickers": parsed.tickers,
             "kind": parsed.kind,
-            "model_versions": [row.get("model_version") or "未提供" for row in results] or ["未提供"],
-            "as_of": [row.get("as_of") for row in results],
-            "direction": direction,
-            "invalidation": invalidation,
+            "model_versions": [row.get("model_version") or "未提供" for row in scoped] or ["未提供"],
+            "as_of": [row.get("as_of") for row in scoped],
+            "direction": directions[0] if len(set(directions)) == 1 and len(parsed.tickers) <= 1 else None,
+            "invalidation": invalidations[0] if len(invalidations) == 1 and len(parsed.tickers) <= 1 else None,
+            "per_ticker": per_ticker,
             "evidence": evidence,
         })
         session.last_evidence = evidence
-        if plan:
-            session.last_results = results
+        session.last_results = scoped
         session.remember(
             kind=parsed.kind,
             tickers=parsed.tickers,
@@ -177,31 +200,42 @@ def build_plan(kind: str, tickers: list[str]) -> list[tuple[str, str, dict]]:
 
 
 def _evidence(parsed: Parsed, plan: list, results: list[dict]) -> str:
-    if not plan and parsed.kind in {"mean_reversion", "trend", "valuation"}:
+    if not plan and parsed.kind in {"mean_reversion", "trend", "valuation", "news"}:
         return "dependency"
     if not results:
         return "not_connected"
     modes = {row.get("evidence") for row in results}
+    if "mock" in modes and "live" in modes:
+        return "mixed"
     if modes == {"mock"}:
         return "mock"
-    if modes == {"live"}:
+    if modes == {"live"} and all(row.get("ok") is True for row in results):
         return "live"
-    if "live" in modes or "mock" in modes:
-        return "mock" if "live" not in modes else "live"
+    if "live" in modes:
+        return "mixed"
     return "not_connected"
 
 
-def _direction(results: list[dict]):
-    for row in results:
-        data = row.get("data") if isinstance(row.get("data"), dict) else {}
-        if data.get("direction") in {"多", "空", "中性"}:
-            return data["direction"]
-    return None
+def _scoped(results: list[dict], tickers: list[str]) -> list[dict]:
+    if not tickers:
+        return list(results)
+    return [row for row in results if not row.get("symbol") or row.get("symbol") in tickers]
 
 
-def _invalidation(results: list[dict]):
+def _per_ticker(results: list[dict]) -> list[dict]:
+    found = []
     for row in results:
         data = row.get("data") if isinstance(row.get("data"), dict) else {}
-        if isinstance(data.get("invalidation"), str):
-            return data["invalidation"]
-    return None
+        symbol = row.get("symbol")
+        if not isinstance(symbol, str):
+            continue
+        direction = data.get("direction") if data.get("direction") in {"多", "空", "中性"} else None
+        invalidation = data.get("invalidation") if isinstance(data.get("invalidation"), str) else None
+        if direction or invalidation:
+            found.append({
+                "ticker": symbol,
+                "direction": direction,
+                "invalidation": invalidation,
+                "model_version": row.get("model_version"),
+            })
+    return found
