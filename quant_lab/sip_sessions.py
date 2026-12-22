@@ -32,7 +32,8 @@ def fetch_error(exc):
     """Keep HTTP status and provider error code, without URL or credentials."""
     response = getattr(exc, "response", None)
     if response is None:
-        return type(exc).__name__
+        # 解析类错误带上简短原因（只含数据格式，不含网址或钥匙），否则日志里只见 ValueError 查不出问题
+        return f"{type(exc).__name__}：{str(exc)[:80]}" if type(exc) is ValueError else type(exc).__name__
     try:
         payload = response.json()
     except ValueError:
