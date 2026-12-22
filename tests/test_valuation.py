@@ -59,13 +59,9 @@ def test_turnaround_is_not_cyclical():
 # ---------- 不硬算 ----------
 def test_loss_makers_get_no_pe_or_peg():
     f = replace(BASE, ni=-3, ebit=-2)
+    f = replace(f, eps_yoy=.2)
     assert {M.pe(f).status, M.peg(f).status, M.fcfe(f).status, M.dcf(f).status} == {"不适用"}
     assert evaluate(f)["主方法"] == "EV/Sales 情景"
-
-
-def test_peg_needs_real_growth():
-    assert M.peg(BASE).status == "不适用" and M.peg(replace(BASE, rev_yoy=-.1, rev_cagr3=-.05)).status == "不适用"
-    assert M.peg(replace(BASE, rev_yoy=.4, rev_cagr3=.4)).status == "ok"
 
 
 def test_bank_and_reit_never_use_ev_methods():
@@ -75,10 +71,10 @@ def test_bank_and_reit_never_use_ev_methods():
 
 
 def test_peak_earnings_are_not_extrapolated():
-    f = replace(BASE, ebit=30, ni=22, ebit_margins=(.2, .3, .2, .25, -.3, .05, .25, .6))
+    f = replace(BASE, ebit=30, ni=22, eps_yoy=.3, ebit_margins=(.2, .3, .2, .25, -.3, .05, .25, .6))
     assert M.forward_pe(f).status == M.peg(f).status == "不适用"
     r = evaluate(f)
-    assert r["主方法"] == "周期正常化" and r["区间"][1] < M.pe(f).values[1]
+    assert r["主方法"] == "利润率正常化" and r["区间"][1] < M.pe(f).values[1]
 
 
 def test_missing_data_is_reported_not_filled():
@@ -105,7 +101,9 @@ def test_currency_and_unknown_fields_rejected(tmp_path):
 
 
 # ---------- 行为 ----------
-def test_ranges_ordered_and_directions():
+def test_ranges_ordered_and_directions(monkeypatch):
+    from quant_lab.valuation import params
+    monkeypatch.setattr(params, "VALIDATED", ("稳定盈利",))
     r = evaluate(BASE)
     lo, mid, hi = r["区间"]
     assert lo < mid < hi
@@ -162,3 +160,52 @@ def test_real_inputs_deterministic_and_complete(p):
 def test_engine_has_no_ticker_specific_rules():
     src = "".join(p.read_text(encoding="utf-8") for p in (ROOT / "quant_lab" / "valuation").glob("*.py"))
     assert not [t for t in ("TSLA", "NVDA", "SPCX", "ANT\"", "AMZN", "Anthropic") if t in src]
+
+
+# ---------- 审核反例（ChatGPT 2026-12-22） ----------
+@pytest.mark.parametrize("bad", [{"price": float("inf")}, {"rf": float("nan")}, {"rf": 4.93}, {"beta": float("nan")}, {"price": 0}, {"available_from": "不是日期"}, {"rev": -5}, {"business": "x"},
+                                 {"ebit_margins": (.1, float("nan"))}, {"segments": ({"name": "a", "rev": float("inf"), "yoy": 0, "ebit": 1},)}])
+def test_illegal_inputs_are_rejected(bad):
+    with pytest.raises(ValueError):
+        evaluate(replace(BASE, **bad))
+
+
+@pytest.mark.parametrize("gap", [{"rev": None}, {"rev": 0}, {"rev": 0.0, "ebit": 0.0}, {"ebit": None}])
+def test_missing_or_zero_revenue_fails_closed(gap):
+    r = evaluate(replace(BASE, **gap))
+    assert r["区间"] is None and r["方向"] == "unavailable" and r["类型"] == "数据不足"
+    json.dumps(to_analysis_result(replace(BASE, **gap), r), allow_nan=False)
+
+
+def test_every_single_missing_field_never_raises_or_returns_nan():
+    for k in ("rev", "gross", "ebit", "da", "ni", "cash", "debt", "equity", "eps_fwd", "dps", "rev_yoy", "rev_cagr3", "beta"):
+        for b in ("corp", "bank", "reit", "power"):
+            f = replace(BASE, business=b, **{k: None})
+            json.dumps(to_analysis_result(f, evaluate(f)), allow_nan=False)
+
+
+def test_missing_cash_or_debt_is_not_treated_as_zero():
+    assert evaluate(replace(BASE, debt=None))["方法"]["DCF"]["状态"] == "缺数据" and evaluate(replace(BASE, cash=None))["方法"]["DCF"]["状态"] == "缺数据"
+
+
+def test_peg_uses_reported_eps_growth_only():
+    assert M.peg(BASE).status == "缺数据"
+    r = M.peg(replace(BASE, eps_yoy=.2))
+    assert r.values[1] == pytest.approx(7 * 20) and M.peg(replace(BASE, eps_yoy=.9)).status == "不适用" and M.peg(replace(BASE, eps_yoy=.05)).status == "不适用"
+
+
+def test_unvalidated_types_and_fallbacks_never_give_a_direction(monkeypatch):
+    from quant_lab.valuation import params
+    cheap = replace(BASE, price=1.0)
+    assert evaluate(cheap)["方向"] == "unavailable"
+    monkeypatch.setattr(params, "VALIDATED", ("稳定盈利",))
+    assert evaluate(cheap)["方向"] == "bullish"
+    r = evaluate(replace(cheap, debt=None))                       # 主方法缺数据，退到参考方法
+    assert r["主方法"] != "DCF" and r["方向"] == "unavailable"
+
+
+def test_one_broken_method_does_not_break_the_rest(monkeypatch):
+    from quant_lab.valuation import engine
+    monkeypatch.setitem(engine.METHODS, "PE", lambda f: 1 / 0)
+    r = evaluate(BASE)
+    assert r["方法"]["PE"]["状态"] == "不适用" and r["区间"]

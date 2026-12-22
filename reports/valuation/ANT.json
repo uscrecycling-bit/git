@@ -6,11 +6,11 @@
  "symbol": "ANT",
  "signal_time": "2026-12-21",
  "snapshot_ids": [
-  "65651bf7b681e64dcea7cadd772234ca1dcaaaad29069864e2c68a541a2dc626"
+  "de08ebec137c6d1ebda99e45a895b95fbe76fdf3554f0cc4e8b3f6cf90e26d99"
  ],
  "algorithm_id": "sqrc.v3.valuation.adaptive",
  "algorithm_version": "1.1.0",
- "parameters_hash": "9bb41a9971e0f204",
+ "parameters_hash": "61041751e0355dd0",
  "status": "observation",
  "vote_weight": 0.0,
  "signal_style": "valuation",
@@ -28,9 +28,9 @@
     32.4293044747502
    ],
    "unit": "USD/share",
-   "snapshot_id": "65651bf7b681e64dcea7cadd772234ca1dcaaaad29069864e2c68a541a2dc626",
-   "source": "424(b)(4) 招股书 2026-11-19；TTM = 前三季度 + 2025 年四季度",
-   "as_of": "2026-09-29",
+   "snapshot_id": "de08ebec137c6d1ebda99e45a895b95fbe76fdf3554f0cc4e8b3f6cf90e26d99",
+   "source": "424(b)(4) 招股书 2026-11-19（CIK 2130357）；TTM = 2025 年 + 2026 前三季 − 2025 前三季。上市后还没有交过 10-Q，SEC Company Facts 里没有数据",
+   "as_of": "2026-09-30",
    "algorithm_version": "1.1.0",
    "confirmation_status": "provisional"
   },
@@ -38,9 +38,9 @@
    "name": "primary_method",
    "value": "EV/Sales 情景",
    "unit": "label",
-   "snapshot_id": "65651bf7b681e64dcea7cadd772234ca1dcaaaad29069864e2c68a541a2dc626",
-   "source": "424(b)(4) 招股书 2026-11-19；TTM = 前三季度 + 2025 年四季度",
-   "as_of": "2026-09-29",
+   "snapshot_id": "de08ebec137c6d1ebda99e45a895b95fbe76fdf3554f0cc4e8b3f6cf90e26d99",
+   "source": "424(b)(4) 招股书 2026-11-19（CIK 2130357）；TTM = 2025 年 + 2026 前三季 − 2025 前三季。上市后还没有交过 10-Q，SEC Company Facts 里没有数据",
+   "as_of": "2026-09-30",
    "algorithm_version": "1.1.0",
    "confirmation_status": "provisional"
   },
@@ -48,9 +48,9 @@
    "name": "company_type",
    "value": "IPO 高成长",
    "unit": "label",
-   "snapshot_id": "65651bf7b681e64dcea7cadd772234ca1dcaaaad29069864e2c68a541a2dc626",
-   "source": "424(b)(4) 招股书 2026-11-19；TTM = 前三季度 + 2025 年四季度",
-   "as_of": "2026-09-29",
+   "snapshot_id": "de08ebec137c6d1ebda99e45a895b95fbe76fdf3554f0cc4e8b3f6cf90e26d99",
+   "source": "424(b)(4) 招股书 2026-11-19（CIK 2130357）；TTM = 2025 年 + 2026 前三季 − 2025 前三季。上市后还没有交过 10-Q，SEC Company Facts 里没有数据",
+   "as_of": "2026-09-30",
    "algorithm_version": "1.1.0",
    "confirmation_status": "provisional"
   },
@@ -58,16 +58,16 @@
    "name": "implied_revenue_cagr_10y",
    "value": null,
    "unit": "ratio",
-   "snapshot_id": "65651bf7b681e64dcea7cadd772234ca1dcaaaad29069864e2c68a541a2dc626",
-   "source": "424(b)(4) 招股书 2026-11-19；TTM = 前三季度 + 2025 年四季度",
-   "as_of": "2026-09-29",
+   "snapshot_id": "de08ebec137c6d1ebda99e45a895b95fbe76fdf3554f0cc4e8b3f6cf90e26d99",
+   "source": "424(b)(4) 招股书 2026-11-19（CIK 2130357）；TTM = 2025 年 + 2026 前三季 − 2025 前三季。上市后还没有交过 10-Q，SEC Company Facts 里没有数据",
+   "as_of": "2026-09-30",
    "algorithm_version": "1.1.0",
    "confirmation_status": "provisional"
   }
  ],
  "valid_until": null,
  "invalidation": "发布新财报、发生重大融资或并购、10 年期美债变动超过 0.5 个百分点，或股价变动超过 25% 时，需要重新评估",
- "coverage": 0.6429,
+ "coverage": 0.6667,
  "missing_fields": [
   "EV/EBITDA",
   "FCFE",
@@ -78,12 +78,12 @@
  "data_quality_status": "partial",
  "provenance": {
   "sources": {
-   "财报": "424(b)(4) 招股书 2026-11-19；TTM = 前三季度 + 2025 年四季度",
-   "年度历史": "SQRC PIT 基本面（SEC XBRL，按申报日）",
-   "股价与股数": "富途快照 2026-12-21 收盘",
+   "财报": "424(b)(4) 招股书 2026-11-19（CIK 2130357）；TTM = 2025 年 + 2026 前三季 − 2025 前三季。上市后还没有交过 10-Q，SEC Company Facts 里没有数据",
+   "股数": "完全稀释：已发行 + 可转票据 + 期权（库存股法）+ 限制性股票",
+   "股价": "SQRC 日线 2026-12-21 收盘",
    "无风险利率": "FRED 10 年期美债 2026-12-10"
   },
-  "period_end": "2026-09-29",
+  "period_end": "2026-09-30",
   "available_from": "2026-11-20",
   "price_as_of": "2026-12-21",
   "currency": "USD",
@@ -186,6 +186,13 @@
     "输入": {}
    },
    "PB-ROE": {
+    "状态": "不适用",
+    "作用": "未采用",
+    "每股": null,
+    "原因": "主要用于银行和保险",
+    "输入": {}
+   },
+   "剩余收益模型": {
     "状态": "不适用",
     "作用": "未采用",
     "每股": null,

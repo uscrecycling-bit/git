@@ -1,0 +1,12 @@
+{
+ "name": "英伟达 NVIDIA",
+ "sources": {},
+ "notes": [
+  "持有的 Anthropic 等股权没有单独加回"
+ ],
+ "rows": [],
+ "facts": {
+  "eps_fwd": 14.34,
+  "eps_fwd_source": "富途：由预期市盈率反推（供应商一致预期）"
+ }
+}

@@ -33,7 +33,7 @@ def main(argv: list[str]) -> int:
             continue
         stamp = f"{f.price_as_of}T21:00:00Z"            # 固定时间戳：同样输入得到同样文件
         (OUT / f"{t}.md").write_text(render(f, r), encoding="utf-8")
-        (OUT / f"{t}.json").write_text(json.dumps(to_analysis_result(f, r, stamp), ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+        (OUT / f"{t}.json").write_text(json.dumps(to_analysis_result(f, r, stamp), ensure_ascii=False, indent=1, allow_nan=False) + "\n", encoding="utf-8")
         v = r["区间"]
         g = r["反推10年复合增长"]
         rows.append(f"| [{t}]({t}.md) | {r['类型']} | {r['主方法']} | {u(f.price)} | {' / '.join(u(x) for x in v) if v else '—'} | {r['结论']} | {pct(g) if g is not None else '不适用' if f.business in ('bank', 'reit') else '无法解释'} | {r['可信度']} |")
