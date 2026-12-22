@@ -44,3 +44,14 @@ def test_unavailable_tools_are_explicit_and_default_denied():
     tools=DataTools(Reader())
     for name in ("option_chain","fundamentals","market_context"):
         r=tools.call(name,{"ticker":"SPY"});assert r["quality"]=="unavailable" and "default_denied" in r["license_flags"]
+
+def test_invalid_ohlcv_limit_is_rejected_before_provider_access():
+    class Reader:
+        called = False
+        def history(self, ticker):
+            self.called = True
+            raise AssertionError("invalid request must not touch data provider")
+    reader=Reader()
+    with pytest.raises(ValueError, match="limit_must_be_1_to_500"):
+        DataTools(reader).call("ohlcv", {"ticker":"SPY","limit":1000})
+    assert reader.called is False
