@@ -8,7 +8,7 @@ Covers Requirements 1–8 from PR #164 / #165:
 5. AQMRE & SEE research validation bridge (sealed-period guard, NW-t, Holm, champion vs challenger, SEE feedback)
 6. Mandatory provenance (source, time, coverage, quality status) verified via `audit_provenance_completeness`
 7. Backward compatibility (`to_sixa_compat_view`, legacy module imports, frozen `data/simons/weights.json`)
-8. Deterministic data consistency on real repository snapshots (`TSLA`, `NVDA`, `SPY`, `QQQ`)
+8. Deterministic data consistency on real repository snapshots (`TSLA`, `NVDA`, `SPCX`, `VST`, `SPY`, `QQQ`)
 """
 from __future__ import annotations
 
@@ -430,7 +430,7 @@ def test_aqmre_see_research_bridge_enforces_sealed_period_and_compares_models():
     assert short_report.see_feedback[0].target_engine == "DME"
 
 
-@pytest.mark.parametrize("ticker", ["TSLA", "NVDA", "SPY", "QQQ"])
+@pytest.mark.parametrize("ticker", ["TSLA", "NVDA", "SPCX", "VST", "SPY", "QQQ"])
 def test_real_repo_data_consistency_and_deterministic_replay(ticker: str):
     """Data consistency test: DataCenterAdapter matches RepositoryReader and replays deterministically across all 10 domains."""
     kline_file = ROOT / "data" / "kline" / f"{ticker}.csv"
@@ -459,10 +459,14 @@ def test_real_repo_data_consistency_and_deterministic_replay(ticker: str):
     if direct.frame is not None and not direct.frame.empty:
         assert k_snap.payload["close"] == pytest.approx(float(direct.frame["Close"].iloc[-1]))
 
-    # Deterministic 10-domain replay
+    # Deterministic 10-domain replay plus per-domain look-ahead guard
     res_1 = run_all_domains(bundle_1)
     res_2 = run_all_domains(bundle_2)
     assert set(res_1.keys()) == set(DOMAIN_IDS)
+    target_date = k_snap.as_of[:10]
+    for snap_name, snap in bundle_1.snapshots.items():
+        if snap.as_of:
+            assert snap.as_of[:10] <= target_date, (ticker, snap_name, snap.as_of, target_date)
     for dom_id in DOMAIN_IDS:
         r1, r2 = res_1[dom_id], res_2[dom_id]
         assert r1.direction == r2.direction
@@ -470,5 +474,24 @@ def test_real_repo_data_consistency_and_deterministic_replay(ticker: str):
         assert r1.snapshot_ids == r2.snapshot_ids
         assert r1.vote_weight == 0.0
         assert r1.probability is None
+        if r1.signal_time:
+            assert r1.signal_time[:10] <= target_date, (ticker, dom_id, r1.signal_time, target_date)
+        for item in r1.evidence:
+            if item.as_of:
+                assert item.as_of[:10] <= target_date, (ticker, dom_id, item.name, item.as_of, target_date)
         ok, issues = audit_provenance_completeness(r1)
         assert ok, (ticker, dom_id, issues)
+
+    # Real repository bundle -> ten domains -> sole formal SQM entry -> compatibility view.
+    sqm = SQMFacade(root=ROOT).evaluate(bundle_1, as_of=target_date)
+    assert sqm.provenance["sqm_entrypoint"] == "quant_lab.unified_model.SQM.evaluate"
+    assert len(sqm.official_decisions) == 1
+    official = sqm.official_decisions[0]
+    assert official["代码"].upper() == ticker
+    assert official["price_as_of"][:10] == target_date
+    assert set(sqm.observations[ticker]) == set(DOMAIN_IDS)
+    assert all(result["vote_weight"] == 0.0 for result in sqm.observations[ticker].values())
+    compat = to_sixa_compat_view(sqm)
+    assert compat["instruments"][ticker]["formal_call"] == official["统一结论"]
+    assert compat["instruments"][ticker]["formal_position"] == official["统一仓位"]
+    assert set(compat["instruments"][ticker]["observation_domains"]) == set(DOMAIN_IDS)
