@@ -13,6 +13,7 @@ from pathlib import Path
 import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
 REPO = os.environ.get("GITHUB_REPOSITORY", "uscrecycling-bit/git")
 TOKEN = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN")
 
@@ -102,8 +103,51 @@ def dispatch(wf, dry):
 
 
 def expected_day(today):
-    """今天早上检查时，最新数据至少应到上一个交易日（忽略节假日，节假日会多报一次，无害）。"""
-    return (today - pd.tseries.offsets.BDay(1)).normalize()
+    """今天早上检查时，最新数据至少应到上一个交易日（按 NYSE 日历，节假日不误报）。"""
+    from quant_lab.unified_model import latest_exchange_session
+
+    return pd.Timestamp(latest_exchange_session(today - pd.Timedelta(days=1)))
+
+
+KEY_TOP = {"data/kline": 200, "data/flow": 100}      # 重点关注之外，再逐只盯成交额最大的这么多只
+
+
+def last_date(p):
+    """只读文件尾部，取最后一行的日期；读不出返回 None。"""
+    try:
+        with open(p, "rb") as fh:
+            fh.seek(0, 2)
+            fh.seek(max(fh.tell() - 4000, 0))
+            tail = fh.read().decode("utf-8", "ignore").strip().splitlines()[-1]
+        return pd.Timestamp(tail.split(",")[0])
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def key_tickers(top):
+    focus = [x.strip().upper() for x in (ROOT / "focus.txt").read_text(encoding="utf-8").splitlines() if x.strip() and not x.startswith("#")]
+    p = ROOT / "data/universe_liquid.csv"
+    big = pd.read_csv(p)["代码"].astype(str).head(top).tolist() if p.is_file() else []
+    return list(dict.fromkeys(focus + big)), set(focus)
+
+
+def lagging(folder, want):
+    """重点股和大盘股里没更新到 want 的，返回 [(代码, 最后日期, 是否重点股)]，重点股在前。
+    整体覆盖率会掩盖个股：2026-12-22 日 K 覆盖 89% 显示正常，COST、MA、MRK 却停了 4 天。"""
+    names, focus = key_tickers(KEY_TOP[folder])
+    out = []
+    for t in names:
+        d = max((x for x in (last_date(ROOT / folder / f"{t.replace(a, b)}.csv") for a, b in (("-", "."), (".", "-"))) if x is not None), default=None)
+        if d is None or d < want:
+            out.append((t, d, t in focus))
+    return out
+
+
+def lag_line(name, rows, limit=10):
+    if not rows:
+        return None
+    show = "、".join(f"{'⭐' if f else ''}{t}（{'没有数据' if d is None else f'停在 {d:%m-%d}'}）" for t, d, f in rows[:limit])
+    return f"{name}没更新 {len(rows)} 只：{show}" + (" 等" if len(rows) > limit else "")
 
 
 def coverage(folder, want, col="日期"):
@@ -113,15 +157,8 @@ def coverage(folder, want, col="日期"):
         return 0, 0
     fresh = 0
     for p in files:
-        try:
-            with open(p, "rb") as fh:
-                fh.seek(0, 2)
-                fh.seek(max(fh.tell() - 400, 0))
-                tail = fh.read().decode("utf-8", "ignore").strip().splitlines()[-1]
-            d = pd.Timestamp(tail.split(",")[0])
-        except Exception:  # noqa: BLE001
-            continue
-        fresh += d >= want
+        d = last_date(p)
+        fresh += d is not None and d >= want
     return fresh, len(files)
 
 
@@ -195,6 +232,12 @@ def main(argv):
         md.append(f"| {name} | {f} / {n} | {'✅' if pct >= 80 else '⚠️'} {pct:.0f}% |")
         if pct < 80:
             alerts.append(f"{name}覆盖率 {pct:.0f}%（{f}/{n}）")
+    md += ["", "## 重点股和大盘股逐只检查（⭐ = 重点关注）", ""]
+    for name, folder in [("日 K ", "data/kline"), ("主力资金", "data/flow")]:
+        line = lag_line(name, lagging(folder, want))
+        md.append(f"- ⚠️ {line}" if line else f"- ✅ {name.strip()}全部最新")
+        if line:
+            alerts.append(line)
     md += ["", "## 报告是否最新", "", "| 报告 | 报告日期 | 状态 |", "|---|---|---|"]
     for name, path in REPORTS:
         d = report_day(path)

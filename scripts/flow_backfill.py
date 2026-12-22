@@ -94,6 +94,11 @@ def load(tk: str) -> pd.DataFrame:
     return pd.DataFrame(columns=COLS, index=pd.DatetimeIndex([], name="日期"))
 
 
+def too_many_failures(done: int, failed: int) -> bool:
+    """失败又多又占比高就把任务标红。2026-12-19 至 12-22 每轮几千条失败、只补几百条，却一直显示成功。"""
+    return failed >= 50 and failed > 0.2 * (done + failed)
+
+
 def main(tickers: list[str]):
     import main_force_report as mf
 
@@ -179,7 +184,7 @@ def main(tickers: list[str]):
     print(f"新增 {done} 个股票交易日，预算内未运行 {left} 个，失败或无数据项 {len(missing)} 个。")
     # 指定日期区间时（手动补某几天）：有缺失就报错。定时接力回补：预算用完、个别日期缺数据是正常的，有进展就算成功（绿色）。
     explicit = bool(os.getenv("FLOW_START") or os.getenv("FLOW_END"))
-    if (explicit and (left or missing)) or (done == 0 and (left or missing)):
+    if (explicit and (left or missing)) or (done == 0 and (left or missing)) or too_many_failures(done, len(missing)):
         raise SystemExit(1)
 
 
