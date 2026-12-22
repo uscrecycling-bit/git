@@ -76,3 +76,26 @@ def test_calls_respect_closed_gate_and_cap_split():
     assert np.isclose(out["统一仓位"].sum(), 0.5)
     closed = um.unified_calls(board, {"A"}, {"状态": "关闭", "仓位上限": 0.0})
     assert closed.set_index("代码").loc["A", "统一结论"].startswith("⏳")
+
+
+def test_calls_exclude_top_exits_from_cap_denominator():
+    board = pd.DataFrame({
+        "代码": list("ABCDEFGHIJ"),
+        "顶部结论": [""] * 5 + ["🔴 离场"] * 3 + ["🟠 减仓"] * 2,
+        "止损%": -0.08,
+    })
+    out = um.unified_calls(board, set("ABCDEFGHIJ"), {"状态": "减半", "仓位上限": 0.5}).set_index("代码")
+    # 仅 5 只实际可买，0.5 / 5 = 0.10（不再被已触发顶部卖出的 5 只稀释到 0.05）
+    assert np.allclose(out.loc[list("ABCDE"), "统一仓位"], 0.10)
+    assert np.allclose(out.loc[list("FGHIJ"), "统一仓位"], 0.0)
+
+
+def test_calls_handle_duplicate_tickers_safely():
+    board = pd.DataFrame({
+        "代码": ["A", "A", "B"],
+        "顶部结论": ["", "🔴 离场", ""],
+        "止损%": [-0.05, -0.05, -0.05],
+    })
+    out = um.unified_calls(board, {"A", "B"}, {"状态": "开放", "仓位上限": 1.0})
+    assert list(out["统一结论"].str[:1]) == ["✅", "🔴", "✅"]
+    assert list(out["统一仓位"]) == [0.10, 0.0, 0.10]
