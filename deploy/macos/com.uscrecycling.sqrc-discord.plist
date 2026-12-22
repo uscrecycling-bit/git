@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.uscrecycling.sqrc-discord</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/Users/CHANGE_ME/sqrc-venv/bin/python</string>
+    <string>/Users/CHANGE_ME/git/scripts/sqrc_discord_supervisor.py</string>
+    <string>run</string>
+    <string>--root</string>
+    <string>/Users/CHANGE_ME/git</string>
+    <string>--env-file</string>
+    <string>/Users/CHANGE_ME/.config/sqrc/discord-bot.env</string>
+  </array>
+  <key>WorkingDirectory</key>
+  <string>/Users/CHANGE_ME/git</string>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <true/>
+  <key>ThrottleInterval</key>
+  <integer>15</integer>
+  <key>StandardOutPath</key>
+  <string>/Users/CHANGE_ME/Library/Logs/sqrc-discord.log</string>
+  <key>StandardErrorPath</key>
+  <string>/Users/CHANGE_ME/Library/Logs/sqrc-discord.log</string>
+  <key>Umask</key>
+  <integer>63</integer>
+</dict>
+</plist>
