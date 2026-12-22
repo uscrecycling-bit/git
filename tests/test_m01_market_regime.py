@@ -164,9 +164,9 @@ def test_non_overlapping_warning_evaluation_and_confirmation_delays():
 
     ev = evaluate_warning_signals(spy, w_df, horizon_days=20, cooldown_days=10)
     w1 = ev["W1_index_up_breadth_down"]
-    # Over 61 consecutive days with horizon=20, strict non-overlapping count is at most 4 (20, 40, 60, 80)!
-    assert w1["raw_fire_days"] == 61
-    assert w1["events_non_overlap"] == 4
+    # Over 61 consecutive days with horizon=20, strict non-overlapping count is 4 (20, 40, 60, 80)
+    assert w1["min_spacing_days"] == 20
+    assert w1["non_overlap_events"] == 4
     assert w1["confirmation_delay_days"] == WARNING_CONFIRMATION_DELAY["W1_index_up_breadth_down"]
     assert "baseline_hit_rate" in w1 and "lift_over_baseline" in w1 and "net_effective_lead_days" in w1
 
@@ -225,7 +225,7 @@ def test_six_states_and_unknown_never_force_classification():
     # Fix #8: Simple SPY > SMA200 trend baseline comparison
     cmp_res = compare_m01_vs_simple_trend_baseline(macro, states, cost_bps=10.0)
     assert cmp_res["status"] == "completed"
-    assert {"m01_defensive", "simple_sma200_trend", "spy_buy_and_hold", "incremental_m01_minus_sma200"} <= set(cmp_res.keys())
+    assert {"m01_regime_filter", "simple_sma200_baseline", "spy_buy_and_hold", "incremental_vs_sma200"} <= set(cmp_res.keys())
 
 
 def test_real_repo_m01_engine_causal_prefix_backtest_oos_and_png_chart(tmp_path: Path):
