@@ -22,6 +22,7 @@ import pandas as pd
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from quant_lab import fear_greed as fg  # noqa: E402
+from quant_lab import unified_model as um  # noqa: E402
 
 K, F = ROOT / "data/kline", ROOT / "data/flow"
 
@@ -1056,7 +1057,6 @@ def main():
     r["多信号分"] = multi_signal_score(sm).reindex(r["代码"]).to_numpy()
     r["最终结论"] = r.apply(lambda x: final_call(x, ms_spy["状态"]), axis=1)
     # 🧭 统一模型（三层：大盘闸门 / 只用已验证因子打分 / 纪律），放共振榜第一行；原三个模型继续单独记成绩作对照
-    from quant_lab import unified_model as um
     vf_, fc_ = um.load_inputs(ROOT)
     ugate = um.market_gate(mctx.get("上200"), bool(mctx.get("冲洗")), um.panic_subsiding(vf_, asof=day), um.vol_factor(fc_, asof=day), ms_spy)
     ucall = um.SQM.evaluate(r, value_set(), ugate, as_of=day).set_index("代码")
