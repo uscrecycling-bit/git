@@ -24,7 +24,7 @@ from .gate import (
     STALE_DAYS, VOL_FLOOR, market_gate, panic_subsiding, vol_factor,
 )
 from .scoring import score_candidates
-from .outputs import current_result, expected_completed_session, formal_sqm_result, latest_exchange_session, load_formal_results
+from .outputs import current_result, expected_completed_session, formal_sqm_result, format_formal_sqm, latest_exchange_session, load_formal_results
 
 
 def evaluate(board: pd.DataFrame, picks: set, gate: dict, *, as_of=None) -> pd.DataFrame:
