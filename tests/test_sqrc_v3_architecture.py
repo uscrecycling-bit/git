@@ -172,6 +172,7 @@ def test_sqm_facade_exact_parity_with_unified_model_and_frozen_weights(tmp_path:
         "代码": ["AAPL", "TSLA", "MU"],
         "顶部结论": ["", "🔴 离场", ""],
         "止损%": [-0.05, -0.08, -0.06],
+        "price_as_of": [mkt_snap.as_of, mkt_snap.as_of, mkt_snap.as_of],
     })
     picks = {"AAPL", "TSLA"}
     oneil = {"状态": "确认上升", "派发日": 2}
@@ -188,11 +189,13 @@ def test_sqm_facade_exact_parity_with_unified_model_and_frozen_weights(tmp_path:
     # V3 SQMFacade call
     facade = SQMFacade(root=ROOT)
     sqm_res = facade.evaluate(
-        bundles, value_picks=picks, board_overrides=board, oneil=oneil, run_domains=True,
+        bundles, value_picks=picks, board_overrides=board, oneil=oneil, as_of=mkt_snap.as_of, run_domains=True,
     )
     assert sqm_res.schema_version == SQM_RESULT_SCHEMA
     assert sqm_res.model_id == "SQM"
     assert sqm_res.frozen_weights == {"价值因子": 1.0}
+    assert sqm_res.provenance["date_gate_enforced"] is True
+    assert sqm_res.provenance["date_gate_excluded_symbols"] == []
     assert sqm_res.gate["状态"] == expected_gate["状态"]
     assert sqm_res.gate["仓位上限"] == expected_gate["仓位上限"]
 
@@ -280,6 +283,75 @@ def test_sqm_facade_delegates_strictly_to_pr167_sqm_evaluate(monkeypatch):
     assert captured["picks"] == {"AAPL"}
     assert res.official_decisions[0]["选股分"] == 100.0
     assert res.official_decisions[0]["price_as_of"] == "2026-12-18"
+
+
+def test_sqm_date_gate_forbids_missing_or_stale_dates_from_bypassing():
+    """Fail-closed date gate: missing as_of, missing price_as_of column, or missing/stale row dates NEVER bypass."""
+    dates = pd.bdate_range("2026-10-01", periods=30)
+    vf = pd.DataFrame({"VIX": [18.0] * len(dates), "VIX3M": [21.0] * len(dates)}, index=dates)
+    fc = pd.DataFrame({"预测波动20": [0.16] * len(dates), "基准波动20": [0.16] * len(dates)}, index=dates)
+    mkt_snap = DataSnapshot(
+        instrument_id="US:MARKET:SPY", symbol="SPY", asset_class="market_index",
+        dataset="market_context", frequency="1d", session="regular_close",
+        timezone="America/New_York", calendar_version="NYSE:pandas_market_calendars",
+        as_of="2026-12-18", event_time="2026-12-18T21:00:00Z", available_at="2026-12-18T21:00:00Z",
+        generated_at="2026-12-22T00:00:00Z", source="test", provider="test",
+        feed="historical_eod_snapshot", license_scope="internal_readonly_derived",
+        adjustment="not_applicable", units="mixed", corporate_action_version="not_applicable",
+        manifest_version="test", quality=DataQuality(status="ok", coverage=1.0),
+        payload={"above_200d": 0.65, "breadth_flush": False},
+    )
+    bundle_fresh = SnapshotBundle(
+        instrument_id="US:EQUITY:AAPL", symbol="AAPL",
+        snapshots={
+            "market_context": mkt_snap,
+            "kline": DataSnapshot(
+                instrument_id="US:EQUITY:AAPL", symbol="AAPL", asset_class="equity",
+                dataset="kline", frequency="1d", session="regular_close",
+                timezone="America/New_York", calendar_version="NYSE:pandas_market_calendars",
+                as_of="2026-12-18", event_time="2026-12-18T21:00:00Z", available_at="2026-12-18T21:00:00Z",
+                generated_at="2026-12-22T00:00:00Z", source="test", provider="test",
+                feed="historical_eod_snapshot", license_scope="internal_readonly_derived",
+                adjustment="split_adjusted_unknown_dividend", units="USD/shares",
+                corporate_action_version="provider_adjusted", manifest_version="test",
+                quality=DataQuality(status="ok", coverage=1.0), payload={"close": 230.0},
+            ),
+        },
+        raw_frames={"market_context": {"vol_family": vf, "spy_forecast": fc}},
+    )
+    bundle_missing_date = SnapshotBundle(
+        instrument_id="US:EQUITY:TSLA", symbol="TSLA",
+        snapshots={"market_context": mkt_snap},
+        raw_frames={"market_context": {"vol_family": vf, "spy_forecast": fc}},
+    )
+    facade = SQMFacade(root=ROOT)
+
+    # 1) Missing price_as_of column on board_overrides MUST raise ValueError (never bypass!)
+    bad_board = pd.DataFrame({"代码": ["AAPL"], "顶部结论": [""], "止损%": [-0.08]})
+    with pytest.raises(ValueError, match="price_as_of"):
+        facade.evaluate([bundle_fresh], value_picks={"AAPL"}, board_overrides=bad_board, as_of="2026-12-18", run_domains=False)
+
+    # 2) Missing as_of across both arg and snapshots MUST raise ValueError (never bypass!)
+    no_date_bundle = SnapshotBundle(instrument_id="US:EQUITY:NVDA", symbol="NVDA", snapshots={}, raw_frames={})
+    with pytest.raises(ValueError, match="as_of"):
+        facade.evaluate([no_date_bundle], value_picks={"NVDA"}, run_domains=False)
+
+    # 3) Bundle missing kline.as_of MUST be excluded by date gate (only fresh AAPL passes!)
+    res = facade.evaluate([bundle_fresh, bundle_missing_date], value_picks={"AAPL", "TSLA"}, as_of="2026-12-18", run_domains=False)
+    assert [d["代码"] for d in res.official_decisions] == ["AAPL"]
+    assert res.provenance["date_gate_enforced"] is True
+    assert res.provenance["date_gate_excluded_symbols"] == ["TSLA"]
+
+    # 4) Stale/missing price_as_of rows on board_overrides are strictly excluded (never enter official_decisions)
+    mixed_board = pd.DataFrame({
+        "代码": ["AAPL", "TSLA", "MU"],
+        "顶部结论": ["", "", ""],
+        "止损%": [-0.08, -0.08, -0.08],
+        "price_as_of": ["2026-12-18", "2026-12-10", None],
+    })
+    res2 = facade.evaluate([bundle_fresh], value_picks={"AAPL", "TSLA", "MU"}, board_overrides=mixed_board, as_of="2026-12-18", run_domains=False)
+    assert [d["代码"] for d in res2.official_decisions] == ["AAPL"]
+    assert set(res2.provenance["date_gate_excluded_symbols"]) == {"TSLA", "MU"}
 
 
 def test_masters_integration_and_legacy_models_retirement_and_preservation():
