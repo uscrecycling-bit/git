@@ -358,7 +358,7 @@ def test_aqmre_see_research_bridge_enforces_sealed_period_and_compares_models():
     assert short_report.see_feedback[0].target_engine == "DME"
 
 
-@pytest.mark.parametrize("ticker", ["TSLA", "NVDA", "SPY", "QQQ"])
+@pytest.mark.parametrize("ticker", ["TSLA", "NVDA", "SPCX", "VST", "SPY", "QQQ"])
 def test_real_repo_data_consistency_and_deterministic_replay(ticker: str):
     """Data consistency test: DataCenterAdapter matches RepositoryReader and replays deterministically across all 10 domains."""
     kline_file = ROOT / "data" / "kline" / f"{ticker}.csv"
@@ -400,3 +400,39 @@ def test_real_repo_data_consistency_and_deterministic_replay(ticker: str):
         assert r1.probability is None
         ok, issues = audit_provenance_completeness(r1)
         assert ok, (ticker, dom_id, issues)
+
+
+
+def test_six_symbol_e2e_one_snapshot_bundle_and_one_sqm_result():
+    """End-to-end contract: six real repository symbols -> ten observations -> one official SQM result."""
+    from quant_lab.unified_model import expected_completed_session
+    from quant_lab.v3 import SQMFacade, to_sixa_compat_view
+
+    symbols = ("TSLA", "NVDA", "SPCX", "VST", "SPY", "QQQ")
+    target = expected_completed_session()
+    adapter = DataCenterAdapter(root=ROOT)
+    bundles = [adapter.load_bundle(symbol) for symbol in symbols]
+    result = SQMFacade(root=ROOT).evaluate(
+        bundles, value_picks=set(), as_of=target, run_domains=True,
+    )
+
+    assert set(result.observations) == set(symbols)
+    assert all(set(result.observations[symbol]) == set(DOMAIN_IDS) for symbol in symbols)
+    for symbol, domains in result.observations.items():
+        for domain_id, payload in domains.items():
+            assert payload["symbol"] == symbol
+            assert payload["vote_weight"] == 0.0
+            assert payload["probability"] is None
+            assert payload["status"] in {"observation", "unavailable", "degraded"}
+            assert all(item["as_of"] is None or item["as_of"][:10] <= target
+                       for item in payload["evidence"])
+    assert {row["代码"] for row in result.official_decisions} == set(symbols)
+    assert all(row.get("price_as_of") == target for row in result.official_decisions)
+
+    shared = to_sixa_compat_view(result)
+    assert set(shared["instruments"]) == set(symbols)
+    assert shared["formal_model_registry"]["model_id"] == "SQM"
+    for symbol in symbols:
+        assert shared["instruments"][symbol]["sqm"]["conclusion"] == next(
+            row["统一结论"] for row in result.official_decisions if row["代码"] == symbol
+        )
