@@ -98,6 +98,7 @@ def main():
     # 2) 价格（含非成分股）
     hist = yf.download(tickers, period="2y", auto_adjust=True, progress=False, group_by="ticker")
     sqm_results = um.load_formal_results(ROOT / "data/resonance_board.csv")
+    target_session = um.expected_completed_session()
     fh = pp.finra_history(days=21)
     closes = {}
     rows = []
@@ -139,7 +140,7 @@ def main():
             row["p_res_first"] = round(log(spot / s_px) / log(r_px / s_px) * 100)
         for k, name in (("VALUE", "value"), ("MOMENTUM", "momentum"), ("LOWRISK", "lowrisk"), ("MONEYFLOW", "moneyflow"), ("TOTAL", "total")):
             row[name] = pctl(comp[k], tk) if k in comp else None
-        row.update(sqm_fields(sqm_results, tk, d.index[-1]))
+        row.update(sqm_fields(sqm_results, tk, target_session))
         rows.append(row)
 
     dp = pp.darkpool_signal(fh[fh["Symbol"].isin(closes)] if not fh.empty else fh, pd.Series(closes))
