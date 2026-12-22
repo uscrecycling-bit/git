@@ -664,3 +664,6 @@ def test_readonly_discord_workflow_pins_currently_reviewed_bot_code():
     assert "ref: e522db42b2bb219bb9b2cb0153da173d2eae7ab6" not in workflow
     assert "path: bot-source" in workflow
     assert "contents: read" in workflow
+    assert "message_content_intent" in workflow
+    assert 'default: "disabled"' in workflow
+    assert "report:MU" in workflow
