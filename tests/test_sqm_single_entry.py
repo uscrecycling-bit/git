@@ -89,16 +89,22 @@ def test_nyse_calendar_weekend_holiday_and_stale_source(tmp_path):
 
 def test_website_sixa_discord_and_report_share_one_formal_result(tmp_path):
     day = expected_completed_session()
+    tickers = ["TSLA", "NVDA", "SPCX", "PG"]
+    conclusions = ["✅ 买（价值因子）", "🟠 减仓", "— 观察（未验证信号 0 权重）", "🔴 离场"]
+    positions = [0.08, 0.04, 0.0, 0.0]
     path = tmp_path / "data" / "resonance_board.csv"
     path.parent.mkdir()
-    pd.DataFrame([{"代码": "TSLA", "price_as_of": day, "统一结论": "✅ 买（价值因子）",
-                   "统一仓位": 0.08, "正式状态": "current"}]).to_csv(path, index=False)
+    pd.DataFrame([{"代码": ticker, "price_as_of": day, "统一结论": conclusion,
+                   "统一仓位": position, "正式状态": "current"}
+                  for ticker, conclusion, position in zip(tickers, conclusions, positions)]).to_csv(path, index=False)
     results = load_formal_results(path)
-    website = sqm_fields(results, "TSLA", day)
-    sixa = sqm_payload(results, "TSLA", day)
-    discord = append_sqm_result("分析正文", tmp_path, "TSLA")
-    report = format_formal_sqm(tmp_path, "TSLA", day)
-    assert website["formal_conclusion"] in discord and website["formal_conclusion"] in report
-    assert f"{website['formal_position_pct']:.1f}%" in discord
-    assert sixa["conclusion"] == website["formal_conclusion"]
-    assert sixa["position_pct"] == website["formal_position_pct"]
+    for ticker in tickers:
+        website = sqm_fields(results, ticker, day)
+        sixa = sqm_payload(results, ticker, day)
+        discord = append_sqm_result("分析正文", tmp_path, ticker)
+        report = format_formal_sqm(tmp_path, ticker, day)
+        assert website["formal_conclusion"] in discord and website["formal_conclusion"] in report
+        assert f"{website['formal_position_pct']:.1f}%" in discord
+        assert sixa["conclusion"] == website["formal_conclusion"]
+        assert sixa["position_pct"] == website["formal_position_pct"]
+        assert sixa["status"] == website["sqm_status"] == "current"
