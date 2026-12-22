@@ -24,26 +24,29 @@ from .gate import (
     STALE_DAYS, VOL_FLOOR, market_gate, panic_subsiding, vol_factor,
 )
 from .scoring import score_candidates
-from .outputs import current_result, expected_completed_session, formal_sqm_result, format_formal_sqm, latest_exchange_session, load_formal_results, shared_analysis_result, format_shared_analysis
+from .outputs import MISMATCH, STALE_EXIT_DAYS, current_result, expected_completed_session, formal_sqm_result, format_formal_sqm, latest_exchange_session, load_formal_results, shared_analysis_result, format_shared_analysis, stale_conclusions
 
 
 def evaluate(board: pd.DataFrame, picks: set, gate: dict, *, as_of=None) -> pd.DataFrame:
-    """Evaluate the official SQM path; optionally exclude rows without an as-of daily bar."""
+    """Evaluate the official SQM path; optionally exclude rows without an as-of daily bar.
+
+    仓位按全部入选股票分配，再剔除日线没到当天的：缺数据的那份额度空着，不会挪给其他股票。"""
     if "代码" not in board.columns:
         raise ValueError("SQM board requires a 代码 column")
     rows = board.copy()
+    fresh = None
     if as_of is not None:
         if "price_as_of" not in rows.columns:
             raise ValueError("SQM as_of evaluation requires price_as_of for every row")
         target = pd.Timestamp(latest_exchange_session(as_of)).date()
         dates = pd.to_datetime(rows["price_as_of"], errors="coerce").dt.date
-        rows = rows.loc[dates == target].copy()
+        fresh = (dates == target).to_numpy()
     rows = rows.set_index("代码")
     scores = score_candidates(rows.index, picks)
     result = apply_discipline(rows, scores, gate)
     if "price_as_of" in rows.columns:
         result["price_as_of"] = rows["price_as_of"].to_numpy()
-    return result
+    return result if fresh is None else result.loc[fresh].reset_index(drop=True)
 
 
 class SQM:

@@ -70,7 +70,8 @@ def sqm_fields(results, ticker: str, as_of) -> dict:
     result = um.current_result(results, ticker, as_of)
     return {"formal_conclusion": result["conclusion"],
             "formal_position_pct": round(result["position"] * 100, 2),
-            "sqm_status": result["status"], "sqm_as_of": result["as_of"]}
+            "sqm_status": result["status"], "sqm_as_of": result["as_of"],
+            **({"sqm_last_exit": result["last_exit"]} if result.get("last_exit") else {})}
 
 def main():
     import yfinance as yf

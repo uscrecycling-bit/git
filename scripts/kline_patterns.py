@@ -207,17 +207,22 @@ def export_flow_universe(end):
         print(f"最活跃股票 {len(liquid)} 只（成交额排名，股价 ≥5 美元）")
     except Exception as e:  # noqa: BLE001
         print(f"活跃股名单失败：{type(e).__name__}")
-    names = list(dict.fromkeys(names))
+    names = list(dict.fromkeys(str(t).replace("-", ".") for t in names))      # Alpaca 写法是 BRK.B；文件名才用 BRK-B
     print(f"导出日 K：{len(names)} 只")
     out = ROOT / "data/kline"
     start = pd.Timestamp("2016-01-04", tz="UTC")
     fixes = outliers.load()
-    for i in range(0, len(names), 50):
-        part = names[i:i + 50]
+    todo = [names[i:i + 50] for i in range(0, len(names), 50)]
+    while todo:
+        part = todo.pop(0)
         try:
             got = ad.bars(part, start.to_pydatetime(), end.to_pydatetime(), adjustment="all")
         except Exception as e:  # noqa: BLE001
-            print(f"导出 {part[0]}… 失败：{type(e).__name__}")
+            why = getattr(getattr(e, "response", None), "status_code", "") or type(e).__name__
+            if len(part) > 1:       # 一个 Alpaca 不认的代码会让整批 50 只报错：对半拆开，只丢真正有问题的那只
+                todo += [part[:len(part) // 2], part[len(part) // 2:]]
+            else:
+                print(f"导出 {part[0]} 失败：{why}")
             continue
         for sym, df in got.items():
             if df is None or len(df) < 20:

@@ -1063,7 +1063,7 @@ def main():
     for k in ("选股分", "统一结论", "统一仓位"):
         r[k] = r["代码"].map(ucall[k])
     r["正式状态"] = np.where(r["price_as_of"].eq(pd.Timestamp(day).date().isoformat()) & r["统一结论"].notna(), "current", "stale")
-    r["统一结论"] = r["统一结论"].fillna("— 数据日期不符（不进正式名单）")
+    r["统一结论"] = r["统一结论"].fillna(um.stale_conclusions(r, day))
     r["统一仓位"] = r["统一仓位"].fillna(0.0)
     r["选股分"] = r["选股分"].fillna(0.0)
     msc = master_scores(sm)
@@ -1179,7 +1179,7 @@ def main():
             pass  # 三合一成绩单已停记（用户 2026-12-05 定，历史文件保留）；不要改回 sg.write——Muse 审核 2026-12-05 注明
         un = [{"代码": x["代码"], "方向": "空" if x["统一结论"].startswith(("🟠", "🔴")) else "多",
                "强度": 60, "止损": float(x["止损价"]) if x["统一结论"].startswith("✅") else None, "状态": "观察"}
-              for _, x in r.iterrows() if x["统一结论"].startswith(("✅", "🟠", "🔴")) and not x["财报"]]
+              for _, x in r.iterrows() if x["正式状态"] == "current" and x["统一结论"].startswith(("✅", "🟠", "🔴")) and not x["财报"]]
         if un:
             sg.write("统一模型", un, day)
         im = [{"代码": x["代码"], "方向": "多", "强度": 60 if x["结论"].startswith("✅") else 50, "止损": float(x["止损价"]), "状态": "观察"}
