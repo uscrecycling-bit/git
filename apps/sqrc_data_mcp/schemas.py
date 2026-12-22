@@ -1,23 +1,25 @@
 """Canonical read-only market data schemas, multi-provider normalizers, and quality checks.
 
-Addresses all ChatGPT #159 review requirements:
-1. Future `as_of` / future `heartbeat` rejection with configurable minor clock-skew
-   tolerance (never falsely marked `is_realtime=True`); source-level realtime
-   eligibility (Yahoo Finance and repository snapshots are NEVER realtime) and
-   actual NYSE session verification.
-2. Exchange-calendar OHLCV integrity validation (`pandas_market_calendars` NYSE when
-   installed, with accurate built-in NYSE holiday & 13:00 ET early-close calendar
-   fallback): detects single-day AND multi-day gaps (`valid=False`, never auto-fills),
-   distinguishes `halted_dates` and pre-IPO `listing_date` from missing data, checks
-   frequency, and marks date-only timestamps explicitly as `event_time_inferred=True`.
-3. `snapshot_id` computed strictly from normalized market content, source, event
-   timestamp, frequency, and adjustment basis — completely separated from delivery
-   metadata (`received_at`, `delay_seconds`, `heartbeat_age_seconds`).
-4. Explicit `adjustment_status` (`"adjusted"` | `"unadjusted"` | `"unknown"`) and
-   `adjusted: bool | None` — NEVER defaults to `True` when provider metadata is unknown.
-5. Pure read-only format normalizers for Alpaca, Yahoo Finance, and Schwab (zero
-   OAuth, token, credential, or network calls; format conversion does NOT imply live
-   provider connectivity).
+Round-3 hardening per ChatGPT independent review of PR #159:
+1. Hard `connection_mode` + `entitlement_verified` realtime gate: only
+   `live_verified_stream` with verified entitlement and non-restricted provider
+   can ever be `is_realtime=True`; simulated/format-only bindings are ALWAYS
+   `is_realtime=False` and `source_verified=False`.
+2. Explicit timestamp columns (`event_time`, `timestamp`, `datetime`, `t`) ALWAYS
+   take precedence over date-only columns (`date`, `Date`); intraday (`frequency != "1d"`)
+   bars NEVER infer a daily close timestamp; unparseable `event_time` strings
+   (e.g. `"not-a-time"`) fail `validate_ohlcv_bars` (`valid=False`).
+3. Canonical `snapshot_id` strips ALL delivery/state metadata (`received_at`,
+   `delay_seconds`, `heartbeat_age_seconds`, `is_realtime`, `session`, `delay`,
+   `freshness`, `stream_status`, `clock_skew_detected`) so crossing the realtime
+   delay threshold or exchange session boundary does NOT change `snapshot_id`.
+4. Built-in NYSE holiday/early-close fallback covers 2024–2027 ONLY; dates outside
+   that range without `pandas_market_calendars` explicitly report
+   `calendar_source="calendar_range_unknown"` and `completeness_verified=False`.
+   Non-daily frequencies explicitly report `completeness_verified=False` and
+   `gap_check_status="intraday_gap_check_not_implemented"`.
+5. Adjustment status (`adjusted` / `adjustment_status`) defaults to `None` /
+   `"unknown"` — never defaults to `True`.
 """
 from __future__ import annotations
 
@@ -36,9 +38,21 @@ ET = ZoneInfo("America/New_York")
 UTC = timezone.utc
 
 _DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
-_DATE_COLUMN_CANDIDATES = ("date", "Date", "DATE", "日期", "timestamp", "Timestamp", "t", "datetime")
 
-# Sources that are structurally non-realtime regardless of freshness labels.
+# Explicit timestamp columns ALWAYS take precedence over date-only columns!
+_TIMESTAMP_COLUMN_CANDIDATES = (
+    "event_time",
+    "timestamp",
+    "Timestamp",
+    "datetime",
+    "t",
+    "tradeTime",
+    "quoteTime",
+)
+_DATE_ONLY_COLUMN_CANDIDATES = ("date", "Date", "DATE", "日期")
+_ALL_TIME_COLUMNS = _TIMESTAMP_COLUMN_CANDIDATES + _DATE_ONLY_COLUMN_CANDIDATES
+
+# Sources that are structurally non-realtime regardless of any dataset claim.
 NON_REALTIME_PROVIDERS = frozenset({
     "yahoo_finance",
     "repository",
@@ -46,32 +60,38 @@ NON_REALTIME_PROVIDERS = frozenset({
     "alpaca_repository",
 })
 
-# Delivery-layer keys strictly excluded from content-addressed `snapshot_id`.
+# Only explicitly verified live connections can ever qualify for realtime or verified status.
+LIVE_VERIFIED_CONNECTION_MODES = frozenset({"live_verified_stream"})
+VERIFIED_SOURCE_CONNECTION_MODES = frozenset({"repository_snapshot", "live_verified_stream"})
+
+# Delivery-layer and transport-state keys strictly excluded from canonical market `snapshot_id`.
 _DELIVERY_METADATA_KEYS = frozenset({
     "received_at",
     "delay_seconds",
     "heartbeat_age_seconds",
     "clock_skew_detected",
+    "future_timestamp_rejected",
+    "is_realtime",
+    "session",
+    "delay",
+    "freshness",
+    "stream_status",
 })
 
-# Built-in NYSE full holidays & 13:00 ET early-close sessions (2024–2027) used only
-# when `pandas_market_calendars` is not installed in a minimal stdlib environment.
+# Built-in NYSE full holidays & 13:00 ET early-close sessions (valid ONLY for 2024–2027).
+_BUILTIN_MIN_YEAR = 2024
+_BUILTIN_MAX_YEAR = 2027
 _BUILTIN_NYSE_HOLIDAYS = frozenset({
-    # 2024
     "2024-01-01", "2024-01-15", "2024-02-19", "2024-03-29", "2024-05-27",
     "2024-06-19", "2024-07-04", "2024-09-02", "2024-11-28", "2024-12-25",
-    # 2025
     "2025-01-01", "2025-01-09", "2025-01-20", "2025-02-17", "2025-04-18",
     "2025-05-26", "2025-06-19", "2025-07-04", "2025-09-01", "2025-11-27",
     "2025-12-25",
-    # 2026
     "2026-01-01", "2026-01-19", "2026-02-16", "2026-04-03", "2026-05-25",
     "2026-06-19", "2026-07-03", "2026-09-07", "2026-11-26", "2026-12-25",
-    # 2027
     "2027-01-01", "2027-01-18", "2027-02-15", "2027-03-26", "2027-05-31",
     "2027-06-18", "2027-07-05", "2027-09-06", "2027-11-25", "2027-12-24",
 })
-
 _BUILTIN_NYSE_EARLY_CLOSES = frozenset({
     "2024-07-03", "2024-11-29", "2024-12-24",
     "2025-07-03", "2025-11-28", "2025-12-24",
@@ -132,9 +152,13 @@ def _nyse_schedule_map(start_iso: str, end_iso: str) -> tuple[dict[str, tuple[da
             out[d_iso] = (op, cl)
         return out, "nyse_exchange_calendar"
     except Exception:  # noqa: BLE001
-        out = {}
-        cur = date.fromisoformat(start_iso)
+        start_d = date.fromisoformat(start_iso)
         end_d = date.fromisoformat(end_iso)
+        # Never fabricate weekday assumptions outside the verified 2024–2027 holiday table!
+        if start_d.year < _BUILTIN_MIN_YEAR or end_d.year > _BUILTIN_MAX_YEAR:
+            return {}, "calendar_range_unknown"
+        out = {}
+        cur = start_d
         while cur <= end_d:
             d_iso = cur.isoformat()
             if cur.weekday() < 5 and d_iso not in _BUILTIN_NYSE_HOLIDAYS:
@@ -151,6 +175,8 @@ def nyse_session_bounds(day: date) -> tuple[datetime | None, datetime | None, bo
     """Return `(open_et, close_et, is_half_day, calendar_source)` for a date."""
     d_iso = day.isoformat()
     sched, cal_source = _nyse_schedule_map(d_iso, d_iso)
+    if cal_source == "calendar_range_unknown":
+        return None, None, False, cal_source
     if d_iso not in sched:
         return None, None, False, cal_source
     op_et, cl_et = sched[d_iso]
@@ -161,7 +187,9 @@ def nyse_session_bounds(day: date) -> tuple[datetime | None, datetime | None, bo
 def is_nyse_regular_session_open(ts_utc: datetime) -> tuple[bool, str]:
     """Verify whether `ts_utc` falls inside an actual NYSE regular trading session."""
     dt_et = ts_utc.astimezone(ET)
-    op_et, cl_et, is_half_day, _ = nyse_session_bounds(dt_et.date())
+    op_et, cl_et, is_half_day, cal_source = nyse_session_bounds(dt_et.date())
+    if cal_source == "calendar_range_unknown":
+        return False, "calendar_range_unknown"
     if op_et is None or cl_et is None:
         return False, "exchange_closed_holiday_or_weekend"
     if op_et <= dt_et <= cl_et:
@@ -171,7 +199,7 @@ def is_nyse_regular_session_open(ts_utc: datetime) -> tuple[bool, str]:
     return False, "after_hours"
 
 
-def _coerce_date_and_event_time(raw: Any) -> dict[str, Any]:
+def _coerce_date_and_event_time(raw: Any, *, allow_inferred_close: bool = True) -> dict[str, Any]:
     """Normalize a date/timestamp/epoch into date + explicit inferred vs actual event_time metadata."""
     empty = {
         "date": None,
@@ -184,7 +212,23 @@ def _coerce_date_and_event_time(raw: Any) -> dict[str, Any]:
         return empty
 
     def inferred_from_date(d_obj: date) -> dict[str, Any]:
-        op_et, cl_et, is_half_day, _ = nyse_session_bounds(d_obj)
+        if not allow_inferred_close:
+            return {
+                "date": d_obj.isoformat(),
+                "event_time": None,
+                "event_time_inferred": True,
+                "event_time_basis": "missing_intraday_timestamp",
+                "is_half_day": False,
+            }
+        op_et, cl_et, is_half_day, cal_source = nyse_session_bounds(d_obj)
+        if cal_source == "calendar_range_unknown":
+            return {
+                "date": d_obj.isoformat(),
+                "event_time": datetime.combine(d_obj, dt_time(16, 0), tzinfo=ET).isoformat(),
+                "event_time_inferred": True,
+                "event_time_basis": "inferred_close_calendar_unknown",
+                "is_half_day": False,
+            }
         if cl_et is not None:
             basis = "inferred_nyse_early_close" if is_half_day else "inferred_nyse_regular_close"
             return {
@@ -194,7 +238,6 @@ def _coerce_date_and_event_time(raw: Any) -> dict[str, Any]:
                 "event_time_basis": basis,
                 "is_half_day": is_half_day,
             }
-        # Non-trading date (holiday/weekend) — never fabricate a regular session close!
         return {
             "date": d_obj.isoformat(),
             "event_time": datetime.combine(d_obj, dt_time(0, 0), tzinfo=ET).isoformat(),
@@ -245,17 +288,19 @@ def _coerce_date_and_event_time(raw: Any) -> dict[str, Any]:
     iso = text.replace("Z", "+00:00")
     try:
         dt = datetime.fromisoformat(iso)
-        return _coerce_date_and_event_time(dt)
+        return _coerce_date_and_event_time(dt, allow_inferred_close=allow_inferred_close)
     except ValueError:
-        if len(text) >= 10 and _DATE_RE.fullmatch(text[:10]):
-            return inferred_from_date(date.fromisoformat(text[:10]))
+        # Unparseable timestamp strings (e.g. "not-a-time") MUST NOT silently fall back!
         return empty
 
 
-def _parse_iso_datetime(value: str | None) -> datetime | None:
-    if not value:
+def parse_iso_datetime(value: str | None) -> datetime | None:
+    """Strictly parse an ISO-8601 datetime or YYYY-MM-DD date into UTC datetime."""
+    if not value or not isinstance(value, str):
         return None
-    text = str(value).strip()
+    text = value.strip()
+    if not text:
+        return None
     if _DATE_RE.fullmatch(text):
         d_obj = date.fromisoformat(text)
         _, cl_et, _, _ = nyse_session_bounds(d_obj)
@@ -270,9 +315,27 @@ def _parse_iso_datetime(value: str | None) -> datetime | None:
         return None
 
 
+def _parse_strict_event_timestamp(value: Any) -> datetime | None:
+    """Strictly parse an event_time field (must be a valid ISO timestamp, never 'not-a-time')."""
+    if not isinstance(value, str):
+        return None
+    text = value.strip()
+    if not text or _DATE_RE.fullmatch(text):
+        return None
+    try:
+        dt = datetime.fromisoformat(text.replace("Z", "+00:00"))
+        if dt.tzinfo is None:
+            return None
+        return dt.astimezone(UTC)
+    except ValueError:
+        return None
+
+
 @dataclass(frozen=True)
 class OHLCVIntegrity:
     valid: bool
+    completeness_verified: bool
+    gap_check_status: str
     bar_count: int
     frequency: str
     calendar_source: str
@@ -290,6 +353,8 @@ class OHLCVIntegrity:
     def to_dict(self) -> dict[str, Any]:
         return {
             "valid": self.valid,
+            "completeness_verified": self.completeness_verified,
+            "gap_check_status": self.gap_check_status,
             "bar_count": self.bar_count,
             "frequency": self.frequency,
             "calendar_source": self.calendar_source,
@@ -313,15 +378,12 @@ def validate_ohlcv_bars(
     halted_dates: set[str] | None = None,
     listing_date: str | None = None,
 ) -> OHLCVIntegrity:
-    """Validate canonical OHLCV bars against NYSE exchange calendar without auto-filling.
-
-    - Single-day and multi-day unexplained missing NYSE sessions both set `valid=False`.
-    - Known `halted_dates` and sessions prior to `listing_date` are separated cleanly
-      from unexplained missing-data `gaps`.
-    """
+    """Validate canonical OHLCV bars for strict timestamps, order, duplicates, and exchange gaps."""
     if not bars:
         return OHLCVIntegrity(
             valid=False,
+            completeness_verified=False,
+            gap_check_status="empty",
             bar_count=0,
             frequency=frequency,
             calendar_source="none",
@@ -350,6 +412,7 @@ def validate_ohlcv_bars(
     for row in bars:
         d_str = row.get("date")
         ev = row.get("event_time")
+        ev_dt = _parse_strict_event_timestamp(ev)
         o = _finite_float(row.get("open"))
         h = _finite_float(row.get("high"))
         lo = _finite_float(row.get("low"))
@@ -357,8 +420,13 @@ def validate_ohlcv_bars(
         v = _finite_float(row.get("volume"))
 
         row_bad = False
-        if not isinstance(d_str, str) or not _DATE_RE.fullmatch(d_str) or not ev:
+        if not isinstance(d_str, str) or not _DATE_RE.fullmatch(d_str) or ev_dt is None:
             row_bad = True
+        elif frequency != "1d" and row.get("event_time_inferred") is True:
+            row_bad = True
+        elif ev_dt.astimezone(ET).date().isoformat() != d_str:
+            row_bad = True
+
         if None in (o, h, lo, c, v):
             row_bad = True
         elif o <= 0 or h <= 0 or lo <= 0 or c <= 0 or v < 0 or h < max(o, lo, c) or lo > min(o, h, c):
@@ -368,49 +436,59 @@ def validate_ohlcv_bars(
             invalid_rows += 1
             continue
 
-        dedup_key = d_str if frequency == "1d" else str(ev)
+        dedup_key = d_str if frequency == "1d" else ev_dt.isoformat()
         if dedup_key in seen_keys:
             if dedup_key not in dups:
                 dups.append(dedup_key)
         seen_keys.add(dedup_key)
 
         d_obj = date.fromisoformat(d_str)
-        ev_dt = _parse_iso_datetime(str(ev))
         if frequency == "1d":
             if parsed_dates and d_obj < parsed_dates[-1]:
                 ordered = False
         else:
-            if parsed_times and ev_dt is not None and ev_dt < parsed_times[-1]:
+            if parsed_times and ev_dt < parsed_times[-1]:
                 ordered = False
         parsed_dates.append(d_obj)
-        if ev_dt is not None:
-            parsed_times.append(ev_dt)
+        parsed_times.append(ev_dt)
 
     gaps: list[str] = []
     halted_found: list[str] = []
     non_trading: list[str] = []
     pre_listing_excluded = 0
     cal_source = "none"
+    gap_check_status = "unverified"
+    completeness_verified = False
 
     if parsed_dates:
         min_d, max_d = min(parsed_dates), max(parsed_dates)
         sched_map, cal_source = _nyse_schedule_map(min_d.isoformat(), max_d.isoformat())
-        expected_sessions = set(sched_map.keys())
-        observed_dates = {d.isoformat() for d in parsed_dates}
-
-        non_trading = sorted(observed_dates - expected_sessions)
-        if frequency == "1d" and ordered and len(parsed_dates) >= 2:
-            for s_iso in sorted(expected_sessions):
-                s_date = date.fromisoformat(s_iso)
-                if listing_d is not None and s_date < listing_d:
-                    if s_iso not in observed_dates:
-                        pre_listing_excluded += 1
-                    continue
-                if s_iso not in observed_dates:
-                    if s_iso in halts:
-                        halted_found.append(s_iso)
-                    else:
-                        gaps.append(s_iso)
+        if cal_source == "calendar_range_unknown":
+            gap_check_status = "unknown_calendar_out_of_range"
+            issues.append("calendar_range_unknown")
+        else:
+            expected_sessions = set(sched_map.keys())
+            observed_dates = {d.isoformat() for d in parsed_dates}
+            non_trading = sorted(observed_dates - expected_sessions)
+            if frequency != "1d":
+                gap_check_status = "intraday_gap_check_not_implemented"
+                completeness_verified = False
+                issues.append("intraday_continuity_unverified")
+            elif ordered:
+                if len(parsed_dates) >= 2:
+                    for s_iso in sorted(expected_sessions):
+                        s_date = date.fromisoformat(s_iso)
+                        if listing_d is not None and s_date < listing_d:
+                            if s_iso not in observed_dates:
+                                pre_listing_excluded += 1
+                            continue
+                        if s_iso not in observed_dates:
+                            if s_iso in halts:
+                                halted_found.append(s_iso)
+                            else:
+                                gaps.append(s_iso)
+                gap_check_status = "gaps_detected" if gaps else "verified_complete"
+                completeness_verified = not gaps and not non_trading and invalid_rows == 0 and not dups
 
     if invalid_rows > 0:
         issues.append(f"invalid_ohlcv_rows:{invalid_rows}")
@@ -423,10 +501,19 @@ def validate_ohlcv_bars(
     if gaps:
         issues.append(f"date_gaps:{len(gaps)}")
 
-    # Unexplained single-day or multi-day gaps MUST fail `valid`!
-    valid = invalid_rows == 0 and ordered and not dups and not non_trading and not gaps
+    # Calendar unknown or unexplained gaps or invalid/unparseable rows MUST fail `valid`!
+    valid = (
+        invalid_rows == 0
+        and ordered
+        and not dups
+        and not non_trading
+        and not gaps
+        and cal_source != "calendar_range_unknown"
+    )
     return OHLCVIntegrity(
         valid=valid,
+        completeness_verified=completeness_verified,
+        gap_check_status=gap_check_status,
         bar_count=len(bars),
         frequency=frequency,
         calendar_source=cal_source,
@@ -451,11 +538,11 @@ def _extract_raw_rows_with_dates(frame: Any) -> list[dict[str, Any]]:
         return [dict(r) for r in frame]
     if hasattr(frame, "iterrows") and hasattr(frame, "columns"):
         cols = list(frame.columns)
-        has_date_col = any(c in cols for c in _DATE_COLUMN_CANDIDATES)
+        has_time_col = any(c in cols for c in _ALL_TIME_COLUMNS)
         rows: list[dict[str, Any]] = []
         for idx_val, series in frame.iterrows():
             rec = {str(k): (v.item() if hasattr(v, "item") else v) for k, v in series.to_dict().items()}
-            if not has_date_col:
+            if not has_time_col:
                 rec["Date"] = idx_val
             rows.append(rec)
         return rows
@@ -470,12 +557,29 @@ def _normalize_bar(
     adjustment_status: str | None = None,
     frequency: str = "1d",
 ) -> dict[str, Any]:
-    raw_date = None
-    for key in _DATE_COLUMN_CANDIDATES:
+    # 1) Prioritize explicit timestamp columns over date-only columns!
+    raw_ts = None
+    for key in _TIMESTAMP_COLUMN_CANDIDATES:
         if key in row and row[key] is not None:
-            raw_date = row[key]
+            raw_ts = row[key]
             break
-    ts = _coerce_date_and_event_time(raw_date)
+    raw_date_only = None
+    for key in _DATE_ONLY_COLUMN_CANDIDATES:
+        if key in row and row[key] is not None:
+            raw_date_only = row[key]
+            break
+
+    allow_inferred = frequency == "1d"
+    if raw_ts is not None:
+        ts = _coerce_date_and_event_time(raw_ts, allow_inferred_close=allow_inferred)
+        # If row also carries an explicit date column that conflicts with real event_time's ET date, preserve date for validator to flag!
+        if raw_date_only is not None and ts["date"] is not None:
+            d_check = _coerce_date_and_event_time(raw_date_only, allow_inferred_close=True)["date"]
+            if d_check is not None and d_check != ts["date"]:
+                ts["date"] = d_check
+    else:
+        ts = _coerce_date_and_event_time(raw_date_only, allow_inferred_close=allow_inferred)
+
     adj_bool, adj_status = normalize_adjustment_status(
         adjusted=row.get("adjusted", adjusted),
         adjustment_status=row.get("adjustment_status", adjustment_status),
@@ -588,28 +692,28 @@ def _canonical_quote(
     bid: float | None = None,
     ask: float | None = None,
     as_of_raw: Any = None,
-    session: str = "closed_daily_snapshot",
     price_basis: str = "unknown",
     adjusted: bool | None = None,
     adjustment_status: str | None = None,
     is_realtime: bool = False,
     frequency: str = "1d",
+    allow_inferred_close: bool = True,
+    quote_source_mode: str = "provider_quote_endpoint",
 ) -> dict[str, Any]:
-    """Canonical market-content quote dict (delivery metadata kept outside quote content)."""
-    ts = _coerce_date_and_event_time(as_of_raw)
+    """Canonical market-content quote dict (delivery timing stays at top-level envelope)."""
+    ts = _coerce_date_and_event_time(as_of_raw, allow_inferred_close=allow_inferred_close)
     adj_bool, adj_status = normalize_adjustment_status(adjusted=adjusted, adjustment_status=adjustment_status)
-    # Source-level hard guard: Yahoo & repository snapshots are NEVER realtime
-    effective_rt = False if provider in NON_REALTIME_PROVIDERS else bool(is_realtime)
+    effective_rt = False if provider in NON_REALTIME_PROVIDERS or quote_source_mode == "history_close_fallback" else bool(is_realtime)
     return {
         "ticker": ticker,
         "source_provider": provider,
+        "quote_source_mode": quote_source_mode,
         "date": ts["date"],
         "event_time": ts["event_time"],
         "event_time_inferred": ts["event_time_inferred"],
         "event_time_basis": ts["event_time_basis"],
         "is_half_day": ts["is_half_day"],
         "frequency": frequency,
-        "session": session,
         "price_basis": price_basis,
         "adjusted": adj_bool,
         "adjustment_status": adj_status,
@@ -625,30 +729,66 @@ def _canonical_quote(
     }
 
 
+def quote_from_canonical_bar(
+    ticker: str,
+    bar: dict[str, Any],
+    *,
+    provider: str,
+) -> dict[str, Any]:
+    """Explicit history-close fallback quote built from a canonical OHLCV bar (always non-realtime)."""
+    adj_b, adj_s = normalize_adjustment_status(
+        adjusted=bar.get("adjusted"),
+        adjustment_status=bar.get("adjustment_status"),
+    )
+    basis = "adjusted_close" if adj_b is True else "unadjusted_close" if adj_b is False else "close_adjustment_unknown"
+    return {
+        "ticker": ticker,
+        "source_provider": provider,
+        "quote_source_mode": "history_close_fallback",
+        "date": bar.get("date"),
+        "event_time": bar.get("event_time"),
+        "event_time_inferred": bool(bar.get("event_time_inferred", True)),
+        "event_time_basis": str(bar.get("event_time_basis", "missing")),
+        "is_half_day": bool(bar.get("is_half_day", False)),
+        "frequency": str(bar.get("frequency", "1d")),
+        "price_basis": basis,
+        "adjusted": adj_b,
+        "adjustment_status": adj_s,
+        "is_realtime": False,
+        "price": _finite_float(bar.get("close")),
+        "open": _finite_float(bar.get("open")),
+        "high": _finite_float(bar.get("high")),
+        "low": _finite_float(bar.get("low")),
+        "close": _finite_float(bar.get("close")),
+        "volume": _finite_float(bar.get("volume")),
+        "bid": None,
+        "ask": None,
+    }
+
+
 def normalize_alpaca_quote(
     ticker: str,
     raw: dict[str, Any],
     *,
     is_realtime: bool = False,
-    session: str = "closed_daily_snapshot",
     provider: str = "alpaca",
     adjusted: bool | None = None,
     adjustment_status: str | None = None,
     frequency: str = "1d",
 ) -> dict[str, Any]:
-    """Pure schema normalizer for an Alpaca quote dict or latest bar."""
-    close_px = _finite_float(raw.get("close", raw.get("Close", raw.get("c", raw.get("price")))))
+    """Pure schema normalizer for a raw Alpaca quote/trade payload."""
+    close_px = _finite_float(raw.get("p", raw.get("close", raw.get("Close", raw.get("c", raw.get("price"))))))
     bid = _finite_float(raw.get("bp", raw.get("bid")))
     ask = _finite_float(raw.get("ap", raw.get("ask")))
     price = close_px
     if price is None and bid is not None and ask is not None:
         price = round((bid + ask) / 2.0, 6)
-    as_of_raw = raw.get("event_time") or raw.get("t") or raw.get("date") or raw.get("Date")
+    as_of_raw = raw.get("event_time") or raw.get("t") or raw.get("timestamp") or raw.get("date") or raw.get("Date")
     adj_b, adj_s = normalize_adjustment_status(
         adjusted=raw.get("adjusted", adjusted),
         adjustment_status=raw.get("adjustment_status", adjustment_status),
     )
-    basis = "raw_trade" if is_realtime else ("adjusted_close" if adj_b is True else "unadjusted_close" if adj_b is False else "close_adjustment_unknown")
+    basis = "raw_trade" if is_realtime else ("adjusted_close" if adj_b is True else "unadjusted_close" if adj_b is False else "quote_adjustment_unknown")
     return _canonical_quote(
         ticker=ticker,
         provider=provider,
@@ -661,12 +801,13 @@ def normalize_alpaca_quote(
         bid=bid,
         ask=ask,
         as_of_raw=as_of_raw,
-        session=session,
         price_basis=basis,
         adjusted=adj_b,
         adjustment_status=adj_s,
         is_realtime=is_realtime,
         frequency=frequency,
+        allow_inferred_close=frequency == "1d",
+        quote_source_mode="provider_quote_endpoint",
     )
 
 
@@ -678,10 +819,10 @@ def normalize_yahoo_quote(
     adjustment_status: str | None = None,
     frequency: str = "1d",
 ) -> dict[str, Any]:
-    """Pure schema normalizer for Yahoo Finance quote payload (hard-locked is_realtime=False)."""
-    state = str(raw.get("marketState", "")).upper()
-    session_map = {"REGULAR": "regular", "PRE": "pre_market", "POST": "after_hours", "CLOSED": "closed_daily_snapshot"}
-    session = session_map.get(state, "closed_daily_snapshot")
+    """Pure schema normalizer for raw Yahoo Finance quote payload (hard-locked is_realtime=False)."""
+    as_of_raw = raw.get("regularMarketTime")
+    if as_of_raw is None:
+        as_of_raw = raw.get("event_time") or raw.get("timestamp") or raw.get("Date") or raw.get("date")
     return _canonical_quote(
         ticker=ticker,
         provider="yahoo_finance",
@@ -693,13 +834,14 @@ def normalize_yahoo_quote(
         volume=raw.get("regularMarketVolume", raw.get("Volume", raw.get("volume"))),
         bid=raw.get("bid"),
         ask=raw.get("ask"),
-        as_of_raw=raw.get("regularMarketTime", raw.get("Date", raw.get("date"))),
-        session=session,
+        as_of_raw=as_of_raw,
         price_basis="delayed_quote",
         adjusted=raw.get("adjusted", adjusted),
         adjustment_status=raw.get("adjustment_status", adjustment_status),
         is_realtime=False,
         frequency=frequency,
+        allow_inferred_close=frequency == "1d",
+        quote_source_mode="provider_quote_endpoint",
     )
 
 
@@ -712,12 +854,13 @@ def normalize_schwab_quote(
     adjustment_status: str | None = None,
     frequency: str = "1d",
 ) -> dict[str, Any]:
-    """Pure schema normalizer for Schwab quote JSON (zero OAuth/network)."""
+    """Pure schema normalizer for raw Schwab quote JSON (zero OAuth/network)."""
     quote = raw.get("quote", raw) if isinstance(raw, dict) else {}
+    as_of_raw = quote.get("tradeTime") or quote.get("quoteTime") or quote.get("event_time")
     return _canonical_quote(
         ticker=ticker,
         provider="schwab",
-        price=quote.get("lastPrice", quote.get("mark")),
+        price=quote.get("lastPrice", quote.get("mark", quote.get("closePrice"))),
         open_px=quote.get("openPrice"),
         high_px=quote.get("highPrice"),
         low_px=quote.get("lowPrice"),
@@ -725,13 +868,14 @@ def normalize_schwab_quote(
         volume=quote.get("totalVolume"),
         bid=quote.get("bidPrice"),
         ask=quote.get("askPrice"),
-        as_of_raw=quote.get("tradeTime", quote.get("quoteTime")),
-        session="regular" if is_realtime else "closed_daily_snapshot",
+        as_of_raw=as_of_raw,
         price_basis="raw_trade" if is_realtime else "delayed_quote",
         adjusted=quote.get("adjusted", adjusted),
         adjustment_status=quote.get("adjustment_status", adjustment_status),
         is_realtime=is_realtime,
         frequency=frequency,
+        allow_inferred_close=frequency == "1d",
+        quote_source_mode="provider_quote_endpoint",
     )
 
 
@@ -742,29 +886,46 @@ def assess_freshness_and_stream(
     as_of: str | None,
     quality_status: str,
     provider: str = "repository_snapshot",
+    connection_mode: str = "repository_snapshot",
+    entitlement_verified: bool = False,
     received_at: str | None = None,
     is_streaming: bool = False,
     realtime_entitled: bool = False,
     last_heartbeat_at: str | None = None,
+    row_event_time: str | None = None,
+    row_event_time_inferred: bool = True,
     max_heartbeat_gap_seconds: float = 90.0,
     max_realtime_delay_seconds: float = 15.0,
     max_clock_skew_seconds: float = 2.0,
     is_daily_snapshot: bool = True,
     ohlcv_integrity: OHLCVIntegrity | None = None,
 ) -> dict[str, Any]:
-    """Compute signed timestamps/delay, reject future event/heartbeat, and enforce strict realtime guard."""
+    """Compute signed timestamps/delay, reject future/mismatched events, and enforce hard realtime gate."""
     recv = received_at or utc_now_iso()
-    recv_dt = _parse_iso_datetime(recv)
-    as_of_dt = _parse_iso_datetime(as_of)
+    recv_dt = parse_iso_datetime(recv)
+    as_of_dt = parse_iso_datetime(as_of)
+    row_ev_dt = _parse_strict_event_timestamp(row_event_time) if row_event_time else None
 
-    # Signed lag (negative means event/heartbeat is in the future relative to received_at)
+    # Use explicit row_event_time when present and non-inferred, and check consistency vs dataset.as_of!
+    timestamp_mismatch = False
+    effective_event_dt = as_of_dt
+    if row_ev_dt is not None and not row_event_time_inferred:
+        if as_of_dt is not None and abs((as_of_dt - row_ev_dt).total_seconds()) > max_clock_skew_seconds:
+            timestamp_mismatch = True
+        effective_event_dt = row_ev_dt
+
     raw_delay: float | None = None
+    if recv_dt is not None and effective_event_dt is not None:
+        raw_delay = round((recv_dt - effective_event_dt).total_seconds(), 2)
+
+    # Also check dataset.as_of itself for future timestamp even if row_event_time differed
+    as_of_raw_delay: float | None = None
     if recv_dt is not None and as_of_dt is not None:
-        raw_delay = round((recv_dt - as_of_dt).total_seconds(), 2)
+        as_of_raw_delay = round((recv_dt - as_of_dt).total_seconds(), 2)
 
     raw_hb_age: float | None = None
     if is_streaming and recv_dt is not None:
-        hb_dt = _parse_iso_datetime(last_heartbeat_at)
+        hb_dt = parse_iso_datetime(last_heartbeat_at)
         if hb_dt is not None:
             raw_hb_age = round((recv_dt - hb_dt).total_seconds(), 2)
 
@@ -772,11 +933,12 @@ def assess_freshness_and_stream(
     future_event_rejected = False
     future_heartbeat_rejected = False
 
-    if raw_delay is not None:
-        if raw_delay < -max_clock_skew_seconds:
-            future_event_rejected = True
-        elif raw_delay < 0.0:
-            clock_skew_detected = True
+    for lag in (raw_delay, as_of_raw_delay):
+        if lag is not None:
+            if lag < -max_clock_skew_seconds:
+                future_event_rejected = True
+            elif lag < 0.0:
+                clock_skew_detected = True
 
     if raw_hb_age is not None:
         if raw_hb_age < -max_clock_skew_seconds:
@@ -787,8 +949,17 @@ def assess_freshness_and_stream(
     freshness = str(quality_status or "unknown")
     if future_event_rejected:
         freshness = "future"
+    elif timestamp_mismatch:
+        freshness = "invalid"
     elif ohlcv_integrity is not None and not ohlcv_integrity.valid:
-        if ohlcv_integrity.gap_count > 0 and ohlcv_integrity.invalid_rows == 0 and ohlcv_integrity.ordered and not ohlcv_integrity.has_duplicates and not ohlcv_integrity.non_trading_dates:
+        if (
+            ohlcv_integrity.gap_count > 0
+            and ohlcv_integrity.invalid_rows == 0
+            and ohlcv_integrity.ordered
+            and not ohlcv_integrity.has_duplicates
+            and not ohlcv_integrity.non_trading_dates
+            and ohlcv_integrity.calendar_source != "calendar_range_unknown"
+        ):
             freshness = "gappy"
         else:
             freshness = "invalid"
@@ -798,10 +969,10 @@ def assess_freshness_and_stream(
         stream_status = "clock_anomaly_future_event"
     elif future_heartbeat_rejected:
         stream_status = "clock_anomaly_future_heartbeat"
+    elif timestamp_mismatch:
+        stream_status = "degraded_timestamp_mismatch"
     elif is_streaming:
-        if raw_hb_age is None:
-            stream_status = "disconnected"
-        elif raw_hb_age > max_heartbeat_gap_seconds:
+        if raw_hb_age is None or raw_hb_age > max_heartbeat_gap_seconds:
             stream_status = "disconnected"
         elif clock_skew_detected:
             stream_status = "degraded_clock_skew"
@@ -821,23 +992,26 @@ def assess_freshness_and_stream(
         else:
             stream_status = "not_streaming"
 
-    # Exchange session verification
     session_open, session_label = (
         (False, "closed_daily_snapshot")
         if is_daily_snapshot
         else (is_nyse_regular_session_open(recv_dt) if recv_dt is not None else (False, "unknown"))
     )
 
-    # Hard realtime guard: requires source eligibility + explicit entitlement + open NYSE session + non-negative valid lag
+    # Hard realtime gate: requires live_verified_stream + verified entitlement + non-restricted source + open NYSE session
     source_rt_allowed = provider not in NON_REALTIME_PROVIDERS
+    live_conn_verified = connection_mode in LIVE_VERIFIED_CONNECTION_MODES
     is_realtime = bool(
         source_rt_allowed
+        and live_conn_verified
+        and entitlement_verified
         and realtime_entitled
         and is_streaming
         and not is_daily_snapshot
         and session_open
         and not future_event_rejected
         and not future_heartbeat_rejected
+        and not timestamp_mismatch
         and not clock_skew_detected
         and stream_status == "ok"
         and freshness == "fresh"
@@ -851,6 +1025,8 @@ def assess_freshness_and_stream(
         delay_label = "future_timestamp_rejected"
     elif future_heartbeat_rejected:
         delay_label = "future_heartbeat_rejected"
+    elif timestamp_mismatch:
+        delay_label = "timestamp_mismatch_rejected"
     elif freshness in ("missing", "unavailable"):
         delay_label = "unavailable"
     elif is_daily_snapshot:
@@ -876,6 +1052,7 @@ def assess_freshness_and_stream(
         "heartbeat_age_seconds": raw_hb_age,
         "clock_skew_detected": clock_skew_detected,
         "future_timestamp_rejected": future_event_rejected or future_heartbeat_rejected,
+        "timestamp_mismatch": timestamp_mismatch,
     }
 
 
@@ -898,7 +1075,7 @@ def compute_snapshot_id(
     frequency: str = "1d",
     adjustment_status: str = "unknown",
 ) -> str:
-    """Build a deterministic, versioned content-hash snapshot ID independent of delivery timestamps."""
+    """Build a deterministic, versioned content-hash snapshot ID independent of delivery/session state."""
     canonical = json.dumps(
         {
             "schema_version": schema_version,
