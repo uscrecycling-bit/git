@@ -48,6 +48,17 @@ jobs:
           name: valuation-focus
           path: out/focus
           retention-days: 7
+      - name: 首次建库：重点股票提交到本 PR 分支（临时）
+        if: github.event_name == 'pull_request'
+        env:
+          BR: ${{ github.head_ref }}
+        run: |
+          mkdir -p /tmp/f && cp out/focus/* /tmp/f/
+          git clone -q --depth 1 -b "$BR" "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" /tmp/b && cd /tmp/b
+          cp /tmp/f/* data/valuation/
+          git config user.name "github-actions[bot]"
+          git config user.email "41898341+github-actions[bot]@users.noreply.github.com"
+          git add data/valuation && git commit -qm "估值季度基本面：重点股票首次建库" && git pull -q --rebase && git push -q || true
       - name: 全部股票（每周日、手动、验证）
         if: github.event_name != 'schedule' || github.event.schedule == '41 12 * * 0'
         run: |
@@ -67,6 +78,11 @@ jobs:
           name: valuation-all
           path: out/all
           retention-days: 7
+      - name: 首次建库：全部股票以候选名放进 Release（临时）
+        if: github.event_name == 'pull_request'
+        run: |
+          mkdir -p cand && cp out/all/fundamentals_quarterly.parquet cand/c01_candidate_fundamentals.parquet && cp out/all/splits.csv cand/c01_candidate_splits.csv && cp out/all/collection_report.json cand/c01_candidate_report.json
+          gh release upload data-prices cand/*
       - name: 发布全部股票到 Release（不在 PR 里运行）
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && hashFiles('out/all/fundamentals_quarterly.parquet') != ''
         run: cp out/all/splits.csv out/all/valuation_splits.csv && gh release upload data-prices out/all/fundamentals_quarterly.parquet out/all/valuation_splits.csv --clobber
