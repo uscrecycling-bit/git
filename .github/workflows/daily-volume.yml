@@ -101,6 +101,11 @@ jobs:
           python scripts/signal_review.py || { echo "复盘出错"; echo "复盘" >> "$RUNNER_TEMP/failed.txt"; }
           python scripts/plan_monitor.py || { echo "操作台出错"; echo "操作台" >> "$RUNNER_TEMP/failed.txt"; }
 
+      - name: 收盘简报推送 Discord（Risk On/Off + 趋势卡 + 海龟）
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+        run: python scripts/discord_daily_brief.py || { echo "收盘简报推送出错"; echo "收盘简报" >> "$RUNNER_TEMP/failed.txt"; }
+
       - name: 出错提醒（被跳过的步骤发 Discord）
         if: always()
         env:
