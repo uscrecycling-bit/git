@@ -16,6 +16,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 from quant_lab import alpaca_data, economic_calendar, finnhub, news_features, sector_rotation, signals, sixa
 from quant_lab.data import load_fred
 from quant_lab.unified_model import current_result, expected_completed_session, load_formal_results
+from quant_lab.v3 import DataCenterAdapter, run_all_domains
 
 CORE = ("SPY", "QQQ", "AAPL", "MSFT", "GOOGL", "AMZN", "META", "NVDA", "TSLA")
 OUT = ROOT / "docs/sixa.json"
@@ -126,6 +127,7 @@ def make_snapshot(tickers, now, live=True, archive_recommendation=False):
     if client is not None and not client.token:
         errors["finnhub"] = "missing_api_key"
     recommendations, earnings_estimates = {}, {}
+    v3_adapter = DataCenterAdapter(root=ROOT)
     dix_metrics = sixa.dated_json(ROOT / "data/dix/latest.json", "as_of", day, 7)
     market["dix"] = dix_metrics or {"status": "missing"}
     fear = sixa.dated_json(ROOT / "data/fear_greed/market_v3.json", "as_of", day, 7)
@@ -230,8 +232,30 @@ def make_snapshot(tickers, now, live=True, archive_recommendation=False):
         if ticker in formal:
             dims["FA"]["status"] = "validated"
         sqm = sqm_payload(sqm_results, ticker, day)
+        analysis_bundle = isolated(
+            issues, "v3_analysis_domains",
+            lambda: v3_adapter.load_bundle(ticker),
+            None,
+        )
+        if analysis_bundle is None:
+            v3_analysis = {"schema_version": "sqrc.analysis_bundle.v1", "status": "unavailable",
+                           "as_of": None, "source": "quant_lab.v3.run_all_domains", "domains": {}}
+        else:
+            domain_results = isolated(
+                issues, "v3_analysis_domains_run",
+                lambda: run_all_domains(analysis_bundle),
+                {},
+            )
+            v3_analysis = {
+                "schema_version": "sqrc.analysis_bundle.v1",
+                "status": "current" if (analysis_bundle.get("kline") and analysis_bundle.get("kline").as_of == str(day)) else "stale",
+                "as_of": analysis_bundle.get("kline").as_of if analysis_bundle.get("kline") else None,
+                "source": "quant_lab.v3.run_all_domains / DataCenterAdapter",
+                "domains": {name: result.to_dict() for name, result in domain_results.items()},
+            }
         results[ticker] = {"price": ta.get("收盘"), "price_as_of": ta_date, "price_source": ta_source,
                            "dimensions": dims, "formal_score": formal.get(ticker), "sqm": sqm,
+                           "analysis": v3_analysis,
                            "key_levels": levels, "historical_win_rate": isolated(
                                issues, "ml_archive", lambda: blocks.model_block(ticker, day, ml), {}) if ml else {},
                            "options_gex": isolated(issues, "GEX", lambda: sixa.option_snapshot(ROOT, ticker, day), {}),
