@@ -106,3 +106,8 @@ class SchwabReadOnly:
     def quote(self,symbol): return self._get("/quotes",{"symbols":symbol})
     def history(self,symbol,**params): return self._get("/pricehistory",{"symbol":symbol,**params})
     def option_chain(self,symbol,**params): return self._get("/chains",{"symbol":symbol,**params})
+
+
+def config_from_env(env=None):
+    """Load only the documented app settings; disabled unless explicitly enabled."""
+    return SchwabConfig.from_env(env)
