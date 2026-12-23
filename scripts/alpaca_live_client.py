@@ -1,6 +1,6 @@
 """触发 Alpaca 盘中监控并解密结果（在 Claude 会话里跑，需要能用 gh）：
 
-python alpaca_live_client.py [--mode auto|now] [--workflow alpaca-live.yml] [--ref main] [--png 暗池大单.png] [--discord] [--focus MSFT]
+python alpaca_live_client.py [--mode auto|now|flow] [--workflow alpaca-live.yml] [--ref main] [--png 暗池大单.png] [--discord] [--focus MSFT]
 
 每次新生成一对密钥，私钥只放临时目录，读完即删，不写进仓库。输出一行 JSON 头（push、push_text），之后是正文。
 """
@@ -37,7 +37,7 @@ def gh(*args: str) -> bytes:
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--mode", default="auto", choices=["auto", "now"])
+    ap.add_argument("--mode", default="auto", choices=["auto", "now", "flow"])
     ap.add_argument("--workflow", default="alpaca-live.yml")
     ap.add_argument("--ref", default="main")
     ap.add_argument("--png", default="", help="暗池表格图存到哪里")

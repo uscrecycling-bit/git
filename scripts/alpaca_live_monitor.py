@@ -26,6 +26,7 @@ from discord_message import chunks  # noqa: E402
 from live_board_image import draw  # noqa: E402
 
 from quant_lab import alpaca_data as ad  # noqa: E402
+from quant_lab import live_flow as lf  # noqa: E402
 from quant_lab import live_monitor as lm  # noqa: E402
 from quant_lab import sip_sessions as ss  # noqa: E402
 
@@ -77,9 +78,10 @@ def main() -> int:
     encrypt(b"test", cert)  # 先确认公钥可用，再取数据
     now = pd.Timestamp.now(tz=ad.NY)
     try:
-        raw = lm.collect(now, names(), os.environ.get("LIVE_MODE") == "now")
-        got = lm.render(raw)
-        if raw["status"] == "ok":
+        flow = os.environ.get("LIVE_MODE") == "flow"
+        raw = lf.collect(now) if flow else lm.collect(now, names(), os.environ.get("LIVE_MODE") == "now")
+        got = lf.render(raw) if flow else lm.render(raw)
+        if raw["status"] == "ok" and not flow:
             got["detail"] = {"options": raw["options"], "board": raw["board"]}  # 供会话里看单只股票
             bad = [f[3:] for f in raw["failed"] if f.startswith("暗池 ")]
             got["png"] = base64.b64encode(draw(raw["board"], raw["day"], raw["end"], bad)).decode()
