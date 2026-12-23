@@ -1,0 +1,78 @@
+import base64
+import json
+import subprocess
+
+import pandas as pd
+import pytest
+
+from quant_lab import alpaca_data as ad
+from quant_lab import live_monitor as lm
+
+T = lambda s: pd.Timestamp(f"2026-12-23 {s}", tz=ad.NY)  # noqa: E731
+BOUNDS = (T("09:30"), T("16:00"))
+
+
+def test_windows_are_contiguous_and_not_overlapping():
+    a, b, c, d = (lm.window(T(t), BOUNDS) for t in ("10:15", "12:20", "14:12", "16:13"))
+    assert a["start"] == BOUNDS[0] and a["end"] == b["start"] == T("10:12")
+    assert b["end"] == c["start"] == T("12:12") and not c["final"]
+    assert d["final"] and d["start"] == BOUNDS[0] and d["end"] == T("16:13")
+
+
+def test_window_manual_or_between_slots_uses_open_to_now():
+    assert lm.window(T("10:05"), BOUNDS)["end"] == T("10:05")
+    assert lm.window(T("12:20"), BOUNDS, manual=True)["start"] == BOUNDS[0]
+
+
+def test_ma_cross_against_previous_close_and_slot_price():
+    closes = [100.0] * 199 + [99.0]
+    up = lm.ma_view(closes, 101.0, None)
+    assert up[20]["cross"] == up[200]["cross"] == "上穿"
+    assert lm.ma_view(closes, 101.0, 100.5)[20]["cross"] == ""
+    assert lm.ma_view(closes, 98.0, 101.0)[50]["cross"] == "跌破"
+    assert lm.ma_view(closes[:30], 98.0, None)[50]["gap"] is None
+
+
+def test_dark_row_day_total_and_new_ultra(monkeypatch):
+    seen = {}
+
+    def fake(symbol, b, session=None):
+        seen["b"] = b
+        base = {"price": 100.0, "size": 1e6, "conditions": [], "void": False, "prev_price": 99.0}
+        return [{**base, "time": T("09:40"), "notional": 6e7}, {**base, "time": T("10:00"), "notional": 6e7}, {**base, "time": T("10:01"), "notional": 1e7},
+                {**base, "time": T("10:12"), "notional": 6e7}, {**base, "time": T("10:02"), "notional": 6e7, "void": True}]
+    monkeypatch.setattr(lm.db, "big_prints", fake)
+    monkeypatch.setattr(lm.db, "prior_quote", lambda *a: {"bp": 99.0, "ap": 100.0})
+    got = lm.dark_row("SPY", BOUNDS, {"start": T("09:50"), "end": T("10:12")})
+    assert (got["trades"], got["ref_ultra_buy"], got["ref_big_buy"]) == (3, 2, 1)
+    assert [(p["time"], p["ref"]) for p in got["new"]] == [("10:00", "buy")]
+    assert seen["b"][0] - lm.db.PRE_OPEN == BOUNDS[0] and seen["b"][1] + lm.db.AFTER_CLOSE == T("10:12")
+
+
+def result(**kw):
+    index = [{"ticker": "SPY", "price": 700.0, "chg": 0.01, "ma": lm.ma_view([690.0] * 200, 700.0, 699.0)}]
+    return {"status": "ok", "day": "2026-12-23", "start": "09:30", "end": "10:12", "slot": "10:12", "final": False,
+            "index": index, "dark": [], "board": [], "options": [], "failed": []} | kw
+
+
+def test_push_only_on_news_or_final():
+    assert not lm.render(result())["push"]
+    assert lm.render(result(final=True))["push"]
+    dark = [{"ticker": "SPY", "time": "10:00", "price": 700.0, "notional": 6e7, "ref": "sell", "after": False, "special": False}]
+    got = lm.render(result(dark=dark, failed=["期权 MU（HTTP 403）"]))
+    assert got["push"] and "🔴 SPY" in got["text"] and "未读到" in got["text"] and len(got["push_text"]) <= 195
+    assert not lm.render({"status": "closed", "day": "2026-12-25"})["push"]
+
+
+def test_encrypt_round_trip(tmp_path):
+    pytest.importorskip("requests")
+    from scripts import alpaca_live_monitor as cli
+    key, cert = tmp_path / "k.pem", tmp_path / "c.pem"
+    subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", key, "-out", cert, "-days", "1", "-subj", "/CN=t"],
+                   check=True, capture_output=True)
+    body = json.dumps({"text": "大盘\n第二行"}, ensure_ascii=False).encode()
+    lines = cli.encrypt(body, base64.b64encode(cert.read_bytes()).decode())
+    assert "大盘" not in "".join(lines)
+    out = subprocess.run(["openssl", "cms", "-decrypt", "-binary", "-inform", "DER", "-inkey", key, "-recip", cert],
+                         input=base64.b64decode("".join(lines)), check=True, capture_output=True).stdout
+    assert out == body

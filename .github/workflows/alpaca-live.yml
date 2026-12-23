@@ -1,0 +1,41 @@
+# Alpaca 盘中监控：由 Claude 定时任务在美东 10:12 / 12:12 / 14:12 / 16:12 触发（scripts/alpaca_live_client.py）。
+# 仓库公开：行情只以加密形式进日志，不提交文件、不发 Discord。只读行情，不碰账户。
+name: Alpaca 盘中监控
+run-name: Alpaca 盘中监控 ${{ inputs.tag }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      cert:
+        description: "本次会话的公钥证书（PEM 的 base64；只放公钥）"
+        required: true
+      mode:
+        description: "auto = 按时点；now = 开盘到现在"
+        type: choice
+        options: [auto, now]
+        default: auto
+      tag:
+        description: "识别编号"
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  live:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -q pandas numpy requests
+      - name: 监控（结果加密）
+        env:
+          APCA_API_KEY_ID: ${{ secrets.APCA_API_KEY_ID }}
+          APCA_API_SECRET_KEY: ${{ secrets.APCA_API_SECRET_KEY }}
+          APCA_REALTIME: "1"
+          LIVE_CERT: ${{ inputs.cert }}
+          LIVE_MODE: ${{ inputs.mode }}
+        run: python scripts/alpaca_live_monitor.py

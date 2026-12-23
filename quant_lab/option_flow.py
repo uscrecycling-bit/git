@@ -37,10 +37,13 @@ def condition_sets(meta: dict[str, str]) -> tuple[set[str], set[str]]:
     return multi, void
 
 
-def chain(underlying: str, day: str, session=None) -> dict[str, dict]:
-    """当日有成交的标准合约：{合约: {volume, premium}}。快照日线不是目标日的一律不收。"""
+def chain(underlying: str, day: str, session=None, feed: str = "indicative") -> dict[str, dict]:
+    """当日有成交的标准合约：{合约: {volume, premium}}。快照日线不是目标日的一律不收。
+
+    indicative 免费但晚 15 分钟；盘中要用 opra（Algo Trader Plus）。
+    """
     out = {}
-    for page in ad._paged(f"{BASE}/snapshots/{underlying}", {"feed": "indicative", "limit": 1000}, "snapshots", session):
+    for page in ad._paged(f"{BASE}/snapshots/{underlying}", {"feed": feed, "limit": 1000}, "snapshots", session):
         for sym, snap in (page or {}).items():
             bar = (snap or {}).get("dailyBar") or {}
             if not bar.get("v") or not parse(sym) or str(pd.Timestamp(bar["t"]).tz_convert(ad.NY).date()) != day:
@@ -61,7 +64,8 @@ def big_trades(symbols: list[str], bounds, multi: set[str], void: set[str], sess
                     codes = set(codes if isinstance(codes, list) else [codes])
                     if premium < BIG or codes & void:
                         continue
-                    out.append({"symbol": sym, "premium": float(premium), "size": r["s"], "multi": bool(codes & multi)})
+                    out.append({"symbol": sym, "premium": float(premium), "size": r["s"], "multi": bool(codes & multi),
+                                "time": r.get("t"), "price": r["p"]})
     return out
 
 
