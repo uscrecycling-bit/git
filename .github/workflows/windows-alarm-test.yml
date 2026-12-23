@@ -1,0 +1,44 @@
+# 在干净的 Windows 上试装“闹钟”，并用模拟时间演练；不会真的启动任何工作流（只读权限）。
+name: Windows 闹钟测试
+
+on:
+  pull_request:
+    paths: ["windows/keep.ps1", "windows/alarm-setup.ps1", ".github/workflows/windows-alarm-test.yml"]
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  alarm:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REF: ${{ github.head_ref }}
+    steps:
+      - name: install and rehearse
+        shell: powershell
+        run: |
+          $f = "$env:TEMP\a.ps1"
+          irm "https://raw.githubusercontent.com/uscrecycling-bit/git/$env:REF/windows/alarm-setup.ps1" -OutFile $f
+          foreach ($i in 1, 2) {
+            powershell -NoProfile -ExecutionPolicy Bypass -File $f -Home2 C:\sqrc -Ref $env:REF -Test
+            if ($LASTEXITCODE -ne 0) { throw "install failed" }
+          }
+          $t = @(Get-ScheduledTask -TaskName "SQRC*")
+          if ($t.Count -ne 1 -or $t[0].Settings.MultipleInstances -ne "IgnoreNew" -or $t[0].Triggers[0].Repetition.Interval -ne "PT10M") { throw "bad task" }
+          foreach ($at in "2026-12-22 05:30", "2026-12-22 10:00", "2026-12-22 15:55", "2026-12-22 18:00", "2026-12-23 09:20", "2026-12-26 10:00") {
+            "--- $at"
+            powershell -NoProfile -ExecutionPolicy Bypass -File C:\sqrc\keep.ps1 -Home2 C:\sqrc -At $at -DryRun
+            if ($LASTEXITCODE -ne 0) { throw "check failed at $at" }
+          }
+      - name: bad login is reported, not hidden
+        shell: powershell
+        env:
+          GH_TOKEN: wrong
+        run: |
+          $ErrorActionPreference = "Continue"
+          powershell -NoProfile -ExecutionPolicy Bypass -File C:\sqrc\keep.ps1 -Home2 C:\sqrc -At "2026-12-22 10:00" -DryRun
+          if ($LASTEXITCODE -eq 0) { throw "should have failed" }
+          exit 0

@@ -1,0 +1,55 @@
+# 在干净的 Windows 上试装监控脚本：安装、加密保存、计划任务、能启动、能卸载。不用任何真实钥匙。
+name: Windows 安装测试
+
+on:
+  pull_request:
+    paths: ["windows/**", ".github/workflows/windows-setup-test.yml", "scripts/price_watch.py", "scripts/news_monitor.py"]
+
+permissions:
+  contents: read
+
+jobs:
+  setup:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      # 不用 checkout：仓库里有 CON.csv，Windows 检出会失败；和用户一样直接下载安装脚本
+      - name: 安装两遍（第二遍等于更新）
+        shell: powershell
+        env:
+          REF: ${{ github.head_ref }}
+        run: |
+          $f = "$env:TEMP\sqrc-setup.ps1"
+          irm "https://raw.githubusercontent.com/uscrecycling-bit/git/$env:REF/windows/setup.ps1" -OutFile $f
+          foreach ($i in 1, 2) {
+            powershell -NoProfile -ExecutionPolicy Bypass -File $f -Home2 C:\sqrc -Ref $env:REF -Test
+            if ($LASTEXITCODE -ne 0) { throw "install pass $i failed" }
+          }
+      - name: 检查
+        shell: powershell
+        run: |
+          $ErrorActionPreference = "Stop"
+          if ((Get-Content C:\sqrc\keys.xml -Raw) -match ">test<") { throw "keys not encrypted" }
+          # 这里的脚本没有 BOM，PowerShell 5.1 会读错中文，所以用通配符找任务、报错用英文
+          $all = @(Get-ScheduledTask -TaskName "SQRC*")
+          if ($all.Count -ne 2) { throw "expected 2 tasks, got $($all.Count)" }
+          foreach ($t in $all) {
+            if ($t.Settings.MultipleInstances -ne "IgnoreNew" -or -not $t.Triggers[0].Repetition.Interval) { throw "bad task settings" }
+            $t.Triggers[0] | Select-Object StartBoundary, DaysOfWeek, @{n="Every";e={$_.Repetition.Interval}}, @{n="For";e={$_.Repetition.Duration}}
+          }
+          foreach ($s in "price_watch", "news_monitor") {
+            powershell -NoProfile -ExecutionPolicy Bypass -File C:\sqrc\git\windows\run.ps1 -Name $s -Home2 C:\sqrc -Check
+            if ($LASTEXITCODE -ne 0) { Get-Content (Get-ChildItem C:\sqrc\logs\$s*.log) -Encoding UTF8; throw "$s failed to start" }
+          }
+          Get-Content C:\sqrc\logs\*.log -Encoding UTF8 | Select-Object -First 6
+          Set-Location C:\sqrc\git
+          $env:PYTHONUTF8 = "1"
+          C:\sqrc\venv\Scripts\python.exe -c "import sys; sys.path[:0]=['scripts','.']; import price_watch as p; print(len(p.focus()), len(p.custom_levels()), p.pd.Timestamp.now(tz=p.NY))"
+          if ($LASTEXITCODE -ne 0) { throw "config not readable" }
+          "{0:N0} MB" -f ((Get-ChildItem C:\sqrc\git -Recurse -Force | Measure-Object Length -Sum).Sum / 1MB)
+      - name: 卸载
+        shell: powershell
+        run: |
+          powershell -NoProfile -ExecutionPolicy Bypass -File C:\sqrc\git\windows\uninstall.ps1 -Home2 C:\sqrc
+          if (Get-ScheduledTask -TaskName "SQRC*" -ErrorAction SilentlyContinue) { throw "tasks left" }
+          if (Test-Path C:\sqrc\keys.xml) { throw "keys left" }
