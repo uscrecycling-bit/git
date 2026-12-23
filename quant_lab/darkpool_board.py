@@ -160,10 +160,10 @@ def summarize(symbol: str, session_date, tagged: list[dict], pre: list[dict] = (
     return {k: round(v, 2) if isinstance(v, float) and k not in {"classified_fraction", "ref_buy_share", "unsignable_share"} else v for k, v in row.items()}
 
 
-def day_bar(symbol: str, session_date, session=None) -> dict:
-    """当日不复权日线，和逐笔成交价同口径。"""
+def day_bar(symbol: str, session_date, close: pd.Timestamp, session=None) -> dict:
+    """当日不复权日线，和逐笔成交价同口径。end 用收盘时刻：只写日期会算到当天 24:00，免费档返回 403。"""
     day = str(pd.Timestamp(session_date).date())
-    params = {"timeframe": "1Day", "start": day, "end": day, "adjustment": "raw", "feed": "sip", "limit": 1}
+    params = {"timeframe": "1Day", "start": ad._iso(day), "end": ad._iso(close), "adjustment": "raw", "feed": "sip", "limit": 1}
     bars = ad._get(f"{ad.BASE}/{symbol}/bars", params, session).get("bars") or []
     if not bars or str(pd.Timestamp(bars[0]["t"]).tz_convert(ad.NY).date()) != day:
         return {}
@@ -177,7 +177,7 @@ def build(symbol: str, session_date, bounds, session=None, prev_after_cost: floa
     pre = [p for p in prints if p["time"] < bounds[0]]
     regular = [p for p in prints if p["time"] >= bounds[0]]
     tagged = tag(regular, bounds[1], lambda t: prior_quote(symbol, t, session))
-    bar = day_bar(symbol, session_date, session)
+    bar = day_bar(symbol, session_date, bounds[1], session)
     row = summarize(symbol, session_date, tagged, pre)
     extra = {"void_trades": len(void), "void_notional": float(sum(p["notional"] for p in void)),
              **cost_view(tagged, bar.get("close"), bar.get("vwap")),

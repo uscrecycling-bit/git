@@ -122,3 +122,14 @@ def test_ref_covers_contingent_and_after_close():
     assert (r["ref_buy_trades"], r["ref_sell_trades"], r["ref_ultra_buy"], r["ref_big_sell"]) == (1, 1, 1, 1)
     assert r["ref_buy_share"] == 0.75 and r["ref_lean"] == "买" and r["unsignable_share"] == 1.0
     assert r["buy_notional"] == r["sell_notional"] == 0
+
+
+def test_day_bar_never_asks_past_the_close(monkeypatch):
+    seen = {}
+
+    def get(url, params, session=None):
+        seen.update(params)
+        return {"bars": [{"t": "2026-12-22T05:00:00Z", "o": 1.0, "c": 2.0, "vw": 1.5}]}
+    monkeypatch.setattr(ad, "_get", get)
+    assert db.day_bar("X", DAY, BOUNDS[1]) == {"open": 1.0, "close": 2.0, "vwap": 1.5}
+    assert (seen["start"], seen["end"]) == ("2026-12-22T05:00:00Z", "2026-12-22T21:00:00Z")
