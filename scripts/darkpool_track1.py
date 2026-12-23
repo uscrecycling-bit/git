@@ -27,7 +27,7 @@ from quant_lab import sip_sessions as ss  # noqa: E402
 from quant_lab.darkpool_board import prior_quote  # noqa: E402
 
 BIG, ULTRA = 5_000_000, 50_000_000
-OUT = ROOT / "reports" / "darkpool_track1"
+OUT = ROOT / "reports" / "darkpool_board"
 GREEN, RED, GREY, FG = "#3ddc84", "#ff5a5f", "#8b949e", "#e6edf3"
 
 
@@ -163,8 +163,8 @@ def main(argv: list[str]) -> int:
     d = pd.DataFrame(rows).sort_values(["trades", "notional"], ascending=False)
     OUT.mkdir(parents=True, exist_ok=True)
     name = str(target.date())
-    d.to_csv(OUT / f"{name}.csv", index=False)
-    draw(d, name, OUT / f"{name}.png")
+    d.to_csv(OUT / f"track1-{name}.csv", index=False)
+    draw(d, name, OUT / f"track1-{name}.png")
     return 0
 
 
