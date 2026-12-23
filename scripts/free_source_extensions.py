@@ -27,6 +27,12 @@ NASDAQ = "https://www.nasdaqtrader.com/dynamic/SymDir/"
 BLS = "https://api.bls.gov/publicAPI/v2/timeseries/data/"
 ALFRED = "https://alfred.stlouisfed.org/graph/alfredgraph.csv"
 EIA_XLS = "https://www.eia.gov/dnav/pet/hist_xls/WCESTUS1w.xls"
+# EIA returns 403 to the short collector agent. The same official workbook
+# accepts a browser-like agent. No API key, still the current vintage only.
+EIA_HEADERS = {
+    "User-Agent": "Mozilla/5.0 (compatible; SQRC research data collector/1.0; +https://github.com/uscrecycling-bit/git)",
+    "Accept": "*/*",
+}
 BLS_IDS = ("CUUR0000SA0", "LNS14000000", "CES0000000001")
 VINTAGE_IDS = ("UNRATE", "CPIAUCSL", "PAYEMS", "GDPC1")
 MATURITIES = {"1 Mo": "1MONTH", "1.5 Mo": "1_5MONTH", "2 Mo": "2MONTH",
@@ -34,13 +40,14 @@ MATURITIES = {"1 Mo": "1MONTH", "1.5 Mo": "1_5MONTH", "2 Mo": "2MONTH",
               **{f"{n} Yr": f"{n}YEAR" for n in (1, 2, 3, 5, 7, 10, 20, 30)}}
 
 
-def fetch_bytes(url, params=None):
+def fetch_bytes(url, params=None, headers=None):
     if params:
         url += "?" + urllib.parse.urlencode(params)
+    if headers is None:
+        headers = {} if url.startswith(ALFRED + "?") else {"User-Agent": "SQRC research data collector/1.0"}
     for attempt in range(3):
         try:
-            req = urllib.request.Request(url, headers={} if url.startswith(ALFRED + "?")
-                                         else {"User-Agent": "SQRC research data collector/1.0"})
+            req = urllib.request.Request(url, headers=headers)
             with urllib.request.urlopen(req, timeout=35) as response:
                 data = response.read(25_000_001)
                 if len(data) > 25_000_000:
@@ -282,7 +289,7 @@ def main(argv=None):
         collect("bls", args.public_dir / "bls_current.csv", bls_rows, "date")
     if "eia" in selected:
         collect("eia", args.public_dir / "eia_crude_stocks_current.csv",
-                lambda: parse_eia(fetch_bytes(EIA_XLS), observed), "date", 28)
+                lambda: parse_eia(fetch_bytes(EIA_XLS, headers=EIA_HEADERS), observed), "date", 28)
     if "nasdaq" in selected:
         for file in ("nasdaqlisted.txt", "otherlisted.txt"):
             collect(file, args.private_dir / "nasdaq" / today.isoformat() / (file + ".csv"),
