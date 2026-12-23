@@ -21,6 +21,33 @@ def read_list(name):
     return [t.strip().upper() for line in p.read_text().splitlines() for t in line.split("#")[0].replace(",", " ").split() if t.strip()]
 
 
+def turtle_text(ts: pd.DataFrame, names: list[str]) -> str:
+    """海龟信号：重点股今天的变化 → 模拟持仓 → 快到突破价的 → 全市场新入场 / 离场。同一只两套系统都有时，突破价和止损相同就合并。"""
+    ts = ts.assign(事件=ts["事件"].fillna(""))
+    mine = ts[ts["代码"].isin(names)].sort_values("代码", key=lambda c: c.map({t: i for i, t in enumerate(names)}), kind="stable")
+    n = lambda v: f"{v:.2f}" if pd.notna(v) else "—"  # noqa: E731
+    act = {"入场": "🆕", "加仓": "➕", "离场": "🔴", "止损": "🔴"}
+    L = [f"🐢 **海龟信号 · {ts['日期'].max()} 收盘**（重点股 {mine['代码'].nunique()} 只）"]
+    ev = mine[mine["事件"].isin(act)]
+    L += ["**今天的变化**"] + ([f"{act[r['事件']]} **{r['代码']}** {r['系统']} {r['事件']}　收盘 {n(r['收盘'])}　止损 {n(r['止损'])}" for _, r in ev.iterrows()] or ["没有"])
+    hold = mine[(mine["持仓Unit"] > 0) & ~mine["事件"].isin(["离场", "止损"])]
+    if len(hold):
+        L.append("**模拟持仓**（不是你的账户）")
+        for (t, u, avg, stop, nxt), g in hold.groupby(["代码", "持仓Unit", "均价", "止损", "突破价"], sort=False):
+            r = g.iloc[0]
+            L.append(f"• {t} {'+'.join(g['系统'])}　{u:g} 份　现价 {n(r['收盘'])}（{r['收盘'] / avg - 1:+.1%}）　止损 {n(stop)}　突破价 {n(nxt)}")
+    near = mine[(mine["持仓Unit"] == 0) & (mine["事件"] == "") & mine["距突破"].between(-0.03, 0)]
+    if len(near):
+        L.append("**快到突破价**（3% 以内）：" + "；".join(f"{r['代码']} {r['系统']} {n(r['突破价'])}（差 {-r['距突破']:.1%}）" for _, r in near.iterrows()))
+    rest = ts[~ts["代码"].isin(names)]
+    for title, kinds in (("其他新入场", ["入场"]), ("其他离场 / 止损", ["离场", "止损"])):
+        x = rest[rest["事件"].isin(kinds)].drop_duplicates("代码")
+        if len(x):
+            L.append(f"**{title}** {len(x)} 只：" + "、".join(x["代码"].head(12)) + (" …" if len(x) > 12 else ""))
+    L.append("-# S1 = 20 日突破，S2 = 55 日突破；收盘确认，次日开盘执行。历史胜率多在 2–4 成，靠少数大涨。观察 0 票。")
+    return "\n".join(L)
+
+
 def build() -> list[str]:
     msgs = []
     ro = pd.read_csv(ROOT / "data" / "risk_on_off.csv").dropna(subset=["score"])
@@ -44,15 +71,7 @@ def build() -> list[str]:
         lines.append(f"{t:<5}{r['收盘']:>9.2f} {r['涨跌%']:+6.2f}%  {trend}{stack:<10} 20{dot(20)}60{dot(60)}200{dot(200)}  {r['EWT'] if isinstance(r['EWT'], str) else ''}")
     msgs.append("\n".join(head + ["```", "代码      收盘    涨跌   趋势        均线(价在上🟢)  EWT", *lines, "```"]))
     ts = pd.read_csv(ROOT / "data" / "turtle_scan.csv")
-    new = ts[ts["事件"] == "入场"]
-    wl_ev = ts[ts["代码"].isin(wl) & ts["事件"].notna() & (ts["事件"] != "")]
-    t_lines = []
-    if len(wl_ev):
-        t_lines.append("Watchlist：" + "；".join(f"{r['代码']} {r['系统']} {r['事件']}" + (f"（止损 {r['止损']:g}）" if pd.notna(r["止损"]) else "") for _, r in wl_ev.iterrows()))
-    if len(new):
-        top = new.drop_duplicates("代码").head(12)["代码"].tolist()
-        t_lines.append(f"今日新入场 {new['代码'].nunique()} 只：{', '.join(top)}{' …' if new['代码'].nunique() > 12 else ''}")
-    msgs.append("🐢 **海龟信号**（Trend Following · 观察 0 票）\n" + ("\n".join(t_lines) if t_lines else "今日无新信号"))
+    msgs.append(turtle_text(ts, list(dict.fromkeys(wl + read_list("focus.txt")))))
     msgs[-1] += "\n-# 趋势 = 收盘相对 200 日线；EWT 为规则化波浪（观察）。不构成投资建议。"
     return msgs
 
