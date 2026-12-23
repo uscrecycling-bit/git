@@ -65,7 +65,7 @@ def big_trades(symbols: list[str], bounds, multi: set[str], void: set[str], sess
                     if premium < BIG or codes & void:
                         continue
                     out.append({"symbol": sym, "premium": float(premium), "size": r["s"], "multi": bool(codes & multi),
-                                "time": r.get("t"), "price": r["p"]})
+                                "time": r.get("t"), "price": r["p"], "codes": "".join(sorted(codes))})
     return out
 
 
