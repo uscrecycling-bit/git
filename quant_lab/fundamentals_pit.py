@@ -127,8 +127,9 @@ def annual_events(facts: dict) -> pd.DataFrame:
     if gp.empty:
         rev = _duration(_rows(facts, REV_TAGS, "USD"), 350, 380)
         cogs = _duration(_rows(facts, COGS_TAGS, "USD"), 350, 380)
-        gp = rev.merge(cogs[["end", "val", "filed", "accession"]], on="end", suffixes=("", "_c"))
-        gp["val"] = gp["val"] - gp["val_c"]
+        if not rev.empty and not cogs.empty:       # 缺一边就没有毛利；空表的日期列类型不同，直接合并会报错
+            gp = rev.merge(cogs[["end", "val", "filed", "accession"]], on="end", suffixes=("", "_c"))
+            gp["val"] = gp["val"] - gp["val_c"]
     ocf = _duration(_rows(facts, OCF_TAGS, "USD"), 350, 380)
     assets = _instant(_rows(facts, ASSET_TAGS, "USD"))
 

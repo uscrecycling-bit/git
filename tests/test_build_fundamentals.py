@@ -187,3 +187,13 @@ def test_failure_summary_groups_by_reason():
     f.append({"ticker": "C", "error_type": "HTTPError", "error": "429 for url: https://x"})
     out = bf.failure_summary(f)
     assert out[0].startswith("2 家") and "A, B" in out[0] and len(out) == 2 and "https" not in out[1]
+
+
+def test_company_with_revenue_but_no_cost_does_not_crash():
+    from quant_lab import fundamentals_pit as fp
+
+    row = {"start": "2020-01-01", "end": "2020-12-31", "filed": "2021-02-15", "val": 10.0, "form": "10-K", "accn": "a"}
+    g = {"NetIncomeLoss": {"units": {"USD": [row]}}, "Revenues": {"units": {"USD": [row]}},
+         "Assets": {"units": {"USD": [{**row, "start": None, "val": 100.0}]}}}
+    out = fp.annual_events({"facts": {"us-gaap": g}})
+    assert out["净利润"].dropna().tolist() == [10.0] and "盈利能力" not in out

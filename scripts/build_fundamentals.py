@@ -163,7 +163,7 @@ def main(argv: list[str]) -> int:
     parser.add_argument("output_dir")
     parser.add_argument("sessions")
     parser.add_argument("--previous", required=True, help="previously published PIT snapshot; used as rollback/stale fallback")
-    parser.add_argument("--sample", default="", help="诊断：只查这几只（逗号分隔），打印每只的结果，不生成候选快照")
+    parser.add_argument("--sample", default="", help="诊断：只查这几只（逗号分隔，ALL = 全部），打印每只的结果，不生成候选快照")
     parser.add_argument("--core-tickers", help="one core ticker per line; defaults to the fixed P0 equity watchlist")
     args = parser.parse_args(argv)
     src, out, sessions_path, previous_path = map(Path, (args.tickers, args.output_dir, args.sessions, args.previous))
@@ -173,7 +173,7 @@ def main(argv: list[str]) -> int:
     if not previous_path.is_file():
         raise SystemExit(f"previous PIT snapshot missing; refusing to publish without fallback: {previous_path}")
     tickers = set(tickers_from(src))
-    if args.sample:
+    if args.sample and args.sample.strip().upper() != "ALL":
         tickers = {t.strip().upper() for t in args.sample.split(",") if t.strip()}
     core = (set(tickers_from(Path(args.core_tickers))) if args.core_tickers else CORE_TICKERS)
     previous = pd.read_parquet(previous_path)

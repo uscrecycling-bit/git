@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       sample:
-        description: "诊断：只查这几只（逗号分隔），只打印结果，不发布、不改任何数据"
+        description: "诊断：只查这几只（逗号分隔，ALL = 全部），只打印结果，不发布、不改任何数据"
         default: ""
   schedule:
     - cron: "11 13 * * 6"   # 周六美东上午 8:11（冬令时），在周报之前
@@ -22,7 +22,7 @@ jobs:
   diagnose:
     if: inputs.sample != ''
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 150
     permissions:
       contents: read
     steps:
