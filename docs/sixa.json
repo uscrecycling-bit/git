@@ -454,12 +454,12 @@
           ],
           "intraday": {
             "status": "observation",
-            "as_of": "2026-12-22T16:00:00-05:00",
-            "partial_session": false,
-            "turnover_usd": 24809418511.904335,
-            "large_bar_net_usd": 3059357721.7378674,
-            "large_bar_net_share": 0.12331436628673469,
-            "all_bar_net_usd": 3668491021.5329323
+            "as_of": "2026-12-23T11:25:00-05:00",
+            "partial_session": true,
+            "turnover_usd": 6049849124.195399,
+            "large_bar_net_usd": -468943642.96500003,
+            "large_bar_net_share": -0.07751327898236922,
+            "all_bar_net_usd": -1142490168.057733
           }
         },
         "SA": {
@@ -1687,12 +1687,12 @@
           ],
           "intraday": {
             "status": "observation",
-            "as_of": "2026-12-22T16:00:00-05:00",
-            "partial_session": false,
-            "turnover_usd": 22204904018.168938,
-            "large_bar_net_usd": -4288887502.8533325,
-            "large_bar_net_share": -0.1931504634896865,
-            "all_bar_net_usd": -3762490627.2778625
+            "as_of": "2026-12-23T11:25:00-05:00",
+            "partial_session": true,
+            "turnover_usd": 7288296524.398201,
+            "large_bar_net_usd": 1329507298.7057333,
+            "large_bar_net_share": 0.18241674090167614,
+            "all_bar_net_usd": 3718146281.857133
           }
         },
         "SA": {
@@ -2880,12 +2880,12 @@
           ],
           "intraday": {
             "status": "observation",
-            "as_of": "2026-12-22T16:00:00-05:00",
-            "partial_session": false,
-            "turnover_usd": 7281712907.943066,
-            "large_bar_net_usd": -26336199.942133427,
-            "large_bar_net_share": -0.0036167588965784784,
-            "all_bar_net_usd": 621069341.7190003
+            "as_of": "2026-12-23T11:25:00-05:00",
+            "partial_session": true,
+            "turnover_usd": 1675570150.1382666,
+            "large_bar_net_usd": -505180427.3333334,
+            "large_bar_net_share": -0.3014976289065822,
+            "all_bar_net_usd": -308783641.16606665
           }
         },
         "SA": {
@@ -4094,12 +4094,12 @@
           ],
           "intraday": {
             "status": "observation",
-            "as_of": "2026-12-22T16:00:00-05:00",
-            "partial_session": false,
-            "turnover_usd": 5062276965.350467,
-            "large_bar_net_usd": 545791430.2339334,
-            "large_bar_net_share": 0.10781540282558359,
-            "all_bar_net_usd": 14966640.21413374
+            "as_of": "2026-12-23T11:25:00-05:00",
+            "partial_session": true,
+            "turnover_usd": 1465501163.4739995,
+            "large_bar_net_usd": -251270705.91589996,
+            "large_bar_net_share": -0.17145718623672587,
+            "all_bar_net_usd": -221332608.91653323
           }
         },
         "SA": {
@@ -5307,12 +5307,12 @@
           ],
           "intraday": {
             "status": "observation",
-            "as_of": "2026-12-22T16:00:00-05:00",
-            "partial_session": false,
-            "turnover_usd": 4238416663.354534,
-            "large_bar_net_usd": 54116133.166399956,
-            "large_bar_net_share": 0.012768006891415258,
-            "all_bar_net_usd": 260499531.53393316
+            "as_of": "2026-12-23T11:25:00-05:00",
+            "partial_session": true,
+            "turnover_usd": 1454536055.7568998,
+            "large_bar_net_usd": -73954050.7103,
+            "large_bar_net_share": -0.05084373839864449,
+            "all_bar_net_usd": -270689469.79416656
           }
         },
         "SA": {
@@ -6527,12 +6527,12 @@
           ],
           "intraday": {
             "status": "observation",
-            "as_of": "2026-12-22T16:00:00-05:00",
-            "partial_session": false,
-            "turnover_usd": 6219717604.180533,
-            "large_bar_net_usd": 1282117367.1674004,
-            "large_bar_net_share": 0.2061375529824112,
-            "all_bar_net_usd": 1296606122.576467
+            "as_of": "2026-12-23T11:25:00-05:00",
+            "partial_session": true,
+            "turnover_usd": 1761402864.3482668,
+            "large_bar_net_usd": -265591419.12560004,
+            "large_bar_net_share": -0.1507840281751052,
+            "all_bar_net_usd": -690339483.1354668
           }
         },
         "SA": {
@@ -7766,12 +7766,12 @@
           ],
           "intraday": {
             "status": "observation",
-            "as_of": "2026-12-22T16:00:00-05:00",
-            "partial_session": false,
-            "turnover_usd": 6963476226.601899,
-            "large_bar_net_usd": -712574847.1882666,
-            "large_bar_net_share": -0.1023303338734877,
-            "all_bar_net_usd": -217146915.5126338
+            "as_of": "2026-12-23T11:25:00-05:00",
+            "partial_session": true,
+            "turnover_usd": 1945795239.2214668,
+            "large_bar_net_usd": -569250950.0641667,
+            "large_bar_net_share": -0.29255439554468743,
+            "all_bar_net_usd": -1056520628.076
           }
         },
         "SA": {
@@ -9016,12 +9016,12 @@
           ],
           "intraday": {
             "status": "observation",
-            "as_of": "2026-12-22T16:00:00-05:00",
-            "partial_session": false,
-            "turnover_usd": 20633102113.23403,
-            "large_bar_net_usd": 2747614990.7639995,
-            "large_bar_net_share": 0.13316538519923693,
-            "all_bar_net_usd": 2533489260.797432
+            "as_of": "2026-12-23T11:25:00-05:00",
+            "partial_session": true,
+            "turnover_usd": 7498975693.147401,
+            "large_bar_net_usd": 2244871171.896633,
+            "large_bar_net_share": 0.2993570407153082,
+            "all_bar_net_usd": 3479125041.6851997
           }
         },
         "SA": {
@@ -10273,12 +10273,12 @@
           ],
           "intraday": {
             "status": "observation",
-            "as_of": "2026-12-22T16:00:00-05:00",
-            "partial_session": false,
-            "turnover_usd": 5896356141.296666,
-            "large_bar_net_usd": -96437188.07000017,
-            "large_bar_net_share": -0.016355387252574044,
-            "all_bar_net_usd": -376027138.77513313
+            "as_of": "2026-12-23T11:25:00-05:00",
+            "partial_session": true,
+            "turnover_usd": 3534636299.7245336,
+            "large_bar_net_usd": -322648994.52629995,
+            "large_bar_net_share": -0.09128209161192768,
+            "all_bar_net_usd": 330308565.22793317
           }
         },
         "SA": {
@@ -11493,12 +11493,12 @@
           ],
           "intraday": {
             "status": "observation",
-            "as_of": "2026-12-22T16:00:00-05:00",
-            "partial_session": false,
-            "turnover_usd": 10117021884.955969,
-            "large_bar_net_usd": -625637414.3494666,
-            "large_bar_net_share": -0.061840077195028174,
-            "all_bar_net_usd": 167565142.20756721
+            "as_of": "2026-12-23T11:25:00-05:00",
+            "partial_session": true,
+            "turnover_usd": 8332246540.510699,
+            "large_bar_net_usd": 788867172.198067,
+            "large_bar_net_share": 0.09467640790063754,
+            "all_bar_net_usd": 580843353.3704996
           }
         },
         "SA": {
@@ -12628,12 +12628,12 @@
           ],
           "intraday": {
             "status": "observation",
-            "as_of": "2026-12-22T16:00:00-05:00",
-            "partial_session": false,
-            "turnover_usd": 9051438844.537,
-            "large_bar_net_usd": -76289493.97473359,
-            "large_bar_net_share": -0.00842843831627699,
-            "all_bar_net_usd": 416752510.7254667
+            "as_of": "2026-12-23T11:25:00-05:00",
+            "partial_session": true,
+            "turnover_usd": 2438757823.7724333,
+            "large_bar_net_usd": 675816010.5009999,
+            "large_bar_net_share": 0.27711485081187875,
+            "all_bar_net_usd": 863964896.7824334
           }
         },
         "SA": {
@@ -13828,12 +13828,12 @@
           ],
           "intraday": {
             "status": "observation",
-            "as_of": "2026-12-22T16:00:00-05:00",
-            "partial_session": false,
-            "turnover_usd": 5811060623.291467,
-            "large_bar_net_usd": -1036596307.4433334,
-            "large_bar_net_share": -0.17838332356894096,
-            "all_bar_net_usd": -733615529.4121342
+            "as_of": "2026-12-23T11:25:00-05:00",
+            "partial_session": true,
+            "turnover_usd": 1019318604.8594666,
+            "large_bar_net_usd": 9738657.570000023,
+            "large_bar_net_share": 0.009554085958572973,
+            "all_bar_net_usd": 74528797.19580007
           }
         },
         "SA": {
@@ -14913,12 +14913,12 @@
           ],
           "intraday": {
             "status": "observation",
-            "as_of": "2026-12-22T16:00:00-05:00",
-            "partial_session": false,
-            "turnover_usd": 421770455.4250001,
-            "large_bar_net_usd": 65334754.60666666,
-            "large_bar_net_share": 0.1549059536207476,
-            "all_bar_net_usd": 85433943.86833331
+            "as_of": "2026-12-23T11:25:00-05:00",
+            "partial_session": true,
+            "turnover_usd": 170730770.54663327,
+            "large_bar_net_usd": 12777423.053066662,
+            "large_bar_net_share": 0.0748396027977666,
+            "all_bar_net_usd": -11095792.935433328
           }
         },
         "SA": {
@@ -16116,12 +16116,12 @@
           ],
           "intraday": {
             "status": "observation",
-            "as_of": "2026-12-22T16:00:00-05:00",
-            "partial_session": false,
-            "turnover_usd": 17499582260.133003,
-            "large_bar_net_usd": -42706538.2692337,
-            "large_bar_net_share": -0.0024404318705667843,
-            "all_bar_net_usd": -740640525.4530659
+            "as_of": "2026-12-23T11:25:00-05:00",
+            "partial_session": true,
+            "turnover_usd": 7727835718.768167,
+            "large_bar_net_usd": -778230595.1771998,
+            "large_bar_net_share": -0.10070485754338104,
+            "all_bar_net_usd": 185084803.47609997
           }
         },
         "SA": {
@@ -17364,12 +17364,12 @@
           ],
           "intraday": {
             "status": "observation",
-            "as_of": "2026-12-22T16:00:00-05:00",
-            "partial_session": false,
-            "turnover_usd": 1290400272.3617332,
-            "large_bar_net_usd": 186268964.0987,
-            "large_bar_net_share": 0.1443497557217532,
-            "all_bar_net_usd": 290699255.05583334
+            "as_of": "2026-12-23T11:25:00-05:00",
+            "partial_session": true,
+            "turnover_usd": 337958241.95953333,
+            "large_bar_net_usd": 17258639.50266666,
+            "large_bar_net_share": 0.05106737271030421,
+            "all_bar_net_usd": 48696318.77186668
           }
         },
         "SA": {
@@ -18532,12 +18532,12 @@
           ],
           "intraday": {
             "status": "observation",
-            "as_of": "2026-12-22T16:00:00-05:00",
-            "partial_session": false,
-            "turnover_usd": 2887612189.2375326,
-            "large_bar_net_usd": 162416105.1287666,
-            "large_bar_net_share": 0.05624581643411479,
-            "all_bar_net_usd": 258441783.40426683
+            "as_of": "2026-12-23T11:25:00-05:00",
+            "partial_session": true,
+            "turnover_usd": 878269001.5471333,
+            "large_bar_net_usd": 274539969.7524667,
+            "large_bar_net_share": 0.3125921207156862,
+            "all_bar_net_usd": 164218517.28533328
           }
         },
         "SA": {
@@ -19676,12 +19676,12 @@
           ],
           "intraday": {
             "status": "observation",
-            "as_of": "2026-12-22T16:00:00-05:00",
-            "partial_session": false,
-            "turnover_usd": 956922835.4931334,
-            "large_bar_net_usd": 124928661.90793332,
-            "large_bar_net_share": 0.13055249313133335,
-            "all_bar_net_usd": 37587625.14146668
+            "as_of": "2026-12-23T11:25:00-05:00",
+            "partial_session": true,
+            "turnover_usd": 350804838.69836676,
+            "large_bar_net_usd": -22423253.921666667,
+            "large_bar_net_share": -0.06391945448890145,
+            "all_bar_net_usd": -11605069.350833356
           }
         },
         "SA": {
@@ -20886,12 +20886,12 @@
           ],
           "intraday": {
             "status": "observation",
-            "as_of": "2026-12-22T16:00:00-05:00",
-            "partial_session": false,
-            "turnover_usd": 577738946.2021667,
-            "large_bar_net_usd": 87172148.6704,
-            "large_bar_net_share": 0.1508850134536301,
-            "all_bar_net_usd": 94897663.42510003
+            "as_of": "2026-12-23T11:25:00-05:00",
+            "partial_session": true,
+            "turnover_usd": 151544307.6431,
+            "large_bar_net_usd": -16490174.210699998,
+            "large_bar_net_share": -0.10881421062370611,
+            "all_bar_net_usd": -51489446.06683332
           }
         },
         "SA": {
@@ -22085,12 +22085,12 @@
           ],
           "intraday": {
             "status": "observation",
-            "as_of": "2026-12-22T16:00:00-05:00",
-            "partial_session": false,
-            "turnover_usd": 913191408.0438668,
-            "large_bar_net_usd": 76303340.48286667,
-            "large_bar_net_share": 0.08355678755926414,
-            "all_bar_net_usd": 148591570.82846648
+            "as_of": "2026-12-23T11:25:00-05:00",
+            "partial_session": true,
+            "turnover_usd": 260071810.67586666,
+            "large_bar_net_usd": -71368919.57456666,
+            "large_bar_net_share": -0.27442005109702317,
+            "all_bar_net_usd": -2821992.2295999974
           }
         },
         "SA": {
@@ -23287,12 +23287,12 @@
           ],
           "intraday": {
             "status": "observation",
-            "as_of": "2026-12-22T16:00:00-05:00",
-            "partial_session": false,
-            "turnover_usd": 514891458.77253324,
-            "large_bar_net_usd": 108709493.41,
-            "large_bar_net_share": 0.211130892847118,
-            "all_bar_net_usd": 58082159.299333304
+            "as_of": "2026-12-23T11:25:00-05:00",
+            "partial_session": true,
+            "turnover_usd": 105254875.54283331,
+            "large_bar_net_usd": -26766228.766400002,
+            "large_bar_net_share": -0.2542991821362947,
+            "all_bar_net_usd": -34373756.62356667
           }
         },
         "SA": {
@@ -24478,12 +24478,12 @@
           ],
           "intraday": {
             "status": "observation",
-            "as_of": "2026-12-22T16:00:00-05:00",
-            "partial_session": false,
-            "turnover_usd": 138624593.5840333,
-            "large_bar_net_usd": -22641733.025966667,
-            "large_bar_net_share": -0.16333128516796264,
-            "all_bar_net_usd": -16018562.383033335
+            "as_of": "2026-12-23T11:25:00-05:00",
+            "partial_session": true,
+            "turnover_usd": 64922602.979,
+            "large_bar_net_usd": 4328277.159999996,
+            "large_bar_net_share": 0.06666826284522248,
+            "all_bar_net_usd": 5324949.912200004
           }
         },
         "SA": {
@@ -25665,12 +25665,12 @@
           ],
           "intraday": {
             "status": "observation",
-            "as_of": "2026-12-22T16:00:00-05:00",
-            "partial_session": false,
-            "turnover_usd": 41299095.675533324,
-            "large_bar_net_usd": 2731094.884266667,
-            "large_bar_net_share": 0.06612965343656761,
-            "all_bar_net_usd": 5056777.121433336
+            "as_of": "2026-12-23T11:25:00-05:00",
+            "partial_session": true,
+            "turnover_usd": 20171775.928400006,
+            "large_bar_net_usd": -2768831.965000001,
+            "large_bar_net_share": -0.13726267706066178,
+            "all_bar_net_usd": -6373414.2530000005
           }
         },
         "SA": {
@@ -26804,12 +26804,12 @@
           ],
           "intraday": {
             "status": "observation",
-            "as_of": "2026-12-22T16:00:00-05:00",
-            "partial_session": false,
-            "turnover_usd": 332746879.51479995,
-            "large_bar_net_usd": 33468073.323333323,
-            "large_bar_net_share": 0.10058117861882075,
-            "all_bar_net_usd": 40288035.12319997
+            "as_of": "2026-12-23T11:25:00-05:00",
+            "partial_session": true,
+            "turnover_usd": 83130167.2085,
+            "large_bar_net_usd": -6985662.259333332,
+            "large_bar_net_share": -0.08403281857731008,
+            "all_bar_net_usd": -20113067.51096666
           }
         },
         "SA": {
@@ -28003,12 +28003,12 @@
           ],
           "intraday": {
             "status": "observation",
-            "as_of": "2026-12-22T16:00:00-05:00",
-            "partial_session": false,
-            "turnover_usd": 1341833319.3021328,
-            "large_bar_net_usd": -45263347.99940002,
-            "large_bar_net_share": -0.033732466878181856,
-            "all_bar_net_usd": -73931444.92786658
+            "as_of": "2026-12-23T11:25:00-05:00",
+            "partial_session": true,
+            "turnover_usd": 331410494.5739,
+            "large_bar_net_usd": 33910060.73333334,
+            "large_bar_net_share": 0.10232041920377952,
+            "all_bar_net_usd": 65276528.87383333
           }
         },
         "SA": {
@@ -29189,12 +29189,12 @@
           ],
           "intraday": {
             "status": "observation",
-            "as_of": "2026-12-22T16:00:00-05:00",
-            "partial_session": false,
-            "turnover_usd": 476881299.9524333,
-            "large_bar_net_usd": 44076888.7245,
-            "large_bar_net_share": 0.09242737915891537,
-            "all_bar_net_usd": 40472592.65656665
+            "as_of": "2026-12-23T11:25:00-05:00",
+            "partial_session": true,
+            "turnover_usd": 67589976.24226667,
+            "large_bar_net_usd": 13378312.8371,
+            "large_bar_net_share": 0.19793338570126637,
+            "all_bar_net_usd": 4791905.999400001
           }
         },
         "SA": {
@@ -30366,12 +30366,12 @@
           ],
           "intraday": {
             "status": "observation",
-            "as_of": "2026-12-22T16:00:00-05:00",
-            "partial_session": false,
-            "turnover_usd": 768392361.6752001,
-            "large_bar_net_usd": 35766758.17000002,
-            "large_bar_net_share": 0.046547519150273185,
-            "all_bar_net_usd": 21324380.185000002
+            "as_of": "2026-12-23T11:25:00-05:00",
+            "partial_session": true,
+            "turnover_usd": 192940864.20916665,
+            "large_bar_net_usd": 33784637.397433326,
+            "large_bar_net_share": 0.1751035869768236,
+            "all_bar_net_usd": 55275381.001966655
           }
         },
         "SA": {
@@ -31547,12 +31547,12 @@
           ],
           "intraday": {
             "status": "observation",
-            "as_of": "2026-12-22T16:00:00-05:00",
-            "partial_session": false,
-            "turnover_usd": 635427858.6149334,
-            "large_bar_net_usd": -139230020.32999998,
-            "large_bar_net_share": -0.21911223822242393,
-            "all_bar_net_usd": -137076993.08926657
+            "as_of": "2026-12-23T11:25:00-05:00",
+            "partial_session": true,
+            "turnover_usd": 168268618.3439333,
+            "large_bar_net_usd": 47625637.73333334,
+            "large_bar_net_share": 0.28303339150256007,
+            "all_bar_net_usd": 31597388.16059999
           }
         },
         "SA": {
@@ -32744,12 +32744,12 @@
           ],
           "intraday": {
             "status": "observation",
-            "as_of": "2026-12-22T16:00:00-05:00",
-            "partial_session": false,
-            "turnover_usd": 1260286359.1804998,
-            "large_bar_net_usd": -146464360.83960006,
-            "large_bar_net_share": -0.116215144100138,
-            "all_bar_net_usd": -96404263.74329984
+            "as_of": "2026-12-23T11:25:00-05:00",
+            "partial_session": true,
+            "turnover_usd": 285333697.7029667,
+            "large_bar_net_usd": -1835609.961666666,
+            "large_bar_net_share": -0.006433204267298081,
+            "all_bar_net_usd": -13475932.803499997
           }
         },
         "SA": {
@@ -33928,12 +33928,12 @@
           ],
           "intraday": {
             "status": "observation",
-            "as_of": "2026-12-22T16:00:00-05:00",
-            "partial_session": false,
-            "turnover_usd": 1511447290.7567668,
-            "large_bar_net_usd": -349906877.4242333,
-            "large_bar_net_share": -0.2315045185922682,
-            "all_bar_net_usd": -151089429.6921667
+            "as_of": "2026-12-23T11:25:00-05:00",
+            "partial_session": true,
+            "turnover_usd": 351570802.156,
+            "large_bar_net_usd": 105403020.06,
+            "large_bar_net_share": 0.2998059549132589,
+            "all_bar_net_usd": 168031441.78826666
           }
         },
         "SA": {
@@ -35138,12 +35138,12 @@
           ],
           "intraday": {
             "status": "observation",
-            "as_of": "2026-12-22T16:00:00-05:00",
-            "partial_session": false,
-            "turnover_usd": 1227694526.9193,
-            "large_bar_net_usd": -142743705.88073337,
-            "large_bar_net_share": -0.11626972569383812,
-            "all_bar_net_usd": -66468103.136366606
+            "as_of": "2026-12-23T11:25:00-05:00",
+            "partial_session": true,
+            "turnover_usd": 283001052.14386666,
+            "large_bar_net_usd": -46015059.90833333,
+            "large_bar_net_share": -0.1625967803290748,
+            "all_bar_net_usd": -15322063.181399971
           }
         },
         "SA": {
@@ -36329,12 +36329,12 @@
           ],
           "intraday": {
             "status": "observation",
-            "as_of": "2026-12-22T16:00:00-05:00",
-            "partial_session": false,
-            "turnover_usd": 572408275.2253,
-            "large_bar_net_usd": -21591776.507733345,
-            "large_bar_net_share": -0.037720937034383055,
-            "all_bar_net_usd": -10503137.03943336
+            "as_of": "2026-12-23T11:25:00-05:00",
+            "partial_session": true,
+            "turnover_usd": 115577467.09576666,
+            "large_bar_net_usd": -35519315.29566667,
+            "large_bar_net_share": -0.3073204162385357,
+            "all_bar_net_usd": -32288380.004766658
           }
         },
         "SA": {
@@ -37543,12 +37543,12 @@
           ],
           "intraday": {
             "status": "observation",
-            "as_of": "2026-12-22T16:00:00-05:00",
-            "partial_session": false,
-            "turnover_usd": 598218586.0129668,
-            "large_bar_net_usd": 34466160.140333325,
-            "large_bar_net_share": 0.057614659501044406,
-            "all_bar_net_usd": 38884625.44903332
+            "as_of": "2026-12-23T11:25:00-05:00",
+            "partial_session": true,
+            "turnover_usd": 189405691.20583332,
+            "large_bar_net_usd": -19142216.06333334,
+            "large_bar_net_share": -0.10106462979790229,
+            "all_bar_net_usd": 5811710.897433341
           }
         },
         "SA": {
@@ -38714,12 +38714,12 @@
           ],
           "intraday": {
             "status": "observation",
-            "as_of": "2026-12-22T16:00:00-05:00",
-            "partial_session": false,
-            "turnover_usd": 167148652.00036666,
-            "large_bar_net_usd": 44568996.843333334,
-            "large_bar_net_share": 0.2666428733343035,
-            "all_bar_net_usd": 65023033.67490001
+            "as_of": "2026-12-23T11:25:00-05:00",
+            "partial_session": true,
+            "turnover_usd": 40319948.18733334,
+            "large_bar_net_usd": -3727029.973333334,
+            "large_bar_net_share": -0.09243637804336749,
+            "all_bar_net_usd": -5109318.045266669
           }
         },
         "SA": {
@@ -39920,12 +39920,12 @@
           ],
           "intraday": {
             "status": "observation",
-            "as_of": "2026-12-22T16:00:00-05:00",
-            "partial_session": false,
-            "turnover_usd": 284278312.1751667,
-            "large_bar_net_usd": 59179208.68946666,
-            "large_bar_net_share": 0.20817349109981206,
-            "all_bar_net_usd": 88434668.04196666
+            "as_of": "2026-12-23T11:25:00-05:00",
+            "partial_session": true,
+            "turnover_usd": 161134159.70240003,
+            "large_bar_net_usd": 72958069.37833333,
+            "large_bar_net_share": 0.45277841466440244,
+            "all_bar_net_usd": 98859141.29306668
           }
         },
         "SA": {
@@ -41038,12 +41038,12 @@
           ],
           "intraday": {
             "status": "observation",
-            "as_of": "2026-12-22T16:00:00-05:00",
-            "partial_session": false,
-            "turnover_usd": 146266996.92843333,
-            "large_bar_net_usd": 17384657.870166663,
-            "large_bar_net_share": 0.11885564232013847,
-            "all_bar_net_usd": -5460805.231100008
+            "as_of": "2026-12-23T11:25:00-05:00",
+            "partial_session": true,
+            "turnover_usd": 51717291.8683,
+            "large_bar_net_usd": -14468558.658333335,
+            "large_bar_net_share": -0.27976249597867686,
+            "all_bar_net_usd": -12639844.10916667
           }
         },
         "SA": {
@@ -42151,12 +42151,12 @@
           ],
           "intraday": {
             "status": "observation",
-            "as_of": "2026-12-22T16:00:00-05:00",
-            "partial_session": false,
-            "turnover_usd": 80085334.8269,
-            "large_bar_net_usd": -569450.2706333324,
-            "large_bar_net_share": -0.007110543670250833,
-            "all_bar_net_usd": -6839746.971266668
+            "as_of": "2026-12-23T11:25:00-05:00",
+            "partial_session": true,
+            "turnover_usd": 24263693.681866664,
+            "large_bar_net_usd": -2288570.8795000003,
+            "large_bar_net_share": -0.09432079507376698,
+            "all_bar_net_usd": 653583.4863333311
           }
         },
         "SA": {
@@ -43268,12 +43268,12 @@
           ],
           "intraday": {
             "status": "observation",
-            "as_of": "2026-12-22T16:00:00-05:00",
-            "partial_session": false,
-            "turnover_usd": 115642009.6743,
-            "large_bar_net_usd": 27654890.090433333,
-            "large_bar_net_share": 0.23914224742653611,
-            "all_bar_net_usd": 29347632.289266653
+            "as_of": "2026-12-23T11:25:00-05:00",
+            "partial_session": true,
+            "turnover_usd": 44789303.62953333,
+            "large_bar_net_usd": 3780989.0836666673,
+            "large_bar_net_share": 0.08441723307288809,
+            "all_bar_net_usd": 11582862.34206667
           }
         },
         "SA": {
@@ -44408,12 +44408,12 @@
           ],
           "intraday": {
             "status": "observation",
-            "as_of": "2026-12-22T16:00:00-05:00",
-            "partial_session": false,
-            "turnover_usd": 839459847.5000334,
-            "large_bar_net_usd": -8388906.180499986,
-            "large_bar_net_share": -0.009993219098546167,
-            "all_bar_net_usd": 44675953.030166745
+            "as_of": "2026-12-23T11:25:00-05:00",
+            "partial_session": true,
+            "turnover_usd": 143169570.1599333,
+            "large_bar_net_usd": -31626617.25333333,
+            "large_bar_net_share": -0.22090320742042846,
+            "all_bar_net_usd": -32202845.74059999
           }
         },
         "SA": {
@@ -45584,12 +45584,12 @@
           ],
           "intraday": {
             "status": "observation",
-            "as_of": "2026-12-22T16:00:00-05:00",
-            "partial_session": false,
-            "turnover_usd": 681621657.6820999,
-            "large_bar_net_usd": -169840989.25713333,
-            "large_bar_net_share": -0.24917193775017213,
-            "all_bar_net_usd": -237212591.06353337
+            "as_of": "2026-12-23T11:25:00-05:00",
+            "partial_session": true,
+            "turnover_usd": 270961797.1193333,
+            "large_bar_net_usd": -65692394.216466665,
+            "large_bar_net_share": -0.2424415357251831,
+            "all_bar_net_usd": -39403723.64060001
           }
         },
         "SA": {
@@ -46751,12 +46751,12 @@
           ],
           "intraday": {
             "status": "observation",
-            "as_of": "2026-12-22T16:00:00-05:00",
-            "partial_session": false,
-            "turnover_usd": 163078940.05173334,
-            "large_bar_net_usd": -27382961.524333335,
-            "large_bar_net_share": -0.1679123099257738,
-            "all_bar_net_usd": -20975600.961766675
+            "as_of": "2026-12-23T11:25:00-05:00",
+            "partial_session": true,
+            "turnover_usd": 66832584.60856668,
+            "large_bar_net_usd": -8523828.483700002,
+            "large_bar_net_share": -0.12754000961691683,
+            "all_bar_net_usd": -16921454.580766674
           }
         },
         "SA": {
@@ -47928,12 +47928,12 @@
           ],
           "intraday": {
             "status": "observation",
-            "as_of": "2026-12-22T16:00:00-05:00",
-            "partial_session": false,
-            "turnover_usd": 141641162.69576666,
-            "large_bar_net_usd": -12788819.8088,
-            "large_bar_net_share": -0.09029027696044344,
-            "all_bar_net_usd": -19635944.870866664
+            "as_of": "2026-12-23T11:25:00-05:00",
+            "partial_session": true,
+            "turnover_usd": 45114320.282699995,
+            "large_bar_net_usd": -13013443.618366666,
+            "large_bar_net_share": -0.2884548306794935,
+            "all_bar_net_usd": -16687350.729366668
           }
         },
         "SA": {
@@ -49042,12 +49042,12 @@
           ],
           "intraday": {
             "status": "observation",
-            "as_of": "2026-12-22T16:00:00-05:00",
-            "partial_session": false,
-            "turnover_usd": 27096583.487000003,
-            "large_bar_net_usd": 2582736.702,
-            "large_bar_net_share": 0.0953159538817544,
-            "all_bar_net_usd": -1930753.145899998
+            "as_of": "2026-12-23T11:25:00-05:00",
+            "partial_session": true,
+            "turnover_usd": 11186464.237399999,
+            "large_bar_net_usd": 166043.78526666667,
+            "large_bar_net_share": 0.01484327681587969,
+            "all_bar_net_usd": -254524.86560000014
           }
         },
         "SA": {
@@ -50051,7 +50051,7 @@
   "unavailable": [],
   "intraday": {
     "source": "Alpaca SIP 5Min volume proxy",
-    "checked_at": "2026-12-22T22:14:20.120846-05:00",
+    "checked_at": "2026-12-23T11:44:45.903619-05:00",
     "status": "observation"
   }
 }
