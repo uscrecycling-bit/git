@@ -11,7 +11,7 @@ XO = [0, 2.2, 5.1, 6.7, 9.5, 11.6, 14.6, 16.1]
 
 
 def usd(v: float) -> str:
-    return f"${v / 1e9:.1f}B" if v >= 1e9 else f"${v / 1e6:.1f}M"
+    return "$0" if not v else f"${v / 1e9:.1f}B" if v >= 1e9 else f"${v / 1e6:.1f}M"
 
 
 def _canvas(title: str, heads: list[str], n: int, cols: list[float], note: str):
