@@ -9,6 +9,11 @@ on:
   schedule:
     - cron: "37 3,11 * * *"
   workflow_dispatch:
+    inputs:
+      full:
+        description: "整份更新（平时周末自动做）"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -35,7 +40,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: 复制并核对
-        run: python scripts/mirror_private.py private
+        run: python scripts/mirror_private.py private ${{ inputs.full && '--full' || '' }}
       - name: 存进私库
         run: |
           cd private
