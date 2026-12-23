@@ -1,5 +1,5 @@
 # Alpaca 盘中监控：由 Claude 定时任务在美东 10:12 / 12:12 / 14:12 / 16:12 触发（scripts/alpaca_live_client.py）。
-# 仓库公开：行情只以加密形式进日志，不提交文件、不发 Discord。只读行情，不碰账户。
+# 仓库公开：行情只以加密形式进日志，不提交文件；discord=true 时发到用户自己的频道。只读行情，不碰账户。
 name: Alpaca 盘中监控
 run-name: Alpaca 盘中监控 ${{ inputs.tag }}
 
@@ -17,6 +17,10 @@ on:
       tag:
         description: "识别编号"
         default: ""
+      discord:
+        description: "有新大单时发到用户自己的 Discord（频道有其他人就不要开）"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -38,5 +42,7 @@ jobs:
           APCA_API_SECRET_KEY: ${{ secrets.APCA_API_SECRET_KEY }}
           APCA_REALTIME: "1"
           LIVE_CERT: ${{ inputs.cert }}
+          LIVE_DISCORD: ${{ inputs.discord }}
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
           LIVE_MODE: ${{ inputs.mode }}
         run: python scripts/alpaca_live_monitor.py
