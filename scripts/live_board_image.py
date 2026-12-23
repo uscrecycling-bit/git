@@ -7,7 +7,7 @@ BG, LINE, FG, DIM, GREEN, RED, GREY, WHITE = "#060606", "#2b2b2b", "#f2f2f2", "#
 ETFS = {"SPY", "QQQ", "IWM", "DIA", "SMH", "SOXX", "BIL", "SGOV", "GLD", "IVE"}
 INDEXES = {"SPX", "NDX"}
 X = [0, 2.3, 4.9, 6.6, 9.5, 11.8, 13.9, 15.4]  # 列边界
-XO = [0, 2.2, 4.8, 6.6, 9.3, 12.2, 15.6, 17.1]
+XO = [0, 2.2, 4.6, 6.5, 9.0, 12.2, 15.8, 17.2]
 
 
 def usd(v: float) -> str:
@@ -106,7 +106,7 @@ def draw_options(rows: list[dict], day: str, end: str, failed: list[str] = ()) -
         name = r["ticker"] + (" (INDEX)" if r["ticker"] in INDEXES else " (ETF)" if r["ticker"] in ETFS else "")
         _texts(ax, i, GREEN if up > down else RED if down > up else GREY, name,
                [(XO[1] + 0.15, f"{r['trades']} · C{r['calls']}/P{r['puts']}"), (XO[2] + 0.15, usd(r["premium"])),
-                (XO[3] + 0.15, f"{usd(up)} / {usd(down)}"), (XO[6] + 0.15, r["latest"])])
+                (XO[3] + 0.15, f"{usd(up)} / {usd(down)}" if up or down or not r["unk_premium"] else "?"), (XO[6] + 0.15, r["latest"])])
         _marks(ax, XO[4], i, r, "ultra")
         _marks(ax, XO[5], i, r, "big")
     if not rows:

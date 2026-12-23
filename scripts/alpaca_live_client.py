@@ -15,7 +15,9 @@ import subprocess
 import sys
 import tempfile
 import time
+from datetime import datetime
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 REPO = "repos/uscrecycling-bit/git"
 
@@ -35,6 +37,21 @@ def gh(*args: str) -> bytes:
     return b""
 
 
+def ensure_recorder() -> None:
+    """交易时段内没有在录期权报价就补启动（GitHub 定时会漏跑）。失败不影响监控。"""
+    now = datetime.now(ZoneInfo("America/New_York"))
+    if now.weekday() > 4 or not (9, 0) <= (now.hour, now.minute) < (15, 55):
+        return
+    flow = f"{REPO}/actions/workflows/option-sides.yml"
+    try:
+        runs = json.loads(run("gh", "api", f"{flow}/runs?per_page=10"))["workflow_runs"]
+        if all(r["status"] == "completed" for r in runs):
+            run("gh", "api", "-X", "POST", f"{flow}/dispatches", "-f", "ref=main")
+            print("期权报价录制没在运行，已补启动", file=sys.stderr)
+    except (subprocess.CalledProcessError, ValueError, KeyError):
+        print("期权报价录制状态未读到", file=sys.stderr)
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--mode", default="auto", choices=["auto", "now", "flow", "bars"])
@@ -47,6 +64,8 @@ def main() -> int:
     ap.add_argument("--symbol", default="", help="mode=bars 时取哪只股票的 K 线")
     ap.add_argument("--json", default="", help="把解密后的完整结果存到哪里（不要提交）")
     a = ap.parse_args()
+    if a.mode in ("auto", "now"):
+        ensure_recorder()
     tag = secrets.token_hex(6)
     with tempfile.TemporaryDirectory() as tmp:
         key, cert = str(Path(tmp) / "key.pem"), str(Path(tmp) / "cert.pem")

@@ -134,8 +134,10 @@ def main() -> int:
     ap.add_argument("--out", default="sides.enc")
     a = ap.parse_args()
     if a.gate:
-        day = str(pd.Timestamp.now(tz=ad.NY).date())
-        print(f"open={'true' if ss.session_schedule(day, day) else 'false'}\nday={day}")
+        now = pd.Timestamp.now(tz=ad.NY)
+        day = str(now.date())
+        bounds = next(iter(ss.session_schedule(day, day).values()), None)
+        print(f"open={'true' if bounds and now < bounds[1] else 'false'}\nday={day}")
         return 0
     if a.wait:
         time.sleep(max(0.0, (at(a.wait) + pd.Timedelta(seconds=8) - pd.Timestamp.now(tz=ad.NY)).total_seconds()))
