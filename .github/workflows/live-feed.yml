@@ -25,7 +25,9 @@ jobs:
           repository: uscrecycling-bit/sqrc-data
           token: ${{ secrets.SQRC_DATA_TOKEN }}
           path: private
-          sparse-checkout: live
+          sparse-checkout: |
+            live
+            query
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
