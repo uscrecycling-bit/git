@@ -134,3 +134,28 @@ def test_flow_nets_on_exchange_only(monkeypatch):
     assert r["chg"] == pytest.approx(0.02)
     text = lf.render({"status": "ok", "day": "2026-12-23", "end": "12:00", "rows": {"SPY": r}, "failed": ["XLK（HTTP 403）"]})["text"]
     assert "标普500SPY +2.00%" in text and "未读到" in text
+
+
+def test_sector_state_and_text():
+    spy = [100.0] * 21
+    assert lm.sector_state([100.0] * 20 + [101.0], spy)["state"] == "领先"
+    assert lm.sector_state([100.0] * 15 + [105.0] * 5 + [101.0], spy)["state"] == "转弱"
+    assert lm.sector_state([110.0] * 15 + [100.0] * 5 + [101.0], spy)["state"] == "改善"
+    assert lm.sector_state([100.0] * 20 + [99.0], spy)["state"] == "落后"
+    rows = [{"ticker": t, "name": n, "chg": i / 1000, "x5": 0.01, "x20": 0.02, "state": "领先", "before": "领先" if i else "落后"}
+            for i, (t, n) in enumerate(lm.SECTORS.items())]
+    got = lm.render(result(sectors=rows))
+    assert "今天强：必需消费+1.1%" in got["text"] and "今天弱：通信+0.0%" in got["text"] and "通信 落后→领先" in got["text"]
+    assert not got["push"]
+
+
+def test_sector_rows_align_and_report_missing(monkeypatch):
+    days = pd.bdate_range("2026-11-20", "2026-12-22", tz=ad.NY)
+
+    def bars(names, start, end=None, timeframe="1Day", session=None):
+        if timeframe == "1Min":
+            return {s: pd.DataFrame({"Close": [101.0 if s == "XLC" else 100.0, 999.0]}, index=[T("10:11"), T("10:12")]) for s in names}
+        return {s: pd.DataFrame({"Close": 100.0}, index=days) for s in names if s != "XLB"}
+    monkeypatch.setattr(ad, "bars", bars)
+    rows = {r["ticker"]: r for r in lm.sector_rows(T("10:14"), BOUNDS, {"start": BOUNDS[0], "end": T("10:12")})}
+    assert rows["XLC"]["chg"] == pytest.approx(0.01) and rows["XLC"]["state"] == "领先" and rows["XLB"]["error"]
