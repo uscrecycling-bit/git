@@ -1,0 +1,96 @@
+"""期权大单逐笔明细存进私库 sqrc-data/option_trades/<日期>.csv（用户 2026-12-23：先把期权数据放进去）。
+
+- 名单 = 盘中监控的期权名单 + focus.txt；单笔 ≥ 20 万美元，一行一笔。
+- 盘中录下的买卖价（option-sides.yml，≥100 万才录，只保留 1 天）一起存下来：过后补不回来。没录到就空着，方向写“不明”。
+- 方向是推断的：看多 = 主动买看涨或主动卖看跌；组合单每条腿单独判断，不代表整个组合。
+- 合约清单来自当日快照，所以只能存最近一个交易日，不能往前补。
+只读行情，不碰账户；日志公开，只写笔数。python scripts/option_trades_store.py <私库目录>
+"""
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+import pandas as pd
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(ROOT)]
+from quant_lab import alpaca_data as ad  # noqa: E402
+from quant_lab import live_monitor as lm  # noqa: E402
+from quant_lab import option_flow as of  # noqa: E402
+from quant_lab import option_sides as sides  # noqa: E402
+from quant_lab import sip_sessions as ss  # noqa: E402
+
+WORD = {"bull": "看多", "bear": "看空", "mid": "中间", "unk": "不明"}
+COLS = ["日期", "时间", "代码", "合约", "到期", "类型", "行权价", "价格", "张数", "成交额", "组合单", "条件码", "买价", "卖价", "推断方向"]
+README = """# 期权大单逐笔明细（自动更新，只读）
+
+`<日期>.csv`：当天单笔 ≥ 20 万美元的期权成交，一行一笔。来源：Alpaca（OPRA）。
+- 买价 / 卖价：成交那一刻的报价，只有 ≥100 万美元、并且盘中录到的才有。
+- 推断方向：看多 = 主动买看涨或主动卖看跌；看空相反；没有报价就是“不明”。
+- 组合单每条腿单独判断，不代表整个组合；大单也可能是对冲或调仓。
+- 未剔除深度价内的单子（多是替代持股或换仓）。时间是美东。
+- 不是买卖信号；不能公开或转发。
+"""
+
+
+def names() -> list[str]:
+    focus = [x.strip() for x in (ROOT / "focus.txt").read_text(encoding="utf-8").splitlines()] if (ROOT / "focus.txt").is_file() else []
+    return list(dict.fromkeys(lm.OPTIONS + [x for x in focus if x and not x.startswith("#")]))
+
+
+def rows(ticker: str, day: str, bounds, multi: set[str], void: set[str], quotes: dict) -> list[dict]:
+    s, contracts = lm.session(), {}
+    for root in lm.ROOTS.get(ticker, (ticker,)):
+        contracts |= of.chain(root, day, s, feed="opra")
+    hot = [c for c, v in contracts.items() if v["premium"] >= of.BIG]
+    out = []
+    for t in of.big_trades(hot, bounds, multi, void, s) if hot else []:
+        k, ns = of.parse(t["symbol"]), sides.trade_ns(t["time"])
+        q = quotes.get(sides.key(t["symbol"], ns, t["price"], t["size"]))
+        out.append(dict(zip(COLS, [day, pd.Timestamp(t["time"]).tz_convert(ad.NY).strftime("%H:%M:%S.%f")[:-3], ticker, t["symbol"], k["expiration"],
+                                   "看涨" if k["right"] == "C" else "看跌", k["strike"], t["price"], t["size"], round(t["premium"]),
+                                   "是" if t["multi"] else "", t["codes"], q[0] if q else None, q[1] if q else None,
+                                   WORD[sides.direction(k["right"], t["price"], ns, q)]], strict=True)))
+    return out
+
+
+def store(folder: Path, day: str, d: pd.DataFrame) -> bool:
+    """重跑时不丢已录到的报价；行数明显变少就不覆盖。"""
+    box = folder / "option_trades"
+    box.mkdir(parents=True, exist_ok=True)
+    (box / "README.md").write_text(README, encoding="utf-8")
+    p = box / f"{day}.csv"
+    if p.is_file():
+        old = pd.read_csv(p)
+        if len(d) < 0.9 * len(old) or d["买价"].notna().sum() < old["买价"].notna().sum():
+            return False
+    d.to_csv(p, index=False)
+    return True
+
+
+def main(argv: list[str]) -> int:
+    now = pd.Timestamp.now(tz=ad.NY)
+    day = str(now.date())
+    bounds = next(iter(ss.session_schedule(day, day).values()), None)
+    if bounds is None or now < bounds[1] + of.LATE:
+        print("今天休市或还没收盘")
+        return 0
+    multi, void = of.condition_sets(ad._get(f"{of.BASE}/meta/conditions/trade", {}, lm.session()))
+    try:
+        quotes = sides.load(day)["quotes"]
+    except Exception as exc:  # noqa: BLE001  报价读不到，明细照存
+        quotes = {}
+        print("::warning::盘中报价没读到：", ss.fetch_error(exc))
+    got, bad = lm._each(lambda t: rows(t, day, bounds, multi, void, quotes), names())
+    d = pd.DataFrame([r for part in got for r in part], columns=COLS).sort_values(["代码", "时间", "合约"])
+    if d.empty:
+        print("::error::没有取到任何期权大单")
+        return 1
+    ok = store(Path(argv[0]), day, d)
+    print(f"期权明细：{d['代码'].nunique()} 只，{len(d)} 笔，有报价 {int(d['买价'].notna().sum())} 笔，失败 {len(bad)} 只；{'已写入' if ok else '不如已有的完整，没有覆盖'}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
