@@ -236,7 +236,16 @@ def render(r: dict) -> dict:
         lines += ["", "未读到：" + "；".join(r["failed"])]
     lines += ["", "暗池含券商内部撮合；大单可能是对冲或调仓。金额为美元。不构成投资建议。"]
     push = bool(r["final"] or crosses or r["dark"] or n_opt)
-    lead = f"{'收盘' if r['final'] else r['end']} {market}｜{summary}"
+    # 推送先写最大的几笔期权（用户 2026-12-23：有期权大单进来要告诉我是哪一笔）
+    big = sorted(((o["ticker"], t) for o in opts for t in o["top_single"] + o["top_multi"]), key=lambda x: -x[1]["premium"])
+    names, seen = [], set()
+    for ticker, t in big:
+        if t["symbol"] not in seen and len(names) < 3:
+            seen.add(t["symbol"])
+            names.append(f"{ticker} {leg(t).split(' ', 1)[1]}{'·组合' if t['multi'] else ''}")
+    parts = [f"{'收盘' if r['final'] else r['end']} 期权大单{n_opt}笔{money(prem) if n_opt else ''}{'：' + '；'.join(names) if names else ''}"]
+    parts += crosses[:3] + ([f"暗池超大单{len(r['dark'])}笔{money(dark_total)}"] if r["dark"] else []) + [market]
     if r["failed"]:
-        lead += f"｜{len(r['failed'])}项未读到"
+        parts.insert(1, f"{len(r['failed'])}项未读到")
+    lead = "｜".join(parts)
     return {"push": push, "push_text": lead[:195], "text": "\n".join(lines)}
