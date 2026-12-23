@@ -9,9 +9,13 @@ from scripts import live_feed as lf
 aq = lf.ai_query
 
 
-@pytest.mark.parametrize("name,ok", [("NVDA", True), ("BRK.B", True), ("FLOW_TODAY", True), ("../X", False), ("NVDA;RM", False), ("TOOLONG", False), ("", False)])
-def test_only_tickers_are_accepted(name, ok):
-    assert aq.valid(name) is ok
+A = "chatgpt-20261224-093512-NVDA"
+
+
+@pytest.mark.parametrize("rid,want", [(A, "NVDA"), ("muse-20261223-1551-NVDA", "NVDA"), ("grok-20261224-093512-a1-BRK.B", "BRK.B"), ("gpt-20261224-FLOW_TODAY", "FLOW_TODAY"),
+                                      ("NVDA", None), ("chatgpt-NVDA", None), ("x-20261224-../../etc", None), ("gpt-20261224-NVDA;rm", None), ("gpt-20261224-TOOLONG", None), ("", None)])
+def test_only_well_formed_request_ids(rid, want):
+    assert aq.target(rid) == want
 
 
 def repo(tmp_path):
@@ -41,31 +45,81 @@ def ask(git, ai: Path, *names):
     git("push", "-q", d=ai)
 
 
-def test_request_round_trip_and_log_has_no_prices(tmp_path, monkeypatch, capsys):
+def test_same_stock_many_requests_each_get_their_own_fresh_answer(tmp_path, monkeypatch, capsys):
     git, bot, ai = repo(tmp_path)
-    monkeypatch.setattr(aq, "answer", lambda n, now: (f"{n} 现价 139.64", pd.DataFrame({"收": [139.64]})))
+    calls = []
+
+    def fetch(n, now):
+        calls.append(n)
+        return f"第 {len(calls)} 次取数 139.64\n", pd.DataFrame({"收": [139.64]}), now - pd.Timedelta(seconds=7)
+    monkeypatch.setattr(aq, "answer", fetch)
     desk = aq.Desk(bot, lf.save)
-    ask(git, ai, "nvda", "BAD NAME")
-    assert desk.round() == 2 and desk.round() == 0
+    ids = [A, "muse-20261224-093512-NVDA", "grok-20261224-093512-NVDA"]
+    ask(git, ai, *ids)                                       # 三个 AI 同一秒查同一只
+    assert desk.round() == 3 and calls == ["NVDA"] * 3       # 每个请求都重新取数，不共用
+    ask(git, ai, "chatgpt-20261224-094000-NVDA")             # 同一只再查一次，不会撞名
+    assert desk.round() == 1 and desk.round() == 0 and len(calls) == 4
     git("pull", "-q", "--rebase", d=ai)
-    assert "139.64" in (ai / aq.ANSWER / "NVDA.md").read_text() and (ai / aq.ANSWER / "NVDA_kline.csv").is_file()
-    assert not list((ai / "query").glob("ask/*")) and len(list((ai / aq.ANSWER).iterdir())) == 2
+    got = {i: (ai / aq.ANSWER / f"{i}.md").read_text() for i in [*ids, "chatgpt-20261224-094000-NVDA"]}
+    for i, text in got.items():
+        assert f"请求编号：{i}\n" in text and "状态：完成" in text and (ai / aq.ANSWER / f"{i}_kline.csv").is_file()
+        t = {k: pd.Timestamp(text.split(k + "：")[1][:19]) for k in ("请求时间", "开始向 Alpaca 取数", "数据时间", "完成时间")}
+        assert t["请求时间"] <= t["开始向 Alpaca 取数"] <= t["完成时间"] and "数据延迟：7 秒" in text and "总用时：" in text
+    assert "第 4 次" in got["chatgpt-20261224-094000-NVDA"] and not (ai / "query/ask").exists()
     out = capsys.readouterr().out
     assert "139" not in out and "NVDA" not in out
-    ask(git, ai, "NVDA")                                    # 同一只可以再查
-    assert desk.round() == 1
 
 
-def test_limits_and_failure_text(tmp_path, monkeypatch, capsys):
+def test_used_or_missing_id_never_returns_old_numbers(tmp_path, monkeypatch):
     git, bot, ai = repo(tmp_path)
+    monkeypatch.setattr(aq, "answer", lambda n, now: ("旧数字 111.11", pd.DataFrame(), now))
+    desk = aq.Desk(bot, lf.save)
+    (bot / aq.ANSWER / "NVDA.md").write_text("旧数字 111.11")
+    ask(git, ai, "NVDA")
+    assert desk.round() == 1
+    text = (bot / aq.ANSWER / "NVDA.md").read_text()
+    assert "111.11" not in text and "状态：失败" in text and (bot / aq.ANSWER / "ERROR.md").is_file()
+    ask(git, ai, A)
+    desk.round()
+    before = (bot / aq.ANSWER / f"{A}.md").read_text()
+    ask(git, ai, A)
+    assert desk.round() == 1 and "已经用过" in (bot / aq.ANSWER / "ERROR.md").read_text()
+    assert (bot / aq.ANSWER / f"{A}.md").read_text() == before
+
+
+def test_accepted_is_pushed_before_fetching(tmp_path, monkeypatch):
+    git, bot, ai = repo(tmp_path)
+    seen = []
+
+    def fetch(n, now):
+        git("pull", "-q", "--rebase", d=ai)
+        seen.append((ai / aq.ANSWER / f"{A}.md").read_text())
+        return "x", pd.DataFrame({"收": [1]}), now
+    monkeypatch.setattr(aq, "answer", fetch)
+    desk = aq.Desk(bot, lf.save)
+    ask(git, ai, A)
+    desk.round()
+    assert "状态：处理中" in seen[0] and "完成时间" not in seen[0]
+
+
+def test_limits_failure_and_cleanup(tmp_path, monkeypatch, capsys):
+    git, bot, ai = repo(tmp_path)
+
     def boom(n, now):
         raise RuntimeError("secret 55.5")
     monkeypatch.setattr(aq, "answer", boom)
     monkeypatch.setattr(aq, "PER_HOUR", 4)
     desk = aq.Desk(bot, lf.save)
-    ask(git, ai, "A", "B", "C", "D", "E")
+    ids = [f"gpt-20261224-{i}-NVDA" for i in "ABCDE"]
+    ask(git, ai, *ids)
     assert [desk.round(), desk.round(), desk.round()] == [3, 1, 0]
-    assert "取数失败" in (bot / aq.ANSWER / "A.md").read_text() and "55.5" not in (bot / aq.ANSWER / "A.md").read_text() + capsys.readouterr().out
+    text = (bot / aq.ANSWER / f"{ids[0]}.md").read_text()
+    assert "状态：失败" in text and "55.5" not in text + capsys.readouterr().out
+    (bot / aq.ANSWER / "TSLA.md").write_text("没有编号的旧结果")
+    desk.clean(pd.Timestamp.now(tz=aq.ad.NY))
+    assert not (bot / aq.ANSWER / "TSLA.md").exists() and (bot / aq.ANSWER / f"{ids[0]}.md").exists()
+    desk.clean(pd.Timestamp.now(tz=aq.ad.NY) + pd.Timedelta(days=4))
+    assert not list((bot / aq.ANSWER).glob("*.md"))
 
 
 def test_one_missing_source_keeps_the_rest(monkeypatch):
@@ -80,8 +134,8 @@ def test_one_missing_source_keeps_the_rest(monkeypatch):
     monkeypatch.setattr(aq, "day_trades", lambda *a: None)
     monkeypatch.setattr("quant_lab.live_monitor.dark_row", fail)
     monkeypatch.setattr("quant_lab.alpaca_data._get", fail)
-    text, k = aq.stock("NVDA", now)
-    assert "现价 103.00，比昨收 100.00 +3.00%" in text and "20日线 100.00" in text and "200日线" not in text
+    text, k, at = aq.stock("NVDA", now)
+    assert at is None and "最新成交价 103.00（含盘前盘后），比昨收 100.00 +3.00%" in text and "20日线 100.00" in text and "200日线" not in text
     assert "主动净额 −200万" in text and text.count("没读到") == 2 and set(k["周期"]) == {"日线", "5分钟"}
 
 
