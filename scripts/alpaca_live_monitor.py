@@ -91,16 +91,20 @@ def stock_bars(symbol: str, now: pd.Timestamp) -> dict:
     return out
 
 
+LABELS = [('META270319P00740000', '12:20:57'), ('META270617C00750000', '12:51:39'), ('META270115C00750000', '12:51:39'), ('SPCX280616C00150000', '09:55:52'), ('SPCX270917C00235000', '10:08:10'), ('SPCX270917P00150000', '10:30:19'), ('SPCX270617P00140000', '12:03:52'), ('TSLA271217P00390000', '11:41:13'), ('TSLA270617P00370000', '12:06:42'), ('TSLA270617P00350000', '12:10:14'), ('TSLA290119C00440000', '10:09:43'), ('TSLA270617P00400000', '12:09:12'), ('TSLA261224C00377500', '10:16:04'), ('SPY280121P00705000', '11:41:27'), ('SPY270115P00720000', '11:47:51'), ('SPY261229P00724000', '09:33:13'), ('SPY270528P00715000', '09:50:07'), ('SPY270528P00705000', '09:50:07'), ('SPY270115P00715000', '10:05:23'), ('SPY270108C00735000', '10:59:26'), ('SPY261224C00725000', '12:50:44'), ('SPY261224C00730000', '12:50:44'), ('SPY261224C00728000', '12:54:08'), ('SPY261224C00729000', '12:54:08'), ('SPY261224C00733000', '12:54:08'), ('IWM270917P00260000', '10:27:32'), ('IWM271217P00260000', '12:35:14'), ('IWM271217P00250000', '12:35:14'), ('IWM271217P00240000', '12:35:14'), ('IWM281215C00285000', '12:49:59'), ('IWM270917P00250000', '12:53:48'), ('IWM281215C00285000', '13:10:20'), ('IWM270319P00255000', '13:22:52'), ('QQQ270319P00650000', '09:42:40'), ('QQQ270319P00650000', '10:28:43')]
+
+
 def probe(now) -> dict:
-    ses, sym, out = lm.session(), "QQQ270319P00650000", []
-    t0 = now.normalize() + pd.Timedelta(hours=9, minutes=42)
-    base = {"symbols": sym, "start": ad._iso(t0), "end": ad._iso(t0 + pd.Timedelta(minutes=1)), "limit": 5}
-    for path, extra in (("quotes", {}), ("quotes", {"feed": "opra"}), ("quotes/historical", {}), ("quotes/latest", {"feed": "opra"}), (f"{sym}/quotes", {})):
-        import requests
-        q = {**base, **extra} if path != "quotes/latest" else {"symbols": sym, **extra}
-        r = requests.get(f"https://data.alpaca.markets/v1beta1/options/{path}", params=q, headers=ad._headers(), timeout=30)
-        out.append([path, extra, r.status_code, r.text[:500]])
-    return {"push": False, "push_text": "", "text": json.dumps(out, ensure_ascii=False, indent=1)}
+    ses, out = lm.session(), {}
+    for sym, t in LABELS:
+        at = pd.Timestamp(f"{now.date()} {t}", tz=ad.NY)
+        rows = []
+        for page in ad._paged("https://data.alpaca.markets/v1beta1/options/trades", {"symbols": sym, "start": ad._iso(at - pd.Timedelta(minutes=30)), "end": ad._iso(at + pd.Timedelta(minutes=10)), "limit": 10000}, "trades", ses):
+            rows += [[r["t"], r["p"], r["s"], r.get("c")] for r in (page or {}).get(sym, [])]
+        und = re.match("[A-Z]+", sym)[0]
+        stk = ad.bars(und, at - pd.Timedelta(minutes=31), at + pd.Timedelta(minutes=10), timeframe="1Min", session=ses)[und]
+        out[f"{sym} {t}"] = {"trades": rows[-3000:], "stock": [[str(i), float(v)] for i, v in stk["VWAP"].items()]}
+    return {"push": False, "push_text": "", "text": "ok", "probe": out}
 
 
 def main() -> int:
