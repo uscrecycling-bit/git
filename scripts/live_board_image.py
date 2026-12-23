@@ -96,7 +96,7 @@ def _marks(ax, x: float, y: float, r: dict, k: str) -> None:
 
 
 def draw_options(rows: list[dict], day: str, end: str, failed: list[str] = ()) -> bytes:
-    note = ("数据：Alpaca OPRA 实时期权成交，开盘至今，单笔 ≥100 万美元（SPX ≥200 万），不含价内超过 5% 的。绿=看多（主动买看涨 / 卖看跌），红=看空（主动买看跌 / 卖看涨），\n"
+    note = ("数据：Alpaca OPRA 实时期权成交，开盘至今，单笔 ≥100 万美元（SPX、NDX ≥200 万），不含价内超过 5% 的。绿=看多（主动买看涨 / 卖看跌），红=看空（主动买看跌 / 卖看涨），\n"
             "白=成交在买卖价中间，?=没录到当时报价。方向是推断；组合单按每一腿分别判断，也可能是对冲。不构成投资建议。"
             + (f" 未读到：{'、'.join(failed)}" if failed else ""))
     fig, ax = _canvas(f"Big Option Trades · {day} {end}", ["Symbol", "Trades", "Total premium", "Bull / Bear premium", r"Ultra BigTrades (≥\$10M)", "Big Trades", "Latest"],
