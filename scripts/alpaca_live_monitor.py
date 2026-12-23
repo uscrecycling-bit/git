@@ -70,6 +70,17 @@ def share(got: dict) -> str:
     return "已发送"
 
 
+def stock_bars(symbol: str, now: pd.Timestamp) -> dict:
+    """单只股票的日线和今天 5 分钟线，加密后给会话里做技术分析。"""
+    if not re.fullmatch(r"[A-Z]{1,5}(\.[A-Z])?", symbol):
+        return {"push": False, "push_text": "", "text": "股票代码不对"}
+    out = {"push": False, "push_text": "", "text": f"{symbol} 截至 {now:%m-%d %H:%M} ET"}
+    for key, tf, start in (("daily", "1Day", now - pd.Timedelta(days=800)), ("m5", "5Min", now.normalize() + pd.Timedelta(hours=4))):
+        d = ad.bars(symbol, start, now, timeframe=tf, session=lm.session()).get(symbol, pd.DataFrame())
+        out[key] = d.reset_index(names="time").assign(time=lambda x: x["time"].astype(str)).values.tolist() if len(d) else []
+    return out
+
+
 def main() -> int:
     cert = os.environ.get("LIVE_CERT", "").strip()
     if not cert:
@@ -78,10 +89,16 @@ def main() -> int:
     encrypt(b"test", cert)  # 先确认公钥可用，再取数据
     now = pd.Timestamp.now(tz=ad.NY)
     try:
-        flow = os.environ.get("LIVE_MODE") == "flow"
-        raw = lf.collect(now) if flow else lm.collect(now, names(), os.environ.get("LIVE_MODE") == "now")
-        got = lf.render(raw) if flow else lm.render(raw)
-        if raw["status"] == "ok" and not flow:
+        mode = os.environ.get("LIVE_MODE")
+        if mode == "bars":
+            raw, got = {"status": "bars"}, stock_bars(os.environ.get("LIVE_SYMBOL", "").upper(), now)
+        elif mode == "flow":
+            raw = lf.collect(now)
+            got = lf.render(raw)
+        else:
+            raw = lm.collect(now, names(), mode == "now")
+            got = lm.render(raw)
+        if raw["status"] == "ok" and mode != "flow":
             got["detail"] = {"options": raw["options"], "board": raw["board"]}  # 供会话里看单只股票
             bad = [f[3:] for f in raw["failed"] if f.startswith("暗池 ")]
             got["png"] = base64.b64encode(draw(raw["board"], raw["day"], raw["end"], bad)).decode()

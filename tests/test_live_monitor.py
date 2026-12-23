@@ -159,3 +159,10 @@ def test_sector_rows_align_and_report_missing(monkeypatch):
     monkeypatch.setattr(ad, "bars", bars)
     rows = {r["ticker"]: r for r in lm.sector_rows(T("10:14"), BOUNDS, {"start": BOUNDS[0], "end": T("10:12")})}
     assert rows["XLC"]["chg"] == pytest.approx(0.01) and rows["XLC"]["state"] == "领先" and rows["XLB"]["error"]
+
+
+def test_stock_bars_rejects_bad_symbol_and_serializes(monkeypatch):
+    from scripts import alpaca_live_monitor as cli
+    monkeypatch.setattr(ad, "bars", lambda sym, *a, **k: {sym: pd.DataFrame({"Close": [1.5]}, index=[T("10:00")])})
+    assert cli.stock_bars("A;B", T("10:05"))["text"] == "股票代码不对"
+    assert json.dumps(cli.stock_bars("SPCX", T("10:05"))["m5"]).endswith("1.5]]")
