@@ -166,3 +166,10 @@ def test_stock_bars_rejects_bad_symbol_and_serializes(monkeypatch):
     monkeypatch.setattr(ad, "bars", lambda sym, *a, **k: {sym: pd.DataFrame({"Close": [1.5]}, index=[T("10:00")])})
     assert cli.stock_bars("A;B", T("10:05"))["text"] == "股票代码不对"
     assert json.dumps(cli.stock_bars("SPCX", T("10:05"))["m5"]).endswith("1.5]]")
+
+
+def test_stock_bars_pace_uses_same_time_of_day(monkeypatch):
+    from scripts import alpaca_live_monitor as cli
+    idx = [pd.Timestamp(f"2026-12-{d} {t}", tz=ad.NY) for d in (22, 23) for t in ("09:30", "10:00", "15:55") if not (d == 23 and t == "15:55")]
+    monkeypatch.setattr(ad, "bars", lambda sym, *a, **k: {sym: pd.DataFrame({"Volume": [1.0] * len(idx)}, index=pd.DatetimeIndex(idx))})
+    assert cli.stock_bars("SPCX", T("10:03"))["pace"] == [["2026-12-22", 1.0, 3.0], ["2026-12-23", 1.0, 2.0]]
