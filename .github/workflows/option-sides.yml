@@ -1,0 +1,87 @@
+# 盘中录期权大单成交时的买卖价，用来判断看多 / 看空（Alpaca 没有历史期权报价，事后补不回来）。
+# 由 alpaca-live.yml 读取。内容加密，保留 1 天，不进仓库；日志只写状态和条数。只读行情，不碰账户。
+name: 期权大单方向录制
+
+on:
+  schedule:
+    - cron: "7 12 * * 1-5"  # 美东 7:07（冬令时）/ 8:07（夏令时）；提前启动，等到 9:25，避开 GitHub 定时延迟
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: option-sides
+  cancel-in-progress: false
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    outputs:
+      open: ${{ steps.g.outputs.open }}
+      day: ${{ steps.g.outputs.day }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -q pandas numpy requests
+      - id: g
+        env:
+          APCA_API_KEY_ID: ${{ secrets.APCA_API_KEY_ID }}
+          APCA_API_SECRET_KEY: ${{ secrets.APCA_API_SECRET_KEY }}
+        run: python scripts/option_side_recorder.py --gate >> "$GITHUB_OUTPUT"
+  am:
+    needs: gate
+    if: needs.gate.outputs.open == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -q pandas numpy requests msgpack "websocket-client>=1.8,<2"
+      - name: 后台录制到 12:50
+        env:
+          APCA_API_KEY_ID: ${{ secrets.APCA_API_KEY_ID }}
+          APCA_API_SECRET_KEY: ${{ secrets.APCA_API_SECRET_KEY }}
+        run: nohup python scripts/option_side_recorder.py --until 12:50 --out sides.enc > rec.log 2>&1 &
+      - run: python scripts/option_side_recorder.py --wait 10:12
+      - uses: actions/upload-artifact@v4
+        with: {name: "option-sides-${{ needs.gate.outputs.day }}-1012", path: sides.enc, retention-days: 1, overwrite: true, if-no-files-found: warn}
+      - run: python scripts/option_side_recorder.py --wait 12:12
+      - uses: actions/upload-artifact@v4
+        with: {name: "option-sides-${{ needs.gate.outputs.day }}-1212", path: sides.enc, retention-days: 1, overwrite: true, if-no-files-found: warn}
+      - run: python scripts/option_side_recorder.py --wait 12:50
+      - uses: actions/upload-artifact@v4
+        with: {name: "option-sides-${{ needs.gate.outputs.day }}-1250", path: sides.enc, retention-days: 1, overwrite: true, if-no-files-found: warn}
+      - if: always()
+        run: cat rec.log
+  pm:
+    needs: [gate, am]
+    if: ${{ !cancelled() && needs.gate.outputs.open == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -q pandas numpy requests msgpack "websocket-client>=1.8,<2"
+      - name: 后台录制到 16:17
+        env:
+          APCA_API_KEY_ID: ${{ secrets.APCA_API_KEY_ID }}
+          APCA_API_SECRET_KEY: ${{ secrets.APCA_API_SECRET_KEY }}
+        run: nohup python scripts/option_side_recorder.py --until 16:17 --out sides.enc > rec.log 2>&1 &
+      - run: python scripts/option_side_recorder.py --wait 14:12
+      - uses: actions/upload-artifact@v4
+        with: {name: "option-sides-${{ needs.gate.outputs.day }}-1412", path: sides.enc, retention-days: 1, overwrite: true, if-no-files-found: warn}
+      - run: python scripts/option_side_recorder.py --wait 16:12
+      - uses: actions/upload-artifact@v4
+        with: {name: "option-sides-${{ needs.gate.outputs.day }}-1612", path: sides.enc, retention-days: 1, overwrite: true, if-no-files-found: warn}
+      - run: python scripts/option_side_recorder.py --wait 16:17
+      - uses: actions/upload-artifact@v4
+        with: {name: "option-sides-${{ needs.gate.outputs.day }}-1617", path: sides.enc, retention-days: 1, overwrite: true, if-no-files-found: warn}
+      - if: always()
+        run: cat rec.log

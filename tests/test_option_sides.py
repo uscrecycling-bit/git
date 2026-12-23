@@ -1,0 +1,79 @@
+import io
+import json
+import zipfile
+
+import pytest
+
+from quant_lab import option_sides as sd
+
+
+def test_direction():
+    q = [18.4, 18.6, 1000]
+    assert sd.direction("P", 18.6, 1000, q) == "bear" and sd.direction("P", 18.4, 1000, q) == "bull"
+    assert sd.direction("C", 18.6, 1000, q) == "bull" and sd.direction("C", 18.4, 1000, q) == "bear"
+    assert sd.direction("C", 18.5, 1000, q) == "mid"
+    assert sd.direction("C", 18.6, 1000, None) == sd.direction("C", 18.6, 1000, [0, 18.6, 1000]) == "unk"
+    assert sd.direction("C", 19.0, 1000, q) == "unk"  # 报价已经变了
+    assert sd.direction("C", 18.6, 1000, [18.4, 18.6, 1000 + sd.MAX_AFTER_NS + 1]) == "unk"
+    assert sd.direction("C", 18.6, 10**12, q) == "bull"  # 早于成交且仍是最新报价
+
+
+def test_seal_and_load(monkeypatch):
+    import requests
+    monkeypatch.setenv("APCA_API_SECRET_KEY", "s")
+    monkeypatch.setenv("GITHUB_TOKEN", "t")
+    monkeypatch.setenv("GITHUB_REPOSITORY", "a/b")
+    k = sd.key("QQQ270319P00650000", 5, 18.60, 30000.0)
+    blob = sd.seal({"quotes": {k: [1, 2, 3]}, "spans": [["09:30:00", "10:00:00"]]})
+    assert b"QQQ" not in blob
+    z = io.BytesIO()
+    with zipfile.ZipFile(z, "w") as f:
+        f.writestr("sides.enc", blob)
+
+    class R:
+        def __init__(self, body=None, content=b""):
+            self.body, self.content = body, content
+
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return self.body
+
+    def get(url, params=None, **kw):
+        if url == "zip":
+            return R(content=z.getvalue())
+        mine = params["name"].endswith("1012")
+        return R({"artifacts": [{"expired": False, "archive_download_url": "zip", "workflow_run": {"head_branch": b}} for b in ("main", "x")] if mine else []})
+    monkeypatch.setattr(requests, "get", get)
+    got = sd.load("2026-12-24")
+    assert got["quotes"] == {k: [1, 2, 3]} and len(got["spans"]) == 1
+    monkeypatch.delenv("GITHUB_TOKEN")
+    assert sd.load("2026-12-24")["quotes"] == {}
+
+
+def test_recorder_key_matches_rest_trade(monkeypatch, tmp_path):
+    msgpack = pytest.importorskip("msgpack")
+    from scripts import option_side_recorder as rec
+    monkeypatch.setenv("APCA_API_SECRET_KEY", "s")
+    monkeypatch.setenv("APCA_API_KEY_ID", "k")
+
+    class S:
+        def get(self, *a, **k):
+            return self
+
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return {"quotes": {"QQQ270319P00650000": {"bp": 18.4, "ap": 18.6, "t": "2026-12-23T14:42:40.078433900Z"}}}
+    monkeypatch.setattr(rec.lm, "session", lambda: S())
+    ns = sd.trade_ns("2026-12-23T14:42:40.078433953Z")
+    row = {"T": "t", "S": "QQQ270319P00650000", "p": 18.6, "s": 30000, "t": msgpack.Timestamp.from_unix_nano(ns)}
+    r = rec.Recorder(tmp_path / "sides.enc")
+    r.handle(msgpack.unpackb(msgpack.packb([row, {**row, "s": 1}, {**row, "S": "ZZZ270319P00650000"}, {"T": "q"}])))
+    r.pool.shutdown(wait=True)
+    r.save()
+    got = sd.unseal((tmp_path / "sides.enc").read_bytes())
+    q = got["quotes"][sd.key("QQQ270319P00650000", ns, 18.6, 30000)]
+    assert len(got["quotes"]) == 1 and sd.direction("P", 18.6, ns, q) == "bear" and json.dumps(got)
