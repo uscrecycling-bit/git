@@ -91,6 +91,16 @@ def stock_bars(symbol: str, now: pd.Timestamp) -> dict:
     return out
 
 
+def attach(raw: dict, got: dict) -> None:
+    """附上单只明细和两张表格图。"""
+    got["detail"] = {"options": raw["options"], "board": raw["board"]}  # 供会话里看单只股票
+    bad = [f[3:] for f in raw["failed"] if f.startswith("暗池 ")]
+    got["png"] = base64.b64encode(draw(raw["board"], raw["day"], raw["end"], bad)).decode()
+    boards = sorted((o["board"] for o in raw["options"] if o["board"]["trades"]), key=lambda b: -b["trades"])
+    bad = [f[3:] for f in raw["failed"] if f.startswith("期权 ")]
+    got["png_options"] = base64.b64encode(draw_options(boards, raw["day"], raw["end"], bad)).decode()
+
+
 def main() -> int:
     cert = os.environ.get("LIVE_CERT", "").strip()
     if not cert:
@@ -109,12 +119,7 @@ def main() -> int:
             raw = lm.collect(now, names(), mode == "now")
             got = lm.render(raw)
         if raw["status"] == "ok" and mode != "flow":
-            got["detail"] = {"options": raw["options"], "board": raw["board"]}  # 供会话里看单只股票
-            bad = [f[3:] for f in raw["failed"] if f.startswith("暗池 ")]
-            got["png"] = base64.b64encode(draw(raw["board"], raw["day"], raw["end"], bad)).decode()
-            boards = sorted((o["board"] for o in raw["options"] if o["board"]["trades"]), key=lambda b: -b["trades"])
-            bad = [f[3:] for f in raw["failed"] if f.startswith("期权 ")]
-            got["png_options"] = base64.b64encode(draw_options(boards, raw["day"], raw["end"], bad)).decode()
+            attach(raw, got)
     except Exception as exc:  # 日志公开，不打印错误细节
         got = {"push": True, "push_text": "Alpaca 盘中监控运行失败", "text": f"运行失败：{ss.fetch_error(exc)}"}
     got["discord"] = share(got) if os.environ.get("LIVE_DISCORD") == "true" and got["push"] else "未发送"
