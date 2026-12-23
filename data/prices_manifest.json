@@ -5,27 +5,27 @@
       "file": "prices_alpaca.pkl.gz",
       "source": "alpaca",
       "first_session": "2016-01-04",
-      "last_session": "2026-12-21",
-      "tickers": 4478,
-      "sessions": 2758,
-      "sha256_unzipped": "c3ac671ef159a24939d87f6ebd22990146af1d2ae9bc8be1ee8d5ee3ad998f2a"
+      "last_session": "2026-12-22",
+      "tickers": 4467,
+      "sessions": 2759,
+      "sha256_unzipped": "2436d9ae2d26b7b2db16596a113dd45a4d64b84a2d6f8adf531fdd7a1fc4d841"
     },
     "spliced": {
       "file": "prices_spliced.pkl.gz",
       "source": "alpaca_spliced",
       "first_session": "2005-01-03",
-      "last_session": "2026-12-21",
-      "tickers": 4668,
-      "sessions": 5527,
-      "sha256_unzipped": "ca371f795b58f03db3276b09e6c326839484e2fb920ace8c2c8a3fc5d1f6834e"
+      "last_session": "2026-12-22",
+      "tickers": 4657,
+      "sessions": 5528,
+      "sha256_unzipped": "268ba06652eff4bed864572fbec3bf75cf94f01a12f0d31e8572c4d4eed94c1c"
     },
     "features": {
       "file": "stock_features.parquet",
-      "first_session": "2023-12-15",
-      "last_session": "2026-12-21",
-      "tickers": 3956,
-      "rows": 2714927,
-      "sha256_unzipped": "5f7458e7578974fb37e85a0607d227a2059d8bdc5fa92d5c2c59ad90cc53ec93"
+      "first_session": "2023-12-18",
+      "last_session": "2026-12-22",
+      "tickers": 3945,
+      "rows": 2708152,
+      "sha256_unzipped": "63aa783d731ded325945a9f4de271a503f40cf90a71be1fa454e2811c47a3a57"
     },
     "finra": {
       "file": "finra_short.parquet",
