@@ -163,7 +163,12 @@ def option_row(ticker: str, day: str, win, multi: set[str], void: set[str]) -> d
         t.update(k, time=pd.Timestamp(t["time"]).tz_convert(ad.NY).strftime("%H:%M"))
         t["deep"] = (spot / k["strike"] - 1 if k["right"] == "C" else k["strike"] / spot - 1) > DEEP
     trades.sort(key=lambda t: -t["premium"])
-    return {**of.summarize(ticker, day, contracts, trades), "top_single": [t for t in trades if not t["multi"]][:3],
+    by_exp: dict[str, dict] = {}
+    for t in trades:
+        e = by_exp.setdefault(t["expiration"], {"C": 0.0, "P": 0.0, "multi": 0.0, "n": 0})
+        e["multi" if t["multi"] else t["right"]] += t["premium"]
+        e["n"] += 1
+    return {**of.summarize(ticker, day, contracts, trades), "by_exp": by_exp, "contracts": of.by_contract(ticker, day, trades, contracts, 15), "top_single": [t for t in trades if not t["multi"]][:3],
             "top_multi": [t for t in trades if t["multi"]][:2], "delayed": delayed, "spot": spot}
 
 

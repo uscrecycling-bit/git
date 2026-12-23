@@ -174,3 +174,15 @@ def test_stock_bars_pace_uses_same_time_of_day(monkeypatch):
     idx = [pd.Timestamp(f"2026-12-{d} {t}", tz=ad.NY) for d in (22, 23) for t in ("09:30", "10:00", "15:55") if not (d == 23 and t == "15:55")]
     monkeypatch.setattr(ad, "bars", lambda sym, *a, **k: {sym: pd.DataFrame({"Volume": [1.0] * len(idx)}, index=pd.DatetimeIndex(idx))})
     assert cli.stock_bars("SPCX", T("10:03"))["pace"] == [["2026-12-22", 1.0, 3.0], ["2026-12-23", 1.0, 2.0]]
+
+
+def test_option_row_splits_by_expiration(monkeypatch):
+    c, q = "SPY261223C00700000", "SPY270115P00700000"
+    monkeypatch.setattr(lm.of, "chain", lambda *a, **k: {c: {"volume": 100, "premium": 5e5}, q: {"volume": 100, "premium": 5e5}})
+    rows = [{"symbol": c, "premium": 3e5, "size": 10, "multi": False, "time": "2026-12-23T15:00:00Z", "price": 300.0},
+            {"symbol": q, "premium": 4e5, "size": 10, "multi": True, "time": "2026-12-23T15:01:00Z", "price": 400.0}]
+    monkeypatch.setattr(lm.of, "big_trades", lambda *a, **k: rows)
+    monkeypatch.setattr(ad, "_get", lambda *a, **k: {"trade": {"p": 710.0}})
+    r = lm.option_row("SPY", "2026-12-23", {"start": BOUNDS[0], "end": T("12:00")}, set(), set())
+    assert r["by_exp"]["2026-12-23"]["C"] == 3e5 and r["by_exp"]["2027-01-15"]["multi"] == 4e5
+    assert len(r["contracts"]) == 2 and json.dumps(r)
