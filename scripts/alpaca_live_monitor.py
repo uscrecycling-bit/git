@@ -125,39 +125,24 @@ def main() -> int:
 
 
 
+
+
 def probe() -> dict:
-    import asyncio
+    import contextlib
+    import io
 
-    import requests
-    H, out = ad._headers(), {}
-    B, S = "https://data.alpaca.markets/v1beta1/options", "QQQ270319P00650000"
-    rng = {"start": "2026-12-23T14:42:30Z", "end": "2026-12-23T14:42:45Z", "limit": 20}
-    for name, url, p in (("hist", f"{B}/quotes", {"symbols": S, **rng}), ("hist_opra", f"{B}/quotes", {"symbols": S, "feed": "opra", **rng}),
-                         ("hist_path", f"{B}/{S}/quotes", rng), ("latest", f"{B}/quotes/latest", {"symbols": S, "feed": "opra"}),
-                         ("trades", f"{B}/trades", {"symbols": S, **rng})):
-        r = requests.get(url, params=p, headers=H, timeout=30)
-        out[name] = [r.status_code, r.headers.get("X-RateLimit-Limit"), r.text[:900]]
-
-    async def ws():
-        import msgpack
-        import websockets
-        msgs = []
-        async with websockets.connect("wss://stream.data.alpaca.markets/v1beta1/opra", additional_headers={"Content-Type": "application/msgpack"}, max_size=None) as c:
-            msgs.append(str(msgpack.unpackb(await c.recv(), timestamp=3))[:300])
-            await c.send(msgpack.packb({"action": "auth", "key": os.environ["APCA_API_KEY_ID"], "secret": os.environ["APCA_API_SECRET_KEY"]}))
-            msgs.append(str(msgpack.unpackb(await c.recv(), timestamp=3))[:300])
-            for sub in ({"trades": ["*"]}, {"quotes": [S]}):
-                await c.send(msgpack.packb({"action": "subscribe", **sub}))
-                msgs.append(str(msgpack.unpackb(await asyncio.wait_for(c.recv(), 15), timestamp=3))[:300])
-        return msgs
-    try:
-        out["ws"] = asyncio.run(ws())
-    except Exception as exc:
-        out["ws"] = f"{type(exc).__name__}: {exc}"[:300]
-    return {"push": False, "push_text": "", "text": json.dumps(out, ensure_ascii=False, indent=1), "discord": ""}
+    from quant_lab import option_sides as sd
+    from scripts import option_side_recorder as rec
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        r = rec.Recorder(Path("sides.enc"))
+        sym = "QQQ270319P00650000"
+        r.quote(sym, 1, 18.6, 30000)
+        r.run(pd.Timestamp.now(tz=ad.NY) + pd.Timedelta(seconds=70))
+    return {"push": False, "push_text": "", "text": buf.getvalue() + json.dumps(sd.unseal(Path("sides.enc").read_bytes())), "discord": ""}
 
 
 if __name__ == "__main__":
-    subprocess.run([sys.executable, "-m", "pip", "install", "-q", "msgpack", "websockets"], check=True)
+    subprocess.run([sys.executable, "-m", "pip", "install", "-q", "msgpack", "websocket-client>=1.8,<2"], check=True)
     for line in encrypt(json.dumps(probe(), ensure_ascii=False).encode(), os.environ["LIVE_CERT"].strip()):
         print("ENC", line)
