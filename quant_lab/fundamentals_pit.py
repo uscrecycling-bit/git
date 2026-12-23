@@ -68,11 +68,13 @@ def quarterly_eps(facts: dict) -> pd.DataFrame:
         win = q[(q["end"] > a["end"] - pd.Timedelta(days=300)) & (q["end"] < a["end"] - pd.Timedelta(days=60))]
         win = win.sort_values("filed").drop_duplicates("end", keep="first")
         if len(win) == 3:
-            filed = max(a["filed"], win["filed"].max())
+            late = win.sort_values("filed").iloc[-1]
+            src = late if late["filed"] > a["filed"] else a      # 编号必须来自决定申报日的那份报表
+            filed = src["filed"]
             direct = (q["end"] - a["end"]).abs() <= pd.Timedelta(days=10)
             if not (direct & (q["filed"] <= filed)).any():
                 extra.append({"end": a["end"], "filed": filed, "val": a["val"] - win["val"].sum(),
-                              "accession": a["accession"]})
+                              "accession": src["accession"]})
                 # A later direct disclosure supersedes the estimate only once it is published.
                 q.loc[direct, "end"] = a["end"]
     if extra:
@@ -84,13 +86,11 @@ def sue_events(q: pd.DataFrame, min_hist: int = 4, window: int = 8) -> pd.DataFr
     """Replay filing events so a later filing cannot change SUE on earlier dates."""
     if q.empty:
         return pd.DataFrame(columns=["filed", "period_end", "SUE"])
-    known, known_accessions = {}, {}
+    known = {}
     last = None
     out = []
     for filed, filings in q.groupby("filed", sort=True):
         known.update(zip(filings["end"], filings["val"]))
-        if "accession" in filings:
-            known_accessions.update(zip(filings["end"], filings["accession"]))
         if len(known) < min_hist + 4:
             continue
         ends = sorted(known)
@@ -108,7 +108,12 @@ def sue_events(q: pd.DataFrame, min_hist: int = 4, window: int = 8) -> pd.DataFr
             value = float(np.clip(diffs[-1] / sd, -10, 10))
             event = (ends[-1], value)
             if event != last:
-                out.append({"filed": filed, "period_end": ends[-1], "accession": known_accessions.get(ends[-1]), "SUE": value})
+                # 触发这次更新的是当天申报的报表（可能只是补了旧季度），编号取它，不取最新季度那份
+                acc = None
+                if "accession" in filings:
+                    same = filings[filings["end"] == ends[-1]]
+                    acc = (same if len(same) else filings.sort_values("end"))["accession"].iloc[-1]
+                out.append({"filed": filed, "period_end": ends[-1], "accession": acc, "SUE": value})
                 last = event
     return pd.DataFrame(out, columns=["filed", "period_end", "accession", "SUE"])
 
