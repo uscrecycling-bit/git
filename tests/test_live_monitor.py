@@ -46,6 +46,7 @@ def test_dark_row_day_total_and_new_ultra(monkeypatch):
     got = lm.dark_row("SPY", BOUNDS, {"start": T("09:50"), "end": T("10:12")})
     assert (got["trades"], got["ref_ultra_buy"], got["ref_big_buy"]) == (3, 2, 1)
     assert [(p["time"], p["ref"]) for p in got["new"]] == [("10:00", "buy")]
+    assert len(got["prints"]) == 3
     assert seen["b"][0] - lm.db.PRE_OPEN == BOUNDS[0] and seen["b"][1] + lm.db.AFTER_CLOSE == T("10:12")
 
 

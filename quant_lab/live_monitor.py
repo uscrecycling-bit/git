@@ -137,6 +137,7 @@ def dark_row(symbol: str, bounds, win) -> dict:
     prints = [p for p in found if not p["void"] and bounds[0] <= p["time"] < win["end"]]
     tagged = db.tag(prints, bounds[1], lambda t: db.prior_quote(symbol, t, s))
     row = db.summarize(symbol, bounds[0].date(), tagged)
+    row["prints"] = [[p["time"].strftime("%H:%M:%S"), p["price"], p["notional"], p["ref"], p["special"], p["after"]] for p in tagged]
     row["new"] = [{"ticker": symbol, "time": p["time"].strftime("%H:%M"), "price": p["price"], "notional": p["notional"],
                    "ref": p["ref"], "after": p["after"], "special": p["special"]}
                   for p in tagged if p["notional"] >= db.ULTRA and p["time"] >= win["start"]]
