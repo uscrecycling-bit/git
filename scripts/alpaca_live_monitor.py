@@ -91,6 +91,18 @@ def stock_bars(symbol: str, now: pd.Timestamp) -> dict:
     return out
 
 
+def probe(now) -> dict:
+    ses, sym, out = lm.session(), "QQQ270319P00650000", []
+    t0 = now.normalize() + pd.Timedelta(hours=9, minutes=42)
+    base = {"symbols": sym, "start": ad._iso(t0), "end": ad._iso(t0 + pd.Timedelta(minutes=1)), "limit": 5}
+    for path, extra in (("quotes", {}), ("quotes", {"feed": "opra"}), ("quotes/historical", {}), ("quotes/latest", {"feed": "opra"}), (f"{sym}/quotes", {})):
+        import requests
+        q = {**base, **extra} if path != "quotes/latest" else {"symbols": sym, **extra}
+        r = requests.get(f"https://data.alpaca.markets/v1beta1/options/{path}", params=q, headers=ad._headers(), timeout=30)
+        out.append([path, extra, r.status_code, r.text[:500]])
+    return {"push": False, "push_text": "", "text": json.dumps(out, ensure_ascii=False, indent=1)}
+
+
 def main() -> int:
     cert = os.environ.get("LIVE_CERT", "").strip()
     if not cert:
@@ -100,7 +112,9 @@ def main() -> int:
     now = pd.Timestamp.now(tz=ad.NY)
     try:
         mode = os.environ.get("LIVE_MODE")
-        if mode == "bars":
+        if os.environ.get("LIVE_SYMBOL") == "PROBE":
+            raw, got = {"status": "bars"}, probe(now)
+        elif mode == "bars":
             raw, got = {"status": "bars"}, stock_bars(os.environ.get("LIVE_SYMBOL", "").upper(), now)
         elif mode == "flow":
             raw = lf.collect(now)
