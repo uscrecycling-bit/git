@@ -21,7 +21,7 @@ concurrency:
 
 jobs:
   watch:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && vars.MONITOR_ON_PC != '1'      # 搬到自家电脑后，把仓库变量 MONITOR_ON_PC 设为 1 就停这边；电脑坏了改回 0
     runs-on: ubuntu-latest
     timeout-minutes: 350
     outputs:

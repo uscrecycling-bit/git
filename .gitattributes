@@ -3,3 +3,4 @@
 *.yml text eol=lf
 *.csv text eol=lf
 *.html text eol=lf
+*.ps1 -text
