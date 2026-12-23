@@ -115,3 +115,9 @@ def test_share_attaches_image_once_and_hides_url(monkeypatch):
     assert cli.share({"text": "a"}) == "失败（HTTP 404）"
     monkeypatch.delenv("DISCORD_WEBHOOK_URL")
     assert "没有设置" in cli.share({"text": "a"})
+
+
+def test_names_exclude_bil():
+    from scripts import alpaca_live_monitor as cli
+    got = cli.names()
+    assert "BIL" not in got and {"SPY", "MU", "SGOV"} <= set(got) and len(got) == len(set(got))
