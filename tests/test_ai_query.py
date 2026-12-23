@@ -14,6 +14,11 @@ def test_only_tickers_are_accepted(name, ok):
     assert aq.valid(name) is ok
 
 
+@pytest.mark.parametrize("stem,want", [("nvda", "NVDA"), ("muse-20261223-1551-NVDA", "NVDA"), ("gpt-FLOW_TODAY", "FLOW_TODAY"), ("BRK.B", "BRK.B"), ("a-../x", "../X")])
+def test_prefix_is_ignored(stem, want):
+    assert aq.wanted(stem) == want
+
+
 def repo(tmp_path):
     def git(*a, d=None):
         subprocess.run(["git", *(["-C", str(d)] if d else []), *a], check=True, capture_output=True)
@@ -49,7 +54,7 @@ def test_request_round_trip_and_log_has_no_prices(tmp_path, monkeypatch, capsys)
     assert desk.round() == 2 and desk.round() == 0
     git("pull", "-q", "--rebase", d=ai)
     assert "139.64" in (ai / aq.ANSWER / "NVDA.md").read_text() and (ai / aq.ANSWER / "NVDA_kline.csv").is_file()
-    assert not list((ai / "query").glob("ask/*")) and len(list((ai / aq.ANSWER).iterdir())) == 2
+    assert not list((ai / "query").glob("ask/*")) and {p.name for p in (ai / aq.ANSWER).iterdir()} == {"NVDA.md", "NVDA_kline.csv", "ERROR.md"}
     out = capsys.readouterr().out
     assert "139" not in out and "NVDA" not in out
     ask(git, ai, "NVDA")                                    # 同一只可以再查

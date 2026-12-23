@@ -33,6 +33,8 @@ README = """# 点查：想查哪只股票，自己下单取数（只读行情）
 | `FLOW_TODAY.txt` | 今日资金方向（主要指数、板块和大盘股） |
 | `BIG_ORDERS.txt` | 大盘、暗池大单、期权大单 |
 
+- 文件名前面可以加自己的名字，如 `muse-1551-NVDA.txt`，程序只看最后一段；结果仍写在 `query/answer/NVDA.md`。
+- 文件名不对时，会写进 `query/answer/ERROR.md`。
 - 只在美股交易时段有人接单；收盘后新建的请求，下个交易日开盘才处理。
 - 每小时最多 30 次，每轮最多 3 个，超过的排队。
 - 只能新建 `query/ask/` 里的文件，不要动私库其他文件。不要放钥匙、密码。
@@ -49,9 +51,14 @@ def valid(name: str) -> bool:
     return name in SPECIAL or bool(re.fullmatch(r"[A-Z]{1,5}(\.[A-Z])?", name))
 
 
+def wanted(stem: str) -> str:
+    """文件名里要查什么：NVDA，或带前缀的 muse-20261223-1551-NVDA（取最后一段）。"""
+    return stem.strip().upper().rsplit("-", 1)[-1].strip()
+
+
 def pending(folder: Path) -> list[tuple[Path, str]]:
     box = folder / ASK
-    found = [(p, p.stem.strip().upper()) for p in sorted(box.glob("*.txt")) if p.is_file() or p.is_symlink()] if box.is_dir() else []
+    found = [(p, wanted(p.stem)) for p in sorted(box.glob("*.txt")) if p.is_file() or p.is_symlink()] if box.is_dir() else []
     return sorted(found, key=lambda x: (x[1] in SPECIAL, x[1]))  # 单只股票快，先做
 
 
@@ -187,6 +194,8 @@ class Desk:
             path.unlink()
             if not valid(name):
                 print("点查：文件名不对，跳过")
+                (self.folder / ANSWER / "ERROR.md").write_text(
+                    f"# 有一个请求没处理\n\n时间：{pd.Timestamp.now(tz=ad.NY):%Y-%m-%d %H:%M:%S} ET\n\n文件名不对。请用 `query/ask/NVDA.txt` 这样的名字，一个文件只查一只。\n", encoding="utf-8")
                 n += 1
                 continue
             self.done.append(time.time())
