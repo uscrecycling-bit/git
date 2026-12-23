@@ -1,0 +1,56 @@
+# Massive 免费版全市场日线 → 私库 sqrc-data 的 massive/。公开库不留数据；条款禁止用来训练模型。
+name: Massive 全市场日线
+
+on:
+  workflow_dispatch:
+    inputs:
+      max_days:
+        description: "这次最多补几天"
+        default: "60"
+  schedule:
+    - cron: "23 6,10 * * 2-6"     # 收盘后第二天凌晨，免费版那时才有
+
+permissions:
+  contents: read
+
+concurrency:
+  group: massive-daily
+  cancel-in-progress: false
+
+jobs:
+  daily:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: uscrecycling-bit/sqrc-data
+          token: ${{ secrets.SQRC_DATA_TOKEN }}
+          path: private
+          sparse-checkout: massive
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -q pandas requests
+      - name: 采集
+        env:
+          MASSIVE_API_KEY: ${{ secrets.MASSIVE_API_KEY }}
+          MAX_DAYS: ${{ inputs.max_days || '60' }}
+          PYTHONUNBUFFERED: "1"
+        run: python scripts/massive_daily.py private --max-days "$MAX_DAYS"
+      - name: 存进私库
+        if: always()
+        run: |
+          cd private
+          git config user.name "github-actions[bot]"
+          git config user.email "41898341+github-actions[bot]@users.noreply.github.com"
+          [ -d massive ] || exit 0
+          git add --sparse massive
+          git diff --cached --quiet && exit 0
+          git commit -qm "Massive 全市场日线"
+          for i in 1 2 3 4 5 6; do
+            git pull -q --rebase && git push -q && exit 0
+            git rebase --abort 2>/dev/null; sleep $((i * 4))
+          done
+          echo "::error::没有存进私库"; exit 1
