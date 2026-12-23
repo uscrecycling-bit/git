@@ -1,0 +1,57 @@
+# 每天采集好的数据自动搬进私库 sqrc-data（用户 2026-12-23）。采集任务一完成就跑；只复制不删除，公开日志只写数量。
+# 先和公开库同时存 3 个交易日，核对一致后再停掉公开库那份。
+name: 数据搬进私库
+
+on:
+  workflow_run:
+    workflows: ["K线形态", "主力资金回补", "重点股盘后主力资金", "期权历史", "期权特征回补", "免费期权数据（Cboe）", "异常期权", "期权大单汇总", "行情数据中心"]
+    types: [completed]
+  schedule:
+    - cron: "37 3,11 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mirror-private
+  cancel-in-progress: false
+
+jobs:
+  mirror:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/checkout@v4
+        with:
+          repository: uscrecycling-bit/sqrc-data
+          token: ${{ secrets.SQRC_DATA_TOKEN }}
+          path: private
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: 复制并核对
+        run: python scripts/mirror_private.py private
+      - name: 存进私库
+        run: |
+          cd private
+          git config user.name "github-actions[bot]"
+          git config user.email "41898341+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then echo "没有新数据"; exit 0; fi
+          git commit -qm "每日数据 $(TZ=America/New_York date +%Y-%m-%d)"
+          for i in 1 2 3 4 5 6; do
+            git pull -q --rebase && git push -q && { echo "已存进私库"; exit 0; }
+            git rebase --abort 2>/dev/null; sleep $((i * 5))
+          done
+          echo "::error::没有存进私库"; exit 1
+      - name: 失败通知
+        if: failure()
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+        run: |
+          [ -z "$DISCORD_WEBHOOK_URL" ] || curl -s -H "Content-Type: application/json" -d '{"content":"⚠️ 数据没有存进私库 sqrc-data，请让 Claude 检查（可能是钥匙过期）。"}' "$DISCORD_WEBHOOK_URL"
