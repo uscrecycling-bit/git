@@ -27,6 +27,7 @@ on:
 
 permissions:
   contents: read
+  actions: read  # 读 option-sides.yml 录下的报价
 
 jobs:
   live:
@@ -44,6 +45,7 @@ jobs:
           APCA_API_KEY_ID: ${{ secrets.APCA_API_KEY_ID }}
           APCA_API_SECRET_KEY: ${{ secrets.APCA_API_SECRET_KEY }}
           APCA_REALTIME: "1"
+          GITHUB_TOKEN: ${{ github.token }}
           LIVE_CERT: ${{ inputs.cert }}
           LIVE_DISCORD: ${{ inputs.discord }}
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
