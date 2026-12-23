@@ -136,3 +136,64 @@ def test_sec_404_classification_is_not_a_failure():
     assert bf.sec_exception_category(NotFound(), submissions=True) == "source_unmatched"
     assert bf.sec_exception_category(TimeoutError("timeout")) == "failure"
 
+
+
+def _late_quarters_facts():
+    """2010 年年报先披露全年 EPS，2009 各季度的数字到 2010 年季报才作为对比数出现（XBRL 刚开始时很常见）。"""
+    def r(start, end, filed, val, accn, form):
+        return {"start": start, "end": end, "filed": filed, "val": val, "accn": accn, "form": form}
+    rows = [r("2009-01-01", "2009-12-31", "2010-02-20", 4.0, "0000000001-10-000001", "10-K")]
+    qs = [("01-01", "03-31", "04-30"), ("04-01", "06-30", "07-30"), ("07-01", "09-30", "10-30")]
+    for y in range(2010, 2014):
+        for n, (a, b, f) in enumerate(qs):
+            accn = f"0000000001-{y - 2000}-{n + 10:06d}"
+            rows += [r(f"{y - 1}-{a}", f"{y - 1}-{b}", f"{y}-{f}", 0.9 + 0.1 * n + 0.07 * (y - 2010) ** 2, accn, "10-Q"),
+                     r(f"{y}-{a}", f"{y}-{b}", f"{y}-{f}", 1.0 + 0.1 * n + 0.07 * (y - 2009) ** 2, accn, "10-Q")]
+        rows.append(r(f"{y}-01-01", f"{y}-12-31", f"{y + 1}-02-20", 4.5 + 0.3 * (y - 2009) ** 2, f"0000000001-{y - 1999}-000001", "10-K"))
+    return {"facts": {"us-gaap": {"EarningsPerShareDiluted": {"units": {"USD/shares": rows}}}}}, {x["accn"]: x["filed"] for x in rows}
+
+
+def test_derived_events_use_the_accession_that_set_the_filing_date():
+    from quant_lab import fundamentals_pit as fp
+
+    facts, filed_of = _late_quarters_facts()
+    q = fp.quarterly_eps(facts)
+    q4 = q[q["end"] == "2009-12-31"].iloc[0]
+    assert str(q4["filed"].date()) == "2010-10-30" and q4["accession"] == "0000000001-10-000012"
+    s = fp.sue_events(q)
+    assert len(s)
+    for d in (q, s):
+        for filed, acc in zip(d["filed"], d["accession"]):
+            assert filed_of[acc] == str(filed.date())
+
+
+def test_sue_accession_when_only_an_older_quarter_is_added():
+    import pandas as pd
+    from quant_lab import fundamentals_pit as fp
+
+    ends = pd.date_range("2010-03-31", periods=12, freq="QE")
+    q = pd.DataFrame({"end": ends, "filed": ends + pd.Timedelta(days=30), "val": [1, 1.1, 1.3, 1.2, 1.4, 1.7, 1.5, 1.9, 2.1, 1.8, 2.4, 2.2],
+                      "accession": [f"a{i}" for i in range(12)]})
+    q.loc[7, ["filed", "accession"]] = [ends[-1] + pd.Timedelta(days=60), "late"]
+    s = fp.sue_events(q)
+    last = s.iloc[-1]
+    assert last["filed"] == ends[-1] + pd.Timedelta(days=60) and last["accession"] == "late" and last["period_end"] == ends[-1]
+
+
+def test_failure_summary_groups_by_reason():
+    import scripts.build_fundamentals as bf
+
+    f = [{"ticker": t, "error_type": "ValueError", "error": f"filed date does not match XBRL: 00011{i}"} for i, t in enumerate("AB")]
+    f.append({"ticker": "C", "error_type": "HTTPError", "error": "429 for url: https://x"})
+    out = bf.failure_summary(f)
+    assert out[0].startswith("2 家") and "A, B" in out[0] and len(out) == 2 and "https" not in out[1]
+
+
+def test_company_with_revenue_but_no_cost_does_not_crash():
+    from quant_lab import fundamentals_pit as fp
+
+    row = {"start": "2020-01-01", "end": "2020-12-31", "filed": "2021-02-15", "val": 10.0, "form": "10-K", "accn": "a"}
+    g = {"NetIncomeLoss": {"units": {"USD": [row]}}, "Revenues": {"units": {"USD": [row]}},
+         "Assets": {"units": {"USD": [{**row, "start": None, "val": 100.0}]}}}
+    out = fp.annual_events({"facts": {"us-gaap": g}})
+    assert out["净利润"].dropna().tolist() == [10.0] and "盈利能力" not in out

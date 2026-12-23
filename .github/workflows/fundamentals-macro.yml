@@ -4,6 +4,10 @@ name: 基本面与宏观长历史
 
 on:
   workflow_dispatch:
+    inputs:
+      sample:
+        description: "诊断：只查这几只（逗号分隔，ALL = 全部），只打印结果，不发布、不改任何数据"
+        default: ""
   schedule:
     - cron: "11 13 * * 6"   # 周六美东上午 8:11（冬令时），在周报之前
 
@@ -15,7 +19,29 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  diagnose:
+    if: inputs.sample != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -q -r requirements.txt
+      - name: 诊断
+        env:
+          SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT }}
+          GH_TOKEN: ${{ github.token }}
+          SAMPLE: ${{ inputs.sample }}
+        run: |
+          gh release download data-prices --pattern fundamentals_pit.parquet --pattern alpaca_tickers.csv --pattern alpaca_sessions.csv --dir data_cache
+          python scripts/build_fundamentals.py data_cache/alpaca_tickers.csv out data_cache/alpaca_sessions.csv --previous data_cache/fundamentals_pit.parquet --sample "$SAMPLE"
+
   build:
+    if: inputs.sample == '' || inputs.sample == null
     runs-on: ubuntu-latest
     timeout-minutes: 180
     steps:
