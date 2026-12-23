@@ -29,7 +29,7 @@ from quant_lab import alpaca_data as ad  # noqa: E402
 from quant_lab import live_monitor as lm  # noqa: E402
 from quant_lab import sip_sessions as ss  # noqa: E402
 
-EXCLUDE = {"BIL"}  # 用户 2026-12-23：盘中监控不看 BIL（收盘后的看板不受影响）
+EXCLUDE = {"BIL", "PANW"}  # 用户 2026-12-23：盘中监控不看这两只（收盘后的看板不受影响）
 
 
 def encrypt(data: bytes, cert_b64: str) -> list[str]:
