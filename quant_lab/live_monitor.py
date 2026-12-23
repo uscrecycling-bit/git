@@ -20,7 +20,7 @@ from quant_lab import option_flow as of
 from quant_lab import sip_sessions as ss
 
 INDEXES = ["SPY", "QQQ", "IWM", "DIA", "SMH"]
-OPTIONS = ["SPY", "QQQ", "IWM", "MU", "NVDA", "TSLA", "SPCX", "VST", "GOOGL", "META"]
+OPTIONS = ["SPY", "QQQ", "IWM", "MU", "NVDA", "TSLA", "SPCX", "VST", "GOOGL", "META", "MSFT", "AMZN"]
 SLOTS = ("10:12", "12:12", "14:12", "16:12")
 SLOT_VALID = pd.Timedelta(minutes=100)  # 晚到 100 分钟以内仍按这个时点出
 MAS = (20, 50, 200)
@@ -137,7 +137,7 @@ def option_row(ticker: str, day: str, win, multi: set[str], void: set[str]) -> d
         t["deep"] = (spot / k["strike"] - 1 if k["right"] == "C" else k["strike"] / spot - 1) > DEEP
     trades.sort(key=lambda t: -t["premium"])
     return {**of.summarize(ticker, day, contracts, trades), "top_single": [t for t in trades if not t["multi"]][:3],
-            "top_multi": [t for t in trades if t["multi"]][:2], "delayed": delayed}
+            "top_multi": [t for t in trades if t["multi"]][:2], "delayed": delayed, "spot": spot}
 
 
 def _each(fn, names: list[str], workers: int = 6) -> tuple[list, list[str]]:

@@ -121,3 +121,16 @@ def test_names_exclude_user_removed():
     from scripts import alpaca_live_monitor as cli
     got = cli.names()
     assert not {"BIL", "PANW"} & set(got) and {"SPY", "MU", "SGOV"} <= set(got) and len(got) == len(set(got))
+
+
+def test_flow_nets_on_exchange_only(monkeypatch):
+    from quant_lab import live_flow as lf
+    idx = pd.DatetimeIndex([T("09:31"), T("09:32"), T("11:30"), T("11:31")])
+    tr = pd.DataFrame({"price": [100.0, 101.0, 100.0, 102.0], "size": [1000, 3000, 1000, 9000], "exchange": ["V", "V", "V", "D"],
+                       "conditions": [[], [], [], []]}, index=idx)
+    monkeypatch.setattr(ad, "trades", lambda *a, **k: tr)
+    r = lf.one("SPY", BOUNDS, T("12:00"), 100.0)
+    assert r["net"] == 303_000 - 100_000 and r["big"] == 303_000 and r["last_hour"] == -100_000
+    assert r["chg"] == pytest.approx(0.02)
+    text = lf.render({"status": "ok", "day": "2026-12-23", "end": "12:00", "rows": {"SPY": r}, "failed": ["XLK（HTTP 403）"]})["text"]
+    assert "标普500SPY +2.00%" in text and "未读到" in text
