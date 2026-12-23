@@ -1,7 +1,8 @@
 """重点股盘中价格监控：开盘到收盘连续运行，每 5 分钟查一次，有新情况才发 Discord。
 
-- 价格：Alpaca 免费版的 IEX 实时 1 分钟线（只有一家交易所，和全市场可能有小偏差），连续两根都越过才算突破 / 跌破
-- 放量：全市场 SIP 5 分钟线，晚约 16 分钟，和前 10 个交易日同一时段比
+- 价格：1 分钟线，连续两根都越过才算突破 / 跌破。付费档用全市场（SIP）实时价；免费档用 IEX 实时价（只有一家交易所，可能有小偏差）
+- 放量：全市场 SIP 5 分钟线，和前 10 个交易日同一时段比。付费档实时，免费档晚约 16 分钟
+- 每次启动自动识别档位，订阅到期会自动退回免费档
 - 不存行情、不写仓库；日志只记条数。只描述发生了什么，不判断该买该卖，不构成投资建议
 
 python scripts/price_watch.py                          # 查一次，只打印条数
@@ -19,6 +20,7 @@ import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / "scripts")]
+import alpaca_plan  # noqa: E402
 import discord_message as dm  # noqa: E402
 from quant_lab import alpaca_data as ad  # noqa: E402
 
@@ -30,6 +32,10 @@ SAME_LEVEL = pd.Timedelta(minutes=60)
 FAST_WINDOW, FAST_GAP = pd.Timedelta(minutes=10), pd.Timedelta(minutes=30)
 VOL_TIMES = 3.0
 EVERY = 300
+
+
+def realtime() -> bool:
+    return os.getenv("APCA_REALTIME") == "1"
 
 
 def focus() -> list[str]:
@@ -107,9 +113,9 @@ class Watch:
         return out
 
 
-def iex_bars(symbols: list[str], start: pd.Timestamp) -> dict[str, pd.Series]:
+def minute_bars(symbols: list[str], start: pd.Timestamp) -> dict[str, pd.Series]:
     out: dict[str, list] = {}
-    params = {"symbols": ",".join(symbols), "timeframe": "1Min", "start": ad._iso(start), "limit": 10000, "adjustment": "split", "feed": "iex"}
+    params = {"symbols": ",".join(symbols), "timeframe": "1Min", "start": ad._iso(start), "limit": 10000, "adjustment": "split", "feed": "sip" if realtime() else "iex"}
     for page in ad._paged(f"{ad.BASE}/bars", params, "bars"):
         for s, rows in page.items():
             out.setdefault(s, []).extend(rows)
@@ -139,7 +145,8 @@ def volume_alerts(bars: dict[str, pd.DataFrame], usual: dict[str, pd.Series], se
         base = usual[s].get(t.strftime("%H:%M"))
         if base and v >= VOL_TIMES * base and (s not in seen or t - seen[s] >= FAST_GAP):
             seen[s] = t
-            out[s] = f"{t:%H:%M} 起 5 分钟放量 {v / base:.1f} 倍，这 5 分钟价格 {d['Close'].iloc[-1] / d['Open'].iloc[-1] - 1:+.1%}（全市场数据，晚约 16 分钟）"
+            late = "" if realtime() else "（全市场数据，晚约 16 分钟）"
+            out[s] = f"{t:%H:%M} 起 5 分钟放量 {v / base:.1f} 倍，这 5 分钟价格 {d['Close'].iloc[-1] / d['Open'].iloc[-1] - 1:+.1%}{late}"
     return out
 
 
@@ -148,7 +155,7 @@ def text(events: dict[str, dict], now: pd.Timestamp) -> str:
     for s, e in events.items():
         head = f"**{s}** {e['价']:.2f}（{e['涨跌']:+.1%}）" if e.get("价") else f"**{s}**"
         L.append(f"• {head}：" + "；".join(e["事"]))
-    return "\n".join(L + ["价格为 IEX 实时价，和全市场可能有小偏差。只描述行情，不构成投资建议。"])
+    return "\n".join(L + [("价格为全市场实时价。" if realtime() else "价格为 IEX 实时价，和全市场可能有小偏差。") + "只描述行情，不构成投资建议。"])
 
 
 def send(msg: str) -> bool:
@@ -208,6 +215,11 @@ def main(argv: list[str]) -> int:
     open_, close = hours
     if a.minutes and now < open_:
         time.sleep(max(0.0, min((open_ - now).total_seconds() + 120, stop - time.time())))
+    if alpaca_plan.detect() == "plus":
+        os.environ["APCA_REALTIME"] = "1"
+    else:
+        os.environ.pop("APCA_REALTIME", None)
+    print("价格来源：" + ("全市场实时（付费档）" if realtime() else "IEX 实时（免费档）"))
     symbols, day = focus(), open_.normalize()
     watch = build(symbols, day)
     print(f"监控 {len(watch)} / {len(symbols)} 只")
@@ -227,11 +239,11 @@ def main(argv: list[str]) -> int:
     while True:
         now, ev = pd.Timestamp.now(tz=NY), {}
         try:
-            px = iex_bars(list(watch), open_)
+            px = minute_bars(list(watch), open_)
             checks += 1
         except Exception as e:  # noqa: BLE001
             px, fails = {}, fails + 1
-            print("IEX 取数失败：", type(e).__name__)
+            print("价格取数失败：", type(e).__name__)
         for s, ser in px.items():
             w = watch.get(s)
             if w is None:

@@ -63,6 +63,9 @@ def test_volume_compares_with_the_same_time_of_day(monkeypatch):
     assert pw.volume_alerts({"NVDA": d}, {"NVDA": pd.Series({"10:35": 1e5})}, seen, close) == {}
 
 
+ORIGINAL_BARS = pw.minute_bars
+
+
 def _patch(monkeypatch, now, series, tmp_path):
     out = tmp_path / "out"
     monkeypatch.setenv("GITHUB_OUTPUT", str(out))
@@ -70,7 +73,7 @@ def _patch(monkeypatch, now, series, tmp_path):
     monkeypatch.setattr(pw, "focus", lambda: ["NVDA"])
     monkeypatch.setattr(pw, "build", lambda s, d: {"NVDA": make()})
     monkeypatch.setattr(pw, "usual_volume", lambda *a: {})
-    monkeypatch.setattr(pw, "iex_bars", lambda s, t: {"NVDA": series})
+    monkeypatch.setattr(pw, "minute_bars", lambda s, t: {"NVDA": series})
     msgs = []
     monkeypatch.setattr(pw, "send", lambda m: msgs.append(m) or True)
     return msgs, out
@@ -92,3 +95,22 @@ def test_holiday_exits_without_calling_the_next_shift(monkeypatch, tmp_path):
     monkeypatch.setenv("GITHUB_OUTPUT", str(out))
     monkeypatch.setattr(pw, "session", lambda n: None)
     assert pw.main(["--send", "--minutes", "335"]) == 0 and out.read_text() == "relay=false\nclosed=false\n"
+
+
+@pytest.mark.parametrize("plan,feed,label", [("plus", "sip", "全市场实时价"), ("free", "iex", "IEX 实时价")])
+def test_feed_follows_the_subscription(monkeypatch, tmp_path, plan, feed, label):
+    now = pd.Timestamp.now(tz=pw.NY)
+    t = now.floor("min") - pd.Timedelta(minutes=2)
+    msgs, _ = _patch(monkeypatch, now, pd.Series(dtype=float), tmp_path)
+    monkeypatch.setenv("APCA_REALTIME", "1" if plan == "free" else "")      # 上一轮留下的档位不能沿用
+    monkeypatch.setattr(pw.alpaca_plan, "detect", lambda: plan)
+    feeds = []
+
+    def paged(url, params, key):
+        feeds.append(params["feed"])
+        yield {"NVDA": [{"t": (t - pd.Timedelta(minutes=2 - i)).tz_convert("UTC").isoformat(), "c": c} for i, c in enumerate((100, 102.4, 102.5))]}
+
+    monkeypatch.setattr(pw, "minute_bars", ORIGINAL_BARS)
+    monkeypatch.setattr(pw.ad, "_paged", paged)
+    assert pw.main(["--send"]) == 0
+    assert feeds == [feed] and len(msgs) == 1 and label in msgs[0]
