@@ -1,6 +1,6 @@
 """触发 Alpaca 盘中监控并解密结果（在 Claude 会话里跑，需要能用 gh）：
 
-python alpaca_live_client.py [--mode auto|now] [--workflow alpaca-live.yml] [--ref main] [--png 暗池大单.png] [--discord]
+python alpaca_live_client.py [--mode auto|now] [--workflow alpaca-live.yml] [--ref main] [--png 暗池大单.png] [--discord] [--focus MSFT]
 
 每次新生成一对密钥，私钥只放临时目录，读完即删，不写进仓库。输出一行 JSON 头（push、push_text），之后是正文。
 """
@@ -42,6 +42,7 @@ def main() -> int:
     ap.add_argument("--ref", default="main")
     ap.add_argument("--png", default="", help="暗池表格图存到哪里")
     ap.add_argument("--discord", action="store_true", help="有新大单时同时发到用户自己的 Discord")
+    ap.add_argument("--focus", default="", help="另外列出这只股票的期权和暗池明细，如 MSFT")
     a = ap.parse_args()
     tag = secrets.token_hex(6)
     with tempfile.TemporaryDirectory() as tmp:
@@ -73,6 +74,8 @@ def main() -> int:
         Path(a.png).write_bytes(base64.b64decode(got["png"]))
     print(json.dumps({"push": got["push"], "push_text": got["push_text"], "discord": got.get("discord", ""), "run": found}, ensure_ascii=False))
     print(got["text"])
+    for kind, rows in (got.get("detail") or {}).items() if a.focus else ():
+        print(f"== {a.focus.upper()} {kind}", json.dumps([r for r in rows if r["ticker"] == a.focus.upper()], ensure_ascii=False))
     return 0
 
 

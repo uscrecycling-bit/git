@@ -80,6 +80,7 @@ def main() -> int:
         raw = lm.collect(now, names(), os.environ.get("LIVE_MODE") == "now")
         got = lm.render(raw)
         if raw["status"] == "ok":
+            got["detail"] = {"options": raw["options"], "board": raw["board"]}  # 供会话里看单只股票
             bad = [f[3:] for f in raw["failed"] if f.startswith("暗池 ")]
             got["png"] = base64.b64encode(draw(raw["board"], raw["day"], raw["end"], bad)).decode()
     except Exception as exc:  # 日志公开，不打印错误细节
