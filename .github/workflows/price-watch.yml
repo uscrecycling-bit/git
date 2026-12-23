@@ -78,6 +78,21 @@ jobs:
           wait_until 10:07
           start guard
 
+  # 盘中数据存私库（给其他 AI 读）：没在跑就启动
+  live-feed:
+    if: github.ref == 'refs/heads/main' && vars.MONITOR_ON_PC != '1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          W: repos/${{ github.repository }}/actions/workflows/live-feed.yml
+        run: |
+          n=$(gh api "$W/runs?per_page=5" --jq '[.workflow_runs[]|select(.status!="completed")]|length')
+          if [ "$n" -gt 0 ]; then echo "已在跑"; else gh api -X POST "$W/dispatches" -f ref=main && echo "已启动"; fi
+
   paper-close:
     needs: watch
     if: needs.watch.result == 'success' && needs.watch.outputs.closed == 'true'

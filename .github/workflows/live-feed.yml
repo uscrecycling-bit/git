@@ -1,0 +1,55 @@
+# 盘中最新价格和大单存进私库 sqrc-data/live/，让其他 AI 读到同一份。由重点股价格监控顺便叫醒；收盘自动停。
+name: 盘中数据存私库
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: live-feed
+  cancel-in-progress: false
+
+jobs:
+  feed:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    outputs:
+      relay: ${{ steps.loop.outputs.relay }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: uscrecycling-bit/sqrc-data
+          token: ${{ secrets.SQRC_DATA_TOKEN }}
+          path: private
+          sparse-checkout: live
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -q pandas numpy requests matplotlib
+      - name: 更新
+        id: loop
+        env:
+          PYTHONUNBUFFERED: "1"
+          APCA_API_KEY_ID: ${{ secrets.APCA_API_KEY_ID }}
+          APCA_API_SECRET_KEY: ${{ secrets.APCA_API_SECRET_KEY }}
+        run: |
+          git -C private config user.name "github-actions[bot]"
+          git -C private config user.email "41898341+github-actions[bot]@users.noreply.github.com"
+          python scripts/live_feed.py --dir private --minutes 335
+
+  relay:
+    needs: feed
+    if: needs.feed.result == 'success' && needs.feed.outputs.relay == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: 叫下一班
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X POST "repos/${{ github.repository }}/actions/workflows/live-feed.yml/dispatches" -f ref=main
