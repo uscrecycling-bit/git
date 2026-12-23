@@ -6,6 +6,8 @@
 - 未知单不猜单笔买卖，只算“大单成本”（成交均价），看收盘价在成本上方还是下方。只用组合单（7/V）和价差中间单；
   均价、衍生定价、迟报等成交的价格不是当时市价，不进成本。“承接 / 派发”是观察标签，未经检验；
   尾盘上涨本来就会让收盘价高于当天均价，所以同时给出全天 VWAP 作对照。
+- 参考买卖（ref_*，看板图用）：Lee-Ready，每笔都分。成交价高于成交前买卖中间价算买，低于算卖；正好在中间或没有有效报价，
+  看比上一个不同的成交价高还是低。组合单和收盘后的单也照样分，不可分占比另列在 CSV。
 - 收盘后大单不定方向，下一交易日看开盘和收盘是否站上它的成交均价。
 - 场外成交可能延迟上报，时间戳附近的报价不一定是撮合时的报价，方向只是推断。
 - 逐笔只在内存处理，只输出按股票的派生汇总。
@@ -37,13 +39,16 @@ def _iso_ns(t: pd.Timestamp) -> str:
 def big_prints(symbol: str, bounds, session=None) -> list[dict]:
     """逐页读取成交，只留场外大单，避免把 SPY 全天逐笔放进内存。"""
     params = {"start": ad._iso(bounds[0] - PRE_OPEN), "end": ad._iso(bounds[1] + AFTER_CLOSE), "limit": 10000, "feed": "sip"}
-    out = []
+    out, last, prev = [], None, None  # prev = 上一个不同的成交价（全部成交，不只场外）
     for page in ad._paged(f"{ad.BASE}/{symbol}/trades", params, "trades", session):
         for r in page:
+            if last is not None and r["p"] != last:
+                prev = last
+            last = r["p"]
             if r.get("x") != ad.OFF_EXCHANGE or r["p"] * r["s"] < BIG:
                 continue
             out.append({"time": pd.Timestamp(r["t"]).tz_convert(ad.NY), "price": float(r["p"]), "size": float(r["s"]),
-                        "notional": float(r["p"] * r["s"]), "conditions": r.get("c") or [], "void": r.get("u") in VOID})
+                        "notional": float(r["p"] * r["s"]), "conditions": r.get("c") or [], "void": r.get("u") in VOID, "prev_price": prev})
     return out
 
 
@@ -64,13 +69,22 @@ def side_of(price: float, q: dict | None) -> str:
     return "buy" if price >= ask else "sell" if price <= bid else "unknown"
 
 
+def ref_side(price: float, q: dict | None, prev_price: float | None) -> str:
+    """Lee-Ready：先比中间价，分不出再看上一个不同的成交价。"""
+    bid, ask = (q or {}).get("bp") or 0, (q or {}).get("ap") or 0
+    mid = (bid + ask) / 2 if 0 < bid <= ask else None
+    base = mid if mid is not None and abs(price - mid) > 1e-9 else prev_price
+    return "unknown" if base is None or price == base else "buy" if price > base else "sell"
+
+
 def tag(prints: list[dict], close: pd.Timestamp, quote) -> list[dict]:
     out = []
     for p in prints:
         after = p["time"] >= close
         special = bool(ad.SKIP_CONDITIONS.intersection(p["conditions"]))
-        side = "unknown" if after or special else side_of(p["price"], quote(p["time"]))
-        out.append({**p, "after": after, "special": special, "side": side})
+        q = quote(p["time"])
+        side = "unknown" if after or special else side_of(p["price"], q)
+        out.append({**p, "after": after, "special": special, "side": side, "ref": ref_side(p["price"], q, p.get("prev_price"))})
     return out
 
 
@@ -118,6 +132,15 @@ def summarize(symbol: str, session_date, tagged: list[dict], pre: list[dict] = (
         row[f"{s}_notional"] = sum(p["notional"] for p in mine)
         row[f"ultra_{s}"] = sum(p["notional"] >= ULTRA for p in mine)
         row[f"big_{s}"] = sum(p["notional"] < ULTRA for p in mine)
+    for s in SIDES[:2]:
+        mine = [p for p in tagged if p["ref"] == s]
+        row[f"ref_{s}_trades"], row[f"ref_{s}_notional"] = len(mine), float(sum(p["notional"] for p in mine))
+        row[f"ref_ultra_{s}"] = sum(p["notional"] >= ULTRA for p in mine)
+        row[f"ref_big_{s}"] = sum(p["notional"] < ULTRA for p in mine)
+    ref_total = row["ref_buy_notional"] + row["ref_sell_notional"]
+    row["ref_buy_share"] = round(row["ref_buy_notional"] / ref_total, 4) if ref_total else None
+    row["ref_lean"] = ("" if not ref_total or row["ref_buy_notional"] == row["ref_sell_notional"]
+                       else "买" if row["ref_buy_notional"] > row["ref_sell_notional"] else "卖")
     after = [p for p in tagged if p["after"]]
     row["after_trades"], row["after_notional"] = len(after), sum(p["notional"] for p in after)
     row["after_ultra"] = sum(p["notional"] >= ULTRA for p in after)
@@ -132,8 +155,9 @@ def summarize(symbol: str, session_date, tagged: list[dict], pre: list[dict] = (
     row["classified_fraction"] = round(known / total, 4) if total else None
     row["lean"] = ("不明" if not total or known / total < MIN_CLASSIFIED or row["buy_notional"] == row["sell_notional"]
                    else "偏买" if row["buy_notional"] > row["sell_notional"] else "偏卖")
+    row["unsignable_share"] = round((row["special_notional"] + row["after_notional"]) / row["notional"], 4) if row["notional"] else None
     row["latest"] = max(p["time"] for p in tagged).strftime("%H:%M:%S") if tagged else ""
-    return {k: round(v, 2) if isinstance(v, float) and k != "classified_fraction" else v for k, v in row.items()}
+    return {k: round(v, 2) if isinstance(v, float) and k not in {"classified_fraction", "ref_buy_share", "unsignable_share"} else v for k, v in row.items()}
 
 
 def day_bar(symbol: str, session_date, session=None) -> dict:

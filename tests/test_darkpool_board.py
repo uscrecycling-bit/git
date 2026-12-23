@@ -99,3 +99,26 @@ def test_cost_is_share_weighted_and_needs_sample():
 def test_follow_up_missing_or_split_is_blank():
     assert db.follow_up(None, 10, 10)["open_vs_prev_after"] == ""
     assert db.follow_up(100.0, 25.0, 25.0)["prev_after_cost"] is None
+
+
+@pytest.mark.parametrize("price,q,prev,side", [
+    (10.06, {"bp": 10, "ap": 10.1}, 11, "buy"), (10.04, {"bp": 10, "ap": 10.1}, 9, "sell"),
+    (10.05, {"bp": 10, "ap": 10.1}, 10.0, "buy"), (10.05, {"bp": 10, "ap": 10.1}, 10.1, "sell"),
+    (10.0, None, 9.9, "buy"), (10.0, None, None, "unknown"), (10.0, {"bp": 11, "ap": 10}, 10.1, "sell")])
+def test_ref_side_is_lee_ready(price, q, prev, side):
+    assert db.ref_side(price, q, prev) == side
+
+
+def test_previous_distinct_price_uses_whole_tape(monkeypatch):
+    page = [raw("10:00", 100, 10, x="Q"), raw("10:01", 101, 10, x="Q"), raw("10:02", 101, 60_000), raw("10:03", 100, 60_000)]
+    monkeypatch.setattr(ad, "_paged", lambda *a, **k: iter([page]))
+    assert [p["prev_price"] for p in db.big_prints("X", BOUNDS)] == [100, 101]
+
+
+def test_ref_covers_contingent_and_after_close():
+    def p(t, price, n, c=()):
+        return {"time": ts(t), "price": price, "size": n / price, "notional": float(n), "conditions": list(c), "prev_price": 10.0}
+    r = db.summarize("X", DAY, db.tag([p("10:00", 10.09, 60e6, ["7", "V"]), p("16:05", 10.01, 20e6)], BOUNDS[1], lambda t: {"bp": 10, "ap": 10.1}))
+    assert (r["ref_buy_trades"], r["ref_sell_trades"], r["ref_ultra_buy"], r["ref_big_sell"]) == (1, 1, 1, 1)
+    assert r["ref_buy_share"] == 0.75 and r["ref_lean"] == "买" and r["unsignable_share"] == 1.0
+    assert r["buy_notional"] == r["sell_notional"] == 0

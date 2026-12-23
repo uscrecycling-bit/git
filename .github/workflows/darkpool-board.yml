@@ -1,0 +1,52 @@
+# 暗池大单看板：每个交易日收盘后自动出图（Alpaca 免费档，晚约 15 分钟）。GitHub 定时常晚到，所以排两轮；当天已算过就跳过。
+name: 暗池大单看板
+
+on:
+  schedule:
+    - cron: "57 21 * * 1-5"
+    - cron: "23 1 * * 2-6"
+  workflow_dispatch:
+    inputs:
+      target_date:
+        description: "交易日 YYYY-MM-DD（留空 = 最近完整交易日）"
+        default: ""
+
+permissions:
+  contents: write
+
+concurrency:
+  group: darkpool-direction
+  cancel-in-progress: false
+
+jobs:
+  board:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -q pandas numpy requests matplotlib
+      - name: 出图（逐笔不落盘）
+        env:
+          APCA_API_KEY_ID: ${{ secrets.APCA_API_KEY_ID }}
+          APCA_API_SECRET_KEY: ${{ secrets.APCA_API_SECRET_KEY }}
+          TARGET_DATE: ${{ inputs.target_date }}
+          SKIP: ${{ github.event_name == 'schedule' && '--skip-existing' || '' }}
+          PYTHONUNBUFFERED: "1"
+        run: |
+          sudo apt-get install -y -qq fonts-noto-cjk >/dev/null || echo "中文字体安装失败"
+          day=$(echo "$TARGET_DATE" | grep -E '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' || true)
+          python scripts/darkpool_board.py $day $SKIP
+      - name: 提交派生汇总
+        if: always()
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898341+github-actions[bot]@users.noreply.github.com"
+          git add reports/darkpool_board || true
+          git diff --cached --quiet && exit 0
+          git commit -m "暗池大单看板 $(date -u +%Y-%m-%d)"
+          for i in 1 2 3 4 5; do git pull --rebase --autostash -X theirs && git push && break; git rebase --abort 2>/dev/null; sleep $((i*5)); done
