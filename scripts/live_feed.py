@@ -1,6 +1,7 @@
 """把盘中最新数据存进私库 sqrc-data/live/，让 Muse、ChatGPT、Grok 等都能读到同一份（用户 2026-12-23）。
 
 - latest.csv：每 5 分钟，重点股现价、涨跌、成交量是平时几倍、离均线多远
+- query/：AI 点查单只股票，见 scripts/ai_query.py
 - big_orders.md：每 30 分钟，开盘至今的场外大单和期权大单（与 Claude 的盘中监控同一套算法）
 只读行情，不碰账户、不发 Discord；日志公开，只写条数。不是付费档就不跑。
 
@@ -18,6 +19,7 @@ import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / "scripts")]
+import ai_query  # noqa: E402
 import alpaca_plan  # noqa: E402
 import price_watch as pw  # noqa: E402
 from quant_lab import alpaca_data as ad  # noqa: E402
@@ -80,7 +82,8 @@ def save(folder: Path) -> bool:
     def git(*a: str) -> bool:
         return subprocess.run(["git", "-C", str(folder), *a], capture_output=True).returncode == 0
 
-    git("add", "--sparse", "live")
+    for part in ("live", "query"):
+        git("add", "-A", "--sparse", part)
     if git("diff", "--cached", "--quiet"):
         return True
     git("commit", "-qm", "盘中最新数据")
@@ -123,6 +126,7 @@ def main(argv: list[str]) -> int:
     except Exception as e:  # noqa: BLE001
         usual = {}
         print("平时成交量取数失败：", type(e).__name__)
+    desk = ai_query.Desk(folder, save)
     ok = fails = 0
     next_orders = 0.0
     while True:
@@ -152,7 +156,7 @@ def main(argv: list[str]) -> int:
         print(f"{now:%H:%M} 已更新 {ok} 次，失败 {fails} 次", flush=True)
         if last or time.time() + PRICE_EVERY > stop:
             break
-        time.sleep(max(1.0, PRICE_EVERY - time.time() % PRICE_EVERY + 5))
+        desk.wait(max(1.0, PRICE_EVERY - time.time() % PRICE_EVERY + 5))
     pw.relay(bool(a.minutes) and now < close)
     return 0 if ok else 1
 
