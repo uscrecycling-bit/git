@@ -1,0 +1,86 @@
+# Alpaca 盘中监控自动版：每个交易日美东 10:12 / 12:12 / 14:12 / 16:12 自己取数、出图、发到用户自己的 Discord，不经过 Claude。
+# GitHub 定时常晚到，所以提前启动、排多个启动点；同组排队，前一个跑完后下一个发现没有时点就退出。
+# Alpaca 数据不能转发给别人：Discord 频道加了其他人就停用这个工作流。日志不写行情。只读行情，不碰账户。
+name: Alpaca 盘中监控（自动）
+
+on:
+  schedule:
+    - cron: "37 7,8 * * 1-5"
+      timezone: "America/New_York"
+    - cron: "22 9,10,12,13 * * 1-5"
+      timezone: "America/New_York"
+  workflow_dispatch:
+    inputs:
+      now:
+        description: "马上发一份到 Discord（测试）"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  actions: read  # 读 option-sides.yml 录下的报价
+
+concurrency:
+  group: alpaca-live-auto
+  cancel-in-progress: false
+
+jobs:
+  # 期权方向要靠 option-sides.yml 盘中录报价；它的定时也可能被丢，没在跑就补启动
+  recorder:
+    if: github.ref == 'refs/heads/main' && !inputs.now
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          TZ: America/New_York
+        run: |
+          if [ "$(date +%H%M)" -ge 1600 ]; then exit 0; fi
+          W="repos/${{ github.repository }}/actions/workflows/option-sides.yml"
+          N=$(gh api "$W/runs?per_page=10" --jq '[.workflow_runs[] | select(.status != "completed")] | length')
+          if [ "$N" = 0 ]; then gh api -X POST "$W/dispatches" -f ref=main && echo "已补启动录制"; else echo "录制已在跑或排队"; fi
+  am:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    outputs:
+      done: ${{ steps.run.outputs.done }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -q pandas numpy requests matplotlib
+      - run: sudo apt-get install -y -qq fonts-noto-cjk >/dev/null || echo "中文字体安装失败"
+      - name: 上午两个时点
+        id: run
+        env:
+          APCA_API_KEY_ID: ${{ secrets.APCA_API_KEY_ID }}
+          APCA_API_SECRET_KEY: ${{ secrets.APCA_API_SECRET_KEY }}
+          APCA_REALTIME: "1"
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python scripts/alpaca_live_auto.py ${{ inputs.now && '--now' || '--until 12:30' }}
+  pm:
+    needs: am
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && !inputs.now }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -q pandas numpy requests matplotlib
+      - run: sudo apt-get install -y -qq fonts-noto-cjk >/dev/null || echo "中文字体安装失败"
+      - name: 下午两个时点
+        id: run
+        env:
+          APCA_API_KEY_ID: ${{ secrets.APCA_API_KEY_ID }}
+          APCA_API_SECRET_KEY: ${{ secrets.APCA_API_SECRET_KEY }}
+          APCA_REALTIME: "1"
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python scripts/alpaca_live_auto.py --until 16:30 ${{ needs.am.outputs.done == 'true' && '--continued' || '' }}
