@@ -32,6 +32,7 @@ README = """# 盘中最新数据（自动更新，只读）
 | `big_orders.md` | 开盘至今的场外大单、期权大单 | 交易时段每 30 分钟 |
 
 - 先看“更新时间”（美东）。和现在差超过 10 分钟，就说明数据过期，不要当成现价。
+- 均线算到昨天收盘为止，不含今天。
 - “最后成交”是那只股票最近一笔成交的时间。
 - 大单的买卖方向是推断的；场外成交含券商内部撮合；期权大单分不出买还是卖。
 - 只描述行情，不是买卖信号。原始数字不要发到公开的地方。
@@ -58,8 +59,8 @@ def table(snap: dict, ref: dict[str, dict], usual: dict[str, pd.Series], now: pd
         at = pd.Timestamp(t["t"]).tz_convert(ad.NY)
         today = bool(b.get("t")) and pd.Timestamp(b["t"]).tz_convert(ad.NY).date() == now.date()
         px, vol = float(t["p"]), float(b["v"]) if today else None
-        norm = usual.get(s, pd.Series(dtype=float))
-        norm = float(norm[norm.index < (now - pd.Timedelta(minutes=5)).strftime("%H:%M")].sum())
+        cut = (now - pd.Timedelta(minutes=5)).strftime("%H:%M")
+        norm = sum(float(v) for k, v in usual[s].items() if k < cut) if s in usual else 0.0
         far = {f"离{n}日线%": round((px / r[f"{n}日线"] - 1) * 100, 1) if r.get(f"{n}日线") else None for n in (20, 50, 200)}
         rows.append({"代码": s, "现价": px, "涨跌%": round((px / r["昨收"] - 1) * 100, 2), "昨收": round(r["昨收"], 2),
                      "今日高": b.get("h") if today else None, "今日低": b.get("l") if today else None, "成交量": vol,
