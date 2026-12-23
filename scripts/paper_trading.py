@@ -424,10 +424,18 @@ def first_trading_day_of_month(api: Paper) -> bool:
     return bool(cal) and cal[0]["date"] == today.isoformat()
 
 
+def opened_today() -> bool:
+    p = D / "开盘日.txt"
+    return p.is_file() and p.read_text(encoding="utf-8").strip() == date.today().isoformat()
+
+
 def run_open(api: Paper) -> list[str]:
     clock = api.get("/v2/clock")
     if not clock.get("is_open"):
         return ["今天休市，不操作"]
+    if opened_today():      # 开盘步骤有两个启动来源（价格监控 + GitHub 定时），一天只做一次
+        print("今天的开盘步骤已做过，不重复下单")
+        return []
     s = sync(api, load_state())
     for o in api.open_orders():  # 昨天没成交的买入限价单撤掉
         if o["side"] == "buy" and not str(o["submitted_at"]).startswith(date.today().isoformat()):
@@ -478,6 +486,7 @@ def run_open(api: Paper) -> list[str]:
                              "止损": f"{b['止损']:.2f}", "初始风险": "", "批次": "1", "已减半": "", "状态": "待成交", "备注": ""}
         log.append(f"🟢 {b['线']} 买 {b['代码']} {b['股数']} 股（{'限价 ' + format(b['限价'], '.2f') if b['限价'] else '市价'}，止损 {b['止损']:.2f}）")
     save_state(s)
+    (D / "开盘日.txt").write_text(date.today().isoformat() + "\n", encoding="utf-8")
     return log or ["今天没有买卖"]
 
 
@@ -499,11 +508,15 @@ def run_close(api: Paper) -> list[str]:
     p = D / "净值.csv"
     nv = pd.read_csv(p) if p.is_file() else pd.DataFrame(columns=["日期", "净值", "现金", "短线市值", "中线市值", "长线市值", "SPY"])
     today = date.today().isoformat()
+    again = bool((nv["日期"] == today).any())       # 当天已记过：只更新，不再发一遍 Discord
     nv = nv[nv["日期"] != today].reset_index(drop=True)
     nv.loc[len(nv)] = [today, round(eq, 2), round(float(acct["cash"]), 2), *(round(line_mv[ln], 2) for ln in LINES), np.nan]
     nv = fix_spy(nv, kline("SPY")["Close"], today, api.day_close("SPY"))
     nv.to_csv(p, index=False)
     report(s, nv, pos)
+    if again:
+        print("今天已发过收盘汇报，只更新记录")
+        return []
     first = nv.iloc[0]
     return [f"📒 模拟盘 {date.today()}：净值 {eq:,.0f}（累计 {eq / float(first['净值']) - 1:+.2%}，SPY {spy_text(nv)}）"
             + "；" + "，".join(f"{ln} {line_mv[ln]:,.0f}" for ln in LINES)]
@@ -560,7 +573,7 @@ def main(mode: str) -> int:
     out = {"open": run_open, "guard": run_guard, "close": run_close}[mode](api)
     for x in out:
         print(x)
-    if mode in ("open", "close"):
+    if mode in ("open", "close") and out != ["今天休市，不操作"]:
         discord(out)
     return 0
 

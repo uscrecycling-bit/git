@@ -185,12 +185,12 @@ def build(symbols: list[str], day: pd.Timestamp) -> dict[str, Watch]:
     return out
 
 
-def relay(yes: bool) -> None:
-    """告诉工作流要不要叫下一班。"""
+def relay(yes: bool, closed: bool = False) -> None:
+    """告诉工作流：要不要叫下一班；是不是一直看到了收盘（虚拟盘接着对账）。"""
     p = os.getenv("GITHUB_OUTPUT")
     if p:
         with open(p, "a", encoding="utf-8") as f:
-            f.write(f"relay={'true' if yes else 'false'}\n")
+            f.write(f"relay={'true' if yes else 'false'}\nclosed={'true' if closed else 'false'}\n")
 
 
 def main(argv: list[str]) -> int:
@@ -260,7 +260,7 @@ def main(argv: list[str]) -> int:
             break
         time.sleep(max(1.0, EVERY - time.time() % EVERY + 5))          # 对齐到整 5 分钟后 5 秒
     print(f"结束：检查 {checks} 次，发送 {sent} 条，失败 {fails} 次")
-    relay(bool(a.minutes) and now < close - pd.Timedelta(minutes=5))
+    relay(bool(a.minutes) and now < close - pd.Timedelta(minutes=5), bool(a.minutes) and now >= close)
     return 0
 
 
