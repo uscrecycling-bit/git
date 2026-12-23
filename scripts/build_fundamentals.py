@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 import time
 from pathlib import Path
@@ -136,6 +137,16 @@ def quality_gate(*, input_tickers: set[str], cik_tickers: set[str], failure_tick
     return reasons
 
 
+def failure_summary(failures: list[dict], top: int = 8) -> list[str]:
+    """按原因归类（去掉具体编号和日期），日志里能直接看出为什么失败。"""
+    groups: dict[str, list[str]] = {}
+    for f in failures:
+        key = f"{f['error_type']}: " + re.sub(r"\d[\d-]*", "#", f["error"].split(" for url")[0])[:120]
+        groups.setdefault(key, []).append(f["ticker"])
+    order = sorted(groups.items(), key=lambda x: -len(x[1]))
+    return [f"{len(t)} 家｜{k}｜例：{', '.join(t[:6])}" for k, t in order[:top]]
+
+
 def sec_exception_category(exc: Exception, *, submissions: bool = False) -> str:
     """Return a quality-report category; 404s are data absence, not API failures."""
     status = getattr(getattr(exc, "response", None), "status_code", None)
@@ -152,6 +163,7 @@ def main(argv: list[str]) -> int:
     parser.add_argument("output_dir")
     parser.add_argument("sessions")
     parser.add_argument("--previous", required=True, help="previously published PIT snapshot; used as rollback/stale fallback")
+    parser.add_argument("--sample", default="", help="诊断：只查这几只（逗号分隔），打印每只的结果，不生成候选快照")
     parser.add_argument("--core-tickers", help="one core ticker per line; defaults to the fixed P0 equity watchlist")
     args = parser.parse_args(argv)
     src, out, sessions_path, previous_path = map(Path, (args.tickers, args.output_dir, args.sessions, args.previous))
@@ -161,6 +173,8 @@ def main(argv: list[str]) -> int:
     if not previous_path.is_file():
         raise SystemExit(f"previous PIT snapshot missing; refusing to publish without fallback: {previous_path}")
     tickers = set(tickers_from(src))
+    if args.sample:
+        tickers = {t.strip().upper() for t in args.sample.split(",") if t.strip()}
     core = (set(tickers_from(Path(args.core_tickers))) if args.core_tickers else CORE_TICKERS)
     previous = pd.read_parquet(previous_path)
     previous_tickers = set(previous["ticker"].astype(str).str.upper())
@@ -218,6 +232,15 @@ def main(argv: list[str]) -> int:
         if (i + 1) % 500 == 0:
             print(f"[基本面] {i+1}/{len(tickers)}，{time.time() - t0:.0f} 秒", flush=True)
 
+    for line in failure_summary(failures):
+        print("[基本面] 失败原因：" + line)
+    if args.sample:
+        for f in failures:
+            print(f"[诊断] {f['ticker']} {f['error_type']}: {f['error'].split(' for url')[0]}")
+        for f in source_unmatched:
+            print("[诊断] 来源对不上：", f)
+        print(f"[诊断] {len(tickers)} 只：成功 {done}，失败 {len(failures)}，来源对不上 {len(source_unmatched)}，无数据 {len(unsupported) + len(no_events)}；没有生成快照")
+        return 0
     failure_tickers = {r["ticker"] for r in failures}
     # A current universe omission is not permission to erase previously published history.
     stale_tickers = (failure_tickers | set(unmapped) | set(unsupported) | set(no_events) |
