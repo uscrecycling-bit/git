@@ -26,9 +26,12 @@ SECTORS = {"XLC": "通信", "XLK": "科技", "SMH": "半导体", "XLE": "能源"
 SLOTS = ("10:12", "12:12", "14:12", "16:12")
 SLOT_VALID = pd.Timedelta(minutes=100)  # 晚到 100 分钟以内仍按这个时点出
 MAS = (20, 50, 200)
+OPT_MIN = 1_000_000  # 期权大单：单笔 ≥100 万美元（用户 2026-12-23 按样图纠正；原来是 20 万）
+OPT_MIN_BY = {"SPX": 2_000_000}
+OPT_ITM = 0.05  # 价内超过 5% 的不算大单：多是替代持股、套利或换仓；这个口径和用户样图 8 只股票的笔数、总额完全一致
+ROOTS = {"SPX": ("SPX", "SPXW")}  # 指数期权的每日 / 每周到期在另一个代码下
 OPT_ULTRA = 10_000_000  # 期权表格图的超大单门槛（用户样图）
 INDEX_PROXY = {"SPX": ("SPY", 10.0)}  # 指数没有股票成交，用 SPY × 10 近似，只用来判断深度价内
-DEEP = 0.10  # 价内超过 10% 算深度价内
 
 
 class RetrySession(requests.Session):
@@ -160,27 +163,32 @@ def option_board(ticker: str, trades: list[dict]) -> dict:
 
 def option_row(ticker: str, day: str, win, multi: set[str], void: set[str], bounds) -> dict:
     s, delayed = session(), False
-    try:
-        contracts = of.chain(ticker, day, s, feed="opra")
-    except requests.HTTPError as exc:
-        if exc.response is None or exc.response.status_code != 403:
-            raise
-        contracts, delayed = of.chain(ticker, day, s), True
+    contracts: dict[str, dict] = {}
+    for root in ROOTS.get(ticker, (ticker,)):
+        try:
+            contracts |= of.chain(root, day, s, feed="opra")
+        except requests.HTTPError as exc:
+            if exc.response is None or exc.response.status_code != 403:
+                raise
+            contracts, delayed = contracts | of.chain(root, day, s), True
     if not contracts:
         raise ValueError("快照里没有今天的期权成交")
-    hot = [c for c, v in contracts.items() if v["premium"] >= of.BIG]
+    hot = [c for c, v in contracts.items() if v["premium"] >= OPT_MIN]
     full = of.big_trades(hot, (bounds[0], win["end"] - of.LATE), multi, void, s) if hot else []
     proxy, times = INDEX_PROXY.get(ticker, (ticker, 1.0))
     spot = ad._get(f"{ad.BASE}/{proxy}/trades/latest", {"feed": "sip"}, s)["trade"]["p"] * times
-    kept = []
+    floor, kept, raw = OPT_MIN_BY.get(ticker, OPT_MIN), [], []
     for t in full:
         at = pd.Timestamp(t["time"]).tz_convert(ad.NY)
         if not bounds[0] <= at < win["end"]:
             continue
         k = of.parse(t["symbol"])
         t.update(k, time=at.strftime("%H:%M"), clock=at.strftime("%H:%M:%S"), new=bool(at >= win["start"]))
-        t["deep"] = (spot / k["strike"] - 1 if k["right"] == "C" else k["strike"] / spot - 1) > DEEP
-        kept.append(t)
+        t["deep"] = (spot / k["strike"] - 1 if k["right"] == "C" else k["strike"] / spot - 1) > OPT_ITM
+        if t["premium"] >= OPT_MIN:
+            raw.append(t)
+            if t["premium"] >= floor and not t["deep"]:
+                kept.append(t)
     board = option_board(ticker, kept)
     trades = sorted((t for t in kept if t["new"]), key=lambda t: -t["premium"])
     by_exp: dict[str, dict] = {}
@@ -188,7 +196,7 @@ def option_row(ticker: str, day: str, win, multi: set[str], void: set[str], boun
         e = by_exp.setdefault(t["expiration"], {"C": 0.0, "P": 0.0, "multi": 0.0, "n": 0})
         e["multi" if t["multi"] else t["right"]] += t["premium"]
         e["n"] += 1
-    big = sorted(kept, key=lambda t: -t["premium"])[:600]
+    big = sorted(raw, key=lambda t: -t["premium"])[:4000]
     return {**of.summarize(ticker, day, contracts, trades), "board": board, "by_exp": by_exp,
             "contracts": of.by_contract(ticker, day, trades, contracts, 15), "top_single": [t for t in trades if not t["multi"]][:3],
             "top_multi": [t for t in trades if t["multi"]][:2], "delayed": delayed, "spot": spot,
@@ -248,7 +256,7 @@ def leg(t: dict) -> str:
     exp = f"{int(t['expiration'][5:7])}/{int(t['expiration'][8:])}"
     if t["expiration"][:4] != str(pd.Timestamp.now(tz=ad.NY).year):
         exp = f"{t['expiration'][2:4]}年{exp}"
-    return f"{t['time']} {exp} {t['strike']:g}{'看涨' if t['right'] == 'C' else '看跌'} {t['size']:.0f}张 {money(t['premium'])}{'·深度价内' if t['deep'] else ''}"
+    return f"{t['time']} {exp} {t['strike']:g}{'看涨' if t['right'] == 'C' else '看跌'} {t['size']:.0f}张 {money(t['premium'])}"
 
 
 def render(r: dict) -> dict:
@@ -288,7 +296,7 @@ def render(r: dict) -> dict:
         mark = {"buy": "🟢", "sell": "🔴"}.get(p["ref"], "⚪")
         note = "·收盘后" if p["after"] else "·特殊成交，颜色不可靠" if p["special"] else ""
         lines.append(f"{mark} {p['ticker']} {p['time']} {money(p['notional'])} @{p['price']:.2f}{note}")
-    lines += ["", f"【期权】{span}单笔 ≥20万（分不出买卖方向）"]
+    lines += ["", f"【期权】{span}单笔 ≥100万（SPX ≥200万），不含价内超过 5% 的；分不出买卖方向"]
     for o in opts[:5]:
         lines.append(f"{o['ticker']} {o['big_trades']}笔 {money(o['big_premium'])}｜组合 {o['multileg_share']:.0%}｜"
                      f"单腿涨 {money(o['single_call_premium'])} 跌 {money(o['single_put_premium'])}")

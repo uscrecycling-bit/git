@@ -85,10 +85,10 @@ def draw(rows: list[dict], day: str, end: str, failed: list[str] = ()) -> bytes:
 
 
 def draw_options(rows: list[dict], day: str, end: str, failed: list[str] = ()) -> bytes:
-    note = ("数据：Alpaca OPRA 实时期权成交，开盘至今，单笔 ≥20 万美元。绿=单腿看涨期权，红=单腿看跌期权，白=组合单。\n"
+    note = ("数据：Alpaca OPRA 实时期权成交，开盘至今，单笔 ≥100 万美元（SPX ≥200 万），不含价内超过 5% 的。绿=单腿看涨期权，红=单腿看跌期权，白=组合单。\n"
             "Alpaca 没有期权历史报价，分不出买入还是卖出：绿不等于看多，红不等于看空。不构成投资建议。"
             + (f" 未读到：{'、'.join(failed)}" if failed else ""))
-    fig, ax = _canvas(f"Big Option Trades · {day} {end}", ["代码", "笔数（涨C/跌P）", "总权利金", "单腿看涨 / 看跌", r"超大单（≥\$10M）", r"大单（\$0.2M–10M）", "最后一笔"],
+    fig, ax = _canvas(f"Big Option Trades · {day} {end}", ["代码", "笔数（涨C/跌P）", "总权利金", "单腿看涨 / 看跌", r"超大单（≥\$10M）", r"大单", "最后一笔"],
                       max(1, len(rows)), XO, note)
     for i, r in enumerate(rows, 1):
         c, p = r["C_premium"], r["P_premium"]
@@ -98,5 +98,5 @@ def draw_options(rows: list[dict], day: str, end: str, failed: list[str] = ()) -
         for x, k in ((XO[4], "ultra"), (XO[5], "big")):
             _dots(ax, x, i, [(r[f"C_{k}"], GREEN), (r[f"P_{k}"], RED), (r[f"multi_{k}"], WHITE)])
     if not rows:
-        ax.text(XO[-1] / 2, 1, "没有单笔 ≥20 万美元的期权成交", color=DIM, fontsize=13, ha="center", va="center")
+        ax.text(XO[-1] / 2, 1, "没有单笔 ≥100 万美元的期权成交", color=DIM, fontsize=13, ha="center", va="center")
     return _png(fig)
