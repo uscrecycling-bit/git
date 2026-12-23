@@ -24,7 +24,6 @@ OPTIONS = ["SPY", "QQQ", "IWM", "MU", "NVDA", "TSLA", "SPCX", "VST", "GOOGL", "M
 SLOTS = ("10:12", "12:12", "14:12", "16:12")
 SLOT_VALID = pd.Timedelta(minutes=100)  # 晚到 100 分钟以内仍按这个时点出
 MAS = (20, 50, 200)
-DOT = {"买": "🟢", "卖": "🔴"}
 DEEP = 0.10  # 价内超过 10% 算深度价内
 
 
@@ -180,7 +179,7 @@ def collect(now: pd.Timestamp, dark_names: list[str], manual: bool = False) -> d
 
 
 def money(v: float) -> str:
-    return f"{v / 1e8:.2f}亿" if v >= 1e8 else f"{v / 1e4:.0f}万"
+    return "0" if not v else f"{v / 1e8:.2f}亿" if v >= 1e8 else f"{v / 1e4:.0f}万"
 
 
 def leg(t: dict) -> str:
@@ -207,23 +206,26 @@ def render(r: dict) -> dict:
         gaps = " / ".join("—" if v["gap"] is None else f"{v['gap']:+.1%}" for v in x["ma"].values())
         cross = "、".join(f"{v['cross']}{n}日线" for n, v in x["ma"].items() if v["cross"])
         lines.append(f"{x['ticker']} {x['price']:.2f} {x['chg']:+.2%}｜{gaps}{'｜⚠️' + cross if cross else ''}")
-    lines += ["", f"【暗池】开盘至 {r['end']}，单笔 ≥500万（红绿为推断）", "代码 笔数 总额｜买 / 卖｜超大单≥5000万"]
-    for d in r["board"][:10]:
-        ultra = "".join(f"{m}{d[k]}" for m, k in (("🟢", "ref_ultra_buy"), ("🔴", "ref_ultra_sell")) if d[k]) or "—"
-        lines.append(f"{DOT.get(d['ref_lean'], '⚪')} {d['ticker']} {d['trades']}笔 {money(d['notional'])}｜"
-                     f"{money(d['ref_buy_notional'])} / {money(d['ref_sell_notional'])}｜{ultra}")
-    if len(r["board"]) > 10:
-        lines.append(f"另有 {len(r['board']) - 10} 只")
-    lines.append(f"{'今天' if r['final'] or r['start'] == '09:30' else r['start'] + ' 以来新增'}超大单 {len(r['dark'])} 笔{'，最大：' if r['dark'] else ''}")
+    span = "今天" if r["final"] or r["start"] == "09:30" else f"{r['start']} 以来"
+    lines += ["", "【暗池】红绿为推断；全表见图"]
+    if r["board"]:
+        buy, sell = (sum(d[k] for d in r["board"]) for k in ("ref_buy_notional", "ref_sell_notional"))
+        lines.append(f"开盘至今单笔 ≥500万：{sum(d['trades'] for d in r['board'])} 笔，买 {money(buy)} / 卖 {money(sell)}")
+    lines.append(f"{span}超大单（≥5000万）{len(r['dark'])} 笔{'，最大：' if r['dark'] else ''}")
     for p in r["dark"][:3]:
         mark = {"buy": "🟢", "sell": "🔴"}.get(p["ref"], "⚪")
         note = "·收盘后" if p["after"] else "·特殊成交，颜色不可靠" if p["special"] else ""
         lines.append(f"{mark} {p['ticker']} {p['time']} {money(p['notional'])} @{p['price']:.2f}{note}")
-    lines += ["", "【期权】单笔 ≥20万美元（分不出买卖方向）"]
-    for o in opts:
-        lines.append(f"{o['ticker']} {o['big_trades']}笔 {money(o['big_premium'])}，组合{o['multileg_share']:.0%}；"
-                     f"单腿 看涨{money(o['single_call_premium'])} / 看跌{money(o['single_put_premium'])}")
-        lines += [f"  单腿 {leg(t)}" for t in o["top_single"][:1]] + [f"  组合 {leg(t)}" for t in o["top_multi"][:1]]
+    lines += ["", f"【期权】{span}单笔 ≥20万（分不出买卖方向）"]
+    for o in opts[:5]:
+        lines.append(f"{o['ticker']} {o['big_trades']}笔 {money(o['big_premium'])}｜组合 {o['multileg_share']:.0%}｜"
+                     f"单腿涨 {money(o['single_call_premium'])} 跌 {money(o['single_put_premium'])}")
+        lines += [f"  最大单腿 {leg(t)}" for t in o["top_single"][:1]]
+    top_multi = max(((o["ticker"], t) for o in opts for t in o["top_multi"][:1]), key=lambda x: x[1]["premium"], default=None)
+    if top_multi:
+        lines.append(f"最大组合 {top_multi[0]} {leg(top_multi[1])}")
+    if opts[5:]:
+        lines.append("其余：" + "、".join(f"{o['ticker']} {o['big_trades']}笔 {money(o['big_premium'])}" for o in opts[5:]))
     quiet = [o["ticker"] for o in r["options"] if not o["big_trades"]]
     if quiet:
         lines.append(f"无大单：{'、'.join(quiet)}")
@@ -232,7 +234,7 @@ def render(r: dict) -> dict:
         lines.append(f"期权快照晚 15 分钟，最近的大单可能漏：{'、'.join(late)}")
     if r["failed"]:
         lines += ["", "未读到：" + "；".join(r["failed"])]
-    lines += ["", "暗池含券商内部撮合；大单可能是对冲或调仓。不构成投资建议。"]
+    lines += ["", "暗池含券商内部撮合；大单可能是对冲或调仓。金额为美元。不构成投资建议。"]
     push = bool(r["final"] or crosses or r["dark"] or n_opt)
     lead = f"{'收盘' if r['final'] else r['end']} {market}｜{summary}"
     if r["failed"]:

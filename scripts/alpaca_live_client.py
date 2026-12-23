@@ -1,6 +1,6 @@
 """触发 Alpaca 盘中监控并解密结果（在 Claude 会话里跑，需要能用 gh）：
 
-python alpaca_live_client.py [--mode auto|now] [--workflow alpaca-live.yml] [--ref main]
+python alpaca_live_client.py [--mode auto|now] [--workflow alpaca-live.yml] [--ref main] [--png 暗池大单.png]
 
 每次新生成一对密钥，私钥只放临时目录，读完即删，不写进仓库。输出一行 JSON 头（push、push_text），之后是正文。
 """
@@ -40,6 +40,7 @@ def main() -> int:
     ap.add_argument("--mode", default="auto", choices=["auto", "now"])
     ap.add_argument("--workflow", default="alpaca-live.yml")
     ap.add_argument("--ref", default="main")
+    ap.add_argument("--png", default="", help="暗池表格图存到哪里")
     a = ap.parse_args()
     tag = secrets.token_hex(6)
     with tempfile.TemporaryDirectory() as tmp:
@@ -66,6 +67,8 @@ def main() -> int:
         if not blob:
             sys.exit(f"没有加密结果（{r['conclusion']}），运行编号 {found}")
         got = json.loads(run("openssl", "cms", "-decrypt", "-binary", "-inform", "DER", "-inkey", key, "-recip", cert, data=base64.b64decode(blob)))
+    if a.png and got.get("png"):
+        Path(a.png).write_bytes(base64.b64decode(got["png"]))
     print(json.dumps({"push": got["push"], "push_text": got["push_text"], "run": found}, ensure_ascii=False))
     print(got["text"])
     return 0
