@@ -10,8 +10,8 @@
     },
     {
       "source": "thetadata",
-      "rows": 127810,
-      "tickers": 730,
+      "rows": 131585,
+      "tickers": 755,
       "first_date": "2023-06-02",
       "last_date": "2026-12-22"
     },
@@ -116,10 +116,10 @@
   "method_note": "Only exact date/ticker overlaps are compared. Volume P/C (Alpaca/ThetaData/Cboe) and open-interest P/C (OCC/Cboe) are kept as separate measures; provider methods and coverage differ.",
   "snapshots": {
     "options_daily_source_dir": "98cfc7d46f0e5e7f61964cb5fa17e971b4a1cb8c006f85185c3f7772f1abf31b",
-    "options_feat_source_dir": "36f02c75bb929c6e8936465bbf2d00549255d6507bca9139453074551d44b8af",
+    "options_feat_source_dir": "85aea1ac3cd12deb6c15290fdc6a115f01b7dfe5c80f920d186b99d25e9bf50d",
     "occ_oi.parquet": "5c4f9c8695c4d942afeda0319e520cdcb298b303f55c0a970525776b540aef38",
     "cboe_options_chain_dir": "ae44a163da9c24062d8b1272922986869014df0e724f317948f13b3b9a55a5c4",
-    "prices_manifest.json": "d0049505c1dac3558b2880f6f2d1e1d8106358ffc68b49e0b480f1f5fa3fb62e",
-    "options_unified.parquet": "cb6f1c3cae9017a01f7f207e9ef0bf1ed56af77d374398255084cb5f06f405eb"
+    "prices_manifest.json": "94b316524ad96be00be01eb44ad4cf0532e1bd67f5fa0ed39826225e652a6737",
+    "options_unified.parquet": "e619f394dffd2ee34037fbeaf29131855d73593880396c6b8f8775339b7efa9b"
   }
 }
