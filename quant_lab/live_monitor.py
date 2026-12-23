@@ -192,7 +192,7 @@ def option_row(ticker: str, day: str, win, multi: set[str], void: set[str], boun
     return {**of.summarize(ticker, day, contracts, trades), "board": board, "by_exp": by_exp,
             "contracts": of.by_contract(ticker, day, trades, contracts, 15), "top_single": [t for t in trades if not t["multi"]][:3],
             "top_multi": [t for t in trades if t["multi"]][:2], "delayed": delayed, "spot": spot,
-            "prints": [[t["clock"], t["symbol"], t["price"], t["size"], t["premium"], t["multi"]] for t in big]}
+            "prints": [[t["clock"], t["symbol"], t["price"], t["size"], t["premium"], t["multi"], t.get("codes", "")] for t in big]}
 
 
 def _each(fn, names: list[str], workers: int = 6) -> tuple[list, list[str]]:
