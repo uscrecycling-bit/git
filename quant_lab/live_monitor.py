@@ -29,8 +29,8 @@ SLOTS = ("10:12", "12:12", "14:12", "16:12")
 SLOT_VALID = pd.Timedelta(minutes=100)  # 晚到 100 分钟以内仍按这个时点出
 MAS = (20, 50, 200)
 OPT_MIN = 1_000_000  # 期权大单：单笔 ≥100 万美元（用户 2026-12-23 按样图纠正；原来是 20 万）
-OPT_MIN_BY = {"SPX": 2_000_000}
-OPT_ITM = 0.05  # 价内超过 5% 的不算大单：多是替代持股、套利或换仓；这个口径和用户样图 8 只股票的笔数、总额完全一致
+OPT_MIN_BY = {"SPX": 2_000_000, "NDX": 2_000_000}
+OPT_ITM = 0.05  # 价内超过成交时现价的 5% 不算大单：多是替代持股、套利或换仓；这个口径和用户样图 8 只股票的笔数、总额完全一致
 ROOTS = {"SPX": ("SPX", "SPXW"), "NDX": ("NDX", "NDXP")}  # 指数期权的每日 / 每周到期在另一个代码下
 OPT_ULTRA = 10_000_000  # 期权表格图的超大单门槛（用户样图）
 INDEX_PROXY = {"SPX": ("SPY", 10.0), "NDX": ("QQQ", 41.0)}  # 指数没有股票成交，用 ETF 换算；倍数由期权平价算，算不出才用这里的近似
@@ -227,7 +227,7 @@ def option_row(ticker: str, day: str, win, multi: set[str], void: set[str], boun
         t["side"] = sides.direction(k["right"], t["price"], ns, (quotes or {}).get(sides.key(t["symbol"], ns, t["price"], t["size"])))
         t.update(k, time=at.strftime("%H:%M"), clock=at.strftime("%H:%M:%S"), new=bool(at >= win["start"]))
         here = spot_at(path, at, last) * times
-        t["deep"] = (here / k["strike"] - 1 if k["right"] == "C" else k["strike"] / here - 1) > OPT_ITM
+        t["deep"] = (1 - k["strike"] / here if k["right"] == "C" else k["strike"] / here - 1) > OPT_ITM
         if t["premium"] >= OPT_MIN:
             raw.append(t)
             if t["premium"] >= floor and not t["deep"]:
@@ -351,7 +351,7 @@ def render(r: dict) -> dict:
         mark = {"buy": "🟢", "sell": "🔴"}.get(p["ref"], "⚪")
         note = "·收盘后" if p["after"] else "·特殊成交，颜色不可靠" if p["special"] else ""
         lines.append(f"{mark} {p['ticker']} {p['time']} {money(p['notional'])} @{p['price']:.2f}{note}")
-    lines += ["", f"【期权】{span}单笔 ≥100万（SPX ≥200万），不含价内超过 5% 的。🟢看多 🔴看空是按成交价靠近买价还是卖价推断，⚪中间，❓没录到报价"]
+    lines += ["", f"【期权】{span}单笔 ≥100万（SPX、NDX ≥200万），不含价内超过 5% 的。🟢看多 🔴看空是按成交价靠近买价还是卖价推断，⚪中间，❓没录到报价"]
     for o in opts[:5]:
         lines.append(f"{o['ticker']} {o['big_trades']}笔 {money(o['big_premium'])}｜{side_text(o['window'])}")
         lines += [f"  最大单腿 {MARKS[t['side']]} {leg(t)}" for t in o["top_single"][:1]]
