@@ -1,21 +1,32 @@
-"""临时：SPY/QQQ/IWM 实时汇总。只打印汇总，不打印逐笔。不合并。"""
-import sys, time, requests, pandas as pd; sys.path.insert(0,".")
-from quant_lab import alpaca_data as ad, darkpool_board as db
-ad.MIN_INTERVAL=0.02; G=ad._get
+"""临时：今天的期权大单。结果用一次性公钥加密后输出，不公开行情。不合并。"""
+import sys, time, io, subprocess, requests, pandas as pd; sys.path.insert(0,".")
+from concurrent.futures import ThreadPoolExecutor
+from quant_lab import alpaca_data as ad, option_flow as of
+ad.MIN_INTERVAL=0; G=ad._get; ses=requests.Session()
 def get(u,p,s=None):
-    for i in range(30):
-        try: return G(u,p,s)
+    for i in range(40):
+        try: return G(u,p,ses)
         except requests.HTTPError as e:
-            if e.response.status_code!=403 or i==29: raise
-            time.sleep(.3)
-ad._get=get
-now=pd.Timestamp.now(tz=ad.NY); O=now.normalize()+pd.Timedelta(hours=9,minutes=30); C=now.normalize()+pd.Timedelta(hours=16)
-print("LIVE 时间",now.strftime("%H:%M:%S"),flush=True)
-for s in ("SPY","QQQ","IWM"):
-    tr=ad.trades(s,O,now); t=ad.classify(tr,bounds=(O,C)); e=t[t.direction_eligible&~t.off_exchange]; big=e[e.dollars>=2e5]
-    P=[{"time":i,"price":r.price,"size":r["size"],"notional":r.dollars,"conditions":r.conditions} for i,r in t[t.off_exchange&(t.dollars>=1e6)].iterrows()]
-    dist=t.price[t.price!=t.price.shift()].shift().groupby(level=0).last()
-    for p in P: q=dist[dist.index<=p["time"]]; p["prev_price"]=float(q.iloc[-1]) if len(q) and q.iloc[-1]==q.iloc[-1] else None
-    x=db.tag(P,C,lambda k: db.prior_quote(s,k)); f=lambda k,lo:"%.2f亿/%d"%(sum(p["notional"] for p in x if p["ref"]==k and p["notional"]>=lo)/1e8,sum(p["ref"]==k and p["notional"]>=lo for p in x))
-    reg=t[~t.conditions.apply(lambda c:bool(ad.SKIP_CONDITIONS.intersection(c)))]
-    print("LIVE",s,"现价%.2f"%reg.price.iloc[-1],"最后一笔",t.index[-1].strftime("%H:%M:%S"),"开%.2f 高%.2f 低%.2f VWAP%.2f"%(reg.price.iloc[0],reg.price.max(),reg.price.min(),(reg.dollars.sum()/reg["size"].sum())),"成交%.1f亿"%(t.dollars.sum()/1e8),"场内主动净%.2f亿 大单净%.2f亿"%((e.side*e.dollars).sum()/1e8,(big.side*big.dollars).sum()/1e8),"| 暗池≥1M 买",f("buy",1e6),"卖",f("sell",1e6),"≥5M 买",f("buy",5e6),"卖",f("sell",5e6),"≥50M",sum(p["notional"]>=5e7 for p in x),"组合占%.0f%%"%(100*sum(p["notional"] for p in x if p["special"])/max(1,sum(p["notional"] for p in x))),"均价%.2f"%(db.vwap(x) or 0),flush=True)
+            if e.response.status_code!=403 or i==39: raise
+            time.sleep(.25)
+ad._get=get; out=io.StringIO(); now=pd.Timestamp.now(tz=ad.NY); day=str(now.date()); O=now.normalize()+pd.Timedelta(hours=9,minutes=30)
+multi,void=of.condition_sets(get(f"{of.BASE}/meta/conditions/trade",{}))
+def one(u):
+    try:
+        ch=of.chain(u,day); hot=[s for s,v in ch.items() if v["premium"]>=2e5]; rows=[]
+        for i in range(0,len(hot),100):
+            for page in ad._paged(f"{of.BASE}/trades",{"symbols":",".join(hot[i:i+100]),"start":ad._iso(O),"end":ad._iso(now),"limit":10000},"trades"):
+                for s,rs in (page or {}).items():
+                    for r in rs:
+                        c=r.get("c") or ""; c=set(c if isinstance(c,list) else [c]); a=r["p"]*r["s"]*100
+                        if a>=2e5 and not c&void: rows.append((s,pd.Timestamp(r["t"]).tz_convert(ad.NY).strftime("%H:%M:%S"),r["p"],r["s"],a,bool(c&multi)))
+        cv=sum(v["volume"] for s,v in ch.items() if of.parse(s)["right"]=="C"); pv=sum(v["volume"] for s,v in ch.items() if of.parse(s)["right"]=="P")
+        L=[f"SUM {u} C {cv} P {pv} PC {pv/max(cv,1):.2f} 大单 {len(rows)} 笔 {sum(r[4] for r in rows)/1e6:.1f}M 组合 {sum(r[4] for r in rows if r[5])/max(1,sum(r[4] for r in rows)):.0%} 单腿看涨 {sum(r[4] for r in rows if not r[5] and of.parse(r[0])['right']=='C')/1e6:.1f}M 单腿看跌 {sum(r[4] for r in rows if not r[5] and of.parse(r[0])['right']=='P')/1e6:.1f}M"]
+        for r in sorted(rows,key=lambda r:-r[4])[:9]: L.append(f"  {r[1]} {r[0]} 价{r[2]} 张{r[3]} 额{r[4]/1e6:.2f}M {'组合' if r[5] else '单腿'}")
+        L.append("  单腿最大:"); L+= [f"  {r[1]} {r[0]} 价{r[2]} 张{r[3]} 额{r[4]/1e6:.2f}M" for r in sorted([r for r in rows if not r[5]],key=lambda r:-r[4])[:5]]
+        return "\n".join(L)
+    except Exception as e: return f"SUM {u} 失败 {type(e).__name__} {getattr(getattr(e,'response',None),'status_code','')}"
+with ThreadPoolExecutor(5) as ex: res=list(ex.map(one,["SPY","QQQ","IWM","MU","NVDA","TSLA","SPCX","VST","GOOGL","META"]))
+msg="截止 "+now.strftime("%H:%M:%S")+"\n"+"\n".join(res)
+e=subprocess.run(["openssl","cms","-encrypt","-aes256","-outform","PEM","scripts/_pub.pem"],input=msg.encode(),capture_output=True,check=True)
+for l in e.stdout.decode().splitlines(): print("ENC",l)
