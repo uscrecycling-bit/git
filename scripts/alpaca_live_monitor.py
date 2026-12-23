@@ -29,6 +29,8 @@ from quant_lab import alpaca_data as ad  # noqa: E402
 from quant_lab import live_monitor as lm  # noqa: E402
 from quant_lab import sip_sessions as ss  # noqa: E402
 
+EXCLUDE = {"BIL", "PANW"}  # 用户 2026-12-23：盘中监控不看这两只（收盘后的看板不受影响）
+
 
 def encrypt(data: bytes, cert_b64: str) -> list[str]:
     with tempfile.TemporaryDirectory() as tmp:
@@ -43,7 +45,7 @@ def encrypt(data: bytes, cert_b64: str) -> list[str]:
 def names() -> list[str]:
     focus = [w for line in (ROOT / "focus.txt").read_text(encoding="utf-8").splitlines()
              for w in re.findall(r"[A-Z.]+", line.split("#")[0])]
-    return list(dict.fromkeys(lm.INDEXES + lm.OPTIONS + focus + EXTRA))
+    return [s for s in dict.fromkeys(lm.INDEXES + lm.OPTIONS + focus + EXTRA) if s not in EXCLUDE]
 
 
 def share(got: dict) -> str:
