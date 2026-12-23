@@ -1,38 +1,34 @@
-"""临时：反推看板筛选规则。只打印汇总。不合并。"""
-import sys, itertools, pandas as pd; sys.path.insert(0, ".")
-from quant_lab import alpaca_data as ad
-D="2026-12-22"; ts=lambda s: pd.Timestamp(f"{D} {s}", tz=ad.NY); O,C=ts("09:30"),ts("16:00")
-# 代码: 笔数, 总额M, 超大笔数, 最后一笔
-B=dict(SPY=(58,3100,30,"16:02:59"),QQQ=(49,5000,21,"16:01:10"),NVDA=(26,426.6,3,"16:00:25"),BIL=(17,420.8,1,"15:25:28"),MU=(15,754.2,3,"16:03:59"),AMZN=(13,353.6,3,"16:01:20"),META=(12,550.6,2,"16:03:59"),IWM=(12,292.6,2,"16:03:17"),AVGO=(11,292.7,2,"16:05:53"),PANW=(11,138.4,0,"16:00:17"),GLD=(10,139.8,0,"16:00:11"),SGOV=(10,82.7,0,"15:30:51"),IVE=(9,347.7,3,"15:27:02"),MSFT=(9,161.9,1,"16:00:22"),SPCX=(8,470.8,3,"16:05:13"),GOOGL=(8,147.0,1,"16:00:23"))
-P={}
-for s in B:
-    rows=[]
-    for page in ad._paged(f"{ad.BASE}/{s}/trades",{"start":ad._iso(ts("04:00")),"end":ad._iso(ts("16:21")),"limit":10000,"feed":"sip"},"trades"):
+"""临时：用 Lee-Ready 重算截图的 B/S。只打印汇总。不合并。"""
+import sys, collections, pandas as pd; sys.path.insert(0, ".")
+from quant_lab import alpaca_data as ad, darkpool_board as db
+D="2026-12-22"; ts=lambda s: pd.Timestamp(f"{D} {s}", tz=ad.NY); C=ts("16:00")
+B=dict(SPY=(41,17,2500,573,25,5,"16:02:59"),QQQ=(35,14,4300,695.7,19,2,"16:01:10"),NVDA=(16,10,263.3,163.3,2,1,"16:00:25"),BIL=(1,16,5.1,415.8,0,1,"15:25:28"),MU=(9,6,689.7,64.5,3,0,"16:03:59"),AMZN=(9,4,303.6,50,3,0,"16:01:20"),META=(6,6,443.1,107.5,1,1,"16:03:59"),IWM=(8,4,196.1,96.6,1,1,"16:03:17"),AVGO=(7,4,185.4,107.3,1,1,"16:05:53"),PANW=(4,7,56.9,81.5,0,0,"16:00:17"),GLD=(3,7,38.2,101.6,0,0,"16:00:11"),SGOV=(2,8,11.4,71.3,0,0,"15:30:51"),IVE=(8,1,338.8,8.9,3,0,"15:27:02"),MSFT=(4,5,102.3,59.6,1,0,"16:00:22"),SPCX=(4,4,58.9,411.9,0,3,"16:05:13"),GOOGL=(5,3,120.4,26.6,1,0,"16:00:23"))
+hits=collections.Counter(); amt=collections.Counter()
+for s,(nb,ns,mb,ms,ub,us,l) in B.items():
+    last=prev=None; big=[]; cut=ts(l)+pd.Timedelta(seconds=1)
+    for page in ad._paged(f"{ad.BASE}/{s}/trades",{"start":ad._iso(ts("09:30")),"end":ad._iso(cut),"limit":10000,"feed":"sip"},"trades"):
         for r in page:
-            n=r["p"]*r["s"]/1e6
-            if n>=2: rows.append((pd.Timestamp(r["t"]).tz_convert(ad.NY),n,r["s"],r["x"],frozenset(r.get("c") or []),r.get("u")))
-    P[s]=rows
-    cut=ts(B[s][3])+pd.Timedelta(seconds=1)
-    g=lambda f: (lambda x:f"{len(x)}/{sum(p[1] for p in x):.1f}/U{sum(p[1]>=50 for p in x)}")([p for p in rows if p[1]>=5 and f(p)])
-    print("CAT",s,"板",B[s][:3],"|D盘前",g(lambda p:p[3]=="D" and p[0]<O and not p[5]),"|D盘中",g(lambda p:p[3]=="D" and O<=p[0]<C and not p[5]),"|D收后到截止",g(lambda p:p[3]=="D" and C<=p[0]<cut and not p[5]),"|D截止后",g(lambda p:p[3]=="D" and p[0]>=cut and not p[5]),"|有更正标记",g(lambda p:p[3]=="D" and p[5]),"|场内≥5M",g(lambda p:p[3]!="D"),flush=True)
-res=[]
-codes=["W","Z","P","T","4","B","7","U"]
-for T in [2,2.5,3,4,5,6,7,7.5,8,10]:
-  for sh in (0,10000,50000,100000):
-    for pre in (0,1):
-      for k in range(0,4):
-        for ex in itertools.combinations(codes,k):
-          e=0; ok=0; det=[]
-          for s,(n,m,u,l) in B.items():
-            cut=ts(l)+pd.Timedelta(seconds=1)
-            x=[p for p in P[s] if p[3]=="D" and not p[5] and p[1]>=T and p[2]>=sh and p[0]<cut and (pre or p[0]>=O) and not (p[4]&set(ex))]
-            a,b,c=len(x),sum(p[1] for p in x),sum(p[1]>=50 for p in x)
-            e+=min(1,abs(a-n)/n)+min(1,abs(b-m)/m); hit=a==n and abs(b-m)<=max(.6,(50 if m>=1000 else 0)); ok+=hit
-            det.append(f"{s}:{a}/{b:.1f}/U{c}{'=' if hit else ''}")
-          res.append((-ok,round(e,3),T,sh,pre,ex,det))
-res.sort(key=lambda r:(r[1]))
-for r in res[:6]: print("FIT",-r[0],r[1],"T",r[2],"股",r[3],"盘前",r[4],"剔除",r[5],flush=True)
-print("DET"," ".join(res[0][6]))
-res.sort(key=lambda r:(r[0],r[1]))
-for r in res[:4]: print("HIT",-r[0],r[1],"T",r[2],"股",r[3],"盘前",r[4],"剔除",r[5],flush=True)
-print("DET2"," ".join(res[0][6]))
+            p=r["p"]
+            if last is not None and p!=last: prev=last
+            last=p
+            if r["x"]=="D" and p*r["s"]>=5e6:
+                big.append((pd.Timestamp(r["t"]).tz_convert(ad.NY),p,p*r["s"]/1e6,set(r.get("c") or []),prev))
+    out={}
+    for name in ("LR","TICK"):
+        c=collections.Counter(); m=collections.Counter(); u=collections.Counter()
+        for t,p,n,cond,pv in big:
+            if t>=cut: continue
+            side=None
+            if name=="LR":
+                k=(s,t,p)
+                q=db.prior_quote(s,t)
+                b,a=(q or {}).get("bp") or 0,(q or {}).get("ap") or 0
+                if 0<b<=a and abs(p-(a+b)/2)>1e-9: side="B" if p>(a+b)/2 else "S"; c["quote"]+=1
+                else: c["tickfallback"]+=1
+                amt["LR_"+("after" if t>=C else "comb" if cond&{"7","V"} else "other")]+=n
+            if side is None: side="?" if pv is None else "B" if p>pv else "S"
+            c[side]+=1; m[side]+=n; u[side]+=n>=50
+        same=(m["B"]>m["S"])==(mb>ms); hits[name]+=same
+        out[name]=f"B{c['B']}/S{c['S']}/?{c['?']} {m['B']:.0f}/{m['S']:.0f}M U{u['B']}/{u['S']} {'同色' if same else '反色'} 报价{c['quote']} 兜底{c['tickfallback']}"
+    print("LRX",s,f"图 B{nb}/S{ns} {mb:.0f}/{ms:.0f}M U{ub}/{us} |",out["LR"],"| 纯跳动",out["TICK"],flush=True)
+print("LRX 同色",dict(hits),"金额构成",{k:round(v) for k,v in amt.items()})
