@@ -1,0 +1,60 @@
+# 主力资金长历史（Alpaca 付费档），直接写进私库 sqrc-data 的 flow_history/，公开库不留数据。
+# 名单 data/flow_history_universe.csv：按 2023 下半年成交额选，避免用今天的热门股倒推过去。
+# 先补 2024-01 至 2025-06（研究段），再补 2025-07 起（封存段，只用于最后检验）。补完后每轮很快结束。
+name: 主力资金长历史
+
+on:
+  workflow_dispatch:
+    inputs:
+      start:
+        description: "开始日期"
+        default: "2024-01-02"
+      end:
+        description: "结束日期"
+        default: "2025-06-30"
+      tickers:
+        description: "只补这几只（空格分隔）；空 = 全部名单"
+        default: ""
+  schedule:
+    - cron: "41 1,7,13,19 * * *"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: flow-history
+  cancel-in-progress: false
+
+jobs:
+  history:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: uscrecycling-bit/sqrc-data
+          token: ${{ secrets.SQRC_DATA_TOKEN }}
+          path: private
+          sparse-checkout: flow_history
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -q -r requirements.txt
+      - name: 回补（每 20 分钟存一次）
+        env:
+          PYTHONUNBUFFERED: "1"
+          APCA_API_KEY_ID: ${{ secrets.APCA_API_KEY_ID }}
+          APCA_API_SECRET_KEY: ${{ secrets.APCA_API_SECRET_KEY }}
+          FLOW_START: ${{ inputs.start || '2024-01-02' }}
+          FLOW_END: ${{ inputs.end || '2025-06-30' }}
+          ONLY: ${{ inputs.tickers }}
+          SHARD: ${{ matrix.shard }}
+          FLOW_RELAY: "1"
+          FLOW_ALLOW_DURING_QUIET_HOUR: "1"
+          APCA_MIN_INTERVAL: "0.05"      # 6 份同时跑，合计远低于付费档 1 万次/分钟
+        run: bash scripts/flow_history.sh

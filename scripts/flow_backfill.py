@@ -79,7 +79,7 @@ def by_size(tickers: list[str]) -> list[str]:
     rank = {str(t).upper().replace(".", "-"): i for i, t in enumerate(pd.read_csv(src).iloc[:, 0])}
     rest = sorted((t for t in tickers if t not in pinned), key=lambda t: rank.get(t.upper().replace(".", "-"), 10**6))
     return list(dict.fromkeys(pinned + rest))
-DEST = ROOT / "data" / "flow"
+DEST = Path(os.getenv("FLOW_DEST") or ROOT / "data" / "flow")      # 历史回补写进私库时由工作流指定
 COLS = ["收盘", "VWAP", "成交额", "主动净流入", "大单净买", "特大单净买", "场外占比", "场外大宗", "大宗均价",
         "大单买额", "大单买股", "大单卖额", "大单卖股", "中单净买", "拆单净买", "拆单额",
         "收盘竞价额", *[f"条件剔除额_{code}" for code in sorted(ad.SKIP_CONDITIONS)],
@@ -127,6 +127,7 @@ def main(tickers: list[str]):
         if start == end:
             raise SystemExit("目标交易日尚不可完整采集")
         return
+    explicit = bool(os.getenv("FLOW_START") or os.getenv("FLOW_END"))
     todo, missing = {}, []
     for tk in tickers:
         # One-time schema/data repair: explicit date ranges can be recalculated
@@ -145,7 +146,9 @@ def main(tickers: list[str]):
             days = [d for d in daily.index if d in ready]
             if not days:
                 missing.append(f"{tk} 没有可用 SIP 日线")
-        if (tk in TIER2 or tk in TIER2_ETF or tk in BIG_ETF) and tk not in POWER + QUANTUM:  # 第二层只要最近 TIER2_DAYS 天
+        if explicit:                                                         # 指定了日期区间：全部要，不受最近 N 天限制
+            days = [d for d in days if start <= d <= end]
+        elif (tk in TIER2 or tk in TIER2_ETF or tk in BIG_ETF) and tk not in POWER + QUANTUM:  # 第二层只要最近 TIER2_DAYS 天
             cut = pd.Timestamp(today) - pd.Timedelta(days=TIER2_DAYS)
             days = [d for d in days if d >= cut]
         elif tk not in NAMED:                                               # 自动扩充：只要最近 NEW_DAYS 天
@@ -183,8 +186,8 @@ def main(tickers: list[str]):
         print(item, flush=True)
     print(f"新增 {done} 个股票交易日，预算内未运行 {left} 个，失败或无数据项 {len(missing)} 个。")
     # 指定日期区间时（手动补某几天）：有缺失就报错。定时接力回补：预算用完、个别日期缺数据是正常的，有进展就算成功（绿色）。
-    explicit = bool(os.getenv("FLOW_START") or os.getenv("FLOW_END"))
-    if (explicit and (left or missing)) or (done == 0 and (left or missing)) or too_many_failures(done, len(missing)):
+    # FLOW_RELAY=1：长历史分多轮接力，预算用完或个别日期缺数据不算失败
+    if (explicit and os.getenv("FLOW_RELAY") != "1" and (left or missing)) or (done == 0 and (left or missing)) or too_many_failures(done, len(missing)):
         raise SystemExit(1)
 
 
