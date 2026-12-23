@@ -71,7 +71,9 @@ def pending(folder: Path) -> list[tuple[Path, str]]:
 
 
 def asked_at(folder: Path, path: Path) -> pd.Timestamp | None:
-    """GitHub 记录的提交时间；上一班留下的旧请求查不到确切时间，返回 None。"""
+    """GitHub 记录的提交时间；仍查不到就返回 None。"""
+    if (folder / ".git/shallow").is_file():
+        git(folder, "fetch", "-q", "--deepen=200")  # 开班前就在排队的请求，要多取一点历史才知道时间
     r = subprocess.run(["git", "-C", str(folder), "log", "-1", "--format=%H %cI", "--", str(path.relative_to(folder))], capture_output=True, text=True)
     if r.returncode or not r.stdout.strip():
         return None

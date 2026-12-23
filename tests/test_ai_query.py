@@ -70,6 +70,17 @@ def test_same_stock_many_requests_each_get_their_own_fresh_answer(tmp_path, monk
     assert "139" not in out and "NVDA" not in out
 
 
+def test_request_waiting_before_the_shift_keeps_its_own_time(tmp_path, monkeypatch):
+    git, bot, ai = repo(tmp_path)
+    ask(git, ai, A)
+    git("commit", "--allow-empty", "-m", "后来的提交", d=ai)
+    git("push", "-q", d=ai)
+    want = subprocess.run(["git", "-C", str(ai), "log", "-1", "--format=%cI", "HEAD~1"], capture_output=True, text=True).stdout.strip()
+    late = tmp_path / "late"
+    git("clone", "--depth", "1", f"file://{tmp_path / 'r.git'}", str(late))
+    assert aq.asked_at(late, late / aq.ASK / f"{A}.txt") == pd.Timestamp(want)
+
+
 def test_used_or_missing_id_never_returns_old_numbers(tmp_path, monkeypatch):
     git, bot, ai = repo(tmp_path)
     monkeypatch.setattr(aq, "answer", lambda n, now: ("旧数字 111.11", pd.DataFrame(), now))
