@@ -91,4 +91,4 @@ def test_holiday_exits_without_calling_the_next_shift(monkeypatch, tmp_path):
     out = tmp_path / "o"
     monkeypatch.setenv("GITHUB_OUTPUT", str(out))
     monkeypatch.setattr(pw, "session", lambda n: None)
-    assert pw.main(["--send", "--minutes", "335"]) == 0 and out.read_text() == "relay=false\n"
+    assert pw.main(["--send", "--minutes", "335"]) == 0 and out.read_text() == "relay=false\nclosed=false\n"
