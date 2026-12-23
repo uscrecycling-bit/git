@@ -76,3 +76,11 @@ def test_encrypt_round_trip(tmp_path):
     out = subprocess.run(["openssl", "cms", "-decrypt", "-binary", "-inform", "DER", "-inkey", key, "-recip", cert],
                          input=base64.b64decode("".join(lines)), check=True, capture_output=True).stdout
     assert out == body
+
+
+def test_board_image_renders():
+    pytest.importorskip("matplotlib")
+    from scripts.live_board_image import draw
+    row = {"ticker": "SPY", "trades": 3, "notional": 3e9, "ref_lean": "买", "ref_buy_trades": 2, "ref_sell_trades": 1, "ref_buy_notional": 2e9,
+           "ref_sell_notional": 1e9, "ref_ultra_buy": 1, "ref_ultra_sell": 0, "ref_big_buy": 1, "ref_big_sell": 1, "latest": "10:01:02"}
+    assert draw([row], "2026-12-23", "10:12").startswith(b"\x89PNG") and draw([], "2026-12-23", "10:12")

@@ -20,6 +20,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / "scripts")]
 
 from darkpool_board import EXTRA  # noqa: E402
+from live_board_image import draw  # noqa: E402
 
 from quant_lab import alpaca_data as ad  # noqa: E402
 from quant_lab import live_monitor as lm  # noqa: E402
@@ -50,7 +51,11 @@ def main() -> int:
     encrypt(b"test", cert)  # 先确认公钥可用，再取数据
     now = pd.Timestamp.now(tz=ad.NY)
     try:
-        got = lm.render(lm.collect(now, names(), os.environ.get("LIVE_MODE") == "now"))
+        raw = lm.collect(now, names(), os.environ.get("LIVE_MODE") == "now")
+        got = lm.render(raw)
+        if raw["status"] == "ok":
+            bad = [f[3:] for f in raw["failed"] if f.startswith("暗池 ")]
+            got["png"] = base64.b64encode(draw(raw["board"], raw["day"], raw["end"], bad)).decode()
     except Exception as exc:  # 日志公开，不打印错误细节
         got = {"push": True, "push_text": "Alpaca 盘中监控运行失败", "text": f"运行失败：{ss.fetch_error(exc)}"}
     for line in encrypt(json.dumps(got, ensure_ascii=False).encode(), cert):
