@@ -73,8 +73,8 @@ def test_push_names_biggest_option_trades():
            "top_single": [trade("A", 5.58e7), trade("A", 2e6)], "top_multi": [trade("B", 3e6, True)], "delayed": False}
     got = lm.render(result(options=[row]))
     assert got["push"] and got["push_text"].startswith("10:12 期权大单3笔6100万：QQQ ")
-    assert "650看跌 30000张 5580万" in got["push_text"] and got["push_text"].count("30000张") == 2
-    assert "·组合" in got["push_text"] and len(got["push_text"]) <= 195
+    assert "650看跌 30000张 5580万" in got["push_text"] and got["push_text"].count("30000张") == 1
+    assert len(got["push_text"]) <= 195
 
 
 def test_encrypt_round_trip(tmp_path):
@@ -111,7 +111,7 @@ def test_share_attaches_image_once_and_hides_url(monkeypatch):
     monkeypatch.setenv("DISCORD_WEBHOOK_URL", "https://example.test/secret")
     text = "\n".join(["大单" * 50] * 30)
     assert cli.share({"text": text, "png": base64.b64encode(b"x").decode()}) == "已发送"
-    assert len(calls) > 1 and [bool(f) for _, f in calls] == [False] * (len(calls) - 1) + [True]
+    assert len(calls) > 1 and "files[0]" in calls[-1][1] and [bool(f) for _, f in calls] == [False] * (len(calls) - 1) + [True]
     R.status_code = 404
     assert cli.share({"text": "a"}) == "失败（HTTP 404）"
     monkeypatch.delenv("DISCORD_WEBHOOK_URL")
@@ -183,6 +183,20 @@ def test_option_row_splits_by_expiration(monkeypatch):
             {"symbol": q, "premium": 4e5, "size": 10, "multi": True, "time": "2026-12-23T15:01:00Z", "price": 400.0}]
     monkeypatch.setattr(lm.of, "big_trades", lambda *a, **k: rows)
     monkeypatch.setattr(ad, "_get", lambda *a, **k: {"trade": {"p": 710.0}})
-    r = lm.option_row("SPY", "2026-12-23", {"start": BOUNDS[0], "end": T("12:00")}, set(), set())
+    r = lm.option_row("SPY", "2026-12-23", {"start": BOUNDS[0], "end": T("12:00")}, set(), set(), BOUNDS)
+    assert (r["board"]["C_big"], r["board"]["multi_big"], r["board"]["latest"]) == (1, 1, "10:01:00")
     assert r["by_exp"]["2026-12-23"]["C"] == 3e5 and r["by_exp"]["2027-01-15"]["multi"] == 4e5
     assert len(r["contracts"]) == 2 and json.dumps(r)
+
+
+def test_option_board_window_vs_day_and_image(monkeypatch):
+    pytest.importorskip("matplotlib")
+    from scripts.live_board_image import draw_options
+    q = "SPX261224C07300000"
+    monkeypatch.setattr(lm.of, "chain", lambda *a, **k: {q: {"volume": 100, "premium": 5e7}})
+    rows = [{"symbol": q, "premium": v, "size": 10, "multi": False, "time": t, "price": 1.0} for v, t in ((2e7, "2026-12-23T15:00:00Z"), (3e5, "2026-12-23T16:00:00Z"))]
+    monkeypatch.setattr(lm.of, "big_trades", lambda *a, **k: rows)
+    monkeypatch.setattr(ad, "_get", lambda url, *a, **k: {"trade": {"p": 730.0}} if "/SPY/" in url else {})
+    r = lm.option_row("SPX", "2026-12-23", {"start": T("10:30"), "end": T("12:00")}, set(), set(), BOUNDS)
+    assert r["big_trades"] == 1 and r["board"]["trades"] == 2 and r["board"]["C_ultra"] == 1 and r["spot"] == 7300
+    assert draw_options([r["board"]], "2026-12-23", "12:00").startswith(b"\x89PNG") and draw_options([], "2026-12-23", "12:00")

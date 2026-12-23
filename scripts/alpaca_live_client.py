@@ -41,6 +41,7 @@ def main() -> int:
     ap.add_argument("--workflow", default="alpaca-live.yml")
     ap.add_argument("--ref", default="main")
     ap.add_argument("--png", default="", help="暗池表格图存到哪里")
+    ap.add_argument("--png-options", default="", help="期权表格图存到哪里")
     ap.add_argument("--discord", action="store_true", help="有新大单时同时发到用户自己的 Discord")
     ap.add_argument("--focus", default="", help="另外列出这只股票的期权和暗池明细，如 MSFT")
     ap.add_argument("--symbol", default="", help="mode=bars 时取哪只股票的 K 线")
@@ -74,8 +75,9 @@ def main() -> int:
         got = json.loads(run("openssl", "cms", "-decrypt", "-binary", "-inform", "DER", "-inkey", key, "-recip", cert, data=base64.b64decode(blob)))
     if a.json:
         Path(a.json).write_text(json.dumps(got, ensure_ascii=False), encoding="utf-8")
-    if a.png and got.get("png"):
-        Path(a.png).write_bytes(base64.b64decode(got["png"]))
+    for path, key in ((a.png, "png"), (a.png_options, "png_options")):
+        if path and got.get(key):
+            Path(path).write_bytes(base64.b64decode(got[key]))
     print(json.dumps({"push": got["push"], "push_text": got["push_text"], "discord": got.get("discord", ""), "run": found}, ensure_ascii=False))
     print(got["text"])
     for kind, rows in (got.get("detail") or {}).items() if a.focus else ():

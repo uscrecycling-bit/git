@@ -23,7 +23,7 @@ sys.path[:0] = [str(ROOT), str(ROOT / "scripts")]
 
 from darkpool_board import EXTRA  # noqa: E402
 from discord_message import chunks  # noqa: E402
-from live_board_image import draw  # noqa: E402
+from live_board_image import draw, draw_options  # noqa: E402
 
 from quant_lab import alpaca_data as ad  # noqa: E402
 from quant_lab import live_flow as lf  # noqa: E402
@@ -59,10 +59,13 @@ def share(got: dict) -> str:
     parts = chunks(f"📣 {got['text']}")
     for i, part in enumerate(parts):
         body = {"payload_json": json.dumps({"content": part, "username": "SQRC 报告", "allowed_mentions": {"parse": []}})}
-        png = got.get("png") if i == len(parts) - 1 else None
-        files = {"files[0]": ("darkpool.png", base64.b64decode(png), "image/png")} if png else None
+        files = {}
+        if i == len(parts) - 1:
+            for j, (key, name) in enumerate((("png", "Big_Dark_Pool_Trades.png"), ("png_options", "Big_Option_Trades.png"))):
+                if got.get(key):
+                    files[f"files[{j}]"] = (name, base64.b64decode(got[key]), "image/png")
         try:
-            code = requests.post(url, data=body, files=files, timeout=30).status_code
+            code = requests.post(url, data=body, files=files or None, timeout=30).status_code
         except requests.RequestException as exc:
             return f"失败（{type(exc).__name__}）"
         if code >= 300:
@@ -109,6 +112,9 @@ def main() -> int:
             got["detail"] = {"options": raw["options"], "board": raw["board"]}  # 供会话里看单只股票
             bad = [f[3:] for f in raw["failed"] if f.startswith("暗池 ")]
             got["png"] = base64.b64encode(draw(raw["board"], raw["day"], raw["end"], bad)).decode()
+            boards = sorted((o["board"] for o in raw["options"] if o["board"]["trades"]), key=lambda b: -b["trades"])
+            bad = [f[3:] for f in raw["failed"] if f.startswith("期权 ")]
+            got["png_options"] = base64.b64encode(draw_options(boards, raw["day"], raw["end"], bad)).decode()
     except Exception as exc:  # 日志公开，不打印错误细节
         got = {"push": True, "push_text": "Alpaca 盘中监控运行失败", "text": f"运行失败：{ss.fetch_error(exc)}"}
     got["discord"] = share(got) if os.environ.get("LIVE_DISCORD") == "true" and got["push"] else "未发送"
