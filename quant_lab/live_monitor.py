@@ -1,0 +1,242 @@
+"""Alpaca 盘中监控（Algo Trader Plus 实时）：大盘均线、场外大单、期权大单。观察用，0 票，不下单。
+
+- 时间窗按固定时点切（10:12 / 12:12 / 14:12 / 16:12），上一时点到这一时点只报一次，不需要保存状态。
+- 均线含当前价：前 n−1 个收盘 + 现价；日线为分红拆股复权，和 data/kline 同口径。穿越 = 窗口两端在均线的不同侧。
+- 场外 = 交易所代码 D，含暗池和券商内部撮合。红绿是 Lee-Ready 推断，只作参考。
+- 期权没有历史报价，分不出买卖方向，只分看涨 / 看跌、单腿 / 组合。
+"""
+from __future__ import annotations
+
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
+
+import pandas as pd
+import requests
+
+from quant_lab import alpaca_data as ad
+from quant_lab import darkpool_board as db
+from quant_lab import option_flow as of
+from quant_lab import sip_sessions as ss
+
+INDEXES = ["SPY", "QQQ", "IWM", "DIA", "SMH"]
+OPTIONS = ["SPY", "QQQ", "IWM", "MU", "NVDA", "TSLA", "SPCX", "VST", "GOOGL", "META"]
+SLOTS = ("10:12", "12:12", "14:12", "16:12")
+SLOT_VALID = pd.Timedelta(minutes=100)  # 晚到 100 分钟以内仍按这个时点出
+MAS = (20, 50, 200)
+DEEP = 0.10  # 价内超过 10% 算深度价内
+
+
+class RetrySession(requests.Session):
+    """订阅刚升级时各服务器生效不齐，会随机返回 403；短暂重试，真没权限仍然报错。"""
+
+    def get(self, url, **kw):
+        for i in range(40):
+            r = super().get(url, **kw)
+            if r.status_code != 403 or i == 39:
+                return r
+            time.sleep(0.25)
+
+
+_LOCAL = threading.local()
+
+
+def session() -> RetrySession:
+    if not hasattr(_LOCAL, "s"):
+        _LOCAL.s = RetrySession()
+    return _LOCAL.s
+
+
+def window(now: pd.Timestamp, bounds, manual: bool = False) -> dict:
+    """{start, end, final, slot}。手动运行或不在时点附近：开盘到现在。"""
+    day = now.normalize()
+    slots = [day + pd.Timedelta(f"{s}:00") for s in SLOTS]
+    done = [i for i, t in enumerate(slots) if t <= now]
+    if manual or not done or (now - slots[done[-1]] > SLOT_VALID and done[-1] < len(slots) - 1):
+        return {"start": bounds[0], "end": now, "final": now >= slots[-1], "slot": ""}
+    i = done[-1]
+    if i == len(slots) - 1:  # 收盘总结：全天
+        return {"start": bounds[0], "end": now, "final": True, "slot": SLOTS[i]}
+    return {"start": slots[i - 1] if i else bounds[0], "end": slots[i], "final": False, "slot": SLOTS[i]}
+
+
+def ma_view(closes: list[float], price: float, base_price: float | None) -> dict:
+    """closes = 截至上一交易日的收盘。base_price = 窗口起点价格；None 表示和上一交易日收盘比。"""
+    out = {}
+    for n in MAS:
+        if len(closes) < n:
+            out[n] = {"gap": None, "cross": ""}
+            continue
+        head = closes[-(n - 1):]
+        ma = (sum(head) + price) / n
+        if base_price is None:
+            before = closes[-1] - sum(closes[-n:]) / n
+        else:
+            before = base_price - (sum(head) + base_price) / n
+        after = price - ma
+        out[n] = {"ma": ma, "gap": price / ma - 1, "cross": "上穿" if before <= 0 < after else "跌破" if before >= 0 > after else ""}
+    return out
+
+
+def index_rows(now, bounds, win) -> list[dict]:
+    today = now.normalize()
+    daily = ad.bars(INDEXES, today - pd.Timedelta(days=330), now, session=session())
+    minute = ad.bars(INDEXES, bounds[0], min(win["end"], bounds[1]), timeframe="1Min", session=session())
+    rows = []
+    for s in INDEXES:
+        d, m = daily.get(s, pd.DataFrame()), minute.get(s, pd.DataFrame())
+        if d.empty or m.empty:
+            rows.append({"ticker": s, "error": "行情未读到"})
+            continue
+        closes = d.loc[d.index < today, "Close"].tolist()
+        m = m[m.index < min(win["end"], bounds[1])]
+        prior = m.loc[m.index < win["start"], "Close"]
+        if m.empty or not closes:
+            rows.append({"ticker": s, "error": "行情未读到"})
+            continue
+        closed = win["end"] >= bounds[1] and (d.index >= today).any()
+        price = float(d["Close"].iloc[-1]) if closed else float(m["Close"].iloc[-1])
+        rows.append({"ticker": s, "price": price, "chg": price / closes[-1] - 1,
+                     "ma": ma_view(closes, price, float(prior.iloc[-1]) if len(prior) else None)})
+    return rows
+
+
+def dark_row(symbol: str, bounds, win) -> dict:
+    """开盘到窗口终点的场外大单（单笔 ≥ 500 万）汇总；new = 窗口内新出现的超大单（≥ 5000 万）。
+
+    big_prints 自带盘前和收盘后延伸，这里抵消掉，只取开盘到窗口终点。
+    """
+    s = session()
+    found = db.big_prints(symbol, (bounds[0] + db.PRE_OPEN, win["end"] - db.AFTER_CLOSE), s)
+    prints = [p for p in found if not p["void"] and bounds[0] <= p["time"] < win["end"]]
+    tagged = db.tag(prints, bounds[1], lambda t: db.prior_quote(symbol, t, s))
+    row = db.summarize(symbol, bounds[0].date(), tagged)
+    row["new"] = [{"ticker": symbol, "time": p["time"].strftime("%H:%M"), "price": p["price"], "notional": p["notional"],
+                   "ref": p["ref"], "after": p["after"], "special": p["special"]}
+                  for p in tagged if p["notional"] >= db.ULTRA and p["time"] >= win["start"]]
+    return row
+
+
+def option_row(ticker: str, day: str, win, multi: set[str], void: set[str]) -> dict:
+    s, delayed = session(), False
+    try:
+        contracts = of.chain(ticker, day, s, feed="opra")
+    except requests.HTTPError as exc:
+        if exc.response is None or exc.response.status_code != 403:
+            raise
+        contracts, delayed = of.chain(ticker, day, s), True
+    if not contracts:
+        raise ValueError("快照里没有今天的期权成交")
+    hot = [c for c, v in contracts.items() if v["premium"] >= of.BIG]
+    trades = of.big_trades(hot, (win["start"], win["end"] - of.LATE), multi, void, s) if hot else []
+    trades = [t for t in trades if win["start"] <= pd.Timestamp(t["time"]) < win["end"]]
+    spot = ad._get(f"{ad.BASE}/{ticker}/trades/latest", {"feed": "sip"}, s)["trade"]["p"]
+    for t in trades:
+        k = of.parse(t["symbol"])
+        t.update(k, time=pd.Timestamp(t["time"]).tz_convert(ad.NY).strftime("%H:%M"))
+        t["deep"] = (spot / k["strike"] - 1 if k["right"] == "C" else k["strike"] / spot - 1) > DEEP
+    trades.sort(key=lambda t: -t["premium"])
+    return {**of.summarize(ticker, day, contracts, trades), "top_single": [t for t in trades if not t["multi"]][:3],
+            "top_multi": [t for t in trades if t["multi"]][:2], "delayed": delayed}
+
+
+def _each(fn, names: list[str], workers: int = 6) -> tuple[list, list[str]]:
+    def run(n):
+        try:
+            return n, fn(n), ""
+        except Exception as exc:  # 单只失败不影响其他，失败写进结果
+            return n, None, ss.fetch_error(exc)
+    with ThreadPoolExecutor(workers) as ex:
+        got = list(ex.map(run, names))
+    return [r for _, r, e in got if not e], [f"{n}（{e}）" for n, _, e in got if e]
+
+
+def collect(now: pd.Timestamp, dark_names: list[str], manual: bool = False) -> dict:
+    day = str(now.date())
+    bounds = next(iter(ss.session_schedule(day, day).values()), None)
+    if bounds is None or bounds[0].date() != now.date() or now <= bounds[0]:
+        return {"status": "closed", "day": day}
+    win = window(now, bounds, manual)
+    failed = []
+    try:
+        index = index_rows(now, bounds, win)
+    except Exception as exc:
+        index, failed = [], [f"大盘（{ss.fetch_error(exc)}）"]
+    failed += [f"{r['ticker']} 行情" for r in index if r.get("error")]
+    dark, bad = _each(lambda s: dark_row(s, bounds, win), dark_names)
+    failed += [f"暗池 {b}" for b in bad]
+    try:
+        multi, void = of.condition_sets(ad._get(f"{of.BASE}/meta/conditions/trade", {}, session()))
+        opts, bad = _each(lambda s: option_row(s, day, win, multi, void), OPTIONS)
+        failed += [f"期权 {b}" for b in bad]
+    except Exception as exc:
+        opts = []
+        failed.append(f"期权（{ss.fetch_error(exc)}）")
+    return {"status": "ok", "day": day, "start": win["start"].strftime("%H:%M"), "end": win["end"].strftime("%H:%M"),
+            "slot": win["slot"], "final": win["final"], "index": [r for r in index if not r.get("error")],
+            "dark": sorted((p for row in dark for p in row.pop("new")), key=lambda p: -p["notional"]),
+            "board": sorted((row for row in dark if row["trades"]), key=lambda row: -row["trades"]), "options": opts, "failed": failed}
+
+
+def money(v: float) -> str:
+    return "0" if not v else f"{v / 1e8:.2f}亿" if v >= 1e8 else f"{v / 1e4:.0f}万"
+
+
+def leg(t: dict) -> str:
+    exp = f"{int(t['expiration'][5:7])}/{int(t['expiration'][8:])}"
+    if t["expiration"][:4] != str(pd.Timestamp.now(tz=ad.NY).year):
+        exp = f"{t['expiration'][2:4]}年{exp}"
+    return f"{t['time']} {exp} {t['strike']:g}{'看涨' if t['right'] == 'C' else '看跌'} {t['size']:.0f}张 {money(t['premium'])}{'·深度价内' if t['deep'] else ''}"
+
+
+def render(r: dict) -> dict:
+    """手机一屏正文 + 200 字以内推送。push：有新大单、均线穿越或收盘总结。"""
+    if r["status"] != "ok":
+        return {"push": False, "push_text": "", "text": f"{r['day']} 非交易时段，不推送。"}
+    crosses = [f"{x['ticker']} {v['cross']}{n}日线" for x in r["index"] for n, v in x["ma"].items() if v["cross"]]
+    opts = sorted((o for o in r["options"] if o["big_trades"]), key=lambda o: -o["big_premium"])
+    n_opt, prem = sum(o["big_trades"] for o in opts), sum(o["big_premium"] for o in opts)
+    dark_total = sum(p["notional"] for p in r["dark"])
+    market = " ".join(f"{x['ticker']}{x['chg']:+.1%}" for x in r["index"][:3]) or "大盘未读到"
+    head = "、".join(crosses) if crosses else "大盘没有穿均线" if r["index"] else "大盘未读到"
+    summary = f"{head}；暗池超大单 {len(r['dark'])} 笔{' ' + money(dark_total) if r['dark'] else ''}；期权大单 {n_opt} 笔{' ' + money(prem) if n_opt else ''}"
+    span = f"{r['start']}–{r['end']}"
+    lines = [f"{'收盘总结' if r['final'] else '盘中'}（{r['day'][5:]} {span} ET）", f"结论：{summary}。", "", "【大盘】离 20 / 50 / 200 日线"]
+    for x in r["index"]:
+        gaps = " / ".join("—" if v["gap"] is None else f"{v['gap']:+.1%}" for v in x["ma"].values())
+        cross = "、".join(f"{v['cross']}{n}日线" for n, v in x["ma"].items() if v["cross"])
+        lines.append(f"{x['ticker']} {x['price']:.2f} {x['chg']:+.2%}｜{gaps}{'｜⚠️' + cross if cross else ''}")
+    span = "今天" if r["final"] or r["start"] == "09:30" else f"{r['start']} 以来"
+    lines += ["", "【暗池】红绿为推断；全表见图"]
+    if r["board"]:
+        buy, sell = (sum(d[k] for d in r["board"]) for k in ("ref_buy_notional", "ref_sell_notional"))
+        lines.append(f"开盘至今单笔 ≥500万：{sum(d['trades'] for d in r['board'])} 笔，买 {money(buy)} / 卖 {money(sell)}")
+    lines.append(f"{span}超大单（≥5000万）{len(r['dark'])} 笔{'，最大：' if r['dark'] else ''}")
+    for p in r["dark"][:3]:
+        mark = {"buy": "🟢", "sell": "🔴"}.get(p["ref"], "⚪")
+        note = "·收盘后" if p["after"] else "·特殊成交，颜色不可靠" if p["special"] else ""
+        lines.append(f"{mark} {p['ticker']} {p['time']} {money(p['notional'])} @{p['price']:.2f}{note}")
+    lines += ["", f"【期权】{span}单笔 ≥20万（分不出买卖方向）"]
+    for o in opts[:5]:
+        lines.append(f"{o['ticker']} {o['big_trades']}笔 {money(o['big_premium'])}｜组合 {o['multileg_share']:.0%}｜"
+                     f"单腿涨 {money(o['single_call_premium'])} 跌 {money(o['single_put_premium'])}")
+        lines += [f"  最大单腿 {leg(t)}" for t in o["top_single"][:1]]
+    top_multi = max(((o["ticker"], t) for o in opts for t in o["top_multi"][:1]), key=lambda x: x[1]["premium"], default=None)
+    if top_multi:
+        lines.append(f"最大组合 {top_multi[0]} {leg(top_multi[1])}")
+    if opts[5:]:
+        lines.append("其余：" + "、".join(f"{o['ticker']} {o['big_trades']}笔 {money(o['big_premium'])}" for o in opts[5:]))
+    quiet = [o["ticker"] for o in r["options"] if not o["big_trades"]]
+    if quiet:
+        lines.append(f"无大单：{'、'.join(quiet)}")
+    late = [o["ticker"] for o in r["options"] if o["delayed"]]
+    if late:
+        lines.append(f"期权快照晚 15 分钟，最近的大单可能漏：{'、'.join(late)}")
+    if r["failed"]:
+        lines += ["", "未读到：" + "；".join(r["failed"])]
+    lines += ["", "暗池含券商内部撮合；大单可能是对冲或调仓。金额为美元。不构成投资建议。"]
+    push = bool(r["final"] or crosses or r["dark"] or n_opt)
+    lead = f"{'收盘' if r['final'] else r['end']} {market}｜{summary}"
+    if r["failed"]:
+        lead += f"｜{len(r['failed'])}项未读到"
+    return {"push": push, "push_text": lead[:195], "text": "\n".join(lines)}

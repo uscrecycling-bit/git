@@ -1,0 +1,78 @@
+"""触发 Alpaca 盘中监控并解密结果（在 Claude 会话里跑，需要能用 gh）：
+
+python alpaca_live_client.py [--mode auto|now] [--workflow alpaca-live.yml] [--ref main] [--png 暗池大单.png]
+
+每次新生成一对密钥，私钥只放临时目录，读完即删，不写进仓库。输出一行 JSON 头（push、push_text），之后是正文。
+"""
+from __future__ import annotations
+
+import argparse
+import base64
+import json
+import re
+import secrets
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+REPO = "repos/uscrecycling-bit/git"
+
+
+def run(*cmd: str, data: bytes | None = None) -> bytes:
+    return subprocess.run(cmd, input=data, capture_output=True, check=True).stdout
+
+
+def gh(*args: str) -> bytes:
+    for i in range(4):
+        try:
+            return run("gh", "api", *args)
+        except subprocess.CalledProcessError as exc:
+            if i == 3 or "POST" in args:  # 触发不重发，避免跑两次
+                sys.exit(f"GitHub 调用失败：{exc.stderr.decode()[:300]}")
+            time.sleep(5)
+    return b""
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--mode", default="auto", choices=["auto", "now"])
+    ap.add_argument("--workflow", default="alpaca-live.yml")
+    ap.add_argument("--ref", default="main")
+    ap.add_argument("--png", default="", help="暗池表格图存到哪里")
+    a = ap.parse_args()
+    tag = secrets.token_hex(6)
+    with tempfile.TemporaryDirectory() as tmp:
+        key, cert = str(Path(tmp) / "key.pem"), str(Path(tmp) / "cert.pem")
+        run("openssl", "req", "-x509", "-newkey", "rsa:3072", "-nodes", "-keyout", key, "-out", cert, "-days", "2", "-subj", "/CN=live")
+        b64 = base64.b64encode(Path(cert).read_bytes()).decode()
+        gh("-X", "POST", f"{REPO}/actions/workflows/{a.workflow}/dispatches", "-f", f"ref={a.ref}",
+           "-f", f"inputs[cert]={b64}", "-f", f"inputs[mode]={a.mode}", "-f", f"inputs[tag]={tag}")
+        found, deadline = None, time.time() + 1500
+        while time.time() < deadline:
+            time.sleep(6)
+            if found is None:
+                runs = json.loads(gh(f"{REPO}/actions/workflows/{a.workflow}/runs?event=workflow_dispatch&per_page=20"))["workflow_runs"]
+                found = next((r["id"] for r in runs if tag in (r.get("display_title") or "")), None)
+                continue
+            r = json.loads(gh(f"{REPO}/actions/runs/{found}"))
+            if r["status"] == "completed":
+                break
+        else:
+            sys.exit(f"等了 25 分钟没跑完，运行编号 {found}")
+        job = json.loads(gh(f"{REPO}/actions/runs/{found}/jobs"))["jobs"][0]["id"]
+        log = gh(f"{REPO}/actions/jobs/{job}/logs").decode(errors="replace")
+        blob = "".join(re.findall(r"^\S+ ENC ([A-Za-z0-9+/=]+)\s*$", log, re.M))
+        if not blob:
+            sys.exit(f"没有加密结果（{r['conclusion']}），运行编号 {found}")
+        got = json.loads(run("openssl", "cms", "-decrypt", "-binary", "-inform", "DER", "-inkey", key, "-recip", cert, data=base64.b64decode(blob)))
+    if a.png and got.get("png"):
+        Path(a.png).write_bytes(base64.b64decode(got["png"]))
+    print(json.dumps({"push": got["push"], "push_text": got["push_text"], "run": found}, ensure_ascii=False))
+    print(got["text"])
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
