@@ -64,6 +64,18 @@ def test_push_only_on_news_or_final():
     assert not lm.render({"status": "closed", "day": "2026-12-25"})["push"]
 
 
+def test_push_names_biggest_option_trades():
+    def trade(sym, premium, multi=False):
+        return {"symbol": sym, "expiration": "2027-03-19", "strike": 650.0, "right": "P", "time": "09:42", "size": 30000,
+                "premium": premium, "multi": multi, "deep": False}
+    row = {"ticker": "QQQ", "big_trades": 3, "big_premium": 6.1e7, "multileg_share": 0.1, "single_call_premium": 0, "single_put_premium": 5.8e7,
+           "top_single": [trade("A", 5.58e7), trade("A", 2e6)], "top_multi": [trade("B", 3e6, True)], "delayed": False}
+    got = lm.render(result(options=[row]))
+    assert got["push"] and got["push_text"].startswith("10:12 期权大单3笔6100万：QQQ ")
+    assert "650看跌 30000张 5580万" in got["push_text"] and got["push_text"].count("30000张") == 2
+    assert "·组合" in got["push_text"] and len(got["push_text"]) <= 195
+
+
 def test_encrypt_round_trip(tmp_path):
     pytest.importorskip("requests")
     from scripts import alpaca_live_monitor as cli
