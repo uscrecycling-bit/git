@@ -13,14 +13,18 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      # 不用 checkout：仓库里有 CON.csv，Windows 检出会失败；和用户一样直接下载安装脚本
       - name: 安装两遍（第二遍等于更新）
         shell: powershell
         env:
           REF: ${{ github.head_ref }}
         run: |
-          ./windows/setup.ps1 -Home2 C:\sqrc -Ref $env:REF -Test
-          ./windows/setup.ps1 -Home2 C:\sqrc -Ref $env:REF -Test
+          $f = "$env:TEMP\sqrc-setup.ps1"
+          irm "https://raw.githubusercontent.com/uscrecycling-bit/git/$env:REF/windows/setup.ps1" -OutFile $f
+          foreach ($i in 1, 2) {
+            powershell -NoProfile -ExecutionPolicy Bypass -File $f -Home2 C:\sqrc -Ref $env:REF -Test
+            if ($LASTEXITCODE -ne 0) { throw "第 $i 遍安装失败" }
+          }
       - name: 检查
         shell: powershell
         run: |
@@ -44,6 +48,6 @@ jobs:
       - name: 卸载
         shell: powershell
         run: |
-          ./windows/uninstall.ps1 -Home2 C:\sqrc
+          powershell -NoProfile -ExecutionPolicy Bypass -File C:\sqrc\git\windows\uninstall.ps1 -Home2 C:\sqrc
           if (Get-ScheduledTask -TaskName "SQRC*" -ErrorAction SilentlyContinue) { throw "任务没删干净" }
           if (Test-Path C:\sqrc\keys.xml) { throw "钥匙没删" }

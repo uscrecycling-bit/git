@@ -27,7 +27,8 @@ if (Test-Path "$repo\.git") {
     Run git -C $repo fetch --depth 1 origin $Ref
     Run git -C $repo reset --hard FETCH_HEAD
 } else {
-    Run git clone --depth 1 --filter=blob:none --sparse --branch $Ref https://github.com/uscrecycling-bit/git.git $repo
+    # 仓库里有 data/kline/CON.csv（股票代码 CON），Windows 不允许这个文件名；只对这个仓库放行，反正 data 不会下载
+    Run git clone -c core.protectNTFS=false --depth 1 --filter=blob:none --sparse --branch $Ref https://github.com/uscrecycling-bit/git.git $repo
     Run git -C $repo sparse-checkout set scripts quant_lab shared windows
 }
 
