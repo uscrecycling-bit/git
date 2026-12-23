@@ -116,3 +116,28 @@ def test_sixa_flow_marks_stale_and_does_not_score_large_trades(monkeypatch, tmp_
         assert row["dimensions"]["MA"]["as_of"] == as_of
         assert row["formal_score"] is None
 
+
+
+def test_history_relay_keeps_old_days_for_every_list_and_does_not_fail(monkeypatch, tmp_path):
+    """长历史接力：第二层股票也不受“最近 120 天”限制；个别日期缺数据不算失败。"""
+    import importlib
+
+    monkeypatch.syspath_prepend(str(flow_backfill.ROOT / "scripts"))
+    mf = importlib.import_module("main_force_report")
+    old = [pd.Timestamp("2024-03-04"), pd.Timestamp("2024-03-05")]
+    monkeypatch.setenv("FLOW_START", "2024-03-04")
+    monkeypatch.setenv("FLOW_END", "2024-03-05")
+    monkeypatch.setenv("FLOW_RELAY", "1")
+    monkeypatch.setenv("FLOW_ALLOW_DURING_QUIET_HOUR", "1")
+    monkeypatch.setattr(sip.ad, "has_keys", lambda: True)
+    monkeypatch.setattr(sip, "session_schedule", lambda a, b: {d: (OPEN, CLOSE) for d in old})
+    monkeypatch.setattr(sip, "completed_sessions", lambda s: s)
+    days = pd.DataFrame({"Close": 1.0}, index=[*old, pd.Timestamp("2026-12-22")])
+    monkeypatch.setattr(sip.ad, "daily", lambda t, s: days)
+    monkeypatch.setattr(flow_backfill, "DEST", tmp_path)
+    monkeypatch.setattr(mf, "day_stats", lambda t, d, step, bounds: None if t == "KO" and d == old[0]
+                        else ({"日期": d.date(), **dict.fromkeys(flow_backfill.COLS, 1)}, None))
+    assert "COST" in flow_backfill.TIER2
+    flow_backfill.main(["COST", "KO"])
+    assert list(flow_backfill.load("COST").index) == old
+    assert list(flow_backfill.load("KO").index) == [old[1]]
