@@ -2,8 +2,8 @@
  "symbol": "SPCX",
  "name": "SpaceX",
  "business": "corp",
- "price": 151.77,
- "price_as_of": "2026-12-21",
+ "price": 150.35,
+ "price_as_of": "2026-12-22",
  "shares": 13.581064,
  "period_end": "2026-09-30",
  "available_from": "2026-10-23",
@@ -61,7 +61,7 @@
   "财报": "SEC 10-Q（000162828026066880），申报 2026-10-22，2026-10-23 起可用",
   "补充": "TTM = 2025 年 + 2026 前三季 − 2025 前三季。10-Q 利润表 https://www.sec.gov/Archives/edgar/data/1181412/000162828026066880/R4.htm、现金流量表 https://www.sec.gov/Archives/edgar/data/1181412/000162828026066880/R8.htm、封面 https://www.sec.gov/Archives/edgar/data/1181412/000162828026066880/R1.htm；2025 年营收和营业亏损来自 SEC 备案的发行材料 https://www.sec.gov/Archives/edgar/data/1181412/000162828026040874/spacexukfwp.htm；2025 年折旧、净利润、现金流、毛利来自富途整理的财报",
   "分部": "2026 年三季报（年化），分部利润为媒体引述 CNBC",
-  "股价": "SQRC 日线 2026-12-21 收盘",
+  "股价": "SQRC 日线 2026-12-22 收盘",
   "无风险利率": "FRED 10 年期美债 2026-12-10"
  },
  "notes": [

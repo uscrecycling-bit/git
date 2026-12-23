@@ -4,9 +4,9 @@
  "domain_zh": "智能估值",
  "instrument_id": "US.ANT",
  "symbol": "ANT",
- "signal_time": "2026-12-21",
+ "signal_time": "2026-12-22",
  "snapshot_ids": [
-  "snap:valuation_fundamentals:ANT:2026-12-21:4381a0b28bd6501d"
+  "snap:valuation_fundamentals:ANT:2026-12-22:d24c6f5902d9f4dd"
  ],
  "algorithm_id": "sqrc.v3.valuation.adaptive",
  "algorithm_version": "2.0.0",
@@ -28,7 +28,7 @@
     37.53537436236241
    ],
    "unit": "USD/share",
-   "snapshot_id": "snap:valuation_fundamentals:ANT:2026-12-21:4381a0b28bd6501d",
+   "snapshot_id": "snap:valuation_fundamentals:ANT:2026-12-22:d24c6f5902d9f4dd",
    "source": "424(b)(4) 招股书 2026-11-19（CIK 2130357）；TTM = 2025 年 + 2026 前三季 − 2025 前三季。上市后还没有交过 10-Q，SEC Company Facts 里没有数据",
    "as_of": "2026-09-30",
    "algorithm_version": "2.0.0",
@@ -38,7 +38,7 @@
    "name": "primary_method",
    "value": "EV/Sales 情景",
    "unit": "label",
-   "snapshot_id": "snap:valuation_fundamentals:ANT:2026-12-21:4381a0b28bd6501d",
+   "snapshot_id": "snap:valuation_fundamentals:ANT:2026-12-22:d24c6f5902d9f4dd",
    "source": "424(b)(4) 招股书 2026-11-19（CIK 2130357）；TTM = 2025 年 + 2026 前三季 − 2025 前三季。上市后还没有交过 10-Q，SEC Company Facts 里没有数据",
    "as_of": "2026-09-30",
    "algorithm_version": "2.0.0",
@@ -48,7 +48,7 @@
    "name": "company_type",
    "value": "IPO 高成长",
    "unit": "label",
-   "snapshot_id": "snap:valuation_fundamentals:ANT:2026-12-21:4381a0b28bd6501d",
+   "snapshot_id": "snap:valuation_fundamentals:ANT:2026-12-22:d24c6f5902d9f4dd",
    "source": "424(b)(4) 招股书 2026-11-19（CIK 2130357）；TTM = 2025 年 + 2026 前三季 − 2025 前三季。上市后还没有交过 10-Q，SEC Company Facts 里没有数据",
    "as_of": "2026-09-30",
    "algorithm_version": "2.0.0",
@@ -58,7 +58,7 @@
    "name": "implied_revenue_cagr_10y",
    "value": null,
    "unit": "ratio",
-   "snapshot_id": "snap:valuation_fundamentals:ANT:2026-12-21:4381a0b28bd6501d",
+   "snapshot_id": "snap:valuation_fundamentals:ANT:2026-12-22:d24c6f5902d9f4dd",
    "source": "424(b)(4) 招股书 2026-11-19（CIK 2130357）；TTM = 2025 年 + 2026 前三季 − 2025 前三季。上市后还没有交过 10-Q，SEC Company Facts 里没有数据",
    "as_of": "2026-09-30",
    "algorithm_version": "2.0.0",
@@ -80,12 +80,12 @@
   "sources": {
    "财报": "424(b)(4) 招股书 2026-11-19（CIK 2130357）；TTM = 2025 年 + 2026 前三季 − 2025 前三季。上市后还没有交过 10-Q，SEC Company Facts 里没有数据",
    "股数": "完全稀释：已发行 + 可转票据 + 期权（库存股法）+ 限制性股票",
-   "股价": "SQRC 日线 2026-12-21 收盘",
+   "股价": "SQRC 日线 2026-12-22 收盘",
    "无风险利率": "FRED 10 年期美债 2026-12-10"
   },
   "period_end": "2026-09-30",
   "available_from": "2026-11-20",
-  "price_as_of": "2026-12-21",
+  "price_as_of": "2026-12-22",
   "currency": "USD",
   "notes": [
    "可转票据按已转股处理，因此不再计入债务",
@@ -94,7 +94,7 @@
    "利益冲突：本引擎由 Anthropic 开发的 Claude 编写，结论必须由其他人独立复核"
   ]
  },
- "generated_at": "2026-12-21T21:00:00Z",
+ "generated_at": "2026-12-22T21:00:00Z",
  "valuation": {
   "类型": "IPO 高成长",
   "分类理由": "上市不满一年，过去 12 个月营业亏损，历史太短、增长极快，只能用营收和成熟期利润率做情景。",
@@ -168,7 +168,7 @@
       2.723922509214723,
       6.359005461396388
      ],
-     "当前EV/Sales(TTM)": 67.8384049549294
+     "当前EV/Sales(TTM)": 62.500876608651275
     }
    },
    "EV/EBITDA": {
@@ -242,8 +242,8 @@
   ],
   "结论": "现价高于模型区间，但历史检验没有证明能预测涨跌，不能据此判断高估",
   "方向": "unavailable",
-  "安全边际": -6.043326076413053,
-  "基准相对现价": -0.85802162371144,
+  "安全边际": -5.538198650730904,
+  "基准相对现价": -0.8470526740743477,
   "可信度": "低",
   "扣分": [
    "没有通过事先写定的偏差标准（检验段里模型价值约为市价的 46%）",
