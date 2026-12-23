@@ -68,11 +68,12 @@ def test_push_only_on_news_or_final():
 def test_push_names_biggest_option_trades():
     def trade(sym, premium, multi=False):
         return {"symbol": sym, "expiration": "2027-03-19", "strike": 650.0, "right": "P", "time": "09:42", "size": 30000,
-                "premium": premium, "multi": multi, "deep": False}
+                "premium": premium, "multi": multi, "deep": False, "side": "bear"}
     row = {"ticker": "QQQ", "big_trades": 3, "big_premium": 6.1e7, "multileg_share": 0.1, "single_call_premium": 0, "single_put_premium": 5.8e7,
-           "top_single": [trade("A", 5.58e7), trade("A", 2e6)], "top_multi": [trade("B", 3e6, True)], "delayed": False}
+           "top_single": [trade("A", 5.58e7), trade("A", 2e6)], "top_multi": [trade("B", 3e6, True)], "delayed": False,
+           "window": lm.option_board("QQQ", [])}
     got = lm.render(result(options=[row]))
-    assert got["push"] and got["push_text"].startswith("10:12 期权大单3笔6100万：QQQ ")
+    assert got["push"] and got["push_text"].startswith("10:12 期权大单3笔6100万：🔴QQQ ")
     assert "650看跌 30000张 5580万" in got["push_text"] and got["push_text"].count("30000张") == 1
     assert len(got["push_text"]) <= 195
 
@@ -177,6 +178,7 @@ def test_stock_bars_pace_uses_same_time_of_day(monkeypatch):
 
 
 def test_option_row_splits_by_expiration(monkeypatch):
+    monkeypatch.setattr(ad, "bars", lambda *a, **k: {})
     c, q = "SPY261223C00700000", "SPY270115P00700000"
     monkeypatch.setattr(lm.of, "chain", lambda *a, **k: {c: {"volume": 100, "premium": 5e6}, q: {"volume": 100, "premium": 5e6}})
     rows = [{"symbol": c, "premium": 3e6, "size": 10, "multi": False, "time": "2026-12-23T15:00:00Z", "price": 300.0},
@@ -184,7 +186,7 @@ def test_option_row_splits_by_expiration(monkeypatch):
     monkeypatch.setattr(lm.of, "big_trades", lambda *a, **k: rows)
     monkeypatch.setattr(ad, "_get", lambda *a, **k: {"trade": {"p": 710.0}})
     r = lm.option_row("SPY", "2026-12-23", {"start": BOUNDS[0], "end": T("12:00")}, set(), set(), BOUNDS)
-    assert (r["board"]["C_big"], r["board"]["multi_big"], r["board"]["latest"]) == (1, 1, "10:01:00")
+    assert (r["board"]["unk_big"], r["board"]["bull_big"], r["board"]["latest"]) == (2, 0, "10:01:00")
     assert r["by_exp"]["2026-12-23"]["C"] == 3e6 and r["by_exp"]["2027-01-15"]["multi"] == 4e6
     assert len(r["contracts"]) == 2 and json.dumps(r)
 
@@ -193,17 +195,19 @@ def test_option_board_window_vs_day_and_image(monkeypatch):
     pytest.importorskip("matplotlib")
     from scripts.live_board_image import draw_options
     q = "SPX261224C07300000"
+    monkeypatch.setattr(ad, "bars", lambda *a, **k: {})
     monkeypatch.setattr(lm.of, "chain", lambda *a, **k: {q: {"volume": 100, "premium": 5e7}})
     rows = [{"symbol": q, "premium": v, "size": 10, "multi": False, "time": t, "price": 1.0} for v, t in ((2e7, "2026-12-23T15:00:00Z"), (3e6, "2026-12-23T16:00:00Z"), (1.5e6, "2026-12-23T16:01:00Z"))]
     monkeypatch.setattr(lm.of, "big_trades", lambda *a, **k: rows)
     monkeypatch.setattr(ad, "_get", lambda url, *a, **k: {"trade": {"p": 730.0}} if "/SPY/" in url else {})
     r = lm.option_row("SPX", "2026-12-23", {"start": T("10:30"), "end": T("12:00")}, set(), set(), BOUNDS)
-    assert r["big_trades"] == 1 and r["board"]["trades"] == 2 and r["board"]["C_ultra"] == 1 and r["spot"] == 7300
+    assert r["big_trades"] == 1 and r["board"]["trades"] == 2 and r["board"]["unk_ultra"] == 1 and r["spot"] == 7300
     assert draw_options([r["board"]], "2026-12-23", "12:00").startswith(b"\x89PNG") and draw_options([], "2026-12-23", "12:00")
 
 
 def test_option_row_matches_reference_definition(monkeypatch):
     """样图口径：≥100 万、价内 ≤5%；深度价内和小单不算。"""
+    monkeypatch.setattr(ad, "bars", lambda *a, **k: {})
     syms = {"SPY261224C00700000": 2e6, "SPY261224C00690000": 9e6, "SPY261224P00765000": 1e6, "SPY261224P00700000": 9e5}
     monkeypatch.setattr(lm.of, "chain", lambda *a, **k: {c: {"volume": 100, "premium": 1e7} for c in syms})
     monkeypatch.setattr(lm.of, "big_trades", lambda *a, **k: [{"symbol": c, "premium": v, "size": 1, "multi": False, "time": "2026-12-23T15:00:00Z", "price": 1.0}
@@ -211,3 +215,22 @@ def test_option_row_matches_reference_definition(monkeypatch):
     monkeypatch.setattr(ad, "_get", lambda *a, **k: {"trade": {"p": 730.0}})
     b = lm.option_row("SPY", "2026-12-23", {"start": BOUNDS[0], "end": T("12:00")}, set(), set(), BOUNDS)["board"]
     assert (b["trades"], b["calls"], b["puts"], b["premium"]) == (2, 1, 1, 3e6)
+
+
+def test_deep_uses_price_at_trade_time(monkeypatch):
+    """样图核对：成交时价内 5.6%，收盘时 4.8%，不算大单。"""
+    q = "IWM270917P00280000"
+    monkeypatch.setattr(lm.of, "chain", lambda *a, **k: {q: {"volume": 1, "premium": 2e7}})
+    monkeypatch.setattr(lm.of, "big_trades", lambda *a, **k: [{"symbol": q, "premium": 1.1e7, "size": 1, "multi": True, "time": "2026-12-23T15:27:32Z", "price": 1.0}])
+    monkeypatch.setattr(ad, "bars", lambda *a, **k: {"IWM": pd.DataFrame({"Close": [264.9, 267.1]}, index=[T("10:26"), T("15:59")])})
+    r = lm.option_row("IWM", "2026-12-23", {"start": BOUNDS[0], "end": T("16:12")}, set(), set(), BOUNDS)
+    assert r["board"]["trades"] == 0 and r["spot"] == 267.1
+
+
+def test_index_ratio_from_parity(monkeypatch):
+    snap = lambda b, a: {"latestQuote": {"bp": b, "ap": a}}  # noqa: E731
+    page = {"SPXW261224C07350000": snap(29, 31), "SPXW261224P07350000": snap(19, 21), "SPXW261224C07300000": snap(0, 5)}
+    monkeypatch.setattr(ad, "_paged", lambda url, *a, **k: iter([page] if url.endswith("SPXW") else [{}]))
+    assert lm.index_ratio("SPX", "2026-12-23", 734.0) == pytest.approx(7360 / 734)
+    monkeypatch.setattr(ad, "_paged", lambda *a, **k: iter([{}]))
+    assert lm.index_ratio("SPX", "2026-12-23", 734.0) == 10.0
