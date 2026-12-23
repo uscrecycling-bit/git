@@ -26,6 +26,7 @@ from quant_lab import alpaca_data as ad  # noqa: E402
 
 EXTRA = ["AVGO", "ANT"]
 PRICE_EVERY, ORDERS_EVERY = 300, 1800
+AFTER = pd.Timedelta(hours=4)  # 收盘后继续接点查 4 小时（盘后交易时段）
 README = """# 盘中最新数据（自动更新，只读）
 
 | 文件 | 内容 | 更新 |
@@ -95,6 +96,15 @@ def save(folder: Path) -> bool:
     return False
 
 
+def after_close(desk, close: pd.Timestamp, stop: float, relay: bool) -> int:
+    """收盘后不再更新行情表，只接点查，到盘后时段结束。"""
+    end = (close + AFTER).timestamp()
+    print("收盘后：只接点查", flush=True)
+    desk.wait(max(0.0, min(end, stop) - time.time()))
+    pw.relay(relay and time.time() < end - 60)
+    return 0
+
+
 def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--dir", required=True)
@@ -108,8 +118,8 @@ def main(argv: list[str]) -> int:
     os.environ["APCA_REALTIME"] = "1"
     now = pd.Timestamp.now(tz=ad.NY)
     hours = pw.session(now)
-    if hours is None or now >= hours[1]:
-        print("今天休市或已收盘")
+    if hours is None or now >= hours[1] + AFTER:
+        print("今天休市或盘后已结束")
         pw.relay(False)
         return 0
     open_, close = hours
@@ -119,6 +129,9 @@ def main(argv: list[str]) -> int:
     live = folder / "live"
     live.mkdir(parents=True, exist_ok=True)
     (live / "README.md").write_text(README, encoding="utf-8")
+    desk = ai_query.Desk(folder, save)
+    if now >= close:
+        return after_close(desk, close, stop, bool(a.minutes))
     symbols = list(dict.fromkeys(pw.focus() + EXTRA))
     ref = base(symbols, open_.normalize())
     try:
@@ -126,7 +139,6 @@ def main(argv: list[str]) -> int:
     except Exception as e:  # noqa: BLE001
         usual = {}
         print("平时成交量取数失败：", type(e).__name__)
-    desk = ai_query.Desk(folder, save)
     ok = fails = 0
     next_orders = 0.0
     while True:
@@ -157,7 +169,10 @@ def main(argv: list[str]) -> int:
         if last or time.time() + PRICE_EVERY > stop:
             break
         desk.wait(max(1.0, PRICE_EVERY - time.time() % PRICE_EVERY + 5))
-    pw.relay(bool(a.minutes) and now < close)
+    if last:
+        after_close(desk, close, stop, bool(a.minutes))
+    else:
+        pw.relay(bool(a.minutes))
     return 0 if ok else 1
 
 

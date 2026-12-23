@@ -68,3 +68,18 @@ def test_save_pushes_and_skips_when_nothing_changed(tmp_path):
     assert lf.save(w) and lf.save(w)
     n = subprocess.run(["git", "-C", str(tmp_path / "r.git"), "rev-list", "--count", "main"], capture_output=True, text=True).stdout
     assert n.strip() == "2"
+
+
+def test_after_close_only_answers_queries_until_the_late_session_ends(monkeypatch, tmp_path):
+    now = pd.Timestamp.now(tz=lf.ad.NY)
+    monkeypatch.setenv("APCA_REALTIME", "")
+    monkeypatch.setattr(lf.alpaca_plan, "detect", lambda: "plus")
+    monkeypatch.setattr(lf, "base", lambda *a: (_ for _ in ()).throw(AssertionError("收盘后不该再取行情表")))
+    waits, relays = [], []
+    monkeypatch.setattr(lf.ai_query.Desk, "wait", lambda self, s, every=20: waits.append(s))
+    monkeypatch.setattr(lf.pw, "relay", relays.append)
+    monkeypatch.setattr(lf.pw, "session", lambda n: (now - pd.Timedelta(hours=8), now - pd.Timedelta(hours=2)))
+    assert lf.main(["--dir", str(tmp_path), "--minutes", "335"]) == 0
+    assert 7190 < waits[0] <= 7200 and relays == [True] and not (tmp_path / "live/latest.csv").exists()
+    monkeypatch.setattr(lf.pw, "session", lambda n: (now - pd.Timedelta(hours=11), now - pd.Timedelta(hours=5)))
+    assert lf.main(["--dir", str(tmp_path)]) == 0 and len(waits) == 1 and relays[-1] is False
