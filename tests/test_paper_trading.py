@@ -98,6 +98,12 @@ def test_run_open_skips_gapped_order_and_writes_no_position(monkeypatch, tmp_pat
     log = pt.run_open(api)
     assert api.sent == ["OK"] and list(pt.load_state()["代码"]) == ["OK"]
     assert sum(x.startswith("⛔") for x in log) == 2
+    assert pt.run_open(api) == [] and api.sent == ["OK"]        # 同一天再启动一次：不重复下单
+    (tmp_path / "开盘日.txt").write_text("2026-01-02\n", encoding="utf-8")
+    monkeypatch.setattr(pt, "plan", lambda *a: ([], [buy("NEXT")]))
+    api.prices["NEXT"] = 140.0
+    pt.run_open(api)
+    assert api.sent == ["OK", "NEXT"]                            # 换一天照常运行
 
 
 def test_spy_benchmark_aligned_by_date():

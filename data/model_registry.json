@@ -1,80 +1,113 @@
 {
  "GammaSqueeze": {
   "live_status": "样本不足",
-  "n20": 0,
-  "mean20": null,
-  "t20": null,
-  "updated": "2026-12-22"
+  "updated": "2026-12-23",
+  "hold_days": 20,
+  "n": 0,
+  "windows": 0,
+  "vs_spy": null,
+  "vs_equal_weight": null,
+  "t": null
  },
  "MartinLuk": {
   "live_status": "样本不足",
-  "n20": 0,
-  "mean20": null,
-  "t20": null,
-  "updated": "2026-12-22"
+  "updated": "2026-12-23",
+  "hold_days": 20,
+  "n": 0,
+  "windows": 0,
+  "vs_spy": null,
+  "vs_equal_weight": null,
+  "t": null
  },
  "Muse": {
   "live_status": "样本不足",
-  "n20": 0,
-  "mean20": null,
-  "t20": null,
-  "updated": "2026-12-22"
+  "updated": "2026-12-23",
+  "hold_days": 20,
+  "n": 0,
+  "windows": 0,
+  "vs_spy": null,
+  "vs_equal_weight": null,
+  "t": null
  },
  "W3ETF预警": {
   "live_status": "样本不足",
-  "n20": 0,
-  "mean20": null,
-  "t20": null,
-  "updated": "2026-12-22"
+  "updated": "2026-12-23",
+  "hold_days": 20,
+  "n": 0,
+  "windows": 0,
+  "vs_spy": null,
+  "vs_equal_weight": null,
+  "t": null
  },
  "W3广度": {
   "live_status": "样本不足",
-  "n20": 0,
-  "mean20": null,
-  "t20": null,
-  "updated": "2026-12-22"
+  "updated": "2026-12-23",
+  "hold_days": 20,
+  "n": 0,
+  "windows": 0,
+  "vs_spy": null,
+  "vs_equal_weight": null,
+  "t": null
  },
  "W3恐惧价值质量": {
   "live_status": "样本不足",
-  "n20": 0,
-  "mean20": null,
-  "t20": null,
-  "updated": "2026-12-22"
+  "updated": "2026-12-23",
+  "hold_days": 126,
+  "n": 0,
+  "windows": 0,
+  "vs_spy": null,
+  "vs_equal_weight": null,
+  "t": null
  },
  "共振": {
   "live_status": "样本不足",
-  "n20": 0,
-  "mean20": null,
-  "t20": null,
-  "updated": "2026-12-22"
+  "updated": "2026-12-23",
+  "hold_days": 20,
+  "n": 0,
+  "windows": 0,
+  "vs_spy": null,
+  "vs_equal_weight": null,
+  "t": null
  },
  "大盘评分卡": {
   "live_status": "样本不足",
-  "n20": 0,
-  "mean20": null,
-  "t20": null,
-  "updated": "2026-12-22"
+  "updated": "2026-12-23",
+  "hold_days": 20,
+  "n": 0,
+  "windows": 0,
+  "vs_spy": null,
+  "vs_equal_weight": null,
+  "t": null
  },
  "大盘预测": {
   "live_status": "样本不足",
-  "n20": 0,
-  "mean20": null,
-  "t20": null,
-  "updated": "2026-12-22"
+  "updated": "2026-12-23",
+  "hold_days": 20,
+  "n": 0,
+  "windows": 0,
+  "vs_spy": null,
+  "vs_equal_weight": null,
+  "t": null
  },
  "异常期权": {
   "live_status": "样本不足",
-  "n20": 0,
-  "mean20": null,
-  "t20": null,
-  "updated": "2026-12-22"
+  "updated": "2026-12-23",
+  "hold_days": 20,
+  "n": 0,
+  "windows": 0,
+  "vs_spy": null,
+  "vs_equal_weight": null,
+  "t": null
  },
  "总仓位": {
   "live_status": "样本不足",
-  "n20": 0,
-  "mean20": null,
-  "t20": null,
-  "updated": "2026-12-22"
+  "updated": "2026-12-23",
+  "hold_days": 20,
+  "n": 0,
+  "windows": 0,
+  "vs_spy": null,
+  "vs_equal_weight": null,
+  "t": null
  },
  "VCP": {
   "live_status": "保留跟踪",
@@ -83,184 +116,262 @@
  },
  "价值因子": {
   "live_status": "样本不足",
-  "n20": 0,
-  "mean20": null,
-  "t20": null,
-  "updated": "2026-12-22"
+  "updated": "2026-12-23",
+  "hold_days": 126,
+  "n": 0,
+  "windows": 0,
+  "vs_spy": null,
+  "vs_equal_weight": null,
+  "t": null
  },
  "Claude判断": {
   "live_status": "样本不足",
-  "n20": 0,
-  "mean20": null,
-  "t20": null,
-  "updated": "2026-12-22"
+  "updated": "2026-12-23",
+  "hold_days": 20,
+  "n": 0,
+  "windows": 0,
+  "vs_spy": null,
+  "vs_equal_weight": null,
+  "t": null
  },
  "三合一": {
   "live_status": "样本不足",
-  "n20": 0,
-  "mean20": null,
-  "t20": null,
-  "updated": "2026-12-22"
+  "updated": "2026-12-23",
+  "hold_days": 20,
+  "n": 0,
+  "windows": 0,
+  "vs_spy": null,
+  "vs_equal_weight": null,
+  "t": null
  },
  "交易计划": {
   "live_status": "样本不足",
-  "n20": 0,
-  "mean20": null,
-  "t20": null,
-  "updated": "2026-12-22"
+  "updated": "2026-12-23",
+  "hold_days": 20,
+  "n": 0,
+  "windows": 0,
+  "vs_spy": null,
+  "vs_equal_weight": null,
+  "t": null
  },
  "共振榜": {
   "live_status": "样本不足",
-  "n20": 0,
-  "mean20": null,
-  "t20": null,
-  "updated": "2026-12-22"
+  "updated": "2026-12-23",
+  "hold_days": 20,
+  "n": 0,
+  "windows": 0,
+  "vs_spy": null,
+  "vs_equal_weight": null,
+  "t": null
  },
  "四大师": {
   "live_status": "样本不足",
-  "n20": 0,
-  "mean20": null,
-  "t20": null,
-  "updated": "2026-12-22"
+  "updated": "2026-12-23",
+  "hold_days": 20,
+  "n": 0,
+  "windows": 0,
+  "vs_spy": null,
+  "vs_equal_weight": null,
+  "t": null
  },
  "大师-林奇": {
   "live_status": "样本不足",
-  "n20": 0,
-  "mean20": null,
-  "t20": null,
-  "updated": "2026-12-22"
+  "updated": "2026-12-23",
+  "hold_days": 126,
+  "n": 0,
+  "windows": 0,
+  "vs_spy": null,
+  "vs_equal_weight": null,
+  "t": null
  },
  "大师-林奇+底部": {
   "live_status": "样本不足",
-  "n20": 0,
-  "mean20": null,
-  "t20": null,
-  "updated": "2026-12-22"
+  "updated": "2026-12-23",
+  "hold_days": 126,
+  "n": 0,
+  "windows": 0,
+  "vs_spy": null,
+  "vs_equal_weight": null,
+  "t": null
  },
  "大师-格林布拉特": {
   "live_status": "样本不足",
-  "n20": 0,
-  "mean20": null,
-  "t20": null,
-  "updated": "2026-12-22"
+  "updated": "2026-12-23",
+  "hold_days": 126,
+  "n": 0,
+  "windows": 0,
+  "vs_spy": null,
+  "vs_equal_weight": null,
+  "t": null
  },
  "大师-格林布拉特+底部": {
   "live_status": "样本不足",
-  "n20": 0,
-  "mean20": null,
-  "t20": null,
-  "updated": "2026-12-22"
+  "updated": "2026-12-23",
+  "hold_days": 126,
+  "n": 0,
+  "windows": 0,
+  "vs_spy": null,
+  "vs_equal_weight": null,
+  "t": null
  },
  "大师-皮奥特洛斯基": {
   "live_status": "样本不足",
-  "n20": 0,
-  "mean20": null,
-  "t20": null,
-  "updated": "2026-12-22"
+  "updated": "2026-12-23",
+  "hold_days": 126,
+  "n": 0,
+  "windows": 0,
+  "vs_spy": null,
+  "vs_equal_weight": null,
+  "t": null
  },
  "大师-皮奥特洛斯基+底部": {
   "live_status": "样本不足",
-  "n20": 0,
-  "mean20": null,
-  "t20": null,
-  "updated": "2026-12-22"
+  "updated": "2026-12-23",
+  "hold_days": 126,
+  "n": 0,
+  "windows": 0,
+  "vs_spy": null,
+  "vs_equal_weight": null,
+  "t": null
  },
  "大师综合": {
   "live_status": "样本不足",
-  "n20": 0,
-  "mean20": null,
-  "t20": null,
-  "updated": "2026-12-22"
+  "updated": "2026-12-23",
+  "hold_days": 20,
+  "n": 0,
+  "windows": 0,
+  "vs_spy": null,
+  "vs_equal_weight": null,
+  "t": null
  },
  "幸运模型": {
   "live_status": "样本不足",
-  "n20": 0,
-  "mean20": null,
-  "t20": null,
-  "updated": "2026-12-22"
+  "updated": "2026-12-23",
+  "hold_days": 20,
+  "n": 0,
+  "windows": 0,
+  "vs_spy": null,
+  "vs_equal_weight": null,
+  "t": null
  },
  "底部买入": {
   "live_status": "样本不足",
-  "n20": 0,
-  "mean20": null,
-  "t20": null,
-  "updated": "2026-12-22"
+  "updated": "2026-12-23",
+  "hold_days": 20,
+  "n": 0,
+  "windows": 0,
+  "vs_spy": null,
+  "vs_equal_weight": null,
+  "t": null
  },
  "强势股": {
   "live_status": "样本不足",
-  "n20": 0,
-  "mean20": null,
-  "t20": null,
-  "updated": "2026-12-22"
+  "updated": "2026-12-23",
+  "hold_days": 20,
+  "n": 0,
+  "windows": 0,
+  "vs_spy": null,
+  "vs_equal_weight": null,
+  "t": null
  },
  "拆单监控": {
   "live_status": "样本不足",
-  "n20": 0,
-  "mean20": null,
-  "t20": null,
-  "updated": "2026-12-22"
+  "updated": "2026-12-23",
+  "hold_days": 20,
+  "n": 0,
+  "windows": 0,
+  "vs_spy": null,
+  "vs_equal_weight": null,
+  "t": null
  },
  "整合模型": {
   "live_status": "样本不足",
-  "n20": 0,
-  "mean20": null,
-  "t20": null,
-  "updated": "2026-12-22"
+  "updated": "2026-12-23",
+  "hold_days": 20,
+  "n": 0,
+  "windows": 0,
+  "vs_spy": null,
+  "vs_equal_weight": null,
+  "t": null
  },
  "统一模型": {
   "live_status": "样本不足",
-  "n20": 0,
-  "mean20": null,
-  "t20": null,
-  "updated": "2026-12-22"
+  "updated": "2026-12-23",
+  "hold_days": 126,
+  "n": 0,
+  "windows": 0,
+  "vs_spy": null,
+  "vs_equal_weight": null,
+  "t": null
  },
  "西蒙斯多信号": {
   "live_status": "样本不足",
-  "n20": 0,
-  "mean20": null,
-  "t20": null,
-  "updated": "2026-12-22"
+  "updated": "2026-12-23",
+  "hold_days": 20,
+  "n": 0,
+  "windows": 0,
+  "vs_spy": null,
+  "vs_equal_weight": null,
+  "t": null
  },
  "趋势总分": {
   "live_status": "样本不足",
-  "n20": 0,
-  "mean20": null,
-  "t20": null,
-  "updated": "2026-12-22"
+  "updated": "2026-12-23",
+  "hold_days": 20,
+  "n": 0,
+  "windows": 0,
+  "vs_spy": null,
+  "vs_equal_weight": null,
+  "t": null
  },
  "恐慌吸筹": {
   "live_status": "样本不足",
-  "n20": 0,
-  "mean20": null,
-  "t20": null,
-  "updated": "2026-12-22"
+  "updated": "2026-12-23",
+  "hold_days": 20,
+  "n": 0,
+  "windows": 0,
+  "vs_spy": null,
+  "vs_equal_weight": null,
+  "t": null
  },
  "分析报告": {
   "live_status": "样本不足",
-  "n20": 0,
-  "mean20": null,
-  "t20": null,
-  "updated": "2026-12-22"
+  "updated": "2026-12-23",
+  "hold_days": 20,
+  "n": 0,
+  "windows": 0,
+  "vs_spy": null,
+  "vs_equal_weight": null,
+  "t": null
  },
  "Grok判断": {
   "live_status": "样本不足",
-  "n20": 0,
-  "mean20": null,
-  "t20": null,
-  "updated": "2026-12-22"
+  "updated": "2026-12-23",
+  "hold_days": 20,
+  "n": 0,
+  "windows": 0,
+  "vs_spy": null,
+  "vs_equal_weight": null,
+  "t": null
  },
  "波浪": {
   "live_status": "样本不足",
-  "n20": 0,
-  "mean20": null,
-  "t20": null,
-  "updated": "2026-12-22"
+  "updated": "2026-12-23",
+  "hold_days": 20,
+  "n": 0,
+  "windows": 0,
+  "vs_spy": null,
+  "vs_equal_weight": null,
+  "t": null
  },
  "海龟": {
   "live_status": "样本不足",
-  "n20": 0,
-  "mean20": null,
-  "t20": null,
-  "updated": "2026-12-22"
+  "updated": "2026-12-23",
+  "hold_days": 20,
+  "n": 0,
+  "windows": 0,
+  "vs_spy": null,
+  "vs_equal_weight": null,
+  "t": null
  }
 }
