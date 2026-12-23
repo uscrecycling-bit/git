@@ -1,74 +1,41 @@
+# Alpaca 盘中监控：由 Claude 定时任务在美东 10:12 / 12:12 / 14:12 / 16:12 触发（scripts/alpaca_live_client.py）。
+# 仓库公开：行情只以加密形式进日志，不提交文件、不发 Discord。只读行情，不碰账户。
 name: 暗池方向估算（试点）
+run-name: Alpaca 盘中监控 ${{ inputs.tag }}
 
 on:
   workflow_dispatch:
     inputs:
-      tickers:
-        description: "股票代码，空格分隔"
-        required: false
-        default: "TSLA"
-      days:
-        description: "最近几个完整交易日（填了交易日则忽略）"
-        required: false
-        default: "1"
-      target_date:
-        description: "交易日 YYYY-MM-DD（留空 = 最近完整交易日）"
-        required: false
+      cert:
+        description: "本次会话的公钥证书（PEM 的 base64；只放公钥）"
+        required: true
+      mode:
+        description: "auto = 按时点；now = 开盘到现在"
+        type: choice
+        options: [auto, now]
+        default: auto
+      tag:
+        description: "识别编号"
         default: ""
-      board:
-        description: "只出场外大单看板（股票代码填 FOCUS = focus.txt 全部）"
-        type: boolean
-        default: false
 
 permissions:
-  contents: write
-
-concurrency:
-  group: darkpool-direction
-  cancel-in-progress: false
+  contents: read
 
 jobs:
-  direction:
+  live:
     runs-on: ubuntu-latest
-    timeout-minutes: 150
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install -q pandas numpy requests matplotlib
-      - name: 场外大单看板（原始数据不落盘）
-        if: ${{ inputs.board }}
+      - run: pip install -q pandas numpy requests
+      - name: 监控（结果加密）
         env:
           APCA_API_KEY_ID: ${{ secrets.APCA_API_KEY_ID }}
           APCA_API_SECRET_KEY: ${{ secrets.APCA_API_SECRET_KEY }}
-          TICKERS: ${{ inputs.tickers }}
-          TARGET_DATE: ${{ inputs.target_date }}
-          PYTHONUNBUFFERED: "1"
-        run: |
-          sudo apt-get install -y -qq fonts-noto-cjk >/dev/null || echo "中文字体安装失败"
-          read -ra syms <<< "$(echo "$TICKERS" | tr '[:lower:]' '[:upper:]' | tr -cd 'A-Z0-9. \n-')"
-          [ "${syms[*]}" = "FOCUS" ] && syms=()
-          python scripts/darkpool_board.py $TARGET_DATE "${syms[@]}"
-      - name: 逐笔成交 + 报价匹配（原始数据不落盘）
-        if: ${{ !inputs.board }}
-        env:
-          APCA_API_KEY_ID: ${{ secrets.APCA_API_KEY_ID }}
-          APCA_API_SECRET_KEY: ${{ secrets.APCA_API_SECRET_KEY }}
-          TICKERS: ${{ inputs.tickers }}
-          TARGET_DATE: ${{ inputs.target_date }}
-          DP_DAYS: ${{ inputs.days }}
-          PYTHONUNBUFFERED: "1"
-        run: |
-          read -ra syms <<< "$(echo "$TICKERS" | tr '[:lower:]' '[:upper:]' | tr -cd 'A-Z0-9. \n-')"
-          python scripts/darkpool_direction.py $TARGET_DATE "${syms[@]}"
-      - name: 提交派生汇总
-        if: always()
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add data/darkpool/direction_daily.csv data/darkpool/direction_levels || true
-          git add reports/darkpool_board || true
-          git diff --cached --quiet && exit 0
-          git commit -m "${{ inputs.board && '场外大单看板' || '暗池方向估算（试点）' }}"
-          for i in 1 2 3; do git pull --rebase --autostash -X theirs && git push && break; sleep 5; done
+          APCA_REALTIME: "1"
+          LIVE_CERT: ${{ inputs.cert }}
+          LIVE_MODE: ${{ inputs.mode }}
+        run: python scripts/alpaca_live_monitor.py
