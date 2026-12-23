@@ -36,6 +36,7 @@ jobs:
         id: loop
         env:
           PYTHONUNBUFFERED: "1"
+          APCA_MIN_INTERVAL: "0.02"  # 付费档 10,000 次/分钟；不是付费档程序会直接停
           APCA_API_KEY_ID: ${{ secrets.APCA_API_KEY_ID }}
           APCA_API_SECRET_KEY: ${{ secrets.APCA_API_SECRET_KEY }}
         run: |

@@ -76,7 +76,8 @@ def test_one_missing_source_keeps_the_rest(monkeypatch):
     def fail(*a, **k):
         raise RuntimeError("x")
     monkeypatch.setattr("quant_lab.sip_sessions.session_schedule", lambda *a: {"d": [now.normalize() + pd.Timedelta(hours=h) for h in (9.5, 16)]})
-    monkeypatch.setattr("quant_lab.live_flow.one", lambda *a: {"net": -2e6, "share": -.01, "big": 1e6, "last_hour": 0.0})
+    monkeypatch.setattr("quant_lab.live_flow.one", lambda *a, **k: {"net": -2e6, "share": -.01, "big": 1e6, "last_hour": 0.0})
+    monkeypatch.setattr(aq, "day_trades", lambda *a: None)
     monkeypatch.setattr("quant_lab.live_monitor.dark_row", fail)
     monkeypatch.setattr("quant_lab.alpaca_data._get", fail)
     text, k = aq.stock("NVDA", now)
@@ -87,3 +88,12 @@ def test_one_missing_source_keeps_the_rest(monkeypatch):
 def test_no_trading_or_account_calls():
     src = Path(aq.__file__).read_text(encoding="utf-8")
     assert "paper-api" not in src and "/orders" not in src and "positions" not in src
+
+
+def test_split_day_equals_whole_day(monkeypatch):
+    a, b = (pd.Timestamp(f"2026-12-23 {h}", tz="America/New_York") for h in ("09:30", "12:07:13.5"))
+    idx = pd.date_range(a, b, periods=997)
+    whole = pd.DataFrame({"price": range(997)}, index=idx)
+    # 与 Alpaca 一样：起止只到整秒，两头都包含
+    monkeypatch.setattr(aq.ad, "trades", lambda s, x, y, z: whole[(whole.index >= x.floor("s")) & (whole.index <= y.floor("s"))])
+    pd.testing.assert_frame_equal(aq.day_trades("X", a, b), whole, check_freq=False)

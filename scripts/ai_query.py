@@ -10,6 +10,7 @@ from __future__ import annotations
 import re
 import subprocess
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pandas as pd
@@ -51,7 +52,7 @@ def valid(name: str) -> bool:
 def pending(folder: Path) -> list[tuple[Path, str]]:
     box = folder / ASK
     found = [(p, p.stem.strip().upper()) for p in sorted(box.glob("*.txt")) if p.is_file() or p.is_symlink()] if box.is_dir() else []
-    return found
+    return sorted(found, key=lambda x: (x[1] in SPECIAL, x[1]))  # 单只股票快，先做
 
 
 def _try(fn):
@@ -60,6 +61,23 @@ def _try(fn):
         return fn(), ""
     except Exception as e:  # noqa: BLE001
         return None, ss.fetch_error(e) if not isinstance(e, ValueError) else "没有成交"
+
+
+def day_trades(symbol: str, start: pd.Timestamp, end: pd.Timestamp, parts: int = 12) -> pd.DataFrame:
+    """把一天切成几段同时取，热门股从几分钟降到几十秒；每段左闭右开，不重复不遗漏。"""
+    from quant_lab import live_monitor as lm
+
+    cuts = [start + (end - start) * i / parts for i in range(parts + 1)]
+
+    def part(i: int) -> pd.DataFrame:
+        a, b = cuts[i], cuts[i + 1]
+        t = ad.trades(symbol, a, b + pd.Timedelta(seconds=1), lm.session())
+        return t[(t.index >= a) & ((t.index <= b) if i == parts - 1 else (t.index < b))] if len(t) else t
+    with ThreadPoolExecutor(6) as ex:
+        got = [t for t in ex.map(part, range(parts)) if len(t)]
+    if not got:
+        raise ValueError("没有成交")
+    return pd.concat(got)
 
 
 def stock(symbol: str, now: pd.Timestamp) -> tuple[str, pd.DataFrame]:
@@ -71,12 +89,27 @@ def stock(symbol: str, now: pd.Timestamp) -> tuple[str, pd.DataFrame]:
     from quant_lab import option_flow as of
     from quant_lab import sip_sessions as ss
 
-    bars, err = _try(lambda: am.stock_bars(symbol, now))
+    today = str(now.date())
+    bounds = next(iter(ss.session_schedule(today, today).values()), None)
+    live = bounds is not None and now > bounds[0]
+
+    def options():
+        multi, void = of.condition_sets(ad._get(f"{of.BASE}/meta/conditions/trade", {}, lm.session()))
+        return lm.option_row(symbol, today, win, multi, void, bounds)
+
+    with ThreadPoolExecutor(4) as ex:  # 四项同时取
+        jobs = {"bars": ex.submit(_try, lambda: am.stock_bars(symbol, now))}
+        if live:
+            win = {"start": bounds[0], "end": now, "final": False, "slot": ""}
+            jobs["flow"] = ex.submit(_try, lambda: fl.one(symbol, bounds, min(now, bounds[1]), None, day_trades(symbol, bounds[0], min(now, bounds[1]))))
+            jobs["dark"] = ex.submit(_try, lambda: lm.dark_row(symbol, bounds, win))
+            jobs["options"] = ex.submit(_try, options)
+        got = {k: j.result() for k, j in jobs.items()}
+    bars, err = got["bars"]
     daily, m5 = (bars or {}).get("daily") or [], (bars or {}).get("m5") or []
     out = [f"# {symbol} 点查", "", f"更新时间：{now:%Y-%m-%d %H:%M:%S} ET", "来源：Alpaca 全市场行情（SIP / OPRA）", ""]
     if not daily:
         return "\n".join(out + [f"没有读到行情（{err or '代码可能不对'}）。"]) + "\n", pd.DataFrame()
-    today = str(now.date())
     past = [r for r in daily if r[0][:10] < today]
     cur = next((r for r in reversed(daily) if r[0][:10] == today), None)
     closes = [float(r[4]) for r in past]
@@ -95,17 +128,14 @@ def stock(symbol: str, now: pd.Timestamp) -> tuple[str, pd.DataFrame]:
         if len(closes) >= n:
             ma = sum(closes[-n:]) / n
             out.append(f"- {n}日线 {ma:.2f}，现价离它 {px / ma - 1:+.1%}（算到昨天）")
-    bounds = next(iter(ss.session_schedule(today, today).values()), None)
-    if bounds is None or now <= bounds[0]:
+    if not live:
         out += ["", "现在不在交易时段，没有今天的资金、暗池和期权。"]
     else:
-        end = min(now, bounds[1])
-        win = {"start": bounds[0], "end": now, "final": False, "slot": ""}
-        f, err = _try(lambda: fl.one(symbol, bounds, end, prev))
+        f, err = got["flow"]
         out += ["", "## 今天资金（主动买卖差额，美元，方向为推断）"]
         out.append(f"- 没读到（{err}）" if f is None else
                    f"- 主动净额 {fl.signed_money(f['net'])}（占场内成交 {f['share']:+.1%}），其中单笔 ≥20 万 {fl.signed_money(f['big'])}，近一小时 {fl.signed_money(f['last_hour'])}")
-        d, err = _try(lambda: lm.dark_row(symbol, bounds, win))
+        d, err = got["dark"]
         out += ["", "## 场外大单（单笔 ≥500 万，含暗池和券商内部撮合）"]
         if d is None:
             out.append(f"- 没读到（{err}）")
@@ -113,11 +143,7 @@ def stock(symbol: str, now: pd.Timestamp) -> tuple[str, pd.DataFrame]:
             out.append(f"- {d['trades']} 笔，推断买 {lm.money(d['ref_buy_notional'])} / 卖 {lm.money(d['ref_sell_notional'])}")
             for t, p, v, ref, special, _ in sorted(d["prints"], key=lambda x: -x[2])[:10]:
                 out.append(f"- {t} {lm.money(v)} @{p:.2f} {'方向不可靠' if special else {'buy': '偏买', 'sell': '偏卖'}.get(ref, '方向不明')}")
-
-        def options():
-            multi, void = of.condition_sets(ad._get(f"{of.BASE}/meta/conditions/trade", {}, lm.session()))
-            return lm.option_row(symbol, today, win, multi, void, bounds)
-        o, err = _try(options)
+        o, err = got["options"]
         out += ["", "## 期权大单（单笔 ≥100 万，不含价内超过 5% 的，分不出买卖）"]
         if o is None:
             out.append(f"- 没读到（{err}）")
@@ -176,9 +202,13 @@ class Desk:
                 print("点查失败：", type(e).__name__, flush=True)
             (box / f"{name}.md").write_text(text, encoding="utf-8")
             n += 1
-        if n and not self.save(self.folder):
-            print("点查结果没有存进私库")
+            self._push()  # 查完一个就写回，不等其他的
+        self._push()
         return n
+
+    def _push(self) -> None:
+        if not self.save(self.folder):
+            print("点查结果没有存进私库")
 
     def wait(self, seconds: float, every: float = 20) -> None:
         end = time.time() + seconds

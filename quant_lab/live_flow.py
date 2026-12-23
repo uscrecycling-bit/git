@@ -23,8 +23,8 @@ GROUPS = {
 BIG = 200_000
 
 
-def one(symbol: str, bounds, end, prev: float | None) -> dict:
-    t = ad.classify(ad.trades(symbol, bounds[0], end, session()), bounds=(bounds[0], bounds[1]))
+def one(symbol: str, bounds, end, prev: float | None, trades: pd.DataFrame | None = None) -> dict:
+    t = ad.classify(ad.trades(symbol, bounds[0], end, session()) if trades is None else trades, bounds=(bounds[0], bounds[1]))
     ok = t[t["direction_eligible"]]
     if ok.empty:
         raise ValueError("没有成交")
