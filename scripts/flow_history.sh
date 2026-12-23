@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 主力资金长历史的一份（由 flow-history.yml 调用）：补数据 → 每 20 分钟推到私库。日志只写天数，不写行情。
+# 主力资金长历史的一份（由 flow-history.yml 调用）：补数据 → 每小时推到私库（推得太勤，私库会变大）。日志只写天数，不写行情。
 set -uo pipefail
 if [ "$(python scripts/alpaca_plan.py)" != plus ]; then echo "不是付费档，本轮不跑"; exit 0; fi
 export FLOW_DEST="$PWD/private/flow_history"
@@ -21,7 +21,7 @@ save() {
 }
 end=$(( SECONDS + ${HISTORY_MINUTES:-320} * 60 )); bad=0
 while [ $SECONDS -lt $end ]; do
-  left=$(( (end - SECONDS) / 60 )); export FLOW_BUDGET_MIN=$(( left < 20 ? left : 20 ))
+  left=$(( (end - SECONDS) / 60 )); export FLOW_BUDGET_MIN=$(( left < 60 ? left : 60 ))
   [ "$FLOW_BUDGET_MIN" -lt 1 ] && break
   python scripts/flow_backfill.py "${mine[@]}" > run.log 2>&1; code=$?
   grep -E "^新增" run.log || tail -5 run.log

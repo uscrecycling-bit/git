@@ -45,7 +45,7 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install -q -r requirements.txt
-      - name: 回补（每 20 分钟存一次）
+      - name: 回补（每小时存一次）
         env:
           PYTHONUNBUFFERED: "1"
           APCA_API_KEY_ID: ${{ secrets.APCA_API_KEY_ID }}
