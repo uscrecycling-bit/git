@@ -21,6 +21,8 @@ from quant_lab import sip_sessions as ss
 
 INDEXES = ["SPY", "QQQ", "IWM", "DIA", "SMH"]
 OPTIONS = ["SPY", "QQQ", "IWM", "MU", "NVDA", "TSLA", "SPCX", "VST", "GOOGL", "META", "MSFT", "AMZN"]
+SECTORS = {"XLC": "通信", "XLK": "科技", "SMH": "半导体", "XLE": "能源", "XLI": "工业", "XLRE": "地产", "XLY": "可选消费", "XLU": "公用事业",
+           "XLF": "金融", "XLB": "材料", "XLV": "医疗", "XLP": "必需消费"}  # 用户 2026-12-23：这些板块需要关注
 SLOTS = ("10:12", "12:12", "14:12", "16:12")
 SLOT_VALID = pd.Timedelta(minutes=100)  # 晚到 100 分钟以内仍按这个时点出
 MAS = (20, 50, 200)
@@ -101,6 +103,30 @@ def index_rows(now, bounds, win) -> list[dict]:
     return rows
 
 
+def sector_state(closes: list[float], spy: list[float]) -> dict:
+    """相对 SPY 的 5 日和 20 日超额；closes 最后一个是当前价，两列已按日期对齐。只描述现状，未经检验能预测。"""
+    x5, x20 = ((closes[-1] / closes[-1 - n]) - (spy[-1] / spy[-1 - n]) for n in (5, 20))
+    return {"x5": x5, "x20": x20, "state": ("领先" if x5 > 0 else "转弱") if x20 > 0 else ("改善" if x5 > 0 else "落后")}
+
+
+def sector_rows(now, bounds, win) -> list[dict]:
+    today, end, names = now.normalize(), min(win["end"], bounds[1]), [*SECTORS, "SPY"]
+    daily = ad.bars(names, today - pd.Timedelta(days=60), now, session=session())
+    minute = ad.bars(names, bounds[0], end, timeframe="1Min", session=session())
+    past = pd.DataFrame({s: d.loc[d.index < today, "Close"] for s, d in daily.items()})
+    live = {s: float(m.loc[m.index < end, "Close"].iloc[-1]) for s, m in minute.items() if (m.index < end).any()}
+    rows = []
+    for s, name in SECTORS.items():
+        pair = past[[s, "SPY"]].dropna() if {s, "SPY"} <= set(past) & set(live) else pd.DataFrame()
+        if len(pair) < 21:
+            rows.append({"ticker": s, "error": "板块未读到"})
+            continue
+        c, spy = pair[s].tolist(), pair["SPY"].tolist()
+        rows.append({"ticker": s, "name": name, "chg": live[s] / c[-1] - 1, "before": sector_state(c, spy)["state"],
+                     **sector_state([*c, live[s]], [*spy, live["SPY"]])})
+    return rows
+
+
 def dark_row(symbol: str, bounds, win) -> dict:
     """开盘到窗口终点的场外大单（单笔 ≥ 500 万）汇总；new = 窗口内新出现的超大单（≥ 5000 万）。
 
@@ -163,6 +189,12 @@ def collect(now: pd.Timestamp, dark_names: list[str], manual: bool = False) -> d
     except Exception as exc:
         index, failed = [], [f"大盘（{ss.fetch_error(exc)}）"]
     failed += [f"{r['ticker']} 行情" for r in index if r.get("error")]
+    try:
+        sectors = sector_rows(now, bounds, win)
+    except Exception as exc:
+        sectors = []
+        failed.append(f"板块（{ss.fetch_error(exc)}）")
+    failed += [f"{r['ticker']} 板块" for r in sectors if r.get("error")]
     dark, bad = _each(lambda s: dark_row(s, bounds, win), dark_names)
     failed += [f"暗池 {b}" for b in bad]
     try:
@@ -174,6 +206,7 @@ def collect(now: pd.Timestamp, dark_names: list[str], manual: bool = False) -> d
         failed.append(f"期权（{ss.fetch_error(exc)}）")
     return {"status": "ok", "day": day, "start": win["start"].strftime("%H:%M"), "end": win["end"].strftime("%H:%M"),
             "slot": win["slot"], "final": win["final"], "index": [r for r in index if not r.get("error")],
+            "sectors": [r for r in sectors if not r.get("error")],
             "dark": sorted((p for row in dark for p in row.pop("new")), key=lambda p: -p["notional"]),
             "board": sorted((row for row in dark if row["trades"]), key=lambda row: -row["trades"]), "options": opts, "failed": failed}
 
@@ -206,6 +239,16 @@ def render(r: dict) -> dict:
         gaps = " / ".join("—" if v["gap"] is None else f"{v['gap']:+.1%}" for v in x["ma"].values())
         cross = "、".join(f"{v['cross']}{n}日线" for n, v in x["ma"].items() if v["cross"])
         lines.append(f"{x['ticker']} {x['price']:.2f} {x['chg']:+.2%}｜{gaps}{'｜⚠️' + cross if cross else ''}")
+    if r.get("sectors"):
+        day = sorted(r["sectors"], key=lambda x: -x["chg"])
+        lead = sorted((x for x in r["sectors"] if x["state"] == "领先"), key=lambda x: -x["x20"])
+        moved = [f"{x['name']} {x['before']}→{x['state']}" for x in r["sectors"] if x["before"] != x["state"]]
+        lines += ["", "【板块】领先 = 5 日和 20 日都跑赢 SPY",
+                  "今天强：" + "、".join(f"{x['name']}{x['chg']:+.1%}" for x in day[:3]),
+                  "今天弱：" + "、".join(f"{x['name']}{x['chg']:+.1%}" for x in day[:-4:-1]),
+                  "领先：" + ("、".join(f"{x['name']}（20日 {x['x20']:+.1%}）" for x in lead) or "无")]
+        if moved:
+            lines.append("比昨天收盘有变化：" + "、".join(moved))
     span = "今天" if r["final"] or r["start"] == "09:30" else f"{r['start']} 以来"
     lines += ["", "【暗池】红绿为推断；全表见图"]
     if r["board"]:
