@@ -96,3 +96,22 @@ def test_board_image_renders():
     row = {"ticker": "SPY", "trades": 3, "notional": 3e9, "ref_lean": "买", "ref_buy_trades": 2, "ref_sell_trades": 1, "ref_buy_notional": 2e9,
            "ref_sell_notional": 1e9, "ref_ultra_buy": 1, "ref_ultra_sell": 0, "ref_big_buy": 1, "ref_big_sell": 1, "latest": "10:01:02"}
     assert draw([row], "2026-12-23", "10:12").startswith(b"\x89PNG") and draw([], "2026-12-23", "10:12")
+
+
+def test_share_attaches_image_once_and_hides_url(monkeypatch):
+    import requests
+
+    from scripts import alpaca_live_monitor as cli
+    calls = []
+
+    class R:
+        status_code = 200
+    monkeypatch.setattr(requests, "post", lambda url, data, files, timeout: calls.append((data, files)) or R())
+    monkeypatch.setenv("DISCORD_WEBHOOK_URL", "https://example.test/secret")
+    text = "\n".join(["大单" * 50] * 30)
+    assert cli.share({"text": text, "png": base64.b64encode(b"x").decode()}) == "已发送"
+    assert len(calls) > 1 and [bool(f) for _, f in calls] == [False] * (len(calls) - 1) + [True]
+    R.status_code = 404
+    assert cli.share({"text": "a"}) == "失败（HTTP 404）"
+    monkeypatch.delenv("DISCORD_WEBHOOK_URL")
+    assert "没有设置" in cli.share({"text": "a"})

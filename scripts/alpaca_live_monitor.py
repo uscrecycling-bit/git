@@ -2,6 +2,8 @@
 
 公开仓库的日志人人可见，所以行情只以加密形式输出：LIVE_CERT = 本次会话新生成的公钥证书（base64），
 没有它就不运行。私钥只在会话里，不进仓库。解密见 scripts/alpaca_live_client.py。
+LIVE_DISCORD=true 时，有新大单就把正文和暗池图发到用户自己的 Discord 频道（用户 2026-12-23 确认频道只有本人）。
+Alpaca 数据不能转发给别人：频道加了其他人就要关掉。日志只写成功或失败。
 """
 from __future__ import annotations
 
@@ -20,6 +22,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / "scripts")]
 
 from darkpool_board import EXTRA  # noqa: E402
+from discord_message import chunks  # noqa: E402
 from live_board_image import draw  # noqa: E402
 
 from quant_lab import alpaca_data as ad  # noqa: E402
@@ -43,6 +46,27 @@ def names() -> list[str]:
     return list(dict.fromkeys(lm.INDEXES + lm.OPTIONS + focus + EXTRA))
 
 
+def share(got: dict) -> str:
+    """发到 Discord；返回状态，不带网址和内容。"""
+    import requests
+
+    url = os.environ.get("DISCORD_WEBHOOK_URL")
+    if not url:
+        return "没有设置 webhook"
+    parts = chunks(f"📣 {got['text']}")
+    for i, part in enumerate(parts):
+        body = {"payload_json": json.dumps({"content": part, "username": "SQRC 报告", "allowed_mentions": {"parse": []}})}
+        png = got.get("png") if i == len(parts) - 1 else None
+        files = {"files[0]": ("darkpool.png", base64.b64decode(png), "image/png")} if png else None
+        try:
+            code = requests.post(url, data=body, files=files, timeout=30).status_code
+        except requests.RequestException as exc:
+            return f"失败（{type(exc).__name__}）"
+        if code >= 300:
+            return f"失败（HTTP {code}）"
+    return "已发送"
+
+
 def main() -> int:
     cert = os.environ.get("LIVE_CERT", "").strip()
     if not cert:
@@ -58,9 +82,10 @@ def main() -> int:
             got["png"] = base64.b64encode(draw(raw["board"], raw["day"], raw["end"], bad)).decode()
     except Exception as exc:  # 日志公开，不打印错误细节
         got = {"push": True, "push_text": "Alpaca 盘中监控运行失败", "text": f"运行失败：{ss.fetch_error(exc)}"}
+    got["discord"] = share(got) if os.environ.get("LIVE_DISCORD") == "true" and got["push"] else "未发送"
     for line in encrypt(json.dumps(got, ensure_ascii=False).encode(), cert):
         print("ENC", line)
-    print("完成（结果已加密）")
+    print(f"完成（结果已加密）；Discord：{got['discord']}")
     return 0
 
 
