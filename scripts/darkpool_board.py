@@ -68,6 +68,15 @@ def draw(d: pd.DataFrame, day: str, path: Path, failed: list[str]) -> None:
 
 def main(argv: list[str]) -> int:
     day = argv.pop(0) if argv and re.fullmatch(r"\d{4}-\d{2}-\d{2}", argv[0]) else None
+    if argv and argv[0].upper() == "TRACK1":
+        # 轨一复刻模式：tickers 输入以 TRACK1 开头时转 scripts/darkpool_track1.py
+        # （中间价规则，16:06 截止对齐原图快照；观察 0 票）
+        import subprocess
+        cmd = [sys.executable, str(ROOT / "scripts" / "darkpool_track1.py")]
+        if day:
+            cmd.append(day)
+        cmd += ["--cutoff", "16:06"] + [a.upper() for a in argv[1:]]
+        return subprocess.call(cmd)
     tickers = [a.upper() for a in argv] or [
         s for s in (ln.split("#")[0].strip().upper() for ln in (ROOT / "focus.txt").read_text(encoding="utf-8").splitlines()) if s]
     now = pd.Timestamp.now(tz=ad.NY)
