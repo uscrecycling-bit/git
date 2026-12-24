@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="zh"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>实时大单</title>
+<style>
+:root{--bg:#0b0d10;--card:#12161b;--line:#232a32;--fg:#e8edf2;--dim:#8b96a3;--up:#3ddc84;--down:#ff5a5f;--hot:#f5c451}
+*{box-sizing:border-box}body{margin:0;height:100vh;display:flex;flex-direction:column;background:var(--bg);color:var(--fg);font:14px/1.45 "Segoe UI","Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}
+header{padding:10px 14px;border-bottom:1px solid var(--line);display:flex;flex-wrap:wrap;gap:6px 18px;align-items:center}
+h1{font-size:15px;margin:0}#state{font-weight:600}.dim{color:var(--dim)}.up{color:var(--up)}.down{color:var(--down)}
+#index{display:flex;flex-wrap:wrap;gap:4px 14px}nav{display:flex;flex-wrap:wrap;gap:6px;margin-left:auto}
+button,select{background:var(--card);color:var(--fg);border:1px solid var(--line);border-radius:6px;padding:5px 10px;font:inherit;cursor:pointer}
+button.on{border-color:var(--hot);color:var(--hot)}button:focus-visible,select:focus-visible{outline:2px solid var(--hot)}
+main{flex:1;min-height:0;display:grid;grid-template-columns:1.25fr 1fr;gap:10px;padding:10px 14px}
+section{background:var(--card);border:1px solid var(--line);border-radius:8px;display:flex;flex-direction:column;min-height:0}
+h2{font-size:14px;margin:0;padding:9px 12px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;gap:8px}h2 span{font-weight:400}
+.list{overflow:auto;flex:1}table{width:100%;border-collapse:collapse}td,th{padding:5px 8px;text-align:left;white-space:nowrap;border-bottom:1px solid var(--line)}
+th{position:sticky;top:0;background:var(--card);color:var(--dim);font-weight:400}td.r,th.r{text-align:right}
+tr.ultra td{background:#2a2412}tr.ultra .m{color:var(--hot);font-weight:700}tr.new td{animation:f 4s}@keyframes f{from{background:#31506b}}
+.sum{max-height:32%;overflow:auto;border-top:2px solid var(--line)}
+footer{padding:6px 14px;border-top:1px solid var(--line);color:var(--dim);font-size:12px}
+@media(max-width:900px){body{height:auto}main{grid-template-columns:1fr}.list{max-height:60vh}}@media(prefers-reduced-motion:reduce){tr.new td{animation:none}}
+</style></head><body>
+<header><h1>实时大单</h1><span id="state">正在连接…</span><span id="index"></span>
+<nav><button id="ultra">只看超大单</button><select id="pick" aria-label="选股票"><option value="">全部股票</option></select><button id="sound">声音：关</button></nav></header>
+<main>
+<section><h2>期权大单 <span class="dim" id="on"></span></h2><div class="list"><table><thead><tr><th>时间</th><th></th><th>代码</th><th>合约</th><th class="r">张数</th><th class="r">金额</th></tr></thead><tbody id="o"></tbody></table></div>
+<div class="sum"><table><thead><tr><th>今日合计</th><th class="r">笔数</th><th class="r">看多</th><th class="r">看空</th><th class="r">中间/不明</th></tr></thead><tbody id="ot"></tbody></table></div></section>
+<section><h2>暗池大单 <span class="dim" id="dn"></span></h2><div class="list"><table><thead><tr><th>时间</th><th></th><th>代码</th><th class="r">价格</th><th class="r">金额</th></tr></thead><tbody id="d"></tbody></table></div>
+<div class="sum"><table><thead><tr><th>今日合计</th><th class="r">笔数</th><th class="r">偏买</th><th class="r">偏卖</th><th class="r">不明</th></tr></thead><tbody id="dt"></tbody></table></div></section>
+</main>
+<footer>🟢 看多 / 偏买　🔴 看空 / 偏卖　⚪ 中间　❓ 没有报价，不猜。方向是推断，大单也可能是对冲。黄色 = 超大单：个股期权 ≥500万，SPX / NDX ≥1000万，暗池 ≥5000万。夜盘 21:00–4:00 显示 ≥100万的场外单；期权没有夜盘。不构成投资建议。</footer>
+<script>
+const $=i=>document.getElementById(i),M={bull:'🟢',bear:'🔴',mid:'⚪',unk:'❓'};
+let only=false,sound=false,pick='',seen=null,last=null,fails=0,day='',ctx=null;
+const money=v=>!v?'—':v>=1e8?(v/1e8).toFixed(2)+'亿':Math.round(v/1e4).toLocaleString()+'万';
+function row(cells,cls){const tr=document.createElement('tr');if(cls)tr.className=cls;for(const c of cells){const td=document.createElement('td');td.textContent=c[0];if(c[1])td.className=c[1];tr.append(td)}return tr}
+function fill(id,rows,make){const f=document.createDocumentFragment();for(const r of rows)f.append(make(r));$(id).replaceChildren(f)}
+const keep=r=>(!only||r.ultra)&&(!pick||r.ticker===pick);
+function beep(){if(!sound||!ctx)return;[880,1175].forEach((h,i)=>{const o=ctx.createOscillator(),g=ctx.createGain(),t=ctx.currentTime+i*.16;o.frequency.value=h;g.gain.setValueAtTime(.15,t);g.gain.exponentialRampToValueAtTime(.001,t+.15);o.connect(g).connect(ctx.destination);o.start(t);o.stop(t+.16)})}
+function draw(s,fresh){
+ const st=$('state');
+ st.textContent=!s.day?'正在连接…':s.errors.includes('准备')&&!s.option_ready?'连接失败，正在重试':s.stale?'⚠️ 数据停了，正在重试':s.live?'● 实时 '+s.now+(s.day!==s.now&&/^\d/.test(s.day)?'（交易日 '+s.day.slice(5)+'）':''):'休市（'+s.day+'）';
+ st.className=s.stale||s.errors.includes('准备')?'down':s.live?'up':'dim';
+ $('index').replaceChildren(...s.index.map(x=>{const e=document.createElement('span');e.textContent=x.ticker+' '+x.price.toFixed(2)+' '+(x.chg>=0?'+':'')+(x.chg*100).toFixed(2)+'%';e.className=x.chg>=0?'up':'down';return e}));
+ const y=s.now&&s.day.slice(0,4);
+ fill('o',s.options.filter(keep),r=>row([[r.time],[M[r.side]],[r.ticker],[(r.exp.slice(0,4)!==y?r.exp.slice(2,4)+'年':'')+Number(r.exp.slice(5,7))+'/'+Number(r.exp.slice(8))+' '+r.strike+(r.right==='C'?' 看涨':' 看跌')+(r.multi?' 组合':'')],[r.size.toLocaleString(),'r'],[money(r.money),'r m']],(r.ultra?'ultra ':'')+(fresh.has('o'+r.id)?'new':'')));
+ fill('d',s.dark.filter(keep),r=>row([[r.time],[M[r.side]],[r.ticker+(r.when?' '+r.when:'')],[r.price.toFixed(2),'r'],[money(r.money),'r m']],(r.ultra?'ultra ':'')+(fresh.has('d'+r.id)?'new':'')));
+ const tot=b=>row([[b.ticker],[b.n,'r'],[money(b.bull),'r up'],[money(b.bear),'r down'],[money(b.mid+b.unk),'r dim']]);
+ fill('ot',s.option_total.filter(b=>!pick||b.ticker===pick),tot);fill('dt',s.dark_total.filter(b=>!pick||b.ticker===pick),tot);
+ $('on').textContent=(s.option_live?'':s.option_day?s.option_day.slice(5)+' 收盘 ':'')+(s.option_ready?'':'正在读取… ')+(s.errors.includes('期权')||s.errors.includes('合约名单')?'⚠️ 部分没读到 ':'')+(s.lag&&s.option_live?'从成交到这里约 '+s.lag+' 秒':'');
+ $('dn').textContent=s.dark_ready?'正在补今天前面的 '+s.dark_ready:s.errors.includes('暗池')?'⚠️ 没读到，正在重试':'';
+ const names=[...new Set([...s.option_total,...s.dark_total].map(b=>b.ticker))].sort(),p=$('pick');
+ if(p.options.length!==names.length+1){p.replaceChildren(new Option('全部股票',''),...names.map(n=>new Option(n,n)));p.value=pick}
+}
+async function tick(){
+ try{const s=await(await fetch('/data',{cache:'no-store'})).json();fails=0;
+  if(s.day+s.option_day!==day){day=s.day+s.option_day;seen=null}
+  const ids=[...s.options.map(r=>['o'+r.id,r]),...s.dark.map(r=>['d'+r.id,r])],quiet=!seen||!s.option_ready||s.dark_ready||!s.live;
+  const fresh=new Set(quiet?[]:ids.filter(x=>!seen.has(x[0])).map(x=>x[0]));
+  if(ids.some(x=>fresh.has(x[0])&&x[1].ultra&&(!pick||x[1].ticker===pick)))beep();
+  seen=seen||new Set();ids.forEach(x=>seen.add(x[0]));last=s;draw(s,fresh);
+ }catch(e){if(++fails>2){$('state').textContent='⚠️ 程序没在运行，请重新点桌面图标';$('state').className='down'}}
+ setTimeout(tick,1500)}
+const redraw=()=>last&&draw(last,new Set());
+$('ultra').onclick=e=>{only=!only;e.target.classList.toggle('on',only);redraw()};
+$('pick').onchange=e=>{pick=e.target.value;redraw()};
+$('sound').onclick=e=>{sound=!sound;if(sound){ctx=ctx||new AudioContext();ctx.resume();beep()}e.target.textContent='声音：'+(sound?'开':'关');e.target.classList.toggle('on',sound)};
+tick();
+</script></body></html>
