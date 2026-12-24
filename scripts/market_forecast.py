@@ -13,6 +13,7 @@ import pandas as pd
 from quant_lab import forecast as fc
 from quant_lab import economic_calendar
 from quant_lab import free_data as fd
+from quant_lab import market_panel
 from quant_lab import prob_table as pt
 from quant_lab import resonance
 from quant_lab import signals as sg
@@ -107,16 +108,16 @@ def main():
               f"- **跌幅超过 5% 的概率 {today['大跌20']:.0%}**（历史平均 {base_dd:.0%}）—— 模型成绩：{status('大跌20')}",
               f"- **预期年化波动 {today['波动20']:.0%}**（当前 20 日实际 {f['过去波动20'].iloc[-1]:.0%}；预测 R² {r2m:.2f}，简单沿用过去波动 R² {r2n:.2f}）",
               "", "怎么用：概率高于历史平均 = 比平常更有利；“大跌概率”用来定仓位和是否买保护。成绩没到“✅ 有效”的那一项，只当参考。", ""]
-        hist20 = oos.join(y[["收益20"]], rsuffix="_") if "收益20" not in oos else oos
-        p4, b4 = pt.table(hist20["收益20"], hist20["预测波动20"], today["波动20"])
-        close = float(spy["Close"].iloc[-1])
-        log = pt.record(od / "prob_log.csv", spy.index[-1], close, p4, b4)
         try:
             events = pt.macro_events(economic_calendar.upcoming(now.to_pydatetime()), now.date())
         except Exception as e:  # noqa: BLE001
             events = [f"日历未读到（{type(e).__name__}）"]
-        spot = next(i for i, x in enumerate(L) if x.startswith("怎么用：")) - 1
-        L[spot:spot] = pt.lines(p4, b4, close, pt.score(log, y["收益20"]), events)
+        try:
+            panel = market_panel.build(ROOT, events)
+        except Exception as e:  # noqa: BLE001  三指数算不出不影响原有 SPY 预测
+            panel = [f"⚠️ 三大指数概率未算出（{type(e).__name__}）", ""]
+        top = 2 + 2 * bool(note)
+        L[top:top] = panel
         d_up = today["上涨20"] - base_up
         sg.write("大盘预测", [{"代码": "SPY", "方向": "多" if d_up > 0.05 else "空" if d_up < -0.05 else "中性",
                               "强度": int(round(today["上涨20"] * 100)), "止损": "", "状态": "观察"}], spy.index[-1])

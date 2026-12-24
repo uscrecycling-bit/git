@@ -33,45 +33,32 @@ def rps(p: np.ndarray, y: np.ndarray) -> np.ndarray:
     return ((np.cumsum(p, 1) - np.cumsum(y, 1))[:, :-1] ** 2).sum(1)
 
 
-def record(path: Path, day, close: float, p: np.ndarray, b: np.ndarray) -> pd.DataFrame:
-    """每天存一行，已有的日期不改，免得事后修饰。"""
-    row = {"日期": str(pd.Timestamp(day).date()), "收盘": round(close, 2), **{f"预测_{n}": round(float(v), 4) for n, v in zip(NAMES, p, strict=True)},
+def record(path: Path, day, code: str, close: float, p: np.ndarray, b: np.ndarray) -> pd.DataFrame:
+    """每个代码每天存一行，已有的不改，免得事后修饰。"""
+    row = {"日期": str(pd.Timestamp(day).date()), "代码": code, "收盘": round(close, 2),
+           **{f"预测_{n}": round(float(v), 4) for n, v in zip(NAMES, p, strict=True)},
            **{f"平均_{n}": round(float(v), 4) for n, v in zip(NAMES, b, strict=True)}}
     old = pd.read_csv(path) if path.is_file() else pd.DataFrame()
-    if old.empty or row["日期"] not in set(old["日期"]):
-        old = pd.concat([old, pd.DataFrame([row])], ignore_index=True).sort_values("日期")
+    if len(old) and "代码" not in old:  # 首版只有 SPY
+        old.insert(1, "代码", "SPY")
+    if old.empty or not ((old["日期"] == row["日期"]) & (old["代码"] == code)).any():
+        old = pd.concat([old, pd.DataFrame([row])], ignore_index=True).sort_values(["日期", "代码"])
         path.parent.mkdir(parents=True, exist_ok=True)
         old.to_csv(path, index=False)
     return old
 
 
-def score(log: pd.DataFrame, ret: pd.Series) -> dict:
-    """已到期的预测对答案。相邻日期的 20 日窗口重叠，独立窗口数约 = 天数 ÷ 20。"""
-    d = log.set_index(pd.to_datetime(log["日期"]))
+def score(log: pd.DataFrame, code: str, ret: pd.Series) -> dict:
+    """已到期的预测对答案。相邻日期的窗口重叠，独立窗口约 = 天数 ÷ 20。"""
+    d = log[log["代码"] == code]
+    d = d.set_index(pd.to_datetime(d["日期"]))
     y = ret.reindex(d.index)
     d, y = d[y.notna()], y[y.notna()]
     if d.empty:
         return {"n": 0}
     hit = np.array([np.histogram([v], EDGES)[0] for v in y])
     a, b = rps(d[[f"预测_{n}" for n in NAMES]].to_numpy(), hit), rps(d[[f"平均_{n}" for n in NAMES]].to_numpy(), hit)
-    return {"n": len(d), "windows": max(1, len(d) // H), "skill": 1 - a.mean() / b.mean() if b.mean() else 0.0}
-
-
-def lines(p: np.ndarray, b: np.ndarray, close: float, s: dict, events: list[str]) -> list[str]:
-    """填进现有“今天的预测”一节：看多 / 震荡 / 看空三种情景的概率。"""
-    rows = [("看多", "涨超过 2%", p[3] + p[4], b[3] + b[4], f"高于 {close * 1.02:.0f}"),
-            ("震荡", "涨跌 2% 以内", p[2], b[2], f"{close * .98:.0f}–{close * 1.02:.0f}"),
-            ("看空", "跌超过 2%", p[0] + p[1], b[0] + b[1], f"低于 {close * .98:.0f}")]
-    done = f"已到期 {s['n']} 天（约 {s['windows']} 个独立窗口），技能分 {s['skill']:+.1%}（>0 = 比历史平均准）" if s["n"] else "还没有到期的预测"
-    out = ["", "| 情景 | 20 个交易日后 | 概率 | 历史平均 | SPY 大约位置 |", "|---|---|---:|---:|---|",
-           *[f"| {n} | {d} | {x:.0%} | {y:.0%} | {lv} |" for n, d, x, y, lv in rows], "",
-           f"其中涨超过 5%：{p[4]:.0%}（平均 {b[4]:.0%}）；跌超过 5%：{p[0]:.0%}（平均 {b[0]:.0%}，按到期价算，和上面“期间最低跌超 5%”口径不同）。", "",
-           "算法：历史收益形状 × 今天预测的波动，不含方向判断。样本外（2014-12 至 2026-11）整张表比历史平均准（技能分 +4.8%）；"
-           "**单看“看空”没有证明更准，平静期容易低估大跌**，不能当保底。",
-           f"上线后对答案：{done}。每天的预测存 `data/forecast/prob_log.csv`，存后不改。"]
-    if events:
-        out += ["", f"宏观日期（只列时间，不猜结果；公布前后波动可能变大）：{'；'.join(events)}。"]
-    return out
+    return {"n": len(d), "skill": 1 - a.mean() / b.mean() if b.mean() else 0.0}
 
 
 def macro_events(up: dict, today, days: int = 35) -> list[str]:

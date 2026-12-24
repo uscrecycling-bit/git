@@ -32,14 +32,27 @@ def test_table_ignores_unexpired_labels():
 
 def test_record_never_rewrites_and_score(tmp_path):
     f, good, base = tmp_path / "x" / "log.csv", np.array([0, 0, 0, 1, 0.0]), np.array([.2] * 5)
-    pt.record(f, "2026-01-05", 100, good, base)
-    log = pt.record(f, "2026-01-05", 100, base, base)
-    assert len(log) == 1 and log["预测_涨2-5%"].iloc[0] == 1
-    assert pt.score(log, pd.Series(dtype=float, index=pd.DatetimeIndex([])))["n"] == 0
-    s = pt.score(log, pd.Series([0.03], index=pd.to_datetime(["2026-01-05"])))
+    pt.record(f, "2026-01-05", "SPY", 100, good, base)
+    pt.record(f, "2026-01-05", "QQQ", 100, base, base)
+    log = pt.record(f, "2026-01-05", "SPY", 100, base, base)
+    assert len(log) == 2 and log.set_index("代码").loc["SPY", "预测_涨2-5%"] == 1
+    assert pt.score(log, "SPY", pd.Series(dtype=float, index=pd.DatetimeIndex([])))["n"] == 0
+    s = pt.score(log, "SPY", pd.Series([0.03], index=pd.to_datetime(["2026-01-05"])))
     assert s["n"] == 1 and s["skill"] == 1
-    text = "\n".join(pt.lines(good, base, 740, s, ["2027-01-13 08:30 CPI"]))
-    assert "低估" in text and "| 看多 | 涨超过 2% | 100% | 40% |" in text and "CPI" in text
+
+
+def test_panel_no_lookahead_and_missing_factor(tmp_path):
+    from quant_lab import market_panel as mp
+    g = np.random.default_rng(1)
+    idx = pd.bdate_range("2016-01-01", periods=1700)
+    c = pd.Series(100 * np.exp(np.cumsum(g.normal(0, 0.01, 1700))), idx)
+    px, vix = pd.DataFrame({"Open": c, "Close": c}), pd.Series(16 + g.normal(0, 1, 1700), idx)
+    v, _ = mp.vol_forecast(px, vix)
+    cut = px.copy()
+    cut.iloc[1500:] *= 3
+    v2, _ = mp.vol_forecast(cut, vix)
+    assert v.notna().sum() > 900 and np.allclose(v.iloc[:1500], v2.iloc[:1500], equal_nan=True)
+    assert all(x[2] == "未读到" for x in mp.factors(tmp_path))
 
 
 def test_macro_events_sorted_and_missing():
