@@ -20,10 +20,11 @@ def test_net_and_running_total(tmp_path, monkeypatch):
     box.mkdir()
     pd.DataFrame([dark(money=5e6), dark(money=2e6, side="偏卖"), dark(money=9e6, code="@7V"), dark(money=8e8, void="是")]).to_csv(box / "2026-12-22.csv", index=False)
     pd.DataFrame([dark(money=1e6, side="偏卖")]).to_csv(box / "2026-12-23.csv", index=False)
-    flow = pd.DataFrame({"日期": ["2026-12-21", "2026-12-22", "2026-12-23"], "大单买额": [1.0, 3e7, 1e7], "大单卖额": [1.0, 1e7, 2e7], "收盘": [1, 392.0, 394.0]})
+    flow = pd.DataFrame({"日期": ["2026-12-21", "2026-12-22", "2026-12-23"], "大单买额": [1.0, 3e7, 1e7], "大单卖额": [1.0, 1e7, 2e7], "成交额": [1e9, 1e9, 1e9], "收盘": [1, 392.0, 394.0]})
     d = mf.table("TSLA", flow, mf.dark_days(tmp_path))
     assert d["日期"].tolist() == ["2026-12-22", "2026-12-23"]  # 暗池没有的日子不画
     assert d["主力净额"].tolist() == [2.3e7, -1.1e7] and d["累计"].tolist() == [2.3e7, 1.2e7] and d["暗池分不出"].tolist() == [9e6, 0]
+    assert d["暗池净额"].tolist() == [3e6, -1e6] and d["占成交额"].round(4).tolist() == [0.023, -0.011] and d["涨跌"].notna().all()
     (tmp_path / "data/flow").mkdir(parents=True)
     flow.to_csv(tmp_path / "data/flow/TSLA.csv", index=False)
     monkeypatch.setattr(mf, "ROOT", tmp_path)
