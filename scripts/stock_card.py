@@ -17,6 +17,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / "scripts")]
 import main_force_chart as mf  # noqa: E402
 
+import kline_patterns as kp  # noqa: E402
+from quant_lab import elliott as ew  # noqa: E402
 from quant_lab import fear_greed as fg  # noqa: E402
 
 SHOW = 60  # 画多少个交易日
@@ -103,7 +105,65 @@ def zones(d: pd.DataFrame, atr: float, avg: float | None, each: int = 2) -> list
     return [z for z in out if z["kind"] == "支撑"][-each:] + [z for z in out if z["kind"] == "压力"][:each]
 
 
-def view(d: pd.DataFrame, m30: pd.DataFrame, spy: pd.Series, mood: pd.Series) -> dict:
+def waves(d: pd.DataFrame, look: int = 250) -> dict:
+    """波浪：沿用 quant_lab.elliott 的固定数法（3 倍 ATR 拐点），铁律在这里全部检查，外加楔形例外。ends = [(日期, 价位, 浪号)]，最后一浪没走完，浪号带 ?。"""
+    x = d[["Open", "High", "Low", "Close"]]
+    piv, h, lo = ew.zigzag(x), x["High"].to_numpy(), x["Low"].to_numpy()
+    t = len(x) - 1
+    got = ew.count_at(piv, t, h, lo, look, x["Close"].to_numpy(), ew.atr(x).to_numpy())
+    if not got["wave"]:
+        return {"text": "看不清", "ends": [], "ok": False}
+    p = piv[(piv["confirm"] <= t) & (piv["pos"] >= t - look)]
+    last = p.iloc[-1]
+    pts = [(int(a), float(b)) for a, b in zip(p["pos"], p["price"], strict=True)]
+    if t > last["pos"]:
+        seg = slice(int(last["pos"]) + 1, t + 1)
+        i = int(last["pos"]) + 1 + int(np.argmax(h[seg]) if last["kind"] == "L" else np.argmin(lo[seg]))
+        pts.append((i, float(h[i] if last["kind"] == "L" else lo[i])))
+        if got["early"]:
+            pts.append((t, float(x["Close"].iloc[-1])))
+    side = p[p["kind"] == ("L" if got["dir"] == "U" else "H")]
+    first = (side.sort_values(["price", "pos"], ascending=[True, False]) if got["dir"] == "U" else side.sort_values(["price", "pos"])).iloc[0 if got["dir"] == "U" else -1]
+    seq = [q for q in pts if q[0] >= first["pos"]]
+    names = [""] + [ew.WAVES[k % 8] for k in range(len(seq) - 1)]
+    assert names[-1] == got["wave"], (names, got)
+    ends = [(d.index[i], y, w + ("?" if k == len(seq) - 1 else "")) for k, ((i, y), w) in enumerate(zip(seq, names, strict=True))]
+    begin = max((k for k, w in enumerate(names) if w == "1"), default=1) - 1  # 这一轮从哪里数起
+    up = got["dir"] == "U"
+    y = [(v if up else -v) for _, v in seq[begin:]]  # 换成“往上数”，上升下跌用同一套规则；y[k] = 第 k 浪的终点
+    leg = [0.0] + [abs(b - a) for a, b in zip(y, y[1:], strict=False)]
+    n = len(y) - 1  # 走到第几浪（A = 6）
+    bad = ("2 浪破了起点" if n >= 2 and y[2] < y[0] else "3 浪没超过 1 浪" if n >= 4 and y[3] <= y[1] else
+           "4 浪进了 1 浪" if n >= 4 and y[4] < y[1] else "3 浪最短" if n >= 5 and leg[3] < min(leg[1], leg[5]) else "")
+    # 唯一例外 = 楔形：4 浪可以进 1 浪，但一浪比一浪短，而且 4 浪不破 2 浪的终点
+    wedge = bad == "4 浪进了 1 浪" and leg[3] < leg[1] and leg[4] < leg[2] and y[4] > y[2] and (n < 5 or leg[5] < leg[3])
+    if wedge:
+        wrong, below = (max(y[2], y[3] - leg[2]), True) if n == 4 else (y[4] + leg[3], False) if n == 5 else (None, True)
+    else:
+        wrong, below = (y[0], True) if n == 2 else (y[1], True) if n == 4 else (y[4] + leg[3], False) if n == 5 and leg[3] < leg[1] else (None, True)
+    text = f"{'上升' if up else '下跌'}" + (f"第 {got['wave']} 浪" if n <= 5 else f"五浪后的 {got['wave']} 浪")
+    limit = "" if wrong is None else f"，{'跌破' if below == up else '涨过'} {abs(wrong):.0f} 就是数错"
+    text += f"，像楔形{limit}" if wedge else f"，但 {bad}，数不清" if bad else limit
+    return {"text": text, "ends": ends, "ok": not bad}
+
+
+def weekly(d: pd.DataFrame) -> pd.DataFrame:
+    return d.resample("W-FRI").agg({"Open": "first", "High": "max", "Low": "min", "Close": "last"}).dropna()
+
+
+def candles(d: pd.DataFrame, look: int = 10) -> list[dict]:
+    """近几天的 K 线形态；看涨要在支撑、看跌要在阻力，而且放量，才算有用（尼森的规矩）。十字星没有方向，不列。"""
+    p, x = kp.patterns(d), kp.context(d)
+    out = []
+    for t in d.index[-look:]:
+        for name in p.columns[p.loc[t]]:
+            if name != "十字星":
+                bull = name in kp.BULL
+                out.append({"day": t, "name": name, "bull": bull, "good": bool(x.loc[t, "近支撑" if bull else "近阻力"] and x.loc[t, "放量"])})
+    return out
+
+
+def view(d: pd.DataFrame, m30: pd.DataFrame, spy: pd.Series, mood: pd.Series, long: pd.DataFrame) -> dict:
     """图上和结论用的数字；只描述，不给买卖建议。"""
     c, last = d["Close"], float(d["Close"].iloc[-1])
     ma = {n: float(c.rolling(n).mean().iloc[-1]) for n in (20, 60, 200)}
@@ -116,7 +176,7 @@ def view(d: pd.DataFrame, m30: pd.DataFrame, spy: pd.Series, mood: pd.Series) ->
     above = sum(last > v for v in ma.values() if v == v)
     return {"last": last, "ma": ma, "adx": float(x["ADX"]), "atr": float(x["ATR"]), "anchor": start, "avwap": avg, "zones": zones(d, float(x["ATR"]), avg),
             "rs20": strong, "mood": float(mood.dropna().iloc[-1]) if mood.notna().any() else None,
-            "h4": four_hour(m30), "trend": "盘整" if x["ADX"] < 20 else "偏多" if above == 3 else "偏空" if above == 0 else "均线分歧"}
+            "h4": four_hour(m30), "waves": waves(d), "big": waves(weekly(long), 156)["text"], "candles": candles(d), "trend": "盘整" if x["ADX"] < 20 else "偏多" if above == 3 else "偏空" if above == 0 else "均线分歧"}
 
 
 def force(ticker: str, folder: Path) -> pd.DataFrame:
@@ -136,8 +196,8 @@ def draw(ticker: str, d: pd.DataFrame, v: dict, f: pd.DataFrame, mood: pd.Series
     plt.rcParams["axes.unicode_minus"] = False
     q = d.tail(SHOW)
     at, n = {k: i for i, k in enumerate(q.index)}, len(q)
-    fig, ax = plt.subplots(4, 1, figsize=(9.6, 13.4), facecolor=mf.BG, gridspec_kw={"height_ratios": [4.4, 1.2, 1.8, 1.3], "hspace": 0.33})
-    titles = ("① 价格：绿区 = 支撑，红区 = 压力，小三角 = 在那里转头；黄 20 日，蓝 60 日，紫 200 日", "② 成交量（万股）：亮色 = 平时 1.5 倍以上", "③ 主力净额（亿美元）：绿 = 净买，红 = 净卖", "④ 恐慌贪婪：0 最怕，100 最贪")
+    fig, ax = plt.subplots(4, 1, figsize=(9.6, 14), facecolor=mf.BG, gridspec_kw={"height_ratios": [4.4, 1.2, 1.8, 1.3], "hspace": 0.33})
+    titles = ("① 价格：绿区 = 支撑，红区 = 压力，圆圈 = 浪号（灰 = 不可靠）；黄 20 日，蓝 60 日，紫 200 日", "② 成交量（万股）：亮色 = 平时 1.5 倍以上", "③ 主力净额（亿美元）：绿 = 净买，红 = 净卖", "④ 恐慌贪婪：0 最怕，100 最贪")
     for a, t in zip(ax, titles, strict=True):
         a.set_facecolor(mf.BG)
         a.set_title(t, loc="left", color=mf.FG, fontsize=13.5, pad=8)
@@ -150,6 +210,7 @@ def draw(ticker: str, d: pd.DataFrame, v: dict, f: pd.DataFrame, mood: pd.Series
             s.set_visible(False)
     color = [mf.UP if x >= o else mf.DOWN for o, x in zip(q["Open"], q["Close"], strict=True)]
     a = ax[0]
+    turned = {t for t, _, k in v["waves"]["ends"] if k}  # 有浪号的转头日不再画三角
     notes = [[v["last"], f"现价 {v['last']:.0f}", mf.FG]]
     for z in v["zones"]:  # 从第一次转头那天画到右边，字写在右边空白处，不挡 K 线
         c, pad = mf.UP if z["kind"] == "支撑" else mf.DOWN, max(0.0, v["atr"] * 0.12 - (z["high"] - z["low"]) / 2)
@@ -158,6 +219,8 @@ def draw(ticker: str, d: pd.DataFrame, v: dict, f: pd.DataFrame, mood: pd.Series
         a.hlines([lo, hi], x0, n + 0.5, color=c, lw=0.9, alpha=0.75)
         notes.append([(lo + hi) / 2, f"{z['kind']} {z['low']:.0f}–{z['high']:.0f}", c])
         for i, y, high in z["dots"]:
+            if q.index[i] in turned:
+                continue
             a.plot(i, y + v["atr"] * (0.22 if high else -0.22), marker="v" if high else "^", ms=6, color=mf.FG, zorder=6)
     a.hlines(v["last"], n - 1, n + 0.5, color=mf.FG, lw=1)
     a.vlines(range(n), q["Low"], q["High"], color=color, lw=1)
@@ -167,6 +230,19 @@ def draw(ticker: str, d: pd.DataFrame, v: dict, f: pd.DataFrame, mood: pd.Series
     if v["avwap"]:
         a.plot([at[v["anchor"]], n - 1], [v["avwap"]] * 2, color=mf.FG, lw=1.3, ls=(0, (5, 3)))
         a.annotate(f"{v['anchor'].month}/{v['anchor'].day} 起均价 {v['avwap']:.0f}", (at[v["anchor"]], v["avwap"]), xytext=(2, -13), textcoords="offset points", color=mf.FG, fontsize=10.5)
+    w = [(at[t], y, k) for t, y, k in v["waves"]["ends"] if t in at]
+    a.plot([i for i, *_ in w], [y for _, y, _ in w], color=mf.FG, lw=1.1, alpha=0.55, ls=(0, (2, 2)))
+    for j, (i, y, k) in enumerate(w):
+        top = y > w[j - 1][1] if j else len(w) > 1 and y > w[1][1]
+        if k:
+            a.annotate(k, (i, y), xytext=(0, 13 if top else -13), textcoords="offset points", ha="center", va="center", color=mf.BG, fontsize=11, fontweight="bold",
+                       bbox={"boxstyle": "circle,pad=0.22", "facecolor": "#e8b44c" if v["waves"]["ok"] else "#8b93a1", "edgecolor": "none"}, zorder=7)
+    for x in v["candles"]:
+        if x["good"]:
+            k = q.loc[x["day"]]
+            a.annotate(x["name"], (at[x["day"]], k["Low"] if x["bull"] else k["High"]), xytext=(0, -14 if x["bull"] else 14), textcoords="offset points", ha="center", va="center",
+                       color=mf.UP if x["bull"] else mf.DOWN, fontsize=11, fontweight="bold", bbox={"facecolor": mf.BG, "edgecolor": "none", "pad": 1, "alpha": 0.8}, zorder=7)
+    a.margins(y=0.1)  # 上下留空给浪号
     gap, notes = (a.get_ylim()[1] - a.get_ylim()[0]) * 0.047, sorted(notes, key=lambda x: x[0])
     here = next(i for i, x in enumerate(notes) if x[2] == mf.FG)  # 现价不动，其余往上下让开，字不叠
     for i in range(here + 1, len(notes)):
@@ -202,8 +278,12 @@ def draw(ticker: str, d: pd.DataFrame, v: dict, f: pd.DataFrame, mood: pd.Series
     strong = "" if v["rs20"] is None else f" · 20 天比 SPY {'强' if v['rs20'] >= 0 else '弱'} {abs(v['rs20']):.1%}"
     fig.text(0.07, 0.935, f"日线：{v['trend']}（ADX {v['adx']:.0f}） · 4 小时：{v['h4']} → {'方向一致' if v['trend'] == v['h4'] else '方向不一致'}", color=mf.FG, fontsize=13)
     fig.text(0.07, 0.913, f"{strong.lstrip(' ·')}{' · ' if strong else ''}每天波动约 {v['atr']:.1f}", color=mf.DIM, fontsize=12.5)
+    good, new = [x for x in v["candles"] if x["good"]][-1:], v["candles"][-1:]
+    say = [f"{x['day'].month}/{x['day'].day} {x['name']}（{'看涨' if x['bull'] else '看跌'}，{'位置和量都对' if x['good'] else '位置或量不够，先不算'}）" for x in good + [x for x in new if x not in good]]
+    fig.text(0.07, 0.895, f"波浪：周线{v['big']}；日线{v['waves']['text']}", color=mf.FG, fontsize=12.5)
+    fig.text(0.07, 0.877, "K 线：" + ("；".join(say) or "近 10 天没有明显形态"), color=mf.FG, fontsize=12.5)
     fig.text(0.07, 0.02, f"{stamp}。数据：Alpaca。主力 = 交易所单笔 ≥20 万 + 暗池 ≥100 万，买卖为推断。仅供研究，不构成投资建议。", color=mf.DIM, fontsize=10)
-    fig.subplots_adjust(left=0.075, right=0.98, top=0.88, bottom=0.065)
+    fig.subplots_adjust(left=0.075, right=0.98, top=0.845, bottom=0.065)
     fig.savefig(out, dpi=125, facecolor=mf.BG)
     plt.close(fig)
 
@@ -216,13 +296,14 @@ def main(argv: list[str]) -> int:
     m.index = pd.to_datetime(m.pop("t"), utc=True).dt.tz_convert("America/New_York")
     m = m[m.index >= d.index[-min(SHOW, len(d))].tz_localize(m.index.tz)]
     long = folder / "kline" / f"{ticker}.csv"  # 恐慌贪婪要三年日线
-    old = pd.read_csv(long, index_col=0, parse_dates=True)[["Close", "Volume"]] if long.is_file() else d[["Close", "Volume"]]
-    whole = pd.concat([old[old.index < d.index[0]], d[["Close", "Volume"]]])
+    old = pd.read_csv(long, index_col=0, parse_dates=True)if long.is_file() else d
+    both = pd.concat([old[old.index < d.index[0]], d])  # 长历史 + 最新日线
+    whole = both[["Close", "Volume"]]
     opt = ROOT / "data" / "options_hist" / f"{ticker}.csv"
     mood = fg.score(fg.components(whole, pd.read_csv(opt, index_col=0, parse_dates=True) if opt.is_file() else None))
-    v = view(d, m, spy, mood)
+    v = view(d, m, spy, mood, both)
     draw(ticker, d, v, force(ticker, folder), mood, out, got["text"])
-    print(json.dumps({**v, "anchor": str(v["anchor"].date())}, ensure_ascii=False))
+    print(json.dumps({**v, "anchor": str(v["anchor"].date())}, ensure_ascii=False, default=lambda x: str(x)[:10]))
     return 0
 
 
