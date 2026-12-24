@@ -1,12 +1,12 @@
 {
-  "observed_at": "2026-12-23T03:32:17.033928+00:00",
+  "observed_at": "2026-12-24T03:36:38.059641+00:00",
   "research_only": true,
   "sources": {
     "ftd": {
       "status": "success",
       "files_indexed": 260,
       "files_downloaded": 2,
-      "focus_rows": 24205,
+      "focus_rows": 24259,
       "market_rows": 2703,
       "first": "2016-01-04",
       "last": "2026-11-30",
@@ -14,9 +14,9 @@
     },
     "tsa": {
       "status": "success",
-      "rows": 2912,
+      "rows": 2913,
       "first": "2019-01-01",
-      "last": "2026-12-21"
+      "last": "2026-12-22"
     }
   }
 }
