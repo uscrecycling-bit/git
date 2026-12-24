@@ -4,6 +4,7 @@ quant_lab/darkpool_board.py
 quant_lab/darkpool_direction.py
 quant_lab/live_monitor.py
 quant_lab/live_tape.py
+quant_lab/option_combo_names.py
 quant_lab/option_flow.py
 quant_lab/option_sides.py
 quant_lab/sip_sessions.py

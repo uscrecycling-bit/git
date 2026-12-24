@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import argparse
+import gzip
 import hashlib
 import hmac
 import io
@@ -45,32 +46,37 @@ def dark_names() -> list[str]:
 
 
 class Demo:
-    """假数据：看样子和自动测试用。"""
+    """假数据：看样子和自动测试用。组合识别和完整单子走真的程序。"""
 
     def __init__(self):
-        self.rows, self.n = {"options": [], "dark": []}, 0
+        self.tape, self.n = lt.Tape(dark_names()), 0
+        self.tape.opt_day = self.tape.day = time.strftime("%Y-%m-%d")
         for _ in range(40):
             self.tick()
 
     def tick(self):
         self.n += 1
-        kind = "options" if self.n % 2 else "dark"
-        t = random.choice(lm.OPTIONS if kind == "options" else dark_names())
-        money = random.choice([1.2e6, 2.4e6, 6e6, 1.3e7] if kind == "options" else [6e6, 1.4e7, 6.2e7])
-        row = {"id": self.n, "time": time.strftime("%H:%M:%S"), "ticker": t, "price": 12.5, "size": 1000, "money": money, "side": random.choice(["bull", "bear", "mid", "unk"]),
-               "ultra": lt.ultra("option" if kind == "options" else "dark", t, money), "multi": self.n % 3 == 0, "right": "C", "strike": 500, "exp": "2027-01-15", "when": ""}
-        if kind == "options" and row["multi"]:
-            row |= {"side": "combo", "legs": [{"exp": "2027-01-15", "strike": k, "right": r, "size": 1000, "money": money / 2} for k, r in ((500, "C"), (480, "P"))]}
-        self.rows[kind].insert(0, row)
+        ns, clock, side = time.time_ns() + self.n, time.strftime("%H:%M:%S"), random.choice(["bull", "bear", "mid", "unk"])
+        if self.n % 2 == 0:
+            t, size, price = random.choice(dark_names()), random.choice([12_000, 28_000, 140_000]), 500.0
+            row = {"ns": ns, "time": clock, "ticker": t, "price": price, "size": size, "money": price * size, "when": "", "side": side, "ultra": lt.ultra("dark", t, price * size)}
+            self.tape.dark.add([((t, ns, price, size), row)])
+            return
+        t, size, multi, found = random.choice(lm.OPTIONS), random.choice([800, 2400, 6000]), self.n % 3 == 0, []
+        for strike, price, word in ((500, 25.0, side), (520, 14.0, {"bull": "bear", "bear": "bull"}.get(side, side)))[:2 if multi else 1]:
+            row = {"ns": ns, "time": clock, "ticker": t, "right": "C", "strike": strike, "exp": "2027-01-15", "price": price, "size": size, "money": price * size * 100, "multi": multi,
+                   "symbol": f"{t}270115C{strike * 1000:08d}", "side": word, "q": [price - 0.2, price + 0.2], "deep": False, "how": "", "ultra": lt.ultra("option", t, price * size * 100)}
+            found.append(((row["symbol"], ns, price, size), row))
+        self.tape.options.add(found)
+
+    def ticket(self, number: int) -> str:
+        return self.tape.ticket(number)
 
     def state(self):
         self.tick()
-
-        def total(rows):
-            return [{"ticker": r["ticker"], "n": 1, "money": r["money"], "bull": r["money"], "bear": 0, "mid": 0, "unk": 0, "combo": 0, "ultra": 0} for r in rows[:8]]
-        return {"day": "演示", "option_day": "演示", "option_live": True, "option_sync": None, "dark_sync": None, "now": time.strftime("%H:%M:%S"), "live": True, "index": [{"ticker": s, "price": 100.0, "chg": 0.004} for s in lt.TOP], "top": lt.TOP,
-                "options": self.rows["options"][:300], "dark": self.rows["dark"][:300], "option_total": total(self.rows["options"]), "dark_total": total(self.rows["dark"]),
-                "errors": [], "lag": 2.1, "option_ready": True, "dark_ready": "", "stale": False}
+        self.tape.made = (-1, 0.0)
+        return self.tape.state() | {"day": "演示", "option_day": "演示", "option_live": True, "live": True, "index": [{"ticker": x, "price": 100.0, "chg": 0.004} for x in lt.TOP],
+                                    "lag": 2.1, "option_ready": True, "dark_ready": "", "stale": False}
 
 
 def hosts(port: int) -> set[str]:
@@ -92,11 +98,16 @@ def server(source, port: int) -> ThreadingHTTPServer:
                 return self.reply(200, "text/html; charset=utf-8", page.read_bytes())
             if self.path == "/data":
                 state = source.state() | {"version": hashlib.sha256(page.read_bytes()).hexdigest()[:12]}  # 换了新版，开着的页面自己刷新
-                return self.reply(200, "application/json", json.dumps(state, ensure_ascii=False).encode())
+                return self.reply(200, "application/json", json.dumps(state, ensure_ascii=False, separators=(",", ":")).encode())
+            if got := re.fullmatch(r"/ticket/(\d{1,9})", self.path):
+                return self.reply(200, "text/plain; charset=utf-8", source.ticket(int(got[1])).encode())
             return self.reply(404, "text/plain", b"")
 
         def reply(self, code, kind, body):
             self.send_response(code)
+            if len(body) > 2000 and "gzip" in (self.headers.get("Accept-Encoding") or ""):  # 手机用流量看时省一大半
+                body = gzip.compress(body, 3)
+                self.send_header("Content-Encoding", "gzip")
             for k, v in {"Content-Type": kind, "Content-Length": str(len(body)), "Cache-Control": "no-store", "X-Frame-Options": "DENY",
                          "X-Content-Type-Options": "nosniff", "Cross-Origin-Resource-Policy": "same-origin"}.items():
                 self.send_header(k, v)
@@ -145,15 +156,25 @@ def connect_github(tape) -> None:
         code = re.search(rb"HTTP \d+", r.stderr)
         raise ValueError("GitHub 读取失败 " + (code[0].decode() if code else "（没网或登录过期）"))
 
+    opened: dict[int, dict] = {}  # 下载过的不再下载
+
     def snapshots(day: str) -> dict:
-        out = {"quotes": {}, "spans": []}
-        for snap in sides.SNAPS:
+        out, done = {"quotes": {}}, set()  # 同一次录制的同一班，最新一份已包含前面的，只下载最新的
+        et = lt.pd.Timestamp.now(tz=lt.ad.NY)
+        now = et.strftime("%H%M") if day == str(et.date()) else "2400"
+        for snap in reversed([x for x in sides.SNAPS if x <= now]):
             got = json.loads(call(f"{GIT}/actions/artifacts?name={sides.artifact(day, snap)}") or b"{}")
             for a in got.get("artifacts", []):
-                if a["expired"] or (a.get("workflow_run") or {}).get("head_branch") != "main":
+                run = a.get("workflow_run") or {}
+                shift = (run.get("id"), snap <= "1250")
+                if a["expired"] or run.get("head_branch") != "main" or shift in done:
                     continue
-                with zipfile.ZipFile(io.BytesIO(call(f"{GIT}/actions/artifacts/{a['id']}/zip"))) as f:
-                    out["quotes"] |= open_sealed(f.read("sides.enc"))["quotes"]
+                if a["id"] not in opened:
+                    with zipfile.ZipFile(io.BytesIO(call(f"{GIT}/actions/artifacts/{a['id']}/zip"))) as f:
+                        opened.clear() if len(opened) > 6 else None
+                        opened[a["id"]] = open_sealed(f.read("sides.enc"))["quotes"]
+                done.add(shift)
+                out["quotes"] = opened[a["id"]] | out["quotes"]
         return out
     tape.archive = lambda box, day: call(f"{DATA}/contents/{box}/{day}.csv", "-H", "Accept: application/vnd.github.raw")
     tape.snapshots = snapshots

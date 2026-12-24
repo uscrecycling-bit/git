@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       dark_day:
-        description: "只补这一天的暗池（YYYY-MM-DD）；留空 = 当天期权 + 暗池"
+        description: "只补暗池：一天（YYYY-MM-DD）或一段（2026-12-01:2026-12-21）；留空 = 当天期权 + 暗池"
         default: ""
   schedule:
     # 三次尝试，GitHub 定时常晚到；提前收盘的日子也适用。要在当天跑，报价文件只留 1 天
@@ -23,7 +23,7 @@ concurrency:
 jobs:
   store:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 240
     steps:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
@@ -35,6 +35,8 @@ jobs:
             option_trades
             darkpool_trades
             option_oi
+            option_tickets
+            option_market
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -52,6 +54,7 @@ jobs:
         run: |
           bad=0
           [ -n "$DARK_DAY" ] || python scripts/option_trades_store.py private || bad=1
+          [ -n "$DARK_DAY" ] || python scripts/option_tickets_store.py private || bad=1  # 组合合成一张，写成完整单子
           python scripts/dark_trades_store.py private "$DARK_DAY" || bad=1
           python scripts/option_oi_track.py private || bad=1  # 记下 OI 底数，第二天早上对比
           echo "BAD=$bad" >> "$GITHUB_ENV"
@@ -60,7 +63,7 @@ jobs:
           cd private
           git config user.name "github-actions[bot]"
           git config user.email "41898341+github-actions[bot]@users.noreply.github.com"
-          for d in option_trades darkpool_trades option_oi; do [ -d $d ] && git add --sparse $d; done
+          for d in option_trades option_market option_tickets darkpool_trades option_oi; do [ -d $d ] && git add --sparse $d; done
           git diff --cached --quiet && exit 0
           git commit -qm "期权和暗池大单明细、OI 底数"
           for i in 1 2 3 4 5 6; do

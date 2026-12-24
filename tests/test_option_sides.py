@@ -173,3 +173,34 @@ def test_smaller_trade_uses_polled_quote_without_request(tmp_path, monkeypatch):
     r.seen["NVDA270115C00200000"].append(([9.0, 10.0, 5], 6))
     r.quote("NVDA270115C00200000", 10, 10.0, 300)
     assert r.how["成交前"] == 1
+
+
+def test_whole_market_one_million_is_recorded(tmp_path, monkeypatch):
+    from scripts import option_side_recorder as rec
+    monkeypatch.setenv("APCA_API_SECRET_KEY", "s")
+    r = rec.Recorder(tmp_path / "s.enc")
+    asked = []
+    monkeypatch.setattr(r.pool, "submit", lambda fn, sym, *a: asked.append(sym))
+    t = type("T", (), {"to_unix_nano": lambda self: 10**9})()
+    r.handle([{"T": "t", "S": s, "p": 10.0, "s": n, "t": t} for s, n in (("JPM270115C00300000", 1000), ("INTX270115C00300000", 999), ("NVDA270115C00200000", 200))])
+    assert asked == ["JPM270115C00300000", "NVDA270115C00200000"]
+    assert r.market == {"JPM270115C00300000"} and "JPM270115C00300000" in r.watched()
+    r.save()
+    assert rec.Recorder(tmp_path / "s.enc").market == r.market  # 重启后接着录
+
+
+def test_gate_stays_open_until_spx_stops(monkeypatch, capsys):
+    from scripts import option_side_recorder as rec
+    now = pd.Timestamp.now(tz=rec.ad.NY)
+    monkeypatch.setattr(rec.sys, "argv", ["x", "--gate"])
+    for ago, word in ((59, "true"), (61, "false")):
+        monkeypatch.setattr(rec.ss, "session_schedule", lambda *a, ago=ago: {1: (now, now - pd.Timedelta(minutes=ago))})
+        rec.main()
+        assert f"open={word}" in capsys.readouterr().out
+
+
+def test_snapshot_times_match_the_workflow():
+    import re
+    from pathlib import Path
+    text = (Path(sd.__file__).parents[1] / ".github/workflows/option-sides.yml").read_text(encoding="utf-8")
+    assert tuple(x.replace(":", "") for x in re.findall(r'at: "(\d\d:\d\d)"', text)) == sd.SNAPS

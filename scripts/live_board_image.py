@@ -4,7 +4,7 @@ from __future__ import annotations
 import io
 
 BG, LINE, FG, DIM, GREEN, RED, GREY, WHITE = "#060606", "#2b2b2b", "#f2f2f2", "#9a9a9a", "#4fd896", "#f0465a", "#8b949e", "#e4dcf2"
-ETFS = {"SPY", "QQQ", "IWM", "DIA", "SMH", "SOXX", "BIL", "SGOV", "GLD", "IVE"}
+ETFS = {"SPY", "QQQ", "IWM", "DIA", "SMH", "SOXX", "BIL", "SGOV", "GLD", "IVE", "IBIT"}
 INDEXES = {"SPX", "NDX"}
 TOP = 16  # 横版一屏放 16 只，其余写在底部一行
 X = [0, 2.3, 4.6, 6.3, 9.1, 11.8, 14.0, 15.4]  # 列边界
@@ -87,7 +87,7 @@ def _rest(rows: list[dict]) -> str:
 
 
 def draw(rows: list[dict], day: str, end: str, failed: list[str] = ()) -> bytes:
-    note = ("数据：Alpaca SIP 实时场外成交，开盘至今，单笔 ≥500 万美元（含暗池和券商内部撮合）。🟢买 🔴卖 按 Lee-Ready 推断，只作参考。不构成投资建议。"
+    note = ("数据：Alpaca SIP 实时场外成交，前一晚 21:00 到现在（夜盘、盘前、盘中、盘后一起算），单笔 ≥500 万美元（含暗池和券商内部撮合）。🟢买 🔴卖 按 Lee-Ready 推断，只作参考。不构成投资建议。"
             .replace("🟢", "绿=").replace("🔴", "红=") + _rest(rows) + (f"\n未读到：{'、'.join(failed)}" if failed else ""))
     fig, ax = _canvas(f"Dark Pool Trades · {day} {end}", ["Symbol", "Trades", "Total notional", "Buy / Sell", r"Ultra BigTrades (≥\$50M)", "BigTrades", "Latest"],
                       max(1, min(len(rows), TOP)), X, note)

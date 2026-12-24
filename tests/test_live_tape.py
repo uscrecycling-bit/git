@@ -42,11 +42,10 @@ def test_book_dedupes_but_keeps_real_twins():
 
 
 def test_option_filter_matches_report_definition(tape):
-    assert tape.option_trade(trade("NVDA270115C00200000", 10, 999)) is None  # 不到 100 万
-    assert tape.option_trade(trade("NVDA270115C00180000", 25, 1000)) is None  # 价内超过 5%
-    assert tape.option_trade(trade("SPXW261223C07000000", 15, 1000)) is None  # SPX 要 200 万
+    assert tape.option_trade(trade("NVDA270115C00200000", 10, 100)) is None  # 不到 20 万
+    assert tape.option_trade(trade("NVDA270115C00180000", 25, 1000))[1]["deep"]  # 价内超过 5%
     _, r = tape.option_trade(trade("SPXW261223C07000000", 60, 1000))
-    assert r["ticker"] == "SPX" and not r["ultra"] and r["side"] == "unk"
+    assert r["ticker"] == "SPX" and not r["ultra"] and not r["deep"] and r["side"] == "unk"
     assert tape.option_trade(trade("NVDA270115C00200000", 10, 5000))[1]["ultra"]
 
 
@@ -54,8 +53,13 @@ def test_side_uses_quote_before_trade_only(tape):
     s, ns = "NVDA270115C00200000", 10_000_000_000
     tape.quotes[s].append(([9.0, 10.0, ns - 5], ns - 1))
     tape.quotes[s].append(([11.0, 12.0, ns + 5], ns + 9))  # 成交之后的报价不能用
-    assert tape.side(s, "C", 10.0, ns, 1) == "bull" and tape.side(s, "P", 10.0, ns, 1) == "bear"
-    assert tape.side(s, "C", 10.0, ns + 60_000_000_000, 1) == "unk"  # 太旧
+
+    def side(right, at):
+        row = {"symbol": s, "right": right, "price": 10.0, "ns": at, "size": 1, "side": "unk", "q": [None, None]}
+        tape.judge(row)
+        return row["side"]
+    assert side("C", ns) == "bull" and side("P", ns) == "bear"
+    assert side("C", ns + 60_000_000_000) == "unk"  # 太旧
 
 
 def test_dark_keeps_premarket_and_drops_cancelled(tape, monkeypatch):
@@ -66,8 +70,10 @@ def test_dark_keeps_premarket_and_drops_cancelled(tape, monkeypatch):
     monkeypatch.setattr(lt.db, "prior_quote", lambda *a: {"bp": 700.0, "ap": 700.1})
     tape.dark_trades(["SPY"], *BOUNDS)
     tape.dark_trades(["SPY"], *BOUNDS)  # 重复查不会变多
+    with lt.ThreadPoolExecutor(2) as ex:
+        tape.color_dark(ex)
     s = tape.state()
-    assert [(r["when"], r["side"], r["ultra"]) for r in s["dark"]] == [("", "bull", True), ("盘前", "bear", False), ("夜盘", "bear", False)]
+    assert [(r["when"], r["side"], r["ultra"]) for r in s["dark"]] == [("", "bull", True), ("盘前", "bear", False), ("盘前", "bear", False), ("夜盘", "bear", False)]
     json.dumps(s)
 
 
@@ -138,6 +144,14 @@ def test_dark_store_covers_whole_day(monkeypatch):
     assert a - ds.db.PRE_OPEN == pd.Timestamp("2026-12-22 21:00", tz=ad.NY) and b + ds.db.AFTER_CLOSE == pd.Timestamp(f"{DAY} 20:00", tz=ad.NY)
 
 
+def test_dark_store_keeps_one_million(monkeypatch):
+    import dark_trades_store as ds
+    floors, p = [], {"time": pd.Timestamp(f"{DAY} 11:00", tz=ad.NY), "price": 700.0, "size": 1500.0, "notional": 1.05e6, "conditions": [], "void": False, "prev_price": 699.0}
+    monkeypatch.setattr(ds.db, "big_prints", lambda sym, b, ses, floor: floors.append(floor) or [p])
+    monkeypatch.setattr(ds.db, "prior_quote", lambda *a: None)
+    assert [r["成交额"] for r in ds.rows("SPY", DAY, BOUNDS)] == [1_050_000] and floors == [1_000_000]
+
+
 def test_reconcile_adopts_archive(tape):
     import io
 
@@ -149,7 +163,7 @@ def test_reconcile_adopts_archive(tape):
     tape.dark.add([(("SPY", ns, 700.0, 9000.0), {"ns": ns, "ticker": "SPY", "price": 700.0, "size": 9000.0, "money": 6.3e6, "side": "bear", "when": "", "ultra": False, "time": "10:00:00"})])
 
     def opt(sym, k, side):
-        return dict(zip(os_.COLS, [DAY, "10:00:00.123", "NVDA", sym, "2027-01-15", "看涨", k, 10.0, 2000, 2000000, "", "I", None, None, side], strict=True))
+        return dict(zip(os_.COLS, [DAY, "10:00:00.123", "NVDA", sym, "2027-01-15", "看涨", k, 10.0, 2000, 2000000, "", "I", None, None, side, 5000, ""], strict=True))
 
     def dark(at, when, size, side, void=""):
         return dict(zip(ds.COLS, [DAY, at, "SPY", when, 700.0, size, round(700.0 * size), "", void, None, None, side], strict=True))
@@ -157,6 +171,8 @@ def test_reconcile_adopts_archive(tape):
              "darkpool_trades": pd.DataFrame([dark("10:00:00.123", "盘中", 9000.0, "偏买"), dark("21:05:00.000", "夜盘", 2000.0, "偏卖"), dark("11:00:00.000", "盘中", 9000.0, "偏买", "是")])}
 
     def archive(box, day):
+        if box not in files:
+            return None
         f = io.BytesIO()
         files[box].to_csv(f, index=False)
         return f.getvalue()
@@ -180,16 +196,65 @@ def test_open_sealed_reads_recorder_format(monkeypatch):
         lw.open_sealed(blob)
 
 
-def test_combo_legs_become_one_row_without_direction():
-    def leg(i, ms, strike, right, multi=True, ultra=False, ticker="SPX"):
-        return {"id": i, "ns": 10**12 + ms * 1_000_000, "ticker": ticker, "strike": strike, "right": right, "exp": "2027-12-17", "size": 500, "money": 5e6, "multi": multi, "side": "bull", "ultra": ultra}
-    rows = [leg(5, 900, 7000, "C"), leg(4, 160, 7000, "C", ultra=True), leg(3, 100, 7100, "C", multi=False), leg(2, 60, 7000, "C"), leg(1, 0, 7000, "P")]
-    got = lt.merge_combos(rows)
-    assert [r["id"] for r in got] == [5, 1, 3]
-    g = got[1]
-    assert g["side"] == "combo" and g["ultra"] and g["money"] == 15e6 and [(x["strike"], x["right"], x["size"]) for x in g["legs"]] == [(7000, "C", 1000), (7000, "P", 500)]
-    assert got[2]["side"] == "bull" and rows[1]["side"] == "bull"  # 原始记录不变
-    json.dumps(got)
+def leg(sym, price, size, side="unk", multi=True, at="2026-12-23T15:00:00.123456789Z", **more):
+    ns = lt.sides.trade_ns(at)
+    k = lt.of.parse(sym)
+    money = price * size * 100
+    row = {"ns": ns, "time": "10:00:00", "ticker": lt.ROOT_OF[lt.of.OCC.match(sym)[1]], "right": k["right"], "strike": k["strike"], "exp": k["expiration"], "price": price, "size": size,
+           "money": money, "multi": multi, "symbol": sym, "side": side, "q": [None, None], "deep": False, "how": "", "ultra": False} | more
+    return (sym, ns, price, size), row
+
+
+def made(tape):
+    tape.made = (-1, 0.0)
+    tape.combine()
+    return tape.orders
+
+
+def test_combo_becomes_one_order_with_small_leg_and_net_side(tape):
+    a, b = "NVDA270115C00200000", "NVDA270115C00210000"
+    tape.options.add([leg(a, 10.0, 1500, "mid", q=[9.8, 10.05]), leg(b, 4.0, 1500, "mid", q=[3.98, 4.2])])  # 第二条腿只有 60 万
+    [o] = made(tape)
+    assert (o["name"], o["side"], o["money"]) == ("Call Spread", "bull", 2.1e6) and [x["strike"] for x in o["legs"]] == [200, 210]
+    s = tape.state()
+    assert s["option_total"][0]["combo"] == 2.1e6 and s["option_total"][0]["bull"] == 0 and s["option_total"][0]["n"] == 1
+    json.dumps(s)
+    text = tape.ticket(o["id"])
+    assert "Call Spread" in text and "Net debit" in text and tape.ticket(999) == "这张单已经更新，请再点一次。"
+
+
+def test_small_or_deep_orders_are_hidden(tape):
+    a, b = "NVDA270115C00200000", "NVDA270115C00100000"
+    tape.options.add([leg(a, 3.0, 1000, multi=False), leg(b, 100.0, 1000, multi=False, deep=True)])
+    assert made(tape) == [] and len(tape.options.rows) == 2
+    tape.options.add([leg("SPXW261223C07000000", 15.0, 1000, multi=False)])  # SPX 要 200 万
+    assert made(tape) == []
+    tape.options.add([leg(a, 10.0, 1000, "bull", multi=False)])
+    assert [(o["name"], o["side"]) for o in made(tape)] == [("Call", "bull")]
+
+
+def test_order_updates_when_side_arrives(tape):
+    a = "NVDA270115C00200000"
+    tape.options.add([leg(a, 10.0, 1000, multi=False)])
+    assert made(tape)[0]["side"] == "unk"
+    ns = lt.sides.trade_ns("2026-12-23T15:00:00.123456789Z")
+    tape.snapshots = lambda day: {"quotes": {lt.sides.key(a, ns, 10.0, 1000): [9.0, 10.0, ns - 1]}}
+    tape.use_recorded()
+    [o] = made(tape)
+    assert o["side"] == "bull" and "Bid 9.00 / Ask 10.00" in tape.ticket(o["id"])
+
+
+def test_new_prints_get_color_newest_first(tape, monkeypatch):
+    asked = []
+    monkeypatch.setattr(lt.db, "prior_quote", lambda s, t, ses: asked.append(t) or {"bp": 699.0, "ap": 700.0})
+    rows = [{"t": f"2026-12-23T15:{i:02d}:00Z", "x": "D", "p": 700.0, "s": 2000} for i in range(20)]
+    monkeypatch.setattr(lt.ad, "_paged", lambda *a: iter([{"SPY": rows}]))
+    tape.dark_trades(["SPY"], *BOUNDS)
+    with lt.ThreadPoolExecutor(1) as ex:
+        tape.color_dark(ex)
+        assert len(asked) == lt.COLORS and asked[0].minute == 19
+        tape.color_dark(ex)
+    assert len(asked) == 20 and tape.colorless == [] and {r["side"] for r in tape.dark.all()} == {"bull"}
 
 
 def test_window_file_list_is_complete():

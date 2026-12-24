@@ -21,6 +21,7 @@ import pandas as pd
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / "scripts")]
 
+from dark_trades_store import rows as dark_rows  # noqa: E402
 from darkpool_board import EXTRA  # noqa: E402
 from discord_message import chunks  # noqa: E402
 from live_board_image import draw, draw_options  # noqa: E402
@@ -74,7 +75,7 @@ def share(got: dict) -> str:
 
 
 def stock_bars(symbol: str, now: pd.Timestamp) -> dict:
-    """单只股票的日线和今天 5 分钟线，加密后给会话里做技术分析。"""
+    """单只股票的日线、今天 5 分钟线，和昨晚夜盘到现在的场外大单（≥100 万，含盘前），加密后给会话里分析。"""
     if not re.fullmatch(r"[A-Z]{1,5}(\.[A-Z])?", symbol):
         return {"push": False, "push_text": "", "text": "股票代码不对"}
     out = {"push": False, "push_text": "", "text": f"{symbol} 截至 {now:%m-%d %H:%M} ET"}
@@ -88,6 +89,11 @@ def stock_bars(symbol: str, now: pd.Timestamp) -> dict:
         done = m[(m.index - m.index.normalize()) + pd.Timedelta(minutes=5) <= now - now.normalize()]
         full, part = m["Volume"].groupby(m.index.date).sum(), done["Volume"].groupby(done.index.date).sum()
         out["pace"] = [[str(k), float(part.get(k, 0)), float(v)] for k, v in full.items()][-21:]
+    try:
+        bounds = next(iter(ss.session_schedule(str(now.date()), str(now.date())).values()), None)
+        out["dark"] = dark_rows(symbol, str(now.date()), bounds) if bounds is not None else []
+    except Exception as exc:  # 大单没取到不影响 K 线
+        out["dark_error"] = type(exc).__name__
     return out
 
 

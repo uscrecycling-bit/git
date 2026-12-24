@@ -37,3 +37,28 @@ def test_names_and_no_account_access():
     assert {"SPX", "NVDA", "GOOGL"} <= set(st.names())
     src = open(st.__file__, encoding="utf-8").read()
     assert "paper-api" not in src and "/orders" not in src
+
+
+def test_whole_market_keeps_only_one_million_and_skips_the_list(monkeypatch):
+    j = "JPM270115C00300000"
+    seen = {}
+    monkeypatch.setattr(st.lm, "session", lambda: None)
+
+    def get(url, params, s):
+        seen["asked"] = params["symbols"]
+        return {"snapshots": {j: {"dailyBar": {"t": f"{DAY}T05:00:00Z", "v": 777}}}}
+    monkeypatch.setattr(st.ad, "_get", get)
+    monkeypatch.setattr(st.of, "big_trades", lambda hot, *a: [
+        {"symbol": j, "premium": m, "size": 1000, "multi": False, "time": f"{DAY}T15:0{i}:00Z", "price": m / 1e5, "codes": "I"} for i, m in enumerate((2e6, 9e5))])
+    got = st.market_rows([j, "NVDA270115C00140000", "SPXW270115C07000000", "bad"], DAY, (OPEN, CLOSE), set(), set(), {})
+    assert seen["asked"] == j and [(x["代码"], x["成交额"], x["当日总量"]) for x in got] == [("JPM", 2_000_000, 777)]
+    assert st.market_rows([], DAY, (OPEN, CLOSE), set(), set(), {}) == []
+
+
+def test_spx_is_read_until_five(monkeypatch):
+    seen = {}
+    monkeypatch.setattr(st.lm, "session", lambda: None)
+    monkeypatch.setattr(st.of, "chain", lambda root, *a, **k: {f"{root}270115C07000000": {"volume": 1, "premium": 9e6}})
+    monkeypatch.setattr(st.of, "big_trades", lambda hot, bounds, *a: seen.setdefault("end", bounds[1] + st.of.LATE) and [])
+    st.rows("SPX", DAY, (OPEN, CLOSE), set(), set(), {})
+    assert seen["end"].strftime("%H:%M") == "17:00"

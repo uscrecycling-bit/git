@@ -1,5 +1,5 @@
 # 盘中录期权大单成交时的买卖价，用来判断看多 / 看空（Alpaca 没有历史期权报价，事后补不回来）。
-# 由 alpaca-live.yml 读取。内容加密，保留 1 天，不进仓库；日志只写状态和条数。只读行情，不碰账户。
+# 每 20 分钟传一份，机器坏了最多丢最近 20 分钟，再自动重启接着录。由 alpaca-live.yml 读取。内容加密，保留 1 天，不进仓库；日志只写状态和条数。只读行情，不碰账户。
 name: 期权大单方向录制
 
 on:
@@ -74,18 +74,26 @@ jobs:
           APCA_API_SECRET_KEY: ${{ secrets.APCA_API_SECRET_KEY }}
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
         run: nohup bash -c 'until python scripts/option_side_recorder.py --until 12:50 --out sides.enc; do echo 程序退出，重启; sleep 2; done' > rec.log 2>&1 &
-      - run: python scripts/option_side_recorder.py --wait 10:12
-      - uses: actions/upload-artifact@v4
-        with: {name: "option-sides-${{ needs.gate.outputs.day }}-1012", path: sides.enc, retention-days: 1, overwrite: true, if-no-files-found: warn}
-      - run: python scripts/option_side_recorder.py --wait 11:12
-      - uses: actions/upload-artifact@v4
-        with: {name: "option-sides-${{ needs.gate.outputs.day }}-1112", path: sides.enc, retention-days: 1, overwrite: true, if-no-files-found: warn}
-      - run: python scripts/option_side_recorder.py --wait 12:12
-      - uses: actions/upload-artifact@v4
-        with: {name: "option-sides-${{ needs.gate.outputs.day }}-1212", path: sides.enc, retention-days: 1, overwrite: true, if-no-files-found: warn}
-      - run: python scripts/option_side_recorder.py --wait 12:50
-      - uses: actions/upload-artifact@v4
-        with: {name: "option-sides-${{ needs.gate.outputs.day }}-1250", path: sides.enc, retention-days: 1, overwrite: true, if-no-files-found: warn}
+      - uses: ./.github/actions/sides-snap
+        with: {at: "09:52", day: "${{ needs.gate.outputs.day }}"}
+      - uses: ./.github/actions/sides-snap
+        with: {at: "10:12", day: "${{ needs.gate.outputs.day }}"}
+      - uses: ./.github/actions/sides-snap
+        with: {at: "10:32", day: "${{ needs.gate.outputs.day }}"}
+      - uses: ./.github/actions/sides-snap
+        with: {at: "10:52", day: "${{ needs.gate.outputs.day }}"}
+      - uses: ./.github/actions/sides-snap
+        with: {at: "11:12", day: "${{ needs.gate.outputs.day }}"}
+      - uses: ./.github/actions/sides-snap
+        with: {at: "11:32", day: "${{ needs.gate.outputs.day }}"}
+      - uses: ./.github/actions/sides-snap
+        with: {at: "11:52", day: "${{ needs.gate.outputs.day }}"}
+      - uses: ./.github/actions/sides-snap
+        with: {at: "12:12", day: "${{ needs.gate.outputs.day }}"}
+      - uses: ./.github/actions/sides-snap
+        with: {at: "12:32", day: "${{ needs.gate.outputs.day }}"}
+      - uses: ./.github/actions/sides-snap
+        with: {at: "12:50", day: "${{ needs.gate.outputs.day }}"}
       - if: always()
         run: cat rec.log
   # 下午班提前装好环境，12:50 上午班一断开就接上（原来要等上午班收尾再装环境，会空 1–2 分钟）
@@ -120,27 +128,38 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install -q pandas numpy requests msgpack "websocket-client>=1.8,<2"
-      - name: 后台录制到 16:17
+      - name: 后台录制到 17:02（SPX 晚间交易到 17:00）
         env:
           APCA_API_KEY_ID: ${{ secrets.APCA_API_KEY_ID }}
           APCA_API_SECRET_KEY: ${{ secrets.APCA_API_SECRET_KEY }}
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
-        run: nohup bash -c 'until python scripts/option_side_recorder.py --until 16:17 --start ${{ needs.handoff.outputs.early == 'true' && '09:25' || '12:50' }} --out sides.enc; do echo 程序退出，重启; sleep 2; done' > rec.log 2>&1 &
-      - run: python scripts/option_side_recorder.py --wait 13:12
-      - uses: actions/upload-artifact@v4
-        with: {name: "option-sides-${{ needs.gate.outputs.day }}-1312", path: sides.enc, retention-days: 1, overwrite: true, if-no-files-found: warn}
-      - run: python scripts/option_side_recorder.py --wait 14:12
-      - uses: actions/upload-artifact@v4
-        with: {name: "option-sides-${{ needs.gate.outputs.day }}-1412", path: sides.enc, retention-days: 1, overwrite: true, if-no-files-found: warn}
-      - run: python scripts/option_side_recorder.py --wait 15:12
-      - uses: actions/upload-artifact@v4
-        with: {name: "option-sides-${{ needs.gate.outputs.day }}-1512", path: sides.enc, retention-days: 1, overwrite: true, if-no-files-found: warn}
-      - run: python scripts/option_side_recorder.py --wait 16:12
-      - uses: actions/upload-artifact@v4
-        with: {name: "option-sides-${{ needs.gate.outputs.day }}-1612", path: sides.enc, retention-days: 1, overwrite: true, if-no-files-found: warn}
-      - run: python scripts/option_side_recorder.py --wait 16:17
-      - uses: actions/upload-artifact@v4
-        with: {name: "option-sides-${{ needs.gate.outputs.day }}-1617", path: sides.enc, retention-days: 1, overwrite: true, if-no-files-found: warn}
+        run: nohup bash -c 'until python scripts/option_side_recorder.py --until 17:02 --start ${{ needs.handoff.outputs.early == 'true' && '09:25' || '12:50' }} --out sides.enc; do echo 程序退出，重启; sleep 2; done' > rec.log 2>&1 &
+      - uses: ./.github/actions/sides-snap
+        with: {at: "13:12", day: "${{ needs.gate.outputs.day }}"}
+      - uses: ./.github/actions/sides-snap
+        with: {at: "13:32", day: "${{ needs.gate.outputs.day }}"}
+      - uses: ./.github/actions/sides-snap
+        with: {at: "13:52", day: "${{ needs.gate.outputs.day }}"}
+      - uses: ./.github/actions/sides-snap
+        with: {at: "14:12", day: "${{ needs.gate.outputs.day }}"}
+      - uses: ./.github/actions/sides-snap
+        with: {at: "14:32", day: "${{ needs.gate.outputs.day }}"}
+      - uses: ./.github/actions/sides-snap
+        with: {at: "14:52", day: "${{ needs.gate.outputs.day }}"}
+      - uses: ./.github/actions/sides-snap
+        with: {at: "15:12", day: "${{ needs.gate.outputs.day }}"}
+      - uses: ./.github/actions/sides-snap
+        with: {at: "15:32", day: "${{ needs.gate.outputs.day }}"}
+      - uses: ./.github/actions/sides-snap
+        with: {at: "15:52", day: "${{ needs.gate.outputs.day }}"}
+      - uses: ./.github/actions/sides-snap
+        with: {at: "16:12", day: "${{ needs.gate.outputs.day }}"}
+      - uses: ./.github/actions/sides-snap
+        with: {at: "16:17", day: "${{ needs.gate.outputs.day }}"}
+      - uses: ./.github/actions/sides-snap
+        with: {at: "16:32", day: "${{ needs.gate.outputs.day }}"}
+      - uses: ./.github/actions/sides-snap
+        with: {at: "17:02", day: "${{ needs.gate.outputs.day }}"}
       - if: always()
         run: cat rec.log
   # 两班都收尾后看结果：下午班没正常结束（机器被收回等）就马上重启整个录制，不等电脑闹钟。收盘后 gate 会直接结束；最多连续重启 8 次

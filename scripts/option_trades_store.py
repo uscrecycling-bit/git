@@ -1,6 +1,7 @@
 """期权大单逐笔明细存进私库 sqrc-data/option_trades/<日期>.csv（用户 2026-12-23：先把期权数据放进去）。
 
 - 名单 = 盘中监控的期权名单 + focus.txt；单笔 ≥ 20 万美元，一行一笔。
+- 名单以外的全市场：单笔 ≥ 100 万美元，另存 option_market/<日期>.csv（用户 2026-12-24）。合约由盘中录制记下，没录到的不在里面。
 - 盘中录下的买卖价（option-sides.yml，2026-12-24 起 ≥20 万都录，只保留 1 天）一起存下来：过后补不回来。没录到就空着，方向写“不明”。
 - 方向是推断的：看多 = 主动买看涨或主动卖看跌；组合单每条腿单独判断，不代表整个组合。
 - 合约清单来自当日快照，所以只能存最近一个交易日，不能往前补。
@@ -17,20 +18,31 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT)]
 from quant_lab import alpaca_data as ad  # noqa: E402
 from quant_lab import live_monitor as lm  # noqa: E402
+from quant_lab import option_combo_names as cn  # noqa: E402
 from quant_lab import option_flow as of  # noqa: E402
 from quant_lab import option_sides as sides  # noqa: E402
 from quant_lab import sip_sessions as ss  # noqa: E402
 
+MARKET, CURB = 1_000_000, pd.Timedelta(hours=1)
 WORD = {"bull": "看多", "bear": "看空", "mid": "中间", "unk": "不明"}
-COLS = ["日期", "时间", "代码", "合约", "到期", "类型", "行权价", "价格", "张数", "成交额", "组合单", "条件码", "买价", "卖价", "推断方向"]
+COLS = ["日期", "时间", "代码", "合约", "到期", "类型", "行权价", "价格", "张数", "成交额", "组合单", "条件码", "买价", "卖价", "推断方向", "当日总量", "成交方式"]
 README = """# 期权大单逐笔明细（自动更新，只读）
 
 `<日期>.csv`：当天单笔 ≥ 20 万美元的期权成交，一行一笔。来源：Alpaca（OPRA）。
 - 买价 / 卖价：成交那一刻的报价，盘中录到的才有（2026-12-24 起 ≥20 万都录）。
 - 推断方向：看多 = 主动买看涨或主动卖看跌；看空相反；没有报价就是“不明”。
+- 当日总量 = 这个合约全天成交张数（收盘后取的）。成交方式：FLOOR 场内、SWEEP 扫单、CROSS 交叉、AUCTION 拍卖、STOCK-TIED 和股票一起做的；空 = 普通电子成交。
 - 组合单每条腿单独判断，不代表整个组合；大单也可能是对冲或调仓。
 - 未剔除深度价内的单子（多是替代持股或换仓）。时间是美东。
 - 不是买卖信号；不能公开或转发。
+"""
+
+
+MARKET_README = """# 全市场期权大单（自动更新，只读）
+
+`<日期>.csv`：监控名单以外的所有股票，单笔 ≥ 100 万美元的期权成交，一行一笔；格式和 option_trades/ 一样。
+- 代码是期权代码，例如 BRKB = BRK.B。组合里不到 100 万的腿不在这里，所以组合可能不完整。
+- 买卖是推断，不是买卖信号；不能公开或转发。
 """
 
 
@@ -39,27 +51,51 @@ def names() -> list[str]:
     return list(dict.fromkeys(lm.OPTIONS + [x for x in focus if x and not x.startswith("#")]))
 
 
-def rows(ticker: str, day: str, bounds, multi: set[str], void: set[str], quotes: dict) -> list[dict]:
-    s, contracts = lm.session(), {}
+def rows(ticker: str, day: str, bounds, multi: set[str], void: set[str], quotes: dict, meta: dict[str, str] | None = None) -> list[dict]:
+    contracts = {}
     for root in lm.ROOTS.get(ticker, (ticker,)):
-        contracts |= of.chain(root, day, s, feed="opra")
-    hot = [c for c, v in contracts.items() if v["premium"] >= of.BIG]
-    out = []
-    for t in of.big_trades(hot, bounds, multi, void, s) if hot else []:
-        k, ns = of.parse(t["symbol"]), sides.trade_ns(t["time"])
-        q = quotes.get(sides.key(t["symbol"], ns, t["price"], t["size"]))
-        out.append(dict(zip(COLS, [day, pd.Timestamp(t["time"]).tz_convert(ad.NY).strftime("%H:%M:%S.%f")[:-3], ticker, t["symbol"], k["expiration"],
-                                   "看涨" if k["right"] == "C" else "看跌", k["strike"], t["price"], t["size"], round(t["premium"]),
-                                   "是" if t["multi"] else "", t["codes"], q[0] if q else None, q[1] if q else None,
-                                   WORD[sides.direction(k["right"], t["price"], ns, q)]], strict=True)))
+        contracts |= of.chain(root, day, lm.session(), feed="opra")
+    if ticker == "SPX":  # 收盘后还有一段到 17:00
+        bounds = (bounds[0], bounds[1] + CURB - of.LATE)
+    return lines(contracts, of.BIG, day, bounds, multi, void, quotes, meta, ticker)
+
+
+def volumes(symbols: list[str], day: str) -> dict[str, dict]:
+    out = {}
+    for i in range(0, len(symbols), 100):
+        got = ad._get(f"{of.BASE}/snapshots", {"symbols": ",".join(symbols[i:i + 100]), "feed": "opra", "limit": 100}, lm.session()).get("snapshots") or {}
+        for c in symbols[i:i + 100]:
+            bar = (got.get(c) or {}).get("dailyBar") or {}
+            same = bar.get("t") and str(pd.Timestamp(bar["t"]).tz_convert(ad.NY).date()) == day
+            out[c] = {"volume": bar["v"] if same else None, "premium": MARKET}  # 盘中见过大单，一定要查；没有当天总量就空着
     return out
 
 
-def store(folder: Path, day: str, d: pd.DataFrame) -> bool:
+def market_rows(symbols: list[str], day: str, bounds, multi: set[str], void: set[str], quotes: dict, meta: dict[str, str] | None = None) -> list[dict]:
+    mine = {r for t in names() for r in lm.ROOTS.get(t, (t,))}
+    want = [c for c in symbols if (m := of.OCC.match(c)) and m[1] not in mine]
+    return [x for x in lines(volumes(want, day), MARKET, day, bounds, multi, void, quotes, meta) if x["成交额"] >= MARKET] if want else []
+
+
+def lines(contracts: dict[str, dict], least: float, day: str, bounds, multi, void, quotes: dict, meta, ticker: str | None = None) -> list[dict]:
+    s, out = lm.session(), []
+    hot = [c for c, v in contracts.items() if v["premium"] >= least]
+    for t in of.big_trades(hot, bounds, multi, void, s) if hot else []:
+        k, ns = of.parse(t["symbol"]), sides.trade_ns(t["time"])
+        q = quotes.get(sides.key(t["symbol"], ns, t["price"], t["size"]))
+        out.append(dict(zip(COLS, [day, pd.Timestamp(t["time"]).tz_convert(ad.NY).strftime("%H:%M:%S.%f")[:-3], ticker or of.OCC.match(t["symbol"])[1], t["symbol"], k["expiration"],
+                                   "看涨" if k["right"] == "C" else "看跌", k["strike"], t["price"], t["size"], round(t["premium"]),
+                                   "是" if t["multi"] else "", t["codes"], q[0] if q else None, q[1] if q else None,
+                                   WORD[sides.direction(k["right"], t["price"], ns, q)], contracts[t["symbol"]]["volume"],
+                                   cn.how(" ".join(str((meta or {}).get(c, "")) for c in str(t["codes"])))], strict=True)))
+    return out
+
+
+def store(folder: Path, day: str, d: pd.DataFrame, name: str = "option_trades", readme: str = README) -> bool:
     """重跑时不丢已录到的报价；行数明显变少就不覆盖。"""
-    box = folder / "option_trades"
+    box = folder / name
     box.mkdir(parents=True, exist_ok=True)
-    (box / "README.md").write_text(README, encoding="utf-8")
+    (box / "README.md").write_text(readme, encoding="utf-8")
     p = box / f"{day}.csv"
     if p.is_file():
         old = pd.read_csv(p)
@@ -76,19 +112,31 @@ def main(argv: list[str]) -> int:
     if bounds is None or now < bounds[1] + of.LATE:
         print("今天休市或还没收盘")
         return 0
-    multi, void = of.condition_sets(ad._get(f"{of.BASE}/meta/conditions/trade", {}, lm.session()))
+    meta = ad._get(f"{of.BASE}/meta/conditions/trade", {}, lm.session())
+    multi, void = of.condition_sets(meta)
     try:
-        quotes = sides.load(day)["quotes"]
+        seen = sides.load(day)
+        quotes, market = seen["quotes"], seen.get("market", [])
     except Exception as exc:  # noqa: BLE001  报价读不到，明细照存
-        quotes = {}
+        quotes, market = {}, []
         print("::warning::盘中报价没读到：", ss.fetch_error(exc))
-    got, bad = lm._each(lambda t: rows(t, day, bounds, multi, void, quotes), names())
+    got, bad = lm._each(lambda t: rows(t, day, bounds, multi, void, quotes, meta), names())
     d = pd.DataFrame([r for part in got for r in part], columns=COLS).sort_values(["代码", "时间", "合约"])
     if d.empty:
         print("::error::没有取到任何期权大单")
         return 1
     ok = store(Path(argv[0]), day, d)
     print(f"期权明细：{d['代码'].nunique()} 只，{len(d)} 笔，有报价 {int(d['买价'].notna().sum())} 笔，失败 {len(bad)} 只；{'已写入' if ok else '不如已有的完整，没有覆盖'}")
+    try:
+        m = pd.DataFrame(market_rows(market, day, bounds, multi, void, quotes, meta), columns=COLS).sort_values(["代码", "时间", "合约"])
+        if len(m):
+            ok = store(Path(argv[0]), day, m, "option_market", MARKET_README)
+            print(f"全市场大单：{m['代码'].nunique()} 只，{len(m)} 笔，有报价 {int(m['买价'].notna().sum())} 笔；{'已写入' if ok else '没有覆盖'}")
+        else:
+            print("全市场大单：盘中没有录到名单以外的")
+    except Exception as exc:  # noqa: BLE001  名单内的已经存好
+        print("::error::全市场大单没有存成：", ss.fetch_error(exc))
+        return 1
     return 0
 
 
