@@ -60,7 +60,7 @@ class Demo:
 
         def total(rows):
             return [{"ticker": r["ticker"], "n": 1, "money": r["money"], "bull": r["money"], "bear": 0, "mid": 0, "unk": 0, "ultra": 0} for r in rows[:8]]
-        return {"day": "演示", "option_day": "演示", "option_live": True, "now": time.strftime("%H:%M:%S"), "live": True, "index": [{"ticker": s, "price": 100.0, "chg": 0.004} for s in lm.INDEXES],
+        return {"day": "演示", "option_day": "演示", "option_live": True, "now": time.strftime("%H:%M:%S"), "live": True, "index": [{"ticker": s, "price": 100.0, "chg": 0.004} for s in lt.TOP], "top": lt.TOP,
                 "options": self.rows["options"][:300], "dark": self.rows["dark"][:300], "option_total": total(self.rows["options"]), "dark_total": total(self.rows["dark"]),
                 "errors": [], "lag": 2.1, "option_ready": True, "dark_ready": "", "stale": False}
 
