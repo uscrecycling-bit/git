@@ -150,6 +150,26 @@ def test_one_missing_source_keeps_the_rest(monkeypatch):
     assert "主动净额 −200万" in text and text.count("没读到") == 2 and set(k["周期"]) == {"日线", "5分钟"}
 
 
+def test_options_block_uses_fields_that_exist(monkeypatch):
+    import alpaca_live_monitor as am
+    from quant_lab import live_monitor as lm
+    from quant_lab import option_flow as of
+    now = pd.Timestamp("2026-12-23 12:00", tz="America/New_York")
+    day = [[f"2026-12-{d:02d} 00:00:00-05:00", 1, 1, 1, 100.0, 10] for d in range(1, 24)]
+    monkeypatch.setattr(am, "stock_bars", lambda s, n: {"daily": day, "m5": []})
+    monkeypatch.setattr("quant_lab.sip_sessions.session_schedule", lambda *a: {"d": [now.normalize() + pd.Timedelta(hours=h) for h in (9.5, 16)]})
+    monkeypatch.setattr("quant_lab.live_flow.one", lambda *a, **k: {"net": 1.0, "share": .01, "big": 1e6, "last_hour": 0.0})
+    monkeypatch.setattr(aq, "day_trades", lambda *a: None)
+    monkeypatch.setattr("quant_lab.live_monitor.dark_row", lambda *a: (_ for _ in ()).throw(RuntimeError("x")))
+    monkeypatch.setattr("quant_lab.alpaca_data._get", lambda *a, **k: {})
+    c = "NVDA270115C00140000"
+    t = {"symbol": c, "premium": 2e6, "size": 4000, "multi": False, "side": "unk", "right": "C", "strike": 140.0, "expiration": "2027-01-15", "time": "10:00", "clock": "10:00:00"}
+    real = {**of.summarize("NVDA", "2026-12-23", {c: {"volume": 1, "premium": 2e6}}, [t]), "board": lm.option_board("NVDA", [t]), "top_single": [t], "top_multi": [], "delayed": False}
+    monkeypatch.setattr("quant_lab.live_monitor.option_row", lambda *a, **k: real)
+    text, _, _ = aq.stock("NVDA", now)
+    assert "1 笔，共 200万：单腿看涨 200万、单腿看跌 0、组合 0" in text
+
+
 def test_no_trading_or_account_calls():
     src = Path(aq.__file__).read_text(encoding="utf-8")
     assert "paper-api" not in src and "/orders" not in src and "positions" not in src
