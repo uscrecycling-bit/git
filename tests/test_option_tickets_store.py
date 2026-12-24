@@ -89,5 +89,6 @@ def test_index_price_from_recorded_quotes(monkeypatch):
     assert st.parity_ratio("SPX", d.iloc[:4], "2026-12-24", path) is None  # 只有两对，不够
     assert st.parity_ratio("SPX", d.assign(时间=[f"1{i}:00:00.000" for i in range(6)]), "2026-12-24", path) is None  # 隔太久
     monkeypatch.setattr(st, "minute_prices", lambda *a: {"SPY": path})
+    monkeypatch.setattr(st.ss, "session_schedule", lambda *a: {1: (path.index[0], path.index[-1])})
     monkeypatch.setattr(st.lm, "index_ratio", lambda *a: 1 / 0)  # 录得到就不用收盘后的报价
     assert abs(st.spots("2026-12-24", ["SPX"], d)("SPX", "13:14:30.000") - got * 740) < 1e-6
