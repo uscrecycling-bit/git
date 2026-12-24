@@ -1,0 +1,32 @@
+name: 临时试跑（新买卖判断，一天）
+on:
+  push:
+    branches: [claude/tmp-level-probe]
+permissions:
+  contents: read
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install -q pandas numpy requests
+      - env:
+          APCA_API_KEY_ID: ${{ secrets.APCA_API_KEY_ID }}
+          APCA_API_SECRET_KEY: ${{ secrets.APCA_API_SECRET_KEY }}
+          APCA_REALTIME: "1"
+          APCA_MIN_INTERVAL: "0.05"
+          PYTHONUNBUFFERED: "1"
+        run: |
+          time python scripts/exchange_flow_store.py out 2026-12-23
+          python - <<'P'
+          import pandas as pd
+          n=pd.read_csv('out/exchange_flow/2026-12-23.csv')
+          o=pd.concat([pd.read_csv(f'data/flow/{t}.csv').query("日期=='2026-12-23'").assign(代码=t) for t in n['代码']])[['代码','大单买额','大单卖额']]
+          m=n.merge(o,on='代码',suffixes=('新','旧'))
+          m['新净']=(m['大单买额新']-m['大单卖额新'])/1e8;m['旧净']=(m['大单买额旧']-m['大单卖额旧'])/1e8;m['新总']=(m['大单买额新']+m['大单卖额新']+m['大单分不出'])/1e8;m['旧总']=(m['大单买额旧']+m['大单卖额旧'])/1e8;m['分不出']=m['大单分不出']/1e8
+          print(m[['代码','笔数','新总','旧总','分不出','新净','旧净']].round(2).to_string(index=False))
+          print(pd.read_csv('out/level_touch/2026-12-23.csv').to_string(index=False))
+          P
