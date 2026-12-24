@@ -1,5 +1,5 @@
 ﻿# 家里电脑当“闹钟”：检查 GitHub 上的监控有没有在跑，没跑就启动。由计划任务每 10 分钟调用一次。
-# 只会启动下面列出的三个工作流；不改代码、不碰 Alpaca 或 Discord 钥匙。
+# 只会启动下面列出的五个工作流；不改代码、不碰 Alpaca 或 Discord 钥匙。
 param([string]$Home2 = "$env:USERPROFILE\sqrc", [string]$At = "", [switch]$DryRun)
 $ErrorActionPreference = "Stop"
 $repo = "uscrecycling-bit/git"
@@ -16,6 +16,8 @@ Get-ChildItem "$Home2\logs" -Filter "alarm-*.log" | Where-Object LastWriteTime -
 $jobs = @(
     @{ File = "news-monitor.yml"; Name = "新闻监控"; From = "06:00"; To = "19:40"; Max = 5; Mode = "running" },
     @{ File = "price-watch.yml";  Name = "价格监控"; From = "09:15"; To = "15:50"; Max = 4; Mode = "running" },
+    @{ File = "option-sides.yml"; Name = "期权录制"; From = "08:30"; To = "15:50"; Max = 3; Mode = "running" },
+    @{ File = "alpaca-live-auto.yml"; Name = "大单报告"; From = "08:30"; To = "15:50"; Max = 3; Mode = "running" },
     @{ File = "price-data.yml";   Name = "收盘数据"; From = "17:55"; To = "22:30"; Max = 2; Mode = "once" }      # 跑完会自动接着出日报
 )
 if ($now.DayOfWeek -in "Saturday", "Sunday") { Note "周末，不检查"; exit 0 }
