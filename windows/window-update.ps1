@@ -25,7 +25,11 @@ function Up($port) { try { @((Invoke-RestMethod -UseBasicParsing "http://127.0.0
 function Running { @(Get-CimInstance Win32_Process -Filter "Name like 'python%'" | Where-Object { $_.CommandLine -like "*$app\scripts\live_window.py*" }) }
 function Halt { Running | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }; Start-Sleep 2 }
 function Swap($from) { Get-ChildItem $app -Force | Remove-Item -Recurse -Force; Copy-Item "$from\*" $app -Recurse -Force }
-function Open-Quiet { & powershell -NoProfile -ExecutionPolicy Bypass -File "$app\windows\window.ps1" -Home2 $Home2 -Quiet | Out-Null; $LASTEXITCODE -eq 0 }
+function Open-Quiet {     # 不能用管道等输出：窗口程序会一直占着，要等它关掉才返回
+    $q = Start-Process powershell.exe -ArgumentList "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "`"$app\windows\window.ps1`"", "-Home2", "`"$Home2`"", "-Quiet" -WindowStyle Hidden -PassThru
+    $null = $q.Handle
+    $q.WaitForExit(90000) -and $q.ExitCode -eq 0
+}
 
 $et = [TimeZoneInfo]::ConvertTimeFromUtc([datetime]::UtcNow, [TimeZoneInfo]::FindSystemTimeZoneById("Eastern Standard Time"))
 $t = $et.ToString("HH:mm")
