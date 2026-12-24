@@ -62,7 +62,7 @@ def test_ticket_labels_every_order():
     info = {t["symbol"]: {"bid": 28.5, "ask": 29.6, "volume": 1900, "oi": 12062, "iv": 0.55}}
     assert cn.ticket(cn.group([t])[0], 490, date(2026, 12, 24), info).splitlines() == [
         "AMD SELL PUT $2.88M [BULLISH | LEAPS | DEEP OTM]", "Time 09:31:43 ET | Spot 490.00", "🟢 SELL 1,000x 01/21/28 300 Put @28.75",
-        "   $2.88M | 393 DTE | 38.8% OTM | BE 271.25 | Bid 28.50 / Ask 29.60 | Day Vol 1,900 | Prev OI 12,062 | Vol/OI 0.2x | IV 55.0%"]
+        "   BID | $2.88M | 393 DTE | 38.8% OTM | BE 271.25 | Bid 28.50 / Ask 29.60 | Day Vol 1,900 | Prev OI 12,062 | Vol/OI 0.2x | IV 55.0%"]
 
 
 def test_ticket_of_a_combo_skips_what_is_missing():
@@ -94,3 +94,22 @@ def test_each_leg_has_its_own_color(right, side, color):
                                       ("Single Leg Cross Non ISO", "CROSS"), ("Automatic execution", ""), ("", "")])
 def test_how_it_traded(text, tag):
     assert cn.how(text) == tag
+
+
+@pytest.mark.parametrize("right,side,want", [("C", "bull", "ASK"), ("P", "bear", "ASK"), ("C", "bear", "BID"), ("P", "bull", "BID"), ("P", "mid", "MID"), ("C", "unk", "")])
+def test_ask_or_bid(right, side, want):
+    assert cn.where(right, side) == want
+
+
+def test_repeat_and_split():
+    minute, sec = 60 * 10**9, 10**9
+
+    def rows(times, side="bull"):
+        got = cn.group([leg("C", 520, side, multi=False, ns=t) for t in times])
+        cn.mark_repeats(got)
+        return {r.get("repeat") for r in got}
+    assert rows([0, 10 * minute, 20 * minute]) == {"REPEAT 3x"}
+    assert rows([0, sec // 2, sec]) == {"SPLIT 3x"}
+    assert rows([0, 10 * minute]) == {None}  # 只有两次
+    assert rows([0, 40 * minute, 80 * minute]) == {None}  # 隔太久
+    assert rows([0, minute, 2 * minute], "mid") == {None}  # 分不出方向

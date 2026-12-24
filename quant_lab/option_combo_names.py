@@ -13,11 +13,17 @@ from quant_lab import option_flow as of
 
 BUY, SELL = 1, -1
 ULTRA = 10_000_000
+REPEATS, REPEAT_NS, SPLIT_NS = 3, 30 * 60 * 10**9, 2 * 10**9
 
 
 def action(right: str, side: str) -> int:
     """推断方向 → 买 1 / 卖 -1 / 不明 0。绿 = 买看涨或卖看跌。"""
     return {"bull": BUY, "bear": SELL}.get(side, 0) * (1 if right == "C" else -1)
+
+
+def where(right: str, side: str) -> str:
+    """成交靠近哪边：主动买 = ASK，主动卖 = BID，中间 = MID，没录到报价 = 空。"""
+    return {BUY: "ASK", SELL: "BID"}.get(action(right, side), "MID" if side == "mid" else "")
 
 
 def _legs(trades: list[dict]) -> list[dict]:
@@ -26,11 +32,13 @@ def _legs(trades: list[dict]) -> list[dict]:
     for t in trades:
         k, act = of.parse(t["symbol"]), 0
         act = action(k["right"], t.get("side", "unk"))
-        leg = out.setdefault(t["symbol"], {"symbol": t["symbol"], "right": k["right"], "strike": float(k["strike"]), "exp": str(k["expiration"]), "size": 0, "act": act, "money": 0.0})
+        leg = out.setdefault(t["symbol"], {"symbol": t["symbol"], "right": k["right"], "strike": float(k["strike"]), "exp": str(k["expiration"]), "size": 0, "act": act, "at": where(k["right"], t.get("side", "unk")), "money": 0.0})
         leg["size"] += t["size"]
         leg["money"] += t["money"]
         if leg["act"] != act:
             leg["act"] = 0
+        if leg["at"] != where(k["right"], t.get("side", "unk")):
+            leg["at"] = "MIXED"
     return sorted(out.values(), key=lambda x: (x["exp"], x["strike"], x["right"]))
 
 
@@ -125,11 +133,11 @@ def ticket(row: dict, spot: float, today: date, info: dict[str, dict] | None = N
     kind, single = row["name"], row["name"] in ("Call", "Put")
     if single:
         kind = {BUY: "BUY ", SELL: "SELL "}.get(row["legs"][0]["act"], "") + kind.upper()
-    lines = [f"{row['ticker']} {kind} ${row['money'] / 1e6:,.2f}M [{' | '.join(tags(row, spot, today) + ([row['how']] if row.get('how') else []))}]",
+    lines = [f"{row['ticker']} {kind} ${row['money'] / 1e6:,.2f}M [{' | '.join(tags(row, spot, today) + [row[k] for k in ('how', 'repeat') if row.get(k)])}]",
              " | ".join(([f"Time {row['time']} ET"] if row.get("time") else []) + [f"Spot {spot:,.2f}"])]
     for x in row["legs"]:
         away = (x["strike"] / spot - 1) * (1 if x["right"] == "C" else -1)
-        more = [f"${x['money'] / 1e6:,.2f}M", f"{(date.fromisoformat(x['exp']) - today).days} DTE", f"{abs(away):.1%} {'OTM' if away > 0 else 'ITM'}"]
+        more = ([x["at"]] if x.get("at") else []) + [f"${x['money'] / 1e6:,.2f}M", f"{(date.fromisoformat(x['exp']) - today).days} DTE", f"{abs(away):.1%} {'OTM' if away > 0 else 'ITM'}"]
         if single:
             more.append(f"BE {x['strike'] + x['money'] / x['size'] / 100 * (1 if x['right'] == 'C' else -1):,.2f}")
         got = (info or {}).get(x["symbol"], {})
@@ -157,3 +165,17 @@ def group(trades: list[dict]) -> list[dict]:
             out.append({"ticker": t["ticker"], "ns": t["ns"], "time": t.get("time"), **got, "name": word, "lean": {"bull": "Bullish", "bear": "Bearish"}.get(t.get("side"), "Unclear")})
     out += [{"ticker": k[0], "ns": k[1], "time": v[0].get("time"), **name(v)} for k, v in combos.items()]
     return sorted(out, key=lambda r: -r["ns"])
+
+
+def mark_repeats(rows: list[dict]) -> None:
+    """同一合约（或同样几条腿）、同一方向，30 分钟内 ≥3 次写 REPEAT；全挤在 2 秒内的多半是一张大单拆开，写 SPLIT。分不出方向的不标。"""
+    same = defaultdict(list)
+    for r in rows:
+        if all(x["act"] for x in r["legs"]):
+            same[tuple((x["symbol"], x["act"]) for x in r["legs"])].append(r)
+    for hits in same.values():
+        hits.sort(key=lambda r: r["ns"])
+        for r in hits:
+            near = [h["ns"] for h in hits if abs(h["ns"] - r["ns"]) <= REPEAT_NS]
+            if len(near) >= REPEATS:
+                r["repeat"] = f"{'SPLIT' if max(near) - min(near) <= SPLIT_NS else 'REPEAT'} {len(near)}x"

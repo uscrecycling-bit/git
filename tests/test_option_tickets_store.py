@@ -29,6 +29,12 @@ def test_volume_and_how_it_traded_are_shown():
     assert r["标注"].endswith("| SWEEP") and "| SWEEP]" in r["完整单子"] and "Day Vol 5,000 | Prev OI 1,000 | Vol/OI 5.0x" in r["完整单子"]
 
 
+def test_repeated_orders_are_labelled():
+    d = pd.DataFrame([trade("AAPL270115C00300000", 100, 2e6, "看多", "", f"10:{m}:00.000") for m in ("01", "08", "15")])
+    got = st.rows(d, DAY, lambda *a: 344.7, {})
+    assert len(got) == 3 and all(r["标注"].endswith("| REPEAT 3x") for r in got)
+
+
 def test_no_price_no_order():
     assert st.rows(pd.DataFrame([trade("AAPL270115C00300000", 100, 2e6, multi="")]), DAY, lambda *a: None, {}) == []
 
