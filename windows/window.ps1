@@ -1,5 +1,5 @@
 ﻿# 打开“实时大单”窗口：解开钥匙（只放进这个程序的环境变量），启动本机程序，再开窗口。
-param([string]$Home2 = "$env:USERPROFILE\sqrc", [switch]$Demo)
+param([string]$Home2 = "$env:USERPROFILE\sqrc", [switch]$Demo, [switch]$Quiet)
 $ErrorActionPreference = "Stop"
 $app = "$Home2\window"
 $url = "http://127.0.0.1:8765"
@@ -7,6 +7,8 @@ function Up { try { (Invoke-WebRequest -UseBasicParsing $url -TimeoutSec 2).Cont
 if (-not (Up)) {
     $keys = Import-Clixml "$Home2\window-keys.xml"
     foreach ($k in $keys.Keys) { Set-Item "env:$k" ([Net.NetworkCredential]::new("", $keys[$k]).Password.Trim()) }
+    $phone = "$Home2\window-phone.txt"     # 装过手机访问才有
+    if (Test-Path $phone) { $env:WINDOW_HOST = (Get-Content $phone -Raw).Trim() }
     $env:PYTHONUTF8 = "1"
     $env:APCA_REALTIME = "1"
     $env:APCA_MIN_INTERVAL = "0.05"
@@ -18,9 +20,10 @@ if (-not (Up)) {
     foreach ($i in 1..60) { if (Up) { break }; Start-Sleep -Milliseconds 500 }
 }
 if (-not (Up)) {
+    if ($Quiet) { exit 1 }
     (New-Object -ComObject WScript.Shell).Popup("没有启动成功，请把 $Home2\logs\window-error.log 发给 Claude。", 0, "实时大单") | Out-Null
     exit 1
 }
-if ($Demo) { exit 0 }
+if ($Demo -or $Quiet) { exit 0 }
 $edge = @("${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe", "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
 if ($edge) { Start-Process $edge "--app=$url" } else { Start-Process $url }

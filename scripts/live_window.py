@@ -1,8 +1,8 @@
 """电脑上的实时大单窗口：python scripts/live_window.py
 
-- 只在本机 127.0.0.1 打开，别的设备连不上；只读行情，不下单，不存盘。
+- 只在本机 127.0.0.1 打开；手机要看就经用户自己的 Tailscale 转发（windows/window-phone.ps1），不公开；只读行情，不下单，不存盘。
 - 需要环境变量 APCA_API_KEY_ID / APCA_API_SECRET_KEY（由 windows/window.ps1 从本机加密文件读取）。
-- 页面关掉 10 分钟后自动退出。--demo 用假数据看样子；--check 用真实数据跑一遍，只打印笔数。
+- 页面关掉 10 分钟后自动退出（开了手机访问则盘中不退出）。--demo 用假数据看样子；--check 用真实数据跑一遍，只打印笔数。
 """
 from __future__ import annotations
 
@@ -65,13 +65,20 @@ class Demo:
                 "errors": [], "lag": 2.1, "option_ready": True, "dark_ready": "", "stale": False}
 
 
+def hosts(port: int) -> set[str]:
+    """允许的网址：本机，加上用户自己 Tailscale 网络里的这台电脑（手机用，WINDOW_HOST 由 window.ps1 给）。"""
+    mine = os.environ.get("WINDOW_HOST", "").strip(". ").lower()
+    names = {"127.0.0.1", "localhost"} | ({mine, mine.split(".")[0]} if mine else set())
+    return {f"{n}:{port}" for n in names}
+
+
 def server(source, port: int) -> ThreadingHTTPServer:
     page = (ROOT / "scripts" / "live_window.html").read_bytes()
 
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
             self.server.last = time.time()
-            if self.headers.get("Host") not in {f"127.0.0.1:{self.server.server_port}", f"localhost:{self.server.server_port}"}:
+            if self.headers.get("Host") not in hosts(self.server.server_port):
                 return self.reply(403, "text/plain", b"")  # 防止别的网页借域名读到
             if self.path == "/":
                 return self.reply(200, "text/html; charset=utf-8", page)
@@ -144,7 +151,8 @@ def main() -> int:
         source.start(threading.Event())
     threading.Thread(target=s.serve_forever, daemon=True).start()
     print(f"窗口地址 http://127.0.0.1:{s.server_port}", flush=True)
-    while time.time() - s.last < IDLE:
+    phone = bool(os.environ.get("WINDOW_HOST")) and not a.demo  # 手机也要看：盘中一直开着
+    while time.time() - s.last < IDLE or (phone and source.active()):
         time.sleep(5)
     return 0
 

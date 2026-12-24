@@ -88,6 +88,13 @@ def test_window_serves_only_local_host():
     s.shutdown()
 
 
+def test_phone_host_only_when_set(monkeypatch):
+    monkeypatch.delenv("WINDOW_HOST", raising=False)
+    assert lw.hosts(8765) == {"127.0.0.1:8765", "localhost:8765"}
+    monkeypatch.setenv("WINDOW_HOST", "PC.tail1.ts.net.")
+    assert {"pc.tail1.ts.net:8765", "pc:8765"} < lw.hosts(8765)
+
+
 def test_names():
     n = lw.dark_names()
     assert "SPY" in n and "NVDA" in n and not {"SPX", "NDX", "BIL", "PANW"} & set(n)

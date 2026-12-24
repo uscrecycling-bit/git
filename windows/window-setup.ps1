@@ -31,7 +31,8 @@ $files = @(
     "scripts/live_window.py",
     "scripts/live_window.html",
     "focus.txt",
-    "windows/window.ps1"
+    "windows/window.ps1",
+    "windows/window-phone.ps1"
 )
 foreach ($f in $files) {     # 全部下载成功才替换，断网不会留下半套
     $to = "$app.new\$($f -replace '/', '\')"

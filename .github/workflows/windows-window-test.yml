@@ -30,3 +30,13 @@ jobs:
           $d = irm http://127.0.0.1:8765/data
           if ($d.options.Count -lt 5 -or $d.dark.Count -lt 5) { throw "no data" }
           "options $($d.options.Count) dark $($d.dark.Count)"
+      - name: phone script parses and stops cleanly without Tailscale
+        shell: powershell
+        run: |
+          $ErrorActionPreference = "Continue"
+          $e = $null
+          [Management.Automation.Language.Parser]::ParseFile("C:\sqrc\window\windows\window-phone.ps1", [ref]$null, [ref]$e) | Out-Null
+          if ($e) { $e; exit 1 }
+          powershell -NoProfile -ExecutionPolicy Bypass -File C:\sqrc\window\windows\window-phone.ps1 -Home2 C:\sqrc
+          if ($LASTEXITCODE -eq 0) { exit 1 }
+          exit 0
