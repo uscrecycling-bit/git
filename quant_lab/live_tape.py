@@ -22,6 +22,7 @@ from quant_lab import option_flow as of
 from quant_lab import option_sides as sides
 from quant_lab import sip_sessions as ss
 
+TOP = ["SPY", "QQQ", "IWM", "SMH", "TSLA", "SPCX"]  # 用户 2026-12-23：窗口顶部和“重点”按钮
 ULTRA, ULTRA_INDEX = 5_000_000, 10_000_000  # 期权超大单：个股和 ETF / SPX 和 NDX（用户 2026-12-23）
 STEP, OVERLAP, WIDE = 3.0, 10, 90  # 每轮间隔；每轮往回多查几秒；每 10 轮多查 90 秒，接住晚到的成交
 POLL_TOP = 1500  # 每秒记报价的合约数
@@ -189,9 +190,9 @@ class Tape:
 
     # ---------- 大盘和现价 ----------
     def refresh_index(self) -> None:
-        got = ad._get(f"{ad.BASE}/snapshots", {"symbols": ",".join(lm.INDEXES), "feed": "sip"}, lm.session())
+        got = ad._get(f"{ad.BASE}/snapshots", {"symbols": ",".join(TOP), "feed": "sip"}, lm.session())
         rows = []
-        for s in lm.INDEXES:
+        for s in TOP:
             x = got.get(s) or {}
             bar, before = x.get("dailyBar") or {}, x.get("prevDailyBar") or {}
             if not bar or not before:
@@ -327,7 +328,7 @@ class Tape:
         def show(rows):  # 最新 300 笔，加上全天所有超大单
             return [{k: v for k, v in r.items() if k not in ("at", "prev", "ns", "symbol")} for i, r in enumerate(rows) if i < 300 or r["ultra"]]
         lag = sorted(self.lag)
-        return {"day": self.day, "option_day": self.opt_day, "now": now.strftime("%H:%M:%S"), "live": self.active(), "index": self.index, "options": show(opts), "dark": show(dark),
+        return {"day": self.day, "option_day": self.opt_day, "now": now.strftime("%H:%M:%S"), "top": TOP, "live": self.active(), "index": self.index, "options": show(opts), "dark": show(dark),
                 "option_total": total(opts), "dark_total": total(dark), "errors": sorted(self.err), "lag": round(lag[len(lag) // 2], 1) if lag else None,
                 "option_live": self.option_live(), "option_ready": bool(self.known), "dark_ready": f"{len(self.dark_done)}/{len(self.dark_names)}"
                 if len(self.dark_done) < len(self.dark_names) else "", "stale": self.active() and bool(self.ok) and time.time() - self.ok.get("暗池", 0) > 30}
