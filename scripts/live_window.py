@@ -59,13 +59,15 @@ class Demo:
         money = random.choice([1.2e6, 2.4e6, 6e6, 1.3e7] if kind == "options" else [6e6, 1.4e7, 6.2e7])
         row = {"id": self.n, "time": time.strftime("%H:%M:%S"), "ticker": t, "price": 12.5, "size": 1000, "money": money, "side": random.choice(["bull", "bear", "mid", "unk"]),
                "ultra": lt.ultra("option" if kind == "options" else "dark", t, money), "multi": self.n % 3 == 0, "right": "C", "strike": 500, "exp": "2027-01-15", "when": ""}
+        if kind == "options" and row["multi"]:
+            row |= {"side": "combo", "legs": [{"exp": "2027-01-15", "strike": k, "right": r, "size": 1000, "money": money / 2} for k, r in ((500, "C"), (480, "P"))]}
         self.rows[kind].insert(0, row)
 
     def state(self):
         self.tick()
 
         def total(rows):
-            return [{"ticker": r["ticker"], "n": 1, "money": r["money"], "bull": r["money"], "bear": 0, "mid": 0, "unk": 0, "ultra": 0} for r in rows[:8]]
+            return [{"ticker": r["ticker"], "n": 1, "money": r["money"], "bull": r["money"], "bear": 0, "mid": 0, "unk": 0, "combo": 0, "ultra": 0} for r in rows[:8]]
         return {"day": "演示", "option_day": "演示", "option_live": True, "option_sync": None, "dark_sync": None, "now": time.strftime("%H:%M:%S"), "live": True, "index": [{"ticker": s, "price": 100.0, "chg": 0.004} for s in lt.TOP], "top": lt.TOP,
                 "options": self.rows["options"][:300], "dark": self.rows["dark"][:300], "option_total": total(self.rows["options"]), "dark_total": total(self.rows["dark"]),
                 "errors": [], "lag": 2.1, "option_ready": True, "dark_ready": "", "stale": False}
@@ -89,7 +91,8 @@ def server(source, port: int) -> ThreadingHTTPServer:
             if self.path == "/":
                 return self.reply(200, "text/html; charset=utf-8", page.read_bytes())
             if self.path == "/data":
-                return self.reply(200, "application/json", json.dumps(source.state(), ensure_ascii=False).encode())
+                state = source.state() | {"version": hashlib.sha256(page.read_bytes()).hexdigest()[:12]}  # 换了新版，开着的页面自己刷新
+                return self.reply(200, "application/json", json.dumps(state, ensure_ascii=False).encode())
             return self.reply(404, "text/plain", b"")
 
         def reply(self, code, kind, body):

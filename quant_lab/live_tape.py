@@ -43,6 +43,33 @@ def ultra(kind: str, ticker: str, money: float) -> bool:
     return money >= (db.ULTRA if kind == "dark" else ULTRA_INDEX if ticker in lm.INDEX_PROXY else ULTRA)
 
 
+def merge_combos(rows: list[dict], gap_ns: int = 300_000_000) -> list[dict]:
+    """组合单合成一条：同一只股票、相隔 0.3 秒内成交的组合腿。组合不分多空（side = combo）。rows 按时间倒序。
+
+    交易所不公布哪几腿属于同一张单，同一瞬间的两张组合可能被合在一起；只影响显示，不影响存档。
+    """
+    out, open_ = [], {}
+    for r in rows:
+        if not r["multi"]:
+            out.append(r)
+            continue
+        g = open_.get(r["ticker"])
+        if g is None or g["_low"] - r["ns"] > gap_ns:
+            g = open_[r["ticker"]] = {**r, "side": "combo", "legs": {}, "money": 0.0, "ultra": False}
+            out.append(g)
+        g["_low"], g["id"] = r["ns"], min(g["id"], r["id"])
+        g["money"] += r["money"]
+        g["ultra"] = g["ultra"] or r["ultra"]
+        leg = g["legs"].setdefault((r["exp"], r["strike"], r["right"]), {"exp": r["exp"], "strike": r["strike"], "right": r["right"], "size": 0, "money": 0.0})
+        leg["size"] += r["size"]
+        leg["money"] += r["money"]
+    for g in out:
+        if "legs" in g:
+            g["legs"] = sorted(g["legs"].values(), key=lambda x: -x["money"])
+            del g["_low"]
+    return out
+
+
 class Book:
     """去重后的大单。同一毫秒同价同量的几笔算几笔：每次查询里数到几笔，就取历次的最大值。"""
 
@@ -396,17 +423,17 @@ class Tape:
         def total(rows):
             out: dict[str, dict] = {}
             for r in rows:
-                b = out.setdefault(r["ticker"], {"ticker": r["ticker"], "n": 0, "money": 0.0, "bull": 0.0, "bear": 0.0, "unk": 0.0, "mid": 0.0, "ultra": 0})
+                b = out.setdefault(r["ticker"], {"ticker": r["ticker"], "n": 0, "money": 0.0, "bull": 0.0, "bear": 0.0, "unk": 0.0, "mid": 0.0, "combo": 0.0, "ultra": 0})
                 b["n"] += 1
                 b["money"] += r["money"]
-                b[r["side"]] += r["money"]
+                b["combo" if r.get("multi") else r["side"]] += r["money"]
                 b["ultra"] += r["ultra"]
             return sorted(out.values(), key=lambda b: -b["money"])
 
         def show(rows):  # 最新 300 笔，加上全天所有超大单
             return [{k: v for k, v in r.items() if k not in ("at", "prev", "ns", "symbol")} for i, r in enumerate(rows) if i < 300 or r["ultra"]]
         lag = sorted(self.lag)
-        return {"day": self.day, "option_day": self.opt_day, "now": now.strftime("%H:%M:%S"), "top": TOP, "live": self.active(), "index": self.index, "options": show(opts), "dark": show(dark),
+        return {"day": self.day, "option_day": self.opt_day, "now": now.strftime("%H:%M:%S"), "top": TOP, "live": self.active(), "index": self.index, "options": show(merge_combos(opts)), "dark": show(dark),
                 "option_total": total(opts), "dark_total": total(dark), "errors": sorted(self.err), "lag": round(lag[len(lag) // 2], 1) if lag else None,
                 "option_live": self.option_live(), "option_sync": self.option_sync, "dark_sync": self.dark_sync, "option_ready": bool(self.known), "dark_ready": f"{len(self.dark_done)}/{len(self.dark_names)}"
                 if len(self.dark_done) < len(self.dark_names) else "", "stale": self.active() and bool(self.ok) and time.time() - self.ok.get("暗池", 0) > 30}

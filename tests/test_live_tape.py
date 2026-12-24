@@ -178,3 +178,28 @@ def test_open_sealed_reads_recorder_format(monkeypatch):
     monkeypatch.setenv("APCA_API_SECRET_KEY", "other")
     with pytest.raises(ValueError, match="钥匙"):
         lw.open_sealed(blob)
+
+
+def test_combo_legs_become_one_row_without_direction():
+    def leg(i, ms, strike, right, multi=True, ultra=False, ticker="SPX"):
+        return {"id": i, "ns": 10**12 + ms * 1_000_000, "ticker": ticker, "strike": strike, "right": right, "exp": "2027-12-17", "size": 500, "money": 5e6, "multi": multi, "side": "bull", "ultra": ultra}
+    rows = [leg(5, 900, 7000, "C"), leg(4, 160, 7000, "C", ultra=True), leg(3, 100, 7100, "C", multi=False), leg(2, 60, 7000, "C"), leg(1, 0, 7000, "P")]
+    got = lt.merge_combos(rows)
+    assert [r["id"] for r in got] == [5, 1, 3]
+    g = got[1]
+    assert g["side"] == "combo" and g["ultra"] and g["money"] == 15e6 and [(x["strike"], x["right"], x["size"]) for x in g["legs"]] == [(7000, "C", 1000), (7000, "P", 500)]
+    assert got[2]["side"] == "bull" and rows[1]["side"] == "bull"  # 原始记录不变
+    json.dumps(got)
+
+
+def test_window_file_list_is_complete():
+    root = Path(__file__).resolve().parents[1]
+    files = (root / "windows/window-files.txt").read_text().split()
+    assert all((root / f).is_file() for f in files)
+    import subprocess
+    import tempfile
+    with tempfile.TemporaryDirectory() as d:  # 只有名单里的文件也能启动
+        for f in files:
+            (Path(d) / f).parent.mkdir(parents=True, exist_ok=True)
+            (Path(d) / f).write_bytes((root / f).read_bytes())
+        subprocess.run([sys.executable, "scripts/live_window.py", "--help"], cwd=d, check=True, capture_output=True)

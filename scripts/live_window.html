@@ -10,7 +10,7 @@ button,select{background:var(--card);color:var(--fg);border:1px solid var(--line
 button.on{border-color:var(--hot);color:var(--hot)}button:focus-visible,select:focus-visible{outline:2px solid var(--hot)}
 main{flex:1;min-height:0;display:grid;grid-template-columns:1.25fr 1fr;gap:10px;padding:10px 14px}
 section{background:var(--card);border:1px solid var(--line);border-radius:8px;display:flex;flex-direction:column;min-height:0}
-h2{font-size:14px;margin:0;padding:9px 12px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;gap:8px}h2 span{font-weight:400}h2 b{font-weight:600}
+h2{font-size:14px;margin:0;padding:9px 12px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;gap:8px}h2 span{font-weight:400}h2 b{font-weight:600}td.c{white-space:normal}
 .list{overflow:auto;flex:1}table{width:100%;border-collapse:collapse}td,th{padding:5px 8px;text-align:left;white-space:nowrap;border-bottom:1px solid var(--line)}
 th{position:sticky;top:0;background:var(--card);color:var(--dim);font-weight:400}td.r,th.r{text-align:right}
 tr.ultra td{background:#2a2412}tr.ultra .m{color:var(--hot);font-weight:700}tr.new td{animation:f 4s}@keyframes f{from{background:#31506b}}
@@ -34,7 +34,7 @@ main[data-tab=t] h2 b{display:block;font-size:15px;padding-top:6px}
 .list td{display:block;padding:0;border:0;background:none!important}.list tr.ultra{background:#2a2412;box-shadow:inset 3px 0 var(--hot)}.list tr.new{animation:f 4s}
 .list td:nth-child(2){grid-area:1/1;font-size:13px}.list td:nth-child(3){grid-area:1/2;font-weight:600;font-size:16px}.list td.m{grid-area:1/4;font-size:16px;font-weight:600}
 .list td:nth-child(1){grid-area:2/4;color:var(--dim);font-size:13px;text-align:right}
-#o td:nth-child(4){grid-area:2/2/auto/4;color:var(--dim);font-size:13px;overflow:hidden;text-overflow:ellipsis}#o td:nth-child(5){grid-area:1/3;color:var(--dim);font-size:13px;text-align:left}#o td:nth-child(5)::after{content:" 张"}
+#o td:nth-child(4){grid-area:2/2/auto/4;color:var(--dim);font-size:13px;white-space:normal}#o td:nth-child(5){grid-area:1/3;color:var(--dim);font-size:13px;text-align:left}#o td:nth-child(5):not(:empty)::after{content:" 张"}
 #d td:nth-child(4){grid-area:2/2/auto/4;color:var(--dim);font-size:13px;text-align:left}#d td:nth-child(4)::before{content:"成交价 "}
 .sum td,.sum th{padding:9px 6px;font-size:14px}.sum th{position:static}.sum td:first-child,.sum th:first-child{padding-left:14px;font-weight:600}.sum td:last-child,.sum th:last-child{padding-right:14px}
 footer{padding:8px 14px calc(8px + env(safe-area-inset-bottom));font-size:11px}footer .more{display:none}}
@@ -45,18 +45,20 @@ footer{padding:8px 14px calc(8px + env(safe-area-inset-bottom));font-size:11px}f
 <div id="tabs"><button data-t="o" class="on">期权</button><button data-t="d">暗池</button><button data-t="t">合计</button></div>
 <main data-tab="o">
 <section id="so"><h2><b>期权大单</b> <span class="dim" id="on"></span></h2><div class="list"><table><thead><tr><th>时间</th><th></th><th>代码</th><th>合约</th><th class="r">张数</th><th class="r">金额</th></tr></thead><tbody id="o"></tbody></table></div>
-<div class="sum"><table><thead><tr><th>今日合计</th><th class="r">笔数</th><th class="r">看多</th><th class="r">看空</th><th class="r">中间/不明</th></tr></thead><tbody id="ot"></tbody></table></div></section>
+<div class="sum"><table><thead><tr><th>今日合计</th><th class="r">笔数</th><th class="r">看多</th><th class="r">看空</th><th class="r">组合/不明</th></tr></thead><tbody id="ot"></tbody></table></div></section>
 <section id="sd"><h2><b>暗池大单</b> <span class="dim" id="dn"></span></h2><div class="list"><table><thead><tr><th>时间</th><th></th><th>代码</th><th class="r">价格</th><th class="r">金额</th></tr></thead><tbody id="d"></tbody></table></div>
 <div class="sum"><table><thead><tr><th>今日合计</th><th class="r">笔数</th><th class="r">偏买</th><th class="r">偏卖</th><th class="r">不明</th></tr></thead><tbody id="dt"></tbody></table></div></section>
 </main>
-<footer>🟢 看多 / 偏买　🔴 看空 / 偏卖　⚪ 中间　❓ 没有报价，不猜。方向是推断，不构成投资建议。<span class="more">大单也可能是对冲。黄色 = 超大单：个股期权 ≥500万，SPX / NDX ≥1000万，暗池 ≥5000万。夜盘 21:00–4:00 显示 ≥100万的场外单；期权没有夜盘。</span></footer>
+<footer>🟢 看多 / 偏买　🔴 看空 / 偏卖　⚪ 中间　🔗 组合单，不分多空　❓ 没有报价，不猜。方向是推断，不构成投资建议。<span class="more">大单也可能是对冲。黄色 = 超大单：个股期权 ≥500万，SPX / NDX ≥1000万，暗池 ≥5000万。夜盘 21:00–4:00 显示 ≥100万的场外单；期权没有夜盘。</span></footer>
 <script>
-const $=i=>document.getElementById(i),M={bull:'🟢',bear:'🔴',mid:'⚪',unk:'❓'};
-let only=false,sound=false,pick='',seen=null,last=null,fails=0,day='',ctx=null;
+const $=i=>document.getElementById(i),M={bull:'🟢',bear:'🔴',mid:'⚪',unk:'❓',combo:'🔗'};
+let ver='',only=false,sound=false,pick='',seen=null,last=null,fails=0,day='',ctx=null;
 const money=v=>!v?'—':v>=1e8?(v/1e8).toFixed(2)+'亿':Math.round(v/1e4).toLocaleString()+'万';
 function row(cells,cls){const tr=document.createElement('tr');if(cls)tr.className=cls;for(const c of cells){const td=document.createElement('td');td.textContent=c[0];if(c[1])td.className=c[1];tr.append(td)}return tr}
 function fill(id,rows,make){const f=document.createDocumentFragment();for(const r of rows)f.append(make(r));$(id).replaceChildren(f)}
 let top6=false,tops=[];try{top6=localStorage.getItem('top')==='1'}catch(e){}
+const day6=(e,y)=>(e.slice(0,4)!==y?e.slice(2,4)+'年':'')+Number(e.slice(5,7))+'/'+Number(e.slice(8)),leg=(l,y)=>day6(l.exp,y)+' '+l.strike+(l.right==='C'?'看涨':'看跌')+' '+l.size.toLocaleString()+'张';
+const contract=(r,y)=>!r.legs?day6(r.exp,y)+' '+r.strike+(r.right==='C'?' 看涨':' 看跌'):'组合 '+r.legs.slice(0,3).map(l=>leg(l,y)).join(' + ')+(r.legs.length>3?' 等'+r.legs.length+'种合约':'');
 const mine=t=>pick?t===pick:!top6||tops.includes(t),keep=r=>(!only||r.ultra)&&mine(r.ticker);
 function beep(){if(!sound||!ctx)return;[880,1175].forEach((h,i)=>{const o=ctx.createOscillator(),g=ctx.createGain(),t=ctx.currentTime+i*.16;o.frequency.value=h;g.gain.setValueAtTime(.15,t);g.gain.exponentialRampToValueAtTime(.001,t+.15);o.connect(g).connect(ctx.destination);o.start(t);o.stop(t+.16)})}
 function draw(s,fresh){
@@ -66,9 +68,9 @@ function draw(s,fresh){
  st.className=s.stale||s.errors.includes('准备')?'down':s.live?'up':'dim';
  $('index').replaceChildren(...s.index.map(x=>{const e=document.createElement('span');e.textContent=x.ticker+' '+x.price.toFixed(2)+' '+(x.chg>=0?'+':'')+(x.chg*100).toFixed(2)+'%';e.className=x.chg>=0?'up':'down';return e}));
  const y=s.now&&s.day.slice(0,4);
- fill('o',s.options.filter(keep),r=>row([[r.time],[M[r.side]],[r.ticker],[(r.exp.slice(0,4)!==y?r.exp.slice(2,4)+'年':'')+Number(r.exp.slice(5,7))+'/'+Number(r.exp.slice(8))+' '+r.strike+(r.right==='C'?' 看涨':' 看跌')+(r.multi?' 组合':'')],[r.size.toLocaleString(),'r'],[money(r.money),'r m']],(r.ultra?'ultra ':'')+(fresh.has('o'+r.id)?'new':'')));
+ fill('o',s.options.filter(keep),r=>row([[r.time],[M[r.side]],[r.ticker],[contract(r,y),'c'],[r.legs?'':r.size.toLocaleString(),'r'],[money(r.money),'r m']],(r.ultra?'ultra ':'')+(fresh.has('o'+r.id)?'new':'')));
  fill('d',s.dark.filter(keep),r=>row([[r.time],[M[r.side]],[r.ticker+(r.when?' '+r.when:'')],[r.price.toFixed(2),'r'],[money(r.money),'r m']],(r.ultra?'ultra ':'')+(fresh.has('d'+r.id)?'new':'')));
- const tot=b=>row([[b.ticker],[b.n,'r'],[money(b.bull),'r up'],[money(b.bear),'r down'],[money(b.mid+b.unk),'r dim']]);
+ const tot=b=>row([[b.ticker],[b.n,'r'],[money(b.bull),'r up'],[money(b.bear),'r down'],[money(b.mid+b.unk+(b.combo||0)),'r dim']]);
  fill('ot',s.option_total.filter(b=>mine(b.ticker)),tot);fill('dt',s.dark_total.filter(b=>mine(b.ticker)),tot);
  $('on').textContent=(s.option_live?'':s.option_day?s.option_day.slice(5)+' 收盘 ':'')+(s.option_ready?'':'正在读取… ')+(s.errors.includes('期权')||s.errors.includes('合约名单')?'⚠️ 部分没读到 ':'')+(s.errors.includes('方向补录')||s.errors.includes('私库对账')?'⚠️ 没和 GitHub 对上，自动重试 ':'')+(s.option_sync&&!s.option_live?'✓ '+s.option_sync:'')+(s.lag&&s.option_live?'从成交到这里约 '+s.lag+' 秒':'');
  $('dn').textContent=s.dark_ready?'正在补今天前面的 '+s.dark_ready:s.errors.includes('暗池')?'⚠️ 没读到，正在重试':s.dark_sync?'✓ '+s.dark_sync:'';
@@ -77,6 +79,7 @@ function draw(s,fresh){
 }
 async function tick(){
  try{const s=await(await fetch('/data',{cache:'no-store'})).json();fails=0;
+  if(ver&&s.version!==ver)return location.reload();ver=s.version;
   if(s.day+s.option_day!==day){day=s.day+s.option_day;seen=null}
   tops=s.top;const ids=[...s.options.map(r=>['o'+r.id,r]),...s.dark.map(r=>['d'+r.id,r])],quiet=!seen||!s.option_ready||s.dark_ready||!s.live;
   const fresh=new Set(quiet?[]:ids.filter(x=>!seen.has(x[0])).map(x=>x[0]));
