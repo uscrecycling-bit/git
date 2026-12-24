@@ -132,7 +132,49 @@ def test_dark_store(tmp_path, monkeypatch):
 def test_dark_store_covers_whole_day(monkeypatch):
     import dark_trades_store as ds
     seen = []
-    monkeypatch.setattr(ds.db, "big_prints", lambda sym, b, ses: seen.append(b) or [])
+    monkeypatch.setattr(ds.db, "big_prints", lambda sym, b, ses, floor: seen.append(b) or [])
     ds.rows("SPY", DAY, BOUNDS)
     a, b = seen[0]
     assert a - ds.db.PRE_OPEN == pd.Timestamp("2026-12-22 21:00", tz=ad.NY) and b + ds.db.AFTER_CLOSE == pd.Timestamp(f"{DAY} 20:00", tz=ad.NY)
+
+
+def test_reconcile_adopts_archive(tape):
+    import io
+
+    import dark_trades_store as ds
+    import option_trades_store as os_
+    ns = lt.sides.trade_ns("2026-12-23T15:00:00.123456789Z")
+    a, b = "NVDA270115C00200000", "NVDA270115C00210000"
+    tape.options.add([tape.option_trade(trade(a, 10, 2000))])
+    tape.dark.add([(("SPY", ns, 700.0, 9000.0), {"ns": ns, "ticker": "SPY", "price": 700.0, "size": 9000.0, "money": 6.3e6, "side": "bear", "when": "", "ultra": False, "time": "10:00:00"})])
+
+    def opt(sym, k, side):
+        return dict(zip(os_.COLS, [DAY, "10:00:00.123", "NVDA", sym, "2027-01-15", "看涨", k, 10.0, 2000, 2000000, "", "I", None, None, side], strict=True))
+
+    def dark(at, when, size, side, void=""):
+        return dict(zip(ds.COLS, [DAY, at, "SPY", when, 700.0, size, round(700.0 * size), "", void, None, None, side], strict=True))
+    files = {"option_trades": pd.DataFrame([opt(a, 200, "看多"), opt(b, 210, "不明")]),
+             "darkpool_trades": pd.DataFrame([dark("10:00:00.123", "盘中", 9000.0, "偏买"), dark("21:05:00.000", "夜盘", 2000.0, "偏卖"), dark("11:00:00.000", "盘中", 9000.0, "偏买", "是")])}
+
+    def archive(box, day):
+        f = io.BytesIO()
+        files[box].to_csv(f, index=False)
+        return f.getvalue()
+    tape.archive = archive
+    tape.sync()
+    assert tape.option_sync == "和私库一致 2 笔（刚补 1 笔）"
+    for _ in range(2):  # 重复对账结果不变
+        tape.sync()
+        assert {r["symbol"]: r["side"] for r in tape.options.all()} == {a: "bull", b: "unk"} and tape.option_sync == "和私库一致 2 笔"
+        assert [(r["when"], r["side"]) for r in tape.dark.all()] == [("", "bull"), ("夜盘", "bear")] and tape.dark_sync == "和私库一致 2 笔"
+    assert tape.dark.all()[1]["ns"] == lt.sides.trade_ns("2026-12-23T02:05:00Z")
+
+
+def test_open_sealed_reads_recorder_format(monkeypatch):
+    pytest.importorskip("cryptography")
+    monkeypatch.setenv("APCA_API_SECRET_KEY", "k")
+    blob = lt.sides.seal({"quotes": {"a": [1, 2, 3]}, "spans": []})
+    assert lw.open_sealed(blob)["quotes"] == {"a": [1, 2, 3]}
+    monkeypatch.setenv("APCA_API_SECRET_KEY", "other")
+    with pytest.raises(ValueError, match="钥匙"):
+        lw.open_sealed(blob)
