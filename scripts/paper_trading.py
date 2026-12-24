@@ -1,4 +1,4 @@
-"""Alpaca 模拟账户 · 短 / 中 / 长三线自动操作（设计见 shared/设计/Alpaca模拟账户-三线操作系统-V1.0.md）。
+"""Alpaca 模拟账户 · 短 / 中 / 长三线自动操作（设计见 shared/设计/SQRC操作系统-V2.0.md；选股和执行细节沿用 V1.0）。
 
 只连 Alpaca **模拟**地址（PAPER_URL 写死），启动时校验账号是模拟账户（account_number 以 PA 开头），否则退出。
 用户 2026-12-06 批准；Claude 专门负责。不碰真实账户，不构成投资建议。
@@ -30,12 +30,15 @@ DATA_URL = "https://data.alpaca.markets"        # 只读行情（现价、当日
 
 LINES = {  # 资金占比、最多几只、单笔风险（占总资金）、订单前缀
     # 用户 2026-12-06：“先注重在中短线跟中线，长线不要” → 长线停用（share 0），资金给短线 40%、中线 60%
+    # 2026-12-24 V2.0：中线最多 5 只 × 单只 10%，实际只能用 50%，额度改为 50%
     "短线": {"share": 0.40, "max_n": 4, "risk": 0.005, "pre": "S"},
-    "中线": {"share": 0.60, "max_n": 5, "risk": 0.01, "pre": "M"},
+    "中线": {"share": 0.50, "max_n": 5, "risk": 0.01, "pre": "M"},
     "长线": {"share": 0.0, "max_n": 0, "risk": 0.01, "pre": "L"},
 }
 MAX_POS = 0.10       # 单只 ≤ 总资金 10%
 MONTH_STOP = -0.06   # 当月亏 6% 暂停新开仓
+DRAWDOWN_STOP = -0.12  # 从最高净值回撤 12%：停开新仓，直到在 开关.json 写“回撤重置日”（用户 2026-12-24）
+SECTOR_MAX = 0.30    # 同一行业 ≤ 总资金 30%；共振榜没有行业的（标为 SPY）无法检查
 LONG_STOP = 0.15     # 长线止损 15%
 COLS = ["线", "代码", "入场日", "入场价", "股数", "止损", "初始风险", "批次", "已减半", "状态", "备注"]
 
@@ -121,11 +124,12 @@ def not_correlated(t: str, held: list, day=None, hi: float = 0.7) -> bool:
 
 
 def shares(equity: float, line: str, px: float, stop: float, line_room: float, gate: float, batch: float = 1.0) -> int:
-    """股数 = min(单笔风险 ÷ 每股风险, 单只 10%, 该线剩余额度) × 大盘闸门 × 批次比例。"""
+    """股数 = min(单笔风险 × 闸门 ÷ 每股风险, 单只 10% × 闸门, 剩余额度) × 批次比例。
+    V1 的闸门只减风险，止损近时被 10% 上限盖住，减半没有效果（HPQ 2026-12-23）。"""
     if px <= 0 or stop >= px:
         return 0
     risk = equity * LINES[line]["risk"] * gate
-    n = min(risk / (px - stop), equity * MAX_POS / px, max(line_room, 0) / px) * batch
+    n = min(risk / (px - stop), equity * MAX_POS * gate / px, max(line_room, 0) / px) * batch
     return max(int(n), 0)
 
 
@@ -347,37 +351,75 @@ def month_paused(equity: float) -> bool:
     return equity / float(prev["净值"].iloc[-1]) - 1 <= MONTH_STOP
 
 
+def drawdown_paused(equity: float) -> bool:
+    """从最高净值回撤超过 12% 就停开新仓；触发后不会因为反弹自动恢复，要人工写“回撤重置日”。"""
+    p, sw = D / "净值.csv", D / "开关.json"
+    nv = pd.read_csv(p, parse_dates=["日期"]) if p.is_file() else pd.DataFrame(columns=["日期", "净值"])
+    since = json.loads(sw.read_text(encoding="utf-8")).get("回撤重置日", "") if sw.is_file() else ""
+    if since:
+        nv = nv[nv["日期"] >= pd.Timestamp(since)]
+    v = pd.Series([*nv["净值"].astype(float), float(equity)])
+    return bool((v / v.cummax() - 1).min() <= DRAWDOWN_STOP)
+
+
+def market_gate(status: str, above200: bool) -> dict:
+    """操作系统第 ① 步：大盘状态 → 总仓位上限、两条线额度、新仓系数。状态读不到按“承压”。"""
+    if "调整" in status:
+        return {"状态": "调整中", "上限": 0.0, "系数": 0.0, "额度": {"短线": 0.0, "中线": 0.0}}
+    if "确认上升" in status and above200:
+        return {"状态": "确认上升", "上限": 0.90, "系数": 1.0, "额度": {"短线": 0.40, "中线": 0.50}}
+    return {"状态": "承压", "上限": 0.50, "系数": 0.5, "额度": {"短线": 0.20, "中线": 0.30}}
+
+
+def current_gate() -> dict:
+    spyb = kline("SPY")
+    try:
+        import resonance_board as rb  # noqa: PLC0415
+        status = str(rb.market_status(spyb)["状态"])
+    except Exception:  # noqa: BLE001
+        status = ""
+    return market_gate(status, bool(spyb["Close"].iloc[-1] >= spyb["Close"].tail(200).mean()))
+
+
+def gate_text(g: dict, equity: float, mv: dict) -> str:
+    used = sum(mv.values()) / equity if equity else 0.0
+    why = ("大盘调整中" if g["系数"] == 0 else "当月亏损到 6%" if month_paused(equity) else "从最高点回撤到 12%" if drawdown_paused(equity)
+           else "已到上限" if used >= g["上限"] else "")
+    return f"🚦 大盘{g['状态']}：总仓位上限 {g['上限']:.0%}，已用 {used:.0%}" + (f"，不开新仓（{why}）" if why else "")
+
+
+def sector(rr: pd.DataFrame, t: str) -> str:
+    v = str(rr.at[t, "行业"]) if t in rr.index and "行业" in rr else ""
+    return {"SMH": "XLK", "SPY": "", "nan": ""}.get(v, v)
+
+
 def plan(s: pd.DataFrame, equity: float, mv: dict, month_start: bool) -> tuple[list, list]:
     """返回（卖单计划, 买单计划）。只用 data/resonance_board.csv 与 data/kline（上一交易日收盘）。"""
     r = pd.read_csv(ROOT / "data/resonance_board.csv")
     rr = r.set_index("代码")
     value, good = value_lists()
-    spyb = kline("SPY")
-    spy = spyb["Close"]
-    gate = 0.5 if spy.iloc[-1] < spy.tail(200).mean() else 1.0
-    try:  # 欧奈尔大盘状态：“调整中”才暂停短线；“上升承压”只减半（闸门已减半）
-        import resonance_board as rb  # noqa: PLC0415
-        oneil = rb.market_status(spyb)["状态"]
-    except Exception:  # noqa: BLE001
-        oneil = ""
+    g = current_gate()
+    gate = g["系数"]
     sells = []
     for i, p in s[s["状态"] == "持有"].iterrows():
         act, why = exit_reason(p, rr.loc[p["代码"]] if p["代码"] in rr.index else None, kline(p["代码"]), value, good, month_start)
         if act:
             sells.append({"i": i, "代码": p["代码"], "动作": act, "原因": why})
     buys = []
-    if month_paused(equity):
+    total = equity * g["上限"] - sum(mv.values())  # 总仓位剩余额度；当天要卖的先不算腾出来，次日再用
+    if gate <= 0 or total <= 0 or month_paused(equity) or drawdown_paused(equity):
         return sells, buys
     active = s[s["状态"].isin(["持有", "待成交"])]
     taken = set(active["代码"])
     held = list(taken)
+    by_sector: dict[str, float] = {}
+    for t, v in mv.items():
+        by_sector[sector(rr, t)] = by_sector.get(sector(rr, t), 0.0) + v
     for line, cfg in LINES.items():
         if cfg["max_n"] <= 0:
             continue  # 停用的线
-        if line == "短线" and "调整" in str(oneil):
-            continue  # 欧奈尔“调整中”：短线暂停
         mine = active[active["线"] == line]
-        room = equity * cfg["share"] - sum(mv.get(t, 0.0) for t in mine["代码"])
+        room = equity * g["额度"].get(line, cfg["share"]) - sum(mv.get(t, 0.0) for t in mine["代码"])
         slots = cfg["max_n"] - len(mine)
         if line == "长线":
             if not month_start:
@@ -395,7 +437,7 @@ def plan(s: pd.DataFrame, equity: float, mv: dict, month_start: bool) -> tuple[l
         else:
             cand = pick_short(r, taken, 3 * cfg["max_n"])
         for _, row in cand.iterrows():
-            if slots <= 0 or room <= 0:
+            if slots <= 0 or room <= 0 or total <= 0:
                 break
             t = row["代码"]
             if not not_correlated(t, held):
@@ -407,13 +449,17 @@ def plan(s: pd.DataFrame, equity: float, mv: dict, month_start: bool) -> tuple[l
             stop = stop_for(line, row, a)
             lim = round(float(row["收盘"]) + 0.3 * a, 2) if line == "短线" else None
             px = lim or float(row["收盘"])
-            n = shares(equity, line, px, stop, room, gate, 1 / 3 if line == "长线" else 1.0)
+            sec = sector(rr, t)
+            left = equity * SECTOR_MAX - by_sector.get(sec, 0.0) if sec else room
+            n = shares(equity, line, px, stop, min(room, total, left), gate, 1 / 3 if line == "长线" else 1.0)
             if n <= 0:
                 continue
             buys.append({"线": line, "代码": t, "股数": n, "类型": "limit" if lim else "market", "限价": lim, "止损": stop})
             taken.add(t)
             held.append(t)
             room -= n * px
+            total -= n * px
+            by_sector[sec] = by_sector.get(sec, 0.0) + n * px
             slots -= 1
     return sells, buys
 
@@ -444,7 +490,7 @@ def run_open(api: Paper) -> list[str]:
     mv = {t: float(p["market_value"]) for t, p in pos.items()}
     equity = float(api.get("/v2/account")["equity"])
     sells, buys = plan(s, equity, mv, first_trading_day_of_month(api))
-    log = []
+    log = [gate_text(current_gate(), equity, mv)]
     for x in sells:
         p = s.loc[x["i"]]
         t = p["代码"]
@@ -462,6 +508,8 @@ def run_open(api: Paper) -> list[str]:
             s.at[x["i"], "状态"] = "已卖出"
         else:
             s.at[x["i"], "已减半"] = "1"
+            if p["线"] == "短线" and float(p["入场价"]) > float(p["止损"]):  # V2.0 💭：剩余部分止损提到买入价，guard 步骤重挂
+                s.at[x["i"], "止损"] = f"{float(p['入场价']):.2f}"
         s.at[x["i"], "备注"] = (p["备注"] + f"｜{date.today()} {x['原因']}").strip("｜")
         log.append(f"🔴 {p['线']} 卖 {t} {n} 股：{x['原因']}")
     # GitHub 定时常延迟数小时：开盘 1 小时后才跑到这里就不再开新仓（规则是“次日开盘入场”），离场照做
@@ -487,7 +535,7 @@ def run_open(api: Paper) -> list[str]:
         log.append(f"🟢 {b['线']} 买 {b['代码']} {b['股数']} 股（{'限价 ' + format(b['限价'], '.2f') if b['限价'] else '市价'}，止损 {b['止损']:.2f}）")
     save_state(s)
     (D / "开盘日.txt").write_text(date.today().isoformat() + "\n", encoding="utf-8")
-    return log or ["今天没有买卖"]
+    return log if len(log) > 1 else [*log, "今天没有买卖"]
 
 
 def run_guard(api: Paper) -> list[str]:
@@ -525,11 +573,11 @@ def run_close(api: Paper) -> list[str]:
 def report(s: pd.DataFrame, nv: pd.DataFrame, pos: dict) -> None:
     first, last = nv.iloc[0], nv.iloc[-1]
     L = [f"# Alpaca 模拟账户 · 三线 · {last['日期']}", "",
-         "💭 Alpaca **模拟账户**（paper），不碰真实账户，不构成投资建议。规则：`shared/设计/Alpaca模拟账户-三线操作系统-V1.0.md`；Claude 负责。", "",
+         "💭 Alpaca **模拟账户**（paper），不碰真实账户，不构成投资建议。规则：`shared/设计/SQRC操作系统-V2.0.md`；Claude 负责。", "",
          f"**净值** {float(last['净值']):,.0f}（自 {first['日期']} {float(last['净值']) / float(first['净值']) - 1:+.2%}；同期 SPY {spy_text(nv)}）　现金 {float(last['现金']):,.0f}", ""]
     for ln in [x for x in LINES if LINES[x]["max_n"] > 0 or (s["线"] == x).any()]:
         rows = s[(s["线"] == ln) & (s["状态"].isin(["持有", "待成交"]))]
-        L += [f"## {ln}（目标 {LINES[ln]['share']:.0%}，最多 {LINES[ln]['max_n']} 只）", ""]
+        L += [f"## {ln}（最多 {LINES[ln]['share']:.0%}，大盘承压时减少，最多 {LINES[ln]['max_n']} 只）", ""]
         if rows.empty:
             L += ["空仓。", ""]
             continue
