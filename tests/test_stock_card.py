@@ -79,8 +79,16 @@ def test_waves_say_when_rules_are_broken():
         return pd.DataFrame({"Open": c, "High": c + 0.5, "Low": c - 0.5, "Close": c, "Volume": 1e6}, index=idx)
     w = sc.waves(path(120, 100, 130, 115, 160, 145))  # 4 浪在 1 浪上面：没犯规
     assert w["ok"] and w["ends"][-1][2] == "4?" and "跌破 130 就是数错" in w["text"], w
-    w = sc.waves(path(120, 100, 130, 115, 160, 118))  # 4 浪跌进 1 浪
-    assert not w["ok"] and "数不清" in w["text"], w
+    w = sc.waves(path(120, 100, 130, 115, 160, 118))  # 4 浪跌进 1 浪，3 浪又比 1 浪长：不是楔形
+    assert not w["ok"] and "4 浪进了 1 浪，数不清" in w["text"], w
+    w = sc.waves(path(120, 100, 150, 120, 160, 135))  # 一浪比一浪短：楔形例外
+    assert not w["ok"] and "像楔形" in w["text"] and "跌破 130 就是数错" in w["text"], w
+    w = sc.waves(path(120, 100, 140, 120, 150, 141.5, 160))  # 3 浪比 1 浪短：5 浪不能再比 3 浪长
+    assert w["ok"] and "涨过 172 就是数错" in w["text"], w
+    w = sc.waves(path(120, 100, 140, 120, 150, 141.5, 180))
+    assert not w["ok"] and "3 浪最短" in w["text"], w
+    w = sc.waves(path(120, 160, 130, 145, 100, 115))  # 下跌反过来
+    assert w["ok"] and "涨过 130 就是数错" in w["text"], w
 
 
 def test_candle_needs_place_and_volume():
