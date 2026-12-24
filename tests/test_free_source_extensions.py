@@ -71,6 +71,31 @@ class FreeSourceTests(unittest.TestCase):
             self.assertEqual(dest.read_text(), "old")
             self.assertEqual(json.loads((Path(d) / "status.json").read_text())["sources"]["treasury"]["status"], "failed")
 
+    def test_eia_browser_agent_and_fixture(self):
+        captured = {}
+
+        class Response:
+            def read(self, _n):
+                return b"xls"
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_args):
+                return False
+
+        def fake_open(req, timeout=0):
+            captured["agent"] = req.get_header("User-agent")
+            return Response()
+
+        with patch.object(m.urllib.request, "urlopen", fake_open):
+            self.assertEqual(m.fetch_bytes(m.EIA_XLS, headers=m.EIA_HEADERS), b"xls")
+        self.assertIn("Mozilla", captured["agent"])
+        fixture = Path(__file__).resolve().parents[1] / "tests/fixtures/eia_wce_min.xls"
+        rows = m.parse_eia(fixture.read_bytes(), "now")
+        self.assertEqual(rows[-1]["date"], "2026-12-12")
+        self.assertEqual(rows[-1]["source"], "EIA")
+
 
 if __name__ == "__main__":
     unittest.main()
