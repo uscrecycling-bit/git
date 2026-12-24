@@ -28,7 +28,7 @@ README = """# 期权完整单子（自动更新，只读）
 
 - `<日期>.csv`：合计 ≥ 100 万美元的每一张单，组合的几条腿已合成一张。`<日期>.md`：金额最大的单子，方便直接看。
 - 🟢 BUY CALL、SELL PUT；🔴 SELL CALL、BUY PUT；⚪ 分不出买卖。买卖由成交价和当时报价推断。
-- 组合的金额是各条腿相加，不是实际付出的钱；UNCLEAR = 分不清，NEUTRAL = 不赌涨跌。
+- 组合的金额是各条腿相加，不是实际付出的钱；价差另写 Net debit / credit、保本和最多赚亏。价差和蝶式的方向看整张净价；UNCLEAR = 分不清，NEUTRAL = 不赌涨跌。
 - 可能是平仓、对冲或换仓，要等 OI（option_oi/）才知道。不是买卖信号；不能公开或转发。
 """
 
@@ -36,7 +36,7 @@ README = """# 期权完整单子（自动更新，只读）
 def rows(d: pd.DataFrame, day: str, spot, oi: dict[str, float]) -> list[dict]:
     """d = option_trades 的一天；spot(代码, 时间) → 现价或 None（没有现价的照记，只是不写现价和价内价外）。"""
     trades = [{"ticker": x["代码"], "ns": int(pd.Timestamp(f"{day} {x['时间']}").value), "time": x["时间"], "symbol": x["合约"], "size": x["张数"],
-               "money": float(x["成交额"]), "multi": x["组合单"] == "是", "side": SIDE.get(x["推断方向"], "unk")} for x in d.to_dict("records")]
+               "money": float(x["成交额"]), "multi": x["组合单"] == "是", "side": SIDE.get(x["推断方向"], "unk"), "bid": x["买价"], "ask": x["卖价"]} for x in d.to_dict("records")]
     info = {x["合约"]: {"oi": oi.get(x["合约"]), "volume": v if pd.notna(v := x.get("当日总量")) else None} for x in d.to_dict("records")}
     how = {(x["合约"], x["时间"]): x["成交方式"] for x in d.to_dict("records") if isinstance(x.get("成交方式"), str) and x["成交方式"]}
     quotes = {(x["合约"], x["时间"]): (x["买价"], x["卖价"]) for x in d.to_dict("records") if pd.notna(x["买价"]) and pd.notna(x["卖价"])}
