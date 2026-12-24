@@ -7,7 +7,7 @@ BG, LINE, FG, DIM, GREEN, RED, GREY, WHITE = "#060606", "#2b2b2b", "#f2f2f2", "#
 ETFS = {"SPY", "QQQ", "IWM", "DIA", "SMH", "SOXX", "BIL", "SGOV", "GLD", "IVE"}
 INDEXES = {"SPX", "NDX"}
 X = [0, 2.3, 4.9, 6.6, 9.5, 11.8, 13.9, 15.4]  # 列边界
-XO = [0, 2.2, 4.5, 6.3, 8.8, 11.9, 16.6, 18.0]
+XO = [0, 2.2, 4.6, 6.6, 9.1, 13.3, 18.0, 19.6]
 
 
 def usd(v: float) -> str:
@@ -21,7 +21,7 @@ def _canvas(title: str, heads: list[str], n: int, cols: list[float], note: str):
 
     plt.rcParams["font.sans-serif"] = ["Noto Sans CJK SC", "Noto Sans CJK JP", "WenQuanYi Zen Hei", "DejaVu Sans"]
     plt.rcParams["axes.unicode_minus"] = False
-    fig, ax = plt.subplots(figsize=(13.5, 0.46 * (n + 4.6)), facecolor=BG)
+    fig, ax = plt.subplots(figsize=(max(13.5, 0.785 * cols[-1]), 0.46 * (n + 4.6)), facecolor=BG)
     fig.subplots_adjust(0, 0, 1, 1)
     ax.set_xlim(-0.4, cols[-1] + 0.4)
     ax.set_ylim(n + 2.5, -2.1)
