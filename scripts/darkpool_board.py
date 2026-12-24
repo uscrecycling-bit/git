@@ -19,7 +19,7 @@ from quant_lab import darkpool_board as db  # noqa: E402
 from quant_lab import sip_sessions as ss  # noqa: E402
 
 OUT = ROOT / "reports" / "darkpool_board"
-EXTRA = ["AMZN", "IWM", "AVGO", "PANW", "GLD", "IVE", "BIL", "SGOV"]
+EXTRA = ["AMZN", "IWM", "AVGO", "PANW", "GLD", "IVE", "BIL", "SGOV", "IBIT"]
 GREEN, RED, GREY, FG = "#3ddc84", "#ff5a5f", "#8b949e", "#e6edf3"
 
 

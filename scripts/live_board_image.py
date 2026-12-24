@@ -4,7 +4,7 @@ from __future__ import annotations
 import io
 
 BG, LINE, FG, DIM, GREEN, RED, GREY, WHITE = "#060606", "#2b2b2b", "#f2f2f2", "#9a9a9a", "#4fd896", "#f0465a", "#8b949e", "#e4dcf2"
-ETFS = {"SPY", "QQQ", "IWM", "DIA", "SMH", "SOXX", "BIL", "SGOV", "GLD", "IVE"}
+ETFS = {"SPY", "QQQ", "IWM", "DIA", "SMH", "SOXX", "BIL", "SGOV", "GLD", "IVE", "IBIT"}
 INDEXES = {"SPX", "NDX"}
 TOP = 16  # 横版一屏放 16 只，其余写在底部一行
 X = [0, 2.3, 4.6, 6.3, 9.1, 11.8, 14.0, 15.4]  # 列边界

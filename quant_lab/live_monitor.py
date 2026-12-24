@@ -23,7 +23,7 @@ from quant_lab import sip_sessions as ss
 INDEXES = ["SPY", "QQQ", "IWM", "DIA", "SMH"]
 OPTIONS = ["SPX", "SPY", "QQQ", "IWM", "MU", "NVDA", "TSLA", "SPCX", "VST", "GOOGL", "META", "MSFT", "AMZN",
            "ANT", "PLTR", "TSM", "AMD", "SMH", "NDX",
-           "AAPL", "AVGO"]  # 第二行按用户 2026-12-23 样图补
+           "AAPL", "AVGO", "IBIT"]  # 第二行按用户 2026-12-23 样图补
 SECTORS = {"XLC": "通信", "XLK": "科技", "SMH": "半导体", "XLE": "能源", "XLI": "工业", "XLRE": "地产", "XLY": "可选消费", "XLU": "公用事业",
            "XLF": "金融", "XLB": "材料", "XLV": "医疗", "XLP": "必需消费"}  # 用户 2026-12-23：这些板块需要关注
 SLOTS = ("10:12", "12:12", "14:12", "16:12")
