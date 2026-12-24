@@ -21,7 +21,8 @@ BOUNDS = (pd.Timestamp(f"{DAY} 09:30", tz=ad.NY), pd.Timestamp(f"{DAY} 16:00", t
 @pytest.fixture
 def tape():
     t = lt.Tape(["SPY"])
-    t.reset(DAY, BOUNDS)
+    t.reset_stock(DAY, BOUNDS)
+    t.reset_option(DAY, BOUNDS)
     t.paths = {"NVDA": pd.Series([200.0], index=[BOUNDS[0]]), "SPY": pd.Series([700.0], index=[BOUNDS[0]])}
     t.ratio = {"SPX": 10.0}
     return t
@@ -58,22 +59,39 @@ def test_side_uses_quote_before_trade_only(tape):
 
 
 def test_dark_keeps_premarket_and_drops_cancelled(tape, monkeypatch):
-    rows = [{"t": "2026-12-23T13:00:00Z", "x": "D", "p": 700.0, "s": 10000}, {"t": "2026-12-23T15:00:00Z", "x": "D", "p": 700.1, "s": 80000},
+    rows = [{"t": "2026-12-23T04:00:00Z", "x": "D", "p": 700.0, "s": 2000}, {"t": "2026-12-23T13:30:00Z", "x": "D", "p": 700.0, "s": 2000},
+            {"t": "2026-12-23T13:00:00Z", "x": "D", "p": 700.0, "s": 10000}, {"t": "2026-12-23T15:00:00Z", "x": "D", "p": 700.1, "s": 80000},
             {"t": "2026-12-23T15:00:01Z", "x": "V", "p": 700.1, "s": 80000}, {"t": "2026-12-23T15:00:02Z", "x": "D", "p": 700.1, "s": 80000, "u": "canceled"}]
     monkeypatch.setattr(lt.ad, "_paged", lambda *a: iter([{"SPY": rows}]))
     monkeypatch.setattr(lt.db, "prior_quote", lambda *a: {"bp": 700.0, "ap": 700.1})
     tape.dark_trades(["SPY"], *BOUNDS)
     tape.dark_trades(["SPY"], *BOUNDS)  # 重复查不会变多
     s = tape.state()
-    assert [(r["when"], r["side"], r["ultra"]) for r in s["dark"]] == [("", "bull", True), ("盘前", "bear", False)]
+    assert [(r["when"], r["side"], r["ultra"]) for r in s["dark"]] == [("", "bull", True), ("盘前", "bear", False), ("夜盘", "bear", False)]
     json.dumps(s)
 
 
-def test_session_day_before_four_uses_previous(tape, monkeypatch):
-    plan = {pd.Timestamp(d): (pd.Timestamp(f"{d} 09:30", tz=ad.NY), pd.Timestamp(f"{d} 16:00", tz=ad.NY)) for d in ("2026-12-22", DAY)}
+def test_stock_day_turns_at_nine_pm_options_at_open(tape, monkeypatch):
+    plan = {pd.Timestamp(d): (pd.Timestamp(f"{d} 09:30", tz=ad.NY), pd.Timestamp(f"{d} 16:00", tz=ad.NY)) for d in ("2026-12-22", DAY, "2026-12-28")}
     monkeypatch.setattr(lt.ss, "session_schedule", lambda a, b: plan)
-    assert tape.session_day(pd.Timestamp(f"{DAY} 03:00", tz=ad.NY))[0] == "2026-12-22"
-    assert tape.session_day(pd.Timestamp(f"{DAY} 04:10", tz=ad.NY))[0] == DAY
+
+    def days(t):
+        return tuple(x[0] for x in tape.session_days(pd.Timestamp(t, tz=ad.NY)))
+    assert days("2026-12-22 20:59") == ("2026-12-22", "2026-12-22")
+    assert days("2026-12-22 21:00") == (DAY, "2026-12-22") == days(f"{DAY} 09:29")
+    assert days(f"{DAY} 09:30") == (DAY, DAY) == days("2026-12-27 20:00")
+    assert days("2026-12-27 21:00") == ("2026-12-28", DAY)  # 周日晚上
+
+
+def test_index_change_at_night_uses_last_close(tape, monkeypatch):
+    bar = {"t": "2026-12-22T05:00:00Z", "c": 100.0}
+    monkeypatch.setattr(lt.ad, "_get", lambda *a: {"SPY": {"dailyBar": bar, "prevDailyBar": {"c": 50.0}, "latestTrade": {"p": 101.0}}})
+    monkeypatch.setattr(tape, "active", lambda: True)
+    tape.refresh_index()
+    assert round(tape.index[0]["chg"], 4) == 0.01
+    bar["t"] = "2026-12-23T05:00:00Z"
+    tape.refresh_index()
+    assert round(tape.index[0]["chg"], 4) == 1.02
 
 
 def test_window_serves_only_local_host():

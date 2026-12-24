@@ -3,7 +3,8 @@
 - 只用 REST 轮询，不占用期权实时流；那条连接留给 GitHub 上的录制（option-sides.yml）。
 - 期权：成交额 ≥100 万的合约每几秒查一次新成交；全部合约名单在后台循环刷新，新冒出来的合约从开盘补起。
 - 方向：热门合约每秒记一次买卖价，用成交之前的那个判断；没记到就是 ❓，不猜。
-- 暗池：场外单笔 ≥500 万，含盘前和收盘后 30 分钟；颜色是 Lee-Ready 推断，只作参考。
+- 暗池：场外单笔 ≥500 万；颜色是 Lee-Ready 推断，只作参考。美股 2026-12-06 起 23 小时交易：交易日从前一晚 21:00 到当天 20:00，
+  夜盘（21:00–04:00）单子小，门槛 100 万。期权没有夜盘，晚上显示上一个交易日的。
 """
 from __future__ import annotations
 
@@ -24,6 +25,8 @@ from quant_lab import sip_sessions as ss
 ULTRA, ULTRA_INDEX = 5_000_000, 10_000_000  # 期权超大单：个股和 ETF / SPX 和 NDX（用户 2026-12-23）
 STEP, OVERLAP, WIDE = 3.0, 10, 90  # 每轮间隔；每轮往回多查几秒；每 10 轮多查 90 秒，接住晚到的成交
 POLL_TOP = 1500  # 每秒记报价的合约数
+NIGHT, AFTER = pd.Timedelta(hours=12, minutes=30), pd.Timedelta(hours=4)  # 开盘前 12.5 小时 = 前一晚 21:00；收盘后 4 小时
+NIGHT_BIG = 1_000_000
 PRIOR_NS = 3_000_000_000  # 成交前的报价最多用 3 秒内记下的
 ROOT_OF = {r: t for t in lm.OPTIONS for r in lm.ROOTS.get(t, (t,))}
 
@@ -63,28 +66,30 @@ class Book:
 class Tape:
     def __init__(self, dark_names: list[str]):
         self.dark_names = dark_names
-        self.reset(None, None)
+        self.multi, self.void = set(), set()
+        self.index: list[dict] = []
+        self.ok: dict[str, float] = {}  # 每个环节最近一次成功的时间
+        self.err: dict[str, str] = {}
+        self.reset_stock(None, None)
+        self.reset_option(None, None)
 
-    def reset(self, day: str | None, bounds) -> None:
-        self.day, self.bounds = day, bounds
-        self.options, self.dark = Book(), Book()
+    def reset_stock(self, day: str | None, bounds) -> None:
+        self.day, self.bounds, self.dark, self.dark_done = day, bounds, Book(), set()
+
+    def reset_option(self, day: str | None, bounds) -> None:
+        self.opt_day, self.opt_bounds, self.options = day, bounds, Book()
         self.known: dict[str, float] = {}  # 已经从开盘补过的合约
         self.quotes: dict[str, deque] = defaultdict(lambda: deque(maxlen=90))
         self.recorded: dict[str, list] = {}
         self.paths: dict[str, pd.Series] = {}
         self.ratio: dict[str, float] = {}
         self.premium: dict[str, float] = {}
-        self.index: list[dict] = []
-        self.multi, self.void = set(), set()
         self.market_ns = 0
-        self.ok: dict[str, float] = {}  # 每个环节最近一次成功的时间
-        self.err: dict[str, str] = {}
-        self.dark_done: set[str] = set()
         self.lag: deque = deque(maxlen=200)
 
     # ---------- 期权 ----------
     def scan_chain(self, root: str) -> None:
-        got = of.chain(root, self.day, lm.session(), feed="opra")
+        got = of.chain(root, self.opt_day, lm.session(), feed="opra")
         self.premium |= {c: v["premium"] for c, v in got.items() if v["premium"] >= lm.OPT_MIN}
 
     def side(self, symbol: str, right: str, price: float, ns: int, size: float) -> str:
@@ -114,7 +119,7 @@ class Tape:
             "side": self.side(t["symbol"], k["right"], t["price"], ns, t["size"]), "ultra": ultra("option", ticker, t["premium"])}
 
     def fetch_options(self, symbols: list[str], start: pd.Timestamp, live: bool) -> None:
-        end = min(pd.Timestamp.now(tz=ad.NY) + pd.Timedelta(seconds=30), self.bounds[1] + of.LATE)
+        end = min(pd.Timestamp.now(tz=ad.NY) + pd.Timedelta(seconds=30), self.opt_bounds[1] + of.LATE)
         if start >= end:
             return
         found = [r for t in of.big_trades(symbols, (start, end - of.LATE), self.multi, self.void, lm.session()) if (r := self.option_trade(t))]
@@ -123,13 +128,13 @@ class Tape:
             self.lag.extend((time.time_ns() - r["ns"]) / 1e9 for r in fresh)
 
     def poll_options(self, ex, back: int) -> None:
-        start = max(self.bounds[0], pd.Timestamp.now(tz=ad.NY) - pd.Timedelta(seconds=back))
+        start = max(self.opt_bounds[0], pd.Timestamp.now(tz=ad.NY) - pd.Timedelta(seconds=back))
         ready = [c for c in self.premium if c in self.known]
         new = [c for c in self.premium if c not in self.known]
         list(ex.map(lambda x: self.fetch_options(x, start, True), [ready[i:i + 100] for i in range(0, len(ready), 100)]))
 
         def backfill(part):
-            self.fetch_options(part, self.bounds[0], False)
+            self.fetch_options(part, self.opt_bounds[0], False)
             self.known.update(dict.fromkeys(part, time.time()))
         list(ex.map(backfill, [new[i:i + 100] for i in range(0, len(new), 100)]))
 
@@ -152,15 +157,18 @@ class Tape:
                     if s in last and r["p"] != last[s]:
                         prev[s] = last[s]
                     last[s] = r["p"]
-                    if r.get("x") != ad.OFF_EXCHANGE or r["p"] * r["s"] < db.BIG:
+                    if r.get("x") != ad.OFF_EXCHANGE or r["p"] * r["s"] < NIGHT_BIG:
                         continue
                     t = pd.Timestamp(r["t"]).tz_convert(ad.NY)
+                    night = t < self.bounds[0] - db.PRE_OPEN
+                    if not night and r["p"] * r["s"] < db.BIG:
+                        continue
                     key = (s, sides.trade_ns(r["t"]), float(r["p"]), float(r["s"]))
                     if r.get("u") in db.VOID:
                         self.dark.drop(key)
                         continue
                     found.append((key, {"ns": key[1], "time": t.strftime("%H:%M:%S"), "ticker": s, "price": key[2], "size": key[3], "money": key[2] * key[3],
-                                        "when": "盘前" if t < self.bounds[0] else "盘后" if t >= self.bounds[1] else "", "side": "unk", "at": t,
+                                        "when": "夜盘" if night else "盘前" if t < self.bounds[0] else "盘后" if t >= self.bounds[1] else "", "side": "unk", "at": t,
                                         "prev": prev.get(s), "ultra": ultra("dark", s, key[2] * key[3])}))
         for row in self.dark.add(found):
             try:
@@ -170,13 +178,13 @@ class Tape:
             row["side"] = {"buy": "bull", "sell": "bear"}.get(ref, "unk")
 
     def poll_dark(self, back: int) -> None:
-        now, end = pd.Timestamp.now(tz=ad.NY), self.bounds[1] + db.AFTER_CLOSE
-        start = max(self.bounds[0] - db.PRE_OPEN, now - pd.Timedelta(seconds=back))
+        now, end = pd.Timestamp.now(tz=ad.NY), self.bounds[1] + AFTER
+        start = max(self.bounds[0] - NIGHT, now - pd.Timedelta(seconds=back))
         if start < end:
             self.dark_trades(self.dark_names, start, min(now + pd.Timedelta(seconds=30), end))
 
     def backfill_dark(self, symbol: str) -> None:
-        self.dark_trades([symbol], self.bounds[0] - db.PRE_OPEN, min(pd.Timestamp.now(tz=ad.NY), self.bounds[1] + db.AFTER_CLOSE))
+        self.dark_trades([symbol], self.bounds[0] - NIGHT, min(pd.Timestamp.now(tz=ad.NY), self.bounds[1] + AFTER))
         self.dark_done.add(symbol)
 
     # ---------- 大盘和现价 ----------
@@ -188,21 +196,22 @@ class Tape:
             bar, before = x.get("dailyBar") or {}, x.get("prevDailyBar") or {}
             if not bar or not before:
                 continue
-            live = self.bounds[0] <= pd.Timestamp.now(tz=ad.NY) < self.bounds[1]
-            price = (x.get("latestTrade") or {}).get("p") if live else bar["c"]
-            rows.append({"ticker": s, "price": price or bar["c"], "chg": (price or bar["c"]) / before["c"] - 1})
+            # 夜盘和盘前：日线还是上一个交易日的，就和它的收盘比
+            old = str(pd.Timestamp(bar["t"]).tz_convert(ad.NY).date()) < self.day
+            price = ((x.get("latestTrade") or {}).get("p") if self.active() else None) or bar["c"]
+            rows.append({"ticker": s, "price": price, "chg": price / (bar if old else before)["c"] - 1})
         self.index = rows
 
     def refresh_paths(self) -> None:
         names = list(dict.fromkeys(lm.INDEX_PROXY.get(t, (t, 1))[0] for t in lm.OPTIONS))
-        end = min(pd.Timestamp.now(tz=ad.NY), self.bounds[1])
-        if end <= self.bounds[0]:
+        end = min(pd.Timestamp.now(tz=ad.NY), self.opt_bounds[1])
+        if end <= self.opt_bounds[0]:
             return
-        got = ad.bars(names, self.bounds[0], end, timeframe="1Min", adjustment="raw", session=lm.session())
+        got = ad.bars(names, self.opt_bounds[0], end, timeframe="1Min", adjustment="raw", session=lm.session())
         self.paths |= {s: d["Close"] for s, d in got.items() if len(d)}
         for t, (proxy, _) in lm.INDEX_PROXY.items():
             if t not in self.ratio and proxy in self.paths:
-                self.ratio[t] = lm.index_ratio(t, self.day, float(self.paths[proxy].iloc[-1]))
+                self.ratio[t] = lm.index_ratio(t, self.opt_day, float(self.paths[proxy].iloc[-1]))
 
     # ---------- 运行 ----------
     def guard(self, name: str, fn, *args) -> bool:
@@ -215,21 +224,28 @@ class Tape:
         self.err.pop(name, None)
         return True
 
-    def session_day(self, now: pd.Timestamp):
-        """正在进行的交易日；盘前 4 点以前和休市日用上一个交易日。"""
-        plan = ss.session_schedule(now - pd.Timedelta(days=10), now)
-        d = max(d for d, b in plan.items() if b[0] - db.PRE_OPEN <= now)
-        return str(d.date()), plan[d]
+    def session_days(self, now: pd.Timestamp):
+        """(股票交易日, 期权交易日)，各为 (日期, 开收盘)。股票前一晚 21:00 就换到下一个交易日，期权要到开盘才换。"""
+        plan = ss.session_schedule(now - pd.Timedelta(days=10), now + pd.Timedelta(days=4))
+        stock = max(d for d, b in plan.items() if b[0] - NIGHT <= now)
+        option = max(d for d, b in plan.items() if b[0] <= now)
+        return (str(stock.date()), plan[stock]), (str(option.date()), plan[option])
 
     def prepare(self) -> None:
-        day, bounds = self.session_day(pd.Timestamp.now(tz=ad.NY))
-        if day != self.day:
-            self.reset(day, bounds)
+        stock, option = self.session_days(pd.Timestamp.now(tz=ad.NY))
+        if stock[0] != self.day:
+            self.reset_stock(*stock)
+        if option[0] != self.opt_day:
+            self.reset_option(*option)
         if not self.multi:
             self.multi, self.void = of.condition_sets(ad._get(f"{of.BASE}/meta/conditions/trade", {}, lm.session()))
 
     def active(self) -> bool:
-        return bool(self.bounds) and pd.Timestamp.now(tz=ad.NY) < self.bounds[1] + db.AFTER_CLOSE + pd.Timedelta(minutes=2)
+        """股票在交易（含夜盘、盘前、盘后）。"""
+        return bool(self.bounds) and self.bounds[0] - NIGHT <= pd.Timestamp.now(tz=ad.NY) < self.bounds[1] + AFTER + pd.Timedelta(minutes=1)
+
+    def option_live(self) -> bool:
+        return bool(self.opt_bounds) and pd.Timestamp.now(tz=ad.NY) < self.opt_bounds[1] + of.LATE + pd.Timedelta(minutes=2)
 
     def start(self, stop: threading.Event) -> None:
         ready = threading.Event()
@@ -247,22 +263,24 @@ class Tape:
             threading.Thread(target=run, daemon=True).start()
 
         pools = {k: ThreadPoolExecutor(v) for k, v in {"opt": 10, "quote": 8, "chain": 4, "dark": 4}.items()}
-        open_ = lambda: pd.Timestamp.now(tz=ad.NY) >= self.bounds[0]  # noqa: E731
+        chain_day = [None]  # 收盘后名单完整读过一次就不再读
 
         def prepare(n):
             self.prepare()
             ready.set()
 
         def chains(n):
-            if open_():
+            live, day = self.option_live(), self.opt_day
+            if live or chain_day[0] != day:
                 list(pools["chain"].map(self.scan_chain, list(ROOT_OF)))
+                chain_day[0] = None if live else day
 
         def options(n):
-            if open_() and self.paths:
+            if self.paths:
                 self.poll_options(pools["opt"], WIDE if n % 10 == 0 else OVERLAP)
 
         def quotes(n):
-            if open_() and self.active():
+            if self.option_live():
                 top = sorted(self.premium, key=self.premium.get, reverse=True)[:POLL_TOP]
                 list(pools["quote"].map(self.snap, [top[i:i + 100] for i in range(0, len(top), 100)]))
 
@@ -274,7 +292,7 @@ class Tape:
             list(pools["dark"].map(self.backfill_dark, todo))
 
         def recorded(n):
-            self.recorded = sides.load(self.day)["quotes"]
+            self.recorded = sides.load(self.opt_day)["quotes"]
             for r in self.options.all():  # 窗口打开之前的单子，用 GitHub 录到的报价补方向
                 if r["side"] == "unk":
                     r["side"] = self.side(r["symbol"], r["right"], r["price"], r["ns"], r["size"])
@@ -283,9 +301,9 @@ class Tape:
             while not stop.is_set() and not self.guard("准备", prepare, 0):
                 stop.wait(5)
         threading.Thread(target=first, daemon=True).start()
-        loop("准备", 60, prepare)
+        loop("准备", 20, prepare, 20)
         loop("大盘", STEP, lambda n: self.refresh_index())
-        loop("现价", 60, lambda n: self.refresh_paths())
+        loop("现价", 60, lambda n: self.refresh_paths() if self.option_live() or not self.paths else None)
         loop("合约名单", 15, chains, 600)
         loop("期权", STEP, options, 30)
         loop("报价", 1, quotes)
@@ -309,7 +327,7 @@ class Tape:
         def show(rows):  # 最新 300 笔，加上全天所有超大单
             return [{k: v for k, v in r.items() if k not in ("at", "prev", "ns", "symbol")} for i, r in enumerate(rows) if i < 300 or r["ultra"]]
         lag = sorted(self.lag)
-        return {"day": self.day, "now": now.strftime("%H:%M:%S"), "live": self.active(), "index": self.index, "options": show(opts), "dark": show(dark),
+        return {"day": self.day, "option_day": self.opt_day, "now": now.strftime("%H:%M:%S"), "live": self.active(), "index": self.index, "options": show(opts), "dark": show(dark),
                 "option_total": total(opts), "dark_total": total(dark), "errors": sorted(self.err), "lag": round(lag[len(lag) // 2], 1) if lag else None,
-                "option_ready": bool(self.known), "dark_ready": f"{len(self.dark_done)}/{len(self.dark_names)}"
+                "option_live": self.option_live(), "option_ready": bool(self.known), "dark_ready": f"{len(self.dark_done)}/{len(self.dark_names)}"
                 if len(self.dark_done) < len(self.dark_names) else "", "stale": self.active() and bool(self.ok) and time.time() - self.ok.get("暗池", 0) > 30}
