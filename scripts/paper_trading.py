@@ -5,7 +5,7 @@
 
 用法（GitHub Actions paper-trading.yml）：
   python scripts/paper_trading.py open     # 开盘后 9:35：同步 → 按上一交易日收盘信号离场 → 新开仓 → 挂止损
-  python scripts/paper_trading.py guard    # 10:05：同步成交 → 确保每个持仓都有止损单
+  python scripts/paper_trading.py guard    # 10:05：同步成交 → 核对每个持仓都有止损单（买单自带止损）
   python scripts/paper_trading.py close    # 收盘后 16:10：同步 → 确保止损 → 记净值 → 写报告 → Discord
   python scripts/paper_trading.py plan     # 本地 / 无密钥：只打印今天会买卖什么（不连账户）
 密钥：优先 APCA_PAPER_KEY_ID / APCA_PAPER_SECRET_KEY，没有就用 APCA_API_KEY_ID / APCA_API_SECRET_KEY。
@@ -205,12 +205,14 @@ class Paper:
     def get(self, path, **params):
         return self._req("GET", path, params=params)
 
-    def order(self, sym: str, qty: int, side: str, typ: str = "market", tif: str = "day", limit=None, stop=None, cid: str = ""):
+    def order(self, sym: str, qty: int, side: str, typ: str = "market", tif: str = "day", limit=None, stop=None, cid: str = "", attached_stop=None):
         body = {"symbol": sym, "qty": str(qty), "side": side, "type": typ, "time_in_force": tif}
         if limit is not None:
             body["limit_price"] = f"{limit:.2f}"
         if stop is not None:
             body["stop_price"] = f"{stop:.2f}"
+        if attached_stop is not None:  # OTO：主单成交后自动激活止损；跟随主单当天有效，收盘后由 ensure_stops 换成长期有效
+            body |= {"order_class": "oto", "stop_loss": {"stop_price": f"{attached_stop:.2f}"}}
         if cid:
             body["client_order_id"] = cid[:48]
         return self._req("POST", "/v2/orders", json=body)
@@ -302,7 +304,15 @@ def sync(api: Paper, s: pd.DataFrame) -> pd.DataFrame:
     return s
 
 
-def ensure_stops(api: Paper, s: pd.DataFrame) -> None:
+def wait_no_sells(api: Paper, t: str) -> None:
+    """撤单是异步的：等卖单撤完、股数释放，否则新卖单会被 422 拒绝。"""
+    for _ in range(20):
+        if not [o for o in api.open_orders(t) if o["side"] == "sell"]:
+            return
+        time.sleep(0.5)
+
+
+def ensure_stops(api: Paper, s: pd.DataFrame, overnight: bool = False) -> None:
     """每个持仓都要有覆盖全部股数的 GTC 止损单；不对就撤掉重挂。"""
     pos = api.positions()
     for _, p in s[s["状态"] == "持有"].iterrows():
@@ -311,7 +321,8 @@ def ensure_stops(api: Paper, s: pd.DataFrame) -> None:
             continue
         qty = int(float(pos[t]["qty"]))
         stops = [o for o in api.open_orders(t) if o["side"] == "sell" and o["type"] == "stop"]
-        if sum(int(float(o["qty"])) for o in stops) == qty and all(abs(float(o["stop_price"]) - float(p["止损"])) < 0.01 for o in stops):
+        if sum(int(float(o["qty"])) for o in stops) == qty and all(abs(float(o["stop_price"]) - float(p["止损"])) < 0.01 for o in stops) and not (
+                overnight and any(o.get("time_in_force", "gtc") != "gtc" for o in stops)):  # 收盘后：买单自带的当天止损换成长期有效
             continue
         try:
             for o in stops:
@@ -371,6 +382,33 @@ def market_gate(status: str, above200: bool) -> dict:
     return {"状态": "承压", "上限": 0.50, "系数": 0.5, "额度": {"短线": 0.20, "中线": 0.30}}
 
 
+def sqm_cap() -> float:
+    """SQM 闸门的总仓位上限（广度、恐慌消退、波动预测、大盘状态）。和共振榜用同一函数、同一数据；算不出按 0.5。"""
+    try:
+        import resonance_board as rb  # noqa: PLC0415
+        from quant_lab import unified_model as um  # noqa: PLC0415
+        spyb = kline("SPY")
+        day = spyb.index[-1]
+        vol, fc = um.load_inputs(ROOT)
+        ctx = rb.market_context(asof=day)
+        g = um.market_gate(ctx.get("上200"), bool(ctx.get("冲洗")), um.panic_subsiding(vol, asof=day),
+                           um.vol_factor(fc, asof=day), rb.market_status(spyb))
+        return float(g["仓位上限"])
+    except Exception as exc:  # noqa: BLE001
+        print(f"⚠️ SQM 闸门算不出（{type(exc).__name__}），按 50%")
+        return 0.5
+
+
+def stricter(g: dict, cap: float) -> dict:
+    """两个闸门合成一个：总仓位取更低的上限，新仓系数取更严的。"""
+    k = 0.0 if cap <= 0 else 0.5 if cap < 0.8 else 1.0
+    out = {**g, "上限": min(g["上限"], cap), "系数": min(g["系数"], k)}
+    if out["系数"] < g["系数"]:
+        base = market_gate("调整中" if k == 0 else "承压", True)
+        out |= {"额度": base["额度"], "状态": f"{g['状态']}，SQM {'不开新仓' if k == 0 else '减半'}"}
+    return out
+
+
 def current_gate() -> dict:
     spyb = kline("SPY")
     try:
@@ -378,7 +416,7 @@ def current_gate() -> dict:
         status = str(rb.market_status(spyb)["状态"])
     except Exception:  # noqa: BLE001
         status = ""
-    return market_gate(status, bool(spyb["Close"].iloc[-1] >= spyb["Close"].tail(200).mean()))
+    return stricter(market_gate(status, bool(spyb["Close"].iloc[-1] >= spyb["Close"].tail(200).mean())), sqm_cap())
 
 
 def gate_text(g: dict, equity: float, mv: dict) -> str:
@@ -475,6 +513,33 @@ def opened_today() -> bool:
     return p.is_file() and p.read_text(encoding="utf-8").strip() == date.today().isoformat()
 
 
+def previous_session(api: Paper) -> str:
+    today = date.today()
+    cal = api.get("/v2/calendar", start=(today - pd.Timedelta(days=12)).isoformat(), end=today.isoformat())
+    return max((c["date"] for c in cal if c["date"] < today.isoformat()), default="")
+
+
+def stale_data(api: Paper) -> str:
+    """行情和选股名单必须是上一交易日的；不是就不开新仓（离场照做）。返回原因，空 = 正常。"""
+    want = previous_session(api)
+    if not want:
+        return "交易日历没读到"
+    k = str(kline("SPY").index[-1].date())
+    b = str(pd.read_csv(ROOT / "data/resonance_board.csv", usecols=["price_as_of"])["price_as_of"].dropna().max())[:10]
+    bad = [f"{n}停在 {d}" for n, d in (("行情", k), ("选股名单", b)) if d != want]
+    return f"应为 {want}，{'、'.join(bad)}" if bad else ""
+
+
+def unprotected(api: Paper, s: pd.DataFrame) -> list[str]:
+    """没有被止损单完全覆盖的持仓；账户里有、记录里没有的持仓也算。"""
+    pos, orders = api.positions(), api.open_orders()
+    cover: dict[str, int] = {}
+    for o in orders:
+        if o["side"] == "sell" and o["type"] == "stop":
+            cover[o["symbol"]] = cover.get(o["symbol"], 0) + int(float(o["qty"]))
+    return sorted(t for t, p in pos.items() if cover.get(t, 0) < int(float(p["qty"])))
+
+
 def run_open(api: Paper) -> list[str]:
     clock = api.get("/v2/clock")
     if not clock.get("is_open"):
@@ -486,6 +551,8 @@ def run_open(api: Paper) -> list[str]:
     for o in api.open_orders():  # 昨天没成交的买入限价单撤掉
         if o["side"] == "buy" and not str(o["submitted_at"]).startswith(date.today().isoformat()):
             api.cancel(o["id"])
+    ensure_stops(api, s)          # 先补挂，再检查；仍有缺口就不开新仓
+    naked = unprotected(api, s)
     pos = api.positions()
     mv = {t: float(p["market_value"]) for t, p in pos.items()}
     equity = float(api.get("/v2/account")["equity"])
@@ -503,16 +570,26 @@ def run_open(api: Paper) -> list[str]:
         for o in api.open_orders(t):
             if o["side"] == "sell":
                 api.cancel(o["id"])
+        wait_no_sells(api, t)
         api.order(t, n, "sell", cid=f"{LINES[p['线']]['pre']}-SELL-{t}-{date.today():%m%d}")
         if x["动作"] == "all":
             s.at[x["i"], "状态"] = "已卖出"
         else:
             s.at[x["i"], "已减半"] = "1"
-            if p["线"] == "短线" and float(p["入场价"]) > float(p["止损"]):  # V2.0 💭：剩余部分止损提到买入价，guard 步骤重挂
+            if p["线"] == "短线" and float(p["入场价"]) > float(p["止损"]):  # V2.0 💭：剩余部分止损提到买入价
                 s.at[x["i"], "止损"] = f"{float(p['入场价']):.2f}"
+            try:  # 剩下的一半马上重挂止损，不等 10:07
+                api.order(t, qty - n, "sell", "stop", "gtc", stop=float(s.at[x["i"], "止损"]), cid=f"{LINES[p['线']]['pre']}-STOP-{t}-{datetime.now():%m%d%H%M%S}")
+            except Exception as exc:  # noqa: BLE001
+                naked.append(t)
+                log.append(f"⚠️ {t} 卖一半后止损没挂上（{type(exc).__name__}），10:07 再补")
         s.at[x["i"], "备注"] = (p["备注"] + f"｜{date.today()} {x['原因']}").strip("｜")
         log.append(f"🔴 {p['线']} 卖 {t} {n} 股：{x['原因']}")
     # GitHub 定时常延迟数小时：开盘 1 小时后才跑到这里就不再开新仓（规则是“次日开盘入场”），离场照做
+    veto = [x for x in (stale_data(api), f"没有完整止损：{'、'.join(sorted(set(naked)))}" if naked else "") if x]
+    if buys and veto:
+        log.append(f"⛔ 今天不开新仓：{'；'.join(veto)}（跳过 {', '.join(b['代码'] for b in buys)}）")
+        buys = []
     ts = pd.Timestamp(clock.get("timestamp")).tz_convert("America/New_York")
     if ts.hour * 60 + ts.minute > 10 * 60 + 35:
         if buys:
@@ -523,7 +600,12 @@ def run_open(api: Paper) -> list[str]:
         if why:
             log.append(f"⛔ {b['线']} 不买 {b['代码']}：{why}")
             continue
-        api.order(b["代码"], b["股数"], "buy", b["类型"], "day", limit=b["限价"], cid=f"{LINES[b['线']]['pre']}-BUY-{b['代码']}-{date.today():%m%d}")
+        try:  # 买单带着止损一起提交：一成交止损就生效；带不上就不买
+            api.order(b["代码"], b["股数"], "buy", b["类型"], "day", limit=b["限价"], cid=f"{LINES[b['线']]['pre']}-BUY-{b['代码']}-{date.today():%m%d}",
+                      attached_stop=b["止损"])
+        except Exception as exc:  # noqa: BLE001
+            log.append(f"⛔ {b['线']} 不买 {b['代码']}：买单和止损没能一起提交（{type(exc).__name__}）")
+            continue
         if "加仓行" in b:
             i = b["加仓行"]
             s.at[i, "批次"] = str(int(s.at[i, "批次"] or 1) + 1)
@@ -548,7 +630,7 @@ def run_guard(api: Paper) -> list[str]:
 def run_close(api: Paper) -> list[str]:
     s = sync(api, load_state())
     save_state(s)
-    ensure_stops(api, s)
+    ensure_stops(api, s, overnight=True)
     acct = api.get("/v2/account")
     pos = api.positions()
     eq = float(acct["equity"])
