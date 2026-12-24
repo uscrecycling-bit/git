@@ -69,6 +69,7 @@ jobs:
         env:
           APCA_API_KEY_ID: ${{ secrets.APCA_API_KEY_ID }}
           APCA_API_SECRET_KEY: ${{ secrets.APCA_API_SECRET_KEY }}
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
         run: nohup bash -c 'until python scripts/option_side_recorder.py --until 12:50 --out sides.enc; do echo 程序退出，重启; sleep 2; done' > rec.log 2>&1 &
       - run: python scripts/option_side_recorder.py --wait 10:12
       - uses: actions/upload-artifact@v4
@@ -120,6 +121,7 @@ jobs:
         env:
           APCA_API_KEY_ID: ${{ secrets.APCA_API_KEY_ID }}
           APCA_API_SECRET_KEY: ${{ secrets.APCA_API_SECRET_KEY }}
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
         run: nohup bash -c 'until python scripts/option_side_recorder.py --until 16:17 --start ${{ needs.handoff.outputs.early == 'true' && '09:25' || '12:50' }} --out sides.enc; do echo 程序退出，重启; sleep 2; done' > rec.log 2>&1 &
       - run: python scripts/option_side_recorder.py --wait 13:12
       - uses: actions/upload-artifact@v4
