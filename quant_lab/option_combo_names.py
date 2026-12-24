@@ -1,6 +1,8 @@
 """把同一时刻成交的几条腿合成一笔，并写出是什么组合。观察用，0 票。
 
 - 只按结构（到期、行权价、看涨看跌、张数）命名；买卖方向只在每条腿都分得出时才用，分不出就写 Unclear，不猜。
+- 价差和蝶式看整张的净价：每条腿都有买卖价时，净价靠近净卖价 = 主动买这个组合，靠近净买价 = 主动卖；在中间仍写 Unclear。
+  单条腿成交在中间价时，靠这个常能分出方向。每条腿自己的颜色不改（用户 2026-12-24：图按幸运老师的算法）。
 - 箱式的涨跌抵消，写 Neutral；两个到期、同一行权价的四条腿涨跌也基本抵消。
 - 有的腿金额太小没取到，会写 others not seen。
 """
@@ -10,6 +12,7 @@ from collections import defaultdict
 from datetime import date
 
 from quant_lab import option_flow as of
+from quant_lab import option_sides as sides
 
 BUY, SELL = 1, -1
 ULTRA = 10_000_000
@@ -32,14 +35,58 @@ def _legs(trades: list[dict]) -> list[dict]:
     for t in trades:
         k, act = of.parse(t["symbol"]), 0
         act = action(k["right"], t.get("side", "unk"))
-        leg = out.setdefault(t["symbol"], {"symbol": t["symbol"], "right": k["right"], "strike": float(k["strike"]), "exp": str(k["expiration"]), "size": 0, "act": act, "at": where(k["right"], t.get("side", "unk")), "money": 0.0})
+        leg = out.setdefault(t["symbol"], {"symbol": t["symbol"], "right": k["right"], "strike": float(k["strike"]), "exp": str(k["expiration"]), "size": 0, "act": act, "at": where(k["right"], t.get("side", "unk")), "money": 0.0, "bid": 0.0, "ask": 0.0})
+        bid, ask = t.get("bid"), t.get("ask")
+        if leg["bid"] is None or not (bid == bid and ask == ask and bid is not None and ask and 0 <= bid < ask):  # 有一笔没报价，这条腿就不算净价
+            leg["bid"] = leg["ask"] = None
+        else:
+            leg["bid"] += bid * t["size"]
+            leg["ask"] += ask * t["size"]
         leg["size"] += t["size"]
         leg["money"] += t["money"]
         if leg["act"] != act:
             leg["act"] = 0
         if leg["at"] != where(k["right"], t.get("side", "unk")):
             leg["at"] = "MIXED"
+    for leg in out.values():
+        if leg["bid"] is not None:
+            leg["bid"], leg["ask"] = leg["bid"] / leg["size"], leg["ask"] / leg["size"]
     return sorted(out.values(), key=lambda x: (x["exp"], x["strike"], x["right"]))
+
+
+def price(leg: dict) -> float:
+    return leg["money"] / leg["size"] / 100
+
+
+def net_side(legs: list[dict], weights: list[int]) -> int | None:
+    """整张组合是主动买（1）、主动卖（-1）还是中间（0）；weights = 买进这个组合时每条腿的正负和倍数。没有报价或报价对不上 → None。"""
+    if any(x["bid"] is None for x in legs):
+        return None
+    pairs = list(zip(legs, weights, strict=True))
+    low = sum(w * (x["bid"] if w > 0 else x["ask"]) for x, w in pairs)
+    high = sum(w * (x["ask"] if w > 0 else x["bid"]) for x, w in pairs)
+    at = (sum(w * price(x) for x, w in pairs) - low) / (high - low)
+    if not -sides.OUTSIDE <= at <= 1 + sides.OUTSIDE:
+        return None
+    return 0 if abs(at - 0.5) < sides.MID else BUY if at > 0.5 else SELL
+
+
+def spread_line(row: dict) -> str:
+    """两条腿的价差：净付 / 净收、保本、最多赚亏（每股和整张）。方向不明只写净价和保本。"""
+    if row["name"] not in ("Call Spread", "Put Spread"):
+        return ""
+    low, high = row["legs"]
+    call, width = low["right"] == "C", high["strike"] - low["strike"]
+    net = price(low) - price(high) if call else price(high) - price(low)
+    if not 0 < net < width:  # 净价不合理：可能不是一张价差，不算
+        return ""
+    even = f"BE {low['strike'] + net if call else high['strike'] - net:,.2f}"
+    if row["lean"] not in ("Bullish", "Bearish"):
+        return f"Net ${net:,.2f} (paid or received unclear) | {even}"
+    paid = (row["lean"] == "Bullish") == call  # 看涨价差看多、看跌价差看空 = 付钱
+    win, lose = (width - net, net) if paid else (net, width - net)
+    whole = lambda v: f"${v:,.2f} (${v * row['size'] / 1e4:,.2f}M)"  # noqa: E731
+    return f"Net {'debit' if paid else 'credit'} {whole(net)} | {even} | Max profit {whole(win)} | Max loss {whole(lose)}"
 
 
 def _lean(up: bool | None) -> str:
@@ -54,6 +101,8 @@ def _two(a: dict, b: dict) -> tuple[str, str]:
             if known and a["act"] == b["act"]:
                 return f"2x {word} same side", _lean((a["act"] == BUY) == (a["right"] == "C"))
             up = a["act"] == BUY if known else None  # 买低行权价、卖高行权价 = 偏多，看涨看跌都一样
+            if same_size and (net := net_side([a, b], [1, -1])) is not None:  # 整张净价比单条腿可靠
+                up = None if net == 0 else net == BUY
             return (f"{word} Spread" if same_size else f"{word} Ratio Spread"), _lean(up) if same_size else "Unclear"
         return (f"{word} Calendar" if a["strike"] == b["strike"] else f"{word} Diagonal / Roll"), "Unclear"
     if a["exp"] != b["exp"]:
@@ -82,7 +131,9 @@ def name(trades: list[dict]) -> dict:
         kind, lean = _two(*legs)
     elif len(legs) == 3 and len(set(rights)) == 1 and len(exps) == 1 and sizes[0] == sizes[2] and sizes[1] == 2 * sizes[0]:
         kind = ("Call" if rights[0] == "C" else "Put") + " Butterfly"
-        lean = "Pin at middle" if legs[1]["act"] == SELL else "Away from middle" if legs[1]["act"] == BUY else "Unclear"
+        side = net_side(legs, [1, -2, 1])
+        side = -legs[1]["act"] if side is None else side
+        lean = {BUY: "Pin at middle", SELL: "Away from middle"}.get(side, "Unclear")
     elif len(legs) == 4 and rights.count("C") == 2:
         if len(exps) == 1 and len(strikes) == 2:
             kind, lean = "Box (financing)", "Neutral"
@@ -135,6 +186,8 @@ def ticket(row: dict, spot: float | None, today: date, info: dict[str, dict] | N
         kind = {BUY: "BUY ", SELL: "SELL "}.get(row["legs"][0]["act"], "") + kind.upper()
     lines = [f"{row['ticker']} {kind} ${row['money'] / 1e6:,.2f}M [{' | '.join(tags(row, spot, today) + [row[k] for k in ('how', 'repeat') if row.get(k)])}]",
              " | ".join(([f"Time {row['time']} ET"] if row.get("time") else []) + ([f"Spot {spot:,.2f}"] if spot else []))]
+    if line := spread_line(row):
+        lines.append(line)
     for x in row["legs"]:
         away = (x["strike"] / spot - 1) * (1 if x["right"] == "C" else -1) if spot else None
         more = ([x["at"]] if x.get("at") else []) + [f"${x['money'] / 1e6:,.2f}M", f"{(date.fromisoformat(x['exp']) - today).days} DTE"] + ([] if away is None else [f"{abs(away):.1%} {'OTM' if away > 0 else 'ITM'}"])

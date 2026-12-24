@@ -113,3 +113,36 @@ def test_repeat_and_split():
     assert rows([0, 10 * minute]) == {None}  # 只有两次
     assert rows([0, 40 * minute, 80 * minute]) == {None}  # 隔太久
     assert rows([0, minute, 2 * minute], "mid") == {None}  # 分不出方向
+
+
+def quoted(right, strike, px, bid, ask, size=1250, side="mid"):
+    return leg(right, strike, side, size, exp="270331", ticker="SPY") | {"money": px * size * 100, "bid": bid, "ask": ask}
+
+
+@pytest.mark.parametrize("low,high,right,lean,words", [
+    ((39.75, 39.5, 39.9), (25.40, 25.3, 25.7), "C", "Bullish", "Net debit $14.35 ($1.79M) | BE 734.35 | Max profit $5.65 ($0.71M) | Max loss $14.35 ($1.79M)"),
+    ((39.60, 39.5, 39.9), (25.60, 25.3, 25.7), "C", "Bearish", "Net credit $14.00 ($1.75M) | BE 734.00 | Max profit $14.00 ($1.75M) | Max loss $6.00 ($0.75M)"),
+    ((10.05, 10.0, 10.4), (15.35, 15.0, 15.4), "P", "Bearish", "Net debit $5.30 ($0.66M) | BE 734.70 | Max profit $14.70 ($1.84M) | Max loss $5.30 ($0.66M)"),
+    ((10.35, 10.0, 10.4), (15.05, 15.0, 15.4), "P", "Bullish", "Net credit $4.70"),
+    ((39.70, 39.5, 39.9), (25.50, 25.3, 25.7), "C", "Unclear", "Net $14.20 (paid or received unclear) | BE 734.20"),
+])
+def test_spread_direction_comes_from_the_net_price(low, high, right, lean, words):
+    row = cn.group([quoted(right, 720, *low), quoted(right, 740, *high)])[0]
+    assert row["lean"] == lean
+    assert words in cn.ticket(row, 740.0, date(2026, 12, 24))
+
+
+def test_net_price_needs_every_quote():
+    nan = float("nan")
+    for bad in ({"bid": None}, {"ask": None}, {"bid": nan, "ask": nan}, {"bid": 30.0, "ask": 20.0}):
+        assert cn.name([quoted("C", 720, 39.75, 39.5, 39.9) | bad, quoted("C", 740, 25.40, 25.3, 25.7)])["lean"] == "Unclear"
+    assert cn.name([quoted("C", 720, 45, 39.5, 39.9), quoted("C", 740, 25.4, 25.3, 25.7)])["lean"] == "Unclear"  # 报价对不上
+
+
+def test_butterfly_direction_from_net_price():
+    legs = [quoted("C", 300, 30.2, 30, 30.2), quoted("C", 325, 15.0, 15, 15.2, 2500), quoted("C", 350, 5.2, 5, 5.2)]
+    assert cn.name(legs)["lean"] == "Pin at middle"
+
+
+def test_strange_net_price_is_not_calculated():
+    assert cn.spread_line(cn.name([quoted("C", 720, 10, 9, 11), quoted("C", 740, 25, 24, 26)])) == ""
