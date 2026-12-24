@@ -59,7 +59,7 @@ def test_detail_spells_out_each_leg():
 
 def test_ticket_labels_every_order():
     one = cn.group([leg("P", 300, "bull", 1792, "280121", "AMD", multi=False)])[0]
-    assert cn.ticket(one, 490, date(2026, 12, 24)).startswith("AMD SELL PUT $1.00M [BULLISH | LEAPS | DEEP OTM]\nSELL 1,792x 01/21/28 300 Put @")
+    assert cn.ticket(one, 490, date(2026, 12, 24)).startswith("AMD SELL PUT $1.00M [BULLISH | LEAPS | DEEP OTM]\n🟢 SELL 1,792x 01/21/28 300 Put @")
     both = cn.group([leg("C", 140, "bull", 10, "270115"), leg("C", 165, "bear", 10, "270219")])[0]
     assert cn.ticket({**both, "money": 2e7}, 150, date(2026, 12, 24)).splitlines()[0] == "SPX Call Diagonal / Roll $20.00M [UNCLEAR | SHORT-TERM | ULTRA]"
 
@@ -75,3 +75,8 @@ def test_two_deep_legs_of_a_box_are_not_bearish():
     put = {**leg("P", 11000, "bear", 1000, "270115"), "money": 3549.42 * 1e5}
     got = cn.name([call, put])
     assert (got["name"], got["lean"]) == ("Box (financing)", "Neutral")
+
+
+@pytest.mark.parametrize("right,side,color", [("C", "bull", "🟢"), ("P", "bull", "🟢"), ("C", "bear", "🔴"), ("P", "bear", "🔴"), ("C", "mid", "⚪")])
+def test_each_leg_has_its_own_color(right, side, color):
+    assert cn.dot(cn.name([leg(right, 300, side)])["legs"][0]) == color

@@ -85,6 +85,11 @@ def name(trades: list[dict]) -> dict:
     return {"name": kind, "lean": lean, "legs": legs, "size": max(sizes), "money": sum(x["money"] for x in legs)}
 
 
+def dot(leg: dict) -> str:
+    """每条腿自己的颜色：BUY CALL、SELL PUT 绿；SELL CALL、BUY PUT 红；分不出买卖白。"""
+    return "⚪" if not leg["act"] else "🟢" if (leg["act"] == BUY) == (leg["right"] == "C") else "🔴"
+
+
 def detail(legs: list[dict]) -> str:
     """每条腿：BUY 27,500x 01/15/27 140 Call @22.65；分不出买卖就写 ?。"""
     act = {BUY: "BUY", SELL: "SELL"}
@@ -109,7 +114,7 @@ def ticket(row: dict, spot: float, today: date) -> str:
     kind = row["name"]
     if len(row["legs"]) == 1 and kind in ("Call", "Put"):
         kind = {BUY: "BUY ", SELL: "SELL "}.get(row["legs"][0]["act"], "") + kind.upper()
-    return f"{row['ticker']} {kind} ${row['money'] / 1e6:,.2f}M [{' | '.join(tags(row, spot, today))}]\n" + detail(row["legs"]).replace(" + ", "\n")
+    return f"{row['ticker']} {kind} ${row['money'] / 1e6:,.2f}M [{' | '.join(tags(row, spot, today))}]\n" + "\n".join(f"{dot(x)} {detail([x])}" for x in row["legs"])
 
 
 def group(trades: list[dict]) -> list[dict]:
