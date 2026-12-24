@@ -157,36 +157,59 @@ def draw(ticker: str, d: pd.DataFrame, path: Path) -> None:
     plt.close(fig)
 
 
+def expiry(days: list[str]) -> set[str]:
+    """季度期权到期日：3、6、9、12 月第三个星期五，休市就是前一个交易日。那天多是换仓，合计时去掉。"""
+    out = set()
+    for y, m in {(int(d[:4]), int(d[5:7])) for d in days if int(d[5:7]) % 3 == 0}:
+        third = pd.date_range(f"{y}-{m:02d}-01", periods=21, freq="D")
+        third = str([d for d in third if d.weekday() == 4][2].date())
+        near = [d for d in days if str((pd.Timestamp(third) - pd.Timedelta(days=3)).date()) <= d <= third]
+        if near and max(days) >= third:
+            out.add(max(near))
+    return out
+
+
 def overview(rows: dict[str, pd.DataFrame], path: Path) -> pd.DataFrame:
-    """一张总表：每只最近一天、近 5 天、近 20 天的主力净额（亿美元）和近 5 天占成交额，按近 5 天占比从高到低。"""
+    """一张总表：最近 5 个交易日逐日的主力净额（亿美元，表头写日期）、5 天合计和全段合计，合计都去掉季度到期日；按 5 天合计占成交额从高到低。"""
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
 
     plt.rcParams["font.family"] = ["Noto Sans CJK SC", "DejaVu Sans"]
     plt.rcParams["axes.unicode_minus"] = False
-    day = max(d["日期"].iloc[-1] for d in rows.values())
-    t = pd.DataFrame([[k, d["日期"].iloc[-1], *(d["主力净额"].tail(n).sum() for n in (1, 5, 20)), len(d.tail(20)),
-                       d["主力净额"].tail(5).sum() / (d["主力净额"] / d["占成交额"]).tail(5).sum()] for k, d in rows.items()],
-                     columns=["代码", "日期", "最近一天", "近5天", "近20天", "天数", "近5天占比"]).sort_values("近5天占比", ascending=False).reset_index(drop=True)
-    n = len(t)
-    fig, ax = plt.subplots(figsize=(9.6, 2.2 + 0.42 * n), facecolor=BG)
+    days = sorted({x for d in rows.values() for x in d["日期"]})
+    show, skip = days[-5:], expiry(days)
+    keep = [x for x in show if x not in skip]
+    out = []
+    for k, d in rows.items():
+        d = d.set_index("日期")
+        net, money = d["主力净额"].reindex(days), (d["主力净额"] / d["占成交额"]).reindex(days)
+        out.append([k, *net[show], net[keep].sum(), net[[x for x in days if x not in skip]].sum(), net[keep].sum() / money[keep].sum()])
+    t = pd.DataFrame(out, columns=["代码", *show, "5天合计", "全段合计", "5天占成交额"]).sort_values("5天占成交额", ascending=False).reset_index(drop=True)
+    n, short = len(t), [f"{int(x[5:7])}/{int(x[8:])}" for x in show]
+    whole = f"{int(days[0][5:7])}/{int(days[0][8:])}–{short[-1]}"
+    fig, ax = plt.subplots(figsize=(10.6, 2.4 + 0.42 * n), facecolor=BG)
     ax.set_facecolor(BG)
     ax.axis("off")
-    ax.set(xlim=(0, 10), ylim=(n + 0.6, -2.3))
-    ax.text(0.1, -1.75, f"主力资金总表 · {day}", color=FG, fontsize=20, fontweight="bold", va="center")
-    ax.text(0.1, -1.1, "单位：亿美元；绿 = 净买，红 = 净卖；按近 5 天占成交额从高到低", color=DIM, fontsize=11.5, va="center")
-    long = int(t["天数"].max())
-    for x, h in ((0.1, "代码"), (3.3, "最近一天"), (5.2, f"近 {min(5, long)} 天"), (7.3, f"近 {long} 天"), (9.7, f"近 {min(5, long)} 天占比")):
-        ax.text(x, -0.35, h, color=DIM, fontsize=12, va="center", ha="left" if x < 1 else "right")
+    ax.set(xlim=(0, 10), ylim=(n + 0.6, -2.7))
+    ax.text(0.1, -2.15, f"主力资金总表 · {show[0]} 到 {show[-1]}", color=FG, fontsize=20, fontweight="bold", va="center")
+    gone = "、".join(f"{int(x[5:7])}/{int(x[8:])}" for x in sorted(skip))
+    ax.text(0.1, -1.5, "单位：亿美元；绿 = 净买，红 = 净卖" + (f"；{gone} 是季度到期日（灰色），多是换仓，合计已去掉" if gone else ""), color=DIM, fontsize=11.5, va="center")
+    at = [2.05 + 1.12 * i for i in range(len(show))] + [7.85, 9.1, 9.95]
+    heads = [w + ("*" if x in skip else "") for w, x in zip(short, show, strict=True)] + [f"{len(keep)} 天合计", whole, "占比"]
+    ax.text(0.1, -0.4, "代码", color=DIM, fontsize=12, va="center")
+    for x, h in zip(at, heads, strict=True):
+        ax.text(x, -0.4, h, color=FG, fontsize=12, va="center", ha="right")
     for i, x in t.iterrows():
         ax.axhline(i + 0.02, color=GRID, lw=0.8)
-        ax.text(0.1, i + 0.52, x["代码"] + ("" if x["日期"] == day else f"（到 {x['日期'][5:]}）"), color=FG, fontsize=13, fontweight="bold", va="center")
-        for at, c, word in ((3.3, "最近一天", None), (5.2, "近5天", None), (7.3, "近20天", None), (9.7, "近5天占比", "pct")):
+        ax.text(0.1, i + 0.52, x["代码"], color=FG, fontsize=13, fontweight="bold", va="center")
+        for place, c in zip(at, t.columns[1:], strict=True):
             v = x[c]
-            ax.text(at, i + 0.52, f"{v:+.2%}" if word else f"{v / 1e8:+.2f}", color=UP if v > 0 else DOWN if v < 0 else DIM, fontsize=13, va="center", ha="right")
+            word = "缺" if pd.isna(v) else f"{v:+.1%}" if c == "5天占成交额" else f"{v / 1e8:+.2f}"
+            ax.text(place, i + 0.52, word, color=DIM if pd.isna(v) or c in skip or v == 0 else UP if v > 0 else DOWN, fontsize=12.5, va="center", ha="right",
+                    fontweight="bold" if c == "5天合计" else "normal")
     fig.text(0.05, 0.012, "主力 = 交易所单笔 ≥20 万 + 暗池 ≥100 万；买卖为推断，暗池多数金额分不出买卖。数据：Alpaca。仅供研究，不构成投资建议。", color=DIM, fontsize=9)
-    fig.subplots_adjust(left=0.04, right=0.98, top=0.995, bottom=0.03)
+    fig.subplots_adjust(left=0.03, right=0.985, top=0.995, bottom=0.03)
     fig.savefig(path, dpi=125, facecolor=BG)
     plt.close(fig)
     return t
