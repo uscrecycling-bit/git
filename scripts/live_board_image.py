@@ -31,7 +31,7 @@ def _canvas(title: str, heads: list[str], n: int, cols: list[float], note: str):
     import matplotlib.pyplot as plt
     from matplotlib.patches import FancyBboxPatch
 
-    plt.rcParams["font.sans-serif"] = ["Inter", "Noto Sans CJK SC", "Noto Sans CJK JP", "WenQuanYi Zen Hei", "DejaVu Sans"]
+    plt.rcParams["font.family"] = ["Inter", "Noto Sans CJK SC", "Noto Sans CJK JP", "WenQuanYi Zen Hei", "DejaVu Sans"]
     plt.rcParams["axes.unicode_minus"] = False
     fig, ax = plt.subplots(figsize=(13.5, 0.46 * (n + 4.6)), facecolor=BG)
     fig.subplots_adjust(0, 0, 1, 1)
