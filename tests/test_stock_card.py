@@ -57,3 +57,15 @@ def test_four_hour_direction():
     turn = m(1)
     turn.iloc[-1, 3] = 140.0  # 上升途中突然跌破：不硬说偏空
     assert sc.four_hour(turn) == "盘整"
+
+
+def test_zones_need_more_than_one_reason():
+    rows = bars(260, 100, 0)
+    for i, r in enumerate(rows):
+        r[2], r[3] = 101.0, 99.0
+    for i in (-40, -20):
+        rows[i][2] = 110.0  # 两次冲到同一高点
+    rows[-30][3] = 90.0  # 只有一次的低点
+    got = sc.zones(sc.daily(rows), 2.0, 99.5, None)
+    up = [z for z in got if z["kind"] == "压力"]
+    assert up[-1]["low"] == up[-1]["high"] == 110.0 and up[-1]["why"] == "前高×2" and all(z["low"] > 95 for z in got)

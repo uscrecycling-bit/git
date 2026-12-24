@@ -82,6 +82,43 @@ def four_hour(m30: pd.DataFrame) -> str:
     return "偏多" if up and rise else "偏空" if not up and not rise else "盘整"
 
 
+def zones(d: pd.DataFrame, atr: float, poc: float, avg: float | None, each: int = 2) -> list[dict]:
+    """支撑和压力区：近 60 天的转折高低点、没补的缺口、换手最多的价位、锚定均价和三条均线，靠得近的合成一区。证据越多越可靠；上下各取最近的两区。"""
+    q, last, near = d.tail(SHOW), float(d["Close"].iloc[-1]), 3
+    found = []  # (价位, 理由, 分量)
+    for i in range(near, len(q) - 1):
+        part = q.iloc[max(0, i - near):i + near + 1]
+        if q["High"].iloc[i] == part["High"].max():
+            found.append((float(q["High"].iloc[i]), "前高", 1.0))
+        if q["Low"].iloc[i] == part["Low"].min():
+            found.append((float(q["Low"].iloc[i]), "前低", 1.0))
+    for i in range(1, len(q)):
+        top, bottom, rest = q["Low"].iloc[i - 1], q["High"].iloc[i], q.iloc[i:]
+        if top - bottom > atr * 0.5 and rest["High"].max() < top:  # 往下跳空，还没补完
+            found.append((float(top), "缺口", 1.0))
+        top, bottom = q["Low"].iloc[i], q["High"].iloc[i - 1]
+        if top - bottom > atr * 0.5 and rest["Low"].min() > bottom:
+            found.append((float(bottom), "缺口", 1.0))
+    found.append((poc, "换手最多", 1.0))
+    found += [(avg, "锚定均价", 1.0)] if avg else []
+    found += [(float(v), f"{n}日线", 0.5) for n in (20, 60, 200) if (v := d["Close"].rolling(n).mean().iloc[-1]) == v]
+    groups: list[list] = []
+    for x in sorted(found):
+        if groups and x[0] - groups[-1][0][0] <= atr * 0.6:
+            groups[-1].append(x)
+        else:
+            groups.append([x])
+    out = []
+    for g in groups:
+        lo, hi, score = g[0][0], g[-1][0], sum(x[2] for x in g)
+        if score >= 1.5:  # 只有一个理由的不算
+            why = pd.Series([x[1] for x in g]).value_counts(sort=False)
+            out.append({"low": lo, "high": hi, "score": score, "kind": "支撑" if (lo + hi) / 2 < last else "压力", "why": "、".join(f"{k}×{n}" if n > 1 else k for k, n in why.items())})
+    down = [z for z in out if z["kind"] == "支撑"][-each:]
+    up = [z for z in out if z["kind"] == "压力"][:each]
+    return down + up
+
+
 def view(d: pd.DataFrame, m30: pd.DataFrame, spy: pd.Series, mood: pd.Series) -> dict:
     """图上和结论用的数字；只描述，不给买卖建议。"""
     c, last = d["Close"], float(d["Close"].iloc[-1])
@@ -92,8 +129,9 @@ def view(d: pd.DataFrame, m30: pd.DataFrame, spy: pd.Series, mood: pd.Series) ->
     both = pd.concat([c, spy], axis=1, keys=["a", "b"]).dropna()
     strong = float(both["a"].iloc[-1] / both["a"].iloc[-21] - both["b"].iloc[-1] / both["b"].iloc[-21]) if len(both) > 20 else None
     _, poc, low, high = profile(m30)
+    avg = avwap(m30, day)
     above = sum(last > v for v in ma.values() if v == v)
-    return {"last": last, "ma": ma, "adx": float(x["ADX"]), "atr": float(x["ATR"]), "anchor": start, "avwap": avwap(m30, day), "poc": poc, "low": low, "high": high,
+    return {"last": last, "ma": ma, "adx": float(x["ADX"]), "atr": float(x["ATR"]), "anchor": start, "avwap": avg, "zones": zones(d, float(x["ATR"]), poc, avg), "poc": poc, "low": low, "high": high,
             "rs20": strong, "mood": float(mood.dropna().iloc[-1]) if mood.notna().any() else None,
             "h4": four_hour(m30), "trend": "盘整" if x["ADX"] < 20 else "偏多" if above == 3 else "偏空" if above == 0 else "均线分歧"}
 
@@ -116,7 +154,7 @@ def draw(ticker: str, d: pd.DataFrame, m30: pd.DataFrame, v: dict, f: pd.DataFra
     q = d.tail(SHOW)
     at, n = {k: i for i, k in enumerate(q.index)}, len(q)
     fig, ax = plt.subplots(4, 1, figsize=(9.6, 13.4), facecolor=mf.BG, gridspec_kw={"height_ratios": [4.4, 1.2, 1.8, 1.3], "hspace": 0.33})
-    titles = ("① 价格：黄 20 日，蓝 60 日，紫 200 日；右边灰条 = 哪个价位换手最多", "② 成交量（万股）：亮色 = 平时 1.5 倍以上", "③ 主力净额（亿美元）：绿 = 净买，红 = 净卖", "④ 恐慌贪婪：0 最怕，100 最贪")
+    titles = ("① 价格：绿区 = 支撑，红区 = 压力；黄 20 日，蓝 60 日，紫 200 日；右边灰条 = 换手", "② 成交量（万股）：亮色 = 平时 1.5 倍以上", "③ 主力净额（亿美元）：绿 = 净买，红 = 净卖", "④ 恐慌贪婪：0 最怕，100 最贪")
     for a, t in zip(ax, titles, strict=True):
         a.set_facecolor(mf.BG)
         a.set_title(t, loc="left", color=mf.FG, fontsize=13.5, pad=8)
@@ -129,7 +167,11 @@ def draw(ticker: str, d: pd.DataFrame, m30: pd.DataFrame, v: dict, f: pd.DataFra
             s.set_visible(False)
     color = [mf.UP if x >= o else mf.DOWN for o, x in zip(q["Open"], q["Close"], strict=True)]
     a = ax[0]
-    a.axhspan(v["low"], v["high"], color=mf.LINE, alpha=0.09, lw=0)
+    for z in v["zones"]:
+        c, pad = mf.UP if z["kind"] == "支撑" else mf.DOWN, max(0.0, v["atr"] * 0.12 - (z["high"] - z["low"]) / 2)
+        a.axhspan(z["low"] - pad, z["high"] + pad, color=c, alpha=0.2, lw=0)
+        a.text(-0.6, (z["low"] + z["high"]) / 2, f"{z['kind']} {z['low']:.0f}–{z['high']:.0f}" if z["high"] - z["low"] >= 1 else f"{z['kind']} {z['low']:.0f}", color=mf.FG, fontsize=11, va="center",
+               bbox={"facecolor": mf.BG, "edgecolor": c, "lw": 0.8, "pad": 2.5, "alpha": 0.85}, zorder=6)
     vol, *_ = profile(m30)
     a.barh(vol.index, vol / vol.max() * 9, left=n + 0.5, height=(vol.index[1] - vol.index[0]) * 0.8, color="#59616e")
     a.vlines(range(n), q["Low"], q["High"], color=color, lw=1)
