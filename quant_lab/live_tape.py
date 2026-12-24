@@ -27,7 +27,7 @@ from quant_lab import sip_sessions as ss
 TOP = ["SPY", "QQQ", "IWM", "SMH", "TSLA", "SPCX"]  # 用户 2026-12-23：窗口顶部和“重点”按钮
 ULTRA, ULTRA_INDEX = 5_000_000, 10_000_000  # 期权超大单：个股和 ETF / SPX 和 NDX（用户 2026-12-23）
 STEP, OVERLAP, WIDE = 3.0, 10, 90  # 每轮间隔；每轮往回多查几秒；每 10 轮多查 90 秒，接住晚到的成交
-POLL_TOP = 1500  # 每秒记报价的合约数
+POLL_TOP = 2000  # 每秒记报价的合约数：今天成交额最大的，和 GitHub 录制同一做法
 NIGHT, AFTER = pd.Timedelta(hours=12, minutes=30), pd.Timedelta(hours=4)  # 开盘前 12.5 小时 = 前一晚 21:00；收盘后 4 小时
 NIGHT_BIG = 1_000_000
 PRIOR_NS = 3_000_000_000  # 成交前的报价最多用 3 秒内记下的
@@ -122,21 +122,25 @@ class Tape:
         self.paths: dict[str, pd.Series] = {}
         self.ratio: dict[str, float] = {}
         self.premium: dict[str, float] = {}
+        self.traded: dict[str, dict[str, float]] = {}  # 今天有成交的全部合约，提前记它们的报价
         self.market_ns = 0
         self.lag: deque = deque(maxlen=200)
 
     # ---------- 期权 ----------
     def scan_chain(self, root: str) -> None:
         got = of.chain(root, self.opt_day, lm.session(), feed="opra")
+        self.traded[root] = {c: v["premium"] for c, v in got.items()}
         self.premium |= {c: v["premium"] for c, v in got.items() if v["premium"] >= lm.OPT_MIN}
 
     def side(self, symbol: str, right: str, price: float, ns: int, size: float) -> str:
-        prior = None
+        prior = after = None
         for row, got in reversed(list(self.quotes.get(symbol, ()))):
-            if row[2] <= ns:
+            if row[2] > ns:
+                after = row  # 没有成交前的，就用成交后 1.5 秒内最早的（sides.direction 会检查）
+            else:
                 prior = row if got >= ns - PRIOR_NS else None
                 break
-        return sides.direction(right, price, ns, prior or self.recorded.get(sides.key(symbol, ns, price, size)))
+        return sides.direction(right, price, ns, prior or self.recorded.get(sides.key(symbol, ns, price, size)) or after)
 
     def option_trade(self, t: dict) -> tuple[tuple, dict] | None:
         """一笔原始成交 → 窗口的一行；不够大或深度价内返回 None。"""
@@ -162,6 +166,14 @@ class Tape:
             return
         found = [r for t in of.big_trades(symbols, (start, end - of.LATE), self.multi, self.void, lm.session()) if (r := self.option_trade(t))]
         fresh = self.options.add(found)
+        # 冷门合约第一次出大单，之前没记过报价：马上取最新报价。报价时间早于成交，就是成交时有效的那个
+        cold = [r for r in fresh if r["side"] == "unk" and time.time_ns() - r["ns"] < 60_000_000_000]
+        if cold and self.option_live():
+            names = list(dict.fromkeys(r["symbol"] for r in cold))
+            for i in range(0, len(names), 100):
+                self.snap(names[i:i + 100])
+            for r in cold:
+                r["side"] = self.side(r["symbol"], r["right"], r["price"], r["ns"], r["size"])
         if live:
             self.lag.extend((time.time_ns() - r["ns"]) / 1e9 for r in fresh)
 
@@ -384,7 +396,8 @@ class Tape:
 
         def quotes(n):
             if self.option_live():
-                top = sorted(self.premium, key=self.premium.get, reverse=True)[:POLL_TOP]
+                money = {c: v for part in list(self.traded.values()) for c, v in part.items()}
+                top = sorted(money, key=money.get, reverse=True)[:POLL_TOP]
                 list(pools["quote"].map(self.snap, [top[i:i + 100] for i in range(0, len(top), 100)]))
 
         def dark(n):

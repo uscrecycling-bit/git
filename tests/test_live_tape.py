@@ -203,3 +203,23 @@ def test_window_file_list_is_complete():
             (Path(d) / f).parent.mkdir(parents=True, exist_ok=True)
             (Path(d) / f).write_bytes((root / f).read_bytes())
         subprocess.run([sys.executable, "scripts/live_window.py", "--help"], cwd=d, check=True, capture_output=True)
+
+
+def test_first_trade_of_cold_contract_gets_side(tape, monkeypatch):
+    s, now = "NVDA270115C00200000", lt.time.time_ns()
+    t = trade(s, 10, 2000, pd.Timestamp(now - 5_000_000_000, tz="UTC").isoformat())
+    ns = lt.sides.trade_ns(t["time"])
+    tape.opt_bounds = (pd.Timestamp.now(tz=ad.NY) - pd.Timedelta(hours=1), pd.Timestamp.now(tz=ad.NY) + pd.Timedelta(hours=1))
+    tape.paths = {}
+    monkeypatch.setattr(lt.of, "big_trades", lambda *a: [t])
+
+    def snap(at):
+        def run(names):
+            tape.market_ns = now
+            tape.quotes[s].append(([9.0, 10.0, at], now))
+        return run
+    for at, want in ((ns - 1, "bull"), (ns + 10**9, "bull"), (ns + 3 * 10**9, "unk")):  # 早于成交、晚 1 秒可用，晚 3 秒不猜
+        tape.options, tape.quotes = lt.Book(), lt.defaultdict(lt.deque)
+        monkeypatch.setattr(tape, "snap", snap(at))
+        tape.fetch_options([s], tape.opt_bounds[0], True)
+        assert tape.options.all()[0]["side"] == want
