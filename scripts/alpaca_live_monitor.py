@@ -91,7 +91,13 @@ def stock_bars(symbol: str, now: pd.Timestamp) -> dict:
         out["pace"] = [[str(k), float(part.get(k, 0)), float(v)] for k, v in full.items()][-21:]
     try:
         bounds = next(iter(ss.session_schedule(str(now.date()), str(now.date())).values()), None)
-        out["dark"] = dark_rows(symbol, str(now.date()), bounds) if bounds is not None else []
+        from concurrent.futures import ThreadPoolExecutor
+        days = ss.session_schedule(str(now.date().replace(day=1)), str(now.date()))
+        with ThreadPoolExecutor(5) as ex:
+            jobs = {str(d)[:10]: ex.submit(dark_rows, symbol, str(d)[:10], b) for d, b in days.items()}
+        out["month"] = {}
+        for d, j in jobs.items():
+            out["month"][d] = [[r["时间"], r["时段"], r["价格"], r["股数"], r["成交额"], r["条件码"], r["作废"], r["买价"], r["卖价"], r["推断方向"]] for r in j.result()] if not j.exception() else type(j.exception()).__name__
     except Exception as exc:  # 大单没取到不影响 K 线
         out["dark_error"] = type(exc).__name__
     return out
