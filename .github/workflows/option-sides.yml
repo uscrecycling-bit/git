@@ -13,6 +13,9 @@ on:
         description: "只测实时连接，不录制（不要在录制时用，会抢连接）"
         type: boolean
         default: false
+      tries:
+        description: "自动重启次数（程序自己填）"
+        default: "0"
 
 permissions:
   contents: read
@@ -69,6 +72,7 @@ jobs:
         env:
           APCA_API_KEY_ID: ${{ secrets.APCA_API_KEY_ID }}
           APCA_API_SECRET_KEY: ${{ secrets.APCA_API_SECRET_KEY }}
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
         run: nohup bash -c 'until python scripts/option_side_recorder.py --until 12:50 --out sides.enc; do echo 程序退出，重启; sleep 2; done' > rec.log 2>&1 &
       - run: python scripts/option_side_recorder.py --wait 10:12
       - uses: actions/upload-artifact@v4
@@ -120,6 +124,7 @@ jobs:
         env:
           APCA_API_KEY_ID: ${{ secrets.APCA_API_KEY_ID }}
           APCA_API_SECRET_KEY: ${{ secrets.APCA_API_SECRET_KEY }}
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
         run: nohup bash -c 'until python scripts/option_side_recorder.py --until 16:17 --start ${{ needs.handoff.outputs.early == 'true' && '09:25' || '12:50' }} --out sides.enc; do echo 程序退出，重启; sleep 2; done' > rec.log 2>&1 &
       - run: python scripts/option_side_recorder.py --wait 13:12
       - uses: actions/upload-artifact@v4
@@ -138,3 +143,18 @@ jobs:
         with: {name: "option-sides-${{ needs.gate.outputs.day }}-1617", path: sides.enc, retention-days: 1, overwrite: true, if-no-files-found: warn}
       - if: always()
         run: cat rec.log
+  # 两班都收尾后看结果：下午班没正常结束（机器被收回等）就马上重启整个录制，不等电脑闹钟。收盘后 gate 会直接结束；最多连续重启 8 次
+  restart:
+    needs: [gate, am, pm]
+    if: ${{ always() && needs.gate.outputs.open == 'true' && needs.pm.result != 'success' && fromJSON(inputs.tries || '0') < 8 }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          N: ${{ inputs.tries || '0' }}
+        run: |
+          gh api -X POST "repos/${{ github.repository }}/actions/workflows/option-sides.yml/dispatches" -f "ref=${{ github.ref_name }}" -f "inputs[tries]=$((N + 1))"
+          echo "录制没有正常结束，已重启（第 $((N + 1)) 次）"

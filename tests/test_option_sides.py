@@ -101,3 +101,49 @@ def test_handoff_early_when_morning_shift_died(monkeypatch):
     now = pd.Timestamp.now(tz=rec.ad.NY)
     assert rec.handoff(now + pd.Timedelta(hours=1)) is True
     assert rec.handoff(now - pd.Timedelta(seconds=1)) is False
+
+
+def test_prior_quote_used_only_when_after_quote_moved(monkeypatch, tmp_path):
+    from scripts import option_side_recorder as rec
+    monkeypatch.setenv("APCA_API_SECRET_KEY", "s")
+    monkeypatch.setenv("APCA_API_KEY_ID", "k")
+    ns = sd.trade_ns("2026-12-24T14:42:40Z")
+    late = {"t": "2026-12-24T14:42:40.5Z"}
+
+    class S:
+        def get(self, *a, **k):
+            return self
+
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return {"quotes": {"C": {"bp": 2.0, "ap": 2.2, **late}}}
+    monkeypatch.setattr(rec.lm, "session", lambda: S())
+    r = rec.Recorder(tmp_path / "s.enc")
+    s = 1_000_000_000
+    r.seen["C"].append(([1.0, 1.2, ns - 5 * s], ns - s))
+    r.seen["C"].append(([1.5, 1.7, ns + 1], ns + s))
+    r.quote("C", ns, 1.2, 1)
+    assert r.quotes[sd.key("C", ns, 1.2, 1)][:2] == [1.0, 1.2] and r.how["成交前"] == 1
+    late["t"] = "2026-12-24T14:42:39Z"
+    r.quote("C", ns, 1.2, 2)
+    assert r.quotes[sd.key("C", ns, 1.2, 2)][:2] == [2.0, 2.2] and r.how["成交时"] == 1
+    r.seen["D"].append(([1.0, 1.2, ns - 5 * s], ns - 3 * s))  # 记得太早，不用
+    assert r.before("D", ns) is None
+
+
+def test_offline_warns_once_then_recovers(monkeypatch, tmp_path):
+    from scripts import option_side_recorder as rec
+    sent, clock = [], [1000.0]
+    monkeypatch.setattr(rec, "notify", sent.append)
+    monkeypatch.setattr(rec.time, "time", lambda: clock[0])
+    r = rec.Recorder(tmp_path / "s.enc")
+    r.started = True
+    r.offline()
+    assert not sent
+    clock[0] += 61
+    r.offline()
+    r.offline()
+    r.online()
+    assert len(sent) == 2 and "断线" in sent[0] and "恢复" in sent[1]
