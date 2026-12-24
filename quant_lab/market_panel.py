@@ -109,13 +109,34 @@ def factors(root: Path) -> list[tuple[str, str, str, str]]:
     def breadth():
         d = json.loads((root / "data/w3data/latest.json").read_text(encoding="utf-8"))
         return f"{d['广度']['站上200日比例']:.0%} 站上 200 日线，McClellan {d['广度']['振荡器']:+.3f}", d["日期"]
+
+    def fear_greed():
+        d = json.loads((root / "data/fear_greed/market_v3.json").read_text(encoding="utf-8"))
+        v = float(d["score"])
+        name = next(n for top, n in ((25, "极度恐惧"), (45, "恐惧"), (55, "中性"), (75, "贪婪"), (101, "极度贪婪")) if v <= top)
+        return f"{v:.0f}，{name}", str(d["as_of"])[:10]
+
+    def dix():
+        s = _csv(root, "data/dix/history.csv")["ratio"].dropna()
+        return f"{s.iloc[-1]:.1%}，20 日平均 {s.tail(20).mean():.1%}", str(s.index[-1].date())
+
+    def short(code):
+        def get():
+            d = _csv(root, f"data/finra_short/{code}.csv")
+            s = d["short"] / d["total"]
+            return f"{s.iloc[-1]:.1%}，20 日平均 {s.tail(20).mean():.1%}", str(s.index[-1].date())
+        return get
     macro = "data/macro/fred_long.csv"
+    add("主要看", "恐惧贪婪（自算，0–100）", fear_greed)
     add("主要看", "美债 10 年期（%）", series(macro, "10年美债", "{:.2f}"))
     add("主要看", "美债 10 年 − 2 年（百分点）", series(macro, "10Y减2Y利差", "{:.2f}"))
     add("主要看", "VIX", series("data/macro/vix_family_long.csv", "VIX", "{:.1f}"))
     add("主要看", "净流动性", liquidity)
     add("主要看", "市场广度", breadth)
     add("当警报", "高收益债利差（%）", series("data/macro/credit_spread.csv", "高收益利差", "{:.2f}"))
+    add("只记录", "卖空成交占比：标普成分股场外", dix)
+    for code in INDEXES:
+        add("只记录", f"卖空成交占比：{code}", short(code))
     add("只记录", "美元指数（广义）", series("data/macro/dollar_rates.csv", "美元指数", "{:.1f}"))
     return out
 
@@ -138,6 +159,7 @@ def render(rows: list[dict], facts, scores: dict, events: list[str]) -> list[str
           "## 影响大盘的因素（只列读数，不进模型，不自动改仓位）", "", "| 层级 | 因素 | 读数 | 数据日期 |", "|---|---|---|---|",
           *[f"| {a} | {n} | {v} | {d} |" for a, n, v, d in facts], "",
           "重点：SPY 看盈利、流动性、广度；QQQ 看美债利率、大科技盈利；IWM 看利率、信用利差、经济强弱。油价、关税和地缘只在有事件时记录。",
+          "恐惧贪婪 ≤25 时，之后 20 日上涨率没有更高，但平均涨幅更大（2016 年起，📐）：适合分批，不适合一次买满。卖空成交占比多含做市交易，不等于有人看空，也不是空头持仓；没有稳定预测力。",
           f"宏观日期（不猜结果，公布前后波动可能变大）：{'；'.join(events) or '35 天内没有'}。", ""]
     return L
 
