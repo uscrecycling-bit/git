@@ -8,6 +8,7 @@
 """
 from __future__ import annotations
 
+import math
 from collections import defaultdict
 from datetime import date
 
@@ -16,6 +17,7 @@ from quant_lab import option_sides as sides
 
 BUY, SELL = 1, -1
 ULTRA = 10_000_000
+TILT = 0.15
 REPEATS, REPEAT_NS, SPLIT_NS = 3, 30 * 60 * 10**9, 2 * 10**9
 
 
@@ -87,6 +89,40 @@ def spread_line(row: dict) -> str:
     win, lose = (width - net, net) if paid else (net, width - net)
     whole = lambda v: f"${v:,.2f} (${v * row['size'] / 1e4:,.2f}M)"  # noqa: E731
     return f"Net {'debit' if paid else 'credit'} {whole(net)} | {even} | Max profit {whole(win)} | Max loss {whole(lose)}"
+
+
+def _normal(x: float) -> float:
+    return 0.5 * (1 + math.erf(x / 2**0.5))
+
+
+def delta(leg: dict, spot: float, days: int) -> float:
+    """股价涨 1 元，这条腿大约赚多少（买方）。用成交价反推波动率；利率 4%、股息 1% 是近似，只用来看方向。"""
+    call, years, strike = leg["right"] == "C", max(days, 0.3) / 365, leg["strike"]
+    ahead, paid = spot * math.exp(0.03 * years), price(leg) * math.exp(0.04 * years)
+    sign, low, high = 1 if call else -1, 0.01, 4.0
+    if paid <= max(sign * (ahead - strike), 0) + 1e-3:  # 几乎没有时间价值
+        return float(sign) if sign * (ahead - strike) > 0 else 0.0
+    for _ in range(40):
+        vol = (low + high) / 2
+        width = vol * years**0.5
+        d1 = math.log(ahead / strike) / width + width / 2
+        worth = sign * (ahead * _normal(sign * d1) - strike * _normal(sign * (d1 - width)))
+        low, high = (vol, high) if worth < paid else (low, vol)
+    return _normal(d1) - (0 if call else 1)
+
+
+def tilt(row: dict, spot: float | None, today: date) -> str | None:
+    """名称判不出方向、但每条腿都分得出买卖的组合：看股价涨时整张赚还是亏。返回 Bullish / Bearish / Neutral；不能判 → None。
+
+    门槛 15% 是主观定的，未检验。箱式、赌波动的不判。
+    """
+    legs = row["legs"]
+    if row["lean"] != "Unclear" or len(legs) < 2 or not spot or not all(x["act"] for x in legs):
+        return None
+    parts = [x["act"] * x["size"] * delta(x, spot, (date.fromisoformat(x["exp"]) - today).days) for x in legs]
+    gross = sum(map(abs, parts))
+    share = sum(parts) / gross if gross else 0.0
+    return "Bullish" if share > TILT else "Bearish" if share < -TILT else "Neutral"
 
 
 def _lean(up: bool | None) -> str:

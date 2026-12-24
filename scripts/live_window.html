@@ -49,9 +49,9 @@ footer{padding:8px 14px calc(8px + env(safe-area-inset-bottom));font-size:11px}f
 <section id="sd"><h2><b>暗池大单</b> <span class="dim" id="dn"></span></h2><div class="list"><table><thead><tr><th>时间</th><th></th><th>代码</th><th class="r">价格</th><th class="r">金额</th></tr></thead><tbody id="d"></tbody></table></div>
 <div class="sum"><table><thead><tr><th>今日合计</th><th class="r">笔数</th><th class="r">偏买</th><th class="r">偏卖</th><th class="r">不明</th></tr></thead><tbody id="dt"></tbody></table></div></section>
 </main>
-<footer>🟢 看多 / 偏买　🔴 看空 / 偏卖　⚪ 中间　🔗 组合单，方向分不清　❓ 没有报价，不猜。点一笔看完整单子。方向是推断，不构成投资建议。<span class="more">组合金额是各腿相加，不是实际付出的钱；大单也可能是平仓或对冲。黄色 = 超大单：个股期权 ≥500万，SPX / NDX ≥1000万，暗池 ≥5000万。暗池 ≥100万就显示；期权没有夜盘。</span></footer>
+<footer>🟢 看多 / 偏买　🔴 看空 / 偏卖　⚪ 中间　🟡 赌停在某个价位　🔗 组合单，方向分不清　❓ 没有报价，不猜。点一笔看完整单子。方向是推断，不构成投资建议。<span class="more">组合金额是各腿相加，不是实际付出的钱；大单也可能是平仓或对冲。黄底 = 超大单：个股期权 ≥500万，SPX / NDX ≥1000万，暗池 ≥5000万。暗池 ≥100万就显示；期权没有夜盘。</span></footer>
 <script>
-const $=i=>document.getElementById(i),M={bull:'🟢',bear:'🔴',mid:'⚪',unk:'❓',combo:'🔗'};
+const $=i=>document.getElementById(i),M={bull:'🟢',bear:'🔴',mid:'⚪',unk:'❓',combo:'🔗',pin:'🟡'};
 let ver='',only=false,sound=false,pick='',seen=null,last=null,fails=0,day='',ctx=null;
 const money=v=>!v?'—':v>=1e8?(v/1e8).toFixed(2)+'亿':Math.round(v/1e4).toLocaleString()+'万';
 function row(cells,cls){const tr=document.createElement('tr');if(cls)tr.className=cls;for(const c of cells){const td=document.createElement('td');td.textContent=c[0];if(c[1])td.className=c[1];tr.append(td)}return tr}
@@ -61,7 +61,7 @@ const day6=(e,y)=>Number(e.slice(5,7))+'/'+Number(e.slice(8))+(e.slice(0,4)!==y?
 function contract(r,y){const L=r.legs,cp=l=>l.right==='C'?'Call':'Put';
  if(!r.multi)return day6(L[0].exp,y)+' '+L[0].strike+' '+cp(L[0])+(r.tag?' · '+r.tag:'');
  const same=L.every(l=>l.exp===L[0].exp),side=L.every(l=>l.right===L[0].right);
- return r.name+'：'+(same?day6(L[0].exp,y)+' ':'')+L.slice(0,4).map(l=>(same?'':day6(l.exp,y)+' ')+l.strike+(side&&/Call|Put/.test(r.name)?'':cp(l)[0])).join(' / ')+(L.length>4?' …':'')+(r.tag?' · '+r.tag:'')}
+ return r.name+'：'+(same?day6(L[0].exp,y)+' ':'')+L.slice(0,4).map(l=>(same?'':day6(l.exp,y)+' ')+l.strike+(side&&/^(Call|Put)/.test(r.name)?'':cp(l)[0])).join(' / ')+(L.length>4?' …':'')+(r.tag?' · '+r.tag:'')}
 let solo=false,openId=0,openText='';try{solo=localStorage.getItem('single')==='1'}catch(e){}
 async function show(id,kind){if(openId===kind+id){openId=0;return redraw()}openId=kind+id;openText='正在读取…';redraw();try{openText=await(await fetch((kind==='o'?'/ticket/':'/dark/')+id,{cache:'no-store'})).text()}catch(e){openText='没读到，请再点一次'}if(openId===kind+id)redraw()}
 function item(kind,r,cells,fresh,at){const f=document.createDocumentFragment(),tr=row(cells,(r.ultra?'ultra ':'')+(fresh.has(kind+r.id)?'new':''));tr.dataset.id=r.id;

@@ -36,6 +36,18 @@ DARK_BIG = 1_000_000
 COLORS = 12  # 每秒最多查几笔暗池的报价来上色，新的先查；不挤占实时查询
 PRIOR_NS = 3_000_000_000  # 成交前的报价最多用 3 秒内记下的
 WORDS = {"看多": "bull", "看空": "bear", "中间": "mid", "偏买": "bull", "偏卖": "bear"}
+LEANS = {"Bullish": "偏多", "Bearish": "偏空", "Neutral": "不赌涨跌", "Pin at middle": "赌停在中间", "Away from middle": "赌离开中间", "Long vol": "赌大波动", "Short vol": "赌小波动", "Unclear": "方向分不清"}
+SIDES = {"Bullish": "bull", "Bearish": "bear", "Pin at middle": "pin", "Short vol": "pin"}  # pin = 赌停在某个价位（用户 2026-12-24：黄色）
+NAMES = {"Call Spread": "看涨价差", "Put Spread": "看跌价差", "Call Ratio Spread": "看涨比例价差", "Put Ratio Spread": "看跌比例价差", "Call Calendar": "看涨日历", "Put Calendar": "看跌日历",
+         "Call Diagonal / Roll": "看涨对角或移仓", "Put Diagonal / Roll": "看跌对角或移仓", "Call Butterfly": "看涨蝶式", "Put Butterfly": "看跌蝶式", "Iron Condor": "铁鹰", "Iron Butterfly": "铁蝶",
+         "Long Straddle": "买跨式", "Short Straddle": "卖跨式", "Long Strangle": "买宽跨", "Short Strangle": "卖宽跨", "Straddle or Synthetic": "跨式或合成", "Strangle or Risk Reversal": "宽跨或风险反转",
+         "Risk Reversal": "风险反转", "Synthetic": "合成股票", "Box (financing)": "箱式，借贷用", "Roll / Straddle Calendar": "跨式移仓", "Combo leg (others not seen)": "组合的一腿，其他没看到",
+         "Call + Put (different expiries)": "不同到期的 Call 加 Put", "2x Call same side": "两个 Call 同向", "2x Put same side": "两个 Put 同向"}
+WORDS_OF = {"SPLIT": ("拆单", "一张大单拆成几笔，2 秒内成交，当一笔看"), "REPEAT": ("反复", "30 分钟内同方向出现 3 次以上"), "SWEEP": ("扫单", "同时扫多家交易所，急着成交"),
+            "FLOOR": ("场内", "交易大厅里谈好的单"), "CROSS": ("对敲", "买卖双方由同一家撮合，价格多半事先谈好"), "AUCTION": ("竞价", "在交易所短暂竞价后成交"),
+            "COMPRESSION": ("压缩", "减少持仓用的单，方向意义小"), "STOCK-TIED": ("带股票", "同时买卖股票，多半是对冲，方向不可靠"),
+            "0DTE": ("今天到期", ""), "WEEKLY": ("7 天内到期", ""), "SHORT-TERM": ("8–60 天到期", ""), "MID-TERM": ("61–365 天到期", ""), "LEAPS": ("超过一年到期", ""),
+            "ATM": ("平价", "行权价离现价 2% 以内"), "ITM": ("价内", "现在就有行权价值"), "OTM": ("价外", "要再走一段才有行权价值"), "DEEP OTM": ("深度价外", "离现价 25% 以上"), "ULTRA": ("超大单", "合计 ≥1000 万美元")}
 ROOT_OF = {r: t for t in lm.OPTIONS for r in lm.ROOTS.get(t, (t,))}
 
 
@@ -55,10 +67,33 @@ def make_order(legs: list[dict]) -> dict | None:
     trades = [{"ticker": x["ticker"], "ns": first["ns"], "time": first["time"], "multi": x["multi"], "symbol": x["symbol"], "size": x["size"],
                "money": x["money"], "side": x["side"], "bid": x["q"][0], "ask": x["q"][1]} for x in legs]
     got = cn.group(trades)[0]
-    side = {"Bullish": "bull", "Bearish": "bear"}.get(got["lean"], "combo") if first["multi"] else first["side"]
+    side = SIDES.get(got["lean"], "combo") if first["multi"] else first["side"]
     quotes = {x["symbol"]: x["q"] for x in legs}
     return got | {"id": min(x["id"] for x in legs), "ns": max(x["ns"] for x in legs), "multi": first["multi"], "side": side, "quotes": quotes,
                   "ultra": any(x["ultra"] for x in legs), "how": next((x["how"] for x in legs if x["how"]), "")}
+
+
+def label(tag: str) -> str:
+    """SPLIT 5x → SPLIT 5x 拆单。"""
+    key = tag if tag in WORDS_OF else tag.split(" ")[0]
+    return f"{tag} {WORDS_OF[key][0]}" if key in WORDS_OF else tag
+
+
+def notes(text: str) -> str:
+    """完整单子下面的中文说明，只解释这张单上出现的标注。"""
+    first, out = text.split("\n", 1)[0], []
+    for tag in first[first.rfind("[") + 1:].rstrip("]").split(" | "):
+        key = tag if tag in WORDS_OF else tag.split(" ")[0]
+        if key in WORDS_OF:
+            word, more = WORDS_OF[key]
+            out.append(f"{tag} = {word}{'：' + more if more else ''}")
+    return "\n".join([text, "", *out, "BID = 靠近买价，多半主动卖；ASK = 靠近卖价，多半主动买；MID = 中间，分不清", "DTE = 几天到期；BE = 保本价；Day Vol = 当日成交量；Prev OI = 之前的未平仓量"])
+
+
+def target(o: dict) -> str:
+    """赌停在哪里：蝶式是中间那档，卖跨式是那个行权价，卖宽跨是两个行权价之间。"""
+    ks = sorted({x["strike"] for x in o["legs"]})
+    return f"赌停在 {ks[len(ks) // 2]:g} 附近" if len(ks) != 2 else f"赌停在 {ks[0]:g}–{ks[1]:g} 之间"
 
 
 def order_line(o: dict, spot: float | None, today: date, info: dict[str, dict]) -> str:
@@ -69,7 +104,8 @@ def order_line(o: dict, spot: float | None, today: date, info: dict[str, dict]) 
         for a, b in (("Net debit", "净付"), ("Net credit", "净收"), ("Net ", "净价 "), ("(paid or received unclear)", "（付或收分不清）"), ("BE", "保本"), ("Max profit", "最多赚"), ("Max loss", "最多亏"), (" | ", " · ")):
             net = net.replace(a, b)
         legs = [f"{cn.dot(x)}{act.get(x['act'], '')}{x['size']:,.0f}×{x['strike']:g}{x['right']} @{cn.price(x):,.2f} {x['at']}".strip() for x in o["legs"][:4]]
-        return " · ".join(([net] if net else []) + legs + (["…"] if len(o["legs"]) > 4 else []))
+        lean = target(o) if o["side"] == "pin" else LEANS.get(o["lean"], o["lean"]) + ("（估）" if o.get("tilt") else "")
+        return " · ".join([f"整张{lean}" if o["lean"] in ("Bullish", "Bearish") else lean] + ([net] if net else []) + legs + (["…"] if len(o["legs"]) > 4 else []))
     x = o["legs"][0]
     sign, got = 1 if x["right"] == "C" else -1, info.get(x["symbol"], {})
     out = [f"{act.get(x['act'], '买卖不明')} {x['at']}".strip(), f"@{cn.price(x):,.2f}", f"{(date.fromisoformat(x['exp']) - today).days} 天到期"]
@@ -104,8 +140,8 @@ def dark_line(r: dict) -> str:
 
 def slim_order(o: dict) -> dict:
     """传给页面的一张单。"""
-    return {"id": o["id"], "time": o["time"], "ticker": o["ticker"], "name": o["name"], "lean": o["lean"], "side": o["side"], "multi": o["multi"], "money": o["money"],
-            "ultra": o["ultra"], "tag": " ".join(x for x in (o["how"], o.get("repeat")) if x),
+    return {"id": o["id"], "time": o["time"], "ticker": o["ticker"], "name": f"{o['name']} {NAMES[o['name']]}" if o["name"] in NAMES else o["name"], "lean": o["lean"], "side": o["side"], "multi": o["multi"], "money": o["money"],
+            "ultra": o["ultra"], "tag": " · ".join(label(t) for x in (o["how"], o.get("repeat")) if x for t in x.split(" | ")),
             "legs": [{"exp": x["exp"], "strike": x["strike"], "right": x["right"], "size": x["size"], "dot": cn.dot(x)} for x in o["legs"]]}
 
 
@@ -260,7 +296,7 @@ class Tape:
         for k, legs in groups.items():
             mark = tuple((x["id"], x["side"], x["deep"], x["q"][0]) for x in legs)
             old = self.cache.get(k)
-            cache[k] = old if old and old[0] == mark else (mark, make_order(legs))
+            cache[k] = old if old and old[0] == mark else (mark, self.lean(make_order(legs)))
             if cache[k][1]:
                 out.append(cache[k][1])
         for o in out:
@@ -277,10 +313,18 @@ class Tape:
         info = {x["symbol"]: {"bid": o["quotes"][x["symbol"]][0], "ask": o["quotes"][x["symbol"]][1], "volume": self.volume.get(x["symbol"]), "oi": self.oi.get(x["symbol"])} for x in o["legs"]}
         return spot, date.fromisoformat(self.opt_day), info
 
+    def lean(self, o: dict | None) -> dict | None:
+        """名称判不出方向的组合，再看整张对股价涨跌的敏感度。"""
+        if o and o["multi"] and (got := cn.tilt(o, *self.context(o)[:2])):
+            o |= {"lean": got, "tilt": True, "side": SIDES.get(got, "combo")}
+        return o
+
     def ticket(self, number: int) -> str:
         """点开一张单看到的完整内容。"""
         o = self.tickets.get(number)
-        return cn.ticket(o, *self.context(o)) if o else "这张单已经更新，请再点一次。"
+        if not o:
+            return "这张单已经更新，请再点一次。"
+        return notes(cn.ticket(o, *self.context(o))) + ("\n整张的方向是估算：看股价上涨时这张单赚还是亏。也可能是平仓或移仓。" if o.get("tilt") else "")
 
     def line(self, o: dict) -> str:
         """列表里的一行重点；当日量会变，每 30 秒重算一次。"""

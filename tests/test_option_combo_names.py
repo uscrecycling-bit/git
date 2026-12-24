@@ -146,3 +146,13 @@ def test_butterfly_direction_from_net_price():
 
 def test_strange_net_price_is_not_calculated():
     assert cn.spread_line(cn.name([quoted("C", 720, 10, 9, 11), quoted("C", 740, 25, 24, 26)])) == ""
+
+
+def test_delta_and_tilt():
+    leg = {"right": "C", "strike": 100.0, "money": 4.0 * 100 * 10, "size": 10, "exp": "2027-03-24", "act": 1}
+    today = date(2026, 12, 24)
+    assert 0.5 < cn.delta(leg, 100.0, 90) < 0.6 and -0.5 < cn.delta({**leg, "right": "P"}, 100.0, 90) < -0.4
+    assert cn.delta({**leg, "strike": 50.0, "money": 50.0 * 1000}, 100.0, 1) == 1.0
+    row = {"lean": "Unclear", "legs": [leg, {**leg, "right": "P"}]}
+    assert cn.tilt(row, 100.0, today) == "Neutral" and cn.tilt({"lean": "Unclear", "legs": [leg, {**leg, "right": "P", "act": -1}]}, 100.0, today) == "Bullish"
+    assert cn.tilt({**row, "lean": "Neutral"}, 100.0, today) is None and cn.tilt(row, None, today) is None

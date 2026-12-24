@@ -221,7 +221,7 @@ def test_combo_becomes_one_order_with_small_leg_and_net_side(tape):
     json.dumps(s)
     text = tape.ticket(o["id"])
     line = s["options"][0]["line"]
-    assert line.startswith("净付 $6.00 ($0.90M) · 保本 206.00 · 最多赚 $4.00") and "1,500×200C @10.00 MID" in line
+    assert line.startswith("整张偏多 · 净付 $6.00 ($0.90M) · 保本 206.00 · 最多赚 $4.00") and "1,500×200C @10.00 MID" in line
     assert "Call Spread" in text and "Net debit" in text and tape.ticket(999) == "这张单已经更新，请再点一次。"
 
 
@@ -295,3 +295,35 @@ def test_first_trade_of_cold_contract_gets_side(tape, monkeypatch):
         monkeypatch.setattr(tape, "snap", snap(at))
         tape.fetch_options([s], tape.opt_bounds[0], True)
         assert tape.options.all()[0]["side"] == want
+
+
+def test_unclear_combo_gets_estimated_lean(tape):
+    near, far = "NVDA270115C00200000", "NVDA270219C00230000"
+    tape.options.add([leg(near, 10.0, 1000, "bull"), leg(far, 5.0, 1000, "bear")])  # 买近月平价、卖远月价外：偏多
+    [o] = made(tape)
+    assert (o["name"], o["lean"], o["side"], o["tilt"]) == ("Call Diagonal / Roll", "Bullish", "bull", True)
+    got = tape.state()["options"][0]
+    assert got["line"].startswith("整张偏多（估）") and got["name"].endswith("看涨对角或移仓") and tape.state()["option_total"][0]["bull"] == 0
+    tape.options, tape.cache = lt.Book(), {}
+    tape.options.add([leg(near, 10.0, 1000, "mid"), leg(far, 5.0, 1000, "bear")])  # 有一条腿不清楚就不估
+    assert made(tape)[0]["side"] == "combo"
+
+
+def test_tags_are_explained_in_chinese(tape):
+    a = "NVDA270115C00200000"
+    for i in range(3):
+        tape.options.add([leg(a, 10.0, 1000 + i, "bull", multi=False, how="SWEEP", q=[9.0, 10.0])])
+    o = made(tape)[0]
+    assert tape.state()["options"][0]["tag"] == "SWEEP 扫单 · SPLIT 3x 拆单"
+    text = tape.ticket(o["id"])
+    assert "SPLIT 3x = 拆单：一张大单拆成几笔" in text and "SWEEP = 扫单" in text and "FLOOR =" not in text and "ASK = 靠近卖价" in text
+
+
+def test_pin_bets_are_yellow_with_price(tape):
+    a, b, c = (f"NVDA270115C00{k}000" for k in (190, 200, 210))
+    tape.options.add([leg(a, 16.0, 500, "bull"), leg(b, 10.0, 1000, "bear"), leg(c, 6.0, 500, "bull")])
+    [o] = made(tape)
+    assert o["side"] == "pin" and tape.state()["options"][0]["line"].startswith("赌停在 200 附近") and tape.state()["option_total"][0]["combo"] == o["money"]
+    tape.options, tape.cache = lt.Book(), {}
+    tape.options.add([leg(c, 6.0, 1000, "bear"), leg("NVDA270115P00190000", 5.0, 1000, "bull")])
+    assert made(tape)[0]["side"] == "pin" and tape.state()["options"][0]["line"].startswith("赌停在 190–210 之间")
