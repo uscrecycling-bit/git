@@ -1,6 +1,6 @@
 """单股图（用户 2026-12-24：“关键不是多”）：四格，每格只回答一个问题。
 
-① 价格：趋势和支撑压力（20/60/200 日线、锚定均价、筹码密集区）② 量：突破真不真 ③ 主力：钱在进还是在走 ④ 情绪：太怕还是太贪
+① 价格：趋势和支撑压力（20/60/200 日线、锚定均价、筹码密集区）② 量：突破真不真 ③ 主力：每天净买还是净卖（柱状，用户 2026-12-24 定） ④ 情绪：太怕还是太贪
 输入 = alpaca_live_client.py --mode bars --json 的结果，加私库已存的资金和暗池。不取行情，不碰账户；图不能公开。
 python scripts/stock_card.py <代码> <结果.json> <私库目录> <输出.png>
 """
@@ -103,8 +103,8 @@ def draw(ticker: str, d: pd.DataFrame, m30: pd.DataFrame, v: dict, f: pd.DataFra
     plt.rcParams["axes.unicode_minus"] = False
     q = d.tail(SHOW)
     at, n = {k: i for i, k in enumerate(q.index)}, len(q)
-    fig, ax = plt.subplots(4, 1, figsize=(9.6, 13.4), facecolor=mf.BG, gridspec_kw={"height_ratios": [4.4, 1.2, 1.5, 1.3], "hspace": 0.33})
-    titles = ("① 价格：黄 20 日，蓝 60 日，紫 200 日；右边灰条 = 哪个价位换手最多", "② 成交量（万股）：亮色 = 平时 1.5 倍以上", "③ 主力累计净额（亿美元）：往上 = 钱在进", "④ 恐慌贪婪：0 最怕，100 最贪")
+    fig, ax = plt.subplots(4, 1, figsize=(9.6, 13.4), facecolor=mf.BG, gridspec_kw={"height_ratios": [4.4, 1.2, 1.8, 1.3], "hspace": 0.33})
+    titles = ("① 价格：黄 20 日，蓝 60 日，紫 200 日；右边灰条 = 哪个价位换手最多", "② 成交量（万股）：亮色 = 平时 1.5 倍以上", "③ 主力净额（亿美元）：绿 = 净买，红 = 净卖", "④ 恐慌贪婪：0 最怕，100 最贪")
     for a, t in zip(ax, titles, strict=True):
         a.set_facecolor(mf.BG)
         a.set_title(t, loc="left", color=mf.FG, fontsize=13.5, pad=8)
@@ -131,12 +131,15 @@ def draw(ticker: str, d: pd.DataFrame, m30: pd.DataFrame, v: dict, f: pd.DataFra
     ax[1].bar(range(n), q["Volume"] / 1e4, width=0.64, color=[c if w else "#3a414d" for c, w in zip(color, wide, strict=True)])
     if len(f):
         f = f[f.index >= q.index[0]]
-        total = (f["主力净额"].cumsum() / 1e8)
-        xs = [at[k] for k in f.index if k in at]
-        ax[2].plot(xs, total[[k in at for k in f.index]], color=mf.LINE, lw=2, marker="o", ms=4)
+        net, xs = f["主力净额"] / 1e8, [at[k] for k in f.index if k in at]
+        net = net[[k in at for k in f.index]]
+        ax[2].bar(xs, net, width=0.64, color=[mf.UP if y >= 0 else mf.DOWN for y in net])
         ax[2].axhline(0, color=mf.DIM, lw=1)
-        ax[2].text(xs[-1] + 1, total.iloc[-1], f"{total.iloc[-1]:+.1f}", color=mf.FG, fontsize=12, va="center")
-        ax[2].margins(y=0.2)
+        for i, y in zip(xs, net, strict=True):  # 只标最大的几天和最近一天，免得挤
+            if abs(y) >= net.abs().nlargest(4).min() or i == xs[-1]:
+                ax[2].annotate(f"{y:+.1f}", (i, y), xytext=(0, 4 if y >= 0 else -4), textcoords="offset points", ha="center", va="bottom" if y >= 0 else "top", color=mf.FG, fontsize=10.5)
+        ax[2].text(n + 0.5, 0, f"合计\n{net.sum():+.1f}", color=mf.FG, fontsize=12, va="center")
+        ax[2].margins(y=0.22)
     else:
         ax[2].text(n / 2, 0.5, "这只股票还没有主力资金记录", color=mf.DIM, ha="center", fontsize=12)
     m = mood.reindex(q.index)
