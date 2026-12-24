@@ -2,7 +2,7 @@
 
 python scripts/option_oi_track.py <私库目录> [--report [--last]]
 - 收盘后（option-trades-store.yml）：记下大单合约当前的 OI，它是“前一个交易日收盘”的，就是底数。
-- 第二天早上（option-oi.yml，--report）：OI 更新后算变化，挑几笔发到用户自己的 Discord，并存私库 option_oi/。
+- 早上（option-oi.yml，--report）：大单当天收盘的 OI 到齐后算变化（可能晚一两天），挑几笔发到用户自己的 Discord，并存私库 option_oi/。
 - 只看单笔达到窗口门槛（100 万；SPX、NDX 200 万）的合约；当天到期、深度价内的不看。
 - 判断只是推断：OI 增加接近大单张数 = 多半新开仓；减少 = 多半平仓；其他 = 看不出来。观察用，0 票，不下单。
 日志公开：只写合约数量，不写代码和数字。
@@ -30,7 +30,7 @@ OPEN, CLOSE = 0.5, -0.3  # OI 变化 ÷ 当天大单张数
 HIST = ["合约", "OI日期", "OI"]
 README = """# 期权大单 OI 跟踪（自动更新，只读）
 
-- `history.csv`：大单合约每天的未平仓量。OI日期 = 哪个交易日收盘的数，第二天早上才公布。来源：Alpaca。
+- `history.csv`：大单合约每天的未平仓量。OI日期 = 哪个交易日收盘的数，要晚一两天才有。来源：Alpaca。
 - `<日期>.csv`：当天大单合约的 OI 变化和推断（新开仓 / 平仓 / 看不出）。
 - OI 是整个合约的净变化，别人的成交也算在里面；组合单和对冲单不能当方向看。不是买卖信号，不能公开或转发。
 """
@@ -143,7 +143,7 @@ def picks(d: pd.DataFrame, top: int) -> list[str]:
 
 def text(d: pd.DataFrame, later: list[str]) -> str:
     day, first = d["日期"].iloc[0], d["代码"].isin(WATCH)
-    lines = [f"🔎 期权大单 OI 跟踪（{day[5:]} 的大单，OI 今早更新）",
+    lines = [f"🔎 期权大单 OI 跟踪（{day[5:]} 的大单，OI 已更新）",
              f"结论：{len(d)} 个大单合约，多半新开仓 {(d['推断'] == '新开仓').sum()} 个、平仓 {(d['推断'] == '平仓').sum()} 个。", "", "【重点 5 只】"]
     lines += [ticker_line(t, d[d["代码"] == t]) if (d["代码"] == t).any() else f"{t}：没有大单" for t in WATCH]
     lines += ["", "钱大、OI 也跟着增加的：", *picks(d[first], TOP), "", "【其他股票】"]
@@ -175,6 +175,12 @@ def send(msg: str) -> bool:
     return True
 
 
+def ready(d: pd.DataFrame, hist: pd.DataFrame, today: str) -> float:
+    """这一天的大单合约，有几成已经有当天收盘的 OI；已到期的查不到，不算。"""
+    live = d[d["到期"] >= today]
+    return float(live["合约"].isin(hist.loc[hist["OI日期"] == d["日期"].iloc[0], "合约"]).mean()) if len(live) else 0.0
+
+
 def main(argv: list[str]) -> int:
     folder, report, last = Path(argv[0]), "--report" in argv, "--last" in argv
     box = folder / "option_oi"
@@ -182,11 +188,7 @@ def main(argv: list[str]) -> int:
     if not files:
         print("私库里还没有期权大单")
         return 0
-    day, today = files[-1].stem, str(pd.Timestamp.now(tz=ad.NY).date())
-    done = box / f"{day}.csv"
-    if report and done.is_file():
-        print("这一天已经报过")
-        return 0
+    today = str(pd.Timestamp.now(tz=ad.NY).date())
     days = {f.stem: day_contracts(pd.read_csv(f), closes(f.stem)) for f in files}
     want: dict[str, set[str]] = {}
     for d in days.values():
@@ -199,21 +201,24 @@ def main(argv: list[str]) -> int:
     old = pd.read_csv(path) if path.is_file() else pd.DataFrame(columns=HIST)
     hist = (pd.concat([old, got]) if len(old) else got).drop_duplicates(["合约", "OI日期"], keep="last").sort_values(["合约", "OI日期"])
     hist.to_csv(path, index=False)
-    fresh = days[day]["合约"].isin(hist.loc[hist["OI日期"] == day, "合约"]).mean() if len(days[day]) else 0.0
-    print(f"大单合约 {sum(map(len, want.values()))} 个，读到 OI {got['合约'].nunique()} 个，最新 OI 日期 {got['OI日期'].max() if len(got) else '无'}；大单日 {day} 的 OI 已更新 {fresh:.0%}")
+    newest = got["OI日期"].max() if len(got) else "无"
+    print(f"大单合约 {sum(map(len, want.values()))} 个，读到 OI {got['合约'].nunique()} 个，最新 OI 日期 {newest}")
     if not report:
         return 0 if len(got) else 1
-    if fresh < 0.7:
-        print("OI 还没更新，稍后再试")
-        if last:
-            send(f"🔎 {day[5:]} 的期权大单 OI 今早还没更新，今天先不出 OI 跟踪。")
+    # Alpaca 的 OI 可能晚一两天才到（2026-12-23 晚上还是 12-21 的），所以哪天的到齐了就报哪天的
+    due = [day for day, d in days.items() if len(d) and not (box / f"{day}.csv").is_file() and ready(d, hist, today) >= 0.7]
+    if not due:
+        print("没有新到齐的 OI")
+        if last and not any((box / f"{day}.csv").is_file() for day in list(days)[-3:]):
+            send(f"🔎 OI 跟踪：Alpaca 的 OI 目前更新到 {newest}，还没到最近几天的大单，到齐了就发。")
         return 0
-    d = compare(days[day], hist)
-    past = [pd.read_csv(p) for p in sorted(box.glob("20*.csv")) if p.stem < day][-KEEP_DAYS + 1:]
-    if not send(text(d, follow(past[::-1], hist, day))):
-        return 1  # 没发出去就不标记完成，下一次再试
-    d.to_csv(done, index=False)
-    print("已发送")
+    for day in due:
+        d = compare(days[day], hist)
+        past = [pd.read_csv(p) for p in sorted(box.glob("20*.csv")) if p.stem < day][-KEEP_DAYS + 1:]
+        if not send(text(d, follow(past[::-1], hist, day))):
+            return 1  # 没发出去就不标记完成，下一次再试
+        d.to_csv(box / f"{day}.csv", index=False)
+        print("已发送")
     return 0
 
 

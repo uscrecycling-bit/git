@@ -45,6 +45,7 @@ def test_report_waits_for_new_oi_and_sends_once(tmp_path, monkeypatch):
     monkeypatch.setattr(oi, "send", lambda m: sent.append(m) or True)
     monkeypatch.setattr(oi, "WATCH", ["NVDA"])
     args = [str(tmp_path)]
+    pd.DataFrame([trade("Z", 200, 1000, 2e6, day="2026-12-24")]).to_csv(tmp_path / "option_trades" / "2026-12-24.csv", index=False)  # 更新的一天还没有 OI，不挡前一天
     assert oi.main(args) == 0 and oi.main([*args, "--report"]) == 0 and not sent  # 只有底数，还不能报
     now[0] = pd.DataFrame([["A", "2026-12-23", 1100.0]], columns=oi.HIST)
     oi.main([*args, "--report"])
