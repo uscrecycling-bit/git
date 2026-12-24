@@ -75,3 +75,19 @@ def test_main_writes_csv_and_md(tmp_path, monkeypatch):
 def test_no_account_access():
     text = Path(st.__file__).read_text(encoding="utf-8")
     assert "paper-api" not in text and "/orders" not in text
+
+
+def test_index_price_from_recorded_quotes(monkeypatch):
+    path = pd.Series([740.0, 740.0], index=pd.DatetimeIndex(["2026-12-24 09:30", "2026-12-24 13:14"], tz="America/New_York"))
+
+    def leg(t, right, strike, bid, exp="2026-12-31"):
+        return {"时间": t, "代码": "SPX", "合约": f"{exp}{right}{strike}", "到期": exp, "类型": right, "行权价": strike, "买价": bid, "卖价": bid + 1}
+
+    d = pd.DataFrame([x for i, k in enumerate((7400.0, 7425.0, 7450.0)) for x in (leg(f"11:0{i}:01.000", "看涨", k, 7434.0 - k + 50), leg(f"11:0{i}:20.000", "看跌", k, 50.0))])
+    got = st.parity_ratio("SPX", d, "2026-12-24", path)
+    assert abs(got * 740 - 7434 * (1 - 0.026 * 7 / 365)) < 0.01
+    assert st.parity_ratio("SPX", d.iloc[:4], "2026-12-24", path) is None  # 只有两对，不够
+    assert st.parity_ratio("SPX", d.assign(时间=[f"1{i}:00:00.000" for i in range(6)]), "2026-12-24", path) is None  # 隔太久
+    monkeypatch.setattr(st, "minute_prices", lambda *a: {"SPY": path})
+    monkeypatch.setattr(st.lm, "index_ratio", lambda *a: 1 / 0)  # 录得到就不用收盘后的报价
+    assert abs(st.spots("2026-12-24", ["SPX"], d)("SPX", "13:14:30.000") - got * 740) < 1e-6

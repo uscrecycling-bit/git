@@ -2,7 +2,7 @@
 
 - 由当天的 option_trades/<日期>.csv（≥20 万逐笔，含盘中录到的买卖价）和 option_market/<日期>.csv（名单以外 ≥100 万）合成：同一时刻的几条腿合成一张单，写出组合名称、标注和每条腿。
 - 整张单合计 ≥100 万美元才记；没有组合的写 BUY CALL / SELL PUT 等。
-- 现价是成交那一分钟之前的股价；SPX、NDX 用 ETF 换算，是近似值。Prev OI 是之前最近一次的未平仓量。
+- 现价是成交那一分钟之前的股价；SPX、NDX 由 ETF 换算，倍数用当天录到的看涨看跌报价算（收盘后也算得出）。Prev OI 是之前最近一次的未平仓量。
 只读行情，不碰账户；日志公开，只写张数。python scripts/option_tickets_store.py <私库目录> [日期]
 """
 from __future__ import annotations
@@ -22,6 +22,7 @@ from quant_lab import sip_sessions as ss
 
 MIN, TOP = 1_000_000, 150  # 合计金额门槛；md 里最多列几张
 SHARE = {"BRKB": "BRK.B", "BFB": "BF.B"}  # 期权代码 → 股票代码
+CARRY = {"SPX": 0.026, "NDX": 0.031}  # 利率减股息，约数；只用来把远期价换回现价，一个月内影响不到 0.3%
 SIDE = {"看多": "bull", "看空": "bear", "中间": "mid"}
 COLS = ["日期", "时间", "代码", "单子", "标注", "合计金额", "现价", "腿数", "合约", "完整单子"]
 README = """# 期权完整单子（自动更新，只读）
@@ -72,12 +73,33 @@ def minute_prices(names: list[str], bounds) -> dict[str, pd.Series]:
     return out
 
 
-def spots(day: str, tickers: list[str]):
+def parity_ratio(ticker: str, d: pd.DataFrame, day: str, path: pd.Series) -> float | None:
+    """指数 ÷ ETF 倍数：同到期、同行权价、一分钟内录到的一买一卖两个报价，指数 ≈ 行权价 + 看涨 − 看跌，再减去利息。最少 3 对，否则 None。"""
+    x = d[(d["代码"] == ticker) & (d["买价"] > 0) & (d["卖价"] >= d["买价"])]
+    x = x.assign(中=(x["买价"] + x["卖价"]) / 2, 点=pd.to_datetime(day + " " + x["时间"]), 天=(pd.to_datetime(x["到期"]) - pd.Timestamp(day)).dt.days)
+    x = x.drop_duplicates(["时间", "合约"])
+    m = x[x["类型"] == "看涨"].merge(x[x["类型"] == "看跌"], on=["到期", "行权价", "天"], suffixes=("c", "p"))
+    m = m[(m["点c"] - m["点p"]).abs() <= pd.Timedelta(minutes=1)]
+    for limit in (35, 120):  # 到期越近越准
+        near = m[m["天"] <= limit]
+        if len(near) >= 3:
+            rough = lm.INDEX_PROXY[ticker][1]
+            level = (near["行权价"] + near["中c"] - near["中p"]) * (1 - CARRY[ticker] * near["天"] / 365)
+            etf = [lm.spot_at(path, t.tz_localize(ad.NY), float(path.iloc[-1])) for t in near["点c"]]
+            ratio = float((level / etf).median())
+            return ratio if abs(ratio / rough - 1) < 0.05 else None
+    return None
+
+
+def spots(day: str, tickers: list[str], trades: pd.DataFrame):
     bounds = next(iter(ss.session_schedule(day, day).values()))
     proxy = {t: lm.INDEX_PROXY.get(t, (SHARE.get(t, t), 1.0)) for t in tickers}
     paths = minute_prices(sorted({p for p, _ in proxy.values()}), bounds)
     live = day == str(pd.Timestamp.now(tz=ad.NY).date())
-    times = {t: (lm.index_ratio(t, day, float(paths[p].iloc[-1])) if live else rough) if t in lm.INDEX_PROXY else 1.0 for t, (p, rough) in proxy.items() if p in paths}
+    times = {}
+    for t, (p, rough) in proxy.items():
+        if p in paths:
+            times[t] = 1.0 if t not in lm.INDEX_PROXY else parity_ratio(t, trades, day, paths[p]) or (lm.index_ratio(t, day, float(paths[p].iloc[-1])) if live else rough)
 
     def at(ticker: str, clock: str):
         path = paths.get(proxy[ticker][0])
@@ -108,7 +130,7 @@ def main(argv: list[str]) -> int:
     trades = pd.read_csv(p)
     if (more := folder / "option_market" / f"{day}.csv").is_file():
         trades = pd.concat([trades, pd.read_csv(more)], ignore_index=True)
-    d = pd.DataFrame(rows(trades, day, spots(day, sorted(trades["代码"].unique())), last_oi(folder, day)), columns=COLS)
+    d = pd.DataFrame(rows(trades, day, spots(day, sorted(trades["代码"].unique()), trades), last_oi(folder, day)), columns=COLS)
     if d.empty:
         print("::error::没有合成出任何单子")
         return 1
