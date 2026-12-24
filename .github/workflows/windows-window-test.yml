@@ -1,0 +1,32 @@
+# 在干净的 Windows 上试装“实时大单”窗口，并用假数据打开一次；不用任何密钥。
+name: Windows 窗口测试
+
+on:
+  pull_request:
+    paths: ["windows/window*.ps1", "scripts/live_window.*", "quant_lab/live_tape.py", ".github/workflows/windows-window-test.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  window:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    env:
+      REF: ${{ github.head_ref }}
+    steps:
+      - name: install twice and open with fake data
+        shell: powershell
+        run: |
+          $f = "$env:TEMP\w.ps1"
+          irm "https://raw.githubusercontent.com/uscrecycling-bit/git/$env:REF/windows/window-setup.ps1" -OutFile $f
+          foreach ($i in 1, 2) {
+            powershell -NoProfile -ExecutionPolicy Bypass -File $f -Home2 C:\sqrc -Ref $env:REF -Test
+            if ($LASTEXITCODE -ne 0) { throw "install failed" }
+          }
+          if (-not (Get-ChildItem "$([Environment]::GetFolderPath('Desktop'))\*.lnk")) { throw "no shortcut" }
+          powershell -NoProfile -ExecutionPolicy Bypass -File C:\sqrc\window\windows\window.ps1 -Home2 C:\sqrc -Demo
+          if ($LASTEXITCODE -ne 0) { throw "window did not start" }
+          $d = irm http://127.0.0.1:8765/data
+          if ($d.options.Count -lt 5 -or $d.dark.Count -lt 5) { throw "no data" }
+          "options $($d.options.Count) dark $($d.dark.Count)"

@@ -1,0 +1,26 @@
+﻿# 打开“实时大单”窗口：解开钥匙（只放进这个程序的环境变量），启动本机程序，再开窗口。
+param([string]$Home2 = "$env:USERPROFILE\sqrc", [switch]$Demo)
+$ErrorActionPreference = "Stop"
+$app = "$Home2\window"
+$url = "http://127.0.0.1:8765"
+function Up { try { (Invoke-WebRequest -UseBasicParsing $url -TimeoutSec 2).Content -like "*实时大单*" } catch { $false } }
+if (-not (Up)) {
+    $keys = Import-Clixml "$Home2\window-keys.xml"
+    foreach ($k in $keys.Keys) { Set-Item "env:$k" ([Net.NetworkCredential]::new("", $keys[$k]).Password.Trim()) }
+    $env:PYTHONUTF8 = "1"
+    $env:APCA_REALTIME = "1"
+    $env:APCA_MIN_INTERVAL = "0.05"
+    New-Item -ItemType Directory -Force "$Home2\logs" | Out-Null
+    $a = @("`"$app\scripts\live_window.py`"")
+    if ($Demo) { $a += "--demo" }
+    Start-Process "$Home2\window-venv\Scripts\python.exe" -ArgumentList $a -WindowStyle Hidden -WorkingDirectory $app `
+        -RedirectStandardOutput "$Home2\logs\window.log" -RedirectStandardError "$Home2\logs\window-error.log"
+    foreach ($i in 1..60) { if (Up) { break }; Start-Sleep -Milliseconds 500 }
+}
+if (-not (Up)) {
+    (New-Object -ComObject WScript.Shell).Popup("没有启动成功，请把 $Home2\logs\window-error.log 发给 Claude。", 0, "实时大单") | Out-Null
+    exit 1
+}
+if ($Demo) { exit 0 }
+$edge = @("${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe", "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
+if ($edge) { Start-Process $edge "--app=$url" } else { Start-Process $url }
