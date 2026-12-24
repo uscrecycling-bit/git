@@ -1,0 +1,2 @@
+session_date,ticker,call_volume,put_volume,pc_volume,call_premium,put_premium,pc_premium,big_trades,big_premium,big_call_premium,big_put_premium,ultra_trades,multileg_premium,multileg_share,single_call_premium,single_put_premium
+2026-12-23,CRML,82632,19171,0.232,3692566,4012176,1.0866,0,0,0,0,0,0,,0,0
