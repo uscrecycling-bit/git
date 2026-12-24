@@ -57,13 +57,15 @@ def test_four_hour_direction():
     assert sc.four_hour(turn) == "盘整"
 
 
-def test_zones_need_more_than_one_reason():
+def test_zones_drawn_like_by_hand():
     rows = bars(260, 100, 0)
-    for i, r in enumerate(rows):
+    for r in rows:
         r[2], r[3] = 101.0, 99.0
     for i in (-40, -20):
         rows[i][2] = 110.0  # 两次冲到同一高点
-    rows[-30][3] = 90.0  # 只有一次的低点
+    rows[-30][3], rows[-12][3] = 80.0, 90.0  # 80 = 60 天最低，一定画；90 只有一个理由，不画
     got = sc.zones(sc.daily(rows), 2.0, None)
     up = [z for z in got if z["kind"] == "压力"]
-    assert up[-1]["low"] == up[-1]["high"] == 110.0 and up[-1]["why"] == "前高×2" and all(z["low"] > 95 for z in got)
+    assert up[-1]["high"] == 110.0 and up[-1]["start"] == sc.SHOW - 40 and [x[1:] for x in up[-1]["dots"]] == [(110.0, True)] * 2
+    assert 110.0 - up[-1]["low"] <= 0.8 + 1e-9  # 从影线尖往下最多 0.4 倍 ATR
+    assert any(z["low"] == 80.0 and "60 天最低" in z["why"] for z in got) and not any(z["low"] <= 90 <= z["high"] for z in got)
