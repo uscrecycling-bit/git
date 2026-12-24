@@ -56,4 +56,13 @@ def test_watch_list_and_overview(tmp_path):
     d = mf.table("AAA", flow, dark)  # 后两天存过但没有 AAA 的大单 = 0，不是缺
     assert d["暗池净额"].tolist() == [2e8, 0, 0] and d["主力净额"].tolist() == [3e8, -1e8, 3e8]
     t = mf.overview({"AAA": d, "ZZZ": d.assign(主力净额=-d["主力净额"], 占成交额=-d["占成交额"])}, tmp_path / "a.png")
-    assert t["代码"].tolist() == ["AAA", "ZZZ"] and abs(t["近5天占比"].iloc[0] - 5e8 / 3e10) < 1e-9 and (tmp_path / "a.png").stat().st_size > 5000
+    assert t["代码"].tolist() == ["AAA", "ZZZ"] and t.columns[1:4].tolist() == days and abs(t["5天占成交额"].iloc[0] - 5e8 / 3e10) < 1e-9 and (tmp_path / "a.png").stat().st_size > 5000
+
+
+def test_expiry_day_left_out_of_totals(tmp_path):
+    days = ["2026-12-17", "2026-12-18", "2026-12-21"]
+    assert mf.expiry(days) == {"2026-12-18"} and mf.expiry(["2026-11-20"]) == set() and mf.expiry(["2026-12-16", "2026-12-17"]) == set()
+    assert mf.expiry(["2026-06-17", "2026-06-18", "2026-06-22"]) == {"2026-06-18"}  # 6/19 休市，提前一天
+    d = pd.DataFrame({"日期": days, "主力净额": [1e8, 9e8, 2e8], "占成交额": [0.01, 0.09, 0.02]})
+    t = mf.overview({"AAA": d}, tmp_path / "b.png")
+    assert t["5天合计"].iloc[0] == 3e8 and t["全段合计"].iloc[0] == 3e8 and t["2026-12-18"].iloc[0] == 9e8
