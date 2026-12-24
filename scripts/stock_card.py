@@ -144,22 +144,22 @@ def draw(ticker: str, d: pd.DataFrame, v: dict, f: pd.DataFrame, mood: pd.Series
         a.tick_params(colors=mf.DIM, labelsize=11, length=0)
         a.grid(axis="y", color=mf.GRID, lw=0.8)
         a.set_axisbelow(True)
-        a.set_xlim(-1, n + 9)
+        a.set_xlim(-1, n + 11)
         a.set_xticks(range(0, n, 8), [f"{k.month}/{k.day}" for k in q.index[::8]])
         for s in a.spines.values():
             s.set_visible(False)
     color = [mf.UP if x >= o else mf.DOWN for o, x in zip(q["Open"], q["Close"], strict=True)]
     a = ax[0]
+    notes = [[v["last"], f"现价 {v['last']:.0f}", mf.FG]]
     for z in v["zones"]:  # 从第一次转头那天画到右边，字写在右边空白处，不挡 K 线
         c, pad = mf.UP if z["kind"] == "支撑" else mf.DOWN, max(0.0, v["atr"] * 0.12 - (z["high"] - z["low"]) / 2)
         lo, hi, x0 = z["low"] - pad, z["high"] + pad, z["start"] if z["start"] is not None else n * 0.6
         a.fill_between([x0, n + 0.5], lo, hi, color=c, alpha=0.2, lw=0)
         a.hlines([lo, hi], x0, n + 0.5, color=c, lw=0.9, alpha=0.75)
-        a.text(n + 1, (lo + hi) / 2, f"{z['kind']}\n{z['low']:.0f}–{z['high']:.0f}", color=c, fontsize=12.5, fontweight="bold", va="center", linespacing=1.15)
+        notes.append([(lo + hi) / 2, f"{z['kind']} {z['low']:.0f}–{z['high']:.0f}", c])
         for i, y, high in z["dots"]:
             a.plot(i, y + v["atr"] * (0.22 if high else -0.22), marker="v" if high else "^", ms=6, color=mf.FG, zorder=6)
     a.hlines(v["last"], n - 1, n + 0.5, color=mf.FG, lw=1)
-    a.text(n + 1, v["last"], f"现价 {v['last']:.0f}", color=mf.FG, fontsize=11.5, va="center")
     a.vlines(range(n), q["Low"], q["High"], color=color, lw=1)
     a.bar(range(n), (q["Close"] - q["Open"]).abs().clip(lower=v["atr"] * 0.03), bottom=q[["Open", "Close"]].min(axis=1), width=0.64, color=color)
     for k, c in ((20, "#e8b44c"), (60, mf.LINE), (200, "#c9a7ff")):
@@ -167,6 +167,14 @@ def draw(ticker: str, d: pd.DataFrame, v: dict, f: pd.DataFrame, mood: pd.Series
     if v["avwap"]:
         a.plot([at[v["anchor"]], n - 1], [v["avwap"]] * 2, color=mf.FG, lw=1.3, ls=(0, (5, 3)))
         a.annotate(f"{v['anchor'].month}/{v['anchor'].day} 起均价 {v['avwap']:.0f}", (at[v["anchor"]], v["avwap"]), xytext=(2, -13), textcoords="offset points", color=mf.FG, fontsize=10.5)
+    gap, notes = (a.get_ylim()[1] - a.get_ylim()[0]) * 0.047, sorted(notes, key=lambda x: x[0])
+    here = next(i for i, x in enumerate(notes) if x[2] == mf.FG)  # 现价不动，其余往上下让开，字不叠
+    for i in range(here + 1, len(notes)):
+        notes[i][0] = max(notes[i][0], notes[i - 1][0] + gap)
+    for i in range(here - 1, -1, -1):
+        notes[i][0] = min(notes[i][0], notes[i + 1][0] - gap)
+    for y, word, c in notes:
+        a.text(n + 1, y, word, color=c, fontsize=12, fontweight="bold", va="center")
     wide = q["Volume"] / d["Volume"].rolling(20).mean().shift().tail(n) >= 1.5
     ax[1].bar(range(n), q["Volume"] / 1e4, width=0.64, color=[c if w else "#3a414d" for c, w in zip(color, wide, strict=True)])
     if len(f):
@@ -181,12 +189,13 @@ def draw(ticker: str, d: pd.DataFrame, v: dict, f: pd.DataFrame, mood: pd.Series
         ax[2].annotate(f"合计 {net.sum():+.1f}", (n + 0.5, 0), xytext=(0, 6), textcoords="offset points", color=mf.FG, fontsize=12, va="bottom")
         ax[2].margins(y=0.22)
     else:
+        ax[2].set(ylim=(0, 1), yticks=[])
         ax[2].text(n / 2, 0.5, "这只股票还没有主力资金记录", color=mf.DIM, ha="center", fontsize=12)
     m = mood.reindex(q.index)
     ax[3].plot(range(n), m, color="#e8b44c", lw=2)
     for y, c in ((25, mf.UP), (75, mf.DOWN)):
         ax[3].axhline(y, color=c, lw=1, ls=(0, (4, 3)))
-    ax[3].set(ylim=(10, 90), yticks=[25, 50, 75])
+    ax[3].set(ylim=(0, 100), yticks=[25, 50, 75])
     if v["mood"] is not None:
         ax[3].text(n, v["mood"], f"{v['mood']:.0f}", color=mf.FG, fontsize=12, va="center")
     fig.suptitle(f"{ticker}  {v['last']:.2f}", x=0.07, y=0.982, ha="left", color=mf.FG, fontsize=22, fontweight="bold")
