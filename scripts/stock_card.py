@@ -70,6 +70,18 @@ def profile(m30: pd.DataFrame, bins: int = 40) -> tuple[pd.Series, float, float,
     return pd.Series(vol, index=mid), float(mid[top]), float(edge[a]), float(edge[b + 1])
 
 
+def four_hour(m30: pd.DataFrame) -> str:
+    """4 小时方向：盘中每天两根（9:30–13:30、13:30–收盘）。收盘在 20 根均线上面且均线往上 = 偏多，反过来 = 偏空，其余 = 盘整。"""
+    x = m30.between_time("09:30", "15:59")
+    late = (x.index.hour * 60 + x.index.minute >= 13 * 60 + 30).astype(int)
+    c = x["Close"].groupby([x.index.date, late]).last()
+    if len(c) < 24:
+        return "数据不足"
+    ma = c.rolling(20).mean()
+    up, rise = c.iloc[-1] > ma.iloc[-1], ma.iloc[-1] > ma.iloc[-4]
+    return "偏多" if up and rise else "偏空" if not up and not rise else "盘整"
+
+
 def view(d: pd.DataFrame, m30: pd.DataFrame, spy: pd.Series, mood: pd.Series) -> dict:
     """图上和结论用的数字；只描述，不给买卖建议。"""
     c, last = d["Close"], float(d["Close"].iloc[-1])
@@ -83,7 +95,7 @@ def view(d: pd.DataFrame, m30: pd.DataFrame, spy: pd.Series, mood: pd.Series) ->
     above = sum(last > v for v in ma.values() if v == v)
     return {"last": last, "ma": ma, "adx": float(x["ADX"]), "atr": float(x["ATR"]), "anchor": start, "avwap": avwap(m30, day), "poc": poc, "low": low, "high": high,
             "rs20": strong, "mood": float(mood.dropna().iloc[-1]) if mood.notna().any() else None,
-            "trend": "盘整" if x["ADX"] < 20 else "偏多" if above == 3 else "偏空" if above == 0 else "分歧"}
+            "h4": four_hour(m30), "trend": "盘整" if x["ADX"] < 20 else "偏多" if above == 3 else "偏空" if above == 0 else "均线分歧"}
 
 
 def force(ticker: str, folder: Path) -> pd.DataFrame:
@@ -149,11 +161,12 @@ def draw(ticker: str, d: pd.DataFrame, m30: pd.DataFrame, v: dict, f: pd.DataFra
     ax[3].set(ylim=(10, 90), yticks=[25, 50, 75])
     if v["mood"] is not None:
         ax[3].text(n, v["mood"], f"{v['mood']:.0f}", color=mf.FG, fontsize=12, va="center")
-    fig.suptitle(f"{ticker}  {v['last']:.2f}", x=0.07, y=0.972, ha="left", color=mf.FG, fontsize=22, fontweight="bold")
+    fig.suptitle(f"{ticker}  {v['last']:.2f}", x=0.07, y=0.982, ha="left", color=mf.FG, fontsize=22, fontweight="bold")
     strong = "" if v["rs20"] is None else f" · 20 天比 SPY {'强' if v['rs20'] >= 0 else '弱'} {abs(v['rs20']):.1%}"
-    fig.text(0.07, 0.932, f"{v['trend']}（ADX {v['adx']:.0f}）{strong} · 筹码密集区 {v['low']:.0f}–{v['high']:.0f} · 每天波动约 {v['atr']:.1f}", color=mf.DIM, fontsize=12.5)
+    fig.text(0.07, 0.935, f"日线：{v['trend']}（ADX {v['adx']:.0f}） · 4 小时：{v['h4']} → {'方向一致' if v['trend'] == v['h4'] else '方向不一致'}", color=mf.FG, fontsize=13)
+    fig.text(0.07, 0.913, f"{strong.lstrip(' ·')}{' · ' if strong else ''}筹码密集区 {v['low']:.0f}–{v['high']:.0f} · 每天波动约 {v['atr']:.1f}", color=mf.DIM, fontsize=12.5)
     fig.text(0.07, 0.02, f"{stamp}。数据：Alpaca。主力 = 交易所单笔 ≥20 万 + 暗池 ≥100 万，买卖为推断。仅供研究，不构成投资建议。", color=mf.DIM, fontsize=10)
-    fig.subplots_adjust(left=0.075, right=0.98, top=0.895, bottom=0.065)
+    fig.subplots_adjust(left=0.075, right=0.98, top=0.88, bottom=0.065)
     fig.savefig(out, dpi=125, facecolor=mf.BG)
     plt.close(fig)
 

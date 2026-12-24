@@ -45,3 +45,15 @@ def test_whole_card(tmp_path, capsys):
     got = json.loads(capsys.readouterr().out)
     assert got["trend"] == "偏多" and got["anchor"] == rows[-20][0][:10] and got["rs20"] > 0
     assert (tmp_path / "o.png").stat().st_size > 30_000
+
+
+def test_four_hour_direction():
+    days = pd.bdate_range(end="2026-12-24", periods=20)
+    def m(step):
+        idx = pd.DatetimeIndex([d.tz_localize("America/New_York") + pd.Timedelta(hours=h) for d in days for h in (8, 10, 15)])
+        c = [100.0 + step * i for i in range(len(idx))]
+        return pd.DataFrame({"Open": c, "High": c, "Low": c, "Close": c, "Volume": 1.0}, index=idx)
+    assert (sc.four_hour(m(1)), sc.four_hour(m(-1)), sc.four_hour(m(1).tail(9))) == ("偏多", "偏空", "数据不足")
+    turn = m(1)
+    turn.iloc[-1, 3] = 140.0  # 上升途中突然跌破：不硬说偏空
+    assert sc.four_hour(turn) == "盘整"
