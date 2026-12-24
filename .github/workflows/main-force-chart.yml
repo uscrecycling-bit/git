@@ -34,7 +34,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install -q pandas matplotlib
+      - run: pip install -q numpy pandas requests matplotlib
       - run: sudo apt-get install -y -qq fonts-noto-cjk >/dev/null
       - name: 画图
         run: python scripts/main_force_chart.py private
