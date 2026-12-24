@@ -161,6 +161,8 @@ def test_reconcile_adopts_archive(tape):
         files[box].to_csv(f, index=False)
         return f.getvalue()
     tape.archive = archive
+    tape.sync()
+    assert tape.option_sync == "和私库一致 2 笔（刚补 1 笔）"
     for _ in range(2):  # 重复对账结果不变
         tape.sync()
         assert {r["symbol"]: r["side"] for r in tape.options.all()} == {a: "bull", b: "unk"} and tape.option_sync == "和私库一致 2 笔"

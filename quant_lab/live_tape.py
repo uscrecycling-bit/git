@@ -242,7 +242,7 @@ class Tape:
             if verdict := WORDS.get(x["推断方向"]):
                 row["side"] = verdict
         extra = sum(map(len, mine.values()))
-        text = f"和私库一致 {rows} 笔" if not extra else f"私库 {rows} 笔，窗口多 {extra} 笔"
+        text = f"和私库一致 {rows} 笔{f'（刚补 {added} 笔）' if added else ''}" if not extra else f"私库 {rows} 笔，窗口多 {extra} 笔"
         if kind == "option":
             self.option_sync = text
         else:
