@@ -53505,7 +53505,7 @@
   "unavailable": [],
   "intraday": {
     "source": "Alpaca SIP 5Min volume proxy",
-    "checked_at": "2026-12-24T15:14:43.832369-05:00",
+    "checked_at": "2026-12-24T17:02:35.298405-05:00",
     "status": "observation"
   }
 }
