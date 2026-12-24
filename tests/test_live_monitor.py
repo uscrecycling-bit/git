@@ -186,7 +186,7 @@ def test_option_row_splits_by_expiration(monkeypatch):
     monkeypatch.setattr(lm.of, "big_trades", lambda *a, **k: rows)
     monkeypatch.setattr(ad, "_get", lambda *a, **k: {"trade": {"p": 710.0}})
     r = lm.option_row("SPY", "2026-12-23", {"start": BOUNDS[0], "end": T("12:00")}, set(), set(), BOUNDS)
-    assert (r["board"]["unk_big"], r["board"]["bull_big"], r["board"]["latest"]) == (2, 0, "10:01:00")
+    assert (r["board"]["unk_big"], r["board"]["combo_big"], r["board"]["latest"]) == (1, 1, "10:01:00")
     assert r["by_exp"]["2026-12-23"]["C"] == 3e6 and r["by_exp"]["2027-01-15"]["multi"] == 4e6
     assert len(r["contracts"]) == 2 and json.dumps(r)
 

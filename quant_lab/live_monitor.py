@@ -17,6 +17,7 @@ import requests
 from quant_lab import alpaca_data as ad
 from quant_lab import darkpool_board as db
 from quant_lab import option_flow as of
+from quant_lab import option_combos as combos
 from quant_lab import option_sides as sides
 from quant_lab import sip_sessions as ss
 
@@ -146,7 +147,7 @@ def dark_row(symbol: str, bounds, win) -> dict:
     row = db.summarize(symbol, bounds[0].date(), tagged)
     row["prints"] = [[p["time"].strftime("%H:%M:%S"), p["price"], p["notional"], p["ref"], p["special"], p["after"]] for p in tagged]
     row["new"] = [{"ticker": symbol, "time": p["time"].strftime("%H:%M"), "price": p["price"], "notional": p["notional"],
-                   "ref": p["ref"], "after": p["after"], "special": p["special"]}
+                   "ref": p["ref"], "after": p["after"], "special": p["special"], "priced": p["priced"]}
                   for p in tagged if p["notional"] >= db.ULTRA and p["time"] >= win["start"]]
     return row
 
@@ -155,7 +156,7 @@ def option_board(ticker: str, trades: list[dict]) -> dict:
     """表格图的一行（列按用户 2026-12-23 样图）：看多 / 看空 / 中间 / 没录到报价。"""
     row = {"ticker": ticker, "trades": len(trades), "calls": sum(t["right"] == "C" for t in trades), "puts": sum(t["right"] == "P" for t in trades),
            "premium": float(sum(t["premium"] for t in trades)), "latest": max((t["clock"] for t in trades), default="")}
-    for k in ("bull", "bear", "mid", "unk"):
+    for k in ("bull", "bear", "mid", "unk", "combo"):
         mine = [t["premium"] for t in trades if t["side"] == k]
         row[f"{k}_premium"], row[f"{k}_ultra"] = float(sum(mine)), sum(v >= OPT_ULTRA for v in mine)
         row[f"{k}_big"] = len(mine) - row[f"{k}_ultra"]
@@ -211,6 +212,7 @@ def option_row(ticker: str, day: str, win, multi: set[str], void: set[str], boun
         raise ValueError("快照里没有今天的期权成交")
     hot = [c for c, v in contracts.items() if v["premium"] >= OPT_MIN]
     full = of.big_trades(hot, (bounds[0], win["end"] - of.LATE), multi, void, s) if hot else []
+    combos.mark_boxes(full)
     proxy, times = INDEX_PROXY.get(ticker, (ticker, 1.0))
     path = spot_path(proxy, bounds, win["end"])
     last = float(path.iloc[-1]) if len(path) else ad._get(f"{ad.BASE}/{proxy}/trades/latest", {"feed": "sip"}, s)["trade"]["p"]
@@ -224,7 +226,7 @@ def option_row(ticker: str, day: str, win, multi: set[str], void: set[str], boun
             continue
         k = of.parse(t["symbol"])
         ns = sides.trade_ns(t["time"])
-        t["side"] = sides.direction(k["right"], t["price"], ns, (quotes or {}).get(sides.key(t["symbol"], ns, t["price"], t["size"])))
+        t["side"] = "combo" if t["multi"] else sides.direction(k["right"], t["price"], ns, (quotes or {}).get(sides.key(t["symbol"], ns, t["price"], t["size"])))
         t.update(k, time=at.strftime("%H:%M"), clock=at.strftime("%H:%M:%S"), new=bool(at >= win["start"]))
         here = spot_at(path, at, last) * times
         t["deep"] = (1 - k["strike"] / here if k["right"] == "C" else k["strike"] / here - 1) > OPT_ITM
@@ -307,7 +309,7 @@ def leg(t: dict) -> str:
     return f"{t['time']} {exp} {t['strike']:g}{'看涨' if t['right'] == 'C' else '看跌'} {t['size']:.0f}张 {money(t['premium'])}"
 
 
-MARKS = {"bull": "🟢", "bear": "🔴", "mid": "⚪", "unk": "❓"}
+MARKS = {"bull": "🟢", "bear": "🔴", "mid": "⚪", "unk": "❓", "combo": "🔗"}
 
 
 def side_text(b: dict) -> str:
@@ -345,13 +347,13 @@ def render(r: dict) -> dict:
     lines += ["", "【暗池】红绿为推断；全表见图"]
     if r["board"]:
         buy, sell = (sum(d[k] for d in r["board"]) for k in ("ref_buy_notional", "ref_sell_notional"))
-        lines.append(f"开盘至今单笔 ≥500万：{sum(d['trades'] for d in r['board'])} 笔，买 {money(buy)} / 卖 {money(sell)}")
+        lines.append(f"开盘至今单笔 ≥500万：{sum(d['trades'] for d in r['board'])} 笔，买 {money(buy)} / 卖 {money(sell)}，事先定价（不分买卖）{money(sum(d.get('ref_priced_notional', 0) for d in r['board']))}")
     lines.append(f"{span}超大单（≥5000万）{len(r['dark'])} 笔{'，最大：' if r['dark'] else ''}")
     for p in r["dark"][:3]:
         mark = {"buy": "🟢", "sell": "🔴"}.get(p["ref"], "⚪")
-        note = "·收盘后" if p["after"] else "·特殊成交，颜色不可靠" if p["special"] else ""
+        note = "·收盘后" if p["after"] else "·事先定价，不分买卖" if p.get("priced") else "·特殊成交，颜色不可靠" if p["special"] else ""
         lines.append(f"{mark} {p['ticker']} {p['time']} {money(p['notional'])} @{p['price']:.2f}{note}")
-    lines += ["", f"【期权】{span}单笔 ≥100万（SPX、NDX ≥200万），不含价内超过 5% 的。🟢看多 🔴看空是按成交价靠近买价还是卖价推断，⚪中间，❓没录到报价"]
+    lines += ["", f"【期权】{span}单笔 ≥100万（SPX、NDX ≥200万），不含价内超过 5% 的。🟢看多 🔴看空是按成交价靠近买价还是卖价推断，⚪中间，❓没录到报价；🔗组合单不分多空"]
     for o in opts[:5]:
         lines.append(f"{o['ticker']} {o['big_trades']}笔 {money(o['big_premium'])}｜{side_text(o['window'])}")
         lines += [f"  最大单腿 {MARKS[t['side']]} {leg(t)}" for t in o["top_single"][:1]]
