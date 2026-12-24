@@ -135,10 +135,10 @@ def draw(ticker: str, d: pd.DataFrame, m30: pd.DataFrame, v: dict, f: pd.DataFra
         net = net[[k in at for k in f.index]]
         ax[2].bar(xs, net, width=0.64, color=[mf.UP if y >= 0 else mf.DOWN for y in net])
         ax[2].axhline(0, color=mf.DIM, lw=1)
-        for i, y in zip(xs, net, strict=True):  # 只标最大的几天和最近一天，免得挤
-            if abs(y) >= net.abs().nlargest(4).min() or i == xs[-1]:
+        for i, y in zip(xs, net, strict=True):  # 只标最大的几天，免得挤
+            if abs(y) >= net.abs().nlargest(4).min():
                 ax[2].annotate(f"{y:+.1f}", (i, y), xytext=(0, 4 if y >= 0 else -4), textcoords="offset points", ha="center", va="bottom" if y >= 0 else "top", color=mf.FG, fontsize=10.5)
-        ax[2].text(n + 0.5, 0, f"合计\n{net.sum():+.1f}", color=mf.FG, fontsize=12, va="center")
+        ax[2].annotate(f"合计 {net.sum():+.1f}", (n + 0.5, 0), xytext=(0, 6), textcoords="offset points", color=mf.FG, fontsize=12, va="bottom")
         ax[2].margins(y=0.22)
     else:
         ax[2].text(n / 2, 0.5, "这只股票还没有主力资金记录", color=mf.DIM, ha="center", fontsize=12)
