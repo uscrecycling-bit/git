@@ -192,7 +192,7 @@ def stock(symbol: str, now: pd.Timestamp) -> tuple[str, pd.DataFrame, pd.Timesta
             out.append(f"- 没读到（{err}）")
         else:
             b = o["board"]
-            out.append(f"- {b['trades']} 笔，共 {lm.money(b['premium'])}：单腿看涨 {lm.money(b['C_premium'])}、单腿看跌 {lm.money(b['P_premium'])}、组合 {lm.money(b['multi_premium'])}")
+            out.append(f"- {b['trades']} 笔，共 {lm.money(b['premium'])}：单腿看涨 {lm.money(o['single_call_premium'])}、单腿看跌 {lm.money(o['single_put_premium'])}、组合 {lm.money(o['multileg_premium'])}")
             out += [f"- {lm.leg(t)}{'（组合）' if t['multi'] else ''}" for t in o["top_single"] + o["top_multi"]]
             if o["delayed"]:
                 out.append("- 期权快照晚 15 分钟")
