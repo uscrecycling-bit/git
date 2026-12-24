@@ -29,10 +29,8 @@ def test_adx_separates_trend_from_range():
     assert sc.adx(sc.daily(bars()))["ADX"].iloc[-1] > 60 and sc.adx(sc.daily(flat))["ADX"].iloc[-1] < 20
 
 
-def test_profile_and_anchored_price():
+def test_anchored_price():
     m = frame([["2026-12-21 10:00:00-05:00", 0, 101.0, 100.0, 100.5, 900.0], ["2026-12-22 10:00:00-05:00", 0, 111.0, 110.0, 110.5, 100.0]])
-    vol, poc, low, high = sc.profile(m, 11)
-    assert abs(vol.sum() - 1000) < 1e-6 and 100 <= poc <= 101 and low <= poc <= high < 105
     assert abs(sc.avwap(m, m.index[0]) - 101.5) < 1e-6 and abs(sc.avwap(m, m.index[1]) - 110.5) < 1e-6
 
 
@@ -66,6 +64,6 @@ def test_zones_need_more_than_one_reason():
     for i in (-40, -20):
         rows[i][2] = 110.0  # 两次冲到同一高点
     rows[-30][3] = 90.0  # 只有一次的低点
-    got = sc.zones(sc.daily(rows), 2.0, 99.5, None)
+    got = sc.zones(sc.daily(rows), 2.0, None)
     up = [z for z in got if z["kind"] == "压力"]
     assert up[-1]["low"] == up[-1]["high"] == 110.0 and up[-1]["why"] == "前高×2" and all(z["low"] > 95 for z in got)
