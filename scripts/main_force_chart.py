@@ -186,30 +186,31 @@ def overview(rows: dict[str, pd.DataFrame], path: Path) -> pd.DataFrame:
         net, money = d["主力净额"].reindex(days), (d["主力净额"] / d["占成交额"]).reindex(days)
         out.append([k, *net[show], net[keep].sum(), net[[x for x in days if x not in skip]].sum(), net[keep].sum() / money[keep].sum()])
     t = pd.DataFrame(out, columns=["代码", *show, "5天合计", "全段合计", "5天占成交额"]).sort_values("5天占成交额", ascending=False).reset_index(drop=True)
-    n, short = len(t), [f"{int(x[5:7])}/{int(x[8:])}" for x in show]
+    short = [f"{int(x[5:7])}/{int(x[8:])}" for x in show]
     whole = f"{int(days[0][5:7])}/{int(days[0][8:])}–{short[-1]}"
-    fig, ax = plt.subplots(figsize=(10.6, 2.4 + 0.42 * n), facecolor=BG)
-    ax.set_facecolor(BG)
-    ax.axis("off")
-    ax.set(xlim=(0, 10), ylim=(n + 0.6, -2.7))
-    ax.text(0.1, -2.15, f"主力资金总表 · {show[0]} 到 {show[-1]}", color=FG, fontsize=20, fontweight="bold", va="center")
+    half = -(-len(t) // 2)  # 横放：左右两半，手机横过来看
+    fig, axes = plt.subplots(1, 2, figsize=(19, 2.3 + 0.52 * half), facecolor=BG)
     gone = "、".join(f"{int(x[5:7])}/{int(x[8:])}" for x in sorted(skip))
-    ax.text(0.1, -1.5, "单位：亿美元；绿 = 净买，红 = 净卖" + (f"；{gone} 是季度到期日（灰色），多是换仓，合计已去掉" if gone else ""), color=DIM, fontsize=11.5, va="center")
-    at = [2.05 + 1.12 * i for i in range(len(show))] + [7.85, 9.1, 9.95]
+    top = 1 - 0.55 / fig.get_figheight()
+    fig.text(0.02, top, f"主力资金总表 · {show[0]} 到 {show[-1]}", color=FG, fontsize=23, fontweight="bold", va="center")
+    fig.text(0.98, top, "单位：亿美元；绿 = 净买，红 = 净卖" + (f"；{gone} 是季度到期日（灰色），合计已去掉" if gone else ""), color=DIM, fontsize=13.5, va="center", ha="right")
+    at = [2.1 + 1.1 * i for i in range(len(show))] + [7.85, 9.15, 9.95]
     heads = [w + ("*" if x in skip else "") for w, x in zip(short, show, strict=True)] + [f"{len(keep)} 天合计", whole, "占比"]
-    ax.text(0.1, -0.4, "代码", color=DIM, fontsize=12, va="center")
-    for x, h in zip(at, heads, strict=True):
-        ax.text(x, -0.4, h, color=FG, fontsize=12, va="center", ha="right")
-    for i, x in t.iterrows():
-        ax.axhline(i + 0.02, color=GRID, lw=0.8)
-        ax.text(0.1, i + 0.52, x["代码"], color=FG, fontsize=13, fontweight="bold", va="center")
-        for place, c in zip(at, t.columns[1:], strict=True):
-            v = x[c]
-            word = "缺" if pd.isna(v) else f"{v:+.1%}" if c == "5天占成交额" else f"{v / 1e8:+.2f}"
-            ax.text(place, i + 0.52, word, color=DIM if pd.isna(v) or c in skip or v == 0 else UP if v > 0 else DOWN, fontsize=12.5, va="center", ha="right",
-                    fontweight="bold" if c == "5天合计" else "normal")
-    fig.text(0.05, 0.012, "主力 = 交易所单笔 ≥20 万 + 暗池 ≥100 万；买卖为推断，暗池多数金额分不出买卖。数据：Alpaca。仅供研究，不构成投资建议。", color=DIM, fontsize=9)
-    fig.subplots_adjust(left=0.03, right=0.985, top=0.995, bottom=0.03)
+    for side, ax in enumerate(axes):
+        ax.axis("off")
+        ax.set(xlim=(0, 10), ylim=(half + 0.1, -0.9))
+        for x, h in zip([0.05, *at], ["代码", *heads], strict=True):
+            ax.text(x, -0.4, h, color=DIM if h == "代码" else FG, fontsize=13, va="center", ha="left" if h == "代码" else "right")
+        for i, (_, x) in enumerate(t.iloc[side * half:(side + 1) * half].iterrows()):
+            ax.axhline(i + 0.02, color=GRID, lw=0.8)
+            ax.text(0.05, i + 0.52, x["代码"], color=FG, fontsize=15, fontweight="bold", va="center")
+            for place, c in zip(at, t.columns[1:], strict=True):
+                v = x[c]
+                word = "缺" if pd.isna(v) else f"{v:+.1%}" if c == "5天占成交额" else f"{v / 1e8:+.2f}"
+                ax.text(place, i + 0.52, word, color=DIM if pd.isna(v) or c in skip or v == 0 else UP if v > 0 else DOWN, fontsize=14, va="center", ha="right",
+                        fontweight="bold" if c == "5天合计" else "normal")
+    fig.text(0.02, 0.25 / fig.get_figheight(), "主力 = 交易所单笔 ≥20 万 + 暗池 ≥100 万；买卖为推断，暗池多数金额分不出买卖。数据：Alpaca。仅供研究，不构成投资建议。", color=DIM, fontsize=11.5)
+    fig.subplots_adjust(left=0.02, right=0.98, top=1 - 0.95 / fig.get_figheight(), bottom=0.55 / fig.get_figheight(), wspace=0.07)
     fig.savefig(path, dpi=125, facecolor=BG)
     plt.close(fig)
     return t
