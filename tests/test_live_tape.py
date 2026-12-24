@@ -127,3 +127,12 @@ def test_dark_store(tmp_path, monkeypatch):
     d = pd.DataFrame(ds.rows("SPY", DAY, BOUNDS), columns=ds.COLS)
     assert d.loc[0, ["时段", "条件码", "推断方向"]].tolist() == ["盘前", "T", "偏买"]
     assert ds.store(tmp_path, DAY, d) and not ds.store(tmp_path, DAY, d.iloc[:0])
+
+
+def test_dark_store_covers_whole_day(monkeypatch):
+    import dark_trades_store as ds
+    seen = []
+    monkeypatch.setattr(ds.db, "big_prints", lambda sym, b, ses: seen.append(b) or [])
+    ds.rows("SPY", DAY, BOUNDS)
+    a, b = seen[0]
+    assert a - ds.db.PRE_OPEN == pd.Timestamp("2026-12-22 21:00", tz=ad.NY) and b + ds.db.AFTER_CLOSE == pd.Timestamp(f"{DAY} 20:00", tz=ad.NY)
