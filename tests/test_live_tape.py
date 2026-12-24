@@ -138,6 +138,14 @@ def test_dark_store_covers_whole_day(monkeypatch):
     assert a - ds.db.PRE_OPEN == pd.Timestamp("2026-12-22 21:00", tz=ad.NY) and b + ds.db.AFTER_CLOSE == pd.Timestamp(f"{DAY} 20:00", tz=ad.NY)
 
 
+def test_dark_store_keeps_one_million(monkeypatch):
+    import dark_trades_store as ds
+    floors, p = [], {"time": pd.Timestamp(f"{DAY} 11:00", tz=ad.NY), "price": 700.0, "size": 1500.0, "notional": 1.05e6, "conditions": [], "void": False, "prev_price": 699.0}
+    monkeypatch.setattr(ds.db, "big_prints", lambda sym, b, ses, floor: floors.append(floor) or [p])
+    monkeypatch.setattr(ds.db, "prior_quote", lambda *a: None)
+    assert [r["成交额"] for r in ds.rows("SPY", DAY, BOUNDS)] == [1_050_000] and floors == [1_000_000]
+
+
 def test_reconcile_adopts_archive(tape):
     import io
 
