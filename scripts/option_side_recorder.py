@@ -3,6 +3,8 @@
 python scripts/option_side_recorder.py --until 12:50 --out sides.enc   录制
 python scripts/option_side_recorder.py --wait 10:12                    等到这个时刻（美东）
 python scripts/option_side_recorder.py --gate                          今天是否开市
+python scripts/option_side_recorder.py --check                         只测连接：登录并订阅，收到确认就退出
+python scripts/option_side_recorder.py --handoff 12:35                 等上午班结束（或到这个时刻）再放行下午班
 
 订阅全市场期权成交；名单内单笔 ≥100 万美元的一出现，马上取该合约最新买卖价。只读行情，不碰账户。
 日志公开：只写状态和条数，不写代码、价格。
@@ -48,6 +50,9 @@ class Recorder:
         self.out, self.quotes, self.spans, self.lock = out, {}, [], threading.Lock()
         self.pool = ThreadPoolExecutor(16)
         self.missed = 0
+        if out.exists():  # 程序中途退出后重启：接着已录的往下录
+            old = sides.unseal(out.read_bytes())
+            self.quotes, self.spans = old["quotes"], old["spans"]
 
     def quote(self, symbol: str, ns: int, price: float, size: float) -> None:
         try:
@@ -73,7 +78,8 @@ class Recorder:
         tmp.write_bytes(sides.seal(state))
         tmp.replace(self.out)
 
-    def stream(self, until: pd.Timestamp) -> None:
+    def stream(self, until: pd.Timestamp | None) -> None:
+        """until=None：只确认能登录和订阅。"""
         import msgpack
         import websocket
 
@@ -91,6 +97,8 @@ class Recorder:
             expect("success")
             ws.send_binary(msgpack.packb({"action": "subscribe", "trades": ["*"]}))
             expect("subscription")
+            if until is None:
+                return
             clock = lambda: pd.Timestamp.now(tz=ad.NY).strftime("%H:%M:%S")  # noqa: E731
             span = [clock(), clock()]
             with self.lock:
@@ -126,10 +134,29 @@ class Recorder:
         print(f"结束：录到 {len(self.quotes)} 笔，取报价失败 {self.missed} 笔", flush=True)
 
 
+def handoff(limit: pd.Timestamp) -> bool:
+    """上午班提前结束（出错）返回 True，下午班立刻接手；否则等到 limit，让下午班先把环境装好。"""
+    import requests
+
+    url = f"https://api.github.com/repos/{os.environ['GITHUB_REPOSITORY']}/actions/runs/{os.environ['GITHUB_RUN_ID']}/jobs"
+    while pd.Timestamp.now(tz=ad.NY) < limit:
+        try:
+            jobs = requests.get(url, headers={"Authorization": f"Bearer {os.environ['GITHUB_TOKEN']}"}, timeout=30).json()["jobs"]
+            if any(j["name"] == "am" and j["status"] == "completed" for j in jobs):
+                return True
+        except Exception as exc:
+            print(f"查询失败 {type(exc).__name__}", file=sys.stderr, flush=True)
+        time.sleep(30)
+    return False
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--until")
     ap.add_argument("--wait")
+    ap.add_argument("--start", default="09:25")
+    ap.add_argument("--handoff")
+    ap.add_argument("--check", action="store_true")
     ap.add_argument("--gate", action="store_true")
     ap.add_argument("--out", default="sides.enc")
     a = ap.parse_args()
@@ -139,10 +166,17 @@ def main() -> int:
         bounds = next(iter(ss.session_schedule(day, day).values()), None)
         print(f"open={'true' if bounds and now < bounds[1] else 'false'}\nday={day}")
         return 0
+    if a.check:
+        Recorder(Path(a.out)).stream(None)
+        print("连接、登录、订阅全部成功")
+        return 0
+    if a.handoff:
+        print(f"early={str(handoff(at(a.handoff))).lower()}")
+        return 0
     if a.wait:
         time.sleep(max(0.0, (at(a.wait) + pd.Timedelta(seconds=8) - pd.Timestamp.now(tz=ad.NY)).total_seconds()))
         return 0
-    start = at("09:25")
+    start = at(a.start)
     time.sleep(max(0.0, (start - pd.Timestamp.now(tz=ad.NY)).total_seconds()))
     Recorder(Path(a.out)).run(at(a.until))
     return 0

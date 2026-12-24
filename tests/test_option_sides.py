@@ -1,3 +1,4 @@
+import pandas as pd
 import io
 import json
 import zipfile
@@ -77,3 +78,26 @@ def test_recorder_key_matches_rest_trade(monkeypatch, tmp_path):
     got = sd.unseal((tmp_path / "sides.enc").read_bytes())
     q = got["quotes"][sd.key("QQQ270319P00650000", ns, 18.6, 30000)]
     assert len(got["quotes"]) == 1 and sd.direction("P", 18.6, ns, q) == "bear" and json.dumps(got)
+
+
+def test_recorder_resumes_after_restart(monkeypatch, tmp_path):
+    from scripts import option_side_recorder as rec
+    monkeypatch.setenv("APCA_API_SECRET_KEY", "s")
+    a = rec.Recorder(tmp_path / "sides.enc")
+    a.quotes["x"], a.spans = [1, 2, 3], [["09:30:00", "10:00:00"]]
+    a.save()
+    b = rec.Recorder(tmp_path / "sides.enc")
+    assert b.quotes == {"x": [1, 2, 3]} and b.spans == [["09:30:00", "10:00:00"]]
+
+
+def test_handoff_early_when_morning_shift_died(monkeypatch):
+    import requests
+
+    from scripts import option_side_recorder as rec
+    for k in ("GITHUB_REPOSITORY", "GITHUB_RUN_ID", "GITHUB_TOKEN"):
+        monkeypatch.setenv(k, "x")
+    state = {"status": "completed"}
+    monkeypatch.setattr(requests, "get", lambda *a, **k: type("R", (), {"json": lambda self: {"jobs": [{"name": "am", **state}]}})())
+    now = pd.Timestamp.now(tz=rec.ad.NY)
+    assert rec.handoff(now + pd.Timedelta(hours=1)) is True
+    assert rec.handoff(now - pd.Timedelta(seconds=1)) is False
