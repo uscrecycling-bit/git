@@ -177,7 +177,7 @@ def overview(rows: dict[str, pd.DataFrame], path: Path) -> pd.DataFrame:
     ax.text(0.1, -1.75, f"主力资金总表 · {day}", color=FG, fontsize=20, fontweight="bold", va="center")
     ax.text(0.1, -1.1, "单位：亿美元；绿 = 净买，红 = 净卖；按近 5 天占成交额从高到低", color=DIM, fontsize=11.5, va="center")
     long = int(t["天数"].max())
-    for x, h in ((0.1, "代码"), (3.3, "最近一天"), (5.2, "近 5 天"), (7.3, f"近 {long} 天"), (9.7, "近 5 天占比")):
+    for x, h in ((0.1, "代码"), (3.3, "最近一天"), (5.2, f"近 {min(5, long)} 天"), (7.3, f"近 {long} 天"), (9.7, f"近 {min(5, long)} 天占比")):
         ax.text(x, -0.35, h, color=DIM, fontsize=12, va="center", ha="left" if x < 1 else "right")
     for i, x in t.iterrows():
         ax.axhline(i + 0.02, color=GRID, lw=0.8)
