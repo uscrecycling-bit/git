@@ -69,3 +69,24 @@ def test_zones_drawn_like_by_hand():
     assert up[-1]["high"] == 110.0 and up[-1]["start"] == sc.SHOW - 40 and [x[1:] for x in up[-1]["dots"]] == [(110.0, True)] * 2
     assert 110.0 - up[-1]["low"] <= 0.8 + 1e-9  # 从影线尖往下最多 0.4 倍 ATR
     assert any(z["low"] == 80.0 and "60 天最低" in z["why"] for z in got) and not any(z["low"] <= 90 <= z["high"] for z in got)
+
+
+def test_waves_say_when_rules_are_broken():
+    def path(*ends):
+        c = [x for a, b in zip(ends, ends[1:]) for x in np.linspace(a, b, 21)[1:]]
+        idx = pd.bdate_range(end="2026-12-24", periods=len(c) + 30)
+        c = np.array([ends[0] + (i % 2) * 0.5 for i in range(30)] + c)
+        return pd.DataFrame({"Open": c, "High": c + 0.5, "Low": c - 0.5, "Close": c, "Volume": 1e6}, index=idx)
+    w = sc.waves(path(120, 100, 130, 115, 160, 145))  # 4 浪在 1 浪上面：没犯规
+    assert w["ok"] and w["ends"][-1][2] == "4?" and "跌破 130 就是数错" in w["text"], w
+    w = sc.waves(path(120, 100, 130, 115, 160, 118))  # 4 浪跌进 1 浪
+    assert not w["ok"] and "数不清" in w["text"], w
+
+
+def test_candle_needs_place_and_volume():
+    rows = bars(260, 100, 0)
+    for i, x in enumerate(rows):
+        x[1:5] = [100.0, 101.0, 99.0, 100.5 if i % 2 else 99.5]
+    rows[-1][1:6] = [99.0, 106.0, 98.9, 105.5, 9e6]  # 支撑处放量长阳
+    got = {x["name"]: x for x in sc.candles(sc.daily(rows))}
+    assert got["放量长阳"]["bull"] and got["放量长阳"]["good"] and "十字星" not in got
