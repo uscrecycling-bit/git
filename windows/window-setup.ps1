@@ -71,4 +71,4 @@ if (-not $Test) {     # 旧窗口还开着就先关掉，换成新程序
     Get-CimInstance Win32_Process -Filter "Name like 'python%'" | Where-Object { $_.CommandLine -like "*$app\scripts\live_window.py*" } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
     & powershell -NoProfile -ExecutionPolicy Bypass -File "$app\windows\window.ps1" -Home2 $Home2
 }
-Say "装好了。以后双击桌面的“实时大单”就能打开。"
+Say "装好了。以后双击桌面的「实时大单」就能打开。"
