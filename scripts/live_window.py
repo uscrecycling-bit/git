@@ -65,12 +65,12 @@ class Demo:
         t, size, multi, found = random.choice(lm.OPTIONS), random.choice([800, 2400, 6000]), self.n % 3 == 0, []
         for strike, price, word in ((500, 25.0, side), (520, 14.0, {"bull": "bear", "bear": "bull"}.get(side, side)))[:2 if multi else 1]:
             row = {"ns": ns, "time": clock, "ticker": t, "right": "C", "strike": strike, "exp": "2027-01-15", "price": price, "size": size, "money": price * size * 100, "multi": multi,
-                   "symbol": f"{t}270115C{strike * 1000:08d}", "side": word, "q": [price - 0.2, price + 0.2], "deep": False, "how": "", "ultra": lt.ultra("option", t, price * size * 100)}
+                   "symbol": f"{t}270115C{strike * 1000:08d}", "side": word, "q": {"bull": [price - 0.4, price], "bear": [price, price + 0.4]}.get(word, [price - 0.2, price + 0.2]), "deep": False, "how": "", "ultra": lt.ultra("option", t, price * size * 100)}
             found.append(((row["symbol"], ns, price, size), row))
         self.tape.options.add(found)
 
-    def ticket(self, number: int) -> str:
-        return self.tape.ticket(number)
+    def card(self, number: int) -> dict:
+        return self.tape.card(number)
 
     def dark_ticket(self, number: int) -> str:
         return self.tape.dark_ticket(number)
@@ -102,8 +102,10 @@ def server(source, port: int) -> ThreadingHTTPServer:
             if self.path == "/data":
                 state = source.state() | {"version": hashlib.sha256(page.read_bytes()).hexdigest()[:12]}  # 换了新版，开着的页面自己刷新
                 return self.reply(200, "application/json", json.dumps(state, ensure_ascii=False, separators=(",", ":")).encode())
-            if got := re.fullmatch(r"/(ticket|dark)/(\d{1,9})", self.path):
-                return self.reply(200, "text/plain; charset=utf-8", (source.ticket if got[1] == "ticket" else source.dark_ticket)(int(got[2])).encode())
+            if got := re.fullmatch(r"/card/(\d{1,9})", self.path):
+                return self.reply(200, "application/json", json.dumps(source.card(int(got[1])), ensure_ascii=False).encode())
+            if got := re.fullmatch(r"/dark/(\d{1,9})", self.path):
+                return self.reply(200, "text/plain; charset=utf-8", source.dark_ticket(int(got[1])).encode())
             return self.reply(404, "text/plain", b"")
 
         def reply(self, code, kind, body):

@@ -221,7 +221,7 @@ def test_combo_becomes_one_order_with_small_leg_and_net_side(tape):
     json.dumps(s)
     text = tape.ticket(o["id"])
     line = s["options"][0]["line"]
-    assert line.startswith("整张偏多 · 净付 $6.00 ($0.90M) · 保本 206.00 · 最多赚 $4.00") and "1,500×200C @10.00 MID" in line
+    assert line == "付 90 万，涨过 206.00 才赚 · 23 天到期"
     assert "Call Spread" in text and "Net debit" in text and tape.ticket(999) == "这张单已经更新，请再点一次。"
 
 
@@ -244,7 +244,7 @@ def test_order_updates_when_side_arrives(tape):
     tape.use_recorded()
     [o] = made(tape)
     line = tape.state()["options"][0]["line"]
-    assert line.startswith("买 ASK · @10.00 · 23 天到期") and "保本 210.00" in line and "买卖价 9.00/10.00" in line
+    assert line == "买 Call，涨过 210.00 才赚 · 23 天到期"
     assert o["side"] == "bull" and "Bid 9.00 / Ask 10.00" in tape.ticket(o["id"])
 
 
@@ -260,7 +260,7 @@ def test_new_prints_get_color_newest_first(tape, monkeypatch):
         tape.color_dark(ex)
     text = tape.dark_ticket(tape.dark.all()[0]["id"])
     assert "2,000 股 @700" in text and "买价 699.00 / 卖价 700.00，成交靠近卖价" in text and "今天 20 笔 $28.0M" in text
-    assert tape.state()["dark"][0]["line"] == "2,000 股 · 买卖价 699.00/700.00 · 靠近卖价"
+    assert tape.state()["dark"][0]["line"] == "2,000 股 · 靠近卖价"
     assert len(asked) == 20 and tape.colorless == [] and {r["side"] for r in tape.dark.all()} == {"bull"}
 
 
@@ -303,7 +303,7 @@ def test_unclear_combo_gets_estimated_lean(tape):
     [o] = made(tape)
     assert (o["name"], o["lean"], o["side"], o["tilt"]) == ("Call Diagonal / Roll", "Bullish", "bull", True)
     got = tape.state()["options"][0]
-    assert got["line"].startswith("整张偏多（估）") and got["name"].endswith("看涨对角或移仓") and tape.state()["option_total"][0]["bull"] == 0
+    assert got["line"].startswith("整张偏多（估算）") and got["name"] == "看涨对角或移仓" and tape.state()["option_total"][0]["bull"] == 0
     tape.options, tape.cache = lt.Book(), {}
     tape.options.add([leg(near, 10.0, 1000, "mid"), leg(far, 5.0, 1000, "bear")])  # 有一条腿不清楚就不估
     assert made(tape)[0]["side"] == "combo"
@@ -314,7 +314,7 @@ def test_tags_are_explained_in_chinese(tape):
     for i in range(3):
         tape.options.add([leg(a, 10.0, 1000 + i, "bull", multi=False, how="SWEEP", q=[9.0, 10.0])])
     o = made(tape)[0]
-    assert tape.state()["options"][0]["tag"] == "SWEEP 扫单 · SPLIT 3x 拆单"
+    assert tape.state()["options"][0]["tag"] == "扫单 · 拆单 3 笔"
     text = tape.ticket(o["id"])
     assert "SPLIT 3x = 拆单：一张大单拆成几笔" in text and "SWEEP = 扫单" in text and "FLOOR =" not in text and "ASK = 靠近卖价" in text
 
@@ -327,3 +327,43 @@ def test_pin_bets_are_yellow_with_price(tape):
     tape.options, tape.cache = lt.Book(), {}
     tape.options.add([leg(c, 6.0, 1000, "bear"), leg("NVDA270115P00190000", 5.0, 1000, "bull")])
     assert made(tape)[0]["side"] == "pin" and tape.state()["options"][0]["line"].startswith("赌停在 190–210 之间")
+
+
+def test_plain_sentences():
+    def say(right, act, multi=False, **more):
+        o = {"multi": multi, "side": "x", "lean": "x", "name": "x", "size": 100, "legs": [{"right": right, "strike": 100.0, "act": act, "money": 5.0 * 100 * 100, "size": 100, "exp": "2027-01-15"}]} | more
+        return lt.order_line(o, lt.date(2026, 12, 23))
+    assert say("C", -1) == "卖 Call，不涨过 105.00 就赚 · 23 天到期" and say("P", 1) == "买 Put，跌破 95.00 才赚 · 23 天到期"
+    assert say("P", -1) == "卖 Put，不跌破 95.00 就赚 · 23 天到期" and say("C", 0) == "买还是卖，分不清 · 23 天到期"
+    low, high = ({"right": "C", "strike": k, "act": 0, "money": m * 100 * 1000, "size": 1000, "exp": "2026-12-23"} for k, m in ((750.0, 2.4), (765.0, 0.28)))
+    assert say("C", 0, True, name="Call Spread", lean="Bearish", size=1000, legs=[low, high]) == "收 21 万，不涨过 752.12 就赚 · 今天到期"
+    assert say("C", 0, True, lean="Unclear") == "分不清 · 23 天到期"
+
+
+def option(right, strike, price, act, size=1000, exp="2027-01-15"):
+    return {"right": right, "strike": strike, "act": act, "money": price * 100 * size, "size": size, "exp": exp, "at": "", "symbol": f"{right}{strike}"}
+
+
+def test_payoff_matches_template_examples():
+    def stats(name, lean, *legs):
+        return dict(lt.payoff({"name": name, "lean": lean, "legs": list(legs)}, 740.0)["stats"])
+    got = stats("Call Spread", "Bearish", option("C", 750.0, 2.40, -1, 27890), option("C", 765.0, 0.28, 0, 27890))  # 有一条腿在中间价，按整张判断补齐
+    assert got == {"净收": "591 万", "保本": "752.12", "最多赚": "591 万", "最多亏": "3,592 万"}
+    got = stats("Put Butterfly", "Pin at middle", option("P", 680.0, 64.77, 0, 199), option("P", 690.0, 69.15, -1, 398), option("P", 700.0, 73.73, 1, 199))
+    assert got == {"净付": "3,980 美元", "保本": "680.20 / 699.80", "最多赚": "20 万", "最多亏": "3,980 美元"}
+    got = stats("Risk Reversal", "Bearish", option("P", 7000.0, 294.05, 1), option("C", 8000.0, 374.28, -1))
+    assert got == {"净收": "802 万", "保本": "8,080.23", "最多赚": "跌越多赚越多", "最多亏": "无上限"}
+    assert stats("Call", "Bullish", option("C", 750.0, 10.0, 1)) == {"净付": "100 万", "保本": "760.00", "最多赚": "涨越多赚越多", "最多亏": "100 万"}
+    assert stats("Put", "Bullish", option("P", 700.0, 10.0, -1)) == {"净收": "100 万", "保本": "690.00", "最多赚": "100 万", "最多亏": "跌越多亏越多"}
+    assert lt.payoff({"name": "Call", "lean": "Unclear", "legs": [option("C", 750.0, 10.0, 0)]}, 740.0) is None
+    assert lt.payoff({"name": "Call Calendar", "lean": "Unclear", "legs": [option("C", 750.0, 10.0, 1), option("C", 750.0, 20.0, -1, exp="2027-02-19")]}, 740.0) is None
+
+
+def test_card(tape):
+    a, b = "NVDA270115C00200000", "NVDA270115C00210000"
+    tape.options.add([leg(a, 10.0, 1500, "mid", q=[9.8, 10.05]), leg(b, 4.0, 1500, "mid", q=[3.98, 4.2])])
+    [o] = made(tape)
+    c = tape.card(o["id"])
+    json.dumps(c)
+    assert (c["badge"], c["word"], c["say"], c["spot"]) == ("🟢 偏多", "看涨价差", "付 90 万，涨过 206.00 才赚 · 23 天到期", 200.0) and [x["act"] for x in c["legs"]] == ["买", "卖"]
+    assert c["payoff"]["points"][1][0] == 200.0 and "Net debit" in c["full"] and "error" in tape.card(999)
