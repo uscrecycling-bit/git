@@ -36,7 +36,7 @@ def _iso_ns(t: pd.Timestamp) -> str:
     return t.tz_convert("UTC").strftime("%Y-%m-%dT%H:%M:%S.") + f"{t.microsecond * 1000 + t.nanosecond:09d}Z"
 
 
-def big_prints(symbol: str, bounds, session=None) -> list[dict]:
+def big_prints(symbol: str, bounds, session=None, floor: float = BIG) -> list[dict]:
     """逐页读取成交，只留场外大单，避免把 SPY 全天逐笔放进内存。"""
     params = {"start": ad._iso(bounds[0] - PRE_OPEN), "end": ad._iso(bounds[1] + AFTER_CLOSE), "limit": 10000, "feed": "sip"}
     out, last, prev = [], None, None  # prev = 上一个不同的成交价（全部成交，不只场外）
@@ -45,7 +45,7 @@ def big_prints(symbol: str, bounds, session=None) -> list[dict]:
             if last is not None and r["p"] != last:
                 prev = last
             last = r["p"]
-            if r.get("x") != ad.OFF_EXCHANGE or r["p"] * r["s"] < BIG:
+            if r.get("x") != ad.OFF_EXCHANGE or r["p"] * r["s"] < floor:
                 continue
             out.append({"time": pd.Timestamp(r["t"]).tz_convert(ad.NY), "price": float(r["p"]), "size": float(r["s"]),
                         "notional": float(r["p"] * r["s"]), "conditions": r.get("c") or [], "void": r.get("u") in VOID, "prev_price": prev})

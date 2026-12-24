@@ -70,8 +70,8 @@ function draw(s,fresh){
  fill('d',s.dark.filter(keep),r=>row([[r.time],[M[r.side]],[r.ticker+(r.when?' '+r.when:'')],[r.price.toFixed(2),'r'],[money(r.money),'r m']],(r.ultra?'ultra ':'')+(fresh.has('d'+r.id)?'new':'')));
  const tot=b=>row([[b.ticker],[b.n,'r'],[money(b.bull),'r up'],[money(b.bear),'r down'],[money(b.mid+b.unk),'r dim']]);
  fill('ot',s.option_total.filter(b=>mine(b.ticker)),tot);fill('dt',s.dark_total.filter(b=>mine(b.ticker)),tot);
- $('on').textContent=(s.option_live?'':s.option_day?s.option_day.slice(5)+' 收盘 ':'')+(s.option_ready?'':'正在读取… ')+(s.errors.includes('期权')||s.errors.includes('合约名单')?'⚠️ 部分没读到 ':'')+(s.lag&&s.option_live?'从成交到这里约 '+s.lag+' 秒':'');
- $('dn').textContent=s.dark_ready?'正在补今天前面的 '+s.dark_ready:s.errors.includes('暗池')?'⚠️ 没读到，正在重试':'';
+ $('on').textContent=(s.option_live?'':s.option_day?s.option_day.slice(5)+' 收盘 ':'')+(s.option_ready?'':'正在读取… ')+(s.errors.includes('期权')||s.errors.includes('合约名单')?'⚠️ 部分没读到 ':'')+(s.option_sync&&!s.option_live?'✓ '+s.option_sync:'')+(s.lag&&s.option_live?'从成交到这里约 '+s.lag+' 秒':'');
+ $('dn').textContent=s.dark_ready?'正在补今天前面的 '+s.dark_ready:s.errors.includes('暗池')?'⚠️ 没读到，正在重试':s.dark_sync?'✓ '+s.dark_sync:'';
  const names=[...new Set([...s.option_total,...s.dark_total].map(b=>b.ticker))].sort(),p=$('pick');
  if(p.options.length!==names.length+1){p.replaceChildren(new Option('全部股票',''),...names.map(n=>new Option(n,n)));p.value=pick}
 }

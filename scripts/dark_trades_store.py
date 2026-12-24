@@ -1,6 +1,6 @@
 """暗池大单逐笔存进私库 sqrc-data/darkpool_trades/<日期>.csv（用户 2026-12-23：数据放入私库）。
 
-场外单笔 ≥500 万美元，前一晚 21:00 夜盘到收盘后 4 小时（全天；当晚最后一次运行补齐盘后），一行一笔，附成交前的买卖价和推断方向。
+场外单笔 ≥500 万美元（夜盘 ≥100 万，和电脑窗口同一口径），前一晚 21:00 夜盘到收盘后 4 小时（全天；当晚最后一次运行补齐盘后），一行一笔，附成交前的买卖价和推断方向。
 只读行情；日志公开，只写笔数。python scripts/dark_trades_store.py <私库目录> [日期]
 """
 from __future__ import annotations
@@ -18,13 +18,13 @@ from quant_lab import alpaca_data as ad  # noqa: E402
 from quant_lab import darkpool_board as db  # noqa: E402
 from quant_lab import live_monitor as lm  # noqa: E402
 from quant_lab import sip_sessions as ss  # noqa: E402
-from quant_lab.live_tape import AFTER, NIGHT  # noqa: E402
+from quant_lab.live_tape import AFTER, NIGHT, NIGHT_BIG  # noqa: E402
 
 NAMES = [*dark_names(), "PANW", "BIL"]  # 盘中窗口不看这两只，存档照存，方便和用户的图核对
 COLS = ["日期", "时间", "代码", "时段", "价格", "股数", "成交额", "条件码", "作废", "买价", "卖价", "推断方向"]
 README = """# 暗池大单逐笔明细（自动更新，只读）
 
-`<日期>.csv`：当天场外（FINRA ADF / TRF，含暗池和券商内部撮合）单笔 ≥ 500 万美元的成交，一行一笔。来源：Alpaca SIP。
+`<日期>.csv`：当天场外（FINRA ADF / TRF，含暗池和券商内部撮合）单笔 ≥ 500 万美元（夜盘 ≥ 100 万）的成交，一行一笔。来源：Alpaca SIP。
 - 时段：夜盘（前一晚 21:00–04:00，日期算第二天）、盘前（04:00 起）、盘中、盘后（收盘后 4 小时）。时间是美东。
 - 推断方向：成交价高于成交前中间价算偏买，低于算偏卖，正好相等看上一笔涨跌；只是推断。
 - 作废 = 是：后来取消或更正的，统计时去掉。
@@ -34,7 +34,9 @@ README = """# 暗池大单逐笔明细（自动更新，只读）
 
 def rows(symbol: str, day: str, bounds) -> list[dict]:
     out, end = [], min(pd.Timestamp.now(tz=ad.NY), bounds[1] + AFTER)
-    for p in db.big_prints(symbol, (bounds[0] - NIGHT + db.PRE_OPEN, end - db.AFTER_CLOSE), lm.session()):
+    for p in db.big_prints(symbol, (bounds[0] - NIGHT + db.PRE_OPEN, end - db.AFTER_CLOSE), lm.session(), NIGHT_BIG):
+        if p["notional"] < db.BIG and p["time"] >= bounds[0] - db.PRE_OPEN:
+            continue
         q = db.prior_quote(symbol, p["time"], lm.session()) or {}
         when = "夜盘" if p["time"] < bounds[0] - db.PRE_OPEN else "盘前" if p["time"] < bounds[0] else "盘后" if p["time"] >= bounds[1] else "盘中"
         side = {"buy": "偏买", "sell": "偏卖"}.get(db.ref_side(p["price"], q, p["prev_price"]), "不明")

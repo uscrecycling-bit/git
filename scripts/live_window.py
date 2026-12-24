@@ -7,14 +7,19 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
+import hmac
+import io
 import json
 import os
 import random
 import re
+import shutil
 import subprocess
 import sys
 import threading
 import time
+import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -24,6 +29,7 @@ os.environ.setdefault("APCA_REALTIME", "1")
 
 from quant_lab import live_monitor as lm  # noqa: E402
 from quant_lab import live_tape as lt  # noqa: E402
+from quant_lab import option_sides as sides  # noqa: E402
 
 PORT, IDLE = 8765, 600
 EXTRA, EXCLUDE = ["AMZN", "IWM", "AVGO", "GLD", "IVE", "SGOV"], {"BIL", "PANW", "SPX", "NDX"}  # 指数没有股票成交
@@ -60,7 +66,7 @@ class Demo:
 
         def total(rows):
             return [{"ticker": r["ticker"], "n": 1, "money": r["money"], "bull": r["money"], "bear": 0, "mid": 0, "unk": 0, "ultra": 0} for r in rows[:8]]
-        return {"day": "演示", "option_day": "演示", "option_live": True, "now": time.strftime("%H:%M:%S"), "live": True, "index": [{"ticker": s, "price": 100.0, "chg": 0.004} for s in lt.TOP], "top": lt.TOP,
+        return {"day": "演示", "option_day": "演示", "option_live": True, "option_sync": None, "dark_sync": None, "now": time.strftime("%H:%M:%S"), "live": True, "index": [{"ticker": s, "price": 100.0, "chg": 0.004} for s in lt.TOP], "top": lt.TOP,
                 "options": self.rows["options"][:300], "dark": self.rows["dark"][:300], "option_total": total(self.rows["options"]), "dark_total": total(self.rows["dark"]),
                 "errors": [], "lag": 2.1, "option_ready": True, "dark_ready": "", "stale": False}
 
@@ -101,18 +107,53 @@ def server(source, port: int) -> ThreadingHTTPServer:
     return s
 
 
-def github_token() -> None:
-    """有登录过的 GitHub 工具，就能读 GitHub 录到的报价，补上窗口打开之前的方向；没有也能用。"""
-    if os.name != "nt" or os.environ.get("GITHUB_TOKEN"):
-        return
+GIT, DATA = "repos/uscrecycling-bit/git", "repos/uscrecycling-bit/sqrc-data"
+
+
+def open_sealed(blob: bytes) -> dict:
+    """解开 GitHub 盘中录制（openssl enc 格式）；电脑上不一定有 openssl，所以用 Python 解。"""
+    from cryptography.hazmat.primitives import padding
+    from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
+
+    word = hmac.new(os.environ["APCA_API_SECRET_KEY"].encode(), b"option-sides-v1", hashlib.sha256).hexdigest().encode()
+    k = hashlib.pbkdf2_hmac("sha256", word, blob[8:16], 100000, 48)
+    d = Cipher(algorithms.AES(k[:32]), modes.CBC(k[32:])).decryptor()
+    u = padding.PKCS7(128).unpadder()
     try:
-        flag = {"creationflags": 0x08000000}
-        gh = next((p for p in (r"C:\Program Files\GitHub CLI\gh.exe",) if Path(p).is_file()), "gh")
-        token = subprocess.run([gh, "auth", "token"], capture_output=True, text=True, timeout=20, check=True, **flag).stdout.strip()
-        os.environ["PATH"] += r";C:\Program Files\Git\usr\bin"
-        os.environ |= {"GITHUB_TOKEN": token, "GITHUB_REPOSITORY": "uscrecycling-bit/git"}
-    except (OSError, subprocess.SubprocessError):
-        pass
+        plain = d.update(blob[16:]) + d.finalize()
+        return json.loads(u.update(plain) + u.finalize())
+    except ValueError:
+        raise ValueError("这台电脑的 Alpaca 钥匙和 GitHub 上的不同，盘中方向用窗口自己记的") from None
+
+
+def connect_github(tape) -> None:
+    """用电脑上已登录的 GitHub 工具读私库存档和盘中录制；没有登录也能用，只是不对账。"""
+    exe = next((p for p in (r"C:\Program Files\GitHub CLI\gh.exe",) if Path(p).is_file()), shutil.which("gh"))
+    if not exe:
+        return
+    flag = {"creationflags": 0x08000000} if os.name == "nt" else {}
+
+    def call(*args) -> bytes | None:
+        r = subprocess.run([exe, "api", *args], capture_output=True, timeout=120, **flag)
+        if r.returncode == 0:
+            return r.stdout
+        if b"HTTP 404" in r.stderr:
+            return None
+        code = re.search(rb"HTTP \d+", r.stderr)
+        raise ValueError("GitHub 读取失败 " + (code[0].decode() if code else "（没网或登录过期）"))
+
+    def snapshots(day: str) -> dict:
+        out = {"quotes": {}, "spans": []}
+        for snap in sides.SNAPS:
+            got = json.loads(call(f"{GIT}/actions/artifacts?name={sides.artifact(day, snap)}") or b"{}")
+            for a in got.get("artifacts", []):
+                if a["expired"] or (a.get("workflow_run") or {}).get("head_branch") != "main":
+                    continue
+                with zipfile.ZipFile(io.BytesIO(call(f"{GIT}/actions/artifacts/{a['id']}/zip"))) as f:
+                    out["quotes"] |= open_sealed(f.read("sides.enc"))["quotes"]
+        return out
+    tape.archive = lambda box, day: call(f"{DATA}/contents/{box}/{day}.csv", "-H", "Accept: application/vnd.github.raw")
+    tape.snapshots = snapshots
 
 
 def check(tape, minutes: float) -> int:
@@ -127,6 +168,9 @@ def check(tape, minutes: float) -> int:
             last = line
         if not s["dark_ready"] and s["option_total"] and len(tape.known) == len(tape.premium) and not s["errors"]:
             break
+    if tape.archive:
+        tape.sync()
+        print("对账：", tape.option_sync, "；", tape.dark_sync)
     s = tape.state()
     print("出错原因：", dict(tape.err) or "无", "；热门合约", len(tape.premium), flush=True)
     return 0 if s["option_total"] and s["dark_total"] and s["index"] and not s["dark_ready"] else 1
@@ -142,7 +186,7 @@ def main() -> int:
         source = Demo()
     else:
         source = lt.Tape(dark_names())
-        github_token()
+        connect_github(source)
         if a.check:
             source.start(threading.Event())
             return check(source, a.check)
