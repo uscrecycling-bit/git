@@ -4,3 +4,4 @@ PBR-A 股价 HTTPError
 MOG-A 股价 HTTPError
 HEI-A 股价 HTTPError
 BF-B 股价 HTTPError
+BH-A 股价 HTTPError
