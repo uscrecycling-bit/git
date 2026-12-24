@@ -10,14 +10,14 @@
   "forward_stats": {
     "20": {
       "all": {
-        "n": 258,
-        "mean_return": 0.0059728880672700905,
-        "positive_share": 0.5697674418604651
+        "n": 259,
+        "mean_return": 0.006039107434638231,
+        "positive_share": 0.5714285714285714
       },
       "bottom_20": {
-        "n": 63,
-        "mean_return": 0.006555560700611207,
-        "positive_share": 0.6190476190476191
+        "n": 64,
+        "mean_return": 0.006814437943033196,
+        "positive_share": 0.625
       },
       "top_20": {
         "n": 51,
@@ -27,9 +27,9 @@
     },
     "60": {
       "all": {
-        "n": 218,
-        "mean_return": 0.027190787547269453,
-        "positive_share": 0.6926605504587156
+        "n": 219,
+        "mean_return": 0.026936872770625172,
+        "positive_share": 0.6894977168949772
       },
       "bottom_20": {
         "n": 47,
@@ -37,13 +37,13 @@
         "positive_share": 0.9361702127659575
       },
       "top_20": {
-        "n": 44,
-        "mean_return": 0.011861047168494055,
-        "positive_share": 0.5
+        "n": 45,
+        "mean_return": 0.010965989486131355,
+        "positive_share": 0.4888888888888889
       }
     }
   },
-  "last_closed_session": "2026-12-23T00:00:00",
-  "latest_session_available": true,
+  "last_closed_session": "2026-12-24T00:00:00",
+  "latest_session_available": false,
   "roster_age_days": 1
 }
