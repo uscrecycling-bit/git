@@ -39,7 +39,7 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install -q pandas numpy requests matplotlib
-      - run: sudo apt-get install -y -qq fonts-noto-cjk >/dev/null || echo "中文字体安装失败"
+      - run: sudo apt-get install -y -qq fonts-noto-cjk fonts-inter >/dev/null || echo "中文字体安装失败"
       - name: 监控（结果加密）
         env:
           APCA_API_KEY_ID: ${{ secrets.APCA_API_KEY_ID }}

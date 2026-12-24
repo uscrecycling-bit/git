@@ -53,7 +53,7 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install -q pandas numpy requests matplotlib
-      - run: sudo apt-get install -y -qq fonts-noto-cjk >/dev/null || echo "中文字体安装失败"
+      - run: sudo apt-get install -y -qq fonts-noto-cjk fonts-inter >/dev/null || echo "中文字体安装失败"
       - name: 上午两个时点
         id: run
         env:
@@ -74,7 +74,7 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install -q pandas numpy requests matplotlib
-      - run: sudo apt-get install -y -qq fonts-noto-cjk >/dev/null || echo "中文字体安装失败"
+      - run: sudo apt-get install -y -qq fonts-noto-cjk fonts-inter >/dev/null || echo "中文字体安装失败"
       - name: 下午两个时点
         id: run
         env:
