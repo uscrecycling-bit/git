@@ -22,7 +22,7 @@ def test_rows_keep_quotes_and_direction(monkeypatch):
     a, b = st.rows("NVDA", DAY, (OPEN, CLOSE), set(), set(), q)
     assert seen["hot"] == [c, p] and list(a) == st.COLS
     assert (a["时间"], a["买价"], a["卖价"], a["推断方向"]) == ("10:00:00.123", 4.8, 5.0, "看多")
-    assert b["推断方向"] == "不明" and b["买价"] is None and b["组合单"] == "是"
+    assert b["推断方向"] == "组合" and b["买价"] is None and b["组合单"] == "是"
 
 
 def test_rerun_never_loses_recorded_quotes(tmp_path):

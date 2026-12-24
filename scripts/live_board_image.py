@@ -7,7 +7,7 @@ BG, LINE, FG, DIM, GREEN, RED, GREY, WHITE = "#060606", "#2b2b2b", "#f2f2f2", "#
 ETFS = {"SPY", "QQQ", "IWM", "DIA", "SMH", "SOXX", "BIL", "SGOV", "GLD", "IVE"}
 INDEXES = {"SPX", "NDX"}
 X = [0, 2.3, 4.9, 6.6, 9.5, 11.8, 13.9, 15.4]  # 列边界
-XO = [0, 2.2, 4.6, 6.5, 9.0, 12.2, 15.8, 17.2]
+XO = [0, 2.2, 4.5, 6.3, 8.8, 11.9, 16.6, 18.0]
 
 
 def usd(v: float) -> str:
@@ -69,7 +69,7 @@ def _name(t: str) -> str:
 
 
 def draw(rows: list[dict], day: str, end: str, failed: list[str] = ()) -> bytes:
-    note = ("数据：Alpaca SIP 实时场外成交，开盘至今，单笔 ≥500 万美元（含暗池和券商内部撮合）。🟢买 🔴卖 按 Lee-Ready 推断，只作参考。不构成投资建议。"
+    note = ("数据：Alpaca SIP 实时场外成交，开盘至今，单笔 ≥500 万美元（含暗池和券商内部撮合）。🟢买 🔴卖 按 Lee-Ready 推断，灰=事先定价的配对单，不分买卖。不构成投资建议。"
             .replace("🟢", "绿=").replace("🔴", "红=") + (f"\n未读到：{'、'.join(failed)}" if failed else ""))
     fig, ax = _canvas(f"Big Dark Pool Trades · {day} {end}", ["代码", "笔数", "总额", "买 / 卖", r"超大单（≥\$50M）", r"大单（\$5M–50M）", "最后一笔"],
                       max(1, len(rows)), X, note)
@@ -77,8 +77,8 @@ def draw(rows: list[dict], day: str, end: str, failed: list[str] = ()) -> bytes:
         _texts(ax, i, {"买": GREEN, "卖": RED}.get(r["ref_lean"], GREY), _name(r["ticker"]),
                [(X[1] + 0.15, f"{r['trades']} · 买{r['ref_buy_trades']}/卖{r['ref_sell_trades']}"), (X[2] + 0.15, usd(r["notional"])),
                 (X[3] + 0.15, f"{usd(r['ref_buy_notional'])} / {usd(r['ref_sell_notional'])}"), (X[6] + 0.15, r["latest"])])
-        _dots(ax, X[4], i, [(r["ref_ultra_buy"], GREEN), (r["ref_ultra_sell"], RED)])
-        _dots(ax, X[5], i, [(r["ref_big_buy"], GREEN), (r["ref_big_sell"], RED)])
+        _dots(ax, X[4], i, [(r["ref_ultra_buy"], GREEN), (r["ref_ultra_sell"], RED), (r.get("ref_ultra_priced", 0), GREY)])
+        _dots(ax, X[5], i, [(r["ref_big_buy"], GREEN), (r["ref_big_sell"], RED), (r.get("ref_big_priced", 0), GREY)])
     if not rows:
         ax.text(X[-1] / 2, 1, "没有单笔 ≥500 万美元的场外成交", color=DIM, fontsize=13, ha="center", va="center")
     return _png(fig)
@@ -86,7 +86,7 @@ def draw(rows: list[dict], day: str, end: str, failed: list[str] = ()) -> bytes:
 
 def _marks(ax, x: float, y: float, r: dict, k: str) -> None:
     """绿 / 红 / 白圆点，没录到报价的是红色 ❓（按用户样图）。"""
-    known = [(r[f"bull_{k}"], GREEN), (r[f"bear_{k}"], RED), (r[f"mid_{k}"], WHITE)]
+    known = [(r[f"bull_{k}"], GREEN), (r[f"bear_{k}"], RED), (r[f"mid_{k}"], WHITE), (r.get(f"combo_{k}", 0), GREY)]
     if any(v for v, _ in known) or not r[f"unk_{k}"]:
         _dots(ax, x, y, known)
     x += 0.25 + sum(0.5 + 0.17 * len(str(v)) for v, _ in known if v)
@@ -97,7 +97,7 @@ def _marks(ax, x: float, y: float, r: dict, k: str) -> None:
 
 def draw_options(rows: list[dict], day: str, end: str, failed: list[str] = ()) -> bytes:
     note = ("数据：Alpaca OPRA 实时期权成交，开盘至今，单笔 ≥100 万美元（SPX、NDX ≥200 万），不含价内超过 5% 的。绿=看多（主动买看涨 / 卖看跌），红=看空（主动买看跌 / 卖看涨），\n"
-            "白=成交在买卖价中间，?=没录到当时报价。方向是推断；组合单按每一腿分别判断，也可能是对冲。不构成投资建议。"
+            "白=成交在买卖价中间，?=没录到当时报价。灰=组合单（价差、箱式等），不分多空。方向只看单腿，是推断，也可能是对冲。不构成投资建议。"
             + (f" 未读到：{'、'.join(failed)}" if failed else ""))
     fig, ax = _canvas(f"Big Option Trades · {day} {end}", ["Symbol", "Trades", "Total premium", "Bull / Bear premium", r"Ultra BigTrades (≥\$10M)", "Big Trades", "Latest"],
                       max(1, len(rows)), XO, note)

@@ -8,6 +8,8 @@
   尾盘上涨本来就会让收盘价高于当天均价，所以同时给出全天 VWAP 作对照。
 - 参考买卖（ref_*，看板图用）：Lee-Ready，每笔都分。成交价高于成交前买卖中间价算买，低于算卖；正好在中间或没有有效报价，
   看比上一个不同的成交价高还是低。组合单和收盘后的单也照样分，不可分占比另列在 CSV。
+- 事先定价的单不分买卖：配对 / 衍生定价（条件码 7、V、4、W），且成交价离当时中间价超过 0.1%。例：2026-12-22 SPY 有 21 笔
+  都是 731.6632（前收 × 1.00025，高于当天最高价），按 Lee-Ready 会全部算成“买”。单列 ref_priced_*。
 - 收盘后大单不定方向，下一交易日看开盘和收盘是否站上它的成交均价。
 - 场外成交可能延迟上报，时间戳附近的报价不一定是撮合时的报价，方向只是推断。
 - 逐笔只在内存处理，只输出按股票的派生汇总。
@@ -29,6 +31,8 @@ CONTINGENT = {"7", "V"}  # 组合单（股票腿），价格仍是当时市价�
 COST_MIN = 20_000_000  # 未知单不到 2000 万或少于 2 笔，不给成本结论
 BAND = 0.002  # 距成本 ±0.2% 以内算贴近
 MAX_GAP = 0.3  # 隔日价格差超过 30% 视为拆股等，不比较
+PRICED = {"7", "V", "4", "W"}  # 价格事先谈好或按公式算
+OFF_MARKET = 0.001
 SIDES = ("buy", "sell", "unknown")
 
 
@@ -77,6 +81,11 @@ def ref_side(price: float, q: dict | None, prev_price: float | None) -> str:
     return "unknown" if base is None or price == base else "buy" if price > base else "sell"
 
 
+def pre_priced(price: float, q: dict | None, conditions) -> bool:
+    bid, ask = (q or {}).get("bp") or 0, (q or {}).get("ap") or 0
+    return bool(PRICED.intersection(conditions)) and 0 < bid <= ask and abs(price / ((bid + ask) / 2) - 1) > OFF_MARKET
+
+
 def tag(prints: list[dict], close: pd.Timestamp, quote) -> list[dict]:
     out = []
     for p in prints:
@@ -84,7 +93,9 @@ def tag(prints: list[dict], close: pd.Timestamp, quote) -> list[dict]:
         special = bool(ad.SKIP_CONDITIONS.intersection(p["conditions"]))
         q = quote(p["time"])
         side = "unknown" if after or special else side_of(p["price"], q)
-        out.append({**p, "after": after, "special": special, "side": side, "ref": ref_side(p["price"], q, p.get("prev_price"))})
+        priced = pre_priced(p["price"], q, p["conditions"])
+        out.append({**p, "after": after, "special": special, "side": side, "priced": priced,
+                    "ref": "unknown" if priced else ref_side(p["price"], q, p.get("prev_price"))})
     return out
 
 
@@ -137,6 +148,10 @@ def summarize(symbol: str, session_date, tagged: list[dict], pre: list[dict] = (
         row[f"ref_{s}_trades"], row[f"ref_{s}_notional"] = len(mine), float(sum(p["notional"] for p in mine))
         row[f"ref_ultra_{s}"] = sum(p["notional"] >= ULTRA for p in mine)
         row[f"ref_big_{s}"] = sum(p["notional"] < ULTRA for p in mine)
+    mine = [p for p in tagged if p["priced"]]
+    row["ref_priced_trades"], row["ref_priced_notional"] = len(mine), float(sum(p["notional"] for p in mine))
+    row["ref_ultra_priced"] = sum(p["notional"] >= ULTRA for p in mine)
+    row["ref_big_priced"] = len(mine) - row["ref_ultra_priced"]
     ref_total = row["ref_buy_notional"] + row["ref_sell_notional"]
     row["ref_buy_share"] = round(row["ref_buy_notional"] / ref_total, 4) if ref_total else None
     row["ref_lean"] = ("" if not ref_total or row["ref_buy_notional"] == row["ref_sell_notional"]

@@ -118,7 +118,7 @@ def test_previous_distinct_price_uses_whole_tape(monkeypatch):
 def test_ref_covers_contingent_and_after_close():
     def p(t, price, n, c=()):
         return {"time": ts(t), "price": price, "size": n / price, "notional": float(n), "conditions": list(c), "prev_price": 10.0}
-    r = db.summarize("X", DAY, db.tag([p("10:00", 10.09, 60e6, ["7", "V"]), p("16:05", 10.01, 20e6)], BOUNDS[1], lambda t: {"bp": 10, "ap": 10.1}))
+    r = db.summarize("X", DAY, db.tag([p("10:00", 10.055, 60e6, ["7", "V"]), p("16:05", 10.01, 20e6)], BOUNDS[1], lambda t: {"bp": 10, "ap": 10.1}))
     assert (r["ref_buy_trades"], r["ref_sell_trades"], r["ref_ultra_buy"], r["ref_big_sell"]) == (1, 1, 1, 1)
     assert r["ref_buy_share"] == 0.75 and r["ref_lean"] == "买" and r["unsignable_share"] == 1.0
     assert r["buy_notional"] == r["sell_notional"] == 0
@@ -133,3 +133,13 @@ def test_day_bar_never_asks_past_the_close(monkeypatch):
     monkeypatch.setattr(ad, "_get", get)
     assert db.day_bar("X", DAY, BOUNDS[1]) == {"open": 1.0, "close": 2.0, "vwap": 1.5}
     assert (seen["start"], seen["end"]) == ("2026-12-22T05:00:00Z", "2026-12-22T21:00:00Z")
+
+
+def test_pre_priced_contingent_is_not_a_buy():
+    """2026-12-22 SPY：21 笔都是 731.6632，当时市价 725–728。"""
+    def p(t, price, n, c=()):
+        return {"time": ts(t), "price": price, "size": n / price, "notional": float(n), "conditions": list(c), "prev_price": 727.0}
+    quote = {"bp": 727.27, "ap": 727.29}
+    got = [p("10:00", 731.6632, 92.9e6, ["7", "V"]), p("10:01", 731.6632, 9e6, ["7", "V"]), p("10:02", 727.40, 60e6, ["7", "V"]), p("10:03", 731.6632, 7e6)]
+    r = db.summarize("SPY", DAY, db.tag(got, BOUNDS[1], lambda t: quote))
+    assert (r["ref_priced_trades"], r["ref_ultra_priced"], r["ref_big_priced"], r["ref_buy_trades"], r["trades"]) == (2, 1, 1, 2, 4)
