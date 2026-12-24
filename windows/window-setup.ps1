@@ -1,6 +1,6 @@
-﻿# 安装“实时大单”窗口（只用来看，不下单、不存盘）。重复运行是安全的，也用来更新或换钥匙。
+﻿# 安装“实时大单”窗口（只用来看，不下单、不存盘）。重复运行是安全的，也用来更新；钥匙存过就不再问，换钥匙加 -NewKeys。
 # 不需要管理员。Alpaca 钥匙在本机输入，用 Windows 自带加密保存，只有你这个 Windows 账户能解开；不显示、不上传。
-param([string]$Home2 = "$env:USERPROFILE\sqrc", [string]$Ref = "main", [switch]$Test)
+param([string]$Home2 = "$env:USERPROFILE\sqrc", [string]$Ref = "main", [switch]$NewKeys, [switch]$Test)
 $ErrorActionPreference = "Stop"
 $ProgressPreference = "SilentlyContinue"
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
@@ -52,10 +52,11 @@ $ErrorActionPreference = "Continue"
 & "$venv\Scripts\python.exe" -m pip install -q --disable-pip-version-check --only-binary=:all: cryptography 2>&1 | Out-Null
 $ErrorActionPreference = "Stop"
 
-Say "Alpaca 钥匙（粘贴后按回车，不会显示；已经填过的直接按回车不改）"
 $file = "$Home2\window-keys.xml"
 $keys = if (Test-Path $file) { Import-Clixml $file } else { @{} }
-foreach ($k in "APCA_API_KEY_ID", "APCA_API_SECRET_KEY") {
+$need = @("APCA_API_KEY_ID", "APCA_API_SECRET_KEY" | Where-Object { $NewKeys -or -not $keys[$_] })
+if ($need) { Say "Alpaca 钥匙（粘贴后按回车，不会显示）" } else { Say "钥匙已经存过，不用再填" }
+foreach ($k in $need) {
     if ($Test) { $keys[$k] = ConvertTo-SecureString "test" -AsPlainText -Force; continue }
     $v = Read-Host $k -AsSecureString
     if ($v.Length -gt 0) { $keys[$k] = $v }
