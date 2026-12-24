@@ -86,10 +86,10 @@
     "occ": {
       "file": "occ_oi.parquet",
       "first_session": "2026-12-04",
-      "last_session": "2026-12-22",
+      "last_session": "2026-12-23",
       "tickers": 644,
-      "rows": 6568,
-      "sha256_unzipped": "3d07ee5edf61ea946b6cdba8aa6328edeb8f490c7d737cf1077024a82133deb5"
+      "rows": 7165,
+      "sha256_unzipped": "686a03deb2e0acecc8c3e8aeebd497b38a1d7edbd146e59885021faf6aee809a"
     },
     "options_unified": {
       "file": "options_unified.parquet",
