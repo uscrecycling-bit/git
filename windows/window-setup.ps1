@@ -60,12 +60,13 @@ foreach ($k in "APCA_API_KEY_ID", "APCA_API_SECRET_KEY") {
 $keys | Export-Clixml $file
 
 Say "建立桌面图标"
-$link = (New-Object -ComObject WScript.Shell).CreateShortcut("$([Environment]::GetFolderPath('Desktop'))\实时大单.lnk")
+$link = (New-Object -ComObject WScript.Shell).CreateShortcut("$Home2\window.lnk")     # 英文版 Windows 不能直接建中文名，先建再改名
 $link.TargetPath = "powershell.exe"
 $link.Arguments = "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$app\windows\window.ps1`" -Home2 `"$Home2`""
 $link.IconLocation = "$env:SystemRoot\System32\imageres.dll,144"
 $link.WindowStyle = 7
 $link.Save()
+Move-Item -LiteralPath "$Home2\window.lnk" -Destination "$([Environment]::GetFolderPath('Desktop'))\实时大单.lnk" -Force
 if (-not $Test) {     # 旧窗口还开着就先关掉，换成新程序
     Get-CimInstance Win32_Process -Filter "Name like 'python%'" | Where-Object { $_.CommandLine -like "*$app\scripts\live_window.py*" } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
     & powershell -NoProfile -ExecutionPolicy Bypass -File "$app\windows\window.ps1" -Home2 $Home2
