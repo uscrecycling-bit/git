@@ -17,17 +17,19 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT)]
 from quant_lab import alpaca_data as ad  # noqa: E402
 from quant_lab import live_monitor as lm  # noqa: E402
+from quant_lab import option_combo_names as cn  # noqa: E402
 from quant_lab import option_flow as of  # noqa: E402
 from quant_lab import option_sides as sides  # noqa: E402
 from quant_lab import sip_sessions as ss  # noqa: E402
 
 WORD = {"bull": "看多", "bear": "看空", "mid": "中间", "unk": "不明"}
-COLS = ["日期", "时间", "代码", "合约", "到期", "类型", "行权价", "价格", "张数", "成交额", "组合单", "条件码", "买价", "卖价", "推断方向"]
+COLS = ["日期", "时间", "代码", "合约", "到期", "类型", "行权价", "价格", "张数", "成交额", "组合单", "条件码", "买价", "卖价", "推断方向", "当日总量", "成交方式"]
 README = """# 期权大单逐笔明细（自动更新，只读）
 
 `<日期>.csv`：当天单笔 ≥ 20 万美元的期权成交，一行一笔。来源：Alpaca（OPRA）。
 - 买价 / 卖价：成交那一刻的报价，盘中录到的才有（2026-12-24 起 ≥20 万都录）。
 - 推断方向：看多 = 主动买看涨或主动卖看跌；看空相反；没有报价就是“不明”。
+- 当日总量 = 这个合约全天成交张数（收盘后取的）。成交方式：FLOOR 场内、SWEEP 扫单、CROSS 交叉、AUCTION 拍卖、STOCK-TIED 和股票一起做的；空 = 普通电子成交。
 - 组合单每条腿单独判断，不代表整个组合；大单也可能是对冲或调仓。
 - 未剔除深度价内的单子（多是替代持股或换仓）。时间是美东。
 - 不是买卖信号；不能公开或转发。
@@ -39,7 +41,7 @@ def names() -> list[str]:
     return list(dict.fromkeys(lm.OPTIONS + [x for x in focus if x and not x.startswith("#")]))
 
 
-def rows(ticker: str, day: str, bounds, multi: set[str], void: set[str], quotes: dict) -> list[dict]:
+def rows(ticker: str, day: str, bounds, multi: set[str], void: set[str], quotes: dict, meta: dict[str, str] | None = None) -> list[dict]:
     s, contracts = lm.session(), {}
     for root in lm.ROOTS.get(ticker, (ticker,)):
         contracts |= of.chain(root, day, s, feed="opra")
@@ -51,7 +53,8 @@ def rows(ticker: str, day: str, bounds, multi: set[str], void: set[str], quotes:
         out.append(dict(zip(COLS, [day, pd.Timestamp(t["time"]).tz_convert(ad.NY).strftime("%H:%M:%S.%f")[:-3], ticker, t["symbol"], k["expiration"],
                                    "看涨" if k["right"] == "C" else "看跌", k["strike"], t["price"], t["size"], round(t["premium"]),
                                    "是" if t["multi"] else "", t["codes"], q[0] if q else None, q[1] if q else None,
-                                   WORD[sides.direction(k["right"], t["price"], ns, q)]], strict=True)))
+                                   WORD[sides.direction(k["right"], t["price"], ns, q)], contracts[t["symbol"]]["volume"],
+                                   cn.how(" ".join(str((meta or {}).get(c, "")) for c in str(t["codes"])))], strict=True)))
     return out
 
 
@@ -76,13 +79,14 @@ def main(argv: list[str]) -> int:
     if bounds is None or now < bounds[1] + of.LATE:
         print("今天休市或还没收盘")
         return 0
-    multi, void = of.condition_sets(ad._get(f"{of.BASE}/meta/conditions/trade", {}, lm.session()))
+    meta = ad._get(f"{of.BASE}/meta/conditions/trade", {}, lm.session())
+    multi, void = of.condition_sets(meta)
     try:
         quotes = sides.load(day)["quotes"]
     except Exception as exc:  # noqa: BLE001  报价读不到，明细照存
         quotes = {}
         print("::warning::盘中报价没读到：", ss.fetch_error(exc))
-    got, bad = lm._each(lambda t: rows(t, day, bounds, multi, void, quotes), names())
+    got, bad = lm._each(lambda t: rows(t, day, bounds, multi, void, quotes, meta), names())
     d = pd.DataFrame([r for part in got for r in part], columns=COLS).sort_values(["代码", "时间", "合约"])
     if d.empty:
         print("::error::没有取到任何期权大单")

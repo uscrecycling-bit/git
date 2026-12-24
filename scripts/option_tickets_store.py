@@ -36,16 +36,19 @@ def rows(d: pd.DataFrame, day: str, spot, oi: dict[str, float]) -> list[dict]:
     """d = option_trades 的一天；spot(代码, 时间) → 现价或 None（没有现价的不记，另外计数）。"""
     trades = [{"ticker": x["代码"], "ns": int(pd.Timestamp(f"{day} {x['时间']}").value), "time": x["时间"], "symbol": x["合约"], "size": x["张数"],
                "money": float(x["成交额"]), "multi": x["组合单"] == "是", "side": SIDE.get(x["推断方向"], "unk")} for x in d.to_dict("records")]
-    info = {x["合约"]: {"oi": oi.get(x["合约"])} for x in d.to_dict("records")}
+    info = {x["合约"]: {"oi": oi.get(x["合约"]), "volume": v if pd.notna(v := x.get("当日总量")) else None} for x in d.to_dict("records")}
+    how = {(x["合约"], x["时间"]): x["成交方式"] for x in d.to_dict("records") if isinstance(x.get("成交方式"), str) and x["成交方式"]}
     quotes = {(x["合约"], x["时间"]): (x["买价"], x["卖价"]) for x in d.to_dict("records") if pd.notna(x["买价"]) and pd.notna(x["卖价"])}
-    out = []
-    for r in cn.group(trades):
+    out, orders = [], cn.group(trades)
+    cn.mark_repeats(orders)
+    for r in orders:
         if r["money"] < MIN or not (here := spot(r["ticker"], r["time"])):
             continue
         own = {x["symbol"]: {**info[x["symbol"]], **(dict(zip(("bid", "ask"), quotes[x["symbol"], r["time"]], strict=True)) if (x["symbol"], r["time"]) in quotes else {})}
                for x in r["legs"]}
+        r["how"] = next((how[x["symbol"], r["time"]] for x in r["legs"] if (x["symbol"], r["time"]) in how), "")
         text = cn.ticket(r, here, date.fromisoformat(day), own)
-        out.append(dict(zip(COLS, [day, r["time"], r["ticker"], r["name"], " | ".join(cn.tags(r, here, date.fromisoformat(day))), round(r["money"]), round(here, 2),
+        out.append(dict(zip(COLS, [day, r["time"], r["ticker"], r["name"], " | ".join(cn.tags(r, here, date.fromisoformat(day)) + [r[k] for k in ("how", "repeat") if r.get(k)]), round(r["money"]), round(here, 2),
                                    len(r["legs"]), " ".join(x["symbol"] for x in r["legs"]), text], strict=True)))
     return out
 
