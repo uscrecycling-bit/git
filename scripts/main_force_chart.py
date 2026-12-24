@@ -75,6 +75,8 @@ def draw(ticker: str, d: pd.DataFrame, path: Path) -> None:
         a.set_xticks(x, [f"{int(v[5:7])}/{int(v[8:])}" for v in d["日期"]], fontsize=9 if len(d) > 18 else 10)
         for s in a.spines.values():
             s.set_visible(False)
+    for a in ax:
+        a.set_xlim(-0.7, len(d) - 0.3)
     size, digits = 9 if len(d) > 18 else 11, 1 if net.abs().max() >= 1 else 2
     ax[0].bar(x, net, width=0.62, color=[UP if v >= 0 else DOWN for v in net])
     ax[0].axhline(0, color=DIM, lw=1)
