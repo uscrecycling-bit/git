@@ -48,6 +48,23 @@ def turtle_text(ts: pd.DataFrame, names: list[str]) -> str:
     return "\n".join(L)
 
 
+def footprint_text(frame: pd.DataFrame) -> str:
+    if frame is None or frame.empty or "标签" not in frame:
+        return ""
+    day = str(frame["日期"].astype(str).max())
+    today = frame.loc[frame["日期"].astype(str).eq(day)].copy()
+    today["标签"] = today["标签"].fillna("")
+    hits = today.loc[today["标签"].astype(str).str.len() > 0]
+    lines = [f"📍 **关键价位 · {day}**（观察，0 票）"]
+    if hits.empty:
+        lines.append("今天没有吸收、承接或衰竭。")
+    else:
+        for row in hits.head(12).itertuples(index=False):
+            lines.append(f"• {row.代码} {float(row.价位):g} {row.角色} {row.标签}")
+    lines.append("-# 用现有涨跌法拆逐笔。没有回测，不构成投资建议。")
+    return "\n".join(lines)
+
+
 def build() -> list[str]:
     msgs = []
     ro = pd.read_csv(ROOT / "data" / "risk_on_off.csv").dropna(subset=["score"])
@@ -73,6 +90,11 @@ def build() -> list[str]:
     ts = pd.read_csv(ROOT / "data" / "turtle_scan.csv")
     msgs.append(turtle_text(ts, list(dict.fromkeys(wl + read_list("focus.txt")))))
     msgs[-1] += "\n-# 趋势 = 收盘相对 200 日线；EWT 为规则化波浪（观察）。不构成投资建议。"
+    footprint = ROOT / "data" / "level_footprint.csv"
+    if footprint.is_file():
+        text = footprint_text(pd.read_csv(footprint))
+        if text:
+            msgs.append(text)
     return msgs
 
 
