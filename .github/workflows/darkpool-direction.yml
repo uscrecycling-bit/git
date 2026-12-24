@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       tickers:
-        description: "股票代码，空格分隔"
+        description: "股票代码，空格分隔。填 RESONANCE 表示共振榜里的共振多和共振空"
         required: false
         default: "TSLA"
       days:

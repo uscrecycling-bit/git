@@ -86,4 +86,11 @@ if __name__ == "__main__":
     args = sys.argv[1:]
     day = args.pop(0) if args and re.fullmatch(r"\d{4}-\d{2}-\d{2}", args[0]) else None
     import os
-    sys.exit(run(day, [a.upper() for a in args] or ["TSLA"], int(os.getenv("DP_DAYS", "1") or 1)))
+    tickers = [a.upper() for a in args] or ["TSLA"]
+    if tickers == ["RESONANCE"]:
+        from quant_lab.darkpool_direction_study import resonance_universe
+        tickers = resonance_universe(ROOT)
+        if not tickers:
+            print("共振榜没有共振股票")
+            sys.exit(1)
+    sys.exit(run(day, tickers, int(os.getenv("DP_DAYS", "1") or 1)))
