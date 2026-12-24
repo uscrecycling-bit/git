@@ -3,11 +3,11 @@ SPY,SPY,Alpaca,正常,2026-12-22,728.7,-0.38,%,Bearish Trend,,UW1D4,provisional,
 QQQ,QQQ,Alpaca,正常,2026-12-22,669.19,-1.3,%,Bearish Trend,,UW3D21,provisional,651.71,686.25,685.88,-12.1,20.9,9.5
 IWM,IWM,Alpaca,正常,2026-12-22,265.58,-0.75,%,Bearish Trend,BearStack,UW3D4,provisional,267.79,272.75,278.43,-12.4,12.3,9.1
 DIA,DIA,Alpaca,正常,2026-12-22,497.12,-0.05,%,Bearish Trend,,UW1D4,provisional,498.05,508.68,504.93,-8.5,11.6,5.0
-NIKKEI 225,^N225,雅虎（参考）,正常,2026-12-23,60375.63,-1.73,%,Bearish Trend,BearStack,UWBD4,weak,59459.14,62330.24,62648.13,-17.1,24.1,19.9
-KOSPI,^KS11,雅虎（参考）,正常,2026-12-23,5187.18,-1.95,%,Bearish Trend,BearStack,DWBD12,weak,5156.5,5556.92,6482.76,-44.7,30.5,23.1
+NIKKEI 225,^N225,雅虎（参考）,正常,2026-12-21,61438.76,1.58,%,Bearish Trend,BearStack,UWBD3,weak,59372.59,62415.88,62640.02,-15.6,26.3,22.0
+KOSPI,^KS11,雅虎（参考）,正常,2026-12-21,5290.34,2.72,%,Bearish Trend,BearStack,DWCD3,weak,5147.45,5588.49,6485.78,-43.6,33.1,25.5
 VIX,VIX,CBOE,正常,2026-12-22,17.35,2.06,%,Bearish Trend,BullStack,UW2D8,provisional,21.97,20.41,18.66,-51.7,22.1,16.1
-MOVE INDEX,^MOVE,雅虎（参考）,正常,2026-12-22,86.89,-0.05,%,Bullish Trend,,UWCD20,weak,90.98,97.28,82.86,-24.5,55.8,35.8
-10Y TREASURY,10Y,FRED,正常,2026-12-18,4.98,-1.0,bp,Bullish Trend,,UW1D3,provisional,4.95,5.04,4.7,-6.2,25.4,19.1
-BRENT CRUDE,BZ=F,雅虎（参考）,正常,2026-12-22,90.69,0.09,%,Bearish Trend,,UW5D5,weak,90.61,98.69,96.28,-28.1,52.5,49.0
-MEME ETF,MEME,Alpaca,正常,2026-12-22,5.36,-4.11,%,Bearish Trend,BearStack,DWCD18,weak,5.16,6.25,7.75,-55.0,28.1,-13.5
-BITCOIN,BTC/USD,Alpaca,正常,2026-12-22,46932.75,-2.17,%,Bearish Trend,BearStack,DW4D18,provisional,46335.3,61242.2,68582.27,-46.3,14.9,-47.1
+MOVE INDEX,^MOVE,雅虎（参考）,正常,2026-12-23,85.05,-2.17,%,Bullish Trend,,UWCD20,weak,90.89,97.25,82.85,-26.1,52.5,33.0
+10Y TREASURY,10Y,FRED,正常,2026-12-21,5.02,4.0,bp,Bullish Trend,,UW1D4,provisional,4.95,5.04,4.7,-5.5,26.4,20.1
+BRENT CRUDE,BZ=F,雅虎（参考）,正常,2026-12-23,88.38,-5.88,%,Bearish Trend,,UWAD1,weak,90.62,98.5,96.3,-29.9,48.7,45.2
+MEME ETF,MEME,Alpaca,正常,2026-12-23,5.45,1.68,%,Bearish Trend,BearStack,DWCD19,weak,5.2,6.2,7.74,-54.2,30.3,-12.1
+BITCOIN,BTC/USD,Alpaca,正常,2026-12-22,46986.39,-2.06,%,Bearish Trend,BearStack,DW4D18,provisional,46337.98,61243.09,68582.54,-46.2,15.1,-47.1
