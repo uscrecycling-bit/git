@@ -1,7 +1,7 @@
 """暗池大单逐笔存进私库 sqrc-data/darkpool_trades/<日期>.csv（用户 2026-12-23：数据放入私库）。
 
 场外单笔 ≥100 万美元（用户 2026-12-24 从 500 万降下来；图照旧只看 ≥500 万），前一晚 21:00 夜盘到收盘后 4 小时（全天；当晚最后一次运行补齐盘后），一行一笔，附成交前的买卖价和推断方向。
-只读行情；日志公开，只写笔数。python scripts/dark_trades_store.py <私库目录> [日期]
+只读行情；日志公开，只写笔数。python scripts/dark_trades_store.py <私库目录> [日期 或 起:止]
 """
 from __future__ import annotations
 
@@ -55,21 +55,25 @@ def store(folder: Path, day: str, d: pd.DataFrame) -> bool:
     return True
 
 
-def main(argv: list[str]) -> int:
-    now = pd.Timestamp.now(tz=ad.NY)
-    day = argv[1] if len(argv) > 1 and argv[1] else str(now.date())
-    bounds = next(iter(ss.session_schedule(day, day).values()), None)
-    if bounds is None or now < bounds[1] + db.AFTER_CLOSE:
-        print("休市或收盘后数据还没齐")
-        return 0
+def one_day(folder: Path, day: str, bounds) -> int:
     got, bad = lm._each(lambda s: rows(s, day, bounds), NAMES)
     d = pd.DataFrame([r for part in got for r in part], columns=COLS).sort_values(["代码", "时间"])
     if d.empty:
         print("::error::没有取到任何暗池大单")
         return 1
-    ok = store(Path(argv[0]), day, d)
+    ok = store(folder, day, d)
     print(f"暗池明细：{d['代码'].nunique()} 只，{len(d)} 笔，失败 {len(bad)} 只；{'已写入' if ok else '不如已有的完整，没有覆盖'}")
     return 1 if bad else 0
+
+
+def main(argv: list[str]) -> int:
+    now = pd.Timestamp.now(tz=ad.NY)
+    first, _, last = (argv[1] if len(argv) > 1 and argv[1] else str(now.date())).partition(":")
+    days = {str(d)[:10]: b for d, b in ss.session_schedule(first, last or first).items() if now >= b[1] + db.AFTER_CLOSE}
+    if not days:
+        print("休市或收盘后数据还没齐")
+        return 0
+    return max([one_day(Path(argv[0]), day, b) for day, b in sorted(days.items())])
 
 
 if __name__ == "__main__":
