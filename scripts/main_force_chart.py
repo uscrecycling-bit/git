@@ -16,7 +16,8 @@ ROOT = Path(__file__).resolve().parents[1]
 NAMES = ["SPY", "QQQ", "NVDA", "TSLA", "SPCX"]
 DAYS = 25
 SPECIAL = set("UW479BCGHMNPQRVZ")  # 价钱不是当时谈的：约定价、均价、补报等
-COLS = ["日期", "交易所买", "交易所卖", "暗池买", "暗池卖", "暗池分不出", "主力净额", "累计", "收盘"]
+COLS = ["日期", "交易所买", "交易所卖", "交易所净额", "暗池买", "暗池卖", "暗池净额", "暗池分不出", "主力净额", "累计", "占成交额", "收盘", "涨跌"]
+ROWS = 10  # 明细表列最近几天
 README = """# 每日主力图（自动更新，只读）
 
 `<代码>.png` 是图，`<代码>.csv` 是数字（美元）。主力净额 = 交易所大单（≥20 万）买减卖 + 暗池大单（≥100 万）买减卖。
@@ -47,14 +48,18 @@ def dark_days(folder: Path) -> pd.DataFrame:
 
 
 def table(ticker: str, flow: pd.DataFrame, dark: pd.DataFrame) -> pd.DataFrame:
-    f = flow.rename(columns={"大单买额": "交易所买", "大单卖额": "交易所卖"})[["日期", "交易所买", "交易所卖", "收盘"]]
-    d = f.merge(dark[dark["代码"] == ticker].drop(columns="代码"), on="日期").dropna().sort_values("日期").tail(DAYS).reset_index(drop=True)
-    d["主力净额"] = d["交易所买"] - d["交易所卖"] + d["暗池买"] - d["暗池卖"]
+    f = flow.rename(columns={"大单买额": "交易所买", "大单卖额": "交易所卖"})[["日期", "交易所买", "交易所卖", "成交额", "收盘"]].sort_values("日期")
+    f["涨跌"] = f["收盘"].pct_change()
+    d = f.merge(dark[dark["代码"] == ticker].drop(columns="代码"), on="日期").dropna(subset=["交易所买", "交易所卖", "收盘"]).sort_values("日期").tail(DAYS).reset_index(drop=True)
+    d["交易所净额"], d["暗池净额"] = d["交易所买"] - d["交易所卖"], d["暗池买"] - d["暗池卖"]
+    d["主力净额"] = d["交易所净额"] + d["暗池净额"]
+    d["占成交额"] = d["主力净额"] / d["成交额"]
     d["累计"] = d["主力净额"].cumsum()
     return d[COLS]
 
 
 def draw(ticker: str, d: pd.DataFrame, path: Path) -> None:
+    """六格：净额、交易所买卖、暗池买卖、暗池分不出、累计、股价；下面是最近几天的明细表（用户 2026-12-24：主力图要详细一些）。"""
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
@@ -62,46 +67,85 @@ def draw(ticker: str, d: pd.DataFrame, path: Path) -> None:
 
     plt.rcParams["font.family"] = ["Noto Sans CJK SC", "DejaVu Sans"]
     plt.rcParams["axes.unicode_minus"] = False
-    x, e = list(range(len(d))), 1e8
-    buy, sell, net = (d["交易所买"] + d["暗池买"]) / e, (d["交易所卖"] + d["暗池卖"]) / e, d["主力净额"] / e
-    fig, ax = plt.subplots(4, 1, figsize=(9, 14.2), facecolor=BG, gridspec_kw={"height_ratios": [2.2, 2.2, 1.6, 1.6], "hspace": 0.42})
-    titles = ("① 主力净额：每天净买 / 净卖（亿美元）", "② 主力买多少、卖多少（亿美元）", "③ 累计净额（亿美元）：往上 = 一直在进", f"④ {ticker} 收盘价（美元）")
+    x, e, n = list(range(len(d))), 1e8, len(d)
+    size = 8 if n > 20 else 9.5
+    days = [f"{int(v[5:7])}/{int(v[8:])}" for v in d["日期"]]
+    fig = plt.figure(figsize=(10.5, 21), facecolor=BG)
+    grid = fig.add_gridspec(7, 1, height_ratios=[2.1, 2.2, 2.2, 1.2, 1.4, 1.4, 2.7], hspace=0.42, left=0.075, right=0.975, top=0.925, bottom=0.062)
+    ax = [fig.add_subplot(grid[i]) for i in range(6)]
+    titles = ("① 主力净额（亿美元）：交易所 + 暗池，绿 = 净买，红 = 净卖", "② 交易所大单（单笔 ≥20 万）：买多少、卖多少", "③ 暗池大单（单笔 ≥100 万）：买多少、卖多少",
+              "④ 暗池分不出买卖的金额（收盘价成交、约定价），没算进上面", "⑤ 累计净额：往上 = 一直在进", f"⑥ {ticker} 收盘价（美元）")
     for a, t in zip(ax, titles, strict=True):
         a.set_facecolor(BG)
-        a.set_title(t, loc="left", color=FG, fontsize=15, pad=10)
-        a.tick_params(colors=DIM, labelsize=11, length=0)
+        a.set_title(t, loc="left", color=FG, fontsize=14, pad=9)
+        a.tick_params(colors=DIM, labelsize=10.5, length=0)
         a.grid(axis="y", color=GRID, lw=0.8)
         a.set_axisbelow(True)
-        a.set_xticks(x, [f"{int(v[5:7])}/{int(v[8:])}" for v in d["日期"]], fontsize=9 if len(d) > 18 else 10)
+        a.set_xticks(x, days, fontsize=9)
+        a.set_xlim(-0.7, n - 0.3)
         for s in a.spines.values():
             s.set_visible(False)
-    for a in ax:
-        a.set_xlim(-0.7, len(d) - 0.3)
-    size, digits = 9 if len(d) > 18 else 11, 1 if net.abs().max() >= 1 else 2
-    ax[0].bar(x, net, width=0.62, color=[UP if v >= 0 else DOWN for v in net])
+
+    def note(a, i, y, text, up):
+        a.annotate(text, (i, y), xytext=(0, 4 if up else -4), textcoords="offset points", ha="center", va="bottom" if up else "top", color=FG, fontsize=size, bbox={"facecolor": BG, "edgecolor": "none", "pad": 0.4, "alpha": 0.75})
+
+    def fmt(v, sign=""):
+        return format(v, f"{sign}.{1 if abs(v) >= 10 else 2}f")
+
+    net = d["主力净额"] / e
+    ax[0].bar(x, net, width=0.64, color=[UP if v >= 0 else DOWN for v in net])
     ax[0].axhline(0, color=DIM, lw=1)
-    pad = net.abs().max() * 0.03
     for i, v in enumerate(net):
-        ax[0].text(i, v + (pad if v >= 0 else -pad), f"{v:+.{digits}f}", ha="center", va="bottom" if v >= 0 else "top", color=FG, fontsize=size)
-    ax[0].margins(y=0.13)
-    ax[1].bar(x, buy, width=0.62, color=UP)
-    ax[1].bar(x, -sell, width=0.62, color=DOWN)
-    ax[1].axhline(0, color=BG, lw=2)
-    ax[1].yaxis.set_major_formatter(lambda v, _: f"{abs(v):g}")
-    ax[1].legend(handles=[Patch(color=UP, label="主动买"), Patch(color=DOWN, label="主动卖")], loc="upper right", ncol=2, frameon=False, labelcolor=DIM, fontsize=12, bbox_to_anchor=(1, 1.2))
-    for a, v, fmt in ((ax[2], d["累计"] / e, "+.1f"), (ax[3], d["收盘"], ".0f")):
-        a.plot(x, v, color=LINE, lw=2, marker="o", ms=5)
-        a.margins(y=0.24)
-        a.annotate(format(v.iloc[-1], fmt), (x[-1], v.iloc[-1]), xytext=(0, 9), textcoords="offset points", ha="center", color=FG, fontsize=12)
-    ax[2].axhline(0, color=DIM, lw=1)
-    first, last = (f"{int(v[5:7])}/{int(v[8:])}" for v in (d["日期"].iloc[0], d["日期"].iloc[-1]))
+        note(ax[0], i, v, fmt(v, "+"), v >= 0)
+    ax[0].margins(y=0.16)
+    for a, name in ((ax[1], "交易所"), (ax[2], "暗池")):
+        buy, sell = d[f"{name}买"] / e, d[f"{name}卖"] / e
+        a.bar(x, buy, width=0.64, color=UP)
+        a.bar(x, -sell, width=0.64, color=DOWN)
+        a.axhline(0, color=BG, lw=2)
+        for i, (b, s) in enumerate(zip(buy, sell, strict=True)):
+            note(a, i, b, fmt(b), True)
+            note(a, i, -s, fmt(s), False)
+        a.margins(y=0.16)
+        a.yaxis.set_major_formatter(lambda v, _: f"{abs(v):g}")
+        total = d[f"{name}净额"].sum() / e
+        a.legend(handles=[Patch(color=UP, label=f"买 {buy.sum():.1f} 亿"), Patch(color=DOWN, label=f"卖 {sell.sum():.1f} 亿"), Patch(color=BG, label=f"净额 {total:+.1f} 亿")],
+                 loc="upper right", ncol=3, frameon=False, labelcolor=FG, fontsize=11, bbox_to_anchor=(1, 1.19), handlelength=1.2, columnspacing=1.2)
+    grey = d["暗池分不出"] / e
+    ax[3].bar(x, grey, width=0.64, color="#59616e")
+    for i, v in enumerate(grey):
+        note(ax[3], i, v, fmt(v), True)
+    ax[3].margins(y=0.2)
+    for a, v, f in ((ax[4], d["累计"] / e, lambda q: fmt(q, "+")), (ax[5], d["收盘"], lambda q: f"{q:.0f}")):
+        a.plot(x, v, color=LINE, lw=2, marker="o", ms=4.5)
+        a.margins(y=0.26)
+        for i, q in enumerate(v):
+            note(a, i, q, f(q), True)
+    ax[4].axhline(0, color=DIM, lw=1)
+
+    t = fig.add_subplot(grid[6])
+    t.axis("off")
+    head = ["日期", "收盘", "涨跌", "交易所买", "交易所卖", "暗池买", "暗池卖", "主力净额", "占成交额"]
+    show = d.tail(ROWS).iloc[::-1]
+    body = [[f"{int(r['日期'][5:7])}/{int(r['日期'][8:])}", f"{r['收盘']:.2f}", f"{r['涨跌']:+.1%}", *(fmt(r[k] / e) for k in ("交易所买", "交易所卖", "暗池买", "暗池卖")), fmt(r["主力净额"] / e, "+"), f"{r['占成交额']:+.1%}"] for _, r in show.iterrows()]
+    tab = t.table(cellText=body, colLabels=head, loc="upper center", cellLoc="center", edges="horizontal")
+    tab.auto_set_font_size(False)
+    tab.set_fontsize(11.5)
+    tab.scale(1, 1.62)
+    for (row, col), cell in tab.get_celld().items():
+        cell.set_edgecolor(GRID)
+        cell.set_facecolor(BG)
+        cell.get_text().set_color(DIM if not row else FG)
+        if row and col in (2, 7, 8):  # 前面带正负号，颜色只是辅助
+            cell.get_text().set_color(UP if not body[row - 1][col].startswith("-") else DOWN)
+    t.set_title(f"⑦ 最近 {len(show)} 天明细（亿美元）", loc="left", color=FG, fontsize=14, pad=9)
     known = (d["暗池买"] + d["暗池卖"]).sum()
     share = known / max(1.0, known + d["暗池分不出"].sum())
-    fig.suptitle(f"{ticker} 每日主力图", x=0.07, y=0.972, ha="left", color=FG, fontsize=21, fontweight="bold")
-    fig.text(0.07, 0.938, f"{first}–{last} 合计 {d['累计'].iloc[-1] / e:+.1f} 亿 · 主力 = 交易所单笔 ≥20 万 + 暗池单笔 ≥100 万", color=DIM, fontsize=12)
-    fig.text(0.07, 0.018, f"买卖是推断的。暗池金额只有 {share:.0%} 分得出买卖，其余（收盘价成交、约定价）没有算进来。\n数据：Alpaca SIP。仅供研究，不构成投资建议。", color=DIM, fontsize=10.5, va="bottom")
-    fig.subplots_adjust(left=0.09, right=0.97, top=0.9, bottom=0.085)
-    fig.savefig(path, dpi=125, facecolor=BG)
+    good, last5 = int((net > 0).sum()), net.tail(5).sum()
+    fig.suptitle(f"{ticker} 每日主力图", x=0.055, y=0.977, ha="left", color=FG, fontsize=23, fontweight="bold")
+    fig.text(0.055, 0.949, f"{days[0]}–{days[-1]} 合计 {net.sum():+.1f} 亿 · {n} 天里 {good} 天净买、{n - good} 天净卖 · 最近 5 天 {last5:+.1f} 亿", color=DIM, fontsize=13)
+    fig.text(0.055, 0.012, f"买卖是推断的：交易所按价格涨跌，暗池按成交价靠近买价还是卖价；暗池金额只有 {share:.0%} 分得出。\n数据：Alpaca SIP。仅供研究，不构成投资建议。", color=DIM, fontsize=10.5, va="bottom")
+    fig.savefig(path, dpi=115, facecolor=BG)
     plt.close(fig)
 
 
@@ -117,7 +161,7 @@ def main(argv: list[str]) -> int:
             print("::warning::有一只的数据不到 2 天，没有画")
             bad += 1
             continue
-        d.round(2).to_csv(box / f"{t}.csv", index=False)
+        d.round({"占成交额": 5, "涨跌": 5}).round(5).to_csv(box / f"{t}.csv", index=False)
         draw(t, d, box / f"{t}.png")
         print(f"主力图：{len(d)} 天")
     return 1 if bad else 0

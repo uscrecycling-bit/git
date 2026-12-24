@@ -82,6 +82,10 @@ def stock_bars(symbol: str, now: pd.Timestamp) -> dict:
     for key, tf, start in (("daily", "1Day", now - pd.Timedelta(days=800)), ("m5", "5Min", now.normalize() + pd.Timedelta(hours=4))):
         d = ad.bars(symbol, start, now, timeframe=tf, session=lm.session()).get(symbol, pd.DataFrame())
         out[key] = d.reset_index(names="time").assign(time=lambda x: x["time"].astype(str)).values.tolist() if len(d) else []
+    # 近 60 个交易日的 30 分钟线（算筹码分布和锚定均价）；SPY 日线（算相对强弱）
+    for key, name, tf, back in (("m30", symbol, "30Min", 92), ("spy", "SPY", "1Day", 130)):
+        d = ad.bars(name, now - pd.Timedelta(days=back), now, timeframe=tf, session=lm.session()).get(name, pd.DataFrame())
+        out[key] = d.reset_index(names="time").assign(time=lambda x: x["time"].astype(str)).iloc[:, :6].values.tolist() if len(d) else []
     # 同一时刻的累计成交量：[日期, 到此刻, 全天]，只算常规时段和已走完的 5 分钟
     m = ad.bars(symbol, now.normalize() - pd.Timedelta(days=32), now, timeframe="5Min", session=lm.session()).get(symbol, pd.DataFrame())
     if len(m):
