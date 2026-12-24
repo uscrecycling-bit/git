@@ -2,7 +2,8 @@
 
 - 交易所：data/flow/<代码>.csv 的大单买额 / 卖额（单笔 ≥20 万，按价格涨跌推断）。
 - 暗池：darkpool_trades/<日期>.csv（场外单笔 ≥100 万，按成交价和当时报价推断）。约定价、均价、盘后（多半按收盘价）和没有报价的分不出买卖，不计入，另存金额。
-- 两样都有的日子才画；缺的日子跳过并写明。只读已有数据，不取行情，不碰账户。日志公开，只写天数。
+- 名单 = 重点股 focus.txt + 盘中期权名单（用户 2026-12-24：我监督的股票都需要主力资金数据），两边改了这里自动跟着改；另画一张总表.png。
+- 两样都存过的日子才画；存过但这只股票没有 ≥100 万的暗池单算 0。只读已有数据，不取行情，不碰账户。日志公开，只写天数。
 python scripts/main_force_chart.py <私库目录> [代码 ...]
 """
 from __future__ import annotations
@@ -13,17 +14,23 @@ from pathlib import Path
 import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[1]
-NAMES = ["SPY", "QQQ", "NVDA", "TSLA", "SPCX"]
+sys.path.insert(0, str(ROOT))
 DAYS = 25
 SPECIAL = set("UW479BCGHMNPQRVZ")  # 价钱不是当时谈的：约定价、均价、补报等
 COLS = ["日期", "交易所买", "交易所卖", "交易所净额", "暗池买", "暗池卖", "暗池净额", "暗池分不出", "主力净额", "累计", "占成交额", "收盘", "涨跌"]
 ROWS = 10  # 明细表列最近几天
 README = """# 每日主力图（自动更新，只读）
 
-`<代码>.png` 是图，`<代码>.csv` 是数字（美元）。主力净额 = 交易所大单（≥20 万）买减卖 + 暗池大单（≥100 万）买减卖。
+`总表.png` 一张看全部；`<代码>.png` 是图，`<代码>.csv` 是数字（美元）。主力净额 = 交易所大单（≥20 万）买减卖 + 暗池大单（≥100 万）买减卖。
 买卖是推断的；暗池里多数金额分不出买卖，另列一栏。不是买卖信号；不能公开或转发。
 """
 BG, FG, DIM, GRID, UP, DOWN, LINE = "#0b0d10", "#f2f2f2", "#a3a9b2", "#262b33", "#3fb984", "#e5484d", "#6ea8fe"
+
+
+def watch() -> list[str]:
+    from quant_lab.live_monitor import OPTIONS
+    focus = [x.strip() for x in (ROOT / "focus.txt").read_text(encoding="utf-8").splitlines() if x.strip() and not x.startswith("#")]
+    return list(dict.fromkeys(focus + [t for t in OPTIONS if t not in ("SPX", "NDX")]))  # 指数没有股票成交，看 SPY、QQQ
 
 
 def dark_side(d: pd.DataFrame) -> pd.Series:
@@ -50,7 +57,8 @@ def dark_days(folder: Path) -> pd.DataFrame:
 def table(ticker: str, flow: pd.DataFrame, dark: pd.DataFrame) -> pd.DataFrame:
     f = flow.rename(columns={"大单买额": "交易所买", "大单卖额": "交易所卖"})[["日期", "交易所买", "交易所卖", "成交额", "收盘"]].sort_values("日期")
     f["涨跌"] = f["收盘"].pct_change()
-    d = f.merge(dark[dark["代码"] == ticker].drop(columns="代码"), on="日期").dropna(subset=["交易所买", "交易所卖", "收盘"]).sort_values("日期").tail(DAYS).reset_index(drop=True)
+    own = dark[dark["代码"] == ticker].drop(columns="代码").set_index("日期").reindex(sorted(set(dark["日期"])), fill_value=0.0).rename_axis("日期").reset_index()
+    d = f.merge(own, on="日期").dropna(subset=["交易所买", "交易所卖", "收盘"]).sort_values("日期").tail(DAYS).reset_index(drop=True)
     d["交易所净额"], d["暗池净额"] = d["交易所买"] - d["交易所卖"], d["暗池买"] - d["暗池卖"]
     d["主力净额"] = d["交易所净额"] + d["暗池净额"]
     d["占成交额"] = d["主力净额"] / d["成交额"]
@@ -149,9 +157,45 @@ def draw(ticker: str, d: pd.DataFrame, path: Path) -> None:
     plt.close(fig)
 
 
+def overview(rows: dict[str, pd.DataFrame], path: Path) -> pd.DataFrame:
+    """一张总表：每只最近一天、近 5 天、近 20 天的主力净额（亿美元）和近 5 天占成交额，按近 5 天占比从高到低。"""
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    plt.rcParams["font.family"] = ["Noto Sans CJK SC", "DejaVu Sans"]
+    plt.rcParams["axes.unicode_minus"] = False
+    day = max(d["日期"].iloc[-1] for d in rows.values())
+    t = pd.DataFrame([[k, d["日期"].iloc[-1], *(d["主力净额"].tail(n).sum() for n in (1, 5, 20)), len(d.tail(20)),
+                       d["主力净额"].tail(5).sum() / (d["主力净额"] / d["占成交额"]).tail(5).sum()] for k, d in rows.items()],
+                     columns=["代码", "日期", "最近一天", "近5天", "近20天", "天数", "近5天占比"]).sort_values("近5天占比", ascending=False).reset_index(drop=True)
+    n = len(t)
+    fig, ax = plt.subplots(figsize=(9.6, 2.2 + 0.42 * n), facecolor=BG)
+    ax.set_facecolor(BG)
+    ax.axis("off")
+    ax.set(xlim=(0, 10), ylim=(n + 0.6, -2.3))
+    ax.text(0.1, -1.75, f"主力资金总表 · {day}", color=FG, fontsize=20, fontweight="bold", va="center")
+    ax.text(0.1, -1.1, "单位：亿美元；绿 = 净买，红 = 净卖；按近 5 天占成交额从高到低", color=DIM, fontsize=11.5, va="center")
+    long = int(t["天数"].max())
+    for x, h in ((0.1, "代码"), (3.3, "最近一天"), (5.2, "近 5 天"), (7.3, f"近 {long} 天"), (9.7, "近 5 天占比")):
+        ax.text(x, -0.35, h, color=DIM, fontsize=12, va="center", ha="left" if x < 1 else "right")
+    for i, x in t.iterrows():
+        ax.axhline(i + 0.02, color=GRID, lw=0.8)
+        ax.text(0.1, i + 0.52, x["代码"] + ("" if x["日期"] == day else f"（到 {x['日期'][5:]}）"), color=FG, fontsize=13, fontweight="bold", va="center")
+        for at, c, word in ((3.3, "最近一天", None), (5.2, "近5天", None), (7.3, "近20天", None), (9.7, "近5天占比", "pct")):
+            v = x[c]
+            ax.text(at, i + 0.52, f"{v:+.2%}" if word else f"{v / 1e8:+.2f}", color=UP if v > 0 else DOWN if v < 0 else DIM, fontsize=13, va="center", ha="right")
+    fig.text(0.05, 0.012, "主力 = 交易所单笔 ≥20 万 + 暗池 ≥100 万；买卖为推断，暗池多数金额分不出买卖。数据：Alpaca。仅供研究，不构成投资建议。", color=DIM, fontsize=9)
+    fig.subplots_adjust(left=0.04, right=0.98, top=0.995, bottom=0.03)
+    fig.savefig(path, dpi=125, facecolor=BG)
+    plt.close(fig)
+    return t
+
+
 def main(argv: list[str]) -> int:
-    folder, names = Path(argv[0]), argv[1:] or NAMES
-    dark, box, bad = dark_days(folder), folder / "main_force", 0
+    folder, names = Path(argv[0]), argv[1:] or watch()
+    dark, box, rows = dark_days(folder), folder / "main_force", {}
+    bad = 0
     box.mkdir(parents=True, exist_ok=True)
     (box / "README.md").write_text(README, encoding="utf-8")
     for t in names:
@@ -163,7 +207,11 @@ def main(argv: list[str]) -> int:
             continue
         d.round({"占成交额": 5, "涨跌": 5}).round(5).to_csv(box / f"{t}.csv", index=False)
         draw(t, d, box / f"{t}.png")
+        rows[t] = d
         print(f"主力图：{len(d)} 天")
+    if not argv[1:] and rows:
+        overview(rows, box / "总表.png").round(6).to_csv(box / "总表.csv", index=False)
+    print(f"画了 {len(rows)} 只，缺 {bad} 只")
     return 1 if bad else 0
 
 

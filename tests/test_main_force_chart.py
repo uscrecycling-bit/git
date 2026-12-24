@@ -45,3 +45,15 @@ def test_dark_backfill_accepts_a_range(tmp_path, monkeypatch):
 def test_reads_stored_data_only():
     src = Path(mf.__file__).read_text(encoding="utf-8")
     assert "requests" not in src and "APCA" not in src
+
+
+def test_watch_list_and_overview(tmp_path):
+    names = store.watch()
+    assert len(names) == len(set(names)) and {"TSLA", "NVDA", "USAR", "INTC", "SMH"} <= set(names) and not {"SPX", "NDX"} & set(names)
+    days = ["2026-12-21", "2026-12-22", "2026-12-23"]
+    flow = pd.DataFrame({"日期": days, "大单买额": [5e8, 4e8, 6e8], "大单卖额": [4e8, 5e8, 3e8], "成交额": [1e10] * 3, "收盘": [10.0, 11, 12]})
+    dark = pd.DataFrame([[days[0], "AAA", 2e8, 0.0, 1e8], [days[1], "BBB", 1e8, 0.0, 0.0], [days[2], "BBB", 1e8, 0.0, 0.0]], columns=["日期", "代码", "暗池买", "暗池卖", "暗池分不出"])
+    d = store.table("AAA", flow, dark)  # 后两天存过但没有 AAA 的大单 = 0，不是缺
+    assert d["暗池净额"].tolist() == [2e8, 0, 0] and d["主力净额"].tolist() == [3e8, -1e8, 3e8]
+    t = store.overview({"AAA": d, "ZZZ": d.assign(主力净额=-d["主力净额"], 占成交额=-d["占成交额"])}, tmp_path / "a.png")
+    assert t["代码"].tolist() == ["AAA", "ZZZ"] and abs(t["近5天占比"].iloc[0] - 5e8 / 3e10) < 1e-9 and (tmp_path / "a.png").stat().st_size > 5000
