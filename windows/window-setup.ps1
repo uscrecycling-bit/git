@@ -1,0 +1,74 @@
+﻿# 安装“实时大单”窗口（只用来看，不下单、不存盘）。重复运行是安全的，也用来更新或换钥匙。
+# 不需要管理员。Alpaca 钥匙在本机输入，用 Windows 自带加密保存，只有你这个 Windows 账户能解开；不显示、不上传。
+param([string]$Home2 = "$env:USERPROFILE\sqrc", [string]$Ref = "main", [switch]$Test)
+$ErrorActionPreference = "Stop"
+$ProgressPreference = "SilentlyContinue"
+[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+function Say($t) { Write-Host "`n== $t" -ForegroundColor Cyan }
+function Run($exe) {
+    & $exe @args | Out-Host
+    if ($LASTEXITCODE -ne 0) { throw "$exe 失败（退出码 $LASTEXITCODE），请截图给 Claude。" }
+}
+if (-not (Get-Command py -ErrorAction SilentlyContinue)) {
+    Say "安装 Python"
+    winget install --id Python.Python.3.12 -e --source winget --accept-package-agreements --accept-source-agreements | Out-Host
+    $env:Path = [Environment]::GetEnvironmentVariable("Path", "Machine") + ";" + [Environment]::GetEnvironmentVariable("Path", "User")
+    if (-not (Get-Command py -ErrorAction SilentlyContinue)) { throw "Python 装好后请关掉这个窗口，重新打开 PowerShell 再运行一次。" }
+}
+
+Say "下载程序"
+$app = "$Home2\window"
+$files = @(
+    "quant_lab/__init__.py",
+    "quant_lab/alpaca_data.py",
+    "quant_lab/darkpool_board.py",
+    "quant_lab/darkpool_direction.py",
+    "quant_lab/live_monitor.py",
+    "quant_lab/live_tape.py",
+    "quant_lab/option_flow.py",
+    "quant_lab/option_sides.py",
+    "quant_lab/sip_sessions.py",
+    "scripts/live_window.py",
+    "scripts/live_window.html",
+    "focus.txt",
+    "windows/window.ps1",
+    "windows/window-phone.ps1"
+)
+foreach ($f in $files) {     # 全部下载成功才替换，断网不会留下半套
+    $to = "$app.new\$($f -replace '/', '\')"
+    New-Item -ItemType Directory -Force (Split-Path $to) | Out-Null
+    Invoke-WebRequest -UseBasicParsing "https://raw.githubusercontent.com/uscrecycling-bit/git/$Ref/$f" -OutFile $to
+}
+New-Item -ItemType Directory -Force $app | Out-Null
+Copy-Item "$app.new\*" $app -Recurse -Force
+Remove-Item "$app.new" -Recurse -Force
+
+Say "准备运行环境（第一次要几分钟）"
+$venv = "$Home2\window-venv"
+if (-not (Test-Path "$venv\Scripts\python.exe")) { Run py -3 -m venv $venv }
+Run "$venv\Scripts\python.exe" -m pip install -q --disable-pip-version-check pandas numpy requests tzdata
+
+Say "Alpaca 钥匙（粘贴后按回车，不会显示；已经填过的直接按回车不改）"
+$file = "$Home2\window-keys.xml"
+$keys = if (Test-Path $file) { Import-Clixml $file } else { @{} }
+foreach ($k in "APCA_API_KEY_ID", "APCA_API_SECRET_KEY") {
+    if ($Test) { $keys[$k] = ConvertTo-SecureString "test" -AsPlainText -Force; continue }
+    $v = Read-Host $k -AsSecureString
+    if ($v.Length -gt 0) { $keys[$k] = $v }
+    if (-not $keys[$k]) { throw "$k 还没有填，请重新运行。" }
+}
+$keys | Export-Clixml $file
+
+Say "建立桌面图标"
+$link = (New-Object -ComObject WScript.Shell).CreateShortcut("$Home2\window.lnk")     # 英文版 Windows 不能直接建中文名，先建再改名
+$link.TargetPath = "powershell.exe"
+$link.Arguments = "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$app\windows\window.ps1`" -Home2 `"$Home2`""
+$link.IconLocation = "$env:SystemRoot\System32\imageres.dll,144"
+$link.WindowStyle = 7
+$link.Save()
+Move-Item -LiteralPath "$Home2\window.lnk" -Destination "$([Environment]::GetFolderPath('Desktop'))\实时大单.lnk" -Force
+if (-not $Test) {     # 旧窗口还开着就先关掉，换成新程序
+    Get-CimInstance Win32_Process -Filter "Name like 'python%'" | Where-Object { $_.CommandLine -like "*$app\scripts\live_window.py*" } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
+    & powershell -NoProfile -ExecutionPolicy Bypass -File "$app\windows\window.ps1" -Home2 $Home2
+}
+Say "装好了。以后双击桌面的「实时大单」就能打开。"
