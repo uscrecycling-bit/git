@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-24T03:38:25Z",
+  "updated": "2026-12-24T23:37:22Z",
   "method": "same date and ticker; close signal, next open entry; 10bp per side",
   "comparisons": {
     "5": {
@@ -7,14 +7,14 @@
       "champion": "统一模型",
       "challenger": "西蒙斯多信号",
       "status": "ok",
-      "union_observations": 1157,
-      "paired_observations": 20,
-      "paired_coverage": 0.01728608470181504,
-      "mean_champion_net": -0.008723342009673972,
-      "mean_challenger_net": -0.03808509997518603,
-      "mean_delta_net": -0.029361757965512058,
-      "challenger_win_rate": 0.05,
-      "paired_t": -1.300430086777141,
+      "union_observations": 1526,
+      "paired_observations": 21,
+      "paired_coverage": 0.013761467889908258,
+      "mean_champion_net": -0.009042268036626399,
+      "mean_challenger_net": -0.03700584705139979,
+      "mean_delta_net": -0.02796357901477339,
+      "challenger_win_rate": 0.047619047619047616,
+      "paired_t": -1.299308101520903,
       "paired_t_note": "descriptive_only_overlapping_horizons",
       "round_trip_cost": 0.002,
       "records": [
@@ -156,6 +156,13 @@
           "ticker": "EIX",
           "champion_net": -0.03709781905349696,
           "challenger_net": -0.03709781905349696,
+          "delta_net": 0.0
+        },
+        {
+          "date": "2026-12-16",
+          "ticker": "EIX",
+          "champion_net": -0.015420788575674969,
+          "challenger_net": -0.015420788575674969,
           "delta_net": 0.0
         }
       ]
