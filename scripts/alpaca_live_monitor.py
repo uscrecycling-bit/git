@@ -89,12 +89,11 @@ def stock_bars(symbol: str, now: pd.Timestamp) -> dict:
         done = m[(m.index - m.index.normalize()) + pd.Timedelta(minutes=5) <= now - now.normalize()]
         full, part = m["Volume"].groupby(m.index.date).sum(), done["Volume"].groupby(done.index.date).sum()
         out["pace"] = [[str(k), float(part.get(k, 0)), float(v)] for k, v in full.items()][-21:]
-    bounds = next(iter(ss.session_schedule(str(now.date()), str(now.date())).values()), None)
-    if bounds is not None:
-        try:
-            out["dark"] = dark_rows(symbol, str(now.date()), bounds)
-        except Exception as exc:  # 大单没取到不影响 K 线
-            out["dark_error"] = ss.fetch_error(exc)
+    try:
+        bounds = next(iter(ss.session_schedule(str(now.date()), str(now.date())).values()), None)
+        out["dark"] = dark_rows(symbol, str(now.date()), bounds) if bounds is not None else []
+    except Exception as exc:  # 大单没取到不影响 K 线
+        out["dark_error"] = type(exc).__name__
     return out
 
 

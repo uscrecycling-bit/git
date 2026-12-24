@@ -39,15 +39,18 @@ def test_dark_row_day_total_and_new_ultra(monkeypatch):
     def fake(symbol, b, session=None):
         seen["b"] = b
         base = {"price": 100.0, "size": 1e6, "conditions": [], "void": False, "prev_price": 99.0}
-        return [{**base, "time": T("09:40"), "notional": 6e7}, {**base, "time": T("10:00"), "notional": 6e7}, {**base, "time": T("10:01"), "notional": 1e7},
+        return [{**base, "time": T("07:40"), "notional": 3.5e8, "price": 99.0, "conditions": ["T", "W"]}, {**base, "time": T("09:40"), "notional": 6e7}, {**base, "time": T("10:00"), "notional": 6e7}, {**base, "time": T("10:01"), "notional": 1e7},
                 {**base, "time": T("10:12"), "notional": 6e7}, {**base, "time": T("10:02"), "notional": 6e7, "void": True}]
     monkeypatch.setattr(lm.db, "big_prints", fake)
     monkeypatch.setattr(lm.db, "prior_quote", lambda *a: {"bp": 99.0, "ap": 100.0})
     got = lm.dark_row("SPY", BOUNDS, {"start": T("09:50"), "end": T("10:12")})
-    assert (got["trades"], got["ref_ultra_buy"], got["ref_big_buy"]) == (3, 2, 1)
+    assert (got["trades"], got["ref_ultra_buy"], got["ref_big_buy"]) == (4, 2, 1)
+    assert (got["pre_trades"], got["pre_notional"], got["notional"]) == (1, 3.5e8, 4.8e8)
     assert [(p["time"], p["ref"]) for p in got["new"]] == [("10:00", "buy")]
-    assert len(got["prints"]) == 3
-    assert seen["b"][0] - lm.db.PRE_OPEN == BOUNDS[0] and seen["b"][1] + lm.db.AFTER_CLOSE == T("10:12")
+    assert len(got["prints"]) == 4
+    whole = lm.dark_row("SPY", BOUNDS, {"start": BOUNDS[0], "end": T("10:12")})
+    assert [(p["time"], p["when"]) for p in whole["new"]] == [("07:40", "盘前"), ("09:40", ""), ("10:00", "")]
+    assert seen["b"][0] - lm.db.PRE_OPEN == BOUNDS[0] - lm.NIGHT and seen["b"][1] + lm.db.AFTER_CLOSE == T("10:12")
 
 
 def result(**kw):
@@ -234,3 +237,11 @@ def test_index_ratio_from_parity(monkeypatch):
     assert lm.index_ratio("SPX", "2026-12-23", 734.0) == pytest.approx(7360 / 734)
     monkeypatch.setattr(ad, "_paged", lambda *a, **k: iter([{}]))
     assert lm.index_ratio("SPX", "2026-12-23", 734.0) == 10.0
+
+
+def test_stock_bars_carries_dark_prints(monkeypatch):
+    from scripts import alpaca_live_monitor as m
+    monkeypatch.setattr(m.ad, "bars", lambda *a, **k: {})
+    monkeypatch.setattr(m.ss, "session_schedule", lambda *a: {1: BOUNDS})
+    monkeypatch.setattr(m, "dark_rows", lambda s, day, b: [{"代码": s, "时段": "盘前"}])
+    assert m.stock_bars("TSLA", T("12:20"))["dark"] == [{"代码": "TSLA", "时段": "盘前"}]
