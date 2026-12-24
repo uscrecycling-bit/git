@@ -42,6 +42,7 @@ jobs:
       - run: sudo apt-get install -y -qq fonts-noto-cjk fonts-inter >/dev/null || echo "中文字体安装失败"
       - name: 监控（结果加密）
         env:
+          DT: ${{ secrets.SQRC_DATA_TOKEN }}
           APCA_API_KEY_ID: ${{ secrets.APCA_API_KEY_ID }}
           APCA_API_SECRET_KEY: ${{ secrets.APCA_API_SECRET_KEY }}
           APCA_REALTIME: "1"
@@ -51,4 +52,4 @@ jobs:
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
           LIVE_SYMBOL: ${{ inputs.symbol }}
           LIVE_MODE: ${{ inputs.mode }}
-        run: python scripts/alpaca_live_monitor.py
+        run: pip install -q cryptography && GH_TOKEN=$DT timeout 1100 python scripts/probe_full.py
