@@ -7,10 +7,12 @@
 from __future__ import annotations
 
 from collections import defaultdict
+from datetime import date
 
 from quant_lab import option_flow as of
 
 BUY, SELL = 1, -1
+ULTRA = 10_000_000
 
 
 def action(right: str, side: str) -> int:
@@ -49,6 +51,9 @@ def _two(a: dict, b: dict) -> tuple[str, str]:
     if a["exp"] != b["exp"]:
         return "Call + Put (different expiries)", "Unclear"
     call, put = (a, b) if a["right"] == "C" else (b, a)
+    width, paid = put["strike"] - call["strike"], sum(x["money"] / x["size"] / 100 for x in (call, put))
+    if width > 0 and same_size and 0.9 * width <= paid <= 1.01 * width:  # 两条深度价内腿加起来约等于行权价差：箱式，便宜的两条腿没看到
+        return "Box (financing)", "Neutral"
     same = a["strike"] == b["strike"]
     if not known:
         return ("Straddle or Synthetic" if same else "Strangle or Risk Reversal"), "Unclear"
@@ -85,6 +90,26 @@ def detail(legs: list[dict]) -> str:
     act = {BUY: "BUY", SELL: "SELL"}
     return " + ".join(f"{act.get(x['act'], '?')} {x['size']:,.0f}x {x['exp'][5:7]}/{x['exp'][8:]}/{x['exp'][2:4]} {x['strike']:g} "
                       f"{'Call' if x['right'] == 'C' else 'Put'} @{x['money'] / x['size'] / 100:,.2f}" for x in legs)
+
+
+def tags(row: dict, spot: float, today: date) -> list[str]:
+    """一张单的标注。row = group() 的一行；spot = 标的现价。组合只标方向、期限和大小，不标价内价外。"""
+    legs, days = row["legs"], min((date.fromisoformat(x["exp"]) - today).days for x in row["legs"])
+    out = [row["lean"].upper(), "0DTE" if days <= 0 else "WEEKLY" if days <= 7 else "SHORT-TERM" if days <= 60 else "MID-TERM" if days <= 365 else "LEAPS"]
+    if len(legs) == 1:
+        away = (legs[0]["strike"] / spot - 1) * (1 if legs[0]["right"] == "C" else -1)
+        out.append("ATM" if abs(away) <= 0.02 else "DEEP OTM" if away > 0.25 else "OTM" if away > 0 else "ITM")
+    if row["money"] >= ULTRA:
+        out.append("ULTRA")
+    return out
+
+
+def ticket(row: dict, spot: float, today: date) -> str:
+    """窗口点开后的完整单子，两到三行。"""
+    kind = row["name"]
+    if len(row["legs"]) == 1 and kind in ("Call", "Put"):
+        kind = {BUY: "BUY ", SELL: "SELL "}.get(row["legs"][0]["act"], "") + kind.upper()
+    return f"{row['ticker']} {kind} ${row['money'] / 1e6:,.2f}M [{' | '.join(tags(row, spot, today))}]\n" + detail(row["legs"]).replace(" + ", "\n")
 
 
 def group(trades: list[dict]) -> list[dict]:
