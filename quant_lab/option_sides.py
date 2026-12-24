@@ -17,7 +17,8 @@ import zipfile
 
 import pandas as pd
 
-SNAPS = ("1012", "1112", "1212", "1250", "1312", "1412", "1512", "1612", "1617")
+SNAPS = ("0952", "1012", "1032", "1052", "1112", "1132", "1152", "1212", "1232", "1250",
+         "1312", "1332", "1352", "1412", "1432", "1452", "1512", "1532", "1552", "1612", "1617", "1632", "1702")  # 和 option-sides.yml 一致
 MAX_AFTER_NS = 1_500_000_000  # 报价最多晚于成交 1.5 秒
 MID = 0.1  # 离中间价不到价差的 10% 算中间
 OUTSIDE = 0.5  # 超出买卖价半个价差以上，说明报价已经变了，不硬分
@@ -65,26 +66,32 @@ def unseal(blob: bytes) -> dict:
 
 
 def load(day: str) -> dict:
-    """{quotes: {成交: [bid, ask, ns]}, spans: [[起, 止]]}。没有录到就是空的，图上全部是 ❓。"""
+    """{quotes: {成交: [bid, ask, ns]}, spans: [[起, 止]], market: [名单以外的大单合约]}。没有录到就是空的，图上全部是 ❓。"""
     import requests
 
-    out = {"quotes": {}, "spans": []}
+    out = {"quotes": {}, "spans": [], "market": []}
     token, repo = os.environ.get("GITHUB_TOKEN"), os.environ.get("GITHUB_REPOSITORY")
     if not token or not repo:
         return out
     head = {"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json"}
-    for snap in SNAPS:
+    done = set()  # 同一次录制的同一班，最新一份已包含前面的，只下载最新的
+    for snap in reversed(SNAPS):
         r = requests.get(f"https://api.github.com/repos/{repo}/actions/artifacts", params={"name": artifact(day, snap)}, headers=head, timeout=30)
         r.raise_for_status()
         for a in r.json().get("artifacts", []):
             if a["expired"] or (a.get("workflow_run") or {}).get("head_branch") != "main":
                 continue
+            if (shift := (a["workflow_run"].get("id"), snap <= "1250")) in done:
+                continue
             z = requests.get(a["archive_download_url"], headers=head, timeout=60)
             z.raise_for_status()
             with zipfile.ZipFile(io.BytesIO(z.content)) as f:
                 got = unseal(f.read("sides.enc"))
-            out["quotes"] |= got["quotes"]
+            if shift[0]:
+                done.add(shift)
+            out["quotes"] = got["quotes"] | out["quotes"]
             out["spans"] += got["spans"]
+            out["market"] = sorted({*out["market"], *got.get("market", [])})
     return out
 
 

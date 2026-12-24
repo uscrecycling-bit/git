@@ -1,0 +1,20 @@
+name: 录制快照
+description: 等到这个时刻（美东），把已录到的内容（加密）传一份；保留 1 天。上传失败不影响录制，下一份会包含全部内容
+inputs:
+  at:
+    description: "HH:MM（美东）"
+    required: true
+  day:
+    description: "YYYY-MM-DD"
+    required: true
+runs:
+  using: composite
+  steps:
+    - id: t
+      shell: bash
+      run: |
+        python scripts/option_side_recorder.py --wait ${{ inputs.at }}
+        T="${{ inputs.at }}"; echo "n=${T/:/}" >> "$GITHUB_OUTPUT"
+    - uses: actions/upload-artifact@v4
+      continue-on-error: true
+      with: {name: "option-sides-${{ inputs.day }}-${{ steps.t.outputs.n }}", path: sides.enc, retention-days: 1, overwrite: true, if-no-files-found: warn}

@@ -36,6 +36,7 @@ jobs:
             darkpool_trades
             option_oi
             option_tickets
+            option_market
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -62,7 +63,7 @@ jobs:
           cd private
           git config user.name "github-actions[bot]"
           git config user.email "41898341+github-actions[bot]@users.noreply.github.com"
-          for d in option_trades option_tickets darkpool_trades option_oi; do [ -d $d ] && git add --sparse $d; done
+          for d in option_trades option_market option_tickets darkpool_trades option_oi; do [ -d $d ] && git add --sparse $d; done
           git diff --cached --quiet && exit 0
           git commit -qm "期权和暗池大单明细、OI 底数"
           for i in 1 2 3 4 5 6; do

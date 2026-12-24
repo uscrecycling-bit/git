@@ -116,11 +116,11 @@ def detail(legs: list[dict]) -> str:
                       f"{'Call' if x['right'] == 'C' else 'Put'} @{x['money'] / x['size'] / 100:,.2f}" for x in legs)
 
 
-def tags(row: dict, spot: float, today: date) -> list[str]:
-    """一张单的标注。row = group() 的一行；spot = 标的现价。组合只标方向、期限和大小，不标价内价外。"""
+def tags(row: dict, spot: float | None, today: date) -> list[str]:
+    """一张单的标注。row = group() 的一行；spot = 标的现价，没有就不标价内价外。组合只标方向、期限和大小，不标价内价外。"""
     legs, days = row["legs"], min((date.fromisoformat(x["exp"]) - today).days for x in row["legs"])
     out = [row["lean"].upper(), "0DTE" if days <= 0 else "WEEKLY" if days <= 7 else "SHORT-TERM" if days <= 60 else "MID-TERM" if days <= 365 else "LEAPS"]
-    if len(legs) == 1:
+    if len(legs) == 1 and spot:
         away = (legs[0]["strike"] / spot - 1) * (1 if legs[0]["right"] == "C" else -1)
         out.append("ATM" if abs(away) <= 0.02 else "DEEP OTM" if away > 0.25 else "OTM" if away > 0 else "ITM")
     if row["money"] >= ULTRA:
@@ -128,16 +128,16 @@ def tags(row: dict, spot: float, today: date) -> list[str]:
     return out
 
 
-def ticket(row: dict, spot: float, today: date, info: dict[str, dict] | None = None) -> str:
+def ticket(row: dict, spot: float | None, today: date, info: dict[str, dict] | None = None) -> str:
     """窗口点开后的完整单子。info[合约] 可带 bid、ask、volume、oi、iv；没有的那一项不写，不猜。OI 是前一个交易日收盘的数。"""
     kind, single = row["name"], row["name"] in ("Call", "Put")
     if single:
         kind = {BUY: "BUY ", SELL: "SELL "}.get(row["legs"][0]["act"], "") + kind.upper()
     lines = [f"{row['ticker']} {kind} ${row['money'] / 1e6:,.2f}M [{' | '.join(tags(row, spot, today) + [row[k] for k in ('how', 'repeat') if row.get(k)])}]",
-             " | ".join(([f"Time {row['time']} ET"] if row.get("time") else []) + [f"Spot {spot:,.2f}"])]
+             " | ".join(([f"Time {row['time']} ET"] if row.get("time") else []) + ([f"Spot {spot:,.2f}"] if spot else []))]
     for x in row["legs"]:
-        away = (x["strike"] / spot - 1) * (1 if x["right"] == "C" else -1)
-        more = ([x["at"]] if x.get("at") else []) + [f"${x['money'] / 1e6:,.2f}M", f"{(date.fromisoformat(x['exp']) - today).days} DTE", f"{abs(away):.1%} {'OTM' if away > 0 else 'ITM'}"]
+        away = (x["strike"] / spot - 1) * (1 if x["right"] == "C" else -1) if spot else None
+        more = ([x["at"]] if x.get("at") else []) + [f"${x['money'] / 1e6:,.2f}M", f"{(date.fromisoformat(x['exp']) - today).days} DTE"] + ([] if away is None else [f"{abs(away):.1%} {'OTM' if away > 0 else 'ITM'}"])
         if single:
             more.append(f"BE {x['strike'] + x['money'] / x['size'] / 100 * (1 if x['right'] == 'C' else -1):,.2f}")
         got = (info or {}).get(x["symbol"], {})
