@@ -1,0 +1,57 @@
+# 收盘后把期权大单逐笔明细和盘中录到的买卖价存进私库 sqrc-data/option_trades/。公开库和日志不留数据。
+name: 期权明细存私库
+
+on:
+  workflow_dispatch:
+  schedule:
+    # 三次尝试，GitHub 定时常晚到；提前收盘的日子也适用。要在当天跑，报价文件只留 1 天
+    - cron: "41 16,18,21 * * 1-5"
+      timezone: "America/New_York"
+
+permissions:
+  contents: read
+  actions: read  # 读 option-sides.yml 录下的报价
+
+concurrency:
+  group: option-trades-store
+  cancel-in-progress: false
+
+jobs:
+  store:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: uscrecycling-bit/sqrc-data
+          token: ${{ secrets.SQRC_DATA_TOKEN }}
+          path: private
+          sparse-checkout: option_trades
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -q pandas numpy requests
+      - name: 取数
+        env:
+          APCA_API_KEY_ID: ${{ secrets.APCA_API_KEY_ID }}
+          APCA_API_SECRET_KEY: ${{ secrets.APCA_API_SECRET_KEY }}
+          APCA_REALTIME: "1"
+          APCA_MIN_INTERVAL: "0.05"
+          GITHUB_TOKEN: ${{ github.token }}
+          PYTHONUNBUFFERED: "1"
+        run: python scripts/option_trades_store.py private
+      - name: 存进私库
+        run: |
+          cd private
+          git config user.name "github-actions[bot]"
+          git config user.email "41898341+github-actions[bot]@users.noreply.github.com"
+          [ -d option_trades ] || exit 0
+          git add --sparse option_trades
+          git diff --cached --quiet && exit 0
+          git commit -qm "期权大单明细"
+          for i in 1 2 3 4 5 6; do
+            git pull -q --rebase && git push -q && exit 0
+            git rebase --abort 2>/dev/null; sleep $((i * 4))
+          done
+          echo "::error::没有存进私库"; exit 1
