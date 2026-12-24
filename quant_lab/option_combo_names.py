@@ -81,7 +81,7 @@ def name(trades: list[dict]) -> dict:
 
 
 def group(trades: list[dict]) -> list[dict]:
-    """trades 另带 ticker、ns、multi。单腿一笔一行，写“买入单腿 Call”“卖出单腿 Put”，分不出买卖就只写“单腿 Call”；组合按同一标的、同一纳秒时间合并。新的在前。"""
+    """trades 另带 ticker、ns、multi。单腿一笔一行，写“买入 Call”“卖出 Put”，分不出买卖就只写“Call”“Put”；组合按同一标的、同一纳秒时间合并。新的在前。"""
     out, combos = [], defaultdict(list)
     for t in trades:
         if t["multi"]:
@@ -89,7 +89,7 @@ def group(trades: list[dict]) -> list[dict]:
         else:
             got = name([t])
             leg = got["legs"][0]
-            word = {BUY: "买入", SELL: "卖出"}.get(leg["act"], "") + "单腿 " + ("Call" if leg["right"] == "C" else "Put")
+            word = {BUY: "买入", SELL: "卖出"}.get(leg["act"], "") + ("Call" if leg["right"] == "C" else "Put")
             out.append({"ticker": t["ticker"], "ns": t["ns"], **got, "name": word, "lean": {"bull": "偏多", "bear": "偏空"}.get(t.get("side"), "方向不明")})
     out += [{"ticker": k[0], "ns": k[1], **name(v)} for k, v in combos.items()]
     return sorted(out, key=lambda r: -r["ns"])

@@ -42,10 +42,10 @@ def test_split_fills_that_disagree_have_no_direction():
 
 def test_group_keeps_singles_apart():
     got = cn.group([leg("C", 7400, "bull", ns=5), leg("C", 7700, "bear", ns=5), leg("P", 300, "bull", ticker="AMD", ns=9, multi=False), leg("C", 7400, ns=6)])
-    assert [(r["ticker"], r["name"], r["lean"]) for r in got] == [("AMD", "卖出单腿 Put", "偏多"), ("SPX", "组合的一腿（其他腿没看到）", "方向不明"), ("SPX", "看涨价差", "偏多")]
+    assert [(r["ticker"], r["name"], r["lean"]) for r in got] == [("AMD", "卖出 Put", "偏多"), ("SPX", "组合的一腿（其他腿没看到）", "方向不明"), ("SPX", "看涨价差", "偏多")]
 
 
-@pytest.mark.parametrize("right,side,word", [("C", "bull", "买入单腿 Call"), ("C", "bear", "卖出单腿 Call"), ("P", "bull", "卖出单腿 Put"), ("P", "bear", "买入单腿 Put"),
-                                              ("C", "mid", "单腿 Call"), ("P", "unk", "单腿 Put")])
+@pytest.mark.parametrize("right,side,word", [("C", "bull", "买入 Call"), ("C", "bear", "卖出 Call"), ("P", "bull", "卖出 Put"), ("P", "bear", "买入 Put"),
+                                              ("C", "mid", "Call"), ("P", "unk", "Put")])
 def test_single_leg_words(right, side, word):
     assert cn.group([leg(right, 300, side, multi=False)])[0]["name"] == word
