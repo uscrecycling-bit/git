@@ -23,6 +23,12 @@ def test_combo_becomes_one_full_order():
     assert "🔴 SELL 100x 01/21/28 340 Call @50.00" in r["完整单子"] and "Time 10:07:54.123 ET" in r["完整单子"]
 
 
+def test_volume_and_how_it_traded_are_shown():
+    d = pd.DataFrame([trade("AAPL270115C00300000", 100, 2e6, "看多", "") | {"当日总量": 5000, "成交方式": "SWEEP"}])
+    r = st.rows(d, DAY, lambda *a: 344.7, {"AAPL270115C00300000": 1000})[0]
+    assert r["标注"].endswith("| SWEEP") and "| SWEEP]" in r["完整单子"] and "Day Vol 5,000 | Prev OI 1,000 | Vol/OI 5.0x" in r["完整单子"]
+
+
 def test_no_price_no_order():
     assert st.rows(pd.DataFrame([trade("AAPL270115C00300000", 100, 2e6, multi="")]), DAY, lambda *a: None, {}) == []
 

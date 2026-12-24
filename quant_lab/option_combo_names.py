@@ -85,6 +85,17 @@ def name(trades: list[dict]) -> dict:
     return {"name": kind, "lean": lean, "legs": legs, "size": max(sizes), "money": sum(x["money"] for x in legs)}
 
 
+def how(text: str) -> str:
+    """条件码的官方文字说明 → 怎么成交的。带股票的单子方向更难判断，放最前。认不出就返回空，不猜。"""
+    t = text.lower()
+    out = ["STOCK-TIED"] if "stock" in t else []
+    for word, tag in (("compression", "COMPRESSION"), ("floor", "FLOOR"), ("sweep", "SWEEP"), ("cross", "CROSS"), ("auction", "AUCTION")):
+        if word in t:
+            out.append(tag)
+            break
+    return " | ".join(out)
+
+
 def dot(leg: dict) -> str:
     """每条腿自己的颜色：BUY CALL、SELL PUT 绿；SELL CALL、BUY PUT 红；分不出买卖白。"""
     return "⚪" if not leg["act"] else "🟢" if (leg["act"] == BUY) == (leg["right"] == "C") else "🔴"
@@ -114,7 +125,7 @@ def ticket(row: dict, spot: float, today: date, info: dict[str, dict] | None = N
     kind, single = row["name"], row["name"] in ("Call", "Put")
     if single:
         kind = {BUY: "BUY ", SELL: "SELL "}.get(row["legs"][0]["act"], "") + kind.upper()
-    lines = [f"{row['ticker']} {kind} ${row['money'] / 1e6:,.2f}M [{' | '.join(tags(row, spot, today))}]",
+    lines = [f"{row['ticker']} {kind} ${row['money'] / 1e6:,.2f}M [{' | '.join(tags(row, spot, today) + ([row['how']] if row.get('how') else []))}]",
              " | ".join(([f"Time {row['time']} ET"] if row.get("time") else []) + [f"Spot {spot:,.2f}"])]
     for x in row["legs"]:
         away = (x["strike"] / spot - 1) * (1 if x["right"] == "C" else -1)
@@ -124,7 +135,9 @@ def ticket(row: dict, spot: float, today: date, info: dict[str, dict] | None = N
         got = (info or {}).get(x["symbol"], {})
         if got.get("bid") and got.get("ask"):
             more.append(f"Bid {got['bid']:,.2f} / Ask {got['ask']:,.2f}")
-        more += [f"{word} {got[k]:,.0f}" for k, word in (("volume", "Vol"), ("oi", "Prev OI")) if got.get(k) is not None]
+        more += [f"{word} {got[k]:,.0f}" for k, word in (("volume", "Day Vol"), ("oi", "Prev OI")) if got.get(k) is not None]
+        if got.get("volume") and got.get("oi"):
+            more.append(f"Vol/OI {got['volume'] / got['oi']:.1f}x")
         if got.get("iv"):
             more.append(f"IV {got['iv']:.1%}")
         lines += [f"{dot(x)} {detail([x])}", "   " + " | ".join(more)]

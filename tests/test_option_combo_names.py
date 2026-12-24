@@ -62,7 +62,7 @@ def test_ticket_labels_every_order():
     info = {t["symbol"]: {"bid": 28.5, "ask": 29.6, "volume": 1900, "oi": 12062, "iv": 0.55}}
     assert cn.ticket(cn.group([t])[0], 490, date(2026, 12, 24), info).splitlines() == [
         "AMD SELL PUT $2.88M [BULLISH | LEAPS | DEEP OTM]", "Time 09:31:43 ET | Spot 490.00", "🟢 SELL 1,000x 01/21/28 300 Put @28.75",
-        "   $2.88M | 393 DTE | 38.8% OTM | BE 271.25 | Bid 28.50 / Ask 29.60 | Vol 1,900 | Prev OI 12,062 | IV 55.0%"]
+        "   $2.88M | 393 DTE | 38.8% OTM | BE 271.25 | Bid 28.50 / Ask 29.60 | Day Vol 1,900 | Prev OI 12,062 | Vol/OI 0.2x | IV 55.0%"]
 
 
 def test_ticket_of_a_combo_skips_what_is_missing():
@@ -88,3 +88,9 @@ def test_two_deep_legs_of_a_box_are_not_bearish():
 @pytest.mark.parametrize("right,side,color", [("C", "bull", "🟢"), ("P", "bull", "🟢"), ("C", "bear", "🔴"), ("P", "bear", "🔴"), ("C", "mid", "⚪")])
 def test_each_leg_has_its_own_color(right, side, color):
     assert cn.dot(cn.name([leg(right, 300, side)])["legs"][0]) == color
+
+
+@pytest.mark.parametrize("text,tag", [("Multi Leg floor trade", "FLOOR"), ("Intermarket Sweep Order", "SWEEP"), ("Stock Options Auction", "STOCK-TIED | AUCTION"),
+                                      ("Single Leg Cross Non ISO", "CROSS"), ("Automatic execution", ""), ("", "")])
+def test_how_it_traded(text, tag):
+    assert cn.how(text) == tag
