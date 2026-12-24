@@ -26,7 +26,7 @@ def _legs(trades: list[dict]) -> list[dict]:
     for t in trades:
         k, act = of.parse(t["symbol"]), 0
         act = action(k["right"], t.get("side", "unk"))
-        leg = out.setdefault(t["symbol"], {"right": k["right"], "strike": float(k["strike"]), "exp": str(k["expiration"]), "size": 0, "act": act, "money": 0.0})
+        leg = out.setdefault(t["symbol"], {"symbol": t["symbol"], "right": k["right"], "strike": float(k["strike"]), "exp": str(k["expiration"]), "size": 0, "act": act, "money": 0.0})
         leg["size"] += t["size"]
         leg["money"] += t["money"]
         if leg["act"] != act:
@@ -109,12 +109,26 @@ def tags(row: dict, spot: float, today: date) -> list[str]:
     return out
 
 
-def ticket(row: dict, spot: float, today: date) -> str:
-    """窗口点开后的完整单子，两到三行。"""
-    kind = row["name"]
-    if len(row["legs"]) == 1 and kind in ("Call", "Put"):
+def ticket(row: dict, spot: float, today: date, info: dict[str, dict] | None = None) -> str:
+    """窗口点开后的完整单子。info[合约] 可带 bid、ask、volume、oi、iv；没有的那一项不写，不猜。OI 是前一个交易日收盘的数。"""
+    kind, single = row["name"], row["name"] in ("Call", "Put")
+    if single:
         kind = {BUY: "BUY ", SELL: "SELL "}.get(row["legs"][0]["act"], "") + kind.upper()
-    return f"{row['ticker']} {kind} ${row['money'] / 1e6:,.2f}M [{' | '.join(tags(row, spot, today))}]\n" + "\n".join(f"{dot(x)} {detail([x])}" for x in row["legs"])
+    lines = [f"{row['ticker']} {kind} ${row['money'] / 1e6:,.2f}M [{' | '.join(tags(row, spot, today))}]",
+             " | ".join(([f"Time {row['time']} ET"] if row.get("time") else []) + [f"Spot {spot:,.2f}"])]
+    for x in row["legs"]:
+        away = (x["strike"] / spot - 1) * (1 if x["right"] == "C" else -1)
+        more = [f"${x['money'] / 1e6:,.2f}M", f"{(date.fromisoformat(x['exp']) - today).days} DTE", f"{abs(away):.1%} {'OTM' if away > 0 else 'ITM'}"]
+        if single:
+            more.append(f"BE {x['strike'] + x['money'] / x['size'] / 100 * (1 if x['right'] == 'C' else -1):,.2f}")
+        got = (info or {}).get(x["symbol"], {})
+        if got.get("bid") and got.get("ask"):
+            more.append(f"Bid {got['bid']:,.2f} / Ask {got['ask']:,.2f}")
+        more += [f"{word} {got[k]:,.0f}" for k, word in (("volume", "Vol"), ("oi", "Prev OI")) if got.get(k) is not None]
+        if got.get("iv"):
+            more.append(f"IV {got['iv']:.1%}")
+        lines += [f"{dot(x)} {detail([x])}", "   " + " | ".join(more)]
+    return "\n".join(lines)
 
 
 def group(trades: list[dict]) -> list[dict]:
@@ -127,6 +141,6 @@ def group(trades: list[dict]) -> list[dict]:
             got = name([t])
             leg = got["legs"][0]
             word = "Call" if leg["right"] == "C" else "Put"
-            out.append({"ticker": t["ticker"], "ns": t["ns"], **got, "name": word, "lean": {"bull": "Bullish", "bear": "Bearish"}.get(t.get("side"), "Unclear")})
-    out += [{"ticker": k[0], "ns": k[1], **name(v)} for k, v in combos.items()]
+            out.append({"ticker": t["ticker"], "ns": t["ns"], "time": t.get("time"), **got, "name": word, "lean": {"bull": "Bullish", "bear": "Bearish"}.get(t.get("side"), "Unclear")})
+    out += [{"ticker": k[0], "ns": k[1], "time": v[0].get("time"), **name(v)} for k, v in combos.items()]
     return sorted(out, key=lambda r: -r["ns"])

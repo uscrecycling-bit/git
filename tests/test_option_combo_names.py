@@ -58,10 +58,18 @@ def test_detail_spells_out_each_leg():
 
 
 def test_ticket_labels_every_order():
-    one = cn.group([leg("P", 300, "bull", 1792, "280121", "AMD", multi=False)])[0]
-    assert cn.ticket(one, 490, date(2026, 12, 24)).startswith("AMD SELL PUT $1.00M [BULLISH | LEAPS | DEEP OTM]\n🟢 SELL 1,792x 01/21/28 300 Put @")
+    t = leg("P", 300, "bull", 1000, "280121", "AMD", multi=False) | {"time": "09:31:43", "money": 2.875e6}
+    info = {t["symbol"]: {"bid": 28.5, "ask": 29.6, "volume": 1900, "oi": 12062, "iv": 0.55}}
+    assert cn.ticket(cn.group([t])[0], 490, date(2026, 12, 24), info).splitlines() == [
+        "AMD SELL PUT $2.88M [BULLISH | LEAPS | DEEP OTM]", "Time 09:31:43 ET | Spot 490.00", "🟢 SELL 1,000x 01/21/28 300 Put @28.75",
+        "   $2.88M | 393 DTE | 38.8% OTM | BE 271.25 | Bid 28.50 / Ask 29.60 | Vol 1,900 | Prev OI 12,062 | IV 55.0%"]
+
+
+def test_ticket_of_a_combo_skips_what_is_missing():
     both = cn.group([leg("C", 140, "bull", 10, "270115"), leg("C", 165, "bear", 10, "270219")])[0]
-    assert cn.ticket({**both, "money": 2e7}, 150, date(2026, 12, 24)).splitlines()[0] == "SPX Call Diagonal / Roll $20.00M [UNCLEAR | SHORT-TERM | ULTRA]"
+    got = cn.ticket({**both, "money": 2e7}, 150, date(2026, 12, 24)).splitlines()
+    assert got[0] == "SPX Call Diagonal / Roll $20.00M [UNCLEAR | SHORT-TERM | ULTRA]" and got[1] == "Spot 150.00" and len(got) == 6
+    assert not any(w in "".join(got) for w in ("BE", "Bid", "OI", "IV"))
 
 
 @pytest.mark.parametrize("exp,strike,want", [("261224", 101, ["0DTE", "ATM"]), ("261231", 110, ["WEEKLY", "OTM"]), ("270617", 90, ["MID-TERM", "ITM"])])
