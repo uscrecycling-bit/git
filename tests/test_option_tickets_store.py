@@ -35,8 +35,28 @@ def test_repeated_orders_are_labelled():
     assert len(got) == 3 and all(r["标注"].endswith("| REPEAT 3x") for r in got)
 
 
-def test_no_price_no_order():
-    assert st.rows(pd.DataFrame([trade("AAPL270115C00300000", 100, 2e6, multi="")]), DAY, lambda *a: None, {}) == []
+def test_no_price_is_still_recorded():
+    r, = st.rows(pd.DataFrame([trade("AAPL270115C00300000", 100, 2e6, "看多", "")]), DAY, lambda *a: None, {})
+    assert r["现价"] is None and "BUY 100x" in r["完整单子"] and not any(w in r["完整单子"] for w in ("Spot", "OTM", "ITM"))
+
+
+def test_whole_market_orders_join_the_tickets(tmp_path, monkeypatch):
+    for box, sym, code in (("option_trades", "AAPL270115C00300000", "AAPL"), ("option_market", "JPM270115C00300000", "JPM")):
+        (tmp_path / box).mkdir()
+        pd.DataFrame([trade(sym, 100, 2e6, "看多", "") | {"代码": code}]).to_csv(tmp_path / f"{box}/{DAY}.csv", index=False)
+    monkeypatch.setattr(st, "spots", lambda *a: lambda *b: 344.7)
+    assert st.main([str(tmp_path), DAY]) == 0
+    assert set(pd.read_csv(tmp_path / f"option_tickets/{DAY}.csv")["代码"]) == {"AAPL", "JPM"}
+
+
+def test_one_unknown_symbol_does_not_lose_the_others(monkeypatch):
+    def bars(names, *a, **k):
+        if "VIX" in names:
+            raise ValueError("invalid symbol")
+        return {n: pd.DataFrame({"Close": [1.0]}) for n in names}
+    monkeypatch.setattr(st.ad, "bars", bars)
+    monkeypatch.setattr(st.lm, "session", lambda: None)
+    assert set(st.minute_prices(["JPM", "VIX"], (1, 2))) == {"JPM"}
 
 
 def test_main_writes_csv_and_md(tmp_path, monkeypatch):

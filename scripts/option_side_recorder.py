@@ -6,7 +6,7 @@ python scripts/option_side_recorder.py --gate                          今天是
 python scripts/option_side_recorder.py --check                         只测连接：登录并订阅，收到确认就退出
 python scripts/option_side_recorder.py --handoff 12:35                 等上午班结束（或到这个时刻）再放行下午班
 
-订阅全市场期权成交；名单内单笔 ≥20 万美元的一出现，马上记下该合约的买卖价。只读行情，不碰账户。
+订阅全市场期权成交；名单内单笔 ≥20 万美元、名单以外任何股票单笔 ≥100 万美元的一出现，马上记下该合约的买卖价。只读行情，不碰账户。
 更准：活跃合约每秒记一次报价；如果成交后取到的报价已经变了，就改用成交之前的那个。
 开始、断线超过 1 分钟、恢复、结束会发一句到用户自己的 Discord（只有状态和笔数，没有行情）。
 断线也不漏：报价走另一条线路，断线时照记；每分钟回头查一遍最近的成交，漏掉的用成交前的报价补上。
@@ -40,6 +40,8 @@ ROOTS = {r for t in lm.OPTIONS for r in lm.ROOTS.get(t, (t,))}
 
 POLL_TOP = 2000  # 每秒记报价的合约数：20 次请求，远低于每分钟 1 万次的上限
 WATCH = 200_000  # 单笔这么大就录方向（≥100 万的优先取成交时报价），合约也加进每秒名单
+MARKET = 1_000_000  # 名单以外：全市场单笔这么大就录（用户 2026-12-24）
+CURB = pd.Timedelta(hours=1)  # SPX 收盘后还能交易到 17:00；这之前机器坏了都要重启
 KEEP = 150  # 每个合约留最近多少次报价（约 150 秒），给补漏用
 SWEEP, REACH = 60, 130  # 每 60 秒补漏一次，往回查 130 秒
 PRIOR_NS = 2_000_000_000  # 成交前的报价最多用 2 秒内记下的
@@ -62,10 +64,10 @@ def at(hhmm: str) -> pd.Timestamp:
 
 
 def wanted(msg: dict) -> bool:
-    if msg.get("T") != "t" or msg["p"] * msg["s"] * 100 < WATCH:
+    if msg.get("T") != "t":
         return False
     m = of.OCC.match(msg["S"])
-    return bool(m and m[1] in ROOTS)
+    return bool(m and msg["p"] * msg["s"] * 100 >= (WATCH if m[1] in ROOTS else MARKET))
 
 
 class Recorder:
@@ -77,10 +79,12 @@ class Recorder:
         self.seen: dict[str, deque] = defaultdict(lambda: deque(maxlen=KEEP))
         self.top: list[str] = []
         self.extra: set[str] = set()
+        self.market: set[str] = set()  # 名单以外、出现过 ≥100 万单子的合约
         self.down, self.warned, self.started = None, False, False
         if out.exists():  # 程序中途退出后重启：接着已录的往下录
             old = sides.unseal(out.read_bytes())
             self.quotes, self.spans = old["quotes"], old["spans"]
+            self.market = set(old.get("market", []))
 
     def before(self, symbol: str, ns: int) -> list | None:
         """成交前最后一个报价：报价时间不晚于成交，并且是成交前 2 秒以内（或之后）记下的。"""
@@ -120,11 +124,20 @@ class Recorder:
             if wanted(m):
                 self.pool.submit(self.quote, m["S"], m["t"].to_unix_nano(), m["p"], m["s"])
             code = of.OCC.match(m["S"])
-            if code and code[1] in ROOTS and len(self.extra) < POLL_TOP:
+            if code and code[1] not in ROOTS:
+                if wanted(m):
+                    with self.lock:
+                        self.market.add(m["S"])
+            elif code and len(self.extra) < POLL_TOP:
                 self.extra.add(m["S"])
 
+    def watched(self) -> list[str]:
+        with self.lock:
+            market = sorted(self.market)[:POLL_TOP]
+        return list(dict.fromkeys(self.top + list(self.extra) + market))
+
     def recent(self, start: pd.Timestamp, end: pd.Timestamp) -> list[dict]:
-        names = list(dict.fromkeys(self.top + list(self.extra)))
+        names = self.watched()
         return of.big_trades(names, (start, end - of.LATE), set(), set(), lm.session()) if names else []
 
     def sweep(self) -> None:
@@ -172,7 +185,7 @@ class Recorder:
         with ThreadPoolExecutor(10) as ex:
             while not done.is_set():
                 t0 = time.time()
-                names = list(dict.fromkeys(self.top + list(self.extra)))
+                names = self.watched()
                 list(ex.map(self.snap, [names[i:i + 100] for i in range(0, len(names), 100)]))
                 done.wait(max(0.05, 1 - (time.time() - t0)))
 
@@ -200,7 +213,7 @@ class Recorder:
 
     def save(self) -> None:
         with self.lock:
-            state = {"quotes": dict(self.quotes), "spans": [list(s) for s in self.spans]}
+            state = {"quotes": dict(self.quotes), "spans": [list(s) for s in self.spans], "market": sorted(self.market)}
         tmp = self.out.with_suffix(".tmp")
         tmp.write_bytes(sides.seal(state))
         tmp.replace(self.out)
@@ -302,7 +315,7 @@ def main() -> int:
         now = pd.Timestamp.now(tz=ad.NY)
         day = str(now.date())
         bounds = next(iter(ss.session_schedule(day, day).values()), None)
-        print(f"open={'true' if bounds and now < bounds[1] else 'false'}\nday={day}")
+        print(f"open={'true' if bounds and now < bounds[1] + CURB else 'false'}\nday={day}")
         return 0
     if a.check:
         Recorder(Path(a.out)).stream(None)
