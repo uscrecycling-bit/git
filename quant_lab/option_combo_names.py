@@ -1,0 +1,146 @@
+"""把同一时刻成交的几条腿合成一笔，并写出是什么组合。观察用，0 票。
+
+- 只按结构（到期、行权价、看涨看跌、张数）命名；买卖方向只在每条腿都分得出时才用，分不出就写 Unclear，不猜。
+- 箱式的涨跌抵消，写 Neutral；两个到期、同一行权价的四条腿涨跌也基本抵消。
+- 有的腿金额太小没取到，会写 others not seen。
+"""
+from __future__ import annotations
+
+from collections import defaultdict
+from datetime import date
+
+from quant_lab import option_flow as of
+
+BUY, SELL = 1, -1
+ULTRA = 10_000_000
+
+
+def action(right: str, side: str) -> int:
+    """推断方向 → 买 1 / 卖 -1 / 不明 0。绿 = 买看涨或卖看跌。"""
+    return {"bull": BUY, "bear": SELL}.get(side, 0) * (1 if right == "C" else -1)
+
+
+def _legs(trades: list[dict]) -> list[dict]:
+    """同一合约拆成几笔的先加起来；拆开的方向不一致就当不明。"""
+    out: dict[str, dict] = {}
+    for t in trades:
+        k, act = of.parse(t["symbol"]), 0
+        act = action(k["right"], t.get("side", "unk"))
+        leg = out.setdefault(t["symbol"], {"symbol": t["symbol"], "right": k["right"], "strike": float(k["strike"]), "exp": str(k["expiration"]), "size": 0, "act": act, "money": 0.0})
+        leg["size"] += t["size"]
+        leg["money"] += t["money"]
+        if leg["act"] != act:
+            leg["act"] = 0
+    return sorted(out.values(), key=lambda x: (x["exp"], x["strike"], x["right"]))
+
+
+def _lean(up: bool | None) -> str:
+    return "Unclear" if up is None else "Bullish" if up else "Bearish"
+
+
+def _two(a: dict, b: dict) -> tuple[str, str]:
+    known, same_size = a["act"] * b["act"] != 0, a["size"] == b["size"]
+    if a["right"] == b["right"]:
+        word = "Call" if a["right"] == "C" else "Put"
+        if a["exp"] == b["exp"]:
+            if known and a["act"] == b["act"]:
+                return f"2x {word} same side", _lean((a["act"] == BUY) == (a["right"] == "C"))
+            up = a["act"] == BUY if known else None  # 买低行权价、卖高行权价 = 偏多，看涨看跌都一样
+            return (f"{word} Spread" if same_size else f"{word} Ratio Spread"), _lean(up) if same_size else "Unclear"
+        return (f"{word} Calendar" if a["strike"] == b["strike"] else f"{word} Diagonal / Roll"), "Unclear"
+    if a["exp"] != b["exp"]:
+        return "Call + Put (different expiries)", "Unclear"
+    call, put = (a, b) if a["right"] == "C" else (b, a)
+    width, paid = put["strike"] - call["strike"], sum(x["money"] / x["size"] / 100 for x in (call, put))
+    if width > 0 and same_size and 0.9 * width <= paid <= 1.01 * width:  # 两条深度价内腿加起来约等于行权价差：箱式，便宜的两条腿没看到
+        return "Box (financing)", "Neutral"
+    same = a["strike"] == b["strike"]
+    if not known:
+        return ("Straddle or Synthetic" if same else "Strangle or Risk Reversal"), "Unclear"
+    if call["act"] == put["act"]:
+        return ("Long " if call["act"] == BUY else "Short ") + ("Straddle" if same else "Strangle"), "Long vol" if call["act"] == BUY else "Short vol"
+    return ("Synthetic" if same else "Risk Reversal"), _lean(call["act"] == BUY)
+
+
+def name(trades: list[dict]) -> dict:
+    """trades = 同一时刻的腿：symbol、size、money、side。返回 {name, lean, legs, size, money}。"""
+    legs = _legs(trades)
+    rights, exps, strikes = [x["right"] for x in legs], sorted({x["exp"] for x in legs}), sorted({x["strike"] for x in legs})
+    sizes = [x["size"] for x in legs]
+    kind, lean = f"{len(legs)}-leg combo", "Unclear"
+    if len(legs) == 1:
+        kind = "Combo leg (others not seen)"
+    elif len(legs) == 2:
+        kind, lean = _two(*legs)
+    elif len(legs) == 3 and len(set(rights)) == 1 and len(exps) == 1 and sizes[0] == sizes[2] and sizes[1] == 2 * sizes[0]:
+        kind = ("Call" if rights[0] == "C" else "Put") + " Butterfly"
+        lean = "Pin at middle" if legs[1]["act"] == SELL else "Away from middle" if legs[1]["act"] == BUY else "Unclear"
+    elif len(legs) == 4 and rights.count("C") == 2:
+        if len(exps) == 1 and len(strikes) == 2:
+            kind, lean = "Box (financing)", "Neutral"
+        elif len(exps) == 2 and len(strikes) == 1:
+            kind, lean = "Roll / Straddle Calendar", "Neutral"
+        elif len(exps) == 1 and len(set(sizes)) == 1 and len(strikes) in (3, 4):
+            kind, lean = ("Iron Butterfly" if len(strikes) == 3 else "Iron Condor"), "Unclear"
+    return {"name": kind, "lean": lean, "legs": legs, "size": max(sizes), "money": sum(x["money"] for x in legs)}
+
+
+def dot(leg: dict) -> str:
+    """每条腿自己的颜色：BUY CALL、SELL PUT 绿；SELL CALL、BUY PUT 红；分不出买卖白。"""
+    return "⚪" if not leg["act"] else "🟢" if (leg["act"] == BUY) == (leg["right"] == "C") else "🔴"
+
+
+def detail(legs: list[dict]) -> str:
+    """每条腿：BUY 27,500x 01/15/27 140 Call @22.65；分不出买卖就写 ?。"""
+    act = {BUY: "BUY", SELL: "SELL"}
+    return " + ".join(f"{act.get(x['act'], '?')} {x['size']:,.0f}x {x['exp'][5:7]}/{x['exp'][8:]}/{x['exp'][2:4]} {x['strike']:g} "
+                      f"{'Call' if x['right'] == 'C' else 'Put'} @{x['money'] / x['size'] / 100:,.2f}" for x in legs)
+
+
+def tags(row: dict, spot: float, today: date) -> list[str]:
+    """一张单的标注。row = group() 的一行；spot = 标的现价。组合只标方向、期限和大小，不标价内价外。"""
+    legs, days = row["legs"], min((date.fromisoformat(x["exp"]) - today).days for x in row["legs"])
+    out = [row["lean"].upper(), "0DTE" if days <= 0 else "WEEKLY" if days <= 7 else "SHORT-TERM" if days <= 60 else "MID-TERM" if days <= 365 else "LEAPS"]
+    if len(legs) == 1:
+        away = (legs[0]["strike"] / spot - 1) * (1 if legs[0]["right"] == "C" else -1)
+        out.append("ATM" if abs(away) <= 0.02 else "DEEP OTM" if away > 0.25 else "OTM" if away > 0 else "ITM")
+    if row["money"] >= ULTRA:
+        out.append("ULTRA")
+    return out
+
+
+def ticket(row: dict, spot: float, today: date, info: dict[str, dict] | None = None) -> str:
+    """窗口点开后的完整单子。info[合约] 可带 bid、ask、volume、oi、iv；没有的那一项不写，不猜。OI 是前一个交易日收盘的数。"""
+    kind, single = row["name"], row["name"] in ("Call", "Put")
+    if single:
+        kind = {BUY: "BUY ", SELL: "SELL "}.get(row["legs"][0]["act"], "") + kind.upper()
+    lines = [f"{row['ticker']} {kind} ${row['money'] / 1e6:,.2f}M [{' | '.join(tags(row, spot, today))}]",
+             " | ".join(([f"Time {row['time']} ET"] if row.get("time") else []) + [f"Spot {spot:,.2f}"])]
+    for x in row["legs"]:
+        away = (x["strike"] / spot - 1) * (1 if x["right"] == "C" else -1)
+        more = [f"${x['money'] / 1e6:,.2f}M", f"{(date.fromisoformat(x['exp']) - today).days} DTE", f"{abs(away):.1%} {'OTM' if away > 0 else 'ITM'}"]
+        if single:
+            more.append(f"BE {x['strike'] + x['money'] / x['size'] / 100 * (1 if x['right'] == 'C' else -1):,.2f}")
+        got = (info or {}).get(x["symbol"], {})
+        if got.get("bid") and got.get("ask"):
+            more.append(f"Bid {got['bid']:,.2f} / Ask {got['ask']:,.2f}")
+        more += [f"{word} {got[k]:,.0f}" for k, word in (("volume", "Vol"), ("oi", "Prev OI")) if got.get(k) is not None]
+        if got.get("iv"):
+            more.append(f"IV {got['iv']:.1%}")
+        lines += [f"{dot(x)} {detail([x])}", "   " + " | ".join(more)]
+    return "\n".join(lines)
+
+
+def group(trades: list[dict]) -> list[dict]:
+    """trades 另带 ticker、ns、multi。单腿一笔一行，只写“Call”或“Put”（用户 2026-12-24），多空看颜色；组合按同一标的、同一纳秒时间合并。新的在前。"""
+    out, combos = [], defaultdict(list)
+    for t in trades:
+        if t["multi"]:
+            combos[t["ticker"], t["ns"]].append(t)
+        else:
+            got = name([t])
+            leg = got["legs"][0]
+            word = "Call" if leg["right"] == "C" else "Put"
+            out.append({"ticker": t["ticker"], "ns": t["ns"], "time": t.get("time"), **got, "name": word, "lean": {"bull": "Bullish", "bear": "Bearish"}.get(t.get("side"), "Unclear")})
+    out += [{"ticker": k[0], "ns": k[1], "time": v[0].get("time"), **name(v)} for k, v in combos.items()]
+    return sorted(out, key=lambda r: -r["ns"])
