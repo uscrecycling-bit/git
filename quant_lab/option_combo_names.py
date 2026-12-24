@@ -1,8 +1,8 @@
 """把同一时刻成交的几条腿合成一笔，并写出是什么组合。观察用，0 票。
 
-- 只按结构（到期、行权价、看涨看跌、张数）命名；买卖方向只在每条腿都分得出时才用，分不出就写“方向不明”，不猜。
-- 箱式的涨跌抵消，写“不赌涨跌”；两个到期、同一行权价的四条腿涨跌也基本抵消。
-- 有的腿金额太小没取到，会写“其他腿没看到”。
+- 只按结构（到期、行权价、看涨看跌、张数）命名；买卖方向只在每条腿都分得出时才用，分不出就写 Unclear，不猜。
+- 箱式的涨跌抵消，写 Neutral；两个到期、同一行权价的四条腿涨跌也基本抵消。
+- 有的腿金额太小没取到，会写 others not seen。
 """
 from __future__ import annotations
 
@@ -33,7 +33,7 @@ def _legs(trades: list[dict]) -> list[dict]:
 
 
 def _lean(up: bool | None) -> str:
-    return "方向不明" if up is None else "偏多" if up else "偏空"
+    return "Unclear" if up is None else "Bullish" if up else "Bearish"
 
 
 def _two(a: dict, b: dict) -> tuple[str, str]:
@@ -42,19 +42,19 @@ def _two(a: dict, b: dict) -> tuple[str, str]:
         word = "Call" if a["right"] == "C" else "Put"
         if a["exp"] == b["exp"]:
             if known and a["act"] == b["act"]:
-                return f"两笔 {word} 同方向", _lean((a["act"] == BUY) == (a["right"] == "C"))
+                return f"2x {word} same side", _lean((a["act"] == BUY) == (a["right"] == "C"))
             up = a["act"] == BUY if known else None  # 买低行权价、卖高行权价 = 偏多，看涨看跌都一样
-            return (f"{word} 价差" if same_size else f"{word} 比例价差"), _lean(up) if same_size else "方向不明"
-        return (f"{word} 日历价差" if a["strike"] == b["strike"] else f"{word} 对角价差或换仓"), "方向不明"
+            return (f"{word} Spread" if same_size else f"{word} Ratio Spread"), _lean(up) if same_size else "Unclear"
+        return (f"{word} Calendar" if a["strike"] == b["strike"] else f"{word} Diagonal / Roll"), "Unclear"
     if a["exp"] != b["exp"]:
-        return "Call 加 Put（不同到期）", "方向不明"
+        return "Call + Put (different expiries)", "Unclear"
     call, put = (a, b) if a["right"] == "C" else (b, a)
     same = a["strike"] == b["strike"]
     if not known:
-        return ("同价 Call 加 Put（跨式或合成仓）" if same else "Call 加 Put（宽跨式或风险反转）"), "方向不明"
+        return ("Straddle or Synthetic" if same else "Strangle or Risk Reversal"), "Unclear"
     if call["act"] == put["act"]:
-        return ("买" if call["act"] == BUY else "卖") + ("跨式" if same else "宽跨式"), "赌大波动" if call["act"] == BUY else "赌波动小"
-    return ("合成仓" if same else "风险反转"), _lean(call["act"] == BUY)
+        return ("Long " if call["act"] == BUY else "Short ") + ("Straddle" if same else "Strangle"), "Long vol" if call["act"] == BUY else "Short vol"
+    return ("Synthetic" if same else "Risk Reversal"), _lean(call["act"] == BUY)
 
 
 def name(trades: list[dict]) -> dict:
@@ -62,27 +62,29 @@ def name(trades: list[dict]) -> dict:
     legs = _legs(trades)
     rights, exps, strikes = [x["right"] for x in legs], sorted({x["exp"] for x in legs}), sorted({x["strike"] for x in legs})
     sizes = [x["size"] for x in legs]
-    kind, lean = f"{len(legs)} 腿组合", "方向不明"
+    kind, lean = f"{len(legs)}-leg combo", "Unclear"
     if len(legs) == 1:
-        kind = "组合的一腿（其他腿没看到）"
+        kind = "Combo leg (others not seen)"
     elif len(legs) == 2:
         kind, lean = _two(*legs)
     elif len(legs) == 3 and len(set(rights)) == 1 and len(exps) == 1 and sizes[0] == sizes[2] and sizes[1] == 2 * sizes[0]:
-        kind = ("Call" if rights[0] == "C" else "Put") + " 蝶式"
-        lean = "赌停在中间价附近" if legs[1]["act"] == SELL else "赌离开中间价" if legs[1]["act"] == BUY else "方向不明"
+        kind = ("Call" if rights[0] == "C" else "Put") + " Butterfly"
+        lean = "Pin at middle" if legs[1]["act"] == SELL else "Away from middle" if legs[1]["act"] == BUY else "Unclear"
     elif len(legs) == 4 and rights.count("C") == 2:
         if len(exps) == 1 and len(strikes) == 2:
-            kind, lean = "箱式（类似借贷）", "不赌涨跌"
+            kind, lean = "Box (financing)", "Neutral"
         elif len(exps) == 2 and len(strikes) == 1:
-            kind, lean = "跨期换仓或日历跨式", "基本不赌涨跌"
+            kind, lean = "Roll / Straddle Calendar", "Neutral"
         elif len(exps) == 1 and len(set(sizes)) == 1 and len(strikes) in (3, 4):
-            kind, lean = ("铁蝶式" if len(strikes) == 3 else "铁鹰式"), "方向不明"
+            kind, lean = ("Iron Butterfly" if len(strikes) == 3 else "Iron Condor"), "Unclear"
     return {"name": kind, "lean": lean, "legs": legs, "size": max(sizes), "money": sum(x["money"] for x in legs)}
 
 
 def detail(legs: list[dict]) -> str:
-    """每条腿写清楚：买 27-01-15 140 Call 27,500 张 ＋ 卖 …；分不出买卖写“？”。"""
-    return " ＋ ".join(f"{ {BUY: '买', SELL: '卖'}.get(x['act'], '？')} {x['exp'][2:]} {x['strike']:g} {'Call' if x['right'] == 'C' else 'Put'} {x['size']:,.0f} 张" for x in legs)
+    """每条腿：BUY 27,500x 01/15/27 140 Call @22.65；分不出买卖就写 ?。"""
+    act = {BUY: "BUY", SELL: "SELL"}
+    return " + ".join(f"{act.get(x['act'], '?')} {x['size']:,.0f}x {x['exp'][5:7]}/{x['exp'][8:]}/{x['exp'][2:4]} {x['strike']:g} "
+                      f"{'Call' if x['right'] == 'C' else 'Put'} @{x['money'] / x['size'] / 100:,.2f}" for x in legs)
 
 
 def group(trades: list[dict]) -> list[dict]:
@@ -95,6 +97,6 @@ def group(trades: list[dict]) -> list[dict]:
             got = name([t])
             leg = got["legs"][0]
             word = "Call" if leg["right"] == "C" else "Put"
-            out.append({"ticker": t["ticker"], "ns": t["ns"], **got, "name": word, "lean": {"bull": "偏多", "bear": "偏空"}.get(t.get("side"), "方向不明")})
+            out.append({"ticker": t["ticker"], "ns": t["ns"], **got, "name": word, "lean": {"bull": "Bullish", "bear": "Bearish"}.get(t.get("side"), "Unclear")})
     out += [{"ticker": k[0], "ns": k[1], **name(v)} for k, v in combos.items()]
     return sorted(out, key=lambda r: -r["ns"])
