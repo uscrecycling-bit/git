@@ -9,6 +9,20 @@ function Run($exe) {
     & $exe @args | Out-Host
     if ($LASTEXITCODE -ne 0) { throw "$exe 失败（退出码 $LASTEXITCODE），请截图给 Claude。" }
 }
+function Get-App($Ref, $to) {     # 固定到同一个版本下载，全部成功才算
+    $base = "https://raw.githubusercontent.com/uscrecycling-bit/git"
+    try { $Ref = (Invoke-RestMethod -UseBasicParsing "https://api.github.com/repos/uscrecycling-bit/git/commits/$Ref").sha } catch { }
+    if (Test-Path $to) { Remove-Item $to -Recurse -Force }
+    New-Item -ItemType Directory -Force $to | Out-Null
+    $list = "$to\files.txt"
+    Invoke-WebRequest -UseBasicParsing "$base/$Ref/windows/window-files.txt" -OutFile $list
+    foreach ($f in (Get-Content $list | Where-Object { $_.Trim() })) {
+        $out = "$to\$($f.Trim() -replace '/', '\')"
+        New-Item -ItemType Directory -Force (Split-Path $out) | Out-Null
+        Invoke-WebRequest -UseBasicParsing "$base/$Ref/$($f.Trim())" -OutFile $out
+    }
+    Remove-Item $list
+}
 if (-not (Get-Command py -ErrorAction SilentlyContinue)) {
     Say "安装 Python"
     winget install --id Python.Python.3.12 -e --source winget --accept-package-agreements --accept-source-agreements | Out-Host
@@ -18,27 +32,7 @@ if (-not (Get-Command py -ErrorAction SilentlyContinue)) {
 
 Say "下载程序"
 $app = "$Home2\window"
-$files = @(
-    "quant_lab/__init__.py",
-    "quant_lab/alpaca_data.py",
-    "quant_lab/darkpool_board.py",
-    "quant_lab/darkpool_direction.py",
-    "quant_lab/live_monitor.py",
-    "quant_lab/live_tape.py",
-    "quant_lab/option_flow.py",
-    "quant_lab/option_sides.py",
-    "quant_lab/sip_sessions.py",
-    "scripts/live_window.py",
-    "scripts/live_window.html",
-    "focus.txt",
-    "windows/window.ps1",
-    "windows/window-phone.ps1"
-)
-foreach ($f in $files) {     # 全部下载成功才替换，断网不会留下半套
-    $to = "$app.new\$($f -replace '/', '\')"
-    New-Item -ItemType Directory -Force (Split-Path $to) | Out-Null
-    Invoke-WebRequest -UseBasicParsing "https://raw.githubusercontent.com/uscrecycling-bit/git/$Ref/$f" -OutFile $to
-}
+Get-App $Ref "$app.new"
 New-Item -ItemType Directory -Force $app | Out-Null
 Copy-Item "$app.new\*" $app -Recurse -Force
 Remove-Item "$app.new" -Recurse -Force
@@ -72,8 +66,15 @@ $link.IconLocation = "$env:SystemRoot\System32\imageres.dll,144"
 $link.WindowStyle = 7
 $link.Save()
 Move-Item -LiteralPath "$Home2\window.lnk" -Destination "$([Environment]::GetFolderPath('Desktop'))\实时大单.lnk" -Force
+Say "设置自动更新（周一到周五 8:50，盘中不更新）"
+$act = New-ScheduledTaskAction -Execute "powershell.exe" -Argument "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$app\windows\window-update.ps1`" -Home2 `"$Home2`""
+$trg = New-ScheduledTaskTrigger -Weekly -DaysOfWeek Monday, Tuesday, Wednesday, Thursday, Friday -At "08:50"
+$set = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Minutes 15)
+$who = New-ScheduledTaskPrincipal -UserId ([Security.Principal.WindowsIdentity]::GetCurrent().Name) -LogonType Interactive -RunLevel Limited
+Register-ScheduledTask -TaskName "SQRC 窗口自动更新" -Action $act -Trigger $trg -Settings $set -Principal $who -Force | Out-Null
+
 if (-not $Test) {     # 旧窗口还开着就先关掉，换成新程序
     Get-CimInstance Win32_Process -Filter "Name like 'python%'" | Where-Object { $_.CommandLine -like "*$app\scripts\live_window.py*" } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
     & powershell -NoProfile -ExecutionPolicy Bypass -File "$app\windows\window.ps1" -Home2 $Home2
 }
-Say "装好了。以后双击桌面的「实时大单」就能打开。"
+Say "装好了。以后双击桌面的「实时大单」就能打开；以后有新版会自己更新。"

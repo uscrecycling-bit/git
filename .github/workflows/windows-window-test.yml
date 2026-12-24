@@ -3,7 +3,7 @@ name: Windows 窗口测试
 
 on:
   pull_request:
-    paths: ["windows/window*.ps1", "scripts/live_window.*", "quant_lab/live_tape.py", ".github/workflows/windows-window-test.yml"]
+    paths: ["windows/window*", "scripts/live_window.*", "quant_lab/live_tape.py", ".github/workflows/windows-window-test.yml"]
 
 permissions:
   contents: read
@@ -39,4 +39,27 @@ jobs:
           if ($e) { $e; exit 1 }
           powershell -NoProfile -ExecutionPolicy Bypass -File C:\sqrc\window\windows\window-phone.ps1 -Home2 C:\sqrc
           if ($LASTEXITCODE -eq 0) { exit 1 }
+          exit 0
+      - name: auto update keeps, updates and survives a broken version
+        shell: powershell
+        run: |
+          $u = "C:\sqrc\window\windows\window-update.ps1"
+          $log = "C:\sqrc\logs\window-update.log"
+          function Last { Get-Content $log -Encoding UTF8 | Select-Object -Last 1 }
+          function Run { powershell -NoProfile -ExecutionPolicy Bypass -File $u -Home2 C:\sqrc -Ref $env:REF -Force @args; if ($LASTEXITCODE -ne 0) { throw "update crashed" } }
+          if (-not (Get-ScheduledTask | Where-Object TaskName -like "SQRC*")) { throw "no task" }
+          Run
+          if ((Last) -notmatch "same") { throw "expected no change" }
+          Add-Content C:\sqrc\window\scripts\live_window.html "<!-- old -->"
+          Run -Break "raise SystemExit(1)"
+          if ((Last) -notmatch "keep" -or (Get-Content C:\sqrc\window\scripts\live_window.html -Raw) -notlike "*<!-- old -->*") { throw "broken version was installed" }
+          if (-not (irm http://127.0.0.1:8765/data).options) { throw "old window stopped" }
+          $t0 = Get-Date
+          Run
+          $sec = [int]((Get-Date) - $t0).TotalSeconds
+          "update took $sec s"
+          if ($sec -gt 150) { throw "update is stuck" }
+          if (-not (irm http://127.0.0.1:8765/data).version) { throw "window not running after update" }
+          if ((Last) -notmatch "updated" -or (Get-Content C:\sqrc\window\scripts\live_window.html -Raw) -like "*<!-- old -->*") { throw "not updated" }
+          Get-Content $log -Encoding UTF8
           exit 0

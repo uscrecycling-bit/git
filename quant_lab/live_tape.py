@@ -1,10 +1,11 @@
 """盘中大单流水：给电脑窗口用（scripts/live_window.py）。只读行情，不存盘，不下单。
 
 - 只用 REST 轮询，不占用期权实时流；那条连接留给 GitHub 上的录制（option-sides.yml）。
-- 期权：成交额 ≥100 万的合约每几秒查一次新成交；全部合约名单在后台循环刷新，新冒出来的合约从开盘补起。
+- 期权：单笔 ≥20 万的都取（组合单的小腿要用），同一时刻的几条腿用 option_combo_names 合成一张单；一张单 ≥100 万
+  （SPX、NDX ≥200 万）才显示。成交额够大的合约每几秒查一次新成交，新冒出来的合约从开盘补起。
 - 方向：热门合约每秒记一次买卖价，用成交之前的那个判断；没记到就是 ❓，不猜。
-- 暗池：场外单笔 ≥500 万；颜色是 Lee-Ready 推断，只作参考。美股 2026-12-06 起 23 小时交易：交易日从前一晚 21:00 到当天 20:00，
-  夜盘（21:00–04:00）单子小，门槛 100 万。期权没有夜盘，晚上显示上一个交易日的。
+- 暗池：场外单笔 ≥100 万（用户 2026-12-24），和私库存档同一门槛；颜色是 Lee-Ready 推断，只作参考。美股 2026-12-06 起 23 小时交易：交易日从前一晚 21:00 到当天 20:00，
+  期权没有夜盘，晚上显示上一个交易日的。
 """
 from __future__ import annotations
 
@@ -13,6 +14,7 @@ import threading
 import time
 from collections import defaultdict, deque
 from concurrent.futures import ThreadPoolExecutor
+from datetime import date
 from io import BytesIO
 
 import pandas as pd
@@ -20,6 +22,7 @@ import pandas as pd
 from quant_lab import alpaca_data as ad
 from quant_lab import darkpool_board as db
 from quant_lab import live_monitor as lm
+from quant_lab import option_combo_names as cn
 from quant_lab import option_flow as of
 from quant_lab import option_sides as sides
 from quant_lab import sip_sessions as ss
@@ -27,9 +30,10 @@ from quant_lab import sip_sessions as ss
 TOP = ["SPY", "QQQ", "IWM", "SMH", "TSLA", "SPCX"]  # 用户 2026-12-23：窗口顶部和“重点”按钮
 ULTRA, ULTRA_INDEX = 5_000_000, 10_000_000  # 期权超大单：个股和 ETF / SPX 和 NDX（用户 2026-12-23）
 STEP, OVERLAP, WIDE = 3.0, 10, 90  # 每轮间隔；每轮往回多查几秒；每 10 轮多查 90 秒，接住晚到的成交
-POLL_TOP = 1500  # 每秒记报价的合约数
+POLL_TOP = 2000  # 每秒记报价的合约数：今天成交额最大的，和 GitHub 录制同一做法
 NIGHT, AFTER = pd.Timedelta(hours=12, minutes=30), pd.Timedelta(hours=4)  # 开盘前 12.5 小时 = 前一晚 21:00；收盘后 4 小时
-NIGHT_BIG = 1_000_000
+DARK_BIG = 1_000_000
+COLORS = 12  # 每秒最多查几笔暗池的报价来上色，新的先查；不挤占实时查询
 PRIOR_NS = 3_000_000_000  # 成交前的报价最多用 3 秒内记下的
 WORDS = {"看多": "bull", "看空": "bear", "中间": "mid", "偏买": "bull", "偏卖": "bear"}
 ROOT_OF = {r: t for t in lm.OPTIONS for r in lm.ROOTS.get(t, (t,))}
@@ -43,11 +47,37 @@ def ultra(kind: str, ticker: str, money: float) -> bool:
     return money >= (db.ULTRA if kind == "dark" else ULTRA_INDEX if ticker in lm.INDEX_PROXY else ULTRA)
 
 
+def make_order(legs: list[dict]) -> dict | None:
+    """同一张单的几笔成交 → 一张单；不够大就返回 None。单腿看它自己；组合看合计，并且不能每条腿都是深度价内。"""
+    first, floor = legs[0], lm.OPT_MIN_BY.get(legs[0]["ticker"], lm.OPT_MIN)
+    if all(x["deep"] for x in legs) or sum(x["money"] for x in legs) < floor:
+        return None
+    trades = [{"ticker": x["ticker"], "ns": first["ns"], "time": first["time"], "multi": x["multi"], "symbol": x["symbol"], "size": x["size"],
+               "money": x["money"], "side": x["side"], "bid": x["q"][0], "ask": x["q"][1]} for x in legs]
+    got = cn.group(trades)[0]
+    side = {"Bullish": "bull", "Bearish": "bear"}.get(got["lean"], "combo") if first["multi"] else first["side"]
+    quotes = {x["symbol"]: x["q"] for x in legs}
+    return got | {"id": min(x["id"] for x in legs), "ns": max(x["ns"] for x in legs), "multi": first["multi"], "side": side, "quotes": quotes,
+                  "ultra": any(x["ultra"] for x in legs), "how": next((x["how"] for x in legs if x["how"]), "")}
+
+
+def slim_order(o: dict) -> dict:
+    """传给页面的一张单。"""
+    return {"id": o["id"], "time": o["time"], "ticker": o["ticker"], "name": o["name"], "lean": o["lean"], "side": o["side"], "multi": o["multi"], "money": o["money"],
+            "ultra": o["ultra"], "tag": " ".join(x for x in (o["how"], o.get("repeat")) if x),
+            "legs": [{"exp": x["exp"], "strike": x["strike"], "right": x["right"], "size": x["size"], "dot": cn.dot(x)} for x in o["legs"]]}
+
+
+def slim_dark(r: dict) -> dict:
+    return {k: r[k] for k in ("id", "time", "ticker", "price", "size", "money", "when", "side", "ultra")}
+
+
 class Book:
     """去重后的大单。同一毫秒同价同量的几笔算几笔：每次查询里数到几笔，就取历次的最大值。"""
 
     def __init__(self):
         self.rows, self.lock, self.seq = {}, threading.Lock(), 0
+        self.changed = 0  # 有新单或改了方向就加一，用来决定要不要重新合成
 
     def add(self, found: list[tuple[tuple, dict]]) -> list[dict]:
         count, fresh = defaultdict(int), []
@@ -59,6 +89,7 @@ class Book:
                     self.seq += 1
                     self.rows[full] = {**row, "id": self.seq}
                     fresh.append(self.rows[full])
+            self.changed += bool(fresh)
         return fresh
 
     def drop(self, key: tuple) -> None:
@@ -75,6 +106,7 @@ class Tape:
     def __init__(self, dark_names: list[str]):
         self.dark_names = dark_names
         self.multi, self.void = set(), set()
+        self.how: dict[str, str] = {}  # 条件码 → 怎么成交的
         self.index: list[dict] = []
         self.ok: dict[str, float] = {}  # 每个环节最近一次成功的时间
         self.err: dict[str, str] = {}
@@ -85,6 +117,7 @@ class Tape:
     def reset_stock(self, day: str | None, bounds) -> None:
         self.day, self.bounds, self.dark, self.dark_done = day, bounds, Book(), set()
         self.dark_sync: str | None = None
+        self.colorless: list[dict] = []  # 还没查报价的暗池单
 
     def reset_option(self, day: str | None, bounds) -> None:
         self.opt_day, self.opt_bounds, self.options = day, bounds, Book()
@@ -95,39 +128,55 @@ class Tape:
         self.paths: dict[str, pd.Series] = {}
         self.ratio: dict[str, float] = {}
         self.premium: dict[str, float] = {}
+        self.traded: dict[str, dict[str, float]] = {}  # 今天有成交的全部合约，提前记它们的报价
+        self.volume: dict[str, float] = {}
+        self.oi: dict[str, float] = {}
+        self.orders, self.tickets, self.made, self.cache = [], {}, (-1, 0.0), {}
         self.market_ns = 0
         self.lag: deque = deque(maxlen=200)
 
     # ---------- 期权 ----------
     def scan_chain(self, root: str) -> None:
         got = of.chain(root, self.opt_day, lm.session(), feed="opra")
-        self.premium |= {c: v["premium"] for c, v in got.items() if v["premium"] >= lm.OPT_MIN}
+        self.traded[root] = {c: v["premium"] for c, v in got.items()}
+        self.volume |= {c: v["volume"] for c, v in got.items()}
+        self.premium |= {c: v["premium"] for c, v in got.items() if v["premium"] >= of.BIG}
 
-    def side(self, symbol: str, right: str, price: float, ns: int, size: float) -> str:
-        prior = None
+    def judge(self, row: dict) -> None:
+        """定方向，记下用的买卖价；GitHub 录到的优先，其次窗口自己记的。判不出就保持原样。"""
+        q = self.quote(row["symbol"], row["ns"], row["price"], row["size"])
+        if q and (side := sides.direction(row["right"], row["price"], row["ns"], q)) != "unk":
+            row["side"], row["q"] = side, [q[0], q[1]]
+
+    def quote(self, symbol: str, ns: int, price: float, size: float) -> list | None:
+        prior = after = None
         for row, got in reversed(list(self.quotes.get(symbol, ()))):
-            if row[2] <= ns:
+            if row[2] > ns:
+                after = row  # 没有成交前的，就用成交后 1.5 秒内最早的（sides.direction 会检查）
+            else:
                 prior = row if got >= ns - PRIOR_NS else None
                 break
-        return sides.direction(right, price, ns, prior or self.recorded.get(sides.key(symbol, ns, price, size)))
+        return self.recorded.get(sides.key(symbol, ns, price, size)) or prior or after
 
     def option_trade(self, t: dict) -> tuple[tuple, dict] | None:
-        """一笔原始成交 → 窗口的一行；不够大或深度价内返回 None。"""
+        """一笔原始成交 （≥20 万）→ 一行；deep = 深度价内。"""
         k, ns = of.parse(t["symbol"]), sides.trade_ns(t["time"])
         ticker = ROOT_OF[of.OCC.match(t["symbol"])[1]]
-        if t["premium"] < lm.OPT_MIN_BY.get(ticker, lm.OPT_MIN):
+        if t["premium"] < of.BIG:
             return None
         at = pd.Timestamp(t["time"]).tz_convert(ad.NY)
         proxy, _ = lm.INDEX_PROXY.get(ticker, (ticker, 1.0))
-        path = self.paths.get(proxy, pd.Series(dtype=float))
+        path, deep = self.paths.get(proxy, pd.Series(dtype=float)), False
         if len(path) and (ticker not in lm.INDEX_PROXY or ticker in self.ratio):
             here = lm.spot_at(path, at, float(path.iloc[-1])) * self.ratio.get(ticker, 1.0)
-            if (1 - k["strike"] / here if k["right"] == "C" else k["strike"] / here - 1) > lm.OPT_ITM:
-                return None
-        return (t["symbol"], ns, t["price"], t["size"]), {
+            deep = (1 - k["strike"] / here if k["right"] == "C" else k["strike"] / here - 1) > lm.OPT_ITM
+        row = {
             "ns": ns, "time": at.strftime("%H:%M:%S"), "ticker": ticker, "right": k["right"], "strike": k["strike"], "exp": k["expiration"],
             "price": t["price"], "size": t["size"], "money": t["premium"], "multi": t["multi"], "symbol": t["symbol"],
-            "side": self.side(t["symbol"], k["right"], t["price"], ns, t["size"]), "ultra": ultra("option", ticker, t["premium"])}
+            "side": "unk", "q": [None, None], "deep": deep, "how": t.get("how") or cn.how(" ".join(self.how.get(c, "") for c in t.get("codes", ""))),
+            "ultra": ultra("option", ticker, t["premium"])}
+        self.judge(row)
+        return (t["symbol"], ns, t["price"], t["size"]), row
 
     def fetch_options(self, symbols: list[str], start: pd.Timestamp, live: bool) -> None:
         end = min(pd.Timestamp.now(tz=ad.NY) + pd.Timedelta(seconds=30), self.opt_bounds[1] + of.LATE)
@@ -135,8 +184,17 @@ class Tape:
             return
         found = [r for t in of.big_trades(symbols, (start, end - of.LATE), self.multi, self.void, lm.session()) if (r := self.option_trade(t))]
         fresh = self.options.add(found)
+        # 冷门合约第一次出大单，之前没记过报价：马上取最新报价。报价时间早于成交，就是成交时有效的那个
+        cold = [r for r in fresh if r["side"] == "unk" and time.time_ns() - r["ns"] < 60_000_000_000]
+        if cold and self.option_live():
+            names = list(dict.fromkeys(r["symbol"] for r in cold))
+            for i in range(0, len(names), 100):
+                self.snap(names[i:i + 100])
+            for r in cold:
+                self.judge(r)
+            self.options.changed += 1
         if live:
-            self.lag.extend((time.time_ns() - r["ns"]) / 1e9 for r in fresh)
+            self.lag.extend((time.time_ns() - r["ns"]) / 1e9 for r in fresh if r["money"] >= lm.OPT_MIN)
 
     def poll_options(self, ex, back: int) -> None:
         start = max(self.opt_bounds[0], pd.Timestamp.now(tz=ad.NY) - pd.Timedelta(seconds=back))
@@ -148,6 +206,38 @@ class Tape:
             self.fetch_options(part, self.opt_bounds[0], False)
             self.known.update(dict.fromkeys(part, time.time()))
         list(ex.map(backfill, [new[i:i + 100] for i in range(0, len(new), 100)]))
+
+    def combine(self) -> None:
+        """把成交合成一张张单子：组合按同一标的、同一毫秒合并。只重算有变化的。"""
+        if self.made[0] == self.options.changed or time.time() - self.made[1] < 1:
+            return
+        self.made = (self.options.changed, time.time())
+        groups: dict[tuple, list[dict]] = defaultdict(list)
+        for r in self.options.all():
+            groups[(r["ticker"], r["ns"] // 1_000_000) if r["multi"] else (r["id"],)].append(r)
+        cache, out = {}, []
+        for k, legs in groups.items():
+            mark = tuple((x["id"], x["side"], x["deep"], x["q"][0]) for x in legs)
+            old = self.cache.get(k)
+            cache[k] = old if old and old[0] == mark else (mark, make_order(legs))
+            if cache[k][1]:
+                out.append(cache[k][1])
+        for o in out:
+            o.pop("repeat", None)
+        cn.mark_repeats(out)
+        self.cache, self.orders, self.tickets = cache, sorted(out, key=lambda o: (-o["ns"], -o["id"])), {o["id"]: o for o in out}
+
+    def ticket(self, number: int) -> str:
+        """点开一张单看到的完整内容。"""
+        o = self.tickets.get(number)
+        if not o:
+            return "这张单已经更新，请再点一次。"
+        proxy, _ = lm.INDEX_PROXY.get(o["ticker"], (o["ticker"], 1.0))
+        path, spot = self.paths.get(proxy), None
+        if path is not None and len(path) and (o["ticker"] not in lm.INDEX_PROXY or o["ticker"] in self.ratio):
+            spot = lm.spot_at(path, pd.Timestamp(o["ns"], tz="UTC").tz_convert(ad.NY), float(path.iloc[-1])) * self.ratio.get(o["ticker"], 1.0)
+        info = {x["symbol"]: {"bid": o["quotes"][x["symbol"]][0], "ask": o["quotes"][x["symbol"]][1], "volume": self.volume.get(x["symbol"]), "oi": self.oi.get(x["symbol"])} for x in o["legs"]}
+        return cn.ticket(o, spot, date.fromisoformat(self.opt_day), info)
 
     def snap(self, symbols: list[str]) -> None:
         r = lm.session().get(f"{of.BASE}/quotes/latest", params={"symbols": ",".join(symbols), "feed": "opra"}, headers=ad._headers(), timeout=5)
@@ -168,12 +258,10 @@ class Tape:
                     if s in last and r["p"] != last[s]:
                         prev[s] = last[s]
                     last[s] = r["p"]
-                    if r.get("x") != ad.OFF_EXCHANGE or r["p"] * r["s"] < NIGHT_BIG:
+                    if r.get("x") != ad.OFF_EXCHANGE or r["p"] * r["s"] < DARK_BIG:
                         continue
                     t = pd.Timestamp(r["t"]).tz_convert(ad.NY)
                     night = t < self.bounds[0] - db.PRE_OPEN
-                    if not night and r["p"] * r["s"] < db.BIG:
-                        continue
                     key = (s, sides.trade_ns(r["t"]), float(r["p"]), float(r["s"]))
                     if r.get("u") in db.VOID:
                         self.dark.drop(key)
@@ -181,12 +269,19 @@ class Tape:
                     found.append((key, {"ns": key[1], "time": t.strftime("%H:%M:%S"), "ticker": s, "price": key[2], "size": key[3], "money": key[2] * key[3],
                                         "when": "夜盘" if night else "盘前" if t < self.bounds[0] else "盘后" if t >= self.bounds[1] else "", "side": "unk", "at": t,
                                         "prev": prev.get(s), "ultra": ultra("dark", s, key[2] * key[3])}))
-        for row in self.dark.add(found):
-            try:
-                ref = db.ref_side(row["price"], db.prior_quote(row["ticker"], row["at"], lm.session()), row["prev"])
-            except Exception:  # 报价没取到：不标颜色
-                ref = "unknown"
+        self.colorless += self.dark.add(found)
+
+    def color_dark(self, ex) -> None:
+        """给暗池单查成交前的报价来上色，新的先查。私库对过账的已经有颜色。"""
+        waiting = sorted((r for r in self.colorless if r["side"] == "unk"), key=lambda r: -r["ns"])
+        now, later = waiting[:COLORS], waiting[COLORS:]
+
+        def one(row):
+            ref = db.ref_side(row["price"], db.prior_quote(row["ticker"], row["at"], lm.session()), row["prev"])
             row["side"] = {"buy": "bull", "sell": "bear"}.get(ref, "unk")
+        known = set(map(id, waiting))
+        list(ex.map(one, now))
+        self.colorless = later + [r for r in self.colorless if r["side"] == "unk" and id(r) not in known]
 
     def poll_dark(self, back: int) -> None:
         now, end = pd.Timestamp.now(tz=ad.NY), self.bounds[1] + AFTER
@@ -214,7 +309,8 @@ class Tape:
             if kind == "option":
                 if x["代码"] not in lm.OPTIONS:
                     continue
-                got = self.option_trade({"symbol": x["合约"], "premium": float(x["成交额"]), "size": x["张数"], "price": float(x["价格"]), "multi": x["组合单"] == "是", "time": at.isoformat()})
+                got = self.option_trade({"symbol": x["合约"], "premium": float(x["成交额"]), "size": x["张数"], "price": float(x["价格"]), "multi": x["组合单"] == "是", "time": at.isoformat(),
+                                         "how": x["成交方式"] if isinstance(x.get("成交方式"), str) else ""})
                 key = (x["合约"], x["时间"], float(x["价格"]), int(x["张数"]))
             else:
                 night = x["时段"] == "夜盘"
@@ -223,7 +319,7 @@ class Tape:
                     at = pd.Timestamp(f"{start.date()} {x['时间']}", tz=ad.NY)
                     at += pd.Timedelta(days=1) if at < start else pd.Timedelta(0)
                 money = float(x["价格"]) * float(x["股数"])
-                if x["代码"] not in self.dark_names or x["作废"] == "是" or money < (NIGHT_BIG if night else db.BIG):
+                if x["代码"] not in self.dark_names or x["作废"] == "是" or money < DARK_BIG:
                     continue
                 ns = sides.trade_ns(at)
                 key = (x["代码"], x["时间"], float(x["价格"]), int(x["股数"]))
@@ -241,6 +337,11 @@ class Tape:
                 row = fresh[0] if fresh else got[1]
             if verdict := WORDS.get(x["推断方向"]):
                 row["side"] = verdict
+            if kind == "option":
+                if pd.notna(x["买价"]) and pd.notna(x["卖价"]):
+                    row["q"] = [float(x["买价"]), float(x["卖价"])]
+                row["how"] = row["how"] or got[1]["how"]
+        book.changed += 1
         extra = sum(map(len, mine.values()))
         text = f"和私库一致 {rows} 笔{f'（刚补 {added} 笔）' if added else ''}" if not extra else f"私库 {rows} 笔，窗口多 {extra} 笔"
         if kind == "option":
@@ -251,14 +352,18 @@ class Tape:
     def sync(self) -> None:
         self.reconcile("option")
         self.reconcile("dark")
+        if not self.oi and self.archive and (raw := self.archive("option_oi", "history")):
+            h = pd.read_csv(BytesIO(raw))
+            h = h[(h["OI日期"] < self.opt_day) & (h["OI日期"] >= str((pd.Timestamp(self.opt_day) - pd.Timedelta(days=6)).date()))]
+            self.oi = h.sort_values("OI日期").groupby("合约")["OI"].last().to_dict()
 
     def use_recorded(self) -> None:
         """盘中：GitHub 录到的方向和 Discord、私库用的是同一份，有就以它为准。"""
         self.recorded = (self.snapshots or sides.load)(self.opt_day)["quotes"] if not self.option_sync else self.recorded
         for r in self.options.all():
-            if q := self.recorded.get(sides.key(r["symbol"], r["ns"], r["price"], r["size"])):
-                side = sides.direction(r["right"], r["price"], r["ns"], q)
-                r["side"] = side if side != "unk" else r["side"]
+            if sides.key(r["symbol"], r["ns"], r["price"], r["size"]) in self.recorded:
+                self.judge(r)
+        self.options.changed += 1
 
     # ---------- 大盘和现价 ----------
     def refresh_index(self) -> None:
@@ -314,7 +419,8 @@ class Tape:
         if option[0] != self.opt_day:
             self.reset_option(*option)
         if not self.multi:
-            self.multi, self.void = of.condition_sets(ad._get(f"{of.BASE}/meta/conditions/trade", {}, lm.session()))
+            self.how = {k: str(v) for k, v in ad._get(f"{of.BASE}/meta/conditions/trade", {}, lm.session()).items()}
+            self.multi, self.void = of.condition_sets(self.how)
 
     def active(self) -> bool:
         """股票在交易（含夜盘、盘前、盘后）。"""
@@ -338,7 +444,7 @@ class Tape:
                     stop.wait(max(0.1, gap - (time.time() - t0)))
             threading.Thread(target=run, daemon=True).start()
 
-        pools = {k: ThreadPoolExecutor(v) for k, v in {"opt": 10, "quote": 8, "chain": 4, "dark": 4}.items()}
+        pools = {k: ThreadPoolExecutor(v) for k, v in {"opt": 10, "quote": 8, "chain": 4, "dark": 4, "color": 6}.items()}
         chain_day = [None]  # 收盘后名单完整读过一次就不再读
 
         def prepare(n):
@@ -357,7 +463,8 @@ class Tape:
 
         def quotes(n):
             if self.option_live():
-                top = sorted(self.premium, key=self.premium.get, reverse=True)[:POLL_TOP]
+                money = {c: v for part in list(self.traded.values()) for c, v in part.items()}
+                top = sorted(money, key=money.get, reverse=True)[:POLL_TOP]
                 list(pools["quote"].map(self.snap, [top[i:i + 100] for i in range(0, len(top), 100)]))
 
         def dark(n):
@@ -387,26 +494,29 @@ class Tape:
         loop("报价", 1, quotes)
         loop("暗池", STEP, dark, 600)
         loop("暗池补数", 60, history)
+        loop("暗池颜色", 1, lambda n: self.color_dark(pools["color"]))
         loop("方向补录", 300, recorded, 1800)
         loop("私库对账", 600, archived, 600)
 
     def state(self) -> dict:
-        now, opts, dark = pd.Timestamp.now(tz=ad.NY), self.options.all(), self.dark.all()
+        self.combine()
+        now, dark = pd.Timestamp.now(tz=ad.NY), self.dark.all()
 
         def total(rows):
             out: dict[str, dict] = {}
             for r in rows:
-                b = out.setdefault(r["ticker"], {"ticker": r["ticker"], "n": 0, "money": 0.0, "bull": 0.0, "bear": 0.0, "unk": 0.0, "mid": 0.0, "ultra": 0})
+                b = out.setdefault(r["ticker"], {"ticker": r["ticker"], "n": 0, "money": 0.0, "bull": 0.0, "bear": 0.0, "unk": 0.0, "mid": 0.0, "combo": 0.0, "ultra": 0})
                 b["n"] += 1
                 b["money"] += r["money"]
-                b[r["side"]] += r["money"]
+                b["combo" if r.get("multi") else r["side"]] += r["money"]  # 组合的金额是各腿相加，不算进多空
                 b["ultra"] += r["ultra"]
             return sorted(out.values(), key=lambda b: -b["money"])
 
-        def show(rows):  # 最新 300 笔，加上全天所有超大单
-            return [{k: v for k, v in r.items() if k not in ("at", "prev", "ns", "symbol")} for i, r in enumerate(rows) if i < 300 or r["ultra"]]
+        def recent(rows, slim):  # 最新 300 笔，加上全天所有超大单
+            return [slim(r) for i, r in enumerate(rows) if i < 300 or r["ultra"]]
         lag = sorted(self.lag)
-        return {"day": self.day, "option_day": self.opt_day, "now": now.strftime("%H:%M:%S"), "top": TOP, "live": self.active(), "index": self.index, "options": show(opts), "dark": show(dark),
-                "option_total": total(opts), "dark_total": total(dark), "errors": sorted(self.err), "lag": round(lag[len(lag) // 2], 1) if lag else None,
+        return {"day": self.day, "option_day": self.opt_day, "now": now.strftime("%H:%M:%S"), "top": TOP, "live": self.active(), "index": self.index,
+                "options": recent(self.orders, slim_order), "dark": recent(dark, slim_dark),
+                "option_total": total(self.orders), "dark_total": total(dark), "errors": sorted(self.err), "lag": round(lag[len(lag) // 2], 1) if lag else None,
                 "option_live": self.option_live(), "option_sync": self.option_sync, "dark_sync": self.dark_sync, "option_ready": bool(self.known), "dark_ready": f"{len(self.dark_done)}/{len(self.dark_names)}"
                 if len(self.dark_done) < len(self.dark_names) else "", "stale": self.active() and bool(self.ok) and time.time() - self.ok.get("暗池", 0) > 30}

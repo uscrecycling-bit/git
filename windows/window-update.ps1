@@ -1,0 +1,66 @@
+﻿# 自动更新实时大单窗口：先下载新版试跑，没问题才换上；换上后打不开就退回旧版。盘中（9:20-16:20）不更新。不问钥匙。
+param([string]$Home2 = "$env:USERPROFILE\sqrc", [string]$Ref = "main", [switch]$Force, [string]$Break = "")
+$ErrorActionPreference = "Stop"
+$ProgressPreference = "SilentlyContinue"
+[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+$app = "$Home2\window"
+$py = "$Home2\window-venv\Scripts\python.exe"
+New-Item -ItemType Directory -Force "$Home2\logs" | Out-Null
+function Note($t) { $line = "$(Get-Date -Format 'yyyy-MM-dd HH:mm') $t"; Write-Host $line; Add-Content "$Home2\logs\window-update.log" $line -Encoding UTF8 }
+function Get-App($Ref, $to) {     # 固定到同一个版本下载，全部成功才算
+    $base = "https://raw.githubusercontent.com/uscrecycling-bit/git"
+    try { $Ref = (Invoke-RestMethod -UseBasicParsing "https://api.github.com/repos/uscrecycling-bit/git/commits/$Ref").sha } catch { }
+    if (Test-Path $to) { Remove-Item $to -Recurse -Force }
+    New-Item -ItemType Directory -Force $to | Out-Null
+    $list = "$to\files.txt"
+    Invoke-WebRequest -UseBasicParsing "$base/$Ref/windows/window-files.txt" -OutFile $list
+    foreach ($f in (Get-Content $list | Where-Object { $_.Trim() })) {
+        $out = "$to\$($f.Trim() -replace '/', '\')"
+        New-Item -ItemType Directory -Force (Split-Path $out) | Out-Null
+        Invoke-WebRequest -UseBasicParsing "$base/$Ref/$($f.Trim())" -OutFile $out
+    }
+    Remove-Item $list
+}
+function Up($port) { try { @((Invoke-RestMethod -UseBasicParsing "http://127.0.0.1:$port/data" -TimeoutSec 5).options).Count -ge 0 } catch { $false } }
+function Running { @(Get-CimInstance Win32_Process -Filter "Name like 'python%'" | Where-Object { $_.CommandLine -like "*$app\scripts\live_window.py*" }) }
+function Halt { Running | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }; Start-Sleep 2 }
+function Swap($from) { Get-ChildItem $app -Force | Remove-Item -Recurse -Force; Copy-Item "$from\*" $app -Recurse -Force }
+function Open-Quiet {     # 不能用管道等输出：窗口程序会一直占着，要等它关掉才返回
+    $q = Start-Process powershell.exe -ArgumentList "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "`"$app\windows\window.ps1`"", "-Home2", "`"$Home2`"", "-Quiet" -WindowStyle Hidden -PassThru
+    $null = $q.Handle
+    $q.WaitForExit(90000) -and $q.ExitCode -eq 0
+}
+
+$et = [TimeZoneInfo]::ConvertTimeFromUtc([datetime]::UtcNow, [TimeZoneInfo]::FindSystemTimeZoneById("Eastern Standard Time"))
+$t = $et.ToString("HH:mm")
+if (-not $Force -and $et.DayOfWeek -notin "Saturday", "Sunday" -and $t -ge "09:20" -and $t -le "16:20") { Note "盘中不更新"; exit 0 }
+try { Get-App $Ref "$app.new" } catch { Note "没有下载成功，继续用旧版"; exit 0 }
+if ($Break) { Set-Content "$app.new\scripts\live_window.py" $Break }     # 只给自动测试用：故意弄坏新版
+$changed = Get-ChildItem "$app.new" -Recurse -File | Where-Object {
+    $old = "$app$($_.FullName.Substring("$app.new".Length))"
+    -not (Test-Path $old) -or (Get-FileHash $old).Hash -ne (Get-FileHash $_.FullName).Hash }
+if (-not $changed) { Remove-Item "$app.new" -Recurse -Force; Note "已经是最新 [same]"; exit 0 }
+
+# 先用假数据在另一个端口试开新版
+$env:PYTHONUTF8 = "1"
+$env:PYTHONDONTWRITEBYTECODE = "1"
+$p = Start-Process $py -ArgumentList "`"$app.new\scripts\live_window.py`"", "--demo", "--port", "8766" -WorkingDirectory "$app.new" -WindowStyle Hidden -PassThru
+$good = $false
+foreach ($i in 1..30) { Start-Sleep 1; if (Up 8766) { $good = $true; break }; if ($p.HasExited) { break } }
+Get-CimInstance Win32_Process -Filter "Name like 'python%'" | Where-Object { $_.CommandLine -like "*$app.new\scripts\live_window.py*" } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+Start-Sleep 1
+if (-not $good) { Remove-Item "$app.new" -Recurse -Force; Note "新版试开失败，继续用旧版 [keep]"; exit 0 }
+
+$was = @(Running).Count -gt 0
+if (Test-Path "$app.old") { Remove-Item "$app.old" -Recurse -Force }
+Copy-Item $app "$app.old" -Recurse -Force
+if ($was) { Halt }
+Swap "$app.new"
+if ($was -and -not (Open-Quiet)) {
+    Halt
+    Swap "$app.old"
+    Open-Quiet | Out-Null
+    Note "新版打不开，已退回旧版 [rollback]"
+} else { Note "已更新 [updated]" }
+Remove-Item "$app.new" -Recurse -Force
+exit 0
