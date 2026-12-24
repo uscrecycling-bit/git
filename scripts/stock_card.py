@@ -1,0 +1,177 @@
+"""单股图（用户 2026-12-24：“关键不是多”）：四格，每格只回答一个问题。
+
+① 价格：趋势和支撑压力（20/60/200 日线、锚定均价、筹码密集区）② 量：突破真不真 ③ 主力：钱在进还是在走 ④ 情绪：太怕还是太贪
+输入 = alpaca_live_client.py --mode bars --json 的结果，加私库已存的资金和暗池。不取行情，不碰账户；图不能公开。
+python scripts/stock_card.py <代码> <结果.json> <私库目录> <输出.png>
+"""
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(ROOT), str(ROOT / "scripts")]
+import main_force_chart as mf  # noqa: E402
+
+from quant_lab import fear_greed as fg  # noqa: E402
+
+SHOW = 60  # 画多少个交易日
+VALUE = 0.7  # 筹码密集区 = 成交量最集中的 70%
+
+
+def daily(rows: list) -> pd.DataFrame:
+    d = pd.DataFrame([r[:6] for r in rows], columns=["t", "Open", "High", "Low", "Close", "Volume"])
+    d.index = pd.to_datetime(d.pop("t").str[:10])
+    return d
+
+
+def adx(d: pd.DataFrame, n: int = 14) -> pd.DataFrame:
+    up, down, prior = d["High"].diff(), -d["Low"].diff(), d["Close"].shift()
+    tr = pd.concat([d["High"] - d["Low"], (d["High"] - prior).abs(), (d["Low"] - prior).abs()], axis=1).max(axis=1)
+
+    def smooth(x):
+        return x.ewm(alpha=1 / n, adjust=False).mean()
+    plus, minus = (100 * smooth(a.where((a > b) & (a > 0), 0.0)) / smooth(tr) for a, b in ((up, down), (down, up)))
+    return pd.DataFrame({"+DI": plus, "-DI": minus, "ADX": smooth(100 * (plus - minus).abs() / (plus + minus).replace(0, np.nan)), "ATR": smooth(tr)})
+
+
+def anchor(d: pd.DataFrame) -> pd.Timestamp:
+    """锚点 = 近 60 天成交量最大的那天：大资金换手最多，从那天起算平均成本。"""
+    return d["Volume"].tail(SHOW).idxmax()
+
+
+def avwap(m30: pd.DataFrame, start: pd.Timestamp) -> float | None:
+    x = m30[m30.index >= start]
+    price = (x["High"] + x["Low"] + x["Close"]) / 3
+    return float((price * x["Volume"]).sum() / x["Volume"].sum()) if x["Volume"].sum() else None
+
+
+def profile(m30: pd.DataFrame, bins: int = 40) -> tuple[pd.Series, float, float, float]:
+    """(每档成交量, 最密价位, 密集区下沿, 上沿)。每根 30 分钟线的量平均摊在它的高低价之间。"""
+    lo, hi = float(m30["Low"].min()), float(m30["High"].max())
+    edge = np.linspace(lo, hi, bins + 1)
+    vol = np.zeros(bins)
+    for h, low, v in m30[["High", "Low", "Volume"]].to_numpy():
+        part = np.clip(np.minimum(h, edge[1:]) - np.maximum(low, edge[:-1]), 0, None)
+        if part.sum() > 0:
+            vol += v * part / part.sum()
+        else:
+            vol[min(bins - 1, int(np.searchsorted(edge, low, side="right")) - 1)] += v
+    top = int(vol.argmax())
+    a = b = top
+    while vol[a:b + 1].sum() < VALUE * vol.sum():  # 从最密处往两边扩，先吃量大的一边
+        left, right = vol[a - 1] if a else -1, vol[b + 1] if b < bins - 1 else -1
+        a, b = (a - 1, b) if left >= right else (a, b + 1)
+    mid = (edge[:-1] + edge[1:]) / 2
+    return pd.Series(vol, index=mid), float(mid[top]), float(edge[a]), float(edge[b + 1])
+
+
+def view(d: pd.DataFrame, m30: pd.DataFrame, spy: pd.Series, mood: pd.Series) -> dict:
+    """图上和结论用的数字；只描述，不给买卖建议。"""
+    c, last = d["Close"], float(d["Close"].iloc[-1])
+    ma = {n: float(c.rolling(n).mean().iloc[-1]) for n in (20, 60, 200)}
+    x = adx(d).iloc[-1]
+    start = anchor(d)
+    day = start.tz_localize(m30.index.tz) if m30.index.tz is not None else start
+    both = pd.concat([c, spy], axis=1, keys=["a", "b"]).dropna()
+    strong = float(both["a"].iloc[-1] / both["a"].iloc[-21] - both["b"].iloc[-1] / both["b"].iloc[-21]) if len(both) > 20 else None
+    _, poc, low, high = profile(m30)
+    above = sum(last > v for v in ma.values() if v == v)
+    return {"last": last, "ma": ma, "adx": float(x["ADX"]), "atr": float(x["ATR"]), "anchor": start, "avwap": avwap(m30, day), "poc": poc, "low": low, "high": high,
+            "rs20": strong, "mood": float(mood.dropna().iloc[-1]) if mood.notna().any() else None,
+            "trend": "盘整" if x["ADX"] < 20 else "偏多" if above == 3 else "偏空" if above == 0 else "分歧"}
+
+
+def force(ticker: str, folder: Path) -> pd.DataFrame:
+    for p in (ROOT / "data" / "flow" / f"{ticker}.csv", folder / "flow" / f"{ticker}.csv"):
+        if p.is_file():
+            d = mf.table(ticker, pd.read_csv(p), mf.dark_days(folder))
+            return d.assign(日期=pd.to_datetime(d["日期"])).set_index("日期")
+    return pd.DataFrame()
+
+
+def draw(ticker: str, d: pd.DataFrame, m30: pd.DataFrame, v: dict, f: pd.DataFrame, mood: pd.Series, out: Path, stamp: str) -> None:
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    plt.rcParams["font.family"] = ["Noto Sans CJK SC", "DejaVu Sans"]
+    plt.rcParams["axes.unicode_minus"] = False
+    q = d.tail(SHOW)
+    at, n = {k: i for i, k in enumerate(q.index)}, len(q)
+    fig, ax = plt.subplots(4, 1, figsize=(9.6, 13.4), facecolor=mf.BG, gridspec_kw={"height_ratios": [4.4, 1.2, 1.5, 1.3], "hspace": 0.33})
+    titles = ("① 价格：黄 20 日，蓝 60 日，紫 200 日；右边灰条 = 哪个价位换手最多", "② 成交量（万股）：亮色 = 平时 1.5 倍以上", "③ 主力累计净额（亿美元）：往上 = 钱在进", "④ 恐慌贪婪：0 最怕，100 最贪")
+    for a, t in zip(ax, titles, strict=True):
+        a.set_facecolor(mf.BG)
+        a.set_title(t, loc="left", color=mf.FG, fontsize=13.5, pad=8)
+        a.tick_params(colors=mf.DIM, labelsize=11, length=0)
+        a.grid(axis="y", color=mf.GRID, lw=0.8)
+        a.set_axisbelow(True)
+        a.set_xlim(-1, n + 10)
+        a.set_xticks(range(0, n, 8), [f"{k.month}/{k.day}" for k in q.index[::8]])
+        for s in a.spines.values():
+            s.set_visible(False)
+    color = [mf.UP if x >= o else mf.DOWN for o, x in zip(q["Open"], q["Close"], strict=True)]
+    a = ax[0]
+    a.axhspan(v["low"], v["high"], color=mf.LINE, alpha=0.09, lw=0)
+    vol, *_ = profile(m30)
+    a.barh(vol.index, vol / vol.max() * 9, left=n + 0.5, height=(vol.index[1] - vol.index[0]) * 0.8, color="#59616e")
+    a.vlines(range(n), q["Low"], q["High"], color=color, lw=1)
+    a.bar(range(n), (q["Close"] - q["Open"]).abs().clip(lower=v["atr"] * 0.03), bottom=q[["Open", "Close"]].min(axis=1), width=0.64, color=color)
+    for k, c in ((20, "#e8b44c"), (60, mf.LINE), (200, "#c9a7ff")):
+        a.plot(range(n), d["Close"].rolling(k).mean().tail(n), color=c, lw=1.6)
+    if v["avwap"]:
+        a.plot([at[v["anchor"]], n - 1], [v["avwap"]] * 2, color=mf.FG, lw=1.3, ls=(0, (5, 3)))
+        a.annotate(f"{v['anchor'].month}/{v['anchor'].day} 起均价 {v['avwap']:.0f}", (at[v["anchor"]], v["avwap"]), xytext=(2, -13), textcoords="offset points", color=mf.FG, fontsize=10.5)
+    wide = q["Volume"] / d["Volume"].rolling(20).mean().shift().tail(n) >= 1.5
+    ax[1].bar(range(n), q["Volume"] / 1e4, width=0.64, color=[c if w else "#3a414d" for c, w in zip(color, wide, strict=True)])
+    if len(f):
+        f = f[f.index >= q.index[0]]
+        total = (f["主力净额"].cumsum() / 1e8)
+        xs = [at[k] for k in f.index if k in at]
+        ax[2].plot(xs, total[[k in at for k in f.index]], color=mf.LINE, lw=2, marker="o", ms=4)
+        ax[2].axhline(0, color=mf.DIM, lw=1)
+        ax[2].text(xs[-1] + 1, total.iloc[-1], f"{total.iloc[-1]:+.1f}", color=mf.FG, fontsize=12, va="center")
+        ax[2].margins(y=0.2)
+    else:
+        ax[2].text(n / 2, 0.5, "这只股票还没有主力资金记录", color=mf.DIM, ha="center", fontsize=12)
+    m = mood.reindex(q.index)
+    ax[3].plot(range(n), m, color="#e8b44c", lw=2)
+    for y, c in ((25, mf.UP), (75, mf.DOWN)):
+        ax[3].axhline(y, color=c, lw=1, ls=(0, (4, 3)))
+    ax[3].set(ylim=(10, 90), yticks=[25, 50, 75])
+    if v["mood"] is not None:
+        ax[3].text(n, v["mood"], f"{v['mood']:.0f}", color=mf.FG, fontsize=12, va="center")
+    fig.suptitle(f"{ticker}  {v['last']:.2f}", x=0.07, y=0.972, ha="left", color=mf.FG, fontsize=22, fontweight="bold")
+    strong = "" if v["rs20"] is None else f" · 20 天比 SPY {'强' if v['rs20'] >= 0 else '弱'} {abs(v['rs20']):.1%}"
+    fig.text(0.07, 0.932, f"{v['trend']}（ADX {v['adx']:.0f}）{strong} · 筹码密集区 {v['low']:.0f}–{v['high']:.0f} · 每天波动约 {v['atr']:.1f}", color=mf.DIM, fontsize=12.5)
+    fig.text(0.07, 0.02, f"{stamp}。数据：Alpaca。主力 = 交易所单笔 ≥20 万 + 暗池 ≥100 万，买卖为推断。仅供研究，不构成投资建议。", color=mf.DIM, fontsize=10)
+    fig.subplots_adjust(left=0.075, right=0.98, top=0.895, bottom=0.065)
+    fig.savefig(out, dpi=125, facecolor=mf.BG)
+    plt.close(fig)
+
+
+def main(argv: list[str]) -> int:
+    ticker, folder, out = argv[0].upper(), Path(argv[2]), Path(argv[3])
+    got = json.loads(Path(argv[1]).read_text(encoding="utf-8"))
+    d, spy = daily(got["daily"]), daily(got["spy"])["Close"]
+    m = pd.DataFrame([r[:6] for r in got["m30"]], columns=["t", "Open", "High", "Low", "Close", "Volume"])
+    m.index = pd.to_datetime(m.pop("t"), utc=True).dt.tz_convert("America/New_York")
+    m = m[m.index >= d.index[-min(SHOW, len(d))].tz_localize(m.index.tz)]
+    long = folder / "kline" / f"{ticker}.csv"  # 恐慌贪婪要三年日线
+    old = pd.read_csv(long, index_col=0, parse_dates=True)[["Close", "Volume"]] if long.is_file() else d[["Close", "Volume"]]
+    whole = pd.concat([old[old.index < d.index[0]], d[["Close", "Volume"]]])
+    opt = ROOT / "data" / "options_hist" / f"{ticker}.csv"
+    mood = fg.score(fg.components(whole, pd.read_csv(opt, index_col=0, parse_dates=True) if opt.is_file() else None))
+    v = view(d, m, spy, mood)
+    draw(ticker, d, m, v, force(ticker, folder), mood, out, got["text"])
+    print(json.dumps({**v, "anchor": str(v["anchor"].date())}, ensure_ascii=False))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
