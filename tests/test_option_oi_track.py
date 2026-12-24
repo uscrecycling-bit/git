@@ -50,3 +50,11 @@ def test_report_waits_for_new_oi_and_sends_once(tmp_path, monkeypatch):
     oi.main([*args, "--report"])
     oi.main([*args, "--report"])
     assert len(sent) == 1 and "OI 100→1,100" in sent[0]
+
+
+def test_other_tickers_listed_after_watch():
+    rows = [trade("A", 200, 1000, 2e6), {**trade("B", 700, 1000, 3e6), "代码": "SPY"}]
+    d = oi.day_contracts(pd.DataFrame(rows), {"NVDA": 200.0, "SPY": 700.0})
+    hist = pd.DataFrame([[c, day, v] for c in "AB" for day, v in (("2026-12-22", 1), ("2026-12-23", 1001))], columns=oi.HIST)
+    t = oi.text(oi.compare(d, hist), [])
+    assert t.index("SPY：新开 1") < t.index("【其他股票】") < t.index("NVDA：新开 1")

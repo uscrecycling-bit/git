@@ -24,8 +24,8 @@ from quant_lab import alpaca_options as ao  # noqa: E402
 from quant_lab import live_monitor as lm  # noqa: E402
 from quant_lab import sip_sessions as ss  # noqa: E402
 
-KEEP_DAYS, TOP, FOLLOW = 6, 8, 6  # 跟踪最近几个交易日的大单；每天列几笔；另列几笔后续
-WATCH = ["SPY", "QQQ", "SPX", "IWM", "SMH"]  # 用户 2026-12-23：早报只跟踪这 5 只；其他照存私库
+KEEP_DAYS, TOP, FOLLOW = 6, 6, 8  # 跟踪最近几个交易日的大单；每天列几笔；另列几笔后续
+WATCH = ["SPY", "QQQ", "SPX", "IWM", "SMH"]  # 用户 2026-12-23：重点 5 只排最前，其他也跟踪
 OPEN, CLOSE = 0.5, -0.3  # OI 变化 ÷ 当天大单张数
 HIST = ["合约", "OI日期", "OI"]
 README = """# 期权大单 OI 跟踪（自动更新，只读）
@@ -115,7 +115,7 @@ def follow(past: list[pd.DataFrame], hist: pd.DataFrame, today: str) -> list[str
     """前几天判断为新开仓的，后来 OI 怎样了。"""
     out, seen = [], set()
     for d in past:
-        for _, r in d[(d["推断"] == "新开仓") & d["代码"].isin(WATCH)].iterrows():
+        for _, r in d[(d["推断"] == "新开仓")].iterrows():
             line = hist[(hist["合约"] == r["合约"]) & (hist["OI日期"] >= r["日期"])].sort_values("OI日期")
             if r["合约"] in seen or len(line) < 2 or line["OI日期"].iloc[-1] < today:
                 continue
@@ -123,27 +123,33 @@ def follow(past: list[pd.DataFrame], hist: pd.DataFrame, today: str) -> list[str
             v = line["OI"].tolist()
             gone = (max(v) - v[-1]) / r["变化"] if r["变化"] else 0
             word = "⚠️ 在撤" if gone >= 0.5 else "继续加" if v[-1] > v[0] * 1.1 else "还在"
-            out.append((r["成交额"], f"{name(r)}（{r['日期'][5:]}）OI {'→'.join(num(x) for x in v[-4:])} {word}"))
-    return [t for _, t in sorted(out, reverse=True)[:FOLLOW]]
+            out.append((r["代码"] in WATCH, r["成交额"], f"{name(r)}（{r['日期'][5:]}）OI {'→'.join(num(x) for x in v[-4:])} {word}"))
+    return [t for *_, t in sorted(out, reverse=True)[:FOLLOW]]
+
+
+def ticker_line(t: str, x: pd.DataFrame) -> str:
+    n, new = x["推断"].value_counts(), x[x["推断"] == "新开仓"]
+    by = "、".join(f"{w} {lm.money(new.loc[new['类型'] == w, '成交额'].sum())}" for w in ("看涨", "看跌") if (new["类型"] == w).any())
+    return (f"{t}：新开 {n.get('新开仓', 0)}{f'（{by}）' if by else ''}，平仓 {n.get('平仓', 0)}，看不出 {n.get('看不出', 0)}"
+            + (f"，缺数据 {n['缺数据']}" if n.get("缺数据") else ""))
+
+
+def picks(d: pd.DataFrame, top: int) -> list[str]:
+    new = d[d["推断"] == "新开仓"].copy()
+    new["_"] = new["组合"].eq("是")  # 组合单排后面
+    return [f"{lean(r)} {name(r)} {lm.money(r['成交额'])}｜大单 {num(r['大单张数'])} 张｜OI {num(r['前OI'])}→{num(r['后OI'])}"
+            for _, r in new.sort_values(["_", "成交额"], ascending=[True, False]).head(top).iterrows()] or ["没有"]
 
 
 def text(d: pd.DataFrame, later: list[str]) -> str:
-    day, d = d["日期"].iloc[0], d[d["代码"].isin(WATCH)]
-    new = d[(d["推断"] == "新开仓")].copy()
-    new["_"] = new["组合"].eq("是")
+    day, first = d["日期"].iloc[0], d["代码"].isin(WATCH)
     lines = [f"🔎 期权大单 OI 跟踪（{day[5:]} 的大单，OI 今早更新）",
-             f"结论：{d['合约'].nunique()} 个大单合约，多半新开仓 {(d['推断'] == '新开仓').sum()} 个、平仓 {(d['推断'] == '平仓').sum()} 个。", ""]
-    for t in WATCH:
-        x = d[d["代码"] == t]
-        n, new_ = x["推断"].value_counts(), x[x["推断"] == "新开仓"]
-        by = [f"{w} {lm.money(new_.loc[new_['类型'] == w, '成交额'].sum())}" for w in ("看涨", "看跌") if (new_["类型"] == w).any()]
-        lines.append(f"{t}：" + (f"新开 {n.get('新开仓', 0)}{'（' + '、'.join(by) + '）' if by else ''}，平仓 {n.get('平仓', 0)}，看不出 {n.get('看不出', 0)}"
-                                 + (f"，缺数据 {n['缺数据']}" if n.get("缺数据") else "") if len(x) else "没有大单"))
-    lines += ["", "【先看这几笔：钱大，OI 也跟着增加】"]
-    for _, r in new.sort_values(["_", "成交额"], ascending=[True, False]).head(TOP).iterrows():
-        lines.append(f"{lean(r)} {name(r)} {lm.money(r['成交额'])}｜大单 {num(r['大单张数'])} 张｜OI {num(r['前OI'])}→{num(r['后OI'])}")
-    if new.empty:
-        lines.append("没有")
+             f"结论：{len(d)} 个大单合约，多半新开仓 {(d['推断'] == '新开仓').sum()} 个、平仓 {(d['推断'] == '平仓').sum()} 个。", "", "【重点 5 只】"]
+    lines += [ticker_line(t, d[d["代码"] == t]) if (d["代码"] == t).any() else f"{t}：没有大单" for t in WATCH]
+    lines += ["", "钱大、OI 也跟着增加的：", *picks(d[first], TOP), "", "【其他股票】"]
+    rest = d[~first]
+    order = rest.groupby("代码")["成交额"].sum().sort_values(ascending=False).index
+    lines += [ticker_line(t, rest[rest["代码"] == t]) for t in order] + ["", "钱大、OI 也跟着增加的：", *picks(rest, TOP)] if len(rest) else ["没有大单"]
     if later:
         lines += ["", "【前几天的，后来怎样】", *later]
     return "\n".join([*lines, "", "看图时问三件事：价格到了什么位置？OI 连续几天在加吗？到期前有没有财报？",
