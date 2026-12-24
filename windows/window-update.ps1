@@ -35,7 +35,7 @@ if ($Break) { Set-Content "$app.new\scripts\live_window.py" $Break }     # 只�
 $changed = Get-ChildItem "$app.new" -Recurse -File | Where-Object {
     $old = "$app$($_.FullName.Substring("$app.new".Length))"
     -not (Test-Path $old) -or (Get-FileHash $old).Hash -ne (Get-FileHash $_.FullName).Hash }
-if (-not $changed) { Remove-Item "$app.new" -Recurse -Force; Note "已经是最新"; exit 0 }
+if (-not $changed) { Remove-Item "$app.new" -Recurse -Force; Note "已经是最新 [same]"; exit 0 }
 
 # 先用假数据在另一个端口试开新版
 $env:PYTHONUTF8 = "1"
@@ -45,7 +45,7 @@ $good = $false
 foreach ($i in 1..30) { Start-Sleep 1; if (Up 8766) { $good = $true; break }; if ($p.HasExited) { break } }
 Get-CimInstance Win32_Process -Filter "Name like 'python%'" | Where-Object { $_.CommandLine -like "*$app.new\scripts\live_window.py*" } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
 Start-Sleep 1
-if (-not $good) { Remove-Item "$app.new" -Recurse -Force; Note "新版试开失败，继续用旧版"; exit 0 }
+if (-not $good) { Remove-Item "$app.new" -Recurse -Force; Note "新版试开失败，继续用旧版 [keep]"; exit 0 }
 
 $was = @(Running).Count -gt 0
 if (Test-Path "$app.old") { Remove-Item "$app.old" -Recurse -Force }
@@ -56,7 +56,7 @@ if ($was -and -not (Open-Quiet)) {
     Halt
     Swap "$app.old"
     Open-Quiet | Out-Null
-    Note "新版打不开，已退回旧版"
-} else { Note "已更新" }
+    Note "新版打不开，已退回旧版 [rollback]"
+} else { Note "已更新 [updated]" }
 Remove-Item "$app.new" -Recurse -Force
 exit 0
