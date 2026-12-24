@@ -25,14 +25,15 @@ def test_compare_uses_same_day_close_minus_prior_close():
     assert got == {"A": "新开仓", "B": "平仓", "C": "看不出", "D": "缺数据", "E": "缺数据"}
 
 
-def test_follow_and_text():
+def test_follow_and_text(monkeypatch):
+    monkeypatch.setattr(oi, "WATCH", ["NVDA", "SPY"])
     day = oi.day_contracts(pd.DataFrame([trade("A", 200, 1000, 2e6)]), {"NVDA": 200.0})
     hist = pd.DataFrame([["A", "2026-12-22", 100], ["A", "2026-12-23", 1100], ["A", "2026-12-24", 300]], columns=oi.HIST)
     d = oi.compare(day, hist)
     later = oi.follow([d], hist, "2026-12-24")
     assert len(later) == 1 and "在撤" in later[0] and oi.follow([d], hist, "2026-12-28") == []
     t = oi.text(d, later)
-    assert "新开仓 1" in t and "OI 100→1,100" in t and "不构成投资建议" in t
+    assert "NVDA：新开 1（看涨 200万），平仓 0" in t and "SPY：没有大单" in t and "OI 100→1,100" in t and "不构成投资建议" in t
 
 
 def test_report_waits_for_new_oi_and_sends_once(tmp_path, monkeypatch):
@@ -42,6 +43,7 @@ def test_report_waits_for_new_oi_and_sends_once(tmp_path, monkeypatch):
     monkeypatch.setattr(oi, "closes", lambda day: {"NVDA": 200.0})
     monkeypatch.setattr(oi, "fetch", lambda want, today: now[0])
     monkeypatch.setattr(oi, "send", lambda m: sent.append(m) or True)
+    monkeypatch.setattr(oi, "WATCH", ["NVDA"])
     args = [str(tmp_path)]
     assert oi.main(args) == 0 and oi.main([*args, "--report"]) == 0 and not sent  # 只有底数，还不能报
     now[0] = pd.DataFrame([["A", "2026-12-23", 1100.0]], columns=oi.HIST)
