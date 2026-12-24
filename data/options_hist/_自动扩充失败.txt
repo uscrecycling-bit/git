@@ -4,3 +4,6 @@ BRK-B HTTPError
 ALAB TypeError
 BRK-A HTTPError
 PBR-A HTTPError
+HEI-A HTTPError
+MOG-A HTTPError
+BF-B HTTPError
