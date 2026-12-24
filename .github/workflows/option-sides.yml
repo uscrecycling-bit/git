@@ -8,16 +8,37 @@ on:
     # 都没启动时，alpaca_live_client.py 会补启动。不能更早：单个作业最长 6 小时
     - cron: "7,27,47 12-13 * * 1-5"
   workflow_dispatch:
+    inputs:
+      check:
+        description: "只测实时连接，不录制（不要在录制时用，会抢连接）"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 concurrency:
-  group: option-sides
+  group: ${{ inputs.check && 'option-sides-check' || 'option-sides' }}
   cancel-in-progress: false
 
 jobs:
+  check:
+    if: inputs.check
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -q pandas numpy requests msgpack "websocket-client>=1.8,<2"
+      - name: 测连接
+        env:
+          APCA_API_KEY_ID: ${{ secrets.APCA_API_KEY_ID }}
+          APCA_API_SECRET_KEY: ${{ secrets.APCA_API_SECRET_KEY }}
+        run: python scripts/option_side_recorder.py --check
   gate:
+    if: ${{ !inputs.check }}
     runs-on: ubuntu-latest
     outputs:
       open: ${{ steps.g.outputs.open }}
@@ -48,10 +69,13 @@ jobs:
         env:
           APCA_API_KEY_ID: ${{ secrets.APCA_API_KEY_ID }}
           APCA_API_SECRET_KEY: ${{ secrets.APCA_API_SECRET_KEY }}
-        run: nohup python scripts/option_side_recorder.py --until 12:50 --out sides.enc > rec.log 2>&1 &
+        run: nohup bash -c 'until python scripts/option_side_recorder.py --until 12:50 --out sides.enc; do echo 程序退出，重启; sleep 2; done' > rec.log 2>&1 &
       - run: python scripts/option_side_recorder.py --wait 10:12
       - uses: actions/upload-artifact@v4
         with: {name: "option-sides-${{ needs.gate.outputs.day }}-1012", path: sides.enc, retention-days: 1, overwrite: true, if-no-files-found: warn}
+      - run: python scripts/option_side_recorder.py --wait 11:12
+      - uses: actions/upload-artifact@v4
+        with: {name: "option-sides-${{ needs.gate.outputs.day }}-1112", path: sides.enc, retention-days: 1, overwrite: true, if-no-files-found: warn}
       - run: python scripts/option_side_recorder.py --wait 12:12
       - uses: actions/upload-artifact@v4
         with: {name: "option-sides-${{ needs.gate.outputs.day }}-1212", path: sides.enc, retention-days: 1, overwrite: true, if-no-files-found: warn}
@@ -60,8 +84,29 @@ jobs:
         with: {name: "option-sides-${{ needs.gate.outputs.day }}-1250", path: sides.enc, retention-days: 1, overwrite: true, if-no-files-found: warn}
       - if: always()
         run: cat rec.log
+  # 下午班提前装好环境，12:50 上午班一断开就接上（原来要等上午班收尾再装环境，会空 1–2 分钟）
+  handoff:
+    needs: gate
+    if: needs.gate.outputs.open == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      early: ${{ steps.h.outputs.early }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -q pandas numpy requests msgpack "websocket-client>=1.8,<2"
+      - id: h
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python scripts/option_side_recorder.py --handoff 12:35 >> "$GITHUB_OUTPUT"
   pm:
-    needs: [gate, am]
+    needs: [gate, handoff]
     if: ${{ !cancelled() && needs.gate.outputs.open == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 355
@@ -75,10 +120,16 @@ jobs:
         env:
           APCA_API_KEY_ID: ${{ secrets.APCA_API_KEY_ID }}
           APCA_API_SECRET_KEY: ${{ secrets.APCA_API_SECRET_KEY }}
-        run: nohup python scripts/option_side_recorder.py --until 16:17 --out sides.enc > rec.log 2>&1 &
+        run: nohup bash -c 'until python scripts/option_side_recorder.py --until 16:17 --start ${{ needs.handoff.outputs.early == 'true' && '09:25' || '12:50' }} --out sides.enc; do echo 程序退出，重启; sleep 2; done' > rec.log 2>&1 &
+      - run: python scripts/option_side_recorder.py --wait 13:12
+      - uses: actions/upload-artifact@v4
+        with: {name: "option-sides-${{ needs.gate.outputs.day }}-1312", path: sides.enc, retention-days: 1, overwrite: true, if-no-files-found: warn}
       - run: python scripts/option_side_recorder.py --wait 14:12
       - uses: actions/upload-artifact@v4
         with: {name: "option-sides-${{ needs.gate.outputs.day }}-1412", path: sides.enc, retention-days: 1, overwrite: true, if-no-files-found: warn}
+      - run: python scripts/option_side_recorder.py --wait 15:12
+      - uses: actions/upload-artifact@v4
+        with: {name: "option-sides-${{ needs.gate.outputs.day }}-1512", path: sides.enc, retention-days: 1, overwrite: true, if-no-files-found: warn}
       - run: python scripts/option_side_recorder.py --wait 16:12
       - uses: actions/upload-artifact@v4
         with: {name: "option-sides-${{ needs.gate.outputs.day }}-1612", path: sides.enc, retention-days: 1, overwrite: true, if-no-files-found: warn}
