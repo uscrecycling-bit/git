@@ -16,3 +16,6 @@
 - [TSM](TSM.png)
 - [AAPL](AAPL.png)
 - [MSFT](MSFT.png)
+- [CRML](CRML.png)
+- [MP](MP.png)
+- [USAR](USAR.png)
