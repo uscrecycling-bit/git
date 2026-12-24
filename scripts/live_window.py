@@ -73,7 +73,7 @@ def hosts(port: int) -> set[str]:
 
 
 def server(source, port: int) -> ThreadingHTTPServer:
-    page = (ROOT / "scripts" / "live_window.html").read_bytes()
+    page = ROOT / "scripts" / "live_window.html"  # 每次重读：更新页面不用重启程序
 
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
@@ -81,7 +81,7 @@ def server(source, port: int) -> ThreadingHTTPServer:
             if self.headers.get("Host") not in hosts(self.server.server_port):
                 return self.reply(403, "text/plain", b"")  # 防止别的网页借域名读到
             if self.path == "/":
-                return self.reply(200, "text/html; charset=utf-8", page)
+                return self.reply(200, "text/html; charset=utf-8", page.read_bytes())
             if self.path == "/data":
                 return self.reply(200, "application/json", json.dumps(source.state(), ensure_ascii=False).encode())
             return self.reply(404, "text/plain", b"")
