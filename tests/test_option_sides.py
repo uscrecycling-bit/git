@@ -124,11 +124,11 @@ def test_prior_quote_used_only_when_after_quote_moved(monkeypatch, tmp_path):
     s = 1_000_000_000
     r.seen["C"].append(([1.0, 1.2, ns - 5 * s], ns - s))
     r.seen["C"].append(([1.5, 1.7, ns + 1], ns + s))
-    r.quote("C", ns, 1.2, 1)
-    assert r.quotes[sd.key("C", ns, 1.2, 1)][:2] == [1.0, 1.2] and r.how["成交前"] == 1
+    r.quote("C", ns, 1.2, 10000)
+    assert r.quotes[sd.key("C", ns, 1.2, 10000)][:2] == [1.0, 1.2] and r.how["成交前"] == 1
     late["t"] = "2026-12-24T14:42:39Z"
-    r.quote("C", ns, 1.2, 2)
-    assert r.quotes[sd.key("C", ns, 1.2, 2)][:2] == [2.0, 2.2] and r.how["成交时"] == 1
+    r.quote("C", ns, 1.2, 20000)
+    assert r.quotes[sd.key("C", ns, 1.2, 20000)][:2] == [2.0, 2.2] and r.how["成交时"] == 1
     r.seen["D"].append(([1.0, 1.2, ns - 5 * s], ns - 3 * s))  # 记得太早，不用
     assert r.before("D", ns) is None
 
@@ -147,3 +147,29 @@ def test_offline_warns_once_then_recovers(monkeypatch, tmp_path):
     r.offline()
     r.online()
     assert len(sent) == 2 and "断线" in sent[0] and "恢复" in sent[1]
+
+
+def test_sweep_fills_trades_missed_while_offline(tmp_path, monkeypatch):
+    from scripts import option_side_recorder as rec
+    import time as clock
+
+    r = rec.Recorder(tmp_path / "s.enc")
+    sym, ns = "NVDA270115C00200000", clock.time_ns() - 40_000_000_000
+    r.top = [sym]
+    r.seen[sym].append(([9.0, 10.0, ns - 5], ns - 500_000_000))
+    r.seen[sym].append(([12.0, 13.0, ns + 5], ns + 500_000_000))
+    t = {"symbol": sym, "time": pd.Timestamp(ns, tz="UTC").isoformat(), "price": 10.0, "size": 300}
+    fresh = {**t, "time": pd.Timestamp(clock.time_ns(), tz="UTC").isoformat()}
+    monkeypatch.setattr(rec.of, "big_trades", lambda *a: [t, fresh])
+    r.sweep()
+    r.sweep()
+    assert list(r.quotes.values()) == [[9.0, 10.0, ns - 5]] and r.how["补回"] == 1  # 只用成交之前的报价；刚成交的留到下一轮
+
+
+def test_smaller_trade_uses_polled_quote_without_request(tmp_path, monkeypatch):
+    from scripts import option_side_recorder as rec
+    r = rec.Recorder(tmp_path / "s.enc")
+    monkeypatch.setattr(rec.lm, "session", lambda: (_ for _ in ()).throw(AssertionError("不该请求")))
+    r.seen["NVDA270115C00200000"].append(([9.0, 10.0, 5], 6))
+    r.quote("NVDA270115C00200000", 10, 10.0, 300)
+    assert r.how["成交前"] == 1
