@@ -1,82 +1,25 @@
-# 逐笔主力资金回补：约 160 只（ETF + 大盘股 + 热门 + 电力 + 量子 + watchlist）每天一行汇总，存 data/flow/。
-# 每次最多跑约 5.3 小时，未补完的下次接着补；concurrency 保证同一时间只跑一个。
-# 不停补（用户 2026-12-05）：每 6 小时触发一轮 + 收盘后一轮，排队接力，基本 24 小时在跑；工作日限速给盘中监测让路，周末全速。
 name: 主力资金回补
-
 on:
-  schedule:
-    # 收盘后，冬令时 17:37 / 夏令时 18:37 美东。补最近一周的缺口。
-    - cron: "37 22 * * 1-5"
-    - cron: "7 */6 * * *"
-  # GitHub 常漏定时（2026-12-15 主力资金收盘后那轮没跑）：行情数据中心跑完就接着跑
-  workflow_run:
-    workflows: ["行情数据中心"]
-    types: [completed]
   workflow_dispatch:
-    inputs:
-      tickers:
-        description: 股票代码（空格分隔，留空 = 默认全名单）
-        default: ""
-      start:
-        description: 回补起始日（YYYY-MM-DD，留空 = 一年前）
-        default: ""
-      end:
-        description: 回补结束日（YYYY-MM-DD，含当天；留空 = 今天）
-        default: ""
-      rebuild:
-        description: 重算输入日期范围（用于修复成交额口径）
-        type: boolean
-        default: false
-
 permissions:
-  contents: write
-
-concurrency:
-  group: flow-backfill
-  cancel-in-progress: false
-
+  contents: read
 jobs:
-  backfill:
+  t:
     runs-on: ubuntu-latest
-    timeout-minutes: 350
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with: {repository: uscrecycling-bit/sqrc-data, token: "${{ secrets.SQRC_DATA_TOKEN }}", path: private, sparse-checkout: darkpool}
       - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - run: pip install -q pandas numpy requests matplotlib
-      - name: 回补
-        env:
+        with: {python-version: "3.12"}
+      - run: pip install -q pandas numpy requests
+      - env:
           APCA_API_KEY_ID: ${{ secrets.APCA_API_KEY_ID }}
           APCA_API_SECRET_KEY: ${{ secrets.APCA_API_SECRET_KEY }}
-          FLOW_START: ${{ inputs.start }}
-          FLOW_END: ${{ inputs.end }}
-          FLOW_TICKERS: ${{ inputs.tickers }}
-          FLOW_REBUILD: ${{ inputs.rebuild && '1' || '0' }}
+          APCA_MIN_INTERVAL: "0.03"
         run: |
-          # 定时运行也补完整历史（一年 / 第二层 120 天），新日期优先；预算约 5.3 小时，用完下一轮接着补
-          export FLOW_BUDGET_MIN=320
-          export FLOW_AUTO_ADD=60   # 每轮按成交额自动多补 60 只（用户 2026-12-06：“我需要每日的数据”）
-          export FLOW_NEW_DAYS=60   # 自动扩充的只补最近 60 天，先求覆盖面
-          # 免费档 200 次/分钟由主力资金和期权两条流水线平分（各约 100 次/分钟）；两条都日夜在跑，周末也不再单独全速（2026-12-07）
-          export APCA_MIN_INTERVAL=0.6
-          # 自动升级：识别到 Algo Trader Plus（1 万次/分钟）就全速，不再给盘中让路；每轮多补 300 只、补满一年
-          if [ "$(python scripts/alpaca_plan.py)" = plus ]; then
-            echo "Alpaca 付费档：全速"
-            export APCA_MIN_INTERVAL=0.01 FLOW_AUTO_ADD=300 FLOW_NEW_DAYS=365
-          fi
-          [ -z "$FLOW_START" ] && unset FLOW_START
-          read -r -a tickers <<< "$FLOW_TICKERS"
-          python scripts/flow_backfill.py "${tickers[@]}"
-      - name: 提交
-        if: always()
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898341+github-actions[bot]@users.noreply.github.com"
-          python scripts/split_flow_signals.py || echo "拆单监控出错"
-          git add data/flow
-          [ ! -f shared/拆单监控.md ] || git add shared/拆单监控.md
-          [ ! -f data/signals/拆单吸筹.csv ] || git add data/signals/拆单吸筹.csv
-          git diff --cached --quiet && exit 0
-          git commit -m "主力资金回补 $(date -u +%Y-%m-%d)"
-          for i in 1 2 3 4 5; do git pull --rebase --autostash -X theirs && git push && break; git rebase --abort 2>/dev/null; sleep $((i*5)); done
+          python dp.py
+          cd private
+          git config user.name "github-actions[bot]"; git config user.email "41898341+github-actions[bot]@users.noreply.github.com"
+          git add --sparse darkpool; git commit -qm "暗池核对 12-22"; for i in 1 2 3 4; do git pull -q --rebase && git push -q && break; sleep 4; done
