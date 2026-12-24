@@ -59,7 +59,7 @@ class Demo:
         ns, clock, side = time.time_ns() + self.n, time.strftime("%H:%M:%S"), random.choice(["bull", "bear", "mid", "unk"])
         if self.n % 2 == 0:
             t, size, price = random.choice(dark_names()), random.choice([12_000, 28_000, 140_000]), 500.0
-            row = {"ns": ns, "time": clock, "ticker": t, "price": price, "size": size, "money": price * size, "when": "", "side": side, "ultra": lt.ultra("dark", t, price * size)}
+            row = {"ns": ns, "time": clock, "ticker": t, "price": price, "size": size, "money": price * size, "when": "", "side": side, "q": (499.98, 500.04), "ultra": lt.ultra("dark", t, price * size)}
             self.tape.dark.add([((t, ns, price, size), row)])
             return
         t, size, multi, found = random.choice(lm.OPTIONS), random.choice([800, 2400, 6000]), self.n % 3 == 0, []
@@ -71,6 +71,9 @@ class Demo:
 
     def ticket(self, number: int) -> str:
         return self.tape.ticket(number)
+
+    def dark_ticket(self, number: int) -> str:
+        return self.tape.dark_ticket(number)
 
     def state(self):
         self.tick()
@@ -99,8 +102,8 @@ def server(source, port: int) -> ThreadingHTTPServer:
             if self.path == "/data":
                 state = source.state() | {"version": hashlib.sha256(page.read_bytes()).hexdigest()[:12]}  # 换了新版，开着的页面自己刷新
                 return self.reply(200, "application/json", json.dumps(state, ensure_ascii=False, separators=(",", ":")).encode())
-            if got := re.fullmatch(r"/ticket/(\d{1,9})", self.path):
-                return self.reply(200, "text/plain; charset=utf-8", source.ticket(int(got[1])).encode())
+            if got := re.fullmatch(r"/(ticket|dark)/(\d{1,9})", self.path):
+                return self.reply(200, "text/plain; charset=utf-8", (source.ticket if got[1] == "ticket" else source.dark_ticket)(int(got[2])).encode())
             return self.reply(404, "text/plain", b"")
 
         def reply(self, code, kind, body):
