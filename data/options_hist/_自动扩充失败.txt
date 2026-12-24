@@ -7,3 +7,4 @@ PBR-A HTTPError
 HEI-A HTTPError
 MOG-A HTTPError
 BF-B HTTPError
+BH-A HTTPError
