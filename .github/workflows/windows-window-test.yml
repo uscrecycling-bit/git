@@ -45,16 +45,16 @@ jobs:
         run: |
           $u = "C:\sqrc\window\windows\window-update.ps1"
           $log = "C:\sqrc\logs\window-update.log"
-          function Last { (Get-Content $log -Encoding UTF8)[-1] }
+          function Last { Get-Content $log -Encoding UTF8 | Select-Object -Last 1 }
           function Run { powershell -NoProfile -ExecutionPolicy Bypass -File $u -Home2 C:\sqrc -Ref $env:REF -Force @args; if ($LASTEXITCODE -ne 0) { throw "update crashed" } }
           if (-not (Get-ScheduledTask | Where-Object TaskName -like "SQRC*")) { throw "no task" }
           Run
-          if ((Last) -notlike "*same]") { throw "expected no change" }
+          if ((Last) -notmatch "same") { throw "expected no change" }
           Add-Content C:\sqrc\window\scripts\live_window.html "<!-- old -->"
           Run -Break "raise SystemExit(1)"
-          if ((Last) -notlike "*keep]" -or (Get-Content C:\sqrc\window\scripts\live_window.html -Raw) -notlike "*<!-- old -->*") { throw "broken version was installed" }
+          if ((Last) -notmatch "keep" -or (Get-Content C:\sqrc\window\scripts\live_window.html -Raw) -notlike "*<!-- old -->*") { throw "broken version was installed" }
           if (-not (irm http://127.0.0.1:8765/data).options) { throw "old window stopped" }
           Run
-          if ((Last) -notlike "*updated]" -or (Get-Content C:\sqrc\window\scripts\live_window.html -Raw) -like "*<!-- old -->*") { throw "not updated" }
+          if ((Last) -notmatch "updated" -or (Get-Content C:\sqrc\window\scripts\live_window.html -Raw) -like "*<!-- old -->*") { throw "not updated" }
           Get-Content $log -Encoding UTF8
           exit 0
