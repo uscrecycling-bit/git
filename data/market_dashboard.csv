@@ -3,11 +3,11 @@ SPY,SPY,Alpaca,正常,2026-12-23,734.44,0.79,%,Bullish Trend,,UW1D5,provisional,
 QQQ,QQQ,Alpaca,正常,2026-12-23,677.26,1.21,%,Bearish Trend,BearStack,UW3D22,provisional,653.72,685.26,686.25,-11.1,22.4,10.8
 IWM,IWM,Alpaca,正常,2026-12-23,266.77,0.45,%,Bearish Trend,BearStack,UW3D5,provisional,267.82,272.57,278.52,-12.0,12.8,9.6
 DIA,DIA,Alpaca,正常,2026-12-23,500.17,0.61,%,Bearish Trend,,UW1D5,provisional,498.13,508.5,505.08,-7.9,12.2,5.6
-NIKKEI 225,^N225,雅虎（参考）,正常,2026-12-24,60841.74,-0.97,%,Bearish Trend,BearStack,UWBD4,weak,59482.44,62338.01,62650.46,-16.5,25.1,20.9
-KOSPI,^KS11,雅虎（参考）,正常,2026-12-24,5269.88,-0.39,%,Bearish Trend,BearStack,DWCD4,weak,5160.64,5558.3,6483.17,-43.9,32.6,25.1
+NIKKEI 225,^N225,雅虎（参考）,正常,2026-12-24,60517.11,0.53,%,Bearish Trend,BearStack,UWBD6,weak,59801.18,62148.74,62670.35,-16.9,24.4,20.2
+KOSPI,^KS11,雅虎（参考）,正常,2026-12-24,5260.87,0.72,%,Bearish Trend,BearStack,DWCD6,weak,5209.6,5502.09,6481.72,-43.9,32.3,24.8
 VIX,VIX,CBOE,正常,2026-12-22,17.35,2.06,%,Bearish Trend,BullStack,UW2D8,provisional,21.97,20.41,18.66,-51.7,22.1,16.1
-MOVE INDEX,^MOVE,雅虎（参考）,正常,2026-12-23,85.05,-2.17,%,Bullish Trend,,UWCD20,weak,90.89,97.25,82.85,-26.1,52.5,33.0
+MOVE INDEX,^MOVE,雅虎（参考）,正常,2026-12-23,85.05,-2.12,%,Bullish Trend,,UWCD21,weak,90.29,97.1,82.87,-26.1,52.5,33.0
 10Y TREASURY,10Y,FRED,正常,2026-12-21,5.02,4.0,bp,Bullish Trend,,UW1D4,provisional,4.95,5.04,4.7,-5.5,26.4,20.1
-BRENT CRUDE,BZ=F,雅虎（参考）,正常,2026-12-23,88.38,-5.88,%,Bearish Trend,,UWAD1,weak,90.62,98.5,96.3,-29.9,48.7,45.2
+BRENT CRUDE,BZ=F,雅虎（参考）,正常,2026-12-23,88.25,-6.02,%,Bearish Trend,,UWAD1,weak,90.61,98.5,96.3,-30.0,48.4,45.0
 MEME ETF,MEME,Alpaca,正常,2026-12-23,5.45,1.68,%,Bearish Trend,BearStack,DWCD19,weak,5.2,6.2,7.74,-54.2,30.3,-12.1
-BITCOIN,BTC/USD,Alpaca,正常,2026-12-23,47069.0,0.13,%,Bearish Trend,BearStack,DW4D19,provisional,46420.5,60693.63,68501.45,-46.1,15.3,-47.0
+BITCOIN,BTC/USD,Alpaca,正常,2026-12-23,47195.32,0.4,%,Bearish Trend,BearStack,DW4D19,provisional,46426.81,60695.73,68502.08,-46.0,15.6,-46.8

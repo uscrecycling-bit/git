@@ -1,7 +1,7 @@
 {
  "GammaSqueeze": {
   "live_status": "样本不足",
-  "updated": "2026-12-23",
+  "updated": "2026-12-24",
   "hold_days": 20,
   "n": 0,
   "windows": 0,
@@ -11,7 +11,7 @@
  },
  "MartinLuk": {
   "live_status": "样本不足",
-  "updated": "2026-12-23",
+  "updated": "2026-12-24",
   "hold_days": 20,
   "n": 0,
   "windows": 0,
@@ -21,7 +21,7 @@
  },
  "Muse": {
   "live_status": "样本不足",
-  "updated": "2026-12-23",
+  "updated": "2026-12-24",
   "hold_days": 20,
   "n": 0,
   "windows": 0,
@@ -31,7 +31,7 @@
  },
  "W3ETF预警": {
   "live_status": "样本不足",
-  "updated": "2026-12-23",
+  "updated": "2026-12-24",
   "hold_days": 20,
   "n": 0,
   "windows": 0,
@@ -41,7 +41,7 @@
  },
  "W3广度": {
   "live_status": "样本不足",
-  "updated": "2026-12-23",
+  "updated": "2026-12-24",
   "hold_days": 20,
   "n": 0,
   "windows": 0,
@@ -51,7 +51,7 @@
  },
  "W3恐惧价值质量": {
   "live_status": "样本不足",
-  "updated": "2026-12-23",
+  "updated": "2026-12-24",
   "hold_days": 126,
   "n": 0,
   "windows": 0,
@@ -61,7 +61,7 @@
  },
  "共振": {
   "live_status": "样本不足",
-  "updated": "2026-12-23",
+  "updated": "2026-12-24",
   "hold_days": 20,
   "n": 0,
   "windows": 0,
@@ -71,7 +71,7 @@
  },
  "大盘评分卡": {
   "live_status": "样本不足",
-  "updated": "2026-12-23",
+  "updated": "2026-12-24",
   "hold_days": 20,
   "n": 0,
   "windows": 0,
@@ -81,7 +81,7 @@
  },
  "大盘预测": {
   "live_status": "样本不足",
-  "updated": "2026-12-23",
+  "updated": "2026-12-24",
   "hold_days": 20,
   "n": 0,
   "windows": 0,
@@ -91,7 +91,7 @@
  },
  "异常期权": {
   "live_status": "样本不足",
-  "updated": "2026-12-23",
+  "updated": "2026-12-24",
   "hold_days": 20,
   "n": 0,
   "windows": 0,
@@ -101,7 +101,7 @@
  },
  "总仓位": {
   "live_status": "样本不足",
-  "updated": "2026-12-23",
+  "updated": "2026-12-24",
   "hold_days": 20,
   "n": 0,
   "windows": 0,
@@ -116,7 +116,7 @@
  },
  "价值因子": {
   "live_status": "样本不足",
-  "updated": "2026-12-23",
+  "updated": "2026-12-24",
   "hold_days": 126,
   "n": 0,
   "windows": 0,
@@ -126,7 +126,7 @@
  },
  "Claude判断": {
   "live_status": "样本不足",
-  "updated": "2026-12-23",
+  "updated": "2026-12-24",
   "hold_days": 20,
   "n": 0,
   "windows": 0,
@@ -136,7 +136,7 @@
  },
  "三合一": {
   "live_status": "样本不足",
-  "updated": "2026-12-23",
+  "updated": "2026-12-24",
   "hold_days": 20,
   "n": 0,
   "windows": 0,
@@ -146,7 +146,7 @@
  },
  "交易计划": {
   "live_status": "样本不足",
-  "updated": "2026-12-23",
+  "updated": "2026-12-24",
   "hold_days": 20,
   "n": 0,
   "windows": 0,
@@ -156,7 +156,7 @@
  },
  "共振榜": {
   "live_status": "样本不足",
-  "updated": "2026-12-23",
+  "updated": "2026-12-24",
   "hold_days": 20,
   "n": 0,
   "windows": 0,
@@ -166,7 +166,7 @@
  },
  "四大师": {
   "live_status": "样本不足",
-  "updated": "2026-12-23",
+  "updated": "2026-12-24",
   "hold_days": 20,
   "n": 0,
   "windows": 0,
@@ -176,7 +176,7 @@
  },
  "大师-林奇": {
   "live_status": "样本不足",
-  "updated": "2026-12-23",
+  "updated": "2026-12-24",
   "hold_days": 126,
   "n": 0,
   "windows": 0,
@@ -186,7 +186,7 @@
  },
  "大师-林奇+底部": {
   "live_status": "样本不足",
-  "updated": "2026-12-23",
+  "updated": "2026-12-24",
   "hold_days": 126,
   "n": 0,
   "windows": 0,
@@ -196,7 +196,7 @@
  },
  "大师-格林布拉特": {
   "live_status": "样本不足",
-  "updated": "2026-12-23",
+  "updated": "2026-12-24",
   "hold_days": 126,
   "n": 0,
   "windows": 0,
@@ -206,7 +206,7 @@
  },
  "大师-格林布拉特+底部": {
   "live_status": "样本不足",
-  "updated": "2026-12-23",
+  "updated": "2026-12-24",
   "hold_days": 126,
   "n": 0,
   "windows": 0,
@@ -216,7 +216,7 @@
  },
  "大师-皮奥特洛斯基": {
   "live_status": "样本不足",
-  "updated": "2026-12-23",
+  "updated": "2026-12-24",
   "hold_days": 126,
   "n": 0,
   "windows": 0,
@@ -226,7 +226,7 @@
  },
  "大师-皮奥特洛斯基+底部": {
   "live_status": "样本不足",
-  "updated": "2026-12-23",
+  "updated": "2026-12-24",
   "hold_days": 126,
   "n": 0,
   "windows": 0,
@@ -236,7 +236,7 @@
  },
  "大师综合": {
   "live_status": "样本不足",
-  "updated": "2026-12-23",
+  "updated": "2026-12-24",
   "hold_days": 20,
   "n": 0,
   "windows": 0,
@@ -246,7 +246,7 @@
  },
  "幸运模型": {
   "live_status": "样本不足",
-  "updated": "2026-12-23",
+  "updated": "2026-12-24",
   "hold_days": 20,
   "n": 0,
   "windows": 0,
@@ -256,7 +256,7 @@
  },
  "底部买入": {
   "live_status": "样本不足",
-  "updated": "2026-12-23",
+  "updated": "2026-12-24",
   "hold_days": 20,
   "n": 0,
   "windows": 0,
@@ -266,7 +266,7 @@
  },
  "强势股": {
   "live_status": "样本不足",
-  "updated": "2026-12-23",
+  "updated": "2026-12-24",
   "hold_days": 20,
   "n": 0,
   "windows": 0,
@@ -276,7 +276,7 @@
  },
  "拆单监控": {
   "live_status": "样本不足",
-  "updated": "2026-12-23",
+  "updated": "2026-12-24",
   "hold_days": 20,
   "n": 0,
   "windows": 0,
@@ -286,7 +286,7 @@
  },
  "整合模型": {
   "live_status": "样本不足",
-  "updated": "2026-12-23",
+  "updated": "2026-12-24",
   "hold_days": 20,
   "n": 0,
   "windows": 0,
@@ -296,7 +296,7 @@
  },
  "统一模型": {
   "live_status": "样本不足",
-  "updated": "2026-12-23",
+  "updated": "2026-12-24",
   "hold_days": 126,
   "n": 0,
   "windows": 0,
@@ -306,7 +306,7 @@
  },
  "西蒙斯多信号": {
   "live_status": "样本不足",
-  "updated": "2026-12-23",
+  "updated": "2026-12-24",
   "hold_days": 20,
   "n": 0,
   "windows": 0,
@@ -316,7 +316,7 @@
  },
  "趋势总分": {
   "live_status": "样本不足",
-  "updated": "2026-12-23",
+  "updated": "2026-12-24",
   "hold_days": 20,
   "n": 0,
   "windows": 0,
@@ -326,7 +326,7 @@
  },
  "恐慌吸筹": {
   "live_status": "样本不足",
-  "updated": "2026-12-23",
+  "updated": "2026-12-24",
   "hold_days": 20,
   "n": 0,
   "windows": 0,
@@ -336,7 +336,7 @@
  },
  "分析报告": {
   "live_status": "样本不足",
-  "updated": "2026-12-23",
+  "updated": "2026-12-24",
   "hold_days": 20,
   "n": 0,
   "windows": 0,
@@ -346,7 +346,7 @@
  },
  "Grok判断": {
   "live_status": "样本不足",
-  "updated": "2026-12-23",
+  "updated": "2026-12-24",
   "hold_days": 20,
   "n": 0,
   "windows": 0,
@@ -356,7 +356,7 @@
  },
  "波浪": {
   "live_status": "样本不足",
-  "updated": "2026-12-23",
+  "updated": "2026-12-24",
   "hold_days": 20,
   "n": 0,
   "windows": 0,
@@ -366,7 +366,7 @@
  },
  "海龟": {
   "live_status": "样本不足",
-  "updated": "2026-12-23",
+  "updated": "2026-12-24",
   "hold_days": 20,
   "n": 0,
   "windows": 0,
