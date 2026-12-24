@@ -220,6 +220,8 @@ def test_combo_becomes_one_order_with_small_leg_and_net_side(tape):
     assert s["option_total"][0]["combo"] == 2.1e6 and s["option_total"][0]["bull"] == 0 and s["option_total"][0]["n"] == 1
     json.dumps(s)
     text = tape.ticket(o["id"])
+    line = s["options"][0]["line"]
+    assert line.startswith("净付 $6.00 ($0.90M) · 保本 206.00 · 最多赚 $4.00") and "1,500×200C @10.00 MID" in line
     assert "Call Spread" in text and "Net debit" in text and tape.ticket(999) == "这张单已经更新，请再点一次。"
 
 
@@ -241,6 +243,8 @@ def test_order_updates_when_side_arrives(tape):
     tape.snapshots = lambda day: {"quotes": {lt.sides.key(a, ns, 10.0, 1000): [9.0, 10.0, ns - 1]}}
     tape.use_recorded()
     [o] = made(tape)
+    line = tape.state()["options"][0]["line"]
+    assert line.startswith("买 ASK · @10.00 · 23 天到期") and "保本 210.00" in line and "买卖价 9.00/10.00" in line
     assert o["side"] == "bull" and "Bid 9.00 / Ask 10.00" in tape.ticket(o["id"])
 
 
@@ -254,6 +258,9 @@ def test_new_prints_get_color_newest_first(tape, monkeypatch):
         tape.color_dark(ex)
         assert len(asked) == lt.COLORS and asked[0].minute == 19
         tape.color_dark(ex)
+    text = tape.dark_ticket(tape.dark.all()[0]["id"])
+    assert "2,000 股 @700" in text and "买价 699.00 / 卖价 700.00，成交靠近卖价" in text and "今天 20 笔 $28.0M" in text
+    assert tape.state()["dark"][0]["line"] == "2,000 股 · 买卖价 699.00/700.00 · 靠近卖价"
     assert len(asked) == 20 and tape.colorless == [] and {r["side"] for r in tape.dark.all()} == {"bull"}
 
 

@@ -61,6 +61,47 @@ def make_order(legs: list[dict]) -> dict | None:
                   "ultra": any(x["ultra"] for x in legs), "how": next((x["how"] for x in legs if x["how"]), "")}
 
 
+def order_line(o: dict, spot: float | None, today: date, info: dict[str, dict]) -> str:
+    """列表里每张单下面那一行重点；没有的项目不写。"""
+    act = {1: "买", -1: "卖"}
+    if len(o["legs"]) > 1:
+        net = cn.spread_line(o)
+        for a, b in (("Net debit", "净付"), ("Net credit", "净收"), ("Net ", "净价 "), ("(paid or received unclear)", "（付或收分不清）"), ("BE", "保本"), ("Max profit", "最多赚"), ("Max loss", "最多亏"), (" | ", " · ")):
+            net = net.replace(a, b)
+        legs = [f"{cn.dot(x)}{act.get(x['act'], '')}{x['size']:,.0f}×{x['strike']:g}{x['right']} @{cn.price(x):,.2f} {x['at']}".strip() for x in o["legs"][:4]]
+        return " · ".join(([net] if net else []) + legs + (["…"] if len(o["legs"]) > 4 else []))
+    x = o["legs"][0]
+    sign, got = 1 if x["right"] == "C" else -1, info.get(x["symbol"], {})
+    out = [f"{act.get(x['act'], '买卖不明')} {x['at']}".strip(), f"@{cn.price(x):,.2f}", f"{(date.fromisoformat(x['exp']) - today).days} 天到期"]
+    if spot:
+        away = (x["strike"] / spot - 1) * sign
+        out.append(f"{'价外' if away > 0 else '价内'} {abs(away):.1%}")
+    out.append(f"保本 {x['strike'] + cn.price(x) * sign:,.2f}")
+    if got.get("bid") and got.get("ask"):
+        out.append(f"买卖价 {got['bid']:,.2f}/{got['ask']:,.2f}")
+    if got.get("volume"):
+        out.append(f"当日量 {got['volume']:,.0f}")
+    if got.get("oi") is not None:
+        out.append(f"OI {got['oi']:,.0f}")
+    return " · ".join(out)
+
+
+def dark_spot(r: dict) -> str:
+    """成交在买卖价的哪里。"""
+    bid, ask = r.get("q") or (None, None)
+    if not (bid and ask and bid < ask):
+        return ""
+    at = (r["price"] - bid) / (ask - bid)
+    return "高过卖价" if at > 1.001 else "低过买价" if at < -0.001 else "靠近卖价" if at > 0.6 else "靠近买价" if at < 0.4 else "中间"
+
+
+def dark_line(r: dict) -> str:
+    out = [f"{r['size']:,.0f} 股"]
+    if where := dark_spot(r):
+        out += [f"买卖价 {r['q'][0]:,.2f}/{r['q'][1]:,.2f}", where]
+    return " · ".join(out)
+
+
 def slim_order(o: dict) -> dict:
     """传给页面的一张单。"""
     return {"id": o["id"], "time": o["time"], "ticker": o["ticker"], "name": o["name"], "lean": o["lean"], "side": o["side"], "multi": o["multi"], "money": o["money"],
@@ -69,7 +110,7 @@ def slim_order(o: dict) -> dict:
 
 
 def slim_dark(r: dict) -> dict:
-    return {k: r[k] for k in ("id", "time", "ticker", "price", "size", "money", "when", "side", "ultra")}
+    return {k: r[k] for k in ("id", "time", "ticker", "price", "size", "money", "when", "side", "ultra")} | {"line": dark_line(r)}
 
 
 class Book:
@@ -227,17 +268,42 @@ class Tape:
         cn.mark_repeats(out)
         self.cache, self.orders, self.tickets = cache, sorted(out, key=lambda o: (-o["ns"], -o["id"])), {o["id"]: o for o in out}
 
-    def ticket(self, number: int) -> str:
-        """点开一张单看到的完整内容。"""
-        o = self.tickets.get(number)
-        if not o:
-            return "这张单已经更新，请再点一次。"
+    def context(self, o: dict) -> tuple:
+        """这张单当时的现价、日期和每条腿的资料。"""
         proxy, _ = lm.INDEX_PROXY.get(o["ticker"], (o["ticker"], 1.0))
         path, spot = self.paths.get(proxy), None
         if path is not None and len(path) and (o["ticker"] not in lm.INDEX_PROXY or o["ticker"] in self.ratio):
             spot = lm.spot_at(path, pd.Timestamp(o["ns"], tz="UTC").tz_convert(ad.NY), float(path.iloc[-1])) * self.ratio.get(o["ticker"], 1.0)
         info = {x["symbol"]: {"bid": o["quotes"][x["symbol"]][0], "ask": o["quotes"][x["symbol"]][1], "volume": self.volume.get(x["symbol"]), "oi": self.oi.get(x["symbol"])} for x in o["legs"]}
-        return cn.ticket(o, spot, date.fromisoformat(self.opt_day), info)
+        return spot, date.fromisoformat(self.opt_day), info
+
+    def ticket(self, number: int) -> str:
+        """点开一张单看到的完整内容。"""
+        o = self.tickets.get(number)
+        return cn.ticket(o, *self.context(o)) if o else "这张单已经更新，请再点一次。"
+
+    def line(self, o: dict) -> str:
+        """列表里的一行重点；当日量会变，每 30 秒重算一次。"""
+        if time.time() - o.get("lined", 0.0) > 30:
+            o["line"], o["lined"] = order_line(o, *self.context(o)), time.time()
+        return o["line"]
+
+    def dark_ticket(self, number: int) -> str:
+        """点开一笔暗池：这笔的资料，加上同一价位今天累计多少。"""
+        rows = self.dark.all()
+        r = next((x for x in rows if x["id"] == number), None)
+        if not r:
+            return "这一笔已经更新，请再点一次。"
+        mine = [x for x in rows if x["ticker"] == r["ticker"]]
+        near = [x for x in mine if abs(x["price"] / r["price"] - 1) <= 0.001]
+        total = lambda rows, side: sum(x["money"] for x in rows if x["side"] == side) / 1e6  # noqa: E731
+        q, when = r.get("q") or (None, None), r["when"] or "盘中"
+        lines = [f"{r['ticker']} 场外大单 ${r['money'] / 1e6:,.2f}M [{when}{' | 超大单' if r['ultra'] else ''}]", f"时间 {stamp(r['ns'])} ET", f"{r['size']:,.0f} 股 @{r['price']:,.4f}".rstrip("0").rstrip(".")]
+        if where := dark_spot(r):
+            lines.append(f"当时买价 {q[0]:,.2f} / 卖价 {q[1]:,.2f}，成交{'在中间' if where == '中间' else where}")
+        lines += [f"同一价位（{r['price'] * 0.999:,.2f}–{r['price'] * 1.001:,.2f}）今天 {len(near)} 笔 ${sum(x['money'] for x in near) / 1e6:,.1f}M：偏买 {total(near, 'bull'):,.1f}M / 偏卖 {total(near, 'bear'):,.1f}M",
+                  f"{r['ticker']} 今天合计 {len(mine)} 笔 ${sum(x['money'] for x in mine) / 1e6:,.1f}M，这笔排第 {1 + sum(x['money'] > r['money'] for x in mine)}"]
+        return "\n".join(lines + ["偏买偏卖是推断；收盘后按收盘价成交的，颜色不可靠。"])
 
     def snap(self, symbols: list[str]) -> None:
         r = lm.session().get(f"{of.BASE}/quotes/latest", params={"symbols": ",".join(symbols), "feed": "opra"}, headers=ad._headers(), timeout=5)
@@ -277,7 +343,9 @@ class Tape:
         now, later = waiting[:COLORS], waiting[COLORS:]
 
         def one(row):
-            ref = db.ref_side(row["price"], db.prior_quote(row["ticker"], row["at"], lm.session()), row["prev"])
+            q = db.prior_quote(row["ticker"], row["at"], lm.session())
+            row["q"] = (q["bp"], q["ap"]) if q else None
+            ref = db.ref_side(row["price"], q, row["prev"])
             row["side"] = {"buy": "bull", "sell": "bear"}.get(ref, "unk")
         known = set(map(id, waiting))
         list(ex.map(one, now))
@@ -337,9 +405,9 @@ class Tape:
                 row = fresh[0] if fresh else got[1]
             if verdict := WORDS.get(x["推断方向"]):
                 row["side"] = verdict
+            if pd.notna(x["买价"]) and pd.notna(x["卖价"]):
+                row["q"] = [float(x["买价"]), float(x["卖价"])]
             if kind == "option":
-                if pd.notna(x["买价"]) and pd.notna(x["卖价"]):
-                    row["q"] = [float(x["买价"]), float(x["卖价"])]
                 row["how"] = row["how"] or got[1]["how"]
         book.changed += 1
         extra = sum(map(len, mine.values()))
@@ -516,7 +584,7 @@ class Tape:
             return [slim(r) for i, r in enumerate(rows) if i < 300 or r["ultra"]]
         lag = sorted(self.lag)
         return {"day": self.day, "option_day": self.opt_day, "now": now.strftime("%H:%M:%S"), "top": TOP, "live": self.active(), "index": self.index,
-                "options": recent(self.orders, slim_order), "dark": recent(dark, slim_dark),
+                "options": recent(self.orders, lambda o: slim_order(o) | {"line": self.line(o)}), "dark": recent(dark, slim_dark),
                 "option_total": total(self.orders), "dark_total": total(dark), "errors": sorted(self.err), "lag": round(lag[len(lag) // 2], 1) if lag else None,
                 "option_live": self.option_live(), "option_sync": self.option_sync, "dark_sync": self.dark_sync, "option_ready": bool(self.known), "dark_ready": f"{len(self.dark_done)}/{len(self.dark_names)}"
                 if len(self.dark_done) < len(self.dark_names) else "", "stale": self.active() and bool(self.ok) and time.time() - self.ok.get("暗池", 0) > 30}
