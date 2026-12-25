@@ -1,0 +1,204 @@
+{
+  "schema_version": 1,
+  "scope": "citation_metadata_and_reviewed_research_status_only",
+  "source_text_included": false,
+  "module_id": "G-MATH04",
+  "module_name": "SQRC-G-MATH04-InformationTheory",
+  "framework_version": "SQRC-V3.1",
+  "branch": "research/g-math04-information-theory",
+  "created_date": "2026-12-25",
+  "governance": {
+    "production_weight": 0,
+    "calibration_status": "UNCALIBRATED",
+    "live_trading_enabled": false,
+    "unauthorized_backtest_performed": false,
+    "complements": "quant_lab/mre/incremental_information.py (MATH01 PR #275)"
+  },
+  "sources": [
+    {
+      "id": "shannon1948",
+      "authors": [
+        "C. E. Shannon"
+      ],
+      "year": 1948,
+      "title": "A Mathematical Theory of Communication",
+      "venue": "Bell System Technical Journal",
+      "topic": "discrete_shannon_entropy_and_mutual_information"
+    },
+    {
+      "id": "miller1955",
+      "authors": [
+        "G. A. Miller"
+      ],
+      "year": 1955,
+      "title": "Note on the bias of information estimates",
+      "venue": "Information Theory in Psychology (Free Press)",
+      "topic": "miller_madow_finite_sample_bias_correction"
+    },
+    {
+      "id": "kozachenko1987",
+      "authors": [
+        "L. F. Kozachenko",
+        "N. N. Leonenko"
+      ],
+      "year": 1987,
+      "title": "Sample estimate of the entropy of a random vector",
+      "venue": "Problems of Information Transmission",
+      "topic": "knn_differential_entropy"
+    },
+    {
+      "id": "lin1991",
+      "authors": [
+        "J. Lin"
+      ],
+      "year": 1991,
+      "title": "Divergence measures based on the Shannon entropy",
+      "venue": "IEEE Transactions on Information Theory",
+      "topic": "jensen_shannon_divergence"
+    },
+    {
+      "id": "benjamini2001",
+      "authors": [
+        "Y. Benjamini",
+        "D. Yekutieli"
+      ],
+      "year": 2001,
+      "title": "The control of the false discovery rate in multiple testing under dependency",
+      "venue": "Annals of Statistics",
+      "topic": "by_fdr_multiple_testing"
+    },
+    {
+      "id": "kraskov2004",
+      "authors": [
+        "A. Kraskov",
+        "H. Stoegbauer",
+        "P. Grassberger"
+      ],
+      "year": 2004,
+      "title": "Estimating mutual information",
+      "venue": "Physical Review E",
+      "topic": "ksg_knn_mutual_information"
+    },
+    {
+      "id": "peng2005",
+      "authors": [
+        "H. Peng",
+        "F. Long",
+        "C. Ding"
+      ],
+      "year": 2005,
+      "title": "Feature selection based on mutual information: criteria of max-dependency, max-relevance, and min-redundancy",
+      "venue": "IEEE TPAMI",
+      "topic": "mrmr_factor_de_redundancy"
+    },
+    {
+      "id": "cover2006",
+      "authors": [
+        "T. M. Cover",
+        "J. A. Thomas"
+      ],
+      "year": 2006,
+      "title": "Elements of Information Theory (2nd ed.)",
+      "venue": "Wiley",
+      "topic": "information_theory_foundations"
+    },
+    {
+      "id": "frenzel2007",
+      "authors": [
+        "S. Frenzel",
+        "B. Pompe"
+      ],
+      "year": 2007,
+      "title": "Partial mutual information for coupling analysis of multivariate time series",
+      "venue": "Physical Review Letters",
+      "topic": "knn_conditional_mutual_information"
+    },
+    {
+      "id": "williams2010",
+      "authors": [
+        "P. L. Williams",
+        "R. D. Beer"
+      ],
+      "year": 2010,
+      "title": "Nonnegative decomposition of multivariate information",
+      "venue": "arXiv:1004.2515",
+      "topic": "partial_information_decomposition_synergy_redundancy"
+    },
+    {
+      "id": "brown2012",
+      "authors": [
+        "G. Brown",
+        "A. Pocock",
+        "M.-J. Zhao",
+        "M. Lujan"
+      ],
+      "year": 2012,
+      "title": "Conditional likelihood maximisation: a unifying framework for information theoretic feature selection",
+      "venue": "Journal of Machine Learning Research",
+      "topic": "jmi_information_theoretic_feature_selection"
+    },
+    {
+      "id": "runge2018",
+      "authors": [
+        "J. Runge"
+      ],
+      "year": 2018,
+      "title": "Conditional independence testing based on a nearest-neighbor estimator of conditional mutual information",
+      "venue": "AISTATS (PMLR 84)",
+      "topic": "local_conditional_permutation_test"
+    }
+  ],
+  "research_candidates": [
+    {
+      "id": "G-MATH04-CMI-KSG-COPULA",
+      "name": "Gaussian-Copula KSG / Frenzel-Pompe Conditional Mutual Information",
+      "code_path": "research/g_math04_information_theory.py",
+      "test_path": "research/test_g_math04_information_theory.py",
+      "report_path": "shared/SQRC-G-MATH04-信息论与期权因子增量研究报告-2026-12-25.md",
+      "status": "RESEARCH_VERIFIED_SYNTHETIC",
+      "production_weight": 0,
+      "known_failure_modes": [
+        "curse_of_dimensionality_high_dim_z",
+        "heavy_ties_discrete_support",
+        "small_sample_permutation_resolution_under_by_fdr",
+        "non_stationary_autocorrelated_time_series_without_block_shuffling"
+      ]
+    },
+    {
+      "id": "G-MATH04-PID-SELECTOR",
+      "name": "Interaction Information Synergy/Redundancy & CMI/JMI/mRMR BY-FDR Selector",
+      "code_path": "research/g_math04_information_theory.py",
+      "status": "RESEARCH_VERIFIED_SYNTHETIC",
+      "production_weight": 0
+    }
+  ],
+  "experiment_results": [
+    {
+      "experiment_id": "gmath04_synthetic_unittest_suite_2026_12_25",
+      "date": "2026-12-25",
+      "dataset_type": "synthetic_controlled_counterexamples",
+      "tests_total": 11,
+      "tests_passed": 11,
+      "tests_failed": 0,
+      "key_metrics": {
+        "gaussian_bivariate_mi_true": 0.4133,
+        "gaussian_bivariate_mi_ksg": 0.4372,
+        "gaussian_trivariate_cmi_true": 0.2528,
+        "gaussian_trivariate_cmi_ksg": 0.304,
+        "quadratic_partial_rank_ic": -0.0246,
+        "quadratic_cmi": 0.8662,
+        "quadratic_p_value": 0.0066,
+        "markov_redundancy_mi": 0.5071,
+        "markov_redundancy_cmi": 0.0079,
+        "markov_redundancy_ii": -0.4992,
+        "markov_redundancy_p_value": 0.2119,
+        "synergy_mult_partial_rank_ic": 0.0044,
+        "synergy_mult_cmi": 0.7338,
+        "synergy_mult_ii": 0.5374,
+        "synergy_xor_mi": 0.0174,
+        "synergy_xor_cmi": 1.3277,
+        "synergy_xor_ii": 1.3103
+      }
+    }
+  ]
+}
