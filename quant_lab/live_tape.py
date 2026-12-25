@@ -89,16 +89,16 @@ ACTIONABLE_CONFIDENCE = frozenset({"HIGH", "MEDIUM"})  # 只认中/高置信；�
 ACTIONABLE_INDEX = frozenset({"SPX", "NDX", "RUT", "SPXW", "NDXP"})  # 指数期权
 ACTIONABLE_ETF = frozenset({"SPY", "QQQ", "IWM", "SMH", "TLT", "GLD", "SLV", "IBIT",
                             "XLF", "XLE", "XLK", "ARKK", "HYG", "EEM"})  # 流动性好的 ETF
-ACTIONABLE_MIN_INDEX = 1_000_000  # 指数期权金额门槛
-ACTIONABLE_MIN_ETF = 1_000_000  # 流动性 ETF 金额门槛
-ACTIONABLE_MIN_STOCK = 1_000_000  # 个股（TSLA、SPCX、NVDA、AAPL 等）金额门槛
+ACTIONABLE_MIN_INDEX = 10_000_000  # 指数期权金额门槛
+ACTIONABLE_MIN_ETF = 10_000_000  # 流动性 ETF 金额门槛
+ACTIONABLE_MIN_STOCK = 10_000_000  # 个股（TSLA、SPCX、NVDA、AAPL 等）金额门槛
 ACTIONABLE_MAX_LAG_MS = 2000  # 报价延迟（绝对值）超过 2 秒视为报价不新鲜
 ACTIONABLE_SHORT_OTM_DTE = 45  # 价外且 45 天内到期 → 「短期 OTM」
 ACTIONABLE_NEAR_DTE = 30  # 30 天内到期（但不是短期价外）→ 「近月异动」
 
 
 def actionable_min_money(ticker: str) -> float:
-    """「异常大单」的金额门槛：所有标的统一 ≥100 万（用户 2026-12-25：「监控的单子要在100万以上」）。"""
+    """「异常大单」的金额门槛：所有标的统一 ≥1000 万（用户 2026-12-25：「异常在1000万以上」）。"""
     t = (ticker or "").upper()
     if t in ACTIONABLE_INDEX:
         return float(ACTIONABLE_MIN_INDEX)

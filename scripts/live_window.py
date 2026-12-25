@@ -63,6 +63,7 @@ class Demo:
         self.tape.ratio = {"SPX": 10.0, "NDX": 41.3}
         for _ in range(40):
             self.tick()
+        self.samples()  # 两笔固定样本：一笔 ≥1000 万的异常大单，一笔其他条件都满足但不到 1000 万
 
     def _quote_for(self, price: float, word: str, ns: int, mode: str) -> list:
         if mode == "no_quote":
@@ -137,6 +138,19 @@ class Demo:
             }
             found.append(((sym, ns, price, qty), row))
         self.tape.options.add(found)
+
+    def samples(self):
+        """固定样本（不随机）：NVDA 买 6000 张 Call = 1200 万 → 异常大单；TSLA 买 2400 张 Call = 480 万 → 不是。"""
+        for t, strike, qty in (("NVDA", 150.0, 6000), ("TSLA", 450.0, 2400)):
+            self.n += 1
+            ns, price = time.time_ns() + self.n * 1_000_000, 20.0
+            sym = f"{t}270115C{int(strike * 1000):08d}"
+            self.tape.volume[sym], self.tape.oi[sym] = qty + 3000, qty * 3
+            row = {"ns": ns, "time": time.strftime("%H:%M:%S"), "ticker": t, "right": "C", "strike": strike, "exp": "2027-01-15",
+                   "price": price, "size": qty, "money": price * qty * 100, "multi": False, "symbol": sym,
+                   "side": "bull", "q": [price - 0.4, price, ns - 150_000_000], "deep": False, "how": "", "codes": "",
+                   "ultra": lt.ultra("option", t, price * qty * 100)}
+            self.tape.options.add([((sym, ns, price, qty), row)])
 
     def card(self, number: int) -> dict:
         return self.tape.card(number)
