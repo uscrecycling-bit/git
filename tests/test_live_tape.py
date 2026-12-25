@@ -115,7 +115,8 @@ def test_window_serves_only_local_host():
 
 def test_phone_host_only_when_set(monkeypatch):
     monkeypatch.delenv("WINDOW_HOST", raising=False)
-    assert lw.hosts(8765) == {"127.0.0.1:8765", "localhost:8765"}
+    assert {"127.0.0.1:8765", "localhost:8765"} <= lw.hosts(8765)
+    assert not any(h.startswith("pc") for h in lw.hosts(8765))  # 没设 WINDOW_HOST 就不认 Tailscale 名字
     monkeypatch.setenv("WINDOW_HOST", "PC.tail1.ts.net.")
     assert {"pc.tail1.ts.net:8765", "pc:8765"} < lw.hosts(8765)
 

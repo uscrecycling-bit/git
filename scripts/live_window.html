@@ -1,4 +1,4 @@
-﻿<!doctype html>
+<!doctype html>
 <html lang="zh"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#0b0d10"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black"><meta name="apple-mobile-web-app-title" content="实时大单"><title>实时大单</title>
 <style>
 :root{--bg:#0b0d10;--card:#12161b;--line:#232a32;--fg:#e8edf2;--dim:#8b96a3;--up:#3ddc84;--down:#ff5a5f;--hot:#f5c451}
@@ -64,10 +64,23 @@ main[data-tab=t] h2 b{display:block;font-size:15px;padding-top:6px}
 #d td:nth-child(4){grid-area:2/2/auto/4;color:var(--dim);font-size:13px;text-align:left}#d td:nth-child(4)::before{content:"成交价 "}
 .sum td,.sum th{padding:9px 6px;font-size:13.5px}.sum th{position:static}.sum td:first-child,.sum th:first-child{padding-left:14px;font-weight:600}.sum td:last-child,.sum th:last-child{padding-right:14px}
 footer{padding:8px 14px calc(8px + env(safe-area-inset-bottom));font-size:11px}footer .more{display:none}}
+#filters,#fbadge{display:none}#fmore{display:contents}
+tr.tr td{cursor:pointer}tr.tr td:first-child::before{content:"▸";display:inline-block;width:1em;color:var(--dim);font-weight:400}tr.tr.open td:first-child::before{content:"▾";color:var(--hot)}
+tr.tc td{background:#0e1318;white-space:normal;padding:4px 8px 6px 22px;font-size:12.5px}tr.tc .tcl{color:var(--dim);margin-right:6px}
+.tcr{display:flex;flex-wrap:wrap;gap:2px 12px;align-items:baseline;line-height:1.6}.tcr .rk{color:var(--dim);width:1.2em}.tcr b{font-weight:600;font-family:Consolas,Menlo,"Microsoft YaHei",monospace}
+@media(max-width:640px){
+header{padding:6px 10px 0;gap:4px 8px}#state{font-size:12.5px}
+nav{gap:5px;flex-wrap:wrap;align-items:center}nav>*{flex:1 1 0;min-height:34px;padding:4px 4px;font-size:13px}
+#filters{display:block;flex:0 0 auto;padding:4px 10px}#filters.on{border-color:var(--hot);color:var(--hot)}
+#fbadge{display:inline-block;min-width:16px;margin-left:4px;padding:0 4px;border-radius:999px;background:var(--hot);color:#0b0d10;font-size:11px;font-weight:700;line-height:16px}#fbadge:empty{display:none}
+#fmore{display:none;flex:1 1 100%;flex-wrap:wrap;gap:5px}nav.fopen #fmore{display:flex}#fmore>*{flex:1 1 auto;min-height:34px;border-radius:10px;font-size:13px;padding:4px 6px;white-space:nowrap}
+#index{order:3}#index span{padding:3px 8px}
+#tabs{padding:6px 10px 0}#tabs button{min-height:36px;font-size:15px}
+}
 @media(prefers-reduced-motion:reduce){tr.new,tr.new td{animation:none!important}}
 </style></head><body>
 <header><h1>实时大单</h1><span id="state">正在连接…</span><span id="index"></span>
-<nav><button id="top" title="只看 SPY、QQQ、IWM、SMH、TSLA、SPCX，声音也只为它们响">重点</button><button id="ultra">超大单</button><button id="act" title="只看方向清晰（中/高置信）、非场内对敲、报价新鲜且金额按标的体量达标的大单">异常大单</button><button id="single" title="隐藏组合单，只看单独一笔的期权">单腿</button><button id="detail" title="平铺显示全部期权订单的置信度、逐腿盘口、报价延迟、条件码和 Vol/OI">详细</button><select id="pick" aria-label="选股票"><option value="">全部股票</option></select><button id="size" title="字的大小：中、大、特大">字：大</button><button id="sound">声音：关</button></nav></header>
+<nav><button id="top" title="只看 SPY、QQQ、IWM、SMH、TSLA、SPCX，声音也只为它们响">重点</button><button id="ultra">超大单</button><button id="act" title="只看方向清晰（中/高置信）、非场内对敲、报价新鲜且金额 ≥1000 万的大单">异常大单</button><button id="filters" aria-expanded="false" aria-controls="fmore" title="展开或收起更多筛选">筛选<span id="fbadge"></span></button><span id="fmore"><button id="single" title="隐藏组合单，只看单独一笔的期权">单腿</button><button id="oneleg" title="只看只有一条腿的期权单，隐藏多腿价差等组合；不影响暗池">仅单腿</button><button id="byamt" title="按金额从大到小排；关闭时按时间，最新在前">按金额</button><button id="detail" title="平铺显示全部期权订单的置信度、逐腿盘口、报价延迟、条件码和 Vol/OI">详细</button><select id="pick" aria-label="选股票"><option value="">全部股票</option></select><button id="size" title="字的大小：中、大、特大">字：大</button><button id="sound">声音：关</button></span></nav></header>
 <div id="tabs"><button data-t="o" class="on">期权</button><button data-t="d">暗池</button><button data-t="t">合计</button></div>
 <main data-tab="o">
 <section id="so"><h2><b>期权大单</b> <span class="dim" id="on"></span></h2><div class="list"><table><thead><tr><th>时间</th><th></th><th>代码</th><th>合约</th><th class="r">张数</th><th class="r">金额</th></tr></thead><tbody id="o"></tbody></table></div>
@@ -91,6 +104,11 @@ function contract(r,y){const L=r.legs,cp=l=>l.right==='C'?'Call':'Put';
  const same=L.every(l=>l.exp===L[0].exp),side=L.every(l=>l.right===L[0].right);
  return r.name+'：'+(same?day6(L[0].exp,y)+' ':'')+L.slice(0,4).map(l=>(same?'':day6(l.exp,y)+' ')+l.strike+(side&&/看涨|看跌/.test(r.name)?'':cp(l)[0])).join(' / ')+(L.length>4?' …':'')+(r.tag?' · '+r.tag:'')}
 let solo=false,openId=0,openNode=null;try{solo=localStorage.getItem('single')==='1'}catch(e){}
+let oneLeg=false;try{oneLeg=localStorage.getItem('oneleg')==='1'}catch(e){}
+let byAmt=false;try{byAmt=localStorage.getItem('byamt')==='1'}catch(e){}
+const openTops=new Set();
+const byMoney=(a,b)=>(b.money||0)-(a.money||0); // 稳定排序：金额相同保持原来的时间顺序（新的在前）
+const order=rows=>byAmt?[...rows].sort(byMoney):rows;
 const el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e},plain=t=>el('pre','',t);
 function legCompact(l){
  const d=el('div','dtl-l');
@@ -170,7 +188,19 @@ function item(kind,r,cells,fresh,at){const f=document.createDocumentFragment(),t
  if(kind==='o'&&detail)tr.children[at].append(detailBox(r));
  f.append(tr);
  if(openId===kind+r.id){const t=document.createElement('tr'),d=document.createElement('td');t.className='tk';d.colSpan=cells.length;d.append(openNode);t.append(d);f.append(t)}return f}
-const mine=t=>pick?t===pick:!top6||tops.includes(t),keep=r=>(!only||r.ultra)&&mine(r.ticker)&&!(solo&&r.multi)&&!(actOnly&&r.legs&&!r.actionable);
+const mine=t=>pick?t===pick:!top6||tops.includes(t),keep=r=>(!only||r.ultra)&&mine(r.ticker)&&!(solo&&r.multi)&&!(oneLeg&&!(r.legs&&r.legs.length===1))&&!(actOnly&&r.legs&&!r.actionable);
+const totOpt=b=>row([[b.ticker],[b.n,'r'],[money(b.bull),'r up'],[money(b.bear),'r down'],[money(b.pin||0),'r'],[money(b.mid+b.unk+(b.combo||0)),'r dim']]);
+function topRows(b){const f=document.createDocumentFragment(),tr=totOpt(b);tr.classList.add('tr');tr.dataset.tk=b.ticker;tr.tabIndex=0;tr.setAttribute('role','button');
+ const open=openTops.has(b.ticker);tr.classList.toggle('open',open);tr.setAttribute('aria-expanded',open?'true':'false');tr.title='点开看今天金额最大的 3 张合约';f.append(tr);
+ if(open){const t=el('tr','tc'),d=el('td');d.colSpan=6;const list=b.top_contracts||[];
+  d.append(el('span','tcl','最热合约'));
+  if(!list.length)d.append(el('span','dim','暂无'));
+  list.forEach((c,i)=>{const x=el('div','tcr');x.append(el('span','rk',String(i+1)),el('b','',c.label||((c.expiry||'')+' '+c.strike+(c.right||''))),el('span','',money(c.usd)),el('span','dim',(c.count||0)+' 笔'));
+   if(c.bull_usd)x.append(el('span','up','偏多 '+money(c.bull_usd)));if(c.bear_usd)x.append(el('span','down','偏空 '+money(c.bear_usd)));
+   if(c.bias)x.append(el('span',c.bias==='bull'?'up':'down',c.bias==='bull'?'· 偏多为主':'· 偏空为主'));d.append(x)});
+  t.append(d);f.append(t)}
+ return f}
+function toggleTop(tr){const k=tr.dataset.tk;if(openTops.has(k))openTops.delete(k);else openTops.add(k);redraw()}
 function beep(){if(!sound||!ctx)return;[880,1175].forEach((h,i)=>{const o=ctx.createOscillator(),g=ctx.createGain(),t=ctx.currentTime+i*.16;o.frequency.value=h;g.gain.setValueAtTime(.15,t);g.gain.exponentialRampToValueAtTime(.001,t+.15);o.connect(g).connect(ctx.destination);o.start(t);o.stop(t+.16)})}
 function draw(s,fresh){
  tops=s.top;
@@ -179,11 +209,10 @@ function draw(s,fresh){
  st.className=s.stale||s.errors.includes('准备')?'down':s.live?'up':'dim';
  $('index').replaceChildren(...s.index.map(x=>{const e=document.createElement('span');e.textContent=x.ticker+' '+x.price.toFixed(2)+' '+(x.chg>=0?'+':'')+(x.chg*100).toFixed(2)+'%';e.className=x.chg>=0?'up':'down';return e}));
  const y=s.now&&s.day.slice(0,4);
- fill('o',s.options.filter(keep),r=>item('o',r,[[r.time],[M[r.side]],[r.ticker],[contract(r,y),'c'],[Math.max(...r.legs.map(l=>l.size)).toLocaleString(),'r'],[money(r.money),'r m']],fresh,3));
- fill('d',s.dark.filter(r=>(!only||r.ultra)&&mine(r.ticker)),r=>item('d',r,[[r.time],[M[r.side]],[r.ticker+(r.when?' '+r.when:''),'c'],[r.price.toFixed(2),'r'],[money(r.money),'r m']],fresh,2));
- const totOpt=b=>row([[b.ticker],[b.n,'r'],[money(b.bull),'r up'],[money(b.bear),'r down'],[money(b.pin||0),'r'],[money(b.mid+b.unk+(b.combo||0)),'r dim']]);
+ fill('o',order(s.options.filter(keep)),r=>item('o',r,[[r.time],[M[r.side]],[r.ticker],[contract(r,y),'c'],[Math.max(...r.legs.map(l=>l.size)).toLocaleString(),'r'],[money(r.money),'r m']],fresh,3));
+ fill('d',order(s.dark.filter(r=>(!only||r.ultra)&&mine(r.ticker))),r=>item('d',r,[[r.time],[M[r.side]],[r.ticker+(r.when?' '+r.when:''),'c'],[r.price.toFixed(2),'r'],[money(r.money),'r m']],fresh,2));
  const totDark=b=>row([[b.ticker],[b.n,'r'],[money(b.bull),'r up'],[money(b.bear),'r down'],[money(b.mid+b.unk+(b.combo||0)),'r dim']]);
- fill('ot',s.option_total.filter(b=>mine(b.ticker)),totOpt);fill('dt',s.dark_total.filter(b=>mine(b.ticker)),totDark);
+ fill('ot',s.option_total.filter(b=>mine(b.ticker)),topRows);badge();fill('dt',s.dark_total.filter(b=>mine(b.ticker)),totDark);
  $('on').textContent=(s.option_live?'':s.option_day?s.option_day.slice(5)+' 收盘 ':'')+(s.option_ready?'':'正在读取… ')+(s.errors.includes('期权')||s.errors.includes('合约名单')?'⚠️ 部分没读到 ':'')+(s.errors.includes('方向补录')||s.errors.includes('私库对账')?'⚠️ 没和 GitHub 对上，自动重试 ':'')+(s.option_sync&&!s.option_live?'✓ '+s.option_sync:'')+(s.lag&&s.option_live?'从成交到这里约 '+s.lag+' 秒':'');
  $('dn').textContent=s.dark_ready?'正在补今天前面的 '+s.dark_ready:s.errors.includes('暗池')?'⚠️ 没读到，正在重试':s.dark_sync?'✓ '+s.dark_sync:'';
  const names=[...new Set([...s.option_total,...s.dark_total].map(b=>b.ticker))].sort(),p=$('pick');
@@ -208,13 +237,25 @@ $('top').onclick=e=>{top6=!top6;try{localStorage.setItem('top',top6?'1':'0')}cat
 let zoom=2;try{zoom=Number(localStorage.getItem('zoom'))||2}catch(e){}
 const setZoom=()=>{document.body.dataset.z=zoom;$('size').textContent='字：'+['','中','大','特大'][zoom]};setZoom();
 $('size').onclick=()=>{zoom=zoom%3+1;try{localStorage.setItem('zoom',zoom)}catch(e){}setZoom()};
+$('oneleg').classList.toggle('on',oneLeg);
+$('oneleg').onclick=e=>{oneLeg=!oneLeg;try{localStorage.setItem('oneleg',oneLeg?'1':'0')}catch(x){}e.target.classList.toggle('on',oneLeg);redraw()};
+$('byamt').classList.toggle('on',byAmt);
+$('byamt').onclick=e=>{byAmt=!byAmt;try{localStorage.setItem('byamt',byAmt?'1':'0')}catch(x){}e.target.classList.toggle('on',byAmt);redraw()};
+let fOpen=false;try{fOpen=localStorage.getItem('filters')==='1'}catch(e){}
+const nav=document.querySelector('nav');
+const setF=()=>{nav.classList.toggle('fopen',fOpen);$('filters').setAttribute('aria-expanded',fOpen?'true':'false')};setF();
+$('filters').onclick=()=>{fOpen=!fOpen;try{localStorage.setItem('filters',fOpen?'1':'0')}catch(x){}setF()};
+function badge(){const n=[solo,oneLeg,byAmt,detail,!!pick,sound].filter(Boolean).length;$('fbadge').textContent=n?String(n):'';$('filters').classList.toggle('on',n>0)}
+badge();
+$('ot').onclick=e=>{const tr=e.target.closest('tr.tr');if(tr)toggleTop(tr)};
+$('ot').onkeydown=e=>{if(e.key==='Enter'||e.key===' '){const tr=e.target.closest('tr.tr');if(tr){e.preventDefault();toggleTop(tr)}}};
 $('single').classList.toggle('on',solo);
 $('single').onclick=e=>{solo=!solo;try{localStorage.setItem('single',solo?'1':'0')}catch(x){}e.target.classList.toggle('on',solo);redraw()};
 $('detail').classList.toggle('on',detail);
 $('detail').onclick=e=>{detail=!detail;try{localStorage.setItem('detail',detail?'1':'0')}catch(x){}e.target.classList.toggle('on',detail);redraw()};
 ['o','d'].forEach(k=>$(k).onclick=e=>{const t=e.target.closest('tr[data-id]');if(t)show(Number(t.dataset.id),k)});
-$('pick').onchange=e=>{pick=e.target.value;redraw()};
-$('sound').onclick=e=>{sound=!sound;if(sound){ctx=ctx||new AudioContext();ctx.resume();beep()}e.target.textContent='声音：'+(sound?'开':'关');e.target.classList.toggle('on',sound)};
+$('pick').onchange=e=>{pick=e.target.value;redraw();badge()};
+$('sound').onclick=e=>{sound=!sound;if(sound){ctx=ctx||new AudioContext();ctx.resume();beep()}e.target.textContent='声音：'+(sound?'开':'关');e.target.classList.toggle('on',sound);badge()};
 document.querySelectorAll('#tabs button').forEach(b=>b.onclick=()=>{document.querySelectorAll('#tabs button').forEach(x=>x.classList.toggle('on',x===b));const m=document.querySelector('main');m.dataset.tab=b.dataset.t;m.scrollTop=0});
 tick();
 </script></body></html>

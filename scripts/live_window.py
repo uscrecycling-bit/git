@@ -63,6 +63,7 @@ class Demo:
         self.tape.ratio = {"SPX": 10.0, "NDX": 41.3}
         for _ in range(40):
             self.tick()
+        self.samples()  # 两笔固定样本：一笔 ≥1000 万的异常大单，一笔其他条件都满足但不到 1000 万
 
     def _quote_for(self, price: float, word: str, ns: int, mode: str) -> list:
         if mode == "no_quote":
@@ -138,6 +139,19 @@ class Demo:
             found.append(((sym, ns, price, qty), row))
         self.tape.options.add(found)
 
+    def samples(self):
+        """固定样本（不随机）：NVDA 买 6000 张 Call = 1200 万 → 异常大单；TSLA 买 2400 张 Call = 480 万 → 不是。"""
+        for t, strike, qty in (("NVDA", 150.0, 6000), ("TSLA", 450.0, 2400)):
+            self.n += 1
+            ns, price = time.time_ns() + self.n * 1_000_000, 20.0
+            sym = f"{t}270115C{int(strike * 1000):08d}"
+            self.tape.volume[sym], self.tape.oi[sym] = qty + 3000, qty * 3
+            row = {"ns": ns, "time": time.strftime("%H:%M:%S"), "ticker": t, "right": "C", "strike": strike, "exp": "2027-01-15",
+                   "price": price, "size": qty, "money": price * qty * 100, "multi": False, "symbol": sym,
+                   "side": "bull", "q": [price - 0.4, price, ns - 150_000_000], "deep": False, "how": "", "codes": "",
+                   "ultra": lt.ultra("option", t, price * qty * 100)}
+            self.tape.options.add([((sym, ns, price, qty), row)])
+
     def card(self, number: int) -> dict:
         return self.tape.card(number)
 
@@ -151,10 +165,14 @@ class Demo:
                                     "lag": 2.1, "option_ready": True, "dark_ready": "", "stale": False}
 
 def hosts(port: int) -> set[str]:
-    """允许的网址：本机，加上用户自己 Tailscale 网络里的这台电脑（手机用，WINDOW_HOST 由 window.ps1 给）。"""
+    """允许的网址：本机，加上用户自己 Tailscale 网络里的这台电脑（手机用，WINDOW_HOST 由 window.ps1 给）。
+
+    每个名字都接受不带端口、:443、:80 和 :端口 四种写法；其他域名一律不认。
+    """
     mine = os.environ.get("WINDOW_HOST", "").strip(". ").lower()
     names = {"127.0.0.1", "localhost"} | ({mine, mine.split(".")[0]} if mine else set())
-    return {f"{n}:{port}" for n in names}
+    # 本机直连带 :端口；经 Tailscale Serve 的 HTTPS 不带端口（或带 :443），HTTP 可能带 :80
+    return {n if p is None else f"{n}:{p}" for n in names for p in (None, port, 443, 80)}
 
 
 def server(source, port: int) -> ThreadingHTTPServer:
@@ -163,7 +181,7 @@ def server(source, port: int) -> ThreadingHTTPServer:
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
             self.server.last = time.time()
-            if self.headers.get("Host") not in hosts(self.server.server_port):
+            if (self.headers.get("Host") or "").strip().lower() not in hosts(self.server.server_port):
                 return self.reply(403, "text/plain", b"")  # 防止别的网页借域名读到
             if self.path == "/":
                 return self.reply(200, "text/html; charset=utf-8", page.read_bytes())
