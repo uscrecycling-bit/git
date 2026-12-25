@@ -1,0 +1,320 @@
+{
+  "schema_version": 1,
+  "scope": "citation_metadata_and_reviewed_research_status_only",
+  "source_text_included": false,
+  "module_id": "G-MATH06",
+  "module_name": "SQRC-G-MATH06-OriginalMathFusion",
+  "module_version": "0.1.0",
+  "framework_version": "SQRC-V3.1",
+  "stage": "Stage-2-Task-6",
+  "branch": "research/g-math06-original-math-fusion",
+  "created_date": "2026-12-25",
+  "governance": {
+    "production_weight": 0,
+    "calibration_status": "UNCALIBRATED",
+    "research_only": true,
+    "synthetic_validation_only": true,
+    "live_trading_enabled": false,
+    "unauthorized_backtest_performed": false,
+    "review_guards_embedded": [
+      "int64_nanosecond_pit_rejecting_nat_nan_inf",
+      "fail_closed_partial_pit_and_invalid_policy",
+      "strict_bijection_block_permutation_with_runtime_assertion",
+      "per_candidate_pit_slice_z_explains_y_mi",
+      "synthetic_no_pit_blocked_from_formal_holm_001",
+      "synergy_stronger_independence_null_labeled_and_pooled_in_mt_family",
+      "uncalibrated_conditional_permutation_hard_blocks_formal_promotion",
+      "insufficient_evidence_never_aliased_to_noise_factors",
+      "no_silent_xi_clipping_and_hard_refusal_below_15_exceedances",
+      "no_silent_negative_density_clipping_in_breeden_litzenberger"
+    ]
+  },
+  "artifacts": {
+    "code": "research/g_math06_original_fusion.py",
+    "tests": "research/test_g_math06_original_fusion.py",
+    "report": "shared/SQRC-G-MATH06-V0.1-原创跨领域数学融合研究报告-2026-12-25.md",
+    "skb": "shared/skb/g_math06_v0_1_original_fusion.json"
+  },
+  "fusion_directions": [
+    {
+      "id": "D1",
+      "function": "hawkes_bayesian_option_flow_fusion",
+      "domains": [
+        "Hawkes Point Processes",
+        "Bayesian HMM Filtering",
+        "Option Order Flow"
+      ],
+      "key_formulas": [
+        "lambda_c(t_k^-) = mu_c + sum_{c'} alpha_{c,c'} R_{c'}(t_k^-)",
+        "time_avg_lambda_c = mu_c + (1/T) sum_k sum_{c'} (alpha_{c,c'}/beta) M_{k,c'} (1 - exp(-beta*(t_end - t_k)))",
+        "log L(y_k | r) = -0.5 * (d*log(2*pi) + log|Sigma_r| + (y_k - mu_r)^T Sigma_r^{-1} (y_k - mu_r))"
+      ],
+      "synthetic_counterexample_verified": {
+        "naive_signed_volume_ratio": -0.0182,
+        "map_regime": "STEALTH_ACCUMULATION",
+        "posterior_prob": 0.9979,
+        "normalized_entropy": 0.0122,
+        "simultaneous_permutation_invariance_error": "< 1e-12"
+      }
+    },
+    {
+      "id": "D2",
+      "function": "vol_surface_ot_coupling",
+      "domains": [
+        "Stochastic Calculus (Breeden-Litzenberger)",
+        "Volatility Surface",
+        "1D Optimal Transport"
+      ],
+      "key_formulas": [
+        "q(K_i) = exp(rT) * d^2C/dK^2",
+        "W_2^2(q_{t-1}, q_t) = (mu_t - mu_{t-1})^2 + (sigma_t - sigma_{t-1})^2 + 2*sigma_{t-1}*sigma_t*(1 - rho_Q)",
+        "T_left = (1/alpha) * int_0^alpha (Q_t(u) - Q_{t-1}(u)) du"
+      ],
+      "synthetic_counterexample_verified": {
+        "atm_call_prev": 5.6372,
+        "atm_call_curr": 5.6372,
+        "w1_distance": 1.7955,
+        "w2_distance": 2.3736,
+        "shape_share": 0.9822,
+        "lss_identity_error": 5.24e-14,
+        "left_tail_signed_shift": -3.3417
+      }
+    },
+    {
+      "id": "D3",
+      "function": "cmi_ot_nonlinear_orthogonalizer",
+      "domains": [
+        "Information Theory (Frenzel-Pompe KSG CMI)",
+        "Optimal Transport Features",
+        "Causal Nonlinear Orthogonalization"
+      ],
+      "key_formulas": [
+        "X_t^perp = X_t - f_hat_t(Z_t), fit strictly on H_t = {j <= t : available_at <= t, label_available_at <= min(t, train_cutoff)}",
+        "I_hat(X^perp; Y | Z) = psi(k) + mean(psi(n_z + 1) - psi(n_{xz} + 1) - psi(n_{yz} + 1))",
+        "II(X; Y; Z) = I(X^perp; Y | Z) - I(X; Y)"
+      ],
+      "synthetic_counterexample_verified": {
+        "future_label_1e6_perturbation_prefix_bit_identical": true,
+        "quadratic_signal_partial_rank_ic": -0.0443,
+        "quadratic_signal_cmi_raw_nats": 0.273,
+        "quadratic_signal_by_fdr_p": 0.0415,
+        "quadratic_signal_conclusion": "NONLINEAR_INCREMENTAL",
+        "multiple_testing_family_size": 4,
+        "formal_gate_status": "BLOCKED_UNCALIBRATED_CONDITIONAL_PERMUTATION"
+      }
+    },
+    {
+      "id": "D4",
+      "function": "evt_copula_regime_break",
+      "domains": [
+        "Extreme Value Theory (POT/GPD)",
+        "Lower-Tail Copula",
+        "Causal 1D OT Shift",
+        "Exact BSM Option Stress"
+      ],
+      "key_formulas": [
+        "lambda_L(q) = (1/(T*q)) * sum_t 1(U_t <= q, V_t <= q)",
+        "EW_Score = (1 + max(0, xi_max)) * (0.5 + lambda_L) * (0.5 + W_2 / sigma_base)",
+        "Net_Stressed_PnL = Exact_BSM_PnL - Liquidity_Slippage"
+      ],
+      "synthetic_counterexample_verified": {
+        "regime_label": "INFINITE_MOMENT_CRISIS",
+        "xi_asset": 0.7269,
+        "xi_market": 0.8753,
+        "lower_tail_copula_lambda": 0.6667,
+        "copula_block_ci_95": [
+          0.3667,
+          0.9
+        ],
+        "causal_w2_shift": 0.03437,
+        "exact_bsm_pnl_usd": -37913.32,
+        "delta_linear_pnl_usd": -13836.93,
+        "convexity_underestimation_usd": 24076.39,
+        "net_stressed_pnl_usd": -40188.57,
+        "pareto_075_xi_hat": 0.7439,
+        "pareto_075_moment_status": "INFINITE_MOMENT_RISK"
+      }
+    }
+  ],
+  "test_summary": {
+    "command": "python3 -m unittest -v research/test_g_math06_original_fusion.py",
+    "total_tests": 20,
+    "passed": 20,
+    "failed": 0,
+    "status": "PASS"
+  },
+  "sources": [
+    {
+      "id": "hawkes1971",
+      "authors": [
+        "A. G. Hawkes"
+      ],
+      "year": 1971,
+      "title": "Spectra of some self-exciting and mutually exciting point processes",
+      "venue": "Biometrika",
+      "topic": "hawkes_point_processes"
+    },
+    {
+      "id": "bacry2015",
+      "authors": [
+        "E. Bacry",
+        "I. Mastromatteo",
+        "J.-F. Muzy"
+      ],
+      "year": 2015,
+      "title": "Hawkes processes in finance",
+      "venue": "Market Microstructure and Liquidity",
+      "topic": "financial_hawkes_microstructure"
+    },
+    {
+      "id": "hamilton1989",
+      "authors": [
+        "J. D. Hamilton"
+      ],
+      "year": 1989,
+      "title": "A new approach to the economic analysis of nonstationary time series and the business cycle",
+      "venue": "Econometrica",
+      "topic": "bayesian_hmm_regime_filtering"
+    },
+    {
+      "id": "breeden1978",
+      "authors": [
+        "D. T. Breeden",
+        "R. H. Litzenberger"
+      ],
+      "year": 1978,
+      "title": "Prices of state-contingent claims implicit in option prices",
+      "venue": "Journal of Business",
+      "topic": "risk_neutral_implied_density"
+    },
+    {
+      "id": "villani2009",
+      "authors": [
+        "C. Villani"
+      ],
+      "year": 2009,
+      "title": "Optimal Transport: Old and New",
+      "venue": "Springer",
+      "topic": "wasserstein_optimal_transport"
+    },
+    {
+      "id": "irpino2007",
+      "authors": [
+        "A. Irpino",
+        "E. Romano"
+      ],
+      "year": 2007,
+      "title": "Optimal histogram representation of large data sets: Fisher vs piecewise linear approximations",
+      "venue": "Computational Statistics & Data Analysis",
+      "topic": "w2_lss_decomposition"
+    },
+    {
+      "id": "kraskov2004",
+      "authors": [
+        "A. Kraskov",
+        "H. Stoegbauer",
+        "P. Grassberger"
+      ],
+      "year": 2004,
+      "title": "Estimating mutual information",
+      "venue": "Physical Review E",
+      "topic": "ksg_mutual_information"
+    },
+    {
+      "id": "frenzel2007",
+      "authors": [
+        "S. Frenzel",
+        "B. Pompe"
+      ],
+      "year": 2007,
+      "title": "Partial mutual information for coupling analysis of multivariate time series",
+      "venue": "Physical Review Letters",
+      "topic": "ksg_conditional_mutual_information"
+    },
+    {
+      "id": "runge2018",
+      "authors": [
+        "J. Runge"
+      ],
+      "year": 2018,
+      "title": "Conditional independence testing based on a nearest-neighbor estimator of conditional mutual information",
+      "venue": "AISTATS",
+      "topic": "cmi_permutation_testing"
+    },
+    {
+      "id": "benjamini2001",
+      "authors": [
+        "Y. Benjamini",
+        "D. Yekutieli"
+      ],
+      "year": 2001,
+      "title": "The control of the false discovery rate in multiple testing under dependency",
+      "venue": "Annals of Statistics",
+      "topic": "by_fdr_multiple_testing"
+    },
+    {
+      "id": "holm1979",
+      "authors": [
+        "S. Holm"
+      ],
+      "year": 1979,
+      "title": "A simple sequentially rejective multiple test procedure",
+      "venue": "Scandinavian Journal of Statistics",
+      "topic": "holm_bonferroni_fwer"
+    },
+    {
+      "id": "pickands1975",
+      "authors": [
+        "J. Pickands"
+      ],
+      "year": 1975,
+      "title": "Statistical inference using extreme order statistics",
+      "venue": "Annals of Statistics",
+      "topic": "pot_gpd_extreme_value_theory"
+    },
+    {
+      "id": "embrechts1997",
+      "authors": [
+        "P. Embrechts",
+        "C. Klueppelberg",
+        "T. Mikosch"
+      ],
+      "year": 1997,
+      "title": "Modelling Extremal Events for Insurance and Finance",
+      "venue": "Springer",
+      "topic": "evt_heavy_tails_infinite_moments"
+    },
+    {
+      "id": "joe2014",
+      "authors": [
+        "H. Joe"
+      ],
+      "year": 2014,
+      "title": "Dependence Modeling with Copulas",
+      "venue": "Chapman & Hall/CRC",
+      "topic": "lower_tail_copula_dependence"
+    },
+    {
+      "id": "politis1994",
+      "authors": [
+        "D. N. Politis",
+        "J. P. Romano"
+      ],
+      "year": 1994,
+      "title": "The stationary bootstrap",
+      "venue": "JASA",
+      "topic": "block_bootstrap_time_series"
+    },
+    {
+      "id": "black1973",
+      "authors": [
+        "F. Black",
+        "M. Scholes"
+      ],
+      "year": 1973,
+      "title": "The Pricing of Options and Corporate Liabilities",
+      "venue": "Journal of Political Economy",
+      "topic": "exact_bsm_option_repricing"
+    }
+  ]
+}
