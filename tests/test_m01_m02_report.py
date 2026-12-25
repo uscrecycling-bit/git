@@ -38,7 +38,7 @@ def test_divergence_and_correlation():
         dv=divergence_scan(b,idx)
         assert "bearish_divergence" in dv
         sc=signal_correlation(b)
-        assert "matrix" in sc and "redundant_pairs" in sc
+        assert "matrix" in sc and "high_correlation_pairs" in sc
 def test_build_report_outputs():
     with tempfile.TemporaryDirectory() as d:
         kd=os.path.join(d,"kline"); os.makedirs(kd)
@@ -52,3 +52,48 @@ def test_build_report_outputs():
             assert os.path.exists(os.path.join(out,fn))
         md=open(os.path.join(out,"m01-m02-report.md")).read()
         assert "算法版本" in md and "数据质量" in md
+
+# ---- V1.1 边界测试 ----
+from quant_lab.m01_m02_report import freshness_check, stage_migration_matrix, flow_anomalies, _clean
+from datetime import date
+import math as _math
+def test_denominator_coverage():
+    # 一只历史不足200日：MA200 分母只算有效样本，覆盖率单独报
+    with tempfile.TemporaryDirectory() as d:
+        for i in range(4): _mk(d,f"L{i}",list(np.linspace(100,150,300)))
+        _mk(d,"SHORT",list(np.linspace(100,120,100)))
+        u,_=load_universe(d); b=breadth_series(u)
+        last=b.iloc[-1]
+        assert abs(last["above_ma200_coverage"]-0.8)<1e-9
+        assert last["above_ma200_pct"]==100  # 分母=4只有效，全在均线上
+def test_freshness():
+    f=freshness_check(date(2026,12,4),today=date(2026,12,25))
+    assert not f["is_fresh"] and f["lag_calendar_days"]>1
+    f2=freshness_check(date(2026,12,24),today=date(2026,12,25))
+    assert f2["reference_trading_day"]=="2026-12-24" and f2["is_fresh"]
+def test_migration_matrix():
+    with tempfile.TemporaryDirectory() as d:
+        _mk(d,"AAA",list(np.linspace(100,200,300)))
+        _mk(d,"BBB",list(np.linspace(200,100,300)))
+        u,_=load_universe(d); m=stage_migration_matrix(u,20)
+        total=sum(sum(v.values()) for v in m["matrix"].values())
+        assert total==2
+def test_flow_missing_not_zero_and_zscore():
+    with tempfile.TemporaryDirectory() as d:
+        dates=pd.bdate_range("2026-01-01",periods=60)
+        pd.DataFrame({"日期":dates,"成交额":[1e8]*60,
+                      "主动净流入":[0]*59+[5e7]}).to_csv(os.path.join(d,"AAA.csv"),index=False)
+        pd.DataFrame({"日期":dates,"成交额":[None]*60,
+                      "主动净流入":[None]*60}).to_csv(os.path.join(d,"MISS.csv"),index=False)
+        r=flow_anomalies(d)
+        assert "MISS" in r["unreadable"]
+        top=r["top_anomalies"][0]
+        assert top["symbol"]=="AAA" and top["z_score"]>3 and top["history_percentile"]>=98
+def test_json_nan_and_empty_universe():
+    assert _clean({"a":float("nan"),"b":[float("inf")]})=={"a":None,"b":[None]}
+    with tempfile.TemporaryDirectory() as d:
+        kd=os.path.join(d,"empty"); os.makedirs(kd)
+        r=build_report(kd,os.path.join(d,"f"),os.path.join(d,"out"))
+        assert r["meta"]["error"]=="empty_universe"
+        txt=open(os.path.join(d,"out","m01-m02-report.json")).read()
+        assert "NaN" not in txt
