@@ -1,0 +1,147 @@
+{
+  "schema_version": 1,
+  "scope": "citation_metadata_and_reviewed_research_status_only",
+  "source_text_included": false,
+  "module_id": "SQRC-G-MATH01",
+  "created_at": "2026-12-25",
+  "branch": "research/g-math01-institutional-flow",
+  "production_weight": 0,
+  "calibration_status": "UNCALIBRATED",
+  "sources": [
+    {
+      "id": "hawkes_1971_biometrika",
+      "authors": [
+        "Alan G. Hawkes"
+      ],
+      "year": 1971,
+      "title": "Spectra of some self-exciting and mutually exciting point processes",
+      "venue": "Biometrika, 58(1), 83-90",
+      "doi": "10.1093/biomet/58.1.83",
+      "domain": "institutional_flow_point_processes",
+      "verified": true
+    },
+    {
+      "id": "ogata_1981_ieee_tit",
+      "authors": [
+        "Yosihiko Ogata"
+      ],
+      "year": 1981,
+      "title": "On Lewis' simulation method for point processes",
+      "venue": "IEEE Transactions on Information Theory, 27(1), 23-31",
+      "doi": "10.1109/TIT.1981.1056305",
+      "domain": "point_process_simulation",
+      "verified": true
+    },
+    {
+      "id": "ogata_1988_jasa",
+      "authors": [
+        "Yosihiko Ogata"
+      ],
+      "year": 1988,
+      "title": "Statistical models for earthquake occurrences and residual analysis for point processes",
+      "venue": "Journal of the American Statistical Association, 83(401), 9-27",
+      "doi": "10.1080/01621459.1988.10478560",
+      "domain": "point_process_goodness_of_fit",
+      "verified": true
+    },
+    {
+      "id": "filimonov_sornette_2012_pre",
+      "authors": [
+        "Vladimir Filimonov",
+        "Didier Sornette"
+      ],
+      "year": 2012,
+      "title": "Quantifying reflexivity in financial markets: Toward a prediction of flash crashes",
+      "venue": "Physical Review E, 85(5), 056108",
+      "doi": "10.1103/PhysRevE.85.056108",
+      "domain": "market_endogeneity_reflexivity",
+      "verified": true
+    },
+    {
+      "id": "bacry_mastromatteo_muzy_2015_mml",
+      "authors": [
+        "Emmanuel Bacry",
+        "Iacopo Mastromatteo",
+        "Jean-Francois Muzy"
+      ],
+      "year": 2015,
+      "title": "Hawkes processes in finance",
+      "venue": "Market Microstructure and Liquidity, 1(1), 1550005",
+      "doi": "10.1142/S2382626615500057",
+      "domain": "financial_hawkes_microstructure",
+      "verified": true
+    },
+    {
+      "id": "easley_kiefer_ohara_paperman_1996_jf",
+      "authors": [
+        "David Easley",
+        "Nicholas M. Kiefer",
+        "Maureen O'Hara",
+        "Joseph B. Paperman"
+      ],
+      "year": 1996,
+      "title": "Liquidity, information, and infrequently traded stocks",
+      "venue": "The Journal of Finance, 51(4), 1405-1436",
+      "doi": "10.1111/j.1540-6261.1996.tb04074.x",
+      "domain": "bayesian_microstructure_inference",
+      "verified": true
+    }
+  ],
+  "research_candidates": [
+    {
+      "id": "G-MATH01-HAWKES-BIVARIATE",
+      "name": "Univariate & Bivariate Marked Hawkes Process with O(N) Causal Recursion",
+      "code_path": "research/g_math01_institutional_flow.py",
+      "report_path": "shared/SQRC-G-MATH01-机构资金数学研究报告-2026-12-25.md",
+      "status": "RESEARCH_IMPLEMENTED_PENDING_PEER_REVIEW",
+      "production_weight": 0,
+      "calibration_status": "UNCALIBRATED",
+      "failure_conditions": [
+        "missing_millisecond_timestamps",
+        "dark_pool_or_delayed_prints",
+        "unmodeled_intraday_u_shape_seasonality",
+        "supercritical_branching_ratio_ge_1",
+        "unobservable_counterparty_identity"
+      ]
+    },
+    {
+      "id": "G-MATH01-CAUSAL-BURST-SEGMENTATION",
+      "name": "Strictly Causal Online Hawkes-Intensity Burst Segmentation",
+      "code_path": "research/g_math01_institutional_flow.py",
+      "status": "RESEARCH_IMPLEMENTED_PENDING_PEER_REVIEW",
+      "production_weight": 0,
+      "calibration_status": "UNCALIBRATED"
+    },
+    {
+      "id": "G-MATH01-SEQUENTIAL-BAYESIAN-FLOW",
+      "name": "Strictly Causal Sequential Bayesian Institutional Behavior Filter",
+      "code_path": "research/g_math01_institutional_flow.py",
+      "status": "RESEARCH_IMPLEMENTED_PENDING_PEER_REVIEW",
+      "production_weight": 0,
+      "calibration_status": "UNCALIBRATED",
+      "posterior_tag": "UNCALIBRATED_MODEL_POSTERIOR"
+    }
+  ],
+  "experiment_results": [
+    {
+      "id": "G-MATH01-UNITTEST-2026-12-25",
+      "test_file": "research/test_g_math01_institutional_flow.py",
+      "runner": "python3 -m unittest -v",
+      "total_tests": 12,
+      "passed": 12,
+      "failed": 0,
+      "synthetic_only": true,
+      "unauthorized_historical_backtest": false,
+      "highlights": {
+        "univariate_hawkes_ll_gain_over_poisson_nats": 100.88,
+        "univariate_hawkes_ks_p_value": 0.7864,
+        "misspecified_poisson_ks_p_value": 0,
+        "bivariate_ks_p_buy": 0.1635,
+        "bivariate_ks_p_sell": 0.8213,
+        "split_order_115ms_naive_100ms_clusters": 6,
+        "split_order_115ms_hawkes_bursts": 1,
+        "causal_prefix_invariance_max_error": "<1e-15"
+      }
+    }
+  ]
+}
