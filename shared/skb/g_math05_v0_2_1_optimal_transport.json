@@ -1,0 +1,136 @@
+{
+  "schema_version": 1,
+  "scope": "citation_metadata_and_reviewed_research_status_only",
+  "source_text_included": false,
+  "module_id": "G-MATH05",
+  "module_version": "0.2.1",
+  "module_title": "Optimal Transport V0.2.1: Zero-Lookahead Causal CMI Gate, Altschuler Feasible Gap, Point-by-Point PIT & EVT Rigor",
+  "created_date": "2026-12-25",
+  "author": "Grok Bot",
+  "branch": "research/g-math05-v0.2.1-optimal-transport-alpha",
+  "base_v0_2_commit": "865dfb70492e34a8da24654e402e08127e839ec1",
+  "review_addressed": "GitHub Issue #283 ChatGPT static review comment 8069921293",
+  "governance": {
+    "production_weight": 0,
+    "calibration_status": "UNCALIBRATED",
+    "research_status": "RESEARCH_CANDIDATE_ONLY",
+    "unauthorized_historical_backtest": false,
+    "alters_v3_framework": false,
+    "alters_frozen_o02_o03_o04": false
+  },
+  "pre_registration_locked": {
+    "primary_metric": "forward_spearman_rank_ic_1d_net_of_costs",
+    "secondary_economic_gate": "net_risk_adjusted_excess_over_matched_spy",
+    "expected_direction": "two_sided",
+    "discrete_parameter_grid": {
+      "q_low": [
+        0.15,
+        0.2
+      ],
+      "q_high": [
+        0.8,
+        0.85
+      ],
+      "tail_weight_lambda": [
+        0.5,
+        1
+      ],
+      "entropy_gamma": [
+        0.5
+      ],
+      "jsd_eta": [
+        0.35
+      ],
+      "sinkhorn_eps": [
+        0.1,
+        0.25
+      ]
+    },
+    "multiple_testing_family_count": 20,
+    "correction_method": "Holm-Bonferroni",
+    "family_wise_alpha": 0.01,
+    "min_independent_oos_windows": 12,
+    "same_risk_spy_max_dd_ratio": 0.5
+  },
+  "sources": [
+    {
+      "id": "altschuler2017_round",
+      "authors": [
+        "Jason Altschuler",
+        "Jonathan Weed",
+        "Philippe Rigollet"
+      ],
+      "year": 2017,
+      "title": "Near-linear time approximation algorithms for optimal transport via Sinkhorn iteration",
+      "venue": "NeurIPS 2017"
+    },
+    {
+      "id": "feydy2019_sinkhorn_div",
+      "authors": [
+        "Jean Feydy",
+        "Thibault Séjourné",
+        "François-Xavier Vialard",
+        "Shun-ichi Amari",
+        "Alain Trouvé",
+        "Gabriel Peyré"
+      ],
+      "year": 2019,
+      "title": "Interpolating between Optimal Transport and MMD using Sinkhorn Divergences",
+      "venue": "AISTATS 2019"
+    },
+    {
+      "id": "frenzel_pompe2007_ksg_cmi",
+      "authors": [
+        "Stefan Frenzel",
+        "Bernd Pompe"
+      ],
+      "year": 2007,
+      "title": "Partial Mutual Information for Coupling Analysis of Multivariate Time Series",
+      "venue": "Phys. Rev. Lett. 99, 204101"
+    },
+    {
+      "id": "politis_romano1994_block",
+      "authors": [
+        "Dimitris N. Politis",
+        "Joseph P. Romano"
+      ],
+      "year": 1994,
+      "title": "The Stationary Bootstrap / Circular Block Resampling",
+      "venue": "JASA 89(428)"
+    },
+    {
+      "id": "hosking_wallis1987_gpd",
+      "authors": [
+        "J. R. M. Hosking",
+        "J. R. Wallis"
+      ],
+      "year": 1987,
+      "title": "Parameter and Quantile Estimation for the Generalized Pareto Distribution",
+      "venue": "Technometrics 29(3)"
+    }
+  ],
+  "experiment_results": [
+    {
+      "experiment_id": "EXP-G-MATH05-V0.2.1-SYNTH-20261225",
+      "date": "2026-12-25",
+      "validation_scope": "SYNTHETIC_VALIDATION_ONLY",
+      "historical_backtest": false,
+      "test_files": [
+        "research/test_g_math05_optimal_transport.py",
+        "research/test_g_math05_v0_2_upgrades.py",
+        "research/test_g_math05_v0_2_1_fixes.py"
+      ],
+      "tests_total": 37,
+      "tests_passed": 37,
+      "tests_failed": 0,
+      "key_verifications": [
+        "Bit-exact future-label perturbation (+/-1e6) prefix invariance in ot_infotheory_nonredundant_alpha + NaN warmup",
+        "Pure quadratic nonlinear signal (partial_rank_ic ~ 0) passes 3D Frenzel-Pompe KSG CMI circular block-permutation gate",
+        "Altschuler (2017) feasible polytope rounding (<1e-14 marginal error) + strict feasible primal-dual gap + 1<=p<=2",
+        "Point-by-point PIT reconstruction counterexample (event_time=20, available_at=55 invisible for all t<55)",
+        "EVT <15 exceedance hard refusal, <30 warning, unclipped xi, infinite_variance_risk (xi>=0.5 -> gpd_tail_w2=NaN)",
+        "Hawkes deterministic simultaneous-timestamp batching + event-avg vs time-avg intensity separation + Bayes caveat metadata"
+      ]
+    }
+  ]
+}

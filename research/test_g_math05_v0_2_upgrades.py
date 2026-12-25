@@ -360,7 +360,7 @@ class TestP2CrossDomainOriginalMathFusion(unittest.TestCase):
 
 class TestV02PreRegistrationCompleteness(unittest.TestCase):
     def test_preregistration_fields_present(self):
-        self.assertEqual(MODULE_VERSION, "0.2.0")
+        self.assertIn(MODULE_VERSION, ("0.2.0", "0.2.1"))
         self.assertEqual(PRODUCTION_WEIGHT, 0.0)
         self.assertEqual(CALIBRATION_STATUS, "UNCALIBRATED")
         self.assertEqual(RESEARCH_STATUS, "RESEARCH_CANDIDATE_ONLY")

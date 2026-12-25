@@ -44,25 +44,26 @@ import numpy as np
 # SQRC V3.0 Governance Constants (IMMUTABLE RESEARCH DISCIPLINE)
 # ---------------------------------------------------------------------------
 MODULE_ID: str = "G-MATH05"
-MODULE_VERSION: str = "0.2.0"
+MODULE_VERSION: str = "0.2.1"
 PRODUCTION_WEIGHT: float = 0.0
 CALIBRATION_STATUS: str = "UNCALIBRATED"
 RESEARCH_STATUS: str = "RESEARCH_CANDIDATE_ONLY"
 
 PRE_REGISTERED_HYPOTHESIS: Dict[str, object] = {
-    "candidate_id": "G-MATH05-OFSA-V0.2",
-    "name": "OT-Flow-Surface Asymmetry V0.2 (OFSA-V0.2)",
-    "primary_metric": "forward_spearman_rank_ic_and_net_risk_adjusted_excess_over_matched_spy",
+    "candidate_id": "G-MATH05-OFSA-V0.2.1",
+    "name": "OT-Flow-Surface Asymmetry V0.2.1 (OFSA-V0.2.1)",
+    "primary_metric": "forward_spearman_rank_ic_1d_net_of_costs",
+    "secondary_economic_gate": "net_risk_adjusted_excess_over_matched_spy",
     "expected_direction": "two_sided",
     "directionality": "two_sided",
     "horizons": ["15m", "30m", "60m", "1d", "5d"],
     "parameter_ranges": {
-        "q_low": [0.10, 0.25],
-        "q_high": [0.75, 0.90],
-        "tail_weight_lambda": [0.25, 1.0],
-        "entropy_gamma": [0.25, 0.75],
-        "jsd_eta": [0.25, 0.75],
-        "sinkhorn_eps": [0.05, 0.50],
+        "q_low": [0.15, 0.20],
+        "q_high": [0.80, 0.85],
+        "tail_weight_lambda": [0.50, 1.00],
+        "entropy_gamma": [0.50],
+        "jsd_eta": [0.35],
+        "sinkhorn_eps": [0.10, 0.25],
     },
     "transaction_cost_assumption": {
         "equities_round_trip_bps": 10.0,
@@ -75,7 +76,8 @@ PRE_REGISTERED_HYPOTHESIS: Dict[str, object] = {
         "same_day_cross_section_counts_as_one_window": True,
     },
     "multiple_testing_family": {
-        "family_scope": "all G-MATH05 V0.2 candidates (OFSA, OT+Hawkes, OT+EVT, OT+InfoTheory, OT+Bayes) and parameter grid",
+        "family_scope": "all G-MATH05 V0.2.1 candidates (OFSA, OT+Hawkes, OT+EVT, OT+InfoTheory, OT+Bayes) across locked discrete grid",
+        "multiple_testing_family_count": 20,
         "correction_method": "Holm-Bonferroni",
         "family_wise_alpha": 0.01,
     },
@@ -489,7 +491,8 @@ class SinkhornOTResult:
     marginal_err_a: float  # L_inf |P* 1 - a|
     marginal_err_b: float  # L_inf |P*^T 1 - b|
     marginal_error: float  # max(||P* 1 - a||_1, ||P*^T 1 - b||_1)
-    primal_dual_gap: float  # |J_primal(P*) - J_dual(f, g)|
+    primal_dual_gap: float  # strict feasible J_primal(P_feas) - J_dual(f, g) >= 0
+    primal_dual_rel_gap: float
     iterations: int
     converged: bool
     status: str  # "CONVERGED" | "UNCONVERGED_SINKHORN"
@@ -564,8 +567,10 @@ def pairwise_cost_matrix(
     Compute pairwise ground cost C_{ij} = ||x_i - y_j||_2^p.
     Restricted to theoretically guaranteed range p >= 1.0 (finite).
     """
-    if not math.isfinite(p) or p < 1.0:
-        raise ValueError(f"Cost exponent p must be finite and >= 1.0, got {p}.")
+    if not math.isfinite(p) or p < 1.0 or p > 2.0:
+        raise ValueError(
+            f"Cost exponent p must lie in [1.0, 2.0] for guaranteed Sinkhorn divergence non-negativity, got {p}."
+        )
     if x.shape[1] != y.shape[1]:
         raise ValueError(f"Dimension mismatch: x has d={x.shape[1]}, y has d={y.shape[1]}.")
     with np.errstate(over="raise", invalid="raise"):
@@ -586,6 +591,32 @@ def pairwise_cost_matrix(
     return C
 
 
+def round_to_transport_polytope(
+    plan: np.ndarray,
+    a: np.ndarray,
+    b: np.ndarray,
+) -> np.ndarray:
+    """
+    Altschuler, Weed & Rigollet (NeurIPS 2017, Algorithm 2) rounding onto the
+    strictly feasible transport polytope U(a, b) = {P >= 0 : P 1 = a, P^T 1 = b}.
+    """
+    P = np.maximum(np.asarray(plan, dtype=np.float64), 0.0)
+    r = np.sum(P, axis=1)
+    x = np.where(r > 0.0, np.minimum(a / np.maximum(r, 1e-300), 1.0), 0.0)
+    P1 = P * x[:, None]
+    c = np.sum(P1, axis=0)
+    y = np.where(c > 0.0, np.minimum(b / np.maximum(c, 1e-300), 1.0), 0.0)
+    P2 = P1 * y[None, :]
+    err_a = np.maximum(a - np.sum(P2, axis=1), 0.0)
+    err_b = np.maximum(b - np.sum(P2, axis=0), 0.0)
+    norm_err = float(np.sum(err_a))
+    if norm_err > 1e-300:
+        P_feas = P2 + np.outer(err_a, err_b) / norm_err
+    else:
+        P_feas = P2
+    return P_feas
+
+
 def _evaluate_sinkhorn_convergence(
     u: np.ndarray,
     v: np.ndarray,
@@ -595,35 +626,38 @@ def _evaluate_sinkhorn_convergence(
     log_b: np.ndarray,
     C: np.ndarray,
     eps: float,
-) -> Tuple[np.ndarray, float, float, float, float, float]:
+) -> Tuple[np.ndarray, np.ndarray, float, float, float, float, float, float]:
     """
-    Compute realized coupling P, L_inf & L1 marginal errors, entropic primal objective,
-    dual objective, and primal-dual optimality gap directly from realized P.
+    Compute raw Sinkhorn coupling P, Altschuler-rounded strictly feasible coupling P_feas in U(a, b),
+    raw realized L_inf & L1 marginal errors, and STRICT feasible primal-dual optimality gap:
+        abs_gap = J_primal(P_feas) - J_dual(f, g) >= 0.
     """
     inv_eps = 1.0 / eps
     f = u + eps * log_a
     g = v + eps * log_b
     log_plan = (f[:, None] + g[None, :] - C) * inv_eps
-    plan = np.exp(np.minimum(log_plan, 0.0))
+    # Compute exp safely without silent truncation distorting dual
+    plan_raw = np.exp(np.minimum(log_plan, 50.0))
 
-    marg_a = np.sum(plan, axis=1)
-    marg_b = np.sum(plan, axis=0)
+    marg_a = np.sum(plan_raw, axis=1)
+    marg_b = np.sum(plan_raw, axis=0)
     err_a_inf = float(np.max(np.abs(marg_a - wa)))
     err_b_inf = float(np.max(np.abs(marg_b - wb)))
     err_l1 = max(float(np.sum(np.abs(marg_a - wa))), float(np.sum(np.abs(marg_b - wb))))
 
-    # Entropic primal objective: J_primal(P) = <C, P> + eps * sum P_ij (log P_ij - 1)
-    pos = plan > 0.0
-    ent_term = float(np.sum(plan[pos] * (np.log(plan[pos]) - 1.0)))
-    j_primal = float(np.sum(plan * C)) + eps * ent_term
+    # Project onto strictly feasible polytope U(a, b) for certified weak-duality gap
+    plan_feas = round_to_transport_polytope(plan_raw, wa, wb)
+    pos = plan_feas > 0.0
+    ent_term = float(np.sum(plan_feas[pos] * (np.log(plan_feas[pos]) - 1.0)))
+    j_primal_feas = float(np.sum(plan_feas * C)) + eps * ent_term
 
-    # Entropic dual objective: J_dual(f, g) = <f, a> + <g, b> - eps * sum exp((f_i + g_j - C_ij)/eps)
-    j_dual = float(np.dot(f, wa) + np.dot(g, wb)) - eps * float(np.sum(plan))
+    # Exact dual objective evaluated on unclipped exponential kernel
+    j_dual = float(np.dot(f, wa) + np.dot(g, wb)) - eps * float(np.sum(plan_raw))
 
-    pd_gap = abs(j_primal - j_dual)
-    denom = max(1.0, abs(j_primal), abs(j_dual))
-    rel_gap = pd_gap / denom
-    return plan, err_a_inf, err_b_inf, err_l1, pd_gap, rel_gap
+    abs_gap = max(0.0, j_primal_feas - j_dual)
+    scale = max(1.0, abs(j_primal_feas), abs(j_dual))
+    rel_gap = abs_gap / scale
+    return plan_raw, plan_feas, err_a_inf, err_b_inf, err_l1, abs_gap, rel_gap, scale
 
 
 def sinkhorn_log_domain(
@@ -637,6 +671,7 @@ def sinkhorn_log_domain(
     tol: float = 1e-8,
     tol_marginal: Optional[float] = None,
     tol_gap: Optional[float] = None,
+    tol_rel_gap: float = 0.0,
     symmetric_self: bool = False,
 ) -> SinkhornOTResult:
     """
@@ -656,6 +691,8 @@ def sinkhorn_log_domain(
         raise ValueError("tol_marginal must be finite and > 0.")
     if not math.isfinite(gap_tol) or gap_tol <= 0.0:
         raise ValueError("tol_gap must be finite and > 0.")
+    if not math.isfinite(tol_rel_gap) or tol_rel_gap < 0.0:
+        raise ValueError("tol_rel_gap must be finite and >= 0.")
 
     x_pts, wa = _prepare_nd_cloud(x, a, name="x")
     y_pts, wb = _prepare_nd_cloud(y, b, name="y")
@@ -685,10 +722,10 @@ def sinkhorn_log_domain(
             u_next = -eps * _logsumexp(log_a[None, :] + (u[None, :] - C) * inv_eps, axis=1)
             u = 0.5 * (u + u_next)
             if it % 10 == 0 or it == max_iter:
-                _, _, _, err_l1, pd_gap, rel_gap = _evaluate_sinkhorn_convergence(
+                _, _, _, _, err_l1, pd_gap, _, scale = _evaluate_sinkhorn_convergence(
                     u, u, wa, wa, log_a, log_a, C, eps
                 )
-                if err_l1 <= marg_tol and min(pd_gap, rel_gap) <= gap_tol:
+                if err_l1 <= marg_tol and pd_gap <= gap_tol + tol_rel_gap * scale:
                     converged = True
                     break
         v = u.copy()
@@ -712,24 +749,25 @@ def sinkhorn_log_domain(
             u = -eps * _logsumexp(log_b[None, :] + (v[None, :] - C) * inv_eps, axis=1)
             v = -eps * _logsumexp(log_a[:, None] + (u[:, None] - C) * inv_eps, axis=0)
             if it % 10 == 0 or it == max_iter:
-                _, _, _, err_l1, pd_gap, rel_gap = _evaluate_sinkhorn_convergence(
+                _, _, _, _, err_l1, pd_gap, _, scale = _evaluate_sinkhorn_convergence(
                     u, v, wa, wb, log_a, log_b, C, eps
                 )
-                if err_l1 <= marg_tol and min(pd_gap, rel_gap) <= gap_tol:
+                if err_l1 <= marg_tol and pd_gap <= gap_tol + tol_rel_gap * scale:
                     converged = True
                     break
 
-    # Final authoritative check on realized marginals & primal-dual gap
-    plan, err_a_inf, err_b_inf, err_l1, pd_gap, rel_gap = _evaluate_sinkhorn_convergence(
+    # Final authoritative check on raw realized marginals & strictly feasible Altschuler primal-dual gap
+    plan_raw, plan_feas, err_a_inf, err_b_inf, err_l1, pd_gap, rel_gap, scale = _evaluate_sinkhorn_convergence(
         u, v, wa, wb, log_a, log_b, C, eps
     )
-    finite_ok = bool(np.all(np.isfinite(plan)) and math.isfinite(pd_gap) and math.isfinite(err_l1))
-    converged = finite_ok and (err_l1 <= marg_tol) and (min(pd_gap, rel_gap) <= gap_tol)
+    finite_ok = bool(np.all(np.isfinite(plan_feas)) and math.isfinite(pd_gap) and math.isfinite(err_l1))
+    converged = finite_ok and (err_l1 <= marg_tol) and (pd_gap <= gap_tol + tol_rel_gap * scale)
     status = "CONVERGED" if converged else "UNCONVERGED_SINKHORN"
 
+    plan = plan_feas if converged else plan_raw
     transport_cost = float(np.sum(plan * C))
     log_ratio = (u[:, None] + v[None, :] - C) * inv_eps
-    kl_val = max(0.0, float(np.sum(plan * log_ratio)))
+    kl_val = max(0.0, float(np.sum(plan_raw * log_ratio)))
     ot_entropic = float(np.dot(u, wa) + np.dot(v, wb))
 
     return SinkhornOTResult(
@@ -741,6 +779,7 @@ def sinkhorn_log_domain(
         marginal_err_b=err_b_inf,
         marginal_error=err_l1,
         primal_dual_gap=pd_gap,
+        primal_dual_rel_gap=rel_gap,
         iterations=iters,
         converged=converged,
         status=status,
@@ -997,41 +1036,113 @@ def detect_market_structure_shifts_pit(
     z_history: int = 20,
     z_threshold: float = 2.0,
     sinkhorn_eps: float = 0.25,
+    sinkhorn_max_iter: int = 500,
+    sinkhorn_tol: float = 1e-6,
 ) -> StructureShiftSeriesResult:
     """
-    Point-in-Time (PIT) wrapper over detect_market_structure_shifts.
-    Strictly filters records to available_at <= as_of before any computation,
-    preventing delayed-reporting leakage (event_time <= as_of < available_at).
+    Point-by-Point Point-in-Time (PIT) Market Structure Shift Detector (V0.2.1).
+
+    Instead of a single global as_of slice, advances strictly timestamp-by-timestamp over
+    every evaluation timestamp t <= as_of, rebuilding the causal visible set
+    V_t = {r in records : r.available_at <= t} at EVERY step t!
+    A delayed record (e.g., event_time=20, available_at=55) is invisible for all t in [20, 54]
+    and enters ONLY for t >= 55.
     """
-    visible, excluded = pit_series.slice_as_of(as_of)
+    if baseline_window < 2 or recent_window < 2 or z_history < 3:
+        raise ValueError("Invalid window or z_history parameters.")
+    visible_global, excluded = pit_series.slice_as_of(as_of)
     total_win = baseline_window + recent_window
-    if len(visible) < total_win:
+    if len(visible_global) < total_win:
         raise ValueError(
-            f"Only {len(visible)} PIT records available as_of={as_of} "
+            f"Only {len(visible_global)} PIT records available as_of={as_of} "
             f"(excluded {excluded} future/delayed records); need >= {total_win}."
         )
-    vals = np.array([r.value for r in visible], dtype=np.float64)
-    has_feats = visible[0].features is not None
-    feats = np.array([r.features for r in visible], dtype=np.float64) if has_feats else None
-    ev_t = [r.event_time for r in visible]
-    av_t = [r.available_at for r in visible]
 
-    res = detect_market_structure_shifts(
-        vals,
-        joint_features=feats,
+    # Distinct chronological evaluation timestamps t <= as_of (from available_at milestones)
+    eval_times = sorted({r.available_at for r in visible_global})
+    points: List[StructureShiftPoint] = []
+    score_history: List[float] = []
+
+    for step_idx, eval_t in enumerate(eval_times):
+        vis_t, _ = pit_series.slice_as_of(eval_t)
+        if len(vis_t) < total_win:
+            continue
+        window_recs = vis_t[-total_win:]
+        vals = np.array([r.value for r in window_recs], dtype=np.float64)
+        mu_1d = vals[:baseline_window]
+        nu_1d = vals[baseline_window:]
+        w_res = wasserstein_1d_exact(mu_1d, nu_1d)
+
+        s_div: Optional[float] = None
+        sinkhorn_failed = False
+        if window_recs[0].features is not None:
+            feats = np.array([r.features for r in window_recs], dtype=np.float64)
+            mu_nd = feats[:baseline_window]
+            nu_nd = feats[baseline_window:]
+            mu_mean = np.mean(mu_nd, axis=0, keepdims=True)
+            mu_std = np.std(mu_nd, axis=0, keepdims=True)
+            mu_std = np.where(mu_std > 1e-12, mu_std, 1.0)
+            s_res = sinkhorn_divergence(
+                (mu_nd - mu_mean) / mu_std,
+                (nu_nd - mu_mean) / mu_std,
+                eps=sinkhorn_eps,
+                max_iter=sinkhorn_max_iter,
+                tol=sinkhorn_tol,
+            )
+            if not s_res.converged or not math.isfinite(s_res.divergence):
+                sinkhorn_failed = True
+            else:
+                s_div = s_res.divergence
+
+        z_val: Optional[float] = None
+        is_shift = False
+        if sinkhorn_failed:
+            status = "UNCONVERGED_SINKHORN"
+        else:
+            curr_score = s_div if s_div is not None else w_res.w2
+            if len(score_history) < z_history:
+                status = "WARMUP"
+            else:
+                past = np.asarray(score_history[-z_history:], dtype=np.float64)
+                past_mean = float(np.mean(past))
+                past_std = float(np.std(past))
+                if past_std <= 1e-12:
+                    z_val = None
+                    is_shift = False
+                    status = "ZERO_VARIANCE_UNDEFINED"
+                else:
+                    z_val = (curr_score - past_mean) / past_std
+                    is_shift = z_val >= z_threshold
+                    status = "OK"
+            score_history.append(curr_score)
+
+        last_rec = window_recs[-1]
+        points.append(
+            StructureShiftPoint(
+                index=step_idx,
+                w1=w_res.w1,
+                w2=w_res.w2,
+                location_sq=w_res.location_sq,
+                scale_sq=w_res.scale_sq,
+                shape_sq=w_res.shape_sq,
+                location_share=w_res.location_share,
+                scale_share=w_res.scale_share,
+                shape_share=w_res.shape_share,
+                dominant_axis=w_res.dominant_axis,
+                sinkhorn_div=s_div,
+                shift_zscore=z_val,
+                is_structural_shift=is_shift,
+                status=status,
+                event_time=last_rec.event_time,
+                available_at=eval_t,
+            )
+        )
+
+    return StructureShiftSeriesResult(
+        points=points,
         baseline_window=baseline_window,
         recent_window=recent_window,
-        z_history=z_history,
         z_threshold=z_threshold,
-        sinkhorn_eps=sinkhorn_eps,
-        event_times=ev_t,
-        available_times=av_t,
-    )
-    return StructureShiftSeriesResult(
-        points=res.points,
-        baseline_window=res.baseline_window,
-        recent_window=res.recent_window,
-        z_threshold=res.z_threshold,
         as_of=as_of,
         excluded_future_records=excluded,
     )
