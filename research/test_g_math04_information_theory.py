@@ -6,18 +6,29 @@ import numpy as np
 
 from research.g_math04_information_theory import (
     CALIBRATION_STATUS,
+    MODULE_VERSION,
     PRODUCTION_WEIGHT,
+    RESEARCH_ONLY,
+    PITLeakageError,
     benjamini_yekutieli_fdr,
+    check_permutation_resolution,
+    circular_block_permutation_test,
     cmi_binned,
     cmi_ksg,
+    cmi_ksg_multi_k,
+    cmi_ksg_pit,
     conditional_permutation_test,
     differential_entropy_kl,
+    evaluate_factor_family_validity,
     evaluate_option_factor_incremental_info,
+    holm_bonferroni_fwer,
     interaction_information,
     js_divergence,
     kl_divergence,
+    run_nonlinear_regime_suite,
     select_factors_cmi_mrmr,
     shannon_entropy_discrete,
+    validate_pit_alignment,
 )
 
 
@@ -274,6 +285,231 @@ class TestGMATH04InformationTheory(unittest.TestCase):
             self.assertIn("opt_iv_skew_nl", sel.selected_factors)
             self.assertNotIn("pure_noise", sel.selected_factors)
             self.assertEqual(len(sel.selected_factors), 2)
+
+
+
+    # -----------------------------------------------------------------------
+    # SQRC V3.1 Stage 2 — G-MATH04 V0.2 Tests
+    # -----------------------------------------------------------------------
+    def test_v02_governance_multi_k_stability_and_negative_cmi_flag(self) -> None:
+        self.assertEqual(MODULE_VERSION, "0.2.0")
+        self.assertTrue(RESEARCH_ONLY)
+        self.assertEqual(PRODUCTION_WEIGHT, 0.0)
+        self.assertEqual(CALIBRATION_STATUS, "UNCALIBRATED")
+
+        rng = np.random.default_rng(2026)
+        n = 500
+        z = rng.normal(size=n)
+        x = 0.4 * z + rng.normal(size=n)
+        y = 0.75 * x + 0.3 * z + rng.normal(0.0, 0.35, size=n)
+
+        mk1 = cmi_ksg_multi_k(x, y, z, k_grid=(3, 5, 7, 10), seed=42)
+        mk2 = cmi_ksg_multi_k(x, y, z, k_grid=(3, 5, 7, 10), seed=42)
+        self.assertEqual(mk1.status, "OK")
+        self.assertEqual(mk1.k_grid, (3, 5, 7, 10))
+        self.assertEqual(mk1.cmi_by_k, mk2.cmi_by_k)  # deterministic seeded micro-jitter
+        self.assertGreater(mk1.cmi_mean, 0.35)
+        self.assertFalse(mk1.k_sensitivity_warning)
+
+        # Verify raw signed negative CMI is never hidden when finite-sample estimate < 0
+        found_neg = False
+        for s in range(30):
+            r_ind = np.random.default_rng(3000 + s)
+            res = cmi_ksg(r_ind.normal(size=80), r_ind.normal(size=80), r_ind.normal(size=80), k=5, seed=s)
+            if res.cmi_raw < 0.0:
+                self.assertTrue(res.negative_cmi_flag)
+                self.assertEqual(res.cmi, 0.0)
+                found_neg = True
+                break
+        self.assertTrue(found_neg)
+
+    def test_v02_pit_causality_enforcement_and_leakage_block(self) -> None:
+        rng = np.random.default_rng(2027)
+        n = 120
+        x = rng.normal(size=n)
+        y = 0.8 * x + rng.normal(0.0, 0.3, size=n)
+        ev = np.arange(n, dtype=float)
+        av = ev + 0.5
+        as_of = ev + 1.0
+
+        # Strictly causal passes
+        pit_ok = validate_pit_alignment(ev, av, as_of, strict=True)
+        self.assertFalse(pit_ok.leakage_detected)
+        self.assertEqual(pit_ok.n_valid, n)
+        res_ok = cmi_ksg_pit(x, y, event_time=ev, available_at=av, as_of=as_of, pit_policy="reject")
+        self.assertEqual(res_ok.status, "OK")
+        self.assertGreater(res_ok.cmi, 0.35)
+
+        # Inject lookahead leakage (available_at > as_of) and backward event_time > available_at
+        av_bad = av.copy()
+        av_bad[10] = as_of[10] + 2.0  # future-available factor!
+        av_bad[20] = ev[20] - 0.5     # available before event occurred!
+
+        res_rej = cmi_ksg_pit(x, y, event_time=ev, available_at=av_bad, as_of=as_of, pit_policy="reject")
+        self.assertEqual(res_rej.status, "PIT_LEAKAGE_DETECTED")
+        self.assertEqual(res_rej.cmi, 0.0)
+        self.assertIn("PIT_LEAKAGE_DETECTED", res_rej.warnings)
+
+        with self.assertRaises(PITLeakageError):
+            cmi_ksg_pit(x, y, event_time=ev, available_at=av_bad, as_of=as_of, pit_policy="raise")
+
+        res_filt = cmi_ksg_pit(x, y, event_time=ev, available_at=av_bad, as_of=as_of, pit_policy="filter")
+        self.assertEqual(res_filt.status, "OK")
+        self.assertEqual(res_filt.n_samples, n - 2)
+        self.assertIn("PIT_LEAKED_ROWS_FILTERED", res_filt.warnings)
+
+        # ISO-8601 string timestamps work too
+        ev_iso = [f"2026-01-{d:02d}" for d in range(1, 21)]
+        av_iso = [f"2026-01-{d:02d}" for d in range(1, 21)]
+        as_iso = [f"2026-01-{d:02d}" for d in range(1, 21)]
+        av_iso[5] = "2026-01-25"  # future leakage
+        pit_iso = validate_pit_alignment(ev_iso, av_iso, as_iso, strict=False)
+        self.assertTrue(pit_iso.leakage_detected)
+        self.assertEqual(pit_iso.leaked_indices, (5,))
+
+    def test_v02_four_canonical_nonlinear_regimes_vs_linear_ic(self) -> None:
+        reports = run_nonlinear_regime_suite(n=350, k=5, k_perm=5, n_permutations=150, alpha=0.05, seed=42)
+        self.assertEqual(
+            set(reports.keys()),
+            {"quadratic", "multiplicative", "threshold_tail", "regime_sign_flip"},
+        )
+        for regime_name, rep in reports.items():
+            assert rep.partial_rank_ic is not None
+            self.assertLess(abs(rep.partial_rank_ic), 0.14, msg=f"{regime_name} linear IC too high")
+            self.assertLess(rep.p_value, 0.02, msg=f"{regime_name} CMI p-value failed")
+            self.assertEqual(
+                rep.verdict,
+                "NONLINEAR_INCREMENTAL_DETECTED",
+                msg=f"{regime_name} unexpected verdict {rep.verdict}",
+            )
+
+    def test_v02_ar1_spurious_correlation_block_vs_iid_permutation(self) -> None:
+        # Independent persistent AR(1) processes: zero true causal link!
+        # Naive i.i.d. permutation severely inflates false positives; circular block permutation controls Type-I error.
+        n_trials = 25
+        n = 180
+        phi = 0.88
+        alpha = 0.05
+        fp_iid = 0
+        fp_block = 0
+
+        for t in range(n_trials):
+            rng = np.random.default_rng(7000 + t)
+            x = np.zeros(n)
+            y = np.zeros(n)
+            u = rng.normal(size=n)
+            v = rng.normal(size=n)
+            for i in range(1, n):
+                x[i] = phi * x[i - 1] + u[i]
+                y[i] = phi * y[i - 1] + v[i]
+
+            p_iid = conditional_permutation_test(x, y, None, k=5, n_permutations=60, seed=100 + t).p_value
+            p_blk = circular_block_permutation_test(
+                x, y, None, block_length=25, k=5, n_permutations=60, mode="circular_shift", seed=100 + t
+            ).p_value
+            if p_iid <= alpha:
+                fp_iid += 1
+            if p_blk <= alpha:
+                fp_block += 1
+
+        fpr_iid = fp_iid / float(n_trials)
+        fpr_block = fp_block / float(n_trials)
+        self.assertGreaterEqual(fpr_iid, 0.35, msg=f"Expected inflated i.i.d. FPR, got {fpr_iid:.2f}")
+        self.assertLess(fpr_block, fpr_iid, msg="Block permutation must reduce FPR vs i.i.d.")
+        self.assertLessEqual(fpr_block, 0.16, msg=f"Block permutation FPR too high: {fpr_block:.2f}")
+
+    def test_v02_holm_bonferroni_by_fdr_and_resolution_check(self) -> None:
+        pvals = [0.004, 0.015, 0.040, 0.300]
+        rej_h, adj_h = holm_bonferroni_fwer(pvals, alpha=0.05)
+        # Holm: 0.004*4=0.016 (rej), 0.015*3=0.045 (rej), 0.040*2=0.080 (not), 0.300*1=0.300 (not)
+        self.assertEqual(list(rej_h), [True, True, False, False])
+        self.assertAlmostEqual(float(adj_h[0]), 0.016, places=12)
+        self.assertAlmostEqual(float(adj_h[1]), 0.045, places=12)
+        self.assertAlmostEqual(float(adj_h[2]), 0.080, places=12)
+
+        # Resolution feasibility check
+        low = check_permutation_resolution(n_tests=6, n_permutations=50, alpha=0.05)
+        self.assertFalse(low.holm_feasible)
+        self.assertFalse(low.by_fdr_feasible)
+        self.assertIn("PERMUTATION_RESOLUTION_TOO_LOW_FOR_HOLM", low.warnings)
+        self.assertIn("PERMUTATION_RESOLUTION_TOO_LOW_FOR_BY_FDR", low.warnings)
+
+        ok = check_permutation_resolution(n_tests=6, n_permutations=400, alpha=0.05)
+        self.assertTrue(ok.holm_feasible)
+        self.assertTrue(ok.by_fdr_feasible)
+        self.assertEqual(ok.warnings, ())
+
+    def test_v02_unified_factor_family_validity_evaluation(self) -> None:
+        rng = np.random.default_rng(8080)
+        n = 360
+        z = rng.normal(0.0, 1.0, size=n)
+        f_lin = rng.normal(0.0, 1.0, size=n)
+        f_quad = rng.normal(0.0, 1.0, size=n)
+        f_syn = rng.normal(0.0, 1.0, size=n)
+        f_red = 0.88 * z + rng.normal(0.0, 0.35, size=n)
+        f_noise = rng.normal(0.0, 1.0, size=n)
+        f_leaked = rng.normal(0.0, 1.0, size=n)
+
+        # Target combines baseline Z, linear factor, quadratic factor, and multiplicative synergy with Z
+        y = (
+            0.9 * z
+            + 1.0 * f_lin
+            + 0.9 * (f_quad ** 2 - 1.0)
+            + 1.1 * (f_syn * np.where(z >= 0.0, 1.0, -1.0))
+            + rng.normal(0.0, 0.25, size=n)
+        )
+
+        candidates = {
+            "f_lin": f_lin,
+            "f_quad": f_quad,
+            "f_syn": f_syn,
+            "f_red": f_red,
+            "f_noise": f_noise,
+            "f_leaked": f_leaked,
+        }
+        ev = np.arange(n, dtype=float)
+        as_of = ev + 1.0
+        avail_map = {nm: ev + 0.5 for nm in candidates}
+        avail_map["f_leaked"] = av_bad = (ev + 0.5).copy()
+        av_bad[0] = as_of[0] + 5.0  # PIT leakage!
+
+        fam = evaluate_factor_family_validity(
+            candidates,
+            z,
+            y,
+            event_time=ev,
+            available_at=avail_map,
+            as_of=as_of,
+            pit_policy="reject",
+            k=5,
+            k_grid=(3, 5, 7, 10),
+            block_length=1,  # i.i.d. synthetic cross-section
+            n_permutations=350,
+            alpha=0.05,
+            seed=42,
+        )
+        self.assertEqual(fam.production_weight, 0.0)
+        self.assertEqual(fam.calibration_status, "UNCALIBRATED")
+        self.assertTrue(fam.research_only)
+        self.assertTrue(fam.resolution_report.by_fdr_feasible)
+        self.assertTrue(fam.resolution_report.holm_feasible)
+
+        self.assertEqual(fam.entries["f_lin"].verdict, "VALID_LINEAR_INCREMENTAL")
+        self.assertEqual(fam.entries["f_quad"].verdict, "VALID_NONLINEAR_INCREMENTAL")
+        self.assertEqual(fam.entries["f_syn"].verdict, "VALID_SYNERGISTIC")
+        self.assertEqual(fam.entries["f_red"].verdict, "REDUNDANT_EXPLAINED_BY_BASELINE")
+        self.assertEqual(fam.entries["f_noise"].verdict, "NOISE_INSIGNIFICANT")
+        self.assertEqual(fam.entries["f_leaked"].verdict, "PIT_LEAKAGE_REJECTED")
+
+        # High-dim Z guardrail verdict check
+        fam_hd = evaluate_factor_family_validity(
+            {"f_hd": rng.normal(size=60)},
+            rng.normal(size=(60, 6)),
+            rng.normal(size=60),
+            n_permutations=50,
+            seed=42,
+        )
+        self.assertEqual(fam_hd.entries["f_hd"].verdict, "INSUFFICIENT_SAMPLE_OR_HIGH_DIM")
 
 
 if __name__ == "__main__":

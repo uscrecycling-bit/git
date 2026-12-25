@@ -34,7 +34,8 @@ import numpy as np
 # SQRC Governance Constants (Strict Research Discipline)
 # ---------------------------------------------------------------------------
 MODULE_NAME: str = "SQRC-G-MATH04-InformationTheory"
-MODULE_VERSION: str = "0.1.0"
+MODULE_VERSION: str = "0.2.0"
+RESEARCH_ONLY: bool = True
 FRAMEWORK_VERSION: str = "SQRC-V3.1"
 PRODUCTION_WEIGHT: float = 0.0
 CALIBRATION_STATUS: str = "UNCALIBRATED"
@@ -355,6 +356,7 @@ class CMIResult:
     unit: str = "nats"
     tie_fraction: float = 0.0
     high_dim_z_warning: bool = False
+    negative_cmi_flag: bool = False
     status: str = "OK"
     warnings: Tuple[str, ...] = ()
 
@@ -869,6 +871,7 @@ def cmi_ksg(
         estimator=f"ksg_{transform}",
         tie_fraction=max_tie,
         high_dim_z_warning=high_dim,
+        negative_cmi_flag=bool(cmi_raw < 0.0),
         status="HIGH_DIM_Z_WARNING" if high_dim else "OK",
         warnings=tuple(warnings_list),
     )
@@ -1569,4 +1572,897 @@ def evaluate_option_factor_incremental_info(
         high_dim_z_warning=perm_res.high_dim_z_warning,
         verdict=verdict,
         warnings=tuple(warnings_list),
+    )
+
+
+# ===========================================================================
+# SQRC V3.1 Stage 2 — G-MATH04 V0.2 Upgrades
+#   1. Multi-k Stability Diagnostic & PIT Causality Alignment
+#   2. 4-Regime Nonlinear Incremental Information Suite
+#   3. Circular Block-Permutation & Local-Block Conditional Permutation
+#   4. Holm-Bonferroni (FWER) & Permutation Resolution Feasibility
+#   5. Unified Factor Family Redundancy, Synergy & Validity Evaluation
+# ===========================================================================
+class PITLeakageError(ValueError):
+    """Raised when point-in-time causality (event_time <= available_at <= as_of) is violated."""
+
+
+@dataclass(frozen=True)
+class PITAlignmentResult:
+    valid_mask: np.ndarray
+    n_total: int
+    n_valid: int
+    n_leaked: int
+    leaked_indices: Tuple[int, ...]
+    leakage_detected: bool
+    status: str = "OK"
+    warnings: Tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class MultiKCMIResult:
+    k_grid: Tuple[int, ...]
+    cmi_by_k: Dict[int, float]
+    cmi_raw_by_k: Dict[int, float]
+    cmi_mean: float
+    cmi_raw_mean: float
+    cmi_std: float
+    relative_dispersion: float
+    k_sensitivity_warning: bool
+    any_negative_cmi: bool
+    tie_fraction: float
+    n_samples: int
+    dim_z: int
+    high_dim_z_warning: bool
+    status: str = "OK"
+    warnings: Tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class PermutationResolutionReport:
+    n_tests: int
+    n_permutations: int
+    alpha: float
+    min_p_attainable: float
+    min_permutations_holm: int
+    min_permutations_by_fdr: int
+    holm_feasible: bool
+    by_fdr_feasible: bool
+    warnings: Tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class FactorValidityEntry:
+    factor_name: str
+    verdict: str
+    cmi: float
+    cmi_raw: float
+    cmi_bias_corrected: float
+    mi_unconditional: float
+    partial_rank_ic: Optional[float]
+    raw_rank_ic: Optional[float]
+    interaction_info: float
+    interaction_regime: str
+    block_perm_p_value: float
+    by_fdr_q_value: float
+    holm_fwer_p_value: float
+    multi_k_mean: float
+    multi_k_std: float
+    k_sensitivity_warning: bool
+    negative_cmi_flag: bool
+    tie_fraction: float
+    pit_valid: bool
+    n_samples: int
+    high_dim_z_warning: bool
+    warnings: Tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class FactorFamilyEvaluationResult:
+    entries: Dict[str, FactorValidityEntry]
+    valid_factors: Tuple[str, ...]
+    redundant_factors: Tuple[str, ...]
+    noise_factors: Tuple[str, ...]
+    rejected_pit_or_guardrail: Tuple[str, ...]
+    resolution_report: PermutationResolutionReport
+    block_length_used: int
+    alpha: float
+    warnings: Tuple[str, ...] = ()
+    production_weight: float = PRODUCTION_WEIGHT
+    calibration_status: str = CALIBRATION_STATUS
+    research_only: bool = RESEARCH_ONLY
+
+
+def _to_comparable_timestamps(arr: Sequence[object]) -> np.ndarray:
+    """Convert numeric, datetime64, or ISO-8601 string timestamps to comparable int64/float64 array."""
+    a = np.asarray(arr)
+    if a.ndim != 1:
+        raise ValueError(f"Timestamps must be 1D, got shape {a.shape}")
+    if np.issubdtype(a.dtype, np.number):
+        return a.astype(np.float64)
+    if np.issubdtype(a.dtype, np.datetime64):
+        return a.astype("datetime64[ns]").astype(np.int64).astype(np.float64)
+    # Try ISO-8601 string conversion via numpy datetime64
+    try:
+        dt = np.asarray(a, dtype="datetime64[ns]")
+        return dt.astype(np.int64).astype(np.float64)
+    except (ValueError, TypeError) as exc:
+        raise ValueError(f"Unsupported timestamp dtype {a.dtype}: {exc}") from exc
+
+
+def validate_pit_alignment(
+    event_time: Sequence[object],
+    available_at: Sequence[object],
+    as_of: Sequence[object],
+    *,
+    strict: bool = False,
+) -> PITAlignmentResult:
+    """Verify point-in-time causality: event_time <= available_at <= as_of for all rows."""
+    t_ev = _to_comparable_timestamps(event_time)
+    t_av = _to_comparable_timestamps(available_at)
+    t_as = _to_comparable_timestamps(as_of)
+
+    if not (t_ev.shape == t_av.shape == t_as.shape):
+        raise ValueError(
+            f"PIT timestamp length mismatch: event_time={t_ev.shape}, "
+            f"available_at={t_av.shape}, as_of={t_as.shape}"
+        )
+
+    n_total = int(t_ev.shape[0])
+    finite = np.isfinite(t_ev) & np.isfinite(t_av) & np.isfinite(t_as)
+    causal = finite & (t_ev <= t_av) & (t_av <= t_as)
+    leaked_idx = tuple(int(i) for i in np.flatnonzero(~causal))
+    n_leaked = len(leaked_idx)
+    n_valid = n_total - n_leaked
+    leakage = n_leaked > 0
+
+    if leakage and strict:
+        raise PITLeakageError(
+            f"PIT causality violation detected on {n_leaked}/{n_total} rows "
+            f"(first indices: {leaked_idx[:5]}). Requires event_time <= available_at <= as_of."
+        )
+
+    warnings_list: List[str] = []
+    if leakage:
+        warnings_list.append("PIT_LEAKAGE_DETECTED")
+
+    return PITAlignmentResult(
+        valid_mask=causal,
+        n_total=n_total,
+        n_valid=n_valid,
+        n_leaked=n_leaked,
+        leaked_indices=leaked_idx,
+        leakage_detected=leakage,
+        status="PIT_LEAKAGE_DETECTED" if leakage else "OK",
+        warnings=tuple(warnings_list),
+    )
+
+
+def cmi_ksg_pit(
+    x: Union[np.ndarray, Sequence[float]],
+    y: Union[np.ndarray, Sequence[float]],
+    z: Optional[Union[np.ndarray, Sequence[float]]] = None,
+    *,
+    event_time: Sequence[object],
+    available_at: Sequence[object],
+    as_of: Sequence[object],
+    pit_policy: str = "reject",
+    k: int = 5,
+    transform: str = "gaussian_copula",
+    jitter: float = 1e-10,
+    seed: int = 42,
+) -> CMIResult:
+    """PIT-enforced KSG CMI estimator preventing future-available factor leakage.
+
+    pit_policy:
+      - 'reject': return status='PIT_LEAKAGE_DETECTED' (cmi=0.0, cmi_raw=nan) if any row leaks
+      - 'raise':  raise PITLeakageError immediately on leakage
+      - 'filter': drop leaked rows and evaluate CMI strictly on causal rows
+    """
+    if pit_policy not in ("reject", "raise", "filter"):
+        raise ValueError(f"Unknown pit_policy '{pit_policy}'; use 'reject', 'raise', or 'filter'.")
+
+    pit_res = validate_pit_alignment(
+        event_time, available_at, as_of, strict=(pit_policy == "raise")
+    )
+    x2 = _as_2d(x)
+    y2 = _as_2d(y)
+    z2 = _as_2d(z) if z is not None else None
+    if x2.shape[0] != pit_res.n_total or y2.shape[0] != pit_res.n_total:
+        raise ValueError("Data arrays and PIT timestamp arrays must have identical length.")
+    if z2 is not None and z2.shape[0] != pit_res.n_total:
+        raise ValueError("Baseline Z and PIT timestamp arrays must have identical length.")
+
+    if pit_res.leakage_detected and pit_policy == "reject":
+        return CMIResult(
+            cmi=0.0,
+            cmi_raw=float("nan"),
+            n_samples=pit_res.n_valid,
+            n_total=pit_res.n_total,
+            coverage=float(pit_res.n_valid) / float(max(1, pit_res.n_total)),
+            dim_x=x2.shape[1],
+            dim_y=y2.shape[1],
+            dim_z=0 if z2 is None else z2.shape[1],
+            estimator=f"ksg_{transform}_pit",
+            status="PIT_LEAKAGE_DETECTED",
+            warnings=("PIT_LEAKAGE_DETECTED",),
+        )
+
+    mask = pit_res.valid_mask
+    x_use = x2[mask]
+    y_use = y2[mask]
+    z_use = z2[mask] if z2 is not None else None
+    res = cmi_ksg(x_use, y_use, z_use, k=k, transform=transform, jitter=jitter, seed=seed)
+    if pit_res.leakage_detected and pit_policy == "filter":
+        warns = tuple(dict.fromkeys([*res.warnings, "PIT_LEAKED_ROWS_FILTERED"]))
+        return CMIResult(
+            cmi=res.cmi,
+            cmi_raw=res.cmi_raw,
+            n_samples=res.n_samples,
+            n_total=pit_res.n_total,
+            coverage=float(res.n_samples) / float(max(1, pit_res.n_total)),
+            dim_x=res.dim_x,
+            dim_y=res.dim_y,
+            dim_z=res.dim_z,
+            estimator=f"{res.estimator}_pit",
+            unit=res.unit,
+            tie_fraction=res.tie_fraction,
+            high_dim_z_warning=res.high_dim_z_warning,
+            negative_cmi_flag=res.negative_cmi_flag,
+            status=res.status,
+            warnings=warns,
+        )
+    return res
+
+
+def cmi_ksg_multi_k(
+    x: Union[np.ndarray, Sequence[float]],
+    y: Union[np.ndarray, Sequence[float]],
+    z: Optional[Union[np.ndarray, Sequence[float]]] = None,
+    *,
+    k_grid: Sequence[int] = (3, 5, 7, 10),
+    transform: str = "gaussian_copula",
+    jitter: float = 1e-10,
+    rel_dispersion_threshold: float = 0.25,
+    abs_floor: float = 0.05,
+    seed: int = 42,
+) -> MultiKCMIResult:
+    """Multi-k stability diagnostic for Frenzel-Pompe KSG CMI across k_grid."""
+    ks = tuple(sorted({int(kv) for kv in k_grid}))
+    if not ks or ks[0] < 1:
+        raise ValueError("k_grid must contain positive integers.")
+
+    [x_c, y_c, z_c], n, _, _ = _align_complete_cases(x, y, z)
+    assert x_c is not None and y_c is not None
+    dz_dim = 0 if z_c is None else z_c.shape[1]
+    warnings_list: List[str] = []
+
+    valid_ks = tuple(kv for kv in ks if n > kv + 1)
+    if not valid_ks:
+        return MultiKCMIResult(
+            k_grid=ks,
+            cmi_by_k={},
+            cmi_raw_by_k={},
+            cmi_mean=0.0,
+            cmi_raw_mean=float("nan"),
+            cmi_std=float("nan"),
+            relative_dispersion=float("nan"),
+            k_sensitivity_warning=True,
+            any_negative_cmi=False,
+            tie_fraction=0.0,
+            n_samples=n,
+            dim_z=dz_dim,
+            high_dim_z_warning=True,
+            status="INSUFFICIENT_SAMPLES",
+            warnings=("INSUFFICIENT_SAMPLES",),
+        )
+
+    if np.all(np.std(x_c, axis=0) <= 0.0) or np.all(np.std(y_c, axis=0) <= 0.0):
+        return MultiKCMIResult(
+            k_grid=valid_ks,
+            cmi_by_k={kv: 0.0 for kv in valid_ks},
+            cmi_raw_by_k={kv: 0.0 for kv in valid_ks},
+            cmi_mean=0.0,
+            cmi_raw_mean=0.0,
+            cmi_std=0.0,
+            relative_dispersion=0.0,
+            k_sensitivity_warning=False,
+            any_negative_cmi=False,
+            tie_fraction=1.0,
+            n_samples=n,
+            dim_z=dz_dim,
+            high_dim_z_warning=False,
+            status="CONSTANT_INPUT",
+            warnings=("CONSTANT_INPUT",),
+        )
+
+    if z_c is not None and dz_dim > 0:
+        non_const_z = np.std(z_c, axis=0) > 0.0
+        if not np.all(non_const_z):
+            warnings_list.append("CONSTANT_Z_COLUMN_DROPPED")
+            if np.any(non_const_z):
+                z_c = z_c[:, non_const_z]
+                dz_dim = z_c.shape[1]
+            else:
+                z_c = None
+                dz_dim = 0
+
+    high_dim, dim_warns = _check_high_dim_z(n, dz_dim, estimator="ksg")
+    warnings_list.extend(dim_warns)
+
+    rng = np.random.default_rng(seed)
+    xt, tie_x = transform_marginals(x_c, method=transform, jitter=jitter, rng=rng)
+    yt, tie_y = transform_marginals(y_c, method=transform, jitter=jitter, rng=rng)
+    tie_z = 0.0
+    if z_c is not None:
+        zt, tie_z = transform_marginals(z_c, method=transform, jitter=jitter, rng=rng)
+    else:
+        zt = None
+    max_tie = max(tie_x, tie_y, tie_z)
+    if max_tie > 0.20:
+        warnings_list.append("HEAVY_TIES_WARNING")
+
+    dx_mat = _chebyshev_dist_matrix(xt)
+    dy_mat = _chebyshev_dist_matrix(yt)
+    dz_mat = _chebyshev_dist_matrix(zt) if zt is not None else None
+
+    cmi_by_k: Dict[int, float] = {}
+    cmi_raw_by_k: Dict[int, float] = {}
+    for kv in valid_ks:
+        raw_v = _ksg_core_from_distances(dx_mat, dy_mat, dz_mat, k=kv)
+        cmi_raw_by_k[kv] = float(raw_v)
+        cmi_by_k[kv] = float(max(0.0, raw_v))
+
+    vals = np.array(list(cmi_by_k.values()), dtype=np.float64)
+    raw_vals = np.array(list(cmi_raw_by_k.values()), dtype=np.float64)
+    cmi_mean = float(np.mean(vals))
+    cmi_raw_mean = float(np.mean(raw_vals))
+    cmi_std = float(np.std(vals, ddof=1)) if vals.size >= 2 else 0.0
+    rel_disp = cmi_std / max(abs(cmi_mean), abs_floor)
+    k_sens_warn = bool(rel_disp > rel_dispersion_threshold)
+    any_neg = bool(np.any(raw_vals < 0.0))
+
+    if k_sens_warn:
+        warnings_list.append("K_SENSITIVITY_WARNING")
+    if any_neg:
+        warnings_list.append("NEGATIVE_RAW_CMI_DETECTED")
+
+    return MultiKCMIResult(
+        k_grid=valid_ks,
+        cmi_by_k=cmi_by_k,
+        cmi_raw_by_k=cmi_raw_by_k,
+        cmi_mean=cmi_mean,
+        cmi_raw_mean=cmi_raw_mean,
+        cmi_std=cmi_std,
+        relative_dispersion=float(rel_disp),
+        k_sensitivity_warning=k_sens_warn,
+        any_negative_cmi=any_neg,
+        tie_fraction=max_tie,
+        n_samples=n,
+        dim_z=dz_dim,
+        high_dim_z_warning=high_dim,
+        status="HIGH_DIM_Z_WARNING" if high_dim else "OK",
+        warnings=tuple(warnings_list),
+    )
+
+
+def holm_bonferroni_fwer(
+    p_values: Sequence[float],
+    alpha: float = 0.05,
+) -> Tuple[np.ndarray, np.ndarray]:
+    """Holm-Bonferroni (1979) step-down FWER adjustment valid under arbitrary dependence.
+
+    Returns (rejected_mask, adjusted_p_values).
+    """
+    p = np.asarray(p_values, dtype=np.float64)
+    m = p.size
+    if m == 0:
+        return np.array([], dtype=bool), np.array([], dtype=np.float64)
+    if np.any((p < 0.0) | (p > 1.0) | ~np.isfinite(p)):
+        raise ValueError("All p-values must be finite and in [0, 1].")
+
+    order = np.argsort(p)
+    p_sorted = p[order]
+    multipliers = np.arange(m, 0, -1, dtype=np.float64)
+    adj_sorted = p_sorted * multipliers
+    adj_sorted = np.maximum.accumulate(adj_sorted)
+    adj_sorted = np.clip(adj_sorted, 0.0, 1.0)
+
+    adj = np.empty(m, dtype=np.float64)
+    adj[order] = adj_sorted
+    rejected = adj <= alpha
+    return rejected, adj
+
+
+def check_permutation_resolution(
+    n_tests: int,
+    n_permutations: int,
+    alpha: float = 0.05,
+) -> PermutationResolutionReport:
+    """Check whether n_permutations provides sufficient p-value resolution for Holm and BY-FDR."""
+    if n_tests < 1 or n_permutations < 1 or not (0.0 < alpha < 1.0):
+        raise ValueError("Invalid n_tests, n_permutations, or alpha.")
+
+    min_p = 1.0 / float(n_permutations + 1)
+    c_m = float(np.sum(1.0 / np.arange(1, n_tests + 1, dtype=np.float64)))
+    min_b_holm = max(1, int(math.ceil(float(n_tests) / alpha)) - 1)
+    min_b_by = max(1, int(math.ceil(float(n_tests) * c_m / alpha)) - 1)
+    holm_ok = n_permutations >= min_b_holm
+    by_ok = n_permutations >= min_b_by
+
+    warnings_list: List[str] = []
+    if not holm_ok:
+        warnings_list.append("PERMUTATION_RESOLUTION_TOO_LOW_FOR_HOLM")
+    if not by_ok:
+        warnings_list.append("PERMUTATION_RESOLUTION_TOO_LOW_FOR_BY_FDR")
+
+    return PermutationResolutionReport(
+        n_tests=n_tests,
+        n_permutations=n_permutations,
+        alpha=alpha,
+        min_p_attainable=min_p,
+        min_permutations_holm=min_b_holm,
+        min_permutations_by_fdr=min_b_by,
+        holm_feasible=holm_ok,
+        by_fdr_feasible=by_ok,
+        warnings=tuple(warnings_list),
+    )
+
+
+def _circular_block_indices(
+    n: int,
+    block_length: int,
+    rng: np.random.Generator,
+    block_nbrs: Optional[np.ndarray] = None,
+) -> np.ndarray:
+    """Generate a circular block permutation (unconditional or local-Z block-conditional)."""
+    b = max(1, min(block_length, n))
+    if b == 1 and block_nbrs is None:
+        return rng.permutation(n)
+
+    if block_nbrs is None:
+        # Random circular offset + block shuffle preserves within-block autocorrelation
+        offset = int(rng.integers(0, n))
+        rolled = np.roll(np.arange(n, dtype=np.int64), offset)
+        n_blocks = int(math.ceil(n / float(b)))
+        blocks = [rolled[i * b : min((i + 1) * b, n)] for i in range(n_blocks)]
+        perm_order = rng.permutation(n_blocks)
+        return np.concatenate([blocks[idx] for idx in perm_order])[:n]
+
+    # Local-block conditional permutation preserving both block autocorrelation and Z-regime
+    n_blocks = block_nbrs.shape[0]
+    block_perm = _local_conditional_permutation(block_nbrs, rng)
+    indices: List[np.ndarray] = []
+    for m in range(n_blocks):
+        src = int(block_perm[m])
+        start_dst = m * b
+        length_dst = min(b, n - start_dst)
+        start_src = src * b
+        block_src = np.arange(start_src, start_src + length_dst, dtype=np.int64) % n
+        indices.append(block_src)
+    return np.concatenate(indices)[:n]
+
+
+def circular_block_permutation_test(
+    x: Union[np.ndarray, Sequence[float]],
+    y: Union[np.ndarray, Sequence[float]],
+    z: Optional[Union[np.ndarray, Sequence[float]]] = None,
+    *,
+    block_length: Optional[int] = None,
+    k: int = 5,
+    k_perm_blocks: int = 5,
+    n_permutations: int = 200,
+    mode: str = "circular_block",
+    transform: str = "gaussian_copula",
+    jitter: float = 1e-10,
+    seed: int = 42,
+) -> PermutationTestResult:
+    """Autocorrelation-aware CMI/MI significance test via circular block or circular shift permutation.
+
+    Preserves serial dependence up to block_length b (default ceil(N^(1/3))) so AR(1) /
+    persistent financial time series do not suffer inflated Type-I error as in i.i.d. shuffling.
+    When Z is provided, uses local-block conditional permutation in Z-block mean space.
+    """
+    if n_permutations < 10:
+        raise ValueError(f"n_permutations must be >= 10, got {n_permutations}")
+    if mode not in ("circular_block", "circular_shift"):
+        raise ValueError(f"Unknown mode '{mode}'; use 'circular_block' or 'circular_shift'.")
+
+    [x_c, y_c, z_c], n, _, _ = _align_complete_cases(x, y, z)
+    assert x_c is not None and y_c is not None
+    dz_dim = 0 if z_c is None else z_c.shape[1]
+    warnings_list: List[str] = []
+
+    if n <= k + 1:
+        return PermutationTestResult(
+            cmi_observed=float("nan"),
+            cmi_clipped=0.0,
+            cmi_bias_corrected=0.0,
+            p_value=1.0,
+            null_mean=float("nan"),
+            null_std=float("nan"),
+            z_score=0.0,
+            n_permutations=n_permutations,
+            n_samples=n,
+            dim_z=dz_dim,
+            status="INSUFFICIENT_SAMPLES",
+            warnings=("INSUFFICIENT_SAMPLES",),
+        )
+
+    if np.all(np.std(x_c, axis=0) <= 0.0) or np.all(np.std(y_c, axis=0) <= 0.0):
+        return PermutationTestResult(
+            cmi_observed=0.0,
+            cmi_clipped=0.0,
+            cmi_bias_corrected=0.0,
+            p_value=1.0,
+            null_mean=0.0,
+            null_std=0.0,
+            z_score=0.0,
+            n_permutations=n_permutations,
+            n_samples=n,
+            dim_z=dz_dim,
+            status="CONSTANT_INPUT",
+            warnings=("CONSTANT_INPUT",),
+        )
+
+    if z_c is not None and dz_dim > 0:
+        non_const_z = np.std(z_c, axis=0) > 0.0
+        if not np.all(non_const_z):
+            warnings_list.append("CONSTANT_Z_COLUMN_DROPPED")
+            if np.any(non_const_z):
+                z_c = z_c[:, non_const_z]
+                dz_dim = z_c.shape[1]
+            else:
+                z_c = None
+                dz_dim = 0
+
+    high_dim, dim_warns = _check_high_dim_z(n, dz_dim, estimator="ksg")
+    warnings_list.extend(dim_warns)
+
+    b_len = int(block_length) if block_length is not None else max(2, int(round(n ** (1.0 / 3.0))))
+    b_len = max(1, min(b_len, max(1, n // 4)))
+
+    rng = np.random.default_rng(seed)
+    xt, tie_x = transform_marginals(x_c, method=transform, jitter=jitter, rng=rng)
+    yt, tie_y = transform_marginals(y_c, method=transform, jitter=jitter, rng=rng)
+    tie_z = 0.0
+    if z_c is not None:
+        zt, tie_z = transform_marginals(z_c, method=transform, jitter=jitter, rng=rng)
+    else:
+        zt = None
+    if max(tie_x, tie_y, tie_z) > 0.20:
+        warnings_list.append("HEAVY_TIES_WARNING")
+
+    dx_mat = _chebyshev_dist_matrix(xt)
+    dy_mat = _chebyshev_dist_matrix(yt)
+    dz_mat = _chebyshev_dist_matrix(zt) if zt is not None else None
+
+    obs = _ksg_core_from_distances(dx_mat, dy_mat, dz_mat, k=k)
+
+    # Precompute block-level Z neighborhood graph if Z is present
+    block_nbrs: Optional[np.ndarray] = None
+    if zt is not None:
+        n_blocks = int(math.ceil(n / float(b_len)))
+        z_block_means = np.vstack([
+            np.mean(zt[m * b_len : min((m + 1) * b_len, n)], axis=0)
+            for m in range(n_blocks)
+        ])
+        dz_blocks = _chebyshev_dist_matrix(z_block_means)
+        block_nbrs = _build_z_neighbors(dz_blocks, k_perm=min(k_perm_blocks, n_blocks))
+
+    null_vals = np.empty(n_permutations, dtype=np.float64)
+    for b_idx in range(n_permutations):
+        if zt is None and mode == "circular_shift" and n > 2 * b_len:
+            shift = int(rng.integers(b_len, n - b_len + 1))
+            perm = (np.arange(n, dtype=np.int64) + shift) % n
+            dx_p = dx_mat[np.ix_(perm, perm)]
+            null_vals[b_idx] = _ksg_core_from_distances(dx_p, dy_mat, None, k=k)
+        else:
+            perm = _circular_block_indices(n, b_len, rng, block_nbrs=block_nbrs)
+            dx_p = _chebyshev_dist_matrix(xt[perm])
+            null_vals[b_idx] = _ksg_core_from_distances(dx_p, dy_mat, dz_mat, k=k)
+
+    n_ge = int(np.sum(null_vals >= obs))
+    p_val = float(n_ge + 1) / float(n_permutations + 1)
+    null_mean = float(np.mean(null_vals))
+    null_std = float(np.std(null_vals, ddof=1)) if n_permutations > 1 else 0.0
+    z_score = float((obs - null_mean) / null_std) if null_std > 1e-12 else 0.0
+
+    return PermutationTestResult(
+        cmi_observed=obs,
+        cmi_clipped=max(0.0, obs),
+        cmi_bias_corrected=max(0.0, obs - null_mean),
+        p_value=p_val,
+        null_mean=null_mean,
+        null_std=null_std,
+        z_score=z_score,
+        n_permutations=n_permutations,
+        n_samples=n,
+        dim_z=dz_dim,
+        high_dim_z_warning=high_dim,
+        status="HIGH_DIM_Z_WARNING" if high_dim else "OK",
+        warnings=tuple(warnings_list),
+    )
+
+
+def run_nonlinear_regime_suite(
+    *,
+    n: int = 350,
+    k: int = 5,
+    k_perm: int = 5,
+    n_permutations: int = 150,
+    alpha: float = 0.05,
+    seed: int = 42,
+) -> Dict[str, OptionFactorIncrementalReport]:
+    """Side-by-side benchmark vs MATH01 partial rank IC across 4 canonical nonlinear regimes."""
+    rng = np.random.default_rng(seed)
+    x = rng.normal(0.0, 1.0, size=n)
+    z = rng.normal(0.0, 1.0, size=n)
+    eps = rng.normal(0.0, 0.25, size=n)
+
+    regimes: Dict[str, np.ndarray] = {
+        "quadratic": (x ** 2 - 1.0) + 0.35 * z + eps,
+        "multiplicative": x * z + eps,
+        "threshold_tail": np.where(np.abs(x) > 1.25, (np.abs(x) - 1.25) * 2.5, 0.0) + 0.30 * z + eps,
+        "regime_sign_flip": np.where(z >= 0.0, 1.0, -1.0) * x + eps,
+    }
+
+    reports: Dict[str, OptionFactorIncrementalReport] = {}
+    for idx, (name, y_reg) in enumerate(regimes.items()):
+        reports[name] = evaluate_option_factor_incremental_info(
+            x,
+            y_reg,
+            z,
+            k=k,
+            k_perm=k_perm,
+            n_permutations=n_permutations,
+            alpha=alpha,
+            seed=seed + 100 * (idx + 1),
+        )
+    return reports
+
+
+def evaluate_factor_family_validity(
+    candidates: Mapping[str, Union[np.ndarray, Sequence[float]]],
+    baseline_z: Optional[Union[np.ndarray, Sequence[float]]],
+    target_y: Union[np.ndarray, Sequence[float]],
+    *,
+    event_time: Optional[Sequence[object]] = None,
+    available_at: Optional[Union[Sequence[object], Mapping[str, Sequence[object]]]] = None,
+    as_of: Optional[Sequence[object]] = None,
+    pit_policy: str = "reject",
+    k: int = 5,
+    k_grid: Sequence[int] = (3, 5, 7, 10),
+    block_length: Optional[int] = None,
+    n_permutations: int = 200,
+    alpha: float = 0.05,
+    linear_ic_threshold: float = 0.10,
+    synergy_threshold: float = 0.05,
+    min_mi_for_redundancy: float = 0.05,
+    seed: int = 42,
+) -> FactorFamilyEvaluationResult:
+    """Unified factor redundancy, synergy, and validity evaluation with BY-FDR & Holm-Bonferroni."""
+    if not candidates:
+        raise ValueError("candidates mapping must be non-empty.")
+
+    names = list(candidates.keys())
+    m = len(names)
+    res_report = check_permutation_resolution(m, n_permutations, alpha=alpha)
+    family_warnings: List[str] = list(res_report.warnings)
+
+    y_arr = _as_2d(target_y)
+    n_total = y_arr.shape[0]
+    b_len = int(block_length) if block_length is not None else max(2, int(round(n_total ** (1.0 / 3.0))))
+
+    # First pass: compute per-candidate diagnostics and raw block-permutation p-values
+    raw_stats: Dict[str, Dict[str, object]] = {}
+    p_list: List[float] = []
+
+    for idx, name in enumerate(names):
+        x_raw = candidates[name]
+        pit_valid = True
+        pit_warns: List[str] = []
+
+        # Optional PIT enforcement
+        x_use: Union[np.ndarray, Sequence[float]] = x_raw
+        y_use: Union[np.ndarray, Sequence[float]] = target_y
+        z_use: Optional[Union[np.ndarray, Sequence[float]]] = baseline_z
+
+        if event_time is not None and available_at is not None and as_of is not None:
+            av_i = available_at[name] if isinstance(available_at, Mapping) else available_at
+            pit_res = validate_pit_alignment(
+                event_time, av_i, as_of, strict=(pit_policy == "raise")
+            )
+            if pit_res.leakage_detected:
+                if pit_policy == "reject":
+                    pit_valid = False
+                    pit_warns.append("PIT_LEAKAGE_DETECTED")
+                elif pit_policy == "filter":
+                    mask = pit_res.valid_mask
+                    x_use = _as_2d(x_raw)[mask]
+                    y_use = _as_2d(target_y)[mask]
+                    z_use = _as_2d(baseline_z)[mask] if baseline_z is not None else None
+                    pit_warns.append("PIT_LEAKED_ROWS_FILTERED")
+
+        if not pit_valid:
+            raw_stats[name] = {
+                "pit_valid": False,
+                "warnings": tuple(pit_warns),
+                "p_value": 1.0,
+            }
+            p_list.append(1.0)
+            continue
+
+        [x_c, y_c, z_c], n_eff, _, _ = _align_complete_cases(x_use, y_use, z_use)
+        assert x_c is not None and y_c is not None
+
+        raw_ic, part_ic = _partial_rank_ic_svd(x_c, y_c, z_c)
+        mi_res = cmi_ksg(x_c, y_c, None, k=k, seed=seed + idx)
+        mk_res = cmi_ksg_multi_k(x_c, y_c, z_c, k_grid=k_grid, seed=seed + idx)
+        perm_res = circular_block_permutation_test(
+            x_c,
+            y_c,
+            z_c,
+            block_length=b_len,
+            k=k,
+            n_permutations=n_permutations,
+            seed=seed + 1000 + idx,
+        )
+
+        if z_c is not None and z_c.shape[1] > 0:
+            ii_res = interaction_information(x_c, y_c, z_c, k=k, seed=seed + idx)
+            ii_val = ii_res.interaction_info
+            ii_reg = ii_res.regime
+        else:
+            ii_val = 0.0
+            ii_reg = "NO_BASELINE"
+
+        combined_warns = tuple(
+            dict.fromkeys([*pit_warns, *mi_res.warnings, *mk_res.warnings, *perm_res.warnings])
+        )
+        raw_stats[name] = {
+            "pit_valid": True,
+            "n_eff": n_eff,
+            "raw_ic": raw_ic,
+            "part_ic": part_ic,
+            "mi_res": mi_res,
+            "mk_res": mk_res,
+            "perm_res": perm_res,
+            "ii_val": ii_val,
+            "ii_reg": ii_reg,
+            "warnings": combined_warns,
+            "p_value": perm_res.p_value,
+        }
+        p_list.append(perm_res.p_value)
+
+    _, by_q_vals = benjamini_yekutieli_fdr(p_list, alpha=alpha)
+    _, holm_p_vals = holm_bonferroni_fwer(p_list, alpha=alpha)
+
+    entries: Dict[str, FactorValidityEntry] = {}
+    valid_list: List[str] = []
+    redundant_list: List[str] = []
+    noise_list: List[str] = []
+    rejected_list: List[str] = []
+
+    for idx, name in enumerate(names):
+        st = raw_stats[name]
+        by_q = float(by_q_vals[idx])
+        holm_p = float(holm_p_vals[idx])
+
+        if not st["pit_valid"]:
+            entry = FactorValidityEntry(
+                factor_name=name,
+                verdict="PIT_LEAKAGE_REJECTED",
+                cmi=0.0,
+                cmi_raw=float("nan"),
+                cmi_bias_corrected=0.0,
+                mi_unconditional=0.0,
+                partial_rank_ic=None,
+                raw_rank_ic=None,
+                interaction_info=float("nan"),
+                interaction_regime="UNIDENTIFIABLE",
+                block_perm_p_value=1.0,
+                by_fdr_q_value=1.0,
+                holm_fwer_p_value=1.0,
+                multi_k_mean=0.0,
+                multi_k_std=float("nan"),
+                k_sensitivity_warning=True,
+                negative_cmi_flag=False,
+                tie_fraction=0.0,
+                pit_valid=False,
+                n_samples=0,
+                high_dim_z_warning=False,
+                warnings=st["warnings"],  # type: ignore[arg-type]
+            )
+            entries[name] = entry
+            rejected_list.append(name)
+            continue
+
+        mi_res = st["mi_res"]  # type: ignore[assignment]
+        mk_res = st["mk_res"]  # type: ignore[assignment]
+        perm_res = st["perm_res"]  # type: ignore[assignment]
+        part_ic = st["part_ic"]  # type: ignore[assignment]
+        raw_ic = st["raw_ic"]  # type: ignore[assignment]
+        ii_val = float(st["ii_val"])  # type: ignore[arg-type]
+        ii_reg = str(st["ii_reg"])
+        n_eff = int(st["n_eff"])  # type: ignore[arg-type]
+
+        cmi_val = perm_res.cmi_clipped
+        cmi_raw = perm_res.cmi_observed
+        neg_flag = bool(np.isfinite(cmi_raw) and cmi_raw < 0.0)
+
+        if (
+            perm_res.status in ("INSUFFICIENT_SAMPLES", "CONSTANT_INPUT")
+            or (perm_res.high_dim_z_warning and n_eff < 30)
+            or (perm_res.high_dim_z_warning and perm_res.dim_z >= 5)
+        ):
+            verdict = "INSUFFICIENT_SAMPLE_OR_HIGH_DIM"
+            rejected_list.append(name)
+        elif by_q <= alpha:
+            is_linear = part_ic is not None and abs(part_ic) >= linear_ic_threshold
+            synergy_share = ii_val / max(cmi_val, 1e-9) if np.isfinite(ii_val) else 0.0
+            is_synergistic = (
+                baseline_z is not None
+                and np.isfinite(ii_val)
+                and ii_val > synergy_threshold
+                and (
+                    (not is_linear)
+                    or (synergy_share > 0.55 and (part_ic is None or abs(part_ic) < 0.25))
+                )
+            )
+            if is_synergistic:
+                verdict = "VALID_SYNERGISTIC"
+            elif not is_linear:
+                verdict = "VALID_NONLINEAR_INCREMENTAL"
+            else:
+                verdict = "VALID_LINEAR_INCREMENTAL"
+            valid_list.append(name)
+        else:
+            if (
+                baseline_z is not None
+                and mi_res.cmi >= min_mi_for_redundancy
+                and np.isfinite(ii_val)
+                and ii_val < -0.02
+            ):
+                verdict = "REDUNDANT_EXPLAINED_BY_BASELINE"
+                redundant_list.append(name)
+            else:
+                verdict = "NOISE_INSIGNIFICANT"
+                noise_list.append(name)
+
+        entries[name] = FactorValidityEntry(
+            factor_name=name,
+            verdict=verdict,
+            cmi=cmi_val,
+            cmi_raw=cmi_raw,
+            cmi_bias_corrected=perm_res.cmi_bias_corrected,
+            mi_unconditional=mi_res.cmi,
+            partial_rank_ic=part_ic,
+            raw_rank_ic=raw_ic,
+            interaction_info=ii_val,
+            interaction_regime=ii_reg,
+            block_perm_p_value=perm_res.p_value,
+            by_fdr_q_value=by_q,
+            holm_fwer_p_value=holm_p,
+            multi_k_mean=mk_res.cmi_mean,
+            multi_k_std=mk_res.cmi_std,
+            k_sensitivity_warning=mk_res.k_sensitivity_warning,
+            negative_cmi_flag=neg_flag,
+            tie_fraction=mk_res.tie_fraction,
+            pit_valid=True,
+            n_samples=n_eff,
+            high_dim_z_warning=perm_res.high_dim_z_warning,
+            warnings=st["warnings"],  # type: ignore[arg-type]
+        )
+
+    return FactorFamilyEvaluationResult(
+        entries=entries,
+        valid_factors=tuple(valid_list),
+        redundant_factors=tuple(redundant_list),
+        noise_factors=tuple(noise_list),
+        rejected_pit_or_guardrail=tuple(rejected_list),
+        resolution_report=res_report,
+        block_length_used=b_len,
+        alpha=alpha,
+        warnings=tuple(family_warnings),
     )

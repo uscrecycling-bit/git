@@ -1,0 +1,160 @@
+{
+  "schema_version": 1,
+  "scope": "citation_metadata_and_reviewed_research_status_only",
+  "source_text_included": false,
+  "module_id": "G-MATH04-V0.2",
+  "module_name": "SQRC-G-MATH04-InformationTheory",
+  "module_version": "0.2.0",
+  "framework_version": "SQRC-V3.1-Stage2",
+  "branch": "research/g-math04-v0.2-information-theory",
+  "base_branch": "research/g-math04-information-theory",
+  "created_date": "2026-12-25",
+  "governance": {
+    "production_weight": 0,
+    "calibration_status": "UNCALIBRATED",
+    "research_only": true,
+    "live_trading_enabled": false,
+    "unauthorized_backtest_performed": false,
+    "complements": "quant_lab/mre/incremental_information.py (MATH01 PR #275)"
+  },
+  "sources": [
+    {
+      "id": "holm1979",
+      "authors": [
+        "S. Holm"
+      ],
+      "year": 1979,
+      "title": "A simple sequentially rejective multiple test procedure",
+      "venue": "Scandinavian Journal of Statistics",
+      "topic": "holm_bonferroni_fwer"
+    },
+    {
+      "id": "politis1992",
+      "authors": [
+        "D. N. Politis",
+        "J. P. Romano"
+      ],
+      "year": 1992,
+      "title": "A circular block-resampling procedure for stationary data",
+      "venue": "Exploring the Limits of Bootstrap (Wiley)",
+      "topic": "circular_block_permutation"
+    },
+    {
+      "id": "politis2004",
+      "authors": [
+        "D. N. Politis",
+        "H. White"
+      ],
+      "year": 2004,
+      "title": "Automatic block-length selection for the dependent bootstrap",
+      "venue": "Econometric Reviews",
+      "topic": "block_length_selection"
+    },
+    {
+      "id": "phipson2010",
+      "authors": [
+        "B. Phipson",
+        "G. K. Smyth"
+      ],
+      "year": 2010,
+      "title": "Permutation P-values should never be zero: calculating exact P-values when permutations are randomly drawn",
+      "venue": "Statistical Applications in Genetics and Molecular Biology",
+      "topic": "exact_permutation_pvalues_and_resolution"
+    },
+    {
+      "id": "kraskov2004",
+      "authors": [
+        "A. Kraskov",
+        "H. Stoegbauer",
+        "P. Grassberger"
+      ],
+      "year": 2004,
+      "title": "Estimating mutual information",
+      "venue": "Physical Review E",
+      "topic": "ksg_knn_mutual_information"
+    },
+    {
+      "id": "frenzel2007",
+      "authors": [
+        "S. Frenzel",
+        "B. Pompe"
+      ],
+      "year": 2007,
+      "title": "Partial mutual information for coupling analysis of multivariate time series",
+      "venue": "Physical Review Letters",
+      "topic": "knn_conditional_mutual_information"
+    },
+    {
+      "id": "runge2018",
+      "authors": [
+        "J. Runge"
+      ],
+      "year": 2018,
+      "title": "Conditional independence testing based on a nearest-neighbor estimator of conditional mutual information",
+      "venue": "AISTATS (PMLR 84)",
+      "topic": "local_conditional_permutation_test"
+    },
+    {
+      "id": "benjamini2001",
+      "authors": [
+        "Y. Benjamini",
+        "D. Yekutieli"
+      ],
+      "year": 2001,
+      "title": "The control of the false discovery rate in multiple testing under dependency",
+      "venue": "Annals of Statistics",
+      "topic": "by_fdr_multiple_testing"
+    }
+  ],
+  "research_candidates": [
+    {
+      "id": "G-MATH04-V0.2-MULTIK-PIT-CMI",
+      "name": "Multi-k Stability & PIT-Enforced KSG/Frenzel-Pompe CMI",
+      "code_path": "research/g_math04_information_theory.py",
+      "test_path": "research/test_g_math04_information_theory.py",
+      "report_path": "shared/SQRC-G-MATH04-V0.2-信息论与因子增量升级研究报告-2026-12-25.md",
+      "status": "RESEARCH_VERIFIED_SYNTHETIC",
+      "production_weight": 0
+    },
+    {
+      "id": "G-MATH04-V0.2-BLOCK-PERM-FAMILY-EVAL",
+      "name": "Circular Block/Shift Permutation + BY-FDR/Holm Unified Factor Family Evaluator",
+      "code_path": "research/g_math04_information_theory.py",
+      "status": "RESEARCH_VERIFIED_SYNTHETIC",
+      "production_weight": 0,
+      "known_failure_modes": [
+        "short_block_length_on_high_persistence_ar1",
+        "non_stationary_unit_root_drift",
+        "curse_of_dimensionality_high_dim_z",
+        "insufficient_permutations_for_large_factor_family"
+      ]
+    }
+  ],
+  "experiment_results": [
+    {
+      "experiment_id": "gmath04_v02_unittest_suite_2026_12_25",
+      "date": "2026-12-25",
+      "dataset_type": "synthetic_controlled_counterexamples",
+      "tests_total": 17,
+      "tests_passed": 17,
+      "tests_failed": 0,
+      "key_metrics": {
+        "multi_k_mean": 0.8715,
+        "multi_k_std": 0.0372,
+        "multi_k_rel_dispersion": 0.0427,
+        "ar1_phi088_fpr_iid": 0.48,
+        "ar1_phi088_fpr_block12": 0.28,
+        "ar1_phi088_fpr_block25": 0.16,
+        "ar1_phi088_fpr_circular_shift": 0.12,
+        "regime_quadratic_cmi": 0.8206,
+        "regime_quadratic_partial_ic": -0.0574,
+        "regime_multiplicative_cmi": 0.7285,
+        "regime_multiplicative_ii": 0.5227,
+        "regime_threshold_tail_cmi": 0.2932,
+        "regime_threshold_tail_partial_ic": 0.0063,
+        "regime_sign_flip_cmi": 1.1615,
+        "regime_sign_flip_ii": 0.3476
+      }
+    }
+  ]
+}
