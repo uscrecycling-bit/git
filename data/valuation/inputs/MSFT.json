@@ -2,8 +2,8 @@
  "symbol": "MSFT",
  "name": "微软 Microsoft",
  "business": "corp",
- "price": 460.21,
- "price_as_of": "2026-12-23",
+ "price": 466.63,
+ "price_as_of": "2026-12-24",
  "shares": 7.446,
  "period_end": "2026-09-30",
  "available_from": "2026-10-29",
@@ -11,7 +11,7 @@
  "currency": "USD",
  "shares_basis": "稀释加权与封面股数取大，已换到当前拆股口径",
  "listed": null,
- "beta": 0.9733,
+ "beta": 0.9753,
  "rev": 346.445,
  "rev_run": 369.116,
  "rev_yoy": 0.179138,
@@ -56,7 +56,7 @@
  "segments": [],
  "sources": {
   "财报": "SEC 10-Q（000119312526436133），申报 2026-10-28，2026-10-29 起可用",
-  "股价": "SQRC 日线 2026-12-23 收盘",
+  "股价": "SQRC 日线 2026-12-24 收盘",
   "无风险利率": "FRED 10 年期美债 2026-12-22"
  },
  "notes": []

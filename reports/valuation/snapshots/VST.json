@@ -1,12 +1,12 @@
 {
  "schema_version": "sqrc.data_snapshot.v1",
- "snapshot_id": "snap:valuation_fundamentals:VST:2026-12-23:77be29723db1bf5d",
- "content_hash": "77be29723db1bf5dad08c0da03ca06f6c7a1689e646706c4c25251abfe7ee3b3",
+ "snapshot_id": "snap:valuation_fundamentals:VST:2026-12-24:62a139c93f2dda21",
+ "content_hash": "62a139c93f2dda21826392bcab483d17ca117b727f96cdfb91f876802c80e1e7",
  "manifest_version": "c01.v2",
  "asset_class": "equity",
  "timezone": "America/New_York",
  "calendar_version": "XNYS",
- "generated_at": "2026-12-23T21:00:00Z",
+ "generated_at": "2026-12-24T21:00:00Z",
  "license_scope": "public_filings_and_derived",
  "corporate_action_version": "alpaca.splits.v1",
  "instrument_id": "US.VST",
@@ -14,7 +14,7 @@
  "dataset": "valuation_fundamentals",
  "frequency": "quarterly_ttm",
  "session": "regular",
- "as_of": "2026-12-23",
+ "as_of": "2026-12-24",
  "event_time": "2026-09-30",
  "available_at": "2026-11-09",
  "source": "SEC 10-Q（000169281926000025），申报 2026-11-09，2026-11-09 起可用",
@@ -29,13 +29,13 @@
    "gross"
   ],
   "reason": "电力衍生品按市价计入利润，单年波动大；折旧不含核燃料摊销（按燃料成本处理）；核退役基金 52.7 亿美元对应退役义务，没有算作现金",
-  "checked_at": "2026-12-23T21:00:00Z",
+  "checked_at": "2026-12-24T21:00:00Z",
   "is_realtime": false
  },
  "payload": {
   "affo_ps": null,
   "available_from": "2026-11-09",
-  "beta": 1.4315,
+  "beta": 1.4308,
   "business": "power",
   "cash": 2.743,
   "currency": "USD",
@@ -71,8 +71,8 @@
   ],
   "period_end": "2026-09-30",
   "pref": 2.476,
-  "price": 147.92,
-  "price_as_of": "2026-12-23",
+  "price": 148.74,
+  "price_as_of": "2026-12-24",
   "q_yoy": 0.276805,
   "rev": 20.588,
   "rev_cagr3": 0.097594,
@@ -93,7 +93,7 @@
   "shares_basis": "稀释加权与封面股数取大，已换到当前拆股口径",
   "sources": {
    "无风险利率": "FRED 10 年期美债 2026-12-22",
-   "股价": "SQRC 日线 2026-12-23 收盘",
+   "股价": "SQRC 日线 2026-12-24 收盘",
    "财报": "SEC 10-Q（000169281926000025），申报 2026-11-09，2026-11-09 起可用"
   },
   "symbol": "VST"

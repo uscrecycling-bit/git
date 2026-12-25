@@ -1,12 +1,12 @@
 {
  "schema_version": "sqrc.data_snapshot.v1",
- "snapshot_id": "snap:valuation_fundamentals:ANT:2026-12-23:922a68c9d2c6d16b",
- "content_hash": "922a68c9d2c6d16b779d68201f386e5e2bf1e18140df296dee06ef55dd858a2f",
+ "snapshot_id": "snap:valuation_fundamentals:ANT:2026-12-24:3a77f3093a50b77f",
+ "content_hash": "3a77f3093a50b77f92fff04f9bc43253f6876c5c951bb66a4f8cbd28540942cc",
  "manifest_version": "c01.v2",
  "asset_class": "equity",
  "timezone": "America/New_York",
  "calendar_version": "XNYS",
- "generated_at": "2026-12-23T21:00:00Z",
+ "generated_at": "2026-12-24T21:00:00Z",
  "license_scope": "public_filings_and_derived",
  "corporate_action_version": "alpaca.splits.v1",
  "instrument_id": "US.ANT",
@@ -14,7 +14,7 @@
  "dataset": "valuation_fundamentals",
  "frequency": "quarterly_ttm",
  "session": "regular",
- "as_of": "2026-12-23",
+ "as_of": "2026-12-24",
  "event_time": "2026-09-30",
  "available_at": "2026-11-20",
  "source": "424(b)(4) 招股书 2026-11-19（CIK 2130357）；TTM = 2025 年 + 2026 前三季 − 2025 前三季。上市后还没有交过 10-Q，SEC Company Facts 里没有数据",
@@ -33,7 +33,7 @@
    "beta"
   ],
   "reason": "可转票据按已转股处理，因此不再计入债务；毛利率用第三季度 85.7% 套用全年，不含大部分算力支出，成熟期利润率可能高估；现金为招股书“调整后备考”数，未含超额配售；利益冲突：本引擎由 Anthropic 开发的 Claude 编写，结论必须由其他人独立复核",
-  "checked_at": "2026-12-23T21:00:00Z",
+  "checked_at": "2026-12-24T21:00:00Z",
   "is_realtime": false
  },
  "payload": {
@@ -69,8 +69,8 @@
   ],
   "period_end": "2026-09-30",
   "pref": 0.0,
-  "price": 152.91,
-  "price_as_of": "2026-12-23",
+  "price": 157.05,
+  "price_as_of": "2026-12-24",
   "q_yoy": 11.27,
   "rev": 35.278,
   "rev_cagr3": null,
@@ -83,7 +83,7 @@
   "shares_basis": "完全稀释：已发行 + 可转票据 + 期权（库存股法）+ 限制性股票",
   "sources": {
    "无风险利率": "FRED 10 年期美债 2026-12-22",
-   "股价": "SQRC 日线 2026-12-23 收盘",
+   "股价": "SQRC 日线 2026-12-24 收盘",
    "股数": "完全稀释：已发行 + 可转票据 + 期权（库存股法）+ 限制性股票",
    "财报": "424(b)(4) 招股书 2026-11-19（CIK 2130357）；TTM = 2025 年 + 2026 前三季 − 2025 前三季。上市后还没有交过 10-Q，SEC Company Facts 里没有数据"
   },

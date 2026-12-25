@@ -2,8 +2,8 @@
  "symbol": "AMD",
  "name": "AMD",
  "business": "corp",
- "price": 487.62,
- "price_as_of": "2026-12-23",
+ "price": 481.1,
+ "price_as_of": "2026-12-24",
  "shares": 1.661,
  "period_end": "2026-09-26",
  "available_from": "2026-11-04",
@@ -11,7 +11,7 @@
  "currency": "USD",
  "shares_basis": "稀释加权与封面股数取大，已换到当前拆股口径",
  "listed": null,
- "beta": 3.2647,
+ "beta": 3.2551,
  "rev": 45.436,
  "rev_run": 53.508,
  "rev_yoy": 0.418678,
@@ -56,7 +56,7 @@
  "segments": [],
  "sources": {
   "财报": "SEC 10-Q（000000248826000191），申报 2026-11-04，2026-11-04 起可用",
-  "股价": "SQRC 日线 2026-12-23 收盘",
+  "股价": "SQRC 日线 2026-12-24 收盘",
   "无风险利率": "FRED 10 年期美债 2026-12-22"
  },
  "notes": []
