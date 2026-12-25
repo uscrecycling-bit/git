@@ -82,6 +82,8 @@ nav{gap:5px;flex-wrap:wrap;align-items:center}nav>*{flex:1 1 0;min-height:34px;p
 .pill.rep.up{border-color:#2c6b48;background:#10241a;color:var(--up)}.pill.rep.down{border-color:#7a3a3d;background:#2a1416;color:#ff9b9e}
 .pill.late{border-color:#6e5621;background:#262010;color:var(--hot);margin-left:6px;white-space:nowrap;font-size:.85em}
 .pill.box{border-color:#3a4654;color:#b8c4d0}
+.pill.open{border-color:#2c6b48;background:#10241a;color:var(--up);font-weight:600;margin-left:6px;white-space:nowrap}
+.pill.wide{border-color:#6e5621;background:#262010;color:var(--hot)}.pill.ewma{border-color:#3a5a7a;color:#9fc3e8}
 .be{color:#c9d3dd}.be b{color:var(--fg)}
 #walls{display:flex;flex-wrap:wrap;gap:5px 8px;padding:6px 12px;border-bottom:1px solid var(--line);font-size:12.5px;align-items:center}
 #walls[hidden],#netprem[hidden]{display:none}
@@ -132,6 +134,8 @@ const byMoney=(a,b)=>(b.money||0)-(a.money||0); // 稳定排序：金额相同�
 const order=rows=>byAmt?[...rows].sort(byMoney):rows;
 const el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e},plain=t=>el('pre','',t);
 const repPill=r=>el('span','pill rep'+(r.repeat_trend==='up'?' up':r.repeat_trend==='down'?' down':''),r.repeat_label||('连击 x'+r.repeat_count));
+const openPill=()=>el('span','pill open','确认开仓');
+const wideText=l=>'宽价差 ('+(Number(l.spread_pct)*100).toFixed(1)+'%)';
 const beText=l=>l.breakeven==null?'':('Breakeven '+Number(l.breakeven).toFixed(2)+(l.moneyness_label?' · '+l.moneyness_label:'')+(l.breakeven_move?' · '+l.breakeven_move:''));
 function legCompact(l){
  const d=el('div','dtl-l');
@@ -144,6 +148,9 @@ function legCompact(l){
   el('span','q','['+qpart+' · '+lag+']'),
   el('span',l.vol_gt_oi?'vo':'dim',vo+dm+(l.vol_gt_oi?' ★Vol>OI':''))
  );
+ if(l.confirmed_opening)d.append(el('span','pill open','确认开仓'));
+ if(l.wide_spread&&l.spread_pct!=null)d.append(el('span','pill wide',wideText(l)));
+ if(l.quote_source==='ewma_fallback')d.append(el('span','pill ewma','EWMA兜底'));
  return d;
 }
 function detailBox(r){
@@ -152,6 +159,7 @@ function detailBox(r){
  meta.append(el('span','pill cf-'+cf,'置信：'+cfl));
  if(r.reason)meta.append(el('span','pill rsn','说明：'+r.reason));
  if(r.vol_gt_oi)meta.append(el('span','pill warn','疑似开仓 Vol>OI'));
+ if(r.confirmed_opening&&!(r.legs||[]).some(l=>l.confirmed_opening))meta.append(openPill());
  if(r.actionable)meta.append(el('span','pill act','★ 异常大单'+(r.actionable_tags&&r.actionable_tags.length?'：'+r.actionable_tags.join(' · '):'')));
  if(r.repeat_count>=2)meta.append(repPill(r));
  if(r.is_box_spread)meta.append(el('span','pill box','箱式借贷'));
@@ -178,6 +186,7 @@ function cardOf(c){if(c.error)return plain(c.error);const d=el('div','card '+c.s
  if(c.ocim_engine)cm.append(el('span','pill',c.ocim_engine));
  if(c.reason)cm.append(el('span','pill rsn','说明：'+c.reason));
  if(c.vol_gt_oi)cm.append(el('span','pill warn','疑似开仓 Vol>OI'));
+ if(c.confirmed_opening)cm.append(openPill());
  if(c.actionable)cm.append(el('span','pill act','★ 异常大单'+(c.actionable_tags&&c.actionable_tags.length?'：'+c.actionable_tags.join(' · '):'')));
  if(c.repeat_count>=2)cm.append(repPill(c));
  if(c.is_box_spread)cm.append(el('span','pill box','箱式借贷'));
@@ -198,6 +207,9 @@ function cardOf(c){if(c.error)return plain(c.error);const d=el('div','card '+c.s
   const voinfo='量 '+(l.day_vol!=null?l.day_vol.toLocaleString():'—')+' / 昨OI '+(l.prev_oi!=null?l.prev_oi.toLocaleString():'—');
   r2.append(el('span','',qinfo),el('span','',qtinfo),el('span',l.vol_gt_oi?'up':'',voinfo+(l.vol_gt_oi?' · 疑似开仓':'')));
   if(l.cond_tags&&l.cond_tags.length)r2.append(el('span','',l.cond_tags.join(' · ')));
+  if(l.confirmed_opening)r2.append(openPill());
+  if(l.wide_spread&&l.spread_pct!=null)r2.append(el('span','pill wide',wideText(l)));
+  if(l.quote_source==='ewma_fallback')r2.append(el('span','pill ewma','EWMA兜底'));
   const bt=beText(l);if(bt)r2.append(el('span','be',bt));
   r.append(r1,r2);t.append(r);
  }
@@ -214,6 +226,7 @@ async function show(id,kind){const key=kind+id;if(openId===key){openId=0;openNod
 function item(kind,r,cells,fresh,at){const f=document.createDocumentFragment(),tr=row(cells,'s-'+r.side+(r.ultra?' ultra':'')+(kind==='o'&&r.actionable?' act':'')+(fresh.has(kind+r.id)?' new':''));tr.dataset.id=r.id;
  if(r.line){const e=document.createElement('div');e.className='ln';e.textContent=r.line;tr.children[at].append(e)}
  if(kind==='o'&&r.repeat_count>=2)tr.children[at].append(repPill(r));
+ if(kind==='o'&&r.confirmed_opening)tr.children[at].append(openPill());
  if(kind==='d'&&r.is_delayed)tr.children[at].append(el('span','pill late',r.delay_label||'延迟上报'));
  if(kind==='o'&&detail)tr.children[at].append(detailBox(r));
  f.append(tr);
