@@ -40,6 +40,7 @@ from research.o04_oi_behavior import (
     run_o04_ticket_analysis,
     solve_daily_oi_conservation,
     track_multiday_position,
+    trading_days_between,
 )
 
 
@@ -409,6 +410,275 @@ class TestO04IntentAndV231Adapter(unittest.TestCase):
         self.assertIn(IntentClass.DIRECTIONAL_BULLISH_RISK, out_rec.intent.feasible_intents)
         self.assertEqual(out_rec.overall_identifiability, IdentifiabilityTier.IDENTIFIABLE_BOUND)
         self.assertEqual(out_rec.to_dict()["production_weight"], 0.0)
+
+
+
+class TestO04V11Counterexamples(unittest.TestCase):
+    """V1.1 针对七项数学整改的反例与整数多面体证明。"""
+
+    def test_19_multiday_oi_gap_forbids_single_day_delta(self):
+        # 2026-12-22 周二 -> 2026-12-24 周四，中间缺 2026-12-23 周三。
+        self.assertEqual(trading_days_between("2026-12-22", "2026-12-24"), 2)
+        gapped = solve_daily_oi_conservation(
+            "TSLA",
+            volume=100,
+            oi_prev=500,
+            oi_curr=560,
+            oi_date_prev="2026-12-22",
+            oi_date_next="2026-12-24",
+        )
+        self.assertEqual(gapped.oi_status, OIStatus.OI_GAP_MULTI_DAY)
+        self.assertIsNone(gapped.delta_oi)
+        self.assertEqual(gapped.delta_oi_observed, 60)
+        self.assertEqual(gapped.trading_day_gap, 2)
+        self.assertIn(ReasonCode.OI_GAP_MULTI_DAY, gapped.reason_codes)
+        self.assertEqual(gapped.identifiability_tier, IdentifiabilityTier.NON_IDENTIFIABLE)
+        # 不得给出单日守恒收紧区间
+        self.assertEqual((gapped.v_oo_min, gapped.v_oo_max), (0, 100))
+        self.assertEqual((gapped.v_cc_min, gapped.v_cc_max), (0, 100))
+
+        reversed_dates = solve_daily_oi_conservation(
+            "TSLA", volume=100, oi_prev=500, oi_curr=560,
+            oi_date_prev="2026-12-24", oi_date_next="2026-12-22",
+        )
+        self.assertIn(ReasonCode.INVALID_OI_DATE_ORDER, reversed_dates.reason_codes)
+        self.assertIsNone(reversed_dates.delta_oi)
+
+        # 圣诞休市：2026-12-24 周四与 2026-12-28 周一是相邻交易日
+        adjacent = solve_daily_oi_conservation(
+            "TSLA", volume=100, oi_prev=500, oi_curr=560,
+            oi_date_prev="2026-12-24", oi_date_next="2026-12-28",
+        )
+        self.assertEqual(adjacent.oi_status, OIStatus.OI_RECONCILED)
+        self.assertEqual(adjacent.delta_oi, 60)
+        self.assertEqual(adjacent.trading_day_gap, 1)
+
+        leg = ComboLegSpec(
+            "TSLA260116C00400000", "2026-01-16", 400.0, "C",
+            ticket_qty=80, volume=100, oi_prev=500, oi_curr=900,
+            oi_date_prev="2026-12-22", oi_date_curr="2026-12-24", trade_date="2026-12-24",
+        )
+        bound = compute_ticket_leg_bounds(leg)
+        self.assertEqual(bound.oi_status, OIStatus.OI_GAP_MULTI_DAY)
+        self.assertIsNone(bound.delta_oi)
+        self.assertIn(ReasonCode.OI_GAP_MULTI_DAY, bound.reason_codes)
+        # 跨日差 +400 若被误当成单日 ΔOI，会强制开仓；缺口下不得如此收紧。
+        self.assertEqual((bound.q_open_min, bound.q_open_max), (0, 80))
+
+    def test_20_exercise_or_expiration_explains_abs_delta_oi_gt_volume(self):
+        # |ΔOI| = 800 > V = 100。V1.0 在 N=0 下判非法；到期/行权 N_t < 0 可以解释。
+        naive = solve_daily_oi_conservation("ITM", volume=100, oi_prev=1000, oi_curr=200)
+        self.assertFalse(naive.is_consistent)
+        self.assertEqual(naive.oi_status, OIStatus.OI_DATA_INVALID)
+
+        known = solve_daily_oi_conservation(
+            "ITM", volume=100, oi_prev=1000, oi_curr=200,
+            nontrading_n=-700, expiration_removal_possible=True,
+        )
+        self.assertTrue(known.is_consistent)
+        self.assertEqual(known.oi_status, OIStatus.OI_RECONCILED)
+        # 交易性净变化 = -800 - (-700) = -100，纯平仓饱和，而不是把 -800 误算成交易平仓。
+        self.assertEqual(known.trading_delta_oi_min, -100)
+        self.assertEqual((known.v_cc_min, known.v_cc_max), (100, 100))
+        self.assertEqual((known.v_oo_min, known.v_oo_max), (0, 0))
+        self.assertIn(ReasonCode.NON_TRADING_OI_ADJUSTMENT_APPLIED, known.reason_codes)
+        self.assertIn(ReasonCode.EXPIRATION_REMOVAL_APPLIED, known.reason_codes)
+
+        bounded = solve_daily_oi_conservation(
+            "ITM", volume=100, oi_prev=1000, oi_curr=200,
+            exercise_assignment_possible=True,
+        )
+        self.assertTrue(bounded.is_consistent)
+        self.assertIn(ReasonCode.NON_TRADING_OI_ADJUSTMENT_UNOBSERVED, bounded.reason_codes)
+        self.assertIn(ReasonCode.EXERCISE_ASSIGNMENT_POSSIBLE, bounded.reason_codes)
+        # N 未观测时 V_CC 不得被过度收紧到把非交易下降全部算成平仓。
+        self.assertEqual(bounded.v_cc_min, 0)
+        self.assertGreaterEqual(bounded.v_cc_max, bounded.v_cc_min)
+        self.assertLessEqual(bounded.nontrading_n_max, 0)
+
+    def test_21_multiday_unverified_entity_unobserved_volume_and_gap_reset(self):
+        obs = [
+            MultiDayObservation("2026-01-12", "SPY260116C00600000", volume=500, oi_prev=0, oi_curr=500, tracked_ticket_qty=500),
+            MultiDayObservation("2026-01-13", "SPY260116C00600000", volume=300, oi_prev=500, oi_curr=800, tracked_ticket_qty=300),
+            MultiDayObservation("2026-01-14", "SPY260116C00600000", volume=1000, oi_prev=800, oi_curr=800, tracked_ticket_qty=200),
+        ]
+        base = track_multiday_position(obs)
+        self.assertEqual(base.entity_identity_status, "HYPOTHETICAL_UNVERIFIED_SINGLE_ENTITY")
+        self.assertTrue(base.same_entity_assumption_required)
+        self.assertFalse(base.institutional_identity_confirmed)
+        self.assertIn("CONDITIONAL_UNVERIFIED", base.unobserved_activity_assumption)
+        self.assertEqual(base.unobserved_volume_total, 800)
+
+        wide = track_multiday_position(obs, account_for_unobserved_volume=True)
+        self.assertEqual(wide.entity_identity_status, "HYPOTHETICAL_UNVERIFIED_SINGLE_ENTITY")
+        self.assertFalse(wide.institutional_identity_confirmed)
+        self.assertEqual(wide.daily_states[2].unobserved_volume, 800)
+        self.assertLess(wide.daily_states[2].pos_min, base.daily_states[2].pos_min)
+        self.assertEqual((wide.daily_states[2].pos_min, wide.daily_states[2].pos_max), (0, 800))
+        self.assertIn(ReasonCode.UNOBSERVED_VOLUME_WIDENS_ENVELOPE, wide.reason_codes)
+        self.assertIn(ReasonCode.SAME_ENTITY_UNVERIFIED, wide.reason_codes)
+
+        gapped = track_multiday_position(
+            obs + [MultiDayObservation("2026-01-16", "SPY260116C00600000", volume=100, oi_prev=800, oi_curr=850, tracked_ticket_qty=50)],
+            account_for_unobserved_volume=True,
+        )
+        last = gapped.daily_states[-1]
+        self.assertEqual(last.regime, "GAP_RESET")
+        self.assertEqual((last.pos_min, last.pos_max), (0, 850))
+        self.assertIn(ReasonCode.OI_GAP_MULTI_DAY, last.reason_codes)
+        self.assertEqual(last.entity_identity_status, "HYPOTHETICAL_UNVERIFIED_SINGLE_ENTITY")
+
+    def test_22_multicandidate_reference_greeks_never_fill_allcand_envelope(self):
+        row = {
+            "Ticket_ID": "MULTI",
+            "Date": "2026-12-28",
+            "Symbol": "TSLA",
+            "V23_Structure_Match_Tier": "MULTI_CANDIDATE",
+            "Reasonable_Candidate_Count": "3",
+            "Candidate_Regime_Consensus": "DISAGREE",
+            "V23_Direction_Regime": "BUY_STRICT",
+            "Fwd_Gamma": "120.0",
+            "Fwd_Vega": "45000.0",
+            "Fwd_Dollar_Delta": "900000.0",
+            "Dollar_Delta_Min": "800000.0",
+            "Dollar_Delta_Max": "950000.0",
+            "Calibration_Status": "UNCALIBRATED",
+        }
+        ticket = adapt_v231_record(row, [])
+        g = ticket.greeks_iv
+        self.assertIsNone(g.allcand_dollar_delta_min)
+        self.assertIsNone(g.allcand_dollar_delta_max)
+        self.assertIsNone(g.gamma_min)
+        self.assertIsNone(g.gamma_max)
+        self.assertIsNone(g.vega_min)
+        self.assertIsNone(g.vega_max)
+        self.assertIn(ReasonCode.ALL_CANDIDATE_DELTA_ENVELOPE_MISSING, g.envelope_reason_codes)
+        self.assertIn(ReasonCode.ALL_CANDIDATE_GAMMA_ENVELOPE_MISSING, g.envelope_reason_codes)
+        self.assertIn(ReasonCode.ALL_CANDIDATE_VEGA_ENVELOPE_MISSING, g.envelope_reason_codes)
+        self.assertEqual(g.gamma_envelope_source, "MISSING")
+
+        leg = ComboLegSpec("TSLA260220C00400000", "2026-02-20", 400.0, "C", 1000, 1000, 200, 1200, quote_time="10:10:00.000", quote_delay_ms=40.0)
+        intent = analyze_institutional_intent(analyze_multileg_behavior([leg]), g)
+        self.assertNotIn(IntentClass.DIRECTIONAL_BULLISH_RISK, intent.feasible_intents)
+        self.assertNotIn(IntentClass.CONVEXITY_LONG_GAMMA, intent.feasible_intents)
+        self.assertNotIn(IntentClass.VOLATILITY_LONG, intent.feasible_intents)
+
+        unique = dict(row)
+        unique["V23_Structure_Match_Tier"] = "UNIQUE"
+        unique["Reasonable_Candidate_Count"] = "1"
+        unique["Candidate_Regime_Consensus"] = "UNANIMOUS"
+        ug = adapt_v231_record(unique, []).greeks_iv
+        self.assertEqual(ug.delta_envelope_source, "UNIQUE_CANDIDATE")
+        self.assertEqual((ug.gamma_min, ug.gamma_max), (120.0, 120.0))
+        self.assertEqual(ug.gamma_envelope_source, "UNIQUE_CANDIDATE")
+
+    def test_23_roll_requires_type_close_open_and_stays_candidate_only(self):
+        call_leg = ComboLegSpec("SPY260116C00580000", "2026-01-16", 580.0, "C", 600, 600, 2000, 1400)
+        put_leg = ComboLegSpec("SPY260220P00580000", "2026-02-20", 580.0, "P", 600, 600, 100, 700)
+        mismatch = analyze_multileg_behavior([call_leg, put_leg])
+        self.assertNotIn(BehaviorClass.ROLL, mismatch.feasible_behaviors)
+        self.assertEqual(mismatch.roll_pairs, ())
+        self.assertIn(ReasonCode.ROLL_OPTION_TYPE_MISMATCH, mismatch.reason_codes)
+
+        pure_open_old = ComboLegSpec("SPY260116C00580000", "2026-01-16", 580.0, "C", 600, 600, 100, 700)
+        new_leg = ComboLegSpec("SPY260220C00600000", "2026-02-20", 600.0, "C", 600, 600, 100, 700)
+        zero_close = analyze_multileg_behavior([pure_open_old, new_leg])
+        self.assertEqual(compute_ticket_leg_bounds(pure_open_old).q_close_max, 0)
+        self.assertNotIn(BehaviorClass.ROLL, zero_close.feasible_behaviors)
+
+        old = ComboLegSpec("TSLA260116C00400000", "2026-01-16", 400.0, "C", 500, 500, 1000, 500)
+        up_out = ComboLegSpec("TSLA260220C00450000", "2026-02-20", 450.0, "C", 500, 500, 200, 700)
+        rolled = analyze_multileg_behavior([old, up_out])
+        self.assertIn(BehaviorClass.ROLL, rolled.feasible_behaviors)
+        self.assertEqual(rolled.roll_confirmation_status, "CANDIDATE_FEASIBLE_ONLY")
+        self.assertEqual(len(rolled.roll_candidates), 1)
+        cand = rolled.roll_candidates[0]
+        self.assertEqual(cand.direction, "ROLL_UP_AND_OUT")
+        self.assertEqual(cand.ratio_class, "STANDARD_1_TO_1")
+        self.assertEqual(cand.roll_ratio, 1.0)
+        self.assertEqual(cand.status, "CANDIDATE_FEASIBLE_ONLY")
+        self.assertIn(ReasonCode.SIMULTANEOUS_CLOSE_OPEN_NOT_CONFIRMED_ROLL, cand.reason_codes)
+        self.assertIn(ReasonCode.SAME_ENTITY_UNVERIFIED, rolled.reason_codes)
+
+        ratio_leg = ComboLegSpec("TSLA260220C00450000", "2026-02-20", 450.0, "C", 1000, 1000, 200, 1200)
+        ratio = analyze_multileg_behavior([old, ratio_leg])
+        self.assertEqual(ratio.roll_candidates[0].ratio_class, "RATIO_ROLL")
+        self.assertEqual(ratio.roll_candidates[0].roll_ratio, 2.0)
+        self.assertEqual(ratio.roll_candidates[0].status, "CANDIDATE_FEASIBLE_ONLY")
+
+    def test_24_stale_quote_gates_delta_gamma_and_vega(self):
+        leg = ComboLegSpec(
+            "TSLA260220C00400000", "2026-02-20", 400.0, "C", 1000, 1000, 200, 1200,
+            quote_time="10:10:03.000", quote_delay_ms=3000.0,
+        )
+        beh = analyze_multileg_behavior([leg])
+        g = GreeksIVInput(
+            allcand_dollar_delta_min=1_200_000.0,
+            allcand_dollar_delta_max=1_500_000.0,
+            gamma_min=250.0,
+            gamma_max=300.0,
+            vega_min=80_000.0,
+            vega_max=95_000.0,
+            causal_delta_iv=0.015,
+            candidate_regime_consensus="UNANIMOUS",
+            reasonable_candidate_count=1,
+        )
+        intent = analyze_institutional_intent(beh, g)
+        self.assertNotIn(IntentClass.DIRECTIONAL_BULLISH_RISK, intent.feasible_intents)
+        self.assertNotIn(IntentClass.DIRECTIONAL_BEARISH_RISK, intent.feasible_intents)
+        self.assertNotIn(IntentClass.VOLATILITY_LONG, intent.feasible_intents)
+        self.assertNotIn(IntentClass.VOLATILITY_SHORT, intent.feasible_intents)
+        self.assertNotIn(IntentClass.CONVEXITY_LONG_GAMMA, intent.feasible_intents)
+        self.assertNotIn(IntentClass.CONVEXITY_SHORT_GAMMA, intent.feasible_intents)
+        self.assertEqual(intent.quote_gate_status, "UNCERTAIN_QUOTE_GATED")
+        self.assertEqual(intent.delta_intent_status, "UNCERTAIN_QUOTE_GATED")
+        self.assertEqual(intent.gamma_intent_status, "UNCERTAIN_QUOTE_GATED")
+        self.assertEqual(intent.vega_intent_status, "UNCERTAIN_QUOTE_GATED")
+        self.assertIn(ReasonCode.QUOTE_TS_STALE_OR_MISSING, intent.reason_codes)
+        self.assertIn(IntentClass.UNIDENTIFIED_INTENT, intent.feasible_intents)
+
+        missing = ComboLegSpec("TSLA260220C00400000", "2026-02-20", 400.0, "C", 1000, 1000, 200, 1200)
+        intent_m = analyze_institutional_intent(analyze_multileg_behavior([missing]), g)
+        self.assertEqual(intent_m.gamma_intent_status, "UNCERTAIN_QUOTE_GATED")
+        self.assertNotIn(IntentClass.CONVEXITY_LONG_GAMMA, intent_m.feasible_intents)
+        self.assertNotIn(IntentClass.VOLATILITY_LONG, intent_m.feasible_intents)
+
+    def test_25_exact_integer_polytope_under_nonzero_n(self):
+        """对非零 N_t 穷举 V_OO - V_CC = ΔOI - N，验证并集区间与闭式公式一致。"""
+        oi_prev = 30
+        for volume in range(0, 9):
+            for delta in range(-volume - 4, volume + 5):
+                oi_curr = oi_prev + delta
+                if oi_curr < 0:
+                    continue
+                for n in range(-4, 5):
+                    d_trade = delta - n
+                    solutions = []
+                    for v_oo in range(0, volume + 1):
+                        v_cc = v_oo - d_trade
+                        t = volume - v_oo - v_cc
+                        if v_cc >= 0 and t >= 0:
+                            solutions.append((v_oo, v_cc, t))
+                    got = solve_daily_oi_conservation(
+                        "SYN", volume=volume, oi_prev=oi_prev, oi_curr=oi_curr, nontrading_n=n,
+                    )
+                    if not solutions:
+                        self.assertFalse(got.is_consistent)
+                        continue
+                    self.assertTrue(got.is_consistent)
+                    self.assertEqual(got.v_oo_min, min(x[0] for x in solutions))
+                    self.assertEqual(got.v_oo_max, max(x[0] for x in solutions))
+                    self.assertEqual(got.v_cc_min, min(x[1] for x in solutions))
+                    self.assertEqual(got.v_cc_max, max(x[1] for x in solutions))
+                    self.assertEqual(got.transfer_min, min(x[2] for x in solutions))
+                    self.assertEqual(got.transfer_max, max(x[2] for x in solutions))
+                    if n == 0 and abs(delta) <= volume:
+                        base = solve_daily_oi_conservation("SYN", volume=volume, oi_prev=oi_prev, oi_curr=oi_curr)
+                        self.assertEqual(
+                            (got.v_oo_min, got.v_oo_max, got.v_cc_min, got.v_cc_max),
+                            (base.v_oo_min, base.v_oo_max, base.v_cc_min, base.v_cc_max),
+                        )
+
 
 
 if __name__ == "__main__":

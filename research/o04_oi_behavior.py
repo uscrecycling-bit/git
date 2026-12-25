@@ -15,6 +15,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field, asdict
+from datetime import date, timedelta
 from enum import Enum
 import math
 from typing import Any, Mapping, Sequence
@@ -23,7 +24,7 @@ from typing import Any, Mapping, Sequence
 # 研究纪律与版本常量
 # ---------------------------------------------------------------------------
 MODULE_ID = "SQRC-OIE-O04"
-MODULE_VERSION = "0.1.0-research"
+MODULE_VERSION = "1.1.0-research"
 FRAMEWORK_REF = "SQRC-V3.0 (main@5385d641)"
 OCIM_COMPAT_VERSION = "V2.3.1-frozen"
 PRODUCTION_WEIGHT: float = 0.0  # 强制为 0.0，未经 AQMRE 晋级门与用户批准不得修改
@@ -76,6 +77,7 @@ class OIStatus(str, Enum):
     PENDING_OI = "PENDING_OI"
     OI_RECONCILED = "OI_RECONCILED"
     OI_DATA_INVALID = "OI_DATA_INVALID"
+    OI_GAP_MULTI_DAY = "OI_GAP_MULTI_DAY"
 
 
 class ReasonCode(str, Enum):
@@ -95,6 +97,22 @@ class ReasonCode(str, Enum):
     PRIOR_OI_EXCEEDED_FORCES_OPEN = "PRIOR_OI_EXCEEDED_FORCES_OPEN"
     PURE_OPEN_VOLUME_SATURATION = "PURE_OPEN_VOLUME_SATURATION"
     PURE_CLOSE_VOLUME_SATURATION = "PURE_CLOSE_VOLUME_SATURATION"
+    # V1.1
+    OI_GAP_MULTI_DAY = "OI_GAP_MULTI_DAY"
+    INVALID_OI_DATE_ORDER = "INVALID_OI_DATE_ORDER"
+    NON_TRADING_OI_ADJUSTMENT_APPLIED = "NON_TRADING_OI_ADJUSTMENT_APPLIED"
+    NON_TRADING_OI_ADJUSTMENT_UNOBSERVED = "NON_TRADING_OI_ADJUSTMENT_UNOBSERVED"
+    EXERCISE_ASSIGNMENT_POSSIBLE = "EXERCISE_ASSIGNMENT_POSSIBLE"
+    EXPIRATION_REMOVAL_APPLIED = "EXPIRATION_REMOVAL_APPLIED"
+    SAME_ENTITY_UNVERIFIED = "SAME_ENTITY_UNVERIFIED"
+    UNOBSERVED_VOLUME_WIDENS_ENVELOPE = "UNOBSERVED_VOLUME_WIDENS_ENVELOPE"
+    UNOBSERVED_FLOW_EXCLUDED_BY_SYNTHETIC_ASSUMPTION = "UNOBSERVED_FLOW_EXCLUDED_BY_SYNTHETIC_ASSUMPTION"
+    ALL_CANDIDATE_DELTA_ENVELOPE_MISSING = "ALL_CANDIDATE_DELTA_ENVELOPE_MISSING"
+    ALL_CANDIDATE_GAMMA_ENVELOPE_MISSING = "ALL_CANDIDATE_GAMMA_ENVELOPE_MISSING"
+    ALL_CANDIDATE_VEGA_ENVELOPE_MISSING = "ALL_CANDIDATE_VEGA_ENVELOPE_MISSING"
+    SIMULTANEOUS_CLOSE_OPEN_NOT_CONFIRMED_ROLL = "SIMULTANEOUS_CLOSE_OPEN_NOT_CONFIRMED_ROLL"
+    ROLL_OPTION_TYPE_MISMATCH = "ROLL_OPTION_TYPE_MISMATCH"
+    ROLL_UNDERLYING_MISMATCH = "ROLL_UNDERLYING_MISMATCH"
 
 
 # ---------------------------------------------------------------------------
@@ -152,6 +170,17 @@ class DailyContractConservation:
     identifiability_tier: IdentifiabilityTier
     reason_codes: tuple[ReasonCode, ...] = ()
     error_detail: str = ""
+    # V1.1: 日期对齐与非交易 OI 调整
+    oi_date_prev: str | None = None
+    oi_date_next: str | None = None
+    trading_day_gap: int | None = None
+    delta_oi_observed: int | None = None  # 原始 OI_next - OI_prev；跨日缺口时不得当作单日 ΔOI
+    nontrading_n: int | None = None  # 已知 N_t；未知时为 None
+    nontrading_n_min: int | None = None
+    nontrading_n_max: int | None = None
+    trading_delta_oi_min: int | None = None  # ΔOI_t - N_t 的可行范围
+    trading_delta_oi_max: int | None = None
+    prior_oi_capacity_valid: bool = True
 
 
 @dataclass(frozen=True)
@@ -180,6 +209,9 @@ class TicketLegBound:
     identifiability_tier: IdentifiabilityTier
     quote_quality: QuoteQualityResult | None = None
     reason_codes: tuple[ReasonCode, ...] = ()
+    prior_oi_capacity_valid: bool = True
+    nontrading_n_min: int | None = None
+    nontrading_n_max: int | None = None
 
 
 @dataclass(frozen=True)
@@ -198,6 +230,38 @@ class ComboLegSpec:
     ref_side: int | None = None  # +1 buy / -1 sell in reference orientation (optional)
     quote_time: str | None = None
     quote_delay_ms: float | None = None
+    # V1.1 可选日期与非交易调整（缺省时保持 V1.0 调用兼容）
+    oi_date_prev: str | None = None
+    oi_date_curr: str | None = None
+    trade_date: str | None = None
+    underlying: str | None = None
+    nontrading_n: int | None = None
+    nontrading_n_min: int | None = None
+    nontrading_n_max: int | None = None
+    expiration_removal_possible: bool = False
+    exercise_assignment_possible: bool = False
+    corporate_action_possible: bool = False
+
+
+@dataclass(frozen=True)
+class RollCandidate:
+    """移仓仅是可行候选假设，不是已确认的真实移仓。"""
+
+    close_contract: str
+    open_contract: str
+    structure_type: str
+    direction: str
+    option_type: str
+    underlying: str
+    close_ticket_qty: int
+    open_ticket_qty: int
+    roll_ratio: float | None
+    ratio_class: str  # STANDARD_1_TO_1 / RATIO_ROLL
+    close_feasible_max: int
+    open_feasible_max: int
+    quantity_ratio_feasible: bool
+    status: str = "CANDIDATE_FEASIBLE_ONLY"
+    reason_codes: tuple[ReasonCode, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -212,6 +276,8 @@ class MultiLegBehaviorResult:
     oi_status: OIStatus
     identifiability_tier: IdentifiabilityTier
     reason_codes: tuple[ReasonCode, ...] = ()
+    roll_candidates: tuple[RollCandidate, ...] = ()
+    roll_confirmation_status: str = "NOT_APPLICABLE"
 
 
 @dataclass(frozen=True)
@@ -228,6 +294,14 @@ class MultiDayObservation:
     unobserved_flow_slack: int = 0  # 允许的未观测小单扰动上界（默认 0 仅追踪观测大单流）
     is_expiry_day: bool = False
     rolled_to_contract: str | None = None
+    oi_date_prev: str | None = None
+    oi_date_curr: str | None = None
+    nontrading_n: int | None = None
+    nontrading_n_min: int | None = None
+    nontrading_n_max: int | None = None
+    expiration_removal_possible: bool = False
+    exercise_assignment_possible: bool = False
+    corporate_action_possible: bool = False
 
 
 @dataclass(frozen=True)
@@ -249,6 +323,9 @@ class MultiDayState:
     cum_delta_oi: int | None
     regime: str  # CONFIRMED_BUILD / CONFIRMED_UNWIND / EXPIRED_ZERO / AMBIGUOUS_MULTI_DAY
     reason_codes: tuple[ReasonCode, ...] = ()
+    unobserved_volume: int = 0
+    entity_identity_status: str = "HYPOTHETICAL_UNVERIFIED_SINGLE_ENTITY"
+    trading_day_gap: int | None = None
 
 
 @dataclass(frozen=True)
@@ -264,6 +341,11 @@ class MultiDayTrackingResult:
     overall_regime: str
     identifiability_tier: IdentifiabilityTier
     reason_codes: tuple[ReasonCode, ...] = ()
+    entity_identity_status: str = "HYPOTHETICAL_UNVERIFIED_SINGLE_ENTITY"
+    same_entity_assumption_required: bool = True
+    institutional_identity_confirmed: bool = False
+    unobserved_activity_assumption: str = "SYNTHETIC_EXCLUDE_UNOBSERVED_FROM_TRACKED_ENTITY"
+    unobserved_volume_total: int = 0
 
 
 @dataclass(frozen=True)
@@ -282,6 +364,10 @@ class GreeksIVInput:
     buy_score_low: float | None = None
     buy_score_high: float | None = None
     calibration_status: str = CALIBRATION_STATUS
+    envelope_reason_codes: tuple[ReasonCode, ...] = ()
+    gamma_envelope_source: str = "CALLER_SUPPLIED"
+    vega_envelope_source: str = "CALLER_SUPPLIED"
+    delta_envelope_source: str = "CALLER_SUPPLIED"
 
 
 @dataclass(frozen=True)
@@ -298,6 +384,10 @@ class InstitutionalIntentResult:
     identifiability_tier: IdentifiabilityTier
     reason_codes: tuple[ReasonCode, ...] = ()
     production_weight: float = PRODUCTION_WEIGHT
+    quote_gate_status: str = "QUOTE_OK"
+    delta_intent_status: str = "UNGATED"
+    gamma_intent_status: str = "UNGATED"
+    vega_intent_status: str = "UNGATED"
 
 
 @dataclass(frozen=True)
@@ -385,25 +475,303 @@ def evaluate_quote_quality(
     )
 
 
+
+# ---------------------------------------------------------------------------
+# V1.1 交易日相邻性（美股/期权：周末 + 常规休市）
+# ---------------------------------------------------------------------------
+# 默认休市日覆盖 2024–2028 年 NYSE 全日休市。调用方可传入 trading_calendar
+# （交易日 YYYY-MM-DD 集合）覆盖默认规则。
+_US_MARKET_HOLIDAYS: frozenset[str] = frozenset({
+    "2024-01-01", "2024-01-15", "2024-02-19", "2024-03-29", "2024-05-27",
+    "2024-06-19", "2024-07-04", "2024-09-02", "2024-11-28", "2024-12-25",
+    "2025-01-01", "2025-01-09", "2025-01-20", "2025-02-17", "2025-04-18",
+    "2025-05-26", "2025-06-19", "2025-07-04", "2025-09-01", "2025-11-27",
+    "2025-12-25",
+    "2026-01-01", "2026-01-19", "2026-02-16", "2026-04-03", "2026-05-25",
+    "2026-06-19", "2026-07-03", "2026-09-07", "2026-11-26", "2026-12-25",
+    "2027-01-01", "2027-01-18", "2027-02-15", "2027-03-26", "2027-05-31",
+    "2027-06-18", "2027-07-05", "2027-09-06", "2027-11-25", "2027-12-24",
+    "2027-12-31",
+    "2028-01-17", "2028-02-21", "2028-04-14", "2028-05-29", "2028-06-19",
+    "2028-07-04", "2028-09-04", "2028-11-23", "2028-12-25",
+})
+
+
+def _parse_iso_date(value: str | None) -> date | None:
+    if value is None:
+        return None
+    text = str(value).strip()[:10]
+    try:
+        return date.fromisoformat(text)
+    except ValueError:
+        return None
+
+
+def is_trading_day(day: str, trading_calendar: Sequence[str] | None = None) -> bool:
+    parsed = _parse_iso_date(day)
+    if parsed is None:
+        return False
+    if trading_calendar is not None:
+        return parsed.isoformat() in {str(x).strip()[:10] for x in trading_calendar}
+    if parsed.weekday() >= 5:
+        return False
+    return parsed.isoformat() not in _US_MARKET_HOLIDAYS
+
+
+def next_trading_day(day: str, trading_calendar: Sequence[str] | None = None) -> str | None:
+    parsed = _parse_iso_date(day)
+    if parsed is None:
+        return None
+    cur = parsed
+    for _ in range(15):
+        cur = cur + timedelta(days=1)
+        if is_trading_day(cur.isoformat(), trading_calendar):
+            return cur.isoformat()
+    return None
+
+
+def previous_trading_day(day: str, trading_calendar: Sequence[str] | None = None) -> str | None:
+    parsed = _parse_iso_date(day)
+    if parsed is None:
+        return None
+    cur = parsed
+    for _ in range(15):
+        cur = cur - timedelta(days=1)
+        if is_trading_day(cur.isoformat(), trading_calendar):
+            return cur.isoformat()
+    return None
+
+
+def trading_days_between(
+    oi_date_prev: str,
+    oi_date_next: str,
+    trading_calendar: Sequence[str] | None = None,
+) -> int | None:
+    """返回从 oi_date_prev 走到 oi_date_next 经过的交易日步数。
+
+    相邻交易日返回 1。同日返回 0。逆序返回负数。无法解析返回 None。
+    步数 = 严格位于 (prev, next] 内的交易日个数（next 本身若非交易日仍计入跨越，
+    但若 next 不是交易日则结果不能视为合法单日对齐）。
+    """
+    a = _parse_iso_date(oi_date_prev)
+    b = _parse_iso_date(oi_date_next)
+    if a is None or b is None:
+        return None
+    if a == b:
+        return 0
+    sign = 1 if b > a else -1
+    start, end = (a, b) if b > a else (b, a)
+    steps = 0
+    cur = start
+    guard = 0
+    while cur < end and guard < 4000:
+        cur = cur + timedelta(days=1)
+        if is_trading_day(cur.isoformat(), trading_calendar):
+            steps += 1
+        guard += 1
+    return sign * steps
+
+
+def classify_oi_date_alignment(
+    oi_date_prev: str | None,
+    oi_date_next: str | None,
+    trade_date: str | None = None,
+    trading_calendar: Sequence[str] | None = None,
+) -> tuple[str, int | None, bool]:
+    """判定 OI 日期是否构成单日相邻对齐。
+
+    返回 (status, gap, prior_capacity_valid)：
+      status: OK / MISSING_DATES / INVALID_OI_DATE_ORDER / OI_GAP_MULTI_DAY
+      prior_capacity_valid: 前值 OI 是否为交易日前一交易日收盘，从而定理 1 容量界可用。
+    未提供日期时返回 MISSING_DATES，保持 V1.0 调用兼容（由调用方保证对齐）。
+    """
+    if oi_date_prev is None and oi_date_next is None and trade_date is None:
+        return "MISSING_DATES", None, True
+
+    anchor_next = oi_date_next or trade_date
+    if oi_date_prev is None or anchor_next is None:
+        # 只有一侧日期，无法证明相邻，保守视为缺口，且前值容量不可验证。
+        return "OI_GAP_MULTI_DAY", None, False
+
+    prev_d = _parse_iso_date(oi_date_prev)
+    next_d = _parse_iso_date(anchor_next)
+    if prev_d is None or next_d is None:
+        return "INVALID_OI_DATE_ORDER", None, False
+    if prev_d >= next_d:
+        return "INVALID_OI_DATE_ORDER", 0 if prev_d == next_d else -1, False
+    if not is_trading_day(prev_d.isoformat(), trading_calendar) or not is_trading_day(next_d.isoformat(), trading_calendar):
+        return "INVALID_OI_DATE_ORDER", None, False
+
+    gap = trading_days_between(prev_d.isoformat(), next_d.isoformat(), trading_calendar)
+    expected_prev = previous_trading_day((trade_date or anchor_next), trading_calendar)
+    prior_ok = expected_prev == prev_d.isoformat()
+    if gap != 1:
+        return "OI_GAP_MULTI_DAY", gap, prior_ok
+    return "OK", gap, prior_ok
+
+
+def occ_underlying(contract: str, explicit: str | None = None) -> str:
+    if explicit:
+        return str(explicit).strip().upper()
+    text = str(contract).strip().upper()
+    i = 0
+    while i < len(text) and not text[i].isdigit():
+        i += 1
+    return text[:i] if i else text
+
+
 # ---------------------------------------------------------------------------
 # 2. 支柱一：单合约 OI 变化与成交量的精确数学约束
 # ---------------------------------------------------------------------------
+def _polytope_for_trading_delta(volume: int, trading_delta: int) -> tuple[int, int, int, int, int, int] | None:
+    """给定交易性净变化 d = V_OO - V_CC 且 |d| <= V，返回 V1.0 闭式区间。"""
+    if abs(trading_delta) > volume:
+        return None
+    v_oo_min = max(0, trading_delta)
+    v_oo_max = (volume + trading_delta) // 2
+    v_cc_min = max(0, -trading_delta)
+    v_cc_max = (volume - trading_delta) // 2
+    transfer_max = volume - abs(trading_delta)
+    transfer_min = (volume - abs(trading_delta)) % 2
+    return v_oo_min, v_oo_max, v_cc_min, v_cc_max, transfer_min, transfer_max
+
+
+def _nontrading_n_support(
+    *,
+    volume: int,
+    oi_prev: int,
+    delta_oi: int,
+    nontrading_n: int | None,
+    nontrading_n_min: int | None,
+    nontrading_n_max: int | None,
+    expiration_removal_possible: bool,
+    exercise_assignment_possible: bool,
+    corporate_action_possible: bool,
+) -> tuple[list[int], bool, list[ReasonCode]]:
+    """构造 N_t 的整数支撑。返回 (候选 N, 是否精确已知, 原因码)。
+
+    恒等式：ΔOI_t = V_OO - V_CC + N_t，N_t = -E_t - X_t + A_t。
+    未声明任何非交易调整时，N_t = 0，退化为 V1.0：ΔOI_t = V_OO - V_CC。
+    """
+    reasons: list[ReasonCode] = []
+    if nontrading_n is not None:
+        reasons.append(ReasonCode.NON_TRADING_OI_ADJUSTMENT_APPLIED)
+        if expiration_removal_possible or nontrading_n < 0:
+            if expiration_removal_possible:
+                reasons.append(ReasonCode.EXPIRATION_REMOVAL_APPLIED)
+        if exercise_assignment_possible:
+            reasons.append(ReasonCode.EXERCISE_ASSIGNMENT_POSSIBLE)
+        return [int(nontrading_n)], True, reasons
+
+    explicit_bounds = nontrading_n_min is not None or nontrading_n_max is not None
+    flagged = expiration_removal_possible or exercise_assignment_possible or corporate_action_possible
+    if not explicit_bounds and not flagged:
+        return [0], True, reasons
+
+    # 未观测 N_t：用显式区间，或由事件标志给出保守区间。
+    span = max(0, oi_prev) + max(0, volume)
+    if explicit_bounds:
+        lo = int(nontrading_n_min) if nontrading_n_min is not None else -span
+        hi = int(nontrading_n_max) if nontrading_n_max is not None else span
+    else:
+        lo, hi = 0, 0
+        if expiration_removal_possible or exercise_assignment_possible:
+            lo = min(lo, -span)
+            hi = min(hi, 0) if hi == 0 and lo <= 0 else hi
+            # 行权/到期只减少 OI，N_t <= 0
+            hi = 0
+            lo = -span
+        if corporate_action_possible:
+            # 公司行为调整可正可负；覆盖所有可能使 |ΔOI - N| <= V 的 N
+            lo = min(lo, delta_oi - volume)
+            hi = max(hi, delta_oi + volume)
+    if lo > hi:
+        lo, hi = hi, lo
+    reasons.append(ReasonCode.NON_TRADING_OI_ADJUSTMENT_UNOBSERVED)
+    if expiration_removal_possible:
+        reasons.append(ReasonCode.EXPIRATION_REMOVAL_APPLIED)
+    if exercise_assignment_possible:
+        reasons.append(ReasonCode.EXERCISE_ASSIGNMENT_POSSIBLE)
+    # 限制枚举规模
+    if hi - lo > 200000:
+        lo = max(lo, delta_oi - volume - 1)
+        hi = min(hi, delta_oi + volume + 1)
+    return list(range(lo, hi + 1)), False, reasons
+
+
+def _wide_conservation(
+    *,
+    contract: str,
+    volume: int,
+    oi_prev: int,
+    oi_curr: int | None,
+    status: OIStatus,
+    reasons: tuple[ReasonCode, ...],
+    oi_date_prev: str | None,
+    oi_date_next: str | None,
+    gap: int | None,
+    observed: int | None,
+    prior_ok: bool,
+    consistent: bool = True,
+    detail: str = "",
+) -> DailyContractConservation:
+    return DailyContractConservation(
+        contract=contract,
+        volume=volume,
+        oi_prev=oi_prev,
+        oi_curr=oi_curr,
+        delta_oi=None,
+        oi_status=status,
+        is_consistent=consistent,
+        v_oo_min=0 if consistent else None,
+        v_oo_max=volume if consistent else None,
+        v_cc_min=0 if consistent else None,
+        v_cc_max=volume if consistent else None,
+        transfer_min=0 if consistent else None,
+        transfer_max=volume if consistent else None,
+        any_open_min=0 if consistent else None,
+        any_open_max=volume if consistent else None,
+        any_close_min=0 if consistent else None,
+        any_close_max=volume if consistent else None,
+        identifiability_tier=IdentifiabilityTier.NON_IDENTIFIABLE,
+        reason_codes=reasons,
+        error_detail=detail,
+        oi_date_prev=oi_date_prev,
+        oi_date_next=oi_date_next,
+        trading_day_gap=gap,
+        delta_oi_observed=observed,
+        prior_oi_capacity_valid=prior_ok,
+    )
+
+
 def solve_daily_oi_conservation(
     contract: str,
     volume: int,
     oi_prev: int,
     oi_curr: int | None,
+    *,
+    oi_date_prev: str | None = None,
+    oi_date_next: str | None = None,
+    trade_date: str | None = None,
+    trading_calendar: Sequence[str] | None = None,
+    nontrading_n: int | None = None,
+    nontrading_n_min: int | None = None,
+    nontrading_n_max: int | None = None,
+    expiration_removal_possible: bool = False,
+    exercise_assignment_possible: bool = False,
+    corporate_action_possible: bool = False,
 ) -> DailyContractConservation:
-    """求解单合约单日 (V_t, OI_{t-1}, OI_t) 下的精确可行多面体。
+    """求解单合约单日守恒多面体。
 
-    守恒系统：
-      V_OO + V_CC + T = V_t,   V_OO - V_CC = ΔOI_t,   V_OO, V_CC, T >= 0
-      OI_t = OI_{t-1} + ΔOI_t >= 0
+    V1.0 恒等式（N_t = 0）：
+      V_OO + V_CC + T = V_t,   V_OO - V_CC = ΔOI_t
 
-    精确可行解区间（允许日内回转开平）：
-      V_OO in [max(0, ΔOI_t), floor((V_t + ΔOI_t) / 2)]
-      V_CC in [max(0, -ΔOI_t), floor((V_t - ΔOI_t) / 2)]
-      T    in [0, V_t - |ΔOI_t|], 且 T ≡ V_t - |ΔOI_t| (mod 2)
+    V1.1 推广：
+      ΔOI_t = V_OO - V_CC + N_t,   N_t = -E_t - X_t + A_t
+      其中 E_t >= 0 为提前行权/指派，X_t >= 0 为到期摘牌，A_t 为公司行为/OCC 非交易调整。
+
+    若提供了 OI 日期且二者不是相邻交易日，禁止把跨日 OI 差当作单日 ΔOI。
+    未提供日期时保持 V1.0 行为，以兼容既有调用。
     """
     if volume < 0 or oi_prev < 0:
         return DailyContractConservation(
@@ -429,6 +797,31 @@ def solve_daily_oi_conservation(
             error_detail="volume and oi_prev must be non-negative integers",
         )
 
+    align, gap, prior_ok = classify_oi_date_alignment(
+        oi_date_prev, oi_date_next, trade_date, trading_calendar
+    )
+    observed = None if oi_curr is None else oi_curr - oi_prev
+
+    if align in ("OI_GAP_MULTI_DAY", "INVALID_OI_DATE_ORDER"):
+        code = ReasonCode.OI_GAP_MULTI_DAY if align == "OI_GAP_MULTI_DAY" else ReasonCode.INVALID_OI_DATE_ORDER
+        status = OIStatus.OI_GAP_MULTI_DAY if align == "OI_GAP_MULTI_DAY" else OIStatus.OI_DATA_INVALID
+        extra = (ReasonCode.CHURN_UNOBSERVABLE,) if align == "OI_GAP_MULTI_DAY" else ()
+        return _wide_conservation(
+            contract=contract,
+            volume=max(0, volume),
+            oi_prev=oi_prev,
+            oi_curr=oi_curr,
+            status=status,
+            reasons=(code,) + extra,
+            oi_date_prev=oi_date_prev,
+            oi_date_next=oi_date_next or trade_date,
+            gap=gap,
+            observed=observed,
+            prior_ok=prior_ok,
+            consistent=align == "OI_GAP_MULTI_DAY",
+            detail="OI dates are not adjacent trading days; single-day delta OI is forbidden",
+        )
+
     if oi_curr is None:
         return DailyContractConservation(
             contract=contract,
@@ -450,10 +843,38 @@ def solve_daily_oi_conservation(
             any_close_max=volume,
             identifiability_tier=IdentifiabilityTier.NON_IDENTIFIABLE,
             reason_codes=(ReasonCode.OI_PENDING_T1_LAG, ReasonCode.CHURN_UNOBSERVABLE),
+            oi_date_prev=oi_date_prev,
+            oi_date_next=oi_date_next,
+            trading_day_gap=gap,
+            prior_oi_capacity_valid=prior_ok,
         )
 
     delta_oi = oi_curr - oi_prev
-    if oi_curr < 0 or abs(delta_oi) > volume:
+    n_support, n_exact, n_reasons = _nontrading_n_support(
+        volume=volume,
+        oi_prev=oi_prev,
+        delta_oi=delta_oi,
+        nontrading_n=nontrading_n,
+        nontrading_n_min=nontrading_n_min,
+        nontrading_n_max=nontrading_n_max,
+        expiration_removal_possible=expiration_removal_possible,
+        exercise_assignment_possible=exercise_assignment_possible,
+        corporate_action_possible=corporate_action_possible,
+    )
+
+    feasible_n: list[int] = []
+    pieces: list[tuple[int, int, int, int, int, int, int]] = []
+    for n in n_support:
+        d_trade = delta_oi - n
+        poly = _polytope_for_trading_delta(volume, d_trade)
+        if poly is None:
+            continue
+        if oi_curr < 0:
+            continue
+        feasible_n.append(n)
+        pieces.append((n, *poly))
+
+    if oi_curr < 0 or not pieces:
         return DailyContractConservation(
             contract=contract,
             volume=volume,
@@ -475,37 +896,52 @@ def solve_daily_oi_conservation(
             identifiability_tier=IdentifiabilityTier.NON_IDENTIFIABLE,
             reason_codes=(ReasonCode.OI_DATA_INVALID,),
             error_detail=f"Conservation violated: oi_curr={oi_curr}, |delta_oi|={abs(delta_oi)} > volume={volume}",
+            oi_date_prev=oi_date_prev,
+            oi_date_next=oi_date_next,
+            trading_day_gap=gap,
+            delta_oi_observed=delta_oi,
         )
 
-    v_oo_min = max(0, delta_oi)
-    v_oo_max = (volume + delta_oi) // 2
-    v_cc_min = max(0, -delta_oi)
-    v_cc_max = (volume - delta_oi) // 2
-    transfer_max = volume - abs(delta_oi)
-    # 若 (V_t - |ΔOI_t|) 为奇数，则 V_OO + V_CC = 2*V_OO - ΔOI_t 与 |ΔOI_t| 同奇偶，
-    # 故 T = V_t - (V_OO + V_CC) 必为奇数，最小值为 1；否则最小值为 0。
-    transfer_min = (volume - abs(delta_oi)) % 2
+    v_oo_min = min(p[1] for p in pieces)
+    v_oo_max = max(p[2] for p in pieces)
+    v_cc_min = min(p[3] for p in pieces)
+    v_cc_max = max(p[4] for p in pieces)
+    transfer_min = min(p[5] for p in pieces)
+    transfer_max = max(p[6] for p in pieces)
 
     any_open_min = volume - v_cc_max
     any_open_max = volume - v_cc_min
     any_close_min = volume - v_oo_max
     any_close_max = volume - v_oo_min
 
-    reasons: list[ReasonCode] = []
-    if volume == 0:
-        tier = IdentifiabilityTier.IDENTIFIABLE_BOUND
-    elif delta_oi == volume:
-        tier = IdentifiabilityTier.IDENTIFIABLE_BOUND
-        reasons.append(ReasonCode.PURE_OPEN_VOLUME_SATURATION)
-    elif delta_oi == -volume:
-        tier = IdentifiabilityTier.IDENTIFIABLE_BOUND
-        reasons.append(ReasonCode.PURE_CLOSE_VOLUME_SATURATION)
-    elif abs(delta_oi) > 0:
-        tier = IdentifiabilityTier.PARTIALLY_IDENTIFIABLE
-        reasons.extend([ReasonCode.CHURN_UNOBSERVABLE, ReasonCode.INTRA_DAY_OFFSET_POSSIBLE])
+    reasons: list[ReasonCode] = list(n_reasons)
+    trading_ds = [delta_oi - n for n in feasible_n]
+    # 可识别性按交易性净变化的并集判断；N 未观测时不得假装收紧。
+    if len(feasible_n) > 1 or not n_exact:
+        if v_oo_min == v_oo_max and v_cc_min == v_cc_max:
+            tier = IdentifiabilityTier.IDENTIFIABLE_BOUND
+        elif v_oo_min > 0 or v_cc_min > 0:
+            tier = IdentifiabilityTier.PARTIALLY_IDENTIFIABLE
+            reasons.extend([ReasonCode.CHURN_UNOBSERVABLE, ReasonCode.INTRA_DAY_OFFSET_POSSIBLE])
+        else:
+            tier = IdentifiabilityTier.NON_IDENTIFIABLE
+            reasons.extend([ReasonCode.CHURN_UNOBSERVABLE, ReasonCode.INTRA_DAY_OFFSET_POSSIBLE])
     else:
-        tier = IdentifiabilityTier.NON_IDENTIFIABLE
-        reasons.extend([ReasonCode.CHURN_UNOBSERVABLE, ReasonCode.INTRA_DAY_OFFSET_POSSIBLE])
+        d_eff = trading_ds[0]
+        if volume == 0:
+            tier = IdentifiabilityTier.IDENTIFIABLE_BOUND
+        elif d_eff == volume:
+            tier = IdentifiabilityTier.IDENTIFIABLE_BOUND
+            reasons.append(ReasonCode.PURE_OPEN_VOLUME_SATURATION)
+        elif d_eff == -volume:
+            tier = IdentifiabilityTier.IDENTIFIABLE_BOUND
+            reasons.append(ReasonCode.PURE_CLOSE_VOLUME_SATURATION)
+        elif abs(d_eff) > 0:
+            tier = IdentifiabilityTier.PARTIALLY_IDENTIFIABLE
+            reasons.extend([ReasonCode.CHURN_UNOBSERVABLE, ReasonCode.INTRA_DAY_OFFSET_POSSIBLE])
+        else:
+            tier = IdentifiabilityTier.NON_IDENTIFIABLE
+            reasons.extend([ReasonCode.CHURN_UNOBSERVABLE, ReasonCode.INTRA_DAY_OFFSET_POSSIBLE])
 
     return DailyContractConservation(
         contract=contract,
@@ -526,7 +962,17 @@ def solve_daily_oi_conservation(
         any_close_min=any_close_min,
         any_close_max=any_close_max,
         identifiability_tier=tier,
-        reason_codes=tuple(reasons),
+        reason_codes=tuple(dict.fromkeys(reasons)),
+        oi_date_prev=oi_date_prev,
+        oi_date_next=oi_date_next or trade_date,
+        trading_day_gap=gap,
+        delta_oi_observed=delta_oi,
+        nontrading_n=feasible_n[0] if n_exact and len(feasible_n) == 1 else None,
+        nontrading_n_min=min(feasible_n),
+        nontrading_n_max=max(feasible_n),
+        trading_delta_oi_min=min(trading_ds),
+        trading_delta_oi_max=max(trading_ds),
+        prior_oi_capacity_valid=prior_ok,
     )
 
 
@@ -616,7 +1062,25 @@ def compute_ticket_leg_bounds(leg: ComboLegSpec) -> TicketLegBound:
     if prior_forced_open > 0:
         reasons.append(ReasonCode.PRIOR_OI_EXCEEDED_FORCES_OPEN)
 
-    cons = solve_daily_oi_conservation(leg.contract, v, oi_prev, oi_curr)
+    cons = solve_daily_oi_conservation(
+        leg.contract,
+        v,
+        oi_prev,
+        oi_curr,
+        oi_date_prev=leg.oi_date_prev,
+        oi_date_next=leg.oi_date_curr,
+        trade_date=leg.trade_date,
+        nontrading_n=leg.nontrading_n,
+        nontrading_n_min=leg.nontrading_n_min,
+        nontrading_n_max=leg.nontrading_n_max,
+        expiration_removal_possible=leg.expiration_removal_possible,
+        exercise_assignment_possible=leg.exercise_assignment_possible,
+        corporate_action_possible=leg.corporate_action_possible,
+    )
+    if not cons.prior_oi_capacity_valid:
+        # 前值 OI 不是交易日前一交易日收盘时，定理 1 的容量界不可用。
+        prior_forced_open = 0
+        reasons = [r for r in reasons if r != ReasonCode.PRIOR_OI_EXCEEDED_FORCES_OPEN]
     if cons.oi_status == OIStatus.OI_DATA_INVALID:
         return TicketLegBound(
             contract=leg.contract,
@@ -641,6 +1105,46 @@ def compute_ticket_leg_bounds(leg: ComboLegSpec) -> TicketLegBound:
             identifiability_tier=IdentifiabilityTier.NON_IDENTIFIABLE,
             quote_quality=qq,
             reason_codes=tuple(dict.fromkeys([ReasonCode.OI_DATA_INVALID] + reasons)),
+        )
+
+    if cons.oi_status == OIStatus.OI_GAP_MULTI_DAY:
+        # 跨日缺口：禁止单日 ΔOI 守恒（定理 2）。仅当前值 OI 仍是相邻前收盘时保留定理 1。
+        q_open_min = prior_forced_open if cons.prior_oi_capacity_valid else 0
+        q_close_min = 0
+        q_open_max = q
+        q_close_max = q - q_open_min
+        reasons.append(ReasonCode.OI_GAP_MULTI_DAY)
+        if q_open_min == q:
+            tier = IdentifiabilityTier.IDENTIFIABLE_BOUND
+        elif q_open_min > 0:
+            tier = IdentifiabilityTier.PARTIALLY_IDENTIFIABLE
+        else:
+            tier = IdentifiabilityTier.NON_IDENTIFIABLE
+            reasons.append(ReasonCode.INTRA_DAY_OFFSET_POSSIBLE)
+        return TicketLegBound(
+            contract=leg.contract,
+            expiry=leg.expiry,
+            strike=leg.strike,
+            right=leg.right,
+            ticket_qty=q,
+            volume=v,
+            oi_prev=oi_prev,
+            oi_curr=oi_curr,
+            delta_oi=None,
+            volume_before_ticket=leg.volume_before_ticket,
+            oi_status=OIStatus.OI_GAP_MULTI_DAY,
+            q_open_min=q_open_min,
+            q_open_max=q_open_max,
+            q_close_min=q_close_min,
+            q_close_max=q_close_max,
+            can_be_pure_open=(q_close_min == 0),
+            can_be_pure_close=(q_open_min == 0),
+            open_ratio_min=q_open_min / q,
+            open_ratio_max=q_open_max / q,
+            identifiability_tier=tier,
+            quote_quality=qq,
+            reason_codes=tuple(dict.fromkeys(reasons)),
+            prior_oi_capacity_valid=cons.prior_oi_capacity_valid,
         )
 
     if cons.oi_status == OIStatus.PENDING_OI:
@@ -682,10 +1186,31 @@ def compute_ticket_leg_bounds(leg: ComboLegSpec) -> TicketLegBound:
         )
 
     # OI_RECONCILED: 联立定理 1 与定理 2
+    # V1.1：定理 2 作用于交易性净变化 d = ΔOI_t - N_t。N_t 未知时对可行 N 取最弱保证下界。
     assert cons.delta_oi is not None
     d_oi = cons.delta_oi
-    oi_forced_open = max(0, d_oi - rest_vol)
-    oi_forced_close = max(0, -d_oi - rest_vol)
+    if cons.trading_delta_oi_min is None or cons.trading_delta_oi_max is None:
+        d_lo = d_hi = d_oi
+    else:
+        d_lo, d_hi = cons.trading_delta_oi_min, cons.trading_delta_oi_max
+    forced_opens = []
+    forced_closes = []
+    for d_trade in range(d_lo, d_hi + 1):
+        # 仅保留能由某个可行 N 产生的交易性变化
+        if cons.nontrading_n_min is not None and cons.nontrading_n_max is not None:
+            n_implied = d_oi - d_trade
+            if n_implied < cons.nontrading_n_min or n_implied > cons.nontrading_n_max:
+                continue
+        if abs(d_trade) > v:
+            continue
+        forced_opens.append(max(0, d_trade - rest_vol))
+        forced_closes.append(max(0, -d_trade - rest_vol))
+    if not forced_opens:
+        forced_opens = [0]
+        forced_closes = [0]
+    oi_forced_open = min(forced_opens)
+    oi_forced_close = min(forced_closes)
+    reasons.extend(cons.reason_codes)
 
     q_open_min = max(prior_forced_open, oi_forced_open)
     q_close_min = oi_forced_close
@@ -735,6 +1260,42 @@ def compute_ticket_leg_bounds(leg: ComboLegSpec) -> TicketLegBound:
 # ---------------------------------------------------------------------------
 # 3. 支柱二：多腿组合开仓、平仓、移仓及对冲行为的可行解集合
 # ---------------------------------------------------------------------------
+
+def _roll_direction(close_expiry: str, open_expiry: str, close_strike: float, open_strike: float) -> str | None:
+    """按到期与行权价变化给出移仓方向。相同合约要素返回 None。"""
+    if open_expiry > close_expiry:
+        time_move = "OUT"
+    elif open_expiry < close_expiry:
+        time_move = "IN"
+    else:
+        time_move = "SAME"
+    if open_strike > close_strike:
+        strike_move = "UP"
+    elif open_strike < close_strike:
+        strike_move = "DOWN"
+    else:
+        strike_move = "SAME"
+    if time_move == "SAME" and strike_move == "SAME":
+        return None
+    if time_move == "OUT" and strike_move == "SAME":
+        return "ROLL_OUT"
+    if time_move == "IN" and strike_move == "SAME":
+        return "ROLL_IN"
+    if time_move == "SAME" and strike_move == "UP":
+        return "ROLL_UP"
+    if time_move == "SAME" and strike_move == "DOWN":
+        return "ROLL_DOWN"
+    if time_move == "OUT" and strike_move == "UP":
+        return "ROLL_UP_AND_OUT"
+    if time_move == "OUT" and strike_move == "DOWN":
+        return "ROLL_DOWN_AND_OUT"
+    if time_move == "IN" and strike_move == "UP":
+        return "ROLL_UP_AND_IN"
+    if time_move == "IN" and strike_move == "DOWN":
+        return "ROLL_DOWN_AND_IN"
+    return None
+
+
 def analyze_multileg_behavior(
     legs: Sequence[ComboLegSpec],
     has_stock_leg: bool = False,
@@ -759,6 +1320,8 @@ def analyze_multileg_behavior(
     statuses = {b.oi_status for b in bounds}
     if OIStatus.OI_DATA_INVALID in statuses:
         overall_oi = OIStatus.OI_DATA_INVALID
+    elif OIStatus.OI_GAP_MULTI_DAY in statuses:
+        overall_oi = OIStatus.OI_GAP_MULTI_DAY
     elif OIStatus.PENDING_OI in statuses:
         overall_oi = OIStatus.PENDING_OI
     else:
@@ -801,33 +1364,86 @@ def analyze_multileg_behavior(
             f"{b.contract}: forced open >= {b.q_open_min}/{b.ticket_qty}" for b in close_blockers
         )
 
-    # 3) ROLL 可行性：至少 2 条腿，存在可平旧腿 i 与可开新腿 j，且满足跨期/跨行权价移仓结构
+    # 3) ROLL 可行性（V1.1）：
+    #    同一标的、相同期权类型（Call→Call 或 Put→Put）、平仓腿可行平仓量 > 0、
+    #    开仓腿可行开仓量 > 0，并给出方向分类与数量比例。
+    #    即使全部满足，ROLL 也只是可行候选假设，不能由同时开平仓确认真实移仓。
     roll_pairs: list[tuple[str, str, str]] = []
+    roll_candidates: list[RollCandidate] = []
+    roll_reject_notes: list[str] = []
     if len(bounds) < 2:
         ruled_out[BehaviorClass.ROLL.value] = "single-leg trade cannot be a multi-leg roll"
         reasons.append(ReasonCode.SINGLE_LEG_NO_ROLL)
     else:
         for i, bi in enumerate(bounds):
-            if bi.q_close_max <= 0:
-                continue
             for j, bj in enumerate(bounds):
-                if i == j or bj.q_open_max <= 0:
+                if i == j or bi.contract == bj.contract:
                     continue
-                if bi.contract == bj.contract:
+                li, lj = legs[i], legs[j]
+                ui = occ_underlying(li.contract, li.underlying)
+                uj = occ_underlying(lj.contract, lj.underlying)
+                if ui != uj:
+                    roll_reject_notes.append(f"{bi.contract}->{bj.contract}: underlying mismatch")
+                    reasons.append(ReasonCode.ROLL_UNDERLYING_MISMATCH)
                     continue
-                # 校验结构移仓类型：优先近月平仓 + 远月开仓（Calendar / Diagonal Roll），或同到期同类型跨行权价（Vertical Roll）
-                if bi.expiry < bj.expiry:
-                    if bi.right == bj.right and bi.strike == bj.strike:
-                        roll_pairs.append((bi.contract, bj.contract, "CALENDAR_ROLL"))
-                    else:
-                        roll_pairs.append((bi.contract, bj.contract, "DIAGONAL_ROLL"))
-                elif bi.expiry == bj.expiry and bi.right == bj.right and bi.strike != bj.strike:
-                    roll_pairs.append((bi.contract, bj.contract, "VERTICAL_ROLL"))
+                ri = str(li.right).upper()
+                rj = str(lj.right).upper()
+                if ri != rj or ri not in ("C", "P"):
+                    roll_reject_notes.append(f"{bi.contract}->{bj.contract}: option type mismatch {ri}/{rj}")
+                    reasons.append(ReasonCode.ROLL_OPTION_TYPE_MISMATCH)
+                    continue
+                # 平仓腿必须存在可行平仓量，开仓腿必须存在可行开仓量
+                if bi.q_close_max <= 0 or bj.q_open_max <= 0:
+                    roll_reject_notes.append(
+                        f"{bi.contract}->{bj.contract}: close_feasible_max={bi.q_close_max}, open_feasible_max={bj.q_open_max}"
+                    )
+                    continue
+                if not li.expiry or not lj.expiry:
+                    continue
+                direction = _roll_direction(li.expiry, lj.expiry, li.strike, lj.strike)
+                if direction is None:
+                    continue
+                if li.expiry < lj.expiry and li.strike == lj.strike:
+                    structure = "CALENDAR_ROLL"
+                elif li.expiry != lj.expiry:
+                    structure = "DIAGONAL_ROLL"
+                else:
+                    structure = "VERTICAL_ROLL"
+                ratio = (lj.ticket_qty / li.ticket_qty) if li.ticket_qty else None
+                ratio_class = "STANDARD_1_TO_1" if li.ticket_qty == lj.ticket_qty else "RATIO_ROLL"
+                # 数量比例可行性：存在正的可平成交与可开成交，使比例落在两腿可行区间内。
+                qty_ok = bi.q_close_max > 0 and bj.q_open_max > 0 and li.ticket_qty > 0 and lj.ticket_qty > 0
+                roll_pairs.append((bi.contract, bj.contract, structure))
+                roll_candidates.append(
+                    RollCandidate(
+                        close_contract=bi.contract,
+                        open_contract=bj.contract,
+                        structure_type=structure,
+                        direction=direction,
+                        option_type=ri,
+                        underlying=ui,
+                        close_ticket_qty=li.ticket_qty,
+                        open_ticket_qty=lj.ticket_qty,
+                        roll_ratio=ratio,
+                        ratio_class=ratio_class,
+                        close_feasible_max=bi.q_close_max,
+                        open_feasible_max=bj.q_open_max,
+                        quantity_ratio_feasible=qty_ok,
+                        status="CANDIDATE_FEASIBLE_ONLY",
+                        reason_codes=(
+                            ReasonCode.SIMULTANEOUS_CLOSE_OPEN_NOT_CONFIRMED_ROLL,
+                            ReasonCode.SAME_ENTITY_UNVERIFIED,
+                        ),
+                    )
+                )
         if roll_pairs:
             feasible.append(BehaviorClass.ROLL)
+            reasons.append(ReasonCode.SIMULTANEOUS_CLOSE_OPEN_NOT_CONFIRMED_ROLL)
+            reasons.append(ReasonCode.SAME_ENTITY_UNVERIFIED)
         else:
             ruled_out[BehaviorClass.ROLL.value] = (
-                "no feasible (closable near/old leg -> openable far/new leg) roll pair under OI conservation"
+                "no feasible same-underlying same-type roll pair with closable old leg and openable new leg"
+                + ("; " + "; ".join(roll_reject_notes) if roll_reject_notes else "")
             )
 
     # 4) HEDGE 可行性：
@@ -868,6 +1484,8 @@ def analyze_multileg_behavior(
         oi_status=overall_oi,
         identifiability_tier=tier,
         reason_codes=tuple(dict.fromkeys(reasons)),
+        roll_candidates=tuple(roll_candidates),
+        roll_confirmation_status=("CANDIDATE_FEASIBLE_ONLY" if roll_candidates else "NOT_APPLICABLE"),
     )
 
 
@@ -877,6 +1495,9 @@ def analyze_multileg_behavior(
 def track_multiday_position(
     observations: Sequence[MultiDayObservation],
     initial_pos_bounds: tuple[int, int] | None = None,
+    *,
+    account_for_unobserved_volume: bool = False,
+    trading_calendar: Sequence[str] | None = None,
 ) -> MultiDayTrackingResult:
     """基于区间算术的连续多日机构持仓包络 [P_min_t, P_max_t] 演化。
 
@@ -914,9 +1535,30 @@ def track_multiday_position(
     all_reasons: list[ReasonCode] = []
     cum_vol = 0
 
+    unobserved_total = 0
+    prev_obs_date: str | None = None
+    day_reasons_extra_assumption = (
+        ReasonCode.UNOBSERVED_VOLUME_WIDENS_ENVELOPE
+        if account_for_unobserved_volume
+        else ReasonCode.UNOBSERVED_FLOW_EXCLUDED_BY_SYNTHETIC_ASSUMPTION
+    )
+
     for obs in observations:
         cum_vol += max(0, obs.volume)
-        day_reasons: list[ReasonCode] = []
+        day_reasons: list[ReasonCode] = [
+            ReasonCode.SAME_ENTITY_UNVERIFIED,
+            day_reasons_extra_assumption,
+        ]
+        u_t = max(0, obs.volume - max(0, obs.tracked_ticket_qty))
+        unobserved_total += u_t
+
+        seq_gap = None
+        seq_broken = False
+        if prev_obs_date is not None:
+            seq_gap = trading_days_between(prev_obs_date, obs.date, trading_calendar)
+            if seq_gap != 1:
+                seq_broken = True
+        prev_obs_date = obs.date
 
         if obs.tracked_ticket_qty > 0:
             leg_bound = compute_ticket_leg_bounds(
@@ -930,6 +1572,15 @@ def track_multiday_position(
                     oi_prev=obs.oi_prev,
                     oi_curr=obs.oi_curr,
                     volume_before_ticket=obs.volume_before_ticket,
+                    oi_date_prev=obs.oi_date_prev,
+                    oi_date_curr=obs.oi_date_curr,
+                    trade_date=obs.date if (obs.oi_date_prev or obs.oi_date_curr) else None,
+                    nontrading_n=obs.nontrading_n,
+                    nontrading_n_min=obs.nontrading_n_min,
+                    nontrading_n_max=obs.nontrading_n_max,
+                    expiration_removal_possible=obs.expiration_removal_possible,
+                    exercise_assignment_possible=obs.exercise_assignment_possible,
+                    corporate_action_possible=obs.corporate_action_possible,
                 )
             )
             oi_status = leg_bound.oi_status
@@ -940,15 +1591,38 @@ def track_multiday_position(
                 d_min = 2 * leg_bound.q_open_min - obs.tracked_ticket_qty
                 d_max = 2 * leg_bound.q_open_max - obs.tracked_ticket_qty
         else:
-            cons = solve_daily_oi_conservation(obs.contract, obs.volume, obs.oi_prev, obs.oi_curr)
+            cons = solve_daily_oi_conservation(
+                obs.contract,
+                obs.volume,
+                obs.oi_prev,
+                obs.oi_curr,
+                oi_date_prev=obs.oi_date_prev,
+                oi_date_next=obs.oi_date_curr,
+                trade_date=obs.date if (obs.oi_date_prev or obs.oi_date_curr) else None,
+                trading_calendar=trading_calendar,
+                nontrading_n=obs.nontrading_n,
+                nontrading_n_min=obs.nontrading_n_min,
+                nontrading_n_max=obs.nontrading_n_max,
+                expiration_removal_possible=obs.expiration_removal_possible,
+                exercise_assignment_possible=obs.exercise_assignment_possible,
+                corporate_action_possible=obs.corporate_action_possible,
+            )
             oi_status = cons.oi_status
             day_reasons.extend(cons.reason_codes)
             d_min, d_max = 0, 0
 
         slack = max(0, obs.unobserved_flow_slack)
+        if account_for_unobserved_volume:
+            slack += u_t
         if obs.is_expiry_day:
             next_min, next_max = 0, 0
             regime = "EXPIRED_ZERO"
+        elif seq_broken or oi_status == OIStatus.OI_GAP_MULTI_DAY:
+            # 缺失中间交易日：不得静默跨接，重置为物理界 [0, OI_t]
+            phys_cap = obs.oi_curr if obs.oi_curr is not None else (obs.oi_prev + max(0, obs.volume))
+            next_min, next_max = 0, max(0, phys_cap)
+            regime = "GAP_RESET"
+            day_reasons.append(ReasonCode.OI_GAP_MULTI_DAY)
         else:
             phys_cap = obs.oi_curr if obs.oi_curr is not None else (obs.oi_prev + max(0, obs.volume))
             next_min = max(0, p_min + d_min - slack)
@@ -991,6 +1665,9 @@ def track_multiday_position(
                 cum_delta_oi=cum_delta_oi,
                 regime=regime,
                 reason_codes=tuple(dict.fromkeys(day_reasons)),
+                unobserved_volume=u_t,
+                entity_identity_status="HYPOTHETICAL_UNVERIFIED_SINGLE_ENTITY",
+                trading_day_gap=seq_gap,
             )
         )
 
@@ -1029,7 +1706,16 @@ def track_multiday_position(
         final_pos_max=p_max,
         overall_regime=overall_regime,
         identifiability_tier=tier,
-        reason_codes=tuple(dict.fromkeys(all_reasons)),
+        reason_codes=tuple(dict.fromkeys(all_reasons + [ReasonCode.SAME_ENTITY_UNVERIFIED])),
+        entity_identity_status="HYPOTHETICAL_UNVERIFIED_SINGLE_ENTITY",
+        same_entity_assumption_required=True,
+        institutional_identity_confirmed=False,
+        unobserved_activity_assumption=(
+            "ACCOUNT_FOR_UNOBSERVED_VOLUME"
+            if account_for_unobserved_volume
+            else "SYNTHETIC_EXCLUDE_UNOBSERVED_FROM_TRACKED_ENTITY_CONDITIONAL_UNVERIFIED"
+        ),
+        unobserved_volume_total=unobserved_total,
     )
 
 
@@ -1057,7 +1743,7 @@ def analyze_institutional_intent(
       - 仅当整个区间严格同号（全正或全负）且未出现多候选分歧/报价失效时，才缩小方向意图集。
       - 未校准评分（UNCALIBRATED）绝不当作真实概率。
     """
-    reasons: list[ReasonCode] = list(behavior.reason_codes)
+    reasons: list[ReasonCode] = list(behavior.reason_codes) + list(greeks_iv.envelope_reason_codes)
     intents: list[IntentClass] = []
 
     if greeks_iv.calibration_status.upper() != "CALIBRATED":
@@ -1098,14 +1784,14 @@ def analyze_institutional_intent(
             intents.append(IntentClass.DIRECTIONAL_BEARISH_RISK)
 
     # 2) 波动率意图（Vega 区间严格同号；若因果 ΔIV 可观测且同向则增强一致性，缺失则保留不确定性原因码）
-    if v_min is not None and v_max is not None and not multi_cand_disagree:
+    if v_min is not None and v_max is not None and not multi_cand_disagree and not quote_blocked:
         if v_min > 0 and (d_iv is None or d_iv >= -1e-9):
             intents.append(IntentClass.VOLATILITY_LONG)
         elif v_max < 0 and (d_iv is None or d_iv <= 1e-9):
             intents.append(IntentClass.VOLATILITY_SHORT)
 
     # 3) 凸性 / Gamma 定位意图
-    if g_min is not None and g_max is not None and not multi_cand_disagree:
+    if g_min is not None and g_max is not None and not multi_cand_disagree and not quote_blocked:
         if g_min > 0:
             intents.append(IntentClass.CONVEXITY_LONG_GAMMA)
         elif g_max < 0:
@@ -1171,6 +1857,10 @@ def analyze_institutional_intent(
         identifiability_tier=tier,
         reason_codes=tuple(dict.fromkeys(reasons)),
         production_weight=PRODUCTION_WEIGHT,
+        quote_gate_status="UNCERTAIN_QUOTE_GATED" if quote_blocked else "QUOTE_OK",
+        delta_intent_status="UNCERTAIN_QUOTE_GATED" if quote_blocked else "UNGATED",
+        gamma_intent_status="UNCERTAIN_QUOTE_GATED" if quote_blocked else "UNGATED",
+        vega_intent_status="UNCERTAIN_QUOTE_GATED" if quote_blocked else "UNGATED",
     )
 
 
@@ -1227,6 +1917,23 @@ def lookup_contract_oi_pair(
     return oi_prev, oi_curr
 
 
+def lookup_contract_oi_pair_dated(
+    oi_index: Mapping[str, Mapping[str, int]],
+    contract: str,
+    trade_date: str,
+) -> tuple[int | None, int | None, str | None, str | None]:
+    """同 lookup_contract_oi_pair，并返回 (OI_prev日期, OI_curr日期)。"""
+    by_date = oi_index.get(contract, {})
+    if not by_date:
+        return None, None, None, None
+    prior_dates = sorted(d for d in by_date if d < trade_date)
+    prev_date = prior_dates[-1] if prior_dates else None
+    oi_prev = by_date[prev_date] if prev_date else None
+    oi_curr = by_date.get(trade_date)
+    curr_date = trade_date if oi_curr is not None else None
+    return oi_prev, oi_curr, prev_date, curr_date
+
+
 def adapt_v231_record(
     v231_row: Mapping[str, Any],
     trade_legs: Sequence[Mapping[str, Any]],
@@ -1244,7 +1951,9 @@ def adapt_v231_record(
     legs: list[ComboLegSpec] = []
     for leg_row in trade_legs:
         contract = str(leg_row.get("合约", leg_row.get("contract", ""))).strip()
-        oi_prev_hist, oi_curr_hist = lookup_contract_oi_pair(oi_idx, contract, trade_date)
+        oi_prev_hist, oi_curr_hist, oi_prev_date, oi_curr_date = lookup_contract_oi_pair_dated(
+            oi_idx, contract, trade_date
+        )
         oi_prev = oi_prev_hist if oi_prev_hist is not None else _parse_int(leg_row.get("oi_prev"), default=-1)
         oi_curr = oi_curr_hist if oi_curr_hist is not None else (
             None if leg_row.get("oi_curr") in (None, "") else _parse_int(leg_row.get("oi_curr"))
@@ -1272,39 +1981,81 @@ def adapt_v231_record(
                     else str(leg_row.get("报价时间", leg_row.get("quote_time")))
                 ),
                 quote_delay_ms=_parse_float(leg_row.get("报价延迟ms", leg_row.get("quote_delay_ms"))),
+                oi_date_prev=oi_prev_date,
+                oi_date_curr=oi_curr_date,
+                trade_date=(trade_date or None) if (oi_prev_date or oi_curr_date) else None,
+                underlying=(str(leg_row.get("标的", leg_row.get("underlying", ""))).strip() or None),
             )
         )
 
-    # 全候选 Dollar Delta 包络（严格采用 V2.3.1 的 AllCand_* 字段，而非仅参考候选）
+    # V1.1：全候选包络只能来自 AllCand_*，或在严格唯一候选且 Greeks 已核验时来自该唯一候选。
+    # 禁止把参考候选 Fwd_* / Dollar_Delta_* 冒充多候选全包络。缺失时保留 None。
+    tier = str(v231_row.get("V23_Structure_Match_Tier", "")).strip().upper()
+    cand_count = _parse_int(v231_row.get("Reasonable_Candidate_Count"), default=0)
+    unique_verified = tier in ("UNIQUE", "DECOMPOSED_UNIQUE") and cand_count == 1
+    envelope_reasons: list[ReasonCode] = []
+
     dd_min = _parse_float(v231_row.get("AllCand_Dollar_Delta_Min"))
     dd_max = _parse_float(v231_row.get("AllCand_Dollar_Delta_Max"))
-    if dd_min is None and dd_max is None:
-        dd_min = _parse_float(v231_row.get("Dollar_Delta_Min"))
-        dd_max = _parse_float(v231_row.get("Dollar_Delta_Max"))
+    delta_source = "ALL_CANDIDATE"
+    if dd_min is None or dd_max is None:
+        if unique_verified:
+            ref_min = _parse_float(v231_row.get("Dollar_Delta_Min"))
+            ref_max = _parse_float(v231_row.get("Dollar_Delta_Max"))
+            fwd_dd = _parse_float(v231_row.get("Fwd_Dollar_Delta"))
+            if ref_min is not None and ref_max is not None:
+                dd_min, dd_max = ref_min, ref_max
+                delta_source = "UNIQUE_CANDIDATE"
+            elif fwd_dd is not None:
+                dd_min, dd_max = fwd_dd, fwd_dd
+                delta_source = "UNIQUE_CANDIDATE"
+            else:
+                dd_min, dd_max = None, None
+                delta_source = "MISSING"
+                envelope_reasons.append(ReasonCode.ALL_CANDIDATE_DELTA_ENVELOPE_MISSING)
+        else:
+            dd_min, dd_max = None, None
+            delta_source = "MISSING"
+            envelope_reasons.append(ReasonCode.ALL_CANDIDATE_DELTA_ENVELOPE_MISSING)
 
-    # Gamma / Vega：若 V2.3.1 仅提供参考方向 Fwd_Gamma / Fwd_Vega，则根据方向区间构造保守对称或有符号包络
-    fwd_gamma = _parse_float(v231_row.get("Fwd_Gamma"))
-    fwd_vega = _parse_float(v231_row.get("Fwd_Vega"))
     regime = str(v231_row.get("V23_Direction_Regime", "")).strip()
-    if fwd_gamma is not None:
-        if regime in ("BUY_STRICT", "BUY_LEAN", "BULLISH_BUY"):
-            g_min, g_max = fwd_gamma, fwd_gamma
-        elif regime in ("SELL_STRICT", "SELL_LEAN", "BEARISH_SELL"):
-            g_min, g_max = -fwd_gamma, -fwd_gamma
-        else:
-            g_min, g_max = -abs(fwd_gamma), abs(fwd_gamma)
-    else:
-        g_min, g_max = None, None
 
-    if fwd_vega is not None:
+    def _signed_unique(fwd: float | None) -> tuple[float | None, float | None]:
+        if fwd is None:
+            return None, None
         if regime in ("BUY_STRICT", "BUY_LEAN", "BULLISH_BUY"):
-            v_min, v_max = fwd_vega, fwd_vega
-        elif regime in ("SELL_STRICT", "SELL_LEAN", "BEARISH_SELL"):
-            v_min, v_max = -fwd_vega, -fwd_vega
+            return fwd, fwd
+        if regime in ("SELL_STRICT", "SELL_LEAN", "BEARISH_SELL"):
+            return -fwd, -fwd
+        return -abs(fwd), abs(fwd)
+
+    g_min = _parse_float(v231_row.get("AllCand_Gamma_Min"))
+    g_max = _parse_float(v231_row.get("AllCand_Gamma_Max"))
+    gamma_source = "ALL_CANDIDATE"
+    if g_min is None or g_max is None:
+        if unique_verified:
+            g_min, g_max = _signed_unique(_parse_float(v231_row.get("Fwd_Gamma")))
+            gamma_source = "UNIQUE_CANDIDATE" if g_min is not None else "MISSING"
         else:
-            v_min, v_max = -abs(fwd_vega), abs(fwd_vega)
-    else:
-        v_min, v_max = None, None
+            g_min, g_max = None, None
+            gamma_source = "MISSING"
+        if g_min is None or g_max is None:
+            envelope_reasons.append(ReasonCode.ALL_CANDIDATE_GAMMA_ENVELOPE_MISSING)
+            gamma_source = "MISSING"
+
+    v_min = _parse_float(v231_row.get("AllCand_Vega_Min"))
+    v_max = _parse_float(v231_row.get("AllCand_Vega_Max"))
+    vega_source = "ALL_CANDIDATE"
+    if v_min is None or v_max is None:
+        if unique_verified:
+            v_min, v_max = _signed_unique(_parse_float(v231_row.get("Fwd_Vega")))
+            vega_source = "UNIQUE_CANDIDATE" if v_min is not None else "MISSING"
+        else:
+            v_min, v_max = None, None
+            vega_source = "MISSING"
+        if v_min is None or v_max is None:
+            envelope_reasons.append(ReasonCode.ALL_CANDIDATE_VEGA_ENVELOPE_MISSING)
+            vega_source = "MISSING"
 
     cand_structs_raw = str(v231_row.get("V23_Candidate_Structures", "")).strip()
     cand_structs = tuple(s.strip() for s in cand_structs_raw.split("|") if s.strip())
@@ -1324,6 +2075,10 @@ def adapt_v231_record(
         buy_score_low=_parse_float(v231_row.get("Buy_Score_Interval_Low")),
         buy_score_high=_parse_float(v231_row.get("Buy_Score_Interval_High")),
         calibration_status=str(v231_row.get("Calibration_Status", CALIBRATION_STATUS)).strip() or CALIBRATION_STATUS,
+        envelope_reason_codes=tuple(dict.fromkeys(envelope_reasons)),
+        gamma_envelope_source=gamma_source,
+        vega_envelope_source=vega_source,
+        delta_envelope_source=delta_source,
     )
 
     return O04TicketInput(
