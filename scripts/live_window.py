@@ -452,6 +452,22 @@ def demo_market_bar() -> list[dict]:
     return rows
 
 
+def attach_smas(rows, key: str = "symbol") -> None:
+    """给大盘条 / 期权墙加上本地日线 sma20 / sma50 / sma200（没有就不加，页面自动隐藏）。"""
+    items = rows.values() if isinstance(rows, dict) else (rows or [])
+    for r in items:
+        if not isinstance(r, dict) or r.get("demo"):
+            continue
+        t = str(r.get(key) or "").upper()
+        if not t or t == "VIX":
+            continue
+        try:
+            for k, v in fv.daily_smas(ROOT, t).items():
+                r[k] = v
+        except Exception:  # noqa: BLE001
+            pass
+
+
 def market_bar(source, state: dict) -> list[dict]:
     try:
         if isinstance(source, Demo):
@@ -460,7 +476,9 @@ def market_bar(source, state: dict) -> list[dict]:
         with _market_lock:
             quotes = {k: dict(v) for k, v in _market["quotes"].items()}
         vix = (quotes.get("VIX") or {}).get("price")
-        return build_market_bar(quotes, state.get("gex_walls") or {}, atm_iv_cached(), vix)
+        rows = build_market_bar(quotes, state.get("gex_walls") or {}, atm_iv_cached(), vix)
+        attach_smas(rows)
+        return rows
     except Exception:  # noqa: BLE001  大盘条出错绝不影响大单窗口
         return build_market_bar({}, {}, {}, None)
 
@@ -518,6 +536,26 @@ def _dark_history() -> fv.DailyDarkFlowHistory:
     return h
 
 
+def _history_view(source, hist) -> list[dict]:
+    """期权每日记录 = 仓库 data/option_flow CSV 底图 + 实时落盘 JSON（同一天以实时为准）。演示模式不混入任何真实记录。"""
+    if isinstance(source, Demo):
+        return []
+    try:
+        return fv.merge_daily_history(fv.repo_option_daily(ROOT), hist.recent(fv.HISTORY_KEEP))
+    except Exception:  # noqa: BLE001
+        return hist.recent()
+
+
+def _dark_history_view(source, hist) -> list[dict]:
+    """暗池每日记录 = 仓库 data/darkpool/direction_daily.csv 底图 + 实时落盘 JSON（同一天以实时为准）。演示模式不混入。"""
+    if isinstance(source, Demo):
+        return []
+    try:
+        return fv.merge_daily_history(fv.repo_dark_daily(ROOT), hist.recent(fv.DARK_HISTORY_KEEP))
+    except Exception:  # noqa: BLE001
+        return hist.recent()
+
+
 def all_dark_rows(source) -> list[dict]:
     """全天所有暗池大单（页面列表只给最新 300 笔，暗池资金图要用全天）。"""
     tape = source.tape if isinstance(source, Demo) else source
@@ -535,7 +573,7 @@ def dark_flow_payload(source) -> dict:
                 hist.record(getattr(tape, "day", None), rows)
             except Exception:  # noqa: BLE001
                 pass
-        return {"tide": fv.dark_tide_bundle(rows), "history": hist.recent(), "totals": fv.dark_daily_totals(rows)}
+        return {"tide": fv.dark_tide_bundle(rows), "history": _dark_history_view(source, hist), "totals": fv.dark_daily_totals(rows)}
     except Exception:  # noqa: BLE001
         return {"tide": {}, "history": [], "totals": {"dark_buy": 0.0, "dark_sell": 0.0, "net_flow": 0.0, "trade_count": 0, "print_count": 0}}
 
@@ -570,7 +608,7 @@ def flow_payload(source, state: dict) -> dict:
             except Exception:  # noqa: BLE001
                 pass
         tops = fv.top_flows(orders)
-        return {"tide": fv.tide_bundle(orders), "history": hist.recent(), "top_inflow": tops["inflow"],
+        return {"tide": fv.tide_bundle(orders), "history": _history_view(source, hist), "top_inflow": tops["inflow"],
                 "top_outflow": tops["outflow"], "dark_top": fv.dark_top(state.get("dark_total") or []), "day": day,
                 "oi_change": oi_change_payload(source, orders)}
     except Exception:  # noqa: BLE001
@@ -610,6 +648,8 @@ def server(source, port: int) -> ThreadingHTTPServer:
             if self.path == "/data":
                 base = source.state()
                 walls = fv.sanitize_walls(base.get("gex_walls") or {})  # 离现价过远的 Gamma Flip（如 QQQ 350）不显示
+                if not isinstance(source, Demo):
+                    attach_smas(walls, "ticker")
                 base = attach_flow_views(base | {"gex_walls": walls})
                 state = base | {"version": hashlib.sha256(page.read_bytes()).hexdigest()[:12], "market_bar": market_bar(source, base),
                                 "flow": flow_payload(source, base),
@@ -618,9 +658,9 @@ def server(source, port: int) -> ThreadingHTTPServer:
             if self.path == "/api/oi_change":
                 return self.reply(200, "application/json", json.dumps(oi_change_payload(source), ensure_ascii=False).encode())
             if self.path == "/api/dark_flow_history":
-                return self.reply(200, "application/json", json.dumps({"history": _dark_history().recent()}, ensure_ascii=False).encode())
+                return self.reply(200, "application/json", json.dumps({"history": _dark_history_view(source, _dark_history())}, ensure_ascii=False).encode())
             if self.path == "/api/flow_history":
-                return self.reply(200, "application/json", json.dumps({"history": _history().recent()}, ensure_ascii=False).encode())
+                return self.reply(200, "application/json", json.dumps({"history": _history_view(source, _history())}, ensure_ascii=False).encode())
             if got := re.fullmatch(r"/card/(\d{1,9})", self.path):
                 return self.reply(200, "application/json", json.dumps(source.card(int(got[1])), ensure_ascii=False).encode())
             if got := re.fullmatch(r"/dark/(\d{1,9})", self.path):

@@ -760,3 +760,149 @@ class DailyDarkFlowHistory:
     def recent(self, limit: int = DARK_HISTORY_SHOW) -> list[dict]:
         days = self.load()
         return [days[k] | {"date": k} for k in sorted(days)[-limit:]]
+
+
+# ---------- 仓库历史 CSV → 每日记录底图（只读） ----------
+BRIDGE_SHOW = 30
+
+
+def _csv_num(v):
+    try:
+        x = float(str(v).strip())
+    except (TypeError, ValueError):
+        return None
+    return None if x != x else x
+
+
+def _read_csv(path: Path) -> list[dict]:
+    import csv
+    try:
+        with open(path, encoding="utf-8-sig", newline="") as f:
+            return list(csv.DictReader(f))
+    except Exception:  # noqa: BLE001  文件缺失 / 损坏都不影响窗口
+        return []
+
+
+def _is_day(s) -> bool:
+    return bool(re.fullmatch(r"\d{4}-\d{2}-\d{2}", str(s or "").strip()))
+
+
+def repo_option_daily(root: Path) -> dict:
+    """data/option_flow/<TICKER>.csv → 按交易日汇总的底图。
+
+    注意：Alpaca 历史期权没有报价，CSV 里的 big_call_premium / big_put_premium 是「大单 Call 成交额 / 大单 Put 成交额」，
+    不是按盘口判定的主动买卖方向。这里如实映射：net_call = 大单 Call 成交额，net_put = 大单 Put 成交额，
+    net_flow = 两者之差，并标 basis="call_put_premium"、source="repo_csv"。缺列或空值的行跳过，不补数。
+    指数期权（INDEX_NOISE）剔除，SPY / QQQ / IWM 和个股保留。
+    """
+    folder = Path(root) / "data" / "option_flow"
+    out: dict[str, dict] = {}
+    if not folder.is_dir():
+        return out
+    for p in sorted(folder.glob("*.csv")):
+        for r in _read_csv(p):
+            day = str(r.get("session_date") or "").strip()
+            t = str(r.get("ticker") or p.stem).strip().upper()
+            if not _is_day(day) or t in INDEX_NOISE:
+                continue
+            c, q = _csv_num(r.get("big_call_premium")), _csv_num(r.get("big_put_premium"))
+            if c is None or q is None:
+                continue
+            e = out.setdefault(day, {"date": day, "net_call": 0.0, "net_put": 0.0, "net_flow": 0.0,
+                                     "tickers": 0, "source": "repo_csv", "basis": "call_put_premium"})
+            e["net_call"] += c
+            e["net_put"] += q
+            e["tickers"] += 1
+    for e in out.values():
+        e["net_call"], e["net_put"] = round(e["net_call"], 2), round(e["net_put"], 2)
+        e["net_flow"] = round(e["net_call"] - e["net_put"], 2)
+    return out
+
+
+def repo_dark_daily(root: Path) -> dict:
+    """data/darkpool/direction_daily.csv → 按交易日汇总的暗池方向底图。
+
+    该文件有真实的方向估算列 estimated_buy_notional / estimated_sell_notional（Alpaca SIP 场外成交 TRF/ADF 代码 D，
+    按成交前 NBBO 判定主动买 / 主动卖；价差内、报价陈旧等记 unknown，不强行分方向）。
+    目前只覆盖 AMD / NVDA / TSLA，且含券商内部化，不等于纯暗池大单。只累计 complete=True 且 quality_status=ok 的行；
+    缺方向列时返回空（不拆分无方向的周度暗池股数）。
+    """
+    path = Path(root) / "data" / "darkpool" / "direction_daily.csv"
+    out: dict[str, dict] = {}
+    for r in _read_csv(path):
+        day = str(r.get("session_date") or "").strip()
+        if not _is_day(day):
+            continue
+        if str(r.get("complete", "True")).strip().lower() not in ("true", "1", "") \
+                or str(r.get("quality_status", "ok")).strip().lower() not in ("ok", ""):
+            continue
+        b, s = _csv_num(r.get("estimated_buy_notional")), _csv_num(r.get("estimated_sell_notional"))
+        if b is None or s is None:
+            continue
+        e = out.setdefault(day, {"date": day, "dark_buy": 0.0, "dark_sell": 0.0, "net_flow": 0.0,
+                                 "tickers": [], "source": "repo_csv", "basis": "offexchange_nbbo_estimate"})
+        e["dark_buy"] += b
+        e["dark_sell"] += s
+        e["tickers"].append(str(r.get("ticker") or "").strip().upper())
+    for e in out.values():
+        e["dark_buy"], e["dark_sell"] = round(e["dark_buy"], 2), round(e["dark_sell"], 2)
+        e["net_flow"] = round(e["dark_buy"] - e["dark_sell"], 2)
+        e["tickers"] = sorted(set(e["tickers"]))
+    return out
+
+
+def merge_daily_history(baseline: dict, live: list[dict] | dict, limit: int = BRIDGE_SHOW) -> list[dict]:
+    """CSV 底图在下，实时落盘 JSON 在上：同一天以实时记录为准。按日期排序，保留最近 limit 个交易日。"""
+    merged = {k: dict(v) | {"date": k} for k, v in (baseline or {}).items() if isinstance(v, dict)}
+    rows = live.values() if isinstance(live, dict) else (live or [])
+    for v in rows:
+        if isinstance(v, dict) and _is_day(v.get("date")):
+            merged[str(v["date"])] = dict(v) | {"source": v.get("source", "live")}
+    return [merged[k] for k in sorted(merged)[-limit:]]
+
+
+# ---------- 本地日线均线 SMA20 / SMA50 / SMA200（只读 data/kline，零额外接口） ----------
+SMA_WINDOWS = (20, 50, 200)
+_sma_cache: dict = {}
+
+
+def daily_smas(root: Path, ticker: str) -> dict:
+    """从 data/kline/<TICKER>.csv（没有则 data/kline_long/）的日收盘价算简单均线。
+
+    只返回数据足够的均线（例如不足 200 个交易日就不给 sma200）；文件缺失 / 损坏返回 {}。按文件修改时间缓存。
+    """
+    import csv
+    t = str(ticker or "").strip().upper()
+    if not t or not re.fullmatch(r"[A-Z0-9.\-]{1,12}", t):
+        return {}
+    path = Path(root) / "data" / "kline" / f"{t}.csv"
+    if not path.is_file():
+        path = Path(root) / "data" / "kline_long" / f"{t}.csv"
+    try:
+        st = path.stat()
+    except OSError:
+        return {}
+    key = (str(path), st.st_mtime_ns, st.st_size)
+    hit = _sma_cache.get(str(path))
+    if hit and hit[0] == key:
+        return dict(hit[1])
+    closes: list[float] = []
+    try:
+        with open(path, encoding="utf-8-sig", newline="") as f:
+            rd = csv.DictReader(f)
+            col = next((c for c in (rd.fieldnames or []) if c and c.strip().lower() in ("close", "收盘", "收盘价")), None)
+            dcol = next((c for c in (rd.fieldnames or []) if c and c.strip().lower() in ("日期", "date")), None)
+            rows = list(rd)
+        if dcol:
+            rows.sort(key=lambda r: str(r.get(dcol) or ""))
+        for r in rows:
+            v = _csv_num(r.get(col)) if col else None
+            if v is not None and v > 0:
+                closes.append(v)
+    except Exception:  # noqa: BLE001
+        return {}
+    out = {f"sma{n}": round(sum(closes[-n:]) / n, 2) for n in SMA_WINDOWS if len(closes) >= n}
+    if len(_sma_cache) > 256:
+        _sma_cache.clear()
+    _sma_cache[str(path)] = (key, dict(out))
+    return out
