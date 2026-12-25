@@ -45,6 +45,7 @@ def match_quotes(off: pd.DataFrame, q: pd.DataFrame, max_age_s: float = MAX_QUOT
         out = off.copy()
         for c in ("bid", "ask", "quote_age_s"):
             out[c] = pd.Series(dtype=float)
+        out["max_quote_age_s"] = pd.Series(dtype=float)
         out["side"] = pd.Series(dtype=object)
         return out
     left = off.reset_index(names="time")
@@ -53,15 +54,74 @@ def match_quotes(off: pd.DataFrame, q: pd.DataFrame, max_age_s: float = MAX_QUOT
     else:
         right = q.reset_index(names="qtime")[["qtime", "bid", "ask"]]
         right["qtime"] = right["qtime"].astype(left["time"].dtype)
-    m = pd.merge_asof(left, right, left_on="time", right_on="qtime", direction="backward", allow_exact_matches=True)
+    # 严格早于成交时间的报价（与 darkpool_board.prior_quote 一致）；同一时刻的报价可能是成交后才更新的
+    m = pd.merge_asof(left, right, left_on="time", right_on="qtime", direction="backward", allow_exact_matches=False)
     m["quote_age_s"] = (m["time"] - m["qtime"]).dt.total_seconds()
+    m["max_quote_age_s"] = float(max_age_s)
     valid = m["bid"].gt(0) & m["ask"].gt(0) & m["ask"].gt(m["bid"]) & m["quote_age_s"].le(max_age_s)
-    side = np.where(valid & (m["price"] >= m["ask"]), "buy",
-                    np.where(valid & (m["price"] <= m["bid"]), "sell", "unknown"))
-    m["side"] = side
+    quote_side = np.where(valid & (m["price"] >= m["ask"]), "buy",
+                          np.where(valid & (m["price"] <= m["bid"]), "sell", "unknown"))
+    m["side"] = quote_side
+    m["quote_side"] = quote_side
     m["inside_spread"] = valid & (m["price"] > m["bid"]) & (m["price"] < m["ask"])
     m["invalid_quote"] = ~valid
     return m.set_index("time")
+
+
+def previous_different_price(prices) -> np.ndarray:
+    """每一笔之前最近一个不同的成交价（tick 规则参照，零涨跌沿用上一次涨跌）；没有则 NaN。"""
+    p = np.asarray(prices, float)
+    out = np.full(len(p), np.nan)
+    last, prev = None, None
+    for i, x in enumerate(p):
+        if last is not None and x != last:
+            prev = last
+        if prev is not None:
+            out[i] = prev
+        last = x
+    return out
+
+
+def attach_prev_price(trades: pd.DataFrame) -> pd.DataFrame:
+    """在全部成交（含场内）按时间顺序上算 prev_price，再交给 eligible_off_exchange 过滤。"""
+    t = trades.sort_index(kind="stable").copy()
+    t["prev_price"] = previous_different_price(t["price"].to_numpy()) if len(t) else np.array([], float)
+    return t
+
+
+def lee_ready(m: pd.DataFrame) -> pd.DataFrame:
+    """标准 Lee-Ready：先用报价测试（>= ask 买、<= bid 卖、高于中间价买、低于中间价卖）；
+    正好在中间价，或报价缺失 / 陈旧 / 交叉盘时，用 tick 规则比 prev_price；两者都分不出才 unknown。
+    锁盘（bid == ask）视为有效报价：高于锁定价买、低于卖、等于则 tick 规则。"""
+    if m.empty:
+        m = m.copy()
+        m["method"] = pd.Series(dtype=object)
+        return m
+    m = m.copy()
+    price = m["price"].astype(float)
+    bid, ask = m["bid"].astype(float), m["ask"].astype(float)
+    fresh = m["quote_age_s"].le(float(m["max_quote_age_s"].iloc[0])) if "max_quote_age_s" in m else m["quote_age_s"].le(MAX_QUOTE_AGE_S)
+    valid = bid.gt(0) & ask.gt(0) & ask.ge(bid) & fresh.fillna(False)
+    mid = (bid + ask) / 2
+    side = pd.Series("unknown", index=m.index, dtype=object)
+    method = pd.Series("", index=m.index, dtype=object)
+    # 高于中间价（含 >= ask）买，低于中间价（含 <= bid）卖；正好在中间价交给 tick 规则
+    above = valid & (price > mid + 1e-9)
+    below = valid & (price < mid - 1e-9)
+    side[above], method[above] = "buy", "quote"
+    side[below], method[below] = "sell", "quote"
+    undecided = side.eq("unknown")
+    if "prev_price" in m:
+        prev = m["prev_price"].astype(float)
+        up = undecided & prev.notna() & (price > prev) & ((price - prev).abs() > 1e-9)
+        dn = undecided & prev.notna() & (price < prev) & ((price - prev).abs() > 1e-9)
+        side[up], method[up] = "buy", "tick"
+        side[dn], method[dn] = "sell", "tick"
+    m["side"] = side
+    m["method"] = method
+    m["invalid_quote"] = ~valid
+    m["inside_spread"] = valid & (price > bid) & (price < ask)
+    return m
 
 
 def daily_summary(m: pd.DataFrame, session_date, ticker: str, total_off_volume: float | None = None) -> dict:

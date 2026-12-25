@@ -10,6 +10,7 @@
 """
 from __future__ import annotations
 
+import bisect
 import sys
 import threading
 import time
@@ -738,7 +739,8 @@ def slim_dark(r: dict) -> dict:
     q = r.get("q")
     bid, ask = (q[0], q[1]) if isinstance(q, (list, tuple)) and len(q) >= 2 else (None, None)
     return ({k: r[k] for k in ("id", "time", "ticker", "price", "size", "money", "when", "side", "ultra")}
-            | {"line": dark_line(r), "bid": bid, "ask": ask} | dark_delay_fields(r))
+            | {"line": dark_line(r), "bid": bid, "ask": ask, "prev": r.get("prev"), "tick_side": r.get("tick_side")}
+            | dark_delay_fields(r))
 
 
 # ---------- 实时窗口分析 v2（暗池关键价位、连击、场内/展期标记、期权墙）----------
@@ -1116,6 +1118,8 @@ class Tape:
         self.day, self.bounds, self.dark, self.dark_done = day, bounds, Book(), set()
         self.dark_sync: str | None = None
         self.colorless: list[dict] = []  # 还没查报价的暗池单
+        self.dark_prints: dict[str, list[tuple[int, float]]] = {}  # 每股全部成交 (ns, price)，按时间排序，供 tick 规则
+        self.dark_prints_lock = threading.Lock()
 
     def reset_option(self, day: str | None, bounds) -> None:
         self.opt_day, self.opt_bounds, self.options = day, bounds, Book()
@@ -1375,13 +1379,13 @@ class Tape:
     # ---------- 暗池 ----------
     def dark_trades(self, symbols: list[str], start: pd.Timestamp, end: pd.Timestamp) -> None:
         params = {"symbols": ",".join(symbols), "start": ad._iso(start), "end": ad._iso(end), "limit": 10000, "feed": "sip"}
-        last, prev, found = {}, {}, []
+        found = []
         for page in ad._paged(f"{ad.BASE}/trades", params, "trades", lm.session()):
             for s, rows in (page or {}).items():
                 for r in rows:
-                    if s in last and r["p"] != last[s]:
-                        prev[s] = last[s]
-                    last[s] = r["p"]
+                    # 记下全部成交（含场内）的时间与价格，tick 规则的「上一笔不同成交价」按成交时间排序取，
+                    # 不受分页重叠、晚到补报或并发补数的先后影响
+                    self._note_print(s, sides.trade_ns(r["t"]), float(r["p"]))
                     if r.get("x") != ad.OFF_EXCHANGE or r["p"] * r["s"] < DARK_BIG:
                         continue
                     t = pd.Timestamp(r["t"]).tz_convert(ad.NY)
@@ -1392,9 +1396,36 @@ class Tape:
                         continue
                     found.append((key, {"ns": key[1], "time": t.strftime("%H:%M:%S"), "ticker": s, "price": key[2], "size": key[3], "money": key[2] * key[3],
                                         "when": "夜盘" if night else "盘前" if t < self.bounds[0] else "盘后" if t >= self.bounds[1] else "", "side": "unk", "at": t,
-                                        "prev": prev.get(s), "ultra": ultra("dark", s, key[2] * key[3]),
+                                        "prev": None, "ultra": ultra("dark", s, key[2] * key[3]),
                                         "conditions": list(r.get("c") or [])}))
         self.colorless += self.dark.add(found)
+        self.refresh_dark_prev()
+
+    def _note_print(self, symbol: str, ns: int, price: float) -> None:
+        """记录一笔成交（任何交易所）。同一 (ns, price) 重复出现（分页重叠）只记一次，不影响 tick 规则。"""
+        with self.dark_prints_lock:
+            seq = self.dark_prints.setdefault(symbol, [])
+            i = bisect.bisect_right(seq, (ns, price))
+            if i and seq[i - 1] == (ns, price):
+                return
+            seq.insert(i, (ns, price))
+
+    def prev_different_price(self, symbol: str, ns: int, price: float) -> float | None:
+        """tick 规则参照：成交时间严格早于 ns 的最近一个与 price 不同的成交价；没有则 None。"""
+        with self.dark_prints_lock:
+            seq = list(self.dark_prints.get(symbol) or [])
+        i = bisect.bisect_left(seq, (ns, float("-inf")))
+        for j in range(i - 1, -1, -1):
+            if seq[j][1] != price:
+                return seq[j][1]
+        return None
+
+    def refresh_dark_prev(self) -> None:
+        """补数 / 晚到成交后，重新给已有暗池大单算上一笔不同成交价。"""
+        for row in self.dark.all():
+            prev = self.prev_different_price(row["ticker"], row["ns"], float(row["price"]))
+            if prev != row.get("prev"):
+                row["prev"] = prev
 
     def color_dark(self, ex) -> None:
         """给暗池单查成交前的报价来上色，新的先查。私库对过账的已经有颜色。"""
@@ -1465,6 +1496,9 @@ class Tape:
                 row = fresh[0] if fresh else got[1]
             if verdict := WORDS.get(x["推断方向"]):
                 row["side"] = verdict
+                if kind == "dark" and verdict in ("bull", "bear"):
+                    # 私库存档的推断方向是 Lee-Ready（中间价 → 上一笔涨跌）；窗口自己没有上一笔价时作 tick 兜底
+                    row["tick_side"] = verdict
             if pd.notna(x["买价"]) and pd.notna(x["卖价"]):
                 q_ns = None
                 if kind == "option":
@@ -1490,6 +1524,8 @@ class Tape:
                         self.volume[x["合约"]] = float(x["当日总量"])
                     except Exception:
                         pass
+        if kind == "dark":
+            self.refresh_dark_prev()
         book.changed += 1
         extra = sum(map(len, mine.values()))
         text = f"和私库一致 {rows} 笔{f'（刚补 {added} 笔）' if added else ''}" if not extra else f"私库 {rows} 笔，窗口多 {extra} 笔"

@@ -631,14 +631,18 @@ def dark_delayed(r: dict) -> bool:
 
 
 def dark_side(r: dict) -> dict:
-    """暗池买卖方向：dir ∈ buy / sell / unk，badge ∈ BUY / SELL / ?，label 为盘口位置标签。
+    """暗池买卖方向（标准 Lee-Ready）：dir ∈ buy / sell / unk，badge ∈ BUY / SELL / ?，label 为判定依据。
 
-    - 延迟上报（Delayed）：绝不用当前/过期盘口打分 → ? · Delayed
-    - 报价缺失、0/0、ask <= bid、宽价差（>15%）、成交价远超盘口 → ?
-    - price >= ask 或 pos >= 0.75 → BUY（Ask / Near Ask）
-    - price <= bid 或 pos <= 0.25 → SELL（Bid / Near Bid）
-    - 0.25 < pos < 0.75 → ? · Mid
-    不用「上一笔成交价」tick 规则兜底：没有可靠盘口就不猜方向。
+    1. 延迟 / 乱序上报（Delayed，条件码 Z、L、U、P 或上报晚 ≥5 分钟）→ ? · Delayed（成交时间不可靠，不判方向）
+    2. 报价测试：有效 NBBO（bid > 0、ask > 0、ask >= bid）下
+       - price >= ask → BUY · Ask；price <= bid → SELL · Bid
+       - 高于中间价 → BUY · Near Ask；低于中间价 → SELL · Near Bid
+       - 正好在中间价 → 进入 tick 规则
+    3. tick 规则（正好在中间价，或报价缺失 / 无效 / 交叉盘）：与上一笔不同的成交价 prev 比
+       - price > prev → BUY · Tick+；price < prev → SELL · Tick-
+       - 没有 prev 时，用私库存档里同一笔的 Lee-Ready 推断方向（tick_side）兜底
+    4. 报价和 tick 规则都分不出 → ?（正好中间价时标 Mid）
+    不凭空猜方向；旧的 side 字段（演示 / 未上色）不作为依据。
     """
     bid, ask = dark_quote(r)
     got = nbbo.nbbo_score(r.get("price"), bid, ask)
@@ -646,15 +650,32 @@ def dark_side(r: dict) -> dict:
             "bid": _fnum(bid), "ask": _fnum(ask)}
     if dark_delayed(r):
         return base | {"dir": "unk", "badge": "?", "label": "Delayed", "delayed": True}
-    lab = got["side_label"]
-    if lab in ("Ask", "Near Ask"):
-        d = "buy"
-    elif lab in ("Bid", "Near Bid"):
-        d = "sell"
-    else:
-        d = "unk"
-        lab = "Mid" if lab == "Mid" else ("Wide Spread" if got["wide_spread"] else "")
-    return base | {"dir": d, "badge": DARK_BADGE[d], "label": lab, "delayed": False}
+    price, b, a = _fnum(r.get("price")), _fnum(bid), _fnum(ask)
+    at_mid = False
+    if price is not None and b is not None and a is not None and b > 0 and a > 0 and a >= b:
+        mid = (a + b) / 2
+        if a > b and price >= a:
+            return base | {"dir": "buy", "badge": "BUY", "label": "Ask", "delayed": False}
+        if a > b and price <= b:
+            return base | {"dir": "sell", "badge": "SELL", "label": "Bid", "delayed": False}
+        if abs(price - mid) > 1e-9:
+            if price > mid:
+                return base | {"dir": "buy", "badge": "BUY", "label": "Ask" if a == b else "Near Ask", "delayed": False}
+            return base | {"dir": "sell", "badge": "SELL", "label": "Bid" if a == b else "Near Bid", "delayed": False}
+        at_mid = True
+    prev = _fnum(r.get("prev"))
+    if prev is None:
+        prev = _fnum(r.get("prev_price"))
+    tick = None
+    if price is not None and prev is not None and prev > 0 and abs(price - prev) > 1e-9:
+        tick = "buy" if price > prev else "sell"
+    elif r.get("tick_side") in ("bull", "bear", "buy", "sell"):
+        tick = "buy" if r.get("tick_side") in ("bull", "buy") else "sell"
+    if tick == "buy":
+        return base | {"dir": "buy", "badge": "BUY", "label": "Tick+", "delayed": False}
+    if tick == "sell":
+        return base | {"dir": "sell", "badge": "SELL", "label": "Tick-", "delayed": False}
+    return base | {"dir": "unk", "badge": "?", "label": "Mid" if at_mid else "", "delayed": False}
 
 
 def dark_view(r: dict) -> dict:
