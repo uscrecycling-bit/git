@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-25T03:29:03Z",
+  "updated": "2026-12-25T23:51:08Z",
   "method": "same date and ticker; close signal, next open entry; 10bp per side",
   "comparisons": {
     "5": {
@@ -7,9 +7,9 @@
       "champion": "统一模型",
       "challenger": "西蒙斯多信号",
       "status": "ok",
-      "union_observations": 1526,
+      "union_observations": 1527,
       "paired_observations": 21,
-      "paired_coverage": 0.013761467889908258,
+      "paired_coverage": 0.0137524557956778,
       "mean_champion_net": -0.009042268036626399,
       "mean_challenger_net": -0.03700584705139979,
       "mean_delta_net": -0.02796357901477339,
