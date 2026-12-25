@@ -252,7 +252,7 @@ def assess_leg(price=10.0, bid=9.5, ask=10.0, lag=120, how="", dte=23, moneyness
             "vol_gt_oi": vol_gt_oi, "prev_oi": prev_oi}
 
 
-def assess_row(ticker="TSLA", side="bull", confidence="HIGH", money=300_000.0, multi=False, how="", legs=None, **more):
+def assess_row(ticker="TSLA", side="bull", confidence="HIGH", money=1_300_000.0, multi=False, how="", legs=None, **more):
     legs = legs if legs is not None else [assess_leg(how=how)]
     return {"ticker": ticker, "side": side, "confidence": confidence, "money": money, "multi": multi, "how": how,
             "tag": lt.label(how) if how else "", "cond_tags": lt.cond_tags_of(how, multi),
@@ -263,32 +263,52 @@ class TestActionableFilter(unittest.TestCase):
     """「异常大单」筛选：方向清晰、中/高置信、非场内/对敲、报价新鲜、金额按标的体量达标。"""
 
     def test_thresholds_by_underlying_class(self):
-        self.assertEqual(lt.actionable_min_money("SPX"), 1_500_000)
-        self.assertEqual(lt.actionable_min_money("NDXP"), 1_500_000)
-        self.assertEqual(lt.actionable_min_money("SPY"), 500_000)
-        self.assertEqual(lt.actionable_min_money("QQQ"), 500_000)
-        self.assertEqual(lt.actionable_min_money("TSLA"), 250_000)
-        self.assertEqual(lt.actionable_min_money("SPCX"), 250_000)
+        self.assertEqual(lt.actionable_min_money("SPX"), 1_000_000)
+        self.assertEqual(lt.actionable_min_money("NDXP"), 1_000_000)
+        self.assertEqual(lt.actionable_min_money("SPY"), 1_000_000)
+        self.assertEqual(lt.actionable_min_money("QQQ"), 1_000_000)
+        self.assertEqual(lt.actionable_min_money("TSLA"), 1_000_000)
+        self.assertEqual(lt.actionable_min_money("SPCX"), 1_000_000)
+
+    def test_calibrated_etf_list(self):
+        for t in ("SPY", "QQQ", "IWM", "SMH", "TLT", "GLD", "SLV", "IBIT", "XLF", "XLE", "XLK", "ARKK", "HYG", "EEM"):
+            self.assertEqual(lt.actionable_min_money(t), 1_000_000, t)
+        for t in ("SPX", "NDX", "RUT", "SPXW", "NDXP"):
+            self.assertEqual(lt.actionable_min_money(t), 1_000_000, t)
+        for t in ("NVDA", "AAPL", "MU", "tsla"):
+            self.assertEqual(lt.actionable_min_money(t), 1_000_000, t)
 
     def test_single_stock_high_or_medium_electronic_passes(self):
-        ok, tags = lt._assess_actionable(assess_row(money=300_000))
+        ok, tags = lt._assess_actionable(assess_row(money=1_300_000))
         self.assertTrue(ok)
         self.assertIn("高置信", tags)
         self.assertIn("电子盘", tags)
         self.assertIn("金额达标", tags)
         self.assertIn("单腿主动", tags)
-        ok, tags = lt._assess_actionable(assess_row(money=250_000, confidence="MEDIUM", side="bear"))
+        ok, tags = lt._assess_actionable(assess_row(money=1_000_000, confidence="MEDIUM", side="bear"))
         self.assertTrue(ok)
         self.assertIn("中置信", tags)
-        self.assertFalse(lt._assess_actionable(assess_row(money=249_999))[0])
+        self.assertFalse(lt._assess_actionable(assess_row(money=999_999))[0])
+        self.assertFalse(lt._assess_actionable(assess_row(money=300_000))[0])  # 100 万以下不算
+        self.assertFalse(lt._assess_actionable(assess_row(money=1_500_000, how="FLOOR"))[0])  # 金额达标，场内单照样排除
 
     def test_index_threshold(self):
         self.assertFalse(lt._assess_actionable(assess_row(ticker="SPX", money=800_000))[0])
+        self.assertFalse(lt._assess_actionable(assess_row(ticker="SPX", money=999_999))[0])
+        self.assertTrue(lt._assess_actionable(assess_row(ticker="NDX", money=1_000_000))[0])
         ok, tags = lt._assess_actionable(assess_row(ticker="SPX", money=2_000_000, confidence="MEDIUM"))
         self.assertTrue(ok)
         self.assertIn("中置信", tags)
+        self.assertFalse(lt._assess_actionable(assess_row(ticker="SPY", money=999_999))[0])
+        self.assertTrue(lt._assess_actionable(assess_row(ticker="SPY", money=1_000_000))[0])
         self.assertFalse(lt._assess_actionable(assess_row(ticker="SPY", money=400_000))[0])
-        self.assertTrue(lt._assess_actionable(assess_row(ticker="SPY", money=500_000))[0])
+
+    def test_unified_one_million_for_every_ticker(self):
+        """用户 2026-12-25：监控的单子要在 100 万以上 —— 个股、ETF、指数统一 ≥100 万。"""
+        for t in ("TSLA", "MU", "SPCX", "NVDA", "SPY", "QQQ", "IBIT", "SPX", "NDX", "RUT"):
+            self.assertEqual(lt.actionable_min_money(t), 1_000_000, t)
+            self.assertFalse(lt._assess_actionable(assess_row(ticker=t, money=999_999))[0], t)
+            self.assertTrue(lt._assess_actionable(assess_row(ticker=t, money=1_000_000))[0], t)
 
     def test_floor_and_cross_excluded_even_if_huge(self):
         self.assertFalse(lt._assess_actionable(assess_row(money=20_000_000, how="FLOOR"))[0])

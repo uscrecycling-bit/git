@@ -151,10 +151,14 @@ class Demo:
                                     "lag": 2.1, "option_ready": True, "dark_ready": "", "stale": False}
 
 def hosts(port: int) -> set[str]:
-    """允许的网址：本机，加上用户自己 Tailscale 网络里的这台电脑（手机用，WINDOW_HOST 由 window.ps1 给）。"""
+    """允许的网址：本机，加上用户自己 Tailscale 网络里的这台电脑（手机用，WINDOW_HOST 由 window.ps1 给）。
+
+    每个名字都接受不带端口、:443、:80 和 :端口 四种写法；其他域名一律不认。
+    """
     mine = os.environ.get("WINDOW_HOST", "").strip(". ").lower()
     names = {"127.0.0.1", "localhost"} | ({mine, mine.split(".")[0]} if mine else set())
-    return {f"{n}:{port}" for n in names}
+    # 本机直连带 :端口；经 Tailscale Serve 的 HTTPS 不带端口（或带 :443），HTTP 可能带 :80
+    return {n if p is None else f"{n}:{p}" for n in names for p in (None, port, 443, 80)}
 
 
 def server(source, port: int) -> ThreadingHTTPServer:
@@ -163,7 +167,7 @@ def server(source, port: int) -> ThreadingHTTPServer:
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
             self.server.last = time.time()
-            if self.headers.get("Host") not in hosts(self.server.server_port):
+            if (self.headers.get("Host") or "").strip().lower() not in hosts(self.server.server_port):
                 return self.reply(403, "text/plain", b"")  # 防止别的网页借域名读到
             if self.path == "/":
                 return self.reply(200, "text/html; charset=utf-8", page.read_bytes())

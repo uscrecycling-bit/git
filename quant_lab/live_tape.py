@@ -89,16 +89,16 @@ ACTIONABLE_CONFIDENCE = frozenset({"HIGH", "MEDIUM"})  # 只认中/高置信；�
 ACTIONABLE_INDEX = frozenset({"SPX", "NDX", "RUT", "SPXW", "NDXP"})  # 指数期权
 ACTIONABLE_ETF = frozenset({"SPY", "QQQ", "IWM", "SMH", "TLT", "GLD", "SLV", "IBIT",
                             "XLF", "XLE", "XLK", "ARKK", "HYG", "EEM"})  # 流动性好的 ETF
-ACTIONABLE_MIN_INDEX = 1_500_000  # 指数期权金额门槛
-ACTIONABLE_MIN_ETF = 500_000  # 流动性 ETF 金额门槛
-ACTIONABLE_MIN_STOCK = 250_000  # 个股（TSLA、SPCX、NVDA、AAPL 等）金额门槛
+ACTIONABLE_MIN_INDEX = 1_000_000  # 指数期权金额门槛
+ACTIONABLE_MIN_ETF = 1_000_000  # 流动性 ETF 金额门槛
+ACTIONABLE_MIN_STOCK = 1_000_000  # 个股（TSLA、SPCX、NVDA、AAPL 等）金额门槛
 ACTIONABLE_MAX_LAG_MS = 2000  # 报价延迟（绝对值）超过 2 秒视为报价不新鲜
 ACTIONABLE_SHORT_OTM_DTE = 45  # 价外且 45 天内到期 → 「短期 OTM」
 ACTIONABLE_NEAR_DTE = 30  # 30 天内到期（但不是短期价外）→ 「近月异动」
 
 
 def actionable_min_money(ticker: str) -> float:
-    """「异常大单」的金额门槛：指数 ≥150 万，流动性 ETF ≥50 万，其余个股 ≥25 万。"""
+    """「异常大单」的金额门槛：所有标的统一 ≥100 万（用户 2026-12-25：「监控的单子要在100万以上」）。"""
     t = (ticker or "").upper()
     if t in ACTIONABLE_INDEX:
         return float(ACTIONABLE_MIN_INDEX)
@@ -183,6 +183,36 @@ def _assess_actionable(row: dict) -> tuple[bool, list[str]]:
     elif any(d <= ACTIONABLE_NEAR_DTE for d, _ in dtes):
         tags.append("近月异动")
     return True, tags
+
+
+def top_contracts(orders: list[dict], limit: int = 3) -> list[dict]:
+    """一个标的今天金额最大的几张合约（按 到期日 + 行权价 + Call/Put 合并）。
+
+    每条腿按它自己的金额计入所在合约；偏多/偏空按整张单的方向归类（组合单的每条腿跟随整张单的方向）。
+    count 是计入这张合约的腿数（≈ 单数）。"""
+    groups: dict[tuple, dict] = {}
+    for o in orders:
+        for leg in o.get("legs") or []:
+            exp, right = str(leg.get("exp") or ""), str(leg.get("right") or "")
+            strike = float(leg.get("strike") or 0.0)
+            g = groups.setdefault((exp, strike, right), {"expiry": exp, "strike": strike, "right": right, "usd": 0.0, "count": 0,
+                                                          "bull_usd": 0.0, "bear_usd": 0.0, "last_ns": 0})
+            usd = float(leg.get("money") or 0.0)
+            g["usd"] += usd
+            g["count"] += 1
+            if o.get("side") == "bull":
+                g["bull_usd"] += usd
+            elif o.get("side") == "bear":
+                g["bear_usd"] += usd
+            g["last_ns"] = max(g["last_ns"], int(o.get("ns") or 0))
+    out = sorted(groups.values(), key=lambda g: (-g["usd"], -g["last_ns"], g["expiry"], g["strike"]))[:limit]
+    for g in out:
+        g.pop("last_ns")
+        g["label"] = f"{g['expiry']} {g['strike']:g}{g['right']}".strip()
+        g["bias"] = "bull" if g["bull_usd"] > g["bear_usd"] else "bear" if g["bear_usd"] > g["bull_usd"] else ""
+        for k in ("usd", "bull_usd", "bear_usd"):
+            g[k] = round(g[k], 2)
+    return out
 
 
 def stamp(ns: int) -> str:
@@ -1217,7 +1247,7 @@ class Tape:
         now, dark = pd.Timestamp.now(tz=ad.NY), self.dark.all()
         today = date.fromisoformat(self.opt_day) if self.opt_day else date.today()
 
-        def total(rows):
+        def total(rows, contracts: bool = False):
             out: dict[str, dict] = {}
             for r in rows:
                 b = out.setdefault(r["ticker"], {"ticker": r["ticker"], "n": 0, "money": 0.0, "bull": 0.0, "bear": 0.0, "pin": 0.0, "unk": 0.0, "mid": 0.0, "combo": 0.0, "ultra": 0})
@@ -1229,6 +1259,12 @@ class Tape:
                 else:
                     b["unk"] += r["money"]
                 b["ultra"] += r["ultra"]
+            if contracts:  # 期权合计：每个标的附上金额前 3 的合约
+                by: dict[str, list[dict]] = defaultdict(list)
+                for r in rows:
+                    by[r["ticker"]].append(r)
+                for b in out.values():
+                    b["top_contracts"] = top_contracts(by[b["ticker"]])
             return sorted(out.values(), key=lambda b: -b["money"])
 
         def recent(rows, slim):  # 最新 300 笔，加上全天所有超大单
@@ -1241,6 +1277,6 @@ class Tape:
         lag = sorted(self.lag)
         return {"day": self.day, "option_day": self.opt_day, "now": now.strftime("%H:%M:%S"), "top": TOP, "live": self.active(), "index": self.index,
                 "options": recent(self.orders, pack_option), "dark": recent(dark, slim_dark),
-                "option_total": total(self.orders), "dark_total": total(dark), "errors": sorted(self.err), "lag": round(lag[len(lag) // 2], 1) if lag else None,
+                "option_total": total(self.orders, contracts=True), "dark_total": total(dark), "errors": sorted(self.err), "lag": round(lag[len(lag) // 2], 1) if lag else None,
                 "option_live": self.option_live(), "option_sync": self.option_sync, "dark_sync": self.dark_sync, "option_ready": bool(self.known), "dark_ready": f"{len(self.dark_done)}/{len(self.dark_names)}"
                 if len(self.dark_done) < len(self.dark_names) else "", "stale": self.active() and bool(self.ok) and time.time() - self.ok.get("暗池", 0) > 30}
