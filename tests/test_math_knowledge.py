@@ -22,3 +22,16 @@ class MathTests(unittest.TestCase):
             self.assertEqual(collect(p,"probability",f),1)
             self.assertEqual(collect(p,"probability",f),0)
             self.assertNotIn("abstract",p.read_text())
+
+    def test_batch_resume(self):
+        from knowledge_learning.math_collect import batch
+        import json
+        with tempfile.TemporaryDirectory() as d:
+            p=Path(d)/"index.json"
+            s=Path(d)/"state.json"
+            def f(category,cursor,recent):
+                return [{"DOI":"10.1234/"+category+cursor,"title":["Example"]}], "next" if cursor=="*" else None
+            self.assertEqual(batch(p,s,fetcher=f,pause=lambda _:None),18)
+            self.assertEqual(batch(p,s,fetcher=f,pause=lambda _:None),18)
+            self.assertEqual(batch(p,s,fetcher=f,pause=lambda _:None),0)
+            self.assertEqual(len(json.loads(p.read_text())),36)
