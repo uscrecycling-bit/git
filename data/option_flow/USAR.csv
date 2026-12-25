@@ -1,2 +1,3 @@
 session_date,ticker,call_volume,put_volume,pc_volume,call_premium,put_premium,pc_premium,big_trades,big_premium,big_call_premium,big_put_premium,ultra_trades,multileg_premium,multileg_share,single_call_premium,single_put_premium
 2026-12-23,USAR,199114,46664,0.2344,12649111,4310918,0.3408,3,842354,563354,279000,0,0,0.0,563354,279000
+2026-12-24,USAR,78989,16896,0.2139,2955458,1063234,0.3598,0,0,0,0,0,0,,0,0
