@@ -1,0 +1,205 @@
+{
+  "schema_version": 1,
+  "scope": "citation_metadata_and_reviewed_research_status_only",
+  "source_text_included": false,
+  "module_id": "G-MATH05",
+  "module_title": "Optimal Transport, Market Structure Shifts & Original Cross-Domain Alpha (OFSA)",
+  "created_date": "2026-12-25",
+  "author": "Grok Bot",
+  "branch": "research/g-math05-optimal-transport-alpha",
+  "governance": {
+    "production_weight": 0,
+    "calibration_status": "UNCALIBRATED",
+    "research_status": "RESEARCH_CANDIDATE_ONLY",
+    "unauthorized_historical_backtest": false,
+    "alters_v3_framework": false,
+    "alters_frozen_o02_o03_o04": false
+  },
+  "sources": [
+    {
+      "id": "villani2009_ot",
+      "authors": [
+        "Cédric Villani"
+      ],
+      "year": 2009,
+      "title": "Optimal Transport: Old and New",
+      "venue": "Springer, Grundlehren der mathematischen Wissenschaften Vol. 338",
+      "doi": "10.1007/978-3-540-71050-9",
+      "role": "Foundational theory: Kantorovich duality, 1D quantile closed-form, Wasserstein metric geometry"
+    },
+    {
+      "id": "peyre_cuturi2019_cot",
+      "authors": [
+        "Gabriel Peyré",
+        "Marco Cuturi"
+      ],
+      "year": 2019,
+      "title": "Computational Optimal Transport: With Applications to Data Science",
+      "venue": "Foundations and Trends in Machine Learning, 11(5-6), 355-607",
+      "doi": "10.1561/2200000073",
+      "role": "Discrete OT, entropic regularization, log-domain Sinkhorn algorithms and complexity"
+    },
+    {
+      "id": "cuturi2013_sinkhorn",
+      "authors": [
+        "Marco Cuturi"
+      ],
+      "year": 2013,
+      "title": "Sinkhorn Distances: Lightspeed Computation of Optimal Transport",
+      "venue": "NeurIPS 2013, Vol. 26",
+      "role": "Entropic regularized OT formulation and fast matrix scaling"
+    },
+    {
+      "id": "feydy2019_sinkhorn_div",
+      "authors": [
+        "Jean Feydy",
+        "Thibault Séjourné",
+        "François-Xavier Vialard",
+        "Shun-ichi Amari",
+        "Alain Trouvé",
+        "Gabriel Peyré"
+      ],
+      "year": 2019,
+      "title": "Interpolating between Optimal Transport and MMD using Sinkhorn Divergences",
+      "venue": "AISTATS 2019, PMLR 89:2681-2690",
+      "role": "Debiased Sinkhorn divergence S_eps(mu, nu) >= 0 with S_eps(mu, mu) = 0"
+    },
+    {
+      "id": "schmitzer2019_stabilized",
+      "authors": [
+        "Bernhard Schmitzer"
+      ],
+      "year": 2019,
+      "title": "Stabilized Sparse Scaling Algorithms for Entropy Regularized Transport Problems",
+      "venue": "SIAM Journal on Scientific Computing, 41(3), A1443-A1481",
+      "doi": "10.1137/16M1106018",
+      "role": "Log-domain stabilization and epsilon-scaling warm-start schedules"
+    },
+    {
+      "id": "irpino_romano2007_w2_decomp",
+      "authors": [
+        "Antonio Irpino",
+        "Elvira Romano"
+      ],
+      "year": 2007,
+      "title": "Optimal Histogram Representation of Large Data Sets: Fisher vs Piecewise Linear Approximation / Wasserstein Distance Decomposition",
+      "venue": "RNTI / COMPSTAT & del Barrio et al. (1999) Annals of Statistics",
+      "role": "Exact orthogonal Location-Scale-Shape decomposition of 1D W2^2"
+    },
+    {
+      "id": "horvath_issa_muguruza2021_wregimes",
+      "authors": [
+        "Blanka Horvath",
+        "Zacharia Issa",
+        "Aitor Muguruza"
+      ],
+      "year": 2021,
+      "title": "Clustering Market Regimes using the Wasserstein Distance",
+      "venue": "SSRN / Quantitative Finance",
+      "role": "Financial market regime shift detection via rolling empirical Wasserstein distances"
+    }
+  ],
+  "research_candidates": [
+    {
+      "candidate_id": "G-MATH05-W1W2-DECOMP",
+      "name": "Exact 1D Wasserstein-1/2 & Location-Scale-Shape Orthogonal Decomposition",
+      "sqrc_mapping": [
+        "O13",
+        "O14",
+        "M01"
+      ],
+      "status": "RESEARCH_CANDIDATE_ONLY",
+      "production_weight": 0,
+      "calibration_status": "UNCALIBRATED",
+      "implementation_path": "research/g_math05_optimal_transport.py::wasserstein_1d_exact",
+      "failure_conditions": [
+        "1D only; ignores cross-variable dependence structure",
+        "Sensitive to extreme outliers in W2 due to quadratic ground cost"
+      ]
+    },
+    {
+      "candidate_id": "G-MATH05-SINKHORN-DIV",
+      "name": "Log-Domain Stabilized Multi-Dimensional Sinkhorn Divergence",
+      "sqrc_mapping": [
+        "O08",
+        "O13",
+        "O14",
+        "M01"
+      ],
+      "status": "RESEARCH_CANDIDATE_ONLY",
+      "production_weight": 0,
+      "calibration_status": "UNCALIBRATED",
+      "implementation_path": "research/g_math05_optimal_transport.py::sinkhorn_divergence",
+      "failure_conditions": [
+        "Sample complexity O(n^(-1/d)) degrades rapidly for d > 4 on short windows",
+        "Cost matrix sensitive to feature scaling if not causally standardized",
+        "Large epsilon blurs geometry toward MMD; tiny epsilon requires O(1/eps) iterations"
+      ]
+    },
+    {
+      "candidate_id": "G-MATH05-SHIFT-DETECTOR",
+      "name": "Strictly Causal Rolling Market Structure Shift Detector",
+      "sqrc_mapping": [
+        "M01",
+        "O14"
+      ],
+      "status": "RESEARCH_CANDIDATE_ONLY",
+      "production_weight": 0,
+      "calibration_status": "UNCALIBRATED",
+      "implementation_path": "research/g_math05_optimal_transport.py::detect_market_structure_shifts",
+      "failure_conditions": [
+        "Detection lag proportional to recent window length w",
+        "Requires stationary baseline length L >= 30 for stable empirical quantiles"
+      ]
+    },
+    {
+      "candidate_id": "G-MATH05-OFSA-V0.1",
+      "name": "OT-Flow-Surface Asymmetry (OFSA) — Original Cross-Domain Alpha Candidate",
+      "sqrc_mapping": [
+        "O03",
+        "O05",
+        "O08",
+        "O13"
+      ],
+      "status": "RESEARCH_CANDIDATE_ONLY",
+      "production_weight": 0,
+      "calibration_status": "UNCALIBRATED",
+      "implementation_path": "research/g_math05_optimal_transport.py::compute_ofsa_snapshot",
+      "pre_registered_gate": {
+        "directionality": "two_sided",
+        "min_independent_forward_windows": 12,
+        "p_value_threshold": 0.01,
+        "overlapping_sample_adjustment": "Newey-West or block bootstrap",
+        "multiplicity_adjustment": "Holm-Bonferroni",
+        "benchmark": "matched_exposure_SPY_after_costs"
+      },
+      "failure_conditions": [
+        "Sparse or stale option quotes / wide NBBO spreads distorting strike exposure weights",
+        "High-frequency microstructure noise without O15 liquidity filtering",
+        "Uncalibrated raw score; must not be interpreted as directional probability"
+      ]
+    }
+  ],
+  "experiment_results": [
+    {
+      "experiment_id": "EXP-G-MATH05-SYNTH-20261225",
+      "date": "2026-12-25",
+      "kind": "synthetic_boundary_and_counterexample_unit_tests",
+      "historical_backtest": false,
+      "test_file": "research/test_g_math05_optimal_transport.py",
+      "tests_total": 15,
+      "tests_passed": 15,
+      "tests_failed": 0,
+      "key_verifications": [
+        "W1/W2 metric axioms (non-negativity, identity, symmetry, triangle inequality) on weighted/unweighted distributions",
+        "Exact Gaussian W2^2 closed-form recovery and orthogonal Location+Scale+Shape=W2^2 identity",
+        "Pure shape/skew shift detection (matched mean=0, std=1 -> shape_share > 99%)",
+        "Disjoint-support finite smooth transport where KL = +inf",
+        "Sinkhorn divergence debiased identity S_eps(mu, mu) = 0 vs raw OT_eps(mu, mu) > 0",
+        "Log-domain small-eps stability (eps=0.01 marginal error < 1e-7; eps=1e-3 strictly finite)",
+        "Strict causal prefix invariance (zero lookahead under +/-1e5 future perturbation)",
+        "OFSA directional asymmetry, pure symmetric broadening suppression (OFSA = 0), and entropy gating"
+      ]
+    }
+  ]
+}
