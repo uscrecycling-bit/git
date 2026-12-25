@@ -159,7 +159,7 @@ def test_html_new_controls_and_encoding():
     assert not raw.startswith(b"\xef\xbb\xbf")
     html = raw.decode("utf-8")
     assert "<\\/script>" not in html
-    for keep in ('id="top"', 'id="ultra"', 'id="act"', 'id="oneleg"', 'id="detail"', 'id="pick"', 'id="size"', 'id="sound"', 'id="tabs"'):
+    for keep in ('id="top"', 'id="act"', 'id="oneleg"', 'id="pick"', 'id="sound"', 'id="tabs"'):
         assert keep in html
     assert 'id="oneleg"' in html and ">仅单腿</button>" in html and "localStorage.setItem('oneleg'" in html
     assert "r.legs.length===1" in html

@@ -213,7 +213,7 @@ class TestOcimV231Integration(unittest.TestCase):
             op = urllib.request.build_opener(urllib.request.ProxyHandler({}))
             html = op.open(url + "/").read().decode("utf-8")
             self.assertIn("实时大单", html)
-            self.assertIn('id="detail"', html)
+            self.assertNotIn('id="detail"', html)
             self.assertIn("赌停位", html)
             self.assertIn("scrollCard", html)
 
@@ -393,7 +393,11 @@ class TestActionableFilter(unittest.TestCase):
         self.assertIn(">异常大单</button>", html)
         self.assertIn("localStorage.getItem('actionable')", html)
         self.assertIn("localStorage.setItem('actionable'", html)
-        for keep in ('id="top"', 'id="ultra"', 'id="oneleg"', 'id="detail"', 'id="pick"', 'id="size"', 'id="sound"', 'id="tabs"'):
+        for keep in ('id="top"', 'id="oneleg"', 'id="pick"', 'id="sound"', 'id="tabs"'):
+            self.assertIn(keep, html)
+        for gone in ('id="ultra"', 'id="detail"', 'id="size"', 'id="nobox"', 'id="noidx"'):
+            self.assertNotIn(gone, html)
+        for keep in ():
             self.assertIn(keep, html)
         import re
         import shutil

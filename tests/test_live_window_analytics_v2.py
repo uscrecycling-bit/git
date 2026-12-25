@@ -124,22 +124,19 @@ def test_slim_order_exposes_flags():
 
 
 def test_html_filters_persist_and_mobile_badge():
-    assert 'id="noidx"' in HTML and "排除指数" in HTML
+    assert 'id="noidx"' not in HTML and "排除指数" not in HTML  # 指数期权默认静默隐藏
     assert 'id="nofr"' in HTML and "藏场内/展期" in HTML
-    assert "localStorage.setItem('no_idx'" in HTML and "localStorage.setItem('no_floor_roll'" in HTML
-    assert "noIdx,noFR" in HTML  # 计入手机「筛选」徽标
+    assert "localStorage.setItem('no_floor_roll'" in HTML
     fmore = HTML[HTML.index('id="fmore"'):HTML.index("</nav>")]
-    assert 'id="noidx"' in fmore and 'id="nofr"' in fmore
-    assert "noIdx&&IDX.has" in HTML and "noFR&&floorRoll" in HTML
+    assert 'id="nofr"' in fmore
+    assert "!pick&&IDX.has" in HTML and "noFR&&floorRoll" in HTML
 
 
 # ---------- 2. 盘中净流 ----------
 def test_html_net_premium_strip():
-    assert 'id="netprem"' in HTML
-    assert "function drawNet" in HTML
-    assert "drawNet(s.options.filter(keep))" in HTML  # 跟随当前筛选
-    assert "09:30" in HTML and "12:00" in HTML and "16:00" in HTML
-    assert "r.side==='bull'||r.side==='bear'" in HTML
+    assert 'id="flow"' in HTML and "今日分时" in HTML and "每日记录" in HTML
+    assert "function drawFlow" in HTML
+    assert "Net Call" in HTML and "Net Put" in HTML
 
 
 # ---------- 5. 期权墙 ----------
@@ -199,8 +196,8 @@ def test_html_dark_levels_and_repeat_badge_and_no_bom():
     assert not raw.startswith(b"\xef\xbb\xbf")
     assert ("<" + chr(92) + "/script>") not in HTML
     assert "暗池关键价位" in HTML and "top_levels" in HTML and "距现价" in HTML
-    assert "连击 x" in HTML and "pill rep" in HTML
-    for keep in ("重点", "超大单", "异常大单", "仅单腿", "按金额", "详细", "最热合约", 'id="filters"'):
+    assert "Repeat x" in HTML and "fp rep" in HTML
+    for keep in ("重点", "异常大单", "仅单腿", "按金额", "最热合约", 'id="filters"'):
         assert keep in HTML
 
 

@@ -103,8 +103,8 @@ def test_confirmed_opening_true_false_boundary_and_missing_oi():
 def test_false_opening_is_never_called_closing():
     # UI only adds the badge when confirmed_opening is true
     assert "r.confirmed_opening)tr.children[at].append(openPill())" in HTML
-    assert "确认开仓" in HTML
-    assert "平仓" not in HTML[HTML.index("确认开仓") - 30: HTML.index("确认开仓") + 30]
+    assert "Opening" in HTML
+    assert "平仓" not in HTML[HTML.index("Opening") - 30: HTML.index("Opening") + 30]
 
 
 # ---------- spread ----------
@@ -253,5 +253,5 @@ def test_html_shows_badges_without_new_top_buttons():
     assert HTML.count("<script") == 1
     nav = HTML[HTML.index("<nav>"):HTML.index("</nav>")]
     assert "确认开仓" not in nav and "宽价差" not in nav
-    assert "确认开仓" in HTML and "宽价差" in HTML and "EWMA兜底" in HTML
+    assert "Opening" in HTML and "Wide Spread" in HTML and "EWMA" in HTML
     assert "quote_source==='ewma_fallback'" in HTML

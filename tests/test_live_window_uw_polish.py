@@ -30,13 +30,12 @@ def test_duplicate_single_button_removed_only_oneleg_remains():
 
 
 def test_ultra_moved_into_drawer_and_actionable_stays_primary():
-    assert 'id="ultra"' not in PRIMARY and 'id="ultra"' in DRAWER
-    assert "纯金额≥1000万" in DRAWER
+    assert 'id="ultra"' not in HTML and "纯金额≥1000万" not in HTML
     assert 'id="act"' in PRIMARY and "异常大单" in PRIMARY and 'id="top"' in PRIMARY
 
 
 def test_font_and_sound_live_in_drawer_on_desktop_and_mobile():
-    for bid in ('id="size"', 'id="sound"', 'id="nobox"', 'id="noidx"', 'id="nofr"', 'id="oneleg"', 'id="byamt"', 'id="detail"', 'id="pick"'):
+    for bid in ('id="sound"', 'id="nofr"', 'id="oneleg"', 'id="byamt"', 'id="pick"'):
         assert bid in DRAWER and bid not in PRIMARY, bid
     assert 'id="filters"' in PRIMARY
     # 桌面端筛选抽屉默认收起，点「筛选」展开
@@ -58,9 +57,8 @@ def test_demo_box_hidden_by_default_and_toggle_persisted():
     boxes = [o for o in s["options"] if o["is_box_spread"]]
     assert boxes and all(o["ticker"] == "SPX" and len(o["legs"]) == 4 for o in boxes)
     assert all("is_box_spread" in o for o in s["options"])
-    assert "let hideBox=true" in HTML and "localStorage.getItem('hide_box')!=='0'" in HTML
-    assert "localStorage.setItem('hide_box'" in HTML
-    assert "hideBox&&r.is_box_spread" in HTML and ">藏借贷</button>" in HTML
+    assert "const hideBox=true" in HTML
+    assert "hideBox&&r.is_box_spread" in HTML and ">藏借贷</button>" not in HTML and 'id="nobox"' not in HTML
 
 
 # ---------- 3. 追价 / 砸盘连击 ----------

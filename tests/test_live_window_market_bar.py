@@ -161,7 +161,7 @@ def test_html_market_bar_below_toolbar_and_english_terms():
     for word in ("Call Wall", "Put Wall", "Gamma Flip", "1-Day Expected Move", "正Gamma", "负Gamma", "看大单"):
         assert word in HTML, word
     assert "grid-template-columns:repeat(2,minmax(0,1fr))" in HTML
-    assert "noIdx=false" in HTML  # 看大单 会关掉「排除指数」
+    assert "noidx" not in HTML  # 「排除指数」按钮已删除，看大单 不再引用它
     assert not (ROOT / "scripts" / "live_window.html").read_bytes().startswith(b"\xef\xbb\xbf")
     assert len(re.findall(r"<script>(.*?)</script>", HTML, re.S)) == 1
 
