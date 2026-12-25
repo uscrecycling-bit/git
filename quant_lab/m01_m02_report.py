@@ -43,15 +43,16 @@ def load_universe(kline_dir):
         for sym,df in universe.items():
             lag = (latest - df["date"].max()).days
             if lag > 7: quality["stale"][sym] = f"lag {lag}d"
+    quality["pool_size"]=quality["files"]  # 预定股票池=目录内全部标的，载入失败计入覆盖率损失
     return universe, quality
 
-def breadth_series(universe, windows=(20,50,200)):
+def breadth_series(universe, windows=(20,50,200), pool_size=None):
     """逐日广度。每个指标用自己的有效样本分母（有足够历史算均线/52周的标的），
     分别算覆盖率=有效样本/股票池，<80% 置 NaN（V1.1 P0-1）。
     McClellan：低覆盖日 ratio 置 NaN，EMA 用 adjust=False 且跳过 NaN 不污染（P0-3）。"""
     if not universe: return pd.DataFrame()
     closes = pd.DataFrame({s:df.set_index("date")["Close"] for s,df in universe.items()}).sort_index()
-    n_pool = closes.shape[1]
+    n_pool = pool_size or closes.shape[1]  # 分母=预定股票池，缺失/失败计入损失
     out = pd.DataFrame(index=closes.index)
     for w in windows:
         ma = closes.rolling(w).mean()
@@ -86,16 +87,40 @@ def breadth_series(universe, windows=(20,50,200)):
     out["coverage"] = closes.notna().sum(axis=1)/n_pool
     return out
 
-def freshness_check(latest_date, today=None):
-    """全局新鲜度：以最近已完成交易日（工作日近似，节假日未建模并明示）为基准（P0-2）。"""
-    from datetime import date, timedelta
-    today = today or date.today()
-    ref = today - timedelta(days=1)
-    while ref.weekday() >= 5: ref -= timedelta(days=1)
-    lag = (ref - latest_date).days if latest_date else None
-    return {"reference_trading_day":str(ref),"latest_data_date":str(latest_date) if latest_date else None,
-            "lag_calendar_days":lag,"is_fresh":bool(lag is not None and lag<=1),
-            "note":"工作日近似，未建模美股节假日；lag>1 视为过期，报告须明示"}
+NYSE_HOLIDAYS={"2025-01-01","2025-01-20","2025-02-17","2025-04-18","2025-05-26","2025-06-19","2025-07-04","2025-09-01","2025-11-27","2025-12-25",
+"2026-01-01","2026-01-19","2026-02-16","2026-04-03","2026-05-25","2026-06-19","2026-07-03","2026-09-07","2026-11-26","2026-12-25",
+"2027-01-01","2027-01-18","2027-02-15","2027-03-26","2027-05-31","2027-06-18","2027-07-05","2027-09-06","2027-11-25","2027-12-24"}
+def _is_trading_day(d):
+    return d.weekday()<5 and str(d) not in NYSE_HOLIDAYS
+def last_completed_trading_day(now_et=None):
+    """美东16:00收盘后当日算已完成；收盘前取上一交易日。"""
+    from datetime import datetime, timedelta
+    try:
+        from zoneinfo import ZoneInfo
+        now_et = now_et or datetime.now(ZoneInfo("America/New_York"))
+    except Exception:
+        now_et = now_et or datetime.now()
+    d = now_et.date()
+    if not (_is_trading_day(d) and now_et.hour>=16):
+        d -= timedelta(days=1)
+        while not _is_trading_day(d): d -= timedelta(days=1)
+    return d
+def freshness_check(latest_date, today=None, now_et=None):
+    """全局新鲜度：NYSE交易日历+美东收盘为基准（V1.1.1）。"""
+    ref = last_completed_trading_day(now_et) if today is None else today
+    lag=None
+    if latest_date:
+        lag=0; d=latest_date
+        from datetime import timedelta
+        while d<ref:
+            d+=timedelta(days=1)
+            if _is_trading_day(d): lag+=1
+    fresh = bool(lag is not None and lag==0)
+    return {"reference_trading_day":str(ref),
+            "latest_data_date":str(latest_date) if latest_date else None,
+            "lag_trading_days":lag,"is_fresh":fresh,
+            "stale_warning":None if fresh else f"⚠ 数据过期：最新 {latest_date}，最近已完成交易日 {ref}，滞后 {lag} 个交易日，不得当最新行情",
+            "note":"NYSE节假日表+美东16:00收盘"}
 
 def weinstein_stage(df):
     """温斯坦阶段：150日均线斜率+价格位置（与 M02 文档口径一致）。"""
@@ -140,7 +165,10 @@ def stage_migration_matrix(universe, offset=20):
     for sym in now:
         matrix.setdefault(prev[sym],{}).setdefault(now[sym],0)
         matrix[prev[sym]][now[sym]]+=1
-    return {"offset_trading_days":offset,"matrix":matrix}
+    dates=sorted({d for df in universe.values() for d in df["date"]})
+    return {"offset_trading_days":offset,"matrix":matrix,
+            "current_date":str(dates[-1].date()) if dates else None,
+            "previous_date":str(dates[-1-offset].date()) if len(dates)>offset else None}
 
 def divergence_scan(breadth, index_close, lookback=63):
     """指数创新高而广度不创新高（或反之）背离扫描。观察层描述，非信号。"""
@@ -161,13 +189,15 @@ def signal_correlation(breadth):
     """M01 内部信号相关性矩阵（去冗余依据）：|r|>0.7 视为同源。"""
     cols = [c for c in ("above_ma20_pct","above_ma50_pct","above_ma200_pct","mcclellan","nh_pct") if c in breadth]
     sub = breadth[cols].dropna()
-    corr = sub.corr() if len(sub)>=3 else breadth[cols].corr()
+    pair_n={a:{b:int(breadth[[a,b]].dropna().shape[0]) for b in cols} for a in cols}
+    corr = sub.corr() if len(sub)>=30 else pd.DataFrame(np.nan,index=cols,columns=cols)
     redundant = []
     for i,a in enumerate(cols):
         for b in cols[i+1:]:
             if abs(corr.loc[a,b]) > 0.7: redundant.append({"pair":[a,b],"r":round(float(corr.loc[a,b]),3)})
     return {"matrix":{a:{b:(None if pd.isna(corr.loc[a,b]) else round(float(corr.loc[a,b]),3)) for b in cols} for a in cols},
-            "effective_samples":int(len(sub)),
+            "effective_samples":int(len(sub)),"pairwise_samples":pair_n,
+            "min_samples_required":30,
             "window":{"start":str(sub.index[0].date()) if len(sub) else None,
                       "end":str(sub.index[-1].date()) if len(sub) else None},
             "high_correlation_pairs":redundant,
@@ -187,7 +217,9 @@ def flow_anomalies(flow_dir, top=10):
             amt = pd.to_numeric(df.get("成交额"),errors="coerce")
             net = pd.to_numeric(df.get("主动净流入"),errors="coerce")
             ratio = (net/amt.replace(0,np.nan)).where(amt.notna() & net.notna())
-            s = pd.Series(ratio.values,index=df["date"]).dropna()
+            s = pd.Series(ratio.values,index=df["date"])
+            s = s[np.isfinite(s)].sort_index()
+            s = s[~s.index.duplicated(keep="last")].dropna()
             if len(s): series[fn[:-4]] = s
             else: missing.append(fn[:-4])
         except Exception:
@@ -198,13 +230,15 @@ def flow_anomalies(flow_dir, top=10):
     for sym,s in series.items():
         hist = s[s.index<=common_date]
         if common_date not in hist.index or len(hist)<20: continue
-        cur = float(hist.loc[common_date]); h = hist.iloc[:-1]
+        cur = float(hist.loc[common_date]); h = hist[hist.index<common_date]  # 严格早于观察日
         pct = float((h<cur).mean()*100)
         sd=h.std(ddof=1)
-        z = float((cur-h.mean())/sd) if sd>0 else (0.0 if cur==h.mean() else float(10*np.sign(cur-h.mean())))
+        z = float((cur-h.mean())/sd) if sd>0 else None  # 零方差不人为赋z
         rows.append({"symbol":sym,"date":str(common_date.date()),"net_inflow_ratio":cur,
                      "history_percentile":round(pct,1),"z_score":round(z,2) if z is not None else None,
-                     "history_days":int(len(h))})
+                     "history_days":int(len(h)),
+                     "anomaly_state":("extreme" if (z is not None and abs(z)>=3) or pct>=99 or pct<=1
+                                      else "elevated" if (z is not None and abs(z)>=2) else "normal")})
     rows.sort(key=lambda r:abs(r["z_score"] or 0),reverse=True)
     return {"common_date":str(common_date.date()),"top_anomalies":rows[:top],
             "unreadable":missing,"scanned":len(rows),
@@ -227,9 +261,9 @@ def build_report(kline_dir, flow_dir, out_dir, index_symbol="SPY"):
                         "data_quality":quality,"error":"empty_universe"}}
         os.makedirs(out_dir,exist_ok=True)
         with open(os.path.join(out_dir,"m01-m02-report.json"),"w") as f:
-            json.dump(_clean(report),f,ensure_ascii=False,indent=1)
+            json.dump(_clean(report),f,ensure_ascii=False,indent=1,allow_nan=False)
         return report
-    breadth = breadth_series(universe)
+    breadth = breadth_series(universe, pool_size=quality.get("pool_size"))
     stages_now = stage_distribution(universe)
     stages_prev = stage_distribution(universe, asof_offset=20)
     idx_close = universe[index_symbol].set_index("date")["Close"] if index_symbol in universe else pd.Series(dtype=float)
@@ -253,12 +287,13 @@ def build_report(kline_dir, flow_dir, out_dir, index_symbol="SPY"):
     }
     os.makedirs(out_dir,exist_ok=True)
     with open(os.path.join(out_dir,"m01-m02-report.json"),"w") as f:
-        json.dump(_clean(report),f,ensure_ascii=False,indent=1,default=str)
-    _charts(breadth, stages_now, idx_close, out_dir)
+        json.dump(_clean(report),f,ensure_ascii=False,indent=1,default=str,allow_nan=False)
+    _charts(breadth, stages_now, idx_close, out_dir,
+            stale_warning=report["meta"]["freshness"].get("stale_warning"))
     _markdown(report, out_dir)
     return report
 
-def _charts(breadth, stages, idx_close, out_dir):
+def _charts(breadth, stages, idx_close, out_dir, stale_warning=None):
     import matplotlib; matplotlib.use("Agg")
     import matplotlib.pyplot as plt
     fig,axes = plt.subplots(2,2,figsize=(13,8))
@@ -277,7 +312,9 @@ def _charts(breadth, stages, idx_close, out_dir):
         bb = b["above_ma50_pct"]
         axes[1,1].plot(bb.index,bb,label="Breadth %MA50")
         axes[1,1].legend(); axes[1,1].set_title("Index vs breadth (divergence check)")
-    fig.suptitle(f"SQRC M01-M02 institutional report · {ALGO_VERSION} · observation, weight 0")
+    title=f"SQRC M01-M02 institutional report · {ALGO_VERSION} · observation, weight 0"
+    if stale_warning: title += "\nSTALE DATA - not latest market data"
+    fig.suptitle(title)
     plt.tight_layout(); plt.savefig(os.path.join(out_dir,"m01-m02-charts.png"),dpi=130); plt.close()
 
 def _markdown(report, out_dir):
@@ -288,7 +325,8 @@ def _markdown(report, out_dir):
            f"- 数据来源：{m['source']['note']}",
            f"- 数据质量：文件 {q['files']}，载入 {q['loaded']}，跳过 {len(q['skipped'])}，"
            f"最新日期 {q.get('latest_date')}，过期标的 {len(q['stale'])} 个",
-           f"- 缺失/跳过：{q['skipped'] or '无'}；过期：{q['stale'] or '无'}","",
+           f"- 缺失/跳过：{q['skipped'] or '无'}；过期：{q['stale'] or '无'}",
+           f"- {m['freshness'].get('stale_warning') or '数据新鲜'}","",
            f"## M01 广度（{report['m01_breadth_date']}）",
            "```json",json.dumps(report["m01_breadth_latest"],ensure_ascii=False,indent=1),"```","",
            "## M02 温斯坦阶段分布"]
