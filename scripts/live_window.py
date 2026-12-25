@@ -65,6 +65,7 @@ class Demo:
             self.tick()
         self.samples()  # 两笔固定样本：一笔 ≥1000 万的异常大单，一笔其他条件都满足但不到 1000 万
         self.repeats()  # 固定样本：TSLA 同一张 Put 连打 3 笔 → 连击 x3
+        self.polish()  # 固定样本：追价连击、砸盘连击、SPX 箱式借贷、暗池延迟上报
 
     def _quote_for(self, price: float, word: str, ns: int, mode: str) -> list:
         if mode == "no_quote":
@@ -174,6 +175,39 @@ class Demo:
                    "side": "bear", "q": [price, price + 0.4, ns - 150_000_000], "deep": False, "how": "", "codes": "",
                    "ultra": lt.ultra("option", "TSLA", price * qty * 100)}
             self.tape.options.add([((sym, ns, price, qty), row)])
+
+    def _leg(self, t, right, strike, price, qty, side, ns, multi=False, exp="2027-01-15"):
+        sym = f"{t}{exp[2:4]}{exp[5:7]}{exp[8:]}{right}{int(round(strike * 1000)):08d}"
+        self.tape.volume.setdefault(sym, qty * 4)
+        self.tape.oi.setdefault(sym, qty * 6)
+        q = [price - 0.4, price, ns - 150_000_000] if side == "bull" else [price, price + 0.4, ns - 150_000_000]
+        row = {"ns": ns, "time": time.strftime("%H:%M:%S", time.localtime(ns / 1e9)), "ticker": t, "right": right, "strike": float(strike),
+               "exp": exp, "price": price, "size": qty, "money": price * qty * 100, "multi": multi, "symbol": sym,
+               "side": side, "q": q, "deep": False, "how": "", "codes": "", "ultra": lt.ultra("option", t, price * qty * 100)}
+        return (sym, ns, price, qty), row
+
+    def polish(self):
+        """固定样本：NVDA 150 Call 成交价一路抬高的 3 笔 → 追价连击；SPY 590 Put 成交价一路走低的 3 笔 → 砸盘连击；
+        SPX 5800/6000 箱式借贷（默认藏起来）；SPY 暗池一笔 45 分钟后才上报 → 延迟上报 +45m。"""
+        base = time.time_ns()
+        for i, price in enumerate((8.10, 8.45, 8.90)):
+            ns = base - (12 - i * 4) * 60 * 1_000_000_000 + 11 + i
+            self.tape.options.add([self._leg("NVDA", "C", 155.0, price, 1500 + i * 100, "bull", ns)])
+        for i, price in enumerate((9.60, 9.20, 8.75)):
+            ns = base - (11 - i * 4) * 60 * 1_000_000_000 + 21 + i
+            self.tape.options.add([self._leg("SPY", "P", 590.0, price, 3000 + i * 200, "bull", ns)])
+        ns = base - 9 * 60 * 1_000_000_000 + 31
+        box = [self._leg("SPX", "C", 5800.0, 210.0, 2000, "bull", ns, True),
+               self._leg("SPX", "C", 6000.0, 95.0, 2000, "bear", ns, True),
+               self._leg("SPX", "P", 6000.0, 150.0, 2000, "bull", ns, True),
+               self._leg("SPX", "P", 5800.0, 60.0, 2000, "bear", ns, True)]
+        self.tape.options.add(box)
+        trade_ns = base - 50 * 60 * 1_000_000_000
+        price, size = 594.80, 60_000
+        row = {"ns": trade_ns, "time": time.strftime("%H:%M:%S", time.localtime(trade_ns / 1e9)), "ticker": "SPY", "price": price,
+               "size": size, "money": price * size, "when": "", "side": "bull", "q": (594.78, 594.84), "ultra": lt.ultra("dark", "SPY", price * size),
+               "report_ns": trade_ns + 45 * 60 * 1_000_000_000, "conditions": ["@", "Z"]}
+        self.tape.dark.add([(("SPY", trade_ns, price, size), row)])
 
     def state(self):
         self.tick()

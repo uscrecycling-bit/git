@@ -93,9 +93,12 @@ def test_demo_has_repeat_badge_data_and_card():
     d = lw.Demo()
     s = d.state()
     reps = [o for o in s["options"] if o.get("repeat_count", 0) >= 2]
-    assert reps and all(o["repeat_label"] == f"连击 x{o['repeat_count']}" for o in reps)
+    ok = lambda o: o["repeat_label"] in {f"{w} x{o['repeat_count']}" for w in ("连击", "↑ 追价连击", "↓ 砸盘连击")}  # noqa: E731
+    assert reps and all(ok(o) for o in reps)
+    flat = [o for o in reps if o["ticker"] == "TSLA" and o["legs"][0]["strike"] == 440.0]
+    assert flat and all(o["repeat_label"] == f"连击 x{o['repeat_count']}" for o in flat)  # 成交价不变 → 普通连击
     card = d.card(reps[0]["id"])
-    assert card["repeat_count"] >= 2 and card["repeat_label"].startswith("连击 x")
+    assert card["repeat_count"] >= 2 and card["repeat_label"].endswith(f"连击 x{card['repeat_count']}")
     assert all("repeat_count" in o for o in s["options"])
 
 
