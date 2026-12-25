@@ -30,6 +30,7 @@ os.environ.setdefault("APCA_REALTIME", "1")
 
 from quant_lab import live_monitor as lm  # noqa: E402
 from quant_lab import live_tape as lt  # noqa: E402
+from quant_lab import live_flow_view as fv  # noqa: E402
 from quant_lab import option_sides as sides  # noqa: E402
 
 PORT, IDLE = 8765, 600
@@ -461,6 +462,62 @@ def market_bar(source, state: dict) -> list[dict]:
         return build_market_bar({}, {}, {}, None)
 
 
+
+# ---------- 大资金流：Net Call / Net Put 潮汐、每日记录、Top 5 ----------
+_flow_history: dict = {}
+
+
+def _history() -> fv.DailyFlowHistory:
+    path = fv.history_path(ROOT)
+    h = _flow_history.get(str(path))
+    if h is None:
+        h = _flow_history[str(path)] = fv.DailyFlowHistory(path)
+    return h
+
+
+def all_slim_orders(source) -> list[dict]:
+    """全天所有期权大单（页面列表只给最新 300 笔，资金流要用全天）。"""
+    tape = source.tape if isinstance(source, Demo) else source
+    today = lt.date.fromisoformat(tape.opt_day) if getattr(tape, "opt_day", None) else None
+    out = []
+    for o in list(getattr(tape, "orders", []) or []):
+        try:
+            spot = tape.context(o)[0] if tape.opt_day else None
+        except Exception:  # noqa: BLE001
+            spot = None
+        slim = lt.slim_order(o, spot=spot, today=today, volume_map=tape.volume, oi_map=tape.oi,
+                             meta_map=getattr(tape, "recorded_meta", None))
+        slim["how"] = o.get("how", "")
+        out.append(slim | {"flow": fv.flow_view(slim)})
+    return out
+
+
+def flow_payload(source, state: dict) -> dict:
+    """给页面的资金流数据；任何错误都不影响大单窗口。"""
+    try:
+        orders = all_slim_orders(source)
+        tape = source.tape if isinstance(source, Demo) else source
+        day = getattr(tape, "opt_day", None)
+        hist = _history()
+        if not isinstance(source, Demo):
+            try:
+                hist.record(day, orders)
+            except Exception:  # noqa: BLE001
+                pass
+        tops = fv.top_flows(orders)
+        return {"tide": fv.tide_bundle(orders), "history": hist.recent(), "top_inflow": tops["inflow"],
+                "top_outflow": tops["outflow"], "dark_top": fv.dark_top(state.get("dark_total") or []), "day": day}
+    except Exception:  # noqa: BLE001
+        return {"tide": {}, "history": [], "top_inflow": [], "top_outflow": [], "dark_top": [], "day": None}
+
+
+def attach_flow_views(state: dict) -> dict:
+    rows = []
+    for r in state.get("options") or []:
+        rows.append(r | {"flow": fv.flow_view(r)})
+    return state | {"options": rows}
+
+
 def hosts(port: int) -> set[str]:
     """允许的网址：本机，加上用户自己 Tailscale 网络里的这台电脑（手机用，WINDOW_HOST 由 window.ps1 给）。
 
@@ -484,8 +541,13 @@ def server(source, port: int) -> ThreadingHTTPServer:
                 return self.reply(200, "text/html; charset=utf-8", page.read_bytes())
             if self.path == "/data":
                 base = source.state()
-                state = base | {"version": hashlib.sha256(page.read_bytes()).hexdigest()[:12], "market_bar": market_bar(source, base)}  # 换了新版，开着的页面自己刷新
+                walls = fv.sanitize_walls(base.get("gex_walls") or {})  # 离现价过远的 Gamma Flip（如 QQQ 350）不显示
+                base = attach_flow_views(base | {"gex_walls": walls})
+                state = base | {"version": hashlib.sha256(page.read_bytes()).hexdigest()[:12], "market_bar": market_bar(source, base),
+                                "flow": flow_payload(source, base)}  # 换了新版，开着的页面自己刷新
                 return self.reply(200, "application/json", json.dumps(state, ensure_ascii=False, separators=(",", ":")).encode())
+            if self.path == "/api/flow_history":
+                return self.reply(200, "application/json", json.dumps({"history": _history().recent()}, ensure_ascii=False).encode())
             if got := re.fullmatch(r"/card/(\d{1,9})", self.path):
                 return self.reply(200, "application/json", json.dumps(source.card(int(got[1])), ensure_ascii=False).encode())
             if got := re.fullmatch(r"/dark/(\d{1,9})", self.path):
