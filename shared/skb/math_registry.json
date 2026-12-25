@@ -1,0 +1,187 @@
+{
+  "schema_version": 1,
+  "parent": "AME",
+  "knowledge_base": "SKB",
+  "scope": "research_only",
+  "categories": [
+    {
+      "id": "MRD-01",
+      "name": "概率论",
+      "topics": [
+        "Bayes",
+        "conditional probability",
+        "distributions"
+      ],
+      "status": "catalogued",
+      "formal_weight": 0
+    },
+    {
+      "id": "MRD-02",
+      "name": "数理统计",
+      "topics": [
+        "HAC",
+        "bootstrap",
+        "hypothesis testing"
+      ],
+      "status": "catalogued",
+      "formal_weight": 0
+    },
+    {
+      "id": "MRD-03",
+      "name": "线性代数",
+      "topics": [
+        "SVD",
+        "PCA",
+        "covariance"
+      ],
+      "status": "catalogued",
+      "formal_weight": 0
+    },
+    {
+      "id": "MRD-04",
+      "name": "信息论",
+      "topics": [
+        "entropy",
+        "conditional mutual information"
+      ],
+      "status": "catalogued",
+      "formal_weight": 0
+    },
+    {
+      "id": "MRD-05",
+      "name": "随机过程",
+      "topics": [
+        "Markov",
+        "Hawkes",
+        "Brownian"
+      ],
+      "status": "catalogued",
+      "formal_weight": 0
+    },
+    {
+      "id": "MRD-06",
+      "name": "时间序列",
+      "topics": [
+        "HMM",
+        "GARCH",
+        "HAR-RV"
+      ],
+      "status": "catalogued",
+      "formal_weight": 0
+    },
+    {
+      "id": "MRD-07",
+      "name": "随机微积分",
+      "topics": [
+        "Ito",
+        "BSM",
+        "stochastic differential equations"
+      ],
+      "status": "catalogued",
+      "formal_weight": 0
+    },
+    {
+      "id": "MRD-08",
+      "name": "最优化",
+      "topics": [
+        "convex",
+        "robust optimization"
+      ],
+      "status": "catalogued",
+      "formal_weight": 0
+    },
+    {
+      "id": "MRD-09",
+      "name": "非线性动力学",
+      "topics": [
+        "change points",
+        "nonlinear dynamics"
+      ],
+      "status": "catalogued",
+      "formal_weight": 0
+    },
+    {
+      "id": "MRD-10",
+      "name": "信号处理",
+      "topics": [
+        "Kalman",
+        "wavelets",
+        "Fourier"
+      ],
+      "status": "catalogued",
+      "formal_weight": 0
+    },
+    {
+      "id": "MRD-11",
+      "name": "随机矩阵",
+      "topics": [
+        "covariance denoising"
+      ],
+      "status": "catalogued",
+      "formal_weight": 0
+    },
+    {
+      "id": "MRD-12",
+      "name": "极值与依赖",
+      "topics": [
+        "EVT",
+        "Copula",
+        "expected shortfall"
+      ],
+      "status": "catalogued",
+      "formal_weight": 0
+    },
+    {
+      "id": "MRD-13",
+      "name": "图论",
+      "topics": [
+        "network dependence"
+      ],
+      "status": "catalogued",
+      "formal_weight": 0
+    },
+    {
+      "id": "MRD-14",
+      "name": "博弈论",
+      "topics": [
+        "market microstructure"
+      ],
+      "status": "catalogued",
+      "formal_weight": 0
+    },
+    {
+      "id": "MRD-15",
+      "name": "计算数学",
+      "topics": [
+        "Monte Carlo",
+        "numerical solvers"
+      ],
+      "status": "catalogued",
+      "formal_weight": 0
+    },
+    {
+      "id": "MRD-16",
+      "name": "统计学习",
+      "topics": [
+        "regularization",
+        "calibration",
+        "conformal prediction"
+      ],
+      "status": "catalogued",
+      "formal_weight": 0
+    }
+  ],
+  "research_links": [
+    {
+      "id": "MATH01",
+      "category_ids": [
+        "MRD-02",
+        "MRD-03",
+        "MRD-04"
+      ],
+      "pr": 275,
+      "status": "draft_unvalidated"
+    }
+  ],
+  "source_text_included": false
+}
