@@ -12,7 +12,7 @@ from datetime import datetime, timezone
 import numpy as np
 import pandas as pd
 
-ALGO_VERSION = "m01_m02_report v1.1.0"
+ALGO_VERSION = "m01_m02_report v1.1.1"
 STATUS, VOTE_WEIGHT = "observation", 0.0
 
 def load_universe(kline_dir):
