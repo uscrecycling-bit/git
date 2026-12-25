@@ -140,24 +140,82 @@ def main() -> int:
 
 
 
-
-
 def probe() -> dict:
-    import contextlib
-    import io
+    from collections import Counter, defaultdict
+    from datetime import date
 
+    from quant_lab import option_combo_names as cn
+    from quant_lab import option_flow as of
     from quant_lab import option_sides as sd
-    from scripts import option_side_recorder as rec
-    buf = io.StringIO()
-    with contextlib.redirect_stdout(buf):
-        r = rec.Recorder(Path("sides.enc"))
-        sym = "QQQ270319P00650000"
-        r.quote(sym, 1, 18.6, 30000)
-        r.run(pd.Timestamp.now(tz=ad.NY) + pd.Timedelta(seconds=70))
-    return {"push": False, "push_text": "", "text": buf.getvalue() + json.dumps(sd.unseal(Path("sides.enc").read_bytes())), "discord": ""}
+    day = "2026-12-24"
+    b = next(iter(ss.session_schedule(day, day).values()))
+    seen = sd.load(day)["quotes"]
+    multi, void = of.condition_sets(ad._get(f"{of.BASE}/meta/conditions/trade", {}, lm.session()))
+    meta = ad._get(f"{of.BASE}/meta/conditions/trade", {}, lm.session())
+    rows, spots, errs = [], {}, []
+    for t in lm.OPTIONS:
+        try:
+            ch = {}
+            for root in lm.ROOTS.get(t, (t,)):
+                ch |= of.chain(root, day, lm.session(), feed="opra")
+            hot = [c for c, v in ch.items() if v["premium"] >= of.BIG]
+            proxy, k = lm.INDEX_PROXY.get(t, (t, 1.0))
+            path = lm.spot_path(proxy, b, b[1])
+            spots[t] = (path, lm.index_ratio(t, day, float(path.iloc[-1])) if t in lm.INDEX_PROXY else 1.0)
+            for x in of.big_trades(hot, b, multi, void, lm.session()):
+                ns = sd.trade_ns(x["time"])
+                q = seen.get(sd.key(x["symbol"], ns, x["price"], x["size"]))
+                r = of.parse(x["symbol"])["right"]
+                rows.append({"ticker": t, "ns": ns, "symbol": x["symbol"], "size": x["size"], "money": x["premium"], "multi": x["multi"], "side": sd.direction(r, x["price"], ns, q),
+                             "bid": q[0] if q else None, "ask": q[1] if q else None, "stock": any("stock" in str(meta.get(c, "")).lower() for c in x["codes"])})
+        except Exception as e:
+            errs.append(f"{t}:{type(e).__name__}")
+    stock = {(x["ticker"], x["ns"]) for x in rows if x["stock"]}
+    out = {"n": len(rows), "quoted": sum(x["bid"] is not None for x in rows), "errs": errs, "single": Counter(), "types": defaultdict(Counter), "net": Counter(), "pos": []}
+    for o in cn.group(rows):
+        if o["money"] < 1e6:
+            continue
+        if len(o["legs"]) == 1 and o["name"] in ("Call", "Put"):
+            out["single"][o["lean"]] += 1
+            continue
+        path, ratio = spots[o["ticker"]]
+        at = pd.Timestamp(o["ns"], tz="UTC").tz_convert(ad.NY)
+        final = o["lean"]
+        if final == "Unclear" and (g := cn.tilt(o, lm.spot_at(path, at, float(path.iloc[-1])) * ratio, date.fromisoformat(day))):
+            final = "T-" + g
+        L, n = o["legs"], o["name"]
+        why = ""
+        if final == "Unclear":
+            quoted = all(x["bid"] is not None for x in L)
+            if (o["ticker"], o["ns"]) in stock:
+                why = "带股票"
+            elif len(L) == 1:
+                why = "其他腿没看到"
+            elif not quoted:
+                why = "有腿没报价"
+            else:
+                w = {"Call Calendar": [1, -1], "Put Calendar": [1, -1], "Call Diagonal / Roll": [1, -1], "Put Diagonal / Roll": [1, -1]}.get(n)
+                w = w or ([1, -1] if n in ("Call Spread", "Put Spread") else [1, -2, 1] if "Butterfly" in n and len(L) == 3 else None)
+                if w and len(w) == len(L) and len({x["size"] for x in L}) == 1 or (w and len(L) == 3):
+                    s = cn.net_side(L, w)
+                    why = "净价在中间" if s == 0 else "净价对不上" if s is None else "净价可判买卖，但移仓或跨期"
+                else:
+                    why = "结构不确定（正负号未知）"
+        out["types"][n][final if not why else "U:" + why] += 1
+        out["net"][final.replace("T-", "") if not why else "U:" + why] += 1
+        out["net"]["_money_" + ("known" if not why else "unclear")] += o["money"]
+        if n in ("Call Spread", "Put Spread") and L[0]["size"] == L[1]["size"] and all(x["bid"] is not None for x in L):
+            lo, hi = L[0]["bid"] - L[1]["ask"], L[0]["ask"] - L[1]["bid"]
+            if hi > lo:
+                out["pos"].append(round((cn.price(L[0]) - cn.price(L[1]) - lo) / (hi - lo), 3))
+    out["types"] = {k: dict(v) for k, v in out["types"].items()}
+    return {"push": False, "push_text": "", "text": json.dumps(out, ensure_ascii=False), "discord": ""}
 
 
 if __name__ == "__main__":
-    subprocess.run([sys.executable, "-m", "pip", "install", "-q", "msgpack", "websocket-client>=1.8,<2"], check=True)
-    for line in encrypt(json.dumps(probe(), ensure_ascii=False).encode(), os.environ["LIVE_CERT"].strip()):
+    try:
+        got = probe()
+    except Exception as e:
+        got = {"push": False, "push_text": "", "text": repr(e)[:500], "discord": ""}
+    for line in encrypt(json.dumps(got, ensure_ascii=False).encode(), os.environ["LIVE_CERT"].strip()):
         print("ENC", line)
