@@ -207,11 +207,11 @@ def test_html_english_rows_four_colors_and_uw_layout():
 def test_html_flow_chart_top5_and_empty_hiding():
     for s in ('id="flow"', "今日分时", "每日记录", 'id="flowotm"', "Net Call", "Net Put", "stroke-dasharray"):
         assert s in HTML, s
-    for s in ('id="top5"', "期权净流入 Top 5", "期权净流出 Top 5", "暗池大单 Top 5", "jumpTicker"):
+    for s in ('id="top5"', "期权净流入 Top 5", "期权净流出 Top 5", "暗池净流入 Top 5", "暗池净流出 Top 5", "jumpTicker"):
         assert s in HTML, s
     assert "box.hidden=!(hasTide||hasDaily)" in HTML
     assert "$('flowdaily').hidden=!hasDaily" in HTML
-    assert "box.hidden=!(inn.length||out.length||dk.length)" in HTML
+    assert "box.hidden=!(inn.length||out.length||din.length||dout.length)" in HTML
     assert "const money0=v=>v?money(v):''" in HTML
     assert ".sum').hidden=!otRows.length" in HTML
     assert "$('mkt').hidden=!rows.length" in HTML
