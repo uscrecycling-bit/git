@@ -78,12 +78,23 @@ nav{gap:5px;flex-wrap:wrap;align-items:center}nav>*{flex:1 1 0;min-height:34px;p
 #tabs{padding:6px 10px 0}#tabs button{min-height:36px;font-size:15px}
 }
 @media(prefers-reduced-motion:reduce){tr.new,tr.new td{animation:none!important}}
+.pill.rep{border-color:#7a5cc7;background:#1d1730;color:#c3b1ff;font-weight:600;margin-left:6px;white-space:nowrap}
+#walls{display:flex;flex-wrap:wrap;gap:5px 8px;padding:6px 12px;border-bottom:1px solid var(--line);font-size:12.5px;align-items:center}
+#walls[hidden],#netprem[hidden]{display:none}
+.wg{display:flex;flex-wrap:wrap;gap:3px 8px;align-items:baseline;padding:2px 8px;border:1px solid var(--line);border-radius:8px;background:#0e1318}
+.wg .wt{font-weight:700}.wg .wl{color:var(--dim)}.wg b{font-weight:600}
+.wg .rg{padding:0 6px;border-radius:999px;font-size:11px;border:1px solid var(--line)}.wg .rg.pos{border-color:#2c6b48;color:var(--up)}.wg .rg.neg{border-color:#7a3a3d;color:#ff9b9e}
+#netprem{padding:4px 12px 2px;border-bottom:1px solid var(--line)}
+#netprem .nph{display:flex;justify-content:space-between;gap:8px;font-size:12px;color:var(--dim)}#netprem .nph b{font-weight:600}
+#netprem svg{width:100%;height:64px;display:block;touch-action:manipulation}
+#npread{font-size:12px;color:var(--fg);min-height:16px}
+@media(max-width:640px){#walls{padding:5px 10px;font-size:12px}#netprem{padding:3px 10px 1px}#netprem svg{height:54px}}
 </style></head><body>
 <header><h1>实时大单</h1><span id="state">正在连接…</span><span id="index"></span>
-<nav><button id="top" title="只看 SPY、QQQ、IWM、SMH、TSLA、SPCX，声音也只为它们响">重点</button><button id="ultra">超大单</button><button id="act" title="只看方向清晰（中/高置信）、非场内对敲、报价新鲜且金额 ≥1000 万的大单">异常大单</button><button id="filters" aria-expanded="false" aria-controls="fmore" title="展开或收起更多筛选">筛选<span id="fbadge"></span></button><span id="fmore"><button id="single" title="隐藏组合单，只看单独一笔的期权">单腿</button><button id="oneleg" title="只看只有一条腿的期权单，隐藏多腿价差等组合；不影响暗池">仅单腿</button><button id="byamt" title="按金额从大到小排；关闭时按时间，最新在前">按金额</button><button id="detail" title="平铺显示全部期权订单的置信度、逐腿盘口、报价延迟、条件码和 Vol/OI">详细</button><select id="pick" aria-label="选股票"><option value="">全部股票</option></select><button id="size" title="字的大小：中、大、特大">字：大</button><button id="sound">声音：关</button></span></nav></header>
+<nav><button id="top" title="只看 SPY、QQQ、IWM、SMH、TSLA、SPCX，声音也只为它们响">重点</button><button id="ultra">超大单</button><button id="act" title="只看方向清晰（中/高置信）、非场内对敲、报价新鲜且金额 ≥1000 万的大单">异常大单</button><button id="filters" aria-expanded="false" aria-controls="fmore" title="展开或收起更多筛选">筛选<span id="fbadge"></span></button><span id="fmore"><button id="noidx" title="期权列表里隐藏 SPX、VIX、NDX、RUT、XSP 等指数期权；净流柱同步更新">排除指数</button><button id="nofr" title="隐藏场内 FLOOR、对敲 CROSS 和展期/移仓的期权单；净流柱同步更新">藏场内/展期</button><button id="single" title="隐藏组合单，只看单独一笔的期权">单腿</button><button id="oneleg" title="只看只有一条腿的期权单，隐藏多腿价差等组合；不影响暗池">仅单腿</button><button id="byamt" title="按金额从大到小排；关闭时按时间，最新在前">按金额</button><button id="detail" title="平铺显示全部期权订单的置信度、逐腿盘口、报价延迟、条件码和 Vol/OI">详细</button><select id="pick" aria-label="选股票"><option value="">全部股票</option></select><button id="size" title="字的大小：中、大、特大">字：大</button><button id="sound">声音：关</button></span></nav></header>
 <div id="tabs"><button data-t="o" class="on">期权</button><button data-t="d">暗池</button><button data-t="t">合计</button></div>
 <main data-tab="o">
-<section id="so"><h2><b>期权大单</b> <span class="dim" id="on"></span></h2><div class="list"><table><thead><tr><th>时间</th><th></th><th>代码</th><th>合约</th><th class="r">张数</th><th class="r">金额</th></tr></thead><tbody id="o"></tbody></table></div>
+<section id="so"><h2><b>期权大单</b> <span class="dim" id="on"></span></h2><div id="walls" hidden></div><div id="netprem" hidden><div class="nph"><span>盘中净流 · 15 分钟</span><b id="npnet"></b></div><div id="npsvg"></div><div id="npread" class="dim"></div></div><div class="list"><table><thead><tr><th>时间</th><th></th><th>代码</th><th>合约</th><th class="r">张数</th><th class="r">金额</th></tr></thead><tbody id="o"></tbody></table></div>
 <div class="sum"><table><thead><tr><th>今日合计</th><th class="r">笔数</th><th class="r">偏多</th><th class="r">偏空</th><th class="r">赌停位</th><th class="r">不明</th></tr></thead><tbody id="ot"></tbody></table></div></section>
 <section id="sd"><h2><b>暗池大单</b> <span class="dim" id="dn"></span></h2><div class="list"><table><thead><tr><th>时间</th><th></th><th>代码</th><th class="r">价格</th><th class="r">金额</th></tr></thead><tbody id="d"></tbody></table></div>
 <div class="sum"><table><thead><tr><th>今日合计</th><th class="r">笔数</th><th class="r">偏买</th><th class="r">偏卖</th><th class="r">不明</th></tr></thead><tbody id="dt"></tbody></table></div></section>
@@ -106,7 +117,12 @@ function contract(r,y){const L=r.legs,cp=l=>l.right==='C'?'Call':'Put';
 let solo=false,openId=0,openNode=null;try{solo=localStorage.getItem('single')==='1'}catch(e){}
 let oneLeg=false;try{oneLeg=localStorage.getItem('oneleg')==='1'}catch(e){}
 let byAmt=false;try{byAmt=localStorage.getItem('byamt')==='1'}catch(e){}
-const openTops=new Set();
+const openTops=new Set(),openDark=new Set();
+let noIdx=false;try{noIdx=localStorage.getItem('no_idx')==='1'}catch(e){}
+let noFR=false;try{noFR=localStorage.getItem('no_floor_roll')==='1'}catch(e){}
+const IDX=new Set(['SPX','SPXW','VIX','VIXW','NDX','NDXP','RUT','RUTW','XSP']);
+const FRW=/FLOOR|CROSS|场内|对敲|ROLL|展期|移仓/i;
+function floorRoll(r){if(r.floor_roll!=null)return !!r.floor_roll;const t=[r.tag,r.name,r.name_en,...(r.cond_tags||[]),...(r.legs||[]).flatMap(l=>[l.how,...(l.cond_tags||[])])].join(' ');return FRW.test(t)}
 const byMoney=(a,b)=>(b.money||0)-(a.money||0); // 稳定排序：金额相同保持原来的时间顺序（新的在前）
 const order=rows=>byAmt?[...rows].sort(byMoney):rows;
 const el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e},plain=t=>el('pre','',t);
@@ -130,6 +146,7 @@ function detailBox(r){
  if(r.reason)meta.append(el('span','pill rsn','说明：'+r.reason));
  if(r.vol_gt_oi)meta.append(el('span','pill warn','疑似开仓 Vol>OI'));
  if(r.actionable)meta.append(el('span','pill act','★ 异常大单'+(r.actionable_tags&&r.actionable_tags.length?'：'+r.actionable_tags.join(' · '):'')));
+ if(r.repeat_count>=2)meta.append(el('span','pill rep',r.repeat_label||('连击 x'+r.repeat_count)));
  if(r.cond_tags&&r.cond_tags.length){for(const tg of r.cond_tags.slice(0,4))meta.append(el('span','pill',tg))}
  box.append(meta);
  for(const l of (r.legs||[]))box.append(legCompact(l));
@@ -154,6 +171,7 @@ function cardOf(c){if(c.error)return plain(c.error);const d=el('div','card '+c.s
  if(c.reason)cm.append(el('span','pill rsn','说明：'+c.reason));
  if(c.vol_gt_oi)cm.append(el('span','pill warn','疑似开仓 Vol>OI'));
  if(c.actionable)cm.append(el('span','pill act','★ 异常大单'+(c.actionable_tags&&c.actionable_tags.length?'：'+c.actionable_tags.join(' · '):'')));
+ if(c.repeat_count>=2)cm.append(el('span','pill rep',c.repeat_label||('连击 x'+c.repeat_count)));
  if(c.cond_tags&&c.cond_tags.length){for(const tg of c.cond_tags)cm.append(el('span','pill',tg))}
  d.append(h,cm,el('p','cs',c.say));
  if(c.payoff){d.append(draw2(c));const q=el('div','cg');for(const[k,v]of c.payoff.stats){const x=el('div');x.append(el('span','',k),el('b','',v));q.append(x)}d.append(q)}
@@ -185,10 +203,11 @@ async function show(id,kind){const key=kind+id;if(openId===key){openId=0;openNod
  try{const q=await fetch((kind==='o'?'/card/':'/dark/')+id,{cache:'no-store'});n=kind==='o'?cardOf(await q.json()):plain(await q.text())}catch(e){n=plain('没读到，请再点一次')}if(openId===key){openNode=n;redraw();requestAnimationFrame(scrollCard)}}
 function item(kind,r,cells,fresh,at){const f=document.createDocumentFragment(),tr=row(cells,'s-'+r.side+(r.ultra?' ultra':'')+(kind==='o'&&r.actionable?' act':'')+(fresh.has(kind+r.id)?' new':''));tr.dataset.id=r.id;
  if(r.line){const e=document.createElement('div');e.className='ln';e.textContent=r.line;tr.children[at].append(e)}
+ if(kind==='o'&&r.repeat_count>=2)tr.children[at].append(el('span','pill rep',r.repeat_label||('连击 x'+r.repeat_count)));
  if(kind==='o'&&detail)tr.children[at].append(detailBox(r));
  f.append(tr);
  if(openId===kind+r.id){const t=document.createElement('tr'),d=document.createElement('td');t.className='tk';d.colSpan=cells.length;d.append(openNode);t.append(d);f.append(t)}return f}
-const mine=t=>pick?t===pick:!top6||tops.includes(t),keep=r=>(!only||r.ultra)&&mine(r.ticker)&&!(solo&&r.multi)&&!(oneLeg&&!(r.legs&&r.legs.length===1))&&!(actOnly&&r.legs&&!r.actionable);
+const mine=t=>pick?t===pick:!top6||tops.includes(t),keep=r=>(!only||r.ultra)&&mine(r.ticker)&&!(solo&&r.multi)&&!(oneLeg&&!(r.legs&&r.legs.length===1))&&!(actOnly&&r.legs&&!r.actionable)&&!(r.legs&&noIdx&&IDX.has(String(r.ticker).toUpperCase()))&&!(r.legs&&noFR&&floorRoll(r));
 const totOpt=b=>row([[b.ticker],[b.n,'r'],[money(b.bull),'r up'],[money(b.bear),'r down'],[money(b.pin||0),'r'],[money(b.mid+b.unk+(b.combo||0)),'r dim']]);
 function topRows(b){const f=document.createDocumentFragment(),tr=totOpt(b);tr.classList.add('tr');tr.dataset.tk=b.ticker;tr.tabIndex=0;tr.setAttribute('role','button');
  const open=openTops.has(b.ticker);tr.classList.toggle('open',open);tr.setAttribute('aria-expanded',open?'true':'false');tr.title='点开看今天金额最大的 3 张合约';f.append(tr);
@@ -201,6 +220,56 @@ function topRows(b){const f=document.createDocumentFragment(),tr=totOpt(b);tr.cl
   t.append(d);f.append(t)}
  return f}
 function toggleTop(tr){const k=tr.dataset.tk;if(openTops.has(k))openTops.delete(k);else openTops.add(k);redraw()}
+const totDark=b=>row([[b.ticker],[b.n,'r'],[money(b.bull),'r up'],[money(b.bear),'r down'],[money(b.mid+b.unk+(b.combo||0)),'r dim']]);
+function darkRows(b){const f=document.createDocumentFragment(),tr=totDark(b);tr.classList.add('tr');tr.dataset.dk=b.ticker;tr.tabIndex=0;tr.setAttribute('role','button');
+ const open=openDark.has(b.ticker);tr.classList.toggle('open',open);tr.setAttribute('aria-expanded',open?'true':'false');tr.title='点开看暗池关键价位';f.append(tr);
+ if(open){const t=el('tr','tc'),d=el('td');d.colSpan=5;const list=(b.top_levels||[]).slice(0,5);
+  d.append(el('span','tcl','暗池关键价位'));
+  if(!list.length)d.append(el('span','dim','暂无'));
+  list.forEach((c,i)=>{const x=el('div','tcr');const pct=c.pct_vs_spot==null?'':('距现价 '+(c.pct_vs_spot>0?'+':'')+Number(c.pct_vs_spot).toFixed(2)+'%');
+   x.append(el('span','rk',String(i+1)),el('b','',Number(c.price).toFixed(2)),el('span','',money(c.usd)),el('span','dim',(c.count||0)+' 笔'));
+   if(c.shares)x.append(el('span','dim',Number(c.shares).toLocaleString()+' 股'));
+   if(pct)x.append(el('span',c.pct_vs_spot>0?'up':c.pct_vs_spot<0?'down':'dim',pct));d.append(x)});
+  if(b.spot)d.append(el('div','dim','现价 '+Number(b.spot).toFixed(2)));
+  t.append(d);f.append(t)}
+ return f}
+function toggleDark(tr){const k=tr.dataset.dk;if(openDark.has(k))openDark.delete(k);else openDark.add(k);redraw()}
+const px=v=>v==null||v===''?'—':Number(v).toLocaleString(undefined,{maximumFractionDigits:2});
+function drawWalls(s){const box=$('walls'),all=s.gex_walls||{};let names=[];
+ if(pick)names=[pick];else{const pool=(top6?tops:(s.top||[])).filter(t=>all[t]);names=pool.slice(0,4);if(!names.length)names=Object.keys(all).slice(0,3)}
+ const items=names.map(t=>all[t]).filter(Boolean);
+ box.hidden=!items.length;if(!items.length){box.replaceChildren();return}
+ const f=document.createDocumentFragment();f.append(el('span','dim','期权墙'));
+ for(const w of items){const g=el('span','wg');g.append(el('span','wt',w.ticker));
+  g.append(el('span','wl','Call Wall'),el('b','up',px(w.call_wall)));
+  g.append(el('span','wl','Put Wall'),el('b','down',px(w.put_wall)));
+  g.append(el('span','wl','Gamma Flip'),el('b','',px(w.gamma_flip)));
+  if(w.regime)g.append(el('span','rg '+(w.net_gex>=0?'pos':'neg'),w.regime));
+  if(w.as_of)g.title='数据日期 '+w.as_of+(w.source==='demo'?'（演示）':'');
+  f.append(g)}
+ box.replaceChildren(f)}
+function bucketLabel(mins){const h=Math.floor(mins/60),m=mins%60;return String(h).padStart(2,'0')+':'+String(m).padStart(2,'0')}
+function drawNet(rows){const box=$('netprem'),host=$('npsvg');
+ const dir=rows.filter(r=>r.side==='bull'||r.side==='bear');
+ if(!dir.length){box.hidden=true;host.replaceChildren();return}
+ box.hidden=false;
+ const start=9*60+30,end=16*60,step=15,n=(end-start)/step,buck=Array.from({length:n},(_,i)=>({t:bucketLabel(start+i*step),bull:0,bear:0,n:0}));
+ for(const r of dir){const p=String(r.time||'').split(':').map(Number);if(p.length<2||!isFinite(p[0]))continue;let m=p[0]*60+p[1];let i=Math.floor((m-start)/step);if(i<0)i=0;if(i>=n)i=n-1;const b=buck[i];if(r.side==='bull')b.bull+=r.money||0;else b.bear+=r.money||0;b.n++}
+ const nets=buck.map(b=>b.bull-b.bear),mx=Math.max(1,...nets.map(Math.abs)),tot=nets.reduce((a,b)=>a+b,0);
+ $('npnet').textContent='净 '+(tot>0?'+':'')+money(Math.abs(tot))+(tot>0?' 偏多':tot<0?' 偏空':'');$('npnet').className=tot>0?'up':tot<0?'down':'dim';
+ const N='http://www.w3.org/2000/svg',W=640,H=64,top=4,bot=14,mid=(top+H-bot)/2,half=(H-bot-top)/2;
+ const svg=document.createElementNS(N,'svg');svg.setAttribute('viewBox','0 0 '+W+' '+H);svg.setAttribute('preserveAspectRatio','none');
+ const add=(t,a,x)=>{const e=document.createElementNS(N,t);for(const k in a)e.setAttribute(k,a[k]);if(x!=null)e.textContent=x;svg.append(e);return e};
+ const bw=W/n;
+ buck.forEach((b,i)=>{const v=nets[i],h=Math.abs(v)/mx*half,x=i*bw+bw*0.18,w=bw*0.64;
+  const rc=add('rect',{x:x.toFixed(1),y:(v>=0?mid-h:mid).toFixed(1),width:w.toFixed(1),height:Math.max(h,v===0?0:1).toFixed(1),fill:v>=0?'#3ddc84':'#ff5a5f',rx:1});
+  const tip=b.t+'–'+bucketLabel(start+(i+1)*step)+' 净 '+(v>0?'+':'')+money(Math.abs(v))+'（偏多 '+money(b.bull)+' / 偏空 '+money(b.bear)+'，'+b.n+' 笔）';
+  const ti=document.createElementNS(N,'title');ti.textContent=tip;rc.append(ti);
+  rc.addEventListener('click',()=>{$('npread').textContent=tip});
+  rc.style.cursor='pointer'});
+ add('line',{x1:0,x2:W,y1:mid,y2:mid,stroke:'#55606c','stroke-width':1});
+ for(const lab of ['09:30','12:00','16:00']){const m=Number(lab.slice(0,2))*60+Number(lab.slice(3));const x=(m-start)/step*bw;add('text',{x:Math.min(Math.max(x,16),W-16),y:H-2,'text-anchor':'middle',fill:'#8b96a3','font-size':11},lab)}
+ host.replaceChildren(svg)}
 function beep(){if(!sound||!ctx)return;[880,1175].forEach((h,i)=>{const o=ctx.createOscillator(),g=ctx.createGain(),t=ctx.currentTime+i*.16;o.frequency.value=h;g.gain.setValueAtTime(.15,t);g.gain.exponentialRampToValueAtTime(.001,t+.15);o.connect(g).connect(ctx.destination);o.start(t);o.stop(t+.16)})}
 function draw(s,fresh){
  tops=s.top;
@@ -211,8 +280,7 @@ function draw(s,fresh){
  const y=s.now&&s.day.slice(0,4);
  fill('o',order(s.options.filter(keep)),r=>item('o',r,[[r.time],[M[r.side]],[r.ticker],[contract(r,y),'c'],[Math.max(...r.legs.map(l=>l.size)).toLocaleString(),'r'],[money(r.money),'r m']],fresh,3));
  fill('d',order(s.dark.filter(r=>(!only||r.ultra)&&mine(r.ticker))),r=>item('d',r,[[r.time],[M[r.side]],[r.ticker+(r.when?' '+r.when:''),'c'],[r.price.toFixed(2),'r'],[money(r.money),'r m']],fresh,2));
- const totDark=b=>row([[b.ticker],[b.n,'r'],[money(b.bull),'r up'],[money(b.bear),'r down'],[money(b.mid+b.unk+(b.combo||0)),'r dim']]);
- fill('ot',s.option_total.filter(b=>mine(b.ticker)),topRows);badge();fill('dt',s.dark_total.filter(b=>mine(b.ticker)),totDark);
+ fill('ot',s.option_total.filter(b=>mine(b.ticker)),topRows);badge();fill('dt',s.dark_total.filter(b=>mine(b.ticker)),darkRows);drawWalls(s);drawNet(s.options.filter(keep));
  $('on').textContent=(s.option_live?'':s.option_day?s.option_day.slice(5)+' 收盘 ':'')+(s.option_ready?'':'正在读取… ')+(s.errors.includes('期权')||s.errors.includes('合约名单')?'⚠️ 部分没读到 ':'')+(s.errors.includes('方向补录')||s.errors.includes('私库对账')?'⚠️ 没和 GitHub 对上，自动重试 ':'')+(s.option_sync&&!s.option_live?'✓ '+s.option_sync:'')+(s.lag&&s.option_live?'从成交到这里约 '+s.lag+' 秒':'');
  $('dn').textContent=s.dark_ready?'正在补今天前面的 '+s.dark_ready:s.errors.includes('暗池')?'⚠️ 没读到，正在重试':s.dark_sync?'✓ '+s.dark_sync:'';
  const names=[...new Set([...s.option_total,...s.dark_total].map(b=>b.ticker))].sort(),p=$('pick');
@@ -245,9 +313,15 @@ let fOpen=false;try{fOpen=localStorage.getItem('filters')==='1'}catch(e){}
 const nav=document.querySelector('nav');
 const setF=()=>{nav.classList.toggle('fopen',fOpen);$('filters').setAttribute('aria-expanded',fOpen?'true':'false')};setF();
 $('filters').onclick=()=>{fOpen=!fOpen;try{localStorage.setItem('filters',fOpen?'1':'0')}catch(x){}setF()};
-function badge(){const n=[solo,oneLeg,byAmt,detail,!!pick,sound].filter(Boolean).length;$('fbadge').textContent=n?String(n):'';$('filters').classList.toggle('on',n>0)}
+function badge(){const n=[solo,oneLeg,byAmt,detail,!!pick,sound,noIdx,noFR].filter(Boolean).length;$('fbadge').textContent=n?String(n):'';$('filters').classList.toggle('on',n>0)}
 badge();
 $('ot').onclick=e=>{const tr=e.target.closest('tr.tr');if(tr)toggleTop(tr)};
+$('dt').onclick=e=>{const tr=e.target.closest('tr.tr');if(tr)toggleDark(tr)};
+$('dt').onkeydown=e=>{if(e.key==='Enter'||e.key===' '){const tr=e.target.closest('tr.tr');if(tr){e.preventDefault();toggleDark(tr)}}};
+$('noidx').classList.toggle('on',noIdx);
+$('noidx').onclick=e=>{noIdx=!noIdx;try{localStorage.setItem('no_idx',noIdx?'1':'0')}catch(x){}e.target.classList.toggle('on',noIdx);redraw()};
+$('nofr').classList.toggle('on',noFR);
+$('nofr').onclick=e=>{noFR=!noFR;try{localStorage.setItem('no_floor_roll',noFR?'1':'0')}catch(x){}e.target.classList.toggle('on',noFR);redraw()};
 $('ot').onkeydown=e=>{if(e.key==='Enter'||e.key===' '){const tr=e.target.closest('tr.tr');if(tr){e.preventDefault();toggleTop(tr)}}};
 $('single').classList.toggle('on',solo);
 $('single').onclick=e=>{solo=!solo;try{localStorage.setItem('single',solo?'1':'0')}catch(x){}e.target.classList.toggle('on',solo);redraw()};

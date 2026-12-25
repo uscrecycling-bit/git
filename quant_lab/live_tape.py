@@ -17,6 +17,7 @@ from collections import defaultdict, deque
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 from io import BytesIO
+from pathlib import Path
 
 import pandas as pd
 
@@ -688,11 +689,201 @@ def slim_order(o: dict, spot: float | None = None, today: date | None = None,
         "legs": legs,
     }
     ok, tags = _assess_actionable(out | {"how": o.get("how", "")})
-    return out | {"actionable": ok, "actionable_tags": tags}
+    rc = int(o.get("repeat_count") or 0)
+    return out | {"actionable": ok, "actionable_tags": tags,
+                  "repeat_count": rc if rc >= 2 else 0, "repeat_label": o.get("repeat_label", "") if rc >= 2 else "",
+                  "floor_roll": is_floor_or_roll(out | {"how": o.get("how", ""), "name": o.get("name", "")}),
+                  "is_index": str(o["ticker"]).upper() in INDEX_TICKERS}
 
 
 def slim_dark(r: dict) -> dict:
     return {k: r[k] for k in ("id", "time", "ticker", "price", "size", "money", "when", "side", "ultra")} | {"line": dark_line(r)}
+
+
+# ---------- 实时窗口分析 v2（暗池关键价位、连击、场内/展期标记、期权墙）----------
+REPEAT_FLOW_NS = 15 * 60 * 1_000_000_000  # 连击：同一合约 15 分钟内
+INDEX_TICKERS = frozenset({"SPX", "SPXW", "VIX", "VIXW", "NDX", "NDXP", "RUT", "RUTW", "XSP"})  # 「排除指数」
+GEX_JSON = "gex_levels.json"  # scripts/refresh_gex_walls.py 生成（可选）
+
+
+def dark_level_step(price: float) -> float:
+    """暗池价位聚类的格子宽度：≤20 美元的股票 0.05；其余取 0.10 与 0.1% 中较大的。"""
+    if price <= 20:
+        return 0.05
+    return max(0.10, round(price * 0.001, 4))
+
+
+def dark_top_levels(rows: list[dict], spot: float | None = None, limit: int = 5) -> list[dict]:
+    """一个标的的暗池大单按成交价位聚类，返回累计金额最大的几个价位（Cheddar Flow Dark Pool Levels 风格）。
+
+    每项：price（按股数加权的平均成交价）、usd、shares、count、pct_vs_spot（相对现价的百分比距离，没有现价时为 None）。
+    """
+    if not rows:
+        return []
+    ref = spot if spot and spot > 0 else float(sorted(float(r["price"]) for r in rows)[len(rows) // 2])
+    step = dark_level_step(ref)
+    groups: dict[int, dict] = {}
+    for r in rows:
+        px, size = float(r["price"]), float(r.get("size") or 0.0)
+        g = groups.setdefault(int(round(px / step)), {"usd": 0.0, "shares": 0.0, "count": 0, "px_shares": 0.0, "px_sum": 0.0})
+        g["usd"] += float(r.get("money") or px * size)
+        g["shares"] += size
+        g["count"] += 1
+        g["px_shares"] += px * size
+        g["px_sum"] += px
+    out = []
+    for g in groups.values():
+        price = g["px_shares"] / g["shares"] if g["shares"] > 0 else g["px_sum"] / g["count"]
+        out.append({"price": round(price, 2), "usd": round(g["usd"], 2), "shares": int(round(g["shares"])), "count": g["count"],
+                    "pct_vs_spot": round((price / spot - 1) * 100, 2) if spot and spot > 0 else None})
+    out.sort(key=lambda x: (-x["usd"], -x["count"], x["price"]))
+    return out[:limit]
+
+
+def _repeat_keys(o: dict) -> set[tuple]:
+    return {(o["ticker"], str(l.get("exp") or ""), float(l.get("strike") or 0.0), str(l.get("right") or "")) for l in o.get("legs") or []}
+
+
+def _same_direction(a: dict, b: dict) -> bool:
+    """两张单方向一致：都判出偏多/偏空/赌停位时必须相同；有一张方向不明时只看是不是同一合约。"""
+    sa, sb = a.get("side"), b.get("side")
+    if sa in ("bull", "bear", "pin") and sb in ("bull", "bear", "pin"):
+        return sa == sb
+    return True
+
+
+def mark_repeat_flow(orders: list[dict], window_ns: int = REPEAT_FLOW_NS) -> None:
+    """连击：同一合约（代码+到期日+行权价+Call/Put）在 15 分钟滚动窗口内出现 ≥2 张同向大单。
+
+    给每张单写 repeat_count（所在合约 15 分钟内同向大单的最多张数，含自己；不够 2 张记 0）和 repeat_label（如「连击 x3」）。
+    """
+    by: dict[tuple, list[dict]] = defaultdict(list)
+    for o in orders:
+        o["repeat_count"], o["repeat_label"] = 0, ""
+        for k in _repeat_keys(o):
+            by[k].append(o)
+    for hits in by.values():
+        if len(hits) < 2:
+            continue
+        hits.sort(key=lambda o: int(o.get("ns") or 0))
+        for o in hits:
+            ns = int(o.get("ns") or 0)
+            near = [h for h in hits if abs(int(h.get("ns") or 0) - ns) <= window_ns and _same_direction(o, h)]
+            if len(near) >= 2 and len(near) > o["repeat_count"]:
+                o["repeat_count"] = len(near)
+    for o in orders:
+        if o["repeat_count"] >= 2:
+            o["repeat_label"] = f"连击 x{o['repeat_count']}"
+        else:
+            o["repeat_count"] = 0
+
+
+def is_floor_or_roll(row: dict) -> bool:
+    """场内/对敲（FLOOR、CROSS、场内、对敲）或展期/移仓（名字、标签里有 Roll、展期、移仓）。row 可以是原始单或 slim_order。"""
+    legs = row.get("legs") or []
+    if _is_floor_or_cross(row, legs):
+        return True
+    texts = [str(row.get("how") or ""), str(row.get("tag") or ""), str(row.get("name") or ""), str(row.get("name_en") or "")]
+    texts += [str(x) for x in row.get("cond_tags") or []]
+    for leg in legs:
+        texts.append(str(leg.get("how") or ""))
+    joined = " ".join(texts).upper()
+    return "ROLL" in joined or "展期" in joined or "移仓" in joined
+
+
+def _num(v) -> float | None:
+    try:
+        f = float(v)
+    except (TypeError, ValueError):
+        return None
+    return None if f != f else f
+
+
+def _wall_entry(ticker: str, spot, net_gex, flip, call_wall, put_wall, as_of, source) -> dict | None:
+    cw, pw, gf, gex = _num(call_wall), _num(put_wall), _num(flip), _num(net_gex)
+    if cw is None and pw is None and gf is None:
+        return None
+    return {"ticker": ticker, "spot": _num(spot), "call_wall": cw, "put_wall": pw, "gamma_flip": gf, "net_gex": gex,
+            "regime": "" if gex is None else ("正Gamma 震荡" if gex >= 0 else "负Gamma 放大"),
+            "as_of": str(as_of or ""), "source": source}
+
+
+def load_gex_walls(root) -> dict[str, dict]:
+    """读仓库里已有的免费期权墙数据，不联网、不花钱。任何文件缺失或损坏都跳过，绝不让窗口出错。
+
+    优先级（同一标的取日期最新的）：
+    1. data/gex_levels.json（scripts/refresh_gex_walls.py 生成，含 Call 墙、Put 墙、Gamma 翻转位）
+    2. data/options_daily/<日期>.csv（每日核心池：GEX、翻转位、call墙、put墙）
+    3. data/options_chain/<代码>.csv（每日汇总：Call墙、Put墙、GEX；没有翻转位）
+    """
+    from pathlib import Path
+    import csv
+    import json as _json
+
+    root = Path(root)
+    best: dict[str, dict] = {}
+
+    def put(e: dict | None, rank: int) -> None:
+        if not e:
+            return
+        old = best.get(e["ticker"])
+        if old is None or (e["as_of"], rank) > (old["as_of"], old["_rank"]):
+            best[e["ticker"]] = e | {"_rank": rank}
+
+    try:
+        p = root / "data" / GEX_JSON
+        if p.is_file():
+            doc = _json.loads(p.read_text(encoding="utf-8-sig"))
+            walls = doc.get("walls", doc) if isinstance(doc, dict) else {}
+            day = doc.get("as_of", "") if isinstance(doc, dict) else ""
+            for t, w in (walls.items() if isinstance(walls, dict) else []):
+                if isinstance(w, dict):
+                    put(_wall_entry(str(t).upper(), w.get("spot"), w.get("net_gex"), w.get("gamma_flip"), w.get("call_wall"),
+                                    w.get("put_wall"), w.get("as_of") or day, "gex_levels.json"), 3)
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        files = sorted((root / "data" / "options_daily").glob("*.csv"))
+        for p in files[-10:]:
+            with open(p, encoding="utf-8-sig", newline="") as f:
+                for r in csv.DictReader(f):
+                    t = str(r.get("代码") or "").strip().upper()
+                    if t and not str(r.get("问题") or "").strip():
+                        put(_wall_entry(t, r.get("收盘"), r.get("GEX"), r.get("翻转位"), r.get("call墙"), r.get("put墙"),
+                                        r.get("日期") or p.stem, "options_daily"), 2)
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        for p in (root / "data" / "options_chain").glob("*.csv"):
+            t = p.stem.upper()
+            if t in best and best[t]["_rank"] >= 2:
+                continue
+            with open(p, encoding="utf-8-sig", newline="") as f:
+                rows = list(csv.DictReader(f))
+            for r in reversed(rows[-5:]):
+                e = _wall_entry(t, r.get("现价"), r.get("GEX"), None, r.get("Call墙"), r.get("Put墙"), r.get("日期"), "options_chain")
+                if e:
+                    put(e, 1)
+                    break
+    except Exception:  # noqa: BLE001
+        pass
+    for e in best.values():
+        e.pop("_rank", None)
+    return best
+
+
+DEMO_GEX_WALLS = {  # 演示用的假期权墙（只在 --demo 且仓库里没有该标的数据时使用）
+    "TSLA": {"spot": 432.0, "call_wall": 450.0, "put_wall": 400.0, "gamma_flip": 415.0, "net_gex": 2.6e8},
+    "NVDA": {"spot": 140.0, "call_wall": 150.0, "put_wall": 130.0, "gamma_flip": 136.0, "net_gex": 1.7e8},
+    "SPY": {"spot": 595.0, "call_wall": 600.0, "put_wall": 585.0, "gamma_flip": 590.0, "net_gex": 4.1e9},
+    "SPX": {"spot": 5950.0, "call_wall": 6000.0, "put_wall": 5800.0, "gamma_flip": 5875.0, "net_gex": -1.2e9},
+    "QQQ": {"spot": 518.0, "call_wall": 525.0, "put_wall": 505.0, "gamma_flip": 512.0, "net_gex": 1.1e9},
+}
+
+
+def demo_gex_walls() -> dict[str, dict]:
+    return {t: _wall_entry(t, w["spot"], w["net_gex"], w["gamma_flip"], w["call_wall"], w["put_wall"], "演示", "demo")
+            for t, w in DEMO_GEX_WALLS.items()}
 
 
 class Book:
@@ -855,7 +1046,29 @@ class Tape:
         for o in out:
             o.pop("repeat", None)
         cn.mark_repeats(out)
+        mark_repeat_flow(out)
         self.cache, self.orders, self.tickets = cache, sorted(out, key=lambda o: (-o["ns"], -o["id"])), {o["id"]: o for o in out}
+
+    def latest_spot(self, ticker: str) -> float | None:
+        """标的最近的现价（指数用 ETF 换算）；没有就返回 None。"""
+        try:
+            proxy, _ = lm.INDEX_PROXY.get(ticker, (ticker, 1.0))
+            path = self.paths.get(proxy)
+            if path is not None and len(path) and (ticker not in lm.INDEX_PROXY or ticker in self.ratio):
+                return float(path.iloc[-1]) * self.ratio.get(ticker, 1.0)
+        except Exception:  # noqa: BLE001
+            pass
+        return None
+
+    def gex_walls(self) -> dict:
+        """期权墙：每 5 分钟重读一次仓库里的免费数据文件；读不到就返回空。"""
+        if time.time() - getattr(self, "_gex_at", 0.0) > 300 or not hasattr(self, "_gex"):
+            try:
+                self._gex = load_gex_walls(Path(__file__).resolve().parents[1])
+            except Exception:  # noqa: BLE001
+                self._gex = {}
+            self._gex_at = time.time()
+        return self._gex
 
     def context(self, o: dict) -> tuple:
         """这张单当时的现价、日期和每条腿的资料。"""
@@ -912,7 +1125,9 @@ class Tape:
         }
         ok, tags = _assess_actionable(card | {"how": o.get("how", ""),
                                              "tag": " · ".join(label(x) for x in (o["how"], o.get("repeat")) if x)})
-        return card | {"actionable": ok, "actionable_tags": tags}
+        rc = int(o.get("repeat_count") or 0)
+        return card | {"actionable": ok, "actionable_tags": tags,
+                       "repeat_count": rc if rc >= 2 else 0, "repeat_label": o.get("repeat_label", "") if rc >= 2 else ""}
 
     def lean(self, o: dict | None) -> dict | None:
         """名称判不出方向的组合，再看整张对股价涨跌的敏感度，并同步更新置信度与说明。"""
@@ -1265,6 +1480,17 @@ class Tape:
                     by[r["ticker"]].append(r)
                 for b in out.values():
                     b["top_contracts"] = top_contracts(by[b["ticker"]])
+            if not contracts:  # 暗池合计：每个标的附上累计金额最大的 5 个价位
+                by_dark: dict[str, list[dict]] = defaultdict(list)
+                for r in rows:
+                    by_dark[r["ticker"]].append(r)
+                for b in out.values():
+                    prints = by_dark[b["ticker"]]
+                    spot = self.latest_spot(b["ticker"])
+                    if spot is None and prints:
+                        spot = float(max(prints, key=lambda r: r["ns"])["price"])
+                    b["top_levels"] = dark_top_levels(prints, spot)
+                    b["spot"] = round(spot, 2) if spot else None
             return sorted(out.values(), key=lambda b: -b["money"])
 
         def recent(rows, slim):  # 最新 300 笔，加上全天所有超大单
@@ -1278,5 +1504,5 @@ class Tape:
         return {"day": self.day, "option_day": self.opt_day, "now": now.strftime("%H:%M:%S"), "top": TOP, "live": self.active(), "index": self.index,
                 "options": recent(self.orders, pack_option), "dark": recent(dark, slim_dark),
                 "option_total": total(self.orders, contracts=True), "dark_total": total(dark), "errors": sorted(self.err), "lag": round(lag[len(lag) // 2], 1) if lag else None,
-                "option_live": self.option_live(), "option_sync": self.option_sync, "dark_sync": self.dark_sync, "option_ready": bool(self.known), "dark_ready": f"{len(self.dark_done)}/{len(self.dark_names)}"
+                "option_live": self.option_live(), "option_sync": self.option_sync, "dark_sync": self.dark_sync, "option_ready": bool(self.known), "gex_walls": self.gex_walls(), "dark_ready": f"{len(self.dark_done)}/{len(self.dark_names)}"
                 if len(self.dark_done) < len(self.dark_names) else "", "stale": self.active() and bool(self.ok) and time.time() - self.ok.get("暗池", 0) > 30}

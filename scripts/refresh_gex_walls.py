@@ -1,0 +1,153 @@
+"""盘前可选：刷新实时窗口的期权墙缓存 → data/gex_levels.json（免费数据，不花钱）。
+
+python scripts/refresh_gex_walls.py [--tickers TSLA NVDA SPY ...] [--offline]
+
+- 默认用雅虎免费期权链（yfinance，45 天内到期）算每个标的的 Call 墙、Put 墙、Gamma 翻转位和净 GEX。
+- 没装 yfinance、没网或某个标的抓取失败时，自动退回仓库里已有的 data/options_daily 和 data/options_chain 汇总。
+- --offline 只用仓库里已有的数据，不联网。
+- 实时窗口（scripts/live_window.py）没有这个文件也能正常运行。
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import sys
+from datetime import datetime
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(ROOT)]
+
+from quant_lab import live_tape as lt  # noqa: E402
+
+DEFAULT = ["TSLA", "NVDA", "SPY", "QQQ", "IWM", "SMH", "AAPL", "MSFT", "META", "GOOGL", "AMZN", "SPCX", "SPX", "NDX"]
+YAHOO = {"SPX": "^SPX", "NDX": "^NDX", "VIX": "^VIX", "RUT": "^RUT"}
+
+
+def _gamma(s: float, k: float, t: float, iv: float, r: float = 0.04) -> float:
+    if t <= 0 or iv <= 0 or s <= 0 or k <= 0:
+        return 0.0
+    d1 = (math.log(s / k) + (r + iv * iv / 2) * t) / (iv * math.sqrt(t))
+    return math.exp(-d1 * d1 / 2) / math.sqrt(2 * math.pi) / (s * iv * math.sqrt(t))
+
+
+def walls_from_chain(rows: list[dict], spot: float) -> dict | None:
+    """rows: type(call/put)、strike、openInterest、impliedVolatility、dte。做市商假设：客户卖出的 Call 在做市商手里（正），Put 为负。"""
+    rows = [r for r in rows if r["strike"] > 0 and r["openInterest"] > 0 and 0.5 * spot < r["strike"] < 1.5 * spot and r["dte"] <= 45]
+    if not rows or sum(r["openInterest"] for r in rows) < 1000:
+        return None
+    call_oi: dict[float, float] = {}
+    put_oi: dict[float, float] = {}
+    gex: dict[float, float] = {}
+    call_gex: dict[float, float] = {}
+    put_gex: dict[float, float] = {}
+    for r in rows:
+        k = float(r["strike"])
+        g = _gamma(spot, k, max(r["dte"], 0.5) / 365, r["impliedVolatility"]) * r["openInterest"] * 100 * spot * spot * 0.01
+        if r["type"] == "call":
+            call_oi[k] = call_oi.get(k, 0) + r["openInterest"]
+            call_gex[k] = call_gex.get(k, 0) + g
+            gex[k] = gex.get(k, 0) + g
+        else:
+            put_oi[k] = put_oi.get(k, 0) + r["openInterest"]
+            put_gex[k] = put_gex.get(k, 0) + g
+            gex[k] = gex.get(k, 0) - g
+    above = {k: v for k, v in call_gex.items() if k >= spot} or call_gex
+    below = {k: v for k, v in put_gex.items() if k <= spot} or put_gex
+    call_wall = max(above, key=above.get) if above else (max(call_oi, key=call_oi.get) if call_oi else None)
+    put_wall = max(below, key=below.get) if below else (max(put_oi, key=put_oi.get) if put_oi else None)
+    flip = None
+    cum = 0.0
+    prev = None
+    for k in sorted(gex):
+        before = cum
+        cum += gex[k]
+        if prev is not None and before < 0 <= cum:
+            flip = k
+            break
+        prev = k
+    return {"spot": round(spot, 2), "call_wall": call_wall, "put_wall": put_wall, "gamma_flip": flip,
+            "net_gex": round(sum(gex.values()), 2)}
+
+
+def fetch_yahoo(ticker: str) -> dict | None:
+    import yfinance as yf
+
+    tk = yf.Ticker(YAHOO.get(ticker, ticker))
+    h = tk.history(period="5d", auto_adjust=False)
+    if h.empty:
+        return None
+    spot = float(h["Close"].iloc[-1])
+    today = datetime.now().date()
+    rows = []
+    for exp in tk.options[:10]:
+        dte = (datetime.strptime(exp, "%Y-%m-%d").date() - today).days
+        if dte > 45:
+            break
+        ch = tk.option_chain(exp)
+        for kind, df in (("call", ch.calls), ("put", ch.puts)):
+            for _, r in df.iterrows():
+                rows.append({"type": kind, "strike": float(r["strike"]), "openInterest": float(r.get("openInterest") or 0),
+                             "impliedVolatility": float(r.get("impliedVolatility") or 0), "dte": max(dte, 0)})
+    got = walls_from_chain(rows, spot)
+    if got:
+        got["as_of"] = h.index[-1].strftime("%Y-%m-%d")
+    return got
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--tickers", nargs="*", default=DEFAULT)
+    ap.add_argument("--offline", action="store_true")
+    a = ap.parse_args()
+    out: dict[str, dict] = {}
+    notes: list[str] = []
+    if not a.offline:
+        try:
+            import yfinance  # noqa: F401
+        except Exception:  # noqa: BLE001
+            notes.append("没装 yfinance，改用仓库里已有的期权汇总")
+            a.offline = True
+    if not a.offline:
+        for t in a.tickers:
+            try:
+                got = fetch_yahoo(t.upper())
+                if got:
+                    out[t.upper()] = got | {"source": "yahoo"}
+                else:
+                    notes.append(f"{t}：雅虎没有可用的未平仓量")
+            except Exception as e:  # noqa: BLE001
+                notes.append(f"{t}：{str(e)[:80]}")
+    path = ROOT / "data" / lt.GEX_JSON
+    previous: dict = {}
+    if path.is_file():  # 上一次刷新的结果：雅虎这次没抓到的标的先沿用
+        try:
+            previous = json.loads(path.read_text(encoding="utf-8-sig")).get("walls", {})
+        except Exception:  # noqa: BLE001
+            previous = {}
+        path.unlink()
+    try:
+        cached = lt.load_gex_walls(ROOT)  # 仓库里的每日汇总（options_daily / options_chain）
+    finally:
+        if previous and not path.is_file():
+            path.write_text(json.dumps({"walls": previous}, ensure_ascii=False), encoding="utf-8")
+    for t in a.tickers:
+        t = t.upper()
+        if t in out:
+            continue
+        if t in cached:
+            out[t] = {k: v for k, v in cached[t].items() if k != "ticker"}
+        elif isinstance(previous.get(t), dict):
+            out[t] = previous[t]
+    if not out:
+        print("没有可用的期权墙数据，不写文件。", "；".join(notes))
+        return 1
+    day = max((str(w.get("as_of") or "") for w in out.values()), default="")
+    path.write_text(json.dumps({"as_of": day, "walls": out}, ensure_ascii=False, indent=1), encoding="utf-8")
+    print(f"写入 {path}：{len(out)} 只" + ("；" + "；".join(notes) if notes else ""))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
