@@ -1,0 +1,68 @@
+{
+  "schema_version": 1,
+  "scope": "citation_metadata_and_reviewed_research_status_only",
+  "source_text_included": false,
+  "module_id": "G-MATH06",
+  "module_name": "SQRC-G-MATH06-OriginalMathFusion",
+  "module_version": "0.1.1",
+  "framework_version": "SQRC-V3.1",
+  "stage": "Stage-2-Task-6-P0-Hardening",
+  "branch": "research/g-math06-v0.1.1-original-math-fusion",
+  "parent_commit": "c1c9256d118dd5ea8261f5b26e10c385220a1ba8",
+  "review_reference": "GitHub Issue #283 comment 8070719206",
+  "created_date": "2026-12-25",
+  "governance": {
+    "production_weight": 0,
+    "calibration_status": "UNCALIBRATED",
+    "research_only": true,
+    "synthetic_validation_only": true,
+    "live_trading_enabled": false,
+    "unauthorized_backtest_performed": false
+  },
+  "p0_closures_v0_1_1": [
+    "shared_pit_uint64_datetime64_overflow_and_scalar_mismatch_guards",
+    "shared_pit_explicit_future_label_as_of_vs_train_cutoff_contract",
+    "dir1_fixed_param_hmm_uncalibrated_posterior_label",
+    "dir1_exact_unknown_direction_extrema_for_both_self_and_cross_dominant",
+    "dir1_explosive_hawkes_warning_and_refused_stationary_intensity",
+    "dir1_separate_oi_iv_spot_pit_validation",
+    "dir2_call_spread_slope_mass_le_one_and_forward_martingale_checks",
+    "dir2_exact_cdf_breakpoint_1d_wasserstein_zero_grid_error",
+    "dir3_current_timestamp_pit_visibility_guard",
+    "dir3_same_variable_interaction_information_and_aligned_pointwise_cmi",
+    "dir3_real_ot_distribution_pairs_participation_inside_function",
+    "dir3_structured_calibration_evidence_and_per_candidate_formal_admission",
+    "dir4_evt_xi_bounds_convergence_and_pu_ge_001_var99_guard",
+    "dir4_copula_finite_quantile_label_and_bootstrap_selection_bias_warning",
+    "dir4_extreme_50pct_tail_crash_scenario_and_european_bsm_scope_disclaimer"
+  ],
+  "artifacts": {
+    "code": "research/g_math06_original_fusion.py",
+    "tests": "research/test_g_math06_original_fusion.py",
+    "report": "shared/SQRC-G-MATH06-V0.1.1-原创融合P0整改与严格验证报告-2026-12-25.md",
+    "skb": "shared/skb/g_math06_v0_1_1_original_fusion.json"
+  },
+  "test_summary": {
+    "command": "python3 -m unittest -v research/test_g_math06_original_fusion.py",
+    "total_tests": 32,
+    "passed": 32,
+    "failed": 0,
+    "status": "PASS"
+  },
+  "verified_v0_1_1_outputs": {
+    "dir1_cross_dominant_bounds": [
+      -0.3998,
+      0.2969
+    ],
+    "dir1_explosive_rho": 3.8816,
+    "dir2_exact_cdf_w1": 1.7956,
+    "dir2_exact_cdf_w2": 2.373,
+    "dir2_exact_cdf_shape_share": 0.9823,
+    "dir2_forward_mean_rel_error": 0.000475,
+    "dir3_live_ot_cmi_nats": 0.7283,
+    "dir3_live_ot_by_fdr_p": 0.037,
+    "dir4_extreme_50pct_exact_bsm_pnl_usd": -94331.99,
+    "dir4_extreme_50pct_convexity_underest_usd": 66672.15,
+    "dir4_extreme_50pct_net_stressed_pnl_usd": -101813.74
+  }
+}
