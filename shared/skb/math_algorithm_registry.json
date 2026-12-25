@@ -1,0 +1,240 @@
+{
+  "schema_version": "sqrc.math.registry.v1",
+  "production_weight": 0.0,
+  "historical_backtest": false,
+  "modules": [
+    {
+      "module_id": "G-MATH01",
+      "code_path": "research/g_math01_institutional_flow.py",
+      "commit": "a3ff9ad96",
+      "category": "stochastic_processes",
+      "production_weight": 0.0,
+      "calibration_status": "UNCALIBRATED",
+      "status": "merged",
+      "tests_observed": 12,
+      "tests_passed": 12,
+      "tests_run_on_this_branch": true,
+      "failure_conditions": [
+        "missing_millisecond_timestamps",
+        "dark_pool_or_delayed_prints",
+        "unmodeled_intraday_u_shape_seasonality",
+        "supercritical_branching_ratio_ge_1",
+        "unobservable_counterparty_identity"
+      ],
+      "sources": [
+        {
+          "id": "hawkes_1971_biometrika",
+          "title": "Spectra of some self-exciting and mutually exciting point processes",
+          "doi": "10.1093/biomet/58.1.83"
+        },
+        {
+          "id": "ogata_1981_ieee_tit",
+          "title": "On Lewis' simulation method for point processes",
+          "doi": "10.1109/TIT.1981.1056305"
+        },
+        {
+          "id": "ogata_1988_jasa",
+          "title": "Statistical models for earthquake occurrences and residual analysis for point processes",
+          "doi": "10.1080/01621459.1988.10478560"
+        },
+        {
+          "id": "filimonov_sornette_2012_pre",
+          "title": "Quantifying reflexivity in financial markets: Toward a prediction of flash crashes",
+          "doi": "10.1103/PhysRevE.85.056108"
+        },
+        {
+          "id": "bacry_mastromatteo_muzy_2015_mml",
+          "title": "Hawkes processes in finance",
+          "doi": "10.1142/S2382626615500057"
+        },
+        {
+          "id": "easley_kiefer_ohara_paperman_1996_jf",
+          "title": "Liquidity, information, and infrequently traded stocks",
+          "doi": "10.1111/j.1540-6261.1996.tb04074.x"
+        }
+      ]
+    },
+    {
+      "module_id": "G-MATH02",
+      "code_path": "research/g_math02_options_math.py",
+      "commit": "749997e3cf6b210cac44bd55ed70b89dc58c3da2",
+      "category": "financial_math",
+      "production_weight": 0.0,
+      "calibration_status": "UNCALIBRATED",
+      "status": "not_merged",
+      "tests_observed": 17,
+      "tests_passed": 17,
+      "tests_run_on_this_branch": false,
+      "failure_conditions": [],
+      "sources": []
+    },
+    {
+      "module_id": "G-MATH03",
+      "code_path": "research/g_math03_extreme_risk.py",
+      "commit": "a3ff9ad96",
+      "category": "extreme_value",
+      "production_weight": 0.0,
+      "calibration_status": "UNCALIBRATED",
+      "status": "merged",
+      "tests_observed": 12,
+      "tests_passed": 12,
+      "tests_run_on_this_branch": true,
+      "failure_conditions": [
+        "Exceedance count N_u < 10 (hard reject) or N_u < 30 (high variance warning)",
+        "Shape parameter xi >= 1.0 (INFINITE_MEAN_TAIL; ES mathematically infinite)",
+        "Threshold selection sensitivity & non-stationary volatility clustering without GARCH pre-filtering",
+        "Gaussian copula exhibits asymptotic tail independence (lambda_L = lambda_U = 0 for rho < 1)",
+        "Standard Clayton copula requires positive Kendall tau > 0",
+        "Small sample sizes N < 100 yield noisy empirical co-exceedance estimates at extreme q",
+        "Regime shifts / sudden structural breaks cause rolling-window lag",
+        "Linear quantile-regression Delta-CoVaR evaluates at the VaR boundary rather than deep-tail interior (complement with MES & empirical stress CoVaR)"
+      ],
+      "sources": [
+        {
+          "id": "sklar_1959",
+          "title": "Fonctions de répartition à n dimensions et leurs marges",
+          "doi": null
+        },
+        {
+          "id": "balkema_de_haan_1974",
+          "title": "Residual life time at great age",
+          "doi": null
+        },
+        {
+          "id": "pickands_1975",
+          "title": "Statistical inference using extreme order statistics",
+          "doi": null
+        },
+        {
+          "id": "hill_1975",
+          "title": "A simple general approach to inference about the tail of a distribution",
+          "doi": null
+        },
+        {
+          "id": "hosking_wallis_1987",
+          "title": "Parameter and quantile estimation for the generalized Pareto distribution",
+          "doi": null
+        },
+        {
+          "id": "grimshaw_1993",
+          "title": "Computing maximum likelihood estimates for the generalized Pareto distribution",
+          "doi": null
+        },
+        {
+          "id": "mcneil_frey_2000",
+          "title": "Estimation of tail-related risk measures for heteroscedastic financial time series: an extreme value approach",
+          "doi": null
+        },
+        {
+          "id": "embrechts_mcneil_straumann_2002",
+          "title": "Correlation and dependence in risk management: properties and pitfalls",
+          "doi": null
+        },
+        {
+          "id": "adrian_brunnermeier_2016",
+          "title": "CoVaR",
+          "doi": null
+        },
+        {
+          "id": "acharya_et_al_2017",
+          "title": "Measuring systemic risk",
+          "doi": null
+        }
+      ]
+    },
+    {
+      "module_id": "G-MATH04",
+      "code_path": "research/g_math04_information_theory.py",
+      "commit": "a3ff9ad96",
+      "category": "information_theory",
+      "production_weight": 0.0,
+      "calibration_status": "UNCALIBRATED",
+      "status": "merged",
+      "tests_observed": 11,
+      "tests_passed": 11,
+      "tests_run_on_this_branch": true,
+      "failure_conditions": [
+        "curse_of_dimensionality_high_dim_z",
+        "heavy_ties_discrete_support",
+        "small_sample_permutation_resolution_under_by_fdr",
+        "non_stationary_autocorrelated_time_series_without_block_shuffling"
+      ],
+      "sources": [
+        {
+          "id": "shannon1948",
+          "title": "A Mathematical Theory of Communication",
+          "doi": null
+        },
+        {
+          "id": "miller1955",
+          "title": "Note on the bias of information estimates",
+          "doi": null
+        },
+        {
+          "id": "kozachenko1987",
+          "title": "Sample estimate of the entropy of a random vector",
+          "doi": null
+        },
+        {
+          "id": "lin1991",
+          "title": "Divergence measures based on the Shannon entropy",
+          "doi": null
+        },
+        {
+          "id": "benjamini2001",
+          "title": "The control of the false discovery rate in multiple testing under dependency",
+          "doi": null
+        },
+        {
+          "id": "kraskov2004",
+          "title": "Estimating mutual information",
+          "doi": null
+        },
+        {
+          "id": "peng2005",
+          "title": "Feature selection based on mutual information: criteria of max-dependency, max-relevance, and min-redundancy",
+          "doi": null
+        },
+        {
+          "id": "cover2006",
+          "title": "Elements of Information Theory (2nd ed.)",
+          "doi": null
+        },
+        {
+          "id": "frenzel2007",
+          "title": "Partial mutual information for coupling analysis of multivariate time series",
+          "doi": null
+        },
+        {
+          "id": "williams2010",
+          "title": "Nonnegative decomposition of multivariate information",
+          "doi": null
+        },
+        {
+          "id": "brown2012",
+          "title": "Conditional likelihood maximisation: a unifying framework for information theoretic feature selection",
+          "doi": null
+        },
+        {
+          "id": "runge2018",
+          "title": "Conditional independence testing based on a nearest-neighbor estimator of conditional mutual information",
+          "doi": null
+        }
+      ]
+    },
+    {
+      "module_id": "G-MATH05",
+      "code_path": "research/g_math05_optimal_transport.py",
+      "commit": "1d066dca073009f58892890a30778e421c42a3cb",
+      "category": "optimal_transport",
+      "production_weight": 0.0,
+      "calibration_status": "UNCALIBRATED",
+      "status": "not_merged",
+      "tests_observed": 15,
+      "tests_passed": 15,
+      "tests_run_on_this_branch": false,
+      "failure_conditions": [],
+      "sources": []
+    }
+  ]
+}
