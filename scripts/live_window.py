@@ -64,6 +64,7 @@ class Demo:
         for _ in range(40):
             self.tick()
         self.samples()  # 两笔固定样本：一笔 ≥1000 万的异常大单，一笔其他条件都满足但不到 1000 万
+        self.repeats()  # 固定样本：TSLA 同一张 Put 连打 3 笔 → 连击 x3
 
     def _quote_for(self, price: float, word: str, ns: int, mode: str) -> list:
         if mode == "no_quote":
@@ -82,7 +83,9 @@ class Demo:
         self.n += 1
         ns, clock, side = time.time_ns() + self.n * 1_000_000, time.strftime("%H:%M:%S"), random.choice(["bull", "bear", "mid", "unk"])
         if self.n % 2 == 0:
-            t, size, price = random.choice(dark_names()), random.choice([12_000, 28_000, 140_000]), 500.0
+            t, size = random.choice(dark_names()), random.choice([12_000, 28_000, 140_000])
+            base = self.SPOTS.get(t, 500.0)
+            price = round(base * random.choice([0.985, 0.992, 1.0, 1.0, 1.006, 1.012]) + random.choice([-0.03, 0, 0.02]), 2)  # 几个价位，演示暗池关键价位
             row = {"ns": ns, "time": clock, "ticker": t, "price": price, "size": size, "money": price * size, "when": "", "side": side, "q": (499.98, 500.04), "ultra": lt.ultra("dark", t, price * size)}
             self.tape.dark.add([((t, ns, price, size), row)])
             return
@@ -158,10 +161,25 @@ class Demo:
     def dark_ticket(self, number: int) -> str:
         return self.tape.dark_ticket(number)
 
+    def repeats(self):
+        """固定样本：TSLA 2027-01-15 440 Put 在几分钟内连打 3 笔偏空 → 「连击 x3」。"""
+        base = time.time_ns()
+        for i in range(3):
+            self.n += 1
+            ns, price, qty, strike = base - (6 - i * 3) * 60 * 1_000_000_000 + self.n, 22.0, 900 + i * 100, 440.0
+            sym = f"TSLA270115P{int(strike * 1000):08d}"
+            self.tape.volume[sym], self.tape.oi[sym] = qty * 4, qty * 6
+            row = {"ns": ns, "time": time.strftime("%H:%M:%S", time.localtime(ns / 1e9)), "ticker": "TSLA", "right": "P", "strike": strike,
+                   "exp": "2027-01-15", "price": price, "size": qty, "money": price * qty * 100, "multi": False, "symbol": sym,
+                   "side": "bear", "q": [price, price + 0.4, ns - 150_000_000], "deep": False, "how": "", "codes": "",
+                   "ultra": lt.ultra("option", "TSLA", price * qty * 100)}
+            self.tape.options.add([((sym, ns, price, qty), row)])
+
     def state(self):
         self.tick()
         self.tape.made = (-1, 0.0)
-        return self.tape.state() | {"day": "演示", "option_day": "演示", "option_live": True, "live": True, "index": [{"ticker": x, "price": 100.0, "chg": 0.004} for x in lt.TOP],
+        walls = self.tape.gex_walls() | lt.demo_gex_walls()  # 演示模式用固定的演示期权墙，保证演示里看得到翻转位
+        return self.tape.state() | {"gex_walls": walls, "day": "演示", "option_day": "演示", "option_live": True, "live": True, "index": [{"ticker": x, "price": 100.0, "chg": 0.004} for x in lt.TOP],
                                     "lag": 2.1, "option_ready": True, "dark_ready": "", "stale": False}
 
 def hosts(port: int) -> set[str]:
