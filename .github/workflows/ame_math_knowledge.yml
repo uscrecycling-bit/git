@@ -1,0 +1,55 @@
+name: AME math knowledge
+on:
+  schedule:
+    - cron: '30 13 * * *'
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'knowledge_learning/**'
+      - 'tests/test_math_knowledge.py'
+      - '.github/workflows/ame_math_knowledge.yml'
+permissions:
+  contents: read
+concurrency:
+  group: ame-math-knowledge
+  cancel-in-progress: false
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m unittest discover -s tests -p test_math_knowledge.py
+  collect:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Restore candidate index
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          if git ls-remote --exit-code --heads origin ame-math-citations >/dev/null; then
+            git fetch origin ame-math-citations
+            git switch -c ame-math-citations FETCH_HEAD
+            git merge --no-edit origin/main
+          fi
+      - run: python -m knowledge_learning.math_collect --output shared/skb/math_citation_candidates.json
+      - name: Archive metadata only
+        run: |
+          if test -f shared/skb/math_citation_candidates.json; then
+            git add shared/skb/math_citation_candidates.json
+            if ! git diff --cached --quiet; then git commit -m 'AME math citation candidates'; fi
+          fi
+          git push origin HEAD:refs/heads/ame-math-citations
