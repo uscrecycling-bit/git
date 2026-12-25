@@ -34,7 +34,7 @@ import numpy as np
 # SQRC Governance Constants (Strict Research Discipline)
 # ---------------------------------------------------------------------------
 MODULE_NAME: str = "SQRC-G-MATH04-InformationTheory"
-MODULE_VERSION: str = "0.2.0"
+MODULE_VERSION: str = "0.2.1"
 RESEARCH_ONLY: bool = True
 FRAMEWORK_VERSION: str = "SQRC-V3.1"
 PRODUCTION_WEIGHT: float = 0.0
@@ -374,6 +374,8 @@ class PermutationTestResult:
     n_samples: int
     dim_z: int
     high_dim_z_warning: bool = False
+    effective_method: str = "iid_or_local_conditional"
+    missing_rows_dropped: int = 0
     status: str = "OK"
     warnings: Tuple[str, ...] = ()
 
@@ -1576,15 +1578,16 @@ def evaluate_option_factor_incremental_info(
 
 
 # ===========================================================================
-# SQRC V3.1 Stage 2 — G-MATH04 V0.2 Upgrades
-#   1. Multi-k Stability Diagnostic & PIT Causality Alignment
-#   2. 4-Regime Nonlinear Incremental Information Suite
-#   3. Circular Block-Permutation & Local-Block Conditional Permutation
-#   4. Holm-Bonferroni (FWER) & Permutation Resolution Feasibility
-#   5. Unified Factor Family Redundancy, Synergy & Validity Evaluation
+# SQRC V3.1 Stage 2 — G-MATH04 V0.2.1 Upgrades (P0 Review Closure)
+#   1. Exact int64 ns timestamps + explicit NaT/NaN/Inf rejection
+#   2. Fail-closed PIT enforcement (per-component availability + train_cutoff)
+#   3. Strict bijective _circular_block_indices for arbitrary (n, b)
+#   4. Conditional exchangeability caveat, missing-row spacing & circular_shift transparency
+#   5. Dual BY-FDR (0.05) + Holm-Bonferroni (0.01) gates, rank-1/rank-m BY resolution,
+#      independent synergy permutation test, and INSUFFICIENT_EVIDENCE verdict semantics
 # ===========================================================================
 class PITLeakageError(ValueError):
-    """Raised when point-in-time causality (event_time <= available_at <= as_of) is violated."""
+    """Raised when point-in-time causality (event_time <= available_at <= train_cutoff <= as_of) is violated."""
 
 
 @dataclass(frozen=True)
@@ -1625,9 +1628,13 @@ class PermutationResolutionReport:
     alpha: float
     min_p_attainable: float
     min_permutations_holm: int
-    min_permutations_by_fdr: int
+    min_permutations_by_fdr: int  # alias for rank-1 strictest BY threshold
+    min_permutations_by_fdr_rank1: int
+    min_permutations_by_fdr_rank_m: int
     holm_feasible: bool
-    by_fdr_feasible: bool
+    by_fdr_feasible: bool  # alias for rank-1 strictest BY feasibility
+    by_fdr_rank1_feasible: bool
+    by_fdr_rank_m_feasible: bool
     warnings: Tuple[str, ...] = ()
 
 
@@ -1654,6 +1661,9 @@ class FactorValidityEntry:
     pit_valid: bool
     n_samples: int
     high_dim_z_warning: bool
+    exploratory_by_passed: bool = False
+    formal_holm_001_passed: bool = False
+    synergy_p_value: Optional[float] = None
     warnings: Tuple[str, ...] = ()
 
 
@@ -1661,31 +1671,59 @@ class FactorValidityEntry:
 class FactorFamilyEvaluationResult:
     entries: Dict[str, FactorValidityEntry]
     valid_factors: Tuple[str, ...]
+    formal_holm_001_valid_factors: Tuple[str, ...]
     redundant_factors: Tuple[str, ...]
-    noise_factors: Tuple[str, ...]
+    insufficient_evidence_factors: Tuple[str, ...]
+    noise_factors: Tuple[str, ...]  # kept for backward compatibility (mirrors insufficient_evidence_factors)
     rejected_pit_or_guardrail: Tuple[str, ...]
     resolution_report: PermutationResolutionReport
+    formal_resolution_report: PermutationResolutionReport
     block_length_used: int
     alpha: float
+    formal_holm_alpha: float = 0.01
     warnings: Tuple[str, ...] = ()
     production_weight: float = PRODUCTION_WEIGHT
     calibration_status: str = CALIBRATION_STATUS
     research_only: bool = RESEARCH_ONLY
 
 
-def _to_comparable_timestamps(arr: Sequence[object]) -> np.ndarray:
-    """Convert numeric, datetime64, or ISO-8601 string timestamps to comparable int64/float64 array."""
+def _to_comparable_timestamps(arr: Sequence[object]) -> Tuple[np.ndarray, np.ndarray, str]:
+    """Convert timestamps to exact comparable arrays without precision loss or NaT sentinel bugs.
+
+    Returns (values, valid_mask, kind) where:
+      - datetime64 / ISO-8601 strings -> exact int64 nanoseconds (NEVER cast to float64),
+        with NaT explicitly flagged False in valid_mask.
+      - integer numeric -> exact int64, all valid.
+      - floating numeric -> float64, with NaN/Inf explicitly flagged False in valid_mask.
+    """
     a = np.asarray(arr)
     if a.ndim != 1:
         raise ValueError(f"Timestamps must be 1D, got shape {a.shape}")
-    if np.issubdtype(a.dtype, np.number):
-        return a.astype(np.float64)
+    if a.size == 0:
+        return np.array([], dtype=np.int64), np.array([], dtype=bool), "empty"
+
     if np.issubdtype(a.dtype, np.datetime64):
-        return a.astype("datetime64[ns]").astype(np.int64).astype(np.float64)
-    # Try ISO-8601 string conversion via numpy datetime64
+        dt = a.astype("datetime64[ns]")
+        valid = ~np.isnat(dt)
+        vals = dt.view(np.int64)
+        return vals, valid, "datetime64_ns"
+
+    if np.issubdtype(a.dtype, np.integer):
+        vals = a.astype(np.int64)
+        valid = np.ones(a.shape[0], dtype=bool)
+        return vals, valid, "numeric"
+
+    if np.issubdtype(a.dtype, np.floating):
+        vals = a.astype(np.float64)
+        valid = np.isfinite(vals)
+        return vals, valid, "numeric"
+
+    # Try ISO-8601 string / object datetime64[ns] conversion
     try:
         dt = np.asarray(a, dtype="datetime64[ns]")
-        return dt.astype(np.int64).astype(np.float64)
+        valid = ~np.isnat(dt)
+        vals = dt.view(np.int64)
+        return vals, valid, "datetime64_ns"
     except (ValueError, TypeError) as exc:
         raise ValueError(f"Unsupported timestamp dtype {a.dtype}: {exc}") from exc
 
@@ -1695,12 +1733,22 @@ def validate_pit_alignment(
     available_at: Sequence[object],
     as_of: Sequence[object],
     *,
+    available_at_z: Optional[Sequence[object]] = None,
+    label_available_at: Optional[Sequence[object]] = None,
+    train_cutoff: Optional[Sequence[object]] = None,
     strict: bool = False,
 ) -> PITAlignmentResult:
-    """Verify point-in-time causality: event_time <= available_at <= as_of for all rows."""
-    t_ev = _to_comparable_timestamps(event_time)
-    t_av = _to_comparable_timestamps(available_at)
-    t_as = _to_comparable_timestamps(as_of)
+    """Verify exact point-in-time causality without float64 ns truncation or NaT bypass.
+
+    Enforces:
+      - No NaT / NaN / Inf in any timestamp
+      - event_time <= available_at <= cutoff <= as_of (where cutoff = train_cutoff if provided else as_of)
+      - If available_at_z provided: event_time <= available_at_z <= cutoff <= as_of
+      - If label_available_at provided: event_time <= label_available_at <= cutoff <= as_of
+    """
+    t_ev, v_ev, k_ev = _to_comparable_timestamps(event_time)
+    t_av, v_av, k_av = _to_comparable_timestamps(available_at)
+    t_as, v_as, k_as = _to_comparable_timestamps(as_of)
 
     if not (t_ev.shape == t_av.shape == t_as.shape):
         raise ValueError(
@@ -1708,9 +1756,49 @@ def validate_pit_alignment(
             f"available_at={t_av.shape}, as_of={t_as.shape}"
         )
 
+    kinds = {k for k in (k_ev, k_av, k_as) if k != "empty"}
     n_total = int(t_ev.shape[0])
-    finite = np.isfinite(t_ev) & np.isfinite(t_av) & np.isfinite(t_as)
-    causal = finite & (t_ev <= t_av) & (t_av <= t_as)
+    valid_all = v_ev & v_av & v_as
+
+    if train_cutoff is not None:
+        t_cut, v_cut, k_cut = _to_comparable_timestamps(train_cutoff)
+        if t_cut.shape != t_ev.shape:
+            raise ValueError(f"train_cutoff length mismatch: {t_cut.shape} vs {t_ev.shape}")
+        if k_cut != "empty":
+            kinds.add(k_cut)
+        valid_all &= v_cut
+    else:
+        t_cut = t_as
+
+    if available_at_z is not None:
+        t_avz, v_avz, k_avz = _to_comparable_timestamps(available_at_z)
+        if t_avz.shape != t_ev.shape:
+            raise ValueError(f"available_at_z length mismatch: {t_avz.shape} vs {t_ev.shape}")
+        if k_avz != "empty":
+            kinds.add(k_avz)
+        valid_all &= v_avz
+    else:
+        t_avz = None
+
+    if label_available_at is not None:
+        t_lab, v_lab, k_lab = _to_comparable_timestamps(label_available_at)
+        if t_lab.shape != t_ev.shape:
+            raise ValueError(f"label_available_at length mismatch: {t_lab.shape} vs {t_ev.shape}")
+        if k_lab != "empty":
+            kinds.add(k_lab)
+        valid_all &= v_lab
+    else:
+        t_lab = None
+
+    if len(kinds) > 1:
+        raise ValueError(f"Incompatible PIT timestamp kinds mixed: {sorted(kinds)}")
+
+    causal = valid_all & (t_ev <= t_av) & (t_av <= t_cut) & (t_cut <= t_as)
+    if t_avz is not None:
+        causal &= (t_ev <= t_avz) & (t_avz <= t_cut)
+    if t_lab is not None:
+        causal &= (t_ev <= t_lab) & (t_lab <= t_cut)
+
     leaked_idx = tuple(int(i) for i in np.flatnonzero(~causal))
     n_leaked = len(leaked_idx)
     n_valid = n_total - n_leaked
@@ -1718,11 +1806,13 @@ def validate_pit_alignment(
 
     if leakage and strict:
         raise PITLeakageError(
-            f"PIT causality violation detected on {n_leaked}/{n_total} rows "
-            f"(first indices: {leaked_idx[:5]}). Requires event_time <= available_at <= as_of."
+            f"PIT causality/NaT violation detected on {n_leaked}/{n_total} rows "
+            f"(first indices: {leaked_idx[:5]}). Requires finite event_time <= available_at_* <= train_cutoff <= as_of."
         )
 
     warnings_list: List[str] = []
+    if not np.all(valid_all):
+        warnings_list.append("PIT_NAT_OR_NONFINITE_TIMESTAMP")
     if leakage:
         warnings_list.append("PIT_LEAKAGE_DETECTED")
 
@@ -1746,24 +1836,27 @@ def cmi_ksg_pit(
     event_time: Sequence[object],
     available_at: Sequence[object],
     as_of: Sequence[object],
+    available_at_z: Optional[Sequence[object]] = None,
+    label_available_at: Optional[Sequence[object]] = None,
+    train_cutoff: Optional[Sequence[object]] = None,
     pit_policy: str = "reject",
     k: int = 5,
     transform: str = "gaussian_copula",
     jitter: float = 1e-10,
     seed: int = 42,
 ) -> CMIResult:
-    """PIT-enforced KSG CMI estimator preventing future-available factor leakage.
-
-    pit_policy:
-      - 'reject': return status='PIT_LEAKAGE_DETECTED' (cmi=0.0, cmi_raw=nan) if any row leaks
-      - 'raise':  raise PITLeakageError immediately on leakage
-      - 'filter': drop leaked rows and evaluate CMI strictly on causal rows
-    """
+    """PIT-enforced KSG CMI estimator preventing future-available factor or NaT leakage."""
     if pit_policy not in ("reject", "raise", "filter"):
         raise ValueError(f"Unknown pit_policy '{pit_policy}'; use 'reject', 'raise', or 'filter'.")
 
     pit_res = validate_pit_alignment(
-        event_time, available_at, as_of, strict=(pit_policy == "raise")
+        event_time,
+        available_at,
+        as_of,
+        available_at_z=available_at_z,
+        label_available_at=label_available_at,
+        train_cutoff=train_cutoff,
+        strict=(pit_policy == "raise"),
     )
     x2 = _as_2d(x)
     y2 = _as_2d(y)
@@ -1785,7 +1878,7 @@ def cmi_ksg_pit(
             dim_z=0 if z2 is None else z2.shape[1],
             estimator=f"ksg_{transform}_pit",
             status="PIT_LEAKAGE_DETECTED",
-            warnings=("PIT_LEAKAGE_DETECTED",),
+            warnings=pit_res.warnings,
         )
 
     mask = pit_res.valid_mask
@@ -1950,10 +2043,7 @@ def holm_bonferroni_fwer(
     p_values: Sequence[float],
     alpha: float = 0.05,
 ) -> Tuple[np.ndarray, np.ndarray]:
-    """Holm-Bonferroni (1979) step-down FWER adjustment valid under arbitrary dependence.
-
-    Returns (rejected_mask, adjusted_p_values).
-    """
+    """Holm-Bonferroni (1979) step-down FWER adjustment valid under arbitrary dependence."""
     p = np.asarray(p_values, dtype=np.float64)
     m = p.size
     if m == 0:
@@ -1979,22 +2069,31 @@ def check_permutation_resolution(
     n_permutations: int,
     alpha: float = 0.05,
 ) -> PermutationResolutionReport:
-    """Check whether n_permutations provides sufficient p-value resolution for Holm and BY-FDR."""
+    """Check exact permutation-resolution feasibility for Holm, BY rank-1 (strictest), and BY rank-m (minimum)."""
     if n_tests < 1 or n_permutations < 1 or not (0.0 < alpha < 1.0):
         raise ValueError("Invalid n_tests, n_permutations, or alpha.")
 
     min_p = 1.0 / float(n_permutations + 1)
-    c_m = float(np.sum(1.0 / np.arange(1, n_tests + 1, dtype=np.float64)))
+    h_m = float(np.sum(1.0 / np.arange(1, n_tests + 1, dtype=np.float64)))
+
+    # Holm rank-1: 1/(B+1) <= alpha / m  => B >= ceil(m / alpha) - 1
     min_b_holm = max(1, int(math.ceil(float(n_tests) / alpha)) - 1)
-    min_b_by = max(1, int(math.ceil(float(n_tests) * c_m / alpha)) - 1)
+    # BY rank-1 (strictest, single-discovery): 1/(B+1) <= alpha / (m * H_m) => B >= ceil(m * H_m / alpha) - 1
+    min_b_by_rank1 = max(1, int(math.ceil(float(n_tests) * h_m / alpha)) - 1)
+    # BY rank-m (minimum necessary for any rejection when all m false): 1/(B+1) <= alpha / H_m => B >= ceil(H_m / alpha) - 1
+    min_b_by_rank_m = max(1, int(math.ceil(h_m / alpha)) - 1)
+
     holm_ok = n_permutations >= min_b_holm
-    by_ok = n_permutations >= min_b_by
+    by_rank1_ok = n_permutations >= min_b_by_rank1
+    by_rank_m_ok = n_permutations >= min_b_by_rank_m
 
     warnings_list: List[str] = []
     if not holm_ok:
         warnings_list.append("PERMUTATION_RESOLUTION_TOO_LOW_FOR_HOLM")
-    if not by_ok:
+    if not by_rank1_ok:
         warnings_list.append("PERMUTATION_RESOLUTION_TOO_LOW_FOR_BY_FDR")
+    if not by_rank_m_ok:
+        warnings_list.append("PERMUTATION_RESOLUTION_TOO_LOW_FOR_BY_FDR_RANK_M")
 
     return PermutationResolutionReport(
         n_tests=n_tests,
@@ -2002,11 +2101,46 @@ def check_permutation_resolution(
         alpha=alpha,
         min_p_attainable=min_p,
         min_permutations_holm=min_b_holm,
-        min_permutations_by_fdr=min_b_by,
+        min_permutations_by_fdr=min_b_by_rank1,
+        min_permutations_by_fdr_rank1=min_b_by_rank1,
+        min_permutations_by_fdr_rank_m=min_b_by_rank_m,
         holm_feasible=holm_ok,
-        by_fdr_feasible=by_ok,
+        by_fdr_feasible=by_rank1_ok,
+        by_fdr_rank1_feasible=by_rank1_ok,
+        by_fdr_rank_m_feasible=by_rank_m_ok,
         warnings=tuple(warnings_list),
     )
+
+
+def _local_conditional_bijection(
+    nbrs: np.ndarray,
+    dz_blocks: np.ndarray,
+    rng: np.random.Generator,
+) -> np.ndarray:
+    """Strict bijective local permutation over blocks: never duplicates or drops any block index."""
+    n_blocks, k_eff = nbrs.shape
+    order = rng.permutation(n_blocks)
+    used = np.zeros(n_blocks, dtype=bool)
+    perm = np.empty(n_blocks, dtype=np.int64)
+
+    for i in order:
+        candidates = nbrs[i]
+        chosen = -1
+        for idx in rng.permutation(k_eff):
+            c = int(candidates[idx])
+            if not used[c]:
+                chosen = c
+                used[c] = True
+                break
+        if chosen == -1:
+            # Fallback to closest UNUSED block in Z-block distance (guarantees strict bijection!)
+            unused = np.flatnonzero(~used)
+            dists = dz_blocks[i, unused]
+            chosen = int(unused[int(np.argmin(dists))])
+            used[chosen] = True
+        perm[i] = chosen
+
+    return perm
 
 
 def _circular_block_indices(
@@ -2014,33 +2148,55 @@ def _circular_block_indices(
     block_length: int,
     rng: np.random.Generator,
     block_nbrs: Optional[np.ndarray] = None,
+    dz_blocks: Optional[np.ndarray] = None,
 ) -> np.ndarray:
-    """Generate a circular block permutation (unconditional or local-Z block-conditional)."""
-    b = max(1, min(block_length, n))
+    """Generate a STRICT BIJECTION circular block permutation on {0, ..., n-1}.
+
+    Partitions into n_full = n // b equal-length full blocks of size b plus an independent
+    trailing tail block of size (n % b). Only equal-length full blocks are permuted,
+    guaranteeing zero duplicated or dropped indices for all (n, b).
+    """
+    b = max(1, min(int(block_length), n))
     if b == 1 and block_nbrs is None:
-        return rng.permutation(n)
+        idx = rng.permutation(n).astype(np.int64)
+        return idx
+
+    n_full = n // b
+    rem = n % b
 
     if block_nbrs is None:
-        # Random circular offset + block shuffle preserves within-block autocorrelation
         offset = int(rng.integers(0, n))
         rolled = np.roll(np.arange(n, dtype=np.int64), offset)
-        n_blocks = int(math.ceil(n / float(b)))
-        blocks = [rolled[i * b : min((i + 1) * b, n)] for i in range(n_blocks)]
-        perm_order = rng.permutation(n_blocks)
-        return np.concatenate([blocks[idx] for idx in perm_order])[:n]
+        if n_full <= 1:
+            idx = rolled
+        else:
+            full_blocks = rolled[: n_full * b].reshape(n_full, b)
+            perm_order = rng.permutation(n_full)
+            permuted_full = full_blocks[perm_order].reshape(-1)
+            if rem > 0:
+                idx = np.concatenate([permuted_full, rolled[n_full * b :]])
+            else:
+                idx = permuted_full
+    else:
+        assert dz_blocks is not None
+        if n_full <= 1:
+            idx = np.arange(n, dtype=np.int64)
+        else:
+            block_perm = _local_conditional_bijection(block_nbrs, dz_blocks, rng)
+            parts = [
+                np.arange(int(src) * b, int(src) * b + b, dtype=np.int64)
+                for src in block_perm
+            ]
+            if rem > 0:
+                # Keep trailing short tail block independent / fixed in place
+                parts.append(np.arange(n_full * b, n, dtype=np.int64))
+            idx = np.concatenate(parts)
 
-    # Local-block conditional permutation preserving both block autocorrelation and Z-regime
-    n_blocks = block_nbrs.shape[0]
-    block_perm = _local_conditional_permutation(block_nbrs, rng)
-    indices: List[np.ndarray] = []
-    for m in range(n_blocks):
-        src = int(block_perm[m])
-        start_dst = m * b
-        length_dst = min(b, n - start_dst)
-        start_src = src * b
-        block_src = np.arange(start_src, start_src + length_dst, dtype=np.int64) % n
-        indices.append(block_src)
-    return np.concatenate(indices)[:n]
+    if idx.shape[0] != n or not np.array_equal(np.sort(idx), np.arange(n, dtype=np.int64)):
+        raise RuntimeError(
+            f"_circular_block_indices violated strict bijection invariant for n={n}, b={b}"
+        )
+    return idx
 
 
 def circular_block_permutation_test(
@@ -2057,23 +2213,22 @@ def circular_block_permutation_test(
     jitter: float = 1e-10,
     seed: int = 42,
 ) -> PermutationTestResult:
-    """Autocorrelation-aware CMI/MI significance test via circular block or circular shift permutation.
-
-    Preserves serial dependence up to block_length b (default ceil(N^(1/3))) so AR(1) /
-    persistent financial time series do not suffer inflated Type-I error as in i.i.d. shuffling.
-    When Z is provided, uses local-block conditional permutation in Z-block mean space.
-    """
+    """Autocorrelation-aware CMI/MI significance test via strict-bijection circular block/shift permutation."""
     if n_permutations < 10:
         raise ValueError(f"n_permutations must be >= 10, got {n_permutations}")
     if mode not in ("circular_block", "circular_shift"):
         raise ValueError(f"Unknown mode '{mode}'; use 'circular_block' or 'circular_shift'.")
 
-    [x_c, y_c, z_c], n, _, _ = _align_complete_cases(x, y, z)
+    [x_c, y_c, z_c], n, n_total, _ = _align_complete_cases(x, y, z)
     assert x_c is not None and y_c is not None
     dz_dim = 0 if z_c is None else z_c.shape[1]
+    n_dropped = n_total - n
     warnings_list: List[str] = []
+    if n_dropped > 0:
+        warnings_list.append("BROKEN_TIME_SPACING_FROM_DROPPED_MISSING_ROWS")
 
     if n <= k + 1:
+        warnings_list.append("INSUFFICIENT_SAMPLES")
         return PermutationTestResult(
             cmi_observed=float("nan"),
             cmi_clipped=0.0,
@@ -2085,11 +2240,14 @@ def circular_block_permutation_test(
             n_permutations=n_permutations,
             n_samples=n,
             dim_z=dz_dim,
+            effective_method="insufficient_samples",
+            missing_rows_dropped=n_dropped,
             status="INSUFFICIENT_SAMPLES",
-            warnings=("INSUFFICIENT_SAMPLES",),
+            warnings=tuple(warnings_list),
         )
 
     if np.all(np.std(x_c, axis=0) <= 0.0) or np.all(np.std(y_c, axis=0) <= 0.0):
+        warnings_list.append("CONSTANT_INPUT")
         return PermutationTestResult(
             cmi_observed=0.0,
             cmi_clipped=0.0,
@@ -2101,8 +2259,10 @@ def circular_block_permutation_test(
             n_permutations=n_permutations,
             n_samples=n,
             dim_z=dz_dim,
+            effective_method="constant_input",
+            missing_rows_dropped=n_dropped,
             status="CONSTANT_INPUT",
-            warnings=("CONSTANT_INPUT",),
+            warnings=tuple(warnings_list),
         )
 
     if z_c is not None and dz_dim > 0:
@@ -2139,27 +2299,40 @@ def circular_block_permutation_test(
 
     obs = _ksg_core_from_distances(dx_mat, dy_mat, dz_mat, k=k)
 
-    # Precompute block-level Z neighborhood graph if Z is present
     block_nbrs: Optional[np.ndarray] = None
+    dz_blocks: Optional[np.ndarray] = None
     if zt is not None:
-        n_blocks = int(math.ceil(n / float(b_len)))
-        z_block_means = np.vstack([
-            np.mean(zt[m * b_len : min((m + 1) * b_len, n)], axis=0)
-            for m in range(n_blocks)
-        ])
-        dz_blocks = _chebyshev_dist_matrix(z_block_means)
-        block_nbrs = _build_z_neighbors(dz_blocks, k_perm=min(k_perm_blocks, n_blocks))
+        warnings_list.append("Z_BLOCK_MEAN_CONDITIONAL_EXCHANGEABILITY_CAVEAT")
+        if mode == "circular_shift":
+            effective_method = "conditional_block_fallback"
+            warnings_list.append("CIRCULAR_SHIFT_WITH_Z_FALLBACK_TO_CONDITIONAL_BLOCK")
+        else:
+            effective_method = "conditional_block"
+
+        n_full = n // b_len
+        if n_full >= 2:
+            z_block_means = np.vstack([
+                np.mean(zt[m * b_len : (m + 1) * b_len], axis=0)
+                for m in range(n_full)
+            ])
+            dz_blocks = _chebyshev_dist_matrix(z_block_means)
+            block_nbrs = _build_z_neighbors(dz_blocks, k_perm=min(k_perm_blocks, n_full))
+    else:
+        if mode == "circular_shift" and n > 2 * b_len:
+            effective_method = "circular_shift"
+        else:
+            effective_method = "circular_block"
 
     null_vals = np.empty(n_permutations, dtype=np.float64)
     for b_idx in range(n_permutations):
-        if zt is None and mode == "circular_shift" and n > 2 * b_len:
+        if zt is None and effective_method == "circular_shift":
             shift = int(rng.integers(b_len, n - b_len + 1))
             perm = (np.arange(n, dtype=np.int64) + shift) % n
             dx_p = dx_mat[np.ix_(perm, perm)]
             null_vals[b_idx] = _ksg_core_from_distances(dx_p, dy_mat, None, k=k)
         else:
-            perm = _circular_block_indices(n, b_len, rng, block_nbrs=block_nbrs)
-            dx_p = _chebyshev_dist_matrix(xt[perm])
+            perm = _circular_block_indices(n, b_len, rng, block_nbrs=block_nbrs, dz_blocks=dz_blocks)
+            dx_p = dx_mat[np.ix_(perm, perm)]
             null_vals[b_idx] = _ksg_core_from_distances(dx_p, dy_mat, dz_mat, k=k)
 
     n_ge = int(np.sum(null_vals >= obs))
@@ -2180,9 +2353,59 @@ def circular_block_permutation_test(
         n_samples=n,
         dim_z=dz_dim,
         high_dim_z_warning=high_dim,
+        effective_method=effective_method,
+        missing_rows_dropped=n_dropped,
         status="HIGH_DIM_Z_WARNING" if high_dim else "OK",
         warnings=tuple(warnings_list),
     )
+
+
+def interaction_information_permutation_test(
+    x: Union[np.ndarray, Sequence[float]],
+    y: Union[np.ndarray, Sequence[float]],
+    z: Union[np.ndarray, Sequence[float]],
+    *,
+    block_length: Optional[int] = None,
+    k: int = 5,
+    n_permutations: int = 150,
+    transform: str = "gaussian_copula",
+    jitter: float = 1e-10,
+    seed: int = 42,
+) -> float:
+    """Independent permutation test for positive synergy H0: II(X; Y; Z) <= 0.
+
+    Permutes Z via strict-bijection circular block shuffling (preserving I(X; Y) identically
+    while destroying Z's synergistic coupling with (X, Y)) and returns exact p-value.
+    """
+    [x_c, y_c, z_c], n, _, _ = _align_complete_cases(x, y, z)
+    assert x_c is not None and y_c is not None and z_c is not None
+    if n <= k + 1 or np.all(np.std(x_c, axis=0) <= 0.0) or np.all(np.std(y_c, axis=0) <= 0.0) or np.all(np.std(z_c, axis=0) <= 0.0):
+        return 1.0
+
+    b_len = int(block_length) if block_length is not None else max(2, int(round(n ** (1.0 / 3.0))))
+    b_len = max(1, min(b_len, max(1, n // 4)))
+
+    rng = np.random.default_rng(seed)
+    xt, _ = transform_marginals(x_c, method=transform, jitter=jitter, rng=rng)
+    yt, _ = transform_marginals(y_c, method=transform, jitter=jitter, rng=rng)
+    zt, _ = transform_marginals(z_c, method=transform, jitter=jitter, rng=rng)
+
+    dx_mat = _chebyshev_dist_matrix(xt)
+    dy_mat = _chebyshev_dist_matrix(yt)
+    dz_mat = _chebyshev_dist_matrix(zt)
+
+    mi_obs = _ksg_core_from_distances(dx_mat, dy_mat, None, k=k)
+    cmi_obs = _ksg_core_from_distances(dx_mat, dy_mat, dz_mat, k=k)
+    ii_obs = cmi_obs - mi_obs
+
+    null_ii = np.empty(n_permutations, dtype=np.float64)
+    for b_idx in range(n_permutations):
+        perm_z = _circular_block_indices(n, b_len, rng)
+        dz_p = dz_mat[np.ix_(perm_z, perm_z)]
+        cmi_p = _ksg_core_from_distances(dx_mat, dy_mat, dz_p, k=k)
+        null_ii[b_idx] = cmi_p - mi_obs
+
+    return float(int(np.sum(null_ii >= ii_obs)) + 1) / float(n_permutations + 1)
 
 
 def run_nonlinear_regime_suite(
@@ -2229,6 +2452,10 @@ def evaluate_factor_family_validity(
     *,
     event_time: Optional[Sequence[object]] = None,
     available_at: Optional[Union[Sequence[object], Mapping[str, Sequence[object]]]] = None,
+    available_at_x: Optional[Union[Sequence[object], Mapping[str, Sequence[object]]]] = None,
+    available_at_z: Optional[Sequence[object]] = None,
+    label_available_at: Optional[Sequence[object]] = None,
+    train_cutoff: Optional[Sequence[object]] = None,
     as_of: Optional[Sequence[object]] = None,
     pit_policy: str = "reject",
     k: int = 5,
@@ -2236,25 +2463,49 @@ def evaluate_factor_family_validity(
     block_length: Optional[int] = None,
     n_permutations: int = 200,
     alpha: float = 0.05,
+    formal_holm_alpha: float = 0.01,
     linear_ic_threshold: float = 0.10,
     synergy_threshold: float = 0.05,
-    min_mi_for_redundancy: float = 0.05,
+    min_mi_for_redundancy: float = 0.15,
     seed: int = 42,
 ) -> FactorFamilyEvaluationResult:
-    """Unified factor redundancy, synergy, and validity evaluation with BY-FDR & Holm-Bonferroni."""
+    """Unified fail-closed factor family validity evaluation with dual BY-FDR (0.05) + Holm (0.01) gates."""
     if not candidates:
         raise ValueError("candidates mapping must be non-empty.")
+    if pit_policy not in ("reject", "raise", "filter"):
+        raise ValueError(f"Unknown pit_policy '{pit_policy}'; use 'reject', 'raise', or 'filter'.")
+
+    # Fail-closed PIT argument completeness validation (zero silent bypass!)
+    avail_x_source = available_at_x if available_at_x is not None else available_at
+    pit_args = (event_time, avail_x_source, available_at_z, label_available_at, train_cutoff, as_of)
+    any_pit_supplied = any(a is not None for a in pit_args)
+    if any_pit_supplied:
+        if event_time is None or as_of is None or avail_x_source is None:
+            raise ValueError(
+                "Partial PIT arguments supplied: fail-closed requires event_time, as_of, "
+                "and availability timestamps (available_at or available_at_x)."
+            )
 
     names = list(candidates.keys())
     m = len(names)
     res_report = check_permutation_resolution(m, n_permutations, alpha=alpha)
-    family_warnings: List[str] = list(res_report.warnings)
+    formal_res_report = check_permutation_resolution(m, n_permutations, alpha=formal_holm_alpha)
+    family_warnings: List[str] = list(dict.fromkeys([*res_report.warnings, *formal_res_report.warnings]))
 
     y_arr = _as_2d(target_y)
     n_total = y_arr.shape[0]
     b_len = int(block_length) if block_length is not None else max(2, int(round(n_total ** (1.0 / 3.0))))
 
-    # First pass: compute per-candidate diagnostics and raw block-permutation p-values
+    # Precompute baseline Z -> Y explanatory power once for strict REDUNDANT_EXPLAINED_BY_BASELINE criterion
+    z_explains_y = False
+    if baseline_z is not None:
+        [z_only, y_only], n_zy, _, _ = _align_complete_cases(baseline_z, target_y)
+        if z_only is not None and y_only is not None and n_zy > k + 1 and z_only.shape[1] > 0:
+            zy_perm = circular_block_permutation_test(
+                z_only, y_only, None, block_length=b_len, k=k, n_permutations=min(150, n_permutations), seed=seed + 777
+            )
+            z_explains_y = bool(zy_perm.cmi_clipped > 0.05 and zy_perm.p_value <= alpha)
+
     raw_stats: Dict[str, Dict[str, object]] = {}
     p_list: List[float] = []
 
@@ -2263,20 +2514,26 @@ def evaluate_factor_family_validity(
         pit_valid = True
         pit_warns: List[str] = []
 
-        # Optional PIT enforcement
         x_use: Union[np.ndarray, Sequence[float]] = x_raw
         y_use: Union[np.ndarray, Sequence[float]] = target_y
         z_use: Optional[Union[np.ndarray, Sequence[float]]] = baseline_z
 
-        if event_time is not None and available_at is not None and as_of is not None:
-            av_i = available_at[name] if isinstance(available_at, Mapping) else available_at
+        if any_pit_supplied:
+            assert event_time is not None and as_of is not None and avail_x_source is not None
+            av_i = avail_x_source[name] if isinstance(avail_x_source, Mapping) else avail_x_source
             pit_res = validate_pit_alignment(
-                event_time, av_i, as_of, strict=(pit_policy == "raise")
+                event_time,
+                av_i,
+                as_of,
+                available_at_z=available_at_z,
+                label_available_at=label_available_at,
+                train_cutoff=train_cutoff,
+                strict=(pit_policy == "raise"),
             )
             if pit_res.leakage_detected:
                 if pit_policy == "reject":
                     pit_valid = False
-                    pit_warns.append("PIT_LEAKAGE_DETECTED")
+                    pit_warns.extend(pit_res.warnings)
                 elif pit_policy == "filter":
                     mask = pit_res.valid_mask
                     x_use = _as_2d(x_raw)[mask]
@@ -2309,10 +2566,23 @@ def evaluate_factor_family_validity(
             seed=seed + 1000 + idx,
         )
 
+        mi_xz_val = 0.0
+        synergy_p: Optional[float] = None
         if z_c is not None and z_c.shape[1] > 0:
             ii_res = interaction_information(x_c, y_c, z_c, k=k, seed=seed + idx)
             ii_val = ii_res.interaction_info
             ii_reg = ii_res.regime
+            mi_xz_val = cmi_ksg(x_c, z_c, None, k=k, seed=seed + 500 + idx).cmi
+            if np.isfinite(ii_val) and ii_val > synergy_threshold:
+                synergy_p = interaction_information_permutation_test(
+                    x_c,
+                    y_c,
+                    z_c,
+                    block_length=b_len,
+                    k=k,
+                    n_permutations=min(150, n_permutations),
+                    seed=seed + 2000 + idx,
+                )
         else:
             ii_val = 0.0
             ii_reg = "NO_BASELINE"
@@ -2326,22 +2596,25 @@ def evaluate_factor_family_validity(
             "raw_ic": raw_ic,
             "part_ic": part_ic,
             "mi_res": mi_res,
+            "mi_xz_val": mi_xz_val,
             "mk_res": mk_res,
             "perm_res": perm_res,
             "ii_val": ii_val,
             "ii_reg": ii_reg,
+            "synergy_p": synergy_p,
             "warnings": combined_warns,
             "p_value": perm_res.p_value,
         }
         p_list.append(perm_res.p_value)
 
     _, by_q_vals = benjamini_yekutieli_fdr(p_list, alpha=alpha)
-    _, holm_p_vals = holm_bonferroni_fwer(p_list, alpha=alpha)
+    _, holm_p_vals = holm_bonferroni_fwer(p_list, alpha=formal_holm_alpha)
 
     entries: Dict[str, FactorValidityEntry] = {}
     valid_list: List[str] = []
+    formal_valid_list: List[str] = []
     redundant_list: List[str] = []
-    noise_list: List[str] = []
+    insuff_ev_list: List[str] = []
     rejected_list: List[str] = []
 
     for idx, name in enumerate(names):
@@ -2372,6 +2645,9 @@ def evaluate_factor_family_validity(
                 pit_valid=False,
                 n_samples=0,
                 high_dim_z_warning=False,
+                exploratory_by_passed=False,
+                formal_holm_001_passed=False,
+                synergy_p_value=None,
                 warnings=st["warnings"],  # type: ignore[arg-type]
             )
             entries[name] = entry
@@ -2379,17 +2655,21 @@ def evaluate_factor_family_validity(
             continue
 
         mi_res = st["mi_res"]  # type: ignore[assignment]
+        mi_xz_val = float(st["mi_xz_val"])  # type: ignore[arg-type]
         mk_res = st["mk_res"]  # type: ignore[assignment]
         perm_res = st["perm_res"]  # type: ignore[assignment]
         part_ic = st["part_ic"]  # type: ignore[assignment]
         raw_ic = st["raw_ic"]  # type: ignore[assignment]
         ii_val = float(st["ii_val"])  # type: ignore[arg-type]
         ii_reg = str(st["ii_reg"])
+        synergy_p = st["synergy_p"]  # type: ignore[assignment]
         n_eff = int(st["n_eff"])  # type: ignore[arg-type]
 
         cmi_val = perm_res.cmi_clipped
         cmi_raw = perm_res.cmi_observed
         neg_flag = bool(np.isfinite(cmi_raw) and cmi_raw < 0.0)
+        exp_by_pass = bool(by_q <= alpha)
+        formal_holm_pass = bool(holm_p <= formal_holm_alpha)
 
         if (
             perm_res.status in ("INSUFFICIENT_SAMPLES", "CONSTANT_INPUT")
@@ -2397,14 +2677,18 @@ def evaluate_factor_family_validity(
             or (perm_res.high_dim_z_warning and perm_res.dim_z >= 5)
         ):
             verdict = "INSUFFICIENT_SAMPLE_OR_HIGH_DIM"
+            exp_by_pass = False
+            formal_holm_pass = False
             rejected_list.append(name)
-        elif by_q <= alpha:
+        elif exp_by_pass:
             is_linear = part_ic is not None and abs(part_ic) >= linear_ic_threshold
             synergy_share = ii_val / max(cmi_val, 1e-9) if np.isfinite(ii_val) else 0.0
+            synergy_stat_ok = synergy_p is not None and synergy_p <= alpha
             is_synergistic = (
                 baseline_z is not None
                 and np.isfinite(ii_val)
                 and ii_val > synergy_threshold
+                and synergy_stat_ok
                 and (
                     (not is_linear)
                     or (synergy_share > 0.55 and (part_ic is None or abs(part_ic) < 0.25))
@@ -2417,18 +2701,25 @@ def evaluate_factor_family_validity(
             else:
                 verdict = "VALID_LINEAR_INCREMENTAL"
             valid_list.append(name)
+            if formal_holm_pass:
+                formal_valid_list.append(name)
         else:
+            # Strict redundancy proof: baseline Z significantly explains Y,
+            # candidate X is strongly explained by Z, CMI is near zero, and II < -0.02.
             if (
                 baseline_z is not None
-                and mi_res.cmi >= min_mi_for_redundancy
+                and z_explains_y
+                and mi_xz_val >= min_mi_for_redundancy
+                and cmi_val < 0.05
                 and np.isfinite(ii_val)
                 and ii_val < -0.02
             ):
                 verdict = "REDUNDANT_EXPLAINED_BY_BASELINE"
                 redundant_list.append(name)
             else:
-                verdict = "NOISE_INSIGNIFICANT"
-                noise_list.append(name)
+                # Non-significance never proves noise — report INSUFFICIENT_EVIDENCE
+                verdict = "INSUFFICIENT_EVIDENCE"
+                insuff_ev_list.append(name)
 
         entries[name] = FactorValidityEntry(
             factor_name=name,
@@ -2452,17 +2743,24 @@ def evaluate_factor_family_validity(
             pit_valid=True,
             n_samples=n_eff,
             high_dim_z_warning=perm_res.high_dim_z_warning,
+            exploratory_by_passed=exp_by_pass,
+            formal_holm_001_passed=formal_holm_pass,
+            synergy_p_value=synergy_p,
             warnings=st["warnings"],  # type: ignore[arg-type]
         )
 
     return FactorFamilyEvaluationResult(
         entries=entries,
         valid_factors=tuple(valid_list),
+        formal_holm_001_valid_factors=tuple(formal_valid_list),
         redundant_factors=tuple(redundant_list),
-        noise_factors=tuple(noise_list),
+        insufficient_evidence_factors=tuple(insuff_ev_list),
+        noise_factors=tuple(insuff_ev_list),
         rejected_pit_or_guardrail=tuple(rejected_list),
         resolution_report=res_report,
+        formal_resolution_report=formal_res_report,
         block_length_used=b_len,
         alpha=alpha,
+        formal_holm_alpha=formal_holm_alpha,
         warnings=tuple(family_warnings),
     )

@@ -1,0 +1,102 @@
+{
+  "schema_version": 1,
+  "scope": "citation_metadata_and_reviewed_research_status_only",
+  "source_text_included": false,
+  "module_id": "G-MATH04-V0.2.1",
+  "module_name": "SQRC-G-MATH04-InformationTheory",
+  "module_version": "0.2.1",
+  "framework_version": "SQRC-V3.1-Stage2",
+  "branch": "research/g-math04-v0.2.1-information-theory",
+  "base_branch": "research/g-math04-v0.2-information-theory",
+  "closes_review_comment": "Issue #283 comment 8070197899 (all 5 P0 items)",
+  "created_date": "2026-12-25",
+  "governance": {
+    "production_weight": 0,
+    "calibration_status": "UNCALIBRATED",
+    "research_only": true,
+    "live_trading_enabled": false,
+    "unauthorized_backtest_performed": false,
+    "complements": "quant_lab/mre/incremental_information.py (MATH01 PR #275)"
+  },
+  "p0_closures": [
+    "P0-1: exact int64 nanosecond timestamps and explicit NaT/NaN/Inf rejection",
+    "P0-2: fail-closed pit_policy & partial PIT rejection + per-component available_at_x/available_at_z/label_available_at/train_cutoff",
+    "P0-3: strict bijective _circular_block_indices over equal-length full blocks + independent tail block",
+    "P0-4: Z block-mean conditional exchangeability caveat, missing-row time-spacing warning, and circular_shift fallback transparency",
+    "P0-5: dual BY-FDR (0.05) + formal Holm-Bonferroni (0.01) gates, rank-1 vs rank-m BY resolution thresholds, independent synergy permutation test, and INSUFFICIENT_EVIDENCE semantics"
+  ],
+  "sources": [
+    {
+      "id": "holm1979",
+      "authors": [
+        "S. Holm"
+      ],
+      "year": 1979,
+      "title": "A simple sequentially rejective multiple test procedure",
+      "venue": "Scandinavian Journal of Statistics",
+      "topic": "formal_holm_bonferroni_001_gate"
+    },
+    {
+      "id": "benjamini2001",
+      "authors": [
+        "Y. Benjamini",
+        "D. Yekutieli"
+      ],
+      "year": 2001,
+      "title": "The control of the false discovery rate in multiple testing under dependency",
+      "venue": "Annals of Statistics",
+      "topic": "exploratory_by_fdr_rank1_and_rankm_resolution"
+    },
+    {
+      "id": "politis1992",
+      "authors": [
+        "D. N. Politis",
+        "J. P. Romano"
+      ],
+      "year": 1992,
+      "title": "A circular block-resampling procedure for stationary data",
+      "venue": "Exploring the Limits of Bootstrap (Wiley)",
+      "topic": "strict_bijection_circular_block_permutation"
+    },
+    {
+      "id": "runge2018",
+      "authors": [
+        "J. Runge"
+      ],
+      "year": 2018,
+      "title": "Conditional independence testing based on a nearest-neighbor estimator of conditional mutual information",
+      "venue": "AISTATS (PMLR 84)",
+      "topic": "conditional_independence_and_exchangeability_caveats"
+    }
+  ],
+  "research_candidates": [
+    {
+      "id": "G-MATH04-V0.2.1-HARDENED-SUITE",
+      "name": "P0-Hardened Information Theory, PIT-Safe CMI & Dual-Gate Factor Validity Evaluator",
+      "code_path": "research/g_math04_information_theory.py",
+      "test_path": "research/test_g_math04_information_theory.py",
+      "report_path": "shared/SQRC-G-MATH04-V0.2.1-信息论P0整改与严格验证报告-2026-12-25.md",
+      "status": "RESEARCH_VERIFIED_SYNTHETIC_P0_CLOSED",
+      "production_weight": 0
+    }
+  ],
+  "experiment_results": [
+    {
+      "experiment_id": "gmath04_v021_p0_regression_suite_2026_12_25",
+      "date": "2026-12-25",
+      "dataset_type": "synthetic_controlled_and_p0_counterexamples",
+      "tests_total": 22,
+      "tests_passed": 22,
+      "tests_failed": 0,
+      "key_metrics": {
+        "ns_precision_1ns_distinguished": true,
+        "nat_explicitly_rejected": true,
+        "bijection_trials_passed": 500,
+        "bijection_trials_failed": 0,
+        "by_resolution_m6_alpha005_holm": 119,
+        "by_resolution_m6_alpha005_rank1": 293,
+        "by_resolution_m6_alpha005_rank_m": 48
+      }
+    }
+  ]
+}

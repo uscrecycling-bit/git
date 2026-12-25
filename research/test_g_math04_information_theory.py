@@ -28,6 +28,10 @@ from research.g_math04_information_theory import (
     run_nonlinear_regime_suite,
     select_factors_cmi_mrmr,
     shannon_entropy_discrete,
+    _build_z_neighbors,
+    _chebyshev_dist_matrix,
+    _circular_block_indices,
+    interaction_information_permutation_test,
     validate_pit_alignment,
 )
 
@@ -292,7 +296,7 @@ class TestGMATH04InformationTheory(unittest.TestCase):
     # SQRC V3.1 Stage 2 — G-MATH04 V0.2 Tests
     # -----------------------------------------------------------------------
     def test_v02_governance_multi_k_stability_and_negative_cmi_flag(self) -> None:
-        self.assertEqual(MODULE_VERSION, "0.2.0")
+        self.assertEqual(MODULE_VERSION, "0.2.1")
         self.assertTrue(RESEARCH_ONLY)
         self.assertEqual(PRODUCTION_WEIGHT, 0.0)
         self.assertEqual(CALIBRATION_STATUS, "UNCALIBRATED")
@@ -498,7 +502,7 @@ class TestGMATH04InformationTheory(unittest.TestCase):
         self.assertEqual(fam.entries["f_quad"].verdict, "VALID_NONLINEAR_INCREMENTAL")
         self.assertEqual(fam.entries["f_syn"].verdict, "VALID_SYNERGISTIC")
         self.assertEqual(fam.entries["f_red"].verdict, "REDUNDANT_EXPLAINED_BY_BASELINE")
-        self.assertEqual(fam.entries["f_noise"].verdict, "NOISE_INSIGNIFICANT")
+        self.assertEqual(fam.entries["f_noise"].verdict, "INSUFFICIENT_EVIDENCE")
         self.assertEqual(fam.entries["f_leaked"].verdict, "PIT_LEAKAGE_REJECTED")
 
         # High-dim Z guardrail verdict check
@@ -510,6 +514,182 @@ class TestGMATH04InformationTheory(unittest.TestCase):
             seed=42,
         )
         self.assertEqual(fam_hd.entries["f_hd"].verdict, "INSUFFICIENT_SAMPLE_OR_HIGH_DIM")
+
+
+
+    # -----------------------------------------------------------------------
+    # SQRC V3.1 Stage 2 — G-MATH04 V0.2.1 P0 Regression Tests
+    # -----------------------------------------------------------------------
+    def test_v021_p0_1_int64_ns_precision_and_nat_rejection(self) -> None:
+        # 1. Explicit NaT rejection (must NEVER become finite -9223372036854775808 sentinel)
+        ev = np.array(["2026-12-25T10:00:00.000000000", "2026-12-25T10:00:01.000000000"], dtype="datetime64[ns]")
+        av = np.array(["2026-12-25T10:00:00.000000001", "NaT"], dtype="datetime64[ns]")
+        as_of = np.array(["2026-12-25T10:00:00.000000002", "2026-12-25T10:00:02.000000000"], dtype="datetime64[ns]")
+
+        pit_nat = validate_pit_alignment(ev, av, as_of, strict=False)
+        self.assertTrue(pit_nat.leakage_detected)
+        self.assertEqual(pit_nat.leaked_indices, (1,))
+        self.assertIn("PIT_NAT_OR_NONFINITE_TIMESTAMP", pit_nat.warnings)
+
+        with self.assertRaises(PITLeakageError):
+            validate_pit_alignment(ev, av, as_of, strict=True)
+
+        # 2. Exact 1-nanosecond precision distinction (impossible in float64!)
+        ev_ns = np.array(["2026-12-25T10:00:00.000000001"], dtype="datetime64[ns]")
+        av_ok = np.array(["2026-12-25T10:00:00.000000001"], dtype="datetime64[ns]")
+        av_1ns_late = np.array(["2026-12-25T10:00:00.000000002"], dtype="datetime64[ns]")
+        as_ns = np.array(["2026-12-25T10:00:00.000000001"], dtype="datetime64[ns]")
+
+        res_exact_ok = validate_pit_alignment(ev_ns, av_ok, as_ns, strict=True)
+        self.assertFalse(res_exact_ok.leakage_detected)
+
+        res_1ns_leak = validate_pit_alignment(ev_ns, av_1ns_late, as_ns, strict=False)
+        self.assertTrue(res_1ns_leak.leakage_detected)
+        self.assertEqual(res_1ns_leak.leaked_indices, (0,))
+
+    def test_v021_p0_2_pit_fail_closed_and_per_component_availability(self) -> None:
+        rng = np.random.default_rng(9100)
+        n = 80
+        x = rng.normal(size=n)
+        z = rng.normal(size=n)
+        y = 0.7 * x + 0.5 * z + rng.normal(0.0, 0.3, size=n)
+        ev = np.arange(n, dtype=np.int64) * 10
+        av_x = ev + 1
+        av_z = ev + 2
+        lab_av = ev + 3
+        cutoff = ev + 4
+        as_of = ev + 5
+
+        # Invalid pit_policy raises ValueError (fail-closed)
+        with self.assertRaises(ValueError):
+            evaluate_factor_family_validity({"x": x}, z, y, pit_policy="silent_skip")
+
+        # Partial PIT arguments raise ValueError (zero silent bypass!)
+        with self.assertRaises(ValueError):
+            evaluate_factor_family_validity({"x": x}, z, y, as_of=as_of)
+        with self.assertRaises(ValueError):
+            evaluate_factor_family_validity({"x": x}, z, y, event_time=ev, available_at_x=av_x)
+        with self.assertRaises(ValueError):
+            evaluate_factor_family_validity({"x": x}, z, y, train_cutoff=cutoff)
+
+        # All components causal passes
+        pit_ok = validate_pit_alignment(
+            ev, av_x, as_of, available_at_z=av_z, label_available_at=lab_av, train_cutoff=cutoff, strict=True
+        )
+        self.assertFalse(pit_ok.leakage_detected)
+
+        # Violate available_at_z > train_cutoff -> rejected!
+        av_z_bad = av_z.copy()
+        av_z_bad[3] = cutoff[3] + 1
+        fam_z_bad = evaluate_factor_family_validity(
+            {"x": x},
+            z,
+            y,
+            event_time=ev,
+            available_at_x=av_x,
+            available_at_z=av_z_bad,
+            label_available_at=lab_av,
+            train_cutoff=cutoff,
+            as_of=as_of,
+            pit_policy="reject",
+            n_permutations=50,
+            seed=42,
+        )
+        self.assertEqual(fam_z_bad.entries["x"].verdict, "PIT_LEAKAGE_REJECTED")
+
+        # Violate label_available_at > train_cutoff -> rejected!
+        lab_bad = lab_av.copy()
+        lab_bad[7] = cutoff[7] + 1
+        pit_lab_bad = validate_pit_alignment(
+            ev, av_x, as_of, available_at_z=av_z, label_available_at=lab_bad, train_cutoff=cutoff, strict=False
+        )
+        self.assertTrue(pit_lab_bad.leakage_detected)
+        self.assertEqual(pit_lab_bad.leaked_indices, (7,))
+
+    def test_v021_p0_3_circular_block_indices_strict_bijection(self) -> None:
+        rng = np.random.default_rng(9200)
+        # ChatGPT exact counterexample (n=10, b=4) + other non-divisible (n, b) pairs
+        for n, b in [(10, 4), (13, 5), (17, 6), (25, 7), (100, 9)]:
+            expected = np.arange(n, dtype=np.int64)
+            n_full = n // b
+            z_means = rng.normal(size=(n_full, 2))
+            dz_b = _chebyshev_dist_matrix(z_means)
+            nbrs = _build_z_neighbors(dz_b, k_perm=min(3, n_full))
+
+            for _ in range(50):
+                idx_uncond = _circular_block_indices(n, b, rng)
+                self.assertEqual(len(idx_uncond), n)
+                self.assertTrue(np.array_equal(np.sort(idx_uncond), expected))
+
+                idx_cond = _circular_block_indices(n, b, rng, block_nbrs=nbrs, dz_blocks=dz_b)
+                self.assertEqual(len(idx_cond), n)
+                self.assertTrue(np.array_equal(np.sort(idx_cond), expected))
+
+    def test_v021_p0_4_exchangeability_caveat_missing_rows_and_shift_fallback(self) -> None:
+        rng = np.random.default_rng(9300)
+        n = 120
+        x = rng.normal(size=n)
+        y = rng.normal(size=n)
+        z = rng.normal(size=n)
+        x[10] = np.nan
+        y[25] = np.inf
+
+        res = circular_block_permutation_test(
+            x, y, z, block_length=5, k=5, n_permutations=40, mode="circular_shift", seed=42
+        )
+        self.assertEqual(res.missing_rows_dropped, 2)
+        self.assertIn("BROKEN_TIME_SPACING_FROM_DROPPED_MISSING_ROWS", res.warnings)
+        self.assertEqual(res.effective_method, "conditional_block_fallback")
+        self.assertIn("CIRCULAR_SHIFT_WITH_Z_FALLBACK_TO_CONDITIONAL_BLOCK", res.warnings)
+        self.assertIn("Z_BLOCK_MEAN_CONDITIONAL_EXCHANGEABILITY_CAVEAT", res.warnings)
+
+    def test_v021_p0_5_dual_gates_by_resolution_and_synergy_perm_semantics(self) -> None:
+        # 1. Exact BY rank-1 vs rank-m resolution math: m=6, alpha=0.05, H_6 = 2.45
+        #    Holm rank-1: ceil(6/0.05) - 1 = 119
+        #    BY rank-1:   ceil(6 * 2.45 / 0.05) - 1 = 293
+        #    BY rank-m:   ceil(2.45 / 0.05) - 1 = 48
+        rep = check_permutation_resolution(n_tests=6, n_permutations=150, alpha=0.05)
+        self.assertEqual(rep.min_permutations_holm, 119)
+        self.assertEqual(rep.min_permutations_by_fdr_rank1, 293)
+        self.assertEqual(rep.min_permutations_by_fdr_rank_m, 48)
+        self.assertTrue(rep.holm_feasible)
+        self.assertFalse(rep.by_fdr_rank1_feasible)
+        self.assertTrue(rep.by_fdr_rank_m_feasible)
+
+        # 2. Independent synergy permutation test + dual BY(0.05) vs Holm(0.01) gates
+        rng = np.random.default_rng(9400)
+        n = 360
+        z = rng.normal(size=n)
+        f_syn = rng.normal(size=n)
+        f_null = rng.normal(size=n)
+        y = 0.8 * z + 1.2 * (f_syn * np.where(z >= 0.0, 1.0, -1.0)) + rng.normal(0.0, 0.25, size=n)
+
+        p_syn = interaction_information_permutation_test(f_syn, y, z, block_length=1, n_permutations=150, seed=42)
+        self.assertLess(p_syn, 0.02)
+
+        fam = evaluate_factor_family_validity(
+            {"f_syn": f_syn, "f_null": f_null},
+            z,
+            y,
+            block_length=1,
+            n_permutations=250,
+            alpha=0.05,
+            formal_holm_alpha=0.01,
+            seed=42,
+        )
+        e_syn = fam.entries["f_syn"]
+        e_null = fam.entries["f_null"]
+        self.assertEqual(e_syn.verdict, "VALID_SYNERGISTIC")
+        self.assertTrue(e_syn.exploratory_by_passed)
+        self.assertTrue(e_syn.formal_holm_001_passed)
+        self.assertIsNotNone(e_syn.synergy_p_value)
+        assert e_syn.synergy_p_value is not None
+        self.assertLess(e_syn.synergy_p_value, 0.05)
+        self.assertIn("f_syn", fam.formal_holm_001_valid_factors)
+
+        self.assertEqual(e_null.verdict, "INSUFFICIENT_EVIDENCE")
+        self.assertFalse(e_null.exploratory_by_passed)
+        self.assertFalse(e_null.formal_holm_001_passed)
 
 
 if __name__ == "__main__":
