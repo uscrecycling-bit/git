@@ -23,5 +23,30 @@
     "doi": "10.3390/s26072249",
     "title": "Turbofan Engine Remaining Useful Life Prediction with Reliable Prediction Intervals via LSTM-Based Quantile Regression and Conformal Calibration",
     "category": "statistical_learning"
+  },
+  {
+    "doi": "10.54254/2754-1169/2026.ab39417",
+    "title": "Comparing Calibration Windows for Conformal Prediction of Monthly US Electricity Retail Sales",
+    "category": "statistical_learning"
+  },
+  {
+    "doi": "10.1016/j.talanta.2026.130941",
+    "title": "Group-conformal calibration of near-infrared prediction intervals for new seasons, instruments and regions using PLS diagnostics",
+    "category": "statistical_learning"
+  },
+  {
+    "doi": "10.1109/access.2026.3751338",
+    "title": "Multi-Sensor Ensembles With Uncertainty- Adaptive Conformal Calibration for Aero-Engine Remaining Useful Life Prediction",
+    "category": "statistical_learning"
+  },
+  {
+    "doi": "10.1093/biomet/asac040",
+    "title": "Localized conformal prediction: a generalized inference framework for conformal prediction",
+    "category": "statistical_learning"
+  },
+  {
+    "doi": "10.55041/ijsmt.v2i8.091",
+    "title": "Reliability-Aware Screening with Subject-Independent Parkinson's Disease Classifiers: Uncertainty, Calibration, Selective Prediction, and Conformal Evaluation",
+    "category": "statistical_learning"
   }
 ]
