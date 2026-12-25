@@ -249,6 +249,218 @@ class Demo:
         return self.tape.state() | {"gex_walls": walls, "day": "演示", "option_day": "演示", "option_live": True, "live": True, "index": [{"ticker": x, "price": 100.0, "chg": 0.004} for x in lt.TOP],
                                     "lag": 2.1, "option_ready": True, "dark_ready": "", "stale": False}
 
+# ---------- 顶部大盘条：SPY / QQQ / IWM / VIX ----------
+MARKET_BAR = [("SPY", "SPY"), ("QQQ", "QQQ"), ("IWM", "IWM"), ("VIX", "^VIX")]
+MARKET_TTL = 60.0  # 行情最多每 60 秒刷新一次
+MARKET_RETRY = 30.0  # 取数失败后至少等 30 秒再试
+VIX_FALLBACK = {"SPY"}  # 没有本地 ATM IV 时，只有 SPY 用 VIX 估算；QQQ / IWM 没有 IV 就留空
+_market = {"quotes": {}, "attempt": 0.0, "busy": False, "ok_at": 0.0, "error": ""}
+_market_lock = threading.Lock()
+_iv_cache: dict = {"at": 0.0, "data": {}}
+
+
+def expected_move(price, iv=None, vix=None, allow_vix: bool = True) -> dict:
+    """1-Day Expected Move = 年化 IV / sqrt(252)。
+
+    iv：本地期权链的 ATM IV（小数，如 0.1158）；没有 IV 且 allow_vix 时用 VIX / 100 估算。
+    两者都没有就全部返回 None，绝不编数字。expected_move_pct 单位是百分数（0.73 表示 ±0.73%）。
+    """
+    import math
+    sigma, src = None, None
+    try:
+        if iv is not None and math.isfinite(float(iv)) and 0 < float(iv) < 5:
+            sigma, src = float(iv), "iv"
+    except (TypeError, ValueError):
+        pass
+    try:
+        if sigma is None and allow_vix and vix is not None and math.isfinite(float(vix)) and float(vix) > 0:
+            sigma, src = float(vix) / 100.0, "vix_est"
+    except (TypeError, ValueError):
+        pass
+    if sigma is None:
+        return {"expected_move_pct": None, "expected_move_low": None, "expected_move_high": None, "em_source": None}
+    frac = sigma / math.sqrt(252)
+    out = {"expected_move_pct": round(frac * 100, 2), "expected_move_low": None, "expected_move_high": None, "em_source": src}
+    try:
+        if price is not None and float(price) > 0:
+            out["expected_move_low"] = round(float(price) * (1 - frac), 2)
+            out["expected_move_high"] = round(float(price) * (1 + frac), 2)
+    except (TypeError, ValueError):
+        pass
+    return out
+
+
+def _csv_num(v):
+    try:
+        x = float(str(v).strip())
+        return x if x == x else None
+    except (TypeError, ValueError):
+        return None
+
+
+def load_atm_iv(root=ROOT) -> dict[str, dict]:
+    """本地免费数据里的 ATM IV：data/options_daily 的 ATM_IV 和 data/options_chain 的 近月平值IV，同一标的取日期最新的。"""
+    import csv
+    best: dict[str, dict] = {}
+
+    def put(t, day, iv, source):
+        iv = _csv_num(iv)
+        if not t or iv is None or not (0 < iv < 5):
+            return
+        old = best.get(t)
+        if old is None or str(day or "") >= old["as_of"]:
+            best[t] = {"iv": iv, "as_of": str(day or ""), "source": source}
+    try:
+        for p in sorted((Path(root) / "data" / "options_daily").glob("*.csv"))[-10:]:
+            with open(p, encoding="utf-8-sig", newline="") as f:
+                for r in csv.DictReader(f):
+                    if not str(r.get("问题") or "").strip():
+                        put(str(r.get("代码") or "").strip().upper(), r.get("日期") or p.stem, r.get("ATM_IV"), "options_daily")
+    except Exception:  # noqa: BLE001
+        pass
+    for t in ("SPY", "QQQ", "IWM"):
+        try:
+            p = Path(root) / "data" / "options_chain" / f"{t}.csv"
+            if p.is_file():
+                with open(p, encoding="utf-8-sig", newline="") as f:
+                    rows = list(csv.DictReader(f))
+                for r in reversed(rows[-5:]):
+                    if _csv_num(r.get("近月平值IV")):
+                        put(t, r.get("日期"), r.get("近月平值IV"), "options_chain")
+                        break
+        except Exception:  # noqa: BLE001
+            pass
+    return best
+
+
+def atm_iv_cached() -> dict[str, dict]:
+    if time.time() - _iv_cache["at"] > 300:
+        try:
+            _iv_cache["data"] = load_atm_iv()
+        except Exception:  # noqa: BLE001
+            _iv_cache["data"] = {}
+        _iv_cache["at"] = time.time()
+    return _iv_cache["data"]
+
+
+def parse_yahoo_chart(doc: dict) -> dict | None:
+    """Yahoo v8 chart（1d / 5d）→ {price, change_pct}。涨跌幅 = 现价 / 上一个交易日收盘 − 1。"""
+    res = ((doc or {}).get("chart") or {}).get("result") or []
+    if not res or not isinstance(res[0], dict):
+        return None
+    r = res[0]
+    meta = r.get("meta") or {}
+    closes = [c for c in (((r.get("indicators") or {}).get("quote") or [{}])[0].get("close") or []) if isinstance(c, (int, float)) and c > 0]
+    price = meta.get("regularMarketPrice")
+    if not isinstance(price, (int, float)) or price <= 0:
+        price = closes[-1] if closes else None
+    if price is None:
+        return {"price": None, "change_pct": None}
+    prev = None
+    if closes:
+        # 最后一根日线就是当前这一天（收盘≈现价）时，上一日收盘是倒数第二根；否则最后一根就是上一日收盘
+        if abs(closes[-1] - price) <= max(0.01, price * 1e-4):
+            prev = closes[-2] if len(closes) >= 2 else None
+        else:
+            prev = closes[-1]
+    if prev is None and isinstance(meta.get("chartPreviousClose"), (int, float)) and meta["chartPreviousClose"] > 0 and len(closes) < 2:
+        prev = meta["chartPreviousClose"]
+    chg = round((price / prev - 1) * 100, 2) if prev else None
+    return {"price": round(float(price), 2), "change_pct": chg}
+
+
+def fetch_yahoo_quote(yahoo_symbol: str, timeout: float = 4.0) -> dict | None:
+    import urllib.parse
+    import urllib.request
+    url = "https://query1.finance.yahoo.com/v8/finance/chart/" + urllib.parse.quote(yahoo_symbol) + "?interval=1d&range=5d"
+    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0", "Accept": "application/json"})
+    with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310
+        return parse_yahoo_chart(json.loads(resp.read().decode("utf-8")))
+
+
+def refresh_market_quotes(fetch=None) -> None:
+    """后台线程里跑：逐个取 4 个行情；某个失败就保留它上一次的好数据。"""
+    fetch = fetch or fetch_yahoo_quote
+    got, errors = {}, []
+    for sym, ysym in MARKET_BAR:
+        try:
+            q = fetch(ysym)
+            if q and q.get("price") is not None:
+                got[sym] = q | {"at": time.time()}
+        except Exception as e:  # noqa: BLE001
+            errors.append(f"{sym}:{type(e).__name__}")
+    with _market_lock:
+        _market["quotes"].update(got)
+        if got:
+            _market["ok_at"] = time.time()
+        _market["error"] = ",".join(errors)
+        _market["busy"] = False
+
+
+def kick_market_refresh() -> None:
+    """不阻塞 /data：到了刷新时间就开一个后台线程去取，页面先拿缓存。"""
+    now = time.time()
+    with _market_lock:
+        if _market["busy"]:
+            return
+        age = now - _market["attempt"]
+        wait = MARKET_TTL if _market["ok_at"] >= _market["attempt"] and _market["attempt"] else MARKET_RETRY
+        if _market["attempt"] and age < wait:
+            return
+        _market["busy"], _market["attempt"] = True, now
+    threading.Thread(target=refresh_market_quotes, daemon=True).start()
+
+
+def build_market_bar(quotes: dict, walls: dict, ivs: dict, vix_price=None) -> list[dict]:
+    out = []
+    for sym, _ in MARKET_BAR:
+        q = quotes.get(sym) or {}
+        price = q.get("price")
+        row = {"symbol": sym, "price": price, "change_pct": q.get("change_pct"),
+               "gamma_regime": None, "call_wall": None, "put_wall": None, "gamma_flip": None,
+               "walls_as_of": None}
+        if sym != "VIX":
+            w = (walls or {}).get(sym) or {}
+            gex = w.get("net_gex")
+            row |= {"gamma_regime": None if gex is None else ("pos" if gex >= 0 else "neg"),
+                    "call_wall": w.get("call_wall"), "put_wall": w.get("put_wall"), "gamma_flip": w.get("gamma_flip"),
+                    "walls_as_of": w.get("as_of") or None}
+            iv = ((ivs or {}).get(sym) or {}).get("iv")
+            row |= expected_move(price, iv, vix_price, allow_vix=sym in VIX_FALLBACK)
+            row["iv_as_of"] = ((ivs or {}).get(sym) or {}).get("as_of") if iv is not None else None
+        else:
+            row |= {"expected_move_pct": None, "expected_move_low": None, "expected_move_high": None, "em_source": None}
+        out.append(row)
+    return out
+
+
+def demo_market_bar() -> list[dict]:
+    """演示数据：SPY 正Gamma、QQQ 负Gamma、IWM 正Gamma、VIX 21.4（≥20 警示样式）。"""
+    quotes = {"SPY": {"price": 598.40, "change_pct": 0.42}, "QQQ": {"price": 521.15, "change_pct": -0.68},
+              "IWM": {"price": 226.35, "change_pct": 0.35}, "VIX": {"price": 21.4, "change_pct": 6.85}}
+    walls = {"SPY": {"net_gex": 4.1e9, "call_wall": 600.0, "put_wall": 585.0, "gamma_flip": 590.0, "as_of": "演示"},
+             "QQQ": {"net_gex": -1.1e9, "call_wall": 525.0, "put_wall": 505.0, "gamma_flip": 522.0, "as_of": "演示"},
+             "IWM": {"net_gex": 3.2e8, "call_wall": 230.0, "put_wall": 220.0, "gamma_flip": 223.0, "as_of": "演示"}}
+    ivs = {"SPY": {"iv": 0.1302, "as_of": "演示"}, "QQQ": {"iv": 0.1715, "as_of": "演示"}, "IWM": {"iv": 0.2150, "as_of": "演示"}}
+    rows = build_market_bar(quotes, walls, ivs, quotes["VIX"]["price"])
+    for r in rows:
+        r["demo"] = True
+    return rows
+
+
+def market_bar(source, state: dict) -> list[dict]:
+    try:
+        if isinstance(source, Demo):
+            return demo_market_bar()
+        kick_market_refresh()
+        with _market_lock:
+            quotes = {k: dict(v) for k, v in _market["quotes"].items()}
+        vix = (quotes.get("VIX") or {}).get("price")
+        return build_market_bar(quotes, state.get("gex_walls") or {}, atm_iv_cached(), vix)
+    except Exception:  # noqa: BLE001  大盘条出错绝不影响大单窗口
+        return build_market_bar({}, {}, {}, None)
+
+
 def hosts(port: int) -> set[str]:
     """允许的网址：本机，加上用户自己 Tailscale 网络里的这台电脑（手机用，WINDOW_HOST 由 window.ps1 给）。
 
@@ -271,7 +483,8 @@ def server(source, port: int) -> ThreadingHTTPServer:
             if self.path == "/":
                 return self.reply(200, "text/html; charset=utf-8", page.read_bytes())
             if self.path == "/data":
-                state = source.state() | {"version": hashlib.sha256(page.read_bytes()).hexdigest()[:12]}  # 换了新版，开着的页面自己刷新
+                base = source.state()
+                state = base | {"version": hashlib.sha256(page.read_bytes()).hexdigest()[:12], "market_bar": market_bar(source, base)}  # 换了新版，开着的页面自己刷新
                 return self.reply(200, "application/json", json.dumps(state, ensure_ascii=False, separators=(",", ":")).encode())
             if got := re.fullmatch(r"/card/(\d{1,9})", self.path):
                 return self.reply(200, "application/json", json.dumps(source.card(int(got[1])), ensure_ascii=False).encode())
