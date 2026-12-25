@@ -1,0 +1,187 @@
+{
+  "schema_version": 1,
+  "module_id": "SQRC-V3.1-G-MATH02-V0.2",
+  "title": "Options Mathematics V0.2: Strict Box Bounds, IV Convergence, Singular Guards, Heston MC/Dual-Quad Benchmarks & Vol-Surface x Flow Joint Signal",
+  "scope": "citation_metadata_and_reviewed_research_status_only",
+  "source_text_included": false,
+  "created_date": "2026-12-25",
+  "supersedes": "shared/skb/g_math02_options_math.json",
+  "addresses_review": "uscrecycling-bit/git#283 (comment 8069930478)",
+  "governance": {
+    "research_mode": true,
+    "production_weight": 0,
+    "calibration_status": "UNCALIBRATED",
+    "touches_frozen_o02_o03_o04": false,
+    "touches_v3_framework": false
+  },
+  "sources": [
+    {
+      "id": "L1_BLACK_SCHOLES_1973",
+      "authors": [
+        "Fischer Black",
+        "Myron Scholes"
+      ],
+      "year": 1973,
+      "title": "The Pricing of Options and Corporate Liabilities",
+      "venue": "Journal of Political Economy, 81(3), 637-654"
+    },
+    {
+      "id": "L2_MERTON_1973",
+      "authors": [
+        "Robert C. Merton"
+      ],
+      "year": 1973,
+      "title": "Theory of Rational Option Pricing",
+      "venue": "Bell Journal of Economics and Management Science, 4(1), 141-183"
+    },
+    {
+      "id": "L3_BREEDEN_LITZENBERGER_1978",
+      "authors": [
+        "Douglas T. Breeden",
+        "Robert H. Litzenberger"
+      ],
+      "year": 1978,
+      "title": "Prices of State-Contingent Claims Implicit in Option Prices",
+      "venue": "Journal of Business, 51(4), 621-651"
+    },
+    {
+      "id": "L4_HESTON_1993",
+      "authors": [
+        "Steven L. Heston"
+      ],
+      "year": 1993,
+      "title": "A Closed-Form Solution for Options with Stochastic Volatility with Applications to Bond and Currency Options",
+      "venue": "Review of Financial Studies, 6(2), 327-343"
+    },
+    {
+      "id": "L5_LEWIS_2001",
+      "authors": [
+        "Alan L. Lewis"
+      ],
+      "year": 2001,
+      "title": "A Simple Option Formula for General Jump-Diffusion and Other Exponential Levy Processes",
+      "venue": "SSRN 282110"
+    },
+    {
+      "id": "L6_HAGAN_ET_AL_2002",
+      "authors": [
+        "Patrick S. Hagan",
+        "Deep Kumar",
+        "Andrew S. Lesniewski",
+        "Diana E. Woodward"
+      ],
+      "year": 2002,
+      "title": "Managing Smile Risk",
+      "venue": "Wilmott Magazine, 84-108"
+    },
+    {
+      "id": "L7_LEE_2004",
+      "authors": [
+        "Roger W. Lee"
+      ],
+      "year": 2004,
+      "title": "The Moment Formula for Implied Volatility at Extreme Strikes",
+      "venue": "Mathematical Finance, 14(3), 469-480"
+    },
+    {
+      "id": "L8_ALBRECHER_ET_AL_2007",
+      "authors": [
+        "Hansjorg Albrecher",
+        "Philipp Mayer",
+        "Wim Schoutens",
+        "Jurgen Tistaert"
+      ],
+      "year": 2007,
+      "title": "The Little Heston Trap",
+      "venue": "Wilmott Magazine, Jan 2007, 83-92"
+    },
+    {
+      "id": "L9_GATHERAL_JACQUIER_2014",
+      "authors": [
+        "Jim Gatheral",
+        "Antoine Jacquier"
+      ],
+      "year": 2014,
+      "title": "Arbitrage-Free SVI Volatility Surfaces",
+      "venue": "Quantitative Finance, 14(1), 59-71"
+    },
+    {
+      "id": "L10_CBOE_MANDY_XU_2023",
+      "authors": [
+        "Mandy Xu"
+      ],
+      "year": 2023,
+      "title": "Much Ado About 0DTEs - Evaluating the Market Impact of SPX 0DTE Options",
+      "venue": "Cboe Global Markets Volatility Insights (2023-09-08)",
+      "url": "https://www.cboe.com/insights/posts/volatility-insights-evaluating-the-market-impact-of-spx-0-dte-options/"
+    },
+    {
+      "id": "L11_LORD_KOEKKOEK_VANDIJK_2010",
+      "authors": [
+        "Roger Lord",
+        "Remmert Koekkoek",
+        "Dick van Dijk"
+      ],
+      "year": 2010,
+      "title": "A Comparison of Biased Simulation Schemes for Stochastic Volatility Models",
+      "venue": "Quantitative Finance, 10(2), 177-194"
+    }
+  ],
+  "research_candidates": [
+    {
+      "id": "G-MATH02-V0.2-C1",
+      "name": "Exact Zero-Vol ITM Limits, ATM Singular Blocking & Structured IVSolveResult",
+      "implementation": "research/g_math02_options_math.py::solve_implied_volatility_bsm",
+      "status": "IMPLEMENTED_UNIT_TESTED_UNVERIFIED_LIVE",
+      "production_weight": 0
+    },
+    {
+      "id": "G-MATH02-V0.2-C2",
+      "name": "Heston Dual-Quadrature & Full-Truncation Antithetic MC Benchmarks",
+      "implementation": "research/g_math02_options_math.py::heston_antithetic_mc_benchmark",
+      "status": "IMPLEMENTED_UNIT_TESTED_UNVERIFIED_LIVE",
+      "production_weight": 0
+    },
+    {
+      "id": "G-MATH02-V0.2-C3",
+      "name": "SABR Positive-Finite Guard & Extreme-Wing Negative-Density Detector",
+      "implementation": "research/g_math02_options_math.py::sabr_butterfly_density_check",
+      "status": "IMPLEMENTED_UNIT_TESTED_UNVERIFIED_LIVE",
+      "production_weight": 0
+    },
+    {
+      "id": "G-MATH02-V0.2-C4",
+      "name": "Strict Box-Bound GEX/VEX/Charm Engine with PIT, Scope & Unknown-Depth Guards",
+      "implementation": "research/g_math02_options_math.py::compute_dealer_exposure_report",
+      "status": "IMPLEMENTED_UNIT_TESTED_UNVERIFIED_LIVE",
+      "production_weight": 0
+    },
+    {
+      "id": "G-MATH02-V0.2-C5",
+      "name": "Strictly Causal Vol-Surface x Institutional Flow Joint Research Signal",
+      "implementation": "research/g_math02_options_math.py::compute_vol_surface_flow_joint_signal",
+      "status": "IMPLEMENTED_UNIT_TESTED_UNVERIFIED_LIVE",
+      "production_weight": 0
+    }
+  ],
+  "experiment_results": [
+    {
+      "id": "EXP-G-MATH02-V0.2-UNIT-20261225",
+      "type": "synthetic_mathematical_counterexample_and_mc_benchmarks",
+      "test_file": "research/test_g_math02_options_math.py",
+      "total_tests": 22,
+      "passed": 22,
+      "failed": 0,
+      "historical_backtest_performed": false,
+      "key_metrics": {
+        "heston_dual_quad_1y_abs_diff": 4.14e-12,
+        "heston_dual_quad_10y_abs_diff": 3.62e-12,
+        "heston_feller_25x_violation_abs_diff": 7.95e-9,
+        "heston_mc_12k_z_score": 0.817,
+        "mixed_sign_vex_strict_vs_5scenario_ratio": 14.44,
+        "mixed_sign_charm_strict_vs_5scenario_ratio": 3.89,
+        "extreme_sabr_min_durrleman_g": -0.814997
+      }
+    }
+  ]
+}
