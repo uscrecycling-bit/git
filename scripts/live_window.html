@@ -145,9 +145,10 @@ main[data-tab=t] #walls,main[data-tab=t] #flow,main[data-tab=t] #so h2{display:n
 .t5{margin:0 0 8px}.t5 h3{margin:0 0 4px;font-size:12.5px;font-weight:600;color:var(--dim)}
 .t5r{display:grid;grid-template-columns:58px 1fr auto;gap:8px;align-items:center;width:100%;border:0;background:none;padding:3px 0;font-size:13px;text-align:left;color:var(--fg)}
 .t5r .bar{height:10px;border-radius:3px;background:#1e2530;overflow:hidden}.t5r .bar i{display:block;height:100%}
-.t5r.in .bar i{background:var(--bull)}.t5r.out .bar i{background:var(--bear)}.t5r.dk .bar i{background:#64748b}
+.t5r.in .bar i{background:var(--bull)}.t5r.out .bar i{background:var(--bear)}
 .t5r.in .amt{color:var(--bull);font-weight:700}.t5r.out .amt{color:var(--bear);font-weight:700}.t5r .tk5{font-weight:700}
-.t5r .lv{color:var(--dim);font-size:11.5px;margin-left:6px}
+.t5r .amt{white-space:nowrap;font-variant-numeric:tabular-nums}
+.t5r .lv{color:var(--dim);font-size:11.5px;font-weight:400;margin-left:6px;white-space:nowrap;font-variant-numeric:tabular-nums}
 @media(max-width:900px){
  #o tr.t-bull{box-shadow:inset 4px 0 var(--bull)}#o tr.t-bear{box-shadow:inset 4px 0 var(--bear)}#o tr.t-neut,#o tr.t-unk{box-shadow:inset 4px 0 #64748b}
  #o tr.t-bull td.m{color:var(--bull)!important}#o tr.t-bear td.m{color:var(--bear)!important}
@@ -619,25 +620,29 @@ function drawOIChange(s){
 function jumpTicker(t){pick=t;const tb=document.querySelector('#tabs button[data-t="o"]');if(tb)tb.click();redraw();badge()}
 function drawTop5(s){
  const box=$('top5'),F=s.flow||{};
- const inn=F.top_inflow||[],out=F.top_outflow||[],dk=F.dark_top||[];
- box.hidden=!(inn.length||out.length||dk.length);
+ const inn=F.top_inflow||[],out=F.top_outflow||[];
+ const dnet=(s.dark_total||[]).map(b=>{const lv=(b.top_levels||[])[0];return {ticker:b.ticker,net:(Number(b.bull)||0)-(Number(b.bear)||0),level:lv&&lv.price!=null?lv.price:null}});
+ const din=dnet.filter(r=>r.net>0).sort((a,b)=>b.net-a.net).slice(0,5);
+ const dout=dnet.filter(r=>r.net<0).sort((a,b)=>Math.abs(b.net)-Math.abs(a.net)).slice(0,5);
+ box.hidden=!(inn.length||out.length||din.length||dout.length);
  if(box.hidden){box.replaceChildren();return}
  const f=document.createDocumentFragment();
- const block=(title,rows,kind,val)=>{if(!rows.length)return;const d=el('div','t5');d.append(el('h3','',title));
+ const block=(title,rows,kind,val,dark)=>{if(!rows.length)return;const d=el('div','t5');d.append(el('h3','',title));
   const mx=Math.max(1,...rows.map(r=>Math.abs(val(r))));
   for(const r of rows){const b=el('div','t5r '+kind);b.dataset.tk=r.ticker;b.tabIndex=0;b.setAttribute('role','button');
    const bar=el('span','bar'),i=el('i');i.style.width=(Math.abs(val(r))/mx*100).toFixed(1)+'%';bar.append(i);
    const tkl=tkLink(r.ticker);tkl.classList.add('tk5');b.append(tkl,bar);
-   const amt=el('span','amt',kind==='in'?usdSigned(val(r)):kind==='out'?usdEn(val(r)):usdEn(val(r)));
-   if(kind==='dk'&&r.level!=null){const lv=el('span','lv','@ '+Number(r.level).toFixed(2));amt.append(lv)}
+   const amt=el('span','amt',kind==='in'?usdSigned(val(r)):usdEn(val(r)));
+   if(dark&&r.level!=null&&isFinite(Number(r.level))){const lv=el('span','lv','@ '+Number(r.level).toFixed(2));amt.append(lv)}
    b.append(amt);d.append(b)}
   f.append(d)};
  block('期权净流入 Top 5',inn,'in',r=>r.net);
  block('期权净流出 Top 5',out,'out',r=>r.net);
- block('暗池大单 Top 5',dk,'dk',r=>r.money);
+ block('暗池净流入 Top 5',din,'in',r=>r.net,true);
+ block('暗池净流出 Top 5',dout,'out',r=>r.net,true);
  box.replaceChildren(f);
 }
-$('top5').onclick=e=>{const b=e.target.closest('.t5r');if(b&&!b.classList.contains('dk'))jumpTicker(b.dataset.tk)};
+$('top5').onclick=e=>{const b=e.target.closest('.t5r');if(b)jumpTicker(b.dataset.tk)};
 
 // ---------- 顶部大盘条：SPY / QQQ / IWM / VIX ----------
 let mktOpen='',mktKey='';
