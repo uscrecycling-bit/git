@@ -1,23 +1,24 @@
 """
-SQRC V3.1 — G-MATH06 V0.1.1: Original Cross-Domain Quantitative Mathematical Fusion (P0 Hardened).
+SQRC V3.1 — G-MATH06 V0.1.2: Original Cross-Domain Quantitative Mathematical Fusion (Final Closure).
 
-Closes every P0 item from Issue #283 static review comment 8070719206 across all 4 directions:
-1. Hawkes + Bayesian HMM + Option Flow (hawkes_bayesian_option_flow_fusion)
-2. Stochastic Calculus (Breeden-Litzenberger) + Vol Surface + Exact-CDF 1D OT (vol_surface_ot_coupling)
-3. Conditional Mutual Information + Real OT Participation + Causal Nonlinear Orthogonalizer (cmi_ot_nonlinear_orthogonalizer)
-4. EVT + Lower-Tail Copula + Causal OT Structural Break + Multi-Scenario Exact BSM Stress (evt_copula_regime_break)
+Closes every remaining item from Issue #283 static review comment 8071070795 across all 4 directions:
+1. Strict per-stream PIT (no silent fallback under STRICT_PIT), overflow-safe datetime/int64 diff, mixed-bool rejection
+2. Exact OT input validation & dropped-mass tracking + Breeden-Litzenberger no-arb call bounds, forward-mean gate & conditional density label
+3. Hardened ConditionalCalibrationEvidence (allowlist + sha256 + >=2000 trials), Holm 0.01 permutation resolution gate, & OT pair PIT provenance
+4. Aligned EVT xi coarse-grid bounds + unconverged GPD hard refusal + Copula low co-exceedance gate
 
 Governance:
 - PRODUCTION_WEIGHT = 0.0
 - CALIBRATION_STATUS = "UNCALIBRATED"
 - RESEARCH_ONLY = True
 - SYNTHETIC_VALIDATION_ONLY = True
-- MODULE_VERSION = "0.1.1"
+- MODULE_VERSION = "0.1.2"
 """
 
 from __future__ import annotations
 
 import math
+import re
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
@@ -30,7 +31,7 @@ PRODUCTION_WEIGHT: float = 0.0
 CALIBRATION_STATUS: str = "UNCALIBRATED"
 RESEARCH_ONLY: bool = True
 SYNTHETIC_VALIDATION_ONLY: bool = True
-MODULE_VERSION: str = "0.1.1"
+MODULE_VERSION: str = "0.1.2"
 MODULE_ID: str = "G-MATH06"
 MODULE_NAME: str = "SQRC-G-MATH06-OriginalMathFusion"
 
@@ -41,20 +42,46 @@ _NS_MIN_DATE_SEC = np.datetime64("1678-01-01T00:00:00", "s")
 _NS_MAX_DATE_SEC = np.datetime64("2262-04-11T00:00:00", "s")
 _VALID_PIT_POLICIES = frozenset({"STRICT_PIT", "SYNTHETIC_NO_PIT_RESEARCH"})
 _VALID_CMI_MODES = frozenset({"ORTHOGONALIZED_RESIDUAL", "RAW_CANDIDATE"})
+_VERIFIED_CALIBRATION_METHODS = frozenset(
+    {
+        "EXACT_CRT_ORACLE",
+        "MODEL_X_KNOCKOFF_EXACT",
+        "ANALYTIC_CONDITIONAL_EXCHANGEABILITY_PROOF",
+    }
+)
+_SHA256_RE = re.compile(r"^[0-9a-fA-F]{64}$")
 
 
 # ---------------------------------------------------------------------------
-# Shared Review-Proof Utilities (PIT, Overflow Guards, Exact 1D OT, Bijection)
+# Shared Review-Proof Utilities (Bool Guard, Overflow-Safe PIT, Exact 1D OT)
 # ---------------------------------------------------------------------------
+def _reject_mixed_booleans(obj: Any, name: str) -> None:
+    """Explicitly reject bool arrays and mixed booleans inside Python sequences / object arrays."""
+    if isinstance(obj, (bool, np.bool_)):
+        raise ValueError(f"{name} cannot contain boolean values")
+    if isinstance(obj, np.ndarray):
+        if obj.dtype == np.bool_:
+            raise ValueError(f"{name} cannot be boolean array")
+        if obj.dtype == object:
+            for elem in obj.flat:
+                if isinstance(elem, (bool, np.bool_)):
+                    raise ValueError(f"{name} contains mixed boolean element ({elem!r})")
+        return
+    if isinstance(obj, (list, tuple)):
+        for elem in obj:
+            _reject_mixed_booleans(elem, name)
+
+
 def _validate_finite_array(
     arr: Any,
     name: str,
     min_len: int = 1,
     allow_2d: bool = False,
 ) -> np.ndarray:
-    """Validate that input is a non-empty finite float64 numpy array."""
+    """Validate that input is a non-empty finite float64 numpy array with no booleans."""
     if arr is None:
         raise ValueError(f"{name} must not be None")
+    _reject_mixed_booleans(arr, name)
     out = np.asarray(arr, dtype=np.float64)
     if allow_2d:
         if out.ndim == 1:
@@ -72,10 +99,18 @@ def _validate_finite_array(
 
 
 def _check_datetime64_ns_range(dt_arr: np.ndarray, name: str) -> None:
-    """Prevent silent datetime64[ns] wrap-around overflow for out-of-range dates."""
+    """
+    Overflow-safe check that datetime64 values fall inside [1678-01-01, 2262-04-11].
+    First checks coarse year via datetime64[Y] (which never overflows seconds!) before
+    safely comparing at second resolution.
+    """
     if np.any(np.isnat(dt_arr)):
         raise ValueError(f"{name} contains NaT")
-    # Convert to second resolution safely to check [1678-01-01, 2262-04-11]
+    years = dt_arr.astype("datetime64[Y]").view(np.int64) + 1970
+    if np.any(years < 1678) or np.any(years > 2262):
+        raise ValueError(
+            f"{name} contains datetime64 outside int64 nanosecond range [1678-01-01, 2262-04-11]"
+        )
     dt_sec = dt_arr.astype("datetime64[s]")
     if np.any(dt_sec < _NS_MIN_DATE_SEC) or np.any(dt_sec > _NS_MAX_DATE_SEC):
         raise ValueError(
@@ -86,15 +121,12 @@ def _check_datetime64_ns_range(dt_arr: np.ndarray, name: str) -> None:
 def _to_ns_int64(values: Any, name: str, allow_scalar: bool = False) -> np.ndarray:
     """
     Convert timestamps strictly to int64 nanoseconds without ever casting through float64.
-    Explicitly rejects:
-    - NaT, None, NaN, Inf, booleans, floating-point arrays
-    - uint64 values > int64 max (prevents silent wrap-around overflow)
-    - Python ints outside (int64_min, int64_max]
-    - datetime64 outside [1678-01-01, 2262-04-11] (prevents datetime64[ns] overflow)
-    - scalar/array shape mismatches (allow_scalar=True requires 0D scalar; False requires 1D array)
+    Rejects NaT, None, NaN, Inf, booleans (including mixed bools in lists/object arrays),
+    floating-point arrays, uint64 > int64 max, out-of-range datetime64, and scalar/array mismatches.
     """
     if values is None:
         raise ValueError(f"{name} must not be None")
+    _reject_mixed_booleans(values, name)
 
     ndim = np.ndim(values)
     if allow_scalar:
@@ -126,8 +158,7 @@ def _to_ns_int64(values: Any, name: str, allow_scalar: bool = False) -> np.ndarr
     if np.issubdtype(arr_in.dtype, np.unsignedinteger):
         if np.any(arr_in > np.uint64(_INT64_MAX)):
             raise ValueError(f"{name} contains unsigned integer > int64 max (overflow)")
-        ns = arr_in.astype(np.int64, copy=True)
-        return ns
+        return arr_in.astype(np.int64, copy=True)
 
     if np.issubdtype(arr_in.dtype, np.signedinteger):
         ns = arr_in.astype(np.int64, copy=True)
@@ -137,7 +168,7 @@ def _to_ns_int64(values: Any, name: str, allow_scalar: bool = False) -> np.ndarr
 
     out = np.empty(arr_in.shape[0], dtype=np.int64)
     for i, elem in enumerate(arr_in):
-        if elem is None or isinstance(elem, bool):
+        if elem is None or isinstance(elem, (bool, np.bool_)):
             raise ValueError(f"{name}[{i}] is invalid ({elem!r})")
         if isinstance(elem, (float, np.floating)):
             raise ValueError(f"{name}[{i}] cannot be float ({elem!r})")
@@ -149,10 +180,9 @@ def _to_ns_int64(values: Any, name: str, allow_scalar: bool = False) -> np.ndarr
             if val <= _INT64_MIN or val > _INT64_MAX:
                 raise ValueError(f"{name}[{i}]={val} overflows int64 nanosecond range")
         elif isinstance(elem, str):
-            dt_sec = np.datetime64(elem)
-            _check_datetime64_ns_range(np.asarray([dt_sec]), f"{name}[{i}]")
-            dt_ns = np.datetime64(elem, "ns")
-            val = int(dt_ns.view(np.int64))
+            dt_any = np.datetime64(elem)
+            _check_datetime64_ns_range(np.asarray([dt_any]), f"{name}[{i}]")
+            val = int(np.datetime64(elem, "ns").view(np.int64))
         else:
             raise ValueError(f"{name}[{i}] unsupported timestamp type {type(elem).__name__}")
         if val == _INT64_NAT:
@@ -188,16 +218,8 @@ def validate_pit_streams(
     reject_labels_after_as_of: bool = True,
 ) -> PITValidationResult:
     """
-    Fail-closed Point-in-Time (PIT) validator using exact int64 nanoseconds.
-
-    Future-label filtering contract:
-    - Under STRICT_PIT with supervised labels:
-      1. train_cutoff <= as_of is required.
-      2. label_available_at >= event_time is required.
-      3. When reject_labels_after_as_of=True (default), any label_available_at > as_of
-         is flagged as a PIT violation (future labels not yet disclosed by as_of).
-      4. Labels with train_cutoff < label_available_at <= as_of are counted in
-         n_labels_after_train_cutoff and strictly excluded from training slices.
+    Fail-closed Point-in-Time (PIT) validator using exact int64 nanoseconds and
+    overflow-safe direct comparisons (never using signed np.diff on int64).
     """
     if pit_policy not in _VALID_PIT_POLICIES:
         raise ValueError(
@@ -243,7 +265,7 @@ def validate_pit_streams(
             missing.append("train_cutoff")
     if missing:
         raise ValueError(
-            f"STRICT_PIT missing required timestamp arguments (fail-closed): {missing}"
+            f"PIT_MISSING_STREAM_TIMESTAMP: STRICT_PIT missing required arguments (fail-closed): {missing}"
         )
 
     ev_ns = _to_ns_int64(event_time, "event_time", allow_scalar=False)
@@ -254,10 +276,10 @@ def validate_pit_streams(
     reasons: List[str] = []
     n_viol = 0
 
+    # Overflow-safe monotonicity check (direct comparison ev_ns[1:] < ev_ns[:-1], never np.diff!)
     if require_monotonic_event_time and n_obs > 1:
-        diffs = np.diff(ev_ns)
-        if np.any(diffs < 0):
-            bad = int(np.sum(diffs < 0))
+        bad = int(np.sum(ev_ns[1:] < ev_ns[:-1]))
+        if bad > 0:
             n_viol += bad
             reasons.append(f"non_monotonic_event_time({bad})")
 
@@ -323,50 +345,77 @@ def validate_pit_streams(
 
 
 def exact_1d_wasserstein_discrete(
-    support_p: np.ndarray,
-    probs_p: np.ndarray,
-    support_q: np.ndarray,
-    probs_q: np.ndarray,
+    support_p: Sequence[float],
+    probs_p: Sequence[float],
+    support_q: Sequence[float],
+    probs_q: Sequence[float],
     p: float = 2.0,
     tail_alpha: float = 0.15,
-) -> Dict[str, float]:
+) -> Dict[str, Any]:
     """
-    EXACT analytical 1D Optimal Transport (W_1, W_2, W_p), exact LSS decomposition,
-    and exact localized tail quantile transport via merged CDF jump breakpoints.
-    Zero quantile-grid discretization error!
-    """
-    if not (1.0 <= p <= 2.0):
-        raise ValueError(f"Wasserstein order p must satisfy 1.0 <= p <= 2.0, got {p}")
-    sp = np.asarray(support_p, dtype=np.float64)
-    pp = np.asarray(probs_p, dtype=np.float64)
-    sq = np.asarray(support_q, dtype=np.float64)
-    pq = np.asarray(probs_q, dtype=np.float64)
+    Analytical 1D Optimal Transport (W_1, W_2, W_p), LSS decomposition, and localized tail
+    quantile transport via merged CDF jump breakpoints.
 
-    # Ensure ascending support
+    V0.1.2 hardening:
+    - Validates finite values, non-negative weights, strictly positive total mass, matching shapes,
+      1.0 <= p <= 2.0, and 0.0 < tail_alpha <= 0.5.
+    - Tracks dropped_mass_sum for sub-1e-15 duplicate breakpoint intervals and explicitly labels
+      EXACT_UP_TO_MACHINE_EPS whenever dropped_mass_sum > 0.
+    """
+    if not (math.isfinite(p) and 1.0 <= p <= 2.0):
+        raise ValueError(f"Wasserstein order p must satisfy 1.0 <= p <= 2.0, got {p}")
+    if not (math.isfinite(tail_alpha) and 0.0 < tail_alpha <= 0.5):
+        raise ValueError(f"tail_alpha must satisfy 0.0 < tail_alpha <= 0.5, got {tail_alpha}")
+
+    sp = _validate_finite_array(support_p, "support_p", min_len=1)
+    pp = _validate_finite_array(probs_p, "probs_p", min_len=1)
+    sq = _validate_finite_array(support_q, "support_q", min_len=1)
+    pq = _validate_finite_array(probs_q, "probs_q", min_len=1)
+
+    if sp.shape[0] != pp.shape[0]:
+        raise ValueError(f"support_p length {sp.shape[0]} != probs_p length {pp.shape[0]}")
+    if sq.shape[0] != pq.shape[0]:
+        raise ValueError(f"support_q length {sq.shape[0]} != probs_q length {pq.shape[0]}")
+    if np.any(pp < 0.0) or np.any(pq < 0.0):
+        raise ValueError("Probability weights must be non-negative")
+    sum_p = float(np.sum(pp))
+    sum_q = float(np.sum(pq))
+    if sum_p <= 0.0 or sum_q <= 0.0:
+        raise ValueError("Total probability mass must be strictly positive")
+
     op = np.argsort(sp, kind="mergesort")
-    sp, pp = sp[op], pp[op] / float(np.sum(pp))
+    sp, pp = sp[op], pp[op] / sum_p
     oq = np.argsort(sq, kind="mergesort")
-    sq, pq = sq[oq], pq[oq] / float(np.sum(pq))
+    sq, pq = sq[oq], pq[oq] / sum_q
+
+    # Retain strictly positive mass points
+    pos_p = pp > 0.0
+    pos_q = pq > 0.0
+    sp, pp = sp[pos_p], pp[pos_p]
+    sq, pq = sq[pos_q], pq[pos_q]
 
     cdf_p = np.cumsum(pp)
     cdf_p[-1] = 1.0
     cdf_q = np.cumsum(pq)
     cdf_q[-1] = 1.0
 
-    # Merge all CDF breakpoints including exact tail_alpha and (1 - tail_alpha)
     raw_breaks = np.concatenate(
         [np.array([0.0, tail_alpha, 1.0 - tail_alpha, 1.0]), cdf_p, cdf_q]
     )
     breaks = np.unique(np.clip(raw_breaks, 0.0, 1.0))
-    # Drop zero-width numerical duplicate intervals
-    du = np.diff(breaks)
-    valid_seg = du > 1e-15
+    du_raw = np.diff(breaks)
+    valid_seg = du_raw > 1e-15
+    dropped_mass = float(np.sum(du_raw[~valid_seg]))
+    exactness_label = (
+        "EXACT_UP_TO_MACHINE_EPS" if dropped_mass > 0.0 else "EXACT_CDF_BREAKPOINT_INTEGRATION"
+    )
+
     u_lo = breaks[:-1][valid_seg]
     u_hi = breaks[1:][valid_seg]
     du = u_hi - u_lo
+    du = du / float(np.sum(du))  # Exact normalization to total mass 1
     u_mid = 0.5 * (u_lo + u_hi)
 
-    # On each open interval (u_lo, u_hi), Q_P(u) and Q_Q(u) are exact constants
     idx_p = np.clip(np.searchsorted(cdf_p, u_mid, side="left"), 0, sp.shape[0] - 1)
     idx_q = np.clip(np.searchsorted(cdf_q, u_mid, side="left"), 0, sq.shape[0] - 1)
     qp = sp[idx_p]
@@ -404,7 +453,6 @@ def exact_1d_wasserstein_discrete(
     else:
         loc_share = scale_share = shape_share = 0.0
 
-    # Exact tail integrals (tail_alpha and 1 - tail_alpha are exact breakpoints!)
     left_mask = u_hi <= tail_alpha + 1e-14
     right_mask = u_lo >= (1.0 - tail_alpha) - 1e-14
     left_mass = max(float(np.sum(du[left_mask])), 1e-15)
@@ -434,6 +482,8 @@ def exact_1d_wasserstein_discrete(
         "right_signed": right_signed,
         "left_w1": left_w1,
         "right_w1": right_w1,
+        "dropped_mass_sum": dropped_mass,
+        "exactness_label": exactness_label,
     }
 
 
@@ -442,11 +492,6 @@ def circular_block_permutation_indices(
     block_size: int,
     rng: np.random.Generator,
 ) -> np.ndarray:
-    """
-    Generate a STRICTLY BIJECTIVE block-permuted index array of length n.
-    Partitions {0..n-1} into q = n // b equal-length full blocks plus optional
-    independent tail block of length r = n % b, asserting exact bijection.
-    """
     if n < 1:
         raise ValueError(f"n must be >= 1, got {n}")
     if block_size < 1:
@@ -586,7 +631,6 @@ def bsm_price_and_greeks(
     vol: float,
     option_type: str = "call",
 ) -> Dict[str, float]:
-    """Exact European Black-Scholes-Merton price, delta, gamma, vega."""
     if not all(math.isfinite(v) for v in (spot, strike, time_to_expiry, rate, vol)):
         raise ValueError("BSM inputs must be finite")
     if spot <= 0.0 or strike <= 0.0 or time_to_expiry <= 0.0 or vol <= 0.0:
@@ -612,7 +656,7 @@ def bsm_price_and_greeks(
 
 
 # ===========================================================================
-# DIRECTION 1: Hawkes + Bayesian + Option Flow Fusion (V0.1.1 Hardened)
+# DIRECTION 1: Hawkes + Bayesian + Option Flow Fusion (V0.1.2 Hardened)
 # ===========================================================================
 REGIME_NAMES: Tuple[str, ...] = (
     "STEALTH_ACCUMULATION",
@@ -742,16 +786,16 @@ def hawkes_bayesian_option_flow_fusion(
     mark_scale_usd: float = 50_000.0,
 ) -> HawkesBayesianOptionFlowResult:
     """
-    Direction 1 (V0.1.1): Marked Bivariate Hawkes + Fixed-Parameter Bayesian HMM + Option Flow.
-    - Exact extrema over s_k in {+1, -1} for UNKNOWN direction regardless of alpha_self vs alpha_cross.
-    - Explicit NON_STATIONARY_EXPLOSIVE_HAWKES_WARNING and refused stationary intensity when rho >= 1.0.
-    - Separate per-input PIT validation for flow, OI, IV, and spot timestamps.
-    - Explicit FIXED_PARAM_HMM_UNCALIBRATED_POSTERIOR label.
+    Direction 1 (V0.1.2): Marked Bivariate Hawkes + Fixed-Parameter Bayesian HMM + Option Flow.
+    - Under STRICT_PIT, ALL 4 availability streams (available_at_ns, oi_available_at_ns,
+      iv_available_at_ns, spot_available_at_ns) are REQUIRED (no silent fallback!).
+    - Uses Python arbitrary-precision integer subtraction before converting relative offsets to float64.
     """
     notional = _validate_finite_array(notional_usd, "notional_usd", min_len=3)
     if np.any(notional <= 0.0):
         raise ValueError("notional_usd must be strictly positive")
     n = notional.shape[0]
+    _reject_mixed_booleans(direction, "direction")
     dir_arr = np.asarray(direction)
     if dir_arr.ndim != 1 or dir_arr.shape[0] != n:
         raise ValueError("direction must be 1D with same length as notional_usd")
@@ -772,80 +816,51 @@ def hawkes_bayesian_option_flow_fusion(
     if ev_ns_raw.shape[0] != n:
         raise ValueError(f"event_time_ns length {ev_ns_raw.shape[0]} != {n}")
 
-    # Build independent per-input PIT streams
-    if pit_policy == "STRICT_PIT":
-        pit_streams: Dict[str, Any] = {
-            "available_at_ns": available_at_ns,
-            "oi_available_at_ns": oi_available_at_ns if oi_available_at_ns is not None else available_at_ns,
-            "iv_available_at_ns": iv_available_at_ns if iv_available_at_ns is not None else available_at_ns,
-            "spot_available_at_ns": spot_available_at_ns if spot_available_at_ns is not None else available_at_ns,
-        }
-        pit_res = validate_pit_streams(
-            n_obs=n,
-            pit_policy="STRICT_PIT",
-            event_time=ev_ns_raw,
-            available_streams=pit_streams,
-            as_of=as_of_ns,
-        )
-    else:
-        pit_res = validate_pit_streams(
-            n_obs=n,
-            pit_policy=pit_policy,
-            event_time=None,
-            available_streams={
-                "available_at_ns": available_at_ns,
-                "oi_available_at_ns": oi_available_at_ns,
-                "iv_available_at_ns": iv_available_at_ns,
-                "spot_available_at_ns": spot_available_at_ns,
-            },
-            as_of=as_of_ns,
-        )
+    # Strict per-stream PIT: NO silent fallback to available_at_ns under STRICT_PIT!
+    pit_streams: Dict[str, Any] = {
+        "available_at_ns": available_at_ns,
+        "oi_available_at_ns": oi_available_at_ns,
+        "iv_available_at_ns": iv_available_at_ns,
+        "spot_available_at_ns": spot_available_at_ns,
+    }
+    pit_res = validate_pit_streams(
+        n_obs=n,
+        pit_policy=pit_policy,
+        event_time=ev_ns_raw if pit_policy == "STRICT_PIT" else None,
+        available_streams=pit_streams,
+        as_of=as_of_ns if pit_policy == "STRICT_PIT" else None,
+    )
 
     if pit_policy == "STRICT_PIT" and not pit_res.pit_verified:
         return HawkesBayesianOptionFlowResult(
-            status="PIT_LEAKAGE_REJECTED",
-            pit_result=pit_res,
+            status="PIT_LEAKAGE_REJECTED", pit_result=pit_res,
             likelihood_type="EXACT_NORMALIZED_GAUSSIAN_OBSERVATION_LIKELIHOOD",
             posterior_type="FIXED_PARAM_HMM_UNCALIBRATED_POSTERIOR",
-            calibration_status=CALIBRATION_STATUS,
-            production_weight=PRODUCTION_WEIGHT,
+            calibration_status=CALIBRATION_STATUS, production_weight=PRODUCTION_WEIGHT,
             map_regime="REFUSED_PIT_VIOLATION",
             regime_posteriors={r: float("nan") for r in REGIME_NAMES},
-            posterior_entropy=float("nan"),
-            normalized_entropy=float("nan"),
-            event_averaged_intensity_plus=float("nan"),
-            event_averaged_intensity_minus=float("nan"),
-            time_averaged_intensity_plus=float("nan"),
-            time_averaged_intensity_minus=float("nan"),
-            final_intensity_plus=float("nan"),
-            final_intensity_minus=float("nan"),
-            branching_spectral_radius=float("nan"),
-            stationarity_status="UNESTIMATED",
-            stationary_intensity_plus=None,
-            stationary_intensity_minus=None,
-            known_net_flow_usd=float("nan"),
-            unknown_notional_usd=float("nan"),
-            lower_net_flow_usd=float("nan"),
-            upper_net_flow_usd=float("nan"),
-            lower_hawkes_imbalance=float("nan"),
-            upper_hawkes_imbalance=float("nan"),
-            lower_time_avg_intensity_plus=float("nan"),
-            upper_time_avg_intensity_plus=float("nan"),
-            lower_time_avg_intensity_minus=float("nan"),
-            upper_time_avg_intensity_minus=float("nan"),
-            naive_signed_volume_ratio=float("nan"),
-            order_splitting_burst_score=float("nan"),
-            n_events=n,
-            n_unique_batches=0,
-            n_unknown_direction=int(np.sum(dir_int == 0)),
+            posterior_entropy=float("nan"), normalized_entropy=float("nan"),
+            event_averaged_intensity_plus=float("nan"), event_averaged_intensity_minus=float("nan"),
+            time_averaged_intensity_plus=float("nan"), time_averaged_intensity_minus=float("nan"),
+            final_intensity_plus=float("nan"), final_intensity_minus=float("nan"),
+            branching_spectral_radius=float("nan"), stationarity_status="UNESTIMATED",
+            stationary_intensity_plus=None, stationary_intensity_minus=None,
+            known_net_flow_usd=float("nan"), unknown_notional_usd=float("nan"),
+            lower_net_flow_usd=float("nan"), upper_net_flow_usd=float("nan"),
+            lower_hawkes_imbalance=float("nan"), upper_hawkes_imbalance=float("nan"),
+            lower_time_avg_intensity_plus=float("nan"), upper_time_avg_intensity_plus=float("nan"),
+            lower_time_avg_intensity_minus=float("nan"), upper_time_avg_intensity_minus=float("nan"),
+            naive_signed_volume_ratio=float("nan"), order_splitting_burst_score=float("nan"),
+            n_events=n, n_unique_batches=0, n_unknown_direction=int(np.sum(dir_int == 0)),
         )
 
     unique_t, inv_idx = np.unique(ev_ns_raw, return_inverse=True)
     n_batches = unique_t.shape[0]
-    batch_times_sec = (unique_t - unique_t[0]).astype(np.float64) / 1e9
+    # Overflow-safe Python int subtraction before converting relative offsets to float64 seconds
+    t0_int = int(unique_t[0])
+    batch_times_sec = np.array([(int(t) - t0_int) / 1e9 for t in unique_t], dtype=np.float64)
 
     marks = np.log1p(notional / mark_scale_usd)
-
     m_plus_obs = np.zeros(n_batches, dtype=np.float64)
     m_minus_obs = np.zeros(n_batches, dtype=np.float64)
     m_unk = np.zeros(n_batches, dtype=np.float64)
@@ -880,10 +895,6 @@ def hawkes_bayesian_option_flow_fusion(
     hk_obs = _compute_bivariate_hawkes_batches(
         batch_times_sec, m_plus_obs, m_minus_obs, mu_plus, mu_minus, alpha, beta
     )
-    # Exact extrema over s_k in {+1, -1}: both lambda_+ and lambda_- and imbalance
-    # are affine in sum_k s_k m_k with uniform sign (alpha_self - alpha_cross),
-    # so the two vertices (all +1, all -1) ALWAYS achieve exact min/max regardless of
-    # whether alpha_self >= alpha_cross or alpha_self < alpha_cross!
     hk_all_plus = _compute_bivariate_hawkes_batches(
         batch_times_sec, m_plus_obs + m_unk, m_minus_obs, mu_plus, mu_minus, alpha, beta
     )
@@ -910,30 +921,15 @@ def hawkes_bayesian_option_flow_fusion(
     upper_net = known_net + unk_notional
 
     regime_means = np.array(
-        [
-            [+0.42, +1.15, +0.55, -0.05],
-            [-0.42, +1.15, -0.45, +0.10],
-            [-0.02, +1.05, +0.45, +1.10],
-            [0.00, +0.15, 0.00, 0.00],
-        ],
+        [[+0.42, +1.15, +0.55, -0.05], [-0.42, +1.15, -0.45, +0.10], [-0.02, +1.05, +0.45, +1.10], [0.00, +0.15, 0.00, 0.00]],
         dtype=np.float64,
     )
     regime_vars = np.array(
-        [
-            [0.08, 0.35, 0.20, 0.25],
-            [0.08, 0.35, 0.25, 0.25],
-            [0.06, 0.35, 0.25, 0.30],
-            [0.06, 0.20, 0.15, 0.20],
-        ],
+        [[0.08, 0.35, 0.20, 0.25], [0.08, 0.35, 0.25, 0.25], [0.06, 0.35, 0.25, 0.30], [0.06, 0.20, 0.15, 0.20]],
         dtype=np.float64,
     )
     trans = np.array(
-        [
-            [0.85, 0.03, 0.06, 0.06],
-            [0.03, 0.85, 0.06, 0.06],
-            [0.05, 0.05, 0.84, 0.06],
-            [0.07, 0.07, 0.06, 0.80],
-        ],
+        [[0.85, 0.03, 0.06, 0.06], [0.03, 0.85, 0.06, 0.06], [0.05, 0.05, 0.84, 0.06], [0.07, 0.07, 0.06, 0.80]],
         dtype=np.float64,
     )
 
@@ -1010,12 +1006,13 @@ def hawkes_bayesian_option_flow_fusion(
 
 
 # ===========================================================================
-# DIRECTION 2: Breeden-Litzenberger + Vol Surface + EXACT-CDF 1D OT (V0.1.1)
+# DIRECTION 2: Breeden-Litzenberger + Vol Surface + EXACT-CDF 1D OT (V0.1.2)
 # ===========================================================================
 @dataclass(frozen=True)
 class BreedenLitzenbergerDensity:
     valid: bool
     status: str
+    density_scope_label: str
     interior_strikes: np.ndarray
     raw_density: np.ndarray
     probabilities: np.ndarray
@@ -1029,6 +1026,7 @@ class BreedenLitzenbergerDensity:
     implied_mean: Optional[float] = None
     forward_mean_error: Optional[float] = None
     forward_mean_rel_error: Optional[float] = None
+    forward_mean_gate_passed: Optional[bool] = None
     martingale_note: Optional[str] = None
     violation_strike: Optional[float] = None
     violation_reason: Optional[str] = None
@@ -1039,6 +1037,7 @@ class VolSurfaceOTResult:
     status: str
     valid: bool
     integration_method: str
+    dropped_mass_sum: float
     calibration_status: str
     production_weight: float
     p: float
@@ -1078,15 +1077,16 @@ def extract_breeden_litzenberger_density(
     *,
     spot: Optional[float] = None,
     dividend_yield: float = 0.0,
+    max_forward_mean_rel_error: float = 0.05,
 ) -> BreedenLitzenbergerDensity:
     """
     Extract risk-neutral implied density via Breeden-Litzenberger (e^{rT} d^2C/dK^2).
-    Strict no-arbitrage checks:
-    1. Call price non-negativity C(K) >= -tol
-    2. Call-spread slope bound dC/dK in [-exp(-rT) - tol, 0 + tol]
-    3. Butterfly convexity q(K) >= -tol (never silently clips negative densities)
-    4. Integrated total density mass <= 1 + tol (reports truncated tail mass + warning)
-    5. Forward-price martingale consistency check E_q[K] vs F = S * exp((r - q) * T)
+    V0.1.2 strict no-arbitrage & martingale gating:
+    1. Call-price bounds: max(0, S*exp(-qT) - K*exp(-rT)) - tol <= C(K) <= S*exp(-qT) + tol
+    2. Call-spread slope: dC/dK in [-exp(-rT) - tol, 0 + tol]
+    3. Butterfly convexity: q(K) >= -tol
+    4. Integrated mass <= 1 + tol + TRUNCATED_GRID_CONDITIONAL_DENSITY label when tail mass > 0
+    5. Forward-mean martingale GATE: fails with FORWARD_MARTINGALE_GATE_FAILED if rel_error > max_forward_mean_rel_error
     """
     k = _validate_finite_array(strikes, "strikes", min_len=5)
     c = _validate_finite_array(call_prices, "call_prices", min_len=5)
@@ -1104,36 +1104,51 @@ def extract_breeden_litzenberger_density(
     min_slope = float(np.min(slopes))
     max_slope = float(np.max(slopes))
 
-    if np.any(c < -arbitrage_tol):
-        idx = int(np.argmin(c))
+    def _fail(status: str, reason: str, strike: Optional[float] = None, min_q: float = float("nan"), q_raw: Optional[np.ndarray] = None, mass: float = float("nan")) -> BreedenLitzenbergerDensity:
+        qr = q_raw if q_raw is not None else np.full(k.shape[0] - 2, np.nan)
         return BreedenLitzenbergerDensity(
-            valid=False, status="ARBITRAGE_VIOLATION", interior_strikes=k[1:-1],
-            raw_density=np.full(k.shape[0] - 2, np.nan), probabilities=np.full(k.shape[0] - 2, np.nan),
-            interior_mass=float("nan"), truncated_tail_mass=float("nan"), min_density=float("nan"),
-            min_call_slope=min_slope, max_call_slope=max_slope,
-            violation_strike=float(k[idx]), violation_reason=f"negative_call_price({c[idx]:.6g})",
+            valid=False, status=status, density_scope_label="INVALID_DENSITY",
+            interior_strikes=k[1:-1], raw_density=qr, probabilities=np.full(k.shape[0] - 2, np.nan),
+            interior_mass=mass, truncated_tail_mass=(1.0 - mass if math.isfinite(mass) else float("nan")),
+            min_density=min_q, min_call_slope=min_slope, max_call_slope=max_slope,
+            forward_mean_gate_passed=False if status == "FORWARD_MARTINGALE_GATE_FAILED" else None,
+            violation_strike=strike, violation_reason=reason,
         )
 
-    # Call-spread slope bound: -exp(-rT) <= dC/dK <= 0
+    if np.any(c < -arbitrage_tol):
+        idx = int(np.argmin(c))
+        return _fail("ARBITRAGE_VIOLATION", f"negative_call_price({c[idx]:.6g})", float(k[idx]))
+
+    # Call-price upper/lower no-arbitrage bounds when spot is provided
+    if spot is not None and math.isfinite(spot) and spot > 0.0:
+        s_disc = spot * math.exp(-dividend_yield * time_to_expiry)
+        lower_bounds = np.maximum(0.0, s_disc - k * disc)
+        low_viol = lower_bounds - c
+        if np.any(low_viol > arbitrage_tol):
+            idx = int(np.argmax(low_viol))
+            return _fail(
+                "ARBITRAGE_VIOLATION",
+                f"call_price_below_intrinsic_lower_bound(C={c[idx]:.6g} < {lower_bounds[idx]:.6g})",
+                float(k[idx]),
+            )
+        high_viol = c - s_disc
+        if np.any(high_viol > arbitrage_tol):
+            idx = int(np.argmax(high_viol))
+            return _fail(
+                "ARBITRAGE_VIOLATION",
+                f"call_price_above_spot_upper_bound(C={c[idx]:.6g} > {s_disc:.6g})",
+                float(k[idx]),
+            )
+
     if max_slope > arbitrage_tol:
         idx = int(np.argmax(slopes))
-        return BreedenLitzenbergerDensity(
-            valid=False, status="ARBITRAGE_VIOLATION", interior_strikes=k[1:-1],
-            raw_density=np.full(k.shape[0] - 2, np.nan), probabilities=np.full(k.shape[0] - 2, np.nan),
-            interior_mass=float("nan"), truncated_tail_mass=float("nan"), min_density=float("nan"),
-            min_call_slope=min_slope, max_call_slope=max_slope,
-            violation_strike=float(k[idx + 1]),
-            violation_reason=f"call_spread_slope_above_zero(slope={max_slope:.6g})",
-        )
+        return _fail("ARBITRAGE_VIOLATION", f"call_spread_slope_above_zero(slope={max_slope:.6g})", float(k[idx + 1]))
     if min_slope < -disc - arbitrage_tol:
         idx = int(np.argmin(slopes))
-        return BreedenLitzenbergerDensity(
-            valid=False, status="ARBITRAGE_VIOLATION", interior_strikes=k[1:-1],
-            raw_density=np.full(k.shape[0] - 2, np.nan), probabilities=np.full(k.shape[0] - 2, np.nan),
-            interior_mass=float("nan"), truncated_tail_mass=float("nan"), min_density=float("nan"),
-            min_call_slope=min_slope, max_call_slope=max_slope,
-            violation_strike=float(k[idx + 1]),
-            violation_reason=f"call_spread_slope_below_neg_discount(slope={min_slope:.6g}, bound={-disc:.6g})",
+        return _fail(
+            "ARBITRAGE_VIOLATION",
+            f"call_spread_slope_below_neg_discount(slope={min_slope:.6g}, bound={-disc:.6g})",
+            float(k[idx + 1]),
         )
 
     dk_left = k[1:-1] - k[:-2]
@@ -1146,39 +1161,22 @@ def extract_breeden_litzenberger_density(
     min_q = float(np.min(q_raw))
     if min_q < -arbitrage_tol:
         idx = int(np.argmin(q_raw))
-        return BreedenLitzenbergerDensity(
-            valid=False, status="ARBITRAGE_VIOLATION", interior_strikes=k[1:-1],
-            raw_density=q_raw, probabilities=np.full_like(q_raw, np.nan),
-            interior_mass=float("nan"), truncated_tail_mass=float("nan"), min_density=min_q,
-            min_call_slope=min_slope, max_call_slope=max_slope,
-            violation_strike=float(k[idx + 1]),
-            violation_reason=f"butterfly_arbitrage_negative_density(q={min_q:.6g})",
-        )
+        return _fail("ARBITRAGE_VIOLATION", f"butterfly_arbitrage_negative_density(q={min_q:.6g})", float(k[idx + 1]), min_q, q_raw)
 
     q_clean = np.maximum(q_raw, 0.0)
     dk_mid = 0.5 * (dk_left + dk_right)
     mass_vec = q_clean * dk_mid
     interior_mass = float(np.sum(mass_vec))
     if interior_mass <= 1e-12:
-        return BreedenLitzenbergerDensity(
-            valid=False, status="DEGENERATE_ZERO_MASS", interior_strikes=k[1:-1],
-            raw_density=q_raw, probabilities=np.full_like(q_raw, np.nan),
-            interior_mass=interior_mass, truncated_tail_mass=1.0 - interior_mass, min_density=min_q,
-            min_call_slope=min_slope, max_call_slope=max_slope,
-            violation_strike=None, violation_reason="zero_interior_probability_mass",
-        )
+        return _fail("DEGENERATE_ZERO_MASS", "zero_interior_probability_mass", None, min_q, q_raw, interior_mass)
     if interior_mass > 1.0 + max(1e-6, arbitrage_tol):
-        return BreedenLitzenbergerDensity(
-            valid=False, status="ARBITRAGE_VIOLATION", interior_strikes=k[1:-1],
-            raw_density=q_raw, probabilities=np.full_like(q_raw, np.nan),
-            interior_mass=interior_mass, truncated_tail_mass=1.0 - interior_mass, min_density=min_q,
-            min_call_slope=min_slope, max_call_slope=max_slope,
-            violation_strike=None,
-            violation_reason=f"integrated_density_mass_exceeds_one(mass={interior_mass:.6g})",
-        )
+        return _fail("ARBITRAGE_VIOLATION", f"integrated_density_mass_exceeds_one(mass={interior_mass:.6g})", None, min_q, q_raw, interior_mass)
 
     probs = mass_vec / interior_mass
     trunc_mass = max(0.0, 1.0 - interior_mass)
+    scope_label = (
+        "TRUNCATED_GRID_CONDITIONAL_DENSITY" if trunc_mass > 0.0 else "FULL_SUPPORT_DENSITY"
+    )
     trunc_warn = (
         f"SIGNIFICANT_TAIL_TRUNCATION_WARNING(truncated_mass={trunc_mass:.4f})"
         if trunc_mass > 0.05
@@ -1189,23 +1187,36 @@ def extract_breeden_litzenberger_density(
     imp_mean: Optional[float] = None
     fwd_err: Optional[float] = None
     fwd_rel: Optional[float] = None
+    fwd_gate: Optional[bool] = None
     mart_note: Optional[str] = None
+    status = "OK"
+    valid = True
+
     if spot is not None and math.isfinite(spot) and spot > 0.0:
         fwd = float(spot * math.exp((rate - dividend_yield) * time_to_expiry))
         imp_mean = float(np.sum(k[1:-1] * probs))
         fwd_err = imp_mean - fwd
         fwd_rel = abs(fwd_err) / fwd
-        if trunc_mass > 0.01:
+        fwd_gate = fwd_rel <= max_forward_mean_rel_error
+        if not fwd_gate:
+            status = "FORWARD_MARTINGALE_GATE_FAILED"
+            valid = False
             mart_note = (
-                f"Truncated interior density (missing tail mass={trunc_mass:.4f}); "
-                f"E_q[K] differs from forward F by {fwd_rel*100:.2f}% due to finite strike window."
+                f"Forward martingale gate FAILED: |E_q[K] - F|/F = {fwd_rel*100:.2f}% > "
+                f"{max_forward_mean_rel_error*100:.2f}% (truncated_mass={trunc_mass:.4f})."
+            )
+        elif trunc_mass > 0.01:
+            mart_note = (
+                f"Conditional density on [K_min, K_max] (missing tail mass={trunc_mass:.4f}); "
+                f"E_q[K] rel_error={fwd_rel*100:.2f}% <= gate {max_forward_mean_rel_error*100:.2f}%."
             )
         else:
             mart_note = f"Forward martingale consistency rel_error={fwd_rel*100:.3f}%."
 
     return BreedenLitzenbergerDensity(
-        valid=True,
-        status="OK",
+        valid=valid,
+        status=status,
+        density_scope_label=scope_label,
         interior_strikes=k[1:-1],
         raw_density=q_raw,
         probabilities=probs,
@@ -1219,7 +1230,9 @@ def extract_breeden_litzenberger_density(
         implied_mean=imp_mean,
         forward_mean_error=fwd_err,
         forward_mean_rel_error=fwd_rel,
+        forward_mean_gate_passed=fwd_gate,
         martingale_note=mart_note,
+        violation_reason=(mart_note if not valid else None),
     )
 
 
@@ -1235,11 +1248,8 @@ def vol_surface_ot_coupling(
     p: float = 2.0,
     tail_alpha: float = 0.15,
     arbitrage_tol: float = 1e-9,
+    max_forward_mean_rel_error: float = 0.05,
 ) -> VolSurfaceOTResult:
-    """
-    Direction 2 (V0.1.1): Breeden-Litzenberger x EXACT CDF Breakpoint 1D Optimal Transport.
-    Zero quantile-grid discretization error!
-    """
     if not (1.0 <= p <= 2.0):
         raise ValueError(f"Wasserstein order p must satisfy 1.0 <= p <= 2.0, got {p}")
     if not (0.01 <= tail_alpha <= 0.45):
@@ -1249,11 +1259,11 @@ def vol_surface_ot_coupling(
 
     d_prev = extract_breeden_litzenberger_density(
         strikes, call_prices_prev, rate, time_to_expiry, arbitrage_tol,
-        spot=spot, dividend_yield=dividend_yield,
+        spot=spot, dividend_yield=dividend_yield, max_forward_mean_rel_error=max_forward_mean_rel_error,
     )
     d_curr = extract_breeden_litzenberger_density(
         strikes, call_prices_curr, rate, time_to_expiry, arbitrage_tol,
-        spot=spot, dividend_yield=dividend_yield,
+        spot=spot, dividend_yield=dividend_yield, max_forward_mean_rel_error=max_forward_mean_rel_error,
     )
 
     k_arr = np.asarray(strikes, dtype=np.float64)
@@ -1267,7 +1277,7 @@ def vol_surface_ot_coupling(
         fail_status = d_prev.status if not d_prev.valid else d_curr.status
         return VolSurfaceOTResult(
             status=fail_status, valid=False,
-            integration_method="EXACT_CDF_BREAKPOINT_INTEGRATION",
+            integration_method="EXACT_CDF_BREAKPOINT_INTEGRATION", dropped_mass_sum=float("nan"),
             calibration_status=CALIBRATION_STATUS, production_weight=PRODUCTION_WEIGHT, p=p,
             w1_distance=float("nan"), w2_distance=float("nan"), wp_distance=float("nan"),
             w2_sq_total=float("nan"), location_component=float("nan"), scale_component=float("nan"),
@@ -1289,7 +1299,8 @@ def vol_surface_ot_coupling(
     return VolSurfaceOTResult(
         status="OK",
         valid=True,
-        integration_method="EXACT_CDF_BREAKPOINT_INTEGRATION",
+        integration_method=ot["exactness_label"],
+        dropped_mass_sum=ot["dropped_mass_sum"],
         calibration_status=CALIBRATION_STATUS,
         production_weight=PRODUCTION_WEIGHT,
         p=p,
@@ -1322,7 +1333,7 @@ def vol_surface_ot_coupling(
 
 
 # ===========================================================================
-# DIRECTION 3: CMI + Real OT Participation + Zero-Lookahead Orthogonalizer
+# DIRECTION 3: CMI + Real OT + Hardened Calibration & Resolution Gate (V0.1.2)
 # ===========================================================================
 def _ksg_mi_rank_copula(x: np.ndarray, y: np.ndarray, k: int = 5) -> float:
     x_arr = _rank_copula_transform(x)
@@ -1348,9 +1359,7 @@ def _ksg_mi_rank_copula(x: np.ndarray, y: np.ndarray, k: int = 5) -> float:
 
     nx = np.sum(dist_x <= eps_strict[:, None], axis=1)
     ny = np.sum(dist_y <= eps_strict[:, None], axis=1)
-
-    mi = _digamma(float(k)) + _digamma(float(n)) - float(np.mean(_digamma_vec(nx + 1.0) + _digamma_vec(ny + 1.0)))
-    return float(mi)
+    return float(_digamma(float(k)) + _digamma(float(n)) - float(np.mean(_digamma_vec(nx + 1.0) + _digamma_vec(ny + 1.0))))
 
 
 def _ksg_cmi_frenzel_pompe(x: np.ndarray, y: np.ndarray, z: np.ndarray, k: int = 5) -> float:
@@ -1386,11 +1395,7 @@ def _ksg_cmi_frenzel_pompe(x: np.ndarray, y: np.ndarray, z: np.ndarray, k: int =
     nxz = np.sum(dist_xz <= eps_strict[:, None], axis=1)
     nyz = np.sum(dist_yz <= eps_strict[:, None], axis=1)
     nz = np.sum(dist_z <= eps_strict[:, None], axis=1)
-
-    cmi = _digamma(float(k)) + float(
-        np.mean(_digamma_vec(nz + 1.0) - _digamma_vec(nxz + 1.0) - _digamma_vec(nyz + 1.0))
-    )
-    return float(cmi)
+    return float(_digamma(float(k)) + float(np.mean(_digamma_vec(nz + 1.0) - _digamma_vec(nxz + 1.0) - _digamma_vec(nyz + 1.0))))
 
 
 def _partial_rank_ic(x: np.ndarray, y: np.ndarray, z: np.ndarray) -> float:
@@ -1406,9 +1411,7 @@ def _partial_rank_ic(x: np.ndarray, y: np.ndarray, z: np.ndarray) -> float:
     ex = rx - design @ bx
     ey = ry - design @ by
     denom = float(np.linalg.norm(ex) * np.linalg.norm(ey))
-    if denom <= 1e-12:
-        return 0.0
-    return float(np.dot(ex, ey) / denom)
+    return 0.0 if denom <= 1e-12 else float(np.dot(ex, ey) / denom)
 
 
 def _nonlinear_poly_design(z_mat: np.ndarray) -> np.ndarray:
@@ -1421,7 +1424,6 @@ def _nonlinear_poly_design(z_mat: np.ndarray) -> np.ndarray:
 
 
 def _fit_ridge_orthogonalize(z_fit: np.ndarray, x_fit: np.ndarray, z_eval: np.ndarray, ridge_lambda: float) -> Tuple[np.ndarray, np.ndarray]:
-    """Fit degree-2 polynomial ridge orthogonalizer on (z_fit, x_fit) and return (x_fit_resid, x_eval_hat)."""
     zm = np.mean(z_fit, axis=0)
     zs = np.std(z_fit, axis=0)
     zs = np.where(zs > 1e-12, zs, 1.0)
@@ -1435,11 +1437,29 @@ def _fit_ridge_orthogonalize(z_fit: np.ndarray, x_fit: np.ndarray, z_eval: np.nd
 
 @dataclass(frozen=True)
 class ConditionalCalibrationEvidence:
-    """Structured calibration evidence required before formal Holm 0.01 admission is ever eligible."""
+    """
+    Hardened calibration evidence for formal Holm 0.01 admission:
+    - method must be in _VERIFIED_CALIBRATION_METHODS allowlist (rejects arbitrary strings)
+    - experiment_sha256 must be a valid 64-hex-char SHA-256 binding hash
+    - n_calibration_trials >= 2000 required for formal admission (500 trials insufficient for 1% Type-I error!)
+    """
     method: str
     empirical_type1_error_at_001: float
-    n_monte_carlo_trials: int
+    n_calibration_trials: int
     verified_exact_conditional_oracle: bool
+    experiment_sha256: str
+
+    def __post_init__(self) -> None:
+        if self.method not in _VERIFIED_CALIBRATION_METHODS:
+            raise ValueError(
+                f"Unverified calibration method {self.method!r}; allowed: {sorted(_VERIFIED_CALIBRATION_METHODS)}"
+            )
+        if not isinstance(self.experiment_sha256, str) or not _SHA256_RE.match(self.experiment_sha256):
+            raise ValueError("experiment_sha256 must be a valid 64-character hex SHA-256 string")
+        if not math.isfinite(self.empirical_type1_error_at_001) or not (0.0 <= self.empirical_type1_error_at_001 <= 1.0):
+            raise ValueError("empirical_type1_error_at_001 must be finite in [0, 1]")
+        if self.n_calibration_trials < 1:
+            raise ValueError("n_calibration_trials must be >= 1")
 
 
 @dataclass(frozen=True)
@@ -1453,7 +1473,7 @@ class CandidateCMIOrthogonalReport:
     mi_xy_same_var: float
     raw_mi_xy: float
     z_explains_y_mi: float
-    interaction_info: float  # Exact same-variable II = I(X_eval; Y | Z) - I(X_eval; Y)
+    interaction_info: float
     partial_rank_ic: float
     cmi_p_value: float
     cmi_by_fdr_p: float
@@ -1481,6 +1501,7 @@ class CMIOTOrthogonalizerResult:
     pointwise_status: Dict[str, Tuple[str, ...]]
     candidate_reports: Dict[str, CandidateCMIOrthogonalReport]
     multiple_testing_family_size: int
+    min_permutations_for_holm_001: int
     incremental_factors: Tuple[str, ...]
     synergy_screening_factors: Tuple[str, ...]
     empirical_redundant_factors: Tuple[str, ...]
@@ -1497,6 +1518,7 @@ def cmi_ot_nonlinear_orthogonalizer(
     y_target: Sequence[float],
     *,
     ot_distribution_pairs: Optional[Dict[str, Tuple[Sequence[Sequence[float]], Sequence[Sequence[float]]]]] = None,
+    ot_pair_available_at_ns: Optional[Dict[str, Any]] = None,
     event_time_ns: Any = None,
     available_at_x_ns: Optional[Dict[str, Any]] = None,
     available_at_z_ns: Any = None,
@@ -1508,25 +1530,17 @@ def cmi_ot_nonlinear_orthogonalizer(
     cmi_variable_mode: str = "ORTHOGONALIZED_RESIDUAL",
     min_warmup: int = 40,
     k_neighbors: int = 5,
-    n_permutations: int = 120,
+    n_permutations: int = 200,
     block_size: int = 8,
     ridge_lambda: float = 1e-2,
     seed: int = 42,
     calibration_evidence: Optional[ConditionalCalibrationEvidence] = None,
 ) -> CMIOTOrthogonalizerResult:
     """
-    Direction 3 (V0.1.1): 100% Zero-Lookahead Point-by-Point Causal CMI + Real OT Participation
-    + Nonlinear Orthogonalizer.
-
-    V0.1.1 P0 closures:
-    1. Explicit current-timestamp PIT visibility check (available_at_x[t] <= t AND available_at_z[t] <= t)
-       before computing orth_out[t]; otherwise NaN + CURRENT_FEATURE_NOT_YET_AVAILABLE_AT_T.
-    2. Single consistent variable across pointwise CMI, batch CMI, batch MI, and Interaction Information
-       (never mixing residual_X in CMI with raw_X in MI!).
-    3. Real Optimal Transport participation via ot_distribution_pairs: computes causal exact 1D
-       Wasserstein LSS shape-shift features directly inside this function.
-    4. Structured ConditionalCalibrationEvidence replaces bare boolean bypass; global formal_gate_eligible
-       is strictly separated from per-candidate candidate_formal_holm_001_passed.
+    Direction 3 (V0.1.2):
+    - Requires ot_pair_available_at_ns under STRICT_PIT whenever ot_distribution_pairs is provided.
+    - Hardened ConditionalCalibrationEvidence (allowlist + sha256 + n_calibration_trials >= 2000).
+    - Explicit PERMUTATION_RESOLUTION_INSUFFICIENT_FOR_HOLM_001 gate whenever 1/(n_perm+1) > 0.01/(2*m).
     """
     if cmi_variable_mode not in _VALID_CMI_MODES:
         raise ValueError(f"cmi_variable_mode must be in {sorted(_VALID_CMI_MODES)}, got {cmi_variable_mode!r}")
@@ -1551,7 +1565,6 @@ def cmi_ot_nonlinear_orthogonalizer(
                 raise ValueError(f"candidate[{cname}] length {arr.shape[0]} != {n}")
             x_arrays[cname] = arr
 
-    # Real OT participation inside Direction 3: compute causal exact 1D Wasserstein LSS shape-shift
     ot_computed: List[str] = []
     if ot_distribution_pairs:
         for ot_name, (prev_series, curr_series) in ot_distribution_pairs.items():
@@ -1564,7 +1577,6 @@ def cmi_ot_nonlinear_orthogonalizer(
                 pp = np.full(p_samp.shape[0], 1.0 / p_samp.shape[0], dtype=np.float64)
                 pq = np.full(q_samp.shape[0], 1.0 / q_samp.shape[0], dtype=np.float64)
                 ot_res = exact_1d_wasserstein_discrete(p_samp, pp, q_samp, pq, p=2.0, tail_alpha=0.15)
-                # Signed left-tail shape-weighted transport feature
                 ot_feat[t_idx] = ot_res["w2"] * ot_res["shape_share"] * (
                     -1.0 if ot_res["left_signed"] < 0.0 else 1.0
                 )
@@ -1577,14 +1589,32 @@ def cmi_ot_nonlinear_orthogonalizer(
     if pit_policy not in _VALID_PIT_POLICIES:
         raise ValueError(f"Invalid pit_policy={pit_policy!r}")
 
+    mt_family_size = 2 * len(x_arrays)
+    min_perm_holm = int(math.ceil(mt_family_size / 0.01) - 1)
+
     if pit_policy == "STRICT_PIT":
-        if available_at_x_ns is None:
-            raise ValueError("STRICT_PIT requires available_at_x_ns mapping for every candidate")
         streams: Dict[str, Any] = {"available_at_z_ns": available_at_z_ns}
-        for cname in x_arrays:
-            if cname not in available_at_x_ns:
-                raise ValueError(f"STRICT_PIT missing available_at_x_ns[{cname!r}]")
-            streams[f"available_at_x_{cname}"] = available_at_x_ns[cname]
+        combined_av_x: Dict[str, Any] = {}
+        if candidates:
+            if available_at_x_ns is None:
+                raise ValueError("STRICT_PIT requires available_at_x_ns mapping for every candidate")
+            for cname in candidates:
+                if cname not in available_at_x_ns:
+                    raise ValueError(f"STRICT_PIT missing available_at_x_ns[{cname!r}]")
+                streams[f"available_at_x_{cname}"] = available_at_x_ns[cname]
+                combined_av_x[cname] = available_at_x_ns[cname]
+        if ot_computed:
+            if ot_pair_available_at_ns is None:
+                raise ValueError(
+                    "PIT_MISSING_STREAM_TIMESTAMP: STRICT_PIT requires ot_pair_available_at_ns when ot_distribution_pairs is provided"
+                )
+            for ot_name in ot_computed:
+                if ot_name not in ot_pair_available_at_ns:
+                    raise ValueError(
+                        f"PIT_MISSING_STREAM_TIMESTAMP: STRICT_PIT missing ot_pair_available_at_ns[{ot_name!r}]"
+                    )
+                streams[f"ot_pair_available_at_{ot_name}"] = ot_pair_available_at_ns[ot_name]
+                combined_av_x[ot_name] = ot_pair_available_at_ns[ot_name]
         if label_available_at_ns is None or train_cutoff_ns is None:
             raise ValueError("STRICT_PIT requires both label_available_at_ns and train_cutoff_ns")
         pit_res = validate_pit_streams(
@@ -1603,13 +1633,16 @@ def cmi_ot_nonlinear_orthogonalizer(
         lbl_ns = _to_ns_int64(label_available_at_ns, "label_available_at_ns", allow_scalar=False)
         tc_ns = int(_to_ns_int64(train_cutoff_ns, "train_cutoff_ns", allow_scalar=True)[0])
         av_x_map = {
-            cname: _to_ns_int64(available_at_x_ns[cname], f"available_at_x_{cname}", allow_scalar=False)
+            cname: _to_ns_int64(combined_av_x[cname], f"available_at_{cname}", allow_scalar=False)
             for cname in x_arrays
         }
     else:
         if any(
             arg is not None
-            for arg in (event_time_ns, available_at_x_ns, available_at_z_ns, label_available_at_ns, train_cutoff_ns, as_of_ns)
+            for arg in (
+                event_time_ns, available_at_x_ns, ot_pair_available_at_ns,
+                available_at_z_ns, label_available_at_ns, train_cutoff_ns, as_of_ns,
+            )
         ):
             raise ValueError("Partial PIT arguments supplied under SYNTHETIC_NO_PIT_RESEARCH (fail-closed)")
         pit_res = validate_pit_streams(n_obs=n, pit_policy="SYNTHETIC_NO_PIT_RESEARCH")
@@ -1640,13 +1673,13 @@ def cmi_ot_nonlinear_orthogonalizer(
             orthogonalized_series={c: np.full(n, np.nan) for c in x_arrays},
             pointwise_cmi_series={c: np.full(n, np.nan) for c in x_arrays},
             pointwise_status={c: tuple(["PIT_LEAKAGE_REJECTED"] * n) for c in x_arrays},
-            candidate_reports=empty_reports, multiple_testing_family_size=2 * len(x_arrays),
+            candidate_reports=empty_reports, multiple_testing_family_size=mt_family_size,
+            min_permutations_for_holm_001=min_perm_holm,
             incremental_factors=(), synergy_screening_factors=(), empirical_redundant_factors=(),
             insufficient_evidence_factors=(), noise_factors=(), formal_admitted_factors=(),
             formal_gate_eligible=False, formal_gate_status="BLOCKED_PIT_VIOLATION",
         )
 
-    # Point-by-point 100% causal orthogonalization & aligned pointwise CMI
     orth_series: Dict[str, np.ndarray] = {}
     pw_cmi_series: Dict[str, np.ndarray] = {}
     pw_status_map: Dict[str, Tuple[str, ...]] = {}
@@ -1659,7 +1692,6 @@ def cmi_ot_nonlinear_orthogonalizer(
 
         for t in range(n):
             t_now = int(ev_ns[t])
-            # P0 Fix: explicitly verify CURRENT feature availability at timestamp t!
             if pit_policy == "STRICT_PIT" and (int(av_x[t]) > t_now or int(av_z_ns[t]) > t_now):
                 st_list.append("CURRENT_FEATURE_NOT_YET_AVAILABLE_AT_T")
                 continue
@@ -1684,7 +1716,6 @@ def cmi_ot_nonlinear_orthogonalizer(
             x_hist_resid, x_hat_curr = _fit_ridge_orthogonalize(z_hist, x_hist, z_mat[t : t + 1], ridge_lambda)
             orth_out[t] = float(x_arr[t] - float(x_hat_curr[0]))
 
-            # Aligned variable between pointwise CMI and batch CMI!
             x_cmi_hist = x_hist_resid if cmi_variable_mode == "ORTHOGONALIZED_RESIDUAL" else x_hist
             cmi_out[t] = _ksg_cmi_frenzel_pompe(x_cmi_hist, y_arr[vis_idx], z_hist, k=k_neighbors)
             st_list.append("OK")
@@ -1693,7 +1724,6 @@ def cmi_ot_nonlinear_orthogonalizer(
         pw_cmi_series[cname] = cmi_out
         pw_status_map[cname] = tuple(st_list)
 
-    # Batch evaluation on each candidate's PIT-visible slice
     rng = np.random.default_rng(seed)
     cnames = list(x_arrays.keys())
     raw_stats: Dict[str, Dict[str, Any]] = {}
@@ -1726,7 +1756,6 @@ def cmi_ot_nonlinear_orthogonalizer(
 
         z_explains_y = _ksg_mi_rank_copula(z_v, y_v, k=k_neighbors)
         raw_mi_xy = _ksg_mi_rank_copula(x_v, y_v, k=k_neighbors)
-        # Consistent single-variable MI & CMI -> exact standard Interaction Information!
         mi_same_var = _ksg_mi_rank_copula(x_eval, y_v, k=k_neighbors)
         cmi_obs = _ksg_cmi_frenzel_pompe(x_eval, y_v, z_v, k=k_neighbors)
         ii_obs = cmi_obs - mi_same_var
@@ -1770,19 +1799,21 @@ def cmi_ot_nonlinear_orthogonalizer(
     by_adj = benjamini_yekutieli_adjust(all_p_values)
     holm_adj = holm_bonferroni_adjust(all_p_values)
 
-    # Structured calibration evidence check (no bare boolean bypass!)
-    cal_valid = (
-        calibration_evidence is not None
-        and calibration_evidence.verified_exact_conditional_oracle
-        and calibration_evidence.n_monte_carlo_trials >= 500
-        and 0.0 <= calibration_evidence.empirical_type1_error_at_001 <= 0.015
-    )
-
+    # Hardened formal promotion gate: PIT + >=2000 calibration trials + Holm 0.01 permutation resolution
     if pit_policy != "STRICT_PIT" or not pit_res.pit_verified:
         global_formal_gate = "BLOCKED_NO_STRICT_PIT"
         global_formal_eligible = False
-    elif not cal_valid:
+    elif calibration_evidence is None or not calibration_evidence.verified_exact_conditional_oracle:
         global_formal_gate = "BLOCKED_UNCALIBRATED_CONDITIONAL_PERMUTATION"
+        global_formal_eligible = False
+    elif calibration_evidence.n_calibration_trials < 2000:
+        global_formal_gate = "BLOCKED_INSUFFICIENT_CALIBRATION_TRIALS"
+        global_formal_eligible = False
+    elif calibration_evidence.empirical_type1_error_at_001 > 0.015:
+        global_formal_gate = "BLOCKED_CALIBRATION_TYPE1_EXCEEDED"
+        global_formal_eligible = False
+    elif (1.0 / (n_permutations + 1.0)) > (0.01 / mt_family_size):
+        global_formal_gate = "PERMUTATION_RESOLUTION_INSUFFICIENT_FOR_HOLM_001"
         global_formal_eligible = False
     else:
         global_formal_gate = "ELIGIBLE_FOR_FORMAL_HOLM_001"
@@ -1891,7 +1922,8 @@ def cmi_ot_nonlinear_orthogonalizer(
         pointwise_cmi_series=pw_cmi_series,
         pointwise_status=pw_status_map,
         candidate_reports=reports,
-        multiple_testing_family_size=len(all_p_values),
+        multiple_testing_family_size=mt_family_size,
+        min_permutations_for_holm_001=min_perm_holm,
         incremental_factors=tuple(inc_list),
         synergy_screening_factors=tuple(syn_list),
         empirical_redundant_factors=tuple(red_list),
@@ -1904,7 +1936,7 @@ def cmi_ot_nonlinear_orthogonalizer(
 
 
 # ===========================================================================
-# DIRECTION 4: EVT + Copula + Causal OT + Multi-Scenario BSM Stress (V0.1.1)
+# DIRECTION 4: EVT + Copula + Causal OT + Multi-Scenario BSM Stress (V0.1.2)
 # ===========================================================================
 @dataclass(frozen=True)
 class GPDFitResult:
@@ -1986,14 +2018,12 @@ def fit_pot_gpd_strict(
     min_exceedances_hard: int = 15,
     min_exceedances_warn: int = 30,
     xi_bounds: Tuple[float, float] = (-0.48, 4.0),
+    max_refine_iters: int = 36,
 ) -> GPDFitResult:
     """
-    POT/GPD tail estimator (V0.1.1):
-    - Hard refusal if n_exceedances < 15.
-    - Explicit EXPLORATORY_MIN_TAIL_EVENTS if 15 <= n_exceedances < 30.
-    - Explicit xi_search_bounds, optimizer_converged, hit_xi_bound diagnostics.
-    - Enforces p_u = n_exc / n >= 0.01 before computing VaR_99/ES_99 (never extrapolates below threshold).
-    - NO silent xi clipping; explicit INFINITE_MOMENT_RISK for xi >= 0.5.
+    POT/GPD tail estimator (V0.1.2):
+    - Coarse grid covers the EXACT reported xi_search_bounds [xi_lo_bound, xi_hi_bound].
+    - If optimizer does NOT converge, returns status='GPD_OPTIMIZER_NOT_CONVERGED' and blocks VaR/ES.
     """
     arr = _validate_finite_array(losses, "losses", min_len=20)
     if not (0.50 <= threshold_quantile < 0.999):
@@ -2001,6 +2031,8 @@ def fit_pot_gpd_strict(
     xi_lo_bound, xi_hi_bound = float(xi_bounds[0]), float(xi_bounds[1])
     if xi_lo_bound >= xi_hi_bound:
         raise ValueError("xi_bounds must satisfy low < high")
+    if max_refine_iters < 0:
+        raise ValueError("max_refine_iters must be >= 0")
 
     u = float(np.quantile(arr, threshold_quantile))
     exc = arr[arr > u] - u
@@ -2009,19 +2041,11 @@ def fit_pot_gpd_strict(
 
     if n_exc < min_exceedances_hard:
         return GPDFitResult(
-            status="REFUSED_INSUFFICIENT_EXCEEDANCES",
-            moment_status="UNESTIMATED",
-            n_exceedances=n_exc,
-            exceedance_rate_pu=p_u,
-            threshold=u,
-            xi=float("nan"),
-            sigma=float("nan"),
-            xi_search_bounds=(xi_lo_bound, xi_hi_bound),
-            optimizer_converged=False,
-            hit_xi_bound=False,
-            var_99_extrapolation_invalid=True,
-            var_99=None,
-            es_99=None,
+            status="REFUSED_INSUFFICIENT_EXCEEDANCES", moment_status="UNESTIMATED",
+            n_exceedances=n_exc, exceedance_rate_pu=p_u, threshold=u,
+            xi=float("nan"), sigma=float("nan"), xi_search_bounds=(xi_lo_bound, xi_hi_bound),
+            optimizer_converged=False, hit_xi_bound=False, var_99_extrapolation_invalid=True,
+            var_99=None, es_99=None,
         )
 
     max_e = float(np.max(exc))
@@ -2032,8 +2056,7 @@ def fit_pot_gpd_strict(
             sig = mean_e
             if sig <= 0.0:
                 return (1e30, sig)
-            ll = -n_exc * math.log(sig) - float(np.sum(exc)) / sig
-            return (-ll, sig)
+            return (float(n_exc * math.log(sig) + float(np.sum(exc)) / sig), sig)
         lo_sig = max(1e-8, (-xi_val * max_e) * 1.0001) if xi_val < 0.0 else 1e-8
         hi_sig = max(mean_e * 20.0, lo_sig * 20.0)
 
@@ -2044,13 +2067,10 @@ def fit_pot_gpd_strict(
                 return 1e30
             return float(n_exc * log_s + (1.0 + 1.0 / xi_val) * np.sum(np.log(z)))
 
-        a = math.log(lo_sig)
-        b = math.log(hi_sig)
+        a, b = math.log(lo_sig), math.log(hi_sig)
         phi = 0.5 * (math.sqrt(5.0) - 1.0)
-        c1 = b - phi * (b - a)
-        c2 = a + phi * (b - a)
-        f1 = _nll_sigma(c1)
-        f2 = _nll_sigma(c2)
+        c1, c2 = b - phi * (b - a), a + phi * (b - a)
+        f1, f2 = _nll_sigma(c1), _nll_sigma(c2)
         for _ in range(36):
             if f1 < f2:
                 b, c2, f2 = c2, c1, f1
@@ -2063,22 +2083,23 @@ def fit_pot_gpd_strict(
         best_log_s = 0.5 * (a + b)
         return (_nll_sigma(best_log_s), math.exp(best_log_s))
 
-    xi_grid = np.linspace(max(xi_lo_bound, -0.45), min(xi_hi_bound, 3.5), 80)
-    best_xi = 0.0
+    # Aligned coarse grid covering the EXACT reported [xi_lo_bound, xi_hi_bound]
+    xi_grid = np.linspace(xi_lo_bound, xi_hi_bound, 96)
+    step = float(xi_grid[1] - xi_grid[0])
+    best_xi = xi_lo_bound
     best_nll = 1e30
     for xv in xi_grid:
         nll, _ = _neg_profile_ll(float(xv))
         if nll < best_nll:
             best_nll, best_xi = nll, float(xv)
 
-    lo_x = max(xi_lo_bound, best_xi - 0.08)
-    hi_x = min(xi_hi_bound, best_xi + 0.08)
+    lo_x = max(xi_lo_bound, best_xi - step)
+    hi_x = min(xi_hi_bound, best_xi + step)
     phi = 0.5 * (math.sqrt(5.0) - 1.0)
-    x1 = hi_x - phi * (hi_x - lo_x)
-    x2 = lo_x + phi * (hi_x - lo_x)
+    x1, x2 = hi_x - phi * (hi_x - lo_x), lo_x + phi * (hi_x - lo_x)
     f1, _ = _neg_profile_ll(x1)
     f2, _ = _neg_profile_ll(x2)
-    for _ in range(32):
+    for _ in range(max_refine_iters):
         if f1 < f2:
             hi_x, x2, f2 = x2, x1, f1
             x1 = hi_x - phi * (hi_x - lo_x)
@@ -2093,6 +2114,15 @@ def fit_pot_gpd_strict(
     converged = math.isfinite(final_nll) and final_nll < 1e29 and (hi_x - lo_x) < 1e-4
     hit_bound = (abs(xi_hat - xi_lo_bound) < 1e-3) or (abs(xi_hat - xi_hi_bound) < 1e-3)
 
+    if not converged:
+        return GPDFitResult(
+            status="GPD_OPTIMIZER_NOT_CONVERGED", moment_status="UNESTIMATED",
+            n_exceedances=n_exc, exceedance_rate_pu=float(p_u), threshold=u,
+            xi=float(xi_hat), sigma=float(sig_hat), xi_search_bounds=(xi_lo_bound, xi_hi_bound),
+            optimizer_converged=False, hit_xi_bound=bool(hit_bound),
+            var_99_extrapolation_invalid=True, var_99=None, es_99=None,
+        )
+
     if xi_hat >= 1.0:
         moment_status = "INFINITE_MEAN_AND_VARIANCE_RISK"
     elif xi_hat >= 0.5:
@@ -2102,7 +2132,6 @@ def fit_pot_gpd_strict(
 
     status = "EXPLORATORY_MIN_TAIL_EVENTS" if n_exc < min_exceedances_warn else "OK"
 
-    # P0 Fix: Enforce p_u >= 0.01 before computing VaR_99 (never extrapolate below threshold!)
     p_tail = 0.01
     if p_u < p_tail:
         var_invalid = True
@@ -2119,17 +2148,10 @@ def fit_pot_gpd_strict(
             es_99 = None if xi_hat >= 1.0 else (var_99 + sig_hat - xi_hat * u) / (1.0 - xi_hat)
 
     return GPDFitResult(
-        status=status,
-        moment_status=moment_status,
-        n_exceedances=n_exc,
-        exceedance_rate_pu=float(p_u),
-        threshold=u,
-        xi=float(xi_hat),
-        sigma=float(sig_hat),
-        xi_search_bounds=(xi_lo_bound, xi_hi_bound),
-        optimizer_converged=bool(converged),
-        hit_xi_bound=bool(hit_bound),
-        var_99_extrapolation_invalid=var_invalid,
+        status=status, moment_status=moment_status, n_exceedances=n_exc,
+        exceedance_rate_pu=float(p_u), threshold=u, xi=float(xi_hat), sigma=float(sig_hat),
+        xi_search_bounds=(xi_lo_bound, xi_hi_bound), optimizer_converged=True,
+        hit_xi_bound=bool(hit_bound), var_99_extrapolation_invalid=var_invalid,
         var_99=float(var_99) if var_99 is not None else None,
         es_99=float(es_99) if es_99 is not None else None,
     )
@@ -2144,7 +2166,6 @@ def _empirical_lower_tail_copula(r1: np.ndarray, r2: np.ndarray, q: float) -> Tu
 
 
 def _causal_1d_wasserstein_shift(base: np.ndarray, recent: np.ndarray) -> Tuple[float, float, float]:
-    """Exact 1D W1, W2, and shape_share via merged CDF breakpoints (zero grid error)."""
     pb = np.full(base.shape[0], 1.0 / base.shape[0], dtype=np.float64)
     pr = np.full(recent.shape[0], 1.0 / recent.shape[0], dtype=np.float64)
     ot = exact_1d_wasserstein_discrete(base, pb, recent, pr, p=2.0, tail_alpha=0.15)
@@ -2160,10 +2181,6 @@ def price_option_portfolio_crash_stress(
     spread_widening_mult: float = 3.0,
     scenario_name: str = "REGIME_MAPPED_CRASH",
 ) -> OptionCrashStressResult:
-    """
-    Exact European BSM full-repricing option-portfolio crash stress with IV jump & liquidity slippage.
-    Explicitly labeled as EUROPEAN_BSM_SINGLE_LEG_APPROX_NOT_FULL_AMERICAN_WHEEL_PNL.
-    """
     if not legs:
         raise ValueError("legs must not be empty")
     if spot <= 0.0 or spot_shock <= -0.95:
@@ -2192,9 +2209,6 @@ def price_option_portfolio_crash_stress(
         slippage += abs(scale) * str_g["price"] * leg.base_half_spread_pct * spread_widening_mult
 
     exact_pnl = stressed_val - init_val
-    underest = delta_pnl - exact_pnl
-    net_pnl = exact_pnl - slippage
-
     return OptionCrashStressResult(
         scenario_name=scenario_name,
         pricing_scope_label="EUROPEAN_BSM_SINGLE_LEG_APPROX_NOT_FULL_AMERICAN_WHEEL_PNL",
@@ -2209,9 +2223,9 @@ def price_option_portfolio_crash_stress(
         exact_bsm_pnl=float(exact_pnl),
         delta_linear_pnl=float(delta_pnl),
         delta_gamma_taylor_pnl=float(dg_pnl),
-        convexity_underestimation_usd=float(underest),
+        convexity_underestimation_usd=float(delta_pnl - exact_pnl),
         liquidity_slippage_usd=float(slippage),
-        net_stressed_pnl=float(net_pnl),
+        net_stressed_pnl=float(exact_pnl - slippage),
     )
 
 
@@ -2230,14 +2244,17 @@ def evt_copula_regime_break(
     n_bootstrap: int = 200,
     block_size: int = 8,
     min_tail_events: int = 15,
+    min_co_exceedances: int = 5,
     seed: int = 42,
     option_spot: Optional[float] = None,
     option_rate: float = 0.04,
     option_legs: Optional[Sequence[OptionLegSpec]] = None,
 ) -> EVTCopulaRegimeBreakResult:
     """
-    Direction 4 (V0.1.1): EVT (POT/GPD) + Finite-Quantile Lower-Tail Copula (Block-Bootstrap CI
-    with selection-bias disclosure) + Exact-CDF Causal 1D OT Shift + Multi-Scenario Exact BSM Stress.
+    Direction 4 (V0.1.2):
+    - Blocks downstream crisis scoring when GPD optimizer fails to converge.
+    - Enforces explicit low co-exceedance gate (COPULA_INSUFFICIENT_COEXCEEDANCES) when
+      n_co_exceedances < min_co_exceedances.
     """
     ra = _validate_finite_array(r_asset, "r_asset", min_len=30)
     rm = _validate_finite_array(r_market, "r_market", min_len=30)
@@ -2307,12 +2324,8 @@ def evt_copula_regime_break(
     )
     uncond_lo = float(np.quantile(boot_all, 0.025))
     uncond_hi = float(np.quantile(boot_all, 0.975))
-    if boot_valid:
-        ci_low = float(np.quantile(boot_valid, 0.025))
-        ci_high = float(np.quantile(boot_valid, 0.975))
-    else:
-        ci_low = float("nan")
-        ci_high = float("nan")
+    ci_low = float(np.quantile(boot_valid, 0.025)) if boot_valid else float("nan")
+    ci_high = float(np.quantile(boot_valid, 0.975)) if boot_valid else float("nan")
 
     joint_loss = -0.5 * (ra + rm)
     base_win = joint_loss[: n - recent_window]
@@ -2324,9 +2337,38 @@ def evt_copula_regime_break(
     rec_vol = float(np.std(ra[n - recent_window :]))
     vol_ratio = rec_vol / max(base_vol, 1e-12)
 
+    # Hard refusal gates: insufficient exceedances, unconverged GPD, or sparse Copula co-exceedances
     if gpd_a.status == "REFUSED_INSUFFICIENT_EXCEEDANCES" or gpd_m.status == "REFUSED_INSUFFICIENT_EXCEEDANCES":
         return EVTCopulaRegimeBreakResult(
             status="REFUSED_INSUFFICIENT_EXCEEDANCES", regime_label="REFUSED_INSUFFICIENT_DATA",
+            pit_result=pit_res, calibration_status=CALIBRATION_STATUS, production_weight=PRODUCTION_WEIGHT,
+            gpd_asset=gpd_a, gpd_market=gpd_m, copula_estimator_label=cop_label,
+            lower_tail_copula_lambda=lam_obs, copula_block_ci_low=ci_low, copula_block_ci_high=ci_high,
+            copula_unconditional_ci_low=uncond_lo, copula_unconditional_ci_high=uncond_hi,
+            copula_bootstrap_valid_rate=valid_rate, copula_bootstrap_failure_rate=failure_rate,
+            copula_bootstrap_warning=boot_warn, copula_n_co_exceedances=n_co,
+            causal_w1_shift=w1_s, causal_w2_shift=w2_s, causal_w2_shape_share=w2_shape,
+            full_sample_pearson_corr=pearson, recent_vs_base_vol_ratio=vol_ratio,
+            joint_early_warning_score=float("nan"), option_stress=None, extreme_tail_crash_stress=None,
+        )
+
+    if gpd_a.status == "GPD_OPTIMIZER_NOT_CONVERGED" or gpd_m.status == "GPD_OPTIMIZER_NOT_CONVERGED":
+        return EVTCopulaRegimeBreakResult(
+            status="GPD_OPTIMIZER_NOT_CONVERGED", regime_label="REFUSED_OPTIMIZER_NOT_CONVERGED",
+            pit_result=pit_res, calibration_status=CALIBRATION_STATUS, production_weight=PRODUCTION_WEIGHT,
+            gpd_asset=gpd_a, gpd_market=gpd_m, copula_estimator_label=cop_label,
+            lower_tail_copula_lambda=lam_obs, copula_block_ci_low=ci_low, copula_block_ci_high=ci_high,
+            copula_unconditional_ci_low=uncond_lo, copula_unconditional_ci_high=uncond_hi,
+            copula_bootstrap_valid_rate=valid_rate, copula_bootstrap_failure_rate=failure_rate,
+            copula_bootstrap_warning=boot_warn, copula_n_co_exceedances=n_co,
+            causal_w1_shift=w1_s, causal_w2_shift=w2_s, causal_w2_shape_share=w2_shape,
+            full_sample_pearson_corr=pearson, recent_vs_base_vol_ratio=vol_ratio,
+            joint_early_warning_score=float("nan"), option_stress=None, extreme_tail_crash_stress=None,
+        )
+
+    if n_co < min_co_exceedances:
+        return EVTCopulaRegimeBreakResult(
+            status="COPULA_INSUFFICIENT_COEXCEEDANCES", regime_label="REFUSED_COPULA_SPARSE_COEXCEEDANCES",
             pit_result=pit_res, calibration_status=CALIBRATION_STATUS, production_weight=PRODUCTION_WEIGHT,
             gpd_asset=gpd_a, gpd_market=gpd_m, copula_estimator_label=cop_label,
             lower_tail_copula_lambda=lam_obs, copula_block_ci_low=ci_low, copula_block_ci_high=ci_high,
@@ -2363,7 +2405,6 @@ def evt_copula_regime_break(
     if option_legs is not None and option_spot is not None:
         base_var = gpd_a.var_99 if gpd_a.var_99 is not None else float(np.quantile(-ra, 0.99))
         if regime_label in ("INFINITE_MOMENT_CRISIS", "TAIL_CONTAGION_BREAK"):
-            # No artificial 35% shock ceiling (only physical > -90% bound)
             shock = -min(0.85, max(0.20, base_var * 3.0))
             iv_j = min(1.00, max(0.18, 0.25 * (0.5 + lam_obs)))
             sp_mult = 3.5
@@ -2380,7 +2421,6 @@ def evt_copula_regime_break(
             spot_shock=shock, iv_jump=iv_j, spread_widening_mult=sp_mult,
             scenario_name=f"REGIME_MAPPED_{regime_label}",
         )
-        # Explicit extreme tail-crash scenario (-50% spot / +50v IV / 5x spread)
         ext_stress = price_option_portfolio_crash_stress(
             spot=option_spot, rate=option_rate, legs=option_legs,
             spot_shock=-0.50, iv_jump=0.50, spread_widening_mult=5.0,

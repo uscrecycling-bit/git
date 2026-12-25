@@ -1,0 +1,47 @@
+{
+  "schema_version": 1,
+  "scope": "citation_metadata_and_reviewed_research_status_only",
+  "source_text_included": false,
+  "module_id": "G-MATH06",
+  "module_name": "SQRC-G-MATH06-OriginalMathFusion",
+  "module_version": "0.1.2",
+  "framework_version": "SQRC-V3.1",
+  "stage": "Stage-2-Task-6-Final-Closure",
+  "branch": "research/g-math06-v0.1.2-original-math-fusion",
+  "parent_commit": "555ccc3249b8c44be0881099abb7ed81c51c1f37",
+  "review_reference": "GitHub Issue #283 comment 8071070795",
+  "created_date": "2026-12-25",
+  "governance": {
+    "production_weight": 0,
+    "calibration_status": "UNCALIBRATED",
+    "research_only": true,
+    "synthetic_validation_only": true,
+    "live_trading_enabled": false,
+    "unauthorized_backtest_performed": false
+  },
+  "closures_v0_1_2": [
+    "dir1_strict_pit_rejects_missing_oi_iv_spot_streams_no_fallback",
+    "overflow_safe_datetime_year_check_and_int64_direct_monotonicity_and_python_int_diff",
+    "mixed_boolean_rejection_in_lists_and_object_arrays",
+    "exact_ot_input_validation_and_dropped_mass_sum_exactness_label",
+    "bl_call_price_no_arb_bounds_forward_martingale_gate_and_truncated_conditional_density_label",
+    "cmi_calibration_evidence_allowlist_sha256_and_min_2000_trials",
+    "cmi_holm_001_permutation_resolution_hard_gate",
+    "cmi_ot_distribution_pairs_per_pair_pit_provenance_under_strict_pit",
+    "evt_aligned_coarse_grid_bounds_and_unconverged_hard_refusal",
+    "copula_low_co_exceedance_gate_preserving_unconditional_bootstrap_ci"
+  ],
+  "artifacts": {
+    "code": "research/g_math06_original_fusion.py",
+    "tests": "research/test_g_math06_original_fusion.py",
+    "report": "shared/SQRC-G-MATH06-V0.1.2-原创融合收口整改报告-2026-12-25.md",
+    "skb": "shared/skb/g_math06_v0_1_2_original_fusion.json"
+  },
+  "test_summary": {
+    "command": "python3 -m unittest -v research/test_g_math06_original_fusion.py",
+    "total_tests": 42,
+    "passed": 42,
+    "failed": 0,
+    "status": "PASS"
+  }
+}
