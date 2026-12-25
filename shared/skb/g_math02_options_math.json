@@ -1,0 +1,175 @@
+{
+  "schema_version": 1,
+  "module_id": "SQRC-V3.1-G-MATH02",
+  "title": "Options Mathematics: Stochastic Calculus, Heston, SVI/SABR & Cboe-Aligned GEX/VEX/Charm",
+  "scope": "citation_metadata_and_reviewed_research_status_only",
+  "source_text_included": false,
+  "created_date": "2026-12-25",
+  "governance": {
+    "research_mode": true,
+    "production_weight": 0,
+    "calibration_status": "UNCALIBRATED",
+    "touches_frozen_o02_o03_o04": false,
+    "touches_v3_framework": false
+  },
+  "sources": [
+    {
+      "id": "L1_BLACK_SCHOLES_1973",
+      "authors": [
+        "Fischer Black",
+        "Myron Scholes"
+      ],
+      "year": 1973,
+      "title": "The Pricing of Options and Corporate Liabilities",
+      "venue": "Journal of Political Economy, 81(3), 637-654",
+      "topic": "stochastic_calculus_bsm_pde"
+    },
+    {
+      "id": "L2_MERTON_1973",
+      "authors": [
+        "Robert C. Merton"
+      ],
+      "year": 1973,
+      "title": "Theory of Rational Option Pricing",
+      "venue": "Bell Journal of Economics and Management Science, 4(1), 141-183",
+      "topic": "dividend_bsm_and_no_arbitrage_bounds"
+    },
+    {
+      "id": "L3_BREEDEN_LITZENBERGER_1978",
+      "authors": [
+        "Douglas T. Breeden",
+        "Robert H. Litzenberger"
+      ],
+      "year": 1978,
+      "title": "Prices of State-Contingent Claims Implicit in Option Prices",
+      "venue": "Journal of Business, 51(4), 621-651",
+      "topic": "risk_neutral_density_butterfly_arbitrage"
+    },
+    {
+      "id": "L4_HESTON_1993",
+      "authors": [
+        "Steven L. Heston"
+      ],
+      "year": 1993,
+      "title": "A Closed-Form Solution for Options with Stochastic Volatility with Applications to Bond and Currency Options",
+      "venue": "Review of Financial Studies, 6(2), 327-343",
+      "topic": "stochastic_volatility_heston"
+    },
+    {
+      "id": "L5_LEWIS_2001",
+      "authors": [
+        "Alan L. Lewis"
+      ],
+      "year": 2001,
+      "title": "A Simple Option Formula for General Jump-Diffusion and Other Exponential Levy Processes",
+      "venue": "SSRN 282110",
+      "topic": "fourier_pricing_single_integral"
+    },
+    {
+      "id": "L6_HAGAN_ET_AL_2002",
+      "authors": [
+        "Patrick S. Hagan",
+        "Deep Kumar",
+        "Andrew S. Lesniewski",
+        "Diana E. Woodward"
+      ],
+      "year": 2002,
+      "title": "Managing Smile Risk",
+      "venue": "Wilmott Magazine, 84-108",
+      "topic": "sabr_volatility_surface"
+    },
+    {
+      "id": "L7_LEE_2004",
+      "authors": [
+        "Roger W. Lee"
+      ],
+      "year": 2004,
+      "title": "The Moment Formula for Implied Volatility at Extreme Strikes",
+      "venue": "Mathematical Finance, 14(3), 469-480",
+      "topic": "asymptotic_wing_slope_bound"
+    },
+    {
+      "id": "L8_ALBRECHER_ET_AL_2007",
+      "authors": [
+        "Hansjorg Albrecher",
+        "Philipp Mayer",
+        "Wim Schoutens",
+        "Jurgen Tistaert"
+      ],
+      "year": 2007,
+      "title": "The Little Heston Trap",
+      "venue": "Wilmott Magazine, Jan 2007, 83-92",
+      "topic": "heston_branch_cut_stability"
+    },
+    {
+      "id": "L9_GATHERAL_JACQUIER_2014",
+      "authors": [
+        "Jim Gatheral",
+        "Antoine Jacquier"
+      ],
+      "year": 2014,
+      "title": "Arbitrage-Free SVI Volatility Surfaces",
+      "venue": "Quantitative Finance, 14(1), 59-71",
+      "topic": "svi_durrleman_butterfly_and_calendar_no_arbitrage"
+    },
+    {
+      "id": "L10_CBOE_MANDY_XU_2023",
+      "authors": [
+        "Mandy Xu"
+      ],
+      "year": 2023,
+      "title": "Much Ado About 0DTEs - Evaluating the Market Impact of SPX 0DTE Options",
+      "venue": "Cboe Global Markets Volatility Insights (2023-09-08)",
+      "url": "https://www.cboe.com/insights/posts/volatility-insights-evaluating-the-market-impact-of-spx-0-dte-options/",
+      "topic": "dealer_gex_hedging_and_market_microstructure"
+    }
+  ],
+  "research_candidates": [
+    {
+      "id": "G-MATH02-C1",
+      "name": "BSM Analytical 1st/2nd/3rd-Order Greeks with Boundary Guards",
+      "implementation": "research/g_math02_options_math.py::bsm_price_and_greeks",
+      "status": "IMPLEMENTED_UNIT_TESTED_UNVERIFIED_LIVE",
+      "production_weight": 0
+    },
+    {
+      "id": "G-MATH02-C2",
+      "name": "Heston (1993) Albrecher-Trap-Free + Lewis Quadrature Pricer",
+      "implementation": "research/g_math02_options_math.py::heston_price",
+      "status": "IMPLEMENTED_UNIT_TESTED_UNVERIFIED_LIVE",
+      "production_weight": 0
+    },
+    {
+      "id": "G-MATH02-C3",
+      "name": "SVI & SABR Volatility Surface with Static No-Arbitrage Checks",
+      "implementation": "research/g_math02_options_math.py::check_svi_butterfly_arbitrage",
+      "status": "IMPLEMENTED_UNIT_TESTED_UNVERIFIED_LIVE",
+      "production_weight": 0
+    },
+    {
+      "id": "G-MATH02-C4",
+      "name": "Cboe-Aligned Dealer GEX/VEX/Charm Exposure Engine (4 Hard Constraints)",
+      "implementation": "research/g_math02_options_math.py::compute_dealer_exposure_report",
+      "status": "IMPLEMENTED_UNIT_TESTED_UNVERIFIED_LIVE",
+      "production_weight": 0
+    }
+  ],
+  "experiment_results": [
+    {
+      "id": "EXP-G-MATH02-UNIT-20261225",
+      "type": "synthetic_mathematical_and_boundary_tests",
+      "test_file": "research/test_g_math02_options_math.py",
+      "total_tests": 17,
+      "passed": 17,
+      "failed": 0,
+      "historical_backtest_performed": false,
+      "key_metrics": {
+        "bsm_vs_fd_max_abs_error_volga": 0.00000443,
+        "bsm_vs_fd_max_abs_error_delta": 1.58e-8,
+        "heston_bsm_limit_abs_error_xi_0": 7.6e-13,
+        "svi_valid_min_durrleman_g": 0.270662,
+        "svi_arbitrage_min_durrleman_g": -22.859361
+      }
+    }
+  ]
+}
