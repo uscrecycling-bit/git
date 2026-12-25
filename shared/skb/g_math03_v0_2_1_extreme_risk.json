@@ -1,0 +1,160 @@
+{
+  "schema_version": 1,
+  "module_id": "G-MATH03",
+  "module_version": "0.2.1",
+  "created_date": "2026-12-25",
+  "branch": "research/g-math03-v0.2.1-extreme-risk",
+  "parent_branch": "research/g-math03-v0.2-extreme-risk",
+  "review_reference": "Issue #283 ChatGPT V0.2 review comment 8069974001 + Stage 2 Task 3 Option Stress Model",
+  "scope": "citation_metadata_and_reviewed_research_status_only",
+  "source_text_included": false,
+  "production_weight": 0,
+  "calibration_status": "UNCALIBRATED",
+  "framework_mapping": {
+    "engine": "Risk (Engine 8) & SQRC-OIE O11/O14/O18",
+    "framework_doc": "shared/设计/SQRC-V3.0-统一框架.md",
+    "modifies_v3_framework": false,
+    "modifies_frozen_o02_o03_o04": false,
+    "connected_to_production_risk_control": false
+  },
+  "sources": [
+    {
+      "id": "black_scholes_1973",
+      "authors": [
+        "F. Black",
+        "M. Scholes"
+      ],
+      "year": 1973,
+      "title": "The Pricing of Options and Corporate Liabilities",
+      "venue": "Journal of Political Economy, 81(3), 637-654"
+    },
+    {
+      "id": "merton_1973",
+      "authors": [
+        "R. C. Merton"
+      ],
+      "year": 1973,
+      "title": "Theory of Rational Option Pricing",
+      "venue": "Bell Journal of Economics and Management Science, 4(1), 141-183"
+    },
+    {
+      "id": "barrodale_roberts_1974",
+      "authors": [
+        "I. Barrodale",
+        "F. D. K. Roberts"
+      ],
+      "year": 1974,
+      "title": "Solution of an overdetermined system of equations in the l1 norm",
+      "venue": "Communications of the ACM, 17(6), 319-320"
+    },
+    {
+      "id": "koenker_bassett_1978",
+      "authors": [
+        "R. Koenker",
+        "G. Bassett"
+      ],
+      "year": 1978,
+      "title": "Regression Quantiles",
+      "venue": "Econometrica, 46(1), 33-50"
+    },
+    {
+      "id": "haug_2007",
+      "authors": [
+        "E. G. Haug"
+      ],
+      "year": 2007,
+      "title": "The Complete Guide to Option Pricing Formulas",
+      "venue": "McGraw-Hill"
+    },
+    {
+      "id": "jorion_2007",
+      "authors": [
+        "P. Jorion"
+      ],
+      "year": 2007,
+      "title": "Value at Risk: The New Benchmark for Managing Financial Risk",
+      "venue": "McGraw-Hill"
+    },
+    {
+      "id": "mcneil_frey_2000",
+      "authors": [
+        "A. J. McNeil",
+        "R. Frey"
+      ],
+      "year": 2000,
+      "title": "Estimation of tail-related risk measures for heteroscedastic financial time series: an extreme value approach"
+    },
+    {
+      "id": "embrechts_mcneil_straumann_2002",
+      "authors": [
+        "P. Embrechts",
+        "A. McNeil",
+        "D. Straumann"
+      ],
+      "year": 2002,
+      "title": "Correlation and dependence in risk management: properties and pitfalls"
+    },
+    {
+      "id": "adrian_brunnermeier_2016",
+      "authors": [
+        "T. Adrian",
+        "M. K. Brunnermeier"
+      ],
+      "year": 2016,
+      "title": "CoVaR"
+    },
+    {
+      "id": "acharya_et_al_2017",
+      "authors": [
+        "V. V. Acharya",
+        "L. H. Pedersen",
+        "T. Philippon",
+        "M. Richardson"
+      ],
+      "year": 2017,
+      "title": "Measuring systemic risk"
+    }
+  ],
+  "v021_upgrades": [
+    "P0-1: Unconverged IRLS QR refused (QR_NOT_CONVERGED) or falls back to exact KKT-verified solver; bootstrap drops unconverged QR draws.",
+    "P0-2: Bootstrap empirical CoVaR threshold aligned with main min_tail_events (>=15); reports effective_bootstrap_rate & bootstrap_failure_reasons.",
+    "P0-3: Wilson CI explicitly labeled IID_BINOMIAL_ONLY_UNDERESTIMATES_TIME_SERIES_DEPENDENCE; added circular block-bootstrap CIs to empirical_tail_dependence.",
+    "P0-4: Replaced golden-section QR with exact 2D Barrodale-Roberts vertex pivot solver + exact subgradient KKT optimality certificate (kkt_verified, kkt_residual=0.0).",
+    "P0-5: Upgraded PIT validation with monotonic timestamp ordering, duplicate/revision policy (reject|keep_latest_available), dual-asset available_at_x/y, and explicit window_definition.",
+    "P0-6: Explicitly labeled 15 tail events as EXPLORATORY_MIN_TAIL_EVENTS_NOT_PROOF_OF_95PCT_RELIABILITY.",
+    "P0-7 & Stage 2: Added research/g_math03_option_stress.py with exact BSM full repricing vs 2nd-order Taylor breakdown error, IV surface skew/term shock, stylized Reg-T margin stress, liquidity/bid-ask slippage stress, and EVT/Copula stress grid builder."
+  ],
+  "experiment_results": [
+    {
+      "experiment_id": "G-MATH03-V021-UNIT-STRESS-2026-12-25",
+      "test_suite": "research/test_g_math03_extreme_risk.py",
+      "tests_total": 23,
+      "tests_passed": 23,
+      "tests_failed": 0,
+      "independent_reproduction_status": "PENDING_CHATGPT_INDEPENDENT_VERIFICATION",
+      "highlights": {
+        "exact_kkt_qr_tau95": {
+          "kkt_verified": true,
+          "kkt_residual": 0,
+          "pivots": 2,
+          "slope": 1.421313,
+          "pinball_loss": 0.00294532
+        },
+        "wheel_10x_short_225p_crash_25pct_iv25v": {
+          "delta_only_pnl": -12660.46,
+          "exact_bsm_pnl": -37850.2,
+          "taylor_2nd_pnl": -41158.04,
+          "taylor_vs_exact_error": -3307.84,
+          "relative_taylor_error": 0.0874,
+          "liquidity_exit_cost": 3376.98,
+          "net_pnl_after_liquidity": -41227.18,
+          "initial_margin": 29362.02,
+          "stressed_margin": 79712.22,
+          "margin_call_shortfall": 57562.42,
+          "margin_call_shortfall_after_liquidity": 60939.4,
+          "liquidation_breach": true
+        }
+      }
+    }
+  ]
+}

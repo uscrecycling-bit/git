@@ -1,27 +1,24 @@
-"""SQRC V3.1 G-MATH03 V0.2: 极端风险数学研究模块（Extreme Risk Mathematics）。
+"""SQRC V3.1 G-MATH03 V0.2.1: 极端风险数学研究模块（Extreme Risk Mathematics）。
 
 所属框架：SQRC V3.0 统一框架（shared/设计/SQRC-V3.0-统一框架.md）
   - 对应第八引擎「风险」及 SQRC-OIE O11（情景压力测试）/ O14（尾部风险）/ O18（相关性与离散度）
   - 严格遵守研究纪律：PRODUCTION_WEIGHT = 0.0, CALIBRATION_STATUS = "UNCALIBRATED", RESEARCH_ONLY = True
   - 不修改 V3.0 主框架、不触碰已封存 O02/O03/O04、不接入付费数据、不进行未经批准的历史回测或实盘交易。
 
-V0.2 八项静态复审整改（对应 Issue #283 ChatGPT 评论 8069687808）：
-  1. 受约束 MLE 显式标注（xi >= -0.49、constrained_mle、boundary_hit、optimizer_converged），
-     PWM 强制校验 GPD 支持集（1 + xi * y_i / beta > 0）与有限对数似然，严禁无效拟合标为 OK。
-  2. empirical_tail_dependence 在缺样/无尾部样本时返回 None + INSUFFICIENT_TAIL_SAMPLES（绝不返回 0.0），
-     报告实际样本数 (n_tail_x, n_tail_joint) 及 95% Wilson 二项置信区间。
-  3. IRLS 分位数回归输出 converged / iterations / pinball_loss / max_weight_step 诊断，
-     并内置独立精确 1D 凸分位数回归求解器（quantile_regression_exact）用于最优性交叉校验。
-  4. 提高 95% 条件分位数（MES / CoVaR）有效尾部样本门槛（硬拒绝 < 15，推荐警告 < 30），
-     并输出依赖稳健块自助法（Circular Block Bootstrap）及顺序统计量置信区间。
-  5. causal_rolling_evt_risk 完整保留每步 status / tail_flag / es_finite / non_finite_es_alert / warnings，
-     绝不静默丢弃或强转非有限 ES（+inf）。
-  6. 显式标注 Student-t 自由度 df 为用户/情景参数（SCENARIO_PARAMETER_NOT_FITTED），
-     严格区分有限 q 经验尾部相依 lambda_hat(q) 与渐近尾部相依 lambda = lim_{q->0+}。
-  7. 显式声明 Wheel 策略尾部风险建模边界（WHEEL_UNDERLYING_PROXY_LIMITATION）：
-     卖 Put 尾部风险不可仅用标的股票收益替代，真实评估需期权重定价、IV 跳升与保证金压力。
-  8. 支持 event_time / available_at PIT 时间戳对齐（available_at <= as_of）、
-     波动率聚集检验、多阈值敏感性诊断及块自助法依赖稳健置信区间。
+V0.2.1 升级内容（响应 Issue #283 ChatGPT V0.2 复审评论 8069974001 全部 7 项 P0 + 第二阶段期权组合压力测试）：
+  1. estimate_cross_asset_contagion 与自助法严禁放行未收敛 IRLS（默认回退至 KKT 验证的精确求解器，
+     禁用回退或仍未收敛时返回 QR_NOT_CONVERGED，绝不返回 OK）。
+  2. 自助法经验 CoVaR 尾部事件门槛与主估计严格对齐（>= min_tail_events，而非 5），
+     并输出 effective_bootstrap_rate 与失败原因明细（bootstrap_failure_reasons）。
+  3. empirical_tail_dependence 显式标注 Wilson 区间仅适用于 i.i.d. 二项近似，
+     并新增循环块自助法时间序列依赖稳健置信区间。
+  4. quantile_regression_exact 废除黄金分割近似，改用精确 2D Barrodale-Roberts 顶点枢轴算法，
+     并输出精确子梯度 KKT 最优性证书（0 in subdiff L，kkt_verified / kkt_residual）。
+  5. PIT 校验升级：检查时间戳单调递增、重复/修订记录策略（reject / keep_latest_available）、
+     双资产独立 available_at_x / available_at_y（均需 <= as_of）与显式窗口口径声明。
+  6. 显式标注 15 个尾部事件为探索性下限（EXPLORATORY_MIN_TAIL_EVENTS），不宣称 95% 条件分位可靠。
+  7. 配套模块 research/g_math03_option_stress.py 提供完整期权组合压力测试模型（精确 BSM 重定价 vs
+     二阶泰勒近似误差、IV 曲面冲击、风格化 Reg-T 保证金压力与流动性买卖价差滑点压力）。
 """
 
 from __future__ import annotations
@@ -36,17 +33,24 @@ import numpy as np
 # SQRC V3.0 / V3.1 严格研究纪律常量与边界声明
 # ---------------------------------------------------------------------------
 MODULE_ID: str = "G-MATH03"
-MODULE_VERSION: str = "0.2.0"
+MODULE_VERSION: str = "0.2.1"
 PRODUCTION_WEIGHT: float = 0.0
 CALIBRATION_STATUS: str = "UNCALIBRATED"
 RESEARCH_ONLY: bool = True
 
 MIN_EXCEEDANCES_HARD: int = 10
 MIN_EXCEEDANCES_RECOMMENDED: int = 30
-MIN_TAIL_EVENTS_HARD: int = 15
+EXPLORATORY_MIN_TAIL_EVENTS: int = 15
+MIN_TAIL_EVENTS_HARD: int = EXPLORATORY_MIN_TAIL_EVENTS
 MIN_TAIL_EVENTS_RECOMMENDED: int = 30
+EXPLORATORY_TAIL_THRESHOLD_LABEL: str = (
+    "EXPLORATORY_MIN_TAIL_EVENTS_NOT_PROOF_OF_95PCT_RELIABILITY"
+)
 DEFAULT_MLE_XI_LOWER_BOUND: float = -0.49
 
+WILSON_CI_ASSUMPTION_LABEL: str = (
+    "IID_BINOMIAL_ONLY_UNDERESTIMATES_TIME_SERIES_DEPENDENCE"
+)
 STUDENT_T_DF_SCENARIO_LABEL: str = "SCENARIO_PARAMETER_NOT_FITTED"
 FINITE_Q_VS_ASYMPTOTIC_NOTE: str = (
     "FINITE_Q_EMPIRICAL_NOT_DIRECTLY_COMPARABLE_TO_ASYMPTOTIC_LAMBDA"
@@ -54,8 +58,8 @@ FINITE_Q_VS_ASYMPTOTIC_NOTE: str = (
 WHEEL_UNDERLYING_PROXY_LIMITATION: str = (
     "WHEEL_UNDERLYING_PROXY_LIMITATION: Wheel short-Put tail risk cannot be "
     "approximated by underlying equity returns alone; true Wheel tail risk requires "
-    "option repricing (Gamma/Vanna convexity), IV spike (Vega jump), and broker "
-    "margin-stress dynamics."
+    "option repricing (Gamma/Vanna convexity), IV spike (Vega jump), broker "
+    "margin-stress dynamics, and stressed bid-ask liquidity slippage."
 )
 
 
@@ -66,8 +70,8 @@ WHEEL_UNDERLYING_PROXY_LIMITATION: str = (
 class GPDFitResult:
     """广义帕累托分布（GPD）拟合结果（含受约束 MLE 与支持集有效性诊断）。"""
 
-    status: str  # "OK" | "LOW_SAMPLE_WARNING" | "INSUFFICIENT_EXCEEDANCES" | "DEGENERATE_CONSTANT" | "INVALID_FIT"
-    method: str  # "mle" | "pwm"
+    status: str
+    method: str
     threshold: float
     total_n: int
     n_exceedances: int
@@ -101,7 +105,7 @@ class EVTRiskResult:
     var: Optional[float]
     es: Optional[float]
     es_finite: Optional[bool]
-    tail_flag: str  # "NORMAL_TAIL" | "INFINITE_MEAN_TAIL" | "UNAVAILABLE"
+    tail_flag: str
     fit_valid: bool = True
     constrained_mle: bool = True
     boundary_hit: bool = False
@@ -113,7 +117,7 @@ class EVTRiskResult:
 
 @dataclass(frozen=True)
 class ThresholdSensitivityResult:
-    """多阈值 GPD 敏感性诊断结果（评估 xi / VaR / ES 跨阈值稳定性）。"""
+    """多阈值 GPD 敏感性诊断结果。"""
 
     alpha: float
     quantiles: Tuple[float, ...]
@@ -122,7 +126,7 @@ class ThresholdSensitivityResult:
     xi_range: Optional[float]
     var_cv: Optional[float]
     es_cv: Optional[float]
-    stability_flag: str  # "STABLE" | "SENSITIVE_WARNING" | "UNAVAILABLE"
+    stability_flag: str
     warnings: Tuple[str, ...] = field(default_factory=tuple)
     production_weight: float = PRODUCTION_WEIGHT
     calibration_status: str = CALIBRATION_STATUS
@@ -130,7 +134,7 @@ class ThresholdSensitivityResult:
 
 @dataclass(frozen=True)
 class VolatilityClusteringResult:
-    """波动率聚集检验结果（检验 r^2 与 |r| 自相关及 Ljung-Box Q 统计量）。"""
+    """波动率聚集检验结果。"""
 
     n_samples: int
     max_lag: int
@@ -139,7 +143,7 @@ class VolatilityClusteringResult:
     ljung_box_q_squared: float
     critical_value_95: float
     clustering_detected: bool
-    flag: str  # "VOLATILITY_CLUSTERING_DETECTED" | "NO_STRONG_CLUSTERING" | "INSUFFICIENT_SAMPLES"
+    flag: str
     warnings: Tuple[str, ...] = field(default_factory=tuple)
     production_weight: float = PRODUCTION_WEIGHT
     calibration_status: str = CALIBRATION_STATUS
@@ -161,10 +165,22 @@ class HillEstimateResult:
 
 
 @dataclass(frozen=True)
-class EmpiricalTailDependenceResult:
-    """有限分位 q 经验尾部联合超额概率及其 Wilson 置信区间。"""
+class BootstrapCIResult:
+    """循环块自助法置信区间及有效率/失败原因诊断。"""
 
-    status: str  # "OK" | "LOW_SAMPLE_WARNING" | "INSUFFICIENT_TAIL_SAMPLES"
+    ci_low: Optional[float]
+    ci_high: Optional[float]
+    n_requested: int
+    n_succeeded: int
+    effective_bootstrap_rate: float
+    failure_reasons: Dict[str, int]
+
+
+@dataclass(frozen=True)
+class EmpiricalTailDependenceResult:
+    """有限分位 q 经验尾部联合超额概率（含 i.i.d. Wilson 区间与块自助法时间序列稳健区间）。"""
+
+    status: str
     q: float
     n_samples: int
     n_tail_x_lower: int
@@ -172,11 +188,16 @@ class EmpiricalTailDependenceResult:
     lambda_l_finite_q: Optional[float]
     lambda_l_ci_low: Optional[float]
     lambda_l_ci_high: Optional[float]
+    lambda_l_block_ci_low: Optional[float]
+    lambda_l_block_ci_high: Optional[float]
     n_tail_x_upper: int
     n_tail_joint_upper: int
     lambda_u_finite_q: Optional[float]
     lambda_u_ci_low: Optional[float]
     lambda_u_ci_high: Optional[float]
+    lambda_u_block_ci_low: Optional[float]
+    lambda_u_block_ci_high: Optional[float]
+    wilson_ci_assumption: str = WILSON_CI_ASSUMPTION_LABEL
     is_asymptotic: bool = False
     warnings: Tuple[str, ...] = field(default_factory=tuple)
     production_weight: float = PRODUCTION_WEIGHT
@@ -185,7 +206,7 @@ class EmpiricalTailDependenceResult:
 
 @dataclass(frozen=True)
 class CopulaComparisonResult:
-    """Gaussian / Student-t / Clayton Copula 尾部相依性对比（严格区分渐近与有限 q）。"""
+    """Gaussian / Student-t / Clayton Copula 尾部相依性对比。"""
 
     n_samples: int
     pearson_rho: float
@@ -215,7 +236,7 @@ class CopulaComparisonResult:
 
 @dataclass(frozen=True)
 class QuantileRegressionResult:
-    """一元分位数回归求解结果及收敛/最优性诊断。"""
+    """一元分位数回归求解结果、收敛诊断与 KKT 最优性证书。"""
 
     intercept: float
     slope: float
@@ -225,14 +246,16 @@ class QuantileRegressionResult:
     pinball_loss: float
     max_weight_step: float
     max_param_step: float
-    method: str  # "irls" | "exact_1d_convex"
+    method: str  # "irls" | "exact_kkt_simplex"
+    kkt_verified: bool = False
+    kkt_residual: float = math.nan
 
 
 @dataclass(frozen=True)
 class ContagionMetricsResult:
-    """单窗口跨资产尾部传染度量（MES 与 Delta-CoVaR，含有效样本门控、IRLS 诊断与置信区间）。"""
+    """单窗口跨资产尾部传染度量（MES 与 Delta-CoVaR，含探索性门槛、QR 校验与自助法诊断）。"""
 
-    status: str  # "OK" | "LOW_SAMPLE_WARNING" | "INSUFFICIENT_TAIL_EVENTS" | "DEGENERATE_CONSTANT"
+    status: str  # "OK" | "LOW_SAMPLE_WARNING" | "INSUFFICIENT_TAIL_EVENTS" | "DEGENERATE_CONSTANT" | "QR_NOT_CONVERGED"
     n_samples: int
     tail_q: float
     n_tail_events: int
@@ -251,6 +274,8 @@ class ContagionMetricsResult:
     qr_iterations: Optional[int]
     qr_pinball_loss: Optional[float]
     qr_max_weight_step: Optional[float]
+    qr_method: Optional[str]
+    qr_kkt_verified: Optional[bool]
     covar_stress: Optional[float]
     covar_median: Optional[float]
     delta_covar: Optional[float]
@@ -259,6 +284,9 @@ class ContagionMetricsResult:
     empirical_covar_stress: Optional[float]
     empirical_covar_ci_low: Optional[float]
     empirical_covar_ci_high: Optional[float]
+    effective_bootstrap_rate: Optional[float] = None
+    bootstrap_failure_reasons: Dict[str, int] = field(default_factory=dict)
+    tail_threshold_label: str = EXPLORATORY_TAIL_THRESHOLD_LABEL
     warnings: Tuple[str, ...] = field(default_factory=tuple)
     wheel_proxy_limitation: str = WHEEL_UNDERLYING_PROXY_LIMITATION
     production_weight: float = PRODUCTION_WEIGHT
@@ -267,12 +295,13 @@ class ContagionMetricsResult:
 
 @dataclass(frozen=True)
 class CausalRollingContagionSeries:
-    """严格因果 + PIT 对齐滚动/扩展跨资产尾部传染时间序列。"""
+    """严格因果 + 双资产 PIT 对齐滚动/扩展跨资产尾部传染时间序列。"""
 
     window: Optional[int]
     min_periods: int
     tail_q: float
     pit_enforced: bool
+    window_definition: str
     pearson_rho: np.ndarray
     mes: np.ndarray
     delta_covar: np.ndarray
@@ -288,7 +317,7 @@ class CausalRollingContagionSeries:
 
 @dataclass(frozen=True)
 class CausalRollingEVTSeries:
-    """严格因果 + PIT 对齐滚动/扩展 EVT-VaR 与 ES 时间序列（完整保留状态与非有限 ES 警报）。"""
+    """严格因果 + PIT 对齐滚动/扩展 EVT-VaR 与 ES 时间序列。"""
 
     window: Optional[int]
     min_periods: int
@@ -296,6 +325,7 @@ class CausalRollingEVTSeries:
     threshold_quantile: float
     method: str
     pit_enforced: bool
+    window_definition: str
     var: np.ndarray
     es: np.ndarray
     xi: np.ndarray
@@ -330,39 +360,91 @@ def returns_to_losses(returns: Sequence[float]) -> np.ndarray:
     return -_validate_1d_finite(returns, "returns")
 
 
-def validate_and_select_pit_indices(
+def validate_pit_inputs(
     n: int,
-    t: int,
-    window: Optional[int],
     event_times: Optional[Sequence[float]] = None,
-    available_at: Optional[Sequence[float]] = None,
-    as_of: Optional[float] = None,
-) -> np.ndarray:
-    """严格 PIT（Point-In-Time）可见样本索引筛选：仅允许 available_at <= as_of 且 event_time <= as_of。"""
-    if event_times is None and available_at is None:
-        start = 0 if window is None else max(0, t - window + 1)
-        return np.arange(start, t + 1, dtype=np.int64)
+    available_at_x: Optional[Sequence[float]] = None,
+    available_at_y: Optional[Sequence[float]] = None,
+    duplicate_policy: str = "reject",
+) -> Tuple[Optional[np.ndarray], Optional[np.ndarray], Optional[np.ndarray]]:
+    """一次性校验 PIT 时间戳单调性、重复/修订策略及双资产可用时点因果合法性。"""
+    if duplicate_policy not in ("reject", "keep_latest_available"):
+        raise ValueError(
+            f"duplicate_policy must be 'reject' or 'keep_latest_available', got {duplicate_policy!r}"
+        )
+    if event_times is None and available_at_x is None and available_at_y is None:
+        return (None, None, None)
 
     ev = (
         _validate_1d_finite(event_times, "event_times")
         if event_times is not None
         else np.arange(n, dtype=np.float64)
     )
-    av = (
-        _validate_1d_finite(available_at, "available_at")
-        if available_at is not None
+    if ev.size != n:
+        raise ValueError("event_times must match series length")
+    if np.any(np.diff(ev) < 0.0):
+        raise ValueError("event_times must be monotonically non-decreasing")
+    if duplicate_policy == "reject" and np.any(np.diff(ev) == 0.0):
+        raise ValueError(
+            "Duplicate event_times detected under duplicate_policy='reject'; "
+            "use duplicate_policy='keep_latest_available' for revised records."
+        )
+
+    av_x = (
+        _validate_1d_finite(available_at_x, "available_at_x")
+        if available_at_x is not None
         else ev.copy()
     )
-    if ev.size != n or av.size != n:
-        raise ValueError("event_times and available_at must match series length")
-    if np.any(av < ev):
-        raise ValueError("Causal violation: available_at cannot precede event_times")
+    if av_x.size != n:
+        raise ValueError("available_at_x must match series length")
+    if np.any(av_x < ev):
+        raise ValueError("Causal violation: available_at_x cannot precede event_times")
+
+    av_y: Optional[np.ndarray] = None
+    if available_at_y is not None:
+        av_y = _validate_1d_finite(available_at_y, "available_at_y")
+        if av_y.size != n:
+            raise ValueError("available_at_y must match series length")
+        if np.any(av_y < ev):
+            raise ValueError("Causal violation: available_at_y cannot precede event_times")
+
+    return (ev, av_x, av_y)
+
+
+def select_pit_indices_validated(
+    t: int,
+    window: Optional[int],
+    ev: Optional[np.ndarray],
+    av_x: Optional[np.ndarray],
+    av_y: Optional[np.ndarray] = None,
+    duplicate_policy: str = "reject",
+    as_of: Optional[float] = None,
+) -> np.ndarray:
+    """按已校验的 PIT 数组筛选时刻 t 的可见索引（支持双资产 available_at 与修订去重）。"""
+    if ev is None:
+        start = 0 if window is None else max(0, t - window + 1)
+        return np.arange(start, t + 1, dtype=np.int64)
 
     cutoff = float(ev[t]) if as_of is None else float(as_of)
-    # 严格因果：不仅按时间戳过滤，也禁止读取未来物理索引 > t（防乱序泄漏）
     idx_all = np.arange(t + 1, dtype=np.int64)
-    mask = (ev[: t + 1] <= cutoff) & (av[: t + 1] <= cutoff)
+    mask = (ev[: t + 1] <= cutoff) & (av_x[: t + 1] <= cutoff)
+    if av_y is not None:
+        mask = mask & (av_y[: t + 1] <= cutoff)
     visible = idx_all[mask]
+
+    if duplicate_policy == "keep_latest_available" and visible.size > 1:
+        # 对相同 event_time，仅保留有效发布时间最新（同 available_at 取最后索引）的一条修订记录
+        latest_by_ev: Dict[float, Tuple[float, int]] = {}
+        for k in visible:
+            ki = int(k)
+            et = float(ev[ki])
+            eff_av = float(av_x[ki]) if av_y is None else max(float(av_x[ki]), float(av_y[ki]))
+            prev = latest_by_ev.get(et)
+            if prev is None or eff_av >= prev[0]:
+                latest_by_ev[et] = (eff_av, ki)
+        visible = np.array([v[1] for v in latest_by_ev.values()], dtype=np.int64)
+        visible.sort()
+
     if window is not None and visible.size > window:
         visible = visible[-window:]
     return visible
@@ -371,7 +453,7 @@ def validate_and_select_pit_indices(
 def wilson_confidence_interval(
     k: int, n: int, z: float = 1.959963984540054
 ) -> Tuple[float, float]:
-    """二项比例 k / n 的 Wilson Score 95% 置信区间（小样本与边界 0/1 稳健）。"""
+    """二项比例 k / n 的 Wilson Score 95% 置信区间（注：仅适用于 i.i.d. 二项抽样）。"""
     if n <= 0 or k < 0 or k > n:
         raise ValueError(f"Invalid binomial counts: k={k}, n={n}")
     p_hat = k / n
@@ -382,6 +464,65 @@ def wilson_confidence_interval(
     return (max(0.0, center - half), min(1.0, center + half))
 
 
+def circular_block_bootstrap_ci_detailed(
+    data: np.ndarray,
+    stat_fn: Callable[[np.ndarray], Tuple[Optional[float], Optional[str]]],
+    block_length: Optional[int] = None,
+    n_boot: int = 200,
+    alpha: float = 0.05,
+    seed: int = 20261225,
+) -> BootstrapCIResult:
+    """Politis & Romano (1994) 循环块自助法（返回有效率与失败原因明细）。"""
+    n = data.shape[0]
+    if n < 10 or n_boot < 20:
+        return BootstrapCIResult(
+            ci_low=None,
+            ci_high=None,
+            n_requested=n_boot,
+            n_succeeded=0,
+            effective_bootstrap_rate=0.0,
+            failure_reasons={"INSUFFICIENT_BASE_SAMPLE": n_boot},
+        )
+    b = block_length if block_length is not None else max(2, int(round(n ** (1.0 / 3.0))))
+    b = min(max(1, b), n)
+    n_blocks = (n + b - 1) // b
+    rng = np.random.default_rng(seed)
+    stats: List[float] = []
+    failures: Dict[str, int] = {}
+    offsets = np.arange(b, dtype=np.int64)
+
+    for _ in range(n_boot):
+        starts = rng.integers(0, n, size=n_blocks)
+        idx = (starts[:, None] + offsets[None, :]).reshape(-1)[:n] % n
+        val, reason = stat_fn(data[idx])
+        if val is not None and math.isfinite(val):
+            stats.append(float(val))
+        else:
+            key = reason if reason is not None else "NON_FINITE_OR_NONE"
+            failures[key] = failures.get(key, 0) + 1
+
+    n_ok = len(stats)
+    eff_rate = n_ok / n_boot
+    if n_ok < max(10, n_boot // 4):
+        return BootstrapCIResult(
+            ci_low=None,
+            ci_high=None,
+            n_requested=n_boot,
+            n_succeeded=n_ok,
+            effective_bootstrap_rate=eff_rate,
+            failure_reasons=failures,
+        )
+    arr_s = np.asarray(stats, dtype=np.float64)
+    return BootstrapCIResult(
+        ci_low=float(np.quantile(arr_s, 0.5 * alpha)),
+        ci_high=float(np.quantile(arr_s, 1.0 - 0.5 * alpha)),
+        n_requested=n_boot,
+        n_succeeded=n_ok,
+        effective_bootstrap_rate=eff_rate,
+        failure_reasons=failures,
+    )
+
+
 def circular_block_bootstrap_ci(
     data: np.ndarray,
     stat_fn: Callable[[np.ndarray], Optional[float]],
@@ -390,35 +531,19 @@ def circular_block_bootstrap_ci(
     alpha: float = 0.05,
     seed: int = 20261225,
 ) -> Tuple[Optional[float], Optional[float]]:
-    """Politis & Romano (1994) 循环块自助法（Circular Block Bootstrap）依赖稳健置信区间。
-
-    适用于存在序列相关或波动率聚集的金融时间序列；data 支持 1D (N,) 或 2D (N, K)。
-    """
-    n = data.shape[0]
-    if n < 10 or n_boot < 20:
-        return (None, None)
-    b = block_length if block_length is not None else max(2, int(round(n ** (1.0 / 3.0))))
-    b = min(max(1, b), n)
-    n_blocks = (n + b - 1) // b
-    rng = np.random.default_rng(seed)
-    stats: List[float] = []
-    offsets = np.arange(b, dtype=np.int64)
-    for _ in range(n_boot):
-        starts = rng.integers(0, n, size=n_blocks)
-        idx = (starts[:, None] + offsets[None, :]).reshape(-1)[:n] % n
-        val = stat_fn(data[idx])
-        if val is not None and math.isfinite(val):
-            stats.append(float(val))
-    if len(stats) < max(10, n_boot // 4):
-        return (None, None)
-    arr_s = np.asarray(stats, dtype=np.float64)
-    lo = float(np.quantile(arr_s, 0.5 * alpha))
-    hi = float(np.quantile(arr_s, 1.0 - 0.5 * alpha))
-    return (lo, hi)
+    """兼容接口：返回循环块自助法 (ci_low, ci_high)。"""
+    res = circular_block_bootstrap_ci_detailed(
+        data=data,
+        stat_fn=lambda d: (stat_fn(d), None),
+        block_length=block_length,
+        n_boot=n_boot,
+        alpha=alpha,
+        seed=seed,
+    )
+    return (res.ci_low, res.ci_high)
 
 
 def _betacf(a: float, b: float, x: float, max_iter: int = 200, eps: float = 3e-14) -> float:
-    """Lentz 修正连分式计算正则化不完全 Beta 函数核心因子。"""
     fpmin = 1e-300
     qab = a + b
     qap = a + 1.0
@@ -456,7 +581,6 @@ def _betacf(a: float, b: float, x: float, max_iter: int = 200, eps: float = 3e-1
 
 
 def regularized_incomplete_beta(x: float, a: float, b: float) -> float:
-    """正则化不完全 Beta 函数 I_x(a, b)，0 <= x <= 1，a > 0，b > 0。"""
     if a <= 0.0 or b <= 0.0:
         raise ValueError("a and b must be positive")
     if x <= 0.0:
@@ -477,7 +601,6 @@ def regularized_incomplete_beta(x: float, a: float, b: float) -> float:
 
 
 def student_t_cdf(t_val: float, df: float) -> float:
-    """精确一元 Student-t 累积分布函数 F_df(t_val)，支持任意实数自由度 df > 0。"""
     if df <= 0.0 or not math.isfinite(df):
         raise ValueError("df must be positive and finite")
     if not math.isfinite(t_val):
@@ -499,7 +622,6 @@ def _normal_cdf(x: float) -> float:
 # 一、极值理论（EVT）：受约束 GPD-MLE、支持集校验 PWM、EVT-VaR/ES、Hill 与敏感性诊断
 # ---------------------------------------------------------------------------
 def _gpd_support_valid(excesses: np.ndarray, xi: float, beta: float) -> bool:
-    """检验 GPD 参数 (xi, beta) 是否满足 beta > 0 且对所有超额 y_i 有 1 + xi*y_i/beta > 0。"""
     if beta <= 0.0 or not (math.isfinite(xi) and math.isfinite(beta)):
         return False
     if abs(xi) < 1e-12:
@@ -508,7 +630,6 @@ def _gpd_support_valid(excesses: np.ndarray, xi: float, beta: float) -> bool:
 
 
 def _gpd_loglik(excesses: np.ndarray, xi: float, beta: float) -> float:
-    """给定 (xi, beta) 计算 GPD 对数似然值。"""
     if not _gpd_support_valid(excesses, xi, beta):
         return -math.inf
     n = excesses.size
@@ -519,7 +640,6 @@ def _gpd_loglik(excesses: np.ndarray, xi: float, beta: float) -> float:
 
 
 def _gpd_profile_ll(excesses: np.ndarray, theta: float) -> Tuple[float, float, float]:
-    """Grimshaw (1993) 1D 剖面似然：theta = xi / beta。返回 (ll, xi, beta)。"""
     n = excesses.size
     if abs(theta) < 1e-12:
         beta = float(np.mean(excesses))
@@ -544,7 +664,6 @@ def _golden_maximize(
     tol: float = 1e-10,
     max_iter: int = 100,
 ) -> Tuple[float, bool, int]:
-    """黄金分割极大化，显式返回 (x_opt, converged, iterations)。"""
     inv_phi = (math.sqrt(5.0) - 1.0) / 2.0
     inv_phi2 = (3.0 - math.sqrt(5.0)) / 2.0
     a, b = lo, hi
@@ -578,7 +697,6 @@ def _golden_maximize(
 
 
 def _fit_gpd_pwm_raw(excesses: np.ndarray) -> Tuple[float, float]:
-    """Hosking & Wallis (1987) 概率加权矩估计（PWM），不做静默回退，交由外层严格校验支持集。"""
     y = np.sort(excesses)
     n = y.size
     a0 = float(np.mean(y))
@@ -595,10 +713,6 @@ def _fit_gpd_pwm_raw(excesses: np.ndarray) -> Tuple[float, float]:
 def _fit_gpd_mle_constrained(
     excesses: np.ndarray, xi_lower_bound: float = DEFAULT_MLE_XI_LOWER_BOUND
 ) -> Tuple[float, float, float, bool, bool]:
-    """Grimshaw (1993) 受约束 1D 剖面极大似然估计（约束 xi >= xi_lower_bound）。
-
-    返回 (xi, beta, log_likelihood, boundary_hit, optimizer_converged)。
-    """
     y_max = float(np.max(excesses))
     y_mean = float(np.mean(excesses))
     if y_max <= 0.0 or y_mean <= 0.0:
@@ -620,7 +734,6 @@ def _fit_gpd_mle_constrained(
     best_idx = int(np.argmax(vals))
 
     candidates: List[Tuple[float, float, float, bool]] = []
-
     xi_pwm, beta_pwm = _fit_gpd_pwm_raw(excesses)
     if _gpd_support_valid(excesses, xi_pwm, beta_pwm) and xi_pwm >= xi_lower_bound:
         th_pwm = xi_pwm / beta_pwm
@@ -635,9 +748,7 @@ def _fit_gpd_mle_constrained(
     if math.isfinite(ll_opt) and xi_opt >= xi_lower_bound:
         candidates.append((ll_opt, xi_opt, beta_opt, converged))
 
-    # 显式搜索约束边界 xi == xi_lower_bound（若负半轴存在解）
     if xi_lower_bound < 0.0:
-        # xi(theta) 在 (-1/y_max, 0) 上严格递增，二分寻找 xi(theta) = xi_lower_bound
         lo_b = lower_bound
         hi_b = 0.0
         _, xi_lo_b, _ = _gpd_profile_ll(excesses, lo_b)
@@ -674,12 +785,7 @@ def fit_gpd(
     recommended_exceedances: int = MIN_EXCEEDANCES_RECOMMENDED,
     xi_lower_bound: float = DEFAULT_MLE_XI_LOWER_BOUND,
 ) -> GPDFitResult:
-    """对损失序列 L_t 拟合超阈值广义帕累托分布（GPD）。
-
-    V0.2 关键整改：
-      - MLE 显式标明为受约束 MLE（xi >= xi_lower_bound，默认 -0.49），输出 boundary_hit 与 optimizer_converged。
-      - PWM 强制校验 GPD 支持集（1 + xi * y_i / beta > 0）与有限对数似然；违反时返回 INVALID_FIT（fit_valid=False），绝不标 OK。
-    """
+    """对损失序列 L_t 拟合超阈值广义帕累托分布（GPD）。"""
     arr = _validate_1d_finite(losses, "losses")
     if method not in ("mle", "pwm"):
         raise ValueError(f"method must be 'mle' or 'pwm', got {method!r}")
@@ -877,7 +983,6 @@ def evt_var_es_from_params(
     constrained_mle: bool = True,
     boundary_hit: bool = False,
 ) -> EVTRiskResult:
-    """给定已验证的 GPD 参数 (u, xi, beta) 计算闭式 EVT-VaR 与 ES。"""
     if not (0.0 < alpha < 1.0) or not math.isfinite(alpha):
         raise ValueError(f"Confidence level alpha must be in (0, 1), got {alpha}")
     if beta <= 0.0 or total_n <= 0 or n_exceedances <= 0:
@@ -947,7 +1052,6 @@ def evt_var_es(
     recommended_exceedances: int = MIN_EXCEEDANCES_RECOMMENDED,
     xi_lower_bound: float = DEFAULT_MLE_XI_LOWER_BOUND,
 ) -> EVTRiskResult:
-    """计算基于 POT-GPD 的闭式 EVT-VaR 与 Expected Shortfall（ES）。"""
     if not (0.0 < alpha < 1.0) or not math.isfinite(alpha):
         raise ValueError(f"Confidence level alpha must be in (0, 1), got {alpha}")
 
@@ -999,7 +1103,6 @@ def gpd_threshold_stability(
     quantiles: Sequence[float] = (0.80, 0.85, 0.90, 0.92, 0.95),
     method: str = "mle",
 ) -> List[Dict[str, Optional[float]]]:
-    """跨多个阈值分位数评估 GPD 参数稳定性（形状 xi、修正尺度 beta* = beta - xi*u 与平均超额 e(u)）。"""
     arr = _validate_1d_finite(losses, "losses")
     rows: List[Dict[str, Optional[float]]] = []
     for q in quantiles:
@@ -1033,7 +1136,6 @@ def gpd_threshold_sensitivity(
     quantiles: Sequence[float] = (0.85, 0.90, 0.95),
     method: str = "mle",
 ) -> ThresholdSensitivityResult:
-    """多阈值 GPD 敏感性诊断：评估 xi、EVT-VaR 与 EVT-ES 在不同阈值下的离散程度。"""
     arr = _validate_1d_finite(losses, "losses")
     if not (0.0 < alpha < 1.0):
         raise ValueError("alpha must be in (0, 1)")
@@ -1114,11 +1216,6 @@ def gpd_threshold_sensitivity(
 def volatility_clustering_diagnostic(
     returns: Sequence[float], max_lag: int = 5
 ) -> VolatilityClusteringResult:
-    """波动率聚集检验：计算 r_t^2 与 |r_t| 的自相关及 Ljung-Box Q 统计量。
-
-    若检测到显著波动率聚集，提醒调用方无条件 POT-GPD 违背 i.i.d. 假设，应使用块自助法区间
-    或后续 GARCH-EVT 过滤残差框架。
-    """
     r = _validate_1d_finite(returns, "returns")
     n = int(r.size)
     if max_lag < 1:
@@ -1147,15 +1244,12 @@ def volatility_clustering_diagnostic(
     ra = np.abs(r)
     acf_sq = _acf(r2, max_lag)
     acf_ab = _acf(ra, max_lag)
-
     q_stat = float(
         n * (n + 2) * sum((acf_sq[k - 1] ** 2) / (n - k) for k in range(1, max_lag + 1))
     )
-    # 自由度 m = max_lag 的卡方 95% 临界值（Wilson-Hilferty 近似，对 m>=1 精确至 ~0.5%）
     z95 = 1.6448536269514722
     m = float(max_lag)
     crit = float(m * (1.0 - 2.0 / (9.0 * m) + z95 * math.sqrt(2.0 / (9.0 * m))) ** 3)
-
     detected = q_stat > crit
     warnings_list: List[str] = []
     if detected:
@@ -1178,7 +1272,6 @@ def volatility_clustering_diagnostic(
 
 
 def hill_estimator(losses: Sequence[float], k: int) -> HillEstimateResult:
-    """Hill (1975) 重尾指数估计器（适用于正尾 Pareto 型幂律衰减分布）。"""
     arr = _validate_1d_finite(losses, "losses")
     if k < 1:
         raise ValueError(f"k must be >= 1, got {k}")
@@ -1191,9 +1284,7 @@ def hill_estimator(losses: Sequence[float], k: int) -> HillEstimateResult:
             gamma_hill=None,
             alpha_hill=None,
             std_error_gamma=None,
-            warnings=(
-                f"Positive loss count ({pos.size}) must exceed k={k} for Hill estimation.",
-            ),
+            warnings=(f"Positive loss count ({pos.size}) must exceed k={k} for Hill estimation.",),
         )
     desc = np.sort(pos)[::-1]
     anchor = float(desc[k])
@@ -1232,10 +1323,9 @@ def hill_estimator(losses: Sequence[float], k: int) -> HillEstimateResult:
 
 
 # ---------------------------------------------------------------------------
-# 二、Copula 尾部相依理论（Sklar 定理：Gaussian vs Student-t vs Clayton）
+# 二、Copula 尾部相依理论（Sklar 定理）
 # ---------------------------------------------------------------------------
 def pseudo_observations(values: Sequence[float]) -> np.ndarray:
-    """秩均匀伪观测变换 u_i = R_i / (N + 1)（中位秩处理结值），实现 Sklar 边缘无关分离。"""
     arr = _validate_1d_finite(values, "values")
     n = arr.size
     order = np.argsort(arr, kind="mergesort")
@@ -1253,7 +1343,6 @@ def pseudo_observations(values: Sequence[float]) -> np.ndarray:
 
 
 def _count_inversions(arr: np.ndarray) -> int:
-    """O(N log N) 归并排序逆序对计数。"""
     n = arr.size
     if n <= 1:
         return 0
@@ -1290,7 +1379,6 @@ def _count_inversions(arr: np.ndarray) -> int:
 
 
 def kendall_tau(x: Sequence[float], y: Sequence[float]) -> float:
-    """O(N log N) 精确计算 Kendall 秩相关系数 tau_b（处理结值）。"""
     ax = _validate_1d_finite(x, "x")
     ay = _validate_1d_finite(y, "y")
     if ax.size != ay.size:
@@ -1298,7 +1386,6 @@ def kendall_tau(x: Sequence[float], y: Sequence[float]) -> float:
     n = ax.size
     if n < 2:
         return 0.0
-
     order = np.lexsort((ay, ax))
     sx = ax[order]
     sy = ay[order]
@@ -1340,14 +1427,12 @@ def kendall_tau(x: Sequence[float], y: Sequence[float]) -> float:
     denom = math.sqrt(float((total_pairs - ties_x) * (total_pairs - ties_y)))
     if denom <= 0.0:
         return 0.0
-
     discordant = _count_inversions(sy)
     concordant = total_pairs - ties_x - ties_y + ties_xy - discordant
     return float((concordant - discordant) / denom)
 
 
 def gaussian_tail_dependence(rho: float) -> Tuple[float, float]:
-    """Gaussian Copula 解析渐近尾部相依系数 (lambda_L, lambda_U) = lim_{q->0+}。"""
     if not (-1.0 <= rho <= 1.0) or not math.isfinite(rho):
         raise ValueError(f"rho must be in [-1, 1], got {rho}")
     if rho >= 1.0:
@@ -1356,7 +1441,6 @@ def gaussian_tail_dependence(rho: float) -> Tuple[float, float]:
 
 
 def student_t_tail_dependence(rho: float, df: float) -> Tuple[float, float]:
-    """Student-t Copula 解析对称渐近尾部相依系数（df 为用户/情景参数）。"""
     if not (-1.0 <= rho <= 1.0) or not math.isfinite(rho):
         raise ValueError(f"rho must be in [-1, 1], got {rho}")
     if df <= 0.0 or not math.isfinite(df):
@@ -1371,7 +1455,6 @@ def student_t_tail_dependence(rho: float, df: float) -> Tuple[float, float]:
 
 
 def clayton_tail_dependence(theta: float) -> Tuple[float, float]:
-    """Clayton Copula 解析渐近尾部相依系数 (lambda_L = 2^(-1/theta), lambda_U = 0)。"""
     if theta <= 0.0 or not math.isfinite(theta):
         raise ValueError(f"Clayton theta must be > 0, got {theta}")
     return (float(2.0 ** (-1.0 / theta)), 0.0)
@@ -1398,7 +1481,6 @@ def _clayton_loglik(u: np.ndarray, v: np.ndarray, theta: float) -> float:
 
 
 def fit_clayton_copula(u: Sequence[float], v: Sequence[float]) -> Dict[str, Optional[float]]:
-    """对伪观测 (u, v) 校准 Clayton Copula 参数 theta（矩估计 MoM 与极大似然 MLE）。"""
     au = _validate_1d_finite(u, "u")
     av = _validate_1d_finite(v, "v")
     if au.size != av.size:
@@ -1422,19 +1504,16 @@ def fit_clayton_copula(u: Sequence[float], v: Sequence[float]) -> Dict[str, Opti
         lambda th: _clayton_loglik(au, av, th), lo, hi
     )
     ll_mle = _clayton_loglik(au, av, theta_mle)
-    ll_indep = 0.0
-
-    if not math.isfinite(ll_mle) or ll_mle <= ll_indep:
+    if not math.isfinite(ll_mle) or ll_mle <= 0.0:
         return {
             "kendall_tau": tau,
             "theta_mom": theta_mom,
             "theta_mle": None,
             "lambda_l_mom": lambda_l_mom,
             "lambda_l_mle": None,
-            "log_likelihood": ll_indep,
+            "log_likelihood": 0.0,
             "optimizer_converged": 1.0 if converged else 0.0,
         }
-
     return {
         "kendall_tau": tau,
         "theta_mom": theta_mom,
@@ -1452,15 +1531,11 @@ def empirical_tail_dependence(
     q: float = 0.05,
     min_tail_samples: int = 1,
     recommended_tail_samples: int = 20,
+    compute_block_ci: bool = True,
+    n_boot: int = 120,
+    boot_seed: int = 20261225,
 ) -> EmpiricalTailDependenceResult:
-    """有限分位 q 经验下尾/上尾联合超额概率估计器（V0.2 整改）。
-
-    关键整改：
-      - 当尾部样本数 n_tail_x < min_tail_samples（含 0 样本）时，返回 None + INSUFFICIENT_TAIL_SAMPLES，
-        绝不伪造 0.0！
-      - 报告实际尾部样本数 (n_tail_x, n_tail_joint) 及 95% Wilson 二项置信区间。
-      - 显式标记 is_asymptotic = False，提醒不可与渐近 lambda = lim_{q->0+} 直接等同。
-    """
+    """有限分位 q 经验尾部联合超额概率（显式标注 Wilson 区间仅限 i.i.d.，并附加块自助法稳健区间）。"""
     if not (0.0 < q < 0.5) or not math.isfinite(q):
         raise ValueError(f"q must be in (0, 0.5), got {q}")
     if min_tail_samples < 1:
@@ -1483,9 +1558,7 @@ def empirical_tail_dependence(
     warnings_list: List[str] = []
 
     if n_low_u < min_tail_samples:
-        lam_l: Optional[float] = None
-        l_lo: Optional[float] = None
-        l_hi: Optional[float] = None
+        lam_l = l_lo = l_hi = None
         warnings_list.append(
             f"INSUFFICIENT_TAIL_SAMPLES (lower): n_tail_x={n_low_u} < {min_tail_samples} at q={q}; "
             "returning None rather than 0.0."
@@ -1495,9 +1568,7 @@ def empirical_tail_dependence(
         l_lo, l_hi = wilson_confidence_interval(n_low_joint, n_low_u)
 
     if n_high_u < min_tail_samples:
-        lam_u: Optional[float] = None
-        u_lo: Optional[float] = None
-        u_hi: Optional[float] = None
+        lam_u = u_lo = u_hi = None
         warnings_list.append(
             f"INSUFFICIENT_TAIL_SAMPLES (upper): n_tail_x={n_high_u} < {min_tail_samples} at q={q}; "
             "returning None rather than 0.0."
@@ -1506,13 +1577,36 @@ def empirical_tail_dependence(
         lam_u = float(n_high_joint / n_high_u)
         u_lo, u_hi = wilson_confidence_interval(n_high_joint, n_high_u)
 
+    lb_lo = lb_hi = ub_lo = ub_hi = None
+    if compute_block_ci and lam_l is not None and lam_u is not None and n >= 20:
+        uv_pairs = np.column_stack([u, v])
+
+        def _boot_lower(d: np.ndarray) -> Tuple[Optional[float], Optional[str]]:
+            m = d[:, 0] <= q
+            cnt = int(np.sum(m))
+            if cnt < min_tail_samples:
+                return (None, "INSUFFICIENT_BOOT_LOWER_TAIL")
+            return (float(np.sum(m & (d[:, 1] <= q)) / cnt), None)
+
+        def _boot_upper(d: np.ndarray) -> Tuple[Optional[float], Optional[str]]:
+            m = d[:, 0] > (1.0 - q)
+            cnt = int(np.sum(m))
+            if cnt < min_tail_samples:
+                return (None, "INSUFFICIENT_BOOT_UPPER_TAIL")
+            return (float(np.sum(m & (d[:, 1] > (1.0 - q))) / cnt), None)
+
+        b_low = circular_block_bootstrap_ci_detailed(uv_pairs, _boot_lower, n_boot=n_boot, seed=boot_seed)
+        b_high = circular_block_bootstrap_ci_detailed(uv_pairs, _boot_upper, n_boot=n_boot, seed=boot_seed + 1)
+        lb_lo, lb_hi = b_low.ci_low, b_low.ci_high
+        ub_lo, ub_hi = b_high.ci_low, b_high.ci_high
+
     if lam_l is None or lam_u is None:
         status = "INSUFFICIENT_TAIL_SAMPLES"
     elif n_low_u < recommended_tail_samples or n_high_u < recommended_tail_samples:
         status = "LOW_SAMPLE_WARNING"
         warnings_list.append(
             f"Tail sample counts (lower={n_low_u}, upper={n_high_u}) are below recommended "
-            f"({recommended_tail_samples}); Wilson CI is wide."
+            f"({recommended_tail_samples}); intervals are wide."
         )
     else:
         status = "OK"
@@ -1526,11 +1620,16 @@ def empirical_tail_dependence(
         lambda_l_finite_q=lam_l,
         lambda_l_ci_low=l_lo,
         lambda_l_ci_high=l_hi,
+        lambda_l_block_ci_low=lb_lo,
+        lambda_l_block_ci_high=lb_hi,
         n_tail_x_upper=n_high_u,
         n_tail_joint_upper=n_high_joint,
         lambda_u_finite_q=lam_u,
         lambda_u_ci_low=u_lo,
         lambda_u_ci_high=u_hi,
+        lambda_u_block_ci_low=ub_lo,
+        lambda_u_block_ci_high=ub_hi,
+        wilson_ci_assumption=WILSON_CI_ASSUMPTION_LABEL,
         is_asymptotic=False,
         warnings=tuple(warnings_list),
     )
@@ -1542,7 +1641,6 @@ def compare_copula_tail_dependence(
     student_t_df: float = 4.0,
     empirical_q: float = 0.05,
 ) -> CopulaComparisonResult:
-    """对两资产收益率序列综合对比 Gaussian、Student-t（情景 df）、Clayton 与有限 q 经验尾部相依。"""
     ax = _validate_1d_finite(x, "x")
     ay = _validate_1d_finite(y, "y")
     if ax.size != ay.size:
@@ -1649,12 +1747,200 @@ def sample_clayton_copula(
 
 
 # ---------------------------------------------------------------------------
-# 三、分位数回归（IRLS + 独立精确 1D 凸求解器）与跨资产尾部传染（严格因果 + PIT）
+# 三、分位数回归（精确 KKT 认证顶点求解器 + IRLS）与跨资产尾部传染
 # ---------------------------------------------------------------------------
 def pinball_loss(y: np.ndarray, y_hat: np.ndarray, tau: float) -> float:
-    """标准分位数回归平均 pinball 损失：(1/n) * sum rho_tau(y_i - y_hat_i)。"""
     r = y - y_hat
     return float(np.mean(np.where(r >= 0.0, tau * r, (tau - 1.0) * r)))
+
+
+def verify_qr_kkt(
+    x: np.ndarray,
+    y: np.ndarray,
+    intercept: float,
+    slope: float,
+    tau: float,
+    zero_tol: float = 1e-9,
+    kkt_tol: float = 1e-7,
+) -> Tuple[bool, float]:
+    """精确检验一元分位数回归全局最优性的子梯度 KKT 充要条件（0 in subdiff L(a, b)）。
+
+    检验是否存在对偶变量 s_i in [tau - 1, tau]（对所有零残差集合 Z）使得：
+      sum_{i in Z} s_i = c0 = -sum_{i notin Z} g_i
+      sum_{i in Z} s_i x_i = c1 = -sum_{i notin Z} g_i x_i
+    对固定和 sum s_i = c0，sum s_i x_i 的精确可达闭区间 [c1_min, c1_max] 可由贪心排序精确计算。
+    """
+    resid = y - (intercept + slope * x)
+    scale = max(float(np.max(np.abs(y))), 1.0)
+    ztol = zero_tol * scale
+    zero_mask = np.abs(resid) <= ztol
+    pos_mask = resid > ztol
+    neg_mask = resid < -ztol
+
+    g = np.zeros_like(resid)
+    g[pos_mask] = tau
+    g[neg_mask] = tau - 1.0
+
+    c0 = float(-np.sum(g[~zero_mask]))
+    c1 = float(-np.sum(g[~zero_mask] * x[~zero_mask]))
+    xz = np.sort(x[zero_mask])
+    m = xz.size
+
+    if m == 0:
+        res_err = max(abs(c0), abs(c1)) / max(float(x.size), 1.0)
+        return (res_err <= kkt_tol, res_err)
+
+    lo_sum = m * (tau - 1.0)
+    hi_sum = m * tau
+    if c0 < lo_sum - kkt_tol or c0 > hi_sum + kkt_tol:
+        err = min(abs(c0 - lo_sum), abs(c0 - hi_sum)) / max(float(x.size), 1.0)
+        return (False, err)
+
+    # 令 t_i = s_i - (tau - 1) in [0, 1]，则 sum t_i = budget = c0 - m * (tau - 1) in [0, m]
+    budget = min(float(m), max(0.0, c0 - lo_sum))
+    base_c1 = float((tau - 1.0) * np.sum(xz))
+
+    # 最小可能 sum t_i x_i：把 budget 优先分配给最小的 x_i（xz 已升序）
+    full = int(math.floor(budget))
+    rem = budget - full
+    min_extra = float(np.sum(xz[:full])) + (rem * float(xz[full]) if full < m else 0.0)
+    # 最大可能 sum t_i x_i：把 budget 优先分配给最大的 x_i
+    xz_desc = xz[::-1]
+    max_extra = float(np.sum(xz_desc[:full])) + (rem * float(xz_desc[full]) if full < m else 0.0)
+
+    c1_min = base_c1 + min_extra
+    c1_max = base_c1 + max_extra
+    norm_scale = max(float(np.sum(np.abs(x))), 1.0)
+
+    if c1_min - kkt_tol * norm_scale <= c1 <= c1_max + kkt_tol * norm_scale:
+        if c1 < c1_min:
+            res_err = (c1_min - c1) / norm_scale
+        elif c1 > c1_max:
+            res_err = (c1 - c1_max) / norm_scale
+        else:
+            res_err = 0.0
+        return (True, float(res_err))
+
+    res_err = min(abs(c1 - c1_min), abs(c1 - c1_max)) / norm_scale
+    return (False, float(res_err))
+
+
+def quantile_regression_exact(
+    x: Sequence[float],
+    y: Sequence[float],
+    tau: float,
+    max_pivots: int = 200,
+) -> QuantileRegressionResult:
+    """精确 1D 分位数回归求解器（Barrodale-Roberts 精确顶点枢轴法 + KKT 全局最优性证书）。
+
+    完全取代黄金分割近似：利用分段线性凸目标的精确断点扫描，在有限步内到达精确全局最优顶点，
+    并通过 verify_qr_kkt 严格校验 0 in subdiff L(a, b)。
+    """
+    ax = _validate_1d_finite(x, "x")
+    ay = _validate_1d_finite(y, "y")
+    if ax.size != ay.size:
+        raise ValueError("x and y must have the same length")
+    if not (0.0 < tau < 1.0):
+        raise ValueError("tau must be in (0, 1)")
+
+    n = ax.size
+    if float(np.ptp(ax)) == 0.0:
+        q_idx = min(n - 1, max(0, int(math.floor(tau * n))))
+        a0 = float(np.sort(ay)[q_idx])
+        kkt_ok, kkt_res = verify_qr_kkt(ax, ay, a0, 0.0, tau)
+        return QuantileRegressionResult(
+            intercept=a0,
+            slope=0.0,
+            tau=tau,
+            converged=kkt_ok,
+            iterations=0,
+            pinball_loss=pinball_loss(ay, np.full(n, a0), tau),
+            max_weight_step=0.0,
+            max_param_step=0.0,
+            method="exact_kkt_simplex",
+            kkt_verified=kkt_ok,
+            kkt_residual=kkt_res,
+        )
+
+    def _optimal_slope_through_anchor(i0: int) -> Tuple[float, float, int]:
+        """固定过点 (x[i0], y[i0])，通过 O(n log n) 精确斜率断点扫描求全局最优斜率 b* 与第二活跃点 i1。"""
+        dx = ax - ax[i0]
+        dy = ay - ay[i0]
+        valid = np.abs(dx) > 1e-14
+        idx_v = np.nonzero(valid)[0]
+        slopes = dy[idx_v] / dx[idx_v]
+        order = np.argsort(slopes, kind="mergesort")
+        s_ord = slopes[order]
+        i_ord = idx_v[order]
+        dx_ord = dx[i_ord]
+
+        # 对 b -> -inf，若 dx_j > 0 则 r_j = dy_j - b*dx_j > 0 (导数贡献 -tau * dx_j)
+        # 若 dx_j < 0 则 r_j < 0 (导数贡献 -(tau - 1) * dx_j)
+        # 每越过断点 s_j = dy_j/dx_j，导数精确增加 +|dx_j|！
+        # 寻找导数由 <= 0 跨过 >= 0 的精确断点
+        init_deriv = float(
+            np.sum(np.where(dx_ord > 0.0, -tau * dx_ord, -(tau - 1.0) * dx_ord))
+        )
+        cum_deriv = init_deriv + np.cumsum(np.abs(dx_ord))
+        hit = int(np.searchsorted(cum_deriv, 0.0, side="left"))
+        hit = min(hit, s_ord.size - 1)
+        b_star = float(s_ord[hit])
+        a_star = float(ay[i0] - b_star * ax[i0])
+        return (a_star, b_star, int(i_ord[hit]))
+
+    # 初值：从 OLS 斜率确定精确截距，锁定第一个活跃数据点 i0
+    x_var = float(np.var(ax))
+    b_init = float(np.cov(ax, ay, ddof=0)[0, 1] / x_var) if x_var > 0.0 else 0.0
+    z_init = ay - b_init * ax
+    q_idx = min(n - 1, max(0, int(math.floor(tau * n))))
+    i0 = int(np.argsort(z_init, kind="mergesort")[q_idx])
+
+    best_a = float(ay[i0] - b_init * ax[i0])
+    best_b = b_init
+    best_loss = pinball_loss(ay, best_a + best_b * ax, tau)
+    visited_pairs = set()
+    iters = 0
+    kkt_ok = False
+    kkt_res = math.inf
+
+    for it in range(1, max_pivots + 1):
+        iters = it
+        a1, b1, i1 = _optimal_slope_through_anchor(i0)
+        loss1 = pinball_loss(ay, a1 + b1 * ax, tau)
+        if loss1 <= best_loss + 1e-14:
+            best_a, best_b, best_loss = a1, b1, loss1
+
+        kkt_ok, kkt_res = verify_qr_kkt(ax, ay, best_a, best_b, tau)
+        if kkt_ok:
+            break
+
+        pair = (min(i0, i1), max(i0, i1))
+        if pair in visited_pairs:
+            # 退化破局：在另一候选活跃点尝试枢轴
+            a2, b2, i2 = _optimal_slope_through_anchor(i1)
+            loss2 = pinball_loss(ay, a2 + b2 * ax, tau)
+            if loss2 < best_loss - 1e-14:
+                best_a, best_b, best_loss = a2, b2, loss2
+                i0 = i2
+                continue
+            kkt_ok, kkt_res = verify_qr_kkt(ax, ay, best_a, best_b, tau)
+            break
+        visited_pairs.add(pair)
+        i0 = i1
+
+    return QuantileRegressionResult(
+        intercept=best_a,
+        slope=best_b,
+        tau=tau,
+        converged=kkt_ok,
+        iterations=iters,
+        pinball_loss=best_loss,
+        max_weight_step=0.0,
+        max_param_step=0.0,
+        method="exact_kkt_simplex",
+        kkt_verified=kkt_ok,
+        kkt_residual=kkt_res,
+    )
 
 
 def quantile_regression_irls(
@@ -1664,7 +1950,7 @@ def quantile_regression_irls(
     max_iter: int = 200,
     tol: float = 1e-8,
 ) -> QuantileRegressionResult:
-    """纯 NumPy IRLS 求解一元分位数回归，显式返回收敛性、迭代次数、pinball_loss 与最大权重步长。"""
+    """纯 NumPy IRLS 求解一元分位数回归，输出完整收敛诊断与 KKT 残差检验。"""
     ax = _validate_1d_finite(x, "x")
     ay = _validate_1d_finite(y, "y")
     if ax.size != ay.size:
@@ -1703,6 +1989,7 @@ def quantile_regression_irls(
             break
 
     loss = pinball_loss(ay, X @ beta, tau)
+    kkt_ok, kkt_res = verify_qr_kkt(ax, ay, float(beta[0]), float(beta[1]), tau, zero_tol=1e-4)
     return QuantileRegressionResult(
         intercept=float(beta[0]),
         slope=float(beta[1]),
@@ -1713,85 +2000,8 @@ def quantile_regression_irls(
         max_weight_step=0.0 if not math.isfinite(max_w_step) else max_w_step,
         max_param_step=max_p_step,
         method="irls",
-    )
-
-
-def quantile_regression_exact(
-    x: Sequence[float],
-    y: Sequence[float],
-    tau: float,
-    tol: float = 1e-11,
-    max_iter: int = 120,
-) -> QuantileRegressionResult:
-    """独立精确一元分位数回归求解器（浓缩 1D 凸目标 + 黄金分割精确极小化）。
-
-    数学依据：对任意给定斜率 b，最优截距 a*(b) 必为残差 (y - b*x) 的精确 tau 分位数
-    （下分位顺序统计量），浓缩目标 g(b) = mean rho_tau(y - a*(b) - b*x) 关于 b 严格凸。
-    不依赖 IRLS 平滑近似，可直接作为 IRLS 最优性独立交叉验证基准。
-    """
-    ax = _validate_1d_finite(x, "x")
-    ay = _validate_1d_finite(y, "y")
-    if ax.size != ay.size:
-        raise ValueError("x and y must have the same length")
-    if not (0.0 < tau < 1.0):
-        raise ValueError("tau must be in (0, 1)")
-
-    n = ax.size
-    q_idx = min(n - 1, max(0, int(math.floor(tau * n))))
-
-    def optimal_intercept(slope_b: float) -> float:
-        z = np.sort(ay - slope_b * ax)
-        return float(z[q_idx])
-
-    def neg_conc_loss(slope_b: float) -> float:
-        a_opt = optimal_intercept(slope_b)
-        return -pinball_loss(ay, a_opt + slope_b * ax, tau)
-
-    # 基于 OLS 斜率与样本跨度构造保证覆盖全局极小值的搜索区间
-    x_std = float(np.std(ax))
-    y_std = float(np.std(ay))
-    if x_std == 0.0:
-        a0 = float(np.sort(ay)[q_idx])
-        return QuantileRegressionResult(
-            intercept=a0,
-            slope=0.0,
-            tau=tau,
-            converged=True,
-            iterations=0,
-            pinball_loss=pinball_loss(ay, np.full(n, a0), tau),
-            max_weight_step=0.0,
-            max_param_step=0.0,
-            method="exact_1d_convex",
-        )
-    ols_slope = float(np.cov(ax, ay, ddof=0)[0, 1] / (x_std * x_std))
-    span = max(10.0 * (y_std / x_std), abs(ols_slope) * 5.0, 10.0)
-    lo, hi = ols_slope - span, ols_slope + span
-    # 若极小值靠近边界则自动扩窗
-    for _ in range(8):
-        if neg_conc_loss(lo) > neg_conc_loss(lo + 0.05 * (hi - lo)):
-            lo -= span
-            span *= 2.0
-        elif neg_conc_loss(hi) > neg_conc_loss(hi - 0.05 * (hi - lo)):
-            hi += span
-            span *= 2.0
-        else:
-            break
-
-    b_opt, converged, iters = _golden_maximize(
-        neg_conc_loss, lo, hi, tol=tol, max_iter=max_iter
-    )
-    a_opt = optimal_intercept(b_opt)
-    loss = pinball_loss(ay, a_opt + b_opt * ax, tau)
-    return QuantileRegressionResult(
-        intercept=a_opt,
-        slope=float(b_opt),
-        tau=tau,
-        converged=converged,
-        iterations=iters,
-        pinball_loss=loss,
-        max_weight_step=0.0,
-        max_param_step=0.0,
-        method="exact_1d_convex",
+        kkt_verified=kkt_ok,
+        kkt_residual=kkt_res,
     )
 
 
@@ -1799,19 +2009,15 @@ def estimate_cross_asset_contagion(
     trigger_returns: Sequence[float],
     target_returns: Sequence[float],
     tail_q: float = 0.05,
-    min_tail_events: int = MIN_TAIL_EVENTS_HARD,
+    min_tail_events: int = EXPLORATORY_MIN_TAIL_EVENTS,
     recommended_tail_events: int = MIN_TAIL_EVENTS_RECOMMENDED,
     compute_ci: bool = True,
     n_boot: int = 200,
     boot_seed: int = 20261225,
+    irls_max_iter: int = 200,
+    fallback_to_exact_qr: bool = True,
 ) -> ContagionMetricsResult:
-    """估计资产 i（如 SPY/QQQ）左尾冲击对资产 j（如 IWM/TSLA）的尾部传染。
-
-    V0.2 整改：
-      - 有效尾部样本硬门控提高至 min_tail_events=15（推荐 30），拒绝仅 5 个事件估计 95% 条件分位。
-      - 输出 IRLS 收敛性与 pinball_loss 诊断。
-      - 输出 MES、Delta-CoVaR 与经验 CoVaR 的循环块自助法 95% 依赖稳健置信区间。
-    """
+    """估计资产 i 左尾冲击对资产 j 的尾部传染（V0.2.1 严格收敛与自助法门槛对齐）。"""
     if not (0.0 < tail_q < 0.5) or not math.isfinite(tail_q):
         raise ValueError(f"tail_q must be in (0, 0.5), got {tail_q}")
 
@@ -1842,6 +2048,8 @@ def estimate_cross_asset_contagion(
             qr_iterations=None,
             qr_pinball_loss=None,
             qr_max_weight_step=None,
+            qr_method=None,
+            qr_kkt_verified=None,
             covar_stress=None,
             covar_median=None,
             delta_covar=None,
@@ -1880,6 +2088,8 @@ def estimate_cross_asset_contagion(
             qr_iterations=None,
             qr_pinball_loss=None,
             qr_max_weight_step=None,
+            qr_method=None,
+            qr_kkt_verified=None,
             covar_stress=None,
             covar_median=None,
             delta_covar=None,
@@ -1889,8 +2099,8 @@ def estimate_cross_asset_contagion(
             empirical_covar_ci_low=None,
             empirical_covar_ci_high=None,
             warnings=(
-                f"Effective tail event count ({n_tail}) is below hard minimum ({min_tail_events}) "
-                f"for reliable {tau * 100:.1f}% conditional tail estimation.",
+                f"Effective tail event count ({n_tail}) is below exploratory minimum ({min_tail_events}) "
+                f"for {tau * 100:.1f}% conditional tail estimation.",
             ),
         )
 
@@ -1900,63 +2110,116 @@ def estimate_cross_asset_contagion(
     tail_lj = lj[tail_mask]
     mes = float(np.mean(tail_lj))
     amp = float(mes / std_lj) if std_lj > 0.0 else None
+    emp_covar = float(np.quantile(tail_lj, tau))
 
-    qr = quantile_regression_irls(li, lj, tau=tau)
+    warnings_list: List[str] = []
+    qr = quantile_regression_irls(li, lj, tau=tau, max_iter=irls_max_iter)
+    if not qr.converged and fallback_to_exact_qr:
+        warnings_list.append(
+            f"IRLS did not converge in {qr.iterations} iterations; fell back to exact KKT-verified QR solver."
+        )
+        qr = quantile_regression_exact(li, lj, tau=tau)
+
+    if not qr.converged:
+        warnings_list.append(
+            f"QR_NOT_CONVERGED: Quantile regression ({qr.method}) failed to converge; "
+            "Delta-CoVaR suppressed and status never marked OK."
+        )
+        return ContagionMetricsResult(
+            status="QR_NOT_CONVERGED",
+            n_samples=n,
+            tail_q=tail_q,
+            n_tail_events=n_tail,
+            min_tail_events_hard=min_tail_events,
+            pearson_rho=rho,
+            trigger_var=var_i,
+            trigger_median=med_i,
+            target_mean_loss=mean_lj,
+            mes=mes,
+            mes_ci_low=None,
+            mes_ci_high=None,
+            mes_amplification_ratio=amp,
+            qr_intercept=None,
+            qr_beta=None,
+            qr_converged=False,
+            qr_iterations=qr.iterations,
+            qr_pinball_loss=qr.pinball_loss,
+            qr_max_weight_step=qr.max_weight_step,
+            qr_method=qr.method,
+            qr_kkt_verified=qr.kkt_verified,
+            covar_stress=None,
+            covar_median=None,
+            delta_covar=None,
+            delta_covar_ci_low=None,
+            delta_covar_ci_high=None,
+            empirical_covar_stress=emp_covar,
+            empirical_covar_ci_low=None,
+            empirical_covar_ci_high=None,
+            warnings=tuple(warnings_list),
+        )
+
     covar_stress = float(qr.intercept + qr.slope * var_i)
     covar_median = float(qr.intercept + qr.slope * med_i)
     delta_covar = float(covar_stress - covar_median)
-    emp_covar = float(np.quantile(tail_lj, tau))
 
-    mes_lo: Optional[float] = None
-    mes_hi: Optional[float] = None
-    dc_lo: Optional[float] = None
-    dc_hi: Optional[float] = None
-    ec_lo: Optional[float] = None
-    ec_hi: Optional[float] = None
+    mes_lo = mes_hi = dc_lo = dc_hi = ec_lo = ec_hi = None
+    eff_boot_rate: Optional[float] = None
+    failure_reasons: Dict[str, int] = {}
 
     if compute_ci:
         pair_data = np.column_stack([li, lj])
 
-        def _stat_mes(d: np.ndarray) -> Optional[float]:
+        def _stat_mes(d: np.ndarray) -> Tuple[Optional[float], Optional[str]]:
             vi = float(np.quantile(d[:, 0], tau))
             m = d[:, 0] >= vi
-            return float(np.mean(d[m, 1])) if np.any(m) else None
+            if int(np.sum(m)) < min_tail_events:
+                return (None, "INSUFFICIENT_TAIL_EVENTS_MES")
+            return (float(np.mean(d[m, 1])), None)
 
-        def _stat_ecovar(d: np.ndarray) -> Optional[float]:
+        def _stat_ecovar(d: np.ndarray) -> Tuple[Optional[float], Optional[str]]:
             vi = float(np.quantile(d[:, 0], tau))
             m = d[:, 0] >= vi
-            return float(np.quantile(d[m, 1], tau)) if np.sum(m) >= 5 else None
+            # P0-2: 与主门槛严格对齐（>= min_tail_events，绝不用 5）
+            if int(np.sum(m)) < min_tail_events:
+                return (None, "INSUFFICIENT_TAIL_EVENTS_ECOVAR")
+            return (float(np.quantile(d[m, 1], tau)), None)
 
-        def _stat_dcovar(d: np.ndarray) -> Optional[float]:
+        def _stat_dcovar(d: np.ndarray) -> Tuple[Optional[float], Optional[str]]:
             if float(np.ptp(d[:, 0])) == 0.0:
-                return None
+                return (None, "DEGENERATE_BOOT_TRIGGER")
             vi = float(np.quantile(d[:, 0], tau))
             mi = float(np.median(d[:, 0]))
-            qres = quantile_regression_irls(d[:, 0], d[:, 1], tau=tau, max_iter=60, tol=1e-6)
-            return float(qres.slope * (vi - mi))
+            qres = quantile_regression_irls(d[:, 0], d[:, 1], tau=tau, max_iter=80, tol=1e-6)
+            if not qres.converged:
+                if fallback_to_exact_qr:
+                    qres = quantile_regression_exact(d[:, 0], d[:, 1], tau=tau)
+                if not qres.converged:
+                    return (None, "BOOT_QR_NOT_CONVERGED")
+            return (float(qres.slope * (vi - mi)), None)
 
-        mes_lo, mes_hi = circular_block_bootstrap_ci(
-            pair_data, _stat_mes, n_boot=n_boot, seed=boot_seed
-        )
-        ec_lo, ec_hi = circular_block_bootstrap_ci(
-            pair_data, _stat_ecovar, n_boot=n_boot, seed=boot_seed + 1
-        )
-        dc_lo, dc_hi = circular_block_bootstrap_ci(
+        b_mes = circular_block_bootstrap_ci_detailed(pair_data, _stat_mes, n_boot=n_boot, seed=boot_seed)
+        b_eco = circular_block_bootstrap_ci_detailed(pair_data, _stat_ecovar, n_boot=n_boot, seed=boot_seed + 1)
+        b_dc = circular_block_bootstrap_ci_detailed(
             pair_data, _stat_dcovar, n_boot=min(n_boot, 120), seed=boot_seed + 2
         )
+        mes_lo, mes_hi = b_mes.ci_low, b_mes.ci_high
+        ec_lo, ec_hi = b_eco.ci_low, b_eco.ci_high
+        dc_lo, dc_hi = b_dc.ci_low, b_dc.ci_high
+        eff_boot_rate = min(
+            b_mes.effective_bootstrap_rate,
+            b_eco.effective_bootstrap_rate,
+            b_dc.effective_bootstrap_rate,
+        )
+        for src in (b_mes.failure_reasons, b_eco.failure_reasons, b_dc.failure_reasons):
+            for k_r, v_r in src.items():
+                failure_reasons[k_r] = failure_reasons.get(k_r, 0) + v_r
 
-    warnings_list: List[str] = []
     status = "OK"
     if n_tail < recommended_tail_events:
         status = "LOW_SAMPLE_WARNING"
         warnings_list.append(
-            f"Effective tail event count ({n_tail}) is below recommended ({recommended_tail_events}); "
-            "conditional quantile confidence intervals are wide."
-        )
-    if not qr.converged:
-        warnings_list.append(
-            f"IRLS quantile regression did not converge within {qr.iterations} iterations "
-            f"(max_param_step={qr.max_param_step:.2e})."
+            f"Effective tail event count ({n_tail}) meets exploratory minimum ({min_tail_events}) "
+            f"but is below recommended ({recommended_tail_events}); not proof of 95% conditional quantile reliability."
         )
 
     return ContagionMetricsResult(
@@ -1979,6 +2242,8 @@ def estimate_cross_asset_contagion(
         qr_iterations=qr.iterations,
         qr_pinball_loss=qr.pinball_loss,
         qr_max_weight_step=qr.max_weight_step,
+        qr_method=qr.method,
+        qr_kkt_verified=qr.kkt_verified,
         covar_stress=covar_stress,
         covar_median=covar_median,
         delta_covar=delta_covar,
@@ -1987,6 +2252,8 @@ def estimate_cross_asset_contagion(
         empirical_covar_stress=emp_covar,
         empirical_covar_ci_low=ec_lo,
         empirical_covar_ci_high=ec_hi,
+        effective_bootstrap_rate=eff_boot_rate,
+        bootstrap_failure_reasons=failure_reasons,
         warnings=tuple(warnings_list),
     )
 
@@ -1997,11 +2264,13 @@ def causal_rolling_contagion(
     window: Optional[int] = 400,
     min_periods: int = 300,
     tail_q: float = 0.05,
-    min_tail_events: int = MIN_TAIL_EVENTS_HARD,
+    min_tail_events: int = EXPLORATORY_MIN_TAIL_EVENTS,
     event_times: Optional[Sequence[float]] = None,
-    available_at: Optional[Sequence[float]] = None,
+    available_at_x: Optional[Sequence[float]] = None,
+    available_at_y: Optional[Sequence[float]] = None,
+    duplicate_policy: str = "reject",
 ) -> CausalRollingContagionSeries:
-    """严格因果 + PIT 对齐滚动/扩展跨资产尾部传染序列估计器。"""
+    """严格因果 + 双资产 PIT 对齐滚动/扩展跨资产尾部传染序列估计器。"""
     ri = _validate_1d_finite(trigger_returns, "trigger_returns")
     rj = _validate_1d_finite(target_returns, "target_returns")
     if ri.size != rj.size:
@@ -2014,7 +2283,20 @@ def causal_rolling_contagion(
         raise ValueError("tail_q must be in (0, 0.5)")
 
     n = ri.size
-    pit_enforced = (event_times is not None) or (available_at is not None)
+    ev, av_x, av_y = validate_pit_inputs(
+        n=n,
+        event_times=event_times,
+        available_at_x=available_at_x,
+        available_at_y=available_at_y,
+        duplicate_policy=duplicate_policy,
+    )
+    pit_enforced = ev is not None
+    win_def = (
+        f"TRAILING_{window}_VISIBLE_PIT_OBSERVATIONS"
+        if window is not None
+        else "EXPANDING_ALL_VISIBLE_PIT_OBSERVATIONS"
+    )
+
     rho_arr = np.full(n, np.nan, dtype=np.float64)
     mes_arr = np.full(n, np.nan, dtype=np.float64)
     dcovar_arr = np.full(n, np.nan, dtype=np.float64)
@@ -2025,12 +2307,13 @@ def causal_rolling_contagion(
     warns: List[Tuple[str, ...]] = []
 
     for t in range(n):
-        idx = validate_and_select_pit_indices(
-            n=n,
+        idx = select_pit_indices_validated(
             t=t,
             window=window,
-            event_times=event_times,
-            available_at=available_at,
+            ev=ev,
+            av_x=av_x,
+            av_y=av_y,
+            duplicate_policy=duplicate_policy,
         )
         if idx.size < min_periods:
             statuses.append("WARMUP")
@@ -2062,6 +2345,7 @@ def causal_rolling_contagion(
         min_periods=min_periods,
         tail_q=tail_q,
         pit_enforced=pit_enforced,
+        window_definition=win_def,
         pearson_rho=rho_arr,
         mes=mes_arr,
         delta_covar=dcovar_arr,
@@ -2082,14 +2366,9 @@ def causal_rolling_evt_risk(
     method: str = "mle",
     event_times: Optional[Sequence[float]] = None,
     available_at: Optional[Sequence[float]] = None,
+    duplicate_policy: str = "reject",
 ) -> CausalRollingEVTSeries:
-    """严格因果 + PIT 对齐滚动/扩展 EVT-VaR 与 ES 时间序列（完整保留每步诊断与非有限 ES 警报）。
-
-    V0.2 关键整改：
-      - 完整保留 status / tail_flag / es_finite / non_finite_es_alert / warnings / n_exceedances。
-      - 当 xi >= 1 导致 ES = +inf 时，保留 es[t] = +inf 且置 non_finite_es_alert[t] = True，
-        绝不静默丢弃或强转成 0 或 NaN！
-    """
+    """严格因果 + PIT 对齐滚动/扩展 EVT-VaR 与 ES 时间序列。"""
     losses = returns_to_losses(returns)
     if not (0.0 < alpha < 1.0):
         raise ValueError("alpha must be in (0, 1)")
@@ -2099,7 +2378,19 @@ def causal_rolling_evt_risk(
         raise ValueError("window must be >= min_periods or None")
 
     n = losses.size
-    pit_enforced = (event_times is not None) or (available_at is not None)
+    ev, av_x, _ = validate_pit_inputs(
+        n=n,
+        event_times=event_times,
+        available_at_x=available_at,
+        duplicate_policy=duplicate_policy,
+    )
+    pit_enforced = ev is not None
+    win_def = (
+        f"TRAILING_{window}_VISIBLE_PIT_OBSERVATIONS"
+        if window is not None
+        else "EXPANDING_ALL_VISIBLE_PIT_OBSERVATIONS"
+    )
+
     var_arr = np.full(n, np.nan, dtype=np.float64)
     es_arr = np.full(n, np.nan, dtype=np.float64)
     xi_arr = np.full(n, np.nan, dtype=np.float64)
@@ -2112,12 +2403,12 @@ def causal_rolling_evt_risk(
     warns: List[Tuple[str, ...]] = []
 
     for t in range(n):
-        idx = validate_and_select_pit_indices(
-            n=n,
+        idx = select_pit_indices_validated(
             t=t,
             window=window,
-            event_times=event_times,
-            available_at=available_at,
+            ev=ev,
+            av_x=av_x,
+            duplicate_policy=duplicate_policy,
         )
         if idx.size < min_periods:
             statuses.append("WARMUP")
@@ -2142,7 +2433,6 @@ def causal_rolling_evt_risk(
         if res.var is not None:
             var_arr[t] = res.var
         if res.es is not None:
-            # 显式保留 +inf，绝不静默丢弃或强转
             es_arr[t] = res.es
         if res.xi is not None:
             xi_arr[t] = res.xi
@@ -2156,6 +2446,7 @@ def causal_rolling_evt_risk(
         threshold_quantile=threshold_quantile,
         method=method,
         pit_enforced=pit_enforced,
+        window_definition=win_def,
         var=var_arr,
         es=es_arr,
         xi=xi_arr,
