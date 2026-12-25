@@ -375,6 +375,25 @@ def checked_tickers(tickers):
     return tickers
 
 
+def refresh_sqm(snapshot: dict, now) -> dict:
+    """Re-project the published SQM block from the latest data/resonance_board.csv.
+
+    The intraday refresh only updates flow, so a snapshot built before the day's
+    resonance board was published kept a stale SQM block. Scoring is untouched:
+    this reuses the same reader and projection as the full snapshot."""
+    try:
+        results = load_formal_results(ROOT / "data/resonance_board.csv")
+    except Exception:
+        return snapshot
+    if not results:
+        return snapshot
+    day = pd.Timestamp(expected_completed_session(now)).date()
+    for ticker, row in (snapshot.get("instruments") or {}).items():
+        if isinstance(row, dict):
+            row["sqm"] = sqm_payload(results, ticker, day)
+    return snapshot
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--offline", action="store_true", help="只汇总仓库中已有产物")
@@ -391,6 +410,7 @@ def main():
             parser.error("先生成完整 6A V2 快照")
         flow = intraday_flow(list(snapshot["instruments"]), now)
         sixa.attach_intraday(snapshot, flow)
+        refresh_sqm(snapshot, now)
     else:
         snapshot = make_snapshot(default_tickers(ROOT), now, live=not args.offline,
                                  archive_recommendation=args.archive_recommendations)
