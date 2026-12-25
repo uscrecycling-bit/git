@@ -636,9 +636,9 @@
       },
       "formal_score": null,
       "sqm": {
-        "status": "stale",
-        "as_of": "2026-12-23",
-        "conclusion": null,
+        "status": "current",
+        "as_of": "2026-12-24",
+        "conclusion": "— 观察（未验证信号 0 权重）",
         "position_pct": 0.0,
         "source": "data/resonance_board.csv"
       },
@@ -1848,9 +1848,9 @@
       },
       "formal_score": null,
       "sqm": {
-        "status": "stale",
-        "as_of": "2026-12-23",
-        "conclusion": null,
+        "status": "current",
+        "as_of": "2026-12-24",
+        "conclusion": "— 观察（未验证信号 0 权重）",
         "position_pct": 0.0,
         "source": "data/resonance_board.csv"
       },
@@ -3033,9 +3033,9 @@
       },
       "formal_score": null,
       "sqm": {
-        "status": "stale",
-        "as_of": "2026-12-23",
-        "conclusion": null,
+        "status": "current",
+        "as_of": "2026-12-24",
+        "conclusion": "— 观察（未验证信号 0 权重）",
         "position_pct": 0.0,
         "source": "data/resonance_board.csv"
       },
@@ -4267,9 +4267,9 @@
       },
       "formal_score": null,
       "sqm": {
-        "status": "stale",
-        "as_of": "2026-12-23",
-        "conclusion": null,
+        "status": "current",
+        "as_of": "2026-12-24",
+        "conclusion": "— 观察（未验证信号 0 权重）",
         "position_pct": 0.0,
         "source": "data/resonance_board.csv"
       },
@@ -5495,9 +5495,9 @@
       },
       "formal_score": null,
       "sqm": {
-        "status": "stale",
-        "as_of": "2026-12-23",
-        "conclusion": null,
+        "status": "current",
+        "as_of": "2026-12-24",
+        "conclusion": "— 观察（未验证信号 0 权重）",
         "position_pct": 0.0,
         "source": "data/resonance_board.csv"
       },
@@ -6716,9 +6716,9 @@
       },
       "formal_score": null,
       "sqm": {
-        "status": "stale",
-        "as_of": "2026-12-23",
-        "conclusion": null,
+        "status": "current",
+        "as_of": "2026-12-24",
+        "conclusion": "— 观察（未验证信号 0 权重）",
         "position_pct": 0.0,
         "source": "data/resonance_board.csv"
       },
@@ -7940,9 +7940,9 @@
       },
       "formal_score": null,
       "sqm": {
-        "status": "stale",
-        "as_of": "2026-12-23",
-        "conclusion": null,
+        "status": "current",
+        "as_of": "2026-12-24",
+        "conclusion": "— 观察（未验证信号 0 权重）",
         "position_pct": 0.0,
         "source": "data/resonance_board.csv"
       },
@@ -9187,9 +9187,9 @@
       },
       "formal_score": null,
       "sqm": {
-        "status": "stale",
-        "as_of": "2026-12-23",
-        "conclusion": null,
+        "status": "current",
+        "as_of": "2026-12-24",
+        "conclusion": "— 观察（未验证信号 0 权重）",
         "position_pct": 0.0,
         "source": "data/resonance_board.csv"
       },
@@ -10444,9 +10444,9 @@
       },
       "formal_score": null,
       "sqm": {
-        "status": "stale",
-        "as_of": "2026-12-23",
-        "conclusion": null,
+        "status": "current",
+        "as_of": "2026-12-24",
+        "conclusion": "— 观察（未验证信号 0 权重）",
         "position_pct": 0.0,
         "source": "data/resonance_board.csv"
       },
@@ -11615,9 +11615,9 @@
       },
       "formal_score": null,
       "sqm": {
-        "status": "stale",
-        "as_of": "2026-12-23",
-        "conclusion": null,
+        "status": "current",
+        "as_of": "2026-12-24",
+        "conclusion": "— 观察（未验证信号 0 权重）",
         "position_pct": 0.0,
         "source": "data/resonance_board.csv"
       },
@@ -12753,9 +12753,9 @@
       },
       "formal_score": null,
       "sqm": {
-        "status": "stale",
-        "as_of": "2026-12-23",
-        "conclusion": null,
+        "status": "current",
+        "as_of": "2026-12-24",
+        "conclusion": "— 观察（未验证信号 0 权重）",
         "position_pct": 0.0,
         "source": "data/resonance_board.csv"
       },
@@ -13894,9 +13894,9 @@
       },
       "formal_score": null,
       "sqm": {
-        "status": "stale",
-        "as_of": "2026-12-23",
-        "conclusion": null,
+        "status": "current",
+        "as_of": "2026-12-24",
+        "conclusion": "— 观察（未验证信号 0 权重）",
         "position_pct": 0.0,
         "source": "data/resonance_board.csv"
       },
@@ -14984,9 +14984,9 @@
       },
       "formal_score": null,
       "sqm": {
-        "status": "stale",
-        "as_of": "2026-12-23",
-        "conclusion": null,
+        "status": "current",
+        "as_of": "2026-12-24",
+        "conclusion": "— 观察（未验证信号 0 权重）",
         "position_pct": 0.0,
         "source": "data/resonance_board.csv"
       },
@@ -16200,10 +16200,10 @@
         ]
       },
       "sqm": {
-        "status": "stale",
-        "as_of": "2026-12-23",
-        "conclusion": null,
-        "position_pct": 0.0,
+        "status": "current",
+        "as_of": "2026-12-24",
+        "conclusion": "✅ 买（价值因子），闸门减半",
+        "position_pct": 0.57,
         "source": "data/resonance_board.csv"
       },
       "analysis": {
@@ -17424,9 +17424,9 @@
       },
       "formal_score": null,
       "sqm": {
-        "status": "stale",
-        "as_of": "2026-12-23",
-        "conclusion": null,
+        "status": "current",
+        "as_of": "2026-12-24",
+        "conclusion": "— 观察（未验证信号 0 权重）",
         "position_pct": 0.0,
         "source": "data/resonance_board.csv"
       },
@@ -18576,9 +18576,9 @@
       },
       "formal_score": null,
       "sqm": {
-        "status": "stale",
-        "as_of": "2026-12-23",
-        "conclusion": null,
+        "status": "current",
+        "as_of": "2026-12-24",
+        "conclusion": "— 观察（未验证信号 0 权重）",
         "position_pct": 0.0,
         "source": "data/resonance_board.csv"
       },
@@ -19699,9 +19699,9 @@
       },
       "formal_score": null,
       "sqm": {
-        "status": "stale",
-        "as_of": "2026-12-23",
-        "conclusion": null,
+        "status": "current",
+        "as_of": "2026-12-24",
+        "conclusion": "— 观察（未验证信号 0 权重）",
         "position_pct": 0.0,
         "source": "data/resonance_board.csv"
       },
@@ -20825,9 +20825,9 @@
       },
       "formal_score": null,
       "sqm": {
-        "status": "stale",
-        "as_of": "2026-12-23",
-        "conclusion": null,
+        "status": "current",
+        "as_of": "2026-12-24",
+        "conclusion": "— 观察（未验证信号 0 权重）",
         "position_pct": 0.0,
         "source": "data/resonance_board.csv"
       },
@@ -21974,9 +21974,9 @@
       },
       "formal_score": null,
       "sqm": {
-        "status": "stale",
-        "as_of": "2026-12-23",
-        "conclusion": null,
+        "status": "current",
+        "as_of": "2026-12-24",
+        "conclusion": "— 观察（未验证信号 0 权重）",
         "position_pct": 0.0,
         "source": "data/resonance_board.csv"
       },
@@ -23103,9 +23103,9 @@
       },
       "formal_score": null,
       "sqm": {
-        "status": "stale",
-        "as_of": "2026-12-23",
-        "conclusion": null,
+        "status": "current",
+        "as_of": "2026-12-24",
+        "conclusion": "— 观察（未验证信号 0 权重）",
         "position_pct": 0.0,
         "source": "data/resonance_board.csv"
       },
@@ -24312,10 +24312,10 @@
         ]
       },
       "sqm": {
-        "status": "stale",
-        "as_of": "2026-12-23",
-        "conclusion": null,
-        "position_pct": 0.0,
+        "status": "current",
+        "as_of": "2026-12-24",
+        "conclusion": "✅ 买（价值因子），闸门减半",
+        "position_pct": 0.57,
         "source": "data/resonance_board.csv"
       },
       "analysis": {
@@ -25492,9 +25492,9 @@
       },
       "formal_score": null,
       "sqm": {
-        "status": "stale",
-        "as_of": "2026-12-23",
-        "conclusion": null,
+        "status": "current",
+        "as_of": "2026-12-24",
+        "conclusion": "— 观察（未验证信号 0 权重）",
         "position_pct": 0.0,
         "source": "data/resonance_board.csv"
       },
@@ -26684,9 +26684,9 @@
       },
       "formal_score": null,
       "sqm": {
-        "status": "stale",
-        "as_of": "2026-12-23",
-        "conclusion": null,
+        "status": "current",
+        "as_of": "2026-12-24",
+        "conclusion": "— 观察（未验证信号 0 权重）",
         "position_pct": 0.0,
         "source": "data/resonance_board.csv"
       },
@@ -27855,9 +27855,9 @@
       },
       "formal_score": null,
       "sqm": {
-        "status": "stale",
-        "as_of": "2026-12-23",
-        "conclusion": null,
+        "status": "current",
+        "as_of": "2026-12-24",
+        "conclusion": "— 观察（未验证信号 0 权重）",
         "position_pct": 0.0,
         "source": "data/resonance_board.csv"
       },
@@ -29034,9 +29034,9 @@
       },
       "formal_score": null,
       "sqm": {
-        "status": "stale",
-        "as_of": "2026-12-23",
-        "conclusion": null,
+        "status": "current",
+        "as_of": "2026-12-24",
+        "conclusion": "— 观察（未验证信号 0 权重）",
         "position_pct": 0.0,
         "source": "data/resonance_board.csv"
       },
@@ -30168,10 +30168,10 @@
         ]
       },
       "sqm": {
-        "status": "stale",
-        "as_of": "2026-12-23",
-        "conclusion": null,
-        "position_pct": 0.0,
+        "status": "current",
+        "as_of": "2026-12-24",
+        "conclusion": "✅ 买（价值因子），闸门减半",
+        "position_pct": 0.57,
         "source": "data/resonance_board.csv"
       },
       "analysis": {
@@ -31345,9 +31345,9 @@
       },
       "formal_score": null,
       "sqm": {
-        "status": "stale",
-        "as_of": "2026-12-23",
-        "conclusion": null,
+        "status": "current",
+        "as_of": "2026-12-24",
+        "conclusion": "— 观察（未验证信号 0 权重）",
         "position_pct": 0.0,
         "source": "data/resonance_board.csv"
       },
@@ -32526,9 +32526,9 @@
       },
       "formal_score": null,
       "sqm": {
-        "status": "stale",
-        "as_of": "2026-12-23",
-        "conclusion": null,
+        "status": "current",
+        "as_of": "2026-12-24",
+        "conclusion": "— 观察（未验证信号 0 权重）",
         "position_pct": 0.0,
         "source": "data/resonance_board.csv"
       },
@@ -33703,9 +33703,9 @@
       },
       "formal_score": null,
       "sqm": {
-        "status": "stale",
-        "as_of": "2026-12-23",
-        "conclusion": null,
+        "status": "current",
+        "as_of": "2026-12-24",
+        "conclusion": "— 观察（未验证信号 0 权重）",
         "position_pct": 0.0,
         "source": "data/resonance_board.csv"
       },
@@ -34889,9 +34889,9 @@
       },
       "formal_score": null,
       "sqm": {
-        "status": "stale",
-        "as_of": "2026-12-23",
-        "conclusion": null,
+        "status": "current",
+        "as_of": "2026-12-24",
+        "conclusion": "— 观察（未验证信号 0 权重）",
         "position_pct": 0.0,
         "source": "data/resonance_board.csv"
       },
@@ -36071,9 +36071,9 @@
       },
       "formal_score": null,
       "sqm": {
-        "status": "stale",
-        "as_of": "2026-12-23",
-        "conclusion": null,
+        "status": "current",
+        "as_of": "2026-12-24",
+        "conclusion": "— 观察（未验证信号 0 权重）",
         "position_pct": 0.0,
         "source": "data/resonance_board.csv"
       },
@@ -37242,9 +37242,9 @@
       },
       "formal_score": null,
       "sqm": {
-        "status": "stale",
-        "as_of": "2026-12-23",
-        "conclusion": null,
+        "status": "current",
+        "as_of": "2026-12-24",
+        "conclusion": "— 观察（未验证信号 0 权重）",
         "position_pct": 0.0,
         "source": "data/resonance_board.csv"
       },
@@ -38427,10 +38427,10 @@
         ]
       },
       "sqm": {
-        "status": "stale",
-        "as_of": "2026-12-23",
-        "conclusion": null,
-        "position_pct": 0.0,
+        "status": "current",
+        "as_of": "2026-12-24",
+        "conclusion": "✅ 买（价值因子），闸门减半",
+        "position_pct": 0.57,
         "source": "data/resonance_board.csv"
       },
       "analysis": {
@@ -39578,9 +39578,9 @@
       },
       "formal_score": null,
       "sqm": {
-        "status": "stale",
-        "as_of": "2026-12-23",
-        "conclusion": null,
+        "status": "current",
+        "as_of": "2026-12-24",
+        "conclusion": "— 观察（未验证信号 0 权重）",
         "position_pct": 0.0,
         "source": "data/resonance_board.csv"
       },
@@ -40764,9 +40764,9 @@
       },
       "formal_score": null,
       "sqm": {
-        "status": "stale",
-        "as_of": "2026-12-23",
-        "conclusion": null,
+        "status": "current",
+        "as_of": "2026-12-24",
+        "conclusion": "— 观察（未验证信号 0 权重）",
         "position_pct": 0.0,
         "source": "data/resonance_board.csv"
       },
@@ -41930,9 +41930,9 @@
       },
       "formal_score": null,
       "sqm": {
-        "status": "stale",
-        "as_of": "2026-12-23",
-        "conclusion": null,
+        "status": "current",
+        "as_of": "2026-12-24",
+        "conclusion": "— 观察（未验证信号 0 权重）",
         "position_pct": 0.0,
         "source": "data/resonance_board.csv"
       },
@@ -43121,9 +43121,9 @@
       },
       "formal_score": null,
       "sqm": {
-        "status": "stale",
-        "as_of": "2026-12-23",
-        "conclusion": null,
+        "status": "current",
+        "as_of": "2026-12-24",
+        "conclusion": "— 观察（未验证信号 0 权重）",
         "position_pct": 0.0,
         "source": "data/resonance_board.csv"
       },
@@ -44222,9 +44222,9 @@
       },
       "formal_score": null,
       "sqm": {
-        "status": "stale",
-        "as_of": "2026-12-23",
-        "conclusion": null,
+        "status": "current",
+        "as_of": "2026-12-24",
+        "conclusion": "— 观察（未验证信号 0 权重）",
         "position_pct": 0.0,
         "source": "data/resonance_board.csv"
       },
@@ -45328,9 +45328,9 @@
       },
       "formal_score": null,
       "sqm": {
-        "status": "stale",
-        "as_of": "2026-12-23",
-        "conclusion": null,
+        "status": "current",
+        "as_of": "2026-12-24",
+        "conclusion": "— 观察（未验证信号 0 权重）",
         "position_pct": 0.0,
         "source": "data/resonance_board.csv"
       },
@@ -46433,9 +46433,9 @@
       },
       "formal_score": null,
       "sqm": {
-        "status": "stale",
-        "as_of": "2026-12-23",
-        "conclusion": null,
+        "status": "current",
+        "as_of": "2026-12-24",
+        "conclusion": "— 观察（未验证信号 0 权重）",
         "position_pct": 0.0,
         "source": "data/resonance_board.csv"
       },
@@ -47578,9 +47578,9 @@
       },
       "formal_score": null,
       "sqm": {
-        "status": "stale",
-        "as_of": "2026-12-23",
-        "conclusion": null,
+        "status": "current",
+        "as_of": "2026-12-24",
+        "conclusion": "— 观察（未验证信号 0 权重）",
         "position_pct": 0.0,
         "source": "data/resonance_board.csv"
       },
@@ -48736,9 +48736,9 @@
       },
       "formal_score": null,
       "sqm": {
-        "status": "stale",
-        "as_of": "2026-12-23",
-        "conclusion": null,
+        "status": "current",
+        "as_of": "2026-12-24",
+        "conclusion": "— 观察（未验证信号 0 权重）",
         "position_pct": 0.0,
         "source": "data/resonance_board.csv"
       },
@@ -49892,9 +49892,9 @@
       },
       "formal_score": null,
       "sqm": {
-        "status": "stale",
-        "as_of": "2026-12-23",
-        "conclusion": null,
+        "status": "current",
+        "as_of": "2026-12-24",
+        "conclusion": "— 观察（未验证信号 0 权重）",
         "position_pct": 0.0,
         "source": "data/resonance_board.csv"
       },
@@ -51056,9 +51056,9 @@
       },
       "formal_score": null,
       "sqm": {
-        "status": "stale",
-        "as_of": "2026-12-23",
-        "conclusion": null,
+        "status": "current",
+        "as_of": "2026-12-24",
+        "conclusion": "— 观察（未验证信号 0 权重）",
         "position_pct": 0.0,
         "source": "data/resonance_board.csv"
       },
@@ -52153,9 +52153,9 @@
       },
       "formal_score": null,
       "sqm": {
-        "status": "stale",
-        "as_of": "2026-12-23",
-        "conclusion": null,
+        "status": "current",
+        "as_of": "2026-12-24",
+        "conclusion": "— 观察（未验证信号 0 权重）",
         "position_pct": 0.0,
         "source": "data/resonance_board.csv"
       },
@@ -52985,7 +52985,7 @@
   "unavailable": [],
   "intraday": {
     "source": "Alpaca SIP 5Min volume proxy",
-    "checked_at": "2026-12-25T12:11:36.574172-05:00",
+    "checked_at": "2026-12-25T16:58:44.115120-05:00",
     "status": "missing"
   }
 }
