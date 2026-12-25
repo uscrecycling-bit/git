@@ -1,0 +1,21 @@
+{
+  "probability": "MTAyNzU3MDA5MDAwMCwxMC4xMDE2JTJGczAwMjEtOTY3MyUyODAxJTI5ODkxMzctOA==",
+  "start": 0,
+  "statistics": "MTAyNzU1NjUwMzAwMCwxMC4xMDY3JTJGbWplLjIwMDEuMTEyNjc0",
+  "linear_algebra": "MTAyNzU2NTg5NTAwMCwxMC4xMDA3JTJGczAwMjIzOTkwMDU4MQ==",
+  "calculus": "MTAyNzU2NzE2NjAwMCwxMC4xMDE2JTJGMDAwMy0yNjcwJTI4OTMlMjk4MDQ4Ny02",
+  "time_series": "MTAyNzU2NTU0OTAwMCwxMC4xMDA3JTJGczAwMjI0MDAwMDA1MA==",
+  "stochastic_processes": "MTAyNzU2Njc1NDAwMCwxMC4xMDE2JTJGczA5NTYtNTY2MyUyODAxJTI5MDAxOTMtMg==",
+  "stochastic_calculus": "MTAyNzU2NzMxMzAwMCwxMC4xMDE2JTJGczAwMDMtMjY3MCUyODAwJTI5ODUyMzgtMQ==",
+  "financial_math": "MTAyNzU3NTE3NzAwMCwxMC4xMDE2JTJGczAzMDQtNDE0OSUyODAxJTI5MDAxMTYtOA==",
+  "optimization": "MTAyNzU2NzMxMzAwMCwxMC4xMDE2JTJGczAwMDMtMjY3MCUyODAwJTI5ODE3ODktNA==",
+  "information_theory": "MTAyNzU2NzAwNTAwMCwxMC4xMDE2JTJGczAwMDMtMjY3MCUyODAwJTI5ODcxMDcteA==",
+  "random_matrix": "MTAyNzU2NzI1MjAwMCwxMC4xMDE2JTJGczAwMDMtMjY3MCUyODAwJTI5ODM4NDctNw==",
+  "extreme_value": "MTAyNzU1NjU3MTAwMCwxMC4xMDY3JTJGbWhqLjIwMDAuMTAyMTk4",
+  "signal_processing": "MTAyNzU2NzA2MDAwMCwxMC4xMDE2JTJGMDMwMi00NTk4JTI4ODklMjk4NzAyOC14",
+  "statistical_learning": "MTAyNzU2Nzg2ODAwMCwxMC4xMDE2JTJGczAzNjAtMzAxNiUyODAwJTI5MDA3MzktMg==",
+  "numerical_analysis": "MTAyNzU2Njk0MTAwMCwxMC4xMDE2JTJGczAwMDMtMjY3MCUyODAxJTI5ODA2MDctMw==",
+  "nonlinear_dynamics": "MTAyNzU2NTIxMjAwMCwxMC4xMDA3JTJGczAwMjI0MDAwMDAzNw==",
+  "graph_game": "MTAyNzU2Njc5OTAwMCwxMC4xMDE2JTJGczEzNTktNjQ2MiUyODAxJTI5MDEwOTgtMw==",
+  "optimal_transport": "MTAyNzU2NzMxMzAwMCwxMC4xMDE2JTJGczAwMDMtMjY3MCUyODAwJTI5ODE3ODktNA=="
+}
