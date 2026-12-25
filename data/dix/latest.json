@@ -1,12 +1,12 @@
 {
   "status": "observation",
   "source": "FINRA CNMS + Alpaca SIP",
-  "as_of": "2026-12-23T00:00:00",
-  "ratio": 0.4492404099518335,
+  "as_of": "2026-12-24T00:00:00",
+  "ratio": 0.4525910006562945,
   "stock_coverage": 0.9960238568588469,
   "n_stocks": 501,
-  "roster_as_of": "2026-12-22",
-  "percentile": 0.47619047619047616,
+  "roster_as_of": "2026-12-23",
+  "percentile": 0.5277777777777778,
   "forward_stats": {
     "20": {
       "all": {
@@ -44,6 +44,6 @@
     }
   },
   "last_closed_session": "2026-12-24T00:00:00",
-  "latest_session_available": false,
+  "latest_session_available": true,
   "roster_age_days": 1
 }
