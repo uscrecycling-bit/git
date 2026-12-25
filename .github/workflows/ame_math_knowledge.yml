@@ -1,7 +1,7 @@
 name: AME math knowledge
 on:
   schedule:
-    - cron: '30 13 * * *'
+    - cron: '30 */2 * * *'
   workflow_dispatch:
   pull_request:
     paths:
@@ -26,7 +26,7 @@ jobs:
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     needs: validate
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 30
     permissions:
       contents: write
     steps:
@@ -37,19 +37,26 @@ jobs:
         with:
           python-version: '3.12'
       - name: Restore candidate index
+        id: restore
         run: |
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          if git ls-remote --exit-code --heads origin ame-math-citations >/dev/null; then
+          rc=0
+          git ls-remote --exit-code --heads origin ame-math-citations >/dev/null || rc=$?
+          if [ "$rc" = 0 ]; then
             git fetch origin ame-math-citations
             git switch -c ame-math-citations FETCH_HEAD
             git merge --no-edit origin/main
+          elif [ "$rc" != 2 ]; then
+            exit "$rc"
           fi
       - run: python -m knowledge_learning.math_collect --output shared/skb/math_citation_candidates.json
       - name: Archive metadata only
+        if: always() && steps.restore.outcome == 'success'
         run: |
           if test -f shared/skb/math_citation_candidates.json; then
             git add shared/skb/math_citation_candidates.json
+            if test -f shared/skb/math_collection_state.json; then git add shared/skb/math_collection_state.json; fi
             if ! git diff --cached --quiet; then git commit -m 'AME math citation candidates'; fi
           fi
           git push origin HEAD:refs/heads/ame-math-citations

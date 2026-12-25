@@ -8,6 +8,9 @@ python scripts/option_side_recorder.py --handoff 12:35                 等上午
 
 订阅全市场期权成交；名单内单笔 ≥20 万美元、名单以外任何股票单笔 ≥100 万美元的一出现，马上记下该合约的买卖价。只读行情，不碰账户。
 更准：活跃合约每秒记一次报价；如果成交后取到的报价已经变了，就改用成交之前的那个。
+盘口缓存：每秒报价和按需快照都进每个合约的缓存，并维护 EWMA 平滑盘口；实时和快照都没有时，用 60 秒内的 EWMA 兜底，
+并记下 quote_source（live / snapshot / ewma_fallback / missing）和 quote_lag_ms。没有盘口就记 missing，不编造（SPX 等指数期权免费源没有盘口）。
+prev_oi：启动时在后台读前一日未平仓量；每笔记下 prev_oi 和当日累计成交张数 cum_vol。明细另写一份 JSONL（--jsonl，默认与 --out 同名 .jsonl）。
 开始、断线超过 1 分钟、恢复、结束会发一句到用户自己的 Discord（只有状态和笔数，没有行情）。
 断线也不漏：报价走另一条线路，断线时照记；每分钟回头查一遍最近的成交，漏掉的用成交前的报价补上。
 日志公开：只写状态和条数，不写代码、价格。
@@ -15,6 +18,7 @@ python scripts/option_side_recorder.py --handoff 12:35                 等上午
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import sys
 import threading
@@ -32,6 +36,7 @@ from quant_lab import alpaca_data as ad  # noqa: E402
 from quant_lab import live_monitor as lm  # noqa: E402
 from quant_lab import option_flow as of  # noqa: E402
 from quant_lab import option_sides as sides  # noqa: E402
+from quant_lab import recorder_nbbo as nbbo  # noqa: E402
 from quant_lab import sip_sessions as ss  # noqa: E402
 
 URL = "wss://stream.data.alpaca.markets/v1beta1/opra"
@@ -82,44 +87,110 @@ class Recorder:
         self.extra: set[str] = set()
         self.market: set[str] = set()  # 名单以外、出现过 ≥100 万单子的合约
         self.down, self.warned, self.started = None, False, False
+        self.cache = nbbo.QuoteCache()  # 实时盘口缓存 + EWMA
+        self.oi = nbbo.PrevOI()  # 前一日未平仓量
+        self.meta: dict[str, dict] = {}  # 每笔的 quote_source / quote_lag_ms / prev_oi / cum_vol
+        self.cum_vol: dict[str, int] = defaultdict(int)  # 当日累计成交张数（按实时成交流水累加）
+        self.jsonl: Path | None = out.with_suffix(".jsonl")
         if out.exists():  # 程序中途退出后重启：接着已录的往下录
             old = sides.unseal(out.read_bytes())
             self.quotes, self.spans = old["quotes"], old["spans"]
             self.market = set(old.get("market", []))
+            self.meta = dict(old.get("meta", {}))
+            self.cum_vol.update({k: int(v) for k, v in old.get("cum_vol", {}).items()})
 
     def before(self, symbol: str, ns: int) -> list | None:
-        """成交前最后一个报价：报价时间不晚于成交，并且是成交前 2 秒以内（或之后）记下的。"""
+        """成交前最后一个报价：报价时间不晚于成交，并且是成交前 2 秒以内（或之后）记下的。没有有效盘口（如 0 / 0）的跳过。"""
         for row, got in reversed(list(self.seen.get(symbol, ()))):
             if row[2] <= ns:
+                if not nbbo.valid_quote(row[0], row[1]):
+                    continue
                 return row if got >= ns - PRIOR_NS else None
         return None
 
-    def quote(self, symbol: str, ns: int, price: float, size: float) -> None:
-        row, how = None, ""
-        if price * size * 100 < lm.OPT_MIN and (prior := self.before(symbol, ns)):  # 小一些的单子多，有现成报价就不再请求
-            with self.lock:
-                self.quotes[sides.key(symbol, ns, price, size)] = prior
-                self.how["成交前"] += 1
-            return
-        try:
-            r = lm.session().get(f"{of.BASE}/quotes/latest", params={"symbols": symbol, "feed": "opra"}, headers=ad._headers(), timeout=5)
-            r.raise_for_status()
-            q = r.json()["quotes"][symbol]
-            row = [q["bp"], q["ap"], sides.trade_ns(q["t"])]
-            how = "成交时" if row[2] <= ns else "成交后"
-        except Exception:  # 取不到：试试成交前记下的
-            pass
-        if how != "成交时" and (prior := self.before(symbol, ns)):
-            row, how = prior, "成交前"
-        if row is None:  # 两样都没有就留空，图上是 ❓
-            self.missed += 1
-            return
+    def _store(self, symbol: str, ns: int, price: float, size: float, row: list, how: str, source: str,
+               sizes: tuple = (None, None)) -> None:
+        k = sides.key(symbol, ns, price, size)
+        q_ns = int(row[2]) if len(row) > 2 and row[2] is not None else None
+        prev_oi = self.oi.get(symbol)
         with self.lock:
-            self.quotes[sides.key(symbol, ns, price, size)] = row
+            cum = int(self.cum_vol.get(symbol, 0))
+            self.quotes[k] = [row[0], row[1], row[2]]
             self.how[how] += 1
+            self.meta[k] = {"symbol": symbol, "trade_ns": int(ns), "price": float(price), "size": int(size),
+                            "bid": row[0], "ask": row[1], "bid_size": sizes[0], "ask_size": sizes[1], "quote_ns": q_ns,
+                            "quote_source": source, "quote_lag_ms": nbbo.lag_ms(ns, q_ns), "how": how,
+                            "prev_oi": prev_oi, "cum_vol": cum,
+                            "vol_oi": round(cum / prev_oi, 4) if prev_oi else None,
+                            "size_gt_oi": bool(prev_oi is not None and size > prev_oi)}
+
+    def _store_missing(self, symbol: str, ns: int, price: float, size: float) -> None:
+        k = sides.key(symbol, ns, price, size)
+        prev_oi = self.oi.get(symbol)
+        with self.lock:
+            if k in self.quotes:
+                return
+            cum = int(self.cum_vol.get(symbol, 0))
+            self.missed += 1
+            self.meta[k] = {"symbol": symbol, "trade_ns": int(ns), "price": float(price), "size": int(size),
+                            "bid": None, "ask": None, "bid_size": None, "ask_size": None, "quote_ns": None,
+                            "quote_source": "missing", "quote_lag_ms": None, "how": "",
+                            "prev_oi": prev_oi, "cum_vol": cum,
+                            "vol_oi": round(cum / prev_oi, 4) if prev_oi else None,
+                            "size_gt_oi": bool(prev_oi is not None and size > prev_oi)}
+
+    def _fallback(self, symbol: str, ns: int, price: float, size: float) -> bool:
+        """实时和快照都没有：用成交前 60 秒内的 EWMA 平滑盘口兜底。"""
+        ew = self.cache.ewma_before(symbol, ns)
+        if not ew:
+            return False
+        self._store(symbol, ns, price, size, [ew["bid"], ew["ask"], ew["quote_ns"]], "平滑", "ewma_fallback")
+        return True
+
+    def quote(self, symbol: str, ns: int, price: float, size: float) -> None:
+        row, how, source, sizes = None, "", "", (None, None)
+        if price * size * 100 < lm.OPT_MIN and (prior := self.before(symbol, ns)):  # 小一些的单子多，有现成报价就不再请求
+            self._store(symbol, ns, price, size, prior, "成交前", "live")
+            return
+        asked = False
+        if self.cache.allow_snapshot(symbol, time.time_ns()):
+            asked = True
+            try:
+                r = lm.session().get(f"{of.BASE}/quotes/latest", params={"symbols": symbol, "feed": "opra"}, headers=ad._headers(), timeout=5)
+                r.raise_for_status()
+                q = r.json()["quotes"][symbol]
+                row = [q["bp"], q["ap"], sides.trade_ns(q["t"])]
+                sizes = (q.get("bs"), q.get("as"))
+                if nbbo.valid_quote(row[0], row[1]):
+                    self.cache.update(symbol, row[0], row[1], row[2], *sizes)
+                    how = "成交时" if row[2] <= ns else "成交后"
+                    source = "snapshot"
+                else:  # 0 / 0：这个合约没有盘口（如 SPX），不当报价
+                    row = None
+                    self.cache.note_snapshot_miss(symbol, time.time_ns())
+            except Exception:  # 取不到：试试成交前记下的
+                row = None
+        if how != "成交时" and (prior := self.before(symbol, ns)):
+            row, how, source, sizes = prior, "成交前", "live", (None, None)
+        if row is None and not asked:  # 限频没请求：用缓存里成交前最近的实时报价
+            if live := self.cache.live_before(symbol, ns):
+                row, how, source = [live["bid"], live["ask"], live["quote_ns"]], "缓存", "live"
+                sizes = (live["bid_size"], live["ask_size"])
+        if row is None or not nbbo.valid_quote(row[0], row[1]):
+            if self._fallback(symbol, ns, price, size):
+                return
+            self._store_missing(symbol, ns, price, size)  # 都没有就留空，图上是 ❓
+            return
+        self._store(symbol, ns, price, size, row, how, source, sizes)
 
     def handle(self, messages: list[dict]) -> None:
         for m in messages:
+            if m.get("T") == "t":
+                try:
+                    with self.lock:
+                        self.cum_vol[m["S"]] += int(m["s"])
+                except Exception:  # 成交格式异常不影响录制
+                    pass
             if m.get("T") != "t" or m["p"] * m["s"] * 100 < WATCH:
                 continue
             if wanted(m):
@@ -150,9 +221,9 @@ class Recorder:
             if ns > time.time_ns() - 10_000_000_000 or k in self.quotes:  # 刚成交的正在录，下一轮再看
                 continue
             if row := self.before(t["symbol"], ns):
-                with self.lock:
-                    self.quotes[k] = row
-                    self.how["补回"] += 1
+                self._store(t["symbol"], ns, t["price"], t["size"], row, "补回", "live")
+            elif k not in self.meta and self._fallback(t["symbol"], ns, t["price"], t["size"]):
+                pass
 
     def sweeper(self, done: threading.Event) -> None:
         while not done.wait(SWEEP):
@@ -178,7 +249,9 @@ class Recorder:
             r.raise_for_status()
             now = time.time_ns()
             for c, q in r.json()["quotes"].items():
-                self.seen[c].append(([q["bp"], q["ap"], sides.trade_ns(q["t"])], now))
+                q_ns = sides.trade_ns(q["t"])
+                self.seen[c].append(([q["bp"], q["ap"], q_ns], now))
+                self.cache.update(c, q["bp"], q["ap"], q_ns, q.get("bs"), q.get("as"))
         except Exception:  # 这一秒没记到，不影响录制
             pass
 
@@ -214,10 +287,32 @@ class Recorder:
 
     def save(self) -> None:
         with self.lock:
-            state = {"quotes": dict(self.quotes), "spans": [list(s) for s in self.spans], "market": sorted(self.market)}
+            state = {"quotes": dict(self.quotes), "spans": [list(s) for s in self.spans], "market": sorted(self.market),
+                     "meta": dict(self.meta), "cum_vol": dict(self.cum_vol)}
+            meta = dict(self.meta)
         tmp = self.out.with_suffix(".tmp")
         tmp.write_bytes(sides.seal(state))
         tmp.replace(self.out)
+        if self.jsonl is not None:
+            try:
+                lines = [json.dumps(v | {"key": k}, ensure_ascii=False) for k, v in sorted(meta.items(), key=lambda kv: kv[1]["trade_ns"])]
+                tmpj = self.jsonl.with_suffix(".jsonl.tmp")
+                tmpj.write_text("".join(x + "\n" for x in lines), encoding="utf-8")
+                tmpj.replace(self.jsonl)
+            except Exception as exc:  # JSONL 写失败不影响加密快照
+                print(f"JSONL 写入失败 {type(exc).__name__}", flush=True)
+
+    def load_oi(self, day: str | None = None) -> None:
+        """后台读 prev_oi；失败就空着，不影响录制。"""
+        try:
+            day = day or str(pd.Timestamp.now(tz=ad.NY).date())
+            paths = [ROOT / "data" / "option_oi_contracts"]
+            if os.environ.get("RECORDER_OI_CSV"):
+                paths.insert(0, Path(os.environ["RECORDER_OI_CSV"]))
+            n = self.oi.load(ROOTS, day, csv_paths=paths, alpaca=not os.environ.get("RECORDER_OI_OFFLINE"))
+            print(f"prev_oi 读到 {n} 个合约", flush=True)
+        except Exception as exc:
+            print(f"prev_oi 读取失败 {type(exc).__name__}", flush=True)
 
     def stream(self, until: pd.Timestamp | None) -> None:
         """until=None：只确认能登录和订阅。"""
@@ -263,6 +358,7 @@ class Recorder:
                 self.save()
         t = threading.Thread(target=saver, daemon=True)
         t.start()
+        threading.Thread(target=self.load_oi, daemon=True).start()
         for job in (self.refresher, self.poll, self.sweeper):
             threading.Thread(target=job, args=(done,), daemon=True).start()
         while pd.Timestamp.now(tz=ad.NY) < until:
@@ -280,7 +376,8 @@ class Recorder:
         done.set()
         t.join()
         self.save()
-        total = f"录到 {len(self.quotes)} 笔报价（成交时 {self.how['成交时']}、成交前 {self.how['成交前']}、成交后 {self.how['成交后']}、补回 {self.how['补回']}），没取到 {self.missed} 笔，断线 {self.drops} 次"
+        total = (f"录到 {len(self.quotes)} 笔报价（成交时 {self.how['成交时']}、成交前 {self.how['成交前']}、成交后 {self.how['成交后']}、"
+                 f"补回 {self.how['补回']}、缓存 {self.how['缓存']}、平滑 {self.how['平滑']}），没取到 {self.missed} 笔，断线 {self.drops} 次")
         print(f"结束：{total}", flush=True)
         if self.started:
             notify(f"📼 期权录制{'上午班' if until.hour < 13 else '下午班'}结束：{total}")

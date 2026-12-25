@@ -1,0 +1,195 @@
+{
+  "schema_version": 1,
+  "module_id": "G-MATH03",
+  "module_version": "0.1.0",
+  "created_date": "2026-12-25",
+  "branch": "research/g-math03-extreme-risk",
+  "scope": "citation_metadata_and_reviewed_research_status_only",
+  "source_text_included": false,
+  "production_weight": 0,
+  "calibration_status": "UNCALIBRATED",
+  "framework_mapping": {
+    "engine": "Risk (Engine 8) & SQRC-OIE O11/O14/O18",
+    "framework_doc": "shared/设计/SQRC-V3.0-统一框架.md",
+    "modifies_v3_framework": false,
+    "modifies_frozen_o02_o03_o04": false
+  },
+  "sources": [
+    {
+      "id": "sklar_1959",
+      "authors": [
+        "A. Sklar"
+      ],
+      "year": 1959,
+      "title": "Fonctions de répartition à n dimensions et leurs marges",
+      "venue": "Publications de l'Institut de Statistique de l'Université de Paris, 8, 229-231",
+      "topic": "Copula theory / Sklar's theorem"
+    },
+    {
+      "id": "balkema_de_haan_1974",
+      "authors": [
+        "A. A. Balkema",
+        "L. de Haan"
+      ],
+      "year": 1974,
+      "title": "Residual life time at great age",
+      "venue": "Annals of Probability, 2(5), 792-804",
+      "topic": "EVT / Peaks-Over-Threshold GPD limit theorem"
+    },
+    {
+      "id": "pickands_1975",
+      "authors": [
+        "J. Pickands"
+      ],
+      "year": 1975,
+      "title": "Statistical inference using extreme order statistics",
+      "venue": "Annals of Statistics, 3(1), 119-131",
+      "topic": "EVT / Generalized Pareto Distribution"
+    },
+    {
+      "id": "hill_1975",
+      "authors": [
+        "B. M. Hill"
+      ],
+      "year": 1975,
+      "title": "A simple general approach to inference about the tail of a distribution",
+      "venue": "Annals of Statistics, 3(5), 1163-1174",
+      "topic": "Heavy-tail Pareto index estimation"
+    },
+    {
+      "id": "hosking_wallis_1987",
+      "authors": [
+        "J. R. M. Hosking",
+        "J. R. Wallis"
+      ],
+      "year": 1987,
+      "title": "Parameter and quantile estimation for the generalized Pareto distribution",
+      "venue": "Technometrics, 29(3), 339-349",
+      "topic": "GPD Probability-Weighted Moments (PWM)"
+    },
+    {
+      "id": "grimshaw_1993",
+      "authors": [
+        "S. D. Grimshaw"
+      ],
+      "year": 1993,
+      "title": "Computing maximum likelihood estimates for the generalized Pareto distribution",
+      "venue": "Technometrics, 35(2), 185-191",
+      "topic": "1D profile likelihood reduction for GPD MLE"
+    },
+    {
+      "id": "mcneil_frey_2000",
+      "authors": [
+        "A. J. McNeil",
+        "R. Frey"
+      ],
+      "year": 2000,
+      "title": "Estimation of tail-related risk measures for heteroscedastic financial time series: an extreme value approach",
+      "venue": "Journal of Empirical Finance, 7(3-4), 271-300",
+      "topic": "Closed-form EVT-VaR and Expected Shortfall"
+    },
+    {
+      "id": "embrechts_mcneil_straumann_2002",
+      "authors": [
+        "P. Embrechts",
+        "A. McNeil",
+        "D. Straumann"
+      ],
+      "year": 2002,
+      "title": "Correlation and dependence in risk management: properties and pitfalls",
+      "venue": "Cambridge University Press, Risk Management: Value at Risk and Beyond, 176-223",
+      "topic": "Gaussian copula tail-independence pitfalls and Student-t tail dependence"
+    },
+    {
+      "id": "adrian_brunnermeier_2016",
+      "authors": [
+        "T. Adrian",
+        "M. K. Brunnermeier"
+      ],
+      "year": 2016,
+      "title": "CoVaR",
+      "venue": "American Economic Review, 106(7), 1705-1741",
+      "topic": "Quantile-regression Delta-CoVaR systemic tail contagion"
+    },
+    {
+      "id": "acharya_et_al_2017",
+      "authors": [
+        "V. V. Acharya",
+        "L. H. Pedersen",
+        "T. Philippon",
+        "M. Richardson"
+      ],
+      "year": 2017,
+      "title": "Measuring systemic risk",
+      "venue": "Review of Financial Studies, 30(1), 2-47",
+      "topic": "Marginal Expected Shortfall (MES)"
+    }
+  ],
+  "research_candidates": [
+    {
+      "candidate_id": "G-MATH03-EVT-POT-GPD",
+      "module_path": "research/g_math03_extreme_risk.py",
+      "status": "RESEARCH_UNVALIDATED_FORWARD",
+      "production_weight": 0,
+      "calibration_status": "UNCALIBRATED",
+      "failure_conditions": [
+        "Exceedance count N_u < 10 (hard reject) or N_u < 30 (high variance warning)",
+        "Shape parameter xi >= 1.0 (INFINITE_MEAN_TAIL; ES mathematically infinite)",
+        "Threshold selection sensitivity & non-stationary volatility clustering without GARCH pre-filtering"
+      ]
+    },
+    {
+      "candidate_id": "G-MATH03-COPULA-TAIL-DEP",
+      "module_path": "research/g_math03_extreme_risk.py",
+      "status": "RESEARCH_UNVALIDATED_FORWARD",
+      "production_weight": 0,
+      "calibration_status": "UNCALIBRATED",
+      "failure_conditions": [
+        "Gaussian copula exhibits asymptotic tail independence (lambda_L = lambda_U = 0 for rho < 1)",
+        "Standard Clayton copula requires positive Kendall tau > 0",
+        "Small sample sizes N < 100 yield noisy empirical co-exceedance estimates at extreme q"
+      ]
+    },
+    {
+      "candidate_id": "G-MATH03-CONTAGION-COVAR-MES",
+      "module_path": "research/g_math03_extreme_risk.py",
+      "status": "RESEARCH_UNVALIDATED_FORWARD",
+      "production_weight": 0,
+      "calibration_status": "UNCALIBRATED",
+      "failure_conditions": [
+        "Regime shifts / sudden structural breaks cause rolling-window lag",
+        "Linear quantile-regression Delta-CoVaR evaluates at the VaR boundary rather than deep-tail interior (complement with MES & empirical stress CoVaR)"
+      ]
+    }
+  ],
+  "experiment_results": [
+    {
+      "experiment_id": "G-MATH03-UNIT-BOUNDARY-2026-12-25",
+      "test_suite": "research/test_g_math03_extreme_risk.py",
+      "tests_total": 12,
+      "tests_passed": 12,
+      "tests_failed": 0,
+      "highlights": {
+        "copula_same_tau_050_empirical_q002": {
+          "gaussian_lambda_l_analytic": 0,
+          "gaussian_lambda_l_emp": 0.325,
+          "clayton_lambda_l_analytic": 0.7071,
+          "clayton_lambda_l_emp": 0.725,
+          "clayton_lambda_u_emp": 0.1,
+          "student_t_df3_lambda_l_analytic": 0.454,
+          "student_t_df3_lambda_l_emp": 0.4583,
+          "student_t_df3_rho0_lambda_l_analytic": 0.1161
+        },
+        "contagion_sync_crash_5pct": {
+          "control_mes": -0.0058,
+          "control_delta_covar": -0.0017,
+          "crash_mes": 0.1231,
+          "crash_delta_covar": 0.0515,
+          "crash_empirical_covar_stress": 0.1822
+        },
+        "causal_prefix_invariance": "PASSED_BIT_EXACT",
+        "infinite_mean_tail_guard": "PASSED_XI_GE_1_RETURNS_INF"
+      }
+    }
+  ]
+}

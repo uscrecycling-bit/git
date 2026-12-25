@@ -4,6 +4,7 @@ quant_lab/darkpool_board.py
 quant_lab/darkpool_direction.py
 quant_lab/live_monitor.py
 quant_lab/live_tape.py
+quant_lab/live_flow_view.py
 quant_lab/option_combo_names.py
 quant_lab/option_flow.py
 quant_lab/option_sides.py
@@ -15,3 +16,5 @@ windows/window.ps1
 windows/window-phone.ps1
 windows/window-update.ps1
 windows/window-files.txt
+research/option_combo_v2_1.py
+research/option_combo_v2_3.py

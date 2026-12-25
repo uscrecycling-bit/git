@@ -1,0 +1,257 @@
+{
+  "schema_version": "sqrc.math.skb.v1",
+  "production_weight": 0.0,
+  "historical_backtest": false,
+  "knowledge_index": "未写入。该文件只收 64 位来源哈希，这里没有原文哈希，不编造。",
+  "formulas": [
+    {
+      "id": "hawkes-branching-ratio",
+      "module_id": "G-MATH01",
+      "expression": "rho = alpha * E[g(V)] / beta",
+      "assumptions": "alpha>=0, beta>0, E[g(V)]>0；rho>=1 时不平稳",
+      "where": "UnivariateHawkesParams.branching_ratio"
+    },
+    {
+      "id": "hawkes-log-mark",
+      "module_id": "G-MATH01",
+      "expression": "g(v) = 1 + kappa * ln(1 + v/scale)",
+      "assumptions": "v>0, scale>0；结果截断在 (0, max_mark]",
+      "where": "MarkSpec.evaluate mode=log"
+    },
+    {
+      "id": "evt-var",
+      "module_id": "G-MATH03",
+      "expression": "VaR_alpha = u + (beta/xi) * (((N/N_u)*(1-alpha))**(-xi) - 1)",
+      "assumptions": "beta>0, N_u>0, 0<alpha<1；xi 接近 0 时另有极限形式",
+      "where": "evt_var_es docstring"
+    },
+    {
+      "id": "evt-es",
+      "module_id": "G-MATH03",
+      "expression": "ES_alpha = (VaR_alpha + beta - xi*u) / (1-xi)，仅当 xi<1；否则 ES 为无穷",
+      "assumptions": "xi>=1 时不把 ES 当成有限数",
+      "where": "evt_var_es docstring"
+    },
+    {
+      "id": "ksg-cmi",
+      "module_id": "G-MATH04",
+      "expression": "I(X;Y|Z) = psi(k) - mean(psi(n_xz+1) + psi(n_yz+1) - psi(n_z+1))",
+      "assumptions": "k>=1，只用完整样本；样本数 <= k+1 时不做估计",
+      "where": "_ksg_core_from_distances"
+    }
+  ],
+  "modules": [
+    {
+      "module_id": "G-MATH01",
+      "code": "research/g_math01_institutional_flow.py",
+      "production_weight": 0.0,
+      "sources": [
+        {
+          "id": "hawkes_1971_biometrika",
+          "title": "Spectra of some self-exciting and mutually exciting point processes",
+          "doi": "10.1093/biomet/58.1.83"
+        },
+        {
+          "id": "ogata_1981_ieee_tit",
+          "title": "On Lewis' simulation method for point processes",
+          "doi": "10.1109/TIT.1981.1056305"
+        },
+        {
+          "id": "ogata_1988_jasa",
+          "title": "Statistical models for earthquake occurrences and residual analysis for point processes",
+          "doi": "10.1080/01621459.1988.10478560"
+        },
+        {
+          "id": "filimonov_sornette_2012_pre",
+          "title": "Quantifying reflexivity in financial markets: Toward a prediction of flash crashes",
+          "doi": "10.1103/PhysRevE.85.056108"
+        },
+        {
+          "id": "bacry_mastromatteo_muzy_2015_mml",
+          "title": "Hawkes processes in finance",
+          "doi": "10.1142/S2382626615500057"
+        },
+        {
+          "id": "easley_kiefer_ohara_paperman_1996_jf",
+          "title": "Liquidity, information, and infrequently traded stocks",
+          "doi": "10.1111/j.1540-6261.1996.tb04074.x"
+        }
+      ],
+      "failure_conditions": [
+        "missing_millisecond_timestamps",
+        "dark_pool_or_delayed_prints",
+        "unmodeled_intraday_u_shape_seasonality",
+        "supercritical_branching_ratio_ge_1",
+        "unobservable_counterparty_identity"
+      ],
+      "retest": {
+        "passed": 12,
+        "failed": 0,
+        "returncode": 0,
+        "summary": "12 passed in 0.10s"
+      }
+    },
+    {
+      "module_id": "G-MATH03",
+      "code": "research/g_math03_extreme_risk.py",
+      "production_weight": 0.0,
+      "sources": [
+        {
+          "id": "sklar_1959",
+          "title": "Fonctions de répartition à n dimensions et leurs marges",
+          "doi": null
+        },
+        {
+          "id": "balkema_de_haan_1974",
+          "title": "Residual life time at great age",
+          "doi": null
+        },
+        {
+          "id": "pickands_1975",
+          "title": "Statistical inference using extreme order statistics",
+          "doi": null
+        },
+        {
+          "id": "hill_1975",
+          "title": "A simple general approach to inference about the tail of a distribution",
+          "doi": null
+        },
+        {
+          "id": "hosking_wallis_1987",
+          "title": "Parameter and quantile estimation for the generalized Pareto distribution",
+          "doi": null
+        },
+        {
+          "id": "grimshaw_1993",
+          "title": "Computing maximum likelihood estimates for the generalized Pareto distribution",
+          "doi": null
+        },
+        {
+          "id": "mcneil_frey_2000",
+          "title": "Estimation of tail-related risk measures for heteroscedastic financial time series: an extreme value approach",
+          "doi": null
+        },
+        {
+          "id": "embrechts_mcneil_straumann_2002",
+          "title": "Correlation and dependence in risk management: properties and pitfalls",
+          "doi": null
+        },
+        {
+          "id": "adrian_brunnermeier_2016",
+          "title": "CoVaR",
+          "doi": null
+        },
+        {
+          "id": "acharya_et_al_2017",
+          "title": "Measuring systemic risk",
+          "doi": null
+        }
+      ],
+      "failure_conditions": [
+        "Exceedance count N_u < 10 (hard reject) or N_u < 30 (high variance warning)",
+        "Shape parameter xi >= 1.0 (INFINITE_MEAN_TAIL; ES mathematically infinite)",
+        "Threshold selection sensitivity & non-stationary volatility clustering without GARCH pre-filtering",
+        "Gaussian copula exhibits asymptotic tail independence (lambda_L = lambda_U = 0 for rho < 1)",
+        "Standard Clayton copula requires positive Kendall tau > 0",
+        "Small sample sizes N < 100 yield noisy empirical co-exceedance estimates at extreme q",
+        "Regime shifts / sudden structural breaks cause rolling-window lag",
+        "Linear quantile-regression Delta-CoVaR evaluates at the VaR boundary rather than deep-tail interior (complement with MES & empirical stress CoVaR)"
+      ],
+      "retest": {
+        "passed": 12,
+        "failed": 0,
+        "returncode": 0,
+        "summary": "12 passed in 1.40s"
+      }
+    },
+    {
+      "module_id": "G-MATH04",
+      "code": "research/g_math04_information_theory.py",
+      "production_weight": 0.0,
+      "sources": [
+        {
+          "id": "shannon1948",
+          "title": "A Mathematical Theory of Communication",
+          "doi": null
+        },
+        {
+          "id": "miller1955",
+          "title": "Note on the bias of information estimates",
+          "doi": null
+        },
+        {
+          "id": "kozachenko1987",
+          "title": "Sample estimate of the entropy of a random vector",
+          "doi": null
+        },
+        {
+          "id": "lin1991",
+          "title": "Divergence measures based on the Shannon entropy",
+          "doi": null
+        },
+        {
+          "id": "benjamini2001",
+          "title": "The control of the false discovery rate in multiple testing under dependency",
+          "doi": null
+        },
+        {
+          "id": "kraskov2004",
+          "title": "Estimating mutual information",
+          "doi": null
+        },
+        {
+          "id": "peng2005",
+          "title": "Feature selection based on mutual information: criteria of max-dependency, max-relevance, and min-redundancy",
+          "doi": null
+        },
+        {
+          "id": "cover2006",
+          "title": "Elements of Information Theory (2nd ed.)",
+          "doi": null
+        },
+        {
+          "id": "frenzel2007",
+          "title": "Partial mutual information for coupling analysis of multivariate time series",
+          "doi": null
+        },
+        {
+          "id": "williams2010",
+          "title": "Nonnegative decomposition of multivariate information",
+          "doi": null
+        },
+        {
+          "id": "brown2012",
+          "title": "Conditional likelihood maximisation: a unifying framework for information theoretic feature selection",
+          "doi": null
+        },
+        {
+          "id": "runge2018",
+          "title": "Conditional independence testing based on a nearest-neighbor estimator of conditional mutual information",
+          "doi": null
+        }
+      ],
+      "failure_conditions": [
+        "curse_of_dimensionality_high_dim_z",
+        "heavy_ties_discrete_support",
+        "small_sample_permutation_resolution_under_by_fdr",
+        "non_stationary_autocorrelated_time_series_without_block_shuffling"
+      ],
+      "retest": {
+        "passed": 11,
+        "failed": 0,
+        "returncode": 0,
+        "summary": "11 passed in 10.65s"
+      }
+    }
+  ],
+  "not_merged": [
+    {
+      "module_id": "G-MATH02",
+      "reason": "不在 main，不复制代码和文献"
+    },
+    {
+      "module_id": "G-MATH05",
+      "reason": "不在 main，不复制代码和文献"
+    }
+  ]
+}

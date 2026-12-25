@@ -30,6 +30,7 @@ os.environ.setdefault("APCA_REALTIME", "1")
 
 from quant_lab import live_monitor as lm  # noqa: E402
 from quant_lab import live_tape as lt  # noqa: E402
+from quant_lab import live_flow_view as fv  # noqa: E402
 from quant_lab import option_sides as sides  # noqa: E402
 
 PORT, IDLE = 8765, 600
@@ -46,28 +47,116 @@ def dark_names() -> list[str]:
 
 
 class Demo:
-    """假数据：看样子和自动测试用。组合识别和完整单子走真的程序。"""
+    """假数据：看样子和自动测试用。组合识别（含 O02 V2.3.1）、盘口延迟、Vol/OI 和完整单子走真的程序。"""
+
+    SPOTS = {"SPY": 595.0, "QQQ": 518.0, "IWM": 226.0, "SMH": 252.0, "TSLA": 432.0, "SPCX": 42.0,
+             "NVDA": 140.0, "AAPL": 252.0, "MSFT": 438.0, "META": 608.0, "AMZN": 228.0, "AVGO": 240.0,
+             "SPX": 5950.0, "NDX": 21400.0, "VST": 145.0, "INTC": 21.0}
 
     def __init__(self):
+        import pandas as pd
         self.tape, self.n = lt.Tape(dark_names()), 0
         self.tape.opt_day = self.tape.day = time.strftime("%Y-%m-%d")
+        now_ny = pd.Timestamp.now(tz=lt.ad.NY)
+        for s, px in self.SPOTS.items():
+            if s not in lm.INDEX_PROXY:
+                self.tape.paths[s] = pd.Series([px], index=[now_ny])
+        self.tape.ratio = {"SPX": 10.0, "NDX": 41.3}
         for _ in range(40):
             self.tick()
+        self.samples()  # 两笔固定样本：一笔 ≥1000 万的异常大单，一笔其他条件都满足但不到 1000 万
+        self.repeats()  # 固定样本：TSLA 同一张 Put 连打 3 笔 → 连击 x3
+        self.polish()  # 固定样本：追价连击、砸盘连击、SPX 箱式借贷、暗池延迟上报
+        self.opening_rules()  # 固定样本：确认开仓、宽价差、EWMA兜底
+
+    def _quote_for(self, price: float, word: str, ns: int, mode: str) -> list:
+        if mode == "no_quote":
+            return [None, None, None]
+        if mode == "stale":
+            return [round(price - 0.4, 2), round(price, 2), ns - 6_500_000_000]
+        lag_ns = random.choice([45, 120, 260, 480]) * 1_000_000
+        q_ns = None if mode == "no_ts" else (ns - lag_ns)
+        if word == "bull":
+            return [round(max(0.05, price - 0.4), 2), round(price, 2), q_ns]
+        if word == "bear":
+            return [round(price, 2), round(price + 0.4, 2), q_ns]
+        return [round(max(0.05, price - 0.2), 2), round(price + 0.2, 2), q_ns]
 
     def tick(self):
         self.n += 1
-        ns, clock, side = time.time_ns() + self.n, time.strftime("%H:%M:%S"), random.choice(["bull", "bear", "mid", "unk"])
+        ns, clock, side = time.time_ns() + self.n * 1_000_000, time.strftime("%H:%M:%S"), random.choice(["bull", "bear", "mid", "unk"])
         if self.n % 2 == 0:
-            t, size, price = random.choice(dark_names()), random.choice([12_000, 28_000, 140_000]), 500.0
+            t, size = random.choice(dark_names()), random.choice([12_000, 28_000, 140_000])
+            base = self.SPOTS.get(t, 500.0)
+            price = round(base * random.choice([0.985, 0.992, 1.0, 1.0, 1.006, 1.012]) + random.choice([-0.03, 0, 0.02]), 2)  # 几个价位，演示暗池关键价位
             row = {"ns": ns, "time": clock, "ticker": t, "price": price, "size": size, "money": price * size, "when": "", "side": side, "q": (499.98, 500.04), "ultra": lt.ultra("dark", t, price * size)}
             self.tape.dark.add([((t, ns, price, size), row)])
             return
-        t, size, multi, found = random.choice(lm.OPTIONS), random.choice([800, 2400, 6000]), self.n % 3 == 0, []
-        for strike, price, word in ((500, 25.0, side), (520, 14.0, {"bull": "bear", "bear": "bull"}.get(side, side)))[:2 if multi else 1]:
-            row = {"ns": ns, "time": clock, "ticker": t, "right": "C", "strike": strike, "exp": "2027-01-15", "price": price, "size": size, "money": price * size * 100, "multi": multi,
-                   "symbol": f"{t}270115C{strike * 1000:08d}", "side": word, "q": {"bull": [price - 0.4, price], "bear": [price, price + 0.4]}.get(word, [price - 0.2, price + 0.2]), "deep": False, "how": "", "ultra": lt.ultra("option", t, price * size * 100)}
-            found.append(((row["symbol"], ns, price, size), row))
+        t = random.choice(lm.OPTIONS)
+        spot = self.SPOTS.get(t, 200.0)
+        base_k = int(round(spot / 5.0) * 5)
+        step_k = 10 if base_k >= 200 else 5
+        size = random.choice([800, 2400, 6000])
+        kind = self.n % 7
+        how = random.choice(["SWEEP", "FLOOR", "CROSS", "", ""])
+        q_mode = "normal"
+        if side == "unk":
+            q_mode = random.choice(["no_quote", "stale"])
+        elif self.n % 11 == 0:
+            q_mode = "no_ts"
+        elif self.n % 13 == 0:
+            how = "STOCK-TIED"
+
+        found = []
+        if kind == 0:  # Butterfly (pin)
+            spec = [
+                ("C", base_k - step_k, 16.0, size // 2, "bull"),
+                ("C", base_k, 10.0, size, "bear"),
+                ("C", base_k + step_k, 6.0, size // 2, "bull"),
+            ]
+            multi = True
+        elif kind in (1, 2):  # Vertical Spread
+            right = "C" if kind == 1 else "P"
+            w1 = "bull" if side in ("bull", "mid") else "bear"
+            w2 = "bear" if w1 == "bull" else "bull"
+            spec = [
+                (right, base_k, 25.0, size, w1),
+                (right, base_k + step_k, 14.0, size, w2),
+            ]
+            multi = True
+        else:  # Single leg
+            right = random.choice(["C", "P"])
+            spec = [(right, base_k, 18.0, size, side)]
+            multi = False
+
+        for right, strike, price, qty, word in spec:
+            sym = f"{t}270115{right}{strike * 1000:08d}"
+            q = self._quote_for(price, word, ns, q_mode)
+            day_vol = qty + random.choice([500, 3200, 9500])
+            prev_oi = random.choice([qty // 2, qty * 3, max(200, qty - 400)])
+            self.tape.volume[sym] = day_vol
+            self.tape.oi[sym] = prev_oi
+            row = {
+                "ns": ns, "time": clock, "ticker": t, "right": right, "strike": float(strike), "exp": "2027-01-15",
+                "price": price, "size": qty, "money": price * qty * 100, "multi": multi, "symbol": sym,
+                "side": word if q_mode != "no_quote" else "unk", "q": q, "deep": False, "how": how, "codes": "",
+                "ultra": lt.ultra("option", t, price * qty * 100),
+            }
+            found.append(((sym, ns, price, qty), row))
         self.tape.options.add(found)
+
+    def samples(self):
+        """固定样本（不随机）：NVDA 买 6000 张 Call = 1200 万 → 异常大单；TSLA 买 2400 张 Call = 480 万 → 不是。"""
+        for t, strike, qty in (("NVDA", 150.0, 6000), ("TSLA", 450.0, 2400)):
+            self.n += 1
+            ns, price = time.time_ns() + self.n * 1_000_000, 20.0
+            sym = f"{t}270115C{int(strike * 1000):08d}"
+            self.tape.volume[sym], self.tape.oi[sym] = qty + 3000, qty * 3
+            row = {"ns": ns, "time": time.strftime("%H:%M:%S"), "ticker": t, "right": "C", "strike": strike, "exp": "2027-01-15",
+                   "price": price, "size": qty, "money": price * qty * 100, "multi": False, "symbol": sym,
+                   "side": "bull", "q": [price - 0.4, price, ns - 150_000_000], "deep": False, "how": "", "codes": "",
+                   "ultra": lt.ultra("option", t, price * qty * 100)}
+            self.tape.options.add([((sym, ns, price, qty), row)])
 
     def card(self, number: int) -> dict:
         return self.tape.card(number)
@@ -75,18 +164,369 @@ class Demo:
     def dark_ticket(self, number: int) -> str:
         return self.tape.dark_ticket(number)
 
+    def repeats(self):
+        """固定样本：TSLA 2027-01-15 440 Put 在几分钟内连打 3 笔偏空 → 「连击 x3」。"""
+        base = time.time_ns()
+        for i in range(3):
+            self.n += 1
+            ns, price, qty, strike = base - (6 - i * 3) * 60 * 1_000_000_000 + self.n, 22.0, 900 + i * 100, 440.0
+            sym = f"TSLA270115P{int(strike * 1000):08d}"
+            self.tape.volume[sym], self.tape.oi[sym] = qty * 4, qty * 6
+            row = {"ns": ns, "time": time.strftime("%H:%M:%S", time.localtime(ns / 1e9)), "ticker": "TSLA", "right": "P", "strike": strike,
+                   "exp": "2027-01-15", "price": price, "size": qty, "money": price * qty * 100, "multi": False, "symbol": sym,
+                   "side": "bear", "q": [price, price + 0.4, ns - 150_000_000], "deep": False, "how": "", "codes": "",
+                   "ultra": lt.ultra("option", "TSLA", price * qty * 100)}
+            self.tape.options.add([((sym, ns, price, qty), row)])
+
+    def _leg(self, t, right, strike, price, qty, side, ns, multi=False, exp="2027-01-15"):
+        sym = f"{t}{exp[2:4]}{exp[5:7]}{exp[8:]}{right}{int(round(strike * 1000)):08d}"
+        self.tape.volume.setdefault(sym, qty * 4)
+        self.tape.oi.setdefault(sym, qty * 6)
+        q = [price - 0.4, price, ns - 150_000_000] if side == "bull" else [price, price + 0.4, ns - 150_000_000]
+        row = {"ns": ns, "time": time.strftime("%H:%M:%S", time.localtime(ns / 1e9)), "ticker": t, "right": right, "strike": float(strike),
+               "exp": exp, "price": price, "size": qty, "money": price * qty * 100, "multi": multi, "symbol": sym,
+               "side": side, "q": q, "deep": False, "how": "", "codes": "", "ultra": lt.ultra("option", t, price * qty * 100)}
+        return (sym, ns, price, qty), row
+
+    def polish(self):
+        """固定样本：NVDA 150 Call 成交价一路抬高的 3 笔 → 追价连击；SPY 590 Put 成交价一路走低的 3 笔 → 砸盘连击；
+        SPX 5800/6000 箱式借贷（默认藏起来）；SPY 暗池一笔 45 分钟后才上报 → 延迟上报 +45m。"""
+        base = time.time_ns()
+        for i, price in enumerate((8.10, 8.45, 8.90)):
+            ns = base - (12 - i * 4) * 60 * 1_000_000_000 + 11 + i
+            self.tape.options.add([self._leg("NVDA", "C", 155.0, price, 1500 + i * 100, "bull", ns)])
+        for i, price in enumerate((9.60, 9.20, 8.75)):
+            ns = base - (11 - i * 4) * 60 * 1_000_000_000 + 21 + i
+            self.tape.options.add([self._leg("SPY", "P", 590.0, price, 3000 + i * 200, "bull", ns)])
+        ns = base - 9 * 60 * 1_000_000_000 + 31
+        box = [self._leg("SPX", "C", 5800.0, 210.0, 2000, "bull", ns, True),
+               self._leg("SPX", "C", 6000.0, 95.0, 2000, "bear", ns, True),
+               self._leg("SPX", "P", 6000.0, 150.0, 2000, "bull", ns, True),
+               self._leg("SPX", "P", 5800.0, 60.0, 2000, "bear", ns, True)]
+        self.tape.options.add(box)
+        trade_ns = base - 50 * 60 * 1_000_000_000
+        price, size = 594.80, 60_000
+        row = {"ns": trade_ns, "time": time.strftime("%H:%M:%S", time.localtime(trade_ns / 1e9)), "ticker": "SPY", "price": price,
+               "size": size, "money": price * size, "when": "", "side": "bull", "q": (594.78, 594.84), "ultra": lt.ultra("dark", "SPY", price * size),
+               "report_ns": trade_ns + 45 * 60 * 1_000_000_000, "conditions": ["@", "Z"]}
+        self.tape.dark.add([(("SPY", trade_ns, price, size), row)])
+
+    def opening_rules(self):
+        """固定样本（模拟录制端 meta）：
+        AAPL 260 Call：prev_oi 1500、cum_vol 4200、2000 张 → 确认开仓；
+        META 620 Call：盘口 9.00 / 12.00 → 宽价差 (28.6%)，cum_vol 1400 < prev_oi → 不标确认开仓；
+        AMZN 230 Put：quote_source = ewma_fallback → EWMA兜底；历史 OI 缺失，用录制端 prev_oi。"""
+        base = time.time_ns()
+        meta = {}
+
+        def put(t, right, strike, price, qty, side, ns, q, prev_oi, cum_vol, source, drop_hist_oi=False):
+            key, row = self._leg(t, right, strike, price, qty, side, ns)
+            row["q"] = q
+            sym = key[0]
+            if not drop_hist_oi:
+                self.tape.oi[sym] = prev_oi  # 固定样本：不被前面随机样本写过的 OI 覆盖
+            if drop_hist_oi:
+                self.tape.oi.pop(sym, None)
+                self.tape.volume.pop(sym, None)
+            self.tape.options.add([(key, row)])
+            meta[sides.key(sym, ns, price, qty)] = {
+                "symbol": sym, "trade_ns": ns, "price": price, "size": qty, "bid": q[0], "ask": q[1],
+                "quote_source": source, "quote_lag_ms": 120, "prev_oi": prev_oi, "cum_vol": cum_vol,
+                "vol_oi": round(cum_vol / prev_oi, 4) if prev_oi else None,
+                "size_gt_oi": bool(prev_oi and qty > prev_oi)}
+
+        ns = base - 8 * 60 * 1_000_000_000 + 41
+        put("AAPL", "C", 260.0, 6.40, 2000, "bull", ns, [6.10, 6.40, ns - 120_000_000], 1500, 4200, "live")
+        ns = base - 7 * 60 * 1_000_000_000 + 42
+        put("META", "C", 620.0, 11.60, 1000, "bull", ns, [9.00, 12.00, ns - 120_000_000], 5000, 1400, "snapshot")
+        ns = base - 6 * 60 * 1_000_000_000 + 43
+        put("AMZN", "P", 230.0, 5.20, 2500, "bear", ns, [5.20, 5.50, ns - 120_000_000], 900, 2600, "ewma_fallback", True)
+        self.tape.recorded_meta = lt.index_recorded_meta(meta)
+
     def state(self):
         self.tick()
         self.tape.made = (-1, 0.0)
-        return self.tape.state() | {"day": "演示", "option_day": "演示", "option_live": True, "live": True, "index": [{"ticker": x, "price": 100.0, "chg": 0.004} for x in lt.TOP],
+        walls = self.tape.gex_walls() | lt.demo_gex_walls()  # 演示模式用固定的演示期权墙，保证演示里看得到翻转位
+        return self.tape.state() | {"gex_walls": walls, "day": "演示", "option_day": "演示", "option_live": True, "live": True, "index": [{"ticker": x, "price": 100.0, "chg": 0.004} for x in lt.TOP],
                                     "lag": 2.1, "option_ready": True, "dark_ready": "", "stale": False}
+
+# ---------- 顶部大盘条：SPY / QQQ / IWM / VIX ----------
+MARKET_BAR = [("SPY", "SPY"), ("QQQ", "QQQ"), ("IWM", "IWM"), ("VIX", "^VIX")]
+MARKET_TTL = 60.0  # 行情最多每 60 秒刷新一次
+MARKET_RETRY = 30.0  # 取数失败后至少等 30 秒再试
+VIX_FALLBACK = {"SPY"}  # 没有本地 ATM IV 时，只有 SPY 用 VIX 估算；QQQ / IWM 没有 IV 就留空
+_market = {"quotes": {}, "attempt": 0.0, "busy": False, "ok_at": 0.0, "error": ""}
+_market_lock = threading.Lock()
+_iv_cache: dict = {"at": 0.0, "data": {}}
+
+
+def expected_move(price, iv=None, vix=None, allow_vix: bool = True) -> dict:
+    """1-Day Expected Move = 年化 IV / sqrt(252)。
+
+    iv：本地期权链的 ATM IV（小数，如 0.1158）；没有 IV 且 allow_vix 时用 VIX / 100 估算。
+    两者都没有就全部返回 None，绝不编数字。expected_move_pct 单位是百分数（0.73 表示 ±0.73%）。
+    """
+    import math
+    sigma, src = None, None
+    try:
+        if iv is not None and math.isfinite(float(iv)) and 0 < float(iv) < 5:
+            sigma, src = float(iv), "iv"
+    except (TypeError, ValueError):
+        pass
+    try:
+        if sigma is None and allow_vix and vix is not None and math.isfinite(float(vix)) and float(vix) > 0:
+            sigma, src = float(vix) / 100.0, "vix_est"
+    except (TypeError, ValueError):
+        pass
+    if sigma is None:
+        return {"expected_move_pct": None, "expected_move_low": None, "expected_move_high": None, "em_source": None}
+    frac = sigma / math.sqrt(252)
+    out = {"expected_move_pct": round(frac * 100, 2), "expected_move_low": None, "expected_move_high": None, "em_source": src}
+    try:
+        if price is not None and float(price) > 0:
+            out["expected_move_low"] = round(float(price) * (1 - frac), 2)
+            out["expected_move_high"] = round(float(price) * (1 + frac), 2)
+    except (TypeError, ValueError):
+        pass
+    return out
+
+
+def _csv_num(v):
+    try:
+        x = float(str(v).strip())
+        return x if x == x else None
+    except (TypeError, ValueError):
+        return None
+
+
+def load_atm_iv(root=ROOT) -> dict[str, dict]:
+    """本地免费数据里的 ATM IV：data/options_daily 的 ATM_IV 和 data/options_chain 的 近月平值IV，同一标的取日期最新的。"""
+    import csv
+    best: dict[str, dict] = {}
+
+    def put(t, day, iv, source):
+        iv = _csv_num(iv)
+        if not t or iv is None or not (0 < iv < 5):
+            return
+        old = best.get(t)
+        if old is None or str(day or "") >= old["as_of"]:
+            best[t] = {"iv": iv, "as_of": str(day or ""), "source": source}
+    try:
+        for p in sorted((Path(root) / "data" / "options_daily").glob("*.csv"))[-10:]:
+            with open(p, encoding="utf-8-sig", newline="") as f:
+                for r in csv.DictReader(f):
+                    if not str(r.get("问题") or "").strip():
+                        put(str(r.get("代码") or "").strip().upper(), r.get("日期") or p.stem, r.get("ATM_IV"), "options_daily")
+    except Exception:  # noqa: BLE001
+        pass
+    for t in ("SPY", "QQQ", "IWM"):
+        try:
+            p = Path(root) / "data" / "options_chain" / f"{t}.csv"
+            if p.is_file():
+                with open(p, encoding="utf-8-sig", newline="") as f:
+                    rows = list(csv.DictReader(f))
+                for r in reversed(rows[-5:]):
+                    if _csv_num(r.get("近月平值IV")):
+                        put(t, r.get("日期"), r.get("近月平值IV"), "options_chain")
+                        break
+        except Exception:  # noqa: BLE001
+            pass
+    return best
+
+
+def atm_iv_cached() -> dict[str, dict]:
+    if time.time() - _iv_cache["at"] > 300:
+        try:
+            _iv_cache["data"] = load_atm_iv()
+        except Exception:  # noqa: BLE001
+            _iv_cache["data"] = {}
+        _iv_cache["at"] = time.time()
+    return _iv_cache["data"]
+
+
+def parse_yahoo_chart(doc: dict) -> dict | None:
+    """Yahoo v8 chart（1d / 5d）→ {price, change_pct}。涨跌幅 = 现价 / 上一个交易日收盘 − 1。"""
+    res = ((doc or {}).get("chart") or {}).get("result") or []
+    if not res or not isinstance(res[0], dict):
+        return None
+    r = res[0]
+    meta = r.get("meta") or {}
+    closes = [c for c in (((r.get("indicators") or {}).get("quote") or [{}])[0].get("close") or []) if isinstance(c, (int, float)) and c > 0]
+    price = meta.get("regularMarketPrice")
+    if not isinstance(price, (int, float)) or price <= 0:
+        price = closes[-1] if closes else None
+    if price is None:
+        return {"price": None, "change_pct": None}
+    prev = None
+    if closes:
+        # 最后一根日线就是当前这一天（收盘≈现价）时，上一日收盘是倒数第二根；否则最后一根就是上一日收盘
+        if abs(closes[-1] - price) <= max(0.01, price * 1e-4):
+            prev = closes[-2] if len(closes) >= 2 else None
+        else:
+            prev = closes[-1]
+    if prev is None and isinstance(meta.get("chartPreviousClose"), (int, float)) and meta["chartPreviousClose"] > 0 and len(closes) < 2:
+        prev = meta["chartPreviousClose"]
+    chg = round((price / prev - 1) * 100, 2) if prev else None
+    return {"price": round(float(price), 2), "change_pct": chg}
+
+
+def fetch_yahoo_quote(yahoo_symbol: str, timeout: float = 4.0) -> dict | None:
+    import urllib.parse
+    import urllib.request
+    url = "https://query1.finance.yahoo.com/v8/finance/chart/" + urllib.parse.quote(yahoo_symbol) + "?interval=1d&range=5d"
+    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0", "Accept": "application/json"})
+    with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310
+        return parse_yahoo_chart(json.loads(resp.read().decode("utf-8")))
+
+
+def refresh_market_quotes(fetch=None) -> None:
+    """后台线程里跑：逐个取 4 个行情；某个失败就保留它上一次的好数据。"""
+    fetch = fetch or fetch_yahoo_quote
+    got, errors = {}, []
+    for sym, ysym in MARKET_BAR:
+        try:
+            q = fetch(ysym)
+            if q and q.get("price") is not None:
+                got[sym] = q | {"at": time.time()}
+        except Exception as e:  # noqa: BLE001
+            errors.append(f"{sym}:{type(e).__name__}")
+    with _market_lock:
+        _market["quotes"].update(got)
+        if got:
+            _market["ok_at"] = time.time()
+        _market["error"] = ",".join(errors)
+        _market["busy"] = False
+
+
+def kick_market_refresh() -> None:
+    """不阻塞 /data：到了刷新时间就开一个后台线程去取，页面先拿缓存。"""
+    now = time.time()
+    with _market_lock:
+        if _market["busy"]:
+            return
+        age = now - _market["attempt"]
+        wait = MARKET_TTL if _market["ok_at"] >= _market["attempt"] and _market["attempt"] else MARKET_RETRY
+        if _market["attempt"] and age < wait:
+            return
+        _market["busy"], _market["attempt"] = True, now
+    threading.Thread(target=refresh_market_quotes, daemon=True).start()
+
+
+def build_market_bar(quotes: dict, walls: dict, ivs: dict, vix_price=None) -> list[dict]:
+    out = []
+    for sym, _ in MARKET_BAR:
+        q = quotes.get(sym) or {}
+        price = q.get("price")
+        row = {"symbol": sym, "price": price, "change_pct": q.get("change_pct"),
+               "gamma_regime": None, "call_wall": None, "put_wall": None, "gamma_flip": None,
+               "walls_as_of": None}
+        if sym != "VIX":
+            w = (walls or {}).get(sym) or {}
+            gex = w.get("net_gex")
+            row |= {"gamma_regime": None if gex is None else ("pos" if gex >= 0 else "neg"),
+                    "call_wall": w.get("call_wall"), "put_wall": w.get("put_wall"), "gamma_flip": w.get("gamma_flip"),
+                    "walls_as_of": w.get("as_of") or None}
+            iv = ((ivs or {}).get(sym) or {}).get("iv")
+            row |= expected_move(price, iv, vix_price, allow_vix=sym in VIX_FALLBACK)
+            row["iv_as_of"] = ((ivs or {}).get(sym) or {}).get("as_of") if iv is not None else None
+        else:
+            row |= {"expected_move_pct": None, "expected_move_low": None, "expected_move_high": None, "em_source": None}
+        out.append(row)
+    return out
+
+
+def demo_market_bar() -> list[dict]:
+    """演示数据：SPY 正Gamma、QQQ 负Gamma、IWM 正Gamma、VIX 21.4（≥20 警示样式）。"""
+    quotes = {"SPY": {"price": 598.40, "change_pct": 0.42}, "QQQ": {"price": 521.15, "change_pct": -0.68},
+              "IWM": {"price": 226.35, "change_pct": 0.35}, "VIX": {"price": 21.4, "change_pct": 6.85}}
+    walls = {"SPY": {"net_gex": 4.1e9, "call_wall": 600.0, "put_wall": 585.0, "gamma_flip": 590.0, "as_of": "演示"},
+             "QQQ": {"net_gex": -1.1e9, "call_wall": 525.0, "put_wall": 505.0, "gamma_flip": 522.0, "as_of": "演示"},
+             "IWM": {"net_gex": 3.2e8, "call_wall": 230.0, "put_wall": 220.0, "gamma_flip": 223.0, "as_of": "演示"}}
+    ivs = {"SPY": {"iv": 0.1302, "as_of": "演示"}, "QQQ": {"iv": 0.1715, "as_of": "演示"}, "IWM": {"iv": 0.2150, "as_of": "演示"}}
+    rows = build_market_bar(quotes, walls, ivs, quotes["VIX"]["price"])
+    for r in rows:
+        r["demo"] = True
+    return rows
+
+
+def market_bar(source, state: dict) -> list[dict]:
+    try:
+        if isinstance(source, Demo):
+            return demo_market_bar()
+        kick_market_refresh()
+        with _market_lock:
+            quotes = {k: dict(v) for k, v in _market["quotes"].items()}
+        vix = (quotes.get("VIX") or {}).get("price")
+        return build_market_bar(quotes, state.get("gex_walls") or {}, atm_iv_cached(), vix)
+    except Exception:  # noqa: BLE001  大盘条出错绝不影响大单窗口
+        return build_market_bar({}, {}, {}, None)
+
+
+
+# ---------- 大资金流：Net Call / Net Put 潮汐、每日记录、Top 5 ----------
+_flow_history: dict = {}
+
+
+def _history() -> fv.DailyFlowHistory:
+    path = fv.history_path(ROOT)
+    h = _flow_history.get(str(path))
+    if h is None:
+        h = _flow_history[str(path)] = fv.DailyFlowHistory(path)
+    return h
+
+
+def all_slim_orders(source) -> list[dict]:
+    """全天所有期权大单（页面列表只给最新 300 笔，资金流要用全天）。"""
+    tape = source.tape if isinstance(source, Demo) else source
+    today = lt.date.fromisoformat(tape.opt_day) if getattr(tape, "opt_day", None) else None
+    out = []
+    for o in list(getattr(tape, "orders", []) or []):
+        try:
+            spot = tape.context(o)[0] if tape.opt_day else None
+        except Exception:  # noqa: BLE001
+            spot = None
+        slim = lt.slim_order(o, spot=spot, today=today, volume_map=tape.volume, oi_map=tape.oi,
+                             meta_map=getattr(tape, "recorded_meta", None))
+        slim["how"] = o.get("how", "")
+        out.append(slim | {"flow": fv.flow_view(slim)})
+    return out
+
+
+def flow_payload(source, state: dict) -> dict:
+    """给页面的资金流数据；任何错误都不影响大单窗口。"""
+    try:
+        orders = all_slim_orders(source)
+        tape = source.tape if isinstance(source, Demo) else source
+        day = getattr(tape, "opt_day", None)
+        hist = _history()
+        if not isinstance(source, Demo):
+            try:
+                hist.record(day, orders)
+            except Exception:  # noqa: BLE001
+                pass
+        tops = fv.top_flows(orders)
+        return {"tide": fv.tide_bundle(orders), "history": hist.recent(), "top_inflow": tops["inflow"],
+                "top_outflow": tops["outflow"], "dark_top": fv.dark_top(state.get("dark_total") or []), "day": day}
+    except Exception:  # noqa: BLE001
+        return {"tide": {}, "history": [], "top_inflow": [], "top_outflow": [], "dark_top": [], "day": None}
+
+
+def attach_flow_views(state: dict) -> dict:
+    rows = []
+    for r in state.get("options") or []:
+        rows.append(r | {"flow": fv.flow_view(r)})
+    return state | {"options": rows}
 
 
 def hosts(port: int) -> set[str]:
-    """允许的网址：本机，加上用户自己 Tailscale 网络里的这台电脑（手机用，WINDOW_HOST 由 window.ps1 给）。"""
+    """允许的网址：本机，加上用户自己 Tailscale 网络里的这台电脑（手机用，WINDOW_HOST 由 window.ps1 给）。
+
+    每个名字都接受不带端口、:443、:80 和 :端口 四种写法；其他域名一律不认。
+    """
     mine = os.environ.get("WINDOW_HOST", "").strip(". ").lower()
     names = {"127.0.0.1", "localhost"} | ({mine, mine.split(".")[0]} if mine else set())
-    return {f"{n}:{port}" for n in names}
+    # 本机直连带 :端口；经 Tailscale Serve 的 HTTPS 不带端口（或带 :443），HTTP 可能带 :80
+    return {n if p is None else f"{n}:{p}" for n in names for p in (None, port, 443, 80)}
 
 
 def server(source, port: int) -> ThreadingHTTPServer:
@@ -95,13 +535,19 @@ def server(source, port: int) -> ThreadingHTTPServer:
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
             self.server.last = time.time()
-            if self.headers.get("Host") not in hosts(self.server.server_port):
+            if (self.headers.get("Host") or "").strip().lower() not in hosts(self.server.server_port):
                 return self.reply(403, "text/plain", b"")  # 防止别的网页借域名读到
             if self.path == "/":
                 return self.reply(200, "text/html; charset=utf-8", page.read_bytes())
             if self.path == "/data":
-                state = source.state() | {"version": hashlib.sha256(page.read_bytes()).hexdigest()[:12]}  # 换了新版，开着的页面自己刷新
+                base = source.state()
+                walls = fv.sanitize_walls(base.get("gex_walls") or {})  # 离现价过远的 Gamma Flip（如 QQQ 350）不显示
+                base = attach_flow_views(base | {"gex_walls": walls})
+                state = base | {"version": hashlib.sha256(page.read_bytes()).hexdigest()[:12], "market_bar": market_bar(source, base),
+                                "flow": flow_payload(source, base)}  # 换了新版，开着的页面自己刷新
                 return self.reply(200, "application/json", json.dumps(state, ensure_ascii=False, separators=(",", ":")).encode())
+            if self.path == "/api/flow_history":
+                return self.reply(200, "application/json", json.dumps({"history": _history().recent()}, ensure_ascii=False).encode())
             if got := re.fullmatch(r"/card/(\d{1,9})", self.path):
                 return self.reply(200, "application/json", json.dumps(source.card(int(got[1])), ensure_ascii=False).encode())
             if got := re.fullmatch(r"/dark/(\d{1,9})", self.path):
@@ -164,7 +610,7 @@ def connect_github(tape) -> None:
     opened: dict[int, dict] = {}  # 下载过的不再下载
 
     def snapshots(day: str) -> dict:
-        out, done = {"quotes": {}}, set()  # 同一次录制的同一班，最新一份已包含前面的，只下载最新的
+        out, done = {"quotes": {}, "meta": {}}, set()  # 同一次录制的同一班，最新一份已包含前面的，只下载最新的
         et = lt.pd.Timestamp.now(tz=lt.ad.NY)
         now = et.strftime("%H%M") if day == str(et.date()) else "2400"
         for snap in reversed([x for x in sides.SNAPS if x <= now]):
@@ -177,9 +623,10 @@ def connect_github(tape) -> None:
                 if a["id"] not in opened:
                     with zipfile.ZipFile(io.BytesIO(call(f"{GIT}/actions/artifacts/{a['id']}/zip"))) as f:
                         opened.clear() if len(opened) > 6 else None
-                        opened[a["id"]] = open_sealed(f.read("sides.enc"))["quotes"]
+                        opened[a["id"]] = open_sealed(f.read("sides.enc"))
                 done.add(shift)
-                out["quotes"] = opened[a["id"]] | out["quotes"]
+                out["quotes"] = (opened[a["id"]].get("quotes") or {}) | out["quotes"]
+                out["meta"] = dict(opened[a["id"]].get("meta") or {}) | out["meta"]  # 旧的 sides.enc 没有 meta
         return out
     tape.archive = lambda box, day: call(f"{DATA}/contents/{box}/{day}.csv", "-H", "Accept: application/vnd.github.raw")
     tape.snapshots = snapshots
