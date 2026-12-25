@@ -163,7 +163,7 @@ def test_reconcile_adopts_archive(tape):
     tape.dark.add([(("SPY", ns, 700.0, 9000.0), {"ns": ns, "ticker": "SPY", "price": 700.0, "size": 9000.0, "money": 6.3e6, "side": "bear", "when": "", "ultra": False, "time": "10:00:00"})])
 
     def opt(sym, k, side):
-        return dict(zip(os_.COLS, [DAY, "10:00:00.123", "NVDA", sym, "2027-01-15", "看涨", k, 10.0, 2000, 2000000, "", "I", None, None, side, 5000, ""], strict=True))
+        return dict(zip(os_.COLS, [DAY, "10:00:00.123", "NVDA", sym, "2027-01-15", "看涨", k, 10.0, 2000, 2000000, "", "I", None, None, side, 5000, "", "", ""], strict=True))
 
     def dark(at, when, size, side, void=""):
         return dict(zip(ds.COLS, [DAY, at, "SPY", when, 700.0, size, round(700.0 * size), "", void, None, None, side], strict=True))
