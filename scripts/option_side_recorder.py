@@ -35,7 +35,8 @@ from quant_lab import option_sides as sides  # noqa: E402
 from quant_lab import sip_sessions as ss  # noqa: E402
 
 URL = "wss://stream.data.alpaca.markets/v1beta1/opra"
-ROOTS = {r for t in lm.OPTIONS for r in lm.ROOTS.get(t, (t,))}
+_FOCUS = [x.strip() for x in (ROOT / "focus.txt").read_text(encoding="utf-8").splitlines()] if (ROOT / "focus.txt").is_file() else []
+ROOTS = {r for t in dict.fromkeys(lm.OPTIONS + [x for x in _FOCUS if x and not x.startswith("#")]) for r in lm.ROOTS.get(t, (t,))}
 
 
 POLL_TOP = 2000  # 每秒记报价的合约数：20 次请求，远低于每分钟 1 万次的上限
