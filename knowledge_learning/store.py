@@ -17,6 +17,8 @@ class KnowledgeStore:
         self.db = sqlite3.connect(self.path)
         self.db.row_factory = sqlite3.Row
         self._initialize()
+        from .math_store import initialize_math
+        initialize_math(self.db)
 
     def close(self):
         self.db.close()
