@@ -87,6 +87,7 @@ nav{gap:5px;flex-wrap:wrap;align-items:center}nav>*{flex:1 1 0;min-height:34px;p
 .be{color:#c9d3dd}.be b{color:var(--fg)}
 #walls{display:flex;flex-wrap:wrap;gap:5px 8px;padding:6px 12px;border-bottom:1px solid var(--line);font-size:12.5px;align-items:center}
 #walls[hidden],#netprem[hidden]{display:none}
+#mktsma{display:flex;flex-wrap:wrap;gap:2px 12px;padding:3px 2px 0;font-size:11.5px;align-items:center}#mktsma[hidden]{display:none}#mktsma .sg,#walls .sg{white-space:nowrap}#mktsma .st,#walls .st{font-weight:600;margin-right:4px}.sma{margin-left:5px}.sma b{font-weight:600}
 .wg{display:flex;flex-wrap:wrap;gap:3px 8px;align-items:baseline;padding:2px 8px;border:1px solid var(--line);border-radius:8px;background:#0e1318}
 .wg .wt{font-weight:700}.wg .wl{color:var(--dim)}.wg b{font-weight:600}
 .wg .rg{padding:0 6px;border-radius:999px;font-size:11px;border:1px solid var(--line)}.wg .rg.pos{border-color:#2c6b48;color:var(--up)}.wg .rg.neg{border-color:#7a3a3d;color:#ff9b9e}
@@ -247,7 +248,7 @@ main[data-tab=t] #dflow,main[data-tab=o] #dflow{display:none!important}
 </style></head><body>
 <header><h1>实时大单</h1><span id="state">正在连接…</span><span id="index"></span>
 <nav><button id="top" title="只看 SPY、QQQ、IWM、SMH、TSLA、SPCX，声音也只为它们响">重点</button><button id="act" title="只看方向清晰（中/高置信）、非场内对敲、报价新鲜且金额 ≥1000 万的大单">异常大单</button><button id="filters" aria-expanded="false" aria-controls="fmore" title="展开或收起更多筛选和设置">筛选<span id="fbadge"></span></button><span id="fmore"><button id="nofr" title="隐藏场内 FLOOR、对敲 CROSS 和展期/移仓的期权单；净流柱同步更新">藏场内/展期</button><button id="oneleg" title="只看只有一条腿的期权单，隐藏多腿价差等组合；不影响暗池">仅单腿</button><button id="byamt" title="按金额从大到小排；关闭时按时间，最新在前">按金额</button><select id="pick" aria-label="选股票"><option value="">全部股票</option></select><button id="sound">声音：关</button></span></nav></header>
-<div id="mkt" aria-label="大盘状态"><div id="mktpills"></div><div id="mktd" hidden></div></div>
+<div id="mkt" aria-label="大盘状态"><div id="mktpills"></div><div id="mktsma" hidden></div><div id="mktd" hidden></div></div>
 <div id="tabs"><button data-t="o" class="on">期权</button><button data-t="d">暗池</button><button data-t="t">合计</button></div>
 <main data-tab="o">
 <div id="top5" hidden></div>
@@ -412,6 +413,10 @@ function darkRows(b){const f=document.createDocumentFragment(),tr=totDark(b);con
  return f}
 function toggleDark(tr){const k=tr.dataset.dk;if(openDark.has(k))openDark.delete(k);else openDark.add(k);redraw()}
 const px=v=>v==null||v===''?'—':Number(v).toLocaleString(undefined,{maximumFractionDigits:2});
+function smaNodes(o,spot){const out=[];for(const n of [20,50,200]){const v=o?o['sma'+n]:null;if(v==null)continue;const b=el('span','sma');b.append(el('span','wl','SMA'+n),' ',el('b',spot==null?'':(Number(spot)>=Number(v)?'up':'down'),mpx(v)));out.push(b)}return out}
+function drawMarketSma(rows){const box=$('mktsma'),f=document.createDocumentFragment();let any=false;
+ for(const r of rows){if(r.symbol==='VIX')continue;const ns=smaNodes(r,r.price);if(!ns.length)continue;any=true;const g=el('span','sg');g.append(el('span','st',r.symbol),...ns);g.title='本地日线收盘价均线；绿 = 现价在均线上方，红 = 现价在均线下方';f.append(g)}
+ box.hidden=!any;box.replaceChildren(f)}
 function drawWalls(s){const box=$('walls'),all=s.gex_walls||{};let names=[];
  if(pick)names=[pick];else{const pool=(top6?tops:(s.top||[])).filter(t=>all[t]);names=pool.slice(0,4);if(!names.length)names=Object.keys(all).slice(0,3)}
  const items=names.map(t=>all[t]).filter(w=>w&&(w.call_wall!=null||w.put_wall!=null||w.gamma_flip!=null));
@@ -422,6 +427,7 @@ function drawWalls(s){const box=$('walls'),all=s.gex_walls||{};let names=[];
   if(w.put_wall!=null)g.append(el('span','wl','Put Wall'),el('b','down',px(w.put_wall)));
   if(w.gamma_flip!=null)g.append(el('span','wl','Gamma Flip'),el('b','',px(w.gamma_flip)));
   if(w.regime)g.append(el('span','rg '+(w.net_gex>=0?'pos':'neg'),w.regime));
+  g.append(...smaNodes(w,w.spot));
   if(w.as_of)g.title='数据日期 '+w.as_of+(w.source==='demo'?'（演示）':'');
   f.append(g)}
  box.replaceChildren(f)}
@@ -608,7 +614,7 @@ function drawMarket(s){
   if(r.change_pct!=null)b.append(el('span','mc '+(r.change_pct>=0?'up':'down'),mpct(r.change_pct)));
   if(!vix&&(r.gamma_regime==='pos'||r.gamma_regime==='neg'))b.append(el('span','mg '+r.gamma_regime,r.gamma_regime==='pos'?'正Gamma':'负Gamma'));
   f.append(b)}
- box.replaceChildren(f);
+ box.replaceChildren(f);drawMarketSma(rows);
  const d=$('mktd'),r=rows.find(x=>x.symbol===mktOpen);d.hidden=!r;
  if(!r){d.replaceChildren();return}
  const g=document.createDocumentFragment();g.append(el('b','',r.symbol));
