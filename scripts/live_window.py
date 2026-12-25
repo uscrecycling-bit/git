@@ -89,7 +89,10 @@ class Demo:
             t, size = random.choice(dark_names()), random.choice([12_000, 28_000, 140_000])
             base = self.SPOTS.get(t, 500.0)
             price = round(base * random.choice([0.985, 0.992, 1.0, 1.0, 1.006, 1.012]) + random.choice([-0.03, 0, 0.02]), 2)  # 几个价位，演示暗池关键价位
-            row = {"ns": ns, "time": clock, "ticker": t, "price": price, "size": size, "money": price * size, "when": "", "side": side, "q": (499.98, 500.04), "ultra": lt.ultra("dark", t, price * size)}
+            tick = round(max(0.01, base * 0.0001), 2)
+            q = {"bull": (round(price - tick, 2), price), "bear": (price, round(price + tick, 2)),
+                 "mid": (round(price - tick, 2), round(price + tick, 2))}.get(side)  # unk：没有报价 → ?
+            row = {"ns": ns, "time": clock, "ticker": t, "price": price, "size": size, "money": price * size, "when": "", "side": side, "q": q, "ultra": lt.ultra("dark", t, price * size)}
             self.tape.dark.add([((t, ns, price, size), row)])
             return
         t = random.choice(lm.OPTIONS)
@@ -465,6 +468,7 @@ def market_bar(source, state: dict) -> list[dict]:
 
 # ---------- 大资金流：Net Call / Net Put 潮汐、每日记录、Top 5 ----------
 _flow_history: dict = {}
+_dark_flow_history: dict = {}
 _oi_history: dict = {}
 
 
@@ -504,6 +508,36 @@ def oi_change_payload(source, orders: list[dict] | None = None) -> dict:
         return fv.verify_oi_change(hist.load(), day, today_oi)
     except Exception:  # noqa: BLE001
         return empty
+
+
+def _dark_history() -> fv.DailyDarkFlowHistory:
+    path = fv.dark_history_path(ROOT)
+    h = _dark_flow_history.get(str(path))
+    if h is None:
+        h = _dark_flow_history[str(path)] = fv.DailyDarkFlowHistory(path)
+    return h
+
+
+def all_dark_rows(source) -> list[dict]:
+    """全天所有暗池大单（页面列表只给最新 300 笔，暗池资金图要用全天）。"""
+    tape = source.tape if isinstance(source, Demo) else source
+    return [lt.slim_dark(r) for r in tape.dark.all()]
+
+
+def dark_flow_payload(source) -> dict:
+    """暗池 Dark Buy / Dark Sell 今日分时与每日记录；演示模式不落盘。"""
+    try:
+        rows = all_dark_rows(source)
+        tape = source.tape if isinstance(source, Demo) else source
+        hist = _dark_history()
+        if not isinstance(source, Demo):
+            try:
+                hist.record(getattr(tape, "day", None), rows)
+            except Exception:  # noqa: BLE001
+                pass
+        return {"tide": fv.dark_tide_bundle(rows), "history": hist.recent(), "totals": fv.dark_daily_totals(rows)}
+    except Exception:  # noqa: BLE001
+        return {"tide": {}, "history": [], "totals": {"dark_buy": 0.0, "dark_sell": 0.0, "net_flow": 0.0, "trade_count": 0, "print_count": 0}}
 
 
 def all_slim_orders(source) -> list[dict]:
@@ -548,7 +582,8 @@ def attach_flow_views(state: dict) -> dict:
     rows = []
     for r in state.get("options") or []:
         rows.append(r | {"flow": fv.flow_view(r)})
-    return state | {"options": rows}
+    dark = [r | {"dark": fv.dark_view(r)} for r in state.get("dark") or []]
+    return state | {"options": rows, "dark": dark}
 
 
 def hosts(port: int) -> set[str]:
@@ -577,10 +612,13 @@ def server(source, port: int) -> ThreadingHTTPServer:
                 walls = fv.sanitize_walls(base.get("gex_walls") or {})  # 离现价过远的 Gamma Flip（如 QQQ 350）不显示
                 base = attach_flow_views(base | {"gex_walls": walls})
                 state = base | {"version": hashlib.sha256(page.read_bytes()).hexdigest()[:12], "market_bar": market_bar(source, base),
-                                "flow": flow_payload(source, base)}  # 换了新版，开着的页面自己刷新
+                                "flow": flow_payload(source, base),
+                                "dark_flow": dark_flow_payload(source)}  # 换了新版，开着的页面自己刷新
                 return self.reply(200, "application/json", json.dumps(state, ensure_ascii=False, separators=(",", ":")).encode())
             if self.path == "/api/oi_change":
                 return self.reply(200, "application/json", json.dumps(oi_change_payload(source), ensure_ascii=False).encode())
+            if self.path == "/api/dark_flow_history":
+                return self.reply(200, "application/json", json.dumps({"history": _dark_history().recent()}, ensure_ascii=False).encode())
             if self.path == "/api/flow_history":
                 return self.reply(200, "application/json", json.dumps({"history": _history().recent()}, ensure_ascii=False).encode())
             if got := re.fullmatch(r"/card/(\d{1,9})", self.path):

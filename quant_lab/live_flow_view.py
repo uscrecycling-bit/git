@@ -580,3 +580,183 @@ def verify_oi_change(history: dict, today: str | None, today_oi: dict) -> dict:
                      "status": status, "label": label, "oi_text": oi_text, "tier": r.get("tier"), "line": line})
     rows.sort(key=lambda r: -float(r.get("money") or 0))
     return {"prior_day": day, "today": today, "rows": rows}
+
+
+# ---------- 暗池买卖分辨（Lee-Ready / 实时正股 NBBO）与暗池资金图 ----------
+DARK_HISTORY_KEEP = 30
+DARK_HISTORY_SHOW = 30
+DARK_LATE_CODES = frozenset({"Z", "L", "U", "P"})  # 与 live_tape.DARK_LATE_CODES 一致
+DARK_DELAY_MIN = 5.0  # 上报比成交晚 ≥5 分钟算延迟上报（与 live_tape.DARK_DELAY_MIN 一致）
+DARK_BADGE = {"buy": "BUY", "sell": "SELL", "unk": "?"}
+
+
+def _fnum(v):
+    try:
+        f = float(v)
+    except (TypeError, ValueError):
+        return None
+    return None if f != f else f
+
+
+def dark_quote(r: dict) -> tuple:
+    """暗池单成交前的正股 NBBO：(bid, ask)。原始行存 q=(bp, ap)，展示行可带 bid / ask。"""
+    q = r.get("q")
+    if isinstance(q, (list, tuple)) and len(q) >= 2:
+        return q[0], q[1]
+    return r.get("bid"), r.get("ask")
+
+
+def dark_delayed(r: dict) -> bool:
+    """延迟 / 乱序上报：已算好的 is_delayed，或延迟 ≥5 分钟，或条件码 Z、L、U、P。"""
+    if r.get("is_delayed"):
+        return True
+    delay = _fnum(r.get("report_delay_min"))
+    trade_ns, report_ns = r.get("trade_ns") or r.get("ns"), r.get("report_ns")
+    if delay is None and report_ns and trade_ns:
+        try:
+            delay = (int(report_ns) - int(trade_ns)) / 60e9
+        except (TypeError, ValueError):
+            delay = None
+    if delay is not None and delay >= DARK_DELAY_MIN:
+        return True
+    found: set[str] = set()
+    for conds in (r.get("conditions"), r.get("codes")):
+        if isinstance(conds, str):
+            conds = [c.strip() for c in conds.replace(",", " ").split()]
+        try:
+            found |= {str(c).strip().upper() for c in (conds or [])}
+        except TypeError:
+            pass
+    return bool(DARK_LATE_CODES & found)
+
+
+def dark_side(r: dict) -> dict:
+    """暗池买卖方向：dir ∈ buy / sell / unk，badge ∈ BUY / SELL / ?，label 为盘口位置标签。
+
+    - 延迟上报（Delayed）：绝不用当前/过期盘口打分 → ? · Delayed
+    - 报价缺失、0/0、ask <= bid、宽价差（>15%）、成交价远超盘口 → ?
+    - price >= ask 或 pos >= 0.75 → BUY（Ask / Near Ask）
+    - price <= bid 或 pos <= 0.25 → SELL（Bid / Near Bid）
+    - 0.25 < pos < 0.75 → ? · Mid
+    不用「上一笔成交价」tick 规则兜底：没有可靠盘口就不猜方向。
+    """
+    bid, ask = dark_quote(r)
+    got = nbbo.nbbo_score(r.get("price"), bid, ask)
+    base = {"nbbo_pos": got["nbbo_pos"], "spread_pct": got["spread_pct"], "wide_spread": bool(got["wide_spread"]),
+            "bid": _fnum(bid), "ask": _fnum(ask)}
+    if dark_delayed(r):
+        return base | {"dir": "unk", "badge": "?", "label": "Delayed", "delayed": True}
+    lab = got["side_label"]
+    if lab in ("Ask", "Near Ask"):
+        d = "buy"
+    elif lab in ("Bid", "Near Bid"):
+        d = "sell"
+    else:
+        d = "unk"
+        lab = "Mid" if lab == "Mid" else ("Wide Spread" if got["wide_spread"] else "")
+    return base | {"dir": d, "badge": DARK_BADGE[d], "label": lab, "delayed": False}
+
+
+def dark_view(r: dict) -> dict:
+    s = dark_side(r)
+    shares = _fnum(r.get("size"))
+    return s | {"shares": int(round(shares)) if shares is not None else None, "amount": usd(r.get("money"))}
+
+
+def dark_tide_bundle(rows: list[dict]) -> dict:
+    out = {"ALL": _dark_series(list(rows or []))}
+    for t in sorted({str(r.get("ticker")) for r in rows or [] if r.get("ticker")}):
+        out[t] = _dark_series([r for r in rows if str(r.get("ticker")) == t])
+    return out
+
+
+def _dark_series(rows: list[dict], step: int = 5) -> dict:
+    start, end = 9 * 60 + 30, 16 * 60
+    n = (end - start) // step
+    buy, sell, cnt = [0.0] * n, [0.0] * n, [0] * n
+    used = 0
+    for r in rows:
+        s = dark_side(r)
+        if s["dir"] not in ("buy", "sell"):
+            continue
+        m = _minutes(r.get("time"))
+        if m is None:
+            continue
+        i = min(max((m - start) // step, 0), n - 1)
+        money = float(r.get("money") or 0)
+        if s["dir"] == "buy":
+            buy[i] += money
+        else:
+            sell[i] += money
+        cnt[i] += 1
+        used += 1
+    pts, c1, c2 = [], 0.0, 0.0
+    last = max((i for i in range(n) if cnt[i]), default=-1)
+    for i in range(last + 1):
+        c1 += buy[i]
+        c2 += sell[i]
+        mm = start + (i + 1) * step
+        pts.append({"t": format(mm // 60, "02d") + ":" + format(mm % 60, "02d"), "dark_buy": round(c1, 2), "dark_sell": round(c2, 2)})
+    return {"points": pts, "dark_buy": round(c1, 2), "dark_sell": round(c2, 2), "net_flow": round(c1 - c2, 2),
+            "trade_count": used, "print_count": len(rows)}
+
+
+def dark_daily_totals(rows: list[dict]) -> dict:
+    s = _dark_series(list(rows or []))
+    return {"dark_buy": s["dark_buy"], "dark_sell": s["dark_sell"], "net_flow": s["net_flow"],
+            "trade_count": s["trade_count"], "print_count": s["print_count"]}
+
+
+def dark_history_path(root: Path) -> Path:
+    env = os.environ.get("LIVE_WINDOW_DARK_FLOW_HISTORY_PATH", "").strip()
+    return Path(env) if env else Path(root) / "data" / "live_window" / "daily_dark_flow.json"
+
+
+class DailyDarkFlowHistory:
+    """按交易日保存全市场暗池 Dark Buy / Dark Sell（原子写入，最多每 30 秒一次，保留最近 30 个交易日）。"""
+
+    def __init__(self, path: Path):
+        self.path = Path(path)
+        self.lock = threading.Lock()
+        self.last_write = 0.0
+        self.last_sig = None
+
+    def load(self) -> dict:
+        try:
+            doc = json.loads(self.path.read_text(encoding="utf-8"))
+            days = doc.get("days", doc) if isinstance(doc, dict) else {}
+            return {k: v for k, v in days.items() if isinstance(v, dict) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", str(k))}
+        except Exception:  # noqa: BLE001
+            return {}
+
+    def record(self, day: str | None, rows: list[dict], now: float | None = None, force: bool = False) -> bool:
+        """当天没有任何暗池大单时不写（休市 / 节假日不留 0 记录）。"""
+        if not day or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", str(day)) or not rows:
+            return False
+        totals = dark_daily_totals(rows)
+        now = time.time() if now is None else now
+        sig = (day, totals["dark_buy"], totals["dark_sell"], totals["trade_count"], len(rows))
+        with self.lock:
+            if not force and self.last_sig is not None and now - self.last_write < WRITE_EVERY:
+                return False
+            if sig == self.last_sig and not force:
+                return False
+            days = self.load()
+            days[day] = {"date": day, **totals,
+                         "updated_at": datetime.fromtimestamp(now).astimezone().isoformat(timespec="seconds")}
+            keep = dict(sorted(days.items())[-DARK_HISTORY_KEEP:])
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            fd, tmp = tempfile.mkstemp(dir=self.path.parent, prefix=".dark_flow_", suffix=".tmp")
+            try:
+                with os.fdopen(fd, "w", encoding="utf-8") as f:
+                    json.dump({"days": keep}, f, ensure_ascii=False, indent=1)
+                os.replace(tmp, self.path)
+            finally:
+                if os.path.exists(tmp):
+                    os.unlink(tmp)
+            self.last_write, self.last_sig = now, sig
+            return True
+
+    def recent(self, limit: int = DARK_HISTORY_SHOW) -> list[dict]:
+        days = self.load()
+        return [days[k] | {"date": k} for k in sorted(days)[-limit:]]

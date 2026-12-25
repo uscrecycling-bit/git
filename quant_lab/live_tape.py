@@ -735,8 +735,10 @@ def slim_order(o: dict, spot: float | None = None, today: date | None = None,
 
 
 def slim_dark(r: dict) -> dict:
+    q = r.get("q")
+    bid, ask = (q[0], q[1]) if isinstance(q, (list, tuple)) and len(q) >= 2 else (None, None)
     return ({k: r[k] for k in ("id", "time", "ticker", "price", "size", "money", "when", "side", "ultra")}
-            | {"line": dark_line(r)} | dark_delay_fields(r))
+            | {"line": dark_line(r), "bid": bid, "ask": ask} | dark_delay_fields(r))
 
 
 # ---------- 实时窗口分析 v2（暗池关键价位、连击、场内/展期标记、期权墙）----------
