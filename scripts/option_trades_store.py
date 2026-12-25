@@ -2,7 +2,7 @@
 
 - 名单 = 盘中监控的期权名单 + focus.txt；单笔 ≥ 20 万美元，一行一笔。
 - 名单以外的全市场：单笔 ≥ 100 万美元，另存 option_market/<日期>.csv（用户 2026-12-24）。合约由盘中录制记下，没录到的不在里面。
-- 盘中录下的买卖价（option-sides.yml，2026-12-24 起 ≥20 万都录，只保留 1 天）一起存下来：过后补不回来。没录到就空着，方向写“不明”。
+- 盘中录下的买卖价与报价时间（option-sides.yml，2026-12-24 起 ≥20 万都录，只保留 1 天）一起存下来：过后补不回来。没录到就空着，方向写“不明”。
 - 方向是推断的：看多 = 主动买看涨或主动卖看跌；组合单每条腿单独判断，不代表整个组合。
 - 合约清单来自当日快照，所以只能存最近一个交易日，不能往前补。
 只读行情，不碰账户；日志公开，只写笔数。python scripts/option_trades_store.py <私库目录>
@@ -25,11 +25,11 @@ from quant_lab import sip_sessions as ss  # noqa: E402
 
 MARKET, CURB = 1_000_000, pd.Timedelta(hours=1)
 WORD = {"bull": "看多", "bear": "看空", "mid": "中间", "unk": "不明"}
-COLS = ["日期", "时间", "代码", "合约", "到期", "类型", "行权价", "价格", "张数", "成交额", "组合单", "条件码", "买价", "卖价", "推断方向", "当日总量", "成交方式"]
+COLS = ["日期", "时间", "代码", "合约", "到期", "类型", "行权价", "价格", "张数", "成交额", "组合单", "条件码", "买价", "卖价", "推断方向", "当日总量", "成交方式", "报价时间", "报价延迟ms"]
 README = """# 期权大单逐笔明细（自动更新，只读）
 
 `<日期>.csv`：当天单笔 ≥ 20 万美元的期权成交，一行一笔。来源：Alpaca（OPRA）。
-- 买价 / 卖价：成交那一刻的报价，盘中录到的才有（2026-12-24 起 ≥20 万都录）。
+- 买价 / 卖价 / 报价时间 / 报价延迟ms：成交那一刻录下的买卖价及报价时间（美东毫秒，正数表示报价晚于成交，负数表示早于成交），盘中录到的才有（2026-12-24 起 ≥20 万都录）。
 - 推断方向：看多 = 主动买看涨或主动卖看跌；看空相反；没有报价就是“不明”。
 - 当日总量 = 这个合约全天成交张数（收盘后取的）。成交方式：FLOOR 场内、SWEEP 扫单、CROSS 交叉、AUCTION 拍卖、STOCK-TIED 和股票一起做的；空 = 普通电子成交。
 - 组合单每条腿单独判断，不代表整个组合；大单也可能是对冲或调仓。
@@ -77,17 +77,20 @@ def market_rows(symbols: list[str], day: str, bounds, multi: set[str], void: set
     return [x for x in lines(volumes(want, day), MARKET, day, bounds, multi, void, quotes, meta) if x["成交额"] >= MARKET] if want else []
 
 
-def lines(contracts: dict[str, dict], least: float, day: str, bounds, multi, void, quotes: dict, meta, ticker: str | None = None) -> list[dict]:
+def lines(contracts: dict[str, dict], least: float, day: str, bounds, multi: set[str], void: set[str], quotes: dict, meta, ticker: str | None = None) -> list[dict]:
     s, out = lm.session(), []
     hot = [c for c, v in contracts.items() if v["premium"] >= least]
     for t in of.big_trades(hot, bounds, multi, void, s) if hot else []:
         k, ns = of.parse(t["symbol"]), sides.trade_ns(t["time"])
         q = quotes.get(sides.key(t["symbol"], ns, t["price"], t["size"]))
+        q_ns = int(q[2]) if q and len(q) >= 3 and q[2] else None
+        q_time = pd.Timestamp(q_ns, tz="UTC").tz_convert(ad.NY).strftime("%H:%M:%S.%f")[:-3] if q_ns else ""
+        q_delay = round((q_ns - ns) / 1_000_000, 1) if q_ns else None
         out.append(dict(zip(COLS, [day, pd.Timestamp(t["time"]).tz_convert(ad.NY).strftime("%H:%M:%S.%f")[:-3], ticker or of.OCC.match(t["symbol"])[1], t["symbol"], k["expiration"],
                                    "看涨" if k["right"] == "C" else "看跌", k["strike"], t["price"], t["size"], round(t["premium"]),
                                    "是" if t["multi"] else "", t["codes"], q[0] if q else None, q[1] if q else None,
                                    WORD[sides.direction(k["right"], t["price"], ns, q)], contracts[t["symbol"]]["volume"],
-                                   cn.how(" ".join(str((meta or {}).get(c, "")) for c in str(t["codes"])))], strict=True)))
+                                   cn.how(" ".join(str((meta or {}).get(c, "")) for c in str(t["codes"]))), q_time, q_delay], strict=True)))
     return out
 
 
