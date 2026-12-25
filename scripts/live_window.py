@@ -624,6 +624,48 @@ def attach_flow_views(state: dict) -> dict:
     return state | {"options": rows, "dark": dark}
 
 
+def ticker_spot(source, symbol: str):
+    """内存里的最新正股价格（tape.paths 最后一笔），不联网。指数用代理 ETF 价格 × 比例。"""
+    tape = source.tape if isinstance(source, Demo) else source
+    t = str(symbol or "").upper()
+    proxy, mult = lm.INDEX_PROXY.get(t, (t, 1.0))
+    try:
+        path = (getattr(tape, "paths", {}) or {}).get(proxy)
+        if path is None or not len(path):
+            return None
+        if t in lm.INDEX_PROXY:
+            mult = (getattr(tape, "ratio", {}) or {}).get(t)
+            if mult is None:
+                return None
+        return float(path.iloc[-1]) * float(mult)
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def ticker_overview_payload(source, symbol: str) -> dict:
+    """单票透视卡：复用内存里的期权大单、暗池大单、期权墙、本地 SMA 和本地 ATM IV，零额外外部接口。"""
+    try:
+        t = fv._sym_ok(symbol)
+        if not t:
+            return {"error": "bad symbol"}
+        tape = source.tape if isinstance(source, Demo) else source
+        if not getattr(tape, "orders", None):  # 还没合成过（页面尚未拉过 /data）时先合成一次内存数据
+            try:
+                source.state()
+            except Exception:  # noqa: BLE001
+                pass
+        walls = tape.gex_walls() | (lt.demo_gex_walls() if isinstance(source, Demo) else {})
+        walls = fv.sanitize_walls(walls or {})
+        spot = ticker_spot(source, t)
+        wall = walls.get(t) if isinstance(walls.get(t), dict) else {}
+        ref = spot if spot else (wall or {}).get("spot")
+        iv = None if isinstance(source, Demo) else ((atm_iv_cached() or {}).get(t) or {}).get("iv")
+        em = expected_move(ref, iv, None, allow_vix=False)
+        return fv.ticker_overview(ROOT, t, all_slim_orders(source), all_dark_rows(source), walls, spot, em)
+    except Exception:  # noqa: BLE001  透视卡出错绝不影响大单窗口
+        return {"symbol": str(symbol or "").upper(), "error": "unavailable"}
+
+
 def hosts(port: int) -> set[str]:
     """允许的网址：本机，加上用户自己 Tailscale 网络里的这台电脑（手机用，WINDOW_HOST 由 window.ps1 给）。
 
@@ -659,6 +701,11 @@ def server(source, port: int) -> ThreadingHTTPServer:
                 return self.reply(200, "application/json", json.dumps(oi_change_payload(source), ensure_ascii=False).encode())
             if self.path == "/api/dark_flow_history":
                 return self.reply(200, "application/json", json.dumps({"history": _dark_history_view(source, _dark_history())}, ensure_ascii=False).encode())
+            if self.path.split("?", 1)[0] == "/api/ticker_overview":
+                from urllib.parse import parse_qs, urlsplit
+                sym = (parse_qs(urlsplit(self.path).query).get("symbol") or [""])[0]
+                got = ticker_overview_payload(source, sym)
+                return self.reply(400 if got.get("error") == "bad symbol" else 200, "application/json", json.dumps(got, ensure_ascii=False).encode())
             if self.path == "/api/flow_history":
                 return self.reply(200, "application/json", json.dumps({"history": _history_view(source, _history())}, ensure_ascii=False).encode())
             if got := re.fullmatch(r"/card/(\d{1,9})", self.path):

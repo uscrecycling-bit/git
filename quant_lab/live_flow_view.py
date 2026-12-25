@@ -906,3 +906,89 @@ def daily_smas(root: Path, ticker: str) -> dict:
         _sma_cache.clear()
     _sma_cache[str(path)] = (key, dict(out))
     return out
+
+
+# ---------- GB45: 单票透视卡（UW Ticker Overview，只用内存状态 + 本地文件，零额外接口） ----------
+def _sym_ok(symbol) -> str:
+    t = str(symbol or "").strip().upper()
+    return t if re.fullmatch(r"[A-Z0-9.\-]{1,12}", t) else ""
+
+
+def ticker_flow_summary(orders: list[dict], symbol: str) -> dict:
+    """该股今日期权大单：Net Call / Net Put（按资金流口径，剔除箱式、Stock-Tied、宽价差、方向不明）、净权利金、笔数、偏多 / 偏空占比。"""
+    t = _sym_ok(symbol)
+    rows = [o for o in orders or [] if str(o.get("ticker") or "").upper() == t]
+    nc = npu = 0.0
+    bull = bear = 0
+    for o in rows:
+        if flow_eligible(o):
+            a, b = contribution(o)
+            nc += a
+            npu += b
+        tier = direction_tier(o)
+        bull += tier == "bull"
+        bear += tier == "bear"
+    decided = bull + bear
+    return {"net_call": round(nc, 2), "net_put": round(npu, 2), "net_flow": round(nc - npu, 2),
+            "order_count": len(rows), "bull_count": bull, "bear_count": bear,
+            "bull_share": round(bull / decided * 100, 1) if decided else None,
+            "bear_share": round(bear / decided * 100, 1) if decided else None}
+
+
+def ticker_dark_summary(rows: list[dict], symbol: str) -> dict:
+    """该股今日暗池大单：BUY / SELL / 净流与笔数。没有暗池大单时 print_count = 0（页面自动隐藏）。"""
+    t = _sym_ok(symbol)
+    mine = [r for r in rows or [] if str(r.get("ticker") or "").upper() == t]
+    s = _dark_series(mine)
+    return {"dark_buy": s["dark_buy"], "dark_sell": s["dark_sell"], "net_flow": s["net_flow"],
+            "trade_count": s["trade_count"], "print_count": len(mine)}
+
+
+def ticker_levels(wall: dict | None, spot) -> dict:
+    """Call Wall / Put Wall / Gamma Flip（离现价超过 25% 不给）。缺失的键直接不返回。"""
+    w = wall if isinstance(wall, dict) else {}
+    out: dict = {}
+    for k in ("call_wall", "put_wall"):
+        v = _fnum(w.get(k))
+        if v is not None and v > 0:
+            out[k] = v
+    ref = spot if spot is not None else w.get("spot")
+    gf = w.get("gamma_flip")
+    if gf is not None:
+        gf = sane_flip(gf, ref)
+        gf = _fnum(gf) if gf is not None else None
+        if gf is not None and gf > 0:
+            out["gamma_flip"] = gf
+    return out
+
+
+def ticker_overview(root: Path, symbol: str, orders: list[dict], dark_rows: list[dict], walls: dict,
+                   spot=None, expected: dict | None = None, with_sma: bool = True) -> dict:
+    t = _sym_ok(symbol)
+    if not t:
+        return {"error": "bad symbol"}
+    wall = (walls or {}).get(t) if isinstance(walls, dict) else None
+    wall = wall if isinstance(wall, dict) else {}
+    px = _fnum(spot)
+    if px is None or px <= 0:
+        px = _fnum(wall.get("spot"))
+    if px is None or px <= 0:
+        spots = [_fnum(o.get("spot")) for o in orders or [] if str(o.get("ticker") or "").upper() == t]
+        spots = [s for s in spots if s is not None and s > 0]
+        px = spots[-1] if spots else None
+    out: dict = {"symbol": t, "spot": round(px, 2) if px is not None and px > 0 else None}
+    if with_sma:
+        try:
+            for k, v in daily_smas(root, t).items():
+                out[k] = v
+        except Exception:  # noqa: BLE001
+            pass
+    out |= ticker_levels(wall, out["spot"])
+    em = expected or {}
+    if em.get("expected_move_pct") is not None:
+        for k in ("expected_move_pct", "expected_move_low", "expected_move_high", "em_source"):
+            if em.get(k) is not None:
+                out[k] = em[k]
+    out["options"] = ticker_flow_summary(orders, t)
+    out["dark"] = ticker_dark_summary(dark_rows, t)
+    return out
