@@ -116,7 +116,9 @@ def main():
                           "状态": "无效（#60：恐惧在价值之外是负增量，验证期 p=0.03），只展示不计分"}
         # 价值因子（盈利收益率前 20%）：#32/#33/#35 两期同向、验证期 t 2.0–3.8 → 有效（持有 6–12 个月）
         top = panels["盈利收益率"].iloc[-1].dropna()
-        res["价值前20"] = {"计算日": f"{day:%Y-%m-%d}", "名单": sorted(top[top >= top.quantile(0.8)].index.tolist())}
+        picked = top[top >= top.quantile(0.8)]
+        res["价值前20"] = {"计算日": f"{day:%Y-%m-%d}", "名单": sorted(picked.index.tolist()),
+                         "盈利收益率": {t: round(float(picked[t]), 6) for t in picked.index}}
         # 好公司（选股池“基本面好”，用户 2026-12-05：价值投资角度选基本面好的股票；巴菲特 / AQR = 便宜 + 质量）：
         # 盈利收益率 ≥ 60% 分位（便宜）且 盈利能力 ≥ 50%（毛利 / 总资产高）且 应计质量 ≥ 40%（利润有现金支撑）。💭 观察
         acc = panels["应计质量"].iloc[-1].rank(pct=True)
@@ -169,6 +171,10 @@ def main():
     sg.write("W3ETF预警", [{"代码": "SPY", "方向": "空" if e_["预警"] else "中性", "强度": 60 if e_["预警"] else 0, "止损": "", "状态": "无效"}], day)
     sg.write("W3恐惧价值质量", [{"代码": t, "方向": "多", "强度": 55, "止损": "", "状态": "无效"} for t in fv], day)
     sg.write("价值因子", [{"代码": t, "方向": "多", "强度": 60, "止损": "", "状态": "有效"} for t in vl], day)
+    yields = res.get("价值前20", {}).get("盈利收益率") or {}
+    if yields:
+        from quant_lab.unified_model.scoring import write_value_metrics
+        write_value_metrics({t: float(yields[t]) for t in vl if t in yields}, day)
 
     rz = res.get("共振", {})
     rz_b_total = sum(1 for k in rz.get("明细", {}) if k.startswith("B")) or 6
