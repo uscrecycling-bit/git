@@ -92,11 +92,11 @@ def test_old_side_field_is_not_trusted_without_quote():
     {"report_delay_min": 5.0}, {"report_delay_min": 45}, {"is_delayed": True},
     {"ns": 1_000_000_000, "report_ns": 1_000_000_000 + 6 * 60 * 1_000_000_000},
 ])
-def test_delayed_prints_forced_unknown(extra):
-    row = dp(price=100.0)  # 贴 Ask，本来是 BUY
+def test_delayed_prints_still_classified_and_flagged(extra):
+    row = dp(price=100.0)  # 贴 Ask → BUY，延迟单也照常判方向，只多标 delayed
     row.update(extra)
     got = fv.dark_side(row)
-    assert got["dir"] == "unk" and got["badge"] == "?" and got["label"] == "Delayed" and got["delayed"]
+    assert got["dir"] == "buy" and got["badge"] == "BUY" and got["label"] == "Ask" and got["delayed"]
 
 
 def test_short_report_lag_is_not_delayed():
@@ -108,7 +108,7 @@ def test_delay_rules_match_live_tape():
     assert fv.DARK_DELAY_MIN == lt.DARK_DELAY_MIN
 
 
-def test_delayed_excluded_from_flow_chart():
+def test_delayed_classified_included_in_flow_chart():
     rows = [dp(price=100.0, money=3e6, time="10:00:00"),
             dp(price=99.9, money=2e6, time="10:01:00"),
             dp(price=100.0, money=50e6, time="10:02:00", conditions=["@", "Z"]),  # 延迟的巨额 Ask 单
@@ -116,9 +116,10 @@ def test_delayed_excluded_from_flow_chart():
             dp(price=99.95, money=5e6, time="10:04:00"),  # 正好中间价，无上一笔 → ?
             dp(price=99.95, money=6e6, time="10:05:00", prev=99.90)]  # 中间价，上一笔更低 → Tick+ 买
     s = fv.dark_tide_bundle(rows)["ALL"]
-    assert s["dark_buy"] == 9e6 and s["dark_sell"] == 2e6 and s["trade_count"] == 3
-    assert s["net_flow"] == 7e6 and s["print_count"] == 6
-    assert s["points"][-1]["dark_buy"] == 9e6 and s["points"][-1]["dark_sell"] == 2e6
+    # 延迟单照常计入：Ask 延迟 50M 买、Bid 延迟 40M 卖
+    assert s["dark_buy"] == 59e6 and s["dark_sell"] == 42e6 and s["trade_count"] == 5
+    assert s["net_flow"] == 17e6 and s["print_count"] == 6
+    assert s["points"][-1]["dark_buy"] == 59e6 and s["points"][-1]["dark_sell"] == 42e6
 
 
 # ---------- 2. 今日分时 ----------
@@ -138,7 +139,7 @@ def test_intraday_series_is_cumulative_and_per_ticker():
 
 
 def test_series_empty_when_no_directional_prints():
-    rows = [dp(price=99.95), dp(price=100.0, conditions=["Z"]), dp(price=100.0, q=None)]
+    rows = [dp(price=99.95), dp(price=99.95, conditions=["Z"]), dp(price=100.0, q=None)]  # 中间价无上一笔 / 无报价无上一笔 → 分不出
     s = fv.dark_tide_bundle(rows)["ALL"]
     assert s["points"] == [] and s["trade_count"] == 0 and s["print_count"] == 3
     assert fv.dark_tide_bundle([]) == {"ALL": {"points": [], "dark_buy": 0.0, "dark_sell": 0.0, "net_flow": 0.0,
@@ -165,7 +166,7 @@ def test_daily_history_persists_atomically(tmp_path):
     assert h.record("2026-12-24", rows, now=1000.0)
     doc = json.loads((tmp_path / "sub" / "daily_dark_flow.json").read_text(encoding="utf-8"))
     day = doc["days"]["2026-12-24"]
-    assert day["dark_buy"] == 3e6 and day["dark_sell"] == 1e6 and day["net_flow"] == 2e6
+    assert day["dark_buy"] == 12e6 and day["dark_sell"] == 1e6 and day["net_flow"] == 11e6  # 延迟 Ask 单 9M 照常计入 BUY
     assert not list((tmp_path / "sub").glob(".dark_flow_*"))  # 临时文件已替换
     again = fv.DailyDarkFlowHistory(tmp_path / "sub" / "daily_dark_flow.json")
     assert again.recent()[0]["date"] == "2026-12-24"
@@ -225,7 +226,9 @@ def test_demo_endpoints_expose_dark_flow_without_writing(tmp_path, monkeypatch):
         assert d["dark"] and all("dark" in r for r in d["dark"])
         assert {r["dark"]["badge"] for r in d["dark"]} <= {"BUY", "SELL", "?"}
         delayed = [r for r in d["dark"] if r.get("is_delayed")]
-        assert delayed and all(r["dark"]["badge"] == "?" and r["dark"]["label"] == "Delayed" for r in delayed)
+        assert delayed and all(r["dark"]["delayed"] for r in delayed)
+        assert all(r["dark"]["badge"] in ("BUY", "SELL") or r["dark"]["delayed"] for r in d["dark"])
+        assert all(r["money"] >= 1e6 for r in d["dark"])
         df = d["dark_flow"]
         assert "ALL" in df["tide"] and "history" in df and df["history"] == []
         assert _get(srv.server_port, "/api/dark_flow_history") == {"history": []}
@@ -261,7 +264,7 @@ def test_html_has_dark_chart_card_and_rows():
     assert "今日分时" in HTML and "每日记录" in HTML
     assert "function darkItem(" in HTML and "function drawDarkFlow(" in HTML
     assert "Dark Buy " in HTML and "Dark Sell " in HTML
-    assert "fill('d',order(s.dark.filter(r=>(!only||r.ultra)&&mine(r.ticker))),r=>darkItem(r,fresh));" in HTML
+    assert "fill('d',order(s.dark.filter(r=>(!only||r.ultra)&&mine(r.ticker)" in HTML
 
 
 def test_html_dark_row_colors():

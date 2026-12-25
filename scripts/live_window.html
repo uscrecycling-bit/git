@@ -296,7 +296,7 @@ main[data-tab=t] #dflow,main[data-tab=o] #dflow{display:none!important}
 <section id="so"><h2><b>期权大单</b> <span class="dim" id="on"></span></h2><div id="walls" hidden></div><div id="flow" hidden><div class="fh"><button type="button" id="flowtog" aria-expanded="true" title="折叠 / 展开大盘资金图"><span id="flowsum"></span><span class="fx" id="flowx">▾</span></button><span class="fm" id="flowmodes"><button type="button" data-m="tide" class="on">今日分时</button><button type="button" data-m="daily" id="flowdaily" hidden>每日记录</button></span><button type="button" id="flowotm" title="只看 OTM 合约的资金流">OTM</button></div><div class="fb" id="flowbody"><div id="flowsvg"></div><div id="flowread" class="dim"></div></div></div><div id="qchips" role="group" aria-label="期权快捷筛选"><button type="button" data-q="dir" aria-pressed="false" title="隐藏 ? 和 NEUT，只留明确的 BULL / BEAR">明确方向</button><button type="button" data-q="sweep" aria-pressed="false" title="只看 SWEEP">SWEEP</button><button type="button" data-q="open" aria-pressed="false" title="只看确认开仓 Opening">Opening</button><button type="button" data-q="week" aria-pressed="false" title="到期 ≤ 5 个交易日（0DTE / 本周）">0DTE/本周</button><button type="button" data-q="m5" aria-pressed="false" title="权利金 ≥ $5M">&gt;=$5M</button><span id="qcount" class="dim"></span></div><div class="list"><table><thead><tr><th>时间</th><th></th><th>代码</th><th>合约</th><th class="r">张数</th><th class="r">金额</th></tr></thead><tbody id="o"></tbody></table></div>
 <div class="sum"><table><thead><tr><th>今日合计</th><th class="r">笔数</th><th class="r">偏多</th><th class="r">偏空</th><th class="r">赌停位</th><th class="r">不明</th></tr></thead><tbody id="ot"></tbody></table></div></section>
 <section id="sd"><h2><b>暗池大单</b> <span class="dim" id="dn"></span></h2><div id="dflow" hidden><div class="fh"><button type="button" id="dflowtog" aria-expanded="true" title="折叠 / 展开暗池资金图"><span id="dflowsum"></span><span class="fx" id="dflowx">▾</span></button><span class="fm" id="dflowmodes"><button type="button" data-m="tide" class="on">今日分时</button><button type="button" data-m="daily" id="dflowdaily" hidden>每日记录</button></span></div><div class="fb" id="dflowbody"><div id="dflowsvg"></div><div id="dflowread" class="dim"></div></div></div><div class="list"><table><thead><tr><th>时间</th><th></th><th>代码</th><th class="r">价格</th><th class="r">金额</th></tr></thead><tbody id="d"></tbody></table></div>
-<div class="sum"><table><thead><tr><th>今日合计</th><th class="r">笔数</th><th class="r">偏买</th><th class="r">偏卖</th><th class="r">不明</th></tr></thead><tbody id="dt"></tbody></table></div></section>
+<div class="sum"><table><thead><tr><th>今日合计</th><th class="r">笔数</th><th class="r">BUY</th><th class="r">SELL</th></tr></thead><tbody id="dt"></tbody></table></div></section>
 </main>
 <footer><b class="up">BULL</b> 看涨　<b class="down">BEAR</b> 看跌　<b class="neut">NEUT</b> 中性策略　<b class="neut">?</b> 方向不明。点一笔看盈亏图与逐腿明细。<span class="more">黄底 = 超大单。买卖与置信度为未校准推断，也可能是平仓或对冲，</span>不构成投资建议。</footer>
 <div id="ov" hidden><div id="ovcard" role="dialog" aria-modal="true" aria-labelledby="ovtitle"></div></div>
@@ -440,10 +440,10 @@ function topRows(b){const f=document.createDocumentFragment(),tr=totOpt(b);const
   t.append(d);f.append(t)}
  return f}
 function toggleTop(tr){const k=tr.dataset.tk;if(openTops.has(k))openTops.delete(k);else openTops.add(k);redraw()}
-const totDark=b=>{const tr=row([[b.ticker],[b.n,'r'],[money0(b.bull),'r up'],[money0(b.bear),'r down'],[money0(b.mid+b.unk+(b.combo||0)),'r dim']]);tr.cells[0].replaceChildren(tkLink(b.ticker));return tr};
+const totDark=b=>{const tr=row([[b.ticker],[b.n,'r'],[money0(b.bull),'r up'],[money0(b.bear),'r down']]);tr.cells[0].replaceChildren(tkLink(b.ticker));return tr};
 function darkRows(b){const f=document.createDocumentFragment(),tr=totDark(b);const has=(b.top_levels||[]).length>0;if(has){tr.classList.add('tr');tr.dataset.dk=b.ticker;tr.tabIndex=0;tr.setAttribute('role','button')}
  const open=has&&openDark.has(b.ticker);tr.classList.toggle('open',open);tr.setAttribute('aria-expanded',open?'true':'false');tr.title='点开看暗池关键价位';f.append(tr);
- if(open){const t=el('tr','tc'),d=el('td');d.colSpan=5;const list=(b.top_levels||[]).slice(0,5);
+ if(open){const t=el('tr','tc'),d=el('td');d.colSpan=4;const list=(b.top_levels||[]).slice(0,5);
   d.append(el('span','tcl','暗池关键价位'));
   list.forEach((c,i)=>{const x=el('div','tcr');const pct=c.pct_vs_spot==null?'':('距现价 '+(c.pct_vs_spot>0?'+':'')+Number(c.pct_vs_spot).toFixed(2)+'%');
    x.append(el('span','rk',String(i+1)),el('b','',Number(c.price).toFixed(2)),el('span','',money(c.usd)),el('span','dim',(c.count||0)+' 笔'));
@@ -688,7 +688,7 @@ function draw(s,fresh){
  $('index').replaceChildren(...s.index.map(x=>{const e=document.createElement('span');e.textContent=x.ticker+' '+x.price.toFixed(2)+' '+(x.chg>=0?'+':'')+(x.chg*100).toFixed(2)+'%';e.className=x.chg>=0?'up':'down';return e}));
  const y=s.now&&s.day.slice(0,4);
  fill('o',order(s.options.filter(keep)),r=>optItem(r,fresh));
- fill('d',order(s.dark.filter(r=>(!only||r.ultra)&&mine(r.ticker))),r=>darkItem(r,fresh));
+ fill('d',order(s.dark.filter(r=>(!only||r.ultra)&&mine(r.ticker)&&Number(r.money)>=1e6&&(darkDir(r)!=='unk'||!!(r.dark||{}).delayed))),r=>darkItem(r,fresh));
  const otRows=s.option_total.filter(b=>mine(b.ticker)&&!(!pick&&IDX.has(String(b.ticker).toUpperCase())));fill('ot',otRows,topRows);$('ot').closest('.sum').hidden=!otRows.length;badge();const dtRows=s.dark_total.filter(b=>mine(b.ticker));fill('dt',dtRows,darkRows);$('dt').closest('.sum').hidden=!dtRows.length;drawWalls(s);drawFlow(s);drawTop5(s);drawOIChange(s);drawMarket(s);drawDarkFlow(s);
  $('on').textContent=(s.option_live?'':s.option_day?s.option_day.slice(5)+' 收盘 ':'')+(s.option_ready?'':'正在读取… ')+(s.errors.includes('期权')||s.errors.includes('合约名单')?'⚠️ 部分没读到 ':'')+(s.errors.includes('方向补录')||s.errors.includes('私库对账')?'⚠️ 没和 GitHub 对上，自动重试 ':'')+(s.option_sync&&!s.option_live?'✓ '+s.option_sync:'')+(s.lag&&s.option_live?'从成交到这里约 '+s.lag+' 秒':'');
  $('dn').textContent=s.dark_ready?'正在补今天前面的 '+s.dark_ready:s.errors.includes('暗池')?'⚠️ 没读到，正在重试':s.dark_sync?'✓ '+s.dark_sync:'';
@@ -751,6 +751,7 @@ function darkItem(r,fresh){
  const l2=el('div','d2');
  if(D.shares||r.size)l2.append(el('span','fp',Number(D.shares||r.size).toLocaleString('en-US')+' sh'));
  if(D.delayed){l2.append(el('span','fp late','Delayed'));if(r.delay_label&&/\+\d/.test(r.delay_label))l2.append(el('span','fp late',(r.delay_label.match(/\+\d+m/)||[''])[0]))}
+ if(D.delayed&&dir==='unk'){}
  else if(D.label==='Ask'||D.label==='Near Ask')l2.append(el('span','fp ask',D.label));
  else if(D.label==='Bid'||D.label==='Near Bid')l2.append(el('span','fp bid',D.label));
  else if(D.label==='Tick+')l2.append(el('span','fp ask','Tick+'));

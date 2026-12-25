@@ -559,7 +559,10 @@ def _dark_history_view(source, hist) -> list[dict]:
 def all_dark_rows(source) -> list[dict]:
     """全天所有暗池大单（页面列表只给最新 300 笔，暗池资金图要用全天）。"""
     tape = source.tape if isinstance(source, Demo) else source
-    return [lt.slim_dark(r) for r in tape.dark.all()]
+    book = getattr(tape, "dark", None)
+    if book is None:  # 离线 / 测试替身没有暗池簿
+        return []
+    return [lt.slim_dark(r) for r in book.all()]
 
 
 def dark_flow_payload(source) -> dict:
@@ -616,12 +619,17 @@ def flow_payload(source, state: dict) -> dict:
                 "oi_change": {"prior_day": None, "today": None, "rows": []}}
 
 
-def attach_flow_views(state: dict) -> dict:
+def attach_flow_views(state: dict, dark_all: list[dict] | None = None) -> dict:
     rows = []
     for r in state.get("options") or []:
         rows.append(r | {"flow": fv.flow_view(r)})
-    dark = [r | {"dark": fv.dark_view(r)} for r in state.get("dark") or []]
-    return state | {"options": rows, "dark": dark}
+    # 暗池列表：只算 ≥ $1M；正常单只显示 BUY / SELL，延迟 / 乱序单保留并带 Delayed 标签
+    dark = [r | {"dark": fv.dark_view(r)} for r in state.get("dark") or [] if fv.dark_row_visible(r)]
+    out = state | {"options": rows, "dark": dark}
+    if "dark_total" in state:
+        full = dark_all if dark_all is not None else [r for r in state.get("dark") or []]
+        out["dark_total"] = fv.dark_display_totals(full, state.get("dark_total") or [])
+    return out
 
 
 def ticker_spot(source, symbol: str):
@@ -692,7 +700,7 @@ def server(source, port: int) -> ThreadingHTTPServer:
                 walls = fv.sanitize_walls(base.get("gex_walls") or {})  # 离现价过远的 Gamma Flip（如 QQQ 350）不显示
                 if not isinstance(source, Demo):
                     attach_smas(walls, "ticker")
-                base = attach_flow_views(base | {"gex_walls": walls})
+                base = attach_flow_views(base | {"gex_walls": walls}, all_dark_rows(source))
                 state = base | {"version": hashlib.sha256(page.read_bytes()).hexdigest()[:12], "market_bar": market_bar(source, base),
                                 "flow": flow_payload(source, base),
                                 "dark_flow": dark_flow_payload(source)}  # 换了新版，开着的页面自己刷新
