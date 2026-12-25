@@ -67,16 +67,20 @@ def test_near_side_direction_by_right():
 
 
 def test_near_band_recovers_and_mid_band_is_unknown():
-    # 原来 0.40–0.60 之外就算方向；新规则 0.25–0.75 之间一律 Mid → ?
-    assert fv.direction_tier(order(side="bull", legs=[leg("C", px(0.65))])) == "unk"
+    # Lee-Ready：高于中间价就是主动买（0.65 → 买 Call → BULL），不再要求贴近盘口 0.75
+    assert fv.direction_tier(order(side="bull", legs=[leg("C", px(0.65))])) == "bull"
     # 原来被判 mid 的，只要贴近盘口就按新规则；0.75 以上 Near Ask
     assert fv.direction_tier(order(side="mid", legs=[leg("C", px(0.8))])) == "bull"
 
 
 def test_wide_spread_single_leg_unknown():
     o = order(legs=[leg("C", 2.0, bid=1.0, ask=2.0)], spread_pct=0.6667, wide_spread=True)
-    assert fv.direction_tier(o) == "unk"
-    assert fv.flow_view(o)["side_label"] == ""
+    # 宽价差但成交就在 Ask：主动买 Call → BULL
+    assert fv.direction_tier(o) == "bull"
+    assert fv.flow_view(o)["side_label"] == "Ask"
+    # 宽价差且正好在中间价、没有上一笔成交价 → ?
+    m = order(legs=[leg("C", 1.5, bid=1.0, ask=2.0)], spread_pct=0.6667, wide_spread=True)
+    assert fv.direction_tier(m) == "unk"
 
 
 def test_flow_view_exposes_nbbo_fields_and_badges():
