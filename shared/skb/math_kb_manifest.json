@@ -1,0 +1,1127 @@
+{
+  "schema_version": "sqrc.math.kb.v1",
+  "production_weight": 0.0,
+  "mathematically_verified": false,
+  "historical_backtest": false,
+  "rows": [
+    {
+      "id": 1,
+      "kind": "reference",
+      "natural_key": "10.1093/biomet/58.1.83",
+      "content_hash": "e09c42d6bd2cc37c49a64192d7b6a1311ebbcdcda6850f5ebd1d6777b3407ac9",
+      "payload": {
+        "doi": "10.1093/biomet/58.1.83",
+        "mathematically_verified": false,
+        "module_id": "G-MATH01",
+        "production_weight": 0.0,
+        "source_id": "hawkes_1971_biometrika",
+        "title": "Spectra of some self-exciting and mutually exciting point processes"
+      },
+      "module_version": "未标明",
+      "commit_sha": "d65cb5e4ea0815f092e504d29b5bf4ba95f0b200",
+      "code_hash": "absent",
+      "test_hash": "absent",
+      "test_evidence": "文献条目。没有 DOI 的不编造。本行不是数值验证。",
+      "recorded_at": "2026-12-25T16:00:00Z"
+    },
+    {
+      "id": 2,
+      "kind": "reference",
+      "natural_key": "10.1109/tit.1981.1056305",
+      "content_hash": "9de4c6deaefeb64b2f4a717f251e0bbb0a36c560d6055878ce8cb4eb351b234e",
+      "payload": {
+        "doi": "10.1109/tit.1981.1056305",
+        "mathematically_verified": false,
+        "module_id": "G-MATH01",
+        "production_weight": 0.0,
+        "source_id": "ogata_1981_ieee_tit",
+        "title": "On Lewis' simulation method for point processes"
+      },
+      "module_version": "未标明",
+      "commit_sha": "d65cb5e4ea0815f092e504d29b5bf4ba95f0b200",
+      "code_hash": "absent",
+      "test_hash": "absent",
+      "test_evidence": "文献条目。没有 DOI 的不编造。本行不是数值验证。",
+      "recorded_at": "2026-12-25T16:00:00Z"
+    },
+    {
+      "id": 3,
+      "kind": "reference",
+      "natural_key": "10.1080/01621459.1988.10478560",
+      "content_hash": "ddc4928dcbe9b80517ab8a348782eec006a9c73ad0f5d83cecdf02193e4822d7",
+      "payload": {
+        "doi": "10.1080/01621459.1988.10478560",
+        "mathematically_verified": false,
+        "module_id": "G-MATH01",
+        "production_weight": 0.0,
+        "source_id": "ogata_1988_jasa",
+        "title": "Statistical models for earthquake occurrences and residual analysis for point processes"
+      },
+      "module_version": "未标明",
+      "commit_sha": "d65cb5e4ea0815f092e504d29b5bf4ba95f0b200",
+      "code_hash": "absent",
+      "test_hash": "absent",
+      "test_evidence": "文献条目。没有 DOI 的不编造。本行不是数值验证。",
+      "recorded_at": "2026-12-25T16:00:00Z"
+    },
+    {
+      "id": 4,
+      "kind": "reference",
+      "natural_key": "10.1103/physreve.85.056108",
+      "content_hash": "e25d81557ff33ec94ede72cad7c34765f33f2d571882397a5eda6bd0afa8613c",
+      "payload": {
+        "doi": "10.1103/physreve.85.056108",
+        "mathematically_verified": false,
+        "module_id": "G-MATH01",
+        "production_weight": 0.0,
+        "source_id": "filimonov_sornette_2012_pre",
+        "title": "Quantifying reflexivity in financial markets: Toward a prediction of flash crashes"
+      },
+      "module_version": "未标明",
+      "commit_sha": "d65cb5e4ea0815f092e504d29b5bf4ba95f0b200",
+      "code_hash": "absent",
+      "test_hash": "absent",
+      "test_evidence": "文献条目。没有 DOI 的不编造。本行不是数值验证。",
+      "recorded_at": "2026-12-25T16:00:00Z"
+    },
+    {
+      "id": 5,
+      "kind": "reference",
+      "natural_key": "10.1142/s2382626615500057",
+      "content_hash": "3ec82f0599ae97792242ef14e30ed8d80513781d9214fb28722a73312e6f7bce",
+      "payload": {
+        "doi": "10.1142/s2382626615500057",
+        "mathematically_verified": false,
+        "module_id": "G-MATH01",
+        "production_weight": 0.0,
+        "source_id": "bacry_mastromatteo_muzy_2015_mml",
+        "title": "Hawkes processes in finance"
+      },
+      "module_version": "未标明",
+      "commit_sha": "d65cb5e4ea0815f092e504d29b5bf4ba95f0b200",
+      "code_hash": "absent",
+      "test_hash": "absent",
+      "test_evidence": "文献条目。没有 DOI 的不编造。本行不是数值验证。",
+      "recorded_at": "2026-12-25T16:00:00Z"
+    },
+    {
+      "id": 6,
+      "kind": "reference",
+      "natural_key": "10.1111/j.1540-6261.1996.tb04074.x",
+      "content_hash": "d801336f1c9d5358a18455d3ed203ba1d058d76cf000471ebaecdba972897be3",
+      "payload": {
+        "doi": "10.1111/j.1540-6261.1996.tb04074.x",
+        "mathematically_verified": false,
+        "module_id": "G-MATH01",
+        "production_weight": 0.0,
+        "source_id": "easley_kiefer_ohara_paperman_1996_jf",
+        "title": "Liquidity, information, and infrequently traded stocks"
+      },
+      "module_version": "未标明",
+      "commit_sha": "d65cb5e4ea0815f092e504d29b5bf4ba95f0b200",
+      "code_hash": "absent",
+      "test_hash": "absent",
+      "test_evidence": "文献条目。没有 DOI 的不编造。本行不是数值验证。",
+      "recorded_at": "2026-12-25T16:00:00Z"
+    },
+    {
+      "id": 7,
+      "kind": "algorithm",
+      "natural_key": "G-MATH01",
+      "content_hash": "0abe0141a839f5dafebc65c81ed8039bc15b7c2258cacaf271a2a4245f9727b9",
+      "payload": {
+        "code": "research/g_math01_institutional_flow.py",
+        "evidence_source": "shared/skb/math_verified_archive.json",
+        "independent_rerun": false,
+        "mathematically_verified": false,
+        "production_weight": 0.0
+      },
+      "module_version": "未标明",
+      "commit_sha": "d65cb5e4ea0815f092e504d29b5bf4ba95f0b200",
+      "code_hash": "0037d8cad941c1beb80089709eaada43fc38944d535f42fc8a35903be6d3fc23",
+      "test_hash": "826de467719177edcd0511dc95d16af26b55455a9e823f2654dffbb24d084b0e",
+      "test_evidence": "归档快照，不是本命令重跑。passed=12 failed=0 returncode=0 summary=12 passed in 0.10s",
+      "recorded_at": "2026-12-25T16:00:00Z"
+    },
+    {
+      "id": 8,
+      "kind": "experiment",
+      "natural_key": "G-MATH01:archive-retest",
+      "content_hash": "2281bf545ca77e8bd8e2e8e53e29d316787857b5a0cf14514083fd490e0580f9",
+      "payload": {
+        "counts_are_proof": false,
+        "independent_rerun": false,
+        "mathematically_verified": false,
+        "production_weight": 0.0,
+        "quoted_retest": {
+          "failed": 0,
+          "passed": 12,
+          "returncode": 0,
+          "summary": "12 passed in 0.10s"
+        }
+      },
+      "module_version": "未标明",
+      "commit_sha": "d65cb5e4ea0815f092e504d29b5bf4ba95f0b200",
+      "code_hash": "0037d8cad941c1beb80089709eaada43fc38944d535f42fc8a35903be6d3fc23",
+      "test_hash": "826de467719177edcd0511dc95d16af26b55455a9e823f2654dffbb24d084b0e",
+      "test_evidence": "归档快照，不是本命令重跑。passed=12 failed=0 returncode=0 summary=12 passed in 0.10s",
+      "recorded_at": "2026-12-25T16:00:00Z"
+    },
+    {
+      "id": 9,
+      "kind": "failure",
+      "natural_key": "G-MATH01:missing_millisecond_timestamps",
+      "content_hash": "577ae7083ed727ff86815dc9de0c2c5062e98b59f754c7c4123f5de9090c5596",
+      "payload": {
+        "mathematically_verified": false,
+        "production_weight": 0.0,
+        "reason": "missing_millisecond_timestamps"
+      },
+      "module_version": "未标明",
+      "commit_sha": "d65cb5e4ea0815f092e504d29b5bf4ba95f0b200",
+      "code_hash": "0037d8cad941c1beb80089709eaada43fc38944d535f42fc8a35903be6d3fc23",
+      "test_hash": "826de467719177edcd0511dc95d16af26b55455a9e823f2654dffbb24d084b0e",
+      "test_evidence": "失效条件来自原 SKB，不是新的实验结果。",
+      "recorded_at": "2026-12-25T16:00:00Z"
+    },
+    {
+      "id": 10,
+      "kind": "failure",
+      "natural_key": "G-MATH01:dark_pool_or_delayed_prints",
+      "content_hash": "b89221fea04dee7dc373e8369ba40bbffb6aa833c4bbdc50c92e968e4f2a335b",
+      "payload": {
+        "mathematically_verified": false,
+        "production_weight": 0.0,
+        "reason": "dark_pool_or_delayed_prints"
+      },
+      "module_version": "未标明",
+      "commit_sha": "d65cb5e4ea0815f092e504d29b5bf4ba95f0b200",
+      "code_hash": "0037d8cad941c1beb80089709eaada43fc38944d535f42fc8a35903be6d3fc23",
+      "test_hash": "826de467719177edcd0511dc95d16af26b55455a9e823f2654dffbb24d084b0e",
+      "test_evidence": "失效条件来自原 SKB，不是新的实验结果。",
+      "recorded_at": "2026-12-25T16:00:00Z"
+    },
+    {
+      "id": 11,
+      "kind": "failure",
+      "natural_key": "G-MATH01:unmodeled_intraday_u_shape_seasonality",
+      "content_hash": "0772e909fa7b6ad5d7648802cad4072cc83445e975514419737f5f405944503e",
+      "payload": {
+        "mathematically_verified": false,
+        "production_weight": 0.0,
+        "reason": "unmodeled_intraday_u_shape_seasonality"
+      },
+      "module_version": "未标明",
+      "commit_sha": "d65cb5e4ea0815f092e504d29b5bf4ba95f0b200",
+      "code_hash": "0037d8cad941c1beb80089709eaada43fc38944d535f42fc8a35903be6d3fc23",
+      "test_hash": "826de467719177edcd0511dc95d16af26b55455a9e823f2654dffbb24d084b0e",
+      "test_evidence": "失效条件来自原 SKB，不是新的实验结果。",
+      "recorded_at": "2026-12-25T16:00:00Z"
+    },
+    {
+      "id": 12,
+      "kind": "failure",
+      "natural_key": "G-MATH01:supercritical_branching_ratio_ge_1",
+      "content_hash": "606e86af52cc75fe83d3749fd0a46997c3bea23c2967d679a732be787457d9cf",
+      "payload": {
+        "mathematically_verified": false,
+        "production_weight": 0.0,
+        "reason": "supercritical_branching_ratio_ge_1"
+      },
+      "module_version": "未标明",
+      "commit_sha": "d65cb5e4ea0815f092e504d29b5bf4ba95f0b200",
+      "code_hash": "0037d8cad941c1beb80089709eaada43fc38944d535f42fc8a35903be6d3fc23",
+      "test_hash": "826de467719177edcd0511dc95d16af26b55455a9e823f2654dffbb24d084b0e",
+      "test_evidence": "失效条件来自原 SKB，不是新的实验结果。",
+      "recorded_at": "2026-12-25T16:00:00Z"
+    },
+    {
+      "id": 13,
+      "kind": "failure",
+      "natural_key": "G-MATH01:unobservable_counterparty_identity",
+      "content_hash": "df701794d020a518fb02c6eddcb6ae287037156e35c9ee9b19d774497dee7641",
+      "payload": {
+        "mathematically_verified": false,
+        "production_weight": 0.0,
+        "reason": "unobservable_counterparty_identity"
+      },
+      "module_version": "未标明",
+      "commit_sha": "d65cb5e4ea0815f092e504d29b5bf4ba95f0b200",
+      "code_hash": "0037d8cad941c1beb80089709eaada43fc38944d535f42fc8a35903be6d3fc23",
+      "test_hash": "826de467719177edcd0511dc95d16af26b55455a9e823f2654dffbb24d084b0e",
+      "test_evidence": "失效条件来自原 SKB，不是新的实验结果。",
+      "recorded_at": "2026-12-25T16:00:00Z"
+    },
+    {
+      "id": 14,
+      "kind": "reference",
+      "natural_key": "undoi:sklar_1959",
+      "content_hash": "8488064619db36d074221c5470057bdf9c65f263fc882928904fc2473731e605",
+      "payload": {
+        "doi": null,
+        "mathematically_verified": false,
+        "module_id": "G-MATH03",
+        "production_weight": 0.0,
+        "source_id": "sklar_1959",
+        "title": "Fonctions de répartition à n dimensions et leurs marges"
+      },
+      "module_version": "0.1.0",
+      "commit_sha": "d65cb5e4ea0815f092e504d29b5bf4ba95f0b200",
+      "code_hash": "absent",
+      "test_hash": "absent",
+      "test_evidence": "文献条目。没有 DOI 的不编造。本行不是数值验证。",
+      "recorded_at": "2026-12-25T16:00:00Z"
+    },
+    {
+      "id": 15,
+      "kind": "reference",
+      "natural_key": "undoi:balkema_de_haan_1974",
+      "content_hash": "0b38ab59cea6bc5258b8607964a8572418d455baf4a522ff6ab2a965f173e4b0",
+      "payload": {
+        "doi": null,
+        "mathematically_verified": false,
+        "module_id": "G-MATH03",
+        "production_weight": 0.0,
+        "source_id": "balkema_de_haan_1974",
+        "title": "Residual life time at great age"
+      },
+      "module_version": "0.1.0",
+      "commit_sha": "d65cb5e4ea0815f092e504d29b5bf4ba95f0b200",
+      "code_hash": "absent",
+      "test_hash": "absent",
+      "test_evidence": "文献条目。没有 DOI 的不编造。本行不是数值验证。",
+      "recorded_at": "2026-12-25T16:00:00Z"
+    },
+    {
+      "id": 16,
+      "kind": "reference",
+      "natural_key": "undoi:pickands_1975",
+      "content_hash": "66395b956b1a7d5eaed2d44a832ed63e8251c3f15eb28028fbd59ee8b3efe544",
+      "payload": {
+        "doi": null,
+        "mathematically_verified": false,
+        "module_id": "G-MATH03",
+        "production_weight": 0.0,
+        "source_id": "pickands_1975",
+        "title": "Statistical inference using extreme order statistics"
+      },
+      "module_version": "0.1.0",
+      "commit_sha": "d65cb5e4ea0815f092e504d29b5bf4ba95f0b200",
+      "code_hash": "absent",
+      "test_hash": "absent",
+      "test_evidence": "文献条目。没有 DOI 的不编造。本行不是数值验证。",
+      "recorded_at": "2026-12-25T16:00:00Z"
+    },
+    {
+      "id": 17,
+      "kind": "reference",
+      "natural_key": "undoi:hill_1975",
+      "content_hash": "5925825fc5b7d35f1d2d3c9e984dea20a906201fedcd17a44a9bcd49056898e9",
+      "payload": {
+        "doi": null,
+        "mathematically_verified": false,
+        "module_id": "G-MATH03",
+        "production_weight": 0.0,
+        "source_id": "hill_1975",
+        "title": "A simple general approach to inference about the tail of a distribution"
+      },
+      "module_version": "0.1.0",
+      "commit_sha": "d65cb5e4ea0815f092e504d29b5bf4ba95f0b200",
+      "code_hash": "absent",
+      "test_hash": "absent",
+      "test_evidence": "文献条目。没有 DOI 的不编造。本行不是数值验证。",
+      "recorded_at": "2026-12-25T16:00:00Z"
+    },
+    {
+      "id": 18,
+      "kind": "reference",
+      "natural_key": "undoi:hosking_wallis_1987",
+      "content_hash": "462e5fe65257716d9b72f7e2d136dfcd3e53e6133fa4b9048d90646a80da3f43",
+      "payload": {
+        "doi": null,
+        "mathematically_verified": false,
+        "module_id": "G-MATH03",
+        "production_weight": 0.0,
+        "source_id": "hosking_wallis_1987",
+        "title": "Parameter and quantile estimation for the generalized Pareto distribution"
+      },
+      "module_version": "0.1.0",
+      "commit_sha": "d65cb5e4ea0815f092e504d29b5bf4ba95f0b200",
+      "code_hash": "absent",
+      "test_hash": "absent",
+      "test_evidence": "文献条目。没有 DOI 的不编造。本行不是数值验证。",
+      "recorded_at": "2026-12-25T16:00:00Z"
+    },
+    {
+      "id": 19,
+      "kind": "reference",
+      "natural_key": "undoi:grimshaw_1993",
+      "content_hash": "30fd1f4766bd543c916c49d28b7c36fa9d684c2c420ac00bead480548699bd2a",
+      "payload": {
+        "doi": null,
+        "mathematically_verified": false,
+        "module_id": "G-MATH03",
+        "production_weight": 0.0,
+        "source_id": "grimshaw_1993",
+        "title": "Computing maximum likelihood estimates for the generalized Pareto distribution"
+      },
+      "module_version": "0.1.0",
+      "commit_sha": "d65cb5e4ea0815f092e504d29b5bf4ba95f0b200",
+      "code_hash": "absent",
+      "test_hash": "absent",
+      "test_evidence": "文献条目。没有 DOI 的不编造。本行不是数值验证。",
+      "recorded_at": "2026-12-25T16:00:00Z"
+    },
+    {
+      "id": 20,
+      "kind": "reference",
+      "natural_key": "undoi:mcneil_frey_2000",
+      "content_hash": "5d1b7f3a0b1ff5591dffa26ed47fe82ba7740d421e7e684708737cd436b27057",
+      "payload": {
+        "doi": null,
+        "mathematically_verified": false,
+        "module_id": "G-MATH03",
+        "production_weight": 0.0,
+        "source_id": "mcneil_frey_2000",
+        "title": "Estimation of tail-related risk measures for heteroscedastic financial time series: an extreme value approach"
+      },
+      "module_version": "0.1.0",
+      "commit_sha": "d65cb5e4ea0815f092e504d29b5bf4ba95f0b200",
+      "code_hash": "absent",
+      "test_hash": "absent",
+      "test_evidence": "文献条目。没有 DOI 的不编造。本行不是数值验证。",
+      "recorded_at": "2026-12-25T16:00:00Z"
+    },
+    {
+      "id": 21,
+      "kind": "reference",
+      "natural_key": "undoi:embrechts_mcneil_straumann_2002",
+      "content_hash": "de67ed462589d3c786b87b37c596beeb74fad70f308458ebc8e1e1c6ec6e6d0a",
+      "payload": {
+        "doi": null,
+        "mathematically_verified": false,
+        "module_id": "G-MATH03",
+        "production_weight": 0.0,
+        "source_id": "embrechts_mcneil_straumann_2002",
+        "title": "Correlation and dependence in risk management: properties and pitfalls"
+      },
+      "module_version": "0.1.0",
+      "commit_sha": "d65cb5e4ea0815f092e504d29b5bf4ba95f0b200",
+      "code_hash": "absent",
+      "test_hash": "absent",
+      "test_evidence": "文献条目。没有 DOI 的不编造。本行不是数值验证。",
+      "recorded_at": "2026-12-25T16:00:00Z"
+    },
+    {
+      "id": 22,
+      "kind": "reference",
+      "natural_key": "undoi:adrian_brunnermeier_2016",
+      "content_hash": "de9f6ef1ec35e3073f8debce2d64cad9ecc5d7d923ee189b4e6957993f1d62d6",
+      "payload": {
+        "doi": null,
+        "mathematically_verified": false,
+        "module_id": "G-MATH03",
+        "production_weight": 0.0,
+        "source_id": "adrian_brunnermeier_2016",
+        "title": "CoVaR"
+      },
+      "module_version": "0.1.0",
+      "commit_sha": "d65cb5e4ea0815f092e504d29b5bf4ba95f0b200",
+      "code_hash": "absent",
+      "test_hash": "absent",
+      "test_evidence": "文献条目。没有 DOI 的不编造。本行不是数值验证。",
+      "recorded_at": "2026-12-25T16:00:00Z"
+    },
+    {
+      "id": 23,
+      "kind": "reference",
+      "natural_key": "undoi:acharya_et_al_2017",
+      "content_hash": "d388ab76c3e6b00055e102e3cecb2cb6c66b86f2237d85538fe2493f36dcce46",
+      "payload": {
+        "doi": null,
+        "mathematically_verified": false,
+        "module_id": "G-MATH03",
+        "production_weight": 0.0,
+        "source_id": "acharya_et_al_2017",
+        "title": "Measuring systemic risk"
+      },
+      "module_version": "0.1.0",
+      "commit_sha": "d65cb5e4ea0815f092e504d29b5bf4ba95f0b200",
+      "code_hash": "absent",
+      "test_hash": "absent",
+      "test_evidence": "文献条目。没有 DOI 的不编造。本行不是数值验证。",
+      "recorded_at": "2026-12-25T16:00:00Z"
+    },
+    {
+      "id": 24,
+      "kind": "algorithm",
+      "natural_key": "G-MATH03",
+      "content_hash": "64fdf1e660f2ac2e8810cc5a3ea36a6fa9a7e87b5faf113537438c5e1578df00",
+      "payload": {
+        "code": "research/g_math03_extreme_risk.py",
+        "evidence_source": "shared/skb/math_verified_archive.json",
+        "independent_rerun": false,
+        "mathematically_verified": false,
+        "production_weight": 0.0
+      },
+      "module_version": "0.1.0",
+      "commit_sha": "d65cb5e4ea0815f092e504d29b5bf4ba95f0b200",
+      "code_hash": "a9c2741706d67f4ffd0891969fa8dba1648734d948ff50cc4b9d1ffb78a88958",
+      "test_hash": "4db8d7f875ca39cdc2923febcbf93f5d59c5118b1eedb700e88c1dd5be7faa53",
+      "test_evidence": "归档快照，不是本命令重跑。passed=12 failed=0 returncode=0 summary=12 passed in 1.40s",
+      "recorded_at": "2026-12-25T16:00:00Z"
+    },
+    {
+      "id": 25,
+      "kind": "experiment",
+      "natural_key": "G-MATH03:archive-retest",
+      "content_hash": "f2beeca3b3ea103ae8f0286d9bb0fc1682223e58d33c908b657dd567842e25dc",
+      "payload": {
+        "counts_are_proof": false,
+        "independent_rerun": false,
+        "mathematically_verified": false,
+        "production_weight": 0.0,
+        "quoted_retest": {
+          "failed": 0,
+          "passed": 12,
+          "returncode": 0,
+          "summary": "12 passed in 1.40s"
+        }
+      },
+      "module_version": "0.1.0",
+      "commit_sha": "d65cb5e4ea0815f092e504d29b5bf4ba95f0b200",
+      "code_hash": "a9c2741706d67f4ffd0891969fa8dba1648734d948ff50cc4b9d1ffb78a88958",
+      "test_hash": "4db8d7f875ca39cdc2923febcbf93f5d59c5118b1eedb700e88c1dd5be7faa53",
+      "test_evidence": "归档快照，不是本命令重跑。passed=12 failed=0 returncode=0 summary=12 passed in 1.40s",
+      "recorded_at": "2026-12-25T16:00:00Z"
+    },
+    {
+      "id": 26,
+      "kind": "failure",
+      "natural_key": "G-MATH03:Exceedance count N_u < 10 (hard reject) or N_u < 30 (high variance warning)",
+      "content_hash": "e9e4d133cec8f80b8c83f45f206c69430cd7930f7323bdd8b795bd5b84b9cc82",
+      "payload": {
+        "mathematically_verified": false,
+        "production_weight": 0.0,
+        "reason": "Exceedance count N_u < 10 (hard reject) or N_u < 30 (high variance warning)"
+      },
+      "module_version": "0.1.0",
+      "commit_sha": "d65cb5e4ea0815f092e504d29b5bf4ba95f0b200",
+      "code_hash": "a9c2741706d67f4ffd0891969fa8dba1648734d948ff50cc4b9d1ffb78a88958",
+      "test_hash": "4db8d7f875ca39cdc2923febcbf93f5d59c5118b1eedb700e88c1dd5be7faa53",
+      "test_evidence": "失效条件来自原 SKB，不是新的实验结果。",
+      "recorded_at": "2026-12-25T16:00:00Z"
+    },
+    {
+      "id": 27,
+      "kind": "failure",
+      "natural_key": "G-MATH03:Shape parameter xi >= 1.0 (INFINITE_MEAN_TAIL; ES mathematically infinite)",
+      "content_hash": "22cd507090d9d483a83e0b97302911a1b83eb89483148ebdb3a9f30348835672",
+      "payload": {
+        "mathematically_verified": false,
+        "production_weight": 0.0,
+        "reason": "Shape parameter xi >= 1.0 (INFINITE_MEAN_TAIL; ES mathematically infinite)"
+      },
+      "module_version": "0.1.0",
+      "commit_sha": "d65cb5e4ea0815f092e504d29b5bf4ba95f0b200",
+      "code_hash": "a9c2741706d67f4ffd0891969fa8dba1648734d948ff50cc4b9d1ffb78a88958",
+      "test_hash": "4db8d7f875ca39cdc2923febcbf93f5d59c5118b1eedb700e88c1dd5be7faa53",
+      "test_evidence": "失效条件来自原 SKB，不是新的实验结果。",
+      "recorded_at": "2026-12-25T16:00:00Z"
+    },
+    {
+      "id": 28,
+      "kind": "failure",
+      "natural_key": "G-MATH03:Threshold selection sensitivity & non-stationary volatility clustering without GARCH pre-filtering",
+      "content_hash": "cb743946a9040ee79294b240680bc752a15b83da4921c52ed3d49a40d89a991c",
+      "payload": {
+        "mathematically_verified": false,
+        "production_weight": 0.0,
+        "reason": "Threshold selection sensitivity & non-stationary volatility clustering without GARCH pre-filtering"
+      },
+      "module_version": "0.1.0",
+      "commit_sha": "d65cb5e4ea0815f092e504d29b5bf4ba95f0b200",
+      "code_hash": "a9c2741706d67f4ffd0891969fa8dba1648734d948ff50cc4b9d1ffb78a88958",
+      "test_hash": "4db8d7f875ca39cdc2923febcbf93f5d59c5118b1eedb700e88c1dd5be7faa53",
+      "test_evidence": "失效条件来自原 SKB，不是新的实验结果。",
+      "recorded_at": "2026-12-25T16:00:00Z"
+    },
+    {
+      "id": 29,
+      "kind": "failure",
+      "natural_key": "G-MATH03:Gaussian copula exhibits asymptotic tail independence (lambda_L = lambda_U = 0 for rho < 1)",
+      "content_hash": "39a5eacf4ef82116931daba72f1dce072b65c605930178a232b6c3bb32073905",
+      "payload": {
+        "mathematically_verified": false,
+        "production_weight": 0.0,
+        "reason": "Gaussian copula exhibits asymptotic tail independence (lambda_L = lambda_U = 0 for rho < 1)"
+      },
+      "module_version": "0.1.0",
+      "commit_sha": "d65cb5e4ea0815f092e504d29b5bf4ba95f0b200",
+      "code_hash": "a9c2741706d67f4ffd0891969fa8dba1648734d948ff50cc4b9d1ffb78a88958",
+      "test_hash": "4db8d7f875ca39cdc2923febcbf93f5d59c5118b1eedb700e88c1dd5be7faa53",
+      "test_evidence": "失效条件来自原 SKB，不是新的实验结果。",
+      "recorded_at": "2026-12-25T16:00:00Z"
+    },
+    {
+      "id": 30,
+      "kind": "failure",
+      "natural_key": "G-MATH03:Standard Clayton copula requires positive Kendall tau > 0",
+      "content_hash": "7141c04df8d51c6c0a939e195fe351ea632bceb5051bbf9287633d9491d1fea5",
+      "payload": {
+        "mathematically_verified": false,
+        "production_weight": 0.0,
+        "reason": "Standard Clayton copula requires positive Kendall tau > 0"
+      },
+      "module_version": "0.1.0",
+      "commit_sha": "d65cb5e4ea0815f092e504d29b5bf4ba95f0b200",
+      "code_hash": "a9c2741706d67f4ffd0891969fa8dba1648734d948ff50cc4b9d1ffb78a88958",
+      "test_hash": "4db8d7f875ca39cdc2923febcbf93f5d59c5118b1eedb700e88c1dd5be7faa53",
+      "test_evidence": "失效条件来自原 SKB，不是新的实验结果。",
+      "recorded_at": "2026-12-25T16:00:00Z"
+    },
+    {
+      "id": 31,
+      "kind": "failure",
+      "natural_key": "G-MATH03:Small sample sizes N < 100 yield noisy empirical co-exceedance estimates at extreme q",
+      "content_hash": "f08bd9b18278168a438e7d20e27d2f9df9e73bb70ff6fa259d4065766b590c36",
+      "payload": {
+        "mathematically_verified": false,
+        "production_weight": 0.0,
+        "reason": "Small sample sizes N < 100 yield noisy empirical co-exceedance estimates at extreme q"
+      },
+      "module_version": "0.1.0",
+      "commit_sha": "d65cb5e4ea0815f092e504d29b5bf4ba95f0b200",
+      "code_hash": "a9c2741706d67f4ffd0891969fa8dba1648734d948ff50cc4b9d1ffb78a88958",
+      "test_hash": "4db8d7f875ca39cdc2923febcbf93f5d59c5118b1eedb700e88c1dd5be7faa53",
+      "test_evidence": "失效条件来自原 SKB，不是新的实验结果。",
+      "recorded_at": "2026-12-25T16:00:00Z"
+    },
+    {
+      "id": 32,
+      "kind": "failure",
+      "natural_key": "G-MATH03:Regime shifts / sudden structural breaks cause rolling-window lag",
+      "content_hash": "3e7465f28f108cba784c0c8104c5dd9fd8b0f5e05067148498cce20a5ae21830",
+      "payload": {
+        "mathematically_verified": false,
+        "production_weight": 0.0,
+        "reason": "Regime shifts / sudden structural breaks cause rolling-window lag"
+      },
+      "module_version": "0.1.0",
+      "commit_sha": "d65cb5e4ea0815f092e504d29b5bf4ba95f0b200",
+      "code_hash": "a9c2741706d67f4ffd0891969fa8dba1648734d948ff50cc4b9d1ffb78a88958",
+      "test_hash": "4db8d7f875ca39cdc2923febcbf93f5d59c5118b1eedb700e88c1dd5be7faa53",
+      "test_evidence": "失效条件来自原 SKB，不是新的实验结果。",
+      "recorded_at": "2026-12-25T16:00:00Z"
+    },
+    {
+      "id": 33,
+      "kind": "failure",
+      "natural_key": "G-MATH03:Linear quantile-regression Delta-CoVaR evaluates at the VaR boundary rather than deep-tail interior (complement with MES & empirical stress CoVaR)",
+      "content_hash": "d9f6f108cb3b1f9cba1586935e648a4e1d55a3f503e57b8dbbfb518d46ab5fa0",
+      "payload": {
+        "mathematically_verified": false,
+        "production_weight": 0.0,
+        "reason": "Linear quantile-regression Delta-CoVaR evaluates at the VaR boundary rather than deep-tail interior (complement with MES & empirical stress CoVaR)"
+      },
+      "module_version": "0.1.0",
+      "commit_sha": "d65cb5e4ea0815f092e504d29b5bf4ba95f0b200",
+      "code_hash": "a9c2741706d67f4ffd0891969fa8dba1648734d948ff50cc4b9d1ffb78a88958",
+      "test_hash": "4db8d7f875ca39cdc2923febcbf93f5d59c5118b1eedb700e88c1dd5be7faa53",
+      "test_evidence": "失效条件来自原 SKB，不是新的实验结果。",
+      "recorded_at": "2026-12-25T16:00:00Z"
+    },
+    {
+      "id": 34,
+      "kind": "reference",
+      "natural_key": "undoi:shannon1948",
+      "content_hash": "75a1d0e45a0c43a03b93a6eed1b3f3971143d06139938daa516b87b52462766a",
+      "payload": {
+        "doi": null,
+        "mathematically_verified": false,
+        "module_id": "G-MATH04",
+        "production_weight": 0.0,
+        "source_id": "shannon1948",
+        "title": "A Mathematical Theory of Communication"
+      },
+      "module_version": "未标明",
+      "commit_sha": "d65cb5e4ea0815f092e504d29b5bf4ba95f0b200",
+      "code_hash": "absent",
+      "test_hash": "absent",
+      "test_evidence": "文献条目。没有 DOI 的不编造。本行不是数值验证。",
+      "recorded_at": "2026-12-25T16:00:00Z"
+    },
+    {
+      "id": 35,
+      "kind": "reference",
+      "natural_key": "undoi:miller1955",
+      "content_hash": "829bf33c7e8c75010d066712148c239bab5f3ccfa3714873570cf3354d99e374",
+      "payload": {
+        "doi": null,
+        "mathematically_verified": false,
+        "module_id": "G-MATH04",
+        "production_weight": 0.0,
+        "source_id": "miller1955",
+        "title": "Note on the bias of information estimates"
+      },
+      "module_version": "未标明",
+      "commit_sha": "d65cb5e4ea0815f092e504d29b5bf4ba95f0b200",
+      "code_hash": "absent",
+      "test_hash": "absent",
+      "test_evidence": "文献条目。没有 DOI 的不编造。本行不是数值验证。",
+      "recorded_at": "2026-12-25T16:00:00Z"
+    },
+    {
+      "id": 36,
+      "kind": "reference",
+      "natural_key": "undoi:kozachenko1987",
+      "content_hash": "7e1896d136f013a11759ce1c4371cf6654c9a19a2ae15e654bcf7f844f2b927f",
+      "payload": {
+        "doi": null,
+        "mathematically_verified": false,
+        "module_id": "G-MATH04",
+        "production_weight": 0.0,
+        "source_id": "kozachenko1987",
+        "title": "Sample estimate of the entropy of a random vector"
+      },
+      "module_version": "未标明",
+      "commit_sha": "d65cb5e4ea0815f092e504d29b5bf4ba95f0b200",
+      "code_hash": "absent",
+      "test_hash": "absent",
+      "test_evidence": "文献条目。没有 DOI 的不编造。本行不是数值验证。",
+      "recorded_at": "2026-12-25T16:00:00Z"
+    },
+    {
+      "id": 37,
+      "kind": "reference",
+      "natural_key": "undoi:lin1991",
+      "content_hash": "3b640fe52665fbae83a1d779febd5eeb078e7acf1b7f8a676d301bd4601d2a36",
+      "payload": {
+        "doi": null,
+        "mathematically_verified": false,
+        "module_id": "G-MATH04",
+        "production_weight": 0.0,
+        "source_id": "lin1991",
+        "title": "Divergence measures based on the Shannon entropy"
+      },
+      "module_version": "未标明",
+      "commit_sha": "d65cb5e4ea0815f092e504d29b5bf4ba95f0b200",
+      "code_hash": "absent",
+      "test_hash": "absent",
+      "test_evidence": "文献条目。没有 DOI 的不编造。本行不是数值验证。",
+      "recorded_at": "2026-12-25T16:00:00Z"
+    },
+    {
+      "id": 38,
+      "kind": "reference",
+      "natural_key": "undoi:benjamini2001",
+      "content_hash": "d53c20ac62fb9bd35da787aa614a6f62cc735c08004c609491714e3b8c283115",
+      "payload": {
+        "doi": null,
+        "mathematically_verified": false,
+        "module_id": "G-MATH04",
+        "production_weight": 0.0,
+        "source_id": "benjamini2001",
+        "title": "The control of the false discovery rate in multiple testing under dependency"
+      },
+      "module_version": "未标明",
+      "commit_sha": "d65cb5e4ea0815f092e504d29b5bf4ba95f0b200",
+      "code_hash": "absent",
+      "test_hash": "absent",
+      "test_evidence": "文献条目。没有 DOI 的不编造。本行不是数值验证。",
+      "recorded_at": "2026-12-25T16:00:00Z"
+    },
+    {
+      "id": 39,
+      "kind": "reference",
+      "natural_key": "undoi:kraskov2004",
+      "content_hash": "18de60f84da3af3aadfe0d5c7be0e5b28043933ced570697e5d0269cc3f49ac1",
+      "payload": {
+        "doi": null,
+        "mathematically_verified": false,
+        "module_id": "G-MATH04",
+        "production_weight": 0.0,
+        "source_id": "kraskov2004",
+        "title": "Estimating mutual information"
+      },
+      "module_version": "未标明",
+      "commit_sha": "d65cb5e4ea0815f092e504d29b5bf4ba95f0b200",
+      "code_hash": "absent",
+      "test_hash": "absent",
+      "test_evidence": "文献条目。没有 DOI 的不编造。本行不是数值验证。",
+      "recorded_at": "2026-12-25T16:00:00Z"
+    },
+    {
+      "id": 40,
+      "kind": "reference",
+      "natural_key": "undoi:peng2005",
+      "content_hash": "399f7b1041dfe0a0ee9bc0df05cd5e1f153953f67ef9cab818888af0516a2b95",
+      "payload": {
+        "doi": null,
+        "mathematically_verified": false,
+        "module_id": "G-MATH04",
+        "production_weight": 0.0,
+        "source_id": "peng2005",
+        "title": "Feature selection based on mutual information: criteria of max-dependency, max-relevance, and min-redundancy"
+      },
+      "module_version": "未标明",
+      "commit_sha": "d65cb5e4ea0815f092e504d29b5bf4ba95f0b200",
+      "code_hash": "absent",
+      "test_hash": "absent",
+      "test_evidence": "文献条目。没有 DOI 的不编造。本行不是数值验证。",
+      "recorded_at": "2026-12-25T16:00:00Z"
+    },
+    {
+      "id": 41,
+      "kind": "reference",
+      "natural_key": "undoi:cover2006",
+      "content_hash": "41b672e1678656379bb66a791b40286fe0c71e16985722a237ff559f4f7a4c4d",
+      "payload": {
+        "doi": null,
+        "mathematically_verified": false,
+        "module_id": "G-MATH04",
+        "production_weight": 0.0,
+        "source_id": "cover2006",
+        "title": "Elements of Information Theory (2nd ed.)"
+      },
+      "module_version": "未标明",
+      "commit_sha": "d65cb5e4ea0815f092e504d29b5bf4ba95f0b200",
+      "code_hash": "absent",
+      "test_hash": "absent",
+      "test_evidence": "文献条目。没有 DOI 的不编造。本行不是数值验证。",
+      "recorded_at": "2026-12-25T16:00:00Z"
+    },
+    {
+      "id": 42,
+      "kind": "reference",
+      "natural_key": "undoi:frenzel2007",
+      "content_hash": "f30971059436cc9b372d4fdc192496f1cc9a54d92abe22264e9f8fffc9fc54c4",
+      "payload": {
+        "doi": null,
+        "mathematically_verified": false,
+        "module_id": "G-MATH04",
+        "production_weight": 0.0,
+        "source_id": "frenzel2007",
+        "title": "Partial mutual information for coupling analysis of multivariate time series"
+      },
+      "module_version": "未标明",
+      "commit_sha": "d65cb5e4ea0815f092e504d29b5bf4ba95f0b200",
+      "code_hash": "absent",
+      "test_hash": "absent",
+      "test_evidence": "文献条目。没有 DOI 的不编造。本行不是数值验证。",
+      "recorded_at": "2026-12-25T16:00:00Z"
+    },
+    {
+      "id": 43,
+      "kind": "reference",
+      "natural_key": "undoi:williams2010",
+      "content_hash": "7adb312f51497cb66f96c3d7c03c6043c0be927868e3734de2335a0280a72993",
+      "payload": {
+        "doi": null,
+        "mathematically_verified": false,
+        "module_id": "G-MATH04",
+        "production_weight": 0.0,
+        "source_id": "williams2010",
+        "title": "Nonnegative decomposition of multivariate information"
+      },
+      "module_version": "未标明",
+      "commit_sha": "d65cb5e4ea0815f092e504d29b5bf4ba95f0b200",
+      "code_hash": "absent",
+      "test_hash": "absent",
+      "test_evidence": "文献条目。没有 DOI 的不编造。本行不是数值验证。",
+      "recorded_at": "2026-12-25T16:00:00Z"
+    },
+    {
+      "id": 44,
+      "kind": "reference",
+      "natural_key": "undoi:brown2012",
+      "content_hash": "6a10d82afbd1c50d19d71ea3c7d3ed440fdf12d915f48c5971a0287079d6ec7c",
+      "payload": {
+        "doi": null,
+        "mathematically_verified": false,
+        "module_id": "G-MATH04",
+        "production_weight": 0.0,
+        "source_id": "brown2012",
+        "title": "Conditional likelihood maximisation: a unifying framework for information theoretic feature selection"
+      },
+      "module_version": "未标明",
+      "commit_sha": "d65cb5e4ea0815f092e504d29b5bf4ba95f0b200",
+      "code_hash": "absent",
+      "test_hash": "absent",
+      "test_evidence": "文献条目。没有 DOI 的不编造。本行不是数值验证。",
+      "recorded_at": "2026-12-25T16:00:00Z"
+    },
+    {
+      "id": 45,
+      "kind": "reference",
+      "natural_key": "undoi:runge2018",
+      "content_hash": "e50df9c49ac0bb300208ef0186caa0304aeab8597cb2f05babb31e4886486e11",
+      "payload": {
+        "doi": null,
+        "mathematically_verified": false,
+        "module_id": "G-MATH04",
+        "production_weight": 0.0,
+        "source_id": "runge2018",
+        "title": "Conditional independence testing based on a nearest-neighbor estimator of conditional mutual information"
+      },
+      "module_version": "未标明",
+      "commit_sha": "d65cb5e4ea0815f092e504d29b5bf4ba95f0b200",
+      "code_hash": "absent",
+      "test_hash": "absent",
+      "test_evidence": "文献条目。没有 DOI 的不编造。本行不是数值验证。",
+      "recorded_at": "2026-12-25T16:00:00Z"
+    },
+    {
+      "id": 46,
+      "kind": "algorithm",
+      "natural_key": "G-MATH04",
+      "content_hash": "39aa29fca0e15d79ad447c0c998b87484c7130263a7cb5bc79a41e22ec619997",
+      "payload": {
+        "code": "research/g_math04_information_theory.py",
+        "evidence_source": "shared/skb/math_verified_archive.json",
+        "independent_rerun": false,
+        "mathematically_verified": false,
+        "production_weight": 0.0
+      },
+      "module_version": "未标明",
+      "commit_sha": "d65cb5e4ea0815f092e504d29b5bf4ba95f0b200",
+      "code_hash": "c82f7690de3cc8a08fa743dee6ed33a47a7f02eb08ee59e7a681eae4934179c6",
+      "test_hash": "1e8453df378b28188a6d606534f005747efba4d3bb65a6d96e1395561cb0a309",
+      "test_evidence": "归档快照，不是本命令重跑。passed=11 failed=0 returncode=0 summary=11 passed in 10.65s",
+      "recorded_at": "2026-12-25T16:00:00Z"
+    },
+    {
+      "id": 47,
+      "kind": "experiment",
+      "natural_key": "G-MATH04:archive-retest",
+      "content_hash": "af31269ce4e536bbbff905e01b4cce768a220853b90fc1f52db0cc88367fdbe9",
+      "payload": {
+        "counts_are_proof": false,
+        "independent_rerun": false,
+        "mathematically_verified": false,
+        "production_weight": 0.0,
+        "quoted_retest": {
+          "failed": 0,
+          "passed": 11,
+          "returncode": 0,
+          "summary": "11 passed in 10.65s"
+        }
+      },
+      "module_version": "未标明",
+      "commit_sha": "d65cb5e4ea0815f092e504d29b5bf4ba95f0b200",
+      "code_hash": "c82f7690de3cc8a08fa743dee6ed33a47a7f02eb08ee59e7a681eae4934179c6",
+      "test_hash": "1e8453df378b28188a6d606534f005747efba4d3bb65a6d96e1395561cb0a309",
+      "test_evidence": "归档快照，不是本命令重跑。passed=11 failed=0 returncode=0 summary=11 passed in 10.65s",
+      "recorded_at": "2026-12-25T16:00:00Z"
+    },
+    {
+      "id": 48,
+      "kind": "failure",
+      "natural_key": "G-MATH04:curse_of_dimensionality_high_dim_z",
+      "content_hash": "56cde8376337cc33eeed3caa90f2ed6d93a06dd701a48357f9029fd08d37f8e8",
+      "payload": {
+        "mathematically_verified": false,
+        "production_weight": 0.0,
+        "reason": "curse_of_dimensionality_high_dim_z"
+      },
+      "module_version": "未标明",
+      "commit_sha": "d65cb5e4ea0815f092e504d29b5bf4ba95f0b200",
+      "code_hash": "c82f7690de3cc8a08fa743dee6ed33a47a7f02eb08ee59e7a681eae4934179c6",
+      "test_hash": "1e8453df378b28188a6d606534f005747efba4d3bb65a6d96e1395561cb0a309",
+      "test_evidence": "失效条件来自原 SKB，不是新的实验结果。",
+      "recorded_at": "2026-12-25T16:00:00Z"
+    },
+    {
+      "id": 49,
+      "kind": "failure",
+      "natural_key": "G-MATH04:heavy_ties_discrete_support",
+      "content_hash": "e231da630339cc31d61e367b353576b6133ad6eba08241543165bdcb1dd701a6",
+      "payload": {
+        "mathematically_verified": false,
+        "production_weight": 0.0,
+        "reason": "heavy_ties_discrete_support"
+      },
+      "module_version": "未标明",
+      "commit_sha": "d65cb5e4ea0815f092e504d29b5bf4ba95f0b200",
+      "code_hash": "c82f7690de3cc8a08fa743dee6ed33a47a7f02eb08ee59e7a681eae4934179c6",
+      "test_hash": "1e8453df378b28188a6d606534f005747efba4d3bb65a6d96e1395561cb0a309",
+      "test_evidence": "失效条件来自原 SKB，不是新的实验结果。",
+      "recorded_at": "2026-12-25T16:00:00Z"
+    },
+    {
+      "id": 50,
+      "kind": "failure",
+      "natural_key": "G-MATH04:small_sample_permutation_resolution_under_by_fdr",
+      "content_hash": "dab12f5487ce7882e979b6a09f5e3684f65c3e8c031992f42076491e5e6b14de",
+      "payload": {
+        "mathematically_verified": false,
+        "production_weight": 0.0,
+        "reason": "small_sample_permutation_resolution_under_by_fdr"
+      },
+      "module_version": "未标明",
+      "commit_sha": "d65cb5e4ea0815f092e504d29b5bf4ba95f0b200",
+      "code_hash": "c82f7690de3cc8a08fa743dee6ed33a47a7f02eb08ee59e7a681eae4934179c6",
+      "test_hash": "1e8453df378b28188a6d606534f005747efba4d3bb65a6d96e1395561cb0a309",
+      "test_evidence": "失效条件来自原 SKB，不是新的实验结果。",
+      "recorded_at": "2026-12-25T16:00:00Z"
+    },
+    {
+      "id": 51,
+      "kind": "failure",
+      "natural_key": "G-MATH04:non_stationary_autocorrelated_time_series_without_block_shuffling",
+      "content_hash": "ab21a06a6579510f8753059e6eaa571e4300fe09053117939695b5e3afbd39d9",
+      "payload": {
+        "mathematically_verified": false,
+        "production_weight": 0.0,
+        "reason": "non_stationary_autocorrelated_time_series_without_block_shuffling"
+      },
+      "module_version": "未标明",
+      "commit_sha": "d65cb5e4ea0815f092e504d29b5bf4ba95f0b200",
+      "code_hash": "c82f7690de3cc8a08fa743dee6ed33a47a7f02eb08ee59e7a681eae4934179c6",
+      "test_hash": "1e8453df378b28188a6d606534f005747efba4d3bb65a6d96e1395561cb0a309",
+      "test_evidence": "失效条件来自原 SKB，不是新的实验结果。",
+      "recorded_at": "2026-12-25T16:00:00Z"
+    },
+    {
+      "id": 52,
+      "kind": "formula",
+      "natural_key": "evt-es",
+      "content_hash": "0670c8018057f05139d0f7339e131b438440f58aaec04252701f04462c5a88b3",
+      "payload": {
+        "assumptions": "xi>=1 时不把 ES 当成有限数",
+        "code_limits": "只有 xi<1 时 ES 有限。xi>=1 时实现返回正无穷，es_finite 为假，不能记成有限数。",
+        "expression": "ES_alpha = (VaR_alpha + beta - xi*u) / (1-xi)，仅当 xi<1；否则 ES 为无穷",
+        "mathematically_verified": false,
+        "module_id": "G-MATH03",
+        "production_weight": 0.0,
+        "where": "evt_var_es docstring"
+      },
+      "module_version": "0.1.0",
+      "commit_sha": "d65cb5e4ea0815f092e504d29b5bf4ba95f0b200",
+      "code_hash": "a9c2741706d67f4ffd0891969fa8dba1648734d948ff50cc4b9d1ffb78a88958",
+      "test_hash": "absent",
+      "test_evidence": "公式文字转录。写入知识库不等于数值基准已通过。",
+      "recorded_at": "2026-12-25T16:00:00Z"
+    },
+    {
+      "id": 53,
+      "kind": "formula",
+      "natural_key": "evt-var",
+      "content_hash": "ae27564b9335c946e9f7bd47c88b92b316122f3dde11c5f0c55e8a89e403db4a",
+      "payload": {
+        "assumptions": "beta>0, N_u>0, 0<alpha<1；xi 接近 0 时另有极限形式",
+        "code_limits": "超额须为正且 beta>0。xi 的绝对值小于 1e-8 时，代码改用 u - beta*ln((N/N_u)*(1-alpha))。若 (1-alpha) > N_u/N，VaR 落在阈值 u 下方，实现只记警告，仍返回该数。",
+        "expression": "VaR_alpha = u + (beta/xi) * (((N/N_u)*(1-alpha))**(-xi) - 1)",
+        "mathematically_verified": false,
+        "module_id": "G-MATH03",
+        "production_weight": 0.0,
+        "where": "evt_var_es docstring"
+      },
+      "module_version": "0.1.0",
+      "commit_sha": "d65cb5e4ea0815f092e504d29b5bf4ba95f0b200",
+      "code_hash": "a9c2741706d67f4ffd0891969fa8dba1648734d948ff50cc4b9d1ffb78a88958",
+      "test_hash": "absent",
+      "test_evidence": "公式文字转录。写入知识库不等于数值基准已通过。",
+      "recorded_at": "2026-12-25T16:00:00Z"
+    },
+    {
+      "id": 54,
+      "kind": "formula",
+      "natural_key": "hawkes-branching-ratio",
+      "content_hash": "87dca1db2e72e08c83dd2597dedbc4b8b2907e5b6585abd6c3428b74d525783d",
+      "payload": {
+        "assumptions": "alpha>=0, beta>0, E[g(V)]>0；rho>=1 时不平稳",
+        "code_limits": null,
+        "expression": "rho = alpha * E[g(V)] / beta",
+        "mathematically_verified": false,
+        "module_id": "G-MATH01",
+        "production_weight": 0.0,
+        "where": "UnivariateHawkesParams.branching_ratio"
+      },
+      "module_version": "未标明",
+      "commit_sha": "d65cb5e4ea0815f092e504d29b5bf4ba95f0b200",
+      "code_hash": "0037d8cad941c1beb80089709eaada43fc38944d535f42fc8a35903be6d3fc23",
+      "test_hash": "absent",
+      "test_evidence": "公式文字转录。写入知识库不等于数值基准已通过。",
+      "recorded_at": "2026-12-25T16:00:00Z"
+    },
+    {
+      "id": 55,
+      "kind": "formula",
+      "natural_key": "hawkes-log-mark",
+      "content_hash": "c9dc99c610e5fd30385473c6394d146a80c4a0fa83ef9fdacebf1926fb24c1d6",
+      "payload": {
+        "assumptions": "v>0, scale>0；结果截断在 (0, max_mark]",
+        "code_limits": null,
+        "expression": "g(v) = 1 + kappa * ln(1 + v/scale)",
+        "mathematically_verified": false,
+        "module_id": "G-MATH01",
+        "production_weight": 0.0,
+        "where": "MarkSpec.evaluate mode=log"
+      },
+      "module_version": "未标明",
+      "commit_sha": "d65cb5e4ea0815f092e504d29b5bf4ba95f0b200",
+      "code_hash": "0037d8cad941c1beb80089709eaada43fc38944d535f42fc8a35903be6d3fc23",
+      "test_hash": "absent",
+      "test_evidence": "公式文字转录。写入知识库不等于数值基准已通过。",
+      "recorded_at": "2026-12-25T16:00:00Z"
+    },
+    {
+      "id": 56,
+      "kind": "formula",
+      "natural_key": "ksg-cmi",
+      "content_hash": "2d3dccc18171f61c40cc391391cc45054795ee7a1faf6b3e4145c9cd3cef19f6",
+      "payload": {
+        "assumptions": "k>=1，只用完整样本；样本数 <= k+1 时不做估计",
+        "code_limits": "邻域个数是距离严格小于第 k 近邻（< eps），不是小于等于。默认先做高斯 copula 秩变换，按连续边际处理。k>=1；完整样本数 <= k+1 时不估计。",
+        "expression": "I(X;Y|Z) = psi(k) - mean(psi(n_xz+1) + psi(n_yz+1) - psi(n_z+1))",
+        "mathematically_verified": false,
+        "module_id": "G-MATH04",
+        "production_weight": 0.0,
+        "where": "_ksg_core_from_distances"
+      },
+      "module_version": "未标明",
+      "commit_sha": "d65cb5e4ea0815f092e504d29b5bf4ba95f0b200",
+      "code_hash": "c82f7690de3cc8a08fa743dee6ed33a47a7f02eb08ee59e7a681eae4934179c6",
+      "test_hash": "absent",
+      "test_evidence": "公式文字转录。写入知识库不等于数值基准已通过。",
+      "recorded_at": "2026-12-25T16:00:00Z"
+    },
+    {
+      "id": 57,
+      "kind": "failure",
+      "natural_key": "G-MATH02:not-merged",
+      "content_hash": "b47df287b15ae0139067deeb32f1fbefa58d0da0ad45b70d14d6825c077abf69",
+      "payload": {
+        "copied": false,
+        "mathematically_verified": false,
+        "production_weight": 0.0,
+        "reason": "不在 main，不复制代码和文献"
+      },
+      "module_version": "未标明",
+      "commit_sha": "d65cb5e4ea0815f092e504d29b5bf4ba95f0b200",
+      "code_hash": "absent",
+      "test_hash": "absent",
+      "test_evidence": "模块不在本分支，没有复制代码，也没有测试哈希。",
+      "recorded_at": "2026-12-25T16:00:00Z"
+    },
+    {
+      "id": 58,
+      "kind": "failure",
+      "natural_key": "G-MATH05:not-merged",
+      "content_hash": "03ce73c6a0c35c3f79b87e4db7496d786adfe2fae75dee42ec798f0097ab1fe2",
+      "payload": {
+        "copied": false,
+        "mathematically_verified": false,
+        "production_weight": 0.0,
+        "reason": "不在 main，不复制代码和文献"
+      },
+      "module_version": "未标明",
+      "commit_sha": "d65cb5e4ea0815f092e504d29b5bf4ba95f0b200",
+      "code_hash": "absent",
+      "test_hash": "absent",
+      "test_evidence": "模块不在本分支，没有复制代码，也没有测试哈希。",
+      "recorded_at": "2026-12-25T16:00:00Z"
+    }
+  ]
+}
