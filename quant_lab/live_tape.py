@@ -665,6 +665,7 @@ def leg_details(o: dict, spot: float | None, today: date, volume_map: dict[str, 
             "dte": dte,
             "moneyness": moneyness_of(x["right"], float(x["strike"]), spot),
             "spot": round(spot, 2) if spot is not None else None,
+            **breakeven_fields(x["right"], float(x["strike"]), price, spot),
         })
     return out
 
@@ -692,12 +693,15 @@ def slim_order(o: dict, spot: float | None = None, today: date | None = None,
     rc = int(o.get("repeat_count") or 0)
     return out | {"actionable": ok, "actionable_tags": tags,
                   "repeat_count": rc if rc >= 2 else 0, "repeat_label": o.get("repeat_label", "") if rc >= 2 else "",
+                  "repeat_trend": o.get("repeat_trend", "") if rc >= 2 else "",
                   "floor_roll": is_floor_or_roll(out | {"how": o.get("how", ""), "name": o.get("name", "")}),
-                  "is_index": str(o["ticker"]).upper() in INDEX_TICKERS}
+                  "is_index": str(o["ticker"]).upper() in INDEX_TICKERS,
+                  "is_box_spread": is_box_spread(out | {"name": o.get("name", "")})}
 
 
 def slim_dark(r: dict) -> dict:
-    return {k: r[k] for k in ("id", "time", "ticker", "price", "size", "money", "when", "side", "ultra")} | {"line": dark_line(r)}
+    return ({k: r[k] for k in ("id", "time", "ticker", "price", "size", "money", "when", "side", "ultra")}
+            | {"line": dark_line(r)} | dark_delay_fields(r))
 
 
 # ---------- 实时窗口分析 v2（暗池关键价位、连击、场内/展期标记、期权墙）----------
@@ -752,17 +756,44 @@ def _same_direction(a: dict, b: dict) -> bool:
     return True
 
 
+def _leg_fill(o: dict, key: tuple) -> float | None:
+    """这张单里对应合约（到期日+行权价+Call/Put）那条腿的成交价。"""
+    for l in o.get("legs") or []:
+        if (o["ticker"], str(l.get("exp") or ""), float(l.get("strike") or 0.0), str(l.get("right") or "")) == key:
+            try:
+                px = float(cn.price(l))
+            except Exception:  # noqa: BLE001
+                px = _num(l.get("price"))
+            return px if px is not None and px == px else None
+    return None
+
+
+def repeat_trend_of(prices: list[float | None]) -> str:
+    """一组按时间先后排的成交价：一路不降且最后更高 → up（追价）；一路不升且最后更低 → down（砸盘）；否则 ""。"""
+    if len(prices) < 2 or any(p is None for p in prices):
+        return ""
+    eps = 1e-9
+    if prices[-1] > prices[0] + eps and all(b >= a - eps for a, b in zip(prices, prices[1:])):
+        return "up"
+    if prices[-1] < prices[0] - eps and all(b <= a + eps for a, b in zip(prices, prices[1:])):
+        return "down"
+    return ""
+
+
 def mark_repeat_flow(orders: list[dict], window_ns: int = REPEAT_FLOW_NS) -> None:
     """连击：同一合约（代码+到期日+行权价+Call/Put）在 15 分钟滚动窗口内出现 ≥2 张同向大单。
 
     给每张单写 repeat_count（所在合约 15 分钟内同向大单的最多张数，含自己；不够 2 张记 0）和 repeat_label（如「连击 x3」）。
+    再按时间先后看这一串的成交价：一笔比一笔高 → repeat_trend="up"，标签「↑ 追价连击 xN」；
+    一笔比一笔低 → repeat_trend="down"，标签「↓ 砸盘连击 xN」（Unusual Whales AscendingFill / DescendingFill 风格）。
     """
     by: dict[tuple, list[dict]] = defaultdict(list)
     for o in orders:
-        o["repeat_count"], o["repeat_label"] = 0, ""
+        o["repeat_count"], o["repeat_label"], o["repeat_trend"] = 0, "", ""
         for k in _repeat_keys(o):
             by[k].append(o)
-    for hits in by.values():
+    best: dict[int, tuple[int, str]] = {}
+    for key, hits in by.items():
         if len(hits) < 2:
             continue
         hits.sort(key=lambda o: int(o.get("ns") or 0))
@@ -771,11 +802,15 @@ def mark_repeat_flow(orders: list[dict], window_ns: int = REPEAT_FLOW_NS) -> Non
             near = [h for h in hits if abs(int(h.get("ns") or 0) - ns) <= window_ns and _same_direction(o, h)]
             if len(near) >= 2 and len(near) > o["repeat_count"]:
                 o["repeat_count"] = len(near)
+                best[id(o)] = (len(near), repeat_trend_of([_leg_fill(h, key) for h in near]))
     for o in orders:
         if o["repeat_count"] >= 2:
-            o["repeat_label"] = f"连击 x{o['repeat_count']}"
+            trend = best.get(id(o), (0, ""))[1]
+            o["repeat_trend"] = trend
+            word = {"up": "↑ 追价连击", "down": "↓ 砸盘连击"}.get(trend, "连击")
+            o["repeat_label"] = f"{word} x{o['repeat_count']}"
         else:
-            o["repeat_count"] = 0
+            o["repeat_count"], o["repeat_trend"] = 0, ""
 
 
 def is_floor_or_roll(row: dict) -> bool:
@@ -870,6 +905,56 @@ def load_gex_walls(root) -> dict[str, dict]:
     for e in best.values():
         e.pop("_rank", None)
     return best
+
+
+# ---------- UW 细节：箱式借贷、暗池延迟上报、Breakeven / OTM% ----------
+BOX_WORDS = ("箱式", "BOX", "借贷")
+
+
+def is_box_spread(row: dict) -> bool:
+    """箱式借贷单（Box Spread）：名字里有「箱式」「Box」「借贷」。这类单是机构借钱/放贷，不赌方向。"""
+    text = " ".join(str(row.get(k) or "") for k in ("name", "name_en", "ocim_structure")).upper()
+    return any(w in text for w in BOX_WORDS)
+
+
+DARK_LATE_CODES = frozenset({"Z", "L", "U", "P"})  # Sold Out of Sequence / Sold Last / Extended hours out of sequence / Prior Reference Price
+DARK_DELAY_MIN = 5.0  # 上报比成交晚 ≥5 分钟算延迟上报
+
+
+def dark_delay_fields(r: dict) -> dict:
+    """暗池延迟上报：report_delay_min（上报时间 − 成交时间，分钟；只有两个时间都有时才算），
+    is_delayed（延迟 ≥5 分钟，或带延迟/乱序上报条件码 Z、L、U、P），delay_label（如「延迟上报 +45m」）。"""
+    delay = _num(r.get("report_delay_min"))
+    trade_ns, report_ns = r.get("trade_ns") or r.get("ns"), r.get("report_ns")
+    if delay is None and report_ns and trade_ns:
+        delay = (int(report_ns) - int(trade_ns)) / 60e9
+    conds = r.get("conditions") or r.get("codes") or []
+    if isinstance(conds, str):
+        conds = [c.strip() for c in conds.replace(",", " ").split()]
+    late = bool(DARK_LATE_CODES.intersection(str(c).strip().upper() for c in conds))
+    delayed = bool((delay is not None and delay >= DARK_DELAY_MIN) or late)
+    label_ = ""
+    if delayed:
+        label_ = f"延迟上报 +{int(round(delay))}m" if delay is not None and delay >= DARK_DELAY_MIN else "延迟上报"
+    return {"report_delay_min": round(delay, 1) if delay is not None else None, "is_delayed": delayed, "delay_label": label_}
+
+
+def breakeven_fields(right: str, strike: float, price: float | None, spot: float | None) -> dict:
+    """单条腿的 Breakeven（Call = 行权价 + 权利金，Put = 行权价 − 权利金）、OTM% / ITM%、以及现价到 Breakeven 的距离。"""
+    out = {"breakeven": None, "moneyness_pct": None, "moneyness_label": "", "breakeven_pct": None, "breakeven_move": ""}
+    if price is None:
+        return out
+    be = strike + price if right == "C" else strike - price
+    out["breakeven"] = round(be, 2)
+    if not spot or spot <= 0:
+        return out
+    otm = ((strike - spot) if right == "C" else (spot - strike)) / spot * 100  # 正 = 价外
+    out["moneyness_pct"] = round(otm, 2)
+    out["moneyness_label"] = "ATM" if abs(otm) < 0.5 else f"{'OTM' if otm > 0 else 'ITM'} {abs(otm):.1f}%"
+    mv = (be / spot - 1) * 100
+    out["breakeven_pct"] = round(mv, 2)
+    out["breakeven_move"] = f"需涨 +{mv:.1f}%" if mv > 0.05 else f"需跌 {mv:.1f}%" if mv < -0.05 else "已在 Breakeven"
+    return out
 
 
 DEMO_GEX_WALLS = {  # 演示用的假期权墙（只在 --demo 且仓库里没有该标的数据时使用）
@@ -1127,7 +1212,8 @@ class Tape:
                                              "tag": " · ".join(label(x) for x in (o["how"], o.get("repeat")) if x)})
         rc = int(o.get("repeat_count") or 0)
         return card | {"actionable": ok, "actionable_tags": tags,
-                       "repeat_count": rc if rc >= 2 else 0, "repeat_label": o.get("repeat_label", "") if rc >= 2 else ""}
+                       "repeat_count": rc if rc >= 2 else 0, "repeat_label": o.get("repeat_label", "") if rc >= 2 else "",
+                       "repeat_trend": o.get("repeat_trend", "") if rc >= 2 else "", "is_box_spread": is_box_spread(card)}
 
     def lean(self, o: dict | None) -> dict | None:
         """名称判不出方向的组合，再看整张对股价涨跌的敏感度，并同步更新置信度与说明。"""
@@ -1168,6 +1254,9 @@ class Tape:
         total = lambda rows, side: sum(x["money"] for x in rows if x["side"] == side) / 1e6  # noqa: E731
         q, when = r.get("q") or (None, None), r["when"] or "盘中"
         lines = [f"{r['ticker']} 场外大单 ${r['money'] / 1e6:,.2f}M [{when}{' | 超大单' if r['ultra'] else ''}]", f"时间 {stamp(r['ns'])} ET", f"{r['size']:,.0f} 股 @{r['price']:,.4f}".rstrip("0").rstrip(".")]
+        dl = dark_delay_fields(r)
+        if dl["is_delayed"]:
+            lines.append(f"⚠️ {dl['delay_label']}：这笔是晚一些才报出来的，成交时间比看到的时候早，别当成刚进场的新资金")
         if where := dark_spot(r):
             lines.append(f"当时买价 {q[0]:,.2f} / 卖价 {q[1]:,.2f}，成交{'在中间' if where == '中间' else where}")
         lines += [f"同一价位（{r['price'] * 0.999:,.2f}–{r['price'] * 1.001:,.2f}）今天 {len(near)} 笔 ${sum(x['money'] for x in near) / 1e6:,.1f}M：偏买 {total(near, 'bull'):,.1f}M / 偏卖 {total(near, 'bear'):,.1f}M",
@@ -1203,7 +1292,8 @@ class Tape:
                         continue
                     found.append((key, {"ns": key[1], "time": t.strftime("%H:%M:%S"), "ticker": s, "price": key[2], "size": key[3], "money": key[2] * key[3],
                                         "when": "夜盘" if night else "盘前" if t < self.bounds[0] else "盘后" if t >= self.bounds[1] else "", "side": "unk", "at": t,
-                                        "prev": prev.get(s), "ultra": ultra("dark", s, key[2] * key[3])}))
+                                        "prev": prev.get(s), "ultra": ultra("dark", s, key[2] * key[3]),
+                                        "conditions": list(r.get("c") or [])}))
         self.colorless += self.dark.add(found)
 
     def color_dark(self, ex) -> None:

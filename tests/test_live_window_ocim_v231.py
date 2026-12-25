@@ -393,7 +393,7 @@ class TestActionableFilter(unittest.TestCase):
         self.assertIn(">异常大单</button>", html)
         self.assertIn("localStorage.getItem('actionable')", html)
         self.assertIn("localStorage.setItem('actionable'", html)
-        for keep in ('id="top"', 'id="ultra"', 'id="single"', 'id="detail"', 'id="pick"', 'id="size"', 'id="sound"', 'id="tabs"'):
+        for keep in ('id="top"', 'id="ultra"', 'id="oneleg"', 'id="detail"', 'id="pick"', 'id="size"', 'id="sound"', 'id="tabs"'):
             self.assertIn(keep, html)
         import re
         import shutil
