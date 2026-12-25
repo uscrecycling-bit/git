@@ -727,12 +727,18 @@ def slim_order(o: dict, spot: float | None = None, today: date | None = None,
                   "repeat_trend": o.get("repeat_trend", "") if rc >= 2 else "",
                   "floor_roll": is_floor_or_roll(out | {"how": o.get("how", ""), "name": o.get("name", "")}),
                   "is_index": str(o["ticker"]).upper() in INDEX_TICKERS,
-                  "is_box_spread": is_box_spread(out | {"name": o.get("name", "")})} | order_opening_fields(legs)
+                  "is_box_spread": is_box_spread(out | {"name": o.get("name", "")}),
+                  "how": o.get("how", ""),
+                  "codes": ",".join(sorted({c for v in (o.get("leg_codes") or {}).values() for c in str(v or "").split(",") if c}
+                                            | {c for c in str(o.get("codes") or "").split(",") if c})),
+                  } | order_opening_fields(legs)
 
 
 def slim_dark(r: dict) -> dict:
+    q = r.get("q")
+    bid, ask = (q[0], q[1]) if isinstance(q, (list, tuple)) and len(q) >= 2 else (None, None)
     return ({k: r[k] for k in ("id", "time", "ticker", "price", "size", "money", "when", "side", "ultra")}
-            | {"line": dark_line(r)} | dark_delay_fields(r))
+            | {"line": dark_line(r), "bid": bid, "ask": ask} | dark_delay_fields(r))
 
 
 # ---------- 实时窗口分析 v2（暗池关键价位、连击、场内/展期标记、期权墙）----------
