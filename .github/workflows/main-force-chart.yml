@@ -1,0 +1,54 @@
+# 每日主力图：用已经存好的交易所大单（data/flow/）和暗池大单（私库 darkpool_trades/）画图，存私库 main_force/。不取行情，日志只写天数。
+name: 每日主力图
+
+on:
+  workflow_dispatch:
+  schedule:
+    # 当晚一次；第二天早上再一次，等前一晚的交易所资金补齐
+    - cron: "20 22 * * 1-5"
+      timezone: "America/New_York"
+    - cron: "10 7 * * 2-6"
+      timezone: "America/New_York"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: main-force-chart
+  cancel-in-progress: false
+
+jobs:
+  draw:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: uscrecycling-bit/sqrc-data
+          token: ${{ secrets.SQRC_DATA_TOKEN }}
+          path: private
+          sparse-checkout: |
+            darkpool_trades
+            main_force
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -q numpy pandas requests matplotlib
+      - run: sudo apt-get install -y -qq fonts-noto-cjk >/dev/null
+      - name: 画图
+        run: python scripts/main_force_chart.py private
+      - name: 存进私库
+        if: always()
+        run: |
+          cd private
+          git config user.name "github-actions[bot]"
+          git config user.email "41898341+github-actions[bot]@users.noreply.github.com"
+          [ -d main_force ] && git add --sparse main_force
+          git diff --cached --quiet && exit 0
+          git commit -qm "每日主力图"
+          for i in 1 2 3 4 5 6; do
+            git pull -q --rebase && git push -q && exit 0
+            git rebase --abort 2>/dev/null; sleep $((i * 4))
+          done
+          echo "::error::没有存进私库"; exit 1

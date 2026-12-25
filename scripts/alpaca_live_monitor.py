@@ -21,6 +21,7 @@ import pandas as pd
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / "scripts")]
 
+from dark_trades_store import rows as dark_rows  # noqa: E402
 from darkpool_board import EXTRA  # noqa: E402
 from discord_message import chunks  # noqa: E402
 from live_board_image import draw, draw_options  # noqa: E402
@@ -74,13 +75,17 @@ def share(got: dict) -> str:
 
 
 def stock_bars(symbol: str, now: pd.Timestamp) -> dict:
-    """单只股票的日线和今天 5 分钟线，加密后给会话里做技术分析。"""
+    """单只股票的日线、今天 5 分钟线，和昨晚夜盘到现在的场外大单（≥100 万，含盘前），加密后给会话里分析。"""
     if not re.fullmatch(r"[A-Z]{1,5}(\.[A-Z])?", symbol):
         return {"push": False, "push_text": "", "text": "股票代码不对"}
     out = {"push": False, "push_text": "", "text": f"{symbol} 截至 {now:%m-%d %H:%M} ET"}
     for key, tf, start in (("daily", "1Day", now - pd.Timedelta(days=800)), ("m5", "5Min", now.normalize() + pd.Timedelta(hours=4))):
         d = ad.bars(symbol, start, now, timeframe=tf, session=lm.session()).get(symbol, pd.DataFrame())
         out[key] = d.reset_index(names="time").assign(time=lambda x: x["time"].astype(str)).values.tolist() if len(d) else []
+    # 近 60 个交易日的 30 分钟线（算筹码分布和锚定均价）；SPY 日线（算相对强弱）
+    for key, name, tf, back in (("m30", symbol, "30Min", 92), ("spy", "SPY", "1Day", 130)):
+        d = ad.bars(name, now - pd.Timedelta(days=back), now, timeframe=tf, session=lm.session()).get(name, pd.DataFrame())
+        out[key] = d.reset_index(names="time").assign(time=lambda x: x["time"].astype(str)).iloc[:, :6].values.tolist() if len(d) else []
     # 同一时刻的累计成交量：[日期, 到此刻, 全天]，只算常规时段和已走完的 5 分钟
     m = ad.bars(symbol, now.normalize() - pd.Timedelta(days=32), now, timeframe="5Min", session=lm.session()).get(symbol, pd.DataFrame())
     if len(m):
@@ -88,7 +93,22 @@ def stock_bars(symbol: str, now: pd.Timestamp) -> dict:
         done = m[(m.index - m.index.normalize()) + pd.Timedelta(minutes=5) <= now - now.normalize()]
         full, part = m["Volume"].groupby(m.index.date).sum(), done["Volume"].groupby(done.index.date).sum()
         out["pace"] = [[str(k), float(part.get(k, 0)), float(v)] for k, v in full.items()][-21:]
+    try:
+        bounds = next(iter(ss.session_schedule(str(now.date()), str(now.date())).values()), None)
+        out["dark"] = dark_rows(symbol, str(now.date()), bounds) if bounds is not None else []
+    except Exception as exc:  # 大单没取到不影响 K 线
+        out["dark_error"] = type(exc).__name__
     return out
+
+
+def attach(raw: dict, got: dict) -> None:
+    """附上单只明细和两张表格图。"""
+    got["detail"] = {"options": raw["options"], "board": raw["board"]}  # 供会话里看单只股票
+    bad = [f[3:] for f in raw["failed"] if f.startswith("暗池 ")]
+    got["png"] = base64.b64encode(draw(raw["board"], raw["day"], raw["end"], bad)).decode()
+    boards = sorted((o["board"] for o in raw["options"] if o["board"]["trades"]), key=lambda b: -b["trades"])
+    bad = [f[3:] for f in raw["failed"] if f.startswith("期权 ")]
+    got["png_options"] = base64.b64encode(draw_options(boards, raw["day"], raw["end"], bad)).decode()
 
 
 def main() -> int:
@@ -109,12 +129,7 @@ def main() -> int:
             raw = lm.collect(now, names(), mode == "now")
             got = lm.render(raw)
         if raw["status"] == "ok" and mode != "flow":
-            got["detail"] = {"options": raw["options"], "board": raw["board"]}  # 供会话里看单只股票
-            bad = [f[3:] for f in raw["failed"] if f.startswith("暗池 ")]
-            got["png"] = base64.b64encode(draw(raw["board"], raw["day"], raw["end"], bad)).decode()
-            boards = sorted((o["board"] for o in raw["options"] if o["board"]["trades"]), key=lambda b: -b["trades"])
-            bad = [f[3:] for f in raw["failed"] if f.startswith("期权 ")]
-            got["png_options"] = base64.b64encode(draw_options(boards, raw["day"], raw["end"], bad)).decode()
+            attach(raw, got)
     except Exception as exc:  # 日志公开，不打印错误细节
         got = {"push": True, "push_text": "Alpaca 盘中监控运行失败", "text": f"运行失败：{ss.fetch_error(exc)}"}
     got["discord"] = share(got) if os.environ.get("LIVE_DISCORD") == "true" and got["push"] else "未发送"

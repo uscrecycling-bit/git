@@ -11,7 +11,10 @@ import numpy as np
 import pandas as pd
 
 from quant_lab import forecast as fc
+from quant_lab import economic_calendar
 from quant_lab import free_data as fd
+from quant_lab import market_panel
+from quant_lab import prob_table as pt
 from quant_lab import resonance
 from quant_lab import signals as sg
 from quant_lab.data import load_fred
@@ -43,15 +46,16 @@ def main():
     cut = now.normalize().tz_localize(None) + (pd.Timedelta(days=1) if now.hour * 60 + now.minute >= 975 else pd.Timedelta(0))
     spy = spy.loc[spy.index < cut]
     vix, vix3m = load_fred("VIXCLS", MS), load_fred("VXVCLS", MS)
-    cr = fd.credit_rates(MS)
+    baa, note = fd.baa_spread(MS, ROOT / "data" / "macro" / "baa_spread.csv")
+    curve = load_fred("T10Y2Y", MS)  # FRED 失败时自动改用财政部
     liq = fd.liquidity(MS)["净流动性"]
     try:
         cot = fd.cot_tff("ES", "2006-01-01")
     except Exception as e:  # noqa: BLE001
         print("COT 失败：", e)
         cot = None
-    res = resonance.signals(spy["Close"], vix, vix3m, cot, liq, cr["Baa利差"])
-    f = fc.features(spy, vix, vix3m, cr["Baa利差"], cr["10年-2年"], liq, cot, res)
+    res = resonance.signals(spy["Close"], vix, vix3m, cot, liq, baa)
+    f = fc.features(spy, vix, vix3m, baa, curve, liq, cot, res)
     y = fc.labels(spy)
 
     oos, cols = fc.walk_forward(f, y, start="2012-01-01")
@@ -60,6 +64,8 @@ def main():
     oos.round(5).to_csv(od / "spy_oos.csv", encoding="utf-8")
 
     L = [f"# 大盘预测（SPY，{spy.index[-1]:%Y-%m-%d} 收盘）", ""]
+    if note:
+        L += [f"⚠️ {note}", ""]
     # ---- 今天的预测：用所有已到期标签训练 ----
     data = f[cols].join(y)
     i_last = len(f) - 1
@@ -102,6 +108,16 @@ def main():
               f"- **跌幅超过 5% 的概率 {today['大跌20']:.0%}**（历史平均 {base_dd:.0%}）—— 模型成绩：{status('大跌20')}",
               f"- **预期年化波动 {today['波动20']:.0%}**（当前 20 日实际 {f['过去波动20'].iloc[-1]:.0%}；预测 R² {r2m:.2f}，简单沿用过去波动 R² {r2n:.2f}）",
               "", "怎么用：概率高于历史平均 = 比平常更有利；“大跌概率”用来定仓位和是否买保护。成绩没到“✅ 有效”的那一项，只当参考。", ""]
+        try:
+            events = pt.macro_events(economic_calendar.upcoming(now.to_pydatetime()), now.date())
+        except Exception as e:  # noqa: BLE001
+            events = [f"日历未读到（{type(e).__name__}）"]
+        try:
+            panel = market_panel.build(ROOT, events)
+        except Exception as e:  # noqa: BLE001  三指数算不出不影响原有 SPY 预测
+            panel = [f"⚠️ 三大指数概率未算出（{type(e).__name__}）", ""]
+        top = 2 + 2 * bool(note)
+        L[top:top] = panel
         d_up = today["上涨20"] - base_up
         sg.write("大盘预测", [{"代码": "SPY", "方向": "多" if d_up > 0.05 else "空" if d_up < -0.05 else "中性",
                               "强度": int(round(today["上涨20"] * 100)), "止损": "", "状态": "观察"}], spy.index[-1])

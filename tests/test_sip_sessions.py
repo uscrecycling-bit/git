@@ -60,6 +60,7 @@ def test_backfill_exact_day_never_persists_missing_as_zero(monkeypatch, tmp_path
         return {"日期": DAY.date(), **dict.fromkeys(flow_backfill.COLS, 1)}, None
 
     monkeypatch.setattr(mf, "day_stats", stats)
+    monkeypatch.setattr(flow_backfill, "wait_for_alpaca_capacity", lambda *a, **k: None)  # 收盘后让路时段会真的等下去
     with pytest.raises(SystemExit) as exc:
         flow_backfill.main(["AAPL", "MISS"])
     assert exc.value.code == 1

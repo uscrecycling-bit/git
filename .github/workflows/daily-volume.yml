@@ -60,6 +60,7 @@ jobs:
           python scripts/popular_stocks.py 25 || { echo "热度榜出错"; echo "热度榜" >> "$RUNNER_TEMP/failed.txt"; }
           python scripts/discord_popular.py || echo "热度榜推送失败"
           python scripts/resonance_board.py --push || { echo "共振榜出错"; echo "共振榜" >> "$RUNNER_TEMP/failed.txt"; }
+          python scripts/sector_flow.py || { echo "板块资金榜出错"; echo "板块资金榜" >> "$RUNNER_TEMP/failed.txt"; }
           python scripts/paper_portfolio.py || { echo "模型组合出错"; echo "模型组合" >> "$RUNNER_TEMP/failed.txt"; }
           python scripts/main_force_board.py > /dev/null || { echo "主力资金榜出错"; echo "主力资金榜" >> "$RUNNER_TEMP/failed.txt"; }
           python scripts/risk_on_off.py || { echo "RiskOnOff出错"; echo "RiskOnOff" >> "$RUNNER_TEMP/failed.txt"; }
@@ -129,7 +130,7 @@ jobs:
           git config user.email "41898341+github-actions[bot]@users.noreply.github.com"
           git add reports/volume
           [ -d reports/popular ] && git add reports/popular
-          git add shared/趋势卡.md data/trend_cards.csv shared/大盘面板.md data/market_dashboard.csv reports/cards shared/波浪信号.md data/elliott_scan.csv data/signals/波浪.csv shared/海龟信号.md data/turtle_scan.csv data/signals/海龟.csv shared/RiskOnOff.md data/risk_on_off.csv shared/共振榜.md data/resonance_board.csv shared/主力资金榜.md data/main_force_board.csv data/main_force_kline.csv shared/模型组合.md data/paper_portfolio 2>/dev/null || true
+          git add shared/趋势卡.md data/trend_cards.csv shared/大盘面板.md data/market_dashboard.csv reports/cards shared/波浪信号.md data/elliott_scan.csv data/signals/波浪.csv shared/海龟信号.md data/turtle_scan.csv data/signals/海龟.csv shared/RiskOnOff.md data/risk_on_off.csv shared/共振榜.md data/resonance_board.csv shared/板块资金榜.md data/sector_flow.csv shared/主力资金榜.md data/main_force_board.csv data/main_force_kline.csv shared/模型组合.md data/paper_portfolio 2>/dev/null || true
           [ -f docs/scorecard.json ] && git add docs/scorecard.json
           [ -f shared/提醒.md ] && git add shared/提醒.md
           git add backtests/results/mainforce_* 2>/dev/null || true

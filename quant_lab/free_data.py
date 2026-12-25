@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import io
+import time
 from pathlib import Path
 
 import numpy as np
@@ -57,6 +58,24 @@ def liquidity(start: str = "2015-01-01") -> pd.DataFrame:
 def credit_rates(start: str = "2015-01-01") -> pd.DataFrame:
     ids = {"高收益债利差": "BAMLH0A0HYM2", "Baa利差": "BAA10Y", "10年期": "DGS10", "2年期": "DGS2", "10年-2年": "T10Y2Y"}
     return pd.concat({k: load_fred(v, start) for k, v in ids.items()}, axis=1).sort_index().ffill()
+
+
+def baa_spread(start: str, cache, max_age: int = 10, tries: int = 3) -> tuple[pd.Series | None, str]:
+    """Baa 信用利差只有 FRED 有：重试；仍失败就用上次存的（最多旧 10 天）；再没有就返回 None，由调用方去掉这个特征，不补造。"""
+    for i in range(tries):
+        try:
+            s = load_fred("BAA10Y", start).dropna()
+            cache.parent.mkdir(parents=True, exist_ok=True)
+            s.rename("Baa利差").rename_axis("日期").to_csv(cache)
+            return s, ""
+        except Exception as e:  # noqa: BLE001
+            print(f"BAA10Y 第 {i + 1} 次失败：{type(e).__name__}")
+            time.sleep(5 * i)
+    if cache.is_file():
+        s = pd.read_csv(cache, index_col=0, parse_dates=True)["Baa利差"].dropna()
+        if len(s) and (pd.Timestamp.now().normalize() - s.index[-1]).days <= max_age:
+            return s, f"信用利差用 {s.index[-1]:%Y-%m-%d} 的旧数据（FRED 取不到）"
+    return None, "信用利差未读到，本次预测去掉相关特征"
 
 
 # ---------------- CBOE：波动率家族 ----------------

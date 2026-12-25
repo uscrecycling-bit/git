@@ -1,21 +1,47 @@
 # 盘中录期权大单成交时的买卖价，用来判断看多 / 看空（Alpaca 没有历史期权报价，事后补不回来）。
-# 由 alpaca-live.yml 读取。内容加密，保留 1 天，不进仓库；日志只写状态和条数。只读行情，不碰账户。
+# 每 20 分钟传一份，机器坏了最多丢最近 20 分钟，再自动重启接着录。由 alpaca-live.yml 读取。内容加密，保留 1 天，不进仓库；日志只写状态和条数。只读行情，不碰账户。
 name: 期权大单方向录制
 
 on:
   schedule:
-    - cron: "7 12 * * 1-5"  # 美东 7:07（冬令时）/ 8:07（夏令时）；提前启动，等到 9:25，避开 GitHub 定时延迟
+    # 美东 7:07 起（冬令时；夏令时 8:07 起）多次尝试，因为 GitHub 定时常被丢弃；已在录时后来的只排队，结束后空跑一次。
+    # 都没启动时，alpaca_live_client.py 会补启动。不能更早：单个作业最长 6 小时
+    - cron: "7,27,47 12-13 * * 1-5"
   workflow_dispatch:
+    inputs:
+      check:
+        description: "只测实时连接，不录制（不要在录制时用，会抢连接）"
+        type: boolean
+        default: false
+      tries:
+        description: "自动重启次数（程序自己填）"
+        default: "0"
 
 permissions:
   contents: read
 
 concurrency:
-  group: option-sides
+  group: ${{ inputs.check && 'option-sides-check' || 'option-sides' }}
   cancel-in-progress: false
 
 jobs:
+  check:
+    if: inputs.check
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -q pandas numpy requests msgpack "websocket-client>=1.8,<2"
+      - name: 测连接
+        env:
+          APCA_API_KEY_ID: ${{ secrets.APCA_API_KEY_ID }}
+          APCA_API_SECRET_KEY: ${{ secrets.APCA_API_SECRET_KEY }}
+        run: python scripts/option_side_recorder.py --check
   gate:
+    if: ${{ !inputs.check }}
     runs-on: ubuntu-latest
     outputs:
       open: ${{ steps.g.outputs.open }}
@@ -46,20 +72,53 @@ jobs:
         env:
           APCA_API_KEY_ID: ${{ secrets.APCA_API_KEY_ID }}
           APCA_API_SECRET_KEY: ${{ secrets.APCA_API_SECRET_KEY }}
-        run: nohup python scripts/option_side_recorder.py --until 12:50 --out sides.enc > rec.log 2>&1 &
-      - run: python scripts/option_side_recorder.py --wait 10:12
-      - uses: actions/upload-artifact@v4
-        with: {name: "option-sides-${{ needs.gate.outputs.day }}-1012", path: sides.enc, retention-days: 1, overwrite: true, if-no-files-found: warn}
-      - run: python scripts/option_side_recorder.py --wait 12:12
-      - uses: actions/upload-artifact@v4
-        with: {name: "option-sides-${{ needs.gate.outputs.day }}-1212", path: sides.enc, retention-days: 1, overwrite: true, if-no-files-found: warn}
-      - run: python scripts/option_side_recorder.py --wait 12:50
-      - uses: actions/upload-artifact@v4
-        with: {name: "option-sides-${{ needs.gate.outputs.day }}-1250", path: sides.enc, retention-days: 1, overwrite: true, if-no-files-found: warn}
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+        run: nohup bash -c 'until python scripts/option_side_recorder.py --until 12:50 --out sides.enc; do echo 程序退出，重启; sleep 2; done' > rec.log 2>&1 &
+      - uses: ./.github/actions/sides-snap
+        with: {at: "09:52", day: "${{ needs.gate.outputs.day }}"}
+      - uses: ./.github/actions/sides-snap
+        with: {at: "10:12", day: "${{ needs.gate.outputs.day }}"}
+      - uses: ./.github/actions/sides-snap
+        with: {at: "10:32", day: "${{ needs.gate.outputs.day }}"}
+      - uses: ./.github/actions/sides-snap
+        with: {at: "10:52", day: "${{ needs.gate.outputs.day }}"}
+      - uses: ./.github/actions/sides-snap
+        with: {at: "11:12", day: "${{ needs.gate.outputs.day }}"}
+      - uses: ./.github/actions/sides-snap
+        with: {at: "11:32", day: "${{ needs.gate.outputs.day }}"}
+      - uses: ./.github/actions/sides-snap
+        with: {at: "11:52", day: "${{ needs.gate.outputs.day }}"}
+      - uses: ./.github/actions/sides-snap
+        with: {at: "12:12", day: "${{ needs.gate.outputs.day }}"}
+      - uses: ./.github/actions/sides-snap
+        with: {at: "12:32", day: "${{ needs.gate.outputs.day }}"}
+      - uses: ./.github/actions/sides-snap
+        with: {at: "12:50", day: "${{ needs.gate.outputs.day }}"}
       - if: always()
         run: cat rec.log
+  # 下午班提前装好环境，12:50 上午班一断开就接上（原来要等上午班收尾再装环境，会空 1–2 分钟）
+  handoff:
+    needs: gate
+    if: needs.gate.outputs.open == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      early: ${{ steps.h.outputs.early }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -q pandas numpy requests msgpack "websocket-client>=1.8,<2"
+      - id: h
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python scripts/option_side_recorder.py --handoff 12:35 >> "$GITHUB_OUTPUT"
   pm:
-    needs: [gate, am]
+    needs: [gate, handoff]
     if: ${{ !cancelled() && needs.gate.outputs.open == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 355
@@ -69,19 +128,52 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install -q pandas numpy requests msgpack "websocket-client>=1.8,<2"
-      - name: 后台录制到 16:17
+      - name: 后台录制到 17:02（SPX 晚间交易到 17:00）
         env:
           APCA_API_KEY_ID: ${{ secrets.APCA_API_KEY_ID }}
           APCA_API_SECRET_KEY: ${{ secrets.APCA_API_SECRET_KEY }}
-        run: nohup python scripts/option_side_recorder.py --until 16:17 --out sides.enc > rec.log 2>&1 &
-      - run: python scripts/option_side_recorder.py --wait 14:12
-      - uses: actions/upload-artifact@v4
-        with: {name: "option-sides-${{ needs.gate.outputs.day }}-1412", path: sides.enc, retention-days: 1, overwrite: true, if-no-files-found: warn}
-      - run: python scripts/option_side_recorder.py --wait 16:12
-      - uses: actions/upload-artifact@v4
-        with: {name: "option-sides-${{ needs.gate.outputs.day }}-1612", path: sides.enc, retention-days: 1, overwrite: true, if-no-files-found: warn}
-      - run: python scripts/option_side_recorder.py --wait 16:17
-      - uses: actions/upload-artifact@v4
-        with: {name: "option-sides-${{ needs.gate.outputs.day }}-1617", path: sides.enc, retention-days: 1, overwrite: true, if-no-files-found: warn}
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+        run: nohup bash -c 'until python scripts/option_side_recorder.py --until 17:02 --start ${{ needs.handoff.outputs.early == 'true' && '09:25' || '12:50' }} --out sides.enc; do echo 程序退出，重启; sleep 2; done' > rec.log 2>&1 &
+      - uses: ./.github/actions/sides-snap
+        with: {at: "13:12", day: "${{ needs.gate.outputs.day }}"}
+      - uses: ./.github/actions/sides-snap
+        with: {at: "13:32", day: "${{ needs.gate.outputs.day }}"}
+      - uses: ./.github/actions/sides-snap
+        with: {at: "13:52", day: "${{ needs.gate.outputs.day }}"}
+      - uses: ./.github/actions/sides-snap
+        with: {at: "14:12", day: "${{ needs.gate.outputs.day }}"}
+      - uses: ./.github/actions/sides-snap
+        with: {at: "14:32", day: "${{ needs.gate.outputs.day }}"}
+      - uses: ./.github/actions/sides-snap
+        with: {at: "14:52", day: "${{ needs.gate.outputs.day }}"}
+      - uses: ./.github/actions/sides-snap
+        with: {at: "15:12", day: "${{ needs.gate.outputs.day }}"}
+      - uses: ./.github/actions/sides-snap
+        with: {at: "15:32", day: "${{ needs.gate.outputs.day }}"}
+      - uses: ./.github/actions/sides-snap
+        with: {at: "15:52", day: "${{ needs.gate.outputs.day }}"}
+      - uses: ./.github/actions/sides-snap
+        with: {at: "16:12", day: "${{ needs.gate.outputs.day }}"}
+      - uses: ./.github/actions/sides-snap
+        with: {at: "16:17", day: "${{ needs.gate.outputs.day }}"}
+      - uses: ./.github/actions/sides-snap
+        with: {at: "16:32", day: "${{ needs.gate.outputs.day }}"}
+      - uses: ./.github/actions/sides-snap
+        with: {at: "17:02", day: "${{ needs.gate.outputs.day }}"}
       - if: always()
         run: cat rec.log
+  # 两班都收尾后看结果：下午班没正常结束（机器被收回等）就马上重启整个录制，不等电脑闹钟。收盘后 gate 会直接结束；最多连续重启 8 次
+  restart:
+    needs: [gate, am, pm]
+    if: ${{ always() && needs.gate.outputs.open == 'true' && needs.pm.result != 'success' && fromJSON(inputs.tries || '0') < 8 }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          N: ${{ inputs.tries || '0' }}
+        run: |
+          gh api -X POST "repos/${{ github.repository }}/actions/workflows/option-sides.yml/dispatches" -f "ref=${{ github.ref_name }}" -f "inputs[tries]=$((N + 1))"
+          echo "录制没有正常结束，已重启（第 $((N + 1)) 次）"

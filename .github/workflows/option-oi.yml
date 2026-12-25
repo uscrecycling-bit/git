@@ -1,0 +1,60 @@
+# 早上 OI 更新后，对比前一交易日期权大单的未平仓量，发到用户自己的 Discord，存私库 sqrc-data/option_oi/。
+# 日志公开：只写数量。只读行情，不碰账户。底数由 option-trades-store.yml 收盘后记下。
+name: 期权大单 OI 跟踪
+
+on:
+  workflow_dispatch:
+  schedule:
+    # 多试几次：GitHub 定时常晚到，OI 也可能晚更新；发过就不再发
+    - cron: "23,53 8,9 * * 1-5"
+      timezone: "America/New_York"
+    - cron: "23 10 * * 1-5"
+      timezone: "America/New_York"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: option-trades-store
+  cancel-in-progress: false
+
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: uscrecycling-bit/sqrc-data
+          token: ${{ secrets.SQRC_DATA_TOKEN }}
+          path: private
+          sparse-checkout: |
+            option_trades
+            option_oi
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -q pandas numpy requests
+      - name: 对比 OI
+        env:
+          APCA_API_KEY_ID: ${{ secrets.APCA_API_KEY_ID }}
+          APCA_API_SECRET_KEY: ${{ secrets.APCA_API_SECRET_KEY }}
+          APCA_REALTIME: "1"
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          LAST: ${{ github.event.schedule == '23 10 * * 1-5' && '--last' || '' }}
+        run: python scripts/option_oi_track.py private --report $LAST
+      - name: 存进私库
+        run: |
+          cd private
+          git config user.name "github-actions[bot]"
+          git config user.email "41898341+github-actions[bot]@users.noreply.github.com"
+          [ -d option_oi ] || exit 0
+          git add --sparse option_oi
+          git diff --cached --quiet && exit 0
+          git commit -qm "期权大单 OI 跟踪"
+          for i in 1 2 3 4 5 6; do
+            git pull -q --rebase && git push -q && exit 0
+            git rebase --abort 2>/dev/null; sleep $((i * 4))
+          done
+          echo "::error::没有存进私库"; exit 1

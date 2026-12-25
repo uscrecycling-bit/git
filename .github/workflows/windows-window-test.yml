@@ -1,0 +1,65 @@
+# 在干净的 Windows 上试装“实时大单”窗口，并用假数据打开一次；不用任何密钥。
+name: Windows 窗口测试
+
+on:
+  pull_request:
+    paths: ["windows/window*", "scripts/live_window.*", "quant_lab/live_tape.py", ".github/workflows/windows-window-test.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  window:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    env:
+      REF: ${{ github.head_ref }}
+    steps:
+      - name: install twice and open with fake data
+        shell: powershell
+        run: |
+          $f = "$env:TEMP\w.ps1"
+          irm "https://raw.githubusercontent.com/uscrecycling-bit/git/$env:REF/windows/window-setup.ps1" -OutFile $f
+          foreach ($i in 1, 2) {
+            powershell -NoProfile -ExecutionPolicy Bypass -File $f -Home2 C:\sqrc -Ref $env:REF -Test
+            if ($LASTEXITCODE -ne 0) { throw "install failed" }
+          }
+          if (-not (Get-ChildItem "$([Environment]::GetFolderPath('Desktop'))\*.lnk")) { throw "no shortcut" }
+          powershell -NoProfile -ExecutionPolicy Bypass -File C:\sqrc\window\windows\window.ps1 -Home2 C:\sqrc -Demo
+          if ($LASTEXITCODE -ne 0) { throw "window did not start" }
+          $d = irm http://127.0.0.1:8765/data
+          if ($d.options.Count -lt 5 -or $d.dark.Count -lt 5) { throw "no data" }
+          "options $($d.options.Count) dark $($d.dark.Count)"
+      - name: phone script parses and stops cleanly without Tailscale
+        shell: powershell
+        run: |
+          $ErrorActionPreference = "Continue"
+          $e = $null
+          [Management.Automation.Language.Parser]::ParseFile("C:\sqrc\window\windows\window-phone.ps1", [ref]$null, [ref]$e) | Out-Null
+          if ($e) { $e; exit 1 }
+          powershell -NoProfile -ExecutionPolicy Bypass -File C:\sqrc\window\windows\window-phone.ps1 -Home2 C:\sqrc
+          if ($LASTEXITCODE -eq 0) { exit 1 }
+          exit 0
+      - name: auto update keeps, updates and survives a broken version
+        shell: powershell
+        run: |
+          $u = "C:\sqrc\window\windows\window-update.ps1"
+          $log = "C:\sqrc\logs\window-update.log"
+          function Last { Get-Content $log -Encoding UTF8 | Select-Object -Last 1 }
+          function Run { powershell -NoProfile -ExecutionPolicy Bypass -File $u -Home2 C:\sqrc -Ref $env:REF -Force @args; if ($LASTEXITCODE -ne 0) { throw "update crashed" } }
+          if (-not (Get-ScheduledTask | Where-Object TaskName -like "SQRC*")) { throw "no task" }
+          Run
+          if ((Last) -notmatch "same") { throw "expected no change" }
+          Add-Content C:\sqrc\window\scripts\live_window.html "<!-- old -->"
+          Run -Break "raise SystemExit(1)"
+          if ((Last) -notmatch "keep" -or (Get-Content C:\sqrc\window\scripts\live_window.html -Raw) -notlike "*<!-- old -->*") { throw "broken version was installed" }
+          if (-not (irm http://127.0.0.1:8765/data).options) { throw "old window stopped" }
+          $t0 = Get-Date
+          Run
+          $sec = [int]((Get-Date) - $t0).TotalSeconds
+          "update took $sec s"
+          if ($sec -gt 150) { throw "update is stuck" }
+          if (-not (irm http://127.0.0.1:8765/data).version) { throw "window not running after update" }
+          if ((Last) -notmatch "updated" -or (Get-Content C:\sqrc\window\scripts\live_window.html -Raw) -like "*<!-- old -->*") { throw "not updated" }
+          Get-Content $log -Encoding UTF8
+          exit 0

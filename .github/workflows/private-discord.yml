@@ -1,0 +1,51 @@
+# 把私库 sqrc-data/discord_outbox/<日期>.md 的文字和 <日期>*.png 的图发到用户自己的 Discord。只能手动触发。
+# 日志公开：内容只从私库读，不写进输入、环境变量或日志，只打印发了几条。真人信号不放进来。
+name: 私库报告发到 Discord
+
+on:
+  workflow_dispatch:
+    inputs:
+      date:
+        description: 报告日期 YYYY-MM-DD（对应私库里的文件名）
+        required: true
+      only_images:
+        description: 只发图（文字已经发过时用）
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: private-discord
+  cancel-in-progress: false
+
+jobs:
+  send:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: uscrecycling-bit/sqrc-data
+          token: ${{ secrets.SQRC_DATA_TOKEN }}
+          path: private
+          persist-credentials: false
+          sparse-checkout: discord_outbox
+      - name: 发送
+        env:
+          DATE: ${{ inputs.date }}
+          ONLY_IMAGES: ${{ inputs.only_images }}
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+        run: |
+          [[ "$DATE" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || { echo "日期格式不对"; exit 1; }
+          shopt -s nullglob
+          text="" images=(private/discord_outbox/"$DATE"*.png)
+          f="private/discord_outbox/$DATE.md"
+          if [ "$ONLY_IMAGES" != true ]; then
+            [ -s "$f" ] || { echo "私库里没有这一天的报告"; exit 1; }
+            text="$(cat "$f")"
+          fi
+          MESSAGE="$text" python3 scripts/discord_message.py --send "${images[@]}"

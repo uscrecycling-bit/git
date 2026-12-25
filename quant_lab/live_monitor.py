@@ -22,7 +22,8 @@ from quant_lab import sip_sessions as ss
 
 INDEXES = ["SPY", "QQQ", "IWM", "DIA", "SMH"]
 OPTIONS = ["SPX", "SPY", "QQQ", "IWM", "MU", "NVDA", "TSLA", "SPCX", "VST", "GOOGL", "META", "MSFT", "AMZN",
-           "ANT", "PLTR", "TSM", "AMD", "SMH", "NDX"]  # 第二行按用户 2026-12-23 样图补
+           "ANT", "PLTR", "TSM", "AMD", "SMH", "NDX",
+           "AAPL", "AVGO", "IBIT", "INTC"]  # 第二行按用户 2026-12-23 样图补
 SECTORS = {"XLC": "通信", "XLK": "科技", "SMH": "半导体", "XLE": "能源", "XLI": "工业", "XLRE": "地产", "XLY": "可选消费", "XLU": "公用事业",
            "XLF": "金融", "XLB": "材料", "XLV": "医疗", "XLP": "必需消费"}  # 用户 2026-12-23：这些板块需要关注
 SLOTS = ("10:12", "12:12", "14:12", "16:12")
@@ -33,6 +34,7 @@ OPT_MIN_BY = {"SPX": 2_000_000, "NDX": 2_000_000}
 OPT_ITM = 0.05  # 价内超过成交时现价的 5% 不算大单：多是替代持股、套利或换仓；这个口径和用户样图 8 只股票的笔数、总额完全一致
 ROOTS = {"SPX": ("SPX", "SPXW"), "NDX": ("NDX", "NDXP")}  # 指数期权的每日 / 每周到期在另一个代码下
 OPT_ULTRA = 10_000_000  # 期权表格图的超大单门槛（用户样图）
+NIGHT = pd.Timedelta(hours=12, minutes=30)  # 暗池从开盘前 12.5 小时 = 前一晚 21:00 算起
 INDEX_PROXY = {"SPX": ("SPY", 10.0), "NDX": ("QQQ", 41.0)}  # 指数没有股票成交，用 ETF 换算；倍数由期权平价算，算不出才用这里的近似
 
 
@@ -135,19 +137,21 @@ def sector_rows(now, bounds, win) -> list[dict]:
 
 
 def dark_row(symbol: str, bounds, win) -> dict:
-    """开盘到窗口终点的场外大单（单笔 ≥ 500 万）汇总；new = 窗口内新出现的超大单（≥ 5000 万）。
+    """前一晚 21:00 到窗口终点的场外大单（单笔 ≥ 500 万）汇总；new = 窗口内新出现的超大单（≥ 5000 万）。
 
-    big_prints 自带盘前和收盘后延伸，这里抵消掉，只取开盘到窗口终点。
+    夜盘、盘前、盘中、盘后一起算（用户 2026-12-24：TSLA 盘前 3.55 亿那笔漏了）。big_prints 自带延伸，这里抵消掉。
     """
-    s = session()
-    found = db.big_prints(symbol, (bounds[0] + db.PRE_OPEN, win["end"] - db.AFTER_CLOSE), s)
-    prints = [p for p in found if not p["void"] and bounds[0] <= p["time"] < win["end"]]
+    s, first = session(), bounds[0] - NIGHT
+    found = db.big_prints(symbol, (first + db.PRE_OPEN, win["end"] - db.AFTER_CLOSE), s)
+    prints = [p for p in found if not p["void"] and first <= p["time"] < win["end"]]
     tagged = db.tag(prints, bounds[1], lambda t: db.prior_quote(symbol, t, s))
-    row = db.summarize(symbol, bounds[0].date(), tagged)
+    row = db.summarize(symbol, bounds[0].date(), tagged, [p for p in tagged if p["time"] < bounds[0]])
+    since = first if win["start"] <= bounds[0] else win["start"]
     row["prints"] = [[p["time"].strftime("%H:%M:%S"), p["price"], p["notional"], p["ref"], p["special"], p["after"]] for p in tagged]
     row["new"] = [{"ticker": symbol, "time": p["time"].strftime("%H:%M"), "price": p["price"], "notional": p["notional"],
-                   "ref": p["ref"], "after": p["after"], "special": p["special"]}
-                  for p in tagged if p["notional"] >= db.ULTRA and p["time"] >= win["start"]]
+                   "ref": p["ref"], "after": p["after"], "special": p["special"],
+                   "when": "夜盘" if p["time"] < bounds[0] - db.PRE_OPEN else "盘前" if p["time"] < bounds[0] else "盘后" if p["after"] else ""}
+                  for p in tagged if p["notional"] >= db.ULTRA and p["time"] >= since]
     return row
 
 
@@ -345,11 +349,13 @@ def render(r: dict) -> dict:
     lines += ["", "【暗池】红绿为推断；全表见图"]
     if r["board"]:
         buy, sell = (sum(d[k] for d in r["board"]) for k in ("ref_buy_notional", "ref_sell_notional"))
-        lines.append(f"开盘至今单笔 ≥500万：{sum(d['trades'] for d in r['board'])} 笔，买 {money(buy)} / 卖 {money(sell)}")
+        lines.append(f"夜盘、盘前到现在单笔 ≥500万：{sum(d['trades'] for d in r['board'])} 笔，买 {money(buy)} / 卖 {money(sell)}")
+    if pre := sum(d.get("pre_trades", 0) for d in r["board"]):
+        lines.append(f"其中夜盘和盘前 {pre} 笔 {money(sum(d['pre_notional'] for d in r['board']))}")
     lines.append(f"{span}超大单（≥5000万）{len(r['dark'])} 笔{'，最大：' if r['dark'] else ''}")
     for p in r["dark"][:3]:
         mark = {"buy": "🟢", "sell": "🔴"}.get(p["ref"], "⚪")
-        note = "·收盘后" if p["after"] else "·特殊成交，颜色不可靠" if p["special"] else ""
+        note = (f"·{p['when']}" if p.get("when") else "") + ("·特殊成交，颜色不可靠" if p["special"] else "")
         lines.append(f"{mark} {p['ticker']} {p['time']} {money(p['notional'])} @{p['price']:.2f}{note}")
     lines += ["", f"【期权】{span}单笔 ≥100万（SPX、NDX ≥200万），不含价内超过 5% 的。🟢看多 🔴看空是按成交价靠近买价还是卖价推断，⚪中间，❓没录到报价"]
     for o in opts[:5]:

@@ -1,0 +1,76 @@
+# 收盘后把期权大单（option_trades/，含盘中录到的买卖价）和暗池大单（darkpool_trades/）逐笔存进私库 sqrc-data。公开库和日志不留数据。
+name: 大单明细存私库
+
+on:
+  workflow_dispatch:
+    inputs:
+      dark_day:
+        description: "只补暗池：一天（YYYY-MM-DD）或一段（2026-12-01:2026-12-21）；留空 = 当天期权 + 暗池"
+        default: ""
+  schedule:
+    # 三次尝试，GitHub 定时常晚到；提前收盘的日子也适用。要在当天跑，报价文件只留 1 天
+    - cron: "41 16,18,21 * * 1-5"
+      timezone: "America/New_York"
+
+permissions:
+  contents: read
+  actions: read  # 读 option-sides.yml 录下的报价
+
+concurrency:
+  group: option-trades-store
+  cancel-in-progress: false
+
+jobs:
+  store:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: uscrecycling-bit/sqrc-data
+          token: ${{ secrets.SQRC_DATA_TOKEN }}
+          path: private
+          sparse-checkout: |
+            option_trades
+            darkpool_trades
+            option_oi
+            option_tickets
+            option_market
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -q pandas numpy requests
+      - name: 取数
+        env:
+          APCA_API_KEY_ID: ${{ secrets.APCA_API_KEY_ID }}
+          APCA_API_SECRET_KEY: ${{ secrets.APCA_API_SECRET_KEY }}
+          APCA_REALTIME: "1"
+          APCA_MIN_INTERVAL: "0.05"
+          GITHUB_TOKEN: ${{ github.token }}
+          PYTHONUNBUFFERED: "1"
+          DARK_DAY: ${{ inputs.dark_day }}
+        # 两样分开跑，一样失败另一样照存；最后再报错
+        run: |
+          bad=0
+          [ -n "$DARK_DAY" ] || python scripts/option_trades_store.py private || bad=1
+          [ -n "$DARK_DAY" ] || python scripts/option_tickets_store.py private || bad=1  # 组合合成一张，写成完整单子
+          python scripts/dark_trades_store.py private "$DARK_DAY" || bad=1
+          python scripts/option_oi_track.py private || bad=1  # 记下 OI 底数，第二天早上对比
+          echo "BAD=$bad" >> "$GITHUB_ENV"
+      - name: 存进私库
+        run: |
+          cd private
+          git config user.name "github-actions[bot]"
+          git config user.email "41898341+github-actions[bot]@users.noreply.github.com"
+          for d in option_trades option_market option_tickets darkpool_trades option_oi; do [ -d $d ] && git add --sparse $d; done
+          git diff --cached --quiet && exit 0
+          git commit -qm "期权和暗池大单明细、OI 底数"
+          for i in 1 2 3 4 5 6; do
+            git pull -q --rebase && git push -q && exit 0
+            git rebase --abort 2>/dev/null; sleep $((i * 4))
+          done
+          echo "::error::没有存进私库"; exit 1
+      - name: 有失败就报错
+        if: env.BAD == '1'
+        run: exit 1

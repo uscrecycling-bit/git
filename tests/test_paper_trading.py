@@ -88,10 +88,12 @@ class FakeApi:
 
     def order(self, sym, *a, **k):
         self.sent.append(sym)
+        assert k.get("attached_stop"), "买单必须自带止损"
 
 
 def test_run_open_skips_gapped_order_and_writes_no_position(monkeypatch, tmp_path):
     monkeypatch.setattr(pt, "D", tmp_path)
+    monkeypatch.setattr(pt, "stale_data", lambda api: "")
     buy = lambda t: {"线": "短线", "代码": t, "股数": 10, "类型": "limit", "限价": 136.0, "止损": 128.56}  # noqa: E731
     monkeypatch.setattr(pt, "plan", lambda *a: ([], [buy("KOD"), buy("OK"), buy("NOPX")]))
     api = FakeApi({"KOD": 123.28, "OK": 135.0})

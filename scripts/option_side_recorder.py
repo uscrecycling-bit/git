@@ -3,8 +3,13 @@
 python scripts/option_side_recorder.py --until 12:50 --out sides.enc   录制
 python scripts/option_side_recorder.py --wait 10:12                    等到这个时刻（美东）
 python scripts/option_side_recorder.py --gate                          今天是否开市
+python scripts/option_side_recorder.py --check                         只测连接：登录并订阅，收到确认就退出
+python scripts/option_side_recorder.py --handoff 12:35                 等上午班结束（或到这个时刻）再放行下午班
 
-订阅全市场期权成交；名单内单笔 ≥100 万美元的一出现，马上取该合约最新买卖价。只读行情，不碰账户。
+订阅全市场期权成交；名单内单笔 ≥20 万美元、名单以外任何股票单笔 ≥100 万美元的一出现，马上记下该合约的买卖价。只读行情，不碰账户。
+更准：活跃合约每秒记一次报价；如果成交后取到的报价已经变了，就改用成交之前的那个。
+开始、断线超过 1 分钟、恢复、结束会发一句到用户自己的 Discord（只有状态和笔数，没有行情）。
+断线也不漏：报价走另一条线路，断线时照记；每分钟回头查一遍最近的成交，漏掉的用成交前的报价补上。
 日志公开：只写状态和条数，不写代码、价格。
 """
 from __future__ import annotations
@@ -14,6 +19,7 @@ import os
 import sys
 import threading
 import time
+from collections import Counter, defaultdict, deque
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -32,15 +38,36 @@ URL = "wss://stream.data.alpaca.markets/v1beta1/opra"
 ROOTS = {r for t in lm.OPTIONS for r in lm.ROOTS.get(t, (t,))}
 
 
+POLL_TOP = 2000  # 每秒记报价的合约数：20 次请求，远低于每分钟 1 万次的上限
+WATCH = 200_000  # 单笔这么大就录方向（≥100 万的优先取成交时报价），合约也加进每秒名单
+MARKET = 1_000_000  # 名单以外：全市场单笔这么大就录（用户 2026-12-24）
+CURB = pd.Timedelta(hours=1)  # SPX 收盘后还能交易到 17:00；这之前机器坏了都要重启
+KEEP = 150  # 每个合约留最近多少次报价（约 150 秒），给补漏用
+SWEEP, REACH = 60, 130  # 每 60 秒补漏一次，往回查 130 秒
+PRIOR_NS = 2_000_000_000  # 成交前的报价最多用 2 秒内记下的
+
+
+def notify(text: str) -> None:
+    url = os.environ.get("DISCORD_WEBHOOK_URL")
+    if not url:
+        return
+    try:
+        import requests
+
+        requests.post(url, json={"content": text, "username": "SQRC 录制", "allowed_mentions": {"parse": []}}, timeout=15)
+    except Exception as exc:
+        print(f"通知失败 {type(exc).__name__}", flush=True)
+
+
 def at(hhmm: str) -> pd.Timestamp:
     return pd.Timestamp.now(tz=ad.NY).normalize() + pd.Timedelta(f"{hhmm}:00")
 
 
 def wanted(msg: dict) -> bool:
-    if msg.get("T") != "t" or msg["p"] * msg["s"] * 100 < lm.OPT_MIN:
+    if msg.get("T") != "t":
         return False
     m = of.OCC.match(msg["S"])
-    return bool(m and m[1] in ROOTS)
+    return bool(m and msg["p"] * msg["s"] * 100 >= (WATCH if m[1] in ROOTS else MARKET))
 
 
 class Recorder:
@@ -48,32 +75,151 @@ class Recorder:
         self.out, self.quotes, self.spans, self.lock = out, {}, [], threading.Lock()
         self.pool = ThreadPoolExecutor(16)
         self.missed = 0
+        self.how, self.drops = Counter(), 0  # 报价来源；断线次数
+        self.seen: dict[str, deque] = defaultdict(lambda: deque(maxlen=KEEP))
+        self.top: list[str] = []
+        self.extra: set[str] = set()
+        self.market: set[str] = set()  # 名单以外、出现过 ≥100 万单子的合约
+        self.down, self.warned, self.started = None, False, False
+        if out.exists():  # 程序中途退出后重启：接着已录的往下录
+            old = sides.unseal(out.read_bytes())
+            self.quotes, self.spans = old["quotes"], old["spans"]
+            self.market = set(old.get("market", []))
+
+    def before(self, symbol: str, ns: int) -> list | None:
+        """成交前最后一个报价：报价时间不晚于成交，并且是成交前 2 秒以内（或之后）记下的。"""
+        for row, got in reversed(list(self.seen.get(symbol, ()))):
+            if row[2] <= ns:
+                return row if got >= ns - PRIOR_NS else None
+        return None
 
     def quote(self, symbol: str, ns: int, price: float, size: float) -> None:
+        row, how = None, ""
+        if price * size * 100 < lm.OPT_MIN and (prior := self.before(symbol, ns)):  # 小一些的单子多，有现成报价就不再请求
+            with self.lock:
+                self.quotes[sides.key(symbol, ns, price, size)] = prior
+                self.how["成交前"] += 1
+            return
         try:
             r = lm.session().get(f"{of.BASE}/quotes/latest", params={"symbols": symbol, "feed": "opra"}, headers=ad._headers(), timeout=5)
             r.raise_for_status()
             q = r.json()["quotes"][symbol]
             row = [q["bp"], q["ap"], sides.trade_ns(q["t"])]
-        except Exception:  # 取不到就留空，图上是 ❓
+            how = "成交时" if row[2] <= ns else "成交后"
+        except Exception:  # 取不到：试试成交前记下的
+            pass
+        if how != "成交时" and (prior := self.before(symbol, ns)):
+            row, how = prior, "成交前"
+        if row is None:  # 两样都没有就留空，图上是 ❓
             self.missed += 1
             return
         with self.lock:
             self.quotes[sides.key(symbol, ns, price, size)] = row
+            self.how[how] += 1
 
     def handle(self, messages: list[dict]) -> None:
         for m in messages:
+            if m.get("T") != "t" or m["p"] * m["s"] * 100 < WATCH:
+                continue
             if wanted(m):
                 self.pool.submit(self.quote, m["S"], m["t"].to_unix_nano(), m["p"], m["s"])
+            code = of.OCC.match(m["S"])
+            if code and code[1] not in ROOTS:
+                if wanted(m):
+                    with self.lock:
+                        self.market.add(m["S"])
+            elif code and len(self.extra) < POLL_TOP:
+                self.extra.add(m["S"])
+
+    def watched(self) -> list[str]:
+        with self.lock:
+            market = sorted(self.market)[:POLL_TOP]
+        return list(dict.fromkeys(self.top + list(self.extra) + market))
+
+    def recent(self, start: pd.Timestamp, end: pd.Timestamp) -> list[dict]:
+        names = self.watched()
+        return of.big_trades(names, (start, end - of.LATE), set(), set(), lm.session()) if names else []
+
+    def sweep(self) -> None:
+        """回头查最近的成交；没录到方向的，用成交前记下的报价补。"""
+        now = pd.Timestamp.now(tz=ad.NY)
+        for t in self.recent(now - pd.Timedelta(seconds=REACH), now):
+            ns = sides.trade_ns(t["time"])
+            k = sides.key(t["symbol"], ns, t["price"], t["size"])
+            if ns > time.time_ns() - 10_000_000_000 or k in self.quotes:  # 刚成交的正在录，下一轮再看
+                continue
+            if row := self.before(t["symbol"], ns):
+                with self.lock:
+                    self.quotes[k] = row
+                    self.how["补回"] += 1
+
+    def sweeper(self, done: threading.Event) -> None:
+        while not done.wait(SWEEP):
+            try:
+                self.sweep()
+            except Exception as exc:  # 这一轮没补成，下一轮还会查到
+                print(f"补漏失败 {type(exc).__name__}", flush=True)
+
+    def refresh(self) -> None:
+        """今天成交额最大的合约。"""
+        day, best = str(pd.Timestamp.now(tz=ad.NY).date()), {}
+        for root in sorted(ROOTS):
+            try:
+                best |= {c: v["premium"] for c, v in of.chain(root, day, lm.session(), feed="opra").items()}
+            except Exception as exc:
+                print(f"名单读取失败 {type(exc).__name__}", flush=True)
+        if best:
+            self.top = sorted(best, key=best.get, reverse=True)[:POLL_TOP]
+
+    def snap(self, symbols: list[str]) -> None:
+        try:
+            r = lm.session().get(f"{of.BASE}/quotes/latest", params={"symbols": ",".join(symbols), "feed": "opra"}, headers=ad._headers(), timeout=5)
+            r.raise_for_status()
+            now = time.time_ns()
+            for c, q in r.json()["quotes"].items():
+                self.seen[c].append(([q["bp"], q["ap"], sides.trade_ns(q["t"])], now))
+        except Exception:  # 这一秒没记到，不影响录制
+            pass
+
+    def poll(self, done: threading.Event) -> None:
+        with ThreadPoolExecutor(10) as ex:
+            while not done.is_set():
+                t0 = time.time()
+                names = self.watched()
+                list(ex.map(self.snap, [names[i:i + 100] for i in range(0, len(names), 100)]))
+                done.wait(max(0.05, 1 - (time.time() - t0)))
+
+    def refresher(self, done: threading.Event) -> None:
+        while not done.is_set():
+            self.refresh()
+            done.wait(300 if self.top else 60)
+
+    def online(self) -> None:
+        now = pd.Timestamp.now(tz=ad.NY)
+        if not self.started:
+            self.started = True
+            if not self.spans[:-1] and not "12:45" <= now.strftime("%H:%M") <= "12:55":  # 换班和重启不重复报
+                notify(f"✅ 期权大单录制已开始（{now:%m-%d %H:%M} ET）")
+        elif self.warned:
+            notify(f"✅ 期权大单录制已恢复（{now:%H:%M} ET）")
+        self.down, self.warned = None, False
+
+    def offline(self) -> None:
+        self.drops += 1
+        self.down = self.down or time.time()
+        if not self.warned and time.time() - self.down > 60:
+            self.warned = True
+            notify("⚠️ 期权大单录制断线超过 1 分钟，正在自动重连；这段时间的大单会自动补回")
 
     def save(self) -> None:
         with self.lock:
-            state = {"quotes": dict(self.quotes), "spans": [list(s) for s in self.spans]}
+            state = {"quotes": dict(self.quotes), "spans": [list(s) for s in self.spans], "market": sorted(self.market)}
         tmp = self.out.with_suffix(".tmp")
         tmp.write_bytes(sides.seal(state))
         tmp.replace(self.out)
 
-    def stream(self, until: pd.Timestamp) -> None:
+    def stream(self, until: pd.Timestamp | None) -> None:
+        """until=None：只确认能登录和订阅。"""
         import msgpack
         import websocket
 
@@ -91,11 +237,14 @@ class Recorder:
             expect("success")
             ws.send_binary(msgpack.packb({"action": "subscribe", "trades": ["*"]}))
             expect("subscription")
+            if until is None:
+                return
             clock = lambda: pd.Timestamp.now(tz=ad.NY).strftime("%H:%M:%S")  # noqa: E731
             span = [clock(), clock()]
             with self.lock:
                 self.spans.append(span)
             print(f"{span[0]} 已连接", flush=True)
+            self.online()
             while pd.Timestamp.now(tz=ad.NY) < until:
                 try:
                     self.handle(read())
@@ -113,34 +262,83 @@ class Recorder:
                 self.save()
         t = threading.Thread(target=saver, daemon=True)
         t.start()
+        for job in (self.refresher, self.poll, self.sweeper):
+            threading.Thread(target=job, args=(done,), daemon=True).start()
         while pd.Timestamp.now(tz=ad.NY) < until:
             try:
                 self.stream(until)
-            except Exception as exc:  # 断线重连；中断期间的单子是 ❓。只写错误类型，不写内容
+            except Exception as exc:  # 断线重连；中断期间的单子由 sweep 补。只写错误类型，不写内容
                 print(f"断线 {type(exc).__name__}{'：' + str(exc) if type(exc) is ConnectionError else ''}", flush=True)
+                self.offline()
                 time.sleep(3)
         self.pool.shutdown(wait=True)
+        try:
+            self.sweep()
+        except Exception as exc:
+            print(f"补漏失败 {type(exc).__name__}", flush=True)
         done.set()
         t.join()
         self.save()
-        print(f"结束：录到 {len(self.quotes)} 笔，取报价失败 {self.missed} 笔", flush=True)
+        total = f"录到 {len(self.quotes)} 笔报价（成交时 {self.how['成交时']}、成交前 {self.how['成交前']}、成交后 {self.how['成交后']}、补回 {self.how['补回']}），没取到 {self.missed} 笔，断线 {self.drops} 次"
+        print(f"结束：{total}", flush=True)
+        if self.started:
+            notify(f"📼 期权录制{'上午班' if until.hour < 13 else '下午班'}结束：{total}")
+
+
+def handoff(limit: pd.Timestamp) -> bool:
+    """上午班提前结束（出错）返回 True，下午班立刻接手；否则等到 limit，让下午班先把环境装好。"""
+    import requests
+
+    url = f"https://api.github.com/repos/{os.environ['GITHUB_REPOSITORY']}/actions/runs/{os.environ['GITHUB_RUN_ID']}/jobs"
+    while pd.Timestamp.now(tz=ad.NY) < limit:
+        try:
+            jobs = requests.get(url, headers={"Authorization": f"Bearer {os.environ['GITHUB_TOKEN']}"}, timeout=30).json()["jobs"]
+            if any(j["name"] == "am" and j["status"] == "completed" for j in jobs):
+                return True
+        except Exception as exc:
+            print(f"查询失败 {type(exc).__name__}", file=sys.stderr, flush=True)
+        time.sleep(30)
+    return False
 
 
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--until")
     ap.add_argument("--wait")
+    ap.add_argument("--start", default="09:25")
+    ap.add_argument("--handoff")
+    ap.add_argument("--check", action="store_true")
     ap.add_argument("--gate", action="store_true")
     ap.add_argument("--out", default="sides.enc")
     a = ap.parse_args()
     if a.gate:
-        day = str(pd.Timestamp.now(tz=ad.NY).date())
-        print(f"open={'true' if ss.session_schedule(day, day) else 'false'}\nday={day}")
+        now = pd.Timestamp.now(tz=ad.NY)
+        day = str(now.date())
+        bounds = next(iter(ss.session_schedule(day, day).values()), None)
+        print(f"open={'true' if bounds and now < bounds[1] + CURB else 'false'}\nday={day}")
+        return 0
+    if a.check:
+        Recorder(Path(a.out)).stream(None)
+        print("连接、登录、订阅全部成功")
+        r = Recorder(Path(a.out))
+        r.refresh()
+        t0 = time.time()
+        with ThreadPoolExecutor(10) as ex:
+            list(ex.map(r.snap, [r.top[i:i + 100] for i in range(0, len(r.top), 100)]))
+        print(f"活跃合约 {len(r.top)} 个，记一遍报价 {time.time() - t0:.2f} 秒，记到 {len(r.seen)} 个")
+        now = pd.Timestamp.now(tz=ad.NY)
+        day = now.normalize() if now.hour >= 10 else now.normalize() - pd.Timedelta(days=1)
+        t0 = time.time()
+        got = r.recent(day + pd.Timedelta(hours=9, minutes=30), min(now, day + pd.Timedelta(hours=16, minutes=15)))
+        print(f"补漏查询 {time.time() - t0:.2f} 秒，全天 ≥20 万 {len(got)} 笔")
+        return 0
+    if a.handoff:
+        print(f"early={str(handoff(at(a.handoff))).lower()}")
         return 0
     if a.wait:
         time.sleep(max(0.0, (at(a.wait) + pd.Timedelta(seconds=8) - pd.Timestamp.now(tz=ad.NY)).total_seconds()))
         return 0
-    start = at("09:25")
+    start = at(a.start)
     time.sleep(max(0.0, (start - pd.Timestamp.now(tz=ad.NY)).total_seconds()))
     Recorder(Path(a.out)).run(at(a.until))
     return 0
