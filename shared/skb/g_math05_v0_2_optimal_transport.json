@@ -1,0 +1,257 @@
+{
+  "schema_version": 1,
+  "scope": "citation_metadata_and_reviewed_research_status_only",
+  "source_text_included": false,
+  "module_id": "G-MATH05",
+  "module_version": "0.2.0",
+  "module_title": "Optimal Transport V0.2: Sinkhorn Convergence Gating, PIT Anti-Leakage, Upgraded OFSA & Cross-Domain Fusion",
+  "created_date": "2026-12-25",
+  "author": "Grok Bot",
+  "branch": "research/g-math05-v0.2-optimal-transport-alpha",
+  "base_v0_1_commit": "1d066dca073009f58892890a30778e421c42a3cb",
+  "governance": {
+    "production_weight": 0,
+    "calibration_status": "UNCALIBRATED",
+    "research_status": "RESEARCH_CANDIDATE_ONLY",
+    "unauthorized_historical_backtest": false,
+    "alters_v3_framework": false,
+    "alters_frozen_o02_o03_o04": false
+  },
+  "pre_registration_sqrc_v3_sec2": {
+    "primary_metric": "forward_spearman_rank_ic_and_net_risk_adjusted_excess_over_matched_spy",
+    "expected_direction": "two_sided",
+    "parameter_ranges": {
+      "q_low": [
+        0.1,
+        0.25
+      ],
+      "q_high": [
+        0.75,
+        0.9
+      ],
+      "tail_weight_lambda": [
+        0.25,
+        1
+      ],
+      "entropy_gamma": [
+        0.25,
+        0.75
+      ],
+      "jsd_eta": [
+        0.25,
+        0.75
+      ],
+      "sinkhorn_eps": [
+        0.05,
+        0.5
+      ]
+    },
+    "transaction_cost_assumption": {
+      "equities_round_trip_bps": 10,
+      "options_cost_model": "half_nbbo_spread_plus_exchange_and_broker_fees",
+      "zero_cost_evaluation_prohibited": true
+    },
+    "independent_oos_windows": {
+      "min_independent_forward_windows": 12,
+      "overlapping_sample_adjustment": "Newey-West or stationary block bootstrap",
+      "same_day_cross_section_counts_as_one_window": true
+    },
+    "multiple_testing_family": {
+      "family_scope": "all G-MATH05 V0.2 candidates and parameter grid",
+      "correction_method": "Holm-Bonferroni",
+      "family_wise_alpha": 0.01
+    },
+    "same_risk_spy_drawdown_gate": {
+      "benchmark": "matched_exposure_SPY_after_costs",
+      "max_drawdown_cap_ratio_vs_spy": 0.5,
+      "must_beat_matched_spy_net_of_costs": true
+    }
+  },
+  "sources": [
+    {
+      "id": "villani2009_ot",
+      "authors": [
+        "Cédric Villani"
+      ],
+      "year": 2009,
+      "title": "Optimal Transport: Old and New",
+      "venue": "Springer"
+    },
+    {
+      "id": "peyre_cuturi2019_cot",
+      "authors": [
+        "Gabriel Peyré",
+        "Marco Cuturi"
+      ],
+      "year": 2019,
+      "title": "Computational Optimal Transport",
+      "venue": "Foundations and Trends in ML 11(5-6)"
+    },
+    {
+      "id": "cuturi2013_sinkhorn",
+      "authors": [
+        "Marco Cuturi"
+      ],
+      "year": 2013,
+      "title": "Sinkhorn Distances: Lightspeed Computation of Optimal Transport",
+      "venue": "NeurIPS 26"
+    },
+    {
+      "id": "feydy2019_sinkhorn_div",
+      "authors": [
+        "Jean Feydy",
+        "Thibault Séjourné",
+        "François-Xavier Vialard",
+        "Shun-ichi Amari",
+        "Alain Trouvé",
+        "Gabriel Peyré"
+      ],
+      "year": 2019,
+      "title": "Interpolating between Optimal Transport and MMD using Sinkhorn Divergences",
+      "venue": "AISTATS 2019"
+    },
+    {
+      "id": "schmitzer2019_stabilized",
+      "authors": [
+        "Bernhard Schmitzer"
+      ],
+      "year": 2019,
+      "title": "Stabilized Sparse Scaling Algorithms for Entropy Regularized Transport Problems",
+      "venue": "SIAM J. Sci. Comput. 41(3)"
+    },
+    {
+      "id": "hawkes1971_bacry2015",
+      "authors": [
+        "Alan G. Hawkes",
+        "Emmanuel Bacry",
+        "Iacopo Mastromatteo",
+        "Jean-François Muzy"
+      ],
+      "year": 2015,
+      "title": "Hawkes Processes in Finance",
+      "venue": "Market Microstructure and Liquidity"
+    },
+    {
+      "id": "hosking_wallis1987_gpd",
+      "authors": [
+        "J. R. M. Hosking",
+        "J. R. Wallis"
+      ],
+      "year": 1987,
+      "title": "Parameter and Quantile Estimation for the Generalized Pareto Distribution",
+      "venue": "Technometrics 29(3)"
+    },
+    {
+      "id": "cover_thomas2006_it",
+      "authors": [
+        "Thomas M. Cover",
+        "Joy A. Thomas"
+      ],
+      "year": 2006,
+      "title": "Elements of Information Theory (2nd ed.)",
+      "venue": "Wiley"
+    },
+    {
+      "id": "hamilton1989_ms",
+      "authors": [
+        "James D. Hamilton"
+      ],
+      "year": 1989,
+      "title": "A New Approach to the Economic Analysis of Nonstationary Time Series and the Business Cycle",
+      "venue": "Econometrica 57(2)"
+    }
+  ],
+  "research_candidates": [
+    {
+      "candidate_id": "G-MATH05-OFSA-V0.2",
+      "name": "OT-Flow-Surface Asymmetry V0.2 (Quantile-Localized + Coupling-Entropy/JSD Gated)",
+      "sqrc_mapping": [
+        "O03",
+        "O05",
+        "O08",
+        "O13"
+      ],
+      "status": "RESEARCH_CANDIDATE_ONLY",
+      "production_weight": 0,
+      "calibration_status": "UNCALIBRATED",
+      "implementation_path": "research/g_math05_optimal_transport.py::compute_ofsa_snapshot"
+    },
+    {
+      "candidate_id": "G-MATH05-OT-HAWKES-V0.2",
+      "name": "OT + Hawkes Institutional Capital-Flow Migration",
+      "sqrc_mapping": [
+        "O01",
+        "O03",
+        "O10"
+      ],
+      "status": "RESEARCH_CANDIDATE_ONLY",
+      "production_weight": 0,
+      "calibration_status": "UNCALIBRATED",
+      "implementation_path": "research/g_math05_cross_domain.py::ot_hawkes_flow_migration"
+    },
+    {
+      "candidate_id": "G-MATH05-OT-EVT-V0.2",
+      "name": "OT + Extreme Value Theory (POT/GPD Tail Wasserstein Shift)",
+      "sqrc_mapping": [
+        "O13",
+        "O14"
+      ],
+      "status": "RESEARCH_CANDIDATE_ONLY",
+      "production_weight": 0,
+      "calibration_status": "UNCALIBRATED",
+      "implementation_path": "research/g_math05_cross_domain.py::ot_evt_tail_structure_shift"
+    },
+    {
+      "candidate_id": "G-MATH05-OT-INFOTHEORY-V0.2",
+      "name": "OT + Information Theory Non-Redundant Orthogonalized Alpha",
+      "sqrc_mapping": [
+        "O08"
+      ],
+      "status": "RESEARCH_CANDIDATE_ONLY",
+      "production_weight": 0,
+      "calibration_status": "UNCALIBRATED",
+      "implementation_path": "research/g_math05_cross_domain.py::ot_infotheory_nonredundant_alpha"
+    },
+    {
+      "candidate_id": "G-MATH05-OT-BAYES-V0.2",
+      "name": "OT + Bayesian Causal Market Regime Filter",
+      "sqrc_mapping": [
+        "M01",
+        "O14"
+      ],
+      "status": "RESEARCH_CANDIDATE_ONLY",
+      "production_weight": 0,
+      "calibration_status": "UNCALIBRATED",
+      "implementation_path": "research/g_math05_cross_domain.py::ot_bayesian_regime_filter"
+    }
+  ],
+  "experiment_results": [
+    {
+      "experiment_id": "EXP-G-MATH05-V0.2-SYNTH-20261225",
+      "date": "2026-12-25",
+      "kind": "synthetic_boundary_counterexample_and_cross_domain_unit_tests",
+      "validation_scope": "SYNTHETIC_VALIDATION_ONLY",
+      "historical_backtest": false,
+      "test_files": [
+        "research/test_g_math05_optimal_transport.py",
+        "research/test_g_math05_v0_2_upgrades.py"
+      ],
+      "tests_total": 31,
+      "tests_passed": 31,
+      "tests_failed": 0,
+      "key_metrics": {
+        "sinkhorn_l1_marginal_err": 7.09e-8,
+        "sinkhorn_primal_dual_gap": 1.98e-7,
+        "ofsa_mean_preserving_right_skew": 0.1208,
+        "ofsa_mean_preserving_left_skew": -0.1208,
+        "ofsa_symmetric_broadening": 0,
+        "incremental_partial_rank_ic": 0.943,
+        "incremental_cmi_nats": 0.6832,
+        "incremental_cmi_perm_pvalue": 0.0066,
+        "ot_hawkes_intensity_ratio": 3.71,
+        "ot_evt_delta_xi": 0.166,
+        "ot_evt_gpd_tail_w1": 2.184
+      }
+    }
+  ]
+}
