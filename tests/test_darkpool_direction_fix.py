@@ -95,9 +95,11 @@ def test_archive_tick_side_only_when_quote_and_prev_cannot_classify():
     assert fv.dark_side(dp(100.00, side="bull"))["dir"] == "unk"  # 普通 side 不当依据
 
 
-def test_delayed_still_unknown_even_with_tick():
+def test_delayed_uses_tick_and_is_flagged():
     got = fv.dark_side(dp(100.00, prev=99.0, conditions=["@", "Z"]))
-    assert got["dir"] == "unk" and got["label"] == "Delayed"
+    assert got["dir"] == "buy" and got["badge"] == "BUY" and got["label"] == "Tick+" and got["delayed"]
+    unk = fv.dark_side(dp(100.00, conditions=["@", "Z"]))  # 中间价且无上一笔：延迟单允许 ? + Delayed
+    assert unk["dir"] == "unk" and unk["delayed"]
 
 
 def test_slim_dark_passes_prev_and_tick_side():
@@ -199,3 +201,65 @@ def test_direction_csv_bridge_and_live_override(tmp_path):
 def test_repo_direction_csv_columns_present():
     base = fv.repo_dark_daily(ROOT)
     assert base and all(v["dark_buy"] >= 0 and v["dark_sell"] >= 0 for v in base.values())
+
+
+# ---------- 暗池 UI：正常单只显示 BUY / SELL；延迟单保留并标 Delayed；只算 >= $1M ----------
+def test_normal_unclassified_hidden_delayed_kept():
+    normal_unk = dp(100.00, money=2e6)
+    delayed_unk = dp(100.00, money=2e6, conditions=["@", "Z"])
+    buy = dp(100.10, money=2e6)
+    small = dp(100.10, money=5e5)
+    assert not fv.dark_row_visible(normal_unk)
+    assert fv.dark_row_visible(delayed_unk)
+    assert fv.dark_row_visible(buy)
+    assert not fv.dark_row_visible(small)
+
+
+def test_display_totals_use_lee_ready_and_1m_floor():
+    rows = [dp(100.10, money=3e6),
+            dp(99.90, money=2e6),
+            dp(100.00, money=4e6),
+            dp(100.00, money=1e6, conditions=["L"]),
+            dp(100.10, money=9e5)]
+    out = fv.dark_display_totals(rows, [{"ticker": "TSLA", "top_levels": [{"price": 100.0}]}])
+    assert len(out) == 1
+    b = out[0]
+    assert b["bull"] == 3e6 and b["bear"] == 2e6 and b["unk"] == 1e6 and b["n"] == 3
+    assert b["top_levels"] == [{"price": 100.0}]
+
+
+def test_flow_chart_ignores_prints_below_1m():
+    s = fv.dark_tide_bundle([dp(100.10, money=2e6), dp(99.90, money=5e5)])["ALL"]
+    assert s["dark_buy"] == 2e6 and s["dark_sell"] == 0 and s["print_count"] == 1
+
+
+def test_html_dark_list_filters_and_no_unknown_total_column():
+    html = (ROOT / "scripts" / "live_window.html").read_text(encoding="utf-8")
+    assert "darkDir(r)!=='unk'||!!(r.dark||{}).delayed" in html
+    assert '<th class="r">BUY</th><th class="r">SELL</th></tr></thead><tbody id="dt">' in html
+    assert "money0(b.mid+b.unk+(b.combo||0))" not in html.split("const totDark=")[1].split("\n")[0]
+
+
+def test_daily_direction_only_counts_prints_at_least_1m():
+    assert dd.MIN_NOTIONAL == 1_000_000.0
+    trades = frame([("10:00:00", 100.0, 20_000, "D"),
+                    ("10:00:01", 100.0, 10_000, "D"),
+                    ("10:00:02", 100.0, 9_999, "D"),
+                    ("10:00:03", 100.0, 50_000, "Q")],
+                   ["price", "size", "exchange"])
+    trades["direction_eligible"] = True
+    trades["off_exchange"] = trades["exchange"] == "D"
+    off = dd.eligible_off_exchange(trades)
+    assert list(off["size"]) == [20_000, 10_000]
+    assert len(dd.eligible_off_exchange(trades, min_notional=0)) == 3
+
+
+def test_bridge_uses_block_columns_when_present(tmp_path):
+    d = tmp_path / "data" / "darkpool"
+    d.mkdir(parents=True)
+    (d / "direction_daily.csv").write_text(
+        "session_date,ticker,estimated_buy_notional,estimated_sell_notional,block_buy_notional,block_sell_notional,complete,quality_status\n"
+        "2026-12-18,TSLA,5000,4000,300,100,True,ok\n"
+        "2026-12-18,NVDA,9000,9000,200,250,True,ok\n", encoding="utf-8")
+    out = fv.repo_dark_daily(tmp_path)
+    assert out["2026-12-18"]["dark_buy"] == 500 and out["2026-12-18"]["dark_sell"] == 350

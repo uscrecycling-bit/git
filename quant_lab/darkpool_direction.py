@@ -34,9 +34,15 @@ def quotes(symbol: str, start, end, session=None) -> pd.DataFrame:
     return d.sort_index()
 
 
-def eligible_off_exchange(t: pd.DataFrame) -> pd.DataFrame:
-    """t 为 alpaca_data.classify() 的输出。"""
-    return t.loc[t["off_exchange"] & t["direction_eligible"]].copy()
+MIN_NOTIONAL = 1_000_000.0  # 暗池只算单笔 ≥ $1,000,000（与实时窗口 live_tape.DARK_BIG 一致）
+
+
+def eligible_off_exchange(t: pd.DataFrame, min_notional: float = MIN_NOTIONAL) -> pd.DataFrame:
+    """t 为 alpaca_data.classify() 的输出。只保留单笔成交额 price × size ≥ min_notional 的场外合格成交。"""
+    keep = t["off_exchange"] & t["direction_eligible"]
+    if min_notional and min_notional > 0:
+        keep = keep & ((t["price"] * t["size"]) >= min_notional)
+    return t.loc[keep].copy()
 
 
 def match_quotes(off: pd.DataFrame, q: pd.DataFrame, max_age_s: float = MAX_QUOTE_AGE_S) -> pd.DataFrame:

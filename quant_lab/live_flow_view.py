@@ -648,20 +648,20 @@ def dark_side(r: dict) -> dict:
     got = nbbo.nbbo_score(r.get("price"), bid, ask)
     base = {"nbbo_pos": got["nbbo_pos"], "spread_pct": got["spread_pct"], "wide_spread": bool(got["wide_spread"]),
             "bid": _fnum(bid), "ask": _fnum(ask)}
-    if dark_delayed(r):
-        return base | {"dir": "unk", "badge": "?", "label": "Delayed", "delayed": True}
+    # 延迟 / 乱序上报也照常做方向分析（报价测试 → tick 规则），只额外标 delayed=True 显示 Delayed 标签
+    delayed = dark_delayed(r)
     price, b, a = _fnum(r.get("price")), _fnum(bid), _fnum(ask)
     at_mid = False
     if price is not None and b is not None and a is not None and b > 0 and a > 0 and a >= b:
         mid = (a + b) / 2
         if a > b and price >= a:
-            return base | {"dir": "buy", "badge": "BUY", "label": "Ask", "delayed": False}
+            return base | {"dir": "buy", "badge": "BUY", "label": "Ask", "delayed": delayed}
         if a > b and price <= b:
-            return base | {"dir": "sell", "badge": "SELL", "label": "Bid", "delayed": False}
+            return base | {"dir": "sell", "badge": "SELL", "label": "Bid", "delayed": delayed}
         if abs(price - mid) > 1e-9:
             if price > mid:
-                return base | {"dir": "buy", "badge": "BUY", "label": "Ask" if a == b else "Near Ask", "delayed": False}
-            return base | {"dir": "sell", "badge": "SELL", "label": "Bid" if a == b else "Near Bid", "delayed": False}
+                return base | {"dir": "buy", "badge": "BUY", "label": "Ask" if a == b else "Near Ask", "delayed": delayed}
+            return base | {"dir": "sell", "badge": "SELL", "label": "Bid" if a == b else "Near Bid", "delayed": delayed}
         at_mid = True
     prev = _fnum(r.get("prev"))
     if prev is None:
@@ -672,10 +672,54 @@ def dark_side(r: dict) -> dict:
     elif r.get("tick_side") in ("bull", "bear", "buy", "sell"):
         tick = "buy" if r.get("tick_side") in ("bull", "buy") else "sell"
     if tick == "buy":
-        return base | {"dir": "buy", "badge": "BUY", "label": "Tick+", "delayed": False}
+        return base | {"dir": "buy", "badge": "BUY", "label": "Tick+", "delayed": delayed}
     if tick == "sell":
-        return base | {"dir": "sell", "badge": "SELL", "label": "Tick-", "delayed": False}
-    return base | {"dir": "unk", "badge": "?", "label": "Mid" if at_mid else "", "delayed": False}
+        return base | {"dir": "sell", "badge": "SELL", "label": "Tick-", "delayed": delayed}
+    return base | {"dir": "unk", "badge": "?", "label": "Mid" if at_mid else "", "delayed": delayed}
+
+
+DARK_MIN_NOTIONAL = 1_000_000.0  # 暗池只算单笔 ≥ $1,000,000（与 live_tape.DARK_BIG 一致）
+
+
+def dark_big_enough(r: dict) -> bool:
+    m = _fnum(r.get("money"))
+    return m is not None and m >= DARK_MIN_NOTIONAL
+
+
+def dark_row_visible(r: dict) -> bool:
+    """暗池列表显示规则：只算 ≥ $1M；正常单只显示 BUY / SELL（分不出方向的正常单隐藏）；
+    延迟 / 乱序上报的单不隐藏，带 Delayed 标签，实在分不出时才显示 ? + Delayed。"""
+    if not dark_big_enough(r):
+        return False
+    s = dark_side(r)
+    return s["dir"] in ("buy", "sell") or bool(s["delayed"])
+
+
+def dark_display_totals(rows: list[dict], totals: list[dict]) -> list[dict]:
+    """暗池今日合计按显示方向（Lee-Ready）重算：bull = BUY 金额，bear = SELL 金额，
+    unk / mid / combo = 延迟且分不出方向的金额；只算 ≥ $1M。保留原有 top_levels 等价位字段。"""
+    by: dict[str, dict] = {}
+    for r in rows or []:
+        if not dark_big_enough(r):
+            continue
+        t = str(r.get("ticker"))
+        b = by.setdefault(t, {"n": 0, "money": 0.0, "bull": 0.0, "bear": 0.0, "unk": 0.0, "ultra": 0})
+        s = dark_side(r)
+        if s["dir"] not in ("buy", "sell") and not s["delayed"]:
+            continue  # 隐藏的正常未分类单不计入
+        money = float(r.get("money") or 0)
+        b["n"] += 1
+        b["money"] += money
+        b[{"buy": "bull", "sell": "bear"}.get(s["dir"], "unk")] += money
+        b["ultra"] += 1 if r.get("ultra") else 0
+    old = {str(b.get("ticker")): b for b in totals or []}
+    out = []
+    for t, b in by.items():
+        base = dict(old.get(t) or {"ticker": t})
+        base.update({"n": b["n"], "money": round(b["money"], 2), "bull": round(b["bull"], 2), "bear": round(b["bear"], 2),
+                     "unk": round(b["unk"], 2), "mid": 0.0, "combo": 0.0, "pin": 0.0, "ultra": b["ultra"]})
+        out.append(base)
+    return out
 
 
 def dark_view(r: dict) -> dict:
@@ -697,6 +741,8 @@ def _dark_series(rows: list[dict], step: int = 5) -> dict:
     buy, sell, cnt = [0.0] * n, [0.0] * n, [0] * n
     used = 0
     for r in rows:
+        if not dark_big_enough(r):  # 暗池只算 ≥ $1M
+            continue
         s = dark_side(r)
         if s["dir"] not in ("buy", "sell"):
             continue
@@ -719,7 +765,7 @@ def _dark_series(rows: list[dict], step: int = 5) -> dict:
         mm = start + (i + 1) * step
         pts.append({"t": format(mm // 60, "02d") + ":" + format(mm % 60, "02d"), "dark_buy": round(c1, 2), "dark_sell": round(c2, 2)})
     return {"points": pts, "dark_buy": round(c1, 2), "dark_sell": round(c2, 2), "net_flow": round(c1 - c2, 2),
-            "trade_count": used, "print_count": len(rows)}
+            "trade_count": used, "print_count": sum(1 for r in rows if dark_big_enough(r))}
 
 
 def dark_daily_totals(rows: list[dict]) -> dict:
@@ -857,7 +903,11 @@ def repo_dark_daily(root: Path) -> dict:
         if str(r.get("complete", "True")).strip().lower() not in ("true", "1", "") \
                 or str(r.get("quality_status", "ok")).strip().lower() not in ("ok", ""):
             continue
-        b, s = _csv_num(r.get("estimated_buy_notional")), _csv_num(r.get("estimated_sell_notional"))
+        if "block_buy_notional" in r or "block_sell_notional" in r:
+            # 暗池只算 ≥ $1M：block_* 是单笔 ≥ $1,000,000 的买 / 卖成交额，与实时窗口口径一致
+            b, s = _csv_num(r.get("block_buy_notional")), _csv_num(r.get("block_sell_notional"))
+        else:
+            b, s = _csv_num(r.get("estimated_buy_notional")), _csv_num(r.get("estimated_sell_notional"))
         if b is None or s is None:
             continue
         e = out.setdefault(day, {"date": day, "dark_buy": 0.0, "dark_sell": 0.0, "net_flow": 0.0,
@@ -959,10 +1009,11 @@ def ticker_flow_summary(orders: list[dict], symbol: str) -> dict:
 def ticker_dark_summary(rows: list[dict], symbol: str) -> dict:
     """该股今日暗池大单：BUY / SELL / 净流与笔数。没有暗池大单时 print_count = 0（页面自动隐藏）。"""
     t = _sym_ok(symbol)
-    mine = [r for r in rows or [] if str(r.get("ticker") or "").upper() == t]
+    mine = [r for r in rows or [] if str(r.get("ticker") or "").upper() == t and dark_big_enough(r)]
     s = _dark_series(mine)
+    shown = [r for r in mine if dark_row_visible(r)]
     return {"dark_buy": s["dark_buy"], "dark_sell": s["dark_sell"], "net_flow": s["net_flow"],
-            "trade_count": s["trade_count"], "print_count": len(mine)}
+            "trade_count": s["trade_count"], "print_count": len(shown)}
 
 
 def ticker_levels(wall: dict | None, spot) -> dict:
