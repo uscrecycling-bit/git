@@ -46,27 +46,96 @@ def dark_names() -> list[str]:
 
 
 class Demo:
-    """假数据：看样子和自动测试用。组合识别和完整单子走真的程序。"""
+    """假数据：看样子和自动测试用。组合识别（含 O02 V2.3.1）、盘口延迟、Vol/OI 和完整单子走真的程序。"""
+
+    SPOTS = {"SPY": 595.0, "QQQ": 518.0, "IWM": 226.0, "SMH": 252.0, "TSLA": 432.0, "SPCX": 42.0,
+             "NVDA": 140.0, "AAPL": 252.0, "MSFT": 438.0, "META": 608.0, "AMZN": 228.0, "AVGO": 240.0,
+             "SPX": 5950.0, "NDX": 21400.0, "VST": 145.0, "INTC": 21.0}
 
     def __init__(self):
+        import pandas as pd
         self.tape, self.n = lt.Tape(dark_names()), 0
         self.tape.opt_day = self.tape.day = time.strftime("%Y-%m-%d")
+        now_ny = pd.Timestamp.now(tz=lt.ad.NY)
+        for s, px in self.SPOTS.items():
+            if s not in lm.INDEX_PROXY:
+                self.tape.paths[s] = pd.Series([px], index=[now_ny])
+        self.tape.ratio = {"SPX": 10.0, "NDX": 41.3}
         for _ in range(40):
             self.tick()
 
+    def _quote_for(self, price: float, word: str, ns: int, mode: str) -> list:
+        if mode == "no_quote":
+            return [None, None, None]
+        if mode == "stale":
+            return [round(price - 0.4, 2), round(price, 2), ns - 6_500_000_000]
+        lag_ns = random.choice([45, 120, 260, 480]) * 1_000_000
+        q_ns = None if mode == "no_ts" else (ns - lag_ns)
+        if word == "bull":
+            return [round(max(0.05, price - 0.4), 2), round(price, 2), q_ns]
+        if word == "bear":
+            return [round(price, 2), round(price + 0.4, 2), q_ns]
+        return [round(max(0.05, price - 0.2), 2), round(price + 0.2, 2), q_ns]
+
     def tick(self):
         self.n += 1
-        ns, clock, side = time.time_ns() + self.n, time.strftime("%H:%M:%S"), random.choice(["bull", "bear", "mid", "unk"])
+        ns, clock, side = time.time_ns() + self.n * 1_000_000, time.strftime("%H:%M:%S"), random.choice(["bull", "bear", "mid", "unk"])
         if self.n % 2 == 0:
             t, size, price = random.choice(dark_names()), random.choice([12_000, 28_000, 140_000]), 500.0
             row = {"ns": ns, "time": clock, "ticker": t, "price": price, "size": size, "money": price * size, "when": "", "side": side, "q": (499.98, 500.04), "ultra": lt.ultra("dark", t, price * size)}
             self.tape.dark.add([((t, ns, price, size), row)])
             return
-        t, size, multi, found = random.choice(lm.OPTIONS), random.choice([800, 2400, 6000]), self.n % 3 == 0, []
-        for strike, price, word in ((500, 25.0, side), (520, 14.0, {"bull": "bear", "bear": "bull"}.get(side, side)))[:2 if multi else 1]:
-            row = {"ns": ns, "time": clock, "ticker": t, "right": "C", "strike": strike, "exp": "2027-01-15", "price": price, "size": size, "money": price * size * 100, "multi": multi,
-                   "symbol": f"{t}270115C{strike * 1000:08d}", "side": word, "q": {"bull": [price - 0.4, price], "bear": [price, price + 0.4]}.get(word, [price - 0.2, price + 0.2]), "deep": False, "how": "", "ultra": lt.ultra("option", t, price * size * 100)}
-            found.append(((row["symbol"], ns, price, size), row))
+        t = random.choice(lm.OPTIONS)
+        spot = self.SPOTS.get(t, 200.0)
+        base_k = int(round(spot / 5.0) * 5)
+        step_k = 10 if base_k >= 200 else 5
+        size = random.choice([800, 2400, 6000])
+        kind = self.n % 7
+        how = random.choice(["SWEEP", "FLOOR", "CROSS", "", ""])
+        q_mode = "normal"
+        if side == "unk":
+            q_mode = random.choice(["no_quote", "stale"])
+        elif self.n % 11 == 0:
+            q_mode = "no_ts"
+        elif self.n % 13 == 0:
+            how = "STOCK-TIED"
+
+        found = []
+        if kind == 0:  # Butterfly (pin)
+            spec = [
+                ("C", base_k - step_k, 16.0, size // 2, "bull"),
+                ("C", base_k, 10.0, size, "bear"),
+                ("C", base_k + step_k, 6.0, size // 2, "bull"),
+            ]
+            multi = True
+        elif kind in (1, 2):  # Vertical Spread
+            right = "C" if kind == 1 else "P"
+            w1 = "bull" if side in ("bull", "mid") else "bear"
+            w2 = "bear" if w1 == "bull" else "bull"
+            spec = [
+                (right, base_k, 25.0, size, w1),
+                (right, base_k + step_k, 14.0, size, w2),
+            ]
+            multi = True
+        else:  # Single leg
+            right = random.choice(["C", "P"])
+            spec = [(right, base_k, 18.0, size, side)]
+            multi = False
+
+        for right, strike, price, qty, word in spec:
+            sym = f"{t}270115{right}{strike * 1000:08d}"
+            q = self._quote_for(price, word, ns, q_mode)
+            day_vol = qty + random.choice([500, 3200, 9500])
+            prev_oi = random.choice([qty // 2, qty * 3, max(200, qty - 400)])
+            self.tape.volume[sym] = day_vol
+            self.tape.oi[sym] = prev_oi
+            row = {
+                "ns": ns, "time": clock, "ticker": t, "right": right, "strike": float(strike), "exp": "2027-01-15",
+                "price": price, "size": qty, "money": price * qty * 100, "multi": multi, "symbol": sym,
+                "side": word if q_mode != "no_quote" else "unk", "q": q, "deep": False, "how": how, "codes": "",
+                "ultra": lt.ultra("option", t, price * qty * 100),
+            }
+            found.append(((sym, ns, price, qty), row))
         self.tape.options.add(found)
 
     def card(self, number: int) -> dict:
@@ -80,7 +149,6 @@ class Demo:
         self.tape.made = (-1, 0.0)
         return self.tape.state() | {"day": "演示", "option_day": "演示", "option_live": True, "live": True, "index": [{"ticker": x, "price": 100.0, "chg": 0.004} for x in lt.TOP],
                                     "lag": 2.1, "option_ready": True, "dark_ready": "", "stale": False}
-
 
 def hosts(port: int) -> set[str]:
     """允许的网址：本机，加上用户自己 Tailscale 网络里的这台电脑（手机用，WINDOW_HOST 由 window.ps1 给）。"""

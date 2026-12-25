@@ -15,3 +15,5 @@ windows/window.ps1
 windows/window-phone.ps1
 windows/window-update.ps1
 windows/window-files.txt
+research/option_combo_v2_1.py
+research/option_combo_v2_3.py

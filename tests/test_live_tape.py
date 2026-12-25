@@ -217,7 +217,7 @@ def test_combo_becomes_one_order_with_small_leg_and_net_side(tape):
     [o] = made(tape)
     assert (o["name"], o["side"], o["money"]) == ("Call Spread", "bull", 2.1e6) and [x["strike"] for x in o["legs"]] == [200, 210]
     s = tape.state()
-    assert s["option_total"][0]["combo"] == 2.1e6 and s["option_total"][0]["bull"] == 0 and s["option_total"][0]["n"] == 1
+    assert s["option_total"][0]["bull"] == 2.1e6 and s["option_total"][0]["combo"] == 0 and s["option_total"][0]["n"] == 1
     json.dumps(s)
     text = tape.ticket(o["id"])
     line = s["options"][0]["line"]
@@ -303,7 +303,7 @@ def test_unclear_combo_gets_estimated_lean(tape):
     [o] = made(tape)
     assert (o["name"], o["lean"], o["side"], o["tilt"]) == ("Call Diagonal / Roll", "Bullish", "bull", True)
     got = tape.state()["options"][0]
-    assert got["line"].startswith("整张偏多（估算）") and got["name"] == "看涨对角或移仓" and tape.state()["option_total"][0]["bull"] == 0
+    assert got["line"].startswith("整张偏多（估算）") and got["name"] == "看涨对角或移仓" and tape.state()["option_total"][0]["bull"] == o["money"]
     tape.options, tape.cache = lt.Book(), {}
     tape.options.add([leg(near, 10.0, 1000, "mid"), leg(far, 5.0, 1000, "bear")])  # 有一条腿不清楚就不估
     assert made(tape)[0]["side"] == "combo"
@@ -323,7 +323,7 @@ def test_pin_bets_are_yellow_with_price(tape):
     a, b, c = (f"NVDA270115C00{k}000" for k in (190, 200, 210))
     tape.options.add([leg(a, 16.0, 500, "bull"), leg(b, 10.0, 1000, "bear"), leg(c, 6.0, 500, "bull")])
     [o] = made(tape)
-    assert o["side"] == "pin" and tape.state()["options"][0]["line"].startswith("赌停在 200 附近") and tape.state()["option_total"][0]["combo"] == o["money"]
+    assert o["side"] == "pin" and tape.state()["options"][0]["line"].startswith("赌停在 200 附近") and tape.state()["option_total"][0]["pin"] == o["money"]
     tape.options, tape.cache = lt.Book(), {}
     tape.options.add([leg(c, 6.0, 1000, "bear"), leg("NVDA270115P00190000", 5.0, 1000, "bull")])
     assert made(tape)[0]["side"] == "pin" and tape.state()["options"][0]["line"].startswith("赌停在 190–210 之间")

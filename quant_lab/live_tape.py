@@ -1,9 +1,10 @@
 """盘中大单流水：给电脑窗口用（scripts/live_window.py）。只读行情，不存盘，不下单。
 
 - 只用 REST 轮询，不占用期权实时流；那条连接留给 GitHub 上的录制（option-sides.yml）。
-- 期权：单笔 ≥20 万的都取（组合单的小腿要用），同一时刻的几条腿用 option_combo_names 合成一张单；一张单 ≥100 万
-  （SPX、NDX ≥200 万）才显示。成交额够大的合约每几秒查一次新成交，新冒出来的合约从开盘补起。
-- 方向：热门合约每秒记一次买卖价，用成交之前的那个判断；没记到就是 ❓，不猜。
+- 期权：单笔 ≥20 万的都取（组合单的小腿要用），同一时刻的几条腿先用 option_combo_names 合并，再由封存的
+  O02 SQRC-OCIM V2.3.1（research/option_combo_v2_3.py，只读调用）做结构识别、方向区间推理、置信度分级与不明原因标注；
+  一张单 ≥100 万（SPX、NDX ≥200 万）才显示。
+- 方向：热门合约每秒记一次买卖价与报价时间（ns），用成交之前的那个判断；未校准分数绝不当真实概率，只给诚实置信度（高/中/低/无法判定）与原因。
 - 暗池：场外单笔 ≥100 万（用户 2026-12-24），和私库存档同一门槛；颜色是 Lee-Ready 推断，只作参考。美股 2026-12-06 起 23 小时交易：交易日从前一晚 21:00 到当天 20:00，
   期权没有夜盘，晚上显示上一个交易日的。
 """
@@ -27,6 +28,15 @@ from quant_lab import option_flow as of
 from quant_lab import option_sides as sides
 from quant_lab import sip_sessions as ss
 
+try:
+    from research import option_combo_v2_1 as ocim_v21
+    from research import option_combo_v2_3 as ocim_v23
+    HAS_OCIM_V231 = True
+except Exception:  # pragma: no cover - minimal deploy fallback
+    ocim_v21 = None
+    ocim_v23 = None
+    HAS_OCIM_V231 = False
+
 TOP = ["SPY", "QQQ", "IWM", "SMH", "TSLA", "SPCX"]  # 用户 2026-12-23：窗口顶部和“重点”按钮
 ULTRA, ULTRA_INDEX = 5_000_000, 10_000_000  # 期权超大单：个股和 ETF / SPX 和 NDX（用户 2026-12-23）
 STEP, OVERLAP, WIDE = 3.0, 10, 90  # 每轮间隔；每轮往回多查几秒；每 10 轮多查 90 秒，接住晚到的成交
@@ -35,18 +45,39 @@ NIGHT, AFTER = pd.Timedelta(hours=12, minutes=30), pd.Timedelta(hours=4)  # 开�
 DARK_BIG = 1_000_000
 COLORS = 12  # 每秒最多查几笔暗池的报价来上色，新的先查；不挤占实时查询
 PRIOR_NS = 3_000_000_000  # 成交前的报价最多用 3 秒内记下的
+AFTER_QUOTE_MAX_MS = 1500  # 成交后的报价最多宽容 1.5 秒（与 option_sides 一致）
+PRIOR_QUOTE_MAX_MS = 3000  # 成交前的报价最多宽容 3 秒（与 PRIOR_NS 一致）
 WORDS = {"看多": "bull", "看空": "bear", "中间": "mid", "偏买": "bull", "偏卖": "bear"}
 SIDES = {"Bullish": "bull", "Bearish": "bear", "Pin at middle": "pin", "Short vol": "pin"}  # pin = 赌停在某个价位（用户 2026-12-24：黄色）
 NAMES = {"Call Spread": "看涨价差", "Put Spread": "看跌价差", "Call Ratio Spread": "看涨比例价差", "Put Ratio Spread": "看跌比例价差", "Call Calendar": "看涨日历", "Put Calendar": "看跌日历",
          "Call Diagonal / Roll": "看涨对角或移仓", "Put Diagonal / Roll": "看跌对角或移仓", "Call Butterfly": "看涨蝶式", "Put Butterfly": "看跌蝶式", "Iron Condor": "铁鹰", "Iron Butterfly": "铁蝶",
          "Long Straddle": "买跨式", "Short Straddle": "卖跨式", "Long Strangle": "买宽跨", "Short Strangle": "卖宽跨", "Straddle or Synthetic": "跨式或合成", "Strangle or Risk Reversal": "宽跨或风险反转",
          "Risk Reversal": "风险反转", "Synthetic": "合成股票", "Box (financing)": "箱式，借贷用", "Roll / Straddle Calendar": "跨式移仓", "Combo leg (others not seen)": "组合的一腿，其他没看到",
-         "Call + Put (different expiries)": "不同到期的 Call 加 Put", "2x Call same side": "两个 Call 同向", "2x Put same side": "两个 Put 同向"}
+         "Call + Put (different expiries)": "不同到期的 Call 加 Put", "2x Call same side": "两个 Call 同向", "2x Put same side": "两个 Put 同向",
+         # O02 SQRC-OCIM V2.3.1 结构名称补充
+         "Single Call": "单腿看涨", "Single Put": "单腿看跌", "Vertical Call Spread": "看涨价差", "Vertical Put Spread": "看跌价差",
+         "Ratio Call Spread": "看涨比例价差", "Ratio Put Spread": "看跌比例价差", "Calendar Spread": "日历价差", "Calendar Roll": "日历移仓",
+         "Diagonal Spread": "对角价差", "Diagonal Roll": "对角移仓", "Ratio Calendar Spread": "比例日历", "Ratio Diagonal Spread": "比例对角",
+         "Straddle": "跨式", "Strangle": "宽跨", "Synthetic Stock": "合成股票", "Box Spread": "箱式，借贷用",
+         "POTENTIAL_BOX": "残缺箱式", "Orphan Combo Leg": "孤腿组合", "Cross-Expiry C+P": "跨期 Call+Put",
+         "Multi-Term Volatility": "跨期波动率", "Call Condor": "看涨鹰式", "Put Condor": "看跌鹰式", "Jelly Roll": "果冻移仓"}
 WORDS_OF = {"SPLIT": ("拆单", "一张大单拆成几笔，2 秒内成交，当一笔看"), "REPEAT": ("反复", "30 分钟内同方向出现 3 次以上"), "SWEEP": ("扫单", "同时扫多家交易所，急着成交"),
             "FLOOR": ("场内", "交易大厅里谈好的单"), "CROSS": ("对敲", "买卖双方由同一家撮合，价格多半事先谈好"), "AUCTION": ("竞价", "在交易所短暂竞价后成交"),
             "COMPRESSION": ("压缩", "减少持仓用的单，方向意义小"), "STOCK-TIED": ("带股票", "同时买卖股票，多半是对冲，方向不可靠"),
             "0DTE": ("今天到期", ""), "WEEKLY": ("7 天内到期", ""), "SHORT-TERM": ("8–60 天到期", ""), "MID-TERM": ("61–365 天到期", ""), "LEAPS": ("超过一年到期", ""),
             "ATM": ("平价", "行权价离现价 2% 以内"), "ITM": ("价内", "现在就有行权价值"), "OTM": ("价外", "要再走一段才有行权价值"), "DEEP OTM": ("深度价外", "离现价 25% 以上"), "ULTRA": ("超大单", "合计 ≥1000 万美元")}
+COND_BADGES = [("SWEEP", "扫单 SWEEP"), ("FLOOR", "场内 FLOOR"), ("CROSS", "对敲 CROSS"), ("AUCTION", "竞价 AUCTION"),
+               ("STOCK-TIED", "带股 STOCK-TIED"), ("COMPRESSION", "压缩 COMPRESSION")]
+CONF_LABELS = {"HIGH": "高", "MEDIUM": "中", "LOW": "低", "NONE": "无法判定"}
+OCIM_DIR_MAP = {
+    "BULLISH": ("Bullish", "bull"),
+    "BEARISH": ("Bearish", "bear"),
+    "PIN_AT_MIDDLE": ("Pin at middle", "pin"),
+    "SHORT_VOL": ("Short vol", "pin"),
+    "LONG_VOL": ("Long vol", "combo"),
+    "AWAY_FROM_MIDDLE": ("Away from middle", "combo"),
+    "NEUTRAL": ("Neutral", "combo"),
+}
 ROOT_OF = {r: t for t in lm.OPTIONS for r in lm.ROOTS.get(t, (t,))}
 
 
@@ -58,7 +89,273 @@ def ultra(kind: str, ticker: str, money: float) -> bool:
     return money >= (db.ULTRA if kind == "dark" else ULTRA_INDEX if ticker in lm.INDEX_PROXY else ULTRA)
 
 
-def make_order(legs: list[dict]) -> dict | None:
+def quote_pos(price: float, bid: float | None, ask: float | None) -> str:
+    """期权成交价相对 Bid/Ask 盘口的位置（中文）。"""
+    if bid is None or ask is None or bid <= 0 or ask <= bid:
+        return ""
+    at = (price - bid) / (ask - bid)
+    if at < -0.001:
+        return "低于买价"
+    if at > 1.001:
+        return "高过卖价"
+    if at <= 0.40:
+        return "靠近买价"
+    if at >= 0.60:
+        return "靠近卖价"
+    return "中间"
+
+
+def cond_tags_of(how: str, multi: bool) -> list[str]:
+    """OPRA 条件标签（中文 + 英文代码）。"""
+    tags: list[str] = []
+    text = how or ""
+    for key, badge in COND_BADGES:
+        if key in text:
+            tags.append(badge)
+    if multi:
+        tags.append("跨腿 MLFT")
+    if "SPLIT" in text:
+        tags.append("拆单 SPLIT")
+    return tags
+
+
+def moneyness_of(right: str, strike: float, spot: float | None) -> str:
+    if not spot or spot <= 0:
+        return ""
+    if abs(strike / spot - 1.0) <= 0.02:
+        return "ATM"
+    if right == "C":
+        return "ITM" if strike < spot else "OTM"
+    return "ITM" if strike > spot else "OTM"
+
+
+def _quote_tuple(q) -> tuple[float | None, float | None, int | None]:
+    if not q:
+        return None, None, None
+    bid = q[0] if len(q) > 0 else None
+    ask = q[1] if len(q) > 1 else None
+    q_ns = int(q[2]) if len(q) > 2 and q[2] is not None else None
+    return bid, ask, q_ns
+
+
+def _lag_ms(trade_ns: int | None, quote_ns: int | None) -> int | None:
+    """有符号报价延迟（ms）：trade_ns - quote_ns，正数表示报价早于成交（正常）。"""
+    if trade_ns is None or quote_ns is None:
+        return None
+    return int(round((trade_ns - quote_ns) / 1_000_000))
+
+
+def _explain_reasons(q_flags: list[str], side: str, name: str, ocim_struct: str, regime: str,
+                     multi_cand_disagree: bool, has_conflict: bool, is_tilt: bool, is_mid: bool) -> str:
+    """为 ❓/⚪ 或置信度受限的单子生成明确、人话原因（绝不瞎猜）。"""
+    reasons: list[str] = []
+    fset = set(q_flags)
+    if "NO_QUOTE" in fset:
+        reasons.append("缺盘口报价")
+    if "LIKELY_STALE_QUOTE" in fset:
+        reasons.append("报价超时")
+    if "STOCK_TIED" in fset:
+        reasons.append("带股对冲")
+    if fset & {"ORPHAN_LEG", "INCOMPLETE", "INCOMPLETE_BOX_LEGS"}:
+        reasons.append("孤腿或残缺组合")
+    if "LATE" in fset:
+        reasons.append("延迟回报")
+    if "OUTSIDE_NBBO" in fset:
+        reasons.append("成交超出盘口")
+    if is_mid or (side == "mid" and "真中间价 MID" not in reasons):
+        reasons.append("真中间价 MID")
+    if any(k in name or k in ocim_struct for k in ("Roll", "Calendar", "Diagonal")):
+        reasons.append("展期/移仓")
+    if multi_cand_disagree:
+        reasons.append("多候选结构分歧")
+    if has_conflict:
+        reasons.append("多腿方向冲突")
+    if "WIDE_SPREAD" in fset:
+        reasons.append("盘口价差过宽")
+    if "FLOOR_OR_CROSS" in fset:
+        reasons.append("场内/对敲单")
+    if "AUCTION" in fset:
+        reasons.append("竞价成交")
+    if "QUOTE_TS_NA" in fset and "缺盘口报价" not in reasons:
+        reasons.append("缺报价时间戳")
+    if is_tilt:
+        reasons.append("跨期估算")
+    if not reasons and side in ("unk", "combo"):
+        reasons.append("证据不足" if regime == "AMBIGUOUS_OR_UNOBSERVED" else "方向未定")
+    return " · ".join(dict.fromkeys(reasons[:3]))
+
+
+def classify_ocim_v231(o: dict, trade_date: str | None = None) -> dict:
+    """只读调用封存的 O02 SQRC-OCIM V2.3.1 引擎，补齐结构、方向、诚实置信度与原因。"""
+    if not HAS_OCIM_V231 or not o:
+        conf = "MEDIUM" if o.get("side") in ("bull", "bear", "pin") else "NONE"
+        return o | {"ocim_engine": "fallback", "ocim_structure": o.get("name", ""), "confidence": conf,
+                    "confidence_label": CONF_LABELS[conf], "reason": "" if conf != "NONE" else "方向未定", "q_flags": []}
+
+    legs_in = o["legs"]
+    quotes_map = o.get("quotes") or {}
+    leg_ns_map = o.get("leg_ns") or {}
+    leg_hows_map = o.get("leg_hows") or {}
+    leg_codes_map = o.get("leg_codes") or {}
+    is_single = not o.get("multi") and len(legs_in) == 1
+
+    ocim_legs: list[dict] = []
+    all_codes: set[str] = set()
+    all_hows: set[str] = set()
+    all_have_q_ts = True
+    any_stale = False
+    for x in legs_in:
+        sym = x["symbol"]
+        bid, ask, q_ns = _quote_tuple(quotes_map.get(sym))
+        t_ns = leg_ns_map.get(sym, o.get("ns"))
+        lag = _lag_ms(t_ns, q_ns)
+        if q_ns is None:
+            all_have_q_ts = False
+        elif lag is not None and (lag > PRIOR_QUOTE_MAX_MS or lag < -AFTER_QUOTE_MAX_MS):
+            any_stale = True
+        h_raw = leg_hows_map.get(sym) or o.get("how") or ""
+        hows = {tok for tok in h_raw.split(" | ") if tok}
+        codes = {c for c in (leg_codes_map.get(sym) or "").split(",") if c}
+        all_hows |= hows
+        all_codes |= codes
+        ocim_legs.append({
+            "symbol": sym, "right": x["right"], "strike": float(x["strike"]), "exp": x["exp"],
+            "size": int(x["size"]), "price": float(cn.price(x)), "bid": bid, "ask": ask,
+            "hows": hows, "codes": codes,
+        })
+
+    v1_name = o.get("name", "")
+    v1_label = {"bull": "BULLISH", "bear": "BEARISH", "pin": "SHORT_VOL"}.get(o.get("side", "unk"), "UNCLEAR")
+    q_flags, q_blocking = ocim_v21.assess_quote_quality(ocim_legs, v1_name, v1_label, is_single)
+    if all_have_q_ts:
+        q_flags = [f for f in q_flags if f != "QUOTE_TS_NA"]
+    if any_stale:
+        if "LIKELY_STALE_QUOTE" not in q_flags:
+            q_flags = sorted([*q_flags, "LIKELY_STALE_QUOTE"])
+        q_blocking = True
+
+    sm = ocim_v21.identify_structure(ocim_legs, v1_name, "STOCK_TIED" in q_flags)
+    if not sm.is_complete_structure:
+        match_tier = "UNRECOGNIZED"
+    elif len(sm.candidates) == 1:
+        match_tier = "UNIQUE"
+    elif len(sm.candidates) > 1:
+        match_tier = "MULTI_CANDIDATE"
+    else:
+        match_tier = "UNRECOGNIZED"
+
+    dt_str = trade_date or date.today().isoformat()
+    tm_str = o.get("time", "10:00:00")
+    decomp_res = None
+    if len(ocim_legs) >= 3 and match_tier != "UNIQUE":
+        try:
+            decomp_res = ocim_v23.decompose_complex_combo(ocim_legs, o["ticker"], None, dt_str, tm_str)
+        except Exception:
+            decomp_res = None
+
+    cand_qty_map = ocim_v23.candidate_signed_qty_map(sm, ocim_legs, match_tier, sm.primary, decomp_res)
+    cand_results: dict[str, dict] = {}
+    for cname, cqty in cand_qty_map.items():
+        cand_results[cname] = ocim_v23.evaluate_candidate_direction_and_exposure(
+            legs=ocim_legs, signed_qtys=cqty, sym=o["ticker"], spot=None, dt_str=dt_str, tm=tm_str,
+            quote_blocked=q_blocking, q_flags=q_flags, match_tier=match_tier,
+            all_codes=all_codes, all_hows=all_hows, cluster_size=1, cluster_mean_at=None,
+            iv_change=None, greeks_cache={},
+        )
+
+    multi_cand_disagree = False
+    if len(cand_results) == 1:
+        only = next(iter(cand_results.values()))
+        ticket_regime = only["direction_regime"]
+        ticket_at = only.get("at")
+    elif len(cand_results) > 1:
+        vals = list(cand_results.values())
+        regimes = [c["direction_regime"] for c in vals]
+        ticket_regime = ocim_v23.consensus_candidate_regime(regimes)
+        if ticket_regime == "AMBIGUOUS_OR_UNOBSERVED" and len(set(regimes)) > 1:
+            multi_cand_disagree = True
+        ticket_at = vals[0].get("at")
+    else:
+        bayes = ocim_v23.compute_bayesian_direction(
+            at=None, q_flags=q_flags, match_tier=match_tier,
+            all_codes=all_codes, all_hows=all_hows, has_defined_orientation=False,
+        )
+        ticket_regime = bayes.direction_regime
+        ticket_at = None
+
+    is_mid = (not q_blocking) and (ticket_at is not None) and (0.40 <= float(ticket_at) <= 0.60) and (ticket_regime == "AMBIGUOUS_OR_UNOBSERVED")
+    leg_acts = [x.get("act", 0) for x in legs_in]
+    has_conflict = len(legs_in) > 1 and all(a == 0 for a in leg_acts) and ticket_regime == "AMBIGUOUS_OR_UNOBSERVED" and not is_mid and "NO_QUOTE" not in q_flags
+
+    side = o.get("side", "unk")
+    lean = o.get("lean", "Unclear")
+    name = o.get("name", "")
+    ocim_acts: list[int] | None = None
+
+    if name in ("", "Combo", "Multi-leg") or (sm.primary in ("POTENTIAL_BOX", "Orphan Combo Leg")):
+        name = sm.primary
+
+    if not q_blocking and ticket_regime in ("INTERVAL_BUY", "SCORE_LEAN_BUY", "INTERVAL_SELL", "SCORE_LEAN_SELL"):
+        is_fwd = ticket_regime in ("INTERVAL_BUY", "SCORE_LEAN_BUY")
+        if is_single:
+            ocim_acts = [1] if is_fwd else [-1]
+            call = legs_in[0]["right"] == "C"
+            side = ("bull" if call else "bear") if is_fwd else ("bear" if call else "bull")
+            lean = "Bullish" if side == "bull" else "Bearish"
+        elif sm.direction_map and sm.ref_signed_qtys and len(sm.ref_signed_qtys) == len(legs_in):
+            dir_key = sm.direction_map[0] if is_fwd else sm.direction_map[1]
+            if dir_key in OCIM_DIR_MAP:
+                lean, side = OCIM_DIR_MAP[dir_key]
+            ocim_acts = [(1 if q > 0 else -1) if is_fwd else (-1 if q > 0 else 1) for q in sm.ref_signed_qtys]
+    elif is_mid:
+        if is_single:
+            side, lean = "mid", "Unclear"
+        elif side not in ("bull", "bear", "pin"):
+            side, lean = "mid", "Unclear"
+    elif q_blocking:
+        if any(f in q_flags for f in ("STOCK_TIED", "LIKELY_STALE_QUOTE", "ORPHAN_LEG", "INCOMPLETE", "LATE")):
+            side = "combo" if o.get("multi") else "unk"
+            lean = "Unclear"
+
+    is_tilt = bool(o.get("tilt"))
+    fset = set(q_flags)
+    if side in ("unk", "mid", "combo") or (q_blocking and "NO_QUOTE" not in fset):
+        conf = "NONE"
+    elif "NO_QUOTE" in fset:
+        conf = "LOW" if side in ("bull", "bear", "pin") else "NONE"
+    elif is_tilt:
+        conf = "LOW"
+    elif (ticket_regime in ("INTERVAL_BUY", "INTERVAL_SELL")
+          and match_tier == "UNIQUE"
+          and not (fset & {"QUOTE_TS_NA", "LIKELY_STALE_QUOTE", "WIDE_SPREAD", "STOCK_TIED", "FLOOR_OR_CROSS", "AUCTION", "OUTSIDE_NBBO"})):
+        conf = "HIGH"
+    elif ticket_regime in ("INTERVAL_BUY", "INTERVAL_SELL", "SCORE_LEAN_BUY", "SCORE_LEAN_SELL"):
+        conf = "LOW" if ("FLOOR_OR_CROSS" in fset and "WIDE_SPREAD" in fset) else "MEDIUM"
+    elif side in ("bull", "bear", "pin"):
+        conf = "MEDIUM" if not (fset & {"QUOTE_TS_NA", "WIDE_SPREAD"}) else "LOW"
+    else:
+        conf = "NONE"
+
+    reason = ""
+    if conf != "HIGH" or side in ("unk", "mid", "combo"):
+        reason = _explain_reasons(q_flags, side, name, sm.primary, ticket_regime, multi_cand_disagree, has_conflict, is_tilt, is_mid)
+
+    return o | {
+        "name": name,
+        "lean": lean,
+        "side": side,
+        "ocim_engine": f"O02-{ocim_v23.VERSION}",
+        "ocim_structure": sm.primary,
+        "ocim_regime": ticket_regime,
+        "ocim_acts": ocim_acts,
+        "confidence": conf,
+        "confidence_label": CONF_LABELS[conf],
+        "reason": reason,
+        "q_flags": q_flags,
+    }
+
+
+def make_order(legs: list[dict], trade_date: str | None = None) -> dict | None:
     """同一张单的几笔成交 → 一张单；不够大就返回 None。单腿看它自己；组合看合计，并且不能每条腿都是深度价内。"""
     first, floor = legs[0], lm.OPT_MIN_BY.get(legs[0]["ticker"], lm.OPT_MIN)
     if all(x["deep"] for x in legs) or sum(x["money"] for x in legs) < floor:
@@ -68,8 +365,13 @@ def make_order(legs: list[dict]) -> dict | None:
     got = cn.group(trades)[0]
     side = SIDES.get(got["lean"], "combo") if first["multi"] else first["side"]
     quotes = {x["symbol"]: x["q"] for x in legs}
-    return got | {"id": min(x["id"] for x in legs), "ns": max(x["ns"] for x in legs), "multi": first["multi"], "side": side, "quotes": quotes,
+    leg_ns = {x["symbol"]: x["ns"] for x in legs}
+    leg_hows = {x["symbol"]: x.get("how", "") for x in legs}
+    leg_codes = {x["symbol"]: x.get("codes", "") for x in legs}
+    base = got | {"id": min(x["id"] for x in legs), "ns": max(x["ns"] for x in legs), "multi": first["multi"], "side": side, "quotes": quotes,
+                  "leg_ns": leg_ns, "leg_hows": leg_hows, "leg_codes": leg_codes,
                   "ultra": any(x["ultra"] for x in legs), "how": next((x["how"] for x in legs if x["how"]), "")}
+    return classify_ocim_v231(base, trade_date=trade_date)
 
 
 def label(text: str) -> str:
@@ -109,13 +411,14 @@ def order_line(o: dict, today: date) -> str:
     when = "今天到期" if days <= 0 else f"{days} 天到期" if days < 365 else f"{days / 365:.1f} 年到期"
     if not o["multi"]:
         x = legs[0]
+        act = o["ocim_acts"][0] if o.get("ocim_acts") else x["act"]
         call, even = x["right"] == "C", x["strike"] + cn.price(x) * (1 if x["right"] == "C" else -1)
         way = f"{'涨过' if call else '跌破'} {even:,.2f}"
-        text = {1: f"买 {'Call' if call else 'Put'}，{way} 才赚", -1: f"卖 {'Call' if call else 'Put'}，不{way} 就赚"}.get(x["act"], "买还是卖，分不清")
+        text = {1: f"买 {'Call' if call else 'Put'}，{way} 才赚", -1: f"卖 {'Call' if call else 'Put'}，不{way} 就赚"}.get(act, "买还是卖，分不清")
         return f"{text} · {when}"
     if o["side"] == "pin":
         return f"{target(o)} · {when}"
-    if o["name"] in ("Call Spread", "Put Spread") and lean in ("Bullish", "Bearish"):
+    if o["name"] in ("Call Spread", "Put Spread", "Vertical Call Spread", "Vertical Put Spread") and lean in ("Bullish", "Bearish"):
         low, high = legs
         call = low["right"] == "C"
         net = abs(cn.price(low) - cn.price(high))
@@ -128,9 +431,12 @@ def order_line(o: dict, today: date) -> str:
 
 
 def known_acts(o: dict) -> list[int] | None:
-    """每条腿买 1 / 卖 -1；价差和蝶式按整张的判断补齐。有一条分不清 → None。"""
+    """每条腿买 1 / 卖 -1；优先采用 O02 V2.3.1 解析出的动作，其次价差和蝶式按整张判断补齐。有一条分不清 → None。"""
+    ocim_acts = o.get("ocim_acts")
+    if ocim_acts and len(ocim_acts) == len(o["legs"]) and all(ocim_acts):
+        return list(ocim_acts)
     lean, name, n = o["lean"], o["name"], len(o["legs"])
-    if name in ("Call Spread", "Put Spread") and lean in ("Bullish", "Bearish"):
+    if name in ("Call Spread", "Put Spread", "Vertical Call Spread", "Vertical Put Spread") and lean in ("Bullish", "Bearish"):
         return [1, -1] if lean == "Bullish" else [-1, 1]
     if n == 3 and lean in ("Pin at middle", "Away from middle"):
         return [1, -1, 1] if lean == "Pin at middle" else [-1, 1, -1]
@@ -177,11 +483,76 @@ def dark_line(r: dict) -> str:
     return f"{r['size']:,.0f} 股" + (f" · {where}" if where else "")
 
 
-def slim_order(o: dict) -> dict:
-    """传给页面的一张单。"""
-    return {"id": o["id"], "time": o["time"], "ticker": o["ticker"], "name": NAMES.get(o["name"]) or f"{len(o['legs'])} 腿组合", "lean": o["lean"], "side": o["side"], "multi": o["multi"], "money": o["money"],
-            "ultra": o["ultra"], "tag": " · ".join(label(x) for x in (o["how"], o.get("repeat")) if x),
-            "legs": [{"exp": x["exp"], "strike": x["strike"], "right": x["right"], "size": x["size"], "dot": cn.dot(x)} for x in o["legs"]]}
+def leg_details(o: dict, spot: float | None, today: date, volume_map: dict[str, float], oi_map: dict[str, float]) -> list[dict]:
+    """每条腿的完整明细：盘口、位置、报价时间/延迟、OPRA 条件码、Vol/OI、DTE、价内外。"""
+    acts = known_acts(o)
+    quotes_map = o.get("quotes") or {}
+    leg_ns_map = o.get("leg_ns") or {}
+    leg_hows_map = o.get("leg_hows") or {}
+    out: list[dict] = []
+    for i, x in enumerate(o["legs"]):
+        sym = x["symbol"]
+        price = round(cn.price(x), 2)
+        bid, ask, q_ns = _quote_tuple(quotes_map.get(sym))
+        t_ns = leg_ns_map.get(sym, o.get("ns"))
+        lag = _lag_ms(t_ns, q_ns)
+        dv_raw = volume_map.get(sym)
+        oi_raw = oi_map.get(sym)
+        day_vol = int(round(dv_raw)) if dv_raw is not None else None
+        prev_oi = int(round(oi_raw)) if oi_raw is not None else None
+        vol_gt_oi = bool(day_vol is not None and prev_oi is not None and prev_oi > 0 and day_vol > prev_oi)
+        dte = (date.fromisoformat(x["exp"]) - today).days
+        how_str = leg_hows_map.get(sym) or o.get("how") or ""
+        out.append({
+            "symbol": sym,
+            "act": {1: "买", -1: "卖"}.get(acts[i] if acts else x["act"], "?"),
+            "exp": x["exp"],
+            "exp_short": f"{int(x['exp'][5:7])}/{int(x['exp'][8:])}/{x['exp'][2:4]}",
+            "strike": x["strike"],
+            "right": x["right"],
+            "what": f"{x['strike']:g} {'Call' if x['right'] == 'C' else 'Put'}",
+            "size": x["size"],
+            "price": price,
+            "at": x["at"] or "—",
+            "dot": cn.dot(x),
+            "bid": round(bid, 2) if bid is not None else None,
+            "ask": round(ask, 2) if ask is not None else None,
+            "quote_text": f"Bid {bid:.2f} / Ask {ask:.2f}" if (bid is not None and ask is not None and bid > 0 and ask > 0) else "无报价",
+            "quote_pos": quote_pos(price, bid, ask),
+            "quote_time": stamp(q_ns) if q_ns is not None else "",
+            "quote_lag_ms": lag,
+            "quote_lag_text": f"{lag:+d}ms" if lag is not None else "无报价时间",
+            "cond_tags": cond_tags_of(how_str, bool(o.get("multi"))),
+            "how": how_str,
+            "day_vol": day_vol,
+            "prev_oi": prev_oi,
+            "vol_gt_oi": vol_gt_oi,
+            "dte": dte,
+            "moneyness": moneyness_of(x["right"], float(x["strike"]), spot),
+            "spot": round(spot, 2) if spot is not None else None,
+        })
+    return out
+
+
+def slim_order(o: dict, spot: float | None = None, today: date | None = None,
+               volume_map: dict[str, float] | None = None, oi_map: dict[str, float] | None = None) -> dict:
+    """传给页面的一张单（同时携带详细视图所需的置信度、原因与逐腿盘口/延迟/Vol-OI）。"""
+    day = today or date.today()
+    legs = leg_details(o, spot, day, volume_map or {}, oi_map or {})
+    return {
+        "id": o["id"], "time": o["time"], "ticker": o["ticker"],
+        "name": NAMES.get(o["name"]) or NAMES.get(o.get("ocim_structure", "")) or f"{len(o['legs'])} 腿组合",
+        "name_en": o.get("ocim_structure") or o["name"],
+        "lean": o["lean"], "side": o["side"], "multi": o["multi"], "money": o["money"], "ultra": o["ultra"],
+        "tag": " · ".join(label(x) for x in (o["how"], o.get("repeat")) if x),
+        "cond_tags": cond_tags_of(o.get("how", ""), bool(o.get("multi"))),
+        "confidence": o.get("confidence", "NONE"),
+        "confidence_label": o.get("confidence_label", CONF_LABELS.get(o.get("confidence", "NONE"), "无法判定")),
+        "reason": o.get("reason", ""),
+        "vol_gt_oi": any(l["vol_gt_oi"] for l in legs),
+        "spot": round(spot, 2) if spot is not None else None,
+        "legs": legs,
+    }
 
 
 def slim_dark(r: dict) -> dict:
@@ -259,10 +630,14 @@ class Tape:
         self.premium |= {c: v["premium"] for c, v in got.items() if v["premium"] >= of.BIG}
 
     def judge(self, row: dict) -> None:
-        """定方向，记下用的买卖价；GitHub 录到的优先，其次窗口自己记的。判不出就保持原样。"""
+        """定方向，记下用的买卖价和报价时间 q[2]（ns）；GitHub 录到的优先，其次窗口自己记的。判不出就保持原样。"""
         q = self.quote(row["symbol"], row["ns"], row["price"], row["size"])
-        if q and (side := sides.direction(row["right"], row["price"], row["ns"], q)) != "unk":
-            row["side"], row["q"] = side, [q[0], q[1]]
+        if q:
+            q_ns = int(q[2]) if len(q) > 2 and q[2] is not None else None
+            side = sides.direction(row["right"], row["price"], row["ns"], q)
+            row["q"] = [q[0], q[1], q_ns]
+            if side != "unk":
+                row["side"] = side
 
     def quote(self, symbol: str, ns: int, price: float, size: float) -> list | None:
         prior = after = None
@@ -286,10 +661,13 @@ class Tape:
         if len(path) and (ticker not in lm.INDEX_PROXY or ticker in self.ratio):
             here = lm.spot_at(path, at, float(path.iloc[-1])) * self.ratio.get(ticker, 1.0)
             deep = (1 - k["strike"] / here if k["right"] == "C" else k["strike"] / here - 1) > lm.OPT_ITM
+        codes_raw = t.get("codes", "")
+        codes_str = ",".join(str(c) for c in codes_raw) if isinstance(codes_raw, (list, tuple, set)) else str(codes_raw or "")
         row = {
             "ns": ns, "time": at.strftime("%H:%M:%S"), "ticker": ticker, "right": k["right"], "strike": k["strike"], "exp": k["expiration"],
             "price": t["price"], "size": t["size"], "money": t["premium"], "multi": t["multi"], "symbol": t["symbol"],
-            "side": "unk", "q": [None, None], "deep": deep, "how": t.get("how") or cn.how(" ".join(self.how.get(c, "") for c in t.get("codes", ""))),
+            "side": "unk", "q": [None, None, None], "deep": deep, "codes": codes_str,
+            "how": t.get("how") or cn.how(" ".join(self.how.get(c, "") for c in t.get("codes", ""))),
             "ultra": ultra("option", ticker, t["premium"])}
         self.judge(row)
         return (t["symbol"], ns, t["price"], t["size"]), row
@@ -333,9 +711,9 @@ class Tape:
             groups[(r["ticker"], r["ns"] // 1_000_000) if r["multi"] else (r["id"],)].append(r)
         cache, out = {}, []
         for k, legs in groups.items():
-            mark = tuple((x["id"], x["side"], x["deep"], x["q"][0]) for x in legs)
+            mark = tuple((x["id"], x["side"], x["deep"], x["q"][0], x["q"][2] if len(x["q"]) > 2 else None) for x in legs)
             old = self.cache.get(k)
-            cache[k] = old if old and old[0] == mark else (mark, self.lean(make_order(legs)))
+            cache[k] = old if old and old[0] == mark else (mark, self.lean(make_order(legs, trade_date=self.opt_day)))
             if cache[k][1]:
                 out.append(cache[k][1])
         for o in out:
@@ -353,7 +731,7 @@ class Tape:
         return spot, date.fromisoformat(self.opt_day), info
 
     def card(self, number: int) -> dict:
-        """点开一张单显示的卡片（用户 2026-12-24 定的模版）。"""
+        """点开一张单显示的卡片（保留原模版，补齐置信度、原因与逐腿盘口/延迟/Vol-OI/条件码）。"""
         o = self.tickets.get(number)
         if not o:
             return {"error": "这张单已经更新，请再点一次。"}
@@ -365,24 +743,45 @@ class Tape:
             tip = "同时买卖股票的单，多半是对冲，方向不可靠"
         elif o["name"] == "Risk Reversal" and o["side"] == "bear":
             tip = "这种单多半是给手上股票买保险，不一定看跌"
-        elif o["name"].startswith("Box"):
+        elif o["name"].startswith("Box") or o.get("ocim_structure") == "POTENTIAL_BOX":
             tip = "箱式是借钱或放贷，跟涨跌无关"
         elif "Roll" in o["name"] or "Calendar" in o["name"]:
             tip = "多半是移仓，把旧的换到新的到期日"
         elif o.get("tilt"):
             tip = "方向是估算：看股价上涨时整张单赚还是亏"
         elif o["multi"] and not acts:
-            tip = "有的腿成交在中间价，看不出是买还是卖，所以不画盈亏"
-        return {"ticker": o["ticker"], "name": o["name"], "word": "" if single else NAMES.get(o["name"], ""), "badge": badge, "side": o["side"], "say": order_line(o, today), "spot": spot,
-                "payoff": payoff(o, spot), "strikes": sorted({x["strike"] for x in o["legs"]}), "tip": tip, "foot": " · ".join(x for x in (o["time"], label(o["how"]) if o["how"] else "", label(o["repeat"]) if o.get("repeat") else "", f"各腿金额相加 {yuan(o['money'])}" if o["multi"] else f"金额 {yuan(o['money'])}") if x),
-                "legs": [{"act": {1: "买", -1: "卖"}.get(acts[i] if acts else x["act"], "?"), "size": x["size"], "exp": f"{int(x['exp'][5:7])}/{int(x['exp'][8:])}/{x['exp'][2:4]}", "what": f"{x['strike']:g} {'Call' if x['right'] == 'C' else 'Put'}",
-                          "price": round(cn.price(x), 2), "at": x["at"] or "—", "dot": cn.dot(x)} for i, x in enumerate(o["legs"])],
-                "full": self.ticket(number)}
+            tip = "有的腿成交在中间价或缺报价，看不出是买还是卖，所以不画盈亏"
+        legs = leg_details(o, spot, today, self.volume, self.oi)
+        card_legs = [{
+            **l,
+            "exp": l["exp_short"],
+            "exp_iso": l["exp"],
+        } for l in legs]
+        return {
+            "ticker": o["ticker"], "name": o["name"], "name_en": o.get("ocim_structure") or o["name"],
+            "word": "" if single else (NAMES.get(o["name"]) or NAMES.get(o.get("ocim_structure", ""), "")),
+            "badge": badge, "side": o["side"],
+            "confidence": o.get("confidence", "NONE"),
+            "confidence_label": o.get("confidence_label", "无法判定"),
+            "reason": o.get("reason", ""),
+            "ocim_engine": o.get("ocim_engine", ""),
+            "cond_tags": cond_tags_of(o.get("how", ""), bool(o.get("multi"))),
+            "vol_gt_oi": any(l["vol_gt_oi"] for l in legs),
+            "say": order_line(o, today), "spot": spot,
+            "payoff": payoff(o, spot), "strikes": sorted({x["strike"] for x in o["legs"]}), "tip": tip,
+            "foot": " · ".join(x for x in (o["time"], label(o["how"]) if o["how"] else "", label(o["repeat"]) if o.get("repeat") else "", f"各腿金额相加 {yuan(o['money'])}" if o["multi"] else f"金额 {yuan(o['money'])}") if x),
+            "legs": card_legs,
+            "full": self.ticket(number),
+        }
 
     def lean(self, o: dict | None) -> dict | None:
-        """名称判不出方向的组合，再看整张对股价涨跌的敏感度。"""
-        if o and o["multi"] and (got := cn.tilt(o, *self.context(o)[:2])):
-            o |= {"lean": got, "tilt": True, "side": SIDES.get(got, "combo")}
+        """名称判不出方向的组合，再看整张对股价涨跌的敏感度，并同步更新置信度与说明。"""
+        if o and o["multi"] and o["side"] in ("combo", "unk") and (got := cn.tilt(o, *self.context(o)[:2])):
+            new_side = SIDES.get(got, "combo")
+            reason = o.get("reason", "")
+            if "跨期估算" not in reason:
+                reason = " · ".join(x for x in (reason, "跨期估算") if x)
+            o |= {"lean": got, "tilt": True, "side": new_side, "confidence": "LOW", "confidence_label": CONF_LABELS["LOW"], "reason": reason}
         return o
 
     def ticket(self, number: int) -> str:
@@ -390,7 +789,12 @@ class Tape:
         o = self.tickets.get(number)
         if not o:
             return "这张单已经更新，请再点一次。"
-        return notes(cn.ticket(o, *self.context(o))) + ("\n整张的方向是估算：看股价上涨时这张单赚还是亏。也可能是平仓或移仓。" if o.get("tilt") else "")
+        extra = []
+        if o.get("ocim_engine"):
+            extra.append(f"引擎：{o['ocim_engine']}（结构：{o.get('ocim_structure') or o['name']}｜置信度：{o.get('confidence_label', '无法判定')}" + (f"｜说明：{o['reason']}" if o.get("reason") else "") + "）")
+        if o.get("tilt"):
+            extra.append("整张的方向是估算：看股价上涨时这张单赚还是亏。也可能是平仓或移仓。")
+        return notes(cn.ticket(o, *self.context(o))) + ("\n" + "\n".join(extra) if extra else "")
 
     def line(self, o: dict) -> str:
         """列表里的一行重点。"""
@@ -487,8 +891,9 @@ class Tape:
             if kind == "option":
                 if x["代码"] not in lm.OPTIONS:
                     continue
+                codes_val = x["条件码"] if isinstance(x.get("条件码"), str) else ""
                 got = self.option_trade({"symbol": x["合约"], "premium": float(x["成交额"]), "size": x["张数"], "price": float(x["价格"]), "multi": x["组合单"] == "是", "time": at.isoformat(),
-                                         "how": x["成交方式"] if isinstance(x.get("成交方式"), str) else ""})
+                                         "codes": codes_val, "how": x["成交方式"] if isinstance(x.get("成交方式"), str) else ""})
                 key = (x["合约"], x["时间"], float(x["价格"]), int(x["张数"]))
             else:
                 night = x["时段"] == "夜盘"
@@ -516,9 +921,30 @@ class Tape:
             if verdict := WORDS.get(x["推断方向"]):
                 row["side"] = verdict
             if pd.notna(x["买价"]) and pd.notna(x["卖价"]):
-                row["q"] = [float(x["买价"]), float(x["卖价"])]
+                q_ns = None
+                if kind == "option":
+                    qt_raw = x.get("报价时间")
+                    ql_raw = x.get("报价延迟ms")
+                    if isinstance(qt_raw, str) and qt_raw.strip():
+                        try:
+                            q_ns = sides.trade_ns(pd.Timestamp(f"{day} {qt_raw.strip()}", tz=ad.NY))
+                        except Exception:
+                            q_ns = None
+                    elif ql_raw is not None and pd.notna(ql_raw) and str(ql_raw).strip() != "":
+                        try:
+                            # option_trades_store.py 中正数表示报价晚于成交（quote_ns - trade_ns）
+                            q_ns = row["ns"] + int(round(float(ql_raw) * 1_000_000))
+                        except Exception:
+                            q_ns = None
+                row["q"] = [float(x["买价"]), float(x["卖价"]), q_ns] if kind == "option" else [float(x["买价"]), float(x["卖价"])]
             if kind == "option":
                 row["how"] = row["how"] or got[1]["how"]
+                row["codes"] = row.get("codes") or got[1].get("codes", "")
+                if pd.notna(x.get("当日总量")) and x["合约"] not in self.volume:
+                    try:
+                        self.volume[x["合约"]] = float(x["当日总量"])
+                    except Exception:
+                        pass
         book.changed += 1
         extra = sum(map(len, mine.values()))
         text = f"和私库一致 {rows} 笔{f'（刚补 {added} 笔）' if added else ''}" if not extra else f"私库 {rows} 笔，窗口多 {extra} 笔"
@@ -679,22 +1105,32 @@ class Tape:
     def state(self) -> dict:
         self.combine()
         now, dark = pd.Timestamp.now(tz=ad.NY), self.dark.all()
+        today = date.fromisoformat(self.opt_day) if self.opt_day else date.today()
 
         def total(rows):
             out: dict[str, dict] = {}
             for r in rows:
-                b = out.setdefault(r["ticker"], {"ticker": r["ticker"], "n": 0, "money": 0.0, "bull": 0.0, "bear": 0.0, "unk": 0.0, "mid": 0.0, "combo": 0.0, "ultra": 0})
+                b = out.setdefault(r["ticker"], {"ticker": r["ticker"], "n": 0, "money": 0.0, "bull": 0.0, "bear": 0.0, "pin": 0.0, "unk": 0.0, "mid": 0.0, "combo": 0.0, "ultra": 0})
                 b["n"] += 1
                 b["money"] += r["money"]
-                b["combo" if r.get("multi") else r["side"]] += r["money"]  # 组合的金额是各腿相加，不算进多空
+                side = r["side"]
+                if side in ("bull", "bear", "pin", "mid", "unk", "combo"):
+                    b[side] += r["money"]
+                else:
+                    b["unk"] += r["money"]
                 b["ultra"] += r["ultra"]
             return sorted(out.values(), key=lambda b: -b["money"])
 
         def recent(rows, slim):  # 最新 300 笔，加上全天所有超大单
             return [slim(r) for i, r in enumerate(rows) if i < 300 or r["ultra"]]
+
+        def pack_option(o):
+            spot = self.context(o)[0] if self.opt_day else None
+            return slim_order(o, spot=spot, today=today, volume_map=self.volume, oi_map=self.oi) | {"line": self.line(o)}
+
         lag = sorted(self.lag)
         return {"day": self.day, "option_day": self.opt_day, "now": now.strftime("%H:%M:%S"), "top": TOP, "live": self.active(), "index": self.index,
-                "options": recent(self.orders, lambda o: slim_order(o) | {"line": self.line(o)}), "dark": recent(dark, slim_dark),
+                "options": recent(self.orders, pack_option), "dark": recent(dark, slim_dark),
                 "option_total": total(self.orders), "dark_total": total(dark), "errors": sorted(self.err), "lag": round(lag[len(lag) // 2], 1) if lag else None,
                 "option_live": self.option_live(), "option_sync": self.option_sync, "dark_sync": self.dark_sync, "option_ready": bool(self.known), "dark_ready": f"{len(self.dark_done)}/{len(self.dark_names)}"
                 if len(self.dark_done) < len(self.dark_names) else "", "stale": self.active() and bool(self.ok) and time.time() - self.ok.get("暗池", 0) > 30}
