@@ -245,5 +245,147 @@ class TestOcimV231Integration(unittest.TestCase):
         self.assertEqual(out.strip(), "")
 
 
+
+def assess_leg(price=10.0, bid=9.5, ask=10.0, lag=120, how="", dte=23, moneyness="ATM", vol_gt_oi=False, prev_oi=8000):
+    return {"price": price, "bid": bid, "ask": ask, "quote_lag_ms": lag, "how": how,
+            "cond_tags": lt.cond_tags_of(how, False), "dte": dte, "moneyness": moneyness,
+            "vol_gt_oi": vol_gt_oi, "prev_oi": prev_oi}
+
+
+def assess_row(ticker="TSLA", side="bull", confidence="HIGH", money=300_000.0, multi=False, how="", legs=None, **more):
+    legs = legs if legs is not None else [assess_leg(how=how)]
+    return {"ticker": ticker, "side": side, "confidence": confidence, "money": money, "multi": multi, "how": how,
+            "tag": lt.label(how) if how else "", "cond_tags": lt.cond_tags_of(how, multi),
+            "vol_gt_oi": any(l["vol_gt_oi"] for l in legs), "legs": legs} | more
+
+
+class TestActionableFilter(unittest.TestCase):
+    """「异常大单」筛选：方向清晰、中/高置信、非场内/对敲、报价新鲜、金额按标的体量达标。"""
+
+    def test_thresholds_by_underlying_class(self):
+        self.assertEqual(lt.actionable_min_money("SPX"), 1_500_000)
+        self.assertEqual(lt.actionable_min_money("NDXP"), 1_500_000)
+        self.assertEqual(lt.actionable_min_money("SPY"), 500_000)
+        self.assertEqual(lt.actionable_min_money("QQQ"), 500_000)
+        self.assertEqual(lt.actionable_min_money("TSLA"), 250_000)
+        self.assertEqual(lt.actionable_min_money("SPCX"), 250_000)
+
+    def test_single_stock_high_or_medium_electronic_passes(self):
+        ok, tags = lt._assess_actionable(assess_row(money=300_000))
+        self.assertTrue(ok)
+        self.assertIn("高置信", tags)
+        self.assertIn("电子盘", tags)
+        self.assertIn("金额达标", tags)
+        self.assertIn("单腿主动", tags)
+        ok, tags = lt._assess_actionable(assess_row(money=250_000, confidence="MEDIUM", side="bear"))
+        self.assertTrue(ok)
+        self.assertIn("中置信", tags)
+        self.assertFalse(lt._assess_actionable(assess_row(money=249_999))[0])
+
+    def test_index_threshold(self):
+        self.assertFalse(lt._assess_actionable(assess_row(ticker="SPX", money=800_000))[0])
+        ok, tags = lt._assess_actionable(assess_row(ticker="SPX", money=2_000_000, confidence="MEDIUM"))
+        self.assertTrue(ok)
+        self.assertIn("中置信", tags)
+        self.assertFalse(lt._assess_actionable(assess_row(ticker="SPY", money=400_000))[0])
+        self.assertTrue(lt._assess_actionable(assess_row(ticker="SPY", money=500_000))[0])
+
+    def test_floor_and_cross_excluded_even_if_huge(self):
+        self.assertFalse(lt._assess_actionable(assess_row(money=20_000_000, how="FLOOR"))[0])
+        self.assertFalse(lt._assess_actionable(assess_row(money=20_000_000, how="CROSS"))[0])
+        legs = [assess_leg(), assess_leg(how="STOCK-TIED | FLOOR")]
+        self.assertFalse(lt._assess_actionable(assess_row(money=20_000_000, multi=True, legs=legs))[0])
+        self.assertFalse(lt._assess_actionable(assess_row(money=20_000_000, tag="场内"))[0])
+
+    def test_stale_quote_and_missing_quote_excluded(self):
+        self.assertFalse(lt._assess_actionable(assess_row(legs=[assess_leg(lag=3500)]))[0])
+        self.assertFalse(lt._assess_actionable(assess_row(legs=[assess_leg(lag=-2500)]))[0])
+        self.assertTrue(lt._assess_actionable(assess_row(legs=[assess_leg(lag=2000)]))[0])
+        self.assertTrue(lt._assess_actionable(assess_row(legs=[assess_leg(lag=None)]))[0])
+        self.assertFalse(lt._assess_actionable(assess_row(legs=[assess_leg(bid=None, ask=None, lag=None)]))[0])
+
+    def test_low_or_none_confidence_and_unclear_side_excluded(self):
+        self.assertFalse(lt._assess_actionable(assess_row(confidence="LOW"))[0])
+        self.assertFalse(lt._assess_actionable(assess_row(confidence="NONE"))[0])
+        for side in ("mid", "unk", "combo"):
+            self.assertFalse(lt._assess_actionable(assess_row(side=side))[0])
+        self.assertTrue(lt._assess_actionable(assess_row(side="pin", multi=True))[0])
+
+    def test_unusual_whales_style_context_tags(self):
+        ok, tags = lt._assess_actionable(assess_row(how="SWEEP", legs=[assess_leg(how="SWEEP", price=10.0, bid=9.5, ask=10.0,
+                                                                                  dte=20, moneyness="OTM", vol_gt_oi=True)]))
+        self.assertTrue(ok)
+        for t in ("扫单 SWEEP", "主动吃单", "Vol>OI 疑似开仓", "短期 OTM"):
+            self.assertIn(t, tags)
+        # 盘口内成交不算主动吃单；卖在买价也算主动
+        _, tags = lt._assess_actionable(assess_row(legs=[assess_leg(price=9.75, bid=9.5, ask=10.0, dte=10, moneyness="ITM")]))
+        self.assertNotIn("主动吃单", tags)
+        self.assertNotIn("短期 OTM", tags)
+        self.assertIn("近月异动", tags)
+        _, tags = lt._assess_actionable(assess_row(legs=[assess_leg(price=9.5, bid=9.5, ask=10.0, dte=200, moneyness="OTM")]))
+        self.assertIn("主动吃单", tags)
+        self.assertNotIn("短期 OTM", tags)
+        self.assertNotIn("近月异动", tags)
+
+    def test_prev_oi_missing_still_works(self):
+        tape = make_tape()
+        sym = "NVDA270115C00200000"
+        ns = lt.sides.trade_ns("2026-12-23T15:00:00.500000000Z")
+        tape.volume[sym] = 15000  # 没有 tape.oi → prev_oi 为空
+        tape.options.add([make_leg(sym, 10.0, 2000, side="bull", multi=False,
+                                   at="2026-12-23T15:00:00.500000000Z",
+                                   q=[9.50, 10.00, ns - 120_000_000], how="SWEEP")])
+        [o] = run_combine(tape)
+        row = tape.state()["options"][0]
+        self.assertIsNone(row["legs"][0]["prev_oi"])
+        self.assertFalse(row["vol_gt_oi"])
+        self.assertTrue(row["actionable"])
+        self.assertNotIn("Vol>OI 疑似开仓", row["actionable_tags"])
+        self.assertIn("扫单 SWEEP", row["actionable_tags"])
+        card = tape.card(o["id"])
+        self.assertEqual(card["actionable"], row["actionable"])
+        self.assertEqual(card["actionable_tags"], row["actionable_tags"])
+
+    def test_state_and_card_carry_actionable_with_vol_gt_oi(self):
+        tape = make_tape()
+        sym = "NVDA270115C00200000"
+        ns = lt.sides.trade_ns("2026-12-23T15:00:00.500000000Z")
+        tape.volume[sym] = 15000
+        tape.oi[sym] = 8000
+        tape.options.add([make_leg(sym, 10.0, 2000, side="bull", multi=False,
+                                   at="2026-12-23T15:00:00.500000000Z",
+                                   q=[9.50, 10.00, ns - 120_000_000])])
+        [o] = run_combine(tape)
+        row = tape.state()["options"][0]
+        self.assertTrue(row["actionable"])
+        self.assertIn("Vol>OI 疑似开仓", row["actionable_tags"])
+        self.assertIn("主动吃单", row["actionable_tags"])
+        card = tape.card(o["id"])
+        self.assertTrue(card["actionable"])
+        self.assertIn("Vol>OI 疑似开仓", card["actionable_tags"])
+
+    def test_html_has_actionable_button_and_real_closing_script(self):
+        html = (ROOT / "scripts" / "live_window.html").read_text(encoding="utf-8")
+        self.assertIn("<script>", html)
+        self.assertIn("</script>", html)
+        self.assertNotIn("<\\/script>", html)
+        self.assertIn('id="act"', html)
+        self.assertIn(">异常大单</button>", html)
+        self.assertIn("localStorage.getItem('actionable')", html)
+        self.assertIn("localStorage.setItem('actionable'", html)
+        for keep in ('id="top"', 'id="ultra"', 'id="single"', 'id="detail"', 'id="pick"', 'id="size"', 'id="sound"', 'id="tabs"'):
+            self.assertIn(keep, html)
+        import re
+        import shutil
+        blocks = re.findall(r"<script>(.*?)</script>", html, re.S)
+        self.assertEqual(len(blocks), 1)
+        if shutil.which("node"):
+            import tempfile
+            with tempfile.NamedTemporaryFile("w", suffix=".js", encoding="utf-8", delete=False) as f:
+                f.write(blocks[0])
+            out = subprocess.run(["node", "--check", f.name], capture_output=True, text=True)
+            self.assertEqual(out.returncode, 0, out.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()
