@@ -76,6 +76,41 @@ def wanted(msg: dict) -> bool:
     return bool(m and msg["p"] * msg["s"] * 100 >= (WATCH if m[1] in ROOTS else MARKET))
 
 
+def codes_text(codes) -> str:
+    """OPRA 条件码 → 逗号分隔字符串，保留大小写。"""
+    if codes is None:
+        return ""
+    if isinstance(codes, str):
+        return codes.strip()
+    try:
+        return ",".join(str(c).strip() for c in codes if str(c).strip())
+    except TypeError:
+        return str(codes)
+
+
+def algo_fields(symbol: str, price: float, bid, ask, codes: str) -> dict:
+    """与实时窗口同一套：NBBO 位置连续打分 + 带股票（Stock-Tied）标记。"""
+    sc = nbbo.nbbo_score(price, bid, ask)
+    right = ""
+    m = of.OCC.match(symbol or "")
+    if m:
+        right = m[3]
+    lab = sc["side_label"]
+    stock = nbbo.is_stock_contingent(codes)
+    lean = ""
+    if not stock and right in ("C", "P"):
+        if lab in ("Ask", "Near Ask"):
+            lean = "bull" if right == "C" else "bear"
+        elif lab in ("Bid", "Near Bid"):
+            lean = "bear" if right == "C" else "bull"
+        elif lab == "Mid":
+            lean = "mid"
+    if stock:
+        lean = "neut"
+    return {"nbbo_pos": sc["nbbo_pos"], "near_side": lab, "side_label": lab, "spread_pct": sc["spread_pct"],
+            "wide_spread": sc["wide_spread"], "codes": codes, "stock_contingent": stock, "nbbo_lean": lean}
+
+
 class Recorder:
     def __init__(self, out: Path):
         self.out, self.quotes, self.spans, self.lock = out, {}, [], threading.Lock()
@@ -89,7 +124,8 @@ class Recorder:
         self.down, self.warned, self.started = None, False, False
         self.cache = nbbo.QuoteCache()  # 实时盘口缓存 + EWMA
         self.oi = nbbo.PrevOI()  # 前一日未平仓量
-        self.meta: dict[str, dict] = {}  # 每笔的 quote_source / quote_lag_ms / prev_oi / cum_vol
+        self.meta: dict[str, dict] = {}  # 每笔的 quote_source / quote_lag_ms / prev_oi / cum_vol（GB42 起另存 nbbo_pos / near_side / codes / stock_contingent）
+        self.codes: dict[str, str] = {}  # 成交 key → OPRA 条件码（原样字母，区分大小写：s = TFSL 带股票，S = ISO 扫单）
         self.cum_vol: dict[str, int] = defaultdict(int)  # 当日累计成交张数（按实时成交流水累加）
         self.jsonl: Path | None = out.with_suffix(".jsonl")
         if out.exists():  # 程序中途退出后重启：接着已录的往下录
@@ -97,6 +133,10 @@ class Recorder:
             self.quotes, self.spans = old["quotes"], old["spans"]
             self.market = set(old.get("market", []))
             self.meta = dict(old.get("meta", {}))
+            self.codes = {k: str(v) for k, v in dict(old.get("codes", {})).items()}
+            for k, v in self.meta.items():  # 旧文件没有 codes 表：从 meta 里补
+                if isinstance(v, dict) and v.get("codes") and k not in self.codes:
+                    self.codes[k] = str(v["codes"])
             self.cum_vol.update({k: int(v) for k, v in old.get("cum_vol", {}).items()})
 
     def before(self, symbol: str, ns: int) -> list | None:
@@ -123,6 +163,7 @@ class Recorder:
                             "prev_oi": prev_oi, "cum_vol": cum,
                             "vol_oi": round(cum / prev_oi, 4) if prev_oi else None,
                             "size_gt_oi": bool(prev_oi is not None and size > prev_oi)}
+            self.meta[k].update(algo_fields(symbol, price, self.meta[k]["bid"], self.meta[k]["ask"], self.codes.get(k, "")))
 
     def _store_missing(self, symbol: str, ns: int, price: float, size: float) -> None:
         k = sides.key(symbol, ns, price, size)
@@ -138,6 +179,7 @@ class Recorder:
                             "prev_oi": prev_oi, "cum_vol": cum,
                             "vol_oi": round(cum / prev_oi, 4) if prev_oi else None,
                             "size_gt_oi": bool(prev_oi is not None and size > prev_oi)}
+            self.meta[k].update(algo_fields(symbol, price, self.meta[k]["bid"], self.meta[k]["ask"], self.codes.get(k, "")))
 
     def _fallback(self, symbol: str, ns: int, price: float, size: float) -> bool:
         """实时和快照都没有：用成交前 60 秒内的 EWMA 平滑盘口兜底。"""
@@ -194,7 +236,11 @@ class Recorder:
             if m.get("T") != "t" or m["p"] * m["s"] * 100 < WATCH:
                 continue
             if wanted(m):
-                self.pool.submit(self.quote, m["S"], m["t"].to_unix_nano(), m["p"], m["s"])
+                ns_ = m["t"].to_unix_nano()
+                if (c_ := codes_text(m.get("c"))):
+                    with self.lock:
+                        self.codes[sides.key(m["S"], ns_, m["p"], m["s"])] = c_
+                self.pool.submit(self.quote, m["S"], ns_, m["p"], m["s"])
             code = of.OCC.match(m["S"])
             if code and code[1] not in ROOTS:
                 if wanted(m):
@@ -218,6 +264,9 @@ class Recorder:
         for t in self.recent(now - pd.Timedelta(seconds=REACH), now):
             ns = sides.trade_ns(t["time"])
             k = sides.key(t["symbol"], ns, t["price"], t["size"])
+            if t.get("codes") and k not in self.codes:
+                with self.lock:
+                    self.codes[k] = codes_text(t.get("codes"))
             if ns > time.time_ns() - 10_000_000_000 or k in self.quotes:  # 刚成交的正在录，下一轮再看
                 continue
             if row := self.before(t["symbol"], ns):
@@ -288,7 +337,9 @@ class Recorder:
     def save(self) -> None:
         with self.lock:
             state = {"quotes": dict(self.quotes), "spans": [list(s) for s in self.spans], "market": sorted(self.market),
-                     "meta": dict(self.meta), "cum_vol": dict(self.cum_vol)}
+                     "meta": dict(self.meta), "cum_vol": dict(self.cum_vol), "codes": dict(self.codes),
+                     "prev_oi": dict(self.oi.oi), "prev_oi_day": self.oi.loaded_day,
+                     "prev_oi_sources": dict(self.oi.sources)}
             meta = dict(self.meta)
         tmp = self.out.with_suffix(".tmp")
         tmp.write_bytes(sides.seal(state))

@@ -258,3 +258,71 @@ class PrevOI:
     def get(self, symbol: str) -> int | None:
         with self.lock:
             return self.oi.get(symbol)
+
+
+# ---------- NBBO 位置连续打分（与实时窗口同一套规则）----------
+NBBO_WIDE_SPREAD_PCT = 0.15  # 价差 > 中间价 15% 不判方向
+NEAR_ASK_POS = 0.75
+NEAR_BID_POS = 0.25
+OUTSIDE_POS = 0.5  # 成交价超出盘口半个价差以上：报价多半已经变了，不硬分
+# OPRA 官方 stock/options 多腿条件码：k TLAT, n TLET, o TLCT, p TLFT, q TESL, r TASL, s TFSL。
+# 普通多腿 f MLET / g MLAT / h MLCT / i MLFT / j MESL / l MASL / m MFSL 和扫单 S 不在其中。
+STOCK_TIED_CODES = frozenset({"k", "n", "o", "p", "q", "r", "s"})
+
+
+def nbbo_score(price, bid, ask) -> dict:
+    """nbbo_pos = (price - bid) / (ask - bid)；side_label ∈ Ask / Near Ask / Bid / Near Bid / Mid / ""（不明）。
+
+    - 报价缺失、0/0、ask <= bid → pos None，标签空
+    - 价差 > 15% → 保留 pos，标签空（Wide Spread 不硬猜）
+    - price >= ask → Ask；0.75 <= pos < 1 → Near Ask；price <= bid → Bid；0 < pos <= 0.25 → Near Bid；其余 Mid
+    """
+    try:
+        p, b, a = float(price), float(bid), float(ask)
+    except (TypeError, ValueError):
+        return {"nbbo_pos": None, "side_label": "", "spread_pct": None, "wide_spread": False}
+    if not (b > 0 and a > 0 and a > b) or p != p:
+        return {"nbbo_pos": None, "side_label": "", "spread_pct": None, "wide_spread": False}
+    pos = round((p - b) / (a - b), 6)
+    pct = (a - b) / ((a + b) / 2)
+    out = {"nbbo_pos": round(pos, 4), "side_label": "", "spread_pct": round(pct, 4), "wide_spread": pct > NBBO_WIDE_SPREAD_PCT}
+    if out["wide_spread"] or pos < -OUTSIDE_POS or pos > 1 + OUTSIDE_POS:
+        return out
+    if p >= a:
+        out["side_label"] = "Ask"
+    elif pos >= NEAR_ASK_POS:
+        out["side_label"] = "Near Ask"
+    elif p <= b:
+        out["side_label"] = "Bid"
+    elif pos <= NEAR_BID_POS:
+        out["side_label"] = "Near Bid"
+    else:
+        out["side_label"] = "Mid"
+    return out
+
+
+def split_codes(codes) -> set[str]:
+    """条件码可以是列表、集合或逗号分隔字符串；无分隔的字符串按单个字母拆。"""
+    if codes is None:
+        return set()
+    if isinstance(codes, str):
+        if "," in codes or " " in codes:
+            return {c for c in (x.strip() for x in codes.replace(" ", ",").split(",")) if c}
+        return {c for c in codes if c.strip()}
+    try:
+        return {str(c).strip() for c in codes if str(c).strip()}
+    except TypeError:
+        return {str(codes)}
+
+
+def is_stock_contingent(codes=None, *texts) -> bool:
+    """带股票的期权单（Stock-Option / Tied-to-Stock / Buy-Write）：条件码属于 stock/options 多腿，或说明文字含 STOCK-TIED。"""
+    if split_codes(codes) & STOCK_TIED_CODES:
+        return True
+    for t in texts:
+        if isinstance(t, (list, tuple, set)):
+            t = " ".join(str(x) for x in t)
+        u = str(t or "").upper()
+        if "STOCK-TIED" in u or "STOCK TIED" in u or "STOCK-CONTINGENT" in u or "STOCK/OPTION" in u or "带股" in u:
+            return True
+    return False

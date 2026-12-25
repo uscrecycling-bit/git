@@ -14,6 +14,8 @@ import time
 from datetime import datetime
 from pathlib import Path
 
+from quant_lab import recorder_nbbo as nbbo
+
 WIDE = 0.15
 FLIP_MAX_DEV = 0.25  # Gamma Flip 离现价超过 25% 视为不可信（例如 QQQ 350 vs 现价 681）
 HISTORY_KEEP = 60
@@ -41,9 +43,73 @@ def is_box(o: dict) -> bool:
     return "BOX" in t or "箱式" in t or "借贷" in t
 
 
+def stock_contingent(o: dict) -> bool:
+    """带股票的期权单（OPRA stock/options 多腿条件码 k/n/o/p/q/r/s，或 STOCK-TIED 标签）。"""
+    if o.get("stock_contingent"):
+        return True
+    legs = o.get("legs") or []
+    codes = [o.get("codes")] + [l.get("codes") for l in legs]
+    texts = [o.get("how"), o.get("tag"), o.get("cond_tags")]
+    for l in legs:
+        texts += [l.get("how"), l.get("cond_tags")]
+    for c in codes:
+        if nbbo.split_codes(c) & nbbo.STOCK_TIED_CODES:
+            return True
+    return nbbo.is_stock_contingent(None, *texts)
+
+
+def _legacy_label(l: dict) -> str:
+    """没有盘口字段的旧格式行：沿用原来的中文位置文字。"""
+    qp, at = str(l.get("quote_pos") or ""), str(l.get("at") or "")
+    if qp == "靠近卖价":
+        return "Ask" if at == "ASK" else "Near Ask"
+    if qp == "靠近买价":
+        return "Bid" if at == "BID" else "Near Bid"
+    if qp == "高过卖价":
+        return "Ask"
+    if qp in ("低于买价", "低过买价"):
+        return "Bid"
+    if qp == "中间":
+        return "Mid"
+    return {"ASK": "Ask", "BID": "Bid", "MID": "Mid"}.get(at, "")
+
+
+def nbbo_fields(o: dict) -> dict:
+    """单腿单的 NBBO 位置连续打分；多腿单不按单腿盘口打分（返回空）。"""
+    legs = o.get("legs") or []
+    if not legs or o.get("multi") or len(legs) != 1:
+        return {"nbbo_pos": None, "side_label": ""}
+    l = legs[0]
+    sp = o.get("spread_pct")
+    if o.get("wide_spread") or (sp is not None and float(sp) > WIDE):
+        got = nbbo.nbbo_score(l.get("price"), l.get("bid"), l.get("ask"))
+        return {"nbbo_pos": got["nbbo_pos"], "side_label": ""}
+    if l.get("price") is not None and l.get("bid") is not None and l.get("ask") is not None:
+        got = nbbo.nbbo_score(l.get("price"), l.get("bid"), l.get("ask"))
+        return {"nbbo_pos": got["nbbo_pos"], "side_label": got["side_label"]}
+    if "bid" in l or "ask" in l:  # 实时明细带了盘口字段但报价缺失 / 0-0 → 不明
+        return {"nbbo_pos": None, "side_label": ""}
+    return {"nbbo_pos": None, "side_label": _legacy_label(l)}
+
+
 def direction_tier(o: dict) -> str:
-    """四档：bull / bear / neut（中性策略）/ unk（方向不明，页面打 ?）。"""
+    """四档：bull / bear / neut（中性策略）/ unk（方向不明，页面打 ?）。
+
+    带股票的单（Stock-Tied）一律 NEUT。单腿单按 NBBO 连续打分：Ask / Near Ask = 主动买，Bid / Near Bid = 主动卖，
+    Mid、宽价差、缺报价 = ?。多腿单沿用原来的结构方向。
+    """
+    if stock_contingent(o):
+        return "neut"
     if is_box(o):
+        return "unk"
+    legs = o.get("legs") or []
+    if legs and not o.get("multi") and len(legs) == 1:
+        lab = nbbo_fields(o)["side_label"]
+        right = str(legs[0].get("right") or "").upper()
+        if lab in ("Ask", "Near Ask"):
+            return "bull" if right == "C" else "bear"
+        if lab in ("Bid", "Near Bid"):
+            return "bear" if right == "C" else "bull"
         return "unk"
     side = o.get("side")
     if side == "bull":
@@ -129,21 +195,7 @@ def execution_tags(o: dict) -> list[str]:
                      *[str(l.get("how") or "") for l in legs], *[str(x) for l in legs for x in (l.get("cond_tags") or [])]]).upper()
     out = [lab for key, lab in _EXEC if key in text]
     if legs and not o.get("multi"):
-        l = legs[0]
-        qp, at = str(l.get("quote_pos") or ""), str(l.get("at") or "")
-        pos = ""
-        if qp == "靠近卖价":
-            pos = "Ask" if at == "ASK" else "Near Ask"
-        elif qp == "靠近买价":
-            pos = "Bid" if at == "BID" else "Near Bid"
-        elif qp == "高过卖价":
-            pos = "Ask"
-        elif qp == "低于买价":
-            pos = "Bid"
-        elif qp == "中间":
-            pos = "Mid"
-        elif at in ("ASK", "BID", "MID"):
-            pos = {"ASK": "Ask", "BID": "Bid", "MID": "Mid"}[at]
+        pos = nbbo_fields(o)["side_label"]
         if pos:
             out.append(pos)
     return out
@@ -184,15 +236,20 @@ def context_tags(o: dict) -> list[str]:
         tags.append("EWMA")
     if is_box(o) and not any("Box Spread" in t for t in tags):
         tags.append("Box Spread")
+    if stock_contingent(o):
+        tags.append("Stock-Tied")
     return tags
 
 
 def flow_view(o: dict) -> dict:
     tier = direction_tier(o)
     ex, tg = execution_tags(o), context_tags(o)
+    nb = nbbo_fields(o)
     parts = [contract_en(o), usd(o.get("money")), *ex, *tg]
     return {"tier": tier, "badge": TIER_BADGE[tier], "contract": contract_en(o), "amount": usd(o.get("money")),
-            "line": " · ".join(p for p in parts if p), "exec": ex, "tags": tg, "strategy": strategy_en(o)}
+            "line": " · ".join(p for p in parts if p), "exec": ex, "tags": tg, "strategy": strategy_en(o),
+            "nbbo_pos": nb["nbbo_pos"], "side_label": nb["side_label"], "near_side": nb["side_label"],
+            "stock_contingent": stock_contingent(o)}
 
 
 def _minutes(t) -> int | None:
@@ -212,8 +269,8 @@ def is_otm(o: dict) -> bool:
 
 
 def flow_eligible(o: dict) -> bool:
-    """剔除箱式借贷、宽价差（>15%）和方向不明 / 中性 / 未判定的单。"""
-    if is_box(o):
+    """剔除箱式借贷、带股票的对冲单（Stock-Tied）、宽价差（>15%）和方向不明 / 中性 / 未判定的单。"""
+    if is_box(o) or stock_contingent(o):
         return False
     sp = o.get("spread_pct")
     if o.get("wide_spread") or (sp is not None and float(sp) > WIDE):
@@ -383,3 +440,143 @@ class DailyFlowHistory:
     def recent(self, limit: int = HISTORY_SHOW) -> list[dict]:
         days = self.load()
         return [days[k] | {"date": k} for k in sorted(days)[-limit:]]
+
+
+
+# ---------- 次日 OI Change 核验 ----------
+OI_KEEP = 15
+OI_BIG = 1_000_000  # 只核验 ≥100 万美元的大单
+
+
+def oi_history_path(root: Path) -> Path:
+    env = os.environ.get("LIVE_WINDOW_OI_HISTORY_PATH", "").strip()
+    return Path(env) if env else Path(root) / "data" / "live_window" / "oi_snapshots.json"
+
+
+def _int_or_none(v):
+    try:
+        if v is None or v == "":
+            return None
+        f = float(v)
+        if f != f or f < 0:
+            return None
+        return int(round(f))
+    except (TypeError, ValueError):
+        return None
+
+
+def oi_day_snapshot(orders: list[dict]) -> dict:
+    """当天合约 prev_oi + ≥100 万大单（按合约合并）。返回 {contracts: {sym: prev_oi}, orders: [...]}。"""
+    contracts: dict[str, int] = {}
+    big: dict[str, dict] = {}
+    for o in orders or []:
+        for l in o.get("legs") or []:
+            sym = l.get("symbol")
+            oi = _int_or_none(l.get("prev_oi"))
+            if sym and oi is not None and sym not in contracts:
+                contracts[sym] = oi
+        legs = o.get("legs") or []
+        if len(legs) != 1 or o.get("multi"):
+            legs_iter = legs  # 多腿：每条 ≥100 万的腿单独核验
+        else:
+            legs_iter = legs
+        for l in legs_iter:
+            sym = l.get("symbol")
+            if not sym:
+                continue
+            money = float(l.get("money") or 0) if (o.get("multi") and len(legs) > 1) else float(o.get("money") or 0)
+            if o.get("multi") and len(legs) > 1 and not money:
+                try:
+                    money = float(l.get("price") or 0) * float(l.get("size") or 0) * 100
+                except (TypeError, ValueError):
+                    money = 0.0
+            if money < OI_BIG:
+                continue
+            row = big.get(sym)
+            if row is None:
+                big[sym] = {"symbol": sym, "ticker": o.get("ticker"), "exp": l.get("exp"), "strike": l.get("strike"),
+                            "right": l.get("right"), "money": round(money, 2), "orders": 1,
+                            "prev_oi": _int_or_none(l.get("prev_oi")), "tier": direction_tier(o),
+                            "contract": str(o.get("ticker") or "") + " " + _md(l.get("exp")) + " " + _k(l.get("strike")) + str(l.get("right") or "")}
+            else:
+                row["orders"] += 1
+                row["money"] = round(max(row["money"], money), 2)
+                if row.get("prev_oi") is None:
+                    row["prev_oi"] = _int_or_none(l.get("prev_oi"))
+    return {"contracts": contracts, "orders": sorted(big.values(), key=lambda r: -r["money"])}
+
+
+class OISnapshotHistory:
+    """按美东交易日保存合约 prev_oi 与 ≥100 万大单，供次日 OI Change 核验。原子写入；没有大单的日子不写。"""
+
+    def __init__(self, path: Path):
+        self.path = Path(path)
+        self.lock = threading.Lock()
+        self.last_write = 0.0
+        self.last_sig = None
+
+    def load(self) -> dict:
+        try:
+            doc = json.loads(self.path.read_text(encoding="utf-8"))
+            days = doc.get("days", doc) if isinstance(doc, dict) else {}
+            return {k: v for k, v in days.items() if isinstance(v, dict) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", str(k))}
+        except Exception:  # noqa: BLE001
+            return {}
+
+    def record(self, day: str | None, orders: list[dict], now: float | None = None, force: bool = False) -> bool:
+        if not day or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", str(day)) or not orders:
+            return False
+        snap = oi_day_snapshot(orders)
+        if not snap["orders"]:
+            return False
+        now = time.time() if now is None else now
+        sig = (day, len(snap["orders"]), len(snap["contracts"]), sum(r["orders"] for r in snap["orders"]))
+        with self.lock:
+            if not force and self.last_sig is not None and (now - self.last_write < WRITE_EVERY or sig == self.last_sig):
+                return False
+            days = self.load()
+            days[day] = {"date": day, **snap, "updated_at": datetime.fromtimestamp(now).astimezone().isoformat(timespec="seconds")}
+            keep = dict(sorted(days.items())[-OI_KEEP:])
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            fd, tmp = tempfile.mkstemp(dir=self.path.parent, prefix=".oi_", suffix=".tmp")
+            try:
+                with os.fdopen(fd, "w", encoding="utf-8") as f:
+                    json.dump({"days": keep}, f, ensure_ascii=False, separators=(",", ":"))
+                os.replace(tmp, self.path)
+            finally:
+                if os.path.exists(tmp):
+                    os.unlink(tmp)
+            self.last_write, self.last_sig = now, sig
+            return True
+
+
+def verify_oi_change(history: dict, today: str | None, today_oi: dict) -> dict:
+    """上一交易日 ≥100 万大单合约 vs 今日 prev_oi：oi_change = today_oi - yesterday_oi。
+
+    >0 → OI +X · Opened；<0 → OI -X · Closed；=0 → OI ~0 · Flat。今日 OI 或昨日 OI 缺失的合约不算已核验。
+    """
+    empty = {"prior_day": None, "today": today, "rows": []}
+    if not today or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", str(today)) or not today_oi:
+        return empty
+    prior = [d for d in sorted(history or {}) if d < today]
+    if not prior:
+        return empty
+    day = prior[-1]
+    rows = []
+    for r in (history[day].get("orders") or []):
+        sym = r.get("symbol")
+        y = _int_or_none(r.get("prev_oi"))
+        if y is None:
+            y = _int_or_none((history[day].get("contracts") or {}).get(sym))
+        t = _int_or_none(today_oi.get(sym))
+        if y is None or t is None:
+            continue
+        ch = t - y
+        status, label = ("opened", "Opened") if ch > 0 else ("closed", "Closed") if ch < 0 else ("flat", "Flat")
+        oi_text = "OI ~0" if ch == 0 else "OI " + ("+" if ch > 0 else "-") + format(abs(ch), ",")
+        line = " · ".join([str(r.get("contract") or sym), usd(r.get("money")), oi_text, label])
+        rows.append({"symbol": sym, "ticker": r.get("ticker"), "contract": r.get("contract"), "money": r.get("money"),
+                     "orders": r.get("orders"), "yesterday_oi": y, "today_oi": t, "oi_change": ch,
+                     "status": status, "label": label, "oi_text": oi_text, "tier": r.get("tier"), "line": line})
+    rows.sort(key=lambda r: -float(r.get("money") or 0))
+    return {"prior_day": day, "today": today, "rows": rows}

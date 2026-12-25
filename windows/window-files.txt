@@ -5,6 +5,7 @@ quant_lab/darkpool_direction.py
 quant_lab/live_monitor.py
 quant_lab/live_tape.py
 quant_lab/live_flow_view.py
+quant_lab/recorder_nbbo.py
 quant_lab/option_combo_names.py
 quant_lab/option_flow.py
 quant_lab/option_sides.py

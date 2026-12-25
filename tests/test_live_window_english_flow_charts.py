@@ -33,13 +33,14 @@ def test_four_tier_direction_badges():
     assert fv.direction_tier(order(side="bull")) == "bull"
     assert fv.direction_tier(order(side="bear", legs=[leg("P")])) == "bear"
     assert fv.flow_view(order())["badge"] == "BULL"
-    assert fv.flow_view(order(side="bear"))["badge"] == "BEAR"
+    assert fv.flow_view(order(side="bear", legs=[leg(quote_pos="靠近买价", at="BID")]))["badge"] == "BEAR"  # GB42：单腿按 NBBO 位置定方向
     straddle = order(side="combo", lean="Long vol", multi=True, name="买跨式", name_en="Long Straddle", legs=[leg("C"), leg("P")])
     assert fv.direction_tier(straddle) == "neut" and fv.flow_view(straddle)["badge"] == "NEUT"
     assert fv.direction_tier(order(side="pin", lean="Pin at middle", multi=True, name_en="Iron Condor")) == "neut"
-    assert fv.direction_tier(order(side="mid", lean="Unclear")) == "unk"
-    assert fv.direction_tier(order(side="unk", lean="Unclear")) == "unk"
-    assert fv.flow_view(order(side="unk", lean="Unclear"))["badge"] == "?"
+    mid_leg = leg(quote_pos="中间", at="MID")  # GB42：单腿按 NBBO 位置定方向，中间价 → ?
+    assert fv.direction_tier(order(side="mid", lean="Unclear", legs=[mid_leg])) == "unk"
+    assert fv.direction_tier(order(side="unk", lean="Unclear", legs=[mid_leg])) == "unk"
+    assert fv.flow_view(order(side="unk", lean="Unclear", legs=[mid_leg]))["badge"] == "?"
     box = order(side="combo", lean="Neutral", multi=True, name="箱式，借贷用", name_en="Box Spread", is_box_spread=True)
     assert fv.direction_tier(box) == "unk"
 
@@ -71,10 +72,10 @@ def test_english_multileg_repeat_and_wide():
 def test_box_wide_unknown_excluded_from_tide():
     rows = [
         order(time="09:40:00", money=1_000_000, side="bull"),
-        order(time="09:50:00", money=400_000, side="bear"),
+        order(time="09:50:00", money=400_000, side="bear", legs=[leg(quote_pos="靠近买价", at="BID")]),
         order(time="10:00:00", money=50_000_000, side="combo", lean="Neutral", multi=True, is_box_spread=True, name_en="Box Spread"),
         order(time="10:05:00", money=9_000_000, side="bull", wide_spread=True, spread_pct=0.2),
-        order(time="10:10:00", money=9_000_000, side="unk", lean="Unclear"),
+        order(time="10:10:00", money=9_000_000, side="unk", lean="Unclear", legs=[leg(quote_pos="中间", at="MID")]),
         order(time="10:15:00", money=9_000_000, side="combo", lean="Unclear", multi=True),
     ]
     t = fv.tide(rows)
@@ -146,8 +147,8 @@ def test_top5_inflow_outflow_ranking():
     for i, t in enumerate(["A", "B", "C", "D", "E", "F"]):
         rows.append(order(ticker=t, money=(i + 1) * 1_000_000, side="bull"))
     for i, t in enumerate(["G", "H", "I", "J", "K", "L"]):
-        rows.append(order(ticker=t, money=(i + 1) * 1_000_000, side="bear"))
-    rows.append(order(ticker="A", money=500_000, side="bear"))
+        rows.append(order(ticker=t, money=(i + 1) * 1_000_000, side="bear", legs=[leg(quote_pos="靠近买价", at="BID")]))
+    rows.append(order(ticker="A", money=500_000, side="bear", legs=[leg(quote_pos="靠近买价", at="BID")]))
     tops = fv.top_flows(rows)
     assert [x["ticker"] for x in tops["inflow"]] == ["F", "E", "D", "C", "B"]
     assert tops["inflow"][0]["net"] == 6_000_000

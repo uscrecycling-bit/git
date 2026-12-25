@@ -465,6 +465,7 @@ def market_bar(source, state: dict) -> list[dict]:
 
 # ---------- 大资金流：Net Call / Net Put 潮汐、每日记录、Top 5 ----------
 _flow_history: dict = {}
+_oi_history: dict = {}
 
 
 def _history() -> fv.DailyFlowHistory:
@@ -473,6 +474,36 @@ def _history() -> fv.DailyFlowHistory:
     if h is None:
         h = _flow_history[str(path)] = fv.DailyFlowHistory(path)
     return h
+
+
+def _oi_hist() -> fv.OISnapshotHistory:
+    path = fv.oi_history_path(ROOT)
+    h = _oi_history.get(str(path))
+    if h is None:
+        h = _oi_history[str(path)] = fv.OISnapshotHistory(path)
+    return h
+
+
+def oi_change_payload(source, orders: list[dict] | None = None) -> dict:
+    """昨日 ≥100 万大单的次日 OI 核验；演示模式不落盘、不核验（页面自动隐藏）。"""
+    empty = {"prior_day": None, "today": None, "rows": []}
+    if isinstance(source, Demo):
+        return empty
+    try:
+        tape = source
+        day = getattr(tape, "opt_day", None)
+        orders = all_slim_orders(source) if orders is None else orders
+        hist = _oi_hist()
+        try:
+            hist.record(day, orders)
+        except Exception:  # noqa: BLE001
+            pass
+        today_oi = dict(getattr(tape, "oi", {}) or {})
+        for sym, v in (getattr(getattr(tape, "recorded_oi", None), "items", lambda: [])() or []):
+            today_oi.setdefault(sym, v)
+        return fv.verify_oi_change(hist.load(), day, today_oi)
+    except Exception:  # noqa: BLE001
+        return empty
 
 
 def all_slim_orders(source) -> list[dict]:
@@ -506,9 +537,11 @@ def flow_payload(source, state: dict) -> dict:
                 pass
         tops = fv.top_flows(orders)
         return {"tide": fv.tide_bundle(orders), "history": hist.recent(), "top_inflow": tops["inflow"],
-                "top_outflow": tops["outflow"], "dark_top": fv.dark_top(state.get("dark_total") or []), "day": day}
+                "top_outflow": tops["outflow"], "dark_top": fv.dark_top(state.get("dark_total") or []), "day": day,
+                "oi_change": oi_change_payload(source, orders)}
     except Exception:  # noqa: BLE001
-        return {"tide": {}, "history": [], "top_inflow": [], "top_outflow": [], "dark_top": [], "day": None}
+        return {"tide": {}, "history": [], "top_inflow": [], "top_outflow": [], "dark_top": [], "day": None,
+                "oi_change": {"prior_day": None, "today": None, "rows": []}}
 
 
 def attach_flow_views(state: dict) -> dict:
@@ -546,6 +579,8 @@ def server(source, port: int) -> ThreadingHTTPServer:
                 state = base | {"version": hashlib.sha256(page.read_bytes()).hexdigest()[:12], "market_bar": market_bar(source, base),
                                 "flow": flow_payload(source, base)}  # 换了新版，开着的页面自己刷新
                 return self.reply(200, "application/json", json.dumps(state, ensure_ascii=False, separators=(",", ":")).encode())
+            if self.path == "/api/oi_change":
+                return self.reply(200, "application/json", json.dumps(oi_change_payload(source), ensure_ascii=False).encode())
             if self.path == "/api/flow_history":
                 return self.reply(200, "application/json", json.dumps({"history": _history().recent()}, ensure_ascii=False).encode())
             if got := re.fullmatch(r"/card/(\d{1,9})", self.path):

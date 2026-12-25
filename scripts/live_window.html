@@ -182,6 +182,16 @@ main[data-tab=t] #walls,main[data-tab=t] #flow,main[data-tab=t] #so h2{display:n
 .fp.wide{border-color:#a16207;color:#fcd34d;background:#261d08}
 .fp.ewma{border-color:#3a5a7a;color:#9fc3e8}
 .fp.box{border-color:#475569;color:#94a3b8}
+.fp.tied{border-color:#64748b;color:#cbd5e1;background:#1a2029}
+#oichg{display:none}
+main[data-tab=t] #oichg:not([hidden]){display:block;padding:4px 14px 6px}
+#oichg h3{margin:0 0 4px;font-size:12.5px;font-weight:600;color:var(--dim)}
+.oir{display:flex;flex-wrap:wrap;gap:6px;align-items:baseline;padding:4px 0;border-bottom:1px solid var(--line);font:12.5px/1.5 Consolas,Menlo,monospace}
+.oir .oic{font-weight:700;color:var(--fg)}
+.oir .oist{font-weight:700}
+.oir.opened .oist,.oir.opened .oich{color:var(--bull)}
+.oir.closed .oist,.oir.closed .oich{color:var(--bear)}
+.oir.flat .oist,.oir.flat .oich{color:#94a3b8}
 .fp.unusual{border-color:#2f6f8f;color:#7fc4e8;background:#0d1f2b}
 #o tr.orow.ultra>td.oc{background:#221d0e}
 #flow{background:#0e1318;border:1px solid #1e2630;border-radius:8px;margin:6px 10px}
@@ -203,6 +213,7 @@ main[data-tab=t] #walls,main[data-tab=t] #flow,main[data-tab=t] #so h2{display:n
 <div id="tabs"><button data-t="o" class="on">期权</button><button data-t="d">暗池</button><button data-t="t">合计</button></div>
 <main data-tab="o">
 <div id="top5" hidden></div>
+<div id="oichg" hidden></div>
 <section id="so"><h2><b>期权大单</b> <span class="dim" id="on"></span></h2><div id="walls" hidden></div><div id="flow" hidden><div class="fh"><button type="button" id="flowtog" aria-expanded="true" title="折叠 / 展开大盘资金图"><span id="flowsum"></span><span class="fx" id="flowx">▾</span></button><span class="fm" id="flowmodes"><button type="button" data-m="tide" class="on">今日分时</button><button type="button" data-m="daily" id="flowdaily" hidden>每日记录</button></span><button type="button" id="flowotm" title="只看 OTM 合约的资金流">OTM</button></div><div class="fb" id="flowbody"><div id="flowsvg"></div><div id="flowread" class="dim"></div></div></div><div class="list"><table><thead><tr><th>时间</th><th></th><th>代码</th><th>合约</th><th class="r">张数</th><th class="r">金额</th></tr></thead><tbody id="o"></tbody></table></div>
 <div class="sum"><table><thead><tr><th>今日合计</th><th class="r">笔数</th><th class="r">偏多</th><th class="r">偏空</th><th class="r">赌停位</th><th class="r">不明</th></tr></thead><tbody id="ot"></tbody></table></div></section>
 <section id="sd"><h2><b>暗池大单</b> <span class="dim" id="dn"></span></h2><div class="list"><table><thead><tr><th>时间</th><th></th><th>代码</th><th class="r">价格</th><th class="r">金额</th></tr></thead><tbody id="d"></tbody></table></div>
@@ -419,6 +430,7 @@ function pillClass(t){
  if(/^Wide Spread/.test(t))return 'fp wide';
  if(t==='EWMA')return 'fp ewma';
  if(t==='Box Spread')return 'fp box';
+ if(t==='Stock-Tied')return 'fp tied';
  return 'fp'}
 function flowPills(r){
  const f=r.flow||{},out=document.createDocumentFragment();
@@ -506,6 +518,17 @@ $('flowtog').onclick=()=>{flowCollapsed=!flowCollapsed;try{localStorage.setItem(
 $('flowotm').onclick=()=>{flowOtm=!flowOtm;try{localStorage.setItem('flow_otm',flowOtm?'1':'0')}catch(e){}redraw()};
 $('flowmodes').onclick=e=>{const b=e.target.closest('button[data-m]');if(!b)return;flowMode=b.dataset.m;try{localStorage.setItem('flow_mode',flowMode)}catch(x){}redraw()};
 
+function drawOIChange(s){
+ const box=$('oichg'),O=((s.flow||{}).oi_change)||{},rows=Array.isArray(O.rows)?O.rows:[];
+ box.hidden=!rows.length;
+ if(box.hidden){box.replaceChildren();return}
+ const f=document.createDocumentFragment();
+ f.append(el('h3','','昨日大单 OI 核验'+(O.prior_day?' · '+O.prior_day:'')));
+ for(const r of rows){const d=el('div','oir '+(r.status||'flat'));
+  d.append(el('span','oic',r.contract||r.symbol||''),el('span','dim','· '+usdEn(r.money)),el('span','oich','· '+(r.oi_text||'')),el('span','oist','· '+(r.label||'')));
+  f.append(d)}
+ box.replaceChildren(f);
+}
 function jumpTicker(t){pick=t;const tb=document.querySelector('#tabs button[data-t="o"]');if(tb)tb.click();redraw();badge()}
 function drawTop5(s){
  const box=$('top5'),F=s.flow||{};
@@ -579,7 +602,7 @@ function draw(s,fresh){
  const y=s.now&&s.day.slice(0,4);
  fill('o',order(s.options.filter(keep)),r=>optItem(r,fresh));
  fill('d',order(s.dark.filter(r=>(!only||r.ultra)&&mine(r.ticker))),r=>item('d',r,[[r.time],[M[r.side]],[r.ticker+(r.when?' '+r.when:''),'c'],[r.price.toFixed(2),'r'],[money(r.money),'r m']],fresh,2));
- const otRows=s.option_total.filter(b=>mine(b.ticker)&&!(!pick&&IDX.has(String(b.ticker).toUpperCase())));fill('ot',otRows,topRows);$('ot').closest('.sum').hidden=!otRows.length;badge();const dtRows=s.dark_total.filter(b=>mine(b.ticker));fill('dt',dtRows,darkRows);$('dt').closest('.sum').hidden=!dtRows.length;drawWalls(s);drawFlow(s);drawTop5(s);drawMarket(s);
+ const otRows=s.option_total.filter(b=>mine(b.ticker)&&!(!pick&&IDX.has(String(b.ticker).toUpperCase())));fill('ot',otRows,topRows);$('ot').closest('.sum').hidden=!otRows.length;badge();const dtRows=s.dark_total.filter(b=>mine(b.ticker));fill('dt',dtRows,darkRows);$('dt').closest('.sum').hidden=!dtRows.length;drawWalls(s);drawFlow(s);drawTop5(s);drawOIChange(s);drawMarket(s);
  $('on').textContent=(s.option_live?'':s.option_day?s.option_day.slice(5)+' 收盘 ':'')+(s.option_ready?'':'正在读取… ')+(s.errors.includes('期权')||s.errors.includes('合约名单')?'⚠️ 部分没读到 ':'')+(s.errors.includes('方向补录')||s.errors.includes('私库对账')?'⚠️ 没和 GitHub 对上，自动重试 ':'')+(s.option_sync&&!s.option_live?'✓ '+s.option_sync:'')+(s.lag&&s.option_live?'从成交到这里约 '+s.lag+' 秒':'');
  $('dn').textContent=s.dark_ready?'正在补今天前面的 '+s.dark_ready:s.errors.includes('暗池')?'⚠️ 没读到，正在重试':s.dark_sync?'✓ '+s.dark_sync:'';
  const names=[...new Set([...s.option_total,...s.dark_total].map(b=>b.ticker))].sort(),p=$('pick');
