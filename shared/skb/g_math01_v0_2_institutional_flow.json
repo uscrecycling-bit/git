@@ -1,0 +1,179 @@
+{
+  "schema_version": 1,
+  "scope": "citation_metadata_and_reviewed_research_status_only",
+  "source_text_included": false,
+  "module_id": "SQRC-G-MATH01",
+  "module_version": "0.2.0-research",
+  "created_at": "2026-12-25",
+  "branch": "research/g-math01-v0.2-institutional-flow",
+  "supersedes_commit": "3699b38770d88399edcbd7b1cd49ba08b8fa8326",
+  "review_reference": "uscrecycling-bit/git#283 (comment 8069625662)",
+  "production_weight": 0,
+  "calibration_status": "UNCALIBRATED",
+  "research_only": true,
+  "model_type": "HEURISTIC_STATE_FILTER_PSEUDO_POSTERIOR",
+  "sources": [
+    {
+      "id": "hawkes_1971_biometrika",
+      "authors": [
+        "Alan G. Hawkes"
+      ],
+      "year": 1971,
+      "title": "Spectra of some self-exciting and mutually exciting point processes",
+      "venue": "Biometrika, 58(1), 83-90",
+      "doi": "10.1093/biomet/58.1.83",
+      "domain": "institutional_flow_point_processes",
+      "verified": true
+    },
+    {
+      "id": "ogata_1981_ieee_tit",
+      "authors": [
+        "Yosihiko Ogata"
+      ],
+      "year": 1981,
+      "title": "On Lewis' simulation method for point processes",
+      "venue": "IEEE Transactions on Information Theory, 27(1), 23-31",
+      "doi": "10.1109/TIT.1981.1056305",
+      "domain": "point_process_simulation",
+      "verified": true
+    },
+    {
+      "id": "ogata_1988_jasa",
+      "authors": [
+        "Yosihiko Ogata"
+      ],
+      "year": 1988,
+      "title": "Statistical models for earthquake occurrences and residual analysis for point processes",
+      "venue": "Journal of the American Statistical Association, 83(401), 9-27",
+      "doi": "10.1080/01621459.1988.10478560",
+      "domain": "point_process_goodness_of_fit",
+      "verified": true
+    },
+    {
+      "id": "filimonov_sornette_2012_pre",
+      "authors": [
+        "Vladimir Filimonov",
+        "Didier Sornette"
+      ],
+      "year": 2012,
+      "title": "Quantifying reflexivity in financial markets: Toward a prediction of flash crashes",
+      "venue": "Physical Review E, 85(5), 056108",
+      "doi": "10.1103/PhysRevE.85.056108",
+      "domain": "market_endogeneity_reflexivity",
+      "verified": true
+    },
+    {
+      "id": "bacry_mastromatteo_muzy_2015_mml",
+      "authors": [
+        "Emmanuel Bacry",
+        "Iacopo Mastromatteo",
+        "Jean-Francois Muzy"
+      ],
+      "year": 2015,
+      "title": "Hawkes processes in finance",
+      "venue": "Market Microstructure and Liquidity, 1(1), 1550005",
+      "doi": "10.1142/S2382626615500057",
+      "domain": "financial_hawkes_microstructure",
+      "verified": true
+    },
+    {
+      "id": "easley_kiefer_ohara_paperman_1996_jf",
+      "authors": [
+        "David Easley",
+        "Nicholas M. Kiefer",
+        "Maureen O'Hara",
+        "Joseph B. Paperman"
+      ],
+      "year": 1996,
+      "title": "Liquidity, information, and infrequently traded stocks",
+      "venue": "Journal of Finance, 51(4), 1405-1436",
+      "doi": "10.1111/j.1540-6261.1996.tb04074.x",
+      "domain": "order_flow_microstructure",
+      "verified": true
+    },
+    {
+      "id": "bissiri_holmes_walker_2016_jrssb",
+      "authors": [
+        "Pier Giovanni Bissiri",
+        "Chris C. Holmes",
+        "Stephen G. Walker"
+      ],
+      "year": 2016,
+      "title": "A general framework for updating belief distributions",
+      "venue": "Journal of the Royal Statistical Society: Series B, 78(5), 1103-1130",
+      "doi": "10.1111/rssb.12158",
+      "domain": "generalized_gibbs_pseudo_posterior",
+      "verified": true
+    }
+  ],
+  "reviewed_fixes_v0_2": [
+    "1_reframed_hand_weighted_log_lik_to_heuristic_state_score_and_pseudo_posterior",
+    "2_removed_beta_normal_ci95_and_95pct_credible_interval_claims",
+    "3_renamed_dynamic_prior_reversion_odds_ratio_to_pseudo_odds_ratio_vs_baseline",
+    "4_enforced_oi_available_at_pit_gate_and_quote_invalid_unknown_side_exclusion",
+    "5_replaced_spectral_radius_endogenous_proxy_with_exact_stationary_intensity_I_minus_Gamma_inv_mu",
+    "6_enforced_expected_mark_consistency_with_mark_spec_and_gauss_hermite_expectation",
+    "7_added_permutation_invariant_batch_and_explicit_ordered_simultaneous_timestamp_modes",
+    "8_expanded_unit_tests_with_non_finite_empty_window_ll_pit_and_negative_counterexamples"
+  ],
+  "research_artifacts": [
+    {
+      "id": "G-MATH01-V0.2-MARKED-HAWKES-FLOW",
+      "name": "Univariate & Bivariate Marked Hawkes Process with Exact Stationary Endogenous Decomposition",
+      "code_path": "research/g_math01_institutional_flow.py",
+      "report_path": "shared/SQRC-G-MATH01-V0.2-机构资金数学整改研究报告-2026-12-25.md",
+      "status": "RESEARCH_V0_2_IMPLEMENTED_PENDING_PEER_REVIEW",
+      "production_weight": 0,
+      "calibration_status": "UNCALIBRATED",
+      "failure_conditions": [
+        "missing_millisecond_timestamps",
+        "dark_pool_or_delayed_prints_without_available_at",
+        "unmodeled_intraday_u_shape_seasonality",
+        "supercritical_branching_ratio_ge_1",
+        "unobservable_counterparty_identity"
+      ]
+    },
+    {
+      "id": "G-MATH01-V0.2-HEURISTIC-STATE-FILTER",
+      "name": "Strictly Causal Sequential Heuristic Institutional State Filter (Gibbs Pseudo-Posterior)",
+      "code_path": "research/g_math01_institutional_flow.py",
+      "report_path": "shared/SQRC-G-MATH01-V0.2-机构资金数学整改研究报告-2026-12-25.md",
+      "status": "RESEARCH_V0_2_IMPLEMENTED_PENDING_PEER_REVIEW",
+      "model_type": "HEURISTIC_STATE_FILTER_PSEUDO_POSTERIOR",
+      "posterior_tag": "UNCALIBRATED_HEURISTIC_PSEUDO_POSTERIOR",
+      "uncertainty_band_warning": "NOT_A_PROBABILITY_CREDIBLE_INTERVAL",
+      "production_weight": 0,
+      "calibration_status": "UNCALIBRATED"
+    }
+  ],
+  "experiment_results": [
+    {
+      "id": "G-MATH01-V0.2-UNITTEST-2026-12-25",
+      "test_file": "research/test_g_math01_institutional_flow.py",
+      "runner": "python3 -m unittest -v",
+      "total_tests": 22,
+      "v0_1_preserved_tests": 12,
+      "v0_2_new_tests": 10,
+      "passed": 22,
+      "failed": 0,
+      "runtime_sec": 0.262,
+      "synthetic_only": true,
+      "unauthorized_historical_backtest": false,
+      "highlights": {
+        "bivariate_counterexample_spectral_radius": 0.804138,
+        "bivariate_counterexample_exact_eta_total": 0.482836,
+        "bivariate_counterexample_sim_emp_eta_total": 0.486121,
+        "mark_spec_gauss_hermite_vs_mc_diff": 0.000253,
+        "univariate_hawkes_ll_gain_over_poisson_nats": 99.4092,
+        "univariate_hawkes_ks_p_value": 0.3523,
+        "misspecified_poisson_ks_p_value": 0,
+        "bivariate_ks_p_buy": 0.9667,
+        "bivariate_ks_p_sell": 0.4879,
+        "split_order_115ms_naive_100ms_clusters": 6,
+        "split_order_115ms_hawkes_bursts": 1,
+        "causal_prefix_invariance_max_error": "<1e-15",
+        "simultaneous_batch_permutation_max_error": "<1e-12"
+      }
+    }
+  ]
+}
