@@ -1,0 +1,27 @@
+[
+  {
+    "doi": "10.3390/app15147925",
+    "title": "Uncertainty-Aware Predictive Process Monitoring in Healthcare: Explainable Insights into Probability Calibration for Conformal Prediction",
+    "category": "statistical_learning"
+  },
+  {
+    "doi": "10.1016/j.spl.2022.109395",
+    "title": "Multi split conformal prediction",
+    "category": "statistical_learning"
+  },
+  {
+    "doi": "10.1016/j.spl.2024.110350",
+    "title": "Universal distribution of the empirical coverage in split conformal prediction",
+    "category": "statistical_learning"
+  },
+  {
+    "doi": "10.64972/dea.2025.v4i3.5357d:84-101",
+    "title": "Batch-Stratified Conformal Calibration for CatBoost Prediction of Beer Colloidal Haze Formation",
+    "category": "statistical_learning"
+  },
+  {
+    "doi": "10.3390/s26072249",
+    "title": "Turbofan Engine Remaining Useful Life Prediction with Reliable Prediction Intervals via LSTM-Based Quantile Regression and Conformal Calibration",
+    "category": "statistical_learning"
+  }
+]
