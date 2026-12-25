@@ -717,7 +717,13 @@ def server(source, port: int) -> ThreadingHTTPServer:
             if self.path == "/api/flow_history":
                 return self.reply(200, "application/json", json.dumps({"history": _history_view(source, _history())}, ensure_ascii=False).encode())
             if got := re.fullmatch(r"/card/(\d{1,9})", self.path):
-                return self.reply(200, "application/json", json.dumps(source.card(int(got[1])), ensure_ascii=False).encode())
+                card = source.card(int(got[1]))
+                if isinstance(card, dict) and "error" not in card and "legs" in card:
+                    try:  # 明细卡片的方向徽章与列表同一套四档规则（单腿 Lee-Ready）
+                        card = card | {"flow": fv.flow_view(card)}
+                    except Exception:  # noqa: BLE001
+                        pass
+                return self.reply(200, "application/json", json.dumps(card, ensure_ascii=False).encode())
             if got := re.fullmatch(r"/dark/(\d{1,9})", self.path):
                 return self.reply(200, "text/plain; charset=utf-8", source.dark_ticket(int(got[1])).encode())
             return self.reply(404, "text/plain", b"")

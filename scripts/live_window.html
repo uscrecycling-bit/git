@@ -376,7 +376,7 @@ const statEn=v=>{v=String(v??'');const m={'没有':'None','无上限':'Unlimited
 const REASON_EN={'缺盘口报价':'No NBBO quote','报价超时':'Stale quote','带股对冲':'Stock-tied hedge','孤腿或残缺组合':'Lone / incomplete leg','延迟回报':'Delayed report','成交超出盘口':'Outside NBBO','真中间价 MID':'Mid quote','展期/移仓':'Roll','多候选结构分歧':'Structure ambiguous','多腿方向冲突':'Leg directions conflict','盘口价差过宽':'Wide spread','场内/对敲单':'Floor / Cross','竞价成交':'Auction','缺报价时间戳':'No quote timestamp','跨期估算':'Cross-expiry estimate','证据不足':'Insufficient evidence','方向未定':'Direction unresolved'};
 const reasonEn=t=>String(t||'').split(' · ').map(x=>REASON_EN[x]||x).join(' · ');
 function cardOf(c){if(c.error)return plain(c.error);const d=el('div','card '+c.side),h=el('div','ch');
- const ctier=c.side==='bull'?'bull':c.side==='bear'?'bear':c.side==='pin'?'neut':'unk';d.classList.remove('bull','bear','pin');d.classList.add(ctier==='neut'||ctier==='unk'?'neut':ctier);h.append(el('span','bdg '+(ctier==='unk'?'unk':ctier),TIER[ctier]),el('b','ct',c.ticker),el('span','',' '+(c.flow&&c.flow.contract?c.flow.contract.replace(c.ticker+' ',''):(c.name_en||c.name))+' '),el('span','cb',usdEn(c.money)));
+ const ctier=tierOf(c);d.classList.remove('bull','bear','pin');d.classList.add(ctier==='neut'||ctier==='unk'?'neut':ctier);h.append(el('span','bdg '+(ctier==='unk'?'unk':ctier),TIER[ctier]),el('b','ct',c.ticker),el('span','',' '+(c.flow&&c.flow.contract?c.flow.contract.replace(c.ticker+' ',''):(c.name_en||c.name))+' '),el('span','cb',usdEn(c.money)));
  const cm=el('div','cmeta');
  const cf=c.confidence||'NONE',cfl=c.confidence_label||'无法判定';
  cm.append(el('span','pill cf-'+cf,'Confidence: '+({HIGH:'High',MEDIUM:'Medium',LOW:'Low',NONE:'None'}[cf]||cf)));

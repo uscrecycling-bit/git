@@ -684,6 +684,7 @@ def leg_details(o: dict, spot: float | None, today: date, volume_map: dict[str, 
             "dte": dte,
             "moneyness": moneyness_of(x["right"], float(x["strike"]), spot),
             "spot": round(spot, 2) if spot is not None else None,
+            "prev": x.get("prev"),
             **breakeven_fields(x["right"], float(x["strike"]), price, spot),
         })
     return out
@@ -1137,6 +1138,7 @@ class Tape:
         self.orders, self.tickets, self.made, self.cache = [], {}, (-1, 0.0), {}
         self.market_ns = 0
         self.lag: deque = deque(maxlen=200)
+        self.opt_prints: dict[str, list[tuple[int, float]]] = {}  # 每个期权合约 ≥20 万的成交 (ns, price)，供单腿 tick 规则
 
     # ---------- 期权 ----------
     def scan_chain(self, root: str) -> None:
@@ -1186,6 +1188,7 @@ class Tape:
             "how": t.get("how") or cn.how(" ".join(self.how.get(c, "") for c in t.get("codes", ""))),
             "ultra": ultra("option", ticker, t["premium"])}
         self.judge(row)
+        self._note_opt_print(t["symbol"], ns, float(t["price"]))
         return (t["symbol"], ns, t["price"], t["size"]), row
 
     def fetch_options(self, symbols: list[str], start: pd.Timestamp, live: bool) -> None:
@@ -1231,6 +1234,7 @@ class Tape:
             old = self.cache.get(k)
             cache[k] = old if old and old[0] == mark else (mark, self.lean(make_order(legs, trade_date=self.opt_day)))
             if cache[k][1]:
+                self.attach_opt_prev(cache[k][1])
                 out.append(cache[k][1])
         for o in out:
             o.pop("repeat", None)
@@ -1409,6 +1413,33 @@ class Tape:
             if i and seq[i - 1] == (ns, price):
                 return
             seq.insert(i, (ns, price))
+
+    def _note_opt_print(self, symbol: str, ns: int, price: float) -> None:
+        """记录一笔期权成交（≥20 万）。同一 (ns, price) 重复出现只记一次。"""
+        seq = self.opt_prints.setdefault(symbol, [])
+        i = bisect.bisect_right(seq, (ns, price))
+        if i and seq[i - 1] == (ns, price):
+            return
+        seq.insert(i, (ns, price))
+
+    def prev_opt_price(self, symbol: str, ns: int, price: float) -> float | None:
+        """期权 tick 规则参照：同一合约成交时间严格早于 ns 的最近一个与 price 不同的成交价。"""
+        seq = self.opt_prints.get(symbol) or []
+        i = bisect.bisect_left(seq, (ns, float("-inf")))
+        for j in range(i - 1, -1, -1):
+            if seq[j][1] != price:
+                return seq[j][1]
+        return None
+
+    def attach_opt_prev(self, o: dict) -> None:
+        """给单腿期权单记下上一笔不同成交价（中间价 / 缺报价时的 tick 规则兜底）。"""
+        if o.get("multi") or len(o.get("legs") or []) != 1:
+            return
+        leg = o["legs"][0]
+        try:
+            leg["prev"] = self.prev_opt_price(leg["symbol"], int(o.get("ns") or 0), float(cn.price(leg)))
+        except Exception:  # noqa: BLE001
+            leg["prev"] = None
 
     def prev_different_price(self, symbol: str, ns: int, price: float) -> float | None:
         """tick 规则参照：成交时间严格早于 ns 的最近一个与 price 不同的成交价；没有则 None。"""

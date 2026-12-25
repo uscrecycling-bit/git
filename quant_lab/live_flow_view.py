@@ -75,28 +75,74 @@ def _legacy_label(l: dict) -> str:
 
 
 def nbbo_fields(o: dict) -> dict:
-    """单腿单的 NBBO 位置连续打分；多腿单不按单腿盘口打分（返回空）。"""
+    """单腿单的 NBBO 位置与 Lee-Ready 主动性标签；多腿单不按单腿盘口打分（返回空）。
+
+    side_label ∈ Ask / Near Ask / Bid / Near Bid / Tick+ / Tick- / Mid / ""。
+    主动性按 Lee-Ready：高于中间价 = 主动买，低于中间价 = 主动卖（不再要求贴近盘口 0.75 / 0.25）；
+    正好在中间价、报价缺失 / 无效、或成交远超盘口（报价已变）→ tick 规则（上一笔不同成交价 prev）；仍分不出 → Mid / 空。
+    """
     legs = o.get("legs") or []
     if not legs or o.get("multi") or len(legs) != 1:
         return {"nbbo_pos": None, "side_label": ""}
     l = legs[0]
-    sp = o.get("spread_pct")
-    if o.get("wide_spread") or (sp is not None and float(sp) > WIDE):
-        got = nbbo.nbbo_score(l.get("price"), l.get("bid"), l.get("ask"))
-        return {"nbbo_pos": got["nbbo_pos"], "side_label": ""}
-    if l.get("price") is not None and l.get("bid") is not None and l.get("ask") is not None:
-        got = nbbo.nbbo_score(l.get("price"), l.get("bid"), l.get("ask"))
-        return {"nbbo_pos": got["nbbo_pos"], "side_label": got["side_label"]}
-    if "bid" in l or "ask" in l:  # 实时明细带了盘口字段但报价缺失 / 0-0 → 不明
-        return {"nbbo_pos": None, "side_label": ""}
+    if l.get("price") is not None and ("bid" in l or "ask" in l):
+        got = option_aggressor(l)
+        return {"nbbo_pos": got["nbbo_pos"], "side_label": got["label"]}
     return {"nbbo_pos": None, "side_label": _legacy_label(l)}
+
+
+LEE_OUTSIDE_POS = 0.5  # 成交价超出盘口半个价差以上：报价多半已经变了，改用 tick 规则
+
+
+def option_aggressor(l: dict) -> dict:
+    """单腿期权成交的主动性（Lee-Ready）：aggressor ∈ buy / sell / None。
+
+    1. 报价测试：有效盘口（bid > 0、ask > 0、ask > bid）且成交没有远超盘口时
+       - price > 中间价 → buy（price >= ask 记 Ask，否则 Near Ask）
+       - price < 中间价 → sell（price <= bid 记 Bid，否则 Near Bid）
+       - 正好等于中间价 → tick 规则
+       宽价差也照样按中间价两侧判断（成交在 Ask / Bid 本身就是明确的主动买 / 卖）。
+    2. 单边盘口 bid = 0、ask > 0：price >= ask → buy · Ask；否则 tick 规则。
+    3. tick 规则：与上一笔不同成交价 prev 比，price > prev → buy · Tick+，price < prev → sell · Tick-。
+    4. 都分不出 → None（正好中间价标 Mid）。
+    """
+    price, bid, ask = _fnum(l.get("price")), _fnum(l.get("bid")), _fnum(l.get("ask"))
+    pos = None
+    at_mid = False
+    aggressor, label = None, ""
+    if price is not None and bid is not None and ask is not None and bid > 0 and ask > 0 and ask > bid:
+        pos = (price - bid) / (ask - bid)
+        mid = (bid + ask) / 2
+        if -LEE_OUTSIDE_POS <= pos <= 1 + LEE_OUTSIDE_POS:
+            if price > mid + 1e-9:
+                aggressor, label = "buy", ("Ask" if price >= ask - 1e-9 else "Near Ask")
+            elif price < mid - 1e-9:
+                aggressor, label = "sell", ("Bid" if price <= bid + 1e-9 else "Near Bid")
+            else:
+                at_mid = True
+    elif price is not None and ask is not None and ask > 0 and (bid is None or bid <= 0) and bid is not None:
+        if price >= ask - 1e-9:
+            aggressor, label = "buy", "Ask"
+    if aggressor is None:
+        prev = _fnum(l.get("prev"))
+        if prev is None:
+            prev = _fnum(l.get("prev_price"))
+        if price is not None and prev is not None and prev > 0 and abs(price - prev) > 1e-9:
+            aggressor, label = ("buy", "Tick+") if price > prev else ("sell", "Tick-")
+    if aggressor is None and at_mid:
+        label = "Mid"
+    sp = None
+    if bid is not None and ask is not None and bid > 0 and ask > bid:
+        sp = (ask - bid) / ((ask + bid) / 2)
+    return {"aggressor": aggressor, "label": label, "nbbo_pos": None if pos is None else round(pos, 4),
+            "spread_pct": None if sp is None else round(sp, 4)}
 
 
 def direction_tier(o: dict) -> str:
     """四档：bull / bear / neut（中性策略）/ unk（方向不明，页面打 ?）。
 
-    带股票的单（Stock-Tied）一律 NEUT。单腿单按 NBBO 连续打分：Ask / Near Ask = 主动买，Bid / Near Bid = 主动卖，
-    Mid、宽价差、缺报价 = ?。多腿单沿用原来的结构方向。
+    带股票的单（Stock-Tied）一律 NEUT。单腿单按 Lee-Ready 主动性：主动买 Call / 主动卖 Put = BULL，
+    主动买 Put / 主动卖 Call = BEAR；正好中间价、缺报价且 tick 规则也分不出 = ?。多腿单沿用原来的结构方向。
     """
     if stock_contingent(o):
         return "neut"
@@ -106,9 +152,9 @@ def direction_tier(o: dict) -> str:
     if legs and not o.get("multi") and len(legs) == 1:
         lab = nbbo_fields(o)["side_label"]
         right = str(legs[0].get("right") or "").upper()
-        if lab in ("Ask", "Near Ask"):
+        if lab in ("Ask", "Near Ask", "Tick+"):
             return "bull" if right == "C" else "bear"
-        if lab in ("Bid", "Near Bid"):
+        if lab in ("Bid", "Near Bid", "Tick-"):
             return "bear" if right == "C" else "bull"
         return "unk"
     side = o.get("side")
