@@ -45,10 +45,11 @@ def term_structure(chains_by_expiry, spot):
     return {"points":[{"expiry":e,"T":T,"atm_iv":iv} for T,e,iv in pts],"shape":shape}
 def svi_total_variance(k,a,b,rho,m,sigma):
     return a+b*(rho*(k-m)+np.sqrt((k-m)**2+sigma**2))
-def fit_svi(strikes, ivs, spot, T):
-    """SVI 原始参数化最小二乘（网格+坐标下降，无 scipy 依赖）。k=log(K/F)，w=IV²·T。"""
+def fit_svi(strikes, ivs, spot, T, r=0.04, q=0.0):
+    """SVI 原始参数化最小二乘。远期坐标 k=log(K/F)，F=S·e^{(r-q)T}，w=IV²·T（V1.1）。"""
     K=np.asarray(strikes,float); iv=np.asarray(ivs,float)
-    k=np.log(K/spot); w=iv**2*T
+    F=spot*math.exp((r-q)*T)
+    k=np.log(K/F); w=iv**2*T
     best=None
     for rho in (-0.8,-0.5,-0.2,0.0,0.2):
         for m in (-0.1,0.0,0.1):
@@ -64,7 +65,10 @@ def fit_svi(strikes, ivs, spot, T):
     wv=svi_total_variance(kk,a,b,rho,m,sg)
     dw=np.gradient(wv,kk); d2w=np.gradient(dw,kk)
     g=(1-kk*dw/(2*np.maximum(wv,1e-12)))**2-(dw**2/4)*(1/np.maximum(wv,1e-12)+0.25)+d2w/2
-    return {"a":a,"b":b,"rho":rho,"m":m,"sigma":sg,"rmse_iv":float(np.sqrt(err/len(k))/max(T,1e-9))**0.5 if T else None,
+    fitted_iv=np.sqrt(np.maximum(svi_total_variance(k,a,b,rho,m,sg),0)/T)
+    return {"a":a,"b":b,"rho":rho,"m":m,"sigma":sg,"forward":F,
+            "rmse_iv":float(np.sqrt(np.mean((fitted_iv-iv)**2))),  # 真实 IV 拟合误差
+            "max_abs_iv_error":float(np.max(np.abs(fitted_iv-iv))),
             "butterfly_ok":bool(np.all(g>=-1e-6)),"variance_nonneg":bool(np.all(wv>=0))}
 def calendar_arbitrage(fits_by_T):
     """同 k 下 w 须随 T 不减。fits_by_T:{T:fit}"""
@@ -83,3 +87,14 @@ def vol_anomalies(current_iv, iv_history, rv, rr25=None, shape=None):
     if rr25 is not None and rr25<-0.08: out.append("put_skew_steep")
     if shape=="backwardation": out.append("term_backwardation")
     return out
+
+
+def fit_svi_surface(chains_by_expiry, spot, r=0.04, q=0.0):
+    """多期限 SVI 曲面：逐期限拟合 + 日历无套利检查（同 k 总方差随 T 不减）。"""
+    fits={}
+    for exp,(T,chain) in sorted(chains_by_expiry.items()):
+        pts=[c for c in chain if c.get("iv")]
+        if len(pts)>=5:
+            fits[exp]={"T":T,**fit_svi([c["strike"] for c in pts],[c["iv"] for c in pts],spot,T,r,q)}
+    by_T={v["T"]:v for v in fits.values()}
+    return {"fits":fits,"calendar_arbitrage_ok":calendar_arbitrage(by_T) if len(by_T)>=2 else None}

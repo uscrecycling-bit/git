@@ -12,8 +12,12 @@ def price(S,K,T,r,sigma,kind,q=0.0):
     return K*math.exp(-r*T)*_ncdf(-d2)-S*math.exp(-q*T)*_ncdf(-d1)
 def implied_vol(target,S,K,T,r,kind,q=0.0,lo=1e-4,hi=5.0):
     """二分反推 IV；价格不在无套利区间内返回 None。"""
-    intrinsic=max(S*math.exp(-q*T)-K*math.exp(-r*T),0) if kind=="call" else max(K*math.exp(-r*T)-S*math.exp(-q*T),0)
-    if target<=intrinsic or target<=0: return None
+    # 无套利上下界：call ∈ (max(S e^{-qT}-K e^{-rT},0), S e^{-qT})；
+    # put ∈ (max(K e^{-rT}-S e^{-qT},0), K e^{-rT})。界外返回 None（V1.1）。
+    lower=max(S*math.exp(-q*T)-K*math.exp(-r*T),0) if kind=="call" else max(K*math.exp(-r*T)-S*math.exp(-q*T),0)
+    upper=S*math.exp(-q*T) if kind=="call" else K*math.exp(-r*T)
+    if target<=lower or target>=upper or target<=0: return None
+    if price(S,K,T,r,hi,kind,q)<target: return None  # 搜索区间上界不够，不外推
     for _ in range(100):
         mid=(lo+hi)/2
         if price(S,K,T,r,mid,kind,q)<target: lo=mid
@@ -25,6 +29,10 @@ def greeks(S,K,T,r,sigma,kind,q=0.0):
     gamma=math.exp(-q*T)*_npdf(d1)/(S*sigma*sq)
     vega=S*math.exp(-q*T)*_npdf(d1)*sq          # 每 1.00 IV
     vanna=-math.exp(-q*T)*_npdf(d1)*d2/sigma    # dDelta/dSigma
-    charm=(-math.exp(-q*T)*(_npdf(d1)*(2*(r-q)*T-d2*sigma*sq)/(2*T*sigma*sq)
-           + (q*_ncdf(d1) if kind=="call" else -q*_ncdf(-d1))))  # dDelta/dT，年化
+    dd1_dT=(-math.log(S/K)/(2*sigma*T*sq)+(r-q+sigma*sigma/2)/(2*sigma*sq))
+    # charm = dDelta/d(时间流逝) = -dDelta/dT，年化；含股息 q 项（V1.1 修正，有限差分验证）
+    if kind=="call":
+        charm=math.exp(-q*T)*(q*_ncdf(d1)-_npdf(d1)*dd1_dT)
+    else:
+        charm=math.exp(-q*T)*(-q*_ncdf(-d1)-_npdf(d1)*dd1_dT)
     return {"delta":delta,"gamma":gamma,"vega":vega,"vanna":vanna,"charm":charm}
