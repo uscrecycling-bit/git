@@ -1,4 +1,4 @@
-﻿<!doctype html>
+<!doctype html>
 <html lang="zh"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#0b0d10"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black"><meta name="apple-mobile-web-app-title" content="实时大单"><title>实时大单</title>
 <style>
 :root{--bg:#0b0d10;--card:#12161b;--line:#232a32;--fg:#e8edf2;--dim:#8b96a3;--up:#3ddc84;--down:#ff5a5f;--hot:#f5c451}
@@ -38,7 +38,8 @@ tr[data-id]:hover td{background:#1b232c}.sum{max-height:22%;flex:none}section:ha
 tr.tk td{background:#0e1a24!important;white-space:normal}pre{margin:0;padding:8px 10px;font:12.5px/1.6 Consolas,Menlo,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
 .list{overflow:auto;flex:1;position:relative}table{width:100%;border-collapse:collapse}td,th{padding:5px 8px;text-align:left;white-space:nowrap;border-bottom:1px solid var(--line)}
 th{position:sticky;top:0;z-index:2;background:var(--card);color:var(--dim);font-weight:400}td.r,th.r{text-align:right}
-tr.ultra td{background:#2a2412}tr.ultra .m{color:var(--hot);font-weight:700}tr.new td{animation:f 4s}@keyframes f{from{background:#31506b}}
+tr.ultra td{background:#2a2412}tr.act>td:nth-child(3)::after{content:"★ 异常大单";margin-left:6px;padding:0 5px;border:1px solid #2f6f8f;border-radius:999px;color:#7fc4e8;font-size:.72em;font-weight:400;vertical-align:1px}
+.pill.act{border-color:#2f6f8f;color:#7fc4e8}tr.ultra .m{color:var(--hot);font-weight:700}tr.new td{animation:f 4s}@keyframes f{from{background:#31506b}}
 .sum{max-height:32%;overflow:auto;border-top:2px solid var(--line)}
 footer{padding:6px 14px;border-top:1px solid var(--line);color:var(--dim);font-size:12px}
 #tabs{display:none}
@@ -66,7 +67,7 @@ footer{padding:8px 14px calc(8px + env(safe-area-inset-bottom));font-size:11px}f
 @media(prefers-reduced-motion:reduce){tr.new,tr.new td{animation:none!important}}
 </style></head><body>
 <header><h1>实时大单</h1><span id="state">正在连接…</span><span id="index"></span>
-<nav><button id="top" title="只看 SPY、QQQ、IWM、SMH、TSLA、SPCX，声音也只为它们响">重点</button><button id="ultra">超大单</button><button id="single" title="隐藏组合单，只看单独一笔的期权">单腿</button><button id="detail" title="平铺显示全部期权订单的置信度、逐腿盘口、报价延迟、条件码和 Vol/OI">详细</button><select id="pick" aria-label="选股票"><option value="">全部股票</option></select><button id="size" title="字的大小：中、大、特大">字：大</button><button id="sound">声音：关</button></nav></header>
+<nav><button id="top" title="只看 SPY、QQQ、IWM、SMH、TSLA、SPCX，声音也只为它们响">重点</button><button id="ultra">超大单</button><button id="act" title="只看方向清晰（中/高置信）、非场内对敲、报价新鲜且金额按标的体量达标的大单">异常大单</button><button id="single" title="隐藏组合单，只看单独一笔的期权">单腿</button><button id="detail" title="平铺显示全部期权订单的置信度、逐腿盘口、报价延迟、条件码和 Vol/OI">详细</button><select id="pick" aria-label="选股票"><option value="">全部股票</option></select><button id="size" title="字的大小：中、大、特大">字：大</button><button id="sound">声音：关</button></nav></header>
 <div id="tabs"><button data-t="o" class="on">期权</button><button data-t="d">暗池</button><button data-t="t">合计</button></div>
 <main data-tab="o">
 <section id="so"><h2><b>期权大单</b> <span class="dim" id="on"></span></h2><div class="list"><table><thead><tr><th>时间</th><th></th><th>代码</th><th>合约</th><th class="r">张数</th><th class="r">金额</th></tr></thead><tbody id="o"></tbody></table></div>
@@ -83,6 +84,7 @@ function row(cells,cls){const tr=document.createElement('tr');if(cls)tr.classNam
 function fill(id,rows,make){const f=document.createDocumentFragment();for(const r of rows)f.append(make(r));$(id).replaceChildren(f)}
 let top6=false,tops=[];try{top6=localStorage.getItem('top')==='1'}catch(e){}
 let detail=false;try{detail=localStorage.getItem('detail')==='1'}catch(e){}
+let actOnly=false;try{actOnly=localStorage.getItem('actionable')==='1'}catch(e){}
 const day6=(e,y)=>Number(e.slice(5,7))+'/'+Number(e.slice(8))+(e.slice(0,4)!==y?'/'+e.slice(2,4):'');
 function contract(r,y){const L=r.legs,cp=l=>l.right==='C'?'Call':'Put';
  if(!r.multi)return day6(L[0].exp,y)+' '+L[0].strike+' '+cp(L[0])+(r.tag?' · '+r.tag:'');
@@ -109,6 +111,7 @@ function detailBox(r){
  meta.append(el('span','pill cf-'+cf,'置信：'+cfl));
  if(r.reason)meta.append(el('span','pill rsn','说明：'+r.reason));
  if(r.vol_gt_oi)meta.append(el('span','pill warn','疑似开仓 Vol>OI'));
+ if(r.actionable)meta.append(el('span','pill act','★ 异常大单'+(r.actionable_tags&&r.actionable_tags.length?'：'+r.actionable_tags.join(' · '):'')));
  if(r.cond_tags&&r.cond_tags.length){for(const tg of r.cond_tags.slice(0,4))meta.append(el('span','pill',tg))}
  box.append(meta);
  for(const l of (r.legs||[]))box.append(legCompact(l));
@@ -132,6 +135,7 @@ function cardOf(c){if(c.error)return plain(c.error);const d=el('div','card '+c.s
  if(c.ocim_engine)cm.append(el('span','pill',c.ocim_engine));
  if(c.reason)cm.append(el('span','pill rsn','说明：'+c.reason));
  if(c.vol_gt_oi)cm.append(el('span','pill warn','疑似开仓 Vol>OI'));
+ if(c.actionable)cm.append(el('span','pill act','★ 异常大单'+(c.actionable_tags&&c.actionable_tags.length?'：'+c.actionable_tags.join(' · '):'')));
  if(c.cond_tags&&c.cond_tags.length){for(const tg of c.cond_tags)cm.append(el('span','pill',tg))}
  d.append(h,cm,el('p','cs',c.say));
  if(c.payoff){d.append(draw2(c));const q=el('div','cg');for(const[k,v]of c.payoff.stats){const x=el('div');x.append(el('span','',k),el('b','',v));q.append(x)}d.append(q)}
@@ -161,12 +165,12 @@ function scrollCard(){
 }
 async function show(id,kind){const key=kind+id;if(openId===key){openId=0;openNode=null;return redraw()}openId=key;openNode=plain('正在读取…');redraw();let n;
  try{const q=await fetch((kind==='o'?'/card/':'/dark/')+id,{cache:'no-store'});n=kind==='o'?cardOf(await q.json()):plain(await q.text())}catch(e){n=plain('没读到，请再点一次')}if(openId===key){openNode=n;redraw();requestAnimationFrame(scrollCard)}}
-function item(kind,r,cells,fresh,at){const f=document.createDocumentFragment(),tr=row(cells,'s-'+r.side+(r.ultra?' ultra':'')+(fresh.has(kind+r.id)?' new':''));tr.dataset.id=r.id;
+function item(kind,r,cells,fresh,at){const f=document.createDocumentFragment(),tr=row(cells,'s-'+r.side+(r.ultra?' ultra':'')+(kind==='o'&&r.actionable?' act':'')+(fresh.has(kind+r.id)?' new':''));tr.dataset.id=r.id;
  if(r.line){const e=document.createElement('div');e.className='ln';e.textContent=r.line;tr.children[at].append(e)}
  if(kind==='o'&&detail)tr.children[at].append(detailBox(r));
  f.append(tr);
  if(openId===kind+r.id){const t=document.createElement('tr'),d=document.createElement('td');t.className='tk';d.colSpan=cells.length;d.append(openNode);t.append(d);f.append(t)}return f}
-const mine=t=>pick?t===pick:!top6||tops.includes(t),keep=r=>(!only||r.ultra)&&mine(r.ticker)&&!(solo&&r.multi);
+const mine=t=>pick?t===pick:!top6||tops.includes(t),keep=r=>(!only||r.ultra)&&mine(r.ticker)&&!(solo&&r.multi)&&!(actOnly&&r.legs&&!r.actionable);
 function beep(){if(!sound||!ctx)return;[880,1175].forEach((h,i)=>{const o=ctx.createOscillator(),g=ctx.createGain(),t=ctx.currentTime+i*.16;o.frequency.value=h;g.gain.setValueAtTime(.15,t);g.gain.exponentialRampToValueAtTime(.001,t+.15);o.connect(g).connect(ctx.destination);o.start(t);o.stop(t+.16)})}
 function draw(s,fresh){
  tops=s.top;
@@ -197,6 +201,8 @@ async function tick(){
  setTimeout(tick,1500)}
 const redraw=()=>last&&draw(last,new Set());
 $('ultra').onclick=e=>{only=!only;e.target.classList.toggle('on',only);redraw()};
+$('act').classList.toggle('on',actOnly);
+$('act').onclick=e=>{actOnly=!actOnly;try{localStorage.setItem('actionable',actOnly?'1':'0')}catch(x){}e.target.classList.toggle('on',actOnly);redraw()};
 $('top').classList.toggle('on',top6);
 $('top').onclick=e=>{top6=!top6;try{localStorage.setItem('top',top6?'1':'0')}catch(x){}e.target.classList.toggle('on',top6);redraw()};
 let zoom=2;try{zoom=Number(localStorage.getItem('zoom'))||2}catch(e){}

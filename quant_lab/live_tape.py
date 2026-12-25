@@ -81,6 +81,110 @@ OCIM_DIR_MAP = {
 ROOT_OF = {r: t for t in lm.OPTIONS for r in lm.ROOTS.get(t, (t,))}
 
 
+# 「异常大单」筛选（用户 2026-12-25；参考 Unusual Whales 的 flow 习惯）：
+# 只挑方向清晰、置信度中/高、非场内/对敲、报价新鲜、金额按标的体量达标的期权单，并附上扫单、主动吃单、Vol>OI、短期 OTM 等背景标签。
+# 只用已录到的真实字段（成交方式、条件标签、逐腿 Bid/Ask 与成交价、报价延迟、DTE、价内外、Vol/OI），不改变 O02 V2.3.1 的方向或置信度。金额单位是美元。
+ACTIONABLE_SIDES = frozenset({"bull", "bear", "pin"})  # 方向清晰：偏多、偏空、赌停位
+ACTIONABLE_CONFIDENCE = frozenset({"HIGH", "MEDIUM"})  # 只认中/高置信；低置信和无法判定不算
+ACTIONABLE_INDEX = frozenset({"SPX", "NDX", "RUT", "SPXW", "NDXP"})  # 指数期权
+ACTIONABLE_ETF = frozenset({"SPY", "QQQ", "IWM", "SMH", "TLT", "GLD", "SLV", "IBIT",
+                            "XLF", "XLE", "XLK", "ARKK", "HYG", "EEM"})  # 流动性好的 ETF
+ACTIONABLE_MIN_INDEX = 1_500_000  # 指数期权金额门槛
+ACTIONABLE_MIN_ETF = 500_000  # 流动性 ETF 金额门槛
+ACTIONABLE_MIN_STOCK = 250_000  # 个股（TSLA、SPCX、NVDA、AAPL 等）金额门槛
+ACTIONABLE_MAX_LAG_MS = 2000  # 报价延迟（绝对值）超过 2 秒视为报价不新鲜
+ACTIONABLE_SHORT_OTM_DTE = 45  # 价外且 45 天内到期 → 「短期 OTM」
+ACTIONABLE_NEAR_DTE = 30  # 30 天内到期（但不是短期价外）→ 「近月异动」
+
+
+def actionable_min_money(ticker: str) -> float:
+    """「异常大单」的金额门槛：指数 ≥150 万，流动性 ETF ≥50 万，其余个股 ≥25 万。"""
+    t = (ticker or "").upper()
+    if t in ACTIONABLE_INDEX:
+        return float(ACTIONABLE_MIN_INDEX)
+    if t in ACTIONABLE_ETF:
+        return float(ACTIONABLE_MIN_ETF)
+    return float(ACTIONABLE_MIN_STOCK)
+
+
+def _has_quote(leg: dict) -> bool:
+    bid, ask = leg.get("bid"), leg.get("ask")
+    return bid is not None and ask is not None and bid > 0 and ask > 0
+
+
+def _is_floor_or_cross(row: dict, legs: list[dict]) -> bool:
+    """场内/对敲：任一腿或整张单的成交方式含 FLOOR/CROSS，或标签里写了「场内」「对敲」。"""
+    texts = [str(row.get("how") or ""), str(row.get("tag") or "")]
+    texts += [str(x) for x in row.get("cond_tags") or []]
+    for leg in legs:
+        texts.append(str(leg.get("how") or ""))
+        texts += [str(x) for x in leg.get("cond_tags") or []]
+    joined = " ".join(texts).upper()
+    return "FLOOR" in joined or "CROSS" in joined or "场内" in joined or "对敲" in joined
+
+
+def _is_sweep(row: dict, legs: list[dict]) -> bool:
+    """扫单：成交方式含 SWEEP（官方说明里的 Sweep / Intermarket Sweep 都归到 SWEEP），或条件标签写了扫单。"""
+    texts = [str(row.get("how") or ""), str(row.get("tag") or "")] + [str(x) for x in row.get("cond_tags") or []]
+    for leg in legs:
+        texts.append(str(leg.get("how") or ""))
+        texts += [str(x) for x in leg.get("cond_tags") or []]
+    joined = " ".join(texts).upper()
+    return "SWEEP" in joined or "扫单" in joined
+
+
+def _is_aggressive(leg: dict) -> bool:
+    """主动吃单：这一腿成交在卖价或以上，或在买价或以下（中间价、盘口内都不算）。"""
+    if not _has_quote(leg) or leg.get("price") is None:
+        return False
+    price, bid, ask = float(leg["price"]), float(leg["bid"]), float(leg["ask"])
+    return price >= ask - 1e-9 or price <= bid + 1e-9
+
+
+def _assess_actionable(row: dict) -> tuple[bool, list[str]]:
+    """判断一张期权单是否「异常大单」，并给出通过原因和背景的短标签。
+
+    row 是 slim_order 或 card 的结果：需要 ticker、side、confidence、money、multi、legs（逐腿 price/bid/ask、quote_lag_ms、how、cond_tags、dte、moneyness）。
+    全部满足才算异常大单：
+    1. 方向清晰：side 是 bull / bear / pin；
+    2. 置信度中或高（O02 V2.3.1 的 HIGH / MEDIUM）；
+    3. 不是场内/对敲单；
+    4. 至少一腿有有效 Bid/Ask，且已知的报价延迟绝对值都不超过 2 秒；
+    5. 金额达到该标的体量的门槛。
+    背景标签（不决定是否通过）：扫单 SWEEP、主动吃单、Vol>OI 疑似开仓、短期 OTM / 近月异动。
+    prev_oi 缺失时 Vol>OI 为假，照常判断。
+    """
+    legs = list(row.get("legs") or [])
+    side = row.get("side")
+    conf = row.get("confidence") or "NONE"
+    if side not in ACTIONABLE_SIDES or conf not in ACTIONABLE_CONFIDENCE:
+        return False, []
+    if _is_floor_or_cross(row, legs):
+        return False, []
+    if not any(_has_quote(leg) for leg in legs):
+        return False, []
+    lags = [leg.get("quote_lag_ms") for leg in legs if leg.get("quote_lag_ms") is not None]
+    if any(abs(lag) > ACTIONABLE_MAX_LAG_MS for lag in lags):
+        return False, []
+    money = float(row.get("money") or 0.0)
+    if money < actionable_min_money(str(row.get("ticker") or "")):
+        return False, []
+    tags = ["高置信" if conf == "HIGH" else "中置信", "电子盘", "金额达标",
+            "清晰组合" if row.get("multi") else "单腿主动"]
+    if _is_sweep(row, legs):
+        tags.append("扫单 SWEEP")
+    if any(_is_aggressive(leg) for leg in legs):
+        tags.append("主动吃单")
+    if row.get("vol_gt_oi") or any(leg.get("vol_gt_oi") for leg in legs):
+        tags.append("Vol>OI 疑似开仓")
+    dtes = [(leg.get("dte"), str(leg.get("moneyness") or "")) for leg in legs if leg.get("dte") is not None]
+    if any(d <= ACTIONABLE_SHORT_OTM_DTE and m in ("OTM", "DEEP OTM") for d, m in dtes):
+        tags.append("短期 OTM")
+    elif any(d <= ACTIONABLE_NEAR_DTE for d, _ in dtes):
+        tags.append("近月异动")
+    return True, tags
+
+
 def stamp(ns: int) -> str:
     return pd.Timestamp(ns, tz="UTC").tz_convert(ad.NY).strftime("%H:%M:%S.%f")[:-3]
 
@@ -539,7 +643,7 @@ def slim_order(o: dict, spot: float | None = None, today: date | None = None,
     """传给页面的一张单（同时携带详细视图所需的置信度、原因与逐腿盘口/延迟/Vol-OI）。"""
     day = today or date.today()
     legs = leg_details(o, spot, day, volume_map or {}, oi_map or {})
-    return {
+    out = {
         "id": o["id"], "time": o["time"], "ticker": o["ticker"],
         "name": NAMES.get(o["name"]) or NAMES.get(o.get("ocim_structure", "")) or f"{len(o['legs'])} 腿组合",
         "name_en": o.get("ocim_structure") or o["name"],
@@ -553,6 +657,8 @@ def slim_order(o: dict, spot: float | None = None, today: date | None = None,
         "spot": round(spot, 2) if spot is not None else None,
         "legs": legs,
     }
+    ok, tags = _assess_actionable(out | {"how": o.get("how", "")})
+    return out | {"actionable": ok, "actionable_tags": tags}
 
 
 def slim_dark(r: dict) -> dict:
@@ -757,7 +863,7 @@ class Tape:
             "exp": l["exp_short"],
             "exp_iso": l["exp"],
         } for l in legs]
-        return {
+        card = {
             "ticker": o["ticker"], "name": o["name"], "name_en": o.get("ocim_structure") or o["name"],
             "word": "" if single else (NAMES.get(o["name"]) or NAMES.get(o.get("ocim_structure", ""), "")),
             "badge": badge, "side": o["side"],
@@ -767,12 +873,16 @@ class Tape:
             "ocim_engine": o.get("ocim_engine", ""),
             "cond_tags": cond_tags_of(o.get("how", ""), bool(o.get("multi"))),
             "vol_gt_oi": any(l["vol_gt_oi"] for l in legs),
+            "money": o["money"], "multi": o["multi"],
             "say": order_line(o, today), "spot": spot,
             "payoff": payoff(o, spot), "strikes": sorted({x["strike"] for x in o["legs"]}), "tip": tip,
             "foot": " · ".join(x for x in (o["time"], label(o["how"]) if o["how"] else "", label(o["repeat"]) if o.get("repeat") else "", f"各腿金额相加 {yuan(o['money'])}" if o["multi"] else f"金额 {yuan(o['money'])}") if x),
             "legs": card_legs,
             "full": self.ticket(number),
         }
+        ok, tags = _assess_actionable(card | {"how": o.get("how", ""),
+                                             "tag": " · ".join(label(x) for x in (o["how"], o.get("repeat")) if x)})
+        return card | {"actionable": ok, "actionable_tags": tags}
 
     def lean(self, o: dict | None) -> dict | None:
         """名称判不出方向的组合，再看整张对股价涨跌的敏感度，并同步更新置信度与说明。"""
