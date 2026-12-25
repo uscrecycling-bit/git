@@ -618,7 +618,8 @@ def dark_line(r: dict) -> str:
     return f"{r['size']:,.0f} 股" + (f" · {where}" if where else "")
 
 
-def leg_details(o: dict, spot: float | None, today: date, volume_map: dict[str, float], oi_map: dict[str, float]) -> list[dict]:
+def leg_details(o: dict, spot: float | None, today: date, volume_map: dict[str, float], oi_map: dict[str, float],
+                meta_map: dict | None = None) -> list[dict]:
     """每条腿的完整明细：盘口、位置、报价时间/延迟、OPRA 条件码、Vol/OI、DTE、价内外。"""
     acts = known_acts(o)
     quotes_map = o.get("quotes") or {}
@@ -635,7 +636,18 @@ def leg_details(o: dict, spot: float | None, today: date, volume_map: dict[str, 
         oi_raw = oi_map.get(sym)
         day_vol = int(round(dv_raw)) if dv_raw is not None else None
         prev_oi = int(round(oi_raw)) if oi_raw is not None else None
-        vol_gt_oi = bool(day_vol is not None and prev_oi is not None and prev_oi > 0 and day_vol > prev_oi)
+        rec = recorded_meta_for(meta_map, sym, t_ns, cn.price(x), x["size"])
+        rec_oi = _pos_num(rec.get("prev_oi"))
+        if (prev_oi is None or prev_oi <= 0) and rec_oi is not None and rec_oi > 0:
+            prev_oi = int(round(rec_oi))  # option_oi/history 没有时，用录制端启动时读到的 prev_oi
+        cum_raw = _pos_num(rec.get("cum_vol"))
+        cum_vol = int(cum_raw) if cum_raw is not None else None
+        vol_ref = day_vol if day_vol is not None else cum_vol
+        vol_gt_oi = bool(vol_ref is not None and prev_oi is not None and prev_oi > 0 and vol_ref > prev_oi)
+        vol_oi = round(vol_ref / prev_oi, 4) if vol_ref is not None and prev_oi else None
+        size_gt_oi = bool(prev_oi is not None and prev_oi > 0 and x["size"] > prev_oi)
+        opening = confirmed_opening(x["size"], prev_oi, cum_vol)
+        rec_lag = rec.get("quote_lag_ms")
         dte = (date.fromisoformat(x["exp"]) - today).days
         how_str = leg_hows_map.get(sym) or o.get("how") or ""
         out.append({
@@ -655,13 +667,19 @@ def leg_details(o: dict, spot: float | None, today: date, volume_map: dict[str, 
             "quote_text": f"Bid {bid:.2f} / Ask {ask:.2f}" if (bid is not None and ask is not None and bid > 0 and ask > 0) else "无报价",
             "quote_pos": quote_pos(price, bid, ask),
             "quote_time": stamp(q_ns) if q_ns is not None else "",
-            "quote_lag_ms": lag,
+            "quote_lag_ms": int(rec_lag) if rec_lag is not None else lag,
             "quote_lag_text": f"{lag:+d}ms" if lag is not None else "无报价时间",
+            "quote_source": rec.get("quote_source"),
             "cond_tags": cond_tags_of(how_str, bool(o.get("multi"))),
             "how": how_str,
             "day_vol": day_vol,
             "prev_oi": prev_oi,
             "vol_gt_oi": vol_gt_oi,
+            "cum_vol": cum_vol,
+            "vol_oi": vol_oi,
+            "size_gt_oi": size_gt_oi,
+            "confirmed_opening": opening,
+            **spread_fields(bid, ask),
             "dte": dte,
             "moneyness": moneyness_of(x["right"], float(x["strike"]), spot),
             "spot": round(spot, 2) if spot is not None else None,
@@ -670,11 +688,24 @@ def leg_details(o: dict, spot: float | None, today: date, volume_map: dict[str, 
     return out
 
 
+def order_opening_fields(legs: list[dict]) -> dict:
+    """整张单：只有每一条腿都确认开仓，整张单才算确认开仓（all_opening_legs 同义）。False 不代表平仓。"""
+    flags = [bool(l.get("confirmed_opening")) for l in legs]
+    spreads = [l["spread_pct"] for l in legs if l.get("spread_pct") is not None]
+    sources = [l.get("quote_source") for l in legs if l.get("quote_source")]
+    every = bool(flags) and all(flags)
+    return {"confirmed_opening": every, "all_opening_legs": every,
+            "spread_pct": max(spreads) if spreads else None, "wide_spread": any(l.get("wide_spread") for l in legs),
+            "quote_source": sources[0] if len(set(sources)) == 1 else None,
+            "quote_sources": sources}
+
+
 def slim_order(o: dict, spot: float | None = None, today: date | None = None,
-               volume_map: dict[str, float] | None = None, oi_map: dict[str, float] | None = None) -> dict:
+               volume_map: dict[str, float] | None = None, oi_map: dict[str, float] | None = None,
+               meta_map: dict | None = None) -> dict:
     """传给页面的一张单（同时携带详细视图所需的置信度、原因与逐腿盘口/延迟/Vol-OI）。"""
     day = today or date.today()
-    legs = leg_details(o, spot, day, volume_map or {}, oi_map or {})
+    legs = leg_details(o, spot, day, volume_map or {}, oi_map or {}, meta_map)
     out = {
         "id": o["id"], "time": o["time"], "ticker": o["ticker"],
         "name": NAMES.get(o["name"]) or NAMES.get(o.get("ocim_structure", "")) or f"{len(o['legs'])} 腿组合",
@@ -696,7 +727,7 @@ def slim_order(o: dict, spot: float | None = None, today: date | None = None,
                   "repeat_trend": o.get("repeat_trend", "") if rc >= 2 else "",
                   "floor_roll": is_floor_or_roll(out | {"how": o.get("how", ""), "name": o.get("name", "")}),
                   "is_index": str(o["ticker"]).upper() in INDEX_TICKERS,
-                  "is_box_spread": is_box_spread(out | {"name": o.get("name", "")})}
+                  "is_box_spread": is_box_spread(out | {"name": o.get("name", "")})} | order_opening_fields(legs)
 
 
 def slim_dark(r: dict) -> dict:
@@ -939,6 +970,68 @@ def dark_delay_fields(r: dict) -> dict:
     return {"report_delay_min": round(delay, 1) if delay is not None else None, "is_delayed": delayed, "delay_label": label_}
 
 
+WIDE_SPREAD_PCT = 0.15  # 买卖价差超过中间价的 15%，方向判断置信度较低（只标记，不删单）
+
+
+def _pos_num(v) -> float | None:
+    try:
+        f = float(v)
+    except (TypeError, ValueError):
+        return None
+    return f if f == f else None  # NaN → None
+
+
+def confirmed_opening(size, prev_oi, cum_vol=None) -> bool:
+    """Unusual Whales 官方「确认开仓」：size > prev_oi - (cum_vol - size)（等价于 cum_vol > prev_oi）。
+    没有 cum_vol 时退回 size > prev_oi。为 False 只表示「无法确认开仓」，绝不代表平仓。"""
+    size, prev_oi = _pos_num(size), _pos_num(prev_oi)
+    if size is None or prev_oi is None or prev_oi <= 0 or size <= 0:
+        return False
+    cum = _pos_num(cum_vol)
+    if cum is None:
+        return size > prev_oi
+    if cum < size:
+        return False
+    return size > prev_oi - (cum - size)
+
+
+def spread_fields(bid, ask) -> dict:
+    """spread_pct = (ask - bid) / mid；bid、ask 缺失或无效时 spread_pct=None、wide_spread=False。"""
+    bid, ask = _pos_num(bid), _pos_num(ask)
+    if bid is None or ask is None or not (bid > 0 and ask > bid):
+        return {"spread_pct": None, "wide_spread": False}
+    pct = (ask - bid) / ((bid + ask) / 2)
+    return {"spread_pct": round(pct, 4), "wide_spread": pct > WIDE_SPREAD_PCT}
+
+
+def index_recorded_meta(meta: dict | None) -> dict:
+    """录制端 meta（按 sides.key）→ 另建 (合约, 成交 ns, 张数) 索引，价格小数写法不同也能对上。"""
+    out: dict = {}
+    for k, v in (meta or {}).items():
+        if not isinstance(v, dict):
+            continue
+        out[k] = v
+        try:
+            out[(str(v["symbol"]), int(v["trade_ns"]), int(v["size"]))] = v
+        except (KeyError, TypeError, ValueError):
+            parts = str(k).split("|")
+            if len(parts) == 4:
+                try:
+                    out[(parts[0], int(parts[1]), int(float(parts[3])))] = v
+                except ValueError:
+                    pass
+    return out
+
+
+def recorded_meta_for(meta_map: dict | None, symbol: str, ns: int | None, price: float, size) -> dict:
+    if not meta_map or ns is None:
+        return {}
+    got = meta_map.get(sides.key(symbol, int(ns), float(price), size))
+    if got is None:
+        got = meta_map.get((symbol, int(ns), int(size)))
+    return got if isinstance(got, dict) else {}
+
+
 def breakeven_fields(right: str, strike: float, price: float | None, spot: float | None) -> dict:
     """单条腿的 Breakeven（Call = 行权价 + 权利金，Put = 行权价 − 权利金）、OTM% / ITM%、以及现价到 Breakeven 的距离。"""
     out = {"breakeven": None, "moneyness_pct": None, "moneyness_label": "", "breakeven_pct": None, "breakeven_move": ""}
@@ -1024,6 +1117,7 @@ class Tape:
         self.known: dict[str, float] = {}  # 已经从开盘补过的合约
         self.quotes: dict[str, deque] = defaultdict(lambda: deque(maxlen=90))
         self.recorded: dict[str, list] = {}
+        self.recorded_meta: dict = {}  # 录制端 meta（quote_source / prev_oi / cum_vol），旧快照没有就是空
         self.paths: dict[str, pd.Series] = {}
         self.ratio: dict[str, float] = {}
         self.premium: dict[str, float] = {}
@@ -1185,7 +1279,7 @@ class Tape:
             tip = "方向是估算：看股价上涨时整张单赚还是亏"
         elif o["multi"] and not acts:
             tip = "有的腿成交在中间价或缺报价，看不出是买还是卖，所以不画盈亏"
-        legs = leg_details(o, spot, today, self.volume, self.oi)
+        legs = leg_details(o, spot, today, self.volume, self.oi, self.recorded_meta)
         card_legs = [{
             **l,
             "exp": l["exp_short"],
@@ -1213,7 +1307,7 @@ class Tape:
         rc = int(o.get("repeat_count") or 0)
         return card | {"actionable": ok, "actionable_tags": tags,
                        "repeat_count": rc if rc >= 2 else 0, "repeat_label": o.get("repeat_label", "") if rc >= 2 else "",
-                       "repeat_trend": o.get("repeat_trend", "") if rc >= 2 else "", "is_box_spread": is_box_spread(card)}
+                       "repeat_trend": o.get("repeat_trend", "") if rc >= 2 else "", "is_box_spread": is_box_spread(card)} | order_opening_fields(legs)
 
     def lean(self, o: dict | None) -> dict | None:
         """名称判不出方向的组合，再看整张对股价涨跌的敏感度，并同步更新置信度与说明。"""
@@ -1408,7 +1502,10 @@ class Tape:
 
     def use_recorded(self) -> None:
         """盘中：GitHub 录到的方向和 Discord、私库用的是同一份，有就以它为准。"""
-        self.recorded = (self.snapshots or sides.load)(self.opt_day)["quotes"] if not self.option_sync else self.recorded
+        if not self.option_sync:
+            got = (self.snapshots or sides.load)(self.opt_day) or {}
+            self.recorded = got.get("quotes") or {}
+            self.recorded_meta = index_recorded_meta(got.get("meta"))
         for r in self.options.all():
             if sides.key(r["symbol"], r["ns"], r["price"], r["size"]) in self.recorded:
                 self.judge(r)
@@ -1588,7 +1685,7 @@ class Tape:
 
         def pack_option(o):
             spot = self.context(o)[0] if self.opt_day else None
-            return slim_order(o, spot=spot, today=today, volume_map=self.volume, oi_map=self.oi) | {"line": self.line(o)}
+            return slim_order(o, spot=spot, today=today, volume_map=self.volume, oi_map=self.oi, meta_map=self.recorded_meta) | {"line": self.line(o)}
 
         lag = sorted(self.lag)
         return {"day": self.day, "option_day": self.opt_day, "now": now.strftime("%H:%M:%S"), "top": TOP, "live": self.active(), "index": self.index,

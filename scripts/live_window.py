@@ -66,6 +66,7 @@ class Demo:
         self.samples()  # 两笔固定样本：一笔 ≥1000 万的异常大单，一笔其他条件都满足但不到 1000 万
         self.repeats()  # 固定样本：TSLA 同一张 Put 连打 3 笔 → 连击 x3
         self.polish()  # 固定样本：追价连击、砸盘连击、SPX 箱式借贷、暗池延迟上报
+        self.opening_rules()  # 固定样本：确认开仓、宽价差、EWMA兜底
 
     def _quote_for(self, price: float, word: str, ns: int, mode: str) -> list:
         if mode == "no_quote":
@@ -209,6 +210,38 @@ class Demo:
                "report_ns": trade_ns + 45 * 60 * 1_000_000_000, "conditions": ["@", "Z"]}
         self.tape.dark.add([(("SPY", trade_ns, price, size), row)])
 
+    def opening_rules(self):
+        """固定样本（模拟录制端 meta）：
+        AAPL 260 Call：prev_oi 1500、cum_vol 4200、2000 张 → 确认开仓；
+        META 620 Call：盘口 9.00 / 12.00 → 宽价差 (28.6%)，cum_vol 1400 < prev_oi → 不标确认开仓；
+        AMZN 230 Put：quote_source = ewma_fallback → EWMA兜底；历史 OI 缺失，用录制端 prev_oi。"""
+        base = time.time_ns()
+        meta = {}
+
+        def put(t, right, strike, price, qty, side, ns, q, prev_oi, cum_vol, source, drop_hist_oi=False):
+            key, row = self._leg(t, right, strike, price, qty, side, ns)
+            row["q"] = q
+            sym = key[0]
+            if not drop_hist_oi:
+                self.tape.oi[sym] = prev_oi  # 固定样本：不被前面随机样本写过的 OI 覆盖
+            if drop_hist_oi:
+                self.tape.oi.pop(sym, None)
+                self.tape.volume.pop(sym, None)
+            self.tape.options.add([(key, row)])
+            meta[sides.key(sym, ns, price, qty)] = {
+                "symbol": sym, "trade_ns": ns, "price": price, "size": qty, "bid": q[0], "ask": q[1],
+                "quote_source": source, "quote_lag_ms": 120, "prev_oi": prev_oi, "cum_vol": cum_vol,
+                "vol_oi": round(cum_vol / prev_oi, 4) if prev_oi else None,
+                "size_gt_oi": bool(prev_oi and qty > prev_oi)}
+
+        ns = base - 8 * 60 * 1_000_000_000 + 41
+        put("AAPL", "C", 260.0, 6.40, 2000, "bull", ns, [6.10, 6.40, ns - 120_000_000], 1500, 4200, "live")
+        ns = base - 7 * 60 * 1_000_000_000 + 42
+        put("META", "C", 620.0, 11.60, 1000, "bull", ns, [9.00, 12.00, ns - 120_000_000], 5000, 1400, "snapshot")
+        ns = base - 6 * 60 * 1_000_000_000 + 43
+        put("AMZN", "P", 230.0, 5.20, 2500, "bear", ns, [5.20, 5.50, ns - 120_000_000], 900, 2600, "ewma_fallback", True)
+        self.tape.recorded_meta = lt.index_recorded_meta(meta)
+
     def state(self):
         self.tick()
         self.tape.made = (-1, 0.0)
@@ -302,7 +335,7 @@ def connect_github(tape) -> None:
     opened: dict[int, dict] = {}  # 下载过的不再下载
 
     def snapshots(day: str) -> dict:
-        out, done = {"quotes": {}}, set()  # 同一次录制的同一班，最新一份已包含前面的，只下载最新的
+        out, done = {"quotes": {}, "meta": {}}, set()  # 同一次录制的同一班，最新一份已包含前面的，只下载最新的
         et = lt.pd.Timestamp.now(tz=lt.ad.NY)
         now = et.strftime("%H%M") if day == str(et.date()) else "2400"
         for snap in reversed([x for x in sides.SNAPS if x <= now]):
@@ -315,9 +348,10 @@ def connect_github(tape) -> None:
                 if a["id"] not in opened:
                     with zipfile.ZipFile(io.BytesIO(call(f"{GIT}/actions/artifacts/{a['id']}/zip"))) as f:
                         opened.clear() if len(opened) > 6 else None
-                        opened[a["id"]] = open_sealed(f.read("sides.enc"))["quotes"]
+                        opened[a["id"]] = open_sealed(f.read("sides.enc"))
                 done.add(shift)
-                out["quotes"] = opened[a["id"]] | out["quotes"]
+                out["quotes"] = (opened[a["id"]].get("quotes") or {}) | out["quotes"]
+                out["meta"] = dict(opened[a["id"]].get("meta") or {}) | out["meta"]  # 旧的 sides.enc 没有 meta
         return out
     tape.archive = lambda box, day: call(f"{DATA}/contents/{box}/{day}.csv", "-H", "Accept: application/vnd.github.raw")
     tape.snapshots = snapshots

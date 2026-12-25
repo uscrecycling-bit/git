@@ -69,7 +69,7 @@ def load(day: str) -> dict:
     """{quotes: {成交: [bid, ask, ns]}, spans: [[起, 止]], market: [名单以外的大单合约]}。没有录到就是空的，图上全部是 ❓。"""
     import requests
 
-    out = {"quotes": {}, "spans": [], "market": []}
+    out = {"quotes": {}, "spans": [], "market": [], "meta": {}}
     token, repo = os.environ.get("GITHUB_TOKEN"), os.environ.get("GITHUB_REPOSITORY")
     if not token or not repo:
         return out
@@ -92,6 +92,7 @@ def load(day: str) -> dict:
             out["quotes"] = got["quotes"] | out["quotes"]
             out["spans"] += got["spans"]
             out["market"] = sorted({*out["market"], *got.get("market", [])})
+            out["meta"] = dict(got.get("meta") or {}) | out["meta"]  # 旧的 sides.enc 没有 meta
     return out
 
 
