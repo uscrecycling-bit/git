@@ -590,12 +590,12 @@ function drawTide(pts){
  $('flowsvg').replaceChildren(svg);$('flowread').textContent='';
 }
 function drawDaily(hist){
- const rows=hist.slice(-20),[svg,add,N]=svgEl(),W=640,H=72,top=6,bot=14;
+ const rows=hist.slice(-20).filter(d=>!flowOtm||d.otm_net_flow!=null),[svg,add,N]=svgEl(),W=640,H=72,top=6,bot=14;
  const vals=rows.map(d=>flowOtm?(d.otm_net_flow||0):(d.net_flow||0));
  const mx=Math.max(1,...vals.map(Math.abs)),mid=(top+H-bot)/2,half=(H-bot-top)/2,bw=W/Math.max(rows.length,1);
  rows.forEach((d,i)=>{const v=vals[i],h=Math.abs(v)/mx*half,x=i*bw+bw*0.18;
   const rc=add('rect',{x:x.toFixed(1),y:(v>=0?mid-h:mid).toFixed(1),width:(bw*0.64).toFixed(1),height:Math.max(h,v===0?0:1).toFixed(1),fill:v>=0?'#22c55e':'#ef4444',rx:1});
-  const tip=d.date+' · Net Flow '+usdSigned(v)+' · Net Call '+usdSigned(flowOtm?d.otm_net_call:d.net_call)+' · Net Put '+usdEn(flowOtm?d.otm_net_put:d.net_put);
+  const tip=d.date+(d.basis==='call_put_premium'||d.source==='repo_csv'?' · 历史参考（总Call/Put）':'')+' · Net Flow '+usdSigned(v)+' · Net Call '+usdSigned(flowOtm?d.otm_net_call:d.net_call)+' · Net Put '+usdEn(flowOtm?d.otm_net_put:d.net_put);
   const ti=document.createElementNS(N,'title');ti.textContent=tip;rc.append(ti);rc.style.cursor='pointer';rc.addEventListener('click',()=>{$('flowread').textContent=tip});
   if(rows.length<=10||i%Math.ceil(rows.length/6)===0)add('text',{x:(i*bw+bw/2).toFixed(1),y:H-2,'text-anchor':'middle',fill:'#8b96a3','font-size':9},String(d.date).slice(5))});
  add('line',{x1:0,x2:W,y1:mid,y2:mid,stroke:'#64748b','stroke-dasharray':'4 4'});
