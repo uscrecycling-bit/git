@@ -36,7 +36,8 @@ def dp(price=100.0, bid=BID, ask=ASK, money=2_000_000.0, ticker="SPY", time="10:
 # ---------- 1. Lee-Ready BUY / SELL / ? ----------
 @pytest.mark.parametrize("price,direction,label", [
     (100.00, "buy", "Ask"), (100.04, "buy", "Ask"), (px(0.90), "buy", "Near Ask"), (px(0.75), "buy", "Near Ask"),
-    (px(0.74), "unk", "Mid"), (99.95, "unk", "Mid"), (px(0.26), "unk", "Mid"),
+    (px(0.74), "buy", "Near Ask"), (px(0.26), "sell", "Near Bid"),
+    (99.95, "unk", "Mid"),  # 正好在中间价，且没有上一笔成交价 → ?
     (px(0.25), "sell", "Near Bid"), (px(0.10), "sell", "Near Bid"), (99.90, "sell", "Bid"), (99.86, "sell", "Bid"),
 ])
 def test_lee_ready_thresholds(price, direction, label):
@@ -50,10 +51,17 @@ def test_quote_from_bid_ask_fields_when_no_q():
     assert fv.dark_side(row)["dir"] == "buy"
 
 
-@pytest.mark.parametrize("bid,ask", [(None, None), (0, 0), (0, 100.0), (99.9, 0), (100.0, 100.0), (100.1, 99.9)])
-def test_missing_or_bad_quotes_are_unknown(bid, ask):
+@pytest.mark.parametrize("bid,ask", [(None, None), (0, 0), (0, 100.0), (99.9, 0), (100.1, 99.9)])
+def test_missing_or_bad_quotes_without_tick_are_unknown(bid, ask):
+    # 报价缺失 / 无效 / 交叉盘：没有上一笔成交价就不猜
+    assert fv.dark_side(dp(price=100.0, bid=100.0, ask=100.0))["dir"] == "unk"  # 锁盘且成交价等于锁定价
     got = fv.dark_side(dp(price=99.95, bid=bid, ask=ask))
     assert got["dir"] == "unk" and got["badge"] == "?"
+
+
+def test_locked_quote_uses_quote_then_tick():
+    assert fv.dark_side(dp(price=100.05, bid=100.0, ask=100.0))["dir"] == "buy"
+    assert fv.dark_side(dp(price=99.95, bid=100.0, ask=100.0))["dir"] == "sell"
 
 
 def test_no_quote_at_all_is_unknown():
@@ -63,14 +71,14 @@ def test_no_quote_at_all_is_unknown():
 def test_wide_spread_is_unknown():
     got = fv.dark_side(dp(price=100.0, bid=90.0, ask=100.0))  # 价差 ~10.5%? 10/95 = 10.5
     assert got["dir"] == "buy"  # 10.5% 不宽，贴 Ask
-    wide = fv.dark_side(dp(price=100.0, bid=80.0, ask=100.0))  # 22%
-    assert wide["wide_spread"] and wide["dir"] == "unk" and wide["label"] == "Wide Spread"
+    wide = fv.dark_side(dp(price=100.0, bid=80.0, ask=100.0))  # 22%，仍按 Lee-Ready：price >= ask → Ask
+    assert wide["wide_spread"] and wide["dir"] == "buy" and wide["label"] == "Ask"
 
 
-def test_implausible_outside_quote_is_unknown():
-    # 成交价高出 Ask 超过半个价差：报价多半已变，不硬分
-    assert fv.dark_side(dp(price=100.20))["dir"] == "unk"
-    assert fv.dark_side(dp(price=99.70))["dir"] == "unk"
+def test_outside_quote_follows_lee_ready():
+    # 标准 Lee-Ready：高于卖价算买，低于买价算卖
+    assert fv.dark_side(dp(price=100.20))["dir"] == "buy"
+    assert fv.dark_side(dp(price=99.70))["dir"] == "sell"
 
 
 def test_old_side_field_is_not_trusted_without_quote():
@@ -105,11 +113,12 @@ def test_delayed_excluded_from_flow_chart():
             dp(price=99.9, money=2e6, time="10:01:00"),
             dp(price=100.0, money=50e6, time="10:02:00", conditions=["@", "Z"]),  # 延迟的巨额 Ask 单
             dp(price=99.9, money=40e6, time="10:03:00", report_delay_min=30),
-            dp(price=99.95, money=5e6, time="10:04:00")]  # Mid
+            dp(price=99.95, money=5e6, time="10:04:00"),  # 正好中间价，无上一笔 → ?
+            dp(price=99.95, money=6e6, time="10:05:00", prev=99.90)]  # 中间价，上一笔更低 → Tick+ 买
     s = fv.dark_tide_bundle(rows)["ALL"]
-    assert s["dark_buy"] == 3e6 and s["dark_sell"] == 2e6 and s["trade_count"] == 2
-    assert s["net_flow"] == 1e6 and s["print_count"] == 5
-    assert s["points"][-1]["dark_buy"] == 3e6 and s["points"][-1]["dark_sell"] == 2e6
+    assert s["dark_buy"] == 9e6 and s["dark_sell"] == 2e6 and s["trade_count"] == 3
+    assert s["net_flow"] == 7e6 and s["print_count"] == 6
+    assert s["points"][-1]["dark_buy"] == 9e6 and s["points"][-1]["dark_sell"] == 2e6
 
 
 # ---------- 2. 今日分时 ----------

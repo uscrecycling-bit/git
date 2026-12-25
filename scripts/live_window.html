@@ -753,6 +753,8 @@ function darkItem(r,fresh){
  if(D.delayed){l2.append(el('span','fp late','Delayed'));if(r.delay_label&&/\+\d/.test(r.delay_label))l2.append(el('span','fp late',(r.delay_label.match(/\+\d+m/)||[''])[0]))}
  else if(D.label==='Ask'||D.label==='Near Ask')l2.append(el('span','fp ask',D.label));
  else if(D.label==='Bid'||D.label==='Near Bid')l2.append(el('span','fp bid',D.label));
+ else if(D.label==='Tick+')l2.append(el('span','fp ask','Tick+'));
+ else if(D.label==='Tick-')l2.append(el('span','fp bid','Tick-'));
  else if(D.label==='Mid')l2.append(el('span','fp mid','Mid'));
  else if(D.label==='Wide Spread')l2.append(el('span','fp wide','Wide Spread'+(D.spread_pct!=null?' ('+Math.round(D.spread_pct*100)+'%)':'')));
  if(r.ultra)l2.append(el('span','fp unusual','ULTRA'));

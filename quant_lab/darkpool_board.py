@@ -54,7 +54,7 @@ def big_prints(symbol: str, bounds, session=None, floor: float = BIG) -> list[di
 
 def prior_quote(symbol: str, t: pd.Timestamp, session=None) -> dict | None:
     """成交前最近一条报价；严格早于成交时间。"""
-    params = {"start": _iso_ns(t - pd.Timedelta(seconds=MAX_QUOTE_AGE_S)), "end": _iso_ns(t), "limit": 10,
+    params = {"start": _iso_ns(t - pd.Timedelta(seconds=MAX_QUOTE_AGE_S)), "end": _iso_ns(t), "limit": 100,  # 与成交同一时刻的报价可能有多条，多取几条才能找到严格早于成交的那条
               "feed": "sip", "sort": "desc"}
     for q in ad._get(f"{ad.BASE}/{symbol}/quotes", params, session).get("quotes") or []:
         if pd.Timestamp(q["t"]) < t:
