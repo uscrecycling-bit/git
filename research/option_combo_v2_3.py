@@ -55,8 +55,8 @@ import option_combo_v2_1 as v21
 # =============================================================================
 # Governance Constants
 # =============================================================================
-VERSION = "V2.3"
-MODULE_ID = "SQRC-OCIM V2.3 (SQRC V3.0 -> SQRC-OIE -> O02/O03)"
+VERSION = "V2.3.1"
+MODULE_ID = "SQRC-OCIM V2.3.1 (SQRC V3.0 -> SQRC-OIE -> O02/O03)"
 RESEARCH_MODE: bool = True
 PRODUCTION_WEIGHT: float = 0.0
 CALIBRATION_STATUS: str = "UNCALIBRATED_NO_GROUND_TRUTH"
@@ -1176,6 +1176,285 @@ def compute_dynamic_greeks_grid(
 # =============================================================================
 # Task 4: Full 1,579-Ticket Benchmark Runner (V2.1 Preserved + V2.3 Upgrade)
 # =============================================================================
+
+# =============================================================================
+# V2.3.1 Remediation Helpers (causal clustering, per-candidate independence,
+# all-candidate risk envelope). No new evidence channels or scoring rules.
+# =============================================================================
+SPLIT_CLUSTER_WINDOW_MS = 100
+
+
+def causal_split_order_cluster_info(
+    pre_rows: Sequence[dict],
+    window_ms: int = SPLIT_CLUSTER_WINDOW_MS,
+) -> Dict[int, dict]:
+    """
+    Causal 100ms split-order clusters.
+
+    For ticket i at time t, the cluster contains only tickets with the same
+    (symbol, contracts, ratio) key whose timestamps lie in [t - window_ms, t].
+    Future tickets (ts > t) are never members, so appending or mutating them
+    cannot change ticket i. Same-timestamp tickets (ts == t) are included.
+    """
+    by_ckey: Dict[tuple, List[int]] = defaultdict(list)
+    for idx, pr in enumerate(pre_rows):
+        by_ckey[(pr["sym"], pr["contracts_key"], pr["ratio_key"])].append(idx)
+
+    info: Dict[int, dict] = {}
+    for _, idxs in by_ckey.items():
+        for i in idxs:
+            t = pre_rows[i]["t_ms"]
+            members = [
+                j for j in idxs
+                if 0 <= (t - pre_rows[j]["t_ms"]) <= window_ms
+            ]
+            ats = [pre_rows[j]["v21_at"] for j in members if pre_rows[j]["v21_at"] is not None]
+            mean_at = (sum(ats) / len(ats)) if ats else None
+            info[i] = {
+                "size": len(members),
+                "mean_at": mean_at,
+                "members": members,
+            }
+    return info
+
+
+def causal_local_iv_changes(
+    pre_rows: Sequence[dict],
+    lookback_ms: int = 30 * 60 * 1000,
+) -> List[Optional[float]]:
+    """
+    Local IV change versus the most recent STRICTLY EARLIER observation of the
+    same contract within `lookback_ms`. Independent of input row order, so a
+    later-timestamp observation can never displace or supply the prior IV.
+    """
+    obs: Dict[str, List[Tuple[int, int, float]]] = defaultdict(list)
+    for idx, pr in enumerate(pre_rows):
+        for symbol, iv in pr.get("leg_ivs", []):
+            if iv is not None:
+                obs[symbol].append((pr["t_ms"], idx, float(iv)))
+    for symbol in obs:
+        obs[symbol].sort(key=lambda x: (x[0], x[1]))
+
+    out: List[Optional[float]] = []
+    for idx, pr in enumerate(pre_rows):
+        t = pr["t_ms"]
+        deltas = []
+        for symbol, iv in pr.get("leg_ivs", []):
+            if iv is None:
+                continue
+            prior = [
+                o for o in obs.get(symbol, [])
+                if o[0] < t and (t - o[0]) <= lookback_ms
+            ]
+            if not prior:
+                continue
+            best_t = max(o[0] for o in prior)
+            prev_iv = [o for o in prior if o[0] == best_t][-1][2]
+            deltas.append(float(iv) - prev_iv)
+        out.append((sum(deltas) / len(deltas)) if deltas else None)
+    return out
+
+
+def candidate_signed_qty_map(
+    sm: "v21.StructureMatch",
+    legs: Sequence[dict],
+    v21_tier: str,
+    v21_structure: str,
+    decomp_res: Optional[dict],
+) -> Dict[str, List[int]]:
+    """
+    Reasonable candidate orientations for one ticket.
+
+    - MULTI_CANDIDATE: every candidate sign vector (V2.1 candidates plus the
+      V2.3 supplements).
+    - DECOMPOSED_*: every algebraic decomposition candidate.
+    - UNIQUE: the single resolved reference orientation. A dual-net ticket that
+      V2.1 resolved to UNIQUE keeps only the resolved candidate.
+    - UNRECOGNIZED: none (no reasonable signed orientation).
+    """
+    out: Dict[str, List[int]] = {}
+    if decomp_res is not None and decomp_res.get("decomposed"):
+        for c in decomp_res["candidates"]:
+            sq = c.get("signed_qtys")
+            if sq is not None and len(sq) == len(legs):
+                out[str(c["candidate_id"])] = [int(x) for x in sq]
+        return out
+
+    if v21_tier == "MULTI_CANDIDATE":
+        cq = dict(sm.candidate_ref_qtys) if sm.candidate_ref_qtys else {}
+        if not cq:
+            cq = supplement_candidate_ref_qtys(sm, legs)
+        for name, q in cq.items():
+            if q is not None and len(q) == len(legs):
+                out[str(name)] = [int(x) for x in q]
+        return out
+
+    if v21_tier == "UNIQUE":
+        if sm.ref_signed_qtys is not None and len(sm.ref_signed_qtys) == len(legs):
+            out[str(v21_structure)] = [int(x) for x in sm.ref_signed_qtys]
+            return out
+        cq = dict(sm.candidate_ref_qtys) if sm.candidate_ref_qtys else {}
+        if v21_structure in cq and cq[v21_structure] is not None:
+            out[str(v21_structure)] = [int(x) for x in cq[v21_structure]]
+            return out
+        # Dual-net resolution stores the resolved structure name in V2.1.
+        for name, q in cq.items():
+            if q is not None and str(name) == str(v21_structure):
+                out[str(name)] = [int(x) for x in q]
+                return out
+        if len(legs) == 1:
+            out["Single Leg"] = [int(legs[0]["size"])]
+        return out
+
+    return out
+
+
+def candidate_net_price_at(
+    legs: Sequence[dict],
+    signed_qtys: Sequence[int],
+    quote_blocked: bool,
+) -> Optional[float]:
+    """Net-price AT under THIS candidate's signed orientation. Blocked quotes stay missing."""
+    if quote_blocked or signed_qtys is None:
+        return None
+    res = v21.compute_decimal_net_price(legs, signed_qtys)
+    if res.at is None or res.zone == "NO_QUOTE":
+        return None
+    return float(res.at)
+
+
+def map_candidate_signs_to_member(
+    cand_legs: Sequence[dict],
+    cand_qtys: Sequence[int],
+    member_legs: Sequence[dict],
+) -> Optional[List[int]]:
+    """Apply a candidate's per-contract sign pattern to another ticket's leg sizes."""
+    signs = {}
+    for L, q in zip(cand_legs, cand_qtys):
+        signs[L["symbol"]] = 0 if int(q) == 0 else (1 if int(q) > 0 else -1)
+    mapped = []
+    for L in member_legs:
+        if L["symbol"] not in signs:
+            return None
+        mapped.append(signs[L["symbol"]] * int(L["size"]))
+    return mapped
+
+
+def candidate_cluster_mean_at(
+    pre_rows: Sequence[dict],
+    members: Sequence[int],
+    cand_legs: Sequence[dict],
+    cand_qtys: Sequence[int],
+) -> Tuple[int, Optional[float]]:
+    """Causal cluster size and mean AT recomputed under one candidate orientation."""
+    ats = []
+    for j in members:
+        m = pre_rows[j]
+        mapped = map_candidate_signs_to_member(cand_legs, cand_qtys, m["legs"])
+        if mapped is None:
+            continue
+        at_j = candidate_net_price_at(m["legs"], mapped, m["q_blocking"])
+        if at_j is not None:
+            ats.append(at_j)
+    return len(members), ((sum(ats) / len(ats)) if ats else None)
+
+
+def evaluate_candidate_direction_and_exposure(
+    *,
+    legs: Sequence[dict],
+    signed_qtys: Sequence[int],
+    sym: str,
+    spot: Optional[float],
+    dt_str: str,
+    tm: str,
+    quote_blocked: bool,
+    q_flags: Sequence[str],
+    match_tier: str,
+    all_codes: set,
+    all_hows: set,
+    cluster_size: int,
+    cluster_mean_at: Optional[float],
+    iv_change: Optional[float],
+    greeks_cache: dict,
+) -> dict:
+    """Independently score one candidate: own AT, own vega sign, own Bayes score, own exposure."""
+    at_c = candidate_net_price_at(legs, signed_qtys, quote_blocked)
+    g_fwd = v21.compute_combo_greeks(legs, list(signed_qtys), sym, spot, dt_str, tm, greeks_cache)
+    g_rev = v21.compute_combo_greeks(legs, [-int(x) for x in signed_qtys], sym, spot, dt_str, tm, greeks_cache)
+    vega_sign = None
+    if g_fwd is not None and abs(g_fwd["vega"]) > 1e-6:
+        vega_sign = 1 if g_fwd["vega"] > 0 else -1
+    bayes = compute_bayesian_direction(
+        at=at_c,
+        q_flags=q_flags,
+        match_tier=match_tier,
+        all_codes=all_codes,
+        all_hows=all_hows,
+        cluster_size=cluster_size,
+        cluster_mean_at=cluster_mean_at,
+        iv_change=iv_change,
+        ref_vega_sign=vega_sign,
+        has_defined_orientation=True,
+    )
+    exp = None
+    if g_fwd is not None and spot is not None and spot > 0:
+        exp = compute_probabilistic_exposure(
+            g_fwd, spot,
+            bayes.uncalibrated_buy_score, bayes.interval_low, bayes.interval_high,
+        )
+    return {
+        "signed_qtys": [int(x) for x in signed_qtys],
+        "net_price_at": None if at_c is None else round(at_c, 6),
+        "vega_sign": vega_sign,
+        "buy_score": bayes.uncalibrated_buy_score,
+        "interval_low": bayes.interval_low,
+        "interval_high": bayes.interval_high,
+        "interval_width": bayes.interval_width,
+        "direction_regime": bayes.direction_regime,
+        "missing_evidence_fields": list(bayes.missing_evidence_fields),
+        "missing_evidence_count": bayes.missing_evidence_count,
+        "observed_evidence_count": bayes.observed_evidence_count,
+        "log_odds_obs": bayes.log_odds_obs,
+        "epistemic_half_width": bayes.epistemic_half_width,
+        "evidence_coverage_ratio": bayes.evidence_coverage_ratio,
+        "greeks_fwd": g_fwd,
+        "greeks_rev": g_rev,
+        "exposure": exp,
+        "bayes": bayes,
+    }
+
+
+def consensus_candidate_regime(regimes: Sequence[str]) -> str:
+    """Ticket regime is a candidate regime only when every reasonable candidate agrees."""
+    if not regimes:
+        return "AMBIGUOUS_OR_UNOBSERVED"
+    if len(set(regimes)) == 1:
+        return regimes[0]
+    return "AMBIGUOUS_OR_UNOBSERVED"
+
+
+def all_candidate_exposure_envelope(candidate_results: Sequence[dict]) -> Optional[dict]:
+    """Envelope of Dollar Delta bounds and expected Dollar Delta over ALL reasonable candidates."""
+    mins, maxs, exps = [], [], []
+    for c in candidate_results:
+        exp = c.get("exposure")
+        if not exp:
+            continue
+        mins.append(exp["dollar_delta_min"])
+        maxs.append(exp["dollar_delta_max"])
+        exps.append(exp["expected_dollar_delta"])
+    if not mins:
+        return None
+    return {
+        "envelope_dollar_delta_min": round(min(mins), 2),
+        "envelope_dollar_delta_max": round(max(maxs), 2),
+        "envelope_dollar_delta_span": round(max(maxs) - min(mins), 2),
+        "expected_dollar_delta_min": round(min(exps), 2),
+        "expected_dollar_delta_max": round(max(exps), 2),
+        "candidate_count": len(mins),
+    }
+
+
 def run_v23_benchmark(base_dir: str = "/tmp/opt_eval/") -> dict:
     assert RESEARCH_MODE is True and PRODUCTION_WEIGHT == 0.0
 
@@ -1238,16 +1517,13 @@ def run_v23_benchmark(base_dir: str = "/tmp/opt_eval/") -> dict:
         all_codes = set().union(*(set(L.get("codes", set())) for L in legs))
         all_hows = set().union(*(set(L.get("hows", set())) for L in legs))
 
-        # Local IV change (observable only if same contract traded earlier within 30 min)
-        iv_deltas = []
+        # Local IV observations; causal prior selection happens after all rows are collected
+        # so the result does not depend on input order (V2.3.1 lookahead check).
+        leg_ivs = []
         for L in legs:
             g_leg = v21.compute_leg_greeks(L, sym, spot, dt_str, tm, greeks_cache)
-            if g_leg is not None:
-                prev = last_iv_by_contract.get(L["symbol"])
-                if prev is not None and 0 < (t_ms - prev[0]) <= 30 * 60 * 1000:
-                    iv_deltas.append(g_leg["iv"] - prev[1])
-                last_iv_by_contract[L["symbol"]] = (t_ms, g_leg["iv"])
-        local_iv_change = (sum(iv_deltas) / len(iv_deltas)) if iv_deltas else None
+            leg_ivs.append((L["symbol"], None if g_leg is None else float(g_leg["iv"])))
+        local_iv_change = None
 
         # V2.1 baseline row for exact side-by-side comparison
         v21_r = v21_df.iloc[tid - 1]
@@ -1261,31 +1537,17 @@ def run_v23_benchmark(base_dir: str = "/tmp/opt_eval/") -> dict:
             "contracts_key": contracts_key, "ratio_key": ratio_key,
             "all_codes": all_codes, "all_hows": all_hows,
             "local_iv_change": local_iv_change,
+            "leg_ivs": leg_ivs,
             "v21_r": v21_r, "v21_at": v21_at,
         })
 
-    # Build 100ms split-order clusters for Channel 5
-    by_ckey: Dict[tuple, List[int]] = defaultdict(list)
-    for idx, pr in enumerate(pre_rows):
-        by_ckey[(pr["sym"], pr["contracts_key"], pr["ratio_key"])].append(idx)
+    # V2.3.1: causal local IV change (most recent strictly earlier observation only)
+    for pr, iv_c in zip(pre_rows, causal_local_iv_changes(pre_rows)):
+        pr["local_iv_change"] = iv_c
 
-    cluster_info: Dict[int, Tuple[int, Optional[float]]] = {}
-    for _, idxs in by_ckey.items():
-        idxs_sorted = sorted(idxs, key=lambda i: pre_rows[i]["t_ms"])
-        cur_cl = [idxs_sorted[0]]
-        for i in idxs_sorted[1:]:
-            if pre_rows[i]["t_ms"] - pre_rows[cur_cl[-1]]["t_ms"] <= 100:
-                cur_cl.append(i)
-            else:
-                ats = [pre_rows[j]["v21_at"] for j in cur_cl if pre_rows[j]["v21_at"] is not None]
-                mean_at = (sum(ats) / len(ats)) if ats else None
-                for j in cur_cl:
-                    cluster_info[j] = (len(cur_cl), mean_at)
-                cur_cl = [i]
-        ats = [pre_rows[j]["v21_at"] for j in cur_cl if pre_rows[j]["v21_at"] is not None]
-        mean_at = (sum(ats) / len(ats)) if ats else None
-        for j in cur_cl:
-            cluster_info[j] = (len(cur_cl), mean_at)
+    # V2.3.1: causal 100ms split-order clusters for Channel 5.
+    # Ticket i uses only members with t_i - 100ms <= ts <= t_i (never future trades).
+    cluster_info = causal_split_order_cluster_info(pre_rows)
 
     # Pass 2: Run V2.3 mathematical modules on all 1,579 tickets
     v23_records: List[dict] = []
@@ -1424,13 +1686,15 @@ def run_v23_benchmark(base_dir: str = "/tmp/opt_eval/") -> dict:
                 )
 
         # --- Task 2: Uncalibrated Bayesian Probabilistic Direction ---
-        cl_sz, cl_mean_at = cluster_info[idx]
+        cl_info = cluster_info[idx]
+        cl_sz, cl_mean_at = cl_info["size"], cl_info["mean_at"]
         ref_vega_sign = None
         if ref_greeks_fwd is not None and abs(ref_greeks_fwd["vega"]) > 1e-6:
             ref_vega_sign = 1 if ref_greeks_fwd["vega"] > 0 else -1
 
         has_orient = (sm.ref_signed_qtys is not None) or (v21_at is not None)
-        bayes = compute_bayesian_direction(
+        # Reference-orientation score retained for side-by-side comparison only.
+        bayes_ref = compute_bayesian_direction(
             at=v21_at,
             q_flags=pr["q_flags"],
             match_tier=v21_tier,
@@ -1442,6 +1706,90 @@ def run_v23_benchmark(base_dir: str = "/tmp/opt_eval/") -> dict:
             ref_vega_sign=ref_vega_sign,
             has_defined_orientation=has_orient,
         )
+        bayes = bayes_ref
+
+        # V2.3.1: every reasonable candidate independently computes its own
+        # net-price AT, cluster corroboration AT, vega sign, direction score,
+        # and forward/reverse risk exposure.
+        cand_qty_map = candidate_signed_qty_map(sm, legs, v21_tier, v21_struct, decomp_res)
+        candidate_results: Dict[str, dict] = {}
+        for cname, cqty in cand_qty_map.items():
+            c_size, c_mean_at = candidate_cluster_mean_at(
+                pre_rows, cl_info["members"], legs, cqty
+            )
+            candidate_results[cname] = evaluate_candidate_direction_and_exposure(
+                legs=legs,
+                signed_qtys=cqty,
+                sym=sym,
+                spot=spot,
+                dt_str=dt_str,
+                tm=tm,
+                quote_blocked=pr["q_blocking"],
+                q_flags=pr["q_flags"],
+                match_tier=v21_tier,
+                all_codes=pr["all_codes"],
+                all_hows=pr["all_hows"],
+                cluster_size=c_size,
+                cluster_mean_at=c_mean_at,
+                iv_change=pr["local_iv_change"],
+                greeks_cache=greeks_cache,
+            )
+
+        candidate_consensus = ""
+        ticket_regime = bayes_ref.direction_regime
+        ticket_score = bayes_ref.uncalibrated_buy_score
+        ticket_low = bayes_ref.interval_low
+        ticket_high = bayes_ref.interval_high
+        ticket_missing = list(bayes_ref.missing_evidence_fields)
+        ticket_missing_count = bayes_ref.missing_evidence_count
+        ticket_obs_count = bayes_ref.observed_evidence_count
+        ticket_width = bayes_ref.interval_width
+        ticket_ell = bayes_ref.log_odds_obs
+        ticket_eps = bayes_ref.epistemic_half_width
+        ticket_cov = bayes_ref.evidence_coverage_ratio
+        if len(candidate_results) == 1:
+            only = next(iter(candidate_results.values()))
+            bayes = only["bayes"]
+            ticket_regime = only["direction_regime"]
+            ticket_score = only["buy_score"]
+            ticket_low = only["interval_low"]
+            ticket_high = only["interval_high"]
+            ticket_missing = list(only["missing_evidence_fields"])
+            ticket_missing_count = only["missing_evidence_count"]
+            ticket_obs_count = only["observed_evidence_count"]
+            ticket_width = only["interval_width"]
+            ticket_ell = only["log_odds_obs"]
+            ticket_eps = only["epistemic_half_width"]
+            ticket_cov = only["evidence_coverage_ratio"]
+            candidate_consensus = ticket_regime
+        elif len(candidate_results) > 1:
+            vals = list(candidate_results.values())
+            candidate_consensus = consensus_candidate_regime([c["direction_regime"] for c in vals])
+            ticket_regime = candidate_consensus
+            ticket_low = min(c["interval_low"] for c in vals)
+            ticket_high = max(c["interval_high"] for c in vals)
+            ticket_width = round(ticket_high - ticket_low, 6)
+            scores = [c["buy_score"] for c in vals]
+            ticket_score = scores[0] if max(scores) - min(scores) <= 1e-9 else None
+            # AT evidence counts as observed only when every reasonable candidate has it.
+            if all("net_price_at" not in c["missing_evidence_fields"] for c in vals):
+                ticket_missing = [f for f in vals[0]["missing_evidence_fields"] if f != "net_price_at"]
+                # union of other missing fields
+                extra = set()
+                for c in vals:
+                    extra.update(f for f in c["missing_evidence_fields"] if f != "net_price_at")
+                ticket_missing = sorted(extra)
+            else:
+                extra = set(["net_price_at"])
+                for c in vals:
+                    extra.update(c["missing_evidence_fields"])
+                ticket_missing = sorted(extra)
+            ticket_missing_count = len(ticket_missing)
+            ticket_obs_count = 6 - ticket_missing_count
+            ticket_cov = round(ticket_obs_count / 6.0, 4)
+            ells = [c["log_odds_obs"] for c in vals]
+            ticket_ell = ells[0] if max(ells) - min(ells) <= 1e-9 else None
+            ticket_eps = max(c["epistemic_half_width"] for c in vals)
 
         # --- Task 3A: Probabilistic Risk Exposure ---
         exp_res = None
@@ -1449,13 +1797,24 @@ def run_v23_benchmark(base_dir: str = "/tmp/opt_eval/") -> dict:
         if ref_greeks_fwd is not None and spot is not None and spot > 0:
             exp_res = compute_probabilistic_exposure(
                 ref_greeks_fwd, spot,
-                bayes.uncalibrated_buy_score, bayes.interval_low, bayes.interval_high,
+                bayes_ref.uncalibrated_buy_score, bayes_ref.interval_low, bayes_ref.interval_high,
             )
+        # Reference-only envelope (V2.3 behavior) kept for comparison.
         if cand_greeks and spot is not None and spot > 0:
             env_res = compute_multi_candidate_exposure_envelope(
                 cand_greeks, spot,
-                bayes.uncalibrated_buy_score, bayes.interval_low, bayes.interval_high,
+                bayes_ref.uncalibrated_buy_score, bayes_ref.interval_low, bayes_ref.interval_high,
             )
+        allcand_env = all_candidate_exposure_envelope(list(candidate_results.values()))
+        if allcand_env is None and exp_res is not None:
+            allcand_env = {
+                "envelope_dollar_delta_min": exp_res["dollar_delta_min"],
+                "envelope_dollar_delta_max": exp_res["dollar_delta_max"],
+                "envelope_dollar_delta_span": exp_res["dollar_delta_span"],
+                "expected_dollar_delta_min": exp_res["expected_dollar_delta"],
+                "expected_dollar_delta_max": exp_res["expected_dollar_delta"],
+                "candidate_count": 1,
+            }
 
         # --- Task 3B: Dynamic Greeks Stress on Representative Structures ---
         if (
@@ -1509,17 +1868,17 @@ def run_v23_benchmark(base_dir: str = "/tmp/opt_eval/") -> dict:
             "V21_Direction": str(v21_r["Direction"]),
             "V21_Confidence": str(v21_r["Confidence"]),
             "AT": f"{v21_at:.6f}" if v21_at is not None else "",
-            "Uncalibrated_Buy_Score": bayes.uncalibrated_buy_score,
-            "Buy_Score_Interval_Low": bayes.interval_low,
-            "Buy_Score_Interval_High": bayes.interval_high,
-            "Score_Interval_Width": bayes.interval_width,
-            "Log_Odds_Obs": bayes.log_odds_obs,
-            "Epistemic_Half_Width": bayes.epistemic_half_width,
-            "Observed_Evidence_Count": bayes.observed_evidence_count,
-            "Missing_Evidence_Count": bayes.missing_evidence_count,
-            "Missing_Evidence_Fields": ",".join(bayes.missing_evidence_fields),
-            "Evidence_Coverage_Ratio": bayes.evidence_coverage_ratio,
-            "V23_Direction_Regime": bayes.direction_regime,
+            "Uncalibrated_Buy_Score": ticket_score,
+            "Buy_Score_Interval_Low": ticket_low,
+            "Buy_Score_Interval_High": ticket_high,
+            "Score_Interval_Width": ticket_width,
+            "Log_Odds_Obs": ticket_ell,
+            "Epistemic_Half_Width": ticket_eps,
+            "Observed_Evidence_Count": ticket_obs_count,
+            "Missing_Evidence_Count": ticket_missing_count,
+            "Missing_Evidence_Fields": ",".join(ticket_missing),
+            "Evidence_Coverage_Ratio": ticket_cov,
+            "V23_Direction_Regime": ticket_regime,
             "Calibration_Status": bayes.calibration_status,
             "Fwd_Delta": exp_res["fwd_delta"] if exp_res else None,
             "Rev_Delta": exp_res["rev_delta"] if exp_res else None,
@@ -1536,12 +1895,24 @@ def run_v23_benchmark(base_dir: str = "/tmp/opt_eval/") -> dict:
             "Directional_Entropy_Bits": exp_res["directional_entropy_bits"] if exp_res else None,
             "Envelope_Dollar_Delta_Min": env_res["envelope_dollar_delta_min"] if env_res else None,
             "Envelope_Dollar_Delta_Max": env_res["envelope_dollar_delta_max"] if env_res else None,
+            "RefOrientation_Direction_Regime": bayes_ref.direction_regime,
+            "RefOrientation_Buy_Score": bayes_ref.uncalibrated_buy_score,
+            "Reasonable_Candidate_Count": len(candidate_results),
+            "Candidate_Regime_Consensus": candidate_consensus,
+            "Candidate_Regimes": "|".join(c["direction_regime"] for c in candidate_results.values()),
+            "Candidate_Buy_Scores": "|".join("" if c["buy_score"] is None else f"{c['buy_score']:.6f}" for c in candidate_results.values()),
+            "Candidate_Net_AT": "|".join("" if c["net_price_at"] is None else f"{c['net_price_at']:.6f}" for c in candidate_results.values()),
+            "AllCand_Dollar_Delta_Min": allcand_env["envelope_dollar_delta_min"] if allcand_env else None,
+            "AllCand_Dollar_Delta_Max": allcand_env["envelope_dollar_delta_max"] if allcand_env else None,
+            "AllCand_Expected_Dollar_Delta_Min": allcand_env["expected_dollar_delta_min"] if allcand_env else None,
+            "AllCand_Expected_Dollar_Delta_Max": allcand_env["expected_dollar_delta_max"] if allcand_env else None,
+            "AllCand_Exposure_Candidate_Count": allcand_env["candidate_count"] if allcand_env else 0,
             "V23_Candidate_Greeks_Count": len(cand_greeks),
             "Greeks_Uncomputable_Reason": greeks_fail_reason,
         })
 
     # Save local CSV (never pushed to public repo)
-    out_csv = os.path.join(base_dir, "v2_3_results.csv")
+    out_csv = os.path.join(base_dir, "v2_3_1_results.csv")
     with open(out_csv, "w", newline="", encoding="utf-8") as f:
         w = csv.DictWriter(f, fieldnames=list(v23_records[0].keys()))
         w.writeheader()
@@ -1572,6 +1943,22 @@ def run_v23_benchmark(base_dir: str = "/tmp/opt_eval/") -> dict:
     sum_dd_max = sum(r["Dollar_Delta_Max"] for r in exp_rows)
     sum_abs_fwd_dd = sum(abs(r["Fwd_Dollar_Delta"]) for r in exp_rows)
     sum_dd_span = sum(r["Dollar_Delta_Span"] for r in exp_rows)
+
+    # V2.3.1: aggregate risk exposure over ALL reasonable candidates per ticket.
+    allcand_rows = [r for r in v23_records if r["AllCand_Dollar_Delta_Min"] is not None]
+    sum_allcand_min = sum(r["AllCand_Dollar_Delta_Min"] for r in allcand_rows)
+    sum_allcand_max = sum(r["AllCand_Dollar_Delta_Max"] for r in allcand_rows)
+    sum_allcand_exp_min = sum(r["AllCand_Expected_Dollar_Delta_Min"] for r in allcand_rows)
+    sum_allcand_exp_max = sum(r["AllCand_Expected_Dollar_Delta_Max"] for r in allcand_rows)
+    wider_than_ref = 0
+    for r in allcand_rows:
+        if r["Dollar_Delta_Min"] is None:
+            continue
+        if (
+            r["AllCand_Dollar_Delta_Min"] < r["Dollar_Delta_Min"] - 1e-6
+            or r["AllCand_Dollar_Delta_Max"] > r["Dollar_Delta_Max"] + 1e-6
+        ):
+            wider_than_ref += 1
 
     # Interval width by missing evidence count (proves missing-data-not-neutral empirically!)
     width_by_missing: Dict[int, dict] = {}
@@ -1667,11 +2054,19 @@ def run_v23_benchmark(base_dir: str = "/tmp/opt_eval/") -> dict:
             "sum_dollar_delta_uncertainty_span": round(sum_dd_span, 2),
             "median_directional_entropy_bits": round(entropies[len(entropies) // 2], 4) if entropies else None,
             "multi_candidate_envelopes_computed": sum(1 for r in v23_records if r["Envelope_Dollar_Delta_Min"] is not None),
+            "reference_only_sum_dollar_delta_min": round(sum_dd_min, 2),
+            "reference_only_sum_dollar_delta_max": round(sum_dd_max, 2),
+            "all_candidate_envelope_tickets": len(allcand_rows),
+            "all_candidate_sum_dollar_delta_min": round(sum_allcand_min, 2),
+            "all_candidate_sum_dollar_delta_max": round(sum_allcand_max, 2),
+            "all_candidate_sum_expected_dollar_delta_min": round(sum_allcand_exp_min, 2),
+            "all_candidate_sum_expected_dollar_delta_max": round(sum_allcand_exp_max, 2),
+            "tickets_all_candidate_envelope_wider_than_reference": wider_than_ref,
         },
         "task3_dynamic_greeks_stress_samples": dynamic_stress_samples,
     }
 
-    with open(os.path.join(base_dir, "v2_3_summary.json"), "w", encoding="utf-8") as f:
+    with open(os.path.join(base_dir, "v2_3_1_summary.json"), "w", encoding="utf-8") as f:
         json.dump(summary, f, ensure_ascii=False, indent=2)
     return summary
 
