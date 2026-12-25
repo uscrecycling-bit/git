@@ -28,8 +28,29 @@ def collect(path, category, fetch):
         tmp.replace(path)
     return len(new)
 
+TOPIC_QUERIES = {
+    "probability": "Bayesian inference probability calibration",
+    "statistics": "high dimensional statistics multiple testing",
+    "linear_algebra": "covariance matrix factor models",
+    "calculus": "numerical derivatives financial sensitivity",
+    "time_series": "state space change point financial time series",
+    "stochastic_processes": "Hawkes order flow market microstructure",
+    "stochastic_calculus": "stochastic differential equations asset pricing",
+    "financial_math": "stochastic volatility option pricing",
+    "optimization": "robust portfolio optimization",
+    "information_theory": "conditional mutual information financial factors",
+    "random_matrix": "random matrix covariance estimation",
+    "extreme_value": "extreme value copula financial risk",
+    "signal_processing": "wavelet Kalman financial time series",
+    "statistical_learning": "conformal prediction probability calibration",
+    "numerical_analysis": "Monte Carlo option pricing numerical methods",
+    "nonlinear_dynamics": "nonlinear financial time series",
+    "graph_game": "financial networks market microstructure game theory",
+    "optimal_transport": "Wasserstein distributionally robust optimization"
+}
+
 def fetch(category):
-    query=urllib.parse.urlencode({"query.bibliographic":category.replace("_"," ")+" mathematics quantitative finance","rows":40,"select":"DOI,title"})
+    query=urllib.parse.urlencode({"query.bibliographic":TOPIC_QUERIES[category],"rows":40,"select":"DOI,title","filter":"type:journal-article"})
     req=urllib.request.Request("https://api.crossref.org/works?"+query,headers={"User-Agent":"SQRC-math-research/1.0"})
     with urllib.request.urlopen(req,timeout=30) as response:
         return json.load(response)["message"]["items"]
