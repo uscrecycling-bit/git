@@ -38,10 +38,10 @@
     "fundamentals": {
       "file": "fundamentals_pit.parquet",
       "first_session": "2009-04-15",
-      "last_session": "2026-12-22",
-      "tickers": 3606,
-      "rows": 1041947,
-      "sha256_unzipped": "2db470b2d46df3f2cb2851de8103072ac2af6993c763a39c0d5a7f90d02f37b2"
+      "last_session": "2026-12-23",
+      "tickers": 3627,
+      "rows": 1045164,
+      "sha256_unzipped": "6e75f984f0d66eb6999cb1a8e325580e1412c087121c37b232a9ddc4d98d7d3a"
     },
     "options": {
       "file": "options_daily.parquet",
