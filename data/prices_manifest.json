@@ -47,33 +47,33 @@
       "file": "options_daily.parquet",
       "first_session": "2024-02-01",
       "last_session": "2026-12-24",
-      "tickers": 2358,
-      "rows": 1078008,
-      "sha256_unzipped": "ad618eef87d7834cc8545850a60f4affe28246a5cf621709b4c2601464459aca"
+      "tickers": 2633,
+      "rows": 1177348,
+      "sha256_unzipped": "5a4633377033206778e0dcaace72a61abbdd92fb6c872abdcfa564b9a0e41686"
     },
     "options_feat": {
       "file": "options_feat.parquet",
       "first_session": "2023-06-02",
       "last_session": "2026-12-24",
-      "tickers": 902,
-      "rows": 156746,
-      "sha256_unzipped": "fe03b6fc12ed8adee3399deacb0aaad859ab26c065fcad408b24a50dc74299e2"
+      "tickers": 926,
+      "rows": 160960,
+      "sha256_unzipped": "3a5d840a38432f155dd844c4a828d2c8d7f8b6965c42113ea657a4c573e46e2d"
     },
     "flow": {
       "file": "flow_daily.parquet",
       "first_session": "2025-12-03",
       "last_session": "2026-12-24",
-      "tickers": 2655,
-      "rows": 163415,
-      "sha256_unzipped": "aef006b71476ae2a15ec311a1044b49d16b3f1bd74faae615e6920270c8f2502"
+      "tickers": 3058,
+      "rows": 193687,
+      "sha256_unzipped": "7ff29c003c6b3b9de583cc171ce39ce0a929d643aa0328800ba70a1ce3e45b6c"
     },
     "dp_levels": {
       "file": "darkpool_levels.parquet",
       "first_session": "2026-12-17",
       "last_session": "2026-12-24",
-      "tickers": 1571,
-      "rows": 4706,
-      "sha256_unzipped": "609a0dd8b8f4d1099b56030bc8faf30b67a164898fd73c0a8aa316e5584697d7"
+      "tickers": 1890,
+      "rows": 5662,
+      "sha256_unzipped": "5d67dae211a4371dfb1397d79edd5ad974f22b497e2c6c56383d3c1c1970a225"
     },
     "ats": {
       "file": "darkpool_ats.parquet",
@@ -95,9 +95,9 @@
       "file": "options_unified.parquet",
       "first_session": "2023-06-02",
       "last_session": "2026-12-25",
-      "tickers": 2485,
-      "rows": 1245231,
-      "sha256_unzipped": "a9b7450b4456557ee1928451b080ca309a3c7f78c2492ac05bb761b22ac6d69a"
+      "tickers": 2841,
+      "rows": 1349829,
+      "sha256_unzipped": "6fb21f8b2aff08c3941247d08272bc3540f0ec266309dd390032fe7a57d8430f"
     }
   }
 }
