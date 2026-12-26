@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import sys
+from collections import Counter
 from pathlib import Path
 
 import pandas as pd
@@ -94,8 +95,17 @@ def lines(contracts: dict[str, dict], least: float, day: str, bounds, multi: set
     return out
 
 
+def _timestamped_quotes(d: pd.DataFrame) -> Counter:
+    """Preserve timestamped evidence by multiset, including indistinguishable twin prints."""
+    columns = ["日期", "时间", "代码", "合约", "价格", "张数", "买价", "卖价", "报价时间", "报价延迟ms"]
+    if not set(columns).issubset(d.columns):  # legacy archive: don't invent timestamps
+        return Counter()
+    rows = d.loc[d["报价时间"].notna() & d["报价延迟ms"].notna(), columns]
+    return Counter(rows.itertuples(index=False, name=None))
+
+
 def store(folder: Path, day: str, d: pd.DataFrame, name: str = "option_trades", readme: str = README) -> bool:
-    """重跑时不丢已录到的报价；行数明显变少就不覆盖。"""
+    """重跑时不丢已录到的报价和报价时间证据；行数明显变少就不覆盖。"""
     box = folder / name
     box.mkdir(parents=True, exist_ok=True)
     (box / "README.md").write_text(readme, encoding="utf-8")
@@ -104,7 +114,13 @@ def store(folder: Path, day: str, d: pd.DataFrame, name: str = "option_trades", 
         old = pd.read_csv(p)
         if len(d) < 0.9 * len(old) or d["买价"].notna().sum() < old["买价"].notna().sum():
             return False
-    d.to_csv(p, index=False)
+        if _timestamped_quotes(old) - _timestamped_quotes(d):
+            return False
+    if not set(COLS).issubset(d.columns):
+        return False
+    temporary = p.with_suffix(".csv.tmp")
+    d.to_csv(temporary, index=False)
+    temporary.replace(p)
     return True
 
 
@@ -129,7 +145,7 @@ def main(argv: list[str]) -> int:
         print("::error::没有取到任何期权大单")
         return 1
     ok = store(Path(argv[0]), day, d)
-    print(f"期权明细：{d['代码'].nunique()} 只，{len(d)} 笔，有报价 {int(d['买价'].notna().sum())} 笔，失败 {len(bad)} 只；{'已写入' if ok else '不如已有的完整，没有覆盖'}")
+    print(f"期权明细：{d['代码'].nunique()} 只，{len(d)} 笔，有报价 {int(d['买价'].notna().sum())} 笔，失败 {len(bad)} 只；有报价时间 {int(d['报价时间'].notna().sum())} 笔；{'已写入' if ok else '不如已有的完整，没有覆盖'}")
     try:
         m = pd.DataFrame(market_rows(market, day, bounds, multi, void, quotes, meta), columns=COLS).sort_values(["代码", "时间", "合约"])
         if len(m):
@@ -140,7 +156,7 @@ def main(argv: list[str]) -> int:
     except Exception as exc:  # noqa: BLE001  名单内的已经存好
         print("::error::全市场大单没有存成：", ss.fetch_error(exc))
         return 1
-    return 0
+    return 1 if bad else 0
 
 
 if __name__ == "__main__":
