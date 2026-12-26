@@ -1,0 +1,26 @@
+name: Grok research client
+
+on:
+  pull_request:
+    paths:
+      - "apps/grok_research_client/**"
+      - "tests/test_grok_research_client.py"
+      - ".github/workflows/grok-research-client.yml"
+      - "docs/grok-research-client.md"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install pytest
+      - name: Client tests only
+        run: python -m pytest -q tests/test_grok_research_client.py
