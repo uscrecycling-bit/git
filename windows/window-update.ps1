@@ -1,4 +1,4 @@
-﻿# 自动更新实时大单窗口：先下载新版试跑，没问题才换上；换上后打不开就退回旧版。盘中（9:20-16:20）不更新。不问钥匙。
+# 自动更新实时大单窗口：先下载新版试跑，没问题才换上；换上后打不开就退回旧版。盘中（9:20-16:20）不更新。不问钥匙。
 param([string]$Home2 = "$env:USERPROFILE\sqrc", [string]$Ref = "main", [switch]$Force, [string]$Break = "")
 $ErrorActionPreference = "Stop"
 $ProgressPreference = "SilentlyContinue"
@@ -24,7 +24,9 @@ function Get-App($Ref, $to) {     # 固定到同一个版本下载，全部成�
 function Up($port) { try { @((Invoke-RestMethod -UseBasicParsing "http://127.0.0.1:$port/data" -TimeoutSec 5).options).Count -ge 0 } catch { $false } }
 function Running { @(Get-CimInstance Win32_Process -Filter "Name like 'python%'" | Where-Object { $_.CommandLine -like "*$app\scripts\live_window.py*" }) }
 function Halt { Running | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }; Start-Sleep 2 }
-function Swap($from) { Get-ChildItem $app -Force | Remove-Item -Recurse -Force; Copy-Item "$from\*" $app -Recurse -Force }
+function Swap($from) {     # 保留 data\（每日资金流、暗池、OI 快照、同步的 CSV 历史），只换代码文件
+    Get-ChildItem $app -Force | Where-Object { $_.Name -ne "data" } | Remove-Item -Recurse -Force
+    Get-ChildItem $from -Force | Where-Object { $_.Name -ne "data" } | Copy-Item -Destination $app -Recurse -Force }
 function Open-Quiet {     # 不能用管道等输出：窗口程序会一直占着，要等它关掉才返回
     $q = Start-Process powershell.exe -ArgumentList "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "`"$app\windows\window.ps1`"", "-Home2", "`"$Home2`"", "-Quiet" -WindowStyle Hidden -PassThru
     $null = $q.Handle

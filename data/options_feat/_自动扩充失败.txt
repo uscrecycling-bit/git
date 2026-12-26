@@ -7,3 +7,4 @@ BF-B 股价 HTTPError
 BH-A 股价 HTTPError
 WFC-PRL 股价 HTTPError
 UHAL-B 股价 HTTPError
+LEN-B 股价 HTTPError

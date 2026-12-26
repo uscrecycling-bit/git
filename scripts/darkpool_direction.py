@@ -59,9 +59,9 @@ def run_day(day, bounds, tickers):
         t0 = time.time()
         try:
             tr = ss.session_trades(t, bounds)
-            off = dd.eligible_off_exchange(tr)
+            off = dd.eligible_off_exchange(dd.attach_prev_price(tr))
             q = dd.quotes(t, bounds[0] - pd.Timedelta(seconds=5), bounds[1] + pd.Timedelta(seconds=1))
-            m = dd.match_quotes(off, q)
+            m = dd.lee_ready(dd.match_quotes(off, q))
         except Exception as exc:  # 只记录状态码，不打印 URL 或密钥
             print(f"{t}: 失败 {ss.fetch_error(exc)}")
             bad += 1

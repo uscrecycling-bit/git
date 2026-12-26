@@ -89,7 +89,10 @@ class Demo:
             t, size = random.choice(dark_names()), random.choice([12_000, 28_000, 140_000])
             base = self.SPOTS.get(t, 500.0)
             price = round(base * random.choice([0.985, 0.992, 1.0, 1.0, 1.006, 1.012]) + random.choice([-0.03, 0, 0.02]), 2)  # 几个价位，演示暗池关键价位
-            row = {"ns": ns, "time": clock, "ticker": t, "price": price, "size": size, "money": price * size, "when": "", "side": side, "q": (499.98, 500.04), "ultra": lt.ultra("dark", t, price * size)}
+            tick = round(max(0.01, base * 0.0001), 2)
+            q = {"bull": (round(price - tick, 2), price), "bear": (price, round(price + tick, 2)),
+                 "mid": (round(price - tick, 2), round(price + tick, 2))}.get(side)  # unk：没有报价 → ?
+            row = {"ns": ns, "time": clock, "ticker": t, "price": price, "size": size, "money": price * size, "when": "", "side": side, "q": q, "ultra": lt.ultra("dark", t, price * size)}
             self.tape.dark.add([((t, ns, price, size), row)])
             return
         t = random.choice(lm.OPTIONS)
@@ -449,6 +452,22 @@ def demo_market_bar() -> list[dict]:
     return rows
 
 
+def attach_smas(rows, key: str = "symbol") -> None:
+    """给大盘条 / 期权墙加上本地日线 sma20 / sma50 / sma200（没有就不加，页面自动隐藏）。"""
+    items = rows.values() if isinstance(rows, dict) else (rows or [])
+    for r in items:
+        if not isinstance(r, dict) or r.get("demo"):
+            continue
+        t = str(r.get(key) or "").upper()
+        if not t or t == "VIX":
+            continue
+        try:
+            for k, v in fv.daily_smas(ROOT, t).items():
+                r[k] = v
+        except Exception:  # noqa: BLE001
+            pass
+
+
 def market_bar(source, state: dict) -> list[dict]:
     try:
         if isinstance(source, Demo):
@@ -457,14 +476,155 @@ def market_bar(source, state: dict) -> list[dict]:
         with _market_lock:
             quotes = {k: dict(v) for k, v in _market["quotes"].items()}
         vix = (quotes.get("VIX") or {}).get("price")
-        return build_market_bar(quotes, state.get("gex_walls") or {}, atm_iv_cached(), vix)
+        rows = build_market_bar(quotes, state.get("gex_walls") or {}, atm_iv_cached(), vix)
+        attach_smas(rows)
+        return rows
     except Exception:  # noqa: BLE001  大盘条出错绝不影响大单窗口
         return build_market_bar({}, {}, {}, None)
 
 
 
+
+# ---------- 市场情绪：CNN Fear & Greed（F&G）+ NAAIM 经理人仓位（NAAIM），第 2 行末尾的小胶囊 ----------
+SENTIMENT_TTL = 3600.0  # 情绪指标最多每 1 小时刷新一次
+SENTIMENT_RETRY = 300.0  # 取数失败后至少等 5 分钟再试
+SENTIMENT_TIMEOUT = 9.0
+SENTIMENT_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+CNN_FG_URL = "https://production.dataviz.cnn.io/index/fearandgreed/graphdata"
+NAAIM_URL = "https://index.naaim.org/embeddable/number"
+_sentiment = {"fear_greed": None, "naaim": None, "attempt": 0.0, "busy": False, "ok_at": 0.0, "error": ""}
+_sentiment_lock = threading.Lock()
+
+
+def _finite(v) -> float | None:
+    try:
+        x = float(v)
+    except (TypeError, ValueError):
+        return None
+    return x if x == x and x not in (float("inf"), float("-inf")) else None
+
+
+def parse_fear_greed(doc) -> dict | None:
+    """CNN graphdata JSON → {score, rating, asof}；score 不在 0–100 或缺失就返回 None。"""
+    fg = doc.get("fear_and_greed") if isinstance(doc, dict) else None
+    if not isinstance(fg, dict):
+        return None
+    score = _finite(fg.get("score"))
+    if score is None or not 0 <= score <= 100:
+        return None
+    rating = fg.get("rating")
+    ts = fg.get("timestamp")
+    asof = ""
+    if isinstance(ts, str):
+        m = re.match(r"\s*(\d{4}-\d{2}-\d{2})", ts)
+        asof = m[1] if m else ts.strip()
+    elif isinstance(ts, (int, float)) and not isinstance(ts, bool):
+        try:
+            from datetime import datetime, timezone
+            asof = datetime.fromtimestamp(ts / 1000 if ts > 1e11 else ts, tz=timezone.utc).strftime("%Y-%m-%d")
+        except Exception:  # noqa: BLE001
+            asof = ""
+    return {"score": round(score, 1), "rating": str(rating).strip() if rating is not None else "", "asof": asof}
+
+
+def parse_naaim_html(html) -> dict | None:
+    """NAAIM 内嵌页：去掉 <head> 和所有标签，取 <body> 里的第一个数字（如 76.99）；超出 -200–300 视为异常。"""
+    if isinstance(html, bytes):
+        html = html.decode("utf-8", "replace")
+    if not isinstance(html, str) or not html.strip():
+        return None
+    m = re.search(r"<body[^>]*>(.*?)(?:</body>|$)", html, re.I | re.S)
+    body = m[1] if m else re.sub(r"<head[^>]*>.*?</head>", " ", html, flags=re.I | re.S)
+    body = re.sub(r"<(script|style)[^>]*>.*?</\1>", " ", body, flags=re.I | re.S)
+    text = re.sub(r"<[^>]+>", " ", body)
+    text = text.replace("&nbsp;", " ").replace(",", "")
+    n = re.search(r"[-+]?\d+(?:\.\d+)?", text)
+    if not n:
+        return None
+    val = _finite(n.group(0))
+    if val is None or not -200 <= val <= 300:
+        return None
+    return {"value": round(val, 2)}
+
+
+def fetch_fear_greed(timeout: float = SENTIMENT_TIMEOUT) -> dict | None:
+    import urllib.request
+    req = urllib.request.Request(CNN_FG_URL, headers={
+        "User-Agent": SENTIMENT_UA, "Accept": "application/json, text/plain, */*",
+        "Referer": "https://www.cnn.com/markets/fear-and-greed", "Origin": "https://www.cnn.com"})
+    with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310
+        return parse_fear_greed(json.loads(resp.read().decode("utf-8", "replace")))
+
+
+def fetch_naaim(timeout: float = SENTIMENT_TIMEOUT) -> dict | None:
+    import urllib.request
+    req = urllib.request.Request(NAAIM_URL, headers={"User-Agent": SENTIMENT_UA, "Accept": "text/html, */*"})
+    with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310
+        return parse_naaim_html(resp.read().decode("utf-8", "replace"))
+
+
+def refresh_market_sentiment(fetch_fg=None, fetch_nx=None) -> None:
+    """后台线程里跑：两个指标各自取；某个失败或解析不出就保留它上一次的好数据。"""
+    errors = []
+    fg = na = None
+    for name, fn, default in (("fg", fetch_fg, fetch_fear_greed), ("naaim", fetch_nx, fetch_naaim)):
+        try:
+            got = (fn or default)()
+            if name == "fg":
+                fg = got
+            else:
+                na = got
+            if not got:
+                errors.append(f"{name}:empty")
+        except Exception as e:  # noqa: BLE001
+            errors.append(f"{name}:{type(e).__name__}")
+    with _sentiment_lock:
+        if fg:
+            _sentiment["fear_greed"] = dict(fg)
+        if na:
+            _sentiment["naaim"] = dict(na)
+        if fg or na:
+            _sentiment["ok_at"] = time.time()
+        _sentiment["error"] = ",".join(errors)
+        _sentiment["busy"] = False
+
+
+def kick_sentiment_refresh() -> None:
+    """不阻塞 /data：到了刷新时间就开一个后台线程去取，页面先拿缓存。"""
+    now = time.time()
+    with _sentiment_lock:
+        if _sentiment["busy"]:
+            return
+        age = now - _sentiment["attempt"]
+        wait = SENTIMENT_TTL if _sentiment["ok_at"] >= _sentiment["attempt"] and _sentiment["attempt"] else SENTIMENT_RETRY
+        if _sentiment["attempt"] and age < wait:
+            return
+        _sentiment["busy"], _sentiment["attempt"] = True, now
+    threading.Thread(target=refresh_market_sentiment, daemon=True).start()
+
+
+def market_sentiment(source) -> dict:
+    """/data 的 market_sentiment：只放拿得到的项；两个都没有就是 {}。"""
+    try:
+        if isinstance(source, Demo):
+            return {"fear_greed": {"score": 54.3, "rating": "neutral", "asof": "2026-12-24"}, "naaim": {"value": 76.99}}
+        kick_sentiment_refresh()
+        with _sentiment_lock:
+            fg, na = _sentiment["fear_greed"], _sentiment["naaim"]
+            out = {}
+            if fg:
+                out["fear_greed"] = dict(fg)
+            if na:
+                out["naaim"] = dict(na)
+        return out
+    except Exception:  # noqa: BLE001  情绪指标出错绝不影响大单窗口
+        return {}
+
+
 # ---------- 大资金流：Net Call / Net Put 潮汐、每日记录、Top 5 ----------
 _flow_history: dict = {}
+_dark_flow_history: dict = {}
+_oi_history: dict = {}
 
 
 def _history() -> fv.DailyFlowHistory:
@@ -473,6 +633,89 @@ def _history() -> fv.DailyFlowHistory:
     if h is None:
         h = _flow_history[str(path)] = fv.DailyFlowHistory(path)
     return h
+
+
+def _oi_hist() -> fv.OISnapshotHistory:
+    path = fv.oi_history_path(ROOT)
+    h = _oi_history.get(str(path))
+    if h is None:
+        h = _oi_history[str(path)] = fv.OISnapshotHistory(path)
+    return h
+
+
+def oi_change_payload(source, orders: list[dict] | None = None) -> dict:
+    """昨日 ≥100 万大单的次日 OI 核验；演示模式不落盘、不核验（页面自动隐藏）。"""
+    empty = {"prior_day": None, "today": None, "rows": []}
+    if isinstance(source, Demo):
+        return empty
+    try:
+        tape = source
+        day = getattr(tape, "opt_day", None)
+        orders = all_slim_orders(source) if orders is None else orders
+        hist = _oi_hist()
+        try:
+            hist.record(day, orders)
+        except Exception:  # noqa: BLE001
+            pass
+        today_oi = dict(getattr(tape, "oi", {}) or {})
+        for sym, v in (getattr(getattr(tape, "recorded_oi", None), "items", lambda: [])() or []):
+            today_oi.setdefault(sym, v)
+        return fv.verify_oi_change(hist.load(), day, today_oi)
+    except Exception:  # noqa: BLE001
+        return empty
+
+
+def _dark_history() -> fv.DailyDarkFlowHistory:
+    path = fv.dark_history_path(ROOT)
+    h = _dark_flow_history.get(str(path))
+    if h is None:
+        h = _dark_flow_history[str(path)] = fv.DailyDarkFlowHistory(path)
+    return h
+
+
+def _history_view(source, hist) -> list[dict]:
+    """期权每日记录 = 仓库 data/option_flow CSV 底图 + 实时落盘 JSON（同一天以实时为准）。演示模式不混入任何真实记录。"""
+    if isinstance(source, Demo):
+        return []
+    try:
+        return fv.merge_daily_history(fv.repo_option_daily(ROOT), hist.recent(fv.HISTORY_KEEP))
+    except Exception:  # noqa: BLE001
+        return hist.recent()
+
+
+def _dark_history_view(source, hist) -> list[dict]:
+    """暗池每日记录 = 仓库 data/darkpool/direction_daily.csv 底图 + 实时落盘 JSON（同一天以实时为准）。演示模式不混入。"""
+    if isinstance(source, Demo):
+        return []
+    try:
+        return fv.merge_daily_history(fv.repo_dark_daily(ROOT), hist.recent(fv.DARK_HISTORY_KEEP))
+    except Exception:  # noqa: BLE001
+        return hist.recent()
+
+
+def all_dark_rows(source) -> list[dict]:
+    """全天所有暗池大单（页面列表只给最新 300 笔，暗池资金图要用全天）。"""
+    tape = source.tape if isinstance(source, Demo) else source
+    book = getattr(tape, "dark", None)
+    if book is None:  # 离线 / 测试替身没有暗池簿
+        return []
+    return [lt.slim_dark(r) for r in book.all()]
+
+
+def dark_flow_payload(source) -> dict:
+    """暗池 Dark Buy / Dark Sell 今日分时与每日记录；演示模式不落盘。"""
+    try:
+        rows = all_dark_rows(source)
+        tape = source.tape if isinstance(source, Demo) else source
+        hist = _dark_history()
+        if not isinstance(source, Demo):
+            try:
+                hist.record(getattr(tape, "day", None), rows)
+            except Exception:  # noqa: BLE001
+                pass
+        return {"tide": fv.dark_tide_bundle(rows), "history": _dark_history_view(source, hist), "totals": fv.dark_daily_totals(rows)}
+    except Exception:  # noqa: BLE001
+        return {"tide": {}, "history": [], "totals": {"dark_buy": 0.0, "dark_sell": 0.0, "net_flow": 0.0, "trade_count": 0, "print_count": 0}}
 
 
 def all_slim_orders(source) -> list[dict]:
@@ -505,17 +748,67 @@ def flow_payload(source, state: dict) -> dict:
             except Exception:  # noqa: BLE001
                 pass
         tops = fv.top_flows(orders)
-        return {"tide": fv.tide_bundle(orders), "history": hist.recent(), "top_inflow": tops["inflow"],
-                "top_outflow": tops["outflow"], "dark_top": fv.dark_top(state.get("dark_total") or []), "day": day}
+        return {"tide": fv.tide_bundle(orders), "history": _history_view(source, hist), "top_inflow": tops["inflow"],
+                "top_outflow": tops["outflow"], "dark_top": fv.dark_top(state.get("dark_total") or []), "day": day,
+                "oi_change": oi_change_payload(source, orders)}
     except Exception:  # noqa: BLE001
-        return {"tide": {}, "history": [], "top_inflow": [], "top_outflow": [], "dark_top": [], "day": None}
+        return {"tide": {}, "history": [], "top_inflow": [], "top_outflow": [], "dark_top": [], "day": None,
+                "oi_change": {"prior_day": None, "today": None, "rows": []}}
 
 
-def attach_flow_views(state: dict) -> dict:
+def attach_flow_views(state: dict, dark_all: list[dict] | None = None) -> dict:
     rows = []
     for r in state.get("options") or []:
         rows.append(r | {"flow": fv.flow_view(r)})
-    return state | {"options": rows}
+    # 暗池列表：只算 ≥ $1M；正常单只显示 BUY / SELL，延迟 / 乱序单保留并带 Delayed 标签
+    dark = [r | {"dark": fv.dark_view(r)} for r in state.get("dark") or [] if fv.dark_row_visible(r)]
+    out = state | {"options": rows, "dark": dark}
+    if "dark_total" in state:
+        full = dark_all if dark_all is not None else [r for r in state.get("dark") or []]
+        out["dark_total"] = fv.dark_display_totals(full, state.get("dark_total") or [])
+    return out
+
+
+def ticker_spot(source, symbol: str):
+    """内存里的最新正股价格（tape.paths 最后一笔），不联网。指数用代理 ETF 价格 × 比例。"""
+    tape = source.tape if isinstance(source, Demo) else source
+    t = str(symbol or "").upper()
+    proxy, mult = lm.INDEX_PROXY.get(t, (t, 1.0))
+    try:
+        path = (getattr(tape, "paths", {}) or {}).get(proxy)
+        if path is None or not len(path):
+            return None
+        if t in lm.INDEX_PROXY:
+            mult = (getattr(tape, "ratio", {}) or {}).get(t)
+            if mult is None:
+                return None
+        return float(path.iloc[-1]) * float(mult)
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def ticker_overview_payload(source, symbol: str) -> dict:
+    """单票透视卡：复用内存里的期权大单、暗池大单、期权墙、本地 SMA 和本地 ATM IV，零额外外部接口。"""
+    try:
+        t = fv._sym_ok(symbol)
+        if not t:
+            return {"error": "bad symbol"}
+        tape = source.tape if isinstance(source, Demo) else source
+        if not getattr(tape, "orders", None):  # 还没合成过（页面尚未拉过 /data）时先合成一次内存数据
+            try:
+                source.state()
+            except Exception:  # noqa: BLE001
+                pass
+        walls = tape.gex_walls() | (lt.demo_gex_walls() if isinstance(source, Demo) else {})
+        walls = fv.sanitize_walls(walls or {})
+        spot = ticker_spot(source, t)
+        wall = walls.get(t) if isinstance(walls.get(t), dict) else {}
+        ref = spot if spot else (wall or {}).get("spot")
+        iv = None if isinstance(source, Demo) else ((atm_iv_cached() or {}).get(t) or {}).get("iv")
+        em = expected_move(ref, iv, None, allow_vix=False)
+        return fv.ticker_overview(ROOT, t, all_slim_orders(source), all_dark_rows(source), walls, spot, em)
+    except Exception:  # noqa: BLE001  透视卡出错绝不影响大单窗口
+        return {"symbol": str(symbol or "").upper(), "error": "unavailable"}
 
 
 def hosts(port: int) -> set[str]:
@@ -542,14 +835,33 @@ def server(source, port: int) -> ThreadingHTTPServer:
             if self.path == "/data":
                 base = source.state()
                 walls = fv.sanitize_walls(base.get("gex_walls") or {})  # 离现价过远的 Gamma Flip（如 QQQ 350）不显示
-                base = attach_flow_views(base | {"gex_walls": walls})
+                if not isinstance(source, Demo):
+                    attach_smas(walls, "ticker")
+                base = attach_flow_views(base | {"gex_walls": walls}, all_dark_rows(source))
                 state = base | {"version": hashlib.sha256(page.read_bytes()).hexdigest()[:12], "market_bar": market_bar(source, base),
-                                "flow": flow_payload(source, base)}  # 换了新版，开着的页面自己刷新
+                                "market_sentiment": market_sentiment(source),
+                                "flow": flow_payload(source, base),
+                                "dark_flow": dark_flow_payload(source)}  # 换了新版，开着的页面自己刷新
                 return self.reply(200, "application/json", json.dumps(state, ensure_ascii=False, separators=(",", ":")).encode())
+            if self.path == "/api/oi_change":
+                return self.reply(200, "application/json", json.dumps(oi_change_payload(source), ensure_ascii=False).encode())
+            if self.path == "/api/dark_flow_history":
+                return self.reply(200, "application/json", json.dumps({"history": _dark_history_view(source, _dark_history())}, ensure_ascii=False).encode())
+            if self.path.split("?", 1)[0] == "/api/ticker_overview":
+                from urllib.parse import parse_qs, urlsplit
+                sym = (parse_qs(urlsplit(self.path).query).get("symbol") or [""])[0]
+                got = ticker_overview_payload(source, sym)
+                return self.reply(400 if got.get("error") == "bad symbol" else 200, "application/json", json.dumps(got, ensure_ascii=False).encode())
             if self.path == "/api/flow_history":
-                return self.reply(200, "application/json", json.dumps({"history": _history().recent()}, ensure_ascii=False).encode())
+                return self.reply(200, "application/json", json.dumps({"history": _history_view(source, _history())}, ensure_ascii=False).encode())
             if got := re.fullmatch(r"/card/(\d{1,9})", self.path):
-                return self.reply(200, "application/json", json.dumps(source.card(int(got[1])), ensure_ascii=False).encode())
+                card = source.card(int(got[1]))
+                if isinstance(card, dict) and "error" not in card and "legs" in card:
+                    try:  # 明细卡片的方向徽章与列表同一套四档规则（单腿 Lee-Ready）
+                        card = card | {"flow": fv.flow_view(card)}
+                    except Exception:  # noqa: BLE001
+                        pass
+                return self.reply(200, "application/json", json.dumps(card, ensure_ascii=False).encode())
             if got := re.fullmatch(r"/dark/(\d{1,9})", self.path):
                 return self.reply(200, "text/plain; charset=utf-8", source.dark_ticket(int(got[1])).encode())
             return self.reply(404, "text/plain", b"")
