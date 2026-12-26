@@ -10,4 +10,4 @@ MOVE INDEX,^MOVE,雅虎（参考）,正常,2026-12-24,82.73,-2.73,%,Bearish Tren
 10Y TREASURY,10Y,FRED,正常,2026-12-22,5.02,0.0,bp,Bullish Trend,,UW1D5,provisional,4.96,5.03,4.71,-5.5,26.4,20.1
 BRENT CRUDE,BZ=F,雅虎（参考）,正常,2026-12-24,90.8,0.17,%,Bearish Trend,,UW5D7,weak,90.54,98.33,96.3,-28.0,52.7,49.2
 MEME ETF,MEME,Alpaca,正常,2026-12-24,5.5,0.92,%,Bearish Trend,BearStack,DWCD20,weak,5.24,6.15,7.74,-53.8,31.5,-11.3
-BITCOIN,BTC/USD,Alpaca,正常,2026-12-24,49903.18,1.47,%,Bearish Trend,BearStack,DW4D20,provisional,46870.25,60227.11,68446.25,-42.9,22.2,-43.8
+BITCOIN,BTC/USD,Alpaca,正常,2026-12-25,49992.71,0.24,%,Bearish Trend,BearStack,DW4D21,provisional,47048.79,59713.03,68387.61,-42.8,22.4,-43.7
