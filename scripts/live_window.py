@@ -484,6 +484,143 @@ def market_bar(source, state: dict) -> list[dict]:
 
 
 
+
+# ---------- 市场情绪：CNN Fear & Greed（F&G）+ NAAIM 经理人仓位（NAAIM），第 2 行末尾的小胶囊 ----------
+SENTIMENT_TTL = 3600.0  # 情绪指标最多每 1 小时刷新一次
+SENTIMENT_RETRY = 300.0  # 取数失败后至少等 5 分钟再试
+SENTIMENT_TIMEOUT = 9.0
+SENTIMENT_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+CNN_FG_URL = "https://production.dataviz.cnn.io/index/fearandgreed/graphdata"
+NAAIM_URL = "https://index.naaim.org/embeddable/number"
+_sentiment = {"fear_greed": None, "naaim": None, "attempt": 0.0, "busy": False, "ok_at": 0.0, "error": ""}
+_sentiment_lock = threading.Lock()
+
+
+def _finite(v) -> float | None:
+    try:
+        x = float(v)
+    except (TypeError, ValueError):
+        return None
+    return x if x == x and x not in (float("inf"), float("-inf")) else None
+
+
+def parse_fear_greed(doc) -> dict | None:
+    """CNN graphdata JSON → {score, rating, asof}；score 不在 0–100 或缺失就返回 None。"""
+    fg = doc.get("fear_and_greed") if isinstance(doc, dict) else None
+    if not isinstance(fg, dict):
+        return None
+    score = _finite(fg.get("score"))
+    if score is None or not 0 <= score <= 100:
+        return None
+    rating = fg.get("rating")
+    ts = fg.get("timestamp")
+    asof = ""
+    if isinstance(ts, str):
+        m = re.match(r"\s*(\d{4}-\d{2}-\d{2})", ts)
+        asof = m[1] if m else ts.strip()
+    elif isinstance(ts, (int, float)) and not isinstance(ts, bool):
+        try:
+            from datetime import datetime, timezone
+            asof = datetime.fromtimestamp(ts / 1000 if ts > 1e11 else ts, tz=timezone.utc).strftime("%Y-%m-%d")
+        except Exception:  # noqa: BLE001
+            asof = ""
+    return {"score": round(score, 1), "rating": str(rating).strip() if rating is not None else "", "asof": asof}
+
+
+def parse_naaim_html(html) -> dict | None:
+    """NAAIM 内嵌页：去掉 <head> 和所有标签，取 <body> 里的第一个数字（如 76.99）；超出 -200–300 视为异常。"""
+    if isinstance(html, bytes):
+        html = html.decode("utf-8", "replace")
+    if not isinstance(html, str) or not html.strip():
+        return None
+    m = re.search(r"<body[^>]*>(.*?)(?:</body>|$)", html, re.I | re.S)
+    body = m[1] if m else re.sub(r"<head[^>]*>.*?</head>", " ", html, flags=re.I | re.S)
+    body = re.sub(r"<(script|style)[^>]*>.*?</\1>", " ", body, flags=re.I | re.S)
+    text = re.sub(r"<[^>]+>", " ", body)
+    text = text.replace("&nbsp;", " ").replace(",", "")
+    n = re.search(r"[-+]?\d+(?:\.\d+)?", text)
+    if not n:
+        return None
+    val = _finite(n.group(0))
+    if val is None or not -200 <= val <= 300:
+        return None
+    return {"value": round(val, 2)}
+
+
+def fetch_fear_greed(timeout: float = SENTIMENT_TIMEOUT) -> dict | None:
+    import urllib.request
+    req = urllib.request.Request(CNN_FG_URL, headers={
+        "User-Agent": SENTIMENT_UA, "Accept": "application/json, text/plain, */*",
+        "Referer": "https://www.cnn.com/markets/fear-and-greed", "Origin": "https://www.cnn.com"})
+    with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310
+        return parse_fear_greed(json.loads(resp.read().decode("utf-8", "replace")))
+
+
+def fetch_naaim(timeout: float = SENTIMENT_TIMEOUT) -> dict | None:
+    import urllib.request
+    req = urllib.request.Request(NAAIM_URL, headers={"User-Agent": SENTIMENT_UA, "Accept": "text/html, */*"})
+    with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310
+        return parse_naaim_html(resp.read().decode("utf-8", "replace"))
+
+
+def refresh_market_sentiment(fetch_fg=None, fetch_nx=None) -> None:
+    """后台线程里跑：两个指标各自取；某个失败或解析不出就保留它上一次的好数据。"""
+    errors = []
+    fg = na = None
+    for name, fn, default in (("fg", fetch_fg, fetch_fear_greed), ("naaim", fetch_nx, fetch_naaim)):
+        try:
+            got = (fn or default)()
+            if name == "fg":
+                fg = got
+            else:
+                na = got
+            if not got:
+                errors.append(f"{name}:empty")
+        except Exception as e:  # noqa: BLE001
+            errors.append(f"{name}:{type(e).__name__}")
+    with _sentiment_lock:
+        if fg:
+            _sentiment["fear_greed"] = dict(fg)
+        if na:
+            _sentiment["naaim"] = dict(na)
+        if fg or na:
+            _sentiment["ok_at"] = time.time()
+        _sentiment["error"] = ",".join(errors)
+        _sentiment["busy"] = False
+
+
+def kick_sentiment_refresh() -> None:
+    """不阻塞 /data：到了刷新时间就开一个后台线程去取，页面先拿缓存。"""
+    now = time.time()
+    with _sentiment_lock:
+        if _sentiment["busy"]:
+            return
+        age = now - _sentiment["attempt"]
+        wait = SENTIMENT_TTL if _sentiment["ok_at"] >= _sentiment["attempt"] and _sentiment["attempt"] else SENTIMENT_RETRY
+        if _sentiment["attempt"] and age < wait:
+            return
+        _sentiment["busy"], _sentiment["attempt"] = True, now
+    threading.Thread(target=refresh_market_sentiment, daemon=True).start()
+
+
+def market_sentiment(source) -> dict:
+    """/data 的 market_sentiment：只放拿得到的项；两个都没有就是 {}。"""
+    try:
+        if isinstance(source, Demo):
+            return {"fear_greed": {"score": 54.3, "rating": "neutral", "asof": "2026-12-24"}, "naaim": {"value": 76.99}}
+        kick_sentiment_refresh()
+        with _sentiment_lock:
+            fg, na = _sentiment["fear_greed"], _sentiment["naaim"]
+            out = {}
+            if fg:
+                out["fear_greed"] = dict(fg)
+            if na:
+                out["naaim"] = dict(na)
+        return out
+    except Exception:  # noqa: BLE001  情绪指标出错绝不影响大单窗口
+        return {}
+
+
 # ---------- 大资金流：Net Call / Net Put 潮汐、每日记录、Top 5 ----------
 _flow_history: dict = {}
 _dark_flow_history: dict = {}
@@ -702,6 +839,7 @@ def server(source, port: int) -> ThreadingHTTPServer:
                     attach_smas(walls, "ticker")
                 base = attach_flow_views(base | {"gex_walls": walls}, all_dark_rows(source))
                 state = base | {"version": hashlib.sha256(page.read_bytes()).hexdigest()[:12], "market_bar": market_bar(source, base),
+                                "market_sentiment": market_sentiment(source),
                                 "flow": flow_payload(source, base),
                                 "dark_flow": dark_flow_payload(source)}  # 换了新版，开着的页面自己刷新
                 return self.reply(200, "application/json", json.dumps(state, ensure_ascii=False, separators=(",", ":")).encode())

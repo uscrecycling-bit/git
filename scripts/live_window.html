@@ -110,7 +110,11 @@ button.mp{cursor:pointer}button.mp:hover,button.mp:focus-visible{border-color:#3
 #mktgex .tklink{font-weight:800;letter-spacing:.03em}
 #mktgex .rg{padding:0 7px;border-radius:999px;font-size:11px;font-weight:700;line-height:1.6;border:1px solid var(--line)}
 #mktgex .rg.pos{color:#22c55e;border-color:#1f8a4c;background:#0d2418}#mktgex .rg.neg{color:#ff4d55;border-color:#b4232a;background:#2a1012}
-@media(max-width:640px){#mkt{padding:5px 8px 0;gap:4px}#mktpills{grid-template-columns:repeat(4,minmax(0,1fr));gap:4px}.mp{padding:3px 2px}.mp .mv{font-size:13px}.mp .mc{font-size:11.5px}#mktgex{font-size:11px;gap:2px 6px;padding:3px 4px;flex-wrap:nowrap}#mktgex .rg{padding:0 5px;font-size:10.5px}}
+#mktgex .sn{padding:0 6px;border-radius:999px;font-size:11px;font-weight:700;line-height:1.6;border:1px solid #2a3440;background:#121820;color:#c9d3dd;white-space:nowrap}
+#mktgex .sn.xf{color:#ff4d55;border-color:#b4232a;background:#2a1012}#mktgex .sn.fear{color:#f0a35a;border-color:#8a5a2a;background:#261a0e}
+#mktgex .sn.greed{color:#4ade80;border-color:#1f8a4c;background:#0d2418}#mktgex .sn.xg{color:#facc15;border-color:#8a7420;background:#26210c}
+#mktgex .sn.crowd{color:#f0a35a;border-color:#8a5a2a;background:#261a0e}#mktgex .sn.light{color:#7fb3e6;border-color:#2f5a86;background:#0e1c2a}
+@media(max-width:640px){#mkt{padding:5px 8px 0;gap:4px}#mktpills{grid-template-columns:repeat(4,minmax(0,1fr));gap:4px}.mp{padding:3px 2px}.mp .mv{font-size:13px}.mp .mc{font-size:11.5px}#mktgex{font-size:11px;gap:2px 6px;padding:3px 4px;flex-wrap:wrap}#mktgex .rg{padding:0 5px;font-size:10.5px}#mktgex .sn{padding:0 5px;font-size:10.5px}}
 
 /* ---------- GB41: 四档颜色、英文单子、资金图、Top 5 ---------- */
 :root{--bull:#22c55e;--bear:#ef4444;--neut:#94a3b8}
@@ -652,9 +656,9 @@ function spyGamma(s){ // 优先用 /data 的 gex_walls.SPY，缺失时退回 mar
  return {call_wall:pick('call_wall'),put_wall:pick('put_wall'),gamma_flip:pick('gamma_flip'),spot:mnum(bar.price!=null?bar.price:w.spot),as_of:w.as_of||bar.walls_as_of||''}}
 function drawMarket(s){
  const rows=(Array.isArray(s.market_bar)?s.market_bar:[]).filter(r=>r&&r.price!=null),box=$('mktpills'),g=spyGamma(s);
- const hasG=g.call_wall!=null||g.put_wall!=null||g.gamma_flip!=null;
- $('mkt').hidden=!rows.length&&!hasG; // 没有行情也没有 SPY Gamma：整条隐藏
- const key=JSON.stringify([rows,g]);if(key===mktKey)return;mktKey=key;
+ const hasG=g.call_wall!=null||g.put_wall!=null||g.gamma_flip!=null,sent=sentimentPills(s);
+ $('mkt').hidden=!rows.length&&!hasG&&!sent.length; // 没有行情、没有 SPY Gamma、也没有情绪胶囊：整条隐藏
+ const key=JSON.stringify([rows,g,sent.map(p=>[p.className,p.textContent,p.title])]);if(key===mktKey)return;mktKey=key;
  const f=document.createDocumentFragment();
  for(const r of rows){const vix=r.symbol==='VIX',b=el(vix?'div':'button','mp');b.dataset.s=r.symbol;
   if(!vix){b.type='button';b.dataset.ov=r.symbol;b.title='看 '+r.symbol+' 透视卡'} // 点开透视卡（data-ov）
@@ -663,17 +667,33 @@ function drawMarket(s){
   if(r.change_pct!=null)b.append(el('span','mc '+(r.change_pct>=0?'up':'down'),mpct(r.change_pct)));
   f.append(b)}
  box.hidden=!rows.length;box.replaceChildren(f);
- const d=$('mktgex');d.hidden=!hasG;
- if(!hasG){d.replaceChildren();d.title='';return}
- const q=document.createDocumentFragment(),lab=tkLink('SPY');q.append(lab);
+ const d=$('mktgex');d.hidden=!hasG&&!sent.length; // 第 2 行：SPY Gamma 和情绪胶囊都没有才隐藏
+ if(!hasG&&!sent.length){d.replaceChildren();d.title='';return}
+ const q=document.createDocumentFragment();
+ if(hasG)q.append(tkLink('SPY')); // 只有情绪胶囊时不放孤零零的 SPY 标签
  const item=(label,val,cls)=>{const x=el('span','gi');x.append(el('span','wl',label),el('b',cls,mpx(val)));q.append(x)};
  if(g.call_wall!=null)item('Call Wall',g.call_wall,'up');
  if(g.put_wall!=null)item('Put Wall',g.put_wall,'down');
  if(g.gamma_flip!=null)item('Gamma Flip',g.gamma_flip,'');
  if(g.spot!=null&&g.gamma_flip!=null){const pos=g.spot>=g.gamma_flip;const pill=el('span','rg '+(pos?'pos':'neg'),pos?'+Gamma':'-Gamma');
   pill.title='SPY '+mpx(g.spot)+(pos?' ≥ ':' < ')+'Gamma Flip '+mpx(g.gamma_flip);q.append(pill)}
- d.title=g.as_of?'SPY Gamma · '+g.as_of:'';
+ for(const p of sent)q.append(p); // F&G / NAAIM 小胶囊放在第 2 行末尾
+ d.title=hasG&&g.as_of?'SPY Gamma · '+g.as_of:'';
  d.replaceChildren(q);
+}
+function sentimentPills(s){ // CNN Fear & Greed、NAAIM 经理人仓位：缺哪个就不画哪个，不放占位符
+ const ms=(s&&s.market_sentiment)||{},out=[];
+ const fg=ms.fear_greed&&typeof ms.fear_greed==='object'?mnum(ms.fear_greed.score):null;
+ if(fg!=null&&fg>=0&&fg<=100){
+  const tone=fg<25?'xf':fg<45?'fear':fg<=55?'neu':fg<75?'greed':'xg';
+  const p=el('span','sn '+tone,'F&G '+Math.round(fg));
+  p.title=['CNN Fear & Greed '+fg.toFixed(1),ms.fear_greed.rating,ms.fear_greed.asof].filter(Boolean).join(' · ');out.push(p)}
+ const nv=ms.naaim&&typeof ms.naaim==='object'?mnum(ms.naaim.value):null;
+ if(nv!=null){
+  const tone=nv>=90?'crowd':nv<=40?'light':'neu';
+  const p=el('span','sn '+tone,'NAAIM '+Math.round(nv));
+  p.title='NAAIM Exposure Index '+nv+(nv>=90?' · 仓位偏满、拥挤':nv<=40?' · 仓位偏轻':'');out.push(p)}
+ return out;
 }
 function beep(){if(!sound||!ctx)return;[880,1175].forEach((h,i)=>{const o=ctx.createOscillator(),g=ctx.createGain(),t=ctx.currentTime+i*.16;o.frequency.value=h;g.gain.setValueAtTime(.15,t);g.gain.exponentialRampToValueAtTime(.001,t+.15);o.connect(g).connect(ctx.destination);o.start(t);o.stop(t+.16)})}
 function draw(s,fresh){
