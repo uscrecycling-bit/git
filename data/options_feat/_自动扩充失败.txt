@@ -9,3 +9,9 @@ WFC-PRL 股价 HTTPError
 UHAL-B 股价 HTTPError
 LEN-B 股价 HTTPError
 GEF-B 股价 HTTPError
+ALL-PRH 股价 HTTPError
+BF-A 股价 HTTPError
+MS-PRF 股价 HTTPError
+USB-PRH 股价 HTTPError
+NEE-PRU 股价 HTTPError
+MS-PRE 股价 HTTPError
