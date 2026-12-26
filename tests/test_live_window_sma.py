@@ -63,6 +63,8 @@ def test_real_repo_sma_and_page_markup():
     spy = fv.daily_smas(ROOT, "SPY")
     assert set(spy) == {"sma20", "sma50", "sma200"}
     html = (ROOT / "scripts" / "live_window.html").read_text(encoding="utf-8")
-    assert 'id="mktsma"' in html and "drawMarketSma(rows)" in html and "smaNodes(w,w.spot)" in html
+    # GB52：大盘均线行已从页面移除；后端 SMA 仍保留给透视卡 / 期权墙
+    assert 'id="mktsma"' not in html and "drawMarketSma" not in html
+    assert "smaNodes(w,w.spot)" in html and "ovItem('SMA'+n" in html
     for bad in ("RSI", "MACD", "ATR"):
         assert bad not in html

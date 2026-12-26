@@ -158,9 +158,11 @@ def test_html_market_bar_below_toolbar_and_english_terms():
     assert HTML.index("</header>") < HTML.index('id="mkt"') < HTML.index('id="tabs"')
     nav = HTML[HTML.index("<nav>"):HTML.index("</nav>")]
     assert "mkt" not in nav
-    for word in ("Call Wall", "Put Wall", "Gamma Flip", "1-Day Expected Move", "正Gamma", "负Gamma", "看大单"):
+    for word in ("Call Wall", "Put Wall", "Gamma Flip", "1-Day Expected Move"):
         assert word in HTML, word
-    assert "grid-template-columns:repeat(2,minmax(0,1fr))" in HTML
+    # GB52：手机上一行 4 格（SPY / QQQ / IWM / VIX），不再折成 2 列
+    assert "#mktpills{grid-template-columns:repeat(4,minmax(0,1fr))" in HTML
+    assert "grid-template-columns:repeat(2,minmax(0,1fr))" not in HTML[HTML.index("#mktpills"):HTML.index("#mktpills") + 2000]
     assert "noidx" not in HTML  # 「排除指数」按钮已删除，看大单 不再引用它
     assert not (ROOT / "scripts" / "live_window.html").read_bytes().startswith(b"\xef\xbb\xbf")
     assert len(re.findall(r"<script>(.*?)</script>", HTML, re.S)) == 1
@@ -173,12 +175,12 @@ def test_window_files_sync_covers_imports():
 
 # ---------- 没有的数据不显示占位（用户：网站有些项目没有就删除） ----------
 def test_market_bar_omits_missing_items_and_hides_when_empty():
-    assert "$('mkt').hidden=!rows.length" in HTML
+    assert "$('mkt').hidden=!rows.length&&!hasG" in HTML
     assert "filter(r=>r&&r.price!=null)" in HTML
     assert "if(r.change_pct!=null)b.append" in HTML
-    for item in ("if(r.call_wall!=null)", "if(r.put_wall!=null)", "if(r.gamma_flip!=null)", "if(r.expected_move_pct!=null)"):
+    for item in ("if(g.call_wall!=null)", "if(g.put_wall!=null)", "if(g.gamma_flip!=null)", "if(o.expected_move_pct!=null)"):
         assert item in HTML, item
-    assert "#mkt[hidden],#mktd[hidden]{display:none!important}" in HTML
+    assert "#mkt[hidden],#mktgex[hidden],#mktpills[hidden]{display:none!important}" in HTML
     market_js = HTML[HTML.index("顶部大盘条"):HTML.index("function beep(){")]
     assert "'—'" not in market_js and "暂无" not in market_js
 
