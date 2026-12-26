@@ -110,3 +110,38 @@ arxiv_id,日期,标题,作者,分类,链接,主题,相关分
 2612.19711,2026-12-12,Passive-Action Residual Flow Matching for Agent-Responsive Limit Order Book Simulation,"Ximan Sun, Yanhui Ren, Zhipeng Cao",cs.LG q-fin.TR,http://arxiv.org/abs/2612.19711v1,,0
 2612.19691,2026-12-12,Spectral pricing of Asian options under tiled local volatility,"Andrey Itkin, Dmitry Muravey",q-fin.CP,http://arxiv.org/abs/2612.19691v1,,0
 2612.19340,2026-12-11,The Missing Response Rule: How AI Informed Traders Misjudge Their Own Price Impact,Victoria Ruojie Li,econ.GN q-fin.TR,http://arxiv.org/abs/2612.19340v1,资金流/微观结构,2
+2612.41379,2026-12-24,Collective Dynamics and Transitions of Market States in Eigen-Entropy Space,"Abbinav Sankar Kailasam, Priyanshu Raj, Khushboo Srivastava, Hirdesh K. Pharasi",q-fin.CP,http://arxiv.org/abs/2612.41379v1,,1
+2612.41277,2026-12-24,"Similar Returns, Similar Holdings? A Partial Membership Approach to Comparing Mutual Funds","Sonya Lakhani, Jared N. Lakhani",stat.AP q-fin.PM q-fin.ST,http://arxiv.org/abs/2612.41277v1,,0
+2612.41262,2026-12-24,Thermodynamics of Asset Allocation,"Revant Nayar, Ravindra Koneru",q-fin.PM q-fin.RM q-fin.ST,http://arxiv.org/abs/2612.41262v1,,0
+2612.40535,2026-12-24,How Fair Can Auto-Deleveraging Be Without Increasing Risk?,Pranay Anchuri,cs.GT q-fin.TR,http://arxiv.org/abs/2612.40535v1,恐慌/情绪,4
+2612.40434,2026-12-24,The Price of Being Right: A Quantitative Theory of the Limits of Market Efficiency,Sebastian Sonntag,q-fin.MF q-fin.TR,http://arxiv.org/abs/2612.40434v1,,0
+2612.40368,2026-12-24,Which Covariance Errors Matter for Interest Rate Hedging? Evidence from Yield Curve Reconstruction,"Yifan He, Svetlozar T. Rachev",q-fin.RM q-fin.PM q-fin.ST,http://arxiv.org/abs/2612.40368v1,,0
+2612.40219,2026-12-24,Maximum-Likelihood Value: A Currency-Independent Standard of Value from Relative Market Prices,Tomonori Kanno,q-fin.ST econ.EM q-fin.MF,http://arxiv.org/abs/2612.40219v1,价值因子,4
+2612.40052,2026-12-23,Non-Conservative Sinkhorn: Optimal Transport with Dissipation,"Atithi Acharya, Yue Sun, Rudy Raymond, Javier Lopez-Piqueres",cs.LG q-fin.CP,http://arxiv.org/abs/2612.40052v1,,0
+2612.39882,2026-12-23,Store of Value or Settlement Asset? Stablecoin Use Among Highly Active Ethereum Wallets,"Benjamin Gillen, Gourab Mukherjee, Austin Pollok",q-fin.GN q-fin.ST,http://arxiv.org/abs/2612.39882v1,,0
+2612.39817,2026-12-23,Kernel conditional factor models,"Christophe Beney, Damir Filipovic",math.ST q-fin.ST stat.ML,http://arxiv.org/abs/2612.39817v1,,0
+2612.39489,2026-12-23,Loss-Versus-Rebalancing for Proprietary AMMs: A Local-Time Comparison with Constant-Function Market Makers,"Santiago Di Paolo, Agustín Muñoz González, Juan Pablo Pinasco",q-fin.TR cs.CE math.PR,http://arxiv.org/abs/2612.39489v1,,0
+2612.39081,2026-12-23,"Periodic Performance Evaluation, Rebalancing Costs, and Fund Risk Taking","Shijie Bao, Xiaofei Shi, Chen Yang",q-fin.PM,http://arxiv.org/abs/2612.39081v1,,0
+2612.39067,2026-12-23,Distance to Drift for Financial Boundary Monitoring,"Abdullah Karasan, Gerhard-Wilhelm Weber",q-fin.RM stat.ML,http://arxiv.org/abs/2612.39067v1,,0
+2612.38058,2026-12-22,Online portfolio selection with regret $O(d \log T)$ in memory and time per round independent of $T$,"Vincent Jouanne, Maria Laura Santoni, Matthew L. Scullin",q-fin.ST,http://arxiv.org/abs/2612.38058v1,,0
+2612.37911,2026-12-22,SHARP: Structured Hierarchical Agentic Reasoning for Corporate Bond Pricing,"Ni Ma, Chen-Tse Tsai, Yeu-Chern Harn, Chirag Gupta",cs.AI cs.MA q-fin.CP q-fin.PR,http://arxiv.org/abs/2612.37911v1,,0
+2612.37692,2026-12-22,Neural De-Americanisation for Implied Volatility,"Ruben Wiedemann, Antoine Jacquier, Lukas Gonon",q-fin.CP,http://arxiv.org/abs/2612.37692v1,期权信号,2
+2612.37664,2026-12-22,Automatic Continuity and Reference Measures for Law-Invariant Functionals on $C_b$,"Max Nendel, Marcelo Righi",q-fin.MF math.PR q-fin.RM,http://arxiv.org/abs/2612.37664v1,,0
+2612.37581,2026-12-22,Additive Mixtures for Fast S&P 500/VIX Joint Calibration,"Michele Azzone, Jean-Baptiste Moulierac, Gabriele Sbaiz",q-fin.MF q-fin.CP,http://arxiv.org/abs/2612.37581v1,,0
+2612.37253,2026-12-22,Brownian Information and Numerical Complexity of Markovian Approximations of the Volterra Square-Root Process,Akihiro Tanaka,q-fin.CP math.PR,http://arxiv.org/abs/2612.37253v1,,0
+2612.36993,2026-12-22,Taming SANOS: Calibration by Discrete Local Volatility,Fabien Le Floc'h,q-fin.CP q-fin.PR,http://arxiv.org/abs/2612.36993v1,,0
+2612.36754,2026-12-22,"Entropy and Randomness of Financial Time Series: Models, Tests, Applications","Silvia Onofri, Andrey Shternshis, Stefano Marmi",q-fin.ST q-fin.CP,http://arxiv.org/abs/2612.36754v1,,0
+2612.39317,2026-12-22,DeepCreditBench: A Benchmark for Corporate Credit Risk Assessment,"Xiangyu Li, Shuping Li, Xuan Yao, Xiaoni Wang",q-fin.RM cs.AI cs.CL,http://arxiv.org/abs/2612.39317v1,机器学习选股,2
+2612.36566,2026-12-22,Refining vulnerability assessment in flood catastrophe models with deep distributional regression,"Benjamin Avanzi, Zherui Li, Greg Taylor, Bernard Wong",stat.AP q-fin.RM,http://arxiv.org/abs/2612.36566v1,,1
+2612.36065,2026-12-22,Online Queue-Position Estimation from Level-2 Order Books Using Level-3 Supervision,"Nick Firoozye, Philip Treleaven",q-fin.TR cs.LG q-fin.ST,http://arxiv.org/abs/2612.36065v1,,1
+2612.35397,2026-12-21,Financial Contagion Dynamics: An Effective-Network Susceptible-Infected Model,"Ixandra Achitouv, Theodore Farmachidi",q-fin.ST cs.SI physics.soc-ph q-fin.CP,http://arxiv.org/abs/2612.35397v1,,1
+2612.34912,2026-12-21,Arbitrage-free Bachelier SSVI surfaces and their connection to Normal SABR,Fabien Le Floc'h,q-fin.PR q-fin.CP q-fin.MF,http://arxiv.org/abs/2612.34912v1,期权信号,1
+2612.33680,2026-12-20,"Choquet quantiles: minimal axioms, worst-case representations and risk sharing",Hirbod Assa,q-fin.RM,http://arxiv.org/abs/2612.33680v1,,0
+2612.33632,2026-12-20,Shapley Residual Sharing and Conditional Mean Risk Sharing in Peer-to-Peer Insurance,"Gian Paolo Clemente, Jan Dhaene, Gabriella Piscopo, Susanna Levantesi",q-fin.RM,http://arxiv.org/abs/2612.33632v1,,0
+2612.33512,2026-12-20,Firms Are Portfolios: Measuring Corporate Diversification with Language-Model Representations,"Marcus Gawronsky, Chun-Sung Huang",q-fin.RM,http://arxiv.org/abs/2612.33512v1,,1
+2612.33234,2026-12-20,The price of solidarity in transferable-utility games,"Christopher Blier-Wong, Jean-Gabriel Lauzier, Andreas Tsanakas",econ.TH math.OC q-fin.RM,http://arxiv.org/abs/2612.33234v1,,0
+2612.32627,2026-12-19,Monge maps for the Gromov-Wasserstein problem with a focus on elliptical marginals,"Qiliang Huang, Liulei Sun, Jingping Yang",q-fin.RM,http://arxiv.org/abs/2612.32627v1,,0
+2612.32135,2026-12-19,Do Large Return Movements Strengthen Global Equity Connectedness? Evidence from Developed Markets and India,"Ajay Chauhan, Priya Gupta, Ishank Mishra, Harshita Sharma",q-fin.CP,http://arxiv.org/abs/2612.32135v1,,1
+2612.31948,2026-12-19,"How Much Do You Earn as a Stock Trader? Investment Performance, Trading Costs, and the Implicit Wage of Individual Investors",Honggao Cao,q-fin.PM q-fin.TR,http://arxiv.org/abs/2612.31948v1,,1
+2612.31908,2026-12-19,Rank-dependent utility maximization under a variance constraint,"Xinyu Chen, Zuo Quan Xu",q-fin.PM q-fin.RM,http://arxiv.org/abs/2612.31908v1,,0
+2612.31824,2026-12-19,Parameter Selection for Topological Data Analysis of Financial Market Instabilities,"Gustavo Didier, Marian Gidea, Ruslan Gokhman",q-fin.ST cs.LG math.ST physics.soc-ph,http://arxiv.org/abs/2612.31824v1,,0
