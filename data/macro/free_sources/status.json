@@ -1,5 +1,5 @@
 {
-  "observed_at": "2026-12-25T03:18:23.597513+00:00",
+  "observed_at": "2026-12-26T03:15:52.495349+00:00",
   "research_only": true,
   "sources": {
     "treasury": {
@@ -32,37 +32,37 @@
       "first": "2026-12-24T18:01:00",
       "last": "2026-12-24T18:01:00"
     },
-    "alfred_UNRATE_2026-12-24": {
+    "alfred_UNRATE_2026-12-25": {
       "status": "success",
       "rows": 946,
       "first": "1948-01-01",
       "last": "2026-11-01",
-      "actual_vintage_date": "2026-12-23",
-      "requested_vintage_date": "2026-12-24"
+      "actual_vintage_date": "2026-12-24",
+      "requested_vintage_date": "2026-12-25"
     },
-    "alfred_CPIAUCSL_2026-12-24": {
+    "alfred_CPIAUCSL_2026-12-25": {
       "status": "success",
       "rows": 958,
       "first": "1947-01-01",
       "last": "2026-11-01",
-      "actual_vintage_date": "2026-12-23",
-      "requested_vintage_date": "2026-12-24"
+      "actual_vintage_date": "2026-12-24",
+      "requested_vintage_date": "2026-12-25"
     },
-    "alfred_PAYEMS_2026-12-24": {
+    "alfred_PAYEMS_2026-12-25": {
       "status": "success",
       "rows": 1055,
       "first": "1939-01-01",
       "last": "2026-11-01",
       "actual_vintage_date": "2026-12-23",
-      "requested_vintage_date": "2026-12-24"
+      "requested_vintage_date": "2026-12-25"
     },
-    "alfred_GDPC1_2026-12-24": {
+    "alfred_GDPC1_2026-12-25": {
       "status": "success",
       "rows": 319,
       "first": "1947-01-01",
       "last": "2026-07-01",
-      "actual_vintage_date": "2026-12-23",
-      "requested_vintage_date": "2026-12-24"
+      "actual_vintage_date": "2026-12-25",
+      "requested_vintage_date": "2026-12-25"
     }
   }
 }
