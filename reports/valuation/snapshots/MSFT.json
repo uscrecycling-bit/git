@@ -1,7 +1,7 @@
 {
  "schema_version": "sqrc.data_snapshot.v1",
- "snapshot_id": "snap:valuation_fundamentals:MSFT:2026-12-24:c15506b3e67423c4",
- "content_hash": "c15506b3e67423c48d2aa1f1badbf0015f95f9a276a77f9021d52dcef89d184c",
+ "snapshot_id": "snap:valuation_fundamentals:MSFT:2026-12-24:2918a15a62cb6d98",
+ "content_hash": "2918a15a62cb6d98c1f0f1b9030432c460daa0a9b6743a97d513ce908651b93e",
  "manifest_version": "c01.v2",
  "asset_class": "equity",
  "timezone": "America/New_York",
@@ -82,12 +82,12 @@
    281.724,
    331.839
   ],
-  "rf": 0.0502,
+  "rf": 0.0504,
   "segments": [],
   "shares": 7.446,
   "shares_basis": "稀释加权与封面股数取大，已换到当前拆股口径",
   "sources": {
-   "无风险利率": "FRED 10 年期美债 2026-12-22",
+   "无风险利率": "FRED 10 年期美债 2026-12-24",
    "股价": "SQRC 日线 2026-12-24 收盘",
    "财报": "SEC 10-Q（000119312526436133），申报 2026-10-28，2026-10-29 起可用"
   },

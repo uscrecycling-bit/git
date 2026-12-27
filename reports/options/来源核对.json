@@ -3,15 +3,15 @@
   "sources": [
     {
       "source": "alpaca",
-      "rows": 1213234,
-      "tickers": 2749,
+      "rows": 1219806,
+      "tickers": 2771,
       "first_date": "2024-02-01",
       "last_date": "2026-12-24"
     },
     {
       "source": "thetadata",
-      "rows": 173592,
-      "tickers": 991,
+      "rows": 177801,
+      "tickers": 1014,
       "first_date": "2023-06-02",
       "last_date": "2026-12-24"
     },
@@ -42,9 +42,9 @@
       "overlap_rows": 77910,
       "first_overlap": "2024-02-09",
       "last_overlap": "2026-12-24",
-      "pearson_correlation": 0.8697826802559454,
-      "median_left_minus_right": -0.0091886967420578,
-      "median_absolute_difference": 0.027805879712104797
+      "pearson_correlation": 0.8697760307497144,
+      "median_left_minus_right": -0.009188041090965271,
+      "median_absolute_difference": 0.027807608246803284
     },
     {
       "field": "atm_iv",
@@ -53,9 +53,9 @@
       "overlap_rows": 2927,
       "first_overlap": "2026-10-30",
       "last_overlap": "2026-12-24",
-      "pearson_correlation": 0.8111352689752332,
-      "median_left_minus_right": -0.015780004024505634,
-      "median_absolute_difference": 0.03395000247955321
+      "pearson_correlation": 0.8109090145050828,
+      "median_left_minus_right": -0.015759993314743037,
+      "median_absolute_difference": 0.03390001029968259
     },
     {
       "field": "atm_iv",
@@ -115,11 +115,11 @@
   ],
   "method_note": "Only exact date/ticker overlaps are compared. Volume P/C (Alpaca/ThetaData/Cboe) and open-interest P/C (OCC/Cboe) are kept as separate measures; provider methods and coverage differ.",
   "snapshots": {
-    "options_daily_source_dir": "908aaf01b4d6835ce0275b1ea89215442173d77dbbb71d75d160a7f146e74a19",
-    "options_feat_source_dir": "c7faf611652878fd4d84fcdd6c916711cf2828e3ff6c9b48b9c9e5358c60f665",
+    "options_daily_source_dir": "e457cfc44eed98d19c4c69d141d602b30e30a4fa64518616f7fb303033779bcd",
+    "options_feat_source_dir": "a133db30d8e5bcb8c70897e7aad4fec50f06c816acd7ebc4b508eea1b8da6082",
     "occ_oi.parquet": "be68cfcbc07cface17caecf270ce1e82b8c24ac07fce5ad81e5638d8589eafac",
     "cboe_options_chain_dir": "44dee8761fd8ac4bf1bab18c822ea128ea4fc482e8d9466f4026d4cbc7635a1e",
-    "prices_manifest.json": "6eebf36b293c947ad638f5f530c2d243fe8be2e44fe8d0e9dba2d173d284515d",
-    "options_unified.parquet": "7c811f2e32fbd7fcbda47ace5bfaf3828ed92b7d31ab5526186a7c170a690735"
+    "prices_manifest.json": "2bce51073501d5331671cba6ce4ef8ddb8f852a9a4127390c5570fef978df90f",
+    "options_unified.parquet": "a6dc637221312e4b92c662eeb2db73865a7e9eeb18c35ac21dda441bf5e88c08"
   }
 }
