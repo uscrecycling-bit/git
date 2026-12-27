@@ -46743,5 +46743,3260 @@
     "doi": "10.1016/s0003-2670(00)81905-4",
     "title": "Use of a function of mutual information for optimization of mobile-phase composition in reversed-phase liquid chromatography",
     "category": "optimal_transport"
+  },
+  {
+    "doi": "10.1016/s0141-6359(96)00043-8",
+    "title": "Stylus-laser surface calibration system",
+    "category": "probability"
+  },
+  {
+    "doi": "10.1016/s0142-9418(97)00072-x",
+    "title": "Temperature calibration of a dynamic-mechanical thermal analyser",
+    "category": "probability"
+  },
+  {
+    "doi": "10.1016/s0165-1684(01)00075-5",
+    "title": "Adaptive Bayesian decision feedback equaliser for alpha-stable noise environments",
+    "category": "probability"
+  },
+  {
+    "doi": "10.1016/0040-6031(79)85032-7",
+    "title": "Calibration of a thermomechanical analyser",
+    "category": "probability"
+  },
+  {
+    "doi": "10.1016/0040-6031(80)87225-x",
+    "title": "Heats of transition and melting of sodium nitrate by differential scanning calorimetry: use of indium and sodium nitrate as calibration substances",
+    "category": "probability"
+  },
+  {
+    "doi": "10.1016/s0079-6611(97)00023-2",
+    "title": "Tidal data inversion: interpolation and inference",
+    "category": "probability"
+  },
+  {
+    "doi": "10.1016/0040-6031(72)87052-7",
+    "title": "Simplification of differential temperature calibration and emittance measurements in scanning calorimetry",
+    "category": "probability"
+  },
+  {
+    "doi": "10.1016/0040-6031(76)85032-0",
+    "title": "Effect of the sample thermal conductivity on the calibration constant in differential thermal analysis",
+    "category": "probability"
+  },
+  {
+    "doi": "10.1016/0040-6031(77)85078-8",
+    "title": "A study of temperature variations of some reaction enthalpies suitable as calibration standards in DTA",
+    "category": "probability"
+  },
+  {
+    "doi": "10.1016/0040-6031(77)85081-8",
+    "title": "Design, Calibration, and use of convective air flow dynamic calorimeter",
+    "category": "probability"
+  },
+  {
+    "doi": "10.1016/0040-6031(78)80005-7",
+    "title": "Mn2CrO4Mn3O4 solid solutions as materials for thermoanalytical calibration",
+    "category": "probability"
+  },
+  {
+    "doi": "10.1016/0040-6031(78)85080-1",
+    "title": "Heats of melting of sodium nitrate and indium by differential scanning calorimetry: a suggestion for a new calibration substance",
+    "category": "probability"
+  },
+  {
+    "doi": "10.1016/s0277-3791(98)00044-4",
+    "title": "An intercontinental comparison of chironomid palaeotemperature inference models: Europe vs North America",
+    "category": "probability"
+  },
+  {
+    "doi": "10.1016/s1350-4487(97)00247-3",
+    "title": "The trouble with “probability density” plots of fission track ages",
+    "category": "probability"
+  },
+  {
+    "doi": "10.1016/0040-6031(70)85006-7",
+    "title": "Thermoanalytical investigations on melting and freezing processes. Calorimetric calibration of DTA apparatus with metal standards",
+    "category": "probability"
+  },
+  {
+    "doi": "10.1016/0165-9936(90)85015-y",
+    "title": "Multivariate calibration, by H. Martens and T. Naes",
+    "category": "probability"
+  },
+  {
+    "doi": "10.1016/0165-9936(92)87088-2",
+    "title": "On the efficiency of algorithms for multivariate linear calibration used in analytical spectroscopy",
+    "category": "probability"
+  },
+  {
+    "doi": "10.1016/0165-9936(84)80044-8",
+    "title": "Multivariate calibration. II. Chemometric methods",
+    "category": "probability"
+  },
+  {
+    "doi": "10.1016/0165-9936(85)87056-4",
+    "title": "Program for robust calibration using a combinatory algorithm for regression (CAR)",
+    "category": "probability"
+  },
+  {
+    "doi": "10.1016/0034-6667(95)00085-2",
+    "title": "Plant paleoecology and evolutionary inference: two examples from the Paleozoic",
+    "category": "probability"
+  },
+  {
+    "doi": "10.1016/0924-2031(90)80005-o",
+    "title": "Multivariate calibration of carbon Raman spectra for quantitative determination of peak temperature history",
+    "category": "probability"
+  },
+  {
+    "doi": "10.1016/0924-2031(92)85012-p",
+    "title": "Howard Mark, Principles and Practice of Spectroscopic Calibration (Chemical Analysis — A Series of Monographs on Analytical Chemistry and its Applications, Vol. 118)",
+    "category": "probability"
+  },
+  {
+    "doi": "10.1016/0040-6031(94)80118-5",
+    "title": "The caloric calibration of scanning calorimeters",
+    "category": "probability"
+  },
+  {
+    "doi": "10.1016/0040-6031(94)85078-x",
+    "title": "Calibration as an aspect of quality assurance in differential scanning calorimetry (DSC) measurements",
+    "category": "probability"
+  },
+  {
+    "doi": "10.1016/0040-6031(93)80311-w",
+    "title": "Experimental investigations on factors influencing the calibration of heat flux calorimeters",
+    "category": "probability"
+  },
+  {
+    "doi": "10.1016/0040-6031(93)80510-h",
+    "title": "The temperature calibration of scanning calorimeters",
+    "category": "probability"
+  },
+  {
+    "doi": "10.1016/0040-6031(93)80530-n",
+    "title": "Temperature calibration on cooling using liquid crystal phase transitions",
+    "category": "probability"
+  },
+  {
+    "doi": "10.1016/0040-6031(94)80079-0",
+    "title": "Differential scanning calorimetry. A reliable method of enthalpy calibration",
+    "category": "probability"
+  },
+  {
+    "doi": "10.1016/0038-0717(95)00101-8",
+    "title": "The fumigation-extraction method to estimate soil microbial biomass: Calibration of the kEN value",
+    "category": "probability"
+  },
+  {
+    "doi": "10.1016/0038-0717(95)00102-6",
+    "title": "The fumigation-extraction method to estimate soil microbial biomass: Calibration of the kEC value",
+    "category": "probability"
+  },
+  {
+    "doi": "10.1016/0040-6031(91)80105-r",
+    "title": "Biological thermodynamic data for the calibration of differential scanning calorimeters: dynamic temperature data on the gel to liquid crystal phase transition of dialkylphosphatidylcholine in water suspensions",
+    "category": "probability"
+  },
+  {
+    "doi": "10.1016/0040-6031(91)85240-i",
+    "title": "Quantitative calibration of a TPD-MS system for CO and CO2 using calcium carbonate and calcium oxalate",
+    "category": "probability"
+  },
+  {
+    "doi": "10.1016/0040-6031(91)87073-6",
+    "title": "Calibration of a discontinuous reaction calorimeter by a set of specific transient experiments",
+    "category": "probability"
+  },
+  {
+    "doi": "10.1016/0040-6031(91)87210-n",
+    "title": "On temperature calibration of power compensation DSC in cooling mode",
+    "category": "probability"
+  },
+  {
+    "doi": "10.1016/0040-6031(92)80049-3",
+    "title": "An investigation of the ICTA certified reference materials for DTA as potential standards for the temperature calibration of thermomechanical analysis equipment",
+    "category": "probability"
+  },
+  {
+    "doi": "10.1016/0167-7152(94)00259-2",
+    "title": "Estimation problems for the two-parameter negative binomial distribution",
+    "category": "probability"
+  },
+  {
+    "doi": "10.1016/0167-7152(95)00014-3",
+    "title": "Two-dimensional discrete scan statistics",
+    "category": "probability"
+  },
+  {
+    "doi": "10.1016/0167-7152(95)00036-4",
+    "title": "A strong law of large numbers for triangular mixingale arrays",
+    "category": "probability"
+  },
+  {
+    "doi": "10.1016/0167-7152(95)00081-x",
+    "title": "An extension of a theorem on gambling systems to arbitrary binary random variables",
+    "category": "probability"
+  },
+  {
+    "doi": "10.1016/0167-7152(95)00193-x",
+    "title": "Estimation of the parameters in two linear models with only some of the parameter vectors identical",
+    "category": "probability"
+  },
+  {
+    "doi": "10.1016/0167-7152(95)00198-0",
+    "title": "Commutative infinitesimal triangular systems on Euclidean motion groups",
+    "category": "probability"
+  },
+  {
+    "doi": "10.1016/0584-8547(96)01462-0",
+    "title": "Maintenance of the slope of linearized calibration curves in Zeeman graphite furnace atomic absorption spectrometry",
+    "category": "probability"
+  },
+  {
+    "doi": "10.1016/s0167-7152(95)00238-3",
+    "title": "A characterization of multivariate normal distribution and its application",
+    "category": "probability"
+  },
+  {
+    "doi": "10.1016/s0167-7152(96)00111-3",
+    "title": "On stable processes of bounded variation",
+    "category": "probability"
+  },
+  {
+    "doi": "10.1016/s0167-7152(98)00087-x",
+    "title": "A test for singularity",
+    "category": "probability"
+  },
+  {
+    "doi": "10.1016/s0167-7152(98)00144-8",
+    "title": "A note on the stationarity of a threshold first-order bilinear process",
+    "category": "probability"
+  },
+  {
+    "doi": "10.1016/s0167-7152(98)00164-3",
+    "title": "Exact moments of the product limit estimator",
+    "category": "probability"
+  },
+  {
+    "doi": "10.1016/s0167-7152(98)00172-2",
+    "title": "On equitable ratios of Dubins–Freedman type",
+    "category": "probability"
+  },
+  {
+    "doi": "10.1016/s0167-7152(98)00201-6",
+    "title": "The asymptotic behaviour of the Dickey–Fuller tests under the crash hypothesis",
+    "category": "probability"
+  },
+  {
+    "doi": "10.1016/s0167-7152(98)00214-4",
+    "title": "The maximum occupancy number in a simple urn model",
+    "category": "probability"
+  },
+  {
+    "doi": "10.1016/s0167-7152(98)00217-x",
+    "title": "A note on uniform consistency of the product-limit estimator with staggered entry",
+    "category": "probability"
+  },
+  {
+    "doi": "10.1016/s0167-7152(98)00222-3",
+    "title": "Covariance identities for exponential and related distributions",
+    "category": "probability"
+  },
+  {
+    "doi": "10.1016/s0167-7152(98)00241-7",
+    "title": "Random walks on edge-transitive graphs (II)",
+    "category": "probability"
+  },
+  {
+    "doi": "10.1016/s0167-7152(98)00252-1",
+    "title": "A new estimate of the mode based on the quantile density",
+    "category": "probability"
+  },
+  {
+    "doi": "10.1016/s0167-7152(98)00270-3",
+    "title": "A functional large deviations principle for quadratic forms of Gaussian stationary processes",
+    "category": "probability"
+  },
+  {
+    "doi": "10.1016/s0167-7152(99)00012-7",
+    "title": "Kernel estimators of the ROC curve are better than empirical",
+    "category": "probability"
+  },
+  {
+    "doi": "10.1016/s0167-7152(99)00033-4",
+    "title": "E-optimal designs for the Michaelis–Menten model",
+    "category": "probability"
+  },
+  {
+    "doi": "10.1016/s0167-7152(99)00041-3",
+    "title": "A characterization of the negative binomial distribution via α-monotonicity",
+    "category": "probability"
+  },
+  {
+    "doi": "10.1016/s0167-7152(99)00046-2",
+    "title": "Complete convergence for weighted sums of NA sequences",
+    "category": "probability"
+  },
+  {
+    "doi": "10.1016/s0167-7152(99)00052-8",
+    "title": "L-superadditive function and its integral transform that preserves Schur property",
+    "category": "probability"
+  },
+  {
+    "doi": "10.1016/s0167-7152(99)00058-9",
+    "title": "On fractal percolation in",
+    "category": "probability"
+  },
+  {
+    "doi": "10.1016/s0167-7152(99)00062-0",
+    "title": "A multivariate mixture of Weibull distributions in reliability modeling",
+    "category": "probability"
+  },
+  {
+    "doi": "10.1016/s0167-7152(99)00070-x",
+    "title": "On the estimation of β-ARCH models",
+    "category": "probability"
+  },
+  {
+    "doi": "10.1016/s0167-7152(99)00114-5",
+    "title": "Minimax estimation of a lower-bounded scale parameter of an F distribution",
+    "category": "probability"
+  },
+  {
+    "doi": "10.1016/s0167-7152(99)00143-1",
+    "title": "Conditional expectations in network traffic estimation",
+    "category": "probability"
+  },
+  {
+    "doi": "10.1016/s0167-7152(99)00167-4",
+    "title": "Erratum",
+    "category": "probability"
+  },
+  {
+    "doi": "10.1016/0040-6031(89)85164-0",
+    "title": "Biological thermodynamic data for the calibration of differential scanning calorimeters: heat capacity data on the unfolding transition of lysozyme in",
+    "category": "probability"
+  },
+  {
+    "doi": "10.1016/s0039-6028(01)01111-6",
+    "title": "Effect of the electronic subsystem excitation on the ionisation probability of atoms sputtered from metals by atomic and molecular projectiles",
+    "category": "probability"
+  },
+  {
+    "doi": "10.1016/s0167-4730(00)00007-2",
+    "title": "Calibration of the equivalent linearization gaussian approach applied to simple hysteretic systems subjected to narrow band seismic motions",
+    "category": "probability"
+  },
+  {
+    "doi": "10.1016/s0167-7152(00)00102-4",
+    "title": "Random vectors with HNBUE-type marginal distributions",
+    "category": "probability"
+  },
+  {
+    "doi": "10.1016/s0167-7152(00)00104-8",
+    "title": "Minimax lower bounds and moduli of continuity",
+    "category": "probability"
+  },
+  {
+    "doi": "10.1016/s0167-7152(00)00105-x",
+    "title": "Random fractals generated by oscillations of the uniform empirical process",
+    "category": "probability"
+  },
+  {
+    "doi": "10.1016/s0167-7152(00)00113-9",
+    "title": "Weak approximation of the Wiener process from a Poisson process: the multidimensional parameter set case",
+    "category": "probability"
+  },
+  {
+    "doi": "10.1016/s0167-7152(00)00119-x",
+    "title": "Strong laws for the maximal gain over increasing runs",
+    "category": "probability"
+  },
+  {
+    "doi": "10.1016/s0167-7152(99)00172-8",
+    "title": "Asymptotic-power problems in the analysis of supersaturated designs",
+    "category": "probability"
+  },
+  {
+    "doi": "10.1016/s0167-7152(99)00176-5",
+    "title": "Some constructions for balanced n-ary residual treatment effects designs",
+    "category": "probability"
+  },
+  {
+    "doi": "10.1016/s0167-7152(99)00182-0",
+    "title": "Corrections to test statistics in principal Hessian directions",
+    "category": "probability"
+  },
+  {
+    "doi": "10.1016/s0167-7152(99)00184-4",
+    "title": "Distributions of selfsimilar and semi-selfsimilar processes with independent increments",
+    "category": "probability"
+  },
+  {
+    "doi": "10.1016/s0167-7152(99)00186-8",
+    "title": "A simulation-based goodness-of-fit test for survival data",
+    "category": "probability"
+  },
+  {
+    "doi": "10.1016/s0167-7152(99)00187-x",
+    "title": "On large deviation theorem for data-driven Neyman's statistic",
+    "category": "probability"
+  },
+  {
+    "doi": "10.1016/s0584-8547(01)00189-6",
+    "title": "A study of non-linear calibration graphs for brass with femtosecond laser-induced breakdown spectroscopy",
+    "category": "probability"
+  },
+  {
+    "doi": "10.1016/0040-6031(88)85371-1",
+    "title": "Biological thermodynamic data for the calibration of differential scanning calorimeters: heat capacity data on the unfolding transition of ribonuclease a in solution",
+    "category": "probability"
+  },
+  {
+    "doi": "10.1016/0167-7152(94)00065-g",
+    "title": "Left and right linear innovations for a multivariate SαS random variable",
+    "category": "probability"
+  },
+  {
+    "doi": "10.1016/0167-7152(94)00105-h",
+    "title": "Convergence of increments for cumulative hazard function in a mixed censorship-truncation model with application to hazard estimators",
+    "category": "probability"
+  },
+  {
+    "doi": "10.1016/0167-7152(94)00128-u",
+    "title": "On the Fisher information in type-I censored and quantal response data",
+    "category": "probability"
+  },
+  {
+    "doi": "10.1016/0167-7152(94)00140-4",
+    "title": "Designs through recoding of varietal and level codes",
+    "category": "probability"
+  },
+  {
+    "doi": "10.1016/0167-7152(94)00191-a",
+    "title": "Ballot theorems revisited",
+    "category": "probability"
+  },
+  {
+    "doi": "10.1016/0167-7152(94)00197-g",
+    "title": "Optimal block designs revisited: An approximate theory detour",
+    "category": "probability"
+  },
+  {
+    "doi": "10.1016/0167-7152(94)00244-0",
+    "title": "Approximate estimation of non-identifiable parameters in a convolution",
+    "category": "probability"
+  },
+  {
+    "doi": "10.1016/0167-7152(95)00003-8",
+    "title": "A note on estimation of variance for ρ-mixing sequences",
+    "category": "probability"
+  },
+  {
+    "doi": "10.1016/0040-6031(86)80012-0",
+    "title": "Gravimetric calibration of standard gases",
+    "category": "probability"
+  },
+  {
+    "doi": "10.1016/0040-6031(86)85185-1",
+    "title": "Calibration of differential scanning calorimetry units for mineralogical studies",
+    "category": "probability"
+  },
+  {
+    "doi": "10.1016/0040-6031(87)88078-4",
+    "title": "Calibration and application of a “heat flux DSC” in the study of heterogeneous catalyzed reactions",
+    "category": "probability"
+  },
+  {
+    "doi": "10.1016/0040-6031(87)88324-7",
+    "title": "Temperature calibration of thermogravimetric equipment",
+    "category": "probability"
+  },
+  {
+    "doi": "10.1016/0040-6031(85)85591-x",
+    "title": "DSC calibration for the methanation reaction, catalyzed by Ni/Al2o3 pellets",
+    "category": "probability"
+  },
+  {
+    "doi": "10.1016/s0039-9140(98)00073-3",
+    "title": "Spectrophotometric determination of organic dye mixtures by using multivariate calibration",
+    "category": "probability"
+  },
+  {
+    "doi": "10.1016/s0039-9140(98)00159-3",
+    "title": "Simultaneous determination of the colorants tartrazine, ponceau 4R and sunset yellow FCF in foodstuffs by solid phase spectrophotometry using partial least squares multivariate calibration",
+    "category": "probability"
+  },
+  {
+    "doi": "10.1016/0040-6031(83)80104-x",
+    "title": "Thermogravimetric apparatus temperature calibration using melting point standards",
+    "category": "probability"
+  },
+  {
+    "doi": "10.1016/0009-2614(84)85456-1",
+    "title": "High-pressure NMR study of dynamical solvent effects on the conformational isomerization of 1,1-difluorocyclohexane",
+    "category": "statistics"
+  },
+  {
+    "doi": "10.1016/0009-2614(84)85467-6",
+    "title": "Phase- and energy-changing collisions in iodine gas: Studies by optical multiple-pulse spectroscopy",
+    "category": "statistics"
+  },
+  {
+    "doi": "10.1016/0009-2614(84)85519-0",
+    "title": "The influence of molecular conformation on electronic relaxation processes. Multiple phosphorescence spectra of m-terphenyl",
+    "category": "statistics"
+  },
+  {
+    "doi": "10.1016/0009-2614(84)87074-8",
+    "title": "A study of the isomerization of acetonitrile at high temperatures",
+    "category": "statistics"
+  },
+  {
+    "doi": "10.1016/0009-2614(85)80052-x",
+    "title": "Scalar relaxation of heteronuclear multiple-quantum coherences and relative signs of nuclear spin-spin coupling constants",
+    "category": "statistics"
+  },
+  {
+    "doi": "10.1016/0009-2614(85)80093-2",
+    "title": "High-resolution tin-119 NMR of solid tributyltin fluoride",
+    "category": "statistics"
+  },
+  {
+    "doi": "10.1016/0009-2614(85)80115-9",
+    "title": "High-resolution soft x-ray excitation spectra of 3d-metal phthalocyanines",
+    "category": "statistics"
+  },
+  {
+    "doi": "10.1016/0009-2614(85)80134-2",
+    "title": "A “magic echo” pulse sequence for the high-resolution NMR spectra of abundant spins in solids",
+    "category": "statistics"
+  },
+  {
+    "doi": "10.1016/0009-2614(85)80269-4",
+    "title": "Pulse radiolysis of cyclohexane: The identity of the high-mobility positive ion",
+    "category": "statistics"
+  },
+  {
+    "doi": "10.1016/0009-2614(85)80379-1",
+    "title": "Electric dipole moment of SrF X 2Σ+ from high-precision stark effect measurements",
+    "category": "statistics"
+  },
+  {
+    "doi": "10.1016/0009-2614(85)80383-3",
+    "title": "High-resolution solid-state 13C NMR spectra of tetramethylammonium ions trapped in zeolites",
+    "category": "statistics"
+  },
+  {
+    "doi": "10.1016/0009-2614(85)80386-9",
+    "title": "One-dimensional energy migration in EuMgB5O10",
+    "category": "statistics"
+  },
+  {
+    "doi": "10.1016/0009-2614(85)80392-4",
+    "title": "The application of a new high-temperature reactor to unimolecular decompositions",
+    "category": "statistics"
+  },
+  {
+    "doi": "10.1016/0009-2614(85)80415-2",
+    "title": "Excitation of molecular rotation and of solid vibrations in high-energy collisions of I2 with MgO(100)",
+    "category": "statistics"
+  },
+  {
+    "doi": "10.1016/0009-2614(85)80673-4",
+    "title": "High-pressure studies of rotational isomerism of triphenylmethane dye molecules",
+    "category": "statistics"
+  },
+  {
+    "doi": "10.1016/0009-2614(85)80906-4",
+    "title": "Semiclassical eigenvalues of a three-dimensional Hamiltonian with one arbitrary trajectory",
+    "category": "statistics"
+  },
+  {
+    "doi": "10.1016/0009-2614(85)85022-3",
+    "title": "Alignment effects in the multiple photon ionisation of nitric oxide",
+    "category": "statistics"
+  },
+  {
+    "doi": "10.1016/0009-2614(85)85029-6",
+    "title": "Optical-optical double-resonance spectroscopy of high vibrational levels of the Na2 A 1Σu+ state in a molecular beam",
+    "category": "statistics"
+  },
+  {
+    "doi": "10.1016/0009-2614(85)85058-2",
+    "title": "Stability of the R m structure of solid N2 under high pressure based on Kihara potentials",
+    "category": "statistics"
+  },
+  {
+    "doi": "10.1016/0009-2614(85)85255-6",
+    "title": "Collisional metastability of high rotational states of CN(X2Σ+,   = 0)",
+    "category": "statistics"
+  },
+  {
+    "doi": "10.1016/0009-2614(85)85260-x",
+    "title": "Microwave transitions from the Ã1A2 excited state of thioformaldehyde to high rovibronic levels of the X̃ 1A1 ground state",
+    "category": "statistics"
+  },
+  {
+    "doi": "10.1016/0009-2614(85)85280-5",
+    "title": "Accurate semiclassical electronic structure from dimensional singularities",
+    "category": "statistics"
+  },
+  {
+    "doi": "10.1016/0009-2614(83)80294-2",
+    "title": "High-resolution molecular-beam spectroscopy on the A 2Σ1/2+, ν=0 state of SH",
+    "category": "statistics"
+  },
+  {
+    "doi": "10.1016/0009-2614(83)80310-8",
+    "title": "Resonance structure of multiple-photon excitation in symmetric and asymmetric tops",
+    "category": "statistics"
+  },
+  {
+    "doi": "10.1016/0009-2614(83)80377-7",
+    "title": "A dim calculation of three-dimensional potential-energy surfaces for X3 systems (X  F, Br, I)",
+    "category": "statistics"
+  },
+  {
+    "doi": "10.1016/0009-2614(83)80649-6",
+    "title": "High-resolution solid-state 13C CP MAS NMR spectra of some β-cyclodextrin inclusion complexes with nitriles",
+    "category": "statistics"
+  },
+  {
+    "doi": "10.1016/0009-2614(83)80651-4",
+    "title": "Proton and flourine NMR study of NH4PF6 at high pressures",
+    "category": "statistics"
+  },
+  {
+    "doi": "10.1016/0009-2614(83)80668-x",
+    "title": "Abnormally high light absorption by pigments adsorbed on metals",
+    "category": "statistics"
+  },
+  {
+    "doi": "10.1016/0009-2614(83)87020-1",
+    "title": "Quantitative and separate fluence and intensity dependences of infrared multiple-photon absorption in SF6",
+    "category": "statistics"
+  },
+  {
+    "doi": "10.1016/0009-2614(83)87339-4",
+    "title": "IR multiple-photon excitation distribution probed by IR fluorescence",
+    "category": "statistics"
+  },
+  {
+    "doi": "10.1016/0009-2614(83)87355-2",
+    "title": "Observation of multiple-collision rotational rainbows in Xe-CO2: Comparison between TOF measurements and scattering calculations",
+    "category": "statistics"
+  },
+  {
+    "doi": "10.1016/0009-2614(83)87360-6",
+    "title": "Energy gradient in the ab initio Hartree—Fock crystal-orbital formalism of one-dimensional infinite polymers",
+    "category": "statistics"
+  },
+  {
+    "doi": "10.1016/0009-2614(83)87379-5",
+    "title": "The ν3 band of SO3 at high resolution",
+    "category": "statistics"
+  },
+  {
+    "doi": "10.1016/0009-2614(83)87448-x",
+    "title": "Vibrational and rotational excitation in high-energy molecule-surface collisions: Dominance of the rotational mode",
+    "category": "statistics"
+  },
+  {
+    "doi": "10.1016/0009-2614(83)87454-5",
+    "title": "Simultaneous analysis of multiple fluorescence decay curves: A global approach",
+    "category": "statistics"
+  },
+  {
+    "doi": "10.1016/0009-2614(83)87510-1",
+    "title": "An explanation of the high electron affinities of the 5d-metal hexafluorides",
+    "category": "statistics"
+  },
+  {
+    "doi": "10.1016/0009-2614(83)87521-6",
+    "title": "The effect of a magnetic field on the high-spin α low-spin transition in [Fe(phen)2(NCS)2]",
+    "category": "statistics"
+  },
+  {
+    "doi": "10.1016/0009-2614(84)80025-1",
+    "title": "Photoacoustic measurements of multiple-photon infrared absorption by alkyl chlorides and hexadienes",
+    "category": "statistics"
+  },
+  {
+    "doi": "10.1016/0009-2614(84)80035-4",
+    "title": "High-order anharmonicity parameters in various representations of the diatomic potential function and exact relations between spectroscopic constants. application to the co molecule",
+    "category": "statistics"
+  },
+  {
+    "doi": "10.1016/0009-2614(84)80073-1",
+    "title": "The vibration spectrum of H3+ and D3+. Three-dimensional basis selection and convergence of the low-lying vibrational Cl wavefunctions",
+    "category": "statistics"
+  },
+  {
+    "doi": "10.1016/0009-2614(84)80102-5",
+    "title": "Two-dimensional model of molecule—surface scattering",
+    "category": "statistics"
+  },
+  {
+    "doi": "10.1016/0009-2614(84)80109-8",
+    "title": "High-resolution spectra of the 1(1,1) ← 0(0,0) rotational transition of water in argon and krypton matrices",
+    "category": "statistics"
+  },
+  {
+    "doi": "10.1016/0009-2614(84)80201-8",
+    "title": "Reverse polarization transfer through maximum order multiple-quantum coherence: A reverse pommie sequence",
+    "category": "statistics"
+  },
+  {
+    "doi": "10.1016/0009-2614(84)80205-5",
+    "title": "Reduction rate of Fe(bpy)33+ in high overvoltage region at highly doped SnO2/propylencarbonate interface",
+    "category": "statistics"
+  },
+  {
+    "doi": "10.1016/0009-2614(84)80212-2",
+    "title": "CIDNP studies of biradicals in super-high magnetic fields",
+    "category": "statistics"
+  },
+  {
+    "doi": "10.1016/0009-2614(84)80225-0",
+    "title": "Calculations of the orbital diamagnetic contribution to nuclear spin-spin coupling constants for molecules with multiple bonds",
+    "category": "statistics"
+  },
+  {
+    "doi": "10.1016/0009-2614(84)80313-9",
+    "title": "A new optothermal detector of infrared multiple photon absorption",
+    "category": "statistics"
+  },
+  {
+    "doi": "10.1016/0009-2614(84)80318-8",
+    "title": "13C high-resolution NMR study of undoped polyacetylene",
+    "category": "statistics"
+  },
+  {
+    "doi": "10.1016/0009-2614(84)80324-3",
+    "title": "Effect of multiple collisions on the rotational distribution in molecule—surface scattering",
+    "category": "statistics"
+  },
+  {
+    "doi": "10.1016/0009-2614(84)85027-7",
+    "title": "High-pressure Raman study of liquid and molecular crystal at room temperature. Methylene chloride",
+    "category": "statistics"
+  },
+  {
+    "doi": "10.1016/0009-2614(84)85028-9",
+    "title": "High-pressure FT IR measurements of crystalline methylene chloride up to 120 kbar in the diamond anvil cell",
+    "category": "statistics"
+  },
+  {
+    "doi": "10.1016/0009-2614(84)85125-8",
+    "title": "Effect of inhomogeneity of absorption in collisionless multiple-proton dissociation",
+    "category": "statistics"
+  },
+  {
+    "doi": "10.1016/0009-2614(84)85188-x",
+    "title": "Nature of the high-spin (5T2) α low-spin (1A1,) transition in [Fe(bipy)2(NCS)2]",
+    "category": "statistics"
+  },
+  {
+    "doi": "10.1016/0009-2614(84)85195-7",
+    "title": "Observation of very high overtone vibrational levels (n ⩽ 14) IN CF4 by proton inelastic scattering",
+    "category": "statistics"
+  },
+  {
+    "doi": "10.1016/0009-2614(84)85213-6",
+    "title": "High-resolution neutron inelastic scattering from hexamethylenetetramine",
+    "category": "statistics"
+  },
+  {
+    "doi": "10.1016/0009-2614(84)85282-3",
+    "title": "Rotational rainbows in the presence of multiple collisions",
+    "category": "statistics"
+  },
+  {
+    "doi": "10.1016/0009-2614(84)85359-2",
+    "title": "High excited states of dipole-bound anions of polar diatomic molecules",
+    "category": "statistics"
+  },
+  {
+    "doi": "10.1016/0009-2614(84)85375-0",
+    "title": "The effect of particle size on the high-spin (5T2) α low-spin (1A1) equilibrium in supported Fe(ppi)2(NCS)2",
+    "category": "statistics"
+  },
+  {
+    "doi": "10.1016/0009-2614(84)85430-5",
+    "title": "High-resolution FT-IR spectra of Cr(12CO)6 and Cr(12CO)5(13CO) in solid argon matrices: Isotopic substitution as a probe of trapping sites",
+    "category": "statistics"
+  },
+  {
+    "doi": "10.1016/0009-2614(84)85577-3",
+    "title": "Multiple-quantum NMR in anisotropic phases: Projections of two-dimensional MQNMR spectra",
+    "category": "statistics"
+  },
+  {
+    "doi": "10.1016/0009-2614(84)85596-7",
+    "title": "High-resolution solid-state 27Al and 31P NMR: correlation between chemical shift and mean Al-O-P angle in AlPO4 polymorphs",
+    "category": "statistics"
+  },
+  {
+    "doi": "10.1016/0009-2614(84)85597-9",
+    "title": "Two-dimensional exchange NMR in rotating solids: A technique to study very slow molecular reorientations",
+    "category": "statistics"
+  },
+  {
+    "doi": "10.1016/0009-2614(84)85625-0",
+    "title": "Limits on the intramolecular relaxation rate for high vibrational overtones of methane",
+    "category": "statistics"
+  },
+  {
+    "doi": "10.1016/0009-2614(84)85632-8",
+    "title": "Sers of H2O adsorbed on a Ag electrode: The role of high salt concentration",
+    "category": "statistics"
+  },
+  {
+    "doi": "10.1016/0009-2614(84)85688-2",
+    "title": "Centrifugal mechanism for molecular dissociation in high-energy collisions with solid surfaces",
+    "category": "statistics"
+  },
+  {
+    "doi": "10.1016/0009-2614(84)85695-x",
+    "title": "High-pressure study of the intramolecular electron-transfer luminescence of 9,9′-bianthryl in viscous solvents",
+    "category": "statistics"
+  },
+  {
+    "doi": "10.1016/0009-2614(84)85732-2",
+    "title": "Infrared multiple-photon decomposition of formyl fluoride",
+    "category": "statistics"
+  },
+  {
+    "doi": "10.1016/0009-2614(82)80085-7",
+    "title": "Laser multiphoton ionization of triethylamine following collision-free IR multiple-photon excitation",
+    "category": "statistics"
+  },
+  {
+    "doi": "10.1016/0009-2614(82)80089-4",
+    "title": "Multiple excitations in the core photoelectron spectrum of acetylene",
+    "category": "statistics"
+  },
+  {
+    "doi": "10.1016/0009-2614(82)83082-0",
+    "title": "Diagnostics of a supersonic jet in a high-pressure background by infrared absorption",
+    "category": "statistics"
+  },
+  {
+    "doi": "10.1016/0009-2614(82)83657-9",
+    "title": "Highly selective tritium-from-deuterium isotope separation by pulsed NH3 laser multiple-photon dissociation of chloroform",
+    "category": "statistics"
+  },
+  {
+    "doi": "10.1016/0009-2614(82)83667-1",
+    "title": "The density dependence of the depolarized light scattering at high frequencies in rare gas fluids",
+    "category": "statistics"
+  },
+  {
+    "doi": "10.1016/0009-2614(82)85061-6",
+    "title": "Applicability of sers to the study of adsorption at high pressure",
+    "category": "statistics"
+  },
+  {
+    "doi": "10.1016/0009-2614(83)80168-7",
+    "title": "Cubic and quartic force constants of some stretching and out-of-plane bending modes of the FH…OH2 complex: A three-dimensional hypersurface analysis",
+    "category": "statistics"
+  },
+  {
+    "doi": "10.1016/0009-2614(83)80180-8",
+    "title": "High-field static and MAS31P NMR: Chemical shift tensors of polycrystalline potassium phosphates P2O5·xK2O (O ≤x ≤ 3)",
+    "category": "statistics"
+  },
+  {
+    "doi": "10.1016/0009-2614(83)80185-7",
+    "title": "High-pressure Raman study of liquid and molecular crystal at room temperature. Carbon disulphide",
+    "category": "statistics"
+  },
+  {
+    "doi": "10.1016/0009-2614(83)80190-0",
+    "title": "Multiple decomposition pathways in infrared multiple-photon-induced reactions of ions",
+    "category": "statistics"
+  },
+  {
+    "doi": "10.1016/0009-2614(83)80267-x",
+    "title": "The one-dimensional plastic phase of SF6: A simulation",
+    "category": "statistics"
+  },
+  {
+    "doi": "10.1016/0009-2614(83)80271-1",
+    "title": "Fracture-induced decomposition of a brittle high explosive: Pentaerythritol tetranitrate",
+    "category": "statistics"
+  },
+  {
+    "doi": "10.1016/0009-2614(83)80443-6",
+    "title": "Stimulated echo NMR spectra and their use for heteronuclear two-dimensional shift correlation",
+    "category": "statistics"
+  },
+  {
+    "doi": "10.1016/0009-2614(83)80466-7",
+    "title": "Transient stimulated raman scattering in high laser depletion and its effects on vibrational dynamics experiments",
+    "category": "statistics"
+  },
+  {
+    "doi": "10.1016/0009-2614(83)80516-8",
+    "title": "Quasiclassical trajectories study on the two-dimensional model of the dissociative chemisorption of H2 on a lithium cluster surface",
+    "category": "statistics"
+  },
+  {
+    "doi": "10.1016/0009-2614(83)80530-2",
+    "title": "Metastable ions derived from triethylamine and benzylamine: Electron impact ionization compared to infrared multiple-photon dissociation",
+    "category": "statistics"
+  },
+  {
+    "doi": "10.1016/0009-2614(83)80573-9",
+    "title": "High-resolution cars spectroscopy of the CH-stretching mode of liquid benzene",
+    "category": "statistics"
+  },
+  {
+    "doi": "10.1016/0009-2614(83)80582-x",
+    "title": "Statistics and dimensions of polypeptide chains interacting with weak long-range forces",
+    "category": "statistics"
+  },
+  {
+    "doi": "10.1016/0009-2614(83)80805-7",
+    "title": "An investigation of the origin of structure in the three-dimensional F + H2 reaction",
+    "category": "statistics"
+  },
+  {
+    "doi": "10.1016/0009-2614(83)85013-1",
+    "title": "Solid-state high-resolution 29Si NMR in zunyite",
+    "category": "statistics"
+  },
+  {
+    "doi": "10.1016/0009-2614(83)85051-9",
+    "title": "Multiplet-separated heteronuclear two-dimensional NMR spectroscopy",
+    "category": "statistics"
+  },
+  {
+    "doi": "10.1016/0009-2614(83)85071-4",
+    "title": "Representation of one-dimensional motion in a morse potential by a quadratic hamiltonian",
+    "category": "statistics"
+  },
+  {
+    "doi": "10.1016/0009-2614(88)80442-1",
+    "title": "Simple kinetic models with bistability applicable to a continuously stirred tank reactor system",
+    "category": "linear_algebra"
+  },
+  {
+    "doi": "10.1016/0009-2614(88)85206-0",
+    "title": "Exact dynamic non-linear susceptibilities of finite correlated models",
+    "category": "linear_algebra"
+  },
+  {
+    "doi": "10.1016/0009-2614(89)87105-2",
+    "title": "Xα-SW calculations of the electronic structure and magnetic properties of exchange-coupled transition-metal clusters. Cu(II) dimers as models for CuO2 layers in high-Tc superconductors",
+    "category": "linear_algebra"
+  },
+  {
+    "doi": "10.1016/0009-2614(89)87146-5",
+    "title": "Simple models for solvation effects on electronic transition energies: Formaldehyde and water",
+    "category": "linear_algebra"
+  },
+  {
+    "doi": "10.1016/0009-2614(89)87186-6",
+    "title": "Laser-induced thermal desorption of CO on Ni(111): Determination of pre-exponential factor and heat of desorption",
+    "category": "linear_algebra"
+  },
+  {
+    "doi": "10.1016/0169-7439(88)80051-0",
+    "title": "Evolving factor analysis, a new multivariate technique in chromatography",
+    "category": "linear_algebra"
+  },
+  {
+    "doi": "10.1016/0169-7439(88)80054-6",
+    "title": "On-line classification and updating of disjoint principal component models",
+    "category": "linear_algebra"
+  },
+  {
+    "doi": "10.1016/0169-7439(89)80052-8",
+    "title": "Classification models: Discriminant analysis, SIMCA, CART",
+    "category": "linear_algebra"
+  },
+  {
+    "doi": "10.1016/0169-7439(89)80061-9",
+    "title": "Target transformation factor analysis",
+    "category": "linear_algebra"
+  },
+  {
+    "doi": "10.1016/0169-7439(89)80062-0",
+    "title": "Preferred set selection by iterative key set factor analysis",
+    "category": "linear_algebra"
+  },
+  {
+    "doi": "10.1016/0097-8485(86)80007-9",
+    "title": "Recent improvements to fantasia, a target transformation factor analysis program",
+    "category": "linear_algebra"
+  },
+  {
+    "doi": "10.1016/0097-8485(92)80036-y",
+    "title": "Nucleotide sequences versus Markov models",
+    "category": "linear_algebra"
+  },
+  {
+    "doi": "10.1016/s1389-1286(01)00216-x",
+    "title": "Business models and transactions in mobile electronic commerce: requirements and properties",
+    "category": "linear_algebra"
+  },
+  {
+    "doi": "10.1016/0013-4686(93)80313-o",
+    "title": "Development of physico-chemical models for electrochemical impedance spectroscopy",
+    "category": "linear_algebra"
+  },
+  {
+    "doi": "10.1016/s0165-1765(01)00566-3",
+    "title": "A note about model selection and tests for non-nested contingent valuation models",
+    "category": "linear_algebra"
+  },
+  {
+    "doi": "10.1016/s0165-1765(01)00568-7",
+    "title": "Stayers versus defecting movers: a note on the identification of defective duration models",
+    "category": "linear_algebra"
+  },
+  {
+    "doi": "10.1016/0013-4686(85)80088-8",
+    "title": "Reactor engineering models of complex electrochemical reaction schemes—I. Potentiostatic operation of parallel and series reactions in ideal reactors",
+    "category": "linear_algebra"
+  },
+  {
+    "doi": "10.1016/0013-4686(85)80103-1",
+    "title": "Dynamics of models for photocatalysis as studied by time resolved dielectric loss (TRDL) spectrometry",
+    "category": "linear_algebra"
+  },
+  {
+    "doi": "10.1016/0013-4686(88)80098-7",
+    "title": "Combined models of monolayer formation by simultaneous adsorption and nucleation—growth—collision processes",
+    "category": "linear_algebra"
+  },
+  {
+    "doi": "10.1016/0013-4686(78)85065-8",
+    "title": "Electrochemical models of photographic development - a review",
+    "category": "linear_algebra"
+  },
+  {
+    "doi": "10.1016/0013-4686(71)85101-0",
+    "title": "The dependence of the isotope separation factor of the hydrogen-evolution reaction upon potential: mechanism evidence for transition-metal substrates",
+    "category": "linear_algebra"
+  },
+  {
+    "doi": "10.1016/0013-4686(76)85102-x",
+    "title": "Change of mechanism of the hydrogen electrode reaction with overpotential—III. Potential dependence of the deuterium separation factor on Pt, Au and Ni cathodes",
+    "category": "linear_algebra"
+  },
+  {
+    "doi": "10.1016/0013-4686(66)87021-4",
+    "title": "Reaction models for dissolution and deposition of solid metals",
+    "category": "linear_algebra"
+  },
+  {
+    "doi": "10.1016/s0301-472x(01)00777-9",
+    "title": "Changes in integrin expression are associated with altered homing properties of Lin−/loThy1.1loSca-1+c-kit+ hematopoietic stem cells following mobilization by cyclophosphamide/granulocyte colony-stimulating factor",
+    "category": "linear_algebra"
+  },
+  {
+    "doi": "10.1016/0014-5793(85)81273-4",
+    "title": "Isolation of the epidermal growth factor from the shrew submaxillary gland",
+    "category": "linear_algebra"
+  },
+  {
+    "doi": "10.1016/0014-5793(81)80681-3",
+    "title": "Incorporation of methionine‐derived methyl groups into factor F\n                    <sub>430</sub>\n                    by\n                    <i>Methanobacterium thermoautotrophicum</i>",
+    "category": "linear_algebra"
+  },
+  {
+    "doi": "10.1016/0014-5793(79)81121-7",
+    "title": "Identification of oxidation factor as a reconstitutively active form of the ironsulfur protein of the cytochrome\n                    <i>b–c</i>\n                    <sub>1</sub>\n                    segment of the respiratory chain",
+    "category": "linear_algebra"
+  },
+  {
+    "doi": "10.1016/0921-4526(94)00463-6",
+    "title": "Induced magnetic form factor of Sm in mixed-valence 154Sm11B6",
+    "category": "linear_algebra"
+  },
+  {
+    "doi": "10.1016/s0031-3203(98)00069-7",
+    "title": "Parallel array grammars as models for the growth of planar patterns",
+    "category": "linear_algebra"
+  },
+  {
+    "doi": "10.1016/s0031-9384(00)00270-5",
+    "title": "Effects of prenatal stress on defensive withdrawal behavior and corticotropin releasing factor systems in rat brain",
+    "category": "linear_algebra"
+  },
+  {
+    "doi": "10.1016/0014-5793(75)80533-3",
+    "title": "Activation of factor IX by activated factor X: A link between the extrinsic and intrinsic coagulation systems",
+    "category": "linear_algebra"
+  },
+  {
+    "doi": "10.1016/s0015-0282(01)02966-1",
+    "title": "Use of recombinant human follicle-stimulating hormone in the treatment of male factor infertility",
+    "category": "linear_algebra"
+  },
+  {
+    "doi": "10.1016/s0015-0282(01)02975-2",
+    "title": "Secretion of keratinocyte growth factor by cultured human endometrial stromal cells is induced through a cyclic adenosine monophosphate-dependent pathway",
+    "category": "linear_algebra"
+  },
+  {
+    "doi": "10.1016/s0015-0282(01)02989-2",
+    "title": "Coagulation factor XII activity, but not an associated common genetic polymorphism (46C/T),is linked to recurrent miscarriage",
+    "category": "linear_algebra"
+  },
+  {
+    "doi": "10.1016/s0016-3287(01)00051-9",
+    "title": "A way out of the credibility crisis of models used in integrated environmental assessment",
+    "category": "linear_algebra"
+  },
+  {
+    "doi": "10.1016/s0021-9673(00)91237-8",
+    "title": "Perturbation analysis of the influence of the isotherm coupling factor on the resolution between two compounds in chromatography",
+    "category": "linear_algebra"
+  },
+  {
+    "doi": "10.1016/s0021-9673(00)96986-3",
+    "title": "Study of partition models in reversed-phase liquid chromatography based on measured mobile phase solute activity coefficients",
+    "category": "linear_algebra"
+  },
+  {
+    "doi": "10.1016/s0021-9673(01)88962-7",
+    "title": "Study of preparative reversed-phase chromatography by application of kinetic and equilibrium models of column overload",
+    "category": "linear_algebra"
+  },
+  {
+    "doi": "10.1016/s0021-9673(01)89487-5",
+    "title": "Rapid high-performance liquid chromatographic protein quantitation of purified recombinant Factor VIII containing interfering substances",
+    "category": "linear_algebra"
+  },
+  {
+    "doi": "10.1016/s0021-9673(01)91609-7",
+    "title": "Separation of the enantiomeric intermediates of some platelet-activating factor analogues on a naphthylalanine-type Pirkle column",
+    "category": "linear_algebra"
+  },
+  {
+    "doi": "10.1016/s0021-9673(01)93747-1",
+    "title": "High-performance affinity chromatography of basic fibroblast growth factor on polystyrene sulphonate resins modified with serine",
+    "category": "linear_algebra"
+  },
+  {
+    "doi": "10.1016/s0021-9673(01)93759-8",
+    "title": "Purification of the upstream element factor of the Adenovirus-2 major late promoter from HeLa and yeast by sequence-specific DNA affinity chromatography",
+    "category": "linear_algebra"
+  },
+  {
+    "doi": "10.1016/s0021-9673(00)94158-x",
+    "title": "Comparison of solvent models for characterizing stationary phase selectivity in gas chromatography",
+    "category": "linear_algebra"
+  },
+  {
+    "doi": "10.1016/s0021-9673(01)83556-1",
+    "title": "Determination of the specific zone resistance and calculation of the response factor in isotachophoresis",
+    "category": "linear_algebra"
+  },
+  {
+    "doi": "10.1016/s0021-9673(00)94792-7",
+    "title": "Reductions studies on bacterial recombination somatomedin C/insulin-like growth factor-1",
+    "category": "linear_algebra"
+  },
+  {
+    "doi": "10.1016/s0021-9673(00)94794-0",
+    "title": "Reversible subunit dissociation of tumor necrosis factor during hydrophobic interaction chromatography",
+    "category": "linear_algebra"
+  },
+  {
+    "doi": "10.1016/0021-9673(86)80060-7",
+    "title": "High-performance liquid chromatography of amino acids, peptides and proteins LXVIII. Evaluation of retention and bandwidth relationships of peptides related to luteinising hormone-releasing hormone and growth hormone-releasing factor, separated by gradient elution reversed-phase high-performance liquid chromatography",
+    "category": "linear_algebra"
+  },
+  {
+    "doi": "10.1016/s0021-9673(00)90096-7",
+    "title": "Factor analysis and experiment design in high-performance liquid chromatography",
+    "category": "linear_algebra"
+  },
+  {
+    "doi": "10.1016/s0021-9673(01)94710-7",
+    "title": "Factor analysis and experiment design in high-performance liquid chromatography",
+    "category": "linear_algebra"
+  },
+  {
+    "doi": "10.1016/s0021-9673(01)87447-1",
+    "title": "Isolation of human factor VIII:C by preparative high-performance size-exclusion chromatography",
+    "category": "linear_algebra"
+  },
+  {
+    "doi": "10.1016/s0021-9673(00)88929-3",
+    "title": "Comparison of the sensitivity of various post-column methods for catecholamine analysis by high-performance liquid chromatography",
+    "category": "calculus"
+  },
+  {
+    "doi": "10.1016/s0021-9673(00)89938-0",
+    "title": "Retention behavior of selected colchicine derivatives on reversed-phase high-performance liquid chromatogrpahic systems",
+    "category": "calculus"
+  },
+  {
+    "doi": "10.1016/s0021-9673(00)80316-7",
+    "title": "Phenanthrimidazoles as fluorescent derivatives in the analysis of fatty acids by high-performance liquid chromatography",
+    "category": "calculus"
+  },
+  {
+    "doi": "10.1016/s0021-9673(00)80369-6",
+    "title": "Dimethoxymethylsilyl ethers: stable silyl derivatives for gas chromatography and mass spectrometry",
+    "category": "calculus"
+  },
+  {
+    "doi": "10.1016/s0021-9673(00)84249-1",
+    "title": "Identification and quantification of insect juvenile hormones as their 10-heptafluorobutyryloxy-11-methoxy derivatives by combination of high-performance liquid chromatography and electron capture gas-liquid chromatography",
+    "category": "calculus"
+  },
+  {
+    "doi": "10.1016/s0021-9673(00)86006-9",
+    "title": "Gas-liquid chromatography of some alkyl derivatives of 5-fluorouracil",
+    "category": "calculus"
+  },
+  {
+    "doi": "10.1016/s0021-9673(00)87063-6",
+    "title": "Identification of fluorescent derivatives of adenosylmethionine and related analogues with high-pressure liquid chromatography",
+    "category": "calculus"
+  },
+  {
+    "doi": "10.1016/s0021-9673(00)88443-5",
+    "title": "High-performance liquid chromatographic separation of colchicine and its phenolic and N-desacetylated derivatives",
+    "category": "calculus"
+  },
+  {
+    "doi": "10.1016/s0021-9673(00)92300-8",
+    "title": "Gas chromatography of transition metal derivatives of the sulphur analogues of 4,4′-(ethane-1,2-diyldiimino)bis-(pent-3-en-2-one)",
+    "category": "calculus"
+  },
+  {
+    "doi": "10.1016/s0021-9673(00)96811-0",
+    "title": "Retention behaviour of o-, m- and p-isomers of benzene derivatives on a silica gel hydroxylated surface in liquid chromatography",
+    "category": "calculus"
+  },
+  {
+    "doi": "10.1067/mem.2001.114462",
+    "title": "Sensitivity of the SimpliRED d-Dimer Assay",
+    "category": "calculus"
+  },
+  {
+    "doi": "10.1067/mpd.2001.112657",
+    "title": "Relation of acanthosis nigricans to hyperinsulinemia and insulin sensitivity in overweight African American and white children",
+    "category": "calculus"
+  },
+  {
+    "doi": "10.1016/0021-9673(79)80016-3",
+    "title": "Determination of s-triazine derivatives at the nanogram level by gas—liquid chromatography",
+    "category": "calculus"
+  },
+  {
+    "doi": "10.1016/s0021-9673(00)83959-x",
+    "title": "p-Anisidine-phosphoric acid as a color reagent for sugar derivatives and halogen compounds",
+    "category": "calculus"
+  },
+  {
+    "doi": "10.1016/s0021-9673(00)85154-7",
+    "title": "Comparison of electron capture and electrolytic conductivity for the gas chromatographic detection of some perchloro derivatives of diethylstilbestrol",
+    "category": "calculus"
+  },
+  {
+    "doi": "10.1016/s0021-9673(00)88203-5",
+    "title": "Seperation of protein amino acids as their N(O)-Acyl alkyl ester derivatives on glass capillary columns",
+    "category": "calculus"
+  },
+  {
+    "doi": "10.1016/s0021-9673(00)88208-4",
+    "title": "Separation of thiopurine derivatives by thin-layer electrophoresis using low-temperature fluorescence detection",
+    "category": "calculus"
+  },
+  {
+    "doi": "10.1016/s0021-9673(00)92245-3",
+    "title": "The retention mechanism of some alkane and benzene derivatives on octadecylsilyl and trimethysilyl silica in gas chromatographic columns",
+    "category": "calculus"
+  },
+  {
+    "doi": "10.1016/s0021-9673(00)95505-5",
+    "title": "Gas-liquid chromatoographic properties of catecholamines, phenylethylamines and indolalkylamines as their propionyl derivatives",
+    "category": "calculus"
+  },
+  {
+    "doi": "10.1016/s0021-9673(01)91991-0",
+    "title": "Rapid separation of folic acid derivatives by paired-ion high-performance liquid chromatography",
+    "category": "calculus"
+  },
+  {
+    "doi": "10.1016/s0021-9673(00)82227-x",
+    "title": "Thin-layer chromatography of sarcosine and its N-lauroyl and N-nitroso derivatives",
+    "category": "calculus"
+  },
+  {
+    "doi": "10.1016/s0021-9673(00)82311-0",
+    "title": "A general spray reagent for the detection of terpene derivatives on thin-layer plates",
+    "category": "calculus"
+  },
+  {
+    "doi": "10.1016/s0021-9673(00)82997-0",
+    "title": "Some 1,2-diaminobenzene derivatives as reagents for gas chromatographic determination of selenium with an electron-capture detector",
+    "category": "calculus"
+  },
+  {
+    "doi": "10.1016/s0021-9673(00)83372-5",
+    "title": "Determination of naloxone and naltrexone as perfluoroalkyl ester derivatives by electron-capture gas-liquid chromatography",
+    "category": "calculus"
+  },
+  {
+    "doi": "10.1016/s0021-9673(00)89300-0",
+    "title": "The van URK-Salkowski reagent — a sensitive and specific chromogenic reagent for silica gel thin-layer chromatographic detection and identification of indole derivatives",
+    "category": "calculus"
+  },
+  {
+    "doi": "10.1016/s0021-9673(00)89739-3",
+    "title": "An improved technique for the gas-liquid chromatographic separation of the N-trifluoroacetyl n-butyl derivatives of amino acids",
+    "category": "calculus"
+  },
+  {
+    "doi": "10.1016/s0021-9673(00)89785-x",
+    "title": "Comparison of electron-capture and elelctrolytic-conductivity detection for the gas-liquid chromatographic analysis of heptafluorobutyryl derivatives of some agricultural chemicals",
+    "category": "calculus"
+  },
+  {
+    "doi": "10.1016/s0021-9673(00)89804-0",
+    "title": "Regeneration of monocarbonyls from their 2,4-dinitro-phenylhydrazone derivatives",
+    "category": "calculus"
+  },
+  {
+    "doi": "10.1016/s0021-9673(00)95203-8",
+    "title": "Separation of l- and d-amino acids as diastereomeric derivatives by high-performance liquid chromatography",
+    "category": "calculus"
+  },
+  {
+    "doi": "10.1016/s0021-9673(00)98005-1",
+    "title": "Detection of carbofuran and metabolites directly or as their heptafluorobutyryl derivatives using gas—liquid or high-pressure liquid chromatography with different detectors",
+    "category": "calculus"
+  },
+  {
+    "doi": "10.1016/s0021-9673(00)98019-1",
+    "title": "Separation and identification of some hyrdoxychalcones and their derivatives",
+    "category": "calculus"
+  },
+  {
+    "doi": "10.1067/moe.2000.106295",
+    "title": "Analysis of sensitivity and specificity of a new digital subtraction system: An in vitro study",
+    "category": "calculus"
+  },
+  {
+    "doi": "10.1016/0031-9422(80)83198-0",
+    "title": "(−)-5-Methylmellein and catechol derivatives from four Semecarpus species",
+    "category": "calculus"
+  },
+  {
+    "doi": "10.1016/0031-9422(82)83123-3",
+    "title": "Flavonol derivatives of Ichthyothere terminalis",
+    "category": "calculus"
+  },
+  {
+    "doi": "10.1016/s0277-5387(00)83141-1",
+    "title": "Dihydrobis(3,5-dimethylpyrazolyl)borate derivatives of ƒ elements",
+    "category": "calculus"
+  },
+  {
+    "doi": "10.1016/s0277-5387(00)83185-x",
+    "title": "The preparation and characterization of volatile derivatives of trivalent metals using fluorinated alkoxide ligands. X-ray structures of [Sc{OCH(CF3)2}3(NH3)2]2, [Pr{OCMe(CF3)2}3(NH3)2]2, [Y{OCMe(CF3)2}3(thf)3] and [Pr{OCMe2(CF3}3]3",
+    "category": "calculus"
+  },
+  {
+    "doi": "10.1016/s0277-5387(00)83277-5",
+    "title": "Ether carbaboranes. Synthesis and characterization of mono- and di-ether carbaboranes with 1,2-closo-C2B10 structures, and their mono- and di-anionic nido-derivatives",
+    "category": "calculus"
+  },
+  {
+    "doi": "10.1016/s0277-5387(00)83290-8",
+    "title": "Protonation and complex formation equilibria of N-(phenylcarbamoylmethyl)iminodiacetic acid derivatives—I. The complexes of HIDA and diethylcarbamoyl-MIDA",
+    "category": "calculus"
+  },
+  {
+    "doi": "10.1016/s0277-5387(00)83312-4",
+    "title": "Formation of bismethanethiolatobis(dinitrosyliron) [Fe2(SMe)2(NO)4] by capture of methanethiol groups from methionine and its derivatives in reactions with iron(II) and nitrite",
+    "category": "calculus"
+  },
+  {
+    "doi": "10.1016/s0277-5387(00)83582-2",
+    "title": "3-mercapto-1,2-propanediol and its 1-methoxy and 1-ethoxy derivatives, HSCH2CH(OH)CH2OR′ (R′= H, CH3, C2H5), as uninegative bidentate bridging ligands: Synthesis and characterization of dimeric complexes with cobalt, copper and silver",
+    "category": "calculus"
+  },
+  {
+    "doi": "10.1016/s0277-5387(00)86127-6",
+    "title": "Reduction of WCl6 by allyltrimethylsilane. A convenient method to prepare WCl5(OEt2) and some other derivatives of WCl5",
+    "category": "calculus"
+  },
+  {
+    "doi": "10.1016/s0277-5387(00)86146-x",
+    "title": "Synthesis of new ruthenium(III) and rhodium(III) derivatives of the pyridyl-2-diethylphosphonate ligand. Evidence for arbuzov-like dealkylation of the phosphonate moiety",
+    "category": "calculus"
+  },
+  {
+    "doi": "10.1016/s0277-5387(01)00820-8",
+    "title": "Synthesis, structure and reactivity of bromo- and aquatricarbonylrhenium(I) phosphinite and phosphonite derivatives",
+    "category": "calculus"
+  },
+  {
+    "doi": "10.1016/s0021-9673(00)83809-1",
+    "title": "Complementary thin-layer chromatographic separations of some polyhedral borane anions and their derivatives",
+    "category": "calculus"
+  },
+  {
+    "doi": "10.1016/s0021-9673(00)85261-9",
+    "title": "Gas chromatographic separation of mono- and disubstituted benzene derivatives and of diastereoisomeric halogenoalkanes with Bentone-38",
+    "category": "calculus"
+  },
+  {
+    "doi": "10.1016/s0021-9673(00)86046-x",
+    "title": "Gas chromatography of some dipeptide derivatives",
+    "category": "calculus"
+  },
+  {
+    "doi": "10.1016/s0021-9673(00)89016-0",
+    "title": "Gas chromatography of α-keto acids as their o-trimethylsilylquinoxalinol derivatives",
+    "category": "calculus"
+  },
+  {
+    "doi": "10.1016/s0021-9673(00)89035-4",
+    "title": "Gas chromatographic separation of silylated derivatives of disaccharide mixtures on open tubular glass capillary columns",
+    "category": "calculus"
+  },
+  {
+    "doi": "10.1016/s0021-9673(00)89049-4",
+    "title": "A method for detecting free phenolic groups and indole derivatives in thin-layer or paper chromatography",
+    "category": "calculus"
+  },
+  {
+    "doi": "10.1016/s0021-9673(00)89907-0",
+    "title": "Liquid chromatography of dansyl derivatives of some alkaloids and the application to the analysis of pharmaceuticals",
+    "category": "calculus"
+  },
+  {
+    "doi": "10.1016/s0021-9673(00)91211-1",
+    "title": "Gas chromatographic behaviour of C1—C4 aliphatic amides and their N-methyl and N,N-dimethyl derivatives on porous polymers of the porapak type",
+    "category": "calculus"
+  },
+  {
+    "doi": "10.1016/s0021-9673(00)91226-3",
+    "title": "Gas chromatography and characterization of tetraethyl derivatives of uric acid",
+    "category": "calculus"
+  },
+  {
+    "doi": "10.1016/s0021-9673(01)81091-8",
+    "title": "Gas chromatography and mass spectrometry of derivatives of amino acids",
+    "category": "calculus"
+  },
+  {
+    "doi": "10.1016/s0021-9673(01)81106-7",
+    "title": "A spray reagent for the detection of terpene derivatives on thin-layer plates",
+    "category": "calculus"
+  },
+  {
+    "doi": "10.1016/s0021-9673(01)94758-2",
+    "title": "Separation of purine analogues from nucleic acid derivatives on a thin layer of ECTEOLA-cellulose",
+    "category": "calculus"
+  },
+  {
+    "doi": "10.1016/s0021-9673(01)98935-6",
+    "title": "Applications of high-pressure liquid chromatography and field desorption mass spectrometry in studies of natural porphyrins and chlorophyll derivatives",
+    "category": "calculus"
+  },
+  {
+    "doi": "10.1016/s0021-9673(01)98980-0",
+    "title": "Paper chromatography of azo-derivatives of chromotropic acid",
+    "category": "calculus"
+  },
+  {
+    "doi": "10.1016/s0021-9673(00)83165-9",
+    "title": "Gas chromatography of 2,4-dinitrophenyl derivatives of amines",
+    "category": "calculus"
+  },
+  {
+    "doi": "10.1016/s0021-9673(00)92543-3",
+    "title": "Separation and identification of some pyridine derivatives",
+    "category": "calculus"
+  },
+  {
+    "doi": "10.1016/s0021-9673(00)98571-6",
+    "title": "Separation of fluorescamine derivatives of aliphatic diamines and polymines by high-speed liquid chromatography",
+    "category": "calculus"
+  },
+  {
+    "doi": "10.1016/s0021-9673(01)80084-4",
+    "title": "The analysis of certain amines in tissues and body fluids as their dansyl derivatives",
+    "category": "calculus"
+  },
+  {
+    "doi": "10.1016/s0021-9673(01)85410-8",
+    "title": "Thin-layer and high-speed liquid chromatography of the derivatives of 1,4-phenylenediamine",
+    "category": "calculus"
+  },
+  {
+    "doi": "10.1016/s0021-9673(01)91756-x",
+    "title": "Separation of aniline, N-heterocyclic, and sulfonamide derivatives on paper impregnated with strong acid exchange resin",
+    "category": "calculus"
+  },
+  {
+    "doi": "10.1016/s0021-9673(01)91778-9",
+    "title": "Paper chromatographic separation and identification of phenol derivatives and related compounds of biochemical interest using a reference system",
+    "category": "calculus"
+  },
+  {
+    "doi": "10.1016/s0021-9673(01)91845-x",
+    "title": "The separation and identification of some isomeric alkylamines as their trifluoroacetyl derivatives",
+    "category": "calculus"
+  },
+  {
+    "doi": "10.1016/s0021-9673(01)94785-5",
+    "title": "Gas chromatographic analysis of amines separated as urethane derivatives",
+    "category": "calculus"
+  },
+  {
+    "doi": "10.1016/s0021-9673(01)97596-x",
+    "title": "High-voltage paper electrophoresis for the separation of 1,8-dihydroxyanthracene derivatives in senna and rhubarb",
+    "category": "calculus"
+  },
+  {
+    "doi": "10.1016/s0021-9673(01)97789-1",
+    "title": "Reversed-phase thin-layer chromatography of chlorophyll derivatives",
+    "category": "calculus"
+  },
+  {
+    "doi": "10.1016/0021-9673(71)80005-5",
+    "title": "Gas chromatography of trimethylsilyl derivatives of glucosinolates",
+    "category": "calculus"
+  },
+  {
+    "doi": "10.1016/0021-9673(71)80006-7",
+    "title": "Derivatives of menthols and menthoglycols for use in gas chromatography and mass spectrometry",
+    "category": "calculus"
+  },
+  {
+    "doi": "10.1016/0021-9673(71)80037-7",
+    "title": "Gas—liquid chromatography of naturally occurring xanthones and related derivatives",
+    "category": "calculus"
+  },
+  {
+    "doi": "10.1016/s0021-9673(00)92381-1",
+    "title": "Trichloroethyl esters as derivatives for gas chromatography with electron capture detection",
+    "category": "calculus"
+  },
+  {
+    "doi": "10.1016/s0021-9673(00)92387-2",
+    "title": "Simple extraction of indole derivatives from aqueous solution by adsorption on neutral polystyrene resin",
+    "category": "calculus"
+  },
+  {
+    "doi": "10.1016/s0021-9673(00)92435-x",
+    "title": "Separation and quantitative analysis of some benzomorphane derivatives by thin-layer chromatography",
+    "category": "calculus"
+  },
+  {
+    "doi": "10.1016/s0021-9673(00)95547-x",
+    "title": "Agar derivatives for chromatography, electrophoresis and gel-bound enzymes",
+    "category": "calculus"
+  },
+  {
+    "doi": "10.1016/s0021-9673(01)80023-6",
+    "title": "Chromatography of cysteine and glutathione derivatives on a Dowex 1/sephadex mixed-bed column",
+    "category": "calculus"
+  },
+  {
+    "doi": "10.1016/s0021-9673(01)80201-6",
+    "title": "Metabolism of naturally occuring propenylbenzene derivatives",
+    "category": "calculus"
+  },
+  {
+    "doi": "10.1016/s0021-9673(01)80205-3",
+    "title": "Ether derivatives for the determination of phenols and phenol-generating pesticides by electron capture gas chromatography",
+    "category": "calculus"
+  },
+  {
+    "doi": "10.1016/s0021-9673(01)82288-3",
+    "title": "Perfluorobenzene derivatives as derivatising agents for the gas chromatography of primary and secondary amines using electron capture detection",
+    "category": "calculus"
+  },
+  {
+    "doi": "10.1016/s0021-9673(01)82298-6",
+    "title": "Agar derivatives for chromatography, electrophoresis and gel-bound enzymes",
+    "category": "calculus"
+  },
+  {
+    "doi": "10.1016/s0021-9673(01)83430-0",
+    "title": "The use of electron-acceptor reagents for the non-destructive detection of some phenothiazine derivatives on thin layers",
+    "category": "calculus"
+  },
+  {
+    "doi": "10.1016/s0021-9673(01)85674-0",
+    "title": "Separation of some terphenylquinone and tetronic acid derivatives by thin-layer chromatography",
+    "category": "calculus"
+  },
+  {
+    "doi": "10.1016/s0021-9673(01)85694-6",
+    "title": "Thin-layer chromatographic separation of the diphenyl-indenonesulphonyl derivatives of amino acids",
+    "category": "calculus"
+  },
+  {
+    "doi": "10.1016/s0021-9673(01)91067-2",
+    "title": "Gas chromatography and mass spectrometry of some isomeric cyclic amines as their trifluoroacetyl derivatives",
+    "category": "calculus"
+  },
+  {
+    "doi": "10.1016/0021-9673(70)80008-5",
+    "title": "Third supplement for the paper chromatographic separation and identification of phenol derivatives and related compounds of biochemical interest using a “reference system”",
+    "category": "calculus"
+  },
+  {
+    "doi": "10.1016/0021-9673(70)80029-2",
+    "title": "Fractionation of polyethylene glycol, derivatives by linear elution adsorption chromatography",
+    "category": "calculus"
+  },
+  {
+    "doi": "10.1016/0021-9673(70)80038-3",
+    "title": "Microbore column chromatography of 4,4′-diaminodiphenyl sulfone and its acetylated derivatives",
+    "category": "calculus"
+  },
+  {
+    "doi": "10.1016/0021-9673(71)80061-4",
+    "title": "Quantitative gas chromatographic analysis of micro amounts of volatile carbonyl compounds via their DNPH derivatives",
+    "category": "calculus"
+  },
+  {
+    "doi": "10.1016/s0021-9673(00)86705-9",
+    "title": "The separation of the coloured derivatives of some organic compounds using liquid chromatography in small-bore columns packed with ion-exchange resins",
+    "category": "calculus"
+  },
+  {
+    "doi": "10.1016/s0021-9673(00)93625-2",
+    "title": "An electron-capture gas chromatographic method for the determination of some carbamate insecticides as 2,4-dinitrophenyl derivatives of their phenol moieties",
+    "category": "calculus"
+  },
+  {
+    "doi": "10.1016/s0021-9673(00)93636-7",
+    "title": "Preparation of volatile derivatives of amino acids on a solid support followed by direct injection into the gas chromatography column",
+    "category": "calculus"
+  },
+  {
+    "doi": "10.1016/s0021-9673(00)93654-9",
+    "title": "Gas Chromtography of partially methylated alditols as trifluoroacetyl derivatives",
+    "category": "calculus"
+  },
+  {
+    "doi": "10.1016/s0021-9673(00)93684-7",
+    "title": "Table 231 TLC RF Values of some pyridine derivatives",
+    "category": "calculus"
+  },
+  {
+    "doi": "10.1016/s0021-9673(00)97958-5",
+    "title": "Thin-layer electrophoresis of indole derivatives",
+    "category": "calculus"
+  },
+  {
+    "doi": "10.1016/s0021-9673(00)97963-9",
+    "title": "A gas-liquid chromatographic examination of stilbene derivatives",
+    "category": "calculus"
+  },
+  {
+    "doi": "10.1016/s0021-9673(00)99175-1",
+    "title": "Gas chromatography of primary and secondary amines as their trifluoroacetyl derivatives",
+    "category": "calculus"
+  },
+  {
+    "doi": "10.1016/s0021-9673(01)80250-8",
+    "title": "Thin-layer and paper chromatography of steroidal β-d-glucopyranosides, β-d-glucopyranosiduronic acids, and derivatives",
+    "category": "calculus"
+  },
+  {
+    "doi": "10.1016/s0021-9673(01)86179-3",
+    "title": "Gas-liquid chromatography of protein amino acid trimethylsilyl derivatives",
+    "category": "calculus"
+  },
+  {
+    "doi": "10.1016/s0021-9673(01)92523-3",
+    "title": "V. Separation of 2,4-dinitrophenylthio-derivatives of naturally occurring indoles by thin-layer chromatography",
+    "category": "calculus"
+  },
+  {
+    "doi": "10.1016/s0021-9673(01)92541-5",
+    "title": "Chromatographic properties of some cyclic α-imino acids homologous to proline, and their DNP-, DNS- and PTH-derivatives",
+    "category": "calculus"
+  },
+  {
+    "doi": "10.1016/0009-2614(85)85468-3",
+    "title": "Pure rotational transitions in the ground vibrational state of 10BF3 observed by infrared-crowave double resonance",
+    "category": "time_series"
+  },
+  {
+    "doi": "10.1016/0009-2614(85)85482-8",
+    "title": "Orientational isomerization in the excited state of electron donor-acceptor complexes: bπ-aπ complex of p-xylene with tetracyanobenzene",
+    "category": "time_series"
+  },
+  {
+    "doi": "10.1016/0009-2614(85)85487-7",
+    "title": "Electronic spectroscopy of molecular ions by velocity modulation with cw dye lasers: a non-intrusive, in situ state-selective probe of plasma dynamics",
+    "category": "time_series"
+  },
+  {
+    "doi": "10.1016/0009-2614(85)85488-9",
+    "title": "A highly excited repulsive state of I2 studied by an optical triple resonance",
+    "category": "time_series"
+  },
+  {
+    "doi": "10.1016/0009-2614(85)85491-9",
+    "title": "Mechanism of formation and spectroscopic characterization of the methylviologen radical cation, MV+, in the solid state",
+    "category": "time_series"
+  },
+  {
+    "doi": "10.1016/0009-2614(85)85500-7",
+    "title": "Modulation by alcohol molecules of ferrihemoglobin electronic spin state and crystal field symmetry",
+    "category": "time_series"
+  },
+  {
+    "doi": "10.1016/0009-2614(85)85521-4",
+    "title": "Transient electron spin resonance spectroscopy of the carotenoid triplet state in Rhodopseudomonas Sphaeroides wild type",
+    "category": "time_series"
+  },
+  {
+    "doi": "10.1016/0009-2614(85)85614-1",
+    "title": "Ion dips in two-color photoionization spectra of jet-cooled trans-stilbene stimulated transitions to ground-state vibrational levels",
+    "category": "time_series"
+  },
+  {
+    "doi": "10.1016/0009-2614(85)85616-5",
+    "title": "Two-photon ionization spectroscopy of two (2)1Σ+u double-minimum state of Na2",
+    "category": "time_series"
+  },
+  {
+    "doi": "10.1016/0009-2614(85)85642-6",
+    "title": "Global analysis of fluorescence decay surfaces: excited-state reactions",
+    "category": "time_series"
+  },
+  {
+    "doi": "10.1016/0009-2614(85)87007-x",
+    "title": "Picosecond bleaching behavior of the ground-state absorption and excited-state absorptions of crystal violet between 455 and 720 nm",
+    "category": "time_series"
+  },
+  {
+    "doi": "10.1016/0009-2614(85)87008-1",
+    "title": "Determination of the lowest bound ionic state threshold of Cl2 trapped in solid argon at 4.5 K using synchrotron radiation",
+    "category": "time_series"
+  },
+  {
+    "doi": "10.1016/0009-2614(85)87026-3",
+    "title": "Direct observation of excited-state dynamics by hot UV absorption spectroscopy after IR multiphoton excitation",
+    "category": "time_series"
+  },
+  {
+    "doi": "10.1016/0009-2614(85)87037-8",
+    "title": "Transient absorption and Raman spectra of the S1 state and the cation radical of biphenyl in solution",
+    "category": "time_series"
+  },
+  {
+    "doi": "10.1016/0009-2614(85)87057-3",
+    "title": "Observation of vibrationally induced rotational transitions in the ν5 state of CDF3 by CO2 laser-microwave double resonance spectroscopy",
+    "category": "time_series"
+  },
+  {
+    "doi": "10.1016/0009-2614(85)87123-2",
+    "title": "An improved calculation of the transition state for the F + H2 reaction",
+    "category": "time_series"
+  },
+  {
+    "doi": "10.1016/0009-2614(85)87128-1",
+    "title": "Rotational spectrum and hyperfine structure in the X2Σ+ state of BaBr",
+    "category": "time_series"
+  },
+  {
+    "doi": "10.1016/0009-2614(85)87132-3",
+    "title": "Solvent-dependent barrier heights of excited-state photoisomerization reactions",
+    "category": "time_series"
+  },
+  {
+    "doi": "10.1016/0009-2614(85)87143-8",
+    "title": "Excited-state proton transfer in neutral microsolvent clusters: α-naphthol·(NH3)",
+    "category": "time_series"
+  },
+  {
+    "doi": "10.1016/0009-2614(85)87153-0",
+    "title": "Predissociation lifetimes of the b3Πu state of Li2 and the accidental predissociation of its A1Σu+ state",
+    "category": "time_series"
+  },
+  {
+    "doi": "10.1016/0009-2614(85)87200-6",
+    "title": "Laser-induced fluorescence of the Rb2 molecule the X 1Σg+ electronic state up to ν = 72",
+    "category": "time_series"
+  },
+  {
+    "doi": "10.1016/0009-2614(85)87206-7",
+    "title": "Direct observation of the excited-state proton transfer and decay kinetics of internally hydrogen-bonded photostabilizers in copolymer films",
+    "category": "time_series"
+  },
+  {
+    "doi": "10.1016/0009-2614(85)87243-2",
+    "title": "Extension of total angular momentum representation in energy space",
+    "category": "time_series"
+  },
+  {
+    "doi": "10.1016/0009-2614(86)80040-9",
+    "title": "Energy-resolved fluorescence of C2Π(v = 1) state of no pure and with argon",
+    "category": "time_series"
+  },
+  {
+    "doi": "10.1016/0009-2614(86)80061-6",
+    "title": "A comment on the lifetime of the quartet state in chromium(III) polypyridyl complexes",
+    "category": "time_series"
+  },
+  {
+    "doi": "10.1016/0009-2614(86)80062-8",
+    "title": "Reply to “a comment on the lifetime of the quartet state in chromium(III) polypyridyl complexes”",
+    "category": "time_series"
+  },
+  {
+    "doi": "10.1016/0009-2614(86)80153-1",
+    "title": "Donor, acceptor, and self-quenching of the giant-dipole state of a rigid, σ-bond separated, donor-acceptor molecular assembly",
+    "category": "time_series"
+  },
+  {
+    "doi": "10.1016/0009-2614(86)80196-8",
+    "title": "Observation of surprisingly small zero-field splittings in the lowest emitting state of [Ru(bpy)3]2+",
+    "category": "time_series"
+  },
+  {
+    "doi": "10.1016/0009-2614(86)80199-3",
+    "title": "Compartmental modeling of excited-state reactions: identifiabilityof the rate constants from fluorecences decay surfaces",
+    "category": "time_series"
+  },
+  {
+    "doi": "10.1016/0009-2614(86)80200-7",
+    "title": "Excited state N2+(B̃) fragments from the photodissociation of N4+ at 270–290 nm",
+    "category": "time_series"
+  },
+  {
+    "doi": "10.1016/0009-2614(86)80217-2",
+    "title": "Formation of a long-lived intramolecular radical ion pair from the singlet excited state of porphyrin-methylviologens combined with flexible chains",
+    "category": "time_series"
+  },
+  {
+    "doi": "10.1016/0009-2614(86)80257-3",
+    "title": "Excited-state properties of water-soluble porphyrin dimers",
+    "category": "time_series"
+  },
+  {
+    "doi": "10.1016/0009-2614(86)80283-4",
+    "title": "The potential energy surface of the jahn-teller-distorted 2E' ground state of copper trimer",
+    "category": "time_series"
+  },
+  {
+    "doi": "10.1016/0009-2614(86)80291-3",
+    "title": "Rotational state dependence of fluorescence from S1 pyrazine: evidence for the role of spin-orbit-orbital rotation interaction",
+    "category": "time_series"
+  },
+  {
+    "doi": "10.1016/0009-2614(86)80332-3",
+    "title": "Direct measurement of the lowest excited singlet state lifetime of all-trans-β-carotene and related carotenoids",
+    "category": "time_series"
+  },
+  {
+    "doi": "10.1016/0009-2614(86)80333-5",
+    "title": "14N odnqr of zinc(octaethylporphyrin) in its singlet ground state",
+    "category": "time_series"
+  },
+  {
+    "doi": "10.1016/0009-2614(86)80337-2",
+    "title": "Photodissociation of H2O2 at 248 nm: translational anisotropy and oh product state distributions",
+    "category": "time_series"
+  },
+  {
+    "doi": "10.1016/0009-2614(86)80351-7",
+    "title": "A.J. Bain, P.J. McCarthy and R.M. Hochstrasser, Picosecond polarization spectroscopy as a probe of intramolecular dynamics: rovibronic relaxation in the S1 state of trans-stilbene",
+    "category": "time_series"
+  },
+  {
+    "doi": "10.1016/0009-2614(86)80468-7",
+    "title": "Non-adiabatic effects on oxygen atom fine structure populations in the predissociation of the A2Σ+ state of OH",
+    "category": "time_series"
+  },
+  {
+    "doi": "10.1016/0009-2614(86)80482-1",
+    "title": "On the extremum behaviour of the heat capacity of species with a low-lying excited electronic state and of isomeric mixtures: a solvable model",
+    "category": "time_series"
+  },
+  {
+    "doi": "10.1016/0009-2614(86)80484-5",
+    "title": "The lowest triplet state of CrO2Cl2. Emission and excitation spectra",
+    "category": "time_series"
+  },
+  {
+    "doi": "10.1016/0009-2614(86)80512-7",
+    "title": "Resonantly enhanced 2+2 multiphoton ionization spectra of N2 via the ≈a 1Πg state: a line intensity study",
+    "category": "time_series"
+  },
+  {
+    "doi": "10.1016/0009-2614(86)80558-9",
+    "title": "Computer simulation of quenched liquids: the glassy state of water",
+    "category": "time_series"
+  },
+  {
+    "doi": "10.1016/0009-2614(86)80587-5",
+    "title": "Direct photoionization measurements of slow decay rates of vibrationally overexcited (CF3)3CI molecules in the ground electronic state in a beam",
+    "category": "time_series"
+  },
+  {
+    "doi": "10.1016/0009-2614(86)80593-0",
+    "title": "Tunneling in photochemical solid-state H-transfer.",
+    "category": "time_series"
+  },
+  {
+    "doi": "10.1016/0009-2614(86)80605-4",
+    "title": "Observation of photoluminescence from the 5D1 state of the europium(III) decatungstate anion in aqueous solution",
+    "category": "time_series"
+  },
+  {
+    "doi": "10.1016/0009-2614(86)80654-6",
+    "title": "HF SCF electric polarizabilities and hyperpolarizabilities for the ground state of the hydrogen molecule",
+    "category": "time_series"
+  },
+  {
+    "doi": "10.1016/0009-2614(86)80670-4",
+    "title": "Brownian motion and fractal geometry in the liquid state",
+    "category": "time_series"
+  },
+  {
+    "doi": "10.1016/0009-2614(86)85017-5",
+    "title": "Picosecond transient Raman spectroscopy of excited-state dynamics",
+    "category": "time_series"
+  },
+  {
+    "doi": "10.1016/0009-2614(86)85031-x",
+    "title": "Equation of state of an equimolar dense argon and xenon mixture",
+    "category": "time_series"
+  },
+  {
+    "doi": "10.1016/0009-2614(86)85054-0",
+    "title": "ESR of the lowest triplet state of trans-stilbene",
+    "category": "time_series"
+  },
+  {
+    "doi": "10.1016/0009-2614(86)85072-2",
+    "title": "Luminescence of the europium(III) cryptate [Eu3+⊂2.2.1] in the solid state",
+    "category": "time_series"
+  },
+  {
+    "doi": "10.1016/0009-2614(86)85073-4",
+    "title": "Reversibility of light-induced excited spin state trapping in the Fe(ptz)6(BF4)2, and the Zn1−xFe (ptz)6(BF4)2 spin-crossover systems",
+    "category": "time_series"
+  },
+  {
+    "doi": "10.1016/0009-2614(86)85127-2",
+    "title": "The X1Σ+ ground state of kh near the dissociation limit",
+    "category": "time_series"
+  },
+  {
+    "doi": "10.1016/0009-2614(86)85130-2",
+    "title": "Optically detected magnetic resonance (ODMR) of the lowest doublet excited state of tris(acetylacetonato)chromium(III)",
+    "category": "time_series"
+  },
+  {
+    "doi": "10.1016/0009-2614(86)87038-5",
+    "title": "The final state shape resonance of CO on an alkali modified transition metal surface",
+    "category": "time_series"
+  },
+  {
+    "doi": "10.1016/0009-2614(83)87035-3",
+    "title": "Rotationally resolved fluorescence emission from coriolis-coupled vibrational levels with zero-order components",
+    "category": "stochastic_processes"
+  },
+  {
+    "doi": "10.1016/0009-2614(83)87056-0",
+    "title": "Microscopic order and disjoining pressure in lipid films",
+    "category": "stochastic_processes"
+  },
+  {
+    "doi": "10.1016/0009-2614(84)80043-3",
+    "title": "Accuracy of first-order wavefunctions for ten-electron atomic systems",
+    "category": "stochastic_processes"
+  },
+  {
+    "doi": "10.1016/0009-2614(84)80093-7",
+    "title": "Integral and state-to-state cross sections for the reaction D + H2(νf) → HD(νf) + H: A quantum mechanical study within the infinite order sudden approximation",
+    "category": "stochastic_processes"
+  },
+  {
+    "doi": "10.1016/0009-2614(84)80183-9",
+    "title": "Orientational order in the nematic phase of 4-methoxy-4′-cyanobiphenyl: A deuterium NMR study",
+    "category": "stochastic_processes"
+  },
+  {
+    "doi": "10.1016/0009-2614(84)85224-0",
+    "title": "The direct determination of rate constants and onsager flow coefficients for non-first-order coupled chemical reactions of any degree of complexity by multispectral chemical relaxation spectrometry",
+    "category": "stochastic_processes"
+  },
+  {
+    "doi": "10.1016/0009-2614(84)85426-3",
+    "title": "Phosphatidylcholine head groups can induce short-range order in interfacial water in vesicles",
+    "category": "stochastic_processes"
+  },
+  {
+    "doi": "10.1016/0009-2614(84)85601-8",
+    "title": "The susceptibility anisotropy of CH3CD3 from the second-order rotational Zeeman effect",
+    "category": "stochastic_processes"
+  },
+  {
+    "doi": "10.1016/0009-2614(84)85609-2",
+    "title": "Second-order effects in proton solution endor",
+    "category": "stochastic_processes"
+  },
+  {
+    "doi": "10.1016/0009-2614(84)85670-5",
+    "title": "Activation barriers of SN2 reactions: F− + CH3F and H− + CH3F. Fourth-order MB RSPT calculations",
+    "category": "stochastic_processes"
+  },
+  {
+    "doi": "10.1016/0009-2614(84)87022-0",
+    "title": "Kinetics of polyatomic radical reactions using a versatile flow reactor apparatus",
+    "category": "stochastic_processes"
+  },
+  {
+    "doi": "10.1016/0009-2614(82)80097-3",
+    "title": "Local field cascading in third-order non-linear optical phenomena of liquids",
+    "category": "stochastic_processes"
+  },
+  {
+    "doi": "10.1016/0009-2614(83)80588-0",
+    "title": "Higher-order spectral moments in collision-induced absorption. Inert gas mixtures",
+    "category": "stochastic_processes"
+  },
+  {
+    "doi": "10.1016/0009-2614(83)80701-5",
+    "title": "Mass dependence of the Kolmogorov—Arnold—Moser stability and low-order resonances in the kinetically coupled two-degree-of-freedom morse system",
+    "category": "stochastic_processes"
+  },
+  {
+    "doi": "10.1016/0009-2614(83)85065-9",
+    "title": "Determination of the rate constant of reaction of ground-state CI and H atoms with H2S using resonance fluorescence in a discharge flow",
+    "category": "stochastic_processes"
+  },
+  {
+    "doi": "10.1016/0009-2614(83)87097-3",
+    "title": "The effective shear viscosity in two-phase flow for arbitrary volume fractions",
+    "category": "stochastic_processes"
+  },
+  {
+    "doi": "10.1016/0009-2614(83)87539-3",
+    "title": "Molecular solutes in nematic liquid crystals: Orientational order and electric field gradients",
+    "category": "stochastic_processes"
+  },
+  {
+    "doi": "10.1016/0009-2614(82)83026-1",
+    "title": "Dispersive and other second-order terms in exciton—phonon coupling",
+    "category": "stochastic_processes"
+  },
+  {
+    "doi": "10.1016/0009-2614(82)83164-3",
+    "title": "A selected ion flow tube study of the reactions of the gaseous ion CO+2 at 298 K",
+    "category": "stochastic_processes"
+  },
+  {
+    "doi": "10.1016/0009-2614(82)83343-5",
+    "title": "A selected ion flow tube study of the reactions of the gaseous ion HCl+ at 295 K",
+    "category": "stochastic_processes"
+  },
+  {
+    "doi": "10.1016/0009-2614(82)83378-2",
+    "title": "Comment on the reported observation of the “raman spectrum of the phenoxy radical” in stopped flow experiments",
+    "category": "stochastic_processes"
+  },
+  {
+    "doi": "10.1016/0009-2614(82)83634-8",
+    "title": "A new functional for variational calculation of atomic and molecular second-order correlation energies",
+    "category": "stochastic_processes"
+  },
+  {
+    "doi": "10.1016/0009-2614(80)80555-0",
+    "title": "Integral cross sections for the reaction F + H2, (vi = 0) → HF(vf = 0,1,2,3) + H: a quantum-mechanical calculation within the infinite order sudden approximation",
+    "category": "stochastic_processes"
+  },
+  {
+    "doi": "10.1016/0009-2614(80)85260-2",
+    "title": "Generalized contact transformations of a hamiltonian with a quasi-degenerate zero-order approximation. Application to accidental vibration- rotation resonances in molecules",
+    "category": "stochastic_processes"
+  },
+  {
+    "doi": "10.1016/0009-2614(81)80105-4",
+    "title": "Forward scattering in systems with non-central potentials: an analysis of the infinite order sudden approximation",
+    "category": "stochastic_processes"
+  },
+  {
+    "doi": "10.1016/0009-2614(81)80128-5",
+    "title": "Higher-order centrifugal distortion effects in ONCl",
+    "category": "stochastic_processes"
+  },
+  {
+    "doi": "10.1016/0009-2614(81)80236-9",
+    "title": "The calculation of second-order molecular properties at the CI level of accuracy. The magnetisability of LiH",
+    "category": "stochastic_processes"
+  },
+  {
+    "doi": "10.1016/0009-2614(81)85039-7",
+    "title": "Polydispersity and the colloidal order-disorder transition",
+    "category": "stochastic_processes"
+  },
+  {
+    "doi": "10.1016/0009-2614(81)85117-2",
+    "title": "The conjugate gradient method applied to the direct second-order minimization of energy",
+    "category": "stochastic_processes"
+  },
+  {
+    "doi": "10.1016/0009-2614(81)85129-9",
+    "title": "A classical reactive study within the infinite order sudden approximation: integral cross sections for the reactions F + H2vi = 0) → HF(vf = 0,1,2,3) + H",
+    "category": "stochastic_processes"
+  },
+  {
+    "doi": "10.1016/0009-2614(81)85247-5",
+    "title": "Determination of orientational order in submonolayer butane films adsorbed on graphite by elastic neutron diffraction",
+    "category": "stochastic_processes"
+  },
+  {
+    "doi": "10.1016/0009-2614(81)85561-3",
+    "title": "Complete fourth-order calculations of the correlation energy of closed-shell molecules by diagrammatic RSPT",
+    "category": "stochastic_processes"
+  },
+  {
+    "doi": "10.1016/0009-2614(81)85619-9",
+    "title": "Use of continued fractions for the calculation of higher-order terms in a perturbation system",
+    "category": "stochastic_processes"
+  },
+  {
+    "doi": "10.1016/0009-2614(79)80092-5",
+    "title": "The fast CI method for second-order properties",
+    "category": "stochastic_processes"
+  },
+  {
+    "doi": "10.1016/0009-2614(79)85204-5",
+    "title": "A deuterium NMR study of orientational order in camphor",
+    "category": "stochastic_processes"
+  },
+  {
+    "doi": "10.1016/0009-2614(79)87110-9",
+    "title": "The role of fourth-order terms in MBPT calculations of the correlation energy",
+    "category": "stochastic_processes"
+  },
+  {
+    "doi": "10.1016/0009-2614(79)87220-6",
+    "title": "Integral total reactive cross section calculations within the infinite order sudden approximation",
+    "category": "stochastic_processes"
+  },
+  {
+    "doi": "10.1016/0009-2614(80)80088-1",
+    "title": "Charge density flow as a driving force of distortion in excited protonated azaaromatics",
+    "category": "stochastic_processes"
+  },
+  {
+    "doi": "10.1016/0009-2614(80)80187-4",
+    "title": "Rapid interspecies energy flow between vibrationally excited SF6 and the asymmetric stretch of N2O",
+    "category": "stochastic_processes"
+  },
+  {
+    "doi": "10.1016/0009-2614(80)80220-x",
+    "title": "Migration of pyrene between lipid vesicles in aqueous solution. a stopped-flow study",
+    "category": "stochastic_processes"
+  },
+  {
+    "doi": "10.1016/0009-2614(80)80244-2",
+    "title": "Stopped-flow study of the gas-phase reactions of ozone with organic sulfides: thiirane",
+    "category": "stochastic_processes"
+  },
+  {
+    "doi": "10.1016/0009-2614(80)85050-0",
+    "title": "Zeroth-order exchange energy as a criterion for optimized atomic basis sets in interatomic force calculations. Application to He2",
+    "category": "stochastic_processes"
+  },
+  {
+    "doi": "10.1016/0009-2614(80)85297-3",
+    "title": "The inclusion of high-order replacements in configuration interaction calculations. Application to H3O+ inversion barrier",
+    "category": "stochastic_processes"
+  },
+  {
+    "doi": "10.1016/0009-2614(78)80019-0",
+    "title": "Comments on the geometric approximation to the second-order perturbed energies",
+    "category": "stochastic_processes"
+  },
+  {
+    "doi": "10.1016/0009-2614(78)80275-9",
+    "title": "Intramolecular memory effects in second-order optical processes",
+    "category": "stochastic_processes"
+  },
+  {
+    "doi": "10.1016/0009-2614(78)85643-7",
+    "title": "Symmetry considerations in closed first-order kinetic systems",
+    "category": "stochastic_processes"
+  },
+  {
+    "doi": "10.1016/0009-2614(79)80429-7",
+    "title": "17O quadrupole resonance in ice Ih: Evidence for proton tunneling and caxis order",
+    "category": "stochastic_processes"
+  },
+  {
+    "doi": "10.1016/0009-2614(79)80648-x",
+    "title": "A simple titration technique for determining atomic hydrogen concentrations in fast flow discharge systems",
+    "category": "stochastic_processes"
+  },
+  {
+    "doi": "10.1016/0009-2614(79)80661-2",
+    "title": "The third-order dynamic electric susceptibility of the hydrogen molecule",
+    "category": "stochastic_processes"
+  },
+  {
+    "doi": "10.1016/0009-2614(79)80668-5",
+    "title": "Resonant transfer of the nuclear spin dipolar order in the rotating frame",
+    "category": "stochastic_processes"
+  },
+  {
+    "doi": "10.1016/0009-2614(79)80747-2",
+    "title": "A multilevel description of the magnetoviscosity and flow birefringence in polyatomic gases",
+    "category": "stochastic_processes"
+  },
+  {
+    "doi": "10.1016/0009-2614(79)87006-2",
+    "title": "Validity of the rotating wave approximation for high-order molecular multiphoton processes",
+    "category": "stochastic_processes"
+  },
+  {
+    "doi": "10.1016/0009-2614(77)80697-0",
+    "title": "Second-order MS-MA calculations for the triplet state of H2 in the van der Waals region",
+    "category": "stochastic_processes"
+  },
+  {
+    "doi": "10.1016/0009-2614(77)85145-2",
+    "title": "Bound diatomic molecules with zero bond-order",
+    "category": "stochastic_processes"
+  },
+  {
+    "doi": "10.1016/0009-2614(78)80076-1",
+    "title": "Establishment of the steady state in the flow pyrolysis of neopentane; determination of individual rate constants",
+    "category": "stochastic_processes"
+  },
+  {
+    "doi": "10.1016/0009-2614(78)80124-9",
+    "title": "Symmetry considerations in closed first-order kinetic systems",
+    "category": "stochastic_processes"
+  },
+  {
+    "doi": "10.1016/0009-2614(78)85420-7",
+    "title": "Second-order correlation correction to the coupled Hartree-Fock polarizability of Be",
+    "category": "stochastic_processes"
+  },
+  {
+    "doi": "10.1016/0009-2614(76)80362-4",
+    "title": "A NMR study of tetrathiofulvalene and tetracyanoquinodimethane: relative proton geometries and order parameters using nematic solvents; carbon-proton spin spin coupling constants for TTF",
+    "category": "stochastic_processes"
+  },
+  {
+    "doi": "10.1016/0009-2614(76)80650-1",
+    "title": "Chain dynamics and residual order in the isotropic phase of a smectic liquid crystal",
+    "category": "stochastic_processes"
+  },
+  {
+    "doi": "10.1016/0009-2614(76)80692-6",
+    "title": "The   power law for high order multiphoton processes",
+    "category": "stochastic_processes"
+  },
+  {
+    "doi": "10.1016/0009-2614(77)80019-5",
+    "title": "Pressure induced change of order of cholesteric-smectic-A phase transition",
+    "category": "stochastic_processes"
+  },
+  {
+    "doi": "10.1016/0009-2614(77)80048-1",
+    "title": "Second order Stark shift of zero-field transitions in protonated and deuterated p-benzoquinones",
+    "category": "stochastic_processes"
+  },
+  {
+    "doi": "10.1016/0009-2614(77)80247-9",
+    "title": "Extremal properties and bounds to second-order MSMA energy",
+    "category": "stochastic_processes"
+  },
+  {
+    "doi": "10.1016/0009-2614(77)80639-8",
+    "title": "A study of the second order phase transition in biphenyl at 40 K through raman spectroscopy",
+    "category": "stochastic_processes"
+  },
+  {
+    "doi": "10.1016/0009-2614(77)85307-4",
+    "title": "Lowest order corrections to excitation energies",
+    "category": "stochastic_processes"
+  },
+  {
+    "doi": "10.1016/0009-2614(75)85258-4",
+    "title": "Second order Stark effect on the optically detected signals of the zero-field transitions of the triplet state",
+    "category": "stochastic_processes"
+  },
+  {
+    "doi": "10.1016/0009-2614(75)85462-5",
+    "title": "First-order phase diagram of thiourea and raman spectroscopy",
+    "category": "stochastic_processes"
+  },
+  {
+    "doi": "10.1016/0009-2614(75)85629-6",
+    "title": "A hard sphere model for order-disorder transitions in colloidal dispersions",
+    "category": "stochastic_processes"
+  },
+  {
+    "doi": "10.1016/0009-2614(75)85677-6",
+    "title": "Surface deactivation of excited molecules in a circular cylinder with diffusion, convection, and first order chemical reaction",
+    "category": "stochastic_processes"
+  },
+  {
+    "doi": "10.1016/0009-2614(75)85772-1",
+    "title": "Third order electric polarizabilities of the H2-molecule and CC and CH σ-bonds",
+    "category": "stochastic_processes"
+  },
+  {
+    "doi": "10.1016/0009-2614(76)80171-6",
+    "title": "EPR study of the orientational order and molecular dynamics in the smectic A and smectic B phase of a liquid crystal",
+    "category": "stochastic_processes"
+  },
+  {
+    "doi": "10.1016/0009-2614(76)80189-3",
+    "title": "Propagation of electrohydrodynamic flow fronts generated by bipolar injection in liquid anthracene",
+    "category": "stochastic_processes"
+  },
+  {
+    "doi": "10.1016/0009-2614(76)80232-1",
+    "title": "High order corrections to vibrational energy transfer in collisions between two diatomic molecules",
+    "category": "stochastic_processes"
+  },
+  {
+    "doi": "10.1016/0039-9140(62)80194-5",
+    "title": "Potentiometric determination of vanadiumIV with ceriumIV sulphate at room temperature Simultaneous differential potentiometric titration of ironII and vanadiumIV at room temperature",
+    "category": "stochastic_calculus"
+  },
+  {
+    "doi": "10.1006/ffta.1997.0197",
+    "title": "Some Systems of Diagonal Equations over Finite Fields",
+    "category": "stochastic_calculus"
+  },
+  {
+    "doi": "10.1006/fgbi.1997.1028",
+    "title": "Positioning of Nuclei in the Secondary Mycelium ofSchizophyllum communein Relation to Differential Gene Expression",
+    "category": "stochastic_calculus"
+  },
+  {
+    "doi": "10.1016/0040-6031(94)80136-3",
+    "title": "Application of differential scanning calorimetry to the study of latex stability",
+    "category": "stochastic_calculus"
+  },
+  {
+    "doi": "10.1016/0040-6031(94)80145-2",
+    "title": "On the validity of the steady-state approximation and of two-term rate equations in non-isothermal kinetics. Reply to H.P. Nawada",
+    "category": "stochastic_calculus"
+  },
+  {
+    "doi": "10.1016/0040-6031(94)80204-1",
+    "title": "Dynamic behaviour of power-compensated differential scanning calorimeters. Part 3. The influence of material properties (an error evaluation)",
+    "category": "stochastic_calculus"
+  },
+  {
+    "doi": "10.1016/0040-6031(94)80205-x",
+    "title": "Dynamic behaviour of power-compensated differential scanning calorimeters. Part 4. The influence of changes in material properties",
+    "category": "stochastic_calculus"
+  },
+  {
+    "doi": "10.1016/0040-6031(94)80215-7",
+    "title": "Determination of polymeric sulfur stability by differential scanning calorimetry",
+    "category": "stochastic_calculus"
+  },
+  {
+    "doi": "10.1016/0040-6031(94)87019-5",
+    "title": "Selection of the kinetic equations for isothermal conditions by means of statistical criteria",
+    "category": "stochastic_calculus"
+  },
+  {
+    "doi": "10.1016/0040-6031(92)80138-m",
+    "title": "Denaturation versus pH of lyzozyme and biosynthetic human growth hormone by differential scanning calorimetry and circular dichroism: a comparative study",
+    "category": "stochastic_calculus"
+  },
+  {
+    "doi": "10.1016/0040-6031(92)80209-f",
+    "title": "New kinetic equations in order to describe solid-gas decompositions",
+    "category": "stochastic_calculus"
+  },
+  {
+    "doi": "10.1016/0040-6031(92)80220-q",
+    "title": "Subambient applications of differential thermal analysis for the determination of vapor pressure",
+    "category": "stochastic_calculus"
+  },
+  {
+    "doi": "10.1016/0040-6031(92)80279-6",
+    "title": "The search for novel energy storage materials using differential scanning calorimetry",
+    "category": "stochastic_calculus"
+  },
+  {
+    "doi": "10.1016/0040-6031(92)85288-7",
+    "title": "Cyclic voltametry and differential scanning calorimetry of lubricating oils: amine antioxidants",
+    "category": "stochastic_calculus"
+  },
+  {
+    "doi": "10.1016/0040-6031(92)85294-6",
+    "title": "Effects of sugars and polyols on the gel-sol transition of agarose by differential scanning calorimetry",
+    "category": "stochastic_calculus"
+  },
+  {
+    "doi": "10.1016/0040-6031(92)87001-q",
+    "title": "Heat capacity estimations using equations of state",
+    "category": "stochastic_calculus"
+  },
+  {
+    "doi": "10.1016/0040-6031(93)80039-d",
+    "title": "Differential scanning calorimetric and Raman studies of phase transition V ⇌ IV of ammonium nitrate",
+    "category": "stochastic_calculus"
+  },
+  {
+    "doi": "10.1016/0040-6031(93)80047-e",
+    "title": "Thermal hazards: Calculating adiabatic behaviour from differential scanning calorimetry (DSC) data",
+    "category": "stochastic_calculus"
+  },
+  {
+    "doi": "10.1016/0040-6031(93)80050-k",
+    "title": "Monitoring wax crystallisation in diesel using differential scanning calorimetry (DSC) and microcalorimetry",
+    "category": "stochastic_calculus"
+  },
+  {
+    "doi": "10.1016/0040-6031(93)80124-s",
+    "title": "Reduced equations to estimate kinetic parameters from non-isothermal TG-DTG or DSC curves",
+    "category": "stochastic_calculus"
+  },
+  {
+    "doi": "10.1016/0040-6031(93)80454-i",
+    "title": "Differential isothermal rotating microcalorimeter: realization and evaluation",
+    "category": "stochastic_calculus"
+  },
+  {
+    "doi": "10.1016/0040-6031(93)80458-m",
+    "title": "Kinetic study by differential scanning calorimetry of the thermal decomposition of ethyl 2-i-butylperoxymethyl propenoate in hydrogen donor solvents",
+    "category": "stochastic_calculus"
+  },
+  {
+    "doi": "10.1016/0040-6031(93)80507-7",
+    "title": "Deposit formation in aero engines—investigation by pressure differential scanning calorimetry (PDSC)",
+    "category": "stochastic_calculus"
+  },
+  {
+    "doi": "10.1016/0040-6031(93)80519-g",
+    "title": "New equations for kinetic analysis of non-isothermal reactions",
+    "category": "stochastic_calculus"
+  },
+  {
+    "doi": "10.1016/0040-6031(94)80077-4",
+    "title": "On two-term rate equations in non-isothermal kinetics",
+    "category": "stochastic_calculus"
+  },
+  {
+    "doi": "10.1016/0040-6031(94)80267-x",
+    "title": "A simple method of kinetic model discrimination. Part 1. Analysis of differential non-isothermal data",
+    "category": "stochastic_calculus"
+  },
+  {
+    "doi": "10.1016/0040-6031(94)85132-8",
+    "title": "Simultaneous thermogravimetry—differential thermal analysis—mass spectrometry (TG—DTA—MS) using a heated capillary interface",
+    "category": "stochastic_calculus"
+  },
+  {
+    "doi": "10.1016/0040-6031(94)85133-6",
+    "title": "Polymorphism by differential scanning calorimetry",
+    "category": "stochastic_calculus"
+  },
+  {
+    "doi": "10.1016/0040-6031(90)80596-q",
+    "title": "Determination of spontaneous ignition temperatures of edible oils and fats by pressure differential scanning calorimetry",
+    "category": "stochastic_calculus"
+  },
+  {
+    "doi": "10.1016/0040-6031(91)80011-7",
+    "title": "Temperature-programmed oxidative decomposition (TPOD) technique for the characterisation of supported metal clusters: a comparison with differential thermal gravimetry (DTG) technique",
+    "category": "stochastic_calculus"
+  },
+  {
+    "doi": "10.1016/0040-6031(91)80079-x",
+    "title": "Kinetic studies on crystallization of CaO · P2O5 glass by differential thermal analysis",
+    "category": "stochastic_calculus"
+  },
+  {
+    "doi": "10.1016/0040-6031(91)80139-a",
+    "title": "Simultaneous measurements of acoustic emission and differential thermal analysis for different KClO4 samples",
+    "category": "stochastic_calculus"
+  },
+  {
+    "doi": "10.1016/0040-6031(91)80245-e",
+    "title": "NaCl-H2O Systems at temperatures below 273 k, studied by differential scanning calorimetry",
+    "category": "stochastic_calculus"
+  },
+  {
+    "doi": "10.1016/0040-6031(91)80310-f",
+    "title": "Temperature gradient in differential scanning calorimetry",
+    "category": "stochastic_calculus"
+  },
+  {
+    "doi": "10.1016/0040-6031(91)80467-w",
+    "title": "Differential scanning calorimetry of the triphosphoinositide-water system",
+    "category": "stochastic_calculus"
+  },
+  {
+    "doi": "10.1016/0040-6031(91)87181-u",
+    "title": "Influence of liming on microbial degradation of pine needles. Differential scanning calorimetrical investigations",
+    "category": "stochastic_calculus"
+  },
+  {
+    "doi": "10.1016/0040-6031(91)87198-6",
+    "title": "The use of differential scanning calorimetry in chemical education",
+    "category": "stochastic_calculus"
+  },
+  {
+    "doi": "10.1016/0040-6031(91)87214-h",
+    "title": "Effect of decationation and dealumination of zeolite Y on its acidity as assessed by ammonia desorption measured by differential scanning calorimetry (DSC)",
+    "category": "stochastic_calculus"
+  },
+  {
+    "doi": "10.1016/0040-6031(92)80063-3",
+    "title": "Measurements of accurate specific heats of metallic glasses by differential scanning calorimetry (DSC)",
+    "category": "stochastic_calculus"
+  },
+  {
+    "doi": "10.1016/0040-6031(92)80064-4",
+    "title": "Measurements of accurate specific heats of metallic glasses by differential scanning calorimetry (DSC).",
+    "category": "stochastic_calculus"
+  },
+  {
+    "doi": "10.1016/0040-6031(92)80066-6",
+    "title": "Determination of Ca(OH)2 in hydrated cement paste by differential scanning calorimetry",
+    "category": "stochastic_calculus"
+  },
+  {
+    "doi": "10.1016/0040-6031(92)80111-9",
+    "title": "A new master plot using the differential method in kinetic analysis of non-isothermal TG data",
+    "category": "stochastic_calculus"
+  },
+  {
+    "doi": "10.1016/0040-6031(92)85112-9",
+    "title": "Differential thermal analysis, thermogravimetry and in-source pyrolysis-mass spectrometry studies on the formation of soil organic matter",
+    "category": "stochastic_calculus"
+  },
+  {
+    "doi": "10.1016/0040-6031(92)85171-q",
+    "title": "Acid properties of silica and alumina surfaces as probed by thermogravimetry and differential scanning calorimetry of temperature-programmed desorption of pyridine",
+    "category": "stochastic_calculus"
+  },
+  {
+    "doi": "10.1016/0040-6031(92)87056-g",
+    "title": "The use of the derivative differential thermal analysis curve to compute the kinetic parameters of a reaction",
+    "category": "stochastic_calculus"
+  },
+  {
+    "doi": "10.1016/0040-6031(89)85004-x",
+    "title": "Structural relaxation, glass transition and crystallization of Cu-Zr amorphous ribbons studied by dilatometry and differential scanning calorimetry",
+    "category": "stochastic_calculus"
+  },
+  {
+    "doi": "10.1016/0040-6031(89)85126-3",
+    "title": "Mixed interaction terms in the use of pitzer equations: application to the heat capacities of the reciprocal system Na+/K+/Cl−/SO42−/H2O at high temperatures",
+    "category": "stochastic_calculus"
+  },
+  {
+    "doi": "10.1016/0040-6031(89)85403-6",
+    "title": "Comparison of benedict-webb-rubin and starling equations of state for use in p-v-t calculations of binary mixtures",
+    "category": "stochastic_calculus"
+  },
+  {
+    "doi": "10.1016/0040-6031(89)85425-5",
+    "title": "Potential errors in the quantitative determination of hydrated calcium sulphates in cement by differential scanning calorimetry",
+    "category": "stochastic_calculus"
+  },
+  {
+    "doi": "10.1016/0040-6031(89)87095-9",
+    "title": "Detection of unidentifiable changes in zeolite-y via treatment with NH4NO3 using differential scanning calorimetry (DSC)",
+    "category": "stochastic_calculus"
+  },
+  {
+    "doi": "10.1016/0040-6031(89)87141-2",
+    "title": "Analysis of a martensitic transformation by optical microscopy, acoustic emission detection, resistance measurements and differential scanning calorimetry",
+    "category": "stochastic_calculus"
+  },
+  {
+    "doi": "10.1016/0040-6031(90)80051-y",
+    "title": "Investigation of zeolite-y forms using differential scanning calorimetry and electrical conductivity",
+    "category": "stochastic_calculus"
+  },
+  {
+    "doi": "10.1016/0040-6031(90)80115-f",
+    "title": "Modeling differential scanning calorimetry",
+    "category": "stochastic_calculus"
+  },
+  {
+    "doi": "10.1016/0040-6031(90)80381-8",
+    "title": "Thermal characterization of a polyethyleneglycol (PEG)-derivative induced vesicle fusion as revealed by high sensitivity differential scanning calorimetry",
+    "category": "stochastic_calculus"
+  },
+  {
+    "doi": "10.1016/0040-6031(90)80382-9",
+    "title": "A differential scanning calorimetric study of the conformat ional transitions of several kinds of (1→6) branched (1→3)-β-d-glucans in a mixture of water and dimethylsulfoxide",
+    "category": "stochastic_calculus"
+  },
+  {
+    "doi": "10.1016/0040-6031(90)80391-b",
+    "title": "The conformational change of DNA in aqueous alcohol solutions containing metallic ions determined by using differential scanning calorimeter",
+    "category": "stochastic_calculus"
+  },
+  {
+    "doi": "10.1016/0040-6031(87)80066-7",
+    "title": "Differential scanning calorimetry probes acidity strength distribution in catalytic materials",
+    "category": "stochastic_calculus"
+  },
+  {
+    "doi": "10.1016/0040-6031(87)80071-0",
+    "title": "Some problems concerning the mathematical theory of non-isothermal kinetics. II. primary isothermal differential kinetic equations (PIDKEs)",
+    "category": "stochastic_calculus"
+  },
+  {
+    "doi": "10.1016/0040-6031(87)80183-1",
+    "title": "Thermal power measurements in a differential-heat-conduction-scanning calorimeter at low temperature-scanning rates",
+    "category": "stochastic_calculus"
+  },
+  {
+    "doi": "10.1016/0040-6031(88)80029-7",
+    "title": "Differential scanning calorimetry in the saccharification of cellulose",
+    "category": "stochastic_calculus"
+  },
+  {
+    "doi": "10.1016/0040-6031(88)80067-4",
+    "title": "The complexation of cyclic polyethers and a series of equations for determination of equilibrium constants",
+    "category": "stochastic_calculus"
+  },
+  {
+    "doi": "10.1016/0040-6031(88)80073-x",
+    "title": "Differential scanning calorimetry as a tool for evaluating preparation techniques, and detecting impurities, metastable states, etc. in silver mercury iodide (Ag2HgI4)",
+    "category": "stochastic_calculus"
+  },
+  {
+    "doi": "10.1016/0040-6031(88)85221-3",
+    "title": "Characterisation of aged paint films by differential scanning calorimetry",
+    "category": "stochastic_calculus"
+  },
+  {
+    "doi": "10.1016/0040-6031(88)85237-7",
+    "title": "Simultaneous differential scanning calorimetry and reflected light intensity measurements in polymer studies",
+    "category": "stochastic_calculus"
+  },
+  {
+    "doi": "10.1016/0040-6031(88)85262-6",
+    "title": "Principles of the optical differential thermal analysis (ODTA)",
+    "category": "stochastic_calculus"
+  },
+  {
+    "doi": "10.1016/0040-6031(88)85263-8",
+    "title": "Applications of the optical-differential thermal analysis",
+    "category": "stochastic_calculus"
+  },
+  {
+    "doi": "10.1016/0040-6031(88)85363-2",
+    "title": "Thermal degradation of transition metal carbonyl complexes. part iii. thermogravimetric and differential scanning calorimetric studies of triphenylphosphine pentacarbonyls of chromium, molybdenum and tungsten",
+    "category": "stochastic_calculus"
+  },
+  {
+    "doi": "10.1016/0040-6031(88)87151-x",
+    "title": "True differential microcalorimetric study of the structure of bimetallic catalyst particles",
+    "category": "stochastic_calculus"
+  },
+  {
+    "doi": "10.1016/0040-6031(88)87211-3",
+    "title": "Study of an order-disorder transition by differential scanning calorimetry",
+    "category": "stochastic_calculus"
+  },
+  {
+    "doi": "10.1016/0040-6031(88)87222-8",
+    "title": "Quantitative thermal characterization of carbon-epoxy composites using differential scanning calorimetry and thermogravimetric analysis",
+    "category": "stochastic_calculus"
+  },
+  {
+    "doi": "10.1016/0040-6031(88)87254-x",
+    "title": "A method for the determination of thermal conductivity of sheet materials by differential scanning calorimetry (DSC)",
+    "category": "stochastic_calculus"
+  },
+  {
+    "doi": "10.1016/0040-6031(88)87271-x",
+    "title": "Differential scanning calorimetric study of low melting organic chlorogallate systems",
+    "category": "stochastic_calculus"
+  },
+  {
+    "doi": "10.1016/0040-6031(88)87285-x",
+    "title": "Differential scanning calorimetry leads to high precision for water in zeolites determined by thermogravimetry",
+    "category": "stochastic_calculus"
+  },
+  {
+    "doi": "10.1016/0040-6031(88)87355-6",
+    "title": "Early thermometry and differential thermometry",
+    "category": "stochastic_calculus"
+  },
+  {
+    "doi": "10.1016/0040-6031(88)87377-5",
+    "title": "Application of integral equations with superstrong singularity to steady state heat conduction",
+    "category": "stochastic_calculus"
+  },
+  {
+    "doi": "10.1016/0040-6031(89)87227-2",
+    "title": "Calorimetric heat of transition assignments by microcomputer-based differential thermal analysis",
+    "category": "stochastic_calculus"
+  },
+  {
+    "doi": "10.1016/0040-6031(89)87228-4",
+    "title": "Calorimetric heat of transition assignments by microcomputer-based differential thermal analysis",
+    "category": "stochastic_calculus"
+  },
+  {
+    "doi": "10.1016/0040-6031(89)87280-6",
+    "title": "Acid sites strength distribution in heteropoly acids by differential scanning calorimetry",
+    "category": "stochastic_calculus"
+  },
+  {
+    "doi": "10.1016/0040-6031(89)87292-2",
+    "title": "Wide range determination of thermal conductivity by differential scanning calorimetry",
+    "category": "stochastic_calculus"
+  },
+  {
+    "doi": "10.1016/0040-6031(85)85126-1",
+    "title": "Studies on mechanism of high-temperature oxidation of molybdenum, tungsten, and zirconium disilicidbs by differential thermal analysis",
+    "category": "stochastic_calculus"
+  },
+  {
+    "doi": "10.1016/0040-6031(85)85153-4",
+    "title": "Cement raw mix characterization by differential thermal analysis",
+    "category": "stochastic_calculus"
+  },
+  {
+    "doi": "10.1016/0040-6031(85)85260-6",
+    "title": "Results of a round robin experiment on the crlibration of differential Scanning calorimeters",
+    "category": "stochastic_calculus"
+  },
+  {
+    "doi": "10.1016/0040-6031(85)85301-6",
+    "title": "Differential thermal analysis - evolved gas analysis of synthetic goethite",
+    "category": "stochastic_calculus"
+  },
+  {
+    "doi": "10.1016/0040-6031(86)85013-4",
+    "title": "High-pressure differential scanning calorimetry (DSC) investigations at low temperatures: solid-solid and solid-liquid phase transformations of some molecular crystals up to 1750 bar",
+    "category": "stochastic_calculus"
+  },
+  {
+    "doi": "10.1016/0040-6031(86)85034-1",
+    "title": "The application of differential scanning calorimetry to mineralogical analysis",
+    "category": "stochastic_calculus"
+  },
+  {
+    "doi": "10.1016/s0005-1098(99)00045-x",
+    "title": "Discrete adaptive sliding-mode control of a class of stochastic systems",
+    "category": "financial_math"
+  },
+  {
+    "doi": "10.1016/s0005-1098(99)00066-7",
+    "title": "Optimal production with preemption to meet stochastic demand",
+    "category": "financial_math"
+  },
+  {
+    "doi": "10.1016/s0005-1098(99)00135-1",
+    "title": "Resource pricing and the evolution of congestion control",
+    "category": "financial_math"
+  },
+  {
+    "doi": "10.1016/0920-4105(96)83753-3",
+    "title": "Stochastic modeling and geostatistics — Principles, methods, and case studies",
+    "category": "financial_math"
+  },
+  {
+    "doi": "10.1016/0966-6923(95)00023-2",
+    "title": "Congestion pricing and the future of transit",
+    "category": "financial_math"
+  },
+  {
+    "doi": "10.1016/s0047-2727(97)00059-5",
+    "title": "When are anonymous congestion charges consistent with marginal cost pricing?",
+    "category": "financial_math"
+  },
+  {
+    "doi": "10.1016/s1369-703x(98)00029-1",
+    "title": "Stochastic modeling of controlled-drug release",
+    "category": "financial_math"
+  },
+  {
+    "doi": "10.1016/0024-3795(95)00111-4",
+    "title": "Singular values, doubly stochastic matrices, and applications",
+    "category": "financial_math"
+  },
+  {
+    "doi": "10.1016/s0301-6226(98)00177-8",
+    "title": "Stochastic simulation of sire selection strategies in North-Swedish and Norwegian cold-blooded trotters",
+    "category": "financial_math"
+  },
+  {
+    "doi": "10.1016/0303-2647(95)01577-9",
+    "title": "Oscillatory, stochastic and chaotic growth rate fluctuations in permittistatically controlled yeast cultures",
+    "category": "financial_math"
+  },
+  {
+    "doi": "10.1016/0303-2647(96)01604-8",
+    "title": "Evolutionary strategies of stochastic learning automata in the prisoner's dilemma",
+    "category": "financial_math"
+  },
+  {
+    "doi": "10.1016/0303-2647(96)01627-9",
+    "title": "A stochastic model for interconnected neurons",
+    "category": "financial_math"
+  },
+  {
+    "doi": "10.1016/s0893-6080(99)00078-7",
+    "title": "A regularization approach to continuous learning with an application to financial derivatives pricing",
+    "category": "financial_math"
+  },
+  {
+    "doi": "10.1016/0168-9002(95)01350-4",
+    "title": "A study of the influence of the stochastic process on the synchrotron oscillations of a single electron circulated in the VEPP-3 storage ring",
+    "category": "financial_math"
+  },
+  {
+    "doi": "10.1016/s1352-2310(99)00379-9",
+    "title": "A Lagrangian stochastic diffusion method for inhomogeneous turbulence",
+    "category": "financial_math"
+  },
+  {
+    "doi": "10.1016/s1042-4431(00)00040-8",
+    "title": "Stochastic intramarginal interventions in target zones",
+    "category": "financial_math"
+  },
+  {
+    "doi": "10.1016/s0167-6377(98)00050-9",
+    "title": "Dual decomposition in stochastic integer programming",
+    "category": "financial_math"
+  },
+  {
+    "doi": "10.1016/s0167-6377(99)00018-8",
+    "title": "Managing individual customer service constraints under stochastic demand",
+    "category": "financial_math"
+  },
+  {
+    "doi": "10.1016/s0992-5945(97)84741-1",
+    "title": "Nouvelle generation de milieux de culture permettant l'isolement et l'identification de bacteries et de levures",
+    "category": "financial_math"
+  },
+  {
+    "doi": "10.1016/s0992-5945(97)89145-3",
+    "title": "14 congrès international sur la thrombose",
+    "category": "financial_math"
+  },
+  {
+    "doi": "10.1016/s0378-4371(99)00080-1",
+    "title": "American option pricing in Gauss–Markov interest rate models",
+    "category": "financial_math"
+  },
+  {
+    "doi": "10.1016/s0378-4371(99)00149-1",
+    "title": "Some results and a conjecture for Manna's stochastic sandpile model",
+    "category": "financial_math"
+  },
+  {
+    "doi": "10.1016/0375-9601(96)00291-5",
+    "title": "Stochastic resonance in a one-dimensional Ising model",
+    "category": "financial_math"
+  },
+  {
+    "doi": "10.1016/s0375-9601(96)00802-x",
+    "title": "Noise amplification in a stochastic Ikeda model",
+    "category": "financial_math"
+  },
+  {
+    "doi": "10.1016/s0375-9601(97)00660-9",
+    "title": "Supersymmetry in stochastic processes with higher-order time derivatives",
+    "category": "financial_math"
+  },
+  {
+    "doi": "10.1016/s0032-0633(96)00064-5",
+    "title": "Catastrophic fragmentation as a stochastic process: sizes and shapes of fragments",
+    "category": "financial_math"
+  },
+  {
+    "doi": "10.1016/s0096-3003(01)00022-4",
+    "title": "Stochastic inversion and prediction applied to concrete overlay systems",
+    "category": "financial_math"
+  },
+  {
+    "doi": "10.1016/s0096-3003(01)00027-3",
+    "title": "An algorithm for solving bond pricing problem",
+    "category": "financial_math"
+  },
+  {
+    "doi": "10.1016/s0190-7409(01)00165-7",
+    "title": "Kinship care: an evolving service delivery option",
+    "category": "financial_math"
+  },
+  {
+    "doi": "10.1016/s0168-1605(01)00650-x",
+    "title": "Stochastic modelling of bacterial lag phase",
+    "category": "financial_math"
+  },
+  {
+    "doi": "10.1016/0261-5606(94)00012-p",
+    "title": "Siegel's paradox and the pricing of currency options",
+    "category": "financial_math"
+  },
+  {
+    "doi": "10.1016/s0266-8920(97)00003-9",
+    "title": "A state-of-the-art report on computational stochastic mechanics",
+    "category": "financial_math"
+  },
+  {
+    "doi": "10.1016/s0266-8920(98)00015-0",
+    "title": "A CDM analysis of stochastic ductile damage growth and reliability",
+    "category": "financial_math"
+  },
+  {
+    "doi": "10.1016/0009-2509(91)87012-2",
+    "title": "Stochastic analysis of stepwise cellulose degradation",
+    "category": "financial_math"
+  },
+  {
+    "doi": "10.1016/0009-2509(92)85082-m",
+    "title": "A stochastic dispersion model in gas-liquid flow systems",
+    "category": "financial_math"
+  },
+  {
+    "doi": "10.1016/s0893-6080(96)00110-4",
+    "title": "Non-linear Feature Extraction by Redundancy Reduction in an Unsupervised Stochastic Neural Network",
+    "category": "financial_math"
+  },
+  {
+    "doi": "10.1016/s0191-2615(01)00014-5",
+    "title": "Scheduling dial-a-ride paratransit under time-varying, stochastic congestion",
+    "category": "financial_math"
+  },
+  {
+    "doi": "10.1016/s0030-4018(98)00007-8",
+    "title": "Stochastic simulation of infrared non-Gaussian natural terrain imagery",
+    "category": "financial_math"
+  },
+  {
+    "doi": "10.1016/s0927-538x(96)00006-6",
+    "title": "Margin requirements and stock market volatility Another look at the case of Taiwan",
+    "category": "financial_math"
+  },
+  {
+    "doi": "10.1016/0375-9601(94)01008-i",
+    "title": "Stochastic resonance in two coupled bistable systems",
+    "category": "financial_math"
+  },
+  {
+    "doi": "10.1016/s0375-9601(97)00717-2",
+    "title": "The non-Markovian stochastic Schrödinger equation for open systems",
+    "category": "financial_math"
+  },
+  {
+    "doi": "10.1016/s0167-7152(98)00208-9",
+    "title": "Stochastic monotonicity properties of Bayes estimation of the population size for capture–recapture data",
+    "category": "financial_math"
+  },
+  {
+    "doi": "10.1016/s0304-4149(96)00010-5",
+    "title": "A limit theorem for occupation times of fractional Brownian motion",
+    "category": "financial_math"
+  },
+  {
+    "doi": "10.1016/s0304-4149(97)00108-7",
+    "title": "Estimates of Dirichlet heat kernels11Research supported by a Royal Society KCW Fellowship, NSFC and the State Education Commission of China.",
+    "category": "financial_math"
+  },
+  {
+    "doi": "10.1016/s0304-4149(98)00050-7",
+    "title": "Lower functions for the support of super-Brownian motion",
+    "category": "financial_math"
+  },
+  {
+    "doi": "10.1016/s0304-4149(98)00055-6",
+    "title": "Symmetric infinitely divisible processes with sample paths in Orlicz spaces and absolute continuity of infinitely divisible processes",
+    "category": "financial_math"
+  },
+  {
+    "doi": "10.1016/s0304-4149(98)00108-2",
+    "title": "Self-intersection local time of an S′(Rd)-valued process involving motions of two types",
+    "category": "financial_math"
+  },
+  {
+    "doi": "10.1016/s0304-4149(99)00020-4",
+    "title": "Corrigendum to “Stability in D of martingales and backward equations under discretization of filtration”",
+    "category": "financial_math"
+  },
+  {
+    "doi": "10.1016/s0308-5961(98)00067-6",
+    "title": "Pricing policy and regulation in the Greek telecommunications market",
+    "category": "financial_math"
+  },
+  {
+    "doi": "10.1016/s0262-1762(00)80116-9",
+    "title": "Thick hazardous liquids get the mag-drive option",
+    "category": "financial_math"
+  },
+  {
+    "doi": "10.1016/0009-2509(79)85136-2",
+    "title": "Stochastic diffusion model of non-ideal mixing in a horizontal drum mixer",
+    "category": "financial_math"
+  },
+  {
+    "doi": "10.1016/0009-2509(81)85013-0",
+    "title": "Application of a stochastic network pore model to oil-bearing rock with observations relevant to oil recovery",
+    "category": "financial_math"
+  },
+  {
+    "doi": "10.1016/0009-2509(89)85106-1",
+    "title": "Explicit relation between relative permeability and structural parameters in stochastic pore networks",
+    "category": "financial_math"
+  },
+  {
+    "doi": "10.1016/0167-7152(94)00136-v",
+    "title": "A Stochastic process arising in sequential experimentation",
+    "category": "financial_math"
+  },
+  {
+    "doi": "10.1016/s0304-4149(98)00014-3",
+    "title": "Additional logarithmic utility of an insider",
+    "category": "financial_math"
+  },
+  {
+    "doi": "10.1016/s0304-4149(99)00049-6",
+    "title": "Multi-type branching in varying environment",
+    "category": "financial_math"
+  },
+  {
+    "doi": "10.1016/s0304-4149(99)00061-7",
+    "title": "Stationary and self-similar processes driven by Lévy processes",
+    "category": "financial_math"
+  },
+  {
+    "doi": "10.1016/s0304-4149(99)00088-5",
+    "title": "Weak convergence of multivariate fractional processes",
+    "category": "financial_math"
+  },
+  {
+    "doi": "10.1016/s0099-1333(99)80018-4",
+    "title": "Costing and pricing in the digital age: A practical guide for information services",
+    "category": "financial_math"
+  },
+  {
+    "doi": "10.1016/s0022-4359(96)90019-6",
+    "title": "Aggregate versus product-specific pricing: Implications for franchise and traditional channels",
+    "category": "financial_math"
+  },
+  {
+    "doi": "10.1016/s0022-4359(96)90029-9",
+    "title": "Relating price sensitivity to retailer promotional variables and pricing policy: an empirical analysis",
+    "category": "financial_math"
+  },
+  {
+    "doi": "10.1016/s1090-9516(97)90012-2",
+    "title": "The pricing of export products: Why aren't managers satisfied with the results?",
+    "category": "financial_math"
+  },
+  {
+    "doi": "10.1016/s0191-2615(98)00033-2",
+    "title": "Stability of the stochastic equilibrium assignment problem: a dynamical systems approach",
+    "category": "financial_math"
+  },
+  {
+    "doi": "10.1016/s1366-5545(98)00020-9",
+    "title": "Dual sourced supply chains: the discount supplier option",
+    "category": "financial_math"
+  },
+  {
+    "doi": "10.1016/s1058-3300(97)90014-8",
+    "title": "Listing of put options: Is there any volatility effect?",
+    "category": "financial_math"
+  },
+  {
+    "doi": "10.1016/1062-9769(95)90064-0",
+    "title": "The pricing of risky corporate debt to be issued at par value",
+    "category": "financial_math"
+  },
+  {
+    "doi": "10.1016/1062-9769(95)90065-9",
+    "title": "The volatility effect of option listing: Some Canadian evidence",
+    "category": "financial_math"
+  },
+  {
+    "doi": "10.1016/1062-9769(95)90074-8",
+    "title": "Counterpoint: “Competition and value-of-service pricing in the residential real estate brokerage market”",
+    "category": "financial_math"
+  },
+  {
+    "doi": "10.1016/s0007-6813(96)90078-6",
+    "title": "Transfer pricing by multinational marketers: Risky business",
+    "category": "financial_math"
+  },
+  {
+    "doi": "10.1016/s1062-9769(96)90026-5",
+    "title": "Inflation and welfare in a stochastic production economy",
+    "category": "financial_math"
+  },
+  {
+    "doi": "10.1016/0924-2244(96)10029-7",
+    "title": "Composting: An alternative waste management option for food processing industries",
+    "category": "financial_math"
+  },
+  {
+    "doi": "10.1016/s1062-9408(96)90018-2",
+    "title": "Is monetary sovereignty an option for the small open economy?",
+    "category": "financial_math"
+  },
+  {
+    "doi": "10.1016/s0273-1223(97)00496-4",
+    "title": "A stochastic model for two-station hydraulics exhibiting transient impact",
+    "category": "financial_math"
+  },
+  {
+    "doi": "10.1016/s0305-750x(98)00112-0",
+    "title": "The participatory approach: Contradiction and co-option in Burkina Faso",
+    "category": "financial_math"
+  },
+  {
+    "doi": "10.1016/0005-1098(95)98495-r",
+    "title": "Local minima escape transients by stochastic gradient descent algorithms in blind adaptive equalizers",
+    "category": "financial_math"
+  },
+  {
+    "doi": "10.1016/0009-2509(69)85079-7",
+    "title": "A stochastic model for fluidized beds",
+    "category": "financial_math"
+  },
+  {
+    "doi": "10.1016/0009-2509(71)86054-2",
+    "title": "A generalized stochastic model for systems of first-order reactions—probability generating function approach",
+    "category": "financial_math"
+  },
+  {
+    "doi": "10.1016/0009-2509(72)80077-0",
+    "title": "A stochastic analysis of the extremes of micromixing in a non-steady-state continuous-flow chemical reactor",
+    "category": "financial_math"
+  },
+  {
+    "doi": "10.1016/0009-2509(74)87015-6",
+    "title": "Adaptation of the stochastic formulation of the surface rejuvenation model to turbulent convection heat transfer",
+    "category": "financial_math"
+  },
+  {
+    "doi": "10.1016/0009-2509(75)80036-4",
+    "title": "Hybrid computer modelling of a stochastic nonlinear dynamic system",
+    "category": "financial_math"
+  },
+  {
+    "doi": "10.1016/0168-9002(94)01620-8",
+    "title": "Neural networks with stochastic preprocessing for particle recognition in cosmic ray experiments",
+    "category": "financial_math"
+  },
+  {
+    "doi": "10.1016/s0167-7152(99)00166-2",
+    "title": "On the theory of high convexity stochastic orders",
+    "category": "financial_math"
+  },
+  {
+    "doi": "10.1016/0967-0637(95)00001-m",
+    "title": "Stochastic wave radiation by the Gulf Stream: numerical experiments",
+    "category": "financial_math"
+  },
+  {
+    "doi": "10.1016/s0167-6911(99)00084-5",
+    "title": "Output-feedback stabilization of stochastic nonlinear systems driven by noise of unknown covariance",
+    "category": "financial_math"
+  },
+  {
+    "doi": "10.1016/s0161-8938(98)00033-7",
+    "title": "Pricing in Electricity Markets",
+    "category": "financial_math"
+  },
+  {
+    "doi": "10.1016/0304-4149(95)00055-0",
+    "title": "Coupling and harmonic functions in the case of continuous time Markov processes",
+    "category": "financial_math"
+  },
+  {
+    "doi": "10.1016/s0024-3795(96)00248-0",
+    "title": "Minimum permanents on a face of the polytope of doubly stochastic matrices",
+    "category": "financial_math"
+  },
+  {
+    "doi": "10.1016/s1062-9408(99)00034-0",
+    "title": "International foreign exchange agreements and nominal exchange rate volatility: a GARCH application",
+    "category": "financial_math"
+  },
+  {
+    "doi": "10.1016/s0025-5564(01)00047-5",
+    "title": "A stochastic model for disease transmission in a managed herd, motivated by Neospora caninum amongst dairy cattle",
+    "category": "financial_math"
+  },
+  {
+    "doi": "10.1016/s0304-4068(00)00062-8",
+    "title": "Pricing issues with investment flows Applications to market models with frictions",
+    "category": "financial_math"
+  },
+  {
+    "doi": "10.1016/s0304-4068(01)00062-3",
+    "title": "Random fixed points in a stochastic Solow growth model",
+    "category": "financial_math"
+  },
+  {
+    "doi": "10.1016/s0377-2217(99)00188-5",
+    "title": "A nonparametric stochastic procedure for FMS evaluation",
+    "category": "financial_math"
+  },
+  {
+    "doi": "10.1016/s0341-8162(98)00093-9",
+    "title": "A stochastic hydro-geomorphological model for shallow landsliding due to rainstorm",
+    "category": "financial_math"
+  },
+  {
+    "doi": "10.1016/s0304-4149(00)00003-x",
+    "title": "On the volume of the supercritical super-Brownian sausage conditioned on survival",
+    "category": "financial_math"
+  },
+  {
+    "doi": "10.1016/s0167-2231(97)00009-2",
+    "title": "Labor-market flexibility and aggregate employment volatility",
+    "category": "financial_math"
+  },
+  {
+    "doi": "10.1016/s0304-4149(00)00014-4",
+    "title": "Probabilistic approximation for a porous medium equation",
+    "category": "financial_math"
+  },
+  {
+    "doi": "10.1016/s0960-0779(96)00111-7",
+    "title": "Chaotic and stochastic dynamics of orthogonal metal cutting",
+    "category": "financial_math"
+  },
+  {
+    "doi": "10.1016/s0301-0104(98)00398-x",
+    "title": "Stochastic effects on nonadiabatic transitions",
+    "category": "financial_math"
+  },
+  {
+    "doi": "10.1016/s1043-951x(99)00005-x",
+    "title": "Labor productivity and migration in Chinese agriculture A stochastic frontier approach",
+    "category": "financial_math"
+  },
+  {
+    "doi": "10.1016/s1364-8152(96)00043-6",
+    "title": "Stochastic models for characterisation and prediction of time series with long-range dependence and fractality",
+    "category": "financial_math"
   }
 ]
