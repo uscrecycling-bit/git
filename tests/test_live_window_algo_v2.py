@@ -262,7 +262,9 @@ def test_recorder_meta_has_nbbo_and_stock_fields(tmp_path):
     assert r.meta[k4]["nbbo_lean"] == "bear"
 
 
-def test_recorder_saved_state_has_prev_oi_snapshot_and_old_readers_work(tmp_path):
+def test_recorder_saved_state_has_prev_oi_snapshot_and_old_readers_work(tmp_path, monkeypatch):
+    # Synthetic encryption key only: these are offline serialization tests.
+    monkeypatch.setenv("APCA_API_SECRET_KEY", "synthetic-offline-test-key")
     rec, r = _recorder(tmp_path)
     sym = "TSLA270116C00420000"
     r.oi.oi = {sym: 1500}
@@ -280,7 +282,9 @@ def test_recorder_saved_state_has_prev_oi_snapshot_and_old_readers_work(tmp_path
     assert r2.codes.get("abc") == "q"
 
 
-def test_recorder_reads_old_sides_file_without_new_keys(tmp_path):
+def test_recorder_reads_old_sides_file_without_new_keys(tmp_path, monkeypatch):
+    # Synthetic encryption key only: these are offline serialization tests.
+    monkeypatch.setenv("APCA_API_SECRET_KEY", "synthetic-offline-test-key")
     rec, _ = _recorder(tmp_path)
     old = {"quotes": {"k": [1.0, 1.1, 5]}, "spans": [[1, 2]], "market": []}
     (tmp_path / "old.enc").write_bytes(sides.seal(old))

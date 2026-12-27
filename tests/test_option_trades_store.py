@@ -62,3 +62,39 @@ def test_spx_is_read_until_five(monkeypatch):
     monkeypatch.setattr(st.of, "big_trades", lambda hot, bounds, *a: seen.setdefault("end", bounds[1] + st.of.LATE) and [])
     st.rows("SPX", DAY, (OPEN, CLOSE), set(), set(), {})
     assert seen["end"].strftime("%H:%M") == "17:00"
+
+
+def test_archive_keeps_timestamps_for_each_trade_and_twins(tmp_path):
+    row = dict.fromkeys(st.COLS, 1)
+    row.update({"日期": DAY, "时间": "10:00:00.123", "代码": "NVDA",
+                "合约": "NVDA270115C00140000", "价格": 5.0, "张数": 600,
+                "买价": 4.8, "卖价": 5.0, "报价时间": "10:00:00.100", "报价延迟ms": -23.0})
+    other = {**row, "时间": "10:00:01.123", "报价时间": "10:00:01.100"}
+    old = pd.DataFrame([row, row, other], columns=st.COLS)
+    assert st.store(tmp_path, DAY, old)
+    path = tmp_path / f"option_trades/{DAY}.csv"
+    initial = path.read_bytes()
+    changed = old.copy()
+    changed.loc[0, ["报价时间", "报价延迟ms"]] = None
+    assert not st.store(tmp_path, DAY, changed)
+    assert path.read_bytes() == initial
+    # Equal aggregate quote count is insufficient: another event cannot replace a twin.
+    changed = pd.DataFrame([row, other, other], columns=st.COLS)
+    assert not st.store(tmp_path, DAY, changed)
+    assert path.read_bytes() == initial
+    assert st.store(tmp_path, DAY, pd.concat([old, pd.DataFrame([other])], ignore_index=True))
+    assert len(pd.read_csv(path)) == 4
+
+
+def test_legacy_file_does_not_invent_quote_timestamp(tmp_path):
+    path = tmp_path / f"option_trades/{DAY}.csv"
+    path.parent.mkdir()
+    row = dict.fromkeys(st.COLS, 1)
+    row.update({"日期": DAY, "时间": "10:00:00.123", "代码": "NVDA",
+                "合约": "NVDA270115C00140000", "买价": 4.8, "卖价": 5.0,
+                "报价时间": None, "报价延迟ms": None})
+    d = pd.DataFrame([row], columns=st.COLS)
+    d.drop(columns=["报价时间", "报价延迟ms"]).to_csv(path, index=False)
+    assert st.store(tmp_path, DAY, d)
+    read = pd.read_csv(path)
+    assert read[["报价时间", "报价延迟ms"]].isna().all().all()
