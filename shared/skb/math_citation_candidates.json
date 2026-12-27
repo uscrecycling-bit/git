@@ -49998,5 +49998,130 @@
     "doi": "10.1016/s1364-8152(96)00043-6",
     "title": "Stochastic models for characterisation and prediction of time series with long-range dependence and fractality",
     "category": "financial_math"
+  },
+  {
+    "doi": "10.1016/s1290-0729(00)01176-5",
+    "title": "Thermodynamic optimization of geometry: T- and Y-shaped constructs of fluid streams",
+    "category": "optimization"
+  },
+  {
+    "doi": "10.1016/s0308-0161(01)00083-7",
+    "title": "Stress intensity factors for a surface crack in a tubular T-joint",
+    "category": "information_theory"
+  },
+  {
+    "doi": "10.1016/s0378-4347(00)81580-7",
+    "title": "Estimation of chlorambucil, phenyl acetic mustard and prednimustine in human plasma by high-performance liquid chromatography",
+    "category": "random_matrix"
+  },
+  {
+    "doi": "10.1016/s0140-6736(00)02502-2",
+    "title": "Differences in risk factors, atherosclerosis, and cardiovascular disease between ethnic groups in Canada: the Study of Health Assessment and Risk in Ethnic groups (SHARE)",
+    "category": "extreme_value"
+  },
+  {
+    "doi": "10.1016/s0009-2614(90)87173-o",
+    "title": "Picosecond dynamics at the solid—liquid interface: a total internal reflection time-resolved surface second-harmonic generation study",
+    "category": "signal_processing"
+  },
+  {
+    "doi": "10.1016/0378-3812(90)87002-7",
+    "title": "Evaluation of the simplified perturbed hard chain theory (SPHCT) for prediction of phase behavior of n-paraffins and mixtures of n-paraffins with ethane",
+    "category": "statistical_learning"
+  },
+  {
+    "doi": "10.1067/mem.2001.111570",
+    "title": "Achieving graphical excellence: Suggestions and methods for creating high-quality visual displays of experimental data",
+    "category": "numerical_analysis"
+  },
+  {
+    "doi": "10.1016/s0167-2789(00)00068-3",
+    "title": "Front propagation into unstable states: universal algebraic convergence towards uniformly translating pulled fronts",
+    "category": "nonlinear_dynamics"
+  },
+  {
+    "doi": "10.1016/0301-0104(77)85076-3",
+    "title": "On the impact and the separation approximations in the theory of multiphoton interactions ivith thermally perturbed systems",
+    "category": "graph_game"
+  },
+  {
+    "doi": "10.1016/s0010-2180(97)00212-5",
+    "title": "Optimization of Rate Coefficients for Simplified Reaction Mechanisms with Genetic Algorithms",
+    "category": "optimal_transport"
+  },
+  {
+    "doi": "10.1016/s0167-4730(00)00005-9",
+    "title": "Model uncertainty and Bayesian updating in reliability-based inspection",
+    "category": "probability"
+  },
+  {
+    "doi": "10.1016/0009-2614(78)85717-0",
+    "title": "Far-infrared spectra of solid CH4 under high pressure",
+    "category": "statistics"
+  },
+  {
+    "doi": "10.1016/0009-2614(77)80689-1",
+    "title": "High resolution absorption cross sections for the a 2Π-X2 system of ClO",
+    "category": "statistics"
+  },
+  {
+    "doi": "10.1067/mlc.2001.111252",
+    "title": "Type 2M von Willebrand disease variant characterized by abnormal von Willebrand factor multimerization",
+    "category": "linear_algebra"
+  },
+  {
+    "doi": "10.1016/0584-8539(72)80156-9",
+    "title": "The vibrational spectra and structures of selenium tetrafluoride and tellurium tetrafluoride: including a matrix-isolation study",
+    "category": "linear_algebra"
+  },
+  {
+    "doi": "10.1016/0022-0728(91)87034-2",
+    "title": "Performance of a numerical method based on the hopscotch algorithm and on an oblate spheroidal space coordinate-expanding time grid for simulation of v",
+    "category": "calculus"
+  },
+  {
+    "doi": "10.1016/0925-4005(91)80207-z",
+    "title": "Grain size effects on gas sensitivity of porous SnO2-based elements",
+    "category": "calculus"
+  },
+  {
+    "doi": "10.1016/0009-2614(85)80300-6",
+    "title": "Rapid collisional quenching of the N = 1, υ = 2 level of the H2(c3Πu) metastable state by H2",
+    "category": "time_series"
+  },
+  {
+    "doi": "10.1016/0009-2614(84)80403-0",
+    "title": "Light-induced excited spin state trapping in a transition-metal complex: The hexa-1-propyltetrazole-iron (II) tetrafluoroborate spin-crossover system",
+    "category": "time_series"
+  },
+  {
+    "doi": "10.1016/0301-0104(77)89012-5",
+    "title": "The distorted wave infinite order sudden (DWIOS) approximation for the calculation of vibrationally inelastic molecular collision cross sections",
+    "category": "stochastic_processes"
+  },
+  {
+    "doi": "10.1016/0301-0104(76)87015-2",
+    "title": "Test of the infinite-order sudden approximation for electron scattering at intermediate energy",
+    "category": "stochastic_processes"
+  },
+  {
+    "doi": "10.1016/0013-4686(80)87002-2",
+    "title": "Global spline collocation in the simulation of electrochemical diffusion equations",
+    "category": "stochastic_calculus"
+  },
+  {
+    "doi": "10.1016/s0045-7825(01)00302-4",
+    "title": "On the coupling of 3D and 1D Navier–Stokes equations for flow problems in compliant vessels",
+    "category": "stochastic_calculus"
+  },
+  {
+    "doi": "10.1016/s0305-0548(98)00027-6",
+    "title": "Least possible time paths in stochastic,time-varying networks",
+    "category": "financial_math"
+  },
+  {
+    "doi": "10.1016/s0927-5398(97)00004-2",
+    "title": "Intraday periodicity and volatility persistence in financial markets",
+    "category": "financial_math"
   }
 ]
