@@ -1,7 +1,7 @@
 {
  "schema_version": "sqrc.data_snapshot.v1",
- "snapshot_id": "snap:valuation_fundamentals:SPCX:2026-12-24:d43c32994b38f133",
- "content_hash": "d43c32994b38f1331a095d57d1e89d5dfb82ddd2a883856591eb4656bfa23a40",
+ "snapshot_id": "snap:valuation_fundamentals:SPCX:2026-12-24:544b274285f6a799",
+ "content_hash": "544b274285f6a79911a39638a7f03c47711b81765a107c578d6571af76236835",
  "manifest_version": "c01.v2",
  "asset_class": "equity",
  "timezone": "America/New_York",
@@ -73,7 +73,7 @@
   "rev_run": 58.3,
   "rev_yoy": 1.286,
   "revs": [],
-  "rf": 0.0502,
+  "rf": 0.0504,
   "segments": [
    {
     "ebit": 1.724,
@@ -98,7 +98,7 @@
   "shares_basis": "稀释加权与封面股数取大，已换到当前拆股口径",
   "sources": {
    "分部": "2026 年三季报（年化），分部利润为媒体引述 CNBC",
-   "无风险利率": "FRED 10 年期美债 2026-12-22",
+   "无风险利率": "FRED 10 年期美债 2026-12-24",
    "股价": "SQRC 日线 2026-12-24 收盘",
    "补充": "TTM = 2025 年 + 2026 前三季 − 2025 前三季。10-Q 利润表 https://www.sec.gov/Archives/edgar/data/1181412/000162828026066880/R4.htm、现金流量表 https://www.sec.gov/Archives/edgar/data/1181412/000162828026066880/R8.htm、封面 https://www.sec.gov/Archives/edgar/data/1181412/000162828026066880/R1.htm；2025 年营收和营业亏损来自 SEC 备案的发行材料 https://www.sec.gov/Archives/edgar/data/1181412/000162828026040874/spacexukfwp.htm；2025 年折旧、净利润、现金流、毛利来自富途整理的财报",
    "财报": "SEC 10-Q（000162828026066880），申报 2026-10-22，2026-10-23 起可用"

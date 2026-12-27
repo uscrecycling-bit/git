@@ -1,7 +1,7 @@
 {
  "schema_version": "sqrc.data_snapshot.v1",
- "snapshot_id": "snap:valuation_fundamentals:ANT:2026-12-24:3a77f3093a50b77f",
- "content_hash": "3a77f3093a50b77f92fff04f9bc43253f6876c5c951bb66a4f8cbd28540942cc",
+ "snapshot_id": "snap:valuation_fundamentals:ANT:2026-12-24:0effdcdb73426180",
+ "content_hash": "0effdcdb734261809d72c3ea7f4dde861d7d6715347bd9c0c8a33789f1b4a353",
  "manifest_version": "c01.v2",
  "asset_class": "equity",
  "timezone": "America/New_York",
@@ -77,12 +77,12 @@
   "rev_run": 67.824,
   "rev_yoy": 12.06,
   "revs": [],
-  "rf": 0.0502,
+  "rf": 0.0504,
   "segments": [],
   "shares": 17.6805,
   "shares_basis": "完全稀释：已发行 + 可转票据 + 期权（库存股法）+ 限制性股票",
   "sources": {
-   "无风险利率": "FRED 10 年期美债 2026-12-22",
+   "无风险利率": "FRED 10 年期美债 2026-12-24",
    "股价": "SQRC 日线 2026-12-24 收盘",
    "股数": "完全稀释：已发行 + 可转票据 + 期权（库存股法）+ 限制性股票",
    "财报": "424(b)(4) 招股书 2026-11-19（CIK 2130357）；TTM = 2025 年 + 2026 前三季 − 2025 前三季。上市后还没有交过 10-Q，SEC Company Facts 里没有数据"

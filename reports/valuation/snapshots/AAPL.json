@@ -1,7 +1,7 @@
 {
  "schema_version": "sqrc.data_snapshot.v1",
- "snapshot_id": "snap:valuation_fundamentals:AAPL:2026-12-24:ab3554152d3b0113",
- "content_hash": "ab3554152d3b01130b25708cfaf178a4a4aaa56a515b7586bd6b76b2d505357e",
+ "snapshot_id": "snap:valuation_fundamentals:AAPL:2026-12-24:e1e4040c048e5d3e",
+ "content_hash": "e1e4040c048e5d3e3a4e5041f96218d1d2953796b112c83366a58b6f7c49c078",
  "manifest_version": "c01.v2",
  "asset_class": "equity",
  "timezone": "America/New_York",
@@ -82,12 +82,12 @@
    416.161,
    478.834
   ],
-  "rf": 0.0502,
+  "rf": 0.0504,
   "segments": [],
   "shares": 14.7203,
   "shares_basis": "稀释加权与封面股数取大，已换到当前拆股口径",
   "sources": {
-   "无风险利率": "FRED 10 年期美债 2026-12-22",
+   "无风险利率": "FRED 10 年期美债 2026-12-24",
    "股价": "SQRC 日线 2026-12-24 收盘",
    "财报": "SEC 10-K（000032019326000026），申报 2026-11-03，2026-11-04 起可用"
   },

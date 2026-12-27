@@ -1,7 +1,7 @@
 {
  "schema_version": "sqrc.data_snapshot.v1",
- "snapshot_id": "snap:valuation_fundamentals:AMD:2026-12-24:4e4519e9e9f217b1",
- "content_hash": "4e4519e9e9f217b11e03ee4d70c20dc007bd06d57890fa557da4c146304dfa16",
+ "snapshot_id": "snap:valuation_fundamentals:AMD:2026-12-24:31954cd63c70feb7",
+ "content_hash": "31954cd63c70feb752fd5c833d07da3e43ca9cde3e434f44e3e75d772a5a7a2a",
  "manifest_version": "c01.v2",
  "asset_class": "equity",
  "timezone": "America/New_York",
@@ -84,12 +84,12 @@
    25.785,
    34.639
   ],
-  "rf": 0.0502,
+  "rf": 0.0504,
   "segments": [],
   "shares": 1.661,
   "shares_basis": "稀释加权与封面股数取大，已换到当前拆股口径",
   "sources": {
-   "无风险利率": "FRED 10 年期美债 2026-12-22",
+   "无风险利率": "FRED 10 年期美债 2026-12-24",
    "股价": "SQRC 日线 2026-12-24 收盘",
    "财报": "SEC 10-Q（000000248826000191），申报 2026-11-04，2026-11-04 起可用"
   },
