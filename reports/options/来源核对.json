@@ -3,24 +3,24 @@
   "sources": [
     {
       "source": "alpaca",
-      "rows": 1201129,
-      "tickers": 2708,
+      "rows": 1213234,
+      "tickers": 2749,
       "first_date": "2024-02-01",
       "last_date": "2026-12-24"
     },
     {
       "source": "thetadata",
-      "rows": 165171,
-      "tickers": 950,
+      "rows": 173592,
+      "tickers": 991,
       "first_date": "2023-06-02",
       "last_date": "2026-12-24"
     },
     {
       "source": "occ",
-      "rows": 7762,
+      "rows": 8359,
       "tickers": 649,
       "first_date": "2026-12-04",
-      "last_date": "2026-12-24"
+      "last_date": "2026-12-25"
     },
     {
       "source": "cboe",
@@ -39,12 +39,12 @@
       "field": "atm_iv",
       "left_source": "alpaca",
       "right_source": "thetadata",
-      "overlap_rows": 77880,
+      "overlap_rows": 77910,
       "first_overlap": "2024-02-09",
       "last_overlap": "2026-12-24",
-      "pearson_correlation": 0.869880422275237,
-      "median_left_minus_right": -0.009188041090965271,
-      "median_absolute_difference": 0.027802348136901855
+      "pearson_correlation": 0.8697826802559454,
+      "median_left_minus_right": -0.0091886967420578,
+      "median_absolute_difference": 0.027805879712104797
     },
     {
       "field": "atm_iv",
@@ -53,8 +53,8 @@
       "overlap_rows": 2927,
       "first_overlap": "2026-10-30",
       "last_overlap": "2026-12-24",
-      "pearson_correlation": 0.8111123358401038,
-      "median_left_minus_right": -0.015759993314743037,
+      "pearson_correlation": 0.8111352689752332,
+      "median_left_minus_right": -0.015780004024505634,
       "median_absolute_difference": 0.03395000247955321
     },
     {
@@ -72,12 +72,12 @@
       "field": "pc_volume",
       "left_source": "alpaca",
       "right_source": "thetadata",
-      "overlap_rows": 86920,
+      "overlap_rows": 86950,
       "first_overlap": "2024-02-09",
       "last_overlap": "2026-12-24",
-      "pearson_correlation": 0.3225683895551738,
+      "pearson_correlation": 0.32260186091549353,
       "median_left_minus_right": 0.0,
-      "median_absolute_difference": 0.13759614899754524
+      "median_absolute_difference": 0.13757076859474182
     },
     {
       "field": "pc_volume",
@@ -105,21 +105,21 @@
       "field": "pc_open_interest",
       "left_source": "occ",
       "right_source": "cboe",
-      "overlap_rows": 748,
+      "overlap_rows": 814,
       "first_overlap": "2026-12-04",
-      "last_overlap": "2026-12-24",
-      "pearson_correlation": 0.9917118452580499,
+      "last_overlap": "2026-12-25",
+      "pearson_correlation": 0.9918880450475043,
       "median_left_minus_right": -0.003780996427086125,
-      "median_absolute_difference": 0.011474582618889867
+      "median_absolute_difference": 0.011506610898555397
     }
   ],
   "method_note": "Only exact date/ticker overlaps are compared. Volume P/C (Alpaca/ThetaData/Cboe) and open-interest P/C (OCC/Cboe) are kept as separate measures; provider methods and coverage differ.",
   "snapshots": {
-    "options_daily_source_dir": "b9d06f5735e6afd272f5d6093f1397e637933c2f73cefdda33dba440f3b81951",
-    "options_feat_source_dir": "bd435e0de16e96d704859d8788bd07cdcd471477019679ac8f1e8ef98eb52685",
-    "occ_oi.parquet": "b71ba6b1102d328523680210a599c55e2e6022807b5b51b8ceb38d3e6a883ac4",
+    "options_daily_source_dir": "908aaf01b4d6835ce0275b1ea89215442173d77dbbb71d75d160a7f146e74a19",
+    "options_feat_source_dir": "c7faf611652878fd4d84fcdd6c916711cf2828e3ff6c9b48b9c9e5358c60f665",
+    "occ_oi.parquet": "be68cfcbc07cface17caecf270ce1e82b8c24ac07fce5ad81e5638d8589eafac",
     "cboe_options_chain_dir": "44dee8761fd8ac4bf1bab18c822ea128ea4fc482e8d9466f4026d4cbc7635a1e",
-    "prices_manifest.json": "34692f00664a07cea865bf7aa920db963595b452bd9794e4a829e3b2ea2b8226",
-    "options_unified.parquet": "8dd9c38a433591345f53178272e906d75c95f226f46bcf9defc7bf95d38cbae8"
+    "prices_manifest.json": "6eebf36b293c947ad638f5f530c2d243fe8be2e44fe8d0e9dba2d173d284515d",
+    "options_unified.parquet": "7c811f2e32fbd7fcbda47ace5bfaf3828ed92b7d31ab5526186a7c170a690735"
   }
 }
