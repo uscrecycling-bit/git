@@ -15,3 +15,6 @@ MS-PRF 股价 HTTPError
 USB-PRH 股价 HTTPError
 NEE-PRU 股价 HTTPError
 MS-PRE 股价 HTTPError
+WFC-PRY 股价 HTTPError
+NEE-PRW 股价 HTTPError
+MET-PRA 股价 HTTPError
