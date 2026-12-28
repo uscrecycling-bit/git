@@ -56,6 +56,8 @@ tr.on td,tr.dsum.on td,tr.osum.on td{background:#182231}
 .bdg.neut,.bdg.unk{color:#cbd5e1;background:#1e2530;border-color:#475569}
 #o tr.orow.t-bull>td:first-child{border-left:4px solid var(--bull)}
 #o tr.orow.t-bear>td:first-child{border-left:4px solid var(--bear)}
+#o tr.orow.t-neut>td:first-child{border-left:4px solid var(--neut)}
+#o tr.orow.t-unk>td:first-child{border-left:4px solid #64748b}
 #d tr.drow.d-buy>td.dc,#d tr.drow.d-buy>td:first-child{border-left:4px solid var(--bull)}
 #d tr.drow.d-sell>td.dc,#d tr.drow.d-sell>td:first-child{border-left:4px solid var(--bear)}
 #d tr.drow.d-buy>td.dc{border-left-color:var(--bull)}
@@ -427,14 +429,14 @@ function pillClass(t){
  if(t==='ATM')return 'fp atm';
  if(t==='Vol>OI'||t==='Opening')return 'fp open';
  if(/^Repeat/.test(t))return 'fp rep'+(t.endsWith('↑')?' up':t.endsWith('↓')?' down':'');
- if(/^Multi-leg/.test(t))return 'fp multi';
+ if(/^Multi-leg/.test(t)||/ · [A-DU?]$/.test(t))return 'fp multi';
  if(/^Wide Spread/.test(t))return 'fp wide';
  if(t==='EWMA')return 'fp ewma';
  if(t==='Box Spread')return 'fp box';
  if(t==='Stock-Tied')return 'fp tied';
  return 'fp'}
 function shortPill(t){t=String(t||'');if(t==='Near Ask')return 'Ask';if(t==='Near Bid')return 'Bid';if(/^OTM/.test(t))return 'OTM';if(/^0DTE/.test(t)||t==='0DTE')return '0DTE';return t}
-function keepPill(t){t=String(t||'');return /^(SWEEP|Ask|Near Ask|Bid|Near Bid|Vol>OI|Opening|OTM|0DTE|Delayed|UNUSUAL)$/.test(t)||/^OTM/.test(t)}
+function keepPill(t){t=String(t||'');return /^(SWEEP|Ask|Near Ask|Bid|Near Bid|Vol>OI|Opening|OTM|0DTE|Delayed|UNUSUAL)$/.test(t)||/^OTM/.test(t)||/ · [A-DU?]$/.test(t)||/^Multi-leg/.test(t)}
 function flowPills(r){
  const f=r.flow||{},out=document.createDocumentFragment();
  const tags=[...(f.exec||[]),...(f.tags||[])];

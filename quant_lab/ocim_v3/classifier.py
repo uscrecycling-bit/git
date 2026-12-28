@@ -16,7 +16,7 @@ from quant_lab.ocim_v3.pairing import filter_tickets_after_pairing, pair_prints
 from quant_lab.ocim_v3.quotes import gate_quote
 from quant_lab.ocim_v3.risk import decide_direction, signed_share_delta, worst_case_envelope
 from quant_lab.ocim_v3.templates import apply_aggressor, match_structure, order_legs, refine_two_leg_vol
-from quant_lab.ocim_v3.types import Classification, PairGroup, Print
+from quant_lab.ocim_v3.types import Classification, PairGroup, Print, StructureMatch
 
 assert PRODUCTION_WEIGHT == 0.0
 
@@ -76,6 +76,75 @@ def _single_leg_direction(p: Print, gated_ok: bool, bid, ask) -> tuple[str, str,
         if p.right == "P":
             return ("BEAR" if up else "BULL"), "SINGLE_LEG_TICK", "TICK_RULE"
     return "UNKNOWN", "UNKNOWN", "SINGLE_LEG_UNCONFIRMED"
+
+
+def _call_put_packages(legs: list[Print]) -> list[tuple[str, tuple[int, ...], str]]:
+    """Same-side straddle/strangle vs opposite-side synthetic/risk-reversal."""
+    if len(legs) != 2:
+        return []
+    a, b = legs
+    if a.right == b.right or a.expiry != b.expiry or a.size != b.size:
+        return []
+    put_i = 0 if a.right == "P" else 1
+    call_i = 1 - put_i
+    same = [0, 0]
+    same[put_i] = 1
+    same[call_i] = 1
+    opp = [0, 0]
+    opp[put_i] = -1
+    opp[call_i] = 1
+    same_name = "STRADDLE_OR_SYNTHETIC" if a.strike == b.strike else "STRANGLE_OR_RISK_REVERSAL"
+    opp_name = "SYNTHETIC" if a.strike == b.strike else "RISK_REVERSAL"
+    return [(same_name, tuple(same), "NONE"), (opp_name, tuple(opp), "NONE")]
+
+
+def _resolve_call_put_package(
+    match: StructureMatch,
+    legs: list[Print],
+    gated,
+    *,
+    native_bid,
+    native_ask,
+    native_ts,
+    trade_ts: int,
+    quote_age_ms: float,
+) -> tuple[StructureMatch, object, str]:
+    """Pick straddle vs synthetic from causal package net quotes. Conflict stays UNKNOWN."""
+    packages = _call_put_packages(legs)
+    if not packages:
+        ratios = match.signed_ratios if match.signed_ratios and len(match.signed_ratios) == len(legs) else tuple(1 for _ in legs)
+        net = package_net_quote(
+            ratios, [p.price for p in legs], gated,
+            native_bid=native_bid, native_ask=native_ask, native_quote_ts_ns=native_ts,
+            trade_ts_ns=trade_ts, max_age_ms=quote_age_ms,
+        )
+        aggressor = lambda_clue(net.lam) if net.reason == "OK" else "UNKNOWN"
+        return match, net, aggressor
+
+    hits: list[tuple[StructureMatch, object, str]] = []
+    last_net = None
+    for name, ratios, vol in packages:
+        net = package_net_quote(
+            ratios, [p.price for p in legs], gated,
+            native_bid=native_bid, native_ask=native_ask, native_quote_ts_ns=native_ts,
+            trade_ts_ns=trade_ts, max_age_ms=quote_age_ms,
+        )
+        last_net = net
+        aggressor = lambda_clue(net.lam) if net.reason == "OK" else "UNKNOWN"
+        if aggressor in {"BUY", "SELL"}:
+            hits.append((StructureMatch(name, ratios, vol, confidence=0.7), net, aggressor))
+    if len(hits) == 1:
+        return hits[0]
+    if len(hits) > 1:
+        unk = StructureMatch("UNKNOWN", tuple(1 for _ in legs), "NONE", complete=False, notes="CALL_PUT_PACKAGE_CONFLICT", confidence=0.0)
+        return unk, hits[0][1], "UNKNOWN"
+    ratios = match.signed_ratios if match.signed_ratios and len(match.signed_ratios) == len(legs) else tuple(1 for _ in legs)
+    net = last_net or package_net_quote(
+        ratios, [p.price for p in legs], gated,
+        native_bid=native_bid, native_ask=native_ask, native_quote_ts_ns=native_ts,
+        trade_ts_ns=trade_ts, max_age_ms=quote_age_ms,
+    )
+    return match, net, "UNKNOWN"
 
 
 def classify_group(
@@ -176,22 +245,24 @@ def classify_group(
         gate_quote(p.ts_ns, p.bid, p.ask, p.quote_ts_ns, max_age_ms=quote_age_ms, trade_price=p.price)
         for p in legs
     ]
-    ratios = match.signed_ratios if match.signed_ratios and len(match.signed_ratios) == len(legs) else tuple(1 for _ in legs)
     native_bid = next((p.native_complex_bid for p in legs if p.native_complex_bid is not None), None)
     native_ask = next((p.native_complex_ask for p in legs if p.native_complex_ask is not None), None)
     native_ts = next((p.native_complex_quote_ts_ns for p in legs if p.native_complex_quote_ts_ns is not None), None)
     trade_ts = max(p.ts_ns for p in legs)
-    net = package_net_quote(
-        ratios,
-        [p.price for p in legs],
-        gated,
-        native_bid=native_bid,
-        native_ask=native_ask,
-        native_quote_ts_ns=native_ts,
-        trade_ts_ns=trade_ts,
-        max_age_ms=quote_age_ms,
+    match, net, aggressor = _resolve_call_put_package(
+        match, legs, gated,
+        native_bid=native_bid, native_ask=native_ask, native_ts=native_ts,
+        trade_ts=trade_ts, quote_age_ms=quote_age_ms,
     )
-    aggressor = lambda_clue(net.lam) if net.reason == "OK" else "UNKNOWN"
+    if match.structure_type == "UNKNOWN" and match.notes == "CALL_PUT_PACKAGE_CONFLICT":
+        return row(
+            structure_type="UNKNOWN",
+            quote_age_ms=net.quote_age_ms,
+            lambda_value=net.lam,
+            quote_source=net.source,
+            reason_code="COMPETING_CANDIDATES",
+            notes="Call/put package quotes support more than one structure",
+        )
 
     native_sides = [p.native_side for p in legs if p.native_side_verified and p.native_side]
     native_pkg = None
@@ -226,8 +297,26 @@ def classify_group(
             financing_candidate=match.financing_candidate,
         )
 
-    match = refine_two_leg_vol(match, aggressor if aggressor in {"BUY", "SELL"} else None)
+    if match.structure_type == "SYNTHETIC":
+        match = StructureMatch(
+            "SYNTHETIC",
+            match.signed_ratios,
+            "NONE",
+            confidence=match.confidence,
+        )
+    elif match.structure_type == "RISK_REVERSAL":
+        match = StructureMatch(
+            "RISK_REVERSAL",
+            match.signed_ratios,
+            "NONE",
+            confidence=match.confidence,
+        )
+    else:
+        match = refine_two_leg_vol(match, aggressor if aggressor in {"BUY", "SELL"} else None)
     signed, vol = apply_aggressor(match, aggressor if aggressor in {"BUY", "SELL"} else "BUY")
+    if match.structure_type in {"SYNTHETIC", "RISK_REVERSAL"}:
+        signed = match.signed_ratios if aggressor == "BUY" else tuple(-r for r in match.signed_ratios)
+        vol = "NONE"
     if len(signed) != len(legs):
         signed = tuple(1 for _ in legs)
 
@@ -253,13 +342,31 @@ def classify_group(
     structure_bias = None
     if match.structure_type == "VERTICAL" and aggressor in {"BUY", "SELL"}:
         low, high = legs[0], legs[1]
-        if low.right == high.right == "C":
+        if low.right == high.right and low.right in {"C", "P"}:
+            # Buy the lower strike and sell the higher strike is bullish for both calls and puts.
             structure_bias = "BULL" if aggressor == "BUY" else "BEAR"
-        elif low.right == high.right == "P":
-            structure_bias = "BEAR" if aggressor == "BUY" else "BULL"
+    if match.structure_type in {"SYNTHETIC", "RISK_REVERSAL"} and aggressor in {"BUY", "SELL"}:
+        # Reference package is buy call + sell put. BUY = BULL, SELL = BEAR.
+        structure_bias = "BULL" if aggressor == "BUY" else "BEAR"
     if match.structure_type == "RATIO":
         structure_bias = None  # never hardcode ratio spreads
-    if structure_bias and risk_label in {"BULL", "BEAR", "NEUT"} and structure_bias != risk_label:
+    missing_greeks = env.reason == "MISSING_DELTA" or any(unknown)
+    if risk_label == "UNKNOWN" and structure_bias and missing_greeks and aggressor in {"BUY", "SELL"}:
+        # Unique vertical / synthetic with a causal package aggressor; do not invent greeks.
+        risk_label = structure_bias
+        reason = "STRUCTURE_PACKAGE"
+    elif (
+        risk_label == "UNKNOWN"
+        and missing_greeks
+        and aggressor in {"BUY", "SELL"}
+        and match.structure_type in {
+            "BOX", "IRON_CONDOR", "IRON_BUTTERFLY", "BUTTERFLY",
+            "LONG_STRADDLE", "SHORT_STRADDLE", "LONG_STRANGLE", "SHORT_STRANGLE",
+        }
+    ):
+        risk_label = "NEUT"
+        reason = "STRUCTURE_NEUTRAL"
+    elif structure_bias and risk_label in {"BULL", "BEAR", "NEUT"} and structure_bias != risk_label:
         risk_label = "UNKNOWN"
         reason = "STRUCTURE_RISK_CONFLICT"
     else:
@@ -277,6 +384,8 @@ def classify_group(
         grade, source = "U", "UNKNOWN"
     if risk_label == "UNKNOWN":
         grade = "U" if grade != "A" else grade
+    elif reason in {"STRUCTURE_PACKAGE", "STRUCTURE_NEUTRAL"} and grade == "U":
+        grade = "C"
 
     gsrc = sources[0] if len(set(sources)) == 1 else "MIXED"
     return row(
