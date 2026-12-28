@@ -1176,11 +1176,14 @@ def server(source, port: int) -> ThreadingHTTPServer:
                 return {}
             return doc if isinstance(doc, dict) else {}
 
+        def do_HEAD(self):
+            self.do_GET()
+
         def do_GET(self):
             self.server.last = time.time()
             if not self._host_ok():
                 return self.reply(403, "text/plain", b"")  # 防止别的网页借域名读到
-            if self.path == "/":
+            if self.path.split("?", 1)[0] == "/":
                 return self.reply(200, "text/html; charset=utf-8", page.read_bytes())
             if self.path.split("?", 1)[0] == "/api/watchlist":
                 return self.reply(200, "application/json", json.dumps(watchlist_payload(), ensure_ascii=False).encode())

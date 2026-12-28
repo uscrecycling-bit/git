@@ -160,7 +160,8 @@ def test_html_keeps_tapes_visible_and_compacts_controls():
     assert HTML.index('id="histbar"') < HTML.index("</header>")
     assert HTML.index('id="watchbtn"') < HTML.index("</header>")
     assert 'id="so"' in HTML and 'id="sd"' in HTML
-    assert "function pageRows(" in HTML and "加载更多" in HTML and "显示全部" in HTML
+    assert "加载更多" not in HTML and ">显示全部</button>" not in HTML
+    assert "function fillTape(" in HTML and "共 " in HTML
     assert "scrollTop" in HTML
     assert "keepPill" in HTML and "SWEEP" in HTML and "Delayed" in HTML
     assert 'id="watch"' in HTML

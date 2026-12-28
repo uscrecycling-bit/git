@@ -214,7 +214,7 @@ class TestOcimV231Integration(unittest.TestCase):
             html = op.open(url + "/").read().decode("utf-8")
             self.assertIn("SQRC看盘", html)
             self.assertNotIn('id="detail"', html)
-            self.assertIn("赌停位", html)
+            self.assertIn("NEUT", html)
             self.assertIn("scrollCard", html)
 
             data = json.loads(op.open(url + "/data").read().decode("utf-8"))

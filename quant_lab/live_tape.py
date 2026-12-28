@@ -1850,7 +1850,7 @@ class Tape:
                     b["spot"] = round(spot, 2) if spot else None
             return sorted(out.values(), key=lambda b: -b["money"])
 
-        def recent(rows, slim):  # 全天大单都给页面，方便往回翻；页面自己分页
+        def recent(rows, slim):  # 全天大单都给页面，不截成最新 N 笔
             return [slim(r) for r in rows]
 
         def pack_option(o):
