@@ -155,6 +155,7 @@ def _commit_watchlist(symbols: list[str]) -> dict:
     with _watch_lock:
         _watch.update(symbols=list(symbols), path=str(path), custom=True)
     apply_watchlist()
+    refresh_data_snapshot_now()
     return watchlist_payload() | {"ok": True}
 
 
@@ -192,6 +193,7 @@ def reset_watchlist() -> dict:
     with _watch_lock:
         _watch.update(symbols=list(DEFAULT_WATCHLIST), path=str(path), custom=False)
     apply_watchlist()
+    refresh_data_snapshot_now()
     return watchlist_payload() | {"ok": True, "reset": True}
 
 
@@ -1151,6 +1153,16 @@ def history_payload(source, day: str) -> dict:
 
 _data_lock = threading.Lock()
 _data_cache: dict = {"stamp": None, "at": 0.0, "payload": None}
+_data_snapshot: bytes | None = None  # latest serialized /data body; HTTP only reads this
+_data_source = None
+_data_stop: threading.Event | None = None
+_data_thread: threading.Thread | None = None
+_data_wake = threading.Event()
+_data_ready = threading.Event()
+_data_build_lock = threading.Lock()
+_data_gen = 0
+DATA_SNAPSHOT_INTERVAL = 0.75  # background rebuild cadence; HTTP never waits on this
+DATA_SNAPSHOT_WAIT = 1.5  # tests / first paint: wait briefly for the first real snapshot
 
 
 def _data_stamp(source) -> tuple:
@@ -1183,18 +1195,120 @@ def live_state_payload(source) -> dict:
                    "watchlist": current_watchlist()}
 
 
+def warming_state_payload() -> dict:
+    """Cold-start /data body: valid JSON the page can draw while backfill is still warming."""
+    page = ROOT / "scripts" / "live_window.html"
+    try:
+        version = hashlib.sha256(page.read_bytes()).hexdigest()[:12]
+    except Exception:  # noqa: BLE001
+        version = ""
+    empty_flow = {"tide": {}, "history": [], "top_inflow": [], "top_outflow": [], "dark_top": [], "day": None,
+                  "oi_change": {"prior_day": None, "today": None, "rows": []}}
+    empty_dark = {"tide": {}, "history": [], "totals": {"dark_buy": 0.0, "dark_sell": 0.0, "net_flow": 0.0,
+                                                       "trade_count": 0, "print_count": 0}}
+    return {
+        "day": "", "option_day": "", "now": time.strftime("%H:%M:%S"), "top": list(lt.TOP),
+        "live": False, "index": [], "options": [], "dark": [], "option_total": [], "dark_total": [],
+        "errors": [], "lag": None, "option_live": False, "option_sync": None, "dark_sync": None,
+        "option_ready": False, "gex_walls": {}, "dark_ready": "", "stale": False,
+        "option_fallback_day": None, "dark_fallback_day": None, "option_count": 0, "dark_count": 0,
+        "version": version, "market_bar": [], "market_sentiment": {},
+        "flow": empty_flow, "dark_flow": empty_dark, "watchlist": current_watchlist(), "warming": True,
+    }
+
+
+def warming_state_bytes() -> bytes:
+    return json.dumps(warming_state_payload(), ensure_ascii=False, separators=(",", ":")).encode()
+
+
+def _publish_data_snapshot(body: bytes) -> None:
+    """Atomically swap the ready /data bytes. Readers never take the builder lock."""
+    global _data_snapshot
+    _data_snapshot = body
+    with _data_lock:
+        _data_cache.update(stamp=None, at=time.time(), payload=body)
+
+
+def rebuild_live_state(source) -> bytes | None:
+    """Build the next /data snapshot off the HTTP thread. Failures keep the last good bytes."""
+    gen = _data_gen
+    with _data_build_lock:
+        if source is not _data_source and _data_source is not None:
+            return None
+        try:
+            payload = live_state_payload(source)
+            body = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode()
+        except Exception:  # noqa: BLE001
+            return None
+        if gen != _data_gen:
+            return None
+        _publish_data_snapshot(body)
+        _data_ready.set()
+        return body
+
+
+def kick_data_snapshot() -> None:
+    """Ask the publisher to rebuild soon (watchlist change, etc.). Never blocks the caller."""
+    _data_wake.set()
+
+
+def refresh_data_snapshot_now() -> None:
+    """Rebuild after a watchlist change so the next /data read already has the new list."""
+    src = _data_source
+    if src is not None:
+        rebuild_live_state(src)
+    else:
+        kick_data_snapshot()
+
+
+def stop_data_publisher() -> None:
+    global _data_stop, _data_thread, _data_source, _data_gen
+    stop = _data_stop
+    thread = _data_thread
+    _data_gen += 1
+    _data_stop = None
+    _data_thread = None
+    _data_source = None
+    if stop is not None:
+        stop.set()
+    _data_wake.set()
+    if thread is not None and thread.is_alive() and thread is not threading.current_thread():
+        thread.join(timeout=1.0)
+    _data_wake.clear()
+    _data_ready.clear()
+
+
+def start_data_publisher(source, wait: float = DATA_SNAPSHOT_WAIT) -> None:
+    """Publish a warming snapshot immediately, then rebuild in the background."""
+    global _data_stop, _data_thread, _data_source, _data_gen
+    stop_data_publisher()
+    _data_gen += 1
+    gen = _data_gen
+    _publish_data_snapshot(warming_state_bytes())
+    stop = threading.Event()
+    _data_stop = stop
+    _data_source = source
+
+    def run():
+        while not stop.is_set() and gen == _data_gen:
+            rebuild_live_state(source)
+            _data_wake.wait(DATA_SNAPSHOT_INTERVAL)
+            _data_wake.clear()
+
+    thread = threading.Thread(target=run, name="sqrc-data-snapshot", daemon=True)
+    _data_thread = thread
+    thread.start()
+    if wait and wait > 0:
+        _data_ready.wait(wait)
+
+
 def live_state_bytes(source) -> bytes:
-    """Serialize /data from a short-lived snapshot so concurrent polls do not rebuild under OCIM load."""
-    stamp = _data_stamp(source)
-    now = time.time()
-    with _data_lock:
-        cached = _data_cache["payload"]
-        if cached is not None and _data_cache["stamp"] == stamp and now - _data_cache["at"] < 0.2:
-            return cached
-    payload = live_state_payload(source)
-    body = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode()
-    with _data_lock:
-        _data_cache.update(stamp=_data_stamp(source), at=time.time(), payload=body)
+    """Return the latest ready /data snapshot. Never rebuilds, polls, or waits on ingestion locks."""
+    body = _data_snapshot
+    if body:
+        return body
+    body = warming_state_bytes()
+    _publish_data_snapshot(body)
     return body
 
 
@@ -1212,6 +1326,7 @@ def hosts(port: int) -> set[str]:
 def server(source, port: int) -> ThreadingHTTPServer:
     page = ROOT / "scripts" / "live_window.html"  # 每次重读：更新页面不用重启程序
     bind_watchlist_source(source)
+    start_data_publisher(source)
 
     class Handler(BaseHTTPRequestHandler):
         def _host_ok(self) -> bool:
@@ -1242,7 +1357,7 @@ def server(source, port: int) -> ThreadingHTTPServer:
             if self.path.split("?", 1)[0] == "/api/watchlist":
                 return self.reply(200, "application/json", json.dumps(watchlist_payload(), ensure_ascii=False).encode())
             if self.path in ("/data", "/api/state"):
-                return self.reply(200, "application/json", live_state_bytes(source))  # 换了新版，开着的页面自己刷新
+                return self.reply(200, "application/json", live_state_bytes(source))  # 只读后台快照，不在请求里合成或落盘
             if self.path.split("?", 1)[0] == "/api/history/days":
                 return self.reply(200, "application/json", json.dumps({"days": list_history_days(source)}, ensure_ascii=False).encode())
             if self.path.split("?", 1)[0] == "/api/history":
@@ -1307,6 +1422,17 @@ def server(source, port: int) -> ThreadingHTTPServer:
             pass
     s = ThreadingHTTPServer(("127.0.0.1", port), Handler)
     s.last = time.time()
+    orig_shutdown, orig_close = s.shutdown, s.server_close
+
+    def shutdown():
+        stop_data_publisher()
+        orig_shutdown()
+
+    def server_close():
+        stop_data_publisher()
+        orig_close()
+
+    s.shutdown, s.server_close = shutdown, server_close
     return s
 
 
