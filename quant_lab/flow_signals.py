@@ -19,6 +19,13 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
+from quant_lab.opex_calendar import (
+    flow_windows_dual,
+    is_monthly_opex,
+    monthly_opex_dates,
+    rolling_flow_dual,
+)
+
 
 def daily_flow_features(d: pd.DataFrame) -> pd.DataFrame:
     """d：单只股票日线（Open/High/Low/Close/Volume）。返回每天的信号（布尔）和数值。"""
@@ -92,3 +99,20 @@ def panel_event_returns(closes: pd.DataFrame, signals: dict[str, pd.DataFrame], 
             rows.append({"信号": name, "持有期": f"{h}日", "次数": len(vals), "平均超额": vals.mean(),
                          "跑赢概率": (vals > 0).mean(), "月度t值": t, "全部平均超额": base.mean()})
     return pd.DataFrame(rows)
+
+
+def flow_opex_dual_signals(flow: pd.DataFrame, *, sessions=None) -> pd.DataFrame:
+    """Observation-only dual-basis (`全部` vs `去掉到期日`) 1/5/20/60-day large-order flow signals.
+
+    Never mutates input `flow` DataFrame; missing history stays NaN.
+    """
+    dual = rolling_flow_dual(flow, windows=(1, 5, 20, 60), sessions=sessions)
+    if dual.empty:
+        return dual
+    for suffix in ("全部", "去到期日"):
+        r5 = dual[f"大单5日占成交_{suffix}"]
+        dual[f"5日大单转正_{suffix}"] = (r5 > 0) & (r5.shift(1) <= 0)
+        dual[f"5日大单转负_{suffix}"] = (r5 < 0) & (r5.shift(1) >= 0)
+        dual[f"大单5日强流入_{suffix}"] = r5 > 0.005
+        dual[f"大单5日强流出_{suffix}"] = r5 < -0.005
+    return dual
