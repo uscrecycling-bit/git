@@ -69,6 +69,11 @@ def test_main_writes_csv_and_md(tmp_path, monkeypatch):
     text = (tmp_path / f"option_tickets/{DAY}.md").read_text(encoding="utf-8")
     assert "AAPL BUY CALL $2.00M [BULLISH | SHORT-TERM | ITM]" in text and "Prev OI 5" in text and "不构成投资建议" in text
     assert len(pd.read_csv(tmp_path / f"option_tickets/{DAY}.csv")) == 1
+    first = pd.read_csv(tmp_path / f"option_tickets/{DAY}.csv")
+    assert st.main([str(tmp_path), DAY]) == 0
+    again = pd.read_csv(tmp_path / f"option_tickets/{DAY}.csv")
+    assert len(again) == 1 and again.duplicated(["日期", "时间", "代码", "合约"]).sum() == 0
+    assert list(again["完整单子"]) == list(first["完整单子"])
     assert st.main([str(tmp_path), "2026-12-25"]) == 0  # 没有明细的日子不报错
 
 

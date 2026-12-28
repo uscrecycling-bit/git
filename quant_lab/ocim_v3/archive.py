@@ -102,6 +102,77 @@ def quality_summary(trades: list[dict], quotes: list[dict], matches: list[dict],
     }
 
 
+_QUOTE_RANK = {"CAUSAL_OK": 5, "LOCKED": 3, "CROSSED": 3, "STALE": 2, "FUTURE": 1, "MISSING": 0}
+
+
+def _trade_merge_key(row: dict) -> str:
+    if row.get("event_key"):
+        return str(row["event_key"])
+    return "|".join(str(row.get(k) or "") for k in ("symbol", "execution_ts", "price", "size", "trade_id", "occurrence_index"))
+
+
+def _quote_merge_key(row: dict) -> tuple:
+    return (row.get("symbol"), row.get("quote_ts"), row.get("bid"), row.get("ask"), row.get("received_at"), row.get("window"))
+
+
+def _match_merge_key(row: dict) -> str:
+    return str(row.get("event_key") or "")
+
+
+def _combo_merge_key(row: dict) -> tuple:
+    return (row.get("underlying"), row.get("ms"))
+
+
+def _prefer_trade(old: dict, new: dict) -> dict:
+    old_rank = _QUOTE_RANK.get(old.get("quote_quality") or "MISSING", 0)
+    new_rank = _QUOTE_RANK.get(new.get("quote_quality") or "MISSING", 0)
+    if new_rank > old_rank:
+        return new
+    if old_rank > new_rank:
+        return old
+    if old.get("record_status") == "final" and new.get("record_status") != "final":
+        return old
+    return new
+
+
+def _prefer_match(old: dict, new: dict) -> dict:
+    old_rank = _QUOTE_RANK.get(old.get("quote_quality") or "MISSING", 0)
+    new_rank = _QUOTE_RANK.get(new.get("quote_quality") or "MISSING", 0)
+    return new if new_rank > old_rank else old
+
+
+def _prefer_combo(old: dict, new: dict) -> dict:
+    old_keys = list(old.get("leg_event_keys") or [])
+    new_keys = list(new.get("leg_event_keys") or [])
+    keys = list(dict.fromkeys([*old_keys, *new_keys]))
+    if keys == old_keys:
+        return old
+    out = dict(old)
+    out.update(new)
+    out["leg_event_keys"] = keys
+    out["leg_count"] = len(keys)
+    out["complete"] = len(keys) >= 2
+    return out
+
+
+def merge_rows(old: list[dict], new: list[dict], key_fn, prefer) -> list[dict]:
+    """Keep prior same-day rows; append unseen keys; upgrade a key only when the new row is better."""
+    out: list[dict] = []
+    index: dict = {}
+    for row in old:
+        key = key_fn(row)
+        index[key] = len(out)
+        out.append(row)
+    for row in new:
+        key = key_fn(row)
+        if key in index:
+            out[index[key]] = prefer(out[index[key]], row)
+        else:
+            index[key] = len(out)
+            out.append(row)
+    return out
+
+
 def write_archive(
     folder: str | Path,
     day: str,
@@ -112,31 +183,41 @@ def write_archive(
     combos: list[dict],
     coverage: dict | None = None,
 ) -> dict:
-    """Write compressed daily tables + manifest. Idempotent when checksums match."""
+    """Write compressed daily tables + manifest. Same-day re-runs merge; identical payloads stay idempotent."""
     root = Path(folder)
     day = str(day)[:10]
+    trades_path = root / "option_ocim_trades" / f"{day}.jsonl.gz"
+    quotes_path = root / "option_ocim_quotes" / f"{day}.jsonl.gz"
+    match_path = root / "option_ocim_match" / f"{day}.jsonl.gz"
+    combos_path = root / "option_ocim_combos" / f"{day}.jsonl.gz"
+    if trades_path.is_file() or quotes_path.is_file() or match_path.is_file() or combos_path.is_file():
+        trades = merge_rows(read_jsonl_gz(trades_path), trades, _trade_merge_key, _prefer_trade)
+        quotes = merge_rows(read_jsonl_gz(quotes_path), quotes, _quote_merge_key, lambda old, new: new)
+        matches = merge_rows(read_jsonl_gz(match_path), matches, _match_merge_key, _prefer_match)
+        combos = merge_rows(read_jsonl_gz(combos_path), combos, _combo_merge_key, _prefer_combo)
     quality = quality_summary(trades, quotes, matches, coverage)
     planned = {
-        "option_ocim_trades": (root / "option_ocim_trades" / f"{day}.jsonl.gz", trades),
-        "option_ocim_quotes": (root / "option_ocim_quotes" / f"{day}.jsonl.gz", quotes),
-        "option_ocim_match": (root / "option_ocim_match" / f"{day}.jsonl.gz", matches),
-        "option_ocim_combos": (root / "option_ocim_combos" / f"{day}.jsonl.gz", combos),
+        "option_ocim_trades": (trades_path, trades),
+        "option_ocim_quotes": (quotes_path, quotes),
+        "option_ocim_match": (match_path, matches),
+        "option_ocim_combos": (combos_path, combos),
     }
     manifest_path = root / "option_ocim_quality" / f"{day}.manifest.json"
     files = {}
     for name, (path, rows) in planned.items():
         files[name] = {"path": str(path.relative_to(root)), "rows": len(rows)}
     quality_path = root / "option_ocim_quality" / f"{day}.json"
+    quality_obj = quality | {"day": day}
     if manifest_path.is_file() and quality_path.is_file():
         try:
             old = json.loads(manifest_path.read_text(encoding="utf-8"))
             same = old.get("schema_version") == SCHEMA_VERSION and old.get("day") == day
             if same:
-                for name, (path, _rows) in planned.items():
-                    if not path.is_file() or sha256_file(path) != (old.get("files") or {}).get(name, {}).get("sha256"):
+                for name, (path, rows) in planned.items():
+                    if not path.is_file() or read_jsonl_gz(path) != rows:
                         same = False
                         break
-                if same and sha256_file(quality_path) == (old.get("files") or {}).get("option_ocim_quality", {}).get("sha256"):
+                if same and json.loads(quality_path.read_text(encoding="utf-8")) == quality_obj:
                     return {"idempotent": True, "manifest": old, "day": day}
         except Exception:
             pass
@@ -145,7 +226,7 @@ def write_archive(
     for name, (path, rows) in planned.items():
         checksums[name] = write_jsonl_gz(path, rows)
         files[name]["sha256"] = checksums[name]
-    q_sum = write_json(quality_path, quality | {"day": day})
+    q_sum = write_json(quality_path, quality_obj)
     files["option_ocim_quality"] = {"path": str(quality_path.relative_to(root)), "sha256": q_sum, "rows": 1}
     manifest = {
         "schema_version": SCHEMA_VERSION,
