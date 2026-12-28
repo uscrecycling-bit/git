@@ -17,4 +17,11 @@ runs:
         T="${{ inputs.at }}"; echo "n=${T/:/}" >> "$GITHUB_OUTPUT"
     - uses: actions/upload-artifact@v4
       continue-on-error: true
-      with: {name: "option-sides-${{ inputs.day }}-${{ steps.t.outputs.n }}", path: sides.enc, retention-days: 1, overwrite: true, if-no-files-found: warn}
+      with:
+        name: "option-sides-${{ inputs.day }}-${{ steps.t.outputs.n }}"
+        path: |
+          sides.enc
+          sides.quotes.enc
+        retention-days: 1
+        overwrite: true
+        if-no-files-found: warn

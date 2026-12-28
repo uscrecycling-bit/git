@@ -22,7 +22,7 @@ from quant_lab import option_combo_names as cn  # noqa: E402
 from quant_lab import option_flow as of  # noqa: E402
 from quant_lab import option_sides as sides  # noqa: E402
 from quant_lab import sip_sessions as ss  # noqa: E402
-from quant_lab.ocim_v3.archive import matches_from_trades, quote_window, write_archive  # noqa: E402
+from quant_lab.ocim_v3.archive import append_quote_shard, matches_from_trades, quote_window, write_archive  # noqa: E402
 from quant_lab.ocim_v3.recording import build_record  # noqa: E402
 
 MARKET, CURB = 1_000_000, pd.Timedelta(hours=1)
@@ -206,27 +206,49 @@ def persist_ocim01_archive(folder: Path, day: str, bounds, multi, void, seen: di
     windowed = []
     for trade in trades:
         windowed.extend(quote_window(quotes, trade))
-    matches = matches_from_trades(trades)
+    matches = matches_from_trades(trades, quotes)
     combos = []
-    by_under: dict[tuple, list] = {}
-    for t in trades:
-        if (t.get("condition_flags") or {}).get("multi_leg") or (t.get("condition_flags") or {}).get("stock_tied"):
-            key = (t.get("underlying"), (t.get("execution_ts") or 0) // 1_000_000)
-            by_under.setdefault(key, []).append(t.get("event_key"))
-    for (underlying, ms), keys in by_under.items():
+    try:
+        from quant_lab.ocim_v3.live import classify_rows
+        classifier_rows = []
+        for trade in trades:
+            classifier_rows.append({
+                "id": trade.get("event_key"), "ticker": trade.get("underlying"), "symbol": trade.get("symbol"),
+                "exp": trade.get("expiry"), "strike": trade.get("strike"), "right": trade.get("right"),
+                "size": trade.get("size"), "price": trade.get("price"), "ns": trade.get("execution_ts"),
+                "how": trade.get("condition"), "codes": trade.get("condition"),
+                "multi": bool((trade.get("condition_flags") or {}).get("multi_leg")),
+                "bid": trade.get("bid"), "ask": trade.get("ask"), "quote_ts_ns": trade.get("quote_ts"),
+                "iv": trade.get("iv"), "delta": trade.get("delta"), "greeks_asof_ns": trade.get("greeks_asof"),
+                "spot": trade.get("underlying_price"), "prev": None,
+            })
+        for group, classification in classify_rows(classifier_rows):
+            derived = classification.as_sidecar()
+            derived.update({
+                "schema_version": "sqrc-ocim-01-derived-v1", "leg_event_keys": [p.print_id for p in group.prints],
+                "allocated_quantities": [a.quantity for a in group.allocations],
+                "pairing_kind": group.kind, "pairing_reason": group.reason,
+                "candidate_count": len(group.candidates), "residual": dict(group.residual),
+            })
+            combos.append(derived)
+    except Exception as exc:
         combos.append({
-            "schema_version": "sqrc-ocim-01-archive-v1",
-            "underlying": underlying,
-            "ms": ms,
-            "leg_event_keys": keys,
-            "leg_count": len(keys),
-            "complete": len(keys) >= 2,
-            "note": "candidate only; native complex id unavailable",
+            "schema_version": "sqrc-ocim-01-derived-v1", "direction_label": "UNKNOWN",
+            "direction_source": "UNAVAILABLE", "reason_code": f"CLASSIFIER_ERROR:{type(exc).__name__}",
+            "classifier_version": "OCIM-V3.0-M01-M04",
         })
     coverage = dict(seen.get("coverage") or {})
     coverage["meta_rows"] = len(meta)
     coverage["archive_trades"] = len(trades)
-    return write_archive(folder, day, trades=trades, quotes=windowed or quotes, matches=matches, combos=combos, coverage=coverage)
+    coverage["raw_quote_events"] = len(quotes)
+    coverage["quote_source_counts"] = {}
+    for event in quotes:
+        source = str(event.get("source") or "UNSPECIFIED")
+        coverage["quote_source_counts"][source] = coverage["quote_source_counts"].get(source, 0) + 1
+    coverage["quote_stream_statuses"] = list(seen.get("quote_stream_statuses") or [])
+    archived = write_archive(folder, day, trades=trades, quotes=windowed or quotes, matches=matches, combos=combos, coverage=coverage)
+    raw_shard = append_quote_shard(folder, day, quotes)
+    return archived | {"raw_quote_archive": raw_shard}
 
 
 if __name__ == "__main__":
