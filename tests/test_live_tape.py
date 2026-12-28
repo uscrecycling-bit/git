@@ -105,7 +105,7 @@ def test_window_serves_only_local_host():
     threading.Thread(target=s.serve_forever, daemon=True).start()
     url = f"http://127.0.0.1:{s.server_port}"
     op = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-    assert "实时大单".encode() in op.open(url).read()
+    assert "SQRC看盘".encode() in op.open(url).read()
     got = json.loads(op.open(url + "/data").read())
     assert got["options"] and got["top"] == [r["ticker"] for r in got["index"]] == lt.TOP
     with pytest.raises(urllib.error.HTTPError):

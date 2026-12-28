@@ -14,6 +14,8 @@ __pycache__/
 data_cache/
 *.pkl
 data/fear_greed/history_stocks.parquet
+data/live_window/watchlist.json
+data/live_window/watchlist.json.tmp
 
 # Private, user-provided copyrighted or licensed learning material and extracted text
 /knowledge_learning/library/
