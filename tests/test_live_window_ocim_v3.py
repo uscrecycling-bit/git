@@ -239,3 +239,207 @@ def test_thousand_row_data_path_stays_fast():
     assert len(orders) >= 500
     assert len(state["options"]) >= 500
     assert elapsed_ms < 4000
+
+
+def occ(ticker, right, strike, exp="2027-01-15"):
+    return f"{ticker}{exp[2:4]}{exp[5:7]}{exp[8:]}{right}{int(round(strike * 1000)):08d}"
+
+
+def alpaca_quote(bid, ask, ts_ns):
+    """Alpaca OPRA latest-quote object: bp / ap / t."""
+    return {
+        "bp": bid,
+        "ap": ask,
+        "t": pd.Timestamp(int(ts_ns), tz="UTC").isoformat(),
+        "bs": 12,
+        "as": 15,
+    }
+
+
+def ingest_alpaca_quotes(tape, quotes: dict):
+    """Same parse path as Tape.snap, without the HTTP call."""
+    got = {}
+    for symbol, raw in quotes.items():
+        bid, ask, q_ns = lt._quote_tuple(raw)
+        assert bid is not None and ask is not None and q_ns is not None
+        got[symbol] = [float(bid), float(ask), int(q_ns)]
+    tape.market_ns = max([tape.market_ns, *(q[2] for q in got.values())])
+    for symbol, row in got.items():
+        tape.quotes[symbol].append((row, tape.market_ns))
+    return got
+
+
+def trade_leg(tape, ticker, right, strike, price, size, ns, multi=True):
+    symbol = occ(ticker, right, strike)
+    at = pd.Timestamp(ns, tz="UTC").isoformat()
+    found = tape.option_trade({
+        "symbol": symbol, "premium": price * size * 100, "size": size, "multi": multi,
+        "time": at, "price": price, "codes": "f",
+    })
+    assert found is not None
+    tape.options.add([found])
+    return found[1]
+
+
+def test_alpaca_quote_ts_survives_live_tape_to_ocim_v3():
+    tape = make_tape()
+    ns = lt.sides.trade_ns(AT)
+    q_ns = ns - 80_000_000
+    ingest_alpaca_quotes(tape, {
+        occ("NVDA", "C", 200): alpaca_quote(9.90, 10.10, q_ns),
+        occ("NVDA", "C", 210): alpaca_quote(6.00, 6.20, q_ns),
+        occ("NVDA", "P", 200): alpaca_quote(8.00, 8.20, q_ns),
+    })
+    call_a = trade_leg(tape, "NVDA", "C", 200, 10.10, 1500, ns)
+    call_b = trade_leg(tape, "NVDA", "C", 210, 6.00, 1500, ns)
+    assert call_a["q"][2] == q_ns and call_b["q"][2] == q_ns
+    stored = next(r for r in tape.options.all() if r["symbol"] == call_a["symbol"])
+    from quant_lab.ocim_v3.live import row_to_print
+    printed = row_to_print(stored)
+    assert printed.quote_ts_ns == q_ns
+    assert printed.bid == 9.90 and printed.ask == 10.10
+    orders = combine(tape)
+    vertical = next(o for o in orders if o["ticker"] == "NVDA")
+    assert vertical["ocim_structure"] == "VERTICAL"
+    assert vertical["ocim_direction"] == "BULL"
+    assert vertical["ocim_reason"] != "MISSING_QUOTE_TS"
+    assert vertical["ocim_reason"] != "MISSING_QUOTE"
+    assert all(len(q) > 2 and q[2] == q_ns for q in vertical["quotes"].values())
+
+    tape2 = make_tape()
+    ingest_alpaca_quotes(tape2, {
+        occ("NVDA", "C", 200): alpaca_quote(9.90, 10.10, q_ns),
+        occ("NVDA", "P", 200): alpaca_quote(8.00, 8.20, q_ns),
+    })
+    trade_leg(tape2, "NVDA", "C", 200, 10.10, 1500, ns)
+    trade_leg(tape2, "NVDA", "P", 200, 8.00, 1500, ns)
+    synth = combine(tape2)[0]
+    assert synth["ocim_structure"] in {"SYNTHETIC", "RISK_REVERSAL"}
+    assert synth["ocim_direction"] == "BULL"
+    assert synth["ocim_reason"] not in {"MISSING_QUOTE", "MISSING_QUOTE_TS"}
+
+
+def test_disk_replayed_alpaca_quote_dict_keeps_timestamp():
+    from quant_lab.ocim_v3.live import row_to_print
+
+    ns = lt.sides.trade_ns(AT)
+    q_ns = ns - 50_000_000
+    row = {
+        "id": 7, "ticker": "NVDA", "symbol": occ("NVDA", "C", 200), "exp": "2027-01-15",
+        "strike": 200.0, "right": "C", "size": 1500, "price": 10.10, "ns": ns,
+        "how": "", "codes": "f", "multi": True,
+        "q": alpaca_quote(9.90, 10.10, q_ns),
+    }
+    printed = row_to_print(row)
+    assert printed.quote_ts_ns == q_ns
+    assert printed.bid == 9.90
+    replay = dict(row)
+    replay["q"] = None
+    replay["quotes"] = {row["symbol"]: [9.90, 10.10, q_ns]}
+    printed2 = row_to_print(replay)
+    assert printed2.quote_ts_ns == q_ns
+
+
+def test_future_alpaca_quote_does_not_label_vertical():
+    tape = make_tape()
+    ns = lt.sides.trade_ns(AT)
+    trade_leg(tape, "NVDA", "C", 200, 10.10, 1500, ns)
+    trade_leg(tape, "NVDA", "C", 210, 6.00, 1500, ns)
+    ingest_alpaca_quotes(tape, {
+        occ("NVDA", "C", 200): alpaca_quote(9.90, 10.10, ns + 40_000_000),
+        occ("NVDA", "C", 210): alpaca_quote(6.00, 6.20, ns + 40_000_000),
+    })
+    orders = combine(tape)
+    assert orders
+    assert all(o["ocim_direction"] == "UNKNOWN" for o in orders)
+    assert all(o["ocim_reason"] in {"MISSING_QUOTE", "MISSING_QUOTE_TS"} for o in orders)
+
+
+def test_archive_without_quote_time_does_not_wipe_causal_ts():
+    import io
+    import option_trades_store as os_
+
+    tape = make_tape()
+    ns = lt.sides.trade_ns(AT)
+    q_ns = ns - 80_000_000
+    ingest_alpaca_quotes(tape, {
+        occ("NVDA", "C", 200): alpaca_quote(9.90, 10.10, q_ns),
+        occ("NVDA", "C", 210): alpaca_quote(6.00, 6.20, q_ns),
+    })
+    trade_leg(tape, "NVDA", "C", 200, 10.10, 1500, ns)
+    trade_leg(tape, "NVDA", "C", 210, 6.00, 1500, ns)
+    rows_csv = []
+    for right, strike, price, size, bid, ask in (
+        ("C", 200, 10.10, 1500, 9.90, 10.10),
+        ("C", 210, 6.00, 1500, 6.00, 6.20),
+    ):
+        rows_csv.append(dict(zip(
+            os_.COLS,
+            [DAY, "10:00:00.500", "NVDA", occ("NVDA", right, strike), "2027-01-15", "看涨",
+             strike, price, size, price * size * 100, "是", "f", bid, ask, "不明", 5000, "", "", ""],
+            strict=True,
+        )))
+    buf = io.BytesIO()
+    pd.DataFrame(rows_csv).to_csv(buf, index=False)
+    tape.archive = lambda box, day: buf.getvalue() if box == "option_trades" else None
+    tape.sync()
+    for row in tape.options.all():
+        assert row["q"][2] == q_ns
+    order = combine(tape)[0]
+    assert order["ocim_direction"] == "BULL"
+    assert order["ocim_reason"] != "MISSING_QUOTE_TS"
+
+
+def test_iron_condor_and_butterfly_neut_from_structure_or_quote():
+    tape = make_tape()
+    ns = lt.sides.trade_ns(AT)
+    q_ns = ns - 80_000_000
+    ingest_alpaca_quotes(tape, {
+        occ("SPY", "P", 680): alpaca_quote(3.90, 4.10, q_ns),
+        occ("SPY", "P", 690): alpaca_quote(6.00, 6.20, q_ns),
+        occ("SPY", "C", 710): alpaca_quote(6.00, 6.20, q_ns),
+        occ("SPY", "C", 720): alpaca_quote(3.90, 4.10, q_ns),
+    })
+    trade_leg(tape, "SPY", "P", 680, 4.10, 800, ns)
+    trade_leg(tape, "SPY", "P", 690, 6.00, 800, ns)
+    trade_leg(tape, "SPY", "C", 710, 6.00, 800, ns)
+    trade_leg(tape, "SPY", "C", 720, 4.10, 800, ns)
+    condor = combine(tape)[0]
+    assert condor["ocim_structure"] == "IRON_CONDOR"
+    assert condor["ocim_direction"] == "NEUT"
+    assert condor["ocim_tier"] in {"A", "B", "C", "D"}
+
+    tape_ib = make_tape()
+    ns2 = ns + 5_000_000
+    q2 = ns2 - 80_000_000
+    ingest_alpaca_quotes(tape_ib, {
+        occ("SPY", "P", 690): alpaca_quote(3.90, 4.10, q2),
+        occ("SPY", "P", 700): alpaca_quote(6.00, 6.20, q2),
+        occ("SPY", "C", 700): alpaca_quote(6.00, 6.20, q2),
+        occ("SPY", "C", 710): alpaca_quote(3.90, 4.10, q2),
+    })
+    trade_leg(tape_ib, "SPY", "P", 690, 4.10, 800, ns2)
+    trade_leg(tape_ib, "SPY", "P", 700, 6.00, 800, ns2)
+    trade_leg(tape_ib, "SPY", "C", 700, 6.00, 800, ns2)
+    trade_leg(tape_ib, "SPY", "C", 710, 4.10, 800, ns2)
+    fly = combine(tape_ib)[0]
+    assert fly["ocim_structure"] == "IRON_BUTTERFLY"
+    assert fly["ocim_direction"] == "NEUT"
+
+    tape_nq = make_tape()
+    add_leg(tape_nq, "SPY", "P", 680, 4.10, 800, None, None, ns + 9_000_000)
+    add_leg(tape_nq, "SPY", "P", 690, 6.00, 800, None, None, ns + 9_000_000)
+    add_leg(tape_nq, "SPY", "C", 710, 6.00, 800, None, None, ns + 9_000_000)
+    add_leg(tape_nq, "SPY", "C", 720, 4.10, 800, None, None, ns + 9_000_000)
+    bare = combine(tape_nq)[0]
+    assert bare["ocim_structure"] == "IRON_CONDOR"
+    assert bare["ocim_direction"] == "NEUT"
+    assert bare["ocim_tier"] == "D"
+    assert bare["ocim_reason"] == "STRUCTURE_NEUTRAL"
+
+    tape_v = make_tape()
+    add_leg(tape_v, "NVDA", "C", 200, 10.10, 1500, None, None, ns + 12_000_000)
+    add_leg(tape_v, "NVDA", "C", 210, 6.00, 1500, None, None, ns + 12_000_000)
+    vertical = combine(tape_v)[0]
+    assert vertical["ocim_direction"] == "UNKNOWN"
+    assert vertical["ocim_reason"] in {"MISSING_QUOTE", "MISSING_QUOTE_TS"}
