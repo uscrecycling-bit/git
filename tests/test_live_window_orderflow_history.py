@@ -83,6 +83,8 @@ def test_closed_hours_fallback_loads_latest_archive_when_books_empty():
 
     tape.archive = archive
     tape.archive_list = lambda box: [DAY]
+    tape.option_live = lambda: False
+    tape.active = lambda: False
     tape.fallback_closed()
     s = tape.state()
     assert s["options"] and s["options"][0]["ticker"] == "NVDA"
