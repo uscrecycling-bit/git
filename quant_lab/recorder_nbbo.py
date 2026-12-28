@@ -46,6 +46,13 @@ def lag_ms(trade_ns: int, quote_ns: int | None) -> int | None:
     return int(round((int(trade_ns) - int(quote_ns)) / NS_PER_MS))
 
 
+def quote_quality(trade_ns: int, bid, ask, quote_ns, max_age_ms: float = 1500) -> str:
+    """OCIM-01 quote_quality. Post-trade snapshots are FUTURE, never causal NBBO."""
+    from quant_lab.ocim_v3.recording import quote_quality as _qq
+
+    return _qq(trade_ns, bid, ask, quote_ns, max_age_ms=max_age_ms)
+
+
 class QuoteCache:
     """每个合约的实时盘口缓存和 EWMA 平滑盘口。线程安全。"""
 
@@ -56,6 +63,7 @@ class QuoteCache:
         self.ewma: dict[str, deque] = defaultdict(lambda: deque(maxlen=KEEP))  # (ewma_bid, ewma_ask, quote_ns)
         self.snapshot_at: dict[str, int] = {}  # 上次按需快照的本地时间 ns
         self.no_quote_until: dict[str, int] = {}  # 快照没有有效盘口的合约，到这个时间前不再请求
+        self.pit: dict[str, deque] = defaultdict(lambda: deque(maxlen=KEEP))  # PIT IV/Greeks snapshots
 
     def update(self, symbol: str, bid, ask, quote_ns: int, bid_size=None, ask_size=None) -> bool:
         """记一次报价；无效报价（如 0 / 0）不进缓存，返回 False。"""
@@ -76,6 +84,40 @@ class QuoteCache:
             else:
                 e.append((b, a, q))
         return True
+
+    def update_pit(self, symbol: str, pit: dict, quote_ns: int | None = None) -> None:
+        """Cache point-in-time IV/Greeks. Missing fields stay missing; nothing is invented."""
+        if not symbol or not isinstance(pit, dict):
+            return
+        asof = pit.get("greeks_asof", quote_ns)
+        row = {
+            "iv": pit.get("iv"),
+            "delta": pit.get("delta"),
+            "gamma": pit.get("gamma"),
+            "vega": pit.get("vega"),
+            "theta": pit.get("theta"),
+            "underlying_price": pit.get("underlying_price"),
+            "greeks_asof": asof,
+        }
+        with self.lock:
+            buf = self.pit[symbol]
+            if buf and buf[-1].get("greeks_asof") == asof:
+                buf[-1] = row
+            else:
+                buf.append(row)
+
+    def pit_before(self, symbol: str, trade_ns: int) -> dict | None:
+        """Latest PIT snapshot with greeks_asof <= trade_ns. Future snapshots are ignored."""
+        with self.lock:
+            rows = list(self.pit.get(symbol, ()))
+        chosen = None
+        for row in rows:
+            asof = row.get("greeks_asof")
+            if asof is None or int(asof) > int(trade_ns):
+                continue
+            if chosen is None or int(asof) >= int(chosen.get("greeks_asof") or 0):
+                chosen = dict(row)
+        return chosen
 
     def live_before(self, symbol: str, trade_ns: int, max_age_ns: int = LIVE_MAX_AGE_NS) -> dict | None:
         """成交时刻（含）之前最近的一条有效实时报价，且不早于 max_age_ns。"""
@@ -128,6 +170,37 @@ def choose_quote(cache: QuoteCache, symbol: str, trade_ns: int, snapshot=None) -
     return missing_quote()
 
 
+def choose_causal_quote(cache: QuoteCache, symbol: str, trade_ns: int, snapshot=None) -> dict:
+    """OCIM-01 causal chooser: never treat a post-trade snapshot as causal NBBO."""
+    live = cache.live_before(symbol, trade_ns)
+    if live:
+        out = live | {"quote_source": "live", "quote_lag_ms": lag_ms(trade_ns, live["quote_ns"])}
+        out["quote_quality"] = quote_quality(trade_ns, out.get("bid"), out.get("ask"), out.get("quote_ns"))
+        return out
+    if snapshot is not None:
+        q_ns = snapshot.get("quote_ns")
+        quality = quote_quality(trade_ns, snapshot.get("bid"), snapshot.get("ask"), q_ns)
+        if quality != "FUTURE" and q_ns is not None and int(q_ns) <= int(trade_ns):
+            out = dict(snapshot)
+            out["quote_quality"] = quality
+            return out
+    ew = cache.ewma_before(symbol, trade_ns)
+    if ew:
+        out = ew | {"quote_source": "ewma_fallback", "quote_lag_ms": lag_ms(trade_ns, ew["quote_ns"])}
+        out["quote_quality"] = quote_quality(trade_ns, out.get("bid"), out.get("ask"), out.get("quote_ns"))
+        return out
+    miss = missing_quote()
+    miss["quote_quality"] = "MISSING"
+    if snapshot is not None:
+        miss["future_snapshot"] = {
+            "bid": snapshot.get("bid"),
+            "ask": snapshot.get("ask"),
+            "quote_ns": snapshot.get("quote_ns"),
+            "quote_quality": "FUTURE",
+        }
+    return miss
+
+
 def missing_quote() -> dict:
     return {"bid": None, "ask": None, "bid_size": None, "ask_size": None, "quote_ns": None,
             "quote_source": "missing", "quote_lag_ms": None}
@@ -140,8 +213,8 @@ _OI_COLS = ("OI", "prev_oi", "open_interest", "openInterest", "oi")
 _DATE_COLS = ("OI日期", "oi_date", "open_interest_date", "date", "日期")
 
 
-def load_prev_oi_csv(paths) -> dict[str, int]:
-    """从本地 CSV 读合约级 OI（列名兼容中英文）。同一合约多行时取日期最早之后的最后一行。读不到就返回空。"""
+def load_prev_oi_csv_meta(paths) -> dict[str, tuple[str, int]]:
+    """CSV OI plus as-of date. Same-day or future dates are still filtered by the caller."""
     out: dict[str, tuple[str, int]] = {}
     for p in paths:
         p = Path(p)
@@ -174,7 +247,12 @@ def load_prev_oi_csv(paths) -> dict[str, int]:
                             out[sym] = (d, oi)
         except Exception:  # 本地文件坏了不影响录制
             continue
-    return {s: v[1] for s, v in out.items()}
+    return out
+
+
+def load_prev_oi_csv(paths) -> dict[str, int]:
+    """从本地 CSV 读合约级 OI（列名兼容中英文）。同一合约多行时取日期最早之后的最后一行。读不到就返回空。"""
+    return {s: v[1] for s, v in load_prev_oi_csv_meta(paths).items()}
 
 
 def load_prev_oi_alpaca(roots, day: str, fetch_pages=None) -> dict[str, int]:
@@ -234,30 +312,51 @@ class PrevOI:
     def __init__(self):
         self.lock = threading.Lock()
         self.oi: dict[str, int] = {}
+        self.asof: dict[str, str] = {}
+        self.available_at: int | None = None
         self.sources: dict[str, int] = {}
         self.loaded_day: str | None = None
 
     def load(self, roots, day: str, csv_paths=(), alpaca: bool = True, yfinance: bool = True, fetch_pages=None) -> int:
+        import time
+
         got: dict[str, int] = {}
+        asof: dict[str, str] = {}
         counts: dict[str, int] = {}
-        local = load_prev_oi_csv(csv_paths) if csv_paths else {}
+        local_meta = load_prev_oi_csv_meta(csv_paths) if csv_paths else {}
+        local = {s: v[1] for s, v in local_meta.items() if not v[0] or str(v[0]) < str(day)}
         counts["csv"] = len(local)
         got.update(local)
+        asof.update({s: v[0] for s, v in local_meta.items() if s in local})
         if alpaca:
             remote = load_prev_oi_alpaca(roots, day, fetch_pages)
             counts["alpaca"] = len(remote)
             got = remote | got  # 本地文件优先（测试 / 离线）
+            for s in remote:
+                asof.setdefault(s, "")
         if yfinance and not got:
             yf_got = load_prev_oi_yfinance(roots)
             counts["yfinance"] = len(yf_got)
             got.update(yf_got)
         with self.lock:
-            self.oi, self.sources, self.loaded_day = got, counts, day
+            self.oi, self.asof, self.sources, self.loaded_day = got, asof, counts, day
+            self.available_at = time.time_ns()
         return len(got)
 
     def get(self, symbol: str) -> int | None:
         with self.lock:
             return self.oi.get(symbol)
+
+    def meta(self, symbol: str) -> dict:
+        """OI plus as-of / available_at. Never returns same-day unpublished close OI."""
+        with self.lock:
+            oi = self.oi.get(symbol)
+            asof = self.asof.get(symbol) or None
+            loaded_day = self.loaded_day
+            available_at = self.available_at
+        if asof and loaded_day and str(asof) >= str(loaded_day):
+            return {"oi": None, "oi_asof": asof, "oi_available_at": available_at, "blocked": "OI_NOT_YET_AVAILABLE"}
+        return {"oi": oi, "oi_asof": asof or None, "oi_available_at": available_at, "blocked": None}
 
 
 # ---------- NBBO 位置连续打分（与实时窗口同一套规则）----------

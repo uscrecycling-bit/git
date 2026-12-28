@@ -1081,6 +1081,7 @@ def _scratch_history_tape(source, day: str):
     tape.reset_option(day, bounds)
     tape.replay_history = True  # 历史回看只用当天存档和 sidecar，不用此刻的实时快照
     tape.nbbo_dir = getattr(src, "nbbo_dir", None) or lt.nbbo.default_nbbo_dir(ROOT)
+    tape.ocim01_dir = getattr(src, "ocim01_dir", None)
     tape.archive = getattr(src, "archive", None) or local_archive_bytes
     tape.archive_list = getattr(src, "archive_list", None)
     tape.multi, tape.void = set(getattr(src, "multi", ()) or ()), set(getattr(src, "void", ()) or ())
@@ -1380,6 +1381,11 @@ def main() -> int:
         source = lt.Tape(dark_names())
         source.set_watchlist(current_watchlist())
         source.nbbo_dir = lt.nbbo.default_nbbo_dir(ROOT)
+        try:
+            from quant_lab.ocim_v3.recording import default_ocim01_dir
+            source.ocim01_dir = default_ocim01_dir(ROOT)
+        except Exception:
+            source.ocim01_dir = None
         source.load_nbbo_sidecar(source.opt_day)
         connect_github(source)
         attach_local_archive(source)

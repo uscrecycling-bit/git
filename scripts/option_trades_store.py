@@ -22,6 +22,8 @@ from quant_lab import option_combo_names as cn  # noqa: E402
 from quant_lab import option_flow as of  # noqa: E402
 from quant_lab import option_sides as sides  # noqa: E402
 from quant_lab import sip_sessions as ss  # noqa: E402
+from quant_lab.ocim_v3.archive import matches_from_trades, quote_window, write_archive  # noqa: E402
+from quant_lab.ocim_v3.recording import build_record  # noqa: E402
 
 MARKET, CURB = 1_000_000, pd.Timedelta(hours=1)
 WORD = {"bull": "看多", "bear": "看空", "mid": "中间", "unk": "不明"}
@@ -83,13 +85,14 @@ def lines(contracts: dict[str, dict], least: float, day: str, bounds, multi: set
     for t in of.big_trades(hot, bounds, multi, void, s) if hot else []:
         k, ns = of.parse(t["symbol"]), sides.trade_ns(t["time"])
         q = quotes.get(sides.key(t["symbol"], ns, t["price"], t["size"]))
-        q_ns = int(q[2]) if q and len(q) >= 3 and q[2] else None
+        causal = q if q and sides.causal_quote_reason(ns, q) is None else None
+        q_ns = int(causal[2]) if causal and len(causal) >= 3 and causal[2] else None
         q_time = pd.Timestamp(q_ns, tz="UTC").tz_convert(ad.NY).strftime("%H:%M:%S.%f")[:-3] if q_ns else ""
         q_delay = round((q_ns - ns) / 1_000_000, 1) if q_ns else None
         out.append(dict(zip(COLS, [day, pd.Timestamp(t["time"]).tz_convert(ad.NY).strftime("%H:%M:%S.%f")[:-3], ticker or of.OCC.match(t["symbol"])[1], t["symbol"], k["expiration"],
                                    "看涨" if k["right"] == "C" else "看跌", k["strike"], t["price"], t["size"], round(t["premium"]),
-                                   "是" if t["multi"] else "", t["codes"], q[0] if q else None, q[1] if q else None,
-                                   WORD[sides.direction(k["right"], t["price"], ns, q)], contracts[t["symbol"]]["volume"],
+                                   "是" if t["multi"] else "", t["codes"], causal[0] if causal else None, causal[1] if causal else None,
+                                   WORD[sides.direction(k["right"], t["price"], ns, causal)], contracts[t["symbol"]]["volume"],
                                    cn.how(" ".join(str((meta or {}).get(c, "")) for c in str(t["codes"]))), q_time, q_delay], strict=True)))
     return out
 
@@ -117,6 +120,7 @@ def main(argv: list[str]) -> int:
         return 0
     meta = ad._get(f"{of.BASE}/meta/conditions/trade", {}, lm.session())
     multi, void = of.condition_sets(meta)
+    seen = {"quotes": {}, "market": [], "meta": {}, "ocim01": [], "quote_events": [], "coverage": {}}
     try:
         seen = sides.load(day)
         quotes, market = seen["quotes"], seen.get("market", [])
@@ -140,7 +144,89 @@ def main(argv: list[str]) -> int:
     except Exception as exc:  # noqa: BLE001  名单内的已经存好
         print("::error::全市场大单没有存成：", ss.fetch_error(exc))
         return 1
+    try:
+        persist_ocim01_archive(Path(argv[0]), day, bounds, multi, void, seen)
+    except Exception as exc:  # noqa: BLE001  旧 CSV 已写好；OCIM 归档失败单独报
+        print("::error::OCIM-01 归档没有存成：", ss.fetch_error(exc))
+        return 1
     return 0
+
+
+def persist_ocim01_archive(folder: Path, day: str, bounds, multi, void, seen: dict) -> dict:
+    """Write versioned OCIM-01 tables beside the unchanged 19-col CSV. Nanoseconds and meta are kept."""
+    trades = list(seen.get("ocim01") or [])
+    quotes = list(seen.get("quote_events") or [])
+    meta = seen.get("meta") or {}
+    if not trades:
+        # Rebuild from REST without the single-leg display filter for watched multi-leg legs.
+        for ticker in names():
+            contracts = {}
+            for root in lm.ROOTS.get(ticker, (ticker,)):
+                try:
+                    contracts |= of.chain(root, day, lm.session(), feed="opra")
+                except Exception:
+                    continue
+            hot = list(contracts)
+            try:
+                raw = of.option_trades(hot, bounds, multi, void, lm.session(), min_premium=0.0, keep_void=True)
+            except Exception:
+                raw = []
+            for t in raw:
+                flags_multi = bool(t.get("multi"))
+                if t["premium"] < of.BIG and not flags_multi:
+                    continue
+                ns = sides.trade_ns(t["time"])
+                k = sides.key(t["symbol"], ns, t["price"], t["size"])
+                q = (seen.get("quotes") or {}).get(k)
+                m = meta.get(k) or {}
+                rec = build_record(
+                    source="option_trades_store",
+                    symbol=t["symbol"],
+                    price=t["price"],
+                    size=t["size"],
+                    execution_ts=ns,
+                    received_at=m.get("received_at") or ns,
+                    condition=t.get("codes"),
+                    exchange=t.get("exchange") or m.get("exchange"),
+                    trade_id=t.get("trade_id") or m.get("trade_id"),
+                    report_ts=t.get("report_ts"),
+                    bid=(q[0] if q else m.get("bid")),
+                    ask=(q[1] if q else m.get("ask")),
+                    bid_size=m.get("bid_size"),
+                    ask_size=m.get("ask_size"),
+                    quote_ts=(q[2] if q else m.get("quote_ns")),
+                    underlying=ticker,
+                    oi=m.get("prev_oi"),
+                    post_trade_quote=m.get("post_trade_quote"),
+                    ewma_quote=None if m.get("ewma_bid") is None else {"bid": m.get("ewma_bid"), "ask": m.get("ewma_ask"), "quote_ts": m.get("ewma_quote_ns")},
+                    display_min=of.BIG,
+                    record_status="final",
+                )
+                trades.append(rec)
+    windowed = []
+    for trade in trades:
+        windowed.extend(quote_window(quotes, trade))
+    matches = matches_from_trades(trades)
+    combos = []
+    by_under: dict[tuple, list] = {}
+    for t in trades:
+        if (t.get("condition_flags") or {}).get("multi_leg") or (t.get("condition_flags") or {}).get("stock_tied"):
+            key = (t.get("underlying"), (t.get("execution_ts") or 0) // 1_000_000)
+            by_under.setdefault(key, []).append(t.get("event_key"))
+    for (underlying, ms), keys in by_under.items():
+        combos.append({
+            "schema_version": "sqrc-ocim-01-archive-v1",
+            "underlying": underlying,
+            "ms": ms,
+            "leg_event_keys": keys,
+            "leg_count": len(keys),
+            "complete": len(keys) >= 2,
+            "note": "candidate only; native complex id unavailable",
+        })
+    coverage = dict(seen.get("coverage") or {})
+    coverage["meta_rows"] = len(meta)
+    coverage["archive_trades"] = len(trades)
+    return write_archive(folder, day, trades=trades, quotes=windowed or quotes, matches=matches, combos=combos, coverage=coverage)
 
 
 if __name__ == "__main__":

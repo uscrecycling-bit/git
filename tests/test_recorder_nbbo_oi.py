@@ -132,9 +132,12 @@ def test_recorder_ewma_fallback_when_snapshot_fails(rec, monkeypatch, tmp_path):
     r.quote(SYM, ns, 5.5, 3000)
     k = sd.key(SYM, ns, 5.5, 3000)
     m = r.meta[k]
-    assert m["quote_source"] == "ewma_fallback" and m["quote_lag_ms"] == 10_000
-    assert m["bid"] == pytest.approx(0.3 * 5.4 + 0.7 * 5.0)
-    assert r.quotes[k][2] == ns - 10 * S
+    # 10 秒前的报价超过 1.5 秒因果门，原始 NBBO 留空；EWMA 只作诊断
+    assert m["bid"] is None and m["ask"] is None
+    assert m["quote_source"] in {"missing", "ewma_fallback"}
+    assert k not in r.quotes
+    if m["quote_source"] == "ewma_fallback":
+        assert m["ewma_bid"] == pytest.approx(0.3 * 5.4 + 0.7 * 5.0)
 
 
 def test_recorder_ewma_expired_is_missing(rec, monkeypatch, tmp_path):

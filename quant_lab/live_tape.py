@@ -49,6 +49,26 @@ except Exception:  # pragma: no cover - older standalone Windows installs
     fallback_fields = None
     HAS_OCIM_V3 = False
 
+try:
+    from quant_lab.ocim_v3.recording import (
+        RecordBook,
+        build_record,
+        default_ocim01_dir,
+        is_subthreshold_candidate,
+        sidecar_path as ocim01_sidecar_path,
+        write_jsonl as write_ocim01_jsonl,
+    )
+    from quant_lab.ocim_v3.constants import PRODUCTION_WEIGHT as OCIM01_WEIGHT
+    HAS_OCIM01 = OCIM01_WEIGHT == 0.0
+except Exception:  # pragma: no cover
+    RecordBook = None
+    build_record = None
+    default_ocim01_dir = None
+    is_subthreshold_candidate = None
+    ocim01_sidecar_path = None
+    write_ocim01_jsonl = None
+    HAS_OCIM01 = False
+
 TOP = ["SPY", "QQQ", "IWM", "SMH", "TSLA", "SPCX"]  # 用户 2026-12-23：窗口顶部和“重点”按钮
 ULTRA, ULTRA_INDEX = 5_000_000, 10_000_000  # 期权超大单：个股和 ETF / SPX 和 NDX（用户 2026-12-23）
 STEP, OVERLAP, WIDE = 3.0, 10, 90  # 每轮间隔；每轮往回多查几秒；每 10 轮多查 90 秒，接住晚到的成交
@@ -1223,6 +1243,7 @@ class Tape:
         self.archive_list = None  # 列出私库已有交易日；没有也能用
         self.option_fallback_day = self.dark_fallback_day = None
         self.nbbo_dir = None  # 本机 sidecar 目录；live_window 设置。历史回看只读对应交易日
+        self.ocim01_dir = None  # OCIM-01 明细 sidecar；不改展示门槛和原始 CSV
         self.replay_history = False  # True = 历史回看，禁止用实时快照给旧成交补报价
         self.reset_stock(None, None)
         self.reset_option(None, None)
@@ -1259,6 +1280,9 @@ class Tape:
         self.quote_watch: set[str] = set()  # 组合腿合约：出现后一直记报价，下一笔才能用成交前盘口
         self._quotes_lock = threading.RLock()
         self.persisted_nbbo: dict[str, dict] = {}
+        self.pit: dict[str, list] = defaultdict(list)  # PIT IV/Greeks snapshots, quote_ts ordered
+        self.ocim01 = RecordBook() if HAS_OCIM01 and RecordBook else None
+        self._ocim01_saved_at = 0.0
         self._prewarm_i = 0
         self._nbbo_saved_at = 0.0
         if day:
@@ -1365,6 +1389,7 @@ class Tape:
         if start >= end:
             return
         found = [r for t in of.big_trades(symbols, (start, end - of.LATE), self.multi, self.void, lm.session()) if (r := self.option_trade(t))]
+        self.record_ocim01_from_display(found)
         fresh = self.options.add(found)
         # 冷门合约第一次出大单，之前没记过报价：马上取最新报价。报价时间早于成交，就是成交时有效的那个
         cold = [r for r in fresh if r["side"] == "unk" and time.time_ns() - r["ns"] < 60_000_000_000]
@@ -1388,6 +1413,7 @@ class Tape:
             self.fetch_options(part, self.opt_bounds[0], False)
             self.known.update(dict.fromkeys(part, time.time()))
         list(ex.map(backfill, [new[i:i + 100] for i in range(0, len(new), 100)]))
+        self.poll_ocim01_legs(ex, back)
 
     def combine(self) -> None:
         """把成交合成一张张单子：组合按同一标的、同一毫秒合并。只重算有变化的。"""
@@ -1442,6 +1468,7 @@ class Tape:
         mark_repeat_flow(out)
         self.cache, self.orders, self.tickets = cache, sorted(out, key=lambda o: (-o["ns"], -o["id"])), {o["id"]: o for o in out}
         self.persist_nbbo_sidecar()
+        self.persist_ocim01_sidecar()
 
     def latest_spot(self, ticker: str) -> float | None:
         """标的最近的现价（指数用 ETF 换算）；没有就返回 None。"""
@@ -1614,6 +1641,7 @@ class Tape:
                 packed = [parsed["bid"], parsed["ask"], parsed["quote_ts"]]
                 nbbo.append_quote_history(self.quotes, symbol, packed, parsed["quote_ts"])
                 self.quote_sizes[symbol] = (parsed.get("bid_size"), parsed.get("ask_size"))
+                self._store_pit(symbol, parsed)
                 latest = max(latest, parsed["quote_ts"])
                 n += 1
         if n:
@@ -1730,6 +1758,161 @@ class Tape:
         nbbo.persist_records(path, records)
         self._nbbo_saved_at = now
         return len(records)
+
+    def _store_pit(self, symbol: str, parsed: dict) -> None:
+        row = {
+            "quote_ts": parsed.get("quote_ts"),
+            "iv": parsed.get("iv"),
+            "delta": parsed.get("delta"),
+            "gamma": parsed.get("gamma"),
+            "vega": parsed.get("vega"),
+            "theta": parsed.get("theta"),
+            "underlying_price": parsed.get("underlying_price"),
+            "greeks_asof": parsed.get("greeks_asof", parsed.get("quote_ts")),
+        }
+        buf = self.pit[str(symbol)]
+        if buf and buf[-1].get("quote_ts") == row["quote_ts"]:
+            buf[-1] = row
+        else:
+            buf.append(row)
+            if len(buf) > nbbo.QUOTE_HISTORY_MAX:
+                del buf[:-nbbo.QUOTE_HISTORY_MAX]
+
+    def pit_before(self, symbol: str, trade_ns: int) -> dict:
+        chosen = {}
+        for row in self.pit.get(str(symbol), ()):
+            asof = row.get("greeks_asof", row.get("quote_ts"))
+            if asof is None or int(asof) > int(trade_ns):
+                continue
+            chosen = row
+        if chosen:
+            return chosen
+        spot = None
+        matched = of.OCC.match(str(symbol) or "")
+        ticker = self.snapshot_names()[2].get(matched[1]) if matched else None
+        if ticker:
+            spot = self.latest_spot(ticker)
+        return {"underlying_price": spot} if spot is not None else {}
+
+    def record_ocim01_from_display(self, found: list) -> None:
+        trades = []
+        for item in found or ():
+            row = item[1] if isinstance(item, tuple) and len(item) == 2 else item
+            if not isinstance(row, dict):
+                continue
+            trades.append({
+                "symbol": row.get("symbol"),
+                "premium": row.get("money"),
+                "size": row.get("size"),
+                "multi": row.get("multi"),
+                "time": row.get("ns"),
+                "price": row.get("price"),
+                "codes": row.get("codes"),
+                "exchange": row.get("exchange"),
+                "trade_id": row.get("trade_id"),
+            })
+        self.record_ocim01_trades(trades)
+
+    def record_ocim01_trades(self, trades: list[dict], received_at: int | None = None) -> int:
+        if not HAS_OCIM01 or self.ocim01 is None or build_record is None:
+            return 0
+        n = 0
+        recv = int(received_at if received_at is not None else time.time_ns())
+        watched_roots = set(self.snapshot_names()[2])
+        for t in trades or ():
+            symbol = t.get("symbol")
+            matched = of.OCC.match(str(symbol or ""))
+            watched = bool(matched and matched[1] in watched_roots)
+            premium = float(t.get("premium") or 0.0)
+            codes = t.get("codes")
+            if is_subthreshold_candidate and not is_subthreshold_candidate(
+                premium, codes, watched=watched, display_min=of.BIG
+            ):
+                continue
+            raw_time = t.get("time")
+            try:
+                ns = int(raw_time) if isinstance(raw_time, (int, float)) and not isinstance(raw_time, bool) else sides.trade_ns(raw_time)
+            except Exception:
+                continue
+            q = self.quote(symbol, ns, float(t["price"]), float(t["size"])) if symbol else None
+            bid = ask = q_ns = None
+            if q:
+                bid, ask, q_ns = _quote_tuple(q)
+            pit = self.pit_before(symbol, ns) if symbol else {}
+            rec = build_record(
+                source="live_8765",
+                symbol=symbol,
+                price=t.get("price"),
+                size=t.get("size"),
+                execution_ts=ns,
+                received_at=recv,
+                condition=codes,
+                exchange=t.get("exchange"),
+                trade_id=t.get("trade_id"),
+                report_ts=t.get("report_ts"),
+                bid=bid,
+                ask=ask,
+                bid_size=(self.quote_sizes.get(symbol) or (None, None))[0] if symbol else None,
+                ask_size=(self.quote_sizes.get(symbol) or (None, None))[1] if symbol else None,
+                quote_ts=q_ns,
+                underlying=self.snapshot_names()[2].get(matched[1]) if matched else None,
+                underlying_price=pit.get("underlying_price"),
+                iv=pit.get("iv"),
+                delta=pit.get("delta"),
+                gamma=pit.get("gamma"),
+                vega=pit.get("vega"),
+                theta=pit.get("theta"),
+                greeks_asof=pit.get("greeks_asof"),
+                oi=self.oi.get(symbol) if symbol else None,
+                display_min=of.BIG,
+            )
+            self.ocim01.upsert(rec)
+            n += 1
+        return n
+
+    def fetch_ocim01_legs(self, symbols: list[str], start: pd.Timestamp) -> int:
+        """Fetch unfiltered / multi-leg candidates before the $200k display filter."""
+        if self.replay_history or not symbols or not self.opt_bounds:
+            return 0
+        end = min(pd.Timestamp.now(tz=ad.NY) + pd.Timedelta(seconds=30), self.opt_bounds[1] + of.LATE)
+        if start >= end:
+            return 0
+        try:
+            raw = of.option_trades(symbols, (start, end - of.LATE), self.multi, self.void, lm.session(), min_premium=0.0, keep_void=True)
+        except Exception:
+            return 0
+        return self.record_ocim01_trades(raw)
+
+    def poll_ocim01_legs(self, ex, back: int) -> None:
+        if self.replay_history or not self.opt_bounds:
+            return
+        start = max(self.opt_bounds[0], pd.Timestamp.now(tz=ad.NY) - pd.Timedelta(seconds=back))
+        names = []
+        for part in list(self.traded.values()):
+            names.extend(part)
+        names = list(dict.fromkeys(names))
+        if not names:
+            return
+        list(ex.map(lambda x: self.fetch_ocim01_legs(x, start), [names[i:i + 100] for i in range(0, len(names), 100)]))
+
+    def ocim01_path(self, day: str | None = None) -> Path | None:
+        day = str(day or self.opt_day or "")[:10]
+        if not day or not self.ocim01_dir or ocim01_sidecar_path is None:
+            return None
+        return Path(self.ocim01_dir) / f"{day}.jsonl"
+
+    def persist_ocim01_sidecar(self, force: bool = False) -> int:
+        if self.replay_history or not self.ocim01_dir or self.ocim01 is None or write_ocim01_jsonl is None:
+            return 0
+        now = time.time()
+        if not force and now - self._ocim01_saved_at < 2:
+            return 0
+        path = self.ocim01_path(self.opt_day)
+        if path is None:
+            return 0
+        n = write_ocim01_jsonl(path, self.ocim01.values())
+        self._ocim01_saved_at = now
+        return n
 
     # ---------- 暗池 ----------
     def dark_trades(self, symbols: list[str], start: pd.Timestamp, end: pd.Timestamp) -> None:
@@ -2166,6 +2349,7 @@ class Tape:
     def state(self) -> dict:
         self.combine()
         self.persist_nbbo_sidecar()
+        self.persist_ocim01_sidecar()
         now, dark = pd.Timestamp.now(tz=ad.NY), self.dark.all()
         today = date.fromisoformat(self.opt_day) if self.opt_day else date.today()
 

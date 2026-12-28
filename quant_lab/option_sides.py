@@ -19,7 +19,8 @@ import pandas as pd
 
 SNAPS = ("0952", "1012", "1032", "1052", "1112", "1132", "1152", "1212", "1232", "1250",
          "1312", "1332", "1352", "1412", "1432", "1452", "1512", "1532", "1552", "1612", "1617", "1632", "1702")  # 和 option-sides.yml 一致
-MAX_AFTER_NS = 1_500_000_000  # 报价最多晚于成交 1.5 秒
+MAX_AFTER_NS = 1_500_000_000  # 仅用于事后诊断窗口；实时方向不再使用成交后报价
+MAX_QUOTE_AGE_NS = 1_500_000_000  # 成交前报价超过 1.5 秒视为过期，实时方向不明
 MID = 0.1  # 离中间价不到价差的 10% 算中间
 OUTSIDE = 0.5  # 超出买卖价半个价差以上，说明报价已经变了，不硬分
 
@@ -29,16 +30,83 @@ def artifact(day: str, snap: str) -> str:
 
 
 def key(symbol: str, ns: int, price: float, size: float) -> str:
+    """Legacy CSV join key. Collides on identical same-ns prints; OCIM-01 uses event_key()."""
     return f"{symbol}|{ns}|{float(price):g}|{int(size)}"
 
 
-def direction(right: str, price: float, trade_ns: int, quote: list | None) -> str:
-    """quote = [bid, ask, 报价时间 ns]。返回 bull / bear / mid / unk。"""
+def event_key(
+    symbol: str,
+    ns: int,
+    price: float,
+    size: float,
+    *,
+    exchange: str | None = None,
+    source: str | None = None,
+    sequence: str | int | None = None,
+    occurrence: int = 0,
+    trade_id: str | None = None,
+) -> str:
+    """Collision-free raw event key. Native trade_id wins; otherwise venue/source/sequence/occurrence."""
+    if trade_id not in (None, ""):
+        return f"id|{source or ''}|{symbol}|{trade_id}"
+    return (
+        f"{symbol}|{int(ns)}|{float(price):g}|{int(size)}|"
+        f"{exchange or ''}|{source or ''}|{'' if sequence is None else sequence}|{int(occurrence)}"
+    )
+
+
+def causal_quote_reason(
+    trade_ns: int,
+    quote: list | None,
+    *,
+    quote_received_at: int | None = None,
+    trade_received_at: int | None = None,
+    max_age_ns: int = MAX_QUOTE_AGE_NS,
+) -> str | None:
+    """None if the quote may be used for real-time causal direction; otherwise a block reason."""
     if not quote:
+        return "MISSING_QUOTE"
+    bid, ask, at = quote[0], quote[1], quote[2] if len(quote) > 2 else None
+    if bid is None or ask is None or at is None:
+        return "MISSING_QUOTE"
+    try:
+        bid_f, ask_f, q_ns, t_ns = float(bid), float(ask), int(at), int(trade_ns)
+    except (TypeError, ValueError):
+        return "MISSING_QUOTE"
+    if not (bid_f > 0 and ask_f > 0):
+        return "MISSING_QUOTE"
+    if q_ns > t_ns:
+        return "FUTURE_QUOTE"
+    if t_ns - q_ns > int(max_age_ns):
+        return "STALE_QUOTE"
+    if bid_f > ask_f:
+        return "CROSSED_QUOTE"
+    if bid_f == ask_f:
+        return "LOCKED_QUOTE"
+    if (
+        quote_received_at is not None
+        and trade_received_at is not None
+        and int(quote_received_at) > int(trade_received_at)
+    ):
+        return "EARLY_QUOTE_LATE_RECEIVE"
+    return None
+
+
+def direction(
+    right: str,
+    price: float,
+    trade_ns: int,
+    quote: list | None,
+    *,
+    quote_received_at: int | None = None,
+    trade_received_at: int | None = None,
+) -> str:
+    """Causal NBBO direction. Post-trade, stale, locked, crossed, or late-received quotes stay unk."""
+    if causal_quote_reason(
+        trade_ns, quote, quote_received_at=quote_received_at, trade_received_at=trade_received_at
+    ):
         return "unk"
-    bid, ask, at = quote
-    if not (bid and ask and 0 < bid < ask) or at - trade_ns > MAX_AFTER_NS:
-        return "unk"
+    bid, ask, _at = quote
     where = (price - bid) / (ask - bid)
     if not -OUTSIDE <= where <= 1 + OUTSIDE:
         return "unk"
@@ -69,7 +137,7 @@ def load(day: str) -> dict:
     """{quotes: {成交: [bid, ask, ns]}, spans: [[起, 止]], market: [名单以外的大单合约]}。没有录到就是空的，图上全部是 ❓。"""
     import requests
 
-    out = {"quotes": {}, "spans": [], "market": [], "meta": {}}
+    out = {"quotes": {}, "spans": [], "market": [], "meta": {}, "ocim01": [], "quote_events": [], "coverage": {}}
     token, repo = os.environ.get("GITHUB_TOKEN"), os.environ.get("GITHUB_REPOSITORY")
     if not token or not repo:
         return out
@@ -93,6 +161,12 @@ def load(day: str) -> dict:
             out["spans"] += got["spans"]
             out["market"] = sorted({*out["market"], *got.get("market", [])})
             out["meta"] = dict(got.get("meta") or {}) | out["meta"]  # 旧的 sides.enc 没有 meta
+            if got.get("ocim01"):
+                out["ocim01"] = list(got.get("ocim01") or []) + list(out.get("ocim01") or [])
+            if got.get("quote_events"):
+                out["quote_events"] = list(got.get("quote_events") or []) + list(out.get("quote_events") or [])
+            if got.get("coverage"):
+                out["coverage"] = dict(got.get("coverage") or {})
     return out
 
 
