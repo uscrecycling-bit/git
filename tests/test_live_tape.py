@@ -360,6 +360,27 @@ def test_payoff_matches_template_examples():
     assert lt.payoff({"name": "Call Calendar", "lean": "Unclear", "legs": [option("C", 750.0, 10.0, 1), option("C", 750.0, 20.0, -1, exp="2027-02-19")]}, 740.0) is None
 
 
+def test_state_lists_every_large_order_of_the_day(tape):
+    tape.set_watchlist(["NVDA", "SPY"])
+    for i in range(350):
+        px = 10.0 + (i % 9) * 0.01
+        size = 1200
+        at = f"2026-12-23T14:{i // 60:02d}:{i % 60:02d}.123456789Z"
+        got = tape.option_trade({"symbol": "NVDA270115C00200000", "premium": px * size * 100, "size": size,
+                                 "multi": False, "time": at, "price": px, "codes": ""})
+        assert got is not None
+        tape.options.add([got])
+        ns = lt.sides.trade_ns(at)
+        dark_px, dark_sz = 700.0, 2000.0 + i
+        tape.dark.add([(("SPY", ns, dark_px, dark_sz),
+                        {"ns": ns, "time": f"09:{i // 60:02d}:{i % 60:02d}", "ticker": "SPY", "price": dark_px,
+                         "size": dark_sz, "money": dark_px * dark_sz, "when": "", "side": "bull", "ultra": False})])
+    s = tape.state()
+    assert s["option_count"] == 350 and len(s["options"]) == 350
+    assert s["dark_count"] == 350 and len(s["dark"]) == 350
+    assert s["options"][-1]["time"] <= s["options"][0]["time"]
+
+
 def test_card(tape):
     a, b = "NVDA270115C00200000", "NVDA270115C00210000"
     tape.options.add([leg(a, 10.0, 1500, "mid", q=[9.8, 10.05]), leg(b, 4.0, 1500, "mid", q=[3.98, 4.2])])

@@ -1779,8 +1779,8 @@ class Tape:
                     b["spot"] = round(spot, 2) if spot else None
             return sorted(out.values(), key=lambda b: -b["money"])
 
-        def recent(rows, slim):  # 最新 300 笔，加上全天所有超大单
-            return [slim(r) for i, r in enumerate(rows) if i < 300 or r["ultra"]]
+        def recent(rows, slim):  # 全天大单都给页面，方便往回翻看；超大单本来就在全天列表里
+            return [slim(r) for r in rows]
 
         def pack_option(o):
             spot = self.context(o)[0] if self.opt_day else None
@@ -1789,6 +1789,7 @@ class Tape:
         lag = sorted(self.lag)
         return {"day": self.day, "option_day": self.opt_day, "now": now.strftime("%H:%M:%S"), "top": TOP, "live": self.active(), "index": self.index,
                 "options": recent(self.orders, pack_option), "dark": recent(dark, slim_dark),
+                "option_count": len(self.orders), "dark_count": len(dark),
                 "option_total": total(self.orders, contracts=True), "dark_total": total(dark), "errors": sorted(self.err), "lag": round(lag[len(lag) // 2], 1) if lag else None,
                 "option_live": self.option_live(), "option_sync": self.option_sync, "dark_sync": self.dark_sync, "option_ready": bool(self.known), "gex_walls": self.gex_walls(), "dark_ready": f"{len(self.dark_done)}/{len(self.snapshot_names()[0])}"
                 if len(self.dark_done) < len(self.snapshot_names()[0]) else "", "stale": self.active() and bool(self.ok) and time.time() - self.ok.get("暗池", 0) > 30}

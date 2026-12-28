@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import argparse
+import csv
 import gzip
 import hashlib
 import hmac
@@ -23,6 +24,7 @@ import time
 import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT)]
@@ -132,6 +134,7 @@ def apply_watchlist(source=None) -> None:
         tape.set_watchlist(names)
     elif hasattr(tape, "dark_names"):
         tape.dark_names = dark_names()
+    clear_history_day_cache()
 
 
 def watchlist_payload() -> dict:
@@ -225,6 +228,7 @@ class Demo:
         self.repeats()  # 固定样本：TSLA 同一张 Put 连打 3 笔 → 连击 x3
         self.polish()  # 固定样本：追价连击、砸盘连击、SPX 箱式借贷、暗池延迟上报
         self.opening_rules()  # 固定样本：确认开仓、宽价差、EWMA兜底
+        self.seed_history()  # 演示用的往日大单存档，不连私库
 
     def _quote_for(self, price: float, word: str, ns: int, mode: str) -> list:
         if mode == "no_quote":
@@ -318,6 +322,21 @@ class Demo:
                    "side": "bull", "q": [price - 0.4, price, ns - 150_000_000], "deep": False, "how": "", "codes": "",
                    "ultra": lt.ultra("option", t, price * qty * 100)}
             self.tape.options.add([((sym, ns, price, qty), row)])
+
+    def seed_history(self) -> None:
+        """演示模式：两天假存档，方便翻看往日大单。"""
+        opt_hdr = "日期,时间,代码,合约,到期,类型,行权价,价格,张数,成交额,组合单,条件码,买价,卖价,推断方向,当日总量,成交方式,报价时间,报价延迟ms\n"
+        dark_hdr = "日期,时间,代码,时段,价格,股数,成交额,条件码,作废,买价,卖价,推断方向\n"
+        files = {
+            ("option_trades", "2026-12-24"): (opt_hdr + "2026-12-24,10:15:00.123,NVDA,NVDA270115C00150000,2027-01-15,看涨,150,20.0,600,1200000,,I,19.60,20.00,看多,5000,SWEEP,10:14:59.900,120\n").encode(),
+            ("darkpool_trades", "2026-12-24"): (dark_hdr + "2026-12-24,11:02:00.000,SPY,盘中,594.84,2000,1189680,,,594.78,594.84,偏买\n"
+                                               "2026-12-24,13:40:00.000,SPY,盘中,595.08,1800,1071144,Z,,595.08,595.14,偏卖\n").encode(),
+            ("option_trades", "2026-12-23"): (opt_hdr + "2026-12-23,14:05:00.000,TSLA,TSLA270115P00440000,2027-01-15,看跌,440,22.0,500,1100000,,,,,21.60,22.00,看空,3200,,,\n").encode(),
+            ("darkpool_trades", "2026-12-23"): (dark_hdr + "2026-12-23,10:20:00.000,TSLA,盘中,432.05,2500,1080125,,,431.95,432.05,偏买\n").encode(),
+        }
+        self.hist_days = ["2026-12-24", "2026-12-23"]
+        self.tape.archive = lambda box, day: files.get((box, day))
+        self.tape.archive_days = lambda: list(self.hist_days)
 
     def card(self, number: int) -> dict:
         return self.tape.card(number)
@@ -852,7 +871,7 @@ def _dark_history_view(source, hist) -> list[dict]:
 
 
 def all_dark_rows(source) -> list[dict]:
-    """全天所有暗池大单（页面列表只给最新 300 笔，暗池资金图要用全天）。"""
+    """全天所有暗池大单（列表和资金图都用全天）。"""
     tape = source.tape if isinstance(source, Demo) else source
     book = getattr(tape, "dark", None)
     if book is None:  # 离线 / 测试替身没有暗池簿
@@ -878,7 +897,7 @@ def dark_flow_payload(source) -> dict:
 
 
 def all_slim_orders(source) -> list[dict]:
-    """全天所有期权大单（页面列表只给最新 300 笔，资金流要用全天）。"""
+    """全天所有期权大单（列表和资金流都用全天）。"""
     tape = source.tape if isinstance(source, Demo) else source
     today = lt.date.fromisoformat(tape.opt_day) if getattr(tape, "opt_day", None) else None
     out = []
@@ -971,6 +990,266 @@ def ticker_overview_payload(source, symbol: str) -> dict:
         return {"symbol": str(symbol or "").upper(), "error": "unavailable"}
 
 
+# ---------- 往日大单：只读私库存档 / 本地已有文件，不另建录制 ----------
+DAY_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+HIST_TTL, HIST_DAYS_TTL = 600.0, 120.0
+_hist_lock = threading.Lock()
+_hist_days_cache: dict = {"at": 0.0, "days": None, "key": ""}
+_hist_day_cache: dict[tuple, dict] = {}
+_hist_archive_hits: dict[str, int] = {}  # 测试用：每个交易日实际读档次数
+
+
+def clear_history_day_cache() -> None:
+    with _hist_lock:
+        _hist_day_cache.clear()
+
+
+def clear_history_cache() -> None:
+    with _hist_lock:
+        _hist_day_cache.clear()
+        _hist_days_cache.update(at=0.0, days=None, key="")
+        _hist_archive_hits.clear()
+
+
+def _tape_of(source):
+    return source.tape if isinstance(source, Demo) else source
+
+
+def local_archive_roots() -> list[Path]:
+    """本机已经有的私库目录；不克隆、不下载整库。"""
+    roots: list[Path] = []
+    for key in ("LIVE_WINDOW_ARCHIVE_DIR", "SQRC_DATA"):
+        raw = (os.environ.get(key) or "").strip()
+        if raw:
+            roots.append(Path(raw))
+    for p in (ROOT.parent / "sqrc-data", Path.home() / "sqrc-data"):
+        if p.is_dir():
+            roots.append(p)
+    out, seen = [], set()
+    for p in roots:
+        try:
+            key = str(p.resolve())
+        except OSError:
+            key = str(p)
+        if key not in seen:
+            seen.add(key)
+            out.append(p)
+    return out
+
+
+def read_archive_bytes(source, box: str, day: str) -> bytes | None:
+    """读某一天的 option_trades / darkpool_trades：先 tape.archive（GitHub 私库），再本地已有文件。"""
+    tape = _tape_of(source)
+    archive = getattr(tape, "archive", None)
+    if callable(archive):
+        try:
+            raw = archive(box, day)
+        except Exception:  # noqa: BLE001
+            raw = None
+        if raw:
+            return raw if isinstance(raw, (bytes, bytearray)) else str(raw).encode("utf-8")
+    for root in local_archive_roots():
+        path = root / box / f"{day}.csv"
+        if path.is_file():
+            try:
+                return path.read_bytes()
+            except OSError:
+                continue
+    return None
+
+
+def _days_from_local() -> set[str]:
+    days: set[str] = set()
+    for root in local_archive_roots():
+        for box in ("option_trades", "darkpool_trades"):
+            folder = root / box
+            if not folder.is_dir():
+                continue
+            for p in folder.glob("20*.csv"):
+                if DAY_RE.match(p.stem):
+                    days.add(p.stem)
+    return days
+
+
+def _days_from_github(source) -> set[str]:
+    listing = getattr(_tape_of(source), "archive_days", None)
+    if not callable(listing):
+        return set()
+    try:
+        got = listing() or []
+    except Exception:  # noqa: BLE001
+        return set()
+    return {str(d) for d in got if DAY_RE.match(str(d))}
+
+
+def _days_from_flow_history(source) -> set[str]:
+    if isinstance(source, Demo):
+        return set()
+    days: set[str] = set()
+    try:
+        days |= set(fv.repo_option_daily(ROOT))
+        days |= set(fv.repo_dark_daily(ROOT))
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        days |= {str(r.get("date")) for r in _history().recent(fv.HISTORY_KEEP) if r.get("date")}
+        days |= {str(r.get("date")) for r in _dark_history().recent(fv.DARK_HISTORY_KEEP) if r.get("date")}
+    except Exception:  # noqa: BLE001
+        pass
+    return {d for d in days if DAY_RE.match(d)}
+
+
+def history_days(source) -> list[str]:
+    """可翻看的交易日，新的在前。演示模式用内置样本日。"""
+    key = "demo" if isinstance(source, Demo) else "live"
+    now = time.time()
+    with _hist_lock:
+        if _hist_days_cache["days"] is not None and _hist_days_cache["key"] == key and now - _hist_days_cache["at"] < HIST_DAYS_TTL:
+            return list(_hist_days_cache["days"])
+    days: set[str] = set()
+    if isinstance(source, Demo):
+        days |= {str(d) for d in (getattr(source, "hist_days", None) or []) if DAY_RE.match(str(d))}
+    else:
+        days |= _days_from_github(source)
+        days |= _days_from_local()
+        if not days:
+            days |= _days_from_flow_history(source)
+    live_day = str(getattr(_tape_of(source), "opt_day", "") or getattr(_tape_of(source), "day", "") or "")
+    ordered = sorted((d for d in days if d != live_day), reverse=True)
+    with _hist_lock:
+        _hist_days_cache.update(at=now, days=ordered, key=key)
+    return list(ordered)
+
+
+def _history_bounds(day: str):
+    start = lt.pd.Timestamp(f"{day} 09:30", tz=lt.ad.NY)
+    return start, start + lt.pd.Timedelta(hours=6, minutes=30)
+
+
+def _csv_records(raw: bytes | None) -> list[dict]:
+    if not raw:
+        return []
+    try:
+        text = raw.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        text = raw.decode("utf-8", "replace")
+    try:
+        return list(csv.DictReader(io.StringIO(text)))
+    except Exception:  # noqa: BLE001
+        return []
+
+
+def _apply_dark_archive_extras(tape, raw: bytes | None) -> None:
+    """把存档里的条件码补回暗池行，Delayed 标签才能和当天一致。"""
+    buckets: dict[tuple, list[dict]] = {}
+    for x in _csv_records(raw):
+        try:
+            key = (str(x.get("代码") or ""), str(x.get("时间") or "")[:8], float(x["价格"]), int(float(x["股数"])))
+        except (KeyError, TypeError, ValueError):
+            continue
+        buckets.setdefault(key, []).append(x)
+    for r in tape.dark.all():
+        key = (r["ticker"], str(r.get("time") or "")[:8], float(r["price"]), int(r["size"]))
+        rows = buckets.get(key) or []
+        if not rows:
+            continue
+        x = rows.pop()
+        codes = x.get("条件码")
+        if isinstance(codes, str) and codes.strip():
+            r["conditions"] = codes
+            r["codes"] = codes
+
+
+def build_history_tape(source, day: str):
+    """用当天存档在内存里重放一张 Tape，不改正在跑的实时窗口。"""
+    tape = lt.Tape(dark_names())
+    tape.set_watchlist(current_watchlist())
+    bounds = _history_bounds(day)
+    tape.reset_stock(day, bounds)
+    tape.reset_option(day, bounds)
+    opt = read_archive_bytes(source, "option_trades", day)
+    dark = read_archive_bytes(source, "darkpool_trades", day)
+    tape.archive = lambda box, d, opt=opt, dark=dark, day=day: (
+        opt if box == "option_trades" and d == day else dark if box == "darkpool_trades" and d == day else None)
+    if opt or dark:
+        tape.sync()
+        _apply_dark_archive_extras(tape, dark)
+    tape.made = (-1, 0.0)
+    tape.combine()
+    return tape, bool(opt or dark)
+
+
+def _history_flow(tape, orders: list[dict], dark_rows: list[dict], day: str) -> tuple[dict, dict]:
+    tops = fv.top_flows(orders)
+    flow = {"tide": fv.tide_bundle(orders), "history": [], "top_inflow": tops["inflow"],
+            "top_outflow": tops["outflow"], "dark_top": fv.dark_top([]), "day": day,
+            "oi_change": {"prior_day": None, "today": None, "rows": []}}
+    dark_flow = {"tide": fv.dark_tide_bundle(dark_rows), "history": [], "totals": fv.dark_daily_totals(dark_rows)}
+    return flow, dark_flow
+
+
+def history_day_payload(source, day: str) -> dict:
+    """某一天的期权 / 暗池大单，格式与 /data 相同。同一天短时缓存，换日更快。"""
+    if not DAY_RE.match(str(day or "")):
+        return {"error": "bad day", "day": day, "options": [], "dark": [], "option_total": [], "dark_total": []}
+    cache_key = (day, tuple(current_watchlist()), "demo" if isinstance(source, Demo) else "live")
+    now = time.time()
+    with _hist_lock:
+        hit = _hist_day_cache.get(cache_key)
+        if hit and now - hit["at"] < HIST_TTL:
+            return dict(hit["payload"])
+    _hist_archive_hits[day] = _hist_archive_hits.get(day, 0) + 1
+    tape, found = build_history_tape(source, day)
+    base = filter_watchlist_state(tape.state())
+    allow = set(current_watchlist())
+    dark_all = [lt.slim_dark(r) for r in tape.dark.all() if str(r.get("ticker") or "").upper() in allow]
+    base = attach_flow_views(base | {"gex_walls": {}}, dark_all)
+    orders = []
+    today = lt.date.fromisoformat(day)
+    for o in list(tape.orders or []):
+        slim = lt.slim_order(o, spot=None, today=today, volume_map=tape.volume, oi_map=tape.oi,
+                             meta_map=getattr(tape, "recorded_meta", None))
+        slim["how"] = o.get("how", "")
+        if str(slim.get("ticker") or "").upper() in allow:
+            orders.append(slim | {"flow": fv.flow_view(slim)})
+    flow, dark_flow = _history_flow(tape, orders, dark_all, day)
+    payload = base | {
+        "history_day": day, "day": day, "option_day": day, "live": False, "option_live": False,
+        "now": "", "index": [], "flow": flow, "dark_flow": dark_flow, "watchlist": current_watchlist(),
+        "found": found, "errors": [] if found else ["没有这一天的大单存档"],
+        "option_ready": True, "dark_ready": "", "stale": False,
+    }
+    with _hist_lock:
+        _hist_day_cache[cache_key] = {"at": now, "payload": payload, "tape": tape}
+    return dict(payload)
+
+
+def history_card(source, day: str, number: int) -> dict:
+    history_day_payload(source, day)
+    cache_key = (day, tuple(current_watchlist()), "demo" if isinstance(source, Demo) else "live")
+    with _hist_lock:
+        tape = (_hist_day_cache.get(cache_key) or {}).get("tape")
+    if tape is None:
+        return {"error": "这张单已经更新，请再点一次。"}
+    card = tape.card(number)
+    if isinstance(card, dict) and "error" not in card and "legs" in card:
+        try:
+            card = card | {"flow": fv.flow_view(card)}
+        except Exception:  # noqa: BLE001
+            pass
+    return card
+
+
+def history_dark_ticket(source, day: str, number: int) -> str:
+    history_day_payload(source, day)
+    cache_key = (day, tuple(current_watchlist()), "demo" if isinstance(source, Demo) else "live")
+    with _hist_lock:
+        tape = (_hist_day_cache.get(cache_key) or {}).get("tape")
+    if tape is None:
+        return "这一笔已经更新，请再点一次。"
+    return tape.dark_ticket(number)
+
+
 def hosts(port: int) -> set[str]:
     """允许的网址：本机，加上用户自己 Tailscale 网络里的这台电脑（手机用，WINDOW_HOST 由 window.ps1 给）。
 
@@ -1028,22 +1307,32 @@ def server(source, port: int) -> ThreadingHTTPServer:
             if self.path == "/api/dark_flow_history":
                 return self.reply(200, "application/json", json.dumps({"history": _dark_history_view(source, _dark_history())}, ensure_ascii=False).encode())
             if self.path.split("?", 1)[0] == "/api/ticker_overview":
-                from urllib.parse import parse_qs, urlsplit
                 sym = (parse_qs(urlsplit(self.path).query).get("symbol") or [""])[0]
                 got = ticker_overview_payload(source, sym)
                 return self.reply(400 if got.get("error") == "bad symbol" else 200, "application/json", json.dumps(got, ensure_ascii=False).encode())
             if self.path == "/api/flow_history":
                 return self.reply(200, "application/json", json.dumps({"history": _history_view(source, _history())}, ensure_ascii=False).encode())
-            if got := re.fullmatch(r"/card/(\d{1,9})", self.path):
-                card = source.card(int(got[1]))
+            path, _, query = self.path.partition("?")
+            qs = parse_qs(query)
+            if path == "/api/history/days":
+                return self.reply(200, "application/json", json.dumps({"days": history_days(source)}, ensure_ascii=False).encode())
+            if path == "/api/history":
+                day = (qs.get("day") or [""])[0]
+                got = history_day_payload(source, day)
+                return self.reply(400 if got.get("error") == "bad day" else 200, "application/json", json.dumps(got, ensure_ascii=False).encode())
+            if got := re.fullmatch(r"/card/(\d{1,9})", path):
+                day = (qs.get("day") or [""])[0]
+                card = history_card(source, day, int(got[1])) if day else source.card(int(got[1]))
                 if isinstance(card, dict) and "error" not in card and "legs" in card:
                     try:  # 明细卡片的方向徽章与列表同一套四档规则（单腿 Lee-Ready）
                         card = card | {"flow": fv.flow_view(card)}
                     except Exception:  # noqa: BLE001
                         pass
                 return self.reply(200, "application/json", json.dumps(card, ensure_ascii=False).encode())
-            if got := re.fullmatch(r"/dark/(\d{1,9})", self.path):
-                return self.reply(200, "text/plain; charset=utf-8", source.dark_ticket(int(got[1])).encode())
+            if got := re.fullmatch(r"/dark/(\d{1,9})", path):
+                day = (qs.get("day") or [""])[0]
+                text = history_dark_ticket(source, day, int(got[1])) if day else source.dark_ticket(int(got[1]))
+                return self.reply(200, "text/plain; charset=utf-8", text.encode())
             return self.reply(404, "text/plain", b"")
 
         def do_POST(self):
@@ -1137,6 +1426,26 @@ def connect_github(tape) -> None:
                 out["meta"] = dict(opened[a["id"]].get("meta") or {}) | out["meta"]  # 旧的 sides.enc 没有 meta
         return out
     tape.archive = lambda box, day: call(f"{DATA}/contents/{box}/{day}.csv", "-H", "Accept: application/vnd.github.raw")
+
+    def archive_days() -> list[str]:
+        days: set[str] = set()
+        for box in ("option_trades", "darkpool_trades"):
+            raw = call(f"{DATA}/contents/{box}")
+            if not raw:
+                continue
+            try:
+                items = json.loads(raw)
+            except Exception:  # noqa: BLE001
+                continue
+            if not isinstance(items, list):
+                continue
+            for it in items:
+                name = str((it or {}).get("name") or "")
+                if name.endswith(".csv") and DAY_RE.match(name[:-4]):
+                    days.add(name[:-4])
+        return sorted(days, reverse=True)
+
+    tape.archive_days = archive_days
     tape.snapshots = snapshots
 
 
