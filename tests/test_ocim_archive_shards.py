@@ -82,7 +82,7 @@ def _table_files(tmp_path: Path, table: str) -> list[Path]:
 
 def test_small_day_stays_single_file_and_round_trips(tmp_path):
     trades, quotes, matches, combos = _payload(3, pad=8)
-    first = write_archive(tmp_path, DAY, trades=trades, quotes=quotes, matches=matches, combos=combos)
+    first = write_archive(tmp_path, DAY, trades=trades, quotes=quotes, matches=matches, combos=combos, format="jsonl.gz")
     assert first["idempotent"] is False
     path = tmp_path / "option_ocim_trades" / f"{DAY}.jsonl.gz"
     assert path.is_file()
@@ -93,7 +93,7 @@ def test_small_day_stays_single_file_and_round_trips(tmp_path):
     assert loaded[0]["execution_ts"] == NS
     assert first["manifest"]["files"]["option_ocim_trades"]["path"] == f"option_ocim_trades/{DAY}.jsonl.gz"
     assert first["manifest"]["files"]["option_ocim_trades"]["sharded"] is False
-    second = write_archive(tmp_path, DAY, trades=trades, quotes=quotes, matches=matches, combos=combos)
+    second = write_archive(tmp_path, DAY, trades=trades, quotes=quotes, matches=matches, combos=combos, format="jsonl.gz")
     assert second["idempotent"] is True
     assert read_day_jsonl(tmp_path / "option_ocim_trades", DAY) == loaded
 
@@ -102,7 +102,7 @@ def test_large_day_splits_on_measured_compressed_size(tmp_path):
     cap = 10_000
     trades, quotes, matches, combos = _payload(120, pad=300)
     result = write_archive(
-        tmp_path, DAY, trades=trades, quotes=quotes, matches=matches, combos=combos, max_shard_bytes=cap,
+        tmp_path, DAY, trades=trades, quotes=quotes, matches=matches, combos=combos, max_shard_bytes=cap, format="jsonl.gz",
     )
     files = _table_files(tmp_path, "option_ocim_trades")
     assert len(files) >= 2
@@ -135,7 +135,7 @@ def test_large_day_splits_on_measured_compressed_size(tmp_path):
 
 def test_intraday_rerun_promotes_single_file_to_shards_and_keeps_causal_ok(tmp_path):
     morning, quotes, matches, combos = _payload(4, pad=40)
-    first = write_archive(tmp_path, DAY, trades=morning, quotes=quotes, matches=matches, combos=combos)
+    first = write_archive(tmp_path, DAY, trades=morning, quotes=quotes, matches=matches, combos=combos, format="jsonl.gz")
     single = tmp_path / "option_ocim_trades" / f"{DAY}.jsonl.gz"
     assert single.is_file()
     extra = [_trade(i, pad=300) for i in range(4, 120)]
@@ -150,6 +150,7 @@ def test_intraday_rerun_promotes_single_file_to_shards_and_keeps_causal_ok(tmp_p
         matches=later_matches,
         combos=later_combos,
         max_shard_bytes=10_000,
+        format="jsonl.gz",
     )
     assert grown["idempotent"] is False
     assert not single.exists()
@@ -159,7 +160,7 @@ def test_intraday_rerun_promotes_single_file_to_shards_and_keeps_causal_ok(tmp_p
     assert {row["trade_id"] for row in loaded} == {f"t{i}" for i in range(120)}
     stale = [{**morning[0], "quote_quality": "MISSING", "bid": None, "ask": None, "quote_ts": None}]
     kept = write_archive(
-        tmp_path, DAY, trades=stale, quotes=[], matches=[], combos=[], max_shard_bytes=10_000,
+        tmp_path, DAY, trades=stale, quotes=[], matches=[], combos=[], max_shard_bytes=10_000, format="jsonl.gz",
     )
     again = read_day_jsonl(tmp_path / "option_ocim_trades", DAY)
     assert len(again) == 120
@@ -170,12 +171,12 @@ def test_intraday_rerun_promotes_single_file_to_shards_and_keeps_causal_ok(tmp_p
 
 def test_readers_merge_legacy_single_file_with_shards(tmp_path):
     trades, quotes, matches, combos = _payload(6, pad=12)
-    write_archive(tmp_path, DAY, trades=trades[:3], quotes=quotes[:3], matches=matches[:3], combos=combos[:3])
+    write_archive(tmp_path, DAY, trades=trades[:3], quotes=quotes[:3], matches=matches[:3], combos=combos[:3], format="jsonl.gz")
     table = tmp_path / "option_ocim_trades"
     write_jsonl_gz(table / f"{DAY}.part001.jsonl.gz", trades[3:])
     loaded = read_day_jsonl(table, DAY)
     assert [row["trade_id"] for row in loaded] == [f"t{i}" for i in range(6)]
-    merged = write_archive(tmp_path, DAY, trades=[], quotes=[], matches=[], combos=[])
+    merged = write_archive(tmp_path, DAY, trades=[], quotes=[], matches=[], combos=[], format="jsonl.gz")
     names = {p.name for p in _table_files(tmp_path, "option_ocim_trades")}
     assert names == {f"{DAY}.jsonl.gz"} or all(name.startswith(f"{DAY}.part") for name in names)
     assert not ({f"{DAY}.jsonl.gz"} <= names and any(name.startswith(f"{DAY}.part") for name in names))
@@ -185,11 +186,11 @@ def test_readers_merge_legacy_single_file_with_shards(tmp_path):
 
 def test_stale_extra_shards_are_removed(tmp_path):
     trades, quotes, matches, combos = _payload(120, pad=300)
-    write_archive(tmp_path, DAY, trades=trades, quotes=quotes, matches=matches, combos=combos, max_shard_bytes=10_000)
+    write_archive(tmp_path, DAY, trades=trades, quotes=quotes, matches=matches, combos=combos, max_shard_bytes=10_000, format="jsonl.gz")
     table = tmp_path / "option_ocim_trades"
     stale = table / f"{DAY}.part099.jsonl.gz"
     write_jsonl_gz(stale, [trades[0]])
-    write_archive(tmp_path, DAY, trades=[], quotes=[], matches=[], combos=[], max_shard_bytes=10_000)
+    write_archive(tmp_path, DAY, trades=[], quotes=[], matches=[], combos=[], max_shard_bytes=10_000, format="jsonl.gz")
     assert not stale.exists()
     loaded = read_day_jsonl(table, DAY)
     assert len(loaded) == 120

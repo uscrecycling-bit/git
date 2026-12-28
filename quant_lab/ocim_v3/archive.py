@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import gzip
 import hashlib
+import io
 import json
 import os
 import re
@@ -27,10 +28,20 @@ JSONL_TABLES = (
     "option_ocim_combos",
 )
 # Target well below GitHub's 100 MB blob limit. Every written shard is measured
-# after gzip; a guessed line count is never treated as a size guarantee.
+# after compression; a guessed line count is never treated as a size guarantee.
 DEFAULT_MAX_SHARD_BYTES = 45 * 1024 * 1024
 HARD_MAX_SHARD_BYTES = 50 * 1024 * 1024  # files must stay strictly below 50 MB
-_PART_NAME = re.compile(r"^(?P<day>\d{4}-\d{2}-\d{2})\.part(?P<n>\d+)\.jsonl\.gz$")
+PARQUET_COMPRESSION = "zstd"
+PARQUET_COMPRESSION_LEVEL = 9
+_JSONL_PART_NAME = re.compile(r"^(?P<day>\d{4}-\d{2}-\d{2})\.part(?P<n>\d+)\.jsonl\.gz$")
+_PARQUET_PART_NAME = re.compile(r"^(?P<day>\d{4}-\d{2}-\d{2})\.part(?P<n>\d+)\.parquet$")
+_PART_NAME = _JSONL_PART_NAME  # backward-compatible alias used by jsonl helpers
+_OCIM_KEYS_COL = "_ocim_row_keys"
+_OCIM_JSON_META = b"ocim_json_columns"
+_OCIM_SCHEMA_META = b"ocim_schema_version"
+_OCIM_ROW_KEYS_META = b"ocim_row_keys"
+_INT64_MIN = -(2**63)
+_INT64_MAX = 2**63 - 1
 
 
 def sha256_bytes(data: bytes) -> str:
@@ -57,12 +68,55 @@ def _gzip_lines(lines: list[bytes]) -> bytes:
     return gzip.compress(b"".join(lines), compresslevel=6, mtime=0)
 
 
+def _json_dumps(value) -> str:
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+
+
+def pyarrow_available() -> bool:
+    try:
+        import pyarrow  # noqa: F401
+        import pyarrow.parquet  # noqa: F401
+    except ImportError:
+        return False
+    return True
+
+
+def require_pyarrow():
+    try:
+        import pyarrow as pa
+        import pyarrow.parquet as pq
+    except ImportError as exc:
+        raise RuntimeError(
+            "pyarrow is required to write or read OCIM Parquet archives; "
+            "install pyarrow or pass format='jsonl.gz'"
+        ) from exc
+    return pa, pq
+
+
 def normalize_max_shard_bytes(max_shard_bytes: int | None = None) -> int:
     cap = DEFAULT_MAX_SHARD_BYTES if max_shard_bytes is None else int(max_shard_bytes)
     if cap <= 0:
         raise ValueError("max_shard_bytes must be positive")
     # Keep a 1-byte margin so a shard is never written at exactly 50 MB.
     return min(cap, HARD_MAX_SHARD_BYTES - 1)
+
+
+def resolve_archive_format(fmt: str | None = None) -> str:
+    """Default to Parquet. jsonl.gz is used only when explicitly requested."""
+    if fmt is None or fmt == "":
+        chosen = "parquet"
+    else:
+        chosen = str(fmt).strip().lower()
+    if chosen in {"jsonl.gz", "jsonl", "gz"}:
+        return "jsonl.gz"
+    if chosen in {"parquet", "pq"}:
+        if not pyarrow_available():
+            raise RuntimeError(
+                "pyarrow is required to write OCIM Parquet archives; "
+                "install pyarrow or pass format='jsonl.gz'"
+            )
+        return "parquet"
+    raise ValueError(f"unsupported OCIM archive format: {fmt!r}")
 
 
 def write_jsonl_gz(path: Path, rows: list[dict]) -> str:
@@ -89,16 +143,13 @@ def read_jsonl_gz(path: Path) -> list[dict]:
     return out
 
 
-def list_day_archive_paths(directory: str | Path, day: str) -> list[Path]:
-    """Return `<day>.jsonl.gz` then `<day>.partNNN.jsonl.gz` in numeric order."""
-    directory = Path(directory)
-    day = str(day)[:10]
+def _list_named_paths(directory: Path, day: str, single_name: str, part_re: re.Pattern) -> list[Path]:
     if not directory.is_dir():
         return []
-    single = directory / f"{day}.jsonl.gz"
+    single = directory / single_name
     parts: list[tuple[int, Path]] = []
     for path in directory.iterdir():
-        match = _PART_NAME.match(path.name)
+        match = part_re.match(path.name)
         if match and match.group("day") == day and path.is_file():
             parts.append((int(match.group("n")), path))
     parts.sort(key=lambda item: item[0])
@@ -109,27 +160,205 @@ def list_day_archive_paths(directory: str | Path, day: str) -> list[Path]:
     return out
 
 
+def list_day_jsonl_paths(directory: str | Path, day: str) -> list[Path]:
+    """Return `<day>.jsonl.gz` then `<day>.partNNN.jsonl.gz` in numeric order."""
+    directory = Path(directory)
+    day = str(day)[:10]
+    return _list_named_paths(directory, day, f"{day}.jsonl.gz", _JSONL_PART_NAME)
+
+
+def list_day_parquet_paths(directory: str | Path, day: str) -> list[Path]:
+    """Return `<day>.parquet` then `<day>.partNNN.parquet` in numeric order."""
+    directory = Path(directory)
+    day = str(day)[:10]
+    return _list_named_paths(directory, day, f"{day}.parquet", _PARQUET_PART_NAME)
+
+
+def list_day_archive_paths(directory: str | Path, day: str) -> list[Path]:
+    """Return legacy jsonl.gz paths. Kept for callers that still inspect gzip shards."""
+    return list_day_jsonl_paths(directory, day)
+
+
+def list_day_table_paths(directory: str | Path, day: str) -> list[Path]:
+    """Parquet single/parts first, then legacy jsonl.gz single/parts."""
+    return [*list_day_parquet_paths(directory, day), *list_day_jsonl_paths(directory, day)]
+
+
 def read_day_jsonl(directory: str | Path, day: str) -> list[dict]:
     """Read a daily table from the legacy single file and/or shard files."""
     rows: list[dict] = []
-    for path in list_day_archive_paths(directory, day):
+    for path in list_day_jsonl_paths(directory, day):
         rows.extend(read_jsonl_gz(path))
     return rows
 
 
-def _largest_fit_end(lines: list[bytes], start: int, max_bytes: int) -> tuple[int, bytes]:
-    """Largest end index whose gzip payload is <= max_bytes, measuring real size."""
-    n = len(lines)
-    one = _gzip_lines(lines[start:start + 1])
+def _scalar_kind(value) -> str | None:
+    if value is None:
+        return None
+    if isinstance(value, bool):
+        return "bool"
+    if isinstance(value, int):
+        if value < _INT64_MIN or value > _INT64_MAX:
+            return "json"
+        return "int"
+    if isinstance(value, float):
+        return "float"
+    if isinstance(value, str):
+        return "str"
+    return "json"
+
+
+def _column_storage(values: list) -> str:
+    kinds = {kind for kind in (_scalar_kind(v) for v in values) if kind is not None}
+    if not kinds:
+        return "null"
+    if kinds == {"bool"}:
+        return "bool"
+    if kinds == {"int"}:
+        return "int"
+    if kinds == {"float"}:
+        return "float"
+    if kinds == {"str"}:
+        return "str"
+    return "json"
+
+
+def _ordered_keys(rows: list[dict]) -> list[str]:
+    keys: list[str] = []
+    seen: set[str] = set()
+    for row in rows:
+        for key in row:
+            if key not in seen:
+                seen.add(key)
+                keys.append(key)
+    return keys
+
+
+def rows_to_arrow_table(rows: list[dict]):
+    """Encode OCIM rows as Arrow. Nested / mixed columns become JSON strings."""
+    pa, _pq = require_pyarrow()
+    keys = _ordered_keys(rows)
+    json_columns: list[str] = []
+    arrays = []
+    names = []
+    for key in keys:
+        values = [row[key] if key in row else None for row in rows]
+        storage = _column_storage([row[key] for row in rows if key in row])
+        names.append(key)
+        if storage == "json":
+            json_columns.append(key)
+            encoded = [None if key not in row or row[key] is None else _json_dumps(row[key]) for row in rows]
+            arrays.append(pa.array(encoded, type=pa.string()))
+        elif storage == "bool":
+            arrays.append(pa.array(values, type=pa.bool_()))
+        elif storage == "int":
+            arrays.append(pa.array(values, type=pa.int64()))
+        elif storage == "float":
+            arrays.append(pa.array(values, type=pa.float64()))
+        else:
+            arrays.append(pa.array(values, type=pa.string()))
+    uniform_keys = bool(rows) and all(list(row.keys()) == keys for row in rows)
+    if rows and not uniform_keys:
+        names.append(_OCIM_KEYS_COL)
+        arrays.append(pa.array([_json_dumps(list(row.keys())) for row in rows], type=pa.string()))
+    table = pa.Table.from_arrays(arrays, names=names) if names else pa.table({})
+    meta = dict(table.schema.metadata or {})
+    meta[_OCIM_JSON_META] = _json_dumps(json_columns).encode("utf-8")
+    meta[_OCIM_SCHEMA_META] = SCHEMA_VERSION.encode("utf-8")
+    meta[_OCIM_ROW_KEYS_META] = _json_dumps(keys).encode("utf-8")
+    return table.replace_schema_metadata(meta)
+
+
+def arrow_table_to_rows(table) -> list[dict]:
+    meta = table.schema.metadata or {}
+    raw_json_cols = meta.get(_OCIM_JSON_META)
+    json_columns = set(json.loads(raw_json_cols.decode("utf-8"))) if raw_json_cols else set()
+    payload = table.to_pylist()
+    default_keys_blob = meta.get(_OCIM_ROW_KEYS_META)
+    default_keys = json.loads(default_keys_blob.decode("utf-8")) if default_keys_blob else [
+        name for name in table.column_names if name != _OCIM_KEYS_COL
+    ]
+    out: list[dict] = []
+    for raw in payload:
+        keys_blob = raw.get(_OCIM_KEYS_COL)
+        keys = json.loads(keys_blob) if keys_blob else default_keys
+        row = {}
+        for key in keys:
+            value = raw.get(key)
+            if key in json_columns and value is not None:
+                value = json.loads(value)
+            row[key] = value
+        out.append(row)
+    return out
+
+
+def _parquet_blob(rows: list[dict]) -> bytes:
+    pa, pq = require_pyarrow()
+    table = rows_to_arrow_table(rows)
+    encodings = {}
+    for field in table.schema:
+        if pa.types.is_integer(field.type):
+            encodings[field.name] = "DELTA_BINARY_PACKED"
+        elif pa.types.is_floating(field.type):
+            encodings[field.name] = "BYTE_STREAM_SPLIT"
+    buf = io.BytesIO()
+    pq.write_table(
+        table,
+        buf,
+        compression=PARQUET_COMPRESSION,
+        compression_level=PARQUET_COMPRESSION_LEVEL,
+        use_dictionary=False,
+        write_statistics=True,
+        column_encoding=encodings or None,
+    )
+    return buf.getvalue()
+
+
+def read_parquet_file(path: Path) -> list[dict]:
+    path = Path(path)
+    if not path.is_file():
+        return []
+    _pa, pq = require_pyarrow()
+    return arrow_table_to_rows(pq.read_table(path))
+
+
+def write_parquet_file(path: Path, rows: list[dict]) -> str:
+    blob = _parquet_blob(rows)
+    _atomic_write(path, blob)
+    return sha256_bytes(blob)
+
+
+def read_day_parquet(directory: str | Path, day: str) -> list[dict]:
+    rows: list[dict] = []
+    for path in list_day_parquet_paths(directory, day):
+        rows.extend(read_parquet_file(path))
+    return rows
+
+
+def read_day_table(directory: str | Path, day: str) -> list[dict]:
+    """Read `.parquet`, `.partNNN.parquet`, `.jsonl.gz`, then `.partNNN.jsonl.gz`."""
+    rows: list[dict] = []
+    for path in list_day_table_paths(directory, day):
+        if path.name.endswith(".parquet"):
+            rows.extend(read_parquet_file(path))
+        else:
+            rows.extend(read_jsonl_gz(path))
+    return rows
+
+
+def _largest_fit_end(rows: list[dict], start: int, max_bytes: int, blob_fn) -> tuple[int, bytes]:
+    """Largest end index whose compressed payload is <= max_bytes, measuring real size."""
+    n = len(rows)
+    one = blob_fn(rows[start:start + 1])
     if len(one) > max_bytes:
-        # A single JSONL record cannot be split; keep it rather than drop fields.
+        # A single record cannot be split; keep it rather than drop fields.
         return start + 1, one
     fit = start + 1
     blob = one
     step = 1
     while fit < n:
         trial = min(n, fit + step)
-        trial_blob = _gzip_lines(lines[start:trial])
+        trial_blob = blob_fn(rows[start:trial])
         if len(trial_blob) <= max_bytes:
             fit = trial
             blob = trial_blob
@@ -140,7 +369,7 @@ def _largest_fit_end(lines: list[bytes], start: int, max_bytes: int) -> tuple[in
         lo, hi = fit, trial
         while lo + 1 < hi:
             mid = (lo + hi) // 2
-            mid_blob = _gzip_lines(lines[start:mid])
+            mid_blob = blob_fn(rows[start:mid])
             if len(mid_blob) <= max_bytes:
                 lo = mid
                 blob = mid_blob
@@ -150,20 +379,18 @@ def _largest_fit_end(lines: list[bytes], start: int, max_bytes: int) -> tuple[in
     return n, blob
 
 
-def shard_jsonl_blobs(rows: list[dict], max_shard_bytes: int | None = None) -> list[tuple[list[dict], bytes]]:
-    """Split rows so each gzip blob is <= max_shard_bytes, except an oversized singleton."""
+def _shard_blobs(rows: list[dict], blob_fn, empty_blob: bytes, max_shard_bytes: int | None = None) -> list[tuple[list[dict], bytes]]:
     cap = normalize_max_shard_bytes(max_shard_bytes)
     if not rows:
-        return [([], _gzip_lines([]))]
-    lines = [_row_line(row) for row in rows]
-    full = _gzip_lines(lines)
+        return [([], empty_blob)]
+    full = blob_fn(rows)
     if len(full) <= cap:
         return [(rows, full)]
     out: list[tuple[list[dict], bytes]] = []
     start = 0
     n = len(rows)
     while start < n:
-        end, blob = _largest_fit_end(lines, start, cap)
+        end, blob = _largest_fit_end(rows, start, cap, blob_fn)
         if end <= start:
             raise RuntimeError("shard packer made no progress")
         if len(blob) >= HARD_MAX_SHARD_BYTES:
@@ -173,26 +400,38 @@ def shard_jsonl_blobs(rows: list[dict], max_shard_bytes: int | None = None) -> l
     return out
 
 
-def _part_path(directory: Path, day: str, index: int, width: int) -> Path:
-    return directory / f"{day}.part{index:0{width}d}.jsonl.gz"
+def shard_jsonl_blobs(rows: list[dict], max_shard_bytes: int | None = None) -> list[tuple[list[dict], bytes]]:
+    """Split rows so each gzip blob is <= max_shard_bytes, except an oversized singleton."""
+    def blob_fn(chunk: list[dict]) -> bytes:
+        return _gzip_lines([_row_line(row) for row in chunk])
+
+    return _shard_blobs(rows, blob_fn, _gzip_lines([]), max_shard_bytes)
 
 
-def write_day_jsonl(
-    directory: str | Path,
+def shard_parquet_blobs(rows: list[dict], max_shard_bytes: int | None = None) -> list[tuple[list[dict], bytes]]:
+    """Split rows so each Parquet blob is <= max_shard_bytes, except an oversized singleton."""
+    return _shard_blobs(rows, _parquet_blob, _parquet_blob([]), max_shard_bytes)
+
+
+def _part_path(directory: Path, day: str, index: int, width: int, suffix: str) -> Path:
+    return directory / f"{day}.part{index:0{width}d}.{suffix}"
+
+
+def _write_day_groups(
+    directory: Path,
     day: str,
     rows: list[dict],
+    groups: list[tuple[list[dict], bytes]],
     *,
-    max_shard_bytes: int | None = None,
+    single_name: str,
+    suffix: str,
+    stale_paths: list[Path],
 ) -> dict:
-    """Write a daily table as one file or shards; remove obsolete names afterwards."""
-    directory = Path(directory)
-    day = str(day)[:10]
     directory.mkdir(parents=True, exist_ok=True)
-    groups = shard_jsonl_blobs(rows, max_shard_bytes)
     written: list[Path] = []
     shards_meta = []
     if len(groups) == 1:
-        path = directory / f"{day}.jsonl.gz"
+        path = directory / single_name
         _atomic_write(path, groups[0][1])
         written.append(path)
         shards_meta.append({
@@ -204,7 +443,7 @@ def write_day_jsonl(
     else:
         width = max(3, len(str(len(groups))))
         for i, (chunk, blob) in enumerate(groups, start=1):
-            path = _part_path(directory, day, i, width)
+            path = _part_path(directory, day, i, width, suffix)
             _atomic_write(path, blob)
             written.append(path)
             shards_meta.append({
@@ -214,8 +453,8 @@ def write_day_jsonl(
                 "rows": len(chunk),
             })
     keep = {path.name for path in written}
-    for stale in list_day_archive_paths(directory, day):
-        if stale.name not in keep:
+    for stale in stale_paths:
+        if stale.name not in keep and stale.is_file():
             stale.unlink()
     concat = b"".join(path.read_bytes() for path in written)
     rel_paths = [str(path.relative_to(directory.parent)) for path in written]
@@ -228,6 +467,55 @@ def write_day_jsonl(
         "sharded": len(written) > 1,
         "shards": shards_meta,
     }
+
+
+def write_day_jsonl(
+    directory: str | Path,
+    day: str,
+    rows: list[dict],
+    *,
+    max_shard_bytes: int | None = None,
+) -> dict:
+    """Write a daily table as one jsonl.gz file or shards; remove obsolete jsonl names afterwards."""
+    directory = Path(directory)
+    day = str(day)[:10]
+    groups = shard_jsonl_blobs(rows, max_shard_bytes)
+    meta = _write_day_groups(
+        directory,
+        day,
+        rows,
+        groups,
+        single_name=f"{day}.jsonl.gz",
+        suffix="jsonl.gz",
+        stale_paths=list_day_jsonl_paths(directory, day),
+    )
+    meta["format"] = "jsonl.gz"
+    return meta
+
+
+def write_day_parquet(
+    directory: str | Path,
+    day: str,
+    rows: list[dict],
+    *,
+    max_shard_bytes: int | None = None,
+) -> dict:
+    """Write a daily table as Parquet; drop obsolete Parquet and legacy jsonl.gz names."""
+    directory = Path(directory)
+    day = str(day)[:10]
+    groups = shard_parquet_blobs(rows, max_shard_bytes)
+    stale = [*list_day_parquet_paths(directory, day), *list_day_jsonl_paths(directory, day)]
+    meta = _write_day_groups(
+        directory,
+        day,
+        rows,
+        groups,
+        single_name=f"{day}.parquet",
+        suffix="parquet",
+        stale_paths=stale,
+    )
+    meta["format"] = "parquet"
+    return meta
 
 
 def quality_summary(trades: list[dict], quotes: list[dict], matches: list[dict], coverage: dict | None = None) -> dict:
@@ -341,27 +629,60 @@ def merge_rows(old: list[dict], new: list[dict], key_fn, prefer) -> list[dict]:
     return out
 
 
+def _read_archive_path(path: Path) -> list[dict]:
+    if path.name.endswith(".parquet"):
+        return read_parquet_file(path)
+    return read_jsonl_gz(path)
+
+
 def _load_merged_day(directory: Path, day: str, key_fn, prefer) -> list[dict]:
     rows: list[dict] = []
-    for path in list_day_archive_paths(directory, day):
-        rows = merge_rows(rows, read_jsonl_gz(path), key_fn, prefer)
+    for path in list_day_table_paths(directory, day):
+        rows = merge_rows(rows, _read_archive_path(path), key_fn, prefer)
     return rows
 
 
 def _day_has_table(root: Path, table: str, day: str) -> bool:
-    return bool(list_day_archive_paths(root / table, day))
+    return bool(list_day_table_paths(root / table, day))
 
 
 def _assert_shard_sizes(root: Path, day: str, max_shard_bytes: int) -> None:
     cap = normalize_max_shard_bytes(max_shard_bytes)
     for table in JSONL_TABLES:
-        for path in list_day_archive_paths(root / table, day):
+        for path in list_day_table_paths(root / table, day):
             size = path.stat().st_size
             if size >= HARD_MAX_SHARD_BYTES:
                 raise RuntimeError(f"{path} is {size} bytes; OCIM shards must stay < {HARD_MAX_SHARD_BYTES}")
-            rows = read_jsonl_gz(path)
+            rows = _read_archive_path(path)
             if size > cap and len(rows) > 1:
                 raise RuntimeError(f"{path} is {size} bytes; exceeds shard cap {cap}")
+
+
+def _existing_matches_plan(root: Path, name: str, day: str, rows: list[dict], fmt: str, cap: int) -> bool:
+    parquet_paths = list_day_parquet_paths(root / name, day)
+    jsonl_paths = list_day_jsonl_paths(root / name, day)
+    if fmt == "parquet":
+        existing = parquet_paths
+        if jsonl_paths:
+            return False
+        single_name = f"{day}.parquet"
+    else:
+        existing = jsonl_paths
+        if parquet_paths:
+            return False
+        single_name = f"{day}.jsonl.gz"
+    if not existing:
+        return False
+    loaded = []
+    for path in existing:
+        loaded.extend(_read_archive_path(path))
+    if loaded != rows:
+        return False
+    if any(path.stat().st_size > cap and len(_read_archive_path(path)) > 1 for path in existing):
+        return False
+    if (root / name / single_name).is_file() and any(path.name != single_name for path in existing):
+        return False
+    return True
 
 
 def write_archive(
@@ -374,11 +695,13 @@ def write_archive(
     combos: list[dict],
     coverage: dict | None = None,
     max_shard_bytes: int | None = None,
+    format: str | None = None,
 ) -> dict:
     """Write compressed daily tables + manifest. Same-day re-runs merge; identical payloads stay idempotent."""
     root = Path(folder)
     day = str(day)[:10]
     cap = normalize_max_shard_bytes(max_shard_bytes)
+    fmt = resolve_archive_format(format)
     trades_dir = root / "option_ocim_trades"
     quotes_dir = root / "option_ocim_quotes"
     match_dir = root / "option_ocim_match"
@@ -398,22 +721,14 @@ def write_archive(
     manifest_path = root / "option_ocim_quality" / f"{day}.manifest.json"
     quality_path = root / "option_ocim_quality" / f"{day}.json"
     quality_obj = quality | {"day": day}
+    writer = write_day_parquet if fmt == "parquet" else write_day_jsonl
     if manifest_path.is_file() and quality_path.is_file():
         try:
             old = json.loads(manifest_path.read_text(encoding="utf-8"))
             same = old.get("schema_version") == SCHEMA_VERSION and old.get("day") == day
             if same:
                 for name, rows in planned.items():
-                    existing = list_day_archive_paths(root / name, day)
-                    if not existing or read_day_jsonl(root / name, day) != rows:
-                        same = False
-                        break
-                    if any(path.stat().st_size > cap and len(read_jsonl_gz(path)) > 1 for path in existing):
-                        same = False
-                        break
-                    if (root / name / f"{day}.jsonl.gz").is_file() and any(
-                        path.name != f"{day}.jsonl.gz" for path in existing
-                    ):
+                    if not _existing_matches_plan(root, name, day, rows, fmt, cap):
                         same = False
                         break
                 if same and json.loads(quality_path.read_text(encoding="utf-8")) == quality_obj:
@@ -424,13 +739,14 @@ def write_archive(
 
     files = {}
     for name, rows in planned.items():
-        files[name] = write_day_jsonl(root / name, day, rows, max_shard_bytes=cap)
+        files[name] = writer(root / name, day, rows, max_shard_bytes=cap)
     q_sum = write_json(quality_path, quality_obj)
     files["option_ocim_quality"] = {"path": str(quality_path.relative_to(root)), "sha256": q_sum, "rows": 1}
     manifest = {
         "schema_version": SCHEMA_VERSION,
         "day": day,
         "production_weight": PRODUCTION_WEIGHT,
+        "format": fmt,
         "max_shard_bytes": cap,
         "files": files,
         "csv_compat": {"option_trades": "19-col unchanged", "option_tickets": "unchanged"},
