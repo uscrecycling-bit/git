@@ -84,6 +84,12 @@ def flow_ratios(frame):
     return {n: divided(big.tail(n).sum(min_count=n), turnover.tail(n).sum(min_count=n)) for n in (5, 15)}
 
 
+def flow_dual_windows(frame, windows=(1, 5, 20, 60), *, sessions=None):
+    """Return dual-basis (`全部` vs `去掉到期日`) 1/5/20/60d large-order net buy & ratios without mutating `frame`."""
+    from quant_lab.opex_calendar import flow_windows_dual
+    return flow_windows_dual(frame, windows=windows, sessions=sessions)
+
+
 def option_state(history, closes, dates):
     if history.empty:
         return pd.Series(np.nan, index=dates)

@@ -713,6 +713,17 @@ def signal_matrix(r: pd.DataFrame, good: set) -> pd.DataFrame:
         "顶部判断": r["顶部结论"].fillna("").str[0].map({"🔴": 1.0, "🟠": 0.5}).fillna(0) if "顶部结论" in r else 0,
     })
     m.index = r["代码"]
+    for obs_col, src_col in (
+        ("大单1日_全部", "资金1日"),
+        ("大单1日_去到期日", "资金1日_去到期日"),
+        ("大单5日_去到期日", "资金_去到期日"),
+        ("大单20日_全部", "资金20日"),
+        ("大单20日_去到期日", "资金20日_去到期日"),
+        ("大单60日_全部", "资金60日"),
+        ("大单60日_去到期日", "资金60日_去到期日"),
+    ):
+        if src_col in r.columns:
+            m[obs_col] = r[src_col].to_numpy()
     return m
 
 
@@ -842,6 +853,45 @@ def money(t: str):
     return float(f["大单净买"].sum() / f["成交额"].sum())
 
 
+def money_dual(t: str, *, sessions=None) -> dict:
+    """返回 1/5/20/60 日大单净买双口径（全部 vs 去掉月度期权到期日，💭 观察）。"""
+    from quant_lab.opex_calendar import flow_windows_dual
+
+    empty = {
+        "资金1日": np.nan, "资金1日_去到期日": np.nan,
+        "资金_去到期日": np.nan,
+        "资金20日": np.nan, "资金20日_去到期日": np.nan,
+        "资金60日": np.nan, "资金60日_去到期日": np.nan,
+        "大单1日$M": np.nan, "大单5日$M": np.nan, "大单20日$M": np.nan, "大单60日$M": np.nan,
+        "大单1日_去到期日$M": np.nan, "大单5日_去到期日$M": np.nan,
+        "大单20日_去到期日$M": np.nan, "大单60日_去到期日$M": np.nan,
+        "当日到期日": False,
+    }
+    p = F / f"{t}.csv"
+    if not p.is_file():
+        return empty
+    try:
+        f = pd.read_csv(p)
+    except Exception:  # noqa: BLE001
+        return empty
+    if f.empty or "大单净买" not in f.columns:
+        return empty
+    dual = flow_windows_dual(f, windows=(1, 5, 20, 60), sessions=sessions)
+    da, de = dual["all"], dual["ex_opex"]
+    to_m = lambda v: v / 1e6 if np.isfinite(v) else np.nan  # noqa: E731
+    return {
+        "资金1日": da[1]["ratio"], "资金1日_去到期日": de[1]["ratio"],
+        "资金_去到期日": de[5]["ratio"],
+        "资金20日": da[20]["ratio"], "资金20日_去到期日": de[20]["ratio"],
+        "资金60日": da[60]["ratio"], "资金60日_去到期日": de[60]["ratio"],
+        "大单1日$M": to_m(da[1]["big"]), "大单5日$M": to_m(da[5]["big"]),
+        "大单20日$M": to_m(da[20]["big"]), "大单60日$M": to_m(da[60]["big"]),
+        "大单1日_去到期日$M": to_m(de[1]["big"]), "大单5日_去到期日$M": to_m(de[5]["big"]),
+        "大单20日_去到期日$M": to_m(de[20]["big"]), "大单60日_去到期日$M": to_m(de[60]["big"]),
+        "当日到期日": bool(dual["is_opex_day"]),
+    }
+
+
 LATEST = ROOT / "data/fear_greed/latest.csv"
 FG = pd.read_csv(LATEST).set_index("代码") if LATEST.is_file() else pd.DataFrame()
 
@@ -887,6 +937,7 @@ def main():
         stg = stage(d)
         book = book_signals(d)
         mf = money(t)
+        mfd = money_dual(t, sessions=spy.index)
         sc, sd, sl = mood(d, spy, t)
         ms = 0 if mf is None else (1 if mf > 0.005 else -1 if mf < -0.005 else 0)
         etf = smap.get(t, "SPY")
@@ -906,7 +957,7 @@ def main():
         tag = "🟢 共振多" if ts >= 4 and ms > 0 and sd >= 0 else "🔴 共振空" if ts <= -4 and ms < 0 else \
             "🟡 技术多" if ts >= 4 else "🟠 技术空" if ts <= -4 else ""  # 8 项里净多 ≥4（约 6 多 2 空）
         rows.append({"代码": t, "price_as_of": pd.Timestamp(d.index[-1]).date().isoformat(), "收盘": float(d["Close"].iloc[-1]), "5日": float(d["Close"].iloc[-1] / d["Close"].iloc[-6] - 1),
-                     "技术": ts, "多头指标": "、".join(good), "资金": mf, "情绪": sc, "情绪档": sl, "共振": tag,
+                     "技术": ts, "多头指标": "、".join(good), "资金": mf, **mfd, "情绪": sc, "情绪档": sl, "共振": tag,
                      "回补天数": float(SHORT.get(t, np.nan)), "阶段": stg, "书本": "、".join(book + (["🔥恐慌吸筹"] if panic_buy else [])), "行业": etf, "相对行业20": rel_sec,
                      "财报": f"⚠️{str(ed)[5:]}" if earn else "", "排序": ts + 2 * ms + 2 * sd, **ex,
                      **(bottom_check(d, mf, sd) or {}), **(top_check(d, mf, sd, sc) or {}), "量价比": updown_vol(d), "威科夫": wyckoff(d),
@@ -934,13 +985,20 @@ def main():
              f"跟进日 {pd.Timestamp(m['跟进日']):%m-%d}）" if m["跟进日"] is not None else
              f"{t} {m['状态']}（派发日 {m['派发日']}，低点 {pd.Timestamp(m['低点']):%m-%d} 后第 {m['低点后天数']} 天，还没有跟进日）"
              for t, m in ((t, market_status(load(K / f"{t}.csv"))) for t in ("SPY", "QQQ"))), "",
-         "技术 = 8 个指标共振（均线/RSI/MACD/趋势线/机构位/成交量/相对强度/ADX，−8 到 +8）；资金 = 近 5 天大单净买 ÷ 成交额；情绪 = 恐惧贪婪 v3。"
+         "技术 = 8 个指标共振（均线/RSI/MACD/趋势线/机构位/成交量/相对强度/ADX，−8 到 +8）；资金 = 近 5 天大单净买 ÷ 成交额（全部 / 去掉期权到期日）；情绪 = 恐惧贪婪 v3。"
          "🟢 技术 ≥+4 且资金流入且不贪婪；🔴 技术 ≤−4 且资金流出。💭 观察、未回测。", ""]
     box_at = 2  # “今日决定”放在标题下面，最后插入
-    head = ["| 代码 | 阶段 | 收盘 | 5日 | 技术 | 资金 | 情绪 | 空头回补天数 | 支撑 / 阻力 | 书本信号 | 共振 |", "|---|---|---:|---:|---:|---:|---|---:|---|---|---|"]
+    head = ["| 代码 | 阶段 | 收盘 | 5日 | 技术 | 资金（5日全/去到期） | 情绪 | 空头回补天数 | 支撑 / 阻力 | 书本信号 | 共振 |", "|---|---|---:|---:|---:|---:|---|---:|---|---|---|"]
+
+    def _fmt_m(v):
+        if pd.isna(v) or not np.isfinite(v):
+            return "—"
+        return f"{v/100:+.2f}亿" if abs(v) >= 100 else f"{v:+.0f}M"
 
     def line(x):
-        mf = "—" if pd.isna(x["资金"]) else f"{x['资金']:+.1%}"
+        mf_all = "—" if pd.isna(x["资金"]) else f"{x['资金']:+.1%}"
+        mf_ex = x.get("资金_去到期日")
+        mf = mf_all if pd.isna(mf_ex) else f"{mf_all} / {mf_ex:+.1%}"
         sc = "—" if pd.isna(x["情绪"]) else f"{x['情绪']:.0f} {x['情绪档']}"
         sr = f"{x['支撑']:.2f} / {x['阻力']:.2f}".replace("nan", "—")
         dc = "—" if pd.isna(x["回补天数"]) else f"{x['回补天数']:.1f}"
@@ -952,6 +1010,18 @@ def main():
     fr = r.set_index("代码").reindex([f for f in focus if f in set(r["代码"])]).reset_index()
     if len(fr):
         L += ["**⭐ 重点关注**（SPX 用 SPY 代表）", ""] + head + [line(x) for _, x in fr.iterrows()] + [""]
+        L += ["**重点关注 · 1/5/20/60 日大单净买（全部 vs 去掉月度期权到期日，💭 观察）**", "",
+              "| 代码 | 1日（全 / 去到期） | 5日（全 / 去到期） | 20日（全 / 去到期） | 60日（全 / 去到期） |",
+              "|---|---:|---:|---:|---:|"]
+        for _, x in fr.iterrows():
+            L.append(
+                f"| {x['代码']} "
+                f"| {_fmt_m(x.get('大单1日$M'))} / {_fmt_m(x.get('大单1日_去到期日$M'))} "
+                f"| {_fmt_m(x.get('大单5日$M'))} / {_fmt_m(x.get('大单5日_去到期日$M'))} "
+                f"| {_fmt_m(x.get('大单20日$M'))} / {_fmt_m(x.get('大单20日_去到期日$M'))} "
+                f"| {_fmt_m(x.get('大单60日$M'))} / {_fmt_m(x.get('大单60日_去到期日$M'))} |"
+            )
+        L += [""]
         if "股性" in fr.columns:
             L += ["**股性**（欧内斯特·陈：Hurst <0.45 回归型 → 低买高卖；>0.55 趋势型 → 突破追随；半衰期 = 偏离后回到一半要几天）：" + "；".join(
                 f"{x['代码']} {x['股性'] or '—'}（H {x['Hurst']:.2f}" + (f"，半衰期 {x['半衰期']:.0f} 天）" if np.isfinite(x["半衰期"]) and x["半衰期"] < 250 else "）")
@@ -1218,12 +1288,15 @@ def today_list(r: pd.DataFrame, day, above: bool) -> list[str]:
     focus = [ln.strip() for ln in fx.read_text(encoding="utf-8").splitlines() if ln.strip() and not ln.startswith("#")] if fx.is_file() else []
     focus = [t for t in dict.fromkeys(focus) if t in rr.index]
     if focus:
-        L += ["## ⭐ 我关注的（focus.txt）", "", "| 代码 | 收盘 | 5 日 | 阶段 | 技术 | 资金 5 日 | 情绪 | 支撑 / 阻力 | SQM |", "|---|---:|---:|---|---:|---:|---|---|---|"]
+        L += ["## ⭐ 我关注的（focus.txt）", "", "| 代码 | 收盘 | 5 日 | 阶段 | 技术 | 资金 5 日（全/去到期） | 情绪 | 支撑 / 阻力 | SQM |", "|---|---:|---:|---|---:|---:|---|---|---|"]
         for t in focus:
             x = rr.loc[t]
             bt = f"；底部{x['底部结论']}" if str(x["底部结论"]).startswith(("✅", "🟡")) else ""
             na = lambda v, f="{}": "—" if pd.isna(v) else f.format(v)  # noqa: E731
-            L.append(f"| {t} | {x['收盘']:.2f} | {x['5日']:+.1%} | {na(x['阶段'])} | {int(x['技术']):+d} | {'—' if pd.isna(x['资金']) else format(x['资金'], '+.1%')} | "
+            mf_all = "—" if pd.isna(x["资金"]) else format(x["资金"], "+.1%")
+            mf_ex = x.get("资金_去到期日") if "资金_去到期日" in x.index else np.nan
+            mf_cell = mf_all if pd.isna(mf_ex) else f"{mf_all} / {mf_ex:+.1%}"
+            L.append(f"| {t} | {x['收盘']:.2f} | {x['5日']:+.1%} | {na(x['阶段'])} | {int(x['技术']):+d} | {mf_cell} | "
                      f"{na(x['情绪档'])} | {na(x['支撑'], '{:.0f}')} / {na(x['阻力'], '{:.0f}')} | {str(x['统一结论']).split('（')[0]}{bt} |")
         if "五大方法" in rr.columns:
             L += ["", "**五大技术方法**（道氏 · 威科夫 · 米勒维尼 · 欧奈尔 · 温斯坦；几项偏多 / 5，💭 未回测）：", ""]

@@ -254,9 +254,12 @@ def money_block(t, close, sessions=None, *, archive=False):
             daily = ROOT / "data/flow" / f"{t.replace('-', '.')}.csv"
     L, score, mf = [], None, {}
     if daily.is_file() and (sessions is None or len(sessions)):
-        D = pd.read_csv(daily, index_col=0, parse_dates=True).sort_index()
-        if sessions is not None:
-            D = D.reindex(sessions[-15:])
+        D_full = pd.read_csv(daily, index_col=0, parse_dates=True).sort_index()
+        if sessions is not None and len(sessions):
+            D_full = D_full.loc[D_full.index <= pd.Timestamp(sessions[-1])]
+            D = D_full.reindex(sessions[-15:])
+        else:
+            D = D_full
         if D.empty:
             return ["资金逐笔档案没有有效记录。"], None, {}
         big = D["大单净买"] / 1e6
@@ -275,13 +278,37 @@ def money_block(t, close, sessions=None, *, archive=False):
         accu = p15 < -0.03 and b15 > 0
         value = calibration.money_score(D["收盘"], D["大单净买"]).iloc[-1]
         score = int(value) if pd.notna(value) else None
-        mf = {"D": D.dropna(subset=["收盘", "大单净买"]), "b5": b5, "b15": b15, "streak": streak, "sgn": sgn, "dist": dist, "accu": accu, "p15": p15, "upbig": upbig}
+        flow_archive = ROOT / "data/flow" / f"{t}.csv"
+        if not flow_archive.is_file() and "-" in t:
+            flow_archive = ROOT / "data/flow" / f"{t.replace('-', '.')}.csv"
+        dual_src = D_full
+        if not archive and flow_archive.is_file():
+            arch_df = pd.read_csv(flow_archive, index_col=0, parse_dates=True).sort_index()
+            if len(D):
+                arch_df = arch_df.loc[arch_df.index <= D.index[-1]]
+            if not arch_df.empty and "大单净买" in arch_df.columns:
+                dual_src = arch_df
+        dual = evidence.flow_dual_windows(dual_src, windows=(1, 5, 20, 60), sessions=sessions)
+        mf = {"D": D.dropna(subset=["收盘", "大单净买"]), "b5": b5, "b15": b15, "streak": streak, "sgn": sgn,
+              "dist": dist, "accu": accu, "p15": p15, "upbig": upbig, "dual": dual}
         ratios = evidence.flow_ratios(D)
         L += [f"- 大单净额 / 筛选后成交额，5 日 {pct(ratios[5])}，15 日 {pct(ratios[15])}。"]
         if sessions is not None and t in evidence.FUNDS:
             peer = evidence.FUNDS[t]
             ref = evidence.flow_ratios(evidence.flow_frame(ROOT, peer, sessions[-15:]))
             L += [f"- 同行业 ETF {peer}，相同交易日资金比例，5 日 {pct(ref[5])}，15 日 {pct(ref[15])}。"]
+        def _fmt_m(v):
+            if not pd.notna(v) or not np.isfinite(v):
+                return "—"
+            vm = v / 1e6
+            return f"{vm/100:+.2f} 亿" if abs(vm) >= 100 else f"{vm:+.1f} M"
+        L += ["", "### 3.0.1 大单净买双口径对照（全部 vs 去掉月度期权到期日，💭 观察）", "",
+              "| 窗口 | 全部口径（净买 / 占成交） | 去掉到期日（净买 / 占成交） |",
+              "|---|---:|---:|"]
+        for w in (1, 5, 20, 60):
+            a_w, e_w = dual["all"][w], dual["ex_opex"][w]
+            L.append(f"| {w} 日 | {_fmt_m(a_w['big'])}（{pct(a_w['ratio'])}） | {_fmt_m(e_w['big'])}（{pct(e_w['ratio'])}） |")
+        L.append("")
         if archive:
             cols = [c for c in ("收盘", "成交额", "大单净买", "场外大宗") if c in D]
             L += ["", "| 交易日 | " + " | ".join(cols) + " |", "|---|" + "---:|" * len(cols)]
@@ -629,16 +656,26 @@ def chart_money(t, mf, path, d=None):
     plt.setp(c.get_xticklabels(), rotation=45, fontsize=8)
     k = 3
     if extra:
+        from quant_lab.opex_calendar import is_monthly_opex, load_trading_calendar
+
         e = axes[k]
         k += 1
         cum = (F["大单净买"] / 1e6).cumsum()
+        cal = d.index if d is not None and len(d) else load_trading_calendar(ROOT)
+        opex_mask = is_monthly_opex(F.index, sessions=cal)
+        cum_ex = (F["大单净买"].where(~opex_mask.to_numpy(), 0.0) / 1e6).cumsum()
         ex_ = [str(i)[5:10] for i in F.index]
-        e.plot(ex_, cum, color="#0f766e", lw=2, label="大单累计（左轴，百万美元）")
+        e.plot(ex_, cum, color="#0f766e", lw=2, label="全部大单累计（左轴，M）")
+        e.plot(ex_, cum_ex, color="#ea580c", lw=1.8, ls="--", label="去掉到期日累计（左轴，M）")
         e.fill_between(ex_, cum, 0, color="#0f766e", alpha=0.08)
         e.axhline(0, color="#333", lw=0.8)
         e2 = e.twinx()
         e2.plot(ex_, F["收盘"], color="#9ca3af", lw=1.2, label="收盘（右轴）")
-        e.set_title(f"④ 近 {len(F)} 日大单累计 vs 股价：同向 = 资金确认，背离 = 小心（合计 {cum.iloc[-1]:+,.0f}M）", loc="left", fontsize=11)
+        e.set_title(
+            f"④ 近 {len(F)} 日大单累计 vs 股价（全部 {cum.iloc[-1]:+,.0f}M / 去到期日 {cum_ex.iloc[-1]:+,.0f}M）",
+            loc="left", fontsize=11,
+        )
+        e.legend(loc="upper left", fontsize=8)
         e.set_xticks(ex_[:: max(len(ex_) // 8, 1)])
         e.grid(alpha=0.25)
     if d is not None and len(d) > 40:

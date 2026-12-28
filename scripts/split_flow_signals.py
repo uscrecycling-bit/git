@@ -38,6 +38,12 @@ def signals(d: pd.DataFrame) -> pd.DataFrame:
     for c in ("拆单净买", "中单净买"):
         x[c] = d[c] if c in d else np.nan
     x["5日拆单净买"] = x["拆单净买"].rolling(5, min_periods=1).sum()
+    from quant_lab.opex_calendar import rolling_flow_dual
+    dual = rolling_flow_dual(d, windows=(1, 5, 20, 60))
+    if not dual.empty:
+        for col in dual.columns:
+            if col != "日期":
+                x[col] = dual[col].reindex(x.index)
     return x
 
 

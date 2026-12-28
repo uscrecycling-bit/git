@@ -91,8 +91,10 @@ def footprint(k: pd.DataFrame) -> dict:
             "K线成交$M": turn / 1e6}
 
 
-def flow_stats(f: pd.DataFrame) -> dict:
-    """主力资金：大单净买 1 / 5 / 20 日（金额、占成交额）、连续净买天数、拆单。"""
+def flow_stats(f: pd.DataFrame, *, sessions=None) -> dict:
+    """主力资金：大单净买 1 / 5 / 20 / 60 日（全部 + 去掉期权到期日 两种口径）、连续净买天数、拆单。"""
+    from quant_lab.opex_calendar import flow_windows_dual
+
     t20 = f.tail(20)
     turn = float(pd.to_numeric(t20["成交额"], errors="coerce").mean())
     big = pd.to_numeric(f["大单净买"], errors="coerce").fillna(0)
@@ -104,9 +106,29 @@ def flow_stats(f: pd.DataFrame) -> dict:
             break
     split = pd.to_numeric(f.get("拆单净买", pd.Series(dtype=float)), errors="coerce").fillna(0)
     c = pd.to_numeric(f["收盘"], errors="coerce")
+    dual = flow_windows_dual(f, windows=(1, 5, 20, 60), sessions=sessions)
+    d_all, d_ex = dual["all"], dual["ex_opex"]
+
+    def _to_m(v: float) -> float:
+        return v / 1e6 if np.isfinite(v) else np.nan
+
+    def _to_pct(v: float) -> float:
+        return 100 * v if np.isfinite(v) else np.nan
+
     return {"收盘": float(c.iloc[-1]), "5日涨跌%": round(100 * (c.iloc[-1] / c.iloc[-6] - 1), 1) if len(c) > 5 else np.nan,
             "大单1日$M": big.iloc[-1] / 1e6, "大单5日$M": big.tail(5).sum() / 1e6, "大单20日$M": big.tail(20).sum() / 1e6,
+            "大单60日$M": _to_m(d_all[60]["big"]),
+            "大单1日_去到期日$M": _to_m(d_ex[1]["big"]),
+            "大单5日_去到期日$M": _to_m(d_ex[5]["big"]),
+            "大单20日_去到期日$M": _to_m(d_ex[20]["big"]),
+            "大单60日_去到期日$M": _to_m(d_ex[60]["big"]),
             "大单5日占成交%": 100 * big.tail(5).sum() / (turn * 5) if turn else np.nan,
+            "大单5日占成交_去到期日%": _to_pct(d_ex[5]["ratio"]),
+            "大单20日占成交%": _to_pct(d_all[20]["ratio"]),
+            "大单20日占成交_去到期日%": _to_pct(d_ex[20]["ratio"]),
+            "大单60日占成交%": _to_pct(d_all[60]["ratio"]),
+            "大单60日占成交_去到期日%": _to_pct(d_ex[60]["ratio"]),
+            "当日到期日": bool(dual["is_opex_day"]),
             "拆单5日$M": split.tail(5).sum() / 1e6,
             "主动5日$M": pd.to_numeric(f["主动净流入"], errors="coerce").tail(5).sum() / 1e6,
             "连续": int(streak if big.iloc[-1] > 0 else -streak), "日均成交$M": turn / 1e6}
@@ -145,12 +167,15 @@ def build(day: str | None = None) -> tuple[pd.DataFrame, str]:
     if not day:
         vc = last.value_counts()
         day = vc.index[0] if vc.iloc[0] >= 50 else last.max()
+    from quant_lab.opex_calendar import load_trading_calendar
+
+    cal = load_trading_calendar(ROOT)
     rows = []
     for t, f in frames.items():
         f = f[f["日期"] <= day]
         if len(f) < 25 or f["日期"].iloc[-1] != day:
             continue
-        r = {"代码": t, "行业": secmap.get(t, ""), **flow_stats(f)}
+        r = {"代码": t, "行业": secmap.get(t, ""), **flow_stats(f, sessions=cal)}
         kp = KLINE / f"{t}.csv"
         if kp.exists():
             k = pd.read_csv(kp)
@@ -199,17 +224,20 @@ def daily_totals(n: int = 10) -> pd.DataFrame:
 
 
 def _m(v: float) -> str:
+    if v is None or not np.isfinite(v):
+        return "—"
     return f"{v/100:+.1f} 亿" if abs(v) >= 100 else f"{v:+.0f} 百万"
 
 
 def _row(r) -> str:
     ma = "".join(["20" if r.get("上20日") else "·", "/50" if r.get("上50日") else "/·", "/200" if r.get("上200日") else "/·"])
-    return (f"| {r['代码']} | {r['判断']} | {r['收盘']:.2f} | {r['5日涨跌%']:+.1f}% | {_m(r['大单5日$M'])} | "
+    ex5 = _m(r.get("大单5日_去到期日$M", np.nan))
+    return (f"| {r['代码']} | {r['判断']} | {r['收盘']:.2f} | {r['5日涨跌%']:+.1f}% | {_m(r['大单5日$M'])} / {ex5} | "
             f"{r['大单5日占成交%']:+.1f}% | {r['连续']:+d} | {_m(r['拆单5日$M'])} | {r.get('阶段', '')} | {ma} | {r.get('RSI', np.nan):.0f} | "
             f"{r.get('量价', '')} {r.get('OBV背离', '') or ''} | {r.get('双确认', '')} |")
 
 
-HEAD = ("| 代码 | 逐笔判断 | 收盘 | 5日 | 大单5日净买 | 占成交额 | 连续天数 | 拆单5日 | 阶段 | 站上均线 | RSI | 量价（技术版主力） | 双确认 |\n"
+HEAD = ("| 代码 | 逐笔判断 | 收盘 | 5日 | 大单5日（全部/去到期） | 占成交额 | 连续天数 | 拆单5日 | 阶段 | 站上均线 | RSI | 量价（技术版主力） | 双确认 |\n"
         "|---|---|---:|---:|---:|---:|---:|---:|---|---|---:|---|---|")
 KHEAD = ("| 代码 | 量价 | 量价分 | 收盘 | 5日 | 量比 U/D | CMF | OBV | 机构日 | 阶段 | 站上均线 | RSI |\n"
          "|---|---|---:|---:|---:|---:|---:|---|---:|---|---|---:|")
@@ -223,7 +251,10 @@ def _krow(r) -> str:
 
 def render(df: pd.DataFrame, day: str, totals: pd.DataFrame, focus: list[str], universe: int = 670,
            kdf: pd.DataFrame | None = None) -> str:
+    from quant_lab.opex_calendar import is_monthly_opex
+
     big1, big5 = df["大单1日$M"].sum(), df["大单5日$M"].sum()
+    big5_ex = df["大单5日_去到期日$M"].sum() if "大单5日_去到期日$M" in df.columns else np.nan
     share = (df["大单1日$M"] > 0).mean() * 100
     liq = df[df["日均成交$M"] * 1e6 >= MIN_TURNOVER]
     n_acc = (liq["判断"] == "🟢 吸筹").sum()
@@ -231,20 +262,23 @@ def render(df: pd.DataFrame, day: str, totals: pd.DataFrame, focus: list[str], u
     n_out = liq["判断"].isin(["🔴 出逃", "⚠️ 流出"]).sum()
     tone = ("主力整体在买" if big5 > 0 and share >= 55 else "主力整体在卖" if big5 < 0 and share < 45 else "主力分化、换仓")
     L = [f"# 主力资金榜 · {day} 收盘（{len(df)} 只，覆盖 {100*len(df)/universe:.0f}%）", "",
-         f"**结论：{tone}。** 当天大单合计 {_m(big1)}，{share:.0f}% 的股票大单净买；5 日合计 {_m(big5)}。"
+         f"**结论：{tone}。** 当天大单合计 {_m(big1)}，{share:.0f}% 的股票大单净买；5 日合计 {_m(big5)}（去掉月度期权到期日：{_m(big5_ex)}）。"
          f"流动性够的 {len(liq)} 只里：🟢 吸筹 {n_acc}、✅ 拉升 {n_up}、🔴⚠️ 流出 {n_out}。", "",
          "读法：**吸筹** = 价跌、主力 5 日净买（逢低接）；**拉升** = 价涨、主力买、站上 50 日线（资金确认趋势）；"
          "**资金先行** = 主力在买但还没站上 50 日线；**中性** = 主力 5 日净买卖不到成交额的 0.3%；**派发** = 价涨、主力在卖；**出逃** = 价跌、主力卖、在 50 日线下。"
-         "大单 = 单笔金额大的主动成交；拆单 = 疑似算法拆开的大单。"
+         "大单 = 单笔金额大的主动成交；拆单 = 疑似算法拆开的大单；**去到期口径**剔除每月第三个周五（休市取当周最后交易日）的期权到期日大单。"
          "**量价（技术版主力）**：量比 U/D（50 日涨日量 ÷ 跌日量）、CMF 资金流、OBV 背离、近 10 日放量机构日，合成 −4…+4，≥+2 量价吸筹、≤−2 量价派发。"
          "**双确认** = 逐笔资金和量价同向。💭 观察，未回测（Codex 任务 41 / 42）。", ""]
     dc = df[df.get("双确认", pd.Series(dtype=str)).astype(str).str.len() > 0] if "双确认" in df else pd.DataFrame()
     if len(dc):
         L += ["## ⭐ 双确认（逐笔资金 + 量价同向，最值得看）", "", HEAD] + [_row(r) for _, r in dc.sort_values("大单5日占成交%", ascending=False).iterrows()] + [""]
     if len(totals):
+        opex_flags = is_monthly_opex(totals.index)
+        opex_flags.index = totals.index
         L += ["## 全市场 10 天", "", "| 日期 | 只数 | 大单净买 | 主动净流入 | 大单净买的股票占比 |", "|---|---:|---:|---:|---:|"]
         for d, x in totals.iterrows():
-            L.append(f"| {d} | {int(x['只数'])} | {_m(x['大单']/1e6)} | {_m(x['主动']/1e6)} | {100*x['净买占比']:.0f}% |")
+            tag = "（到期日）" if bool(opex_flags.loc[d]) else ""
+            L.append(f"| {d}{tag} | {int(x['只数'])} | {_m(x['大单']/1e6)} | {_m(x['主动']/1e6)} | {100*x['净买占比']:.0f}% |")
         L.append("")
     if "行业" in df and df["行业"].astype(bool).any():
         s = df[df["行业"].astype(bool)].groupby("行业")[["大单1日$M", "大单5日$M"]].sum().sort_values("大单5日$M", ascending=False)
@@ -254,6 +288,18 @@ def render(df: pd.DataFrame, day: str, totals: pd.DataFrame, focus: list[str], u
     f = df[df["代码"].isin(focus)].sort_values("大单5日$M", ascending=False)
     if len(f):
         L += ["## 重点关注", "", HEAD] + [_row(r) for _, r in f.iterrows()] + [""]
+        if {"大单1日_去到期日$M", "大单20日_去到期日$M", "大单60日_去到期日$M"}.issubset(f.columns):
+            L += ["### 重点关注 · 1/5/20/60 日大单净买（全部 vs 去掉期权到期日，💭 观察）", "",
+                  "| 代码 | 1日(全/去到期) | 5日(全/去到期) | 20日(全/去到期) | 60日(全/去到期) |",
+                  "|---|---:|---:|---:|---:|"]
+            for _, r in f.iterrows():
+                L.append(
+                    f"| {r['代码']} | {_m(r['大单1日$M'])} / {_m(r['大单1日_去到期日$M'])} | "
+                    f"{_m(r['大单5日$M'])} / {_m(r['大单5日_去到期日$M'])} | "
+                    f"{_m(r['大单20日$M'])} / {_m(r['大单20日_去到期日$M'])} | "
+                    f"{_m(r.get('大单60日$M', np.nan))} / {_m(r['大单60日_去到期日$M'])} |"
+                )
+            L.append("")
     for title, sub in [("## 🟢 吸筹 / ✅ 拉升：主力 5 日净买最多（按占成交额）", liq[liq["大单5日$M"] > 0].nlargest(15, "大单5日占成交%")),
                        ("## 💰 主力 5 日净买金额最多", liq.nlargest(10, "大单5日$M")),
                        ("## 🔴 主力 5 日净卖最多（按占成交额）", liq[liq["大单5日$M"] < 0].nsmallest(15, "大单5日占成交%")),
