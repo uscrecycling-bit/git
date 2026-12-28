@@ -150,3 +150,29 @@ def test_quote_journal_append_does_not_write_on_receiver_path(tmp_path):
     assert not path.exists()
     assert journal.flush() == 1
     assert journal.read_all() == [{"event_id": "queued"}]
+
+def test_quote_journal_requeues_events_when_frame_sealing_fails(tmp_path):
+    path = tmp_path / "quotes.enc"
+    calls = 0
+
+    def flaky_seal(data: bytes) -> bytes:
+        nonlocal calls
+        calls += 1
+        if calls == 2:
+            raise RuntimeError("transient encryption failure")
+        return _seal(data)
+
+    journal = EncryptedQuoteJournal(path, flaky_seal, _unseal, batch_size=1)
+    journal.append({"event_id": "first"})
+    journal.append({"event_id": "second"})
+    try:
+        journal.flush()
+    except RuntimeError:
+        pass
+    else:
+        raise AssertionError("expected transient seal failure")
+    assert len(journal.pending) == 2
+
+    journal.seal = _seal
+    assert journal.flush() == 2
+    assert [row["event_id"] for row in journal.read_all()] == ["first", "second"]
