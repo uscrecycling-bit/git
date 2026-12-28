@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / "scripts")]
 
 from quant_lab import option_sides as sides
-from quant_lab.ocim_v3.archive import read_jsonl_gz, write_archive
+from quant_lab.ocim_v3.archive import read_day_table, write_archive
 from quant_lab.ocim_v3.recording import RecordBook, build_record, quote_quality
 
 NS = sides.trade_ns("2026-12-23T15:00:00.000000000Z")
@@ -138,9 +138,9 @@ def test_archive_tables_are_compressed_idempotent_and_checksummed(tmp_path):
     assert first["idempotent"] is False
     man = first["manifest"]
     assert man["schema_version"] == "sqrc-ocim-01-archive-v1"
-    assert (tmp_path / "option_ocim_trades" / "2026-12-23.jsonl.gz").is_file()
+    assert (tmp_path / "option_ocim_trades" / "2026-12-23.parquet").is_file()
     assert (tmp_path / "option_ocim_quality" / "2026-12-23.manifest.json").is_file()
-    loaded = read_jsonl_gz(tmp_path / "option_ocim_trades" / "2026-12-23.jsonl.gz")
+    loaded = read_day_table(tmp_path / "option_ocim_trades", "2026-12-23")
     assert loaded[0]["execution_ts"] == NS  # nanoseconds preserved
     second = write_archive(tmp_path, "2026-12-23", trades=trades, quotes=quotes, matches=matches, combos=combos)
     assert second["idempotent"] is True
@@ -149,10 +149,10 @@ def test_archive_tables_are_compressed_idempotent_and_checksummed(tmp_path):
                          condition="f", bid=10.0, ask=10.2, quote_ts=NS, exchange="C", trade_id="a2")
     grown = write_archive(tmp_path, "2026-12-23", trades=[later], quotes=quotes, matches=[{"event_key": later["event_key"], "quote_quality": "CAUSAL_OK"}], combos=combos)
     assert grown["idempotent"] is False
-    merged = read_jsonl_gz(tmp_path / "option_ocim_trades" / "2026-12-23.jsonl.gz")
+    merged = read_day_table(tmp_path / "option_ocim_trades", "2026-12-23")
     assert {row["event_key"] for row in merged} == {trades[0]["event_key"], later["event_key"]}
     partial = write_archive(tmp_path, "2026-12-23", trades=[{**later, "quote_quality": "MISSING", "bid": None, "ask": None, "quote_ts": None}], quotes=[], matches=[], combos=[])
-    kept = read_jsonl_gz(tmp_path / "option_ocim_trades" / "2026-12-23.jsonl.gz")
+    kept = read_day_table(tmp_path / "option_ocim_trades", "2026-12-23")
     assert len(kept) == 2 and {row["trade_id"] for row in kept} == {"a1", "a2"}
     assert next(row for row in kept if row["trade_id"] == "a2")["quote_quality"] == "CAUSAL_OK"
     assert partial["manifest"]["files"]["option_ocim_trades"]["rows"] == 2
