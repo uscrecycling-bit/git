@@ -1106,6 +1106,7 @@ def _scratch_history_tape(source, day: str):
     tape.reset_stock(day, bounds)
     tape.reset_option(day, bounds)
     tape.replay_history = True  # 历史回看只用当天存档和 sidecar，不用此刻的实时快照
+    tape._allow_rest_snapshot = False
     tape.nbbo_dir = getattr(src, "nbbo_dir", None) or lt.nbbo.default_nbbo_dir(ROOT)
     tape.dark_dir = getattr(src, "dark_dir", None) or (ROOT / "data" / "live_window" / "dark")
     tape.ocim01_dir = getattr(src, "ocim01_dir", None)
@@ -1574,6 +1575,7 @@ def main() -> int:
         source.set_watchlist(current_watchlist())
         source.nbbo_dir = lt.nbbo.default_nbbo_dir(ROOT)
         source.dark_dir = ROOT / "data" / "live_window" / "dark"
+        source.enable_rest_snapshot_fallback()  # 远月 / 未订阅合约缺盘口时，盘中用 OPRA REST snapshot 补报价和 Greeks
         try:
             from quant_lab.ocim_v3.recording import default_ocim01_dir
             source.ocim01_dir = default_ocim01_dir(ROOT)
