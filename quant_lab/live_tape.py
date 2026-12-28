@@ -1,10 +1,10 @@
-"""盘中大单流水：给电脑窗口用（scripts/live_window.py）。只读行情，不存盘，不下单。
+"""盘中大单流水：给电脑窗口用（scripts/live_window.py）。只读行情，不下单。
 
 - 只用 REST 轮询，不占用期权实时流；那条连接留给 GitHub 上的录制（option-sides.yml）。
 - 期权：单笔 ≥20 万的都取（组合单的小腿要用），同一时刻的几条腿先用 option_combo_names 合并，再由封存的
   O02 SQRC-OCIM V2.3.1（research/option_combo_v2_3.py，只读调用）做结构识别、方向区间推理、置信度分级与不明原因标注；
   一张单 ≥100 万（SPX、NDX ≥200 万）才显示。
-- 方向：热门合约每秒记一次买卖价与报价时间（ns），用成交之前的那个判断；未校准分数绝不当真实概率，只给诚实置信度（高/中/低/无法判定）与原因。
+- 方向：活跃期权链先预热成交前买卖价；热门合约每秒再记一次。报价必须 quote_ts <= trade_ts。捕获到的成交前盘口和 OCIM 字段写本机 sidecar，重启和历史回看只读当天已保存的报价，不用今天的快照去填历史成交。未校准分数绝不当真实概率，只给诚实置信度（高/中/低/无法判定）与原因。
 - 暗池：场外单笔 ≥100 万（用户 2026-12-24），和私库存档同一门槛；颜色是 Lee-Ready 推断，只作参考。美股 2026-12-06 起 23 小时交易：交易日从前一晚 20:00 到当天 20:00，
   期权没有夜盘，晚上显示上一个交易日的。
 """
@@ -25,6 +25,7 @@ import pandas as pd
 from quant_lab import alpaca_data as ad
 from quant_lab import darkpool_board as db
 from quant_lab import live_monitor as lm
+from quant_lab import live_nbbo as nbbo
 from quant_lab import option_combo_names as cn
 from quant_lab import option_flow as of
 from quant_lab import option_sides as sides
@@ -1221,6 +1222,8 @@ class Tape:
         self.archive = self.snapshots = None  # 读私库存档、读 GitHub 盘中录制；由 live_window 提供，没有也能用
         self.archive_list = None  # 列出私库已有交易日；没有也能用
         self.option_fallback_day = self.dark_fallback_day = None
+        self.nbbo_dir = None  # 本机 sidecar 目录；live_window 设置。历史回看只读对应交易日
+        self.replay_history = False  # True = 历史回看，禁止用实时快照给旧成交补报价
         self.reset_stock(None, None)
         self.reset_option(None, None)
 
@@ -1251,8 +1254,15 @@ class Tape:
         self.option_sync: str | None = None
         self.option_fallback_day = None
         self.known: dict[str, float] = {}  # 已经从开盘补过的合约
-        self.quotes: dict[str, deque] = defaultdict(lambda: deque(maxlen=90))
+        self.quotes: dict[str, deque] = defaultdict(lambda: deque(maxlen=nbbo.QUOTE_HISTORY_MAX))
+        self.quote_sizes: dict[str, tuple] = {}
         self.quote_watch: set[str] = set()  # 组合腿合约：出现后一直记报价，下一笔才能用成交前盘口
+        self._quotes_lock = threading.RLock()
+        self.persisted_nbbo: dict[str, dict] = {}
+        self._prewarm_i = 0
+        self._nbbo_saved_at = 0.0
+        if day:
+            self.load_nbbo_sidecar(day)
         self.recorded: dict[str, list] = {}
         self.recorded_meta: dict = {}  # 录制端 meta（quote_source / prev_oi / cum_vol），旧快照没有就是空
         self.paths: dict[str, pd.Series] = {}
@@ -1283,8 +1293,17 @@ class Tape:
             packed = [bid, ask, q_ns]
             side = sides.direction(row["right"], row["price"], row["ns"], packed)
             row["q"] = packed
+            sizes = self.quote_sizes.get(row["symbol"])
+            if sizes:
+                row["bid_size"], row["ask_size"] = sizes
             if side != "unk":
                 row["side"] = side
+
+    def lookup_causal_quote(self, contract: str, trade_ts: int, max_age_ms: float | None = PRIOR_QUOTE_MAX_MS) -> list | None:
+        """Latest window quote with quote_ts <= trade_ts. Newer post-trade quotes stay in the buffer unused."""
+        with self._quotes_lock:
+            history = list(self.quotes.get(contract, ()))
+        return nbbo.lookup_causal_quote(history, int(trade_ts), max_age_ms=max_age_ms)
 
     def quote(self, symbol: str, ns: int, price: float, size: float) -> list | None:
         """Causal NBBO: recorded or window quote only if quote time <= trade time.
@@ -1298,14 +1317,19 @@ class Tape:
             bid, ask, rec_ns = _quote_tuple(recorded)
             if rec_ns is not None and rec_ns <= ns and bid is not None and ask is not None:
                 return [bid, ask, rec_ns]
-        prior = None
-        for row, got in reversed(list(self.quotes.get(symbol, ()))):
-            bid, ask, q_ns = _quote_tuple(row)
-            if q_ns is None or q_ns > ns:
-                continue
-            prior = [bid, ask, q_ns] if got >= ns - PRIOR_NS else None
-            break
-        return prior
+        prior = self.lookup_causal_quote(symbol, ns, PRIOR_QUOTE_MAX_MS)
+        if prior:
+            return prior
+        saved = self.persisted_nbbo.get(nbbo.trade_key(symbol, ns, price, size))
+        if saved:
+            bid, ask, q_ns = saved.get("bid"), saved.get("ask"), saved.get("quote_ts")
+            if bid is not None and ask is not None and q_ns is not None and int(q_ns) <= int(ns):
+                age_ms = (int(ns) - int(q_ns)) / 1_000_000.0
+                if age_ms <= PRIOR_QUOTE_MAX_MS:
+                    if saved.get("bid_size") is not None or saved.get("ask_size") is not None:
+                        self.quote_sizes[symbol] = (saved.get("bid_size"), saved.get("ask_size"))
+                    return [float(bid), float(ask), int(q_ns)]
+        return None
 
     def option_trade(self, t: dict) -> tuple[tuple, dict] | None:
         """一笔原始成交 （≥20 万）→ 一行；deep = 深度价内。"""
@@ -1417,6 +1441,7 @@ class Tape:
         cn.mark_repeats(out)
         mark_repeat_flow(out)
         self.cache, self.orders, self.tickets = cache, sorted(out, key=lambda o: (-o["ns"], -o["id"])), {o["id"]: o for o in out}
+        self.persist_nbbo_sidecar()
 
     def latest_spot(self, ticker: str) -> float | None:
         """标的最近的现价（指数用 ETF 换算）；没有就返回 None。"""
@@ -1559,6 +1584,7 @@ class Tape:
         r = lm.session().get(f"{of.BASE}/quotes/latest", params={"symbols": ",".join(symbols), "feed": "opra"}, headers=ad._headers(), timeout=5)
         r.raise_for_status()
         got = {}
+        sizes = {}
         for c, q in (r.json().get("quotes") or {}).items():
             bid, ask, q_ns = _quote_tuple(q if isinstance(q, dict) else q)
             if bid is None or ask is None or q_ns is None:
@@ -1567,12 +1593,143 @@ class Tape:
                 got[c] = [float(bid), float(ask), int(q_ns)]
             except (TypeError, ValueError):
                 continue
+            if isinstance(q, dict):
+                sizes[c] = (q.get("bs", q.get("bid_size")), q.get("as", q.get("ask_size")))
         if not got:
             return
         # 用行情自己的时间，不用电脑时钟：电脑慢几秒也不会判错
         self.market_ns = max([self.market_ns, *(q[2] for q in got.values())])
-        for c, q in got.items():
-            self.quotes[c].append((q, self.market_ns))
+        with self._quotes_lock:
+            for c, q in got.items():
+                nbbo.append_quote_history(self.quotes, c, q, self.market_ns)
+                if c in sizes:
+                    self.quote_sizes[c] = sizes[c]
+
+    def ingest_snapshot_quotes(self, snapshots: dict | None) -> int:
+        """Store valid snapshot latestQuote rows into the causal ring. Never invents a quote."""
+        n = 0
+        latest = self.market_ns
+        with self._quotes_lock:
+            for symbol, parsed in nbbo.parse_snapshot_quotes(snapshots):
+                packed = [parsed["bid"], parsed["ask"], parsed["quote_ts"]]
+                nbbo.append_quote_history(self.quotes, symbol, packed, parsed["quote_ts"])
+                self.quote_sizes[symbol] = (parsed.get("bid_size"), parsed.get("ask_size"))
+                latest = max(latest, parsed["quote_ts"])
+                n += 1
+        if n:
+            self.market_ns = latest
+        return n
+
+    def prewarm_underlyings(self) -> list[tuple[str, str]]:
+        """(snapshot underlying root, ticker). SPX also warms SPXW; NDX also warms NDXP."""
+        root_of = self.snapshot_names()[2]
+        return [(root, ticker) for root, ticker in root_of.items()]
+
+    def prewarm_chain(self, session=None) -> int:
+        """Fetch near-spot OPRA snapshots for the watchlist. Live session only; never used for history replay."""
+        if self.replay_history or not self.option_live() or not self.opt_day:
+            return 0
+        names = self.prewarm_underlyings()
+        if not names:
+            return 0
+        sess = session or lm.session()
+        start = self._prewarm_i % len(names)
+        ordered = names[start:] + names[:start]
+        used, stored = 0, 0
+        for root, ticker in ordered:
+            if used >= nbbo.PREWARM_MAX_REQUESTS:
+                break
+            spot = self.latest_spot(ticker)
+            params = nbbo.snapshot_params(self.opt_day, spot)
+            pages = 0
+            token = None
+            while pages < nbbo.PREWARM_MAX_PAGES and used < nbbo.PREWARM_MAX_REQUESTS:
+                req = dict(params)
+                if token:
+                    req["page_token"] = token
+                try:
+                    payload = ad._get(f"{of.BASE}/snapshots/{root}", req, sess)
+                except Exception:
+                    break
+                used += 1
+                pages += 1
+                stored += self.ingest_snapshot_quotes((payload or {}).get("snapshots") or {})
+                token = (payload or {}).get("next_page_token")
+                if not token:
+                    break
+            self._prewarm_i = (self._prewarm_i + 1) % len(names)
+        return stored
+
+    def nbbo_sidecar_path(self, day: str | None = None) -> Path | None:
+        day = str(day or self.opt_day or "")[:10]
+        if not day:
+            return None
+        if not self.nbbo_dir:
+            return None
+        return Path(self.nbbo_dir) / f"{day}.jsonl"
+
+    def load_nbbo_sidecar(self, day: str | None = None) -> int:
+        path = self.nbbo_sidecar_path(day)
+        self.persisted_nbbo = nbbo.load_records(path) if path else {}
+        return len(self.persisted_nbbo)
+
+    def apply_persisted_nbbo(self) -> int:
+        """Restore captured pre-trade bid/ask/quote_ts onto rows that still lack a causal quote."""
+        restored = 0
+        for row in self.options.all():
+            if causal_quote_ready(row.get("q"), row.get("ns")):
+                continue
+            saved = self.persisted_nbbo.get(nbbo.trade_key(row["symbol"], row["ns"], row["price"], row["size"]))
+            if not saved:
+                continue
+            q_ns = saved.get("quote_ts")
+            if q_ns is None or int(q_ns) > int(row["ns"]):
+                continue
+            row["q"] = [float(saved["bid"]), float(saved["ask"]), int(q_ns)]
+            if saved.get("bid_size") is not None:
+                row["bid_size"] = saved.get("bid_size")
+            if saved.get("ask_size") is not None:
+                row["ask_size"] = saved.get("ask_size")
+            for key in ("ocim_direction", "ocim_tier", "ocim_strategy", "ocim_reason_codes", "ocim_group_id"):
+                if saved.get(key):
+                    row[key] = saved[key]
+            self.judge(row)
+            restored += 1
+        if restored:
+            self.options.changed += 1
+        return restored
+
+    def persist_nbbo_sidecar(self, force: bool = False) -> int:
+        """Write captured causal quotes + OCIM fields. Does not touch raw archive CSVs."""
+        if self.replay_history or self.option_fallback_day or not self.opt_day or not self.nbbo_dir:
+            return 0
+        now = time.time()
+        if not force and now - self._nbbo_saved_at < 2:
+            return 0
+        path = self.nbbo_sidecar_path(self.opt_day)
+        if path is None:
+            return 0
+        by_leg = {}
+        for order in self.orders or []:
+            for leg in order.get("legs") or []:
+                if leg.get("symbol"):
+                    by_leg[leg["symbol"]] = order
+        records = []
+        seen = set()
+        for row in self.options.all():
+            rec = nbbo.record_from_row(row | {"day": self.opt_day}, by_leg.get(row.get("symbol")))
+            if not rec:
+                continue
+            key = nbbo.trade_key(rec["symbol"], rec["ns"], rec["price"], rec["size"])
+            seen.add(key)
+            records.append(rec)
+            self.persisted_nbbo[key] = rec
+        for key, old in self.persisted_nbbo.items():
+            if key not in seen:
+                records.append(old)
+        nbbo.persist_records(path, records)
+        self._nbbo_saved_at = now
+        return len(records)
 
     # ---------- 暗池 ----------
     def dark_trades(self, symbols: list[str], start: pd.Timestamp, end: pd.Timestamp) -> None:
@@ -1725,6 +1882,10 @@ class Tape:
         use_bounds = bounds if bounds is not None else (self.opt_bounds if kind == "option" else self.bounds)
         raw = self.archive("option_trades" if kind == "option" else "darkpool_trades", day) if self.archive and day else None
         if raw is None:
+            if kind == "option":
+                if day and str(day)[:10] != str(self.opt_day or "")[:10]:
+                    self.load_nbbo_sidecar(day)
+                self.apply_persisted_nbbo()
             return
         d, mine = pd.read_csv(BytesIO(raw)), defaultdict(list)
         for r in book.all():
@@ -1809,6 +1970,10 @@ class Tape:
                         pass
         if kind == "dark":
             self.refresh_dark_prev()
+        if kind == "option":
+            if day and str(day)[:10] != str(self.opt_day or "")[:10]:
+                self.load_nbbo_sidecar(day)
+            self.apply_persisted_nbbo()
         book.changed += 1
         extra = sum(map(len, mine.values()))
         text = f"和私库一致 {rows} 笔{f'（刚补 {added} 笔）' if added else ''}" if not extra else f"私库 {rows} 笔，窗口多 {extra} 笔"
@@ -1912,6 +2077,8 @@ class Tape:
         if stock[0] != self.day:
             self.reset_stock(*stock)
         if option[0] != self.opt_day:
+            if self.opt_day:
+                self.persist_nbbo_sidecar(force=True)
             self.reset_option(*option)
         if not self.multi:
             self.how = {k: str(v) for k, v in ad._get(f"{of.BASE}/meta/conditions/trade", {}, lm.session()).items()}
@@ -1989,6 +2156,7 @@ class Tape:
         loop("合约名单", 15, chains, 600)
         loop("期权", STEP, options, 30)
         loop("报价", 1, quotes)
+        loop("链上报价", 2, lambda n: self.prewarm_chain())
         loop("暗池", STEP, dark, 600)
         loop("暗池补数", 60, history)
         loop("暗池颜色", 1, lambda n: self.color_dark(pools["color"]))
@@ -1997,6 +2165,7 @@ class Tape:
 
     def state(self) -> dict:
         self.combine()
+        self.persist_nbbo_sidecar()
         now, dark = pd.Timestamp.now(tz=ad.NY), self.dark.all()
         today = date.fromisoformat(self.opt_day) if self.opt_day else date.today()
 

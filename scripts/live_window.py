@@ -1,6 +1,6 @@
 """电脑上的 SQRC看盘 窗口：python scripts/live_window.py
 
-- 只在本机 127.0.0.1 打开；手机要看就经用户自己的 Tailscale 转发（windows/window-phone.ps1），不公开；只读行情，不下单，不存盘。
+- 只在本机 127.0.0.1 打开；手机要看就经用户自己的 Tailscale 转发（windows/window-phone.ps1），不公开；只读行情，不下单。成交前盘口和 OCIM 分类写本机 `data/live_window/nbbo/`，不改原始 CSV。
 - 需要环境变量 APCA_API_KEY_ID / APCA_API_SECRET_KEY（由 windows/window.ps1 从本机加密文件读取）。
 - 页面关掉 10 分钟后自动退出（开了手机访问则盘中不退出）。--demo 用假数据看样子；--check 用真实数据跑一遍，只打印笔数。
 """
@@ -1079,12 +1079,16 @@ def _scratch_history_tape(source, day: str):
     bounds = _history_bounds(day)
     tape.reset_stock(day, bounds)
     tape.reset_option(day, bounds)
+    tape.replay_history = True  # 历史回看只用当天存档和 sidecar，不用此刻的实时快照
+    tape.nbbo_dir = getattr(src, "nbbo_dir", None) or lt.nbbo.default_nbbo_dir(ROOT)
     tape.archive = getattr(src, "archive", None) or local_archive_bytes
     tape.archive_list = getattr(src, "archive_list", None)
     tape.multi, tape.void = set(getattr(src, "multi", ()) or ()), set(getattr(src, "void", ()) or ())
     tape.how = dict(getattr(src, "how", {}) or {})
+    tape.load_nbbo_sidecar(day)
     tape.reconcile("option", day, bounds)
     tape.reconcile("dark", day, bounds)
+    tape.apply_persisted_nbbo()
     tape.combine()
     return tape
 
@@ -1375,6 +1379,8 @@ def main() -> int:
     else:
         source = lt.Tape(dark_names())
         source.set_watchlist(current_watchlist())
+        source.nbbo_dir = lt.nbbo.default_nbbo_dir(ROOT)
+        source.load_nbbo_sidecar(source.opt_day)
         connect_github(source)
         attach_local_archive(source)
         if a.check:
