@@ -1185,14 +1185,16 @@ class Tape:
                 row["side"] = side
 
     def quote(self, symbol: str, ns: int, price: float, size: float) -> list | None:
-        prior = after = None
-        for row, got in reversed(list(self.quotes.get(symbol, ()))):
-            if row[2] > ns:
-                after = row  # 没有成交前的，就用成交后 1.5 秒内最早的（sides.direction 会检查）
-            else:
-                prior = row if got >= ns - PRIOR_NS else None
-                break
-        return self.recorded.get(sides.key(symbol, ns, price, size)) or prior or after
+        """Causal NBBO: recorded or window quote only if quote time <= trade time.
+
+        After-trade fallback is a lookahead leak and is not used. Missing a
+        pre-trade quote returns None so direction stays unknown.
+        """
+        from quant_lab.ocim_v3.quotes import causal_live_tape_quote
+
+        recorded = self.recorded.get(sides.key(symbol, ns, price, size))
+        history = list(self.quotes.get(symbol, ()))
+        return causal_live_tape_quote(ns, recorded, history, prior_record_ns=PRIOR_NS)
 
     def option_trade(self, t: dict) -> tuple[tuple, dict] | None:
         """一笔原始成交 （≥20 万）→ 一行；deep = 深度价内。"""
