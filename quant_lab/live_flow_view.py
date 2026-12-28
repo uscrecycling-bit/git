@@ -14,6 +14,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
+from quant_lab import live_monitor as lm
 from quant_lab import recorder_nbbo as nbbo
 
 WIDE = 0.15
@@ -502,7 +503,7 @@ class DailyFlowHistory:
 
 # ---------- 次日 OI Change 核验 ----------
 OI_KEEP = 15
-OI_BIG = 1_000_000  # 只核验 ≥100 万美元的大单
+OI_BIG = 1_000_000  # 指数 / ETF 期权 OI 核验门槛；个股跟 option_large_order_threshold
 
 
 def oi_history_path(root: Path) -> Path:
@@ -547,7 +548,8 @@ def oi_day_snapshot(orders: list[dict]) -> dict:
                     money = float(l.get("price") or 0) * float(l.get("size") or 0) * 100
                 except (TypeError, ValueError):
                     money = 0.0
-            if money < OI_BIG:
+            floor = lm.option_large_order_threshold(o.get("ticker") or l.get("symbol") or "")
+            if money < floor:
                 continue
             row = big.get(sym)
             if row is None:
@@ -735,7 +737,7 @@ def dark_side(r: dict) -> dict:
     return base | {"dir": "unk", "badge": "?", "label": "Mid" if at_mid else "", "delayed": delayed}
 
 
-DARK_MIN_NOTIONAL = 1_000_000.0  # 暗池只算单笔 ≥ $1,000,000（与 live_tape.DARK_BIG 一致）
+DARK_MIN_NOTIONAL = 1_000_000.0  # 暗池只算单笔 ≥ $1,000,000（与 live_tape.DARK_BIG 一致，不随期权分层改）
 
 
 def dark_big_enough(r: dict) -> bool:

@@ -12,7 +12,7 @@ def trade(sym, strike, size, money, exp="2027-01-15", multi="", side="看多", d
 
 
 def test_day_contracts_filters_and_adds_up():
-    d = pd.DataFrame([trade("A", 200, 1000, 2e6), trade("A", 200, 500, 1e6), trade("B", 200, 100, 5e5), trade("C", 150, 1000, 5e6), trade("D", 200, 900, 2e6, exp="2026-12-23")])
+    d = pd.DataFrame([trade("A", 200, 1000, 2e6), trade("A", 200, 500, 1e6), trade("B", 200, 100, 2e5), trade("C", 150, 1000, 5e6), trade("D", 200, 900, 2e6, exp="2026-12-23")])
     g = oi.day_contracts(d, {"NVDA": 200.0})
     assert g["合约"].tolist() == ["A"] and g.loc[0, ["笔数", "大单张数", "成交额", "看多"]].tolist() == [2, 1500, 3e6, 3e6]
 

@@ -6,7 +6,7 @@ python scripts/option_side_recorder.py --gate                          今天是
 python scripts/option_side_recorder.py --check                         只测连接：登录并订阅，收到确认就退出
 python scripts/option_side_recorder.py --handoff 12:35                 等上午班结束（或到这个时刻）再放行下午班
 
-订阅全市场期权成交；名单内单笔 ≥20 万美元、名单以外任何股票单笔 ≥100 万美元的一出现，马上记下该合约的买卖价。只读行情，不碰账户。
+订阅全市场期权成交；名单内单笔 ≥20 万美元、名单以外个股 ≥25 万、指数 / ETF ≥100 万的一出现，马上记下该合约的买卖价。只读行情，不碰账户。
 更准：活跃合约每秒记一次报价；如果成交后取到的报价已经变了，就改用成交之前的那个。
 盘口缓存：每秒报价和按需快照都进每个合约的缓存，并维护 EWMA 平滑盘口；实时和快照都没有时，用 60 秒内的 EWMA 兜底，
 并记下 quote_source（live / snapshot / ewma_fallback / missing）和 quote_lag_ms。没有盘口就记 missing，不编造（SPX 等指数期权免费源没有盘口）。
@@ -51,8 +51,15 @@ ROOTS = {r for t in dict.fromkeys(lm.OPTIONS + [x for x in _FOCUS if x and not x
 
 POLL_TOP = 2000  # 每秒记报价的合约数：20 次请求，远低于每分钟 1 万次的上限
 QUOTE_WS_BUDGET = live_nbbo.QUOTE_WS_BUDGET  # 同一条 OPRA 流上的报价订阅上限（Algo Trader Plus = 1000）
-WATCH = 200_000  # 单笔这么大就录方向（≥100 万的优先取成交时报价），合约也加进每秒名单
-MARKET = 1_000_000  # 名单以外：全市场单笔这么大就录（用户 2026-12-24）
+WATCH = 200_000  # 名单内：单笔这么大就录方向（组合小腿也要），合约也加进每秒名单
+MARKET = 1_000_000  # 名单以外指数 / ETF：全市场单笔这么大就录；个股改走 option_large_order_threshold（$250k）
+
+
+def capture_floor(root: str, *, watched: bool) -> float:
+    """录制门槛：名单内仍 ≥20 万以便组合小腿；名单外按分层大单门槛。"""
+    if watched:
+        return float(WATCH)
+    return float(lm.option_large_order_threshold(root))
 CURB = pd.Timedelta(hours=1)  # SPX 收盘后还能交易到 17:00；这之前机器坏了都要重启
 KEEP = 150  # 每个合约留最近多少次报价（约 150 秒），给补漏用
 SWEEP, REACH = 60, 130  # 每 60 秒补漏一次，往回查 130 秒
@@ -79,7 +86,10 @@ def wanted(msg: dict) -> bool:
     if msg.get("T") != "t":
         return False
     m = of.OCC.match(msg["S"])
-    return bool(m and msg["p"] * msg["s"] * 100 >= (WATCH if m[1] in ROOTS else MARKET))
+    if not m:
+        return False
+    watched = m[1] in ROOTS
+    return bool(msg["p"] * msg["s"] * 100 >= capture_floor(m[1], watched=watched))
 
 
 def codes_text(codes) -> str:
@@ -232,7 +242,8 @@ class Recorder:
 
     def quote(self, symbol: str, ns: int, price: float, size: float) -> None:
         row, how, source, sizes = None, "", "", (None, None)
-        if price * size * 100 < lm.OPT_MIN and (prior := self.before(symbol, ns)):  # 小一些的单子多，有现成报价就不再请求
+        floor = lm.option_large_order_threshold(symbol)
+        if price * size * 100 < floor and (prior := self.before(symbol, ns)):  # 小一些的单子多，有现成报价就不再请求
             self._store(symbol, ns, price, size, prior, "成交前", "live")
             return
         asked = False
@@ -327,7 +338,8 @@ class Recorder:
             return
         code = of.OCC.match(str(symbol))
         watched = bool(code and code[1] in ROOTS)
-        display_min = WATCH if watched else MARKET
+        root = code[1] if code else ""
+        display_min = capture_floor(root, watched=watched)
         try:
             premium = float(msg["p"]) * float(msg["s"]) * 100
         except Exception:
@@ -338,7 +350,6 @@ class Recorder:
         if ns is None:
             return
         self.coverage["seen"] = int(self.coverage.get("seen", 0)) + 1
-        root = code[1] if code else ""
         buf = self.leg_buffer.setdefault(root, [])
         buf.append({"msg": dict(msg), "ns": ns, "premium": premium, "codes": codes, "received_at": received_at})
         cutoff = ns - 1_000_000_000

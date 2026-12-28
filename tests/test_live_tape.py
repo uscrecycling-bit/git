@@ -230,9 +230,9 @@ def test_combo_becomes_one_order_with_small_leg_and_net_side(tape):
 
 def test_small_or_deep_orders_are_hidden(tape):
     a, b = "NVDA270115C00200000", "NVDA270115C00100000"
-    tape.options.add([leg(a, 3.0, 1000, multi=False), leg(b, 100.0, 1000, multi=False, deep=True)])
+    tape.options.add([leg(a, 2.0, 1000, multi=False), leg(b, 100.0, 1000, multi=False, deep=True)])  # 个股 20 万 < 25 万
     assert made(tape) == [] and len(tape.options.rows) == 2
-    tape.options.add([leg("SPXW261223C07000000", 15.0, 1000, multi=False)])  # SPX 要 200 万
+    tape.options.add([leg("SPXW261223C07000000", 8.0, 1000, multi=False)])  # SPX 80 万 < 100 万
     assert made(tape) == []
     tape.options.add([leg(a, 10.0, 1000, "bull", multi=False)])
     assert [(o["name"], o["side"]) for o in made(tape)] == [("Call", "bull")]

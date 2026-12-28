@@ -204,7 +204,7 @@ def test_option_board_window_vs_day_and_image(monkeypatch):
     monkeypatch.setattr(lm.of, "big_trades", lambda *a, **k: rows)
     monkeypatch.setattr(ad, "_get", lambda url, *a, **k: {"trade": {"p": 730.0}} if "/SPY/" in url else {})
     r = lm.option_row("SPX", "2026-12-23", {"start": T("10:30"), "end": T("12:00")}, set(), set(), BOUNDS)
-    assert r["big_trades"] == 1 and r["board"]["trades"] == 2 and r["board"]["unk_ultra"] == 1 and r["spot"] == 7300
+    assert r["big_trades"] == 2 and r["board"]["trades"] == 3 and r["board"]["unk_ultra"] == 1 and r["spot"] == 7300
     assert draw_options([r["board"]], "2026-12-23", "12:00").startswith(b"\x89PNG") and draw_options([], "2026-12-23", "12:00")
 
 

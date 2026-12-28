@@ -153,7 +153,7 @@ def test_oi_snapshot_persistence_atomic_and_skips_empty(tmp_path):
     h = fv.OISnapshotHistory(path)
     assert h.record("演示", [_snap_order()], now=10.0) is False
     assert h.record("2026-12-24", [], now=10.0) is False
-    assert h.record("2026-12-24", [order(money=500_000, legs=[leg(money=500_000)])], now=10.0) is False  # 没有 ≥100 万
+    assert h.record("2026-12-24", [order(money=200_000, legs=[leg(money=200_000)])], now=10.0) is False  # 个股不到 25 万
     assert not path.exists()
     assert h.record("2026-12-24", [_snap_order()], now=10.0) is True
     doc = json.loads(path.read_text(encoding="utf-8"))

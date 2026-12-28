@@ -184,9 +184,14 @@ def test_whole_market_one_million_is_recorded(tmp_path, monkeypatch):
     asked = []
     monkeypatch.setattr(r.pool, "submit", lambda fn, sym, *a: asked.append(sym))
     t = type("T", (), {"to_unix_nano": lambda self: 10**9})()
-    r.handle([{"T": "t", "S": s, "p": 10.0, "s": n, "t": t} for s, n in (("JPM270115C00300000", 1000), ("INTX270115C00300000", 999), ("NVDA270115C00200000", 200))])
-    assert asked == ["JPM270115C00300000", "NVDA270115C00200000"]
-    assert r.market == {"JPM270115C00300000"} and "JPM270115C00300000" in r.watched()
+    r.handle([{"T": "t", "S": s, "p": 10.0, "s": n, "t": t} for s, n in (
+        ("JPM270115C00300000", 1000),  # 个股 $1M
+        ("INTX270115C00300000", 250),  # 个股 $250k，名单外也录
+        ("INTX270115C00310000", 249),  # 个股 $249k，不录
+        ("NVDA270115C00200000", 200),  # 名单内 $200k
+    )])
+    assert asked == ["JPM270115C00300000", "INTX270115C00300000", "NVDA270115C00200000"]
+    assert r.market == {"JPM270115C00300000", "INTX270115C00300000"} and "JPM270115C00300000" in r.watched()
     r.save()
     assert rec.Recorder(tmp_path / "s.enc").market == r.market  # 重启后接着录
 

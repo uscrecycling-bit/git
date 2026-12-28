@@ -3,7 +3,7 @@
 python scripts/option_oi_track.py <私库目录> [--report [--last]]
 - 收盘后（option-trades-store.yml）：记下大单合约当前的 OI，它是“前一个交易日收盘”的，就是底数。
 - 早上（option-oi.yml，--report）：大单当天收盘的 OI 到齐后算变化（可能晚一两天），挑几笔发到用户自己的 Discord，并存私库 option_oi/。
-- 只看单笔达到窗口门槛（100 万；SPX、NDX 200 万）的合约；当天到期、深度价内的不看。
+- 只看单笔达到窗口门槛（个股 25 万；指数 / ETF 100 万）的合约；当天到期、深度价内的不看。
 - 判断只是推断：OI 增加接近大单张数 = 多半新开仓；减少 = 多半平仓；其他 = 看不出来。观察用，0 票，不下单。
 日志公开：只写合约数量，不写代码和数字。
 """
@@ -38,7 +38,7 @@ README = """# 期权大单 OI 跟踪（自动更新，只读）
 
 def day_contracts(d: pd.DataFrame, close: dict[str, float]) -> pd.DataFrame:
     """一天的逐笔大单 → 每个合约一行。"""
-    floor = d["代码"].map(lm.OPT_MIN_BY).fillna(lm.OPT_MIN)
+    floor = d["代码"].map(lm.option_large_order_threshold)
     d = d[(d["成交额"] >= floor) & (d["到期"] > d["日期"])].copy()
     spot = d["代码"].map(close)
     deep = (1 - d["行权价"] / spot).where(d["类型"].eq("看涨"), d["行权价"] / spot - 1)

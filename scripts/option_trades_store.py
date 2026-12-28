@@ -1,7 +1,7 @@
 """期权大单逐笔明细存进私库 sqrc-data/option_trades/<日期>.csv（用户 2026-12-23：先把期权数据放进去）。
 
 - 名单 = 盘中监控的期权名单 + focus.txt；单笔 ≥ 20 万美元，一行一笔。
-- 名单以外的全市场：单笔 ≥ 100 万美元，另存 option_market/<日期>.csv（用户 2026-12-24）。合约由盘中录制记下，没录到的不在里面。
+- 名单以外的全市场：个股单笔 ≥ 25 万美元、指数 / ETF ≥ 100 万美元，另存 option_market/<日期>.csv。合约由盘中录制记下，没录到的不在里面。
 - 盘中录下的买卖价与报价时间（option-sides.yml，2026-12-24 起 ≥20 万都录，只保留 1 天）一起存下来：过后补不回来。没录到就空着，方向写“不明”。
 - 方向是推断的：看多 = 主动买看涨或主动卖看跌；组合单每条腿单独判断，不代表整个组合。
 - 合约清单来自当日快照，所以只能存最近一个交易日，不能往前补。
@@ -25,7 +25,7 @@ from quant_lab import sip_sessions as ss  # noqa: E402
 from quant_lab.ocim_v3.archive import matches_from_trades, quote_window, write_archive  # noqa: E402
 from quant_lab.ocim_v3.recording import build_record  # noqa: E402
 
-MARKET, CURB = 1_000_000, pd.Timedelta(hours=1)
+MARKET, CURB = 1_000_000, pd.Timedelta(hours=1)  # MARKET 仍是指数 / ETF 档；个股用 option_large_order_threshold
 WORD = {"bull": "看多", "bear": "看空", "mid": "中间", "unk": "不明"}
 COLS = ["日期", "时间", "代码", "合约", "到期", "类型", "行权价", "价格", "张数", "成交额", "组合单", "条件码", "买价", "卖价", "推断方向", "当日总量", "成交方式", "报价时间", "报价延迟ms"]
 README = """# 期权大单逐笔明细（自动更新，只读）
@@ -42,8 +42,8 @@ README = """# 期权大单逐笔明细（自动更新，只读）
 
 MARKET_README = """# 全市场期权大单（自动更新，只读）
 
-`<日期>.csv`：监控名单以外的所有股票，单笔 ≥ 100 万美元的期权成交，一行一笔；格式和 option_trades/ 一样。
-- 代码是期权代码，例如 BRKB = BRK.B。组合里不到 100 万的腿不在这里，所以组合可能不完整。
+`<日期>.csv`：监控名单以外的成交。个股单笔 ≥ 25 万美元，指数 / ETF ≥ 100 万美元，一行一笔；格式和 option_trades/ 一样。
+- 代码是期权代码，例如 BRKB = BRK.B。组合里不到该标的门槛的腿不在这里，所以组合可能不完整。
 - 买卖是推断，不是买卖信号；不能公开或转发。
 """
 
@@ -76,7 +76,9 @@ def volumes(symbols: list[str], day: str) -> dict[str, dict]:
 def market_rows(symbols: list[str], day: str, bounds, multi: set[str], void: set[str], quotes: dict, meta: dict[str, str] | None = None) -> list[dict]:
     mine = {r for t in names() for r in lm.ROOTS.get(t, (t,))}
     want = [c for c in symbols if (m := of.OCC.match(c)) and m[1] not in mine]
-    return [x for x in lines(volumes(want, day), MARKET, day, bounds, multi, void, quotes, meta) if x["成交额"] >= MARKET] if want else []
+    least = min(lm.OPT_MIN_STOCK, MARKET)
+    got = lines(volumes(want, day), least, day, bounds, multi, void, quotes, meta) if want else []
+    return [x for x in got if x["成交额"] >= lm.option_large_order_threshold(x["代码"])]
 
 
 def lines(contracts: dict[str, dict], least: float, day: str, bounds, multi: set[str], void: set[str], quotes: dict, meta, ticker: str | None = None) -> list[dict]:

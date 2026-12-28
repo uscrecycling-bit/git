@@ -40,18 +40,27 @@ def test_names_and_no_account_access():
 
 
 def test_whole_market_keeps_only_one_million_and_skips_the_list(monkeypatch):
-    j = "JPM270115C00300000"
+    j, d = "JPM270115C00300000", "DIA270115C00400000"
     seen = {}
     monkeypatch.setattr(st.lm, "session", lambda: None)
 
     def get(url, params, s):
         seen["asked"] = params["symbols"]
-        return {"snapshots": {j: {"dailyBar": {"t": f"{DAY}T05:00:00Z", "v": 777}}}}
+        return {"snapshots": {
+            j: {"dailyBar": {"t": f"{DAY}T05:00:00Z", "v": 777}},
+            d: {"dailyBar": {"t": f"{DAY}T05:00:00Z", "v": 888}},
+        }}
     monkeypatch.setattr(st.ad, "_get", get)
     monkeypatch.setattr(st.of, "big_trades", lambda hot, *a: [
-        {"symbol": j, "premium": m, "size": 1000, "multi": False, "time": f"{DAY}T15:0{i}:00Z", "price": m / 1e5, "codes": "I"} for i, m in enumerate((2e6, 9e5))])
-    got = st.market_rows([j, "NVDA270115C00140000", "SPXW270115C07000000", "bad"], DAY, (OPEN, CLOSE), set(), set(), {})
-    assert seen["asked"] == j and [(x["代码"], x["成交额"], x["当日总量"]) for x in got] == [("JPM", 2_000_000, 777)]
+        {"symbol": j, "premium": 2e6, "size": 1000, "multi": False, "time": f"{DAY}T15:00:00Z", "price": 20.0, "codes": "I"},
+        {"symbol": j, "premium": 9e5, "size": 1000, "multi": False, "time": f"{DAY}T15:01:00Z", "price": 9.0, "codes": "I"},
+        {"symbol": j, "premium": 2e5, "size": 1000, "multi": False, "time": f"{DAY}T15:02:00Z", "price": 2.0, "codes": "I"},
+        {"symbol": d, "premium": 9e5, "size": 1000, "multi": False, "time": f"{DAY}T15:03:00Z", "price": 9.0, "codes": "I"},
+        {"symbol": d, "premium": 1e6, "size": 1000, "multi": False, "time": f"{DAY}T15:04:00Z", "price": 10.0, "codes": "I"},
+    ])
+    got = st.market_rows([j, d, "NVDA270115C00140000", "SPXW270115C07000000", "bad"], DAY, (OPEN, CLOSE), set(), set(), {})
+    assert set(seen["asked"].split(",")) == {j, d}
+    assert [(x["代码"], x["成交额"], x["当日总量"]) for x in got] == [("JPM", 2_000_000, 777), ("JPM", 900_000, 777), ("DIA", 1_000_000, 888)]
     assert st.market_rows([], DAY, (OPEN, CLOSE), set(), set(), {}) == []
 
 
