@@ -20,3 +20,8 @@ NEE-PRW 股价 HTTPError
 MET-PRA 股价 HTTPError
 GS-PRA 股价 HTTPError
 NEE-PRN 股价 HTTPError
+ATH-PRE 股价 HTTPError
+F-PRC 股价 HTTPError
+F-PRD 股价 HTTPError
+MER-PRK 股价 HTTPError
+ATH-PRA 股价 HTTPError
