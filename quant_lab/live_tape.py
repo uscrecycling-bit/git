@@ -39,6 +39,15 @@ except Exception:  # pragma: no cover - minimal deploy fallback
     ocim_v23 = None
     HAS_OCIM_V231 = False
 
+try:
+    from quant_lab.ocim_v3.live import apply_classification, classify_rows, fallback_fields
+    HAS_OCIM_V3 = True
+except Exception:  # pragma: no cover - older standalone Windows installs
+    apply_classification = None
+    classify_rows = None
+    fallback_fields = None
+    HAS_OCIM_V3 = False
+
 TOP = ["SPY", "QQQ", "IWM", "SMH", "TSLA", "SPCX"]  # 用户 2026-12-23：窗口顶部和“重点”按钮
 ULTRA, ULTRA_INDEX = 5_000_000, 10_000_000  # 期权超大单：个股和 ETF / SPX 和 NDX（用户 2026-12-23）
 STEP, OVERLAP, WIDE = 3.0, 10, 90  # 每轮间隔；每轮往回多查几秒；每 10 轮多查 90 秒，接住晚到的成交
@@ -513,7 +522,51 @@ def make_order(legs: list[dict], trade_date: str | None = None) -> dict | None:
     base = got | {"id": min(x["id"] for x in legs), "ns": max(x["ns"] for x in legs), "multi": first["multi"], "side": side, "quotes": quotes,
                   "leg_ns": leg_ns, "leg_hows": leg_hows, "leg_codes": leg_codes,
                   "ultra": any(x["ultra"] for x in legs), "how": next((x["how"] for x in legs if x["how"]), "")}
-    return classify_ocim_v231(base, trade_date=trade_date)
+    got = classify_ocim_v231(base, trade_date=trade_date)
+    if not got:
+        return got
+    if HAS_OCIM_V3 and got.get("multi") and classify_rows and apply_classification:
+        try:
+            classified = classify_rows(legs)
+            if len(classified) == 1:
+                group, verdict = classified[0]
+                got = apply_classification(got, verdict, legs)
+                if group.kind != "COMBO":
+                    got["ocim_direction"] = "UNKNOWN"
+                    got["ocim_tier"] = "U"
+                    got["side"] = "unk"
+                    got["lean"] = "Unclear"
+                    got["ocim_reason"] = verdict.reason_code or group.reason or "PAIRING_UNKNOWN"
+                    got["ocim_tag"] = "Multi-leg · ?"
+                    got["confidence"] = "NONE"
+                    got["confidence_label"] = "无法判定"
+                return got
+            if classified:
+                group, verdict = classified[0]
+                got = apply_classification(got, verdict, legs)
+                got["ocim_direction"] = "UNKNOWN"
+                got["ocim_tier"] = "U"
+                got["side"] = "unk"
+                got["lean"] = "Unclear"
+                got["ocim_reason"] = "COMPETING_CANDIDATES"
+                got["ocim_tag"] = "Multi-leg · ?"
+                got["confidence"] = "NONE"
+                got["confidence_label"] = "无法判定"
+                return got
+        except Exception:
+            pass
+    if fallback_fields and not HAS_OCIM_V3:
+        return fallback_fields(got)
+    if not got.get("ocim_direction"):
+        return got | {
+            "ocim_direction": {"bull": "BULL", "bear": "BEAR", "pin": "NEUT"}.get(got.get("side"), "UNKNOWN"),
+            "ocim_tier": got.get("ocim_tier") or "U",
+            "ocim_structure": got.get("ocim_structure") or got.get("name") or "",
+            "ocim_reason": got.get("ocim_reason") or got.get("reason") or "",
+            "ocim_group_id": got.get("ocim_group_id") or "",
+            "ocim_tag": got.get("ocim_tag") or ("Multi-leg · ?" if got.get("multi") else ""),
+        }
+    return got
 
 
 def label(text: str) -> str:
@@ -739,6 +792,12 @@ def slim_order(o: dict, spot: float | None = None, today: date | None = None,
                   "how": o.get("how", ""),
                   "codes": ",".join(sorted({c for v in (o.get("leg_codes") or {}).values() for c in str(v or "").split(",") if c}
                                             | {c for c in str(o.get("codes") or "").split(",") if c})),
+                  "ocim_direction": o.get("ocim_direction") or {"bull": "BULL", "bear": "BEAR", "pin": "NEUT"}.get(o.get("side"), "UNKNOWN"),
+                  "ocim_tier": o.get("ocim_tier") or "U",
+                  "ocim_structure": o.get("ocim_structure") or o.get("name") or "",
+                  "ocim_reason": o.get("ocim_reason") or o.get("reason") or "",
+                  "ocim_group_id": o.get("ocim_group_id") or "",
+                  "ocim_tag": o.get("ocim_tag") or ("Multi-leg · ?" if o.get("multi") else ""),
                   } | order_opening_fields(legs)
 
 
@@ -1267,8 +1326,30 @@ class Tape:
             return
         self.made = (self.options.changed, time.time())
         groups: dict[tuple, list[dict]] = defaultdict(list)
-        for r in self.options.all():
-            groups[(r["ticker"], r["ns"] // 1_000_000) if r["multi"] else (r["id"],)].append(r)
+        rows = self.options.all()
+        if HAS_OCIM_V3 and classify_rows:
+            by_id = {r["id"]: r for r in rows}
+            multi_rows = [r for r in rows if r.get("multi")]
+            single_rows = [r for r in rows if not r.get("multi")]
+            spots = {t: self.latest_spot(t) for t in {r["ticker"] for r in multi_rows}}
+            try:
+                from quant_lab.ocim_v3.live import pair_rows
+                paired = pair_rows(multi_rows, spots) if multi_rows else []
+            except Exception:
+                paired = []
+            if paired:
+                for group in paired:
+                    legs = [by_id[int(p.print_id)] for p in group.prints if int(p.print_id) in by_id]
+                    if legs:
+                        groups[("v3", group.group_id, tuple(sorted(x["id"] for x in legs)))] = legs
+            else:
+                for r in multi_rows:
+                    groups[(r["ticker"], r["ns"] // 1_000_000)].append(r)
+            for r in single_rows:
+                groups[(r["id"],)].append(r)
+        else:
+            for r in rows:
+                groups[(r["ticker"], r["ns"] // 1_000_000) if r["multi"] else (r["id"],)].append(r)
         cache, out = {}, []
         for k, legs in groups.items():
             mark = tuple((x["id"], x["side"], x["deep"], x["q"][0], x["q"][2] if len(x["q"]) > 2 else None) for x in legs)
@@ -1348,6 +1429,12 @@ class Tape:
             "confidence_label": o.get("confidence_label", "无法判定"),
             "reason": o.get("reason", ""),
             "ocim_engine": o.get("ocim_engine", ""),
+            "ocim_direction": o.get("ocim_direction", ""),
+            "ocim_tier": o.get("ocim_tier", ""),
+            "ocim_structure": o.get("ocim_structure", ""),
+            "ocim_reason": o.get("ocim_reason", ""),
+            "ocim_group_id": o.get("ocim_group_id", ""),
+            "ocim_tag": o.get("ocim_tag", ""),
             "cond_tags": cond_tags_of(o.get("how", ""), bool(o.get("multi"))),
             "vol_gt_oi": any(l["vol_gt_oi"] for l in legs),
             "money": o["money"], "multi": o["multi"],
@@ -1366,6 +1453,8 @@ class Tape:
 
     def lean(self, o: dict | None) -> dict | None:
         """名称判不出方向的组合，再看整张对股价涨跌的敏感度，并同步更新置信度与说明。"""
+        if o and o.get("ocim_v3"):
+            return o
         if o and o["multi"] and o["side"] in ("combo", "unk") and (got := cn.tilt(o, *self.context(o)[:2])):
             new_side = SIDES.get(got, "combo")
             reason = o.get("reason", "")

@@ -33,6 +33,13 @@ from quant_lab import live_tape as lt  # noqa: E402
 from quant_lab import live_flow_view as fv  # noqa: E402
 from quant_lab import option_sides as sides  # noqa: E402
 
+try:
+    from quant_lab.ocim_v3.constants import PRODUCTION_WEIGHT as OCIM_V3_WEIGHT
+    HAS_OCIM_V3 = OCIM_V3_WEIGHT == 0.0
+except Exception:  # pragma: no cover - older standalone Windows installs
+    OCIM_V3_WEIGHT = 0.0
+    HAS_OCIM_V3 = False
+
 PORT, IDLE = 8765, 600
 EXTRA, EXCLUDE = ["AMZN", "IWM", "AVGO", "GLD", "IVE", "SGOV"], {"BIL", "PANW", "SPX", "NDX"}  # 指数没有股票成交
 DEFAULT_WATCHLIST = ["QQQ", "SPY", "IWM", "TSLA", "SPCX", "SPX", "MU", "GOOGL", "NVDA", "AVGO", "VST", "SMH"]

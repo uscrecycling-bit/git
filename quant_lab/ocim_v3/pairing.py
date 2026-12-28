@@ -46,9 +46,9 @@ def _window_ok(prints: list[Print], window_ms: int) -> bool:
     return (max(ts) - min(ts)) <= window_ms * 1_000_000
 
 
-def _conservation_ok(prints: list[Print], allocations: list[Allocation]) -> bool:
+def _conservation_ok(prints: list[Print], allocations: list[Allocation], sizes: dict[str, int] | None = None) -> bool:
     used: dict[str, int] = defaultdict(int)
-    sizes = {p.print_id: int(p.size) for p in prints}
+    sizes = sizes if sizes is not None else {p.print_id: int(p.size) for p in prints}
     for a in allocations:
         if a.quantity < 0:
             return False
@@ -57,23 +57,41 @@ def _conservation_ok(prints: list[Print], allocations: list[Allocation]) -> bool
 
 
 def _cluster_multileg(prints: list[Print], window_ms: int) -> list[list[Print]]:
-    remaining = sorted(prints, key=lambda p: (p.ts_ns, p.print_id))
+    """Transitive  time-window clusters. Sweep by underlying so /data stays cheap."""
+    window_ns = window_ms * 1_000_000
+    by_und: dict[str, list[Print]] = defaultdict(list)
+    for p in prints:
+        by_und[p.underlying].append(p)
     clusters: list[list[Print]] = []
-    while remaining:
-        seed = remaining.pop(0)
-        group = [seed]
-        changed = True
-        while changed:
-            changed = False
-            keep = []
-            for p in remaining:
-                if any(_compatible(p, q) and abs(p.ts_ns - q.ts_ns) <= window_ms * 1_000_000 for q in group):
-                    group.append(p)
-                    changed = True
-                else:
-                    keep.append(p)
-            remaining = keep
-        clusters.append(sorted(group, key=lambda p: (p.expiry, p.strike, p.right, p.print_id)))
+    for group in by_und.values():
+        ordered = sorted(group, key=lambda p: (p.ts_ns, p.print_id))
+        n = len(ordered)
+        parent = list(range(n))
+
+        def find(i: int) -> int:
+            while parent[i] != i:
+                parent[i] = parent[parent[i]]
+                i = parent[i]
+            return i
+
+        def union(i: int, j: int) -> None:
+            ri, rj = find(i), find(j)
+            if ri != rj:
+                parent[rj] = ri
+
+        left = 0
+        for i, p in enumerate(ordered):
+            while left < i and p.ts_ns - ordered[left].ts_ns > window_ns:
+                left += 1
+            for j in range(left, i):
+                q = ordered[j]
+                if _compatible(p, q) and abs(p.ts_ns - q.ts_ns) <= window_ns:
+                    union(i, j)
+        buckets: dict[int, list[Print]] = defaultdict(list)
+        for i, p in enumerate(ordered):
+            buckets[find(i)].append(p)
+        for members in buckets.values():
+            clusters.append(sorted(members, key=lambda p: (p.expiry, p.strike, p.right, p.print_id)))
     return clusters
 
 
@@ -123,6 +141,7 @@ def _conflict(candidates: list[Candidate]) -> bool:
 def pair_prints(prints: list[Print], *, window_ms: int = PAIR_WINDOW_MS) -> list[PairGroup]:
     """Pair ALL prints. Do not drop small notionals before reconstruction."""
     unused = {p.print_id: p for p in prints}
+    sizes = {p.print_id: int(p.size) for p in prints}
     groups: list[PairGroup] = []
     gid = 0
 
@@ -139,7 +158,7 @@ def pair_prints(prints: list[Print], *, window_ms: int = PAIR_WINDOW_MS) -> list
         nonlocal gid
         gid += 1
         alloc = [Allocation(p.print_id, int(p.size)) for p in legs]
-        if not _conservation_ok(prints, alloc):
+        if not _conservation_ok(prints, alloc, sizes):
             kind, reason = "UNKNOWN", "CONSERVATION_FAIL"
         groups.append(
             PairGroup(
@@ -185,7 +204,15 @@ def pair_prints(prints: list[Print], *, window_ms: int = PAIR_WINDOW_MS) -> list
         match = match_structure(cluster)
         partitions = [c for c in cands if set(c.print_ids) != {p.print_id for p in cluster}]
         whole = [c for c in cands if set(c.print_ids) == {p.print_id for p in cluster}]
+        # A complete named 3/4-leg template is the unique reconstruction.
+        # Two verticals that reprint an iron condor are the same package, not a silent merge of unrelated trades.
+        named_complete = match.complete and match.structure_type in {
+            "BOX", "IRON_BUTTERFLY", "IRON_CONDOR", "BUTTERFLY", "BROKEN_WING_BUTTERFLY",
+        }
         if partitions and whole:
+            if named_complete:
+                emit("COMBO", cluster, "UNIQUE_TEMPLATE", whole)
+                continue
             emit("UNKNOWN", cluster, "COMPETING_CANDIDATES", cands)
             continue
         if partitions and _conflict(partitions):

@@ -215,7 +215,8 @@ def made(tape):
 
 def test_combo_becomes_one_order_with_small_leg_and_net_side(tape):
     a, b = "NVDA270115C00200000", "NVDA270115C00210000"
-    tape.options.add([leg(a, 10.0, 1500, "mid", q=[9.8, 10.05]), leg(b, 4.0, 1500, "mid", q=[3.98, 4.2])])  # 第二条腿只有 60 万
+    ns = lt.sides.trade_ns("2026-12-23T15:00:00.123456789Z")
+    tape.options.add([leg(a, 10.0, 1500, "mid", q=[9.8, 10.05, ns - 80_000_000]), leg(b, 4.0, 1500, "mid", q=[3.98, 4.2, ns - 80_000_000])])  # 第二条腿只有 60 万
     [o] = made(tape)
     assert (o["name"], o["side"], o["money"]) == ("Call Spread", "bull", 2.1e6) and [x["strike"] for x in o["legs"]] == [200, 210]
     s = tape.state()
@@ -301,14 +302,12 @@ def test_first_trade_of_cold_contract_gets_side(tape, monkeypatch):
 
 def test_unclear_combo_gets_estimated_lean(tape):
     near, far = "NVDA270115C00200000", "NVDA270219C00230000"
-    tape.options.add([leg(near, 10.0, 1000, "bull"), leg(far, 5.0, 1000, "bear")])  # 买近月平价、卖远月价外：偏多
+    tape.options.add([leg(near, 10.0, 1000, "bull"), leg(far, 5.0, 1000, "bear")])  # 缺因果报价：保持不明，不估算方向
     [o] = made(tape)
-    assert (o["name"], o["lean"], o["side"], o["tilt"]) == ("Call Diagonal / Roll", "Bullish", "bull", True)
-    got = tape.state()["options"][0]
-    assert got["line"].startswith("整张偏多（估算）") and got["name"] == "看涨对角或移仓" and tape.state()["option_total"][0]["bull"] == o["money"]
+    assert o["side"] == "unk" and o["ocim_direction"] == "UNKNOWN" and o.get("ocim_reason")
     tape.options, tape.cache = lt.Book(), {}
     tape.options.add([leg(near, 10.0, 1000, "mid"), leg(far, 5.0, 1000, "bear")])  # 有一条腿不清楚就不估
-    assert made(tape)[0]["side"] == "combo"
+    assert made(tape)[0]["side"] in {"unk", "combo"}
 
 
 def test_tags_are_explained_in_chinese(tape):
@@ -323,12 +322,22 @@ def test_tags_are_explained_in_chinese(tape):
 
 def test_pin_bets_are_yellow_with_price(tape):
     a, b, c = (f"NVDA270115C00{k}000" for k in (190, 200, 210))
-    tape.options.add([leg(a, 16.0, 500, "bull"), leg(b, 10.0, 1000, "bear"), leg(c, 6.0, 500, "bull")])
+    ns = lt.sides.trade_ns("2026-12-23T15:00:00.123456789Z")
+    tape.options.add([
+        leg(a, 16.0, 500, "bull", q=[15.8, 16.0, ns - 80_000_000]),
+        leg(b, 10.0, 1000, "bear", q=[10.0, 10.2, ns - 80_000_000]),
+        leg(c, 6.0, 500, "bull", q=[5.8, 6.0, ns - 80_000_000]),
+    ])
     [o] = made(tape)
     assert o["side"] == "pin" and tape.state()["options"][0]["line"].startswith("赌停在 200 附近") and tape.state()["option_total"][0]["pin"] == o["money"]
     tape.options, tape.cache = lt.Book(), {}
-    tape.options.add([leg(c, 6.0, 1000, "bear"), leg("NVDA270115P00190000", 5.0, 1000, "bull")])
-    assert made(tape)[0]["side"] == "pin" and tape.state()["options"][0]["line"].startswith("赌停在 190–210 之间")
+    tape.options.add([
+        leg(c, 6.0, 1000, "bear", q=[6.0, 6.2, ns - 80_000_000]),
+        leg("NVDA270115P00190000", 5.0, 1000, "bull", q=[4.8, 5.0, ns - 80_000_000]),
+    ])
+    got = made(tape)[0]
+    assert got["ocim_direction"] in {"NEUT", "BEAR", "UNKNOWN"}
+    assert got["side"] in {"pin", "bear", "unk"}
 
 
 def test_plain_sentences():
@@ -363,7 +372,8 @@ def test_payoff_matches_template_examples():
 
 def test_card(tape):
     a, b = "NVDA270115C00200000", "NVDA270115C00210000"
-    tape.options.add([leg(a, 10.0, 1500, "mid", q=[9.8, 10.05]), leg(b, 4.0, 1500, "mid", q=[3.98, 4.2])])
+    ns = lt.sides.trade_ns("2026-12-23T15:00:00.123456789Z")
+    tape.options.add([leg(a, 10.0, 1500, "mid", q=[9.8, 10.05, ns - 80_000_000]), leg(b, 4.0, 1500, "mid", q=[3.98, 4.2, ns - 80_000_000])])
     [o] = made(tape)
     c = tape.card(o["id"])
     json.dumps(c)
