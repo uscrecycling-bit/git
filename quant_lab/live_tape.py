@@ -56,6 +56,9 @@ try:
         build_record,
         default_ocim01_dir,
         is_subthreshold_candidate,
+        append_jsonl as append_ocim01_jsonl,
+        load_jsonl as load_ocim01_jsonl,
+        record_key as ocim01_record_key,
         sidecar_path as ocim01_sidecar_path,
         write_jsonl as write_ocim01_jsonl,
     )
@@ -66,9 +69,17 @@ except Exception:  # pragma: no cover
     build_record = None
     default_ocim01_dir = None
     is_subthreshold_candidate = None
+    append_ocim01_jsonl = None
+    load_ocim01_jsonl = None
+    ocim01_record_key = None
     ocim01_sidecar_path = None
     write_ocim01_jsonl = None
     HAS_OCIM01 = False
+
+try:
+    from quant_lab.live_flow_view import option_aggressor
+except Exception:  # pragma: no cover
+    option_aggressor = None
 
 TOP = ["SPY", "QQQ", "IWM", "SMH", "TSLA", "SPCX"]  # 用户 2026-12-23：窗口顶部和“重点”按钮
 ULTRA, ULTRA_INDEX = 5_000_000, 10_000_000  # 期权超大单：个股和 ETF / SPX 和 NDX（用户 2026-12-23）
@@ -1257,6 +1268,7 @@ class Tape:
         self.dark_dir = None  # 本机暗池 sidecar；重启后立刻恢复当前 23 小时交易日的 ≥$1M 大单
         self.replay_history = False  # True = 历史回看，禁止用实时快照给旧成交补报价
         self._persist_lock = threading.Lock()
+        self._fallback_lock = threading.Lock()
         self._nbbo_dirty = False
         self._ocim01_dirty = False
         self._dark_dirty = False
@@ -1302,11 +1314,17 @@ class Tape:
         self.pit: dict[str, list] = defaultdict(list)  # PIT IV/Greeks snapshots, quote_ts ordered
         self.ocim01 = RecordBook() if HAS_OCIM01 and RecordBook else None
         self._ocim01_saved_at = 0.0
+        self._ocim01_loaded_day = None
+        self._ocim01_persisted_keys: set[tuple] = set()
         self._prewarm_i = 0
         self._nbbo_saved_at = 0.0
         self._dark_saved_at = 0.0
         if day:
+            self.load_ocim01_sidecar(day)
             self.load_nbbo_sidecar(day)
+            if not self.replay_history:
+                self.restore_option_prints_from_ocim01()
+                self.apply_persisted_nbbo()
         self.recorded: dict[str, list] = {}
         self.recorded_meta: dict = {}  # 录制端 meta（quote_source / prev_oi / cum_vol），旧快照没有就是空
         self.paths: dict[str, pd.Series] = {}
@@ -1327,19 +1345,102 @@ class Tape:
         self.volume |= {c: v["volume"] for c, v in got.items()}
         self.premium |= {c: v["premium"] for c, v in got.items() if v["premium"] >= of.BIG}
 
+    def classify_single_leg(self, row: dict) -> str:
+        """Single-leg Lee-Ready: midpoint skew, then adjacent tick. Never fabricates."""
+        q = row.get("q") or [None, None, None]
+        bid, ask, q_ns = _quote_tuple(q)
+        if q_ns is not None and int(q_ns) > int(row["ns"]):
+            bid = ask = None
+        elif q_ns is not None and (int(row["ns"]) - int(q_ns)) / 1_000_000.0 > PRIOR_QUOTE_MAX_MS:
+            # Stale NBBO is not causal evidence; tick rule may still classify.
+            bid = ask = None
+        how = str(row.get("how") or "")
+        if "STOCK-TIED" in how.upper() or "STOCK_TIED" in how.upper():
+            return "unk"
+        prev = row.get("prev")
+        if prev is None and row.get("symbol") is not None:
+            prev = self.prev_opt_price(row["symbol"], int(row["ns"]), float(row["price"]))
+            row["prev"] = prev
+        if option_aggressor is None:
+            if bid is None or ask is None or q_ns is None:
+                return row.get("side") or "unk"
+            side = sides.direction(row["right"], row["price"], row["ns"], [bid, ask, q_ns])
+            return side if side != "unk" else (row.get("side") or "unk")
+        got = option_aggressor({
+            "price": row.get("price"),
+            "bid": bid,
+            "ask": ask,
+            "prev": prev,
+        })
+        aggressor = got.get("aggressor")
+        right = str(row.get("right") or "").upper()
+        if aggressor == "buy":
+            return "bull" if right == "C" else "bear"
+        if aggressor == "sell":
+            return "bear" if right == "C" else "bull"
+        if got.get("label") == "Mid":
+            return "mid"
+        return "unk"
+
+    def reclassify_single_leg_order(self, order: dict | None) -> dict | None:
+        """Keep /data side and OCIM badge aligned with Lee-Ready + tick after prev is attached."""
+        if not order or order.get("multi") or len(order.get("legs") or []) != 1:
+            return order
+        leg = order["legs"][0]
+        quotes = (order.get("quotes") or {}).get(leg.get("symbol")) or [leg.get("bid"), leg.get("ask"), None]
+        row = {
+            "symbol": leg.get("symbol"),
+            "right": leg.get("right"),
+            "price": cn.price(leg) if hasattr(cn, "price") else leg.get("price"),
+            "ns": order.get("ns"),
+            "q": quotes,
+            "prev": leg.get("prev"),
+            "multi": False,
+            "side": order.get("side"),
+            "how": order.get("how") or leg.get("how") or "",
+        }
+        side = self.classify_single_leg(row)
+        stock_tied = "STOCK-TIED" in str(row.get("how") or "").upper()
+        if side == "unk" and not stock_tied and order.get("side") in ("bull", "bear", "pin", "mid"):
+            side = order["side"]
+        order["side"] = side
+        if side in ("bull", "bear"):
+            order["ocim_direction"] = "BULL" if side == "bull" else "BEAR"
+            order["lean"] = "Bullish" if side == "bull" else "Bearish"
+            order["ocim_tier"] = order.get("ocim_tier") if order.get("ocim_tier") not in (None, "", "U") else "D"
+        elif side == "mid":
+            order["ocim_direction"] = "UNKNOWN"
+        elif side == "unk":
+            order["ocim_direction"] = order.get("ocim_direction") or "UNKNOWN"
+        return order
+
     def judge(self, row: dict) -> None:
         """定方向，记下用的买卖价和报价时间 q[2]（ns）；GitHub 录到的优先，其次窗口自己记的。判不出就保持原样。"""
         q = self.quote(row["symbol"], row["ns"], row["price"], row["size"])
+        if not q and row.get("q") and row["q"][0] is not None and row["q"][1] is not None:
+            q_ns = row["q"][2] if len(row["q"]) > 2 else None
+            if q_ns is not None and int(q_ns) <= int(row["ns"]):
+                q = row["q"]
         if q:
             bid, ask, q_ns = _quote_tuple(q)
             if bid is None or ask is None or q_ns is None or q_ns > int(row["ns"]):
-                return
-            packed = [bid, ask, q_ns]
+                q = None
+            else:
+                row["q"] = [bid, ask, q_ns]
+                sizes = self.quote_sizes.get(row["symbol"])
+                if sizes:
+                    row["bid_size"], row["ask_size"] = sizes
+        if not row.get("multi"):
+            classified = self.classify_single_leg(row)
+            stock_tied = "STOCK-TIED" in str(row.get("how") or "").upper()
+            if stock_tied:
+                row["side"] = "unk"
+            elif classified != "unk" or row.get("side") not in ("bull", "bear", "pin", "mid"):
+                row["side"] = classified
+            return
+        if q:
+            packed = row["q"]
             side = sides.direction(row["right"], row["price"], row["ns"], packed)
-            row["q"] = packed
-            sizes = self.quote_sizes.get(row["symbol"])
-            if sizes:
-                row["bid_size"], row["ask_size"] = sizes
             if side != "unk":
                 row["side"] = side
 
@@ -1367,12 +1468,12 @@ class Tape:
         saved = self.persisted_nbbo.get(nbbo.trade_key(symbol, ns, price, size))
         if saved:
             bid, ask, q_ns = saved.get("bid"), saved.get("ask"), saved.get("quote_ts")
+            # Already-recorded causal quotes stay usable after restart, even if
+            # the live 1.5s window would now reject a fresh snapshot lookup.
             if bid is not None and ask is not None and q_ns is not None and int(q_ns) <= int(ns):
-                age_ms = (int(ns) - int(q_ns)) / 1_000_000.0
-                if age_ms <= PRIOR_QUOTE_MAX_MS:
-                    if saved.get("bid_size") is not None or saved.get("ask_size") is not None:
-                        self.quote_sizes[symbol] = (saved.get("bid_size"), saved.get("ask_size"))
-                    return [float(bid), float(ask), int(q_ns)]
+                if saved.get("bid_size") is not None or saved.get("ask_size") is not None:
+                    self.quote_sizes[symbol] = (saved.get("bid_size"), saved.get("ask_size"))
+                return [float(bid), float(ask), int(q_ns)]
         return None
 
     def option_trade(self, t: dict) -> tuple[tuple, dict] | None:
@@ -1410,7 +1511,10 @@ class Tape:
             return
         found = [r for t in of.big_trades(symbols, (start, end - of.LATE), self.multi, self.void, lm.session()) if (r := self.option_trade(t))]
         self.record_ocim01_from_display(found)
+        if found:
+            self.adopt_live_option_session()
         fresh = self.options.add(found)
+        self.apply_persisted_nbbo()
         # 冷门合约第一次出大单，之前没记过报价：马上取最新报价。报价时间早于成交，就是成交时有效的那个
         cold = [r for r in fresh if r["side"] == "unk" and time.time_ns() - r["ns"] < 60_000_000_000]
         if cold and self.option_live():
@@ -1424,6 +1528,7 @@ class Tape:
             self.lag.extend((time.time_ns() - r["ns"]) / 1e9 for r in fresh if r["money"] >= lm.OPT_MIN)
 
     def poll_options(self, ex, back: int) -> None:
+        self.adopt_live_option_session()
         start = max(self.opt_bounds[0], pd.Timestamp.now(tz=ad.NY) - pd.Timedelta(seconds=back))
         ready = [c for c in self.premium if c in self.known]
         new = [c for c in self.premium if c not in self.known]
@@ -1497,6 +1602,7 @@ class Tape:
             cache[k] = old if old and old[0] == mark else (mark, self.lean(make_order(legs, trade_date=self.opt_day)))
             if cache[k][1]:
                 self.attach_opt_prev(cache[k][1])
+                self.reclassify_single_leg_order(cache[k][1])
                 out.append(cache[k][1])
         for o in out:
             o.pop("repeat", None)
@@ -1747,7 +1853,107 @@ class Tape:
     def load_nbbo_sidecar(self, day: str | None = None) -> int:
         path = self.nbbo_sidecar_path(day)
         self.persisted_nbbo = nbbo.load_records(path) if path else {}
+        self.merge_ocim01_quotes_into_nbbo()
         return len(self.persisted_nbbo)
+
+    def merge_ocim01_quotes_into_nbbo(self) -> int:
+        """Copy causal OCIM-01 bid/ask onto the NBBO restore map. Never invents quotes."""
+        if self.ocim01 is None:
+            return 0
+        added = 0
+        for rec in self.ocim01.values():
+            if rec.get("quote_quality") not in (None, "CAUSAL_OK") and rec.get("bid") is None:
+                continue
+            symbol, ns, price, size = rec.get("symbol"), rec.get("execution_ts"), rec.get("price"), rec.get("size")
+            bid, ask, q_ns = rec.get("bid"), rec.get("ask"), rec.get("quote_ts")
+            if not symbol or ns is None or price is None or size is None:
+                continue
+            if bid is None or ask is None or q_ns is None or int(q_ns) > int(ns):
+                continue
+            key = nbbo.trade_key(symbol, int(ns), float(price), float(size))
+            if key in self.persisted_nbbo and self.persisted_nbbo[key].get("bid") is not None:
+                continue
+            self.persisted_nbbo[key] = {
+                "schema": nbbo.SCHEMA,
+                "day": self.opt_day,
+                "symbol": symbol,
+                "ns": int(ns),
+                "price": float(price),
+                "size": float(size),
+                "bid": float(bid),
+                "ask": float(ask),
+                "quote_ts": int(q_ns),
+                "bid_size": rec.get("bid_size"),
+                "ask_size": rec.get("ask_size"),
+                "ocim_direction": rec.get("ocim_direction") or "",
+                "ocim_tier": rec.get("ocim_tier") or "",
+                "ocim_strategy": rec.get("ocim_strategy") or "",
+                "ocim_reason_codes": rec.get("ocim_reason_codes") or "",
+                "ocim_group_id": rec.get("ocim_group_id") or "",
+            }
+            added += 1
+        return added
+
+    def load_ocim01_sidecar(self, day: str | None = None) -> int:
+        """Reload today's OCIM-01 JSONL into memory. Never truncates the file."""
+        if not HAS_OCIM01 or self.ocim01 is None or load_ocim01_jsonl is None:
+            return 0
+        path = self.ocim01_path(day)
+        if path is None or not path.is_file():
+            self._ocim01_loaded_day = str(day or self.opt_day or "")[:10] or None
+            return 0
+        rows = load_ocim01_jsonl(path)
+        loaded = 0
+        with self.ocim01.lock:
+            for rec in rows:
+                if not isinstance(rec, dict):
+                    continue
+                key = ocim01_record_key(rec) if ocim01_record_key else rec.get("event_key")
+                if not key:
+                    continue
+                self.ocim01.rows[str(key)] = rec
+                loaded += 1
+                self._ocim01_persisted_keys.add((str(key), rec.get("quote_quality"), rec.get("bid"), rec.get("ask"), rec.get("record_status")))
+        self._ocim01_loaded_day = str(day or self.opt_day or "")[:10]
+        self.merge_ocim01_quotes_into_nbbo()
+        return loaded
+
+    def restore_option_prints_from_ocim01(self) -> int:
+        """Rebuild today's ≥$200k display prints from the local OCIM-01 sidecar after restart."""
+        if self.replay_history or self.ocim01 is None:
+            return 0
+        found = []
+        for rec in self.ocim01.values():
+            if rec.get("is_cancel"):
+                continue
+            premium = rec.get("premium")
+            try:
+                premium = float(premium)
+            except (TypeError, ValueError):
+                continue
+            if premium < of.BIG:
+                continue
+            symbol, ns, price, size = rec.get("symbol"), rec.get("execution_ts"), rec.get("price"), rec.get("size")
+            if not symbol or ns is None or price is None or size is None:
+                continue
+            flags = rec.get("condition_flags") or {}
+            trade = {
+                "symbol": symbol,
+                "premium": premium,
+                "size": size,
+                "price": price,
+                "multi": bool(flags.get("multi_leg") or rec.get("multi")),
+                "time": pd.Timestamp(int(ns), tz="UTC").isoformat(),
+                "codes": rec.get("condition") or "",
+                "how": "",
+            }
+            got = self.option_trade(trade)
+            if got:
+                found.append(got)
+        fresh = self.options.add(found)
+        if fresh:
+            self.apply_persisted_nbbo()
+        return len(fresh)
 
     def apply_persisted_nbbo(self) -> int:
         """Restore captured pre-trade bid/ask/quote_ts onto rows that still lack a causal quote."""
@@ -1777,7 +1983,7 @@ class Tape:
 
     def persist_nbbo_sidecar(self, force: bool = False) -> int:
         """Write captured causal quotes + OCIM fields. Does not touch raw archive CSVs."""
-        if self.replay_history or self.option_fallback_day or not self.opt_day or not self.nbbo_dir:
+        if self.replay_history or not self.opt_day or not self.nbbo_dir:
             return 0
         now = time.time()
         if not force and now - self._nbbo_saved_at < 2:
@@ -2058,7 +2264,8 @@ class Tape:
         return Path(self.ocim01_dir) / f"{day}.jsonl"
 
     def persist_ocim01_sidecar(self, force: bool = False) -> int:
-        if self.replay_history or not self.ocim01_dir or self.ocim01 is None or write_ocim01_jsonl is None:
+        """Append new OCIM-01 rows. Never rewrite or truncate today's JSONL."""
+        if self.replay_history or not self.ocim01_dir or self.ocim01 is None:
             return 0
         now = time.time()
         if not force and now - self._ocim01_saved_at < 2:
@@ -2066,7 +2273,28 @@ class Tape:
         path = self.ocim01_path(self.opt_day)
         if path is None:
             return 0
-        n = write_ocim01_jsonl(path, self.ocim01.values())
+        day = str(self.opt_day or "")[:10]
+        if self._ocim01_loaded_day != day:
+            self.load_ocim01_sidecar(day)
+        if append_ocim01_jsonl is None:
+            return 0
+        new_rows = []
+        for rec in self.ocim01.values():
+            key = ocim01_record_key(rec) if ocim01_record_key else rec.get("event_key")
+            mark = (str(key), rec.get("quote_quality"), rec.get("bid"), rec.get("ask"), rec.get("record_status"))
+            if mark in self._ocim01_persisted_keys:
+                continue
+            new_rows.append(rec)
+            self._ocim01_persisted_keys.add(mark)
+        if not new_rows:
+            if path.is_file() and path.stat().st_size > 0 and not self.ocim01.values():
+                # Restart raced persist before reload: keep the existing file intact.
+                self._ocim01_saved_at = now
+                return 0
+            self._ocim01_saved_at = now
+            self._ocim01_dirty = False
+            return 0
+        n = append_ocim01_jsonl(path, new_rows)
         self._ocim01_saved_at = now
         self._ocim01_dirty = False
         return n
@@ -2171,9 +2399,15 @@ class Tape:
         now, later = waiting[:COLORS], waiting[COLORS:]
 
         def one(row):
-            q = db.prior_quote(row["ticker"], row["at"], lm.session())
+            at = row.get("at")
+            if at is None and row.get("ns") is not None:
+                at = pd.Timestamp(int(row["ns"]), tz="UTC").tz_convert(ad.NY)
+                row["at"] = at
+            if at is None:
+                return
+            q = db.prior_quote(row["ticker"], at, lm.session())
             row["q"] = (q["bp"], q["ap"]) if q else None
-            ref = db.ref_side(row["price"], q, row["prev"])
+            ref = db.ref_side(row["price"], q, row.get("prev"))
             row["side"] = {"buy": "bull", "sell": "bear"}.get(ref, "unk")
         known = set(map(id, waiting))
         list(ex.map(one, now))
@@ -2221,6 +2455,7 @@ class Tape:
                 "money": money,
                 "when": row.get("when") or "",
                 "side": row.get("side") or "unk",
+                "at": pd.Timestamp(int(ns), tz="UTC").tz_convert(ad.NY),
                 "q": row.get("q"),
                 "prev": row.get("prev"),
                 "tick_side": row.get("tick_side"),
@@ -2443,12 +2678,40 @@ class Tape:
             h = h[(h["OI日期"] < self.opt_day) & (h["OI日期"] >= str((pd.Timestamp(self.opt_day) - pd.Timedelta(days=6)).date()))]
             self.oi = h.sort_values("OI日期").groupby("合约")["OI"].last().to_dict()
 
+    def adopt_live_option_session(self) -> None:
+        """Once today's live session is active, drop a prior-day archive fallback."""
+        today = str(self.opt_day or "")[:10]
+        fallback = str(self.option_fallback_day or "")[:10]
+        if not fallback:
+            return
+        if fallback == today:
+            self.option_fallback_day = None
+            return
+        if not (self.option_live() or (self.options.rows and today and today == str(self.day or today)[:10])):
+            return
+        with self._fallback_lock:
+            if not self.option_fallback_day:
+                return
+            self.options = Book()
+            self.orders, self.tickets, self.cache = [], {}, {}
+            self.made = (-1, 0.0, -1)
+            self.option_fallback_day = None
+            if self.option_sync and "显示最近交易日" in str(self.option_sync):
+                self.option_sync = None
+            self.known.clear()
+            self.restore_option_prints_from_ocim01()
+            self.apply_persisted_nbbo()
+
     def fallback_closed(self) -> None:
-        """期权休市、或重启后还没有新成交：用最近一个有存档的交易日把大单表填上，避免空白。"""
+        """期权休市才用最近一个有存档的交易日填表。盘中不回退到上一交易日。"""
         if not self.archive:
             return
+        self.adopt_live_option_session()
         if not self.options.rows:
-            for day in self.archive_candidates("option_trades", self.opt_day):
+            days = self.archive_candidates("option_trades", self.opt_day)
+            if self.option_live():
+                days = [d for d in days if str(d)[:10] == str(self.opt_day or "")[:10]]
+            for day in days:
                 before = len(self.options.rows)
                 self.reconcile("option", day, self.bounds_for_day(day) if day != self.opt_day else self.opt_bounds)
                 if self.options.rows:
@@ -2459,7 +2722,10 @@ class Tape:
                 if before:
                     break
         if not self.dark.rows:
-            for day in self.archive_candidates("darkpool_trades", self.day):
+            days = self.archive_candidates("darkpool_trades", self.day)
+            if self.active():
+                days = [d for d in days if str(d)[:10] == str(self.day or "")[:10]]
+            for day in days:
                 self.reconcile("dark", day, self.bounds_for_day(day) if day != self.day else self.bounds)
                 if self.dark.rows:
                     self.dark_fallback_day = None if day == self.day else day
@@ -2470,9 +2736,13 @@ class Tape:
     def use_recorded(self) -> None:
         """盘中：GitHub 录到的方向和 Discord、私库用的是同一份，有就以它为准。"""
         if not self.option_sync:
-            got = (self.snapshots or sides.load)(self.opt_day) or {}
-            self.recorded = got.get("quotes") or {}
-            self.recorded_meta = index_recorded_meta(got.get("meta"))
+            try:
+                got = (self.snapshots or sides.load)(self.opt_day) or {}
+            except Exception:
+                got = {}
+            if got.get("quotes"):
+                self.recorded = got.get("quotes") or {}
+                self.recorded_meta = index_recorded_meta(got.get("meta"))
         for r in self.options.all():
             if sides.key(r["symbol"], r["ns"], r["price"], r["size"]) in self.recorded:
                 self.judge(r)
@@ -2631,6 +2901,7 @@ class Tape:
         loop("私库对账", 600, archived, 600)
 
     def state(self) -> dict:
+        self.adopt_live_option_session()
         self.combine()
         now, dark = pd.Timestamp.now(tz=ad.NY), self.dark.all()
         today = date.fromisoformat(self.opt_day) if self.opt_day else date.today()
@@ -2674,10 +2945,19 @@ class Tape:
             return slim_order(o, spot=spot, today=today, volume_map=self.volume, oi_map=self.oi, meta_map=self.recorded_meta) | {"line": self.line(o)}
 
         lag = sorted(self.lag)
+        live_today = bool(self.option_live() and self.opt_day and self.orders)
+        option_fallback = None if live_today else self.option_fallback_day
+        dark_fallback = None if (self.active() and dark and not self.dark_fallback_day) else (
+            None if (self.active() and self.dark_fallback_day and str(self.dark_fallback_day)[:10] != str(self.day or "")[:10] and dark) else self.dark_fallback_day
+        )
+        if live_today and self.option_fallback_day:
+            option_fallback = None
+        dark_ok = self.ok.get("暗池", 0)
+        stale = bool(self.active() and self.ok and time.time() - dark_ok > 30 and not dark)
         return {"day": self.day, "option_day": self.opt_day, "now": now.strftime("%H:%M:%S"), "top": TOP, "live": self.active(), "index": self.index,
                 "options": recent(self.orders, pack_option), "dark": recent(dark, slim_dark),
                 "option_total": total(self.orders, contracts=True), "dark_total": total(dark), "errors": sorted(self.err), "lag": round(lag[len(lag) // 2], 1) if lag else None,
                 "option_live": self.option_live(), "option_sync": self.option_sync, "dark_sync": self.dark_sync, "option_ready": bool(self.known), "gex_walls": self.gex_walls(), "dark_ready": f"{len(self.dark_done)}/{len(self.snapshot_names()[0])}"
-                if len(self.dark_done) < len(self.snapshot_names()[0]) else "", "stale": self.active() and bool(self.ok) and time.time() - self.ok.get("暗池", 0) > 30,
-                "option_fallback_day": self.option_fallback_day, "dark_fallback_day": self.dark_fallback_day,
+                if len(self.dark_done) < len(self.snapshot_names()[0]) else "", "stale": stale,
+                "option_fallback_day": option_fallback, "dark_fallback_day": dark_fallback,
                 "option_count": len(self.orders), "dark_count": len(dark)}

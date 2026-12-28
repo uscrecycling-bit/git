@@ -1095,6 +1095,7 @@ def _scratch_history_tape(source, day: str):
     tape.archive_list = getattr(src, "archive_list", None)
     tape.multi, tape.void = set(getattr(src, "multi", ()) or ()), set(getattr(src, "void", ()) or ())
     tape.how = dict(getattr(src, "how", {}) or {})
+    tape.load_ocim01_sidecar(day)
     tape.load_nbbo_sidecar(day)
     tape.reconcile("option", day, bounds)
     tape.reconcile("dark", day, bounds)
@@ -1463,7 +1464,10 @@ def connect_github(tape) -> None:
     flag = {"creationflags": 0x08000000} if os.name == "nt" else {}
 
     def call(*args) -> bytes | None:
-        r = subprocess.run([exe, "api", *args], capture_output=True, timeout=120, **flag)
+        try:
+            r = subprocess.run([exe, "api", *args], capture_output=True, timeout=45, **flag)
+        except subprocess.TimeoutExpired:
+            return None
         if r.returncode == 0:
             return r.stdout
         if b"HTTP 404" in r.stderr:

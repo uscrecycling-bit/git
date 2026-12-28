@@ -54,6 +54,7 @@ tr.on td,tr.dsum.on td,tr.osum.on td{background:#182231}
 .bdg.bull,.bdg.buy{color:#04140a;background:var(--bull);border-color:var(--bull)}
 .bdg.bear,.bdg.sell{color:#1a0405;background:var(--bear);border-color:var(--bear)}
 .bdg.neut,.bdg.unk{color:#cbd5e1;background:#1e2530;border-color:#475569}
+.tone-inline{display:none;margin-left:6px;vertical-align:middle}
 #o tr.orow.t-bull>td:first-child{border-left:4px solid var(--bull)}
 #o tr.orow.t-bear>td:first-child{border-left:4px solid var(--bear)}
 #o tr.orow.t-neut>td:first-child{border-left:4px solid var(--neut)}
@@ -144,6 +145,9 @@ footer{flex:none;padding:4px 12px;border-top:1px solid var(--line);color:var(--d
  main{padding:6px}
  .sum{max-height:24%}
  #so .sum table,#sd .sum table,#sd .list table,#so .list table{min-width:640px}
+ .tone-inline{display:inline-block}
+ #so .list table{min-width:0}
+ #so .list th:nth-child(3),#so .list td:nth-child(3){display:none}
 }
 @media(max-width:640px){#mkt{padding:5px 8px 0;gap:4px}#mktpills{grid-template-columns:repeat(4,minmax(0,1fr));gap:4px}
  #mktgex{font-size:11px;gap:2px 6px;padding:3px 4px;flex-wrap:wrap}
@@ -451,6 +455,7 @@ function optItem(r,fresh){
  tr.className='orow t-'+tier+(r.ultra?' ultra':'')+(r.actionable?' act':'')+(Number(r.money)>=1e7?' big10':'')+(fresh.has('o'+r.id)?' new':'');
  tr.dataset.id=r.id;
  const tdS=document.createElement('td');tdS.append(el('span','lean-dot '+(tier==='bull'?'buy':tier==='bear'?'sell':'')),tkLink(r.ticker));
+ const inline=el('span','bdg tone-inline '+(tier==='unk'?'unk':tier),TIER[tier]);if(tier==='unk')inline.title='方向不明';tdS.append(inline);
  const tdC=document.createElement('td');const contractText=f.contract||contract(r,'');const tk=String(r.ticker||'');tdC.textContent=tk&&contractText.startsWith(tk)?contractText.slice(tk.length).trim()||contractText:contractText;
  const tdT=document.createElement('td');const badge=el('span','bdg '+(tier==='unk'?'unk':tier),TIER[tier]);if(tier==='unk')badge.title='方向不明';tdT.append(badge);
  const tdP=document.createElement('td');tdP.className='r oprem '+(tier==='bull'?'up':tier==='bear'?'down':'');tdP.textContent=f.amount||usdEn(r.money);
@@ -624,7 +629,9 @@ function draw(s,fresh){
  if(Array.isArray(s.watchlist)&&s.watchlist.join()!==watchlist.join())paintWatch(s.watchlist);
  const st=$('state');
  const sess=s.live?(s.option_live?'盘中':'夜盘'):'休市';
- const src=s.dark_fallback_day||s.option_fallback_day?('存档 '+(s.dark_fallback_day||s.option_fallback_day)):'Alpaca SIP';
+ const liveToday=!!(s.option_live&&s.option_day&&s.day&&s.option_day===s.day&&(s.option_count|| (s.options||[]).length));
+ const fallbackDay=liveToday?null:(s.dark_fallback_day||s.option_fallback_day);
+ const src=fallbackDay?('存档 '+fallbackDay):'Alpaca SIP';
  st.textContent=histDay?('历史回看 '+histDay):(!s.day?'正在连接…':src+' · '+sess+' · '+(s.now||'')+' ET'+(s.day&&/^\d/.test(s.day)?' · 交易日 '+s.day:''));
  st.className=s.stale||s.errors.includes('准备')?'down':s.live?'up':'dim';
  paintIndex(s);
