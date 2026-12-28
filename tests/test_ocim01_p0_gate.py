@@ -145,6 +145,17 @@ def test_archive_tables_are_compressed_idempotent_and_checksummed(tmp_path):
     second = write_archive(tmp_path, "2026-12-23", trades=trades, quotes=quotes, matches=matches, combos=combos)
     assert second["idempotent"] is True
     assert man["files"]["option_ocim_trades"]["sha256"]
+    later = build_record(source="t", symbol=SYM, price=10.2, size=1600, execution_ts=NS + 1_000_000, received_at=NS + 1_000_000,
+                         condition="f", bid=10.0, ask=10.2, quote_ts=NS, exchange="C", trade_id="a2")
+    grown = write_archive(tmp_path, "2026-12-23", trades=[later], quotes=quotes, matches=[{"event_key": later["event_key"], "quote_quality": "CAUSAL_OK"}], combos=combos)
+    assert grown["idempotent"] is False
+    merged = read_jsonl_gz(tmp_path / "option_ocim_trades" / "2026-12-23.jsonl.gz")
+    assert {row["event_key"] for row in merged} == {trades[0]["event_key"], later["event_key"]}
+    partial = write_archive(tmp_path, "2026-12-23", trades=[{**later, "quote_quality": "MISSING", "bid": None, "ask": None, "quote_ts": None}], quotes=[], matches=[], combos=[])
+    kept = read_jsonl_gz(tmp_path / "option_ocim_trades" / "2026-12-23.jsonl.gz")
+    assert len(kept) == 2 and {row["trade_id"] for row in kept} == {"a1", "a2"}
+    assert next(row for row in kept if row["trade_id"] == "a2")["quote_quality"] == "CAUSAL_OK"
+    assert partial["manifest"]["files"]["option_ocim_trades"]["rows"] == 2
 
 
 def test_csv_schema_still_nineteen_columns():
@@ -155,4 +166,7 @@ def test_csv_schema_still_nineteen_columns():
     assert 'cron: "7,27,47 12-13 * * 1-5"' in text
     store = (ROOT / ".github/workflows/option-trades-store.yml").read_text(encoding="utf-8")
     assert 'cron: "41 16,18,21 * * 1-5"' in store
+    assert 'cron: "15 10-16 * * 1-5"' in store
+    assert "options_only" in store
+    assert "cancel-in-progress: false" in store
     assert "option_ocim_trades" in store

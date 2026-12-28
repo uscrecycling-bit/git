@@ -5,6 +5,7 @@
 - 盘中录下的买卖价与报价时间（option-sides.yml，2026-12-24 起 ≥20 万都录，只保留 1 天）一起存下来：过后补不回来。没录到就空着，方向写“不明”。
 - 方向是推断的：看多 = 主动买看涨或主动卖看跌；组合单每条腿单独判断，不代表整个组合。
 - 合约清单来自当日快照，所以只能存最近一个交易日，不能往前补。
+- 开盘后即可写入；同一天重跑会按成交合并去重，后来的残缺结果不会丢掉已经存下的报价和逐笔。
 只读行情，不碰账户；日志公开，只写笔数。python scripts/option_trades_store.py <私库目录>
 """
 from __future__ import annotations
@@ -99,16 +100,63 @@ def lines(contracts: dict[str, dict], least: float, day: str, bounds, multi: set
     return out
 
 
+TRADE_KEY = ["日期", "时间", "合约", "价格", "张数"]
+QUOTE_COLS = ["买价", "卖价", "推断方向", "报价时间", "报价延迟ms"]
+
+
+def _trade_key(row) -> tuple:
+    out = []
+    for col in TRADE_KEY:
+        value = row.get(col)
+        if pd.isna(value):
+            out.append(None)
+        elif isinstance(value, float) and value == int(value):
+            out.append(int(value))
+        else:
+            out.append(value)
+    return tuple(out)
+
+
+def merge_day(old: pd.DataFrame, new: pd.DataFrame) -> pd.DataFrame:
+    """同一天的逐笔并成一份：旧行全留，新行按成交键补上；缺报价的旧行可被后来录到的报价补全。"""
+    old = old.reindex(columns=COLS)
+    new = new.reindex(columns=COLS)
+    rows = old.to_dict("records")
+    slots: dict[tuple, list[int]] = {}
+    for i, row in enumerate(rows):
+        slots.setdefault(_trade_key(row), []).append(i)
+    extras = []
+    for row in new.to_dict("records"):
+        bucket = slots.get(_trade_key(row))
+        if bucket:
+            cur = rows[bucket.pop(0)]
+            if pd.isna(cur.get("买价")) and pd.notna(row.get("买价")):
+                for col in QUOTE_COLS:
+                    cur[col] = row.get(col)
+            if pd.notna(row.get("当日总量")):
+                cur["当日总量"] = row.get("当日总量")
+        else:
+            extras.append(row)
+    merged = pd.DataFrame(rows + extras, columns=COLS)
+    return merged.sort_values(["代码", "时间", "合约"], kind="mergesort").reset_index(drop=True)
+
+
 def store(folder: Path, day: str, d: pd.DataFrame, name: str = "option_trades", readme: str = README) -> bool:
-    """重跑时不丢已录到的报价；行数明显变少就不覆盖。"""
+    """重跑时合并当天已有明细；不丢已录报价，也不让后来的残缺结果盖掉先前逐笔。"""
     box = folder / name
     box.mkdir(parents=True, exist_ok=True)
     (box / "README.md").write_text(readme, encoding="utf-8")
     p = box / f"{day}.csv"
+    d = d.reindex(columns=COLS)
     if p.is_file():
-        old = pd.read_csv(p)
-        if len(d) < 0.9 * len(old) or d["买价"].notna().sum() < old["买价"].notna().sum():
+        old = pd.read_csv(p).reindex(columns=COLS)
+        merged = merge_day(old, d)
+        incoming_worse = len(d) < 0.9 * len(old) or d["买价"].notna().sum() < old["买价"].notna().sum()
+        unchanged = len(merged) == len(old) and int(merged["买价"].notna().sum()) == int(old["买价"].notna().sum())
+        if incoming_worse and unchanged:
             return False
+        merged.to_csv(p, index=False)
+        return True
     d.to_csv(p, index=False)
     return True
 
@@ -117,8 +165,11 @@ def main(argv: list[str]) -> int:
     now = pd.Timestamp.now(tz=ad.NY)
     day = str(now.date())
     bounds = next(iter(ss.session_schedule(day, day).values()), None)
-    if bounds is None or now < bounds[1] + of.LATE:
-        print("今天休市或还没收盘")
+    if bounds is None:
+        print("今天休市")
+        return 0
+    if now < bounds[0]:
+        print("还没开盘")
         return 0
     meta = ad._get(f"{of.BASE}/meta/conditions/trade", {}, lm.session())
     multi, void = of.condition_sets(meta)
@@ -131,11 +182,19 @@ def main(argv: list[str]) -> int:
         print("::warning::盘中报价没读到：", ss.fetch_error(exc))
     got, bad = lm._each(lambda t: rows(t, day, bounds, multi, void, quotes, meta), names())
     d = pd.DataFrame([r for part in got for r in part], columns=COLS).sort_values(["代码", "时间", "合约"])
+    existing = Path(argv[0]) / "option_trades" / f"{day}.csv"
     if d.empty:
-        print("::error::没有取到任何期权大单")
-        return 1
-    ok = store(Path(argv[0]), day, d)
-    print(f"期权明细：{d['代码'].nunique()} 只，{len(d)} 笔，有报价 {int(d['买价'].notna().sum())} 笔，失败 {len(bad)} 只；{'已写入' if ok else '不如已有的完整，没有覆盖'}")
+        if existing.is_file():
+            print("这次没有新的期权大单，保留已有明细")
+            d = pd.read_csv(existing).reindex(columns=COLS)
+        elif now < bounds[1] + of.LATE:
+            print("盘中还没有期权大单")
+        else:
+            print("::error::没有取到任何期权大单")
+            return 1
+    if not d.empty:
+        ok = store(Path(argv[0]), day, d)
+        print(f"期权明细：{d['代码'].nunique()} 只，{len(d)} 笔，有报价 {int(d['买价'].notna().sum())} 笔，失败 {len(bad)} 只；{'已写入' if ok else '不如已有的完整，没有覆盖'}")
     try:
         m = pd.DataFrame(market_rows(market, day, bounds, multi, void, quotes, meta), columns=COLS).sort_values(["代码", "时间", "合约"])
         if len(m):
