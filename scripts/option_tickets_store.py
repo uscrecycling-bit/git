@@ -131,13 +131,18 @@ def main(argv: list[str]) -> int:
     if (more := folder / "option_market" / f"{day}.csv").is_file():
         trades = pd.concat([trades, pd.read_csv(more)], ignore_index=True)
     d = pd.DataFrame(rows(trades, day, spots(day, sorted(trades["代码"].unique()), trades), last_oi(folder, day)), columns=COLS)
+    box = folder / "option_tickets"
+    prev = box / f"{day}.csv"
     if d.empty:
+        if prev.is_file():
+            print("这次没有合成出单子，保留已有完整单子")
+            return 0
         print("::error::没有合成出任何单子")
         return 1
-    box = folder / "option_tickets"
+    d = d.drop_duplicates(["日期", "时间", "代码", "合约"], keep="last").sort_values(["代码", "时间"])
     box.mkdir(parents=True, exist_ok=True)
     (box / "README.md").write_text(README, encoding="utf-8")
-    d.sort_values(["代码", "时间"]).to_csv(box / f"{day}.csv", index=False)
+    d.to_csv(prev, index=False)
     (box / f"{day}.md").write_text(report(d, day), encoding="utf-8")
     print(f"完整单子：{d['代码'].nunique()} 只，{len(d)} 张，其中组合 {int((d['腿数'] > 1).sum())} 张")
     return 0
