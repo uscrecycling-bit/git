@@ -86,8 +86,19 @@ jobs:
           cd private
           git config user.name "github-actions[bot]"
           git config user.email "41898341+github-actions[bot]@users.noreply.github.com"
-          for d in option_trades option_market option_tickets darkpool_trades option_oi option_ocim_trades option_ocim_quotes option_ocim_match option_ocim_combos option_ocim_quality; do [ -d $d ] && git add --sparse $d; done
+          for d in option_trades option_market option_tickets darkpool_trades option_oi option_ocim_trades option_ocim_quotes option_ocim_match option_ocim_combos option_ocim_quality; do [ -d $d ] && git add -A --sparse -- "$d"; done
           git diff --cached --quiet && exit 0
+          # GitHub rejects blobs >= 100 MB. OCIM shards target 45 MB and must stay < 50 MB.
+          too_big=0
+          while IFS= read -r f; do
+            [ -f "$f" ] || continue
+            sz=$(wc -c < "$f" | tr -d ' ')
+            if [ "$sz" -ge 52428800 ]; then
+              echo "::error::$f is $sz bytes (>= 50 MB); refuse to push"
+              too_big=1
+            fi
+          done < <(git diff --cached --name-only)
+          [ "$too_big" = 0 ] || exit 1
           git commit -qm "期权和暗池大单明细、OI 底数"
           for i in 1 2 3 4 5 6; do
             git pull -q --rebase && git push -q && exit 0
