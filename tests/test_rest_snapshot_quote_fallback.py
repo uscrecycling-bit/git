@@ -161,21 +161,55 @@ def test_repeat_hits_within_ttl_reuse_one_http_call(tmp_path):
     assert tape.rest_snapshots.http_calls == 1
 
 
+def test_delayed_live_print_uses_rest_snapshot_within_poll_window(tmp_path):
+    tape = make_tape(tmp_path)
+    row = live_trade(tape, FAR_PUT, price=12.40, size=250, age_s=45.0)
+    quote_ns = int(row["ns"]) + 80_000_000
+    http = FakeHttp(snapshot_payload(FAR_PUT, bid=12.10, ask=12.40, quote_ns=quote_ns))
+    tape.rest_snapshots.http = http
+
+    filled = tape.fill_rest_snapshot_fallback([row])
+    assert filled == 1
+    assert http.calls == 1
+    assert row["q"][0] == 12.10 and row["q"][1] == 12.40
+    assert row["quote_source"] == "rest_snapshot_fallback"
+    assert row["side"] == "bear"
+
+
 def test_historical_or_replay_trade_does_not_call_rest_snapshot(tmp_path):
     tape = make_tape(tmp_path)
     http = FakeHttp(snapshot_payload(FAR_PUT, bid=12.10, ask=12.40, quote_ns=time.time_ns()))
     tape.rest_snapshots.http = http
 
-    old = live_trade(tape, FAR_PUT, price=12.40, size=250, age_s=20.0)
-    assert tape.fill_rest_snapshot_fallback([old]) == 0
+    stale = live_trade(tape, FAR_PUT, price=12.40, size=250, age_s=180.0)
+    assert tape.fill_rest_snapshot_fallback([stale]) == 0
     assert http.calls == 0
-    assert old["q"][0] is None and old["side"] == "unk"
+    assert stale["q"][0] is None and stale["side"] == "unk"
 
     tape.replay_history = True
     fresh = live_trade(tape, FAR_CALL, price=8.80, size=300, age_s=1.0)
     assert tape.fill_rest_snapshot_fallback([fresh]) == 0
     assert http.calls == 0
     assert fresh["side"] == "unk"
+
+    tape.replay_history = False
+    delayed = live_trade(tape, FAR_PUT, price=12.40, size=250, age_s=45.0)
+    tape.record_ocim01_trades([{
+        "symbol": FAR_PUT, "premium": 12.40 * 250 * 100, "size": 250, "multi": False,
+        "time": delayed["ns"], "price": 12.40, "codes": "", "trade_id": "restart-1",
+    }], received_at=int(delayed["ns"]) + 10)
+    tape.persist_ocim01_sidecar(force=True)
+
+    restarted = make_tape(tmp_path)  # reset_option already restores today's OCIM-01 sidecar
+    restart_http = FakeHttp(snapshot_payload(FAR_PUT, bid=12.10, ask=12.40, quote_ns=time.time_ns()))
+    restarted.rest_snapshots.http = restart_http
+    missing = [r for r in restarted.options.all() if r.get("symbol") == FAR_PUT]
+    assert missing and missing[0]["q"][0] is None
+    restarted.restore_option_prints_from_ocim01()
+    restarted.fill_rest_snapshot_fallback()
+    assert restart_http.calls == 0
+    missing = [r for r in restarted.options.all() if r.get("symbol") == FAR_PUT]
+    assert missing and missing[0]["q"][0] is None and missing[0]["side"] == "unk"
 
 
 def test_rest_timeout_degrades_to_unknown_without_crashing(tmp_path):
