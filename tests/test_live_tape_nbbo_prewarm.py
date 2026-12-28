@@ -102,7 +102,10 @@ def test_causal_lookup_keeps_pretrade_quote_after_later_snapshot():
     tape.ingest_snapshot_quotes({symbol: {"latestQuote": alpaca_quote(11.00, 11.20, post_ns)}})
     got = tape.lookup_causal_quote(symbol, trade_ns, max_age_ms=5000)
     assert got == [9.90, 10.10, pre_ns]
-    assert tape.quote(symbol, trade_ns, 10.10, 1500) == [9.90, 10.10, pre_ns]
+    # 3s-old quote is STALE under the 1.5s causal gate; lookup with an explicit 5s window still returns it.
+    assert tape.quote(symbol, trade_ns, 10.10, 1500) is None
+    fresh_trade = pre_ns + 80_000_000
+    assert tape.quote(symbol, fresh_trade, 10.10, 1500) == [9.90, 10.10, pre_ns]
     future_only = tape.lookup_causal_quote(symbol, pre_ns - 1, max_age_ms=5000)
     assert future_only is None
 

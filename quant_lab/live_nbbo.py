@@ -21,6 +21,17 @@ PREWARM_PAGE_LIMIT = 1000
 PREWARM_MAX_PAGES = 2
 PREWARM_MAX_REQUESTS = 16
 OCIM_QUOTE_AGE_MS = 1500
+# REST poll / WS quote slots. Algo Trader Plus allows 1000 OPRA quote symbols
+# on the single allowed stream; live_window stays on REST and uses POLL budget.
+QUOTE_POLL_BUDGET = 2000
+QUOTE_WS_BUDGET = 1000
+PER_TICKER_RESERVE = 80
+SPX_POLL_CAP = 400
+SPX_WS_CAP = 200
+PRIORITY_TICKERS = (
+    "QQQ", "SPY", "IWM", "TSLA", "SPCX", "MU", "GOOGL", "NVDA", "AVGO", "VST", "SMH", "SPX",
+)
+INDEX_TICKERS = frozenset({"SPX", "SPXW", "NDX", "NDXP", "VIX", "VIXW"})
 
 
 def default_nbbo_dir(root: str | Path | None = None) -> Path:
@@ -334,6 +345,118 @@ def append_quote_history(store: dict, symbol: str, packed: list, recorded_ns: in
         cutoff = int(q_ns) - QUOTE_HISTORY_NS
         while buf and buf[0][0] and len(buf[0][0]) > 2 and buf[0][0][2] is not None and int(buf[0][0][2]) < cutoff:
             buf.popleft()
+
+
+def occ_root(symbol: str) -> str:
+    i = 0
+    text = str(symbol or "")
+    while i < len(text) and text[i].isalpha():
+        i += 1
+    return text[:i]
+
+
+def ticker_of_contract(symbol: str, root_of: dict[str, str] | None = None) -> str:
+    root = occ_root(symbol)
+    if root_of and root in root_of:
+        return str(root_of[root])
+    if root == "SPXW":
+        return "SPX"
+    if root == "NDXP":
+        return "NDX"
+    return root
+
+
+def is_index_ticker(ticker: str) -> bool:
+    return str(ticker or "").upper() in INDEX_TICKERS or str(ticker or "").upper() == "SPX"
+
+
+def prewarm_root_order(names: list[tuple[str, str]]) -> list[tuple[str, str]]:
+    """Warm priority equities/ETFs before SPX so index chains cannot starve them."""
+    equity, index = [], []
+    for root, ticker in names:
+        (index if is_index_ticker(ticker) or is_index_ticker(root) else equity).append((root, ticker))
+    rank = {t: i for i, t in enumerate(PRIORITY_TICKERS)}
+    equity.sort(key=lambda item: (rank.get(item[1], 99), item[0]))
+    index.sort(key=lambda item: (rank.get(item[1], 99), item[0]))
+    return equity + index
+
+
+def select_quote_contracts(
+    traded: dict[str, dict[str, float]] | None,
+    extra: list[str] | None = None,
+    watch: set[str] | list[str] | None = None,
+    prewarmed: list[str] | set[str] | None = None,
+    root_of: dict[str, str] | None = None,
+    *,
+    budget: int = QUOTE_POLL_BUDGET,
+    per_ticker: int = PER_TICKER_RESERVE,
+    spx_cap: int = SPX_POLL_CAP,
+    priority: tuple[str, ...] = PRIORITY_TICKERS,
+) -> list[str]:
+    """Fair quote-slot allocation: reserve ATM/active contracts per priority ticker.
+
+    High-volume SPX names cannot consume the whole budget and evict QQQ/SPY/NVDA.
+    """
+    budget = max(0, int(budget))
+    per_ticker = max(1, int(per_ticker))
+    spx_cap = max(0, int(spx_cap))
+    root_of = dict(root_of or {})
+    premium: dict[str, float] = {}
+    by_ticker: dict[str, list[str]] = defaultdict(list)
+    for part in (traded or {}).values():
+        for symbol, money in (part or {}).items():
+            premium[str(symbol)] = float(money or 0.0)
+    seeds = list(prewarmed or ()) + list(extra or ()) + list(watch or ()) + list(premium)
+    seen: set[str] = set()
+    ordered: list[str] = []
+    for symbol in seeds:
+        sym = str(symbol or "")
+        if not sym or sym in seen:
+            continue
+        seen.add(sym)
+        ordered.append(sym)
+        by_ticker[ticker_of_contract(sym, root_of)].append(sym)
+
+    warm_set = set(prewarmed or ())
+
+    def rank_key(sym: str) -> tuple:
+        # Pre-warmed ATM names first, then higher premium.
+        warm = 0 if sym in warm_set else 1
+        return (warm, -premium.get(sym, 0.0), sym)
+
+    chosen: list[str] = []
+    taken: set[str] = set()
+    spx_used = 0
+
+    def take(sym: str, *, spx: bool) -> bool:
+        nonlocal spx_used
+        if not sym or sym in taken or len(chosen) >= budget:
+            return False
+        if spx and spx_used >= spx_cap:
+            return False
+        taken.add(sym)
+        chosen.append(sym)
+        if spx:
+            spx_used += 1
+        return True
+
+    for ticker in priority:
+        names = sorted(by_ticker.get(ticker, ()), key=rank_key)
+        cap = spx_cap if ticker == "SPX" else per_ticker
+        got = 0
+        for sym in names:
+            if got >= cap:
+                break
+            if take(sym, spx=(ticker == "SPX")):
+                got += 1
+
+    leftovers = sorted((s for s in ordered if s not in taken), key=rank_key)
+    for sym in leftovers:
+        ticker = ticker_of_contract(sym, root_of)
+        take(sym, spx=(ticker == "SPX"))
+        if len(chosen) >= budget:
+            break
+    return chosen
 
 
 def persist_records(path: Path, records: list[dict]) -> None:

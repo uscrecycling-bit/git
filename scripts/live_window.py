@@ -876,7 +876,10 @@ def dark_flow_payload(source) -> dict:
         hist = _dark_history()
         if not isinstance(source, Demo):
             try:
-                hist.record(getattr(tape, "day", None), rows)
+                now = time.time()
+                if now - float(getattr(hist, "_sqrc_saved_at", 0.0) or 0.0) >= 2:
+                    hist.record(getattr(tape, "day", None), rows)
+                    hist._sqrc_saved_at = now
             except Exception:  # noqa: BLE001
                 pass
         return {"tide": fv.dark_tide_bundle(rows), "history": _dark_history_view(source, hist), "totals": fv.dark_daily_totals(rows)}
@@ -911,7 +914,10 @@ def flow_payload(source, state: dict) -> dict:
         hist = _history()
         if not isinstance(source, Demo):
             try:
-                hist.record(day, orders)
+                now = time.time()
+                if now - float(getattr(hist, "_sqrc_saved_at", 0.0) or 0.0) >= 2:
+                    hist.record(day, orders)
+                    hist._sqrc_saved_at = now
             except Exception:  # noqa: BLE001
                 pass
         tops = fv.top_flows(orders)
@@ -1081,6 +1087,7 @@ def _scratch_history_tape(source, day: str):
     tape.reset_option(day, bounds)
     tape.replay_history = True  # 历史回看只用当天存档和 sidecar，不用此刻的实时快照
     tape.nbbo_dir = getattr(src, "nbbo_dir", None) or lt.nbbo.default_nbbo_dir(ROOT)
+    tape.dark_dir = getattr(src, "dark_dir", None) or (ROOT / "data" / "live_window" / "dark")
     tape.ocim01_dir = getattr(src, "ocim01_dir", None)
     tape.archive = getattr(src, "archive", None) or local_archive_bytes
     tape.archive_list = getattr(src, "archive_list", None)
@@ -1142,18 +1149,53 @@ def history_payload(source, day: str) -> dict:
     return dict(state)
 
 
+_data_lock = threading.Lock()
+_data_cache: dict = {"stamp": None, "at": 0.0, "payload": None}
+
+
+def _data_stamp(source) -> tuple:
+    tape = source.tape if isinstance(source, Demo) else source
+    options = getattr(tape, "options", None)
+    dark = getattr(tape, "dark", None)
+    return (
+        getattr(options, "changed", 0),
+        getattr(dark, "changed", 0),
+        int(getattr(tape, "_quote_gen", 0) or 0),
+        len(getattr(tape, "orders", []) or []),
+        len(getattr(dark, "rows", {}) or {}),
+        getattr(tape, "day", None),
+        getattr(tape, "opt_day", None),
+    )
+
+
 def live_state_payload(source) -> dict:
     page = ROOT / "scripts" / "live_window.html"
     base = filter_watchlist_state(source.state())
     walls = fv.sanitize_walls(base.get("gex_walls") or {})
     if not isinstance(source, Demo):
-        attach_smas(walls, "ticker")
+        allow = set(current_watchlist()) | {sym for sym, _ in MARKET_BAR}
+        attach_smas({k: v for k, v in walls.items() if str(k).upper() in allow}, "ticker")
     base = attach_flow_views(base | {"gex_walls": walls}, all_dark_rows(source))
     return base | {"version": hashlib.sha256(page.read_bytes()).hexdigest()[:12], "market_bar": market_bar(source, base),
                    "market_sentiment": market_sentiment(source),
                    "flow": flow_payload(source, base),
                    "dark_flow": dark_flow_payload(source),
                    "watchlist": current_watchlist()}
+
+
+def live_state_bytes(source) -> bytes:
+    """Serialize /data from a short-lived snapshot so concurrent polls do not rebuild under OCIM load."""
+    stamp = _data_stamp(source)
+    now = time.time()
+    with _data_lock:
+        cached = _data_cache["payload"]
+        if cached is not None and _data_cache["stamp"] == stamp and now - _data_cache["at"] < 0.2:
+            return cached
+    payload = live_state_payload(source)
+    body = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode()
+    with _data_lock:
+        _data_cache.update(stamp=_data_stamp(source), at=time.time(), payload=body)
+    return body
 
 
 def hosts(port: int) -> set[str]:
@@ -1200,8 +1242,7 @@ def server(source, port: int) -> ThreadingHTTPServer:
             if self.path.split("?", 1)[0] == "/api/watchlist":
                 return self.reply(200, "application/json", json.dumps(watchlist_payload(), ensure_ascii=False).encode())
             if self.path in ("/data", "/api/state"):
-                state = live_state_payload(source)  # 换了新版，开着的页面自己刷新
-                return self.reply(200, "application/json", json.dumps(state, ensure_ascii=False, separators=(",", ":")).encode())
+                return self.reply(200, "application/json", live_state_bytes(source))  # 换了新版，开着的页面自己刷新
             if self.path.split("?", 1)[0] == "/api/history/days":
                 return self.reply(200, "application/json", json.dumps({"days": list_history_days(source)}, ensure_ascii=False).encode())
             if self.path.split("?", 1)[0] == "/api/history":
@@ -1257,7 +1298,10 @@ def server(source, port: int) -> ThreadingHTTPServer:
                          "X-Content-Type-Options": "nosniff", "Cross-Origin-Resource-Policy": "same-origin"}.items():
                 self.send_header(k, v)
             self.end_headers()
-            self.wfile.write(body)
+            try:
+                self.wfile.write(body)
+            except (BrokenPipeError, ConnectionAbortedError, ConnectionResetError):
+                return
 
         def log_message(self, *a):
             pass
@@ -1381,6 +1425,7 @@ def main() -> int:
         source = lt.Tape(dark_names())
         source.set_watchlist(current_watchlist())
         source.nbbo_dir = lt.nbbo.default_nbbo_dir(ROOT)
+        source.dark_dir = ROOT / "data" / "live_window" / "dark"
         try:
             from quant_lab.ocim_v3.recording import default_ocim01_dir
             source.ocim01_dir = default_ocim01_dir(ROOT)

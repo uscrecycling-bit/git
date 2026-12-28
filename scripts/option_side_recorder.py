@@ -50,6 +50,7 @@ ROOTS = {r for t in dict.fromkeys(lm.OPTIONS + [x for x in _FOCUS if x and not x
 
 
 POLL_TOP = 2000  # 每秒记报价的合约数：20 次请求，远低于每分钟 1 万次的上限
+QUOTE_WS_BUDGET = live_nbbo.QUOTE_WS_BUDGET  # 同一条 OPRA 流上的报价订阅上限（Algo Trader Plus = 1000）
 WATCH = 200_000  # 单笔这么大就录方向（≥100 万的优先取成交时报价），合约也加进每秒名单
 MARKET = 1_000_000  # 名单以外：全市场单笔这么大就录（用户 2026-12-24）
 CURB = pd.Timedelta(hours=1)  # SPX 收盘后还能交易到 17:00；这之前机器坏了都要重启
@@ -141,6 +142,10 @@ class Recorder:
         self.coverage = {"seen": 0, "ocim_recorded": 0, "dropped_single_below": 0, "small_multileg_kept": 0,
                          "collisions": 0, "missing_companion": 0, "snapshot_fail": 0, "http_429": 0}
         self._prewarm_i = 0
+        self._quote_subs: set[str] = set()
+        self._ws = None
+        self._ws_lock = threading.Lock()
+        self.spots: dict[str, float] = {}
         if out.exists():  # 程序中途退出后重启：接着已录的往下录
             old = sides.unseal(out.read_bytes())
             self.quotes, self.spans = old["quotes"], old["spans"]
@@ -421,6 +426,9 @@ class Recorder:
 
     def handle(self, messages: list[dict]) -> None:
         for m in messages:
+            if m.get("T") == "q":
+                self._ingest_stream_quote(m)
+                continue
             if m.get("T") == "t":
                 try:
                     with self.lock:
@@ -459,10 +467,72 @@ class Recorder:
             elif code and len(self.extra) < POLL_TOP:
                 self.extra.add(m["S"])
 
-    def watched(self) -> list[str]:
+    def _ingest_stream_quote(self, msg: dict) -> None:
+        symbol = msg.get("S")
+        if not symbol:
+            return
+        try:
+            q_ns = sides.trade_ns(msg["t"]) if not hasattr(msg.get("t"), "to_unix_nano") else msg["t"].to_unix_nano()
+        except Exception:
+            q_ns = live_nbbo.parse_quote_ns(msg.get("t"))
+        if q_ns is None:
+            return
+        bid, ask = msg.get("bp"), msg.get("ap")
+        if not nbbo.valid_quote(bid, ask):
+            return
+        now = time.time_ns()
+        self.seen[symbol].append(([bid, ask, q_ns], now))
+        self.cache.update(symbol, bid, ask, q_ns, msg.get("bs"), msg.get("as"))
+        self.quote_events.append({
+            "symbol": symbol, "bid": bid, "ask": ask, "quote_ts": q_ns,
+            "bid_size": msg.get("bs"), "ask_size": msg.get("as"), "received_at": now,
+            "source": "opra_ws", "feed": "opra",
+        })
+        if len(self.quote_events) > 20000:
+            self.quote_events = self.quote_events[-12000:]
+
+    def reserved_quote_symbols(self, budget: int) -> list[str]:
         with self.lock:
-            market = sorted(self.market)[:POLL_TOP]
-        return list(dict.fromkeys(self.top + list(self.extra) + market))
+            extra = list(self.extra)
+            market = list(self.market)
+        traded = {"_": {c: float(i) for i, c in enumerate(reversed(self.top))}}
+        root_of = {r: t for t, roots in getattr(lm, "ROOTS", {}).items() for r in roots}
+        for t in ROOTS:
+            root_of.setdefault(t, t)
+        return live_nbbo.select_quote_contracts(
+            traded,
+            extra=extra + market,
+            watch=extra,
+            prewarmed=self.top[:],
+            root_of=root_of,
+            budget=budget,
+            per_ticker=live_nbbo.PER_TICKER_RESERVE,
+            spx_cap=live_nbbo.SPX_WS_CAP if budget <= QUOTE_WS_BUDGET else live_nbbo.SPX_POLL_CAP,
+        )
+
+    def watched(self) -> list[str]:
+        return self.reserved_quote_symbols(POLL_TOP)
+
+    def sync_quote_subscriptions(self) -> None:
+        """Subscribe quotes on the existing OPRA socket. Never opens a second connection."""
+        ws = self._ws
+        if ws is None:
+            return
+        wanted = set(self.reserved_quote_symbols(QUOTE_WS_BUDGET))
+        add = sorted(wanted - self._quote_subs)
+        drop = sorted(self._quote_subs - wanted)
+        if not add and not drop:
+            return
+        try:
+            import msgpack
+            with self._ws_lock:
+                if drop:
+                    ws.send_binary(msgpack.packb({"action": "unsubscribe", "quotes": drop}))
+                if add:
+                    ws.send_binary(msgpack.packb({"action": "subscribe", "quotes": add}))
+            self._quote_subs = wanted
+        except Exception as exc:
+            print(f"报价订阅失败 {type(exc).__name__}", flush=True)
 
     def recent(self, start: pd.Timestamp, end: pd.Timestamp) -> list[dict]:
         names = self.watched()
@@ -500,7 +570,20 @@ class Recorder:
             except Exception as exc:
                 print(f"名单读取失败 {type(exc).__name__}", flush=True)
         if best:
-            self.top = sorted(best, key=best.get, reverse=True)[:POLL_TOP]
+            traded: dict[str, dict[str, float]] = {}
+            for contract, premium in best.items():
+                root = live_nbbo.occ_root(contract)
+                traded.setdefault(root, {})[contract] = float(premium)
+            self.top = live_nbbo.select_quote_contracts(
+                traded,
+                extra=list(self.extra),
+                watch=self.extra,
+                prewarmed=(),
+                budget=POLL_TOP,
+                per_ticker=live_nbbo.PER_TICKER_RESERVE,
+                spx_cap=live_nbbo.SPX_POLL_CAP,
+            )
+            self.sync_quote_subscriptions()
 
     def snap(self, symbols: list[str]) -> None:
         try:
@@ -523,19 +606,30 @@ class Recorder:
 
     def prewarm_snapshots(self) -> None:
         """Light OPRA snapshot warming for PIT IV/Greeks. Failures never stop recording."""
-        roots = sorted(ROOTS)
-        if not roots:
+        names = live_nbbo.prewarm_root_order([(r, r if r not in {"SPXW", "NDXP"} else ("SPX" if r == "SPXW" else "NDX")) for r in ROOTS])
+        if not names:
             return
-        root = roots[self._prewarm_i % len(roots)]
+        root, ticker = names[self._prewarm_i % len(names)]
         self._prewarm_i += 1
         try:
             day = str(pd.Timestamp.now(tz=ad.NY).date())
-            params = live_nbbo.snapshot_params(day, None)
+            spot = self.spots.get(ticker)
+            params = live_nbbo.snapshot_params(day, spot)
             payload = ad._get(f"{of.BASE}/snapshots/{root}", params, lm.session())
             snaps = (payload or {}).get("snapshots") or {}
+            warmed = []
             for symbol, parsed in live_nbbo.parse_snapshot_quotes(snaps):
                 self.cache.update(symbol, parsed["bid"], parsed["ask"], parsed["quote_ts"], parsed.get("bid_size"), parsed.get("ask_size"))
                 self.cache.update_pit(symbol, parsed, parsed.get("quote_ts"))
+                warmed.append(symbol)
+                under = parsed.get("underlying_price")
+                if under:
+                    self.spots[ticker] = float(under)
+            if warmed:
+                with self.lock:
+                    for symbol in warmed[: live_nbbo.PER_TICKER_RESERVE]:
+                        self.extra.add(symbol)
+                self.sync_quote_subscriptions()
         except Exception:
             pass
 
@@ -544,6 +638,7 @@ class Recorder:
             while not done.is_set():
                 t0 = time.time()
                 names = self.watched()
+                self.sync_quote_subscriptions()
                 list(ex.map(self.snap, [names[i:i + 100] for i in range(0, len(names), 100)]))
                 done.wait(max(0.05, 1 - (time.time() - t0)))
 
@@ -626,6 +721,11 @@ class Recorder:
             expect("success")
             ws.send_binary(msgpack.packb({"action": "subscribe", "trades": ["*"]}))
             expect("subscription")
+            self._ws = ws
+            try:
+                self.sync_quote_subscriptions()
+            except Exception:
+                pass
             if until is None:
                 return
             clock = lambda: pd.Timestamp.now(tz=ad.NY).strftime("%H:%M:%S")  # noqa: E731
@@ -641,6 +741,8 @@ class Recorder:
                     ws.ping()
                 span[1] = clock()
         finally:
+            self._ws = None
+            self._quote_subs = set()
             ws.close()
 
     def run(self, until: pd.Timestamp) -> None:
