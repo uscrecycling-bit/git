@@ -239,10 +239,10 @@ def apply_classification(order: dict, classification: Classification, legs: list
         "ocim_group_id": classification.group_id,
         "ocim_tag": tag,
         "ocim_vol": classification.volatility_label,
-        "side": side if order.get("multi") else order.get("side", side),
-        "lean": lean if order.get("multi") else order.get("lean", lean),
+        "side": side if direction != "UNKNOWN" else order.get("side", side),
+        "lean": lean if direction != "UNKNOWN" else order.get("lean", lean),
         "name": name if order.get("multi") else order.get("name"),
-        "reason": reason if order.get("multi") else order.get("reason", reason),
+        "reason": reason if direction != "UNKNOWN" or order.get("multi") else order.get("reason", reason),
         "confidence": {"A": "HIGH", "B": "HIGH", "C": "MEDIUM", "D": "LOW"}.get(tier, "NONE"),
         "confidence_label": {"A": "高", "B": "高", "C": "中", "D": "低"}.get(tier, "无法判定"),
     })
