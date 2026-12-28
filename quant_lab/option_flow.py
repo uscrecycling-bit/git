@@ -52,6 +52,60 @@ def chain(underlying: str, day: str, session=None, feed: str = "indicative") -> 
     return out
 
 
+def _codes_set(raw) -> set[str]:
+    if raw is None or raw == "":
+        return set()
+    if isinstance(raw, str):
+        return {c for c in raw if c.strip()} if "," not in raw and " " not in raw else {c.strip() for c in raw.replace(" ", ",").split(",") if c.strip()}
+    try:
+        return {str(c) for c in raw if str(c).strip()}
+    except TypeError:
+        return {str(raw)}
+
+
+def option_trades(
+    symbols: list[str],
+    bounds,
+    multi: set[str],
+    void: set[str],
+    session=None,
+    *,
+    min_premium: float = 0.0,
+    keep_void: bool = False,
+) -> list[dict]:
+    """Raw option prints with exchange / trade id when the feed provides them.
+
+    min_premium=0 keeps sub-threshold legs for OCIM-01. Display paths still use big_trades().
+    """
+    out = []
+    for i in range(0, len(symbols), 100):
+        params = {"symbols": ",".join(symbols[i:i + 100]), "start": ad._iso(bounds[0]), "end": ad._iso(bounds[1] + LATE), "limit": 10000}
+        for page in ad._paged(f"{BASE}/trades", params, "trades", session):
+            for sym, rows in (page or {}).items():
+                for r in rows:
+                    premium = r["p"] * r["s"] * 100
+                    codes = _codes_set(r.get("c"))
+                    if premium < float(min_premium):
+                        continue
+                    if (codes & void) and not keep_void:
+                        continue
+                    trade_id = r.get("i", r.get("id", r.get("trade_id")))
+                    report_ts = r.get("r", r.get("report_ts", r.get("reportTime")))
+                    out.append({
+                        "symbol": sym,
+                        "premium": float(premium),
+                        "size": r["s"],
+                        "multi": bool(codes & multi),
+                        "time": r.get("t"),
+                        "price": r["p"],
+                        "codes": "".join(sorted(codes)),
+                        "exchange": r.get("x"),
+                        "trade_id": None if trade_id in (None, "") else str(trade_id),
+                        "report_ts": report_ts,
+                    })
+    return out
+
+
 def big_trades(symbols: list[str], bounds, multi: set[str], void: set[str], session=None) -> list[dict]:
     out = []
     for i in range(0, len(symbols), 100):
@@ -65,7 +119,7 @@ def big_trades(symbols: list[str], bounds, multi: set[str], void: set[str], sess
                     if premium < BIG or codes & void:
                         continue
                     out.append({"symbol": sym, "premium": float(premium), "size": r["s"], "multi": bool(codes & multi),
-                                "time": r.get("t"), "price": r["p"], "codes": "".join(sorted(codes))})
+                                "time": r.get("t"), "price": r["p"], "codes": "".join(sorted(str(c) for c in codes))})
     return out
 
 

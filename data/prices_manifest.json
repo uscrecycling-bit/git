@@ -49,23 +49,23 @@
       "last_session": "2026-12-24",
       "tickers": 2771,
       "rows": 1219806,
-      "sha256_unzipped": "f4ae97a96f6f155104f3313ab8a194678aa4d41edfe11b1e7c4db8b286750ccb"
+      "sha256_unzipped": "5b3260bc4a1d07453609154e8f60e54b68d873965e3f96a7ae5a17a0013f5fb5"
     },
     "options_feat": {
       "file": "options_feat.parquet",
       "first_session": "2023-06-02",
       "last_session": "2026-12-24",
-      "tickers": 1014,
-      "rows": 177801,
-      "sha256_unzipped": "6ccad999744e52854f77492b43e995b99b846c0a0e69e446f00bc3613763a37b"
+      "tickers": 1070,
+      "rows": 186288,
+      "sha256_unzipped": "cbf8c52d82b518531c40be760d2eb9b383b456e5687c4ec0205c4c493aea28d2"
     },
     "flow": {
       "file": "flow_daily.parquet",
       "first_session": "2025-12-03",
       "last_session": "2026-12-24",
       "tickers": 3058,
-      "rows": 285134,
-      "sha256_unzipped": "05c8d65e7a3137b5f08c1bb7d1176860d8c2980341106fda69812f8435a6395c"
+      "rows": 349242,
+      "sha256_unzipped": "89c42d474bfabae5fb107844192ff619acc8c6299b060525ccc5fa62fe432601"
     },
     "dp_levels": {
       "file": "darkpool_levels.parquet",
@@ -78,10 +78,10 @@
     "ats": {
       "file": "darkpool_ats.parquet",
       "first_session": "2021-12-06",
-      "last_session": "2026-11-30",
-      "tickers": 4196,
-      "rows": 1641354,
-      "sha256_unzipped": "1281fa02ab4bcd762e629e0f2c16cb9b9343a30366c4c49f384fdca4771d2c95"
+      "last_session": "2026-12-07",
+      "tickers": 4202,
+      "rows": 1649331,
+      "sha256_unzipped": "e2c4d700401e4a5e2ddb4c7a92c39ccfcbdd0e99ab5abb5584a8a43d2588588b"
     },
     "occ": {
       "file": "occ_oi.parquet",
@@ -95,9 +95,9 @@
       "file": "options_unified.parquet",
       "first_session": "2023-06-02",
       "last_session": "2026-12-25",
-      "tickers": 3010,
-      "rows": 1409725,
-      "sha256_unzipped": "a6dc637221312e4b92c662eeb2db73865a7e9eeb18c35ac21dda441bf5e88c08"
+      "tickers": 3066,
+      "rows": 1418212,
+      "sha256_unzipped": "b87b1eeb331ef0f8e74be2de959cace902d0c348e3b6f3977539c3d48bf90001"
     }
   }
 }

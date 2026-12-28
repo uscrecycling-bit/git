@@ -10,8 +10,8 @@
     },
     {
       "source": "thetadata",
-      "rows": 177801,
-      "tickers": 1014,
+      "rows": 186288,
+      "tickers": 1070,
       "first_date": "2023-06-02",
       "last_date": "2026-12-24"
     },
@@ -42,9 +42,9 @@
       "overlap_rows": 77910,
       "first_overlap": "2024-02-09",
       "last_overlap": "2026-12-24",
-      "pearson_correlation": 0.8697760307497144,
-      "median_left_minus_right": -0.009188041090965271,
-      "median_absolute_difference": 0.027807608246803284
+      "pearson_correlation": 0.869780772501963,
+      "median_left_minus_right": -0.00918668508529663,
+      "median_absolute_difference": 0.027805879712104797
     },
     {
       "field": "atm_iv",
@@ -53,9 +53,9 @@
       "overlap_rows": 2927,
       "first_overlap": "2026-10-30",
       "last_overlap": "2026-12-24",
-      "pearson_correlation": 0.8109090145050828,
+      "pearson_correlation": 0.8111391702530525,
       "median_left_minus_right": -0.015759993314743037,
-      "median_absolute_difference": 0.03390001029968259
+      "median_absolute_difference": 0.03390998983383181
     },
     {
       "field": "atm_iv",
@@ -115,11 +115,11 @@
   ],
   "method_note": "Only exact date/ticker overlaps are compared. Volume P/C (Alpaca/ThetaData/Cboe) and open-interest P/C (OCC/Cboe) are kept as separate measures; provider methods and coverage differ.",
   "snapshots": {
-    "options_daily_source_dir": "e457cfc44eed98d19c4c69d141d602b30e30a4fa64518616f7fb303033779bcd",
-    "options_feat_source_dir": "a133db30d8e5bcb8c70897e7aad4fec50f06c816acd7ebc4b508eea1b8da6082",
+    "options_daily_source_dir": "677117099ed1b4bea97c2634448344197433db209ef7ee16e3a3a855af14ea48",
+    "options_feat_source_dir": "b75c8719c8ea8a7b5ccbaeb4e9f687256579ec34ca40e4de7b48d1fa9e57f7d5",
     "occ_oi.parquet": "be68cfcbc07cface17caecf270ce1e82b8c24ac07fce5ad81e5638d8589eafac",
     "cboe_options_chain_dir": "44dee8761fd8ac4bf1bab18c822ea128ea4fc482e8d9466f4026d4cbc7635a1e",
-    "prices_manifest.json": "2bce51073501d5331671cba6ce4ef8ddb8f852a9a4127390c5570fef978df90f",
-    "options_unified.parquet": "a6dc637221312e4b92c662eeb2db73865a7e9eeb18c35ac21dda441bf5e88c08"
+    "prices_manifest.json": "dfb38e856338da8ffe9844477799803f26fb98af5fb76a4877fc29a6c4aacdb6",
+    "options_unified.parquet": "b87b1eeb331ef0f8e74be2de959cace902d0c348e3b6f3977539c3d48bf90001"
   }
 }

@@ -144,6 +144,15 @@ def direction_tier(o: dict) -> str:
     带股票的单（Stock-Tied）一律 NEUT。单腿单按 Lee-Ready 主动性：主动买 Call / 主动卖 Put = BULL，
     主动买 Put / 主动卖 Call = BEAR；正好中间价、缺报价且 tick 规则也分不出 = ?。多腿单沿用原来的结构方向。
     """
+    ocim_dir = str(o.get("ocim_direction") or "").upper()
+    if ocim_dir == "BULL":
+        return "bull"
+    if ocim_dir == "BEAR":
+        return "bear"
+    if ocim_dir == "NEUT":
+        return "neut"
+    if ocim_dir == "UNKNOWN" and o.get("multi"):
+        return "unk"
     if stock_contingent(o):
         return "neut"
     if is_box(o):
@@ -268,7 +277,9 @@ def context_tags(o: dict) -> list[str]:
         tags.append("Vol>OI")
     if o.get("confirmed_opening") or o.get("all_opening_legs"):
         tags.append("Opening")
-    if o.get("multi"):
+    if o.get("ocim_tag"):
+        tags.append(str(o["ocim_tag"]))
+    elif o.get("multi"):
         s = strategy_en(o)
         tags.append("Multi-leg" + (" · " + s if s else ""))
     rc = int(o.get("repeat_count") or 0)

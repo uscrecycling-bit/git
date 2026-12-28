@@ -16,6 +16,9 @@ data_cache/
 data/fear_greed/history_stocks.parquet
 data/live_window/watchlist.json
 data/live_window/watchlist.json.tmp
+data/live_window/nbbo/
+data/live_window/ocim01/
+data/live_window/dark/
 
 # Private, user-provided copyrighted or licensed learning material and extracted text
 /knowledge_learning/library/
