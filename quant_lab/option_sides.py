@@ -3,10 +3,12 @@
 - Alpaca 没有历史期权报价，事后补不回来，所以由 scripts/option_side_recorder.py 在盘中录。
 - 看多（绿）= 主动买看涨或主动卖看跌；看空（红）= 主动买看跌或主动卖看涨；白 = 成交在买卖价中间；❓ = 没录到有效报价。
 - 组合单的每一腿单独判断，不代表整个组合的方向；大单也可能是对冲或调仓，方向只是推断。
-- 录到的内容加密后放 Actions 临时文件（保留 1 天），不进仓库、不进日志。
+- 录到的内容先 gzip 再加密，放 Actions 临时文件（保留 1 天），不进仓库、不进日志。
+- 解密后若是 gzip（魔数 1f 8b）就解开；旧的未压缩 JSON 快照仍按原文读取。
 """
 from __future__ import annotations
 
+import gzip
 import hashlib
 import hmac
 import io
@@ -125,12 +127,29 @@ def _openssl(data: bytes, *flags: str) -> bytes:
     return subprocess.run(cmd, input=data, capture_output=True, check=True, env=_env()).stdout
 
 
+GZIP_MAGIC = b"\x1f\x8b"
+# 录制每 5 秒整份重写 sides.enc；level 1 换速度，JSON 明细仍能压到大约原来的 1/5–1/10。
+GZIP_LEVEL = 1
+
+
+def pack_plain(state: dict) -> bytes:
+    """JSON 快照 → gzip。字段与 json.dumps(state) 完全一致，只缩小体积。"""
+    return gzip.compress(json.dumps(state).encode(), compresslevel=GZIP_LEVEL, mtime=0)
+
+
+def decode_plain(plain: bytes) -> dict:
+    """解密后的明文：新快照是 gzip，旧快照是未压缩 JSON。截断或损坏的 gzip 直接报错，不返回半份。"""
+    if plain.startswith(GZIP_MAGIC):
+        plain = gzip.decompress(plain)
+    return json.loads(plain)
+
+
 def seal(state: dict) -> bytes:
-    return _openssl(json.dumps(state).encode(), "-salt")
+    return _openssl(pack_plain(state), "-salt")
 
 
 def unseal(blob: bytes) -> dict:
-    return json.loads(_openssl(blob, "-d"))
+    return decode_plain(_openssl(blob, "-d"))
 
 
 def load(day: str) -> dict:
