@@ -155,6 +155,10 @@ def load(day: str) -> dict:
             z.raise_for_status()
             with zipfile.ZipFile(io.BytesIO(z.content)) as f:
                 got = unseal(f.read("sides.enc"))
+                quote_rows = []
+                if "sides.quotes.enc" in f.namelist():
+                    from quant_lab.ocim_v3.quote_capture import iter_frames
+                    quote_rows, _ = iter_frames(f.read("sides.quotes.enc"), unseal, tolerate_trailing=False)
             if shift[0]:
                 done.add(shift)
             out["quotes"] = got["quotes"] | out["quotes"]
@@ -163,8 +167,24 @@ def load(day: str) -> dict:
             out["meta"] = dict(got.get("meta") or {}) | out["meta"]  # 旧的 sides.enc 没有 meta
             if got.get("ocim01"):
                 out["ocim01"] = list(got.get("ocim01") or []) + list(out.get("ocim01") or [])
-            if got.get("quote_events"):
-                out["quote_events"] = list(got.get("quote_events") or []) + list(out.get("quote_events") or [])
+            if got.get("quote_events") or quote_rows:
+                merged = list(got.get("quote_events") or []) + quote_rows + list(out.get("quote_events") or [])
+                keyed, unkeyed, seen_ids = [], [], set()
+                for event in merged:
+                    event_id = event.get("event_id") if isinstance(event, dict) else None
+                    if event_id:
+                        if event_id in seen_ids:
+                            continue
+                        seen_ids.add(event_id)
+                        keyed.append(event)
+                    else:
+                        unkeyed.append(event)
+                out["quote_events"] = keyed + unkeyed
+            out.setdefault("quote_stream_statuses", []).append({
+                "run_id": a.get("workflow_run", {}).get("id"),
+                "status": got.get("quote_stream_status", "UNKNOWN"),
+                "symbols_requested": got.get("quote_symbols_requested"),
+            })
             if got.get("coverage"):
                 out["coverage"] = dict(got.get("coverage") or {})
     return out

@@ -41,6 +41,7 @@ from quant_lab import recorder_nbbo as nbbo  # noqa: E402
 from quant_lab import sip_sessions as ss  # noqa: E402
 from quant_lab.ocim_v3.constants import PRODUCTION_WEIGHT  # noqa: E402
 from quant_lab.ocim_v3.recording import OccurrenceIndex, RecordBook, build_record, parse_condition_flags, write_jsonl  # noqa: E402
+from quant_lab.ocim_v3.quote_capture import EncryptedQuoteJournal, raw_quote_event  # noqa: E402
 
 assert PRODUCTION_WEIGHT == 0.0
 
@@ -136,11 +137,18 @@ class Recorder:
         self.jsonl: Path | None = out.with_suffix(".jsonl")
         self.ocim01_path: Path | None = out.with_name(out.stem + ".ocim01.jsonl")
         self.ocim01 = RecordBook()
-        self.quote_events: list[dict] = []
+        self.quote_events: list[dict] = []  # bounded compatibility ring; complete raw stream is journaled separately
+        self.quote_journal = EncryptedQuoteJournal(out.with_name(out.stem + ".quotes.enc"), sides.seal, sides.unseal)
+        self.quote_occurrence = 0
+        self.quote_stream_status = "NOT_STARTED"
+        self.quote_symbols_acknowledged = 0
         self.leg_buffer: dict[str, list] = {}
         self.occurrences = OccurrenceIndex()
         self.coverage = {"seen": 0, "ocim_recorded": 0, "dropped_single_below": 0, "small_multileg_kept": 0,
-                         "collisions": 0, "missing_companion": 0, "snapshot_fail": 0, "http_429": 0}
+                         "collisions": 0, "missing_companion": 0, "snapshot_fail": 0, "http_429": 0,
+                         "raw_quote_events": 0, "invalid_raw_quotes": 0, "quote_subscription_requests": 0,
+                         "quote_subscription_send_failures": 0, "quote_symbols_requested": 0,
+                         "quote_symbols_acknowledged": 0, "quote_stream_error_codes": []}
         self._prewarm_i = 0
         self._quote_subs: set[str] = set()
         self._ws = None
@@ -321,7 +329,15 @@ class Recorder:
             quote=meta,
         )
 
-    def _ocim01_capture(self, msg: dict, *, received_at: int, quote: dict | None = None) -> None:
+    def _quote_received_at_ns(self, symbol: str, quote_ns) -> int | None:
+        if quote_ns is None:
+            return None
+        for row, received in reversed(list(self.seen.get(symbol, ()))):
+            if len(row) > 2 and row[2] == quote_ns:
+                return int(received)
+        return None
+
+    def _ocim01_capture(self, msg: dict, *, received_at: int, quote: dict | None = None) -> None
         symbol = msg.get("S")
         if not symbol:
             return
@@ -413,7 +429,7 @@ class Recorder:
             oi_asof=oi_meta.get("oi_asof"),
             oi_available_at=oi_meta.get("oi_available_at"),
             display_min=display_min,
-            quote_received_at=stored.get("quote_received_at"),
+            quote_received_at=stored.get("quote_received_at") or self._quote_received_at_ns(symbol, q_ns),
             trade_received_at=received_at,
             post_trade_quote=post_trade,
             ewma_quote=ewma,
@@ -426,6 +442,19 @@ class Recorder:
 
     def handle(self, messages: list[dict]) -> None:
         for m in messages:
+            if m.get("T") == "subscription":
+                acknowledged = m.get("quotes") or []
+                if acknowledged:
+                    self.quote_symbols_acknowledged = len(acknowledged)
+                    self.coverage["quote_symbols_acknowledged"] = len(acknowledged)
+                    self.quote_stream_status = "ACTIVE"
+                continue
+            if m.get("T") == "error":
+                with self.lock:
+                    self.quote_stream_status = "UNAVAILABLE"
+                    code = m.get("code")
+                    self.coverage["quote_stream_error_codes"] = list(dict.fromkeys([*(self.coverage.get("quote_stream_error_codes") or []), code]))
+                continue
             if m.get("T") == "q":
                 self._ingest_stream_quote(m)
                 continue
@@ -468,24 +497,25 @@ class Recorder:
                 self.extra.add(m["S"])
 
     def _ingest_stream_quote(self, msg: dict) -> None:
-        symbol = msg.get("S")
-        if not symbol:
-            return
-        try:
-            q_ns = sides.trade_ns(msg["t"]) if not hasattr(msg.get("t"), "to_unix_nano") else msg["t"].to_unix_nano()
-        except Exception:
-            q_ns = live_nbbo.parse_quote_ns(msg.get("t"))
-        if q_ns is None:
-            return
-        bid, ask = msg.get("bp"), msg.get("ap")
-        if not nbbo.valid_quote(bid, ask):
-            return
+        # Journal every provider q message before validation: bad quotes remain auditable.
         now = time.time_ns()
+        with self.lock:
+            self.quote_occurrence += 1
+            event = raw_quote_event(msg, now, self.quote_occurrence)
+            self.quote_journal.append(event)
+            self.coverage["raw_quote_events"] = int(self.coverage.get("raw_quote_events", 0)) + 1
+            if event["validity"] != "VALID":
+                self.coverage["invalid_raw_quotes"] = int(self.coverage.get("invalid_raw_quotes", 0)) + 1
+        symbol = event.get("symbol")
+        q_ns = event.get("event_ts_ns")
+        bid, ask = event.get("bid_price"), event.get("ask_price")
+        if not symbol or q_ns is None or not nbbo.valid_quote(bid, ask):
+            return
         self.seen[symbol].append(([bid, ask, q_ns], now))
-        self.cache.update(symbol, bid, ask, q_ns, msg.get("bs"), msg.get("as"))
+        self.cache.update(symbol, bid, ask, q_ns, event.get("bid_size"), event.get("ask_size"))
         self.quote_events.append({
             "symbol": symbol, "bid": bid, "ask": ask, "quote_ts": q_ns,
-            "bid_size": msg.get("bs"), "ask_size": msg.get("as"), "received_at": now,
+            "bid_size": event.get("bid_size"), "ask_size": event.get("ask_size"), "received_at": now,
             "source": "opra_ws", "feed": "opra",
         })
         if len(self.quote_events) > 20000:
@@ -521,6 +551,9 @@ class Recorder:
         wanted = set(self.reserved_quote_symbols(QUOTE_WS_BUDGET))
         add = sorted(wanted - self._quote_subs)
         drop = sorted(self._quote_subs - wanted)
+        self.coverage["quote_symbols_requested"] = len(wanted)
+        if not wanted:
+            self.quote_stream_status = "NO_SUBSCRIBED_CONTRACTS"
         if not add and not drop:
             return
         try:
@@ -531,7 +564,12 @@ class Recorder:
                 if add:
                     ws.send_binary(msgpack.packb({"action": "subscribe", "quotes": add}))
             self._quote_subs = wanted
+            self.coverage["quote_subscription_requests"] = int(self.coverage.get("quote_subscription_requests", 0)) + 1
+            if add:
+                self.quote_stream_status = "PENDING"
         except Exception as exc:
+            self.quote_stream_status = "UNAVAILABLE"
+            self.coverage["quote_subscription_send_failures"] = int(self.coverage.get("quote_subscription_send_failures", 0)) + 1
             print(f"报价订阅失败 {type(exc).__name__}", flush=True)
 
     def recent(self, start: pd.Timestamp, end: pd.Timestamp) -> list[dict]:
@@ -671,8 +709,12 @@ class Recorder:
                      "prev_oi": dict(self.oi.oi), "prev_oi_day": self.oi.loaded_day,
                      "prev_oi_sources": dict(self.oi.sources),
                      "ocim01": self.ocim01.values(), "quote_events": list(self.quote_events),
+                     "quote_stream_status": self.quote_stream_status,
+                     "quote_symbols_requested": len(self._quote_subs),
+                     "quote_symbols_acknowledged": self.quote_symbols_acknowledged,
                      "coverage": dict(self.coverage)}
             meta = dict(self.meta)
+        self.quote_journal.flush()
         tmp = self.out.with_suffix(".tmp")
         tmp.write_bytes(sides.seal(state))
         tmp.replace(self.out)
@@ -722,6 +764,7 @@ class Recorder:
             ws.send_binary(msgpack.packb({"action": "subscribe", "trades": ["*"]}))
             expect("subscription")
             self._ws = ws
+            self.quote_stream_status = "PENDING"
             try:
                 self.sync_quote_subscriptions()
             except Exception:
@@ -743,9 +786,12 @@ class Recorder:
         finally:
             self._ws = None
             self._quote_subs = set()
+            if self.quote_stream_status not in {"UNAVAILABLE", "NO_SUBSCRIBED_CONTRACTS"}:
+                self.quote_stream_status = "DISCONNECTED"
             ws.close()
 
     def run(self, until: pd.Timestamp) -> None:
+        self.refresh()  # select focus contracts before opening the existing OPRA socket
         done = threading.Event()
 
         def saver():
