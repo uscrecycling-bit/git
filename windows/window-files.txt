@@ -19,6 +19,8 @@ quant_lab/ocim_v3/live.py
 quant_lab/ocim_v3/net_quote.py
 quant_lab/ocim_v3/pairing.py
 quant_lab/ocim_v3/quotes.py
+quant_lab/ocim_v3/recording.py
+quant_lab/ocim_v3/archive.py
 quant_lab/ocim_v3/risk.py
 quant_lab/ocim_v3/sidecar.py
 quant_lab/ocim_v3/templates.py

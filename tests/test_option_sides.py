@@ -16,7 +16,9 @@ def test_direction():
     assert sd.direction("C", 18.6, 1000, None) == sd.direction("C", 18.6, 1000, [0, 18.6, 1000]) == "unk"
     assert sd.direction("C", 19.0, 1000, q) == "unk"  # 报价已经变了
     assert sd.direction("C", 18.6, 1000, [18.4, 18.6, 1000 + sd.MAX_AFTER_NS + 1]) == "unk"
-    assert sd.direction("C", 18.6, 10**12, q) == "bull"  # 早于成交且仍是最新报价
+    assert sd.direction("C", 18.6, 1000, [18.4, 18.6, 1001]) == "unk"  # 成交后报价不当实时方向
+    assert sd.direction("C", 18.6, 10**12, q) == "unk"  # 过期的成交前报价硬门控
+    assert sd.direction("C", 18.6, 1000, q, quote_received_at=2000, trade_received_at=1500) == "unk"
 
 
 def test_seal_and_load(monkeypatch):
@@ -122,7 +124,7 @@ def test_prior_quote_used_only_when_after_quote_moved(monkeypatch, tmp_path):
     monkeypatch.setattr(rec.lm, "session", lambda: S())
     r = rec.Recorder(tmp_path / "s.enc")
     s = 1_000_000_000
-    r.seen["C"].append(([1.0, 1.2, ns - 5 * s], ns - s))
+    r.seen["C"].append(([1.0, 1.2, ns - 400_000_000], ns - s))
     r.seen["C"].append(([1.5, 1.7, ns + 1], ns + s))
     r.quote("C", ns, 1.2, 10000)
     assert r.quotes[sd.key("C", ns, 1.2, 10000)][:2] == [1.0, 1.2] and r.how["成交前"] == 1

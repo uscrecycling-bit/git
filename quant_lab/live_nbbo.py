@@ -96,6 +96,48 @@ def parse_latest_quote(raw) -> dict | None:
     }
 
 
+def parse_snapshot_pit(snap: dict | None, *, spot: float | None = None) -> dict:
+    """Point-in-time IV / Greeks / underlying from an OPRA snapshot. Missing stays null."""
+    snap = snap if isinstance(snap, dict) else {}
+    greeks = snap.get("greeks") if isinstance(snap.get("greeks"), dict) else {}
+    iv = _finite(snap.get("impliedVolatility", snap.get("implied_volatility", snap.get("iv"))))
+    delta = _finite(greeks.get("delta", snap.get("delta")))
+    gamma = _finite(greeks.get("gamma", snap.get("gamma")))
+    vega = _finite(greeks.get("vega", snap.get("vega")))
+    theta = _finite(greeks.get("theta", snap.get("theta")))
+    under = snap.get("underlying") if isinstance(snap.get("underlying"), dict) else {}
+    under_px = _finite(
+        snap.get(
+            "underlyingPrice",
+            snap.get(
+                "underlying_price",
+                under.get("price", under.get("p", (under.get("latestTrade") or {}).get("p") if isinstance(under.get("latestTrade"), dict) else None)),
+            ),
+        )
+    )
+    if under_px is None:
+        under_px = _finite(spot)
+    quote = parse_latest_quote(snap.get("latestQuote") or snap.get("latest_quote") or {})
+    asof = quote["quote_ts"] if quote else parse_quote_ns(snap.get("t") or snap.get("asof"))
+    flags = []
+    if iv is None:
+        flags.append("IV_UNAVAILABLE")
+    if None in (delta, gamma, vega, theta):
+        flags.append("GREEKS_UNAVAILABLE")
+    if under_px is None:
+        flags.append("UNDERLYING_PRICE_UNAVAILABLE")
+    return {
+        "iv": iv,
+        "delta": delta,
+        "gamma": gamma,
+        "vega": vega,
+        "theta": theta,
+        "underlying_price": under_px,
+        "greeks_asof": asof,
+        "data_quality": flags,
+    }
+
+
 def parse_snapshot_quotes(snapshots: dict | None) -> list[tuple[str, dict]]:
     """Extract valid latestQuote rows from an OPRA snapshots payload."""
     out: list[tuple[str, dict]] = []
@@ -104,6 +146,8 @@ def parse_snapshot_quotes(snapshots: dict | None) -> list[tuple[str, dict]]:
             continue
         parsed = parse_latest_quote(snap.get("latestQuote") or snap.get("latest_quote") or {})
         if parsed:
+            parsed = dict(parsed)
+            parsed.update(parse_snapshot_pit(snap))
             out.append((str(symbol), parsed))
     return out
 
@@ -144,11 +188,21 @@ class CausalQuoteBook:
         if not parsed or not symbol:
             return False
         q_ns = int(parsed["quote_ts"])
+        pit = {
+            "iv": parsed.get("iv"),
+            "delta": parsed.get("delta"),
+            "gamma": parsed.get("gamma"),
+            "vega": parsed.get("vega"),
+            "theta": parsed.get("theta"),
+            "underlying_price": parsed.get("underlying_price"),
+            "greeks_asof": parsed.get("greeks_asof", q_ns),
+        }
         row = (
             [float(parsed["bid"]), float(parsed["ask"]), q_ns],
             int(recorded_ns if recorded_ns is not None else q_ns),
             parsed.get("bid_size"),
             parsed.get("ask_size"),
+            pit,
         )
         with self._lock:
             buf = self._rows[str(symbol)]
@@ -190,11 +244,14 @@ class CausalQuoteBook:
         chosen = None
         with self._lock:
             rows = list(self._rows.get(str(symbol), ()))
-        for packed, _got, bid_size, ask_size in rows:
+        for item in rows:
+            packed = item[0]
             q_ns = packed[2] if len(packed) > 2 else None
             if q_ns is None or int(q_ns) > int(trade_ns):
                 continue
             if chosen is None or int(q_ns) >= int(chosen[2]):
+                bid_size = item[2] if len(item) > 2 else None
+                ask_size = item[3] if len(item) > 3 else None
                 chosen = [packed[0], packed[1], int(q_ns), bid_size, ask_size]
         if chosen is None:
             return None
@@ -203,6 +260,25 @@ class CausalQuoteBook:
             if age_ms > float(max_age_ms):
                 return None
         return chosen[:3]
+
+    def lookup_pit(self, symbol: str, trade_ns: int) -> dict | None:
+        """PIT IV/Greeks from the latest snapshot with quote_ts <= trade_ts. Never uses a later snapshot."""
+        chosen = None
+        chosen_ns = None
+        with self._lock:
+            rows = list(self._rows.get(str(symbol), ()))
+        for item in rows:
+            packed = item[0]
+            q_ns = packed[2] if len(packed) > 2 else None
+            if q_ns is None or int(q_ns) > int(trade_ns):
+                continue
+            pit = item[4] if len(item) > 4 and isinstance(item[4], dict) else {}
+            asof = pit.get("greeks_asof", q_ns)
+            if asof is not None and int(asof) > int(trade_ns):
+                continue
+            if chosen is None or int(q_ns) >= int(chosen_ns or 0):
+                chosen, chosen_ns = dict(pit), int(q_ns)
+        return chosen
 
 
 def lookup_causal_quote(
@@ -321,6 +397,12 @@ def record_from_row(row: dict, order: dict | None = None) -> dict | None:
         "quote_ts": int(q_ns),
         "bid_size": row.get("bid_size"),
         "ask_size": row.get("ask_size"),
+        "underlying_price": row.get("underlying_price"),
+        "iv": row.get("iv"),
+        "delta": row.get("delta"),
+        "gamma": row.get("gamma"),
+        "vega": row.get("vega"),
+        "theta": row.get("theta"),
         "ocim_direction": order.get("ocim_direction") or row.get("ocim_direction") or "",
         "ocim_tier": order.get("ocim_tier") or row.get("ocim_tier") or "",
         "ocim_strategy": order.get("ocim_structure") or order.get("ocim_strategy") or row.get("ocim_strategy") or "",
