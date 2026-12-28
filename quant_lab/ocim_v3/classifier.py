@@ -286,6 +286,24 @@ def classify_group(
 
     if aggressor == "UNKNOWN" and not native_pkg:
         match = refine_two_leg_vol(match, None)
+        # Unique delta-neutral packages stay NEUT from structure. Verticals,
+        # synthetics, and risk reversals still need a causal package quote.
+        if match.complete and match.structure_type in {"BOX", "IRON_CONDOR", "IRON_BUTTERFLY"}:
+            return row(
+                structure_type=match.structure_type,
+                direction_label="NEUT",
+                direction_source="STRUCTURE_DELTA",
+                evidence_grade="D",
+                direction_confidence=0.35,
+                structure_confidence=match.confidence,
+                volatility_label="NONE",
+                quote_age_ms=net.quote_age_ms,
+                lambda_value=net.lam,
+                quote_source=net.source,
+                reason_code="STRUCTURE_NEUTRAL",
+                financing_candidate=match.financing_candidate,
+                notes="Verified delta-neutral structure; package aggressor quote absent",
+            )
         return row(
             structure_type=match.structure_type,
             structure_confidence=match.confidence,

@@ -280,13 +280,44 @@ def moneyness_of(right: str, strike: float, spot: float | None) -> str:
     return "ITM" if strike > spot else "OTM"
 
 
+def _quote_ns(value) -> int | None:
+    if value is None or value == "":
+        return None
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value
+    if isinstance(value, float):
+        return None if value != value else int(value)
+    text = str(value).strip()
+    if not text:
+        return None
+    try:
+        return int(text)
+    except ValueError:
+        try:
+            return sides.trade_ns(text)
+        except Exception:
+            return None
+
+
 def _quote_tuple(q) -> tuple[float | None, float | None, int | None]:
     if not q:
         return None, None, None
+    if isinstance(q, dict):
+        bid = q.get("bp", q.get("bid"))
+        ask = q.get("ap", q.get("ask"))
+        q_ns = _quote_ns(q.get("t", q.get("quote_ts_ns", q.get("quote_ns", q.get("q_ns", q.get("quote_ts"))))))
+        return bid, ask, q_ns
     bid = q[0] if len(q) > 0 else None
     ask = q[1] if len(q) > 1 else None
-    q_ns = int(q[2]) if len(q) > 2 and q[2] is not None else None
+    q_ns = _quote_ns(q[2]) if len(q) > 2 else None
     return bid, ask, q_ns
+
+
+def causal_quote_ready(q, trade_ns: int | None) -> bool:
+    bid, ask, q_ns = _quote_tuple(q)
+    return bid is not None and ask is not None and q_ns is not None and trade_ns is not None and q_ns <= int(trade_ns)
 
 
 def _lag_ms(trade_ns: int | None, quote_ns: int | None) -> int | None:
@@ -511,11 +542,19 @@ def make_order(legs: list[dict], trade_date: str | None = None) -> dict | None:
     first, floor = legs[0], lm.OPT_MIN_BY.get(legs[0]["ticker"], lm.OPT_MIN)
     if all(x["deep"] for x in legs) or sum(x["money"] for x in legs) < floor:
         return None
+    quotes = {}
+    for x in legs:
+        bid, ask, q_ns = _quote_tuple(x.get("q"))
+        if (bid is None or ask is None or q_ns is None) and x.get("symbol"):
+            bid = bid if bid is not None else x.get("bid")
+            ask = ask if ask is not None else x.get("ask")
+            q_ns = q_ns if q_ns is not None else _quote_ns(x.get("quote_ts_ns", x.get("quote_ns", x.get("q_ns"))))
+        x["q"] = [bid, ask, q_ns]
+        quotes[x["symbol"]] = x["q"]
     trades = [{"ticker": x["ticker"], "ns": first["ns"], "time": first["time"], "multi": x["multi"], "symbol": x["symbol"], "size": x["size"],
                "money": x["money"], "side": x["side"], "bid": x["q"][0], "ask": x["q"][1]} for x in legs]
     got = cn.group(trades)[0]
     side = SIDES.get(got["lean"], "combo") if first["multi"] else first["side"]
-    quotes = {x["symbol"]: x["q"] for x in legs}
     leg_ns = {x["symbol"]: x["ns"] for x in legs}
     leg_hows = {x["symbol"]: x.get("how", "") for x in legs}
     leg_codes = {x["symbol"]: x.get("codes", "") for x in legs}
@@ -1213,6 +1252,7 @@ class Tape:
         self.option_fallback_day = None
         self.known: dict[str, float] = {}  # 已经从开盘补过的合约
         self.quotes: dict[str, deque] = defaultdict(lambda: deque(maxlen=90))
+        self.quote_watch: set[str] = set()  # 组合腿合约：出现后一直记报价，下一笔才能用成交前盘口
         self.recorded: dict[str, list] = {}
         self.recorded_meta: dict = {}  # 录制端 meta（quote_source / prev_oi / cum_vol），旧快照没有就是空
         self.paths: dict[str, pd.Series] = {}
@@ -1237,9 +1277,12 @@ class Tape:
         """定方向，记下用的买卖价和报价时间 q[2]（ns）；GitHub 录到的优先，其次窗口自己记的。判不出就保持原样。"""
         q = self.quote(row["symbol"], row["ns"], row["price"], row["size"])
         if q:
-            q_ns = int(q[2]) if len(q) > 2 and q[2] is not None else None
-            side = sides.direction(row["right"], row["price"], row["ns"], q)
-            row["q"] = [q[0], q[1], q_ns]
+            bid, ask, q_ns = _quote_tuple(q)
+            if bid is None or ask is None or q_ns is None or q_ns > int(row["ns"]):
+                return
+            packed = [bid, ask, q_ns]
+            side = sides.direction(row["right"], row["price"], row["ns"], packed)
+            row["q"] = packed
             if side != "unk":
                 row["side"] = side
 
@@ -1252,15 +1295,15 @@ class Tape:
         """
         recorded = self.recorded.get(sides.key(symbol, ns, price, size))
         if recorded:
-            rec_ns = int(recorded[2]) if len(recorded) > 2 and recorded[2] is not None else None
-            if rec_ns is not None and rec_ns <= ns:
-                return list(recorded)
+            bid, ask, rec_ns = _quote_tuple(recorded)
+            if rec_ns is not None and rec_ns <= ns and bid is not None and ask is not None:
+                return [bid, ask, rec_ns]
         prior = None
         for row, got in reversed(list(self.quotes.get(symbol, ()))):
-            q_ns = int(row[2]) if len(row) > 2 and row[2] is not None else None
+            bid, ask, q_ns = _quote_tuple(row)
             if q_ns is None or q_ns > ns:
                 continue
-            prior = list(row) if got >= ns - PRIOR_NS else None
+            prior = [bid, ask, q_ns] if got >= ns - PRIOR_NS else None
             break
         return prior
 
@@ -1288,6 +1331,8 @@ class Tape:
             "how": t.get("how") or cn.how(" ".join(self.how.get(c, "") for c in t.get("codes", ""))),
             "ultra": ultra("option", ticker, t["premium"])}
         self.judge(row)
+        if t.get("multi"):
+            self.quote_watch.add(t["symbol"])
         self._note_opt_print(t["symbol"], ns, float(t["price"]))
         return (t["symbol"], ns, t["price"], t["size"]), row
 
@@ -1327,6 +1372,15 @@ class Tape:
         self.made = (self.options.changed, time.time())
         groups: dict[tuple, list[dict]] = defaultdict(list)
         rows = self.options.all()
+        refreshed = False
+        for r in rows:
+            if not causal_quote_ready(r.get("q"), r.get("ns")):
+                before = tuple(r.get("q") or ())
+                self.judge(r)
+                if tuple(r.get("q") or ()) != before:
+                    refreshed = True
+        if refreshed:
+            self.options.changed += 1
         if HAS_OCIM_V3 and classify_rows:
             by_id = {r["id"]: r for r in rows}
             multi_rows = [r for r in rows if r.get("multi")]
@@ -1504,7 +1558,17 @@ class Tape:
     def snap(self, symbols: list[str]) -> None:
         r = lm.session().get(f"{of.BASE}/quotes/latest", params={"symbols": ",".join(symbols), "feed": "opra"}, headers=ad._headers(), timeout=5)
         r.raise_for_status()
-        got = {c: [q["bp"], q["ap"], sides.trade_ns(q["t"])] for c, q in r.json()["quotes"].items()}
+        got = {}
+        for c, q in (r.json().get("quotes") or {}).items():
+            bid, ask, q_ns = _quote_tuple(q if isinstance(q, dict) else q)
+            if bid is None or ask is None or q_ns is None:
+                continue
+            try:
+                got[c] = [float(bid), float(ask), int(q_ns)]
+            except (TypeError, ValueError):
+                continue
+        if not got:
+            return
         # 用行情自己的时间，不用电脑时钟：电脑慢几秒也不会判错
         self.market_ns = max([self.market_ns, *(q[2] for q in got.values())])
         for c, q in got.items():
@@ -1708,9 +1772,15 @@ class Tape:
                 if kind == "option":
                     qt_raw = x.get("报价时间")
                     ql_raw = x.get("报价延迟ms")
-                    if isinstance(qt_raw, str) and qt_raw.strip():
+                    if qt_raw is not None and pd.notna(qt_raw) and str(qt_raw).strip() != "":
+                        raw = str(qt_raw).strip()
                         try:
-                            q_ns = sides.trade_ns(pd.Timestamp(f"{day} {qt_raw.strip()}", tz=ad.NY))
+                            stamp_at = pd.Timestamp(raw)
+                            if stamp_at.tzinfo is None and (" " in raw or "T" in raw):
+                                stamp_at = pd.Timestamp(raw, tz=ad.NY)
+                            elif stamp_at.tzinfo is None:
+                                stamp_at = pd.Timestamp(f"{day} {raw}", tz=ad.NY)
+                            q_ns = sides.trade_ns(stamp_at)
                         except Exception:
                             q_ns = None
                     elif ql_raw is not None and pd.notna(ql_raw) and str(ql_raw).strip() != "":
@@ -1719,7 +1789,16 @@ class Tape:
                             q_ns = row["ns"] + int(round(float(ql_raw) * 1_000_000))
                         except Exception:
                             q_ns = None
-                row["q"] = [float(x["买价"]), float(x["卖价"]), q_ns] if kind == "option" else [float(x["买价"]), float(x["卖价"])]
+                    archive_q = [float(x["买价"]), float(x["卖价"]), q_ns]
+                    if q_ns is not None and q_ns <= int(row["ns"]):
+                        row["q"] = archive_q
+                    elif causal_quote_ready(row.get("q"), row.get("ns")):
+                        pass  # 存档缺报价时间时，保留窗口已经记下的因果报价
+                    else:
+                        recovered = self.quote(row["symbol"], row["ns"], row["price"], row["size"])
+                        row["q"] = recovered if recovered else archive_q
+                else:
+                    row["q"] = [float(x["买价"]), float(x["卖价"])]
             if kind == "option":
                 row["how"] = row["how"] or got[1]["how"]
                 row["codes"] = row.get("codes") or got[1].get("codes", "")
@@ -1881,7 +1960,9 @@ class Tape:
             if self.option_live():
                 money = {c: v for part in list(self.traded.values()) for c, v in part.items()}
                 top = sorted(money, key=money.get, reverse=True)[:POLL_TOP]
-                list(pools["quote"].map(self.snap, [top[i:i + 100] for i in range(0, len(top), 100)]))
+                extra = [r["symbol"] for r in self.options.all() if r.get("multi")]
+                names = list(dict.fromkeys([*top, *extra, *self.quote_watch]))
+                list(pools["quote"].map(self.snap, [names[i:i + 100] for i in range(0, len(names), 100)]))
 
         def dark(n):
             self.poll_dark(WIDE if n % 10 == 0 else OVERLAP)

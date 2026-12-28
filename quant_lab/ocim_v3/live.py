@@ -64,20 +64,96 @@ STRUCTURE_EN = {
 }
 
 
+def _as_float(value) -> float | None:
+    if value is None or value == "":
+        return None
+    try:
+        out = float(value)
+    except (TypeError, ValueError):
+        return None
+    return out if out == out else None
+
+
+def _as_quote_ns(value) -> int | None:
+    """Parse quote timestamps from ns ints, Alpaca ISO strings, or pandas-like values."""
+    if value is None or value == "":
+        return None
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value
+    if isinstance(value, float):
+        if value != value:
+            return None
+        return int(value)
+    text = str(value).strip()
+    if not text:
+        return None
+    if text.isdigit() or (text[0] == "-" and text[1:].isdigit()):
+        return int(text)
+    try:
+        import pandas as pd
+
+        ts = pd.Timestamp(text)
+        if ts.tzinfo is None:
+            ts = ts.tz_localize("UTC")
+        return int(ts.as_unit("ns").value)
+    except Exception:
+        return None
+
+
+def _quote_mapping(raw) -> tuple[object, object, object]:
+    if not isinstance(raw, dict):
+        return None, None, None
+    bid = raw.get("bp", raw.get("bid", raw.get("bid_price")))
+    ask = raw.get("ap", raw.get("ask", raw.get("ask_price")))
+    ts = raw.get(
+        "t",
+        raw.get(
+            "quote_ts_ns",
+            raw.get("quote_ns", raw.get("q_ns", raw.get("quote_ts", raw.get("timestamp")))),
+        ),
+    )
+    return bid, ask, ts
+
+
 def _quote_fields(row: dict) -> tuple[float | None, float | None, int | None]:
-    q = row.get("q") or (None, None, None)
-    bid = q[0] if len(q) > 0 else None
-    ask = q[1] if len(q) > 1 else None
-    q_ns = int(q[2]) if len(q) > 2 and q[2] is not None else None
-    try:
-        bid = float(bid) if bid is not None else None
-    except (TypeError, ValueError):
-        bid = None
-    try:
-        ask = float(ask) if ask is not None else None
-    except (TypeError, ValueError):
-        ask = None
-    return bid, ask, q_ns
+    """Read causal bid/ask/quote_ts from live_tape legs or disk-replayed quote dicts."""
+    q = row.get("q")
+    bid = ask = q_ns = None
+    if isinstance(q, dict):
+        bid, ask, q_ns = _quote_mapping(q)
+    elif isinstance(q, (list, tuple)):
+        bid = q[0] if len(q) > 0 else None
+        ask = q[1] if len(q) > 1 else None
+        q_ns = q[2] if len(q) > 2 else None
+    if bid is None:
+        bid = row.get("bid")
+    if ask is None:
+        ask = row.get("ask")
+    if q_ns is None:
+        q_ns = row.get(
+            "quote_ts_ns",
+            row.get("quote_ns", row.get("q_ns", row.get("quote_ts"))),
+        )
+    quotes = row.get("quotes")
+    if (bid is None or ask is None or q_ns is None) and isinstance(quotes, dict):
+        nested = quotes.get(row.get("symbol"))
+        if isinstance(nested, dict):
+            n_bid, n_ask, n_ts = _quote_mapping(nested)
+        elif isinstance(nested, (list, tuple)):
+            n_bid = nested[0] if len(nested) > 0 else None
+            n_ask = nested[1] if len(nested) > 1 else None
+            n_ts = nested[2] if len(nested) > 2 else None
+        else:
+            n_bid = n_ask = n_ts = None
+        if bid is None:
+            bid = n_bid
+        if ask is None:
+            ask = n_ask
+        if q_ns is None:
+            q_ns = n_ts
+    return _as_float(bid), _as_float(ask), _as_quote_ns(q_ns)
 
 
 def row_to_print(row: dict, spot: float | None = None) -> Print:
