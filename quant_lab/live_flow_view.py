@@ -749,7 +749,8 @@ def dark_display_totals(rows: list[dict], totals: list[dict]) -> list[dict]:
         if not dark_big_enough(r):
             continue
         t = str(r.get("ticker"))
-        b = by.setdefault(t, {"n": 0, "money": 0.0, "bull": 0.0, "bear": 0.0, "unk": 0.0, "ultra": 0})
+        b = by.setdefault(t, {"n": 0, "money": 0.0, "bull": 0.0, "bear": 0.0, "unk": 0.0, "ultra": 0,
+                             "buy_n": 0, "sell_n": 0, "ultra_buy": 0, "ultra_sell": 0, "big_buy": 0, "big_sell": 0, "latest": ""})
         s = dark_side(r)
         if s["dir"] not in ("buy", "sell") and not s["delayed"]:
             continue  # 隐藏的正常未分类单不计入
@@ -757,13 +758,29 @@ def dark_display_totals(rows: list[dict], totals: list[dict]) -> list[dict]:
         b["n"] += 1
         b["money"] += money
         b[{"buy": "bull", "sell": "bear"}.get(s["dir"], "unk")] += money
-        b["ultra"] += 1 if r.get("ultra") else 0
+        ultra = bool(r.get("ultra")) or money >= 50_000_000
+        b["ultra"] += 1 if ultra else 0
+        if s["dir"] == "buy":
+            b["buy_n"] += 1
+            b["big_buy"] += 1
+            if ultra:
+                b["ultra_buy"] += 1
+        elif s["dir"] == "sell":
+            b["sell_n"] += 1
+            b["big_sell"] += 1
+            if ultra:
+                b["ultra_sell"] += 1
+        stamp = str(r.get("time") or "")[:8]
+        if stamp > b["latest"]:
+            b["latest"] = stamp
     old = {str(b.get("ticker")): b for b in totals or []}
     out = []
     for t, b in by.items():
         base = dict(old.get(t) or {"ticker": t})
         base.update({"n": b["n"], "money": round(b["money"], 2), "bull": round(b["bull"], 2), "bear": round(b["bear"], 2),
-                     "unk": round(b["unk"], 2), "mid": 0.0, "combo": 0.0, "pin": 0.0, "ultra": b["ultra"]})
+                     "unk": round(b["unk"], 2), "mid": 0.0, "combo": 0.0, "pin": 0.0, "ultra": b["ultra"],
+                     "buy_n": b["buy_n"], "sell_n": b["sell_n"], "ultra_buy": b["ultra_buy"], "ultra_sell": b["ultra_sell"],
+                     "big_buy": b["big_buy"], "big_sell": b["big_sell"], "latest": b["latest"]})
         out.append(base)
     return out
 

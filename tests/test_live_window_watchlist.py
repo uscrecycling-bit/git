@@ -155,8 +155,12 @@ def test_html_watchlist_controls_and_renamed_title():
     assert "<h1>SQRC看盘</h1>" in HTML
     assert "实时大单" not in HTML
     assert 'id="watch"' in HTML and 'id="watchin"' in HTML and 'id="watchform"' in HTML
+    assert 'id="watchbtn"' in HTML and 'id="watchpop"' in HTML and 'hidden' in HTML
+    assert "自选股" in HTML
     assert "/api/watchlist/add" in HTML and "/api/watchlist/remove" in HTML
     assert "data-rm" in HTML and "添加" in HTML
+    assert HTML.index('id="watchbtn"') < HTML.index("</header>")
+    assert 'id="watch"' not in HTML.split("<header>")[1].split("</header>")[0]
     for keep in ('id="tabs"', 'id="top"', "SMA", "1e6", "SWEEP"):
         assert keep in HTML
     py = (ROOT / "scripts" / "live_window.py").read_text(encoding="utf-8")
