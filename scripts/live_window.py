@@ -1470,9 +1470,10 @@ def open_sealed(blob: bytes) -> dict:
     u = padding.PKCS7(128).unpadder()
     try:
         plain = d.update(blob[16:]) + d.finalize()
-        return json.loads(u.update(plain) + u.finalize())
+        unpacked = u.update(plain) + u.finalize()
     except ValueError:
         raise ValueError("这台电脑的 Alpaca 钥匙和 GitHub 上的不同，盘中方向用窗口自己记的") from None
+    return sides.decode_plain(unpacked)
 
 
 def connect_github(tape) -> None:
