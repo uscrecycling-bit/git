@@ -142,27 +142,42 @@ class EncryptedQuoteJournal:
                     os.fsync(stream.fileno())
 
     def append(self, event: dict) -> None:
+        # Keep the WebSocket reader path memory-only; the recorder's journal
+        # flusher performs compression/encryption/fsync off the receive thread.
         with self.lock:
             self.pending.append(dict(event))
-            if len(self.pending) >= self.batch_size:
-                self.flush()
 
     def flush(self) -> int:
         with self.lock:
             if not self.pending:
                 return 0
             batch, self.pending = self.pending, []
-            payload = json.dumps(batch, ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode("utf-8")
-            encrypted = self.seal(gzip.compress(payload, compresslevel=6, mtime=0))
-            if not encrypted or len(encrypted) > MAX_FRAME:
-                self.pending = batch + self.pending
-                raise ValueError("encrypted quote-journal frame is empty or too large")
-            frame = struct.pack(">I", len(encrypted)) + encrypted
+        frames: list[bytes] = []
+        offset = 0
+        try:
+            while offset < len(batch):
+                width = min(self.batch_size, len(batch) - offset)
+                while True:
+                    chunk = batch[offset : offset + width]
+                    payload = json.dumps(chunk, ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode("utf-8")
+                    encrypted = self.seal(gzip.compress(payload, compresslevel=6, mtime=0))
+                    if encrypted and len(encrypted) <= MAX_FRAME:
+                        frames.append(struct.pack(">I", len(encrypted)) + encrypted)
+                        offset += width
+                        break
+                    if width <= 1:
+                        raise ValueError("encrypted quote-journal frame is empty or too large")
+                    width = max(1, width // 2)
             with self.path.open("ab") as stream:
-                stream.write(frame)
+                for frame in frames:
+                    stream.write(frame)
                 stream.flush()
                 os.fsync(stream.fileno())
             return len(batch)
+        except Exception:
+            with self.lock:
+                self.pending = batch[offset:] + self.pending
+            raise
 
     def read_all(self) -> list[dict]:
         with self.lock:

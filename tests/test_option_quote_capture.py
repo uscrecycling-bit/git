@@ -141,3 +141,12 @@ def test_recorder_journals_all_quote_messages_before_validity_filter(tmp_path, m
     assert saved[2]["validity"] == "INVALID" and "ask_missing" in saved[2]["missing_reason"]
     assert instance.coverage["raw_quote_events"] == 3
     assert instance.coverage["invalid_raw_quotes"] == 2
+
+
+def test_quote_journal_append_does_not_write_on_receiver_path(tmp_path):
+    path = tmp_path / "quotes.enc"
+    journal = EncryptedQuoteJournal(path, _seal, _unseal, batch_size=1)
+    journal.append({"event_id": "queued"})
+    assert not path.exists()
+    assert journal.flush() == 1
+    assert journal.read_all() == [{"event_id": "queued"}]

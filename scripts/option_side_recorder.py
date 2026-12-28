@@ -138,7 +138,7 @@ class Recorder:
         self.ocim01_path: Path | None = out.with_name(out.stem + ".ocim01.jsonl")
         self.ocim01 = RecordBook()
         self.quote_events: list[dict] = []  # bounded compatibility ring; complete raw stream is journaled separately
-        self.quote_journal = EncryptedQuoteJournal(out.with_name(out.stem + ".quotes.enc"), sides.seal, sides.unseal)
+        self.quote_journal = EncryptedQuoteJournal(out.with_name(out.stem + ".quotes.enc"), sides.seal, sides.unseal, batch_size=4096)
         self.quote_occurrence = 0
         self.quote_stream_status = "NOT_STARTED"
         self.quote_symbols_acknowledged = 0
@@ -148,7 +148,8 @@ class Recorder:
                          "collisions": 0, "missing_companion": 0, "snapshot_fail": 0, "http_429": 0,
                          "raw_quote_events": 0, "invalid_raw_quotes": 0, "quote_subscription_requests": 0,
                          "quote_subscription_send_failures": 0, "quote_symbols_requested": 0,
-                         "quote_symbols_acknowledged": 0, "quote_stream_error_codes": []}
+                         "quote_symbols_acknowledged": 0, "quote_journal_flush_failures": 0,
+                         "quote_stream_error_codes": []}
         self._prewarm_i = 0
         self._quote_subs: set[str] = set()
         self._ws = None
@@ -714,7 +715,11 @@ class Recorder:
                      "quote_symbols_acknowledged": self.quote_symbols_acknowledged,
                      "coverage": dict(self.coverage)}
             meta = dict(self.meta)
-        self.quote_journal.flush()
+        try:
+            self.quote_journal.flush()
+        except Exception as exc:
+            self.coverage["quote_journal_flush_failures"] = int(self.coverage.get("quote_journal_flush_failures", 0)) + 1
+            print(f"原始盘口 journal 写入失败 {type(exc).__name__}", flush=True)
         tmp = self.out.with_suffix(".tmp")
         tmp.write_bytes(sides.seal(state))
         tmp.replace(self.out)
@@ -797,8 +802,19 @@ class Recorder:
         def saver():
             while not done.wait(5):
                 self.save()
+
+        def quote_saver():
+            while not done.wait(1):
+                try:
+                    self.quote_journal.flush()
+                except Exception as exc:
+                    self.coverage["quote_journal_flush_failures"] = int(self.coverage.get("quote_journal_flush_failures", 0)) + 1
+                    print(f"原始盘口 journal 写入失败 {type(exc).__name__}", flush=True)
+
         t = threading.Thread(target=saver, daemon=True)
+        qt = threading.Thread(target=quote_saver, daemon=True)
         t.start()
+        qt.start()
         threading.Thread(target=self.load_oi, daemon=True).start()
         for job in (self.refresher, self.poll, self.sweeper):
             threading.Thread(target=job, args=(done,), daemon=True).start()
@@ -822,11 +838,12 @@ class Recorder:
             print(f"补漏失败 {type(exc).__name__}", flush=True)
         done.set()
         t.join()
+        qt.join()
         self.ocim01.mark_final(time.time_ns())
         self.save()
         total = (f"录到 {len(self.quotes)} 笔报价（成交时 {self.how['成交时']}、成交前 {self.how['成交前']}、成交后 {self.how['成交后']}、"
                  f"补回 {self.how['补回']}、缓存 {self.how['缓存']}、平滑 {self.how['平滑']}），没取到 {self.missed} 笔，断线 {self.drops} 次")
-        print(f"结束：{total}", flush=True)
+        print(f"结束：{total}；raw_q={self.coverage.get('raw_quote_events', 0)}，invalid_q={self.coverage.get('invalid_raw_quotes', 0)}，quote_status={self.quote_stream_status}，requested={self.coverage.get('quote_symbols_requested', 0)}，ack={self.coverage.get('quote_symbols_acknowledged', 0)}，journal_failures={self.coverage.get('quote_journal_flush_failures', 0)}", flush=True)
         if self.started:
             notify(f"📼 期权录制{'上午班' if until.hour < 13 else '下午班'}结束：{total}")
 
