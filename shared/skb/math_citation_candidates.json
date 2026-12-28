@@ -50123,5 +50123,130 @@
     "doi": "10.1016/s0927-5398(97)00004-2",
     "title": "Intraday periodicity and volatility persistence in financial markets",
     "category": "financial_math"
+  },
+  {
+    "doi": "10.1016/s0045-7949(98)00131-x",
+    "title": "A review of homogenization and topology optimization I—homogenization theory for media with periodic structure",
+    "category": "optimization"
+  },
+  {
+    "doi": "10.1016/s0161-6420(01)00812-0",
+    "title": "Circumscribed choroidal hemangioma Clinical manifestations and factors predictive of visual outcome in 200 consecutive cases",
+    "category": "information_theory"
+  },
+  {
+    "doi": "10.1016/0022-2860(72)80063-2",
+    "title": "Matrix isolation laser Raman spectroscopy: a Raman and infrared spectral study including Raman polarisation data for the co-condensation reaction of Pd",
+    "category": "random_matrix"
+  },
+  {
+    "doi": "10.1016/s0140-6736(99)08415-9",
+    "title": "Stress hyperglycaemia and increased risk of death after myocardial infarction in patients with and without diabetes: a systematic overview",
+    "category": "extreme_value"
+  },
+  {
+    "doi": "10.1016/0009-2614(90)87014-i",
+    "title": "The multi-configurational time-dependent Hartree approach",
+    "category": "signal_processing"
+  },
+  {
+    "doi": "10.1016/0883-2927(96)00027-3",
+    "title": "Prediction of solid/liquid distribution coefficients of radiocaesium in soils and sediments. Part one: a simplified procedure for the solid phase characterisation",
+    "category": "statistical_learning"
+  },
+  {
+    "doi": "10.1016/0584-8547(91)80164-x",
+    "title": "Combining data from independent chemical analysis methods",
+    "category": "numerical_analysis"
+  },
+  {
+    "doi": "10.1016/s0021-9673(00)94781-2",
+    "title": "Comparative study of zorbax bio series GF 250 and GF 450 and TSK-Gel 3000 SW and SWXL columns in size-exclusion chromatography of proteins",
+    "category": "nonlinear_dynamics"
+  },
+  {
+    "doi": "10.1016/0301-0104(77)85129-x",
+    "title": "Theory of magnetic field modulation of radical recombination reactions.1",
+    "category": "graph_game"
+  },
+  {
+    "doi": "10.1016/s0196-8904(97)10037-1",
+    "title": "Performance and optimization criteria for forward and reverse quantum Stirling cycles",
+    "category": "optimal_transport"
+  },
+  {
+    "doi": "10.1016/s0736-5845(01)00024-2",
+    "title": "Robot calibration using a 3D vision-based measurement system with a single camera",
+    "category": "probability"
+  },
+  {
+    "doi": "10.1016/0009-2614(73)80267-2",
+    "title": "Mass spectrometric evidence for the very high stability f gaseous ThIr and ThPt and method of calculating dissociation energies of diatomic intermetallic compounds with multiple bonds",
+    "category": "statistics"
+  },
+  {
+    "doi": "10.1016/0009-2614(73)80290-8",
+    "title": "Evidence for multiple-state emission from ruthenium(II) complexes",
+    "category": "statistics"
+  },
+  {
+    "doi": "10.1016/0039-9140(75)80196-2",
+    "title": "A chlorate ion-selective electrode based on a poly(vinyl chloride)—matrix membrane",
+    "category": "linear_algebra"
+  },
+  {
+    "doi": "10.1016/0009-2614(83)87082-1",
+    "title": "Agreement between the gelation and molecular dynamics models of the hydrogen-bond network in water",
+    "category": "linear_algebra"
+  },
+  {
+    "doi": "10.1016/0584-8539(68)80212-0",
+    "title": "Vibrational spectra of benzene derivatives—IV. Methylphenyl sulphide, diphenyl sulphide, diphenyl disulphide and diphenyl sulphoxide",
+    "category": "calculus"
+  },
+  {
+    "doi": "10.1016/0022-2860(78)85027-3",
+    "title": "The electronic structure of heteroaromatic molecules; ab initio calculations and photoelectron spectra for the aza derivatives of benzo[c] furan, benzo [c] thiophen, N-methyl isoindole and related compounds",
+    "category": "calculus"
+  },
+  {
+    "doi": "10.1016/0009-2614(80)85325-5",
+    "title": "Theoretical studies of photodissociation and rydbergization in the first triplet state (3s3A″2) of ammonia",
+    "category": "time_series"
+  },
+  {
+    "doi": "10.1016/0009-2614(77)80480-6",
+    "title": "The excited state absorption kinetics of anthrone at 533 nm",
+    "category": "time_series"
+  },
+  {
+    "doi": "10.1016/s0009-2614(89)87395-6",
+    "title": "A fifth-order perturbation comparison of electron correlation theories",
+    "category": "stochastic_processes"
+  },
+  {
+    "doi": "10.1016/0022-0728(87)80001-3",
+    "title": "Steady state current flow in solid binary electrolyte cells",
+    "category": "stochastic_processes"
+  },
+  {
+    "doi": "10.1016/0022-0728(93)87008-j",
+    "title": "Use of dynamically adaptive grid techniques for the solution of electrochemical kinetic equations",
+    "category": "stochastic_calculus"
+  },
+  {
+    "doi": "10.1007/s100240010171",
+    "title": "Omenn's Syndrome: Differential Diagnosis in Infants with Erythroderma and Immunodeficiency",
+    "category": "stochastic_calculus"
+  },
+  {
+    "doi": "10.1016/s0020-7225(98)00050-0",
+    "title": "Radiative transfer and transport phenomena in stochastic media",
+    "category": "financial_math"
+  },
+  {
+    "doi": "10.1016/s0304-405x(01)00062-9",
+    "title": "Stock option plans for non-executive employees",
+    "category": "financial_math"
   }
 ]
