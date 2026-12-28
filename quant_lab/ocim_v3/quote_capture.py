@@ -131,15 +131,20 @@ class EncryptedQuoteJournal:
         self.batch_size = max(1, int(batch_size))
         self.pending: list[dict] = []
         self.lock = threading.RLock()
+        self.flush_lock = threading.Lock()
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        if self.path.exists():
-            data = self.path.read_bytes()
-            _rows, valid_end = iter_frames(data, unseal, tolerate_trailing=True)
-            if valid_end != len(data):
-                with self.path.open("r+b") as stream:
-                    stream.truncate(valid_end)
-                    stream.flush()
-                    os.fsync(stream.fileno())
+        self._repair_incomplete_tail()
+
+    def _repair_incomplete_tail(self) -> None:
+        if not self.path.exists():
+            return
+        data = self.path.read_bytes()
+        _rows, valid_end = iter_frames(data, self.unseal, tolerate_trailing=True)
+        if valid_end != len(data):
+            with self.path.open("r+b") as stream:
+                stream.truncate(valid_end)
+                stream.flush()
+                os.fsync(stream.fileno())
 
     def append(self, event: dict) -> None:
         # Keep the WebSocket reader path memory-only; the recorder's journal
@@ -148,41 +153,53 @@ class EncryptedQuoteJournal:
             self.pending.append(dict(event))
 
     def flush(self) -> int:
-        with self.lock:
-            if not self.pending:
-                return 0
-            batch, self.pending = self.pending, []
-        frames: list[bytes] = []
-        offset = 0
-        try:
-            while offset < len(batch):
-                width = min(self.batch_size, len(batch) - offset)
-                while True:
-                    chunk = batch[offset : offset + width]
-                    payload = json.dumps(chunk, ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode("utf-8")
-                    encrypted = self.seal(gzip.compress(payload, compresslevel=6, mtime=0))
-                    if encrypted and len(encrypted) <= MAX_FRAME:
-                        frames.append(struct.pack(">I", len(encrypted)) + encrypted)
-                        offset += width
-                        break
-                    if width <= 1:
-                        raise ValueError("encrypted quote-journal frame is empty or too large")
-                    width = max(1, width // 2)
-            with self.path.open("ab") as stream:
-                for frame in frames:
-                    stream.write(frame)
-                stream.flush()
-                os.fsync(stream.fileno())
-            return len(batch)
-        except Exception:
+        with self.flush_lock:
             with self.lock:
-                self.pending = batch[offset:] + self.pending
-            raise
+                if not self.pending:
+                    return 0
+                batch, self.pending = self.pending, []
+            frames: list[tuple[bytes, int]] = []
+            offset = 0
+            persisted = 0
+            try:
+                while offset < len(batch):
+                    width = min(self.batch_size, len(batch) - offset)
+                    while True:
+                        chunk = batch[offset : offset + width]
+                        payload = json.dumps(chunk, ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode("utf-8")
+                        encrypted = self.seal(gzip.compress(payload, compresslevel=6, mtime=0))
+                        if encrypted and len(encrypted) <= MAX_FRAME:
+                            frames.append((struct.pack(">I", len(encrypted)) + encrypted, offset + width))
+                            offset += width
+                            break
+                        if width <= 1:
+                            raise ValueError("encrypted quote-journal frame is empty or too large")
+                        width = max(1, width // 2)
+                self._repair_incomplete_tail()
+                with self.path.open("ab") as stream:
+                    for frame, end_offset in frames:
+                        written = stream.write(frame)
+                        if written != len(frame):
+                            raise OSError("short quote-journal frame write")
+                        stream.flush()
+                        os.fsync(stream.fileno())
+                        persisted = end_offset
+                return len(batch)
+            except Exception:
+                # A failed append may leave only the final frame truncated. Repair it
+                # before requeueing; replay of a fully written frame is safe and its
+                # stable event_id lets the private archive deduplicate downstream.
+                try:
+                    self._repair_incomplete_tail()
+                except Exception:
+                    pass
+                with self.lock:
+                    self.pending = batch[persisted:] + self.pending
+                raise
 
     def read_all(self) -> list[dict]:
-        with self.lock:
-            self.flush()
-            if not self.path.exists():
-                return []
-            rows, _ = iter_frames(self.path.read_bytes(), self.unseal)
-            return rows
+        self.flush()
+        if not self.path.exists():
+            return []
+        rows, _ = iter_frames(self.path.read_bytes(), self.unseal)
+        return rows
