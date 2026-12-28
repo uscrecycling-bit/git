@@ -116,6 +116,7 @@ def parse_snapshot_pit(snap: dict | None, *, spot: float | None = None) -> dict:
     gamma = _finite(greeks.get("gamma", snap.get("gamma")))
     vega = _finite(greeks.get("vega", snap.get("vega")))
     theta = _finite(greeks.get("theta", snap.get("theta")))
+    rho = _finite(greeks.get("rho", snap.get("rho")))
     under = snap.get("underlying") if isinstance(snap.get("underlying"), dict) else {}
     under_px = _finite(
         snap.get(
@@ -143,6 +144,7 @@ def parse_snapshot_pit(snap: dict | None, *, spot: float | None = None) -> dict:
         "gamma": gamma,
         "vega": vega,
         "theta": theta,
+        "rho": rho,
         "underlying_price": under_px,
         "greeks_asof": asof,
         "data_quality": flags,
