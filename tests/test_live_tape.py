@@ -292,7 +292,7 @@ def test_first_trade_of_cold_contract_gets_side(tape, monkeypatch):
             tape.market_ns = now
             tape.quotes[s].append(([9.0, 10.0, at], now))
         return run
-    for at, want in ((ns - 1, "bull"), (ns + 10**9, "bull"), (ns + 3 * 10**9, "unk")):  # 早于成交、晚 1 秒可用，晚 3 秒不猜
+    for at, want in ((ns - 1, "bull"), (ns + 10**9, "unk"), (ns + 3 * 10**9, "unk")):  # 只用成交前报价；成交后报价不用
         tape.options, tape.quotes = lt.Book(), lt.defaultdict(lt.deque)
         monkeypatch.setattr(tape, "snap", snap(at))
         tape.fetch_options([s], tape.opt_bounds[0], True)
