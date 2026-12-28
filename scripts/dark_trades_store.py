@@ -18,7 +18,9 @@ from quant_lab import alpaca_data as ad  # noqa: E402
 from quant_lab import darkpool_board as db  # noqa: E402
 from quant_lab import live_monitor as lm  # noqa: E402
 from quant_lab import sip_sessions as ss  # noqa: E402
-from quant_lab.live_tape import AFTER, NIGHT  # noqa: E402
+from quant_lab.live_tape import AFTER  # noqa: E402
+
+NIGHT = pd.Timedelta(hours=12, minutes=30)  # 存档窗口算法未改；看盘夜盘从 20:00 起
 
 NAMES = [*dark_names(), "PANW", "BIL"]  # 盘中窗口不看这两只，存档照存，方便和用户的图核对
 FLOOR = 1_000_000  # 存档门槛

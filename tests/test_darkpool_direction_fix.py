@@ -236,8 +236,8 @@ def test_flow_chart_ignores_prints_below_1m():
 def test_html_dark_list_filters_and_no_unknown_total_column():
     html = (ROOT / "scripts" / "live_window.html").read_text(encoding="utf-8")
     assert "darkDir(r)!=='unk'||!!(r.dark||{}).delayed" in html
-    assert '<th class="r">BUY</th><th class="r">SELL</th></tr></thead><tbody id="dt">' in html
-    assert "money0(b.mid+b.unk+(b.combo||0))" not in html.split("const totDark=")[1].split("\n")[0]
+    assert "Ultra BigTrades (≥$50M)" in html and "Total notional" in html and 'tbody id="dt"' in html
+    assert "money0(b.mid+b.unk+(b.combo||0))" not in html.split("const totDark=")[1].split("function darkRows")[0]
 
 
 def test_daily_direction_only_counts_prints_at_least_1m():

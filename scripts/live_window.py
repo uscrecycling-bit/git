@@ -971,6 +971,179 @@ def ticker_overview_payload(source, symbol: str) -> dict:
         return {"symbol": str(symbol or "").upper(), "error": "unavailable"}
 
 
+DAY_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+_hist_lock = threading.Lock()
+_hist_days: dict = {"at": 0.0, "days": None}
+_hist_payload: dict[str, dict] = {}
+HIST_DAYS_TTL = 60.0
+
+
+def _tape_of(source):
+    return source.tape if isinstance(source, Demo) else source
+
+
+def local_archive_bytes(box: str, day: str) -> bytes | None:
+    for folder in (ROOT / "data" / box, ROOT / box):
+        path = folder / f"{day}.csv"
+        if path.is_file():
+            return path.read_bytes()
+    return None
+
+
+def local_archive_days(box: str) -> list[str]:
+    days = []
+    for folder in (ROOT / "data" / box, ROOT / box):
+        if folder.is_dir():
+            days.extend(p.stem for p in folder.glob("20*.csv") if DAY_RE.fullmatch(p.stem))
+    return days
+
+
+def attach_local_archive(tape) -> None:
+    """没有 GitHub 时仍可读仓库或本机已有的派生 CSV；不克隆私库。"""
+    prev = getattr(tape, "archive", None)
+    prev_list = getattr(tape, "archive_list", None)
+
+    def archive(box, day):
+        got = prev(box, day) if prev else None
+        return got if got is not None else local_archive_bytes(box, day)
+
+    def archive_list(box):
+        days = []
+        if prev_list:
+            try:
+                days.extend(prev_list(box) or [])
+            except Exception:  # noqa: BLE001
+                pass
+        days.extend(local_archive_days(box))
+        return sorted({str(d)[:10] for d in days if DAY_RE.fullmatch(str(d)[:10])}, reverse=True)
+
+    tape.archive = archive
+    tape.archive_list = archive_list
+
+
+def list_history_days(source) -> list[str]:
+    now = time.time()
+    with _hist_lock:
+        if _hist_days["days"] is not None and now - _hist_days["at"] < HIST_DAYS_TTL:
+            return list(_hist_days["days"])
+    tape = _tape_of(source)
+    days: set[str] = set()
+    if isinstance(source, Demo):
+        days.add(time.strftime("%Y-%m-%d"))
+    for box in ("option_trades", "darkpool_trades"):
+        if getattr(tape, "archive_list", None):
+            try:
+                days.update(str(d)[:10] for d in (tape.archive_list(box) or []) if DAY_RE.fullmatch(str(d)[:10]))
+            except Exception:  # noqa: BLE001
+                pass
+        days.update(local_archive_days(box))
+        if getattr(tape, "archive", None):
+            for guess in (getattr(tape, "opt_day", None), getattr(tape, "day", None)):
+                if guess and DAY_RE.fullmatch(str(guess)[:10]):
+                    try:
+                        if tape.archive(box, str(guess)[:10]):
+                            days.add(str(guess)[:10])
+                    except Exception:  # noqa: BLE001
+                        pass
+    out = sorted(days, reverse=True)
+    with _hist_lock:
+        _hist_days.update(at=now, days=out)
+    return list(out)
+
+
+def reset_history_cache() -> None:
+    with _hist_lock:
+        _hist_days.update(at=0.0, days=None)
+        _hist_payload.clear()
+
+
+def _history_bounds(day: str):
+    try:
+        tape = lt.Tape([])
+        return tape.bounds_for_day(day)
+    except Exception:  # noqa: BLE001
+        return (lt.pd.Timestamp(f"{day} 09:30", tz=lt.ad.NY), lt.pd.Timestamp(f"{day} 16:00", tz=lt.ad.NY))
+
+
+def _scratch_history_tape(source, day: str):
+    src = _tape_of(source)
+    tape = lt.Tape(list(getattr(src, "dark_names", None) or dark_names()))
+    tape.set_watchlist(current_watchlist())
+    bounds = _history_bounds(day)
+    tape.reset_stock(day, bounds)
+    tape.reset_option(day, bounds)
+    tape.archive = getattr(src, "archive", None) or local_archive_bytes
+    tape.archive_list = getattr(src, "archive_list", None)
+    tape.multi, tape.void = set(getattr(src, "multi", ()) or ()), set(getattr(src, "void", ()) or ())
+    tape.how = dict(getattr(src, "how", {}) or {})
+    tape.reconcile("option", day, bounds)
+    tape.reconcile("dark", day, bounds)
+    tape.combine()
+    return tape
+
+
+def history_payload(source, day: str) -> dict:
+    day = str(day or "")[:10]
+    if not DAY_RE.fullmatch(day):
+        return {"error": "bad day", "day": day}
+    with _hist_lock:
+        cached = _hist_payload.get(day)
+        if cached is not None:
+            return dict(cached)
+    if isinstance(source, Demo) and day == time.strftime("%Y-%m-%d"):
+        state = live_state_payload(source)
+        state = state | {"history": True, "history_day": day, "live": False, "option_live": False}
+        with _hist_lock:
+            _hist_payload[day] = state
+        return dict(state)
+    tape = _scratch_history_tape(source, day)
+    base = filter_watchlist_state(tape.state())
+    dark_all = [lt.slim_dark(r) for r in tape.dark.all() if str(r.get("ticker") or "").upper() in set(current_watchlist())]
+    walls = fv.sanitize_walls(base.get("gex_walls") or {})
+    base = attach_flow_views(base | {"gex_walls": walls}, dark_all)
+    orders = []
+    today = lt.date.fromisoformat(day)
+    for o in list(tape.orders or []):
+        slim = lt.slim_order(o, spot=None, today=today, volume_map=tape.volume, oi_map=tape.oi, meta_map=tape.recorded_meta)
+        orders.append(slim | {"flow": fv.flow_view(slim)})
+    allow = set(current_watchlist())
+    orders = [r for r in orders if str(r.get("ticker") or "").upper() in allow]
+    tops = fv.top_flows(orders)
+    state = base | {
+        "version": "",
+        "history": True,
+        "history_day": day,
+        "live": False,
+        "option_live": False,
+        "day": day,
+        "option_day": day,
+        "watchlist": current_watchlist(),
+        "flow": {"tide": fv.tide_bundle(orders), "history": [], "top_inflow": tops["inflow"],
+                 "top_outflow": tops["outflow"], "dark_top": fv.dark_top(base.get("dark_total") or []), "day": day,
+                 "oi_change": {"prior_day": None, "today": None, "rows": []}},
+        "dark_flow": {"tide": fv.dark_tide_bundle(dark_all), "history": [], "totals": fv.dark_daily_totals(dark_all)},
+        "market_bar": {},
+        "market_sentiment": {},
+    }
+    with _hist_lock:
+        _hist_payload[day] = state
+    return dict(state)
+
+
+def live_state_payload(source) -> dict:
+    page = ROOT / "scripts" / "live_window.html"
+    base = filter_watchlist_state(source.state())
+    walls = fv.sanitize_walls(base.get("gex_walls") or {})
+    if not isinstance(source, Demo):
+        attach_smas(walls, "ticker")
+    base = attach_flow_views(base | {"gex_walls": walls}, all_dark_rows(source))
+    return base | {"version": hashlib.sha256(page.read_bytes()).hexdigest()[:12], "market_bar": market_bar(source, base),
+                   "market_sentiment": market_sentiment(source),
+                   "flow": flow_payload(source, base),
+                   "dark_flow": dark_flow_payload(source),
+                   "watchlist": current_watchlist()}
+
+
 def hosts(port: int) -> set[str]:
     """允许的网址：本机，加上用户自己 Tailscale 网络里的这台电脑（手机用，WINDOW_HOST 由 window.ps1 给）。
 
@@ -1011,18 +1184,16 @@ def server(source, port: int) -> ThreadingHTTPServer:
                 return self.reply(200, "text/html; charset=utf-8", page.read_bytes())
             if self.path.split("?", 1)[0] == "/api/watchlist":
                 return self.reply(200, "application/json", json.dumps(watchlist_payload(), ensure_ascii=False).encode())
-            if self.path == "/data":
-                base = filter_watchlist_state(source.state())
-                walls = fv.sanitize_walls(base.get("gex_walls") or {})  # 离现价过远的 Gamma Flip（如 QQQ 350）不显示
-                if not isinstance(source, Demo):
-                    attach_smas(walls, "ticker")
-                base = attach_flow_views(base | {"gex_walls": walls}, all_dark_rows(source))
-                state = base | {"version": hashlib.sha256(page.read_bytes()).hexdigest()[:12], "market_bar": market_bar(source, base),
-                                "market_sentiment": market_sentiment(source),
-                                "flow": flow_payload(source, base),
-                                "dark_flow": dark_flow_payload(source),
-                                "watchlist": current_watchlist()}  # 换了新版，开着的页面自己刷新
+            if self.path in ("/data", "/api/state"):
+                state = live_state_payload(source)  # 换了新版，开着的页面自己刷新
                 return self.reply(200, "application/json", json.dumps(state, ensure_ascii=False, separators=(",", ":")).encode())
+            if self.path.split("?", 1)[0] == "/api/history/days":
+                return self.reply(200, "application/json", json.dumps({"days": list_history_days(source)}, ensure_ascii=False).encode())
+            if self.path.split("?", 1)[0] == "/api/history":
+                from urllib.parse import parse_qs, urlsplit
+                day = (parse_qs(urlsplit(self.path).query).get("day") or [""])[0]
+                got = history_payload(source, day)
+                return self.reply(400 if got.get("error") else 200, "application/json", json.dumps(got, ensure_ascii=False, separators=(",", ":")).encode())
             if self.path == "/api/oi_change":
                 return self.reply(200, "application/json", json.dumps(oi_change_payload(source), ensure_ascii=False).encode())
             if self.path == "/api/dark_flow_history":
@@ -1139,6 +1310,29 @@ def connect_github(tape) -> None:
     tape.archive = lambda box, day: call(f"{DATA}/contents/{box}/{day}.csv", "-H", "Accept: application/vnd.github.raw")
     tape.snapshots = snapshots
 
+    def archive_list(box: str) -> list[str]:
+        days, page_no = [], 1
+        while page_no <= 20:
+            raw = call(f"{DATA}/contents/{box}?per_page=100&page={page_no}")
+            if not raw:
+                break
+            try:
+                items = json.loads(raw)
+            except Exception:  # noqa: BLE001
+                break
+            if not isinstance(items, list) or not items:
+                break
+            for item in items:
+                name = str((item or {}).get("name") or "")
+                if name.endswith(".csv") and DAY_RE.fullmatch(name[:10]):
+                    days.append(name[:10])
+            if len(items) < 100:
+                break
+            page_no += 1
+        return days
+
+    tape.archive_list = archive_list
+
 
 def check(tape, minutes: float) -> int:
     end, last = time.time() + minutes * 60, ""
@@ -1172,6 +1366,7 @@ def main() -> int:
         source = lt.Tape(dark_names())
         source.set_watchlist(current_watchlist())
         connect_github(source)
+        attach_local_archive(source)
         if a.check:
             source.start(threading.Event())
             return check(source, a.check)
