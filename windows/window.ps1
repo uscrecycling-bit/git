@@ -3,7 +3,7 @@ param([string]$Home2 = "$env:USERPROFILE\sqrc", [switch]$Demo, [switch]$Quiet)
 $ErrorActionPreference = "Stop"
 $app = "$Home2\window"
 $url = "http://127.0.0.1:8765"
-function Up { try { (Invoke-WebRequest -UseBasicParsing $url -TimeoutSec 2).Content -like "*实时大单*" } catch { $false } }
+function Up { try { $c = (Invoke-WebRequest -UseBasicParsing $url -TimeoutSec 2).Content; $c -like "*SQRC看盘*" -or $c -like "*实时大单*" } catch { $false } }
 if (-not (Up)) {
     $keys = Import-Clixml "$Home2\window-keys.xml"
     foreach ($k in $keys.Keys) { Set-Item "env:$k" ([Net.NetworkCredential]::new("", $keys[$k]).Password.Trim()) }

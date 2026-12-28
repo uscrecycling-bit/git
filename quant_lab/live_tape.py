@@ -81,6 +81,12 @@ OCIM_DIR_MAP = {
     "NEUTRAL": ("Neutral", "combo"),
 }
 ROOT_OF = {r: t for t in lm.OPTIONS for r in lm.ROOTS.get(t, (t,))}
+NO_STOCK = frozenset(lm.INDEX_PROXY)  # 指数没有股票成交，暗池不查 SPX / NDX
+
+
+def roots_for(names) -> dict[str, str]:
+    """期权根代码 → 标的。SPX 同时收 SPXW。"""
+    return {r: t for t in names for r in lm.ROOTS.get(t, (t,))}
 
 
 # 「异常大单」筛选（用户 2026-12-25；参考 Unusual Whales 的 flow 习惯）：
@@ -1105,7 +1111,10 @@ class Book:
 
 class Tape:
     def __init__(self, dark_names: list[str]):
-        self.dark_names = dark_names
+        self.dark_names = list(dark_names)
+        self.option_names = list(lm.OPTIONS)  # 默认仍扫原来的期权名单；窗口会改成当前监控名单
+        self.root_of = dict(ROOT_OF)
+        self._names_lock = threading.RLock()
         self.multi, self.void = set(), set()
         self.how: dict[str, str] = {}  # 条件码 → 怎么成交的
         self.index: list[dict] = []
@@ -1114,6 +1123,20 @@ class Tape:
         self.archive = self.snapshots = None  # 读私库存档、读 GitHub 盘中录制；由 live_window 提供，没有也能用
         self.reset_stock(None, None)
         self.reset_option(None, None)
+
+    def snapshot_names(self) -> tuple[list[str], list[str], dict[str, str]]:
+        with self._names_lock:
+            return list(self.dark_names), list(self.option_names), dict(self.root_of)
+
+    def set_watchlist(self, symbols: list[str]) -> None:
+        """窗口增删股票后立刻改内存名单：暗池和期权下一轮就按新名单取数，不用重启。"""
+        names = [str(s).strip().upper() for s in symbols or [] if str(s).strip()]
+        names = [s for s in dict.fromkeys(names) if "/" not in s]  # BTC/USD 这类加密货币不走 SIP / OPRA
+        dark = [s for s in names if s not in NO_STOCK]
+        with self._names_lock:
+            self.option_names = names
+            self.dark_names = dark
+            self.root_of = roots_for(names)
 
     def reset_stock(self, day: str | None, bounds) -> None:
         self.day, self.bounds, self.dark, self.dark_done = day, bounds, Book(), set()
@@ -1170,7 +1193,10 @@ class Tape:
     def option_trade(self, t: dict) -> tuple[tuple, dict] | None:
         """一笔原始成交 （≥20 万）→ 一行；deep = 深度价内。"""
         k, ns = of.parse(t["symbol"]), sides.trade_ns(t["time"])
-        ticker = ROOT_OF[of.OCC.match(t["symbol"])[1]]
+        matched = of.OCC.match(t["symbol"])
+        ticker = self.snapshot_names()[2].get(matched[1]) if matched else None
+        if not ticker:
+            return None
         if t["premium"] < of.BIG:
             return None
         at = pd.Timestamp(t["time"]).tz_convert(ad.NY)
@@ -1476,7 +1502,7 @@ class Tape:
         now, end = pd.Timestamp.now(tz=ad.NY), self.bounds[1] + AFTER
         start = max(self.bounds[0] - NIGHT, now - pd.Timedelta(seconds=back))
         if start < end:
-            self.dark_trades(self.dark_names, start, min(now + pd.Timedelta(seconds=30), end))
+            self.dark_trades(self.snapshot_names()[0], start, min(now + pd.Timedelta(seconds=30), end))
 
     def backfill_dark(self, symbol: str) -> None:
         self.dark_trades([symbol], self.bounds[0] - NIGHT, min(pd.Timestamp.now(tz=ad.NY), self.bounds[1] + AFTER))
@@ -1496,7 +1522,7 @@ class Tape:
         for x in d.to_dict("records"):
             at = pd.Timestamp(f"{day} {x['时间']}", tz=ad.NY)
             if kind == "option":
-                if x["代码"] not in lm.OPTIONS:
+                if x["代码"] not in self.snapshot_names()[1]:
                     continue
                 codes_val = x["条件码"] if isinstance(x.get("条件码"), str) else ""
                 got = self.option_trade({"symbol": x["合约"], "premium": float(x["成交额"]), "size": x["张数"], "price": float(x["价格"]), "multi": x["组合单"] == "是", "time": at.isoformat(),
@@ -1509,7 +1535,7 @@ class Tape:
                     at = pd.Timestamp(f"{start.date()} {x['时间']}", tz=ad.NY)
                     at += pd.Timedelta(days=1) if at < start else pd.Timedelta(0)
                 money = float(x["价格"]) * float(x["股数"])
-                if x["代码"] not in self.dark_names or x["作废"] == "是" or money < DARK_BIG:
+                if x["代码"] not in self.snapshot_names()[0] or x["作废"] == "是" or money < DARK_BIG:
                     continue
                 ns = sides.trade_ns(at)
                 key = (x["代码"], x["时间"], float(x["价格"]), int(x["股数"]))
@@ -1600,7 +1626,7 @@ class Tape:
         self.index = rows
 
     def refresh_paths(self) -> None:
-        names = list(dict.fromkeys(lm.INDEX_PROXY.get(t, (t, 1))[0] for t in lm.OPTIONS))
+        names = list(dict.fromkeys(lm.INDEX_PROXY.get(t, (t, 1))[0] for t in self.snapshot_names()[1]))
         end = min(pd.Timestamp.now(tz=ad.NY), self.opt_bounds[1])
         if end <= self.opt_bounds[0]:
             return
@@ -1673,7 +1699,7 @@ class Tape:
         def chains(n):
             live, day = self.option_live(), self.opt_day
             if live or chain_day[0] != day:
-                list(pools["chain"].map(self.scan_chain, list(ROOT_OF)))
+                list(pools["chain"].map(self.scan_chain, list(self.snapshot_names()[2])))
                 chain_day[0] = None if live else day
 
         def options(n):
@@ -1690,7 +1716,7 @@ class Tape:
             self.poll_dark(WIDE if n % 10 == 0 else OVERLAP)
 
         def history(n):
-            todo = [s for s in self.dark_names if s not in self.dark_done]
+            todo = [s for s in self.snapshot_names()[0] if s not in self.dark_done]
             list(pools["dark"].map(self.backfill_dark, todo))
 
         def recorded(n):
@@ -1764,5 +1790,5 @@ class Tape:
         return {"day": self.day, "option_day": self.opt_day, "now": now.strftime("%H:%M:%S"), "top": TOP, "live": self.active(), "index": self.index,
                 "options": recent(self.orders, pack_option), "dark": recent(dark, slim_dark),
                 "option_total": total(self.orders, contracts=True), "dark_total": total(dark), "errors": sorted(self.err), "lag": round(lag[len(lag) // 2], 1) if lag else None,
-                "option_live": self.option_live(), "option_sync": self.option_sync, "dark_sync": self.dark_sync, "option_ready": bool(self.known), "gex_walls": self.gex_walls(), "dark_ready": f"{len(self.dark_done)}/{len(self.dark_names)}"
-                if len(self.dark_done) < len(self.dark_names) else "", "stale": self.active() and bool(self.ok) and time.time() - self.ok.get("暗池", 0) > 30}
+                "option_live": self.option_live(), "option_sync": self.option_sync, "dark_sync": self.dark_sync, "option_ready": bool(self.known), "gex_walls": self.gex_walls(), "dark_ready": f"{len(self.dark_done)}/{len(self.snapshot_names()[0])}"
+                if len(self.dark_done) < len(self.snapshot_names()[0]) else "", "stale": self.active() and bool(self.ok) and time.time() - self.ok.get("暗池", 0) > 30}

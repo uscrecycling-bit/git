@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#0b0d10"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black"><meta name="apple-mobile-web-app-title" content="实时大单"><title>实时大单</title>
+<html lang="zh"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#0b0d10"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black"><meta name="apple-mobile-web-app-title" content="SQRC看盘"><title>SQRC看盘</title>
 <style>
 :root{--bg:#0b0d10;--card:#12161b;--line:#232a32;--fg:#e8edf2;--dim:#8b96a3;--up:#3ddc84;--down:#ff5a5f;--hot:#f5c451}
 *{box-sizing:border-box}body{margin:0;height:100vh;display:flex;flex-direction:column;background:var(--bg);color:var(--fg);font:14px/1.45 "Segoe UI","Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}
@@ -290,10 +290,25 @@ main[data-tab=t] #dflow,main[data-tab=o] #dflow{display:none!important}
  .list tr.orow.big10.t-bear>td.oc,.list tr.drow.big10.d-sell>td.dc{box-shadow:inset 6px 0 14px -6px rgba(239,68,68,.85),0 0 10px rgba(239,68,68,.18)}
  #qchips{padding:5px 12px 3px}#qchips button{min-height:34px;font-size:13px}
 }
+#watch{display:flex;align-items:center;gap:6px;min-width:0;padding:3px 10px 4px;border-bottom:1px solid var(--line)}
+#watchchips{display:flex;align-items:center;gap:4px;min-width:0;flex:1 1 auto;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+#watchchips::-webkit-scrollbar{display:none}
+#watch .chip{flex:none;display:inline-flex;align-items:center;gap:2px;padding:1px 4px 1px 7px;border:1px solid var(--line);border-radius:999px;background:#151b23;font:12px/1.5 Consolas,Menlo,monospace;white-space:nowrap}
+#watch .chip b{font-weight:700}
+#watch .chip button{border:0;background:none;color:var(--dim);padding:0 4px;min-height:0;line-height:1.2;font-size:13px}
+#watch .chip button:hover,#watch .chip button:focus-visible{color:var(--down)}
+#watch form{display:flex;align-items:center;gap:4px;flex:none}
+#watch input{width:68px;background:#0e1318;color:var(--fg);border:1px solid var(--line);border-radius:6px;padding:3px 6px;font:12px Consolas,Menlo,monospace;text-transform:uppercase}
+#watch form button{padding:3px 8px;font-size:12px;min-height:26px}
+#watchmsg{flex:none;font-size:11.5px;max-width:9em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#watchmsg:empty{display:none}
+#watch .empty{color:var(--dim);font-size:12px;padding:0 4px}
+@media(max-width:640px){#watch{padding:3px 8px}#watch input{width:62px}#watch form button{min-height:30px}}
 </style></head><body>
-<header><h1>实时大单</h1><span id="state">正在连接…</span><span id="index"></span>
+<header><h1>SQRC看盘</h1><span id="state">正在连接…</span><span id="index"></span>
 <nav><button id="top" title="只看 SPY、QQQ、IWM、SMH、TSLA、SPCX，声音也只为它们响">重点</button><button id="act" title="只看方向清晰（中/高置信）、非场内对敲、报价新鲜且金额 ≥1000 万的大单">异常大单</button><button id="filters" aria-expanded="false" aria-controls="fmore" title="展开或收起更多筛选和设置">筛选<span id="fbadge"></span></button><span id="fmore"><button id="nofr" title="隐藏场内 FLOOR、对敲 CROSS 和展期/移仓的期权单；净流柱同步更新">藏场内/展期</button><button id="oneleg" title="只看只有一条腿的期权单，隐藏多腿价差等组合；不影响暗池">仅单腿</button><button id="byamt" title="按金额从大到小排；关闭时按时间，最新在前">按金额</button><select id="pick" aria-label="选股票"><option value="">全部股票</option></select><button id="sound">声音：关</button></span></nav></header>
 <div id="stickynav"><div id="mkt" aria-label="大盘状态"><div id="mktpills"></div><div id="mktgex" hidden aria-label="SPY Gamma"></div></div>
+<div id="watch" aria-label="监控名单"><div id="watchchips"></div><form id="watchform"><input id="watchin" maxlength="10" placeholder="代码" autocomplete="off" spellcheck="false" aria-label="添加股票代码"><button type="submit">添加</button><button type="button" id="watchreset" title="恢复默认名单">默认</button></form><span id="watchmsg" class="dim"></span></div>
 <div id="tabs"><button data-t="o" class="on">期权</button><button data-t="d">暗池</button><button data-t="t">合计</button></div></div>
 <main data-tab="o">
 <div id="top5" hidden></div>
@@ -698,6 +713,7 @@ function sentimentPills(s){ // CNN Fear & Greed、NAAIM 经理人仓位：缺哪
 function beep(){if(!sound||!ctx)return;[880,1175].forEach((h,i)=>{const o=ctx.createOscillator(),g=ctx.createGain(),t=ctx.currentTime+i*.16;o.frequency.value=h;g.gain.setValueAtTime(.15,t);g.gain.exponentialRampToValueAtTime(.001,t+.15);o.connect(g).connect(ctx.destination);o.start(t);o.stop(t+.16)})}
 function draw(s,fresh){
  tops=s.top;
+ if(Array.isArray(s.watchlist)&&s.watchlist.join()!==watchlist.join())paintWatch(s.watchlist);
  const st=$('state');
  st.textContent=!s.day?'正在连接…':s.errors.includes('准备')&&!s.option_ready?'连接失败，正在重试':s.stale?'⚠️ 数据停了，正在重试':s.live?'● 实时 '+s.now+(s.day!==s.now&&/^\d/.test(s.day)?'（交易日 '+s.day.slice(5)+'）':''):'休市（'+s.day+'）';
  st.className=s.stale||s.errors.includes('准备')?'down':s.live?'up':'dim';
@@ -914,4 +930,38 @@ async function openOverview(sym){
 $('ov').addEventListener('click',e=>{if(e.target===$('ov'))closeOverview()});
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('ov').hidden)closeOverview()});
 document.addEventListener('click',e=>{const b=e.target.closest&&e.target.closest('[data-ov]');if(!b)return;e.preventDefault();e.stopPropagation();openOverview(b.dataset.ov)},true);
+
+// ---------- 监控名单：添加 / 删除股票，写入本机 watchlist.json ----------
+let watchlist=[];
+const TICKER_RE=/^[A-Z0-9.-]{1,10}$/;
+function normTicker(v){const t=String(v||'').trim().toUpperCase();return TICKER_RE.test(t)?t:''}
+function paintWatch(list){
+ watchlist=Array.isArray(list)?list.filter(Boolean):[];
+ const box=$('watchchips');if(!box)return;
+ if(!watchlist.length){box.replaceChildren(el('span','empty','添加股票'));return}
+ const onlyOne=watchlist.length<=1,f=document.createDocumentFragment();
+ for(const t of watchlist){const c=el('span','chip');c.append(el('b','',t));
+  if(!onlyOne){const x=el('button','','×');x.type='button';x.dataset.rm=t;x.title='删除 '+t;x.setAttribute('aria-label','删除 '+t);c.append(x)}
+  f.append(c)}
+ box.replaceChildren(f);
+ const p=$('pick');
+ if(p){const keep=pick;const names=[...new Set([...(last&&last.option_total||[]),...(last&&last.dark_total||[])].map(b=>b.ticker).concat(watchlist))].sort();
+  p.replaceChildren(new Option('全部股票',''),...names.map(n=>new Option(n,n)));p.value=keep&&names.includes(keep)?keep:'';if(p.value!==keep)pick=p.value}
+}
+async function watchApi(path,body){
+ const opt={method:body?'POST':'GET',cache:'no-store',headers:{'Content-Type':'application/json'}};
+ if(body)opt.body=JSON.stringify(body);
+ const r=await fetch(path,opt);const got=await r.json();
+ if(!r.ok||got.ok===false)throw new Error(got.error||'fail');
+ return got;
+}
+function watchNote(t){const m=$('watchmsg');if(m)m.textContent=t||''}
+async function refreshWatch(){try{const got=await watchApi('/api/watchlist');paintWatch(got.symbols||[])}catch(e){}}
+$('watchform').onsubmit=async e=>{e.preventDefault();const t=normTicker($('watchin').value);if(!t){watchNote('代码无效');return}
+ try{const got=await watchApi('/api/watchlist/add',{symbol:t});paintWatch(got.symbols||[]);$('watchin').value='';watchNote(got.duplicate?'已在名单':'');if(last)tickSoon()}catch(err){watchNote(err.message==='full'?'名单已满':'添加失败')}};
+$('watchchips').onclick=async e=>{const b=e.target.closest('button[data-rm]');if(!b)return;if(watchlist.length<=1){watchNote('至少留一只');return}
+ try{const got=await watchApi('/api/watchlist/remove',{symbol:b.dataset.rm});paintWatch(got.symbols||[]);watchNote('');if(pick===b.dataset.rm){pick='';const p=$('pick');if(p)p.value=''}if(last)tickSoon()}catch(err){watchNote(err.message==='last'?'至少留一只':'删除失败')}};
+$('watchreset').onclick=async()=>{try{const got=await watchApi('/api/watchlist/reset',{});paintWatch(got.symbols||[]);watchNote('');if(last)tickSoon()}catch(e){watchNote('恢复失败')}};
+function tickSoon(){fetch('/data',{cache:'no-store'}).then(r=>r.json()).then(s=>{last=s;draw(s,new Set())}).catch(()=>{})}
+refreshWatch();
 </script></body></html>
