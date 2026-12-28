@@ -5,6 +5,7 @@ import gzip
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 
 from quant_lab.ocim_v3.constants import PRODUCTION_WEIGHT
@@ -19,6 +20,17 @@ TABLES = (
     "option_ocim_combos",
     "option_ocim_quality",
 )
+JSONL_TABLES = (
+    "option_ocim_trades",
+    "option_ocim_quotes",
+    "option_ocim_match",
+    "option_ocim_combos",
+)
+# Target well below GitHub's 100 MB blob limit. Every written shard is measured
+# after gzip; a guessed line count is never treated as a size guarantee.
+DEFAULT_MAX_SHARD_BYTES = 45 * 1024 * 1024
+HARD_MAX_SHARD_BYTES = 50 * 1024 * 1024  # files must stay strictly below 50 MB
+_PART_NAME = re.compile(r"^(?P<day>\d{4}-\d{2}-\d{2})\.part(?P<n>\d+)\.jsonl\.gz$")
 
 
 def sha256_bytes(data: bytes) -> str:
@@ -37,9 +49,24 @@ def _atomic_write(path: Path, data: bytes) -> None:
     os.replace(tmp, path)
 
 
+def _row_line(row: dict) -> bytes:
+    return (json.dumps(row, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8")
+
+
+def _gzip_lines(lines: list[bytes]) -> bytes:
+    return gzip.compress(b"".join(lines), compresslevel=6, mtime=0)
+
+
+def normalize_max_shard_bytes(max_shard_bytes: int | None = None) -> int:
+    cap = DEFAULT_MAX_SHARD_BYTES if max_shard_bytes is None else int(max_shard_bytes)
+    if cap <= 0:
+        raise ValueError("max_shard_bytes must be positive")
+    # Keep a 1-byte margin so a shard is never written at exactly 50 MB.
+    return min(cap, HARD_MAX_SHARD_BYTES - 1)
+
+
 def write_jsonl_gz(path: Path, rows: list[dict]) -> str:
-    payload = "".join(json.dumps(row, ensure_ascii=False, separators=(",", ":")) + "\n" for row in rows).encode("utf-8")
-    blob = gzip.compress(payload, compresslevel=6, mtime=0)
+    blob = _gzip_lines([_row_line(row) for row in rows])
     _atomic_write(path, blob)
     return sha256_bytes(blob)
 
@@ -60,6 +87,147 @@ def read_jsonl_gz(path: Path) -> list[dict]:
         if line.strip():
             out.append(json.loads(line))
     return out
+
+
+def list_day_archive_paths(directory: str | Path, day: str) -> list[Path]:
+    """Return `<day>.jsonl.gz` then `<day>.partNNN.jsonl.gz` in numeric order."""
+    directory = Path(directory)
+    day = str(day)[:10]
+    if not directory.is_dir():
+        return []
+    single = directory / f"{day}.jsonl.gz"
+    parts: list[tuple[int, Path]] = []
+    for path in directory.iterdir():
+        match = _PART_NAME.match(path.name)
+        if match and match.group("day") == day and path.is_file():
+            parts.append((int(match.group("n")), path))
+    parts.sort(key=lambda item: item[0])
+    out: list[Path] = []
+    if single.is_file():
+        out.append(single)
+    out.extend(path for _, path in parts)
+    return out
+
+
+def read_day_jsonl(directory: str | Path, day: str) -> list[dict]:
+    """Read a daily table from the legacy single file and/or shard files."""
+    rows: list[dict] = []
+    for path in list_day_archive_paths(directory, day):
+        rows.extend(read_jsonl_gz(path))
+    return rows
+
+
+def _largest_fit_end(lines: list[bytes], start: int, max_bytes: int) -> tuple[int, bytes]:
+    """Largest end index whose gzip payload is <= max_bytes, measuring real size."""
+    n = len(lines)
+    one = _gzip_lines(lines[start:start + 1])
+    if len(one) > max_bytes:
+        # A single JSONL record cannot be split; keep it rather than drop fields.
+        return start + 1, one
+    fit = start + 1
+    blob = one
+    step = 1
+    while fit < n:
+        trial = min(n, fit + step)
+        trial_blob = _gzip_lines(lines[start:trial])
+        if len(trial_blob) <= max_bytes:
+            fit = trial
+            blob = trial_blob
+            if fit == n:
+                return n, blob
+            step *= 2
+            continue
+        lo, hi = fit, trial
+        while lo + 1 < hi:
+            mid = (lo + hi) // 2
+            mid_blob = _gzip_lines(lines[start:mid])
+            if len(mid_blob) <= max_bytes:
+                lo = mid
+                blob = mid_blob
+            else:
+                hi = mid
+        return lo, blob
+    return n, blob
+
+
+def shard_jsonl_blobs(rows: list[dict], max_shard_bytes: int | None = None) -> list[tuple[list[dict], bytes]]:
+    """Split rows so each gzip blob is <= max_shard_bytes, except an oversized singleton."""
+    cap = normalize_max_shard_bytes(max_shard_bytes)
+    if not rows:
+        return [([], _gzip_lines([]))]
+    lines = [_row_line(row) for row in rows]
+    full = _gzip_lines(lines)
+    if len(full) <= cap:
+        return [(rows, full)]
+    out: list[tuple[list[dict], bytes]] = []
+    start = 0
+    n = len(rows)
+    while start < n:
+        end, blob = _largest_fit_end(lines, start, cap)
+        if end <= start:
+            raise RuntimeError("shard packer made no progress")
+        if len(blob) >= HARD_MAX_SHARD_BYTES:
+            raise RuntimeError(f"compressed shard is {len(blob)} bytes; hard limit is < {HARD_MAX_SHARD_BYTES}")
+        out.append((rows[start:end], blob))
+        start = end
+    return out
+
+
+def _part_path(directory: Path, day: str, index: int, width: int) -> Path:
+    return directory / f"{day}.part{index:0{width}d}.jsonl.gz"
+
+
+def write_day_jsonl(
+    directory: str | Path,
+    day: str,
+    rows: list[dict],
+    *,
+    max_shard_bytes: int | None = None,
+) -> dict:
+    """Write a daily table as one file or shards; remove obsolete names afterwards."""
+    directory = Path(directory)
+    day = str(day)[:10]
+    directory.mkdir(parents=True, exist_ok=True)
+    groups = shard_jsonl_blobs(rows, max_shard_bytes)
+    written: list[Path] = []
+    shards_meta = []
+    if len(groups) == 1:
+        path = directory / f"{day}.jsonl.gz"
+        _atomic_write(path, groups[0][1])
+        written.append(path)
+        shards_meta.append({
+            "path": path.name,
+            "sha256": sha256_bytes(groups[0][1]),
+            "bytes": len(groups[0][1]),
+            "rows": len(groups[0][0]),
+        })
+    else:
+        width = max(3, len(str(len(groups))))
+        for i, (chunk, blob) in enumerate(groups, start=1):
+            path = _part_path(directory, day, i, width)
+            _atomic_write(path, blob)
+            written.append(path)
+            shards_meta.append({
+                "path": path.name,
+                "sha256": sha256_bytes(blob),
+                "bytes": len(blob),
+                "rows": len(chunk),
+            })
+    keep = {path.name for path in written}
+    for stale in list_day_archive_paths(directory, day):
+        if stale.name not in keep:
+            stale.unlink()
+    concat = b"".join(path.read_bytes() for path in written)
+    rel_paths = [str(path.relative_to(directory.parent)) for path in written]
+    return {
+        "path": rel_paths[0],
+        "paths": rel_paths,
+        "sha256": sha256_bytes(concat) if len(written) > 1 else shards_meta[0]["sha256"],
+        "rows": len(rows),
+        "bytes": sum(item["bytes"] for item in shards_meta),
+        "sharded": len(written) > 1,
+        "shards": shards_meta,
+    }
 
 
 def quality_summary(trades: list[dict], quotes: list[dict], matches: list[dict], coverage: dict | None = None) -> dict:
@@ -173,6 +341,29 @@ def merge_rows(old: list[dict], new: list[dict], key_fn, prefer) -> list[dict]:
     return out
 
 
+def _load_merged_day(directory: Path, day: str, key_fn, prefer) -> list[dict]:
+    rows: list[dict] = []
+    for path in list_day_archive_paths(directory, day):
+        rows = merge_rows(rows, read_jsonl_gz(path), key_fn, prefer)
+    return rows
+
+
+def _day_has_table(root: Path, table: str, day: str) -> bool:
+    return bool(list_day_archive_paths(root / table, day))
+
+
+def _assert_shard_sizes(root: Path, day: str, max_shard_bytes: int) -> None:
+    cap = normalize_max_shard_bytes(max_shard_bytes)
+    for table in JSONL_TABLES:
+        for path in list_day_archive_paths(root / table, day):
+            size = path.stat().st_size
+            if size >= HARD_MAX_SHARD_BYTES:
+                raise RuntimeError(f"{path} is {size} bytes; OCIM shards must stay < {HARD_MAX_SHARD_BYTES}")
+            rows = read_jsonl_gz(path)
+            if size > cap and len(rows) > 1:
+                raise RuntimeError(f"{path} is {size} bytes; exceeds shard cap {cap}")
+
+
 def write_archive(
     folder: str | Path,
     day: str,
@@ -182,30 +373,29 @@ def write_archive(
     matches: list[dict],
     combos: list[dict],
     coverage: dict | None = None,
+    max_shard_bytes: int | None = None,
 ) -> dict:
     """Write compressed daily tables + manifest. Same-day re-runs merge; identical payloads stay idempotent."""
     root = Path(folder)
     day = str(day)[:10]
-    trades_path = root / "option_ocim_trades" / f"{day}.jsonl.gz"
-    quotes_path = root / "option_ocim_quotes" / f"{day}.jsonl.gz"
-    match_path = root / "option_ocim_match" / f"{day}.jsonl.gz"
-    combos_path = root / "option_ocim_combos" / f"{day}.jsonl.gz"
-    if trades_path.is_file() or quotes_path.is_file() or match_path.is_file() or combos_path.is_file():
-        trades = merge_rows(read_jsonl_gz(trades_path), trades, _trade_merge_key, _prefer_trade)
-        quotes = merge_rows(read_jsonl_gz(quotes_path), quotes, _quote_merge_key, lambda old, new: new)
-        matches = merge_rows(read_jsonl_gz(match_path), matches, _match_merge_key, _prefer_match)
-        combos = merge_rows(read_jsonl_gz(combos_path), combos, _combo_merge_key, _prefer_combo)
+    cap = normalize_max_shard_bytes(max_shard_bytes)
+    trades_dir = root / "option_ocim_trades"
+    quotes_dir = root / "option_ocim_quotes"
+    match_dir = root / "option_ocim_match"
+    combos_dir = root / "option_ocim_combos"
+    if any(_day_has_table(root, table, day) for table in JSONL_TABLES):
+        trades = merge_rows(_load_merged_day(trades_dir, day, _trade_merge_key, _prefer_trade), trades, _trade_merge_key, _prefer_trade)
+        quotes = merge_rows(_load_merged_day(quotes_dir, day, _quote_merge_key, lambda old, new: new), quotes, _quote_merge_key, lambda old, new: new)
+        matches = merge_rows(_load_merged_day(match_dir, day, _match_merge_key, _prefer_match), matches, _match_merge_key, _prefer_match)
+        combos = merge_rows(_load_merged_day(combos_dir, day, _combo_merge_key, _prefer_combo), combos, _combo_merge_key, _prefer_combo)
     quality = quality_summary(trades, quotes, matches, coverage)
     planned = {
-        "option_ocim_trades": (trades_path, trades),
-        "option_ocim_quotes": (quotes_path, quotes),
-        "option_ocim_match": (match_path, matches),
-        "option_ocim_combos": (combos_path, combos),
+        "option_ocim_trades": trades,
+        "option_ocim_quotes": quotes,
+        "option_ocim_match": matches,
+        "option_ocim_combos": combos,
     }
     manifest_path = root / "option_ocim_quality" / f"{day}.manifest.json"
-    files = {}
-    for name, (path, rows) in planned.items():
-        files[name] = {"path": str(path.relative_to(root)), "rows": len(rows)}
     quality_path = root / "option_ocim_quality" / f"{day}.json"
     quality_obj = quality | {"day": day}
     if manifest_path.is_file() and quality_path.is_file():
@@ -213,29 +403,40 @@ def write_archive(
             old = json.loads(manifest_path.read_text(encoding="utf-8"))
             same = old.get("schema_version") == SCHEMA_VERSION and old.get("day") == day
             if same:
-                for name, (path, rows) in planned.items():
-                    if not path.is_file() or read_jsonl_gz(path) != rows:
+                for name, rows in planned.items():
+                    existing = list_day_archive_paths(root / name, day)
+                    if not existing or read_day_jsonl(root / name, day) != rows:
+                        same = False
+                        break
+                    if any(path.stat().st_size > cap and len(read_jsonl_gz(path)) > 1 for path in existing):
+                        same = False
+                        break
+                    if (root / name / f"{day}.jsonl.gz").is_file() and any(
+                        path.name != f"{day}.jsonl.gz" for path in existing
+                    ):
                         same = False
                         break
                 if same and json.loads(quality_path.read_text(encoding="utf-8")) == quality_obj:
+                    _assert_shard_sizes(root, day, cap)
                     return {"idempotent": True, "manifest": old, "day": day}
         except Exception:
             pass
 
-    checksums = {}
-    for name, (path, rows) in planned.items():
-        checksums[name] = write_jsonl_gz(path, rows)
-        files[name]["sha256"] = checksums[name]
+    files = {}
+    for name, rows in planned.items():
+        files[name] = write_day_jsonl(root / name, day, rows, max_shard_bytes=cap)
     q_sum = write_json(quality_path, quality_obj)
     files["option_ocim_quality"] = {"path": str(quality_path.relative_to(root)), "sha256": q_sum, "rows": 1}
     manifest = {
         "schema_version": SCHEMA_VERSION,
         "day": day,
         "production_weight": PRODUCTION_WEIGHT,
+        "max_shard_bytes": cap,
         "files": files,
         "csv_compat": {"option_trades": "19-col unchanged", "option_tickets": "unchanged"},
     }
     write_json(manifest_path, manifest)
+    _assert_shard_sizes(root, day, cap)
     return {"idempotent": False, "manifest": manifest, "day": day}
 
 

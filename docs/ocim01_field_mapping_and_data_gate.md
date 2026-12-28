@@ -54,13 +54,13 @@ Level2 / COB / 原生组合 NBBO：未授权或不存在，明确缺失。
 
 私库目录（旧 19 列 CSV 不改、不覆盖校验失败的旧文件）：
 
-- `option_ocim_trades/<day>.jsonl.gz`
-- `option_ocim_quotes/<day>.jsonl.gz`
-- `option_ocim_match/<day>.jsonl.gz`
-- `option_ocim_combos/<day>.jsonl.gz`
-- `option_ocim_quality/<day>.json` + `<day>.manifest.json`（`schema_version` + SHA-256）
+- `option_ocim_trades/<day>.jsonl.gz`，超过分片上限时改为 `<day>.part001.jsonl.gz`、`<day>.part002.jsonl.gz`…
+- `option_ocim_quotes/<day>.jsonl.gz`（同样可分片）
+- `option_ocim_match/<day>.jsonl.gz`（同样可分片）
+- `option_ocim_combos/<day>.jsonl.gz`（同样可分片）
+- `option_ocim_quality/<day>.json` + `<day>.manifest.json`（`schema_version` + SHA-256；manifest 列出实际文件名、分片校验和与总行数）
 
-写入原子、gzip、按日幂等。`option-sides.yml` 日程不改。`option-trades-store.yml` 只增加私库 sparse 目录，不改 cron。
+写入原子、gzip、按日幂等。小日仍写单个 `<day>.jsonl.gz`。单文件压缩后超过 45 MB 时按实测 gzip 大小分片，每片严格小于 50 MB；从单文件切到分片时删除旧的 `<day>.jsonl.gz` 和多余 `.partNNN`。读取同时接受单文件和分片，按日合并去重，残缺盘口不能盖掉 `CAUSAL_OK`。`option-sides.yml` 日程不改。`option-trades-store.yml` 只增加私库 sparse 目录，不改 cron。
 
 ## 4. 已知阻塞（如实）
 
