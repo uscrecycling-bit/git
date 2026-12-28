@@ -24,7 +24,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from quant_lab.backtest_utils import ONE_WAY_COST, split_cohorts  # noqa: E402
+from quant_lab.backtest_utils import newey_west_t, split_cohorts  # noqa: E402
 from quant_lab.opex_calendar import (  # noqa: E402
     flow_windows_dual,
     is_monthly_opex,
@@ -32,6 +32,7 @@ from quant_lab.opex_calendar import (  # noqa: E402
     rolling_flow_dual,
 )
 
+ONE_WAY_COST = 0.001
 DEFAULT_SPLIT = "2026-07-01"
 HORIZONS = (5, 20)
 COST_MULT = (1.0 - ONE_WAY_COST) ** 2
@@ -39,27 +40,15 @@ G1_SHOWCASE = ("GOOGL", "NVDA", "TSLA", "AAPL", "MSFT", "AMZN", "META", "SPY", "
 
 
 def newey_west_t_p(values: pd.Series | np.ndarray, lags: int) -> tuple[float, float]:
-    """Compute Newey-West HAC t-statistic and two-sided normal p-value."""
-    x = np.asarray(values, dtype=float)
-    x = x[np.isfinite(x)]
-    n = len(x)
-    if n < 5:
+    """Compute Newey-West HAC t-statistic (via quant_lab.backtest_utils) and two-sided p-value."""
+    s = pd.Series(values, dtype=float).dropna()
+    if len(s) < 5:
         return np.nan, np.nan
-    mean = float(np.mean(x))
-    d = x - mean
-    gamma0 = float(np.dot(d, d) / n)
-    var = gamma0
-    max_lag = min(max(int(lags), 0), n - 1)
-    for lag in range(1, max_lag + 1):
-        w = 1.0 - lag / (max_lag + 1.0)
-        cov = float(np.dot(d[lag:], d[:-lag]) / n)
-        var += 2.0 * w * cov
-    if var <= 0.0:
+    t_stat = float(newey_west_t(s, lags=max(int(lags), 0)))
+    if not np.isfinite(t_stat):
         return np.nan, np.nan
-    se = math.sqrt(var / n)
-    t_stat = mean / se
     p_val = math.erfc(abs(t_stat) / math.sqrt(2.0))
-    return float(t_stat), float(p_val)
+    return t_stat, float(p_val)
 
 
 def assign_quintiles(series: pd.Series) -> pd.Series:
@@ -217,10 +206,16 @@ def evaluate_quintiles(
     daily_obs = sub.groupby(["date", "q"])[ret_col].count().unstack("q").fillna(0).astype(int)
     daily_dates = sub.groupby("date").agg(entry_date=("entry_date", "first"), exit_date=(exit_col, "first"))
 
-    cohorts_disc, cohorts_val = split_cohorts(daily_dates, split_date)
+    all_sessions = pd.DatetimeIndex(
+        sorted(set(daily_dates.index) | set(daily_dates["entry_date"].dropna()) | set(daily_dates["exit_date"].dropna()))
+    )
+    disc_mask, val_mask = split_cohorts(
+        daily_dates.index, None, pd.Timestamp(split_date),
+        sessions=all_sessions, holding_sessions=horizon,
+    )
     cohort_sets = {
-        "discovery": cohorts_disc.index,
-        "validation": cohorts_val.index,
+        "discovery": daily_dates.index[disc_mask],
+        "validation": daily_dates.index[val_mask],
         "all_dates": daily_dates.index,
     }
 

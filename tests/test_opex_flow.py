@@ -182,7 +182,7 @@ def test_g1_integrations_boards_reports_and_signals(tmp_path):
     assert stats["大单60日_去到期日$M"] == pytest.approx(-600.0)
     row = {"代码": "TEST", "行业": "XLK", "判断": "➖ 中性", "量价": "➖", "阶段": "②上升", "RSI": 55, "离60日低%": 10.0, **stats}
     md = mfb.render(pd.DataFrame([row]), str(sessions[-1].date()), pd.DataFrame(), pd.DataFrame())
-    assert "去到期日" in md
+    assert "去掉月度期权到期日" in md
 
     # 5. scripts/resonance_board.py (verify money_dual & zero change to SIGNALS)
     orig_f = rb.F
