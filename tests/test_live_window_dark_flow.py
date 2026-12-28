@@ -264,7 +264,7 @@ def test_html_has_dark_chart_card_and_rows():
     assert "今日分时" in HTML and "每日记录" in HTML
     assert "function darkItem(" in HTML and "function drawDarkFlow(" in HTML
     assert "Dark Buy " in HTML and "Dark Sell " in HTML
-    assert "fill('d',order(s.dark.filter(r=>(!only||r.ultra)&&mine(r.ticker)" in HTML
+    assert "order((s.dark||[]).filter(r=>(!only||r.ultra)&&mine(r.ticker)" in HTML
 
 
 def test_html_dark_row_colors():
