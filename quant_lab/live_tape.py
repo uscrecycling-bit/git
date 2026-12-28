@@ -1189,12 +1189,21 @@ class Tape:
 
         After-trade fallback is a lookahead leak and is not used. Missing a
         pre-trade quote returns None so direction stays unknown.
+        Kept local so the Windows window file list does not need the research package.
         """
-        from quant_lab.ocim_v3.quotes import causal_live_tape_quote
-
         recorded = self.recorded.get(sides.key(symbol, ns, price, size))
-        history = list(self.quotes.get(symbol, ()))
-        return causal_live_tape_quote(ns, recorded, history, prior_record_ns=PRIOR_NS)
+        if recorded:
+            rec_ns = int(recorded[2]) if len(recorded) > 2 and recorded[2] is not None else None
+            if rec_ns is not None and rec_ns <= ns:
+                return list(recorded)
+        prior = None
+        for row, got in reversed(list(self.quotes.get(symbol, ()))):
+            q_ns = int(row[2]) if len(row) > 2 and row[2] is not None else None
+            if q_ns is None or q_ns > ns:
+                continue
+            prior = list(row) if got >= ns - PRIOR_NS else None
+            break
+        return prior
 
     def option_trade(self, t: dict) -> tuple[tuple, dict] | None:
         """一笔原始成交 （≥20 万）→ 一行；deep = 深度价内。"""
