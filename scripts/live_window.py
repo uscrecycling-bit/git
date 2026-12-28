@@ -1,4 +1,4 @@
-"""电脑上的实时大单窗口：python scripts/live_window.py
+"""电脑上的 SQRC看盘 窗口：python scripts/live_window.py
 
 - 只在本机 127.0.0.1 打开；手机要看就经用户自己的 Tailscale 转发（windows/window-phone.ps1），不公开；只读行情，不下单，不存盘。
 - 需要环境变量 APCA_API_KEY_ID / APCA_API_SECRET_KEY（由 windows/window.ps1 从本机加密文件读取）。
@@ -35,6 +35,12 @@ from quant_lab import option_sides as sides  # noqa: E402
 
 PORT, IDLE = 8765, 600
 EXTRA, EXCLUDE = ["AMZN", "IWM", "AVGO", "GLD", "IVE", "SGOV"], {"BIL", "PANW", "SPX", "NDX"}  # 指数没有股票成交
+DEFAULT_WATCHLIST = ["QQQ", "SPY", "IWM", "TSLA", "SPCX", "SPX", "MU", "GOOGL", "NVDA", "AVGO", "VST", "SMH"]
+TICKER_RE = re.compile(r"^[A-Z0-9.-]{1,10}$")
+WATCHLIST_MAX = 40
+_watch_lock = threading.RLock()
+_watch: dict = {"symbols": None, "path": None, "custom": False}
+_watch_source = None
 
 
 def focus() -> list[str]:
@@ -42,8 +48,158 @@ def focus() -> list[str]:
     return [w for line in p.read_text(encoding="utf-8").splitlines() for w in re.findall(r"[A-Z.]+", line.split("#")[0])] if p.is_file() else []
 
 
+def watchlist_path(root=ROOT) -> Path:
+    env = os.environ.get("LIVE_WINDOW_WATCHLIST_PATH", "").strip()
+    return Path(env) if env else Path(root) / "data" / "live_window" / "watchlist.json"
+
+
+def normalize_ticker(raw) -> str:
+    """去空白、转大写；不合格返回空字符串。"""
+    t = str(raw or "").strip().upper()
+    return t if TICKER_RE.fullmatch(t) else ""
+
+
+def _clean_symbols(raw) -> list[str]:
+    out = []
+    for item in raw or []:
+        t = normalize_ticker(item)
+        if t and t not in out:
+            out.append(t)
+        if len(out) >= WATCHLIST_MAX:
+            break
+    return out
+
+
+def _read_watchlist_file(path: Path) -> list[str] | None:
+    if not path.is_file():
+        return None
+    try:
+        doc = json.loads(path.read_text(encoding="utf-8"))
+    except Exception:  # noqa: BLE001
+        return None
+    raw = doc.get("symbols") if isinstance(doc, dict) else doc
+    got = _clean_symbols(raw if isinstance(raw, list) else [])
+    return got or None
+
+
+def atomic_write_json(path: Path, data) -> None:
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    os.replace(tmp, path)
+
+
+def reset_watchlist_cache() -> None:
+    with _watch_lock:
+        _watch["symbols"] = None
+        _watch["path"] = None
+        _watch["custom"] = False
+
+
+def current_watchlist() -> list[str]:
+    path = watchlist_path()
+    with _watch_lock:
+        if _watch["symbols"] is not None and _watch["path"] == str(path):
+            return list(_watch["symbols"])
+        loaded = _read_watchlist_file(path)
+        symbols = loaded if loaded else list(DEFAULT_WATCHLIST)
+        _watch.update(symbols=list(symbols), path=str(path), custom=bool(loaded))
+        return list(symbols)
+
+
 def dark_names() -> list[str]:
-    return [s for s in dict.fromkeys(lm.INDEXES + lm.OPTIONS + focus() + EXTRA) if s not in EXCLUDE]
+    return [s for s in current_watchlist() if s not in EXCLUDE]
+
+
+def option_watch_names() -> list[str]:
+    return [s for s in current_watchlist() if "/" not in s]
+
+
+def bind_watchlist_source(source) -> None:
+    global _watch_source
+    _watch_source = source
+    apply_watchlist(source)
+
+
+def apply_watchlist(source=None) -> None:
+    src = source if source is not None else _watch_source
+    if src is None:
+        return
+    names = current_watchlist()
+    tape = src.tape if isinstance(src, Demo) else src
+    if hasattr(tape, "set_watchlist"):
+        tape.set_watchlist(names)
+    elif hasattr(tape, "dark_names"):
+        tape.dark_names = dark_names()
+
+
+def watchlist_payload() -> dict:
+    symbols = current_watchlist()
+    with _watch_lock:
+        custom = bool(_watch["custom"])
+    return {"symbols": symbols, "default": list(DEFAULT_WATCHLIST), "custom": custom, "count": len(symbols)}
+
+
+def _commit_watchlist(symbols: list[str]) -> dict:
+    symbols = _clean_symbols(symbols) or list(DEFAULT_WATCHLIST)
+    path = watchlist_path()
+    atomic_write_json(path, {"symbols": symbols})
+    with _watch_lock:
+        _watch.update(symbols=list(symbols), path=str(path), custom=True)
+    apply_watchlist()
+    return watchlist_payload() | {"ok": True}
+
+
+def add_watch_symbol(raw) -> tuple[int, dict]:
+    t = normalize_ticker(raw)
+    if not t:
+        return 400, {"ok": False, "error": "invalid", "symbols": current_watchlist()}
+    cur = current_watchlist()
+    if t in cur:
+        return 200, watchlist_payload() | {"ok": True, "duplicate": True, "added": t}
+    if len(cur) >= WATCHLIST_MAX:
+        return 400, {"ok": False, "error": "full", "symbols": cur}
+    return 200, _commit_watchlist(cur + [t]) | {"added": t}
+
+
+def remove_watch_symbol(raw) -> tuple[int, dict]:
+    t = normalize_ticker(raw)
+    if not t:
+        return 400, {"ok": False, "error": "invalid", "symbols": current_watchlist()}
+    cur = current_watchlist()
+    if t not in cur:
+        return 200, watchlist_payload() | {"ok": True, "missing": True, "removed": t}
+    if len(cur) <= 1:
+        return 400, {"ok": False, "error": "last", "symbols": cur}
+    return 200, _commit_watchlist([s for s in cur if s != t]) | {"removed": t}
+
+
+def reset_watchlist() -> dict:
+    path = watchlist_path()
+    try:
+        if path.is_file():
+            path.unlink()
+    except OSError:
+        pass
+    with _watch_lock:
+        _watch.update(symbols=list(DEFAULT_WATCHLIST), path=str(path), custom=False)
+    apply_watchlist()
+    return watchlist_payload() | {"ok": True, "reset": True}
+
+
+def filter_watchlist_state(state: dict) -> dict:
+    allow = set(current_watchlist())
+
+    def keep(row):
+        return str((row or {}).get("ticker") or "").upper() in allow
+
+    out = dict(state)
+    for key in ("options", "dark", "option_total", "dark_total"):
+        if isinstance(out.get(key), list):
+            out[key] = [r for r in out[key] if keep(r)]
+    out["watchlist"] = current_watchlist()
+    return out
 
 
 class Demo:
@@ -56,6 +212,7 @@ class Demo:
     def __init__(self):
         import pandas as pd
         self.tape, self.n = lt.Tape(dark_names()), 0
+        self.tape.set_watchlist(current_watchlist())
         self.tape.opt_day = self.tape.day = time.strftime("%Y-%m-%d")
         now_ny = pd.Timestamp.now(tz=lt.ad.NY)
         for s, px in self.SPOTS.items():
@@ -86,7 +243,8 @@ class Demo:
         self.n += 1
         ns, clock, side = time.time_ns() + self.n * 1_000_000, time.strftime("%H:%M:%S"), random.choice(["bull", "bear", "mid", "unk"])
         if self.n % 2 == 0:
-            t, size = random.choice(dark_names()), random.choice([12_000, 28_000, 140_000])
+            names = dark_names() or ["SPY"]
+            t, size = random.choice(names), random.choice([12_000, 28_000, 140_000])
             base = self.SPOTS.get(t, 500.0)
             price = round(base * random.choice([0.985, 0.992, 1.0, 1.0, 1.006, 1.012]) + random.choice([-0.03, 0, 0.02]), 2)  # 几个价位，演示暗池关键价位
             tick = round(max(0.01, base * 0.0001), 2)
@@ -95,7 +253,7 @@ class Demo:
             row = {"ns": ns, "time": clock, "ticker": t, "price": price, "size": size, "money": price * size, "when": "", "side": side, "q": q, "ultra": lt.ultra("dark", t, price * size)}
             self.tape.dark.add([((t, ns, price, size), row)])
             return
-        t = random.choice(lm.OPTIONS)
+        t = random.choice(option_watch_names() or list(lm.OPTIONS))
         spot = self.SPOTS.get(t, 200.0)
         base_k = int(round(spot / 5.0) * 5)
         step_k = 10 if base_k >= 200 else 5
@@ -699,7 +857,8 @@ def all_dark_rows(source) -> list[dict]:
     book = getattr(tape, "dark", None)
     if book is None:  # 离线 / 测试替身没有暗池簿
         return []
-    return [lt.slim_dark(r) for r in book.all()]
+    allow = set(current_watchlist())
+    return [lt.slim_dark(r) for r in book.all() if str(r.get("ticker") or "").upper() in allow]
 
 
 def dark_flow_payload(source) -> dict:
@@ -732,7 +891,8 @@ def all_slim_orders(source) -> list[dict]:
                              meta_map=getattr(tape, "recorded_meta", None))
         slim["how"] = o.get("how", "")
         out.append(slim | {"flow": fv.flow_view(slim)})
-    return out
+    allow = set(current_watchlist())
+    return [r for r in out if str(r.get("ticker") or "").upper() in allow]
 
 
 def flow_payload(source, state: dict) -> dict:
@@ -811,6 +971,179 @@ def ticker_overview_payload(source, symbol: str) -> dict:
         return {"symbol": str(symbol or "").upper(), "error": "unavailable"}
 
 
+DAY_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+_hist_lock = threading.Lock()
+_hist_days: dict = {"at": 0.0, "days": None}
+_hist_payload: dict[str, dict] = {}
+HIST_DAYS_TTL = 60.0
+
+
+def _tape_of(source):
+    return source.tape if isinstance(source, Demo) else source
+
+
+def local_archive_bytes(box: str, day: str) -> bytes | None:
+    for folder in (ROOT / "data" / box, ROOT / box):
+        path = folder / f"{day}.csv"
+        if path.is_file():
+            return path.read_bytes()
+    return None
+
+
+def local_archive_days(box: str) -> list[str]:
+    days = []
+    for folder in (ROOT / "data" / box, ROOT / box):
+        if folder.is_dir():
+            days.extend(p.stem for p in folder.glob("20*.csv") if DAY_RE.fullmatch(p.stem))
+    return days
+
+
+def attach_local_archive(tape) -> None:
+    """没有 GitHub 时仍可读仓库或本机已有的派生 CSV；不克隆私库。"""
+    prev = getattr(tape, "archive", None)
+    prev_list = getattr(tape, "archive_list", None)
+
+    def archive(box, day):
+        got = prev(box, day) if prev else None
+        return got if got is not None else local_archive_bytes(box, day)
+
+    def archive_list(box):
+        days = []
+        if prev_list:
+            try:
+                days.extend(prev_list(box) or [])
+            except Exception:  # noqa: BLE001
+                pass
+        days.extend(local_archive_days(box))
+        return sorted({str(d)[:10] for d in days if DAY_RE.fullmatch(str(d)[:10])}, reverse=True)
+
+    tape.archive = archive
+    tape.archive_list = archive_list
+
+
+def list_history_days(source) -> list[str]:
+    now = time.time()
+    with _hist_lock:
+        if _hist_days["days"] is not None and now - _hist_days["at"] < HIST_DAYS_TTL:
+            return list(_hist_days["days"])
+    tape = _tape_of(source)
+    days: set[str] = set()
+    if isinstance(source, Demo):
+        days.add(time.strftime("%Y-%m-%d"))
+    for box in ("option_trades", "darkpool_trades"):
+        if getattr(tape, "archive_list", None):
+            try:
+                days.update(str(d)[:10] for d in (tape.archive_list(box) or []) if DAY_RE.fullmatch(str(d)[:10]))
+            except Exception:  # noqa: BLE001
+                pass
+        days.update(local_archive_days(box))
+        if getattr(tape, "archive", None):
+            for guess in (getattr(tape, "opt_day", None), getattr(tape, "day", None)):
+                if guess and DAY_RE.fullmatch(str(guess)[:10]):
+                    try:
+                        if tape.archive(box, str(guess)[:10]):
+                            days.add(str(guess)[:10])
+                    except Exception:  # noqa: BLE001
+                        pass
+    out = sorted(days, reverse=True)
+    with _hist_lock:
+        _hist_days.update(at=now, days=out)
+    return list(out)
+
+
+def reset_history_cache() -> None:
+    with _hist_lock:
+        _hist_days.update(at=0.0, days=None)
+        _hist_payload.clear()
+
+
+def _history_bounds(day: str):
+    try:
+        tape = lt.Tape([])
+        return tape.bounds_for_day(day)
+    except Exception:  # noqa: BLE001
+        return (lt.pd.Timestamp(f"{day} 09:30", tz=lt.ad.NY), lt.pd.Timestamp(f"{day} 16:00", tz=lt.ad.NY))
+
+
+def _scratch_history_tape(source, day: str):
+    src = _tape_of(source)
+    tape = lt.Tape(list(getattr(src, "dark_names", None) or dark_names()))
+    tape.set_watchlist(current_watchlist())
+    bounds = _history_bounds(day)
+    tape.reset_stock(day, bounds)
+    tape.reset_option(day, bounds)
+    tape.archive = getattr(src, "archive", None) or local_archive_bytes
+    tape.archive_list = getattr(src, "archive_list", None)
+    tape.multi, tape.void = set(getattr(src, "multi", ()) or ()), set(getattr(src, "void", ()) or ())
+    tape.how = dict(getattr(src, "how", {}) or {})
+    tape.reconcile("option", day, bounds)
+    tape.reconcile("dark", day, bounds)
+    tape.combine()
+    return tape
+
+
+def history_payload(source, day: str) -> dict:
+    day = str(day or "")[:10]
+    if not DAY_RE.fullmatch(day):
+        return {"error": "bad day", "day": day}
+    with _hist_lock:
+        cached = _hist_payload.get(day)
+        if cached is not None:
+            return dict(cached)
+    if isinstance(source, Demo) and day == time.strftime("%Y-%m-%d"):
+        state = live_state_payload(source)
+        state = state | {"history": True, "history_day": day, "live": False, "option_live": False}
+        with _hist_lock:
+            _hist_payload[day] = state
+        return dict(state)
+    tape = _scratch_history_tape(source, day)
+    base = filter_watchlist_state(tape.state())
+    dark_all = [lt.slim_dark(r) for r in tape.dark.all() if str(r.get("ticker") or "").upper() in set(current_watchlist())]
+    walls = fv.sanitize_walls(base.get("gex_walls") or {})
+    base = attach_flow_views(base | {"gex_walls": walls}, dark_all)
+    orders = []
+    today = lt.date.fromisoformat(day)
+    for o in list(tape.orders or []):
+        slim = lt.slim_order(o, spot=None, today=today, volume_map=tape.volume, oi_map=tape.oi, meta_map=tape.recorded_meta)
+        orders.append(slim | {"flow": fv.flow_view(slim)})
+    allow = set(current_watchlist())
+    orders = [r for r in orders if str(r.get("ticker") or "").upper() in allow]
+    tops = fv.top_flows(orders)
+    state = base | {
+        "version": "",
+        "history": True,
+        "history_day": day,
+        "live": False,
+        "option_live": False,
+        "day": day,
+        "option_day": day,
+        "watchlist": current_watchlist(),
+        "flow": {"tide": fv.tide_bundle(orders), "history": [], "top_inflow": tops["inflow"],
+                 "top_outflow": tops["outflow"], "dark_top": fv.dark_top(base.get("dark_total") or []), "day": day,
+                 "oi_change": {"prior_day": None, "today": None, "rows": []}},
+        "dark_flow": {"tide": fv.dark_tide_bundle(dark_all), "history": [], "totals": fv.dark_daily_totals(dark_all)},
+        "market_bar": {},
+        "market_sentiment": {},
+    }
+    with _hist_lock:
+        _hist_payload[day] = state
+    return dict(state)
+
+
+def live_state_payload(source) -> dict:
+    page = ROOT / "scripts" / "live_window.html"
+    base = filter_watchlist_state(source.state())
+    walls = fv.sanitize_walls(base.get("gex_walls") or {})
+    if not isinstance(source, Demo):
+        attach_smas(walls, "ticker")
+    base = attach_flow_views(base | {"gex_walls": walls}, all_dark_rows(source))
+    return base | {"version": hashlib.sha256(page.read_bytes()).hexdigest()[:12], "market_bar": market_bar(source, base),
+                   "market_sentiment": market_sentiment(source),
+                   "flow": flow_payload(source, base),
+                   "dark_flow": dark_flow_payload(source),
+                   "watchlist": current_watchlist()}
+
+
 def hosts(port: int) -> set[str]:
     """允许的网址：本机，加上用户自己 Tailscale 网络里的这台电脑（手机用，WINDOW_HOST 由 window.ps1 给）。
 
@@ -824,25 +1157,46 @@ def hosts(port: int) -> set[str]:
 
 def server(source, port: int) -> ThreadingHTTPServer:
     page = ROOT / "scripts" / "live_window.html"  # 每次重读：更新页面不用重启程序
+    bind_watchlist_source(source)
 
     class Handler(BaseHTTPRequestHandler):
+        def _host_ok(self) -> bool:
+            return (self.headers.get("Host") or "").strip().lower() in hosts(self.server.server_port)
+
+        def _read_json(self) -> dict:
+            try:
+                n = int(self.headers.get("Content-Length") or 0)
+            except ValueError:
+                n = 0
+            if n <= 0 or n > 4096:
+                return {}
+            try:
+                doc = json.loads(self.rfile.read(n).decode("utf-8"))
+            except Exception:  # noqa: BLE001
+                return {}
+            return doc if isinstance(doc, dict) else {}
+
+        def do_HEAD(self):
+            self.do_GET()
+
         def do_GET(self):
             self.server.last = time.time()
-            if (self.headers.get("Host") or "").strip().lower() not in hosts(self.server.server_port):
+            if not self._host_ok():
                 return self.reply(403, "text/plain", b"")  # 防止别的网页借域名读到
-            if self.path == "/":
+            if self.path.split("?", 1)[0] == "/":
                 return self.reply(200, "text/html; charset=utf-8", page.read_bytes())
-            if self.path == "/data":
-                base = source.state()
-                walls = fv.sanitize_walls(base.get("gex_walls") or {})  # 离现价过远的 Gamma Flip（如 QQQ 350）不显示
-                if not isinstance(source, Demo):
-                    attach_smas(walls, "ticker")
-                base = attach_flow_views(base | {"gex_walls": walls}, all_dark_rows(source))
-                state = base | {"version": hashlib.sha256(page.read_bytes()).hexdigest()[:12], "market_bar": market_bar(source, base),
-                                "market_sentiment": market_sentiment(source),
-                                "flow": flow_payload(source, base),
-                                "dark_flow": dark_flow_payload(source)}  # 换了新版，开着的页面自己刷新
+            if self.path.split("?", 1)[0] == "/api/watchlist":
+                return self.reply(200, "application/json", json.dumps(watchlist_payload(), ensure_ascii=False).encode())
+            if self.path in ("/data", "/api/state"):
+                state = live_state_payload(source)  # 换了新版，开着的页面自己刷新
                 return self.reply(200, "application/json", json.dumps(state, ensure_ascii=False, separators=(",", ":")).encode())
+            if self.path.split("?", 1)[0] == "/api/history/days":
+                return self.reply(200, "application/json", json.dumps({"days": list_history_days(source)}, ensure_ascii=False).encode())
+            if self.path.split("?", 1)[0] == "/api/history":
+                from urllib.parse import parse_qs, urlsplit
+                day = (parse_qs(urlsplit(self.path).query).get("day") or [""])[0]
+                got = history_payload(source, day)
+                return self.reply(400 if got.get("error") else 200, "application/json", json.dumps(got, ensure_ascii=False, separators=(",", ":")).encode())
             if self.path == "/api/oi_change":
                 return self.reply(200, "application/json", json.dumps(oi_change_payload(source), ensure_ascii=False).encode())
             if self.path == "/api/dark_flow_history":
@@ -864,6 +1218,22 @@ def server(source, port: int) -> ThreadingHTTPServer:
                 return self.reply(200, "application/json", json.dumps(card, ensure_ascii=False).encode())
             if got := re.fullmatch(r"/dark/(\d{1,9})", self.path):
                 return self.reply(200, "text/plain; charset=utf-8", source.dark_ticket(int(got[1])).encode())
+            return self.reply(404, "text/plain", b"")
+
+        def do_POST(self):
+            self.server.last = time.time()
+            if not self._host_ok():
+                return self.reply(403, "text/plain", b"")
+            path = self.path.split("?", 1)[0]
+            body = self._read_json()
+            if path == "/api/watchlist/add":
+                code, got = add_watch_symbol(body.get("symbol") or body.get("ticker"))
+                return self.reply(code, "application/json", json.dumps(got, ensure_ascii=False).encode())
+            if path == "/api/watchlist/remove":
+                code, got = remove_watch_symbol(body.get("symbol") or body.get("ticker"))
+                return self.reply(code, "application/json", json.dumps(got, ensure_ascii=False).encode())
+            if path == "/api/watchlist/reset":
+                return self.reply(200, "application/json", json.dumps(reset_watchlist(), ensure_ascii=False).encode())
             return self.reply(404, "text/plain", b"")
 
         def reply(self, code, kind, body):
@@ -943,6 +1313,29 @@ def connect_github(tape) -> None:
     tape.archive = lambda box, day: call(f"{DATA}/contents/{box}/{day}.csv", "-H", "Accept: application/vnd.github.raw")
     tape.snapshots = snapshots
 
+    def archive_list(box: str) -> list[str]:
+        days, page_no = [], 1
+        while page_no <= 20:
+            raw = call(f"{DATA}/contents/{box}?per_page=100&page={page_no}")
+            if not raw:
+                break
+            try:
+                items = json.loads(raw)
+            except Exception:  # noqa: BLE001
+                break
+            if not isinstance(items, list) or not items:
+                break
+            for item in items:
+                name = str((item or {}).get("name") or "")
+                if name.endswith(".csv") and DAY_RE.fullmatch(name[:10]):
+                    days.append(name[:10])
+            if len(items) < 100:
+                break
+            page_no += 1
+        return days
+
+    tape.archive_list = archive_list
+
 
 def check(tape, minutes: float) -> int:
     end, last = time.time() + minutes * 60, ""
@@ -974,7 +1367,9 @@ def main() -> int:
         source = Demo()
     else:
         source = lt.Tape(dark_names())
+        source.set_watchlist(current_watchlist())
         connect_github(source)
+        attach_local_archive(source)
         if a.check:
             source.start(threading.Event())
             return check(source, a.check)

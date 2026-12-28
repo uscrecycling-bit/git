@@ -77,16 +77,17 @@ def test_dark_keeps_premarket_and_drops_cancelled(tape, monkeypatch):
     json.dumps(s)
 
 
-def test_stock_day_turns_at_nine_pm_options_at_open(tape, monkeypatch):
+def test_stock_day_turns_at_eight_pm_options_at_open(tape, monkeypatch):
     plan = {pd.Timestamp(d): (pd.Timestamp(f"{d} 09:30", tz=ad.NY), pd.Timestamp(f"{d} 16:00", tz=ad.NY)) for d in ("2026-12-22", DAY, "2026-12-28")}
     monkeypatch.setattr(lt.ss, "session_schedule", lambda a, b: plan)
 
     def days(t):
         return tuple(x[0] for x in tape.session_days(pd.Timestamp(t, tz=ad.NY)))
-    assert days("2026-12-22 20:59") == ("2026-12-22", "2026-12-22")
-    assert days("2026-12-22 21:00") == (DAY, "2026-12-22") == days(f"{DAY} 09:29")
-    assert days(f"{DAY} 09:30") == (DAY, DAY) == days("2026-12-27 20:00")
-    assert days("2026-12-27 21:00") == ("2026-12-28", DAY)  # 周日晚上
+    assert days("2026-12-22 19:59") == ("2026-12-22", "2026-12-22")
+    assert days("2026-12-22 20:00") == (DAY, "2026-12-22") == days(f"{DAY} 09:29")
+    assert days(f"{DAY} 09:30") == (DAY, DAY) == days("2026-12-27 19:59")
+    assert days("2026-12-27 20:00") == ("2026-12-28", DAY)  # 周日晚上夜盘从 20:00 起
+    assert days("2026-12-28 00:30") == ("2026-12-28", DAY)  # 周一凌晨仍属周日 20:00 起的夜盘
 
 
 def test_index_change_at_night_uses_last_close(tape, monkeypatch):
@@ -105,7 +106,7 @@ def test_window_serves_only_local_host():
     threading.Thread(target=s.serve_forever, daemon=True).start()
     url = f"http://127.0.0.1:{s.server_port}"
     op = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-    assert "实时大单".encode() in op.open(url).read()
+    assert "SQRC看盘".encode() in op.open(url).read()
     got = json.loads(op.open(url + "/data").read())
     assert got["options"] and got["top"] == [r["ticker"] for r in got["index"]] == lt.TOP
     with pytest.raises(urllib.error.HTTPError):
