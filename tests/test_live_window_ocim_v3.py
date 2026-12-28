@@ -130,9 +130,11 @@ def test_straddle_and_iron_condor_neut():
     assert straddle["ocim_direction"] == "NEUT"
     assert "Straddle" in straddle["ocim_tag"]
     condor = next(o for o in orders if o["ticker"] == "SPY")
-    assert condor["ocim_direction"] == "NEUT"
-    assert condor["ocim_structure"] == "IRON_CONDOR"
-    assert "Iron Condor" in condor["ocim_tag"]
+    # Same-size 4-leg iron condor also splits into a put spread + call spread.
+    # Competing covers stay UNKNOWN rather than a silent unique reconstruction.
+    assert condor["ocim_direction"] == "UNKNOWN"
+    assert condor["ocim_structure"] == "UNKNOWN"
+    assert condor["ocim_reason"] == "COMPETING_CANDIDATES"
     slim = tape.state()["options"]
     assert any(r["ocim_direction"] == "NEUT" and fv.flow_view(r)["badge"] == "NEUT" for r in slim)
 
@@ -405,9 +407,10 @@ def test_iron_condor_and_butterfly_neut_from_structure_or_quote():
     trade_leg(tape, "SPY", "C", 710, 6.00, 800, ns)
     trade_leg(tape, "SPY", "C", 720, 4.10, 800, ns)
     condor = combine(tape)[0]
-    assert condor["ocim_structure"] == "IRON_CONDOR"
-    assert condor["ocim_direction"] == "NEUT"
-    assert condor["ocim_tier"] in {"A", "B", "C", "D"}
+    assert condor["ocim_structure"] == "UNKNOWN"
+    assert condor["ocim_direction"] == "UNKNOWN"
+    assert condor["ocim_reason"] == "COMPETING_CANDIDATES"
+    assert condor["ocim_tier"] == "U"
 
     tape_ib = make_tape()
     ns2 = ns + 5_000_000
@@ -423,8 +426,9 @@ def test_iron_condor_and_butterfly_neut_from_structure_or_quote():
     trade_leg(tape_ib, "SPY", "C", 700, 6.00, 800, ns2)
     trade_leg(tape_ib, "SPY", "C", 710, 4.10, 800, ns2)
     fly = combine(tape_ib)[0]
-    assert fly["ocim_structure"] == "IRON_BUTTERFLY"
-    assert fly["ocim_direction"] == "NEUT"
+    assert fly["ocim_structure"] == "UNKNOWN"
+    assert fly["ocim_direction"] == "UNKNOWN"
+    assert fly["ocim_reason"] == "COMPETING_CANDIDATES"
 
     tape_nq = make_tape()
     add_leg(tape_nq, "SPY", "P", 680, 4.10, 800, None, None, ns + 9_000_000)
@@ -432,10 +436,10 @@ def test_iron_condor_and_butterfly_neut_from_structure_or_quote():
     add_leg(tape_nq, "SPY", "C", 710, 6.00, 800, None, None, ns + 9_000_000)
     add_leg(tape_nq, "SPY", "C", 720, 4.10, 800, None, None, ns + 9_000_000)
     bare = combine(tape_nq)[0]
-    assert bare["ocim_structure"] == "IRON_CONDOR"
-    assert bare["ocim_direction"] == "NEUT"
-    assert bare["ocim_tier"] == "D"
-    assert bare["ocim_reason"] == "STRUCTURE_NEUTRAL"
+    assert bare["ocim_structure"] == "UNKNOWN"
+    assert bare["ocim_direction"] == "UNKNOWN"
+    assert bare["ocim_tier"] == "U"
+    assert bare["ocim_reason"] == "COMPETING_CANDIDATES"
 
     tape_v = make_tape()
     add_leg(tape_v, "NVDA", "C", 200, 10.10, 1500, None, None, ns + 12_000_000)
