@@ -337,7 +337,7 @@ class Recorder:
                 return int(received)
         return None
 
-    def _ocim01_capture(self, msg: dict, *, received_at: int, quote: dict | None = None) -> None
+    def _ocim01_capture(self, msg: dict, *, received_at: int, quote: dict | None = None) -> None:
         symbol = msg.get("S")
         if not symbol:
             return
