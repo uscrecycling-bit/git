@@ -50373,5 +50373,130 @@
     "doi": "10.1016/s0304-4076(01)00068-9",
     "title": "Forecasting S&amp;P 100 volatility: the incremental information content of implied volatilities and high-frequency index returns",
     "category": "financial_math"
+  },
+  {
+    "doi": "10.1016/0021-9673(94)80083-9",
+    "title": "Simulation and optimization of peptide separation by capillary electrophoresis",
+    "category": "optimization"
+  },
+  {
+    "doi": "10.1016/s0010-0277(01)00157-3",
+    "title": "Infant sensitivity to distributional information can affect phonetic discrimination",
+    "category": "information_theory"
+  },
+  {
+    "doi": "10.1016/0039-9140(85)80109-0",
+    "title": "A chemical amplification method for the sequential estimation of phosphorus, arsenic and silicon at ng/ml levels by d.c. polarography",
+    "category": "random_matrix"
+  },
+  {
+    "doi": "10.1016/s1057-5219(00)00025-9",
+    "title": "International acquisitions and shareholder wealth Evidence from the Netherlands",
+    "category": "extreme_value"
+  },
+  {
+    "doi": "10.1016/0022-2860(86)87037-5",
+    "title": "The molecular structures of cis- and trans-1,2-dichloroethene: a real-time gas electron diffraction and ab initio study",
+    "category": "signal_processing"
+  },
+  {
+    "doi": "10.1016/s0043-1648(01)00556-7",
+    "title": "A simplified model for wear prediction in helical gears",
+    "category": "statistical_learning"
+  },
+  {
+    "doi": "10.1016/0168-9002(95)01491-8",
+    "title": "Double cylindrical open counter of pocket size",
+    "category": "numerical_analysis"
+  },
+  {
+    "doi": "10.1016/0009-2614(84)80072-x",
+    "title": "Two-particle continuous-time random walks and binary reactions in disordered media",
+    "category": "nonlinear_dynamics"
+  },
+  {
+    "doi": "10.1016/0009-2614(93)87156-w",
+    "title": "Use of approximate integrals in ab initio theory. An application in MP2 energy calculations",
+    "category": "graph_game"
+  },
+  {
+    "doi": "10.1016/0925-4005(91)80182-j",
+    "title": "Optimization of the geometry of gas-sensitive interdigital capacitors",
+    "category": "optimal_transport"
+  },
+  {
+    "doi": "10.1016/s0039-3681(00)00016-9",
+    "title": "Van Fraassen's critique of inference to the best explanation",
+    "category": "probability"
+  },
+  {
+    "doi": "10.1016/0097-8485(93)85006-x",
+    "title": "Statistics of local complexity in amino acid sequences and sequence databases",
+    "category": "statistics"
+  },
+  {
+    "doi": "10.1016/0013-4686(68)80033-7",
+    "title": "Theory of hydrogen-ion discharge on metals: Case of high overvoltages",
+    "category": "statistics"
+  },
+  {
+    "doi": "10.1016/s0167-8140(01)00283-3",
+    "title": "No evidence for a different magnitude of the time factor for continuously fractionated irradiation and protocols including gaps in two human squamous cell carcinoma in nude mice",
+    "category": "linear_algebra"
+  },
+  {
+    "doi": "10.1016/0956-716x(95)00257-v",
+    "title": "Microstructural characterization of layered interfaces in a silicon carbide fiber reinforced titanium matrix composite",
+    "category": "linear_algebra"
+  },
+  {
+    "doi": "10.1016/s0168-9274(01)00115-5",
+    "title": "BoomerAMG: A parallel algebraic multigrid solver and preconditioner",
+    "category": "calculus"
+  },
+  {
+    "doi": "10.1016/s0161-6420(01)00808-9",
+    "title": "Sensitivity of spiral computed tomography scanning for detecting intraocular foreign bodies",
+    "category": "calculus"
+  },
+  {
+    "doi": "10.1016/0009-2614(73)87048-4",
+    "title": "On the product rotational state distribution in exoergic atom—diatomic molecule reactions",
+    "category": "time_series"
+  },
+  {
+    "doi": "10.1016/0009-2614(73)89550-8",
+    "title": "MC SCF calculations on the lowest triplet state of H2O",
+    "category": "time_series"
+  },
+  {
+    "doi": "10.1016/s0255-2701(01)00127-1",
+    "title": "Two-phase flow of liquid–liquid mixture in the range of the water droplet pattern",
+    "category": "stochastic_processes"
+  },
+  {
+    "doi": "10.1016/s0377-0257(01)00147-1",
+    "title": "Flow of Bingham plastics in a lid-driven square cavity",
+    "category": "stochastic_processes"
+  },
+  {
+    "doi": "10.1016/0032-5910(71)80001-3",
+    "title": "Some considerations on powder compression equations",
+    "category": "stochastic_calculus"
+  },
+  {
+    "doi": "10.1016/0378-3812(86)85045-2",
+    "title": "Accuracy and consistency comparisons of ten cubic equations of state for polar and non-polar compounds",
+    "category": "stochastic_calculus"
+  },
+  {
+    "doi": "10.1016/s0304-405x(01)00055-1",
+    "title": "The distribution of realized stock return volatility",
+    "category": "financial_math"
+  },
+  {
+    "doi": "10.1016/s0735-1933(99)00068-8",
+    "title": "Stochastic finite element modeling of transient heat transfer in layered composites",
+    "category": "financial_math"
   }
 ]
