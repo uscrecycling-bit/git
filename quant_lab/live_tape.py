@@ -92,7 +92,7 @@ PRIOR_NS = 3_000_000_000  # 成交前的报价最多用 3 秒内记下的
 AFTER_QUOTE_MAX_MS = 1500  # 成交后的报价最多宽容 1.5 秒（与 option_sides 一致）
 PRIOR_QUOTE_MAX_MS = 1500  # 成交前因果报价最多 1.5 秒，与 OCIM-01 CAUSAL_OK / option_sides 一致
 REST_SNAPSHOT_SOURCE = "rest_snapshot_fallback"
-REST_SNAPSHOT_MAX_AGE_S = 15.0  # 只给刚成交的盘中大单补快照；重启回补 / 历史回看一律不打 REST
+REST_SNAPSHOT_MAX_AGE_S = 120.0  # 覆盖 REST 期权轮询延迟（常见 20–45 秒）；重启回补 / 历史回看 / >120 秒旧成交一律不打 REST
 REST_SNAPSHOT_TTL_S = 2.0
 REST_SNAPSHOT_TIMEOUT_S = 2.0
 REST_SNAPSHOT_BATCH = 100
@@ -1483,6 +1483,7 @@ class Tape:
         self._ocim01_saved_at = 0.0
         self._ocim01_loaded_day = None
         self._ocim01_persisted_keys: set[tuple] = set()
+        self._ocim01_restored_keys: set[tuple] = set()  # 重启从 sidecar 回补的成交，禁止再用此刻 REST 快照
         self._prewarm_i = 0
         self._nbbo_saved_at = 0.0
         self._dark_saved_at = 0.0
@@ -1675,6 +1676,12 @@ class Tape:
         age_s = (now_ns - int(ns)) / 1_000_000_000.0
         return -2.0 <= age_s <= REST_SNAPSHOT_MAX_AGE_S
 
+    def _rest_snapshot_trade_key(self, symbol, ns, price, size) -> tuple:
+        return (symbol, int(ns or 0), float(price or 0), int(size or 0))
+
+    def _is_restart_backfill_trade(self, symbol, ns, price, size) -> bool:
+        return self._rest_snapshot_trade_key(symbol, ns, price, size) in self._ocim01_restored_keys
+
     def _row_missing_quote(self, row: dict) -> bool:
         bid, ask, _q_ns = _quote_tuple(row.get("q"))
         return bid is None or ask is None or bid <= 0 or ask <= 0
@@ -1696,7 +1703,7 @@ class Tape:
     def fill_rest_snapshot_fallback(self, rows: list[dict] | None = None) -> int:
         """Batch-fetch OPRA REST snapshots for live prints missing bid/ask or IV/Greeks.
 
-        Never runs for history replay, restart backfill, or trades older than 15s.
+        Never runs for history replay, restart backfill, or trades older than 120s.
         """
         if not self._rest_snapshot_allowed():
             return 0
@@ -1707,16 +1714,18 @@ class Tape:
                 continue
             if not self._trade_is_live_fresh(row.get("ns")):
                 continue
+            if self._is_restart_backfill_trade(row.get("symbol"), row.get("ns"), row.get("price"), row.get("size")):
+                continue
             if self._row_needs_rest_snapshot(row):
                 todo.append(row)
-                seen.add((row.get("symbol"), int(row.get("ns") or 0), float(row.get("price") or 0), int(row.get("size") or 0)))
+                seen.add(self._rest_snapshot_trade_key(row.get("symbol"), row.get("ns"), row.get("price"), row.get("size")))
         if self.ocim01 is not None:
             for rec in self.ocim01.values():
                 symbol, ns, price, size = rec.get("symbol"), rec.get("execution_ts"), rec.get("price"), rec.get("size")
                 if not symbol or ns is None or price is None or size is None:
                     continue
-                key = (symbol, int(ns), float(price), int(size))
-                if key in seen or not self._trade_is_live_fresh(ns):
+                key = self._rest_snapshot_trade_key(symbol, ns, price, size)
+                if key in seen or not self._trade_is_live_fresh(ns) or self._is_restart_backfill_trade(symbol, ns, price, size):
                     continue
                 missing_quote = rec.get("bid") is None or rec.get("ask") is None
                 missing_greeks = rec.get("iv") is None or rec.get("delta") is None
@@ -2355,6 +2364,8 @@ class Tape:
             got = self.option_trade(trade)
             if got:
                 found.append(got)
+                key = got[0]
+                self._ocim01_restored_keys.add(self._rest_snapshot_trade_key(key[0], key[1], key[2], key[3]))
         fresh = self.options.add(found)
         if fresh:
             self.apply_persisted_nbbo()
