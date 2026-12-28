@@ -50248,5 +50248,130 @@
     "doi": "10.1016/s0304-405x(01)00062-9",
     "title": "Stock option plans for non-executive employees",
     "category": "financial_math"
+  },
+  {
+    "doi": "10.1016/s0360-3199(98)00175-x",
+    "title": "Hybrid energy storage systems for stand-alone electric power systems: optimization of system performance and cost through control strategies",
+    "category": "optimization"
+  },
+  {
+    "doi": "10.1016/s0263-7863(01)00067-9",
+    "title": "The “real” success factors on projects",
+    "category": "information_theory"
+  },
+  {
+    "doi": "10.1016/0166-1280(85)80191-3",
+    "title": "Random sequences and protein folding",
+    "category": "random_matrix"
+  },
+  {
+    "doi": "10.1016/s0304-405x(01)00066-6",
+    "title": "Forecasting crashes: trading volume, past returns, and conditional skewness in stock prices",
+    "category": "extreme_value"
+  },
+  {
+    "doi": "10.1067/mpr.2001.114271",
+    "title": "Procedure for occlusal refinement of mounted definitive casts to reduce clinical time required for adjustment of occlusion",
+    "category": "signal_processing"
+  },
+  {
+    "doi": "10.1016/s0308-0161(00)00056-9",
+    "title": "The prediction of burn-through during in-service welding of gas pipelines",
+    "category": "statistical_learning"
+  },
+  {
+    "doi": "10.1016/0039-9140(91)80045-2",
+    "title": "Methods for the separation of rhenium, osmium and molybdenum applicable to isotope geochemistry",
+    "category": "numerical_analysis"
+  },
+  {
+    "doi": "10.1016/s0020-7403(01)00103-5",
+    "title": "Nonlinear bending response of functionally graded plates subjected to transverse loads and in thermal environments",
+    "category": "nonlinear_dynamics"
+  },
+  {
+    "doi": "10.1016/0009-2614(93)85650-d",
+    "title": "Isomers of C20. Dramatic effect of gradient corrections in density functional theory",
+    "category": "graph_game"
+  },
+  {
+    "doi": "10.1016/s0378-5173(96)04771-0",
+    "title": "Doehlert experimental design applied to optimization and quality control of a granulation process in a high shear mixer",
+    "category": "optimal_transport"
+  },
+  {
+    "doi": "10.1016/s0378-3758(00)00115-4",
+    "title": "Improving predictive inference under covariate shift by weighting the log-likelihood function",
+    "category": "probability"
+  },
+  {
+    "doi": "10.1016/0009-2614(72)85059-0",
+    "title": "High field dielectric measurements on egg-yolk lecithin in hexane solutions",
+    "category": "statistics"
+  },
+  {
+    "doi": "10.1016/s1043-951x(01)00062-1",
+    "title": "What is happening to China's GDP statistics?",
+    "category": "statistics"
+  },
+  {
+    "doi": "10.1016/0009-2614(69)80265-4",
+    "title": "Rotational excitation in molecular collisions: statistical features of the S-matrix",
+    "category": "linear_algebra"
+  },
+  {
+    "doi": "10.1016/0169-7439(93)80055-m",
+    "title": "Analysis of different modes of factor analysis as least squares fit problems",
+    "category": "linear_algebra"
+  },
+  {
+    "doi": "10.1016/s0379-6779(00)00687-1",
+    "title": "Regiocontrolled synthesis of poly(thiophene) derivatives: EL devices utilizing chiral poly(thiophene) derivatives",
+    "category": "calculus"
+  },
+  {
+    "doi": "10.1016/s0141-0296(01)00117-1",
+    "title": "Damage assessment in reinforced concrete beams using eigenfrequencies and mode shape derivatives",
+    "category": "calculus"
+  },
+  {
+    "doi": "10.1016/0009-2614(77)80530-7",
+    "title": "Picosecond dynamics of the singlet excited state of trans- and cis-stilbene",
+    "category": "time_series"
+  },
+  {
+    "doi": "10.1016/0009-2614(77)85131-2",
+    "title": "Intracavity cw dye laser photoactivation of unimolecular reactants: isomerization of state-selected methyl isocyanide",
+    "category": "time_series"
+  },
+  {
+    "doi": "10.1067/mem.2001.112003",
+    "title": "A randomized clinical trial of continuous-flow nitrous oxide and midazolam for sedation of young children during laceration repair",
+    "category": "stochastic_processes"
+  },
+  {
+    "doi": "10.1016/0040-6031(93)80125-t",
+    "title": "Calcination kinetics of limestone and the microstructure of nascent CaO",
+    "category": "stochastic_processes"
+  },
+  {
+    "doi": "10.1016/0009-2509(66)85020-0",
+    "title": "The equations of motion in porous media",
+    "category": "stochastic_calculus"
+  },
+  {
+    "doi": "10.1016/0098-1354(90)87047-s",
+    "title": "A five-point finite difference method for solving parabolic partial differential equations",
+    "category": "stochastic_calculus"
+  },
+  {
+    "doi": "10.1016/0378-4266(94)00047-7",
+    "title": "The optimal pricing of exports invoiced in different currencies",
+    "category": "financial_math"
+  },
+  {
+    "doi": "10.1016/s0304-4076(01)00068-9",
+    "title": "Forecasting S&amp;P 100 volatility: the incremental information content of implied volatilities and high-frequency index returns",
+    "category": "financial_math"
   }
 ]
