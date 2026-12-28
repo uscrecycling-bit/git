@@ -30,6 +30,11 @@ os.environ.setdefault("APCA_REALTIME", "1")
 
 from quant_lab import live_monitor as lm  # noqa: E402
 from quant_lab import live_tape as lt  # noqa: E402
+from quant_lab.live_monitor import (  # noqa: E402
+    crypto_large_order_threshold,
+    dark_pool_large_order_threshold,
+    option_large_order_threshold,
+)
 from quant_lab import live_flow_view as fv  # noqa: E402
 from quant_lab import option_sides as sides  # noqa: E402
 
@@ -811,7 +816,7 @@ def _oi_hist() -> fv.OISnapshotHistory:
 
 
 def oi_change_payload(source, orders: list[dict] | None = None) -> dict:
-    """昨日 ≥100 万大单的次日 OI 核验；演示模式不落盘、不核验（页面自动隐藏）。"""
+    """昨日达到分层门槛的期权大单次日 OI 核验（个股 ≥$250k，指数 / ETF ≥$1M）；演示模式不落盘、不核验。"""
     empty = {"prior_day": None, "today": None, "rows": []}
     if isinstance(source, Demo):
         return empty
@@ -867,7 +872,9 @@ def all_dark_rows(source) -> list[dict]:
     if book is None:  # 离线 / 测试替身没有暗池簿
         return []
     allow = set(current_watchlist())
-    return [lt.slim_dark(r) for r in book.all() if str(r.get("ticker") or "").upper() in allow]
+    floor = dark_pool_large_order_threshold()
+    return [lt.slim_dark(r) for r in book.all()
+            if str(r.get("ticker") or "").upper() in allow and float(r.get("money") or 0) >= floor]
 
 
 def dark_flow_payload(source) -> dict:
@@ -904,7 +911,18 @@ def all_slim_orders(source) -> list[dict]:
         slim["how"] = o.get("how", "")
         out.append(slim | {"flow": fv.flow_view(slim)})
     allow = set(current_watchlist())
-    return [r for r in out if str(r.get("ticker") or "").upper() in allow]
+    kept = []
+    for r in out:
+        ticker = str(r.get("ticker") or "").upper()
+        if ticker not in allow:
+            continue
+        if "/" in ticker:
+            if float(r.get("money") or 0) < crypto_large_order_threshold(ticker):
+                continue
+        elif float(r.get("money") or 0) < option_large_order_threshold(ticker):
+            continue
+        kept.append(r)
+    return kept
 
 
 def flow_payload(source, state: dict) -> dict:
@@ -935,7 +953,7 @@ def attach_flow_views(state: dict, dark_all: list[dict] | None = None) -> dict:
     rows = []
     for r in state.get("options") or []:
         rows.append(r | {"flow": fv.flow_view(r)})
-    # 暗池列表：只算 ≥ $1M；正常单只显示 BUY / SELL，延迟 / 乱序单保留并带 Delayed 标签
+    # 暗池列表：只算 ≥ $1M（dark_pool_large_order_threshold）；正常单只显示 BUY / SELL，延迟 / 乱序单保留并带 Delayed 标签
     dark = [r | {"dark": fv.dark_view(r)} for r in state.get("dark") or [] if fv.dark_row_visible(r)]
     out = state | {"options": rows, "dark": dark}
     if "dark_total" in state:

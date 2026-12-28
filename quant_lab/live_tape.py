@@ -3,7 +3,7 @@
 - 只用 REST 轮询，不占用期权实时流；那条连接留给 GitHub 上的录制（option-sides.yml）。
 - 期权：单笔 ≥20 万的都取（组合单的小腿要用），同一时刻的几条腿先用 option_combo_names 合并，再由封存的
   O02 SQRC-OCIM V2.3.1（research/option_combo_v2_3.py，只读调用）做结构识别、方向区间推理、置信度分级与不明原因标注；
-  一张单 ≥100 万（SPX、NDX ≥200 万）才显示。
+  一张单达到分层门槛才显示：个股 ≥25 万，指数 / ETF ≥100 万。
 - 方向：活跃期权链先预热成交前买卖价；热门合约每秒再记一次。报价必须 quote_ts <= trade_ts。捕获到的成交前盘口和 OCIM 字段写本机 sidecar，重启和历史回看只读当天已保存的报价，不用今天的快照去填历史成交。未校准分数绝不当真实概率，只给诚实置信度（高/中/低/无法判定）与原因。
 - 暗池：场外单笔 ≥100 万（用户 2026-12-24），和私库存档同一门槛；颜色是 Lee-Ready 推断，只作参考。美股 2026-12-06 起 23 小时交易：交易日从前一晚 20:00 到当天 20:00，
   期权没有夜盘，晚上显示上一个交易日的。
@@ -86,7 +86,7 @@ ULTRA, ULTRA_INDEX = 5_000_000, 10_000_000  # 期权超大单：个股和 ETF / 
 STEP, OVERLAP, WIDE = 3.0, 10, 90  # 每轮间隔；每轮往回多查几秒；每 10 轮多查 90 秒，接住晚到的成交
 POLL_TOP = 2000  # 每秒记报价的合约数：今天成交额最大的，和 GitHub 录制同一做法
 NIGHT, AFTER = pd.Timedelta(hours=13, minutes=30), pd.Timedelta(hours=4)  # 开盘前 13.5 小时 = 前一晚 20:00；收盘后 4 小时
-DARK_BIG = 1_000_000
+DARK_BIG = lm.dark_pool_large_order_threshold()
 COLORS = 12  # 每秒最多查几笔暗池的报价来上色，新的先查；不挤占实时查询
 PRIOR_NS = 3_000_000_000  # 成交前的报价最多用 3 秒内记下的
 AFTER_QUOTE_MAX_MS = 1500  # 成交后的报价最多宽容 1.5 秒（与 option_sides 一致）
@@ -579,7 +579,7 @@ def make_order(legs: list[dict], trade_date: str | None = None) -> dict | None:
     """同一张单的几笔成交 → 一张单；不够大就返回 None。单腿看它自己；组合看合计，并且不能每条腿都是深度价内。"""
     classify_legs = list(legs)
     legs = [x for x in legs if not x.get("_companion")] or classify_legs
-    first, floor = legs[0], lm.OPT_MIN_BY.get(legs[0]["ticker"], lm.OPT_MIN)
+    first, floor = legs[0], lm.option_large_order_threshold(legs[0]["ticker"])
     if all(x["deep"] for x in legs) or sum(x["money"] for x in legs) < floor:
         return None
     quotes = {}
@@ -1525,7 +1525,7 @@ class Tape:
                 self.judge(r)
             self.options.changed += 1
         if live:
-            self.lag.extend((time.time_ns() - r["ns"]) / 1e9 for r in fresh if r["money"] >= lm.OPT_MIN)
+            self.lag.extend((time.time_ns() - r["ns"]) / 1e9 for r in fresh if r["money"] >= lm.option_large_order_threshold(r["ticker"]))
 
     def poll_options(self, ex, back: int) -> None:
         self.adopt_live_option_session()

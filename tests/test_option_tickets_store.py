@@ -14,7 +14,7 @@ def trade(symbol, size, money, side="不明", multi="是", clock="10:07:54.123",
 
 def test_combo_becomes_one_full_order():
     d = pd.DataFrame([trade("AAPL270115C00300000", 100, 6e5, "看多", bid=59, ask=60), trade("AAPL280121C00340000", 100, 5e5, "看空"),
-                      trade("AAPL270115C00400000", 100, 9e5, "看多", "", "11:00:00.000")])  # 最后一张不到 100 万
+                      trade("AAPL270115C00400000", 100, 2e5, "看多", "", "11:00:00.000")])  # 最后一张不到个股 25 万
     got = st.rows(d, DAY, lambda t, clock: 344.7, {"AAPL270115C00300000": 60619})
     assert len(got) == 1 and list(got[0]) == st.COLS
     r = got[0]
