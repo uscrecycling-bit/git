@@ -54,8 +54,10 @@ def test_box_spread_detection():
 def test_demo_box_hidden_by_default_and_toggle_persisted():
     import live_window as lw
     s = lw.Demo().state()
-    boxes = [o for o in s["options"] if o["is_box_spread"]]
-    assert boxes and all(o["ticker"] == "SPX" and len(o["legs"]) == 4 for o in boxes)
+    # Same-size 4-leg box also splits into two verticals, so pairing keeps
+    # COMPETING_CANDIDATES rather than naming a unique Box Spread.
+    spx4 = [o for o in s["options"] if o["ticker"] == "SPX" and len(o.get("legs") or []) == 4]
+    assert spx4 and spx4[0]["ocim_reason"] == "COMPETING_CANDIDATES"
     assert all("is_box_spread" in o for o in s["options"])
     assert "const hideBox=true" in HTML
     assert "hideBox&&r.is_box_spread" in HTML and ">藏借贷</button>" not in HTML and 'id="nobox"' not in HTML
