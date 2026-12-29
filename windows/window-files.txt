@@ -38,6 +38,8 @@ scripts/live_window.html
 scripts/crypto_recorder.py
 scripts/crypto_archive.py
 scripts/nbbo_archive.py
+scripts/recording_cleanup.py
+quant_lab/recording_cleanup.py
 scripts/vendor/perspective/VERSION
 scripts/vendor/perspective/LICENSE.md
 scripts/vendor/perspective/README.md
@@ -67,6 +69,8 @@ windows/crypto-requirements.txt
 windows/crypto-recorder.ps1
 windows/crypto-archive.ps1
 windows/nbbo-archive.ps1
+windows/recording-cleanup.ps1
+windows/recording-cleanup-setup.ps1
 windows/winsw-window.ps1
 windows/winsw-crypto.ps1
 windows/winsw-install.ps1

@@ -135,6 +135,38 @@ def compact_quotes(quotes: list[dict], trades: list[dict] | None = None) -> list
             }
             out.append(pinned_row)
             kept_ts.add(q_ns)
+    kept_keys = {(r["symbol"], int(r["quote_ts"])) for r in out}
+    for trade in trades:
+        symbol = str(trade.get("symbol") or "")
+        quote_ts = trade.get("quote_ts", trade.get("quote_ns"))
+        trade_ns = trade.get("execution_ts", trade.get("ns", trade.get("trade_ns")))
+        if not symbol or quote_ts is None or trade_ns is None:
+            continue
+        try:
+            q_ns, t_ns = int(quote_ts), int(trade_ns)
+        except (TypeError, ValueError):
+            continue
+        if q_ns > t_ns or trade.get("bid") is None or trade.get("ask") is None:
+            continue
+        if (symbol, q_ns) in kept_keys:
+            continue
+        out.append({
+            "schema": SCHEMA_VERSION,
+            "event_key": quote_event_key(symbol, q_ns),
+            "symbol": symbol,
+            "quote_ts": q_ns,
+            "bid": float(trade["bid"]),
+            "ask": float(trade["ask"]),
+            "bid_size": trade.get("bid_size"),
+            "ask_size": trade.get("ask_size"),
+            "received_at": trade.get("quote_received_at"),
+            "quote_source": trade.get("quote_source") or "trade_causal",
+            "kind": "causal_pin",
+            "trade_event_key": trade.get("event_key") or trade_event_key(
+                symbol, t_ns, float(trade.get("price") or 0), float(trade.get("size") or 0)
+            ),
+        })
+        kept_keys.add((symbol, q_ns))
     out.sort(key=lambda r: (r["symbol"], int(r["quote_ts"]), r["event_key"]))
     return out
 
