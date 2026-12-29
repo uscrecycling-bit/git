@@ -1750,15 +1750,77 @@ def ensure_crypto_recorder() -> None:
         return
 
 
+WALL_REFRESH_S = 1800.0  # 未平仓一天才变一次，墙随现价慢慢移动，半小时一次足够
+WALL_RETRY_S = 300.0
+
+
+def refresh_walls_once() -> bool:
+    """在单独进程里算墙：一条 SPX 期权链上万合约，放在看盘里算会卡住收数据。"""
+    flag = {"creationflags": 0x08000000} if os.name == "nt" else {}
+    names = [t for t in current_watchlist() if TICKER_RE.fullmatch(t)]
+    try:
+        r = subprocess.run([sys.executable, str(ROOT / "scripts" / "refresh_gex_walls.py"), "--tickers", *names],
+                           capture_output=True, timeout=600, cwd=str(ROOT), **flag)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return r.returncode == 0
+
+
+def start_wall_refresher(stop: threading.Event) -> None:
+    def run():
+        stop.wait(20.0)  # 让出启动时最忙的一段
+        while not stop.is_set():
+            stop.wait(WALL_REFRESH_S if refresh_walls_once() else WALL_RETRY_S)
+
+    threading.Thread(target=run, name="sqrc-walls", daemon=True).start()
+
+
+_oi_cache: dict[str, tuple] = {}
+
+
+def oi_detail_payload(ticker: str) -> dict:
+    """一只股票各到期日、各价位的 Put / Call 未平仓（refresh_gex_walls.py 算好的小文件）。没有就写明，不补造。"""
+    t = str(ticker or "").strip().upper()
+    if not TICKER_RE.fullmatch(t):
+        return {"error": "股票代码不对"}
+    path = ROOT / "data" / "live_window" / "oi" / f"{t}.json"
+    try:
+        stamp = (str(path), path.stat().st_mtime_ns)
+        hit = _oi_cache.get(t)
+        if hit and hit[0] == stamp:
+            return hit[1]
+        got = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(got, dict) or not isinstance(got.get("expiries"), list):
+            raise ValueError
+    except (OSError, ValueError):
+        return {"ticker": t, "ok": False, "note": "没有数据", "expiries": []}
+    got = got | {"ok": True, "note": "未平仓是上一交易日收盘的数，今天新开的单还没算进去"}
+    _oi_cache[t] = (stamp, got)
+    return got
+
+
 def oi_walls_payload(symbols: list[str] | None = None) -> dict:
-    """Call/Put Wall = 近 60 天到期里未平仓最多的行权价。只读仓库 options_chain 汇总，缺文件或缺字段就留空，不补造。"""
+    """Call/Put Wall。先用 gex_levels.json（持仓 × Gamma 最大，看盘自己定时算）；没有的股票退回仓库
+    options_chain 的“近 60 天未平仓最多的行权价”。缺文件或缺字段就留空，不补造。"""
     import csv
 
     names = [str(t).upper() for t in (symbols or current_watchlist())]
     walls: dict[str, dict] = {}
     as_ofs: list[str] = []
     folder = ROOT / "data" / "options_chain"
+    try:
+        fresh = json.loads((ROOT / "data" / lt.GEX_JSON).read_text(encoding="utf-8-sig")).get("walls") or {}
+    except Exception:  # noqa: BLE001
+        fresh = {}
     for t in names:
+        near = fresh.get(t) if isinstance(fresh, dict) else None
+        if isinstance(near, dict) and near.get("source") in ("alpaca", "yahoo") and (near.get("call_wall") or near.get("put_wall")):
+            day = str(near.get("as_of") or "")
+            walls[t] = {"call_wall": near.get("call_wall"), "put_wall": near.get("put_wall"), "spot": near.get("spot"),
+                        "as_of": day, "scope": "gamma_45d"}
+            if day:
+                as_ofs.append(day)
+            continue
         row = {"call_wall": None, "put_wall": None, "spot": None, "as_of": "", "scope": "nearest_60d"}
         path = folder / f"{t}.csv"
         if path.is_file():
@@ -2203,7 +2265,7 @@ BOT_CHAT_TIMEOUT = 180.0
 KANPAN_API_PATHS = (
     "/api/watchlist", "/api/state", "/api/crypto", "/api/history", "/api/history/days",
     "/api/oi_change", "/api/dark_flow_history", "/api/ticker_overview", "/api/flow_history",
-    "/api/quote_coverage", "/api/stream_health", "/api/bars",
+    "/api/quote_coverage", "/api/stream_health", "/api/oi", "/api/bars",
 )
 
 
@@ -2336,6 +2398,10 @@ def server(source, port: int) -> ThreadingHTTPServer:
                 from urllib.parse import parse_qs, urlsplit
                 day = (parse_qs(urlsplit(self.path).query).get("day") or [""])[0]
                 got = history_payload(source, day)
+                return self.reply(400 if got.get("error") else 200, "application/json", json.dumps(got, ensure_ascii=False, separators=(",", ":")).encode())
+            if path0 == "/api/oi":
+                from urllib.parse import parse_qs, urlsplit
+                got = oi_detail_payload((parse_qs(urlsplit(self.path).query).get("ticker") or [""])[0])
                 return self.reply(400 if got.get("error") else 200, "application/json", json.dumps(got, ensure_ascii=False, separators=(",", ":")).encode())
             if self.path == "/api/oi_change":
                 return self.reply(200, "application/json", json.dumps(oi_change_payload(source), ensure_ascii=False).encode())
@@ -2622,6 +2688,7 @@ def main() -> int:
     s = server(source, a.port)  # 先占端口：已经开着一个就直接退出，不重复取数
     if not a.demo:
         source.start(threading.Event())
+        start_wall_refresher(threading.Event())
         ensure_crypto_recorder()  # separate process; a crypto crash must not stop 8765
     threading.Thread(target=s.serve_forever, daemon=True).start()
     print(f"窗口地址 http://127.0.0.1:{s.server_port}", flush=True)
