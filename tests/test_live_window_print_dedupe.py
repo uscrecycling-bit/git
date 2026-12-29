@@ -68,3 +68,69 @@ def test_option_pagination_overlap_does_not_inflate_totals(monkeypatch):
     assert len(tape.options.all()) == 1
     assert state["option_count"] == 1
     assert sum(b["n"] for b in state["option_total"]) == 1
+
+
+NS = int(pd.Timestamp(f"{DAY} 15:59:51.007095415", tz=ad.NY).value)
+
+
+def _opt(tape, exchange="", price=10.0, size=3000, symbol="NVDA270115C00140000", multi=False, ns=NS):
+    return tape.option_trade({
+        "symbol": symbol, "premium": price * size * 100, "size": size, "multi": multi, "price": price,
+        "time": pd.Timestamp(ns, tz="UTC").isoformat(), "codes": "f" if multi else "I", "how": "",
+        "exchange": exchange, "trade_id": None})
+
+
+def test_archive_copy_without_exchange_is_the_same_print_in_either_order():
+    for order in (("", "A"), ("A", "")):
+        tape = _tape()
+        fresh = [len(tape.options.add([_opt(tape, x)])) for x in order]
+        rows = tape.options.all()
+        assert fresh == [1, 0] and len(rows) == 1
+        assert rows[0]["exchange"] == "A" and rows[0]["money"] == 3_000_000.0
+        for x in ("", "A", ""):
+            assert tape.options.add([_opt(tape, x)]) == []
+    tape = _tape()
+    assert len(tape.options.add([_opt(tape, ""), _opt(tape, "A")])) == 1
+
+
+def test_two_real_exchanges_at_the_same_time_are_both_kept():
+    for order in (("A", "C"), ("", "A", "C"), ("A", "C", "")):
+        tape = _tape()
+        for x in order:
+            tape.options.add([_opt(tape, x)])
+        assert sorted(r["exchange"] for r in tape.options.all()) == ["A", "C"]
+
+
+def test_merge_keeps_known_side_and_fills_missing_side():
+    tape = _tape()
+    archive, fetched = _opt(tape, ""), _opt(tape, "A")
+    archive[1].update(side="bull", q=[9.8, 10.0, NS - 1])
+    tape.options.add([fetched])
+    before = tape.options.changed
+    tape.options.add([archive])
+    row = tape.options.all()[0]
+    assert row["side"] == "bull" and row["q"] == [9.8, 10.0, NS - 1] and tape.options.changed == before + 1
+    other = _opt(tape, "")
+    other[1].update(side="bear", q=[10.0, 10.2, NS - 1])
+    tape.options.add([other])
+    assert tape.options.all()[0]["side"] == "bull"
+
+
+def test_combo_size_is_not_doubled_after_archive_and_refetch():
+    tape = _tape()
+    legs = (("NVDA270115C00140000", 11.0), ("NVDA270115P00140000", 7.7))
+    for x in ("", "A"):
+        tape.options.add([_opt(tape, x, price=p, size=300, symbol=s, multi=True) for s, p in legs])
+    tape.combine()
+    assert len(tape.orders) == 1
+    assert tape.orders[0]["money"] == (11.0 + 7.7) * 300 * 100
+    assert [x["size"] for x in tape.orders[0]["legs"]] == [300, 300]
+
+
+def test_drop_then_add_again_works():
+    tape = _tape()
+    key, row = _opt(tape, "A")
+    tape.options.add([(key, row)])
+    tape.options.drop(key)
+    assert tape.options.all() == []
+    assert len(tape.options.add([_opt(tape, "")])) == 1

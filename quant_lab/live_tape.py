@@ -385,6 +385,32 @@ def option_print_key(symbol, ns, price, size, exchange="", trade_id="") -> tuple
     return (str(symbol), int(ns), float(price), float(size))
 
 
+def option_print_base(row: dict | None) -> tuple | None:
+    """Exact option print without venue: (symbol, ns, price, size). None for dark-pool rows."""
+    if not row or is_dark_print(row) or not row.get("symbol"):
+        return None
+    try:
+        return (str(row["symbol"]), int(row["ns"]), float(row["price"]), float(row["size"]))
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
+def merge_option_row(dst: dict, src: dict) -> bool:
+    """Fill gaps on the kept option print. Known values are never overwritten."""
+    changed = False
+    for field in ("exchange", "trade_id", "codes", "how"):
+        if not dst.get(field) and src.get(field):
+            dst[field] = src[field]
+            changed = True
+    if dst.get("side") in (None, "", "unk") and src.get("side") not in (None, "", "unk"):
+        dst["side"], dst["q"] = src["side"], src.get("q")
+        for field in ("quote_source", "quote_lag_ms"):
+            if src.get(field) is not None:
+                dst[field] = src[field]
+        changed = True
+    return changed
+
+
 def dedupe_found(found: list[tuple[tuple, dict]]) -> list[tuple[tuple, dict]]:
     """Keep one row per trade id / composite key. Pagination overlap is not a second print.
 
@@ -1561,13 +1587,18 @@ class Book:
 
     def __init__(self):
         self.rows, self.lock, self.seq = {}, threading.Lock(), 0
+        self._bases: dict[tuple, list[tuple]] = {}  # 期权：(合约, 时间, 价格, 张数) → 已有的键
         self.changed = 0  # 有新单或改了方向就加一，用来决定要不要重新合成
 
     def add(self, found: list[tuple[tuple, dict]]) -> list[dict]:
-        fresh = []
+        fresh, merged = [], False
         with self.lock:
             seen: set[tuple] = set()
             for key, row in found:
+                if self._merge_venueless_unlocked(key, row):
+                    merged = True
+                    seen.add(key)
+                    continue
                 if key in seen:
                     existing = self._match_unlocked(key, row)
                     if existing is not None and is_dark_print(row):
@@ -1584,8 +1615,32 @@ class Book:
                     self.seq += 1
                     self.rows[full] = {**row, "id": self.seq}
                     fresh.append(self.rows[full])
-            self.changed += bool(fresh)
+                    base = option_print_base(row)
+                    if base is not None:
+                        self._bases.setdefault(base, []).append(full)
+            self.changed += bool(fresh or merged)
         return fresh
+
+    def _merge_venueless_unlocked(self, key: tuple, row: dict) -> bool:
+        """存档里的期权成交没有交易所，和带交易所的同一笔合并。
+
+        只在恰好一边缺交易所时合并；两边交易所都有且不同，是两笔真实成交，都保留。
+        """
+        if (*key, 1) in self.rows:
+            return False
+        base = option_print_base(row)
+        venue = str(row.get("exchange") or "") if base is not None else ""
+        for full in self._bases.get(base, ()) if base is not None else ():
+            stored = self.rows.get(full)
+            if stored is None or bool(str(stored.get("exchange") or "")) == bool(venue):
+                continue
+            merge_option_row(stored, row)
+            if venue:  # 补上交易所后换成完整的键，之后别的交易所的同价成交才不会被吞掉
+                new = (*key, 1)
+                self.rows[new] = self.rows.pop(full)
+                self._bases[base] = [new if k == full else k for k in self._bases[base]]
+            return True
+        return False
 
     def _match_unlocked(self, key: tuple, row: dict) -> dict | None:
         full = (*key, 1)
@@ -1601,7 +1656,12 @@ class Book:
     def drop(self, key: tuple) -> None:
         with self.lock:
             for full in [k for k in self.rows if k[:-1] == key]:
-                del self.rows[full]
+                base = option_print_base(self.rows.pop(full))
+                left = [k for k in self._bases.get(base, ()) if k != full]
+                if left:
+                    self._bases[base] = left
+                else:
+                    self._bases.pop(base, None)
 
     def all(self) -> list[dict]:
         with self.lock:
