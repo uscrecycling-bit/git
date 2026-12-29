@@ -20,7 +20,7 @@ jobs:
             windows
       - uses: actions/setup-python@v5
         with: {python-version: "3.12"}
-      - run: pip install -q -r windows/window-requirements.txt pytest
+      - run: pip install -q "pandas>=2" numpy requests "websocket-client<2" msgpack tzdata pyarrow zstandard pytest
       - run: python -m pytest -q tests/test_kp7_review_fixes.py tests/test_opra_reader_proc.py
         continue-on-error: true
       - run: |
