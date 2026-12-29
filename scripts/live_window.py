@@ -1558,13 +1558,48 @@ def stream_health_payload(source) -> dict:
     return got
 
 
+_crypto_live_cache: dict = {"dir": "", "payload": None, "at": 0.0}
+
+
+def _crypto_fresh_at(payload: dict) -> float | None:
+    stamps = []
+    for key in ("last_trade_at", "last_book_at", "fresh_at", "updated_at"):
+        try:
+            value = payload.get(key)
+            if value is None or value == "":
+                continue
+            stamps.append(float(value))
+        except (TypeError, ValueError):
+            continue
+    return max(stamps) if stamps else None
+
+
 def crypto_payload() -> dict:
     """Latest Binance BTC/ETH snapshot written by the separate recorder. Never talks to Alpaca."""
+    from quant_lab.crypto_live import default_crypto_dir
+
+    folder = str(default_crypto_dir(ROOT))
+    if _crypto_live_cache.get("dir") != folder:
+        _crypto_live_cache.update(dir=folder, payload=None, at=0.0)
     try:
         payload = read_latest_payload(ROOT)
     except Exception:  # noqa: BLE001
         payload = empty_crypto_payload()
     payload = dict(payload)
+    status = str(payload.get("status") or "")
+    readable = payload.get("ok") is True and status not in {"missing", "unreadable"}
+    if readable:
+        _crypto_live_cache["payload"] = dict(payload)
+        _crypto_live_cache["at"] = time.time()
+    elif _crypto_live_cache.get("payload") and recorder_running(ROOT):
+        # File write/read glitch: keep the last good in-memory snapshot while the recorder is alive.
+        payload = dict(_crypto_live_cache["payload"])
+        payload["cached"] = True
+    fresh = _crypto_fresh_at(payload)
+    if fresh is not None:
+        payload["fresh_at"] = fresh
+        if payload.get("status") == "live" and payload.get("updated_at") is None:
+            payload["updated_at"] = fresh
     rows = payload.get("large_trades") if isinstance(payload.get("large_trades"), list) else []
     payload["large_count"] = len(rows)
     if isinstance(payload.get("flow"), dict):
