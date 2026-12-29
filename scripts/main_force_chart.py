@@ -1,6 +1,6 @@
 """每日主力图（用户 2026-12-24）：交易所大单 + 暗池大单，买卖分开，加累计线和股价。存私库 sqrc-data/main_force/。
 
-- 交易所：data/flow/<代码>.csv 的大单买额 / 卖额（单笔 ≥20 万，按价格涨跌推断）。
+- 交易所：data/flow/<代码>.csv 的大单买额 / 卖额（单笔 ≥20 万）。买卖以私库 exchange_flow/ 为准（按成交时的买卖价推断）；没有的日子暂用价格涨跌推断，图上写明几天。
 - 暗池：darkpool_trades/<日期>.csv（场外单笔 ≥100 万，按成交价和当时报价推断）。约定价、均价、盘后（多半按收盘价）和没有报价的分不出买卖，不计入，另存金额。
 - 名单 = 重点股 focus.txt + 盘中期权名单（用户 2026-12-24：我监督的股票都需要主力资金数据），两边改了这里自动跟着改；另画一张总表.png。
 - 两样都存过的日子才画；存过但这只股票没有 ≥100 万的暗池单算 0。只读已有数据，不取行情，不碰账户。日志公开，只写天数。
@@ -54,6 +54,22 @@ def dark_days(folder: Path) -> pd.DataFrame:
     return pd.DataFrame(out, columns=["日期", "代码", "暗池买", "暗池卖", "暗池分不出"])
 
 
+def by_quote(ticker: str, flow: pd.DataFrame, folder: Path) -> pd.DataFrame:
+    """把按价格涨跌推断的大单买卖额，换成按成交时买卖价推断的（exchange_flow/）；旧法 = True 的日子还没换。"""
+    f = flow.assign(旧法=True)
+    got = [pd.read_csv(p) for p in sorted((folder / "exchange_flow").glob("20*.csv"))[-DAYS * 2:]]
+    if not got:
+        return f
+    new = pd.concat(got)
+    new = new[new["代码"] == ticker].drop_duplicates("日期", keep="last").set_index("日期")
+    hit = f["日期"].isin(new.index)
+    for c in ("大单买额", "大单卖额"):
+        f[c] = f[c].astype(float)
+        f.loc[hit, c] = f.loc[hit, "日期"].map(new[c]).astype(float)
+    f.loc[hit, "旧法"] = False
+    return f
+
+
 def table(ticker: str, flow: pd.DataFrame, dark: pd.DataFrame) -> pd.DataFrame:
     f = flow.rename(columns={"大单买额": "交易所买", "大单卖额": "交易所卖"})[["日期", "交易所买", "交易所卖", "成交额", "收盘"]].sort_values("日期")
     f["涨跌"] = f["收盘"].pct_change()
@@ -66,7 +82,7 @@ def table(ticker: str, flow: pd.DataFrame, dark: pd.DataFrame) -> pd.DataFrame:
     return d[COLS]
 
 
-def draw(ticker: str, d: pd.DataFrame, path: Path) -> None:
+def draw(ticker: str, d: pd.DataFrame, path: Path, old: int = 0) -> None:
     """六格：净额、交易所买卖、暗池买卖、暗池分不出、累计、股价；下面是最近几天的明细表（用户 2026-12-24：主力图要详细一些）。"""
     import matplotlib
     matplotlib.use("Agg")
@@ -152,7 +168,7 @@ def draw(ticker: str, d: pd.DataFrame, path: Path) -> None:
     good, last5 = int((net > 0).sum()), net.tail(5).sum()
     fig.suptitle(f"{ticker} 每日主力图", x=0.055, y=0.977, ha="left", color=FG, fontsize=23, fontweight="bold")
     fig.text(0.055, 0.949, f"{days[0]}–{days[-1]} 合计 {net.sum():+.1f} 亿 · {n} 天里 {good} 天净买、{n - good} 天净卖 · 最近 5 天 {last5:+.1f} 亿", color=DIM, fontsize=13)
-    fig.text(0.055, 0.012, f"买卖是推断的：交易所按价格涨跌，暗池按成交价靠近买价还是卖价；暗池金额只有 {share:.0%} 分得出。\n数据：Alpaca SIP。仅供研究，不构成投资建议。", color=DIM, fontsize=10.5, va="bottom")
+    fig.text(0.055, 0.012, f"买卖是推断的：看成交价靠近当时的买价还是卖价；暗池金额只有 {share:.0%} 分得出。{f"有 {old} 天的交易所买卖暂用旧方法（看涨跌）。" if old else ""}\n数据：Alpaca SIP。仅供研究，不构成投资建议。", color=DIM, fontsize=10.5, va="bottom")
     fig.savefig(path, dpi=115, facecolor=BG)
     plt.close(fig)
 
@@ -224,13 +240,14 @@ def main(argv: list[str]) -> int:
     (box / "README.md").write_text(README, encoding="utf-8")
     for t in names:
         p = ROOT / "data" / "flow" / f"{t}.csv"
-        d = table(t, pd.read_csv(p), dark) if p.is_file() else pd.DataFrame()
+        flow = by_quote(t, pd.read_csv(p), folder) if p.is_file() else pd.DataFrame()
+        d = table(t, flow, dark) if len(flow) else pd.DataFrame()
         if len(d) < 2:
             print("::warning::有一只的数据不到 2 天，没有画")
             bad += 1
             continue
         d.round({"占成交额": 5, "涨跌": 5}).round(5).to_csv(box / f"{t}.csv", index=False)
-        draw(t, d, box / f"{t}.png")
+        draw(t, d, box / f"{t}.png", old=int(flow.loc[flow["日期"].isin(d["日期"]), "旧法"].sum()))
         rows[t] = d
         print(f"主力图：{len(d)} 天")
     if not argv[1:] and rows:

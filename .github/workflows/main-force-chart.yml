@@ -30,6 +30,7 @@ jobs:
           path: private
           sparse-checkout: |
             darkpool_trades
+            exchange_flow
             main_force
       - uses: actions/setup-python@v5
         with:

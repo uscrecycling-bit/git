@@ -1,0 +1,65 @@
+# 交易所大单按成交时的买卖价判断买卖，存私库 exchange_flow/ 和 level_touch/。逐笔和报价只在这里算，不提交；日志只写日期和只数。只读行情。
+name: 交易所大单方向存私库
+
+on:
+  workflow_dispatch:
+    inputs:
+      day:
+        description: "补哪一天或一段（YYYY-MM-DD 或 起:止）；空着 = 今天"
+        default: ""
+  schedule:
+    # 两次：GitHub 定时会漏；第一次已存齐，第二次就不重做。要赶在 22:20 的每日主力图之前
+    - cron: "47 18 * * 1-5"
+      timezone: "America/New_York"
+    - cron: "17 20 * * 1-5"
+      timezone: "America/New_York"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: exchange-flow-${{ inputs.day }}
+  cancel-in-progress: false
+
+jobs:
+  store:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: uscrecycling-bit/sqrc-data
+          token: ${{ secrets.SQRC_DATA_TOKEN }}
+          path: private
+          sparse-checkout: |
+            exchange_flow
+            level_touch
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -q numpy pandas requests
+      - name: 计算
+        env:
+          APCA_API_KEY_ID: ${{ secrets.APCA_API_KEY_ID }}
+          APCA_API_SECRET_KEY: ${{ secrets.APCA_API_SECRET_KEY }}
+          APCA_REALTIME: "1"
+          APCA_MIN_INTERVAL: "0.05"
+          PYTHONUNBUFFERED: "1"
+          DAY: ${{ inputs.day }}
+        run: python scripts/exchange_flow_store.py private "$DAY"
+      - name: 存进私库
+        if: always()
+        run: |
+          cd private
+          git config user.name "github-actions[bot]"
+          git config user.email "41898341+github-actions[bot]@users.noreply.github.com"
+          for d in exchange_flow level_touch; do [ -d $d ] && git add --sparse $d; done
+          git diff --cached --quiet && exit 0
+          git commit -qm "交易所大单方向"
+          for i in 1 2 3 4 5 6; do
+            git pull -q --rebase && git push -q && exit 0
+            git rebase --abort 2>/dev/null; sleep $((i * 4))
+          done
+          echo "::error::没有存进私库"; exit 1

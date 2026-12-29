@@ -182,9 +182,22 @@ def view(d: pd.DataFrame, m30: pd.DataFrame, spy: pd.Series, mood: pd.Series, lo
 def force(ticker: str, folder: Path) -> pd.DataFrame:
     for p in (ROOT / "data" / "flow" / f"{ticker}.csv", folder / "flow" / f"{ticker}.csv"):
         if p.is_file():
-            d = mf.table(ticker, pd.read_csv(p), mf.dark_days(folder))
+            d = mf.table(ticker, mf.by_quote(ticker, pd.read_csv(p), folder), mf.dark_days(folder))
             return d.assign(日期=pd.to_datetime(d["日期"])).set_index("日期")
     return pd.DataFrame()
+
+
+def fight(ticker: str, folder: Path, days: int = 10) -> str:
+    """近 10 个存档日里，最近一次碰到支撑或压力而且买卖明显偏一边（≥57%）。多数时候接近一半一半，那就不写。"""
+    for p in sorted((folder / "level_touch").glob("20*.csv"), reverse=True)[:days]:
+        x = pd.read_csv(p)
+        x = x[(x["代码"] == ticker) & (x["区内占比"] >= 0.05) & ((x["主动买占比"] - 0.5).abs() >= 0.07)]
+        if len(x):
+            r = x.loc[(x["主动买占比"] - 0.5).abs().idxmax()]
+            buy, t = r["主动买占比"], pd.Timestamp(r["日期"])
+            end = "收在上面" if r["收盘"] > r["上沿"] else "收在下面" if r["收盘"] < r["下沿"] else "收在区内"
+            return f"{t.month}/{t.day} 碰{r['类型']} {r['下沿']:.0f}–{r['上沿']:.0f}：{max(buy, 1 - buy):.0%} 主动{'买' if buy > 0.5 else '卖'}，{end}"
+    return ""
 
 
 def draw(ticker: str, d: pd.DataFrame, v: dict, f: pd.DataFrame, mood: pd.Series, out: Path, stamp: str) -> None:
@@ -281,9 +294,11 @@ def draw(ticker: str, d: pd.DataFrame, v: dict, f: pd.DataFrame, mood: pd.Series
     good, new = [x for x in v["candles"] if x["good"]][-1:], v["candles"][-1:]
     say = [f"{x['day'].month}/{x['day'].day} {x['name']}（{'看涨' if x['bull'] else '看跌'}，{'位置和量都对' if x['good'] else '位置或量不够，先不算'}）" for x in good + [x for x in new if x not in good]]
     fig.text(0.07, 0.895, f"波浪：周线{v['big']}；日线{v['waves']['text']}", color=mf.FG, fontsize=12.5)
+    if v.get("fight"):
+        fig.text(0.07, 0.859, f"谁在买：{v['fight']}", color=mf.FG, fontsize=12.5)
     fig.text(0.07, 0.877, "K 线：" + ("；".join(say) or "近 10 天没有明显形态"), color=mf.FG, fontsize=12.5)
     fig.text(0.07, 0.02, f"{stamp}。数据：Alpaca。主力 = 交易所单笔 ≥20 万 + 暗池 ≥100 万，买卖为推断。仅供研究，不构成投资建议。", color=mf.DIM, fontsize=10)
-    fig.subplots_adjust(left=0.075, right=0.98, top=0.845, bottom=0.065)
+    fig.subplots_adjust(left=0.075, right=0.98, top=0.827, bottom=0.065)
     fig.savefig(out, dpi=125, facecolor=mf.BG)
     plt.close(fig)
 
@@ -302,6 +317,7 @@ def main(argv: list[str]) -> int:
     opt = ROOT / "data" / "options_hist" / f"{ticker}.csv"
     mood = fg.score(fg.components(whole, pd.read_csv(opt, index_col=0, parse_dates=True) if opt.is_file() else None))
     v = view(d, m, spy, mood, both)
+    v["fight"] = fight(ticker, folder)
     draw(ticker, d, v, force(ticker, folder), mood, out, got["text"])
     print(json.dumps({**v, "anchor": str(v["anchor"].date())}, ensure_ascii=False, default=lambda x: str(x)[:10]))
     return 0
