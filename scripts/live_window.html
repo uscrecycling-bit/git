@@ -248,15 +248,8 @@ main[data-tab=r] #top5:not([hidden]){display:block;padding:4px 2px 8px}
 main[data-tab=r] #srank .sum{display:block;max-height:none;border:0}
 .src-line{color:var(--dim);font-size:11px;margin:0 0 6px}
 #tabs button.on{border-radius:8px;background:#1e293b;color:var(--fg)}
-#saichat{flex:1;min-height:0;flex-direction:column;gap:6px;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px}
-.aih{display:flex;align-items:center;justify-content:space-between}
-#aiform button{min-height:44px;border-radius:999px}
-#ailog{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column;gap:8px;-webkit-overflow-scrolling:touch}
-#ailog .me,#ailog .bot{padding:8px 10px;border-radius:12px;white-space:pre-wrap}
-#ailog .me{align-self:flex-end;background:#1e293b}
-#ailog .bot{align-self:flex-start;background:#0e1520}
-#aiform{display:flex;gap:6px;flex:none;padding-bottom:env(safe-area-inset-bottom)}
-#aiform input{flex:1;min-height:44px;background:#0e1318;border:1px solid var(--line);border-radius:12px;padding:0 10px;font-size:16px}
+#saichat{flex:1;min-height:0;flex-direction:column;background:#0B0E14;border:0;border-radius:0;padding:0;overflow:hidden}
+#aiframe{flex:1;width:100%;height:100%;border:0;background:#0B0E14}
 #so .list table,#sd .list table{width:100%;min-width:0;max-width:100%;table-layout:fixed}
 #olist,#dlist{overflow-x:hidden}
 #olist td{max-width:100%;overflow:hidden}
@@ -456,11 +449,7 @@ html,body{max-width:100%;overflow-x:hidden}
 <div class="list" id="cryptolist"><table id="cryptotable"><thead><tr><th>Time ET</th><th>Symbol</th><th class="r">Price</th><th class="r">Notional</th><th>Side</th></tr></thead><tbody id="cryptobody"></tbody></table></div>
 </section>
 <section id="saichat" aria-label="SQRC BOT">
-<div class="aih"><b>SQRC BOT</b></div>
-<div id="aistat" class="dim">正在连接…</div>
-<div id="aialerts" class="dim"></div>
-<div id="ailog"></div>
-<form id="aiform"><input id="aiin" maxlength="500" placeholder="问 SQRC BOT" autocomplete="off" enterkeyhint="send"><button type="submit">发送</button></form>
+<iframe id="aiframe" title="SQRC BOT" src="about:blank"></iframe>
 </section>
 </main>
 </div>
@@ -1555,74 +1544,19 @@ if($('dpspbar'))$('dpspbar').onclick=e=>{const b=e.target.closest('button');if(!
 paintPspChrome();
 bootPerspective();
 
-function botFetch(path,opt,ms){
- const ac=new AbortController();const t=setTimeout(()=>ac.abort(),ms||2500);
- return fetch('/bot'+path,Object.assign({cache:'no-store',signal:ac.signal},opt||{})).finally(()=>clearTimeout(t));
+function hideBotDual(frame){
+ try{const doc=frame&&frame.contentDocument;if(!doc||!doc.head)return;
+  let st=doc.getElementById('kanpan-hide-dual');
+  if(!st){st=doc.createElement('style');st.id='kanpan-hide-dual';doc.head.appendChild(st)}
+  st.textContent='#dualBrainBtn{display:none!important}';
+ }catch(e){}
 }
-function aiNote(t){const s=$('aistat');if(s)s.textContent=t}
-function aiLine(cls,text){const d=el('div',cls,text);$('ailog').append(d);$('ailog').scrollTop=$('ailog').scrollHeight}
-function aiErr(err,res,doc){
- if(err&&(err.name==='AbortError'||/abort/i.test(String(err.message||''))))return 'timeout';
- if(res&&!res.ok)return 'HTTP '+res.status+(doc&&doc.error?(' '+doc.error):'');
- if(doc&&doc.error)return String(doc.error);
- return (err&&err.message)||'error';
+function openAI(){
+ const frame=document.getElementById('aiframe');if(!frame)return;
+ if(frame.dataset.loaded==='1'){hideBotDual(frame);return}
+ frame.dataset.loaded='1';
+ frame.onload=()=>hideBotDual(frame);
+ frame.src='/bot/';
 }
-function aiSessionId(){
- try{let id=localStorage.getItem('sqrc_kanpan_ai_session');if(!id){id='kanpan-'+Math.random().toString(36).slice(2,10);localStorage.setItem('sqrc_kanpan_ai_session',id)}return id}catch(e){return 'kanpan'}
-}
-async function botHealth(){
- let last='';
- for(let i=0;i<2;i++){
-  let res=null,doc={};
-  try{
-   res=await botFetch('/api/health',{},8000);
-   try{doc=await res.json()}catch(e){doc={}}
-   if(res.ok&&doc.ok!==false)return {ok:true,doc};
-   last=aiErr(null,res,doc);
-  }catch(e){last=aiErr(e,res,doc)}
- }
- return {ok:false,error:last||'health failed'};
-}
-let aiReady=false;
-async function openAI(){
- if(aiReady)return;aiReady=true;
- aiNote('正在连接…');
- const health=await botHealth();
- if(health.ok)aiNote('已连接');
- else aiNote('健康检查失败：'+(health.error||'error')+'（仍可发送）');
- try{const a=await botFetch('/api/flow-monitor/status',{},8000);const st=await a.json();
-  if(a.ok&&st&&st.ok!==false)$('aialerts').textContent='Alerts · unusual options '+(st.unusual_options||0)+' · unusual dark '+(st.unusual_dark||0)+(st.last_run_at?' · '+etStamp(st.last_run_at):'');
- }catch(e){$('aialerts').textContent=''}
-}
-if(window.visualViewport){visualViewport.addEventListener('resize',()=>{if(document.body.dataset.tab==='a'&&$('ailog'))$('ailog').scrollTop=$('ailog').scrollHeight})}
-if($('aiform'))$('aiform').onsubmit=async e=>{
- e.preventDefault();const msg=($('aiin').value||'').trim();if(!msg)return;
- aiLine('me',msg);$('aiin').value='';aiNote('正在回答…');
- try{
-  const start=await botFetch('/api/chat/start',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({message:msg,session_id:aiSessionId()})},8000);
-  let job={};try{job=await start.json()}catch(e){job={}}
-  if(!start.ok||!job.job_id)throw new Error(aiErr(null,start,job));
-  const deadline=Date.now()+120000;let misses=0;
-  while(Date.now()<deadline){
-   await new Promise(r=>setTimeout(r,700));
-   let poll=null,snap={};
-   try{
-    poll=await botFetch('/api/chat/job/'+encodeURIComponent(job.job_id),{},8000);
-    try{snap=await poll.json()}catch(e){snap={}}
-    if(!poll.ok)throw new Error(aiErr(null,poll,snap));
-    misses=0;
-   }catch(err){
-    misses++;
-    if(misses>=4)throw new Error(aiErr(err,poll,snap));
-    aiNote('轮询重试 '+misses+'/3 · '+aiErr(err,poll,snap));
-    continue;
-   }
-   if(snap.status==='running'){aiNote(snap.stage||'正在回答…');continue}
-   if(snap.status==='done'){const reply=((snap.result||{}).reply)||snap.partial||'';aiLine('bot',reply||'（无回复）');aiNote('已连接');return}
-   throw new Error(snap.error||'对话失败');
-  }
-  throw new Error('timeout');
- }catch(err){const text=aiErr(err);aiNote(text);aiLine('bot',text)}
-};
 if(document.body.dataset.tab==='a')openAI();
 </script></body></html>
