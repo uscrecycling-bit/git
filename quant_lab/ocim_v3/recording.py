@@ -573,6 +573,11 @@ def write_jsonl(path: Path, records: list[dict]) -> int:
 
 def load_jsonl(path: Path) -> list[dict]:
     path = Path(path)
+    try:
+        from quant_lab.live_record_io import load_sidecar
+        return load_sidecar(path)
+    except Exception:
+        pass
     if not path.is_file():
         return []
     out = []

@@ -651,12 +651,21 @@ def select_quote_contracts(
 def persist_records(path: Path, records: list[dict]) -> None:
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(path.name + ".tmp")
-    lines = []
+    payloads = []
     for row in records:
         payload = dict(row)
         payload["schema"] = SCHEMA
-        lines.append(json.dumps(payload, ensure_ascii=False, separators=(",", ":")))
+        payloads.append(payload)
+    day = path.name[:10]
+    try:
+        from quant_lab.live_record_io import write_day_records, zstd_available
+        if zstd_available() and len(day) == 10 and day[4] == "-":
+            write_day_records(path.parent, day, payloads)
+            return
+    except Exception:
+        pass
+    tmp = path.with_name(path.name + ".tmp")
+    lines = [json.dumps(payload, ensure_ascii=False, separators=(",", ":")) for payload in payloads]
     tmp.write_text("\n".join(lines) + ("\n" if lines else ""), encoding="utf-8")
     os.replace(tmp, path)
 
@@ -664,20 +673,28 @@ def persist_records(path: Path, records: list[dict]) -> None:
 def load_records(path: Path) -> dict[str, dict]:
     path = Path(path)
     out: dict[str, dict] = {}
-    if not path.is_file():
-        return out
+    rows: list[dict] = []
     try:
-        text = path.read_text(encoding="utf-8")
+        from quant_lab.live_record_io import load_sidecar
+        rows = load_sidecar(path)
     except Exception:
-        return out
-    for line in text.splitlines():
-        line = line.strip()
-        if not line:
-            continue
-        try:
-            row = json.loads(line)
-        except Exception:
-            continue
+        rows = []
+        if path.is_file():
+            try:
+                text = path.read_text(encoding="utf-8")
+            except Exception:
+                text = ""
+            for line in text.splitlines():
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    row = json.loads(line)
+                except Exception:
+                    continue
+                if isinstance(row, dict):
+                    rows.append(row)
+    for row in rows:
         if not isinstance(row, dict):
             continue
         symbol, ns, price, size = row.get("symbol"), row.get("ns"), row.get("price"), row.get("size")

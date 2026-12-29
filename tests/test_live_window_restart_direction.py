@@ -114,9 +114,10 @@ def test_restart_restores_ocim01_bid_ask_and_direction(tmp_path):
     assert row["q"][0] == 9.90 and row["q"][1] == 10.10
     assert row["side"] == "bull"
     restarted.persist_ocim01_sidecar(force=True)
-    assert path.stat().st_size >= before
-    lines = [json.loads(x) for x in path.read_text(encoding="utf-8").splitlines() if x.strip()]
+    from quant_lab.live_record_io import load_sidecar
+    lines = load_sidecar(path)
     assert any(x.get("trade_id") == "rst-1" for x in lines)
+    assert path.stat().st_size >= before
 
 
 def test_ocim01_persist_appends_and_never_truncates(tmp_path):
@@ -144,9 +145,11 @@ def test_ocim01_persist_appends_and_never_truncates(tmp_path):
         "time": ns + 1_000_000, "price": 10.10, "codes": "", "exchange": "C", "trade_id": "keep-2",
     }], received_at=ns + 20)
     tape.persist_ocim01_sidecar(force=True)
-    text = path.read_text(encoding="utf-8")
-    assert "keep-1" in text and text.startswith(original.splitlines()[0][:20]) or "keep-1" in text
-    assert path.stat().st_size >= len(original.encode())
+    from quant_lab.live_record_io import load_sidecar
+    rows = load_sidecar(path)
+    ids = {x.get("trade_id") for x in rows}
+    assert "keep-1" in ids and "keep-2" in ids
+    assert path.read_text(encoding="utf-8") == original
 
 
 def test_live_session_does_not_keep_prior_archive_fallback(tmp_path):

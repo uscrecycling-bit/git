@@ -140,8 +140,8 @@ def test_live_missing_quote_uses_rest_snapshot_and_resolves_direction(tmp_path):
     assert rec["iv"] == 0.412 and rec["delta"] == -0.37
     assert rec["greeks"]["rho"] == -0.04
     tape.persist_ocim01_sidecar(force=True)
-    path = tmp_path / "ocim01" / f"{DAY}.jsonl"
-    saved = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+    from quant_lab.ocim_v3.recording import load_jsonl
+    saved = load_jsonl(tmp_path / "ocim01" / f"{DAY}.jsonl")
     assert any(x.get("quote_source") == "rest_snapshot_fallback" and x.get("bid") == 12.10 for x in saved)
 
 

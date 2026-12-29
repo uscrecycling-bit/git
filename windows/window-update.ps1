@@ -23,7 +23,24 @@ function Get-App($Ref, $to) {     # 固定到同一个版本下载，全部成�
 }
 function Up($port) { try { @((Invoke-RestMethod -UseBasicParsing "http://127.0.0.1:$port/data" -TimeoutSec 5).options).Count -ge 0 } catch { $false } }
 function Running { @(Get-CimInstance Win32_Process -Filter "Name like 'python%'" | Where-Object { $_.CommandLine -like "*$app\scripts\live_window.py*" }) }
-function Halt { Running | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }; Start-Sleep 2 }
+function ServiceInstalled($name) { [bool](Get-Service -Name $name -ErrorAction SilentlyContinue) }
+function Halt {
+    # Prefer the WinSW service so a crash-restart cannot race the file swap. Never touch tailscaled.
+    if (ServiceInstalled "SQRCWindow") {
+        Stop-Service -Name "SQRCWindow" -Force -ErrorAction SilentlyContinue
+        $deadline = (Get-Date).AddSeconds(8)
+        while ((Get-Date) -lt $deadline) {
+            $svc = Get-Service -Name "SQRCWindow" -ErrorAction SilentlyContinue
+            if (-not $svc -or $svc.Status -ne "Running") { break }
+            Start-Sleep -Milliseconds 200
+        }
+    }
+    if (ServiceInstalled "SQRCCrypto") {
+        Stop-Service -Name "SQRCCrypto" -Force -ErrorAction SilentlyContinue
+    }
+    Running | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+    Start-Sleep -Milliseconds 400
+}
 function Install-CryptoDeps {
     # Optional. Uses crypto-venv only. Failure only warns.
     $prev = $ErrorActionPreference
@@ -58,6 +75,9 @@ function Stop-CryptoRecorder {
     $prev = $ErrorActionPreference
     $ErrorActionPreference = "Continue"
     try {
+        if (ServiceInstalled "SQRCCrypto") {
+            Stop-Service -Name "SQRCCrypto" -Force -ErrorAction SilentlyContinue
+        }
         Get-CimInstance Win32_Process -Filter "Name like 'python%' or Name like 'powershell%'" |
             Where-Object { $_.CommandLine -like "*crypto_recorder.py*" -or $_.CommandLine -like "*crypto-recorder.ps1*" } |
             ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
@@ -68,6 +88,10 @@ function Start-CryptoRecorder {
     $prev = $ErrorActionPreference
     $ErrorActionPreference = "Continue"
     try {
+        if (ServiceInstalled "SQRCCrypto") {
+            Start-Service -Name "SQRCCrypto" -ErrorAction SilentlyContinue
+            return
+        }
         if (Test-Path "$app\windows\crypto-recorder.ps1") {
             Start-Process powershell.exe -ArgumentList "-NoProfile", "-WindowStyle", "Hidden", "-ExecutionPolicy", "Bypass", "-File", "`"$app\windows\crypto-recorder.ps1`"", "-Home2", "`"$Home2`"" -WindowStyle Hidden
         }
@@ -80,7 +104,13 @@ function Start-CryptoRecorder {
 function Swap($from) {     # 保留 data\（每日资金流、暗池、OI 快照、同步的 CSV 历史），只换代码文件
     Get-ChildItem $app -Force | Where-Object { $_.Name -ne "data" } | Remove-Item -Recurse -Force
     Get-ChildItem $from -Force | Where-Object { $_.Name -ne "data" } | Copy-Item -Destination $app -Recurse -Force }
-function Open-Quiet {     # 不能用管道等输出：窗口程序会一直占着，要等它关掉才返回
+function Open-Quiet {     # 服务已装就 start；否则沿用原来的进程启动。间隔控制在几秒内。
+    if (ServiceInstalled "SQRCWindow") {
+        Start-Service -Name "SQRCWindow" -ErrorAction SilentlyContinue
+        if (ServiceInstalled "SQRCCrypto") { Start-Service -Name "SQRCCrypto" -ErrorAction SilentlyContinue }
+        foreach ($i in 1..40) { if (Up 8765) { return $true }; Start-Sleep -Milliseconds 250 }
+        return $false
+    }
     $q = Start-Process powershell.exe -ArgumentList "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "`"$app\windows\window.ps1`"", "-Home2", "`"$Home2`"", "-Quiet" -WindowStyle Hidden -PassThru
     $null = $q.Handle
     $q.WaitForExit(90000) -and $q.ExitCode -eq 0
@@ -106,7 +136,7 @@ Get-CimInstance Win32_Process -Filter "Name like 'python%'" | Where-Object { $_.
 Start-Sleep 1
 if (-not $good) { Remove-Item "$app.new" -Recurse -Force; Note "新版试开失败，继续用旧版 [keep]"; exit 0 }
 
-$was = @(Running).Count -gt 0
+$was = (@(Running).Count -gt 0) -or ((ServiceInstalled "SQRCWindow") -and ((Get-Service -Name "SQRCWindow").Status -eq "Running"))
 if (Test-Path "$app.old") { Remove-Item "$app.old" -Recurse -Force }
 Copy-Item $app "$app.old" -Recurse -Force
 if ($was) { Halt }
