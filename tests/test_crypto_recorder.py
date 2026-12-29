@@ -51,6 +51,25 @@ def _book(*, symbol="BTC-USDT", exchange="BINANCE", bid=100.0, ask=100.2):
     return SimpleNamespace(exchange=exchange, symbol=symbol, timestamp=1_735_430_400.5, book=inner)
 
 
+def test_window_update_crypto_install_cannot_stop_8765():
+    text = (ROOT / "windows" / "window-update.ps1").read_text(encoding="utf-8-sig")
+    install = text[text.index("function Install-CryptoDeps"):text.index("function Start-CryptoRecorder")]
+    assert "crypto-venv" in install
+    assert "window-venv" not in install
+    assert "try {" in install and "catch {" in install
+    assert "8765" in install
+    running = next(line for line in text.splitlines() if line.startswith("function Running"))
+    halt = next(line for line in text.splitlines() if line.startswith("function Halt"))
+    assert "live_window.py" in running
+    assert "crypto" not in halt
+    assert "function Stop-CryptoRecorder" in text
+    stop = text[text.index("function Stop-CryptoRecorder"):text.index("function Start-CryptoRecorder")]
+    assert "try {" in stop and "catch" in stop
+    update_tail = text[text.index("Open-Quiet"):]
+    assert update_tail.index("Open-Quiet") < update_tail.index("Install-CryptoDeps")
+    assert "exit 0" in text[text.rindex("Install-CryptoDeps"):]
+
+
 def test_production_weight_stays_zero():
     assert PRODUCTION_WEIGHT == 0.0
     assert crypto_large_order_threshold("BTCUSDT") == 100_000
