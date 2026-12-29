@@ -28,7 +28,9 @@ quant_lab/ocim_v3/risk.py
 quant_lab/ocim_v3/sidecar.py
 quant_lab/ocim_v3/templates.py
 quant_lab/ocim_v3/types.py
+quant_lab/data_quality.py
 scripts/live_window.py
+scripts/data_quality_check.py
 scripts/live_window.html
 scripts/crypto_recorder.py
 scripts/crypto_archive.py

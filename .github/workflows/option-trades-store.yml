@@ -69,7 +69,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install -q pandas numpy requests pyarrow
+      - run: pip install -q pandas numpy requests pyarrow pandera zstandard
       - name: 安装 Memray
         run: |
           mkdir -p "$MEMRAY_OUT_DIR"
@@ -117,6 +117,50 @@ jobs:
             run_archive option_oi scripts/option_oi_track.py private || bad=1  # 记下 OI 底数，第二天早上对比
           fi
           echo "BAD=$bad" >> "$GITHUB_ENV"
+      - name: 数据质量门
+        if: always()
+        env:
+          DARK_DAY: ${{ inputs.dark_day }}
+          OPTIONS_ONLY: ${{ inputs.options_only }}
+          SCHEDULE: ${{ github.event.schedule }}
+        # 硬失败（类型 / 口径 / 因果）不让该表进私库；软警告只写 summary。报告不进公开日志明细。
+        run: |
+          options_only=0
+          case "$OPTIONS_ONLY" in true|True|TRUE|1) options_only=1 ;; esac
+          [ "$SCHEDULE" = "15 10-16 * * 1-5" ] && options_only=1
+          tables="option_ocim_trades option_tickets option_trades"
+          if [ "$options_only" != "1" ] && [ -z "$DARK_DAY" ]; then
+            tables="$tables darkpool_trades open_interest"
+          elif [ -n "$DARK_DAY" ]; then
+            tables="darkpool_trades"
+          fi
+          days=$(TZ=America/New_York date +%F)
+          if [ -n "$DARK_DAY" ]; then
+            first="${DARK_DAY%%:*}"
+            last="${DARK_DAY##*:}"
+            days=""
+            cur="$first"
+            while :; do
+              days="$days $cur"
+              [ "$cur" = "$last" ] && break
+              cur=$(python -c "from datetime import date, timedelta; print((date.fromisoformat('$cur') + timedelta(days=1)).isoformat())")
+            done
+          fi
+          dq=0
+          for day in $days; do
+            code=0
+            python scripts/data_quality_check.py --root private --day "$day" --table "$tables" --restore-on-hard --github-summary --redact-samples --json-out "$RUNNER_TEMP/dq-$day.json" || code=$?
+            if [ "$code" -ne 0 ]; then
+              dq=1
+              if [ "$code" -ne 2 ]; then
+                echo "::error::数据质量检查程序失败，拒绝提交未检验的表"
+                python -c "from pathlib import Path; from quant_lab.data_quality import restore_failed_tables, ALL_TABLES; restore_failed_tables(Path('private'), ALL_TABLES)"
+              fi
+            fi
+          done
+          if [ "$dq" = "1" ]; then
+            echo "BAD=1" >> "$GITHUB_ENV"
+          fi
       - name: 汇总内存峰值
         if: always()
         run: python scripts/memray_archive_run.py --summarize
