@@ -9,8 +9,8 @@ HTML = (ROOT / "scripts" / "live_window.html").read_text(encoding="utf-8")
 
 def test_ai_direct_load_waits_until_open_ai_exists():
     assert "paintTab(q||localStorage.getItem('sqrc_kanpan_tab')||'o')" in HTML
-    assert HTML.index("paintTab(q||localStorage.getItem('sqrc_kanpan_tab')||'o')") < HTML.index("async function openAI()")
-    assert HTML.index("async function openAI()") < HTML.rindex("if(document.body.dataset.tab==='a')openAI()")
+    assert HTML.index("paintTab(q||localStorage.getItem('sqrc_kanpan_tab')||'o')") < HTML.index("function openAI(")
+    assert HTML.index("function openAI(") < HTML.rindex("if(document.body.dataset.tab==='a')openAI()")
     assert "Cannot access aiReady" not in HTML
 
 

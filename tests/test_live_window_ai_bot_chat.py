@@ -1,4 +1,4 @@
-"""SQRC看盘 AI tab mirrors the BOT chat page: sessions, brain, API keys, no dual-brain button."""
+"""SQRC看盘 AI tab embeds the real BOT page through /bot/ and hides only 双脑复核."""
 from __future__ import annotations
 
 import json
@@ -13,41 +13,64 @@ HTML = (ROOT / "scripts" / "live_window.html").read_text(encoding="utf-8")
 PY = (ROOT / "scripts" / "live_window.py").read_text(encoding="utf-8")
 
 
-def test_ai_tab_matches_bot_chat_controls():
-    assert "直接提问即可" in HTML
-    for chip in ("看图分析", "交易计划", "画支撑阻力", "止损放哪", "看 15 分钟"):
-        assert chip in HTML
-    assert 'id="aidrawerbtn"' in HTML and "☰" in HTML
-    assert 'id="ainew"' in HTML and "新对话" in HTML
-    assert 'id="aibrain"' in HTML and 'id="aiapi"' in HTML and "🔑 API" in HTML
-    assert "双脑复核" not in HTML
-    assert "dual_brain:false" in HTML
-    assert "/api/sessions" in HTML and "/api/models" in HTML and "/api/keys/status" in HTML
-    assert "type='password'" in HTML or 'type="password"' in HTML
-    assert "brainwho" in HTML
+def test_ai_tab_embeds_bot_page_and_hides_dual_brain():
+    assert 'id="aiframe"' in HTML and 'frame.src=\'/bot/\'' in HTML
+    assert 'id="aiform"' not in HTML and 'id="ailog"' not in HTML
+    assert "#dualBrainBtn{display:none!important}" in HTML
+    assert "function hideBotDual(" in HTML
     assert "function paintTab(" in HTML
     assert "if(document.body.dataset.tab==='a')openAI()" in HTML
+    assert "def bot_forward_path" in PY and "def rewrite_bot_bytes" in PY
+    assert "proxy_bot_stream" in PY and "SAMEORIGIN" in PY
     assert "def do_DELETE" in PY
-    assert "urllib.error.HTTPError" in PY
 
 
-def test_bot_proxy_passes_missing_endpoint_and_delete():
+def test_bot_proxy_rewrites_assets_and_keeps_missing_status():
     import sys
 
     sys.path[:0] = [str(ROOT), str(ROOT / "scripts")]
     import live_window as lw
+
+    assert lw.bot_forward_path("/bot/") == "/"
+    assert lw.bot_forward_path("/bot/api/models") == "/api/models"
+    assert lw.bot_forward_path("/static/chart.css") == "/static/chart.css"
+    assert lw.bot_forward_path("/api/models") == "/api/models"
+    assert lw.bot_forward_path("/api/bars") is None
+    rewritten = lw.rewrite_bot_bytes("text/html", b'<script src="/static/chart.js"></script><script>fetch("/api/models")</script>')
+    assert b"/bot/static/chart.js" in rewritten and b"/bot/api/models" in rewritten
+    assert b"/bot/bot/" not in rewritten
 
     class Bot(BaseHTTPRequestHandler):
         def log_message(self, *a):
             pass
 
         def do_GET(self):
-            if self.path == "/api/models":
-                body = json.dumps({"ok": True, "selected": "gemini-flash", "models": [{"alias": "gemini-flash", "label": "Gemini · 3 Flash Preview"}]}).encode()
+            if self.path == "/":
+                body = b'<html><script src="/static/chart.js"></script><button id="dualBrainBtn">x</button></html>'
                 self.send_response(200)
+                kind = "text/html"
+            elif self.path == "/api/models":
+                body = json.dumps({"ok": True, "url": "/api/models"}).encode()
+                self.send_response(200)
+                kind = "application/json"
+            elif self.path == "/static/chart.js":
+                body = b'fetch("/api/sessions")'
+                self.send_response(200)
+                kind = "application/javascript"
             else:
                 body = json.dumps({"ok": False, "error": "missing"}).encode()
                 self.send_response(404)
+                kind = "application/json"
+            self.send_header("Content-Type", kind)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_POST(self):
+            n = int(self.headers.get("Content-Length") or 0)
+            raw = self.rfile.read(n) if n else b""
+            body = json.dumps({"ok": True, "got": raw.decode()}).encode()
+            self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
@@ -66,18 +89,23 @@ def test_bot_proxy_passes_missing_endpoint_and_delete():
     old = lw.BOT_ORIGIN
     lw.BOT_ORIGIN = f"http://127.0.0.1:{bot.server_port}"
     try:
-        code, _, body = lw.bot_proxy("GET", "/api/models")
-        assert code == 200 and b"Gemini" in body
-        code, _, body = lw.bot_proxy("GET", "/api/brain")
-        assert code == 404
-        code, _, body = lw.bot_proxy("DELETE", "/api/sessions/s1")
-        assert code == 200 and b"s1" in body
-
         src = lw.Demo()
         srv = lw.server(src, 0)
         threading.Thread(target=srv.serve_forever, daemon=True).start()
         base = f"http://127.0.0.1:{srv.server_port}"
         try:
+            with urllib.request.urlopen(base + "/bot/", timeout=8) as r:
+                html = r.read().decode()
+                assert r.status == 200 and "/bot/static/chart.js" in html
+                assert r.headers.get("X-Frame-Options") == "SAMEORIGIN"
+            with urllib.request.urlopen(base + "/bot/static/chart.js", timeout=8) as r:
+                assert b"/bot/api/sessions" in r.read()
+            with urllib.request.urlopen(base + "/bot/api/models", timeout=8) as r:
+                assert b"/bot/api/models" in r.read()
+            req = urllib.request.Request(base + "/bot/api/keys", data=b'{"GEMINI_API_KEY":"x"}', method="POST")
+            req.add_header("Content-Type", "application/json")
+            with urllib.request.urlopen(req, timeout=8) as r:
+                assert r.status == 200
             req = urllib.request.Request(base + "/bot/api/sessions/s1", method="DELETE")
             with urllib.request.urlopen(req, timeout=8) as r:
                 assert r.status == 200
