@@ -35,6 +35,7 @@ QUOTE_AGE_LIMIT_MS = 15_000
 TRADE_AGE_LIMIT_MS = 20_000
 MARKET_BAD_S = 10.0
 REQUEST_FAIL_S = 30.0
+FATAL_S = 15.0
 
 
 def _opener():
@@ -258,18 +259,21 @@ def watch(
     stale_s: float = 10.0,
     interval: float = 1.0,
     fail_s: float = REQUEST_FAIL_S,
+    fatal_s: float = FATAL_S,
 ) -> tuple[bool, str]:
     """Watch the live window. A single slow request does not fail; 30s of failures does.
 
     Snapshot time must advance. now_ts is ignored because it is rewritten on every request.
     During the option session, disconnected or stale OPRA trades/quotes also fail.
     After hours, missing prints alone do not fail.
+    A single fatal sample does not fail; fatal must stay set for fatal_s seconds.
     """
     deadline = time.time() + max(0.0, float(seconds))
     last_snap = None
     last_change = time.time()
     fail_since = None
     market_since = None
+    fatal_since = None
     saw_snapshot = False
     while time.time() < deadline:
         try:
@@ -290,8 +294,16 @@ def watch(
             continue
         if not isinstance(health, dict) or not isinstance(data, dict):
             return False, "health or data not object"
+        saw_snapshot = True
         if health.get("fatal") or health.get("ok") is False:
-            return False, f"fatal: {health.get('fatal_reason') or health.get('error') or 'health fatal'}"
+            now = time.time()
+            if fatal_since is None:
+                fatal_since = now
+            elif now - fatal_since >= float(fatal_s):
+                return False, f"fatal: {health.get('fatal_reason') or health.get('error') or 'health fatal'}"
+            time.sleep(max(0.2, float(interval)))
+            continue
+        fatal_since = None
         snap = health.get("snapshot_ts") or data.get("now")
         saw_snapshot = True
         now = time.time()
@@ -326,6 +338,7 @@ def main() -> int:
     p_watch.add_argument("--seconds", type=float, required=True)
     p_watch.add_argument("--stale", type=float, default=10.0)
     p_watch.add_argument("--fail-seconds", type=float, default=REQUEST_FAIL_S)
+    p_watch.add_argument("--fatal-seconds", type=float, default=FATAL_S)
     p_copy = sub.add_parser("copy-trial-data")
     p_copy.add_argument("--src", required=True)
     p_copy.add_argument("--dst", required=True)
@@ -347,7 +360,9 @@ def main() -> int:
         print("skip" if skip else "install", flush=True)
         return 0 if not skip else 3
     else:
-        ok, reason = watch(args.port, args.seconds, stale_s=args.stale, fail_s=args.fail_seconds)
+        ok, reason = watch(
+            args.port, args.seconds, stale_s=args.stale, fail_s=args.fail_seconds, fatal_s=args.fatal_seconds
+        )
     print(reason, flush=True)
     return 0 if ok else 1
 

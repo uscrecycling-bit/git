@@ -1,7 +1,7 @@
 ﻿# 自动更新实时大单窗口：先下载新版试跑，没问题才换上；换上后观察，出错退回旧版。盘中（9:20-16:20）不重启。不问钥匙。
 # 手动退回：powershell -File window-update.ps1 -Rollback
 # 第一次安装仍跑电脑上旧的 window-update.ps1，新的试跑和退回保护不到那一次。先单独换更新脚本，再用新脚本安装。
-param([string]$Home2 = "$env:USERPROFILE\sqrc", [string]$Ref = "main", [switch]$Force, [string]$Break = "", [switch]$Rollback, [int]$TrialSeconds = 120, [int]$WatchMinutes = 10, [int]$WatchSeconds = 0, [int]$TrialPort = 8766, [int]$StaleSeconds = 10)
+param([string]$Home2 = "$env:USERPROFILE\sqrc", [string]$Ref = "main", [switch]$Force, [string]$Break = "", [switch]$Rollback, [int]$TrialSeconds = 120, [int]$WatchMinutes = 10, [int]$WatchSeconds = 0, [int]$TrialPort = 8766, [int]$StaleSeconds = 10, [switch]$FetchCheck, [string]$FetchTo = "")
 $ErrorActionPreference = "Stop"
 $ProgressPreference = "SilentlyContinue"
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
@@ -12,6 +12,14 @@ function Note($t) { $line = "$(Get-Date -Format 'yyyy-MM-dd HH:mm') $t"; Write-H
 $sqrcFetch = Join-Path $PSScriptRoot "github-fetch.ps1"
 if (-not (Test-Path $sqrcFetch)) { throw "missing windows/github-fetch.ps1" }
 . $sqrcFetch
+function Get-SqrcRawBase {
+    if ($env:SQRC_RAW_BASE) { return $env:SQRC_RAW_BASE.TrimEnd('/') }
+    return "https://raw.githubusercontent.com/uscrecycling-bit/git"
+}
+function Get-SqrcApiBase {
+    if ($env:SQRC_API_BASE) { return $env:SQRC_API_BASE.TrimEnd('/') }
+    return "https://api.github.com/repos/uscrecycling-bit/git"
+}
 function Get-App($Ref, $to) {     # 固定到同一个版本下载，全部成功才算
     $from = $env:SQRC_FROM_DIR
     if ($from -and (Test-Path (Join-Path $from "windows\window-files.txt"))) {
@@ -33,8 +41,8 @@ function Get-App($Ref, $to) {     # 固定到同一个版本下载，全部成�
         $script:TargetSha = $sha
         return $sha
     }
-    $base = "https://raw.githubusercontent.com/uscrecycling-bit/git"
-    try { $Ref = (Invoke-SqrcGitHubRestMethod "https://api.github.com/repos/uscrecycling-bit/git/commits/$Ref").sha } catch { }
+    $base = Get-SqrcRawBase
+    try { $Ref = (Invoke-SqrcGitHubRestMethod "$(Get-SqrcApiBase)/commits/$Ref").sha } catch { }
     $script:TargetSha = "$Ref"
     if (Test-Path $to) { Remove-Item $to -Recurse -Force }
     New-Item -ItemType Directory -Force $to | Out-Null
@@ -224,9 +232,21 @@ function Restore-Old($reason) {
     Note "已退回旧版 [rollback] $reason"
 }
 
+if ($FetchCheck) {
+    if (-not $FetchTo) { $FetchTo = Join-Path $env:TEMP "sqrc-fetch-check" }
+    Get-App $Ref $FetchTo | Out-Null
+    if (-not (Test-Path (Join-Path (Join-Path $FetchTo "scripts") "live_window.py"))) { throw "download branch did not fetch live_window.py" }
+    Write-Host "fetch ok"
+    exit 0
+}
+
 if ($Rollback) {
-    # 退回是急救，盘中也可以执行。
+    # 退回是急救，盘中也可以执行。手动退回发生在 Get-App 之前，所以用上次成功更新记下的版本。
     if (-not (Test-Path "$app.old")) { Note "没有旧版可退回 [keep]"; exit 0 }
+    $currentFile = "$Home2\window-current-sha.txt"
+    if (-not $script:TargetSha -and (Test-Path $currentFile)) {
+        $script:TargetSha = (Get-Content $currentFile -Raw).Trim()
+    }
     Restore-Old "手动退回"
     exit 0
 }
@@ -303,6 +323,7 @@ if ($was -and -not (Open-Quiet)) {
     $rolled = $true
 } else {
     Remove-Item "$Home2\window-skip-sha.txt" -ErrorAction SilentlyContinue
+    if ($script:TargetSha) { Set-Content "$Home2\window-current-sha.txt" $script:TargetSha -Encoding ASCII }
     Note "已更新 [updated]"
 }
 # 8765 已经按原路径换上或退回。zstandard / cryptofeed 失败不得改退出码，也不得再停窗口。

@@ -30,6 +30,13 @@ jobs:
             research
             focus.txt
           sparse-checkout-cone-mode: true
+      - name: download branch against local server
+        shell: powershell
+        run: |
+          Remove-Item Env:SQRC_FROM_DIR -ErrorAction SilentlyContinue
+          # FetchCheck: no SQRC_FROM_DIR, local server only.
+          python tests\test_windows_github_fetch.py "$env:TEMP\sqrc-fetch-probe"
+          if ($LASTEXITCODE -ne 0) { throw "download branch failed" }
       - name: install twice and open with fake data
         shell: powershell
         run: |
@@ -77,6 +84,8 @@ jobs:
           if ($sec -gt 180) { throw "update is stuck" }
           if (-not (irm http://127.0.0.1:8765/data).version) { throw "window not running after update" }
           if ((Last) -notmatch "updated" -or (Get-Content C:\sqrc\window\scripts\live_window.html -Raw) -like "*<!-- old -->*") { throw "not updated" }
+          $currentSha = (Get-Content C:\sqrc\window-current-sha.txt -Raw).Trim()
+          if (-not $currentSha) { throw "current sha missing after update" }
           $stub = @(
             'import json, sys, time'
             'from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer'
@@ -109,5 +118,7 @@ jobs:
           if (-not (irm http://127.0.0.1:8765/data).version) { throw "rollback did not restore window" }
           powershell -NoProfile -ExecutionPolicy Bypass -File $u -Home2 C:\sqrc -Rollback -Force -WatchMinutes 0
           if ($LASTEXITCODE -ne 0) { throw "manual rollback crashed" }
+          $skipSha = (Get-Content C:\sqrc\window-skip-sha.txt -Raw).Trim()
+          if ($skipSha -ne $currentSha) { throw "manual rollback did not skip current sha" }
           Get-Content $log -Encoding UTF8
           exit 0

@@ -1,6 +1,6 @@
 ﻿# 安装“实时大单”窗口（只用来看，不下单、不存盘）。重复运行是安全的，也用来更新；钥匙存过就不再问，换钥匙加 -NewKeys。
 # 不需要管理员。Alpaca 钥匙在本机输入，用 Windows 自带加密保存，只有你这个 Windows 账户能解开；不显示、不上传。
-param([string]$Home2 = "$env:USERPROFILE\sqrc", [string]$Ref = "main", [switch]$NewKeys, [switch]$Test)
+param([string]$Home2 = "$env:USERPROFILE\sqrc", [string]$Ref = "main", [switch]$NewKeys, [switch]$Test, [switch]$FetchCheck, [string]$FetchTo = "")
 $ErrorActionPreference = "Stop"
 $ProgressPreference = "SilentlyContinue"
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
@@ -9,25 +9,39 @@ function Run($exe) {
     & $exe @args | Out-Host
     if ($LASTEXITCODE -ne 0) { throw "$exe 失败（退出码 $LASTEXITCODE），请截图给 Claude。" }
 }
-function Import-SqrcFetch {
-    $candidates = @(
-        (Join-Path $PSScriptRoot "github-fetch.ps1"),
-        (Join-Path $Home2 "window\windows\github-fetch.ps1")
-    )
-    foreach ($p in $candidates) { if ($p -and (Test-Path $p)) { . $p; return } }
-    $dest = Join-Path $env:TEMP "sqrc-github-fetch.ps1"
-    $uri = "https://raw.githubusercontent.com/uscrecycling-bit/git/$Ref/windows/github-fetch.ps1"
+function Get-SqrcRawBase {
+    if ($env:SQRC_RAW_BASE) { return $env:SQRC_RAW_BASE.TrimEnd('/') }
+    return "https://raw.githubusercontent.com/uscrecycling-bit/git"
+}
+function Get-SqrcApiBase {
+    if ($env:SQRC_API_BASE) { return $env:SQRC_API_BASE.TrimEnd('/') }
+    return "https://api.github.com/repos/uscrecycling-bit/git"
+}
+# Dot-source at script scope. Doing this inside a function drops the helpers when the function returns.
+$sqrcFetch = $null
+foreach ($p in @(
+    (Join-Path $PSScriptRoot "github-fetch.ps1"),
+    (Join-Path $Home2 "window\windows\github-fetch.ps1")
+)) {
+    if ($p -and (Test-Path $p)) { $sqrcFetch = $p; break }
+}
+if (-not $sqrcFetch) {
+    $sqrcFetch = Join-Path $env:TEMP "sqrc-github-fetch.ps1"
+    $uri = "$(Get-SqrcRawBase)/$Ref/windows/github-fetch.ps1"
     $headers = @{}
     if ($env:GITHUB_TOKEN) { $headers["Authorization"] = "Bearer $($env:GITHUB_TOKEN)" }
     elseif ($env:GH_TOKEN) { $headers["Authorization"] = "Bearer $($env:GH_TOKEN)" }
+    $loaded = $false
     for ($i = 1; $i -le 6; $i++) {
-        try { Invoke-WebRequest -UseBasicParsing -Headers $headers -Uri $uri -OutFile $dest; . $dest; return } catch {
+        try { Invoke-WebRequest -UseBasicParsing -Headers $headers -Uri $uri -OutFile $sqrcFetch; $loaded = $true; break } catch {
             if ($i -ge 6) { throw }
             Start-Sleep -Seconds ([Math]::Min(32, [Math]::Pow(2, $i)))
         }
     }
+    if (-not $loaded) { throw "github-fetch.ps1 download failed" }
 }
-Import-SqrcFetch
+. $sqrcFetch
+if (-not (Get-Command Invoke-SqrcGitHubWebRequest -ErrorAction SilentlyContinue)) { throw "github fetch helpers missing" }
 function Get-App($Ref, $to) {     # 固定到同一个版本下载，全部成功才算
     $from = $env:SQRC_FROM_DIR
     if ($from -and (Test-Path (Join-Path $from "windows\window-files.txt"))) {
@@ -41,8 +55,8 @@ function Get-App($Ref, $to) {     # 固定到同一个版本下载，全部成�
         }
         return
     }
-    $base = "https://raw.githubusercontent.com/uscrecycling-bit/git"
-    try { $Ref = (Invoke-SqrcGitHubRestMethod "https://api.github.com/repos/uscrecycling-bit/git/commits/$Ref").sha } catch { }
+    $base = Get-SqrcRawBase
+    try { $Ref = (Invoke-SqrcGitHubRestMethod "$(Get-SqrcApiBase)/commits/$Ref").sha } catch { }
     if (Test-Path $to) { Remove-Item $to -Recurse -Force }
     New-Item -ItemType Directory -Force $to | Out-Null
     $list = "$to\files.txt"
@@ -53,6 +67,13 @@ function Get-App($Ref, $to) {     # 固定到同一个版本下载，全部成�
         Invoke-SqrcGitHubWebRequest "$base/$Ref/$($f.Trim())" -OutFile $out
     }
     Remove-Item $list
+}
+if ($FetchCheck) {
+    if (-not $FetchTo) { $FetchTo = Join-Path $env:TEMP "sqrc-fetch-check" }
+    Get-App $Ref $FetchTo
+    if (-not (Test-Path (Join-Path (Join-Path $FetchTo "scripts") "live_window.py"))) { throw "download branch did not fetch live_window.py" }
+    Write-Host "fetch ok"
+    exit 0
 }
 if (-not (Get-Command py -ErrorAction SilentlyContinue)) {
     Say "安装 Python"

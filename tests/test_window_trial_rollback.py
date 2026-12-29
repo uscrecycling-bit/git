@@ -214,6 +214,15 @@ def _serve(port, state):
             if state.get("delay"):
                 time.sleep(float(state["delay"]))
                 state["delay"] = 0
+            if state.get("fatal_once"):
+                state["fatal"] = True
+                state["fatal_once"] = False
+                state["fatal_clear_next"] = True
+                state["fatal_reason"] = "snapshot failed: dictionary changed size"
+            elif state.get("fatal_clear_next"):
+                state["fatal"] = False
+                state["fatal_clear_next"] = False
+                state["fatal_reason"] = ""
             if path == "/data":
                 now = state["snap"] if state.get("freeze_snap") else time.strftime("%H:%M:%S")
                 if not state.get("freeze_snap"):
@@ -229,7 +238,7 @@ def _serve(port, state):
                 payload = {
                     "ok": not state.get("fatal"),
                     "fatal": bool(state.get("fatal")),
-                    "fatal_reason": "boom" if state.get("fatal") else "",
+                    "fatal_reason": (state.get("fatal_reason") or "boom") if state.get("fatal") else "",
                     "now_ts": state.get("now_ts") or int(time.time() * 1000),
                     "snapshot_ts": state["snap_ts"] if state.get("freeze_snap") else int(time.time() * 1000),
                     "option_live": bool(state.get("option_live")),
@@ -262,7 +271,7 @@ def test_watch_rolls_back_when_health_dies_or_goes_fatal():
         ok, reason = wt.watch(port, seconds=1.2, stale_s=10, interval=0.2, fail_s=30)
         assert ok, reason
         state["fatal"] = True
-        ok, reason = wt.watch(port, seconds=2, stale_s=10, interval=0.2, fail_s=30)
+        ok, reason = wt.watch(port, seconds=2, stale_s=10, interval=0.2, fail_s=30, fatal_s=0.8)
         assert ok is False
         assert "fatal" in reason
     finally:
@@ -273,6 +282,33 @@ def test_watch_rolls_back_when_health_dies_or_goes_fatal():
     ok, reason = wt.watch(dead, seconds=1.2, stale_s=1, interval=0.2, fail_s=0.6)
     assert ok is False
     assert "stopped" in reason or "stream_health" in reason
+
+
+def test_watch_ignores_one_fatal_sample_but_rolls_back_when_fatal_lasts():
+    assert wt.FATAL_S == 15.0
+    port = _free_port()
+    state = {"fatal": False, "snap": "00:00:00", "snap_ts": 1, "fatal_once": True}
+    srv = _serve(port, state)
+    try:
+        ok, reason = wt.watch(port, seconds=2.5, stale_s=10, interval=0.2, fail_s=30, fatal_s=15)
+        assert ok, reason
+    finally:
+        srv.shutdown()
+        srv.server_close()
+
+    port = _free_port()
+    state = {"fatal": True, "snap": "00:00:00", "snap_ts": 1}
+    srv = _serve(port, state)
+    try:
+        ok, reason = wt.watch(port, seconds=2.0, stale_s=10, interval=0.2, fail_s=30, fatal_s=15)
+        assert ok, reason
+        ok, reason = wt.watch(port, seconds=2.2, stale_s=10, interval=0.2, fail_s=30, fatal_s=1.0)
+        assert ok is False
+        assert "fatal" in reason
+        assert "dictionary changed size" in reason or "boom" in reason
+    finally:
+        srv.shutdown()
+        srv.server_close()
 
 
 def test_watch_ignores_one_slow_request_but_fails_after_thirty_seconds():
@@ -401,6 +437,18 @@ def test_update_script_documents_first_install_uses_old_updater():
     update = (ROOT / "windows" / "window-update.ps1").read_text(encoding="utf-8-sig")
     assert "第一次安装" in update
     assert "旧的 window-update.ps1" in update
+
+
+def test_manual_rollback_records_current_sha_in_skip_list():
+    update = (ROOT / "windows" / "window-update.ps1").read_text(encoding="utf-8-sig")
+    assert "window-current-sha.txt" in update
+    updated_at = update.index("已更新 [updated]")
+    current_at = update.index("window-current-sha.txt")
+    assert current_at < updated_at
+    rollback_at = update.index("if ($Rollback)")
+    skip_read = update.index("window-current-sha.txt", rollback_at)
+    restore_at = update.index('Restore-Old "手动退回"')
+    assert rollback_at < skip_read < restore_at
 
 
 def test_manual_rollback_is_allowed_before_market_hours_gate():
