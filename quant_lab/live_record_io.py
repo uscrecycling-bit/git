@@ -489,20 +489,19 @@ def iter_path_records(path: str | Path):
 
 
 
-def load_day_records(directory: str | Path, day: str) -> list[dict]:
+def load_day_records(directory: str | Path, day: str, collapse: bool = True) -> list[dict]:
     rows: list[dict] = []
     for path in list_day_files(directory, day):
         rows.extend(load_path(path))
-    if rows:
-        return rows
-    # A compress swap can land between listing and reading. Retry once.
-    files = list_day_files(directory, day)
-    if not files:
-        return rows
-    retry: list[dict] = []
-    for path in files:
-        retry.extend(load_path(path))
-    return retry
+    if not rows:
+        # A compress swap can land between listing and reading. Retry once.
+        files = list_day_files(directory, day)
+        if files:
+            retry: list[dict] = []
+            for path in files:
+                retry.extend(load_path(path))
+            rows = retry
+    return collapse_record_versions(rows) if collapse else rows
 
 
 def iter_day_records(directory: str | Path, day: str):
@@ -525,11 +524,11 @@ def iter_closed_hour_records(directory: str | Path, day: str):
         yield from iter_path_records(path)
 
 
-def load_closed_hour_records(directory: str | Path, day: str) -> list[dict]:
+def load_closed_hour_records(directory: str | Path, day: str, collapse: bool = True) -> list[dict]:
     rows: list[dict] = []
     for path in list_closed_hour_files(directory, day):
         rows.extend(load_path(path))
-    return rows
+    return collapse_record_versions(rows) if collapse else rows
 
 
 def _sidecar_day(path: Path) -> str | None:
@@ -548,21 +547,22 @@ def _sidecar_day(path: Path) -> str | None:
     return None
 
 
-def load_sidecar(path: str | Path) -> list[dict]:
+def load_sidecar(path: str | Path, collapse: bool = True) -> list[dict]:
     """Load a sidecar given the legacy ``<day>.jsonl`` path or an hourly file."""
     path = Path(path)
     day = _sidecar_day(path)
+    rows: list[dict] = []
     if day:
         directory = path.parent.parent if _HOUR_RE.match(path.name) else path.parent
         if path.is_dir() and _DAY_RE.fullmatch(path.name):
             directory = path.parent
         files = list_day_files(directory, day)
         if files:
-            rows: list[dict] = []
             for item in files:
                 rows.extend(load_path(item))
-            return rows
-    return load_path(path)
+            return collapse_record_versions(rows) if collapse else rows
+    rows = load_path(path)
+    return collapse_record_versions(rows) if collapse else rows
 
 
 def iter_sidecar(path: str | Path):
@@ -697,8 +697,25 @@ def _record_line(rec: dict) -> str:
     return json.dumps(rec, ensure_ascii=False, separators=(",", ":"))
 
 
+_VOLATILE_FIELDS = {
+    "received_at",
+    "trade_received_at",
+    "quote_received_at",
+    "receive_ts",
+    "updated_at",
+    "quote_age_ms",
+    "quote_age_s",
+}
+
+
 def _record_fingerprint(rec: dict) -> str:
     return json.dumps(rec, ensure_ascii=False, separators=(",", ":"), sort_keys=True)
+
+
+def _stable_fingerprint(rec: dict) -> str:
+    """Canonical JSON ignoring receive/update timestamps that change on every persist."""
+    stable = {key: value for key, value in rec.items() if key not in _VOLATILE_FIELDS}
+    return json.dumps(stable, ensure_ascii=False, separators=(",", ":"), sort_keys=True)
 
 
 def _record_symbol(rec: dict) -> str:
@@ -765,38 +782,139 @@ def _record_merge_key(rec: dict) -> tuple:
 
 
 def unique_record_count(rows: list[dict]) -> int:
-    return len({_record_merge_key(rec) for rec in rows if isinstance(rec, dict)})
+    """Count distinct stored versions. Volatile timestamp differences count as the same row."""
+    return len({_stable_fingerprint(rec) for rec in rows if isinstance(rec, dict)})
 
 
 def merge_hour_records(existing: list[dict], incoming: list[dict]) -> list[dict]:
-    """Merge disk rows with new rows. Same symbol+id or natural key: newer wins."""
+    """Union disk rows with new rows.
+
+    Rows that differ only in volatile receive/update fields are the same version.
+    Different directions or quote fields stay on disk. Readers collapse with
+    ``collapse_record_versions`` before counting.
+    """
     out: list[dict] = []
-    index_by_key: dict[tuple, int] = {}
-    seen_lines: set[str] = set()
-
-    def _add(rec: dict, newer: bool) -> None:
+    index: dict[str, int] = {}
+    for rec in list(existing) + list(incoming):
         if not isinstance(rec, dict):
-            return
-        key = _record_merge_key(rec)
-        line = _record_line(rec)
-        prev = index_by_key.get(key)
-        if prev is not None:
-            if newer:
-                seen_lines.discard(_record_line(out[prev]))
-                out[prev] = rec
-                seen_lines.add(line)
-            return
-        if key[0] == "line" and line in seen_lines:
-            return
-        index_by_key[key] = len(out)
-        seen_lines.add(line)
-        out.append(rec)
-
-    for rec in existing:
-        _add(rec, newer=False)
-    for rec in incoming:
-        _add(rec, newer=True)
+            continue
+        key = _stable_fingerprint(rec)
+        prev = index.get(key)
+        if prev is None:
+            index[key] = len(out)
+            out.append(rec)
+            continue
+        out[prev] = prefer_record(out[prev], rec)
     return out
+
+
+_KNOWN_DIRECTIONS = {"BULL", "BEAR", "NEUT", "BUY", "SELL"}
+_BLANK_DIRECTIONS = {"", "UNKNOWN", "UNK", "?", "NONE", "NULL"}
+
+
+def _direction_text(rec: dict) -> str:
+    for key in ("ocim_direction", "direction", "side", "dir"):
+        value = rec.get(key)
+        if value in (None, ""):
+            continue
+        return str(value).strip().upper()
+    return ""
+
+
+def _direction_rank(rec: dict) -> int:
+    text = _direction_text(rec)
+    if text in _KNOWN_DIRECTIONS:
+        return 2
+    if text in _BLANK_DIRECTIONS:
+        return 0
+    return 1
+
+
+def _quote_rank(rec: dict) -> int:
+    score = 0
+    for key in ("bid", "ask", "quote_ts", "bid_size", "ask_size"):
+        if rec.get(key) not in (None, ""):
+            score += 1
+    quote = rec.get("q")
+    if isinstance(quote, (list, tuple)) and len(quote) >= 2 and quote[0] is not None and quote[1] is not None:
+        score += 2
+    return score
+
+
+def _trade_ns(rec: dict):
+    for key in ("ns", "execution_ts"):
+        value = rec.get(key)
+        if value not in (None, ""):
+            try:
+                return int(value)
+            except (TypeError, ValueError):
+                return None
+    return None
+
+
+def _causal_quote(rec: dict) -> bool:
+    trade_ns = _trade_ns(rec)
+    quote_ts = rec.get("quote_ts")
+    if trade_ns is None or quote_ts in (None, ""):
+        return False
+    try:
+        return int(quote_ts) <= trade_ns and rec.get("bid") is not None and rec.get("ask") is not None
+    except (TypeError, ValueError):
+        return False
+
+
+def prefer_record(prev: dict | None, cur: dict) -> dict:
+    """Pick the more informative version. UNKNOWN never replaces a known direction."""
+    if not prev:
+        return cur
+    prev_dir, cur_dir = _direction_rank(prev), _direction_rank(cur)
+    if cur_dir != prev_dir:
+        return cur if cur_dir > prev_dir else prev
+    prev_causal, cur_causal = _causal_quote(prev), _causal_quote(cur)
+    if prev_causal != cur_causal:
+        return cur if cur_causal else prev
+    prev_quote, cur_quote = _quote_rank(prev), _quote_rank(cur)
+    if cur_quote != prev_quote:
+        return cur if cur_quote > prev_quote else prev
+    return cur
+
+
+def pick_preferred_records(rows: list[dict], key_fn) -> dict:
+    chosen: dict = {}
+    for rec in rows:
+        if not isinstance(rec, dict):
+            continue
+        key = key_fn(rec)
+        if key is None:
+            continue
+        chosen[key] = prefer_record(chosen.get(key), rec)
+    return chosen
+
+
+def trade_collapse_key(rec: dict):
+    """One key per real trade. Occurrence and event_key keep distinct prints apart."""
+    if not isinstance(rec, dict):
+        return None
+    event_key = rec.get("event_key")
+    if event_key not in (None, ""):
+        return ("event", str(event_key))
+    ident = _record_identity(rec)
+    if ident is not None:
+        return ident
+    natural = _record_natural_key(rec)
+    if natural is not None:
+        return natural
+    symbol = _record_symbol(rec)
+    stamp = rec.get("ns", rec.get("execution_ts", rec.get("quote_ts")))
+    if symbol and stamp not in (None, ""):
+        return ("quote", symbol, str(stamp), str(rec.get("bid")), str(rec.get("ask")))
+    return ("line", _stable_fingerprint(rec))
+
+
+def collapse_record_versions(rows: list[dict]) -> list[dict]:
+    """Keep one preferred row per trade key. Known direction beats UNKNOWN or blank."""
+    chosen = pick_preferred_records(rows, trade_collapse_key)
+    return list(chosen.values())
 
 
 def refuse_row_shrink(label: str, old_count: int, new_count: int, allow_shrink: bool = False) -> bool:
