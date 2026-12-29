@@ -24,7 +24,9 @@ from pathlib import Path
 import pandas as pd
 
 from quant_lab import alpaca_data as ad
+from quant_lab import dark_side_resolve as dsr
 from quant_lab import darkpool_board as db
+from quant_lab import live_flow_view as fv
 from quant_lab import live_monitor as lm
 from quant_lab import live_nbbo as nbbo
 from quant_lab import option_combo_names as cn
@@ -1050,7 +1052,10 @@ def slim_dark(r: dict) -> dict:
     q = r.get("q")
     bid, ask = (q[0], q[1]) if isinstance(q, (list, tuple)) and len(q) >= 2 else (None, None)
     return ({k: r.get(k) for k in ("id", "ns", "time", "ticker", "price", "size", "money", "when", "side", "ultra")}
-            | {"line": dark_line(r), "bid": bid, "ask": ask, "prev": r.get("prev"), "tick_side": r.get("tick_side")}
+            | {"line": dark_line(r), "bid": bid, "ask": ask, "prev": r.get("prev"), "tick_side": r.get("tick_side"),
+               "quote_source": r.get("quote_source"), "close_ref": r.get("close_ref"),
+               "last_tick_dir": r.get("last_tick_dir"), "dir_source": r.get("dir_source"),
+               "dir_confidence": r.get("dir_confidence")}
             | dark_delay_fields(r))
 
 
@@ -1430,6 +1435,7 @@ class Tape:
         self.nbbo_dir = None  # 本机 sidecar 目录；live_window 设置。历史回看只读对应交易日
         self.ocim01_dir = None  # OCIM-01 明细 sidecar；不改展示门槛和原始 CSV
         self.dark_dir = None  # 本机暗池 sidecar；重启后立刻恢复当前 23 小时交易日的 ≥$1M 大单
+        self.dark_dir_cache = dsr.DirCache()  # 历史 NBBO / tick / 收盘参照缓存；live_window 可改到磁盘目录
         self.replay_history = False  # True = 历史回看，禁止用实时快照给旧成交补报价
         self.rest_snapshots = RestSnapshotCache()
         self._allow_rest_snapshot = True  # 重启从 OCIM-01 回补时关掉，避免用此刻快照填旧成交
@@ -2990,11 +2996,40 @@ class Tape:
                 return
             q = db.prior_quote(row["ticker"], at, lm.session())
             row["q"] = (q["bp"], q["ap"]) if q else None
-            ref = db.ref_side(row["price"], q, row.get("prev"))
-            row["side"] = {"buy": "bull", "sell": "bear"}.get(ref, "unk")
+            if q:
+                row["quote_source"] = "NBBO"
+            if row.get("prev") is None:
+                row["prev"] = self.prev_different_price(row["ticker"], row["ns"], float(row["price"]))
+            dsr.apply_side_fields(row)
         known = set(map(id, waiting))
         list(ex.map(one, now))
         self.colorless = later + [r for r in self.colorless if r["side"] == "unk" and id(r) not in known]
+
+    def resolve_dark_dirs(self, ex) -> None:
+        """缺成交当时 NBBO 的暗池单：后台按 HIST_NBBO → TICK → CLOSE_REF 回补，不堵 /data。"""
+        pending = []
+        for row in self.dark.all():
+            slim = slim_dark(row)
+            if fv.dark_side(slim)["dir"] in ("buy", "sell"):
+                dsr.apply_side_fields(row)
+                continue
+            pending.append(row)
+        pending.sort(key=lambda r: (0 if fv.dark_delayed(slim_dark(r)) else 1, -int(r.get("ns") or 0)))
+        batch = pending[: dsr.RESOLVE_BATCH]
+        if not batch:
+            return
+        cache = self.dark_dir_cache
+        bounds = self.bounds
+        session = None if self.replay_history else lm.session()
+
+        def one(row):
+            try:
+                dsr.resolve_row(row, cache=cache, session=session, bounds=bounds, allow_network=True)
+            except Exception:  # noqa: BLE001
+                dsr.apply_side_fields(row)
+
+        list(ex.map(one, batch))
+        self._dark_dirty = True
 
     def dark_sidecar_path(self, day: str | None = None) -> Path | None:
         day = str(day or self.day or "")[:10]
@@ -3042,6 +3077,11 @@ class Tape:
                 "q": row.get("q"),
                 "prev": row.get("prev"),
                 "tick_side": row.get("tick_side"),
+                "quote_source": row.get("quote_source"),
+                "close_ref": row.get("close_ref"),
+                "last_tick_dir": row.get("last_tick_dir"),
+                "dir_source": row.get("dir_source"),
+                "dir_confidence": row.get("dir_confidence"),
                 "ultra": bool(row.get("ultra")),
                 "conditions": list(row.get("conditions") or []),
             }
@@ -3077,6 +3117,11 @@ class Tape:
                 "q": list(r["q"]) if isinstance(r.get("q"), (list, tuple)) else r.get("q"),
                 "prev": r.get("prev"),
                 "tick_side": r.get("tick_side"),
+                "quote_source": r.get("quote_source"),
+                "close_ref": r.get("close_ref"),
+                "last_tick_dir": r.get("last_tick_dir"),
+                "dir_source": r.get("dir_source"),
+                "dir_confidence": r.get("dir_confidence"),
                 "ultra": bool(r.get("ultra")),
                 "conditions": list(r.get("conditions") or []),
             })
@@ -3199,6 +3244,12 @@ class Tape:
                 if kind == "dark" and verdict in ("bull", "bear"):
                     # 私库存档的推断方向是 Lee-Ready（中间价 → 上一笔涨跌）；窗口自己没有上一笔价时作 tick 兜底
                     row["tick_side"] = verdict
+            if kind == "dark":
+                src = x.get("方向来源")
+                if isinstance(src, str) and src.strip():
+                    row["dir_source"] = src.strip()
+                    if src.strip() in ("NBBO", "HIST_NBBO"):
+                        row["quote_source"] = src.strip()
             if pd.notna(x["买价"]) and pd.notna(x["卖价"]):
                 q_ns = None
                 if kind == "option":
@@ -3489,6 +3540,7 @@ class Tape:
                 stop.wait(2.0)
         threading.Thread(target=persist_loop, daemon=True).start()
         loop("暗池颜色", 1, lambda n: self.color_dark(pools["color"]))
+        loop("暗池方向", 1, lambda n: self.resolve_dark_dirs(pools["color"]))
         loop("方向补录", 300, recorded, 1800)
         loop("私库对账", 600, archived, 600)
 

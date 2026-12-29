@@ -19,6 +19,7 @@ data/live_window/watchlist.json.tmp
 data/live_window/nbbo/
 data/live_window/ocim01/
 data/live_window/dark/
+data/live_window/dark_dir/
 
 # Private, user-provided copyrighted or licensed learning material and extracted text
 /knowledge_learning/library/

@@ -168,7 +168,7 @@ def test_reconcile_adopts_archive(tape):
         return dict(zip(os_.COLS, [DAY, "10:00:00.123", "NVDA", sym, "2027-01-15", "看涨", k, 10.0, 2000, 2000000, "", "I", None, None, side, 5000, "", "", ""], strict=True))
 
     def dark(at, when, size, side, void=""):
-        return dict(zip(ds.COLS, [DAY, at, "SPY", when, 700.0, size, round(700.0 * size), "", void, None, None, side], strict=True))
+        return dict(zip(ds.COLS, [DAY, at, "SPY", when, 700.0, size, round(700.0 * size), "", void, None, None, side, "TICK"], strict=True))
     files = {"option_trades": pd.DataFrame([opt(a, 200, "看多"), opt(b, 210, "不明")]),
              "darkpool_trades": pd.DataFrame([dark("10:00:00.123", "盘中", 9000.0, "偏买"), dark("21:05:00.000", "夜盘", 2000.0, "偏卖"), dark("11:00:00.000", "盘中", 9000.0, "偏买", "是")])}
 

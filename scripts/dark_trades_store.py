@@ -15,6 +15,7 @@ sys.path[:0] = [str(ROOT), str(ROOT / "scripts")]
 from live_window import dark_names  # noqa: E402
 
 from quant_lab import alpaca_data as ad  # noqa: E402
+from quant_lab import dark_side_resolve as dsr  # noqa: E402
 from quant_lab import darkpool_board as db  # noqa: E402
 from quant_lab import live_monitor as lm  # noqa: E402
 from quant_lab import sip_sessions as ss  # noqa: E402
@@ -24,15 +25,38 @@ NIGHT = pd.Timedelta(hours=12, minutes=30)  # 存档窗口算法未改；看盘�
 
 NAMES = [*dark_names(), "PANW", "BIL"]  # 盘中窗口不看这两只，存档照存，方便和用户的图核对
 FLOOR = 1_000_000  # 存档门槛
-COLS = ["日期", "时间", "代码", "时段", "价格", "股数", "成交额", "条件码", "作废", "买价", "卖价", "推断方向"]
+COLS = ["日期", "时间", "代码", "时段", "价格", "股数", "成交额", "条件码", "作废", "买价", "卖价", "推断方向", "方向来源"]
 README = """# 暗池大单逐笔明细（自动更新，只读）
 
 `<日期>.csv`：当天场外（FINRA ADF / TRF，含暗池和券商内部撮合）单笔 ≥ 100 万美元的成交，一行一笔（2026-12-24 起；之前的日子没重跑的只有 ≥ 500 万）。来源：Alpaca SIP。
 - 时段：夜盘（前一晚 21:00–04:00，日期算第二天）、盘前（04:00 起）、盘中、盘后（收盘后 4 小时）。时间是美东。
-- 推断方向：成交价高于成交前中间价算偏买，低于算偏卖，正好相等看上一笔涨跌；只是推断。
+- 推断方向：成交当时 NBBO → 历史 SIP NBBO → Lee-Ready tick → 收盘参照；只是推断。方向来源为 NBBO / HIST_NBBO / TICK / CLOSE_REF。
 - 作废 = 是：后来取消或更正的，统计时去掉。
 - 不是买卖信号；不能公开或转发。
 """
+
+_ARCHIVE_CACHE = dsr.DirCache()
+
+
+def _archive_row(symbol: str, p: dict, q: dict | None) -> dict:
+    at = p["time"]
+    ns = int(pd.Timestamp(at).tz_convert("UTC").value)
+    bid = (q or {}).get("bp")
+    ask = (q or {}).get("ap")
+    row = {
+        "ticker": symbol,
+        "ns": ns,
+        "at": at,
+        "price": p["price"],
+        "size": p["size"],
+        "money": p["notional"],
+        "prev": p.get("prev_price"),
+        "q": (bid, ask) if bid and ask else None,
+        "quote_source": "NBBO" if bid and ask else None,
+        "conditions": p.get("conditions") or [],
+    }
+    dsr.resolve_row(row, cache=_ARCHIVE_CACHE, session=lm.session(), allow_network=True)
+    return row
 
 
 def rows(symbol: str, day: str, bounds) -> list[dict]:
@@ -40,9 +64,14 @@ def rows(symbol: str, day: str, bounds) -> list[dict]:
     for p in db.big_prints(symbol, (bounds[0] - NIGHT + db.PRE_OPEN, end - db.AFTER_CLOSE), lm.session(), FLOOR):
         q = db.prior_quote(symbol, p["time"], lm.session()) or {}
         when = "夜盘" if p["time"] < bounds[0] - db.PRE_OPEN else "盘前" if p["time"] < bounds[0] else "盘后" if p["time"] >= bounds[1] else "盘中"
-        side = {"buy": "偏买", "sell": "偏卖"}.get(db.ref_side(p["price"], q, p["prev_price"]), "不明")
+        resolved = _archive_row(symbol, p, q if q else None)
+        classified = dsr.dark_side(resolved)
+        side = {"buy": "偏买", "sell": "偏卖"}.get(classified.get("dir"), "不明")
+        bid = classified.get("bid")
+        ask = classified.get("ask")
         out.append(dict(zip(COLS, [day, p["time"].strftime("%H:%M:%S.%f")[:-3], symbol, when, p["price"], p["size"], round(p["notional"]),
-                                   "".join(p["conditions"]).strip(), "是" if p["void"] else "", q.get("bp"), q.get("ap"), side], strict=True)))
+                                   "".join(p["conditions"]).strip(), "是" if p["void"] else "", bid, ask, side,
+                                   classified.get("dir_source") or ""], strict=True)))
     return out
 
 
