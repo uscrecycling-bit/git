@@ -58,7 +58,7 @@ let filter='m1',open=1;const C=d=>({BULL:'#35d08a',BEAR:'#ff6b62'})[d]||'#e9eef6
 const el=(t,css,txt)=>{const e=document.createElement(t);if(css)e.style.cssText=css;if(txt!=null)e.textContent=txt;return e};
 function draw(){
  const F=document.getElementById('filters'),R=document.getElementById('rows');F.replaceChildren();R.replaceChildren();
- for(const [k,n] of [['m1','100万+'],['BULL','BULL'],['BEAR','BEAR'],['big','500万+'],['all','全部']]){const on=k===filter,b=el('button',`flex:1;min-height:44px;border-radius:10px;border:1px solid ${on?'#f2c14e':'#2a3547'};background:${on?'#f2c14e':'#141c28'};color:${on?'#14110a':'#d5dde9'};font-size:14px;font-weight:600;padding:0;white-space:nowrap`,n);b.setAttribute('aria-pressed',on);b.onclick=()=>{filter=k;open=-1;draw()};F.append(b)}
+ for(const [k,n] of [['m1','大单'],['BULL','BULL'],['BEAR','BEAR'],['big','500万+'],['all','全部']]){const on=k===filter,b=el('button',`flex:1;min-height:44px;border-radius:10px;border:1px solid ${on?'#f2c14e':'#2a3547'};background:${on?'#f2c14e':'#141c28'};color:${on?'#14110a':'#d5dde9'};font-size:14px;font-weight:600;padding:0;white-space:nowrap`,n);b.setAttribute('aria-pressed',on);b.onclick=()=>{filter=k;open=-1;draw()};F.append(b)}
  data.forEach((d,i)=>{if(!(filter==='all'?!d.grp:(d.usd>=(filter==='big'?500:100)&&(filter==='m1'||filter==='big'||d.dir===filter))))return;
   const w=el('div','border-top:1px solid #1b2431'),b=el('button',`width:100%;min-height:46px;padding:4px 16px;background:${big(d)?'#2a2210':'none'};box-shadow:inset 4px 0 0 ${({BULL:'#22b573',BEAR:'#f0544f'})[d.dir]||'#3a4659'};border:0;display:flex;align-items:center;gap:10px;text-align:left`),[bg,ink]=T(d.dir);
   b.setAttribute('aria-expanded',open===i);b.onclick=()=>{open=open===i?-1:i;draw()};
