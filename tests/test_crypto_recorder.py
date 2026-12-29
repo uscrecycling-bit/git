@@ -220,17 +220,18 @@ def test_mocked_feed_records_large_flags(tmp_path):
     large = rec.on_trade(_trade(price=100_000.0, amount=1.0, trade_id="2"), 11.0)  # $100k
     alert = rec.on_trade(_trade(price=100_000.0, amount=5.0, trade_id="3", side="sell"), 12.0)  # $500k
     rec.flush()
-    from quant_lab.crypto_live import iter_jsonl_zst, list_runtime_files
-    day_dir = rec.day_dir(12.0)
-    stored = []
-    for path in list_runtime_files(day_dir, "trades-spot-BTCUSDT"):
-        stored.extend(iter_jsonl_zst(path))
-    assert [r["trade_id"] for r in stored] == ["1", "2", "3"]
+    crypto_dir = tmp_path / "crypto"
+    assert not list(crypto_dir.rglob("*.jsonl.zst"))
+    assert (crypto_dir / "latest.json").is_file()
+    assert (crypto_dir / "status.json").is_file()
     assert small["large"] is False and large["large"] is True and alert["alert"] is True
-    latest = read_latest_payload(data_dir=tmp_path / "crypto")
+    latest = read_latest_payload(data_dir=crypto_dir)
     assert latest["source"] == "binance"
+    assert latest["persist"] is False
     assert {r["trade_id"] for r in latest["large_trades"]} >= {"2", "3"}
     assert latest["alerts"][0]["trade_id"] == "3"
+    assert latest["flow"]["BTCUSDT"]["buy"] == pytest.approx(100_100.0)
+    assert latest["flow"]["BTCUSDT"]["sell"] == pytest.approx(500_000.0)
     rec.close()
 
 
@@ -269,7 +270,7 @@ def test_file_rotation_under_size_cap(tmp_path):
 
 def test_archive_shards_stay_under_50mb(tmp_path):
     runtime = tmp_path / "runtime"
-    rec = CryptoRecorder(tmp_path, data_dir=runtime, flush_every=1)
+    rec = CryptoRecorder(tmp_path, data_dir=runtime, flush_every=1, persist=True)
     day_ts = 1_735_430_400.0
     for i in range(120):
         rec.on_trade(_trade(price=1000.0 + i, amount=0.2, trade_id=str(i)), day_ts + i)

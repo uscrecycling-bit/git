@@ -6,6 +6,10 @@ never Alpaca. Runtime files stay under data/live_window/crypto/ and are gitignor
 cryptofeed Binance TRADES is the exchange aggTrade stream: one print per
 aggregate trade id, with the taker/aggressor side. Direction is always BUY or
 SELL with dir_source='EXCHANGE'.
+
+Default is live-only: keep BTC/ETH net-flow aggregates since the ET day starts,
+plus a bounded recent ≥$100K list, and write only latest.json / status.json.
+Raw trade and book files are not written unless persist=True.
 """
 from __future__ import annotations
 
@@ -39,6 +43,32 @@ log = logging.getLogger(__name__)
 def utc_day(ts: float | None = None) -> str:
     when = datetime.fromtimestamp(time.time() if ts is None else float(ts), tz=timezone.utc)
     return when.strftime("%Y-%m-%d")
+
+
+def et_day(ts: float | None = None) -> str:
+    from zoneinfo import ZoneInfo
+
+    when = datetime.fromtimestamp(time.time() if ts is None else float(ts), tz=ZoneInfo("America/New_York"))
+    return when.strftime("%Y-%m-%d")
+
+
+def _flow_bucket() -> dict:
+    return {"buy": 0.0, "sell": 0.0, "buy_n": 0, "sell_n": 0}
+
+
+def flow_view(agg: dict) -> dict:
+    out = {}
+    for key in ("BTCUSDT", "ETHUSDT", "ALL"):
+        bucket = agg.get(key) or _flow_bucket()
+        buy, sell = float(bucket["buy"]), float(bucket["sell"])
+        out[key] = {
+            "buy": round(buy, 2),
+            "sell": round(sell, 2),
+            "net": round(buy - sell, 2),
+            "buy_n": int(bucket["buy_n"]),
+            "sell_n": int(bucket["sell_n"]),
+        }
+    return out
 
 
 def default_crypto_dir(root: Path | str | None = None) -> Path:
@@ -170,7 +200,7 @@ def normalize_trade(trade, receipt_timestamp: float | None = None, *, exchange: 
         "dir_source": DIR_SOURCE,
         "symbol": symbol,
         "market": market,
-        "exchange": "BINANCE",
+        "exchange": exch or "BINANCE",
         "source": SOURCE,
         "large": flags["large"],
         "alert": flags["alert"],
@@ -385,18 +415,24 @@ class CryptoRecorder:
     """In-process recorder used by the supervised crypto process and by tests."""
 
     def __init__(self, root: Path | str | None = None, *, data_dir: Path | str | None = None,
-                 depth: int | None = None, max_bytes: int | None = None, flush_every: int = FLUSH_EVERY):
+                 depth: int | None = None, max_bytes: int | None = None, flush_every: int = FLUSH_EVERY,
+                 persist: bool = False):
         self.root = Path(root) if root is not None else Path(__file__).resolve().parents[1]
         self.data_dir = Path(data_dir) if data_dir is not None else default_crypto_dir(self.root)
         self.depth = book_levels(depth)
         self.max_bytes = max_file_bytes(max_bytes)
         self.flush_every = flush_every
+        self.persist = bool(persist)
         self._lock = threading.RLock()
         self._writers: dict[tuple[str, str], RotatingZstdJsonl] = {}
         self._books: dict[tuple[str, str], dict] = {}
         self._last_snap_sec: dict[tuple[str, str], int] = {}
         self._large: deque[dict] = deque(maxlen=LATEST_LARGE_KEEP)
         self._alerts: deque[dict] = deque(maxlen=LATEST_LARGE_KEEP)
+        self._flow_day = ""
+        self._flow: dict[str, dict] = {}
+        self._seen: dict[str, set[str]] = {}
+        self._seen_order: dict[str, list[str]] = {}
         self.trade_count = 0
         self.book_count = 0
         self.started_at = time.time()
@@ -421,12 +457,62 @@ class CryptoRecorder:
             self._writers[key] = writer
         return writer
 
+    def _roll_flow_unlocked(self, ts: float) -> None:
+        day = et_day(ts)
+        if day == self._flow_day:
+            return
+        self._flow_day = day
+        self._flow = {}
+        self._seen = {}
+        self._seen_order = {}
+        self._large.clear()
+        self._alerts.clear()
+
+    def _add_flow_unlocked(self, row: dict) -> None:
+        side = row.get("side")
+        if side not in {"BUY", "SELL"}:
+            return
+        symbol = str(row.get("symbol") or "").upper().replace("-", "")
+        if symbol not in {"BTCUSDT", "ETHUSDT"}:
+            return
+        money = float(row.get("notional_usd") or 0)
+        if money <= 0:
+            return
+        for key in (symbol, "ALL"):
+            bucket = self._flow.setdefault(key, _flow_bucket())
+            if side == "BUY":
+                bucket["buy"] += money
+                bucket["buy_n"] += 1
+            else:
+                bucket["sell"] += money
+                bucket["sell_n"] += 1
+
+    def _remember_unlocked(self, venue: str, trade_id: str) -> bool:
+        if not trade_id:
+            return True
+        seen = self._seen.setdefault(venue, set())
+        order = self._seen_order.setdefault(venue, [])
+        if trade_id in seen:
+            return False
+        seen.add(trade_id)
+        order.append(trade_id)
+        if len(order) > 4000:
+            old = order.pop(0)
+            seen.discard(old)
+        return True
+
     def on_trade(self, trade, receipt_timestamp: float | None = None) -> dict | None:
         row = normalize_trade(trade, receipt_timestamp)
         if row is None:
             return None
         with self._lock:
-            self._writer("trades", row["market"], row["symbol"], row["receive_ts"]).write(row)
+            self._roll_flow_unlocked(float(row.get("exchange_ts") or row["receive_ts"]))
+            venue = str(row.get("exchange") or "BINANCE")
+            if not self._remember_unlocked(venue, str(row.get("trade_id") or "")):
+                return None
+            if self.persist:
+                self._writer("trades", row["market"], row["symbol"], row["receive_ts"]).write(row)
+            self._add_flow_unlocked(row)
             self.trade_count += 1
             self.last_trade_at = row["receive_ts"]
             self.status = "live"
@@ -460,7 +546,8 @@ class CryptoRecorder:
                 row = dict(snap)
                 row["snapshot_ts"] = now
                 row["cadence_s"] = 1
-                self._writer("book", snap["market"], snap["symbol"], now).write(row)
+                if self.persist:
+                    self._writer("book", snap["market"], snap["symbol"], now).write(row)
                 self._last_snap_sec[key] = sec
                 self.book_count += 1
                 out.append(row)
@@ -517,12 +604,16 @@ class CryptoRecorder:
             "books": books,
             "large_trades": list(self._large),
             "alerts": list(self._alerts),
+            "flow": flow_view(self._flow),
+            "flow_day": self._flow_day or et_day(),
+            "flow_tz": "America/New_York",
+            "persist": self.persist,
         }
 
     def _write_latest_unlocked(self) -> None:
         payload = self._latest_unlocked()
-        day_dir = self.day_dir()
-        _atomic_json(day_dir / "latest.json", payload)
+        if self.persist:
+            _atomic_json(self.day_dir() / "latest.json", payload)
         _atomic_json(self.data_dir / "latest.json", payload)
         _atomic_json(self.data_dir / "status.json", {
             "status": self.status,

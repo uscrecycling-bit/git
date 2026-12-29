@@ -1319,35 +1319,167 @@ def _data_stamp(source) -> tuple:
     )
 
 
-_crypto_day_cache: dict = {"at": 0.0, "day": "", "rows": []}
+_crypto_day_cache: dict = {"at": 0.0, "day": "", "files": {}, "agg": {}, "large_agg": {}, "large": []}
 
 
-def crypto_today_large_trades() -> list[dict]:
-    """今天已落盘的 ≥$100K 大单。只读 recorder 文件，不改录制；读失败就退回 latest.json 里的最近一截。"""
+def _crypto_symbol(row: dict) -> str:
+    token = str(row.get("symbol") or "").upper().replace("-", "").replace("/", "")
+    if token.startswith("BTC"):
+        return "BTCUSDT"
+    if token.startswith("ETH"):
+        return "ETHUSDT"
+    return ""
+
+
+def _crypto_bucket() -> dict:
+    return {"buy": 0.0, "sell": 0.0, "buy_n": 0, "sell_n": 0}
+
+
+def _crypto_flow_view(agg: dict) -> dict:
+    out = {}
+    for key in ("BTCUSDT", "ETHUSDT", "ALL"):
+        bucket = agg.get(key) or _crypto_bucket()
+        buy, sell = float(bucket["buy"]), float(bucket["sell"])
+        out[key] = {
+            "buy": round(buy, 2),
+            "sell": round(sell, 2),
+            "net": round(buy - sell, 2),
+            "buy_n": int(bucket["buy_n"]),
+            "sell_n": int(bucket["sell_n"]),
+        }
+    return out
+
+
+def _crypto_add(agg: dict, row: dict) -> None:
+    side = row.get("side")
+    if side not in ("BUY", "SELL"):
+        return
+    symbol = _crypto_symbol(row)
+    if not symbol:
+        return
+    try:
+        money = float(row.get("notional_usd") or row.get("notional") or 0)
+    except (TypeError, ValueError):
+        return
+    if money <= 0:
+        return
+    for key in (symbol, "ALL"):
+        bucket = agg.setdefault(key, _crypto_bucket())
+        if side == "BUY":
+            bucket["buy"] += money
+            bucket["buy_n"] += 1
+        else:
+            bucket["sell"] += money
+            bucket["sell_n"] += 1
+
+
+def crypto_scan_today() -> dict:
+    """Scan today's Binance trade files. Keep running BUY/SELL totals and ≥$100K rows only."""
     from quant_lab.crypto_live import CRYPTO_MIN, default_crypto_dir, iter_jsonl_zst, utc_day
 
     day = utc_day()
     now = time.time()
     if _crypto_day_cache["day"] == day and now - float(_crypto_day_cache["at"] or 0) < 8:
-        return list(_crypto_day_cache["rows"])
+        return _crypto_day_cache
+    if _crypto_day_cache["day"] != day:
+        _crypto_day_cache.update(day=day, files={}, agg={}, large_agg={}, large=[])
     folder = default_crypto_dir(ROOT) / day
-    rows: list[dict] = []
+    files = _crypto_day_cache["files"]
+    agg = _crypto_day_cache["agg"]
+    large_agg = _crypto_day_cache.setdefault("large_agg", {})
+    large = _crypto_day_cache["large"]
     if folder.is_dir():
         try:
-            for path in sorted(folder.glob("trades-*.jsonl.zst")):
+            paths = sorted(folder.glob("trades-*.jsonl.zst"))
+            rebuild = False
+            for path in paths:
+                size = path.stat().st_size
+                prev = files.get(str(path)) or {}
+                if prev and size < int(prev.get("size") or 0):
+                    rebuild = True
+                    break
+            if rebuild:
+                files.clear()
+                agg.clear()
+                large_agg.clear()
+                large.clear()
+            for path in paths:
+                size = path.stat().st_size
+                prev = files.get(str(path)) or {"size": 0, "seen": 0}
+                if int(prev.get("size") or 0) == size and int(prev.get("seen") or 0) > 0:
+                    continue
+                seen = int(prev.get("seen") or 0) if size >= int(prev.get("size") or 0) else 0
+                n = 0
                 for row in iter_jsonl_zst(path):
-                    if not isinstance(row, dict):
+                    n += 1
+                    if n <= seen or not isinstance(row, dict):
                         continue
-                    if row.get("side") not in ("BUY", "SELL"):
-                        continue
-                    if float(row.get("notional_usd") or row.get("notional") or 0) < float(CRYPTO_MIN):
-                        continue
-                    rows.append(row)
+                    _crypto_add(agg, row)
+                    if row.get("side") in ("BUY", "SELL") and float(row.get("notional_usd") or row.get("notional") or 0) >= float(CRYPTO_MIN):
+                        _crypto_add(large_agg, row)
+                        large.append(row)
+                files[str(path)] = {"size": size, "seen": n}
         except Exception:  # noqa: BLE001
-            rows = []
-    rows.sort(key=lambda r: float(r.get("exchange_ts") or r.get("receive_ts") or 0), reverse=True)
-    _crypto_day_cache.update(at=now, day=day, rows=rows)
-    return list(rows)
+            pass
+    large.sort(key=lambda r: float(r.get("exchange_ts") or r.get("receive_ts") or 0), reverse=True)
+    _crypto_day_cache["at"] = now
+    return _crypto_day_cache
+
+
+def crypto_today_large_trades() -> list[dict]:
+    """今天已落盘的 ≥$100K 大单。只读 recorder 文件，不改录制；读失败就退回 latest.json 里的最近一截。"""
+    return list(crypto_scan_today().get("large") or [])
+
+
+def seed_demo_crypto_day() -> None:
+    """演示页用：把一小段假成交写进 latest.json 的实时合计，不落原始成交文件。"""
+    from quant_lab.crypto_live import default_crypto_dir, et_day, flow_view
+
+    folder = default_crypto_dir(ROOT)
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / "latest.json"
+    try:
+        current = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+    except Exception:  # noqa: BLE001
+        current = {}
+    if isinstance(current, dict) and current.get("flow_source") == "demo-live" and "structure" not in current:
+        return
+    now = time.time()
+    samples = [
+        ("BTCUSDT", "BUY", 97240.0, 0.40, now - 80),
+        ("ETHUSDT", "SELL", 3412.0, 8.0, now - 70),
+        ("BTCUSDT", "SELL", 97210.0, 1.10, now - 60),
+        ("ETHUSDT", "BUY", 3414.0, 12.0, now - 50),
+        ("BTCUSDT", "BUY", 97210.0, 4.40, now - 40),
+        ("ETHUSDT", "SELL", 3410.2, 54.3, now - 30),
+        ("BTCUSDT", "SELL", 97180.5, 2.68, now - 20),
+        ("ETHUSDT", "BUY", 3415.0, 38.7, now - 10),
+    ]
+    agg: dict = {}
+    large = []
+    for symbol, side, price, size, ts in samples:
+        money = round(price * size, 2)
+        row = {"symbol": symbol, "side": side, "price": price, "size": size, "notional_usd": money, "exchange_ts": ts, "receive_ts": ts, "exchange": "BINANCE"}
+        for key in (symbol, "ALL"):
+            bucket = agg.setdefault(key, {"buy": 0.0, "sell": 0.0, "buy_n": 0, "sell_n": 0})
+            if side == "BUY":
+                bucket["buy"] += money
+                bucket["buy_n"] += 1
+            else:
+                bucket["sell"] += money
+                bucket["sell_n"] += 1
+        if money >= 100_000:
+            large.append(row)
+    large.sort(key=lambda r: float(r["exchange_ts"]), reverse=True)
+    payload = dict(current) if isinstance(current, dict) else {}
+    payload.update({
+        "ok": True, "source": "binance", "status": payload.get("status") or "live",
+        "updated_at": now, "flow": flow_view(agg), "flow_day": et_day(now),
+        "flow_tz": "America/New_York", "flow_source": "demo-live",
+        "large_trades": large, "persist": False,
+    })
+    payload.pop("structure", None)
+    path.write_text(json.dumps(payload, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
 
 
 def crypto_payload() -> dict:
@@ -1356,11 +1488,11 @@ def crypto_payload() -> dict:
         payload = read_latest_payload(ROOT)
     except Exception:  # noqa: BLE001
         payload = empty_crypto_payload()
-    day_rows = crypto_today_large_trades()
-    if day_rows:
-        payload = dict(payload)
-        payload["large_trades"] = day_rows
-        payload["large_count"] = len(day_rows)
+    payload = dict(payload)
+    rows = payload.get("large_trades") if isinstance(payload.get("large_trades"), list) else []
+    payload["large_count"] = len(rows)
+    if isinstance(payload.get("flow"), dict):
+        payload["flow_source"] = payload.get("flow_source") or "binance-live"
     return payload
 
 
@@ -1855,6 +1987,7 @@ def main() -> int:
     a = ap.parse_args()
     if a.demo:
         source = Demo()
+        seed_demo_crypto_day()
     else:
         source = lt.Tape(dark_names())
         source.set_watchlist(current_watchlist())

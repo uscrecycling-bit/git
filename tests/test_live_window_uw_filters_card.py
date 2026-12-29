@@ -79,9 +79,9 @@ def test_page_markup_filters_card_polish():
     assert not raw.startswith(b"\xef\xbb\xbf")
     html = raw.decode("utf-8")
     assert len(re.findall(r"<script\b", html)) == 1
-    for q in ("dir", "sweep", "open", "week", "m5"):
+    for q in ("dir", "sweep", "week"):
         assert f'data-q="{q}"' in html
-    for label in ("明确方向", "SWEEP", "Opening", "0DTE/本周", "&gt;=$5M"):
+    for label in ("明确方向", "SWEEP", ">0DTE<"):
         assert label in html
     assert html.index('id="qchips"') < html.index('<tbody id="o">')
     assert "chipKeep(r)" in html and "/api/ticker_overview?symbol=" in html

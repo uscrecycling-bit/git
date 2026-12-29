@@ -41,7 +41,7 @@ def test_old_gray_dark_block_removed_and_new_titles_present():
     assert "block('暗池净流出 Top 5',dout,'out',r=>r.net,true)" in HTML
     assert "box.hidden=!(inn.length||out.length||din.length||dout.length)" in HTML
     assert "if(!rows.length)return" in HTML
-    assert ".t5r .amt{white-space:nowrap;font-variant-numeric:tabular-nums}" in HTML
+    assert ".t5r .amt{white-space:nowrap;font-variant-numeric:tabular-nums;font-weight:700}" in HTML
 
 
 HARNESS = r"""

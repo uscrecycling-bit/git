@@ -22,13 +22,25 @@ def test_five_tabs_and_rank_keeps_top5_and_totals():
     assert HTML.index('id="srank"') < HTML.index('id="top5"')
     assert "今日合计" in HTML and "偏多" in HTML and "偏空" in HTML
     assert "期权净流入 Top 5" in HTML and "暗池净流出 Top 5" in HTML
-    assert "数据来源: Alpaca OPRA" in HTML
-    assert 'data-q="dir"' in HTML and "明确方向" in HTML and "&gt;=$5M" in HTML
-    assert "Largest OI · nearest 60 days" in HTML
+    assert 'data-q="dir"' in HTML and "明确方向" in HTML and ">0DTE<" in HTML
+    assert "Opening" not in HTML.split('id="qchips"')[1].split("</div>")[0]
+    assert "Leaderboard" not in HTML and "Hot · Unusual" not in HTML
+    assert "Largest prints" not in HTML and "Price levels" not in HTML
+    assert 'data-p="owall"' not in HTML and 'data-p="ohot"' not in HTML and 'data-p="o0"' not in HTML
     assert "get('chart')==='1'" in HTML
     assert "function paintTape(" in HTML and "vpad" in HTML
     assert "large_trades" in HTML and ".slice(0,10)" not in HTML.split("large_trades")[1][:400]
     assert "共 '+rows.length+' 笔'" in HTML
+    assert 'id="cryptotide"' in HTML
+    assert "加密净流入/出" not in HTML
+    assert 'id="cryptolarge"' not in HTML
+    assert 'id="tickchips"' not in HTML
+    assert 'id="pickflag"' in HTML
+    assert "function setPick(" in HTML
+    assert "Notional" in HTML and "Delayed" in HTML
+    assert 'id="tidebullbar"' in HTML and 'id="darkbuybar"' in HTML
+    assert ".t5r.in .amt{color:var(--bull)}" in HTML
+    assert "#dlist th,#dlist td{padding:0 4px;height:34px;font-size:12px" in HTML
 
 
 def test_oi_walls_use_chain_csv_and_leave_missing_blank():
@@ -50,6 +62,36 @@ def test_demo_data_includes_oi_walls_and_zero_dte():
     assert "oi_walls" in live and live["oi_walls"]["walls"]["QQQ"]["call_wall"]
     today = __import__("time").strftime("%Y-%m-%d")
     assert any(any(str(leg.get("exp") or "")[:10] == today for leg in (r.get("legs") or [])) for r in live["options"])
+
+
+def test_crypto_live_aggregates_come_from_latest_not_disk(tmp_path, monkeypatch):
+    import live_window as lw
+    from quant_lab.crypto_live import CryptoRecorder
+
+    monkeypatch.setenv("LIVE_WINDOW_CRYPTO_DIR", str(tmp_path / "crypto"))
+    rec = CryptoRecorder(tmp_path, data_dir=tmp_path / "crypto", flush_every=1)
+    rec.on_trade(_trade_row("BTC-USDT", "buy", 100.0, 500.0, "1"), 1_800_000_000.0)  # $50k
+    rec.on_trade(_trade_row("BTC-USDT", "sell", 100.0, 200.0, "2"), 1_800_000_001.0)  # $20k
+    rec.on_trade(_trade_row("BTC-USDT", "buy", 100_000.0, 1.5, "3"), 1_800_000_002.0)  # $150k
+    rec.on_trade(_trade_row("ETH-USDT", "sell", 2_000.0, 40.0, "4"), 1_800_000_003.0)  # $80k
+    rec.close()
+    assert not list((tmp_path / "crypto").rglob("*.jsonl.zst"))
+    payload = lw.crypto_payload()
+    flow = payload["flow"]
+    assert flow["BTCUSDT"]["buy"] == 200_000
+    assert flow["BTCUSDT"]["sell"] == 20_000
+    assert flow["ETHUSDT"]["sell"] == 80_000
+    assert flow["ALL"]["net"] == 100_000
+    assert payload["large_count"] == 1
+    assert payload["flow_source"] == "binance-live"
+    assert "structure" not in payload
+    assert "function paintCryptoFlow(" in HTML and "usdSigned(net)" in HTML
+    assert "crypto_public" not in HTML
+
+
+def _trade_row(symbol, side, price, amount, trade_id):
+    from types import SimpleNamespace
+    return SimpleNamespace(symbol=symbol, side=side, price=price, amount=amount, id=trade_id, timestamp=1_800_000_000.0, exchange="BINANCE", raw={"m": side == "sell"})
 
 
 def test_bot_proxy_fails_soft_and_data_still_works():
