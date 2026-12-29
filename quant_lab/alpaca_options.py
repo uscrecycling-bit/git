@@ -66,6 +66,35 @@ def _error_message(exc):
     return status + (f" [{message[:180]}]" if message else "")
 
 
+class UnderlyingSymbolRejected(RuntimeError):
+    """Provider explicitly rejected the single underlying symbol; not a zero-data result."""
+
+
+def _underlying_bars(underlying, start, end):
+    # Match the repository's daily_panel naming convention for ordinary class shares
+    # (BRK-B -> BRK.B); don't guess preferred-share, warrant, or other suffix mappings.
+    symbol = underlying.replace("-", ".") if re.fullmatch(r"[A-Z]+-[A-Z]", underlying) else underlying
+    try:
+        return symbol, ad.bars([symbol], start, end, adjustment="raw")
+    except requests.HTTPError as exc:
+        status = getattr(exc.response, "status_code", None)
+        try:
+            payload = exc.response.json()
+            message = str(payload.get("message", "")) if isinstance(payload, dict) else ""
+        except (AttributeError, ValueError):
+            message = ""
+        # Only an explicit symbol validation message on this single-symbol stock-bars
+        # call qualifies. Never classify arbitrary 400, authorization, 429 or 5xx as unsupported.
+        invalid_symbol = re.search(
+            r"\b(?:invalid|unknown|unsupported)\s+(?:(?:stock|asset|underlying)\s+)?symbols?\b|"
+            r"\bsymbols?\b[^\n]{0,80}\b(?:is invalid|not found|not supported)\b",
+            message, re.IGNORECASE,
+        )
+        if status == 400 and invalid_symbol:
+            raise UnderlyingSymbolRejected(f"标的日线 {_error_message(exc)}") from None
+        raise RuntimeError(f"标的日线 {_error_message(exc)}") from None
+
+
 def _contract_pages(underlying, exp_gte, exp_lte, status):
     params = {"underlying_symbols": underlying, "status": status, "limit": 10000,
               "expiration_date_gte": str(pd.Timestamp(exp_gte).date()),
@@ -230,10 +259,10 @@ def history(underlying: str, start=OPT_START, end=None, log=print, dte=(1, 45), 
         return pd.DataFrame()
     end = max(ready)
     end_quote = min(pd.Timestamp(ad._iso(end + pd.Timedelta(days=1, seconds=-1))), pd.Timestamp(ad._default_end()))
-    raw = ad.bars([underlying], start, end_quote, adjustment="raw")
-    if underlying not in raw or raw[underlying].empty:
+    api_symbol, raw = _underlying_bars(underlying, start, end_quote)
+    if api_symbol not in raw or raw[api_symbol].empty:
         return pd.DataFrame()
-    spot = raw[underlying]["Close"].copy()
+    spot = raw[api_symbol]["Close"].copy()
     spot.index = spot.index.tz_convert(ad.NY).tz_localize(None).normalize()
     spot = spot.reindex(sorted(ready)).dropna()
 
@@ -246,7 +275,7 @@ def history(underlying: str, start=OPT_START, end=None, log=print, dte=(1, 45), 
         catalog_months = pd.date_range(month, last + pd.Timedelta(days=dte[1]), freq="MS")
         for exp_month in catalog_months:
             if exp_month not in catalogs:
-                catalogs[exp_month] = contracts(underlying, exp_month, exp_month + pd.offsets.MonthEnd(0))
+                catalogs[exp_month] = contracts(api_symbol, exp_month, exp_month + pd.offsets.MonthEnd(0))
         ch = pd.concat([catalogs[m] for m in catalog_months], ignore_index=True).drop_duplicates("symbol")
         keep = ch["expiration"].between(first + pd.Timedelta(days=dte[0]), last + pd.Timedelta(days=dte[1]))
         if band is not None:
