@@ -1667,6 +1667,18 @@ class Book:
         with self.lock:
             return sorted(self.rows.values(), key=lambda r: (-r["ns"], -r["id"]))
 
+    def option_prints(self, records: list[dict]) -> list[dict]:
+        """Rows for exactly these (symbol, execution_ts, price, size). Never scans the book."""
+        out = []
+        with self.lock:
+            for rec in records or ():
+                base = option_print_base({**rec, "ns": rec.get("execution_ts")})
+                for full in self._bases.get(base, ()) if base is not None else ():
+                    row = self.rows.get(full)
+                    if row is not None:
+                        out.append(row)
+        return out
+
 
 class Tape:
     def __init__(self, dark_names: list[str]):
@@ -1744,6 +1756,8 @@ class Tape:
         self.prewarmed_leaps: set[str] = set()  # 季月 LEAPS / ±30% 预热，不挤掉动态大单
         self.quote_lru = nbbo.QuoteLru()
         self._ocim01_quote_index: dict[tuple, dict] = {}
+        self._ocim01_quote_index_ready = False
+        self._ocim01_quote_index_lock = threading.Lock()
         self._quotes_lock = threading.RLock()
         self._quote_gen = 0
         self.persisted_nbbo: dict[str, dict] = {}
@@ -2047,7 +2061,7 @@ class Tape:
                 todo.append(row)
                 seen.add(self._rest_snapshot_trade_key(row.get("symbol"), row.get("ns"), row.get("price"), row.get("size")))
         if self.ocim01 is not None:
-            for rec in self._ocim_live_records():
+            for rec in self._ocim_need_rest_records():
                 symbol, ns, price, size = rec.get("symbol"), rec.get("execution_ts"), rec.get("price"), rec.get("size")
                 if not symbol or ns is None or price is None or size is None:
                     continue
@@ -2138,8 +2152,11 @@ class Tape:
             }
         return applied
 
-    def _overlay_ocim01_rest_fallback(self, rows: list[dict]) -> int:
-        """Write live REST snapshot bid/ask/Greeks onto the in-memory OCIM-01 records."""
+    def _overlay_ocim01_rest_fallback(self, rows: list[dict], records: list[dict] | None = None) -> int:
+        """Write live REST snapshot bid/ask/Greeks onto the in-memory OCIM-01 records.
+
+        ``records`` limits the work to those OCIM-01 records; default is every live one.
+        """
         if self.ocim01 is None:
             return 0
         by_key = {}
@@ -2148,13 +2165,9 @@ class Tape:
                 continue
             by_key[(row["symbol"], int(row["ns"]), float(row["price"]), int(row["size"]))] = row
         n = 0
-        live_recs = self._ocim_live_records()
-        by_live = {}
-        for rec in live_recs:
-            symbol, ns, price, size = rec.get("symbol"), rec.get("execution_ts"), rec.get("price"), rec.get("size")
-            if not symbol or ns is None or price is None or size is None:
-                continue
-            by_live[(symbol, int(ns), float(price), int(size))] = rec
+        if not by_key:
+            return 0
+        live_recs = self._ocim_records_for_keys(by_key) if records is None else list(records)
         for rec in live_recs:
             symbol, ns, price, size = rec.get("symbol"), rec.get("execution_ts"), rec.get("price"), rec.get("size")
             if not symbol or ns is None or price is None or size is None:
@@ -2191,6 +2204,7 @@ class Tape:
                 stored = self.ocim01.upsert(rec)
                 if hasattr(self.ocim01, "remember_large"):
                     self.ocim01.remember_large(stored)
+                self._index_ocim01_quote_record(stored)
             n += 1
         if n:
             self._ocim01_dirty = True
@@ -2738,6 +2752,45 @@ class Tape:
             return out
         return list(book.values())
 
+    def _ocim_need_rest_records(self) -> list[dict]:
+        """Only records that still need a REST quote or Greeks. Never scans the day book."""
+        book = self.ocim01
+        if book is None:
+            return []
+        if hasattr(book, "need_rest_records"):
+            since = time.time_ns() - int((REST_SNAPSHOT_MAX_AGE_S + 5) * 1_000_000_000)
+            return list(book.need_rest_records(since))
+        return [
+            rec for rec in self._ocim_live_records()
+            if rec.get("bid") is None or rec.get("ask") is None or rec.get("iv") is None or rec.get("delta") is None
+        ]
+
+    def _ocim_records_for_keys(self, keys) -> list[dict]:
+        """Look up only the trades in this poll/overlay batch."""
+        book = self.ocim01
+        if book is None or not keys:
+            return []
+        out = []
+        seen = set()
+        getter = getattr(book, "get_live_record", None) or getattr(book, "lookup_large", None)
+        if getter is None:
+            wanted = set(keys)
+            for rec in self._ocim_live_records():
+                key = (rec.get("symbol"), int(rec.get("execution_ts") or 0), float(rec.get("price") or 0), int(rec.get("size") or 0))
+                if key in wanted and key not in seen:
+                    seen.add(key)
+                    out.append(rec)
+            return out
+        for key in keys:
+            if not key or key in seen:
+                continue
+            rec = getter(key[0], key[1], key[2], key[3])
+            if rec is None:
+                continue
+            seen.add(key)
+            out.append(rec)
+        return out
+
     def iter_ocim01_raw(self, ticker: str | None = None, symbol: str | None = None):
         """On-demand raw OCIM-01 read from disk. Does not cache the day in memory."""
         book = self._ocim_disk_book()
@@ -2835,10 +2888,26 @@ class Tape:
             return None
         return rec
 
+    def _index_ocim01_quote_record(self, rec: dict | None) -> None:
+        causal = self._ocim01_causal_quote(rec)
+        if not causal:
+            return
+        key = self._trade_match_key(causal.get("symbol"), causal.get("execution_ts"), causal.get("price"), causal.get("size"))
+        if key is None:
+            return
+        prev = self._ocim01_quote_index.get(key)
+        if prev is None or (prev.get("quote_quality") != "CAUSAL_OK" and causal.get("quote_quality") == "CAUSAL_OK"):
+            self._ocim01_quote_index[key] = causal
+        event_key = causal.get("event_key")
+        if event_key:
+            self._ocim01_quote_index[("event_key", str(event_key))] = causal
+        self._ocim01_quote_index_ready = True
+
     def _rebuild_ocim01_quote_index(self) -> int:
         index: dict[tuple, dict] = {}
         if self.ocim01 is None:
             self._ocim01_quote_index = index
+            self._ocim01_quote_index_ready = True
             return 0
         source = self.ocim01.large_records() if hasattr(self.ocim01, "large_records") else self.ocim01.values()
         for rec in source:
@@ -2855,11 +2924,22 @@ class Tape:
             if event_key:
                 index[("event_key", str(event_key))] = causal
         self._ocim01_quote_index = index
+        self._ocim01_quote_index_ready = True
         return len(index)
 
     def lookup_ocim01_quote(self, symbol, ns, price, size, event_key: str | None = None) -> dict | None:
-        if not self._ocim01_quote_index:
-            self._rebuild_ocim01_quote_index()
+        book = self.ocim01
+        if book is not None and hasattr(book, "lookup_causal_quote"):
+            rec = book.lookup_causal_quote(symbol, ns, price, size, event_key)
+            causal = self._ocim01_causal_quote(rec)
+            if causal is not None:
+                return causal
+            rec = book.lookup_large(symbol, ns, price, size, event_key) if hasattr(book, "lookup_large") else None
+            return self._ocim01_causal_quote(rec)
+        if not self._ocim01_quote_index_ready:
+            with self._ocim01_quote_index_lock:
+                if not self._ocim01_quote_index_ready:
+                    self._rebuild_ocim01_quote_index()
         rec = None
         if event_key:
             rec = self._ocim01_quote_index.get(("event_key", str(event_key)))
@@ -3175,6 +3255,7 @@ class Tape:
         if not HAS_OCIM01 or self.ocim01 is None or build_record is None:
             return 0
         n = 0
+        stored_recs = []
         recv = int(received_at if received_at is not None else time.time_ns())
         watched_roots = set(self.snapshot_names()[2])
         for t in trades or ():
@@ -3248,7 +3329,9 @@ class Tape:
             rec["quote_source"] = "ws" if live else "none"
             rec["quote_lag_ms"] = None if q_ns is None else int(round((int(q_ns) - int(ns)) / 1_000_000.0))
             rec["side"] = self._record_side(symbol, t, ns, bid, ask, q_ns, live)
-            self.ocim01.upsert(rec)
+            stored = self.ocim01.upsert(rec) or rec
+            stored_recs.append(stored)
+            self._index_ocim01_quote_record(stored)
             n += 1
             if engine is not None:
                 engine.note_recorded_trade(
@@ -3260,7 +3343,9 @@ class Tape:
         if n:
             self._ocim01_dirty = True
             self._nbbo_dirty = True
-            self._overlay_ocim01_rest_fallback(self.options.all())
+            # Only the prints recorded just now. fill_rest_snapshot_fallback overlays its own rows,
+            # so rescanning every print on screen for each trade added nothing but time.
+            self._overlay_ocim01_rest_fallback(self.options.option_prints(stored_recs), stored_recs)
         return n
 
     def ocim01_companion_rows(self, display_rows: list[dict]) -> list[dict]:

@@ -40,7 +40,12 @@ from quant_lab.live_monitor import (  # noqa: E402
 from quant_lab import live_flow_view as fv  # noqa: E402
 from quant_lab import live_chart as lchart  # noqa: E402
 from quant_lab import option_sides as sides  # noqa: E402
-from quant_lab.crypto_live import empty_crypto_payload, read_latest_payload, recorder_running  # noqa: E402
+from quant_lab.crypto_live import (  # noqa: E402
+    crypto_recorder_python,
+    empty_crypto_payload,
+    read_latest_payload,
+    recorder_running,
+)
 
 PERSPECTIVE_ROOT = (ROOT / "scripts" / "vendor" / "perspective").resolve()
 PERSPECTIVE_PREFIX = "/vendor/perspective/"
@@ -1629,7 +1634,7 @@ def ensure_crypto_recorder() -> None:
         out = open(log_dir / "recorder-out.log", "ab")  # noqa: SIM115 - child keeps the handle
         err = open(log_dir / "recorder-error.log", "ab")  # noqa: SIM115
         subprocess.Popen(  # noqa: S603
-            [sys.executable, str(script)],
+            [crypto_recorder_python(), str(script)],
             cwd=str(ROOT),
             stdout=out,
             stderr=err,
