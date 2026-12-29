@@ -17,11 +17,10 @@ from collections import deque
 from datetime import datetime, timezone
 from pathlib import Path
 
-from quant_lab.live_monitor import CRYPTO_MIN, crypto_large_order_threshold
-
 PRODUCTION_WEIGHT = 0.0
 assert PRODUCTION_WEIGHT == 0.0
 
+CRYPTO_MIN = 100_000  # crypto large-order floor; kept local so the recorder needs no pandas
 CRYPTO_ALERT = 500_000  # David: crypto alert ≥ $500K; large stays ≥ $100K
 DEFAULT_BOOK_LEVELS = 20
 DEFAULT_MAX_FILE_BYTES = 100 * 1024 * 1024
@@ -47,13 +46,18 @@ def default_crypto_dir(root: Path | str | None = None) -> Path:
     return base / "data" / "live_window" / "crypto"
 
 
+def crypto_large_order_threshold(symbol: str | None = None) -> float:
+    return float(CRYPTO_MIN)
+
+
 def crypto_alert_threshold(symbol: str | None = None) -> float:
     return float(CRYPTO_ALERT)
 
 
 def record_futures_enabled(raw: str | None = None) -> bool:
-    text = (raw if raw is not None else os.environ.get("CRYPTO_RECORD_FUTURES", "1")).strip().lower()
-    return text not in {"0", "false", "no", "off"}
+    # USD-M futures hosts are geo-blocked from the Ohio home PC. Default off.
+    text = (raw if raw is not None else os.environ.get("CRYPTO_RECORD_FUTURES", "0")).strip().lower()
+    return text in {"1", "true", "yes", "on"}
 
 
 def book_levels(raw: str | int | None = None) -> int:

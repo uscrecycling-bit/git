@@ -44,14 +44,18 @@ Run "$venv\Scripts\python.exe" -m pip install -q --disable-pip-version-check pan
 # 用来核对 GitHub 盘中录制；装不上也不影响看窗口
 $ErrorActionPreference = "Continue"
 & "$venv\Scripts\python.exe" -m pip install -q --disable-pip-version-check --only-binary=:all: cryptography 2>&1 | Out-Null
-# Binance 加密录制：优先 Python 3.13 + cryptofeed 3.0.5 Windows 轮子；失败不影响 8765。
+# Binance 加密录制：有 3.13 就用 3.13，否则用本机默认 py（例如 3.15）。失败不影响 8765。
 try {
-    if (-not (Get-Command py -ErrorAction SilentlyContinue) -or -not (py -3.13 -c "import sys" 2>$null)) {
-        winget install --id Python.Python.3.13 -e --source winget --accept-package-agreements --accept-source-agreements | Out-Host
-    }
     $cryptoVenv = "$Home2\crypto-venv"
-    if (-not (Test-Path "$cryptoVenv\Scripts\python.exe")) { py -3.13 -m venv $cryptoVenv }
-    & "$cryptoVenv\Scripts\python.exe" -m pip install -q --disable-pip-version-check -r "$app\windows\window-requirements.txt" 2>&1 | Out-Null
+    if (-not (Test-Path "$cryptoVenv\Scripts\python.exe")) {
+        $ok = $false
+        foreach ($ver in @("-3.13", "-3")) {
+            try { & py $ver -m venv $cryptoVenv 2>&1 | Out-Null } catch { }
+            if (Test-Path "$cryptoVenv\Scripts\python.exe") { $ok = $true; break }
+        }
+        if (-not $ok) { throw "no python for crypto-venv" }
+    }
+    & "$cryptoVenv\Scripts\python.exe" -m pip install -q --disable-pip-version-check -r "$app\windows\crypto-requirements.txt" 2>&1 | Out-Null
 } catch { Write-Host "加密录制环境没有装好，看盘窗口仍可继续。" }
 $ErrorActionPreference = "Stop"
 
