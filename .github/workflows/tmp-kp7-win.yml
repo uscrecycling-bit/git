@@ -11,6 +11,12 @@ jobs:
     env: {PYTHONUTF8: "1"}
     steps:
       - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            quant_lab
+            scripts
+            tests
+            windows
       - uses: actions/setup-python@v5
         with: {python-version: "3.12"}
       - run: pip install -q -r windows/window-requirements.txt pytest
