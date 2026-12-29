@@ -15,6 +15,7 @@ from quant_lab.data_quality import (  # noqa: E402
     CHUNK_ROWS,
     PRODUCTION_WEIGHT,
     discover_table_paths,
+    resolve_dq_mode,
     restore_failed_tables,
     validate_table,
 )
@@ -315,22 +316,41 @@ def test_open_interest_rules(tmp_path):
 
 
 def test_option_trades_csv_causality(tmp_path):
+    """Store writes 报价延迟ms = (quote_ns - trade_ns) / 1e6; causal means <= 0."""
     box = tmp_path / "option_trades"
     box.mkdir()
+    trade_ns = 1_766_505_600_000_000_000
+    quote_before = trade_ns - 80_000_000
+    quote_same = trade_ns
+    quote_after = trade_ns + 25_000_000
+    delay_before = round((quote_before - trade_ns) / 1_000_000, 1)
+    delay_same = round((quote_same - trade_ns) / 1_000_000, 1)
+    delay_after = round((quote_after - trade_ns) / 1_000_000, 1)
+    assert delay_before == -80.0 and delay_same == 0.0 and delay_after == 25.0
+    readme = (ROOT / "scripts" / "option_trades_store.py").read_text(encoding="utf-8")
+    assert "q_delay = round((q_ns - ns) / 1_000_000, 1)" in readme
+    assert "正数表示报价晚于成交" in readme
+    assert "负数表示早于成交" in readme
+
     row = {
         "日期": DAY, "时间": "10:07:54.123", "代码": "NVDA", "合约": SYM, "到期": "2027-01-15",
         "类型": "看涨", "行权价": 200, "价格": 10.1, "张数": 1500, "成交额": 1_515_000,
         "组合单": "", "条件码": "", "买价": 9.9, "卖价": 10.1, "推断方向": "看多",
-        "当日总量": 5000, "成交方式": "", "报价时间": "10:07:54.000", "报价延迟ms": -80.0,
+        "当日总量": 5000, "成交方式": "", "报价时间": "10:07:54.043", "报价延迟ms": delay_before,
     }
     pd.DataFrame([row]).to_csv(box / f"{DAY}.csv", index=False)
     assert validate_table(tmp_path, DAY, "option_trades")["hard_fail"] is False
-    row["报价延迟ms"] = 25.0
+
+    row["报价延迟ms"] = delay_same
+    pd.DataFrame([row]).to_csv(box / f"{DAY}.csv", index=False)
+    assert validate_table(tmp_path, DAY, "option_trades")["hard_fail"] is False
+
+    row["报价延迟ms"] = delay_after
     pd.DataFrame([row]).to_csv(box / f"{DAY}.csv", index=False)
     report = validate_table(tmp_path, DAY, "option_trades")
     assert report["hard_fail"] is True
     assert "causal_quote_delay" in report["violations"]
-    row["报价延迟ms"] = -80.0
+    row["报价延迟ms"] = delay_before
     row["买价"] = 10.5
     pd.DataFrame([row]).to_csv(box / f"{DAY}.csv", index=False)
     assert "bid_le_ask" in validate_table(tmp_path, DAY, "option_trades")["violations"]
@@ -357,11 +377,12 @@ def test_cli_json_and_restore(tmp_path, monkeypatch):
     rec["price"] = -4
     root = _ocim_root(tmp_path, [rec])
     out = tmp_path / "report.json"
-    code = cli.main(["--root", str(root), "--day", DAY, "--table", "option_ocim_trades", "--json-out", str(out)])
+    code = cli.main(["--root", str(root), "--day", DAY, "--table", "option_ocim_trades", "--json-out", str(out), "--mode", "enforce"])
     assert code == 2
     payload = json.loads(out.read_text(encoding="utf-8"))
     assert payload["hard_fail"] is True
     assert payload["tables"][0]["violations"]
+    assert payload["mode"] == "enforce"
 
     archive = tmp_path / "private"
     live = archive / "option_ocim_trades"
@@ -371,6 +392,24 @@ def test_cli_json_and_restore(tmp_path, monkeypatch):
     assert "option_ocim_trades" in restored
     assert not live.exists()
     assert (archive / "_quarantine" / "option_ocim_trades" / f"{DAY}.jsonl").is_file()
+
+
+def test_warn_mode_does_not_block_or_quarantine(tmp_path, monkeypatch):
+    rec = _ocim()
+    rec["price"] = -4
+    root = _ocim_root(tmp_path, [rec])
+    live = root / "data" / "live_window" / "ocim01" / f"{DAY}.jsonl"
+    before = live.read_bytes()
+    out = tmp_path / "warn.json"
+    monkeypatch.delenv("SQRC_DQ_MODE", raising=False)
+    assert resolve_dq_mode() == "warn"
+    code = cli.main(["--root", str(root), "--day", DAY, "--table", "option_ocim_trades", "--json-out", str(out), "--restore-on-hard"])
+    assert code == 0
+    payload = json.loads(out.read_text(encoding="utf-8"))
+    assert payload["mode"] == "warn"
+    assert payload["hard_fail"] is True
+    assert live.read_bytes() == before
+    assert not (root / "_quarantine").exists()
 
 
 def test_cli_requires_day_and_table():

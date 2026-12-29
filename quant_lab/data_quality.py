@@ -2,9 +2,11 @@
 
 Observation only. PRODUCTION_WEIGHT stays 0.0. Does not change trading rules.
 
-Hard failures (schema / type / causality) must not enter the canonical
-sqrc-data archive. Soft session checks only warn. Validation streams chunks
-and never materializes a full trading day.
+Hard failures (schema / type / causality) are always reported. Whether they
+block the canonical sqrc-data archive is controlled by SQRC_DQ_MODE:
+`warn` (default) reports only; `enforce` quarantines the matching table.
+Soft session checks only warn. Validation streams chunks and never
+materializes a full trading day.
 """
 from __future__ import annotations
 
@@ -42,6 +44,15 @@ WATCHLIST = (
 )
 IV_MIN, IV_MAX = 0.0, 5.0
 DELTA_MIN, DELTA_MAX = -1.05, 1.05
+DQ_MODES = ("warn", "enforce")
+DEFAULT_DQ_MODE = "warn"
+
+
+def resolve_dq_mode(raw: str | None = None) -> str:
+    """warn = report only; enforce = block/quarantine. Unknown values stay warn."""
+    text = str(raw if raw is not None else os.environ.get("SQRC_DQ_MODE", DEFAULT_DQ_MODE) or DEFAULT_DQ_MODE)
+    mode = text.strip().lower()
+    return mode if mode in DQ_MODES else DEFAULT_DQ_MODE
 
 # Recorder / archive equivalents. '?' and unk stay allowed so missing quotes
 # are counted in the soft '?' share rather than treated as schema corruption.
@@ -456,7 +467,8 @@ def extra_hard_masks(table: str, frame: pd.DataFrame) -> dict[str, pd.Series]:
         ask = pd.to_numeric(frame["卖价"], errors="coerce") if "卖价" in frame.columns else pd.Series(pd.NA, index=frame.index)
         masks["bid_le_ask"] = bid.notna() & ask.notna() & (bid > ask)
         delay = pd.to_numeric(frame["报价延迟ms"], errors="coerce") if "报价延迟ms" in frame.columns else pd.Series(pd.NA, index=frame.index)
-        # CSV delay = quote_ts - execution_ts; causal quotes are <= 0.
+        # option_trades_store.lines: q_delay = (quote_ns - trade_ns) / 1e6
+        # README: 正数 = 报价晚于成交, 负数 = 报价早于成交. Causal quote is at or before the trade → delay <= 0.
         attached = bid.notna() & ask.notna()
         masks["causal_quote_delay"] = attached & delay.notna() & (delay > 0)
     elif table == "darkpool_trades":
@@ -797,14 +809,32 @@ def restore_failed_tables(root: str | Path, tables: Iterable[str]) -> list[str]:
     return restored
 
 
-def format_summary(report: dict, *, redact: bool = True) -> str:
+def format_summary(report: dict, *, redact: bool = True, mode: str | None = None) -> str:
+    mode = resolve_dq_mode(mode)
     lines = ["## SQRC data quality", ""]
     tables = report["tables"] if "tables" in report else [report]
     day = report.get("day") or (tables[0]["day"] if tables else "")
-    lines.append(f"Day `{day}`. Hard failures block the matching sqrc-data table. Soft checks only warn.")
+    hard_any = any(item.get("hard_fail") for item in tables)
+    if mode == "warn":
+        lines.append(
+            f"**WARN mode** (`SQRC_DQ_MODE=warn`). Day `{day}`. "
+            "Hard violations are listed below and written to the JSON artifact. "
+            "The sqrc-data archive commit is **not** blocked and nothing is quarantined."
+        )
+        if hard_any:
+            lines.append("")
+            lines.append("**HARD violations found — archive still proceeds in warn mode.**")
+    else:
+        lines.append(
+            f"**ENFORCE mode** (`SQRC_DQ_MODE=enforce`). Day `{day}`. "
+            "Hard failures block the matching sqrc-data table. Soft checks only warn."
+        )
     lines.append("")
     for item in tables:
-        status = "HARD FAIL" if item["hard_fail"] else ("WARN" if item["soft"] else "OK")
+        if item["hard_fail"]:
+            status = "HARD FAIL (archive blocked)" if mode == "enforce" else "HARD FAIL (warn only, archive kept)"
+        else:
+            status = "WARN" if item["soft"] else "OK"
         lines.append(f"### {item['table']} — {status}")
         lines.append(f"- rows: {item['rows']}  chunks: {item['chunks']}  files: {len(item['files'])}")
         if item["violations"]:

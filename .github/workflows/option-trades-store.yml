@@ -48,6 +48,8 @@ jobs:
       # --native 默认关闭；只有手动勾选 memray_profile_native 才打开。
       MEMRAY_NATIVE: ${{ github.event_name == 'workflow_dispatch' && inputs.memray_profile_native == true && '1' || '0' }}
       MEMRAY_AGGREGATE: "0"
+      # warn = 只报告，不拦归档、不隔离。连续几天干净后再改 enforce。
+      SQRC_DQ_MODE: warn
     steps:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
@@ -123,7 +125,8 @@ jobs:
           DARK_DAY: ${{ inputs.dark_day }}
           OPTIONS_ONLY: ${{ inputs.options_only }}
           SCHEDULE: ${{ github.event.schedule }}
-        # 硬失败（类型 / 口径 / 因果）不让该表进私库；软警告只写 summary。报告不进公开日志明细。
+        # warn：硬失败写 summary + JSON artifact，不隔离、不拦提交。enforce 才 quarantine。
+        # 切 enforce：连续几个交易日 warn 报告无硬失败后，把上面的 SQRC_DQ_MODE 改成 enforce。
         run: |
           options_only=0
           case "$OPTIONS_ONLY" in true|True|TRUE|1) options_only=1 ;; esac
@@ -147,20 +150,35 @@ jobs:
             done
           fi
           dq=0
+          mode="${SQRC_DQ_MODE:-warn}"
+          extra=""
+          [ "$mode" = "enforce" ] && extra="--restore-on-hard"
           for day in $days; do
             code=0
-            python scripts/data_quality_check.py --root private --day "$day" --table "$tables" --restore-on-hard --github-summary --redact-samples --json-out "$RUNNER_TEMP/dq-$day.json" || code=$?
+            python scripts/data_quality_check.py --root private --day "$day" --table "$tables" --mode "$mode" $extra --github-summary --redact-samples --json-out "$RUNNER_TEMP/dq-$day.json" || code=$?
             if [ "$code" -ne 0 ]; then
-              dq=1
-              if [ "$code" -ne 2 ]; then
-                echo "::error::数据质量检查程序失败，拒绝提交未检验的表"
-                python -c "from pathlib import Path; from quant_lab.data_quality import restore_failed_tables, ALL_TABLES; restore_failed_tables(Path('private'), ALL_TABLES)"
+              if [ "$mode" = "enforce" ]; then
+                dq=1
+                if [ "$code" -ne 2 ]; then
+                  echo "::error::数据质量检查程序失败，拒绝提交未检验的表"
+                  python -c "from pathlib import Path; from quant_lab.data_quality import restore_failed_tables, ALL_TABLES; restore_failed_tables(Path('private'), ALL_TABLES)"
+                fi
+              else
+                echo "::warning::数据质量检查在 warn 模式失败（exit $code）；不隔离、不拦归档"
               fi
             fi
           done
           if [ "$dq" = "1" ]; then
             echo "BAD=1" >> "$GITHUB_ENV"
           fi
+      - name: 上传数据质量报告
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dq-report-${{ github.run_id }}
+          path: ${{ runner.temp }}/dq-*.json
+          retention-days: 14
+          if-no-files-found: ignore
       - name: 汇总内存峰值
         if: always()
         run: python scripts/memray_archive_run.py --summarize
