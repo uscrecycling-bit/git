@@ -49,23 +49,23 @@
       "last_session": "2026-12-28",
       "tickers": 2775,
       "rows": 1223252,
-      "sha256_unzipped": "1fc10b0c3e5111f989b8f0706fa2b3162488de944659c4924a6aed3900f26dd8"
+      "sha256_unzipped": "425af9690c5ea7672c58269a33ae39c02f86021dbd08a88ae656bb7f5eb69894"
     },
     "options_feat": {
       "file": "options_feat.parquet",
       "first_session": "2023-06-02",
-      "last_session": "2026-12-28",
+      "last_session": "2026-12-29",
       "tickers": 1078,
-      "rows": 188764,
-      "sha256_unzipped": "f52b5ec10fbb1383d12ac1b165db4c83095dad3f9396170b271cacacd0894f19"
+      "rows": 189839,
+      "sha256_unzipped": "3a95c9756560cd91aa6dd5a1a92afb36bee00a43f252248e39d562d29b3e9ce4"
     },
     "flow": {
       "file": "flow_daily.parquet",
       "first_session": "2025-12-03",
       "last_session": "2026-12-28",
       "tickers": 3066,
-      "rows": 383194,
-      "sha256_unzipped": "940f3f69f79cace5d1221543156f072323d232bc88dab634c671df38d5d74260"
+      "rows": 396426,
+      "sha256_unzipped": "19ab7929c82bc945e5a5d342d17f3f4f47f16189340803338aeba09bd872dfca"
     },
     "dp_levels": {
       "file": "darkpool_levels.parquet",
@@ -81,23 +81,23 @@
       "last_session": "2026-12-07",
       "tickers": 4208,
       "rows": 1649351,
-      "sha256_unzipped": "46eef6291f6fa355a1f239fd8e39f275ffdfe2d36c9310536a1455dba8a12949"
+      "sha256_unzipped": "6e571f59ba63ccd95da1b830dea617a76d7b99e43c9220e64e61b8908db8fc19"
     },
     "occ": {
       "file": "occ_oi.parquet",
       "first_session": "2026-12-04",
-      "last_session": "2026-12-25",
-      "tickers": 649,
-      "rows": 8359,
-      "sha256_unzipped": "be68cfcbc07cface17caecf270ce1e82b8c24ac07fce5ad81e5638d8589eafac"
+      "last_session": "2026-12-28",
+      "tickers": 651,
+      "rows": 8956,
+      "sha256_unzipped": "b5db6f48b3ccca94dd6f91c66b3c6b057c08b864ecc24add4d3b0a54570880a9"
     },
     "options_unified": {
       "file": "options_unified.parquet",
       "first_session": "2023-06-02",
       "last_session": "2026-12-29",
       "tickers": 3074,
-      "rows": 1424299,
-      "sha256_unzipped": "2726b446aa57a64096ad68b0d912565a15e0ca068df1f01af8e3983667ee050d"
+      "rows": 1425374,
+      "sha256_unzipped": "72028b0c622e597fa194b4133d887bd67271acb2ee9ed5d0445431dcbf0b100d"
     }
   }
 }

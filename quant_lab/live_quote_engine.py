@@ -29,6 +29,7 @@ from quant_lab.quote_slot_allocator import QuoteSlotAllocator, slot_budget
 assert PRODUCTION_WEIGHT == 0.0
 
 QUOTE_RING_MAX_CONTRACTS = 2500
+QUOTE_PRUNE_EVERY_S = 10.0  # 清点报价本要扫全部合约，不能每来一条报价就做一次
 COVERAGE_RING = 20_000
 
 
@@ -41,6 +42,7 @@ class LiveQuoteEngine:
             self.allocator,
             on_trade=self._on_ws_trade,
             on_quote=self._on_ws_quote,
+            on_quotes=self._on_ws_quotes,
             on_status=self._on_ws_status,
         )
         self._lock = threading.Lock()
@@ -52,6 +54,7 @@ class LiveQuoteEngine:
         self._pending: dict[str, dict] = {}
         self._pending_lock = threading.Lock()
         self._flush_stop = threading.Event()
+        self._next_prune_at = 0.0
         self._flush_thread: threading.Thread | None = None
         self.started = False
         self.coverage_ws = 0
@@ -325,34 +328,39 @@ class LiveQuoteEngine:
             pass
 
     def _on_ws_quote(self, quote: dict) -> None:
+        self._on_ws_quotes([quote])
+
+    def _on_ws_quotes(self, quotes: list[dict]) -> None:
         tape = self.tape
-        symbol = quote.get("symbol")
-        if not symbol:
-            return
-        packed = [quote.get("bid"), quote.get("ask"), quote.get("quote_ts")]
         recv_ns = time.time_ns()
-        try:
-            bid, ask, q_ns = float(packed[0]), float(packed[1]), int(packed[2])
-        except (TypeError, ValueError):
-            return
-        if bid <= 0 or ask <= 0:
+        good = []
+        for quote in quotes:
+            symbol = quote.get("symbol")
+            if not symbol:
+                continue
+            try:
+                bid, ask, q_ns = float(quote.get("bid")), float(quote.get("ask")), int(quote.get("quote_ts"))
+            except (TypeError, ValueError):
+                continue
+            if bid > 0 and ask > 0:
+                good.append((symbol, bid, ask, q_ns, quote.get("bid_size"), quote.get("ask_size")))
+        if not good:
             return
         with tape._quotes_lock:
-            append_quote_history(tape.quotes, symbol, [bid, ask, q_ns], recv_ns)
-            tape.quote_sizes[symbol] = (quote.get("bid_size"), quote.get("ask_size"))
+            for symbol, bid, ask, q_ns, bs, az in good:
+                append_quote_history(tape.quotes, symbol, [bid, ask, q_ns], recv_ns)
+                tape.quote_sizes[symbol] = (bs, az)
             tape._quote_gen += 1
             self._bound_quote_rings_unlocked()
-        tape.market_ns = max(int(getattr(tape, "market_ns", 0) or 0), q_ns)
+        tape.market_ns = max(int(getattr(tape, "market_ns", 0) or 0), max(row[3] for row in good))
+        for symbol, bid, ask, q_ns, bs, az in good:
+            try:
+                tape._note_quote_tape(symbol, bid, ask, q_ns, bid_size=bs, ask_size=az,
+                                      received_at=recv_ns, quote_source=SOURCE_LIVE_WS)
+            except Exception:
+                pass
         try:
-            tape._note_quote_tape(
-                symbol, bid, ask, q_ns,
-                bid_size=quote.get("bid_size"), ask_size=quote.get("ask_size"),
-                received_at=recv_ns, quote_source=SOURCE_LIVE_WS,
-            )
-        except Exception:
-            pass
-        try:
-            tape.health.note_messages("opra_quotes", 1, recv_ns)
+            tape.health.note_messages("opra_quotes", len(good), recv_ns)
         except Exception:
             pass
 
@@ -370,8 +378,8 @@ class LiveQuoteEngine:
             return
         live = False
         try:
-            q = tape.lookup_causal_quote(symbol, int(ns))
-            live = q is not None
+            # 全市场成交大多不在报价本里：先看有没有，再去抢锁。
+            live = symbol in tape.quotes and tape.lookup_causal_quote(symbol, int(ns)) is not None
         except Exception:
             live = False
         try:
@@ -478,6 +486,10 @@ class LiveQuoteEngine:
         quotes = tape.quotes
         if len(quotes) <= QUOTE_RING_MAX_CONTRACTS:
             return
+        now = time.monotonic()
+        if now < self._next_prune_at:
+            return
+        self._next_prune_at = now + QUOTE_PRUNE_EVERY_S
         keep = set(self.allocator.current())
         keep.update(getattr(tape, "quote_watch", ()) or ())
         extras = [sym for sym in list(quotes) if sym not in keep]

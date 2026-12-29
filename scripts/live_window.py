@@ -40,7 +40,12 @@ from quant_lab.live_monitor import (  # noqa: E402
 from quant_lab import live_flow_view as fv  # noqa: E402
 from quant_lab import live_chart as lchart  # noqa: E402
 from quant_lab import option_sides as sides  # noqa: E402
-from quant_lab.crypto_live import empty_crypto_payload, read_latest_payload, recorder_running  # noqa: E402
+from quant_lab.crypto_live import (  # noqa: E402
+    crypto_recorder_python,
+    empty_crypto_payload,
+    read_latest_payload,
+    recorder_running,
+)
 
 PERSPECTIVE_ROOT = (ROOT / "scripts" / "vendor" / "perspective").resolve()
 PERSPECTIVE_PREFIX = "/vendor/perspective/"
@@ -1558,13 +1563,48 @@ def stream_health_payload(source) -> dict:
     return got
 
 
+_crypto_live_cache: dict = {"dir": "", "payload": None, "at": 0.0}
+
+
+def _crypto_fresh_at(payload: dict) -> float | None:
+    stamps = []
+    for key in ("last_trade_at", "last_book_at", "fresh_at", "updated_at"):
+        try:
+            value = payload.get(key)
+            if value is None or value == "":
+                continue
+            stamps.append(float(value))
+        except (TypeError, ValueError):
+            continue
+    return max(stamps) if stamps else None
+
+
 def crypto_payload() -> dict:
     """Latest Binance BTC/ETH snapshot written by the separate recorder. Never talks to Alpaca."""
+    from quant_lab.crypto_live import default_crypto_dir
+
+    folder = str(default_crypto_dir(ROOT))
+    if _crypto_live_cache.get("dir") != folder:
+        _crypto_live_cache.update(dir=folder, payload=None, at=0.0)
     try:
         payload = read_latest_payload(ROOT)
     except Exception:  # noqa: BLE001
         payload = empty_crypto_payload()
     payload = dict(payload)
+    status = str(payload.get("status") or "")
+    readable = payload.get("ok") is True and status not in {"missing", "unreadable"}
+    if readable:
+        _crypto_live_cache["payload"] = dict(payload)
+        _crypto_live_cache["at"] = time.time()
+    elif _crypto_live_cache.get("payload") and recorder_running(ROOT):
+        # File write/read glitch: keep the last good in-memory snapshot while the recorder is alive.
+        payload = dict(_crypto_live_cache["payload"])
+        payload["cached"] = True
+    fresh = _crypto_fresh_at(payload)
+    if fresh is not None:
+        payload["fresh_at"] = fresh
+        if payload.get("status") == "live" and payload.get("updated_at") is None:
+            payload["updated_at"] = fresh
     rows = payload.get("large_trades") if isinstance(payload.get("large_trades"), list) else []
     payload["large_count"] = len(rows)
     if isinstance(payload.get("flow"), dict):
@@ -1594,7 +1634,7 @@ def ensure_crypto_recorder() -> None:
         out = open(log_dir / "recorder-out.log", "ab")  # noqa: SIM115 - child keeps the handle
         err = open(log_dir / "recorder-error.log", "ab")  # noqa: SIM115
         subprocess.Popen(  # noqa: S603
-            [sys.executable, str(script)],
+            [crypto_recorder_python(), str(script)],
             cwd=str(ROOT),
             stdout=out,
             stderr=err,
