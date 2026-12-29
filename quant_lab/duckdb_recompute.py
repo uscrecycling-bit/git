@@ -282,16 +282,18 @@ def load_inputs(day: str, data_root: str | Path) -> tuple[list[dict], list[dict]
     archive_quotes = _load_archive_day(roots.get("quotes"), day)
 
     trades: list[dict] = []
-    seen: set[str] = set()
+    by_key: dict[str, dict] = {}
     for row in [*ocim_rows, *archive_trades]:
         trade = normalize_trade(row, day)
         if trade is None:
             continue
-        key = trade["event_key"]
-        if key in seen:
+        key = _trade_join_key(trade)
+        kept = by_key.get(key)
+        if kept is None:
+            by_key[key] = trade
+            trades.append(trade)
             continue
-        seen.add(key)
-        trades.append(trade)
+        merge_trade_quote(kept, trade)
 
     nbbo_by_key = {}
     for row in nbbo_rows:
@@ -349,6 +351,30 @@ def _nbbo_trade_key(row: dict) -> str | None:
 
 def _trade_join_key(trade: dict) -> str:
     return f"{trade['symbol']}|{int(trade['execution_ts'])}|{float(trade['price']):.8f}|{int(float(trade['size']))}"
+
+
+def _row_quote_rank(trade: dict) -> tuple:
+    bid, ask, q_ts = trade.get("row_bid"), trade.get("row_ask"), trade.get("row_quote_ts")
+    causal = (
+        bid is not None and ask is not None and q_ts is not None
+        and int(q_ts) <= int(trade["execution_ts"])
+    )
+    return (1 if causal else 0, 1 if bid is not None and ask is not None else 0)
+
+
+def merge_trade_quote(kept: dict, later: dict) -> dict:
+    """Keep the first trade identity, but copy a causal quote from any later copy."""
+    if _row_quote_rank(later) > _row_quote_rank(kept):
+        kept["row_bid"] = later.get("row_bid")
+        kept["row_ask"] = later.get("row_ask")
+        kept["row_quote_ts"] = later.get("row_quote_ts")
+    for key in ("condition", "how", "quote_quality"):
+        if kept.get(key) in (None, "") and later.get(key) not in (None, ""):
+            kept[key] = later[key]
+    if kept.get("before_side") in (None, "", "unk") and later.get("before_side") not in (None, "", "unk"):
+        kept["before_side"] = later["before_side"]
+        kept["before_direction"] = later.get("before_direction")
+    return kept
 
 
 def normalize_trade(row: dict, day: str) -> dict | None:
@@ -622,6 +648,8 @@ def classify_matched(rows: list[dict]) -> list[dict]:
                 "multi": False,
                 "side": "unk",
                 "how": row.get("how") or "",
+                "condition": row.get("condition"),
+                "codes": row.get("condition"),
             }
             after_side = tape.classify_single_leg(classify_row)
             gated_bid, gated_ask = bid, ask
@@ -637,8 +665,8 @@ def classify_matched(rows: list[dict]) -> list[dict]:
                 "prev": prev,
             })
             aggressor_label = aggressor.get("label") or ""
-            after_source = _dir_source_after(after_side, aggressor, quote_used)
-            if "STOCK-TIED" in str(row.get("how") or "").upper():
+            after_source = classify_row.get("dir_source") or _dir_source_after(after_side, aggressor, quote_used)
+            if "STOCK-TIED" in str(row.get("how") or "").upper() or str(row.get("condition") or "").strip().lower() == "n":
                 after_source = "STOCK_TIED"
         packed = dict(row)
         packed.update({

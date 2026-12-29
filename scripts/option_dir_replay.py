@@ -316,11 +316,64 @@ def _nbbo_paths(day: str, repo: Path, data_root: Path | None) -> list[Path]:
     return paths
 
 
+def _fill_quote(row: dict, bid, ask, quote_ts) -> None:
+    row["bid"], row["ask"], row["quote_ts"] = bid, ask, quote_ts
+    row["q"] = [bid, ask, quote_ts]
+    row["quote_source"] = row.get("quote_source") or "NBBO_SIDECAR"
+
+
+def _asof_with_duckdb(prints: list[dict], quotes: list[dict]) -> int | None:
+    """Reuse main's DuckDB ASOF JOIN (quote_ts <= trade_ts). None if DuckDB is unavailable."""
+    try:
+        from quant_lab.duckdb_recompute import asof_match, duckdb_available
+    except Exception:
+        return None
+    if not duckdb_available() or not prints:
+        return None
+    trades = []
+    for i, row in enumerate(prints):
+        trades.append({
+            "event_key": str(i),
+            "symbol": row["symbol"],
+            "ticker": row.get("ticker") or "",
+            "right": row.get("right"),
+            "opt_right": "",
+            "price": row["price"],
+            "size": row["size"],
+            "premium": row.get("money") or 0.0,
+            "execution_ts": int(row["ns"]),
+            "trade_ts": int(row["ns"]),
+            "single_leg": not row.get("multi"),
+            "before_side": "unk",
+            "before_direction": "?",
+            "before_dir_source": "",
+            "how": row.get("how") or "",
+            "condition": row.get("codes") or row.get("condition") or "",
+        })
+    try:
+        matched = asof_match(trades, quotes)
+    except Exception:
+        return None
+    filled = 0
+    by_i = {int(item["event_key"]): item for item in matched}
+    for i, row in enumerate(prints):
+        if _quote_rank(row)[0]:
+            continue
+        hit = by_i.get(i) or {}
+        if hit.get("bid") is None or hit.get("ask") is None or hit.get("quote_ts") is None:
+            continue
+        if int(hit["quote_ts"]) > int(row["ns"]):
+            continue
+        _fill_quote(row, hit["bid"], hit["ask"], hit["quote_ts"])
+        filled += 1
+    return filled
+
+
 def attach_nbbo_asof(prints: list[dict], day: str, *, repo: Path = ROOT, data_root: Path | None = None) -> int:
     """Fill missing quotes from nbbo sidecar: exact trade key, else as-of quote_ts <= trade_ts."""
     by_key: dict[tuple, dict] = {}
     by_symbol: dict[str, list[tuple[int, float, float]]] = {}
-    used = 0
+    quote_events: list[dict] = []
     for path in _nbbo_paths(day, repo, data_root):
         for rec in _iter_path(path):
             symbol = str(rec.get("symbol") or "")
@@ -341,30 +394,45 @@ def attach_nbbo_asof(prints: list[dict], day: str, *, repo: Path = ROOT, data_ro
                     "bid": bid_f, "ask": ask_f, "quote_ts": q_i,
                 }
             by_symbol.setdefault(symbol, []).append((q_i, bid_f, ask_f))
-            used += 1
-    for rows in by_symbol.values():
-        rows.sort(key=lambda item: item[0])
+            quote_events.append({
+                "symbol": symbol,
+                "bid": bid_f,
+                "ask": ask_f,
+                "quote_ts": q_i,
+                "bid_size": rec.get("bid_size"),
+                "ask_size": rec.get("ask_size"),
+                "quote_source": "nbbo",
+            })
     filled = 0
+    pending = []
     for row in prints:
         if _quote_rank(row)[0]:
             continue
         key = (row["symbol"], int(row["ns"]), float(row["price"]), float(row["size"]))
         hit = by_key.get(key)
-        if hit is None:
-            hist = by_symbol.get(row["symbol"]) or []
-            chosen = None
-            for q_i, bid_f, ask_f in hist:
-                if q_i <= int(row["ns"]):
-                    chosen = (bid_f, ask_f, q_i)
-                else:
-                    break
-            if chosen:
-                hit = {"bid": chosen[0], "ask": chosen[1], "quote_ts": chosen[2]}
-        if not hit:
+        if hit:
+            _fill_quote(row, hit["bid"], hit["ask"], hit["quote_ts"])
+            filled += 1
+        else:
+            pending.append(row)
+    duck_filled = _asof_with_duckdb(pending, quote_events)
+    if duck_filled is not None:
+        return filled + duck_filled
+    for rows in by_symbol.values():
+        rows.sort(key=lambda item: item[0])
+    for row in pending:
+        if _quote_rank(row)[0]:
             continue
-        row["bid"], row["ask"], row["quote_ts"] = hit["bid"], hit["ask"], hit["quote_ts"]
-        row["q"] = [hit["bid"], hit["ask"], hit["quote_ts"]]
-        row["quote_source"] = row.get("quote_source") or "NBBO_SIDECAR"
+        hist = by_symbol.get(row["symbol"]) or []
+        chosen = None
+        for q_i, bid_f, ask_f in hist:
+            if q_i <= int(row["ns"]):
+                chosen = (bid_f, ask_f, q_i)
+            else:
+                break
+        if not chosen:
+            continue
+        _fill_quote(row, chosen[0], chosen[1], chosen[2])
         filled += 1
     return filled
 

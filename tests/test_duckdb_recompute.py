@@ -115,6 +115,93 @@ def test_asof_uses_latest_prior_quote_and_never_future():
     assert row["quote_ts"] <= row["execution_ts"]
 
 
+def test_load_inputs_merges_quote_from_later_copy(tmp_path):
+    root = _live_root(tmp_path)
+    ocim = root / "data" / "live_window" / "ocim01"
+    bare = _trade(1, bid=None, ask=None, quote_ts=None)
+    quoted = dict(bare)
+    quoted["bid"] = 9.90
+    quoted["ask"] = 10.10
+    quoted["quote_ts"] = int(bare["execution_ts"]) - 40_000_000
+    quoted["event_key"] = "later-copy"
+    append_day_records(ocim, DAY, [bare, quoted])
+    trades, quotes, meta = load_inputs(DAY, root)
+    assert meta["ocim01_rows"] == 2
+    assert len(trades) == 1
+    assert trades[0]["row_bid"] == 9.90 and trades[0]["row_ask"] == 10.10
+    assert any(q["bid"] == 9.90 and q["ask"] == 10.10 for q in quotes)
+
+
+def test_midpoint_tick_is_tagged_tick_at_mid():
+    t_ns = NS + 3_000_000_000
+    trades = [{
+        "event_key": "mid",
+        "symbol": CALL,
+        "ticker": "NVDA",
+        "right": "C",
+        "opt_right": "Call",
+        "price": 6.90,
+        "size": 1500,
+        "premium": 1_035_000.0,
+        "execution_ts": t_ns,
+        "trade_ts": t_ns,
+        "single_leg": True,
+        "before_side": "unk",
+        "before_direction": "?",
+        "before_dir_source": "RECORDED",
+        "how": "",
+        "condition": "",
+    }]
+    quotes = [{
+        "symbol": CALL, "bid": 6.85, "ask": 6.95,
+        "quote_ts": t_ns - 20_000_000,
+        "bid_size": 1, "ask_size": 1, "quote_source": "nbbo",
+    }]
+    matched = asof_match(trades, quotes)
+    # Seed a prior print so the tick test can fire at the midpoint.
+    matched[0]["prev"] = 6.80
+    classified = classify_matched(matched)
+    # classify_matched recomputes prev from the tape; feed an earlier print first.
+    earlier = dict(matched[0], event_key="earlier", price=6.80, execution_ts=t_ns - 1_000_000_000, trade_ts=t_ns - 1_000_000_000)
+    classified = classify_matched([earlier, matched[0]])
+    mid = [row for row in classified if row["event_key"] == "mid"][0]
+    assert mid["after_side"] == "bull"
+    assert mid["after_dir_source"] == "TICK_AT_MID"
+
+
+def test_stock_tied_condition_n_stays_unknown():
+    t_ns = NS + 4_000_000_000
+    trades = [{
+        "event_key": "tied",
+        "symbol": CALL,
+        "ticker": "NVDA",
+        "right": "C",
+        "opt_right": "Call",
+        "price": 10.40,
+        "size": 1500,
+        "premium": 1_560_000.0,
+        "execution_ts": t_ns,
+        "trade_ts": t_ns,
+        "single_leg": True,
+        "before_side": "unk",
+        "before_direction": "?",
+        "before_dir_source": "RECORDED",
+        "how": "",
+        "condition": "n",
+    }]
+    quotes = [{
+        "symbol": CALL, "bid": 9.90, "ask": 10.10,
+        "quote_ts": t_ns - 20_000_000,
+        "bid_size": 1, "ask_size": 1, "quote_source": "nbbo",
+    }]
+    matched = asof_match(trades, quotes)
+    earlier = dict(matched[0], event_key="prior", price=10.00, execution_ts=t_ns - 1_000_000_000, trade_ts=t_ns - 1_000_000_000, condition="")
+    classified = classify_matched([earlier, matched[0]])
+    tied = [row for row in classified if row["event_key"] == "tied"][0]
+    assert tied["after_side"] == "unk"
+    assert tied["after_dir_source"] == "STOCK_TIED"
+
+
 def test_asof_equal_timestamp_is_allowed():
     trades = [{
         "event_key": "eq",
