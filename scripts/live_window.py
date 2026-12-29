@@ -341,7 +341,9 @@ class Demo:
 
     def repeats(self):
         """固定样本：TSLA 2027-01-15 440 Put 在几分钟内连打 3 笔偏空 → 「连击 x3」。"""
-        base = time.time_ns()
+        # Keep the fixed example 16+ minutes behind the current demo tick so a
+        # random synthetic hit cannot alter the intended flat-fill repeat label.
+        base = time.time_ns() - 16 * 60 * 1_000_000_000
         for i in range(3):
             self.n += 1
             ns, price, qty, strike = base - (6 - i * 3) * 60 * 1_000_000_000 + self.n, 22.0, 900 + i * 100, 440.0

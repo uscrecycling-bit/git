@@ -18,6 +18,12 @@ HTML = (ROOT / "scripts" / "live_window.html").read_text(encoding="utf-8")
 BID, ASK = 1.90, 2.00  # 价差 5.1%，不宽
 
 
+@pytest.fixture(autouse=True)
+def _test_only_encryption_secret(monkeypatch):
+    # Recorder state encryption is exercised with synthetic fixtures only.
+    monkeypatch.setenv("APCA_API_SECRET_KEY", "test-only-recorder-secret")
+
+
 def leg(right="C", price=2.0, bid=BID, ask=ASK, **kw):
     base = {"symbol": "TSLA270116" + right + "00420000", "right": right, "strike": 420.0, "exp": "2027-01-16",
             "money": 2_400_000.0, "size": 1200, "price": price, "bid": bid, "ask": ask,
