@@ -263,7 +263,11 @@ def _worker_main() -> int:
                 if oid is None:
                     continue
                 unusual = float(r.get("money") or 0) >= option_unusual_threshold(str(r.get("ticker") or ""))
-                full_row = r | {"flow": fv.flow_view(r), "unusual": unusual}
+                try:
+                    flow = fv.flow_view(r)
+                except Exception:  # noqa: BLE001 - 坏一张只影响一张
+                    flow = {}
+                full_row = r | {"flow": flow, "unusual": unusual}
                 options_by_id[oid] = full_row
                 options_json_by_id[oid] = json.dumps(full_row, ensure_ascii=False, separators=(",", ":"))
 
