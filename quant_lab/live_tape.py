@@ -1537,9 +1537,10 @@ class Tape:
     def classify_single_leg(self, row: dict) -> str:
         """Single-leg Lee-Ready, then tagged fallbacks. Never fabricates."""
         how = str(row.get("how") or "")
-        if "STOCK-TIED" in how.upper() or "STOCK_TIED" in how.upper():
+        if odr.is_stock_tied(row) or "STOCK-TIED" in how.upper() or "STOCK_TIED" in how.upper():
             row["dir_source"] = ""
             row["dir_confidence"] = ""
+            row["unk_reason"] = "other"
             return "unk"
         prev = row.get("prev")
         if prev is None and row.get("symbol") is not None:
