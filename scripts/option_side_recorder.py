@@ -152,7 +152,7 @@ def algo_fields(symbol: str, price: float, bid, ask, codes: str) -> dict:
 
 class Recorder:
     def __init__(self, out: Path):
-        self.out, self.quotes, self.spans, self.lock = out, {}, [], threading.Lock()
+        self.out, self.quotes, self.spans, self.lock = out, {}, [], threading.RLock()
         self.pool = ThreadPoolExecutor(16)
         self.missed = 0
         self.how, self.drops = Counter(), 0  # 报价来源；断线次数
@@ -182,6 +182,7 @@ class Recorder:
         self.coverage = {"seen": 0, "ocim_recorded": 0, "dropped_single_below": 0, "small_multileg_kept": 0,
                          "collisions": 0, "missing_companion": 0, "snapshot_fail": 0, "http_429": 0}
         self._prewarm_i = 0
+        self._quote_rotate = 0
         self._quote_lru = live_nbbo.QuoteLru()
         self._prewarmed_leaps: set[str] = set()
         self._quote_subs: set[str] = set()
@@ -201,13 +202,24 @@ class Recorder:
             self.gaps = [dict(g) for g in (old.get("gaps") or []) if isinstance(g, dict)]
 
     def before(self, symbol: str, ns: int) -> list | None:
-        """成交前最后一个报价：报价时间不晚于成交，并且是成交前 2 秒以内（或之后）记下的。没有有效盘口（如 0 / 0）的跳过。"""
-        for row, got in reversed(list(self.seen.get(symbol, ()))):
-            if row[2] <= ns:
-                if not nbbo.valid_quote(row[0], row[1]):
-                    continue
-                return row if got >= ns - PRIOR_NS else None
-        return None
+        """成交前最后一个报价：quote_ts <= trade_ts，且年龄不超过 OCIM 1.5 秒。收到时刻不作为因果门。"""
+        chosen = None
+        for row, _got in list(self.seen.get(symbol, ())):
+            if row[2] is None or int(row[2]) > int(ns):
+                continue
+            if not nbbo.valid_quote(row[0], row[1]):
+                continue
+            if chosen is None or int(row[2]) >= int(chosen[2]):
+                chosen = row
+        if chosen is None:
+            live = self.cache.live_before(symbol, ns)
+            if live:
+                chosen = [live["bid"], live["ask"], live["quote_ns"]]
+        if chosen is None:
+            return None
+        if sides.causal_quote_reason(ns, chosen):
+            return None
+        return chosen
 
     def quote_recv_before(self, symbol: str, trade_ns: int, quote_ns: int | None = None) -> int | None:
         """Local receive timestamp of the causal quote in ``seen``. Never invents a time."""
@@ -606,7 +618,36 @@ class Recorder:
             last_trade=self._quote_lru.last_trade,
             day=day,
             spots=self.spots,
+            rotate=self._quote_rotate,
         )
+
+    def quote_coverage(self) -> dict:
+        rows = []
+        with self.lock:
+            meta = list(self.meta.values())
+        for rec in meta:
+            symbol = rec.get("symbol")
+            price, size = rec.get("price"), rec.get("size")
+            premium = None
+            if price is not None and size is not None:
+                premium = float(price) * float(size) * 100.0
+            try:
+                floor = lm.option_large_order_threshold(str(symbol or ""))
+            except Exception:
+                floor = WATCH
+            if premium is not None and premium < float(floor):
+                continue
+            rows.append({
+                "symbol": symbol,
+                "ticker": live_nbbo.ticker_of_contract(str(symbol or "")),
+                "trade_ns": rec.get("trade_ns"),
+                "bid": rec.get("bid"),
+                "ask": rec.get("ask"),
+                "quote_ns": rec.get("quote_ns"),
+            })
+        out = live_nbbo.coverage_from_trades(rows)
+        out["source"] = "cloud_recorder"
+        return out
 
     def watched(self) -> list[str]:
         return self.reserved_quote_symbols(POLL_TOP)
@@ -616,6 +657,7 @@ class Recorder:
         ws = self._ws
         if ws is None:
             return
+        self._quote_rotate += 1
         wanted = set(self.reserved_quote_symbols(QUOTE_WS_BUDGET))
         add = sorted(wanted - self._quote_subs)
         drop = sorted(self._quote_subs - wanted)
@@ -705,33 +747,39 @@ class Recorder:
         names = live_nbbo.prewarm_root_order([(r, r if r not in {"SPXW", "NDXP"} else ("SPX" if r == "SPXW" else "NDX")) for r in ROOTS])
         if not names:
             return
-        root, ticker = names[self._prewarm_i % len(names)]
-        self._prewarm_i += 1
-        try:
-            day = str(pd.Timestamp.now(tz=ad.NY).date())
-            spot = self.spots.get(ticker)
-            leaps = (self._prewarm_i % 2) == 0
-            params = live_nbbo.snapshot_params_leaps(day, spot) if leaps else live_nbbo.snapshot_params(day, spot)
-            payload = ad._get(f"{of.BASE}/snapshots/{root}", params, lm.session())
-            snaps = (payload or {}).get("snapshots") or {}
-            warmed = []
-            for symbol, parsed in live_nbbo.parse_snapshot_quotes(snaps):
-                self.cache.update(symbol, parsed["bid"], parsed["ask"], parsed["quote_ts"], parsed.get("bid_size"), parsed.get("ask_size"))
-                self.cache.update_pit(symbol, parsed, parsed.get("quote_ts"))
-                warmed.append(symbol)
-                under = parsed.get("underlying_price")
-                if under:
-                    self.spots[ticker] = float(under)
-            if warmed:
-                with self.lock:
-                    for symbol in warmed[: live_nbbo.PER_TICKER_RESERVE]:
-                        self.extra.add(symbol)
-                        self._quote_lru.touch(symbol)
-                    if leaps:
-                        self._prewarmed_leaps.update(warmed)
-                self.sync_quote_subscriptions()
-        except Exception:
-            pass
+        day = str(pd.Timestamp.now(tz=ad.NY).date())
+        warmed_any = False
+        for _ in range(min(4, len(names))):
+            root, ticker = names[self._prewarm_i % len(names)]
+            self._prewarm_i += 1
+            try:
+                spot = self.spots.get(ticker)
+                leaps = (self._prewarm_i % 2) == 0
+                params = live_nbbo.snapshot_params_leaps(day, spot) if leaps else live_nbbo.snapshot_params(day, spot)
+                payload = ad._get(f"{of.BASE}/snapshots/{root}", params, lm.session())
+                snaps = (payload or {}).get("snapshots") or {}
+                warmed = []
+                now = time.time_ns()
+                for symbol, parsed in live_nbbo.parse_snapshot_quotes(snaps):
+                    self.cache.update(symbol, parsed["bid"], parsed["ask"], parsed["quote_ts"], parsed.get("bid_size"), parsed.get("ask_size"))
+                    self.cache.update_pit(symbol, parsed, parsed.get("quote_ts"))
+                    self.seen[symbol].append(([parsed["bid"], parsed["ask"], parsed["quote_ts"]], now))
+                    warmed.append(symbol)
+                    under = parsed.get("underlying_price")
+                    if under:
+                        self.spots[ticker] = float(under)
+                if warmed:
+                    warmed_any = True
+                    with self.lock:
+                        for symbol in warmed:
+                            self.extra.add(symbol)
+                            self._quote_lru.touch(symbol)
+                        if leaps:
+                            self._prewarmed_leaps.update(warmed)
+            except Exception:
+                continue
+        if warmed_any:
+            self.sync_quote_subscriptions()
 
     def poll(self, done: threading.Event) -> None:
         with ThreadPoolExecutor(10) as ex:
@@ -797,7 +845,8 @@ class Recorder:
                      "prev_oi": dict(self.oi.oi), "prev_oi_day": self.oi.loaded_day,
                      "prev_oi_sources": dict(self.oi.sources),
                      "ocim01": self.ocim01.values(), "quote_events": list(self.quote_events),
-                     "coverage": dict(self.coverage), "gaps": [dict(g) for g in self.gaps]}
+                     "coverage": dict(self.coverage), "quote_coverage": self.quote_coverage(),
+                     "gaps": [dict(g) for g in self.gaps]}
             meta = dict(self.meta)
         tmp = self.out.with_suffix(".tmp")
         tmp.write_bytes(sides.seal(state))
@@ -884,7 +933,7 @@ class Recorder:
             threading.Thread(target=job, args=(done,), daemon=True).start()
 
         def pit_loop():
-            while not done.wait(15):
+            while not done.wait(2):
                 self.prewarm_snapshots()
 
         threading.Thread(target=pit_loop, daemon=True).start()
