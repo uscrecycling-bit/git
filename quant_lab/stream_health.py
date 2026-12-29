@@ -350,7 +350,24 @@ LATENCY_S_KEYS = (
 LATENCY_MS_KEYS = ("latency_ms", "process_latency_ms", "processing_latency_ms", "data_latency_ms")
 BACKLOG_KEYS = ("backlog", "backlog_n", "backlog_count", "pending_n", "queue_n")
 
+# 406/407 含义见 quant_lab.opra_live_stream._reason。这些规则必须放在 ConnectionError 前面。
+OPRA_ERROR_ZH = {
+    "400": "期权请求格式不对",
+    "401": "期权连接没有登录",
+    "402": "期权登录失败",
+    "403": "期权连接已经登录",
+    "404": "期权登录超时",
+    "405": "期权订阅数量超限",
+    "406": "期权连接被别的程序占用",
+    "407": "期权连接收得太慢",
+    "409": "期权订阅权限不够",
+    "410": "期权订阅请求无效",
+    "500": "期权服务器出错",
+}
+_OPRA_ERROR = re.compile(r"opra_error_(\d+)", re.I)
+
 _ERROR_RULES = (
+    (re.compile(r"opra_handshake", re.I), "期权连接握手失败"),
     (re.compile(r"connection refused|errno\s*111|10061|ConnectionRefusedError", re.I), "服务器拒绝连接"),
     (re.compile(r"timed?\s*out|timeout|TimeoutError|ConnectTimeout|ReaderTimeout", re.I), "连接超时"),
     (re.compile(r"HTTP\s*401|unauthorized", re.I), "没有权限"),
@@ -370,6 +387,12 @@ _ERROR_RULES = (
     (re.compile(r"name or service not known|getaddrinfo|nodename", re.I), "找不到服务器"),
     (re.compile(r"network is unreachable|errno\s*101", re.I), "网络不通"),
 )
+
+PAGE_WARN_S = 10.0
+PAGE_DOWN_S = 30.0
+LATENCY_WARN_S = 3.0
+OPTION_STREAMS = {STREAM_OPRA_TRADES, STREAM_OPRA_QUOTES}
+_prev_backlog: dict[str, int] = {}
 
 
 def _as_float(value):
@@ -396,9 +419,14 @@ def _first_number(row: dict | None, keys: tuple[str, ...]):
     return None
 
 
-def pick_latency_s(payload: dict | None, stream: dict | None = None) -> float | None:
-    """Read #415 latency fields only. Never invent a value from age_ms."""
-    for row in (stream, payload):
+def pick_latency_s(payload: dict | None, stream: dict | None = None, *, allow_top_level: bool = False) -> float | None:
+    """Read #415 latency fields only. Never invent a value from age_ms.
+
+    Top-level numbers belong to the OPRA path. Dark pool and crypto read only
+    their own stream row.
+    """
+    rows = (stream, payload) if allow_top_level else (stream,)
+    for row in rows:
         seconds = _first_number(row, LATENCY_S_KEYS)
         if seconds is not None:
             return max(0.0, seconds)
@@ -408,13 +436,28 @@ def pick_latency_s(payload: dict | None, stream: dict | None = None) -> float | 
     return None
 
 
-def pick_backlog(payload: dict | None, stream: dict | None = None) -> int | None:
+def pick_backlog(payload: dict | None, stream: dict | None = None, *, allow_top_level: bool = False) -> int | None:
     """Read #415 backlog fields only. Never invent a value from message counts."""
-    for row in (stream, payload):
+    rows = (stream, payload) if allow_top_level else (stream,)
+    for row in rows:
         number = _first_number(row, BACKLOG_KEYS)
         if number is not None:
             return max(0, int(number))
     return None
+
+
+def reset_backlog_watch() -> None:
+    _prev_backlog.clear()
+
+
+def backlog_is_rising(name: str, backlog: int | None) -> bool:
+    """True only when this stream's backlog is known and higher than last reading."""
+    if backlog is None:
+        _prev_backlog.pop(name, None)
+        return False
+    prev = _prev_backlog.get(name)
+    _prev_backlog[name] = int(backlog)
+    return prev is not None and int(backlog) > int(prev)
 
 
 def format_latency_zh(seconds: float | None) -> str:
@@ -436,6 +479,10 @@ def translate_error_zh(text) -> str:
     raw = sanitize_error(text)
     if not raw:
         return ""
+    opra = _OPRA_ERROR.search(raw)
+    if opra:
+        code = opra.group(1)
+        return OPRA_ERROR_ZH.get(code, f"期权连接出错（代码 {code}）")
     for pattern, word in _ERROR_RULES:
         if pattern.search(raw):
             return word
@@ -480,25 +527,70 @@ def disconnect_reason_zh(name: str, stream: dict | None, payload: dict | None = 
     return f"{label}断线：连接已断开"
 
 
-def _light_level(connected: bool, latency_s: float | None, backlog: int | None, stream: dict, payload: dict) -> str:
+def _page_lag_s(payload: dict) -> float | None:
+    return _as_float(payload.get("page_lag_s"))
+
+
+def _page_live(payload: dict) -> bool:
+    return bool(payload.get("option_live") or payload.get("equity_live") or payload.get("live"))
+
+
+def page_stall_text(payload: dict) -> str:
+    lag = _page_lag_s(payload)
+    if lag is None or not _page_live(payload):
+        return ""
+    if lag > PAGE_WARN_S:
+        return f"画面停了 {int(round(lag))} 秒"
+    return ""
+
+
+def _light_level(
+    connected: bool,
+    latency_s: float | None,
+    backlog_rising: bool,
+    stream: dict,
+    payload: dict,
+) -> str:
     if not connected:
         return "down"
-    if backlog is not None and backlog > 0:
+    lag = _page_lag_s(payload)
+    if lag is not None and _page_live(payload) and lag > PAGE_DOWN_S:
+        return "down"
+    if latency_s is not None and latency_s > LATENCY_WARN_S:
         return "warn"
-    if latency_s is not None and latency_s > 3.0:
+    if backlog_rising:
         return "warn"
-    reconnects = stream.get("reconnects_10m")
-    try:
-        if int(reconnects or 0) > 0:
-            return "warn"
-    except (TypeError, ValueError):
-        pass
-    if payload.get("coverage_alert") and stream.get("name") == STREAM_OPRA_QUOTES:
+    if stream.get("name") == STREAM_OPRA_QUOTES and payload.get("coverage_alert"):
         return "warn"
-    coverage = _coverage_pct(payload, stream)
-    if stream.get("name") == STREAM_OPRA_QUOTES and coverage is not None and coverage < 100.0:
+    if lag is not None and _page_live(payload) and lag > PAGE_WARN_S:
         return "warn"
+    if latency_s is None:
+        return "unk"
     return "ok"
+
+
+def _summary_text(worst: str, lights: list[dict], payload: dict) -> str:
+    stall = page_stall_text(payload)
+    if stall and worst in {"warn", "down"}:
+        return stall
+    downs = [row for row in lights if row.get("level") == "down"]
+    if downs:
+        return downs[0]["link_text"]
+    latency = None
+    for row in lights:
+        if row.get("name") in OPTION_STREAMS and row.get("latency_s") is not None:
+            latency = row["latency_s"] if latency is None else max(latency, row["latency_s"])
+    if worst == "warn":
+        if latency is not None and latency > LATENCY_WARN_S:
+            text = f"{latency:.1f}".rstrip("0").rstrip(".")
+            return f"慢 {text} 秒"
+        if payload.get("coverage_alert"):
+            return "盘口覆盖不足"
+        return "注意"
+    if worst == "unk" or latency is None:
+        return "延迟未知"
+    text = f"{latency:.1f}".rstrip("0").rstrip(".")
+    return f"正常，慢 {text} 秒"
 
 
 def build_status_lights(payload: dict | None) -> dict:
@@ -513,8 +605,10 @@ def build_status_lights(payload: dict | None) -> dict:
     for name in STREAM_ORDER:
         row = streams.get(name) if isinstance(streams.get(name), dict) else {}
         connected = bool(row.get("connected"))
-        latency_s = pick_latency_s(data, row)
-        backlog = pick_backlog(data, row)
+        top_ok = name in OPTION_STREAMS
+        latency_s = pick_latency_s(data, row, allow_top_level=top_ok)
+        backlog = pick_backlog(data, row, allow_top_level=top_ok)
+        rising = backlog_is_rising(name, backlog)
         latency_text = format_latency_zh(latency_s)
         backlog_text = format_backlog_zh(backlog)
         if connected:
@@ -542,7 +636,10 @@ def build_status_lights(payload: dict | None) -> dict:
                     link_text += f" · 覆盖 {coverage:.1f}%"
         else:
             link_text = disconnect_reason_zh(name, row, data)
-        level = _light_level(connected, latency_s, backlog, row | {"name": name}, data)
+        stall = page_stall_text(data)
+        if stall:
+            link_text = f"{link_text} · {stall}"
+        level = _light_level(connected, latency_s, rising, row | {"name": name}, data)
         lights.append({
             "name": name,
             "label": STREAM_LABELS[name],
@@ -556,14 +653,26 @@ def build_status_lights(payload: dict | None) -> dict:
             "reason": f"{STREAM_LABELS[name]} · {latency_text} · {backlog_text} · {link_text}",
         })
     worst = "ok"
-    order = {"ok": 0, "warn": 1, "down": 2, "unk": 3}
+    order = {"ok": 0, "unk": 1, "warn": 2, "down": 3}
     for light in lights:
         if order.get(light["level"], 0) > order.get(worst, 0):
             worst = light["level"]
+    lag = _page_lag_s(data)
+    if lag is not None and _page_live(data):
+        if lag > PAGE_DOWN_S:
+            worst = "down"
+        elif lag > PAGE_WARN_S and order.get(worst, 0) < order["warn"]:
+            worst = "warn"
+    page_now = str(data.get("page_now") or "")
+    latest_large = str(data.get("latest_large_time") or "")
     return {
         "ok": True,
         "production_weight": PRODUCTION_WEIGHT,
         "worst": worst,
+        "summary": _summary_text(worst, lights, data),
+        "page_now": page_now,
+        "latest_large_time": latest_large,
+        "page_lag_s": lag,
         "lights": lights,
     }
 

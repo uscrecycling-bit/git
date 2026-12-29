@@ -28,6 +28,7 @@ from quant_lab.stream_health import (  # noqa: E402
     format_latency_zh,
     pick_backlog,
     pick_latency_s,
+    reset_backlog_watch,
     translate_error_zh,
 )
 
@@ -67,26 +68,34 @@ def test_missing_latency_and_backlog_are_unknown_not_faked():
     snap["streams"][STREAM_OPRA_QUOTES]["age_ms"] = 80
     assert pick_latency_s(snap, snap["streams"][STREAM_OPRA_QUOTES]) is None
     assert pick_backlog(snap, snap["streams"][STREAM_OPRA_QUOTES]) is None
+    reset_backlog_watch()
     lights = {row["name"]: row for row in build_status_lights(snap)["lights"]}
     quotes = lights[STREAM_OPRA_QUOTES]
     assert quotes["latency_s"] is None and quotes["backlog"] is None
     assert quotes["latency_text"] == "延迟 未知"
     assert quotes["backlog_text"] == "积压 未知"
+    assert quotes["level"] == "unk"
     assert "80" not in quotes["latency_text"]
     assert format_latency_zh(None) == "延迟 未知"
     assert format_backlog_zh(None) == "积压 未知"
 
 
 def test_future_415_fields_are_shown_when_present():
+    reset_backlog_watch()
     snap = StreamHealth().snapshot()
     snap["latency_s"] = 1.2
     snap["backlog"] = 3200
     lights = {row["name"]: row for row in build_status_lights(snap)["lights"]}
-    for name in (STREAM_OPRA_TRADES, STREAM_OPRA_QUOTES, STREAM_SIP_EQUITY, STREAM_CRYPTO):
+    for name in (STREAM_OPRA_TRADES, STREAM_OPRA_QUOTES):
         assert lights[name]["latency_text"] == "延迟 1.2 秒"
         assert lights[name]["backlog_text"] == "积压 3,200 条"
         assert lights[name]["latency_s"] == 1.2
         assert lights[name]["backlog"] == 3200
+    for name in (STREAM_SIP_EQUITY, STREAM_CRYPTO):
+        assert lights[name]["latency_text"] == "延迟 未知"
+        assert lights[name]["backlog_text"] == "积压 未知"
+        assert lights[name]["latency_s"] is None
+        assert lights[name]["backlog"] is None
 
 
 def test_disconnect_reason_is_plain_chinese():
@@ -105,11 +114,17 @@ def test_disconnect_reason_is_plain_chinese():
 
 def test_header_bar_has_lights_and_keeps_five_pages():
     assert 'id="streamlights"' in HTML
-    assert HTML.index("</header>") < HTML.index('id="streamlights"') < HTML.index('id="stickynav"')
+    assert HTML.index('id="streamlights"') < HTML.index("</header>")
+    assert HTML.index("</header>") < HTML.index('id="streamlightdetail"') < HTML.index('id="stickynav"')
+    assert 'id="streamlightsum"' in HTML
+    assert 'id="streamlightdetail" hidden' in HTML
+    assert "lightsOpen=!lightsOpen" in HTML
     assert "/api/stream_health" in HTML
     assert "function tickHealth(" in HTML
     assert "function paintLights(" in HTML
+    assert "延迟未知" in HTML
     assert "延迟 未知" in HTML and "积压 未知" in HTML
+    assert "画面 " in HTML and "最新大单" in HTML
     assert HTML.count('data-t="o"') >= 2
     assert HTML.count('data-t="r"') >= 2
     assert HTML.count('data-t="d"') >= 2
@@ -142,7 +157,12 @@ def test_lights_endpoint_reads_cache_and_does_not_rebuild_data(tmp_path, monkeyp
         assert set(lights) == {STREAM_OPRA_TRADES, STREAM_OPRA_QUOTES, STREAM_SIP_EQUITY, STREAM_CRYPTO}
         assert lights[STREAM_OPRA_TRADES]["latency_text"] == "延迟 未知"
         assert lights[STREAM_OPRA_QUOTES]["backlog_text"] == "积压 未知"
-        assert lights[STREAM_SIP_EQUITY]["link_text"] == "暗池断线：请求太频繁"
+        assert lights[STREAM_OPRA_TRADES]["level"] == "unk"
+        assert lights[STREAM_SIP_EQUITY]["link_text"].startswith("暗池断线：请求太频繁")
+        assert payload["lights"]["summary"]
+        assert "page_now" in payload
+        assert "latest_large_time" in payload
+        assert "page_lag_s" in payload
         t1 = time.perf_counter()
         status2, payload2 = _get(srv.server_port, "/api/stream_health")
         cached_ms = (time.perf_counter() - t1) * 1000
@@ -158,6 +178,122 @@ def test_lights_endpoint_reads_cache_and_does_not_rebuild_data(tmp_path, monkeyp
         ).read().decode("utf-8")
         assert 'id="streamlights"' in page
         assert "<h1>SQRC看盘</h1>" in page
+    finally:
+        srv.shutdown()
+        srv.server_close()
+        lw.stop_data_publisher()
+        lw.reset_stream_health_cache()
+
+
+def _connected_snap(**extra):
+    health = StreamHealth()
+    for name in (STREAM_OPRA_TRADES, STREAM_OPRA_QUOTES, STREAM_SIP_EQUITY):
+        health.note_ok(name)
+        health.note_messages(name, 3)
+    snap = health.snapshot(option_live=True, equity_live=True)
+    snap["streams"][STREAM_CRYPTO] = snap["streams"][STREAM_CRYPTO] | {
+        "connected": True, "present": True, "age_ms": 200, "status": "live",
+    }
+    snap.update(extra)
+    return snap
+
+
+def test_unknown_latency_is_not_green_and_page_stall_is_flagged():
+    reset_backlog_watch()
+    snap = _connected_snap()
+    got = build_status_lights(snap)
+    assert got["worst"] == "unk"
+    assert all(row["level"] == "unk" for row in got["lights"])
+    assert got["summary"] == "延迟未知"
+
+    warn = build_status_lights(_connected_snap(page_lag_s=12, option_live=True, page_now="15:40:10", latest_large_time="15:37:48"))
+    assert warn["worst"] == "warn"
+    assert warn["summary"] == "画面停了 12 秒"
+    assert warn["page_now"] == "15:40:10"
+    assert warn["latest_large_time"] == "15:37:48"
+    assert all("画面停了 12 秒" in row["link_text"] for row in warn["lights"])
+
+    down = build_status_lights(_connected_snap(page_lag_s=42, option_live=True))
+    assert down["worst"] == "down"
+    assert down["summary"] == "画面停了 42 秒"
+
+
+def test_top_level_latency_does_not_paint_dark_or_crypto():
+    reset_backlog_watch()
+    snap = _connected_snap(latency_s=45, backlog=90000)
+    lights = {row["name"]: row for row in build_status_lights(snap)["lights"]}
+    assert lights[STREAM_OPRA_TRADES]["latency_s"] == 45
+    assert lights[STREAM_OPRA_QUOTES]["backlog"] == 90000
+    assert lights[STREAM_SIP_EQUITY]["latency_s"] is None
+    assert lights[STREAM_CRYPTO]["backlog"] is None
+    assert lights[STREAM_SIP_EQUITY]["latency_text"] == "延迟 未知"
+    assert lights[STREAM_CRYPTO]["backlog_text"] == "积压 未知"
+
+
+def test_yellow_only_after_latency_backlog_rise_or_coverage_alert():
+    reset_backlog_watch()
+    ok = _connected_snap(latency_s=2.0, backlog=1, coverage_total_pct=98.0, coverage_alert=False)
+    first = {row["name"]: row for row in build_status_lights(ok)["lights"]}
+    assert first[STREAM_OPRA_TRADES]["level"] == "ok"
+    assert first[STREAM_OPRA_QUOTES]["level"] == "ok"
+
+    still = {row["name"]: row for row in build_status_lights(ok)["lights"]}
+    assert still[STREAM_OPRA_TRADES]["level"] == "ok"
+
+    rising = _connected_snap(latency_s=2.0, backlog=4, coverage_alert=False)
+    risen = {row["name"]: row for row in build_status_lights(rising)["lights"]}
+    assert risen[STREAM_OPRA_TRADES]["level"] == "warn"
+
+    slow = {row["name"]: row for row in build_status_lights(_connected_snap(latency_s=3.2))["lights"]}
+    assert slow[STREAM_OPRA_TRADES]["level"] == "warn"
+
+    covered = {row["name"]: row for row in build_status_lights(_connected_snap(latency_s=1.0, coverage_alert=True))["lights"]}
+    assert covered[STREAM_OPRA_QUOTES]["level"] == "warn"
+    assert covered[STREAM_OPRA_TRADES]["level"] == "ok"
+
+
+def test_opra_406_is_translated_before_generic_connection_error():
+    assert translate_error_zh("ConnectionError: opra_error_406") == "期权连接被别的程序占用"
+    assert translate_error_zh("opra_error_406") == "期权连接被别的程序占用"
+    assert translate_error_zh("opra_error_405") == "期权订阅数量超限"
+    assert translate_error_zh("opra_error_407") == "期权连接收得太慢"
+    assert "代码 411" in translate_error_zh("opra_error_411")
+    health = StreamHealth()
+    health.note_error(STREAM_OPRA_TRADES, "ConnectionError: opra_error_406")
+    snap = health.snapshot(option_live=True)
+    lights = {row["name"]: row for row in build_status_lights(snap)["lights"]}
+    assert lights[STREAM_OPRA_TRADES]["link_text"] == "期权成交断线：期权连接被别的程序占用"
+
+
+def test_page_clock_reads_cached_snapshot_without_rebuild(tmp_path, monkeypatch):
+    monkeypatch.setenv("LIVE_WINDOW_WATCHLIST_PATH", str(tmp_path / "watchlist.json"))
+    lw.reset_watchlist_cache()
+    lw.reset_stream_health_cache()
+    tape = make_tape()
+    tape.health.note_ok(STREAM_OPRA_TRADES)
+    srv = lw.server(tape, 0)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        deadline = time.time() + 2
+        while time.time() < deadline and not lw._data_snapshot:
+            time.sleep(0.05)
+        assert lw._data_snapshot
+        lw._data_cache["at"] = time.time() - 42
+        lw.reset_stream_health_cache()
+        status, payload = _get(srv.server_port, "/api/stream_health")
+        assert status == 200
+        assert payload["page_now"]
+        assert payload["page_lag_s"] >= 40
+        rebuilt = {"called": False}
+        original = lw.rebuild_live_state
+
+        def wrapped(source):
+            rebuilt["called"] = True
+            return original(source)
+
+        monkeypatch.setattr(lw, "rebuild_live_state", wrapped)
+        lw.attach_page_clock({})
+        assert rebuilt["called"] is False
     finally:
         srv.shutdown()
         srv.server_close()

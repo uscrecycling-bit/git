@@ -1582,6 +1582,47 @@ def _raw_stream_health(source) -> dict:
     return got
 
 
+def _latest_large_time(snapshot: dict) -> str:
+    latest_ns = 0
+    latest_time = ""
+    for key in ("options", "dark"):
+        rows = snapshot.get(key)
+        if not isinstance(rows, list):
+            continue
+        for row in rows:
+            if not isinstance(row, dict):
+                continue
+            try:
+                ns = int(row.get("ns") or 0)
+            except (TypeError, ValueError):
+                ns = 0
+            if ns > latest_ns:
+                latest_ns = ns
+                latest_time = str(row.get("time") or "")[:8]
+    return latest_time
+
+
+def attach_page_clock(payload: dict) -> dict:
+    """Copy 画面时间 / 最新大单时间 from the already-built /data snapshot. No rebuild."""
+    body = _data_snapshot
+    snap = {}
+    if body:
+        try:
+            snap = json.loads(body)
+        except Exception:  # noqa: BLE001
+            snap = {}
+    if not isinstance(snap, dict):
+        snap = {}
+    at = float(_data_cache.get("at") or 0.0)
+    payload["page_now"] = str(snap.get("now") or "")
+    payload["latest_large_time"] = _latest_large_time(snap)
+    payload["live"] = bool(snap.get("live") or payload.get("equity_live"))
+    if snap.get("option_live") is not None:
+        payload["option_live"] = bool(snap.get("option_live") or payload.get("option_live"))
+    payload["page_lag_s"] = None if at <= 0 else max(0.0, round(time.time() - at, 1))
+    return payload
+
+
 def stream_health_payload(source) -> dict:
     """Cached health for /api/stream_health and the header lights. No per-trade work."""
     now = time.time()
@@ -1597,6 +1638,7 @@ def stream_health_payload(source) -> dict:
     from quant_lab.stream_health import build_status_lights
     if isinstance(got, dict):
         got = dict(got)
+        attach_page_clock(got)
         got["lights"] = build_status_lights(got)
     with _health_lock:
         _health_cache.update(source=source, at=time.time(), payload=got)

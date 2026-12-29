@@ -23,18 +23,24 @@ h1{font-size:14px;margin:0;white-space:nowrap;font-weight:700}
 #histbadge{display:none;padding:1px 7px;border-radius:999px;border:1px solid var(--hot);color:var(--hot);font-size:11px;white-space:nowrap}
 #histbadge.on{display:inline-block}
 #state{font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:22vw}
-#streamlights{flex:none;display:flex;flex-wrap:wrap;align-items:stretch;gap:6px;padding:5px 10px;border-bottom:1px solid var(--line);background:#0b1220}
-#streamlights .sl{display:flex;align-items:flex-start;gap:6px;min-width:0;flex:1 1 180px;padding:3px 8px;border:1px solid var(--line);border-radius:8px;background:#101826}
-#streamlights .dot{flex:none;width:9px;height:9px;margin-top:4px;border-radius:50%;background:#64748b;box-shadow:0 0 0 2px #1e293b}
-#streamlights .sl.ok .dot{background:var(--up)}
-#streamlights .sl.warn .dot{background:var(--hot)}
-#streamlights .sl.down .dot{background:var(--down)}
-#streamlights .sl.unk .dot{background:#64748b}
-#streamlights .slb{min-width:0;display:flex;flex-direction:column;gap:1px}
-#streamlights .sll{font-size:11px;font-weight:700;white-space:nowrap}
-#streamlights .slr{font-size:11px;color:var(--dim);line-height:1.25;white-space:normal}
-#streamlights .sl.down .slr{color:#fca5a5}
-#streamlights .sl.warn .slr{color:#fde68a}
+#streamlights{flex:none;display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 8px;border-radius:999px;border:1px solid var(--line);background:#101826;max-width:42vw}
+#streamlights .dot{flex:none;width:9px;height:9px;border-radius:50%;background:#64748b;box-shadow:0 0 0 2px #1e293b}
+#streamlights.ok .dot{background:var(--up)}
+#streamlights.warn .dot{background:var(--hot)}
+#streamlights.down .dot{background:var(--down)}
+#streamlights.unk .dot{background:#64748b}
+#streamlightsum{font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#streamlightdetail{display:none;flex:none;flex-wrap:wrap;gap:6px;padding:6px 10px;border-bottom:1px solid var(--line);background:#0b1220}
+#streamlightdetail.on{display:flex}
+#streamlightdetail .sl{display:flex;align-items:flex-start;gap:6px;min-width:0;flex:1 1 180px;padding:3px 8px;border:1px solid var(--line);border-radius:8px;background:#101826}
+#streamlightdetail .dot{flex:none;width:9px;height:9px;margin-top:4px;border-radius:50%;background:#64748b}
+#streamlightdetail .sl.ok .dot{background:var(--up)}
+#streamlightdetail .sl.warn .dot{background:var(--hot)}
+#streamlightdetail .sl.down .dot{background:var(--down)}
+#streamlightdetail .sl.unk .dot{background:#64748b}
+#streamlightdetail .sll{font-size:11px;font-weight:700}
+#streamlightdetail .slr{font-size:11px;color:var(--dim);line-height:1.25}
+#streamlightmeta{flex:1 0 100%;font-size:11px;color:var(--dim)}
 #index{margin-left:auto;display:flex;align-items:center;gap:0 10px;min-width:0;overflow:hidden;white-space:nowrap;font-size:12px;font-variant-numeric:tabular-nums}
 #index span{flex:none}#index .sep{color:#334155}
 nav{display:none}
@@ -170,8 +176,7 @@ footer{flex:none;padding:2px 8px;border-top:1px solid var(--line);color:var(--di
 .num{font-variant-numeric:tabular-nums}
 @media(max-width:800px){
  header{flex:0 0 auto;flex-wrap:wrap;height:auto;min-height:44px;padding:6px 8px;gap:6px}
- #streamlights{padding:4px 8px;gap:4px}
- #streamlights .sl{flex:1 1 140px;padding:3px 6px}
+ #streamlights{max-width:58vw}
  #index{order:5;flex:1 0 100%;width:100%;margin:0;overflow-x:auto;overflow-y:hidden}
  #shell{flex-direction:column}
  #sidenav{display:none}
@@ -407,10 +412,11 @@ html,body{max-width:100%;overflow-x:hidden}
 <button type="button" id="pickflag" hidden title="清除股票筛选"></button>
 <span id="histbar" aria-label="交易日"><button type="button" id="histlive" class="on" title="回到实时">实时</button><button type="button" id="histprev" title="上一日">‹</button><select id="histday" aria-label="选择交易日"><option value="">日期</option></select><button type="button" id="histnext" title="下一日">›</button><span id="histbadge"></span></span>
 <span id="state">正在连接…</span>
+<button type="button" id="streamlights" class="unk" title="点开看四条数据流" aria-expanded="false" aria-controls="streamlightdetail"><i class="dot" aria-hidden="true"></i><span id="streamlightsum">延迟未知</span></button>
 <span id="index" aria-label="大盘指数"></span>
 <nav><button type="button" id="fall" class="on" title="显示全部股票">全部</button><button type="button" id="fw" title="只看自选股">自选</button><button id="top" title="只看 SPY、QQQ、IWM、SMH、TSLA、SPCX，声音也只为它们响">重点</button><button id="act" title="只看方向清晰（中/高置信）、非场内对敲、报价新鲜且金额 ≥1000 万的大单">异常大单</button><button id="filters" aria-expanded="false" aria-controls="fmore" title="展开或收起更多筛选和设置">筛选<span id="fbadge"></span></button><span id="fmore"><button id="nofr" title="隐藏场内 FLOOR、对敲 CROSS 和展期/移仓的期权单；净流柱同步更新">藏场内/展期</button><button id="oneleg" title="只看只有一条腿的期权单，隐藏多腿价差等组合；不影响暗池">仅单腿</button><button id="byamt" title="按金额从大到小排；关闭时按时间，最新在前">按金额</button><select id="pick" aria-label="选股票"><option value="">全部股票</option></select><button id="sound">声音：关</button></span></nav>
 </header>
-<div id="streamlights" aria-label="数据流状态灯" aria-live="polite"></div>
+<div id="streamlightdetail" hidden aria-label="数据流明细"></div>
 <div id="stickynav"><div id="mkt" hidden aria-label="大盘状态"><div id="mktpills"></div><div id="mktgex" hidden aria-label="SPY Gamma"></div></div>
 <div id="tabs"><button data-t="o" class="on">期权</button><button data-t="r">排行</button><button data-t="d">暗池</button><button data-t="c">加密</button><button data-t="a">AI</button></div></div>
 <div id="tide" aria-label="QQQ and SPY bull vs bear premium">
@@ -1102,27 +1108,35 @@ async function tick(){
  setTimeout(tick,1500)}
 const LIGHT_ORDER=['opra_trades','opra_quotes','sip_equity','crypto'];
 const LIGHT_LABEL={opra_trades:'期权成交',opra_quotes:'盘口',sip_equity:'暗池',crypto:'加密'};
+let lightsOpen=false,lastLights=null;
 function paintLights(payload){
- const box=$('streamlights');if(!box)return;
- const lights=payload&&payload.lights&&Array.isArray(payload.lights.lights)?payload.lights.lights
-  :(payload&&Array.isArray(payload.lights)?payload.lights:null);
+ lastLights=payload;
+ const btn=$('streamlights'),sum=$('streamlightsum'),detail=$('streamlightdetail');
+ if(!btn||!sum)return;
+ const pack=payload&&payload.lights&&typeof payload.lights==='object'?payload.lights:{};
+ const lights=Array.isArray(pack.lights)?pack.lights:(payload&&Array.isArray(payload.lights)?payload.lights:null);
+ const worst=(pack.worst||'unk');
+ btn.className=worst;
+ sum.textContent=pack.summary||'延迟未知';
+ btn.title=(pack.summary||'延迟未知')+' · 点开看明细';
+ if(!detail)return;
+ if(!lightsOpen){detail.hidden=true;detail.classList.remove('on');btn.setAttribute('aria-expanded','false');return}
  const by={};if(lights)for(const row of lights){if(row&&row.name)by[row.name]=row}
  const f=document.createDocumentFragment();
+ const meta=el('div','','画面 '+(pack.page_now||'未知')+' · 最新大单 '+(pack.latest_large_time||'未知'));
+ meta.id='streamlightmeta';f.append(meta);
  for(const name of LIGHT_ORDER){
   const row=by[name]||{};
-  const level=row.level||'unk';
-  const card=el('div','sl '+level);
-  card.dataset.s=name;
+  const card=el('div','sl '+(row.level||'unk'));
   card.append(el('i','dot'));
   const body=el('div','slb');
   body.append(el('span','sll',row.label||LIGHT_LABEL[name]));
-  const reason=row.reason||((LIGHT_LABEL[name]||name)+' · 延迟 未知 · 积压 未知 · 状态灯读不到');
-  body.append(el('span','slr',reason.replace((row.label||LIGHT_LABEL[name])+' · ','')));
-  card.title=reason;
+  body.append(el('span','slr',(row.latency_text||'延迟 未知')+' · '+(row.backlog_text||'积压 未知')+' · '+(row.link_text||'状态灯读不到')));
   card.append(body);f.append(card);
  }
- box.replaceChildren(f);
+ detail.hidden=false;detail.classList.add('on');detail.replaceChildren(f);btn.setAttribute('aria-expanded','true');
 }
+if($('streamlights'))$('streamlights').onclick=()=>{lightsOpen=!lightsOpen;paintLights(lastLights)};
 async function tickHealth(){
  try{
   const h=await(await fetch('/api/stream_health',{cache:'no-store'})).json();
