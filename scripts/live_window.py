@@ -960,6 +960,7 @@ def dark_summary_rows(source) -> list[dict]:
     allow = set(current_watchlist())
     floor = dark_pool_large_order_threshold()
     seen: set[tuple] = set()
+    seen_comp: dict[tuple, dict] = {}
     rows: list[dict] = []
 
     def _take(raw: dict) -> None:
@@ -971,10 +972,16 @@ def dark_summary_rows(source) -> list[dict]:
             return
         key = lt.dark_print_key(ticker, raw.get("ns") or 0, raw.get("price") or 0, raw.get("size") or 0,
                                 raw.get("exchange") or "", raw.get("trade_id") or "")
-        if key in seen:
+        composite = lt.dark_print_composite(ticker, raw.get("ns") or 0, raw.get("price") or 0, raw.get("size") or 0)
+        prev = seen_comp.get(composite)
+        if key in seen or (prev is not None and lt.dark_rows_match(prev, raw)):
+            if prev is not None:
+                lt.merge_dark_row(prev, raw)
             return
         seen.add(key)
-        rows.append(raw if "dark" in raw or "bid" in raw else lt.slim_dark(raw))
+        kept = raw if "dark" in raw or "bid" in raw else lt.slim_dark(raw)
+        seen_comp[composite] = kept
+        rows.append(kept)
 
     path = None
     if hasattr(tape, "dark_sidecar_path"):
