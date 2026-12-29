@@ -1,4 +1,4 @@
-"""暗池方向回补：HIST_NBBO → TICK → CLOSE_REF；延迟盘后单、side/badge 一致、缓存。无网络、无密钥。"""
+"""暗池方向回补：只用成交前的历史 NBBO，查不到写 ?；延迟盘后单、side/badge 一致、缓存。无网络、无密钥。"""
 from __future__ import annotations
 
 import sys
@@ -56,17 +56,27 @@ def test_hist_nbbo_sell_when_at_or_below_bid():
     assert row["side"] == "bear"
 
 
-def test_tick_fallback_when_hist_nbbo_missing():
-    row = delayed_row("GOOGL", 290.16, "盘后", "16:07:49")
-    got = dsr.resolve_row(
-        row, cache=dsr.DirCache(), allow_network=True,
-        fetch_quote=lambda *a, **k: None,
-        fetch_tick=lambda *a, **k: {"prev": 289.90, "last_tick_dir": "buy"},
-        fetch_close=lambda *a, **k: None,
-    )
-    assert (got["dir"], got["badge"], got["label"], got["dir_source"]) == ("buy", "BUY", "Tick+", "tick")
-    assert got["dir_confidence"] == "inferred"
-    assert row["side"] == "bull"
+def test_no_quote_stays_unknown_even_with_last_price():
+    row = delayed_row("GOOGL", 290.16, "盘后", "16:07:49", prev=289.90, last_tick_dir="buy")
+    got = dsr.resolve_row(row, cache=dsr.DirCache(), allow_network=True, fetch_quote=lambda *a, **k: None)
+    assert (got["dir"], got["badge"], got["dir_source"]) == ("unk", "?", "")
+    assert row["side"] == "unk" and dsr.needs_resolution(row)
+
+
+def test_saved_guess_is_rechecked_against_the_quote():
+    """以前靠涨跌猜成 BUY 的单，查到报价后以报价为准。"""
+    row = delayed_row("GOOGL", 290.10, "盘中", "10:00:00", prev=289.90, side="bull", dir_source="tick", conditions=["@"])
+    assert dsr.needs_resolution(row)
+    got = dsr.resolve_row(row, cache=dsr.DirCache(), allow_network=True, fetch_quote=lambda *a, **k: {"bp": 290.10, "ap": 290.20})
+    assert got["dir"] == "sell" and row["side"] == "bear" and not dsr.needs_resolution(row)
+
+
+def test_settled_prints_never_ask_the_network():
+    def boom(*a, **k):
+        raise AssertionError("不该联网")
+    for kw in ({"q": (290.0, 290.2), "price": 290.1}, {"conditions": ["7", "V"]}, {"conditions": ["W"]}):
+        row = delayed_row("GOOGL", kw.pop("price", 290.16), "盘中", "10:00:00", **kw)
+        assert dsr.resolve_row(row, cache=dsr.DirCache(), allow_network=True, fetch_quote=boom)["dir"] == "unk"
 
 
 def test_close_ref_does_not_force_runtime_side():
@@ -91,8 +101,7 @@ def test_close_ref_equal_is_offline_tclf_only():
         fetch_tick=lambda *a, **k: None,
         fetch_close=lambda *a, **k: {"close_ref": 154.47, "last_tick_dir": "sell"},
     )
-    # last_tick_dir already on the row can classify via tick carry; close_ref is unused
-    assert got["dir"] == "sell" and got["dir_source"] == "tick"
+    assert got["dir"] == "unk"  # 不沿用上一笔涨跌，也不用收盘价
     assert dsr.close_ref_side({"price": 154.47, "close_ref": 154.47, "last_tick_dir": "sell"})["dir"] == "sell"
 
 
@@ -139,7 +148,7 @@ def test_side_and_badge_consistent_on_data_payload():
     assert out["dark"]["dir_source"] == "quote"
 
 
-def test_cache_avoids_repeat_fetches_for_same_bucket():
+def test_cache_is_per_trade_time_not_per_second():
     cache = dsr.DirCache()
     calls = {"q": 0}
 
@@ -148,12 +157,15 @@ def test_cache_avoids_repeat_fetches_for_same_bucket():
         return {"bp": 290.10, "ap": 290.20}
 
     row1 = delayed_row("GOOGL", 290.16, "盘后", "17:56:48")
-    row2 = delayed_row("GOOGL", 290.18, "盘后", "17:56:48")  # same 1s bucket
+    row2 = delayed_row("GOOGL", 290.18, "盘后", "17:56:48")
+    row3 = delayed_row("GOOGL", 290.18, "盘后", "17:56:48", ns=row1["ns"] + 400_000_000)  # 同一秒、不同时刻
     dsr.resolve_row(row1, cache=cache, allow_network=True, fetch_quote=quote,
                     fetch_tick=lambda *a, **k: None, fetch_close=lambda *a, **k: None)
     dsr.resolve_row(row2, cache=cache, allow_network=True, fetch_quote=quote,
                     fetch_tick=lambda *a, **k: None, fetch_close=lambda *a, **k: None)
     assert calls["q"] == 1
+    dsr.resolve_row(row3, cache=cache, allow_network=True, fetch_quote=quote)
+    assert calls["q"] == 2
     assert cache.hits >= 1
     assert row2["side"] == "bull"
 
@@ -218,8 +230,3 @@ def test_archive_rows_carry_resolved_side_and_source(monkeypatch):
     assert out[0]["方向来源"] == "quote"
     assert out[0]["买价"] == 290.10 and out[0]["卖价"] == 290.20
     assert out[0]["时段"] == "盘后"
-
-
-def test_zero_tick_uses_last_nonzero_tick_dir():
-    got = fv.dark_side({"price": 100.0, "prev": 100.0, "last_tick_dir": "sell", "money": 2e6})
-    assert (got["dir"], got["label"], got["dir_source"]) == ("sell", "Tick-", "tick")

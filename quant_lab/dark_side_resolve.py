@@ -1,12 +1,8 @@
-"""暗池大单方向补全：成交当时 NBBO 缺失时，按固定顺序回补，尽量不留 `?`。
+"""暗池大单方向：成交当时的 NBBO 缺失时，回查历史 SIP NBBO（观察用，不构成投资建议）。
 
-顺序（确定性，观察用，不构成投资建议）：
-1. 成交前有效 NBBO（调用方已写入的 bid/ask，或历史 SIP NBBO）
-2. Lee-Ready tick：同一标的、成交时刻之前最近一笔不同成交价；零涨跌沿用上一非零 tick
-   分页回看；取消/更正、Prior Reference、均价、乱序成交不进入参照序列
-3. 不用前一日收盘价强行给方向。收盘参照只作离线对照（tclf），不进运行时分类
-
-查询按 (symbol, ts-bucket) 缓存，遵守 APCA_MIN_INTERVAL。网络失败不抛到实时循环。
+只用成交前的有效报价判断；查不到写 ?。不用 tick（比上一笔涨跌）或前一日收盘价猜方向。
+tick / 收盘参照的函数保留作离线对照，不进运行时分类。
+查询结果缓存，遵守 APCA_MIN_INTERVAL。网络失败不抛到实时循环。
 """
 from __future__ import annotations
 
@@ -20,7 +16,7 @@ import pandas as pd
 
 from quant_lab import alpaca_data as ad
 from quant_lab.darkpool_board import prior_quote, quote_lookback_s
-from quant_lab.live_flow_view import dark_side
+from quant_lab.live_flow_view import dark_side, dark_side_final
 
 HIST_NBBO_LOOKBACK_S = 60.0
 TICK_LOOKBACK_S = 300.0
@@ -29,7 +25,7 @@ TICK_LOOKBACK_SESSION_S = 16 * 3600.0  # 23h session cap; paginate until a disti
 QUOTE_BUCKET_NS = 1_000_000_000  # 1 秒
 RESOLVE_BATCH = 32  # fair batch; resolve_dark_dirs walks every due unresolved row
 MISS_TTL_S = 30.0
-RESOLVE_BACKOFF_CAP_S = 60.0
+RESOLVE_BACKOFF_CAP_S = 600.0  # 查不到报价的单：越等越久，最多 10 分钟查一次，不拖慢看盘
 VOID_UPDATES = {"canceled", "cancelled", "incorrect", "corrected"}
 # Prior reference / average price / out of sequence — not a valid tick reference
 TICK_EXCLUDE_CONDITIONS = frozenset({"P", "W", "Z", "U"})
@@ -346,8 +342,8 @@ def _cached_fetch(cache: DirCache | None, kind: str, symbol: str, bucket, fetche
 
 
 def needs_resolution(row: dict) -> bool:
-    got = dark_side(row)
-    return got.get("dir") not in ("buy", "sell")
+    """只有“还没查到成交前报价”的单才需要再查；有报价但在中间价、绑定交易等已经是最后结果。"""
+    return not dark_side_final(row)
 
 
 def apply_side_fields(row: dict) -> dict:
@@ -381,88 +377,24 @@ def close_ref_side(row: dict) -> dict:
 
 
 def resolve_row(row: dict, *, cache: DirCache | None = None, session=None, bounds=None,
-                allow_network: bool = True,
-                fetch_quote=None, fetch_tick=None, fetch_close=None) -> dict:
-    """Fill missing quote / prev on the row, then classify. Mutates row. Does not use close_ref."""
+                allow_network: bool = True, fetch_quote=None, **_unused) -> dict:
+    """缺报价就查成交前的历史 SIP NBBO，再判方向。查不到就是 ?，不用涨跌或收盘价猜。Mutates row."""
     fetch_quote = fetch_quote or fetch_hist_quote
-    fetch_tick = fetch_tick or (lambda symbol, ts, price, lookback_s, session: fetch_prev_trade(
-        symbol, ts, price, lookback_s, session, trade_ns=row.get("ns")))
     symbol = str(row.get("ticker") or row.get("symbol") or "").upper()
     ts = row_timestamp(row)
-    price = row.get("price")
-    try:
-        price = float(price)
-    except (TypeError, ValueError):
-        price = None
-
-    got = dark_side(row)
-    if got.get("dir") in ("buy", "sell"):
-        apply_side_fields(row)
-        return dark_side(row)
-
-    if not allow_network or not symbol or ts is None or price is None:
-        apply_side_fields(row)
-        return dark_side(row)
-
-    ns = int(row["ns"]) if row.get("ns") is not None else int(ts.tz_convert("UTC").value)
-    bucket = ts_bucket(ns)
-    lookback = quote_lookback_s(ts)
-
-    # a. Historical SIP NBBO strictly before execution ns
-    q = row.get("q")
-    has_quote = False
-    if isinstance(q, (list, tuple)) and len(q) >= 2:
-        try:
-            has_quote = float(q[0] or 0) > 0 and float(q[1] or 0) > 0
-        except (TypeError, ValueError):
-            has_quote = False
-    if not has_quote:
-        quote = _cached_fetch(cache, "quote", symbol, bucket,
-                              lambda: fetch_quote(symbol, ts, lookback, session))
+    if needs_resolution(row) and allow_network and symbol and ts is not None and row.get("price") is not None:
+        ns = int(row["ns"]) if row.get("ns") is not None else int(ts.tz_convert("UTC").value)
+        # 按成交时间本身缓存：同一秒里报价会变，不能让两笔共用
+        quote = _cached_fetch(cache, "quote_ns", symbol, ns, lambda: fetch_quote(symbol, ts, quote_lookback_s(ts), session))
         if quote and quote.get("bp") and quote.get("ap"):
             row["q"] = (float(quote["bp"]), float(quote["ap"]))
             row["quote_source"] = "HIST_NBBO"
-            if quote.get("t") is not None:
-                row["quote_ts"] = quote.get("t")
-            if quote.get("quote_age_s") is not None:
-                row["quote_age_s"] = quote.get("quote_age_s")
-            got = dark_side(row)
-            if got.get("dir") in ("buy", "sell"):
-                apply_side_fields(row)
-                if cache:
-                    cache.save()
-                return dark_side(row)
-
-    # b. Lee-Ready tick vs previous distinct SIP trade (paginated lookback)
-    prev = row.get("prev")
-    if prev is None:
-        prev = row.get("prev_price")
-    if prev is None:
-        tick = _cached_fetch(cache, "tick", symbol, bucket,
-                             lambda: fetch_tick(symbol, ts, price, TICK_LOOKBACK_S, session))
-        if (not tick or tick.get("prev") is None) and TICK_LOOKBACK_MAX_S > TICK_LOOKBACK_S:
-            tick = _cached_fetch(cache, "tickmax", symbol, bucket,
-                                 lambda: fetch_tick(symbol, ts, price, TICK_LOOKBACK_MAX_S, session))
-        if (not tick or tick.get("prev") is None) and TICK_LOOKBACK_SESSION_S > TICK_LOOKBACK_MAX_S:
-            tick = _cached_fetch(cache, "ticksess", symbol, bucket,
-                                 lambda: fetch_tick(symbol, ts, price, TICK_LOOKBACK_SESSION_S, session))
-        if tick:
-            if tick.get("prev") is not None and row.get("prev") is None:
-                row["prev"] = float(tick["prev"])
-                if tick.get("prev_ns") is not None:
-                    row["prev_ns"] = int(tick["prev_ns"])
-            if tick.get("last_tick_dir") in ("buy", "sell"):
-                row["last_tick_dir"] = tick["last_tick_dir"]
-            got = dark_side(row)
-            if got.get("dir") in ("buy", "sell"):
-                apply_side_fields(row)
-                if cache:
-                    cache.save()
-                return dark_side(row)
-
+            for src, dst in (("t", "quote_ts"), ("quote_age_s", "quote_age_s")):
+                if quote.get(src) is not None:
+                    row[dst] = quote[src]
+            if cache:
+                cache.save()
     apply_side_fields(row)
-    if cache:
-        cache.save()
     return dark_side(row)
 
 

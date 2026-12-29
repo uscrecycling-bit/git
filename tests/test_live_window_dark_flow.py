@@ -59,9 +59,8 @@ def test_missing_or_bad_quotes_without_tick_are_unknown(bid, ask):
     assert got["dir"] == "unk" and got["badge"] == "?"
 
 
-def test_locked_quote_uses_quote_then_tick():
-    assert fv.dark_side(dp(price=100.05, bid=100.0, ask=100.0))["dir"] == "buy"
-    assert fv.dark_side(dp(price=99.95, bid=100.0, ask=100.0))["dir"] == "sell"
+def test_locked_quote_has_no_direction():
+    assert fv.dark_side(dp(price=100.05, bid=100.0, ask=100.0))["dir"] == "unk"  # 买卖价相同，没有位置可比
 
 
 def test_no_quote_at_all_is_unknown():
@@ -88,7 +87,7 @@ def test_old_side_field_is_not_trusted_without_quote():
 
 # ---------- 延迟上报保护 ----------
 @pytest.mark.parametrize("extra", [
-    {"conditions": ["@", "Z"]}, {"conditions": ["L"]}, {"conditions": "T U"}, {"codes": "P"},
+    {"conditions": ["@", "Z"]}, {"conditions": ["L"]}, {"conditions": "T U"},
     {"report_delay_min": 5.0}, {"report_delay_min": 45}, {"is_delayed": True},
     {"ns": 1_000_000_000, "report_ns": 1_000_000_000 + 6 * 60 * 1_000_000_000},
 ])
@@ -114,12 +113,12 @@ def test_delayed_classified_included_in_flow_chart():
             dp(price=100.0, money=50e6, time="10:02:00", conditions=["@", "Z"]),  # 延迟的巨额 Ask 单
             dp(price=99.9, money=40e6, time="10:03:00", report_delay_min=30),
             dp(price=99.95, money=5e6, time="10:04:00"),  # 正好中间价，无上一笔 → ?
-            dp(price=99.95, money=6e6, time="10:05:00", prev=99.90)]  # 中间价，上一笔更低 → Tick+ 买
+            dp(price=99.95, money=6e6, time="10:05:00", prev=99.90)]  # 中间价，不看上一笔
     s = fv.dark_tide_bundle(rows)["ALL"]
     # 延迟单照常计入：Ask 延迟 50M 买、Bid 延迟 40M 卖
-    assert s["dark_buy"] == 59e6 and s["dark_sell"] == 42e6 and s["trade_count"] == 5
-    assert s["net_flow"] == 17e6 and s["print_count"] == 6
-    assert s["points"][-1]["dark_buy"] == 59e6 and s["points"][-1]["dark_sell"] == 42e6
+    assert s["dark_buy"] == 53e6 and s["dark_sell"] == 42e6 and s["trade_count"] == 4
+    assert s["net_flow"] == 11e6 and s["print_count"] == 6
+    assert s["points"][-1]["dark_buy"] == 53e6 and s["points"][-1]["dark_sell"] == 42e6
 
 
 # ---------- 2. 今日分时 ----------
@@ -224,10 +223,10 @@ def test_demo_endpoints_expose_dark_flow_without_writing(tmp_path, monkeypatch):
     try:
         d = _get(srv.server_port, "/data")
         assert d["dark"] and all("dark" in r for r in d["dark"])
-        assert {r["dark"]["badge"] for r in d["dark"]} <= {"BUY", "SELL", "?"}
+        assert {r["dark"]["badge"] for r in d["dark"]} <= {"BUY", "SELL", "?", "绑定"}
         delayed = [r for r in d["dark"] if r.get("is_delayed")]
         assert delayed and all(r["dark"]["delayed"] for r in delayed)
-        assert all(r["dark"]["badge"] in ("BUY", "SELL") or r["dark"]["delayed"] for r in d["dark"])
+        assert all(r["dark"]["dir_source"] in ("quote", "") for r in d["dark"])
         assert all(r["money"] >= 1e6 for r in d["dark"])
         df = d["dark_flow"]
         assert "ALL" in df["tide"] and "history" in df and df["history"] == []

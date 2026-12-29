@@ -3632,7 +3632,7 @@ class Tape:
     def color_dark(self, ex) -> None:
         """给暗池单查成交前的报价来上色，新的先查。私库对过账的已经有颜色。
         重新查询失败时保留已保存的 q，绝不写成 None。"""
-        waiting = sorted((r for r in self.colorless if r["side"] == "unk"), key=lambda r: -r["ns"])
+        waiting = sorted((r for r in self.colorless if dsr.needs_resolution(r)), key=lambda r: -r["ns"])
         now, later = waiting[:COLORS], waiting[COLORS:]
 
         def one(row):
@@ -3661,15 +3661,14 @@ class Tape:
             dsr.apply_side_fields(row)
         known = set(map(id, waiting))
         list(ex.map(one, now))
-        self.colorless = later + [r for r in self.colorless if r["side"] == "unk" and id(r) not in known]
+        self.colorless = later + [r for r in self.colorless if dsr.needs_resolution(r) and id(r) not in known]
 
     def resolve_dark_dirs(self, ex) -> None:
         """缺方向的暗池单：后台按历史 NBBO → tick 回补。全部未决行都会轮到，含重启后与休市。"""
         pending = []
         now = time.time()
         for row in self.dark.all():
-            slim = slim_dark(row)
-            if fv.dark_side(slim)["dir"] in ("buy", "sell"):
+            if not dsr.needs_resolution(row):
                 dsr.apply_side_fields(row)
                 continue
             due = float(row.get("_resolve_next_at") or 0)
@@ -3688,13 +3687,13 @@ class Tape:
             row["_resolve_last_at"] = time.time()
             try:
                 dsr.resolve_row(row, cache=cache, session=session, bounds=bounds, allow_network=True)
-                if fv.dark_side(slim_dark(row))["dir"] in ("buy", "sell"):
+                if not dsr.needs_resolution(row):
                     row.pop("_resolve_fail_n", None)
                     row.pop("_resolve_next_at", None)
                 else:
                     n = int(row.get("_resolve_fail_n") or 0) + 1
                     row["_resolve_fail_n"] = n
-                    row["_resolve_next_at"] = time.time() + min(dsr.RESOLVE_BACKOFF_CAP_S, 2 ** min(n, 6))
+                    row["_resolve_next_at"] = time.time() + min(dsr.RESOLVE_BACKOFF_CAP_S, 2 ** min(n, 9))
             except Exception as exc:  # noqa: BLE001
                 n = int(row.get("_resolve_fail_n") or 0) + 1
                 row["_resolve_fail_n"] = n
@@ -3780,7 +3779,7 @@ class Tape:
             }
             found.append((key, restored))
         fresh = self.dark.add(dedupe_found(found))
-        self.colorless += [r for r in fresh if r.get("side") == "unk"]
+        self.colorless += [r for r in fresh if dsr.needs_resolution(r)]
         if fresh:
             self.refresh_dark_prev()
         return len(fresh)
