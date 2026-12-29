@@ -10,6 +10,7 @@ Observation only. PRODUCTION_WEIGHT stays 0.0.
 from __future__ import annotations
 
 import os
+import re
 import threading
 import time
 from typing import Callable
@@ -46,6 +47,14 @@ def _msg_ts_ns(value) -> int | None:
         return parse_quote_ns(value)
     except Exception:
         return None
+
+
+def _reason(exc: Exception) -> str:
+    """断线原因给人看：Alpaca 错误码（406 = 连接被占用，407 = 收得太慢）或错误类型，不带其他内容。"""
+    text = str(exc)
+    if isinstance(exc, ConnectionError) and re.fullmatch(r"[A-Za-z0-9_]{3,60}", text):
+        return text
+    return type(exc).__name__
 
 
 class OpraLiveStream:
@@ -216,7 +225,7 @@ class OpraLiveStream:
                 backoff = RECONNECT_MIN_S
             except Exception as exc:
                 self.connected = False
-                self.last_error = type(exc).__name__
+                self.last_error = _reason(exc)
                 self._note("disconnected", self.last_error)
                 self._stop.wait(backoff)
                 backoff = min(RECONNECT_MAX_S, backoff * 2.0)
@@ -244,6 +253,7 @@ class OpraLiveStream:
                     raise ConnectionError(f"opra_error_{code}")
                 if not any(isinstance(m, dict) and m.get("T") == kind for m in rows):
                     raise ConnectionError("opra_handshake")
+                return rows
 
             expect("success")
             with self._lock:
@@ -251,13 +261,14 @@ class OpraLiveStream:
             expect("success")
             with self._lock:
                 ws.send_binary(pack({"action": "subscribe", "trades": ["*"]}))
-            expect("subscription")
+            first = expect("subscription")
             self.connected = True
             self.last_error = ""
             self._subs = set()
             self._note("connected", "")
             self.allocator.maybe_rotate(force=True)
             self.sync_quotes()
+            self.handle_messages(first)  # 同一批里可能已经带着成交
             while not self._stop.is_set():
                 try:
                     payload = read()
@@ -287,6 +298,11 @@ class OpraLiveStream:
 
 
 def _connect(url: str):
+    # 收数据放在独立进程里，不和画面、轮询线程抢锁；OPRA_READER_PROCESS=0 可退回旧方式。
+    if os.environ.get("OPRA_READER_PROCESS", "1").strip().lower() not in {"0", "false", "off"}:
+        from quant_lab.opra_reader_proc import ProxyWS
+
+        return ProxyWS(url)
     import websocket
 
     return websocket.create_connection(url, header=["Content-Type: application/msgpack"], timeout=30)
@@ -301,6 +317,12 @@ def _pack(payload: dict) -> bytes:
 def _unpack(raw):
     import msgpack
 
+    if isinstance(raw, list):  # 收数据小进程一次交来一批帧
+        rows = []
+        for frame in raw:
+            got = msgpack.unpackb(frame, raw=False, strict_map_key=False)
+            rows.extend(got if isinstance(got, list) else [got])
+        return rows
     if isinstance(raw, str):
         raw = raw.encode("utf-8")
     return msgpack.unpackb(raw, raw=False, strict_map_key=False)
