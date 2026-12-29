@@ -33,14 +33,10 @@ PREFIXES = {
     "crypto_trades": (
         "trades-spot-BTCUSDT",
         "trades-spot-ETHUSDT",
-        "trades-um-BTCUSDT",
-        "trades-um-ETHUSDT",
     ),
     "crypto_book": (
         "book-spot-BTCUSDT",
         "book-spot-ETHUSDT",
-        "book-um-BTCUSDT",
-        "book-um-ETHUSDT",
     ),
 }
 

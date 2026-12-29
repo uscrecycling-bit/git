@@ -12,7 +12,6 @@ import os
 import tempfile
 from pathlib import Path
 
-from quant_lab.csp_option_side import is_single_leg_trade
 from quant_lab.live_flow_view import option_aggressor
 from quant_lab.live_record_io import list_day_files, load_day_records
 from quant_lab.live_tape import PRIOR_QUOTE_MAX_MS, Tape
@@ -182,6 +181,23 @@ def recorded_side(row: dict) -> str:
     if ocim == "NEUT":
         return "mid"
     return "unk"
+
+
+def is_single_leg_trade(row: dict) -> bool:
+    """True when the print is not a multi-leg / combo leg. CSP helper was removed in #376."""
+    if row.get("multi"):
+        return False
+    flags = row.get("condition_flags")
+    if isinstance(flags, dict) and flags.get("multi_leg"):
+        return False
+    codes = row.get("condition") or row.get("codes") or ""
+    parsed = parse_condition_flags(codes)
+    if parsed.get("multi_leg"):
+        return False
+    legs = row.get("legs")
+    if isinstance(legs, list) and len(legs) > 1:
+        return False
+    return True
 
 
 def recorded_dir_source(row: dict) -> str:
