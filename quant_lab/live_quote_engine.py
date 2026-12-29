@@ -293,6 +293,13 @@ class LiveQuoteEngine:
         back = self.backfill.snapshot_stats()
         with self._pending_lock:
             pending_n = len(self._pending)
+        reader = self.stream.reader_stats() if hasattr(self.stream, "reader_stats") else {
+            "processing_lag_s": 0.0,
+            "backlog_count": 0,
+            "coalesced_quotes": 0,
+            "dropped_quotes": 0,
+            "dropped_trades": 0,
+        }
         return {
             **slots,
             **back,
@@ -311,6 +318,11 @@ class LiveQuoteEngine:
             "ws_connected": bool(self.stream.connected),
             "ws_trades_seen": int(self.stream.trades_seen),
             "ws_quotes_seen": int(self.stream.quotes_seen),
+            "processing_lag_s": float(reader.get("processing_lag_s") or 0.0),
+            "backlog_count": int(reader.get("backlog_count") or 0),
+            "coalesced_quotes": int(reader.get("coalesced_quotes") or 0),
+            "dropped_quotes": int(reader.get("dropped_quotes") or 0),
+            "dropped_trades": int(reader.get("dropped_trades") or 0),
             "lag_tolerance_ms": lag_tolerance_ms(),
         }
 
@@ -320,10 +332,16 @@ class LiveQuoteEngine:
             return
         try:
             if status == "connected":
-                health.note_ok("opra_quotes")
-                health.note_ok("opra_trades")
-            elif status in {"disconnected", "error"}:
-                health.note_error("opra_quotes", detail or status)
+                health.note_ok("opra_quotes", source="ws")
+                health.note_ok("opra_trades", source="ws")
+            elif status == "disconnected":
+                health.note_error("opra_quotes", detail or status, source="ws")
+                health.note_error("opra_trades", detail or status, source="ws")
+            elif status == "error":
+                if hasattr(health, "note_warning"):
+                    health.note_warning("opra_quotes", detail or status)
+                else:
+                    health.note_error("opra_quotes", detail or status)
         except Exception:
             pass
 
@@ -346,19 +364,23 @@ class LiveQuoteEngine:
                 good.append((symbol, bid, ask, q_ns, quote.get("bid_size"), quote.get("ask_size")))
         if not good:
             return
+        unk_syms = getattr(tape, "_unk_symbols", None)
+        hit_unk = False
+        max_q_ns = 0
         with tape._quotes_lock:
             for symbol, bid, ask, q_ns, bs, az in good:
                 append_quote_history(tape.quotes, symbol, [bid, ask, q_ns], recv_ns)
                 tape.quote_sizes[symbol] = (bs, az)
+                if q_ns > max_q_ns:
+                    max_q_ns = q_ns
+                if unk_syms and symbol in unk_syms:
+                    hit_unk = True
             tape._quote_gen += 1
+            if hit_unk:
+                tape._unk_quote_gen = int(getattr(tape, "_unk_quote_gen", 0) or 0) + 1
             self._bound_quote_rings_unlocked()
-        tape.market_ns = max(int(getattr(tape, "market_ns", 0) or 0), max(row[3] for row in good))
-        for symbol, bid, ask, q_ns, bs, az in good:
-            try:
-                tape._note_quote_tape(symbol, bid, ask, q_ns, bid_size=bs, ask_size=az,
-                                      received_at=recv_ns, quote_source=SOURCE_LIVE_WS)
-            except Exception:
-                pass
+        if max_q_ns > int(getattr(tape, "market_ns", 0) or 0):
+            tape.market_ns = max_q_ns
         try:
             tape.health.note_messages("opra_quotes", len(good), recv_ns)
         except Exception:
@@ -376,6 +398,10 @@ class LiveQuoteEngine:
         premium = float(trade.get("premium") or 0.0)
         if not symbol or ns is None:
             return
+        # 2026-12-29 决策（#415）：不再保存小单，只处理并保存当天显示的大单（≥$200k）以供展示与重启恢复。
+        from quant_lab import option_flow as _of
+        if premium < _of.BIG:
+            return
         live = False
         try:
             # 全市场成交大多不在报价本里：先看有没有，再去抢锁。
@@ -386,7 +412,6 @@ class LiveQuoteEngine:
             tape.record_ocim01_trades([trade], received_at=time.time_ns())
         except Exception:
             pass
-        # Display path still uses the existing ≥$200k filter via option_trade.
         try:
             when = trade.get("time")
             if isinstance(when, (int, float)) and not isinstance(when, bool):
@@ -403,7 +428,11 @@ class LiveQuoteEngine:
                 "trade_id": trade.get("trade_id"),
             })
             if row_pair:
-                tape.options.add([row_pair])
+                added = tape.options.add([row_pair])
+                if added:
+                    cb = getattr(tape, "_on_display_update", None)
+                    if cb is not None:
+                        cb()
         except Exception:
             pass
         if live:
