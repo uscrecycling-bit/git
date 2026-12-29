@@ -36,6 +36,7 @@ from quant_lab.live_monitor import (  # noqa: E402
     option_large_order_threshold,
 )
 from quant_lab import live_flow_view as fv  # noqa: E402
+from quant_lab import live_chart as lchart  # noqa: E402
 from quant_lab import option_sides as sides  # noqa: E402
 from quant_lab.crypto_live import empty_crypto_payload, read_latest_payload, recorder_running  # noqa: E402
 
@@ -51,7 +52,7 @@ PERSPECTIVE_TYPES = {
 
 
 def page_version() -> str:
-    """HTML plus the pinned Perspective stamp; phones reload when either changes."""
+    """HTML plus Perspective and chart stamps; phones reload when any of them change."""
     digest = hashlib.sha256()
     page = ROOT / "scripts" / "live_window.html"
     try:
@@ -61,6 +62,10 @@ def page_version() -> str:
     stamp = PERSPECTIVE_ROOT / "VERSION"
     try:
         digest.update(stamp.read_bytes())
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        digest.update(lchart.page_version_bytes(ROOT))
     except Exception:  # noqa: BLE001
         pass
     return digest.hexdigest()[:12]
@@ -1033,6 +1038,30 @@ def ticker_spot(source, symbol: str):
         return None
 
 
+def chart_spot_ratio(source, symbol: str) -> tuple[float | None, float | None]:
+    tape = source.tape if isinstance(source, Demo) else source
+    t = str(symbol or "").upper()
+    spot = ticker_spot(source, t)
+    ratio = None
+    if t in lm.INDEX_PROXY:
+        try:
+            ratio = float((getattr(tape, "ratio", {}) or {}).get(t) or 0) or None
+        except (TypeError, ValueError):
+            ratio = None
+        if spot is None and isinstance(source, Demo):
+            spot = Demo.SPOTS.get(t)
+    elif spot is None and isinstance(source, Demo):
+        spot = Demo.SPOTS.get(t)
+    return spot, ratio
+
+
+def chart_bars_payload(source, symbol: str, interval: str, day: str = "", last_only: bool = False) -> dict:
+    """价格图 K 线。演示用假数据；实盘优先 Alpaca，日线可退回本地 kline。不改 /data。"""
+    spot, ratio = chart_spot_ratio(source, symbol)
+    return lchart.bars_payload(ROOT, symbol, interval, demo=isinstance(source, Demo),
+                               spot=spot, ratio=ratio, day=day, last_only=last_only)
+
+
 def ticker_overview_payload(source, symbol: str) -> dict:
     """单票透视卡：复用内存里的期权大单、暗池大单、期权墙、本地 SMA 和本地 ATM IV，零额外外部接口。"""
     try:
@@ -1469,13 +1498,17 @@ def server(source, port: int) -> ThreadingHTTPServer:
             self.server.last = time.time()
             if not self._host_ok():
                 return self.reply(403, "text/plain", b"")  # 防止别的网页借域名读到
-            if self.path.split("?", 1)[0] == "/":
+            path0 = self.path.split("?", 1)[0]
+            if path0 == "/":
                 return self.reply(200, "text/html; charset=utf-8", page.read_bytes())
             asset = perspective_asset(self.path)
             if asset:
                 kind, body = asset
                 cache = "public, max-age=86400"
                 return self.reply(200, kind, body, cache=cache, gzip_ok=kind != "application/wasm")
+            chart_asset = lchart.asset_bytes(ROOT, path0)
+            if chart_asset:
+                return self.reply(200, chart_asset[0], chart_asset[1])
             if self.path.split("?", 1)[0] == "/api/watchlist":
                 return self.reply(200, "application/json", json.dumps(watchlist_payload(), ensure_ascii=False).encode())
             if self.path in ("/data", "/api/state"):
@@ -1500,6 +1533,13 @@ def server(source, port: int) -> ThreadingHTTPServer:
                 return self.reply(400 if got.get("error") == "bad symbol" else 200, "application/json", json.dumps(got, ensure_ascii=False).encode())
             if self.path == "/api/flow_history":
                 return self.reply(200, "application/json", json.dumps({"history": _history_view(source, _history())}, ensure_ascii=False).encode())
+            if path0 == "/api/bars":
+                from urllib.parse import parse_qs, urlsplit
+                q = parse_qs(urlsplit(self.path).query)
+                got = chart_bars_payload(source, (q.get("symbol") or [""])[0], (q.get("interval") or ["5m"])[0],
+                                         (q.get("day") or [""])[0], (q.get("last") or [""])[0] in ("1", "true", "yes"))
+                code = 400 if got.get("error") in ("bad symbol", "bad interval") else 200
+                return self.reply(code, "application/json", json.dumps(got, ensure_ascii=False, separators=(",", ":")).encode())
             if got := re.fullmatch(r"/card/(\d{1,9})", self.path):
                 card = source.card(int(got[1]))
                 if isinstance(card, dict) and "error" not in card and "legs" in card:

@@ -46,6 +46,12 @@ scripts/vendor/perspective/viewer/dist/css/pro-dark.css
 scripts/vendor/perspective/viewer/dist/wasm/perspective-viewer.wasm
 scripts/vendor/perspective/viewer-datagrid/dist/cdn/perspective-viewer-datagrid.js
 scripts/vendor/perspective/viewer-datagrid/dist/css/perspective-viewer-datagrid.css
+scripts/live_window_chart.js
+scripts/live_window_chart.css
+scripts/vendor/lightweight-charts.standalone.production.js
+scripts/vendor/lightweight-charts.LICENSE
+scripts/vendor/lightweight-charts.VERSION
+quant_lab/live_chart.py
 focus.txt
 windows/window.ps1
 windows/window-phone.ps1
