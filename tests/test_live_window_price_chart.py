@@ -42,7 +42,7 @@ def test_page_loads_chart_without_cdn_or_extra_script_tag():
     assert "/chart/live_window_chart.css" in HTML
     assert "SqrcChart.mount" in HTML and "SqrcChart.onState" in HTML
     assert "get('chart')==='1'" in HTML
-    assert 'id="chartlink"' in HTML and "hidden" in HTML
+    assert 'id="chartlink"' not in HTML and "价格图" not in HTML.split("<footer>")[1].split("</footer>")[0]
     assert 'href="/chart/live_window_chart.css"' not in HTML
     assert 'pxchart' in CHART_JS and "createChart" in CHART_JS
     assert "[20, 50, 200]" in CHART_JS and "SMA_COLOR" in CHART_JS
