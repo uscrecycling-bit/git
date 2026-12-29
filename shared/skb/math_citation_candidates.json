@@ -50748,5 +50748,130 @@
     "doi": "10.1016/s0031-3203(00)00059-5",
     "title": "Reject option with multiple thresholds",
     "category": "financial_math"
+  },
+  {
+    "doi": "10.1016/s0045-7949(00)00117-6",
+    "title": "Robust optimization considering tolerances of design variables",
+    "category": "optimization"
+  },
+  {
+    "doi": "10.1016/s0020-0255(01)00069-x",
+    "title": "Centroid of a type-2 fuzzy set",
+    "category": "information_theory"
+  },
+  {
+    "doi": "10.1016/s0020-7683(01)00076-2",
+    "title": "Micromechanics based random material property fields for particulate reinforced composites",
+    "category": "random_matrix"
+  },
+  {
+    "doi": "10.1016/s0020-0255(01)00123-2",
+    "title": "Estimating the expected value of fuzzy random variables in the stratified random sampling from finite populations",
+    "category": "extreme_value"
+  },
+  {
+    "doi": "10.1016/s0257-8972(01)01388-3",
+    "title": "Calculation and measurement of the time dependent erosion rate of electromagnetic steered rectangular arc cathodes",
+    "category": "signal_processing"
+  },
+  {
+    "doi": "10.1016/s0920-1211(97)00083-1",
+    "title": "Multivariable prediction of seizure outcome one year after resective epilepsy surgery: development of a model with independent validation",
+    "category": "statistical_learning"
+  },
+  {
+    "doi": "10.1016/0731-7085(91)80188-f",
+    "title": "Extended multiplicative signal correction and spectral interference subtraction: New preprocessing methods for near infrared spectroscopy",
+    "category": "numerical_analysis"
+  },
+  {
+    "doi": "10.1016/s0020-7683(01)00249-9",
+    "title": "A nonlinear finite element formulation for axisymmetric torsion of biphasic materials",
+    "category": "nonlinear_dynamics"
+  },
+  {
+    "doi": "10.1016/0168-1176(94)04024-9",
+    "title": "Electrospray and Taylor-Cone theory, Dole's beam of macromolecules at last?",
+    "category": "graph_game"
+  },
+  {
+    "doi": "10.1016/s0362-546x(01)00678-2",
+    "title": "Robust persistence for semidynamical systems",
+    "category": "optimal_transport"
+  },
+  {
+    "doi": "10.1016/s0168-9002(00)00270-9",
+    "title": "Precise emission probability measurement of principal gamma-rays for 76As",
+    "category": "probability"
+  },
+  {
+    "doi": "10.1016/s0021-9673(00)80117-x",
+    "title": "Unattended optimisation of reversed-phase high-performance liquid chromatographic separations using the modified simplex algorithm",
+    "category": "statistics"
+  },
+  {
+    "doi": "10.1016/s0021-9673(00)95870-9",
+    "title": "High-performance liquid chromatography of ecdysteroids and ecysteroid-22-phosphates",
+    "category": "statistics"
+  },
+  {
+    "doi": "10.1016/s0301-679x(01)00083-4",
+    "title": "Comparison of different theoretical models for flash temperature calculation under fretting conditions",
+    "category": "linear_algebra"
+  },
+  {
+    "doi": "10.1016/s0013-7944(01)00084-4",
+    "title": "Concrete fracture models: testing and practice",
+    "category": "linear_algebra"
+  },
+  {
+    "doi": "10.1016/s0168-9274(01)00120-9",
+    "title": "Splitting extrapolation for solving second order elliptic systems with curved boundary in by using d-quadratic isoparametric finite element",
+    "category": "calculus"
+  },
+  {
+    "doi": "10.1016/s0040-4039(01)95219-0",
+    "title": "Facile conversion of adenosine into new 2′-substituted-2′-deoxy-arabinofuranosyladenine derivatives: Stereospecific syntheses of 2′-azido-2′-deoxy-,2′-amino-2′- deoxy-, and 2′-mercapto-2′-deoxy-β-d-arabinofuranosyladenines",
+    "category": "calculus"
+  },
+  {
+    "doi": "10.1016/0301-0104(73)85019-0",
+    "title": "Product state distribution in chemical reactions: Vibrational temperature and rotational distributions",
+    "category": "time_series"
+  },
+  {
+    "doi": "10.1016/0009-2614(94)00620-2",
+    "title": "A novel non-active model to account for the leak of zero-point energy in trajectory calculations. Application to H + O2 reaction near threshold",
+    "category": "time_series"
+  },
+  {
+    "doi": "10.1016/0924-4247(92)80192-6",
+    "title": "Silicon thermal flow sensors",
+    "category": "stochastic_processes"
+  },
+  {
+    "doi": "10.1016/0924-4247(93)80010-e",
+    "title": "Micro-liquid flow sensor",
+    "category": "stochastic_processes"
+  },
+  {
+    "doi": "10.1016/s0377-0427(01)00390-9",
+    "title": "Richardson extrapolation of iterated discrete Galerkin solution for two-dimensional Fredholm integral equations",
+    "category": "stochastic_calculus"
+  },
+  {
+    "doi": "10.1016/s0020-7683(00)00232-8",
+    "title": "Static and dynamic analyses of tensegrity structures. Part 1. Nonlinear equations of motion",
+    "category": "stochastic_calculus"
+  },
+  {
+    "doi": "10.1016/0304-405x(96)00877-x",
+    "title": "Investor valuation of the abandonment option",
+    "category": "financial_math"
+  },
+  {
+    "doi": "10.1016/s0022-1694(98)00186-3",
+    "title": "Multisite generalization of a daily stochastic precipitation generation model",
+    "category": "financial_math"
   }
 ]
