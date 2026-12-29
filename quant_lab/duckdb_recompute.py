@@ -1,7 +1,7 @@
 """Offline DuckDB ASOF match + single-leg direction recompute for OCIM-01.
 
 Observation only. PRODUCTION_WEIGHT stays 0.0. Never calls Alpaca.
-Reads local OCIM-01 / NBBO sidecars (plain jsonl and zstd) and the private
+Reads local OCIM-01 / NBBO sidecars (legacy jsonl/zstd and hourly shards) and the private
 sqrc-data archive tables. Matching is DuckDB ASOF JOIN with quote_ts <= trade_ts.
 Direction reuses the live classifier; this module does not copy Lee-Ready rules.
 """

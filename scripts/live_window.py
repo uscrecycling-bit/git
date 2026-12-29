@@ -2033,6 +2033,12 @@ def main() -> int:
             source.ocim01_dir = None
         # Load locally recorded OCIM-01 bid/ask before REST backfill so a restart
         # after the close does not drop causal quotes or direction labels.
+        try:
+            from quant_lab.live_record_io import sweep_recording_dirs, wait_compress
+            sweep_recording_dirs(ROOT / "data" / "live_window")
+            wait_compress(timeout=2.0)
+        except Exception:
+            pass
         if source.opt_day:
             source.load_ocim01_sidecar(source.opt_day)
             source.hydrate_ocim01_quotes()

@@ -3394,11 +3394,8 @@ class Tape:
             return 0
         path.parent.mkdir(parents=True, exist_ok=True)
         try:
-            from quant_lab.live_record_io import write_day_records, zstd_available
-            if zstd_available():
-                write_day_records(path.parent, str(self.day)[:10], rows)
-            else:
-                raise RuntimeError("zstd unavailable")
+            from quant_lab.live_record_io import write_day_records
+            write_day_records(path.parent, str(self.day)[:10], rows)
         except Exception:
             tmp = path.with_name(path.name + ".tmp")
             tmp.write_text("".join(json.dumps(x, ensure_ascii=False, separators=(",", ":")) + "\n" for x in rows), encoding="utf-8")
@@ -3424,6 +3421,13 @@ class Tape:
                 pass
             try:
                 self.persist_dark_sidecar(force=force)
+            except Exception:
+                pass
+            try:
+                from quant_lab.live_record_io import sweep_finished_shards
+                for folder in (self.ocim01_dir, self.nbbo_dir, self.quote_tape_dir_path(), self.dark_dir):
+                    if folder:
+                        sweep_finished_shards(folder)
             except Exception:
                 pass
 

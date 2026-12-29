@@ -1,27 +1,52 @@
-"""Local live-window sidecar I/O: zstd JSONL, 100 MB rotation, legacy .jsonl readers.
+"""Local live-window sidecar I/O: hourly ET shards, background zstd, legacy readers.
 
-Observation only. Never drops record fields. A crash loses at most the last
-unflushed append (persist interval is a few seconds). Readers accept old
-uncompressed ``<day>.jsonl`` and new ``<day>.jsonl.zst`` / ``.partNNN`` files.
+Observation only. Never drops record fields. New writes go to
+``<stream>/<day>/<HH>.jsonl`` (America/New_York hour). The current hour stays
+plain. After the hour closes, a background worker compresses the finished shard
+to ``<HH>.jsonl.zst`` (gzip if zstandard is missing). The plain file is removed
+only after a verified decompress match. A crash leaves the plain shard; startup
+sweep retries leftover finished hours.
+
+Readers accept:
+- legacy ``<day>.jsonl`` / ``<day>.jsonl.zst`` / ``.partNNN`` / ``.live.jsonl``
+- hourly ``<day>/<HH>.jsonl`` and ``<day>/<HH>.jsonl.zst`` / ``.jsonl.gz``
 """
 from __future__ import annotations
 
+import gzip
+import hashlib
 import json
 import os
+import queue
 import re
 import threading
+from datetime import datetime
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 MAX_FILE_BYTES = 100 * 1024 * 1024
 ZSTD_LEVEL = 3
+ET = ZoneInfo("America/New_York")
 _LOCK = threading.Lock()
+_COMPRESS_Q: queue.Queue = queue.Queue()
+_COMPRESS_THREAD: threading.Thread | None = None
+_COMPRESS_PENDING = 0
+_COMPRESS_CV = threading.Condition()
+_COMPRESS_LOCK = threading.Lock()
+_NOW_ET: datetime | None = None
+_SWEPT: set[str] = set()
+
 _PART_RE = re.compile(
     r"^(?P<day>\d{4}-\d{2}-\d{2})(?:\.part(?P<n>\d+))?\.jsonl(?P<zst>\.zst)?$"
 )
-# No-zstandard fallback. Never the legacy ``<day>.jsonl``, which stays read-only.
 _LIVE_RE = re.compile(
     r"^(?P<day>\d{4}-\d{2}-\d{2})\.live(?:\.part(?P<n>\d+))?\.jsonl$"
 )
+_HOUR_RE = re.compile(
+    r"^(?P<hour>\d{2})(?:\.part(?P<n>\d+))?\.jsonl(?:\.(?P<codec>zst|gz))?$"
+)
+_DAY_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+_FULL_MARK = ".full"
 
 
 def zstd_available() -> bool:
@@ -32,31 +57,190 @@ def zstd_available() -> bool:
         return False
 
 
+def override_now_et(stamp: datetime | None) -> None:
+    """Test hook. Pass None to restore the real clock."""
+    global _NOW_ET
+    _NOW_ET = stamp
+
+
+def now_et() -> datetime:
+    if _NOW_ET is not None:
+        stamp = _NOW_ET
+        if stamp.tzinfo is None:
+            return stamp.replace(tzinfo=ET)
+        return stamp.astimezone(ET)
+    return datetime.now(tz=ET)
+
+
 def _day_of(day: str) -> str:
     return str(day)[:10]
 
 
-def list_day_files(directory: str | Path, day: str) -> list[Path]:
-    """Legacy jsonl first, then zstd, then rotated parts. Missing dir → []."""
-    folder = Path(directory)
+def current_et_hour(now: datetime | None = None) -> tuple[str, str]:
+    stamp = now_et() if now is None else (now if now.tzinfo else now.replace(tzinfo=ET)).astimezone(ET)
+    return stamp.date().isoformat(), f"{stamp.hour:02d}"
+
+
+def hour_is_open(day: str, hour: str, now: datetime | None = None) -> bool:
+    today, current = current_et_hour(now)
+    return _day_of(day) == today and str(hour).zfill(2) == current
+
+
+def shard_is_finished(day: str, hour: str, now: datetime | None = None) -> bool:
+    today, current = current_et_hour(now)
     day = _day_of(day)
+    hour = str(hour).zfill(2)
+    if day < today:
+        return True
+    if day > today:
+        return False
+    return hour < current
+
+
+def record_ns(rec: dict) -> int | None:
+    for key in ("execution_ts", "ns", "quote_ts", "received_at", "trade_received_at"):
+        value = rec.get(key) if isinstance(rec, dict) else None
+        if value is None:
+            continue
+        try:
+            return int(value)
+        except (TypeError, ValueError):
+            continue
+    return None
+
+
+def record_et_hour(rec: dict, day: str) -> str:
+    ns = record_ns(rec)
+    if ns is None:
+        today, hour = current_et_hour()
+        return hour if _day_of(day) == today else "00"
+    stamp = datetime.fromtimestamp(ns / 1_000_000_000, tz=ET)
+    return f"{stamp.hour:02d}"
+
+
+def hour_dir(directory: str | Path, day: str) -> Path:
+    return Path(directory) / _day_of(day)
+
+
+def current_hour_shard_path(directory: str | Path, day: str | None = None) -> Path:
+    """Plain shard the watchdog should watch for recording growth."""
+    today, hour = current_et_hour()
+    day = _day_of(day or today)
+    folder = hour_dir(directory, day)
+    parts = _hour_plain_parts(folder, hour)
+    return parts[-1] if parts else folder / f"{hour}.jsonl"
+
+
+def _hour_plain_parts(folder: Path, hour: str) -> list[Path]:
+    if not folder.is_dir():
+        return []
+    found: list[tuple[int, Path]] = []
+    hour = str(hour).zfill(2)
+    for path in folder.iterdir():
+        if not path.is_file():
+            continue
+        match = _HOUR_RE.match(path.name)
+        if not match or match.group("hour") != hour or match.group("codec"):
+            continue
+        found.append((int(match.group("n") or 0), path))
+    found.sort()
+    return [path for _, path in found]
+
+
+def _legacy_files(folder: Path, day: str) -> list[Path]:
     if not folder.is_dir():
         return []
     found: list[tuple[int, int, Path]] = []
     for path in folder.iterdir():
         if not path.is_file():
             continue
-        m = _PART_RE.match(path.name)
+        match = _PART_RE.match(path.name)
         live = _LIVE_RE.match(path.name)
-        if m and m.group("day") == day:
-            part = int(m.group("n") or 0)
-            kind = 2 if m.group("zst") else 0  # legacy jsonl, then live, then zstd
+        if match and match.group("day") == day:
+            part = int(match.group("n") or 0)
+            kind = 2 if match.group("zst") else 0
             found.append((part, kind, path))
         elif live and live.group("day") == day:
             part = int(live.group("n") or 0)
             found.append((part, 1, path))
     found.sort(key=lambda x: (x[0], x[1], x[2].name))
-    return [p for _, _, p in found]
+    return [path for _, _, path in found]
+
+
+def _pick_hour_file(folder: Path, hour: str, part: int) -> Path | None:
+    stem = f"{hour}.jsonl" if part == 0 else f"{hour}.part{part:03d}.jsonl"
+    plain = folder / stem
+    zst = folder / f"{stem}.zst"
+    gz = folder / f"{stem}.gz"
+    # Prefer the plain file while compress is in flight or after a crash that
+    # left a bad compressed sibling. The plain file is removed only after verify.
+    if plain.is_file():
+        return plain
+    if zst.is_file():
+        return zst
+    if gz.is_file():
+        return gz
+    return None
+
+
+def _hourly_files(folder: Path) -> list[Path]:
+    if not folder.is_dir():
+        return []
+    keys: set[tuple[str, int]] = set()
+    for path in folder.iterdir():
+        if not path.is_file():
+            continue
+        match = _HOUR_RE.match(path.name)
+        if match:
+            keys.add((match.group("hour"), int(match.group("n") or 0)))
+    out: list[Path] = []
+    for hour, part in sorted(keys):
+        chosen = _pick_hour_file(folder, hour, part)
+        if chosen is not None:
+            out.append(chosen)
+    return out
+
+
+def list_day_files(directory: str | Path, day: str) -> list[Path]:
+    """Legacy files first, then hourly shards. Missing dir → []."""
+    folder = Path(directory)
+    day = _day_of(day)
+    hourly = hour_dir(folder, day)
+    files: list[Path] = []
+    full = hourly / _FULL_MARK
+    if not full.is_file():
+        files.extend(_legacy_files(folder, day))
+    files.extend(_hourly_files(hourly))
+    return files
+
+
+def list_closed_hour_files(directory: str | Path, day: str, now: datetime | None = None) -> list[Path]:
+    """Finished hourly shards only (compressed or leftover plain)."""
+    folder = hour_dir(directory, day)
+    out: list[Path] = []
+    for path in _hourly_files(folder):
+        match = _HOUR_RE.match(path.name)
+        if not match:
+            continue
+        if shard_is_finished(day, match.group("hour"), now):
+            out.append(path)
+    return out
+
+
+def list_day_storage_files(directory: str | Path, day: str) -> list[Path]:
+    """Every on-disk shard for a day, including leftover plain+compressed pairs."""
+    folder = Path(directory)
+    day = _day_of(day)
+    files = list(_legacy_files(folder, day))
+    hourly = hour_dir(folder, day)
+    if hourly.is_dir():
+        for path in sorted(hourly.iterdir()):
+            if path.is_file() and (_HOUR_RE.match(path.name) or path.name == _FULL_MARK):
+                files.append(path)
+    index = folder / f"{day}.index.sqlite"
+    if index.is_file():
+        files.append(index)
+    return files
 
 
 def day_has_files(directory: str | Path, day: str) -> bool:
@@ -106,6 +290,7 @@ def _iter_zst_records(path: Path):
         return
     dctx = zstandard.ZstdDecompressor()
     buf = ""
+    seen = 0
     try:
         with fh:
             with dctx.stream_reader(fh, read_across_frames=True) as reader:
@@ -124,13 +309,37 @@ def _iter_zst_records(path: Path):
                         line, buf = buf[:nl], buf[nl + 1 :]
                         row = _decode_jsonl_line(line)
                         if row is not None:
+                            seen += 1
                             yield row
     except Exception:
         pass
     if buf.strip():
         row = _decode_jsonl_line(buf)
         if row is not None:
+            seen += 1
             yield row
+    if seen:
+        return
+    # Stream reader can miss a just-written shard; fall back to one-hour bytes.
+    try:
+        if path.is_file() and path.stat().st_size > 0:
+            blob = path.read_bytes()
+            text = dctx.decompress(blob, max_output_size=512 * 1024 * 1024).decode("utf-8")
+            for row in _decode_jsonl_text(text):
+                yield row
+    except Exception:
+        return
+
+
+def _iter_gz_records(path: Path):
+    try:
+        with gzip.open(path, "rt", encoding="utf-8") as fh:
+            for line in fh:
+                row = _decode_jsonl_line(line)
+                if row is not None:
+                    yield row
+    except Exception:
+        return
 
 
 def _read_plain(path: Path) -> list[dict]:
@@ -141,84 +350,169 @@ def _read_plain(path: Path) -> list[dict]:
 
 
 def _read_zst(path: Path) -> list[dict]:
-    """Decompress concatenated frames. A truncated last frame is ignored."""
+    rows = list(_iter_zst_records(path))
+    if rows:
+        return rows
     try:
-        import zstandard
+        if path.is_file() and path.stat().st_size > 0:
+            import zstandard
+            blob = path.read_bytes()
+            dctx = zstandard.ZstdDecompressor()
+            text = dctx.decompress(blob, max_output_size=512 * 1024 * 1024).decode("utf-8")
+            return _decode_jsonl_text(text)
     except Exception:
-        return []
-    try:
-        blob = path.read_bytes()
-    except Exception:
-        return []
-    if not blob:
-        return []
-    dctx = zstandard.ZstdDecompressor()
-    raw = bytearray()
-    try:
-        with dctx.stream_reader(blob, read_across_frames=True) as reader:
-            while True:
-                chunk = reader.read(1 << 20)
-                if not chunk:
-                    break
-                raw.extend(chunk)
-    except Exception:
-        # Incomplete trailing frame after a crash: keep whatever decoded cleanly.
         pass
-    try:
-        text = raw.decode("utf-8")
-    except Exception:
-        text = raw.decode("utf-8", errors="ignore")
-    if text and not text.endswith("\n"):
-        text = text.rsplit("\n", 1)[0]
-        if text:
-            text += "\n"
-    return _decode_jsonl_text(text)
+    return rows
+
+
+def _resolve_readable(path: Path) -> Path:
+    """If a plain shard vanished during compress, read the verified compressed sibling."""
+    if path.is_file():
+        return path
+    if path.name.endswith(".jsonl"):
+        for suffix in (".zst", ".gz"):
+            alt = path.with_name(path.name + suffix)
+            if alt.is_file():
+                return alt
+    return path
+
+
+def _load_existing(path: Path) -> list[dict]:
+    name = path.name
+    if name.endswith(".jsonl.zst"):
+        return _read_zst(path)
+    if name.endswith(".jsonl.gz"):
+        return list(_iter_gz_records(path))
+    return _read_plain(path)
 
 
 def load_path(path: str | Path) -> list[dict]:
     path = Path(path)
-    if not path.is_file():
-        return []
-    if path.name.endswith(".jsonl.zst"):
-        return _read_zst(path)
-    return _read_plain(path)
+    rows: list[dict] = []
+    for _ in range(3):
+        resolved = _resolve_readable(path)
+        rows = _load_existing(resolved) if resolved.is_file() else []
+        if rows:
+            return rows
+        # Compress may delete the plain file after we resolved it.
+        if path.name.endswith(".jsonl") and not path.is_file():
+            alt = _resolve_readable(path)
+            if alt.is_file():
+                rows = _load_existing(alt)
+                if rows:
+                    return rows
+        if not resolved.is_file() and not path.is_file():
+            alt = _resolve_readable(path)
+            if not alt.is_file():
+                return []
+    return rows
 
 
 def iter_path_records(path: str | Path):
     """Yield records from one sidecar file without loading the whole file."""
     path = Path(path)
+    resolved = _resolve_readable(path)
+    if path.name.endswith(".jsonl") and not path.is_file():
+        resolved = _resolve_readable(path)
+    if not resolved.is_file():
+        return
+    name = resolved.name
+    if name.endswith(".jsonl.zst"):
+        yield from _iter_zst_records(resolved)
+        return
+    if name.endswith(".jsonl.gz"):
+        yield from _iter_gz_records(resolved)
+        return
+    seen = 0
+    try:
+        with resolved.open("r", encoding="utf-8") as fh:
+            for line in fh:
+                row = _decode_jsonl_line(line)
+                if row is not None:
+                    seen += 1
+                    yield row
+    except Exception:
+        pass
     if not path.is_file():
-        return
-    if path.name.endswith(".jsonl.zst"):
-        yield from _iter_zst_records(path)
-        return
-    yield from _iter_plain_records(path)
+        alt = _resolve_readable(path)
+        if alt.is_file() and alt != resolved:
+            skip = 0
+            for row in iter_path_records(alt):
+                if skip < seen:
+                    skip += 1
+                    continue
+                yield row
+
 
 
 def load_day_records(directory: str | Path, day: str) -> list[dict]:
     rows: list[dict] = []
     for path in list_day_files(directory, day):
         rows.extend(load_path(path))
-    return rows
+    if rows:
+        return rows
+    # A compress swap can land between listing and reading. Retry once.
+    files = list_day_files(directory, day)
+    if not files:
+        return rows
+    retry: list[dict] = []
+    for path in files:
+        retry.extend(load_path(path))
+    return retry
 
 
 def iter_day_records(directory: str | Path, day: str):
     """Yield a day's records file by file, line by line."""
+    files = list_day_files(directory, day)
+    seen = 0
+    for path in files:
+        for rec in iter_path_records(path):
+            seen += 1
+            yield rec
+    if seen:
+        return
+    # Compress may have swapped every listed plain shard before the stream opened.
     for path in list_day_files(directory, day):
         yield from iter_path_records(path)
 
 
-def load_sidecar(path: str | Path) -> list[dict]:
-    """Load a sidecar given either the legacy ``<day>.jsonl`` path or a directory file.
+def iter_closed_hour_records(directory: str | Path, day: str):
+    for path in list_closed_hour_files(directory, day):
+        yield from iter_path_records(path)
 
-    If ``path`` is ``.../2026-12-28.jsonl``, also reads compressed siblings.
-    """
-    path = Path(path)
+
+def load_closed_hour_records(directory: str | Path, day: str) -> list[dict]:
+    rows: list[dict] = []
+    for path in list_closed_hour_files(directory, day):
+        rows.extend(load_path(path))
+    return rows
+
+
+def _sidecar_day(path: Path) -> str | None:
     name = path.name
-    m = _PART_RE.match(name) or re.match(r"^(?P<day>\d{4}-\d{2}-\d{2})\.jsonl$", name)
-    if m and path.parent.is_dir():
-        day = m.group("day") if "day" in m.groupdict() else name[:10]
-        files = list_day_files(path.parent, day)
+    match = _PART_RE.match(name) or re.match(r"^(?P<day>\d{4}-\d{2}-\d{2})\.jsonl$", name)
+    if match:
+        return match.group("day")
+    live = _LIVE_RE.match(name)
+    if live:
+        return live.group("day")
+    hour = _HOUR_RE.match(name)
+    if hour and _DAY_RE.fullmatch(path.parent.name):
+        return path.parent.name
+    if _DAY_RE.fullmatch(name) and path.is_dir():
+        return name
+    return None
+
+
+def load_sidecar(path: str | Path) -> list[dict]:
+    """Load a sidecar given the legacy ``<day>.jsonl`` path or an hourly file."""
+    path = Path(path)
+    day = _sidecar_day(path)
+    if day:
+        directory = path.parent.parent if _HOUR_RE.match(path.name) else path.parent
+        if path.is_dir() and _DAY_RE.fullmatch(path.name):
+            directory = path.parent
+        files = list_day_files(directory, day)
         if files:
             rows: list[dict] = []
             for item in files:
@@ -228,13 +522,14 @@ def load_sidecar(path: str | Path) -> list[dict]:
 
 
 def iter_sidecar(path: str | Path):
-    """Stream a sidecar given the legacy ``<day>.jsonl`` path or a directory file."""
+    """Stream a sidecar given the legacy ``<day>.jsonl`` path or an hourly file."""
     path = Path(path)
-    name = path.name
-    m = _PART_RE.match(name) or re.match(r"^(?P<day>\d{4}-\d{2}-\d{2})\.jsonl$", name)
-    if m and path.parent.is_dir():
-        day = m.group("day") if "day" in m.groupdict() else name[:10]
-        files = list_day_files(path.parent, day)
+    day = _sidecar_day(path)
+    if day:
+        directory = path.parent.parent if _HOUR_RE.match(path.name) else path.parent
+        if path.is_dir() and _DAY_RE.fullmatch(path.name):
+            directory = path.parent
+        files = list_day_files(directory, day)
         if files:
             for item in files:
                 yield from iter_path_records(item)
@@ -250,6 +545,9 @@ def day_fingerprint(directory: str | Path, day: str) -> str:
         except OSError:
             continue
         parts.append(f"{path.name}:{st.st_size}:{int(st.st_mtime)}")
+    hourly = hour_dir(directory, day)
+    if hourly.is_dir():
+        parts.append(f"hourly:{hourly}")
     return "|".join(parts)
 
 
@@ -260,130 +558,293 @@ def _encode_lines(records: list[dict]) -> bytes:
     return ("\n".join(lines) + "\n").encode("utf-8")
 
 
-def _compress(payload: bytes) -> bytes:
-    import zstandard
-
-    return zstandard.ZstdCompressor(level=ZSTD_LEVEL).compress(payload)
+def _sha256(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
 
 
-def _write_target(directory: Path, day: str) -> Path:
-    day = _day_of(day)
+def _compress_bytes(payload: bytes) -> tuple[bytes, str]:
     if zstd_available():
-        primary = directory / f"{day}.jsonl.zst"
-        parts = [
-            p for p in list_day_files(directory, day)
-            if p.name.endswith(".jsonl.zst")
-        ]
-        current = parts[-1] if parts else primary
-        if current.is_file() and current.stat().st_size >= MAX_FILE_BYTES:
-            n = 1
-            if ".part" in current.name:
-                m = _PART_RE.match(current.name)
-                n = int(m.group("n") or 0) + 1 if m else 1
-            elif current.name == f"{day}.jsonl.zst":
-                n = 1
-            return directory / f"{day}.part{n:03d}.jsonl.zst"
-        return current
-    # Fallback sidecar is separate so a pre-existing ``<day>.jsonl`` is never appended.
-    primary = directory / f"{day}.live.jsonl"
-    parts = [p for p in list_day_files(directory, day) if _LIVE_RE.match(p.name)]
-    current = parts[-1] if parts else primary
+        try:
+            import zstandard
+
+            return zstandard.ZstdCompressor(level=ZSTD_LEVEL).compress(payload), "zst"
+        except Exception:
+            pass
+    return gzip.compress(payload, compresslevel=6, mtime=0), "gz"
+
+
+def _decompress_bytes(blob: bytes, codec: str) -> bytes:
+    if codec == "zst":
+        import zstandard
+
+        dctx = zstandard.ZstdDecompressor()
+        raw = bytearray()
+        with dctx.stream_reader(blob, read_across_frames=True) as reader:
+            while True:
+                chunk = reader.read(1 << 20)
+                if not chunk:
+                    break
+                raw.extend(chunk)
+        return bytes(raw)
+    return gzip.decompress(blob)
+
+
+def _codec_suffix() -> str:
+    return "zst" if zstd_available() else "gz"
+
+
+def _ensure_compress_worker() -> None:
+    global _COMPRESS_THREAD
+    if _COMPRESS_THREAD is not None and _COMPRESS_THREAD.is_alive():
+        return
+    thread = threading.Thread(target=_compress_worker, name="sqrc-hour-compress", daemon=True)
+    _COMPRESS_THREAD = thread
+    thread.start()
+
+
+def _compress_worker() -> None:
+    global _COMPRESS_PENDING
+    while True:
+        job = _COMPRESS_Q.get()
+        try:
+            if job is None:
+                return
+            directory, day, hour, part = job
+            compress_finished_shard(directory, day, hour, part)
+        except Exception:
+            pass
+        finally:
+            with _COMPRESS_CV:
+                _COMPRESS_PENDING = max(0, _COMPRESS_PENDING - 1)
+                _COMPRESS_CV.notify_all()
+            _COMPRESS_Q.task_done()
+
+
+def queue_compress(directory: str | Path, day: str, hour: str, part: int = 0) -> None:
+    global _COMPRESS_PENDING
+    _ensure_compress_worker()
+    with _COMPRESS_CV:
+        _COMPRESS_PENDING += 1
+    _COMPRESS_Q.put((str(directory), _day_of(day), str(hour).zfill(2), int(part)))
+
+
+def wait_compress(timeout: float = 10.0) -> bool:
+    """Block until queued compress jobs finish. Tests and shutdown only."""
+    _ensure_compress_worker()
+    deadline = datetime.now().timestamp() + float(timeout)
+    with _COMPRESS_CV:
+        while _COMPRESS_PENDING > 0:
+            remaining = deadline - datetime.now().timestamp()
+            if remaining <= 0:
+                return False
+            _COMPRESS_CV.wait(timeout=remaining)
+    return True
+
+
+def compress_finished_shard(directory: str | Path, day: str, hour: str, part: int = 0) -> bool:
+    """Compress one finished plain shard. Plain stays if verify fails."""
+    folder = hour_dir(directory, day)
+    hour = str(hour).zfill(2)
+    stem = f"{hour}.jsonl" if int(part) == 0 else f"{hour}.part{int(part):03d}.jsonl"
+    plain = folder / stem
+    with _COMPRESS_LOCK:
+        if not plain.is_file():
+            return False
+        if not shard_is_finished(day, hour):
+            return False
+        try:
+            payload = plain.read_bytes()
+        except Exception:
+            return False
+        blob, codec = _compress_bytes(payload)
+        dest = folder / f"{stem}.{codec}"
+        tmp = folder / f"{stem}.{codec}.tmp"
+        try:
+            tmp.write_bytes(blob)
+            restored = _decompress_bytes(tmp.read_bytes(), codec)
+            if _sha256(restored) != _sha256(payload):
+                tmp.unlink(missing_ok=True)
+                return False
+            os.replace(tmp, dest)
+            # Re-read dest and verify again before deleting the plain shard.
+            check = _decompress_bytes(dest.read_bytes(), codec)
+            if _sha256(check) != _sha256(payload):
+                return False
+            plain.unlink()
+            other = folder / f"{stem}.{'gz' if codec == 'zst' else 'zst'}"
+            if other.is_file():
+                other.unlink()
+            return True
+        except Exception:
+            try:
+                tmp.unlink(missing_ok=True)
+            except Exception:
+                pass
+            return False
+
+
+def sweep_finished_shards(directory: str | Path, now: datetime | None = None) -> int:
+    """Compress leftover finished plain shards. Safe to call at startup."""
+    folder = Path(directory)
+    if not folder.is_dir():
+        return 0
+    n = 0
+    days: set[str] = set()
+    for child in folder.iterdir():
+        if child.is_dir() and _DAY_RE.fullmatch(child.name):
+            days.add(child.name)
+    for day in sorted(days):
+        hour_folder = folder / day
+        seen: set[tuple[str, int]] = set()
+        for path in list(hour_folder.iterdir()) if hour_folder.is_dir() else []:
+            if path.name.endswith(".tmp"):
+                try:
+                    path.unlink()
+                except Exception:
+                    pass
+                continue
+            match = _HOUR_RE.match(path.name)
+            if not match or match.group("codec"):
+                continue
+            hour = match.group("hour")
+            part = int(match.group("n") or 0)
+            if (hour, part) in seen:
+                continue
+            seen.add((hour, part))
+            if shard_is_finished(day, hour, now):
+                queue_compress(folder, day, hour, part)
+                n += 1
+    return n
+
+
+def sweep_recording_dirs(root: str | Path) -> int:
+    base = Path(root)
+    n = 0
+    for kind in ("ocim01", "nbbo", "nbbo_quotes", "dark"):
+        n += sweep_finished_shards(base / kind)
+    return n
+
+
+def _maybe_sweep(directory: Path) -> None:
+    key = str(directory.resolve()) if directory.exists() else str(directory)
+    if key in _SWEPT:
+        return
+    _SWEPT.add(key)
+    try:
+        sweep_finished_shards(directory)
+    except Exception:
+        pass
+
+
+def _append_target(folder: Path, day: str, hour: str) -> Path:
+    folder.mkdir(parents=True, exist_ok=True)
+    parts = _hour_plain_parts(folder, hour)
+    current = parts[-1] if parts else folder / f"{hour}.jsonl"
     if current.is_file() and current.stat().st_size >= MAX_FILE_BYTES:
         n = 1
-        live = _LIVE_RE.match(current.name)
-        if live and live.group("n"):
-            n = int(live.group("n")) + 1
-        return directory / f"{day}.live.part{n:03d}.jsonl"
+        match = _HOUR_RE.match(current.name)
+        if match and match.group("n"):
+            n = int(match.group("n")) + 1
+        return folder / f"{hour}.part{n:03d}.jsonl"
     return current
 
 
+def _rotate_if_needed(directory: Path, day: str, hour: str) -> None:
+    folder = hour_dir(directory, day)
+    if not folder.is_dir():
+        return
+    for path in list(folder.iterdir()):
+        match = _HOUR_RE.match(path.name)
+        if not match or match.group("codec"):
+            continue
+        old_hour = match.group("hour")
+        if old_hour == hour:
+            continue
+        if shard_is_finished(day, old_hour):
+            queue_compress(directory, day, old_hour, int(match.group("n") or 0))
+
+
 def append_day_records(directory: str | Path, day: str, records: list[dict]) -> int:
-    """Append records. New writes go to zstd when available. Never truncates."""
+    """Append records to the current ET hour shard. Never truncates. Never blocks on compress."""
     if not records:
         return 0
     folder = Path(directory)
     folder.mkdir(parents=True, exist_ok=True)
-    payload = _encode_lines(records)
-    if not payload:
-        return 0
+    day = _day_of(day)
+    _maybe_sweep(folder)
+    today, wall_hour = current_et_hour()
+    payload_by_hour: dict[str, list[dict]] = {}
+    if day == today:
+        payload_by_hour[wall_hour] = list(records)
+    else:
+        for rec in records:
+            payload_by_hour.setdefault(record_et_hour(rec, day), []).append(rec)
+    written = 0
     with _LOCK:
-        path = _write_target(folder, day)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        if path.name.endswith(".jsonl.zst"):
-            blob = _compress(payload)
-            with path.open("ab") as fh:
-                fh.write(blob)
-                fh.flush()
-                os.fsync(fh.fileno())
-        else:
-            # Plain fallback only. Refuse to open the legacy day file for write.
-            if path.name == f"{_day_of(day)}.jsonl":
-                raise RuntimeError("legacy jsonl is read-only")
+        for hour, rows in payload_by_hour.items():
+            payload = _encode_lines(rows)
+            if not payload:
+                continue
+            if day == today:
+                _rotate_if_needed(folder, day, wall_hour)
+            path = _append_target(hour_dir(folder, day), day, hour)
             with path.open("a", encoding="utf-8") as fh:
                 fh.write(payload.decode("utf-8"))
                 fh.flush()
                 os.fsync(fh.fileno())
-    return len(records)
+            written += len(rows)
+            if shard_is_finished(day, hour):
+                match = _HOUR_RE.match(path.name)
+                queue_compress(folder, day, hour, int(match.group("n") or 0) if match else 0)
+    return written
+
+
+def _write_hour_plain(path: Path, payload: bytes) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_bytes(payload)
+    os.replace(tmp, path)
+
+
+def _write_hour_compressed(folder: Path, hour: str, payload: bytes) -> None:
+    plain = folder / f"{hour}.jsonl"
+    _write_hour_plain(plain, payload)
+    compress_finished_shard(folder.parent, folder.name, hour, 0)
 
 
 def write_day_records(directory: str | Path, day: str, records: list[dict]) -> int:
-    """Rewrite today's compressed sidecar. Leaves a legacy ``.jsonl`` untouched."""
+    """Rewrite a day's snapshot into hourly shards. Leaves legacy ``.jsonl`` untouched."""
     folder = Path(directory)
     folder.mkdir(parents=True, exist_ok=True)
     day = _day_of(day)
-    payload = _encode_lines(records)
-    with _LOCK:
-        if zstd_available():
-            # Remove previous compressed parts so a rewrite cannot leave stale shards.
-            for old in list_day_files(folder, day):
-                if old.name.endswith(".jsonl.zst"):
-                    old.unlink()
-            if not payload:
-                return 0
-            path = folder / f"{day}.jsonl.zst"
-            tmp = path.with_name(path.name + ".tmp")
-            tmp.write_bytes(_compress(payload))
-            os.replace(tmp, path)
-            # Rotate immediately if a single rewrite already exceeds the cap.
-            if path.stat().st_size > MAX_FILE_BYTES:
-                _split_oversized(folder, day, records)
-        else:
-            # Rewrite only the live fallback. Legacy ``<day>.jsonl`` stays intact.
-            for old in list_day_files(folder, day):
-                if _LIVE_RE.match(old.name):
-                    old.unlink()
-            if not payload:
-                return 0
-            path = folder / f"{day}.live.jsonl"
-            tmp = path.with_name(path.name + ".tmp")
-            tmp.write_bytes(payload)
-            os.replace(tmp, path)
-    return len(records)
-
-
-def _split_oversized(folder: Path, day: str, records: list[dict]) -> None:
-    """If a rewritten zstd file exceeds 100 MB, shard by row groups."""
-    primary = folder / f"{day}.jsonl.zst"
-    if primary.is_file():
-        primary.unlink()
-    chunk: list[dict] = []
-    part = 0
-    written = 0
+    grouped: dict[str, list[dict]] = {}
     for rec in records:
-        chunk.append(rec)
-        blob = _compress(_encode_lines(chunk))
-        if len(blob) >= MAX_FILE_BYTES and len(chunk) > 1:
-            keep = chunk[:-1]
-            name = f"{day}.jsonl.zst" if part == 0 else f"{day}.part{part:03d}.jsonl.zst"
-            (folder / name).write_bytes(_compress(_encode_lines(keep)))
-            part += 1
-            chunk = [chunk[-1]]
-            written += len(keep)
-    if chunk:
-        name = f"{day}.jsonl.zst" if part == 0 else f"{day}.part{part:03d}.jsonl.zst"
-        (folder / name).write_bytes(_compress(_encode_lines(chunk)))
-        written += len(chunk)
-    _ = written
+        grouped.setdefault(record_et_hour(rec, day), []).append(rec)
+    hourly = hour_dir(folder, day)
+    hourly.mkdir(parents=True, exist_ok=True)
+    with _LOCK:
+        keep_hours = set(grouped)
+        if hourly.is_dir():
+            for path in list(hourly.iterdir()):
+                match = _HOUR_RE.match(path.name)
+                if match and match.group("hour") not in keep_hours:
+                    try:
+                        path.unlink()
+                    except Exception:
+                        pass
+        for hour, rows in grouped.items():
+            payload = _encode_lines(rows)
+            if hour_is_open(day, hour):
+                # Drop a stale compressed copy of the still-open hour.
+                for suffix in (".jsonl.zst", ".jsonl.gz"):
+                    stale = hourly / f"{hour}{suffix}"
+                    if stale.is_file():
+                        stale.unlink()
+                _write_hour_plain(hourly / f"{hour}.jsonl", payload)
+            else:
+                _write_hour_compressed(hourly, hour, payload)
+        (hourly / _FULL_MARK).write_text("1\n", encoding="utf-8")
+    return len(records)
 
 
 def quote_unchanged(prev: dict | None, cur: dict) -> bool:

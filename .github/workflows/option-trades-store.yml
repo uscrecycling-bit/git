@@ -26,6 +26,7 @@ on:
     - cron: "41 16,18,21 * * 1-5"
       timezone: "America/New_York"
     # 常规交易时段每小时一次，只存期权；16:15 仍早于收盘后第一次全量
+    # 家里电脑的小时分片在整点压缩核对后，可由 nbbo_archive.py --closed-hours-only 打进同一套 option_nbbo_quotes。
     - cron: "15 10-16 * * 1-5"
       timezone: "America/New_York"
 
