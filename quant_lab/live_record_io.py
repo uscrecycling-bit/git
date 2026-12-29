@@ -18,6 +18,10 @@ _LOCK = threading.Lock()
 _PART_RE = re.compile(
     r"^(?P<day>\d{4}-\d{2}-\d{2})(?:\.part(?P<n>\d+))?\.jsonl(?P<zst>\.zst)?$"
 )
+# No-zstandard fallback. Never the legacy ``<day>.jsonl``, which stays read-only.
+_LIVE_RE = re.compile(
+    r"^(?P<day>\d{4}-\d{2}-\d{2})\.live(?:\.part(?P<n>\d+))?\.jsonl$"
+)
 
 
 def zstd_available() -> bool:
@@ -43,11 +47,14 @@ def list_day_files(directory: str | Path, day: str) -> list[Path]:
         if not path.is_file():
             continue
         m = _PART_RE.match(path.name)
-        if not m or m.group("day") != day:
-            continue
-        part = int(m.group("n") or 0)
-        zst = 1 if m.group("zst") else 0
-        found.append((part, zst, path))
+        live = _LIVE_RE.match(path.name)
+        if m and m.group("day") == day:
+            part = int(m.group("n") or 0)
+            kind = 2 if m.group("zst") else 0  # legacy jsonl, then live, then zstd
+            found.append((part, kind, path))
+        elif live and live.group("day") == day:
+            part = int(live.group("n") or 0)
+            found.append((part, 1, path))
     found.sort(key=lambda x: (x[0], x[1], x[2].name))
     return [p for _, _, p in found]
 
@@ -179,7 +186,17 @@ def _write_target(directory: Path, day: str) -> Path:
                 n = 1
             return directory / f"{day}.part{n:03d}.jsonl.zst"
         return current
-    return directory / f"{day}.jsonl"
+    # Fallback sidecar is separate so a pre-existing ``<day>.jsonl`` is never appended.
+    primary = directory / f"{day}.live.jsonl"
+    parts = [p for p in list_day_files(directory, day) if _LIVE_RE.match(p.name)]
+    current = parts[-1] if parts else primary
+    if current.is_file() and current.stat().st_size >= MAX_FILE_BYTES:
+        n = 1
+        live = _LIVE_RE.match(current.name)
+        if live and live.group("n"):
+            n = int(live.group("n")) + 1
+        return directory / f"{day}.live.part{n:03d}.jsonl"
+    return current
 
 
 def append_day_records(directory: str | Path, day: str, records: list[dict]) -> int:
@@ -201,6 +218,9 @@ def append_day_records(directory: str | Path, day: str, records: list[dict]) -> 
                 fh.flush()
                 os.fsync(fh.fileno())
         else:
+            # Plain fallback only. Refuse to open the legacy day file for write.
+            if path.name == f"{_day_of(day)}.jsonl":
+                raise RuntimeError("legacy jsonl is read-only")
             with path.open("a", encoding="utf-8") as fh:
                 fh.write(payload.decode("utf-8"))
                 fh.flush()
@@ -230,7 +250,13 @@ def write_day_records(directory: str | Path, day: str, records: list[dict]) -> i
             if path.stat().st_size > MAX_FILE_BYTES:
                 _split_oversized(folder, day, records)
         else:
-            path = folder / f"{day}.jsonl"
+            # Rewrite only the live fallback. Legacy ``<day>.jsonl`` stays intact.
+            for old in list_day_files(folder, day):
+                if _LIVE_RE.match(old.name):
+                    old.unlink()
+            if not payload:
+                return 0
+            path = folder / f"{day}.live.jsonl"
             tmp = path.with_name(path.name + ".tmp")
             tmp.write_bytes(payload)
             os.replace(tmp, path)

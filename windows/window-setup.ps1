@@ -40,7 +40,7 @@ Remove-Item "$app.new" -Recurse -Force
 Say "准备运行环境（第一次要几分钟）"
 $venv = "$Home2\window-venv"
 if (-not (Test-Path "$venv\Scripts\python.exe")) { Run py -3 -m venv $venv }
-Run "$venv\Scripts\python.exe" -m pip install -q --disable-pip-version-check pandas numpy requests tzdata zstandard
+Run "$venv\Scripts\python.exe" -m pip install -q --disable-pip-version-check pandas numpy requests tzdata "zstandard>=0.23"
 # 用来核对 GitHub 盘中录制；装不上也不影响看窗口
 $ErrorActionPreference = "Continue"
 & "$venv\Scripts\python.exe" -m pip install -q --disable-pip-version-check --only-binary=:all: cryptography 2>&1 | Out-Null

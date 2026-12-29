@@ -41,6 +41,23 @@ function Halt {
     Running | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
     Start-Sleep -Milliseconds 400
 }
+function Install-WindowDeps {
+    # Existing PCs may still be on an old window-venv. zstandard is required for
+    # compact sidecars; a failed install must not stop 8765. Works on 3.12–3.15.
+    $prev = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    try {
+        if (-not (Test-Path $py)) { Note "没有 window-venv，跳过 zstandard 安装"; return }
+        & $py -c "import zstandard" 2>$null
+        if ($LASTEXITCODE -eq 0) { return }
+        & $py -m pip install -q --disable-pip-version-check "zstandard>=0.23" 2>&1 | Out-Null
+        if ($LASTEXITCODE -ne 0) { Note "zstandard 安装失败，旧 jsonl 保持只读" }
+    } catch {
+        Note "zstandard 安装失败，旧 jsonl 保持只读"
+    } finally {
+        $ErrorActionPreference = $prev
+    }
+}
 function Install-CryptoDeps {
     # Optional. Uses crypto-venv only. Failure only warns.
     $prev = $ErrorActionPreference
@@ -149,7 +166,8 @@ if ($was -and -not (Open-Quiet)) {
     Open-Quiet | Out-Null
     Note "新版打不开，已退回旧版 [rollback]"
 } else { Note "已更新 [updated]" }
-# 8765 已经按原路径换上或退回。cryptofeed 失败不得改退出码，也不得再停窗口。
+# 8765 已经按原路径换上或退回。zstandard / cryptofeed 失败不得改退出码，也不得再停窗口。
+Install-WindowDeps
 Install-CryptoDeps
 Start-CryptoRecorder
 Remove-Item "$app.new" -Recurse -Force -ErrorAction SilentlyContinue
