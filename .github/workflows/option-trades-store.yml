@@ -157,6 +157,15 @@ jobs:
             git rebase --abort 2>/dev/null; sleep $((i * 4))
           done
           echo "::error::没有存进私库"; exit 1
+      - name: 推送暗池/期权快照到 SQRC BOT 网页（失败不影响录制）
+        if: always()
+        continue-on-error: true
+        timeout-minutes: 3
+        env:
+          SQRC_CF_INGEST_KEY: ${{ secrets.SQRC_CF_INGEST_KEY }}
+          SQRC_CF_WEB_URL: https://app.sqrc-bot.workers.dev
+          SQRC_DATA_DIR: private
+        run: python scripts/push_cloudflare_snapshot.py || true
       - name: 有失败就报错
         if: env.BAD == '1'
         run: exit 1

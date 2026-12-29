@@ -1,0 +1,49 @@
+# 把云端录制（私库 sqrc-data）最新的暗池 / 期权大单快照推送到 SQRC BOT 网页 Cloudflare KV。
+# 只读数据、不提交任何文件；任何失败都不影响录制任务。SQRC_CF_INGEST_KEY 未配置时直接跳过。
+name: 云端录制推送网页
+
+on:
+  workflow_run:
+    workflows: ["大单明细存私库", "数据搬进私库"]
+    types: [completed]
+  schedule:
+    - cron: "17,47 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cf-snapshot-push
+  cancel-in-progress: false
+
+jobs:
+  push:
+    if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/checkout@v4
+        continue-on-error: true
+        with:
+          repository: uscrecycling-bit/sqrc-data
+          token: ${{ secrets.SQRC_DATA_TOKEN }}
+          path: private
+          sparse-checkout: |
+            option_trades
+            option_tickets
+            darkpool_trades
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: 推送到 Cloudflare（非致命）
+        continue-on-error: true
+        timeout-minutes: 3
+        env:
+          SQRC_CF_INGEST_KEY: ${{ secrets.SQRC_CF_INGEST_KEY }}
+          SQRC_CF_WEB_URL: https://app.sqrc-bot.workers.dev
+          SQRC_DATA_DIR: private
+        run: python scripts/push_cloudflare_snapshot.py || true
