@@ -201,12 +201,12 @@ class Recorder:
             self.gaps = [dict(g) for g in (old.get("gaps") or []) if isinstance(g, dict)]
 
     def before(self, symbol: str, ns: int) -> list | None:
-        """成交前最后一个报价：报价时间不晚于成交，并且是成交前 2 秒以内（或之后）记下的。没有有效盘口（如 0 / 0）的跳过。"""
+        """Latest quote with quote_ts <= trade_ts. Receive-time windows must not hide a causal NBBO."""
         for row, got in reversed(list(self.seen.get(symbol, ()))):
             if row[2] <= ns:
                 if not nbbo.valid_quote(row[0], row[1]):
                     continue
-                return row if got >= ns - PRIOR_NS else None
+                return row
         return None
 
     def quote_recv_before(self, symbol: str, trade_ns: int, quote_ns: int | None = None) -> int | None:
@@ -238,7 +238,8 @@ class Recorder:
             self.how[how] += 1
             self.meta[k] = {"symbol": symbol, "trade_ns": int(ns), "price": float(price), "size": int(size),
                             "bid": row[0], "ask": row[1], "bid_size": sizes[0], "ask_size": sizes[1], "quote_ns": q_ns,
-                            "quote_source": source, "quote_lag_ms": nbbo.lag_ms(ns, q_ns), "how": how,
+                            "quote_source": source, "quote_lag_ms": nbbo.lag_ms(ns, q_ns),
+                            "quote_age_ms": nbbo.lag_ms(ns, q_ns), "how": how,
                             "prev_oi": prev_oi, "cum_vol": cum,
                             "vol_oi": round(cum / prev_oi, 4) if prev_oi else None,
                             "size_gt_oi": bool(prev_oi is not None and size > prev_oi),
@@ -723,8 +724,17 @@ class Recorder:
                 if under:
                     self.spots[ticker] = float(under)
             if warmed:
+                ranked = live_nbbo.select_quote_contracts(
+                    {},
+                    extra=warmed,
+                    watch=warmed,
+                    prewarmed=warmed,
+                    budget=QUOTE_WS_BUDGET,
+                    day=day,
+                    spots=self.spots,
+                )
                 with self.lock:
-                    for symbol in warmed[: live_nbbo.PER_TICKER_RESERVE]:
+                    for symbol in ranked:
                         self.extra.add(symbol)
                         self._quote_lru.touch(symbol)
                     if leaps:
@@ -797,7 +807,8 @@ class Recorder:
                      "prev_oi": dict(self.oi.oi), "prev_oi_day": self.oi.loaded_day,
                      "prev_oi_sources": dict(self.oi.sources),
                      "ocim01": self.ocim01.values(), "quote_events": list(self.quote_events),
-                     "coverage": dict(self.coverage), "gaps": [dict(g) for g in self.gaps]}
+                     "coverage": dict(self.coverage) | {"quote_coverage": live_nbbo.large_trade_quote_coverage(self.ocim01.values())},
+                     "gaps": [dict(g) for g in self.gaps]}
             meta = dict(self.meta)
         tmp = self.out.with_suffix(".tmp")
         tmp.write_bytes(sides.seal(state))
@@ -884,7 +895,9 @@ class Recorder:
             threading.Thread(target=job, args=(done,), daemon=True).start()
 
         def pit_loop():
-            while not done.wait(15):
+            for _ in range(8):
+                self.prewarm_snapshots()
+            while not done.wait(5):
                 self.prewarm_snapshots()
 
         threading.Thread(target=pit_loop, daemon=True).start()

@@ -278,6 +278,12 @@ def load_inputs(day: str, data_root: str | Path) -> tuple[list[dict], list[dict]
     roots = resolve_roots(data_root)
     ocim_rows = _load_live_day(roots.get("ocim01"), day)
     nbbo_rows = _load_live_day(roots.get("nbbo"), day)
+    if roots.get("nbbo") is not None:
+        try:
+            from quant_lab.live_nbbo import load_quote_stream
+            nbbo_rows = list(nbbo_rows) + load_quote_stream(roots["nbbo"], day)
+        except Exception:
+            pass
     archive_trades = _load_archive_day(roots.get("trades"), day)
     archive_quotes = _load_archive_day(roots.get("quotes"), day)
 

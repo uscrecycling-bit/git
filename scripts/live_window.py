@@ -1309,6 +1309,21 @@ def crypto_payload() -> dict:
         return empty_crypto_payload()
 
 
+def quote_coverage_payload(source) -> dict:
+    """Watchdog metric: % single-leg large orders with a causal NBBO, plus median age."""
+    tape = _tape_of(source)
+    if tape is not None and hasattr(tape, "quote_coverage"):
+        try:
+            return tape.quote_coverage()
+        except Exception:  # noqa: BLE001
+            pass
+    return {
+        "day": getattr(tape, "opt_day", None) if tape is not None else None,
+        "n_large": 0, "n_causal": 0, "pct_causal": None, "median_quote_age_ms": None,
+        "alert": False, "alert_pct": 90.0, "tickers": {}, "production_weight": 0.0,
+    }
+
+
 def ensure_crypto_recorder() -> None:
     """Start the detached crypto recorder if it is not already running. Failures stay local."""
     if os.environ.get("CRYPTO_RECORDER", "1").strip().lower() in {"0", "false", "no", "off"}:
@@ -1528,6 +1543,8 @@ def server(source, port: int) -> ThreadingHTTPServer:
                 return self.reply(200, "application/json", live_state_bytes(source))  # 只读后台快照，不在请求里合成或落盘
             if self.path.split("?", 1)[0] == "/api/crypto":
                 return self.reply(200, "application/json", json.dumps(crypto_payload(), ensure_ascii=False, separators=(",", ":")).encode())
+            if self.path.split("?", 1)[0] == "/api/quote_coverage":
+                return self.reply(200, "application/json", json.dumps(quote_coverage_payload(source), ensure_ascii=False, separators=(",", ":")).encode())
             if self.path.split("?", 1)[0] == "/api/history/days":
                 return self.reply(200, "application/json", json.dumps({"days": list_history_days(source)}, ensure_ascii=False).encode())
             if self.path.split("?", 1)[0] == "/api/history":
