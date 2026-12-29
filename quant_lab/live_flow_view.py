@@ -85,10 +85,26 @@ def nbbo_fields(o: dict) -> dict:
     legs = o.get("legs") or []
     if not legs or o.get("multi") or len(legs) != 1:
         return {"nbbo_pos": None, "side_label": ""}
-    l = legs[0]
-    if l.get("price") is not None and ("bid" in l or "ask" in l):
-        got = option_aggressor(l)
-        return {"nbbo_pos": got["nbbo_pos"], "side_label": got["label"]}
+    l = dict(legs[0])
+    l.setdefault("ns", o.get("ns"))
+    l.setdefault("codes", o.get("codes") or l.get("codes"))
+    l.setdefault("how", o.get("how") or l.get("how"))
+    l.setdefault("quote_source", o.get("quote_source") or l.get("quote_source"))
+    l.setdefault("prev_close", o.get("prev_close") or l.get("prev_close"))
+    if l.get("price") is not None and ("bid" in l or "ask" in l or l.get("prev") is not None or l.get("prev_close") is not None):
+        try:
+            from quant_lab.option_dir_resolve import resolve_single_leg
+            got = resolve_single_leg(l, siblings=o.get("_siblings"), mode="improved")
+            return {
+                "nbbo_pos": got.get("nbbo_pos"),
+                "side_label": got.get("label") or "",
+                "dir_source": got.get("dir_source") or "",
+                "dir_confidence": got.get("dir_confidence") or "",
+                "unk_reason": got.get("unk_reason") or "",
+            }
+        except Exception:
+            got = option_aggressor(l)
+            return {"nbbo_pos": got["nbbo_pos"], "side_label": got["label"]}
     return {"nbbo_pos": None, "side_label": _legacy_label(l)}
 
 
@@ -111,20 +127,25 @@ def option_aggressor(l: dict) -> dict:
     pos = None
     at_mid = False
     aggressor, label = None, ""
-    if price is not None and bid is not None and ask is not None and bid > 0 and ask > 0 and ask > bid:
+    quoted = price is not None and bid is not None and ask is not None and bid > 0 and ask > 0 and ask > bid
+    if quoted:
         pos = (price - bid) / (ask - bid)
         mid = (bid + ask) / 2
-        if -LEE_OUTSIDE_POS <= pos <= 1 + LEE_OUTSIDE_POS:
-            if price > mid + 1e-9:
-                aggressor, label = "buy", ("Ask" if price >= ask - 1e-9 else "Near Ask")
-            elif price < mid - 1e-9:
-                aggressor, label = "sell", ("Bid" if price <= bid + 1e-9 else "Near Bid")
-            else:
-                at_mid = True
+        # A usable quote always beats the tick test, including prints through the ask/bid.
+        if price >= ask - 1e-9:
+            aggressor, label = "buy", "Ask"
+        elif price <= bid + 1e-9:
+            aggressor, label = "sell", "Bid"
+        elif price > mid + 1e-9:
+            aggressor, label = "buy", "Near Ask"
+        elif price < mid - 1e-9:
+            aggressor, label = "sell", "Near Bid"
+        else:
+            at_mid = True
     elif price is not None and ask is not None and ask > 0 and (bid is None or bid <= 0) and bid is not None:
         if price >= ask - 1e-9:
             aggressor, label = "buy", "Ask"
-    if aggressor is None:
+    if aggressor is None and (at_mid or not quoted):
         prev = _fnum(l.get("prev"))
         if prev is None:
             prev = _fnum(l.get("prev_price"))
@@ -155,6 +176,9 @@ def direction_tier(o: dict) -> str:
     if ocim_dir == "UNKNOWN" and o.get("multi"):
         return "unk"
     if stock_contingent(o):
+        legs = o.get("legs") or []
+        if not o.get("multi") and len(legs) == 1:
+            return "unk"
         return "neut"
     if is_box(o):
         return "unk"
@@ -162,9 +186,9 @@ def direction_tier(o: dict) -> str:
     if legs and not o.get("multi") and len(legs) == 1:
         lab = nbbo_fields(o)["side_label"]
         right = str(legs[0].get("right") or "").upper()
-        if lab in ("Ask", "Near Ask", "Tick+"):
+        if lab in ("Ask", "Near Ask", "Tick+", "Sweep+", "Close+"):
             return "bull" if right == "C" else "bear"
-        if lab in ("Bid", "Near Bid", "Tick-"):
+        if lab in ("Bid", "Near Bid", "Tick-", "Sweep-", "Close-"):
             return "bear" if right == "C" else "bull"
         return "unk"
     side = o.get("side")
@@ -307,7 +331,10 @@ def flow_view(o: dict) -> dict:
     return {"tier": tier, "badge": TIER_BADGE[tier], "contract": contract_en(o), "amount": usd(o.get("money")),
             "line": " · ".join(p for p in parts if p), "exec": ex, "tags": tg, "strategy": strategy_en(o),
             "nbbo_pos": nb["nbbo_pos"], "side_label": nb["side_label"], "near_side": nb["side_label"],
-            "stock_contingent": stock_contingent(o)}
+            "stock_contingent": stock_contingent(o),
+            "dir_source": o.get("dir_source") or nb.get("dir_source") or "",
+            "dir_confidence": o.get("dir_confidence") or nb.get("dir_confidence") or "",
+            "unk_reason": o.get("unk_reason") or nb.get("unk_reason") or ""}
 
 
 def _minutes(t) -> int | None:

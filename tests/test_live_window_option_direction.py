@@ -92,15 +92,14 @@ def test_zero_bid_quote():
     assert fv.direction_tier(order(legs=[leg("C", 0.03, bid=0.0, ask=0.05, prev=0.04)])) == "bear"
 
 
-def test_far_outside_nbbo_uses_tick_not_quote():
-    # 远超盘口（> 半个价差）：报价多半已变，不按盘口硬分
+def test_quote_overrides_tick_even_outside_nbbo():
+    # 有可用盘口时，成交穿过卖价/买价仍按报价，tick 不得改方向
     far = leg("C", 3.0, bid=1.90, ask=2.00)
-    assert fv.direction_tier(order(legs=[far])) == "unk"
-    assert fv.direction_tier(order(legs=[far | {"prev": 2.8}])) == "bull"
-    assert fv.direction_tier(order(legs=[far | {"prev": 3.2}])) == "bear"
-    # 半个价差以内的超出盘口仍按盘口
-    assert fv.direction_tier(order(legs=[leg("C", 2.04)])) == "bull"
+    assert fv.direction_tier(order(legs=[far])) == "bull"
+    assert fv.direction_tier(order(legs=[far | {"prev": 3.2}])) == "bull"
     assert fv.direction_tier(order(legs=[leg("P", 1.86)])) == "bull"
+    # SPX put above the ask is a buy put → BEAR
+    assert fv.direction_tier(order(legs=[leg("P", 69.75, bid=69.40, ask=69.60)])) == "bear"
 
 
 def test_prev_equal_price_is_not_a_tick():
@@ -108,8 +107,9 @@ def test_prev_equal_price_is_not_a_tick():
 
 
 # ---------- 保持不变的规则 ----------
-def test_stock_tied_still_neut_and_box_still_unknown():
-    assert fv.direction_tier(order(legs=[leg("C", px(0.65))], codes="n")) == "neut"
+def test_stock_tied_single_leg_stays_unknown_and_box_still_unknown():
+    assert fv.direction_tier(order(legs=[leg("C", px(0.65))], codes="n")) == "unk"
+    assert fv.direction_tier(order(legs=[leg("C", 5.0, bid=None, ask=None, prev=4.8)], codes="n")) == "unk"
     box = order(multi=True, side="combo", lean="Neutral", name_en="Box Spread", is_box_spread=True,
                 legs=[leg("C"), leg("P")])
     assert fv.direction_tier(box) == "unk"
