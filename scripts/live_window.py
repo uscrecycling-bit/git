@@ -1563,6 +1563,24 @@ def stream_health_payload(source) -> dict:
     return got
 
 
+FUTU_FEED = None  # 富途期权特大单（只读、约晚 15 分钟）；没装 OpenD 时只显示原因
+
+
+def start_futu_feed(stop) -> None:
+    global FUTU_FEED
+    try:
+        from quant_lab.futu_option_events import FutuOptionFeed
+        FUTU_FEED = FutuOptionFeed(current_watchlist)
+        FUTU_FEED.start(stop)
+    except Exception:  # noqa: BLE001 - 富途出问题不能挡住看盘启动
+        FUTU_FEED = None
+
+
+def futu_options_payload() -> dict:
+    from quant_lab.futu_option_events import empty_payload
+    return FUTU_FEED.payload() if FUTU_FEED is not None else empty_payload()
+
+
 _crypto_live_cache: dict = {"dir": "", "payload": None, "at": 0.0}
 
 
@@ -1815,7 +1833,7 @@ BOT_CHAT_TIMEOUT = 180.0
 KANPAN_API_PATHS = (
     "/api/watchlist", "/api/state", "/api/crypto", "/api/history", "/api/history/days",
     "/api/oi_change", "/api/dark_flow_history", "/api/ticker_overview", "/api/flow_history",
-    "/api/quote_coverage", "/api/stream_health", "/api/bars",
+    "/api/quote_coverage", "/api/stream_health", "/api/bars", "/api/futu_options",
 )
 
 
@@ -1961,6 +1979,8 @@ def server(source, port: int) -> ThreadingHTTPServer:
             if path0 == "/api/stream_health":
                 got = stream_health_payload(source)
                 return self.reply(200, "application/json", json.dumps(got, ensure_ascii=False, separators=(",", ":")).encode())
+            if path0 == "/api/futu_options":
+                return self.reply(200, "application/json", json.dumps(futu_options_payload(), ensure_ascii=False, separators=(",", ":")).encode())
             if path0 == "/api/bars":
                 from urllib.parse import parse_qs, urlsplit
                 q = parse_qs(urlsplit(self.path).query)
@@ -2229,6 +2249,7 @@ def main() -> int:
     s = server(source, a.port)  # 先占端口：已经开着一个就直接退出，不重复取数
     if not a.demo:
         source.start(threading.Event())
+        start_futu_feed(threading.Event())
         ensure_crypto_recorder()  # separate process; a crypto crash must not stop 8765
     threading.Thread(target=s.serve_forever, daemon=True).start()
     print(f"窗口地址 http://127.0.0.1:{s.server_port}", flush=True)
