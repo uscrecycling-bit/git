@@ -655,8 +655,12 @@ def build_status_lights(payload: dict | None) -> dict:
     worst = "ok"
     order = {"ok": 0, "unk": 1, "warn": 2, "down": 3}
     for light in lights:
-        if order.get(light["level"], 0) > order.get(worst, 0):
-            worst = light["level"]
+        # 总灯只看期权成交、盘口的延迟和画面；暗池、加密只在断线或过期时拉低总灯。
+        if light["name"] in OPTION_STREAMS:
+            if order.get(light["level"], 0) > order.get(worst, 0):
+                worst = light["level"]
+        elif light["level"] == "down" and order.get(worst, 0) < order["down"]:
+            worst = "down"
     lag = _page_lag_s(data)
     if lag is not None and _page_live(data):
         if lag > PAGE_DOWN_S:

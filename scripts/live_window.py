@@ -1603,22 +1603,12 @@ def _latest_large_time(snapshot: dict) -> str:
 
 
 def attach_page_clock(payload: dict) -> dict:
-    """Copy 画面时间 / 最新大单时间 from the already-built /data snapshot. No rebuild."""
-    body = _data_snapshot
-    snap = {}
-    if body:
-        try:
-            snap = json.loads(body)
-        except Exception:  # noqa: BLE001
-            snap = {}
-    if not isinstance(snap, dict):
-        snap = {}
-    at = float(_data_cache.get("at") or 0.0)
-    payload["page_now"] = str(snap.get("now") or "")
-    payload["latest_large_time"] = _latest_large_time(snap)
-    payload["live"] = bool(snap.get("live") or payload.get("equity_live"))
-    if snap.get("option_live") is not None:
-        payload["option_live"] = bool(snap.get("option_live") or payload.get("option_live"))
+    """Copy 画面时间 / 最新大单时间 recorded when /data was published. No json.loads."""
+    at = float(_page_clock.get("at") or _data_cache.get("at") or 0.0)
+    payload["page_now"] = str(_page_clock.get("now") or "")
+    payload["latest_large_time"] = str(_page_clock.get("latest_large_time") or "")
+    payload["live"] = bool(_page_clock.get("live") or payload.get("equity_live"))
+    payload["option_live"] = bool(_page_clock.get("option_live") or payload.get("option_live"))
     payload["page_lag_s"] = None if at <= 0 else max(0.0, round(time.time() - at, 1))
     return payload
 
@@ -1800,12 +1790,31 @@ def warming_state_bytes() -> bytes:
     return json.dumps(warming_state_payload(), ensure_ascii=False, separators=(",", ":")).encode()
 
 
-def _publish_data_snapshot(body: bytes) -> None:
+_page_clock: dict = {"now": "", "live": False, "option_live": False, "latest_large_time": "", "at": 0.0}
+
+
+def remember_page_clock(payload: dict | None) -> None:
+    """Keep the three page-clock fields from the snapshot being published. No later json.loads."""
+    snap = payload if isinstance(payload, dict) else {}
+    _page_clock.update(
+        now=str(snap.get("now") or ""),
+        live=bool(snap.get("live")),
+        option_live=bool(snap.get("option_live")),
+        latest_large_time=_latest_large_time(snap),
+        at=time.time(),
+    )
+
+
+def _publish_data_snapshot(body: bytes, payload: dict | None = None) -> None:
     """Atomically swap the ready /data bytes. Readers never take the builder lock."""
     global _data_snapshot
     _data_snapshot = body
+    now = time.time()
     with _data_lock:
-        _data_cache.update(stamp=None, at=time.time(), payload=body)
+        _data_cache.update(stamp=None, at=now, payload=body)
+    if payload is not None:
+        remember_page_clock(payload)
+        _page_clock["at"] = now
 
 
 def rebuild_live_state(source) -> bytes | None:
@@ -1821,7 +1830,7 @@ def rebuild_live_state(source) -> bytes | None:
             return None
         if gen != _data_gen:
             return None
-        _publish_data_snapshot(body)
+        _publish_data_snapshot(body, payload)
         _data_ready.set()
         return body
 
@@ -1863,7 +1872,8 @@ def start_data_publisher(source, wait: float = DATA_SNAPSHOT_WAIT) -> None:
     stop_data_publisher()
     _data_gen += 1
     gen = _data_gen
-    _publish_data_snapshot(warming_state_bytes())
+    warming = warming_state_payload()
+    _publish_data_snapshot(json.dumps(warming, ensure_ascii=False, separators=(",", ":")).encode(), warming)
     stop = threading.Event()
     _data_stop = stop
     _data_source = source
@@ -1886,8 +1896,9 @@ def live_state_bytes(source) -> bytes:
     body = _data_snapshot
     if body:
         return body
-    body = warming_state_bytes()
-    _publish_data_snapshot(body)
+    payload = warming_state_payload()
+    body = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode()
+    _publish_data_snapshot(body, payload)
     return body
 
 

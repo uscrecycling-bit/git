@@ -13,14 +13,23 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 15
     steps:
-      # 不用 checkout：仓库里有 CON.csv，Windows 检出会失败；和用户一样直接下载安装脚本
+      # 稀疏检出，避开 Windows 不能写的 data/kline/CON.csv；安装脚本仍走原来的 git clone / 更新。
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          sparse-checkout: |
+            scripts
+            quant_lab
+            windows
+            shared
+          sparse-checkout-cone-mode: true
       - name: 安装两遍（第二遍等于更新）
         shell: powershell
         env:
           REF: ${{ github.head_ref }}
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
-          $f = "$env:TEMP\sqrc-setup.ps1"
-          irm "https://raw.githubusercontent.com/uscrecycling-bit/git/$env:REF/windows/setup.ps1" -OutFile $f
+          $f = Join-Path (Get-Location) "windows\setup.ps1"
           foreach ($i in 1, 2) {
             powershell -NoProfile -ExecutionPolicy Bypass -File $f -Home2 C:\sqrc -Ref $env:REF -Test
             if ($LASTEXITCODE -ne 0) { throw "install pass $i failed" }

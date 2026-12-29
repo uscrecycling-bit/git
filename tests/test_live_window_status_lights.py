@@ -203,8 +203,20 @@ def test_unknown_latency_is_not_green_and_page_stall_is_flagged():
     snap = _connected_snap()
     got = build_status_lights(snap)
     assert got["worst"] == "unk"
-    assert all(row["level"] == "unk" for row in got["lights"])
+    assert all(row["level"] == "unk" for row in got["lights"] if row["name"] in {STREAM_OPRA_TRADES, STREAM_OPRA_QUOTES})
     assert got["summary"] == "延迟未知"
+
+
+def test_option_latency_two_seconds_turns_overall_green():
+    reset_backlog_watch()
+    got = build_status_lights(_connected_snap(latency_s=2.0))
+    assert got["worst"] == "ok"
+    assert got["summary"] == "正常，慢 2 秒"
+    lights = {row["name"]: row for row in got["lights"]}
+    assert lights[STREAM_OPRA_TRADES]["level"] == "ok"
+    assert lights[STREAM_OPRA_QUOTES]["level"] == "ok"
+    assert lights[STREAM_SIP_EQUITY]["level"] == "unk"
+    assert lights[STREAM_CRYPTO]["level"] == "unk"
 
     warn = build_status_lights(_connected_snap(page_lag_s=12, option_live=True, page_now="15:40:10", latest_large_time="15:37:48"))
     assert warn["worst"] == "warn"
@@ -278,22 +290,28 @@ def test_page_clock_reads_cached_snapshot_without_rebuild(tmp_path, monkeypatch)
         while time.time() < deadline and not lw._data_snapshot:
             time.sleep(0.05)
         assert lw._data_snapshot
-        lw._data_cache["at"] = time.time() - 42
+        lw._page_clock["at"] = time.time() - 42
+        lw._data_cache["at"] = lw._page_clock["at"]
         lw.reset_stream_health_cache()
         status, payload = _get(srv.server_port, "/api/stream_health")
         assert status == 200
         assert payload["page_now"]
         assert payload["page_lag_s"] >= 40
-        rebuilt = {"called": False}
-        original = lw.rebuild_live_state
+        loads = {"n": 0}
+        original_loads = json.loads
 
-        def wrapped(source):
-            rebuilt["called"] = True
-            return original(source)
+        def wrapped_loads(*a, **k):
+            loads["n"] += 1
+            return original_loads(*a, **k)
 
-        monkeypatch.setattr(lw, "rebuild_live_state", wrapped)
-        lw.attach_page_clock({})
-        assert rebuilt["called"] is False
+        monkeypatch.setattr(lw.json, "loads", wrapped_loads)
+        clock = lw.attach_page_clock({})
+        assert loads["n"] == 0
+        assert clock["page_now"]
+        t0 = time.perf_counter()
+        for _ in range(20):
+            lw.attach_page_clock({})
+        assert (time.perf_counter() - t0) < 0.05
     finally:
         srv.shutdown()
         srv.server_close()
