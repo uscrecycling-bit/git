@@ -50498,5 +50498,130 @@
     "doi": "10.1016/s0735-1933(99)00068-8",
     "title": "Stochastic finite element modeling of transient heat transfer in layered composites",
     "category": "financial_math"
+  },
+  {
+    "doi": "10.1016/s0016-0032(97)00021-5",
+    "title": "Optimization of circular fins with variable thermal parameters",
+    "category": "optimization"
+  },
+  {
+    "doi": "10.1016/s0020-0255(01)00185-2",
+    "title": "Developing virtual environments for industrial training",
+    "category": "information_theory"
+  },
+  {
+    "doi": "10.1016/1011-1344(93)06963-4",
+    "title": "Quantitative estimation of chlorophyll-a using reflectance spectra: Experiments with autumn chestnut and maple leaves",
+    "category": "random_matrix"
+  },
+  {
+    "doi": "10.1016/0926-6410(96)00012-2",
+    "title": "Analysis of cognitive function in animals, the value of SDT",
+    "category": "extreme_value"
+  },
+  {
+    "doi": "10.1016/s0894-1777(01)00093-0",
+    "title": "Assessment of effective thermal product of surface junction thermocouples on millisecond and microsecond time scales",
+    "category": "signal_processing"
+  },
+  {
+    "doi": "10.1016/s0924-0136(00)00896-7",
+    "title": "Tool wear evaluation by stereo vision and prediction by artificial neural network",
+    "category": "statistical_learning"
+  },
+  {
+    "doi": "10.1016/0039-9140(78)80099-x",
+    "title": "Selectivity of catalytic methods of determination",
+    "category": "numerical_analysis"
+  },
+  {
+    "doi": "10.1016/s0370-1573(01)00029-1",
+    "title": "Semiconductor superlattices: a model system for nonlinear transport",
+    "category": "nonlinear_dynamics"
+  },
+  {
+    "doi": "10.1016/s0370-1573(99)00096-4",
+    "title": "The control of chaos: theory and applications",
+    "category": "graph_game"
+  },
+  {
+    "doi": "10.1016/0011-9164(93)80090-a",
+    "title": "Optimization of sponge ball cleaning system operation and design in MSF plants",
+    "category": "optimal_transport"
+  },
+  {
+    "doi": "10.1016/s0246-0203(00)00116-3",
+    "title": "A large deviation theorem for the empirical eigenvalue distribution of random unitary matrices",
+    "category": "probability"
+  },
+  {
+    "doi": "10.1016/s0926-6690(01)00120-0",
+    "title": "Epoxidized soybean oil as a potential source of high-temperature lubricants",
+    "category": "statistics"
+  },
+  {
+    "doi": "10.1016/0021-9673(86)80074-7",
+    "title": "High-performance liquid chromatographic peptide mapping and amino acid analysis in the sub-nanomole range",
+    "category": "statistics"
+  },
+  {
+    "doi": "10.1016/s0945-053x(01)00186-x",
+    "title": "CD44-mediated uptake and degradation of hyaluronan",
+    "category": "linear_algebra"
+  },
+  {
+    "doi": "10.1016/s0893-6080(01)00131-9",
+    "title": "A general framework for neural network models on censored survival data",
+    "category": "linear_algebra"
+  },
+  {
+    "doi": "10.1016/s0034-4257(01)00223-1",
+    "title": "An error and sensitivity analysis of atmospheric resistant vegetation indices derived from dark target-based atmospheric correction",
+    "category": "calculus"
+  },
+  {
+    "doi": "10.1016/s0360-1323(01)00026-9",
+    "title": "A numerical study of external smoke spread in designated refuge floor",
+    "category": "calculus"
+  },
+  {
+    "doi": "10.1016/0009-2614(84)80336-x",
+    "title": "A new direct CI method for large CI expansions in a small orbital space",
+    "category": "time_series"
+  },
+  {
+    "doi": "10.1016/0009-2614(72)80364-6",
+    "title": "The theoretical description of an asymmetric, nonresonant charge transfer process; Li + Na+ ⇌ Li+ + Na the two-state approximation",
+    "category": "time_series"
+  },
+  {
+    "doi": "10.1016/s0376-0421(01)00017-3",
+    "title": "Adaptive wing and flow control technology",
+    "category": "stochastic_processes"
+  },
+  {
+    "doi": "10.1016/s0191-2615(00)00044-8",
+    "title": "A simplified car-following theory: a lower order model",
+    "category": "stochastic_processes"
+  },
+  {
+    "doi": "10.1016/s0951-8339(01)00020-x",
+    "title": "SCF equations in multi-planar welded tubular DT-joints including bending effects",
+    "category": "stochastic_calculus"
+  },
+  {
+    "doi": "10.1016/s0376-7388(00)80800-5",
+    "title": "Iterative solution of multicomponent permeator model equations",
+    "category": "stochastic_calculus"
+  },
+  {
+    "doi": "10.1016/s1059-0560(96)90043-x",
+    "title": "Real exchange-rate volatility and trade flows: The experience of eight European economies",
+    "category": "financial_math"
+  },
+  {
+    "doi": "10.1016/s0304-405x(96)00889-6",
+    "title": "Emerging equity market volatility",
+    "category": "financial_math"
   }
 ]
