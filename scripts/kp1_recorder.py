@@ -70,8 +70,11 @@ def run_live(recorder: Kp1Recorder, ready: Path | None) -> None:
     Uses one OPRA connection for trades and quotes. Does not open a second
     OPRA socket. Does not install services or auto-restart.
     """
+    from quant_lab.kp1_guard import acquire_opra_lock, release_opra_lock
     from quant_lab.opra_live_stream import OpraLiveStream
     from quant_lab.quote_slot_allocator import QuoteSlotAllocator
+
+    acquire_opra_lock(recorder.root)
 
     allocator = QuoteSlotAllocator()
 
@@ -84,7 +87,7 @@ def run_live(recorder: Kp1Recorder, ready: Path | None) -> None:
             "condition": msg.get("codes"),
             "exchange": msg.get("exchange"),
             "trade_id": msg.get("trade_id"),
-            "source": "opra_ws",
+            "source": "live_8765",
         })
         symbol = msg.get("symbol")
         if symbol:
@@ -125,6 +128,7 @@ def run_live(recorder: Kp1Recorder, ready: Path | None) -> None:
     finally:
         sip_stop.set()
         stream.stop()
+        release_opra_lock(recorder.root)
 
 
 def _sip_dark_loop(recorder: Kp1Recorder, stop: threading.Event) -> None:

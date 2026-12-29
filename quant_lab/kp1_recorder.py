@@ -1,11 +1,12 @@
 """KP1 standalone recorder: option trades, option quotes, and dark-pool prints.
 
 One process, one OPRA connection for trades and quotes. Append-only hourly
-JSONL. No UI imports. No network quote backfill. Missing quote → direction '?'.
-Observation only. PRODUCTION_WEIGHT stays 0.0.
+JSONL. No UI imports. No network quote backfill. Missing quote → direction unk
+(the page still shows ?). Observation only. PRODUCTION_WEIGHT stays 0.0.
 """
 from __future__ import annotations
 
+import gc
 import os
 import sys
 import threading
@@ -23,10 +24,11 @@ from quant_lab.kp1_io import (
     now_et,
 )
 from quant_lab.kp1_quotes import DEFAULT_QUOTE_CAP, QuoteCache
-from quant_lab.live_monitor import dark_pool_large_order_threshold
+from quant_lab.live_monitor import dark_pool_large_order_threshold, dark_pool_unusual_threshold
+from quant_lab.live_nbbo import quote_tape_event
 from quant_lab.ocim_v3.constants import PRODUCTION_WEIGHT
-from quant_lab.kp1_ocim import build_ocim_row
-from quant_lab.ocim_v3.recording import parse_contract
+from quant_lab.ocim_v3.recording import build_record, parse_contract
+from quant_lab.option_flow import BIG as OPTION_DISPLAY_MIN
 from quant_lab.option_sides import direction as option_direction
 
 assert PRODUCTION_WEIGHT == 0.0
@@ -41,6 +43,7 @@ FORBIDDEN_IMPORTS = (
 )
 MEMORY_CAP_BYTES = int(0.7 * 1024 * 1024 * 1024)
 DARK_MIN = dark_pool_large_order_threshold()
+DARK_ULTRA = dark_pool_unusual_threshold()
 
 
 def rss_bytes() -> int:
@@ -88,6 +91,7 @@ class Kp1Recorder:
         record_all_option_trades: bool = True,
     ):
         assert_no_ui_imports()
+        gc.set_threshold(50_000, 50, 50)
         self.root = Path(root)
         self.root.mkdir(parents=True, exist_ok=True)
         self.quotes = QuoteCache(cap=quote_cap)
@@ -169,24 +173,24 @@ class Kp1Recorder:
         packed = self.quotes.put({**event, "received_at": received})
         if packed is None:
             return False
-        key = f"{packed['symbol']}|{int(packed['quote_ts'])}"
+        row = quote_tape_event(
+            packed["symbol"],
+            packed["bid"],
+            packed["ask"],
+            packed["quote_ts"],
+            bid_size=packed.get("bid_size"),
+            ask_size=packed.get("ask_size"),
+            received_at=packed.get("received_at"),
+            quote_source=packed.get("quote_source") or "ws",
+        )
+        if not row:
+            return False
+        key = str(row["event_key"])
         with self._lock:
             if key in self._seen_quotes:
                 self.duplicates += 1
                 return False
             self._seen_quotes.add(key)
-        row = {
-            "schema": "sqrc-nbbo-tape-v1",
-            "event_key": key,
-            "symbol": packed["symbol"],
-            "bid": packed["bid"],
-            "ask": packed["ask"],
-            "quote_ts": packed["quote_ts"],
-            "bid_size": packed.get("bid_size"),
-            "ask_size": packed.get("ask_size"),
-            "received_at": packed.get("received_at"),
-            "quote_source": packed.get("quote_source") or "ws",
-        }
         self.io.append("nbbo_quotes", row, packed["quote_ts"])
         self.quotes_written += 1
         return True
@@ -208,7 +212,7 @@ class Kp1Recorder:
         received = int(received)
         trade_id = event.get("trade_id")
         exchange = event.get("exchange")
-        source = event.get("source") or "kp1"
+        source = event.get("source") or "live_8765"
         sequence = event.get("sequence")
         occ_key = (symbol, exec_ns, price, size, str(exchange or ""), str(trade_id or ""))
         with self._lock:
@@ -218,16 +222,16 @@ class Kp1Recorder:
         spec = parse_contract(symbol)
         right = spec.get("right") or event.get("right") or ""
         if quote is None:
-            side = "?"
             self.missing_quote += 1
             bid = ask = bid_size = ask_size = quote_ts = quote_received = None
             quote_source = "none"
+            side = "unk"
         else:
             bid, ask, quote_ts = quote["bid"], quote["ask"], quote["quote_ts"]
             bid_size, ask_size = quote.get("bid_size"), quote.get("ask_size")
             quote_received = quote.get("received_at")
             quote_source = quote.get("quote_source") or "ws"
-            raw_side = option_direction(
+            side = option_direction(
                 str(right),
                 price,
                 exec_ns,
@@ -235,8 +239,7 @@ class Kp1Recorder:
                 quote_received_at=quote_received,
                 trade_received_at=received,
             )
-            side = "?" if raw_side == "unk" else raw_side
-        rec = build_ocim_row(
+        rec = build_record(
             source=source,
             symbol=symbol,
             price=price,
@@ -255,13 +258,11 @@ class Kp1Recorder:
             sequence=sequence,
             quote_received_at=quote_received,
             trade_received_at=received,
+            display_min=OPTION_DISPLAY_MIN,
         )
-        rec["side"] = side
+        rec["side"] = side or "unk"
         rec["quote_source"] = quote_source
-        if quote_ts is not None:
-            rec["quote_lag_ms"] = round((int(quote_ts) - int(exec_ns)) / 1_000_000.0, 3)
-        else:
-            rec["quote_lag_ms"] = None
+        rec["quote_lag_ms"] = None if quote_ts is None else int(round((int(quote_ts) - int(exec_ns)) / 1_000_000.0))
         rec["production_weight"] = PRODUCTION_WEIGHT
         key = str(rec.get("event_key") or "")
         with self._lock:
@@ -296,7 +297,7 @@ class Kp1Recorder:
             "size": size,
             "money": money,
             "when": event.get("when") or "",
-            "side": "?",
+            "side": "unk",
             "q": None,
             "prev": None,
             "prev_ns": None,
@@ -308,7 +309,7 @@ class Kp1Recorder:
             "last_tick_dir": None,
             "dir_source": None,
             "dir_confidence": None,
-            "ultra": bool(money >= 10_000_000.0),
+            "ultra": bool(money >= DARK_ULTRA),
             "conditions": list(event.get("conditions") or event.get("condition") or []),
             "exchange": exchange or OFF_EXCHANGE,
             "trade_id": "" if event.get("trade_id") in (None, "") else str(event.get("trade_id")),
@@ -328,9 +329,9 @@ class Kp1Recorder:
                     elif price < mid:
                         row["side"] = "SELL"
                     else:
-                        row["side"] = "?"
+                        row["side"] = "unk"
             except (TypeError, ValueError):
-                row["side"] = "?"
+                row["side"] = "unk"
         key = dark_event_key(row)
         row["event_key"] = key
         with self._lock:

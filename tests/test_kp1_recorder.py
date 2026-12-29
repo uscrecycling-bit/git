@@ -73,7 +73,7 @@ def test_kp1_modules_do_not_import_ui():
         ROOT / "scripts" / "kp1_recorder.py",
     ]
     banned = ("live_window", "live_flow_view", "live_tape")
-    files.append(ROOT / "quant_lab" / "kp1_ocim.py")
+    files.append(ROOT / "quant_lab" / "kp1_guard.py")
     for path in files:
         tree = ast.parse(path.read_text(encoding="utf-8"))
         for node in ast.walk(tree):
@@ -114,7 +114,7 @@ def test_missing_quote_writes_question_mark_without_waiting(tmp_path):
     rec.flush()
     rec.close()
     assert got is not None
-    assert got["side"] == "?"
+    assert got["side"] == "unk"
     assert got["bid"] is None
     assert got["quote_source"] == "none"
     assert count_stream_lines(tmp_path, "ocim01") == 1
@@ -126,8 +126,8 @@ def test_causal_quote_sets_existing_direction_labels(tmp_path):
     buy = rec.on_trade(_trade(3, price=10.10))
     rec.flush()
     rec.close()
-    assert buy["side"] in {"bull", "bear", "mid", "?"}
-    assert buy["side"] != "?"
+    assert buy["side"] in {"bull", "bear", "mid", "unk"}
+    assert buy["side"] != "unk"
     assert buy["quote_quality"] == "CAUSAL_OK"
 
 
@@ -169,12 +169,77 @@ def test_dark_print_appends_hourly_and_unknown_side(tmp_path):
     rec.flush()
     rec.close()
     assert got is not None
-    assert got["side"] == "?"
+    assert got["side"] == "unk"
     path = tmp_path / "dark" / "2026-12-29" / "10.jsonl"
     assert path.is_file()
     row = json.loads(path.read_text(encoding="utf-8").splitlines()[0])
     assert row["ticker"] == "SPY"
     assert row["money"] == 1_500_000.0
+
+
+def test_kp1_row_matches_existing_builder_and_direction(tmp_path):
+    from quant_lab.ocim_v3.recording import build_record
+    from quant_lab.option_flow import BIG
+    from quant_lab.option_sides import direction
+
+    rec = Kp1Recorder(tmp_path, quiesce_s=60, fsync_every=1)
+    quote = _quote()
+    trade = _trade(7, price=10.10, source="live_8765")
+    rec.on_quote(quote)
+    got = rec.on_trade(trade)
+    rec.flush()
+    rec.close()
+    expected = build_record(
+        source="live_8765",
+        symbol=trade["symbol"],
+        price=trade["price"],
+        size=trade["size"],
+        execution_ts=trade["execution_ts"],
+        received_at=trade["received_at"],
+        exchange=trade["exchange"],
+        trade_id=trade["trade_id"],
+        bid=quote["bid"],
+        ask=quote["ask"],
+        bid_size=quote["bid_size"],
+        ask_size=quote["ask_size"],
+        quote_ts=quote["quote_ts"],
+        quote_received_at=quote["received_at"],
+        trade_received_at=trade["received_at"],
+        display_min=BIG,
+    )
+    expected["side"] = direction(
+        "C", trade["price"], trade["execution_ts"],
+        [quote["bid"], quote["ask"], quote["quote_ts"]],
+        quote_received_at=quote["received_at"],
+        trade_received_at=trade["received_at"],
+    )
+    expected["quote_source"] = "ws"
+    expected["quote_lag_ms"] = int(round((quote["quote_ts"] - trade["execution_ts"]) / 1_000_000.0))
+    expected["production_weight"] = 0.0
+    for key, value in expected.items():
+        assert got[key] == value, key
+    assert got["event_key"] == expected["event_key"]
+    assert got["side"] == expected["side"]
+
+
+def test_opra_guard_refuses_when_old_window_port_is_held(tmp_path):
+    import socket
+    from quant_lab.kp1_guard import acquire_opra_lock, old_recorder_holds_opra
+
+    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    sock.bind(("127.0.0.1", 8765))
+    sock.listen(1)
+    try:
+        assert old_recorder_holds_opra(tmp_path) == "old_window_port_8765"
+        try:
+            acquire_opra_lock(tmp_path)
+            raised = False
+        except RuntimeError:
+            raised = True
+        assert raised
+    finally:
+        sock.close()
 
 
 def test_torn_tail_does_not_drop_valid_lines(tmp_path):

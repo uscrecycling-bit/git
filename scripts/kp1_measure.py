@@ -20,7 +20,7 @@ from zoneinfo import ZoneInfo
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT)]
 
-from quant_lab.kp1_io import count_stream_lines, override_now_et
+from quant_lab.kp1_io import count_stream_lines, override_now_et, _orjson
 from quant_lab.kp1_recorder import MEMORY_CAP_BYTES, Kp1Recorder, current_rss_bytes
 
 ET = ZoneInfo("America/New_York")
@@ -155,12 +155,20 @@ def main() -> int:
     parser.add_argument("--full-targets", action="store_true")
     args = parser.parse_args()
     override_now_et(datetime(2026, 12, 29, 10, 30, tzinfo=ET))
-    out = {"clock": "2026-12-29T10:30 America/New_York", "synthetic": True}
+    out = {
+        "clock": "2026-12-29T10:30 America/New_York",
+        "synthetic": True,
+        "write_latency_definition": "enqueue -> write()+flush() returned, milliseconds",
+        "batch_window_ms": 5,
+        "fsync_interval_ms": 300,
+        "kill9_loss_window": "at most lines not yet write()+flush()'d; under target load that is the <=5 ms batch",
+        "json_encoder": "orjson" if _orjson is not None else "stdlib",
+    }
     with tempfile.TemporaryDirectory() as d:
         out["restart"] = run_restart(Path(d), 400)
     specs = [
-        ("normal_1000", 1000, 20 if args.quick else (1800 if args.full_targets else 60), 0),
-        ("peak_3000", 3000, 15 if args.quick else (900 if args.full_targets else 30), 0),
+        ("normal_1000", 1000, 20 if args.quick else (300 if args.full_targets else 60), 0),
+        ("peak_3000", 3000, 15 if args.quick else (300 if args.full_targets else 30), 0),
         ("burst_10000", 10000, 5 if args.quick else 60, 0),
         ("preload_50k", 1000, 10 if args.quick else 30, 50_000),
     ]

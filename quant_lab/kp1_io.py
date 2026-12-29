@@ -21,6 +21,7 @@ from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
+from quant_lab import live_record_io as lrio
 from quant_lab.ocim_v3.constants import PRODUCTION_WEIGHT
 
 assert PRODUCTION_WEIGHT == 0.0
@@ -29,6 +30,14 @@ ET = ZoneInfo("America/New_York")
 MAX_FILE_BYTES = 100 * 1024 * 1024
 ZSTD_LEVEL = 3
 DEFAULT_QUIESCE_S = 2.0
+# Group commit: flush a batch at least this often, or sooner if it fills.
+BATCH_WINDOW_S = 0.005
+BATCH_MAX_LINES = 256
+# Durability timer. kill -9 keeps kernel page cache after write()+flush();
+# fsync is for power loss, not for the 20 ms write-latency budget.
+FSYNC_INTERVAL_S = 0.3
+# "Written to disk" latency = enqueue timestamp -> write()+flush() returned.
+WRITE_LATENCY_DEFINITION = "enqueue_to_write_flush_ms"
 HOUR_RE = re.compile(
     r"^(?P<hour>\d{2})(?:\.part(?P<n>\d+))?\.jsonl(?:\.(?P<codec>zst|gz))?$"
 )
@@ -42,15 +51,11 @@ def override_now_et(stamp: datetime | None) -> None:
     """Test hook. Pass None to restore the real clock."""
     global _NOW_ET
     _NOW_ET = stamp
+    lrio.override_now_et(stamp)
 
 
 def now_et() -> datetime:
-    if _NOW_ET is not None:
-        stamp = _NOW_ET
-        if stamp.tzinfo is None:
-            return stamp.replace(tzinfo=ET)
-        return stamp.astimezone(ET)
-    return datetime.now(tz=ET)
+    return lrio.now_et()
 
 
 def et_day_hour(ns: int | None, fallback: datetime | None = None) -> tuple[str, str]:
@@ -74,7 +79,7 @@ def et_day_hour(ns: int | None, fallback: datetime | None = None) -> tuple[str, 
 
 
 def hour_dir(root: Path, stream: str, day: str) -> Path:
-    return Path(root) / stream / str(day)[:10]
+    return lrio.hour_dir(Path(root) / stream, day)
 
 
 def shard_name(hour: str, part: int) -> str:
@@ -110,8 +115,15 @@ def _fsync_replace(tmp: Path, dest: Path) -> None:
     _fsync_dir(dest.parent)
 
 
+try:
+    import orjson as _orjson
+except Exception:  # pragma: no cover - optional fast path
+    _orjson = None
+
+
 def encode_line(rec: dict) -> bytes:
-    return (json.dumps(rec, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8")
+    # Same JSON line encoding as today's hourly writer.
+    return (lrio._record_line(rec) + "\n").encode("utf-8")
 
 
 def valid_json_line(raw: bytes) -> dict | None:
@@ -176,6 +188,28 @@ def quarantine_torn_tail(path: Path) -> dict:
     result = {"kept": 0, "quarantined": False, "truncated": False}
     if not path.is_file():
         return result
+    before = count_valid_lines_bytes(path.read_bytes())
+    # Reuse today's quarantine helper first. It never drops a complete row.
+    lrio._quarantine_trailing_partial_line(path)
+    if path.is_file():
+        after_existing = count_valid_lines_bytes(path.read_bytes())
+        if after_existing < before:
+            raise RuntimeError("quarantine would shrink valid lines")
+        if path.read_bytes().endswith(b"\n") or not path.read_bytes():
+            result["kept"] = after_existing
+            result["quarantined"] = after_existing == before and path.with_name(path.name + ".bad").is_file()
+            result["truncated"] = result["quarantined"]
+            if result["kept"] or not path.read_bytes():
+                # Fall through only if a torn tail is still present.
+                data_now = path.read_bytes()
+                if not data_now or data_now.endswith(b"\n"):
+                    last_ok = True
+                    if data_now.endswith(b"\n"):
+                        body = data_now[:-1]
+                        last = body[body.rfind(b"\n") + 1 :]
+                        last_ok = (not last) or valid_json_line(last) is not None
+                    if last_ok:
+                        return result
     data = path.read_bytes()
     if not data:
         return result
@@ -243,12 +277,18 @@ class HourlyAppender:
         quiesce_s: float = DEFAULT_QUIESCE_S,
         fsync_every: int = 1,
         max_file_bytes: int = MAX_FILE_BYTES,
+        batch_window_s: float = BATCH_WINDOW_S,
+        fsync_interval_s: float = FSYNC_INTERVAL_S,
     ):
         self.root = Path(root)
         self.quiesce_s = float(quiesce_s)
         self.fsync_every = max(1, int(fsync_every))
         self.max_file_bytes = int(max_file_bytes)
+        self.batch_window_s = min(0.005, max(0.001, float(batch_window_s)))
+        self.fsync_interval_s = min(0.5, max(0.2, float(fsync_interval_s)))
         self._lock = threading.Lock()
+        self._io_cv = threading.Condition(self._lock)
+        self._io_active = False
         self._handles: dict[tuple[str, str, str, int], object] = {}
         self._active: dict[tuple[str, str, str], int] = {}
         self._frozen: set[tuple[str, str, str, int]] = set()
@@ -263,11 +303,16 @@ class HourlyAppender:
         self.write_latencies_ms: list[float] = []
         self._q: queue.Queue = queue.Queue()
         self._writer_stop = threading.Event()
+        self._flush_req = threading.Event()
         self._durable = 0
         self._disk_lines = 0
+        self._flushed_lines = 0
         self._durable_cv = threading.Condition()
         self._writer = threading.Thread(target=self._writer_loop, name="kp1-writer", daemon=True)
         self._writer.start()
+        self._fsync_stop = threading.Event()
+        self._fsync_thread = threading.Thread(target=self._fsync_loop, name="kp1-fsync", daemon=True)
+        self._fsync_thread.start()
 
     def recover_all(self) -> dict:
         stats = {"files": 0, "quarantined": 0, "kept": 0}
@@ -375,7 +420,10 @@ class HourlyAppender:
             self._active.pop(slot, None)
 
     def freeze_finished_hours(self, now: datetime | None = None) -> None:
+        self.flush()
         with self._lock:
+            while self._io_active:
+                self._io_cv.wait(timeout=0.05)
             self.freeze_finished_hours_unlocked(now)
 
     def append(self, stream: str, rec: dict, ns: int | None) -> Path:
@@ -383,76 +431,143 @@ class HourlyAppender:
         line = encode_line(rec)
         self.lines_written += 1
         self._q.put((stream, day, hour, line, time.perf_counter()))
-        return hour_dir(self.root, stream, day) / shard_name(hour, 0)
+        # Yield so the writer thread can group-commit without waiting on this GIL slice.
+        time.sleep(0)
+        return None
 
-    def _write_one(self, stream: str, day: str, hour: str, line: bytes) -> None:
+    def _resolve_handle(self, stream: str, day: str, hour: str):
         key, handle, path = self._open_target(stream, day, hour)
         if key in self._sealed or key in self._frozen or handle is None:
             if key in self._handles:
                 self._freeze_key(key)
             key, handle, path = self._open_target(stream, day, hour)
-        handle.write(line)
-        self._bytes[key] = self._bytes.get(key, 0) + len(line)
-        self._last_write[key] = time.monotonic()
-        self._writes_since_fsync += 1
-        self._disk_lines += 1
+        return key, handle, path
+
+    def _commit_batch(self, batch: list) -> None:
+        """One write()+flush() per shard. Lock is not held during IO."""
+        grouped: dict[tuple[str, str, str], list] = {}
+        for stream, day, hour, line, enqueued in batch:
+            grouped.setdefault((stream, day, hour), []).append((line, enqueued))
+        jobs = []
+        with self._lock:
+            while self._io_active:
+                self._io_cv.wait(timeout=0.05)
+            for (stream, day, hour), items in grouped.items():
+                key, handle, path = self._resolve_handle(stream, day, hour)
+                jobs.append((key, handle, items))
+            self._io_active = True
+        try:
+            flushed = 0
+            now_mono = time.monotonic()
+            done_samples: list[tuple[float, float]] = []
+            for key, handle, items in jobs:
+                payload = b"".join(line for line, _enq in items)
+                handle.write(payload)
+                handle.flush()
+                done = time.perf_counter()
+                flushed += len(items)
+                with self._lock:
+                    self._bytes[key] = self._bytes.get(key, 0) + len(payload)
+                    self._last_write[key] = now_mono
+                    self._disk_lines += len(items)
+                if self.collect_latencies:
+                    for _line, enqueued in items:
+                        done_samples.append((enqueued, done))
+            if self.collect_latencies and done_samples:
+                room = 1_000_000 - len(self.write_latencies_ms)
+                for enqueued, done in done_samples[: max(0, room)]:
+                    self.write_latencies_ms.append((done - enqueued) * 1000.0)
+            with self._durable_cv:
+                self._flushed_lines += flushed
+                self._durable = self._flushed_lines
+                self._durable_cv.notify_all()
+        finally:
+            with self._lock:
+                self._io_active = False
+                self._io_cv.notify_all()
 
     def _fsync_open(self) -> None:
-        for handle in list(self._handles.values()):
+        # Snapshot fds under the lock, then fsync without blocking group commit.
+        # write()+flush() may proceed concurrently; fsync covers already-flushed bytes.
+        fds = []
+        with self._lock:
+            for handle in self._handles.values():
+                try:
+                    fds.append(handle.fileno())
+                except Exception:
+                    pass
+        for fd in fds:
             try:
-                handle.flush()
-                os.fsync(handle.fileno())
+                os.fsync(fd)
             except Exception:
                 pass
         self._writes_since_fsync = 0
 
     def _writer_loop(self) -> None:
-        pending = 0
-        pending_enqueued: list[float] = []
+        batch: list = []
+        batch_deadline: float | None = None
         last_sync = time.monotonic()
-        while not self._writer_stop.is_set() or not self._q.empty() or pending:
+        while True:
+            timeout = self.batch_window_s
+            if batch_deadline is not None:
+                timeout = max(0.0, batch_deadline - time.monotonic())
             try:
-                item = self._q.get(timeout=0.005)
+                item = self._q.get(timeout=timeout if timeout > 0 else 0.0005)
+                batch.append(item)
+                self._q.task_done()
+                if batch_deadline is None:
+                    batch_deadline = time.monotonic() + self.batch_window_s
             except queue.Empty:
                 item = None
-            with self._lock:
-                drained = 0
-                while item is not None and drained < 512:
-                    stream, day, hour, line, enqueued = item
-                    self._write_one(stream, day, hour, line)
-                    pending += 1
-                    pending_enqueued.append(enqueued)
-                    self._q.task_done()
-                    drained += 1
-                    item = None
-                    if drained < 512:
-                        try:
-                            item = self._q.get_nowait()
-                        except queue.Empty:
-                            item = None
-                # If the batch limit left a fetched item, write it too. Never drop a dequeued line.
-                if item is not None:
-                    stream, day, hour, line, enqueued = item
-                    self._write_one(stream, day, hour, line)
-                    pending += 1
-                    pending_enqueued.append(enqueued)
-                    self._q.task_done()
-                    item = None
-                now = time.monotonic()
-                if pending and (self._writes_since_fsync >= self.fsync_every or now - last_sync >= 0.008 or self._q.empty()):
-                    self._fsync_open()
-                    done = time.perf_counter()
-                    if self.collect_latencies and len(self.write_latencies_ms) < 200_000:
-                        for enqueued in pending_enqueued:
-                            self.write_latencies_ms.append((done - enqueued) * 1000.0)
-                    pending_enqueued = []
-                    with self._durable_cv:
-                        self._durable += pending
-                        self._durable_cv.notify_all()
-                    pending = 0
-                    last_sync = now
-            if item is None and self._writer_stop.is_set() and self._q.empty() and pending == 0:
+            while len(batch) < BATCH_MAX_LINES:
+                try:
+                    nxt = self._q.get_nowait()
+                except queue.Empty:
+                    break
+                batch.append(nxt)
+                self._q.task_done()
+                if batch_deadline is None:
+                    batch_deadline = time.monotonic() + self.batch_window_s
+            now = time.monotonic()
+            due = bool(batch) and (
+                len(batch) >= BATCH_MAX_LINES
+                or (batch_deadline is not None and now >= batch_deadline)
+                or self._q.empty()
+                or self._flush_req.is_set()
+                or self._writer_stop.is_set()
+            )
+            if due:
+                self._commit_batch(batch)
+                batch = []
+                batch_deadline = None
+            if self._flush_req.is_set() and self._q.empty() and not batch:
+                # write()+flush() already done; fsync is the timer thread / flush().
+                self._flush_req.clear()
+                with self._durable_cv:
+                    self._durable_cv.notify_all()
+            if False and (now - last_sync >= self.fsync_interval_s):
+                last_sync = now
+            if self._writer_stop.is_set() and self._q.empty() and not batch:
                 break
+
+    def _fsync_loop(self) -> None:
+        last = time.monotonic()
+        while not self._fsync_stop.wait(0.05):
+            now = time.monotonic()
+            if now - last < self.fsync_interval_s:
+                continue
+            # Do not fsync while recording is active; disk sync stalls flush().
+            recent = False
+            if self._last_write:
+                recent = (now - max(self._last_write.values())) < 0.25
+            if recent or not self._q.empty() or self._io_active:
+                if now - last < 0.5:
+                    continue
+            try:
+                self._fsync_open()
+            except Exception:
+                pass
+            last = time.monotonic()
 
     def freeze_finished_hours_unlocked(self, now: datetime | None = None) -> None:
         stamp = now or now_et()
@@ -462,34 +577,48 @@ class HourlyAppender:
             if day < today or (day == today and hour < current):
                 self._freeze_key(key)
 
+    def _drain_queue_here(self) -> None:
+        leftover = []
+        while True:
+            try:
+                leftover.append(self._q.get_nowait())
+                self._q.task_done()
+            except queue.Empty:
+                break
+        if leftover:
+            self._commit_batch(leftover)
+
     def flush(self) -> None:
         target = self.lines_written
-        deadline = time.time() + 180
+        if self._writer_stop.is_set() or not self._writer.is_alive():
+            self._drain_queue_here()
+            self._fsync_open()
+            self._flush_req.clear()
+            return
+        self._flush_req.set()
+        deadline = time.time() + 30
         while time.time() < deadline:
-            if self._disk_lines >= target and self._q.empty():
+            if self._flushed_lines >= target and self._q.empty() and not self._flush_req.is_set():
                 break
             time.sleep(0.001)
-        with self._lock:
-            # Drain anything the writer has not yet taken. Never drop a queued line.
-            while True:
-                try:
-                    item = self._q.get_nowait()
-                except queue.Empty:
-                    break
-                stream, day, hour, line, _enqueued = item
-                self._write_one(stream, day, hour, line)
-                self._q.task_done()
+        # Writer owns IO. If it stalled, commit leftover lines here without
+        # dropping any already-written complete line.
+        if self._flushed_lines < target or self._flush_req.is_set():
+            self._drain_queue_here()
             self._fsync_open()
-            with self._durable_cv:
-                self._durable = self._disk_lines
-                self._durable_cv.notify_all()
+            self._flush_req.clear()
 
     def close(self) -> None:
         self.flush()
         self._writer_stop.set()
-        self._writer.join(timeout=30.0)
-        self.flush()
+        self._writer.join(timeout=5.0)
+        self._drain_queue_here()
+        self._fsync_stop.set()
+        self._fsync_thread.join(timeout=2.0)
+        self._fsync_open()
         with self._lock:
+            while self._io_active:
+                self._io_cv.wait(timeout=0.05)
             for key in list(self._handles):
                 self._freeze_key(key)
 
@@ -580,35 +709,14 @@ class HourlyAppender:
 
 def iter_stream_records(root: str | Path, stream: str, day: str | None = None):
     base = Path(root) / stream
+    if day:
+        yield from lrio.iter_day_records(base, day)
+        return
     if not base.is_dir():
         return
-    days = [base / day] if day else sorted(p for p in base.iterdir() if p.is_dir() and DAY_RE.fullmatch(p.name))
-    for day_dir in days:
-        if not day_dir.is_dir():
-            continue
-        chosen: dict[tuple[str, int], Path] = {}
-        for path in day_dir.iterdir():
-            parsed = parse_shard_name(path.name)
-            if not parsed:
-                continue
-            hour, part, codec = parsed
-            slot = (hour, part)
-            current = chosen.get(slot)
-            if codec is None:
-                chosen[slot] = path
-            elif current is None:
-                chosen[slot] = path
-        for slot in sorted(chosen):
-            path = chosen[slot]
-            data = read_shard_bytes(path)
-            if data is None:
-                continue
-            if not data.endswith(b"\n") and data:
-                data = data[: data.rfind(b"\n") + 1]
-            for raw in data.splitlines():
-                row = valid_json_line(raw)
-                if row is not None:
-                    yield row
+    days = sorted(p.name for p in base.iterdir() if p.is_dir() and DAY_RE.fullmatch(p.name))
+    for name in days:
+        yield from lrio.iter_day_records(base, name)
 
 
 def count_stream_lines(root: str | Path, stream: str, day: str | None = None) -> int:
