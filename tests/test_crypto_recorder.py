@@ -25,10 +25,12 @@ from quant_lab.crypto_feed import (
     venue_order,
 )
 from quant_lab.crypto_live import (
+    ATOMIC_REPLACE_TRIES,
     CRYPTO_ALERT,
     PRODUCTION_WEIGHT,
     CryptoRecorder,
     RotatingZstdJsonl,
+    _atomic_json,
     book_metrics,
     crypto_alert_threshold,
     map_aggressor_side,
@@ -121,7 +123,7 @@ def test_vision_endpoints_and_us_fallback_order():
 
 def test_http_451_is_geo_blocked_with_long_backoff():
     assert is_geo_blocked(status=451)
-    assert is_geo_blocked(RuntimeError("ClientResponseError 451 fapi/v1/exchangeInfo"))
+    assert is_geo_blocked(RuntimeError("ClientResponseError 451 /api/v3/exchangeInfo"))
     assert not is_geo_blocked(RuntimeError("timeout"))
     assert GEO_BLOCK_STATUS == "geo_blocked"
     assert GEO_BACKOFF_SECONDS >= 300
@@ -134,9 +136,13 @@ def test_http_451_is_geo_blocked_with_long_backoff():
     text = (ROOT / "scripts" / "crypto_recorder.py").read_text(encoding="utf-8")
     assert "geo_blocked" in text or "GEO_BLOCK_STATUS" in text
     assert "GEO_BACKOFF_SECONDS" in text
-    assert "record_futures_enabled" in text
+    assert "BinanceFutures" not in text
+    assert "PERP_SYMBOLS" not in text
     live = (ROOT / "quant_lab" / "crypto_live.py").read_text(encoding="utf-8")
-    assert 'CRYPTO_RECORD_FUTURES", "0"' in live
+    assert "CRYPTO_RECORD_FUTURES" not in live
+    assert "record_futures_enabled" not in live
+    ps1 = (ROOT / "windows" / "crypto-recorder.ps1").read_text(encoding="utf-8-sig")
+    assert "CRYPTO_RECORD_FUTURES" not in ps1
 
 
 def test_trade_side_maps_exchange_aggressor_never_question():
@@ -164,6 +170,48 @@ def test_large_and_alert_thresholds():
     assert trade_flags(100_000)["alert"] is False
     assert trade_flags(499_999)["alert"] is False
     assert trade_flags(500_000)["large"] is True and trade_flags(500_000)["alert"] is True
+
+
+def test_atomic_json_retries_windows_permission_error(tmp_path, monkeypatch):
+    path = tmp_path / "latest.json"
+    path.write_text('{"ok": false}', encoding="utf-8")
+    calls = {"n": 0}
+    real_replace = __import__("os").replace
+
+    def flaky(src, dst):
+        calls["n"] += 1
+        if calls["n"] < 3:
+            raise PermissionError(13, "Access is denied", str(dst), 5)
+        return real_replace(src, dst)
+
+    monkeypatch.setattr("quant_lab.crypto_live.os.replace", flaky)
+    monkeypatch.setattr("quant_lab.crypto_live.time.sleep", lambda _s: None)
+    _atomic_json(path, {"ok": True, "n": 3})
+    assert calls["n"] == 3
+    assert json.loads(path.read_text(encoding="utf-8")) == {"ok": True, "n": 3}
+
+
+def test_atomic_json_skips_after_replace_retries(tmp_path, monkeypatch, caplog):
+    path = tmp_path / "latest.json"
+    path.write_text('{"ok": false, "kept": true}', encoding="utf-8")
+    calls = {"n": 0}
+
+    def always_denied(src, dst):
+        calls["n"] += 1
+        raise PermissionError(13, "Access is denied", str(dst), 5)
+
+    monkeypatch.setattr("quant_lab.crypto_live.os.replace", always_denied)
+    monkeypatch.setattr("quant_lab.crypto_live.time.sleep", lambda _s: None)
+    with caplog.at_level("WARNING", logger="quant_lab.crypto_live"):
+        _atomic_json(path, {"ok": True})
+    assert calls["n"] == ATOMIC_REPLACE_TRIES
+    assert json.loads(path.read_text(encoding="utf-8")) == {"ok": False, "kept": True}
+    assert "skip atomic json write" in caplog.text
+
+    rec = CryptoRecorder(tmp_path, data_dir=tmp_path / "crypto", flush_every=1)
+    rec.on_trade(_trade(price=100_000.0, amount=1.0, trade_id="lock"), 20.0)
+    rec.close()
+    assert rec.trade_count == 1
 
 
 def test_mocked_feed_records_large_flags(tmp_path):

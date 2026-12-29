@@ -33,13 +33,11 @@ from quant_lab.crypto_feed import (  # noqa: E402
     select_venue,
 )
 from quant_lab.crypto_live import (  # noqa: E402
-    PERP_SYMBOLS,
     PRODUCTION_WEIGHT,
     SPOT_SYMBOLS,
     CryptoRecorder,
     default_crypto_dir,
     pid_path,
-    record_futures_enabled,
 )
 
 assert PRODUCTION_WEIGHT == 0.0
@@ -71,8 +69,7 @@ def clear_pid(path: Path) -> None:
 def _import_cryptofeed():
     from cryptofeed import FeedHandler
     from cryptofeed.defines import L2_BOOK, TRADES
-    from cryptofeed.exchanges import BinanceFutures
-    return FeedHandler, TRADES, L2_BOOK, BinanceFutures
+    return FeedHandler, TRADES, L2_BOOK
 
 
 def feedhandler_config(recorder: CryptoRecorder) -> dict:
@@ -85,7 +82,7 @@ def feedhandler_config(recorder: CryptoRecorder) -> dict:
 
 
 async def _run_feed(recorder: CryptoRecorder, stop_at: float | None) -> None:
-    FeedHandler, TRADES, L2_BOOK, BinanceFutures = _import_cryptofeed()
+    FeedHandler, TRADES, L2_BOOK = _import_cryptofeed()
     venue = select_venue()
     recorder.status = "starting"
     Binance = cryptofeed_binance_class(venue)
@@ -107,9 +104,6 @@ async def _run_feed(recorder: CryptoRecorder, stop_at: float | None) -> None:
     callbacks = {TRADES: trade_cb, L2_BOOK: book_cb}
     fh.add_feed(Binance(symbols=list(SPOT_SYMBOLS), channels=[TRADES, L2_BOOK], callbacks=callbacks,
                         max_depth=recorder.depth))
-    if record_futures_enabled():
-        fh.add_feed(BinanceFutures(symbols=list(PERP_SYMBOLS), channels=[TRADES, L2_BOOK], callbacks=callbacks,
-                                   max_depth=recorder.depth))
 
     async def sampler():
         while True:

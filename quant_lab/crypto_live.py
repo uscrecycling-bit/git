@@ -10,6 +10,7 @@ SELL with dir_source='EXCHANGE'.
 from __future__ import annotations
 
 import json
+import logging
 import os
 import threading
 import time
@@ -28,9 +29,11 @@ LATEST_LARGE_KEEP = 80
 SOURCE = "binance"
 DIR_SOURCE = "EXCHANGE"
 SPOT_SYMBOLS = ("BTC-USDT", "ETH-USDT")
-PERP_SYMBOLS = ("BTC-USDT-PERP", "ETH-USDT-PERP")
 FLUSH_EVERY = 64
 FLUSH_SECONDS = 1.0
+ATOMIC_REPLACE_TRIES = 5
+ATOMIC_REPLACE_SLEEP = 0.03  # 20-50 ms; Windows readers can lock latest.json
+log = logging.getLogger(__name__)
 
 
 def utc_day(ts: float | None = None) -> str:
@@ -52,12 +55,6 @@ def crypto_large_order_threshold(symbol: str | None = None) -> float:
 
 def crypto_alert_threshold(symbol: str | None = None) -> float:
     return float(CRYPTO_ALERT)
-
-
-def record_futures_enabled(raw: str | None = None) -> bool:
-    # USD-M futures hosts are geo-blocked from the Ohio home PC. Default off.
-    text = (raw if raw is not None else os.environ.get("CRYPTO_RECORD_FUTURES", "0")).strip().lower()
-    return text in {"1", "true", "yes", "on"}
 
 
 def book_levels(raw: str | int | None = None) -> int:
@@ -82,14 +79,10 @@ def max_file_bytes(raw: str | int | None = None) -> int:
 
 def compact_symbol(symbol: str | None) -> str:
     s = str(symbol or "").strip().upper().replace("_", "-")
-    s = s.replace("-PERP", "").replace("PERP", "")
     return s.replace("-", "").replace("/", "")
 
 
-def market_of(symbol: str | None, exchange: str | None = None) -> str:
-    text = f"{symbol or ''} {exchange or ''}".upper()
-    if "PERP" in text or "FUTURES" in text or "BINANCE_FUTURES" in text:
-        return "um"
+def market_of(symbol: str | None = None, exchange: str | None = None) -> str:
     return "spot"
 
 
@@ -177,7 +170,7 @@ def normalize_trade(trade, receipt_timestamp: float | None = None, *, exchange: 
         "dir_source": DIR_SOURCE,
         "symbol": symbol,
         "market": market,
-        "exchange": "BINANCE_FUTURES" if market == "um" else "BINANCE",
+        "exchange": "BINANCE",
         "source": SOURCE,
         "large": flags["large"],
         "alert": flags["alert"],
@@ -272,7 +265,7 @@ def normalize_book(book, receipt_timestamp: float | None = None, *, depth: int |
         "receive_ts": receive_ts,
         "symbol": symbol,
         "market": market,
-        "exchange": "BINANCE_FUTURES" if market == "um" else "BINANCE",
+        "exchange": "BINANCE",
         "source": SOURCE,
         "depth": depth,
         "bids": bids,
@@ -547,7 +540,25 @@ def _atomic_json(path: Path, payload: dict) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(path.name + ".tmp")
     tmp.write_text(json.dumps(payload, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
-    os.replace(tmp, path)
+    last_exc: OSError | None = None
+    for attempt in range(1, ATOMIC_REPLACE_TRIES + 1):
+        try:
+            os.replace(tmp, path)
+            return
+        except PermissionError as exc:
+            # Windows: 8765 may be reading latest.json while we replace it (WinError 5).
+            last_exc = exc
+            if attempt >= ATOMIC_REPLACE_TRIES:
+                break
+            time.sleep(ATOMIC_REPLACE_SLEEP)
+        except OSError as exc:
+            if getattr(exc, "winerror", None) != 5:
+                raise
+            last_exc = exc
+            if attempt >= ATOMIC_REPLACE_TRIES:
+                break
+            time.sleep(ATOMIC_REPLACE_SLEEP)
+    log.warning("skip atomic json write %s after %s tries: %s", path, ATOMIC_REPLACE_TRIES, last_exc)
 
 
 def empty_crypto_payload() -> dict:

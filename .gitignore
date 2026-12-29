@@ -13,10 +13,6 @@ __pycache__/
 !data/**/*.csv
 data_cache/
 *.pkl
-# Rebuildable ArcticDB LMDB cache; canonical copies stay in private sqrc-data.
-.sqrc/
-arcticdb/
-**/*.mdb
 # Memray captures and reports stay on the runner; never commit profiling output.
 memray-out/
 memray-*.bin
@@ -30,7 +26,6 @@ data/live_window/dark/
 data/live_window/dark_dir/
 data/live_window/crypto/
 feedhandler.log
-data/live_window/shadow_csp/
 
 # Private, user-provided copyrighted or licensed learning material and extracted text
 /knowledge_learning/library/
