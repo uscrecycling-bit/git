@@ -159,15 +159,26 @@ def coverage_from_tape(tape, *, max_age_ms: float | None = QUOTE_AGE_MS) -> dict
     ocim = getattr(tape, "ocim01", None)
     if ocim is not None:
         try:
-            rows.extend(list(ocim.values()))
+            if hasattr(ocim, "large_records"):
+                rows.extend(list(ocim.large_records()))
+            else:
+                rows.extend(list(ocim.values()))
         except Exception:
             pass
-    if not rows:
-        options = getattr(tape, "options", None)
-        if options is not None:
-            try:
-                rows.extend(list(options.all()))
-            except Exception:
-                pass
+    options = getattr(tape, "options", None)
+    if options is not None:
+        try:
+            display = list(options.all())
+        except Exception:
+            display = []
+        if display:
+            seen = {
+                (r.get("symbol"), r.get("execution_ts", r.get("ns")), r.get("price"), r.get("size"))
+                for r in rows
+            }
+            for row in display:
+                key = (row.get("symbol"), row.get("ns"), row.get("price"), row.get("size"))
+                if key not in seen:
+                    rows.append(row)
     day = getattr(tape, "opt_day", None)
     return coverage_from_rows(rows, day=day, max_age_ms=max_age_ms)

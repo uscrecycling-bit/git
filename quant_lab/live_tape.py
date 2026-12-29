@@ -1935,7 +1935,7 @@ class Tape:
         saved = {}
         rest_rows = self.ocim01.rest_fallback_records() if hasattr(self.ocim01, "rest_fallback_records") else self.ocim01.values()
         for rec in rest_rows:
-            if rec.get("quote_source") != REST_SNAPSHOT_SOURCE:
+            if rec.get("quote_source") not in {REST_SNAPSHOT_SOURCE, REST_SNAPSHOT_SOURCE_LEGACY}:
                 continue
             symbol, ns, price, size = rec.get("symbol"), rec.get("execution_ts"), rec.get("price"), rec.get("size")
             if not symbol or ns is None or price is None or size is None:
