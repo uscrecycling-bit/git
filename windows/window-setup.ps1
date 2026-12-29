@@ -89,6 +89,14 @@ $cact = New-ScheduledTaskAction -Execute "powershell.exe" -Argument "-NoProfile 
 $ctrg = New-ScheduledTaskTrigger -AtLogOn
 $cset = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::Zero)
 Register-ScheduledTask -TaskName "SQRC 加密录制" -Action $cact -Trigger $ctrg -Settings $cset -Principal $who -Force | Out-Null
+# 收盘归档后的定期清理：默认演练，不停 8765。
+if (Test-Path "$app\windows\recording-cleanup-setup.ps1") {
+    if ($Test) {
+        & powershell -NoProfile -ExecutionPolicy Bypass -File "$app\windows\recording-cleanup-setup.ps1" -Home2 $Home2 -Test
+    } else {
+        & powershell -NoProfile -ExecutionPolicy Bypass -File "$app\windows\recording-cleanup-setup.ps1" -Home2 $Home2
+    }
+}
 
 if (-not $Test) {     # 旧窗口还开着就先关掉，换成新程序
     Get-CimInstance Win32_Process -Filter "Name like 'python%'" | Where-Object { $_.CommandLine -like "*$app\scripts\live_window.py*" } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }

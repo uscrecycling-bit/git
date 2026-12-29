@@ -170,5 +170,17 @@ if ($was -and -not (Open-Quiet)) {
 Install-WindowDeps
 Install-CryptoDeps
 Start-CryptoRecorder
+# Register the post-close cleanup task if missing. Dry-run until David re-runs setup with -Delete.
+# Failure must not stop 8765 or SQRC BOT.
+try {
+    if (-not (Get-ScheduledTask -TaskName "SQRC 录制清理" -ErrorAction SilentlyContinue)) {
+        $setup = "$app\windows\recording-cleanup-setup.ps1"
+        if (Test-Path $setup) {
+            & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $setup -Home2 $Home2 | Out-Null
+        }
+    }
+} catch {
+    Note "录制清理计划任务没有登记，8765 继续运行"
+}
 Remove-Item "$app.new" -Recurse -Force -ErrorAction SilentlyContinue
 exit 0
