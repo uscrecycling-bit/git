@@ -59,7 +59,7 @@ def test_script_writes_only_walls_and_keeps_old_when_offline(tmp_path, monkeypat
     monkeypatch.setattr(rg, "fetch_cboe", lambda t: (_ for _ in ()).throw(OSError("断网")))
     assert rg.main() == 0
     assert json.loads((tmp_path / "data" / "gex_levels.json").read_text(encoding="utf-8"))["walls"]["SPY"]["call_wall"] == 1.0
-    assert [p.name for p in (tmp_path / "data").iterdir()] == ["gex_levels.json"]
+    assert sorted(p.name for p in (tmp_path / "data").rglob("*") if p.is_file()) == ["gex_levels.json"]
 
 
 def test_refresh_runs_outside_the_viewer_without_keys(monkeypatch):
@@ -73,3 +73,32 @@ def test_refresh_runs_outside_the_viewer_without_keys(monkeypatch):
     assert not [k for k in seen["env"] if k.startswith("APCA_")] and "secret-x" not in " ".join(seen["args"])
     monkeypatch.setattr(lw.subprocess, "run", lambda *a, **k: (_ for _ in ()).throw(OSError()))
     assert lw.refresh_walls_once() is False
+
+
+def test_oi_detail_sums_expiry_and_picks_near_walls():
+    js = chain()
+    js["data"]["options"] += [opt("SPYW", "270115", "P", 700, 5_000), opt("SPY", "270219", "P", 670, 40_000, 0), opt("SPY", "271217", "C", 800, 9e6)]
+    d = rg.oi_detail(js)
+    assert [e["exp"] for e in d["expiries"]] == ["2027-01-15", "2027-02-19"]  # 已到期和太远的不算
+    jan = d["expiries"][0]
+    # 合计包含远价位；480 / 960 离现价太远，不进价位表也不当墙；iv=0 的合约仍有持仓，要算
+    assert jan["put_oi"] == 985_000 and jan["call_oi"] == 75_000 + 300_000 + 500_000 + 9_000_000_000
+    assert jan["put_wall"] == 700 and [s for s in jan["strikes"] if s[0] == 700] == [[700, 65_000, 300_000]]
+    assert all(626 < s[0] < 846 for s in jan["strikes"])
+    assert d["expiries"][1]["put_oi"] == 40_000 and d["expiries"][1]["call_wall"] is None
+    assert rg.oi_detail({}) is None and rg.oi_detail({"timestamp": "2026-12-29", "data": {"current_price": 5}}) is None
+
+
+def test_oi_endpoint_reads_saved_file_and_says_no_data(tmp_path, monkeypatch):
+    monkeypatch.setattr(rg, "ROOT", tmp_path)
+    monkeypatch.setattr(lw, "ROOT", tmp_path)
+    monkeypatch.setattr(lw, "_oi_cache", {})
+    rg.save_details({"SPY": rg.oi_detail(chain())})
+    got = lw.oi_detail_payload("spy")
+    assert got["ok"] and got["as_of"] == "2026-12-29" and got["expiries"][0]["put_wall"] == 700
+    assert lw.oi_detail_payload("QQQ") == {"ticker": "QQQ", "ok": False, "note": "没有数据", "expiries": []}
+    for bad in ("", "../../x", "A/B"):
+        assert "error" in lw.oi_detail_payload(bad)
+    (tmp_path / "data" / "live_window" / "oi" / "SPY.json").write_text("{坏", encoding="utf-8")
+    monkeypatch.setattr(lw, "_oi_cache", {})
+    assert lw.oi_detail_payload("SPY")["ok"] is False

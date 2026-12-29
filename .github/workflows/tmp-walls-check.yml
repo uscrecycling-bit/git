@@ -1,0 +1,25 @@
+name: 临时：墙真实数据核对
+on:
+  push:
+    branches: [claude/kanpan-live-walls]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install -q pandas numpy requests pytz
+      - run: |
+          time python scripts/refresh_gex_walls.py --tickers SPY QQQ TSLA NVDA SPX SPCX MU
+          python - <<'P'
+          import json,glob,os
+          w=json.load(open("data/gex_levels.json"))["walls"]
+          for t,v in w.items(): print("WALL",t,v)
+          for f in sorted(glob.glob("data/live_window/oi/*.json")):
+              d=json.load(open(f)); print("OI",d["ticker"],d["as_of"],d["spot"],os.path.getsize(f)//1000,"KB")
+              for e in sorted(d["expiries"],key=lambda e:-(e["put_oi"]+e["call_oi"]))[:5]: print("   ",e["exp"],"put",e["put_oi"],"call",e["call_oi"],"墙",e["put_wall"],e["call_wall"],len(e["strikes"]))
+          P
