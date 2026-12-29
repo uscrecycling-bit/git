@@ -291,6 +291,7 @@ class Demo:
         self.repeats()  # 固定样本：TSLA 同一张 Put 连打 3 笔 → 连击 x3
         self.polish()  # 固定样本：追价连击、砸盘连击、SPX 箱式借贷、暗池延迟上报
         self.opening_rules()  # 固定样本：确认开仓、宽价差、EWMA兜底
+        self.uw_demo()  # 演示：当日到期的 SPX / SPY / QQQ 大单，给 0DTE 和报警列表看
 
     def _quote_for(self, price: float, word: str, ns: int, mode: str) -> list:
         if mode == "no_quote":
@@ -469,6 +470,22 @@ class Demo:
         ns = base - 6 * 60 * 1_000_000_000 + 43
         put("AMZN", "P", 230.0, 5.20, 2500, "bear", ns, [5.20, 5.50, ns - 120_000_000], 900, 2600, "ewma_fallback", True)
         self.tape.recorded_meta = lt.index_recorded_meta(meta)
+
+    def uw_demo(self):
+        """固定演示样本：今天到期的指数/ETF 大单。权利金按现有门槛，不改录制。"""
+        today = time.strftime("%Y-%m-%d")
+        base = time.time_ns()
+        specs = (
+            ("SPX", "C", 6000.0, 18.0, 800, "bull", "SWEEP"),
+            ("SPY", "P", 590.0, 4.2, 3000, "bear", "SWEEP"),
+            ("QQQ", "C", 520.0, 3.6, 4000, "bull", ""),
+            ("NVDA", "C", 145.0, 6.5, 2000, "bull", "SWEEP"),
+        )
+        for i, (t, right, strike, price, qty, side, how) in enumerate(specs):
+            ns = base - (5 - i) * 60 * 1_000_000_000 + 70 + i
+            key, row = self._leg(t, right, strike, price, qty, side, ns, exp=today)
+            row["how"] = how
+            self.tape.options.add([(key, row)])
 
     def state(self):
         self.tick()
@@ -1267,6 +1284,7 @@ def history_payload(source, day: str) -> dict:
         "dark_flow": {"tide": fv.dark_tide_bundle(dark_all), "history": [], "totals": fv.dark_daily_totals(dark_all)},
         "market_bar": {},
         "market_sentiment": {},
+        "oi_walls": oi_walls_payload(),
     }
     with _hist_lock:
         _hist_payload[day] = state
@@ -1302,12 +1320,181 @@ def _data_stamp(source) -> tuple:
     )
 
 
+_crypto_day_cache: dict = {"at": 0.0, "day": "", "files": {}, "agg": {}, "large_agg": {}, "large": []}
+
+
+def _crypto_symbol(row: dict) -> str:
+    token = str(row.get("symbol") or "").upper().replace("-", "").replace("/", "")
+    if token.startswith("BTC"):
+        return "BTCUSDT"
+    if token.startswith("ETH"):
+        return "ETHUSDT"
+    return ""
+
+
+def _crypto_bucket() -> dict:
+    return {"buy": 0.0, "sell": 0.0, "buy_n": 0, "sell_n": 0}
+
+
+def _crypto_flow_view(agg: dict) -> dict:
+    out = {}
+    for key in ("BTCUSDT", "ETHUSDT", "ALL"):
+        bucket = agg.get(key) or _crypto_bucket()
+        buy, sell = float(bucket["buy"]), float(bucket["sell"])
+        out[key] = {
+            "buy": round(buy, 2),
+            "sell": round(sell, 2),
+            "net": round(buy - sell, 2),
+            "buy_n": int(bucket["buy_n"]),
+            "sell_n": int(bucket["sell_n"]),
+        }
+    return out
+
+
+def _crypto_add(agg: dict, row: dict) -> None:
+    side = row.get("side")
+    if side not in ("BUY", "SELL"):
+        return
+    symbol = _crypto_symbol(row)
+    if not symbol:
+        return
+    try:
+        money = float(row.get("notional_usd") or row.get("notional") or 0)
+    except (TypeError, ValueError):
+        return
+    if money <= 0:
+        return
+    for key in (symbol, "ALL"):
+        bucket = agg.setdefault(key, _crypto_bucket())
+        if side == "BUY":
+            bucket["buy"] += money
+            bucket["buy_n"] += 1
+        else:
+            bucket["sell"] += money
+            bucket["sell_n"] += 1
+
+
+def crypto_scan_today() -> dict:
+    """Scan today's Binance trade files. Keep running BUY/SELL totals and ≥$100K rows only."""
+    from quant_lab.crypto_live import CRYPTO_MIN, default_crypto_dir, iter_jsonl_zst, utc_day
+
+    day = utc_day()
+    now = time.time()
+    if _crypto_day_cache["day"] == day and now - float(_crypto_day_cache["at"] or 0) < 8:
+        return _crypto_day_cache
+    if _crypto_day_cache["day"] != day:
+        _crypto_day_cache.update(day=day, files={}, agg={}, large_agg={}, large=[])
+    folder = default_crypto_dir(ROOT) / day
+    files = _crypto_day_cache["files"]
+    agg = _crypto_day_cache["agg"]
+    large_agg = _crypto_day_cache.setdefault("large_agg", {})
+    large = _crypto_day_cache["large"]
+    if folder.is_dir():
+        try:
+            paths = sorted(folder.glob("trades-*.jsonl.zst"))
+            rebuild = False
+            for path in paths:
+                size = path.stat().st_size
+                prev = files.get(str(path)) or {}
+                if prev and size < int(prev.get("size") or 0):
+                    rebuild = True
+                    break
+            if rebuild:
+                files.clear()
+                agg.clear()
+                large_agg.clear()
+                large.clear()
+            for path in paths:
+                size = path.stat().st_size
+                prev = files.get(str(path)) or {"size": 0, "seen": 0}
+                if int(prev.get("size") or 0) == size and int(prev.get("seen") or 0) > 0:
+                    continue
+                seen = int(prev.get("seen") or 0) if size >= int(prev.get("size") or 0) else 0
+                n = 0
+                for row in iter_jsonl_zst(path):
+                    n += 1
+                    if n <= seen or not isinstance(row, dict):
+                        continue
+                    _crypto_add(agg, row)
+                    if row.get("side") in ("BUY", "SELL") and float(row.get("notional_usd") or row.get("notional") or 0) >= float(CRYPTO_MIN):
+                        _crypto_add(large_agg, row)
+                        large.append(row)
+                files[str(path)] = {"size": size, "seen": n}
+        except Exception:  # noqa: BLE001
+            pass
+    large.sort(key=lambda r: float(r.get("exchange_ts") or r.get("receive_ts") or 0), reverse=True)
+    _crypto_day_cache["at"] = now
+    return _crypto_day_cache
+
+
+def crypto_today_large_trades() -> list[dict]:
+    """今天已落盘的 ≥$100K 大单。只读 recorder 文件，不改录制；读失败就退回 latest.json 里的最近一截。"""
+    return list(crypto_scan_today().get("large") or [])
+
+
+def seed_demo_crypto_day() -> None:
+    """演示页用：把一小段假成交写进 latest.json 的实时合计，不落原始成交文件。"""
+    from quant_lab.crypto_live import default_crypto_dir, et_day, flow_view
+
+    folder = default_crypto_dir(ROOT)
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / "latest.json"
+    try:
+        current = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+    except Exception:  # noqa: BLE001
+        current = {}
+    if isinstance(current, dict) and current.get("flow_source") == "demo-live" and "structure" not in current:
+        return
+    now = time.time()
+    samples = [
+        ("BTCUSDT", "BUY", 97240.0, 0.40, now - 80),
+        ("ETHUSDT", "SELL", 3412.0, 8.0, now - 70),
+        ("BTCUSDT", "SELL", 97210.0, 1.10, now - 60),
+        ("ETHUSDT", "BUY", 3414.0, 12.0, now - 50),
+        ("BTCUSDT", "BUY", 97210.0, 4.40, now - 40),
+        ("ETHUSDT", "SELL", 3410.2, 54.3, now - 30),
+        ("BTCUSDT", "SELL", 97180.5, 2.68, now - 20),
+        ("ETHUSDT", "BUY", 3415.0, 38.7, now - 10),
+    ]
+    agg: dict = {}
+    large = []
+    for symbol, side, price, size, ts in samples:
+        money = round(price * size, 2)
+        row = {"symbol": symbol, "side": side, "price": price, "size": size, "notional_usd": money, "exchange_ts": ts, "receive_ts": ts, "exchange": "BINANCE"}
+        for key in (symbol, "ALL"):
+            bucket = agg.setdefault(key, {"buy": 0.0, "sell": 0.0, "buy_n": 0, "sell_n": 0})
+            if side == "BUY":
+                bucket["buy"] += money
+                bucket["buy_n"] += 1
+            else:
+                bucket["sell"] += money
+                bucket["sell_n"] += 1
+        if money >= 100_000:
+            large.append(row)
+    large.sort(key=lambda r: float(r["exchange_ts"]), reverse=True)
+    payload = dict(current) if isinstance(current, dict) else {}
+    payload.update({
+        "ok": True, "source": "binance", "status": payload.get("status") or "live",
+        "updated_at": now, "flow": flow_view(agg), "flow_day": et_day(now),
+        "flow_tz": "America/New_York", "flow_source": "demo-live",
+        "large_trades": large, "persist": False,
+    })
+    payload.pop("structure", None)
+    path.write_text(json.dumps(payload, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+
+
 def crypto_payload() -> dict:
     """Latest Binance BTC/ETH snapshot written by the separate recorder. Never talks to Alpaca."""
     try:
-        return read_latest_payload(ROOT)
+        payload = read_latest_payload(ROOT)
     except Exception:  # noqa: BLE001
-        return empty_crypto_payload()
+        payload = empty_crypto_payload()
+    payload = dict(payload)
+    rows = payload.get("large_trades") if isinstance(payload.get("large_trades"), list) else []
+    payload["large_count"] = len(rows)
+    if isinstance(payload.get("flow"), dict):
+        payload["flow_source"] = payload.get("flow_source") or "binance-live"
+    return payload
 
 
 def ensure_crypto_recorder() -> None:
@@ -1343,6 +1530,40 @@ def ensure_crypto_recorder() -> None:
         return
 
 
+def oi_walls_payload(symbols: list[str] | None = None) -> dict:
+    """Call/Put Wall = 近 60 天到期里未平仓最多的行权价。只读仓库 options_chain 汇总，缺文件或缺字段就留空，不补造。"""
+    import csv
+
+    names = [str(t).upper() for t in (symbols or current_watchlist())]
+    walls: dict[str, dict] = {}
+    as_ofs: list[str] = []
+    folder = ROOT / "data" / "options_chain"
+    for t in names:
+        row = {"call_wall": None, "put_wall": None, "spot": None, "as_of": "", "scope": "nearest_60d"}
+        path = folder / f"{t}.csv"
+        if path.is_file():
+            try:
+                with path.open(encoding="utf-8-sig", newline="") as f:
+                    rows = list(csv.DictReader(f))
+                last = rows[-1] if rows else {}
+                def _num(v):
+                    try:
+                        x = float(v)
+                    except (TypeError, ValueError):
+                        return None
+                    return x if x > 0 else None
+                row["call_wall"] = _num(last.get("Call墙"))
+                row["put_wall"] = _num(last.get("Put墙"))
+                row["spot"] = _num(last.get("现价"))
+                row["as_of"] = str(last.get("日期") or "")
+                if row["as_of"]:
+                    as_ofs.append(row["as_of"])
+            except Exception:  # noqa: BLE001
+                pass
+        walls[t] = row
+    return {"scope": "nearest_60d", "as_of": max(as_ofs) if as_ofs else "", "walls": walls}
+
+
 def live_state_payload(source) -> dict:
     base = filter_watchlist_state(source.state())
     walls = fv.sanitize_walls(base.get("gex_walls") or {})
@@ -1355,7 +1576,8 @@ def live_state_payload(source) -> dict:
                    "flow": flow_payload(source, base),
                    "dark_flow": dark_flow_payload(source),
                    "watchlist": current_watchlist(),
-                   "crypto": crypto_payload()}
+                   "crypto": crypto_payload(),
+                   "oi_walls": oi_walls_payload()}
 
 
 def warming_state_payload() -> dict:
@@ -1472,6 +1694,31 @@ def live_state_bytes(source) -> bytes:
     return body
 
 
+BOT_ORIGIN = "http://127.0.0.1:8767"
+BOT_TIMEOUT = 2.5
+BOT_CHAT_TIMEOUT = 8.0
+
+
+def bot_proxy(method: str, path: str, body: bytes | None = None, content_type: str = "") -> tuple[int, str, bytes]:
+    """把 /bot/* 转到本机 SQRC BOT。超时或连不上只返回未连接，绝不拖住 8765。"""
+    import urllib.error
+    import urllib.request
+
+    dest = BOT_ORIGIN + path
+    timeout = BOT_CHAT_TIMEOUT if path.startswith("/api/chat") else BOT_TIMEOUT
+    req = urllib.request.Request(dest, data=body, method=method)
+    if content_type:
+        req.add_header("Content-Type", content_type)
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            raw = resp.read()
+            kind = resp.headers.get("Content-Type") or "application/json"
+            return resp.status, kind, raw
+    except Exception:  # noqa: BLE001
+        payload = json.dumps({"ok": False, "error": "SQRC BOT 未连接"}, ensure_ascii=False).encode()
+        return 502, "application/json", payload
+
+
 def hosts(port: int) -> set[str]:
     """允许的网址：本机，加上用户自己 Tailscale 网络里的这台电脑（手机用，WINDOW_HOST 由 window.ps1 给）。
 
@@ -1515,6 +1762,12 @@ def server(source, port: int) -> ThreadingHTTPServer:
             path0 = self.path.split("?", 1)[0]
             if path0 == "/":
                 return self.reply(200, "text/html; charset=utf-8", page.read_bytes())
+            if path0 == "/bot" or path0.startswith("/bot/"):
+                dest = path0[4:] or "/"
+                if self.path.find("?") >= 0:
+                    dest += self.path[self.path.find("?"):]
+                code, kind, body = bot_proxy("GET", dest)
+                return self.reply(code, kind, body)
             asset = perspective_asset(self.path)
             if asset:
                 kind, body = asset
@@ -1574,6 +1827,12 @@ def server(source, port: int) -> ThreadingHTTPServer:
             if not self._host_ok():
                 return self.reply(403, "text/plain", b"")
             path = self.path.split("?", 1)[0]
+            if path == "/bot" or path.startswith("/bot/"):
+                length = int(self.headers.get("Content-Length") or 0)
+                raw = self.rfile.read(length) if length > 0 else b""
+                dest = path[4:] or "/"
+                code, kind, body = bot_proxy("POST", dest, raw, self.headers.get("Content-Type") or "application/json")
+                return self.reply(code, kind, body)
             body = self._read_json()
             if path == "/api/watchlist/add":
                 code, got = add_watch_symbol(body.get("symbol") or body.get("ticker"))
@@ -1732,6 +1991,7 @@ def main() -> int:
     a = ap.parse_args()
     if a.demo:
         source = Demo()
+        seed_demo_crypto_day()
     else:
         source = lt.Tape(dark_names())
         source.set_watchlist(current_watchlist())
