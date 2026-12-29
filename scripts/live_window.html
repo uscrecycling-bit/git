@@ -41,7 +41,9 @@ main[data-tab=d] #so,main[data-tab=o] #sd,main[data-tab=t] #so,main[data-tab=t] 
 main[data-tab=d] #so,main[data-tab=o] #sd{display:none}
 main[data-tab=d] #scrypto,main[data-tab=o] #scrypto,main[data-tab=t] #scrypto{display:none}
 main[data-tab=c] #so,main[data-tab=c] #sd{display:none}
-#scrypto,#srank,#saichat{display:none}
+#scrypto,#srank,#saichat,#sfutu{display:none}
+main[data-tab=f] #so,main[data-tab=f] #sd,main[data-tab=f] #scrypto,main[data-tab=f] #srank{display:none}
+main[data-tab=f] #sfutu{display:flex}
 main[data-tab=c] #scrypto{display:flex}
 main[data-tab=r] #so,main[data-tab=r] #sd,main[data-tab=r] #scrypto{display:none}
 main[data-tab=r] #srank{display:flex}
@@ -397,7 +399,7 @@ html,body{max-width:100%;overflow-x:hidden}
 <nav><button type="button" id="fall" class="on" title="显示全部股票">全部</button><button type="button" id="fw" title="只看自选股">自选</button><button id="top" title="只看 SPY、QQQ、IWM、SMH、TSLA、SPCX，声音也只为它们响">重点</button><button id="act" title="只看方向清晰（中/高置信）、非场内对敲、报价新鲜且金额 ≥1000 万的大单">异常大单</button><button id="filters" aria-expanded="false" aria-controls="fmore" title="展开或收起更多筛选和设置">筛选<span id="fbadge"></span></button><span id="fmore"><button id="nofr" title="隐藏场内 FLOOR、对敲 CROSS 和展期/移仓的期权单；净流柱同步更新">藏场内/展期</button><button id="oneleg" title="只看只有一条腿的期权单，隐藏多腿价差等组合；不影响暗池">仅单腿</button><button id="byamt" title="按金额从大到小排；关闭时按时间，最新在前">按金额</button><select id="pick" aria-label="选股票"><option value="">全部股票</option></select><button id="sound">声音：关</button></span></nav>
 </header>
 <div id="stickynav"><div id="mkt" hidden aria-label="大盘状态"><div id="mktpills"></div><div id="mktgex" hidden aria-label="SPY Gamma"></div></div>
-<div id="tabs"><button data-t="o" class="on">期权</button><button data-t="r">排行</button><button data-t="d">暗池</button><button data-t="c">加密</button><button data-t="a">AI</button></div></div>
+<div id="tabs"><button data-t="o" class="on">期权</button><button data-t="r">排行</button><button data-t="d">暗池</button><button data-t="f">富途</button><button data-t="c">加密</button><button data-t="a">AI</button></div></div>
 <div id="tide" aria-label="QQQ and SPY bull vs bear premium">
 <div class="tide-etf" id="tideQQQ"><b class="tk">QQQ</b><div class="tide-bar" aria-hidden="true"><i class="c" style="width:50%"></i><i class="p" style="width:50%"></i></div><span class="bull">BULL —</span><span class="bear">BEAR —</span><b class="num net">—</b></div>
 <div class="tide-etf" id="tideSPY"><b class="tk">SPY</b><div class="tide-bar" aria-hidden="true"><i class="c" style="width:50%"></i><i class="p" style="width:50%"></i></div><span class="bull">BULL —</span><span class="bear">BEAR —</span><b class="num net">—</b></div>
@@ -409,6 +411,7 @@ html,body{max-width:100%;overflow-x:hidden}
 <button type="button" data-t="o" class="on">Options</button>
 <button type="button" data-t="r">排行</button>
 <button type="button" data-t="d">Dark Pool</button>
+<button type="button" data-t="f">富途</button>
 <button type="button" data-t="c">Crypto</button>
 <button type="button" data-t="a">AI</button>
 </aside>
@@ -457,6 +460,10 @@ html,body{max-width:100%;overflow-x:hidden}
 <div id="cryptotide" hidden></div>
 <div id="cryptosum">crypto offline</div>
 <div class="list" id="cryptolist"><table id="cryptotable"><thead><tr><th>Time ET</th><th>Symbol</th><th class="r">Price</th><th class="r">Notional</th><th>Side</th></tr></thead><tbody id="cryptobody"></tbody></table></div>
+</section>
+<section id="sfutu" aria-label="富途期权特大单"><h2><b>富途特大单</b> <span class="dim" id="futustat"></span></h2>
+<div class="sum"><table><thead><tr><th>今日单腿</th><th class="r">BULL</th><th class="r">BEAR</th><th class="r">?</th><th class="r">组合</th></tr></thead><tbody id="futusum"></tbody></table></div>
+<div class="list" id="futulist"><table><thead><tr><th>时间 ET</th><th>方向</th><th>合约</th><th class="r">张数</th><th class="r">金额</th><th class="r">买价/成交/卖价</th></tr></thead><tbody id="futubody"></tbody></table></div>
 </section>
 <section id="saichat" aria-label="SQRC BOT">
 <iframe id="aiframe" title="SQRC BOT" src="about:blank"></iframe>
@@ -1111,8 +1118,8 @@ $('ot').onkeydown=e=>{if(e.key==='Enter'||e.key===' '){const tr=e.target.closest
 ['o','d'].forEach(k=>$(k).onclick=e=>{if(e.target.closest('[data-ov]'))return;const t=e.target.closest('tr[data-id]');if(!t)return;if(k==='o'&&t.dataset.combo){const id=t.dataset.combo;if(openCombo.has(id))openCombo.delete(id);else openCombo.add(id);redraw();return}show(Number(t.dataset.id),k)});
 $('pick').onchange=e=>{pick=e.target.value;redraw();badge()};
 $('sound').onclick=e=>{sound=!sound;if(sound){ctx=ctx||new AudioContext();ctx.resume();beep()}e.target.textContent='声音：'+(sound?'开':'关');e.target.classList.toggle('on',sound);badge()};
-function paintTab(t){if(t==='ai')t='a';t=t==='o'||t==='d'||t==='c'||t==='r'||t==='a'?t:'o';document.querySelectorAll('#tabs button,#sidenav button').forEach(x=>x.classList.toggle('on',x.dataset.t===t));const m=document.querySelector('main');if(m)m.dataset.tab=t;document.body.dataset.tab=t;try{localStorage.setItem('sqrc_kanpan_tab',t)}catch(e){}if(typeof pspResize==='function')requestAnimationFrame(()=>pspResize());return t}
-function setTab(t){t=paintTab(t);if(t==='a'&&typeof openAI==='function')openAI()}
+function paintTab(t){if(t==='ai')t='a';t=t==='o'||t==='d'||t==='c'||t==='r'||t==='a'||t==='f'?t:'o';document.querySelectorAll('#tabs button,#sidenav button').forEach(x=>x.classList.toggle('on',x.dataset.t===t));const m=document.querySelector('main');if(m)m.dataset.tab=t;document.body.dataset.tab=t;try{localStorage.setItem('sqrc_kanpan_tab',t)}catch(e){}if(typeof pspResize==='function')requestAnimationFrame(()=>pspResize());return t}
+function setTab(t){t=paintTab(t);if(t==='a'&&typeof openAI==='function')openAI();if(t==='f'&&typeof loadFutu==='function')loadFutu()}
 document.querySelectorAll('#tabs button,#sidenav button').forEach(b=>b.onclick=()=>setTab(b.dataset.t));
 try{const p=new URLSearchParams(location.search);const q=p.get('ai')==='1'?'a':p.get('view');paintTab(q||localStorage.getItem('sqrc_kanpan_tab')||'o')}catch(e){paintTab('o')}
 bindTapeScroll('o');bindTapeScroll('d');bindTapeScroll('c');
@@ -1571,5 +1578,14 @@ function openAI(){
  frame.onload=()=>hideBotDual(frame);
  frame.src='/bot/';
 }
+let futuBusy=false;
+function futuLeg(r){return r.leg==='multi'?'组合':r.direction}
+function paintFutu(d){const rows=d.rows||[],age=d.age==null?'':' · '+(d.age<90?Math.round(d.age)+' 秒':Math.round(d.age/60)+' 分钟')+'前更新';
+$('futustat').textContent=d.message+(d.detail?'：'+d.detail:'')+age+(d.truncated?' · 名单太长，只显示较新的部分':'');
+$('futusum').replaceChildren(...(d.summary||[]).map(x=>row([[x.symbol],[x.bull_n?x.bull_n+' · '+money(x.bull):'0','r bull'],[x.bear_n?x.bear_n+' · '+money(x.bear):'0','r bear'],[String(x.unknown_n),'r dim'],[String(x.multi_n),'r dim']])));
+$('futubody').replaceChildren(...rows.slice(0,500).map(x=>{const f=futuLeg(x),px=v=>v==null?'—':String(v);return row([[x.time],[f,f==='BULL'?'bull':f==='BEAR'?'bear':'dim'],[x.symbol+' '+x.expiry.slice(5)+' '+px(x.strike)+(x.type==='CALL'?'C':x.type==='PUT'?'P':'?')+(x.tags.length?' '+x.tags.join('/'):'')],[String(x.size),'r'],[money(x.premium),'r'],[px(x.bid)+' / '+px(x.price)+' / '+px(x.ask),'r dim']])}));
+if(!rows.length)$('futubody').append(row([[d.state==='ok'?'今天还没有特大单':'没有数据']],'dim'))}
+async function loadFutu(){if(futuBusy||document.hidden||document.body.dataset.tab!=='f')return;futuBusy=true;try{const r=await fetch('/api/futu_options',{cache:'no-store'});if(!r.ok)throw new Error('HTTP '+r.status);paintFutu(await r.json())}catch(e){$('futustat').textContent='看盘没有回应，稍后自动重试'}finally{futuBusy=false}}
+setInterval(loadFutu,15000);loadFutu();
 if(document.body.dataset.tab==='a')openAI();
 </script></body></html>
