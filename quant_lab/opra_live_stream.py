@@ -1,0 +1,306 @@
+"""Local OPRA websocket for SQRC看盘.
+
+Subscribes option trades with `*` (full tape for OCIM-01 candidates) and option
+quotes for the dynamic slot set. Quote `*` is rejected by Alpaca (error 413).
+If the single OPRA connection is busy, the caller keeps REST polling.
+
+Keys are read from the environment and never logged.
+Observation only. PRODUCTION_WEIGHT stays 0.0.
+"""
+from __future__ import annotations
+
+import os
+import threading
+import time
+from typing import Callable
+
+from quant_lab.ocim_v3.constants import PRODUCTION_WEIGHT
+from quant_lab.quote_slot_allocator import QuoteSlotAllocator, slot_budget
+
+assert PRODUCTION_WEIGHT == 0.0
+
+OPRA_URL = "wss://stream.data.alpaca.markets/v1beta1/opra"
+SUBSCRIBE_BATCH = 80
+SUBSCRIBE_GAP_S = 0.05
+RECONNECT_MIN_S = 1.0
+RECONNECT_MAX_S = 30.0
+
+
+def ws_enabled() -> bool:
+    raw = os.environ.get("LIVE_WINDOW_OPRA_WS", "1").strip()
+    return raw not in {"0", "false", "False", "off", "OFF"}
+
+
+def _msg_ts_ns(value) -> int | None:
+    if value is None:
+        return None
+    if hasattr(value, "to_unix_nano"):
+        try:
+            return int(value.to_unix_nano())
+        except Exception:
+            pass
+    if isinstance(value, int):
+        return value
+    try:
+        from quant_lab.live_nbbo import parse_quote_ns
+        return parse_quote_ns(value)
+    except Exception:
+        return None
+
+
+class OpraLiveStream:
+    """One OPRA socket: trades `*`, quotes = allocator slots, diff subscribe."""
+
+    def __init__(
+        self,
+        allocator: QuoteSlotAllocator,
+        *,
+        on_trade: Callable[[dict], None] | None = None,
+        on_quote: Callable[[dict], None] | None = None,
+        on_status: Callable[[str, str], None] | None = None,
+        connect: Callable | None = None,
+        pack: Callable | None = None,
+        unpack: Callable | None = None,
+    ):
+        self.allocator = allocator
+        self.on_trade = on_trade
+        self.on_quote = on_quote
+        self.on_status = on_status
+        self._connect = connect
+        self._pack = pack
+        self._unpack = unpack
+        self._ws = None
+        self._lock = threading.Lock()
+        self._subs: set[str] = set()
+        self._stop = threading.Event()
+        self._thread: threading.Thread | None = None
+        self.connected = False
+        self.last_error = ""
+        self.trades_seen = 0
+        self.quotes_seen = 0
+        self._last_sub_at = 0.0
+
+    def start(self) -> None:
+        if not ws_enabled():
+            return
+        if not os.environ.get("APCA_API_KEY_ID") or not os.environ.get("APCA_API_SECRET_KEY"):
+            return
+        if self._thread and self._thread.is_alive():
+            return
+        self._stop.clear()
+        self._thread = threading.Thread(target=self._run, name="opra-live-stream", daemon=True)
+        self._thread.start()
+
+    def stop(self) -> None:
+        self._stop.set()
+        ws = self._ws
+        if ws is not None:
+            try:
+                ws.close()
+            except Exception:
+                pass
+
+    def sync_quotes(self) -> tuple[int, int]:
+        """Diff-based subscribe/unsubscribe. Never exceeds the allocator budget."""
+        ws = self._ws
+        if ws is None or not self.connected:
+            return 0, 0
+        now = time.time()
+        if now - self._last_sub_at < SUBSCRIBE_GAP_S:
+            return 0, 0
+        add, drop = self.allocator.diff_against(self._subs)
+        budget = min(self.allocator.budget, slot_budget() if self.allocator.budget else slot_budget())
+        # After applying the diff the subscription count must stay <= budget.
+        projected = (self._subs - set(drop)) | set(add)
+        if len(projected) > budget:
+            overflow = sorted(projected - set(self.allocator.current()))
+            drop = sorted(set(drop) | set(overflow[: max(0, len(projected) - budget)]))
+            projected = (self._subs - set(drop)) | set(add)
+            if len(projected) > budget:
+                add = add[: max(0, budget - len(self._subs - set(drop)))]
+        if not add and not drop:
+            return 0, 0
+        try:
+            pack = self._pack or _pack
+            with self._lock:
+                if drop:
+                    for i in range(0, len(drop), SUBSCRIBE_BATCH):
+                        ws.send_binary(pack({"action": "unsubscribe", "quotes": drop[i:i + SUBSCRIBE_BATCH]}))
+                        self._subs.difference_update(drop[i:i + SUBSCRIBE_BATCH])
+                if add:
+                    for i in range(0, len(add), SUBSCRIBE_BATCH):
+                        batch = add[i:i + SUBSCRIBE_BATCH]
+                        if len(self._subs) + len(batch) > budget:
+                            batch = batch[: max(0, budget - len(self._subs))]
+                        if not batch:
+                            break
+                        ws.send_binary(pack({"action": "subscribe", "quotes": batch}))
+                        self._subs.update(batch)
+            self._last_sub_at = now
+            return len(add), len(drop)
+        except Exception as exc:
+            self.last_error = type(exc).__name__
+            self._note("error", self.last_error)
+            return 0, 0
+
+    def handle_messages(self, messages) -> None:
+        if isinstance(messages, dict):
+            messages = [messages]
+        for msg in messages or ():
+            if not isinstance(msg, dict):
+                continue
+            kind = msg.get("T")
+            if kind == "q":
+                self._handle_quote(msg)
+            elif kind == "t":
+                self._handle_trade(msg)
+            elif kind == "error":
+                self.last_error = str(msg.get("msg") or msg.get("code") or "error")[:160]
+                self._note("error", self.last_error)
+
+    def _handle_quote(self, msg: dict) -> None:
+        symbol = msg.get("S")
+        q_ns = _msg_ts_ns(msg.get("t"))
+        if not symbol or q_ns is None:
+            return
+        self.quotes_seen += 1
+        if self.on_quote:
+            self.on_quote({
+                "symbol": symbol,
+                "bid": msg.get("bp"),
+                "ask": msg.get("ap"),
+                "bid_size": msg.get("bs"),
+                "ask_size": msg.get("as"),
+                "quote_ts": int(q_ns),
+                "quote_source": "live_ws",
+            })
+
+    def _handle_trade(self, msg: dict) -> None:
+        symbol = msg.get("S")
+        t_ns = _msg_ts_ns(msg.get("t"))
+        if not symbol or t_ns is None:
+            return
+        self.trades_seen += 1
+        price = msg.get("p")
+        size = msg.get("s")
+        try:
+            premium = float(price) * float(size) * 100.0
+        except (TypeError, ValueError):
+            premium = 0.0
+        if self.on_trade:
+            self.on_trade({
+                "symbol": symbol,
+                "price": price,
+                "size": size,
+                "premium": premium,
+                "time": t_ns,
+                "ns": int(t_ns),
+                "codes": msg.get("c") or "",
+                "exchange": msg.get("x"),
+                "trade_id": None if msg.get("i") in (None, "") else str(msg.get("i")),
+                "multi": False,
+            })
+
+    def _note(self, status: str, detail: str = "") -> None:
+        if self.on_status:
+            try:
+                self.on_status(status, detail)
+            except Exception:
+                pass
+
+    def _run(self) -> None:
+        backoff = RECONNECT_MIN_S
+        while not self._stop.is_set():
+            try:
+                self._session()
+                backoff = RECONNECT_MIN_S
+            except Exception as exc:
+                self.connected = False
+                self.last_error = type(exc).__name__
+                self._note("disconnected", self.last_error)
+                self._stop.wait(backoff)
+                backoff = min(RECONNECT_MAX_S, backoff * 2.0)
+
+    def _session(self) -> None:
+        key = os.environ.get("APCA_API_KEY_ID", "")
+        secret = os.environ.get("APCA_API_SECRET_KEY", "")
+        if not key or not secret:
+            raise RuntimeError("missing_alpaca_keys")
+        connect = self._connect or _connect
+        pack = self._pack or _pack
+        unpack = self._unpack or _unpack
+        ws = connect(OPRA_URL)
+        self._ws = ws
+        try:
+            def read():
+                raw = ws.recv()
+                return unpack(raw)
+
+            def expect(kind: str):
+                got = read()
+                rows = got if isinstance(got, list) else [got]
+                if any(isinstance(m, dict) and m.get("T") == "error" for m in rows):
+                    code = next((m.get("code") for m in rows if isinstance(m, dict) and m.get("T") == "error"), "unknown")
+                    raise ConnectionError(f"opra_error_{code}")
+                if not any(isinstance(m, dict) and m.get("T") == kind for m in rows):
+                    raise ConnectionError("opra_handshake")
+
+            expect("success")
+            with self._lock:
+                ws.send_binary(pack({"action": "auth", "key": key, "secret": secret}))
+            expect("success")
+            with self._lock:
+                ws.send_binary(pack({"action": "subscribe", "trades": ["*"]}))
+            expect("subscription")
+            self.connected = True
+            self.last_error = ""
+            self._subs = set()
+            self._note("connected", "")
+            self.allocator.maybe_rotate(force=True)
+            self.sync_quotes()
+            while not self._stop.is_set():
+                try:
+                    payload = read()
+                except Exception as exc:
+                    name = type(exc).__name__
+                    if "Timeout" in name:
+                        try:
+                            ws.ping()
+                        except Exception:
+                            raise
+                        self.allocator.maybe_rotate()
+                        self.sync_quotes()
+                        continue
+                    raise
+                rows = payload if isinstance(payload, list) else [payload]
+                self.handle_messages(rows)
+                self.allocator.maybe_rotate()
+                self.sync_quotes()
+        finally:
+            self.connected = False
+            self._ws = None
+            self._subs = set()
+            try:
+                ws.close()
+            except Exception:
+                pass
+
+
+def _connect(url: str):
+    import websocket
+
+    return websocket.create_connection(url, header=["Content-Type: application/msgpack"], timeout=30)
+
+
+def _pack(payload: dict) -> bytes:
+    import msgpack
+
+    return msgpack.packb(payload)
+
+
+def _unpack(raw):
+    import msgpack
+
+    if isinstance(raw, str):
+        raw = raw.encode("utf-8")
+    return msgpack.unpackb(raw, raw=False, strict_map_key=False)

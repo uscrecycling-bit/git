@@ -8,6 +8,10 @@ quant_lab/crypto_feed.py
 quant_lab/crypto_archive.py
 quant_lab/live_tape.py
 quant_lab/live_nbbo.py
+quant_lab/quote_slot_allocator.py
+quant_lab/option_quote_backfill.py
+quant_lab/opra_live_stream.py
+quant_lab/live_quote_engine.py
 quant_lab/quote_coverage.py
 quant_lab/stream_health.py
 quant_lab/nbbo_archive.py
@@ -39,6 +43,7 @@ scripts/live_window.html
 scripts/crypto_recorder.py
 scripts/crypto_archive.py
 scripts/nbbo_archive.py
+scripts/option_quote_recompute.py
 scripts/recording_cleanup.py
 quant_lab/recording_cleanup.py
 scripts/vendor/perspective/VERSION

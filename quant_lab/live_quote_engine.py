@@ -1,0 +1,488 @@
+"""Glue OPRA live quotes, slot allocation, and REST backfill onto Tape.
+
+Observation only. PRODUCTION_WEIGHT stays 0.0. Unresolved direction stays unk.
+"""
+from __future__ import annotations
+
+import threading
+import time
+
+import pandas as pd
+
+from quant_lab.live_nbbo import QUOTE_HISTORY_MAX, append_quote_history, ticker_of_contract
+from quant_lab.ocim_v3.constants import PRODUCTION_WEIGHT
+from quant_lab.opra_live_stream import OpraLiveStream, ws_enabled
+from quant_lab.option_quote_backfill import (
+    DEFAULT_PENDING_MAX,
+    SOURCE_LIVE_WS,
+    SOURCE_NONE,
+    QuoteBackfillService,
+    lag_tolerance_ms,
+    pending_wait_ms,
+    quote_lag_ms,
+    short_quote_source,
+    usable_for_direction,
+    watchlist_ticker,
+)
+from quant_lab.quote_slot_allocator import QuoteSlotAllocator, slot_budget
+
+assert PRODUCTION_WEIGHT == 0.0
+
+QUOTE_RING_MAX_CONTRACTS = 2500
+COVERAGE_RING = 20_000
+
+
+class LiveQuoteEngine:
+    def __init__(self, tape):
+        self.tape = tape
+        self.allocator = QuoteSlotAllocator(budget=slot_budget())
+        self.backfill = QuoteBackfillService(on_result=self._on_backfill)
+        self.stream = OpraLiveStream(
+            self.allocator,
+            on_trade=self._on_ws_trade,
+            on_quote=self._on_ws_quote,
+            on_status=self._on_ws_status,
+        )
+        self._lock = threading.Lock()
+        self.recorded_n = 0
+        self.live_covered_n = 0
+        self.backfill_covered_n = 0
+        self._seen_keys: set[str] = set()
+        self._seen_order: list[str] = []
+        self._pending: dict[str, dict] = {}
+        self._pending_lock = threading.Lock()
+        self._flush_stop = threading.Event()
+        self._flush_thread: threading.Thread | None = None
+        self.started = False
+        self.coverage_ws = 0
+        self.coverage_rest = 0
+        self.coverage_none = 0
+
+    def start(self) -> None:
+        if self.started:
+            return
+        self.started = True
+        self.backfill.start()
+        self._flush_stop.clear()
+        self._flush_thread = threading.Thread(target=self._flush_loop, name="option-quote-pending", daemon=True)
+        self._flush_thread.start()
+        if ws_enabled():
+            self.stream.start()
+
+    def stop(self) -> None:
+        self._flush_stop.set()
+        self.flush_pending(force=True)
+        self.stream.stop()
+        self.backfill.stop()
+
+    def hold_pending(self, trade: dict, *, ns: int, premium: float, received_at: int) -> None:
+        symbol = str(trade.get("symbol") or "")
+        price, size = trade.get("price"), trade.get("size")
+        if not symbol or price is None or size is None:
+            return
+        key = f"{symbol}|{int(ns)}|{float(price):.8f}|{int(float(size))}"
+        item = {
+            "key": key,
+            "trade": dict(trade),
+            "ns": int(ns),
+            "premium": float(premium or 0.0),
+            "received_at": int(received_at),
+            "held_at": time.time(),
+        }
+        with self._pending_lock:
+            if key in self._pending:
+                return
+            if len(self._pending) >= DEFAULT_PENDING_MAX:
+                # Fail open: write the oldest pending trade with no quote rather than drop it.
+                oldest_key = min(self._pending, key=lambda k: self._pending[k]["held_at"])
+                oldest = self._pending.pop(oldest_key)
+                self._write_complete(oldest, quote=None, source=SOURCE_NONE)
+            self._pending[key] = item
+        self.backfill.enqueue({
+            "symbol": symbol, "ns": int(ns), "price": float(price), "size": float(size),
+            "premium": float(premium or 0.0),
+        })
+        self.allocator.note_trade(symbol, premium=float(premium or 0.0), trade_ns=int(ns), big=float(premium or 0.0) >= 250_000.0)
+
+    def flush_pending(self, *, force: bool = False) -> int:
+        now = time.time()
+        limit = pending_wait_ms() / 1000.0
+        due = []
+        with self._pending_lock:
+            for key, item in list(self._pending.items()):
+                if force or (now - item["held_at"]) >= limit:
+                    due.append(self._pending.pop(key))
+        for item in due:
+            self._write_complete(item, quote=None, source=SOURCE_NONE)
+        return len(due)
+
+    def _flush_loop(self) -> None:
+        while not self._flush_stop.wait(0.05):
+            try:
+                self.flush_pending()
+            except Exception:
+                pass
+
+    def _write_complete(self, item: dict, *, quote: dict | None, source: str) -> None:
+        tape = self.tape
+        trade = dict(item["trade"])
+        trade["time"] = item["ns"]
+        trade["premium"] = item["premium"]
+        source = short_quote_source(source if quote else SOURCE_NONE)
+        bid = ask = q_ns = None
+        lag = None
+        usable = False
+        if quote and quote.get("bid") is not None and quote.get("ask") is not None and quote.get("quote_ts") is not None:
+            bid, ask, q_ns = float(quote["bid"]), float(quote["ask"]), int(quote["quote_ts"])
+            lag = quote_lag_ms(item["ns"], q_ns)
+            usable = usable_for_direction(item["ns"], q_ns)
+            source = short_quote_source(quote.get("quote_source") or source)
+        # One write. Direction uses the quote only inside the lag gate.
+        if hasattr(tape, "ocim01") and tape.ocim01 is not None:
+            try:
+                from quant_lab.ocim_v3.recording import build_record
+                rec = build_record(
+                    source="live_8765",
+                    symbol=trade.get("symbol"),
+                    price=trade.get("price"),
+                    size=trade.get("size"),
+                    execution_ts=item["ns"],
+                    received_at=item["received_at"],
+                    condition=trade.get("codes"),
+                    exchange=trade.get("exchange"),
+                    trade_id=trade.get("trade_id"),
+                    bid=bid if usable or source == "ws" else None,
+                    ask=ask if usable or source == "ws" else None,
+                    quote_ts=q_ns if usable or source == "ws" else None,
+                    display_min=200_000.0,
+                )
+                rec["quote_source"] = source if quote else SOURCE_NONE
+                rec["quote_lag_ms"] = lag
+                rec["bid"] = bid
+                rec["ask"] = ask
+                rec["quote_ts"] = q_ns
+                side = "unk"
+                if usable and hasattr(tape, "_record_side"):
+                    side = tape._record_side(trade.get("symbol"), trade, item["ns"], bid, ask, q_ns, True)
+                    # Rest quotes inside the lag gate may sit after the trade; classify on price vs bid/ask.
+                    if side == "unk" and bid is not None and ask is not None and ask > bid:
+                        where = (float(trade.get("price")) - bid) / (ask - bid)
+                        right = ""
+                        try:
+                            from quant_lab import option_flow as of
+                            matched = of.OCC.match(str(trade.get("symbol") or ""))
+                            right = matched[3] if matched else ""
+                        except Exception:
+                            right = ""
+                        if abs(where - 0.5) < 0.1:
+                            side = "mid"
+                        elif where >= 0.5:
+                            side = "bull" if right == "C" else "bear"
+                        else:
+                            side = "bear" if right == "C" else "bull"
+                rec["side"] = side if usable else "unk"
+                tape.ocim01.upsert(rec)
+                tape._ocim01_dirty = True
+            except Exception:
+                pass
+        self.note_recorded_trade(
+            {"symbol": trade.get("symbol"), "ns": item["ns"], "price": trade.get("price"),
+             "size": trade.get("size"), "premium": item["premium"]},
+            live_quote=source == "ws",
+            quote_source=source if quote else SOURCE_NONE,
+        )
+
+    def refresh_context(self) -> None:
+        tape = self.tape
+        spots = {}
+        try:
+            for ticker, path in (tape.paths or {}).items():
+                if len(path):
+                    spots[str(ticker)] = float(path.iloc[-1])
+        except Exception:
+            spots = {}
+        try:
+            root_of = tape.snapshot_names()[2]
+        except Exception:
+            root_of = {}
+        self.allocator.set_context(day=getattr(tape, "opt_day", None), spots=spots, root_of=root_of)
+        seeds = []
+        try:
+            seeds.extend(list(getattr(tape, "prewarmed", ()) or ()))
+            seeds.extend(list(getattr(tape, "quote_watch", ()) or ()))
+        except Exception:
+            pass
+        if seeds:
+            self.allocator.seed(seeds)
+
+    def rotate_and_sync(self) -> None:
+        self.refresh_context()
+        alloc = self.allocator.maybe_rotate()
+        if alloc.rotated:
+            try:
+                print(
+                    f"quote slots {alloc.slots_used}/{alloc.budget} rotated {alloc.rotated}",
+                    flush=True,
+                )
+            except Exception:
+                pass
+        if self.stream.connected:
+            self.stream.sync_quotes()
+
+    def note_recorded_trade(self, trade: dict, *, live_quote: bool, quote_source: str = "") -> None:
+        symbol = str(trade.get("symbol") or "")
+        ns = trade.get("ns", trade.get("execution_ts", trade.get("time")))
+        price, size = trade.get("price"), trade.get("size")
+        if not symbol or ns is None or price is None or size is None:
+            return
+        try:
+            ns_i = int(ns)
+        except (TypeError, ValueError):
+            return
+        key = f"{symbol}|{ns_i}|{float(price):.8f}|{int(float(size))}"
+        premium = trade.get("premium", trade.get("money"))
+        if premium is None:
+            try:
+                premium = float(price) * float(size) * 100.0
+            except (TypeError, ValueError):
+                premium = 0.0
+        big = float(premium or 0.0) >= 250_000.0
+        self.allocator.note_trade(symbol, premium=float(premium or 0.0), trade_ns=ns_i, big=big)
+        with self._lock:
+            if key in self._seen_keys:
+                return
+            self._seen_keys.add(key)
+            self._seen_order.append(key)
+            self.recorded_n += 1
+            src = short_quote_source(quote_source if live_quote or quote_source else SOURCE_NONE)
+            if live_quote or src == "ws":
+                self.live_covered_n += 1
+                self.coverage_ws += 1
+            elif src == "rest":
+                self.backfill_covered_n += 1
+                self.coverage_rest += 1
+            else:
+                self.coverage_none += 1
+            while len(self._seen_order) > COVERAGE_RING:
+                old = self._seen_order.pop(0)
+                self._seen_keys.discard(old)
+        if not live_quote and short_quote_source(quote_source) == SOURCE_NONE and not self.started:
+            self.backfill.enqueue({
+                "symbol": symbol,
+                "ns": ns_i,
+                "price": float(price),
+                "size": float(size),
+                "premium": float(premium or 0.0),
+                "ticker": trade.get("ticker") or ticker_of_contract(symbol),
+            })
+
+    def coverage_stats(self) -> dict:
+        with self._lock:
+            n = int(self.recorded_n)
+            live_n = int(self.live_covered_n)
+            back_n = int(self.backfill_covered_n)
+        live_pct = round(100.0 * live_n / n, 2) if n else None
+        back_pct = round(100.0 * back_n / n, 2) if n else None
+        covered = live_n + back_n
+        pct = round(100.0 * covered / n, 2) if n else None
+        none_n = max(0, n - covered)
+        slots = self.allocator.stats()
+        back = self.backfill.snapshot_stats()
+        with self._pending_lock:
+            pending_n = len(self._pending)
+        return {
+            **slots,
+            **back,
+            "live_quote_coverage_pct": live_pct,
+            "backfill_coverage_pct": back_pct,
+            "option_quote_coverage": pct,
+            "coverage_total_pct": pct,
+            "coverage_ws": int(self.coverage_ws),
+            "coverage_rest": int(self.coverage_rest),
+            "coverage_none": int(none_n),
+            "coverage_by_source": {"ws": int(self.coverage_ws), "rest": int(self.coverage_rest), "none": int(none_n)},
+            "pending_quotes": pending_n,
+            "option_quote_coverage_n": n,
+            "option_quote_coverage_covered": covered,
+            "coverage_alert": bool(pct is not None and pct < 100.0),
+            "ws_connected": bool(self.stream.connected),
+            "ws_trades_seen": int(self.stream.trades_seen),
+            "ws_quotes_seen": int(self.stream.quotes_seen),
+            "lag_tolerance_ms": lag_tolerance_ms(),
+        }
+
+    def _on_ws_status(self, status: str, detail: str) -> None:
+        health = getattr(self.tape, "health", None)
+        if health is None:
+            return
+        try:
+            if status == "connected":
+                health.note_ok("opra_quotes")
+                health.note_ok("opra_trades")
+            elif status in {"disconnected", "error"}:
+                health.note_error("opra_quotes", detail or status)
+        except Exception:
+            pass
+
+    def _on_ws_quote(self, quote: dict) -> None:
+        tape = self.tape
+        symbol = quote.get("symbol")
+        if not symbol:
+            return
+        packed = [quote.get("bid"), quote.get("ask"), quote.get("quote_ts")]
+        recv_ns = time.time_ns()
+        try:
+            bid, ask, q_ns = float(packed[0]), float(packed[1]), int(packed[2])
+        except (TypeError, ValueError):
+            return
+        if bid <= 0 or ask <= 0:
+            return
+        with tape._quotes_lock:
+            append_quote_history(tape.quotes, symbol, [bid, ask, q_ns], recv_ns)
+            tape.quote_sizes[symbol] = (quote.get("bid_size"), quote.get("ask_size"))
+            tape._quote_gen += 1
+            self._bound_quote_rings_unlocked()
+        tape.market_ns = max(int(getattr(tape, "market_ns", 0) or 0), q_ns)
+        try:
+            tape._note_quote_tape(
+                symbol, bid, ask, q_ns,
+                bid_size=quote.get("bid_size"), ask_size=quote.get("ask_size"),
+                received_at=recv_ns, quote_source=SOURCE_LIVE_WS,
+            )
+        except Exception:
+            pass
+        try:
+            tape.health.note_messages("opra_quotes", 1, recv_ns)
+        except Exception:
+            pass
+
+    def _on_ws_trade(self, trade: dict) -> None:
+        tape = self.tape
+        try:
+            tape.health.note_messages("opra_trades", 1)
+        except Exception:
+            pass
+        symbol = trade.get("symbol")
+        ns = trade.get("ns")
+        price, size = trade.get("price"), trade.get("size")
+        premium = float(trade.get("premium") or 0.0)
+        if not symbol or ns is None:
+            return
+        live = False
+        try:
+            q = tape.lookup_causal_quote(symbol, int(ns))
+            live = q is not None
+        except Exception:
+            live = False
+        try:
+            tape.record_ocim01_trades([trade], received_at=time.time_ns())
+        except Exception:
+            pass
+        # Display path still uses the existing ≥$200k filter via option_trade.
+        try:
+            when = trade.get("time")
+            if isinstance(when, (int, float)) and not isinstance(when, bool):
+                when = pd.Timestamp(int(when), unit="ns", tz="UTC").isoformat()
+            row_pair = tape.option_trade({
+                "symbol": symbol,
+                "premium": premium,
+                "size": size,
+                "multi": bool(trade.get("multi")),
+                "time": when,
+                "price": price,
+                "codes": trade.get("codes") or "",
+                "exchange": trade.get("exchange"),
+                "trade_id": trade.get("trade_id"),
+            })
+            if row_pair:
+                tape.options.add([row_pair])
+        except Exception:
+            pass
+        if live:
+            self.note_recorded_trade(trade, live_quote=True, quote_source=SOURCE_LIVE_WS)
+
+    def _on_backfill(self, result: dict) -> None:
+        key = result.get("key")
+        pending = None
+        with self._pending_lock:
+            if key and key in self._pending:
+                pending = self._pending.pop(key)
+        if pending is not None:
+            quote = result.get("quote")
+            self._write_complete(pending, quote=quote, source=result.get("quote_source") or SOURCE_NONE)
+            return
+        quote = result.get("quote")
+        if not quote:
+            return
+        tape = self.tape
+        symbol = result["symbol"]
+        ns = int(result["ns"])
+        price = float(result["price"])
+        size = float(result["size"])
+        source = str(quote.get("quote_source") or result.get("quote_source") or "")
+        lag = quote.get("quote_lag_ms")
+        if lag is None:
+            lag = quote_lag_ms(ns, quote.get("quote_ts"))
+        usable = bool(result.get("usable")) and usable_for_direction(ns, quote.get("quote_ts"))
+        key = None
+        try:
+            from quant_lab import live_nbbo as nbbo
+            key = nbbo.trade_key(symbol, ns, price, size)
+        except Exception:
+            key = f"{symbol}|{ns}|{price:.8f}|{int(size)}"
+        snap = {
+            "bid": quote.get("bid"),
+            "ask": quote.get("ask"),
+            "quote_ts": quote.get("quote_ts"),
+            "bid_size": quote.get("bid_size"),
+            "ask_size": quote.get("ask_size"),
+            "quote_source": source,
+            "quote_lag_ms": lag,
+        }
+        tape.rest_fallback_quotes[key] = snap
+        # Bound the per-trade fallback map.
+        if len(tape.rest_fallback_quotes) > 8000:
+            for old in list(tape.rest_fallback_quotes)[:2000]:
+                tape.rest_fallback_quotes.pop(old, None)
+        applied = False
+        try:
+            for row in tape.options.all():
+                if row.get("symbol") != symbol:
+                    continue
+                if int(row.get("ns") or 0) != ns:
+                    continue
+                if float(row.get("price") or 0) != price or int(float(row.get("size") or 0)) != int(size):
+                    continue
+                row["quote_source"] = source
+                row["quote_lag_ms"] = lag
+                if usable:
+                    row["q"] = [float(quote["bid"]), float(quote["ask"]), int(quote["quote_ts"])]
+                    tape.judge(row)
+                    applied = True
+                else:
+                    # Keep the labeled quote for audit, but direction stays unknown.
+                    if row.get("side") not in {"bull", "bear", "pin", "mid"}:
+                        row["side"] = "unk"
+                break
+        except Exception:
+            pass
+        tape._nbbo_dirty = True
+        tape._ocim01_dirty = True
+        if usable:
+            with self._lock:
+                self.backfill_covered_n += 1
+        _ = applied
+
+    def _bound_quote_rings_unlocked(self) -> None:
+        tape = self.tape
+        quotes = tape.quotes
+        if len(quotes) <= QUOTE_RING_MAX_CONTRACTS:
+            return
+        keep = set(self.allocator.current())
+        keep.update(getattr(tape, "quote_watch", ()) or ())
+        extras = [sym for sym in list(quotes) if sym not in keep]
+        overflow = len(quotes) - QUOTE_RING_MAX_CONTRACTS
+        for sym in extras[: max(0, overflow)]:
+            quotes.pop(sym, None)
+            tape.quote_sizes.pop(sym, None)
+        _ = QUOTE_HISTORY_MAX
