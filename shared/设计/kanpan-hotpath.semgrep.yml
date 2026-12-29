@@ -1,0 +1,69 @@
+# 拟议规则：看盘热路径禁止全日扫描。本文件尚未接入 CI。
+# 阶段 0 热修（Claude）合入、热路径不再调用 large_records 之后，再由代码 PR 挂到 kanpan-gate。
+# 观察用。PRODUCTION_WEIGHT = 0.0。
+rules:
+  - id: kanpan-no-large-records-on-hot-path
+    languages: [python]
+    severity: ERROR
+    message: 热路径禁止 large_records() 全日/全量大单扫描。改用 lookup_large 或 SQLite 主键。
+    paths:
+      include:
+        - quant_lab/live_tape.py
+        - quant_lab/live_quote_engine.py
+        - quant_lab/quote_coverage.py
+        - quant_lab/opra_live_stream.py
+        - scripts/live_window.py
+    pattern-either:
+      - pattern: $X.large_records(...)
+      - pattern: $X.ocim01.large_records(...)
+
+  - id: kanpan-no-rebuild-quote-index-on-lookup
+    languages: [python]
+    severity: ERROR
+    message: lookup 未命中时禁止重建全日报价索引。
+    paths:
+      include:
+        - quant_lab/live_tape.py
+    pattern: self._rebuild_ocim01_quote_index(...)
+
+  - id: kanpan-no-disk-book-values-on-hot-path
+    languages: [python]
+    severity: ERROR
+    message: 热路径禁止 DiskOcimBook.values() 物化当日原文。
+    paths:
+      include:
+        - quant_lab/live_tape.py
+        - quant_lab/quote_coverage.py
+        - scripts/live_window.py
+    pattern: $BOOK.values(...)
+
+  - id: kanpan-requests-need-timeout
+    languages: [python]
+    severity: ERROR
+    message: 看盘网络调用必须带 timeout。
+    paths:
+      include:
+        - quant_lab/live_tape.py
+        - quant_lab/live_quote_engine.py
+        - quant_lab/option_quote_backfill.py
+        - quant_lab/opra_live_stream.py
+        - scripts/live_window.py
+    pattern-either:
+      - pattern: requests.get($URL)
+      - pattern: requests.post($URL)
+      - pattern: $S.get($URL)
+      - pattern: $S.post($URL)
+
+  - id: kanpan-recorder-no-ui-or-direction-import
+    languages: [python]
+    severity: ERROR
+    message: 录制模块不得 import 页面或方向合成代码。
+    paths:
+      include:
+        - quant_lab/opra_live_stream.py
+        - quant_lab/live_record_io.py
+    pattern-either:
+      - pattern: import live_window
+      - pattern: from scripts.live_window import ...
+      - pattern: from quant_lab.live_flow_view import ...
+      - pattern: from quant_lab.ocim_v3.live import ...
