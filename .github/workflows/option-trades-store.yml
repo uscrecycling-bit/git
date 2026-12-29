@@ -1,6 +1,6 @@
 # 收盘后把期权大单（option_trades/，含盘中录到的买卖价）和暗池大单（darkpool_trades/）逐笔存进私库 sqrc-data。公开库和日志不留数据。
 # 盘中每个整点 15 分只存期权明细、完整单子和 OCIM-01；收盘后三次全量（期权 + 暗池 + OI）保持不变。
-# 归档 Python 步骤默认用 Memray 记录分配点；分析失败时回退到原来的 python 调用，不改归档结果。
+# 归档 Python 步骤默认用 Memray 记录分配点（不开 --native）；分析失败时回退到原来的 python 调用，不改归档结果。
 name: 大单明细存私库
 
 on:
@@ -17,6 +17,10 @@ on:
         description: "用 Memray 记录归档内存（关掉则按原样运行；定时任务默认开启）"
         type: boolean
         default: true
+      memray_profile_native:
+        description: "Memray 同时记录原生 C/C++ 栈（开销更大；内存紧张或上次 OOM 时仍关闭）"
+        type: boolean
+        default: false
   schedule:
     # 三次尝试，GitHub 定时常晚到；提前收盘的日子也适用。要在当天跑，报价文件只留 1 天
     - cron: "41 16,18,21 * * 1-5"
@@ -27,7 +31,7 @@ on:
 
 permissions:
   contents: read
-  actions: read  # 读 option-sides.yml 录下的报价
+  actions: read  # 读 option-sides.yml 录下的报价，以及上次归档是否 OOM
 
 concurrency:
   group: option-trades-store
@@ -41,6 +45,9 @@ jobs:
       MEMRAY_OUT_DIR: memray-out
       # 定时任务默认开启；手动运行可关掉。inputs.memray_profile 在 schedule 上为空，不能当成 false。
       MEMRAY_PROFILE: ${{ github.event_name == 'workflow_dispatch' && inputs.memray_profile == false && '0' || '1' }}
+      # --native 默认关闭；只有手动勾选 memray_profile_native 才打开。
+      MEMRAY_NATIVE: ${{ github.event_name == 'workflow_dispatch' && inputs.memray_profile_native == true && '1' || '0' }}
+      MEMRAY_AGGREGATE: "0"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
@@ -75,14 +82,11 @@ jobs:
             echo "MEMRAY_PROFILE=0" >> "$GITHUB_ENV"
             exit 0
           fi
-          printf 'print("memray-probe")\n' > /tmp/memray_probe.py
-          if ! memray run --native --force -o /tmp/memray_probe.bin /tmp/memray_probe.py >/tmp/memray_probe.log 2>&1; then
-            echo "::warning::memray 无法启动，归档按原样运行"
-            cat /tmp/memray_probe.log || true
-            echo "MEMRAY_PROFILE=0" >> "$GITHUB_ENV"
-            exit 0
-          fi
-          rm -f /tmp/memray_probe.bin /tmp/memray_probe.py /tmp/memray_probe.log
+      - name: 评估 Memray 开销
+        if: env.MEMRAY_PROFILE == '1'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python scripts/memray_archive_run.py --prepare
       - name: 取数
         env:
           APCA_API_KEY_ID: ${{ secrets.APCA_API_KEY_ID }}
