@@ -23,7 +23,24 @@ function Get-App($Ref, $to) {     # 固定到同一个版本下载，全部成�
 }
 function Up($port) { try { @((Invoke-RestMethod -UseBasicParsing "http://127.0.0.1:$port/data" -TimeoutSec 5).options).Count -ge 0 } catch { $false } }
 function Running { @(Get-CimInstance Win32_Process -Filter "Name like 'python%'" | Where-Object { $_.CommandLine -like "*$app\scripts\live_window.py*" }) }
-function Halt { Running | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }; Start-Sleep 2 }
+function CryptoRunning { @(Get-CimInstance Win32_Process -Filter "Name like 'python%' or Name like 'powershell%'" | Where-Object { $_.CommandLine -like "*crypto_recorder.py*" -or $_.CommandLine -like "*crypto-recorder.ps1*" }) }
+function Halt {
+    Running | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+    CryptoRunning | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+    Start-Sleep 2
+}
+function Install-CryptoDeps {
+    $req = "$app\windows\window-requirements.txt"
+    if (-not (Test-Path $req)) { $req = "$app.new\windows\window-requirements.txt" }
+    if (-not (Test-Path $req)) { return }
+    $cryptoPy = "$Home2\crypto-venv\Scripts\python.exe"
+    if (-not (Test-Path $cryptoPy)) {
+        try { py -3.13 -m venv "$Home2\crypto-venv" } catch { }
+        $cryptoPy = "$Home2\crypto-venv\Scripts\python.exe"
+    }
+    $target = if (Test-Path $cryptoPy) { $cryptoPy } else { $py }
+    try { & $target -m pip install -q --disable-pip-version-check -r $req 2>&1 | Out-Null } catch { }
+}
 function Swap($from) {     # 保留 data\（每日资金流、暗池、OI 快照、同步的 CSV 历史），只换代码文件
     Get-ChildItem $app -Force | Where-Object { $_.Name -ne "data" } | Remove-Item -Recurse -Force
     Get-ChildItem $from -Force | Where-Object { $_.Name -ne "data" } | Copy-Item -Destination $app -Recurse -Force }
@@ -64,5 +81,9 @@ if ($was -and -not (Open-Quiet)) {
     Open-Quiet | Out-Null
     Note "新版打不开，已退回旧版 [rollback]"
 } else { Note "已更新 [updated]" }
+Install-CryptoDeps
+if (Test-Path "$app\windows\crypto-recorder.ps1") {
+    Start-Process powershell.exe -ArgumentList "-NoProfile", "-WindowStyle", "Hidden", "-ExecutionPolicy", "Bypass", "-File", "`"$app\windows\crypto-recorder.ps1`"", "-Home2", "`"$Home2`"" -WindowStyle Hidden
+}
 Remove-Item "$app.new" -Recurse -Force
 exit 0

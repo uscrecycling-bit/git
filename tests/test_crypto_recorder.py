@@ -1,0 +1,218 @@
+"""Mocked Binance crypto recorder: side mapping, thresholds, 1s books, rotation, archive."""
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(ROOT), str(ROOT / "scripts")]
+
+from quant_lab.crypto_archive import HARD_MAX_SHARD_BYTES, archive_day, list_day_archive_paths
+from quant_lab.crypto_live import (
+    CRYPTO_ALERT,
+    PRODUCTION_WEIGHT,
+    CryptoRecorder,
+    RotatingZstdJsonl,
+    book_metrics,
+    crypto_alert_threshold,
+    map_aggressor_side,
+    normalize_trade,
+    read_latest_payload,
+    trade_flags,
+)
+from quant_lab.live_monitor import crypto_large_order_threshold
+import live_window as lw  # noqa: E402
+
+pytest.importorskip("zstandard")
+pytest.importorskip("pyarrow")
+
+
+def _trade(*, side="buy", price=100_000.0, amount=1.0, symbol="BTC-USDT", trade_id="11", raw=None, exchange="BINANCE"):
+    return SimpleNamespace(
+        exchange=exchange,
+        symbol=symbol,
+        timestamp=1_735_430_400.123,
+        side=side,
+        amount=amount,
+        price=price,
+        id=trade_id,
+        raw=raw if raw is not None else {"m": side.lower() == "sell", "a": trade_id, "f": 10, "l": 12},
+    )
+
+
+def _book(*, symbol="BTC-USDT", exchange="BINANCE", bid=100.0, ask=100.2):
+    bids = {bid: 2.0, bid - 0.1: 3.0, bid - 0.2: 4.0}
+    asks = {ask: 1.5, ask + 0.1: 2.5, ask + 0.2: 3.5}
+    inner = SimpleNamespace(bids=bids, asks=asks)
+    return SimpleNamespace(exchange=exchange, symbol=symbol, timestamp=1_735_430_400.5, book=inner)
+
+
+def test_production_weight_stays_zero():
+    assert PRODUCTION_WEIGHT == 0.0
+    assert crypto_large_order_threshold("BTCUSDT") == 100_000
+    assert crypto_alert_threshold("ETHUSDT") == 500_000
+    assert CRYPTO_ALERT == 500_000
+
+
+def test_trade_side_maps_exchange_aggressor_never_question():
+    assert map_aggressor_side("buy") == "BUY"
+    assert map_aggressor_side("SELL") == "SELL"
+    assert map_aggressor_side(None, {"m": True}) == "SELL"
+    assert map_aggressor_side("", {"m": False}) == "BUY"
+    buy = normalize_trade(_trade(side="buy"), 1_735_430_400.2)
+    sell = normalize_trade(_trade(side="sell", trade_id="12"), 1_735_430_400.3)
+    from_flag = normalize_trade(_trade(side="", raw={"m": True, "a": "13"}), 1_735_430_400.4)
+    assert buy["side"] == "BUY" and buy["dir_source"] == "EXCHANGE"
+    assert sell["side"] == "SELL" and sell["dir_source"] == "EXCHANGE"
+    assert from_flag["side"] == "SELL" and from_flag["dir_source"] == "EXCHANGE"
+    assert "?" not in {buy["side"], sell["side"], from_flag["side"]}
+    assert buy["notional_usd"] == 100_000.0
+    assert buy["trade_id"] == "11"
+    assert buy["exchange_ts"] == 1_735_430_400.123
+    assert buy["receive_ts"] == 1_735_430_400.2
+    assert normalize_trade(_trade(side="maybe", raw={}), 1.0) is None
+
+
+def test_large_and_alert_thresholds():
+    assert trade_flags(99_999)["large"] is False
+    assert trade_flags(100_000)["large"] is True
+    assert trade_flags(100_000)["alert"] is False
+    assert trade_flags(499_999)["alert"] is False
+    assert trade_flags(500_000)["large"] is True and trade_flags(500_000)["alert"] is True
+
+
+def test_mocked_feed_records_large_flags(tmp_path):
+    rec = CryptoRecorder(tmp_path, data_dir=tmp_path / "crypto", flush_every=1)
+    small = rec.on_trade(_trade(price=100.0, amount=1.0, trade_id="1"), 10.0)  # $100
+    large = rec.on_trade(_trade(price=100_000.0, amount=1.0, trade_id="2"), 11.0)  # $100k
+    alert = rec.on_trade(_trade(price=100_000.0, amount=5.0, trade_id="3", side="sell"), 12.0)  # $500k
+    rec.flush()
+    from quant_lab.crypto_live import iter_jsonl_zst, list_runtime_files
+    day_dir = rec.day_dir(12.0)
+    stored = []
+    for path in list_runtime_files(day_dir, "trades-spot-BTCUSDT"):
+        stored.extend(iter_jsonl_zst(path))
+    assert [r["trade_id"] for r in stored] == ["1", "2", "3"]
+    assert small["large"] is False and large["large"] is True and alert["alert"] is True
+    latest = read_latest_payload(data_dir=tmp_path / "crypto")
+    assert latest["source"] == "binance"
+    assert {r["trade_id"] for r in latest["large_trades"]} >= {"2", "3"}
+    assert latest["alerts"][0]["trade_id"] == "3"
+    rec.close()
+
+
+def test_one_second_book_snapshot_aggregation(tmp_path):
+    rec = CryptoRecorder(tmp_path, data_dir=tmp_path / "crypto", depth=2, flush_every=1)
+    rec.on_book(_book(bid=100.0, ask=100.2), 1_735_430_400.10)
+    rec.on_book(_book(bid=100.1, ask=100.3), 1_735_430_400.80)
+    first = rec.snapshot_books(1_735_430_400.90)
+    again = rec.snapshot_books(1_735_430_400.95)
+    nxt = rec.snapshot_books(1_735_430_401.01)
+    rec.flush()
+    assert len(first) == 1
+    assert again == []
+    assert len(nxt) == 1
+    snap = first[0]
+    assert snap["cadence_s"] == 1
+    assert snap["depth"] == 2
+    assert len(snap["bids"]) == 2 and len(snap["asks"]) == 2
+    metrics = book_metrics(snap["bids"], snap["asks"])
+    assert snap["mid"] == pytest.approx(metrics["mid"])
+    assert snap["spread"] == pytest.approx(0.2)
+    assert snap["bid_depth_usd"] > 0 and snap["ask_depth_usd"] > 0
+    assert snap["imbalance"] is not None
+    rec.close()
+
+
+def test_file_rotation_under_size_cap(tmp_path):
+    writer = RotatingZstdJsonl(tmp_path, "trades-spot-BTCUSDT", max_bytes=1200, flush_every=1, flush_seconds=0)
+    for i in range(80):
+        writer.write({"i": i, "pad": "x" * 80, "side": "BUY", "dir_source": "EXCHANGE"})
+    writer.close()
+    files = sorted(tmp_path.glob("trades-spot-BTCUSDT*.jsonl.zst"))
+    assert len(files) >= 2
+    assert all(p.stat().st_size <= 1200 for p in files)
+
+
+def test_archive_shards_stay_under_50mb(tmp_path):
+    runtime = tmp_path / "runtime"
+    rec = CryptoRecorder(tmp_path, data_dir=runtime, flush_every=1)
+    day_ts = 1_735_430_400.0
+    for i in range(120):
+        rec.on_trade(_trade(price=1000.0 + i, amount=0.2, trade_id=str(i)), day_ts + i)
+        rec.on_book(_book(), day_ts + i)
+        rec.snapshot_books(day_ts + i)
+    rec.close()
+    day = rec.day_dir(day_ts).name
+    # Force tiny shards with incompressible padding so the splitter actually cuts.
+    from quant_lab.crypto_live import iter_jsonl_zst, list_runtime_files
+    day_dir = runtime / day
+    trade_path = list_runtime_files(day_dir, "trades-spot-BTCUSDT")[0]
+    rows = list(iter_jsonl_zst(trade_path))
+    import os
+    import zstandard as zstd
+    padded = []
+    for i, row in enumerate(rows):
+        row = dict(row)
+        row["pad"] = os.urandom(48).hex()
+        padded.append(row)
+    blob = zstd.ZstdCompressor(level=3).compress(
+        b"".join((json.dumps(r, separators=(",", ":")) + "\n").encode() for r in padded)
+    )
+    trade_path.write_bytes(blob)
+    out = tmp_path / "archive"
+    manifest = archive_day(day, runtime_root=runtime, out_root=out, max_shard_bytes=12_000)
+    assert manifest["production_weight"] == 0.0
+    assert manifest["source"] == "binance"
+    trade_parts = list_day_archive_paths(out / "crypto_trades", day)
+    assert len(trade_parts) >= 2
+    for table in ("crypto_trades", "crypto_book"):
+        paths = list_day_archive_paths(out / table, day)
+        assert paths
+        assert all(p.stat().st_size < HARD_MAX_SHARD_BYTES for p in paths)
+        assert all(p.name.endswith(".parquet") for p in paths)
+        if len(paths) > 1:
+            assert all(p.stat().st_size <= 12_000 for p in paths)
+    assert (out / "crypto_quality" / f"{day}.manifest.json").is_file()
+
+
+def test_api_crypto_and_data_new_key(tmp_path, monkeypatch):
+    monkeypatch.setenv("LIVE_WINDOW_WATCHLIST_PATH", str(tmp_path / "watchlist.json"))
+    monkeypatch.setenv("LIVE_WINDOW_CRYPTO_DIR", str(tmp_path / "crypto"))
+    lw.reset_watchlist_cache()
+    rec = CryptoRecorder(tmp_path, data_dir=tmp_path / "crypto", flush_every=1)
+    rec.on_trade(_trade(price=100_000.0, amount=6.0, trade_id="99"), 20.0)
+    rec.on_book(_book(), 20.1)
+    rec.snapshot_books(20.1)
+    rec.flush()
+    rec.close()
+
+    payload = lw.crypto_payload()
+    assert payload["alerts"][0]["trade_id"] == "99"
+    assert payload["source"] == "binance"
+    warming = lw.warming_state_payload()
+    assert "options" in warming and "crypto" in warming
+    assert warming["crypto"]["source"] == "binance"
+
+    import threading
+    import urllib.request
+
+    srv = lw.server(lw.Demo(), 0)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        raw = opener.open(f"http://127.0.0.1:{srv.server_port}/api/crypto", timeout=2).read()
+        got = json.loads(raw)
+        assert got["source"] == "binance"
+        assert got["alerts"][0]["dir_source"] == "EXCHANGE"
+        data = json.loads(opener.open(f"http://127.0.0.1:{srv.server_port}/data", timeout=2).read())
+        assert "options" in data and "dark" in data
+        assert "crypto" in data
+    finally:
+        srv.shutdown()
+        srv.server_close()
+        lw.stop_data_publisher()
