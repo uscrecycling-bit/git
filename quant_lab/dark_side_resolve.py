@@ -1,16 +1,17 @@
 """暗池大单方向补全：成交当时 NBBO 缺失时，按固定顺序回补，尽量不留 `?`。
 
 顺序（确定性，观察用，不构成投资建议）：
-1. 成交当时 NBBO（调用方已写入的 bid/ask，quote_source=NBBO）
-2. 历史 SIP NBBO：Alpaca `/v2/stocks/{symbol}/quotes` feed=sip，取成交时刻及之前、有界回看内最近一条
-3. Lee-Ready tick：同一标的、成交时刻及之前最近一笔不同成交价；零涨跌沿用上一非零 tick
-4. 收盘参照：成交前最近一笔常规时段成交 / 官方收盘价；价格相等则用当日最后非零 tick
+1. 成交前有效 NBBO（调用方已写入的 bid/ask，或历史 SIP NBBO）
+2. Lee-Ready tick：同一标的、成交时刻之前最近一笔不同成交价；零涨跌沿用上一非零 tick
+   分页回看；取消/更正、Prior Reference、均价、乱序成交不进入参照序列
+3. 不用前一日收盘价强行给方向。收盘参照只作离线对照（tclf），不进运行时分类
 
 查询按 (symbol, ts-bucket) 缓存，遵守 APCA_MIN_INTERVAL。网络失败不抛到实时循环。
 """
 from __future__ import annotations
 
 import json
+import os
 import threading
 import time
 from pathlib import Path
@@ -18,14 +19,20 @@ from pathlib import Path
 import pandas as pd
 
 from quant_lab import alpaca_data as ad
+from quant_lab.darkpool_board import prior_quote, quote_lookback_s
 from quant_lab.live_flow_view import dark_side
 
 HIST_NBBO_LOOKBACK_S = 60.0
 TICK_LOOKBACK_S = 300.0
 TICK_LOOKBACK_MAX_S = 1800.0
+TICK_LOOKBACK_SESSION_S = 16 * 3600.0  # 23h session cap; paginate until a distinct prior price
 QUOTE_BUCKET_NS = 1_000_000_000  # 1 秒
-RESOLVE_BATCH = 8
+RESOLVE_BATCH = 32  # fair batch; resolve_dark_dirs walks every due unresolved row
 MISS_TTL_S = 30.0
+RESOLVE_BACKOFF_CAP_S = 60.0
+VOID_UPDATES = {"canceled", "cancelled", "incorrect", "corrected"}
+# Prior reference / average price / out of sequence — not a valid tick reference
+TICK_EXCLUDE_CONDITIONS = frozenset({"P", "W", "Z", "U"})
 
 _PACE_LOCK = threading.Lock()
 _PACE_LAST = [0.0]
@@ -120,8 +127,11 @@ class DirCache:
         with self._lock:
             payload = dict(self._data)
             self._dirty = False
-        tmp.write_text(json.dumps(payload, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
-        tmp.replace(path)
+        with tmp.open("w", encoding="utf-8") as fh:
+            fh.write(json.dumps(payload, ensure_ascii=False, separators=(",", ":")))
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp, path)
 
     def get(self, kind: str, symbol: str, bucket):
         k = self.key(kind, symbol, bucket)
@@ -152,64 +162,70 @@ class DirCache:
             self.fetches += 1
 
 
-def fetch_hist_quote(symbol: str, ts: pd.Timestamp, lookback_s: float = HIST_NBBO_LOOKBACK_S, session=None) -> dict | None:
-    """Latest SIP NBBO at or before ts, within lookback_s. Returns {bp, ap, t} or None."""
-    start = ts - pd.Timedelta(seconds=float(lookback_s))
-    params = {"start": _iso_ns(start), "end": _iso_ns(ts + pd.Timedelta(nanoseconds=1)),
-              "limit": 100, "feed": "sip", "sort": "desc"}
+def tick_reference_ok(trade: dict) -> bool:
+    """Canceled/corrected, prior-reference, average-price, out-of-sequence prints are not tick refs."""
+    update = str(trade.get("u") or "").strip().lower()
+    if update in VOID_UPDATES:
+        return False
+    conds = trade.get("c") or trade.get("conditions") or []
+    if isinstance(conds, str):
+        conds = [c.strip() for c in conds.replace(",", " ").split()]
+    codes = {str(c).strip().upper() for c in conds}
+    return not bool(TICK_EXCLUDE_CONDITIONS.intersection(codes))
+
+
+def fetch_hist_quote(symbol: str, ts: pd.Timestamp, lookback_s: float | None = None, session=None) -> dict | None:
+    """Latest valid SIP NBBO strictly before ts. Returns {bp, ap, t, quote_age_s} or None."""
+    lookback = float(lookback_s if lookback_s is not None else quote_lookback_s(ts))
     _pace()
     try:
-        quotes = ad._get(f"{ad.BASE}/{symbol}/quotes", params, session).get("quotes") or []
+        q = prior_quote(symbol, ts, session, lookback_s=lookback)
     except Exception:  # noqa: BLE001
         return None
-    for q in quotes:
-        try:
-            qt = pd.Timestamp(q["t"])
-        except Exception:  # noqa: BLE001
-            continue
-        if qt.tzinfo is None:
-            qt = qt.tz_localize("UTC")
-        if qt > ts.tz_convert("UTC"):
-            continue
-        bp, ap = q.get("bp") or 0, q.get("ap") or 0
-        try:
-            bp, ap = float(bp), float(ap)
-        except (TypeError, ValueError):
-            continue
-        if bp > 0 and ap > 0 and ap >= bp:
-            return {"bp": bp, "ap": ap, "t": q.get("t")}
-    return None
+    if not q:
+        return None
+    return {"bp": q["bp"], "ap": q["ap"], "t": q.get("t"), "quote_age_s": q.get("quote_age_s")}
+
+
+def _trade_ns(trade: dict) -> int | None:
+    try:
+        tt = pd.Timestamp(trade["t"])
+    except Exception:  # noqa: BLE001
+        return None
+    if tt.tzinfo is None:
+        tt = tt.tz_localize("UTC")
+    return int(tt.tz_convert("UTC").value)
 
 
 def fetch_prev_trade(symbol: str, ts: pd.Timestamp, price: float, lookback_s: float = TICK_LOOKBACK_S,
-                     session=None) -> dict | None:
-    """Previous distinct-price SIP trade at or before ts. Also returns last non-zero tick dir."""
+                     session=None, trade_ns: int | None = None) -> dict | None:
+    """Previous distinct-price SIP trade strictly before ts. Paginates the lookback window."""
     start = ts - pd.Timedelta(seconds=float(lookback_s))
-    params = {"start": _iso_ns(start), "end": _iso_ns(ts + pd.Timedelta(nanoseconds=1)),
-              "limit": 1000, "feed": "sip", "sort": "desc"}
-    _pace()
+    end_ns = int(trade_ns) if trade_ns is not None else int(pd.Timestamp(ts).tz_convert("UTC").value)
+    params = {"start": _iso_ns(start), "end": _iso_ns(ts), "limit": 10000, "feed": "sip"}
+    ordered = []
     try:
-        trades = ad._get(f"{ad.BASE}/{symbol}/trades", params, session).get("trades") or []
+        for page in ad._paged(f"{ad.BASE}/{symbol}/trades", params, "trades", session):
+            for tr in page or []:
+                if not tick_reference_ok(tr):
+                    continue
+                ns = _trade_ns(tr)
+                if ns is None or ns >= end_ns:
+                    continue
+                try:
+                    px = float(tr["p"])
+                except Exception:  # noqa: BLE001
+                    continue
+                if px > 0:
+                    ordered.append((ns, px))
     except Exception:  # noqa: BLE001
         return None
+    ordered.sort(key=lambda x: x[0])  # oldest → newest, causal
     prev = None
+    prev_ns = None
     last_tick = None
     seen_px = None
-    # trades are newest-first when sort=desc
-    ordered = []
-    for tr in trades:
-        try:
-            tt = pd.Timestamp(tr["t"])
-            px = float(tr["p"])
-        except Exception:  # noqa: BLE001
-            continue
-        if tt.tzinfo is None:
-            tt = tt.tz_localize("UTC")
-        if tt > ts.tz_convert("UTC"):
-            continue
-        ordered.append((tt, px))
-    ordered.sort(key=lambda x: x[0])  # oldest → newest, causal
-    for _, px in ordered:
+    for ns, px in ordered:
         if seen_px is None:
             seen_px = px
             continue
@@ -218,9 +234,23 @@ def fetch_prev_trade(symbol: str, ts: pd.Timestamp, price: float, lookback_s: fl
             seen_px = px
         if abs(px - float(price)) > 1e-9:
             prev = px
+            prev_ns = ns
     if prev is None and last_tick is None:
         return None
-    return {"prev": prev, "last_tick_dir": last_tick}
+    return {"prev": prev, "prev_ns": prev_ns, "last_tick_dir": last_tick}
+
+
+def fetch_prev_trade_expanding(symbol: str, ts: pd.Timestamp, price: float, session=None,
+                               trade_ns: int | None = None) -> dict | None:
+    """Paginate lookback: 300s, then 1800s, then the session cap, until a distinct prior price."""
+    last = None
+    for window in (TICK_LOOKBACK_S, TICK_LOOKBACK_MAX_S, TICK_LOOKBACK_SESSION_S):
+        got = fetch_prev_trade(symbol, ts, price, window, session, trade_ns=trade_ns)
+        if got:
+            last = got
+            if got.get("prev") is not None:
+                return got
+    return last
 
 
 def fetch_close_ref(symbol: str, ts: pd.Timestamp, bounds=None, session=None) -> dict | None:
@@ -329,13 +359,34 @@ def apply_side_fields(row: dict) -> dict:
     return got
 
 
+def close_ref_side(row: dict) -> dict:
+    """Offline tclf cross-check only. Runtime classification never uses previous-day close."""
+    price = row.get("price")
+    close_ref = row.get("close_ref")
+    try:
+        price = float(price)
+        close_ref = float(close_ref)
+    except (TypeError, ValueError):
+        return {"dir": "unk", "dir_source": "tclf", "dir_confidence": ""}
+    if price <= 0 or close_ref <= 0:
+        return {"dir": "unk", "dir_source": "tclf", "dir_confidence": ""}
+    if abs(price - close_ref) > 1e-9:
+        direction = "buy" if price > close_ref else "sell"
+        return {"dir": direction, "dir_source": "tclf", "dir_confidence": "inferred"}
+    last = row.get("last_tick_dir")
+    if last in ("buy", "sell", "bull", "bear"):
+        direction = "buy" if last in ("buy", "bull") else "sell"
+        return {"dir": direction, "dir_source": "tclf", "dir_confidence": "inferred"}
+    return {"dir": "unk", "dir_source": "tclf", "dir_confidence": ""}
+
+
 def resolve_row(row: dict, *, cache: DirCache | None = None, session=None, bounds=None,
                 allow_network: bool = True,
                 fetch_quote=None, fetch_tick=None, fetch_close=None) -> dict:
-    """Fill missing quote / prev / close_ref on the row, then classify. Mutates row."""
+    """Fill missing quote / prev on the row, then classify. Mutates row. Does not use close_ref."""
     fetch_quote = fetch_quote or fetch_hist_quote
-    fetch_tick = fetch_tick or fetch_prev_trade
-    fetch_close = fetch_close or fetch_close_ref
+    fetch_tick = fetch_tick or (lambda symbol, ts, price, lookback_s, session: fetch_prev_trade(
+        symbol, ts, price, lookback_s, session, trade_ns=row.get("ns")))
     symbol = str(row.get("ticker") or row.get("symbol") or "").upper()
     ts = row_timestamp(row)
     price = row.get("price")
@@ -355,8 +406,9 @@ def resolve_row(row: dict, *, cache: DirCache | None = None, session=None, bound
 
     ns = int(row["ns"]) if row.get("ns") is not None else int(ts.tz_convert("UTC").value)
     bucket = ts_bucket(ns)
+    lookback = quote_lookback_s(ts)
 
-    # a. Historical SIP NBBO
+    # a. Historical SIP NBBO strictly before execution ns
     q = row.get("q")
     has_quote = False
     if isinstance(q, (list, tuple)) and len(q) >= 2:
@@ -366,10 +418,14 @@ def resolve_row(row: dict, *, cache: DirCache | None = None, session=None, bound
             has_quote = False
     if not has_quote:
         quote = _cached_fetch(cache, "quote", symbol, bucket,
-                              lambda: fetch_quote(symbol, ts, HIST_NBBO_LOOKBACK_S, session))
+                              lambda: fetch_quote(symbol, ts, lookback, session))
         if quote and quote.get("bp") and quote.get("ap"):
             row["q"] = (float(quote["bp"]), float(quote["ap"]))
             row["quote_source"] = "HIST_NBBO"
+            if quote.get("t") is not None:
+                row["quote_ts"] = quote.get("t")
+            if quote.get("quote_age_s") is not None:
+                row["quote_age_s"] = quote.get("quote_age_s")
             got = dark_side(row)
             if got.get("dir") in ("buy", "sell"):
                 apply_side_fields(row)
@@ -377,7 +433,7 @@ def resolve_row(row: dict, *, cache: DirCache | None = None, session=None, bound
                     cache.save()
                 return dark_side(row)
 
-    # b. Lee-Ready tick vs previous distinct SIP trade
+    # b. Lee-Ready tick vs previous distinct SIP trade (paginated lookback)
     prev = row.get("prev")
     if prev is None:
         prev = row.get("prev_price")
@@ -387,9 +443,14 @@ def resolve_row(row: dict, *, cache: DirCache | None = None, session=None, bound
         if (not tick or tick.get("prev") is None) and TICK_LOOKBACK_MAX_S > TICK_LOOKBACK_S:
             tick = _cached_fetch(cache, "tickmax", symbol, bucket,
                                  lambda: fetch_tick(symbol, ts, price, TICK_LOOKBACK_MAX_S, session))
+        if (not tick or tick.get("prev") is None) and TICK_LOOKBACK_SESSION_S > TICK_LOOKBACK_MAX_S:
+            tick = _cached_fetch(cache, "ticksess", symbol, bucket,
+                                 lambda: fetch_tick(symbol, ts, price, TICK_LOOKBACK_SESSION_S, session))
         if tick:
-            if tick.get("prev") is not None:
+            if tick.get("prev") is not None and row.get("prev") is None:
                 row["prev"] = float(tick["prev"])
+                if tick.get("prev_ns") is not None:
+                    row["prev_ns"] = int(tick["prev_ns"])
             if tick.get("last_tick_dir") in ("buy", "sell"):
                 row["last_tick_dir"] = tick["last_tick_dir"]
             got = dark_side(row)
@@ -399,15 +460,6 @@ def resolve_row(row: dict, *, cache: DirCache | None = None, session=None, bound
                     cache.save()
                 return dark_side(row)
 
-    # c. Close / last RTH trade reference
-    if row.get("close_ref") is None:
-        day_bucket = str(ts.tz_convert(ad.NY).date())
-        close = _cached_fetch(cache, "close", symbol, day_bucket,
-                              lambda: fetch_close(symbol, ts, bounds, session))
-        if close and close.get("close_ref"):
-            row["close_ref"] = float(close["close_ref"])
-            if close.get("last_tick_dir") in ("buy", "sell") and not row.get("last_tick_dir"):
-                row["last_tick_dir"] = close["last_tick_dir"]
     apply_side_fields(row)
     if cache:
         cache.save()

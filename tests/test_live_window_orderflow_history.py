@@ -167,7 +167,7 @@ def test_html_keeps_tapes_visible_and_compacts_controls():
     assert "scrollTop" in HTML
     assert "keepPill" in HTML and "SWEEP" in HTML and "Delayed" in HTML
     assert 'id="watch"' in HTML
-    assert "Ultra BigTrades (≥$50M)" in HTML and "function totDark" not in HTML
+    assert "异常大单" in HTML and "const totDark=" in HTML
     assert "const totDark=" in HTML and "dsum" in HTML
     assert "自选股" in HTML and "byTime" in HTML and "暗池成交" in HTML
     assert HTML.index('id="dt"') < HTML.index('id="d"')

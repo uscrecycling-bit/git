@@ -518,12 +518,17 @@ def _keep_causal_quote(old: dict | None, new: dict) -> dict:
     if not _causal_quote_ok(old):
         return new
     if _causal_quote_ok(new) and new.get("quote_quality") == "CAUSAL_OK":
-        return new
+        kept = dict(new)
+        for field in ("quote_received_at", "trade_received_at", "received_at"):
+            if kept.get(field) is None and old.get(field) is not None:
+                kept[field] = old.get(field)
+        return kept
     kept = dict(new)
     for field in (
         "bid", "ask", "bid_size", "ask_size", "quote_ts", "quote_quality", "quote_age_ms",
         "iv", "implied_volatility", "delta", "gamma", "vega", "theta", "rho", "greeks",
         "underlying_price", "quote_source",
+        "quote_received_at", "trade_received_at", "received_at",
     ):
         if old.get(field) is not None:
             kept[field] = old.get(field)
@@ -571,8 +576,40 @@ def write_jsonl(path: Path, records: list[dict]) -> int:
     return len(lines)
 
 
+def iter_jsonl(path: Path):
+    """Stream OCIM-01 JSONL / zstd sidecars one record at a time."""
+    path = Path(path)
+    try:
+        from quant_lab.live_record_io import iter_sidecar
+        yield from iter_sidecar(path)
+        return
+    except Exception:
+        pass
+    if not path.is_file():
+        return
+    try:
+        with path.open("r", encoding="utf-8") as fh:
+            for line in fh:
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    row = json.loads(line)
+                except Exception:
+                    continue
+                if isinstance(row, dict):
+                    yield row
+    except Exception:
+        return
+
+
 def load_jsonl(path: Path) -> list[dict]:
     path = Path(path)
+    try:
+        from quant_lab.live_record_io import load_sidecar
+        return load_sidecar(path)
+    except Exception:
+        pass
     if not path.is_file():
         return []
     out = []

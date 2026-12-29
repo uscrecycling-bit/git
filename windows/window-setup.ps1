@@ -40,10 +40,23 @@ Remove-Item "$app.new" -Recurse -Force
 Say "准备运行环境（第一次要几分钟）"
 $venv = "$Home2\window-venv"
 if (-not (Test-Path "$venv\Scripts\python.exe")) { Run py -3 -m venv $venv }
-Run "$venv\Scripts\python.exe" -m pip install -q --disable-pip-version-check pandas numpy requests tzdata
+Run "$venv\Scripts\python.exe" -m pip install -q --disable-pip-version-check pandas numpy requests tzdata "zstandard>=0.23" "websocket-client>=1.8,<2" "msgpack>=1.0"
 # 用来核对 GitHub 盘中录制；装不上也不影响看窗口
 $ErrorActionPreference = "Continue"
 & "$venv\Scripts\python.exe" -m pip install -q --disable-pip-version-check --only-binary=:all: cryptography 2>&1 | Out-Null
+# Binance 加密录制：有 3.13 就用 3.13，否则用本机默认 py（例如 3.15）。失败不影响 8765。
+try {
+    $cryptoVenv = "$Home2\crypto-venv"
+    if (-not (Test-Path "$cryptoVenv\Scripts\python.exe")) {
+        $ok = $false
+        foreach ($ver in @("-3.13", "-3")) {
+            try { & py $ver -m venv $cryptoVenv 2>&1 | Out-Null } catch { }
+            if (Test-Path "$cryptoVenv\Scripts\python.exe") { $ok = $true; break }
+        }
+        if (-not $ok) { throw "no python for crypto-venv" }
+    }
+    & "$cryptoVenv\Scripts\python.exe" -m pip install -q --disable-pip-version-check -r "$app\windows\crypto-requirements.txt" 2>&1 | Out-Null
+} catch { Write-Host "加密录制环境没有装好，看盘窗口仍可继续。" }
 $ErrorActionPreference = "Stop"
 
 $file = "$Home2\window-keys.xml"
@@ -72,6 +85,18 @@ $trg = New-ScheduledTaskTrigger -Weekly -DaysOfWeek Monday, Tuesday, Wednesday, 
 $set = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Minutes 15)
 $who = New-ScheduledTaskPrincipal -UserId ([Security.Principal.WindowsIdentity]::GetCurrent().Name) -LogonType Interactive -RunLevel Limited
 Register-ScheduledTask -TaskName "SQRC 窗口自动更新" -Action $act -Trigger $trg -Settings $set -Principal $who -Force | Out-Null
+$cact = New-ScheduledTaskAction -Execute "powershell.exe" -Argument "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$app\windows\crypto-recorder.ps1`" -Home2 `"$Home2`""
+$ctrg = New-ScheduledTaskTrigger -AtLogOn
+$cset = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::Zero)
+Register-ScheduledTask -TaskName "SQRC 加密录制" -Action $cact -Trigger $ctrg -Settings $cset -Principal $who -Force | Out-Null
+# 收盘归档后的定期清理：默认演练，不停 8765。
+if (Test-Path "$app\windows\recording-cleanup-setup.ps1") {
+    if ($Test) {
+        & powershell -NoProfile -ExecutionPolicy Bypass -File "$app\windows\recording-cleanup-setup.ps1" -Home2 $Home2 -Test
+    } else {
+        & powershell -NoProfile -ExecutionPolicy Bypass -File "$app\windows\recording-cleanup-setup.ps1" -Home2 $Home2
+    }
+}
 
 if (-not $Test) {     # 旧窗口还开着就先关掉，换成新程序
     Get-CimInstance Win32_Process -Filter "Name like 'python%'" | Where-Object { $_.CommandLine -like "*$app\scripts\live_window.py*" } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }

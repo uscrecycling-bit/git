@@ -27,10 +27,14 @@ PREWARM_PAGE_LIMIT = 1000
 PREWARM_MAX_PAGES = 2
 PREWARM_MAX_REQUESTS = 32
 OCIM_QUOTE_AGE_MS = 1500
-# REST poll / WS quote slots. Algo Trader Plus allows 1000 OPRA quote symbols
-# on the single allowed stream; live_window stays on REST and uses POLL budget.
+# REST poll / WS quote slots. Algo Trader Plus (docs.alpaca.markets, About
+# Market Data API): OPRA websocket quotes = 1000 contracts; Basic = 200.
+# Option quote star (`*`) subscription is rejected (error 413). Historical REST
+# is 10,000 calls/min on Algo Trader Plus. One OPRA stream is reserved for the
+# cloud recorder; live_window stays on REST and uses POLL budget.
 QUOTE_POLL_BUDGET = 2000
 QUOTE_WS_BUDGET = 1000
+QUOTE_TAPE_SCHEMA = "sqrc-nbbo-tape-v1"
 PER_TICKER_RESERVE = 80
 SPX_POLL_CAP = 400
 SPX_WS_CAP = 200
@@ -416,9 +420,34 @@ def lookup_causal_quote(
     max_age_ms: float | None = OCIM_QUOTE_AGE_MS,
 ) -> list | None:
     """Scan a Tape.quotes deque of (quote_row, recorded_ns) for the causal NBBO."""
+    chosen, _recv = lookup_causal_quote_with_recv(history, trade_ns, max_age_ms=max_age_ms)
+    return chosen
+
+
+def lookup_causal_quote_with_recv(
+    history,
+    trade_ns: int,
+    *,
+    max_age_ms: float | None = OCIM_QUOTE_AGE_MS,
+) -> tuple[list | None, int | None]:
+    """Same causal scan as lookup_causal_quote, plus the local receive timestamp.
+
+    recorded_ns is Nautilus-style ts_init / Cryptofeed receipt_timestamp: when
+    this process stored the quote. It is never used as the causal gate;
+    quote_ts <= trade_ts remains the only match rule.
+    """
     chosen = None
+    chosen_recv = None
     for item in list(history or ()):
-        row = item[0] if isinstance(item, tuple) and item and isinstance(item[0], (list, tuple, dict)) else item
+        recorded_ns = None
+        row = item
+        if isinstance(item, tuple) and item and isinstance(item[0], (list, tuple, dict)):
+            row = item[0]
+            if len(item) > 1 and item[1] is not None:
+                try:
+                    recorded_ns = int(item[1])
+                except (TypeError, ValueError):
+                    recorded_ns = None
         if isinstance(row, dict):
             parsed = parse_latest_quote(row)
             if not parsed:
@@ -436,13 +465,14 @@ def lookup_causal_quote(
             continue
         if chosen is None or int(q_ns) >= int(chosen[2]):
             chosen = [float(bid), float(ask), int(q_ns)]
+            chosen_recv = recorded_ns
     if chosen is None:
-        return None
+        return None, None
     if max_age_ms is not None:
         age_ms = (int(trade_ns) - int(chosen[2])) / 1_000_000.0
         if age_ms > float(max_age_ms):
-            return None
-    return chosen
+            return None, None
+    return chosen, chosen_recv
 
 
 def append_quote_history(store: dict, symbol: str, packed: list, recorded_ns: int, maxlen: int = QUOTE_HISTORY_MAX) -> None:
@@ -585,11 +615,16 @@ def select_quote_contracts(
         return (-traded_at, -premium.get(sym, 0.0), sym)
 
     def rank_key(sym: str) -> tuple:
-        # Hot prints first, then pre-warmed ATM names, then higher premium.
+        # Hot prints first, then nearer expiry, then strikes closer to spot.
         hot_rank = 0 if sym in hot_set else 1
         warm = 0 if sym in warm_set else 1
         idle = 1 if (sym in warm_set and sym not in hot_set and sym not in last_trade) else 0
-        return (hot_rank, warm, idle, -premium.get(sym, 0.0), recency(sym), sym)
+        dte = contract_dte(sym, day)
+        ticker = ticker_of_contract(sym, root_of)
+        dist = contract_strike_distance(sym, spots.get(ticker))
+        dte_rank = 9_999 if dte is None else max(0, int(dte))
+        dist_rank = 9.0 if dist is None else float(dist)
+        return (hot_rank, warm, idle, dte_rank, recency(sym), dist_rank, -premium.get(sym, 0.0), sym)
 
     chosen: list[str] = []
     taken: set[str] = set()
@@ -651,34 +686,63 @@ def select_quote_contracts(
 def persist_records(path: Path, records: list[dict]) -> None:
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(path.name + ".tmp")
-    lines = []
+    payloads = []
     for row in records:
         payload = dict(row)
         payload["schema"] = SCHEMA
-        lines.append(json.dumps(payload, ensure_ascii=False, separators=(",", ":")))
+        payloads.append(payload)
+    day = path.name[:10]
+    try:
+        from quant_lab.live_record_io import write_day_records
+        if len(day) == 10 and day[4] == "-":
+            write_day_records(path.parent, day, payloads)
+            return
+    except Exception:
+        pass
+    tmp = path.with_name(path.name + ".tmp")
+    lines = [json.dumps(payload, ensure_ascii=False, separators=(",", ":")) for payload in payloads]
     tmp.write_text("\n".join(lines) + ("\n" if lines else ""), encoding="utf-8")
     os.replace(tmp, path)
 
 
-def load_records(path: Path) -> dict[str, dict]:
+def iter_records(path: Path):
+    """Stream NBBO sidecar rows. Does not keep the day file in memory."""
+    path = Path(path)
+    try:
+        from quant_lab.live_record_io import iter_sidecar
+        yield from iter_sidecar(path)
+        return
+    except Exception:
+        pass
+    if not path.is_file():
+        return
+    try:
+        with path.open("r", encoding="utf-8") as fh:
+            for line in fh:
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    row = json.loads(line)
+                except Exception:
+                    continue
+                if isinstance(row, dict):
+                    yield row
+    except Exception:
+        return
+
+
+def load_records(path: Path, keep=None) -> dict[str, dict]:
     path = Path(path)
     out: dict[str, dict] = {}
-    if not path.is_file():
-        return out
     try:
-        text = path.read_text(encoding="utf-8")
+        rows = iter_records(path)
     except Exception:
-        return out
-    for line in text.splitlines():
-        line = line.strip()
-        if not line:
-            continue
-        try:
-            row = json.loads(line)
-        except Exception:
-            continue
+        rows = ()
+    for row in rows:
         if not isinstance(row, dict):
+            continue
+        if keep is not None and not keep(row):
             continue
         symbol, ns, price, size = row.get("symbol"), row.get("ns"), row.get("price"), row.get("size")
         if not symbol or ns is None or price is None or size is None:
@@ -721,3 +785,51 @@ def record_from_row(row: dict, order: dict | None = None) -> dict | None:
         "ocim_reason_codes": order.get("ocim_reason") or row.get("ocim_reason_codes") or "",
         "ocim_group_id": order.get("ocim_group_id") or row.get("ocim_group_id") or "",
     }
+
+
+def default_quote_tape_dir(root: str | Path | None = None) -> Path:
+    env = os.environ.get("LIVE_WINDOW_NBBO_TAPE_DIR", "").strip()
+    if env:
+        return Path(env)
+    return default_nbbo_dir(root).parent / "nbbo_quotes"
+
+
+def quote_tape_event(
+    symbol: str,
+    bid,
+    ask,
+    quote_ts: int,
+    *,
+    bid_size=None,
+    ask_size=None,
+    received_at: int | None = None,
+    quote_source: str = "live",
+) -> dict | None:
+    parsed = parse_latest_quote({"bid": bid, "ask": ask, "quote_ts": quote_ts, "bid_size": bid_size, "ask_size": ask_size})
+    if not parsed or not symbol:
+        return None
+    return {
+        "schema": QUOTE_TAPE_SCHEMA,
+        "event_key": f"{symbol}|{int(parsed['quote_ts'])}",
+        "symbol": str(symbol),
+        "bid": parsed["bid"],
+        "ask": parsed["ask"],
+        "quote_ts": int(parsed["quote_ts"]),
+        "bid_size": parsed.get("bid_size"),
+        "ask_size": parsed.get("ask_size"),
+        "received_at": None if received_at is None else int(received_at),
+        "quote_source": quote_source,
+    }
+
+
+def quote_changed(prev: dict | None, event: dict | None) -> bool:
+    if not event:
+        return False
+    if not prev:
+        return True
+    return (
+        prev.get("bid") != event.get("bid")
+        or prev.get("ask") != event.get("ask")
+        or prev.get("bid_size") != event.get("bid_size")
+        or prev.get("ask_size") != event.get("ask_size")
+    )

@@ -1074,11 +1074,32 @@ def index_quotes_by_symbol(events: list[dict]) -> dict[str, list[dict]]:
     return indexed
 
 
-def quote_windows(events: list[dict], trades: list[dict], window_ns: int = 2_000_000_000) -> list[dict]:
+def trade_keeps_quote_window(trade: dict) -> bool:
+    """Quote windows are for direction review of large orders. Causal bid/ask stay on the trade."""
+    if trade.get("below_display_threshold") is True:
+        return False
+    premium = trade.get("premium")
+    if premium is None:
+        return True
+    try:
+        return float(premium) >= 200_000
+    except (TypeError, ValueError):
+        return True
+
+
+def quote_windows(
+    events: list[dict],
+    trades: list[dict],
+    window_ns: int = 2_000_000_000,
+    *,
+    large_only: bool = False,
+) -> list[dict]:
     """Same rows as calling quote_window per trade, indexed by symbol so 1.2M trades stay linear."""
     indexed = index_quotes_by_symbol(events)
     out: list[dict] = []
     for trade in trades:
+        if large_only and not trade_keeps_quote_window(trade):
+            continue
         symbol = trade.get("symbol")
         out.extend(quote_window(indexed.get(symbol, []), trade, window_ns))
     return out

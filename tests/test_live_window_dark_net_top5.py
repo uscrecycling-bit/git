@@ -41,7 +41,7 @@ def test_old_gray_dark_block_removed_and_new_titles_present():
     assert "block('暗池净流出 Top 5',dout,'out',r=>r.net,true)" in HTML
     assert "box.hidden=!(inn.length||out.length||din.length||dout.length)" in HTML
     assert "if(!rows.length)return" in HTML
-    assert ".t5r .amt{white-space:nowrap;font-variant-numeric:tabular-nums}" in HTML
+    assert ".t5r .amt{white-space:nowrap;font-variant-numeric:tabular-nums;font-weight:700}" in HTML
 
 
 HARNESS = r"""
@@ -78,7 +78,10 @@ def _blocks(res: dict) -> dict:
         title = d["children"][0]["text"]
         rows = []
         for r in d["children"][1:]:
-            tk, bar, amt = r["children"]
+            if "t5r" not in str(r.get("cls") or ""):
+                continue
+            tk, bar = r["children"]
+            amt = next(c for c in bar["children"] if "amt" in str(c.get("cls") or "").split())
             rows.append({"cls": r["cls"], "ticker": tk["text"], "ov": tk["ov"], "tkcls": tk["cls"],
                          "bar": bar["children"][0]["w"], "amt": amt["text"],
                          "lv": [c for c in amt["children"] if "lv" in c["cls"].split()]})

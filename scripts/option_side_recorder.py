@@ -20,6 +20,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import random
 import sys
 import threading
 import time
@@ -64,6 +65,28 @@ CURB = pd.Timedelta(hours=1)  # SPX 收盘后还能交易到 17:00；这之前�
 KEEP = 150  # 每个合约留最近多少次报价（约 150 秒），给补漏用
 SWEEP, REACH = 60, 130  # 每 60 秒补漏一次，往回查 130 秒
 PRIOR_NS = 2_000_000_000  # 成交前的报价最多用 2 秒内记下的
+RECONNECT_MIN_BACKOFF = 1.0
+RECONNECT_MAX_BACKOFF = 30.0
+
+
+def reconnect_delay(
+    retries: int,
+    min_backoff: float = RECONNECT_MIN_BACKOFF,
+    max_backoff: float = RECONNECT_MAX_BACKOFF,
+) -> float:
+    """Exponential backoff with equal jitter, matching alpaca-py DataStream.
+
+    retries is the number of consecutive failed attempts (>= 1). The wait is in
+    [capped/2, capped] so a single-connection slot is not hammered into HTTP 429.
+    """
+    capped = float(min_backoff)
+    for _ in range(max(0, int(retries) - 1)):
+        if capped >= max_backoff / 2:
+            capped = float(max_backoff)
+            break
+        capped *= 2
+    capped = min(float(max_backoff), capped)
+    return capped / 2 + random.uniform(0, capped / 2)
 
 
 def notify(text: str) -> None:
@@ -138,6 +161,12 @@ class Recorder:
         self.extra: set[str] = set()
         self.market: set[str] = set()  # 名单以外、出现过 ≥100 万单子的合约
         self.down, self.warned, self.started = None, False, False
+        self.gaps: list[dict] = []
+        self._open_gap: dict | None = None
+        self._reconnect_retries = 0
+        self.last_trade_execution_ts: int | None = None
+        self.last_trade_received_at: int | None = None
+        self.trade_recv: dict[str, int] = {}
         self.cache = nbbo.QuoteCache()  # 实时盘口缓存 + EWMA
         self.oi = nbbo.PrevOI()  # 前一日未平仓量
         self.meta: dict[str, dict] = {}  # 每笔的 quote_source / quote_lag_ms / prev_oi / cum_vol（GB42 起另存 nbbo_pos / near_side / codes / stock_contingent）
@@ -147,6 +176,7 @@ class Recorder:
         self.ocim01_path: Path | None = out.with_name(out.stem + ".ocim01.jsonl")
         self.ocim01 = RecordBook()
         self.quote_events: list[dict] = []
+        self._last_quote_event: dict[str, dict] = {}
         self.leg_buffer: dict[str, list] = {}
         self.occurrences = OccurrenceIndex()
         self.coverage = {"seen": 0, "ocim_recorded": 0, "dropped_single_below": 0, "small_multileg_kept": 0,
@@ -168,6 +198,7 @@ class Recorder:
                 if isinstance(v, dict) and v.get("codes") and k not in self.codes:
                     self.codes[k] = str(v["codes"])
             self.cum_vol.update({k: int(v) for k, v in old.get("cum_vol", {}).items()})
+            self.gaps = [dict(g) for g in (old.get("gaps") or []) if isinstance(g, dict)]
 
     def before(self, symbol: str, ns: int) -> list | None:
         """成交前最后一个报价：报价时间不晚于成交，并且是成交前 2 秒以内（或之后）记下的。没有有效盘口（如 0 / 0）的跳过。"""
@@ -176,6 +207,21 @@ class Recorder:
                 if not nbbo.valid_quote(row[0], row[1]):
                     continue
                 return row if got >= ns - PRIOR_NS else None
+        return None
+
+    def quote_recv_before(self, symbol: str, trade_ns: int, quote_ns: int | None = None) -> int | None:
+        """Local receive timestamp of the causal quote in ``seen``. Never invents a time."""
+        for row, got in reversed(list(self.seen.get(symbol, ()))):
+            if row[2] is None or int(row[2]) > int(trade_ns):
+                continue
+            if not nbbo.valid_quote(row[0], row[1]):
+                continue
+            if quote_ns is not None and int(row[2]) != int(quote_ns):
+                continue
+            try:
+                return int(got)
+            except (TypeError, ValueError):
+                return None
         return None
 
     def _store(self, symbol: str, ns: int, price: float, size: float, row: list, how: str, source: str,
@@ -196,7 +242,8 @@ class Recorder:
                             "prev_oi": prev_oi, "cum_vol": cum,
                             "vol_oi": round(cum / prev_oi, 4) if prev_oi else None,
                             "size_gt_oi": bool(prev_oi is not None and size > prev_oi),
-                            "quote_quality": nbbo.quote_quality(ns, row[0], row[1], q_ns)}
+                            "quote_quality": nbbo.quote_quality(ns, row[0], row[1], q_ns),
+                            "quote_received_at": self.quote_recv_before(symbol, ns, q_ns)}
             self.meta[k].update(algo_fields(symbol, price, self.meta[k]["bid"], self.meta[k]["ask"], self.codes.get(k, "")))
         self._ocim01_refresh_quote(symbol, ns, price, size)
 
@@ -330,7 +377,7 @@ class Recorder:
                 "x": meta.get("exchange"),
                 "i": meta.get("trade_id"),
             },
-            received_at=meta.get("received_at") or time.time_ns(),
+            received_at=self.trade_recv.get(k) or meta.get("received_at") or meta.get("trade_received_at") or time.time_ns(),
             quote=meta,
         )
 
@@ -367,9 +414,10 @@ class Recorder:
             )
         keep = bool(
             premium >= display_min
-            or (watched and (flags["multi_leg"] or flags["stock_tied"] or companion or True))
+            or (watched and (flags["multi_leg"] or flags["stock_tied"] or companion))
         )
-        # Subscribed universe: keep every watched print so combo reconstruction sees small legs.
+        # Keep large orders, multi-leg / stock-tied legs, and nearby companion prints.
+        # Small single-leg prints are not stored; their quotes are not needed for direction.
         if not keep:
             self.coverage["dropped_single_below"] = int(self.coverage.get("dropped_single_below", 0)) + 1
             return
@@ -426,7 +474,7 @@ class Recorder:
             oi_asof=oi_meta.get("oi_asof"),
             oi_available_at=oi_meta.get("oi_available_at"),
             display_min=display_min,
-            quote_received_at=stored.get("quote_received_at"),
+            quote_received_at=stored.get("quote_received_at") if stored.get("quote_received_at") is not None else self.quote_recv_before(symbol, ns, q_ns),
             trade_received_at=received_at,
             post_trade_quote=post_trade,
             ewma_quote=ewma,
@@ -443,13 +491,22 @@ class Recorder:
                 self._ingest_stream_quote(m)
                 continue
             if m.get("T") == "t":
+                recv_ns = time.time_ns()
                 try:
                     with self.lock:
                         self.cum_vol[m["S"]] += int(m["s"])
                 except Exception:  # 成交格式异常不影响录制
                     pass
+                exec_ns = self._msg_ns(m.get("t"))
+                if exec_ns is not None:
+                    self.last_trade_execution_ts = int(exec_ns)
+                    self.last_trade_received_at = int(recv_ns)
+                    try:
+                        self.trade_recv[sides.key(m["S"], exec_ns, m["p"], m["s"])] = int(recv_ns)
+                    except Exception:
+                        pass
                 try:
-                    self._ocim01_capture(m, received_at=time.time_ns())
+                    self._ocim01_capture(m, received_at=recv_ns)
                 except Exception:
                     pass
             flags = parse_condition_flags(m.get("c"))
@@ -503,11 +560,25 @@ class Recorder:
         now = time.time_ns()
         self.seen[symbol].append(([bid, ask, q_ns], now))
         self.cache.update(symbol, bid, ask, q_ns, msg.get("bs"), msg.get("as"))
-        self.quote_events.append({
+        self._remember_quote_event({
             "symbol": symbol, "bid": bid, "ask": ask, "quote_ts": q_ns,
             "bid_size": msg.get("bs"), "ask_size": msg.get("as"), "received_at": now,
             "source": "opra_ws", "feed": "opra",
         })
+
+    def _remember_quote_event(self, event: dict) -> None:
+        """Keep a quote only when bid/ask/size changed. Cache still updates every tick."""
+        try:
+            from quant_lab.live_record_io import quote_unchanged
+        except Exception:
+            quote_unchanged = None
+        symbol = str(event.get("symbol") or "")
+        prev = self._last_quote_event.get(symbol)
+        if quote_unchanged and quote_unchanged(prev, event):
+            self.coverage["quote_deduped"] = int(self.coverage.get("quote_deduped", 0)) + 1
+            return
+        self._last_quote_event[symbol] = event
+        self.quote_events.append(event)
         if len(self.quote_events) > 20000:
             self.quote_events = self.quote_events[-12000:]
 
@@ -609,7 +680,13 @@ class Recorder:
                 budget=POLL_TOP,
                 per_ticker=live_nbbo.PER_TICKER_RESERVE,
                 spx_cap=live_nbbo.SPX_POLL_CAP,
+                day=day,
+                spots=self.spots,
             )
+            with self.lock:
+                for symbol in self.top[:QUOTE_WS_BUDGET]:
+                    self.extra.add(symbol)
+                    self._quote_lru.touch(symbol)
             self.sync_quote_subscriptions()
 
     def snap(self, symbols: list[str]) -> None:
@@ -621,48 +698,59 @@ class Recorder:
                 q_ns = sides.trade_ns(q["t"])
                 self.seen[c].append(([q["bp"], q["ap"], q_ns], now))
                 self.cache.update(c, q["bp"], q["ap"], q_ns, q.get("bs"), q.get("as"))
-                self.quote_events.append({
+                self._remember_quote_event({
                     "symbol": c, "bid": q.get("bp"), "ask": q.get("ap"), "quote_ts": q_ns,
                     "bid_size": q.get("bs"), "ask_size": q.get("as"), "received_at": now,
                     "source": "quotes/latest", "feed": "opra",
                 })
-                if len(self.quote_events) > 20000:
-                    self.quote_events = self.quote_events[-12000:]
         except Exception:  # 这一秒没记到，不影响录制
             pass
 
     def prewarm_snapshots(self) -> None:
-        """Light OPRA snapshot warming for PIT IV/Greeks. Failures never stop recording."""
+        """Warm near-expiry, near-spot watchlist contracts before the first large print."""
         names = live_nbbo.prewarm_root_order([(r, r if r not in {"SPXW", "NDXP"} else ("SPX" if r == "SPXW" else "NDX")) for r in ROOTS])
         if not names:
             return
-        root, ticker = names[self._prewarm_i % len(names)]
-        self._prewarm_i += 1
-        try:
-            day = str(pd.Timestamp.now(tz=ad.NY).date())
-            spot = self.spots.get(ticker)
-            leaps = (self._prewarm_i % 2) == 0
-            params = live_nbbo.snapshot_params_leaps(day, spot) if leaps else live_nbbo.snapshot_params(day, spot)
-            payload = ad._get(f"{of.BASE}/snapshots/{root}", params, lm.session())
-            snaps = (payload or {}).get("snapshots") or {}
-            warmed = []
-            for symbol, parsed in live_nbbo.parse_snapshot_quotes(snaps):
-                self.cache.update(symbol, parsed["bid"], parsed["ask"], parsed["quote_ts"], parsed.get("bid_size"), parsed.get("ask_size"))
-                self.cache.update_pit(symbol, parsed, parsed.get("quote_ts"))
-                warmed.append(symbol)
-                under = parsed.get("underlying_price")
-                if under:
-                    self.spots[ticker] = float(under)
-            if warmed:
-                with self.lock:
-                    for symbol in warmed[: live_nbbo.PER_TICKER_RESERVE]:
-                        self.extra.add(symbol)
-                        self._quote_lru.touch(symbol)
-                    if leaps:
-                        self._prewarmed_leaps.update(warmed)
-                self.sync_quote_subscriptions()
-        except Exception:
-            pass
+        day = str(pd.Timestamp.now(tz=ad.NY).date())
+        warmed_all = []
+        for _ in range(min(4, len(names))):
+            root, ticker = names[self._prewarm_i % len(names)]
+            self._prewarm_i += 1
+            try:
+                spot = self.spots.get(ticker)
+                leaps = (self._prewarm_i % 2) == 0
+                params = live_nbbo.snapshot_params_leaps(day, spot) if leaps else live_nbbo.snapshot_params(day, spot)
+                payload = ad._get(f"{of.BASE}/snapshots/{root}", params, lm.session())
+                snaps = (payload or {}).get("snapshots") or {}
+                warmed = []
+                ranked = []
+                for symbol, parsed in live_nbbo.parse_snapshot_quotes(snaps):
+                    self.cache.update(symbol, parsed["bid"], parsed["ask"], parsed["quote_ts"], parsed.get("bid_size"), parsed.get("ask_size"))
+                    self.cache.update_pit(symbol, parsed, parsed.get("quote_ts"))
+                    warmed.append(symbol)
+                    under = parsed.get("underlying_price")
+                    if under:
+                        self.spots[ticker] = float(under)
+                    dte = live_nbbo.contract_dte(symbol, day)
+                    dist = live_nbbo.contract_strike_distance(symbol, self.spots.get(ticker))
+                    ranked.append((
+                        9_999 if dte is None else max(0, int(dte)),
+                        9.0 if dist is None else float(dist),
+                        symbol,
+                    ))
+                ranked.sort()
+                if warmed:
+                    with self.lock:
+                        for _dte, _dist, symbol in ranked[: live_nbbo.PER_TICKER_RESERVE]:
+                            self.extra.add(symbol)
+                            self._quote_lru.touch(symbol)
+                        if leaps:
+                            self._prewarmed_leaps.update(warmed)
+                    warmed_all.extend(warmed)
+            except Exception:
+                continue
+        if warmed_all:
+            self.sync_quote_subscriptions()
 
     def poll(self, done: threading.Event) -> None:
         with ThreadPoolExecutor(10) as ex:
@@ -687,6 +775,32 @@ class Recorder:
         elif self.warned:
             notify(f"✅ 期权大单录制已恢复（{now:%H:%M} ET）")
         self.down, self.warned = None, False
+        self.close_stream_gap()
+        self._reconnect_retries = 0
+
+    def open_stream_gap(self, error_type: str) -> None:
+        """Record a reconnect window. Public logs stay free of symbols and prices."""
+        if self._open_gap is not None:
+            return
+        now = time.time_ns()
+        self._open_gap = {
+            "disconnected_at": now,
+            "reconnected_at": None,
+            "last_trade_execution_ts": self.last_trade_execution_ts,
+            "last_trade_received_at": self.last_trade_received_at,
+            "error_type": str(error_type or "unknown"),
+            "backfill": "sweep",
+        }
+        self.coverage["stream_gaps"] = int(self.coverage.get("stream_gaps", 0)) + 1
+
+    def close_stream_gap(self) -> None:
+        gap = self._open_gap
+        if gap is None:
+            return
+        gap["reconnected_at"] = time.time_ns()
+        with self.lock:
+            self.gaps.append(dict(gap))
+        self._open_gap = None
 
     def offline(self) -> None:
         self.drops += 1
@@ -695,15 +809,41 @@ class Recorder:
             self.warned = True
             notify("⚠️ 期权大单录制断线超过 1 分钟，正在自动重连；这段时间的大单会自动补回")
 
+    def quote_coverage_snapshot(self, meta: dict | None = None) -> dict:
+        from quant_lab.quote_coverage import coverage_from_rows
+        rows = []
+        for rec in (meta or self.meta).values():
+            if not isinstance(rec, dict):
+                continue
+            rows.append({
+                "symbol": rec.get("symbol"),
+                "ticker": live_nbbo.ticker_of_contract(str(rec.get("symbol") or "")),
+                "trade_ns": rec.get("trade_ns"),
+                "bid": rec.get("bid"),
+                "ask": rec.get("ask"),
+                "quote_ns": rec.get("quote_ns"),
+                "premium": (float(rec.get("price") or 0) * float(rec.get("size") or 0) * 100),
+            })
+        got = coverage_from_rows(rows, day=str(pd.Timestamp.now(tz=ad.NY).date()))
+        return {
+            "causal_n": got["n"],
+            "causal_covered": got["covered"],
+            "causal_pct": got["pct"],
+            "median_quote_age_ms": got["median_quote_age_ms"],
+            "causal_alert": got["alert"],
+            "causal_tickers": got["tickers"],
+        }
+
     def save(self) -> None:
         with self.lock:
+            meta = dict(self.meta)
             state = {"quotes": dict(self.quotes), "spans": [list(s) for s in self.spans], "market": sorted(self.market),
                      "meta": dict(self.meta), "cum_vol": dict(self.cum_vol), "codes": dict(self.codes),
                      "prev_oi": dict(self.oi.oi), "prev_oi_day": self.oi.loaded_day,
                      "prev_oi_sources": dict(self.oi.sources),
                      "ocim01": self.ocim01.values(), "quote_events": list(self.quote_events),
-                     "coverage": dict(self.coverage)}
-            meta = dict(self.meta)
+                     "coverage": dict(self.coverage) | self.quote_coverage_snapshot(meta),
+                     "gaps": [dict(g) for g in self.gaps]}
         tmp = self.out.with_suffix(".tmp")
         tmp.write_bytes(sides.seal(state))
         tmp.replace(self.out)
@@ -799,7 +939,11 @@ class Recorder:
             except Exception as exc:  # 断线重连；中断期间的单子由 sweep 补。只写错误类型，不写内容
                 print(f"断线 {type(exc).__name__}{'：' + str(exc) if type(exc) is ConnectionError else ''}", flush=True)
                 self.offline()
-                time.sleep(3)
+                self.open_stream_gap(type(exc).__name__)
+                self._reconnect_retries += 1
+                delay = reconnect_delay(self._reconnect_retries)
+                print(f"重连等待 {delay:.1f}s（第 {self._reconnect_retries} 次）", flush=True)
+                time.sleep(delay)
         self.pool.shutdown(wait=True)
         try:
             self.sweep()

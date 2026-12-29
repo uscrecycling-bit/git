@@ -38,7 +38,7 @@ def test_hist_nbbo_classifies_googl_post_close_delayed():
         fetch_close=lambda *a, **k: None,
     )
     assert got["dir"] == "buy" and got["badge"] == "BUY"
-    assert got["dir_source"] == "HIST_NBBO" and got["dir_confidence"] == "MEDIUM"
+    assert got["dir_source"] == "quote" and got["dir_confidence"] == "high"
     assert got["delayed"] is True
     assert row["side"] == "bull"
     assert row["quote_source"] == "HIST_NBBO"
@@ -52,7 +52,7 @@ def test_hist_nbbo_sell_when_at_or_below_bid():
         fetch_tick=lambda *a, **k: None,
         fetch_close=lambda *a, **k: None,
     )
-    assert (got["dir"], got["badge"], got["dir_source"]) == ("sell", "SELL", "HIST_NBBO")
+    assert (got["dir"], got["badge"], got["dir_source"]) == ("sell", "SELL", "quote")
     assert row["side"] == "bear"
 
 
@@ -64,12 +64,12 @@ def test_tick_fallback_when_hist_nbbo_missing():
         fetch_tick=lambda *a, **k: {"prev": 289.90, "last_tick_dir": "buy"},
         fetch_close=lambda *a, **k: None,
     )
-    assert (got["dir"], got["badge"], got["label"], got["dir_source"]) == ("buy", "BUY", "Tick+", "TICK")
-    assert got["dir_confidence"] == "MEDIUM"
+    assert (got["dir"], got["badge"], got["label"], got["dir_source"]) == ("buy", "BUY", "Tick+", "tick")
+    assert got["dir_confidence"] == "inferred"
     assert row["side"] == "bull"
 
 
-def test_close_ref_fallback_spcx_delayed():
+def test_close_ref_does_not_force_runtime_side():
     row = delayed_row("SPCX", 154.47, "盘后", "16:10:58")
     got = dsr.resolve_row(
         row, cache=dsr.DirCache(), allow_network=True,
@@ -77,19 +77,23 @@ def test_close_ref_fallback_spcx_delayed():
         fetch_tick=lambda *a, **k: None,
         fetch_close=lambda *a, **k: {"close_ref": 153.10, "last_tick_dir": "sell"},
     )
-    assert (got["dir"], got["badge"], got["dir_source"], got["dir_confidence"]) == ("buy", "BUY", "CLOSE_REF", "LOW")
-    assert row["side"] == "bull" and got["delayed"]
+    assert (got["dir"], got["badge"]) == ("unk", "?")
+    assert row.get("close_ref") is None
+    offline = dsr.close_ref_side({"price": 154.47, "close_ref": 153.10})
+    assert offline["dir"] == "buy" and offline["dir_source"] == "tclf"
 
 
-def test_close_ref_equal_uses_last_nonzero_tick():
-    row = delayed_row("SPCX", 154.47, "盘后", "16:04:32")
+def test_close_ref_equal_is_offline_tclf_only():
+    row = delayed_row("SPCX", 154.47, "盘后", "16:04:32", last_tick_dir="sell")
     got = dsr.resolve_row(
         row, cache=dsr.DirCache(), allow_network=True,
         fetch_quote=lambda *a, **k: None,
         fetch_tick=lambda *a, **k: None,
         fetch_close=lambda *a, **k: {"close_ref": 154.47, "last_tick_dir": "sell"},
     )
-    assert (got["dir"], got["badge"], got["dir_source"]) == ("sell", "SELL", "CLOSE_REF")
+    # last_tick_dir already on the row can classify via tick carry; close_ref is unused
+    assert got["dir"] == "sell" and got["dir_source"] == "tick"
+    assert dsr.close_ref_side({"price": 154.47, "close_ref": 154.47, "last_tick_dir": "sell"})["dir"] == "sell"
 
 
 def test_stays_unknown_only_when_every_source_missing():
@@ -114,7 +118,7 @@ def test_at_print_nbbo_beats_fallback_and_is_high_confidence():
     got = dsr.resolve_row(row, cache=dsr.DirCache(), allow_network=True,
                           fetch_quote=boom, fetch_tick=boom, fetch_close=boom)
     assert called["n"] == 0
-    assert (got["dir"], got["dir_source"], got["dir_confidence"]) == ("buy", "NBBO", "HIGH")
+    assert (got["dir"], got["dir_source"], got["dir_confidence"]) == ("buy", "quote", "high")
 
 
 def test_side_and_badge_consistent_on_data_payload():
@@ -132,7 +136,7 @@ def test_side_and_badge_consistent_on_data_payload():
     out = state["dark"][0]
     assert out["dark"]["badge"] == "BUY" and out["dark"]["dir"] == "buy"
     assert out["side"] == "bull"
-    assert out["dark"]["dir_source"] == "HIST_NBBO"
+    assert out["dark"]["dir_source"] == "quote"
 
 
 def test_cache_avoids_repeat_fetches_for_same_bucket():
@@ -211,11 +215,11 @@ def test_archive_rows_carry_resolved_side_and_source(monkeypatch):
     bounds = (pd.Timestamp("2026-12-28 09:30", tz=NY), pd.Timestamp("2026-12-28 16:00", tz=NY))
     out = ds.rows("GOOGL", "2026-12-28", bounds)
     assert out[0]["推断方向"] == "偏买"
-    assert out[0]["方向来源"] == "HIST_NBBO"
+    assert out[0]["方向来源"] == "quote"
     assert out[0]["买价"] == 290.10 and out[0]["卖价"] == 290.20
     assert out[0]["时段"] == "盘后"
 
 
 def test_zero_tick_uses_last_nonzero_tick_dir():
     got = fv.dark_side({"price": 100.0, "prev": 100.0, "last_tick_dir": "sell", "money": 2e6})
-    assert (got["dir"], got["label"], got["dir_source"]) == ("sell", "Tick-", "TICK")
+    assert (got["dir"], got["label"], got["dir_source"]) == ("sell", "Tick-", "tick")

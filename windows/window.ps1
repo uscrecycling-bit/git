@@ -4,6 +4,22 @@ $ErrorActionPreference = "Stop"
 $app = "$Home2\window"
 $url = "http://127.0.0.1:8765"
 function Up { try { $c = (Invoke-WebRequest -UseBasicParsing $url -TimeoutSec 2).Content; $c -like "*SQRC看盘*" -or $c -like "*实时大单*" } catch { $false } }
+function CryptoUp { @(Get-CimInstance Win32_Process -Filter "Name like 'python%' or Name like 'powershell%'" | Where-Object { $_.CommandLine -like "*crypto_recorder.py*" -or $_.CommandLine -like "*crypto-recorder.ps1*" }).Count -gt 0 }
+try {
+    $cryptoSvc = Get-Service -Name "SQRCCrypto" -ErrorAction SilentlyContinue
+    if ($cryptoSvc) {
+        if ($cryptoSvc.Status -ne "Running") { Start-Service -Name "SQRCCrypto" -ErrorAction SilentlyContinue }
+    } elseif (-not (CryptoUp) -and (Test-Path "$app\windows\crypto-recorder.ps1")) {
+        Start-Process powershell.exe -ArgumentList "-NoProfile", "-WindowStyle", "Hidden", "-ExecutionPolicy", "Bypass", "-File", "`"$app\windows\crypto-recorder.ps1`"", "-Home2", "`"$Home2`"" -WindowStyle Hidden
+    }
+} catch { }     # 加密录制失败不得挡住 8765
+if (-not (Up)) {
+    $svc = Get-Service -Name "SQRCWindow" -ErrorAction SilentlyContinue
+    if ($svc) {
+        if ($svc.Status -ne "Running") { Start-Service -Name "SQRCWindow" -ErrorAction SilentlyContinue }
+        foreach ($i in 1..40) { if (Up) { break }; Start-Sleep -Milliseconds 250 }
+    }
+}
 if (-not (Up)) {
     $keys = Import-Clixml "$Home2\window-keys.xml"
     foreach ($k in $keys.Keys) { Set-Item "env:$k" ([Net.NetworkCredential]::new("", $keys[$k]).Password.Trim()) }

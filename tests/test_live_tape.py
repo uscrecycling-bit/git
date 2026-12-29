@@ -35,8 +35,8 @@ def trade(symbol, price, size, at="2026-12-23T15:00:00.123456789Z"):
 def test_book_dedupes_but_keeps_real_twins():
     b = lt.Book()
     k = ("NVDA", 1, 2.0, 3)
-    assert len(b.add([(k, {"ns": 1}), (k, {"ns": 1})])) == 2  # 同一次查询里两笔一样的 = 两笔
-    assert b.add([(k, {"ns": 1})]) == [] and len(b.add([(k, {"ns": 1})] * 3)) == 1
+    assert len(b.add([(k, {"ns": 1}), (k, {"ns": 1})])) == 1  # 同一 key 只留一笔；分页重叠不是第二笔
+    assert b.add([(k, {"ns": 1})]) == [] and len(b.add([(k, {"ns": 1})] * 3)) == 0
     b.drop(k)
     assert b.all() == []
 

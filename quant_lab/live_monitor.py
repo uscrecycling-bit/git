@@ -38,6 +38,9 @@ OPT_MIN_BY: dict[str, float] = {}
 OPT_ITM = 0.05  # 价内超过成交时现价的 5% 不算大单：多是替代持股、套利或换仓；这个口径和用户样图 8 只股票的笔数、总额完全一致
 ROOTS = {"SPX": ("SPX", "SPXW"), "NDX": ("NDX", "NDXP")}  # 指数期权的每日 / 每周到期在另一个代码下
 OPT_ULTRA = 10_000_000  # 期权表格图的超大单门槛（用户样图）
+OPT_UNUSUAL = 10_000_000  # 指数 / ETF 异常大单：≥1000 万（用户 2026-12-29）
+OPT_UNUSUAL_STOCK = 1_000_000  # 个股异常大单：≥100 万（用户 2026-12-29）
+DARK_UNUSUAL = 10_000_000  # 暗池异常大单：≥1000 万
 NIGHT = pd.Timedelta(hours=12, minutes=30)  # 暗池从开盘前 12.5 小时 = 前一晚 21:00 算起
 INDEX_PROXY = {"SPX": ("SPY", 10.0), "NDX": ("QQQ", 41.0)}  # 指数没有股票成交，用 ETF 换算；倍数由期权平价算，算不出才用这里的近似
 # 指数 / ETF 期权保持 ≥$1M；其余个股降到 ≥$250k。SPCX 按 2026-12-28 批准名单留在指数 / ETF 档。
@@ -68,6 +71,19 @@ def option_large_order_threshold(symbol: str) -> float:
     if ticker in OPTION_INDEX_ETF or ticker in SECTORS or ticker in INDEXES:
         return float(OPT_MIN)
     return float(OPT_MIN_STOCK)
+
+
+def option_unusual_threshold(symbol: str) -> float:
+    """期权异常大单：指数 / ETF ≥ $10,000,000；个股 ≥ $1,000,000。"""
+    ticker = option_underlying(symbol)
+    if ticker in OPTION_INDEX_ETF or ticker in SECTORS or ticker in INDEXES:
+        return float(OPT_UNUSUAL)
+    return float(OPT_UNUSUAL_STOCK)
+
+
+def dark_pool_unusual_threshold(symbol: str | None = None) -> float:
+    """暗池异常大单门槛：≥ $10,000,000。"""
+    return float(DARK_UNUSUAL)
 
 
 def dark_pool_large_order_threshold(symbol: str | None = None) -> float:

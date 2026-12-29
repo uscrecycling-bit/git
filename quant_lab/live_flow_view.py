@@ -689,11 +689,6 @@ def dark_delayed(r: dict) -> bool:
     return bool(DARK_LATE_CODES & found)
 
 
-def _quote_source(r: dict) -> str:
-    src = str(r.get("quote_source") or "").upper()
-    return src if src in ("NBBO", "HIST_NBBO") else "NBBO"
-
-
 def _classified(base: dict, direction: str, label: str, delayed: bool, source: str, confidence: str) -> dict:
     badge = "BUY" if direction == "buy" else "SELL" if direction == "sell" else "?"
     return base | {"dir": direction, "badge": badge, "label": label, "delayed": delayed,
@@ -701,25 +696,23 @@ def _classified(base: dict, direction: str, label: str, delayed: bool, source: s
 
 
 def dark_side(r: dict) -> dict:
-    """暗池买卖方向（标准 Lee-Ready + 缺报价回补）：dir ∈ buy / sell / unk，badge ∈ BUY / SELL / ?。
+    """暗池买卖方向（标准 Lee-Ready）：dir ∈ buy / sell / unk，badge ∈ BUY / SELL / ?。
 
-    1. 报价测试：有效 NBBO（bid > 0、ask > 0、ask >= bid）下
-       - price >= ask → BUY · Ask；price <= bid → SELL · Bid
-       - 高于中间价 → BUY · Near Ask；低于中间价 → SELL · Near Bid
+    1. 报价测试：成交前有效 NBBO（bid > 0、ask > 0、ask >= bid）
+       - 高于中间价 → BUY；低于中间价 → SELL
        - 正好在中间价 → 进入 tick 规则
-       - quote_source=HIST_NBBO 时记 dir_source=HIST_NBBO，否则 NBBO
-    2. tick 规则（正好在中间价，或报价缺失 / 无效 / 交叉盘）：与上一笔不同的成交价 prev 比
+       - dir_source=quote，dir_confidence=high
+    2. tick 规则（正好在中间价，或报价缺失 / 无效 / 交叉盘）：
+       与成交时刻之前最近一笔不同成交价 prev 比
        - price > prev → BUY · Tick+；price < prev → SELL · Tick-
-       - 没有 prev 时，用私库存档里同一笔的 Lee-Ready 推断方向（tick_side）兜底
-       - 零涨跌时用 last_tick_dir（当日最后非零 tick）
-    3. 收盘参照 close_ref：price > close → BUY；price < close → SELL；相等则用 last_tick_dir
-    4. 以上都分不出才 ?（正好中间价时标 Mid）
+       - 零涨跌沿用 last_tick_dir（上一非零 tick）
+       - 没有 prev 时，可用已保存的 tick_side
+       - dir_source=tick，dir_confidence=inferred
+    3. 不用前一日收盘价强行给方向。分不出才 ?（正好中间价时标 Mid）
     延迟 / 乱序上报照常判方向，只额外标 delayed=True。旧的 side 字段不作为依据。
     """
     bid, ask = dark_quote(r)
     got = nbbo.nbbo_score(r.get("price"), bid, ask)
-    qsrc = _quote_source(r)
-    qconf = "HIGH" if qsrc == "NBBO" else "MEDIUM"
     base = {"nbbo_pos": got["nbbo_pos"], "spread_pct": got["spread_pct"], "wide_spread": bool(got["wide_spread"]),
             "bid": _fnum(bid), "ask": _fnum(ask)}
     # 延迟 / 乱序上报也照常做方向分析（报价测试 → tick 规则），只额外标 delayed=True 显示 Delayed 标签
@@ -729,13 +722,13 @@ def dark_side(r: dict) -> dict:
     if price is not None and b is not None and a is not None and b > 0 and a > 0 and a >= b:
         mid = (a + b) / 2
         if a > b and price >= a:
-            return _classified(base, "buy", "Ask", delayed, qsrc, qconf)
+            return _classified(base, "buy", "Ask", delayed, "quote", "high")
         if a > b and price <= b:
-            return _classified(base, "sell", "Bid", delayed, qsrc, qconf)
+            return _classified(base, "sell", "Bid", delayed, "quote", "high")
         if abs(price - mid) > 1e-9:
             if price > mid:
-                return _classified(base, "buy", "Ask" if a == b else "Near Ask", delayed, qsrc, qconf)
-            return _classified(base, "sell", "Bid" if a == b else "Near Bid", delayed, qsrc, qconf)
+                return _classified(base, "buy", "Ask" if a == b else "Near Ask", delayed, "quote", "high")
+            return _classified(base, "sell", "Bid" if a == b else "Near Bid", delayed, "quote", "high")
         at_mid = True
     prev = _fnum(r.get("prev"))
     if prev is None:
@@ -743,27 +736,21 @@ def dark_side(r: dict) -> dict:
     tick = None
     if price is not None and prev is not None and prev > 0 and abs(price - prev) > 1e-9:
         tick = "buy" if price > prev else "sell"
-    elif r.get("tick_side") in ("bull", "bear", "buy", "sell"):
-        tick = "buy" if r.get("tick_side") in ("bull", "buy") else "sell"
     elif price is not None and prev is not None and abs(price - prev) <= 1e-9 and r.get("last_tick_dir") in ("buy", "sell", "bull", "bear"):
         tick = "buy" if r.get("last_tick_dir") in ("buy", "bull") else "sell"
+    elif r.get("last_tick_dir") in ("buy", "sell", "bull", "bear") and (prev is None or (price is not None and abs(price - prev) <= 1e-9)):
+        tick = "buy" if r.get("last_tick_dir") in ("buy", "bull") else "sell"
+    elif r.get("tick_side") in ("bull", "bear", "buy", "sell"):
+        tick = "buy" if r.get("tick_side") in ("bull", "buy") else "sell"
     if tick == "buy":
-        return _classified(base, "buy", "Tick+", delayed, "TICK", "MEDIUM")
+        return _classified(base, "buy", "Tick+", delayed, "tick", "inferred")
     if tick == "sell":
-        return _classified(base, "sell", "Tick-", delayed, "TICK", "MEDIUM")
-    close_ref = _fnum(r.get("close_ref"))
-    if price is not None and close_ref is not None and close_ref > 0:
-        if abs(price - close_ref) > 1e-9:
-            direction = "buy" if price > close_ref else "sell"
-            return _classified(base, direction, "Close+" if direction == "buy" else "Close-", delayed, "CLOSE_REF", "LOW")
-        last = r.get("last_tick_dir")
-        if last in ("buy", "sell", "bull", "bear"):
-            direction = "buy" if last in ("buy", "bull") else "sell"
-            return _classified(base, direction, "Tick+" if direction == "buy" else "Tick-", delayed, "CLOSE_REF", "LOW")
+        return _classified(base, "sell", "Tick-", delayed, "tick", "inferred")
     return _classified(base, "unk", "Mid" if at_mid else "", delayed, "", "")
 
 
 DARK_MIN_NOTIONAL = 1_000_000.0  # 暗池只算单笔 ≥ $1,000,000（与 live_tape.DARK_BIG 一致，不随期权分层改）
+DARK_UNUSUAL_NOTIONAL = float(lm.DARK_UNUSUAL)  # 暗池异常大单 ≥ $10,000,000
 
 
 def dark_big_enough(r: dict) -> bool:
@@ -788,27 +775,33 @@ def dark_display_totals(rows: list[dict], totals: list[dict]) -> list[dict]:
         if not dark_big_enough(r):
             continue
         t = str(r.get("ticker"))
-        b = by.setdefault(t, {"n": 0, "money": 0.0, "bull": 0.0, "bear": 0.0, "unk": 0.0, "ultra": 0,
-                             "buy_n": 0, "sell_n": 0, "ultra_buy": 0, "ultra_sell": 0, "big_buy": 0, "big_sell": 0, "latest": ""})
         s = dark_side(r)
         if s["dir"] not in ("buy", "sell") and not s["delayed"]:
             continue  # 隐藏的正常未分类单不计入
+        b = by.setdefault(t, {"n": 0, "money": 0.0, "bull": 0.0, "bear": 0.0, "unk": 0.0, "ultra": 0,
+                             "buy_n": 0, "sell_n": 0, "ultra_buy": 0, "ultra_sell": 0, "big_buy": 0, "big_sell": 0,
+                             "unusual_buy": 0, "unusual_sell": 0, "latest": ""})
         money = float(r.get("money") or 0)
         b["n"] += 1
         b["money"] += money
         b[{"buy": "bull", "sell": "bear"}.get(s["dir"], "unk")] += money
         ultra = bool(r.get("ultra")) or money >= 50_000_000
         b["ultra"] += 1 if ultra else 0
+        unusual = money >= DARK_UNUSUAL_NOTIONAL
         if s["dir"] == "buy":
             b["buy_n"] += 1
             b["big_buy"] += 1
             if ultra:
                 b["ultra_buy"] += 1
+            if unusual:
+                b["unusual_buy"] += 1
         elif s["dir"] == "sell":
             b["sell_n"] += 1
             b["big_sell"] += 1
             if ultra:
                 b["ultra_sell"] += 1
+            if unusual:
+                b["unusual_sell"] += 1
         stamp = str(r.get("time") or "")[:8]
         if stamp > b["latest"]:
             b["latest"] = stamp
@@ -819,9 +812,10 @@ def dark_display_totals(rows: list[dict], totals: list[dict]) -> list[dict]:
         base.update({"n": b["n"], "money": round(b["money"], 2), "bull": round(b["bull"], 2), "bear": round(b["bear"], 2),
                      "unk": round(b["unk"], 2), "mid": 0.0, "combo": 0.0, "pin": 0.0, "ultra": b["ultra"],
                      "buy_n": b["buy_n"], "sell_n": b["sell_n"], "ultra_buy": b["ultra_buy"], "ultra_sell": b["ultra_sell"],
-                     "big_buy": b["big_buy"], "big_sell": b["big_sell"], "latest": b["latest"]})
+                     "big_buy": b["big_buy"], "big_sell": b["big_sell"],
+                     "unusual_buy": b["unusual_buy"], "unusual_sell": b["unusual_sell"], "latest": b["latest"]})
         out.append(base)
-    return out
+    return sorted(out, key=lambda b: (-int(b.get("n") or 0), -float(b.get("money") or 0)))
 
 
 def dark_view(r: dict) -> dict:

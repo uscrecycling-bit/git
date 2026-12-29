@@ -13,13 +13,22 @@ __pycache__/
 !data/**/*.csv
 data_cache/
 *.pkl
+# Memray captures and reports stay on the runner; never commit profiling output.
+memray-out/
+memray-*.bin
+*.stats.json
 data/fear_greed/history_stocks.parquet
 data/live_window/watchlist.json
 data/live_window/watchlist.json.tmp
 data/live_window/nbbo/
+data/live_window/nbbo_quotes/
 data/live_window/ocim01/
 data/live_window/dark/
 data/live_window/dark_dir/
+data/live_window/crypto/
+feedhandler.log
+data/live_window/shadow_combo/
+data/live_window/duckdb_recompute/
 
 # Private, user-provided copyrighted or licensed learning material and extracted text
 /knowledge_learning/library/

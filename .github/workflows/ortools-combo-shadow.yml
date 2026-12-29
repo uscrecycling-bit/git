@@ -1,0 +1,58 @@
+# Shadow OR-Tools combo pairing: Linux tests + Windows wheel import.
+name: OR-Tools combo shadow
+
+on:
+  pull_request:
+    paths:
+      - "quant_lab/ortools_combo_shadow.py"
+      - "scripts/ortools_combo_shadow.py"
+      - "scripts/ortools_combo_parity.py"
+      - "tests/test_ortools_combo_shadow.py"
+      - "requirements-ortools.txt"
+      - "docs/ortools-combo-shadow.md"
+      - ".github/workflows/ortools-combo-shadow.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux-replay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-ortools.txt
+      - name: Install repository and ortools
+        run: |
+          python -m pip install -r requirements.txt
+          python -m pip install -r requirements-ortools.txt
+      - name: Targeted shadow tests
+        run: python -m pytest -q tests/test_ortools_combo_shadow.py
+
+  windows-ortools-wheel:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.12", "3.15"]
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Install ortools Windows wheel and import
+        shell: powershell
+        run: |
+          if ("${{ matrix.python-version }}" -eq "3.15") {
+            python -m pip install --pre "ortools==10.0.0rc1"
+          } else {
+            python -m pip install "ortools==9.15.6755"
+          }
+          python -c "from ortools.sat.python import cp_model; import sys; print('ortools', sys.version, sys.platform); assert sys.platform=='win32'"

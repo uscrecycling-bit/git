@@ -30,13 +30,15 @@ def test_prior_quote_is_strictly_before_trade(monkeypatch):
     t = ts("10:00:00.500")
     seen = {}
 
-    def get(url, params, session=None):
+    def paged(url, params, key, session=None):
         seen.update(params)
-        return {"quotes": [{"t": t.isoformat(), "bp": 9, "ap": 10},
-                           {"t": ts("10:00:00.4").isoformat(), "bp": 1, "ap": 2}]}
-    monkeypatch.setattr(ad, "_get", get)
-    assert db.prior_quote("X", t)["bp"] == 1
+        yield [{"t": t.isoformat(), "bp": 9, "ap": 10},
+               {"t": ts("10:00:00.4").isoformat(), "bp": 1, "ap": 2}]
+    monkeypatch.setattr(ad, "_paged", paged)
+    got = db.prior_quote("X", t)
+    assert got["bp"] == 1
     assert seen["sort"] == "desc" and seen["end"] == "2026-12-22T15:00:00.500000000Z"
+    assert got["quote_age_s"] == pytest.approx(0.1)
 
 
 @pytest.mark.parametrize("price,q,side", [

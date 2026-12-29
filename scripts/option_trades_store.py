@@ -24,6 +24,7 @@ from quant_lab import option_combo_names as cn  # noqa: E402
 from quant_lab import option_flow as of  # noqa: E402
 from quant_lab import option_sides as sides  # noqa: E402
 from quant_lab import sip_sessions as ss  # noqa: E402
+from quant_lab.nbbo_archive import quotes_from_trade_rows, write_quote_archive  # noqa: E402
 from quant_lab.ocim_v3.archive import matches_from_trades, quote_windows, write_archive  # noqa: E402
 from quant_lab.ocim_v3.recording import build_record  # noqa: E402
 
@@ -276,7 +277,7 @@ def persist_ocim01_archive(folder: Path, day: str, bounds, multi, void, seen: di
                 )
                 trades.append(rec)
     raw_quotes = quotes
-    windowed = quote_windows(raw_quotes, trades) if raw_quotes else []
+    windowed = quote_windows(raw_quotes, trades, large_only=True) if raw_quotes else []
     archive_quotes = windowed if windowed else raw_quotes
     seen["quote_events"] = []
     quotes = None
@@ -302,6 +303,12 @@ def persist_ocim01_archive(folder: Path, day: str, bounds, multi, void, seen: di
     coverage["meta_rows"] = len(meta)
     coverage["archive_trades"] = len(trades)
     result = write_archive(folder, day, trades=trades, quotes=archive_quotes, matches=matches, combos=combos, coverage=coverage)
+    try:
+        tape_quotes = list(raw_quotes or [])
+        tape_quotes.extend(quotes_from_trade_rows(trades))
+        write_quote_archive(folder, day, tape_quotes, trades)
+    except Exception as exc:  # noqa: BLE001  quote archive failure must not drop OCIM trades
+        print("::warning::NBBO quote archive skipped:", type(exc).__name__)
     del trades, windowed, matches, combos, coverage, archive_quotes, raw_quotes
     seen["ocim01"] = []
     seen["meta"] = {}

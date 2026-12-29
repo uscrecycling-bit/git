@@ -33,10 +33,64 @@ from quant_lab import live_tape as lt  # noqa: E402
 from quant_lab.live_monitor import (  # noqa: E402
     crypto_large_order_threshold,
     dark_pool_large_order_threshold,
+    dark_pool_unusual_threshold,
     option_large_order_threshold,
+    option_unusual_threshold,
 )
 from quant_lab import live_flow_view as fv  # noqa: E402
+from quant_lab import live_chart as lchart  # noqa: E402
 from quant_lab import option_sides as sides  # noqa: E402
+from quant_lab.crypto_live import empty_crypto_payload, read_latest_payload, recorder_running  # noqa: E402
+
+PERSPECTIVE_ROOT = (ROOT / "scripts" / "vendor" / "perspective").resolve()
+PERSPECTIVE_PREFIX = "/vendor/perspective/"
+PERSPECTIVE_TYPES = {
+    ".js": "text/javascript; charset=utf-8",
+    ".css": "text/css; charset=utf-8",
+    ".wasm": "application/wasm",
+    ".md": "text/plain; charset=utf-8",
+    ".txt": "text/plain; charset=utf-8",
+}
+
+
+def page_version() -> str:
+    """HTML plus Perspective and chart stamps; phones reload when any of them change."""
+    digest = hashlib.sha256()
+    page = ROOT / "scripts" / "live_window.html"
+    try:
+        digest.update(page.read_bytes())
+    except Exception:  # noqa: BLE001
+        return ""
+    stamp = PERSPECTIVE_ROOT / "VERSION"
+    try:
+        digest.update(stamp.read_bytes())
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        digest.update(lchart.page_version_bytes(ROOT))
+    except Exception:  # noqa: BLE001
+        pass
+    return digest.hexdigest()[:12]
+
+
+def perspective_asset(url_path: str) -> tuple[str, bytes] | None:
+    """Serve a vendored Perspective file. Rejects path escape and unknown types."""
+    path = (url_path or "").split("?", 1)[0]
+    if not path.startswith(PERSPECTIVE_PREFIX):
+        return None
+    rel = path[len(PERSPECTIVE_PREFIX):]
+    if not rel or rel.startswith("/") or ".." in Path(rel).parts:
+        return None
+    target = (PERSPECTIVE_ROOT / rel).resolve()
+    try:
+        target.relative_to(PERSPECTIVE_ROOT)
+    except ValueError:
+        return None
+    kind = PERSPECTIVE_TYPES.get(target.suffix.lower())
+    if not kind or not target.is_file():
+        return None
+    return kind, target.read_bytes()
+
 
 try:
     from quant_lab.ocim_v3.constants import PRODUCTION_WEIGHT as OCIM_V3_WEIGHT
@@ -239,6 +293,7 @@ class Demo:
         self.repeats()  # 固定样本：TSLA 同一张 Put 连打 3 笔 → 连击 x3
         self.polish()  # 固定样本：追价连击、砸盘连击、SPX 箱式借贷、暗池延迟上报
         self.opening_rules()  # 固定样本：确认开仓、宽价差、EWMA兜底
+        self.uw_demo()  # 演示：当日到期的 SPX / SPY / QQQ 大单，给 0DTE 和报警列表看
 
     def _quote_for(self, price: float, word: str, ns: int, mode: str) -> list:
         if mode == "no_quote":
@@ -418,12 +473,31 @@ class Demo:
         put("AMZN", "P", 230.0, 5.20, 2500, "bear", ns, [5.20, 5.50, ns - 120_000_000], 900, 2600, "ewma_fallback", True)
         self.tape.recorded_meta = lt.index_recorded_meta(meta)
 
+    def uw_demo(self):
+        """固定演示样本：今天到期的指数/ETF 大单。权利金按现有门槛，不改录制。"""
+        today = time.strftime("%Y-%m-%d")
+        base = time.time_ns()
+        specs = (
+            ("SPX", "C", 6000.0, 18.0, 800, "bull", "SWEEP"),
+            ("SPY", "P", 590.0, 4.2, 3000, "bear", "SWEEP"),
+            ("QQQ", "C", 520.0, 3.6, 4000, "bull", ""),
+            ("NVDA", "C", 145.0, 6.5, 2000, "bull", "SWEEP"),
+        )
+        for i, (t, right, strike, price, qty, side, how) in enumerate(specs):
+            ns = base - (5 - i) * 60 * 1_000_000_000 + 70 + i
+            key, row = self._leg(t, right, strike, price, qty, side, ns, exp=today)
+            row["how"] = how
+            self.tape.options.add([(key, row)])
+
     def state(self):
         self.tick()
         self.tape.made = (-1, 0.0)
         walls = self.tape.gex_walls() | lt.demo_gex_walls()  # 演示模式用固定的演示期权墙，保证演示里看得到翻转位
         return self.tape.state() | {"gex_walls": walls, "day": "演示", "option_day": "演示", "option_live": True, "live": True, "index": [{"ticker": x, "price": 100.0, "chg": 0.004} for x in lt.TOP],
                                     "lag": 2.1, "option_ready": True, "dark_ready": "", "stale": False}
+
+    def stream_health(self, crypto: dict | None = None) -> dict:
+        return self.tape.stream_health(crypto=crypto)
 
 # ---------- 顶部大盘条：SPY / QQQ / IWM / VIX ----------
 MARKET_BAR = [("SPY", "SPY"), ("QQQ", "QQQ"), ("IWM", "IWM"), ("VIX", "^VIX")]
@@ -877,6 +951,54 @@ def all_dark_rows(source) -> list[dict]:
             if str(r.get("ticker") or "").upper() in allow and float(r.get("money") or 0) >= floor]
 
 
+def dark_summary_rows(source) -> list[dict]:
+    """Per-symbol dark summary from the on-disk ≥$1M index, unioned with the live large-print book.
+
+    Streams the sidecar; does not load the raw SIP tape into memory.
+    """
+    tape = source.tape if isinstance(source, Demo) else source
+    allow = set(current_watchlist())
+    floor = dark_pool_large_order_threshold()
+    seen: set[tuple] = set()
+    seen_comp: dict[tuple, dict] = {}
+    rows: list[dict] = []
+
+    def _take(raw: dict) -> None:
+        ticker = str(raw.get("ticker") or "").upper()
+        if ticker not in allow:
+            return
+        money = float(raw.get("money") or 0)
+        if money < floor:
+            return
+        key = lt.dark_print_key(ticker, raw.get("ns") or 0, raw.get("price") or 0, raw.get("size") or 0,
+                                raw.get("exchange") or "", raw.get("trade_id") or "")
+        composite = lt.dark_print_composite(ticker, raw.get("ns") or 0, raw.get("price") or 0, raw.get("size") or 0)
+        prev = seen_comp.get(composite)
+        if key in seen or (prev is not None and lt.dark_rows_match(prev, raw)):
+            if prev is not None:
+                lt.merge_dark_row(prev, raw)
+            return
+        seen.add(key)
+        kept = raw if "dark" in raw or "bid" in raw else lt.slim_dark(raw)
+        seen_comp[composite] = kept
+        rows.append(kept)
+
+    path = None
+    if hasattr(tape, "dark_sidecar_path"):
+        path = tape.dark_sidecar_path(getattr(tape, "day", None))
+    if path is not None:
+        try:
+            from quant_lab.live_record_io import iter_sidecar
+            for rec in iter_sidecar(path):
+                if isinstance(rec, dict):
+                    _take(rec)
+        except Exception:  # noqa: BLE001
+            pass
+    for raw in all_dark_rows(source):
+        _take(raw)
+    return rows
+
+
 def dark_flow_payload(source) -> dict:
     """暗池 Dark Buy / Dark Sell 今日分时与每日记录；演示模式不落盘。"""
     try:
@@ -952,7 +1074,8 @@ def flow_payload(source, state: dict) -> dict:
 def attach_flow_views(state: dict, dark_all: list[dict] | None = None) -> dict:
     rows = []
     for r in state.get("options") or []:
-        rows.append(r | {"flow": fv.flow_view(r)})
+        unusual = float(r.get("money") or 0) >= option_unusual_threshold(str(r.get("ticker") or ""))
+        rows.append(r | {"flow": fv.flow_view(r), "unusual": unusual})
     # 暗池列表：只算 ≥ $1M（dark_pool_large_order_threshold）；正常单只显示 BUY / SELL，延迟 / 乱序单保留并带 Delayed 标签
     dark = []
     for r in state.get("dark") or []:
@@ -965,6 +1088,7 @@ def attach_flow_views(state: dict, dark_all: list[dict] | None = None) -> dict:
     if "dark_total" in state:
         full = dark_all if dark_all is not None else [r for r in state.get("dark") or []]
         out["dark_total"] = fv.dark_display_totals(full, state.get("dark_total") or [])
+        out["dark_unusual_min"] = dark_pool_unusual_threshold()
     return out
 
 
@@ -984,6 +1108,43 @@ def ticker_spot(source, symbol: str):
         return float(path.iloc[-1]) * float(mult)
     except Exception:  # noqa: BLE001
         return None
+
+
+def chart_spot_ratio(source, symbol: str) -> tuple[float | None, float | None]:
+    tape = source.tape if isinstance(source, Demo) else source
+    t = str(symbol or "").upper()
+    spot = ticker_spot(source, t)
+    ratio = None
+    if t in ("BTC", "ETH", "BTCUSD", "ETHUSD", "BTCUSDT", "ETHUSDT"):
+        try:
+            books = (crypto_payload().get("books") or {})
+            key = "BTCUSDT" if t.startswith("BTC") else "ETHUSDT"
+            book = books.get(key) or books.get(t) or {}
+            mid = book.get("mid") if isinstance(book, dict) else None
+            if mid:
+                spot = float(mid)
+        except Exception:  # noqa: BLE001
+            pass
+        if spot is None and isinstance(source, Demo):
+            spot = 65000.0 if t.startswith("BTC") else 3500.0
+        return spot, None
+    if t in lm.INDEX_PROXY:
+        try:
+            ratio = float((getattr(tape, "ratio", {}) or {}).get(t) or 0) or None
+        except (TypeError, ValueError):
+            ratio = None
+        if spot is None and isinstance(source, Demo):
+            spot = Demo.SPOTS.get(t)
+    elif spot is None and isinstance(source, Demo):
+        spot = Demo.SPOTS.get(t)
+    return spot, ratio
+
+
+def chart_bars_payload(source, symbol: str, interval: str, day: str = "", last_only: bool = False) -> dict:
+    """价格图 K 线。演示用假数据；实盘优先 Alpaca，日线可退回本地 kline。不改 /data。"""
+    spot, ratio = chart_spot_ratio(source, symbol)
+    return lchart.bars_payload(ROOT, symbol, interval, demo=isinstance(source, Demo),
+                               spot=spot, ratio=ratio, day=day, last_only=last_only)
 
 
 def ticker_overview_payload(source, symbol: str) -> dict:
@@ -1114,6 +1275,7 @@ def _scratch_history_tape(source, day: str):
     tape.replay_history = True  # 历史回看只用当天存档和 sidecar，不用此刻的实时快照
     tape._allow_rest_snapshot = False
     tape.nbbo_dir = getattr(src, "nbbo_dir", None) or lt.nbbo.default_nbbo_dir(ROOT)
+    tape.nbbo_tape_dir = getattr(src, "nbbo_tape_dir", None) or lt.nbbo.default_quote_tape_dir(ROOT)
     tape.dark_dir = getattr(src, "dark_dir", None) or (ROOT / "data" / "live_window" / "dark")
     tape.dark_dir_cache = getattr(src, "dark_dir_cache", None) or lt.dsr.DirCache(ROOT / "data" / "live_window" / "dark_dir")
     tape.ocim01_dir = getattr(src, "ocim01_dir", None)
@@ -1177,6 +1339,7 @@ def history_payload(source, day: str) -> dict:
         "dark_flow": {"tide": fv.dark_tide_bundle(dark_all), "history": [], "totals": fv.dark_daily_totals(dark_all)},
         "market_bar": {},
         "market_sentiment": {},
+        "oi_walls": oi_walls_payload(),
     }
     with _hist_lock:
         _hist_payload[day] = state
@@ -1212,28 +1375,289 @@ def _data_stamp(source) -> tuple:
     )
 
 
+_crypto_day_cache: dict = {"at": 0.0, "day": "", "files": {}, "agg": {}, "large_agg": {}, "large": []}
+
+
+def _crypto_symbol(row: dict) -> str:
+    token = str(row.get("symbol") or "").upper().replace("-", "").replace("/", "")
+    if token.startswith("BTC"):
+        return "BTCUSDT"
+    if token.startswith("ETH"):
+        return "ETHUSDT"
+    return ""
+
+
+def _crypto_bucket() -> dict:
+    return {"buy": 0.0, "sell": 0.0, "buy_n": 0, "sell_n": 0}
+
+
+def _crypto_flow_view(agg: dict) -> dict:
+    out = {}
+    for key in ("BTCUSDT", "ETHUSDT", "ALL"):
+        bucket = agg.get(key) or _crypto_bucket()
+        buy, sell = float(bucket["buy"]), float(bucket["sell"])
+        out[key] = {
+            "buy": round(buy, 2),
+            "sell": round(sell, 2),
+            "net": round(buy - sell, 2),
+            "buy_n": int(bucket["buy_n"]),
+            "sell_n": int(bucket["sell_n"]),
+        }
+    return out
+
+
+def _crypto_add(agg: dict, row: dict) -> None:
+    side = row.get("side")
+    if side not in ("BUY", "SELL"):
+        return
+    symbol = _crypto_symbol(row)
+    if not symbol:
+        return
+    try:
+        money = float(row.get("notional_usd") or row.get("notional") or 0)
+    except (TypeError, ValueError):
+        return
+    if money <= 0:
+        return
+    for key in (symbol, "ALL"):
+        bucket = agg.setdefault(key, _crypto_bucket())
+        if side == "BUY":
+            bucket["buy"] += money
+            bucket["buy_n"] += 1
+        else:
+            bucket["sell"] += money
+            bucket["sell_n"] += 1
+
+
+def crypto_scan_today() -> dict:
+    """Scan today's Binance trade files. Keep running BUY/SELL totals and ≥$100K rows only."""
+    from quant_lab.crypto_live import CRYPTO_MIN, default_crypto_dir, iter_jsonl_zst, utc_day
+
+    day = utc_day()
+    now = time.time()
+    if _crypto_day_cache["day"] == day and now - float(_crypto_day_cache["at"] or 0) < 8:
+        return _crypto_day_cache
+    if _crypto_day_cache["day"] != day:
+        _crypto_day_cache.update(day=day, files={}, agg={}, large_agg={}, large=[])
+    folder = default_crypto_dir(ROOT) / day
+    files = _crypto_day_cache["files"]
+    agg = _crypto_day_cache["agg"]
+    large_agg = _crypto_day_cache.setdefault("large_agg", {})
+    large = _crypto_day_cache["large"]
+    if folder.is_dir():
+        try:
+            paths = sorted(folder.glob("trades-*.jsonl.zst"))
+            rebuild = False
+            for path in paths:
+                size = path.stat().st_size
+                prev = files.get(str(path)) or {}
+                if prev and size < int(prev.get("size") or 0):
+                    rebuild = True
+                    break
+            if rebuild:
+                files.clear()
+                agg.clear()
+                large_agg.clear()
+                large.clear()
+            for path in paths:
+                size = path.stat().st_size
+                prev = files.get(str(path)) or {"size": 0, "seen": 0}
+                if int(prev.get("size") or 0) == size and int(prev.get("seen") or 0) > 0:
+                    continue
+                seen = int(prev.get("seen") or 0) if size >= int(prev.get("size") or 0) else 0
+                n = 0
+                for row in iter_jsonl_zst(path):
+                    n += 1
+                    if n <= seen or not isinstance(row, dict):
+                        continue
+                    _crypto_add(agg, row)
+                    if row.get("side") in ("BUY", "SELL") and float(row.get("notional_usd") or row.get("notional") or 0) >= float(CRYPTO_MIN):
+                        _crypto_add(large_agg, row)
+                        large.append(row)
+                files[str(path)] = {"size": size, "seen": n}
+        except Exception:  # noqa: BLE001
+            pass
+    large.sort(key=lambda r: float(r.get("exchange_ts") or r.get("receive_ts") or 0), reverse=True)
+    _crypto_day_cache["at"] = now
+    return _crypto_day_cache
+
+
+def crypto_today_large_trades() -> list[dict]:
+    """今天已落盘的 ≥$100K 大单。只读 recorder 文件，不改录制；读失败就退回 latest.json 里的最近一截。"""
+    return list(crypto_scan_today().get("large") or [])
+
+
+def seed_demo_crypto_day() -> None:
+    """演示页用：把一小段假成交写进 latest.json 的实时合计，不落原始成交文件。"""
+    from quant_lab.crypto_live import default_crypto_dir, et_day, flow_view
+
+    folder = default_crypto_dir(ROOT)
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / "latest.json"
+    try:
+        current = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+    except Exception:  # noqa: BLE001
+        current = {}
+    if isinstance(current, dict) and current.get("flow_source") == "demo-live" and "structure" not in current:
+        return
+    now = time.time()
+    samples = [
+        ("BTCUSDT", "BUY", 97240.0, 0.40, now - 80),
+        ("ETHUSDT", "SELL", 3412.0, 8.0, now - 70),
+        ("BTCUSDT", "SELL", 97210.0, 1.10, now - 60),
+        ("ETHUSDT", "BUY", 3414.0, 12.0, now - 50),
+        ("BTCUSDT", "BUY", 97210.0, 4.40, now - 40),
+        ("ETHUSDT", "SELL", 3410.2, 54.3, now - 30),
+        ("BTCUSDT", "SELL", 97180.5, 2.68, now - 20),
+        ("ETHUSDT", "BUY", 3415.0, 38.7, now - 10),
+    ]
+    agg: dict = {}
+    large = []
+    for symbol, side, price, size, ts in samples:
+        money = round(price * size, 2)
+        row = {"symbol": symbol, "side": side, "price": price, "size": size, "notional_usd": money, "exchange_ts": ts, "receive_ts": ts, "exchange": "BINANCE"}
+        for key in (symbol, "ALL"):
+            bucket = agg.setdefault(key, {"buy": 0.0, "sell": 0.0, "buy_n": 0, "sell_n": 0})
+            if side == "BUY":
+                bucket["buy"] += money
+                bucket["buy_n"] += 1
+            else:
+                bucket["sell"] += money
+                bucket["sell_n"] += 1
+        if money >= 100_000:
+            large.append(row)
+    large.sort(key=lambda r: float(r["exchange_ts"]), reverse=True)
+    payload = dict(current) if isinstance(current, dict) else {}
+    payload.update({
+        "ok": True, "source": "binance", "status": payload.get("status") or "live",
+        "updated_at": now, "flow": flow_view(agg), "flow_day": et_day(now),
+        "flow_tz": "America/New_York", "flow_source": "demo-live",
+        "large_trades": large, "persist": False,
+    })
+    payload.pop("structure", None)
+    path.write_text(json.dumps(payload, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+
+
+def stream_health_payload(source) -> dict:
+    """Watchdog snapshot. Reads in-memory counters plus one crypto latest.json."""
+    crypto = crypto_payload()
+    if hasattr(source, "stream_health"):
+        try:
+            return source.stream_health(crypto=crypto)
+        except TypeError:
+            got = source.stream_health()
+            if isinstance(got, dict):
+                streams = dict(got.get("streams") or {})
+                from quant_lab.stream_health import crypto_stream_snapshot
+                streams["crypto"] = crypto_stream_snapshot(crypto)
+                return got | {"streams": streams}
+    from quant_lab.stream_health import empty_payload
+    got = empty_payload()
+    from quant_lab.stream_health import crypto_stream_snapshot
+    got["streams"]["crypto"] = crypto_stream_snapshot(crypto)
+    return got
+
+
+def crypto_payload() -> dict:
+    """Latest Binance BTC/ETH snapshot written by the separate recorder. Never talks to Alpaca."""
+    try:
+        payload = read_latest_payload(ROOT)
+    except Exception:  # noqa: BLE001
+        payload = empty_crypto_payload()
+    payload = dict(payload)
+    rows = payload.get("large_trades") if isinstance(payload.get("large_trades"), list) else []
+    payload["large_count"] = len(rows)
+    if isinstance(payload.get("flow"), dict):
+        payload["flow_source"] = payload.get("flow_source") or "binance-live"
+    return payload
+
+
+def ensure_crypto_recorder() -> None:
+    """Start the detached crypto recorder if it is not already running. Failures stay local."""
+    if os.environ.get("CRYPTO_RECORDER", "1").strip().lower() in {"0", "false", "no", "off"}:
+        return
+    try:
+        if recorder_running(ROOT):
+            return
+        script = ROOT / "scripts" / "crypto_recorder.py"
+        if not script.is_file():
+            return
+        flags = 0
+        kwargs = {}
+        if os.name == "nt":
+            flags = 0x00000008 | 0x00000200  # DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP
+            kwargs["creationflags"] = flags
+        else:
+            kwargs["start_new_session"] = True
+        log_dir = ROOT / "data" / "live_window" / "crypto"
+        log_dir.mkdir(parents=True, exist_ok=True)
+        out = open(log_dir / "recorder-out.log", "ab")  # noqa: SIM115 - child keeps the handle
+        err = open(log_dir / "recorder-error.log", "ab")  # noqa: SIM115
+        subprocess.Popen(  # noqa: S603
+            [sys.executable, str(script)],
+            cwd=str(ROOT),
+            stdout=out,
+            stderr=err,
+            stdin=subprocess.DEVNULL,
+            **kwargs,
+        )
+    except Exception:  # noqa: BLE001
+        return
+
+
+def oi_walls_payload(symbols: list[str] | None = None) -> dict:
+    """Call/Put Wall = 近 60 天到期里未平仓最多的行权价。只读仓库 options_chain 汇总，缺文件或缺字段就留空，不补造。"""
+    import csv
+
+    names = [str(t).upper() for t in (symbols or current_watchlist())]
+    walls: dict[str, dict] = {}
+    as_ofs: list[str] = []
+    folder = ROOT / "data" / "options_chain"
+    for t in names:
+        row = {"call_wall": None, "put_wall": None, "spot": None, "as_of": "", "scope": "nearest_60d"}
+        path = folder / f"{t}.csv"
+        if path.is_file():
+            try:
+                with path.open(encoding="utf-8-sig", newline="") as f:
+                    rows = list(csv.DictReader(f))
+                last = rows[-1] if rows else {}
+                def _num(v):
+                    try:
+                        x = float(v)
+                    except (TypeError, ValueError):
+                        return None
+                    return x if x > 0 else None
+                row["call_wall"] = _num(last.get("Call墙"))
+                row["put_wall"] = _num(last.get("Put墙"))
+                row["spot"] = _num(last.get("现价"))
+                row["as_of"] = str(last.get("日期") or "")
+                if row["as_of"]:
+                    as_ofs.append(row["as_of"])
+            except Exception:  # noqa: BLE001
+                pass
+        walls[t] = row
+    return {"scope": "nearest_60d", "as_of": max(as_ofs) if as_ofs else "", "walls": walls}
+
+
 def live_state_payload(source) -> dict:
-    page = ROOT / "scripts" / "live_window.html"
     base = filter_watchlist_state(source.state())
     walls = fv.sanitize_walls(base.get("gex_walls") or {})
     if not isinstance(source, Demo):
         allow = set(current_watchlist()) | {sym for sym, _ in MARKET_BAR}
         attach_smas({k: v for k, v in walls.items() if str(k).upper() in allow}, "ticker")
-    base = attach_flow_views(base | {"gex_walls": walls}, all_dark_rows(source))
-    return base | {"version": hashlib.sha256(page.read_bytes()).hexdigest()[:12], "market_bar": market_bar(source, base),
+    base = attach_flow_views(base | {"gex_walls": walls}, dark_summary_rows(source))
+    return base | {"version": page_version(), "market_bar": market_bar(source, base),
                    "market_sentiment": market_sentiment(source),
                    "flow": flow_payload(source, base),
                    "dark_flow": dark_flow_payload(source),
-                   "watchlist": current_watchlist()}
+                   "watchlist": current_watchlist(),
+                   "crypto": crypto_payload(),
+                   "oi_walls": oi_walls_payload()}
 
 
 def warming_state_payload() -> dict:
     """Cold-start /data body: valid JSON the page can draw while backfill is still warming."""
-    page = ROOT / "scripts" / "live_window.html"
-    try:
-        version = hashlib.sha256(page.read_bytes()).hexdigest()[:12]
-    except Exception:  # noqa: BLE001
-        version = ""
+    version = page_version()
     empty_flow = {"tide": {}, "history": [], "top_inflow": [], "top_outflow": [], "dark_top": [], "day": None,
                   "oi_change": {"prior_day": None, "today": None, "rows": []}}
     empty_dark = {"tide": {}, "history": [], "totals": {"dark_buy": 0.0, "dark_sell": 0.0, "net_flow": 0.0,
@@ -1246,6 +1670,7 @@ def warming_state_payload() -> dict:
         "option_fallback_day": None, "dark_fallback_day": None, "option_count": 0, "dark_count": 0,
         "version": version, "market_bar": [], "market_sentiment": {},
         "flow": empty_flow, "dark_flow": empty_dark, "watchlist": current_watchlist(), "warming": True,
+        "crypto": crypto_payload(),
     }
 
 
@@ -1344,6 +1769,69 @@ def live_state_bytes(source) -> bytes:
     return body
 
 
+BOT_ORIGIN = "http://127.0.0.1:8767"
+BOT_TIMEOUT = 8.0
+BOT_CHAT_TIMEOUT = 180.0
+KANPAN_API_PATHS = (
+    "/api/watchlist", "/api/state", "/api/crypto", "/api/history", "/api/history/days",
+    "/api/oi_change", "/api/dark_flow_history", "/api/ticker_overview", "/api/flow_history",
+    "/api/quote_coverage", "/api/stream_health", "/api/bars",
+)
+
+
+def bot_forward_path(path0: str) -> str | None:
+    """看盘 /bot/* 转到 BOT。BOT 页面里的 /static 和它自己的 /api 也转过去，避免 iframe 打到 8765 根路径。"""
+    if path0 == "/bot" or path0.startswith("/bot/"):
+        return path0[4:] or "/"
+    if path0 == "/desktop" or path0.startswith("/static/"):
+        return path0
+    if path0.startswith("/api/") and path0 not in KANPAN_API_PATHS and not path0.startswith("/api/watchlist"):
+        return path0
+    return None
+
+
+def rewrite_bot_bytes(kind: str, raw: bytes) -> bytes:
+    """BOT 页面用根路径 /api 和 /static。嵌在看盘里时改成 /bot/api 和 /bot/static。"""
+    low = (kind or "").lower()
+    if not raw or not any(tag in low for tag in ("html", "javascript", "css", "json", "text/plain")):
+        return raw
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError:
+        return raw
+    text = text.replace("/bot/api/", "/api/").replace("/bot/static/", "/static/")
+    text = text.replace('"/api/', '"/bot/api/').replace("'/api/", "'/bot/api/")
+    text = text.replace("`/api/", "`/bot/api/")
+    text = text.replace('"/static/', '"/bot/static/').replace("'/static/", "'/bot/static/")
+    text = text.replace("`/static/", "`/bot/static/")
+    text = text.replace('"/desktop', '"/bot/desktop').replace("'/desktop", "'/bot/desktop")
+    return text.encode("utf-8")
+
+
+def bot_proxy(method: str, path: str, body: bytes | None = None, content_type: str = "") -> tuple[int, str, bytes]:
+    """把 /bot/* 转到本机 SQRC BOT。超时或连不上只返回未连接，绝不拖住 8765。"""
+    import urllib.error
+    import urllib.request
+
+    dest = BOT_ORIGIN + path
+    timeout = BOT_CHAT_TIMEOUT if path.startswith("/api/chat") else BOT_TIMEOUT
+    req = urllib.request.Request(dest, data=body, method=method)
+    if content_type:
+        req.add_header("Content-Type", content_type)
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            raw = resp.read()
+            kind = resp.headers.get("Content-Type") or "application/json"
+            return resp.status, kind, rewrite_bot_bytes(kind, raw)
+    except urllib.error.HTTPError as e:
+        raw = e.read() or b""
+        kind = (e.headers.get("Content-Type") if e.headers else None) or "application/json"
+        return e.code, kind, rewrite_bot_bytes(kind, raw)
+    except Exception:  # noqa: BLE001
+        payload = json.dumps({"ok": False, "error": "SQRC BOT 未连接"}, ensure_ascii=False).encode()
+        return 502, "application/json", payload
+
+
 def hosts(port: int) -> set[str]:
     """允许的网址：本机，加上用户自己 Tailscale 网络里的这台电脑（手机用，WINDOW_HOST 由 window.ps1 给）。
 
@@ -1384,12 +1872,31 @@ def server(source, port: int) -> ThreadingHTTPServer:
             self.server.last = time.time()
             if not self._host_ok():
                 return self.reply(403, "text/plain", b"")  # 防止别的网页借域名读到
-            if self.path.split("?", 1)[0] == "/":
+            path0 = self.path.split("?", 1)[0]
+            if path0 == "/":
                 return self.reply(200, "text/html; charset=utf-8", page.read_bytes())
+            bot_dest = bot_forward_path(path0)
+            if bot_dest is not None:
+                if self.path.find("?") >= 0:
+                    bot_dest += self.path[self.path.find("?"):]
+                if bot_dest.startswith("/api/chat/stream"):
+                    return self.proxy_bot_stream("GET", bot_dest)
+                code, kind, body = bot_proxy("GET", bot_dest)
+                return self.reply(code, kind, body, frame=True)
+            asset = perspective_asset(self.path)
+            if asset:
+                kind, body = asset
+                cache = "public, max-age=86400"
+                return self.reply(200, kind, body, cache=cache, gzip_ok=kind != "application/wasm")
+            chart_asset = lchart.asset_bytes(ROOT, path0)
+            if chart_asset:
+                return self.reply(200, chart_asset[0], chart_asset[1])
             if self.path.split("?", 1)[0] == "/api/watchlist":
                 return self.reply(200, "application/json", json.dumps(watchlist_payload(), ensure_ascii=False).encode())
             if self.path in ("/data", "/api/state"):
                 return self.reply(200, "application/json", live_state_bytes(source))  # 只读后台快照，不在请求里合成或落盘
+            if self.path.split("?", 1)[0] == "/api/crypto":
+                return self.reply(200, "application/json", json.dumps(crypto_payload(), ensure_ascii=False, separators=(",", ":")).encode())
             if self.path.split("?", 1)[0] == "/api/history/days":
                 return self.reply(200, "application/json", json.dumps({"days": list_history_days(source)}, ensure_ascii=False).encode())
             if self.path.split("?", 1)[0] == "/api/history":
@@ -1408,6 +1915,19 @@ def server(source, port: int) -> ThreadingHTTPServer:
                 return self.reply(400 if got.get("error") == "bad symbol" else 200, "application/json", json.dumps(got, ensure_ascii=False).encode())
             if self.path == "/api/flow_history":
                 return self.reply(200, "application/json", json.dumps({"history": _history_view(source, _history())}, ensure_ascii=False).encode())
+            if path0 == "/api/quote_coverage":
+                got = source.quote_coverage() if hasattr(source, "quote_coverage") else {"n": 0, "covered": 0, "pct": None, "alert": False}
+                return self.reply(200, "application/json", json.dumps(got, ensure_ascii=False, separators=(",", ":")).encode())
+            if path0 == "/api/stream_health":
+                got = stream_health_payload(source)
+                return self.reply(200, "application/json", json.dumps(got, ensure_ascii=False, separators=(",", ":")).encode())
+            if path0 == "/api/bars":
+                from urllib.parse import parse_qs, urlsplit
+                q = parse_qs(urlsplit(self.path).query)
+                got = chart_bars_payload(source, (q.get("symbol") or [""])[0], (q.get("interval") or ["5m"])[0],
+                                         (q.get("day") or [""])[0], (q.get("last") or [""])[0] in ("1", "true", "yes"))
+                code = 400 if got.get("error") in ("bad symbol", "bad interval") else 200
+                return self.reply(code, "application/json", json.dumps(got, ensure_ascii=False, separators=(",", ":")).encode())
             if got := re.fullmatch(r"/card/(\d{1,9})", self.path):
                 card = source.card(int(got[1]))
                 if isinstance(card, dict) and "error" not in card and "legs" in card:
@@ -1425,6 +1945,14 @@ def server(source, port: int) -> ThreadingHTTPServer:
             if not self._host_ok():
                 return self.reply(403, "text/plain", b"")
             path = self.path.split("?", 1)[0]
+            bot_dest = bot_forward_path(path)
+            if bot_dest is not None:
+                length = int(self.headers.get("Content-Length") or 0)
+                raw = self.rfile.read(length) if length > 0 else b""
+                if bot_dest.startswith("/api/chat/stream"):
+                    return self.proxy_bot_stream("POST", bot_dest, raw, self.headers.get("Content-Type") or "application/json")
+                code, kind, body = bot_proxy("POST", bot_dest, raw, self.headers.get("Content-Type") or "application/json")
+                return self.reply(code, kind, body, frame=True)
             body = self._read_json()
             if path == "/api/watchlist/add":
                 code, got = add_watch_symbol(body.get("symbol") or body.get("ticker"))
@@ -1436,12 +1964,56 @@ def server(source, port: int) -> ThreadingHTTPServer:
                 return self.reply(200, "application/json", json.dumps(reset_watchlist(), ensure_ascii=False).encode())
             return self.reply(404, "text/plain", b"")
 
-        def reply(self, code, kind, body):
+        def do_DELETE(self):
+            self.server.last = time.time()
+            if not self._host_ok():
+                return self.reply(403, "text/plain", b"")
+            path = self.path.split("?", 1)[0]
+            bot_dest = bot_forward_path(path)
+            if bot_dest is not None:
+                code, kind, body = bot_proxy("DELETE", bot_dest)
+                return self.reply(code, kind, body, frame=True)
+            return self.reply(404, "text/plain", b"")
+
+        def proxy_bot_stream(self, method, dest, body=None, content_type=""):
+            import urllib.error
+            import urllib.request
+
+            req = urllib.request.Request(BOT_ORIGIN + dest, data=body, method=method)
+            if content_type:
+                req.add_header("Content-Type", content_type)
+            try:
+                resp = urllib.request.urlopen(req, timeout=BOT_CHAT_TIMEOUT)
+            except urllib.error.HTTPError as e:
+                raw = rewrite_bot_bytes(e.headers.get("Content-Type") if e.headers else "application/json", e.read() or b"")
+                return self.reply(e.code, "application/json", raw, frame=True)
+            except Exception:  # noqa: BLE001
+                payload = json.dumps({"ok": False, "error": "SQRC BOT 未连接"}, ensure_ascii=False).encode()
+                return self.reply(502, "application/json", payload, frame=True)
+            kind = resp.headers.get("Content-Type") or "text/event-stream"
+            self.send_response(resp.status)
+            self.send_header("Content-Type", kind)
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Frame-Options", "SAMEORIGIN")
+            self.end_headers()
+            try:
+                while True:
+                    chunk = resp.read(4096)
+                    if not chunk:
+                        break
+                    self.wfile.write(chunk)
+                    self.wfile.flush()
+            except (BrokenPipeError, ConnectionAbortedError, ConnectionResetError):
+                return
+            finally:
+                resp.close()
+
+        def reply(self, code, kind, body, cache="no-store", gzip_ok=True, frame=False):
             self.send_response(code)
-            if len(body) > 2000 and "gzip" in (self.headers.get("Accept-Encoding") or ""):  # 手机用流量看时省一大半
+            if gzip_ok and len(body) > 2000 and "gzip" in (self.headers.get("Accept-Encoding") or ""):  # 手机用流量看时省一大半
                 body = gzip.compress(body, 3)
                 self.send_header("Content-Encoding", "gzip")
-            for k, v in {"Content-Type": kind, "Content-Length": str(len(body)), "Cache-Control": "no-store", "X-Frame-Options": "DENY",
+            for k, v in {"Content-Type": kind, "Content-Length": str(len(body)), "Cache-Control": cache, "X-Frame-Options": "SAMEORIGIN" if frame else "DENY",
                          "X-Content-Type-Options": "nosniff", "Cross-Origin-Resource-Policy": "same-origin"}.items():
                 self.send_header(k, v)
             self.end_headers()
@@ -1583,10 +2155,12 @@ def main() -> int:
     a = ap.parse_args()
     if a.demo:
         source = Demo()
+        seed_demo_crypto_day()
     else:
         source = lt.Tape(dark_names())
         source.set_watchlist(current_watchlist())
         source.nbbo_dir = lt.nbbo.default_nbbo_dir(ROOT)
+        source.nbbo_tape_dir = lt.nbbo.default_quote_tape_dir(ROOT)
         source.dark_dir = ROOT / "data" / "live_window" / "dark"
         source.dark_dir_cache = lt.dsr.DirCache(ROOT / "data" / "live_window" / "dark_dir")
         source.enable_rest_snapshot_fallback()  # 远月 / 未订阅合约缺盘口时，盘中用 OPRA REST snapshot 补报价和 Greeks
@@ -1597,6 +2171,12 @@ def main() -> int:
             source.ocim01_dir = None
         # Load locally recorded OCIM-01 bid/ask before REST backfill so a restart
         # after the close does not drop causal quotes or direction labels.
+        try:
+            from quant_lab.live_record_io import sweep_recording_dirs, wait_compress
+            sweep_recording_dirs(ROOT / "data" / "live_window")
+            wait_compress(timeout=2.0)
+        except Exception:
+            pass
         if source.opt_day:
             source.load_ocim01_sidecar(source.opt_day)
             source.hydrate_ocim01_quotes()
@@ -1609,10 +2189,12 @@ def main() -> int:
     s = server(source, a.port)  # 先占端口：已经开着一个就直接退出，不重复取数
     if not a.demo:
         source.start(threading.Event())
+        ensure_crypto_recorder()  # separate process; a crypto crash must not stop 8765
     threading.Thread(target=s.serve_forever, daemon=True).start()
     print(f"窗口地址 http://127.0.0.1:{s.server_port}", flush=True)
     phone = bool(os.environ.get("WINDOW_HOST")) and not a.demo  # 手机也要看：盘中一直开着
-    while time.time() - s.last < IDLE or (phone and source.active()):
+    keep = os.environ.get("LIVE_WINDOW_KEEP", "").strip().lower() in {"1", "true", "yes"}
+    while keep or time.time() - s.last < IDLE or (phone and source.active()):
         time.sleep(5)
     return 0
 

@@ -17,7 +17,9 @@ from __future__ import annotations
 import pandas as pd
 
 from quant_lab import alpaca_data as ad
-from quant_lab.darkpool_direction import MAX_QUOTE_AGE_S
+# Live / resolve lookback: latest valid NBBO strictly before the print.
+QUOTE_LOOKBACK_RTH_S = 60.0
+QUOTE_LOOKBACK_EXT_S = 300.0
 
 BIG = 5_000_000
 ULTRA = 50_000_000
@@ -52,13 +54,51 @@ def big_prints(symbol: str, bounds, session=None, floor: float = BIG) -> list[di
     return out
 
 
-def prior_quote(symbol: str, t: pd.Timestamp, session=None) -> dict | None:
-    """成交前最近一条报价；严格早于成交时间。"""
-    params = {"start": _iso_ns(t - pd.Timedelta(seconds=MAX_QUOTE_AGE_S)), "end": _iso_ns(t), "limit": 100,  # 与成交同一时刻的报价可能有多条，多取几条才能找到严格早于成交的那条
+def quote_lookback_s(t: pd.Timestamp) -> float:
+    """Regular hours: 60s. Extended / overnight: 300s. Premarket quotes can be several seconds old."""
+    ts = pd.Timestamp(t)
+    if ts.tzinfo is None:
+        ts = ts.tz_localize(ad.NY)
+    else:
+        ts = ts.tz_convert(ad.NY)
+    clock = ts.hour * 60 + ts.minute + ts.second / 60.0
+    if (9 * 60 + 30) <= clock < (16 * 60):
+        return QUOTE_LOOKBACK_RTH_S
+    return QUOTE_LOOKBACK_EXT_S
+
+
+def _quote_ts(q: dict) -> pd.Timestamp | None:
+    try:
+        qt = pd.Timestamp(q["t"])
+    except Exception:  # noqa: BLE001
+        return None
+    if qt.tzinfo is None:
+        qt = qt.tz_localize("UTC")
+    return qt
+
+
+def prior_quote(symbol: str, t: pd.Timestamp, session=None, lookback_s: float | None = None) -> dict | None:
+    """Latest valid SIP NBBO strictly before execution time. Records quote ts and age."""
+    ts = pd.Timestamp(t)
+    if ts.tzinfo is None:
+        ts = ts.tz_localize(ad.NY)
+    lookback = float(lookback_s if lookback_s is not None else quote_lookback_s(ts))
+    start = ts - pd.Timedelta(seconds=lookback)
+    trade_utc = ts.tz_convert("UTC")
+    params = {"start": _iso_ns(start), "end": _iso_ns(ts), "limit": 1000,
               "feed": "sip", "sort": "desc"}
-    for q in ad._get(f"{ad.BASE}/{symbol}/quotes", params, session).get("quotes") or []:
-        if pd.Timestamp(q["t"]) < t:
-            return q
+    for page in ad._paged(f"{ad.BASE}/{symbol}/quotes", params, "quotes", session):
+        for q in page or []:
+            qt = _quote_ts(q)
+            if qt is None or qt >= trade_utc:
+                continue
+            try:
+                bp, ap = float(q.get("bp") or 0), float(q.get("ap") or 0)
+            except (TypeError, ValueError):
+                continue
+            if bp > 0 and ap > 0 and ap >= bp:
+                age = (trade_utc - qt.tz_convert("UTC")).total_seconds()
+                return {**q, "bp": bp, "ap": ap, "t": q.get("t"), "quote_age_s": age}
     return None
 
 
