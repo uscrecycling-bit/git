@@ -15,8 +15,8 @@ def test_five_tabs_and_rank_keeps_top5_and_totals():
     for label in (">Options<", ">排行<", ">Dark Pool<", ">Crypto<"):
         assert label in HTML
     assert 'data-t="r"' in HTML and 'data-t="a"' not in HTML and ">报警<" not in HTML
-    assert 'id="aibtn"' in HTML and 'id="aisheet"' in HTML and "SQRC BOT 未连接" in HTML
-    assert 'id="opin"' in HTML and HTML.index('id="opin"') < HTML.index('id="qchips"')
+    assert 'id="aibtn"' in HTML and 'id="aisheet"' in HTML and "function openAI(" in HTML
+    assert 'id="opin"' not in HTML and 'id="qchips"' in HTML
     assert 'data-tab="o"' in HTML
     assert 'id="top5"' in HTML
     assert HTML.index('id="srank"') < HTML.index('id="top5"')
@@ -40,8 +40,8 @@ def test_five_tabs_and_rank_keeps_top5_and_totals():
     assert "Notional" in HTML and "Delayed" in HTML
     assert 'id="tidebullbar"' in HTML and 'id="darkbuybar"' in HTML
     assert ".t5r.in .amt{color:var(--bull)}" in HTML
-    assert "#dlist th,#dlist td{padding:0 4px;height:34px;font-size:12px" in HTML
-    assert "#olist th,#olist td{padding:0 4px;height:34px;font-size:12px" in HTML
+    assert "#dlist th,#dlist td{padding:0 3px;height:30px;font-size:12px" in HTML
+    assert "#olist th,#olist td{padding:0 3px;height:30px;font-size:12px" in HTML
     assert "function optContract(" in HTML and "function cashSession(" in HTML
     assert "净流入" in HTML and "净流出" in HTML
     assert "const sess=cashSession();" in HTML

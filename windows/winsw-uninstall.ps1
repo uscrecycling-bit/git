@@ -1,4 +1,4 @@
-# Stop and remove SQRC WinSW services. Leaves recorded data, logs, and tailscaled alone.
+﻿# Stop and remove SQRC WinSW services. Leaves recorded data, logs, and tailscaled alone.
 param([string]$Home2 = "$env:USERPROFILE\sqrc")
 $ErrorActionPreference = "Stop"
 $svcDir = "$Home2\services"

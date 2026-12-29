@@ -1,4 +1,4 @@
-# Install WinSW services for SQRC看盘 and, when present, the Binance recorder.
+﻿# Install WinSW services for SQRC看盘 and, when present, the Binance recorder.
 # Run in an elevated PowerShell. Does not write API keys. Does not touch tailscaled.
 param(
     [string]$Home2 = "$env:USERPROFILE\sqrc",

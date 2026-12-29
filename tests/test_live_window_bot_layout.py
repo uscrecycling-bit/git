@@ -20,7 +20,7 @@ def test_bot_desk_layout_markup():
     assert "#0a0f18" in HTML and "#111827" in HTML and "#1e293b" in HTML and "#2dd4bf" in HTML
     assert 'id="sidenav"' in HTML and ">Options<" in HTML and ">Dark Pool<" in HTML and ">Crypto<" in HTML
     assert 'id="index"' in HTML and "自选股" in HTML
-    assert "Buy / Sell" in HTML and "Ultra BigTrades (≥$50M)" in HTML
+    assert "异常大单" in HTML and "笔数 B/S" in HTML and "买/卖" in HTML and ">异常</th>" in HTML
     for col in ("Symbol", "Side", "Notional", "Time", "Date", "Price", "Size", "Session"):
         assert col in HTML, col
     for col in ("Contract", "Tone", "Premium", "Tags"):

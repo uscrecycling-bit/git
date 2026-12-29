@@ -57,7 +57,7 @@ td,th{padding:6px 8px;text-align:left;white-space:nowrap;border-bottom:1px solid
 th{position:sticky;top:0;z-index:2;background:#0f1724;color:var(--dim);font-weight:600;font-size:11.5px}
 td.r,th.r{text-align:right}
 .desk-table{width:100%;min-width:720px}
-#so .sum table,#sd .sum table{min-width:760px}
+#so .sum table,#sd .sum table{min-width:0;width:100%;max-width:100%}
 #sd .list table,#so .list table{min-width:780px}
 tr.dsum,tr.osum{cursor:pointer}tr.dsum:hover td,tr.osum:hover td,tr.orow:hover td,tr.drow:hover td{background:#141c28}
 tr.on td,tr.dsum.on td,tr.osum.on td{background:#182231}
@@ -147,7 +147,7 @@ tr.tr td{cursor:pointer}tr.tc td{background:#0e1318;white-space:normal;padding:4
 #oichg{display:none}main[data-tab=t] #oichg:not([hidden]){display:block;padding:4px 14px}
 #fbadge{display:none}#fmore{display:none}
 nav.fopen #fmore{display:flex}
-footer{flex:none;padding:4px 12px;border-top:1px solid var(--line);color:var(--dim);font-size:11px}
+footer{flex:none;padding:2px 8px;border-top:1px solid var(--line);color:var(--dim);font-size:11px;line-height:1.2}
 #filtrow{display:flex;gap:6px;align-items:center;padding:4px 10px;border-bottom:1px solid var(--line);flex-wrap:wrap}
 #filtrow button{height:26px;font-size:12px;border-radius:999px}
 .count-dots{display:inline-flex;gap:8px;align-items:center}
@@ -158,13 +158,13 @@ footer{flex:none;padding:4px 12px;border-top:1px solid var(--line);color:var(--d
  #shell{flex-direction:column}
  #sidenav{display:none}
  #stickynav{display:block}
- #tabs{display:flex;gap:2px;padding:4px 4px calc(4px + env(safe-area-inset-bottom));position:fixed;left:0;right:0;bottom:0;z-index:30;background:#0c1320;border-top:1px solid var(--line)}
- #tabs button{flex:1;min-height:48px;height:48px;border-radius:10px;border:0;background:transparent;color:var(--dim);font-weight:700;font-size:12px;padding:0 2px}
+ #tabs{display:flex;align-items:center;gap:2px;height:44px;padding:2px 4px calc(2px + env(safe-area-inset-bottom));position:fixed;left:0;right:0;bottom:0;z-index:30;background:#0c1320;border-top:1px solid var(--line)}
+ #tabs button{flex:1;min-height:36px;height:36px;border-radius:8px;border:0;background:transparent;color:var(--dim);font-weight:700;font-size:12px;padding:0 2px}
  #tabs button.on{color:var(--fg);background:#151b23}
- body{padding-bottom:56px}
+ body{padding-bottom:calc(44px + env(safe-area-inset-bottom))}
  main{padding:6px}
  .sum{max-height:24%}
- #so .sum table,#sd .sum table,#sd .list table,#so .list table{min-width:640px}
+ #so .sum table,#sd .sum table,#sd .list table,#so .list table{min-width:0;width:100%;max-width:100%}
  .tone-inline{display:inline-block}
  #so .list table{min-width:0}
  #so .list th:nth-child(3),#so .list td:nth-child(3){display:table-cell}
@@ -182,7 +182,7 @@ footer{flex:none;padding:4px 12px;border-top:1px solid var(--line);color:var(--d
 #cryptosum{font-size:13px}
 #cryptolist{flex:1;min-height:0;overflow:auto}
 tr.crow{display:table-row}
-tr.crow td{white-space:nowrap;padding:10px 6px;font-variant-numeric:tabular-nums;border-bottom:1px solid var(--line)}
+tr.crow td{white-space:nowrap;padding:0 4px;height:30px;line-height:30px;font-size:12px;font-variant-numeric:tabular-nums;border-bottom:1px solid var(--line)}
 .crow .buy{color:var(--bull);font-weight:700}.crow .sell{color:var(--bear);font-weight:700}
 .pspbar{display:none;gap:6px;align-items:center;overflow-x:auto;padding:6px 10px;border-bottom:1px solid var(--line);flex:none;-webkit-overflow-scrolling:touch}
 @media(min-width:801px){.pspbar{display:flex}}
@@ -198,11 +198,11 @@ perspective-viewer{flex:1;min-height:220px;width:100%;--psp--font-size:12px}
 :root{--num:"SF Mono",ui-monospace,Consolas,Menlo,monospace}
 body{font-variant-numeric:tabular-nums}
 #tide{flex:none;background:#0c1320;border-bottom:1px solid var(--line)}
-#tide{padding:8px 10px 6px}
+#tide{padding:4px 10px 3px}
 .tide-card{background:var(--card);border:0;border-radius:16px;padding:12px 14px}
 .tide-k{display:flex;justify-content:space-between;align-items:baseline;gap:8px;font-size:11px;color:var(--dim);letter-spacing:.06em;text-transform:uppercase}
 .tide-net{font:800 22px/1.05 var(--num);letter-spacing:-.03em;margin-top:2px}
-.tide-bar{display:flex;height:8px;border-radius:999px;overflow:hidden;background:#1e293b;margin:10px 0 8px}
+.tide-bar{display:flex;height:6px;border-radius:999px;overflow:hidden;background:#1e293b;margin:4px 0 4px}
 .tide-bar i{display:block;height:100%}
 .tide-bar .c{background:var(--bull)}.tide-bar .p{background:var(--bear)}
 .tide-sub{display:flex;flex-wrap:nowrap;gap:10px;font:600 12px/1.25 var(--num);white-space:nowrap;overflow:hidden}
@@ -232,18 +232,15 @@ body[data-tab=d] #darktide{display:block}
 .orow td:first-child,.drow td:first-child{border-left:4px solid #64748b}
 #o tr.orow.t-bull>td:first-child{border-left:4px solid var(--bull)}
 #o tr.orow.t-bear>td:first-child{border-left:4px solid var(--bear)}
-#flow,#dflow,#walls,#oichg,#so .sum,#sd .sum,#so>h2,#sd>h2,#sd>h2+h2{display:none!important}
+#flow,#dflow,#walls,#oichg,#so .sum,#so>h2,#sd>h2,#sd>h2+h2{display:none!important}
+main[data-tab=d] #sd .sum{display:block!important;flex:0 0 55%;max-height:55%;overflow:auto;border-bottom:1px solid var(--line)}
+main[data-tab=d] #dlist{flex:1 1 45%;min-height:0}
 #top5{display:none}
 main[data-tab=r] #top5:not([hidden]){display:block;padding:4px 2px 8px}
 main[data-tab=r] #srank .sum{display:block;max-height:none;border:0}
 .src-line{color:var(--dim);font-size:11px;margin:0 0 6px}
-#tabs button.on{border-radius:999px;background:#1e293b;color:var(--fg)}
+#tabs button.on{border-radius:8px;background:#1e293b;color:var(--fg)}
 #aibtn{flex:none;min-height:44px;min-width:44px;border-radius:999px;font-weight:800}
-#opin{flex:none;padding:4px 8px 2px;border-bottom:1px solid var(--line);max-height:22%;overflow:auto}
-#opin .pin-h{font-size:11px;color:var(--dim);letter-spacing:.04em;margin-bottom:2px}
-#opin .pin{display:flex;align-items:center;gap:6px;min-height:32px;height:32px;padding:0 6px;border-radius:6px;background:#1a1608;margin-bottom:2px}
-#opin .pin b.prem{margin-left:auto;font:700 12px/1 var(--num)}
-#opin .pin .bdg{min-width:2.6em;padding:0 5px;font-size:11px;line-height:18px}
 #aisheet{position:fixed;inset:0;z-index:55;background:rgba(0,0,0,.5);display:flex;align-items:flex-end;justify-content:center}
 #aisheet[hidden]{display:none!important}
 #aicard{width:100%;max-width:520px;max-height:78dvh;display:flex;flex-direction:column;gap:8px;background:#111827;border-radius:16px 16px 0 0;padding:12px 12px calc(12px + env(safe-area-inset-bottom))}
@@ -259,37 +256,48 @@ main[data-tab=r] #srank .sum{display:block;max-height:none;border:0}
 #olist,#dlist{overflow-x:hidden}
 #olist td{max-width:100%;overflow:hidden}
 #dlist td,#dlist th{overflow:hidden;text-overflow:clip}
-#dlist th:nth-child(1),#dlist td:nth-child(1){width:28%}
+#dlist th:nth-child(1),#dlist td:nth-child(1){width:22%}
 #dlist th:nth-child(2),#dlist td:nth-child(2){width:16%}
 #dlist th:nth-child(3),#dlist td:nth-child(3){width:18%}
 #dlist th:nth-child(4),#dlist td:nth-child(4){width:16%}
-#dlist th:nth-child(5),#dlist td:nth-child(5){width:14%}
-#dlist th:nth-child(6),#dlist td:nth-child(6){width:8%}
+#dlist th:nth-child(5),#dlist td:nth-child(5){width:16%}
+#dlist th:nth-child(6),#dlist td:nth-child(6){width:12%}
 #olist thead{display:table-header-group}
 #olist table{width:100%;min-width:0;table-layout:fixed}
-#olist th,#olist td{padding:0 4px;height:34px;font-size:12px;line-height:34px;border-bottom:1px solid #1e293b;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#olist th{font-size:11px;height:28px;line-height:28px;color:var(--dim)}
+#olist th,#olist td{padding:0 3px;height:30px;font-size:12px;line-height:30px;border-bottom:1px solid #1e293b;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#olist th{font-size:12px;height:24px;line-height:24px;color:var(--dim)}
 #olist td.r,#olist th.r{text-align:right;font-family:var(--num);font-weight:700}
-#olist td.tm{font:500 12px/34px var(--num);color:var(--dim)}
+#olist td.tm{font:500 12px/30px var(--num);color:var(--dim)}
 #olist tr.orow.zeb td{background:#0e1520}
+#olist tr.orow.unusual td{background:#2a220c}
+#olist tr.orow.unusual td.prem{font-weight:800;color:var(--hot)}
+#sd .sum table{width:100%;table-layout:fixed}
+#sd .sum th,#sd .sum td{font-size:12px;padding:4px 3px;height:30px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#sd .sum th:nth-child(1),#sd .sum td:nth-child(1){width:26%}
+#sd .sum th:nth-child(2),#sd .sum td:nth-child(2){width:20%}
+#sd .sum th:nth-child(3),#sd .sum td:nth-child(3){width:16%}
+#sd .sum th:nth-child(4),#sd .sum td:nth-child(4){width:24%}
+#sd .sum th:nth-child(5),#sd .sum td:nth-child(5){width:14%}
+#sd .sum .ub{color:var(--bull);font-weight:700}
+#sd .sum .us{color:var(--bear);font-weight:700}
 #olist .tklink{font:700 13px/1 var(--num)}
-#olist .ct{font:600 12px/34px var(--num)}
+#olist .ct{font:600 12px/30px var(--num)}
 #olist .sb{display:inline-block;min-width:2.6em;text-align:center;border-radius:4px;padding:0 5px;font:700 11px/18px var(--num)}
 #olist .sb.buy{color:#052e16;background:var(--bull)}
 #olist .sb.sell{color:#450a0a;background:var(--bear)}
 #olist .sb.neut{color:#0f172a;background:var(--neut)}
 #olist .sb.unk{color:#1a1404;background:var(--hot)}
 #olist th:nth-child(1),#olist td:nth-child(1){width:22%}
-#olist th:nth-child(2),#olist td:nth-child(2){width:16%}
+#olist th:nth-child(2),#olist td:nth-child(2){width:14%}
 #olist th:nth-child(3),#olist td:nth-child(3){width:30%}
-#olist th:nth-child(4),#olist td:nth-child(4){width:14%}
-#olist th:nth-child(5),#olist td:nth-child(5){width:18%}
+#olist th:nth-child(4),#olist td:nth-child(4){width:15%}
+#olist th:nth-child(5),#olist td:nth-child(5){width:19%}
 #dlist thead{display:table-header-group}
 #dlist table{width:100%;min-width:0;table-layout:fixed}
-#dlist th,#dlist td{padding:0 4px;height:34px;font-size:12px;line-height:34px;border-bottom:1px solid #1e293b}
-#dlist th{font-size:11px;height:28px;line-height:28px;color:var(--dim)}
+#dlist th,#dlist td{padding:0 3px;height:30px;font-size:12px;line-height:30px;border-bottom:1px solid #1e293b}
+#dlist th{font-size:12px;height:24px;line-height:24px;color:var(--dim)}
 #dlist td.r,#dlist th.r{text-align:right;font-family:var(--num);font-weight:700}
-#dlist td.tm{font:500 12px/34px var(--num);color:var(--dim)}
+#dlist td.tm{font:500 12px/30px var(--num);color:var(--dim)}
 #dlist tr.drow.zeb td{background:#0e1520}
 #dlist .tklink{font:700 13px/1 var(--num)}
 #dlist .sb{display:inline-block;min-width:2.6em;text-align:center;border-radius:4px;padding:0 5px;font:700 11px/18px var(--num)}
@@ -311,19 +319,43 @@ tr.vpad td{padding:0;border:0}
 .fcard .bdg{min-width:3.2em;border-radius:999px;padding:2px 8px}
 #owall td.r{font:700 15px/1.2 var(--num)}
 .t5 h3{font-size:14px;color:var(--fg);font-weight:700}
-.t5r{min-height:36px}
+.t5r{min-height:30px}
 .legrow td{background:#0e1520;padding:8px 10px}
 .unusual{color:var(--hot);font-weight:800}
 .src{color:var(--dim);font-size:11px}
-#qchips button,#dchips button,#tabs button,.pspbar button{min-height:44px}
-#tabs button{min-height:44px}
+#qchips button,#dchips button,.pspbar button{min-height:30px;height:30px;padding:2px 7px;font-size:12px}
+#tabs button{min-height:36px}
 .bdg.unk{color:#1a1404;background:var(--hot);border-color:var(--hot)}
 #cryptotable{width:100%}
 #scrypto .list{flex:1}
 .crow .buy,.fcard .buy{color:var(--bull)}.crow .sell,.fcard .sell{color:var(--bear)}
 @media(max-width:800px){
- #tabs button{min-height:44px}
- #qchips button,#dchips button,.pspbar button{min-height:44px}
+ #tabs button{min-height:36px;height:36px}
+ #qchips button,#dchips button,.pspbar button{min-height:30px;height:30px}
+ #qchips,#dchips{padding:3px 6px;gap:4px}
+}
+html,body{max-width:100%;overflow-x:hidden}
+#tabs{width:100%;max-width:100vw;box-sizing:border-box;overflow:hidden}
+#tabs button{flex:1 1 0;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.list,.panels,#srank,#scrypto,#tide,#darktide,#cryptotide{max-width:100%;overflow-x:hidden}
+#cryptotable,#dlist table,#olist table,#srank table{width:100%;max-width:100%;table-layout:fixed}
+#cryptolist{overflow-x:hidden}
+#cryptotable th,#cryptotable td{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.t5r{grid-template-columns:44px minmax(0,1fr) minmax(0,48%);gap:4px;min-width:0}
+.t5r .amt{min-width:0;overflow:hidden;text-overflow:ellipsis;font-size:12px}
+.t5r .lv{font-size:10px;margin-left:3px}
+#cryptotide .t5r{grid-template-columns:32px minmax(0,1fr) auto}
+#cryptotide .amt{min-width:0;max-width:58%;justify-content:flex-end}
+#cryptotide .flab{flex:none;font-size:11px}
+.tide-sub{min-width:0;overflow:hidden}
+.tide-sub span,.tide-sub b{min-width:0}
+@media(max-width:430px){
+ #tabs{gap:1px;padding:2px 2px calc(2px + env(safe-area-inset-bottom))}
+ #tabs button{font-size:12px;padding:0 1px;letter-spacing:-.02em}
+ td,th{padding-left:3px;padding-right:3px}
+ #olist th,#olist td,#dlist th,#dlist td{font-size:12px;padding:0 2px}
+ #dlist .late{font-size:12px}
+ #cryptotable th,#cryptotable td{font-size:12px;padding:0 3px;height:30px;line-height:30px}
 }
 </style></head><body data-tab="o">
 <header>
@@ -354,7 +386,7 @@ tr.vpad td{padding:0;border:0}
 <main data-tab="o">
 <div id="oichg" hidden></div>
 <section id="sd"><div id="darktide"><div class="tide-bar" aria-hidden="true"><i class="c" id="darkbuybar" style="width:50%"></i><i class="p" id="darksellbar" style="width:50%"></i></div><div class="tide-sub"><span class="up" id="darkbuy">BUY —</span><span class="down" id="darksell">SELL —</span><b id="darknet" class="num">—</b></div></div><h2 title="暗池大单 ≥$1M"><b>Dark Pool</b> <span class="dim" id="dn"></span></h2>
-<div class="sum"><table><thead><tr><th>Symbol</th><th>Trades (B/S)</th><th class="r">Total</th><th class="r">Buy / Sell</th><th>Ultra BigTrades (≥$50M)</th><th>BigTrades</th><th>Latest</th></tr></thead><tbody id="dt"></tbody></table></div>
+<div class="sum"><table><thead><tr><th>Symbol</th><th>笔数 B/S</th><th class="r">总额</th><th class="r">买/卖</th><th title="异常大单 ≥$10M">异常</th></tr></thead><tbody id="dt"></tbody></table></div>
 <div id="dchips" role="group" aria-label="暗池筛选"><button type="button" data-d="all" class="on">全部</button><button type="button" data-d="watch">自选</button><button type="button" data-d="big">异常大单 ≥$10M</button><span id="dcount" class="cnt"></span></div>
 <h2><b>暗池成交</b></h2>
 <div class="pspbar" id="dpspbar" hidden>
@@ -367,13 +399,11 @@ tr.vpad td{padding:0;border:0}
 <button type="button" data-pspd="pivot" title="按 ticker × side 合计 Notional">Pivot</button>
 <button type="button" id="dfallback" title="回到原来的暗池表">旧表</button>
 </div>
-<div class="list" id="dlist"><div class="pspwrap" id="dpsp"><perspective-viewer id="dview" theme="Pro Dark"></perspective-viewer></div><table><thead><tr><th>Time</th><th>Ticker</th><th class="r">Notional</th><th class="r">Price</th><th>Side</th><th>Delayed</th></tr></thead><tbody id="d"></tbody></table></div>
+<div class="list" id="dlist"><div class="pspwrap" id="dpsp"><perspective-viewer id="dview" theme="Pro Dark"></perspective-viewer></div><table><thead><tr><th>Time ET</th><th>Ticker</th><th class="r">Notional</th><th class="r">Price</th><th>Side</th><th>Dly</th></tr></thead><tbody id="d"></tbody></table></div>
 <div id="dflow" hidden><div class="fh"><button type="button" id="dflowtog" aria-expanded="false" title="折叠 / 展开暗池资金图"><span id="dflowsum"></span><span class="fx" id="dflowx">▸</span></button><span class="fm" id="dflowmodes"><button type="button" data-m="tide" class="on">今日分时</button><button type="button" data-m="daily" id="dflowdaily" hidden>每日记录</button></span></div><div class="fb" id="dflowbody"><div id="dflowsvg"></div><div id="dflowread" class="dim"></div></div></div>
 </section>
 <section id="so"><h2 title="期权大单：个股 ≥$250k，指数/ETF ≥$1M"><b>Options</b> <span class="dim" id="on"></span></h2>
-<div id="opin"><div class="pin-h">Alerts</div><div id="oalert"></div></div>
-<div id="qchips" role="group" aria-label="期权快捷筛选"><button type="button" id="oall" class="on">全部</button><button type="button" data-q="dir" aria-pressed="false" title="隐藏 ? 和 NEUT，只留明确的 BULL / BEAR">明确方向</button><button type="button" data-q="sweep" aria-pressed="false" title="Sweeps only">SWEEP</button><button type="button" data-q="week" aria-pressed="false" title="只看到期日是今天的合约">0DTE</button></div>
-<div id="qcount" class="cnt"></div>
+<div id="qchips" role="group" aria-label="期权快捷筛选"><button type="button" id="oall" class="on">全部</button><button type="button" data-q="dir" aria-pressed="false" title="隐藏 ? 和 NEUT，只留明确的 BULL / BEAR">明确方向</button><button type="button" data-q="sweep" aria-pressed="false" title="Sweeps only">SWEEP</button><button type="button" data-q="week" aria-pressed="false" title="只看到期日是今天的合约">0DTE</button><button type="button" data-q="unusual" aria-pressed="false" title="指数/ETF ≥$10M，个股 ≥$1M">异常</button><span id="qcount" class="cnt"></span></div>
 <div class="pspbar" id="opspbar" hidden>
 <button type="button" data-pspo="side" data-v="">Side 全部</button>
 <button type="button" data-pspo="side" data-v="BULL">BULL</button>
@@ -386,7 +416,7 @@ tr.vpad td{padding:0;border:0}
 <button type="button" data-pspo="pivot" title="按 ticker × side 合计 Premium">Pivot</button>
 <button type="button" id="ofallback" title="回到原来的期权表">旧表</button>
 </div>
-<div class="list" id="olist"><div class="pspwrap" id="opsp"><perspective-viewer id="oview" theme="Pro Dark"></perspective-viewer></div><table><thead><tr><th>Time</th><th>Ticker</th><th>Contract</th><th>Side</th><th class="r">Premium</th></tr></thead><tbody id="o"></tbody></table></div>
+<div class="list" id="olist"><div class="pspwrap" id="opsp"><perspective-viewer id="oview" theme="Pro Dark"></perspective-viewer></div><table><thead><tr><th>Time ET</th><th>Ticker</th><th>Contract</th><th>Side</th><th class="r">Premium</th></tr></thead><tbody id="o"></tbody></table></div>
 <div id="walls" hidden></div>
 <div id="flow" hidden><div class="fh"><button type="button" id="flowtog" aria-expanded="false" title="折叠 / 展开大盘资金图"><span id="flowsum"></span><span class="fx" id="flowx">▸</span></button><span class="fm" id="flowmodes"><button type="button" data-m="tide" class="on">今日分时</button><button type="button" data-m="daily" id="flowdaily" hidden>每日记录</button></span><button type="button" id="flowotm" title="只看 OTM 合约的资金流">OTM</button></div><div class="fb" id="flowbody"><div id="flowsvg"></div><div id="flowread" class="dim"></div></div></div>
 </section>
@@ -397,7 +427,7 @@ tr.vpad td{padding:0;border:0}
 <section id="scrypto"><h2><b>Crypto</b> <span class="dim" id="cryptostat"></span></h2>
 <div id="cryptotide" hidden></div>
 <div id="cryptosum">crypto offline</div>
-<div class="list" id="cryptolist"><table id="cryptotable"><thead><tr><th>Time</th><th>Symbol</th><th class="r">Price</th><th class="r">Notional</th><th>Side</th></tr></thead><tbody id="cryptobody"></tbody></table></div>
+<div class="list" id="cryptolist"><table id="cryptotable"><thead><tr><th>Time ET</th><th>Symbol</th><th class="r">Price</th><th class="r">Notional</th><th>Side</th></tr></thead><tbody id="cryptobody"></tbody></table></div>
 </section>
 </main>
 </div>
@@ -421,7 +451,7 @@ function row(cells,cls){const tr=document.createElement('tr');if(cls)tr.classNam
 const TAPE_CHUNK=500;let tapePaint={o:TAPE_CHUNK,d:TAPE_CHUNK,c:TAPE_CHUNK},tapeRows={o:[],d:[],c:[]},tapeMake={o:null,d:null,c:null},tapeFresh=new Set(),tapeTick={o:0,d:0,c:0};
 function fill(id,rows,make){const box=$(id).closest('.list')||$(id).closest('.sum'),main=document.querySelector('main'),keep=box?box.scrollTop:0,keepMain=main?main.scrollTop:0;const f=document.createDocumentFragment();for(const r of rows)f.append(make(r));$(id).replaceChildren(f);if(box)box.scrollTop=keep;if(main)main.scrollTop=keepMain}
 function fillTape(id,rows,make,fresh){tapeRows[id]=rows;tapeMake[id]=make;tapeFresh=fresh||tapeFresh;paintTape(id,true)}
-function tapeRowH(id,r){if(id==='c')return 44;if(id==='d')return r&&openId==='d'+r.id?194:34;let h=34;if(id==='o'&&r&&openCombo.has(String(r.id)))h+=24*((r.legs||[]).length);if(r&&openId===id+r.id)h+=160;return h}
+function tapeRowH(id,r){if(id==='c')return 30;if(id==='d')return r&&openId==='d'+r.id?190:30;let h=30;if(id==='o'&&r&&openCombo.has(String(r.id)))h+=24*((r.legs||[]).length);if(r&&openId===id+r.id)h+=160;return h}
 function tapeNode(id){return id==='c'?$('cryptobody'):$(id)}
 function tapeBox(id){const node=tapeNode(id);return node&&(node.closest('.list')||node.parentElement)}
 function paintTape(id,keepScroll){
@@ -590,15 +620,18 @@ const totDark=b=>{
  const sym=document.createElement('td');const dot=el('span','lean-dot '+(net>=0?'buy':'sell'));sym.append(dot,tkLink(b.ticker));if(etfTag(b.ticker))sym.append(el('span','etf',etfTag(b.ticker)));if(pick===b.ticker)tr.classList.add('on');
  const trades=document.createElement('td');trades.textContent=(b.n||0)+' · B'+(b.buy_n||0)+'/S'+(b.sell_n||0);
  const tot=document.createElement('td');tot.className='r';tot.textContent=usdShort(b.money);
- const bs=document.createElement('td');bs.className='r';bs.textContent=usdShort(b.bull)+' / '+usdShort(b.bear);
- const ultra=document.createElement('td');ultra.append(dots(b.ultra_buy||0,b.ultra_sell||0));
- const big=document.createElement('td');big.append(dots(b.big_buy||b.buy_n||0,b.big_sell||b.sell_n||0));
- const latest=document.createElement('td');latest.textContent=b.latest||'';
- tr.append(sym,trades,tot,bs,ultra,big,latest);return tr};
-function darkRows(b){const f=document.createDocumentFragment(),tr=totDark(b);const has=(b.top_levels||[]).length>0;if(has){tr.classList.add('tr')}
- const open=has&&openDark.has(b.ticker);tr.classList.toggle('open',open);tr.setAttribute('aria-expanded',open?'true':'false');f.append(tr);
- if(open){const t=el('tr','tc'),d=el('td');d.colSpan=7;const list=(b.top_levels||[]).slice(0,5);
-  d.append(el('span','tcl','暗池关键价位'));
+ const bs=document.createElement('td');bs.className='r';bs.textContent=usdShort(b.bull)+'/'+usdShort(b.bear);
+ const unusual=document.createElement('td');
+ const ub=Number(b.unusual_buy)||0,us=Number(b.unusual_sell)||0;
+ if(!ub&&!us)unusual.textContent='—';
+ else{if(ub)unusual.append(el('span','ub',String(ub)));if(ub&&us)unusual.append(document.createTextNode(' / '));if(us)unusual.append(el('span','us',String(us)))}
+ tr.append(sym,trades,tot,bs,unusual);return tr};
+function darkRows(b){const f=document.createDocumentFragment(),tr=totDark(b);tr.classList.add('tr');
+ const open=openDark.has(b.ticker);tr.classList.toggle('open',open);tr.setAttribute('aria-expanded',open?'true':'false');f.append(tr);
+ if(open){const t=el('tr','tc'),d=el('td');d.colSpan=5;
+  d.append(el('div','dim','Latest '+(b.latest||'—')+' ET · ≥$1M 大单 B'+(b.big_buy||b.buy_n||0)+'/S'+(b.big_sell||b.sell_n||0)));
+  const list=(b.top_levels||[]).slice(0,5);
+  if(list.length)d.append(el('span','tcl','暗池关键价位'));
   list.forEach((c,i)=>{const x=el('div','tcr');const pct=c.pct_vs_spot==null?'':('距现价 '+(c.pct_vs_spot>0?'+':'')+Number(c.pct_vs_spot).toFixed(2)+'%');
    x.append(el('span','rk',String(i+1)),el('b','',Number(c.price).toFixed(2)),el('span','',money(c.usd)),el('span','dim',(c.count||0)+' 笔'));
    if(c.shares)x.append(el('span','dim',Number(c.shares).toLocaleString()+' 股'));
@@ -718,7 +751,6 @@ function cashSession(at){
  }catch(e){return '休市'}
 }
 function is0dte(r){const day=sessionDay()||etToday();return (r.legs||[]).some(l=>Number(l.dte)===0||String(l.exp||'').slice(0,10)===day)}
-function isAlertOrder(r){const t=String(r.ticker||'').toUpperCase();const idx=ETF.has(t)||IDX.has(t);return Number(r.money)>=(idx?1e7:1e6)}
 function rightOf(r){const legs=r.legs||[];if(!legs.length)return '';if(r.multi||legs.length>1)return 'M';return legs[0].right||''}
 function optContract(r){
  const legs=r.legs||[],L=legs[0]||{},multi=!!(r.multi||legs.length>1);
@@ -731,13 +763,13 @@ function optItem(r,fresh,i){
  const tier=tierOf(r),f=r.flow||{},legs=r.legs||[],multi=!!(r.multi||legs.length>1);
  const frag=document.createDocumentFragment();
  const tr=document.createElement('tr');
- tr.className='orow t-'+tier+(r.ultra?' ultra':'')+(r.actionable?' act':'')+(Number(r.money)>=1e7?' big10':'')+(fresh.has('o'+r.id)?' new':'')+(i%2?' zeb':'');
+ tr.className='orow t-'+tier+(r.ultra?' ultra':'')+(r.unusual?' unusual':'')+(r.actionable?' act':'')+(fresh.has('o'+r.id)?' new':'')+(i%2?' zeb':'');
  tr.dataset.id=r.id;
  const tone=tier==='bull'?'up':tier==='bear'?'down':tier==='neut'?'neut':'unkc';
  const tk=document.createElement('td');tk.append(tkLink(r.ticker));
  const sd=document.createElement('td');
  const badge=el('span','sb '+(tier==='bull'?'buy':tier==='bear'?'sell':tier==='neut'?'neut':'unk'),TIER[tier]);if(tier==='unk')badge.title='方向不明';sd.append(badge);
- tr.append(el('td','tm',(r.time||'').slice(0,8)),tk,el('td','ct',optContract(r)),sd,el('td','r num '+tone,f.amount||usdEn(r.money)));
+ tr.append(el('td','tm',tapeClock(r.time)),tk,el('td','ct',optContract(r)),sd,el('td','r num prem '+tone,usdEn(r.money)||f.amount||''));
  frag.append(tr);
  if(multi){tr.classList.add('combo');tr.dataset.combo=String(r.id)}
  if(multi&&openCombo.has(String(r.id))){
@@ -977,18 +1009,6 @@ function paintRank(s){
  fillBody('o0',z,r=>{const tr=document.createElement('tr');const tier=tierOf(r);const tone=tier==='bull'?'up':tier==='bear'?'down':tier==='neut'?'neut':'unkc';tr.append(el('td','num',(r.time||'').slice(0,8)),el('td','',r.ticker),el('td','',(r.flow&&r.flow.contract)||contract(r,'')),el('td',tone,TIER[tier]),el('td','r num '+tone,usdEn(r.money)));return tr});
  if(!z.length&&$('o0'))$('o0').replaceChildren(row([['—'],[''],['No 0DTE'],[''],['']]));
 }
-function paintAlerts(s){
- const box=$('oalert');if(!box)return;
- const rows=(s.options||[]).filter(isAlertOrder).sort(byTime).slice(0,6);
- const f=document.createDocumentFragment();
- for(const r of rows){const tier=tierOf(r);const d=el('div','pin');
-  d.append(el('span','num',(r.time||'').slice(0,8)),tkLink(r.ticker),el('span','bdg '+(tier==='unk'?'unk':tier),TIER[tier]),el('b','prem '+(tier==='bull'?'up':tier==='bear'?'down':tier==='neut'?'neut':'unkc'),usdEn(r.money)));
-  if(isSweep(r))d.append(el('span','fp exec','SWEEP'));
-  f.append(d)}
- if(!rows.length)f.append(el('div','dim','None'));
- box.replaceChildren(f);
- if($('opin'))$('opin').hidden=!rows.length;
-}
 function paintDarkPanels(s){
  if(!$('dlead'))return;
  const rows=[...(s.dark||[])].sort(byMoney).slice(0,12);
@@ -1012,14 +1032,14 @@ function draw(s,fresh){
  const oRows=order(s.options.filter(keep));if($('qcount'))$('qcount').textContent=oRows.length?('共 '+oRows.length+' 笔'):'';if($('on'))$('on').textContent=oRows.length?('共 '+oRows.length+' 笔'):'';
  const dRows=order(s.dark.filter(r=>(!only||r.ultra)&&mine(r.ticker)&&Number(r.money)>=1e6&&(darkDir(r)!=='unk'||!!(r.dark||{}).delayed)&&(!darkBig||Number(r.money)>=1e7)));if($('dcount'))$('dcount').textContent=dRows.length?('共 '+dRows.length+' 笔'):'';if($('dn'))$('dn').textContent=dRows.length?('共 '+dRows.length+' 笔'):'';
  if(pspActive())pspQueue(oRows,dRows);else{fillTape('o',oRows,optItem,fresh);fillTape('d',dRows,darkItem,fresh)}
- const otRows=s.option_total.filter(b=>mine(b.ticker)&&!(!pick&&IDX.has(String(b.ticker).toUpperCase())));fill('ot',otRows,topRows);$('ot').closest('.sum').hidden=!otRows.length;badge();const dtRows=s.dark_total.filter(b=>mine(b.ticker));fill('dt',dtRows,darkRows);$('dt').closest('.sum').hidden=!dtRows.length;drawWalls(s);drawFlow(s);drawTop5(s);drawOIChange(s);drawMarket(s);drawDarkFlow(s);
+ const otRows=s.option_total.filter(b=>mine(b.ticker)&&!(!pick&&IDX.has(String(b.ticker).toUpperCase())));fill('ot',otRows,topRows);$('ot').closest('.sum').hidden=!otRows.length;badge();const dtRows=(s.dark_total||[]).filter(b=>mine(b.ticker)&&(Number(b.n)||0)>0).slice().sort((a,b)=>(Number(b.n)||0)-(Number(a.n)||0)||(Number(b.money)||0)-(Number(a.money)||0));fill('dt',dtRows,darkRows);$('dt').closest('.sum').hidden=!dtRows.length;drawWalls(s);drawFlow(s);drawTop5(s);drawOIChange(s);drawMarket(s);drawDarkFlow(s);
  $('on').textContent=(s.option_live?'':s.option_day?s.option_day.slice(5)+' 收盘 ':'')+(s.option_ready?'':'正在读取… ')+(s.errors.includes('期权')||s.errors.includes('合约名单')?'⚠️ 部分没读到 ':'')+(s.errors.includes('方向补录')||s.errors.includes('私库对账')?'⚠️ 没和 GitHub 对上，自动重试 ':'')+(s.option_sync&&!s.option_live?'✓ '+s.option_sync:'')+(s.lag&&s.option_live?'从成交到这里约 '+s.lag+' 秒':'');
  $('dn').textContent=s.dark_ready?'正在补今天前面的 '+s.dark_ready:s.errors.includes('暗池')?'⚠️ 没读到，正在重试':s.dark_sync?'✓ '+s.dark_sync:'';
  const names=[...new Set([...s.option_total,...s.dark_total].map(b=>b.ticker))].sort(),p=$('pick');
  if(p.options.length!==names.length+1){p.replaceChildren(new Option('全部股票',''),...names.map(n=>new Option(n,n)));p.value=pick}
  if(window.SqrcChart)SqrcChart.onState(s,pick);
  paintCrypto(s);
- paintTide(s);paintPickFlag();paintRank(s);paintAlerts(s);paintDarkPanels(s);
+ paintTide(s);paintPickFlag();paintRank(s);paintDarkPanels(s);
 }
 async function tick(){
  try{
@@ -1051,7 +1071,7 @@ $('filters').onclick=()=>{fOpen=!fOpen;try{localStorage.setItem('filters',fOpen?
 function badge(){const n=[oneLeg,byAmt,!!pick,sound,noFR].filter(Boolean).length;$('fbadge').textContent=n?String(n):'';$('filters').classList.toggle('on',n>0)}
 badge();
 $('ot').onclick=e=>{if(e.target.closest('[data-ov]'))return;const tr=e.target.closest('tr.osum');if(!tr||!tr.dataset.tk)return;pick=pick===tr.dataset.tk?'':tr.dataset.tk;const p=$('pick');if(p)p.value=pick;redraw();badge()};
-$('dt').onclick=e=>{if(e.target.closest('[data-ov]'))return;const tr=e.target.closest('tr.dsum');if(!tr||!tr.dataset.dk)return;pick=pick===tr.dataset.dk?'':tr.dataset.dk;const p=$('pick');if(p)p.value=pick;redraw();badge()};
+$('dt').onclick=e=>{if(e.target.closest('[data-ov]'))return;const tr=e.target.closest('tr.dsum');if(!tr||!tr.dataset.dk)return;toggleDark(tr)};
 $('dt').onkeydown=e=>{if(e.key==='Enter'||e.key===' '){const tr=e.target.closest('tr.dsum');if(tr){e.preventDefault();tr.click()}}};
 $('nofr').classList.toggle('on',noFR);
 $('nofr').onclick=e=>{noFR=!noFR;try{localStorage.setItem('no_floor_roll',noFR?'1':'0')}catch(x){}e.target.classList.toggle('on',noFR);redraw()};
@@ -1064,7 +1084,18 @@ document.querySelectorAll('#tabs button,#sidenav button').forEach(b=>b.onclick=(
 try{const q=new URLSearchParams(location.search).get('view');setTab(q||localStorage.getItem('sqrc_kanpan_tab')||'o')}catch(e){setTab('o')}
 bindTapeScroll('o');bindTapeScroll('d');bindTapeScroll('c');
 function cryptoAge(ts){if(ts==null||!isFinite(Number(ts)))return '';const sec=Math.max(0,Math.round(Date.now()/1000-Number(ts)));return sec<90?sec+'s':Math.round(sec/60)+'m'}
-function cryptoEt(ts){try{return new Date(Number(ts)*1000).toLocaleTimeString('en-US',{timeZone:'America/New_York',hour12:false})}catch(e){return ''}}
+function tapeClock(t){return String(t||'').replace(/\s*ET$/i,'').slice(0,8)}
+function etStamp(iso){
+ if(iso==null||iso==='')return '';
+ const raw=String(iso),d=new Date(raw);
+ if(!isFinite(d.getTime()))return raw;
+ try{
+  const parts=new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'}).formatToParts(d);
+  const g=t=>((parts.find(p=>p.type===t)||{}).value||'');
+  return g('year')+'-'+g('month')+'-'+g('day')+' '+g('hour')+':'+g('minute')+':'+g('second')+' ET';
+ }catch(e){return raw}
+}
+function cryptoEt(ts){try{return new Date(Number(ts)*1000).toLocaleTimeString('en-US',{timeZone:'America/New_York',hour12:false,hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'})}catch(e){return ''}}
 function cryptoMid(books,sym){if(!books||typeof books!=='object')return null;for(const k in books){const b=books[k];if(!b||typeof b!=='object')continue;const s=String(b.symbol||k).toUpperCase();if(s.indexOf(sym)>=0&&b.mid!=null)return Number(b.mid)}return null}
 function paintCrypto(s){
  const sum=$('cryptosum'),list=$('cryptolist'),stat=$('cryptostat');if(!sum||!list)return;
@@ -1109,7 +1140,7 @@ function cryptoItem(r){
  const tr=document.createElement('tr');tr.className='crow';
  const side=document.createElement('b');side.className=r.side==='BUY'?'buy':'sell';side.textContent=r.side;
  const tdS=document.createElement('td');tdS.append(side);
- tr.append(el('td','num',cryptoEt(r.exchange_ts||r.receive_ts)+' ET'),el('td','',r.symbol||''),el('td','r num',px(r.price)),el('td','r num '+(r.side==='BUY'?'up':'down'),money(r.notional_usd||r.notional)),tdS);
+ tr.append(el('td','num',tapeClock(cryptoEt(r.exchange_ts||r.receive_ts))),el('td','',r.symbol||''),el('td','r num',px(r.price)),el('td','r num '+(r.side==='BUY'?'up':'down'),money(r.notional_usd||r.notional)),tdS);
  return tr;
 }
 (function loadPriceChart(){
@@ -1137,7 +1168,7 @@ function darkItem(r,fresh,idx){
  const tk=document.createElement('td');tk.append(tkLink(r.ticker));
  const side=document.createElement('td');const badge=el('span','sb '+(dir==='unk'?'unk':dir),DARKB[dir]);if(dir==='unk')badge.title=D.delayed||r.is_delayed?'Delayed · 方向不明':'方向不明';side.append(badge);
  const late=document.createElement('td');if(D.delayed||r.is_delayed)late.append(el('span','late','Delayed'));
- tr.append(el('td','tm',(r.time||'').slice(0,8)+' ET'),tk,el('td','r num '+(dir==='buy'?'up':dir==='sell'?'down':''),D.amount||usdEn(r.money)),el('td','r num',r.price==null?'':Number(r.price).toFixed(2)),side,late);
+ tr.append(el('td','tm',tapeClock(r.time)),tk,el('td','r num '+(dir==='buy'?'up':dir==='sell'?'down':''),D.amount||usdEn(r.money)),el('td','r num',r.price==null?'':Number(r.price).toFixed(2)),side,late);
  frag.append(tr);
  if(openId==='d'+r.id){const t=document.createElement('tr'),d=document.createElement('td');t.className='tk';d.colSpan=6;d.append(openNode);t.append(d);frag.append(t)}
  return frag}
@@ -1235,7 +1266,7 @@ function chipKeep(r){
  if(chips.open&&!isOpening(r))return false;
  if(chips.week&&!is0dte(r))return false;
  if(chips.m5&&!(Number(r.money)>=5e6))return false;
- if(chips.unusual&&!isUnusual(r))return false;
+ if(chips.unusual&&!r.unusual)return false;
  if(chips.calls&&rightOf(r)!=='C'&&rightOf(r)!=='M')return false;
  if(chips.puts&&rightOf(r)!=='P'&&rightOf(r)!=='M')return false;
  if(chips.bull&&tierOf(r)!=='bull')return false;
@@ -1497,17 +1528,37 @@ function botFetch(path,opt,ms){
 }
 function aiNote(t){const s=$('aistat');if(s)s.textContent=t}
 function aiLine(cls,text){const d=el('div',cls,text);$('ailog').append(d);$('ailog').scrollTop=$('ailog').scrollHeight}
+function aiErr(err,res,doc){
+ if(err&&(err.name==='AbortError'||/abort/i.test(String(err.message||''))))return 'timeout';
+ if(res&&!res.ok)return 'HTTP '+res.status+(doc&&doc.error?(' '+doc.error):'');
+ if(doc&&doc.error)return String(doc.error);
+ return (err&&err.message)||'error';
+}
+function aiSessionId(){
+ try{let id=localStorage.getItem('sqrc_kanpan_ai_session');if(!id){id='kanpan-'+Math.random().toString(36).slice(2,10);localStorage.setItem('sqrc_kanpan_ai_session',id)}return id}catch(e){return 'kanpan'}
+}
+async function botHealth(){
+ let last='';
+ for(let i=0;i<2;i++){
+  let res=null,doc={};
+  try{
+   res=await botFetch('/api/health',{},8000);
+   try{doc=await res.json()}catch(e){doc={}}
+   if(res.ok&&doc.ok!==false)return {ok:true,doc};
+   last=aiErr(null,res,doc);
+  }catch(e){last=aiErr(e,res,doc)}
+ }
+ return {ok:false,error:last||'health failed'};
+}
 async function openAI(){
  const sheet=$('aisheet');if(!sheet)return;sheet.hidden=false;$('ailog').replaceChildren();$('aialerts').textContent='';
  aiNote('正在连接…');
- try{
-  const h=await botFetch('/api/health',{},2000);const doc=await h.json();
-  if(!h.ok||doc.ok===false)throw new Error('down');
-  aiNote('已连接');
-  try{const a=await botFetch('/api/flow-monitor/status',{},2500);const st=await a.json();
-   if(a.ok&&st&&st.ok!==false)$('aialerts').textContent='Alerts · unusual options '+(st.unusual_options||0)+' · unusual dark '+(st.unusual_dark||0)+(st.last_run_at?' · '+st.last_run_at:'');
-  }catch(e){$('aialerts').textContent=''}
- }catch(e){aiNote('SQRC BOT 未连接')}
+ const health=await botHealth();
+ if(health.ok)aiNote('已连接');
+ else aiNote('健康检查失败：'+(health.error||'error')+'（仍可发送）');
+ try{const a=await botFetch('/api/flow-monitor/status',{},8000);const st=await a.json();
+  if(a.ok&&st&&st.ok!==false)$('aialerts').textContent='Alerts · unusual options '+(st.unusual_options||0)+' · unusual dark '+(st.unusual_dark||0)+(st.last_run_at?' · '+etStamp(st.last_run_at):'');
+ }catch(e){$('aialerts').textContent=''}
 }
 function closeAI(){const sheet=$('aisheet');if(sheet)sheet.hidden=true}
 if($('aibtn'))$('aibtn').onclick=openAI;
@@ -1516,22 +1567,32 @@ if($('aiclosed'))$('aiclosed').onclick=closeAI;
 if($('aisheet'))$('aisheet').onclick=e=>{if(e.target===$('aisheet'))closeAI()};
 if($('aiform'))$('aiform').onsubmit=async e=>{
  e.preventDefault();const msg=($('aiin').value||'').trim();if(!msg)return;
- if(($('aistat')||{}).textContent==='SQRC BOT 未连接')return;
  aiLine('me',msg);$('aiin').value='';aiNote('正在回答…');
  try{
-  const start=await botFetch('/api/chat/start',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({message:msg,session_id:'kanpan'})},8000);
-  const job=await start.json();
-  if(!start.ok||!job.job_id)throw new Error(job.error||'down');
-  for(let i=0;i<40;i++){
+  const start=await botFetch('/api/chat/start',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({message:msg,session_id:aiSessionId()})},8000);
+  let job={};try{job=await start.json()}catch(e){job={}}
+  if(!start.ok||!job.job_id)throw new Error(aiErr(null,start,job));
+  const deadline=Date.now()+120000;let misses=0;
+  while(Date.now()<deadline){
    await new Promise(r=>setTimeout(r,700));
-   const poll=await botFetch('/api/chat/job/'+encodeURIComponent(job.job_id),{},4000);
-   const snap=await poll.json();
+   let poll=null,snap={};
+   try{
+    poll=await botFetch('/api/chat/job/'+encodeURIComponent(job.job_id),{},8000);
+    try{snap=await poll.json()}catch(e){snap={}}
+    if(!poll.ok)throw new Error(aiErr(null,poll,snap));
+    misses=0;
+   }catch(err){
+    misses++;
+    if(misses>=4)throw new Error(aiErr(err,poll,snap));
+    aiNote('轮询重试 '+misses+'/3 · '+aiErr(err,poll,snap));
+    continue;
+   }
    if(snap.status==='running'){aiNote(snap.stage||'正在回答…');continue}
    if(snap.status==='done'){const reply=((snap.result||{}).reply)||snap.partial||'';aiLine('bot',reply||'（无回复）');aiNote('已连接');return}
    throw new Error(snap.error||'对话失败');
   }
   throw new Error('timeout');
- }catch(err){aiNote('SQRC BOT 未连接');aiLine('bot','SQRC BOT 未连接')}
+ }catch(err){const text=aiErr(err);aiNote(text);aiLine('bot',text)}
 };
 
 </script></body></html>

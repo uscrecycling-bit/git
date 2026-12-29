@@ -1,0 +1,29 @@
+"""SQRC看盘 phone layout: 4 tabs, no horizontal overflow, compact rows, ET clocks, premium."""
+from __future__ import annotations
+
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+HTML = (ROOT / "scripts" / "live_window.html").read_text(encoding="utf-8")
+
+
+def test_phone_tabs_fit_and_lists_do_not_overflow():
+    assert HTML.count('data-t="c"') >= 2 and ">Crypto<" in HTML
+    assert ">Options<" in HTML and ">排行<" in HTML and ">Dark Pool<" in HTML
+    assert "overflow-x:hidden" in HTML
+    assert "#tabs button{flex:1 1 0;min-width:0" in HTML
+    assert "height:44px" in HTML
+    assert "height:30px" in HTML
+    assert "font-size:12px" in HTML
+    assert "Time ET" in HTML
+    assert 'class="r">Premium</th>' in HTML
+    assert "usdEn(r.money)" in HTML
+    assert "tapeClock(r.time)" in HTML
+    assert "+' ET'" not in HTML.split("function darkItem")[1].split("function nbboDark")[0]
+    assert "function etStamp(" in HTML and "America/New_York" in HTML
+    assert "etStamp(st.last_run_at)" in HTML
+    assert "function tapeRowH" in HTML and "return 30" in HTML
+    assert 'data-q="unusual"' in HTML and ">异常<" in HTML
+    assert "r.unusual" in HTML
+    assert 'id="opin"' not in HTML and 'id="oalert"' not in HTML
+    assert "function paintAlerts(" not in HTML
