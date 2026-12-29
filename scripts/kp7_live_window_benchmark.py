@@ -157,6 +157,23 @@ tick = 0
 # Warmup quotes for all 980 contracts with an initial "stale-direction" quote
 # so dropping the pre-trade quote genuinely flips trade direction!
 warm_ns = time.time_ns() - 500_000_000
+sent_quotes = {}  # sym -> last few (quote_ns, bid, ask) exactly as sent
+
+
+def note_quote(sym, ns, bp, ap):
+    row = sent_quotes.setdefault(sym, [])
+    row.append((ns, bp, ap))
+    del row[:-8]
+
+
+def nearest_side(sym, right, trade_ns, price):
+    """Ground truth: the quote stamped closest before the trade among ALL quotes sent, no coalescing."""
+    ns, bp, ap = max((q for q in sent_quotes[sym] if q[0] <= trade_ns), key=lambda q: q[0])
+    where = (price - bp) / (ap - bp)
+    buy = True if where >= 0.6 else False if where <= 0.4 else None
+    if buy is None:
+        return "unk", ns
+    return ("bull" if buy == (right == "C") else "bear"), ns
 warm_msgs = []
 for sym in contracts:
     warm_msgs.append({"T": "q", "S": sym, "bp": 5.04, "ap": 5.20, "bs": 50, "as": 50, "t": warm_ns})
@@ -190,6 +207,7 @@ try:
             bump = (q_idx % 5) * 0.01
             bp = round(5.04 + bump, 2)
             ap = round(5.20 + bump, 2)
+            note_quote(sym, tick_ns + k * 100, bp, ap)
             batch_msgs.append({
                 "T": "q",
                 "S": sym,
@@ -250,6 +268,8 @@ try:
             batch_msgs.append({"T": "q", "S": sym, "bp": prev_bp, "ap": prev_ap, "bs": 50, "as": 50, "t": q_ns - 2_000_000})
             batch_msgs.append({"T": "q", "S": sym, "bp": pre_bp, "ap": pre_ap, "bs": 80, "as": 80, "t": q_ns})
             total_quotes_sent += 2
+            note_quote(sym, q_ns - 2_000_000, prev_bp, prev_ap)
+            note_quote(sym, q_ns, pre_bp, pre_ap)
 
             tid = f"kp7_lg_{large_seq}"
             price = 5.05
@@ -265,7 +285,12 @@ try:
                 "x": "C",
             })
             total_trades_sent += 1
+            # A baseline quote in the same tick can be closer to the trade than the crafted one.
+            crafted_side = exp_side
+            exp_side, true_q_ns = nearest_side(sym, right, emit_ns, price)
             large_manifest.append({
+                "crafted_side": crafted_side,
+                "true_q_ns": true_q_ns,
                 "seq": large_seq,
                 "trade_id": tid,
                 "symbol": sym,
@@ -664,6 +689,8 @@ os.replace(out_path + ".tmp", out_path)
                 text=True,
             )
 
+            rss_by_proc: list[tuple] = []  # (t, viewer, reader, snapshot worker)
+
             def _sample_tree_rss() -> float:
                 pids = [os.getpid()]
                 ws_obj = getattr(tape.quote_engine.stream, "_ws", None)
@@ -673,7 +700,9 @@ os.replace(out_path + ".tmp", out_path)
                 sw_proc = getattr(sw, "_proc", None) if sw is not None else None
                 if sw_proc is not None:
                     pids.append(sw_proc.pid)
-                return round(sum(_read_rss_mb(p) for p in set(pids) if p and p > 0), 2)
+                each = [round(_read_rss_mb(p), 1) if p and p > 0 else 0.0 for p in pids]
+                rss_by_proc.append((round(time.monotonic() - bench_t0, 1), *each))
+                return round(sum(each), 2)
 
             rss_samples: list[tuple[float, float]] = []
             # Wait for mock server to finish streaming and sample RSS every 5s
@@ -724,6 +753,7 @@ os.replace(out_path + ".tmp", out_path)
             # Compute all acceptance metrics!
             latencies_s: list[float] = []
             missing_large = 0
+            missing_detail: list[dict] = []
             direction_checked = 0
             direction_matches = 0
             direction_mismatches: list[dict] = []
@@ -738,6 +768,12 @@ os.replace(out_path + ".tmp", out_path)
                 obs_ns = seen_first_ns.get(k)
                 if obs_ns is None:
                     missing_large += 1
+                    missing_detail.append({
+                        "seq": item["seq"], "symbol": item["symbol"], "elapsed_s": item["elapsed_s"],
+                        "in_options": any(r.get("symbol") == k[0] and int(r.get("ns") or 0) == k[1] for r in tape.options.all()),
+                        "in_orders": [len(o.get("legs") or []) for o in tape.orders
+                                      if any(g.get("symbol") == k[0] for g in o.get("legs") or []) and int(o.get("ns") or 0) == k[1]],
+                    })
                     continue
                 lat_s = max(0.0, (obs_ns - int(item["emit_wall_ns"])) / 1_000_000_000.0)
                 latencies_s.append(lat_s)
@@ -861,6 +897,8 @@ os.replace(out_path + ".tmp", out_path)
                     "min15_median_s": min15_med_s,
                     "min15_p99_s": min15_p99_s,
                     "large_missing": missing_large,
+                    "missing_detail": missing_detail[:10],
+                    "expected_from_nearer_baseline_quote": sum(1 for o in expected_large if o["crafted_side"] != o["expected_side"]),
                     "large_duplicate": duplicate_large_seen,
                     "direction_checked": direction_checked,
                     "direction_matches": direction_matches,
@@ -873,6 +911,7 @@ os.replace(out_path + ".tmp", out_path)
                     "rss_peak_after_anchor_mb": rss_peak_after_anchor,
                     "rss_end_mb": rss_end,
                     "rss_growth_after_5m_mb": rss_growth_after_5m_mb,
+                    "rss_by_process_mb": rss_by_proc[:: max(1, len(rss_by_proc) // 20)] + rss_by_proc[-1:],
                     "stream_health_p95_ms": health_p95_ms,
                     "stream_health_max_ms": health_max_ms,
                     "max_processing_lag_s": round(max_lag_s, 3),

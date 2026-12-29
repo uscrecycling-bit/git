@@ -158,3 +158,61 @@ def test_reorder_memory_stays_bounded():
     for i in range(20_000):
         c.feed([q(i * 1_000_000, 5.0, 5.2)])
     assert len(c.recent[A]) <= 1_502
+
+
+@pytest.mark.parametrize("flush_between", [False, True])
+def test_quote_arriving_last_but_stamped_older_does_not_replace_the_nearest_one(flush_between):
+    c = QuoteCoalescer()
+    out = []
+    c.feed([q(-1_000_000, 5.04, 5.20)])
+    if flush_between:
+        out += c.pop_batch(flush_quotes=True)[0]
+    c.feed([q(-7_000_000, 5.04, 5.30), q(-5_000_000, 4.80, 5.06), t(0)])  # 后到，但离成交更远
+    out += c.pop_batch(flush_quotes=True)[0]
+    i = next(i for i, m in enumerate(out) if m["T"] == "t")
+    before = [m for m in out[:i] if m["T"] == "q"]
+    assert max(before, key=lambda m: m["t"])["bp"] == 5.04 and max(m["t"] for m in before) == 10_000_000_000 - 1_000_000
+
+
+def test_random_order_gives_same_nearest_quote_as_no_coalescing():
+    import random
+    rnd = random.Random(7)
+    for _ in range(400):
+        c = QuoteCoalescer()
+        sent, out, trades = [], [], {}
+        base = 0
+        for step in range(60):
+            base += rnd.randint(1, 30) * 1_000_000
+            if rnd.random() < 0.15:
+                ts = base - rnd.randint(0, 40) * 1_000_000 + 1
+                key = f"tr{step}"  # 时间可能相同，用编号对，不用时间对
+                trades[key] = max((m["t"] for m in sent if m["t"] <= 10_000_000_000 + ts), default=None)
+                c.feed([t(ts) | {"i": key}])
+            else:
+                m = q(base - rnd.randint(0, 40) * 1_000_000, 5.0, 5.2)
+                sent.append(m)
+                c.feed([m])
+            if rnd.random() < 0.2:
+                out += c.pop_batch(flush_quotes=True)[0]
+        out += c.pop_batch(flush_quotes=True)[0]
+        for i, m in enumerate(out):
+            if m["T"] == "t":
+                got = max((x["t"] for x in out[:i] if x["T"] == "q" and x["t"] <= m["t"]), default=None)
+                assert got == trades[m["i"]]
+
+
+def test_orders_are_built_by_one_thread_at_a_time():
+    import threading
+    tape = lt.Tape(["SPY"])
+    busy, overlap = [], []
+
+    def slow():
+        busy.append(1)
+        overlap.append(len(busy))
+        time.sleep(0.03)
+        busy.pop()
+    tape._combine_unlocked = slow
+    threads = [threading.Thread(target=tape.combine) for _ in range(5)]
+    [x.start() for x in threads]
+    [x.join() for x in threads]
+    assert overlap == [1] * 5

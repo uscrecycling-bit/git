@@ -1768,6 +1768,7 @@ class Tape:
         self._dark_slim_cache: tuple | None = None
         self._on_display_update = None
         self._combined_row_ids: set[int] = set()
+        self._combine_lock = threading.RLock()
         self._orders_by_sym: dict[str, list[dict]] = defaultdict(list)
         self._order_rev: dict[int, int] = {}
         self._order_rev_seq = 0
@@ -2358,7 +2359,13 @@ class Tape:
         orders.insert(lo, order)
 
     def combine(self) -> None:
-        """把成交合成一张张单子：组合按同一标的、同一毫秒合并。只重算有变化的。"""
+        """把成交合成一张张单子：组合按同一标的、同一毫秒合并。只重算有变化的。
+
+        收数据循环、画面发布都会调用；同一时间只让一个线程做，否则后写的旧结果会盖掉刚加的新单。"""
+        with self._combine_lock:
+            self._combine_unlocked()
+
+    def _combine_unlocked(self) -> None:
         unk_quote_gen = int(getattr(self, "_unk_quote_gen", 0))
         made_changed = self.made[0] if self.made else -1
         made_at = self.made[1] if self.made and len(self.made) > 1 else 0.0

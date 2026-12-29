@@ -236,6 +236,10 @@ class QuoteCoalescer:
                 sym = msg["S"]
                 if sym in self.pending_quotes:
                     self.coalesced_quotes += 1
+                    held, ns = _msg_ns(self.pending_quotes[sym][0].get("t")), _msg_ns(msg.get("t"))
+                    if held is not None and ns is not None and ns < held:
+                        self._remember(sym, msg, at)  # 后到但时间更早：不顶掉更新的，留着给成交回查
+                        continue
                 elif len(self.pending_quotes) >= self.max_pending_quotes:
                     oldest_sym = next(iter(self.pending_quotes))
                     self.pending_quotes.pop(oldest_sym, None)
@@ -247,11 +251,11 @@ class QuoteCoalescer:
                 sym = msg.get("S")
                 if self.enabled and self.preserve_pre_trade_quote and sym in self.recent:
                     trade_ns = _msg_ns(msg.get("t"))
-                    if trade_ns is not None and self.recent[sym][-1][0] > trade_ns:
-                        entry = self._causal_entry(sym, trade_ns)
-                        if entry is not None and not entry[3]:
-                            entry[3] = True
-                            self._push_ready(entry[1], entry[2], droppable_quote=False)
+                    entry = self._causal_entry(sym, trade_ns) if trade_ns is not None else None
+                    held = self.pending_quotes.get(sym)
+                    if entry is not None and not entry[3] and (held is None or held[0] is not entry[1]):
+                        entry[3] = True
+                        self._push_ready(entry[1], entry[2], droppable_quote=False)
                 if self.enabled and sym and sym in self.pending_quotes:
                     q_msg, q_at = self.pending_quotes.pop(sym)
                     if self.preserve_pre_trade_quote:
