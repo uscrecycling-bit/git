@@ -2920,9 +2920,8 @@ class Tape:
             from quant_lab.live_record_io import append_day_records
             n = append_day_records(self.ocim01_dir, day, new_rows)
         except Exception:
-            if append_ocim01_jsonl is None:
-                return 0
-            n = append_ocim01_jsonl(path, new_rows)
+            # Never fall back to appending the legacy ``<day>.jsonl``.
+            return 0
         self._ocim01_saved_at = now
         self._ocim01_dirty = False
         return n

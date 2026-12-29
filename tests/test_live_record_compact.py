@@ -77,6 +77,33 @@ def test_zstd_round_trip_keeps_every_direction_field(tmp_path):
     assert got["iv"] == 0.412 and got["delta"] == 0.51 and got["oi"] == 4200
 
 
+def test_no_zstd_fallback_never_touches_legacy_jsonl(tmp_path, monkeypatch):
+    monkeypatch.setattr("quant_lab.live_record_io.zstd_available", lambda: False)
+    legacy = tmp_path / f"{DAY}.jsonl"
+    append_jsonl(legacy, [_full_record(1)])
+    original = legacy.read_text(encoding="utf-8")
+    append_day_records(tmp_path, DAY, [_full_record(2)])
+    assert legacy.read_text(encoding="utf-8") == original
+    live = tmp_path / f"{DAY}.live.jsonl"
+    assert live.is_file()
+    ids = [row["trade_id"] for row in load_sidecar(legacy)]
+    assert ids == ["t1", "t2"]
+    write_day_records(tmp_path, DAY, [_full_record(3)])
+    assert legacy.read_text(encoding="utf-8") == original
+    assert [row["trade_id"] for row in load_day_records(tmp_path, DAY)][-1] == "t3"
+
+
+def test_window_update_installs_zstandard_into_window_venv():
+    text = (ROOT / "windows" / "window-update.ps1").read_text(encoding="utf-8-sig")
+    assert "function Install-WindowDeps" in text
+    assert "zstandard>=0.23" in text
+    assert "window-venv" in text
+    req = (ROOT / "windows" / "window-requirements.txt").read_text(encoding="utf-8")
+    assert "zstandard" in req
+    setup = (ROOT / "windows" / "window-setup.ps1").read_text(encoding="utf-8")
+    assert "zstandard" in setup
+
+
 def test_legacy_jsonl_and_new_zst_are_both_read(tmp_path):
     old = _full_record(1)
     new = _full_record(2)
