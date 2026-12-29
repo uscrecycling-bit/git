@@ -335,7 +335,7 @@ with open(manifest_path + ".tmp", "w", encoding="utf-8") as fh:
 os.replace(manifest_path + ".tmp", manifest_path)
 
 # Keep socket open briefly so client finishes draining without triggering a disconnect
-keep_end = time.monotonic() + 12.0
+keep_end = time.monotonic() + 25.0
 while time.monotonic() < keep_end:
     drain_client()
     time.sleep(0.1)
@@ -728,7 +728,7 @@ os.replace(out_path + ".tmp", out_path)
                 cur_orders = getattr(tape, "orders", []) or []
                 cur_keys = {(o["legs"][0]["symbol"], int(o["ns"])) for o in cur_orders if len(o.get("legs") or []) == 1}
                 if expected_keys.issubset(cur_keys):
-                    time.sleep(0.6)
+                    time.sleep(8.0)  # 最后几笔也给足门槛允许的显示时间；真漏的等再久也不会出现，超时的由延迟门槛判失败
                     break
                 time.sleep(0.15)
 
