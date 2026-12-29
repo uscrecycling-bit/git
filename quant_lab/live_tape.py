@@ -1808,7 +1808,9 @@ class Tape:
             order["lean"] = "Bullish" if side == "bull" else "Bearish"
             order["ocim_tier"] = order.get("ocim_tier") if order.get("ocim_tier") not in (None, "", "U") else "D"
         elif side == "mid":
-            order["ocim_direction"] = "UNKNOWN"
+            known = str(order.get("ocim_direction") or "").upper()
+            if known not in ("BULL", "BEAR", "NEUT"):
+                order["ocim_direction"] = "UNKNOWN"
         elif side == "unk":
             order["ocim_direction"] = order.get("ocim_direction") or "UNKNOWN"
         return order
@@ -2314,6 +2316,16 @@ class Tape:
             cache[k] = old if old and old[0] == mark else (mark, self.lean(make_order(legs, trade_date=self.opt_day)))
             if cache[k][1]:
                 self.attach_opt_prev(cache[k][1])
+                if not cache[k][1].get("multi") and legs:
+                    try:
+                        from quant_lab.live_record_io import prefer_record
+                        chosen = prefer_record(cache[k][1], legs[0])
+                    except Exception:
+                        chosen = legs[0]
+                    if chosen.get("ocim_direction"):
+                        cache[k][1]["ocim_direction"] = chosen.get("ocim_direction")
+                    if chosen.get("ocim_strategy"):
+                        cache[k][1]["ocim_strategy"] = chosen.get("ocim_strategy")
                 self.reclassify_single_leg_order(cache[k][1])
                 out.append(cache[k][1])
         for o in out:
@@ -2827,6 +2839,15 @@ class Tape:
         q_ns = int(rec["quote_ts"] if rec.get("quote_ts") is not None else rec.get("ns") or 0)
         if q_ns > int(row["ns"]):
             return False
+        try:
+            from quant_lab.live_record_io import prefer_record
+            chosen_dir = prefer_record(row, rec)
+        except Exception:
+            chosen_dir = rec
+        if chosen_dir.get("ocim_direction"):
+            row["ocim_direction"] = chosen_dir.get("ocim_direction")
+        if chosen_dir.get("ocim_strategy"):
+            row["ocim_strategy"] = chosen_dir.get("ocim_strategy")
         if existing_ready:
             # Keep a valid recorded causal quote; never replace it with a later snapshot.
             return False
@@ -2840,6 +2861,15 @@ class Tape:
                 row[field] = rec.get(field)
         if rec.get("quote_quality"):
             row["quote_quality"] = rec.get("quote_quality")
+        try:
+            from quant_lab.live_record_io import prefer_record
+            chosen = prefer_record(row, rec)
+        except Exception:
+            chosen = rec
+        if chosen.get("ocim_direction"):
+            row["ocim_direction"] = chosen.get("ocim_direction")
+        if chosen.get("ocim_strategy"):
+            row["ocim_strategy"] = chosen.get("ocim_strategy")
         self.judge(row)
         return True
 
@@ -2892,6 +2922,11 @@ class Tape:
                     if old is not None and self._ocim01_causal_quote(old) and not self._ocim01_causal_quote(rec):
                         loaded += 1
                         continue
+                    try:
+                        from quant_lab.live_record_io import prefer_record
+                        rec = prefer_record(old, rec)
+                    except Exception:
+                        pass
                     self.ocim01.rows[str(key)] = rec
                     loaded += 1
                     self._ocim01_persisted_keys.add((str(key), rec.get("quote_quality"), rec.get("bid"), rec.get("ask"), rec.get("record_status")))
@@ -2971,9 +3006,14 @@ class Tape:
                 row["bid_size"] = saved.get("bid_size")
             if saved.get("ask_size") is not None:
                 row["ask_size"] = saved.get("ask_size")
+            try:
+                from quant_lab.live_record_io import prefer_record
+                chosen = prefer_record(row, saved)
+            except Exception:
+                chosen = saved
             for key in ("ocim_direction", "ocim_tier", "ocim_strategy", "ocim_reason_codes", "ocim_group_id"):
-                if saved.get(key):
-                    row[key] = saved[key]
+                if chosen.get(key):
+                    row[key] = chosen[key]
             self.judge(row)
             restored += 1
         if restored:
@@ -3575,8 +3615,8 @@ class Tape:
         found = []
         rows = []
         try:
-            from quant_lab.live_record_io import load_sidecar
-            rows = load_sidecar(path)
+            from quant_lab.live_record_io import collapse_record_versions, load_sidecar
+            rows = collapse_record_versions(load_sidecar(path, collapse=False))
         except Exception:
             rows = []
             if path.is_file():
@@ -3646,8 +3686,8 @@ class Tape:
         if path is None:
             return 0
         try:
-            from quant_lab.live_record_io import load_sidecar
-            rows = load_sidecar(path)
+            from quant_lab.live_record_io import collapse_record_versions, load_sidecar
+            rows = collapse_record_versions(load_sidecar(path, collapse=False))
         except Exception:
             return 0
         n = 0

@@ -988,10 +988,10 @@ def dark_summary_rows(source) -> list[dict]:
         path = tape.dark_sidecar_path(getattr(tape, "day", None))
     if path is not None:
         try:
-            from quant_lab.live_record_io import iter_sidecar
-            for rec in iter_sidecar(path):
-                if isinstance(rec, dict):
-                    _take(rec)
+            from quant_lab.live_record_io import collapse_record_versions, iter_sidecar
+            loaded = [rec for rec in iter_sidecar(path) if isinstance(rec, dict)]
+            for rec in collapse_record_versions(loaded):
+                _take(rec)
         except Exception:  # noqa: BLE001
             pass
     for raw in all_dark_rows(source):

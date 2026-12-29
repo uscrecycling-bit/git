@@ -73,7 +73,8 @@ def recompute_day(
     errors = 0
     usable_n = 0
     with out_path.open("w", encoding="utf-8") as fh:
-        for rec in iter_day_records(ocim_dir, day):
+        from quant_lab.live_record_io import load_day_records
+        for rec in load_day_records(ocim_dir, day):
             if not isinstance(rec, dict):
                 continue
             symbol = rec.get("symbol")

@@ -208,7 +208,11 @@ class DiskOcimBook:
             old = merged.get(key)
             if old is not None and _causal_ok(old) and not _causal_ok(rec):
                 continue
-            merged[key] = rec
+            try:
+                from quant_lab.live_record_io import prefer_record
+                merged[key] = prefer_record(old, rec)
+            except Exception:
+                merged[key] = rec
         with self.lock:
             merged.update(self.rows)
         return sorted(merged.values(), key=lambda r: (r.get("execution_ts") or 0, r.get("symbol") or ""))
@@ -249,10 +253,25 @@ class DiskOcimBook:
         key = trade_match_key(rec.get("symbol"), rec.get("execution_ts"), rec.get("price"), rec.get("size"))
         if key is not None:
             prev = self.large_quotes.get(key)
-            if prev is None or (prev.quote_quality != "CAUSAL_OK" and rec.get("quote_quality") == "CAUSAL_OK"):
+            if prev is not None:
+                try:
+                    from quant_lab.live_record_io import prefer_record
+                    rec = prefer_record(prev.as_dict(), rec)
+                    quote = CompactQuote(rec)
+                except Exception:
+                    pass
+            if prev is None or (prev.quote_quality != "CAUSAL_OK" and rec.get("quote_quality") == "CAUSAL_OK") or prev.as_dict() != quote.as_dict():
                 self.large_quotes[key] = quote
         event_key = rec.get("event_key")
         if event_key:
+            prev = self.large_quotes.get(("event_key", str(event_key)))
+            if prev is not None:
+                try:
+                    from quant_lab.live_record_io import prefer_record
+                    rec = prefer_record(prev.as_dict(), rec)
+                    quote = CompactQuote(rec)
+                except Exception:
+                    pass
             self.large_quotes[("event_key", str(event_key))] = quote
 
     def lookup_large(self, symbol, ns, price, size, event_key: str | None = None) -> dict | None:
@@ -418,6 +437,11 @@ class DiskOcimBook:
                         if _causal_ok(old) and not _causal_ok(rec):
                             n += 1
                             continue
+                        try:
+                            from quant_lab.live_record_io import prefer_record
+                            rec = prefer_record(old, rec)
+                        except Exception:
+                            pass
                 self._index_record(con, rec)
                 if is_large_record(rec):
                     self.remember_large(rec)

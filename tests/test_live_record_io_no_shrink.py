@@ -137,7 +137,7 @@ def test_write_day_records_newer_trade_id_wins_and_quotes_dedupe_by_line(tmp_pat
     _finished_day_clock()
     write_day_records(tmp_path, DAY, [_trade(1, side="unk"), _trade(2, side="unk")])
     write_day_records(tmp_path, DAY, [_trade(1, side="buy")])
-    stored = load_day_records(tmp_path, DAY)
+    stored = load_day_records(tmp_path, DAY, collapse=False)
     assert len(stored) == 3
     rows = pick_preferred_records(stored, lambda r: r.get("trade_id"))
     assert set(rows) == {"t1", "t2"}
@@ -194,10 +194,11 @@ def test_successful_os_replace_does_not_drop_merged_rows(tmp_path, monkeypatch):
     assert len(load_day_records(tmp_path, DAY)) == 14
 
     write_day_records(tmp_path, DAY, [_trade(80, note="updated")])
+    raw = load_day_records(tmp_path, DAY, collapse=False)
+    assert len(raw) == 15
     stored = load_day_records(tmp_path, DAY)
-    assert len(stored) == 15
+    assert len(stored) == 14
     assert any(r["trade_id"] == "t80" and r.get("note") == "updated" for r in stored)
-    assert any(r["trade_id"] == "t80" and "note" not in r for r in stored)
     assert any(dst.endswith("10.jsonl") or dst.endswith("10.jsonl.zst") for _, dst in replaced)
 
 
@@ -327,10 +328,12 @@ def test_same_trade_id_on_different_symbols_are_kept(tmp_path):
     b = _trade(2, symbol="AMD", trade_id="shared")
     write_day_records(tmp_path, DAY, [a, b])
     write_day_records(tmp_path, DAY, [_trade(1, symbol="NVDA", trade_id="shared", side="buy")])
+    raw = load_day_records(tmp_path, DAY, collapse=False)
+    assert len(raw) == 3
     rows = load_day_records(tmp_path, DAY)
-    assert len(rows) == 3
-    nvda = [r for r in rows if r["symbol"] == "NVDA"]
-    assert {r.get("side") for r in nvda} == {None, "buy"}
+    assert len(rows) == 2
+    nvda = next(r for r in rows if r["symbol"] == "NVDA")
+    assert nvda.get("side") == "buy"
     assert any(r["symbol"] == "AMD" and r["trade_id"] == "shared" for r in rows)
 
 
@@ -340,12 +343,11 @@ def test_dark_rows_without_id_update_in_place(tmp_path):
     write_day_records(tmp_path, DAY, first)
     updated = [_dark(i, side="buy", dir_source="nbbo") for i in range(5)]
     write_day_records(tmp_path, DAY, updated)
+    raw = load_day_records(tmp_path, DAY, collapse=False)
+    assert len(raw) == 10
     rows = load_day_records(tmp_path, DAY)
-    assert len(rows) == 10
-    from quant_lab.live_record_io import pick_preferred_records
-    chosen = pick_preferred_records(rows, lambda r: (r.get("ticker"), r.get("ns"), r.get("price"), r.get("size")))
-    assert len(chosen) == 5
-    assert all(r["side"] == "buy" and r["dir_source"] == "nbbo" for r in chosen.values())
+    assert len(rows) == 5
+    assert all(r["side"] == "buy" and r["dir_source"] == "nbbo" for r in rows)
 
 
 def test_compress_dedupes_exact_duplicate_lines_in_zst(tmp_path):
@@ -527,6 +529,7 @@ def test_three_versions_of_spx_put_keep_all_lines_and_reader_returns_bear(tmp_pa
     write_day_records(tmp_path, DAY, versions)
     write_day_records(tmp_path, DAY, versions[:1])
     assert _hour_line_count(tmp_path, DAY, "12") == 3
+    assert len(load_day_records(tmp_path, DAY, collapse=False)) == 3
     loaded = nbbo.load_records(tmp_path / f"{DAY}.jsonl")
     chosen = next(iter(loaded.values()))
     assert chosen["ocim_direction"] == "BEAR"
@@ -564,7 +567,118 @@ def test_ocim_hour_keeps_every_line_when_rewritten_from_a_small_subset(tmp_path)
     assert before == 120
     write_day_records(tmp_path, DAY, rows[:15])
     assert _hour_line_count(tmp_path, DAY, "10") == 120
-    assert len(load_day_records(tmp_path, DAY)) == 120
+    assert len(load_day_records(tmp_path, DAY, collapse=False)) == 120
+
+
+def test_page_payload_counts_three_spx_versions_once(tmp_path):
+    from quant_lab import live_flow_view as fv
+    from quant_lab import live_tape as lt
+
+    _finished_day_clock()
+    ns = _ns(12, 7)
+    symbol = "SPXW261231P06000000"
+    premium = 12.5 * 1000 * 100
+    base = {
+        "symbol": symbol,
+        "execution_ts": ns,
+        "price": 12.5,
+        "size": 1000,
+        "condition": "",
+        "condition_flags": {},
+        "premium": premium,
+        "underlying": "SPX",
+        "bid": 12.4,
+        "ask": 12.6,
+        "quote_ts": ns - 10,
+        "event_key": "spx-put-1",
+        "trade_id": "",
+    }
+    versions = [
+        dict(base, ocim_direction="UNKNOWN", received_at=ns + 1),
+        dict(base, ocim_direction="", received_at=ns + 2),
+        dict(base, ocim_direction="BEAR", ocim_strategy="Single Put", received_at=ns + 3),
+    ]
+    write_day_records(tmp_path / "ocim01", DAY, versions)
+    tape = lt.Tape(["SPX"])
+    tape.nbbo_dir = tmp_path / "nbbo"
+    tape.dark_dir = tmp_path / "dark"
+    tape.ocim01_dir = tmp_path / "ocim01"
+    tape.option_live = lambda: False
+    tape.active = lambda: False
+    tape._allow_rest_snapshot = False
+    import pandas as pd
+    from quant_lab import alpaca_data as ad
+    bounds = (pd.Timestamp(f"{DAY} 09:30", tz=ad.NY), pd.Timestamp(f"{DAY} 16:00", tz=ad.NY))
+    tape.paths = {"SPX": pd.Series([6800.0], index=[bounds[0]])}
+    tape.ratio = {"SPX": 10.0}
+    tape.set_watchlist(["SPX"])
+    tape.reset_option(DAY, bounds)
+    tape.load_ocim01_sidecar(DAY)
+    tape.restore_option_prints_from_ocim01()
+    tape.hydrate_ocim01_quotes()
+    tape.option_live = lambda: True
+    tape.made = (-1, 0.0, -1)
+    tape.combine()
+    state = tape.state()
+    import live_window as lw
+    payload = lw.attach_flow_views(state)
+    rows = payload.get("options") or []
+    assert state.get("option_count") == 1
+    assert len(rows) == 1
+    assert fv.direction_tier(rows[0]) == "bear"
+    assert str(rows[0].get("ocim_direction") or "").upper() == "BEAR"
+    total = sum(float(b.get("money") or 0) for b in payload.get("option_total") or [])
+    assert abs(total - premium) < 1e-6
+    tide = fv.tide_bundle(tape.orders)
+    assert tide
+
+
+def test_repeated_full_rewrites_keep_line_count(tmp_path):
+    _finished_day_clock()
+    rows = [_trade(i) for i in range(8)]
+    write_day_records(tmp_path, DAY, rows)
+    before = _hour_line_count(tmp_path, DAY, "10")
+    for n in range(5):
+        stamped = [dict(row, received_at=1000 + n, updated_at=2000 + n) for row in rows]
+        write_day_records(tmp_path, DAY, stamped)
+        assert _hour_line_count(tmp_path, DAY, "10") == before
+    assert before == 8
+
+
+def test_dark_summary_ignores_duplicate_versions(tmp_path):
+    import live_window as lw
+    from quant_lab import live_flow_view as fv
+    from quant_lab import live_tape as lt
+
+    _finished_day_clock()
+    tape = lt.Tape(["SPY"])
+    tape.dark_dir = tmp_path / "dark"
+    import pandas as pd
+    from quant_lab import alpaca_data as ad
+    bounds = (pd.Timestamp(f"{DAY} 09:30", tz=ad.NY), pd.Timestamp(f"{DAY} 16:00", tz=ad.NY))
+    tape.reset_stock(DAY, bounds)
+    tape.set_watchlist(["SPY"])
+    base = _dark(1, ticker="SPY", side="unk", money=2_000_000.0)
+    base["money"] = 2_000_000.0
+    versions = [
+        dict(base, side="unk", received_at=1),
+        dict(base, side="", received_at=2),
+        dict(base, side="buy", dir_source="nbbo", received_at=3),
+    ]
+    write_day_records(tmp_path / "dark", DAY, versions)
+    tape.load_dark_sidecar(DAY)
+
+    class Src:
+        pass
+
+    summary = lw.dark_summary_rows(tape)
+    assert len(summary) == 1
+    assert float(summary[0].get("money") or 0) == 2_000_000.0
+    assert len(tape.dark.all()) == 1
+    assert len(lw.all_dark_rows(tape)) == 1
+    payload = lw.dark_flow_payload(tape)
+    assert payload["totals"]["print_count"] in (0, 1)
+    assert len(summary) == 1
 
 
 def test_live_callers_do_not_pass_allow_shrink():
