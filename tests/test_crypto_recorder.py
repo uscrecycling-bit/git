@@ -121,7 +121,7 @@ def test_vision_endpoints_and_us_fallback_order():
 
 def test_http_451_is_geo_blocked_with_long_backoff():
     assert is_geo_blocked(status=451)
-    assert is_geo_blocked(RuntimeError("ClientResponseError 451 fapi/v1/exchangeInfo"))
+    assert is_geo_blocked(RuntimeError("ClientResponseError 451 /api/v3/exchangeInfo"))
     assert not is_geo_blocked(RuntimeError("timeout"))
     assert GEO_BLOCK_STATUS == "geo_blocked"
     assert GEO_BACKOFF_SECONDS >= 300
@@ -134,9 +134,13 @@ def test_http_451_is_geo_blocked_with_long_backoff():
     text = (ROOT / "scripts" / "crypto_recorder.py").read_text(encoding="utf-8")
     assert "geo_blocked" in text or "GEO_BLOCK_STATUS" in text
     assert "GEO_BACKOFF_SECONDS" in text
-    assert "record_futures_enabled" in text
+    assert "BinanceFutures" not in text
+    assert "PERP_SYMBOLS" not in text
     live = (ROOT / "quant_lab" / "crypto_live.py").read_text(encoding="utf-8")
-    assert 'CRYPTO_RECORD_FUTURES", "0"' in live
+    assert "CRYPTO_RECORD_FUTURES" not in live
+    assert "record_futures_enabled" not in live
+    ps1 = (ROOT / "windows" / "crypto-recorder.ps1").read_text(encoding="utf-8-sig")
+    assert "CRYPTO_RECORD_FUTURES" not in ps1
 
 
 def test_trade_side_maps_exchange_aggressor_never_question():

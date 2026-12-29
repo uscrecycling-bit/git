@@ -28,7 +28,6 @@ LATEST_LARGE_KEEP = 80
 SOURCE = "binance"
 DIR_SOURCE = "EXCHANGE"
 SPOT_SYMBOLS = ("BTC-USDT", "ETH-USDT")
-PERP_SYMBOLS = ("BTC-USDT-PERP", "ETH-USDT-PERP")
 FLUSH_EVERY = 64
 FLUSH_SECONDS = 1.0
 
@@ -54,12 +53,6 @@ def crypto_alert_threshold(symbol: str | None = None) -> float:
     return float(CRYPTO_ALERT)
 
 
-def record_futures_enabled(raw: str | None = None) -> bool:
-    # USD-M futures hosts are geo-blocked from the Ohio home PC. Default off.
-    text = (raw if raw is not None else os.environ.get("CRYPTO_RECORD_FUTURES", "0")).strip().lower()
-    return text in {"1", "true", "yes", "on"}
-
-
 def book_levels(raw: str | int | None = None) -> int:
     if raw is None:
         raw = os.environ.get("CRYPTO_BOOK_LEVELS", DEFAULT_BOOK_LEVELS)
@@ -82,14 +75,10 @@ def max_file_bytes(raw: str | int | None = None) -> int:
 
 def compact_symbol(symbol: str | None) -> str:
     s = str(symbol or "").strip().upper().replace("_", "-")
-    s = s.replace("-PERP", "").replace("PERP", "")
     return s.replace("-", "").replace("/", "")
 
 
-def market_of(symbol: str | None, exchange: str | None = None) -> str:
-    text = f"{symbol or ''} {exchange or ''}".upper()
-    if "PERP" in text or "FUTURES" in text or "BINANCE_FUTURES" in text:
-        return "um"
+def market_of(symbol: str | None = None, exchange: str | None = None) -> str:
     return "spot"
 
 
@@ -177,7 +166,7 @@ def normalize_trade(trade, receipt_timestamp: float | None = None, *, exchange: 
         "dir_source": DIR_SOURCE,
         "symbol": symbol,
         "market": market,
-        "exchange": "BINANCE_FUTURES" if market == "um" else "BINANCE",
+        "exchange": "BINANCE",
         "source": SOURCE,
         "large": flags["large"],
         "alert": flags["alert"],
@@ -272,7 +261,7 @@ def normalize_book(book, receipt_timestamp: float | None = None, *, depth: int |
         "receive_ts": receive_ts,
         "symbol": symbol,
         "market": market,
-        "exchange": "BINANCE_FUTURES" if market == "um" else "BINANCE",
+        "exchange": "BINANCE",
         "source": SOURCE,
         "depth": depth,
         "bids": bids,

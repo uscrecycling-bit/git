@@ -1,2 +1,0 @@
-# Optional. Shadow CSP pipeline only; live window does not need this.
-csp==0.19.1
