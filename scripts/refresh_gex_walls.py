@@ -154,10 +154,13 @@ def fetch_cboe(ticker: str) -> dict | None:
 
     r = requests.get(CBOE_URL.format(CBOE_ROOTS.get(ticker, ticker)), timeout=30, headers={"User-Agent": "Mozilla/5.0"})
     if r.status_code != 200:
-        return None
+        raise RuntimeError(f"HTTP {r.status_code}")
     js = r.json()
     rows, spot, day = rows_from_cboe(js)
     got = walls_from_chain(rows, spot) if spot else None
+    if not got:  # 说清楚为什么没用上，不能悄悄换成旧数据
+        n = len((js.get("data") or {}).get("options") or [])
+        raise RuntimeError(f"链上 {n} 个合约，可用 {len(rows)} 个，现价 {spot}，日期 {day or '无'}")
     return got | {"as_of": day, "source": "cboe", "detail": oi_detail(js)} if got else None
 
 
@@ -217,7 +220,7 @@ def main() -> int:
                         details[t.upper()] = got["detail"]
                     out[t.upper()] = {k: v for k, v in got.items() if k != "detail"}
             except Exception as e:  # noqa: BLE001
-                notes.append(f"{t} Cboe：{type(e).__name__}")
+                notes.append(f"{t} Cboe 没取到：{str(e)[:80] or type(e).__name__}")
     if not a.offline and any(t.upper() not in out for t in a.tickers):
         try:
             import yfinance  # noqa: F401
