@@ -43,6 +43,7 @@ CONFIDENCE = {
     "NBBO": "HIGH",
     "SNAPSHOT_NEAR": "LOW",
     "TICK": "MEDIUM",
+    "TICK_AT_MID": "MEDIUM",
     "SWEEP": "MEDIUM",
     "CLOSE_REF": "LOW",
 }
@@ -99,6 +100,13 @@ def how_tokens(row: dict | None) -> set[str]:
     row = row or {}
     text = " | ".join(str(row.get(k) or "") for k in ("how", "tag", "cond_tags"))
     return {tok.strip().upper() for tok in text.replace(",", "|").split("|") if tok.strip()}
+
+
+def is_stock_tied(row: dict | None) -> bool:
+    row = row or {}
+    codes = split_codes(row.get("codes") or row.get("condition"))
+    hows = how_tokens(row)
+    return bool(codes & STOCK_TIED_CODES) or "STOCK-TIED" in hows or "STOCK_TIED" in hows
 
 
 def is_negotiated(row: dict | None) -> bool:
@@ -266,6 +274,18 @@ def resolve_single_leg(
     prev = row.get("prev", row.get("prev_price"))
     prev_close = row.get("prev_close", row.get("prior_close"))
     source = str(row.get("quote_source") or "")
+    if is_stock_tied(row):
+        return {
+            "side": "unk",
+            "raw_side": "unk",
+            "aggressor": None,
+            "label": "",
+            "nbbo_pos": None,
+            "spread_pct": None,
+            "dir_source": "",
+            "dir_confidence": "",
+            "unk_reason": "other",
+        }
 
     # Display / unit-test rows may carry bid/ask without timestamps. Keep Lee-Ready
     # on those legacy rows; timestamped live prints still obey the causal gate.
@@ -288,12 +308,17 @@ def resolve_single_leg(
 
     dir_source = ""
     confidence = ""
-    if aggressor and causal and label in BUY_LABELS | SELL_LABELS - {"Tick+", "Tick-"}:
+    quote_labels = (BUY_LABELS | SELL_LABELS) - {"Tick+", "Tick-"}
+    if aggressor and causal and label in quote_labels:
         dir_source, confidence = "NBBO", CONFIDENCE["NBBO"]
     elif aggressor and near and label not in {"Tick+", "Tick-"}:
         dir_source, confidence = "SNAPSHOT_NEAR", CONFIDENCE["SNAPSHOT_NEAR"]
     elif aggressor and label in {"Tick+", "Tick-"}:
-        dir_source, confidence = "TICK", CONFIDENCE["TICK"]
+        mid_tick = False
+        if causal and price is not None and bid is not None and ask is not None and ask > bid:
+            mid_tick = abs(price - (bid + ask) / 2.0) <= 1e-9
+        dir_source = "TICK_AT_MID" if mid_tick else "TICK"
+        confidence = CONFIDENCE[dir_source]
     elif aggressor and causal:
         dir_source, confidence = "NBBO", CONFIDENCE["NBBO"]
     elif aggressor and near:

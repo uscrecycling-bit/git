@@ -30,11 +30,14 @@ from quant_lab.option_dir_resolve import (  # noqa: E402
 assert PRODUCTION_WEIGHT == 0.0
 
 
-def _read_jsonl(path: Path) -> list[dict]:
-    rows = []
+def _iter_jsonl(path: Path):
     if not path.is_file():
-        return rows
-    with path.open(encoding="utf-8") as fh:
+        return
+    opener = path.open
+    if path.name.endswith(".gz"):
+        import gzip
+        opener = lambda p=path: gzip.open(p, "rt", encoding="utf-8")
+    with opener(encoding="utf-8") if opener is path.open else opener() as fh:
         for line in fh:
             line = line.strip()
             if not line:
@@ -44,8 +47,51 @@ def _read_jsonl(path: Path) -> list[dict]:
             except json.JSONDecodeError:
                 continue
             if isinstance(rec, dict):
-                rows.append(rec)
-    return rows
+                yield rec
+
+
+def _iter_zst(path: Path):
+    try:
+        from quant_lab.live_record_io import load_path
+    except Exception:
+        return
+    for rec in load_path(path) or ():
+        if isinstance(rec, dict):
+            yield rec
+
+
+def _iter_csv(path: Path):
+    if not path.is_file():
+        return
+    with path.open(encoding="utf-8", newline="") as fh:
+        for row in csv.DictReader(fh):
+            yield row
+
+
+def _iter_parquet(path: Path):
+    if not path.is_file():
+        return
+    try:
+        import pyarrow.parquet as pq
+    except ImportError:
+        return
+    pf = pq.ParquetFile(path)
+    for batch in pf.iter_batches(batch_size=2048):
+        for rec in batch.to_pylist():
+            if isinstance(rec, dict):
+                yield rec
+
+
+def _iter_path(path: Path):
+    name = path.name
+    if name.endswith(".jsonl") or name.endswith(".jsonl.gz"):
+        yield from _iter_jsonl(path)
+    elif name.endswith(".jsonl.zst") or name.endswith(".zst"):
+        yield from _iter_zst(path)
+    elif path.suffix == ".csv":
+        yield from _iter_csv(path)
+    elif path.suffix == ".parquet" or name.endswith(".parquet"):
+        yield from _iter_parquet(path)
 
 
 def _read_csv(path: Path) -> list[dict]:
@@ -72,10 +118,15 @@ def _day_files(folder: Path, day: str) -> list[Path]:
     names = [
         folder / f"{day}.jsonl",
         folder / f"{day}.jsonl.gz",
+        folder / f"{day}.jsonl.zst",
         folder / f"{day}.parquet",
         folder / f"{day}.csv",
     ]
-    extra = sorted(folder.glob(f"{day}.part*.parquet")) + sorted(folder.glob(f"{day}.part*.jsonl"))
+    extra = (
+        sorted(folder.glob(f"{day}.part*.parquet"))
+        + sorted(folder.glob(f"{day}.part*.jsonl"))
+        + sorted(folder.glob(f"{day}.part*.jsonl.zst"))
+    )
     return [p for p in names + extra if p.is_file()]
 
 
@@ -220,29 +271,126 @@ def is_single_leg_large(row: dict) -> bool:
     return float(money) + 1e-9 >= float(floor)
 
 
+def _quote_rank(row: dict) -> tuple:
+    bid, ask, q_ns = row.get("bid"), row.get("ask"), row.get("quote_ts")
+    trade_ns = row.get("ns")
+    try:
+        causal = (
+            bid not in (None, "") and ask not in (None, "")
+            and q_ns not in (None, "") and trade_ns is not None
+            and int(q_ns) <= int(trade_ns)
+        )
+    except (TypeError, ValueError):
+        causal = False
+    return (1 if causal else 0, 1 if bid not in (None, "") and ask not in (None, "") else 0)
+
+
+def merge_print(old: dict | None, new: dict) -> dict:
+    """Keep the first trade identity, but fill a causal quote from any later copy."""
+    if old is None:
+        return new
+    merged = dict(old)
+    if _quote_rank(new) > _quote_rank(old):
+        for key in ("bid", "ask", "quote_ts", "q", "quote_source"):
+            if new.get(key) not in (None, "", [None, None, None]):
+                merged[key] = new[key]
+    for key in ("codes", "how", "exchange", "prev", "prev_close", "right", "ticker"):
+        if merged.get(key) in (None, "") and new.get(key) not in (None, ""):
+            merged[key] = new[key]
+    if not merged.get("multi") and new.get("multi"):
+        merged["multi"] = new["multi"]
+    return merged
+
+
+def _nbbo_paths(day: str, repo: Path, data_root: Path | None) -> list[Path]:
+    folders = [repo / "data" / "live_window" / "nbbo"]
+    if data_root:
+        folders.insert(0, Path(data_root) / "nbbo")
+        folders.insert(0, Path(data_root) / "live_window" / "nbbo")
+    paths = []
+    for folder in folders:
+        paths.extend(_day_files(folder, day))
+        direct = folder / f"{day}.jsonl"
+        if direct.is_file() and direct not in paths:
+            paths.append(direct)
+    return paths
+
+
+def attach_nbbo_asof(prints: list[dict], day: str, *, repo: Path = ROOT, data_root: Path | None = None) -> int:
+    """Fill missing quotes from nbbo sidecar: exact trade key, else as-of quote_ts <= trade_ts."""
+    by_key: dict[tuple, dict] = {}
+    by_symbol: dict[str, list[tuple[int, float, float]]] = {}
+    used = 0
+    for path in _nbbo_paths(day, repo, data_root):
+        for rec in _iter_path(path):
+            symbol = str(rec.get("symbol") or "")
+            bid, ask = rec.get("bid"), rec.get("ask")
+            q_ns = rec.get("quote_ts", rec.get("ns"))
+            if not symbol or bid in (None, "") or ask in (None, "") or q_ns in (None, ""):
+                continue
+            try:
+                bid_f, ask_f, q_i = float(bid), float(ask), int(q_ns)
+            except (TypeError, ValueError):
+                continue
+            if bid_f <= 0 or ask_f <= 0:
+                continue
+            trade_ns = rec.get("ns")
+            price, size = rec.get("price"), rec.get("size")
+            if trade_ns is not None and price is not None and size is not None and q_i <= int(trade_ns):
+                by_key[(symbol, int(trade_ns), float(price), float(size))] = {
+                    "bid": bid_f, "ask": ask_f, "quote_ts": q_i,
+                }
+            by_symbol.setdefault(symbol, []).append((q_i, bid_f, ask_f))
+            used += 1
+    for rows in by_symbol.values():
+        rows.sort(key=lambda item: item[0])
+    filled = 0
+    for row in prints:
+        if _quote_rank(row)[0]:
+            continue
+        key = (row["symbol"], int(row["ns"]), float(row["price"]), float(row["size"]))
+        hit = by_key.get(key)
+        if hit is None:
+            hist = by_symbol.get(row["symbol"]) or []
+            chosen = None
+            for q_i, bid_f, ask_f in hist:
+                if q_i <= int(row["ns"]):
+                    chosen = (bid_f, ask_f, q_i)
+                else:
+                    break
+            if chosen:
+                hit = {"bid": chosen[0], "ask": chosen[1], "quote_ts": chosen[2]}
+        if not hit:
+            continue
+        row["bid"], row["ask"], row["quote_ts"] = hit["bid"], hit["ask"], hit["quote_ts"]
+        row["q"] = [hit["bid"], hit["ask"], hit["quote_ts"]]
+        row["quote_source"] = row.get("quote_source") or "NBBO_SIDECAR"
+        filled += 1
+    return filled
+
+
 def load_prints(day: str, *, ocim: Path | None = None, data_root: Path | None = None, repo: Path = ROOT) -> tuple[list[dict], dict]:
     sources = discover_sources(day, ocim=ocim, data_root=data_root, repo=repo)
-    raw: list[dict] = []
+    merged: dict[tuple, dict] = {}
     used = []
+    raw_n = 0
     for key in ("ocim01", "option_ocim_trades", "option_trades", "option_tickets"):
         for path in sources[key]:
-            loaded = _load_path(path)
-            if loaded:
-                raw.extend(loaded)
+            saw = False
+            for rec in _iter_path(path):
+                raw_n += 1
+                saw = True
+                row = normalize_print(rec)
+                if not row:
+                    continue
+                trade = (row["symbol"], row["ns"], row["price"], row["size"])
+                merged[trade] = merge_print(merged.get(trade), row)
+            if saw:
                 used.append(str(path))
-    prints = []
-    seen = set()
-    for rec in raw:
-        row = normalize_print(rec)
-        if not row:
-            continue
-        key = (row["symbol"], row["ns"], row["price"], row["size"])
-        if key in seen:
-            continue
-        seen.add(key)
-        prints.append(row)
+    prints = list(merged.values())
     prints.sort(key=lambda r: (r["ns"], r["symbol"], r["price"]))
-    return prints, {"sources": used, "raw": len(raw), "normalized": len(prints)}
+    nbbo_filled = attach_nbbo_asof(prints, day, repo=repo, data_root=data_root)
+    return prints, {"sources": used, "raw": raw_n, "normalized": len(prints), "nbbo_filled": nbbo_filled}
 
 
 def attach_prev_and_close(prints: list[dict]) -> None:
@@ -299,16 +447,14 @@ def replay_day(
         prints = [normalize_print(r) or r for r in prints]
         prints = [r for r in prints if r.get("symbol") and r.get("ns") is not None]
         meta = {"sources": ["fixture"], "raw": len(prints), "normalized": len(prints)}
-    baseline = classify_prints([dict(r) for r in prints], mode="baseline")
-    improved = classify_prints([dict(r) for r in prints], mode="improved")
+    baseline = classify_prints(prints, mode="baseline")
+    improved = classify_prints(prints, mode="improved")
     return {
         "day": day,
         "production_weight": PRODUCTION_WEIGHT,
         "load": meta,
         "baseline": summarize_rows(baseline),
         "improved": summarize_rows(improved),
-        "baseline_rows": baseline,
-        "improved_rows": improved,
     }
 
 

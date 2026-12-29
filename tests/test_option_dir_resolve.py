@@ -121,6 +121,56 @@ def test_multileg_direction_untouched():
     assert fv.direction_tier(spread) == "bear"
 
 
+def test_quote_overrides_tick_and_mid_tick_is_not_nbbo_high():
+    # 197.40 vs 197.30/198.00 is below mid → sell Call → BEAR, even if tick is up
+    call = odr.resolve_single_leg(_print(
+        symbol="SPX270319C05000000", ticker="SPX", right="C", price=197.40,
+        q=[197.30, 198.00, NS - 20_000_000], prev=197.00,
+    ))
+    assert call["side"] == "bear" and call["dir_source"] == "NBBO"
+    put = odr.resolve_single_leg(_print(
+        symbol="SPX270115P05000000", ticker="SPX", right="P", price=69.75,
+        q=[69.40, 69.60, NS - 20_000_000], prev=69.90,
+    ))
+    assert put["side"] == "bear" and put["dir_source"] == "NBBO"
+    mid = odr.resolve_single_leg(_print(
+        symbol="NVDA270115C00150000", ticker="NVDA", right="C", price=6.90,
+        q=[6.85, 6.95, NS - 20_000_000], prev=6.80,
+    ))
+    assert mid["side"] == "bull"
+    assert mid["dir_source"] == "TICK_AT_MID"
+    assert mid["dir_confidence"] == "MEDIUM"
+
+
+def test_stock_tied_skips_tick():
+    got = odr.resolve_single_leg(_print(price=5.20, prev=4.80, codes="n"))
+    assert got["side"] == "unk" and got["dir_source"] == ""
+
+
+def test_replay_merges_later_causal_quote_and_nbbo_asof(tmp_path):
+    bare = _print(price=5.10, money=300_000.0)
+    quoted = dict(bare, bid=4.90, ask=5.10, quote_ts=NS - 30_000_000, q=[4.90, 5.10, NS - 30_000_000])
+    path = tmp_path / f"{DAY}.jsonl"
+    path.write_text(json.dumps(bare) + "\n" + json.dumps(quoted) + "\n", encoding="utf-8")
+    prints, meta = replay.load_prints(DAY, ocim=path, repo=tmp_path)
+    assert meta["normalized"] == 1
+    assert prints[0]["bid"] == 4.90 and prints[0]["ask"] == 5.10
+
+    bare2 = _print(price=5.10, ns=NS + 5, money=300_000.0)
+    path2 = tmp_path / "ocim2" / f"{DAY}.jsonl"
+    path2.parent.mkdir()
+    path2.write_text(json.dumps(bare2) + "\n", encoding="utf-8")
+    nbbo_dir = tmp_path / "data" / "live_window" / "nbbo"
+    nbbo_dir.mkdir(parents=True)
+    (nbbo_dir / f"{DAY}.jsonl").write_text(json.dumps({
+        "symbol": bare2["symbol"], "ns": bare2["ns"], "price": 5.10, "size": 600,
+        "bid": 4.90, "ask": 5.10, "quote_ts": NS,
+    }) + "\n", encoding="utf-8")
+    prints2, meta2 = replay.load_prints(DAY, ocim=path2, repo=tmp_path)
+    assert meta2["nbbo_filled"] == 1
+    assert prints2[0]["ask"] == 5.10
+
+
 def test_replay_fixture_reports_before_after(tmp_path):
     rows = [
         _print(price=5.10, q=[4.90, 5.10, NS - 40_000_000], bid=4.90, ask=5.10, quote_ts=NS - 40_000_000),

@@ -127,20 +127,25 @@ def option_aggressor(l: dict) -> dict:
     pos = None
     at_mid = False
     aggressor, label = None, ""
-    if price is not None and bid is not None and ask is not None and bid > 0 and ask > 0 and ask > bid:
+    quoted = price is not None and bid is not None and ask is not None and bid > 0 and ask > 0 and ask > bid
+    if quoted:
         pos = (price - bid) / (ask - bid)
         mid = (bid + ask) / 2
-        if -LEE_OUTSIDE_POS <= pos <= 1 + LEE_OUTSIDE_POS:
-            if price > mid + 1e-9:
-                aggressor, label = "buy", ("Ask" if price >= ask - 1e-9 else "Near Ask")
-            elif price < mid - 1e-9:
-                aggressor, label = "sell", ("Bid" if price <= bid + 1e-9 else "Near Bid")
-            else:
-                at_mid = True
+        # A usable quote always beats the tick test, including prints through the ask/bid.
+        if price >= ask - 1e-9:
+            aggressor, label = "buy", "Ask"
+        elif price <= bid + 1e-9:
+            aggressor, label = "sell", "Bid"
+        elif price > mid + 1e-9:
+            aggressor, label = "buy", "Near Ask"
+        elif price < mid - 1e-9:
+            aggressor, label = "sell", "Near Bid"
+        else:
+            at_mid = True
     elif price is not None and ask is not None and ask > 0 and (bid is None or bid <= 0) and bid is not None:
         if price >= ask - 1e-9:
             aggressor, label = "buy", "Ask"
-    if aggressor is None:
+    if aggressor is None and (at_mid or not quoted):
         prev = _fnum(l.get("prev"))
         if prev is None:
             prev = _fnum(l.get("prev_price"))
@@ -171,6 +176,9 @@ def direction_tier(o: dict) -> str:
     if ocim_dir == "UNKNOWN" and o.get("multi"):
         return "unk"
     if stock_contingent(o):
+        legs = o.get("legs") or []
+        if not o.get("multi") and len(legs) == 1:
+            return "unk"
         return "neut"
     if is_box(o):
         return "unk"
