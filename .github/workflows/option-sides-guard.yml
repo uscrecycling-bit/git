@@ -1,0 +1,49 @@
+# 守护「期权大单方向录制」：交易日盘前 08:30/09:00/09:20 与盘中 09:30–16:15 每 10 分钟检查。
+# GitHub cron 用 UTC，冬令/夏令各排一套；作业自己换算美东，窗口外安静退出。
+# 已在跑不重复启动。只发 Discord 频道 1578609842476552385，不发 #新闻。
+name: 期权大单方向录制守护
+
+on:
+  schedule:
+    # 盘前：08:30 / 09:00 / 09:20 ET → EDT 12:30/13:00/13:20 UTC，EST 13:30/14:00/14:20 UTC
+    - cron: "30 12 * * 1-5"
+    - cron: "0,20,30 13 * * 1-5"
+    - cron: "0,20 14 * * 1-5"
+    # 盘中每 10 分钟，覆盖 EDT 09:30–16:15（13:30–20:15 UTC）与 EST（14:30–21:15 UTC）
+    - cron: "0,10,20,30,40,50 13-20 * * 1-5"
+    - cron: "0,10,15 21 * * 1-5"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "只判断、不启动、不发 Discord"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  actions: write
+
+concurrency:
+  group: option-sides-guard
+  cancel-in-progress: false
+
+jobs:
+  guard:
+    if: github.repository == 'uscrecycling-bit/git'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            scripts/option_sides_guard.py
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: 检查并在需要时启动录制
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          DRY_RUN: ${{ inputs.dry_run && '1' || '' }}
+        run: python scripts/option_sides_guard.py
