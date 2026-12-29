@@ -32,7 +32,7 @@ def test_page_includes_perspective_viewer_and_fallback():
     assert "dir_source" in HTML
     assert "Pivot" in HTML
     assert "指数/ETF ≥ $1M" in HTML
-    assert ">期权<" in HTML and ">暗池<" in HTML
+    assert ">Options<" in HTML and ">Dark Pool<" in HTML and ">Crypto<" in HTML
     assert 'id="histday"' in HTML and 'id="watchbtn"' in HTML
     assert len(re.findall(r"<script\b", HTML)) == 1
 
