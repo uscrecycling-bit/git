@@ -1,0 +1,8 @@
+# Optional. Shadow OR-Tools combo pairing only; live 8765 does not need this.
+# CPython 3.10–3.14: stable 9.15.6755 publishes Windows AMD64 wheels.
+# CPython 3.15: 9.15.6755 has no wheel. 10.0.0rc1 publishes
+#   ortools-10.0.0rc1-cp315-cp315-win_amd64.whl
+#   pip install --pre -r requirements-ortools.txt
+# Import stays optional: missing ortools must not affect recording or 8765.
+ortools==9.15.6755; python_version < "3.15"
+ortools==10.0.0rc1; python_version >= "3.15"
