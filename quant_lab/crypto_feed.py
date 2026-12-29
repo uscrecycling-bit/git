@@ -1,6 +1,6 @@
 """Binance market-data endpoints for the home-PC recorder.
 
-Ohio / US PCs get HTTP 451 from api.binance.com and fapi.binance.com.
+Ohio / US PCs get HTTP 451 from api.binance.com.
 Official public market data:
   REST  https://data-api.binance.vision
   WS    wss://data-stream.binance.vision

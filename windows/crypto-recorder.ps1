@@ -24,7 +24,6 @@ if (@(Running).Count -gt 0) { Note "already running"; exit 0 }
 $py = Get-CryptoPython
 $env:PYTHONUTF8 = "1"
 $env:PYTHONDONTWRITEBYTECODE = "1"
-$env:CRYPTO_RECORD_FUTURES = "0"
 if (-not $env:CRYPTO_BINANCE_VENUE) { $env:CRYPTO_BINANCE_VENUE = "auto" }
 Note "supervisor start $py"
 while ($true) {

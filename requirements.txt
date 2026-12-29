@@ -8,7 +8,6 @@ lightgbm
 scikit-learn
 pyarrow
 zstandard>=0.22
-arcticdb>=6.5
 pypdf>=7.0,<8.0
 discord.py>=2.7,<3
 websocket-client>=1.8,<2
