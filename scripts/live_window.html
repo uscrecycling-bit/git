@@ -248,15 +248,42 @@ main[data-tab=r] #top5:not([hidden]){display:block;padding:4px 2px 8px}
 main[data-tab=r] #srank .sum{display:block;max-height:none;border:0}
 .src-line{color:var(--dim);font-size:11px;margin:0 0 6px}
 #tabs button.on{border-radius:8px;background:#1e293b;color:var(--fg)}
-#saichat{flex:1;min-height:0;flex-direction:column;gap:6px;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px}
-.aih{display:flex;align-items:center;justify-content:space-between}
-#aiform button{min-height:44px;border-radius:999px}
+#saichat{flex:1;min-height:0;flex-direction:column;gap:6px;background:#0B0E14;border:1px solid #1F2937;border-radius:10px;padding:8px;color:#E5E7EB}
+.aih{display:flex;align-items:center;gap:8px;min-width:0}
+.aih b{flex:1;min-width:0}
+#aidrawerbtn,#ainew,#aiapi{flex:none;height:32px;border:1px solid #1F2937;border-radius:10px;background:#111622;color:#E5E7EB;padding:0 8px}
+#aistat,#aialerts{color:#9CA3AF;font-size:12px}
 #ailog{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column;gap:8px;-webkit-overflow-scrolling:touch}
-#ailog .me,#ailog .bot{padding:8px 10px;border-radius:12px;white-space:pre-wrap}
-#ailog .me{align-self:flex-end;background:#1e293b}
-#ailog .bot{align-self:flex-start;background:#0e1520}
-#aiform{display:flex;gap:6px;flex:none;padding-bottom:env(safe-area-inset-bottom)}
-#aiform input{flex:1;min-height:44px;background:#0e1318;border:1px solid var(--line);border-radius:12px;padding:0 10px;font-size:16px}
+#ailog .me,#ailog .bot{padding:8px 10px;border-radius:12px;white-space:pre-wrap;max-width:92%}
+#ailog .me{align-self:flex-end;background:#16324F}
+#ailog .bot{align-self:flex-start;background:#111622}
+#ailog .brainwho{display:block;margin-top:6px;color:#9CA3AF;font-size:11px}
+.aihello{margin:18vh 8px 0;text-align:center;color:#9CA3AF;font-size:14px;line-height:1.5}
+#aiquick{display:flex;flex-wrap:wrap;gap:6px;overflow:visible;flex:none;padding:0 0 2px}
+#aiquick button{flex:none;height:28px;padding:0 8px;border:1px solid #1F2937;border-radius:999px;background:#0F172A;color:#E5E7EB;font-size:11px;white-space:nowrap}
+#aiform{display:flex;flex-direction:column;gap:6px;flex:none;padding-bottom:env(safe-area-inset-bottom)}
+#aiform textarea{width:100%;min-height:44px;max-height:96px;resize:none;background:#111622;border:1px solid #1F2937;border-radius:12px;padding:10px;font-size:16px;color:#E5E7EB}
+#aitools{display:flex;gap:6px;align-items:center;min-width:0}
+#aibrain{flex:1;min-width:0;height:36px;border-radius:999px;border:1px solid #134E4A;background:#0F2A28;color:#A7F3D0;font-size:12px;padding:0 8px}
+#aiapi{height:36px}
+#aiform button[type=submit]{flex:none;min-height:36px;height:36px;border-radius:999px;background:#134E4A;border-color:#134E4A;color:#D1FAE5;padding:0 12px}
+#aidrawer,#aiapisheet{position:fixed;inset:0 0 calc(52px + env(safe-area-inset-bottom)) 0;background:rgba(0,0,0,.45);z-index:24;display:none}
+#aidrawer.open,#aiapisheet.open{display:block}
+#aidrawer .panel{width:min(86vw,320px);height:100%;background:#0C111A;border-right:1px solid #1F2937;padding:12px;overflow:auto}
+#aidrawer .sess{display:flex;align-items:center;gap:8px;padding:10px 8px;border-radius:12px;margin:0 0 6px}
+#aidrawer .sess.on{background:#111622}
+#aidrawer .sess span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#aidrawer .sess button{border:0;background:transparent;color:#9CA3AF;min-width:36px;min-height:36px}
+#aiapisheet{display:none;align-items:flex-end;justify-content:center}
+#aiapisheet.open{display:flex}
+#aiapisheet .sheet{width:100%;max-width:520px;max-height:78dvh;overflow:auto;background:#111622;border:1px solid #1F2937;border-radius:18px 18px 0 0;padding:12px 12px calc(12px + env(safe-area-inset-bottom))}
+#aiapisheet h2{margin:0 0 8px;font-size:16px}
+#aiapisheet .card{border:1px solid #1F2937;border-radius:12px;padding:10px;margin:0 0 8px;background:#0B1220}
+#aiapisheet .card h3{margin:0;font-size:14px}
+#aiapisheet .mask{color:#9CA3AF;font-size:12px;margin:4px 0}
+#aiapisheet input{width:100%;min-height:44px;margin:6px 0;background:#0B1220;border:1px solid #1F2937;border-radius:10px;padding:0 10px;font-size:16px}
+#aiapisheet .acts{display:flex;gap:6px}
+#aiapisheet .acts button{flex:1;min-height:40px}
 #so .list table,#sd .list table{width:100%;min-width:0;max-width:100%;table-layout:fixed}
 #olist,#dlist{overflow-x:hidden}
 #olist td{max-width:100%;overflow:hidden}
@@ -456,12 +483,15 @@ html,body{max-width:100%;overflow-x:hidden}
 <div class="list" id="cryptolist"><table id="cryptotable"><thead><tr><th>Time ET</th><th>Symbol</th><th class="r">Price</th><th class="r">Notional</th><th>Side</th></tr></thead><tbody id="cryptobody"></tbody></table></div>
 </section>
 <section id="saichat" aria-label="SQRC BOT">
-<div class="aih"><b>SQRC BOT</b></div>
+<div class="aih"><button type="button" id="aidrawerbtn" title="会话历史">☰</button><b>SQRC BOT</b><button type="button" id="ainew">新对话</button></div>
 <div id="aistat" class="dim">正在连接…</div>
 <div id="aialerts" class="dim"></div>
-<div id="ailog"></div>
-<form id="aiform"><input id="aiin" maxlength="500" placeholder="问 SQRC BOT" autocomplete="off" enterkeyhint="send"><button type="submit">发送</button></form>
+<div id="ailog"><p class="aihello" id="aiwelcome">直接提问即可。可以说股票、期权、暗池或大盘。</p></div>
+<div id="aiquick"><button type="button" data-chip="看图分析">看图分析</button><button type="button" data-chip="交易计划">交易计划</button><button type="button" data-chip="画支撑阻力">画支撑阻力</button><button type="button" data-chip="止损放哪">止损放哪</button><button type="button" data-chip="看 15 分钟">看 15 分钟</button></div>
+<form id="aiform"><textarea id="aiin" maxlength="2000" rows="1" placeholder="直接提问即可" autocomplete="off" enterkeyhint="send"></textarea><div id="aitools"><select id="aibrain" aria-label="本轮对话模型"><option value="auto">Auto</option></select><button type="button" id="aiapi">🔑 API</button><button type="submit">发送</button></div></form>
 </section>
+<div id="aidrawer"><div class="panel"><div class="aih"><b>对话</b><button type="button" id="aidrawernew">新对话</button></div><div id="aisessions"></div></div></div>
+<div id="aiapisheet" role="dialog" aria-modal="true" aria-label="API Keys"><div class="sheet"><h2>API Keys</h2><div class="dim">只保存在这台电脑，页面不显示完整 Key。</div><div id="aiapikeys"></div><button type="button" id="aiapiclose">关闭</button></div></div>
 </main>
 </div>
 <footer>Alpaca OPRA/SIP · Binance · 观察用，不构成投资建议</footer>
@@ -1560,7 +1590,79 @@ function botFetch(path,opt,ms){
  return fetch('/bot'+path,Object.assign({cache:'no-store',signal:ac.signal},opt||{})).finally(()=>clearTimeout(t));
 }
 function aiNote(t){const s=$('aistat');if(s)s.textContent=t}
-function aiLine(cls,text){const d=el('div',cls,text);$('ailog').append(d);$('ailog').scrollTop=$('ailog').scrollHeight}
+function aiLine(cls,text,extra){const welcome=$('aiwelcome');if(welcome)welcome.remove();const d=el('div',cls,text);if(cls==='bot'&&extra){const who=[extra.provider,extra.model,extra.brain].filter(Boolean).join(' · ');if(who)d.append(el('span','brainwho',who))} $('ailog').append(d);$('ailog').scrollTop=$('ailog').scrollHeight}
+function aiWelcome(){const box=$('ailog');if(!box)return;box.replaceChildren();const p=el('p','aihello','直接提问即可。可以说股票、期权、暗池或大盘。');p.id='aiwelcome';box.append(p)}
+function aiBrainChoice(){const sel=$('aibrain');return (sel&&sel.value)||localStorage.getItem('sqrc_kanpan_brain')||'auto'}
+async function aiJson(path,opt,ms){const res=await botFetch(path,opt||{},ms||8000);let doc={};try{doc=await res.json()}catch(e){doc={}}return {res,doc}}
+async function loadAiBrains(){
+ const sel=$('aibrain');if(!sel)return;
+ let groups=[],options=[{alias:'auto',label:'Auto'}],selected='';
+ try{const {res,doc}=await aiJson('/api/models');if(res.ok){if(Array.isArray(doc.groups))groups=doc.groups;if(Array.isArray(doc.models)&&doc.models.length)options=doc.models;if(doc.selected)selected=String(doc.selected)}}
+ catch(e){}
+ if(!groups.length&&options.length<=1){try{const {res,doc}=await aiJson('/api/brain');if(res.ok&&Array.isArray(doc.desktop_options)&&doc.desktop_options.length)options=doc.desktop_options;if(doc.selected||doc.brain)selected=String(doc.selected||doc.brain)}catch(e){}}
+ if(groups.length)sel.innerHTML=groups.map(g=>'<optgroup label="'+String(g.label||g.id||'').replace(/"/g,'')+'">'+(g.models||[]).map(o=>'<option value="'+String(o.alias||'').replace(/"/g,'')+'">'+String(o.label||o.alias||'').replace(/</g,'')+'</option>').join('')+'</optgroup>').join('');
+ else sel.innerHTML=options.map(o=>'<option value="'+String(o.alias||'').replace(/"/g,'')+'">'+String(o.label||o.alias||'').replace(/</g,'')+'</option>').join('');
+ const saved=selected||localStorage.getItem('sqrc_kanpan_brain')||'auto';
+ if([...sel.options].some(o=>o.value===saved))sel.value=saved;else if([...sel.options].some(o=>o.value==='auto'))sel.value='auto';
+}
+async function saveAiBrain(){const alias=aiBrainChoice();try{localStorage.setItem('sqrc_kanpan_brain',alias)}catch(e){}
+ try{const {res}=await aiJson('/api/models/default',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({brain:alias})});if(res.ok)return}catch(e){}
+ try{await aiJson('/api/brain',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({brain:alias})})}catch(e){}
+}
+async function refreshAiSessions(){
+ const box=$('aisessions');if(!box)return;
+ try{const {res,doc}=await aiJson('/api/sessions');if(!res.ok){box.textContent='会话列表暂时读不到';return}
+  const sid=aiSessionId();const rows=doc.sessions||[];
+  box.replaceChildren();
+  if(!rows.length){box.append(el('div','dim','还没有历史对话'));return}
+  rows.forEach(s=>{const row=el('div','sess'+(s.id===sid?' on':''));row.dataset.sid=s.id;row.append(el('span','',s.title||'新对话'));const del=el('button','','×');del.type='button';del.dataset.del=s.id;row.append(del);box.append(row)});
+ }catch(e){box.textContent='会话列表暂时读不到'}
+}
+async function openAiSession(id){
+ if(!id)return;
+ try{const {res,doc}=await aiJson('/api/sessions/'+encodeURIComponent(id));if(!res.ok)throw new Error('会话读取失败');
+  try{localStorage.setItem('sqrc_kanpan_ai_session',id)}catch(e){}
+  const msgs=((doc.session||{}).messages)||[];
+  if(!msgs.length)aiWelcome();else{$('ailog').replaceChildren();msgs.forEach(m=>aiLine(m.role==='user'?'me':'bot',m.content||'',m))}
+  $('aidrawer').classList.remove('open');refreshAiSessions();
+ }catch(e){aiNote('会话读取失败')}
+}
+async function newAiChat(){
+ try{const {res,doc}=await aiJson('/api/sessions',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
+  const id=(doc.session&&doc.session.id)||('kanpan-'+Math.random().toString(36).slice(2,10));
+  try{localStorage.setItem('sqrc_kanpan_ai_session',id)}catch(e){}
+ }catch(e){try{localStorage.setItem('sqrc_kanpan_ai_session','kanpan-'+Math.random().toString(36).slice(2,10))}catch(x){}}
+ aiWelcome();refreshAiSessions();
+}
+async function deleteAiSession(id){
+ try{await botFetch('/api/sessions/'+encodeURIComponent(id),{method:'DELETE'},8000)}catch(e){}
+ if(id===aiSessionId())await newAiChat();else refreshAiSessions();
+}
+function aiMask(item){
+ if(!item||!item.configured)return '未配置';
+ const masked=String(item.masked||'');
+ if(masked && (masked.includes('...')||masked.includes('***')||masked.length<=8))return '已配置 · '+masked;
+ return '已配置';
+}
+async function openAiKeys(){
+ const sheet=$('aiapisheet'),box=$('aiapikeys');if(!sheet||!box)return;
+ sheet.classList.add('open');box.textContent='读取中…';
+ try{const {res,doc}=await aiJson('/api/keys/status');if(!res.ok){box.textContent='Key 状态暂时读不到';return}
+  const keys=doc.keys||[];box.replaceChildren();
+  const want=['OPENROUTER_API_KEY','GEMINI_API_KEY','NVIDIA_API_KEY','GROQ_API_KEY'];
+  const by={};keys.forEach(k=>{by[k.key]=k});
+  want.forEach(name=>{const item=by[name]||{key:name,label:name,configured:false};const card=el('div','card');
+   const head=el('div','aih');head.append(el('h3','',item.label||name),el('span','dim',item.configured?'已配置':'未配置'));card.append(head);
+   card.append(el('div','mask',aiMask(item)));
+   const inp=document.createElement('input');inp.type='password';inp.autocomplete='off';inp.autocapitalize='off';inp.spellcheck=false;inp.placeholder='粘贴新 Key';inp.dataset.key=name;card.append(inp);
+   const acts=el('div','acts');
+   const save=el('button','','保存');save.type='button';save.dataset.save=name;
+   const test=el('button','','测试');test.type='button';test.dataset.test=(item.provider||name.replace('_API_KEY','').toLowerCase());
+   acts.append(save,test);
+   if(item.source==='web'){const clr=el('button','','清除');clr.type='button';clr.dataset.clear=name;acts.append(clr)}
+   card.append(acts);box.append(card)});
+ }catch(e){box.textContent='Key 状态暂时读不到'}
+}
 function aiErr(err,res,doc){
  if(err&&(err.name==='AbortError'||/abort/i.test(String(err.message||''))))return 'timeout';
  if(res&&!res.ok)return 'HTTP '+res.status+(doc&&doc.error?(' '+doc.error):'');
@@ -1593,13 +1695,37 @@ async function openAI(){
  try{const a=await botFetch('/api/flow-monitor/status',{},8000);const st=await a.json();
   if(a.ok&&st&&st.ok!==false)$('aialerts').textContent='Alerts · unusual options '+(st.unusual_options||0)+' · unusual dark '+(st.unusual_dark||0)+(st.last_run_at?' · '+etStamp(st.last_run_at):'');
  }catch(e){$('aialerts').textContent=''}
+ await loadAiBrains();
+ await refreshAiSessions();
+ try{const {res,doc}=await aiJson('/api/sessions/'+encodeURIComponent(aiSessionId()));
+  const msgs=res.ok?(((doc.session||{}).messages)||[]):[];
+  if(msgs.length){$('ailog').replaceChildren();msgs.forEach(m=>aiLine(m.role==='user'?'me':'bot',m.content||'',m))}
+ }catch(e){}
 }
+if($('aidrawerbtn'))$('aidrawerbtn').onclick=()=>{$('aidrawer').classList.add('open');refreshAiSessions()};
+if($('aidrawer'))$('aidrawer').onclick=e=>{if(e.target.id==='aidrawer')e.currentTarget.classList.remove('open')};
+if($('ainew'))$('ainew').onclick=()=>newAiChat();
+if($('aidrawernew'))$('aidrawernew').onclick=()=>{$('aidrawer').classList.remove('open');newAiChat()};
+if($('aisessions'))$('aisessions').onclick=e=>{const del=e.target.closest('[data-del]');if(del){e.stopPropagation();deleteAiSession(del.dataset.del);return}const row=e.target.closest('[data-sid]');if(row)openAiSession(row.dataset.sid)};
+if($('aibrain'))$('aibrain').onchange=()=>saveAiBrain();
+if($('aiapi'))$('aiapi').onclick=()=>openAiKeys();
+if($('aiapiclose'))$('aiapiclose').onclick=()=>$('aiapisheet').classList.remove('open');
+if($('aiapisheet'))$('aiapisheet').onclick=e=>{if(e.target.id==='aiapisheet')e.currentTarget.classList.remove('open')};
+if($('aiapikeys'))$('aiapikeys').onclick=async e=>{
+ const save=e.target.closest('[data-save]'),test=e.target.closest('[data-test]'),clr=e.target.closest('[data-clear]');
+ if(save){const inp=$('aiapikeys').querySelector('input[data-key="'+save.dataset.save+'"]');const value=(inp&&inp.value||'').trim();if(!value){aiNote('请先粘贴 Key');return}
+  try{const {res,doc}=await aiJson('/api/keys',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({[save.dataset.save]:value})});if(inp)inp.value='';if(!res.ok||doc.ok===false)aiNote(doc.error||'保存失败');else{aiNote('已保存');openAiKeys();loadAiBrains()}}catch(err){aiNote('保存失败')}
+  return}
+ if(test){try{const {doc}=await aiJson('/api/keys/test',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({provider:test.dataset.test})});aiNote(doc.detail||doc.error||(doc.ok?'连通正常':'测试失败'))}catch(err){aiNote('测试失败')}return}
+ if(clr){try{const {res,doc}=await aiJson('/api/keys',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({key:clr.dataset.clear,clear:true})});if(!res.ok||doc.ok===false)aiNote(doc.error||'清除失败');else{aiNote('已清除');openAiKeys();loadAiBrains()}}catch(err){aiNote('清除失败')}}
+};
+if($('aiquick'))$('aiquick').onclick=e=>{const b=e.target.closest('[data-chip]');if(!b||!$('aiform'))return;$('aiin').value=b.dataset.chip;$('aiform').requestSubmit()};
 if(window.visualViewport){visualViewport.addEventListener('resize',()=>{if(document.body.dataset.tab==='a'&&$('ailog'))$('ailog').scrollTop=$('ailog').scrollHeight})}
 if($('aiform'))$('aiform').onsubmit=async e=>{
  e.preventDefault();const msg=($('aiin').value||'').trim();if(!msg)return;
  aiLine('me',msg);$('aiin').value='';aiNote('正在回答…');
  try{
-  const start=await botFetch('/api/chat/start',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({message:msg,session_id:aiSessionId()})},8000);
+  const start=await botFetch('/api/chat/start',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({message:msg,session_id:aiSessionId(),brain:aiBrainChoice(),dual_brain:false})},8000);
   let job={};try{job=await start.json()}catch(e){job={}}
   if(!start.ok||!job.job_id)throw new Error(aiErr(null,start,job));
   const deadline=Date.now()+120000;let misses=0;
@@ -1618,7 +1744,7 @@ if($('aiform'))$('aiform').onsubmit=async e=>{
     continue;
    }
    if(snap.status==='running'){aiNote(snap.stage||'正在回答…');continue}
-   if(snap.status==='done'){const reply=((snap.result||{}).reply)||snap.partial||'';aiLine('bot',reply||'（无回复）');aiNote('已连接');return}
+   if(snap.status==='done'){const result=snap.result||{};const reply=result.reply||snap.partial||'';aiLine('bot',reply||'（无回复）',result);aiNote('已连接');refreshAiSessions();return}
    throw new Error(snap.error||'对话失败');
   }
   throw new Error('timeout');

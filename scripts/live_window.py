@@ -1782,6 +1782,10 @@ def bot_proxy(method: str, path: str, body: bytes | None = None, content_type: s
             raw = resp.read()
             kind = resp.headers.get("Content-Type") or "application/json"
             return resp.status, kind, raw
+    except urllib.error.HTTPError as e:
+        raw = e.read() or b""
+        kind = (e.headers.get("Content-Type") if e.headers else None) or "application/json"
+        return e.code, kind, raw
     except Exception:  # noqa: BLE001
         payload = json.dumps({"ok": False, "error": "SQRC BOT 未连接"}, ensure_ascii=False).encode()
         return 502, "application/json", payload
@@ -1913,6 +1917,17 @@ def server(source, port: int) -> ThreadingHTTPServer:
                 return self.reply(code, "application/json", json.dumps(got, ensure_ascii=False).encode())
             if path == "/api/watchlist/reset":
                 return self.reply(200, "application/json", json.dumps(reset_watchlist(), ensure_ascii=False).encode())
+            return self.reply(404, "text/plain", b"")
+
+        def do_DELETE(self):
+            self.server.last = time.time()
+            if not self._host_ok():
+                return self.reply(403, "text/plain", b"")
+            path = self.path.split("?", 1)[0]
+            if path == "/bot" or path.startswith("/bot/"):
+                dest = path[4:] or "/"
+                code, kind, body = bot_proxy("DELETE", dest)
+                return self.reply(code, kind, body)
             return self.reply(404, "text/plain", b"")
 
         def reply(self, code, kind, body, cache="no-store", gzip_ok=True):
