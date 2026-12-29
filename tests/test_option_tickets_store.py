@@ -14,7 +14,7 @@ def trade(symbol, size, money, side="不明", multi="是", clock="10:07:54.123",
 
 def test_combo_becomes_one_full_order():
     d = pd.DataFrame([trade("AAPL270115C00300000", 100, 6e5, "看多", bid=59, ask=60), trade("AAPL280121C00340000", 100, 5e5, "看空"),
-                      trade("AAPL270115C00400000", 100, 9e5, "看多", "", "11:00:00.000")])  # 最后一张不到 100 万
+                      trade("AAPL270115C00400000", 100, 2e5, "看多", "", "11:00:00.000")])  # 最后一张不到个股 25 万
     got = st.rows(d, DAY, lambda t, clock: 344.7, {"AAPL270115C00300000": 60619})
     assert len(got) == 1 and list(got[0]) == st.COLS
     r = got[0]
@@ -69,6 +69,11 @@ def test_main_writes_csv_and_md(tmp_path, monkeypatch):
     text = (tmp_path / f"option_tickets/{DAY}.md").read_text(encoding="utf-8")
     assert "AAPL BUY CALL $2.00M [BULLISH | SHORT-TERM | ITM]" in text and "Prev OI 5" in text and "不构成投资建议" in text
     assert len(pd.read_csv(tmp_path / f"option_tickets/{DAY}.csv")) == 1
+    first = pd.read_csv(tmp_path / f"option_tickets/{DAY}.csv")
+    assert st.main([str(tmp_path), DAY]) == 0
+    again = pd.read_csv(tmp_path / f"option_tickets/{DAY}.csv")
+    assert len(again) == 1 and again.duplicated(["日期", "时间", "代码", "合约"]).sum() == 0
+    assert list(again["完整单子"]) == list(first["完整单子"])
     assert st.main([str(tmp_path), "2026-12-25"]) == 0  # 没有明细的日子不报错
 
 

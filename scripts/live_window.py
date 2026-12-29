@@ -30,6 +30,11 @@ os.environ.setdefault("APCA_REALTIME", "1")
 
 from quant_lab import live_monitor as lm  # noqa: E402
 from quant_lab import live_tape as lt  # noqa: E402
+from quant_lab.live_monitor import (  # noqa: E402
+    crypto_large_order_threshold,
+    dark_pool_large_order_threshold,
+    option_large_order_threshold,
+)
 from quant_lab import live_flow_view as fv  # noqa: E402
 from quant_lab import option_sides as sides  # noqa: E402
 
@@ -155,6 +160,7 @@ def _commit_watchlist(symbols: list[str]) -> dict:
     with _watch_lock:
         _watch.update(symbols=list(symbols), path=str(path), custom=True)
     apply_watchlist()
+    refresh_data_snapshot_now()
     return watchlist_payload() | {"ok": True}
 
 
@@ -192,6 +198,7 @@ def reset_watchlist() -> dict:
     with _watch_lock:
         _watch.update(symbols=list(DEFAULT_WATCHLIST), path=str(path), custom=False)
     apply_watchlist()
+    refresh_data_snapshot_now()
     return watchlist_payload() | {"ok": True, "reset": True}
 
 
@@ -809,7 +816,7 @@ def _oi_hist() -> fv.OISnapshotHistory:
 
 
 def oi_change_payload(source, orders: list[dict] | None = None) -> dict:
-    """昨日 ≥100 万大单的次日 OI 核验；演示模式不落盘、不核验（页面自动隐藏）。"""
+    """昨日达到分层门槛的期权大单次日 OI 核验（个股 ≥$250k，指数 / ETF ≥$1M）；演示模式不落盘、不核验。"""
     empty = {"prior_day": None, "today": None, "rows": []}
     if isinstance(source, Demo):
         return empty
@@ -865,7 +872,9 @@ def all_dark_rows(source) -> list[dict]:
     if book is None:  # 离线 / 测试替身没有暗池簿
         return []
     allow = set(current_watchlist())
-    return [lt.slim_dark(r) for r in book.all() if str(r.get("ticker") or "").upper() in allow]
+    floor = dark_pool_large_order_threshold()
+    return [lt.slim_dark(r) for r in book.all()
+            if str(r.get("ticker") or "").upper() in allow and float(r.get("money") or 0) >= floor]
 
 
 def dark_flow_payload(source) -> dict:
@@ -902,7 +911,18 @@ def all_slim_orders(source) -> list[dict]:
         slim["how"] = o.get("how", "")
         out.append(slim | {"flow": fv.flow_view(slim)})
     allow = set(current_watchlist())
-    return [r for r in out if str(r.get("ticker") or "").upper() in allow]
+    kept = []
+    for r in out:
+        ticker = str(r.get("ticker") or "").upper()
+        if ticker not in allow:
+            continue
+        if "/" in ticker:
+            if float(r.get("money") or 0) < crypto_large_order_threshold(ticker):
+                continue
+        elif float(r.get("money") or 0) < option_large_order_threshold(ticker):
+            continue
+        kept.append(r)
+    return kept
 
 
 def flow_payload(source, state: dict) -> dict:
@@ -933,8 +953,14 @@ def attach_flow_views(state: dict, dark_all: list[dict] | None = None) -> dict:
     rows = []
     for r in state.get("options") or []:
         rows.append(r | {"flow": fv.flow_view(r)})
-    # 暗池列表：只算 ≥ $1M；正常单只显示 BUY / SELL，延迟 / 乱序单保留并带 Delayed 标签
-    dark = [r | {"dark": fv.dark_view(r)} for r in state.get("dark") or [] if fv.dark_row_visible(r)]
+    # 暗池列表：只算 ≥ $1M（dark_pool_large_order_threshold）；正常单只显示 BUY / SELL，延迟 / 乱序单保留并带 Delayed 标签
+    dark = []
+    for r in state.get("dark") or []:
+        if not fv.dark_row_visible(r):
+            continue
+        view = fv.dark_view(r)
+        side = {"buy": "bull", "sell": "bear"}.get(view.get("dir"), "unk")
+        dark.append(r | {"dark": view, "side": side})
     out = state | {"options": rows, "dark": dark}
     if "dark_total" in state:
         full = dark_all if dark_all is not None else [r for r in state.get("dark") or []]
@@ -1086,18 +1112,26 @@ def _scratch_history_tape(source, day: str):
     tape.reset_stock(day, bounds)
     tape.reset_option(day, bounds)
     tape.replay_history = True  # 历史回看只用当天存档和 sidecar，不用此刻的实时快照
+    tape._allow_rest_snapshot = False
     tape.nbbo_dir = getattr(src, "nbbo_dir", None) or lt.nbbo.default_nbbo_dir(ROOT)
     tape.dark_dir = getattr(src, "dark_dir", None) or (ROOT / "data" / "live_window" / "dark")
+    tape.dark_dir_cache = getattr(src, "dark_dir_cache", None) or lt.dsr.DirCache(ROOT / "data" / "live_window" / "dark_dir")
     tape.ocim01_dir = getattr(src, "ocim01_dir", None)
     tape.archive = getattr(src, "archive", None) or local_archive_bytes
     tape.archive_list = getattr(src, "archive_list", None)
     tape.multi, tape.void = set(getattr(src, "multi", ()) or ()), set(getattr(src, "void", ()) or ())
     tape.how = dict(getattr(src, "how", {}) or {})
+    tape.load_ocim01_sidecar(day)
     tape.load_nbbo_sidecar(day)
     tape.reconcile("option", day, bounds)
     tape.reconcile("dark", day, bounds)
     tape.apply_persisted_nbbo()
+    tape.hydrate_ocim01_quotes()
     tape.combine()
+    class _Sync:
+        def map(self, fn, rows):
+            return [fn(r) for r in rows]
+    tape.resolve_dark_dirs(_Sync())
     return tape
 
 
@@ -1151,6 +1185,16 @@ def history_payload(source, day: str) -> dict:
 
 _data_lock = threading.Lock()
 _data_cache: dict = {"stamp": None, "at": 0.0, "payload": None}
+_data_snapshot: bytes | None = None  # latest serialized /data body; HTTP only reads this
+_data_source = None
+_data_stop: threading.Event | None = None
+_data_thread: threading.Thread | None = None
+_data_wake = threading.Event()
+_data_ready = threading.Event()
+_data_build_lock = threading.Lock()
+_data_gen = 0
+DATA_SNAPSHOT_INTERVAL = 0.75  # background rebuild cadence; HTTP never waits on this
+DATA_SNAPSHOT_WAIT = 1.5  # tests / first paint: wait briefly for the first real snapshot
 
 
 def _data_stamp(source) -> tuple:
@@ -1183,18 +1227,120 @@ def live_state_payload(source) -> dict:
                    "watchlist": current_watchlist()}
 
 
+def warming_state_payload() -> dict:
+    """Cold-start /data body: valid JSON the page can draw while backfill is still warming."""
+    page = ROOT / "scripts" / "live_window.html"
+    try:
+        version = hashlib.sha256(page.read_bytes()).hexdigest()[:12]
+    except Exception:  # noqa: BLE001
+        version = ""
+    empty_flow = {"tide": {}, "history": [], "top_inflow": [], "top_outflow": [], "dark_top": [], "day": None,
+                  "oi_change": {"prior_day": None, "today": None, "rows": []}}
+    empty_dark = {"tide": {}, "history": [], "totals": {"dark_buy": 0.0, "dark_sell": 0.0, "net_flow": 0.0,
+                                                       "trade_count": 0, "print_count": 0}}
+    return {
+        "day": "", "option_day": "", "now": time.strftime("%H:%M:%S"), "top": list(lt.TOP),
+        "live": False, "index": [], "options": [], "dark": [], "option_total": [], "dark_total": [],
+        "errors": [], "lag": None, "option_live": False, "option_sync": None, "dark_sync": None,
+        "option_ready": False, "gex_walls": {}, "dark_ready": "", "stale": False,
+        "option_fallback_day": None, "dark_fallback_day": None, "option_count": 0, "dark_count": 0,
+        "version": version, "market_bar": [], "market_sentiment": {},
+        "flow": empty_flow, "dark_flow": empty_dark, "watchlist": current_watchlist(), "warming": True,
+    }
+
+
+def warming_state_bytes() -> bytes:
+    return json.dumps(warming_state_payload(), ensure_ascii=False, separators=(",", ":")).encode()
+
+
+def _publish_data_snapshot(body: bytes) -> None:
+    """Atomically swap the ready /data bytes. Readers never take the builder lock."""
+    global _data_snapshot
+    _data_snapshot = body
+    with _data_lock:
+        _data_cache.update(stamp=None, at=time.time(), payload=body)
+
+
+def rebuild_live_state(source) -> bytes | None:
+    """Build the next /data snapshot off the HTTP thread. Failures keep the last good bytes."""
+    gen = _data_gen
+    with _data_build_lock:
+        if source is not _data_source and _data_source is not None:
+            return None
+        try:
+            payload = live_state_payload(source)
+            body = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode()
+        except Exception:  # noqa: BLE001
+            return None
+        if gen != _data_gen:
+            return None
+        _publish_data_snapshot(body)
+        _data_ready.set()
+        return body
+
+
+def kick_data_snapshot() -> None:
+    """Ask the publisher to rebuild soon (watchlist change, etc.). Never blocks the caller."""
+    _data_wake.set()
+
+
+def refresh_data_snapshot_now() -> None:
+    """Rebuild after a watchlist change so the next /data read already has the new list."""
+    src = _data_source
+    if src is not None:
+        rebuild_live_state(src)
+    else:
+        kick_data_snapshot()
+
+
+def stop_data_publisher() -> None:
+    global _data_stop, _data_thread, _data_source, _data_gen
+    stop = _data_stop
+    thread = _data_thread
+    _data_gen += 1
+    _data_stop = None
+    _data_thread = None
+    _data_source = None
+    if stop is not None:
+        stop.set()
+    _data_wake.set()
+    if thread is not None and thread.is_alive() and thread is not threading.current_thread():
+        thread.join(timeout=1.0)
+    _data_wake.clear()
+    _data_ready.clear()
+
+
+def start_data_publisher(source, wait: float = DATA_SNAPSHOT_WAIT) -> None:
+    """Publish a warming snapshot immediately, then rebuild in the background."""
+    global _data_stop, _data_thread, _data_source, _data_gen
+    stop_data_publisher()
+    _data_gen += 1
+    gen = _data_gen
+    _publish_data_snapshot(warming_state_bytes())
+    stop = threading.Event()
+    _data_stop = stop
+    _data_source = source
+
+    def run():
+        while not stop.is_set() and gen == _data_gen:
+            rebuild_live_state(source)
+            _data_wake.wait(DATA_SNAPSHOT_INTERVAL)
+            _data_wake.clear()
+
+    thread = threading.Thread(target=run, name="sqrc-data-snapshot", daemon=True)
+    _data_thread = thread
+    thread.start()
+    if wait and wait > 0:
+        _data_ready.wait(wait)
+
+
 def live_state_bytes(source) -> bytes:
-    """Serialize /data from a short-lived snapshot so concurrent polls do not rebuild under OCIM load."""
-    stamp = _data_stamp(source)
-    now = time.time()
-    with _data_lock:
-        cached = _data_cache["payload"]
-        if cached is not None and _data_cache["stamp"] == stamp and now - _data_cache["at"] < 0.2:
-            return cached
-    payload = live_state_payload(source)
-    body = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode()
-    with _data_lock:
-        _data_cache.update(stamp=_data_stamp(source), at=time.time(), payload=body)
+    """Return the latest ready /data snapshot. Never rebuilds, polls, or waits on ingestion locks."""
+    body = _data_snapshot
+    if body:
+        return body
+    body = warming_state_bytes()
+    _publish_data_snapshot(body)
     return body
 
 
@@ -1212,6 +1358,7 @@ def hosts(port: int) -> set[str]:
 def server(source, port: int) -> ThreadingHTTPServer:
     page = ROOT / "scripts" / "live_window.html"  # 每次重读：更新页面不用重启程序
     bind_watchlist_source(source)
+    start_data_publisher(source)
 
     class Handler(BaseHTTPRequestHandler):
         def _host_ok(self) -> bool:
@@ -1242,7 +1389,7 @@ def server(source, port: int) -> ThreadingHTTPServer:
             if self.path.split("?", 1)[0] == "/api/watchlist":
                 return self.reply(200, "application/json", json.dumps(watchlist_payload(), ensure_ascii=False).encode())
             if self.path in ("/data", "/api/state"):
-                return self.reply(200, "application/json", live_state_bytes(source))  # 换了新版，开着的页面自己刷新
+                return self.reply(200, "application/json", live_state_bytes(source))  # 只读后台快照，不在请求里合成或落盘
             if self.path.split("?", 1)[0] == "/api/history/days":
                 return self.reply(200, "application/json", json.dumps({"days": list_history_days(source)}, ensure_ascii=False).encode())
             if self.path.split("?", 1)[0] == "/api/history":
@@ -1307,6 +1454,17 @@ def server(source, port: int) -> ThreadingHTTPServer:
             pass
     s = ThreadingHTTPServer(("127.0.0.1", port), Handler)
     s.last = time.time()
+    orig_shutdown, orig_close = s.shutdown, s.server_close
+
+    def shutdown():
+        stop_data_publisher()
+        orig_shutdown()
+
+    def server_close():
+        stop_data_publisher()
+        orig_close()
+
+    s.shutdown, s.server_close = shutdown, server_close
     return s
 
 
@@ -1324,9 +1482,10 @@ def open_sealed(blob: bytes) -> dict:
     u = padding.PKCS7(128).unpadder()
     try:
         plain = d.update(blob[16:]) + d.finalize()
-        return json.loads(u.update(plain) + u.finalize())
+        unpacked = u.update(plain) + u.finalize()
     except ValueError:
         raise ValueError("这台电脑的 Alpaca 钥匙和 GitHub 上的不同，盘中方向用窗口自己记的") from None
+    return sides.decode_plain(unpacked)
 
 
 def connect_github(tape) -> None:
@@ -1337,7 +1496,10 @@ def connect_github(tape) -> None:
     flag = {"creationflags": 0x08000000} if os.name == "nt" else {}
 
     def call(*args) -> bytes | None:
-        r = subprocess.run([exe, "api", *args], capture_output=True, timeout=120, **flag)
+        try:
+            r = subprocess.run([exe, "api", *args], capture_output=True, timeout=45, **flag)
+        except subprocess.TimeoutExpired:
+            return None
         if r.returncode == 0:
             return r.stdout
         if b"HTTP 404" in r.stderr:
@@ -1426,11 +1588,18 @@ def main() -> int:
         source.set_watchlist(current_watchlist())
         source.nbbo_dir = lt.nbbo.default_nbbo_dir(ROOT)
         source.dark_dir = ROOT / "data" / "live_window" / "dark"
+        source.dark_dir_cache = lt.dsr.DirCache(ROOT / "data" / "live_window" / "dark_dir")
+        source.enable_rest_snapshot_fallback()  # 远月 / 未订阅合约缺盘口时，盘中用 OPRA REST snapshot 补报价和 Greeks
         try:
             from quant_lab.ocim_v3.recording import default_ocim01_dir
             source.ocim01_dir = default_ocim01_dir(ROOT)
         except Exception:
             source.ocim01_dir = None
+        # Load locally recorded OCIM-01 bid/ask before REST backfill so a restart
+        # after the close does not drop causal quotes or direction labels.
+        if source.opt_day:
+            source.load_ocim01_sidecar(source.opt_day)
+            source.hydrate_ocim01_quotes()
         source.load_nbbo_sidecar(source.opt_day)
         connect_github(source)
         attach_local_archive(source)

@@ -15,11 +15,17 @@ from pathlib import Path
 SCHEMA = "sqrc-nbbo-v1"
 QUOTE_HISTORY_MAX = 16
 QUOTE_HISTORY_NS = 120_000_000_000  # keep ~120s of quotes per contract
+# Near-term prewarm window only. Dynamic on-demand subscription is never
+# hard-capped by DTE or strike: a live trade / big order on a LEAPS or
+# deep ITM/OTM contract must still be eligible for a quote slot.
 PREWARM_DTE_MAX = 60
 PREWARM_STRIKE_BAND = 0.15
+PREWARM_STRIKE_BAND_WIDE = 0.30
+PREWARM_LEAPS_DTE_MIN = 61
+PREWARM_LEAPS_DTE_MAX = 800
 PREWARM_PAGE_LIMIT = 1000
 PREWARM_MAX_PAGES = 2
-PREWARM_MAX_REQUESTS = 16
+PREWARM_MAX_REQUESTS = 32
 OCIM_QUOTE_AGE_MS = 1500
 # REST poll / WS quote slots. Algo Trader Plus allows 1000 OPRA quote symbols
 # on the single allowed stream; live_window stays on REST and uses POLL budget.
@@ -28,6 +34,10 @@ QUOTE_WS_BUDGET = 1000
 PER_TICKER_RESERVE = 80
 SPX_POLL_CAP = 400
 SPX_WS_CAP = 200
+# Dedicated slices inside QUOTE_WS_BUDGET. Hot/big-order names may grow past
+# the slice by evicting idle prewarmed contracts (LRU).
+HOT_QUOTE_RESERVE = 250
+LEAPS_QUOTE_RESERVE = 150
 PRIORITY_TICKERS = (
     "QQQ", "SPY", "IWM", "TSLA", "SPCX", "MU", "GOOGL", "NVDA", "AVGO", "VST", "SMH", "SPX",
 )
@@ -116,6 +126,7 @@ def parse_snapshot_pit(snap: dict | None, *, spot: float | None = None) -> dict:
     gamma = _finite(greeks.get("gamma", snap.get("gamma")))
     vega = _finite(greeks.get("vega", snap.get("vega")))
     theta = _finite(greeks.get("theta", snap.get("theta")))
+    rho = _finite(greeks.get("rho", snap.get("rho")))
     under = snap.get("underlying") if isinstance(snap.get("underlying"), dict) else {}
     under_px = _finite(
         snap.get(
@@ -143,6 +154,7 @@ def parse_snapshot_pit(snap: dict | None, *, spot: float | None = None) -> dict:
         "gamma": gamma,
         "vega": vega,
         "theta": theta,
+        "rho": rho,
         "underlying_price": under_px,
         "greeks_asof": asof,
         "data_quality": flags,
@@ -169,20 +181,125 @@ def snapshot_params(
     *,
     dte_max: int = PREWARM_DTE_MAX,
     strike_band: float = PREWARM_STRIKE_BAND,
+    dte_min: int = 0,
 ) -> dict:
-    """Near-term OPRA snapshot filters. Omit strike bounds when spot is unknown."""
+    """Near-term OPRA snapshot filters. Omit strike bounds when spot is unknown.
+
+    These bounds apply only to chain prewarm. They must not be used to reject a
+    live trade / big-order contract from dynamic quote subscription.
+    """
     start = date.fromisoformat(str(day)[:10])
+    lo = start + timedelta(days=max(0, int(dte_min)))
+    hi = start + timedelta(days=int(dte_max))
+    if hi < lo:
+        hi = lo
     params = {
         "feed": "opra",
         "limit": PREWARM_PAGE_LIMIT,
-        "expiration_date_gte": start.isoformat(),
-        "expiration_date_lte": (start + timedelta(days=int(dte_max))).isoformat(),
+        "expiration_date_gte": lo.isoformat(),
+        "expiration_date_lte": hi.isoformat(),
     }
     if spot is not None and _finite(spot) and float(spot) > 0:
         mid = float(spot)
         params["strike_price_gte"] = round(mid * (1.0 - float(strike_band)), 4)
         params["strike_price_lte"] = round(mid * (1.0 + float(strike_band)), 4)
     return params
+
+
+def snapshot_params_leaps(day: str, spot: float | None) -> dict:
+    """Quarterly/monthly LEAPS + ±30% strike band for core watchlist prewarm."""
+    return snapshot_params(
+        day,
+        spot,
+        dte_min=PREWARM_LEAPS_DTE_MIN,
+        dte_max=PREWARM_LEAPS_DTE_MAX,
+        strike_band=PREWARM_STRIKE_BAND_WIDE,
+    )
+
+
+def parse_occ_contract(symbol: str) -> dict | None:
+    """Parse a standard OCC option symbol. Nonstandard / adjusted roots stay None."""
+    text = str(symbol or "")
+    i = 0
+    while i < len(text) and text[i].isalpha():
+        i += 1
+    rest = text[i:]
+    if len(rest) < 15 or rest[6] not in {"C", "P"}:
+        return None
+    try:
+        expiry = date(2000 + int(rest[0:2]), int(rest[2:4]), int(rest[4:6]))
+        strike = int(rest[7:15]) / 1000.0
+    except ValueError:
+        return None
+    return {"root": text[:i], "expiry": expiry, "right": rest[6], "strike": strike, "symbol": text}
+
+
+def contract_dte(symbol: str, day: str | date | None) -> int | None:
+    parsed = parse_occ_contract(symbol)
+    if not parsed or day is None:
+        return None
+    asof = day if isinstance(day, date) else date.fromisoformat(str(day)[:10])
+    return (parsed["expiry"] - asof).days
+
+
+def contract_strike_distance(symbol: str, spot: float | None) -> float | None:
+    parsed = parse_occ_contract(symbol)
+    px = _finite(spot)
+    if not parsed or px is None or px <= 0:
+        return None
+    return abs(parsed["strike"] / float(px) - 1.0)
+
+
+def is_leaps_or_wide_contract(
+    symbol: str,
+    day: str | date | None,
+    spot: float | None = None,
+    *,
+    dte_max: int = PREWARM_DTE_MAX,
+    strike_band: float = PREWARM_STRIKE_BAND,
+) -> bool:
+    """True when a contract sits outside the near-term ±15% / 60-DTE prewarm box."""
+    dte = contract_dte(symbol, day)
+    dist = contract_strike_distance(symbol, spot)
+    if dte is not None and dte > int(dte_max):
+        return True
+    if dist is not None and dist > float(strike_band) + 1e-12:
+        return True
+    return False
+
+
+def allow_dynamic_quote_contract(symbol: str) -> bool:
+    """Any parseable OCC contract may be subscribed on demand after a live print."""
+    return parse_occ_contract(symbol) is not None
+
+
+class QuoteLru:
+    """Track last quote/trade time so idle prewarmed contracts yield to live prints."""
+
+    def __init__(self):
+        self.last_seen: dict[str, int] = {}
+        self.last_trade: dict[str, int] = {}
+
+    def touch(self, symbol: str, ts: int | None = None, *, traded: bool = False) -> None:
+        if not symbol:
+            return
+        now = int(ts if ts is not None else 0)
+        prev = self.last_seen.get(symbol, -1)
+        if now >= prev:
+            self.last_seen[str(symbol)] = now
+        if traded:
+            prev_t = self.last_trade.get(symbol, -1)
+            if now >= prev_t:
+                self.last_trade[str(symbol)] = now
+
+    def hot_symbols(self) -> list[str]:
+        return sorted(self.last_trade, key=lambda s: (-self.last_trade[s], s))
+
+    def idle_prewarmed(self, prewarmed, hot: set[str] | None = None) -> list[str]:
+        hot = set(hot or ()) | set(self.last_trade)
+        idle = [str(s) for s in (prewarmed or ()) if s and str(s) not in hot]
+        idle.sort(key=lambda s: (self.last_seen.get(s, -1), s))
+        return idle
 
 
 class CausalQuoteBook:
@@ -381,6 +498,13 @@ def prewarm_root_order(names: list[tuple[str, str]]) -> list[tuple[str, str]]:
     return equity + index
 
 
+def _reserve_slice(budget: int, reserved: int | None, default: int) -> int:
+    budget = max(0, int(budget))
+    if reserved is None:
+        reserved = default if budget >= QUOTE_WS_BUDGET else max(1, budget // 4)
+    return max(0, min(int(reserved), budget))
+
+
 def select_quote_contracts(
     traded: dict[str, dict[str, float]] | None,
     extra: list[str] | None = None,
@@ -392,21 +516,60 @@ def select_quote_contracts(
     per_ticker: int = PER_TICKER_RESERVE,
     spx_cap: int = SPX_POLL_CAP,
     priority: tuple[str, ...] = PRIORITY_TICKERS,
+    hot: list[str] | set[str] | None = None,
+    leaps: list[str] | set[str] | None = None,
+    last_seen: dict[str, int] | None = None,
+    last_trade: dict[str, int] | None = None,
+    hot_reserve: int | None = None,
+    leaps_reserve: int | None = None,
+    day: str | None = None,
+    spots: dict[str, float] | None = None,
 ) -> list[str]:
-    """Fair quote-slot allocation: reserve ATM/active contracts per priority ticker.
+    """Fair quote-slot allocation inside one OPRA quote budget.
 
-    High-volume SPX names cannot consume the whole budget and evict QQQ/SPY/NVDA.
+    Dynamic hot / big-order contracts (including DTE>60 and strike>±15%) are
+    reserved first. Idle untraded prewarmed names are the LRU eviction victims.
+    A second slice keeps quarterly/monthly LEAPS and ±30% strikes warm next to
+    near-term contracts. High-volume SPX names still cannot starve QQQ/SPY/NVDA.
     """
     budget = max(0, int(budget))
     per_ticker = max(1, int(per_ticker))
     spx_cap = max(0, int(spx_cap))
     root_of = dict(root_of or {})
+    last_seen = dict(last_seen or {})
+    last_trade = dict(last_trade or {})
+    spots = dict(spots or {})
+    hot_n = _reserve_slice(budget, hot_reserve, HOT_QUOTE_RESERVE)  # floor; live prints may take more of the budget
+    leaps_n = _reserve_slice(budget, leaps_reserve, LEAPS_QUOTE_RESERVE)
+    _ = hot_n
     premium: dict[str, float] = {}
     by_ticker: dict[str, list[str]] = defaultdict(list)
     for part in (traded or {}).values():
         for symbol, money in (part or {}).items():
             premium[str(symbol)] = float(money or 0.0)
-    seeds = list(prewarmed or ()) + list(extra or ()) + list(watch or ()) + list(premium)
+
+    def _uniq(items) -> list[str]:
+        out, seen_local = [], set()
+        for symbol in items or ():
+            sym = str(symbol or "")
+            if not sym or sym in seen_local:
+                continue
+            seen_local.add(sym)
+            out.append(sym)
+        return out
+
+    hot_list = _uniq(list(hot or ()) + list(extra or ()) + list(watch or ()))
+    hot_set = set(hot_list)
+    warm_set = set(str(s) for s in (prewarmed or ()) if s)
+    leaps_list = _uniq(list(leaps or ()))
+    if not leaps_list:
+        for sym in list(warm_set) + list(premium):
+            ticker = ticker_of_contract(sym, root_of)
+            if is_leaps_or_wide_contract(sym, day, spots.get(ticker)):
+                leaps_list.append(sym)
+        leaps_list = _uniq(leaps_list)
+
+    seeds = hot_list + leaps_list + list(prewarmed or ()) + list(premium)
     seen: set[str] = set()
     ordered: list[str] = []
     for symbol in seeds:
@@ -417,28 +580,54 @@ def select_quote_contracts(
         ordered.append(sym)
         by_ticker[ticker_of_contract(sym, root_of)].append(sym)
 
-    warm_set = set(prewarmed or ())
+    def recency(sym: str) -> tuple:
+        traded_at = int(last_trade.get(sym, last_seen.get(sym, -1)))
+        return (-traded_at, -premium.get(sym, 0.0), sym)
 
     def rank_key(sym: str) -> tuple:
-        # Pre-warmed ATM names first, then higher premium.
+        # Hot prints first, then pre-warmed ATM names, then higher premium.
+        hot_rank = 0 if sym in hot_set else 1
         warm = 0 if sym in warm_set else 1
-        return (warm, -premium.get(sym, 0.0), sym)
+        idle = 1 if (sym in warm_set and sym not in hot_set and sym not in last_trade) else 0
+        return (hot_rank, warm, idle, -premium.get(sym, 0.0), recency(sym), sym)
 
     chosen: list[str] = []
     taken: set[str] = set()
     spx_used = 0
 
-    def take(sym: str, *, spx: bool) -> bool:
+    def take(sym: str, *, spx: bool, ignore_spx_cap: bool = False) -> bool:
         nonlocal spx_used
         if not sym or sym in taken or len(chosen) >= budget:
             return False
-        if spx and spx_used >= spx_cap:
+        if spx and not ignore_spx_cap and spx_used >= spx_cap:
             return False
         taken.add(sym)
         chosen.append(sym)
         if spx:
             spx_used += 1
         return True
+
+    # (a) Dynamic hot / big-order contracts first, including LEAPS and deep ITM/OTM.
+    # Idle untraded prewarm is added later, so it is the LRU eviction victim.
+    for sym in sorted(hot_list, key=recency):
+        ticker = ticker_of_contract(sym, root_of)
+        take(sym, spx=(ticker == "SPX"), ignore_spx_cap=True)
+        if len(chosen) >= budget:
+            return chosen
+
+    # (b) LEAPS / ±30% slice for core names, kept alongside near-term contracts.
+    leaps_taken = 0
+    leaps_cap = min(max(leaps_n, 0), max(0, budget - len(chosen)))
+    for ticker in list(priority) + sorted({ticker_of_contract(s, root_of) for s in leaps_list}):
+        names = [s for s in leaps_list if ticker_of_contract(s, root_of) == ticker and s not in taken]
+        names.sort(key=rank_key)
+        for sym in names:
+            if leaps_taken >= leaps_cap or len(chosen) >= budget:
+                break
+            if take(sym, spx=(ticker == "SPX")):
+                leaps_taken += 1
+        if leaps_taken >= leaps_cap or len(chosen) >= budget:
+            break
 
     for ticker in priority:
         names = sorted(by_ticker.get(ticker, ()), key=rank_key)

@@ -54,13 +54,13 @@ Level2 / COB / 原生组合 NBBO：未授权或不存在，明确缺失。
 
 私库目录（旧 19 列 CSV 不改、不覆盖校验失败的旧文件）：
 
-- `option_ocim_trades/<day>.jsonl.gz`
-- `option_ocim_quotes/<day>.jsonl.gz`
-- `option_ocim_match/<day>.jsonl.gz`
-- `option_ocim_combos/<day>.jsonl.gz`
-- `option_ocim_quality/<day>.json` + `<day>.manifest.json`（`schema_version` + SHA-256）
+- `option_ocim_trades/<day>.parquet`，超过分片上限时改为 `<day>.part001.parquet`、`<day>.part002.parquet`…
+- `option_ocim_quotes/<day>.parquet`（同样可分片）
+- `option_ocim_match/<day>.parquet`（同样可分片）
+- `option_ocim_combos/<day>.parquet`（同样可分片）
+- `option_ocim_quality/<day>.json` + `<day>.manifest.json`（`schema_version` + `format` + SHA-256；manifest 列出实际文件名、分片校验和与总行数）
 
-写入原子、gzip、按日幂等。`option-sides.yml` 日程不改。`option-trades-store.yml` 只增加私库 sparse 目录，不改 cron。
+写入原子、Parquet + zstd（level 9）、按日幂等。嵌套字段（`condition_flags`、`companion_legs`、`data_quality`、`post_trade_quote`、`ewma_quote`、`residual`）以 JSON 字符串落盘，读回后与原始 dict/list/None/int/float/bool 一致；纳秒 `execution_ts` 保持 int64。小日仍写单个 `<day>.parquet`。单文件压缩后超过 45 MB 时按实测压缩大小分片，每片严格小于 50 MB。同一天若仍是旧的 `<day>.jsonl.gz` 或 `<day>.partNNN.jsonl.gz`，先读出全部旧行再合并去重，写成 Parquet 后删除旧 gzip，避免重复。读取按 `.parquet` → `.partNNN.parquet` → `.jsonl.gz` → `.partNNN.jsonl.gz`，残缺盘口不能盖掉 `CAUSAL_OK`。`write_day_jsonl` / `read_day_jsonl` 仍保留。`option-sides.yml` 日程不改。`option-trades-store.yml` 安装 `pyarrow`，不改 cron。
 
 ## 4. 已知阻塞（如实）
 

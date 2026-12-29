@@ -1,7 +1,7 @@
 """期权完整单子存进私库 sqrc-data/option_tickets/<日期>.csv 和 .md（用户 2026-12-24：每张单子必须详细记录）。
 
 - 由当天的 option_trades/<日期>.csv（≥20 万逐笔，含盘中录到的买卖价）和 option_market/<日期>.csv（名单以外 ≥100 万）合成：同一时刻的几条腿合成一张单，写出组合名称、标注和每条腿。
-- 整张单合计 ≥100 万美元才记；没有组合的写 BUY CALL / SELL PUT 等。
+- 整张单合计达到分层门槛才记：个股 ≥25 万，指数 / ETF ≥100 万；没有组合的写 BUY CALL / SELL PUT 等。
 - 现价是成交那一分钟之前的股价；SPX、NDX 由 ETF 换算，倍数用当天录到的看涨看跌报价算（收盘后也算得出）。Prev OI 是之前最近一次的未平仓量。
 只读行情，不碰账户；日志公开，只写张数。python scripts/option_tickets_store.py <私库目录> [日期]
 """
@@ -20,14 +20,14 @@ from quant_lab import live_monitor as lm
 from quant_lab import option_combo_names as cn
 from quant_lab import sip_sessions as ss
 
-MIN, TOP = 1_000_000, 150  # 合计金额门槛；md 里最多列几张
+MIN, TOP = 1_000_000, 150  # 指数 / ETF 合计金额门槛；个股见 option_large_order_threshold；md 里最多列几张
 SHARE = {"BRKB": "BRK.B", "BFB": "BF.B"}  # 期权代码 → 股票代码
 CARRY = {"SPX": 0.026, "NDX": 0.031}  # 利率减股息，约数；只用来把远期价换回现价，一个月内影响不到 0.3%
 SIDE = {"看多": "bull", "看空": "bear", "中间": "mid"}
 COLS = ["日期", "时间", "代码", "单子", "标注", "合计金额", "现价", "腿数", "合约", "完整单子"]
 README = """# 期权完整单子（自动更新，只读）
 
-- `<日期>.csv`：合计 ≥ 100 万美元的每一张单，组合的几条腿已合成一张。`<日期>.md`：金额最大的单子，方便直接看。
+- `<日期>.csv`：达到分层门槛的每一张单（个股 ≥25 万，指数 / ETF ≥100 万），组合的几条腿已合成一张。`<日期>.md`：金额最大的单子，方便直接看。
 - 🟢 BUY CALL、SELL PUT；🔴 SELL CALL、BUY PUT；⚪ 分不出买卖。买卖由成交价和当时报价推断。
 - 组合的金额是各条腿相加，不是实际付出的钱；价差另写 Net debit / credit、保本和最多赚亏。价差和蝶式的方向看整张净价；UNCLEAR = 分不清，NEUTRAL = 不赌涨跌。
 - 可能是平仓、对冲或换仓，要等 OI（option_oi/）才知道。不是买卖信号；不能公开或转发。
@@ -44,7 +44,7 @@ def rows(d: pd.DataFrame, day: str, spot, oi: dict[str, float]) -> list[dict]:
     out, orders = [], cn.group(trades)
     cn.mark_repeats(orders)
     for r in orders:
-        if r["money"] < MIN:
+        if r["money"] < lm.option_large_order_threshold(r["ticker"]):
             continue
         here = spot(r["ticker"], r["time"])
         own = {x["symbol"]: {**info[x["symbol"]], **(dict(zip(("bid", "ask"), quotes[x["symbol"], r["time"]], strict=True)) if (x["symbol"], r["time"]) in quotes else {})}
@@ -131,13 +131,18 @@ def main(argv: list[str]) -> int:
     if (more := folder / "option_market" / f"{day}.csv").is_file():
         trades = pd.concat([trades, pd.read_csv(more)], ignore_index=True)
     d = pd.DataFrame(rows(trades, day, spots(day, sorted(trades["代码"].unique()), trades), last_oi(folder, day)), columns=COLS)
+    box = folder / "option_tickets"
+    prev = box / f"{day}.csv"
     if d.empty:
+        if prev.is_file():
+            print("这次没有合成出单子，保留已有完整单子")
+            return 0
         print("::error::没有合成出任何单子")
         return 1
-    box = folder / "option_tickets"
+    d = d.drop_duplicates(["日期", "时间", "代码", "合约"], keep="last").sort_values(["代码", "时间"])
     box.mkdir(parents=True, exist_ok=True)
     (box / "README.md").write_text(README, encoding="utf-8")
-    d.sort_values(["代码", "时间"]).to_csv(box / f"{day}.csv", index=False)
+    d.to_csv(prev, index=False)
     (box / f"{day}.md").write_text(report(d, day), encoding="utf-8")
     print(f"完整单子：{d['代码'].nunique()} 只，{len(d)} 张，其中组合 {int((d['腿数'] > 1).sum())} 张")
     return 0

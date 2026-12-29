@@ -168,7 +168,7 @@ def test_reconcile_adopts_archive(tape):
         return dict(zip(os_.COLS, [DAY, "10:00:00.123", "NVDA", sym, "2027-01-15", "看涨", k, 10.0, 2000, 2000000, "", "I", None, None, side, 5000, "", "", ""], strict=True))
 
     def dark(at, when, size, side, void=""):
-        return dict(zip(ds.COLS, [DAY, at, "SPY", when, 700.0, size, round(700.0 * size), "", void, None, None, side], strict=True))
+        return dict(zip(ds.COLS, [DAY, at, "SPY", when, 700.0, size, round(700.0 * size), "", void, None, None, side, "TICK"], strict=True))
     files = {"option_trades": pd.DataFrame([opt(a, 200, "看多"), opt(b, 210, "不明")]),
              "darkpool_trades": pd.DataFrame([dark("10:00:00.123", "盘中", 9000.0, "偏买"), dark("21:05:00.000", "夜盘", 2000.0, "偏卖"), dark("11:00:00.000", "盘中", 9000.0, "偏买", "是")])}
 
@@ -230,9 +230,9 @@ def test_combo_becomes_one_order_with_small_leg_and_net_side(tape):
 
 def test_small_or_deep_orders_are_hidden(tape):
     a, b = "NVDA270115C00200000", "NVDA270115C00100000"
-    tape.options.add([leg(a, 3.0, 1000, multi=False), leg(b, 100.0, 1000, multi=False, deep=True)])
+    tape.options.add([leg(a, 2.0, 1000, multi=False), leg(b, 100.0, 1000, multi=False, deep=True)])  # 个股 20 万 < 25 万
     assert made(tape) == [] and len(tape.options.rows) == 2
-    tape.options.add([leg("SPXW261223C07000000", 15.0, 1000, multi=False)])  # SPX 要 200 万
+    tape.options.add([leg("SPXW261223C07000000", 8.0, 1000, multi=False)])  # SPX 80 万 < 100 万
     assert made(tape) == []
     tape.options.add([leg(a, 10.0, 1000, "bull", multi=False)])
     assert [(o["name"], o["side"]) for o in made(tape)] == [("Call", "bull")]

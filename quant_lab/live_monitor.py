@@ -29,13 +29,55 @@ SECTORS = {"XLC": "通信", "XLK": "科技", "SMH": "半导体", "XLE": "能源"
 SLOTS = ("10:12", "12:12", "14:12", "16:12")
 SLOT_VALID = pd.Timedelta(minutes=100)  # 晚到 100 分钟以内仍按这个时点出
 MAS = (20, 50, 200)
-OPT_MIN = 1_000_000  # 期权大单：单笔 ≥100 万美元（用户 2026-12-23 按样图纠正；原来是 20 万）
-OPT_MIN_BY = {"SPX": 2_000_000, "NDX": 2_000_000}
+OPT_MIN = 1_000_000  # 指数 / ETF 期权大单：≥100 万美元（David 2026-12-28 分层门槛）
+OPT_MIN_STOCK = 250_000  # 个股期权大单：≥25 万美元
+DARK_MIN = 1_000_000  # 美股暗池大单：≥100 万美元，不改
+CRYPTO_MIN = 100_000  # 加密货币大单：≥10 万美元，不改
+# 旧接口：SPX / NDX 曾单独 ≥200 万。分层后指数 / ETF 一律走 OPT_MIN，这里留空以免旧调用抬高门槛。
+OPT_MIN_BY: dict[str, float] = {}
 OPT_ITM = 0.05  # 价内超过成交时现价的 5% 不算大单：多是替代持股、套利或换仓；这个口径和用户样图 8 只股票的笔数、总额完全一致
 ROOTS = {"SPX": ("SPX", "SPXW"), "NDX": ("NDX", "NDXP")}  # 指数期权的每日 / 每周到期在另一个代码下
 OPT_ULTRA = 10_000_000  # 期权表格图的超大单门槛（用户样图）
 NIGHT = pd.Timedelta(hours=12, minutes=30)  # 暗池从开盘前 12.5 小时 = 前一晚 21:00 算起
 INDEX_PROXY = {"SPX": ("SPY", 10.0), "NDX": ("QQQ", 41.0)}  # 指数没有股票成交，用 ETF 换算；倍数由期权平价算，算不出才用这里的近似
+# 指数 / ETF 期权保持 ≥$1M；其余个股降到 ≥$250k。SPCX 按 2026-12-28 批准名单留在指数 / ETF 档。
+OPTION_INDEX_ETF = frozenset({
+    "SPX", "SPXW", "SPY", "QQQ", "IWM", "SMH", "SPCX", "DIA", "NDX", "NDXP",
+    "RUT", "RUTW", "VIX", "VIXW", "XSP", "TLT", "GLD", "SLV", "HYG",
+    "XLF", "XLE", "XLK", "XLV", "XLI", "XLY", "XLP", "XLU", "XLB", "XLRE", "XLC",
+    "ARKK",
+})
+_ROOT_ALIAS = {"SPXW": "SPX", "NDXP": "NDX", "RUTW": "RUT", "VIXW": "VIX"}
+CRYPTO_SYMBOLS = frozenset({"BTC/USD", "ETH/USD", "BTCUSD", "ETHUSD", "BTC-USD", "ETH-USD"})
+
+
+def option_underlying(symbol: str) -> str:
+    """期权合约、根代码或标的代码 → 标的。SPXW / NDXP 归到 SPX / NDX。"""
+    s = str(symbol or "").strip().upper()
+    if not s:
+        return ""
+    matched = of.OCC.match(s)
+    if matched:
+        s = matched[1]
+    return _ROOT_ALIAS.get(s, s)
+
+
+def option_large_order_threshold(symbol: str) -> float:
+    """期权大单金额门槛：指数 / ETF ≥ $1,000,000；个股 ≥ $250,000。"""
+    ticker = option_underlying(symbol)
+    if ticker in OPTION_INDEX_ETF or ticker in SECTORS or ticker in INDEXES:
+        return float(OPT_MIN)
+    return float(OPT_MIN_STOCK)
+
+
+def dark_pool_large_order_threshold(symbol: str | None = None) -> float:
+    """美股暗池大单门槛，保持 ≥ $1,000,000。"""
+    return float(DARK_MIN)
+
+
+def crypto_large_order_threshold(symbol: str | None = None) -> float:
+    """加密货币大单门槛，保持 ≥ $100,000。"""
+    return float(CRYPTO_MIN)
 
 
 class RetrySession(requests.Session):
@@ -213,7 +255,8 @@ def option_row(ticker: str, day: str, win, multi: set[str], void: set[str], boun
             contracts, delayed = contracts | of.chain(root, day, s), True
     if not contracts:
         raise ValueError("快照里没有今天的期权成交")
-    hot = [c for c, v in contracts.items() if v["premium"] >= OPT_MIN]
+    floor = option_large_order_threshold(ticker)
+    hot = [c for c, v in contracts.items() if v["premium"] >= floor]
     full = of.big_trades(hot, (bounds[0], win["end"] - of.LATE), multi, void, s) if hot else []
     proxy, times = INDEX_PROXY.get(ticker, (ticker, 1.0))
     path = spot_path(proxy, bounds, win["end"])
@@ -221,7 +264,7 @@ def option_row(ticker: str, day: str, win, multi: set[str], void: set[str], boun
     if ticker in INDEX_PROXY:
         times = index_ratio(ticker, day, last)
     spot = last * times
-    floor, kept, raw = OPT_MIN_BY.get(ticker, OPT_MIN), [], []
+    kept, raw = [], []
     for t in full:
         at = pd.Timestamp(t["time"]).tz_convert(ad.NY)
         if not bounds[0] <= at < win["end"]:
@@ -232,9 +275,9 @@ def option_row(ticker: str, day: str, win, multi: set[str], void: set[str], boun
         t.update(k, time=at.strftime("%H:%M"), clock=at.strftime("%H:%M:%S"), new=bool(at >= win["start"]))
         here = spot_at(path, at, last) * times
         t["deep"] = (1 - k["strike"] / here if k["right"] == "C" else k["strike"] / here - 1) > OPT_ITM
-        if t["premium"] >= OPT_MIN:
+        if t["premium"] >= floor:
             raw.append(t)
-            if t["premium"] >= floor and not t["deep"]:
+            if not t["deep"]:
                 kept.append(t)
     board = option_board(ticker, kept)
     trades = sorted((t for t in kept if t["new"]), key=lambda t: -t["premium"])

@@ -501,6 +501,38 @@ def build_record(
     return rec
 
 
+def _causal_quote_ok(rec: dict | None) -> bool:
+    if not isinstance(rec, dict):
+        return False
+    bid, ask, q_ns, exec_ns = rec.get("bid"), rec.get("ask"), rec.get("quote_ts"), rec.get("execution_ts")
+    if bid is None or ask is None or q_ns is None or exec_ns is None:
+        return False
+    try:
+        return int(q_ns) <= int(exec_ns) and float(bid) > 0 and float(ask) > 0
+    except (TypeError, ValueError):
+        return False
+
+
+def _keep_causal_quote(old: dict | None, new: dict) -> dict:
+    """Never overwrite a recorded causal pre-trade quote with None or a post-trade snapshot."""
+    if not _causal_quote_ok(old):
+        return new
+    if _causal_quote_ok(new) and new.get("quote_quality") == "CAUSAL_OK":
+        return new
+    kept = dict(new)
+    for field in (
+        "bid", "ask", "bid_size", "ask_size", "quote_ts", "quote_quality", "quote_age_ms",
+        "iv", "implied_volatility", "delta", "gamma", "vega", "theta", "rho", "greeks",
+        "underlying_price", "quote_source",
+    ):
+        if old.get(field) is not None:
+            kept[field] = old.get(field)
+    if old.get("quote_quality") == "CAUSAL_OK":
+        kept["quote_quality"] = "CAUSAL_OK"
+        kept["block_reason"] = old.get("block_reason")
+    return kept
+
+
 def record_key(rec: dict) -> str:
     if rec.get("event_key"):
         return str(rec["event_key"])
@@ -615,6 +647,7 @@ class RecordBook:
             if old is not None and rec.get("trade_id"):
                 rec["is_duplicate"] = True
                 rec["block_reason"] = rec.get("block_reason") or "DUPLICATE"
+            rec = _keep_causal_quote(old, rec)
             self.rows[key] = rec
             return rec
 

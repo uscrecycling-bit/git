@@ -33,6 +33,47 @@ def test_rerun_never_loses_recorded_quotes(tmp_path):
     assert pd.read_csv(tmp_path / f"option_trades/{DAY}.csv")["买价"].notna().all()
 
 
+def _print(clock, symbol="NVDA270115C00140000", price=5.0, size=10, bid=4.8, code="NVDA"):
+    row = dict.fromkeys(st.COLS)
+    row.update(日期=DAY, 时间=clock, 代码=code, 合约=symbol, 价格=price, 张数=size, 成交额=price * size * 100, 买价=bid, 卖价=None if bid is None else bid + 0.2, 推断方向="不明" if bid is None else "看多")
+    return row
+
+
+def test_intraday_rerun_merges_without_duplicates_or_clobber(tmp_path):
+    morning = pd.DataFrame([_print("10:00:00.000"), _print("10:05:00.000", bid=None)])
+    later = pd.DataFrame([_print("10:05:00.000", bid=4.9), _print("11:00:00.000")])
+    partial = pd.DataFrame([_print("11:00:00.000", bid=None)])
+    assert st.store(tmp_path, DAY, morning)
+    assert st.store(tmp_path, DAY, later)
+    got = pd.read_csv(tmp_path / f"option_trades/{DAY}.csv")
+    assert list(got.columns) == st.COLS and len(got) == 3
+    assert got.duplicated(["日期", "时间", "合约", "价格", "张数"]).sum() == 0
+    assert got.loc[got["时间"] == "10:05:00.000", "买价"].iloc[0] == 4.9
+    assert not st.store(tmp_path, DAY, partial)
+    again = pd.read_csv(tmp_path / f"option_trades/{DAY}.csv")
+    assert len(again) == 3 and again["买价"].notna().sum() == 3
+    assert st.store(tmp_path, DAY, again)
+    same = pd.read_csv(tmp_path / f"option_trades/{DAY}.csv")
+    assert len(same) == 3 and same.duplicated(["日期", "时间", "合约", "价格", "张数"]).sum() == 0
+
+
+def test_store_runs_after_the_open(monkeypatch, tmp_path):
+    now = pd.Timestamp(f"{DAY} 11:00", tz="America/New_York")
+    monkeypatch.setattr(st.pd.Timestamp, "now", lambda tz=None: now)
+    monkeypatch.setattr(st.ss, "session_schedule", lambda *a: {pd.Timestamp(DAY): (OPEN, CLOSE)})
+    monkeypatch.setattr(st.ad, "_get", lambda *a, **k: {})
+    monkeypatch.setattr(st.of, "condition_sets", lambda meta: (set(), set()))
+    monkeypatch.setattr(st.sides, "load", lambda day: {"quotes": {}, "market": [], "meta": {}, "ocim01": [], "quote_events": [], "coverage": {}})
+    monkeypatch.setattr(st.lm, "_each", lambda fn, names: ([[_print("10:30:00.000")]], []))
+    monkeypatch.setattr(st, "market_rows", lambda *a, **k: [])
+    monkeypatch.setattr(st, "persist_ocim01_archive", lambda *a, **k: {})
+    assert st.main([str(tmp_path)]) == 0
+    assert len(pd.read_csv(tmp_path / f"option_trades/{DAY}.csv")) == 1
+    monkeypatch.setattr(st.pd.Timestamp, "now", lambda tz=None: pd.Timestamp(f"{DAY} 09:00", tz="America/New_York"))
+    assert st.main([str(tmp_path)]) == 0
+    assert len(pd.read_csv(tmp_path / f"option_trades/{DAY}.csv")) == 1
+
+
 def test_names_and_no_account_access():
     assert {"SPX", "NVDA", "GOOGL"} <= set(st.names())
     src = open(st.__file__, encoding="utf-8").read()
@@ -40,18 +81,27 @@ def test_names_and_no_account_access():
 
 
 def test_whole_market_keeps_only_one_million_and_skips_the_list(monkeypatch):
-    j = "JPM270115C00300000"
+    j, d = "JPM270115C00300000", "DIA270115C00400000"
     seen = {}
     monkeypatch.setattr(st.lm, "session", lambda: None)
 
     def get(url, params, s):
         seen["asked"] = params["symbols"]
-        return {"snapshots": {j: {"dailyBar": {"t": f"{DAY}T05:00:00Z", "v": 777}}}}
+        return {"snapshots": {
+            j: {"dailyBar": {"t": f"{DAY}T05:00:00Z", "v": 777}},
+            d: {"dailyBar": {"t": f"{DAY}T05:00:00Z", "v": 888}},
+        }}
     monkeypatch.setattr(st.ad, "_get", get)
     monkeypatch.setattr(st.of, "big_trades", lambda hot, *a: [
-        {"symbol": j, "premium": m, "size": 1000, "multi": False, "time": f"{DAY}T15:0{i}:00Z", "price": m / 1e5, "codes": "I"} for i, m in enumerate((2e6, 9e5))])
-    got = st.market_rows([j, "NVDA270115C00140000", "SPXW270115C07000000", "bad"], DAY, (OPEN, CLOSE), set(), set(), {})
-    assert seen["asked"] == j and [(x["代码"], x["成交额"], x["当日总量"]) for x in got] == [("JPM", 2_000_000, 777)]
+        {"symbol": j, "premium": 2e6, "size": 1000, "multi": False, "time": f"{DAY}T15:00:00Z", "price": 20.0, "codes": "I"},
+        {"symbol": j, "premium": 9e5, "size": 1000, "multi": False, "time": f"{DAY}T15:01:00Z", "price": 9.0, "codes": "I"},
+        {"symbol": j, "premium": 2e5, "size": 1000, "multi": False, "time": f"{DAY}T15:02:00Z", "price": 2.0, "codes": "I"},
+        {"symbol": d, "premium": 9e5, "size": 1000, "multi": False, "time": f"{DAY}T15:03:00Z", "price": 9.0, "codes": "I"},
+        {"symbol": d, "premium": 1e6, "size": 1000, "multi": False, "time": f"{DAY}T15:04:00Z", "price": 10.0, "codes": "I"},
+    ])
+    got = st.market_rows([j, d, "NVDA270115C00140000", "SPXW270115C07000000", "bad"], DAY, (OPEN, CLOSE), set(), set(), {})
+    assert set(seen["asked"].split(",")) == {j, d}
+    assert [(x["代码"], x["成交额"], x["当日总量"]) for x in got] == [("JPM", 2_000_000, 777), ("JPM", 900_000, 777), ("DIA", 1_000_000, 888)]
     assert st.market_rows([], DAY, (OPEN, CLOSE), set(), set(), {}) == []
 
 

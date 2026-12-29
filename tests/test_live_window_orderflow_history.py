@@ -75,7 +75,7 @@ def test_closed_hours_fallback_loads_latest_archive_when_books_empty():
     tape.reset_stock("2026-12-28", (pd.Timestamp("2026-12-28 09:30", tz=ad.NY), pd.Timestamp("2026-12-28 16:00", tz=ad.NY)))
     tape.reset_option(DAY, BOUNDS)
     opt = dict(zip(os_.COLS, [DAY, "10:00:00.123", "NVDA", "NVDA270115C00200000", "2027-01-15", "看涨", 200, 10.0, 2000, 2_000_000, "", "I", 9.8, 10.2, "看多", 5000, "", "", ""], strict=True))
-    dark = dict(zip(ds.COLS, [DAY, "10:00:00.123", "SPY", "盘中", 700.0, 9000.0, 6_300_000, "", "", 699.9, 700.1, "偏买"], strict=True))
+    dark = dict(zip(ds.COLS, [DAY, "10:00:00.123", "SPY", "盘中", 700.0, 9000.0, 6_300_000, "", "", 699.9, 700.1, "偏买", "NBBO"], strict=True))
     files = {("option_trades", DAY): _csv(pd.DataFrame([opt])), ("darkpool_trades", DAY): _csv(pd.DataFrame([dark]))}
 
     def archive(box, day):
@@ -83,6 +83,8 @@ def test_closed_hours_fallback_loads_latest_archive_when_books_empty():
 
     tape.archive = archive
     tape.archive_list = lambda box: [DAY]
+    tape.option_live = lambda: False
+    tape.active = lambda: False
     tape.fallback_closed()
     s = tape.state()
     assert s["options"] and s["options"][0]["ticker"] == "NVDA"
@@ -139,7 +141,7 @@ def test_history_archive_day_uses_same_flow_schema(tmp_path, monkeypatch):
     tape.set_watchlist(["SPY", "NVDA", "SPX"])
     tape.opt_day = tape.day = DAY
     opt = dict(zip(os_.COLS, [DAY, "10:00:00.123", "NVDA", "NVDA270115C00200000", "2027-01-15", "看涨", 200, 10.0, 2000, 2_000_000, "", "I", 9.8, 10.2, "看多", 5000, "", "", ""], strict=True))
-    dark = dict(zip(ds.COLS, [DAY, "10:00:00.123", "SPY", "盘中", 700.0, 9000.0, 6_300_000, "", "", 699.9, 700.1, "偏买"], strict=True))
+    dark = dict(zip(ds.COLS, [DAY, "10:00:00.123", "SPY", "盘中", 700.0, 9000.0, 6_300_000, "", "", 699.9, 700.1, "偏买", "NBBO"], strict=True))
     files = {("option_trades", DAY): _csv(pd.DataFrame([opt])), ("darkpool_trades", DAY): _csv(pd.DataFrame([dark]))}
     tape.archive = lambda box, day: files.get((box, day))
     tape.archive_list = lambda box: [DAY]

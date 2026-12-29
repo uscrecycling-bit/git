@@ -438,7 +438,15 @@
               "score_eligible": false
             }
           ],
-          "intraday": null
+          "intraday": {
+            "status": "observation",
+            "as_of": "2026-12-28T16:00:00-05:00",
+            "partial_session": false,
+            "turnover_usd": 20602716181.703766,
+            "large_bar_net_usd": 3045458287.123334,
+            "large_bar_net_share": 0.14781829057218446,
+            "all_bar_net_usd": 2532431872.780901
+          }
         },
         "SA": {
           "label": "市场情绪",
@@ -636,9 +644,9 @@
       },
       "formal_score": null,
       "sqm": {
-        "status": "current",
+        "status": "stale",
         "as_of": "2026-12-24",
-        "conclusion": "— 观察（未验证信号 0 权重）",
+        "conclusion": null,
         "position_pct": 0.0,
         "source": "data/resonance_board.csv"
       },
@@ -1650,7 +1658,15 @@
               "score_eligible": false
             }
           ],
-          "intraday": null
+          "intraday": {
+            "status": "observation",
+            "as_of": "2026-12-28T16:00:00-05:00",
+            "partial_session": false,
+            "turnover_usd": 15525714159.859264,
+            "large_bar_net_usd": 2390346323.051667,
+            "large_bar_net_share": 0.1539604747607523,
+            "all_bar_net_usd": 2652845555.3679323
+          }
         },
         "SA": {
           "label": "市场情绪",
@@ -1848,9 +1864,9 @@
       },
       "formal_score": null,
       "sqm": {
-        "status": "current",
+        "status": "stale",
         "as_of": "2026-12-24",
-        "conclusion": "— 观察（未验证信号 0 权重）",
+        "conclusion": null,
         "position_pct": 0.0,
         "source": "data/resonance_board.csv"
       },
@@ -2848,7 +2864,15 @@
               "score_eligible": false
             }
           ],
-          "intraday": null
+          "intraday": {
+            "status": "observation",
+            "as_of": "2026-12-28T16:00:00-05:00",
+            "partial_session": false,
+            "turnover_usd": 5200052369.089267,
+            "large_bar_net_usd": -529832854.8618001,
+            "large_bar_net_share": -0.10188990749618058,
+            "all_bar_net_usd": -728366962.314467
+          }
         },
         "SA": {
           "label": "市场情绪",
@@ -3033,9 +3057,9 @@
       },
       "formal_score": null,
       "sqm": {
-        "status": "current",
+        "status": "stale",
         "as_of": "2026-12-24",
-        "conclusion": "— 观察（未验证信号 0 权重）",
+        "conclusion": null,
         "position_pct": 0.0,
         "source": "data/resonance_board.csv"
       },
@@ -4077,7 +4101,15 @@
               "score_eligible": false
             }
           ],
-          "intraday": null
+          "intraday": {
+            "status": "observation",
+            "as_of": "2026-12-28T16:00:00-05:00",
+            "partial_session": false,
+            "turnover_usd": 3494325867.832066,
+            "large_bar_net_usd": -706706047.947,
+            "large_bar_net_share": -0.20224388757006553,
+            "all_bar_net_usd": -249310736.85046673
+          }
         },
         "SA": {
           "label": "市场情绪",
@@ -4262,9 +4294,9 @@
       },
       "formal_score": null,
       "sqm": {
-        "status": "current",
+        "status": "stale",
         "as_of": "2026-12-24",
-        "conclusion": "— 观察（未验证信号 0 权重）",
+        "conclusion": null,
         "position_pct": 0.0,
         "source": "data/resonance_board.csv"
       },
@@ -5276,7 +5308,15 @@
               "score_eligible": false
             }
           ],
-          "intraday": null
+          "intraday": {
+            "status": "observation",
+            "as_of": "2026-12-28T16:00:00-05:00",
+            "partial_session": false,
+            "turnover_usd": 3641832991.354367,
+            "large_bar_net_usd": -143482381.07986665,
+            "large_bar_net_share": -0.039398396747047634,
+            "all_bar_net_usd": 166810002.49563336
+          }
         },
         "SA": {
           "label": "市场情绪",
@@ -5461,9 +5501,9 @@
       },
       "formal_score": null,
       "sqm": {
-        "status": "current",
+        "status": "stale",
         "as_of": "2026-12-24",
-        "conclusion": "— 观察（未验证信号 0 权重）",
+        "conclusion": null,
         "position_pct": 0.0,
         "source": "data/resonance_board.csv"
       },
@@ -6517,7 +6557,15 @@
               "score_eligible": false
             }
           ],
-          "intraday": null
+          "intraday": {
+            "status": "observation",
+            "as_of": "2026-12-28T16:00:00-05:00",
+            "partial_session": false,
+            "turnover_usd": 4013406824.3306336,
+            "large_bar_net_usd": 501079095.7616,
+            "large_bar_net_share": 0.1248513090484345,
+            "all_bar_net_usd": 632624533.6610332
+          }
         },
         "SA": {
           "label": "市场情绪",
@@ -6682,9 +6730,9 @@
       },
       "formal_score": null,
       "sqm": {
-        "status": "current",
+        "status": "stale",
         "as_of": "2026-12-24",
-        "conclusion": "— 观察（未验证信号 0 权重）",
+        "conclusion": null,
         "position_pct": 0.0,
         "source": "data/resonance_board.csv"
       },
@@ -7736,7 +7784,15 @@
               "score_eligible": false
             }
           ],
-          "intraday": null
+          "intraday": {
+            "status": "observation",
+            "as_of": "2026-12-28T16:00:00-05:00",
+            "partial_session": false,
+            "turnover_usd": 5117404194.854266,
+            "large_bar_net_usd": 98102785.22839999,
+            "large_bar_net_share": 0.019170419512112385,
+            "all_bar_net_usd": 304982536.43586636
+          }
         },
         "SA": {
           "label": "市场情绪",
@@ -7901,9 +7957,9 @@
       },
       "formal_score": null,
       "sqm": {
-        "status": "current",
+        "status": "stale",
         "as_of": "2026-12-24",
-        "conclusion": "— 观察（未验证信号 0 权重）",
+        "conclusion": null,
         "position_pct": 0.0,
         "source": "data/resonance_board.csv"
       },
@@ -8963,7 +9019,15 @@
               "score_eligible": false
             }
           ],
-          "intraday": null
+          "intraday": {
+            "status": "observation",
+            "as_of": "2026-12-28T16:00:00-05:00",
+            "partial_session": false,
+            "turnover_usd": 16350868669.134834,
+            "large_bar_net_usd": 2576539049.6442003,
+            "large_bar_net_share": 0.15757811415291195,
+            "all_bar_net_usd": 3879656225.2973003
+          }
         },
         "SA": {
           "label": "市场情绪",
@@ -9148,9 +9212,9 @@
       },
       "formal_score": null,
       "sqm": {
-        "status": "current",
+        "status": "stale",
         "as_of": "2026-12-24",
-        "conclusion": "— 观察（未验证信号 0 权重）",
+        "conclusion": null,
         "position_pct": 0.0,
         "source": "data/resonance_board.csv"
       },
@@ -10215,7 +10279,15 @@
               "score_eligible": false
             }
           ],
-          "intraday": null
+          "intraday": {
+            "status": "observation",
+            "as_of": "2026-12-28T16:00:00-05:00",
+            "partial_session": false,
+            "turnover_usd": 7028081774.8494005,
+            "large_bar_net_usd": -274410933.1976669,
+            "large_bar_net_share": -0.03904492605360259,
+            "all_bar_net_usd": -184916187.0968008
+          }
         },
         "SA": {
           "label": "市场情绪",
@@ -10405,9 +10477,9 @@
       },
       "formal_score": null,
       "sqm": {
-        "status": "current",
+        "status": "stale",
         "as_of": "2026-12-24",
-        "conclusion": "— 观察（未验证信号 0 权重）",
+        "conclusion": null,
         "position_pct": 0.0,
         "source": "data/resonance_board.csv"
       },
@@ -11418,7 +11490,15 @@
               "score_eligible": false
             }
           ],
-          "intraday": null
+          "intraday": {
+            "status": "observation",
+            "as_of": "2026-12-28T16:00:00-05:00",
+            "partial_session": false,
+            "turnover_usd": 7205028198.562965,
+            "large_bar_net_usd": 195792304.1526333,
+            "large_bar_net_share": 0.027174398039369763,
+            "all_bar_net_usd": 796678173.3209667
+          }
         },
         "SA": {
           "label": "市场情绪",
@@ -11576,9 +11656,9 @@
       },
       "formal_score": null,
       "sqm": {
-        "status": "current",
+        "status": "stale",
         "as_of": "2026-12-24",
-        "conclusion": "— 观察（未验证信号 0 权重）",
+        "conclusion": null,
         "position_pct": 0.0,
         "source": "data/resonance_board.csv"
       },
@@ -12539,7 +12619,15 @@
               "score_eligible": false
             }
           ],
-          "intraday": null
+          "intraday": {
+            "status": "observation",
+            "as_of": "2026-12-28T16:00:00-05:00",
+            "partial_session": false,
+            "turnover_usd": 5885476547.451534,
+            "large_bar_net_usd": 1142076247.373767,
+            "large_bar_net_share": 0.19404991901094168,
+            "all_bar_net_usd": 1552674350.8178663
+          }
         },
         "SA": {
           "label": "市场情绪",
@@ -12714,9 +12802,9 @@
       },
       "formal_score": null,
       "sqm": {
-        "status": "current",
+        "status": "stale",
         "as_of": "2026-12-24",
-        "conclusion": "— 观察（未验证信号 0 权重）",
+        "conclusion": null,
         "position_pct": 0.0,
         "source": "data/resonance_board.csv"
       },
@@ -13723,7 +13811,15 @@
               "score_eligible": false
             }
           ],
-          "intraday": null
+          "intraday": {
+            "status": "observation",
+            "as_of": "2026-12-28T16:00:00-05:00",
+            "partial_session": false,
+            "turnover_usd": 2532963280.565233,
+            "large_bar_net_usd": 556957647.2820001,
+            "large_bar_net_share": 0.21988382206540097,
+            "all_bar_net_usd": 563460948.7156333
+          }
         },
         "SA": {
           "label": "市场情绪",
@@ -13855,9 +13951,9 @@
       },
       "formal_score": null,
       "sqm": {
-        "status": "current",
+        "status": "stale",
         "as_of": "2026-12-24",
-        "conclusion": "— 观察（未验证信号 0 权重）",
+        "conclusion": null,
         "position_pct": 0.0,
         "source": "data/resonance_board.csv"
       },
@@ -14782,7 +14878,15 @@
               "score_eligible": false
             }
           ],
-          "intraday": null
+          "intraday": {
+            "status": "observation",
+            "as_of": "2026-12-28T16:00:00-05:00",
+            "partial_session": false,
+            "turnover_usd": 239323929.83350006,
+            "large_bar_net_usd": 8340598.626133338,
+            "large_bar_net_share": 0.03485066717705986,
+            "all_bar_net_usd": -4040519.619566649
+          }
         },
         "SA": {
           "label": "市场情绪",
@@ -14945,9 +15049,9 @@
       },
       "formal_score": null,
       "sqm": {
-        "status": "current",
+        "status": "stale",
         "as_of": "2026-12-24",
-        "conclusion": "— 观察（未验证信号 0 权重）",
+        "conclusion": null,
         "position_pct": 0.0,
         "source": "data/resonance_board.csv"
       },
@@ -15977,7 +16081,15 @@
               "score_eligible": false
             }
           ],
-          "intraday": null
+          "intraday": {
+            "status": "observation",
+            "as_of": "2026-12-28T16:00:00-05:00",
+            "partial_session": false,
+            "turnover_usd": 15063255872.184732,
+            "large_bar_net_usd": 3504434675.1430326,
+            "large_bar_net_share": 0.2326478886688897,
+            "all_bar_net_usd": 3928831604.337467
+          }
         },
         "SA": {
           "label": "市场情绪",
@@ -16161,10 +16273,10 @@
         ]
       },
       "sqm": {
-        "status": "current",
+        "status": "stale",
         "as_of": "2026-12-24",
-        "conclusion": "✅ 买（价值因子），闸门减半",
-        "position_pct": 0.57,
+        "conclusion": null,
+        "position_pct": 0.0,
         "source": "data/resonance_board.csv"
       },
       "analysis": {
@@ -17214,7 +17326,15 @@
               "score_eligible": false
             }
           ],
-          "intraday": null
+          "intraday": {
+            "status": "observation",
+            "as_of": "2026-12-28T16:00:00-05:00",
+            "partial_session": false,
+            "turnover_usd": 856968621.0808002,
+            "large_bar_net_usd": 138072804.87586668,
+            "large_bar_net_share": 0.16111769028570808,
+            "all_bar_net_usd": 92109104.20373338
+          }
         },
         "SA": {
           "label": "市场情绪",
@@ -17380,9 +17500,9 @@
       },
       "formal_score": null,
       "sqm": {
-        "status": "current",
+        "status": "stale",
         "as_of": "2026-12-24",
-        "conclusion": "— 观察（未验证信号 0 权重）",
+        "conclusion": null,
         "position_pct": 0.0,
         "source": "data/resonance_board.csv"
       },
@@ -18394,7 +18514,15 @@
               "score_eligible": false
             }
           ],
-          "intraday": null
+          "intraday": {
+            "status": "observation",
+            "as_of": "2026-12-28T16:00:00-05:00",
+            "partial_session": false,
+            "turnover_usd": 2444413690.6591663,
+            "large_bar_net_usd": 135174128.24746662,
+            "large_bar_net_share": 0.05529920273479374,
+            "all_bar_net_usd": 236215972.93190026
+          }
         },
         "SA": {
           "label": "市场情绪",
@@ -18532,9 +18660,9 @@
       },
       "formal_score": null,
       "sqm": {
-        "status": "current",
+        "status": "stale",
         "as_of": "2026-12-24",
-        "conclusion": "— 观察（未验证信号 0 权重）",
+        "conclusion": null,
         "position_pct": 0.0,
         "source": "data/resonance_board.csv"
       },
@@ -19503,7 +19631,15 @@
               "score_eligible": false
             }
           ],
-          "intraday": null
+          "intraday": {
+            "status": "observation",
+            "as_of": "2026-12-28T16:00:00-05:00",
+            "partial_session": false,
+            "turnover_usd": 341227201.60359997,
+            "large_bar_net_usd": -19023303.462366663,
+            "large_bar_net_share": -0.05574966876311881,
+            "all_bar_net_usd": 9529353.461400002
+          }
         },
         "SA": {
           "label": "市场情绪",
@@ -19655,9 +19791,9 @@
       },
       "formal_score": null,
       "sqm": {
-        "status": "current",
+        "status": "stale",
         "as_of": "2026-12-24",
-        "conclusion": "— 观察（未验证信号 0 权重）",
+        "conclusion": null,
         "position_pct": 0.0,
         "source": "data/resonance_board.csv"
       },
@@ -20617,7 +20753,15 @@
               "score_eligible": false
             }
           ],
-          "intraday": null
+          "intraday": {
+            "status": "observation",
+            "as_of": "2026-12-28T16:00:00-05:00",
+            "partial_session": false,
+            "turnover_usd": 1144536604.7158,
+            "large_bar_net_usd": -139240079.65309995,
+            "large_bar_net_share": -0.12165629223162737,
+            "all_bar_net_usd": -127617350.16960013
+          }
         },
         "SA": {
           "label": "市场情绪",
@@ -20781,9 +20925,9 @@
       },
       "formal_score": null,
       "sqm": {
-        "status": "current",
+        "status": "stale",
         "as_of": "2026-12-24",
-        "conclusion": "— 观察（未验证信号 0 权重）",
+        "conclusion": null,
         "position_pct": 0.0,
         "source": "data/resonance_board.csv"
       },
@@ -21777,7 +21921,15 @@
               "score_eligible": false
             }
           ],
-          "intraday": null
+          "intraday": {
+            "status": "observation",
+            "as_of": "2026-12-28T16:00:00-05:00",
+            "partial_session": false,
+            "turnover_usd": 832483190.8413334,
+            "large_bar_net_usd": 28983277.403800026,
+            "large_bar_net_share": 0.03481545059727707,
+            "all_bar_net_usd": 96763968.3539334
+          }
         },
         "SA": {
           "label": "市场情绪",
@@ -21930,9 +22082,9 @@
       },
       "formal_score": null,
       "sqm": {
-        "status": "current",
+        "status": "stale",
         "as_of": "2026-12-24",
-        "conclusion": "— 观察（未验证信号 0 权重）",
+        "conclusion": null,
         "position_pct": 0.0,
         "source": "data/resonance_board.csv"
       },
@@ -22901,7 +23053,15 @@
               "score_eligible": false
             }
           ],
-          "intraday": null
+          "intraday": {
+            "status": "observation",
+            "as_of": "2026-12-28T16:00:00-05:00",
+            "partial_session": false,
+            "turnover_usd": 858679939.6478333,
+            "large_bar_net_usd": 106587148.73363334,
+            "large_bar_net_share": 0.12412907745037978,
+            "all_bar_net_usd": 219187102.56483328
+          }
         },
         "SA": {
           "label": "市场情绪",
@@ -23059,9 +23219,9 @@
       },
       "formal_score": null,
       "sqm": {
-        "status": "current",
+        "status": "stale",
         "as_of": "2026-12-24",
-        "conclusion": "— 观察（未验证信号 0 权重）",
+        "conclusion": null,
         "position_pct": 0.0,
         "source": "data/resonance_board.csv"
       },
@@ -24101,7 +24261,15 @@
               "score_eligible": false
             }
           ],
-          "intraday": null
+          "intraday": {
+            "status": "observation",
+            "as_of": "2026-12-28T16:00:00-05:00",
+            "partial_session": false,
+            "turnover_usd": 490653235.93326664,
+            "large_bar_net_usd": 66160039.07123335,
+            "large_bar_net_share": 0.13484072706743896,
+            "all_bar_net_usd": 44794775.944599986
+          }
         },
         "SA": {
           "label": "市场情绪",
@@ -24268,10 +24436,10 @@
         ]
       },
       "sqm": {
-        "status": "current",
+        "status": "stale",
         "as_of": "2026-12-24",
-        "conclusion": "✅ 买（价值因子），闸门减半",
-        "position_pct": 0.57,
+        "conclusion": null,
+        "position_pct": 0.0,
         "source": "data/resonance_board.csv"
       },
       "analysis": {
@@ -25290,7 +25458,15 @@
               "score_eligible": false
             }
           ],
-          "intraday": null
+          "intraday": {
+            "status": "observation",
+            "as_of": "2026-12-28T16:00:00-05:00",
+            "partial_session": false,
+            "turnover_usd": 749847913.9110333,
+            "large_bar_net_usd": 136158578.1342,
+            "large_bar_net_share": 0.18158159222451972,
+            "all_bar_net_usd": 135230308.9806999
+          }
         },
         "SA": {
           "label": "市场情绪",
@@ -25448,9 +25624,9 @@
       },
       "formal_score": null,
       "sqm": {
-        "status": "current",
+        "status": "stale",
         "as_of": "2026-12-24",
-        "conclusion": "— 观察（未验证信号 0 权重）",
+        "conclusion": null,
         "position_pct": 0.0,
         "source": "data/resonance_board.csv"
       },
@@ -26477,7 +26653,15 @@
               "score_eligible": false
             }
           ],
-          "intraday": null
+          "intraday": {
+            "status": "observation",
+            "as_of": "2026-12-28T16:00:00-05:00",
+            "partial_session": false,
+            "turnover_usd": 351448445.8506333,
+            "large_bar_net_usd": -81553859.97309999,
+            "large_bar_net_share": -0.23205070597398697,
+            "all_bar_net_usd": -79573640.5445
+          }
         },
         "SA": {
           "label": "市场情绪",
@@ -26640,9 +26824,9 @@
       },
       "formal_score": null,
       "sqm": {
-        "status": "current",
+        "status": "stale",
         "as_of": "2026-12-24",
-        "conclusion": "— 观察（未验证信号 0 权重）",
+        "conclusion": null,
         "position_pct": 0.0,
         "source": "data/resonance_board.csv"
       },
@@ -27653,7 +27837,15 @@
               "score_eligible": false
             }
           ],
-          "intraday": null
+          "intraday": {
+            "status": "observation",
+            "as_of": "2026-12-28T16:00:00-05:00",
+            "partial_session": false,
+            "turnover_usd": 110751957.94096667,
+            "large_bar_net_usd": 5360317.287333336,
+            "large_bar_net_share": 0.04839930044569061,
+            "all_bar_net_usd": 2294869.64783334
+          }
         },
         "SA": {
           "label": "市场情绪",
@@ -27811,9 +28003,9 @@
       },
       "formal_score": null,
       "sqm": {
-        "status": "current",
+        "status": "stale",
         "as_of": "2026-12-24",
-        "conclusion": "— 观察（未验证信号 0 权重）",
+        "conclusion": null,
         "position_pct": 0.0,
         "source": "data/resonance_board.csv"
       },
@@ -28833,7 +29025,15 @@
               "score_eligible": false
             }
           ],
-          "intraday": null
+          "intraday": {
+            "status": "observation",
+            "as_of": "2026-12-28T16:00:00-05:00",
+            "partial_session": false,
+            "turnover_usd": 113879995.12813334,
+            "large_bar_net_usd": 21895864.145533334,
+            "large_bar_net_share": 0.19227138287894163,
+            "all_bar_net_usd": 47848428.82620001
+          }
         },
         "SA": {
           "label": "市场情绪",
@@ -28990,9 +29190,9 @@
       },
       "formal_score": null,
       "sqm": {
-        "status": "current",
+        "status": "stale",
         "as_of": "2026-12-24",
-        "conclusion": "— 观察（未验证信号 0 权重）",
+        "conclusion": null,
         "position_pct": 0.0,
         "source": "data/resonance_board.csv"
       },
@@ -29957,7 +30157,15 @@
               "score_eligible": false
             }
           ],
-          "intraday": null
+          "intraday": {
+            "status": "observation",
+            "as_of": "2026-12-28T16:00:00-05:00",
+            "partial_session": false,
+            "turnover_usd": 249368266.93863338,
+            "large_bar_net_usd": 66177971.4008,
+            "large_bar_net_share": 0.2653824891724721,
+            "all_bar_net_usd": 53103882.58430001
+          }
         },
         "SA": {
           "label": "市场情绪",
@@ -30124,10 +30332,10 @@
         ]
       },
       "sqm": {
-        "status": "current",
+        "status": "stale",
         "as_of": "2026-12-24",
-        "conclusion": "✅ 买（价值因子），闸门减半",
-        "position_pct": 0.57,
+        "conclusion": null,
+        "position_pct": 0.0,
         "source": "data/resonance_board.csv"
       },
       "analysis": {
@@ -31143,7 +31351,15 @@
               "score_eligible": false
             }
           ],
-          "intraday": null
+          "intraday": {
+            "status": "observation",
+            "as_of": "2026-12-28T16:00:00-05:00",
+            "partial_session": false,
+            "turnover_usd": 1053530667.2444667,
+            "large_bar_net_usd": 209234336.61143333,
+            "large_bar_net_share": 0.19860298624119835,
+            "all_bar_net_usd": 387023345.39633334
+          }
         },
         "SA": {
           "label": "市场情绪",
@@ -31301,9 +31517,9 @@
       },
       "formal_score": null,
       "sqm": {
-        "status": "current",
+        "status": "stale",
         "as_of": "2026-12-24",
-        "conclusion": "— 观察（未验证信号 0 权重）",
+        "conclusion": null,
         "position_pct": 0.0,
         "source": "data/resonance_board.csv"
       },
@@ -32324,7 +32540,15 @@
               "score_eligible": false
             }
           ],
-          "intraday": null
+          "intraday": {
+            "status": "observation",
+            "as_of": "2026-12-28T16:00:00-05:00",
+            "partial_session": false,
+            "turnover_usd": 286390668.2385,
+            "large_bar_net_usd": -23547583.07720001,
+            "large_bar_net_share": -0.08222189368820526,
+            "all_bar_net_usd": -43207316.85153331
+          }
         },
         "SA": {
           "label": "市场情绪",
@@ -32482,9 +32706,9 @@
       },
       "formal_score": null,
       "sqm": {
-        "status": "current",
+        "status": "stale",
         "as_of": "2026-12-24",
-        "conclusion": "— 观察（未验证信号 0 权重）",
+        "conclusion": null,
         "position_pct": 0.0,
         "source": "data/resonance_board.csv"
       },
@@ -33496,7 +33720,15 @@
               "score_eligible": false
             }
           ],
-          "intraday": null
+          "intraday": {
+            "status": "observation",
+            "as_of": "2026-12-28T16:00:00-05:00",
+            "partial_session": false,
+            "turnover_usd": 576998738.087,
+            "large_bar_net_usd": 71800503.34003332,
+            "large_bar_net_share": 0.12443788625618663,
+            "all_bar_net_usd": 71826765.0113667
+          }
         },
         "SA": {
           "label": "市场情绪",
@@ -33664,9 +33896,9 @@
       },
       "formal_score": null,
       "sqm": {
-        "status": "current",
+        "status": "stale",
         "as_of": "2026-12-24",
-        "conclusion": "— 观察（未验证信号 0 权重）",
+        "conclusion": null,
         "position_pct": 0.0,
         "source": "data/resonance_board.csv"
       },
@@ -34682,7 +34914,15 @@
               "score_eligible": false
             }
           ],
-          "intraday": null
+          "intraday": {
+            "status": "observation",
+            "as_of": "2026-12-28T16:00:00-05:00",
+            "partial_session": false,
+            "turnover_usd": 615391962.1809666,
+            "large_bar_net_usd": -149388654.72349998,
+            "large_bar_net_share": -0.24275366580035,
+            "all_bar_net_usd": -162565975.47536665
+          }
         },
         "SA": {
           "label": "市场情绪",
@@ -34850,9 +35090,9 @@
       },
       "formal_score": null,
       "sqm": {
-        "status": "current",
+        "status": "stale",
         "as_of": "2026-12-24",
-        "conclusion": "— 观察（未验证信号 0 权重）",
+        "conclusion": null,
         "position_pct": 0.0,
         "source": "data/resonance_board.csv"
       },
@@ -35874,7 +36114,15 @@
               "score_eligible": false
             }
           ],
-          "intraday": null
+          "intraday": {
+            "status": "observation",
+            "as_of": "2026-12-28T16:00:00-05:00",
+            "partial_session": false,
+            "turnover_usd": 981091079.2704666,
+            "large_bar_net_usd": -209118049.24346668,
+            "large_bar_net_share": -0.2131484565112605,
+            "all_bar_net_usd": -290149905.8158667
+          }
         },
         "SA": {
           "label": "市场情绪",
@@ -36032,9 +36280,9 @@
       },
       "formal_score": null,
       "sqm": {
-        "status": "current",
+        "status": "stale",
         "as_of": "2026-12-24",
-        "conclusion": "— 观察（未验证信号 0 权重）",
+        "conclusion": null,
         "position_pct": 0.0,
         "source": "data/resonance_board.csv"
       },
@@ -37040,7 +37288,15 @@
               "score_eligible": false
             }
           ],
-          "intraday": null
+          "intraday": {
+            "status": "observation",
+            "as_of": "2026-12-28T16:00:00-05:00",
+            "partial_session": false,
+            "turnover_usd": 1070089155.6113669,
+            "large_bar_net_usd": -66770930.116066694,
+            "large_bar_net_share": -0.06239753927598575,
+            "all_bar_net_usd": -34917119.72083342
+          }
         },
         "SA": {
           "label": "市场情绪",
@@ -37198,9 +37454,9 @@
       },
       "formal_score": null,
       "sqm": {
-        "status": "current",
+        "status": "stale",
         "as_of": "2026-12-24",
-        "conclusion": "— 观察（未验证信号 0 权重）",
+        "conclusion": null,
         "position_pct": 0.0,
         "source": "data/resonance_board.csv"
       },
@@ -38222,7 +38478,15 @@
               "score_eligible": false
             }
           ],
-          "intraday": null
+          "intraday": {
+            "status": "observation",
+            "as_of": "2026-12-28T16:00:00-05:00",
+            "partial_session": false,
+            "turnover_usd": 828059535.1241333,
+            "large_bar_net_usd": 174967784.84479997,
+            "large_bar_net_share": 0.2112985569552928,
+            "all_bar_net_usd": 150125978.23393333
+          }
         },
         "SA": {
           "label": "市场情绪",
@@ -38383,10 +38647,10 @@
         ]
       },
       "sqm": {
-        "status": "current",
+        "status": "stale",
         "as_of": "2026-12-24",
-        "conclusion": "✅ 买（价值因子），闸门减半",
-        "position_pct": 0.57,
+        "conclusion": null,
+        "position_pct": 0.0,
         "source": "data/resonance_board.csv"
       },
       "analysis": {
@@ -39387,7 +39651,15 @@
               "score_eligible": false
             }
           ],
-          "intraday": null
+          "intraday": {
+            "status": "observation",
+            "as_of": "2026-12-28T16:00:00-05:00",
+            "partial_session": false,
+            "turnover_usd": 481243835.16963327,
+            "large_bar_net_usd": 23008296.16356667,
+            "large_bar_net_share": 0.047810059022276086,
+            "all_bar_net_usd": 99805006.66896665
+          }
         },
         "SA": {
           "label": "市场情绪",
@@ -39539,9 +39811,9 @@
       },
       "formal_score": null,
       "sqm": {
-        "status": "current",
+        "status": "stale",
         "as_of": "2026-12-24",
-        "conclusion": "— 观察（未验证信号 0 权重）",
+        "conclusion": null,
         "position_pct": 0.0,
         "source": "data/resonance_board.csv"
       },
@@ -40557,7 +40829,15 @@
               "score_eligible": false
             }
           ],
-          "intraday": null
+          "intraday": {
+            "status": "observation",
+            "as_of": "2026-12-28T16:00:00-05:00",
+            "partial_session": false,
+            "turnover_usd": 403960143.7718,
+            "large_bar_net_usd": 12340603.354133338,
+            "large_bar_net_share": 0.03054906169432555,
+            "all_bar_net_usd": -27218232.305666625
+          }
         },
         "SA": {
           "label": "市场情绪",
@@ -40720,9 +41000,9 @@
       },
       "formal_score": null,
       "sqm": {
-        "status": "current",
+        "status": "stale",
         "as_of": "2026-12-24",
-        "conclusion": "— 观察（未验证信号 0 权重）",
+        "conclusion": null,
         "position_pct": 0.0,
         "source": "data/resonance_board.csv"
       },
@@ -41728,7 +42008,15 @@
               "score_eligible": false
             }
           ],
-          "intraday": null
+          "intraday": {
+            "status": "observation",
+            "as_of": "2026-12-28T16:00:00-05:00",
+            "partial_session": false,
+            "turnover_usd": 121748960.08373336,
+            "large_bar_net_usd": -28626334.543966666,
+            "large_bar_net_share": -0.23512590599770858,
+            "all_bar_net_usd": -34440837.48959999
+          }
         },
         "SA": {
           "label": "市场情绪",
@@ -41886,9 +42174,9 @@
       },
       "formal_score": null,
       "sqm": {
-        "status": "current",
+        "status": "stale",
         "as_of": "2026-12-24",
-        "conclusion": "— 观察（未验证信号 0 权重）",
+        "conclusion": null,
         "position_pct": 0.0,
         "source": "data/resonance_board.csv"
       },
@@ -42920,7 +43208,15 @@
               "score_eligible": false
             }
           ],
-          "intraday": null
+          "intraday": {
+            "status": "observation",
+            "as_of": "2026-12-28T16:00:00-05:00",
+            "partial_session": false,
+            "turnover_usd": 184755677.0392,
+            "large_bar_net_usd": 26520217.406666666,
+            "large_bar_net_share": 0.14354209749690028,
+            "all_bar_net_usd": 6053615.973866656
+          }
         },
         "SA": {
           "label": "市场情绪",
@@ -43077,9 +43373,9 @@
       },
       "formal_score": null,
       "sqm": {
-        "status": "current",
+        "status": "stale",
         "as_of": "2026-12-24",
-        "conclusion": "— 观察（未验证信号 0 权重）",
+        "conclusion": null,
         "position_pct": 0.0,
         "source": "data/resonance_board.csv"
       },
@@ -44021,7 +44317,15 @@
               "score_eligible": false
             }
           ],
-          "intraday": null
+          "intraday": {
+            "status": "observation",
+            "as_of": "2026-12-28T16:00:00-05:00",
+            "partial_session": false,
+            "turnover_usd": 141626977.65586665,
+            "large_bar_net_usd": -77242.87033333257,
+            "large_bar_net_share": -0.0005453965876545196,
+            "all_bar_net_usd": 6641311.744066663
+          }
         },
         "SA": {
           "label": "市场情绪",
@@ -44178,9 +44482,9 @@
       },
       "formal_score": null,
       "sqm": {
-        "status": "current",
+        "status": "stale",
         "as_of": "2026-12-24",
-        "conclusion": "— 观察（未验证信号 0 权重）",
+        "conclusion": null,
         "position_pct": 0.0,
         "source": "data/resonance_board.csv"
       },
@@ -45127,7 +45431,15 @@
               "score_eligible": false
             }
           ],
-          "intraday": null
+          "intraday": {
+            "status": "observation",
+            "as_of": "2026-12-28T16:00:00-05:00",
+            "partial_session": false,
+            "turnover_usd": 75778319.98096666,
+            "large_bar_net_usd": 19929418.558433335,
+            "large_bar_net_share": 0.2629963103357139,
+            "all_bar_net_usd": 20938947.41526667
+          }
         },
         "SA": {
           "label": "市场情绪",
@@ -45284,9 +45596,9 @@
       },
       "formal_score": null,
       "sqm": {
-        "status": "current",
+        "status": "stale",
         "as_of": "2026-12-24",
-        "conclusion": "— 观察（未验证信号 0 权重）",
+        "conclusion": null,
         "position_pct": 0.0,
         "source": "data/resonance_board.csv"
       },
@@ -46233,7 +46545,15 @@
               "score_eligible": false
             }
           ],
-          "intraday": null
+          "intraday": {
+            "status": "observation",
+            "as_of": "2026-12-28T16:00:00-05:00",
+            "partial_session": false,
+            "turnover_usd": 100671732.39973333,
+            "large_bar_net_usd": 5610348.6142,
+            "large_bar_net_share": 0.05572913548287027,
+            "all_bar_net_usd": 6606427.3697
+          }
         },
         "SA": {
           "label": "市场情绪",
@@ -46394,9 +46714,9 @@
       },
       "formal_score": null,
       "sqm": {
-        "status": "current",
+        "status": "stale",
         "as_of": "2026-12-24",
-        "conclusion": "— 观察（未验证信号 0 权重）",
+        "conclusion": null,
         "position_pct": 0.0,
         "source": "data/resonance_board.csv"
       },
@@ -47376,7 +47696,15 @@
               "score_eligible": false
             }
           ],
-          "intraday": null
+          "intraday": {
+            "status": "observation",
+            "as_of": "2026-12-28T16:00:00-05:00",
+            "partial_session": false,
+            "turnover_usd": 415952071.3244667,
+            "large_bar_net_usd": 6074461.700666666,
+            "large_bar_net_share": 0.014603753940506848,
+            "all_bar_net_usd": 59055402.15386665
+          }
         },
         "SA": {
           "label": "市场情绪",
@@ -47539,9 +47867,9 @@
       },
       "formal_score": null,
       "sqm": {
-        "status": "current",
+        "status": "stale",
         "as_of": "2026-12-24",
-        "conclusion": "— 观察（未验证信号 0 权重）",
+        "conclusion": null,
         "position_pct": 0.0,
         "source": "data/resonance_board.csv"
       },
@@ -48540,7 +48868,15 @@
               "score_eligible": false
             }
           ],
-          "intraday": null
+          "intraday": {
+            "status": "observation",
+            "as_of": "2026-12-28T16:00:00-05:00",
+            "partial_session": false,
+            "turnover_usd": 503133010.3039333,
+            "large_bar_net_usd": 25401456.476400018,
+            "large_bar_net_share": 0.05048656310794529,
+            "all_bar_net_usd": -10863298.380400091
+          }
         },
         "SA": {
           "label": "市场情绪",
@@ -48697,9 +49033,9 @@
       },
       "formal_score": null,
       "sqm": {
-        "status": "current",
+        "status": "stale",
         "as_of": "2026-12-24",
-        "conclusion": "— 观察（未验证信号 0 权重）",
+        "conclusion": null,
         "position_pct": 0.0,
         "source": "data/resonance_board.csv"
       },
@@ -49686,7 +50022,15 @@
               "score_eligible": false
             }
           ],
-          "intraday": null
+          "intraday": {
+            "status": "observation",
+            "as_of": "2026-12-28T16:00:00-05:00",
+            "partial_session": false,
+            "turnover_usd": 138660736.753,
+            "large_bar_net_usd": 19960209.912866667,
+            "large_bar_net_share": 0.1439499773351292,
+            "all_bar_net_usd": 14939084.83266668
+          }
         },
         "SA": {
           "label": "市场情绪",
@@ -49853,9 +50197,9 @@
       },
       "formal_score": null,
       "sqm": {
-        "status": "current",
+        "status": "stale",
         "as_of": "2026-12-24",
-        "conclusion": "— 观察（未验证信号 0 权重）",
+        "conclusion": null,
         "position_pct": 0.0,
         "source": "data/resonance_board.csv"
       },
@@ -50855,7 +51199,15 @@
               "score_eligible": false
             }
           ],
-          "intraday": null
+          "intraday": {
+            "status": "observation",
+            "as_of": "2026-12-28T16:00:00-05:00",
+            "partial_session": false,
+            "turnover_usd": 96127314.90646666,
+            "large_bar_net_usd": 7535082.604133328,
+            "large_bar_net_share": 0.07838648787251655,
+            "all_bar_net_usd": -251857.5677333176
+          }
         },
         "SA": {
           "label": "市场情绪",
@@ -51012,9 +51364,9 @@
       },
       "formal_score": null,
       "sqm": {
-        "status": "current",
+        "status": "stale",
         "as_of": "2026-12-24",
-        "conclusion": "— 观察（未验证信号 0 权重）",
+        "conclusion": null,
         "position_pct": 0.0,
         "source": "data/resonance_board.csv"
       },
@@ -51947,7 +52299,15 @@
               "score_eligible": false
             }
           ],
-          "intraday": null
+          "intraday": {
+            "status": "observation",
+            "as_of": "2026-12-28T16:00:00-05:00",
+            "partial_session": false,
+            "turnover_usd": 26007545.043700002,
+            "large_bar_net_usd": 832517.2685333337,
+            "large_bar_net_share": 0.032010605658260714,
+            "all_bar_net_usd": 644702.9482333343
+          }
         },
         "SA": {
           "label": "市场情绪",
@@ -52104,9 +52464,9 @@
       },
       "formal_score": null,
       "sqm": {
-        "status": "current",
+        "status": "stale",
         "as_of": "2026-12-24",
-        "conclusion": "— 观察（未验证信号 0 权重）",
+        "conclusion": null,
         "position_pct": 0.0,
         "source": "data/resonance_board.csv"
       },
@@ -52936,7 +53296,7 @@
   "unavailable": [],
   "intraday": {
     "source": "Alpaca SIP 5Min volume proxy",
-    "checked_at": "2026-12-26T06:01:19.112911-05:00",
-    "status": "missing"
+    "checked_at": "2026-12-28T21:55:27.714192-05:00",
+    "status": "observation"
   }
 }
