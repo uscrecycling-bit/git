@@ -55,6 +55,7 @@ def test_windows_workflows_checkout_or_use_token_instead_of_bare_raw_download():
     assert "actions/checkout@v4" in SETUP_WF
     assert "GITHUB_TOKEN" in SETUP_WF
     assert "sparse-checkout" in WINDOW_WF and "sparse-checkout" in SETUP_WF
+    assert "core.protectNTFS false" in WINDOW_WF and "core.protectNTFS false" in SETUP_WF
     assert 'irm "https://raw.githubusercontent.com' not in SETUP_WF
     # Original install, open, update, and rollback checks stay.
     assert "install failed" in WINDOW_WF

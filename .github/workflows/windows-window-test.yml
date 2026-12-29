@@ -16,6 +16,9 @@ jobs:
       REF: ${{ github.head_ref }}
       GITHUB_TOKEN: ${{ github.token }}
     steps:
+      - name: allow Windows reserved names before checkout
+        shell: powershell
+        run: git config --global core.protectNTFS false
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.event.pull_request.head.sha }}

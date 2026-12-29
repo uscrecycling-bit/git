@@ -13,7 +13,10 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 15
     steps:
-      # 稀疏检出，避开 Windows 不能写的 data/kline/CON.csv；安装脚本仍走原来的 git clone / 更新。
+      # 稀疏检出仍会碰到 data/flow/CON.csv 这类 Windows 保留名；先关掉 protectNTFS。
+      - name: allow Windows reserved names before checkout
+        shell: powershell
+        run: git config --global core.protectNTFS false
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.event.pull_request.head.sha }}
