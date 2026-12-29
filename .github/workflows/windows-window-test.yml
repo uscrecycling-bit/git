@@ -28,6 +28,7 @@ jobs:
             windows
             shared
             research
+            tests
             focus.txt
           sparse-checkout-cone-mode: true
       - name: download branch against local server
