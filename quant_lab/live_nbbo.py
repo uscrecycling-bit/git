@@ -416,9 +416,34 @@ def lookup_causal_quote(
     max_age_ms: float | None = OCIM_QUOTE_AGE_MS,
 ) -> list | None:
     """Scan a Tape.quotes deque of (quote_row, recorded_ns) for the causal NBBO."""
+    chosen, _recv = lookup_causal_quote_with_recv(history, trade_ns, max_age_ms=max_age_ms)
+    return chosen
+
+
+def lookup_causal_quote_with_recv(
+    history,
+    trade_ns: int,
+    *,
+    max_age_ms: float | None = OCIM_QUOTE_AGE_MS,
+) -> tuple[list | None, int | None]:
+    """Same causal scan as lookup_causal_quote, plus the local receive timestamp.
+
+    recorded_ns is Nautilus-style ts_init / Cryptofeed receipt_timestamp: when
+    this process stored the quote. It is never used as the causal gate;
+    quote_ts <= trade_ts remains the only match rule.
+    """
     chosen = None
+    chosen_recv = None
     for item in list(history or ()):
-        row = item[0] if isinstance(item, tuple) and item and isinstance(item[0], (list, tuple, dict)) else item
+        recorded_ns = None
+        row = item
+        if isinstance(item, tuple) and item and isinstance(item[0], (list, tuple, dict)):
+            row = item[0]
+            if len(item) > 1 and item[1] is not None:
+                try:
+                    recorded_ns = int(item[1])
+                except (TypeError, ValueError):
+                    recorded_ns = None
         if isinstance(row, dict):
             parsed = parse_latest_quote(row)
             if not parsed:
@@ -436,13 +461,14 @@ def lookup_causal_quote(
             continue
         if chosen is None or int(q_ns) >= int(chosen[2]):
             chosen = [float(bid), float(ask), int(q_ns)]
+            chosen_recv = recorded_ns
     if chosen is None:
-        return None
+        return None, None
     if max_age_ms is not None:
         age_ms = (int(trade_ns) - int(chosen[2])) / 1_000_000.0
         if age_ms > float(max_age_ms):
-            return None
-    return chosen
+            return None, None
+    return chosen, chosen_recv
 
 
 def append_quote_history(store: dict, symbol: str, packed: list, recorded_ns: int, maxlen: int = QUOTE_HISTORY_MAX) -> None:

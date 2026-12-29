@@ -518,12 +518,17 @@ def _keep_causal_quote(old: dict | None, new: dict) -> dict:
     if not _causal_quote_ok(old):
         return new
     if _causal_quote_ok(new) and new.get("quote_quality") == "CAUSAL_OK":
-        return new
+        kept = dict(new)
+        for field in ("quote_received_at", "trade_received_at", "received_at"):
+            if kept.get(field) is None and old.get(field) is not None:
+                kept[field] = old.get(field)
+        return kept
     kept = dict(new)
     for field in (
         "bid", "ask", "bid_size", "ask_size", "quote_ts", "quote_quality", "quote_age_ms",
         "iv", "implied_volatility", "delta", "gamma", "vega", "theta", "rho", "greeks",
         "underlying_price", "quote_source",
+        "quote_received_at", "trade_received_at", "received_at",
     ):
         if old.get(field) is not None:
             kept[field] = old.get(field)

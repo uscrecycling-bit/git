@@ -1641,6 +1641,13 @@ class Tape:
             history = list(self.quotes.get(contract, ()))
         return nbbo.lookup_causal_quote(history, int(trade_ts), max_age_ms=max_age_ms)
 
+    def lookup_causal_quote_recv(self, contract: str, trade_ts: int, max_age_ms: float | None = PRIOR_QUOTE_MAX_MS) -> int | None:
+        """Local receive timestamp of the causal window quote, if the ring stored one."""
+        with self._quotes_lock:
+            history = list(self.quotes.get(contract, ()))
+        _quote, recv = nbbo.lookup_causal_quote_with_recv(history, int(trade_ts), max_age_ms=max_age_ms)
+        return recv
+
     def quote(self, symbol: str, ns: int, price: float, size: float) -> list | None:
         """Causal NBBO: recorded or window quote only if quote time <= trade time.
 
@@ -2191,11 +2198,12 @@ class Tape:
                 sizes[c] = (q.get("bs", q.get("bid_size")), q.get("as", q.get("ask_size")))
         if not got:
             return
-        # 用行情自己的时间，不用电脑时钟：电脑慢几秒也不会判错
+        # 因果匹配仍用行情自己的 quote_ts；环上另记本机收到时刻，供 OCIM-01 双时间戳。
+        recv_ns = time.time_ns()
         self.market_ns = max([self.market_ns, *(q[2] for q in got.values())])
         with self._quotes_lock:
             for c, q in got.items():
-                nbbo.append_quote_history(self.quotes, c, q, self.market_ns)
+                nbbo.append_quote_history(self.quotes, c, q, recv_ns)
                 if c in sizes:
                     self.quote_sizes[c] = sizes[c]
             self._quote_gen += 1
@@ -2204,10 +2212,11 @@ class Tape:
         """Store valid snapshot latestQuote rows into the causal ring. Never invents a quote."""
         n = 0
         latest = self.market_ns
+        recv_ns = time.time_ns()
         with self._quotes_lock:
             for symbol, parsed in nbbo.parse_snapshot_quotes(snapshots):
                 packed = [parsed["bid"], parsed["ask"], parsed["quote_ts"]]
-                nbbo.append_quote_history(self.quotes, symbol, packed, parsed["quote_ts"])
+                nbbo.append_quote_history(self.quotes, symbol, packed, recv_ns)
                 self.quote_sizes[symbol] = (parsed.get("bid_size"), parsed.get("ask_size"))
                 self._store_pit(symbol, parsed)
                 self.prewarmed.add(symbol)
@@ -2720,6 +2729,20 @@ class Tape:
             bid = ask = q_ns = None
             if q:
                 bid, ask, q_ns = _quote_tuple(q)
+            quote_recv = None
+            if symbol and q_ns is not None:
+                ring_q = self.lookup_causal_quote(symbol, ns)
+                if ring_q is not None and int(ring_q[2]) == int(q_ns):
+                    quote_recv = self.lookup_causal_quote_recv(symbol, ns)
+            # Tests and history replay stamp trade received_at next to execution_ts.
+            # Live ingest stamps wall clock. Mixing those clocks would mark a
+            # causal quote as EARLY_QUOTE_LATE_RECEIVE. Keep both stamps only
+            # when they belong to the same clock family.
+            if quote_recv is not None and recv is not None and int(quote_recv) > int(recv):
+                trade_live = abs(int(recv) - time.time_ns()) < 3_600_000_000_000
+                quote_live = abs(int(quote_recv) - time.time_ns()) < 3_600_000_000_000
+                if trade_live != quote_live:
+                    quote_recv = None
             pit = self.pit_before(symbol, ns) if symbol else {}
             rec = build_record(
                 source="live_8765",
@@ -2737,6 +2760,8 @@ class Tape:
                 bid_size=(self.quote_sizes.get(symbol) or (None, None))[0] if symbol else None,
                 ask_size=(self.quote_sizes.get(symbol) or (None, None))[1] if symbol else None,
                 quote_ts=q_ns,
+                quote_received_at=quote_recv,
+                trade_received_at=recv,
                 underlying=self.snapshot_names()[2].get(matched[1]) if matched else None,
                 underlying_price=pit.get("underlying_price"),
                 iv=pit.get("iv"),
