@@ -411,7 +411,7 @@ html,body{max-width:100%;overflow-x:hidden}
 </aside>
 <main data-tab="o">
 <div id="oichg" hidden></div>
-<section id="sd"><div id="darktide"><div class="tide-bar" aria-hidden="true"><i class="c" id="darkbuybar" style="width:50%"></i><i class="p" id="darksellbar" style="width:50%"></i></div><div class="tide-sub"><span class="up" id="darkbuy">BUY —</span><span class="down" id="darksell">SELL —</span><b id="darknet" class="num">—</b></div></div><h2 title="暗池大单 ≥$1M"><b>Dark Pool</b> <span class="dim" id="dn"></span></h2>
+<section id="sd"><div id="darktide" aria-label="QQQ and SPY dark pool buy vs sell"><div class="tide-etf" id="darkQQQ"><b class="tk">QQQ</b><div class="tide-bar" aria-hidden="true"><i class="c" style="width:50%"></i><i class="p" style="width:50%"></i></div><span class="bull">BUY —</span><span class="bear">SELL —</span><b class="num net">—</b></div><div class="tide-etf" id="darkSPY"><b class="tk">SPY</b><div class="tide-bar" aria-hidden="true"><i class="c" style="width:50%"></i><i class="p" style="width:50%"></i></div><span class="bull">BUY —</span><span class="bear">SELL —</span><b class="num net">—</b></div></div><h2 title="暗池大单 ≥$1M"><b>Dark Pool</b> <span class="dim" id="dn"></span></h2>
 <div class="sum"><table><colgroup><col class="c-sym"><col class="c-n"><col class="c-tot"><col class="c-bs"><col class="c-un"></colgroup><thead><tr><th>Symbol</th><th class="r">笔数 B/S</th><th class="r">总额</th><th class="r">买/卖</th><th class="r" title="异常大单 ≥$10M">异常</th></tr></thead><tbody id="dt"></tbody></table></div>
 <div id="dchips" role="group" aria-label="暗池筛选"><button type="button" data-d="all" class="on">全部</button><button type="button" data-d="big" title="暗池异常 ≥$10M">异常</button><span id="dcount" class="cnt"></span></div>
 <h2><b>暗池成交</b></h2>
@@ -982,24 +982,23 @@ function tidePremium(rows,ticker){
  let bull=0,bear=0;
  for(const r of rows||[]){if(String(r.ticker||'').toUpperCase()!==ticker)continue;const tier=tierOf(r),m=Number(r.money)||0;if(tier==='bull')bull+=m;else if(tier==='bear')bear+=m}
  return {bull,bear}}
-function paintTideRow(id,bull,bear){
+function paintTideRow(id,bull,bear,buyLab,sellLab){
  const row=$(id);if(!row)return;
  const net=bull-bear,tot=bull+bear||1;
  const bar=row.querySelector('.tide-bar');
  if(bar){bar.querySelector('.c').style.width=(bull/tot*100).toFixed(1)+'%';bar.querySelector('.p').style.width=(bear/tot*100).toFixed(1)+'%'}
- row.querySelector('.bull').textContent='BULL '+usdEn(bull);
- row.querySelector('.bear').textContent='BEAR '+usdEn(bear);
+ row.querySelector('.bull').textContent=(buyLab||'BULL')+' '+usdEn(bull);
+ row.querySelector('.bear').textContent=(sellLab||'BEAR')+' '+usdEn(bear);
  const n=row.querySelector('.net');n.textContent=(net>0?'+':'')+usdEn(net);n.className='num net '+(net>0?'up':net<0?'down':'dim')}
+function darkPremium(rows,ticker){
+ let buy=0,sell=0;
+ for(const r of rows||[]){if(String(r.ticker||'').toUpperCase()!==ticker)continue;const d=darkDir(r),m=Number(r.money)||0;if(d==='buy')buy+=m;else if(d==='sell')sell+=m}
+ return {buy,sell}}
 function paintTide(s){
  const q=tidePremium(s.options,'QQQ'),p=tidePremium(s.options,'SPY');
  paintTideRow('tideQQQ',q.bull,q.bear);paintTideRow('tideSPY',p.bull,p.bear);
- let buy=0,sell=0;for(const r of s.dark||[]){const d=darkDir(r),m=Number(r.money)||0;if(d==='buy')buy+=m;else if(d==='sell')sell+=m}
- const dt=buy+sell||1,dn=buy-sell;
- if($('darkbuybar'))$('darkbuybar').style.width=(buy/dt*100).toFixed(1)+'%';
- if($('darksellbar'))$('darksellbar').style.width=(sell/dt*100).toFixed(1)+'%';
- if($('darkbuy'))$('darkbuy').textContent='BUY '+usdEn(buy);
- if($('darksell'))$('darksell').textContent='SELL '+usdEn(sell);
- if($('darknet')){$('darknet').textContent=(dn>0?'+':'')+usdEn(dn);$('darknet').className='num '+(dn>0?'up':dn<0?'down':'dim')}
+ const dq=darkPremium(s.dark,'QQQ'),dp=darkPremium(s.dark,'SPY');
+ paintTideRow('darkQQQ',dq.buy,dq.sell,'BUY','SELL');paintTideRow('darkSPY',dp.buy,dp.sell,'BUY','SELL');
 }
 function paintPickFlag(){const b=$('pickflag');if(!b)return;b.hidden=!pick;b.textContent=pick?pick+' ×':''}
 function setPick(sym){pick=String(sym||'').toUpperCase();const p=$('pick');if(p){if(pick&&![...p.options].some(op=>op.value===pick))p.append(new Option(pick,pick));p.value=pick}paintPickFlag();redraw();badge()}

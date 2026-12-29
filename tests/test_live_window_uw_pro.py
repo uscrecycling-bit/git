@@ -38,7 +38,7 @@ def test_five_tabs_and_rank_keeps_top5_and_totals():
     assert 'id="pickflag"' in HTML
     assert "function setPick(" in HTML
     assert "Notional" in HTML and "Delayed" in HTML
-    assert 'id="tideQQQ"' in HTML and 'id="tideSPY"' in HTML and 'id="darkbuybar"' in HTML
+    assert 'id="tideQQQ"' in HTML and 'id="tideSPY"' in HTML and 'id="darkQQQ"' in HTML and 'id="darkSPY"' in HTML
     assert "tidePremium(s.options,'QQQ')" in HTML and "tidePremium(s.options,'SPY')" in HTML
     assert ".t5r.in .amt{color:var(--bull)}" in HTML
     assert "#dlist th,#dlist td{padding:0 3px;height:30px;font-size:12px" in HTML
