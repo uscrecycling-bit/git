@@ -494,6 +494,9 @@ class Demo:
         return self.tape.state() | {"gex_walls": walls, "day": "演示", "option_day": "演示", "option_live": True, "live": True, "index": [{"ticker": x, "price": 100.0, "chg": 0.004} for x in lt.TOP],
                                     "lag": 2.1, "option_ready": True, "dark_ready": "", "stale": False}
 
+    def stream_health(self, crypto: dict | None = None) -> dict:
+        return self.tape.stream_health(crypto=crypto)
+
 # ---------- 顶部大盘条：SPY / QQQ / IWM / VIX ----------
 MARKET_BAR = [("SPY", "SPY"), ("QQQ", "QQQ"), ("IWM", "IWM"), ("VIX", "^VIX")]
 MARKET_TTL = 60.0  # 行情最多每 60 秒刷新一次
@@ -1483,6 +1486,26 @@ def seed_demo_crypto_day() -> None:
     path.write_text(json.dumps(payload, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
 
 
+def stream_health_payload(source) -> dict:
+    """Watchdog snapshot. Reads in-memory counters plus one crypto latest.json."""
+    crypto = crypto_payload()
+    if hasattr(source, "stream_health"):
+        try:
+            return source.stream_health(crypto=crypto)
+        except TypeError:
+            got = source.stream_health()
+            if isinstance(got, dict):
+                streams = dict(got.get("streams") or {})
+                from quant_lab.stream_health import crypto_stream_snapshot
+                streams["crypto"] = crypto_stream_snapshot(crypto)
+                return got | {"streams": streams}
+    from quant_lab.stream_health import empty_payload
+    got = empty_payload()
+    from quant_lab.stream_health import crypto_stream_snapshot
+    got["streams"]["crypto"] = crypto_stream_snapshot(crypto)
+    return got
+
+
 def crypto_payload() -> dict:
     """Latest Binance BTC/ETH snapshot written by the separate recorder. Never talks to Alpaca."""
     try:
@@ -1802,6 +1825,9 @@ def server(source, port: int) -> ThreadingHTTPServer:
                 return self.reply(200, "application/json", json.dumps({"history": _history_view(source, _history())}, ensure_ascii=False).encode())
             if path0 == "/api/quote_coverage":
                 got = source.quote_coverage() if hasattr(source, "quote_coverage") else {"n": 0, "covered": 0, "pct": None, "alert": False}
+                return self.reply(200, "application/json", json.dumps(got, ensure_ascii=False, separators=(",", ":")).encode())
+            if path0 == "/api/stream_health":
+                got = stream_health_payload(source)
                 return self.reply(200, "application/json", json.dumps(got, ensure_ascii=False, separators=(",", ":")).encode())
             if path0 == "/api/bars":
                 from urllib.parse import parse_qs, urlsplit

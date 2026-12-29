@@ -35,6 +35,8 @@ DIR_SOURCE = "EXCHANGE"
 SPOT_SYMBOLS = ("BTC-USDT", "ETH-USDT")
 FLUSH_EVERY = 64
 FLUSH_SECONDS = 1.0
+HEALTH_WINDOW_S = 60
+HEALTH_RECONNECT_KEEP = 64
 ATOMIC_REPLACE_TRIES = 5
 ATOMIC_REPLACE_SLEEP = 0.03  # 20-50 ms; Windows readers can lock latest.json
 log = logging.getLogger(__name__)
@@ -440,7 +442,60 @@ class CryptoRecorder:
         self.last_book_at = None
         self.status = "starting"
         self.last_error = ""
+        self._msg_buckets = [0] * HEALTH_WINDOW_S
+        self._msg_bucket_sec = 0
+        self._reconnects_today = 0
+        self._reconnect_day = ""
+        self._reconnect_at: deque[float] = deque(maxlen=HEALTH_RECONNECT_KEEP)
+        self._was_down = False
         self.data_dir.mkdir(parents=True, exist_ok=True)
+
+    def _et_day(self, ts: float | None = None) -> str:
+        from zoneinfo import ZoneInfo
+        when = datetime.fromtimestamp(time.time() if ts is None else float(ts), tz=ZoneInfo("America/New_York"))
+        return when.date().isoformat()
+
+    def _roll_health_unlocked(self, now: float) -> None:
+        now_sec = int(now)
+        day = self._et_day(now)
+        if day != self._reconnect_day:
+            self._reconnect_day = day
+            self._reconnects_today = 0
+        if self._msg_bucket_sec == 0:
+            self._msg_bucket_sec = now_sec
+            return
+        delta = now_sec - self._msg_bucket_sec
+        if delta <= 0:
+            return
+        if delta >= HEALTH_WINDOW_S:
+            self._msg_buckets = [0] * HEALTH_WINDOW_S
+        else:
+            for step in range(1, delta + 1):
+                self._msg_buckets[(self._msg_bucket_sec + step) % HEALTH_WINDOW_S] = 0
+        self._msg_bucket_sec = now_sec
+
+    def _note_health_message_unlocked(self, now: float) -> None:
+        self._roll_health_unlocked(now)
+        self._msg_buckets[int(now) % HEALTH_WINDOW_S] += 1
+        if self._was_down:
+            self._reconnects_today += 1
+            self._reconnect_at.append(now)
+            self._was_down = False
+
+    def note_reconnect(self) -> None:
+        with self._lock:
+            self._was_down = True
+            self._roll_health_unlocked(time.time())
+
+    def health_counters_unlocked(self, now: float | None = None) -> dict:
+        stamp = time.time() if now is None else float(now)
+        self._roll_health_unlocked(stamp)
+        cutoff = stamp - 600.0
+        return {
+            "messages_60s": int(sum(self._msg_buckets)),
+            "reconnects_today": int(self._reconnects_today),
+            "reconnects_10m": sum(1 for ts in self._reconnect_at if ts >= cutoff),
+        }
 
     def day_dir(self, ts: float | None = None) -> Path:
         path = self.data_dir / utc_day(ts)
@@ -516,6 +571,7 @@ class CryptoRecorder:
             self.trade_count += 1
             self.last_trade_at = row["receive_ts"]
             self.status = "live"
+            self._note_health_message_unlocked(time.time())
             if row["large"]:
                 self._large.appendleft(row)
             if row["alert"]:
@@ -532,6 +588,7 @@ class CryptoRecorder:
             self._books[key] = snap
             self.last_book_at = snap["receive_ts"]
             self.status = "live"
+            self._note_health_message_unlocked(time.time())
         return snap
 
     def snapshot_books(self, now: float | None = None) -> list[dict]:
@@ -599,6 +656,7 @@ class CryptoRecorder:
             "last_trade_at": self.last_trade_at,
             "last_book_at": self.last_book_at,
             "last_error": self.last_error,
+            **self.health_counters_unlocked(),
             "large_threshold": float(CRYPTO_MIN),
             "alert_threshold": float(CRYPTO_ALERT),
             "books": books,
@@ -623,6 +681,7 @@ class CryptoRecorder:
             "last_error": self.last_error,
             "source": SOURCE,
             "production_weight": PRODUCTION_WEIGHT,
+            **self.health_counters_unlocked(),
         })
 
 

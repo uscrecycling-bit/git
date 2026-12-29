@@ -33,6 +33,12 @@ from quant_lab import option_combo_names as cn
 from quant_lab import option_flow as of
 from quant_lab import option_sides as sides
 from quant_lab import sip_sessions as ss
+from quant_lab.stream_health import (
+    STREAM_OPRA_QUOTES,
+    STREAM_OPRA_TRADES,
+    STREAM_SIP_EQUITY,
+    StreamHealth,
+)
 
 try:
     from research import option_combo_v2_1 as ocim_v21
@@ -1446,6 +1452,7 @@ class Tape:
         self.index: list[dict] = []
         self.ok: dict[str, float] = {}  # 每个环节最近一次成功的时间
         self.err: dict[str, str] = {}
+        self.health = StreamHealth()
         self.archive = self.snapshots = None  # 读私库存档、读 GitHub 盘中录制；由 live_window 提供，没有也能用
         self.archive_list = None  # 列出私库已有交易日；没有也能用
         self.option_fallback_day = self.dark_fallback_day = None
@@ -2004,7 +2011,9 @@ class Tape:
         end = min(pd.Timestamp.now(tz=ad.NY) + pd.Timedelta(seconds=30), self.opt_bounds[1] + of.LATE)
         if start >= end:
             return
-        found = [r for t in of.big_trades(symbols, (start, end - of.LATE), self.multi, self.void, lm.session()) if (r := self.option_trade(t))]
+        raw_trades = of.big_trades(symbols, (start, end - of.LATE), self.multi, self.void, lm.session())
+        self.health.note_messages(STREAM_OPRA_TRADES, len(raw_trades))
+        found = [r for t in raw_trades if (r := self.option_trade(t))]
         # REST backfill must reuse locally recorded OCIM-01 bid/ask before any
         # new sidecar row is written. Never replace CAUSAL_OK with a live snapshot.
         self.hydrate_ocim01_quotes([item[1] for item in found])
@@ -2268,6 +2277,7 @@ class Tape:
             return
         # 因果匹配仍用行情自己的 quote_ts；环上另记本机收到时刻，供 OCIM-01 双时间戳。
         recv_ns = time.time_ns()
+        self.health.note_messages(STREAM_OPRA_QUOTES, len(got), recv_ns)
         self.market_ns = max([self.market_ns, *(q[2] for q in got.values())])
         with self._quotes_lock:
             for c, q in got.items():
@@ -3143,6 +3153,7 @@ class Tape:
         found = []
         for page in ad._paged(f"{ad.BASE}/trades", params, "trades", lm.session()):
             for s, rows in (page or {}).items():
+                self.health.note_messages(STREAM_SIP_EQUITY, len(rows or []))
                 for r in rows:
                     # 记下全部成交（含场内）的时间与价格，tick 规则的「上一笔不同成交价」按成交时间排序取，
                     # 不受分页重叠、晚到补报或并发补数的先后影响
@@ -3683,9 +3694,11 @@ class Tape:
             if self.err.get(name) != word:
                 print(f"{pd.Timestamp.now(tz=ad.NY):%m-%d %H:%M} {name}：{word}", file=sys.stderr, flush=True)
             self.err[name] = word
+            self.health.note_guard(name, ok=False, error=word)
             return False
         self.ok[name] = time.time()
         self.err.pop(name, None)
+        self.health.note_guard(name, ok=True)
         return True
 
     def session_days(self, now: pd.Timestamp):
@@ -3766,9 +3779,15 @@ class Tape:
                     day=self.opt_day,
                     spots=spots,
                 )
+                self.health.set_subscribed(
+                    STREAM_OPRA_QUOTES, len(names),
+                    budget=nbbo.QUOTE_WS_BUDGET, poll_budget=POLL_TOP,
+                )
+                self.health.set_subscribed(STREAM_OPRA_TRADES, len(self.premium))
                 list(pools["quote"].map(self.snap, [names[i:i + 100] for i in range(0, len(names), 100)]))
 
         def dark(n):
+            self.health.set_subscribed(STREAM_SIP_EQUITY, len(self.snapshot_names()[0]))
             self.poll_dark(WIDE if n % 10 == 0 else OVERLAP)
 
         def history(n):
@@ -3811,6 +3830,16 @@ class Tape:
     def quote_coverage(self) -> dict:
         from quant_lab.quote_coverage import coverage_from_tape
         return coverage_from_tape(self)
+
+    def stream_health(self, crypto: dict | None = None) -> dict:
+        """Read-only feed counters. Does not rebuild /data or scan recording files."""
+        self.health.set_subscribed(STREAM_OPRA_TRADES, len(self.premium))
+        self.health.set_subscribed(STREAM_SIP_EQUITY, len(self.snapshot_names()[0]))
+        return self.health.snapshot(
+            option_live=self.option_live(),
+            equity_live=self.active(),
+            crypto=crypto,
+        )
 
     def state(self) -> dict:
         self.adopt_live_option_session()

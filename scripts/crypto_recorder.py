@@ -165,6 +165,7 @@ def supervise(recorder: CryptoRecorder, seconds: float | None = None) -> int:
                 delay = 1.0
             else:
                 recorder.status = "reconnect"
+                recorder.note_reconnect()
                 wait = delay
                 delay = min(delay * 2.0, 30.0)
             recorder.flush()
