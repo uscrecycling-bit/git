@@ -1,6 +1,7 @@
 """Recorder rewrites must merge, never shrink, and keep Windows-safe replace."""
 from __future__ import annotations
 
+import json
 import os
 import sys
 from datetime import datetime
@@ -352,6 +353,81 @@ def test_compress_dedupes_exact_duplicate_lines_in_zst(tmp_path):
     assert compress_finished_shard(tmp_path, DAY, "10")
     loaded = load_day_records(tmp_path, DAY)
     assert [r["trade_id"] for r in loaded] == ["t0", "t1", "t2", "t3", "t9"]
+    assert not plain.exists()
+
+
+def _ocim_twin(occurrence: int, event_key: str) -> dict:
+    return {
+        "symbol": "NVDA270115C00200000",
+        "execution_ts": _ns(10, 1),
+        "price": 10.10,
+        "size": 1500,
+        "exchange": "C",
+        "trade_id": "",
+        "occurrence_index": occurrence,
+        "event_key": event_key,
+    }
+
+
+def test_rewrite_keeps_trades_that_differ_only_by_event_key(tmp_path):
+    _finished_day_clock()
+    rows = [
+        _ocim_twin(0, "ek-0"),
+        _ocim_twin(1, "ek-1"),
+        _ocim_twin(2, "ek-2"),
+    ]
+    write_day_records(tmp_path, DAY, rows)
+    loaded = load_day_records(tmp_path, DAY)
+    assert len(loaded) == 3
+    assert [r["event_key"] for r in loaded] == ["ek-0", "ek-1", "ek-2"]
+    write_day_records(tmp_path, DAY, rows)
+    assert len(load_day_records(tmp_path, DAY)) == 3
+
+
+def test_half_line_hour_keeps_legacy_visible_and_skips_full_mark(tmp_path):
+    _finished_day_clock()
+    legacy = []
+    for i in range(5):
+        legacy.append(_trade(i, hour=10))
+        legacy.append(_trade(100 + i, hour=11))
+    legacy_path = tmp_path / f"{DAY}.jsonl"
+    legacy_path.write_text(
+        "".join(json.dumps(row, ensure_ascii=False, separators=(",", ":")) + "\n" for row in legacy),
+        encoding="utf-8",
+    )
+    hour_dir = tmp_path / DAY
+    hour_dir.mkdir()
+    complete = _trade(50, hour=10)
+    (hour_dir / "10.jsonl").write_text(
+        json.dumps(complete, ensure_ascii=False, separators=(",", ":")) + "\n" + '{"trade_id":"partial"',
+        encoding="utf-8",
+    )
+    before = len(load_day_records(tmp_path, DAY))
+    assert before >= 11
+    write_day_records(tmp_path, DAY, legacy)
+    after = len(load_day_records(tmp_path, DAY))
+    assert after >= before
+    assert not (hour_dir / ".full").exists()
+    assert legacy_path.is_file()
+
+
+def test_trailing_half_line_is_quarantined_and_complete_rows_kept(tmp_path):
+    _finished_day_clock()
+    rows = [_trade(i) for i in range(4)]
+    hour_dir = tmp_path / DAY
+    hour_dir.mkdir()
+    plain = hour_dir / "10.jsonl"
+    plain.write_text(
+        "".join(json.dumps(row, ensure_ascii=False, separators=(",", ":")) + "\n" for row in rows)
+        + '{"trade_id":"cut"',
+        encoding="utf-8",
+    )
+    assert compress_finished_shard(tmp_path, DAY, "10")
+    bad = hour_dir / "10.jsonl.bad"
+    assert bad.is_file()
+    assert "cut" in bad.read_text(encoding="utf-8")
+    loaded = load_day_records(tmp_path, DAY)
+    assert [r["trade_id"] for r in loaded] == ["t0", "t1", "t2", "t3"]
     assert not plain.exists()
 
 

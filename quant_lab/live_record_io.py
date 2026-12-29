@@ -739,10 +739,22 @@ def _record_natural_key(rec: dict) -> tuple | None:
     if not symbol or stamp in (None, "") or price is None or size is None:
         return None
     exchange = rec.get("exchange")
-    return ("nat", symbol, str(stamp), str(price), str(size), "" if exchange in (None,) else str(exchange))
+    occurrence = rec.get("occurrence_index")
+    return (
+        "nat",
+        symbol,
+        str(stamp),
+        str(price),
+        str(size),
+        "" if exchange in (None,) else str(exchange),
+        "" if occurrence in (None, "") else str(occurrence),
+    )
 
 
 def _record_merge_key(rec: dict) -> tuple:
+    event_key = rec.get("event_key") if isinstance(rec, dict) else None
+    if event_key not in (None, ""):
+        return ("event", str(event_key))
     ident = _record_identity(rec)
     if ident is not None:
         return ident
@@ -829,8 +841,53 @@ def _hour_part_paths(folder: Path, hour: str, part: int) -> list[Path]:
     return out
 
 
+def _quarantine_trailing_partial_line(path: Path) -> bool:
+    """Move a trailing half line to ``<name>.bad`` and keep every complete row.
+
+    Returns False only when the file cannot be repaired safely.
+    """
+    if not path.is_file() or path.name.endswith((".zst", ".gz", ".bad")):
+        return True
+    try:
+        blob = path.read_bytes()
+    except Exception:
+        return False
+    if not blob:
+        return True
+    try:
+        text = blob.decode("utf-8")
+    except Exception:
+        return False
+    if text.endswith("\n"):
+        body, trailing = text, ""
+    else:
+        cut = text.rfind("\n")
+        body, trailing = (text[: cut + 1], text[cut + 1 :]) if cut >= 0 else ("", text)
+    if not trailing.strip():
+        return True
+    try:
+        row = json.loads(trailing)
+        if isinstance(row, dict):
+            return True
+    except Exception:
+        pass
+    complete = _strict_jsonl_lines(body.encode("utf-8")) if body else []
+    if complete is None:
+        return False
+    bad = path.with_name(path.name + ".bad")
+    try:
+        bad.write_bytes(trailing.encode("utf-8"))
+        path.write_bytes(_lines_payload(complete))
+    except Exception:
+        return False
+    _LOG.warning("moved trailing partial line from %s to %s", path, bad)
+    return True
+
+
 def _strict_read_path_lines(path: Path) -> list[str] | None:
     """Read one shard completely. None means the file could not be read in full."""
+    if not _quarantine_trailing_partial_line(path):
+        return None
     name = path.name
     try:
         blob = path.read_bytes()
@@ -1243,6 +1300,7 @@ def write_day_records(
     hourly.mkdir(parents=True, exist_ok=True)
     if not records:
         return 0
+    incomplete = False
     with _LOCK:
         # Never delete hour files that are absent from the incoming list.
         for hour, rows in grouped.items():
@@ -1253,6 +1311,7 @@ def write_day_records(
                     hourly,
                     hour,
                 )
+                incomplete = True
                 continue
             merged = list(rows) if allow_shrink else merge_hour_records(existing, rows)
             if refuse_row_shrink(
@@ -1261,6 +1320,7 @@ def write_day_records(
                 unique_record_count(merged),
                 allow_shrink=allow_shrink,
             ):
+                incomplete = True
                 continue
             payload = _encode_lines(merged)
             if hour_is_open(day, hour):
@@ -1281,6 +1341,12 @@ def write_day_records(
                 allow_shrink=allow_shrink,
             ):
                 _LOG.warning("hour %s rewrite landed short; leaving current files in place", hour)
+                incomplete = True
+        # .full hides the legacy <day>.jsonl. Write it only after every hour landed.
+        quarantined = any(hourly.glob("*.bad")) if hourly.is_dir() else False
+        if incomplete or quarantined:
+            _LOG.warning("day %s rewrite incomplete; not writing %s", day, hourly / _FULL_MARK)
+            return -1 if incomplete else len(records)
         (hourly / _FULL_MARK).write_text("1\n", encoding="utf-8")
     return len(records)
 
