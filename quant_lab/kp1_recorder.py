@@ -8,11 +8,15 @@ from __future__ import annotations
 
 import gc
 import os
+import queue
 import sys
 import threading
 import time
 from datetime import datetime
+from functools import lru_cache
 from pathlib import Path
+
+import quant_lab.ocim_v3.recording as ocim_recording
 
 from quant_lab.alpaca_data import OFF_EXCHANGE
 from quant_lab.kp1_io import (
@@ -28,6 +32,37 @@ from quant_lab.live_monitor import dark_pool_large_order_threshold, dark_pool_un
 from quant_lab.live_nbbo import quote_tape_event
 from quant_lab.ocim_v3.constants import PRODUCTION_WEIGHT
 from quant_lab.ocim_v3.recording import build_record, parse_contract
+
+_ORIG_SESSION_DATE = ocim_recording.session_date_utc_ns
+_ORIG_PARSE_CONTRACT = ocim_recording.parse_contract
+
+
+@lru_cache(maxsize=8192)
+def _session_date_for_second(sec: int):
+    return _ORIG_SESSION_DATE(sec * 1_000_000_000)
+
+
+def _cached_session_date(ns):
+    if ns is None:
+        return None
+    try:
+        return _session_date_for_second(int(ns) // 1_000_000_000)
+    except Exception:
+        return _ORIG_SESSION_DATE(ns)
+
+
+@lru_cache(maxsize=8192)
+def _cached_parse_contract(symbol: str):
+    return _ORIG_PARSE_CONTRACT(symbol)
+
+
+def _parse_contract_cached(symbol: str):
+    return dict(_cached_parse_contract(str(symbol)))
+
+
+# Same outputs as recording.py, without a pandas Timestamp on every trade.
+ocim_recording.session_date_utc_ns = _cached_session_date
+ocim_recording.parse_contract = _parse_contract_cached
 from quant_lab.option_flow import BIG as OPTION_DISPLAY_MIN
 from quant_lab.option_sides import direction as option_direction
 
@@ -107,10 +142,15 @@ class Kp1Recorder:
         self.dark_written = 0
         self.duplicates = 0
         self.missing_quote = 0
+        self.queue_blocks = 0
+        self._in_q: queue.Queue = queue.Queue(maxsize=20_000)
+        self._build_stop = threading.Event()
+        self._build_thread: threading.Thread | None = None
         self._stop = threading.Event()
         self._seal_thread: threading.Thread | None = None
         self.recovered = self.io.recover_all()
         self._reload_keys()
+        self._start_builder()
 
     def _reload_keys(self) -> None:
         today = now_et().date().isoformat()
@@ -210,6 +250,7 @@ class Kp1Recorder:
         if received is None:
             received = time.time_ns()
         received = int(received)
+        arrived = event.get("_arrived")
         trade_id = event.get("trade_id")
         exchange = event.get("exchange")
         source = event.get("source") or "live_8765"
@@ -219,7 +260,7 @@ class Kp1Recorder:
             occurrence = self._occurrence.get(occ_key, 0)
             self._occurrence[occ_key] = occurrence + 1
         quote = self.quotes.usable_for_direction(symbol, exec_ns, received)
-        spec = parse_contract(symbol)
+        spec = _parse_contract_cached(symbol)
         right = spec.get("right") or event.get("right") or ""
         if quote is None:
             self.missing_quote += 1
@@ -270,7 +311,7 @@ class Kp1Recorder:
                 self.duplicates += 1
                 return None
             self._seen_trades.add(key)
-        self.io.append("ocim01", rec, exec_ns)
+        self.io.append("ocim01", rec, exec_ns, arrived=arrived)
         self.trades_written += 1
         return rec
 
@@ -343,6 +384,35 @@ class Kp1Recorder:
         self.dark_written += 1
         return row
 
+    def _start_builder(self) -> None:
+        if self._build_thread and self._build_thread.is_alive():
+            return
+        self._build_stop.clear()
+        self._build_thread = threading.Thread(target=self._build_loop, name="kp1-build", daemon=True)
+        self._build_thread.start()
+
+    def _build_loop(self) -> None:
+        while not self._build_stop.is_set() or not self._in_q.empty():
+            try:
+                event = self._in_q.get(timeout=0.05)
+            except queue.Empty:
+                continue
+            try:
+                self.on_trade(event)
+            finally:
+                self._in_q.task_done()
+
+    def submit_trade(self, event: dict) -> None:
+        """Socket/feed entry. Bounded queue; blocks briefly if full, never drops."""
+        payload = dict(event)
+        payload["_arrived"] = time.perf_counter()
+        while True:
+            try:
+                self._in_q.put(payload, timeout=0.05)
+                return
+            except queue.Full:
+                self.queue_blocks += 1
+
     def ingest(self, event: dict) -> None:
         kind = str(event.get("kind") or event.get("T") or "").lower()
         if kind in {"quote", "q"}:
@@ -350,12 +420,20 @@ class Kp1Recorder:
         elif kind in {"dark", "dark_pool"}:
             self.on_dark(event)
         else:
-            self.on_trade(event)
+            self.submit_trade(event)
 
     def flush(self) -> None:
+        deadline = time.time() + 180
+        while time.time() < deadline and not self._in_q.empty():
+            time.sleep(0.001)
+        self._in_q.join()
         self.io.flush()
 
     def close(self) -> None:
+        self.flush()
+        self._build_stop.set()
+        if self._build_thread is not None:
+            self._build_thread.join(timeout=5.0)
         self._stop.set()
         if self._seal_thread is not None:
             self._seal_thread.join(timeout=2.0)
@@ -370,6 +448,7 @@ class Kp1Recorder:
             "dark_written": self.dark_written,
             "duplicates": self.duplicates,
             "missing_quote": self.missing_quote,
+            "queue_blocks": self.queue_blocks,
             "quote_cache": len(self.quotes),
             "quote_evicted": self.quotes.evicted,
             "rss_bytes": current_rss_bytes(),

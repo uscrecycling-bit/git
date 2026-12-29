@@ -70,7 +70,7 @@ def run_paced(root: Path, n: int, rate: float, preload: int = 0) -> dict:
             time.sleep(nxt - now)
         elif now - nxt > 0.05:
             behind += 1
-        rec.on_trade(_trade(preload + i))
+        rec.submit_trade(_trade(preload + i))
         nxt += interval
     ingest_elapsed = time.perf_counter() - t0
     rec.flush()
@@ -158,7 +158,7 @@ def main() -> int:
     out = {
         "clock": "2026-12-29T10:30 America/New_York",
         "synthetic": True,
-        "write_latency_definition": "enqueue -> write()+flush() returned, milliseconds",
+        "write_latency_definition": "trade arrival -> write()+flush() returned, milliseconds",
         "batch_window_ms": 5,
         "fsync_interval_ms": 300,
         "kill9_loss_window": "at most lines not yet write()+flush()'d; under target load that is the <=5 ms batch",

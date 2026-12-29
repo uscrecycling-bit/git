@@ -79,7 +79,7 @@ def run_live(recorder: Kp1Recorder, ready: Path | None) -> None:
     allocator = QuoteSlotAllocator()
 
     def on_trade(msg: dict) -> None:
-        recorder.on_trade({
+        recorder.submit_trade({
             "symbol": msg.get("symbol"),
             "price": msg.get("price"),
             "size": msg.get("size"),

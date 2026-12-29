@@ -426,13 +426,12 @@ class HourlyAppender:
                 self._io_cv.wait(timeout=0.05)
             self.freeze_finished_hours_unlocked(now)
 
-    def append(self, stream: str, rec: dict, ns: int | None) -> Path:
+    def append(self, stream: str, rec: dict, ns: int | None, arrived: float | None = None) -> Path:
         day, hour = et_day_hour(ns)
         line = encode_line(rec)
         self.lines_written += 1
-        self._q.put((stream, day, hour, line, time.perf_counter()))
-        # Yield so the writer thread can group-commit without waiting on this GIL slice.
-        time.sleep(0)
+        stamp = time.perf_counter() if arrived is None else float(arrived)
+        self._q.put((stream, day, hour, line, stamp))
         return None
 
     def _resolve_handle(self, stream: str, day: str, hour: str):
@@ -556,13 +555,13 @@ class HourlyAppender:
             now = time.monotonic()
             if now - last < self.fsync_interval_s:
                 continue
-            # Do not fsync while recording is active; disk sync stalls flush().
+            # Skip fsync while trades are arriving. A large fsync stalls the process
+            # for seconds and blows the arrival-to-flush budget. Idle or flush() still syncs.
             recent = False
             if self._last_write:
-                recent = (now - max(self._last_write.values())) < 0.25
+                recent = (now - max(self._last_write.values())) < 1.0
             if recent or not self._q.empty() or self._io_active:
-                if now - last < 0.5:
-                    continue
+                continue
             try:
                 self._fsync_open()
             except Exception:

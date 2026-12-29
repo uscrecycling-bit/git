@@ -61,6 +61,16 @@ def _quote(i: int = 0, **extra) -> dict:
     return row
 
 
+def test_cached_session_date_matches_recording():
+    from quant_lab.kp1_recorder import _ORIG_SESSION_DATE, _cached_session_date
+    from datetime import datetime
+    for day in ("2026-03-08", "2026-11-01", "2026-12-29"):
+        for hhmm in ("00:00:00", "12:00:00", "23:59:59"):
+            ns = int(datetime.fromisoformat(f"{day}T{hhmm}").replace(tzinfo=ET).timestamp() * 1_000_000_000)
+            for delta in (0, 123456789):
+                assert _cached_session_date(ns + delta) == _ORIG_SESSION_DATE(ns + delta)
+
+
 def test_production_weight_stays_zero():
     assert PRODUCTION_WEIGHT == 0.0
 
