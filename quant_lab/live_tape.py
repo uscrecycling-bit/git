@@ -2758,7 +2758,8 @@ class Tape:
         if book is None:
             return []
         if hasattr(book, "need_rest_records"):
-            return list(book.need_rest_records())
+            since = time.time_ns() - int((REST_SNAPSHOT_MAX_AGE_S + 5) * 1_000_000_000)
+            return list(book.need_rest_records(since))
         return [
             rec for rec in self._ocim_live_records()
             if rec.get("bid") is None or rec.get("ask") is None or rec.get("iv") is None or rec.get("delta") is None

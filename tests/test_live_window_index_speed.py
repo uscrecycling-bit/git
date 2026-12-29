@@ -129,3 +129,19 @@ def test_rest_quote_on_a_pending_print_keeps_every_recorded_field():
     [rec] = tape.ocim01.pending()
     assert (rec["bid"], rec["iv"]) == (4.9, 0.2)
     assert (rec["exchange"], rec["oi"], rec["received_at"]) == ("C", 1234, ns + 10)
+
+
+def test_unsaved_combo_legs_still_ask_for_a_rest_quote(tmp_path):
+    book = db.DiskOcimBook(_Tape(tmp_path))
+    book.upsert(_rec(1, premium=250_000.0))
+    book.upsert(_rec(2, premium=9_000.0))
+    book.upsert(_rec(3, premium=9_000.0, bid=4.9, ask=5.1, quote_ts=NS) | {"iv": 0.2, "delta": 0.5})
+    assert {r["execution_ts"] - NS for r in book.need_rest_records()} == {1, 2}
+    assert book.need_rest_records(NS + 10_000) == []
+
+
+def test_nan_in_a_saved_row_does_not_break_reading(tmp_path):
+    book = db.DiskOcimBook(_Tape(tmp_path))
+    _save(book, [_rec(0, bid=float("nan")), _rec(1)])
+    assert len(book.companion_records({"SPY": [NS]}, 5)) == 2
+    assert db.DiskOcimBook(_Tape(tmp_path)).load_large_from_index() == 2

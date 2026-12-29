@@ -329,10 +329,22 @@ class DiskOcimBook:
                 return dict(self.rows[key])
         return self.lookup_large(symbol, ns, price, size, event_key)
 
-    def need_rest_records(self) -> list[dict]:
-        """Large records still missing bid/ask or IV/delta. Does not scan the day book."""
+    def need_rest_records(self, since_ns: int | None = None) -> list[dict]:
+        """Prints still missing bid/ask or IV/delta: large ones, plus combo legs not saved yet.
+
+        ``since_ns`` drops older large prints for good; a live snapshot may not fill them.
+        """
         with self.lock:
-            return [dict(rec) for rec in self._need_rest.values()]
+            if since_ns is not None:
+                for match in [k for k, rec in self._need_rest.items() if int(rec.get("execution_ts") or 0) < since_ns]:
+                    del self._need_rest[match]
+            out = [dict(rec) for rec in self._need_rest.values()]
+            for rec in self.rows.values():
+                if is_large_record(rec) or not _needs_rest(rec):
+                    continue
+                if since_ns is None or int(rec.get("execution_ts") or 0) >= since_ns:
+                    out.append(dict(rec))
+            return out
 
     def large_records(self) -> list[dict]:
         self.large_records_calls += 1
@@ -417,9 +429,7 @@ class DiskOcimBook:
         match = trade_match_key(rec.get("symbol"), rec.get("execution_ts"), rec.get("price"), rec.get("size"))
         if match is None:
             return
-        missing_quote = rec.get("bid") is None or rec.get("ask") is None
-        missing_greeks = rec.get("iv") is None or rec.get("delta") is None
-        if missing_quote or missing_greeks:
+        if _needs_rest(rec):
             self._need_rest[match] = compact_payload(rec, LARGE_FIELDS)
         else:
             self._need_rest.pop(match, None)
@@ -706,8 +716,13 @@ def _dumps(value) -> str:
 
 def _payloads(con: sqlite3.Connection, sql: str, args: tuple = ()) -> list[dict]:
     """Payload column as dicts, fetched in one sqlite step."""
-    row = con.execute(f"SELECT json_group_array(json(payload)) FROM ({sql})", args).fetchone()
-    return json.loads(row[0]) if row and row[0] else []
+    # Payloads stay strings inside the array: sqlite rejects NaN, Python's reader does not.
+    row = con.execute(f"SELECT json_group_array(payload) FROM ({sql})", args).fetchone()
+    return [json.loads(text) for text in json.loads(row[0])] if row and row[0] else []
+
+
+def _needs_rest(rec: dict) -> bool:
+    return any(rec.get(name) is None for name in ("bid", "ask", "iv", "delta"))
 
 
 def _causal_ok(rec: dict | None) -> bool:
