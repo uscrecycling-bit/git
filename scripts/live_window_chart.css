@@ -1,0 +1,24 @@
+#pxchart{flex:none;border-bottom:1px solid var(--line);background:#0c1320}
+#pxchart.collapsed #pxbody{display:none}
+#pxbar{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:6px 10px;min-width:0}
+#pxbar .pxtitle{font-weight:800;font-size:13px;white-space:nowrap}
+#pxtickers,#pxivls{display:flex;gap:4px;overflow-x:auto;scrollbar-width:none;min-width:0}
+#pxtickers button,#pxivls button,#pxwalls,#pxtog{flex:none;height:28px;padding:0 8px;font-size:12px;border-radius:999px}
+#pxsma{display:flex;gap:8px;flex-wrap:wrap;font-size:11.5px;color:var(--dim);margin-left:auto}
+#pxsma b{font-weight:700}
+#pxbody{position:relative}
+#pxhost,#pxfallback{width:100%;height:280px;touch-action:none}
+#pxfallback{display:none;background:#0a0f18}
+#pxchart.fallback #pxhost{display:none}
+#pxchart.fallback #pxfallback{display:block}
+#pxnote{padding:0 10px 6px;font-size:11.5px;color:var(--dim)}
+#pxdetail{display:none;position:absolute;z-index:5;left:10px;right:10px;bottom:8px;padding:8px 10px;border-radius:10px;border:1px solid var(--line);background:#111827ee;font-size:12px;line-height:1.45}
+#pxdetail.on{display:block}
+#pxdetail b{font-weight:800}
+@media(max-width:800px){
+ #pxhost,#pxfallback{height:240px}
+ #pxsma{margin-left:0;width:100%}
+}
+@media(min-width:1100px){
+ #pxhost,#pxfallback{height:340px}
+}
