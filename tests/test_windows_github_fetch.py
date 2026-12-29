@@ -53,6 +53,8 @@ def test_windows_workflows_checkout_or_use_token_instead_of_bare_raw_download():
     assert "core.protectNTFS=false" in SETUP_WF or "core.protectNTFS false" in SETUP_WF
     assert "GITHUB_TOKEN" in SETUP_WF
     assert "sparse-checkout" in WINDOW_WF and "sparse-checkout" in SETUP_WF
+    assert "focus.txt" in WINDOW_WF
+    assert "sparse-checkout set scripts quant_lab windows shared research focus.txt" not in WINDOW_WF
     assert "install failed" in WINDOW_WF
     assert "window did not start" in WINDOW_WF
     assert "no data" in WINDOW_WF
