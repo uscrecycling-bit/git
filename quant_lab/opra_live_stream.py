@@ -91,6 +91,43 @@ class OpraLiveStream:
         self.trades_seen = 0
         self.quotes_seen = 0
         self._last_sub_at = 0.0
+        self._stats_base = {
+            "coalesced_quotes": 0,
+            "dropped_quotes": 0,
+            "dropped_trades": 0,
+        }
+        self._last_ws_stats = {
+            "processing_lag_s": 0.0,
+            "backlog_count": 0,
+            "coalesced_quotes": 0,
+            "dropped_quotes": 0,
+            "dropped_trades": 0,
+        }
+
+    def reader_stats(self) -> dict:
+        ws = self._ws
+        cur = None
+        if ws is not None and hasattr(ws, "stats"):
+            try:
+                cur = ws.stats()
+            except Exception:
+                cur = None
+        if isinstance(cur, dict):
+            self._last_ws_stats = cur
+            return {
+                "processing_lag_s": float(cur.get("processing_lag_s") or 0.0),
+                "backlog_count": int(cur.get("backlog_count") or 0),
+                "coalesced_quotes": int(self._stats_base["coalesced_quotes"] + int(cur.get("coalesced_quotes") or 0)),
+                "dropped_quotes": int(self._stats_base["dropped_quotes"] + int(cur.get("dropped_quotes") or 0)),
+                "dropped_trades": int(self._stats_base["dropped_trades"] + int(cur.get("dropped_trades") or 0)),
+            }
+        return {
+            "processing_lag_s": 0.0,
+            "backlog_count": 0,
+            "coalesced_quotes": int(self._stats_base["coalesced_quotes"]),
+            "dropped_quotes": int(self._stats_base["dropped_quotes"]),
+            "dropped_trades": int(self._stats_base["dropped_trades"]),
+        }
 
     def start(self) -> None:
         if not ws_enabled():
@@ -115,7 +152,7 @@ class OpraLiveStream:
     def sync_quotes(self) -> tuple[int, int]:
         """Diff-based subscribe/unsubscribe. Never exceeds the allocator budget."""
         ws = self._ws
-        if ws is None or not self.connected:
+        if ws is None or not self.connected or getattr(ws, "failed", False):
             return 0, 0
         now = time.time()
         if now - self._last_sub_at < SUBSCRIBE_GAP_S:
@@ -152,7 +189,8 @@ class OpraLiveStream:
             return len(add), len(drop)
         except Exception as exc:
             self.last_error = type(exc).__name__
-            self._note("error", self.last_error)
+            if not getattr(ws, "failed", False):
+                self._note("error", self.last_error)
             return 0, 0
 
     def handle_messages(self, messages) -> None:
@@ -316,6 +354,14 @@ class OpraLiveStream:
                 self.allocator.maybe_rotate()
                 self.sync_quotes()
         finally:
+            if hasattr(ws, "stats"):
+                try:
+                    last = ws.stats()
+                    self._stats_base["coalesced_quotes"] += int(last.get("coalesced_quotes") or 0)
+                    self._stats_base["dropped_quotes"] += int(last.get("dropped_quotes") or 0)
+                    self._stats_base["dropped_trades"] += int(last.get("dropped_trades") or 0)
+                except Exception:
+                    pass
             self.connected = False
             self._ws = None
             self._subs = set()
@@ -345,9 +391,14 @@ def _pack(payload: dict) -> bytes:
 def _unpack(raw):
     import msgpack
 
-    if isinstance(raw, list):  # 收数据小进程一次交来一批帧
+    if isinstance(raw, list):  # 收数据小进程一次交来一批已解析事件或原始帧
+        if not raw or isinstance(raw[0], dict):
+            return raw
         rows = []
         for frame in raw:
+            if isinstance(frame, dict):
+                rows.append(frame)
+                continue
             got = msgpack.unpackb(frame, raw=False, strict_map_key=False)
             rows.extend(got if isinstance(got, list) else [got])
         return rows
