@@ -158,22 +158,17 @@ ACTIONABLE_CONFIDENCE = frozenset({"HIGH", "MEDIUM"})  # 只认中/高置信；�
 ACTIONABLE_INDEX = frozenset({"SPX", "NDX", "RUT", "SPXW", "NDXP"})  # 指数期权
 ACTIONABLE_ETF = frozenset({"SPY", "QQQ", "IWM", "SMH", "TLT", "GLD", "SLV", "IBIT",
                             "XLF", "XLE", "XLK", "ARKK", "HYG", "EEM"})  # 流动性好的 ETF
-ACTIONABLE_MIN_INDEX = 10_000_000  # 指数期权金额门槛
-ACTIONABLE_MIN_ETF = 10_000_000  # 流动性 ETF 金额门槛
-ACTIONABLE_MIN_STOCK = 10_000_000  # 个股（TSLA、SPCX、NVDA、AAPL 等）金额门槛
+ACTIONABLE_MIN_INDEX = lm.OPT_UNUSUAL  # 指数期权金额门槛
+ACTIONABLE_MIN_ETF = lm.OPT_UNUSUAL  # 流动性 ETF 金额门槛
+ACTIONABLE_MIN_STOCK = lm.OPT_UNUSUAL_STOCK  # 个股异常大单门槛（用户 2026-12-29）
 ACTIONABLE_MAX_LAG_MS = 2000  # 报价延迟（绝对值）超过 2 秒视为报价不新鲜
 ACTIONABLE_SHORT_OTM_DTE = 45  # 价外且 45 天内到期 → 「短期 OTM」
 ACTIONABLE_NEAR_DTE = 30  # 30 天内到期（但不是短期价外）→ 「近月异动」
 
 
 def actionable_min_money(ticker: str) -> float:
-    """「异常大单」的金额门槛：所有标的统一 ≥1000 万（用户 2026-12-25：「异常在1000万以上」）。"""
-    t = (ticker or "").upper()
-    if t in ACTIONABLE_INDEX:
-        return float(ACTIONABLE_MIN_INDEX)
-    if t in ACTIONABLE_ETF:
-        return float(ACTIONABLE_MIN_ETF)
-    return float(ACTIONABLE_MIN_STOCK)
+    """「异常大单」金额门槛：指数 / ETF ≥1000 万，个股 ≥100 万。"""
+    return float(lm.option_unusual_threshold(ticker))
 
 
 def _has_quote(leg: dict) -> bool:
@@ -286,6 +281,48 @@ def top_contracts(orders: list[dict], limit: int = 3) -> list[dict]:
 
 def stamp(ns: int) -> str:
     return pd.Timestamp(ns, tz="UTC").tz_convert(ad.NY).strftime("%H:%M:%S.%f")[:-3]
+
+
+def tape_trade_id(value) -> str:
+    if value in (None, ""):
+        return ""
+    return str(value)
+
+
+def dark_print_key(symbol, ns, price, size, exchange="", trade_id="") -> tuple:
+    """Dark-pool identity: native trade id, else (ts, symbol, price, size, exchange)."""
+    tid = tape_trade_id(trade_id)
+    if tid:
+        return ("id", str(symbol), tid)
+    return (str(symbol), int(ns), float(price), float(size), str(exchange or ""))
+
+
+def option_print_key(symbol, ns, price, size, exchange="", trade_id="") -> tuple:
+    """Option print identity: native trade id, else (symbol, ts, price, size[, exchange])."""
+    tid = tape_trade_id(trade_id)
+    if tid:
+        return ("id", str(symbol), tid)
+    exch = str(exchange or "")
+    if exch:
+        return (str(symbol), int(ns), float(price), float(size), exch)
+    return (str(symbol), int(ns), float(price), float(size))
+
+
+def dedupe_found(found: list[tuple[tuple, dict]]) -> list[tuple[tuple, dict]]:
+    """Keep the first row for each trade id / composite key. Pagination overlap is not a second print."""
+    seen: set[tuple] = set()
+    out: list[tuple[tuple, dict]] = []
+    for key, row in found:
+        ids = [key]
+        tid = tape_trade_id((row or {}).get("trade_id"))
+        if tid:
+            ids.append(("id", str((row or {}).get("ticker") or (row or {}).get("symbol") or ""), tid))
+        if any(item in seen for item in ids):
+            continue
+        seen.update(ids)
+        seen.add(key)
+        out.append((key, row))
+    return out
 
 
 def ultra(kind: str, ticker: str, money: float) -> bool:
@@ -1412,18 +1449,21 @@ def demo_gex_walls() -> dict[str, dict]:
 
 
 class Book:
-    """去重后的大单。同一毫秒同价同量的几笔算几笔：每次查询里数到几笔，就取历次的最大值。"""
+    """去重后的大单。同一 trade id，或同一 (ts, symbol, price, size, exchange)，只留一笔。"""
 
     def __init__(self):
         self.rows, self.lock, self.seq = {}, threading.Lock(), 0
         self.changed = 0  # 有新单或改了方向就加一，用来决定要不要重新合成
 
     def add(self, found: list[tuple[tuple, dict]]) -> list[dict]:
-        count, fresh = defaultdict(int), []
+        fresh = []
         with self.lock:
+            seen: set[tuple] = set()
             for key, row in found:
-                count[key] += 1
-                full = (*key, count[key])
+                if key in seen:
+                    continue
+                seen.add(key)
+                full = (*key, 1)
                 if full not in self.rows:
                     self.seq += 1
                     self.rows[full] = {**row, "id": self.seq}
@@ -1996,7 +2036,9 @@ class Tape:
             "price": t["price"], "size": t["size"], "money": t["premium"], "multi": t["multi"], "symbol": t["symbol"],
             "side": "unk", "q": [None, None, None], "deep": deep, "codes": codes_str,
             "how": t.get("how") or cn.how(" ".join(self.how.get(c, "") for c in t.get("codes", ""))),
-            "ultra": ultra("option", ticker, t["premium"])}
+            "ultra": ultra("option", ticker, t["premium"]),
+            "exchange": t.get("exchange") or t.get("x") or "",
+            "trade_id": tape_trade_id(t.get("trade_id") or t.get("i"))}
         self.hydrate_row_from_ocim01(row)
         self.judge(row)
         # Any live big-order contract stays on the quote watch, including LEAPS
@@ -2005,7 +2047,7 @@ class Tape:
         self.quote_watch.add(t["symbol"])
         self.quote_lru.touch(t["symbol"], ns, traded=True)
         self._note_opt_print(t["symbol"], ns, float(t["price"]))
-        return (t["symbol"], ns, t["price"], t["size"]), row
+        return option_print_key(t["symbol"], ns, t["price"], t["size"], row["exchange"], row["trade_id"]), row
 
     def fetch_options(self, symbols: list[str], start: pd.Timestamp, live: bool) -> None:
         end = min(pd.Timestamp.now(tz=ad.NY) + pd.Timedelta(seconds=30), self.opt_bounds[1] + of.LATE)
@@ -2013,7 +2055,7 @@ class Tape:
             return
         raw_trades = of.big_trades(symbols, (start, end - of.LATE), self.multi, self.void, lm.session())
         self.health.note_messages(STREAM_OPRA_TRADES, len(raw_trades))
-        found = [r for t in raw_trades if (r := self.option_trade(t))]
+        found = dedupe_found([r for t in raw_trades if (r := self.option_trade(t))])
         # REST backfill must reuse locally recorded OCIM-01 bid/ask before any
         # new sidecar row is written. Never replace CAUSAL_OK with a live snapshot.
         self.hydrate_ocim01_quotes([item[1] for item in found])
@@ -2735,13 +2777,15 @@ class Tape:
                 "time": pd.Timestamp(int(ns), tz="UTC").isoformat(),
                 "codes": rec.get("condition") or "",
                 "how": "",
+                "exchange": rec.get("exchange") or "",
+                "trade_id": rec.get("trade_id"),
             }
             got = self.option_trade(trade)
             if got:
                 found.append(got)
-                key = got[0]
-                self._ocim01_restored_keys.add(self._rest_snapshot_trade_key(key[0], key[1], key[2], key[3]))
-        fresh = self.options.add(found)
+                row = got[1]
+                self._ocim01_restored_keys.add(self._rest_snapshot_trade_key(row.get("symbol"), row.get("ns"), row.get("price"), row.get("size")))
+        fresh = self.options.add(dedupe_found(found))
         if fresh:
             self.apply_persisted_nbbo()
             self.hydrate_ocim01_quotes()
@@ -3162,20 +3206,22 @@ class Tape:
                         continue
                     t = pd.Timestamp(r["t"]).tz_convert(ad.NY)
                     night = t < self.bounds[0] - db.PRE_OPEN
-                    key = (s, sides.trade_ns(r["t"]), float(r["p"]), float(r["s"]))
+                    ns, price, size = sides.trade_ns(r["t"]), float(r["p"]), float(r["s"])
+                    trade_id, exchange = tape_trade_id(r.get("i", r.get("id", r.get("trade_id")))), str(r.get("x") or "")
+                    key = dark_print_key(s, ns, price, size, exchange, trade_id)
                     if r.get("u") in db.VOID:
                         self.dark.drop(key)
                         continue
-                    found.append((key, {"ns": key[1], "time": t.strftime("%H:%M:%S"), "ticker": s, "price": key[2], "size": key[3], "money": key[2] * key[3],
+                    found.append((key, {"ns": ns, "time": t.strftime("%H:%M:%S"), "ticker": s, "price": price, "size": size, "money": price * size,
                                         "when": "夜盘" if night else "盘前" if t < self.bounds[0] else "盘后" if t >= self.bounds[1] else "", "side": "unk", "at": t,
-                                        "prev": None, "ultra": ultra("dark", s, key[2] * key[3]),
-                                        "conditions": list(r.get("c") or [])}))
+                                        "prev": None, "ultra": ultra("dark", s, price * size),
+                                        "conditions": list(r.get("c") or []), "exchange": exchange, "trade_id": trade_id}))
         if found and self.dark_fallback_day:
             self.dark = Book()
             self.colorless = []
             self.dark_fallback_day = None
             self.dark_sync = None
-        fresh = self.dark.add(found)
+        fresh = self.dark.add(dedupe_found(found))
         self.colorless += fresh
         if fresh:
             self._dark_dirty = True
@@ -3327,7 +3373,8 @@ class Tape:
             money = float(row.get("money") or float(price) * float(size))
             if money < DARK_BIG:
                 continue
-            key = (str(ticker), int(ns), float(price), float(size))
+            trade_id, exchange = tape_trade_id(row.get("trade_id")), str(row.get("exchange") or "")
+            key = dark_print_key(ticker, ns, price, size, exchange, trade_id)
             restored = {
                 "ns": int(ns),
                 "time": row.get("time") or "",
@@ -3348,9 +3395,11 @@ class Tape:
                 "dir_confidence": row.get("dir_confidence"),
                 "ultra": bool(row.get("ultra")),
                 "conditions": list(row.get("conditions") or []),
+                "exchange": exchange,
+                "trade_id": trade_id,
             }
             found.append((key, restored))
-        fresh = self.dark.add(found)
+        fresh = self.dark.add(dedupe_found(found))
         self.colorless += [r for r in fresh if r.get("side") == "unk"]
         if fresh:
             self.refresh_dark_prev()
@@ -3388,6 +3437,8 @@ class Tape:
                 "dir_confidence": r.get("dir_confidence"),
                 "ultra": bool(r.get("ultra")),
                 "conditions": list(r.get("conditions") or []),
+                "exchange": r.get("exchange") or "",
+                "trade_id": r.get("trade_id") or "",
             })
         if not rows:
             self._dark_saved_at = now
@@ -3506,9 +3557,11 @@ class Tape:
                     continue
                 ns = sides.trade_ns(at)
                 key = (x["代码"], x["时间"], float(x["价格"]), int(x["股数"]))
-                got = (x["代码"], ns, float(x["价格"]), float(x["股数"])), {
+                got = dark_print_key(x["代码"], ns, float(x["价格"]), float(x["股数"]), x.get("交易所") or x.get("exchange") or "", x.get("成交编号") or x.get("trade_id") or ""), {
                     "ns": ns, "time": x["时间"][:8], "ticker": x["代码"], "price": float(x["价格"]), "size": float(x["股数"]), "money": money,
-                    "when": "" if x["时段"] == "盘中" else x["时段"], "side": "unk", "ultra": ultra("dark", x["代码"], money)}
+                    "when": "" if x["时段"] == "盘中" else x["时段"], "side": "unk", "ultra": ultra("dark", x["代码"], money),
+                    "exchange": str(x.get("交易所") or x.get("exchange") or ""),
+                    "trade_id": tape_trade_id(x.get("成交编号") or x.get("trade_id"))}
             if got is None:
                 continue
             rows += 1

@@ -1,4 +1,4 @@
-# WinSW child for the optional Binance recorder. Missing script is not an error.
+﻿# WinSW child for the optional Binance recorder. Missing script is not an error.
 # Public market data only. Never touches tailscaled.
 param([string]$Home2 = $(if ($env:SQRC_HOME) { $env:SQRC_HOME } else { "$env:USERPROFILE\sqrc" }))
 $ErrorActionPreference = "Stop"

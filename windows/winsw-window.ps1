@@ -1,4 +1,4 @@
-# WinSW child for SQRC看盘. Loads APCA_* from the existing environment or the
+﻿# WinSW child for SQRC看盘. Loads APCA_* from the existing environment or the
 # local DPAPI file. Never writes secrets. Binds 127.0.0.1 only. Leaves Tailscale alone.
 param([string]$Home2 = $(if ($env:SQRC_HOME) { $env:SQRC_HOME } else { "$env:USERPROFILE\sqrc" }))
 $ErrorActionPreference = "Stop"

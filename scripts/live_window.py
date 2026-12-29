@@ -33,7 +33,9 @@ from quant_lab import live_tape as lt  # noqa: E402
 from quant_lab.live_monitor import (  # noqa: E402
     crypto_large_order_threshold,
     dark_pool_large_order_threshold,
+    dark_pool_unusual_threshold,
     option_large_order_threshold,
+    option_unusual_threshold,
 )
 from quant_lab import live_flow_view as fv  # noqa: E402
 from quant_lab import live_chart as lchart  # noqa: E402
@@ -949,6 +951,47 @@ def all_dark_rows(source) -> list[dict]:
             if str(r.get("ticker") or "").upper() in allow and float(r.get("money") or 0) >= floor]
 
 
+def dark_summary_rows(source) -> list[dict]:
+    """Per-symbol dark summary from the on-disk ≥$1M index, unioned with the live large-print book.
+
+    Streams the sidecar; does not load the raw SIP tape into memory.
+    """
+    tape = source.tape if isinstance(source, Demo) else source
+    allow = set(current_watchlist())
+    floor = dark_pool_large_order_threshold()
+    seen: set[tuple] = set()
+    rows: list[dict] = []
+
+    def _take(raw: dict) -> None:
+        ticker = str(raw.get("ticker") or "").upper()
+        if ticker not in allow:
+            return
+        money = float(raw.get("money") or 0)
+        if money < floor:
+            return
+        key = lt.dark_print_key(ticker, raw.get("ns") or 0, raw.get("price") or 0, raw.get("size") or 0,
+                                raw.get("exchange") or "", raw.get("trade_id") or "")
+        if key in seen:
+            return
+        seen.add(key)
+        rows.append(raw if "dark" in raw or "bid" in raw else lt.slim_dark(raw))
+
+    path = None
+    if hasattr(tape, "dark_sidecar_path"):
+        path = tape.dark_sidecar_path(getattr(tape, "day", None))
+    if path is not None:
+        try:
+            from quant_lab.live_record_io import iter_sidecar
+            for rec in iter_sidecar(path):
+                if isinstance(rec, dict):
+                    _take(rec)
+        except Exception:  # noqa: BLE001
+            pass
+    for raw in all_dark_rows(source):
+        _take(raw)
+    return rows
+
+
 def dark_flow_payload(source) -> dict:
     """暗池 Dark Buy / Dark Sell 今日分时与每日记录；演示模式不落盘。"""
     try:
@@ -1024,7 +1067,8 @@ def flow_payload(source, state: dict) -> dict:
 def attach_flow_views(state: dict, dark_all: list[dict] | None = None) -> dict:
     rows = []
     for r in state.get("options") or []:
-        rows.append(r | {"flow": fv.flow_view(r)})
+        unusual = float(r.get("money") or 0) >= option_unusual_threshold(str(r.get("ticker") or ""))
+        rows.append(r | {"flow": fv.flow_view(r), "unusual": unusual})
     # 暗池列表：只算 ≥ $1M（dark_pool_large_order_threshold）；正常单只显示 BUY / SELL，延迟 / 乱序单保留并带 Delayed 标签
     dark = []
     for r in state.get("dark") or []:
@@ -1037,6 +1081,7 @@ def attach_flow_views(state: dict, dark_all: list[dict] | None = None) -> dict:
     if "dark_total" in state:
         full = dark_all if dark_all is not None else [r for r in state.get("dark") or []]
         out["dark_total"] = fv.dark_display_totals(full, state.get("dark_total") or [])
+        out["dark_unusual_min"] = dark_pool_unusual_threshold()
     return out
 
 
@@ -1593,7 +1638,7 @@ def live_state_payload(source) -> dict:
     if not isinstance(source, Demo):
         allow = set(current_watchlist()) | {sym for sym, _ in MARKET_BAR}
         attach_smas({k: v for k, v in walls.items() if str(k).upper() in allow}, "ticker")
-    base = attach_flow_views(base | {"gex_walls": walls}, all_dark_rows(source))
+    base = attach_flow_views(base | {"gex_walls": walls}, dark_summary_rows(source))
     return base | {"version": page_version(), "market_bar": market_bar(source, base),
                    "market_sentiment": market_sentiment(source),
                    "flow": flow_payload(source, base),
@@ -1718,7 +1763,7 @@ def live_state_bytes(source) -> bytes:
 
 
 BOT_ORIGIN = "http://127.0.0.1:8767"
-BOT_TIMEOUT = 2.5
+BOT_TIMEOUT = 8.0
 BOT_CHAT_TIMEOUT = 8.0
 
 

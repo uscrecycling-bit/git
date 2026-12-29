@@ -275,7 +275,7 @@ def test_html_dark_row_colors():
 
 def test_dark_levels_still_present_and_auto_hidden():
     assert "暗池关键价位" in HTML
-    assert "const has=(b.top_levels||[]).length>0" in HTML
+    assert "openDark.has(b.ticker)" in HTML
 
 
 def test_chart_hidden_when_no_directional_trades_markup():

@@ -95,8 +95,8 @@ def test_calibrated_actionable_thresholds():
     assert lt.actionable_min_money("SPX") == 10_000_000
     assert lt.actionable_min_money("RUT") == 10_000_000
     assert lt.actionable_min_money("QQQ") == 10_000_000
-    assert lt.actionable_min_money("IBIT") == 10_000_000
-    assert lt.actionable_min_money("MU") == 10_000_000
+    assert lt.actionable_min_money("IBIT") == 1_000_000
+    assert lt.actionable_min_money("MU") == 1_000_000
 
 
 def test_top_contracts_groups_by_contract_and_ranks_by_usd():
@@ -144,14 +144,14 @@ def test_demo_state_top_contracts_and_actionable():
 
 
 def test_demo_has_actionable_above_10m_and_non_actionable_below_10m():
-    """用户 2026-12-25：异常在 1000 万以上。演示里固定样本：1200 万 → 异常大单；480 万（其他条件相同）→ 不是。"""
+    """用户 2026-12-29：个股异常 ≥100 万。演示固定样本：NVDA 1200 万与 TSLA 480 万都过个股门槛。"""
     for _ in range(3):
         opts = lw.Demo().state()["options"]
         [big] = [o for o in opts if o["ticker"] == "NVDA" and o["legs"][0]["strike"] == 150.0]
         [small] = [o for o in opts if o["ticker"] == "TSLA" and o["legs"][0]["strike"] == 450.0]
         assert big["money"] == 12_000_000 and big["actionable"] is True
-        assert small["money"] == 4_800_000 and small["actionable"] is False
-        assert all(o["money"] >= 10_000_000 for o in opts if o["actionable"])
+        assert small["money"] == 4_800_000 and small["actionable"] is True
+        assert all(o["money"] >= lt.actionable_min_money(o["ticker"]) for o in opts if o["actionable"])
 
 
 def test_html_new_controls_and_encoding():

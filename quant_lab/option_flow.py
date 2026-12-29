@@ -118,8 +118,11 @@ def big_trades(symbols: list[str], bounds, multi: set[str], void: set[str], sess
                     codes = set(codes if isinstance(codes, list) else [codes])
                     if premium < BIG or codes & void:
                         continue
+                    trade_id = r.get("i", r.get("id", r.get("trade_id")))
                     out.append({"symbol": sym, "premium": float(premium), "size": r["s"], "multi": bool(codes & multi),
-                                "time": r.get("t"), "price": r["p"], "codes": "".join(sorted(str(c) for c in codes))})
+                                "time": r.get("t"), "price": r["p"], "codes": "".join(sorted(str(c) for c in codes)),
+                                "exchange": r.get("x"),
+                                "trade_id": None if trade_id in (None, "") else str(trade_id)})
     return out
 
 

@@ -1,4 +1,4 @@
-# 24/7 Binance BTC/ETH recorder. Separate from SQRC看盘 :8765.
+﻿# 24/7 Binance BTC/ETH recorder. Separate from SQRC看盘 :8765.
 # Restarts the Python process if it exits. Does not use Alpaca. No API key.
 param([string]$Home2 = "$env:USERPROFILE\sqrc")
 $ErrorActionPreference = "Stop"
