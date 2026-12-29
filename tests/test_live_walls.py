@@ -20,7 +20,7 @@ def chain():
 
 
 def test_walls_are_near_price_not_far_tail_hedges():
-    rows, spot, day = rg.rows_from_cboe(chain())
+    rows, spot, day = rg.rows_from_chain(chain())
     got = rg.walls_from_chain(rows, spot)
     # 480 Put 和 960 Call 持仓最多，但离现价太远，不是支撑阻力；现价下方的 700 Call 也不能当 Call 墙
     assert (got["call_wall"], got["put_wall"]) == (750.0, 700.0) and day == "2026-12-29"
@@ -29,7 +29,7 @@ def test_walls_are_near_price_not_far_tail_hedges():
 @pytest.mark.parametrize("js", [{}, {"data": {}}, {"timestamp": "2026-12-29", "data": {"options": []}},
                                 {"timestamp": "bad", "data": {"current_price": 5, "options": []}}])
 def test_broken_reply_gives_nothing(js):
-    assert rg.rows_from_cboe(js) == ([], None, "")
+    assert rg.rows_from_chain(js) == ([], None, "")
 
 
 def test_payload_prefers_computed_walls_and_falls_back(tmp_path, monkeypatch):
@@ -39,7 +39,7 @@ def test_payload_prefers_computed_walls_and_falls_back(tmp_path, monkeypatch):
     for t in ("SPY", "QQQ"):
         (folder / f"{t}.csv").write_text("日期,现价,Call墙,Put墙\n2026-12-29,738.28,750.0,480.0\n", encoding="utf-8")
     (tmp_path / "data" / "gex_levels.json").write_text(json.dumps({"walls": {
-        "SPY": {"call_wall": 750, "put_wall": 700, "spot": 736, "as_of": "2026-12-29", "source": "cboe"}}}), encoding="utf-8")
+        "SPY": {"call_wall": 750, "put_wall": 700, "spot": 736, "as_of": "2026-12-29", "source": "alpaca"}}}), encoding="utf-8")
     walls = lw.oi_walls_payload(["SPY", "QQQ", "ZZZZ"])["walls"]
     assert walls["SPY"]["put_wall"] == 700 and walls["SPY"]["scope"] == "gamma_45d"
     assert walls["QQQ"]["put_wall"] == 480 and walls["QQQ"]["scope"] == "nearest_60d"
@@ -50,19 +50,19 @@ def test_payload_prefers_computed_walls_and_falls_back(tmp_path, monkeypatch):
 
 def test_script_writes_only_walls_and_keeps_old_when_offline(tmp_path, monkeypatch):
     monkeypatch.setattr(rg, "ROOT", tmp_path)
-    monkeypatch.setattr(rg, "fetch_cboe", lambda t: {"call_wall": 1.0, "put_wall": 2.0, "spot": 1.5, "source": "cboe", "as_of": "2026-12-29"} if t == "SPY" else None)
+    monkeypatch.setattr(rg, "fetch_alpaca", lambda t: {"call_wall": 1.0, "put_wall": 2.0, "spot": 1.5, "source": "alpaca", "as_of": "2026-12-29"} if t == "SPY" else None)
     monkeypatch.setattr(rg, "fetch_yahoo", lambda t: None)
     monkeypatch.setattr("sys.argv", ["x", "--tickers", "SPY", "QQQ"])
     assert rg.main() == 0
     text = (tmp_path / "data" / "gex_levels.json").read_text(encoding="utf-8")
     assert list(json.loads(text)["walls"]) == ["SPY"] and "option" not in text
-    monkeypatch.setattr(rg, "fetch_cboe", lambda t: (_ for _ in ()).throw(OSError("断网")))
+    monkeypatch.setattr(rg, "fetch_alpaca", lambda t: (_ for _ in ()).throw(OSError("断网")))
     assert rg.main() == 0
     assert json.loads((tmp_path / "data" / "gex_levels.json").read_text(encoding="utf-8"))["walls"]["SPY"]["call_wall"] == 1.0
     assert sorted(p.name for p in (tmp_path / "data").rglob("*") if p.is_file()) == ["gex_levels.json"]
 
 
-def test_refresh_runs_outside_the_viewer_without_keys(monkeypatch):
+def test_refresh_runs_outside_the_viewer_and_keys_stay_off_the_command_line(monkeypatch):
     seen = {}
 
     class Done:
@@ -70,7 +70,7 @@ def test_refresh_runs_outside_the_viewer_without_keys(monkeypatch):
     monkeypatch.setenv("APCA_API_SECRET_KEY", "secret-x")
     monkeypatch.setattr(lw.subprocess, "run", lambda args, **kw: seen.update(kw, args=args) or Done())
     assert lw.refresh_walls_once()
-    assert not [k for k in seen["env"] if k.startswith("APCA_")] and "secret-x" not in " ".join(seen["args"])
+    assert "secret-x" not in " ".join(seen["args"])
     monkeypatch.setattr(lw.subprocess, "run", lambda *a, **k: (_ for _ in ()).throw(OSError()))
     assert lw.refresh_walls_once() is False
 
@@ -102,3 +102,25 @@ def test_oi_endpoint_reads_saved_file_and_says_no_data(tmp_path, monkeypatch):
     (tmp_path / "data" / "live_window" / "oi" / "SPY.json").write_text("{坏", encoding="utf-8")
     monkeypatch.setattr(lw, "_oi_cache", {})
     assert lw.oi_detail_payload("SPY")["ok"] is False
+
+
+def test_alpaca_chain_joins_open_interest_iv_and_spot(monkeypatch):
+    from datetime import date
+
+    from quant_lab import alpaca_data as ad
+    from quant_lab import alpaca_options as ao
+    a, b, c = "SPY270115C00750000", "SPY270115P00700000", "SPY270115P00690000"
+    monkeypatch.setattr(ao, "_contract_pages", lambda *k: [[
+        {"symbol": a, "open_interest": "75000", "open_interest_date": "2026-12-28"},
+        {"symbol": b, "open_interest": "60000", "open_interest_date": "2026-12-28"},
+        {"symbol": c, "open_interest": None}]])
+    monkeypatch.setattr(ad, "_get", lambda *k, **kw: {"trade": {"p": 736.0}})
+    monkeypatch.setattr(ad, "_paged", lambda *k, **kw: iter([{a: {"impliedVolatility": 0.2}}, {b: {"impliedVolatility": 0.2}, c: {}}]))
+    js = rg.alpaca_chain("SPY", date(2026, 12, 29))
+    rows, spot, day = rg.rows_from_chain(js)
+    assert len(rows) == 2 and spot == 736 and js["oi_date"] == "2026-12-28"  # 没有未平仓的合约不补 0
+    got = rg.walls_from_chain(rows, spot)
+    assert (got["call_wall"], got["put_wall"]) == (750, 700)
+    monkeypatch.setattr(ao, "_contract_pages", lambda *k: [[]])
+    with pytest.raises(RuntimeError, match="没有未平仓"):
+        rg.alpaca_chain("SPY", date(2026, 12, 29))

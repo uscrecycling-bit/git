@@ -1653,10 +1653,9 @@ def refresh_walls_once() -> bool:
     """在单独进程里算墙：一条 SPX 期权链上万合约，放在看盘里算会卡住收数据。"""
     flag = {"creationflags": 0x08000000} if os.name == "nt" else {}
     names = [t for t in current_watchlist() if TICKER_RE.fullmatch(t)]
-    env = {k: v for k, v in os.environ.items() if not k.startswith("APCA_")}  # 免费数据，用不到钥匙
     try:
         r = subprocess.run([sys.executable, str(ROOT / "scripts" / "refresh_gex_walls.py"), "--tickers", *names],
-                           capture_output=True, timeout=600, env=env, cwd=str(ROOT), **flag)
+                           capture_output=True, timeout=600, cwd=str(ROOT), **flag)
     except (OSError, subprocess.SubprocessError):
         return False
     return r.returncode == 0
@@ -1710,7 +1709,7 @@ def oi_walls_payload(symbols: list[str] | None = None) -> dict:
         fresh = {}
     for t in names:
         near = fresh.get(t) if isinstance(fresh, dict) else None
-        if isinstance(near, dict) and near.get("source") in ("cboe", "yahoo") and (near.get("call_wall") or near.get("put_wall")):
+        if isinstance(near, dict) and near.get("source") in ("alpaca", "yahoo") and (near.get("call_wall") or near.get("put_wall")):
             day = str(near.get("as_of") or "")
             walls[t] = {"call_wall": near.get("call_wall"), "put_wall": near.get("put_wall"), "spot": near.get("spot"),
                         "as_of": day, "scope": "gamma_45d"}

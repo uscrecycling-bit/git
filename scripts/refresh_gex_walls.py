@@ -1,8 +1,9 @@
-"""刷新实时窗口的期权墙缓存 → data/gex_levels.json（免费数据，不花钱）。看盘开着时会自己定时运行。
+"""刷新实时窗口的期权墙缓存 → data/gex_levels.json（用已订阅的 Alpaca，不另花钱）。看盘开着时会自己定时运行。
 
 python scripts/refresh_gex_walls.py [--tickers TSLA NVDA SPY ...] [--offline]
 
-- 先用 Cboe 免费延迟期权链（45 天内到期）算每个标的的 Call 墙、Put 墙、Gamma 翻转位和净 GEX；取不到再用雅虎。
+- 用 Alpaca 合约接口的未平仓 + 期权快照的波动率（45 天内到期）算每个标的的 Call 墙、Put 墙、Gamma 翻转位和净 GEX；取不到再用雅虎。
+- 不用 Cboe：它的网站拒绝程序读取（403，2026-12-29 实测），不绕。
 - 墙 = 持仓 × Gamma 最大的行权价：Call 只看现价上方，Put 只看现价下方。未平仓是上一交易日的数。
 - 同一次取数还算出各到期日、各价位的 Put / Call 持仓 → data/live_window/oi/<代码>.json（“多空”和“个股”页用）。
 - 只存算好的汇总，不存原始期权链。
@@ -18,8 +19,9 @@ import math
 import os
 import re
 import sys
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT)]
@@ -76,13 +78,11 @@ def walls_from_chain(rows: list[dict], spot: float) -> dict | None:
             "net_gex": round(sum(gex.values()), 2)}
 
 
-CBOE_URL = "https://cdn.cboe.com/api/global/delayed_quotes/options/{}.json"
-CBOE_ROOTS = {"SPX": "_SPX", "NDX": "_NDX", "RUT": "_RUT", "VIX": "_VIX"}
 OCC = re.compile(r"^[A-Z0-9.]+?(\d{6})([CP])(\d{8})$")
 
 
-def rows_from_cboe(js: dict) -> tuple[list[dict], float | None, str]:
-    """Cboe 期权链 → walls_from_chain 要的行、现价、日期。字段不全的合约跳过，不补。"""
+def rows_from_chain(js: dict) -> tuple[list[dict], float | None, str]:
+    """期权链 → walls_from_chain 要的行、现价、日期。字段不全的合约跳过，不补。"""
     data = js.get("data") or {}
     day = str(js.get("timestamp") or "")[:10]
     try:
@@ -149,19 +149,36 @@ def oi_detail(js: dict) -> dict | None:
     return {"as_of": today.isoformat(), "spot": round(spot, 2), "expiries": out}
 
 
-def fetch_cboe(ticker: str) -> dict | None:
-    import requests
+def alpaca_chain(ticker: str, today=None) -> dict:
+    """未平仓（合约接口，上一交易日收盘的数）+ 波动率（期权快照）+ 现价，拼成 rows_from_chain / oi_detail 用的样子。"""
+    from quant_lab import alpaca_data as ad
+    from quant_lab import alpaca_options as ao
+    from quant_lab import option_flow as of
 
-    r = requests.get(CBOE_URL.format(CBOE_ROOTS.get(ticker, ticker)), timeout=30, headers={"User-Agent": "Mozilla/5.0"})
-    if r.status_code != 200:
-        raise RuntimeError(f"HTTP {r.status_code}")
-    js = r.json()
-    rows, spot, day = rows_from_cboe(js)
+    day = today or datetime.now(ZoneInfo("America/New_York")).date()
+    got = [c for page in ao._contract_pages(ticker, day, day + timedelta(days=OI_DAYS), "active") for c in page]
+    oi = {c["symbol"]: c for c in got if c.get("open_interest") is not None}
+    if not oi:
+        raise RuntimeError(f"Alpaca 没有未平仓（合约 {len(got)} 个）")
+    trade = (ad._get(f"{ad.BASE}/{ticker}/trades/latest", {"feed": "sip"}) or {}).get("trade") or {}
+    iv = {}
+    near = {"feed": "opra", "limit": 1000, "expiration_date_lte": (day + timedelta(days=45)).isoformat()}
+    for page in ad._paged(f"{of.BASE}/snapshots/{ticker}", near, "snapshots"):
+        for sym, snap in (page or {}).items():
+            iv[sym] = (snap or {}).get("impliedVolatility")
+    dates = sorted({str(c.get("open_interest_date") or "") for c in oi.values()} - {""})
+    return {"timestamp": day.isoformat(), "oi_date": dates[-1] if dates else "",
+            "data": {"current_price": trade.get("p"),
+                     "options": [{"option": sym, "open_interest": c["open_interest"], "iv": iv.get(sym)} for sym, c in oi.items()]}}
+
+
+def fetch_alpaca(ticker: str) -> dict:
+    js = alpaca_chain(ticker)
+    rows, spot, day = rows_from_chain(js)
     got = walls_from_chain(rows, spot) if spot else None
     if not got:  # 说清楚为什么没用上，不能悄悄换成旧数据
-        n = len((js.get("data") or {}).get("options") or [])
-        raise RuntimeError(f"链上 {n} 个合约，可用 {len(rows)} 个，现价 {spot}，日期 {day or '无'}")
-    return got | {"as_of": day, "source": "cboe", "detail": oi_detail(js)} if got else None
+        raise RuntimeError(f"{len(js['data']['options'])} 个合约，有波动率 {len(rows)} 个，现价 {spot}")
+    return got | {"as_of": day, "oi_date": js["oi_date"], "source": "alpaca", "detail": (oi_detail(js) or {}) | {"oi_date": js["oi_date"]}}
 
 
 def write_json(path: Path, body: dict) -> None:
@@ -175,7 +192,7 @@ def write_json(path: Path, body: dict) -> None:
 def save_details(details: dict[str, dict]) -> None:
     """每只股票一个小文件，画面打开哪只才读哪只。取不到的保留上一份（里面有日期）。"""
     for t, d in details.items():
-        write_json(ROOT / "data" / "live_window" / "oi" / f"{t}.json", {"ticker": t, "source": "cboe"} | d)
+        write_json(ROOT / "data" / "live_window" / "oi" / f"{t}.json", {"ticker": t, "source": "alpaca"} | d)
 
 
 def fetch_yahoo(ticker: str) -> dict | None:
@@ -214,13 +231,13 @@ def main() -> int:
     if not a.offline:
         for t in a.tickers:
             try:
-                got = fetch_cboe(t.upper())
+                got = fetch_alpaca(t.upper())
                 if got:
                     if got.get("detail"):
                         details[t.upper()] = got["detail"]
                     out[t.upper()] = {k: v for k, v in got.items() if k != "detail"}
             except Exception as e:  # noqa: BLE001
-                notes.append(f"{t} Cboe 没取到：{str(e)[:80] or type(e).__name__}")
+                notes.append(f"{t} Alpaca 没取到：{str(e)[:80] or type(e).__name__}")
     if not a.offline and any(t.upper() not in out for t in a.tickers):
         try:
             import yfinance  # noqa: F401

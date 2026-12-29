@@ -12,26 +12,19 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: {python-version: "3.12"}
-      - run: pip install -q pandas numpy requests pytz
-      - run: |
-          python - <<'P'
-          import requests
-          for t in ("SPY","_SPX"):
-              r=requests.get(f"https://cdn.cboe.com/api/global/delayed_quotes/options/{t}.json",timeout=30,headers={"User-Agent":"Mozilla/5.0"})
-              print("RAW",t,r.status_code,len(r.content),r.headers.get("content-type"))
-              if r.status_code==200:
-                  js=r.json(); d=js.get("data") or {}; o=d.get("options") or []
-                  print("KEYS",list(js),js.get("timestamp"),[k for k in d if k!="options"][:20],len(o))
-                  print("FIELDS",list(o[0]) if o else None, "有持仓",sum(1 for x in o if x.get("open_interest")),"有IV",sum(1 for x in o if x.get("iv")))
-          P
+      - run: pip install -q pandas numpy requests pytz websocket-client
+      - env:
+          APCA_API_KEY_ID: ${{ secrets.APCA_API_KEY_ID }}
+          APCA_API_SECRET_KEY: ${{ secrets.APCA_API_SECRET_KEY }}
+        run: |
           time python scripts/refresh_gex_walls.py --tickers SPY QQQ TSLA NVDA SPX SPCX MU
           python - <<'P'
           import json,glob,os
           w=json.load(open("data/gex_levels.json"))["walls"]
           for t,v in w.items(): print("WALL",t,v)
-          bad=[t for t,v in w.items() if v.get("source")!="cboe"]
+          bad=[t for t,v in w.items() if v.get("source")!="alpaca"]
           for f in sorted(glob.glob("data/live_window/oi/*.json")):
               d=json.load(open(f)); print("OI",d["ticker"],d["as_of"],d["spot"],os.path.getsize(f)//1000,"KB")
               for e in sorted(d["expiries"],key=lambda e:-(e["put_oi"]+e["call_oi"]))[:5]: print("   ",e["exp"],"put",e["put_oi"],"call",e["call_oi"],"墙",e["put_wall"],e["call_wall"],len(e["strikes"]))
-          assert not bad, f"没用上 Cboe：{bad}"
+          assert not bad, f"没用上 Alpaca：{bad}"
           P
