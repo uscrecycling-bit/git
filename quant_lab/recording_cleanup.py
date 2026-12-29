@@ -11,8 +11,10 @@ Archive map
   ``option_ocim_trades`` Parquet/jsonl.gz shards. Verify every local
   ``event_key`` is present in the archive (subset). Count + first/last
   ``event_key`` / ``execution_ts`` are logged.
-* NBBO sidecar has no 1:1 private table (``option_ocim_quotes`` is a windowed
-  subset). Past-day NBBO is kept unless a future archive appears.
+* NBBO sidecar ``data/live_window/nbbo/<day>.*`` and quote tape
+  ``nbbo_quotes/<day>.*`` → ``sqrc-data/option_nbbo_quotes/<day>/part-*.parquet``.
+  Verify every local causal ``event_key`` (``symbol|quote_ts``) is in the
+  archive. Missing archive keeps the files.
 * Dark local sidecar → ``sqrc-data/darkpool_trades/<day>.csv``. Verify local
   prints are a subset of archive rows keyed by ticker/price/size/time.
 * Crypto runtime ``crypto/<utc-day>/`` → ``sqrc-data`` ``crypto_trades`` /
@@ -342,6 +344,58 @@ def verify_ocim_day(local_rows: list[dict], archive_rows: list[dict]) -> tuple[b
     return True, detail, "event_key-subset+first/last"
 
 
+def _nbbo_event_key(row: dict) -> str:
+    if row.get("event_key"):
+        return str(row["event_key"])
+    symbol = row.get("symbol")
+    quote_ts = row.get("quote_ts", row.get("quote_ns"))
+    if not symbol or quote_ts is None:
+        return ""
+    try:
+        return f"{symbol}|{int(quote_ts)}"
+    except (TypeError, ValueError):
+        return ""
+
+
+def verify_nbbo_day(local_rows: list[dict], archive_rows: list[dict]) -> tuple[bool, str, str]:
+    local_ids = [_nbbo_event_key(r) for r in local_rows]
+    local_ids = [key for key in local_ids if key]
+    archive_ids = {str(r.get("event_key") or _nbbo_event_key(r)) for r in archive_rows}
+    archive_ids.discard("")
+    if not local_rows:
+        return False, "local NBBO file has no records", "event_key-subset"
+    if not archive_rows:
+        return False, "archive option_nbbo_quotes missing or empty; kept", "event_key-subset"
+    if not local_ids:
+        return False, "local NBBO rows have no causal quote event_key; kept", "event_key-subset"
+    missing = [key for key in local_ids if key not in archive_ids]
+    detail = f"local n={len(local_ids)} archive n={len(archive_ids)}"
+    if missing:
+        return False, f"archive missing {len(missing)} local NBBO event_key(s); {detail}", "event_key-subset"
+    return True, detail, "event_key-subset"
+
+
+def _download_nbbo_quotes(client, repo: str, day: str) -> tuple[list[str], list[dict]]:
+    folder = f"option_nbbo_quotes/{day}"
+    listing = client.list_dir(repo, folder)
+    names = []
+    for item in listing:
+        name = str(item.get("name") or "")
+        if name.startswith("part-") and name.endswith(".parquet"):
+            names.append(name)
+    names.sort()
+    rows: list[dict] = []
+    paths: list[str] = []
+    for name in names:
+        remote = f"{folder}/{name}"
+        blob = client.get_bytes(repo, remote)
+        if blob is None:
+            continue
+        paths.append(remote)
+        rows.extend(_parquet_rows_from_bytes(blob))
+    return paths, rows
+
+
 def _dark_key(ticker, price, size, when) -> tuple:
     try:
         px = round(float(price), 6)
@@ -473,7 +527,7 @@ def _parse_dark_csv(blob: bytes) -> list[dict]:
 
 
 def _iter_live_window_days(live_root: Path) -> Iterable[tuple[str, str, Path]]:
-    for kind in ("ocim01", "nbbo", "dark"):
+    for kind in ("ocim01", "nbbo", "nbbo_quotes", "dark"):
         folder = live_root / kind
         if not folder.is_dir():
             continue
@@ -510,6 +564,7 @@ def cleanup_live_window(live_root: Path, client, *, today_et: str, today_utc: st
     if not live_root.is_dir():
         return
     ocim_cache: dict[str, tuple[list[str], list[dict]]] = {}
+    nbbo_cache: dict[str, tuple[list[str], list[dict]]] = {}
     dark_cache: dict[str, list[dict]] = {}
     crypto_cache: dict[str, dict[str, list[dict]]] = {}
 
@@ -537,12 +592,18 @@ def cleanup_live_window(live_root: Path, client, *, today_et: str, today_utc: st
                 report.add(Decision(str(path), path.stat().st_size, "skip", guard))
                 continue
             try:
-                if kind == "nbbo":
-                    report.add(_decide_keep(
-                        path,
-                        "NBBO sidecar has no 1:1 sqrc-data table; kept",
-                        "option_ocim_quotes (windowed, not equivalent)",
-                        "none",
+                if kind in {"nbbo", "nbbo_quotes"}:
+                    if day not in nbbo_cache:
+                        nbbo_cache[day] = _download_nbbo_quotes(client, DATA_REPO, day)
+                    paths, archive_rows = nbbo_cache[day]
+                    _, local_rows = load_day_local(folder, day)
+                    ok, detail, method = verify_nbbo_day(local_rows, archive_rows)
+                    archive_path = ",".join(paths) if paths else f"option_nbbo_quotes/{day}"
+                    if not ok:
+                        report.add(_decide_keep(path, detail, archive_path, method))
+                        continue
+                    report.add(_maybe_delete(
+                        path, delete=delete, reason=detail, archive_path=archive_path, method=method
                     ))
                     continue
                 if kind == "ocim01":

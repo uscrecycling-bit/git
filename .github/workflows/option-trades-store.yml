@@ -66,6 +66,7 @@ jobs:
             option_ocim_match
             option_ocim_combos
             option_ocim_quality
+            option_nbbo_quotes
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -136,7 +137,7 @@ jobs:
           cd private
           git config user.name "github-actions[bot]"
           git config user.email "41898341+github-actions[bot]@users.noreply.github.com"
-          for d in option_trades option_market option_tickets darkpool_trades option_oi option_ocim_trades option_ocim_quotes option_ocim_match option_ocim_combos option_ocim_quality; do [ -d $d ] && git add -A --sparse -- "$d"; done
+          for d in option_trades option_market option_tickets darkpool_trades option_oi option_ocim_trades option_ocim_quotes option_ocim_match option_ocim_combos option_ocim_quality option_nbbo_quotes; do [ -d $d ] && git add -A --sparse -- "$d"; done
           git diff --cached --quiet && exit 0
           # GitHub rejects blobs >= 100 MB. OCIM shards target 45 MB and must stay < 50 MB.
           too_big=0

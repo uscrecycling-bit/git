@@ -242,6 +242,13 @@ def resolve_roots(data_root: str | Path) -> dict[str, Path]:
             root / "option_ocim_quotes",
             root / "data" / "option_ocim_quotes",
         ],
+        "nbbo_quotes": [
+            root / "option_nbbo_quotes",
+            root / "data" / "option_nbbo_quotes",
+            root / "data" / "live_window" / "nbbo_quotes",
+            root / "live_window" / "nbbo_quotes",
+            root / "nbbo_quotes",
+        ],
     }
     out: dict[str, Path] = {}
     for key, paths in candidates.items():
@@ -280,6 +287,19 @@ def load_inputs(day: str, data_root: str | Path) -> tuple[list[dict], list[dict]
     nbbo_rows = _load_live_day(roots.get("nbbo"), day)
     archive_trades = _load_archive_day(roots.get("trades"), day)
     archive_quotes = _load_archive_day(roots.get("quotes"), day)
+    tape_rows = _load_live_day(roots.get("nbbo_quotes"), day)
+    archived_nbbo = []
+    nbbo_root = roots.get("nbbo_quotes")
+    if nbbo_root is not None:
+        try:
+            from quant_lab.nbbo_archive import read_quote_archive
+            parent = nbbo_root.parent if nbbo_root.name == "option_nbbo_quotes" else nbbo_root
+            if (parent / "option_nbbo_quotes").is_dir() or nbbo_root.name == "option_nbbo_quotes":
+                archived_nbbo = read_quote_archive(parent if nbbo_root.name == "option_nbbo_quotes" else nbbo_root, day)
+                if not archived_nbbo and nbbo_root.name == "option_nbbo_quotes":
+                    archived_nbbo = read_quote_archive(nbbo_root.parent, day)
+        except Exception:
+            archived_nbbo = []
 
     trades: list[dict] = []
     seen: set[str] = set()
@@ -315,6 +335,8 @@ def load_inputs(day: str, data_root: str | Path) -> tuple[list[dict], list[dict]
     quotes.extend(quotes_from_ocim_trades(ocim_rows, source="ocim01"))
     quotes.extend(quotes_from_ocim_trades(archive_trades, source="archive_trades"))
     quotes.extend(quotes_from_rows(archive_quotes, source="archive_quotes"))
+    quotes.extend(quotes_from_rows(tape_rows, source="nbbo_tape"))
+    quotes.extend(quotes_from_rows(archived_nbbo, source="option_nbbo_quotes"))
     quotes = dedupe_quotes(quotes)
 
     meta = {

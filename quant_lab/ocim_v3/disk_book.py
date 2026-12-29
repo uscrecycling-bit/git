@@ -356,7 +356,7 @@ class DiskOcimBook:
                     con.close()
         with self.lock:
             for rec in self.rows.values():
-                if rec.get("quote_source") == "rest_snapshot_fallback":
+                if rec.get("quote_source") in {"rest_snapshot_fallback", "snapshot"}:
                     out.append(dict(rec))
         return out
 
@@ -504,7 +504,7 @@ class DiskOcimBook:
                     "INSERT OR REPLACE INTO companions(event_key, ticker, ns, payload) VALUES (?, ?, ?, ?)",
                     (key, ticker, int(ns), payload),
                 )
-        if rec.get("quote_source") == "rest_snapshot_fallback" and trade_key:
+        if rec.get("quote_source") in {"rest_snapshot_fallback", "snapshot"} and trade_key:
             payload = json.dumps(compact_payload(rec, LARGE_FIELDS), ensure_ascii=False, separators=(",", ":"))
             con.execute(
                 "INSERT OR REPLACE INTO rest_fallback(trade_key, payload) VALUES (?, ?)",

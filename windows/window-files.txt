@@ -8,6 +8,8 @@ quant_lab/crypto_feed.py
 quant_lab/crypto_archive.py
 quant_lab/live_tape.py
 quant_lab/live_nbbo.py
+quant_lab/quote_coverage.py
+quant_lab/nbbo_archive.py
 quant_lab/live_record_io.py
 quant_lab/live_flow_view.py
 quant_lab/dark_side_resolve.py
@@ -25,6 +27,7 @@ quant_lab/ocim_v3/net_quote.py
 quant_lab/ocim_v3/pairing.py
 quant_lab/ocim_v3/quotes.py
 quant_lab/ocim_v3/recording.py
+quant_lab/ocim_v3/disk_book.py
 quant_lab/ocim_v3/archive.py
 quant_lab/ocim_v3/risk.py
 quant_lab/ocim_v3/sidecar.py
@@ -34,6 +37,7 @@ scripts/live_window.py
 scripts/live_window.html
 scripts/crypto_recorder.py
 scripts/crypto_archive.py
+scripts/nbbo_archive.py
 scripts/recording_cleanup.py
 quant_lab/recording_cleanup.py
 scripts/vendor/perspective/VERSION
@@ -64,6 +68,7 @@ windows/window-requirements.txt
 windows/crypto-requirements.txt
 windows/crypto-recorder.ps1
 windows/crypto-archive.ps1
+windows/nbbo-archive.ps1
 windows/recording-cleanup.ps1
 windows/recording-cleanup-setup.ps1
 windows/winsw-window.ps1

@@ -180,7 +180,34 @@ def test_nbbo_is_kept_without_equivalent_archive(tmp_path):
     report = CleanupReport(dry_run=False)
     cleanup_live_window(live, FakeArchive(), today_et=TODAY, today_utc=TODAY, now=NOW, delete=True, report=report)
     assert local.is_file()
-    assert any("NBBO" in d.reason for d in report.decisions)
+    assert any("NBBO" in d.reason or "option_nbbo_quotes" in d.reason for d in report.decisions)
+
+
+def test_nbbo_delete_after_quote_archive_subset(tmp_path):
+    from quant_lab.nbbo_archive import write_quote_archive
+
+    live = tmp_path / "live_window"
+    row = {
+        "symbol": "QQQ261229C00500000",
+        "ns": 1_798_400_000_000_000_000,
+        "price": 1.25,
+        "size": 200,
+        "bid": 1.2,
+        "ask": 1.3,
+        "quote_ts": 1_798_400_000_000_000_000 - 80_000_000,
+    }
+    local = live / "nbbo" / f"{DAY}.jsonl"
+    _touch(local, NOW - timedelta(hours=6), (json.dumps(row) + "\n").encode())
+    out = tmp_path / "archive"
+    write_quote_archive(out, DAY, [], [row])
+    shard = next((out / "option_nbbo_quotes" / DAY).glob("part-*.parquet"))
+    client = FakeArchive({
+        ("uscrecycling-bit/sqrc-data", f"option_nbbo_quotes/{DAY}/{shard.name}"): shard.read_bytes(),
+    })
+    report = CleanupReport(dry_run=False)
+    cleanup_live_window(live, client, today_et=TODAY, today_utc=TODAY, now=NOW, delete=True, report=report)
+    assert not local.exists()
+    assert any(d.action == "delete" and "event_key" in d.method for d in report.decisions)
 
 
 def test_today_ocim_kept_for_restart_restore(tmp_path):
