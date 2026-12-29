@@ -13,6 +13,7 @@ from datetime import date, timedelta
 from pathlib import Path
 
 SCHEMA = "sqrc-nbbo-v1"
+CACHE_SCHEMA = "sqrc-nbbo-cache-v1"
 QUOTE_HISTORY_MAX = 16
 QUOTE_HISTORY_NS = 120_000_000_000  # keep ~120s of quotes per contract
 # Near-term prewarm window only. Dynamic on-demand subscription is never
@@ -54,6 +55,10 @@ def default_nbbo_dir(root: str | Path | None = None) -> Path:
 
 def sidecar_path(day: str, root: str | Path | None = None) -> Path:
     return default_nbbo_dir(root) / f"{str(day)[:10]}.jsonl"
+
+
+def quote_cache_path(day: str, root: str | Path | None = None) -> Path:
+    return default_nbbo_dir(root) / f"{str(day)[:10]}-quotes.json"
 
 
 def trade_key(symbol: str, ns: int, price: float, size: float) -> str:
@@ -672,6 +677,79 @@ def select_quote_contracts(
         if len(chosen) >= budget:
             break
     return chosen
+
+
+def dump_quote_cache(path: Path, quotes: dict, sizes: dict | None = None, day: str | None = None) -> int:
+    """Persist the latest causal quote ring so a process restart does not lose NBBO."""
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    packed = {}
+    for symbol, buf in (quotes or {}).items():
+        rows = []
+        for item in list(buf or ()):
+            if isinstance(item, tuple) and item and isinstance(item[0], (list, tuple)):
+                rows.append([list(item[0][:3]), int(item[1]) if len(item) > 1 else 0])
+            elif isinstance(item, (list, tuple)) and len(item) >= 3:
+                rows.append([list(item[:3]), 0])
+        if rows:
+            packed[str(symbol)] = rows
+    payload = {
+        "schema": CACHE_SCHEMA,
+        "day": day,
+        "quotes": packed,
+        "sizes": {str(k): list(v) if isinstance(v, tuple) else v for k, v in (sizes or {}).items()},
+    }
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(json.dumps(payload, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    os.replace(tmp, path)
+    return len(packed)
+
+
+def load_quote_cache(path: Path) -> tuple[dict, dict]:
+    path = Path(path)
+    if not path.is_file():
+        return {}, {}
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except Exception:
+        return {}, {}
+    if not isinstance(payload, dict):
+        return {}, {}
+    quotes = payload.get("quotes") if isinstance(payload.get("quotes"), dict) else {}
+    sizes = payload.get("sizes") if isinstance(payload.get("sizes"), dict) else {}
+    return quotes, sizes
+
+
+def prior_big_order_symbols(rows: list[dict] | None, *, min_money: float | None = None) -> list[str]:
+    """Contracts that printed large on a prior session; used for next-day prewarm."""
+    out, seen = [], set()
+    for row in rows or ():
+        symbol = str(row.get("symbol") or row.get("contract") or "")
+        if not symbol or symbol in seen or parse_occ_contract(symbol) is None:
+            continue
+        money = row.get("money", row.get("premium"))
+        try:
+            money_f = float(money) if money not in (None, "") else None
+        except (TypeError, ValueError):
+            money_f = None
+        if min_money is not None and (money_f is None or money_f < float(min_money)):
+            continue
+        seen.add(symbol)
+        out.append(symbol)
+    return out
+
+
+def high_oi_symbols(oi_map: dict | None, *, min_oi: float = 1000.0, limit: int = 200) -> list[str]:
+    ranked = []
+    for symbol, oi in (oi_map or {}).items():
+        try:
+            oi_f = float(oi)
+        except (TypeError, ValueError):
+            continue
+        if oi_f >= float(min_oi) and parse_occ_contract(str(symbol)):
+            ranked.append((oi_f, str(symbol)))
+    ranked.sort(key=lambda item: (-item[0], item[1]))
+    return [sym for _oi, sym in ranked[: max(0, int(limit))]]
 
 
 def persist_records(path: Path, records: list[dict]) -> None:
