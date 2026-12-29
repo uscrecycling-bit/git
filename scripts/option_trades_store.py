@@ -11,6 +11,8 @@
 from __future__ import annotations
 
 import sys
+import tempfile
+from collections import Counter
 from pathlib import Path
 
 import pandas as pd
@@ -126,11 +128,27 @@ def merge_day(old: pd.DataFrame, new: pd.DataFrame) -> pd.DataFrame:
     for i, row in enumerate(rows):
         slots.setdefault(_trade_key(row), []).append(i)
     extras = []
-    for row in new.to_dict("records"):
+    incoming = new.to_dict("records")
+    # Millisecond CSV keys are not exchange trade IDs. Do not attach new quote evidence
+    # to one of several indistinguishable prints unless the original record is unique.
+    incoming_counts = Counter(_trade_key(row) for row in incoming)
+    old_counts = {key: len(bucket) for key, bucket in slots.items()}
+    for row in incoming:
         bucket = slots.get(_trade_key(row))
         if bucket:
             cur = rows[bucket.pop(0)]
-            if pd.isna(cur.get("买价")) and pd.notna(row.get("买价")):
+            key = _trade_key(row)
+            unique = old_counts[key] == incoming_counts[key] == 1
+            # Existing quote evidence is immutable. Only supplement an unambiguous
+            # row with a complete, compatible quote (never merge different prices).
+            incoming_prices = all(pd.notna(row.get(col)) for col in ("买价", "卖价"))
+            compatible = all(pd.isna(cur.get(col)) or (
+                pd.notna(row.get(col)) and cur[col] == row[col]
+            ) for col in ("买价", "卖价", "报价时间", "报价延迟ms"))
+            missing_prices = any(pd.isna(cur.get(col)) for col in ("买价", "卖价"))
+            missing_time = any(pd.isna(cur.get(col)) for col in ("报价时间", "报价延迟ms"))
+            incoming_time = all(pd.notna(row.get(col)) for col in ("报价时间", "报价延迟ms"))
+            if unique and incoming_prices and compatible and (missing_prices or (missing_time and incoming_time)):
                 for col in QUOTE_COLS:
                     cur[col] = row.get(col)
             if pd.notna(row.get("当日总量")):
@@ -152,12 +170,18 @@ def store(folder: Path, day: str, d: pd.DataFrame, name: str = "option_trades", 
         old = pd.read_csv(p).reindex(columns=COLS)
         merged = merge_day(old, d)
         incoming_worse = len(d) < 0.9 * len(old) or d["买价"].notna().sum() < old["买价"].notna().sum()
-        unchanged = len(merged) == len(old) and int(merged["买价"].notna().sum()) == int(old["买价"].notna().sum())
+        unchanged = merged.equals(old.sort_values(["代码", "时间", "合约"], kind="mergesort").reset_index(drop=True))
         if incoming_worse and unchanged:
             return False
-        merged.to_csv(p, index=False)
-        return True
-    d.to_csv(p, index=False)
+        d = merged
+    # Same-directory temporary file + atomic replace: interrupted writes leave the prior CSV intact.
+    with tempfile.NamedTemporaryFile(dir=box, prefix=f".{day}.", suffix=".tmp", delete=False) as fh:
+        temporary = Path(fh.name)
+    try:
+        d.to_csv(temporary, index=False)
+        temporary.replace(p)
+    finally:
+        temporary.unlink(missing_ok=True)
     return True
 
 
@@ -210,7 +234,7 @@ def main(argv: list[str]) -> int:
     except Exception as exc:  # noqa: BLE001  旧 CSV 已写好；OCIM 归档失败单独报
         print("::error::OCIM-01 归档没有存成：", ss.fetch_error(exc))
         return 1
-    return 0
+    return 1 if bad else 0
 
 
 def persist_ocim01_archive(folder: Path, day: str, bounds, multi, void, seen: dict) -> dict:

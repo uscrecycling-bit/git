@@ -23,12 +23,13 @@ def merge_history(old, new):
 AUTO_ADDED = set()  # __main__ 块在模块作用域直接赋值，不用 global
 
 
-def main(tks, start=None, end=None):
+def main(tks, start=None, end=None, *, optional=()):
     import os
     import time
 
     OUT.mkdir(parents=True, exist_ok=True)
-    log, failures = [], 0
+    log, failures, rejected = [], 0, 0
+    optional = set(optional)
     budget = float(os.getenv("OPTIONS_BUDGET_MIN", "0") or 0) * 60  # 时间预算：到点就停，已完成的照常提交，下次接着补
     t0 = time.time()
     for tk in tks:
@@ -50,6 +51,16 @@ def main(tks, start=None, end=None):
             first = ao.OPT_START
         try:
             new = ao.history(tk, first, end, log=lambda message: print(message, flush=True))
+        except ao.UnderlyingSymbolRejected as e:
+            reason = str(e).replace("|", "／").replace("\n", " ")
+            if tk in optional:
+                rejected += 1
+                log.append(f"| {tk} | 可选扩充标的 · 供应商明确拒绝代码（无数据更新） · {reason} |")
+            else:
+                failures += 1
+                log.append(f"| {tk} | 必需标的失败 · {reason} |")
+            print(log[-1], flush=True)
+            continue
         except Exception as e:  # noqa: BLE001
             failures += 1
             reason = str(e).replace("|", "／").replace("\n", " ") if isinstance(e, RuntimeError) else type(e).__name__
@@ -59,10 +70,7 @@ def main(tks, start=None, end=None):
                 import traceback
 
                 print("".join(traceback.format_exception(type(e), e, e.__traceback__)[-6:]), flush=True)
-            if tk in AUTO_ADDED:
-                from quant_lab.auto_expand import record_failure
-
-                record_failure(OUT, tk, reason)
+            # Transient or unclassified errors must not permanently blacklist an auto-added symbol.
             continue
         if new.empty:
             failures += 1
@@ -75,7 +83,8 @@ def main(tks, start=None, end=None):
         temporary.replace(p)
         log.append(f"| {tk} | {df.index.min():%Y-%m-%d} – {df.index.max():%Y-%m-%d}，{len(df)} 天；最新 P/C {df['PC成交'].iloc[-1]:.2f}、ATM IV {df['ATM_IV'].iloc[-1]:.0%} |")
         print(log[-1], flush=True)
-    txt = ["# 期权历史（Alpaca，2024-02 起）", "", "| 代码 | 覆盖 |", "|---|---|", *log, "",
+    txt = ["# 期权历史（Alpaca，2024-02 起）", "",
+           f"本轮失败 {failures}；可选标的代码被明确拒绝 {rejected}（覆盖缺口，不算成功更新，保留旧档；后续可重试）。", "", "| 代码 | 覆盖 |", "|---|---|", *log, "",
            "口径见 `quant_lab/alpaca_options.py`：近价合约（0.75–1.25 倍）、到期前 45 天；ATM IV 取约 30 天到期。只保存派生指标。"]
     (ROOT / "shared" / "期权历史.md").write_text("\n".join(txt) + "\n", encoding="utf-8")
     return 1 if failures else 0
@@ -88,6 +97,7 @@ if __name__ == "__main__":
     parser.add_argument("--end", type=pd.Timestamp, metavar="YYYY-MM-DD")
     a = parser.parse_args()
     args = list(dict.fromkeys(t.upper().replace(".", "-") for t in a.tickers))
+    optional = set()
     if not args:
         wl = [ln.split("#")[0].strip().upper() for ln in (ROOT / "watchlist.txt").read_text(encoding="utf-8").splitlines()]
         wl = [x for x in wl if x and x.replace(".", "").replace("-", "").isalnum()]
@@ -109,8 +119,9 @@ if __name__ == "__main__":
         rank = {str(t).upper(): i for i, t in enumerate(pd.read_csv(src).iloc[:, 0])} if src.exists() else {}
         core = list(dict.fromkeys(CORE + focus))
         args = core + sorted(dict.fromkeys(t for t in args + kept if t not in core), key=lambda t: rank.get(t, 10**6))
+        optional = set(args) - set(CORE + focus + wl)
     if a.start is not None and a.end is not None and a.start > a.end:
         parser.error('起始日期晚于结束日期')
     if not ao.ad.has_keys():
         parser.error('未配置 Alpaca 授权')
-    raise SystemExit(main(args, a.start, a.end))
+    raise SystemExit(main(args, a.start, a.end, optional=optional))
