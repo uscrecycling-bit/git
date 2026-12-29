@@ -41,6 +41,10 @@ def test_five_tabs_and_rank_keeps_top5_and_totals():
     assert 'id="tidebullbar"' in HTML and 'id="darkbuybar"' in HTML
     assert ".t5r.in .amt{color:var(--bull)}" in HTML
     assert "#dlist th,#dlist td{padding:0 4px;height:34px;font-size:12px" in HTML
+    assert "#olist th,#olist td{padding:0 4px;height:34px;font-size:12px" in HTML
+    assert "function optContract(" in HTML and "function cashSession(" in HTML
+    assert "净流入" in HTML and "净流出" in HTML
+    assert "const sess=cashSession();" in HTML
 
 
 def test_oi_walls_use_chain_csv_and_leave_missing_blank():
@@ -86,6 +90,7 @@ def test_crypto_live_aggregates_come_from_latest_not_disk(tmp_path, monkeypatch)
     assert payload["flow_source"] == "binance-live"
     assert "structure" not in payload
     assert "function paintCryptoFlow(" in HTML and "usdSigned(net)" in HTML
+    assert "net<0?'净流出':'净流入'" in HTML
     assert "crypto_public" not in HTML
 
 

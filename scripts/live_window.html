@@ -167,7 +167,7 @@ footer{flex:none;padding:4px 12px;border-top:1px solid var(--line);color:var(--d
  #so .sum table,#sd .sum table,#sd .list table,#so .list table{min-width:640px}
  .tone-inline{display:inline-block}
  #so .list table{min-width:0}
- #so .list th:nth-child(3),#so .list td:nth-child(3){display:none}
+ #so .list th:nth-child(3),#so .list td:nth-child(3){display:table-cell}
 }
 @media(max-width:640px){#mkt{padding:5px 8px 0;gap:4px}#mktpills{grid-template-columns:repeat(4,minmax(0,1fr));gap:4px}
  #mktgex{font-size:11px;gap:2px 6px;padding:3px 4px;flex-wrap:wrap}
@@ -211,7 +211,9 @@ body[data-tab=d] #darktide{display:block}
 .tide-sub span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #scrypto .tide-sub{grid-template-columns:repeat(2,minmax(0,1fr))}
 #cryptotide{flex:none;padding:6px 10px 4px}
-#cryptotide .t5r{min-height:32px}
+#cryptotide .t5r{min-height:32px;grid-template-columns:36px 1fr auto}
+#cryptotide .amt{display:flex;align-items:baseline;gap:6px}
+#cryptotide .flab{font-weight:800}
 .tide-dark{margin-top:8px;padding-top:8px;border-top:1px solid var(--line);display:flex;justify-content:space-between;gap:8px;font:600 12px/1.3 var(--num)}
 #tksum{display:none;margin:0 0 8px;padding:10px 12px;background:var(--card);border:1px solid var(--line);border-radius:14px}
 #tksum.on{display:block}
@@ -237,10 +239,11 @@ main[data-tab=r] #srank .sum{display:block;max-height:none;border:0}
 .src-line{color:var(--dim);font-size:11px;margin:0 0 6px}
 #tabs button.on{border-radius:999px;background:#1e293b;color:var(--fg)}
 #aibtn{flex:none;min-height:44px;min-width:44px;border-radius:999px;font-weight:800}
-#opin{flex:none;padding:6px 8px 4px;border-bottom:1px solid var(--line);max-height:24%;overflow:auto}
-#opin .pin-h{font-size:11px;color:var(--dim);letter-spacing:.04em;margin-bottom:4px}
-#opin .pin{display:flex;align-items:center;gap:8px;min-height:44px;padding:4px 8px;border-radius:10px;background:#1a1608;margin-bottom:4px}
-#opin .pin b.prem{margin-left:auto;font:800 16px/1 var(--num)}
+#opin{flex:none;padding:4px 8px 2px;border-bottom:1px solid var(--line);max-height:22%;overflow:auto}
+#opin .pin-h{font-size:11px;color:var(--dim);letter-spacing:.04em;margin-bottom:2px}
+#opin .pin{display:flex;align-items:center;gap:6px;min-height:32px;height:32px;padding:0 6px;border-radius:6px;background:#1a1608;margin-bottom:2px}
+#opin .pin b.prem{margin-left:auto;font:700 12px/1 var(--num)}
+#opin .pin .bdg{min-width:2.6em;padding:0 5px;font-size:11px;line-height:18px}
 #aisheet{position:fixed;inset:0;z-index:55;background:rgba(0,0,0,.5);display:flex;align-items:flex-end;justify-content:center}
 #aisheet[hidden]{display:none!important}
 #aicard{width:100%;max-width:520px;max-height:78dvh;display:flex;flex-direction:column;gap:8px;background:#111827;border-radius:16px 16px 0 0;padding:12px 12px calc(12px + env(safe-area-inset-bottom))}
@@ -262,9 +265,25 @@ main[data-tab=r] #srank .sum{display:block;max-height:none;border:0}
 #dlist th:nth-child(4),#dlist td:nth-child(4){width:16%}
 #dlist th:nth-child(5),#dlist td:nth-child(5){width:14%}
 #dlist th:nth-child(6),#dlist td:nth-child(6){width:8%}
-#olist thead{display:none}
-#olist .fcard{width:100%;max-width:100%;height:84px;overflow:hidden;padding-right:10px}
-#olist .fcard .l1{width:100%}
+#olist thead{display:table-header-group}
+#olist table{width:100%;min-width:0;table-layout:fixed}
+#olist th,#olist td{padding:0 4px;height:34px;font-size:12px;line-height:34px;border-bottom:1px solid #1e293b;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#olist th{font-size:11px;height:28px;line-height:28px;color:var(--dim)}
+#olist td.r,#olist th.r{text-align:right;font-family:var(--num);font-weight:700}
+#olist td.tm{font:500 12px/34px var(--num);color:var(--dim)}
+#olist tr.orow.zeb td{background:#0e1520}
+#olist .tklink{font:700 13px/1 var(--num)}
+#olist .ct{font:600 12px/34px var(--num)}
+#olist .sb{display:inline-block;min-width:2.6em;text-align:center;border-radius:4px;padding:0 5px;font:700 11px/18px var(--num)}
+#olist .sb.buy{color:#052e16;background:var(--bull)}
+#olist .sb.sell{color:#450a0a;background:var(--bear)}
+#olist .sb.neut{color:#0f172a;background:var(--neut)}
+#olist .sb.unk{color:#1a1404;background:var(--hot)}
+#olist th:nth-child(1),#olist td:nth-child(1){width:22%}
+#olist th:nth-child(2),#olist td:nth-child(2){width:16%}
+#olist th:nth-child(3),#olist td:nth-child(3){width:30%}
+#olist th:nth-child(4),#olist td:nth-child(4){width:14%}
+#olist th:nth-child(5),#olist td:nth-child(5){width:18%}
 #dlist thead{display:table-header-group}
 #dlist table{width:100%;min-width:0;table-layout:fixed}
 #dlist th,#dlist td{padding:0 4px;height:34px;font-size:12px;line-height:34px;border-bottom:1px solid #1e293b}
@@ -367,7 +386,7 @@ tr.vpad td{padding:0;border:0}
 <button type="button" data-pspo="pivot" title="按 ticker × side 合计 Premium">Pivot</button>
 <button type="button" id="ofallback" title="回到原来的期权表">旧表</button>
 </div>
-<div class="list" id="olist"><div class="pspwrap" id="opsp"><perspective-viewer id="oview" theme="Pro Dark"></perspective-viewer></div><table><thead><tr><th>Time</th><th>Ticker</th><th>Expiry</th><th class="r">Strike</th><th>C/P</th><th>Side</th><th>Position</th><th class="r">Price</th><th class="r">Size</th><th class="r">Premium</th><th class="r">Vol/OI</th><th>Type</th><th>dir_source</th><th>Contract</th><th>Tone</th><th>Tags</th></tr></thead><tbody id="o"></tbody></table></div>
+<div class="list" id="olist"><div class="pspwrap" id="opsp"><perspective-viewer id="oview" theme="Pro Dark"></perspective-viewer></div><table><thead><tr><th>Time</th><th>Ticker</th><th>Contract</th><th>Side</th><th class="r">Premium</th></tr></thead><tbody id="o"></tbody></table></div>
 <div id="walls" hidden></div>
 <div id="flow" hidden><div class="fh"><button type="button" id="flowtog" aria-expanded="false" title="折叠 / 展开大盘资金图"><span id="flowsum"></span><span class="fx" id="flowx">▸</span></button><span class="fm" id="flowmodes"><button type="button" data-m="tide" class="on">今日分时</button><button type="button" data-m="daily" id="flowdaily" hidden>每日记录</button></span><button type="button" id="flowotm" title="只看 OTM 合约的资金流">OTM</button></div><div class="fb" id="flowbody"><div id="flowsvg"></div><div id="flowread" class="dim"></div></div></div>
 </section>
@@ -402,7 +421,7 @@ function row(cells,cls){const tr=document.createElement('tr');if(cls)tr.classNam
 const TAPE_CHUNK=500;let tapePaint={o:TAPE_CHUNK,d:TAPE_CHUNK,c:TAPE_CHUNK},tapeRows={o:[],d:[],c:[]},tapeMake={o:null,d:null,c:null},tapeFresh=new Set(),tapeTick={o:0,d:0,c:0};
 function fill(id,rows,make){const box=$(id).closest('.list')||$(id).closest('.sum'),main=document.querySelector('main'),keep=box?box.scrollTop:0,keepMain=main?main.scrollTop:0;const f=document.createDocumentFragment();for(const r of rows)f.append(make(r));$(id).replaceChildren(f);if(box)box.scrollTop=keep;if(main)main.scrollTop=keepMain}
 function fillTape(id,rows,make,fresh){tapeRows[id]=rows;tapeMake[id]=make;tapeFresh=fresh||tapeFresh;paintTape(id,true)}
-function tapeRowH(id,r){if(id==='c')return 44;if(id==='d')return r&&openId==='d'+r.id?194:34;let h=84;if(id==='o'&&r&&openCombo.has(String(r.id)))h+=24*((r.legs||[]).length);if(r&&openId===id+r.id)h+=160;return h}
+function tapeRowH(id,r){if(id==='c')return 44;if(id==='d')return r&&openId==='d'+r.id?194:34;let h=34;if(id==='o'&&r&&openCombo.has(String(r.id)))h+=24*((r.legs||[]).length);if(r&&openId===id+r.id)h+=160;return h}
 function tapeNode(id){return id==='c'?$('cryptobody'):$(id)}
 function tapeBox(id){const node=tapeNode(id);return node&&(node.closest('.list')||node.parentElement)}
 function paintTape(id,keepScroll){
@@ -687,38 +706,47 @@ function typeBadges(r){
  return out}
 function isUnusual(r){return !!(r.vol_gt_oi||r.actionable||(volOi(r)||0)>1)}
 function etToday(){try{return new Date().toLocaleDateString('en-CA',{timeZone:'America/New_York'})}catch(e){return ''}}
+function cashSession(at){
+ try{
+  const parts=new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',weekday:'short',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(at||new Date());
+  const get=t=>((parts.find(p=>p.type===t)||{}).value||'');
+  const wd=get('weekday');let hour=Number(get('hour'));if(hour===24)hour=0;const hm=hour*60+Number(get('minute'));
+  const weekday=wd!=='Sat'&&wd!=='Sun';
+  if(weekday&&hm>=9*60+30&&hm<16*60)return '盘中';
+  if(weekday&&hm>=16*60)return '盘后';
+  return '休市';
+ }catch(e){return '休市'}
+}
 function is0dte(r){const day=sessionDay()||etToday();return (r.legs||[]).some(l=>Number(l.dte)===0||String(l.exp||'').slice(0,10)===day)}
 function isAlertOrder(r){const t=String(r.ticker||'').toUpperCase();const idx=ETF.has(t)||IDX.has(t);return Number(r.money)>=(idx?1e7:1e6)}
 function rightOf(r){const legs=r.legs||[];if(!legs.length)return '';if(r.multi||legs.length>1)return 'M';return legs[0].right||''}
-function optItem(r,fresh){
- const tier=tierOf(r),f=r.flow||{},legs=r.legs||[],L=legs[0]||{},multi=!!(r.multi||legs.length>1);
+function optContract(r){
+ const legs=r.legs||[],L=legs[0]||{},multi=!!(r.multi||legs.length>1);
+ if(multi)return comboName(r);
+ const cp=L.right==='C'?'C':L.right==='P'?'P':String(L.right||'');
+ const exp=L.exp_short||String(L.exp||'').slice(5).replace('-','/');
+ return [cp,L.strike==null?'':L.strike,exp].filter(x=>x!==''&&x!=null).join(' ');
+}
+function optItem(r,fresh,i){
+ const tier=tierOf(r),f=r.flow||{},legs=r.legs||[],multi=!!(r.multi||legs.length>1);
  const frag=document.createDocumentFragment();
  const tr=document.createElement('tr');
- tr.className='orow t-'+tier+(r.ultra?' ultra':'')+(r.actionable?' act':'')+(Number(r.money)>=1e7?' big10':'')+(fresh.has('o'+r.id)?' new':'');
+ tr.className='orow t-'+tier+(r.ultra?' ultra':'')+(r.actionable?' act':'')+(Number(r.money)>=1e7?' big10':'')+(fresh.has('o'+r.id)?' new':'')+(i%2?' zeb':'');
  tr.dataset.id=r.id;
- const td=document.createElement('td');td.colSpan=16;
- const card=el('div','fcard');
- const l1=el('div','l1');
- l1.append(tkLink(r.ticker));
- const ct=multi?comboName(r):((L.exp_short||L.exp||'')+' '+(L.strike==null?'':L.strike)+' '+(L.right||''));
- l1.append(el('span','ct',ct));
- const prem=el('b','prem oprem '+(tier==='bull'?'up':tier==='bear'?'down':tier==='neut'?'neut':'unkc'),f.amount||usdEn(r.money));l1.append(prem);
- const l2=el('div','l2');
- const badge=el('span','bdg '+(tier==='unk'?'unk':tier),TIER[tier]);if(tier==='unk')badge.title='方向不明';l2.append(badge);
- const vo=volOi(r);
- const bits=[(r.time||'').slice(0,8)+' ET',multi?'Multi-leg':fillPos(r),L.size==null?'':Number(L.size).toLocaleString(),vo==null?'':('Vol/OI '+vo.toFixed(2)+(vo>1?' Unusual':''))];
- l2.append(document.createTextNode(bits.filter(Boolean).join(' · ')));
- l2.append(typeBadges(r));
- if(dirSrc(r))l2.append(el('span','src',dirSrc(r)));
- card.append(l1,l2);td.append(card);tr.append(td);frag.append(tr);
+ const tone=tier==='bull'?'up':tier==='bear'?'down':tier==='neut'?'neut':'unkc';
+ const tk=document.createElement('td');tk.append(tkLink(r.ticker));
+ const sd=document.createElement('td');
+ const badge=el('span','sb '+(tier==='bull'?'buy':tier==='bear'?'sell':tier==='neut'?'neut':'unk'),TIER[tier]);if(tier==='unk')badge.title='方向不明';sd.append(badge);
+ tr.append(el('td','tm',(r.time||'').slice(0,8)),tk,el('td','ct',optContract(r)),sd,el('td','r num '+tone,f.amount||usdEn(r.money)));
+ frag.append(tr);
  if(multi){tr.classList.add('combo');tr.dataset.combo=String(r.id)}
  if(multi&&openCombo.has(String(r.id))){
-  for(const l of legs){const lr=document.createElement('tr');lr.className='legrow';const d=document.createElement('td');d.colSpan=16;
+  for(const l of legs){const lr=document.createElement('tr');lr.className='legrow';const d=document.createElement('td');d.colSpan=5;
    const buy=l.act==='买'||l.act==='Buy';
    d.textContent=(buy?'Buy':'Sell')+' '+(l.strike==null?'':l.strike)+(l.right||'')+' ×'+(l.size==null?'':l.size)+' @'+(l.price==null?'':Number(l.price).toFixed(2));
    lr.append(d);frag.append(lr)}
- }
- if(openId==='o'+r.id){const t=document.createElement('tr'),d=document.createElement('td');t.className='tk';d.colSpan=16;d.append(openNode);t.append(d);frag.append(t)}
+  }
+ if(openId==='o'+r.id){const t=document.createElement('tr'),d=document.createElement('td');t.className='tk';d.colSpan=5;d.append(openNode);t.append(d);frag.append(t)}
  return frag}
 
 
@@ -975,11 +1003,9 @@ function draw(s,fresh){
  tops=s.top;
  if(Array.isArray(s.watchlist)&&s.watchlist.join()!==watchlist.join())paintWatch(s.watchlist);
  const st=$('state');
- const sess=s.live?(s.option_live?'盘中':'夜盘'):'休市';
- const liveToday=!!(s.option_live&&s.option_day&&s.day&&s.option_day===s.day&&(s.option_count|| (s.options||[]).length));
- const fallbackDay=liveToday?null:(s.dark_fallback_day||s.option_fallback_day);
- st.textContent=histDay?('历史 '+histDay):(!s.day?'正在连接…':(fallbackDay?('存档 '+fallbackDay):sess)+' · '+(s.now||'')+' ET');
- st.className=s.stale||s.errors.includes('准备')?'down':s.live?'up':'dim';
+ const sess=cashSession();
+ st.textContent=histDay?('历史 '+histDay):(!s.day?'正在连接…':sess+' · '+(s.now||'')+' ET');
+ st.className=s.stale||s.errors.includes('准备')?'down':sess==='盘中'?'up':'dim';
  paintIndex(s);
  const y=s.now&&s.day.slice(0,4);
  const oRows=order(s.options.filter(keep));if($('qcount'))$('qcount').textContent=oRows.length?('共 '+oRows.length+' 笔'):'';if($('on'))$('on').textContent=oRows.length?('共 '+oRows.length+' 笔'):'';
@@ -1071,7 +1097,8 @@ function paintCryptoFlow(c){
   const row=el('div','t5r '+(net<0?'out':'in'));
   row.append(el('span','',name));
   const bar=el('span','bar'),fill=el('i');fill.style.width=(Math.abs(net)/mx*100).toFixed(1)+'%';bar.append(fill);
-  row.append(bar,el('span','amt',usdSigned(net)));
+  const amt=el('span','amt');amt.append(el('span','flab',net<0?'净流出':'净流入'),document.createTextNode(' '+usdSigned(net)));
+  row.append(bar,amt);
   f.append(row);
  }
  card.replaceChildren(f);
