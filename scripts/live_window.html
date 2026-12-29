@@ -1004,6 +1004,7 @@ function draw(s,fresh){
  if(Array.isArray(s.watchlist)&&s.watchlist.join()!==watchlist.join())paintWatch(s.watchlist);
  const st=$('state');
  const sess=cashSession();
+ const liveToday=!!(s.option_live&&s.option_day&&s.day&&s.option_day===s.day&&(s.option_count|| (s.options||[]).length));
  st.textContent=histDay?('历史 '+histDay):(!s.day?'正在连接…':sess+' · '+(s.now||'')+' ET');
  st.className=s.stale||s.errors.includes('准备')?'down':sess==='盘中'?'up':'dim';
  paintIndex(s);
