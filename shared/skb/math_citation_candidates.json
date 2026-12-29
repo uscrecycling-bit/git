@@ -50623,5 +50623,130 @@
     "doi": "10.1016/s0304-405x(96)00889-6",
     "title": "Emerging equity market volatility",
     "category": "financial_math"
+  },
+  {
+    "doi": "10.1016/s0167-9317(01)00579-2",
+    "title": "Application of combined thermal and electrical simulation for optimization of deep submicron interconnection systems",
+    "category": "optimization"
+  },
+  {
+    "doi": "10.1016/s0049-3848(98)00157-1",
+    "title": "Mechanical factors affecting hemostasis and thrombosis",
+    "category": "information_theory"
+  },
+  {
+    "doi": "10.1016/s0021-9673(01)88700-8",
+    "title": "Separation and estimation of small amounts of the enantiomers of carbidopa and methyldopa on a chiral stationary phase with l-phenylalanine as selector in ligand-exchange chromatography",
+    "category": "random_matrix"
+  },
+  {
+    "doi": "10.1016/s0951-8320(01)00104-1",
+    "title": "Risk assessment in maritime transportation",
+    "category": "extreme_value"
+  },
+  {
+    "doi": "10.1016/s0370-1573(01)00030-8",
+    "title": "Physical aspects of the space–time torsion",
+    "category": "signal_processing"
+  },
+  {
+    "doi": "10.1016/0021-9673(86)80103-0",
+    "title": "Prediction of peptide retention times in reversed-phase high-performance liquid chromatography II. Correlation of observed and predicted peptide retention times factors and influencing the retention times of peptides",
+    "category": "statistical_learning"
+  },
+  {
+    "doi": "10.1016/s0191-2615(00)00048-5",
+    "title": "Capacity reliability of a road network: an assessment methodology and numerical results",
+    "category": "numerical_analysis"
+  },
+  {
+    "doi": "10.1016/s0004-3702(01)00169-2",
+    "title": "Global qualitative description of a class of nonlinear dynamical systems",
+    "category": "nonlinear_dynamics"
+  },
+  {
+    "doi": "10.1067/msy.2000.102173",
+    "title": "Artificial neural networks",
+    "category": "graph_game"
+  },
+  {
+    "doi": "10.1016/s0736-5845(01)00022-9",
+    "title": "Model layout optimization for solid ground curing rapid prototyping processes",
+    "category": "optimal_transport"
+  },
+  {
+    "doi": "10.1016/0378-3758(94)00074-3",
+    "title": "Approximation rates for multivariate exceedances",
+    "category": "probability"
+  },
+  {
+    "doi": "10.1016/s0021-9673(01)94320-1",
+    "title": "High-performance liquid chromatographi determination of ferulic acid in wheat milling fractions as a measure of bran contamination",
+    "category": "statistics"
+  },
+  {
+    "doi": "10.1016/s0021-9673(00)80195-8",
+    "title": "Mechanized off-line combination of microbore high-performance liquid chromatography and laser mass spectrometry",
+    "category": "statistics"
+  },
+  {
+    "doi": "10.1016/s0021-9290(01)00213-5",
+    "title": "Finite element and experimental models of cemented hip joint reconstructions can produce similar bone and cement strains in pre-clinical tests",
+    "category": "linear_algebra"
+  },
+  {
+    "doi": "10.1016/s0026-2714(01)00246-3",
+    "title": "Wirebond profiles characterized by a modified linkage-spring model which includes a looping speed factor",
+    "category": "linear_algebra"
+  },
+  {
+    "doi": "10.1016/s0034-5687(01)00306-1",
+    "title": "Tissue oxygen tension and brain sensitivity to hypoxia",
+    "category": "calculus"
+  },
+  {
+    "doi": "10.1007/s001289900624",
+    "title": "Evaluation of the Sensitivity of Rapid Toxicity Tests Relative to Daphnid Acute Lethality Tests",
+    "category": "calculus"
+  },
+  {
+    "doi": "10.1016/0301-0104(78)87042-6",
+    "title": "Lifetimes of the vibronic Ã2A1 states of H2O+ and of the 3Πi (υ′ = 0) state of OH+",
+    "category": "time_series"
+  },
+  {
+    "doi": "10.1016/0009-2614(94)00910-4",
+    "title": "Femtosecond control of an elementary unimolecular reaction from the transition-state region",
+    "category": "time_series"
+  },
+  {
+    "doi": "10.1016/0924-4247(94)80125-8",
+    "title": "Measurements of the mechanical behaviour of micromachined silicon and silicon-nitride membranes for microphones, pressure sensors and gas flow meters",
+    "category": "stochastic_processes"
+  },
+  {
+    "doi": "10.1016/s1350-4533(01)00088-1",
+    "title": "Pulsatile flow simulation in arterial vascular segments with intravascular ultrasound images",
+    "category": "stochastic_processes"
+  },
+  {
+    "doi": "10.1016/0377-0257(90)85008-m",
+    "title": "Finite element methdos for calculation of steady, viscoelastic flow using constitutive equations with a Newtonian viscosity",
+    "category": "stochastic_calculus"
+  },
+  {
+    "doi": "10.1016/0377-0257(90)85034-v",
+    "title": "A sufficient condition for a positive definite configuration tensor in differential models",
+    "category": "stochastic_calculus"
+  },
+  {
+    "doi": "10.1016/s0304-405x(98)00060-9",
+    "title": "Bank monitoring and the pricing of corporate public debt1We thank Atul Gupta, Robyn McLaughlin, Tim Mech, David P. Simon, and especially Bill Schwert (the editor), and Peggy Wier (the referee) for their valuable comments. The third author acknowledges partial financial support from the Babcock Summer Research Program. The usual disclaimer applies.1",
+    "category": "financial_math"
+  },
+  {
+    "doi": "10.1016/s0031-3203(00)00059-5",
+    "title": "Reject option with multiple thresholds",
+    "category": "financial_math"
   }
 ]
