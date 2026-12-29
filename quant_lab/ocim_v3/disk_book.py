@@ -15,6 +15,8 @@ import sqlite3
 import threading
 from pathlib import Path
 
+from quant_lab.kanpan_store import connect_sqlite, ram_window
+
 from quant_lab.ocim_v3.constants import PRODUCTION_WEIGHT
 from quant_lab.ocim_v3.recording import (
     OccurrenceIndex,
@@ -281,6 +283,7 @@ class DiskOcimBook:
         event_key = rec.get("event_key")
         if event_key:
             self.large_quotes[("event_key", str(event_key))] = quote
+        self._trim_large_quotes_unlocked()
 
     def lookup_large(self, symbol, ns, price, size, event_key: str | None = None) -> dict | None:
         with self.lock:
@@ -301,7 +304,56 @@ class DiskOcimBook:
                     pending_key = self._pending_by_trade.get(match) if match is not None else None
                 if pending_key and pending_key in self.rows:
                     rec = dict(self.rows[pending_key])
+        if rec is None:
+            rec = self._sqlite_large_lookup(symbol, ns, price, size, event_key)
         return rec
+
+    def _sqlite_all_large(self) -> list[dict]:
+        directory, day = self.directory(), self.day()
+        if directory is None or not day:
+            return []
+        path = index_path(directory, day)
+        if not path.is_file():
+            return []
+        try:
+            with self.index_lock:
+                con = connect_sqlite(path)
+                try:
+                    return _payloads(con, "SELECT payload FROM large_orders ORDER BY rowid")
+                finally:
+                    con.close()
+        except Exception:
+            return []
+
+    def _sqlite_large_lookup(self, symbol, ns, price, size, event_key: str | None = None) -> dict | None:
+        directory, day = self.directory(), self.day()
+        if directory is None or not day:
+            return None
+        path = index_path(directory, day)
+        if not path.is_file():
+            return None
+        match = trade_match_key(symbol, ns, price, size)
+        trade_key = "|".join(str(x) for x in match) if match else ""
+        try:
+            with self.index_lock:
+                con = connect_sqlite(path)
+                try:
+                    row = None
+                    if event_key:
+                        row = con.execute("SELECT payload FROM large_orders WHERE event_key = ?", (str(event_key),)).fetchone()
+                    if row is None and trade_key:
+                        row = con.execute("SELECT payload FROM large_orders WHERE trade_key = ?", (trade_key,)).fetchone()
+                finally:
+                    con.close()
+        except Exception:
+            return None
+        if not row:
+            return None
+        try:
+            got = json.loads(row[0])
+        except Exception:
+            return None
+        return got if isinstance(got, dict) else None
 
     def lookup_causal_quote(self, symbol, ns, price, size, event_key: str | None = None) -> dict | None:
         """O(1) causal bid/ask lookup. Never scans large_records."""
@@ -358,8 +410,16 @@ class DiskOcimBook:
             ]
             pending = [dict(rec) for rec in self.rows.values() if is_large_record(rec)]
             version = self.version
+        disk_rows = self._sqlite_all_large()
         seen = set()
         out = []
+        for rec in disk_rows:
+            mark = trade_match_key(rec.get("symbol"), rec.get("execution_ts"), rec.get("price"), rec.get("size"))
+            if mark in seen:
+                continue
+            if mark is not None:
+                seen.add(mark)
+            out.append(rec)
         for key, quote in quotes:
             mark = key if isinstance(key, tuple) and len(key) == 4 else trade_match_key(
                 quote.symbol, quote.execution_ts, quote.price, quote.size
@@ -443,7 +503,7 @@ class DiskOcimBook:
             path = index_path(directory, day)
             with self.index_lock:
                 self.ensure_index()
-                con = sqlite3.connect(str(path)) if path.is_file() else None
+                con = connect_sqlite(path) if path.is_file() else None
                 try:
                     for ticker, stamps in windows.items() if con is not None else ():
                         if not stamps:
@@ -491,7 +551,7 @@ class DiskOcimBook:
             with self.index_lock:
                 self.ensure_index()
                 if path.is_file():
-                    con = sqlite3.connect(str(path))
+                    con = connect_sqlite(path)
                     try:
                         out.extend(_payloads(con, "SELECT payload FROM rest_fallback"))
                     finally:
@@ -527,7 +587,7 @@ class DiskOcimBook:
         fingerprint = day_fingerprint(directory, day)
         if path.is_file():
             try:
-                con = sqlite3.connect(str(path))
+                con = connect_sqlite(path)
                 try:
                     row = con.execute("SELECT v FROM meta WHERE k = 'fingerprint'").fetchone()
                 finally:
@@ -554,7 +614,7 @@ class DiskOcimBook:
         tmp = path.with_name(path.name + ".tmp")
         if tmp.exists():
             tmp.unlink()
-        con = sqlite3.connect(str(tmp))
+        con = connect_sqlite(tmp, wal=False)
         n = 0
         try:
             con.execute("PRAGMA journal_mode = OFF")
@@ -599,7 +659,7 @@ class DiskOcimBook:
             self._ensure_index_locked()
             path = index_path(directory, day)
             try:
-                con = sqlite3.connect(str(path))
+                con = connect_sqlite(path)
                 try:
                     self._ensure_schema(con)
                     self._index_records(con, records)
@@ -629,16 +689,34 @@ class DiskOcimBook:
         return n
 
     def _remember_indexed_large(self, path: Path) -> int:
-        con = sqlite3.connect(str(path))
+        con = connect_sqlite(path)
         try:
             rows = _payloads(con, "SELECT payload FROM large_orders ORDER BY rowid")
         finally:
             con.close()
+        keep = ram_window()
+        recent = rows[-keep:] if len(rows) > keep else rows
         with self.lock:
-            for rec in rows:
+            for rec in recent:
                 self._remember_large_unlocked(rec)
                 self._after_large_unlocked(rec)
+            self._trim_large_quotes_unlocked()
         return len(rows)
+
+    def _trim_large_quotes_unlocked(self) -> None:
+        keep = ram_window() * 3
+        if len(self.large_quotes) <= keep:
+            return
+        # Drop oldest compact quotes; disk index remains the source of truth.
+        extra = len(self.large_quotes) - keep
+        for key in list(self.large_quotes)[:extra]:
+            self.large_quotes.pop(key, None)
+        if len(self._causal_quotes) > keep:
+            for key in list(self._causal_quotes)[: len(self._causal_quotes) - keep]:
+                self._causal_quotes.pop(key, None)
+        if len(self._need_rest) > keep:
+            for key in list(self._need_rest)[: len(self._need_rest) - keep]:
+                self._need_rest.pop(key, None)
 
     def _disk_lookup_unlocked(self, key: str) -> dict | None:
         # Pending miss: do not scan the whole day file on the hot upsert path.
