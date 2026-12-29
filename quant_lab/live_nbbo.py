@@ -2,6 +2,13 @@
 
 Observation only. Never fabricates quotes. A quote is usable only when
 quote_ts <= trade_ts. Live snapshots must not be applied to historical replay.
+
+Alpaca OPRA quote subscription limits (Trading API, docs.alpaca.markets):
+- Basic: indicative feed, 200 websocket quote symbols, 200 REST calls/min.
+- Algo Trader Plus: OPRA feed, 1000 websocket quote symbols, 10_000 REST calls/min.
+- Option quote wildcard ``*`` is rejected (error 413). Trades may subscribe ``*``.
+- SQRC看盘 (8765) stays on REST so the single OPRA stream remains available to
+  the cloud recorder. Cloud recorder quote slots use QUOTE_WS_BUDGET=1000.
 """
 from __future__ import annotations
 
@@ -13,8 +20,13 @@ from datetime import date, timedelta
 from pathlib import Path
 
 SCHEMA = "sqrc-nbbo-v1"
-QUOTE_HISTORY_MAX = 16
+QUOTE_STREAM_SCHEMA = "sqrc-nbbo-quote-v1"
+# REST option-trade discovery on 8765 is often 20–45s late. A 16-slot ring at
+# 1 Hz polling dropped the pre-trade quote before the print arrived.
+QUOTE_HISTORY_MAX = 128
 QUOTE_HISTORY_NS = 120_000_000_000  # keep ~120s of quotes per contract
+COVERAGE_ALERT_PCT = 90.0
+SNAPSHOT_QUOTE_SOURCE = "snapshot"
 # Near-term prewarm window only. Dynamic on-demand subscription is never
 # hard-capped by DTE or strike: a live trade / big order on a LEAPS or
 # deep ITM/OTM contract must still be eligible for a quote slot.
@@ -611,11 +623,19 @@ def select_quote_contracts(
         return (-traded_at, -premium.get(sym, 0.0), sym)
 
     def rank_key(sym: str) -> tuple:
-        # Hot prints first, then pre-warmed ATM names, then higher premium.
+        # Hot prints first, then pre-warmed names. Near expiry and strikes
+        # near spot beat far LEAPS / wide wings when slots are scarce.
         hot_rank = 0 if sym in hot_set else 1
         warm = 0 if sym in warm_set else 1
         idle = 1 if (sym in warm_set and sym not in hot_set and sym not in last_trade) else 0
-        return (hot_rank, warm, idle, -premium.get(sym, 0.0), recency(sym), sym)
+        dte = contract_dte(sym, day)
+        ticker = ticker_of_contract(sym, root_of)
+        dist = contract_strike_distance(sym, spots.get(ticker))
+        dte_key = 9999 if dte is None else max(0, int(dte))
+        dist_key = 9.0 if dist is None else float(dist)
+        seen_at = int(last_trade.get(sym, last_seen.get(sym, -1)))
+        # Newer activity first, then near expiry / near spot. Premium is last.
+        return (hot_rank, warm, idle, -seen_at, dte_key, dist_key, -premium.get(sym, 0.0), recency(sym), sym)
 
     chosen: list[str] = []
     taken: set[str] = set()
@@ -764,3 +784,238 @@ def record_from_row(row: dict, order: dict | None = None) -> dict | None:
         "ocim_reason_codes": order.get("ocim_reason") or row.get("ocim_reason_codes") or "",
         "ocim_group_id": order.get("ocim_group_id") or row.get("ocim_group_id") or "",
     }
+
+
+class LatestQuoteCache:
+    """Compact per-contract latest NBBO. Raw quote history belongs on disk."""
+
+    def __init__(self):
+        self._latest: dict[str, dict] = {}
+        self._lock = threading.RLock()
+
+    def update(self, symbol: str, quote: dict, recorded_ns: int | None = None) -> bool:
+        parsed = quote if isinstance(quote, dict) and "quote_ts" in quote and "bid" in quote else parse_latest_quote(quote)
+        if not parsed or not symbol:
+            return False
+        row = {
+            "bid": float(parsed["bid"]),
+            "ask": float(parsed["ask"]),
+            "quote_ts": int(parsed["quote_ts"]),
+            "bid_size": parsed.get("bid_size"),
+            "ask_size": parsed.get("ask_size"),
+            "received_at": None if recorded_ns is None else int(recorded_ns),
+        }
+        with self._lock:
+            prev = self._latest.get(str(symbol))
+            if prev and int(prev["quote_ts"]) > int(row["quote_ts"]):
+                return False
+            self._latest[str(symbol)] = row
+        return True
+
+    def get(self, symbol: str) -> dict | None:
+        with self._lock:
+            row = self._latest.get(str(symbol))
+            return dict(row) if row else None
+
+    def __len__(self) -> int:
+        with self._lock:
+            return len(self._latest)
+
+
+def quote_stream_record(
+    symbol: str,
+    bid,
+    ask,
+    quote_ts,
+    *,
+    bid_size=None,
+    ask_size=None,
+    received_at=None,
+    source: str = "live",
+) -> dict | None:
+    parsed = parse_latest_quote({"bid": bid, "ask": ask, "quote_ts": quote_ts, "bid_size": bid_size, "ask_size": ask_size})
+    if not symbol or not parsed:
+        return None
+    return {
+        "schema": QUOTE_STREAM_SCHEMA,
+        "kind": "quote",
+        "symbol": str(symbol),
+        "bid": parsed["bid"],
+        "ask": parsed["ask"],
+        "quote_ts": parsed["quote_ts"],
+        "bid_size": parsed.get("bid_size"),
+        "ask_size": parsed.get("ask_size"),
+        "received_at": None if received_at is None else int(received_at),
+        "quote_source": source,
+    }
+
+
+def quote_stream_unchanged(prev: dict | None, row: dict | None) -> bool:
+    if not prev or not row:
+        return False
+    return (
+        prev.get("symbol") == row.get("symbol")
+        and prev.get("quote_ts") == row.get("quote_ts")
+        and prev.get("bid") == row.get("bid")
+        and prev.get("ask") == row.get("ask")
+        and prev.get("bid_size") == row.get("bid_size")
+        and prev.get("ask_size") == row.get("ask_size")
+    )
+
+
+def quote_stream_paths(directory: str | Path, day: str) -> list[Path]:
+    folder = Path(directory)
+    day = str(day)[:10]
+    if not folder.is_dir():
+        return []
+    names = (
+        f"{day}.quotes.jsonl",
+        f"{day}.quotes.live.jsonl",
+        f"{day}.quotes.jsonl.zst",
+    )
+    found = [folder / name for name in names if (folder / name).is_file()]
+    found.extend(sorted(folder.glob(f"{day}.quotes.part*.jsonl*")))
+    return found
+
+
+def append_quote_stream(directory: str | Path, day: str, records: list[dict]) -> int:
+    """Append raw quote events. Never rewrites the trade-matched NBBO sidecar."""
+    rows = [row for row in records or () if isinstance(row, dict) and row.get("kind") == "quote"]
+    if not rows:
+        return 0
+    folder = Path(directory)
+    folder.mkdir(parents=True, exist_ok=True)
+    day = str(day)[:10]
+    try:
+        from quant_lab.live_record_io import zstd_available
+        use_zst = zstd_available()
+    except Exception:
+        use_zst = False
+    payload = "".join(json.dumps(row, ensure_ascii=False, separators=(",", ":")) + "\n" for row in rows)
+    if use_zst:
+        import zstandard
+        path = folder / f"{day}.quotes.jsonl.zst"
+        blob = zstandard.ZstdCompressor(level=3).compress(payload.encode("utf-8"))
+        with path.open("ab") as fh:
+            fh.write(blob)
+            fh.flush()
+            os.fsync(fh.fileno())
+    else:
+        path = folder / f"{day}.quotes.live.jsonl"
+        with path.open("a", encoding="utf-8") as fh:
+            fh.write(payload)
+            fh.flush()
+            os.fsync(fh.fileno())
+    return len(rows)
+
+
+def load_quote_stream(directory: str | Path, day: str) -> list[dict]:
+    rows: list[dict] = []
+    try:
+        from quant_lab.live_record_io import load_path
+    except Exception:
+        load_path = None
+    for path in quote_stream_paths(directory, day):
+        if load_path is not None:
+            rows.extend(load_path(path))
+            continue
+        if path.suffix == ".zst":
+            continue
+        try:
+            text = path.read_text(encoding="utf-8")
+        except Exception:
+            continue
+        for line in text.splitlines():
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                row = json.loads(line)
+            except Exception:
+                continue
+            if isinstance(row, dict):
+                rows.append(row)
+    return [row for row in rows if isinstance(row, dict) and row.get("kind") == "quote"]
+
+
+def _median(values: list[float]) -> float | None:
+    if not values:
+        return None
+    ordered = sorted(values)
+    mid = len(ordered) // 2
+    if len(ordered) % 2:
+        return float(ordered[mid])
+    return (float(ordered[mid - 1]) + float(ordered[mid])) / 2.0
+
+
+def _is_single_leg_large(rec: dict) -> bool:
+    flags = rec.get("condition_flags") if isinstance(rec.get("condition_flags"), dict) else {}
+    if flags.get("multi_leg") or flags.get("stock_tied"):
+        return False
+    if rec.get("below_display_threshold"):
+        return False
+    premium = rec.get("premium")
+    if premium is None:
+        try:
+            premium = float(rec.get("price") or 0) * float(rec.get("size") or 0) * 100
+        except (TypeError, ValueError):
+            premium = 0.0
+    display_min = rec.get("display_min")
+    try:
+        floor = float(display_min) if display_min is not None else 200_000.0
+    except (TypeError, ValueError):
+        floor = 200_000.0
+    return float(premium or 0) >= floor
+
+
+def _causal_usable(rec: dict) -> bool:
+    if rec.get("quote_quality") == "CAUSAL_OK":
+        return True
+    bid, ask, q_ns, t_ns = rec.get("bid"), rec.get("ask"), rec.get("quote_ts"), rec.get("execution_ts", rec.get("ns"))
+    if bid is None or ask is None or q_ns is None or t_ns is None:
+        return False
+    try:
+        if int(q_ns) > int(t_ns) or float(bid) <= 0 or float(ask) <= 0:
+            return False
+        age = (int(t_ns) - int(q_ns)) / 1_000_000.0
+        return age <= float(OCIM_QUOTE_AGE_MS)
+    except (TypeError, ValueError):
+        return False
+
+
+def large_trade_quote_coverage(records, *, alert_pct: float = COVERAGE_ALERT_PCT) -> dict:
+    """Daily / ticker coverage of single-leg large orders with a causal NBBO."""
+    rows = [rec for rec in (records or ()) if isinstance(rec, dict) and _is_single_leg_large(rec)]
+    by_ticker: dict[str, list[dict]] = defaultdict(list)
+    for rec in rows:
+        ticker = str(rec.get("underlying") or rec.get("ticker") or occ_root(str(rec.get("symbol") or "")) or "?")
+        by_ticker[ticker].append(rec)
+
+    def _pack(items: list[dict]) -> dict:
+        n = len(items)
+        causal = [rec for rec in items if _causal_usable(rec)]
+        ages = []
+        for rec in causal:
+            age = rec.get("quote_age_ms")
+            if age is None and rec.get("quote_ts") is not None and rec.get("execution_ts", rec.get("ns")) is not None:
+                try:
+                    age = (int(rec.get("execution_ts", rec.get("ns"))) - int(rec["quote_ts"])) / 1_000_000.0
+                except (TypeError, ValueError):
+                    age = None
+            if age is not None:
+                ages.append(float(age))
+        pct = None if n == 0 else round(100.0 * len(causal) / n, 2)
+        return {
+            "n_large": n,
+            "n_causal": len(causal),
+            "pct_causal": pct,
+            "median_quote_age_ms": None if not ages else round(_median(ages), 3),
+            "alert": bool(n and pct is not None and pct < float(alert_pct)),
+        }
+
+    daily = _pack(rows)
+    tickers = {ticker: _pack(items) for ticker, items in sorted(by_ticker.items())}
+    daily["tickers"] = tickers
+    daily["alert_pct"] = float(alert_pct)
+    daily["production_weight"] = 0.0
+    return daily

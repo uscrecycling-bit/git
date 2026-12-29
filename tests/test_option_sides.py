@@ -131,8 +131,9 @@ def test_prior_quote_used_only_when_after_quote_moved(monkeypatch, tmp_path):
     late["t"] = "2026-12-24T14:42:39Z"
     r.quote("C", ns, 1.2, 20000)
     assert r.quotes[sd.key("C", ns, 1.2, 20000)][:2] == [2.0, 2.2] and r.how["成交时"] == 1
-    r.seen["D"].append(([1.0, 1.2, ns - 5 * s], ns - 3 * s))  # 记得太早，不用
-    assert r.before("D", ns) is None
+    r.seen["D"].append(([1.0, 1.2, ns - 5 * s], ns - 3 * s))  # quote_ts 早于成交，但超过 1.5 秒
+    assert r.before("D", ns) == [1.0, 1.2, ns - 5 * s]
+    assert sd.causal_quote_reason(ns, r.before("D", ns)) == "STALE_QUOTE"
 
 
 def test_offline_warns_once_then_recovers(monkeypatch, tmp_path):

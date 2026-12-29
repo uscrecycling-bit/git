@@ -93,7 +93,8 @@ COLORS = 12  # 每秒最多查几笔暗池的报价来上色，新的先查；�
 PRIOR_NS = 3_000_000_000  # 成交前的报价最多用 3 秒内记下的
 AFTER_QUOTE_MAX_MS = 1500  # 成交后的报价最多宽容 1.5 秒（与 option_sides 一致）
 PRIOR_QUOTE_MAX_MS = 1500  # 成交前因果报价最多 1.5 秒，与 OCIM-01 CAUSAL_OK / option_sides 一致
-REST_SNAPSHOT_SOURCE = "rest_snapshot_fallback"
+REST_SNAPSHOT_SOURCE = nbbo.SNAPSHOT_QUOTE_SOURCE  # "snapshot"; old sidecars may still say rest_snapshot_fallback
+REST_SNAPSHOT_SOURCES = frozenset({REST_SNAPSHOT_SOURCE, "rest_snapshot_fallback"})
 REST_SNAPSHOT_MAX_AGE_S = 120.0  # 覆盖 REST 期权轮询延迟（常见 20–45 秒）；重启回补 / 历史回看 / >120 秒旧成交一律不打 REST
 REST_SNAPSHOT_TTL_S = 2.0
 REST_SNAPSHOT_TIMEOUT_S = 2.0
@@ -356,11 +357,10 @@ def _quote_tuple(q) -> tuple[float | None, float | None, int | None]:
 
 
 def rest_snapshot_quote_ready(row: dict | None) -> bool:
-    """Live REST snapshot fallback quote: bid/ask present and marked as such. May be post-trade."""
-    if not isinstance(row, dict) or row.get("quote_source") != REST_SNAPSHOT_SOURCE:
+    """Live REST snapshot quote is usable only when causal and not stale."""
+    if not isinstance(row, dict) or row.get("quote_source") not in REST_SNAPSHOT_SOURCES:
         return False
-    bid, ask, q_ns = _quote_tuple(row.get("q"))
-    return bid is not None and ask is not None and q_ns is not None and bid > 0 and ask > 0
+    return causal_quote_ready(row.get("q"), row.get("ns"))
 
 
 def parse_rest_snapshot(symbol: str, snap: dict | None) -> dict | None:
@@ -1477,6 +1477,9 @@ class Tape:
         self.option_fallback_day = None
         self.known: dict[str, float] = {}  # 已经从开盘补过的合约
         self.quotes: dict[str, deque] = defaultdict(lambda: deque(maxlen=nbbo.QUOTE_HISTORY_MAX))
+        self.latest_quotes = nbbo.LatestQuoteCache()
+        self.quote_stream_buf: list[dict] = []
+        self._quote_stream_last: dict[str, dict] = {}
         self.quote_sizes: dict[str, tuple] = {}
         self.quote_watch: set[str] = set()  # 组合腿合约：出现后一直记报价，下一笔才能用成交前盘口
         self.prewarmed: set[str] = set()  # 近月 ATM 预热合约，成交前就要占报价名额
@@ -1528,9 +1531,9 @@ class Tape:
         q = row.get("q") or [None, None, None]
         bid, ask, q_ns = _quote_tuple(q)
         fallback = rest_snapshot_quote_ready(row)
-        if q_ns is not None and int(q_ns) > int(row["ns"]) and not fallback:
+        if q_ns is not None and int(q_ns) > int(row["ns"]):
             bid = ask = None
-        elif q_ns is not None and (int(row["ns"]) - int(q_ns)) / 1_000_000.0 > PRIOR_QUOTE_MAX_MS and not fallback:
+        elif q_ns is not None and (int(row["ns"]) - int(q_ns)) / 1_000_000.0 > PRIOR_QUOTE_MAX_MS:
             # Stale NBBO is not causal evidence; tick rule may still classify.
             bid = ask = None
         how = str(row.get("how") or "")
@@ -1601,19 +1604,21 @@ class Tape:
         fb = self.rest_fallback_quotes.get(nbbo.trade_key(row["symbol"], row["ns"], row["price"], row["size"]))
         if not q and row.get("q") and row["q"][0] is not None and row["q"][1] is not None:
             q_ns = row["q"][2] if len(row["q"]) > 2 else None
-            if q_ns is not None and (int(q_ns) <= int(row["ns"]) or rest_snapshot_quote_ready(row)):
+            if q_ns is not None and int(q_ns) <= int(row["ns"]):
                 q = row["q"]
         if q:
             bid, ask, q_ns = _quote_tuple(q)
             fallback = (
-                row.get("quote_source") == REST_SNAPSHOT_SOURCE
+                row.get("quote_source") in REST_SNAPSHOT_SOURCES
                 or rest_snapshot_quote_ready(row)
-                or (fb is not None and q_ns is not None and int(fb.get("quote_ts") or 0) == int(q_ns))
+                or (fb is not None and q_ns is not None and int(fb.get("quote_ts") or 0) == int(q_ns)
+                    and int(q_ns) <= int(row["ns"]))
             )
-            if bid is None or ask is None or q_ns is None or (q_ns > int(row["ns"]) and not fallback):
+            if bid is None or ask is None or q_ns is None or q_ns > int(row["ns"]):
                 q = None
             else:
                 row["q"] = [bid, ask, q_ns]
+                row["quote_age_ms"] = _lag_ms(row.get("ns"), q_ns)
                 if fallback:
                     row["quote_source"] = REST_SNAPSHOT_SOURCE
                     if fb:
@@ -1766,6 +1771,21 @@ class Tape:
             snaps = self.rest_snapshots.get_many(symbols)
         except Exception:
             snaps = {}
+        if snaps:
+            payload = {}
+            for symbol, snap in snaps.items():
+                if not isinstance(snap, dict):
+                    continue
+                payload[symbol] = {
+                    "latestQuote": {
+                        "bp": snap.get("bid"), "ap": snap.get("ask"), "t": snap.get("quote_ts"),
+                        "bs": snap.get("bid_size"), "as": snap.get("ask_size"),
+                    },
+                    "impliedVolatility": snap.get("iv"),
+                    "greeks": snap.get("greeks") or {},
+                    "underlyingPrice": snap.get("underlying_price"),
+                }
+            self.ingest_snapshot_quotes(payload)
         filled = 0
         display_rows = {(r.get("symbol"), int(r.get("ns") or 0), float(r.get("price") or 0), int(r.get("size") or 0)): r
                         for r in self.options.all()}
@@ -1790,25 +1810,41 @@ class Tape:
 
     def _apply_rest_snapshot(self, row: dict, snap: dict) -> bool:
         applied = False
-        if self._row_missing_quote(row) and snap.get("bid") is not None and snap.get("ask") is not None and snap.get("quote_ts") is not None:
-            row["q"] = [float(snap["bid"]), float(snap["ask"]), int(snap["quote_ts"])]
+        q_ns = snap.get("quote_ts")
+        trade_ns = row.get("ns")
+        causal = (
+            snap.get("bid") is not None and snap.get("ask") is not None and q_ns is not None and trade_ns is not None
+            and int(q_ns) <= int(trade_ns)
+            and causal_quote_ready([snap.get("bid"), snap.get("ask"), q_ns], trade_ns)
+        )
+        if self._row_missing_quote(row) and causal:
+            row["q"] = [float(snap["bid"]), float(snap["ask"]), int(q_ns)]
             row["quote_source"] = REST_SNAPSHOT_SOURCE
+            row["quote_age_ms"] = _lag_ms(trade_ns, q_ns)
             if snap.get("bid_size") is not None:
                 row["bid_size"] = snap.get("bid_size")
             if snap.get("ask_size") is not None:
                 row["ask_size"] = snap.get("ask_size")
             key = nbbo.trade_key(row["symbol"], row["ns"], row["price"], row["size"])
-            self.rest_fallback_quotes[key] = dict(snap)
+            stored = dict(snap)
+            stored["quote_source"] = REST_SNAPSHOT_SOURCE
+            stored["quote_age_ms"] = row["quote_age_ms"]
+            self.rest_fallback_quotes[key] = stored
             applied = True
+        elif q_ns is not None and trade_ns is not None and int(q_ns) > int(trade_ns):
+            row["post_trade_quote"] = {
+                "bid": snap.get("bid"), "ask": snap.get("ask"), "quote_ts": int(q_ns),
+                "bid_size": snap.get("bid_size"), "ask_size": snap.get("ask_size"),
+            }
         if snap.get("iv") is not None or snap.get("delta") is not None or isinstance(snap.get("greeks"), dict):
             self._copy_rest_snapshot_fields(row, snap)
             if row.get("quote_source") is None and not self._row_missing_quote(row):
                 # Keep the causal quote source; still record that Greeks came from the live snapshot.
                 row["greeks_source"] = REST_SNAPSHOT_SOURCE
-            elif self._row_missing_quote(row) is False and row.get("quote_source") != REST_SNAPSHOT_SOURCE:
+            elif self._row_missing_quote(row) is False and row.get("quote_source") not in REST_SNAPSHOT_SOURCES:
                 row.setdefault("greeks_source", REST_SNAPSHOT_SOURCE)
             applied = True
-        if applied and row.get("quote_source") == REST_SNAPSHOT_SOURCE:
+        if applied and row.get("quote_source") in REST_SNAPSHOT_SOURCES:
             key = nbbo.trade_key(row["symbol"], row["ns"], row["price"], row["size"])
             stored = dict(self.rest_fallback_quotes.get(key) or snap)
             stored.update({k: row.get(k) for k in ("iv", "delta", "gamma", "theta", "vega", "rho", "greeks") if row.get(k) is not None})
@@ -1832,16 +1868,18 @@ class Tape:
             row = by_key.get((symbol, int(ns), float(price), int(size)))
             if not row:
                 continue
-            if row.get("quote_source") != REST_SNAPSHOT_SOURCE and row.get("greeks_source") != REST_SNAPSHOT_SOURCE:
+            if row.get("quote_source") not in REST_SNAPSHOT_SOURCES and row.get("greeks_source") not in REST_SNAPSHOT_SOURCES:
                 continue
             bid, ask, q_ns = _quote_tuple(row.get("q"))
-            if row.get("quote_source") == REST_SNAPSHOT_SOURCE and bid is not None and ask is not None:
+            if row.get("quote_source") in REST_SNAPSHOT_SOURCES and bid is not None and ask is not None and q_ns is not None and int(q_ns) <= int(ns):
                 rec["bid"] = float(bid)
                 rec["ask"] = float(ask)
-                rec["quote_ts"] = None if q_ns is None else int(q_ns)
-                rec["quote_time"] = stamp(int(q_ns)) if q_ns is not None else ""
+                rec["quote_ts"] = int(q_ns)
+                rec["quote_time"] = stamp(int(q_ns))
                 rec["quote_lag_ms"] = _lag_ms(int(ns), q_ns)
+                rec["quote_age_ms"] = rec["quote_lag_ms"]
                 rec["quote_source"] = REST_SNAPSHOT_SOURCE
+                rec["quote_quality"] = "CAUSAL_OK"
                 rec["bid_size"] = row.get("bid_size", rec.get("bid_size"))
                 rec["ask_size"] = row.get("ask_size", rec.get("ask_size"))
             if row.get("iv") is not None:
@@ -1868,7 +1906,7 @@ class Tape:
             return 0
         saved = {}
         for rec in self.ocim01.values():
-            if rec.get("quote_source") != REST_SNAPSHOT_SOURCE:
+            if rec.get("quote_source") not in REST_SNAPSHOT_SOURCES:
                 continue
             symbol, ns, price, size = rec.get("symbol"), rec.get("execution_ts"), rec.get("price"), rec.get("size")
             if not symbol or ns is None or price is None or size is None:
@@ -1885,6 +1923,7 @@ class Tape:
             q_ns = rec.get("quote_ts")
             row["q"] = [float(rec["bid"]), float(rec["ask"]), None if q_ns is None else int(q_ns)]
             row["quote_source"] = REST_SNAPSHOT_SOURCE
+            row["quote_age_ms"] = _lag_ms(row.get("ns"), q_ns)
             snap = {
                 "bid": rec.get("bid"), "ask": rec.get("ask"), "quote_ts": q_ns,
                 "iv": rec.get("iv"), "implied_volatility": rec.get("implied_volatility", rec.get("iv")),
@@ -2204,6 +2243,9 @@ class Tape:
         with self._quotes_lock:
             for c, q in got.items():
                 nbbo.append_quote_history(self.quotes, c, q, recv_ns)
+                size = sizes.get(c) or (None, None)
+                self.latest_quotes.update(c, {"bid": q[0], "ask": q[1], "quote_ts": q[2], "bid_size": size[0], "ask_size": size[1]}, recv_ns)
+                self._note_quote_stream(c, q[0], q[1], q[2], size[0], size[1], recv_ns, "live")
                 if c in sizes:
                     self.quote_sizes[c] = sizes[c]
             self._quote_gen += 1
@@ -2218,6 +2260,9 @@ class Tape:
                 packed = [parsed["bid"], parsed["ask"], parsed["quote_ts"]]
                 nbbo.append_quote_history(self.quotes, symbol, packed, recv_ns)
                 self.quote_sizes[symbol] = (parsed.get("bid_size"), parsed.get("ask_size"))
+                self.latest_quotes.update(symbol, parsed, recv_ns)
+                self._note_quote_stream(symbol, parsed["bid"], parsed["ask"], parsed["quote_ts"],
+                                        parsed.get("bid_size"), parsed.get("ask_size"), recv_ns, "snapshot")
                 self._store_pit(symbol, parsed)
                 self.prewarmed.add(symbol)
                 latest = max(latest, parsed["quote_ts"])
@@ -2672,6 +2717,56 @@ class Tape:
             buf.append(row)
             if len(buf) > nbbo.QUOTE_HISTORY_MAX:
                 del buf[:-nbbo.QUOTE_HISTORY_MAX]
+
+    def _note_quote_stream(self, symbol, bid, ask, quote_ts, bid_size, ask_size, received_at, source: str) -> None:
+        rec = nbbo.quote_stream_record(
+            symbol, bid, ask, quote_ts,
+            bid_size=bid_size, ask_size=ask_size, received_at=received_at, source=source,
+        )
+        if not rec:
+            return
+        prev = self._quote_stream_last.get(str(symbol))
+        if nbbo.quote_stream_unchanged(prev, rec):
+            return
+        self._quote_stream_last[str(symbol)] = rec
+        self.quote_stream_buf.append(rec)
+
+    def persist_quote_stream(self, force: bool = False) -> int:
+        """Flush compact quote-stream buffer to disk. Memory keeps latest + short ring only."""
+        if self.replay_history or not self.opt_day or not self.nbbo_dir:
+            return 0
+        with self._quotes_lock:
+            rows = list(self.quote_stream_buf)
+            self.quote_stream_buf = []
+        if not rows:
+            return 0
+        return nbbo.append_quote_stream(self.nbbo_dir, self.opt_day, rows)
+
+    def quote_coverage(self) -> dict:
+        records = list(self.ocim01.values()) if self.ocim01 is not None else []
+        if not records:
+            records = []
+            for row in self.options.all():
+                records.append({
+                    "symbol": row.get("symbol"),
+                    "underlying": row.get("ticker"),
+                    "price": row.get("price"),
+                    "size": row.get("size"),
+                    "premium": row.get("money"),
+                    "execution_ts": row.get("ns"),
+                    "bid": (row.get("q") or [None, None, None])[0],
+                    "ask": (row.get("q") or [None, None, None])[1],
+                    "quote_ts": (row.get("q") or [None, None, None])[2] if row.get("q") else None,
+                    "quote_age_ms": row.get("quote_age_ms"),
+                    "quote_quality": row.get("quote_quality"),
+                    "condition_flags": {"multi_leg": bool(row.get("multi"))},
+                    "below_display_threshold": False,
+                    "display_min": of.BIG,
+                })
+        out = nbbo.large_trade_quote_coverage(records)
+        out["day"] = self.opt_day
+        out["latest_quotes"] = len(self.latest_quotes)
+        return out
 
     def pit_before(self, symbol: str, trade_ns: int) -> dict:
         chosen = {}
@@ -3197,6 +3292,10 @@ class Tape:
         """Background JSONL writer. Never called from the /data request path."""
         with self._persist_lock:
             try:
+                self.persist_quote_stream(force=force)
+            except Exception:
+                pass
+            try:
                 self.persist_nbbo_sidecar(force=force)
             except Exception:
                 pass
@@ -3494,6 +3593,7 @@ class Tape:
             self.reset_stock(*stock)
         if option[0] != self.opt_day:
             if self.opt_day:
+                self.persist_quote_stream(force=True)
                 self.persist_nbbo_sidecar(force=True)
             self.reset_option(*option)
         if not self.multi:
