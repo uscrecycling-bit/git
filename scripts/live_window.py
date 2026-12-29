@@ -1203,6 +1203,7 @@ def _scratch_history_tape(source, day: str):
     tape.replay_history = True  # 历史回看只用当天存档和 sidecar，不用此刻的实时快照
     tape._allow_rest_snapshot = False
     tape.nbbo_dir = getattr(src, "nbbo_dir", None) or lt.nbbo.default_nbbo_dir(ROOT)
+    tape.nbbo_tape_dir = getattr(src, "nbbo_tape_dir", None) or lt.nbbo.default_quote_tape_dir(ROOT)
     tape.dark_dir = getattr(src, "dark_dir", None) or (ROOT / "data" / "live_window" / "dark")
     tape.dark_dir_cache = getattr(src, "dark_dir_cache", None) or lt.dsr.DirCache(ROOT / "data" / "live_window" / "dark_dir")
     tape.ocim01_dir = getattr(src, "ocim01_dir", None)
@@ -1546,6 +1547,9 @@ def server(source, port: int) -> ThreadingHTTPServer:
                 return self.reply(400 if got.get("error") == "bad symbol" else 200, "application/json", json.dumps(got, ensure_ascii=False).encode())
             if self.path == "/api/flow_history":
                 return self.reply(200, "application/json", json.dumps({"history": _history_view(source, _history())}, ensure_ascii=False).encode())
+            if path0 == "/api/quote_coverage":
+                got = source.quote_coverage() if hasattr(source, "quote_coverage") else {"n": 0, "covered": 0, "pct": None, "alert": False}
+                return self.reply(200, "application/json", json.dumps(got, ensure_ascii=False, separators=(",", ":")).encode())
             if path0 == "/api/bars":
                 from urllib.parse import parse_qs, urlsplit
                 q = parse_qs(urlsplit(self.path).query)
@@ -1732,6 +1736,7 @@ def main() -> int:
         source = lt.Tape(dark_names())
         source.set_watchlist(current_watchlist())
         source.nbbo_dir = lt.nbbo.default_nbbo_dir(ROOT)
+        source.nbbo_tape_dir = lt.nbbo.default_quote_tape_dir(ROOT)
         source.dark_dir = ROOT / "data" / "live_window" / "dark"
         source.dark_dir_cache = lt.dsr.DirCache(ROOT / "data" / "live_window" / "dark_dir")
         source.enable_rest_snapshot_fallback()  # 远月 / 未订阅合约缺盘口时，盘中用 OPRA REST snapshot 补报价和 Greeks

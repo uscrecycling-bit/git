@@ -98,7 +98,8 @@ COLORS = 12  # 每秒最多查几笔暗池的报价来上色，新的先查；�
 PRIOR_NS = 3_000_000_000  # 成交前的报价最多用 3 秒内记下的
 AFTER_QUOTE_MAX_MS = 1500  # 成交后的报价最多宽容 1.5 秒（与 option_sides 一致）
 PRIOR_QUOTE_MAX_MS = 1500  # 成交前因果报价最多 1.5 秒，与 OCIM-01 CAUSAL_OK / option_sides 一致
-REST_SNAPSHOT_SOURCE = "rest_snapshot_fallback"
+REST_SNAPSHOT_SOURCE = "snapshot"  # causal REST latest quote; post-trade snapshots stay unused
+REST_SNAPSHOT_SOURCE_LEGACY = "rest_snapshot_fallback"
 REST_SNAPSHOT_MAX_AGE_S = 120.0  # 覆盖 REST 期权轮询延迟（常见 20–45 秒）；重启回补 / 历史回看 / >120 秒旧成交一律不打 REST
 REST_SNAPSHOT_TTL_S = 2.0
 REST_SNAPSHOT_TIMEOUT_S = 2.0
@@ -361,11 +362,22 @@ def _quote_tuple(q) -> tuple[float | None, float | None, int | None]:
 
 
 def rest_snapshot_quote_ready(row: dict | None) -> bool:
-    """Live REST snapshot fallback quote: bid/ask present and marked as such. May be post-trade."""
-    if not isinstance(row, dict) or row.get("quote_source") != REST_SNAPSHOT_SOURCE:
+    """REST snapshot quote is usable only when it is causal and inside the age gate."""
+    if not isinstance(row, dict):
+        return False
+    source = row.get("quote_source")
+    if source not in {REST_SNAPSHOT_SOURCE, REST_SNAPSHOT_SOURCE_LEGACY, "snapshot"}:
         return False
     bid, ask, q_ns = _quote_tuple(row.get("q"))
-    return bid is not None and ask is not None and q_ns is not None and bid > 0 and ask > 0
+    trade_ns = row.get("ns", row.get("execution_ts"))
+    if bid is None or ask is None or q_ns is None or trade_ns is None:
+        return False
+    if bid <= 0 or ask <= 0:
+        return False
+    if int(q_ns) > int(trade_ns):
+        return False
+    age_ms = (int(trade_ns) - int(q_ns)) / 1_000_000.0
+    return age_ms <= PRIOR_QUOTE_MAX_MS
 
 
 def parse_rest_snapshot(symbol: str, snap: dict | None) -> dict | None:
@@ -1438,6 +1450,7 @@ class Tape:
         self.archive_list = None  # 列出私库已有交易日；没有也能用
         self.option_fallback_day = self.dark_fallback_day = None
         self.nbbo_dir = None  # 本机 sidecar 目录；live_window 设置。历史回看只读对应交易日
+        self.nbbo_tape_dir = None  # change-only quote tape; raw quotes stay on disk
         self.ocim01_dir = None  # OCIM-01 明细 sidecar；不改展示门槛和原始 CSV
         self.dark_dir = None  # 本机暗池 sidecar；重启后立刻恢复当前 23 小时交易日的 ≥$1M 大单
         self.dark_dir_cache = dsr.DirCache()  # 历史 NBBO / tick / 收盘参照缓存；live_window 可改到磁盘目录
@@ -1484,6 +1497,9 @@ class Tape:
         self.quotes: dict[str, deque] = defaultdict(lambda: deque(maxlen=nbbo.QUOTE_HISTORY_MAX))
         self.quote_sizes: dict[str, tuple] = {}
         self.quote_watch: set[str] = set()  # 组合腿合约：出现后一直记报价，下一笔才能用成交前盘口
+        self._quote_tape_last: dict[str, dict] = {}
+        self._quote_tape_pending: list[dict] = []
+        self._quote_tape_lock = threading.Lock()
         self.prewarmed: set[str] = set()  # 近月 ATM 预热合约，成交前就要占报价名额
         self.prewarmed_leaps: set[str] = set()  # 季月 LEAPS / ±30% 预热，不挤掉动态大单
         self.quote_lru = nbbo.QuoteLru()
@@ -1527,6 +1543,22 @@ class Tape:
         self.traded[root] = {c: v["premium"] for c, v in got.items()}
         self.volume |= {c: v["volume"] for c, v in got.items()}
         self.premium |= {c: v["premium"] for c, v in got.items() if v["premium"] >= of.BIG}
+        ticker = self.snapshot_names()[2].get(root, root)
+        spot = self.latest_spot(ticker)
+        ranked = []
+        for symbol in got:
+            dte = nbbo.contract_dte(symbol, self.opt_day)
+            dist = nbbo.contract_strike_distance(symbol, spot)
+            ranked.append((
+                9_999 if dte is None else max(0, int(dte)),
+                9.0 if dist is None else float(dist),
+                symbol,
+            ))
+        ranked.sort()
+        for _dte, dist, symbol in ranked[: nbbo.PER_TICKER_RESERVE]:
+            if dist <= nbbo.PREWARM_STRIKE_BAND_WIDE:
+                self.quote_watch.add(symbol)
+                self.prewarmed.add(symbol)
 
     def classify_single_leg(self, row: dict) -> str:
         """Single-leg Lee-Ready: midpoint skew, then adjacent tick. Never fabricates."""
@@ -1539,6 +1571,7 @@ class Tape:
             # Stale NBBO is not causal evidence; tick rule may still classify.
             bid = ask = None
         how = str(row.get("how") or "")
+        _ = fallback
         if "STOCK-TIED" in how.upper() or "STOCK_TIED" in how.upper():
             return "unk"
         prev = row.get("prev")
@@ -1606,7 +1639,7 @@ class Tape:
         fb = self.rest_fallback_quotes.get(nbbo.trade_key(row["symbol"], row["ns"], row["price"], row["size"]))
         if not q and row.get("q") and row["q"][0] is not None and row["q"][1] is not None:
             q_ns = row["q"][2] if len(row["q"]) > 2 else None
-            if q_ns is not None and (int(q_ns) <= int(row["ns"]) or rest_snapshot_quote_ready(row)):
+            if q_ns is not None and int(q_ns) <= int(row["ns"]):
                 q = row["q"]
         if q:
             bid, ask, q_ns = _quote_tuple(q)
@@ -1615,7 +1648,7 @@ class Tape:
                 or rest_snapshot_quote_ready(row)
                 or (fb is not None and q_ns is not None and int(fb.get("quote_ts") or 0) == int(q_ns))
             )
-            if bid is None or ask is None or q_ns is None or (q_ns > int(row["ns"]) and not fallback):
+            if bid is None or ask is None or q_ns is None or q_ns > int(row["ns"]):
                 q = None
             else:
                 row["q"] = [bid, ask, q_ns]
@@ -1682,7 +1715,8 @@ class Tape:
             return [float(ocim["bid"]), float(ocim["ask"]), int(ocim["quote_ts"])]
         fb = self.rest_fallback_quotes.get(nbbo.trade_key(symbol, ns, price, size))
         if fb and fb.get("bid") is not None and fb.get("ask") is not None and fb.get("quote_ts") is not None:
-            return [float(fb["bid"]), float(fb["ask"]), int(fb["quote_ts"])]
+            if int(fb["quote_ts"]) <= int(ns) and (int(ns) - int(fb["quote_ts"])) / 1_000_000.0 <= PRIOR_QUOTE_MAX_MS:
+                return [float(fb["bid"]), float(fb["ask"]), int(fb["quote_ts"])]
         return None
 
     def enable_rest_snapshot_fallback(self, cache: RestSnapshotCache | None = None) -> None:
@@ -1795,9 +1829,21 @@ class Tape:
 
     def _apply_rest_snapshot(self, row: dict, snap: dict) -> bool:
         applied = False
-        if self._row_missing_quote(row) and snap.get("bid") is not None and snap.get("ask") is not None and snap.get("quote_ts") is not None:
+        snap_causal = False
+        if snap.get("quote_ts") is not None and row.get("ns") is not None:
+            snap_causal = int(snap["quote_ts"]) <= int(row["ns"]) and (
+                (int(row["ns"]) - int(snap["quote_ts"])) / 1_000_000.0 <= PRIOR_QUOTE_MAX_MS
+            )
+        if (
+            self._row_missing_quote(row)
+            and snap.get("bid") is not None
+            and snap.get("ask") is not None
+            and snap.get("quote_ts") is not None
+            and snap_causal
+        ):
             row["q"] = [float(snap["bid"]), float(snap["ask"]), int(snap["quote_ts"])]
             row["quote_source"] = REST_SNAPSHOT_SOURCE
+            row["quote_age_ms"] = (int(row["ns"]) - int(snap["quote_ts"])) / 1_000_000.0
             if snap.get("bid_size") is not None:
                 row["bid_size"] = snap.get("bid_size")
             if snap.get("ask_size") is not None:
@@ -1818,6 +1864,10 @@ class Tape:
             stored = dict(self.rest_fallback_quotes.get(key) or snap)
             stored.update({k: row.get(k) for k in ("iv", "delta", "gamma", "theta", "vega", "rho", "greeks") if row.get(k) is not None})
             self.rest_fallback_quotes[key] = stored
+        elif snap.get("quote_ts") is not None and row.get("ns") is not None and int(snap["quote_ts"]) > int(row["ns"]):
+            row["post_trade_quote"] = {
+                "bid": snap.get("bid"), "ask": snap.get("ask"), "quote_ts": snap.get("quote_ts"),
+            }
         return applied
 
     def _overlay_ocim01_rest_fallback(self, rows: list[dict]) -> int:
@@ -1943,7 +1993,8 @@ class Tape:
         self.hydrate_row_from_ocim01(row)
         self.judge(row)
         # Any live big-order contract stays on the quote watch, including LEAPS
-        # and strikes outside the ±15% prewarm band.
+        # and strikes outside the ±15% prewarm band. Watch is for the NEXT print;
+        # this print still needs a quote that already existed at trade time.
         self.quote_watch.add(t["symbol"])
         self.quote_lru.touch(t["symbol"], ns, traded=True)
         self._note_opt_print(t["symbol"], ns, float(t["price"]))
@@ -2223,6 +2274,8 @@ class Tape:
                 nbbo.append_quote_history(self.quotes, c, q, recv_ns)
                 if c in sizes:
                     self.quote_sizes[c] = sizes[c]
+                bs, az = sizes.get(c, (None, None))
+                self._note_quote_tape(c, q[0], q[1], q[2], bid_size=bs, ask_size=az, received_at=recv_ns, quote_source="live")
             self._quote_gen += 1
 
     def ingest_snapshot_quotes(self, snapshots: dict | None) -> int:
@@ -2237,6 +2290,12 @@ class Tape:
                 self.quote_sizes[symbol] = (parsed.get("bid_size"), parsed.get("ask_size"))
                 self._store_pit(symbol, parsed)
                 self.prewarmed.add(symbol)
+                self.quote_watch.add(symbol)
+                self._note_quote_tape(
+                    symbol, parsed["bid"], parsed["ask"], parsed["quote_ts"],
+                    bid_size=parsed.get("bid_size"), ask_size=parsed.get("ask_size"),
+                    received_at=recv_ns, quote_source="prewarm",
+                )
                 latest = max(latest, parsed["quote_ts"])
                 n += 1
             if n:
@@ -2317,6 +2376,57 @@ class Tape:
                 if not token:
                     break
         return stored
+
+    def _note_quote_tape(
+        self,
+        symbol: str,
+        bid,
+        ask,
+        quote_ts,
+        *,
+        bid_size=None,
+        ask_size=None,
+        received_at: int | None = None,
+        quote_source: str = "live",
+    ) -> None:
+        event = nbbo.quote_tape_event(
+            symbol, bid, ask, quote_ts,
+            bid_size=bid_size, ask_size=ask_size, received_at=received_at, quote_source=quote_source,
+        )
+        if not event:
+            return
+        with self._quote_tape_lock:
+            prev = self._quote_tape_last.get(symbol)
+            if not nbbo.quote_changed(prev, event):
+                return
+            self._quote_tape_last[symbol] = event
+            self._quote_tape_pending.append(event)
+
+    def quote_tape_dir_path(self) -> Path | None:
+        if self.nbbo_tape_dir:
+            return Path(self.nbbo_tape_dir)
+        if self.nbbo_dir:
+            return Path(self.nbbo_dir).parent / "nbbo_quotes"
+        return None
+
+    def persist_quote_tape(self) -> int:
+        if self.replay_history or not self.opt_day:
+            return 0
+        folder = self.quote_tape_dir_path()
+        if folder is None:
+            return 0
+        with self._quote_tape_lock:
+            pending = list(self._quote_tape_pending)
+            self._quote_tape_pending = []
+        if not pending:
+            return 0
+        try:
+            from quant_lab.live_record_io import append_day_records
+            return append_day_records(folder, self.opt_day, pending)
+        except Exception:
+            with self._quote_tape_lock:
+                self._quote_tape_pending = pending + self._quote_tape_pending
+            return 0
 
     def nbbo_sidecar_path(self, day: str | None = None) -> Path | None:
         day = str(day or self.opt_day or "")[:10]
@@ -3294,6 +3404,10 @@ class Tape:
             except Exception:
                 pass
             try:
+                self.persist_quote_tape()
+            except Exception:
+                pass
+            try:
                 self.persist_ocim01_sidecar(force=force)
             except Exception:
                 pass
@@ -3693,6 +3807,10 @@ class Tape:
         loop("暗池方向", 1, lambda n: self.resolve_dark_dirs(pools["color"]))
         loop("方向补录", 300, recorded, 1800)
         loop("私库对账", 600, archived, 600)
+
+    def quote_coverage(self) -> dict:
+        from quant_lab.quote_coverage import coverage_from_tape
+        return coverage_from_tape(self)
 
     def state(self) -> dict:
         self.adopt_live_option_session()

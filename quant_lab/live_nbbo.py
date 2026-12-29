@@ -27,10 +27,14 @@ PREWARM_PAGE_LIMIT = 1000
 PREWARM_MAX_PAGES = 2
 PREWARM_MAX_REQUESTS = 32
 OCIM_QUOTE_AGE_MS = 1500
-# REST poll / WS quote slots. Algo Trader Plus allows 1000 OPRA quote symbols
-# on the single allowed stream; live_window stays on REST and uses POLL budget.
+# REST poll / WS quote slots. Algo Trader Plus (docs.alpaca.markets, About
+# Market Data API): OPRA websocket quotes = 1000 contracts; Basic = 200.
+# Option quote star (`*`) subscription is rejected (error 413). Historical REST
+# is 10,000 calls/min on Algo Trader Plus. One OPRA stream is reserved for the
+# cloud recorder; live_window stays on REST and uses POLL budget.
 QUOTE_POLL_BUDGET = 2000
 QUOTE_WS_BUDGET = 1000
+QUOTE_TAPE_SCHEMA = "sqrc-nbbo-tape-v1"
 PER_TICKER_RESERVE = 80
 SPX_POLL_CAP = 400
 SPX_WS_CAP = 200
@@ -611,11 +615,16 @@ def select_quote_contracts(
         return (-traded_at, -premium.get(sym, 0.0), sym)
 
     def rank_key(sym: str) -> tuple:
-        # Hot prints first, then pre-warmed ATM names, then higher premium.
+        # Hot prints first, then nearer expiry, then strikes closer to spot.
         hot_rank = 0 if sym in hot_set else 1
         warm = 0 if sym in warm_set else 1
         idle = 1 if (sym in warm_set and sym not in hot_set and sym not in last_trade) else 0
-        return (hot_rank, warm, idle, -premium.get(sym, 0.0), recency(sym), sym)
+        dte = contract_dte(sym, day)
+        ticker = ticker_of_contract(sym, root_of)
+        dist = contract_strike_distance(sym, spots.get(ticker))
+        dte_rank = 9_999 if dte is None else max(0, int(dte))
+        dist_rank = 9.0 if dist is None else float(dist)
+        return (hot_rank, warm, idle, dte_rank, recency(sym), dist_rank, -premium.get(sym, 0.0), sym)
 
     chosen: list[str] = []
     taken: set[str] = set()
@@ -776,3 +785,51 @@ def record_from_row(row: dict, order: dict | None = None) -> dict | None:
         "ocim_reason_codes": order.get("ocim_reason") or row.get("ocim_reason_codes") or "",
         "ocim_group_id": order.get("ocim_group_id") or row.get("ocim_group_id") or "",
     }
+
+
+def default_quote_tape_dir(root: str | Path | None = None) -> Path:
+    env = os.environ.get("LIVE_WINDOW_NBBO_TAPE_DIR", "").strip()
+    if env:
+        return Path(env)
+    return default_nbbo_dir(root).parent / "nbbo_quotes"
+
+
+def quote_tape_event(
+    symbol: str,
+    bid,
+    ask,
+    quote_ts: int,
+    *,
+    bid_size=None,
+    ask_size=None,
+    received_at: int | None = None,
+    quote_source: str = "live",
+) -> dict | None:
+    parsed = parse_latest_quote({"bid": bid, "ask": ask, "quote_ts": quote_ts, "bid_size": bid_size, "ask_size": ask_size})
+    if not parsed or not symbol:
+        return None
+    return {
+        "schema": QUOTE_TAPE_SCHEMA,
+        "event_key": f"{symbol}|{int(parsed['quote_ts'])}",
+        "symbol": str(symbol),
+        "bid": parsed["bid"],
+        "ask": parsed["ask"],
+        "quote_ts": int(parsed["quote_ts"]),
+        "bid_size": parsed.get("bid_size"),
+        "ask_size": parsed.get("ask_size"),
+        "received_at": None if received_at is None else int(received_at),
+        "quote_source": quote_source,
+    }
+
+
+def quote_changed(prev: dict | None, event: dict | None) -> bool:
+    if not event:
+        return False
+    if not prev:
+        return True
+    return (
+        prev.get("bid") != event.get("bid")
+        or prev.get("ask") != event.get("ask")
+        or prev.get("bid_size") != event.get("bid_size")
+        or prev.get("ask_size") != event.get("ask_size")
+    )

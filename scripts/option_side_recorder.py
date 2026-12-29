@@ -680,7 +680,13 @@ class Recorder:
                 budget=POLL_TOP,
                 per_ticker=live_nbbo.PER_TICKER_RESERVE,
                 spx_cap=live_nbbo.SPX_POLL_CAP,
+                day=day,
+                spots=self.spots,
             )
+            with self.lock:
+                for symbol in self.top[:QUOTE_WS_BUDGET]:
+                    self.extra.add(symbol)
+                    self._quote_lru.touch(symbol)
             self.sync_quote_subscriptions()
 
     def snap(self, symbols: list[str]) -> None:
@@ -701,37 +707,50 @@ class Recorder:
             pass
 
     def prewarm_snapshots(self) -> None:
-        """Light OPRA snapshot warming for PIT IV/Greeks. Failures never stop recording."""
+        """Warm near-expiry, near-spot watchlist contracts before the first large print."""
         names = live_nbbo.prewarm_root_order([(r, r if r not in {"SPXW", "NDXP"} else ("SPX" if r == "SPXW" else "NDX")) for r in ROOTS])
         if not names:
             return
-        root, ticker = names[self._prewarm_i % len(names)]
-        self._prewarm_i += 1
-        try:
-            day = str(pd.Timestamp.now(tz=ad.NY).date())
-            spot = self.spots.get(ticker)
-            leaps = (self._prewarm_i % 2) == 0
-            params = live_nbbo.snapshot_params_leaps(day, spot) if leaps else live_nbbo.snapshot_params(day, spot)
-            payload = ad._get(f"{of.BASE}/snapshots/{root}", params, lm.session())
-            snaps = (payload or {}).get("snapshots") or {}
-            warmed = []
-            for symbol, parsed in live_nbbo.parse_snapshot_quotes(snaps):
-                self.cache.update(symbol, parsed["bid"], parsed["ask"], parsed["quote_ts"], parsed.get("bid_size"), parsed.get("ask_size"))
-                self.cache.update_pit(symbol, parsed, parsed.get("quote_ts"))
-                warmed.append(symbol)
-                under = parsed.get("underlying_price")
-                if under:
-                    self.spots[ticker] = float(under)
-            if warmed:
-                with self.lock:
-                    for symbol in warmed[: live_nbbo.PER_TICKER_RESERVE]:
-                        self.extra.add(symbol)
-                        self._quote_lru.touch(symbol)
-                    if leaps:
-                        self._prewarmed_leaps.update(warmed)
-                self.sync_quote_subscriptions()
-        except Exception:
-            pass
+        day = str(pd.Timestamp.now(tz=ad.NY).date())
+        warmed_all = []
+        for _ in range(min(4, len(names))):
+            root, ticker = names[self._prewarm_i % len(names)]
+            self._prewarm_i += 1
+            try:
+                spot = self.spots.get(ticker)
+                leaps = (self._prewarm_i % 2) == 0
+                params = live_nbbo.snapshot_params_leaps(day, spot) if leaps else live_nbbo.snapshot_params(day, spot)
+                payload = ad._get(f"{of.BASE}/snapshots/{root}", params, lm.session())
+                snaps = (payload or {}).get("snapshots") or {}
+                warmed = []
+                ranked = []
+                for symbol, parsed in live_nbbo.parse_snapshot_quotes(snaps):
+                    self.cache.update(symbol, parsed["bid"], parsed["ask"], parsed["quote_ts"], parsed.get("bid_size"), parsed.get("ask_size"))
+                    self.cache.update_pit(symbol, parsed, parsed.get("quote_ts"))
+                    warmed.append(symbol)
+                    under = parsed.get("underlying_price")
+                    if under:
+                        self.spots[ticker] = float(under)
+                    dte = live_nbbo.contract_dte(symbol, day)
+                    dist = live_nbbo.contract_strike_distance(symbol, self.spots.get(ticker))
+                    ranked.append((
+                        9_999 if dte is None else max(0, int(dte)),
+                        9.0 if dist is None else float(dist),
+                        symbol,
+                    ))
+                ranked.sort()
+                if warmed:
+                    with self.lock:
+                        for _dte, _dist, symbol in ranked[: live_nbbo.PER_TICKER_RESERVE]:
+                            self.extra.add(symbol)
+                            self._quote_lru.touch(symbol)
+                        if leaps:
+                            self._prewarmed_leaps.update(warmed)
+                    warmed_all.extend(warmed)
+            except Exception:
+                continue
+        if warmed_all:
+            self.sync_quote_subscriptions()
 
     def poll(self, done: threading.Event) -> None:
         with ThreadPoolExecutor(10) as ex:
@@ -790,15 +809,41 @@ class Recorder:
             self.warned = True
             notify("⚠️ 期权大单录制断线超过 1 分钟，正在自动重连；这段时间的大单会自动补回")
 
+    def quote_coverage_snapshot(self, meta: dict | None = None) -> dict:
+        from quant_lab.quote_coverage import coverage_from_rows
+        rows = []
+        for rec in (meta or self.meta).values():
+            if not isinstance(rec, dict):
+                continue
+            rows.append({
+                "symbol": rec.get("symbol"),
+                "ticker": live_nbbo.ticker_of_contract(str(rec.get("symbol") or "")),
+                "trade_ns": rec.get("trade_ns"),
+                "bid": rec.get("bid"),
+                "ask": rec.get("ask"),
+                "quote_ns": rec.get("quote_ns"),
+                "premium": (float(rec.get("price") or 0) * float(rec.get("size") or 0) * 100),
+            })
+        got = coverage_from_rows(rows, day=str(pd.Timestamp.now(tz=ad.NY).date()))
+        return {
+            "causal_n": got["n"],
+            "causal_covered": got["covered"],
+            "causal_pct": got["pct"],
+            "median_quote_age_ms": got["median_quote_age_ms"],
+            "causal_alert": got["alert"],
+            "causal_tickers": got["tickers"],
+        }
+
     def save(self) -> None:
         with self.lock:
+            meta = dict(self.meta)
             state = {"quotes": dict(self.quotes), "spans": [list(s) for s in self.spans], "market": sorted(self.market),
                      "meta": dict(self.meta), "cum_vol": dict(self.cum_vol), "codes": dict(self.codes),
                      "prev_oi": dict(self.oi.oi), "prev_oi_day": self.oi.loaded_day,
                      "prev_oi_sources": dict(self.oi.sources),
                      "ocim01": self.ocim01.values(), "quote_events": list(self.quote_events),
-                     "coverage": dict(self.coverage), "gaps": [dict(g) for g in self.gaps]}
-            meta = dict(self.meta)
+                     "coverage": dict(self.coverage) | self.quote_coverage_snapshot(meta),
+                     "gaps": [dict(g) for g in self.gaps]}
         tmp = self.out.with_suffix(".tmp")
         tmp.write_bytes(sides.seal(state))
         tmp.replace(self.out)
