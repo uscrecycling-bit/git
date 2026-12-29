@@ -693,8 +693,8 @@ def persist_records(path: Path, records: list[dict]) -> None:
         payloads.append(payload)
     day = path.name[:10]
     try:
-        from quant_lab.live_record_io import write_day_records, zstd_available
-        if zstd_available() and len(day) == 10 and day[4] == "-":
+        from quant_lab.live_record_io import write_day_records
+        if len(day) == 10 and day[4] == "-":
             write_day_records(path.parent, day, payloads)
             return
     except Exception:

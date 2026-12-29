@@ -7,7 +7,8 @@ touches.
 
 Archive map
 -----------
-* OCIM-01 local ``data/live_window/ocim01/<day>.*`` → ``sqrc-data``
+* OCIM-01 local ``data/live_window/ocim01/<day>.*`` and hourly
+  ``ocim01/<day>/<HH>.jsonl(.zst|.gz)`` → ``sqrc-data``
   ``option_ocim_trades`` Parquet/jsonl.gz shards. Verify every local
   ``event_key`` is present in the archive (subset). Count + first/last
   ``event_key`` / ``execution_ts`` are logged.
@@ -61,7 +62,10 @@ ORDERFLOW_LEGACY_REPO = "uscrecycling-bit/sqrc-data"
 GITHUB_RAW_LIMIT = 100 * 1024 * 1024
 
 _JSONL_DAY = re.compile(
-    r"^(?P<day>\d{4}-\d{2}-\d{2})(?:\.live)?(?:\.part\d+)?\.jsonl(?:\.zst)?$"
+    r"^(?P<day>\d{4}-\d{2}-\d{2})(?:\.live)?(?:\.part\d+)?\.jsonl(?:\.(?:zst|gz))?$"
+)
+_HOUR_FILE = re.compile(
+    r"^(?P<hour>\d{2})(?:\.part\d+)?\.jsonl(?:\.(?:zst|gz))?$"
 )
 _TRADE_SHARD = re.compile(
     r"^trades(?:_(?P<hour>\d{2}))?(?:_part(?P<part>\d+))?\.jsonl\.gz$"
@@ -220,6 +224,14 @@ def recording_guard(path: Path, day: str | None, *, today_et: str, today_utc: st
         return "today ET date; restore still needs this file"
     if crypto and day and day >= today_utc:
         return "today UTC crypto day still recording"
+    match = _HOUR_FILE.match(path.name)
+    if match and day:
+        try:
+            from quant_lab.live_record_io import hour_is_open
+            if hour_is_open(day, match.group("hour"), now):
+                return "current ET hour still recording"
+        except Exception:
+            pass
     if path.is_file() and too_fresh(path, now):
         return "modified in the last 2 hours; recording may still be live"
     return None
@@ -243,7 +255,7 @@ def _read_jsonl_bytes(raw: bytes, name: str) -> list[dict]:
                         break
                     raw_out.extend(chunk)
             text = raw_out.decode("utf-8", "ignore")
-    elif name.endswith(".jsonl.gz"):
+    elif name.endswith(".jsonl.gz") or name.endswith(".gz"):
         text = gzip.decompress(raw).decode("utf-8")
     else:
         text = raw.decode("utf-8")
@@ -266,9 +278,9 @@ def load_local_jsonl(path: Path) -> list[dict]:
 
 
 def load_day_local(directory: Path, day: str) -> tuple[list[Path], list[dict]]:
-    from quant_lab.live_record_io import list_day_files, load_day_records
+    from quant_lab.live_record_io import list_day_storage_files, load_day_records
 
-    files = list_day_files(directory, day)
+    files = list_day_storage_files(directory, day)
     return files, load_day_records(directory, day)
 
 
@@ -533,6 +545,9 @@ def _iter_live_window_days(live_root: Path) -> Iterable[tuple[str, str, Path]]:
             continue
         days = set()
         for path in folder.iterdir():
+            if path.is_dir() and DAY_RE.fullmatch(path.name):
+                days.add(path.name)
+                continue
             day = day_from_name(path.name)
             if day:
                 days.add(day)

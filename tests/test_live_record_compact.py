@@ -18,6 +18,7 @@ from quant_lab.live_record_io import (  # noqa: E402
     list_day_files,
     load_day_records,
     load_sidecar,
+    wait_compress,
     write_day_records,
 )
 from quant_lab.ocim_v3.constants import PRODUCTION_WEIGHT  # noqa: E402
@@ -26,6 +27,14 @@ from quant_lab.ocim_v3.recording import RECORD_FIELDS, append_jsonl, build_recor
 DAY = "2026-12-28"
 NS = 1_798_473_600_000_000_123
 SYM = "NVDA270115C00200000"
+
+
+@pytest.fixture(autouse=True)
+def _reset_record_clock():
+    from quant_lab.live_record_io import override_now_et
+    override_now_et(None)
+    yield
+    override_now_et(None)
 
 
 def _full_record(i: int) -> dict:
@@ -64,7 +73,8 @@ def test_production_weight_stays_zero():
 def test_zstd_round_trip_keeps_every_direction_field(tmp_path):
     rec = _full_record(1)
     append_day_records(tmp_path, DAY, [rec])
-    assert (tmp_path / f"{DAY}.jsonl.zst").is_file()
+    assert wait_compress()
+    assert (tmp_path / DAY / "11.jsonl.zst").is_file()
     got = load_sidecar(tmp_path / f"{DAY}.jsonl")[0]
     for field in RECORD_FIELDS:
         assert field in got, field
@@ -83,9 +93,10 @@ def test_no_zstd_fallback_never_touches_legacy_jsonl(tmp_path, monkeypatch):
     append_jsonl(legacy, [_full_record(1)])
     original = legacy.read_text(encoding="utf-8")
     append_day_records(tmp_path, DAY, [_full_record(2)])
+    assert wait_compress()
     assert legacy.read_text(encoding="utf-8") == original
-    live = tmp_path / f"{DAY}.live.jsonl"
-    assert live.is_file()
+    gz = tmp_path / DAY / "11.jsonl.gz"
+    assert gz.is_file()
     ids = [row["trade_id"] for row in load_sidecar(legacy)]
     assert ids == ["t1", "t2"]
     write_day_records(tmp_path, DAY, [_full_record(3)])
@@ -109,15 +120,27 @@ def test_legacy_jsonl_and_new_zst_are_both_read(tmp_path):
     new = _full_record(2)
     append_jsonl(tmp_path / f"{DAY}.jsonl", [old])
     append_day_records(tmp_path, DAY, [new])
+    assert wait_compress()
     rows = load_jsonl(tmp_path / f"{DAY}.jsonl")
     ids = [r["trade_id"] for r in rows]
     assert ids == ["t1", "t2"]
 
 
 def test_truncated_zst_keeps_complete_frames(tmp_path):
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    from quant_lab.live_record_io import override_now_et
+
+    et = ZoneInfo("America/New_York")
+    override_now_et(datetime(2026, 12, 28, 10, 5, tzinfo=et))
     append_day_records(tmp_path, DAY, [_full_record(1)])
+    override_now_et(datetime(2026, 12, 28, 11, 5, tzinfo=et))
     append_day_records(tmp_path, DAY, [_full_record(2)])
-    path = tmp_path / f"{DAY}.jsonl.zst"
+    override_now_et(datetime(2026, 12, 28, 12, 0, tzinfo=et))
+    from quant_lab.live_record_io import sweep_finished_shards
+    sweep_finished_shards(tmp_path)
+    assert wait_compress()
+    path = tmp_path / DAY / "11.jsonl.zst"
     blob = path.read_bytes()
     path.write_bytes(blob[:-7])
     rows = load_day_records(tmp_path, DAY)
@@ -125,15 +148,20 @@ def test_truncated_zst_keeps_complete_frames(tmp_path):
 
 
 def test_rotation_starts_a_new_part_before_100mb(tmp_path, monkeypatch):
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    from quant_lab.live_record_io import override_now_et
+
     monkeypatch.setattr("quant_lab.live_record_io.MAX_FILE_BYTES", 800)
+    override_now_et(datetime(2026, 12, 28, 11, 10, tzinfo=ZoneInfo("America/New_York")))
     recs = [_full_record(i) for i in range(40)]
     append_day_records(tmp_path, DAY, recs[:10])
-    # Force the first file over the tiny cap, then append again.
-    first = tmp_path / f"{DAY}.jsonl.zst"
+    # Force the first hour file over the tiny cap, then append again.
+    first = tmp_path / DAY / "11.jsonl"
     first.write_bytes(first.read_bytes() + b"\x00" * 900)
     append_day_records(tmp_path, DAY, recs[10:12])
     names = {p.name for p in list_day_files(tmp_path, DAY)}
-    assert any(n.startswith(f"{DAY}.part") and n.endswith(".jsonl.zst") for n in names)
+    assert any(n.startswith("11.part") and n.endswith(".jsonl") for n in names)
     assert MAX_FILE_BYTES == 100 * 1024 * 1024
 
 
@@ -237,7 +265,8 @@ def test_synthetic_day_size_reduction(tmp_path):
     raw_path = tmp_path / "raw.jsonl"
     raw_path.write_text("".join(json.dumps(r, ensure_ascii=False, separators=(",", ":")) + "\n" for r in records), encoding="utf-8")
     append_day_records(tmp_path / "zst", DAY, records)
-    zst = tmp_path / "zst" / f"{DAY}.jsonl.zst"
+    assert wait_compress()
+    zst = tmp_path / "zst" / DAY / "11.jsonl.zst"
     raw_bytes = raw_path.stat().st_size
     zst_bytes = zst.stat().st_size
     loaded = load_day_records(tmp_path / "zst", DAY)

@@ -30,6 +30,14 @@ CALL = "NVDA270115C00200000"
 PUT = "NVDA270115P00200000"
 
 
+@pytest.fixture(autouse=True)
+def _reset_record_clock():
+    from quant_lab.live_record_io import override_now_et
+    override_now_et(None)
+    yield
+    override_now_et(None)
+
+
 def test_production_weight_stays_zero():
     assert PRODUCTION_WEIGHT == 0.0
 
@@ -146,7 +154,9 @@ def test_zstd_and_plain_jsonl_are_both_read(tmp_path):
     nbbo = root / "data" / "live_window" / "nbbo"
     trade = _trade(1, bid=9.90, ask=10.10, quote_ts=NS + 1_000_000_000 - 80_000_000)
     append_day_records(ocim, DAY, [trade])
-    assert (ocim / f"{DAY}.jsonl.zst").is_file()
+    from quant_lab.live_record_io import wait_compress
+    assert wait_compress()
+    assert (ocim / DAY / "11.jsonl.zst").is_file()
     plain = _quote(CALL, NS + 1_000_000_000 - 40_000_000, 9.95, 10.15)
     (nbbo / f"{DAY}.jsonl").write_text(json.dumps(plain) + "\n", encoding="utf-8")
     trades, quotes, meta = load_inputs(DAY, root)
