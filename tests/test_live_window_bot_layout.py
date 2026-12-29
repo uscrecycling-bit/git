@@ -18,7 +18,7 @@ HTML = (ROOT / "scripts" / "live_window.html").read_text(encoding="utf-8")
 
 def test_bot_desk_layout_markup():
     assert "#0a0f18" in HTML and "#111827" in HTML and "#1e293b" in HTML and "#2dd4bf" in HTML
-    assert 'id="sidenav"' in HTML and ">期权<" in HTML and ">暗池<" in HTML
+    assert 'id="sidenav"' in HTML and ">Options<" in HTML and ">Dark Pool<" in HTML and ">Crypto<" in HTML
     assert 'id="index"' in HTML and "自选股" in HTML
     assert "Buy / Sell" in HTML and "Ultra BigTrades (≥$50M)" in HTML
     for col in ("Symbol", "Side", "Notional", "Time", "Date", "Price", "Size", "Session"):
@@ -28,7 +28,7 @@ def test_bot_desk_layout_markup():
     assert "加载更多" not in HTML and ">显示全部</button>" not in HTML
     assert "function fillTape(" in HTML and "共 " in HTML
     assert "亿" not in HTML.split("<script>")[1].split("const money=")[1][:240]
-    assert 'data-tab="d"' in HTML
+    assert 'data-tab="o"' in HTML
     assert "sqrc_kanpan_tab" in HTML
 
 

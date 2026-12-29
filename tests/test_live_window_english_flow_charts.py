@@ -188,7 +188,7 @@ def test_real_qqq_wall_loaded_from_repo_is_sanitized():
 def test_html_removed_buttons_and_default_filters():
     for gone in ('id="ultra"', 'id="nobox"', 'id="detail"', 'id="size"', 'id="noidx"', "纯金额≥1000万", "藏借贷</button>", "排除指数"):
         assert gone not in HTML, gone
-    for keep in ('id="top"', 'id="act"', 'id="filters"', ">期权<", ">暗池<", ">合计<", "仅单腿", "按金额"):
+    for keep in ('id="top"', 'id="act"', 'id="filters"', ">Options<", ">Dark Pool<", ">Crypto<", "仅单腿", "按金额"):
         assert keep in HTML, keep
     assert "const hideBox=true" in HTML and "hideBox&&r.is_box_spread" in HTML
     assert "!pick&&IDX.has" in HTML

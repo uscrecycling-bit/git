@@ -2,7 +2,6 @@
 <html lang="zh"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#0a0f18"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black"><meta name="apple-mobile-web-app-title" content="SQRC看盘"><title>SQRC看盘</title>
 <link rel="stylesheet" href="/vendor/perspective/viewer/dist/css/pro-dark.css">
 <link rel="stylesheet" href="/vendor/perspective/viewer-datagrid/dist/css/perspective-viewer-datagrid.css">
-<link rel="stylesheet" href="/chart/live_window_chart.css">
 <style>
 :root{--bg:#0a0f18;--card:#111827;--line:#1e293b;--fg:#e8eef7;--dim:#93a0b5;--up:#22c55e;--down:#ef4444;--hot:#f5c451;--accent:#2dd4bf;--bull:#22c55e;--bear:#ef4444;--neut:#94a3b8}
 *{box-sizing:border-box}html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font:13px/1.4 "Segoe UI","Microsoft YaHei","PingFang SC",sans-serif;font-variant-numeric:tabular-nums}
@@ -35,6 +34,10 @@ nav{display:none}
 main{flex:1;min-width:0;min-height:0;display:flex;flex-direction:column;overflow:hidden;padding:8px 10px 6px}
 main[data-tab=d] #so,main[data-tab=o] #sd,main[data-tab=t] #so,main[data-tab=t] #sd{display:none}
 main[data-tab=d] #so,main[data-tab=o] #sd{display:none}
+main[data-tab=d] #scrypto,main[data-tab=o] #scrypto,main[data-tab=t] #scrypto{display:none}
+main[data-tab=c] #so,main[data-tab=c] #sd{display:none}
+#scrypto{display:none}
+main[data-tab=c] #scrypto{display:flex}
 section{flex:1;min-height:0;display:flex;flex-direction:column;background:var(--card);border:1px solid var(--line);border-radius:10px;overflow:hidden}
 h2{font-size:13px;margin:0;padding:8px 12px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;gap:8px;align-items:center}
 h2 b{font-weight:700}h2 span{font-weight:400}
@@ -159,9 +162,13 @@ footer{flex:none;padding:4px 12px;border-top:1px solid var(--line);color:var(--d
 }
 @media(max-width:900px){.cg{grid-template-columns:1fr 1fr}}
 .sma{margin-left:5px}.sma b{font-weight:600}
-#pxchart{flex:none}
 #flowotm.on{border-color:#60a5fa;color:#93c5fd}
 .oprem,.dprem,td.r,th.r,.sum td,.sum th,#index span{font-variant-numeric:tabular-nums}
+#scrypto{padding:10px 12px;gap:8px}
+#cryptosum{font-size:13px}
+#cryptolist{flex:1;min-height:0;overflow:auto}
+.crow{display:flex;gap:8px;flex-wrap:wrap;padding:3px 0;font-variant-numeric:tabular-nums;border-bottom:1px solid var(--line)}
+.crow .buy{color:var(--bull);font-weight:700}.crow .sell{color:var(--bear);font-weight:700}
 .pspbar{display:flex;gap:6px;align-items:center;overflow-x:auto;padding:6px 10px;border-bottom:1px solid var(--line);flex:none;-webkit-overflow-scrolling:touch}
 .pspbar button{flex:none;border-radius:999px;padding:3px 10px;font-size:12px;min-height:28px;white-space:nowrap}
 .pspbar button.on{background:#12352f;border-color:var(--accent);color:var(--accent);font-weight:700}
@@ -181,14 +188,15 @@ perspective-viewer{flex:1;min-height:220px;width:100%;--psp--font-size:12px}
 <nav><button type="button" id="fall" class="on" title="显示全部股票">全部</button><button type="button" id="fw" title="只看自选股">自选</button><button id="top" title="只看 SPY、QQQ、IWM、SMH、TSLA、SPCX，声音也只为它们响">重点</button><button id="act" title="只看方向清晰（中/高置信）、非场内对敲、报价新鲜且金额 ≥1000 万的大单">异常大单</button><button id="filters" aria-expanded="false" aria-controls="fmore" title="展开或收起更多筛选和设置">筛选<span id="fbadge"></span></button><span id="fmore"><button id="nofr" title="隐藏场内 FLOOR、对敲 CROSS 和展期/移仓的期权单；净流柱同步更新">藏场内/展期</button><button id="oneleg" title="只看只有一条腿的期权单，隐藏多腿价差等组合；不影响暗池">仅单腿</button><button id="byamt" title="按金额从大到小排；关闭时按时间，最新在前">按金额</button><select id="pick" aria-label="选股票"><option value="">全部股票</option></select><button id="sound">声音：关</button></span></nav>
 </header>
 <div id="stickynav"><div id="mkt" hidden aria-label="大盘状态"><div id="mktpills"></div><div id="mktgex" hidden aria-label="SPY Gamma"></div></div>
-<div id="tabs"><button data-t="d" class="on">暗池</button><button data-t="o">期权</button><button data-t="t" hidden>合计</button></div></div>
+<div id="tabs"><button data-t="o" class="on">Options</button><button data-t="d">Dark Pool</button><button data-t="c">Crypto</button></div></div>
 <div id="watchpop" hidden><div id="watch" role="dialog" aria-modal="true" aria-label="自选股"><div id="watchchips"></div><form id="watchform"><input id="watchin" maxlength="10" placeholder="代码" autocomplete="off" spellcheck="false" aria-label="添加股票代码"><button type="submit">添加</button><button type="button" id="watchreset" title="恢复默认名单">默认</button></form><span id="watchmsg" class="dim"></span></div></div>
 <div id="shell">
 <aside id="sidenav" aria-label="模块">
-<button type="button" data-t="o">期权</button>
-<button type="button" data-t="d" class="on">暗池</button>
+<button type="button" data-t="o" class="on">Options</button>
+<button type="button" data-t="d">Dark Pool</button>
+<button type="button" data-t="c">Crypto</button>
 </aside>
-<main data-tab="d">
+<main data-tab="o">
 <div id="top5" hidden></div>
 <div id="oichg" hidden></div>
 <section id="sd"><h2 title="暗池大单 ≥$1M"><b>暗池</b> <span class="dim" id="dn"></span></h2>
@@ -227,9 +235,13 @@ perspective-viewer{flex:1;min-height:220px;width:100%;--psp--font-size:12px}
 <div id="walls" hidden></div>
 <div id="flow" hidden><div class="fh"><button type="button" id="flowtog" aria-expanded="false" title="折叠 / 展开大盘资金图"><span id="flowsum"></span><span class="fx" id="flowx">▸</span></button><span class="fm" id="flowmodes"><button type="button" data-m="tide" class="on">今日分时</button><button type="button" data-m="daily" id="flowdaily" hidden>每日记录</button></span><button type="button" id="flowotm" title="只看 OTM 合约的资金流">OTM</button></div><div class="fb" id="flowbody"><div id="flowsvg"></div><div id="flowread" class="dim"></div></div></div>
 </section>
+<section id="scrypto"><h2><b>Crypto</b> <span class="dim" id="cryptostat"></span></h2>
+<div id="cryptosum">crypto offline</div>
+<div id="cryptolist"></div>
+</section>
 </main>
 </div>
-<footer>观察用，不构成投资建议。</footer>
+<footer>观察用，不构成投资建议。<a href="?chart=1" id="chartlink" hidden>价格图</a></footer>
 <div id="ov" hidden><div id="ovcard" role="dialog" aria-modal="true" aria-labelledby="ovtitle"></div></div>
 <script>
 
@@ -680,6 +692,7 @@ function draw(s,fresh){
  const names=[...new Set([...s.option_total,...s.dark_total].map(b=>b.ticker))].sort(),p=$('pick');
  if(p.options.length!==names.length+1){p.replaceChildren(new Option('全部股票',''),...names.map(n=>new Option(n,n)));p.value=pick}
  if(window.SqrcChart)SqrcChart.onState(s,pick);
+ paintCrypto(s);
 }
 async function tick(){
  try{
@@ -719,11 +732,40 @@ $('ot').onkeydown=e=>{if(e.key==='Enter'||e.key===' '){const tr=e.target.closest
 ['o','d'].forEach(k=>$(k).onclick=e=>{const t=e.target.closest('tr[data-id]');if(t)show(Number(t.dataset.id),k)});
 $('pick').onchange=e=>{pick=e.target.value;redraw();badge()};
 $('sound').onclick=e=>{sound=!sound;if(sound){ctx=ctx||new AudioContext();ctx.resume();beep()}e.target.textContent='声音：'+(sound?'开':'关');e.target.classList.toggle('on',sound);badge()};
-function setTab(t){t=t==='o'||t==='d'||t==='t'?t:'d';document.querySelectorAll('#tabs button,#sidenav button').forEach(x=>x.classList.toggle('on',x.dataset.t===t));const m=document.querySelector('main');if(m)m.dataset.tab=t;try{localStorage.setItem('sqrc_kanpan_tab',t)}catch(e){}if(typeof pspResize==='function')requestAnimationFrame(()=>pspResize())}
+function setTab(t){t=t==='o'||t==='d'||t==='c'?t:'o';document.querySelectorAll('#tabs button,#sidenav button').forEach(x=>x.classList.toggle('on',x.dataset.t===t));const m=document.querySelector('main');if(m)m.dataset.tab=t;try{localStorage.setItem('sqrc_kanpan_tab',t)}catch(e){}if(typeof pspResize==='function')requestAnimationFrame(()=>pspResize())}
 document.querySelectorAll('#tabs button,#sidenav button').forEach(b=>b.onclick=()=>setTab(b.dataset.t));
-try{const q=new URLSearchParams(location.search).get('view');setTab(q||localStorage.getItem('sqrc_kanpan_tab')||'d')}catch(e){setTab('d')}
+try{const q=new URLSearchParams(location.search).get('view');setTab(q||localStorage.getItem('sqrc_kanpan_tab')||'o')}catch(e){setTab('o')}
 bindTapeScroll('o');bindTapeScroll('d');
+function cryptoAge(ts){if(ts==null||!isFinite(Number(ts)))return '';const sec=Math.max(0,Math.round(Date.now()/1000-Number(ts)));return sec<90?sec+'s':Math.round(sec/60)+'m'}
+function cryptoEt(ts){try{return new Date(Number(ts)*1000).toLocaleTimeString('en-US',{timeZone:'America/New_York',hour12:false})}catch(e){return ''}}
+function cryptoMid(books,sym){if(!books||typeof books!=='object')return null;for(const k in books){const b=books[k];if(!b||typeof b!=='object')continue;const s=String(b.symbol||k).toUpperCase();if(s.indexOf(sym)>=0&&b.mid!=null)return Number(b.mid)}return null}
+function paintCrypto(s){
+ const sum=$('cryptosum'),list=$('cryptolist'),stat=$('cryptostat');if(!sum||!list)return;
+ const c=s&&s.crypto&&typeof s.crypto==='object'?s.crypto:null;
+ const offline=!c||c.ok===false||c.status==='missing'||c.status==='unreadable'||c.status==='stopped';
+ if(offline){sum.textContent='crypto offline';if(stat)stat.textContent='';list.replaceChildren();return}
+ const age=cryptoAge(c.updated_at);
+ let st=String(c.status||'');
+ if(st==='live'&&c.updated_at!=null&&(Date.now()/1000-Number(c.updated_at))>30)st='stale';
+ if(st!=='live'&&st!=='geo_blocked'&&st!=='stale')st=st||'stale';
+ const btc=cryptoMid(c.books,'BTC'),eth=cryptoMid(c.books,'ETH');
+ const px=v=>v==null||!isFinite(v)?'—':Number(v).toLocaleString(undefined,{maximumFractionDigits:2});
+ sum.textContent='BTC/USDT '+px(btc)+' · ETH/USDT '+px(eth);
+ if(stat)stat.textContent=st+(age?' '+age:'');
+ const rows=(Array.isArray(c.large_trades)?c.large_trades:[]).filter(r=>r&&(r.side==='BUY'||r.side==='SELL')&&Number(r.notional_usd||r.notional||0)>=100000).slice(0,10);
+ const f=document.createDocumentFragment();
+ for(const r of rows){const d=document.createElement('div');d.className='crow';
+  const side=document.createElement('b');side.className=r.side==='BUY'?'buy':'sell';side.textContent=r.side;
+  d.append(document.createTextNode(cryptoEt(r.exchange_ts||r.receive_ts)+' ET '),document.createTextNode((r.symbol||'')+' '),document.createTextNode(px(r.price)+' '),document.createTextNode(money(r.notional_usd||r.notional)+' '),side);
+  f.append(d)}
+ list.replaceChildren(f);
+}
 (function loadPriceChart(){
+ const on=new URLSearchParams(location.search).get('chart')==='1';
+ const link=$('chartlink');
+ if(!on){if(link)link.hidden=false;return}
+ if(link){link.hidden=false;link.href=location.pathname+(location.search.replace(/([?&])chart=1&?/, '$1').replace(/[?&]$/, '')||'');link.textContent='关闭价格图'}
+ const css=document.createElement('link');css.rel='stylesheet';css.href='/chart/live_window_chart.css';document.head.appendChild(css);
  function load(src){return new Promise(function(ok,bad){const s=document.createElement('script');s.src=src;s.onload=ok;s.onerror=bad;document.head.appendChild(s)})}
  load('/chart/lightweight-charts.standalone.production.js').catch(function(){}).then(function(){return load('/chart/live_window_chart.js')}).then(function(){if(window.SqrcChart){SqrcChart.mount();if(last)SqrcChart.onState(last,pick)}}).catch(function(){})
 })();
