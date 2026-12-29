@@ -32,6 +32,7 @@ from quant_lab import live_nbbo as nbbo
 from quant_lab import option_combo_names as cn
 from quant_lab import option_dir_resolve as odr
 from quant_lab import option_flow as of
+from quant_lab import option_greeks_fill as ogf
 from quant_lab import option_sides as sides
 from quant_lab import sip_sessions as ss
 
@@ -973,6 +974,7 @@ def leg_details(o: dict, spot: float | None, today: date, volume_map: dict[str, 
             "iv": iv,
             "implied_volatility": iv,
             "delta": None if not greeks else greeks.get("delta"),
+            "gamma": None if not greeks else greeks.get("gamma"),
             "greeks": greeks,
             "cond_tags": cond_tags_of(how_str, bool(o.get("multi"))),
             "how": how_str,
@@ -1025,6 +1027,24 @@ def slim_order(o: dict, spot: float | None = None, today: date | None = None,
         "spot": round(spot, 2) if spot is not None else None,
         "legs": legs,
     }
+    if not o.get("multi") and legs:
+        filled = ogf.fill_missing_greeks(dict(legs[0]) | {
+            "price": legs[0].get("price"),
+            "spot": spot,
+            "ns": o.get("ns"),
+            "money": o.get("money"),
+            "iv": legs[0].get("iv"),
+            "delta": legs[0].get("delta"),
+            "gamma": legs[0].get("gamma"),
+        })
+        legs[0]["iv"] = filled.get("iv", legs[0].get("iv"))
+        legs[0]["implied_volatility"] = filled.get("implied_volatility", legs[0].get("implied_volatility"))
+        legs[0]["delta"] = filled.get("delta", legs[0].get("delta"))
+        legs[0]["gamma"] = filled.get("gamma", legs[0].get("gamma"))
+        legs[0]["greek_source"] = filled.get("greek_source") or ""
+        legs[0]["delta_notional"] = filled.get("delta_notional")
+        if filled.get("greeks"):
+            legs[0]["greeks"] = filled.get("greeks")
     ok, tags = _assess_actionable(out | {"how": o.get("how", "")})
     rc = int(o.get("repeat_count") or 0)
     return out | {"actionable": ok, "actionable_tags": tags,
@@ -1052,7 +1072,10 @@ def slim_order(o: dict, spot: float | None = None, today: date | None = None,
                   "iv": legs[0].get("iv") if legs else None,
                   "implied_volatility": legs[0].get("implied_volatility") if legs else None,
                   "delta": legs[0].get("delta") if legs else None,
+                  "gamma": legs[0].get("gamma") if legs else None,
                   "greeks": legs[0].get("greeks") if legs else None,
+                  "greek_source": legs[0].get("greek_source") if legs else "",
+                  "delta_notional": legs[0].get("delta_notional") if legs else None,
                   } | order_opening_fields(legs)
 
 
