@@ -14,6 +14,7 @@ quant_lab/dark_side_resolve.py
 quant_lab/recorder_nbbo.py
 quant_lab/option_combo_names.py
 quant_lab/option_dir_resolve.py
+quant_lab/option_greeks_fill.py
 quant_lab/option_flow.py
 quant_lab/option_sides.py
 quant_lab/sip_sessions.py
