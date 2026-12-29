@@ -7,6 +7,7 @@
                （data/macro/vol_family.csv 每天被 macro_report 截成 800 行，长历史另存这里）
   chains       Cboe 延迟期权链（全部到期、全部行权价）→ 每只一行派生汇总 → data/options_chain/<代码>.csv
                未平仓（OCC 上一交易日数）、成交、P/C、60 天内 Call 墙 / Put 墙、近月平值 IV、GEX（做市商 Gamma 敞口近似）。
+               另存“空单日历”：主要股票每个到期日的看涨 / 看跌未平仓和成交 → data/options_expiry/<代码>.csv
                只存派生汇总，不存原始期权链（CLAUDE.md 安全规则 4）。
   gex_check    SqueezeMetrics 免费 GEX / DIX：只核对、不保存对方数据（同 dix_check.py 的规矩），写统计到 data/options_chain/GEX核对.json
   all          vix + chains + gex_check（每日）
@@ -226,6 +227,50 @@ def chain_tickers() -> list[str]:
     return names + [k for k in INDEX_ROOTS if k not in names]
 
 
+# 空单日历：每个到期日还留着多少 Put / Call。过去的补不回来，所以每天存一份。
+EXPIRY_NAMES = ["SPY", "QQQ", "IWM", "SPX", "NDX", "VIX", "SMH", "TSLA", "NVDA", "AMD", "MU", "AVGO", "GOOGL", "META", "AMZN",
+                "AAPL", "MSFT", "SPCX", "VST"]
+
+
+def expiry_table(js: dict) -> pd.DataFrame:
+    """一只股票的期权链 → 每个到期日一行：看涨 / 看跌的未平仓和当日成交。未平仓是 OCC 上一交易日的数。"""
+    day = pd.to_datetime(str(js.get("timestamp") or "")[:10], errors="coerce")
+    rows = []
+    for o in (js.get("data") or {}).get("options") or []:
+        m = OCC.match(str(o.get("option", "")))
+        if m:
+            rows.append(("20" + m["ymd"], m["cp"], float(o.get("open_interest") or 0), float(o.get("volume") or 0)))
+    cols = ["日期", "到期日", "看涨未平仓", "看跌未平仓", "看涨成交", "看跌成交"]
+    if not rows or pd.isna(day):
+        return pd.DataFrame(columns=cols)
+    if day.weekday() >= 5:  # 和 summarize_chain 同口径：周末抓到的算周五
+        day -= pd.Timedelta(days=day.weekday() - 4)
+    c = pd.DataFrame(rows, columns=["exp", "cp", "oi", "vol"])
+    c["exp"] = pd.to_datetime(c["exp"], format="%Y%m%d")
+    c = c[c["exp"] >= day]
+    g = c.pivot_table(index="exp", columns="cp", values=["oi", "vol"], aggfunc="sum", fill_value=0)
+    pick = lambda k, cp: g[(k, cp)] if (k, cp) in g.columns else pd.Series(0.0, index=g.index)  # noqa: E731
+    out = pd.DataFrame({"看涨未平仓": pick("oi", "C"), "看跌未平仓": pick("oi", "P"),
+                        "看涨成交": pick("vol", "C"), "看跌成交": pick("vol", "P")}).astype("int64")
+    out.insert(0, "到期日", g.index.strftime("%Y-%m-%d"))
+    out.insert(0, "日期", day.strftime("%Y-%m-%d"))
+    return out.reset_index(drop=True)[cols]
+
+
+def save_expiries(ticker: str, js: dict) -> int:
+    new = expiry_table(js)
+    if new.empty:
+        return 0
+    folder = CHAIN.parent / "options_expiry"
+    folder.mkdir(parents=True, exist_ok=True)
+    p = folder / f"{ticker}.csv"
+    if p.is_file():
+        old = pd.read_csv(p, dtype={"日期": str, "到期日": str})
+        new = pd.concat([old[old["日期"] != new["日期"].iloc[0]], new], ignore_index=True)  # 同一天重跑就换成最新的
+    new.sort_values(["日期", "到期日"]).to_csv(p, index=False)
+    return len(new)
+
+
 def chains(tickers: list[str] | None = None):
     CHAIN.mkdir(parents=True, exist_ok=True)
     ok = miss = 0
@@ -239,7 +284,13 @@ def chains(tickers: list[str] | None = None):
         rec = None
         if r is not None:
             try:
-                rec = summarize_chain(r.json())
+                js = r.json()
+                rec = summarize_chain(js)
+                if rec is not None and t in EXPIRY_NAMES:
+                    try:
+                        save_expiries(t, js)
+                    except Exception as e:  # noqa: BLE001 - 日历出错不影响原来的每日汇总
+                        print(f"[空单日历] {t} 失败：{type(e).__name__}")
                 if rec is None:
                     LAST_ERR.update(code="空链", body=r.text[:120])
             except ValueError:

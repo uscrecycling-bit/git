@@ -37,6 +37,7 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898341+github-actions[bot]@users.noreply.github.com"
           git add data/macro/cboe_pc.csv data/macro/vix_family_long.csv data/options_chain 2>/dev/null || true
+          git add data/options_expiry 2>/dev/null || true
           git diff --cached --quiet && exit 0
           git commit -m "免费期权数据 $(date -u +%Y-%m-%d)"
           for i in 1 2 3; do git pull --rebase --autostash -X theirs && git push && break || git rebase --abort; sleep 5; done
