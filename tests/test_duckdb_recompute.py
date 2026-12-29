@@ -207,6 +207,8 @@ def test_recompute_matches_live_classifier_and_writes_parquet(tmp_path, monkeypa
     buy_call = _trade(5, symbol=CALL, price=10.10, bid=None, ask=None, quote_ts=None)
     sell_put = _trade(6, symbol=PUT, price=4.10, bid=None, ask=None, quote_ts=None)
     append_day_records(ocim, DAY, [buy_call, sell_put])
+    from quant_lab.live_record_io import wait_compress
+    assert wait_compress()
     quotes = [
         _quote(CALL, t1 - 80_000_000, 9.90, 10.10),
         {
@@ -218,6 +220,7 @@ def test_recompute_matches_live_classifier_and_writes_parquet(tmp_path, monkeypa
         _quote(CALL, t1 + 10_000_000, 12.00, 12.20),
     ]
     append_day_records(nbbo, DAY, quotes)
+    assert wait_compress()
 
     out = tmp_path / "out"
     summary = run_recompute(DAY, root, out_dir=out)

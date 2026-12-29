@@ -172,7 +172,8 @@ def _pick_hour_file(folder: Path, hour: str, part: int) -> Path | None:
     plain = folder / stem
     zst = folder / f"{stem}.zst"
     gz = folder / f"{stem}.gz"
-    # Prefer the plain file while compress is in flight or after a crash.
+    # Prefer the plain file while compress is in flight or after a crash that
+    # left a bad compressed sibling. The plain file is removed only after verify.
     if plain.is_file():
         return plain
     if zst.is_file():
@@ -289,6 +290,7 @@ def _iter_zst_records(path: Path):
         return
     dctx = zstandard.ZstdDecompressor()
     buf = ""
+    seen = 0
     try:
         with fh:
             with dctx.stream_reader(fh, read_across_frames=True) as reader:
@@ -307,13 +309,26 @@ def _iter_zst_records(path: Path):
                         line, buf = buf[:nl], buf[nl + 1 :]
                         row = _decode_jsonl_line(line)
                         if row is not None:
+                            seen += 1
                             yield row
     except Exception:
         pass
     if buf.strip():
         row = _decode_jsonl_line(buf)
         if row is not None:
+            seen += 1
             yield row
+    if seen:
+        return
+    # Stream reader can miss a just-written shard; fall back to one-hour bytes.
+    try:
+        if path.is_file() and path.stat().st_size > 0:
+            blob = path.read_bytes()
+            text = dctx.decompress(blob, max_output_size=512 * 1024 * 1024).decode("utf-8")
+            for row in _decode_jsonl_text(text):
+                yield row
+    except Exception:
+        return
 
 
 def _iter_gz_records(path: Path):
@@ -335,13 +350,34 @@ def _read_plain(path: Path) -> list[dict]:
 
 
 def _read_zst(path: Path) -> list[dict]:
-    return list(_iter_zst_records(path))
+    rows = list(_iter_zst_records(path))
+    if rows:
+        return rows
+    try:
+        if path.is_file() and path.stat().st_size > 0:
+            import zstandard
+            blob = path.read_bytes()
+            dctx = zstandard.ZstdDecompressor()
+            text = dctx.decompress(blob, max_output_size=512 * 1024 * 1024).decode("utf-8")
+            return _decode_jsonl_text(text)
+    except Exception:
+        pass
+    return rows
 
 
-def load_path(path: str | Path) -> list[dict]:
-    path = Path(path)
-    if not path.is_file():
-        return []
+def _resolve_readable(path: Path) -> Path:
+    """If a plain shard vanished during compress, read the verified compressed sibling."""
+    if path.is_file():
+        return path
+    if path.name.endswith(".jsonl"):
+        for suffix in (".zst", ".gz"):
+            alt = path.with_name(path.name + suffix)
+            if alt.is_file():
+                return alt
+    return path
+
+
+def _load_existing(path: Path) -> list[dict]:
     name = path.name
     if name.endswith(".jsonl.zst"):
         return _read_zst(path)
@@ -350,30 +386,92 @@ def load_path(path: str | Path) -> list[dict]:
     return _read_plain(path)
 
 
+def load_path(path: str | Path) -> list[dict]:
+    path = Path(path)
+    rows: list[dict] = []
+    for _ in range(3):
+        resolved = _resolve_readable(path)
+        rows = _load_existing(resolved) if resolved.is_file() else []
+        if rows:
+            return rows
+        # Compress may delete the plain file after we resolved it.
+        if path.name.endswith(".jsonl") and not path.is_file():
+            alt = _resolve_readable(path)
+            if alt.is_file():
+                rows = _load_existing(alt)
+                if rows:
+                    return rows
+        if not resolved.is_file() and not path.is_file():
+            alt = _resolve_readable(path)
+            if not alt.is_file():
+                return []
+    return rows
+
+
 def iter_path_records(path: str | Path):
     """Yield records from one sidecar file without loading the whole file."""
     path = Path(path)
-    if not path.is_file():
+    resolved = _resolve_readable(path)
+    if path.name.endswith(".jsonl") and not path.is_file():
+        resolved = _resolve_readable(path)
+    if not resolved.is_file():
         return
-    name = path.name
+    name = resolved.name
     if name.endswith(".jsonl.zst"):
-        yield from _iter_zst_records(path)
+        yield from _iter_zst_records(resolved)
         return
     if name.endswith(".jsonl.gz"):
-        yield from _iter_gz_records(path)
+        yield from _iter_gz_records(resolved)
         return
-    yield from _iter_plain_records(path)
+    seen = 0
+    try:
+        with resolved.open("r", encoding="utf-8") as fh:
+            for line in fh:
+                row = _decode_jsonl_line(line)
+                if row is not None:
+                    seen += 1
+                    yield row
+    except Exception:
+        pass
+    if not path.is_file():
+        alt = _resolve_readable(path)
+        if alt.is_file() and alt != resolved:
+            skip = 0
+            for row in iter_path_records(alt):
+                if skip < seen:
+                    skip += 1
+                    continue
+                yield row
+
 
 
 def load_day_records(directory: str | Path, day: str) -> list[dict]:
     rows: list[dict] = []
     for path in list_day_files(directory, day):
         rows.extend(load_path(path))
-    return rows
+    if rows:
+        return rows
+    # A compress swap can land between listing and reading. Retry once.
+    files = list_day_files(directory, day)
+    if not files:
+        return rows
+    retry: list[dict] = []
+    for path in files:
+        retry.extend(load_path(path))
+    return retry
 
 
 def iter_day_records(directory: str | Path, day: str):
     """Yield a day's records file by file, line by line."""
+    files = list_day_files(directory, day)
+    seen = 0
+    for path in files:
+        for rec in iter_path_records(path):
+            seen += 1
+            yield rec
+    if seen:
+        return
+    # Compress may have swapped every listed plain shard before the stream opened.
     for path in list_day_files(directory, day):
         yield from iter_path_records(path)
 

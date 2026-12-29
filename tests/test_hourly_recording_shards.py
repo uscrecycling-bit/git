@@ -308,6 +308,21 @@ def test_cleanup_never_deletes_today_or_open_hour(tmp_path):
     assert any(d.action == "skip" and "today" in d.reason for d in report.decisions)
 
 
+def test_reader_follows_compressed_sibling_if_plain_vanishes(tmp_path):
+    override_now_et(datetime(2026, 12, 28, 10, 5, tzinfo=ET))
+    append_day_records(tmp_path, DAY, [_full_record(1), _full_record(2)])
+    plain = tmp_path / DAY / "10.jsonl"
+    assert plain.is_file()
+    override_now_et(datetime(2026, 12, 28, 11, 0, tzinfo=ET))
+    assert compress_finished_shard(tmp_path, DAY, "10")
+    assert not plain.exists()
+    # A reader that listed the plain path before compress must still see every row.
+    rows = load_sidecar(plain)
+    assert [r["trade_id"] for r in rows] == ["t1", "t2"]
+    streamed = [r["trade_id"] for r in iter_day_records(tmp_path, DAY)]
+    assert streamed == ["t1", "t2"]
+
+
 def test_rewrite_snapshot_does_not_duplicate_legacy(tmp_path):
     append_jsonl(tmp_path / f"{DAY}.jsonl", [_full_record(1)])
     write_day_records(tmp_path, DAY, [_full_record(1), _full_record(2)])
