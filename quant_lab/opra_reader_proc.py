@@ -35,6 +35,7 @@ MAX_WAITING_BATCHES = 400
 MAX_READER_BACKLOG = 20_000
 MAX_PENDING_QUOTES = 5_000
 MAX_PROXY_BACKLOG_EVENTS = 25_000
+REORDER_NS = 1_500_000_000  # 成交晚到时往回找报价的范围，和方向判断认可的报价时效一致
 
 
 def _env_bool(name: str, default: bool) -> bool:
@@ -95,6 +96,12 @@ def read_msg(stream) -> tuple[bytes, bytes]:
     return bytes([kind]), _exact(stream, size) if size else b""
 
 
+def _msg_ns(value) -> int | None:
+    if hasattr(value, "to_unix_nano"):
+        return int(value.to_unix_nano())
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+
 class ReaderTimeout(TimeoutError):
     pass
 
@@ -105,6 +112,8 @@ class QuoteCoalescer:
     Invariants:
     - Before any trade on contract S is emitted, the most recent valid quote for S
       received before that trade MUST be emitted strictly before the trade.
+    - When quotes stamped after the trade arrive before it, the newest quote stamped at or
+      before the trade is still emitted, even if a later quote had replaced it.
     - Quote timestamps (`t`) and prices (`bp`, `ap`, `bs`, `as`) are NEVER altered.
     - Backlog is strictly bounded (`max_ready`, `max_pending_quotes`): when full,
       coalescable quotes are dropped first; trades are never silently dropped and
@@ -127,6 +136,8 @@ class QuoteCoalescer:
         self.ready: deque[tuple[dict, float, bool]] = deque()
         # Latest un-emitted valid quote per symbol: symbol -> (msg, recv_at)
         self.pending_quotes: dict[str, tuple[dict, float]] = {}
+        # Short per-symbol trail, exchange-time ordered: [quote_ns, msg, recv_at, emitted]
+        self.recent: dict[str, deque] = {}
         self.coalesced_quotes = 0
         self.dropped_quotes = 0
         self.dropped_trades = 0
@@ -178,6 +189,36 @@ class QuoteCoalescer:
                     return
         self.ready.append((msg, recv_at, droppable_quote))
 
+    def _remember(self, sym: str, msg: dict, at: float) -> None:
+        ns = _msg_ns(msg.get("t"))
+        if ns is None:
+            return
+        trail = self.recent.get(sym)
+        if trail is None:
+            trail = self.recent[sym] = deque()
+        if trail and ns < trail[-1][0]:  # 交易所时间倒着来的报价很少见：不改变顺序，只补进队列
+            i = len(trail)
+            while i and trail[i - 1][0] > ns:
+                i -= 1
+            trail.insert(i, [ns, msg, at, False])
+        else:
+            trail.append([ns, msg, at, False])
+        cutoff = trail[-1][0] - REORDER_NS
+        while len(trail) > 1 and trail[1][0] <= cutoff:  # 窗口外只留最近一条
+            trail.popleft()
+
+    def _mark_emitted(self, sym: str, msg: dict) -> None:
+        for entry in reversed(self.recent.get(sym) or ()):
+            if entry[1] is msg:
+                entry[3] = True
+                return
+
+    def _causal_entry(self, sym: str, trade_ns: int):
+        for entry in reversed(self.recent.get(sym) or ()):
+            if entry[0] <= trade_ns:
+                return entry
+        return None
+
     def feed(self, messages, recv_at: float | None = None) -> None:
         if isinstance(messages, dict):
             messages = [messages]
@@ -201,12 +242,21 @@ class QuoteCoalescer:
                     self.dropped_quotes += 1
                 # Keep original msg and original quote timestamp `t` completely untouched.
                 self.pending_quotes[sym] = (msg, at)
+                self._remember(sym, msg, at)
             elif kind == "t":
                 sym = msg.get("S")
+                if self.enabled and self.preserve_pre_trade_quote and sym in self.recent:
+                    trade_ns = _msg_ns(msg.get("t"))
+                    if trade_ns is not None and self.recent[sym][-1][0] > trade_ns:
+                        entry = self._causal_entry(sym, trade_ns)
+                        if entry is not None and not entry[3]:
+                            entry[3] = True
+                            self._push_ready(entry[1], entry[2], droppable_quote=False)
                 if self.enabled and sym and sym in self.pending_quotes:
                     q_msg, q_at = self.pending_quotes.pop(sym)
                     if self.preserve_pre_trade_quote:
                         # Pinned pre-trade quote MUST precede this trade; never treated as droppable.
+                        self._mark_emitted(sym, q_msg)
                         self._push_ready(q_msg, q_at, droppable_quote=False)
                     else:
                         # Anti-example fault injection mode only.
@@ -249,6 +299,7 @@ class QuoteCoalescer:
             for _ in range(take):
                 sym = next(iter(self.pending_quotes))
                 q_msg, q_at = self.pending_quotes.pop(sym)
+                self._mark_emitted(sym, q_msg)
                 rows.append(q_msg)
                 if oldest == 0.0 or q_at < oldest:
                     oldest = q_at

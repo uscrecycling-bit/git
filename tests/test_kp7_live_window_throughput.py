@@ -253,7 +253,8 @@ def test_kp7_short_full_stack_and_anti_examples():
         coalesce_quotes=False,
         preserve_pre_trade_quote=True,
     )
-    assert not anti_no_coal["passed"], f"Anti-example (--no-coalesce) unexpectedly passed: {anti_no_coal['metrics']}"
+    # 短版不靠“压垮机器”判断（快的机器 12 秒压不垮）：关掉合并后必须一条都没合并。压不压得垮由 15 分钟版验证。
+    assert anti_no_coal["metrics"]["coalesced_quotes"] == 0
 
     # 3. Anti-example B: break pre-trade quote preservation -> MUST FAIL on direction mismatch
     anti_no_pre = run_kp7_benchmark(

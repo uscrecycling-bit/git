@@ -25,13 +25,16 @@ import struct
 import subprocess
 import sys
 import threading
+import time
 
 from quant_lab.ocim_v3.constants import PRODUCTION_WEIGHT
 
 assert PRODUCTION_WEIGHT == 0.0
 
 HEAD = struct.Struct(">IB")
-START_TIMEOUT_S = 15.0
+START_TIMEOUT_S = 30.0
+BUILD_TIMEOUT_S = 8.0  # 超过就当卡死：关掉重开，这一次由主进程自己算
+RETRY_AFTER_S = 30.0  # 连续失败后先歇一会儿，免得反复开进程
 
 
 def snapshot_proc_enabled() -> bool:
@@ -68,10 +71,25 @@ class SnapshotWorkerClient:
         self.synced_source_id: int | None = None
         self.synced_revs: dict[int, int] = {}
         self.synced_dark_key: tuple | None = None
+        self._failures = 0
+        self._retry_at = 0.0
+
+    @staticmethod
+    def _read_with_timeout(proc, timeout: float) -> tuple[bytes, bytes]:
+        """管道读取没有超时；到点就结束子进程，读取随之返回 EOFError。"""
+        timer = threading.Timer(timeout, proc.kill)
+        timer.daemon = True
+        timer.start()
+        try:
+            return _read_msg(proc.stdout)
+        finally:
+            timer.cancel()
 
     def _start_unlocked(self) -> None:
         if self._proc is not None and self._proc.poll() is None:
             return
+        if time.monotonic() < self._retry_at:
+            raise RuntimeError("snapshot_worker_cooling_down")
         root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
         env = dict(os.environ, PYTHONPATH=root + os.pathsep + os.environ.get("PYTHONPATH", ""))
         for name in list(env):
@@ -87,7 +105,13 @@ class SnapshotWorkerClient:
             cwd=root,
             creationflags=flags,
         )
-        kind, body = _read_msg(proc.stdout)
+        try:
+            kind, body = self._read_with_timeout(proc, START_TIMEOUT_S)
+        except Exception:
+            proc.kill()
+            proc.wait(timeout=5.0)
+            self._note_failure()
+            raise
         if kind != b"O":
             try:
                 proc.kill()
@@ -100,6 +124,11 @@ class SnapshotWorkerClient:
         self.synced_revs.clear()
         self.synced_dark_key = None
 
+    def _note_failure(self) -> None:
+        self._failures += 1
+        if self._failures >= 2:
+            self._retry_at = time.monotonic() + RETRY_AFTER_S
+
     def build_bytes(self, req: dict) -> bytes:
         import msgpack
 
@@ -107,13 +136,21 @@ class SnapshotWorkerClient:
         with self._lock:
             self._start_unlocked()
             assert self._proc is not None
+            proc = self._proc
+            timer = threading.Timer(BUILD_TIMEOUT_S, proc.kill)  # 写和读都可能卡住
+            timer.daemon = True
+            timer.start()
             try:
-                _write_msg(self._proc.stdin, b"R", packed)
-                kind, body = _read_msg(self._proc.stdout)
+                _write_msg(proc.stdin, b"R", packed)
+                kind, body = _read_msg(proc.stdout)
             except Exception:
                 self._close_unlocked()
+                self._note_failure()
                 raise
+            finally:
+                timer.cancel()
             if kind == b"S":
+                self._failures = 0
                 return body
             raise RuntimeError(f"snapshot_worker_error:{body.decode('utf-8', 'replace')[:80]}")
 

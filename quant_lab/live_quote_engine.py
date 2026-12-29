@@ -401,6 +401,14 @@ class LiveQuoteEngine:
         # 2026-12-29 决策（#415）：不再保存小单，只处理并保存当天显示的大单（≥$200k）以供展示与重启恢复。
         from quant_lab import option_flow as _of
         if premium < _of.BIG:
+            # 组合单的小腿不能丢：少了它，大腿会被当成单独看多或看空。普通小单照旧不处理。
+            try:
+                from quant_lab.ocim_v3.recording import is_subthreshold_candidate
+                codes = trade.get("codes")
+                if codes and is_subthreshold_candidate(premium, codes, watched=True, display_min=_of.BIG):
+                    tape.record_ocim01_trades([trade], received_at=time.time_ns())
+            except Exception:
+                pass
             return
         live = False
         try:

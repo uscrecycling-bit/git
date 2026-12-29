@@ -1858,6 +1858,46 @@ def _close_snapshot_worker() -> None:
             pass
 
 
+_history_view_cache: dict[int, tuple[dict, dict]] = {}
+
+
+def _record_daily_history(tape, slim_cache: dict) -> list[dict]:
+    """每日资金流、暗池记录和次日 OI 核验用的大单。画面改由子进程算以后，这一步仍要在主进程做。"""
+    orders: list[dict] = []
+    cache, seen = _history_view_cache, set()
+    try:
+        views = []
+        for o in tape.orders:
+            packed = (slim_cache.get(id(o)) or (None, None))[1]
+            if packed is None:
+                continue
+            key = id(packed)
+            seen.add(key)
+            hit = cache.get(key)
+            if hit is None or hit[0] is not packed:
+                view = packed | {"how": o.get("how", "")}
+                hit = cache[key] = (packed, view | {"flow": fv.flow_view(view)})
+            views.append(hit[1])
+        for stale in [k for k in cache if k not in seen]:
+            cache.pop(stale, None)
+        orders = _filter_flow_orders(views)
+        hist = _history()
+        if _history_due(hist):
+            hist.record(getattr(tape, "opt_day", None), orders)
+            hist._sqrc_saved_at = time.time()
+        dark_hist = _dark_history()
+        if _history_due(dark_hist):
+            dark_hist.record(getattr(tape, "day", None), all_dark_rows(tape))
+            dark_hist._sqrc_saved_at = time.time()
+    except Exception:  # noqa: BLE001
+        pass
+    return orders
+
+
+def _history_due(hist) -> bool:
+    return time.time() - float(getattr(hist, "_sqrc_saved_at", 0.0) or 0.0) >= 30.0
+
+
 def _build_state_bytes_via_worker(source) -> bytes | None:
     """Send only delta options + metadata to persistent snapshot_worker subprocess."""
     if isinstance(source, Demo) or not isinstance(source, lt.Tape):
@@ -1875,7 +1915,14 @@ def _build_state_bytes_via_worker(source) -> bytes | None:
     allow = set(watchlist) | {sym for sym, _ in MARKET_BAR}
 
     src_id = id(tape)
+    # 子进程换过（卡死重开）也要整份重发，否则它只认得新单
+    with worker._lock:
+        try:
+            worker._start_unlocked()
+        except Exception:  # noqa: BLE001
+            return None
     need_reset = worker.synced_source_id != src_id
+    sweep_due = need_reset or time.monotonic() - float(getattr(worker, "synced_sweep_at", 0.0) or 0.0) >= 5.0
     synced_revs = {} if need_reset else worker.synced_revs
 
     # Pack ONLY orders whose revision changed since the worker last saw them!
@@ -1894,7 +1941,8 @@ def _build_state_bytes_via_worker(source) -> bytes | None:
         oid = o["id"]
         order_ids.append(oid)
         rev = int(order_revs.get(oid, 0))
-        if not need_reset and synced_revs.get(oid) == rev and rev > 0:
+        unchanged = not need_reset and synced_revs.get(oid) == rev and rev > 0
+        if unchanged and not sweep_due:
             continue
         obj_id = id(o)
         legs = o.get("legs") or ()
@@ -1911,6 +1959,8 @@ def _build_state_bytes_via_worker(source) -> bytes | None:
         )
         cached = slim_cache.get(obj_id)
         if cached is not None and cached[0] == sig:
+            if unchanged:
+                continue  # 每 5 秒扫一遍：未平仓、成交量、现价晚到时单子本身没变，也要更新画面
             packed = cached[1]
         else:
             spot = tape.context(o)[0] if opt_day else None
@@ -1970,7 +2020,7 @@ def _build_state_bytes_via_worker(source) -> bytes | None:
                 "oi_walls": oi_walls_payload(),
             },
             "flow_history": _history_view(tape, _history()),
-            "oi_change": oi_change_payload(tape, []),
+            "oi_change": oi_change_payload(tape, _record_daily_history(tape, slim_cache)),
         }
         worker.synced_static_at = now_mono
         worker.synced_static_wl = tuple(watchlist)
@@ -2023,6 +2073,8 @@ def _build_state_bytes_via_worker(source) -> bytes | None:
     }
     body = worker.build_bytes(req)
     worker.synced_source_id = src_id
+    if sweep_due:
+        worker.synced_sweep_at = now_mono
     worker.synced_dark_key = dark_sig
     if need_reset:
         worker.synced_revs = {oid: int(order_revs.get(oid, 0)) for oid in order_ids}
