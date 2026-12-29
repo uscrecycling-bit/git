@@ -99,7 +99,7 @@ if (Test-Path "$app\windows\recording-cleanup-setup.ps1") {
 }
 
 if (-not $Test) {     # 旧窗口还开着就先关掉，换成新程序
-    Get-CimInstance Win32_Process -Filter "Name like 'python%'" | Where-Object { $_.CommandLine -like "*$app\scripts\live_window.py*" } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
+    Get-CimInstance Win32_Process -Filter "Name like 'python%'" | Where-Object { $_.CommandLine -like "*$app\scripts\live_window.py*" -or $_.CommandLine -like "*window_alerts.py*" } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
     & powershell -NoProfile -ExecutionPolicy Bypass -File "$app\windows\window.ps1" -Home2 $Home2
 }
 Say "装好了。以后双击桌面的「实时大单」就能打开；以后有新版会自己更新。"

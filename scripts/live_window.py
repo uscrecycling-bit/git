@@ -1653,6 +1653,18 @@ def ensure_window_alerts(port: int) -> None:
         script = ROOT / "scripts" / "window_alerts.py"
         if not script.is_file():
             return
+        pid_file = ROOT / "data" / "live_window" / "alerts.pid"
+        if pid_file.is_file():
+            try:
+                old = int(pid_file.read_text(encoding="utf-8").strip())
+            except (TypeError, ValueError):
+                old = 0
+            if old > 0:
+                try:
+                    os.kill(old, 0)
+                    return
+                except OSError:
+                    pass
         kwargs = {}
         if os.name == "nt":
             kwargs["creationflags"] = 0x00000008 | 0x00000200  # DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP
@@ -2276,7 +2288,7 @@ def main() -> int:
     if not a.demo:
         source.start(threading.Event())
         ensure_crypto_recorder()  # separate process; a crypto crash must not stop 8765
-        ensure_window_alerts(s.server_port)  # separate process; only reads /data
+    ensure_window_alerts(s.server_port)  # separate process; only reads /data; crash must not stop 8765
     threading.Thread(target=s.serve_forever, daemon=True).start()
     print(f"窗口地址 http://127.0.0.1:{s.server_port}", flush=True)
     phone = bool(os.environ.get("WINDOW_HOST")) and not a.demo  # 手机也要看：盘中一直开着

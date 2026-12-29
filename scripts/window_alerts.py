@@ -69,17 +69,31 @@ def main(argv: list[str] | None = None) -> int:
     if PRODUCTION_WEIGHT != 0.0:
         print("PRODUCTION_WEIGHT changed", flush=True)
         return 2
+    pid_file = root / "data" / "live_window" / "alerts.pid"
+    try:
+        pid_file.parent.mkdir(parents=True, exist_ok=True)
+        pid_file.write_text(str(os.getpid()), encoding="utf-8")
+    except OSError:
+        pid_file = None
     interval = max(0.5, float(args.interval))
-    while True:
-        if args.parent_pid and not parent_alive(args.parent_pid):
-            return 0
-        try:
-            poll_once(args.base, root)
-        except Exception as exc:  # noqa: BLE001
-            print(f"alert poll skipped: {type(exc).__name__}", flush=True)
-        if args.once:
-            return 0
-        time.sleep(interval)
+    try:
+        while True:
+            if args.parent_pid and not parent_alive(args.parent_pid):
+                return 0
+            try:
+                poll_once(args.base, root)
+            except Exception as exc:  # noqa: BLE001
+                print(f"alert poll skipped: {type(exc).__name__}", flush=True)
+            if args.once:
+                return 0
+            time.sleep(interval)
+    finally:
+        if pid_file is not None:
+            try:
+                if pid_file.is_file() and pid_file.read_text(encoding="utf-8").strip() == str(os.getpid()):
+                    pid_file.unlink()
+            except OSError:
+                pass
 
 
 if __name__ == "__main__":

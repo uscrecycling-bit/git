@@ -26,6 +26,7 @@ data/live_window/alert_notices.json
 data/live_window/alert_state.json
 data/live_window/alerts-out.log
 data/live_window/alerts-error.log
+data/live_window/alerts.pid
 data/live_window/nbbo/
 data/live_window/nbbo_quotes/
 data/live_window/ocim01/

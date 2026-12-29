@@ -372,6 +372,24 @@ def test_http_config_and_alert_process_does_not_slow_data(tmp_path, monkeypatch)
         lw.stop_data_publisher()
 
 
+def test_windows_launcher_starts_and_stops_alerts_without_printing_webhook():
+    start = (ROOT / "windows" / "window.ps1").read_text(encoding="utf-8-sig")
+    update = (ROOT / "windows" / "window-update.ps1").read_text(encoding="utf-8-sig")
+    winsw = (ROOT / "windows" / "winsw-window.ps1").read_text(encoding="utf-8-sig")
+    setup = (ROOT / "windows" / "window-setup.ps1").read_text(encoding="utf-8-sig")
+    run = (ROOT / "windows" / "run.ps1").read_text(encoding="utf-8-sig")
+    assert "window_alerts.py" in start and "Start-WindowAlerts" in start
+    assert "keys.xml" in start and "DISCORD_WEBHOOK_URL" in start
+    assert "Import-Clixml" in run and "keys.xml" in run
+    assert "window_alerts.py" in update and "Stop-WindowAlerts" in update and "Start-WindowAlerts" in update
+    assert "window_alerts.py" in winsw and "keys.xml" in winsw
+    assert "window_alerts.py" in setup
+    for text in (start, update, winsw):
+        assert "Write-Host $env:DISCORD_WEBHOOK_URL" not in text
+        assert "Write-Output $env:DISCORD_WEBHOOK_URL" not in text
+        assert "https://discord.com/api/webhooks" not in text
+
+
 def test_alert_process_does_not_touch_ingest_or_recording():
     text = (ROOT / "scripts" / "window_alerts.py").read_text(encoding="utf-8")
     assert "live_tape" not in text

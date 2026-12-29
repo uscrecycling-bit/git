@@ -39,7 +39,41 @@ function Halt {
         Stop-Service -Name "SQRCCrypto" -Force -ErrorAction SilentlyContinue
     }
     Running | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+    Get-CimInstance Win32_Process -Filter "Name like 'python%'" | Where-Object { $_.CommandLine -like "*window_alerts.py*" } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
     Start-Sleep -Milliseconds 400
+}
+function Stop-WindowAlerts {
+    $prev = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    try {
+        Get-CimInstance Win32_Process -Filter "Name like 'python%'" | Where-Object { $_.CommandLine -like "*window_alerts.py*" } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+    } catch { }
+    finally { $ErrorActionPreference = $prev }
+}
+function Start-WindowAlerts {
+    $prev = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    try {
+        $up = @(Get-CimInstance Win32_Process -Filter "Name like 'python%'" | Where-Object { $_.CommandLine -like "*window_alerts.py*" }).Count -gt 0
+        if ($up) { return }
+        $alertPy = "$Home2\window-venv\Scripts\python.exe"
+        $alertScript = "$app\scripts\window_alerts.py"
+        if ((Test-Path $alertPy) -and (Test-Path $alertScript)) {
+            if (-not $env:DISCORD_WEBHOOK_URL -and (Test-Path "$Home2\keys.xml")) {
+                try {
+                    $hookKeys = Import-Clixml "$Home2\keys.xml"
+                    if ($hookKeys -and $hookKeys["DISCORD_WEBHOOK_URL"]) {
+                        Set-Item "env:DISCORD_WEBHOOK_URL" ([Net.NetworkCredential]::new("", $hookKeys["DISCORD_WEBHOOK_URL"]).Password.Trim())
+                    }
+                } catch { }
+            }
+            Start-Process $alertPy -ArgumentList "`"$alertScript`"", "--base", "http://127.0.0.1:8765" -WindowStyle Hidden -WorkingDirectory $app
+        }
+    } catch {
+        Note "报警进程没有启动，8765 继续运行"
+    } finally {
+        $ErrorActionPreference = $prev
+    }
 }
 function Install-WindowDeps {
     # Existing PCs may still be on an old window-venv. zstandard is required for
@@ -164,18 +198,22 @@ if (Test-Path "$app.old") { Remove-Item "$app.old" -Recurse -Force }
 Copy-Item $app "$app.old" -Recurse -Force
 if ($was) { Halt }
 Stop-CryptoRecorder
+Stop-WindowAlerts
 Swap "$app.new"
 if ($was -and -not (Open-Quiet)) {
     Halt
     Stop-CryptoRecorder
+    Stop-WindowAlerts
     Swap "$app.old"
     Open-Quiet | Out-Null
+    Start-WindowAlerts
     Note "新版打不开，已退回旧版 [rollback]"
 } else { Note "已更新 [updated]" }
 # 8765 已经按原路径换上或退回。zstandard / cryptofeed 失败不得改退出码，也不得再停窗口。
 Install-WindowDeps
 Install-CryptoDeps
 Start-CryptoRecorder
+Start-WindowAlerts
 # Register the post-close cleanup task if missing. Dry-run until David re-runs setup with -Delete.
 # Failure must not stop 8765 or SQRC BOT.
 try {
