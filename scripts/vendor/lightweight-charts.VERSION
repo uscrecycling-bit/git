@@ -1,0 +1,5 @@
+lightweight-charts 5.4.0
+file: lightweight-charts.standalone.production.js
+sha256: c46c8cf0ece6dbb2c827220ac3c4f530b839766b3f87ec604c6e4a4587f48cbd
+license: Apache-2.0
+source: https://unpkg.com/lightweight-charts@5.4.0/dist/lightweight-charts.standalone.production.js

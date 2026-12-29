@@ -225,8 +225,8 @@ def test_persistence_and_reload_keep_quote_and_ocim(tmp_path):
     saved = tape.persist_nbbo_sidecar(force=True)
     assert saved >= 2
     path = tape.nbbo_sidecar_path(DAY)
-    assert path.is_file()
     loaded = nbbo.load_records(path)
+    assert loaded
     rec = loaded[nbbo.trade_key(a["symbol"], a["ns"], a["price"], a["size"])]
     assert rec["bid"] == 9.90 and rec["ask"] == 10.10 and rec["quote_ts"] == q_ns
     assert rec["ocim_direction"] == "BULL"

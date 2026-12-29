@@ -2475,10 +2475,14 @@ class Tape:
         if not HAS_OCIM01 or self.ocim01 is None or load_ocim01_jsonl is None:
             return 0
         path = self.ocim01_path(day)
-        if path is None or not path.is_file():
-            self._ocim01_loaded_day = str(day or self.opt_day or "")[:10] or None
-            return 0
-        rows = load_ocim01_jsonl(path)
+        day_key = str(day or self.opt_day or "")[:10]
+        rows = []
+        if path is not None and load_ocim01_jsonl is not None:
+            rows = load_ocim01_jsonl(path)
+        if path is None or not rows:
+            self._ocim01_loaded_day = day_key or None
+            if not rows:
+                return 0
         loaded = 0
         with self.ocim01.lock:
             for rec in rows:
@@ -2890,8 +2894,6 @@ class Tape:
         day = str(self.opt_day or "")[:10]
         if self._ocim01_loaded_day != day:
             self.load_ocim01_sidecar(day)
-        if append_ocim01_jsonl is None:
-            return 0
         new_rows = []
         for rec in self.ocim01.values():
             key = ocim01_record_key(rec) if ocim01_record_key else rec.get("event_key")
@@ -2901,14 +2903,26 @@ class Tape:
             new_rows.append(rec)
             self._ocim01_persisted_keys.add(mark)
         if not new_rows:
-            if path.is_file() and path.stat().st_size > 0 and not self.ocim01.values():
+            existing = False
+            try:
+                from quant_lab.live_record_io import day_has_files
+                existing = bool(self.ocim01_dir and day and day_has_files(self.ocim01_dir, day))
+            except Exception:
+                existing = path.is_file() and path.stat().st_size > 0
+            if existing and not self.ocim01.values():
                 # Restart raced persist before reload: keep the existing file intact.
                 self._ocim01_saved_at = now
                 return 0
             self._ocim01_saved_at = now
             self._ocim01_dirty = False
             return 0
-        n = append_ocim01_jsonl(path, new_rows)
+        try:
+            from quant_lab.live_record_io import append_day_records
+            n = append_day_records(self.ocim01_dir, day, new_rows)
+        except Exception:
+            if append_ocim01_jsonl is None:
+                return 0
+            n = append_ocim01_jsonl(path, new_rows)
         self._ocim01_saved_at = now
         self._ocim01_dirty = False
         return n
@@ -3065,21 +3079,33 @@ class Tape:
     def load_dark_sidecar(self, day: str | None = None) -> int:
         """Restore ≥$1M dark-pool prints from the local session sidecar after restart."""
         path = self.dark_sidecar_path(day)
-        if path is None or not path.is_file():
+        if path is None:
             return 0
         found = []
+        rows = []
         try:
-            text = path.read_text(encoding="utf-8")
+            from quant_lab.live_record_io import load_sidecar
+            rows = load_sidecar(path)
         except Exception:
+            rows = []
+            if path.is_file():
+                try:
+                    text = path.read_text(encoding="utf-8")
+                except Exception:
+                    return 0
+                for line in text.splitlines():
+                    line = line.strip()
+                    if not line:
+                        continue
+                    try:
+                        row = json.loads(line)
+                    except Exception:
+                        continue
+                    if isinstance(row, dict):
+                        rows.append(row)
+        if not rows:
             return 0
-        for line in text.splitlines():
-            line = line.strip()
-            if not line:
-                continue
-            try:
-                row = json.loads(line)
-            except Exception:
-                continue
+        for row in rows:
             if not isinstance(row, dict):
                 continue
             ticker, ns, price, size = row.get("ticker"), row.get("ns"), row.get("price"), row.get("size")
@@ -3154,9 +3180,16 @@ class Tape:
             self._dark_saved_at = now
             return 0
         path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_name(path.name + ".tmp")
-        tmp.write_text("".join(json.dumps(x, ensure_ascii=False, separators=(",", ":")) + "\n" for x in rows), encoding="utf-8")
-        tmp.replace(path)
+        try:
+            from quant_lab.live_record_io import write_day_records, zstd_available
+            if zstd_available():
+                write_day_records(path.parent, str(self.day)[:10], rows)
+            else:
+                raise RuntimeError("zstd unavailable")
+        except Exception:
+            tmp = path.with_name(path.name + ".tmp")
+            tmp.write_text("".join(json.dumps(x, ensure_ascii=False, separators=(",", ":")) + "\n" for x in rows), encoding="utf-8")
+            tmp.replace(path)
         self._dark_saved_at = now
         self._dark_dirty = False
         return len(rows)

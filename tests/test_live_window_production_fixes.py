@@ -113,8 +113,8 @@ def test_nbbo_sidecar_persists_ocim_causal_quotes(tmp_path):
     saved = tape.persist_nbbo_sidecar(force=True)
     assert saved >= 1
     path = tape.nbbo_sidecar_path(DAY)
-    assert path.is_file() and path.stat().st_size > 0
     loaded = nbbo.load_records(path)
+    assert loaded
     rec = loaded[nbbo.trade_key(symbol, ns, 10.10, 50)]
     assert rec["bid"] == 9.90 and rec["quote_ts"] == q_ns
 

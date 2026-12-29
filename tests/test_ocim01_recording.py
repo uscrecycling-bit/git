@@ -198,7 +198,8 @@ def test_live_tape_keeps_subthreshold_leg_out_of_display_book(tmp_path):
     assert rec["below_display_threshold"] is True
     assert rec["condition_flags"]["multi_leg"] is True
     tape.persist_ocim01_sidecar(force=True)
-    rows = [json.loads(x) for x in (tmp_path / f"{DAY}.jsonl").read_text(encoding="utf-8").splitlines()]
+    from quant_lab.ocim_v3.recording import load_jsonl
+    rows = load_jsonl(tmp_path / f"{DAY}.jsonl")
     assert rows and rows[0]["trade_id"] == "small-1"
 
 

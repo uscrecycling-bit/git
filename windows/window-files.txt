@@ -8,6 +8,7 @@ quant_lab/crypto_feed.py
 quant_lab/crypto_archive.py
 quant_lab/live_tape.py
 quant_lab/live_nbbo.py
+quant_lab/live_record_io.py
 quant_lab/live_flow_view.py
 quant_lab/dark_side_resolve.py
 quant_lab/recorder_nbbo.py
@@ -46,6 +47,12 @@ scripts/vendor/perspective/viewer/dist/css/pro-dark.css
 scripts/vendor/perspective/viewer/dist/wasm/perspective-viewer.wasm
 scripts/vendor/perspective/viewer-datagrid/dist/cdn/perspective-viewer-datagrid.js
 scripts/vendor/perspective/viewer-datagrid/dist/css/perspective-viewer-datagrid.css
+scripts/live_window_chart.js
+scripts/live_window_chart.css
+scripts/vendor/lightweight-charts.standalone.production.js
+scripts/vendor/lightweight-charts.LICENSE
+scripts/vendor/lightweight-charts.VERSION
+quant_lab/live_chart.py
 focus.txt
 windows/window.ps1
 windows/window-phone.ps1
@@ -55,5 +62,11 @@ windows/window-requirements.txt
 windows/crypto-requirements.txt
 windows/crypto-recorder.ps1
 windows/crypto-archive.ps1
+windows/winsw-window.ps1
+windows/winsw-crypto.ps1
+windows/winsw-install.ps1
+windows/winsw-uninstall.ps1
+windows/winsw/SQRCWindow.xml
+windows/winsw/SQRCCrypto.xml
 research/option_combo_v2_1.py
 research/option_combo_v2_3.py
