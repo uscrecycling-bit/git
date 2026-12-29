@@ -40,7 +40,13 @@ def test_updater_scripts_keep_trial_switch_rollback_contract():
     assert "--trial" in update and "--trial" in start
     assert "LIVE_WINDOW_OPRA_WS" in update and "LIVE_WINDOW_OPRA_WS" in start
     assert "Copy-TrialData" in update
-    assert "09:30" in update and "16:15" in update
+    assert "09:20" in update and "16:20" in update
+    assert update.index("if ($Rollback)") < update.index("09:20")
+    assert "RedirectStandardError" in start and "window-error.log" in start and "window-trial.log" in start
+    assert "Restore-Env" in update and "LIVE_WINDOW_KEEP" in update
+    assert "window-skip-sha.txt" in update
+    assert "nbbo_quotes" in (ROOT / "scripts" / "window_trial.py").read_text(encoding="utf-8")
+    assert "TrialSeconds = 120" in update
     assert "[switch]$Rollback" in update
     assert "[rollback]" in update
     assert "[keep]" in update and "[updated]" in update and "[same]" in update
@@ -201,21 +207,37 @@ def test_broken_trial_version_is_rejected(tmp_path):
     assert "unreachable" in reason or "stream_health" in reason
 
 
-def test_watch_rolls_back_when_health_dies_or_goes_fatal():
-    port = _free_port()
-    state = {"fatal": False, "freeze": False, "now": int(time.time() * 1000)}
-
+def _serve(port, state):
     class H(BaseHTTPRequestHandler):
         def do_GET(self):
-            if not state["freeze"]:
-                state["now"] = int(time.time() * 1000)
-            payload = {
-                "ok": not state["fatal"],
-                "fatal": state["fatal"],
-                "fatal_reason": "boom" if state["fatal"] else "",
-                "now_ts": state["now"],
-                "production_weight": 0.0,
-            }
+            path = self.path.split("?", 1)[0]
+            if state.get("delay"):
+                time.sleep(float(state["delay"]))
+                state["delay"] = 0
+            if path == "/data":
+                now = state["snap"] if state.get("freeze_snap") else time.strftime("%H:%M:%S")
+                if not state.get("freeze_snap"):
+                    state["snap"] = now
+                payload = {"options": [], "dark": [], "now": state["snap"], "option_live": state.get("option_live", False)}
+            else:
+                if not state.get("freeze_now_ts"):
+                    state["now_ts"] = int(time.time() * 1000)
+                streams = {
+                    "opra_trades": {"connected": state.get("trades_ok", True), "age_ms": state.get("trade_age", 100)},
+                    "opra_quotes": {"connected": state.get("quotes_ok", True), "age_ms": state.get("quote_age", 100)},
+                }
+                payload = {
+                    "ok": not state.get("fatal"),
+                    "fatal": bool(state.get("fatal")),
+                    "fatal_reason": "boom" if state.get("fatal") else "",
+                    "now_ts": state.get("now_ts") or int(time.time() * 1000),
+                    "snapshot_ts": state["snap_ts"] if state.get("freeze_snap") else int(time.time() * 1000),
+                    "option_live": bool(state.get("option_live")),
+                    "production_weight": 0.0,
+                    "streams": streams,
+                }
+                if not state.get("freeze_snap"):
+                    state["snap_ts"] = payload["snapshot_ts"]
             body = json.dumps(payload).encode()
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
@@ -229,26 +251,123 @@ def test_watch_rolls_back_when_health_dies_or_goes_fatal():
     srv = ThreadingHTTPServer(("127.0.0.1", port), H)
     thread = threading.Thread(target=srv.serve_forever, daemon=True)
     thread.start()
+    return srv
+
+
+def test_watch_rolls_back_when_health_dies_or_goes_fatal():
+    port = _free_port()
+    state = {"fatal": False, "snap": "00:00:00", "snap_ts": 1}
+    srv = _serve(port, state)
     try:
-        ok, reason = wt.watch(port, seconds=1.2, stale_s=10, interval=0.2)
+        ok, reason = wt.watch(port, seconds=1.2, stale_s=10, interval=0.2, fail_s=30)
         assert ok, reason
         state["fatal"] = True
-        ok, reason = wt.watch(port, seconds=2, stale_s=10, interval=0.2)
+        ok, reason = wt.watch(port, seconds=2, stale_s=10, interval=0.2, fail_s=30)
         assert ok is False
         assert "fatal" in reason
-        state["fatal"] = False
-        state["freeze"] = True
-        ok, reason = wt.watch(port, seconds=3, stale_s=1, interval=0.2)
+    finally:
+        srv.shutdown()
+        srv.server_close()
+
+    dead = _free_port()
+    ok, reason = wt.watch(dead, seconds=1.2, stale_s=1, interval=0.2, fail_s=0.6)
+    assert ok is False
+    assert "stopped" in reason or "stream_health" in reason
+
+
+def test_watch_ignores_one_slow_request_but_fails_after_thirty_seconds():
+    port = _free_port()
+    state = {"delay": 4.0, "snap": "00:00:01", "snap_ts": 1}
+    srv = _serve(port, state)
+    try:
+        ok, reason = wt.watch(port, seconds=6, stale_s=10, interval=0.2, fail_s=30)
+        assert ok, reason
+    finally:
+        srv.shutdown()
+        srv.server_close()
+
+    dead = _free_port()
+    t0 = time.time()
+    ok, reason = wt.watch(dead, seconds=2.5, stale_s=10, interval=0.2, fail_s=1.0)
+    assert ok is False
+    assert time.time() - t0 >= 1.0
+    assert "stopped" in reason
+
+
+def test_watch_uses_snapshot_time_not_now_ts_and_checks_live_feeds():
+    port = _free_port()
+    state = {
+        "freeze_snap": True,
+        "freeze_now_ts": False,
+        "snap": "12:00:00",
+        "snap_ts": 42,
+        "option_live": False,
+    }
+    srv = _serve(port, state)
+    try:
+        ok, reason = wt.watch(port, seconds=2.2, stale_s=1, interval=0.2, fail_s=30)
         assert ok is False
         assert "stale" in reason
     finally:
         srv.shutdown()
         srv.server_close()
 
-    dead = _free_port()
-    ok, reason = wt.watch(dead, seconds=1, stale_s=1, interval=0.2)
-    assert ok is False
-    assert "stopped" in reason or "stream_health" in reason
+    port = _free_port()
+    state = {"option_live": True, "trades_ok": False, "quotes_ok": True, "snap": "12:00:01", "snap_ts": 1}
+    srv = _serve(port, state)
+    try:
+        ok, reason = wt.watch(port, seconds=12, stale_s=30, interval=0.3, fail_s=30)
+        assert ok is False
+        assert "disconnected" in reason
+    finally:
+        srv.shutdown()
+        srv.server_close()
+
+    port = _free_port()
+    state = {"option_live": False, "trades_ok": False, "quotes_ok": False, "snap": "18:00:00", "snap_ts": 1}
+    srv = _serve(port, state)
+    try:
+        ok, reason = wt.watch(port, seconds=1.5, stale_s=10, interval=0.2, fail_s=30)
+        assert ok, reason
+    finally:
+        srv.shutdown()
+        srv.server_close()
+
+
+def test_rolled_back_sha_is_skipped_until_force_or_new_commit():
+    assert wt.should_skip_rolled_back("abc123", "abc123", force=False) is True
+    assert wt.should_skip_rolled_back("abc123", "abc123", force=True) is False
+    assert wt.should_skip_rolled_back("def456", "abc123", force=False) is False
+
+
+def test_copy_trial_data_skips_quotes_sqlite_and_old_days(tmp_path):
+    src = tmp_path / "data"
+    live = src / "live_window"
+    (live / "ocim01").mkdir(parents=True)
+    (live / "dark").mkdir()
+    (live / "nbbo_quotes").mkdir()
+    (live / "ocim01" / "2026-12-28.jsonl").write_text("{}\n", encoding="utf-8")
+    (live / "ocim01" / "2026-12-29.jsonl").write_text('{"event_key":"new"}\n', encoding="utf-8")
+    (live / "dark" / "2026-12-29.jsonl").write_text('{"ticker":"SPY"}\n', encoding="utf-8")
+    (live / "nbbo_quotes" / "2026-12-29.jsonl").write_text("quote\n", encoding="utf-8")
+    (live / "ocim01" / "2026-12-29.index.sqlite").write_bytes(b"sqlite")
+    (live / "watchlist.json").write_text("[]", encoding="utf-8")
+    dst = tmp_path / "trial-data"
+    wt.copy_trial_data(src, dst)
+    assert (dst / "live_window" / "ocim01" / "2026-12-29.jsonl").is_file()
+    assert not (dst / "live_window" / "ocim01" / "2026-12-28.jsonl").exists()
+    assert (dst / "live_window" / "dark" / "2026-12-29.jsonl").is_file()
+    assert not (dst / "live_window" / "nbbo_quotes").exists()
+    assert not (dst / "live_window" / "ocim01" / "2026-12-29.index.sqlite").exists()
+    assert (dst / "live_window" / "watchlist.json").is_file()
+
+
+def test_manual_rollback_is_allowed_before_market_hours_gate():
+    update = (ROOT / "windows" / "window-update.ps1").read_text(encoding="utf-8-sig")
+    rollback_at = update.index("if ($Rollback)")
+    hours_at = update.index('09:20')
+    assert rollback_at < hours_at
+    assert "盘中不更新" in update[hours_at:]
 
 
 def test_imports_check_loads_window_modules():

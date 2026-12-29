@@ -1591,6 +1591,10 @@ def annotate_stream_health(got: dict, source) -> dict:
     out["mode"] = "trial" if trial else ("demo" if demo else "live")
     out["opra_ws"] = bool(ws_on)
     out["fatal"] = fatal
+    try:
+        out["snapshot_ts"] = int(float(_data_cache.get("at") or 0.0) * 1000)
+    except Exception:  # noqa: BLE001
+        out["snapshot_ts"] = 0
     if _HEALTH_FATAL and not out.get("fatal_reason"):
         out["fatal_reason"] = _HEALTH_FATAL
     return out
@@ -1819,6 +1823,7 @@ def _publish_data_snapshot(body: bytes) -> None:
 
 def rebuild_live_state(source) -> bytes | None:
     """Build the next /data snapshot off the HTTP thread. Failures keep the last good bytes."""
+    global _HEALTH_FATAL
     gen = _data_gen
     with _data_build_lock:
         if source is not _data_source and _data_source is not None:
@@ -1826,10 +1831,13 @@ def rebuild_live_state(source) -> bytes | None:
         try:
             payload = live_state_payload(source)
             body = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode()
-        except Exception:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001
+            _HEALTH_FATAL = f"snapshot failed: {exc}"[:160]
             return None
         if gen != _data_gen:
             return None
+        if _HEALTH_FATAL.startswith("snapshot failed:"):
+            _HEALTH_FATAL = ""
         _publish_data_snapshot(body)
         _data_ready.set()
         return body

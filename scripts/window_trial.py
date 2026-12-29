@@ -7,11 +7,15 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
+import shutil
 import sys
 import time
 import urllib.error
 import urllib.request
+from datetime import datetime
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 ROOT = Path(__file__).resolve().parents[1]
 PAGE_PATHS = ("/", "/data", "/api/crypto", "/api/history/days", "/api/watchlist")
@@ -22,6 +26,15 @@ IMPORTS = (
     "quant_lab.opra_live_stream",
     "quant_lab.live_nbbo",
 )
+SKIP_DIR_NAMES = {"nbbo_quotes"}
+SKIP_SUFFIXES = (".sqlite", ".tmp", ".index.sqlite")
+SMALL_FILE_BYTES = 2_000_000
+ET = ZoneInfo("America/New_York")
+# Live option session: disconnected or silent feeds. After hours these are ignored.
+QUOTE_AGE_LIMIT_MS = 15_000
+TRADE_AGE_LIMIT_MS = 20_000
+MARKET_BAD_S = 10.0
+REQUEST_FAIL_S = 30.0
 
 
 def _opener():
@@ -127,41 +140,184 @@ def smoke(port: int, data_root: str | Path | None = None) -> tuple[bool, str]:
     return True, "smoke ok"
 
 
-def watch(port: int, seconds: float, stale_s: float = 10.0, interval: float = 1.0) -> tuple[bool, str]:
+def _skip_name(path: Path) -> bool:
+    name = path.name
+    if name in SKIP_DIR_NAMES:
+        return True
+    lower = name.lower()
+    return lower.endswith(SKIP_SUFFIXES) or lower.endswith(".sqlite")
+
+
+def _latest_day(folder: Path) -> str | None:
+    days = []
+    if not folder.is_dir():
+        return None
+    for path in folder.iterdir():
+        key = path.name[:10]
+        if len(key) == 10 and key[4] == "-" and key[7] == "-":
+            days.append(key)
+    return max(days) if days else None
+
+
+def _copy_file(src: Path, dst: Path, log) -> None:
+    try:
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(src, dst)
+    except OSError as exc:
+        log(f"skip locked {src}: {exc}")
+
+
+def copy_trial_data(src: Path, dst: Path, log=None) -> list[str]:
+    """Copy only the latest ocim01/dark day and small files. Never copies nbbo_quotes."""
+    notes: list[str] = []
+
+    def note(msg: str) -> None:
+        notes.append(msg)
+        if log:
+            log(msg)
+
+    src, dst = Path(src), Path(dst)
+    if dst.exists():
+        shutil.rmtree(dst, ignore_errors=True)
+    dst.mkdir(parents=True, exist_ok=True)
+    live_src = src / "live_window"
+    if not live_src.is_dir():
+        note("no live_window data to copy")
+        return notes
+    live_dst = dst / "live_window"
+    live_dst.mkdir(parents=True, exist_ok=True)
+
+    for kind in ("ocim01", "dark"):
+        folder = live_src / kind
+        day = _latest_day(folder)
+        if not day:
+            continue
+        for path in folder.iterdir():
+            if not path.name.startswith(day) or _skip_name(path):
+                continue
+            target = live_dst / kind / path.name
+            if path.is_dir():
+                for child in path.rglob("*"):
+                    if child.is_dir() or _skip_name(child):
+                        continue
+                    _copy_file(child, target / child.relative_to(path), note)
+            elif path.is_file():
+                _copy_file(path, target, note)
+
+    for path in live_src.rglob("*"):
+        if not path.is_file() or _skip_name(path):
+            continue
+        rel = path.relative_to(live_src)
+        if rel.parts and rel.parts[0] in {"ocim01", "dark", "nbbo_quotes"}:
+            continue
+        if any(part in SKIP_DIR_NAMES for part in rel.parts):
+            continue
+        try:
+            size = path.stat().st_size
+        except OSError as exc:
+            note(f"skip locked {path}: {exc}")
+            continue
+        if size > SMALL_FILE_BYTES:
+            continue
+        _copy_file(path, live_dst / rel, note)
+    return notes
+
+
+def should_skip_rolled_back(sha: str, rolled_sha: str, force: bool) -> bool:
+    sha = (sha or "").strip().lower()
+    rolled = (rolled_sha or "").strip().lower()
+    if force or not sha or not rolled:
+        return False
+    return sha == rolled or sha.startswith(rolled) or rolled.startswith(sha)
+
+
+def _market_feed_bad(health: dict) -> str:
+    if not health.get("option_live"):
+        return ""
+    streams = health.get("streams") if isinstance(health.get("streams"), dict) else {}
+    checks = (
+        ("opra_trades", TRADE_AGE_LIMIT_MS),
+        ("opra_quotes", QUOTE_AGE_LIMIT_MS),
+    )
+    for name, limit in checks:
+        row = streams.get(name) if isinstance(streams.get(name), dict) else {}
+        if row.get("connected") is False:
+            return f"{name} disconnected"
+        age = row.get("age_ms")
+        try:
+            if age is not None and float(age) > limit:
+                return f"{name} age_ms {age}"
+        except (TypeError, ValueError):
+            continue
+    return ""
+
+
+def watch(
+    port: int,
+    seconds: float,
+    stale_s: float = 10.0,
+    interval: float = 1.0,
+    fail_s: float = REQUEST_FAIL_S,
+) -> tuple[bool, str]:
+    """Watch the live window. A single slow request does not fail; 30s of failures does.
+
+    Snapshot time must advance. now_ts is ignored because it is rewritten on every request.
+    During the option session, disconnected or stale OPRA trades/quotes also fail.
+    After hours, missing prints alone do not fail.
+    """
     deadline = time.time() + max(0.0, float(seconds))
-    last_now = None
+    last_snap = None
     last_change = time.time()
+    fail_since = None
+    market_since = None
+    saw_snapshot = False
     while time.time() < deadline:
         try:
-            status, body, _ = fetch(port, "/api/stream_health", timeout=3.0)
-        except Exception as exc:  # noqa: BLE001
-            return False, f"stream_health stopped: {exc}"
-        if status != 200:
-            return False, f"stream_health status {status}"
-        try:
+            status, body, _ = fetch(port, "/api/stream_health", timeout=5.0)
+            dstatus, dbody, _ = fetch(port, "/data", timeout=5.0)
+            if status != 200 or dstatus != 200:
+                raise RuntimeError(f"status {status}/{dstatus}")
             health = json.loads(body.decode("utf-8"))
-        except Exception:
-            return False, "stream_health not json"
-        if not isinstance(health, dict):
-            return False, "stream_health not object"
+            data = json.loads(dbody.decode("utf-8"))
+            fail_since = None
+        except Exception as exc:  # noqa: BLE001
+            now = time.time()
+            if fail_since is None:
+                fail_since = now
+            elif now - fail_since >= float(fail_s):
+                return False, f"stream_health stopped for >{fail_s:.0f}s: {exc}"
+            time.sleep(max(0.2, float(interval)))
+            continue
+        if not isinstance(health, dict) or not isinstance(data, dict):
+            return False, "health or data not object"
         if health.get("fatal") or health.get("ok") is False:
             return False, f"fatal: {health.get('fatal_reason') or health.get('error') or 'health fatal'}"
-        now = health.get("now_ts")
-        if now != last_now:
-            last_now = now
-            last_change = time.time()
-        elif time.time() - last_change > float(stale_s):
-            return False, f"stream_health stale >{stale_s:.0f}s"
+        snap = health.get("snapshot_ts") or data.get("now")
+        saw_snapshot = True
+        now = time.time()
+        if snap != last_snap:
+            last_snap = snap
+            last_change = now
+        elif now - last_change > float(stale_s):
+            return False, f"snapshot stale >{stale_s:.0f}s"
+        bad = _market_feed_bad(health)
+        if bad:
+            if market_since is None:
+                market_since = now
+            elif now - market_since > MARKET_BAD_S:
+                return False, bad
+        else:
+            market_since = None
         time.sleep(max(0.2, float(interval)))
-    if last_now is None:
-        return False, "stream_health never updated"
+    if not saw_snapshot:
+        return False, "snapshot never updated"
     return True, "watch ok"
 
 
 def main() -> int:
     ap = argparse.ArgumentParser()
     sub = ap.add_subparsers(dest="cmd", required=True)
-    p_imp = sub.add_parser("imports")
+    sub.add_parser("imports")
     p_smoke = sub.add_parser("smoke")
     p_smoke.add_argument("--port", type=int, required=True)
     p_smoke.add_argument("--data-root", default="")
@@ -169,13 +325,29 @@ def main() -> int:
     p_watch.add_argument("--port", type=int, default=8765)
     p_watch.add_argument("--seconds", type=float, required=True)
     p_watch.add_argument("--stale", type=float, default=10.0)
+    p_watch.add_argument("--fail-seconds", type=float, default=REQUEST_FAIL_S)
+    p_copy = sub.add_parser("copy-trial-data")
+    p_copy.add_argument("--src", required=True)
+    p_copy.add_argument("--dst", required=True)
+    p_skip = sub.add_parser("skip-rolled-back")
+    p_skip.add_argument("--sha", required=True)
+    p_skip.add_argument("--rolled", default="")
+    p_skip.add_argument("--force", action="store_true")
     args = ap.parse_args()
     if args.cmd == "imports":
         ok, reason = check_imports()
     elif args.cmd == "smoke":
         ok, reason = smoke(args.port, args.data_root or None)
+    elif args.cmd == "copy-trial-data":
+        notes = copy_trial_data(Path(args.src), Path(args.dst))
+        print("\n".join(notes) if notes else "copy ok", flush=True)
+        return 0
+    elif args.cmd == "skip-rolled-back":
+        skip = should_skip_rolled_back(args.sha, args.rolled, args.force)
+        print("skip" if skip else "install", flush=True)
+        return 0 if not skip else 3
     else:
-        ok, reason = watch(args.port, args.seconds, stale_s=args.stale)
+        ok, reason = watch(args.port, args.seconds, stale_s=args.stale, fail_s=args.fail_seconds)
     print(reason, flush=True)
     return 0 if ok else 1
 

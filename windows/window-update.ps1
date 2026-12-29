@@ -1,6 +1,7 @@
-﻿# 自动更新实时大单窗口：先下载新版试跑，没问题才换上；换上后观察，出错退回旧版。盘中（9:30-16:15）不重启。不问钥匙。
+﻿# 自动更新实时大单窗口：先下载新版试跑，没问题才换上；换上后观察，出错退回旧版。盘中（9:20-16:20）不重启。不问钥匙。
 # 手动退回：powershell -File window-update.ps1 -Rollback
-param([string]$Home2 = "$env:USERPROFILE\sqrc", [string]$Ref = "main", [switch]$Force, [string]$Break = "", [switch]$Rollback, [int]$TrialSeconds = 20, [int]$WatchMinutes = 10, [int]$WatchSeconds = 0, [int]$TrialPort = 8766, [int]$StaleSeconds = 10)
+# 第一次安装仍跑电脑上旧的 window-update.ps1，新的试跑和退回保护不到那一次。先单独换更新脚本，再用新脚本安装。
+param([string]$Home2 = "$env:USERPROFILE\sqrc", [string]$Ref = "main", [switch]$Force, [string]$Break = "", [switch]$Rollback, [int]$TrialSeconds = 120, [int]$WatchMinutes = 10, [int]$WatchSeconds = 0, [int]$TrialPort = 8766, [int]$StaleSeconds = 10)
 $ErrorActionPreference = "Stop"
 $ProgressPreference = "SilentlyContinue"
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
@@ -11,6 +12,7 @@ function Note($t) { $line = "$(Get-Date -Format 'yyyy-MM-dd HH:mm') $t"; Write-H
 function Get-App($Ref, $to) {     # 固定到同一个版本下载，全部成功才算
     $base = "https://raw.githubusercontent.com/uscrecycling-bit/git"
     try { $Ref = (Invoke-RestMethod -UseBasicParsing "https://api.github.com/repos/uscrecycling-bit/git/commits/$Ref").sha } catch { }
+    $script:TargetSha = "$Ref"
     if (Test-Path $to) { Remove-Item $to -Recurse -Force }
     New-Item -ItemType Directory -Force $to | Out-Null
     $list = "$to\files.txt"
@@ -21,6 +23,7 @@ function Get-App($Ref, $to) {     # 固定到同一个版本下载，全部成�
         Invoke-WebRequest -UseBasicParsing "$base/$Ref/$($f.Trim())" -OutFile $out
     }
     Remove-Item $list
+    return "$Ref"
 }
 function Up($port) { try { @((Invoke-RestMethod -UseBasicParsing "http://127.0.0.1:$port/data" -TimeoutSec 5).options).Count -ge 0 } catch { $false } }
 function Running { @(Get-CimInstance Win32_Process -Filter "Name like 'python%'" | Where-Object { $_.CommandLine -like "*$app\scripts\live_window.py*" }) }
@@ -144,12 +147,29 @@ function Stop-Trial {
     Get-CimInstance Win32_Process -Filter "Name like 'python%'" | Where-Object { $_.CommandLine -like "*$app.new\scripts\live_window.py*" } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
 }
 function Copy-TrialData($fromApp, $toApp) {
-    # 只复制到试跑目录，不改、不删正在用的 data。
+    # 只复制最近一天的大单和暗池，以及小文件。不复制 nbbo_quotes，不改正在用的 data。
     $src = "$fromApp\data"
     $dst = "$toApp\data"
-    if (Test-Path $dst) { Remove-Item $dst -Recurse -Force }
-    if (Test-Path $src) { Copy-Item $src $dst -Recurse -Force }
-    else { New-Item -ItemType Directory -Force $dst | Out-Null }
+    $trialPy = "$toApp\scripts\window_trial.py"
+    if (-not (Test-Path $trialPy)) { $trialPy = "$fromApp\scripts\window_trial.py" }
+    if ((Test-Path $trialPy) -and (Test-Path $py)) {
+        & $py $trialPy copy-trial-data --src $src --dst $dst | ForEach-Object { if ($_ -and $_ -ne "copy ok") { Note $_ } }
+        return
+    }
+    New-Item -ItemType Directory -Force $dst | Out-Null
+}
+function Save-Env($name) {
+    if (Test-Path "Env:$name") { return (Get-Item "Env:$name").Value }
+    return $null
+}
+function Restore-Env($name, $old) {
+    if ($null -eq $old) { Remove-Item "Env:$name" -ErrorAction SilentlyContinue }
+    else { Set-Item "Env:$name" $old }
+}
+function Copy-CodeOnly($from, $to) {
+    if (Test-Path $to) { Remove-Item $to -Recurse -Force }
+    New-Item -ItemType Directory -Force $to | Out-Null
+    Get-ChildItem $from -Force | Where-Object { $_.Name -ne "data" } | Copy-Item -Destination $to -Recurse -Force
 }
 function Test-TrialSmoke($port, $dataRoot) {
     $trialPy = "$app.new\scripts\window_trial.py"
@@ -177,20 +197,30 @@ function Restore-Old($reason) {
     if (Test-Path "$app.old") { Swap "$app.old" }
     Open-Quiet | Out-Null
     Start-CryptoRecorder
+    if ($script:TargetSha) { Set-Content "$Home2\window-skip-sha.txt" $script:TargetSha -Encoding ASCII }
     Note "已退回旧版 [rollback] $reason"
 }
 
-$et = [TimeZoneInfo]::ConvertTimeFromUtc([datetime]::UtcNow, [TimeZoneInfo]::FindSystemTimeZoneById("Eastern Standard Time"))
-$t = $et.ToString("HH:mm")
-if (-not $Force -and $et.DayOfWeek -notin "Saturday", "Sunday" -and $t -ge "09:30" -and $t -le "16:15") { Note "盘中不更新"; exit 0 }
-
 if ($Rollback) {
+    # 退回是急救，盘中也可以执行。
     if (-not (Test-Path "$app.old")) { Note "没有旧版可退回 [keep]"; exit 0 }
     Restore-Old "手动退回"
     exit 0
 }
 
-try { Get-App $Ref "$app.new" } catch { Note "没有下载成功，继续用旧版"; exit 0 }
+$et = [TimeZoneInfo]::ConvertTimeFromUtc([datetime]::UtcNow, [TimeZoneInfo]::FindSystemTimeZoneById("Eastern Standard Time"))
+$t = $et.ToString("HH:mm")
+if (-not $Force -and $et.DayOfWeek -notin "Saturday", "Sunday" -and $t -ge "09:20" -and $t -le "16:20") { Note "盘中不更新"; exit 0 }
+
+try { $gotSha = Get-App $Ref "$app.new" } catch { Note "没有下载成功，继续用旧版"; exit 0 }
+$skipFile = "$Home2\window-skip-sha.txt"
+$rolled = ""
+if (Test-Path $skipFile) { $rolled = (Get-Content $skipFile -Raw).Trim() }
+if (-not $Force -and $rolled -and $gotSha -and ($gotSha -eq $rolled -or $gotSha.StartsWith($rolled) -or $rolled.StartsWith($gotSha))) {
+    Remove-Item "$app.new" -Recurse -Force -ErrorAction SilentlyContinue
+    Note "这个版本刚退回过，等 main 有新提交再装 [keep]"
+    exit 0
+}
 if ($Break) { Set-Content "$app.new\scripts\live_window.py" $Break }     # 只给自动测试用：故意弄坏新版
 $changed = Get-ChildItem "$app.new" -Recurse -File | Where-Object {
     $old = "$app$($_.FullName.Substring("$app.new".Length))"
@@ -198,6 +228,9 @@ $changed = Get-ChildItem "$app.new" -Recurse -File | Where-Object {
 if (-not $changed) { Remove-Item "$app.new" -Recurse -Force; Note "已经是最新 [same]"; exit 0 }
 
 # 先在另一个端口试跑新版：不连 OPRA，数据用副本。旧版继续占 8765。
+$prevOpra = Save-Env "LIVE_WINDOW_OPRA_WS"
+$prevCrypto = Save-Env "CRYPTO_RECORDER"
+$prevKeep = Save-Env "LIVE_WINDOW_KEEP"
 $env:PYTHONUTF8 = "1"
 $env:PYTHONDONTWRITEBYTECODE = "1"
 $env:LIVE_WINDOW_OPRA_WS = "0"
@@ -206,27 +239,30 @@ $env:LIVE_WINDOW_KEEP = "1"
 Copy-TrialData $app "$app.new"
 & $py "$app.new\scripts\window_trial.py" imports
 if ($LASTEXITCODE -ne 0) {
+    Restore-Env "LIVE_WINDOW_OPRA_WS" $prevOpra
+    Restore-Env "CRYPTO_RECORDER" $prevCrypto
+    Restore-Env "LIVE_WINDOW_KEEP" $prevKeep
     Remove-Item "$app.new" -Recurse -Force -ErrorAction SilentlyContinue
     Note "新版导入失败，继续用旧版 [keep]"
     exit 0
 }
-$p = Start-Process $py -ArgumentList "`"$app.new\scripts\live_window.py`"", "--trial", "--port", "$TrialPort" -WorkingDirectory "$app.new" -WindowStyle Hidden -PassThru
+$p = Start-Process powershell.exe -ArgumentList "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "`"$app.new\windows\window.ps1`"", "-Home2", "`"$Home2`"", "-App", "`"$app.new`"", "-Trial", "-Port", "$TrialPort", "-Quiet" -WindowStyle Hidden -PassThru
 $good = $false
 $deadline = (Get-Date).AddSeconds([Math]::Max(8, $TrialSeconds))
 while ((Get-Date) -lt $deadline) {
     Start-Sleep 1
-    if ($p.HasExited) { break }
     if ((Up $TrialPort) -and (Test-TrialSmoke $TrialPort "$app.new")) { $good = $true; break }
+    if ($p.HasExited -and $p.ExitCode -ne 0 -and -not (Up $TrialPort)) { break }
 }
 Stop-Trial
 Start-Sleep 1
-Remove-Item Env:LIVE_WINDOW_OPRA_WS -ErrorAction SilentlyContinue
-Remove-Item Env:CRYPTO_RECORDER -ErrorAction SilentlyContinue
+Restore-Env "LIVE_WINDOW_OPRA_WS" $prevOpra
+Restore-Env "CRYPTO_RECORDER" $prevCrypto
+Restore-Env "LIVE_WINDOW_KEEP" $prevKeep
 if (-not $good) { Remove-Item "$app.new" -Recurse -Force; Note "新版试开失败，继续用旧版 [keep]"; exit 0 }
 
 $was = (@(Running).Count -gt 0) -or ((ServiceInstalled "SQRCWindow") -and ((Get-Service -Name "SQRCWindow").Status -eq "Running"))
-if (Test-Path "$app.old") { Remove-Item "$app.old" -Recurse -Force }
-Copy-Item $app "$app.old" -Recurse -Force
+Copy-CodeOnly $app "$app.old"
 if ($was) { Halt }
 Stop-CryptoRecorder
 Swap "$app.new"
@@ -237,7 +273,10 @@ if ($was -and -not (Open-Quiet)) {
 } elseif ($was -and -not (Watch-Live $WatchMinutes $StaleSeconds $WatchSeconds)) {
     Restore-Old "观察期内健康检查失败或进程退出"
     $rolled = $true
-} else { Note "已更新 [updated]" }
+} else {
+    Remove-Item "$Home2\window-skip-sha.txt" -ErrorAction SilentlyContinue
+    Note "已更新 [updated]"
+}
 # 8765 已经按原路径换上或退回。zstandard / cryptofeed 失败不得改退出码，也不得再停窗口。
 Install-WindowDeps
 Install-CryptoDeps

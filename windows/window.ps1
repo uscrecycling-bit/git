@@ -44,7 +44,10 @@ if (-not (Up)) {
     if ($Port -ne 8765) { $a += @("--port", "$Port") }
     if ($Demo) { $a += "--demo" }
     if ($Trial) { $a += "--trial" }
-    Start-Process "$Home2\window-venv\Scripts\python.exe" -ArgumentList $a -WindowStyle Hidden -WorkingDirectory $app
+    $outLog = if ($Trial) { "$Home2\logs\window-trial.log" } else { "$Home2\logs\window.log" }
+    $errLog = if ($Trial) { "$Home2\logs\window-trial-error.log" } else { "$Home2\logs\window-error.log" }
+    Start-Process "$Home2\window-venv\Scripts\python.exe" -ArgumentList $a -WindowStyle Hidden -WorkingDirectory $app `
+        -RedirectStandardOutput $outLog -RedirectStandardError $errLog
     foreach ($i in 1..60) { if (Up) { break }; Start-Sleep -Milliseconds 500 }
 }
 if (-not (Up)) {
