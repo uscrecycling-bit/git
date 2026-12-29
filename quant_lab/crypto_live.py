@@ -10,6 +10,7 @@ SELL with dir_source='EXCHANGE'.
 from __future__ import annotations
 
 import json
+import logging
 import os
 import threading
 import time
@@ -30,6 +31,9 @@ DIR_SOURCE = "EXCHANGE"
 SPOT_SYMBOLS = ("BTC-USDT", "ETH-USDT")
 FLUSH_EVERY = 64
 FLUSH_SECONDS = 1.0
+ATOMIC_REPLACE_TRIES = 5
+ATOMIC_REPLACE_SLEEP = 0.03  # 20-50 ms; Windows readers can lock latest.json
+log = logging.getLogger(__name__)
 
 
 def utc_day(ts: float | None = None) -> str:
@@ -536,7 +540,25 @@ def _atomic_json(path: Path, payload: dict) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(path.name + ".tmp")
     tmp.write_text(json.dumps(payload, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
-    os.replace(tmp, path)
+    last_exc: OSError | None = None
+    for attempt in range(1, ATOMIC_REPLACE_TRIES + 1):
+        try:
+            os.replace(tmp, path)
+            return
+        except PermissionError as exc:
+            # Windows: 8765 may be reading latest.json while we replace it (WinError 5).
+            last_exc = exc
+            if attempt >= ATOMIC_REPLACE_TRIES:
+                break
+            time.sleep(ATOMIC_REPLACE_SLEEP)
+        except OSError as exc:
+            if getattr(exc, "winerror", None) != 5:
+                raise
+            last_exc = exc
+            if attempt >= ATOMIC_REPLACE_TRIES:
+                break
+            time.sleep(ATOMIC_REPLACE_SLEEP)
+    log.warning("skip atomic json write %s after %s tries: %s", path, ATOMIC_REPLACE_TRIES, last_exc)
 
 
 def empty_crypto_payload() -> dict:
