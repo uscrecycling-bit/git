@@ -319,6 +319,67 @@ def test_page_clock_reads_cached_snapshot_without_rebuild(tmp_path, monkeypatch)
         lw.reset_stream_health_cache()
 
 
+def test_pr419_processing_lag_s_and_backlog_count_are_read():
+    """#419 writes processing_lag_s and backlog_count. Lights must not stay 延迟未知."""
+    reset_backlog_watch()
+    snap = _connected_snap()
+    snap["processing_lag_s"] = 2.0
+    snap["backlog_count"] = 12
+    snap["streams"][STREAM_OPRA_TRADES]["processing_lag_s"] = 2.0
+    snap["streams"][STREAM_OPRA_TRADES]["backlog_count"] = 12
+    snap["streams"][STREAM_OPRA_QUOTES]["processing_lag_s"] = 1.5
+    snap["streams"][STREAM_OPRA_QUOTES]["backlog_count"] = 8
+    assert pick_latency_s(snap, snap["streams"][STREAM_OPRA_TRADES], allow_top_level=True) == 2.0
+    assert pick_backlog(snap, snap["streams"][STREAM_OPRA_QUOTES], allow_top_level=True) == 8
+    got = build_status_lights(snap)
+    lights = {row["name"]: row for row in got["lights"]}
+    assert lights[STREAM_OPRA_TRADES]["latency_text"] == "延迟 2 秒"
+    assert lights[STREAM_OPRA_TRADES]["backlog_text"] == "积压 12 条"
+    assert lights[STREAM_OPRA_QUOTES]["latency_text"] == "延迟 1.5 秒"
+    assert lights[STREAM_OPRA_QUOTES]["backlog_text"] == "积压 8 条"
+    assert lights[STREAM_OPRA_TRADES]["level"] == "ok"
+    assert lights[STREAM_OPRA_QUOTES]["level"] == "ok"
+    assert got["worst"] == "ok"
+    assert got["summary"] == "正常，慢 2 秒"
+    assert "延迟未知" not in got["summary"]
+    assert lights[STREAM_SIP_EQUITY]["latency_text"] == "延迟 未知"
+    assert lights[STREAM_CRYPTO]["backlog_text"] == "积压 未知"
+
+    top_only = _connected_snap(processing_lag_s=2.0, backlog_count=3)
+    top = build_status_lights(top_only)
+    top_lights = {row["name"]: row for row in top["lights"]}
+    assert top_lights[STREAM_OPRA_TRADES]["latency_s"] == 2.0
+    assert top_lights[STREAM_OPRA_QUOTES]["backlog"] == 3
+    assert top["summary"] == "正常，慢 2 秒"
+    assert top_lights[STREAM_SIP_EQUITY]["latency_text"] == "延迟 未知"
+
+
+def test_publish_without_payload_updates_page_clock_at():
+    """#419 calls _publish_data_snapshot(body) with no payload. Clock at must still move."""
+    lw._page_clock.update(
+        now="15:40:10", live=True, option_live=True,
+        latest_large_time="15:37:48", at=time.time() - 45,
+    )
+    lw._data_cache["at"] = lw._page_clock["at"]
+    stale = lw.attach_page_clock({})
+    assert stale["page_lag_s"] >= 40
+    lw._publish_data_snapshot(b'{"now":"15:41:00"}')
+    fresh = lw.attach_page_clock({})
+    assert fresh["page_lag_s"] is not None and fresh["page_lag_s"] < 2
+    assert fresh["page_now"] == "15:40:10"
+    assert fresh["latest_large_time"] == "15:37:48"
+    reset_backlog_watch()
+    got = build_status_lights(_connected_snap(
+        processing_lag_s=2.0,
+        page_lag_s=fresh["page_lag_s"],
+        option_live=True,
+        page_now=fresh["page_now"],
+        latest_large_time=fresh["latest_large_time"],
+    ))
+    assert "画面停了" not in got["summary"]
+    assert got["summary"] == "正常，慢 2 秒"
+
+
 def test_status_lights_do_not_run_on_trade_ingest():
     src = (ROOT / "quant_lab" / "live_tape.py").read_text(encoding="utf-8")
     assert "build_status_lights" not in src

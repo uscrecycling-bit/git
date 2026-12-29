@@ -342,10 +342,11 @@ STREAM_LABELS = {
 }
 STREAM_ORDER = (STREAM_OPRA_TRADES, STREAM_OPRA_QUOTES, STREAM_SIP_EQUITY, STREAM_CRYPTO)
 
-# #415 will add processing latency and backlog. Until those keys exist, show 未知.
+# #415 / #419 add processing latency and backlog. Until those keys exist, show 未知.
+# #419 writes processing_lag_s and backlog_count on the health snapshot.
 LATENCY_S_KEYS = (
     "latency_s", "latency_seconds", "process_latency_s", "processing_latency_s",
-    "data_latency_s", "lag_s",
+    "processing_lag_s", "data_latency_s", "lag_s",
 )
 LATENCY_MS_KEYS = ("latency_ms", "process_latency_ms", "processing_latency_ms", "data_latency_ms")
 BACKLOG_KEYS = ("backlog", "backlog_n", "backlog_count", "pending_n", "queue_n")

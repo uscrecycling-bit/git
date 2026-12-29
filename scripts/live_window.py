@@ -1814,7 +1814,8 @@ def _publish_data_snapshot(body: bytes, payload: dict | None = None) -> None:
         _data_cache.update(stamp=None, at=now, payload=body)
     if payload is not None:
         remember_page_clock(payload)
-        _page_clock["at"] = now
+    # #419 publishes from a subprocess with body only. Still mark the page as fresh.
+    _page_clock["at"] = now
 
 
 def rebuild_live_state(source) -> bytes | None:
