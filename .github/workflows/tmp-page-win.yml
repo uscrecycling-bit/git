@@ -1,0 +1,25 @@
+name: 临时：Windows 重启测试
+on:
+  push:
+    branches: [claude/tmp-page-win]
+permissions:
+  contents: read
+jobs:
+  t:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    env: {PYTHONUTF8: "1", SQRC_RESTART_ORDERS: "3400", SQRC_RESTART_LEGS: "60000"}
+    steps:
+      - run: git config --global core.protectNTFS false
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            quant_lab
+            scripts
+            tests
+            windows
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install -q "pandas>=2" numpy requests "websocket-client<2" msgpack tzdata pyarrow zstandard pytest
+      - run: python -m pytest -q --durations=5 tests/test_restart_with_full_day.py tests/test_live_window_page_never_stops.py tests/test_kp7_review_fixes.py
+      - run: python scripts/kp7_live_window_benchmark.py --duration-s 120 --busy-threads 0
