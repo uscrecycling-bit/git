@@ -44,6 +44,15 @@ Run "$venv\Scripts\python.exe" -m pip install -q --disable-pip-version-check pan
 # 用来核对 GitHub 盘中录制；装不上也不影响看窗口
 $ErrorActionPreference = "Continue"
 & "$venv\Scripts\python.exe" -m pip install -q --disable-pip-version-check --only-binary=:all: cryptography 2>&1 | Out-Null
+# Binance 加密录制：优先 Python 3.13 + cryptofeed 3.0.5 Windows 轮子；失败不影响 8765。
+try {
+    if (-not (Get-Command py -ErrorAction SilentlyContinue) -or -not (py -3.13 -c "import sys" 2>$null)) {
+        winget install --id Python.Python.3.13 -e --source winget --accept-package-agreements --accept-source-agreements | Out-Host
+    }
+    $cryptoVenv = "$Home2\crypto-venv"
+    if (-not (Test-Path "$cryptoVenv\Scripts\python.exe")) { py -3.13 -m venv $cryptoVenv }
+    & "$cryptoVenv\Scripts\python.exe" -m pip install -q --disable-pip-version-check -r "$app\windows\window-requirements.txt" 2>&1 | Out-Null
+} catch { Write-Host "加密录制环境没有装好，看盘窗口仍可继续。" }
 $ErrorActionPreference = "Stop"
 
 $file = "$Home2\window-keys.xml"
@@ -72,6 +81,10 @@ $trg = New-ScheduledTaskTrigger -Weekly -DaysOfWeek Monday, Tuesday, Wednesday, 
 $set = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Minutes 15)
 $who = New-ScheduledTaskPrincipal -UserId ([Security.Principal.WindowsIdentity]::GetCurrent().Name) -LogonType Interactive -RunLevel Limited
 Register-ScheduledTask -TaskName "SQRC 窗口自动更新" -Action $act -Trigger $trg -Settings $set -Principal $who -Force | Out-Null
+$cact = New-ScheduledTaskAction -Execute "powershell.exe" -Argument "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$app\windows\crypto-recorder.ps1`" -Home2 `"$Home2`""
+$ctrg = New-ScheduledTaskTrigger -AtLogOn
+$cset = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::Zero)
+Register-ScheduledTask -TaskName "SQRC 加密录制" -Action $cact -Trigger $ctrg -Settings $cset -Principal $who -Force | Out-Null
 
 if (-not $Test) {     # 旧窗口还开着就先关掉，换成新程序
     Get-CimInstance Win32_Process -Filter "Name like 'python%'" | Where-Object { $_.CommandLine -like "*$app\scripts\live_window.py*" } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }

@@ -37,6 +37,7 @@ from quant_lab.live_monitor import (  # noqa: E402
 )
 from quant_lab import live_flow_view as fv  # noqa: E402
 from quant_lab import option_sides as sides  # noqa: E402
+from quant_lab.crypto_live import empty_crypto_payload, read_latest_payload, recorder_running  # noqa: E402
 
 try:
     from quant_lab.ocim_v3.constants import PRODUCTION_WEIGHT as OCIM_V3_WEIGHT
@@ -1212,6 +1213,47 @@ def _data_stamp(source) -> tuple:
     )
 
 
+def crypto_payload() -> dict:
+    """Latest Binance BTC/ETH snapshot written by the separate recorder. Never talks to Alpaca."""
+    try:
+        return read_latest_payload(ROOT)
+    except Exception:  # noqa: BLE001
+        return empty_crypto_payload()
+
+
+def ensure_crypto_recorder() -> None:
+    """Start the detached crypto recorder if it is not already running. Failures stay local."""
+    if os.environ.get("CRYPTO_RECORDER", "1").strip().lower() in {"0", "false", "no", "off"}:
+        return
+    try:
+        if recorder_running(ROOT):
+            return
+        script = ROOT / "scripts" / "crypto_recorder.py"
+        if not script.is_file():
+            return
+        flags = 0
+        kwargs = {}
+        if os.name == "nt":
+            flags = 0x00000008 | 0x00000200  # DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP
+            kwargs["creationflags"] = flags
+        else:
+            kwargs["start_new_session"] = True
+        log_dir = ROOT / "data" / "live_window" / "crypto"
+        log_dir.mkdir(parents=True, exist_ok=True)
+        out = open(log_dir / "recorder-out.log", "ab")  # noqa: SIM115 - child keeps the handle
+        err = open(log_dir / "recorder-error.log", "ab")  # noqa: SIM115
+        subprocess.Popen(  # noqa: S603
+            [sys.executable, str(script)],
+            cwd=str(ROOT),
+            stdout=out,
+            stderr=err,
+            stdin=subprocess.DEVNULL,
+            **kwargs,
+        )
+    except Exception:  # noqa: BLE001
+        return
+
+
 def live_state_payload(source) -> dict:
     page = ROOT / "scripts" / "live_window.html"
     base = filter_watchlist_state(source.state())
@@ -1224,7 +1266,8 @@ def live_state_payload(source) -> dict:
                    "market_sentiment": market_sentiment(source),
                    "flow": flow_payload(source, base),
                    "dark_flow": dark_flow_payload(source),
-                   "watchlist": current_watchlist()}
+                   "watchlist": current_watchlist(),
+                   "crypto": crypto_payload()}
 
 
 def warming_state_payload() -> dict:
@@ -1246,6 +1289,7 @@ def warming_state_payload() -> dict:
         "option_fallback_day": None, "dark_fallback_day": None, "option_count": 0, "dark_count": 0,
         "version": version, "market_bar": [], "market_sentiment": {},
         "flow": empty_flow, "dark_flow": empty_dark, "watchlist": current_watchlist(), "warming": True,
+        "crypto": crypto_payload(),
     }
 
 
@@ -1390,6 +1434,8 @@ def server(source, port: int) -> ThreadingHTTPServer:
                 return self.reply(200, "application/json", json.dumps(watchlist_payload(), ensure_ascii=False).encode())
             if self.path in ("/data", "/api/state"):
                 return self.reply(200, "application/json", live_state_bytes(source))  # 只读后台快照，不在请求里合成或落盘
+            if self.path.split("?", 1)[0] == "/api/crypto":
+                return self.reply(200, "application/json", json.dumps(crypto_payload(), ensure_ascii=False, separators=(",", ":")).encode())
             if self.path.split("?", 1)[0] == "/api/history/days":
                 return self.reply(200, "application/json", json.dumps({"days": list_history_days(source)}, ensure_ascii=False).encode())
             if self.path.split("?", 1)[0] == "/api/history":
@@ -1609,6 +1655,7 @@ def main() -> int:
     s = server(source, a.port)  # 先占端口：已经开着一个就直接退出，不重复取数
     if not a.demo:
         source.start(threading.Event())
+        ensure_crypto_recorder()  # separate process; a crypto crash must not stop 8765
     threading.Thread(target=s.serve_forever, daemon=True).start()
     print(f"窗口地址 http://127.0.0.1:{s.server_port}", flush=True)
     phone = bool(os.environ.get("WINDOW_HOST")) and not a.demo  # 手机也要看：盘中一直开着

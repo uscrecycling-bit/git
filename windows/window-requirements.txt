@@ -1,0 +1,14 @@
+# SQRC看盘 + Binance crypto recorder (Windows home PC).
+# Public Binance market data needs no API key.
+# uvloop is not installed on Windows; cryptofeed runs without it.
+pandas>=2.0
+numpy>=1.24
+requests>=2.31
+tzdata
+pyarrow
+zstandard>=0.23
+# Python 3.13+: official cryptofeed Windows wheels.
+cryptofeed==3.0.5; python_version >= "3.13"
+# Python 3.12: last 3.12-capable cryptofeed. May need VS Build Tools if a
+# dependency has no wheel; recording stays optional and must not block 8765.
+cryptofeed==2.5.0; python_version < "3.13"

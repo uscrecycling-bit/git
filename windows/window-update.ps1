@@ -24,6 +24,52 @@ function Get-App($Ref, $to) {     # 固定到同一个版本下载，全部成�
 function Up($port) { try { @((Invoke-RestMethod -UseBasicParsing "http://127.0.0.1:$port/data" -TimeoutSec 5).options).Count -ge 0 } catch { $false } }
 function Running { @(Get-CimInstance Win32_Process -Filter "Name like 'python%'" | Where-Object { $_.CommandLine -like "*$app\scripts\live_window.py*" }) }
 function Halt { Running | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }; Start-Sleep 2 }
+function Install-CryptoDeps {
+    # Optional. Uses crypto-venv only. Failure only warns.
+    $prev = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    try {
+        $req = "$app\windows\window-requirements.txt"
+        if (-not (Test-Path $req)) { $req = "$app.new\windows\window-requirements.txt" }
+        if (-not (Test-Path $req)) { Note "加密依赖清单不存在，跳过 cryptofeed 安装"; return }
+        $cryptoPy = "$Home2\crypto-venv\Scripts\python.exe"
+        if (-not (Test-Path $cryptoPy)) {
+            py -3.13 -m venv "$Home2\crypto-venv" 2>&1 | Out-Null
+            $cryptoPy = "$Home2\crypto-venv\Scripts\python.exe"
+        }
+        if (-not (Test-Path $cryptoPy)) { Note "没有 crypto-venv，跳过 cryptofeed 安装"; return }
+        & $cryptoPy -m pip install -q --disable-pip-version-check -r $req 2>&1 | Out-Null
+        if ($LASTEXITCODE -ne 0) { Note "cryptofeed 安装失败，8765 继续运行" }
+    } catch {
+        Note "cryptofeed 安装失败，8765 继续运行"
+    } finally {
+        $ErrorActionPreference = $prev
+    }
+}
+function Stop-CryptoRecorder {
+    # Best-effort so Swap can replace crypto_recorder.py. Failure must not stop 8765.
+    $prev = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    try {
+        Get-CimInstance Win32_Process -Filter "Name like 'python%' or Name like 'powershell%'" |
+            Where-Object { $_.CommandLine -like "*crypto_recorder.py*" -or $_.CommandLine -like "*crypto-recorder.ps1*" } |
+            ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+    } catch { }
+    finally { $ErrorActionPreference = $prev }
+}
+function Start-CryptoRecorder {
+    $prev = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    try {
+        if (Test-Path "$app\windows\crypto-recorder.ps1") {
+            Start-Process powershell.exe -ArgumentList "-NoProfile", "-WindowStyle", "Hidden", "-ExecutionPolicy", "Bypass", "-File", "`"$app\windows\crypto-recorder.ps1`"", "-Home2", "`"$Home2`"" -WindowStyle Hidden
+        }
+    } catch {
+        Note "加密录制没有启动，8765 继续运行"
+    } finally {
+        $ErrorActionPreference = $prev
+    }
+}
 function Swap($from) {     # 保留 data\（每日资金流、暗池、OI 快照、同步的 CSV 历史），只换代码文件
     Get-ChildItem $app -Force | Where-Object { $_.Name -ne "data" } | Remove-Item -Recurse -Force
     Get-ChildItem $from -Force | Where-Object { $_.Name -ne "data" } | Copy-Item -Destination $app -Recurse -Force }
@@ -57,12 +103,17 @@ $was = @(Running).Count -gt 0
 if (Test-Path "$app.old") { Remove-Item "$app.old" -Recurse -Force }
 Copy-Item $app "$app.old" -Recurse -Force
 if ($was) { Halt }
+Stop-CryptoRecorder
 Swap "$app.new"
 if ($was -and -not (Open-Quiet)) {
     Halt
+    Stop-CryptoRecorder
     Swap "$app.old"
     Open-Quiet | Out-Null
     Note "新版打不开，已退回旧版 [rollback]"
 } else { Note "已更新 [updated]" }
-Remove-Item "$app.new" -Recurse -Force
+# 8765 已经按原路径换上或退回。cryptofeed 失败不得改退出码，也不得再停窗口。
+Install-CryptoDeps
+Start-CryptoRecorder
+Remove-Item "$app.new" -Recurse -Force -ErrorAction SilentlyContinue
 exit 0
