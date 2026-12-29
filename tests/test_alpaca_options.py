@@ -133,3 +133,77 @@ def test_daily_features_handles_empty_catalog_concat():
                          "close": [5.0], "volume": [10], "vwap": [5.0]})
     out = ao.daily_features(chain, bars, pd.Series([150.0], index=pd.to_datetime(["2024-04-03"])))
     assert len(out) == 1 and out["看涨成交"].iloc[0] == 10
+
+
+def test_underlying_bars_uses_existing_class_share_convention(monkeypatch):
+    seen = []
+    def bars(symbols, start, end, adjustment):
+        seen.extend(symbols)
+        return {symbols[0]: pd.DataFrame({"Close": [100]})}
+    monkeypatch.setattr(ao.ad, "bars", bars)
+    symbol, raw = ao._underlying_bars("BRK-B", "2024-02-01", "2024-02-03")
+    assert symbol == "BRK.B" and "BRK.B" in raw
+    assert ao._underlying_bars("ATH-PRE", "2024-02-01", "2024-02-03")[0] == "ATH-PRE"
+    assert seen == ["BRK.B", "ATH-PRE"]
+
+
+def test_underlying_bars_rejects_only_explicit_symbol_error(monkeypatch):
+    import json
+    import pytest
+    import requests
+
+    def respond(status, message):
+        def bars(*args, **kwargs):
+            response = requests.Response()
+            response.status_code = status
+            response._content = json.dumps({"message": message}).encode()
+            raise requests.HTTPError(response=response)
+        monkeypatch.setattr(ao.ad, "bars", bars)
+
+    for message in ("invalid symbol: F-PRC", "symbol ATH-PRE is invalid"):
+        respond(400, message)
+        with pytest.raises(ao.UnderlyingSymbolRejected, match="HTTP 400"):
+            ao._underlying_bars("F-PRC", "2024-02-01", "2024-02-03")
+    for status, message in [(400, "invalid start date"), (403, "invalid symbol"),
+                            (429, "rate limit"), (500, "internal error")]:
+        respond(status, message)
+        with pytest.raises(RuntimeError, match=f"HTTP {status}") as exc:
+            ao._underlying_bars("F-PRC", "2024-02-01", "2024-02-03")
+        assert not isinstance(exc.value, ao.UnderlyingSymbolRejected)
+
+
+def test_optional_rejected_symbol_preserves_history_and_required_fails(tmp_path, monkeypatch):
+    from scripts import options_hist as hist
+
+    monkeypatch.setattr(hist, "ROOT", tmp_path)
+    monkeypatch.setattr(hist, "OUT", tmp_path / "data" / "options_hist")
+    (tmp_path / "shared").mkdir()
+    hist.OUT.mkdir(parents=True)
+    archive = hist.OUT / "F-PRC.csv"
+    original = ",PC成交,ATM_IV\n2024-02-01,1,0.2\n"
+    archive.write_text(original, encoding="utf-8")
+    def history(symbol, *args, **kwargs):
+        if symbol == "F-PRC":
+            raise ao.UnderlyingSymbolRejected("HTTP 400 [invalid symbol]")
+        return pd.DataFrame({"PC成交": [1.1], "ATM_IV": [0.3]}, index=pd.to_datetime(["2024-02-02"]))
+    monkeypatch.setattr(ao, "history", history)
+    assert hist.main(["F-PRC", "SPY"], optional={"F-PRC"}) == 0
+    assert archive.read_text(encoding="utf-8") == original
+    assert (hist.OUT / "SPY.csv").is_file()
+    report = (tmp_path / "shared" / "期权历史.md").read_text(encoding="utf-8")
+    assert "可选标的代码被明确拒绝 1" in report and "覆盖缺口" in report
+    assert hist.main(["F-PRC"]) == 1
+
+
+def test_temporary_error_is_not_optional_or_permanent(tmp_path, monkeypatch):
+    from scripts import options_hist as hist
+
+    monkeypatch.setattr(hist, "ROOT", tmp_path)
+    monkeypatch.setattr(hist, "OUT", tmp_path / "data" / "options_hist")
+    monkeypatch.setattr(hist, "AUTO_ADDED", {"ZZZ"})
+    (tmp_path / "shared").mkdir()
+    def fail(*args, **kwargs):
+        raise RuntimeError("HTTP 429")
+    monkeypatch.setattr(ao, "history", fail)
+    assert hist.main(["ZZZ"], optional={"ZZZ"}) == 1
+    assert not (hist.OUT / "_自动扩充失败.txt").exists()
