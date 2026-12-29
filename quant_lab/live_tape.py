@@ -343,8 +343,21 @@ def merge_dark_row(dst: dict, src: dict) -> dict:
     return dst
 
 
+def is_dark_print(row: dict | None) -> bool:
+    """Dark-pool rows have a ticker and no option contract fields."""
+    if not row or not row.get("ticker"):
+        return False
+    if row.get("right") or row.get("strike") is not None:
+        return False
+    symbol = str(row.get("symbol") or "")
+    ticker = str(row.get("ticker") or "")
+    return not symbol or symbol == ticker
+
+
 def dark_rows_match(a: dict, b: dict) -> bool:
     """Same print if trade ids match, or either copy lacks an id and ns+price+size match."""
+    if not is_dark_print(a) or not is_dark_print(b):
+        return False
     if str(a.get("ticker") or "") != str(b.get("ticker") or ""):
         return False
     try:
@@ -353,10 +366,10 @@ def dark_rows_match(a: dict, b: dict) -> bool:
                       and float(a.get("size") or 0) == float(b.get("size") or 0))
     except (TypeError, ValueError):
         return False
+    if same_print:
+        return True
     id_a, id_b = tape_trade_id(a.get("trade_id")), tape_trade_id(b.get("trade_id"))
-    if id_a and id_b:
-        return id_a == id_b
-    return same_print
+    return bool(id_a and id_b and id_a == id_b)
 
 
 def option_print_key(symbol, ns, price, size, exchange="", trade_id="") -> tuple:
@@ -396,11 +409,8 @@ def dedupe_found(found: list[tuple[tuple, dict]]) -> list[tuple[tuple, dict]]:
                 if dark_rows_match(prev, row or {}):
                     match_idx = i
                     break
-        elif composite is not None and composite in composites and (row or {}).get("ticker"):
-            prev = out[composites[composite]][1]
-            id_prev = tape_trade_id(prev.get("trade_id"))
-            if (not tid or not id_prev or tid == id_prev):
-                match_idx = composites[composite]
+        elif composite is not None and composite in composites and is_dark_print(row):
+            match_idx = composites[composite]
         if match_idx is not None:
             merge_dark_row(out[match_idx][1], row or {})
             seen.update(ids)
@@ -1551,13 +1561,13 @@ class Book:
             for key, row in found:
                 if key in seen:
                     existing = self._match_unlocked(key, row)
-                    if existing is not None and (row or {}).get("ticker"):
+                    if existing is not None and is_dark_print(row):
                         merge_dark_row(existing, row)
                     continue
                 seen.add(key)
                 existing = self._match_unlocked(key, row)
                 if existing is not None:
-                    if (row or {}).get("ticker"):
+                    if is_dark_print(row):
                         merge_dark_row(existing, row)
                     continue
                 full = (*key, 1)
@@ -1572,7 +1582,7 @@ class Book:
         full = (*key, 1)
         if full in self.rows:
             return self.rows[full]
-        if not (row or {}).get("ticker") or row.get("ns") is None:
+        if not is_dark_print(row) or row.get("ns") is None:
             return None
         for stored in self.rows.values():
             if dark_rows_match(stored, row):
@@ -3572,6 +3582,28 @@ class Tape:
             self.refresh_dark_prev()
         return len(fresh)
 
+    def merge_dark_sidecar_evidence(self, day: str | None = None) -> int:
+        """Pull resolved quote/prev/side from the on-disk sidecar into the live book."""
+        path = self.dark_sidecar_path(day or self.day)
+        if path is None:
+            return 0
+        try:
+            from quant_lab.live_record_io import load_sidecar
+            rows = load_sidecar(path)
+        except Exception:
+            return 0
+        n = 0
+        for row in rows:
+            if not isinstance(row, dict) or not is_dark_print(row):
+                continue
+            for stored in self.dark.all():
+                if dark_rows_match(stored, row):
+                    merge_dark_row(stored, row)
+                    dsr.apply_side_fields(stored)
+                    n += 1
+                    break
+        return n
+
     def persist_dark_sidecar(self, force: bool = False) -> int:
         if self.replay_history or self.dark_fallback_day or not self.day or not self.dark_dir:
             return 0
@@ -3581,6 +3613,7 @@ class Tape:
         path = self.dark_sidecar_path(self.day)
         if path is None:
             return 0
+        self.merge_dark_sidecar_evidence(self.day)
         rows = []
         for r in self.dark.all():
             if float(r.get("money") or 0) < DARK_BIG:

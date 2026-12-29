@@ -148,6 +148,37 @@ def test_dedupe_matches_missing_id_by_exact_ns_price_size():
     assert len(tape.dark.all()) == 2
 
 
+def test_dedupe_merges_same_ns_price_size_even_with_different_ids():
+    ns = 1_767_000_004_123_456_789
+    a = {"ticker": "AMD", "ns": ns, "price": 484.0, "size": 2300.0, "money": 1_113_200.0,
+         "trade_id": "a1", "exchange": "D", "prev": 483.5}
+    b = {"ticker": "AMD", "ns": ns, "price": 484.0, "size": 2300.0, "money": 1_113_200.0,
+         "trade_id": "a2", "exchange": "D", "q": (483.9, 484.1)}
+    found = lt.dedupe_found([
+        (lt.dark_print_key("AMD", ns, 484.0, 2300.0, "D", "a1"), a),
+        (lt.dark_print_key("AMD", ns, 484.0, 2300.0, "D", "a2"), b),
+    ])
+    assert len(found) == 1
+    merged = found[0][1]
+    assert merged["prev"] == 483.5
+    assert merged["q"] == (483.9, 484.1)
+    tape = lt.Tape(["AMD"])
+    tape.dark.add(found)
+    tape.dark.add([(lt.dark_print_key("AMD", ns, 484.0, 2300.0, "D", "a2"), dict(b))])
+    assert len(tape.dark.all()) == 1
+
+
+def test_option_legs_same_price_are_not_dark_deduped():
+    tape = lt.Tape(["SPY"])
+    ns = 1_000_000_000
+    for right, strike, symbol in (("P", 690, "SPY270115P00690000"), ("C", 710, "SPY270115C00710000")):
+        tape.options.add([((symbol, ns, 6.0, 800.0), {
+            "ns": ns, "ticker": "SPY", "symbol": symbol, "right": right, "strike": float(strike),
+            "price": 6.0, "size": 800.0, "money": 480_000.0, "side": "unk",
+        })])
+    assert len(tape.options.all()) == 2
+
+
 def test_tick_series_excludes_special_prints():
     assert dsr.tick_reference_ok({"p": 100, "c": ["@"]})
     assert not dsr.tick_reference_ok({"p": 100, "c": ["@", "W"]})
@@ -237,3 +268,28 @@ def test_backfill_script_does_not_log_keys(tmp_path, monkeypatch, capsys):
     assert stats["unresolved_before"] == 1
     assert stats["unresolved_after"] == 0
     assert stats["buy"] == 1
+
+
+def test_backfill_scans_next_session_file_for_evening_prints(tmp_path, monkeypatch):
+    import dark_dir_backfill as bf
+    # Stock session rolls at 20:00 ET, so ET Dec 28 21:00 prints live in dark/2026-12-29.
+    day_dir = tmp_path / "dark"
+    day_dir.mkdir()
+    ns = int(pd.Timestamp("2026-12-28 21:00:04", tz=NY).tz_convert("UTC").value)
+    rec = {"ticker": "SPCX", "ns": ns, "price": 154.47, "size": 8000.0, "money": 1_235_760.0,
+           "time": "21:00:04", "side": "unk", "exchange": "D", "trade_id": ""}
+    (day_dir / "2026-12-29.jsonl").write_text(json.dumps(rec) + "\n", encoding="utf-8")
+    monkeypatch.setattr(bf.ad, "has_keys", lambda: True)
+
+    def fake_resolve(row, **kw):
+        row["prev"] = 154.40
+        return dsr.apply_side_fields(row)
+
+    monkeypatch.setattr(bf.dsr, "resolve_row", fake_resolve)
+    stats = bf.backfill_day("2026-12-28", tmp_path, allow_network=True)
+    assert "2026-12-29" in stats["scanned"]
+    assert stats["unresolved_after"] == 0
+    assert stats["buy"] == 1
+    slim = lt.slim_dark(rec | {"id": 1, "ultra": False, "prev": 154.40})
+    assert fv.dark_row_visible(slim)
+    assert fv.dark_side(slim)["badge"] == "BUY"
