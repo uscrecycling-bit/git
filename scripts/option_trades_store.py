@@ -24,6 +24,8 @@ from quant_lab import option_combo_names as cn  # noqa: E402
 from quant_lab import option_flow as of  # noqa: E402
 from quant_lab import option_sides as sides  # noqa: E402
 from quant_lab import sip_sessions as ss  # noqa: E402
+from quant_lab.cloud_snapshot_db import merge_trade_rows  # noqa: E402
+from quant_lab.live_record_io import load_day_records  # noqa: E402
 from quant_lab.nbbo_archive import quotes_from_trade_rows, write_quote_archive  # noqa: E402
 from quant_lab.ocim_v3.archive import matches_from_trades, quote_windows, write_archive  # noqa: E402
 from quant_lab.ocim_v3.recording import build_record  # noqa: E402
@@ -182,6 +184,9 @@ def main(argv: list[str]) -> int:
     except Exception as exc:  # noqa: BLE001  报价读不到，明细照存
         quotes, market = {}, []
         print("::warning::盘中报价没读到：", ss.fetch_error(exc))
+    seen = union_live_window(Path(argv[0]), day, seen)
+    quotes = seen.get("quotes") or quotes
+    market = seen.get("market") or market
     got, bad = lm._each(lambda t: rows(t, day, bounds, multi, void, quotes, meta), names())
     d = pd.DataFrame([r for part in got for r in part], columns=COLS).sort_values(["代码", "时间", "合约"])
     existing = Path(argv[0]) / "option_trades" / f"{day}.csv"
@@ -223,6 +228,59 @@ def main(argv: list[str]) -> int:
         print("::error::OCIM-01 归档没有存成：", ss.fetch_error(exc))
         return 1
     return 0
+
+
+def union_live_window(folder: Path, day: str, seen: dict) -> dict:
+    """Union cloud/PC hourly shards already in sqrc-data. Known quotes stay."""
+    root = Path(folder) / "live_window"
+    if not root.is_dir():
+        return seen
+    out = dict(seen)
+    try:
+        extra = load_day_records(root / "ocim01", day)
+    except Exception as exc:  # noqa: BLE001
+        print("::warning::私库小时 OCIM 没读到：", type(exc).__name__)
+        extra = []
+    if extra:
+        out["ocim01"] = merge_trade_rows(list(out.get("ocim01") or []), extra)
+        quotes = dict(out.get("quotes") or {})
+        meta = dict(out.get("meta") or {})
+        for row in extra:
+            try:
+                k = sides.key(row["symbol"], int(row.get("execution_ts") or row.get("ns")), row["price"], row["size"])
+            except (KeyError, TypeError, ValueError):
+                continue
+            if row.get("bid") is not None and row.get("ask") is not None and k not in quotes:
+                quotes[k] = [row.get("bid"), row.get("ask"), row.get("quote_ts")]
+            if k not in meta:
+                meta[k] = {
+                    "bid": row.get("bid"),
+                    "ask": row.get("ask"),
+                    "quote_ns": row.get("quote_ts"),
+                    "quote_lag_ms": row.get("quote_lag_ms"),
+                    "quote_source": row.get("quote_source"),
+                    "nbbo_lean": {"BULL": "bull", "BEAR": "bear", "NEUT": "mid"}.get(row.get("direction"), ""),
+                }
+        out["quotes"] = quotes
+        out["meta"] = meta
+        print(f"私库小时分片并入 {len(extra)} 笔 OCIM")
+    try:
+        nbbo = load_day_records(root / "nbbo", day)
+    except Exception as exc:  # noqa: BLE001
+        print("::warning::私库小时 NBBO 没读到：", type(exc).__name__)
+        nbbo = []
+    if nbbo:
+        quotes = dict(out.get("quotes") or {})
+        for row in nbbo:
+            try:
+                k = sides.key(row["symbol"], int(row["ns"]), row["price"], row["size"])
+            except (KeyError, TypeError, ValueError):
+                continue
+            if row.get("bid") is not None and row.get("ask") is not None and k not in quotes:
+                quotes[k] = [row.get("bid"), row.get("ask"), row.get("quote_ts")]
+        out["quotes"] = quotes
+        print(f"私库小时分片并入 {len(nbbo)} 笔 NBBO")
+    return out
 
 
 def persist_ocim01_archive(folder: Path, day: str, bounds, multi, void, seen: dict) -> dict:

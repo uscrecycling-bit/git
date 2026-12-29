@@ -68,6 +68,7 @@ jobs:
             option_ocim_combos
             option_ocim_quality
             option_nbbo_quotes
+            live_window
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
