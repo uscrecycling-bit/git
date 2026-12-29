@@ -387,6 +387,7 @@ def test_windows_launcher_starts_and_stops_alerts_without_printing_webhook():
     assert "Import-Clixml" in run and "keys.xml" in run
     assert "Start-WindowAlerts" not in update
     assert "window_alerts.py" in update  # stop leftover process on update only
+    assert update.index("Stop-WindowAlerts") < update.index('Copy-Item $app "$app.old"')
     assert "Start-Process" not in winsw or "window_alerts.py" not in winsw
     assert "keys.xml" in winsw
     assert "Start-WindowAlerts" not in setup
