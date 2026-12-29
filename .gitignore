@@ -30,6 +30,7 @@ data/live_window/dark/
 data/live_window/dark_dir/
 data/live_window/crypto/
 feedhandler.log
+data/live_window/shadow_csp/
 
 # Private, user-provided copyrighted or licensed learning material and extracted text
 /knowledge_learning/library/
