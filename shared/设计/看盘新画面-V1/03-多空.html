@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="zh"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>SQRC看盘 设计：03-多空（示例数字）</title>
+<style>
+body{margin:0;background:#0b0f16}
+a{color:#e9eef6;text-decoration:none}a:hover{color:#ffffff}
+a:focus-visible{outline:2px solid #f2c14e;outline-offset:2px}
+.t{border-collapse:separate;border-spacing:0;overflow:clip}
+.t th,.t td{padding:0 0 0 6px;height:32px;border-top:1px solid #1b2431}
+.t thead th{height:24px;border-top:0}
+summary{list-style:none;cursor:pointer}summary::-webkit-details-marker{display:none}
+summary:focus-visible{outline:2px solid #f2c14e;outline-offset:-2px}
+.c{transition:transform .15s}details[open]>summary .c{transform:rotate(90deg)}
+@media (prefers-reduced-motion:reduce){.c{transition:none}}
+.t th:first-child,.t td:first-child{padding-left:16px}
+.t th:last-child,.t td:last-child{padding-right:16px}
+body{display:flex;justify-content:center}</style></head><body>
+
+<div style="width: 390px; min-height: 820px; box-sizing: border-box; background: #0b0f16; color: #e9eef6; font-family: 'PingFang SC','Microsoft YaHei',system-ui,sans-serif; font-variant-numeric: tabular-nums; display: flex; flex-direction: column">
+<div style="padding: 12px 16px 8px; display: flex; align-items: baseline; justify-content: space-between; gap: 12px">
+<h1 style="margin: 0; font-size: 20px; font-weight: 700">多空日历</h1>
+<span style="font-size: 12px; color: #93a1b5">持仓，昨天收盘，万张</span>
+</div>
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); border-top: 1px solid #1f2937; border-bottom: 1px solid #1f2937">
+<div style="padding: 7px 8px 8px 16px; background: #1c1517"><div style="font-size: 12px; color: #ffa79f">空单最多</div><div style="font-size: 19px; font-weight: 700; line-height: 1.2">AAA 1/16</div><div style="font-size: 13px; line-height: 1.3; color: #d5dde9">200 万张，多单的 2 倍</div></div>
+<div style="padding: 7px 12px 8px 12px; background: #101b18"><div style="font-size: 12px; color: #6fe3b5">多单占优</div><div style="font-size: 19px; font-weight: 700; line-height: 1.2">AAA 1/9</div><div style="font-size: 13px; line-height: 1.3; color: #d5dde9">40 万张，空单的 2 倍</div></div>
+</div>
+<details open style="border-top: 1px solid #1f2937">
+<summary style="min-height: 44px; padding: 0 16px; display: flex; align-items: center; gap: 10px"><svg class="c" width="8" height="14" viewBox="0 0 9 16" aria-hidden="true" style="flex: none"><path d="M1 1l7 7-7 7" fill="none" stroke="#93a1b5" stroke-width="2"></path></svg><span style="font-size: 16px; font-weight: 700">AAA</span><span style="margin-left: auto; font-size: 13px; color: #93a1b5; text-align: right">1/16 空单是多单的 2 倍</span></summary>
+<table class="t" style="width: 100%; font-size: 15px">
+<thead><tr><th scope="col" style="width: 20%; text-align: left; font-size: 12px; font-weight: 400; color: #93a1b5">到期日</th><th scope="col" style="width: 18%; text-align: right; font-size: 12px; font-weight: 400; color: #ffa79f">空单 Put</th><th scope="col" style="width: 19%; text-align: right; font-size: 12px; font-weight: 400; color: #6fe3b5">多单 Call</th><th scope="col" style="width: 26%; text-align: left; font-size: 12px; font-weight: 400; color: #93a1b5"><div style="padding-left: 8px">谁多</div></th><th scope="col" style="width: 17%; text-align: right; font-size: 12px; font-weight: 400; color: #93a1b5">空 / 多</th></tr></thead>
+<tbody>
+<tr><th scope="row" style="text-align: left; font-weight: 600">1/2</th><td style="text-align: right">60</td><td style="text-align: right">50</td><td style="text-align: left"><div style="margin-left: 8px; display: flex; gap: 2px; height: 8px"><div style="width: 55%; background: #c9574f; border-radius: 4px 0 0 4px"></div><div style="flex: 1; background: #2f9e76; border-radius: 0 4px 4px 0"></div></div></td><td style="text-align: right">1.2</td></tr>
+<tr><th scope="row" style="text-align: left; font-weight: 600">1/9</th><td style="text-align: right">20</td><td style="text-align: right">40</td><td style="text-align: left"><div style="margin-left: 8px; display: flex; gap: 2px; height: 8px"><div style="width: 33%; background: #c9574f; border-radius: 4px 0 0 4px"></div><div style="flex: 1; background: #2f9e76; border-radius: 0 4px 4px 0"></div></div></td><td style="text-align: right">0.5</td></tr>
+<tr><th scope="row" style="text-align: left; font-weight: 600; background: #2a2210">1/16</th><td style="text-align: right; background: #2a2210">200</td><td style="text-align: right; background: #2a2210">100</td><td style="text-align: left; background: #2a2210"><div style="margin-left: 8px; display: flex; gap: 2px; height: 8px"><div style="width: 67%; background: #c9574f; border-radius: 4px 0 0 4px"></div><div style="flex: 1; background: #2f9e76; border-radius: 0 4px 4px 0"></div></div></td><td style="text-align: right; background: #2a2210">2.0</td></tr>
+<tr><th scope="row" style="text-align: left; font-weight: 600">1/30</th><td style="text-align: right">30</td><td style="text-align: right">30</td><td style="text-align: left"><div style="margin-left: 8px; display: flex; gap: 2px; height: 8px"><div style="width: 50%; background: #c9574f; border-radius: 4px 0 0 4px"></div><div style="flex: 1; background: #2f9e76; border-radius: 0 4px 4px 0"></div></div></td><td style="text-align: right">1.0</td></tr>
+<tr><th scope="row" style="text-align: left; font-weight: 600">2/20</th><td style="text-align: right">80</td><td style="text-align: right">20</td><td style="text-align: left"><div style="margin-left: 8px; display: flex; gap: 2px; height: 8px"><div style="width: 80%; background: #c9574f; border-radius: 4px 0 0 4px"></div><div style="flex: 1; background: #2f9e76; border-radius: 0 4px 4px 0"></div></div></td><td style="text-align: right">4.0</td></tr>
+<tr><th scope="row" style="text-align: left; font-weight: 600">3/20</th><td style="text-align: right">90</td><td style="text-align: right">60</td><td style="text-align: left"><div style="margin-left: 8px; display: flex; gap: 2px; height: 8px"><div style="width: 60%; background: #c9574f; border-radius: 4px 0 0 4px"></div><div style="flex: 1; background: #2f9e76; border-radius: 0 4px 4px 0"></div></div></td><td style="text-align: right">1.5</td></tr>
+</tbody>
+</table>
+</details>
+<details open style="border-top: 1px solid #1f2937">
+<summary style="min-height: 44px; padding: 0 16px; display: flex; align-items: center; gap: 10px"><svg class="c" width="8" height="14" viewBox="0 0 9 16" aria-hidden="true" style="flex: none"><path d="M1 1l7 7-7 7" fill="none" stroke="#93a1b5" stroke-width="2"></path></svg><span style="font-size: 16px; font-weight: 700">BBB</span><span style="margin-left: auto; font-size: 13px; color: #93a1b5; text-align: right">1/16 多空差不多</span></summary>
+<table class="t" style="width: 100%; font-size: 15px">
+<thead><tr><th scope="col" style="width: 20%; text-align: left; font-size: 12px; font-weight: 400; color: #93a1b5">到期日</th><th scope="col" style="width: 18%; text-align: right; font-size: 12px; font-weight: 400; color: #ffa79f">空单 Put</th><th scope="col" style="width: 19%; text-align: right; font-size: 12px; font-weight: 400; color: #6fe3b5">多单 Call</th><th scope="col" style="width: 26%; text-align: left; font-size: 12px; font-weight: 400; color: #93a1b5"><div style="padding-left: 8px">谁多</div></th><th scope="col" style="width: 17%; text-align: right; font-size: 12px; font-weight: 400; color: #93a1b5">空 / 多</th></tr></thead>
+<tbody>
+<tr><th scope="row" style="text-align: left; font-weight: 600">1/16</th><td style="text-align: right">100</td><td style="text-align: right">100</td><td style="text-align: left"><div style="margin-left: 8px; display: flex; gap: 2px; height: 8px"><div style="width: 50%; background: #c9574f; border-radius: 4px 0 0 4px"></div><div style="flex: 1; background: #2f9e76; border-radius: 0 4px 4px 0"></div></div></td><td style="text-align: right">1.0</td></tr>
+<tr><th scope="row" style="text-align: left; font-weight: 600">2/20</th><td style="text-align: right">40</td><td style="text-align: right">30</td><td style="text-align: left"><div style="margin-left: 8px; display: flex; gap: 2px; height: 8px"><div style="width: 57%; background: #c9574f; border-radius: 4px 0 0 4px"></div><div style="flex: 1; background: #2f9e76; border-radius: 0 4px 4px 0"></div></div></td><td style="text-align: right">1.3</td></tr>
+</tbody>
+</table>
+</details>
+<details style="border-top: 1px solid #1f2937">
+<summary style="min-height: 44px; padding: 0 16px; display: flex; align-items: center; gap: 10px"><svg class="c" width="8" height="14" viewBox="0 0 9 16" aria-hidden="true" style="flex: none"><path d="M1 1l7 7-7 7" fill="none" stroke="#93a1b5" stroke-width="2"></path></svg><span style="font-size: 16px; font-weight: 700">AAA 1/16 集中价位</span><span style="margin-left: auto; font-size: 13px; color: #93a1b5; text-align: right">空 90，多 110</span></summary>
+<table class="t" style="width: 100%; font-size: 15px">
+<thead><tr><th scope="col" style="width: 25%; text-align: left; font-size: 12px; font-weight: 400; color: #ffa79f">空单价位</th><th scope="col" style="width: 23%; text-align: right; font-size: 12px; font-weight: 400; color: #93a1b5">万张</th><th scope="col" style="width: 29%; text-align: right; font-size: 12px; font-weight: 400; color: #6fe3b5">多单价位</th><th scope="col" style="width: 23%; text-align: right; font-size: 12px; font-weight: 400; color: #93a1b5">万张</th></tr></thead>
+<tbody>
+<tr><th scope="row" style="text-align: left; font-weight: 600">90</th><td style="text-align: right">6.0</td><td style="text-align: right">110</td><td style="text-align: right">7.0</td></tr>
+<tr><th scope="row" style="text-align: left; font-weight: 600">85</th><td style="text-align: right">5.0</td><td style="text-align: right">115</td><td style="text-align: right">6.0</td></tr>
+<tr><th scope="row" style="text-align: left; font-weight: 600">80</th><td style="text-align: right">4.0</td><td style="text-align: right">120</td><td style="text-align: right">5.0</td></tr>
+<tr><th scope="row" style="text-align: left; font-weight: 600">95</th><td style="text-align: right">3.0</td><td style="text-align: right">105</td><td style="text-align: right">4.0</td></tr>
+</tbody>
+</table>
+</details>
+<div style="padding: 8px 16px 12px; border-top: 1px solid #1b2431; font-size: 13px; line-height: 1.4; color: #93a1b5">空单多不等于看跌，很多是给股票买保险；多单里也有卖 Call 收租的。</div>
+<nav style="margin-top: auto; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); border-top: 1px solid #1f2937; background: #101722">
+<a href="01-大单.html" style="min-height: 50px; display: flex; align-items: center; justify-content: center; font-size: 15px; color: #b9c4d4">大单</a>
+<a href="02-个股.html" style="min-height: 50px; display: flex; align-items: center; justify-content: center; font-size: 15px; color: #b9c4d4">个股</a>
+<a href="03-多空.html" aria-current="page" style="min-height: 50px; display: flex; align-items: center; justify-content: center; font-size: 15px; font-weight: 700; color: #f2c14e">多空</a>
+<a href="04-暗池.html" style="min-height: 50px; display: flex; align-items: center; justify-content: center; font-size: 15px; color: #b9c4d4">暗池</a>
+<a href="05-更多.html" style="min-height: 50px; display: flex; align-items: center; justify-content: center; font-size: 15px; color: #b9c4d4">更多</a>
+</nav>
+</div>
+
+</body></html>
