@@ -1,0 +1,26 @@
+<service>
+  <id>SQRCCrypto</id>
+  <name>SQRC加密录制</name>
+  <description>Optional Binance BTC/ETH recorder. The wrapper exits cleanly when scripts\crypto_recorder.py is absent.</description>
+  <executable>powershell.exe</executable>
+  <arguments>-NoProfile -ExecutionPolicy Bypass -File "__WRAPPER__"</arguments>
+  <workingdirectory>__APP__</workingdirectory>
+  <startmode>Automatic</startmode>
+  <delayedAutoStart>true</delayedAutoStart>
+  <stoptimeout>8 sec</stoptimeout>
+  <onfailure action="restart" delay="5 sec"/>
+  <onfailure action="restart" delay="15 sec"/>
+  <onfailure action="restart" delay="30 sec"/>
+  <onfailure action="restart" delay="60 sec"/>
+  <resetfailure>1 hour</resetfailure>
+  <logpath>__LOGS__</logpath>
+  <log mode="roll-by-size">
+    <sizeThreshold>10240</sizeThreshold>
+    <keepFiles>8</keepFiles>
+  </log>
+  <env name="PYTHONUTF8" value="1"/>
+  <env name="PYTHONUNBUFFERED" value="1"/>
+  <env name="PYTHONDONTWRITEBYTECODE" value="1"/>
+  <env name="CRYPTO_RECORD_FUTURES" value="1"/>
+  <env name="SQRC_HOME" value="__HOME__"/>
+</service>

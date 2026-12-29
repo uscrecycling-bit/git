@@ -1705,7 +1705,8 @@ def main() -> int:
     threading.Thread(target=s.serve_forever, daemon=True).start()
     print(f"窗口地址 http://127.0.0.1:{s.server_port}", flush=True)
     phone = bool(os.environ.get("WINDOW_HOST")) and not a.demo  # 手机也要看：盘中一直开着
-    while time.time() - s.last < IDLE or (phone and source.active()):
+    keep = os.environ.get("LIVE_WINDOW_KEEP", "").strip().lower() in {"1", "true", "yes"}
+    while keep or time.time() - s.last < IDLE or (phone and source.active()):
         time.sleep(5)
     return 0
 

@@ -276,7 +276,7 @@ def persist_ocim01_archive(folder: Path, day: str, bounds, multi, void, seen: di
                 )
                 trades.append(rec)
     raw_quotes = quotes
-    windowed = quote_windows(raw_quotes, trades) if raw_quotes else []
+    windowed = quote_windows(raw_quotes, trades, large_only=True) if raw_quotes else []
     archive_quotes = windowed if windowed else raw_quotes
     seen["quote_events"] = []
     quotes = None
