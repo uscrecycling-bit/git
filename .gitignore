@@ -20,6 +20,12 @@ memray-*.bin
 data/fear_greed/history_stocks.parquet
 data/live_window/watchlist.json
 data/live_window/watchlist.json.tmp
+data/live_window/alerts.json
+data/live_window/alerts.json.tmp
+data/live_window/alert_notices.json
+data/live_window/alert_state.json
+data/live_window/alerts-out.log
+data/live_window/alerts-error.log
 data/live_window/nbbo/
 data/live_window/nbbo_quotes/
 data/live_window/ocim01/

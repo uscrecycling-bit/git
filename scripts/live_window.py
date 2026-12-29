@@ -1645,6 +1645,40 @@ def ensure_crypto_recorder() -> None:
         return
 
 
+def ensure_window_alerts(port: int) -> None:
+    """Start the detached alert reader. Failures stay local and never stop 8765."""
+    if os.environ.get("WINDOW_ALERTS", "1").strip().lower() in {"0", "false", "no", "off"}:
+        return
+    try:
+        script = ROOT / "scripts" / "window_alerts.py"
+        if not script.is_file():
+            return
+        kwargs = {}
+        if os.name == "nt":
+            kwargs["creationflags"] = 0x00000008 | 0x00000200  # DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP
+        else:
+            kwargs["start_new_session"] = True
+        log_dir = ROOT / "data" / "live_window"
+        log_dir.mkdir(parents=True, exist_ok=True)
+        out = open(log_dir / "alerts-out.log", "ab")  # noqa: SIM115
+        err = open(log_dir / "alerts-error.log", "ab")  # noqa: SIM115
+        subprocess.Popen(  # noqa: S603
+            [
+                sys.executable,
+                str(script),
+                "--base", f"http://127.0.0.1:{int(port)}",
+                "--parent-pid", str(os.getpid()),
+            ],
+            cwd=str(ROOT),
+            stdout=out,
+            stderr=err,
+            stdin=subprocess.DEVNULL,
+            **kwargs,
+        )
+    except Exception:  # noqa: BLE001
+        return
+
+
 def oi_walls_payload(symbols: list[str] | None = None) -> dict:
     """Call/Put Wall = 近 60 天到期里未平仓最多的行权价。只读仓库 options_chain 汇总，缺文件或缺字段就留空，不补造。"""
     import csv
@@ -1816,6 +1850,7 @@ KANPAN_API_PATHS = (
     "/api/watchlist", "/api/state", "/api/crypto", "/api/history", "/api/history/days",
     "/api/oi_change", "/api/dark_flow_history", "/api/ticker_overview", "/api/flow_history",
     "/api/quote_coverage", "/api/stream_health", "/api/bars",
+    "/api/alerts", "/api/alert_notices",
 )
 
 
@@ -1897,7 +1932,8 @@ def server(source, port: int) -> ThreadingHTTPServer:
                 n = int(self.headers.get("Content-Length") or 0)
             except ValueError:
                 n = 0
-            if n <= 0 or n > 4096:
+            limit = 16384 if self.path.split("?", 1)[0] == "/api/alerts" else 4096
+            if n <= 0 or n > limit:
                 return {}
             try:
                 doc = json.loads(self.rfile.read(n).decode("utf-8"))
@@ -1961,6 +1997,12 @@ def server(source, port: int) -> ThreadingHTTPServer:
             if path0 == "/api/stream_health":
                 got = stream_health_payload(source)
                 return self.reply(200, "application/json", json.dumps(got, ensure_ascii=False, separators=(",", ":")).encode())
+            if path0 == "/api/alerts":
+                from quant_lab.window_alerts import load_config
+                return self.reply(200, "application/json", json.dumps(load_config(ROOT), ensure_ascii=False).encode())
+            if path0 == "/api/alert_notices":
+                from quant_lab.window_alerts import load_notices
+                return self.reply(200, "application/json", json.dumps(load_notices(ROOT), ensure_ascii=False).encode())
             if path0 == "/api/bars":
                 from urllib.parse import parse_qs, urlsplit
                 q = parse_qs(urlsplit(self.path).query)
@@ -2002,6 +2044,10 @@ def server(source, port: int) -> ThreadingHTTPServer:
                 return self.reply(code, "application/json", json.dumps(got, ensure_ascii=False).encode())
             if path == "/api/watchlist/reset":
                 return self.reply(200, "application/json", json.dumps(reset_watchlist(), ensure_ascii=False).encode())
+            if path == "/api/alerts":
+                from quant_lab.window_alerts import save_config
+                got = save_config(body, ROOT)
+                return self.reply(200, "application/json", json.dumps(got | {"ok": True}, ensure_ascii=False).encode())
             return self.reply(404, "text/plain", b"")
 
         def do_DELETE(self):
@@ -2230,6 +2276,7 @@ def main() -> int:
     if not a.demo:
         source.start(threading.Event())
         ensure_crypto_recorder()  # separate process; a crypto crash must not stop 8765
+        ensure_window_alerts(s.server_port)  # separate process; only reads /data
     threading.Thread(target=s.serve_forever, daemon=True).start()
     print(f"窗口地址 http://127.0.0.1:{s.server_port}", flush=True)
     phone = bool(os.environ.get("WINDOW_HOST")) and not a.demo  # 手机也要看：盘中一直开着
