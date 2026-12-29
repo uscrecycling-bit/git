@@ -1,0 +1,21 @@
+name: 临时：Windows 压测
+on:
+  push:
+    branches: [claude/tmp-kp7-win]
+permissions:
+  contents: read
+jobs:
+  bench:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    env: {PYTHONUTF8: "1"}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install -q -r windows/window-requirements.txt pytest
+      - run: python -m pytest -q tests/test_kp7_review_fixes.py tests/test_opra_reader_proc.py
+        continue-on-error: true
+      - run: |
+          python scripts/kp7_live_window_benchmark.py --duration-s 180 --out-json k.json
+          type k.json
