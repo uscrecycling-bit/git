@@ -14,8 +14,8 @@ def test_five_tabs_and_rank_keeps_top5_and_totals():
     assert HTML.count("<script") == 1
     for label in (">Options<", ">排行<", ">Dark Pool<", ">Crypto<"):
         assert label in HTML
-    assert 'data-t="r"' in HTML and 'data-t="a"' not in HTML and ">报警<" not in HTML
-    assert 'id="aibtn"' in HTML and 'id="aisheet"' in HTML and "function openAI(" in HTML
+    assert 'data-t="r"' in HTML and 'data-t="a"' in HTML and ">报警<" not in HTML
+    assert 'id="aibtn"' not in HTML and 'id="saichat"' in HTML and "function openAI(" in HTML
     assert 'id="opin"' not in HTML and 'id="qchips"' in HTML
     assert 'data-tab="o"' in HTML
     assert 'id="top5"' in HTML

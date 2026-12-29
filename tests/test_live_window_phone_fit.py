@@ -8,8 +8,9 @@ HTML = (ROOT / "scripts" / "live_window.html").read_text(encoding="utf-8")
 
 
 def test_phone_tabs_fit_and_lists_do_not_overflow():
-    assert HTML.count('data-t="c"') >= 2 and ">Crypto<" in HTML
-    assert ">Options<" in HTML and ">排行<" in HTML and ">Dark Pool<" in HTML
+    assert HTML.count('data-t="c"') >= 2 and ">加密<" in HTML
+    assert ">期权<" in HTML and ">排行<" in HTML and ">暗池<" in HTML and 'data-t="a"' in HTML
+    assert 'id="aibtn"' not in HTML
     assert "overflow-x:hidden" in HTML
     assert "#tabs button{flex:1 1 0;min-width:0" in HTML
     assert "height:44px" in HTML

@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#0a0f18"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black"><meta name="apple-mobile-web-app-title" content="SQRC看盘"><title>SQRC看盘</title>
+<html lang="zh"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content"><meta name="theme-color" content="#0a0f18"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black"><meta name="apple-mobile-web-app-title" content="SQRC看盘"><title>SQRC看盘</title>
 <link rel="stylesheet" href="/vendor/perspective/viewer/dist/css/pro-dark.css">
 <link rel="stylesheet" href="/vendor/perspective/viewer-datagrid/dist/css/perspective-viewer-datagrid.css">
 <style>
@@ -39,11 +39,13 @@ main[data-tab=d] #so,main[data-tab=o] #sd,main[data-tab=t] #so,main[data-tab=t] 
 main[data-tab=d] #so,main[data-tab=o] #sd{display:none}
 main[data-tab=d] #scrypto,main[data-tab=o] #scrypto,main[data-tab=t] #scrypto{display:none}
 main[data-tab=c] #so,main[data-tab=c] #sd{display:none}
-#scrypto,#srank{display:none}
+#scrypto,#srank,#saichat{display:none}
 main[data-tab=c] #scrypto{display:flex}
 main[data-tab=r] #so,main[data-tab=r] #sd,main[data-tab=r] #scrypto{display:none}
 main[data-tab=r] #srank{display:flex}
-main[data-tab=o] #srank,main[data-tab=d] #srank,main[data-tab=c] #srank{display:none}
+main[data-tab=o] #srank,main[data-tab=d] #srank,main[data-tab=c] #srank,main[data-tab=a] #srank{display:none}
+main[data-tab=a] #so,main[data-tab=a] #sd,main[data-tab=a] #scrypto,main[data-tab=a] #srank{display:none}
+main[data-tab=a] #saichat{display:flex}
 #tide,#tksum{display:none}
 main[data-tab=o] ~ #tide,body[data-tab=o] #tide{display:block}
 #tksum{display:none!important}
@@ -240,18 +242,15 @@ main[data-tab=r] #top5:not([hidden]){display:block;padding:4px 2px 8px}
 main[data-tab=r] #srank .sum{display:block;max-height:none;border:0}
 .src-line{color:var(--dim);font-size:11px;margin:0 0 6px}
 #tabs button.on{border-radius:8px;background:#1e293b;color:var(--fg)}
-#aibtn{flex:none;min-height:44px;min-width:44px;border-radius:999px;font-weight:800}
-#aisheet{position:fixed;inset:0;z-index:55;background:rgba(0,0,0,.5);display:flex;align-items:flex-end;justify-content:center}
-#aisheet[hidden]{display:none!important}
-#aicard{width:100%;max-width:520px;max-height:78dvh;display:flex;flex-direction:column;gap:8px;background:#111827;border-radius:16px 16px 0 0;padding:12px 12px calc(12px + env(safe-area-inset-bottom))}
+#saichat{flex:1;min-height:0;flex-direction:column;gap:6px;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px}
 .aih{display:flex;align-items:center;justify-content:space-between}
-.aih button,#aiform button{min-height:44px;border-radius:999px}
-#ailog{flex:1;min-height:120px;overflow:auto;display:flex;flex-direction:column;gap:8px}
+#aiform button{min-height:44px;border-radius:999px}
+#ailog{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column;gap:8px;-webkit-overflow-scrolling:touch}
 #ailog .me,#ailog .bot{padding:8px 10px;border-radius:12px;white-space:pre-wrap}
 #ailog .me{align-self:flex-end;background:#1e293b}
 #ailog .bot{align-self:flex-start;background:#0e1520}
-#aiform{display:flex;gap:6px}
-#aiform input{flex:1;min-height:44px;background:#0e1318;border:1px solid var(--line);border-radius:12px;padding:0 10px}
+#aiform{display:flex;gap:6px;flex:none;padding-bottom:env(safe-area-inset-bottom)}
+#aiform input{flex:1;min-height:44px;background:#0e1318;border:1px solid var(--line);border-radius:12px;padding:0 10px;font-size:16px}
 #so .list table,#sd .list table{width:100%;min-width:0;max-width:100%;table-layout:fixed}
 #olist,#dlist{overflow-x:hidden}
 #olist td{max-width:100%;overflow:hidden}
@@ -362,14 +361,13 @@ html,body{max-width:100%;overflow-x:hidden}
 <h1>SQRC看盘</h1>
 <button type="button" id="watchbtn" title="查看、添加或删除自选股">自选股 (0) ▾</button>
 <button type="button" id="pickflag" hidden title="清除股票筛选"></button>
-<button type="button" id="aibtn" title="打开 SQRC BOT">AI</button>
 <span id="histbar" aria-label="交易日"><button type="button" id="histlive" class="on" title="回到实时">实时</button><button type="button" id="histprev" title="上一日">‹</button><select id="histday" aria-label="选择交易日"><option value="">日期</option></select><button type="button" id="histnext" title="下一日">›</button><span id="histbadge"></span></span>
 <span id="state">正在连接…</span>
 <span id="index" aria-label="大盘指数"></span>
 <nav><button type="button" id="fall" class="on" title="显示全部股票">全部</button><button type="button" id="fw" title="只看自选股">自选</button><button id="top" title="只看 SPY、QQQ、IWM、SMH、TSLA、SPCX，声音也只为它们响">重点</button><button id="act" title="只看方向清晰（中/高置信）、非场内对敲、报价新鲜且金额 ≥1000 万的大单">异常大单</button><button id="filters" aria-expanded="false" aria-controls="fmore" title="展开或收起更多筛选和设置">筛选<span id="fbadge"></span></button><span id="fmore"><button id="nofr" title="隐藏场内 FLOOR、对敲 CROSS 和展期/移仓的期权单；净流柱同步更新">藏场内/展期</button><button id="oneleg" title="只看只有一条腿的期权单，隐藏多腿价差等组合；不影响暗池">仅单腿</button><button id="byamt" title="按金额从大到小排；关闭时按时间，最新在前">按金额</button><select id="pick" aria-label="选股票"><option value="">全部股票</option></select><button id="sound">声音：关</button></span></nav>
 </header>
 <div id="stickynav"><div id="mkt" hidden aria-label="大盘状态"><div id="mktpills"></div><div id="mktgex" hidden aria-label="SPY Gamma"></div></div>
-<div id="tabs"><button data-t="o" class="on">Options</button><button data-t="r">排行</button><button data-t="d">Dark Pool</button><button data-t="c">Crypto</button></div></div>
+<div id="tabs"><button data-t="o" class="on">期权</button><button data-t="r">排行</button><button data-t="d">暗池</button><button data-t="c">加密</button><button data-t="a">AI</button></div></div>
 <div id="tide" aria-label="Bull vs bear premium">
 <div class="tide-bar" id="tidebar" aria-hidden="true"><i class="c" id="tidebullbar" style="width:50%"></i><i class="p" id="tidebearbar" style="width:50%"></i></div>
 <div class="tide-sub"><span class="up" id="tidebull">BULL —</span><span class="down" id="tidebear">BEAR —</span><b id="tidenet" class="num">—</b></div>
@@ -382,6 +380,7 @@ html,body{max-width:100%;overflow-x:hidden}
 <button type="button" data-t="r">排行</button>
 <button type="button" data-t="d">Dark Pool</button>
 <button type="button" data-t="c">Crypto</button>
+<button type="button" data-t="a">AI</button>
 </aside>
 <main data-tab="o">
 <div id="oichg" hidden></div>
@@ -429,16 +428,15 @@ html,body{max-width:100%;overflow-x:hidden}
 <div id="cryptosum">crypto offline</div>
 <div class="list" id="cryptolist"><table id="cryptotable"><thead><tr><th>Time ET</th><th>Symbol</th><th class="r">Price</th><th class="r">Notional</th><th>Side</th></tr></thead><tbody id="cryptobody"></tbody></table></div>
 </section>
-</main>
-</div>
-<div id="aisheet" hidden>
-<div id="aicard" role="dialog" aria-modal="true" aria-label="SQRC BOT">
-<div class="aih"><b>SQRC BOT</b><button type="button" id="aiclosed">关闭</button></div>
+<section id="saichat" aria-label="SQRC BOT">
+<div class="aih"><b>SQRC BOT</b></div>
 <div id="aistat" class="dim">正在连接…</div>
 <div id="aialerts" class="dim"></div>
 <div id="ailog"></div>
-<form id="aiform"><input id="aiin" maxlength="500" placeholder="问 SQRC BOT" autocomplete="off"><button type="submit">发送</button></form>
-</div></div>
+<form id="aiform"><input id="aiin" maxlength="500" placeholder="问 SQRC BOT" autocomplete="off" enterkeyhint="send"><button type="submit">发送</button></form>
+</section>
+</main>
+</div>
 <footer>Alpaca OPRA/SIP · Binance · 观察用，不构成投资建议<a href="?chart=1" id="chartlink" hidden>价格图</a></footer>
 <div id="ov" hidden><div id="ovcard" role="dialog" aria-modal="true" aria-labelledby="ovtitle"></div></div>
 <script>
@@ -1079,9 +1077,9 @@ $('ot').onkeydown=e=>{if(e.key==='Enter'||e.key===' '){const tr=e.target.closest
 ['o','d'].forEach(k=>$(k).onclick=e=>{if(e.target.closest('[data-ov]'))return;const t=e.target.closest('tr[data-id]');if(!t)return;if(k==='o'&&t.dataset.combo){const id=t.dataset.combo;if(openCombo.has(id))openCombo.delete(id);else openCombo.add(id);redraw();return}show(Number(t.dataset.id),k)});
 $('pick').onchange=e=>{pick=e.target.value;redraw();badge()};
 $('sound').onclick=e=>{sound=!sound;if(sound){ctx=ctx||new AudioContext();ctx.resume();beep()}e.target.textContent='声音：'+(sound?'开':'关');e.target.classList.toggle('on',sound);badge()};
-function setTab(t){t=t==='o'||t==='d'||t==='c'||t==='r'?t:'o';document.querySelectorAll('#tabs button,#sidenav button').forEach(x=>x.classList.toggle('on',x.dataset.t===t));const m=document.querySelector('main');if(m)m.dataset.tab=t;document.body.dataset.tab=t;try{localStorage.setItem('sqrc_kanpan_tab',t)}catch(e){}if(typeof pspResize==='function')requestAnimationFrame(()=>pspResize())}
+function setTab(t){if(t==='ai')t='a';t=t==='o'||t==='d'||t==='c'||t==='r'||t==='a'?t:'o';document.querySelectorAll('#tabs button,#sidenav button').forEach(x=>x.classList.toggle('on',x.dataset.t===t));const m=document.querySelector('main');if(m)m.dataset.tab=t;document.body.dataset.tab=t;try{localStorage.setItem('sqrc_kanpan_tab',t)}catch(e){}if(t==='a'&&typeof openAI==='function')openAI();if(typeof pspResize==='function')requestAnimationFrame(()=>pspResize())}
 document.querySelectorAll('#tabs button,#sidenav button').forEach(b=>b.onclick=()=>setTab(b.dataset.t));
-try{const q=new URLSearchParams(location.search).get('view');setTab(q||localStorage.getItem('sqrc_kanpan_tab')||'o')}catch(e){setTab('o')}
+try{const p=new URLSearchParams(location.search);const q=p.get('ai')==='1'?'a':p.get('view');setTab(q||localStorage.getItem('sqrc_kanpan_tab')||'o')}catch(e){setTab('o')}
 bindTapeScroll('o');bindTapeScroll('d');bindTapeScroll('c');
 function cryptoAge(ts){if(ts==null||!isFinite(Number(ts)))return '';const sec=Math.max(0,Math.round(Date.now()/1000-Number(ts)));return sec<90?sec+'s':Math.round(sec/60)+'m'}
 function tapeClock(t){return String(t||'').replace(/\s*ET$/i,'').slice(0,8)}
@@ -1550,8 +1548,9 @@ async function botHealth(){
  }
  return {ok:false,error:last||'health failed'};
 }
+let aiReady=false;
 async function openAI(){
- const sheet=$('aisheet');if(!sheet)return;sheet.hidden=false;$('ailog').replaceChildren();$('aialerts').textContent='';
+ if(aiReady)return;aiReady=true;
  aiNote('正在连接…');
  const health=await botHealth();
  if(health.ok)aiNote('已连接');
@@ -1560,11 +1559,7 @@ async function openAI(){
   if(a.ok&&st&&st.ok!==false)$('aialerts').textContent='Alerts · unusual options '+(st.unusual_options||0)+' · unusual dark '+(st.unusual_dark||0)+(st.last_run_at?' · '+etStamp(st.last_run_at):'');
  }catch(e){$('aialerts').textContent=''}
 }
-function closeAI(){const sheet=$('aisheet');if(sheet)sheet.hidden=true}
-if($('aibtn'))$('aibtn').onclick=openAI;
-try{if(new URLSearchParams(location.search).get('ai')==='1')openAI()}catch(e){}
-if($('aiclosed'))$('aiclosed').onclick=closeAI;
-if($('aisheet'))$('aisheet').onclick=e=>{if(e.target===$('aisheet'))closeAI()};
+if(window.visualViewport){visualViewport.addEventListener('resize',()=>{if(document.body.dataset.tab==='a'&&$('ailog'))$('ailog').scrollTop=$('ailog').scrollHeight})}
 if($('aiform'))$('aiform').onsubmit=async e=>{
  e.preventDefault();const msg=($('aiin').value||'').trim();if(!msg)return;
  aiLine('me',msg);$('aiin').value='';aiNote('正在回答…');

@@ -20,3 +20,7 @@ def test_ai_sheet_health_retry_and_send_not_blocked():
     assert "etStamp(st.last_run_at)" in HTML
     assert "sqrc_kanpan_ai_session" in HTML
     assert "BOT_TIMEOUT = 8.0" in PY
+    assert 'id="aibtn"' not in HTML
+    assert 'data-t="a"' in HTML and 'id="saichat"' in HTML
+    assert "view" in HTML and "ai')==='1'" in HTML
+    assert "interactive-widget=resizes-content" in HTML
