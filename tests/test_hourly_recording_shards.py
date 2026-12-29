@@ -166,8 +166,9 @@ def test_crash_leaves_plain_and_startup_sweep_compresses(tmp_path):
     assert [r["trade_id"] for r in rows] == ["t1", "t2"]
     sweep_finished_shards(tmp_path)
     assert wait_compress()
+    # Unreadable compressed sibling: fail closed, keep the plain shard.
+    assert plain.is_file()
     assert (tmp_path / DAY / "10.jsonl.zst").is_file()
-    assert not plain.exists()
     assert not (tmp_path / DAY / "10.jsonl.zst.tmp").exists()
     assert [r["trade_id"] for r in load_day_records(tmp_path, DAY)] == ["t1", "t2"]
 
