@@ -1,5 +1,6 @@
 # 收盘后把期权大单（option_trades/，含盘中录到的买卖价）和暗池大单（darkpool_trades/）逐笔存进私库 sqrc-data。公开库和日志不留数据。
 # 盘中每个整点 15 分只存期权明细、完整单子和 OCIM-01；收盘后三次全量（期权 + 暗池 + OI）保持不变。
+# 归档 Python 步骤默认用 Memray 记录分配点（不开 --native）；分析失败时回退到原来的 python 调用，不改归档结果。
 name: 大单明细存私库
 
 on:
@@ -12,6 +13,14 @@ on:
         description: "只存期权（明细 + 完整单子 + OCIM），跳过暗池和 OI"
         type: boolean
         default: false
+      memray_profile:
+        description: "用 Memray 记录归档内存（关掉则按原样运行；定时任务默认开启）"
+        type: boolean
+        default: true
+      memray_profile_native:
+        description: "Memray 同时记录原生 C/C++ 栈（开销更大；内存紧张或上次 OOM 时仍关闭）"
+        type: boolean
+        default: false
   schedule:
     # 三次尝试，GitHub 定时常晚到；提前收盘的日子也适用。要在当天跑，报价文件只留 1 天
     - cron: "41 16,18,21 * * 1-5"
@@ -22,7 +31,7 @@ on:
 
 permissions:
   contents: read
-  actions: read  # 读 option-sides.yml 录下的报价
+  actions: read  # 读 option-sides.yml 录下的报价，以及上次归档是否 OOM
 
 concurrency:
   group: option-trades-store
@@ -32,6 +41,13 @@ jobs:
   store:
     runs-on: ubuntu-latest
     timeout-minutes: 240
+    env:
+      MEMRAY_OUT_DIR: memray-out
+      # 定时任务默认开启；手动运行可关掉。inputs.memray_profile 在 schedule 上为空，不能当成 false。
+      MEMRAY_PROFILE: ${{ github.event_name == 'workflow_dispatch' && inputs.memray_profile == false && '0' || '1' }}
+      # --native 默认关闭；只有手动勾选 memray_profile_native 才打开。
+      MEMRAY_NATIVE: ${{ github.event_name == 'workflow_dispatch' && inputs.memray_profile_native == true && '1' || '0' }}
+      MEMRAY_AGGREGATE: "0"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
@@ -54,6 +70,23 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install -q pandas numpy requests pyarrow
+      - name: 安装 Memray
+        run: |
+          mkdir -p "$MEMRAY_OUT_DIR"
+          if [ "$MEMRAY_PROFILE" != "1" ]; then
+            echo "Memray profiling disabled"
+            exit 0
+          fi
+          if ! pip install -q memray; then
+            echo "::warning::memray 安装失败，归档按原样运行"
+            echo "MEMRAY_PROFILE=0" >> "$GITHUB_ENV"
+            exit 0
+          fi
+      - name: 评估 Memray 开销
+        if: env.MEMRAY_PROFILE == '1'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python scripts/memray_archive_run.py --prepare
       - name: 取数
         env:
           APCA_API_KEY_ID: ${{ secrets.APCA_API_KEY_ID }}
@@ -71,16 +104,33 @@ jobs:
           options_only=0
           case "$OPTIONS_ONLY" in true|True|TRUE|1) options_only=1 ;; esac
           [ "$SCHEDULE" = "15 10-16 * * 1-5" ] && options_only=1
+          run_archive() {
+            python scripts/memray_archive_run.py "$@"
+          }
           if [ "$options_only" = "1" ]; then
-            python scripts/option_trades_store.py private || bad=1
-            python scripts/option_tickets_store.py private || bad=1  # 组合合成一张，写成完整单子
+            run_archive option_trades scripts/option_trades_store.py private || bad=1
+            run_archive option_tickets scripts/option_tickets_store.py private || bad=1  # 组合合成一张，写成完整单子
           else
-            [ -n "$DARK_DAY" ] || python scripts/option_trades_store.py private || bad=1
-            [ -n "$DARK_DAY" ] || python scripts/option_tickets_store.py private || bad=1  # 组合合成一张，写成完整单子
-            python scripts/dark_trades_store.py private "$DARK_DAY" || bad=1
-            python scripts/option_oi_track.py private || bad=1  # 记下 OI 底数，第二天早上对比
+            [ -n "$DARK_DAY" ] || run_archive option_trades scripts/option_trades_store.py private || bad=1
+            [ -n "$DARK_DAY" ] || run_archive option_tickets scripts/option_tickets_store.py private || bad=1  # 组合合成一张，写成完整单子
+            run_archive dark_trades scripts/dark_trades_store.py private "$DARK_DAY" || bad=1
+            run_archive option_oi scripts/option_oi_track.py private || bad=1  # 记下 OI 底数，第二天早上对比
           fi
           echo "BAD=$bad" >> "$GITHUB_ENV"
+      - name: 汇总内存峰值
+        if: always()
+        run: python scripts/memray_archive_run.py --summarize
+      - name: 上传内存分析
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: memray-archive-${{ github.run_id }}
+          path: |
+            memray-out/*.stats.txt
+            memray-out/*.flamegraph.html
+          retention-days: 7
+          if-no-files-found: ignore
+          compression-level: 9
       - name: 存进私库
         run: |
           cd private

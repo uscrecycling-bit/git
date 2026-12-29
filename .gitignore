@@ -13,6 +13,10 @@ __pycache__/
 !data/**/*.csv
 data_cache/
 *.pkl
+# Memray captures and reports stay on the runner; never commit profiling output.
+memray-out/
+memray-*.bin
+*.stats.json
 data/fear_greed/history_stocks.parquet
 data/live_window/watchlist.json
 data/live_window/watchlist.json.tmp
