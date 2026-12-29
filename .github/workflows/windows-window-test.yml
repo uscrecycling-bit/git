@@ -3,7 +3,7 @@ name: Windows 窗口测试
 
 on:
   pull_request:
-    paths: ["windows/window*", "scripts/live_window.*", "scripts/window_trial.py", "quant_lab/live_tape.py", ".github/workflows/windows-window-test.yml"]
+    paths: ["windows/window*", "windows/github-fetch.ps1", "scripts/live_window.*", "scripts/window_trial.py", "quant_lab/live_tape.py", ".github/workflows/windows-window-test.yml"]
 
 permissions:
   contents: read
@@ -14,12 +14,24 @@ jobs:
     timeout-minutes: 20
     env:
       REF: ${{ github.head_ref }}
+      GITHUB_TOKEN: ${{ github.token }}
     steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          sparse-checkout: |
+            scripts
+            quant_lab
+            windows
+            shared
+            research
+            focus.txt
+          sparse-checkout-cone-mode: true
       - name: install twice and open with fake data
         shell: powershell
         run: |
-          $f = "$env:TEMP\w.ps1"
-          irm "https://raw.githubusercontent.com/uscrecycling-bit/git/$env:REF/windows/window-setup.ps1" -OutFile $f
+          $env:SQRC_FROM_DIR = (Get-Location).Path
+          $f = Join-Path $env:SQRC_FROM_DIR "windows\window-setup.ps1"
           foreach ($i in 1, 2) {
             powershell -NoProfile -ExecutionPolicy Bypass -File $f -Home2 C:\sqrc -Ref $env:REF -Test
             if ($LASTEXITCODE -ne 0) { throw "install failed" }
@@ -43,6 +55,7 @@ jobs:
       - name: auto update keeps, updates and survives a broken version
         shell: powershell
         run: |
+          $env:SQRC_FROM_DIR = (Get-Location).Path
           $u = "C:\sqrc\window\windows\window-update.ps1"
           $log = "C:\sqrc\logs\window-update.log"
           function Last { Get-Content $log -Encoding UTF8 | Select-Object -Last 1 }

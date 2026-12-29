@@ -9,18 +9,41 @@ $app = "$Home2\window"
 $py = "$Home2\window-venv\Scripts\python.exe"
 New-Item -ItemType Directory -Force "$Home2\logs" | Out-Null
 function Note($t) { $line = "$(Get-Date -Format 'yyyy-MM-dd HH:mm') $t"; Write-Host $line; Add-Content "$Home2\logs\window-update.log" $line -Encoding UTF8 }
+$sqrcFetch = Join-Path $PSScriptRoot "github-fetch.ps1"
+if (-not (Test-Path $sqrcFetch)) { throw "missing windows/github-fetch.ps1" }
+. $sqrcFetch
 function Get-App($Ref, $to) {     # 固定到同一个版本下载，全部成功才算
+    $from = $env:SQRC_FROM_DIR
+    if ($from -and (Test-Path (Join-Path $from "windows\window-files.txt"))) {
+        if (Test-Path $to) { Remove-Item $to -Recurse -Force }
+        New-Item -ItemType Directory -Force $to | Out-Null
+        foreach ($f in (Get-Content (Join-Path $from "windows\window-files.txt") | Where-Object { $_.Trim() })) {
+            $src = Join-Path $from ($f.Trim() -replace '/', '\')
+            $out = Join-Path $to ($f.Trim() -replace '/', '\')
+            New-Item -ItemType Directory -Force (Split-Path $out) | Out-Null
+            Copy-Item $src $out -Force
+        }
+        $sha = "$Ref"
+        try {
+            if (Test-Path (Join-Path $from ".git")) {
+                $got = (& git -C $from rev-parse HEAD 2>$null)
+                if ($got) { $sha = "$got".Trim() }
+            }
+        } catch { }
+        $script:TargetSha = $sha
+        return $sha
+    }
     $base = "https://raw.githubusercontent.com/uscrecycling-bit/git"
-    try { $Ref = (Invoke-RestMethod -UseBasicParsing "https://api.github.com/repos/uscrecycling-bit/git/commits/$Ref").sha } catch { }
+    try { $Ref = (Invoke-SqrcGitHubRestMethod "https://api.github.com/repos/uscrecycling-bit/git/commits/$Ref").sha } catch { }
     $script:TargetSha = "$Ref"
     if (Test-Path $to) { Remove-Item $to -Recurse -Force }
     New-Item -ItemType Directory -Force $to | Out-Null
     $list = "$to\files.txt"
-    Invoke-WebRequest -UseBasicParsing "$base/$Ref/windows/window-files.txt" -OutFile $list
+    Invoke-SqrcGitHubWebRequest "$base/$Ref/windows/window-files.txt" -OutFile $list
     foreach ($f in (Get-Content $list | Where-Object { $_.Trim() })) {
         $out = "$to\$($f.Trim() -replace '/', '\')"
         New-Item -ItemType Directory -Force (Split-Path $out) | Out-Null
-        Invoke-WebRequest -UseBasicParsing "$base/$Ref/$($f.Trim())" -OutFile $out
+        Invoke-SqrcGitHubWebRequest "$base/$Ref/$($f.Trim())" -OutFile $out
     }
     Remove-Item $list
     return "$Ref"

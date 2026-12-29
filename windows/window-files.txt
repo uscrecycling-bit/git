@@ -72,6 +72,7 @@ focus.txt
 windows/window.ps1
 windows/window-phone.ps1
 windows/window-update.ps1
+windows/github-fetch.ps1
 windows/window-files.txt
 windows/window-requirements.txt
 windows/crypto-requirements.txt
