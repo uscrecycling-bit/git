@@ -28,3 +28,6 @@ def test_phone_tabs_fit_and_lists_do_not_overflow():
     assert "r.unusual" in HTML
     assert 'id="opin"' not in HTML and 'id="oalert"' not in HTML
     assert "function paintAlerts(" not in HTML
+    assert 'id="dchips"' in HTML and 'data-d="big"' in HTML
+    assert "drow.unusual" in HTML
+    assert "<th>Dly</th>" not in HTML

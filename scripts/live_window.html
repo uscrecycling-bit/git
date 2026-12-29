@@ -11,7 +11,9 @@ button,select{background:var(--card);color:var(--fg);border:1px solid var(--line
 button.on{border-color:var(--accent);color:var(--accent)}button:focus-visible,select:focus-visible{outline:2px solid var(--accent)}
 .dim{color:var(--dim)}.up{color:var(--up)}.down{color:var(--down)}.neut{color:var(--neut)}
 header{flex:0 0 44px;height:44px;display:flex;align-items:center;gap:8px;padding:0 12px;border-bottom:1px solid var(--line);background:#0c1320;min-width:0}
-header nav,#histbar,#index,#mkt,#dchips{display:none!important}
+header nav,#histbar,#index,#mkt{display:none!important}
+#dchips{display:none!important}
+body[data-tab=d] #dchips{display:flex!important}
 h1{font-size:14px;margin:0;white-space:nowrap;font-weight:700}
 #watchbtn{flex:none;height:28px;padding:0 10px;border-radius:999px;font-size:12px}
 #pickflag{flex:none;height:28px;padding:0 8px;border-radius:999px;font:700 12px/1 var(--num);background:#12352f;border-color:var(--accent);color:var(--accent)}
@@ -257,10 +259,9 @@ main[data-tab=r] #srank .sum{display:block;max-height:none;border:0}
 #dlist td,#dlist th{overflow:hidden;text-overflow:clip}
 #dlist th:nth-child(1),#dlist td:nth-child(1){width:22%}
 #dlist th:nth-child(2),#dlist td:nth-child(2){width:16%}
-#dlist th:nth-child(3),#dlist td:nth-child(3){width:18%}
-#dlist th:nth-child(4),#dlist td:nth-child(4){width:16%}
-#dlist th:nth-child(5),#dlist td:nth-child(5){width:16%}
-#dlist th:nth-child(6),#dlist td:nth-child(6){width:12%}
+#dlist th:nth-child(3),#dlist td:nth-child(3){width:22%}
+#dlist th:nth-child(4),#dlist td:nth-child(4){width:18%}
+#dlist th:nth-child(5),#dlist td:nth-child(5){width:22%}
 #olist thead{display:table-header-group}
 #olist table{width:100%;min-width:0;table-layout:fixed}
 #olist th,#olist td{padding:0 3px;height:30px;font-size:12px;line-height:30px;border-bottom:1px solid #1e293b;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -270,6 +271,9 @@ main[data-tab=r] #srank .sum{display:block;max-height:none;border:0}
 #olist tr.orow.zeb td{background:#0e1520}
 #olist tr.orow.unusual td{background:#2a220c}
 #olist tr.orow.unusual td.prem{font-weight:800;color:var(--hot)}
+#dlist tr.drow.unusual td{background:#2a220c}
+#dlist tr.drow.unusual td.nom{font-weight:800;color:var(--hot)}
+#dlist .late{margin-left:4px}
 #sd .sum table{width:100%;table-layout:fixed}
 #sd .sum th,#sd .sum td{font-size:12px;padding:4px 3px;height:30px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #sd .sum th:nth-child(1),#sd .sum td:nth-child(1){width:26%}
@@ -386,7 +390,7 @@ html,body{max-width:100%;overflow-x:hidden}
 <div id="oichg" hidden></div>
 <section id="sd"><div id="darktide"><div class="tide-bar" aria-hidden="true"><i class="c" id="darkbuybar" style="width:50%"></i><i class="p" id="darksellbar" style="width:50%"></i></div><div class="tide-sub"><span class="up" id="darkbuy">BUY —</span><span class="down" id="darksell">SELL —</span><b id="darknet" class="num">—</b></div></div><h2 title="暗池大单 ≥$1M"><b>Dark Pool</b> <span class="dim" id="dn"></span></h2>
 <div class="sum"><table><thead><tr><th>Symbol</th><th>笔数 B/S</th><th class="r">总额</th><th class="r">买/卖</th><th title="异常大单 ≥$10M">异常</th></tr></thead><tbody id="dt"></tbody></table></div>
-<div id="dchips" role="group" aria-label="暗池筛选"><button type="button" data-d="all" class="on">全部</button><button type="button" data-d="watch">自选</button><button type="button" data-d="big">异常大单 ≥$10M</button><span id="dcount" class="cnt"></span></div>
+<div id="dchips" role="group" aria-label="暗池筛选"><button type="button" data-d="all" class="on">全部</button><button type="button" data-d="big" title="暗池异常 ≥$10M">异常</button><span id="dcount" class="cnt"></span></div>
 <h2><b>暗池成交</b></h2>
 <div class="pspbar" id="dpspbar" hidden>
 <button type="button" data-pspd="side" data-v="">Side 全部</button>
@@ -398,7 +402,7 @@ html,body{max-width:100%;overflow-x:hidden}
 <button type="button" data-pspd="pivot" title="按 ticker × side 合计 Notional">Pivot</button>
 <button type="button" id="dfallback" title="回到原来的暗池表">旧表</button>
 </div>
-<div class="list" id="dlist"><div class="pspwrap" id="dpsp"><perspective-viewer id="dview" theme="Pro Dark"></perspective-viewer></div><table><thead><tr><th>Time ET</th><th>Ticker</th><th class="r">Notional</th><th class="r">Price</th><th>Side</th><th>Dly</th></tr></thead><tbody id="d"></tbody></table></div>
+<div class="list" id="dlist"><div class="pspwrap" id="dpsp"><perspective-viewer id="dview" theme="Pro Dark"></perspective-viewer></div><table><thead><tr><th>Time ET</th><th>Ticker</th><th class="r">Notional</th><th class="r">Price</th><th>Side</th></tr></thead><tbody id="d"></tbody></table></div>
 <div id="dflow" hidden><div class="fh"><button type="button" id="dflowtog" aria-expanded="false" title="折叠 / 展开暗池资金图"><span id="dflowsum"></span><span class="fx" id="dflowx">▸</span></button><span class="fm" id="dflowmodes"><button type="button" data-m="tide" class="on">今日分时</button><button type="button" data-m="daily" id="dflowdaily" hidden>每日记录</button></span></div><div class="fb" id="dflowbody"><div id="dflowsvg"></div><div id="dflowread" class="dim"></div></div></div>
 </section>
 <section id="so"><h2 title="期权大单：个股 ≥$250k，指数/ETF ≥$1M"><b>Options</b> <span class="dim" id="on"></span></h2>
@@ -1028,7 +1032,8 @@ function draw(s,fresh){
  paintIndex(s);
  const y=s.now&&s.day.slice(0,4);
  const oRows=order(s.options.filter(keep));if($('qcount'))$('qcount').textContent=oRows.length?('共 '+oRows.length+' 笔'):'';if($('on'))$('on').textContent=oRows.length?('共 '+oRows.length+' 笔'):'';
- const dRows=order(s.dark.filter(r=>(!only||r.ultra)&&mine(r.ticker)&&Number(r.money)>=1e6&&(darkDir(r)!=='unk'||!!(r.dark||{}).delayed)&&(!darkBig||Number(r.money)>=1e7)));if($('dcount'))$('dcount').textContent=dRows.length?('共 '+dRows.length+' 笔'):'';if($('dn'))$('dn').textContent=dRows.length?('共 '+dRows.length+' 笔'):'';
+ const darkFloor=Number(s.dark_unusual_min)||1e7;
+ const dRows=order(s.dark.filter(r=>(!only||r.ultra)&&mine(r.ticker)&&Number(r.money)>=1e6&&(darkDir(r)!=='unk'||!!(r.dark||{}).delayed)&&(!darkBig||Number(r.money)>=darkFloor)));if($('dcount'))$('dcount').textContent=dRows.length?('共 '+dRows.length+' 笔'):'';if($('dn'))$('dn').textContent=dRows.length?('共 '+dRows.length+' 笔'):'';
  if(pspActive())pspQueue(oRows,dRows);else{fillTape('o',oRows,optItem,fresh);fillTape('d',dRows,darkItem,fresh)}
  const otRows=s.option_total.filter(b=>mine(b.ticker)&&!(!pick&&IDX.has(String(b.ticker).toUpperCase())));fill('ot',otRows,topRows);$('ot').closest('.sum').hidden=!otRows.length;badge();const dtRows=(s.dark_total||[]).filter(b=>mine(b.ticker)&&(Number(b.n)||0)>0).slice().sort((a,b)=>(Number(b.n)||0)-(Number(a.n)||0)||(Number(b.money)||0)-(Number(a.money)||0));fill('dt',dtRows,darkRows);$('dt').closest('.sum').hidden=!dtRows.length;drawWalls(s);drawFlow(s);drawTop5(s);drawOIChange(s);drawMarket(s);drawDarkFlow(s);
  $('on').textContent=(s.option_live?'':s.option_day?s.option_day.slice(5)+' 收盘 ':'')+(s.option_ready?'':'正在读取… ')+(s.errors.includes('期权')||s.errors.includes('合约名单')?'⚠️ 部分没读到 ':'')+(s.errors.includes('方向补录')||s.errors.includes('私库对账')?'⚠️ 没和 GitHub 对上，自动重试 ':'')+(s.option_sync&&!s.option_live?'✓ '+s.option_sync:'')+(s.lag&&s.option_live?'从成交到这里约 '+s.lag+' 秒':'');
@@ -1161,14 +1166,16 @@ function darkItem(r,fresh,idx){
  const dir=darkDir(r),D=r.dark||{};
  const frag=document.createDocumentFragment();
  const tr=document.createElement('tr');
- tr.className='drow d-'+dir+(idx%2?' zeb':'')+(r.ultra?' ultra':'')+(Number(r.money)>=1e7?' big10':'')+(fresh.has('d'+r.id)?' new':'');
+ const unusual=Number(r.money)>=Number((last&&last.dark_unusual_min)||1e7);
+ tr.className='drow d-'+dir+(idx%2?' zeb':'')+(unusual?' unusual':'')+(r.ultra?' ultra':'')+(fresh.has('d'+r.id)?' new':'');
  tr.dataset.id=r.id;
  const tk=document.createElement('td');tk.append(tkLink(r.ticker));
  const side=document.createElement('td');const badge=el('span','sb '+(dir==='unk'?'unk':dir),DARKB[dir]);if(dir==='unk')badge.title=D.delayed||r.is_delayed?'Delayed · 方向不明':'方向不明';side.append(badge);
- const late=document.createElement('td');if(D.delayed||r.is_delayed)late.append(el('span','late','Delayed'));
- tr.append(el('td','tm',tapeClock(r.time)),tk,el('td','r num '+(dir==='buy'?'up':dir==='sell'?'down':''),D.amount||usdEn(r.money)),el('td','r num',r.price==null?'':Number(r.price).toFixed(2)),side,late);
+ if(D.delayed||r.is_delayed)side.append(el('span','late','延'));
+ const nom=dir==='buy'?'up':dir==='sell'?'down':'';
+ tr.append(el('td','tm',tapeClock(r.time)),tk,el('td','r num nom '+nom,D.amount||usdEn(r.money)),el('td','r num',r.price==null?'':Number(r.price).toFixed(2)),side);
  frag.append(tr);
- if(openId==='d'+r.id){const t=document.createElement('tr'),d=document.createElement('td');t.className='tk';d.colSpan=6;d.append(openNode);t.append(d);frag.append(t)}
+ if(openId==='d'+r.id){const t=document.createElement('tr'),d=document.createElement('td');t.className='tk';d.colSpan=5;if(D.delayed||r.is_delayed)d.append(el('div','late','Delayed'));d.append(openNode);t.append(d);frag.append(t)}
  return frag}
 function nbboDark(r){
  const px=Number(r.price),bid=Number(r.bid),ask=Number(r.ask);
@@ -1372,10 +1379,10 @@ if($('histprev'))$('histprev').onclick=()=>{if(!histDays.length)return;const i=h
 if($('histnext'))$('histnext').onclick=()=>{if(!histDay)return;const i=histDays.indexOf(histDay);if(i<=0)showHist('');else showHist(histDays[i-1])};
 refreshWatch();loadHistDays();
 
-function paintScope(){const all=!watchOnly&&!pick;if($('fall'))$('fall').classList.toggle('on',all);if($('fw'))$('fw').classList.toggle('on',watchOnly&&!pick);if($('oall'))$('oall').classList.toggle('on',all);if($('owatch'))$('owatch').classList.toggle('on',watchOnly&&!pick);document.querySelectorAll('#dchips button[data-d]').forEach(b=>{const k=b.dataset.d;b.classList.toggle('on',k==='all'?all&&!darkBig:k==='watch'?watchOnly&&!pick:darkBig)})}
+function paintScope(){const all=!watchOnly&&!pick;if($('fall'))$('fall').classList.toggle('on',all);if($('fw'))$('fw').classList.toggle('on',watchOnly&&!pick);if($('oall'))$('oall').classList.toggle('on',all);if($('owatch'))$('owatch').classList.toggle('on',watchOnly&&!pick);document.querySelectorAll('#dchips button[data-d]').forEach(b=>{const k=b.dataset.d;b.classList.toggle('on',k==='all'?!darkBig:darkBig)})}
 if($('oall'))$('oall').onclick=()=>{watchOnly=false;pick='';darkBig=false;paintScope();redraw()};
 if($('owatch'))$('owatch').onclick=()=>{watchOnly=true;pick='';paintScope();redraw()};
-if($('dchips'))$('dchips').onclick=e=>{const b=e.target.closest('button[data-d]');if(!b)return;if(b.dataset.d==='all'){watchOnly=false;pick='';darkBig=false}else if(b.dataset.d==='watch'){watchOnly=true;pick=''}else darkBig=!darkBig;paintScope();redraw()};
+if($('dchips'))$('dchips').onclick=e=>{const b=e.target.closest('button[data-d]');if(!b)return;darkBig=b.dataset.d==='big';paintScope();redraw()};
 paintScope();
 
 // ---------- Perspective 大单表：本地 wasm，增量 upsert，失败则退回旧表 ----------
@@ -1490,7 +1497,7 @@ function pspQueue(oRows,dRows){
 function pspFail(err){
  PSP.failed=true;PSP.ready=false;PSP.fallback=true;
  paintPspChrome();
- if(last){const oRows=order(last.options.filter(keep));fillTape('o',oRows,optItem,new Set());const dRows=order(last.dark.filter(r=>(!only||r.ultra)&&mine(r.ticker)&&Number(r.money)>=1e6&&(darkDir(r)!=='unk'||!!(r.dark||{}).delayed)&&(!darkBig||Number(r.money)>=1e7)));fillTape('d',dRows,darkItem,new Set())}
+ if(last){const oRows=order(last.options.filter(keep));fillTape('o',oRows,optItem,new Set());const darkFloor=Number(last.dark_unusual_min)||1e7;const dRows=order(last.dark.filter(r=>(!only||r.ultra)&&mine(r.ticker)&&Number(r.money)>=1e6&&(darkDir(r)!=='unk'||!!(r.dark||{}).delayed)&&(!darkBig||Number(r.money)>=darkFloor)));fillTape('d',dRows,darkItem,new Set())}
 }
 async function pspRestoreViews(){
  if(!pspActive())return;
