@@ -100,14 +100,14 @@ def live_trade(tape: lt.Tape, symbol: str, price: float, size: int, age_s: float
 def test_production_weight_stays_zero():
     assert PRODUCTION_WEIGHT == 0.0
     assert lw.OCIM_V3_WEIGHT == 0.0
-    assert lt.REST_SNAPSHOT_SOURCE == "rest_snapshot_fallback"
+    assert lt.REST_SNAPSHOT_SOURCE == "snapshot"
 
 
 def test_live_missing_quote_uses_rest_snapshot_and_resolves_direction(tmp_path):
     tape = make_tape(tmp_path)
     row = live_trade(tape, FAR_PUT, price=12.40, size=250)
     assert row["q"][0] is None and row["side"] == "unk"
-    quote_ns = int(row["ns"]) + 80_000_000  # snapshot after the print, still live
+    quote_ns = int(row["ns"]) - 80_000_000  # causal snapshot: quote_ts <= trade_ts
     http = FakeHttp(snapshot_payload(FAR_PUT, bid=12.10, ask=12.40, quote_ns=quote_ns))
     tape.rest_snapshots.http = http
 
@@ -115,7 +115,8 @@ def test_live_missing_quote_uses_rest_snapshot_and_resolves_direction(tmp_path):
     assert filled == 1
     assert http.calls == 1
     assert row["q"][0] == 12.10 and row["q"][1] == 12.40
-    assert row["quote_source"] == "rest_snapshot_fallback"
+    assert row["quote_source"] == "snapshot"
+    assert row["quote_age_ms"] == 80
     assert row["iv"] == 0.412
     assert row["delta"] == -0.37
     assert row["greeks"]["vega"] == 0.21
@@ -129,26 +130,26 @@ def test_live_missing_quote_uses_rest_snapshot_and_resolves_direction(tmp_path):
     tape.combine()
     slim = tape.state()["options"][0]
     assert slim["bid"] == 12.10 and slim["ask"] == 12.40
-    assert slim["quote_source"] == "rest_snapshot_fallback"
+    assert slim["quote_source"] == "snapshot"
     assert slim["iv"] == 0.412 and slim["delta"] == -0.37
     assert slim["ocim_direction"] == "BEAR"
     assert slim["side"] == "bear"
 
     rec = next(iter(tape.ocim01.values()))
     assert rec["bid"] == 12.10 and rec["ask"] == 12.40
-    assert rec["quote_source"] == "rest_snapshot_fallback"
+    assert rec["quote_source"] == "snapshot"
     assert rec["iv"] == 0.412 and rec["delta"] == -0.37
     assert rec["greeks"]["rho"] == -0.04
     tape.persist_ocim01_sidecar(force=True)
     from quant_lab.ocim_v3.recording import load_jsonl
     saved = load_jsonl(tmp_path / "ocim01" / f"{DAY}.jsonl")
-    assert any(x.get("quote_source") == "rest_snapshot_fallback" and x.get("bid") == 12.10 for x in saved)
+    assert any(x.get("quote_source") == "snapshot" and x.get("bid") == 12.10 for x in saved)
 
 
 def test_repeat_hits_within_ttl_reuse_one_http_call(tmp_path):
     tape = make_tape(tmp_path)
     row = live_trade(tape, FAR_CALL, price=8.80, size=300)
-    quote_ns = int(row["ns"]) + 40_000_000
+    quote_ns = int(row["ns"]) - 40_000_000
     http = FakeHttp(snapshot_payload(FAR_CALL, bid=8.50, ask=8.80, quote_ns=quote_ns))
     tape.rest_snapshots.http = http
 
@@ -164,7 +165,7 @@ def test_repeat_hits_within_ttl_reuse_one_http_call(tmp_path):
 def test_delayed_live_print_uses_rest_snapshot_within_poll_window(tmp_path):
     tape = make_tape(tmp_path)
     row = live_trade(tape, FAR_PUT, price=12.40, size=250, age_s=45.0)
-    quote_ns = int(row["ns"]) + 80_000_000
+    quote_ns = int(row["ns"]) - 80_000_000
     http = FakeHttp(snapshot_payload(FAR_PUT, bid=12.10, ask=12.40, quote_ns=quote_ns))
     tape.rest_snapshots.http = http
 
@@ -172,7 +173,7 @@ def test_delayed_live_print_uses_rest_snapshot_within_poll_window(tmp_path):
     assert filled == 1
     assert http.calls == 1
     assert row["q"][0] == 12.10 and row["q"][1] == 12.40
-    assert row["quote_source"] == "rest_snapshot_fallback"
+    assert row["quote_source"] == "snapshot"
     assert row["side"] == "bear"
 
 

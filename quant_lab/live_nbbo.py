@@ -13,7 +13,10 @@ from datetime import date, timedelta
 from pathlib import Path
 
 SCHEMA = "sqrc-nbbo-v1"
-QUOTE_HISTORY_MAX = 16
+QUOTE_TAPE_SCHEMA = "sqrc-nbbo-quote-v1"
+# Compact in-memory ring. REST trade discovery on 8765 is often 20–90s late, so
+# 16 quotes (~16s at 1 Hz) dropped the pre-trade NBBO before the print arrived.
+QUOTE_HISTORY_MAX = 96
 QUOTE_HISTORY_NS = 120_000_000_000  # keep ~120s of quotes per contract
 # Near-term prewarm window only. Dynamic on-demand subscription is never
 # hard-capped by DTE or strike: a live trade / big order on a LEAPS or
@@ -27,6 +30,18 @@ PREWARM_PAGE_LIMIT = 1000
 PREWARM_MAX_PAGES = 2
 PREWARM_MAX_REQUESTS = 32
 OCIM_QUOTE_AGE_MS = 1500
+QUOTE_COVERAGE_ALERT = 0.90
+# Alpaca OPRA quote subscription limits (Trading API, docs.alpaca.markets):
+# - Basic: indicative feed, 200 websocket quotes, 200 historical calls/min
+# - Algo Trader Plus: OPRA feed, 1000 websocket quotes, 10_000 historical calls/min
+# - Option quotes cannot subscribe to "*"; trades can.
+# - Latest quotes / snapshots REST batch at most 100 symbols per request.
+# - One OPRA websocket connection is reserved for the cloud recorder;
+#   SQRC看盘 (8765) polls REST quotes/latest and does not open a second stream.
+ALPACA_OPRA_WS_QUOTES_BASIC = 200
+ALPACA_OPRA_WS_QUOTES_PLUS = 1000
+ALPACA_HIST_RPM_PLUS = 10_000
+ALPACA_LATEST_QUOTES_BATCH = 100
 # REST poll / WS quote slots. Algo Trader Plus allows 1000 OPRA quote symbols
 # on the single allowed stream; live_window stays on REST and uses POLL budget.
 QUOTE_POLL_BUDGET = 2000
@@ -550,6 +565,7 @@ def select_quote_contracts(
     leaps_reserve: int | None = None,
     day: str | None = None,
     spots: dict[str, float] | None = None,
+    rotate: int = 0,
 ) -> list[str]:
     """Fair quote-slot allocation inside one OPRA quote budget.
 
@@ -610,12 +626,26 @@ def select_quote_contracts(
         traded_at = int(last_trade.get(sym, last_seen.get(sym, -1)))
         return (-traded_at, -premium.get(sym, 0.0), sym)
 
+    def chain_rank(sym: str) -> tuple:
+        ticker = ticker_of_contract(sym, root_of)
+        dte = contract_dte(sym, day)
+        dist = contract_strike_distance(sym, spots.get(ticker))
+        return (
+            9999 if dte is None else int(dte),
+            9.0 if dist is None else float(dist),
+            -premium.get(sym, 0.0),
+            sym,
+        )
+
     def rank_key(sym: str) -> tuple:
-        # Hot prints first, then pre-warmed ATM names, then higher premium.
+        # Hot prints first, then pre-warmed ATM names, then nearer expiry / spot.
         hot_rank = 0 if sym in hot_set else 1
         warm = 0 if sym in warm_set else 1
         idle = 1 if (sym in warm_set and sym not in hot_set and sym not in last_trade) else 0
-        return (hot_rank, warm, idle, -premium.get(sym, 0.0), recency(sym), sym)
+        # Idle prewarm yields by LRU/recency. Untraded chain names prefer near expiry and spot.
+        if idle:
+            return (hot_rank, warm, idle, recency(sym), chain_rank(sym), sym)
+        return (hot_rank, warm, idle, chain_rank(sym), recency(sym), sym)
 
     chosen: list[str] = []
     taken: set[str] = set()
@@ -666,6 +696,9 @@ def select_quote_contracts(
                 got += 1
 
     leftovers = sorted((s for s in ordered if s not in taken), key=rank_key)
+    if leftovers and int(rotate or 0):
+        shift = int(rotate) % len(leftovers)
+        leftovers = leftovers[shift:] + leftovers[:shift]
     for sym in leftovers:
         ticker = ticker_of_contract(sym, root_of)
         take(sym, spx=(ticker == "SPX"))
@@ -763,4 +796,222 @@ def record_from_row(row: dict, order: dict | None = None) -> dict | None:
         "ocim_strategy": order.get("ocim_structure") or order.get("ocim_strategy") or row.get("ocim_strategy") or "",
         "ocim_reason_codes": order.get("ocim_reason") or row.get("ocim_reason_codes") or "",
         "ocim_group_id": order.get("ocim_group_id") or row.get("ocim_group_id") or "",
+    }
+
+
+def quote_tape_path(day: str, root: str | Path | None = None) -> Path:
+    """Append-only raw quote tape. Per-trade NBBO sidecar stays `<day>.jsonl`."""
+    return default_nbbo_dir(root) / f"{str(day)[:10]}.quotes.jsonl"
+
+
+def compact_quote_event(
+    symbol: str,
+    bid,
+    ask,
+    quote_ts,
+    *,
+    bid_size=None,
+    ask_size=None,
+    received_at=None,
+    source: str = "",
+) -> dict | None:
+    parsed = parse_latest_quote({"bp": bid, "ap": ask, "t": quote_ts, "bs": bid_size, "as": ask_size})
+    if not parsed or not symbol:
+        return None
+    event = {
+        "schema": QUOTE_TAPE_SCHEMA,
+        "symbol": str(symbol),
+        "bid": parsed["bid"],
+        "ask": parsed["ask"],
+        "quote_ts": parsed["quote_ts"],
+        "bid_size": parsed.get("bid_size"),
+        "ask_size": parsed.get("ask_size"),
+        "source": str(source or ""),
+    }
+    if received_at is not None:
+        try:
+            event["received_at"] = int(received_at)
+        except (TypeError, ValueError):
+            pass
+    return event
+
+
+class QuoteTape:
+    """Disk-backed quote tape with a compact latest-quote cache in memory."""
+
+    def __init__(self, path: Path | None = None):
+        self.path = Path(path) if path is not None else None
+        self.lock = threading.Lock()
+        self.latest: dict[str, dict] = {}
+        self._buf: list[dict] = []
+        self._last_written: dict[str, tuple] = {}
+
+    def remember(self, event: dict | None) -> bool:
+        if not event:
+            return False
+        symbol = str(event.get("symbol") or "")
+        key = (event.get("bid"), event.get("ask"), event.get("quote_ts"))
+        with self.lock:
+            prev = self.latest.get(symbol)
+            if prev and (prev.get("bid"), prev.get("ask"), prev.get("quote_ts")) == key:
+                return False
+            self.latest[symbol] = dict(event)
+            if self._last_written.get(symbol) == key:
+                return False
+            self._last_written[symbol] = key
+            self._buf.append(dict(event))
+            return True
+
+    def flush(self) -> int:
+        with self.lock:
+            rows = list(self._buf)
+            self._buf.clear()
+            path = self.path
+        if not rows or path is None:
+            return 0
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("a", encoding="utf-8") as fh:
+            for row in rows:
+                fh.write(json.dumps(row, ensure_ascii=False, separators=(",", ":")) + "\n")
+        return len(rows)
+
+    def asof(self, symbol: str, trade_ns: int, *, max_age_ms: float | None = None) -> list | None:
+        """Latest quote with quote_ts <= trade_ts. Memory first, then a streaming disk scan."""
+        trade_ns = int(trade_ns)
+        chosen = None
+        with self.lock:
+            latest = self.latest.get(str(symbol))
+            pending = [row for row in self._buf if row.get("symbol") == symbol]
+        candidates = []
+        if latest:
+            candidates.append(latest)
+        candidates.extend(pending)
+        for row in candidates:
+            q_ns = parse_quote_ns(row.get("quote_ts"))
+            if q_ns is None or int(q_ns) > trade_ns:
+                continue
+            if chosen is None or int(q_ns) >= int(chosen[2]):
+                chosen = [float(row["bid"]), float(row["ask"]), int(q_ns)]
+        if chosen is None and self.path is not None and self.path.is_file():
+            chosen = asof_quote_tape(self.path, symbol, trade_ns)
+        if chosen is None:
+            return None
+        if max_age_ms is not None:
+            age_ms = (trade_ns - int(chosen[2])) / 1_000_000.0
+            if age_ms > float(max_age_ms):
+                return None
+        return chosen
+
+
+def asof_quote_tape(path: Path, symbol: str, trade_ns: int) -> list | None:
+    """Stream a quote tape and keep the last causal quote for one contract."""
+    path = Path(path)
+    if not path.is_file():
+        return None
+    chosen = None
+    trade_ns = int(trade_ns)
+    want = str(symbol)
+    try:
+        fh = path.open(encoding="utf-8")
+    except Exception:
+        return None
+    with fh:
+        for line in fh:
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                row = json.loads(line)
+            except Exception:
+                continue
+            if not isinstance(row, dict) or str(row.get("symbol") or "") != want:
+                continue
+            q_ns = parse_quote_ns(row.get("quote_ts"))
+            bid, ask = _finite(row.get("bid")), _finite(row.get("ask"))
+            if q_ns is None or bid is None or ask is None or bid <= 0 or ask <= 0:
+                continue
+            if int(q_ns) > trade_ns:
+                continue
+            if chosen is None or int(q_ns) >= int(chosen[2]):
+                chosen = [float(bid), float(ask), int(q_ns)]
+    return chosen
+
+
+def quote_age_ms(trade_ns, quote_ts) -> float | None:
+    if trade_ns is None or quote_ts is None:
+        return None
+    try:
+        return (int(trade_ns) - int(quote_ts)) / 1_000_000.0
+    except (TypeError, ValueError):
+        return None
+
+
+def is_causal_quote(trade_ns, bid, ask, quote_ts, *, max_age_ms: float | None = OCIM_QUOTE_AGE_MS) -> bool:
+    age = quote_age_ms(trade_ns, quote_ts)
+    if age is None or age < 0:
+        return False
+    try:
+        b, a = float(bid), float(ask)
+    except (TypeError, ValueError):
+        return False
+    if b <= 0 or a <= 0 or a < b:
+        return False
+    if max_age_ms is not None and age > float(max_age_ms):
+        return False
+    return True
+
+
+def coverage_from_trades(
+    trades,
+    *,
+    max_age_ms: float | None = OCIM_QUOTE_AGE_MS,
+    alert_below: float = QUOTE_COVERAGE_ALERT,
+) -> dict:
+    """Daily / ticker coverage: % large trades with a causal quote, median quote_age_ms."""
+    rows = []
+    for raw in trades or ():
+        if not isinstance(raw, dict):
+            continue
+        trade_ns = raw.get("execution_ts", raw.get("ns", raw.get("trade_ns")))
+        quote_ts = raw.get("quote_ts", raw.get("quote_ns"))
+        bid, ask = raw.get("bid"), raw.get("ask")
+        q = raw.get("q")
+        if (bid is None or ask is None or quote_ts is None) and isinstance(q, (list, tuple)):
+            bid = q[0] if len(q) > 0 else bid
+            ask = q[1] if len(q) > 1 else ask
+            quote_ts = q[2] if len(q) > 2 else quote_ts
+        ticker = str(raw.get("ticker") or raw.get("underlying") or ticker_of_contract(str(raw.get("symbol") or "")) or "")
+        causal = is_causal_quote(trade_ns, bid, ask, quote_ts, max_age_ms=max_age_ms)
+        age = quote_age_ms(trade_ns, quote_ts) if causal else None
+        rows.append({"ticker": ticker, "causal": causal, "age": age, "symbol": raw.get("symbol")})
+
+    def _pack(items: list[dict]) -> dict:
+        n = len(items)
+        hit = [x for x in items if x["causal"]]
+        ages = sorted(x["age"] for x in hit if x["age"] is not None)
+        mid = None
+        if ages:
+            mid = ages[len(ages) // 2] if len(ages) % 2 else 0.5 * (ages[len(ages) // 2 - 1] + ages[len(ages) // 2])
+        pct = (len(hit) / n) if n else None
+        return {
+            "n": n,
+            "causal": len(hit),
+            "missing": n - len(hit),
+            "pct": None if pct is None else round(pct, 4),
+            "median_quote_age_ms": None if mid is None else round(float(mid), 3),
+            "alert": bool(n and pct is not None and pct < float(alert_below)),
+        }
+
+    by_ticker: dict[str, list] = defaultdict(list)
+    for row in rows:
+        by_ticker[row["ticker"] or "?"].append(row)
+    daily = _pack(rows)
+    return {
+        "schema": "sqrc-quote-coverage-v1",
+        "alert_below": float(alert_below),
+        "max_age_ms": max_age_ms,
+        "daily": daily,
+        "tickers": {k: _pack(v) for k, v in sorted(by_ticker.items())},
+        "alert": daily["alert"],
+        "production_weight": 0.0,
     }

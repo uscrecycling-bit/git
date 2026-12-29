@@ -1526,6 +1526,10 @@ def server(source, port: int) -> ThreadingHTTPServer:
                 return self.reply(200, "application/json", json.dumps(watchlist_payload(), ensure_ascii=False).encode())
             if self.path in ("/data", "/api/state"):
                 return self.reply(200, "application/json", live_state_bytes(source))  # 只读后台快照，不在请求里合成或落盘
+            if self.path.split("?", 1)[0] == "/api/quote_coverage":
+                tape = getattr(source, "tape", source)
+                got = tape.quote_coverage() if hasattr(tape, "quote_coverage") else {"error": "unavailable"}
+                return self.reply(200, "application/json", json.dumps(got, ensure_ascii=False, separators=(",", ":")).encode())
             if self.path.split("?", 1)[0] == "/api/crypto":
                 return self.reply(200, "application/json", json.dumps(crypto_payload(), ensure_ascii=False, separators=(",", ":")).encode())
             if self.path.split("?", 1)[0] == "/api/history/days":
