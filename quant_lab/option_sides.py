@@ -11,11 +11,13 @@ from __future__ import annotations
 import gzip
 import hashlib
 import hmac
-import io
 import json
 import os
+import shutil
 import subprocess
+import tempfile
 import zipfile
+from pathlib import Path
 
 import pandas as pd
 
@@ -122,9 +124,19 @@ def _env() -> dict:
     return {**os.environ, "SIDE_KEY": hmac.new(secret, b"option-sides-v1", hashlib.sha256).hexdigest()}
 
 
+def _openssl_cmd(*flags: str) -> list[str]:
+    return ["openssl", "enc", "-aes-256-cbc", "-pbkdf2", "-iter", "100000", "-pass", "env:SIDE_KEY", *flags]
+
+
 def _openssl(data: bytes, *flags: str) -> bytes:
-    cmd = ["openssl", "enc", "-aes-256-cbc", "-pbkdf2", "-iter", "100000", "-pass", "env:SIDE_KEY", *flags]
-    return subprocess.run(cmd, input=data, capture_output=True, check=True, env=_env()).stdout
+    return subprocess.run(_openssl_cmd(*flags), input=data, capture_output=True, check=True, env=_env()).stdout
+
+
+def _openssl_file(src: Path, dst: Path, *flags: str) -> None:
+    """Stream openssl between files so ciphertext and plaintext are not both held as Python bytes."""
+    src, dst = Path(src), Path(dst)
+    with src.open("rb") as inf, dst.open("wb") as outf:
+        subprocess.run(_openssl_cmd(*flags), stdin=inf, stdout=outf, check=True, env=_env())
 
 
 GZIP_MAGIC = b"\x1f\x8b"
@@ -144,12 +156,57 @@ def decode_plain(plain: bytes) -> dict:
     return json.loads(plain)
 
 
+def decode_plain_file(path: str | Path) -> dict:
+    """Parse a decrypted snapshot from disk, then delete the plaintext file immediately."""
+    path = Path(path)
+    try:
+        with path.open("rb") as fh:
+            magic = fh.read(2)
+        if magic == GZIP_MAGIC:
+            with gzip.open(path, "rt", encoding="utf-8") as fh:
+                return json.load(fh)
+        with path.open("r", encoding="utf-8") as fh:
+            return json.load(fh)
+    finally:
+        try:
+            path.unlink()
+        except FileNotFoundError:
+            pass
+
+
 def seal(state: dict) -> bytes:
     return _openssl(pack_plain(state), "-salt")
 
 
+def unseal_file(enc_path: str | Path) -> dict:
+    """Decrypt sides.enc on disk, parse, and unlink ciphertext + plaintext as soon as possible."""
+    enc_path = Path(enc_path)
+    plain_path = enc_path.with_name(enc_path.name + ".plain")
+    try:
+        _openssl_file(enc_path, plain_path, "-d")
+        try:
+            enc_path.unlink()
+        except FileNotFoundError:
+            pass
+        return decode_plain_file(plain_path)
+    finally:
+        for leftover in (enc_path, plain_path):
+            try:
+                leftover.unlink()
+            except FileNotFoundError:
+                pass
+
+
 def unseal(blob: bytes) -> dict:
-    return decode_plain(_openssl(blob, "-d"))
+    """Decrypt via temp files so a ~2 GB sides.enc is not held as ciphertext + plaintext + dict together."""
+    tmpdir = Path(tempfile.mkdtemp(prefix="sides-unseal-"))
+    enc_path = tmpdir / "sides.enc"
+    try:
+        enc_path.write_bytes(blob)
+        del blob
+        return unseal_file(enc_path)
+    finally:
+        shutil.rmtree(tmpdir, ignore_errors=True)
 
 
 def load(day: str) -> dict:
@@ -170,10 +227,24 @@ def load(day: str) -> dict:
                 continue
             if (shift := (a["workflow_run"].get("id"), snap <= "1250")) in done:
                 continue
-            z = requests.get(a["archive_download_url"], headers=head, timeout=60)
+            z = requests.get(a["archive_download_url"], headers=head, timeout=60, stream=True)
             z.raise_for_status()
-            with zipfile.ZipFile(io.BytesIO(z.content)) as f:
-                got = unseal(f.read("sides.enc"))
+            tmpdir = Path(tempfile.mkdtemp(prefix="sides-load-"))
+            zip_path = tmpdir / "artifact.zip"
+            enc_path = tmpdir / "sides.enc"
+            try:
+                with zip_path.open("wb") as zh:
+                    chunks = z.iter_content(1 << 20) if hasattr(z, "iter_content") else (z.content,)
+                    for chunk in chunks:
+                        if chunk:
+                            zh.write(chunk)
+                del z
+                with zipfile.ZipFile(zip_path) as f, f.open("sides.enc") as src, enc_path.open("wb") as dst:
+                    shutil.copyfileobj(src, dst, length=1 << 20)
+                zip_path.unlink(missing_ok=True)
+                got = unseal_file(enc_path)
+            finally:
+                shutil.rmtree(tmpdir, ignore_errors=True)
             if shift[0]:
                 done.add(shift)
             out["quotes"] = got["quotes"] | out["quotes"]
@@ -181,11 +252,16 @@ def load(day: str) -> dict:
             out["market"] = sorted({*out["market"], *got.get("market", [])})
             out["meta"] = dict(got.get("meta") or {}) | out["meta"]  # 旧的 sides.enc 没有 meta
             if got.get("ocim01"):
-                out["ocim01"] = list(got.get("ocim01") or []) + list(out.get("ocim01") or [])
+                incoming = got.get("ocim01") or []
+                got["ocim01"] = []
+                out["ocim01"] = incoming if not out.get("ocim01") else incoming + list(out.get("ocim01") or [])
             if got.get("quote_events"):
-                out["quote_events"] = list(got.get("quote_events") or []) + list(out.get("quote_events") or [])
+                incoming_q = got.get("quote_events") or []
+                got["quote_events"] = []
+                out["quote_events"] = incoming_q if not out.get("quote_events") else incoming_q + list(out.get("quote_events") or [])
             if got.get("coverage"):
                 out["coverage"] = dict(got.get("coverage") or {})
+            del got
     return out
 
 

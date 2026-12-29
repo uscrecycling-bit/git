@@ -5,7 +5,9 @@ import gzip
 import io
 import json
 import shutil
+import tempfile
 import zipfile
+from pathlib import Path
 
 import pytest
 
@@ -244,6 +246,22 @@ def test_open_sealed_reads_gzip_and_legacy(monkeypatch):
     monkeypatch.setenv("APCA_API_SECRET_KEY", "other")
     with pytest.raises(ValueError, match="钥匙"):
         lw.open_sealed(fresh)
+
+
+@needs_openssl
+def test_unseal_uses_temp_files_and_cleans_them(monkeypatch, tmp_path):
+    monkeypatch.setenv("APCA_API_SECRET_KEY", "s")
+    state = _payload(n=6)
+    blob = sd.seal(state)
+    before = set(Path(tempfile.gettempdir()).glob("sides-unseal-*"))
+    assert sd.unseal(blob) == state
+    after = set(Path(tempfile.gettempdir()).glob("sides-unseal-*"))
+    assert after <= before
+    enc = tmp_path / "sides.enc"
+    enc.write_bytes(blob)
+    assert sd.unseal_file(enc) == state
+    assert not enc.exists()
+    assert not (tmp_path / "sides.enc.plain").exists()
 
 
 @needs_openssl

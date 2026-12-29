@@ -10,6 +10,7 @@
 """
 from __future__ import annotations
 
+import gc
 import sys
 from pathlib import Path
 
@@ -23,7 +24,7 @@ from quant_lab import option_combo_names as cn  # noqa: E402
 from quant_lab import option_flow as of  # noqa: E402
 from quant_lab import option_sides as sides  # noqa: E402
 from quant_lab import sip_sessions as ss  # noqa: E402
-from quant_lab.ocim_v3.archive import matches_from_trades, quote_window, write_archive  # noqa: E402
+from quant_lab.ocim_v3.archive import matches_from_trades, quote_windows, write_archive  # noqa: E402
 from quant_lab.ocim_v3.recording import build_record  # noqa: E402
 
 MARKET, CURB = 1_000_000, pd.Timedelta(hours=1)  # MARKET 仍是指数 / ETF 档；个股用 option_large_order_threshold
@@ -195,6 +196,8 @@ def main(argv: list[str]) -> int:
     if not d.empty:
         ok = store(Path(argv[0]), day, d)
         print(f"期权明细：{d['代码'].nunique()} 只，{len(d)} 笔，有报价 {int(d['买价'].notna().sum())} 笔，失败 {len(bad)} 只；{'已写入' if ok else '不如已有的完整，没有覆盖'}")
+    del d
+    gc.collect()
     try:
         m = pd.DataFrame(market_rows(market, day, bounds, multi, void, quotes, meta), columns=COLS).sort_values(["代码", "时间", "合约"])
         if len(m):
@@ -202,9 +205,17 @@ def main(argv: list[str]) -> int:
             print(f"全市场大单：{m['代码'].nunique()} 只，{len(m)} 笔，有报价 {int(m['买价'].notna().sum())} 笔；{'已写入' if ok else '没有覆盖'}")
         else:
             print("全市场大单：盘中没有录到名单以外的")
+        del m
     except Exception as exc:  # noqa: BLE001  名单内的已经存好
         print("::error::全市场大单没有存成：", ss.fetch_error(exc))
         return 1
+    quotes = None
+    market = None
+    if seen.get("ocim01"):
+        seen["quotes"] = {}
+        seen["market"] = []
+        seen.pop("spans", None)
+    gc.collect()
     try:
         persist_ocim01_archive(Path(argv[0]), day, bounds, multi, void, seen)
     except Exception as exc:  # noqa: BLE001  旧 CSV 已写好；OCIM 归档失败单独报
@@ -215,8 +226,8 @@ def main(argv: list[str]) -> int:
 
 def persist_ocim01_archive(folder: Path, day: str, bounds, multi, void, seen: dict) -> dict:
     """Write versioned OCIM-01 tables beside the unchanged 19-col CSV. Nanoseconds and meta are kept."""
-    trades = list(seen.get("ocim01") or [])
-    quotes = list(seen.get("quote_events") or [])
+    trades = seen.get("ocim01") or []
+    quotes = seen.get("quote_events") or []
     meta = seen.get("meta") or {}
     if not trades:
         # Rebuild from REST without the single-leg display filter for watched multi-leg legs.
@@ -264,9 +275,12 @@ def persist_ocim01_archive(folder: Path, day: str, bounds, multi, void, seen: di
                     record_status="final",
                 )
                 trades.append(rec)
-    windowed = []
-    for trade in trades:
-        windowed.extend(quote_window(quotes, trade))
+    raw_quotes = quotes
+    windowed = quote_windows(raw_quotes, trades) if raw_quotes else []
+    archive_quotes = windowed if windowed else raw_quotes
+    seen["quote_events"] = []
+    quotes = None
+    gc.collect()
     matches = matches_from_trades(trades)
     combos = []
     by_under: dict[tuple, list] = {}
@@ -287,7 +301,12 @@ def persist_ocim01_archive(folder: Path, day: str, bounds, multi, void, seen: di
     coverage = dict(seen.get("coverage") or {})
     coverage["meta_rows"] = len(meta)
     coverage["archive_trades"] = len(trades)
-    return write_archive(folder, day, trades=trades, quotes=windowed or quotes, matches=matches, combos=combos, coverage=coverage)
+    result = write_archive(folder, day, trades=trades, quotes=archive_quotes, matches=matches, combos=combos, coverage=coverage)
+    del trades, windowed, matches, combos, coverage, archive_quotes, raw_quotes
+    seen["ocim01"] = []
+    seen["meta"] = {}
+    gc.collect()
+    return result
 
 
 if __name__ == "__main__":
