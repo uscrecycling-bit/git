@@ -28,7 +28,19 @@ if (Test-Path "$repo\.git") {
     Run git -C $repo reset --hard FETCH_HEAD
 } else {
     # 仓库里有 data/kline/CON.csv（股票代码 CON），Windows 不允许这个文件名；只对这个仓库放行，反正 data 不会下载
-    Run git clone -c core.protectNTFS=false --depth 1 --filter=blob:none --sparse --branch $Ref https://github.com/uscrecycling-bit/git.git $repo
+    $clone = "https://github.com/uscrecycling-bit/git.git"
+    if ($env:GITHUB_TOKEN) { $clone = "https://x-access-token:$($env:GITHUB_TOKEN)@github.com/uscrecycling-bit/git.git" }
+    $ok = $false
+    for ($i = 1; $i -le 6; $i++) {
+        try {
+            & git clone -c core.protectNTFS=false --depth 1 --filter=blob:none --sparse --branch $Ref $clone $repo
+            if ($LASTEXITCODE -eq 0) { $ok = $true; break }
+        } catch { }
+        if (Test-Path $repo) { Remove-Item $repo -Recurse -Force -ErrorAction SilentlyContinue }
+        Start-Sleep -Seconds ([Math]::Min(32, [Math]::Pow(2, $i)))
+    }
+    if (-not $ok) { throw "git clone 失败" }
+    if ($env:GITHUB_TOKEN) { Run git -C $repo remote set-url origin https://github.com/uscrecycling-bit/git.git }
     Run git -C $repo sparse-checkout set scripts quant_lab shared windows
 }
 
