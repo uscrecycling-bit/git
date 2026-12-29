@@ -875,9 +875,17 @@ def _quarantine_trailing_partial_line(path: Path) -> bool:
     if complete is None:
         return False
     bad = path.with_name(path.name + ".bad")
+    fragment = trailing.encode("utf-8")
+    if not fragment.endswith(b"\n"):
+        fragment += b"\n"
     try:
-        bad.write_bytes(trailing.encode("utf-8"))
-        path.write_bytes(_lines_payload(complete))
+        # Save the partial line first. Append so an earlier quarantine is kept.
+        with bad.open("ab") as fh:
+            fh.write(fragment)
+            fh.flush()
+            os.fsync(fh.fileno())
+        # Replace the hour file only after the .bad copy is durable.
+        _atomic_write_bytes(path, _lines_payload(complete))
     except Exception:
         return False
     _LOG.warning("moved trailing partial line from %s to %s", path, bad)

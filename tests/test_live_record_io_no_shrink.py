@@ -431,6 +431,58 @@ def test_trailing_half_line_is_quarantined_and_complete_rows_kept(tmp_path):
     assert not plain.exists()
 
 
+def test_quarantine_replace_failure_keeps_all_complete_lines(tmp_path, monkeypatch):
+    from quant_lab.live_record_io import _quarantine_trailing_partial_line
+
+    _finished_day_clock()
+    rows = [_trade(i) for i in range(1000)]
+    hour_dir = tmp_path / DAY
+    hour_dir.mkdir()
+    plain = hour_dir / "10.jsonl"
+    original = (
+        "".join(json.dumps(row, ensure_ascii=False, separators=(",", ":")) + "\n" for row in rows)
+        + '{"trade_id":"cut"'
+    )
+    plain.write_text(original, encoding="utf-8")
+
+    real_replace = os.replace
+
+    def boom(src, dst):
+        if str(dst).endswith("10.jsonl"):
+            raise OSError(5, "simulated replace failure")
+        return real_replace(src, dst)
+
+    monkeypatch.setattr(os, "replace", boom)
+    monkeypatch.setattr("quant_lab.live_record_io.os.replace", boom)
+    assert _quarantine_trailing_partial_line(plain) is False
+    text = plain.read_text(encoding="utf-8")
+    assert text == original
+    complete = [line for line in text.splitlines() if line.startswith("{") and line.endswith("}")]
+    assert len(complete) == 1000
+    assert (hour_dir / "10.jsonl.bad").is_file()
+    assert "cut" in (hour_dir / "10.jsonl.bad").read_text(encoding="utf-8")
+
+
+def test_two_partial_line_quarantines_both_stay_in_bad(tmp_path):
+    from quant_lab.live_record_io import _quarantine_trailing_partial_line
+
+    _finished_day_clock()
+    hour_dir = tmp_path / DAY
+    hour_dir.mkdir()
+    plain = hour_dir / "10.jsonl"
+    first = json.dumps(_trade(1), ensure_ascii=False, separators=(",", ":")) + "\n" + '{"trade_id":"cut-one"'
+    plain.write_text(first, encoding="utf-8")
+    assert _quarantine_trailing_partial_line(plain) is True
+    second = plain.read_text(encoding="utf-8") + json.dumps(_trade(2), ensure_ascii=False, separators=(",", ":")) + "\n" + '{"trade_id":"cut-two"'
+    plain.write_text(second, encoding="utf-8")
+    assert _quarantine_trailing_partial_line(plain) is True
+    bad = (hour_dir / "10.jsonl.bad").read_text(encoding="utf-8")
+    assert "cut-one" in bad
+    assert "cut-two" in bad
+    kept = [json.loads(line)["trade_id"] for line in plain.read_text(encoding="utf-8").splitlines() if line.strip()]
+    assert kept == ["t1", "t2"]
+
+
 def test_live_callers_do_not_pass_allow_shrink():
     files = [
         ROOT / "quant_lab" / "live_nbbo.py",
