@@ -1771,7 +1771,41 @@ def live_state_bytes(source) -> bytes:
 
 BOT_ORIGIN = "http://127.0.0.1:8767"
 BOT_TIMEOUT = 8.0
-BOT_CHAT_TIMEOUT = 8.0
+BOT_CHAT_TIMEOUT = 180.0
+KANPAN_API_PATHS = (
+    "/api/watchlist", "/api/state", "/api/crypto", "/api/history", "/api/history/days",
+    "/api/oi_change", "/api/dark_flow_history", "/api/ticker_overview", "/api/flow_history",
+    "/api/quote_coverage", "/api/stream_health", "/api/bars",
+)
+
+
+def bot_forward_path(path0: str) -> str | None:
+    """看盘 /bot/* 转到 BOT。BOT 页面里的 /static 和它自己的 /api 也转过去，避免 iframe 打到 8765 根路径。"""
+    if path0 == "/bot" or path0.startswith("/bot/"):
+        return path0[4:] or "/"
+    if path0 == "/desktop" or path0.startswith("/static/"):
+        return path0
+    if path0.startswith("/api/") and path0 not in KANPAN_API_PATHS and not path0.startswith("/api/watchlist"):
+        return path0
+    return None
+
+
+def rewrite_bot_bytes(kind: str, raw: bytes) -> bytes:
+    """BOT 页面用根路径 /api 和 /static。嵌在看盘里时改成 /bot/api 和 /bot/static。"""
+    low = (kind or "").lower()
+    if not raw or not any(tag in low for tag in ("html", "javascript", "css", "json", "text/plain")):
+        return raw
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError:
+        return raw
+    text = text.replace("/bot/api/", "/api/").replace("/bot/static/", "/static/")
+    text = text.replace('"/api/', '"/bot/api/').replace("'/api/", "'/bot/api/")
+    text = text.replace("`/api/", "`/bot/api/")
+    text = text.replace('"/static/', '"/bot/static/').replace("'/static/", "'/bot/static/")
+    text = text.replace("`/static/", "`/bot/static/")
+    text = text.replace('"/desktop', '"/bot/desktop').replace("'/desktop", "'/bot/desktop")
+    return text.encode("utf-8")
 
 
 def bot_proxy(method: str, path: str, body: bytes | None = None, content_type: str = "") -> tuple[int, str, bytes]:
@@ -1788,7 +1822,11 @@ def bot_proxy(method: str, path: str, body: bytes | None = None, content_type: s
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             raw = resp.read()
             kind = resp.headers.get("Content-Type") or "application/json"
-            return resp.status, kind, raw
+            return resp.status, kind, rewrite_bot_bytes(kind, raw)
+    except urllib.error.HTTPError as e:
+        raw = e.read() or b""
+        kind = (e.headers.get("Content-Type") if e.headers else None) or "application/json"
+        return e.code, kind, rewrite_bot_bytes(kind, raw)
     except Exception:  # noqa: BLE001
         payload = json.dumps({"ok": False, "error": "SQRC BOT 未连接"}, ensure_ascii=False).encode()
         return 502, "application/json", payload
@@ -1837,12 +1875,14 @@ def server(source, port: int) -> ThreadingHTTPServer:
             path0 = self.path.split("?", 1)[0]
             if path0 == "/":
                 return self.reply(200, "text/html; charset=utf-8", page.read_bytes())
-            if path0 == "/bot" or path0.startswith("/bot/"):
-                dest = path0[4:] or "/"
+            bot_dest = bot_forward_path(path0)
+            if bot_dest is not None:
                 if self.path.find("?") >= 0:
-                    dest += self.path[self.path.find("?"):]
-                code, kind, body = bot_proxy("GET", dest)
-                return self.reply(code, kind, body)
+                    bot_dest += self.path[self.path.find("?"):]
+                if bot_dest.startswith("/api/chat/stream"):
+                    return self.proxy_bot_stream("GET", bot_dest)
+                code, kind, body = bot_proxy("GET", bot_dest)
+                return self.reply(code, kind, body, frame=True)
             asset = perspective_asset(self.path)
             if asset:
                 kind, body = asset
@@ -1905,12 +1945,14 @@ def server(source, port: int) -> ThreadingHTTPServer:
             if not self._host_ok():
                 return self.reply(403, "text/plain", b"")
             path = self.path.split("?", 1)[0]
-            if path == "/bot" or path.startswith("/bot/"):
+            bot_dest = bot_forward_path(path)
+            if bot_dest is not None:
                 length = int(self.headers.get("Content-Length") or 0)
                 raw = self.rfile.read(length) if length > 0 else b""
-                dest = path[4:] or "/"
-                code, kind, body = bot_proxy("POST", dest, raw, self.headers.get("Content-Type") or "application/json")
-                return self.reply(code, kind, body)
+                if bot_dest.startswith("/api/chat/stream"):
+                    return self.proxy_bot_stream("POST", bot_dest, raw, self.headers.get("Content-Type") or "application/json")
+                code, kind, body = bot_proxy("POST", bot_dest, raw, self.headers.get("Content-Type") or "application/json")
+                return self.reply(code, kind, body, frame=True)
             body = self._read_json()
             if path == "/api/watchlist/add":
                 code, got = add_watch_symbol(body.get("symbol") or body.get("ticker"))
@@ -1922,12 +1964,56 @@ def server(source, port: int) -> ThreadingHTTPServer:
                 return self.reply(200, "application/json", json.dumps(reset_watchlist(), ensure_ascii=False).encode())
             return self.reply(404, "text/plain", b"")
 
-        def reply(self, code, kind, body, cache="no-store", gzip_ok=True):
+        def do_DELETE(self):
+            self.server.last = time.time()
+            if not self._host_ok():
+                return self.reply(403, "text/plain", b"")
+            path = self.path.split("?", 1)[0]
+            bot_dest = bot_forward_path(path)
+            if bot_dest is not None:
+                code, kind, body = bot_proxy("DELETE", bot_dest)
+                return self.reply(code, kind, body, frame=True)
+            return self.reply(404, "text/plain", b"")
+
+        def proxy_bot_stream(self, method, dest, body=None, content_type=""):
+            import urllib.error
+            import urllib.request
+
+            req = urllib.request.Request(BOT_ORIGIN + dest, data=body, method=method)
+            if content_type:
+                req.add_header("Content-Type", content_type)
+            try:
+                resp = urllib.request.urlopen(req, timeout=BOT_CHAT_TIMEOUT)
+            except urllib.error.HTTPError as e:
+                raw = rewrite_bot_bytes(e.headers.get("Content-Type") if e.headers else "application/json", e.read() or b"")
+                return self.reply(e.code, "application/json", raw, frame=True)
+            except Exception:  # noqa: BLE001
+                payload = json.dumps({"ok": False, "error": "SQRC BOT 未连接"}, ensure_ascii=False).encode()
+                return self.reply(502, "application/json", payload, frame=True)
+            kind = resp.headers.get("Content-Type") or "text/event-stream"
+            self.send_response(resp.status)
+            self.send_header("Content-Type", kind)
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Frame-Options", "SAMEORIGIN")
+            self.end_headers()
+            try:
+                while True:
+                    chunk = resp.read(4096)
+                    if not chunk:
+                        break
+                    self.wfile.write(chunk)
+                    self.wfile.flush()
+            except (BrokenPipeError, ConnectionAbortedError, ConnectionResetError):
+                return
+            finally:
+                resp.close()
+
+        def reply(self, code, kind, body, cache="no-store", gzip_ok=True, frame=False):
             self.send_response(code)
             if gzip_ok and len(body) > 2000 and "gzip" in (self.headers.get("Accept-Encoding") or ""):  # 手机用流量看时省一大半
                 body = gzip.compress(body, 3)
                 self.send_header("Content-Encoding", "gzip")
-            for k, v in {"Content-Type": kind, "Content-Length": str(len(body)), "Cache-Control": cache, "X-Frame-Options": "DENY",
+            for k, v in {"Content-Type": kind, "Content-Length": str(len(body)), "Cache-Control": cache, "X-Frame-Options": "SAMEORIGIN" if frame else "DENY",
                          "X-Content-Type-Options": "nosniff", "Cross-Origin-Resource-Policy": "same-origin"}.items():
                 self.send_header(k, v)
             self.end_headers()

@@ -21,8 +21,8 @@ def test_phone_tabs_fit_and_lists_do_not_overflow():
     assert "usdEn(r.money)" in HTML
     assert "tapeClock(r.time)" in HTML
     assert "+' ET'" not in HTML.split("function darkItem")[1].split("function nbboDark")[0]
-    assert "function etStamp(" in HTML and "America/New_York" in HTML
-    assert "etStamp(st.last_run_at)" in HTML
+    assert "America/New_York" in HTML
+    assert 'id="aiframe"' in HTML and "frame.src='/bot/'" in HTML
     assert "function tapeRowH" in HTML and "return 30" in HTML
     assert 'data-q="unusual"' in HTML and ">异常<" in HTML
     assert "r.unusual" in HTML
