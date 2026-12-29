@@ -476,7 +476,15 @@ def lookup_causal_quote_with_recv(
 
 
 def append_quote_history(store: dict, symbol: str, packed: list, recorded_ns: int, maxlen: int = QUOTE_HISTORY_MAX) -> None:
-    """Append onto Tape.quotes while keeping a bounded causal history."""
+    """Store the latest quote. Tape.quotes keeps latest + previous only, not a long history."""
+    if getattr(store, "latest_only", False) or type(store.get(symbol)).__name__ == "LatestQuote":
+        put = getattr(store, "put", None)
+        if callable(put) and getattr(store, "latest_only", False):
+            put(symbol, packed, recorded_ns)
+            return
+        from quant_lab.kanpan_store import put_latest_quote
+        put_latest_quote(store, symbol, packed, recorded_ns)
+        return
     buf = store.get(symbol)
     if buf is None or getattr(buf, "maxlen", None) != maxlen:
         old = list(buf or ())

@@ -1275,8 +1275,6 @@ def _scratch_history_tape(source, day: str):
     tape = lt.Tape(list(getattr(src, "dark_names", None) or dark_names()))
     tape.set_watchlist(current_watchlist())
     bounds = _history_bounds(day)
-    tape.reset_stock(day, bounds)
-    tape.reset_option(day, bounds)
     tape.replay_history = True  # 历史回看只用当天存档和 sidecar，不用此刻的实时快照
     tape._allow_rest_snapshot = False
     tape.nbbo_dir = getattr(src, "nbbo_dir", None) or lt.nbbo.default_nbbo_dir(ROOT)
@@ -1284,6 +1282,8 @@ def _scratch_history_tape(source, day: str):
     tape.dark_dir = getattr(src, "dark_dir", None) or (ROOT / "data" / "live_window" / "dark")
     tape.dark_dir_cache = getattr(src, "dark_dir_cache", None) or lt.dsr.DirCache(ROOT / "data" / "live_window" / "dark_dir")
     tape.ocim01_dir = getattr(src, "ocim01_dir", None)
+    tape.reset_stock(day, bounds)
+    tape.reset_option(day, bounds)
     tape.archive = getattr(src, "archive", None) or local_archive_bytes
     tape.archive_list = getattr(src, "archive_list", None)
     tape.multi, tape.void = set(getattr(src, "multi", ()) or ()), set(getattr(src, "void", ()) or ())
@@ -1319,6 +1319,13 @@ def history_payload(source, day: str) -> dict:
     tape = _scratch_history_tape(source, day)
     base = filter_watchlist_state(tape.state())
     dark_all = [lt.slim_dark(r) for r in tape.dark.all() if str(r.get("ticker") or "").upper() in set(current_watchlist())]
+    if getattr(tape, "option_store", None) is not None:
+        try:
+            stored = tape.option_store.load_all("orders")
+            if stored:
+                tape.orders = stored
+        except Exception:
+            pass
     walls = fv.sanitize_walls(base.get("gex_walls") or {})
     base = attach_flow_views(base | {"gex_walls": walls}, dark_all)
     orders = []
@@ -1541,6 +1548,68 @@ def seed_demo_crypto_day() -> None:
     })
     payload.pop("structure", None)
     path.write_text(json.dumps(payload, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+
+
+def health_payload(source) -> dict:
+    """RSS and store window. Warns in the process log at 2 GB; never prints secrets."""
+    from quant_lab.kanpan_store import RSS_WARN_BYTES, process_rss_bytes, ram_window
+    rss = process_rss_bytes()
+    if rss >= RSS_WARN_BYTES:
+        print(f"SQRC看盘内存警告：RSS {rss / (1024 ** 3):.2f} GB ≥ 2 GB", flush=True)
+    tape = source.tape if isinstance(source, Demo) else source
+    store = getattr(tape, "option_store", None) or getattr(tape, "dark_store", None)
+    return {
+        "ok": True,
+        "rss_bytes": rss,
+        "rss_mb": round(rss / (1024 * 1024), 1) if rss else None,
+        "rss_warn": bool(rss >= RSS_WARN_BYTES),
+        "ram_window": ram_window(),
+        "store": bool(store),
+        "option_count": store.count("orders") if store is not None else len(getattr(tape, "orders", []) or []),
+        "dark_count": (getattr(tape, "dark_store", None).count("dark") if getattr(tape, "dark_store", None) is not None
+                       else len(getattr(getattr(tape, "dark", None), "rows", {}) or {})),
+        "quotes": len(getattr(tape, "quotes", {}) or {}),
+    }
+
+
+def page_payload(source, kind: str, query: dict) -> dict:
+    """Keyset page of the day's orders or dark prints. Reads SQLite, not the RAM window."""
+    tape = source.tape if isinstance(source, Demo) else source
+    try:
+        limit = int((query.get("limit") or ["200"])[0])
+    except (TypeError, ValueError):
+        limit = 200
+    after_ns = (query.get("after_ns") or [None])[0]
+    after_id = (query.get("after_id") or [None])[0]
+    try:
+        after_ns = int(after_ns) if after_ns not in (None, "") else None
+        after_id = int(after_id) if after_id not in (None, "") else None
+    except (TypeError, ValueError):
+        after_ns = after_id = None
+    store = getattr(tape, "option_store", None) if kind == "orders" else getattr(tape, "dark_store", None)
+    if store is None:
+        rows = list(getattr(tape, "orders", []) or []) if kind == "orders" else (tape.dark.all() if getattr(tape, "dark", None) else [])
+        if kind == "orders":
+            today = lt.date.fromisoformat(tape.opt_day) if getattr(tape, "opt_day", None) else None
+            packed = [lt.slim_order(o, spot=None, today=today, volume_map=getattr(tape, "volume", {}), oi_map=getattr(tape, "oi", {}), meta_map=getattr(tape, "recorded_meta", {})) for o in rows]
+        else:
+            packed = [lt.slim_dark(r) for r in rows]
+        if after_ns is not None and after_id is not None:
+            packed = [r for r in packed if (int(r.get("ns") or 0), int(r.get("id") or 0)) < (after_ns, after_id)]
+        page = packed[: max(1, min(limit, 1000))]
+        nxt = None
+        if len(packed) > len(page) and page:
+            nxt = {"after_ns": page[-1].get("ns"), "after_id": page[-1].get("id")}
+        return {"rows": page, "next": nxt, "count": len(packed)}
+    table = "orders" if kind == "orders" else "dark"
+    got = store.page(table, limit=limit, after_ns=after_ns, after_id=after_id)
+    if kind == "orders":
+        today = lt.date.fromisoformat(tape.opt_day) if getattr(tape, "opt_day", None) else None
+        got["rows"] = [lt.slim_order(o, spot=None, today=today, volume_map=getattr(tape, "volume", {}), oi_map=getattr(tape, "oi", {}), meta_map=getattr(tape, "recorded_meta", {})) | {"line": tape.line(o) if hasattr(tape, "line") else ""} for o in got["rows"]]
+    else:
+        got["rows"] = [lt.slim_dark(r) for r in got["rows"]]
+    got["count"] = store.count(table)
+    return got
 
 
 def stream_health_payload(source) -> dict:
@@ -1816,6 +1885,7 @@ KANPAN_API_PATHS = (
     "/api/watchlist", "/api/state", "/api/crypto", "/api/history", "/api/history/days",
     "/api/oi_change", "/api/dark_flow_history", "/api/ticker_overview", "/api/flow_history",
     "/api/quote_coverage", "/api/stream_health", "/api/bars",
+    "/api/orders", "/api/dark", "/api/health",
 )
 
 
@@ -1960,6 +2030,14 @@ def server(source, port: int) -> ThreadingHTTPServer:
                 return self.reply(200, "application/json", json.dumps(got, ensure_ascii=False, separators=(",", ":")).encode())
             if path0 == "/api/stream_health":
                 got = stream_health_payload(source)
+                return self.reply(200, "application/json", json.dumps(got, ensure_ascii=False, separators=(",", ":")).encode())
+            if path0 == "/api/health":
+                got = health_payload(source)
+                return self.reply(200, "application/json", json.dumps(got, ensure_ascii=False, separators=(",", ":")).encode())
+            if path0 in ("/api/orders", "/api/dark"):
+                from urllib.parse import parse_qs, urlsplit
+                q = parse_qs(urlsplit(self.path).query)
+                got = page_payload(source, "orders" if path0 == "/api/orders" else "dark", q)
                 return self.reply(200, "application/json", json.dumps(got, ensure_ascii=False, separators=(",", ":")).encode())
             if path0 == "/api/bars":
                 from urllib.parse import parse_qs, urlsplit

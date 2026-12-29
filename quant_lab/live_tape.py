@@ -42,6 +42,15 @@ from quant_lab.stream_health import (
     STREAM_SIP_EQUITY,
     StreamHealth,
 )
+from quant_lab.kanpan_store import (
+    DARK_PRINT_KEEP,
+    OPT_PRINT_KEEP,
+    KanpanStore,
+    LatestQuoteMap,
+    ram_window,
+    store_path,
+    trim_print_seq,
+)
 
 try:
     from research import option_combo_v2_1 as ocim_v21
@@ -1585,10 +1594,60 @@ def demo_gex_walls() -> dict[str, dict]:
 class Book:
     """去重后的大单。同一 trade id，或同一 (ts, symbol, price, size, exchange)，只留一笔。"""
 
-    def __init__(self):
+    def __init__(self, store: KanpanStore | None = None, kind: str = "prints"):
         self.rows, self.lock, self.seq = {}, threading.Lock(), 0
         self._bases: dict[tuple, list[tuple]] = {}  # 期权：(合约, 时间, 价格, 张数) → 已有的键
         self.changed = 0  # 有新单或改了方向就加一，用来决定要不要重新合成
+        self.store = store
+        self.kind = kind  # prints | dark
+        self._loaded: dict[int, dict] = {}
+
+    def attach_store(self, store: KanpanStore | None, kind: str | None = None) -> None:
+        self.store = store
+        if kind:
+            self.kind = kind
+
+    def _persist_unlocked(self, row: dict) -> None:
+        if self.store is None or row.get("id") is None:
+            return
+        try:
+            if self.kind == "dark":
+                self.store.upsert_dark(row)
+            else:
+                self.store.upsert_print(row)
+        except Exception:
+            pass
+
+    def flush(self) -> None:
+        if self.store is None:
+            return
+        with self.lock:
+            rows = list(self.rows.values()) + list(self._loaded.values())
+        seen = set()
+        for row in rows:
+            rid = row.get("id")
+            if rid in seen:
+                continue
+            seen.add(rid)
+            self._persist_unlocked(row)
+
+    def trim_ram(self, keep: int | None = None) -> None:
+        keep = ram_window() if keep is None else int(keep)
+        with self.lock:
+            if len(self.rows) <= keep:
+                return
+            ranked = sorted(self.rows.items(), key=lambda kv: (-int(kv[1].get("ns") or 0), -int(kv[1].get("id") or 0)))
+            drop = ranked[keep:]
+            for full, row in drop:
+                self._persist_unlocked(row)
+                self.rows.pop(full, None)
+                base = option_print_base(row)
+                if base is not None:
+                    left = [k for k in self._bases.get(base, ()) if k != full]
+                    if left:
+                        self._bases[base] = left
+                    else:
+                        self._bases.pop(base, None)
 
     def add(self, found: list[tuple[tuple, dict]]) -> list[dict]:
         fresh, merged = [], False
@@ -1618,7 +1677,13 @@ class Book:
                     base = option_print_base(row)
                     if base is not None:
                         self._bases.setdefault(base, []).append(full)
+                    self._persist_unlocked(self.rows[full])
+            if merged:
+                for row in self.rows.values():
+                    self._persist_unlocked(row)
             self.changed += bool(fresh or merged)
+        if self.store is not None:
+            self.trim_ram()
         return fresh
 
     def _merge_venueless_unlocked(self, key: tuple, row: dict) -> bool:
@@ -1665,7 +1730,30 @@ class Book:
 
     def all(self) -> list[dict]:
         with self.lock:
-            return sorted(self.rows.values(), key=lambda r: (-r["ns"], -r["id"]))
+            ram = {int(r["id"]): r for r in self.rows.values() if r.get("id") is not None}
+            ram_rows = list(self.rows.values())
+        if self.store is None:
+            return sorted(ram_rows, key=lambda r: (-r["ns"], -r["id"]))
+        table = "dark" if self.kind == "dark" else "prints"
+        merged = {}
+        try:
+            for row in self.store.load_all(table):
+                if row.get("id") is not None:
+                    merged[int(row["id"])] = row
+        except Exception:
+            merged = {}
+        merged.update(self._loaded)
+        merged.update(ram)  # live mutations win over the last persisted copy
+        # Keep store-only rows as live objects so direction resolve can mutate them.
+        self._loaded = {int(r["id"]): r for r in merged.values() if r.get("id") is not None and int(r["id"]) not in {int(x.get("id") or 0) for x in ram_rows}}
+        if not merged:
+            return sorted(ram_rows, key=lambda r: (-r["ns"], -r["id"]))
+        return sorted(merged.values(), key=lambda r: (-int(r.get("ns") or 0), -int(r.get("id") or 0)))
+
+    def recent(self, keep: int | None = None) -> list[dict]:
+        keep = ram_window() if keep is None else int(keep)
+        rows = self.all()
+        return rows[:keep]
 
     def option_prints(self, records: list[dict]) -> list[dict]:
         """Rows for exactly these (symbol, execution_ts, price, size). Never scans the book."""
@@ -1731,22 +1819,50 @@ class Tape:
             self.dark_names = dark
             self.root_of = roots_for(names)
 
+    def kanpan_dir(self) -> Path | None:
+        env = os.environ.get("KANPAN_STORE_DIR")
+        if env:
+            return Path(env)
+        if self.dark_dir:
+            return Path(self.dark_dir).parent / "kanpan"
+        if self.ocim01_dir:
+            return Path(self.ocim01_dir).parent / "kanpan"
+        if self.nbbo_dir:
+            return Path(self.nbbo_dir).parent / "kanpan"
+        return None
+
+    def _open_kanpan_store(self, day: str | None) -> KanpanStore | None:
+        folder = self.kanpan_dir()
+        if not day or folder is None:
+            return None
+        try:
+            return KanpanStore(store_path(folder, day))
+        except Exception:
+            return None
+
     def reset_stock(self, day: str | None, bounds) -> None:
-        self.day, self.bounds, self.dark, self.dark_done = day, bounds, Book(), set()
+        store = self._open_kanpan_store(day)
+        self.day, self.bounds, self.dark, self.dark_done = day, bounds, Book(store, "dark"), set()
+        self.dark_store = store
         self.dark_sync: str | None = None
         self.dark_fallback_day = None
         self.colorless: list[dict] = []  # 还没查报价的暗池单
-        self.dark_prints: dict[str, list[tuple[int, float]]] = {}  # 每股全部成交 (ns, price)，按时间排序，供 tick 规则
+        self.dark_prints: dict[str, list[tuple[int, float]]] = {}  # 每股最近成交 (ns, price)，供 tick 规则
         self.dark_prints_lock = threading.Lock()
         if day:
             self.load_dark_sidecar(day)
+            if store is not None:
+                self.dark.seq = max([self.dark.seq, *(int(r.get("id") or 0) for r in store.recent("dark"))], default=self.dark.seq)
 
     def reset_option(self, day: str | None, bounds) -> None:
-        self.opt_day, self.opt_bounds, self.options = day, bounds, Book()
+        store = self._open_kanpan_store(day)
+        self.opt_day, self.opt_bounds, self.options = day, bounds, Book(store, "prints")
+        self.option_store = store
         self.option_sync: str | None = None
         self.option_fallback_day = None
         self.known: dict[str, float] = {}  # 已经从开盘补过的合约
-        self.quotes: dict[str, deque] = defaultdict(lambda: deque(maxlen=nbbo.QUOTE_HISTORY_MAX))
+        self.quotes = LatestQuoteMap()
+        self._quote_touched_evict_at = 0.0
         self.quote_sizes: dict[str, tuple] = {}
         self.quote_watch: set[str] = set()  # 组合腿合约：出现后一直记报价，下一笔才能用成交前盘口
         self._quote_tape_last: dict[str, dict] = {}
@@ -1778,6 +1894,12 @@ class Tape:
                 self.restore_option_prints_from_ocim01()
                 self.apply_persisted_nbbo()
                 self.hydrate_ocim01_quotes()
+            # 重启从磁盘读回的大单不得用此刻 REST 快照填方向。
+            if self.options.store is not None:
+                for row in self.options.all():
+                    self._ocim01_restored_keys.add(
+                        self._rest_snapshot_trade_key(row.get("symbol"), row.get("ns"), row.get("price"), row.get("size"))
+                    )
         self.recorded: dict[str, list] = {}
         self.recorded_meta: dict = {}  # 录制端 meta（quote_source / prev_oi / cum_vol），旧快照没有就是空
         self.paths: dict[str, pd.Series] = {}
@@ -1948,9 +2070,38 @@ class Tape:
 
     def lookup_causal_quote(self, contract: str, trade_ts: int, max_age_ms: float | None = PRIOR_QUOTE_MAX_MS) -> list | None:
         """Latest window quote with quote_ts <= trade_ts. Newer post-trade quotes stay in the buffer unused."""
+        self._evict_quotes_if_due()
         with self._quotes_lock:
             history = list(self.quotes.get(contract, ()))
         return nbbo.lookup_causal_quote(history, int(trade_ts), max_age_ms=max_age_ms)
+
+    def _evict_quotes_if_due(self) -> None:
+        now = time.monotonic()
+        if now - float(getattr(self, "_quote_touched_evict_at", 0.0) or 0.0) < 10.0:
+            return
+        self._quote_touched_evict_at = now
+        quotes = getattr(self, "quotes", None)
+        evict = getattr(quotes, "evict", None)
+        if not callable(evict):
+            return
+        keep = set(getattr(self, "quote_watch", ()) or ())
+        engine = getattr(self, "quote_engine", None)
+        if engine is not None:
+            try:
+                keep.update(engine.allocator.current())
+            except Exception:
+                pass
+        with self._quotes_lock:
+            dropped = evict(keep=keep, cap=max(2500, len(keep) + 50))
+            for symbol in list(self.quote_sizes):
+                if symbol not in quotes:
+                    self.quote_sizes.pop(symbol, None)
+            pit = getattr(self, "pit", None)
+            if isinstance(pit, dict):
+                for symbol in list(pit):
+                    if symbol not in quotes:
+                        pit.pop(symbol, None)
+        _ = dropped
 
     def lookup_causal_quote_recv(self, contract: str, trade_ts: int, max_age_ms: float | None = PRIOR_QUOTE_MAX_MS) -> int | None:
         """Local receive timestamp of the causal window quote, if the ring stored one."""
@@ -2350,6 +2501,9 @@ class Tape:
                 self.judge(r)
         if refreshed:
             self.options.changed += 1
+        if self.options.store is not None:
+            for row in rows:
+                self.options._persist_unlocked(row)
         if HAS_OCIM_V3 and classify_rows:
             pair_src = [r for r in rows if r.get("multi")] + companions
             by_id = {r["id"]: r for r in rows}
@@ -2395,6 +2549,18 @@ class Tape:
         cn.mark_repeats(out)
         mark_repeat_flow(out)
         self.cache, self.orders, self.tickets = cache, sorted(out, key=lambda o: (-o["ns"], -o["id"])), {o["id"]: o for o in out}
+        store = getattr(self, "option_store", None)
+        if store is not None:
+            try:
+                self.options.flush()
+                store.replace_orders(self.orders)
+            except Exception:
+                pass
+            keep = ram_window()
+            if len(self.orders) > keep:
+                self.orders = self.orders[:keep]
+                self.tickets = {o["id"]: o for o in self.orders}
+            self.options.trim_ram()
         self._nbbo_dirty = True
         self._ocim01_dirty = True
 
@@ -2431,6 +2597,10 @@ class Tape:
     def card(self, number: int) -> dict:
         """点开一张单显示的卡片（保留原模版，补齐置信度、原因与逐腿盘口/延迟/Vol-OI/条件码）。"""
         o = self.tickets.get(number)
+        if not o:
+            store = getattr(self, "option_store", None)
+            if store is not None:
+                o = store.get("orders", int(number))
         if not o:
             return {"error": "这张单已经更新，请再点一次。"}
         spot, today, _ = self.context(o)
@@ -2682,12 +2852,8 @@ class Tape:
         )
         if not event:
             return
-        with self._quote_tape_lock:
-            prev = self._quote_tape_last.get(symbol)
-            if not nbbo.quote_changed(prev, event):
-                return
-            self._quote_tape_last[symbol] = event
-            self._quote_tape_pending.append(event)
+        # 录制已取消：报价只留内存判方向，不再堆积待写队列。已有历史文件不删。
+        return
 
     def quote_tape_dir_path(self) -> Path | None:
         if self.nbbo_tape_dir:
@@ -2697,23 +2863,12 @@ class Tape:
         return None
 
     def persist_quote_tape(self) -> int:
-        if self.replay_history or not self.opt_day:
-            return 0
-        folder = self.quote_tape_dir_path()
-        if folder is None:
-            return 0
+        # 录制已取消：停写 nbbo_quotes/，已有历史文件不删、不改。
         with self._quote_tape_lock:
-            pending = list(self._quote_tape_pending)
-            self._quote_tape_pending = []
-        if not pending:
-            return 0
-        try:
-            from quant_lab.live_record_io import append_day_records
-            return append_day_records(folder, self.opt_day, pending)
-        except Exception:
-            with self._quote_tape_lock:
-                self._quote_tape_pending = pending + self._quote_tape_pending
-            return 0
+            self._quote_tape_pending.clear()
+            if len(self._quote_tape_last) > 2000:
+                self._quote_tape_last.clear()
+        return 0
 
     def nbbo_sidecar_path(self, day: str | None = None) -> Path | None:
         day = str(day or self.opt_day or "")[:10]
@@ -3559,6 +3714,7 @@ class Tape:
             if i and seq[i - 1] == (ns, price):
                 return
             seq.insert(i, (ns, price))
+            trim_print_seq(seq, DARK_PRINT_KEEP)
 
     def _note_opt_print(self, symbol: str, ns: int, price: float) -> None:
         """记录一笔期权成交（≥20 万）。同一 (ns, price) 重复出现只记一次。"""
@@ -3567,6 +3723,7 @@ class Tape:
         if i and seq[i - 1] == (ns, price):
             return
         seq.insert(i, (ns, price))
+        trim_print_seq(seq, OPT_PRINT_KEEP)
 
     def prev_opt_price(self, symbol: str, ns: int, price: float) -> float | None:
         """期权 tick 规则参照：同一合约成交时间严格早于 ns 的最近一个与 price 不同的成交价。"""
@@ -3704,6 +3861,7 @@ class Tape:
                 dsr.apply_side_fields(row)
 
         list(ex.map(one, batch))
+        self.dark.flush()
         self._dark_dirty = True
 
     def dark_sidecar_path(self, day: str | None = None) -> Path | None:
@@ -4038,6 +4196,7 @@ class Tape:
                 self.load_nbbo_sidecar(day)
             self.apply_persisted_nbbo()
             self.hydrate_ocim01_quotes()
+        book.flush()
         book.changed += 1
         extra = sum(map(len, mine.values()))
         text = f"和私库一致 {rows} 笔{f'（刚补 {added} 笔）' if added else ''}" if not extra else f"私库 {rows} 笔，窗口多 {extra} 笔"
@@ -4068,7 +4227,7 @@ class Tape:
         with self._fallback_lock:
             if not self.option_fallback_day:
                 return
-            self.options = Book()
+            self.options = Book(getattr(self, "option_store", None), "prints")
             self.orders, self.tickets, self.cache = [], {}, {}
             self.made = (-1, 0.0, -1)
             self.option_fallback_day = None
@@ -4328,6 +4487,11 @@ class Tape:
             equity_live=self.active(),
             crypto=crypto,
         )
+        from quant_lab.kanpan_store import process_rss_bytes, RSS_WARN_BYTES
+        rss = process_rss_bytes()
+        payload["rss_bytes"] = rss
+        payload["rss_mb"] = round(rss / (1024 * 1024), 1) if rss else None
+        payload["rss_warn"] = bool(rss >= RSS_WARN_BYTES)
         engine = getattr(self, "quote_engine", None)
         if engine is not None:
             stats = engine.coverage_stats()
@@ -4349,7 +4513,14 @@ class Tape:
     def state(self) -> dict:
         self.adopt_live_option_session()
         self.combine()
-        now, dark = pd.Timestamp.now(tz=ad.NY), self.dark.all()
+        store = getattr(self, "option_store", None) or getattr(self, "dark_store", None)
+        dark_store = getattr(self, "dark_store", None)
+        if store is not None:
+            orders_all = list(self.orders) or store.recent("orders")
+        else:
+            orders_all = list(self.orders)
+        dark_all = self.dark.recent() if dark_store is not None else self.dark.all()
+        now, dark = pd.Timestamp.now(tz=ad.NY), dark_all
         today = date.fromisoformat(self.opt_day) if self.opt_day else date.today()
 
         def total(rows, contracts: bool = False):
@@ -4383,7 +4554,8 @@ class Tape:
                     b["spot"] = round(spot, 2) if spot else None
             return sorted(out.values(), key=lambda b: -b["money"])
 
-        def recent(rows, slim):  # 全天大单都给页面，不截成最新 N 笔
+        def recent(rows, slim):
+            # 首屏只给最近窗口；全天翻页走 SQLite keyset。无库时保持全天（测试与演示）。
             return [slim(r) for r in rows]
 
         def pack_option(o):
@@ -4391,7 +4563,7 @@ class Tape:
             return slim_order(o, spot=spot, today=today, volume_map=self.volume, oi_map=self.oi, meta_map=self.recorded_meta) | {"line": self.line(o)}
 
         lag = sorted(self.lag)
-        live_today = bool(self.option_live() and self.opt_day and self.orders)
+        live_today = bool(self.option_live() and self.opt_day and (self.orders or (store is not None and store.count("orders"))))
         option_fallback = None if live_today else self.option_fallback_day
         dark_fallback = None if (self.active() and dark and not self.dark_fallback_day) else (
             None if (self.active() and self.dark_fallback_day and str(self.dark_fallback_day)[:10] != str(self.day or "")[:10] and dark) else self.dark_fallback_day
@@ -4400,10 +4572,33 @@ class Tape:
             option_fallback = None
         dark_ok = self.ok.get("暗池", 0)
         stale = bool(self.active() and self.ok and time.time() - dark_ok > 30 and not dark)
+        option_total = total(orders_all, contracts=True)
+        dark_total = total(dark_all)
+        if store is not None:
+            try:
+                inc_opt = store.summaries("option")
+                inc_dark = store.summaries("dark")
+                if inc_opt:
+                    by = {row["ticker"]: row for row in option_total}
+                    for row in inc_opt:
+                        if row["ticker"] in by:
+                            by[row["ticker"]].update({k: row[k] for k in ("n", "money", "bull", "bear", "pin", "unk", "mid", "combo", "ultra")})
+                    option_total = sorted(by.values(), key=lambda b: -b["money"])
+                if inc_dark:
+                    by = {row["ticker"]: row for row in dark_total}
+                    for row in inc_dark:
+                        if row["ticker"] in by:
+                            by[row["ticker"]].update({k: row[k] for k in ("n", "money", "bull", "bear", "pin", "unk", "mid", "combo", "ultra")})
+                    dark_total = sorted(by.values(), key=lambda b: -b["money"])
+            except Exception:
+                pass
+        option_count = store.count("orders") if store is not None else len(self.orders)
+        dark_count = store.count("dark") if store is not None else len(dark_all)
         return {"day": self.day, "option_day": self.opt_day, "now": now.strftime("%H:%M:%S"), "top": TOP, "live": self.active(), "index": self.index,
-                "options": recent(self.orders, pack_option), "dark": recent(dark, slim_dark),
-                "option_total": total(self.orders, contracts=True), "dark_total": total(dark), "errors": sorted(self.err), "lag": round(lag[len(lag) // 2], 1) if lag else None,
+                "options": recent(orders_all, pack_option), "dark": recent(dark, slim_dark),
+                "option_total": option_total, "dark_total": dark_total, "errors": sorted(self.err), "lag": round(lag[len(lag) // 2], 1) if lag else None,
                 "option_live": self.option_live(), "option_sync": self.option_sync, "dark_sync": self.dark_sync, "option_ready": bool(self.known), "gex_walls": self.gex_walls(), "dark_ready": f"{len(self.dark_done)}/{len(self.snapshot_names()[0])}"
                 if len(self.dark_done) < len(self.snapshot_names()[0]) else "", "stale": stale,
                 "option_fallback_day": option_fallback, "dark_fallback_day": dark_fallback,
-                "option_count": len(self.orders), "dark_count": len(dark)}
+                "option_count": option_count, "dark_count": dark_count,
+                "ram_window": ram_window() if store is not None else None}
