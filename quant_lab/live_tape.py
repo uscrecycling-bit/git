@@ -1,6 +1,8 @@
 """盘中大单流水：给电脑窗口用（scripts/live_window.py）。只读行情，不下单。
 
-- 只用 REST 轮询，不占用期权实时流；那条连接留给 GitHub 上的录制（option-sides.yml）。
+- 期权成交优先走 OPRA websocket `*`（全市场成交，供 OCIM-01）；报价不能订 `*`，最多 1000 个合约，
+  由动态名额分配器订阅（默认 980）。websocket 连不上时退回 REST 轮询。没有新鲜 ws 盘口时，
+  最多等 500ms 取 Alpaca latest，然后只写一条记录：bid、ask、quote_lag_ms、quote_source（ws/rest/none）、side。
 - 期权：单笔 ≥20 万的都取（组合单的小腿要用），同一时刻的几条腿先用 option_combo_names 合并，再由封存的
   O02 SQRC-OCIM V2.3.1（research/option_combo_v2_3.py，只读调用）做结构识别、方向区间推理、置信度分级与不明原因标注；
   一张单达到分层门槛才显示：个股 ≥25 万，指数 / ETF ≥100 万。
@@ -507,7 +509,7 @@ def rest_snapshot_quote_ready(row: dict | None) -> bool:
     if not isinstance(row, dict):
         return False
     source = row.get("quote_source")
-    if source not in {REST_SNAPSHOT_SOURCE, REST_SNAPSHOT_SOURCE_LEGACY, "snapshot"}:
+    if source not in {REST_SNAPSHOT_SOURCE, REST_SNAPSHOT_SOURCE_LEGACY, "snapshot", "massive_rest", "alpaca_latest", "rest_backfill", "rest"}:
         return False
     bid, ask, q_ns = _quote_tuple(row.get("q"))
     trade_ns = row.get("ns", row.get("execution_ts"))
@@ -515,10 +517,17 @@ def rest_snapshot_quote_ready(row: dict | None) -> bool:
         return False
     if bid <= 0 or ask <= 0:
         return False
+    lag_ms = (int(q_ns) - int(trade_ns)) / 1_000_000.0
+    try:
+        from quant_lab.option_quote_backfill import lag_tolerance_ms
+        limit = lag_tolerance_ms() if source in {"rest", "alpaca_latest", "massive_rest", "rest_backfill"} else PRIOR_QUOTE_MAX_MS
+    except Exception:
+        limit = PRIOR_QUOTE_MAX_MS
+    if source in {"rest", "alpaca_latest", "massive_rest", "rest_backfill"}:
+        return abs(lag_ms) <= float(limit)
     if int(q_ns) > int(trade_ns):
         return False
-    age_ms = (int(trade_ns) - int(q_ns)) / 1_000_000.0
-    return age_ms <= PRIOR_QUOTE_MAX_MS
+    return (-lag_ms) <= float(limit)
 
 
 def parse_rest_snapshot(symbol: str, snap: dict | None) -> dict | None:
@@ -1611,6 +1620,12 @@ class Tape:
         self.ok: dict[str, float] = {}  # 每个环节最近一次成功的时间
         self.err: dict[str, str] = {}
         self.health = StreamHealth()
+        self.quote_engine = None
+        try:
+            from quant_lab.live_quote_engine import LiveQuoteEngine
+            self.quote_engine = LiveQuoteEngine(self)
+        except Exception:
+            self.quote_engine = None
         self.archive = self.snapshots = None  # 读私库存档、读 GitHub 盘中录制；由 live_window 提供，没有也能用
         self.archive_list = None  # 列出私库已有交易日；没有也能用
         self.option_fallback_day = self.dark_fallback_day = None
@@ -1809,16 +1824,18 @@ class Tape:
         if q:
             bid, ask, q_ns = _quote_tuple(q)
             fallback = (
-                row.get("quote_source") == REST_SNAPSHOT_SOURCE
+                row.get("quote_source") in {REST_SNAPSHOT_SOURCE, REST_SNAPSHOT_SOURCE_LEGACY, "massive_rest", "alpaca_latest", "rest_backfill", "rest"}
                 or rest_snapshot_quote_ready(row)
                 or (fb is not None and q_ns is not None and int(fb.get("quote_ts") or 0) == int(q_ns))
             )
-            if bid is None or ask is None or q_ns is None or q_ns > int(row["ns"]):
+            rest_ok = fallback and rest_snapshot_quote_ready({**row, "q": [bid, ask, q_ns], "quote_source": row.get("quote_source") or (fb or {}).get("quote_source")})
+            if bid is None or ask is None or q_ns is None or (q_ns > int(row["ns"]) and not rest_ok):
                 q = None
             else:
                 row["q"] = [bid, ask, q_ns]
                 if fallback:
-                    row["quote_source"] = REST_SNAPSHOT_SOURCE
+                    labeled = (fb or {}).get("quote_source") or row.get("quote_source") or REST_SNAPSHOT_SOURCE
+                    row["quote_source"] = labeled
                     if fb:
                         self._copy_rest_snapshot_fields(row, fb)
                 sizes = self.quote_sizes.get(row["symbol"])
@@ -1837,6 +1854,23 @@ class Tape:
             side = sides.direction(row["right"], row["price"], row["ns"], packed)
             if side != "unk":
                 row["side"] = side
+
+    def _record_side(self, symbol, trade, ns, bid, ask, q_ns, usable: bool) -> str:
+        """Single-leg side at record time. Unknown stays unk (UI ?)."""
+        if not usable or bid is None or ask is None or q_ns is None:
+            return "unk"
+        matched = of.OCC.match(str(symbol or ""))
+        right = matched[3] if matched else ""
+        try:
+            price = float(trade.get("price"))
+        except (TypeError, ValueError):
+            return "unk"
+        row = {
+            "symbol": symbol, "ns": int(ns), "price": price, "right": right,
+            "q": [bid, ask, q_ns], "how": "", "side": "unk",
+            "quote_source": "ws" if usable else "none",
+        }
+        return self.classify_single_leg(row) or "unk"
 
     def lookup_causal_quote(self, contract: str, trade_ts: int, max_age_ms: float | None = PRIOR_QUOTE_MAX_MS) -> list | None:
         """Latest window quote with quote_ts <= trade_ts. Newer post-trade quotes stay in the buffer unused."""
@@ -1880,7 +1914,16 @@ class Tape:
             return [float(ocim["bid"]), float(ocim["ask"]), int(ocim["quote_ts"])]
         fb = self.rest_fallback_quotes.get(nbbo.trade_key(symbol, ns, price, size))
         if fb and fb.get("bid") is not None and fb.get("ask") is not None and fb.get("quote_ts") is not None:
-            if int(fb["quote_ts"]) <= int(ns) and (int(ns) - int(fb["quote_ts"])) / 1_000_000.0 <= PRIOR_QUOTE_MAX_MS:
+            try:
+                from quant_lab.option_quote_backfill import lag_tolerance_ms, usable_for_direction
+                max_lag = lag_tolerance_ms()
+            except Exception:
+                max_lag = PRIOR_QUOTE_MAX_MS
+                usable_for_direction = None
+            lag_ok = int(fb["quote_ts"]) <= int(ns) and (int(ns) - int(fb["quote_ts"])) / 1_000_000.0 <= float(max_lag)
+            if usable_for_direction is not None:
+                lag_ok = usable_for_direction(ns, fb.get("quote_ts"), tolerance_ms=max_lag)
+            if lag_ok:
                 return [float(fb["bid"]), float(fb["ask"]), int(fb["quote_ts"])]
         return None
 
@@ -3089,10 +3132,15 @@ class Tape:
                 ns = int(raw_time) if isinstance(raw_time, (int, float)) and not isinstance(raw_time, bool) else sides.trade_ns(raw_time)
             except Exception:
                 continue
+            engine = getattr(self, "quote_engine", None)
             q = self.quote(symbol, ns, float(t["price"]), float(t["size"])) if symbol else None
             bid = ask = q_ns = None
             if q:
                 bid, ask, q_ns = _quote_tuple(q)
+            live = bool(q and bid is not None and ask is not None and q_ns is not None and int(q_ns) <= int(ns))
+            if engine is not None and engine.started and not live and not self.replay_history:
+                engine.hold_pending(t, ns=ns, premium=premium, received_at=recv)
+                continue
             quote_recv = None
             if symbol and q_ns is not None:
                 ring_q = self.lookup_causal_quote(symbol, ns)
@@ -3137,8 +3185,18 @@ class Tape:
                 oi=self.oi.get(symbol) if symbol else None,
                 display_min=of.BIG,
             )
+            rec["quote_source"] = "ws" if live else "none"
+            rec["quote_lag_ms"] = None if q_ns is None else int(round((int(q_ns) - int(ns)) / 1_000_000.0))
+            rec["side"] = self._record_side(symbol, t, ns, bid, ask, q_ns, live)
             self.ocim01.upsert(rec)
             n += 1
+            if engine is not None:
+                engine.note_recorded_trade(
+                    {"symbol": symbol, "ns": ns, "price": t.get("price"), "size": t.get("size"),
+                     "premium": premium, "ticker": self.snapshot_names()[2].get(matched[1]) if matched else None},
+                    live_quote=live,
+                    quote_source=rec.get("quote_source") or "",
+                )
         if n:
             self._ocim01_dirty = True
             self._nbbo_dirty = True
@@ -4023,6 +4081,23 @@ class Tape:
                 self.poll_options(pools["opt"], WIDE if n % 10 == 0 else OVERLAP)
 
         def quotes(n):
+            engine = getattr(self, "quote_engine", None)
+            ws_live = bool(engine is not None and engine.stream.connected)
+            if engine is not None and self.option_live():
+                engine.rotate_and_sync()
+            if self.option_live() and ws_live:
+                names = engine.allocator.current()
+                self.health.set_subscribed(
+                    STREAM_OPRA_QUOTES, len(names),
+                    budget=engine.allocator.budget, poll_budget=POLL_TOP,
+                )
+                self.health.set_subscribed(STREAM_OPRA_TRADES, max(len(self.premium), int(engine.stream.trades_seen > 0)))
+                try:
+                    self.health.streams[STREAM_OPRA_QUOTES].transport = "websocket"
+                    self.health.streams[STREAM_OPRA_TRADES].transport = "websocket"
+                except Exception:
+                    pass
+                return
             if self.option_live():
                 extra = [r["symbol"] for r in self.options.all()]
                 spots = {t: float(p.iloc[-1]) for t, p in (self.paths or {}).items() if len(p)}
@@ -4074,6 +4149,11 @@ class Tape:
         loop("现价", 60, lambda n: self.refresh_paths() if self.option_live() or not self.paths else None)
         loop("合约名单", 15, chains, 600)
         loop("期权", STEP, options, 30)
+        if getattr(self, "quote_engine", None) is not None and not self.replay_history:
+            try:
+                self.quote_engine.start()
+            except Exception:
+                pass
         loop("报价", 1, quotes)
         loop("链上报价", 2, lambda n: self.prewarm_chain())
         loop("暗池", STEP, dark, 600)
@@ -4098,11 +4178,28 @@ class Tape:
         """Read-only feed counters. Does not rebuild /data or scan recording files."""
         self.health.set_subscribed(STREAM_OPRA_TRADES, len(self.premium))
         self.health.set_subscribed(STREAM_SIP_EQUITY, len(self.snapshot_names()[0]))
-        return self.health.snapshot(
+        payload = self.health.snapshot(
             option_live=self.option_live(),
             equity_live=self.active(),
             crypto=crypto,
         )
+        engine = getattr(self, "quote_engine", None)
+        if engine is not None:
+            stats = engine.coverage_stats()
+            payload.update(stats)
+            quotes = payload.get("streams", {}).get(STREAM_OPRA_QUOTES)
+            if isinstance(quotes, dict):
+                quotes["slots_used"] = stats.get("slots_used")
+                quotes["contracts_rotated"] = stats.get("contracts_rotated")
+                quotes["live_quote_coverage_pct"] = stats.get("live_quote_coverage_pct")
+                quotes["backfill_coverage_pct"] = stats.get("backfill_coverage_pct")
+                quotes["backfill_queue"] = stats.get("backfill_queue")
+                quotes["backfill_errors"] = stats.get("backfill_errors")
+                quotes["option_quote_coverage"] = stats.get("option_quote_coverage")
+                if stats.get("ws_connected"):
+                    quotes["subscribed"] = stats.get("slots_used") or quotes.get("subscribed")
+                    quotes["budget"] = stats.get("budget") or quotes.get("budget")
+        return payload
 
     def state(self) -> dict:
         self.adopt_live_option_session()

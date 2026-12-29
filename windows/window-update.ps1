@@ -49,9 +49,15 @@ function Install-WindowDeps {
     try {
         if (-not (Test-Path $py)) { Note "没有 window-venv，跳过 zstandard 安装"; return }
         & $py -c "import zstandard" 2>$null
-        if ($LASTEXITCODE -eq 0) { return }
-        & $py -m pip install -q --disable-pip-version-check "zstandard>=0.23" 2>&1 | Out-Null
-        if ($LASTEXITCODE -ne 0) { Note "zstandard 安装失败，旧 jsonl 保持只读" }
+        if ($LASTEXITCODE -ne 0) {
+            & $py -m pip install -q --disable-pip-version-check "zstandard>=0.23" 2>&1 | Out-Null
+            if ($LASTEXITCODE -ne 0) { Note "zstandard 安装失败，旧 jsonl 保持只读" }
+        }
+        & $py -c "import websocket, msgpack" 2>$null
+        if ($LASTEXITCODE -ne 0) {
+            & $py -m pip install -q --disable-pip-version-check "websocket-client>=1.8,<2" "msgpack>=1.0" 2>&1 | Out-Null
+            if ($LASTEXITCODE -ne 0) { Note "OPRA websocket 依赖安装失败，8765 继续用 REST" }
+        }
     } catch {
         Note "zstandard 安装失败，旧 jsonl 保持只读"
     } finally {
