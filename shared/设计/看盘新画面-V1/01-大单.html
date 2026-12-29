@@ -10,7 +10,7 @@ button{font:inherit;color:inherit;cursor:pointer}
 button:focus-visible,a:focus-visible{outline:2px solid #f2c14e;outline-offset:2px}
 body{display:flex;justify-content:center}</style></head><body>
 
-<div style="width: 390px; min-height: 780px; box-sizing: border-box; background: #0b0f16; color: #e9eef6; font-family: 'PingFang SC','Microsoft YaHei',system-ui,sans-serif; font-variant-numeric: tabular-nums; display: flex; flex-direction: column">
+<div style="width: 390px; min-height: 620px; box-sizing: border-box; background: #0b0f16; color: #e9eef6; font-family: 'PingFang SC','Microsoft YaHei',system-ui,sans-serif; font-variant-numeric: tabular-nums; display: flex; flex-direction: column">
 
 <div style="display: flex; align-items: center; justify-content: space-between; padding: 12px 16px 8px">
 <h1 style="margin: 0; font-size: 20px; font-weight: 700">大单</h1>
@@ -60,10 +60,10 @@ function draw(){
  const F=document.getElementById('filters'),R=document.getElementById('rows');F.replaceChildren();R.replaceChildren();
  for(const [k,n] of [['m1','大单'],['BULL','BULL'],['BEAR','BEAR'],['big','500万+'],['all','全部']]){const on=k===filter,b=el('button',`flex:1;min-height:44px;border-radius:10px;border:1px solid ${on?'#f2c14e':'#2a3547'};background:${on?'#f2c14e':'#141c28'};color:${on?'#14110a':'#d5dde9'};font-size:14px;font-weight:600;padding:0;white-space:nowrap`,n);b.setAttribute('aria-pressed',on);b.onclick=()=>{filter=k;open=-1;draw()};F.append(b)}
  data.forEach((d,i)=>{if(!(filter==='all'?!d.grp:(d.usd>=(filter==='big'?500:100)&&(filter==='m1'||filter==='big'||d.dir===filter))))return;
-  const w=el('div','border-top:1px solid #1b2431'),b=el('button',`width:100%;min-height:46px;padding:4px 16px;background:${big(d)?'#2a2210':'none'};box-shadow:inset 4px 0 0 ${({BULL:'#22b573',BEAR:'#f0544f'})[d.dir]||'#3a4659'};border:0;display:flex;align-items:center;gap:10px;text-align:left`),[bg,ink]=T(d.dir);
+  const w=el('div','border-top:1px solid #1b2431'),b=el('button',`width:100%;min-height:36px;padding:1px 16px;background:${big(d)?'#2a2210':'none'};box-shadow:inset 4px 0 0 ${({BULL:'#22b573',BEAR:'#f0544f'})[d.dir]||'#3a4659'};border:0;display:flex;align-items:center;gap:10px;text-align:left`),[bg,ink]=T(d.dir);
   b.setAttribute('aria-expanded',open===i);b.onclick=()=>{open=open===i?-1:i;draw()};
   const mid=el('span','flex:1;min-width:0');mid.append(el('span','display:block;font-size:15px;font-weight:600;line-height:1.2',d.name),el('span','display:block;font-size:12px;line-height:1.25;color:#93a1b5',d.sub));
-  b.append(el('span',`flex:none;width:46px;padding:3px 0;border-radius:5px;background:${bg};color:${ink};font-size:12px;font-weight:700;text-align:center`,d.dir),mid,el('span',`flex:none;font-size:16px;font-weight:700;color:${C(d.dir)}`,d.money));w.append(b);
+  b.append(el('span',`flex:none;width:46px;padding:0;line-height:18px;border-radius:4px;background:${bg};color:${ink};font-size:12px;font-weight:700;text-align:center`,d.dir),mid,el('span',`flex:none;font-size:16px;font-weight:700;color:${C(d.dir)}`,d.money));w.append(b);
   if(open===i){const x=el('div','padding:4px 16px 10px 72px');if(d.pos!=null){const t=el('div','position:relative;height:6px;border-radius:3px;background:#273244');t.append(el('span',`position:absolute;top:-4px;left:${d.pos}%;width:14px;height:14px;margin-left:-7px;border-radius:50%;background:${C(d.dir)}`));const l=el('div','display:flex;justify-content:space-between;margin-top:6px;font-size:12px;color:#b9c4d4');l.append(el('span','','买价'),el('span','','卖价'));x.append(t,l)}x.append(el('div','margin-top:3px;font-size:13px;line-height:1.35;color:#d5dde9',d.why));w.append(x)}
   R.append(w)})}
 draw();
