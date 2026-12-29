@@ -316,7 +316,10 @@ class Demo:
     def tick(self):
         self.n += 1
         ns, clock, side = time.time_ns() + self.n * 1_000_000, time.strftime("%H:%M:%S"), random.choice(["bull", "bear", "mid", "unk"])
+        stamp = time.time_ns()
         if self.n % 2 == 0:
+            self.tape.health.note_ok("sip_equity", stamp)
+            self.tape.health.note_messages("sip_equity", 1, stamp)
             names = dark_names() or ["SPY"]
             t, size = random.choice(names), random.choice([12_000, 28_000, 140_000])
             base = self.SPOTS.get(t, 500.0)
@@ -379,6 +382,10 @@ class Demo:
             }
             found.append(((sym, ns, price, qty), row))
         self.tape.options.add(found)
+        self.tape.health.note_ok("opra_trades", stamp)
+        self.tape.health.note_messages("opra_trades", 1, stamp)
+        self.tape.health.note_ok("opra_quotes", stamp)
+        self.tape.health.note_messages("opra_quotes", 1, stamp)
 
     def samples(self):
         """固定样本（不随机）：NVDA 买 6000 张 Call = 1200 万 → 异常大单；TSLA 买 2400 张 Call = 480 万 → 不是。"""
@@ -1543,12 +1550,24 @@ def seed_demo_crypto_day() -> None:
     path.write_text(json.dumps(payload, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
 
 
-def stream_health_payload(source) -> dict:
+_health_cache: dict = {"source": None, "at": 0.0, "payload": None}
+_health_lock = threading.Lock()
+HEALTH_CACHE_S = 0.4  # UI lights only read this cache; ingest never waits on it
+
+
+def reset_stream_health_cache() -> None:
+    with _health_lock:
+        _health_cache.update(source=None, at=0.0, payload=None)
+
+
+def _raw_stream_health(source) -> dict:
     """Watchdog snapshot. Reads in-memory counters plus one crypto latest.json."""
     crypto = crypto_payload()
     if hasattr(source, "stream_health"):
         try:
-            return source.stream_health(crypto=crypto)
+            got = source.stream_health(crypto=crypto)
+            if isinstance(got, dict):
+                return got
         except TypeError:
             got = source.stream_health()
             if isinstance(got, dict):
@@ -1560,6 +1579,27 @@ def stream_health_payload(source) -> dict:
     got = empty_payload()
     from quant_lab.stream_health import crypto_stream_snapshot
     got["streams"]["crypto"] = crypto_stream_snapshot(crypto)
+    return got
+
+
+def stream_health_payload(source) -> dict:
+    """Cached health for /api/stream_health and the header lights. No per-trade work."""
+    now = time.time()
+    with _health_lock:
+        cached = _health_cache.get("payload")
+        if (
+            cached is not None
+            and _health_cache.get("source") is source
+            and now - float(_health_cache.get("at") or 0.0) < HEALTH_CACHE_S
+        ):
+            return cached
+    got = _raw_stream_health(source)
+    from quant_lab.stream_health import build_status_lights
+    if isinstance(got, dict):
+        got = dict(got)
+        got["lights"] = build_status_lights(got)
+    with _health_lock:
+        _health_cache.update(source=source, at=time.time(), payload=got)
     return got
 
 

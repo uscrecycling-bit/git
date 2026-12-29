@@ -334,5 +334,241 @@ def crypto_stream_snapshot(payload: dict | None, *, now_ns: int | None = None) -
     }
 
 
+STREAM_LABELS = {
+    STREAM_OPRA_TRADES: "期权成交",
+    STREAM_OPRA_QUOTES: "盘口",
+    STREAM_SIP_EQUITY: "暗池",
+    STREAM_CRYPTO: "加密",
+}
+STREAM_ORDER = (STREAM_OPRA_TRADES, STREAM_OPRA_QUOTES, STREAM_SIP_EQUITY, STREAM_CRYPTO)
+
+# #415 will add processing latency and backlog. Until those keys exist, show 未知.
+LATENCY_S_KEYS = (
+    "latency_s", "latency_seconds", "process_latency_s", "processing_latency_s",
+    "data_latency_s", "lag_s",
+)
+LATENCY_MS_KEYS = ("latency_ms", "process_latency_ms", "processing_latency_ms", "data_latency_ms")
+BACKLOG_KEYS = ("backlog", "backlog_n", "backlog_count", "pending_n", "queue_n")
+
+_ERROR_RULES = (
+    (re.compile(r"connection refused|errno\s*111|10061|ConnectionRefusedError", re.I), "服务器拒绝连接"),
+    (re.compile(r"timed?\s*out|timeout|TimeoutError|ConnectTimeout|ReaderTimeout", re.I), "连接超时"),
+    (re.compile(r"HTTP\s*401|unauthorized", re.I), "没有权限"),
+    (re.compile(r"HTTP\s*403|forbidden", re.I), "访问被拒绝"),
+    (re.compile(r"HTTP\s*429", re.I), "请求太频繁"),
+    (re.compile(r"HTTP\s*404", re.I), "找不到接口"),
+    (re.compile(r"HTTP\s*5\d\d", re.I), "服务器出错"),
+    (re.compile(r"reader_backlog", re.I), "收包积压超限"),
+    (re.compile(r"reader_exited", re.I), "收数据进程退出"),
+    (re.compile(r"geo_blocked", re.I), "地区限制"),
+    (re.compile(r"\bmissing\b", re.I), "还没启动"),
+    (re.compile(r"unreadable", re.I), "状态文件读不到"),
+    (re.compile(r"\bstopped\b", re.I), "已停止"),
+    (re.compile(r"\bstale\b", re.I), "数据过期"),
+    (re.compile(r"no_data", re.I), "没有新数据"),
+    (re.compile(r"ConnectionError|ConnectError", re.I), "连接失败"),
+    (re.compile(r"name or service not known|getaddrinfo|nodename", re.I), "找不到服务器"),
+    (re.compile(r"network is unreachable|errno\s*101", re.I), "网络不通"),
+)
+
+
+def _as_float(value):
+    if value is None or value is False:
+        return None
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    if number != number:  # NaN
+        return None
+    return number
+
+
+def _first_number(row: dict | None, keys: tuple[str, ...]):
+    if not isinstance(row, dict):
+        return None
+    for key in keys:
+        if key not in row:
+            continue
+        number = _as_float(row.get(key))
+        if number is not None:
+            return number
+    return None
+
+
+def pick_latency_s(payload: dict | None, stream: dict | None = None) -> float | None:
+    """Read #415 latency fields only. Never invent a value from age_ms."""
+    for row in (stream, payload):
+        seconds = _first_number(row, LATENCY_S_KEYS)
+        if seconds is not None:
+            return max(0.0, seconds)
+        millis = _first_number(row, LATENCY_MS_KEYS)
+        if millis is not None:
+            return max(0.0, millis / 1000.0)
+    return None
+
+
+def pick_backlog(payload: dict | None, stream: dict | None = None) -> int | None:
+    """Read #415 backlog fields only. Never invent a value from message counts."""
+    for row in (stream, payload):
+        number = _first_number(row, BACKLOG_KEYS)
+        if number is not None:
+            return max(0, int(number))
+    return None
+
+
+def format_latency_zh(seconds: float | None) -> str:
+    if seconds is None:
+        return "延迟 未知"
+    if seconds < 1.0:
+        return f"延迟 {int(round(seconds * 1000))} 毫秒"
+    text = f"{seconds:.1f}".rstrip("0").rstrip(".")
+    return f"延迟 {text} 秒"
+
+
+def format_backlog_zh(count: int | None) -> str:
+    if count is None:
+        return "积压 未知"
+    return f"积压 {count:,} 条"
+
+
+def translate_error_zh(text) -> str:
+    raw = sanitize_error(text)
+    if not raw:
+        return ""
+    for pattern, word in _ERROR_RULES:
+        if pattern.search(raw):
+            return word
+    return raw
+
+
+def _coverage_pct(payload: dict, stream: dict) -> float | None:
+    for row in (stream, payload):
+        if not isinstance(row, dict):
+            continue
+        for key in ("coverage", "coverage_total_pct", "option_quote_coverage", "live_quote_coverage_pct"):
+            number = _as_float(row.get(key))
+            if number is not None:
+                return number
+    return None
+
+
+def disconnect_reason_zh(name: str, stream: dict | None, payload: dict | None = None) -> str:
+    """Plain Chinese reason for a stream that is not connected."""
+    label = STREAM_LABELS.get(name, name)
+    row = stream if isinstance(stream, dict) else {}
+    err = translate_error_zh(row.get("last_error"))
+    if err:
+        return f"{label}断线：{err}"
+    if row.get("present") is False:
+        return f"{label}断线：还没启动"
+    age_ms = _as_float(row.get("age_ms"))
+    live = False
+    if isinstance(payload, dict):
+        if name in {STREAM_OPRA_TRADES, STREAM_OPRA_QUOTES}:
+            live = bool(payload.get("option_live"))
+        elif name == STREAM_SIP_EQUITY:
+            live = bool(payload.get("equity_live"))
+        elif name == STREAM_CRYPTO:
+            live = str(row.get("status") or "") == "live"
+    if age_ms is None:
+        return f"{label}断线：还没收到数据"
+    stale_ms = STALE_LIVE_MS.get(name, 20_000) if live else STALE_IDLE_MS
+    if age_ms > stale_ms:
+        seconds = max(1, int(round(age_ms / 1000.0)))
+        return f"{label}断线：超过 {seconds} 秒没有新数据"
+    return f"{label}断线：连接已断开"
+
+
+def _light_level(connected: bool, latency_s: float | None, backlog: int | None, stream: dict, payload: dict) -> str:
+    if not connected:
+        return "down"
+    if backlog is not None and backlog > 0:
+        return "warn"
+    if latency_s is not None and latency_s > 3.0:
+        return "warn"
+    reconnects = stream.get("reconnects_10m")
+    try:
+        if int(reconnects or 0) > 0:
+            return "warn"
+    except (TypeError, ValueError):
+        pass
+    if payload.get("coverage_alert") and stream.get("name") == STREAM_OPRA_QUOTES:
+        return "warn"
+    coverage = _coverage_pct(payload, stream)
+    if stream.get("name") == STREAM_OPRA_QUOTES and coverage is not None and coverage < 100.0:
+        return "warn"
+    return "ok"
+
+
+def build_status_lights(payload: dict | None) -> dict:
+    """Map a cached /api/stream_health snapshot onto four Chinese status lights.
+
+    Latency and backlog stay 未知 unless #415 fields are present. This function
+    only reads the snapshot; it does not touch ingest or large-order paths.
+    """
+    data = payload if isinstance(payload, dict) else {}
+    streams = data.get("streams") if isinstance(data.get("streams"), dict) else {}
+    lights = []
+    for name in STREAM_ORDER:
+        row = streams.get(name) if isinstance(streams.get(name), dict) else {}
+        connected = bool(row.get("connected"))
+        latency_s = pick_latency_s(data, row)
+        backlog = pick_backlog(data, row)
+        latency_text = format_latency_zh(latency_s)
+        backlog_text = format_backlog_zh(backlog)
+        if connected:
+            link_text = "已连接"
+            age_ms = _as_float(row.get("age_ms"))
+            if age_ms is not None:
+                link_text = f"已连接 · {int(age_ms)} 毫秒前"
+            reconnects = row.get("reconnects_10m")
+            try:
+                n_re = int(reconnects or 0)
+            except (TypeError, ValueError):
+                n_re = 0
+            if n_re > 0:
+                link_text += f" · 10分钟重连 {n_re} 次"
+            messages = row.get("messages_60s")
+            try:
+                n_msg = int(messages or 0)
+            except (TypeError, ValueError):
+                n_msg = 0
+            if n_msg > 0:
+                link_text += f" · 60秒 {n_msg:,} 条"
+            if name == STREAM_OPRA_QUOTES:
+                coverage = _coverage_pct(data, row)
+                if coverage is not None:
+                    link_text += f" · 覆盖 {coverage:.1f}%"
+        else:
+            link_text = disconnect_reason_zh(name, row, data)
+        level = _light_level(connected, latency_s, backlog, row | {"name": name}, data)
+        lights.append({
+            "name": name,
+            "label": STREAM_LABELS[name],
+            "level": level,
+            "connected": connected,
+            "latency_s": latency_s,
+            "backlog": backlog,
+            "latency_text": latency_text,
+            "backlog_text": backlog_text,
+            "link_text": link_text,
+            "reason": f"{STREAM_LABELS[name]} · {latency_text} · {backlog_text} · {link_text}",
+        })
+    worst = "ok"
+    order = {"ok": 0, "warn": 1, "down": 2, "unk": 3}
+    for light in lights:
+        if order.get(light["level"], 0) > order.get(worst, 0):
+            worst = light["level"]
+    return {
+        "ok": True,
+        "production_weight": PRODUCTION_WEIGHT,
+        "worst": worst,
+        "lights": lights,
+    }
+
+
 def empty_payload() -> dict:
-    return StreamHealth().snapshot()
+    payload = StreamHealth().snapshot()
+    payload["lights"] = build_status_lights(payload)
+    return payload
