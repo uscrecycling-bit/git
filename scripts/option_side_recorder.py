@@ -152,6 +152,8 @@ class Recorder:
         self.coverage = {"seen": 0, "ocim_recorded": 0, "dropped_single_below": 0, "small_multileg_kept": 0,
                          "collisions": 0, "missing_companion": 0, "snapshot_fail": 0, "http_429": 0}
         self._prewarm_i = 0
+        self._quote_lru = live_nbbo.QuoteLru()
+        self._prewarmed_leaps: set[str] = set()
         self._quote_subs: set[str] = set()
         self._ws = None
         self._ws_lock = threading.Lock()
@@ -463,6 +465,7 @@ class Recorder:
                 if ns_ is not None:
                     with self.lock:
                         self.extra.add(m["S"])
+                        self._quote_lru.touch(m["S"], ns_, traded=True)
                 continue
             if wanted(m):
                 ns_ = m["t"].to_unix_nano()
@@ -475,8 +478,14 @@ class Recorder:
                 if wanted(m):
                     with self.lock:
                         self.market.add(m["S"])
+                        self._quote_lru.touch(m["S"], ns_, traded=True)
+                    self.sync_quote_subscriptions()
             elif code and len(self.extra) < POLL_TOP:
-                self.extra.add(m["S"])
+                # Live prints subscribe on demand even when DTE>60 or strike>±15%.
+                if live_nbbo.allow_dynamic_quote_contract(m["S"]):
+                    self.extra.add(m["S"])
+                    self._quote_lru.touch(m["S"], self._msg_ns(m.get("t")), traded=True)
+                    self.sync_quote_subscriptions()
 
     def _ingest_stream_quote(self, msg: dict) -> None:
         symbol = msg.get("S")
@@ -510,6 +519,7 @@ class Recorder:
         root_of = {r: t for t, roots in getattr(lm, "ROOTS", {}).items() for r in roots}
         for t in ROOTS:
             root_of.setdefault(t, t)
+        day = str(pd.Timestamp.now(tz=ad.NY).date())
         return live_nbbo.select_quote_contracts(
             traded,
             extra=extra + market,
@@ -519,6 +529,12 @@ class Recorder:
             budget=budget,
             per_ticker=live_nbbo.PER_TICKER_RESERVE,
             spx_cap=live_nbbo.SPX_WS_CAP if budget <= QUOTE_WS_BUDGET else live_nbbo.SPX_POLL_CAP,
+            hot=self._quote_lru.hot_symbols(),
+            leaps=self._prewarmed_leaps,
+            last_seen=self._quote_lru.last_seen,
+            last_trade=self._quote_lru.last_trade,
+            day=day,
+            spots=self.spots,
         )
 
     def watched(self) -> list[str]:
@@ -625,7 +641,8 @@ class Recorder:
         try:
             day = str(pd.Timestamp.now(tz=ad.NY).date())
             spot = self.spots.get(ticker)
-            params = live_nbbo.snapshot_params(day, spot)
+            leaps = (self._prewarm_i % 2) == 0
+            params = live_nbbo.snapshot_params_leaps(day, spot) if leaps else live_nbbo.snapshot_params(day, spot)
             payload = ad._get(f"{of.BASE}/snapshots/{root}", params, lm.session())
             snaps = (payload or {}).get("snapshots") or {}
             warmed = []
@@ -640,6 +657,9 @@ class Recorder:
                 with self.lock:
                     for symbol in warmed[: live_nbbo.PER_TICKER_RESERVE]:
                         self.extra.add(symbol)
+                        self._quote_lru.touch(symbol)
+                    if leaps:
+                        self._prewarmed_leaps.update(warmed)
                 self.sync_quote_subscriptions()
         except Exception:
             pass

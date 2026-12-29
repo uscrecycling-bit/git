@@ -1119,6 +1119,7 @@ def _scratch_history_tape(source, day: str):
     tape.reconcile("option", day, bounds)
     tape.reconcile("dark", day, bounds)
     tape.apply_persisted_nbbo()
+    tape.hydrate_ocim01_quotes()
     tape.combine()
     return tape
 
@@ -1582,6 +1583,11 @@ def main() -> int:
             source.ocim01_dir = default_ocim01_dir(ROOT)
         except Exception:
             source.ocim01_dir = None
+        # Load locally recorded OCIM-01 bid/ask before REST backfill so a restart
+        # after the close does not drop causal quotes or direction labels.
+        if source.opt_day:
+            source.load_ocim01_sidecar(source.opt_day)
+            source.hydrate_ocim01_quotes()
         source.load_nbbo_sidecar(source.opt_day)
         connect_github(source)
         attach_local_archive(source)
