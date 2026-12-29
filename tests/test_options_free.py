@@ -64,3 +64,30 @@ def test_summarize_chain_weekend_rolls_back_to_friday():
     js = {"timestamp": "2026-12-05 10:00:00", "data": {"current_price": 100.0, "options": [
         {"option": "ABC261218C00105000", "open_interest": 5, "volume": 1, "iv": 0.4, "gamma": 0.01}]}}
     assert of.summarize_chain(js)["日期"] == "2026-12-04"
+
+
+# ---------- 空单日历 ----------
+def _expiry_js(ts="2026-12-29 23:40:00", put=100):
+    o = lambda s, oi, v=1: {"option": s, "open_interest": oi, "volume": v}  # noqa: E731
+    return {"timestamp": ts, "data": {"current_price": 736.0, "options": [
+        o("SPY270115P00700000", put), o("SPY270115P00685000", 50), o("SPY270115C00750000", 60, 7), o("SPY270219P00670000", 40),
+        o("SPY261228C00740000", 999), o("SPY261229C00740000", 5), {"option": "坏的", "open_interest": 9}, o("SPY270219P00680000", None)]}}
+
+
+def test_expiry_table_sums_each_expiry_and_skips_expired():
+    t = of.expiry_table(_expiry_js()).set_index("到期日")
+    assert list(t.index) == ["2026-12-29", "2027-01-15", "2027-02-19"]
+    assert t.loc["2027-01-15", ["看跌未平仓", "看涨未平仓", "看涨成交"]].tolist() == [150, 60, 7]
+    assert t.loc["2027-02-19", ["看跌未平仓", "看涨未平仓"]].tolist() == [40, 0]
+    assert of.expiry_table({}).empty and of.expiry_table({"timestamp": "坏", "data": _expiry_js()["data"]}).empty
+
+
+def test_expiry_history_grows_by_day_and_same_day_is_replaced(tmp_path, monkeypatch):
+    monkeypatch.setattr(of, "CHAIN", tmp_path / "options_chain")
+    of.save_expiries("SPY", _expiry_js("2026-12-29 20:00:00"))
+    of.save_expiries("SPY", _expiry_js("2026-12-29 23:40:00", put=120))
+    of.save_expiries("SPY", _expiry_js("2027-01-02 09:00:00", put=300))  # 周六抓到的算周五 1/1
+    got = pd.read_csv(tmp_path / "options_expiry" / "SPY.csv")
+    jan = got[got["到期日"] == "2027-01-15"].set_index("日期")["看跌未平仓"].to_dict()
+    assert jan == {"2026-12-29": 170, "2027-01-01": 350} and not got.duplicated(["日期", "到期日"]).any()
+    assert of.save_expiries("SPY", {}) == 0 and len(pd.read_csv(tmp_path / "options_expiry" / "SPY.csv")) == len(got)
