@@ -3,9 +3,13 @@
 Observation only. Never drops record fields. New writes go to
 ``<stream>/<day>/<HH>.jsonl`` (America/New_York hour). The current hour stays
 plain. After the hour closes, a background worker compresses the finished shard
-to ``<HH>.jsonl.zst`` (gzip if zstandard is missing). The plain file is removed
-only after a verified decompress match. A crash leaves the plain shard; startup
-sweep retries leftover finished hours.
+to ``<HH>.jsonl.zst`` (gzip if zstandard is missing). If a compressed shard
+already exists, compress merges those rows with any later plain appends and
+replaces the shard only when the merged count is at least both inputs. The
+plain file is removed only after a verified decompress match. A crash leaves
+the plain shard; startup sweep retries leftover finished hours. Rewrites never
+drop hour files that are missing from the incoming list, and refuse to shrink
+row counts unless ``allow_shrink=True``.
 
 Readers accept:
 - legacy ``<day>.jsonl`` / ``<day>.jsonl.zst`` / ``.partNNN`` / ``.live.jsonl``
@@ -16,6 +20,7 @@ from __future__ import annotations
 import gzip
 import hashlib
 import json
+import logging
 import os
 import queue
 import re
@@ -47,6 +52,7 @@ _HOUR_RE = re.compile(
 )
 _DAY_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _FULL_MARK = ".full"
+_LOG = logging.getLogger(__name__)
 
 
 def zstd_available() -> bool:
@@ -386,8 +392,27 @@ def _load_existing(path: Path) -> list[dict]:
     return _read_plain(path)
 
 
+def _load_hourly_union(path: Path) -> list[dict] | None:
+    paths = _hourly_union_paths(path)
+    if not paths or len(paths) == 1:
+        return None
+    rows: list[dict] = []
+    seen: set[str] = set()
+    for item in paths:
+        for rec in _load_existing(item):
+            key = _record_fingerprint(rec)
+            if key in seen:
+                continue
+            seen.add(key)
+            rows.append(rec)
+    return rows
+
+
 def load_path(path: str | Path) -> list[dict]:
     path = Path(path)
+    union = _load_hourly_union(path)
+    if union is not None:
+        return union
     rows: list[dict] = []
     for _ in range(3):
         resolved = _resolve_readable(path)
@@ -404,13 +429,30 @@ def load_path(path: str | Path) -> list[dict]:
         if not resolved.is_file() and not path.is_file():
             alt = _resolve_readable(path)
             if not alt.is_file():
+                union = _load_hourly_union(path)
+                if union is not None:
+                    return union
                 return []
+    union = _load_hourly_union(path)
+    if union is not None:
+        return union
     return rows
 
 
 def iter_path_records(path: str | Path):
     """Yield records from one sidecar file without loading the whole file."""
     path = Path(path)
+    union_paths = _hourly_union_paths(path)
+    if union_paths and len(union_paths) > 1:
+        seen: set[str] = set()
+        for item in union_paths:
+            for rec in _load_existing(item):
+                key = _record_fingerprint(rec)
+                if key in seen:
+                    continue
+                seen.add(key)
+                yield rec
+        return
     resolved = _resolve_readable(path)
     if path.name.endswith(".jsonl") and not path.is_file():
         resolved = _resolve_readable(path)
@@ -593,6 +635,182 @@ def _codec_suffix() -> str:
     return "zst" if zstd_available() else "gz"
 
 
+def _jsonl_lines(payload: bytes) -> list[str]:
+    if not payload:
+        return []
+    return [line for line in payload.decode("utf-8").splitlines() if line.strip()]
+
+
+def _lines_payload(lines: list[str]) -> bytes:
+    if not lines:
+        return b""
+    return ("\n".join(lines) + "\n").encode("utf-8")
+
+
+def _merge_jsonl_lines(first: list[str], second: list[str]) -> list[str]:
+    """Keep order, drop exact duplicate lines."""
+    seen: set[str] = set()
+    out: list[str] = []
+    for line in first + second:
+        if line in seen:
+            continue
+        seen.add(line)
+        out.append(line)
+    return out
+
+
+def _record_line(rec: dict) -> str:
+    return json.dumps(rec, ensure_ascii=False, separators=(",", ":"))
+
+
+def _record_fingerprint(rec: dict) -> str:
+    return json.dumps(rec, ensure_ascii=False, separators=(",", ":"), sort_keys=True)
+
+
+def _record_identity(rec: dict) -> tuple[str, str] | None:
+    if not isinstance(rec, dict):
+        return None
+    for key in ("trade_id", "id"):
+        value = rec.get(key)
+        if value is None:
+            continue
+        text = str(value).strip()
+        if text:
+            return (key, text)
+    return None
+
+
+def merge_hour_records(existing: list[dict], incoming: list[dict]) -> list[dict]:
+    """Merge disk rows with new rows. trade_id/id: newer wins. Else exact line."""
+    out: list[dict] = []
+    index_by_id: dict[tuple[str, str], int] = {}
+    seen_lines: set[str] = set()
+
+    def _add(rec: dict, newer: bool) -> None:
+        if not isinstance(rec, dict):
+            return
+        ident = _record_identity(rec)
+        line = _record_line(rec)
+        if ident is not None:
+            prev = index_by_id.get(ident)
+            if prev is not None:
+                if newer:
+                    seen_lines.discard(_record_line(out[prev]))
+                    out[prev] = rec
+                    seen_lines.add(line)
+                return
+            index_by_id[ident] = len(out)
+            out.append(rec)
+            seen_lines.add(line)
+            return
+        if line in seen_lines:
+            return
+        seen_lines.add(line)
+        out.append(rec)
+
+    for rec in existing:
+        _add(rec, newer=False)
+    for rec in incoming:
+        _add(rec, newer=True)
+    return out
+
+
+def refuse_row_shrink(label: str, old_count: int, new_count: int, allow_shrink: bool = False) -> bool:
+    """True when a rewrite must be refused because it would drop rows."""
+    if allow_shrink or int(new_count) >= int(old_count):
+        return False
+    _LOG.warning(
+        "refusing rewrite that would shrink %s from %s to %s rows",
+        label,
+        old_count,
+        new_count,
+    )
+    return True
+
+
+def _hour_stem(hour: str, part: int) -> str:
+    hour = str(hour).zfill(2)
+    return f"{hour}.jsonl" if int(part) == 0 else f"{hour}.part{int(part):03d}.jsonl"
+
+
+def _hour_part_ids(folder: Path, hour: str) -> list[int]:
+    if not folder.is_dir():
+        return []
+    hour = str(hour).zfill(2)
+    found: set[int] = set()
+    for path in folder.iterdir():
+        if not path.is_file():
+            continue
+        match = _HOUR_RE.match(path.name)
+        if match and match.group("hour") == hour:
+            found.add(int(match.group("n") or 0))
+    return sorted(found)
+
+
+def _hour_part_paths(folder: Path, hour: str, part: int) -> list[Path]:
+    stem = _hour_stem(hour, part)
+    out: list[Path] = []
+    for name in (f"{stem}.zst", f"{stem}.gz", stem):
+        path = folder / name
+        if path.is_file():
+            out.append(path)
+    return out
+
+
+def _load_hour_disk_rows(folder: Path, hour: str) -> list[dict]:
+    """Load every on-disk shard for one hour, compressed first, then plain."""
+    rows: list[dict] = []
+    seen: set[str] = set()
+    for part in _hour_part_ids(folder, hour):
+        for path in _hour_part_paths(folder, hour, part):
+            for rec in _load_existing(path):
+                key = _record_fingerprint(rec)
+                if key in seen:
+                    continue
+                seen.add(key)
+                rows.append(rec)
+    return rows
+
+
+def _hourly_union_paths(path: Path) -> list[Path] | None:
+    match = _HOUR_RE.match(path.name)
+    if not match or not _DAY_RE.fullmatch(path.parent.name):
+        return None
+    hour = match.group("hour")
+    part = int(match.group("n") or 0)
+    found = _hour_part_paths(path.parent, hour, part)
+    return found or None
+
+
+def _remove_hour_part_files(folder: Path, hour: str) -> None:
+    for part in _hour_part_ids(folder, hour):
+        if part == 0:
+            continue
+        stem = _hour_stem(hour, part)
+        for name in (stem, f"{stem}.zst", f"{stem}.gz", f"{stem}.zst.tmp", f"{stem}.gz.tmp"):
+            path = folder / name
+            if path.is_file():
+                try:
+                    path.unlink()
+                except Exception:
+                    pass
+
+
+def _read_compressed_lines(path: Path) -> list[str] | None:
+    name = path.name
+    try:
+        blob = path.read_bytes()
+        if name.endswith(".zst"):
+            payload = _decompress_bytes(blob, "zst")
+        elif name.endswith(".gz"):
+            payload = _decompress_bytes(blob, "gz")
+        else:
+            return None
+        return _jsonl_lines(payload)
+    except Exception:
+        return None
+
+
 def _ensure_compress_worker() -> None:
     global _COMPRESS_THREAD
     if _COMPRESS_THREAD is not None and _COMPRESS_THREAD.is_alive():
@@ -642,7 +860,11 @@ def wait_compress(timeout: float = 10.0) -> bool:
 
 
 def compress_finished_shard(directory: str | Path, day: str, hour: str, part: int = 0) -> bool:
-    """Compress one finished plain shard. Plain stays if verify fails."""
+    """Compress one finished plain shard. Plain stays if verify fails.
+
+    If a compressed shard already exists, merge those rows with the plain
+    appends. Replace only when the merged count is at least both inputs.
+    """
     folder = hour_dir(directory, day)
     hour = str(hour).zfill(2)
     stem = f"{hour}.jsonl" if int(part) == 0 else f"{hour}.part{int(part):03d}.jsonl"
@@ -653,9 +875,39 @@ def compress_finished_shard(directory: str | Path, day: str, hour: str, part: in
         if not shard_is_finished(day, hour):
             return False
         try:
-            payload = plain.read_bytes()
+            plain_payload = plain.read_bytes()
         except Exception:
             return False
+        plain_lines = _jsonl_lines(plain_payload)
+        existing_lines: list[str] = []
+        existing_dest: Path | None = None
+        for suffix in (".zst", ".gz"):
+            candidate = folder / f"{stem}{suffix}"
+            if candidate.is_file():
+                existing_dest = candidate
+                loaded = _read_compressed_lines(candidate)
+                if loaded is None:
+                    # Crash leftover: dest is unreadable, plain is the source of truth.
+                    _LOG.warning(
+                        "existing compressed shard %s could not be read; compressing plain %s",
+                        candidate,
+                        plain,
+                    )
+                    existing_dest = None
+                    existing_lines = []
+                    break
+                existing_lines = loaded
+                break
+        if existing_dest is not None:
+            merged_lines = _merge_jsonl_lines(existing_lines, plain_lines)
+            if (
+                refuse_row_shrink(str(existing_dest), len(existing_lines), len(merged_lines))
+                or refuse_row_shrink(str(plain), len(plain_lines), len(merged_lines))
+            ):
+                return False
+            payload = _lines_payload(merged_lines)
+        else:
+            payload = plain_payload
         blob, codec = _compress_bytes(payload)
         dest = folder / f"{stem}.{codec}"
         tmp = folder / f"{stem}.{codec}.tmp"
@@ -674,6 +926,13 @@ def compress_finished_shard(directory: str | Path, day: str, hour: str, part: in
             check = _decompress_bytes(dest.read_bytes(), codec)
             if _sha256(check) != _sha256(payload):
                 return False
+            if existing_dest is not None:
+                check_lines = _jsonl_lines(check)
+                if (
+                    refuse_row_shrink(str(dest), len(existing_lines), len(check_lines))
+                    or refuse_row_shrink(str(plain), len(plain_lines), len(check_lines))
+                ):
+                    return False
             plain.unlink()
             other = folder / f"{stem}.{'gz' if codec == 'zst' else 'zst'}"
             if other.is_file():
@@ -840,11 +1099,27 @@ def _write_hour_plain(path: Path, payload: bytes) -> None:
 def _write_hour_compressed(folder: Path, hour: str, payload: bytes) -> None:
     plain = folder / f"{hour}.jsonl"
     _write_hour_plain(plain, payload)
+    # The plain file already holds the merged snapshot. Drop the previous
+    # compressed copy only after that plain write is durable, then recompress.
+    for suffix in (".zst", ".gz"):
+        stale = folder / f"{hour}.jsonl{suffix}"
+        if stale.is_file():
+            stale.unlink()
     compress_finished_shard(folder.parent, folder.name, hour, 0)
 
 
-def write_day_records(directory: str | Path, day: str, records: list[dict]) -> int:
-    """Rewrite a day's snapshot into hourly shards. Leaves legacy ``.jsonl`` untouched."""
+def write_day_records(
+    directory: str | Path,
+    day: str,
+    records: list[dict],
+    allow_shrink: bool = False,
+) -> int:
+    """Rewrite a day's snapshot into hourly shards. Leaves legacy ``.jsonl`` untouched.
+
+    Hour files missing from ``records`` stay on disk. Each hour is merged with
+    rows already stored for that hour. A rewrite that would shrink the hour is
+    refused unless ``allow_shrink=True``.
+    """
     folder = Path(directory)
     folder.mkdir(parents=True, exist_ok=True)
     day = _day_of(day)
@@ -853,27 +1128,39 @@ def write_day_records(directory: str | Path, day: str, records: list[dict]) -> i
         grouped.setdefault(record_et_hour(rec, day), []).append(rec)
     hourly = hour_dir(folder, day)
     hourly.mkdir(parents=True, exist_ok=True)
+    if not records:
+        return 0
     with _LOCK:
-        keep_hours = set(grouped)
-        if hourly.is_dir():
-            for path in list(hourly.iterdir()):
-                match = _HOUR_RE.match(path.name)
-                if match and match.group("hour") not in keep_hours:
-                    try:
-                        path.unlink()
-                    except Exception:
-                        pass
+        # Never delete hour files that are absent from the incoming list.
         for hour, rows in grouped.items():
-            payload = _encode_lines(rows)
+            existing = _load_hour_disk_rows(hourly, hour)
+            merged = list(rows) if allow_shrink else merge_hour_records(existing, rows)
+            if refuse_row_shrink(
+                f"{hourly}/{hour}",
+                len(existing),
+                len(merged),
+                allow_shrink=allow_shrink,
+            ):
+                continue
+            payload = _encode_lines(merged)
             if hour_is_open(day, hour):
                 _write_hour_plain(hourly / f"{hour}.jsonl", payload)
-                # Drop a stale compressed copy only after the plain replacement is durable.
+                # Drop a stale compressed copy only after the merged plain file is durable.
                 for suffix in (".jsonl.zst", ".jsonl.gz"):
                     stale = hourly / f"{hour}{suffix}"
                     if stale.is_file():
                         stale.unlink()
             else:
                 _write_hour_compressed(hourly, hour, payload)
+            _remove_hour_part_files(hourly, hour)
+            stored = _load_hour_disk_rows(hourly, hour)
+            if refuse_row_shrink(
+                f"{hourly}/{hour}",
+                len(existing),
+                len(stored),
+                allow_shrink=allow_shrink,
+            ):
+                _LOG.warning("hour %s rewrite landed short; leaving current files in place", hour)
         (hourly / _FULL_MARK).write_text("1\n", encoding="utf-8")
     return len(records)
 

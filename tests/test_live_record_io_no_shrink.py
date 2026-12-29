@@ -1,0 +1,245 @@
+"""Recorder rewrites must merge, never shrink, and keep Windows-safe replace."""
+from __future__ import annotations
+
+import os
+import sys
+from datetime import datetime
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(ROOT), str(ROOT / "scripts")]
+
+from quant_lab.live_record_io import (  # noqa: E402
+    _encode_lines,
+    append_day_records,
+    compress_finished_shard,
+    load_day_records,
+    merge_hour_records,
+    override_now_et,
+    refuse_row_shrink,
+    wait_compress,
+    write_day_records,
+)
+
+ET = ZoneInfo("America/New_York")
+DAY = "2026-12-28"
+
+
+@pytest.fixture(autouse=True)
+def _reset_clock():
+    override_now_et(None)
+    yield
+    override_now_et(None)
+
+
+def _ns(hour: int, i: int = 0) -> int:
+    return int(datetime(2026, 12, 28, hour, 5, tzinfo=ET).timestamp() * 1_000_000_000) + i
+
+
+def _trade(i: int, hour: int = 10, **extra) -> dict:
+    row = {
+        "trade_id": f"t{i}",
+        "execution_ts": _ns(hour, i),
+        "symbol": "NVDA",
+        "price": 10.0,
+        "size": 1,
+    }
+    row.update(extra)
+    return row
+
+
+def _quote(i: int, hour: int = 2) -> dict:
+    return {
+        "symbol": "NVDA270115C00200000",
+        "quote_ts": _ns(hour, i),
+        "bid": 9.9,
+        "ask": 10.1,
+        "bid_size": 1,
+        "ask_size": 2,
+    }
+
+
+def _finished_day_clock() -> None:
+    override_now_et(datetime(2026, 12, 29, 10, 0, tzinfo=ET))
+
+
+def test_compress_merges_existing_zst_with_later_plain_appends(tmp_path):
+    _finished_day_clock()
+    append_day_records(tmp_path, DAY, [_trade(i) for i in range(20)])
+    assert wait_compress()
+    zst = tmp_path / DAY / "10.jsonl.zst"
+    assert zst.is_file()
+    assert not (tmp_path / DAY / "10.jsonl").exists()
+
+    append_day_records(tmp_path, DAY, [_trade(100 + i) for i in range(3)])
+    assert wait_compress()
+    plain = tmp_path / DAY / "10.jsonl"
+    rows = load_day_records(tmp_path, DAY)
+    assert [r["trade_id"] for r in rows] == [f"t{i}" for i in range(20)] + [f"t{100 + i}" for i in range(3)]
+    assert zst.is_file()
+    assert not plain.exists()
+
+    # Same merge if a leftover plain file is compressed after the hour already has a .zst.
+    plain.write_bytes(_encode_lines([_trade(200), _trade(201)]))
+    assert zst.is_file() and plain.is_file()
+    assert len(load_day_records(tmp_path, DAY)) == 25
+    assert compress_finished_shard(tmp_path, DAY, "10")
+    rows = load_day_records(tmp_path, DAY)
+    assert [r["trade_id"] for r in rows][-2:] == ["t200", "t201"]
+    assert len(rows) == 25
+    assert not plain.exists()
+
+
+def test_compress_keeps_both_files_when_merge_would_shrink(tmp_path, monkeypatch, caplog):
+    _finished_day_clock()
+    append_day_records(tmp_path, DAY, [_trade(i) for i in range(8)])
+    assert wait_compress()
+    zst = tmp_path / DAY / "10.jsonl.zst"
+    plain = tmp_path / DAY / "10.jsonl"
+    plain.write_bytes(_encode_lines([_trade(50), _trade(51)]))
+    zst_before = zst.read_bytes()
+    plain_before = plain.read_bytes()
+
+    monkeypatch.setattr(
+        "quant_lab.live_record_io._merge_jsonl_lines",
+        lambda first, second: list(second),
+    )
+    with caplog.at_level("WARNING"):
+        assert compress_finished_shard(tmp_path, DAY, "10") is False
+    assert zst.read_bytes() == zst_before
+    assert plain.read_bytes() == plain_before
+    assert "refusing rewrite that would shrink" in caplog.text
+    assert len(load_day_records(tmp_path, DAY)) == 10
+
+
+def test_write_day_records_partial_list_keeps_other_hours_and_rows(tmp_path):
+    _finished_day_clock()
+    rows = [_trade(i, hour=10) for i in range(10)] + [_trade(100 + i, hour=11) for i in range(10)]
+    write_day_records(tmp_path, DAY, rows)
+    assert len(load_day_records(tmp_path, DAY)) == 20
+    assert (tmp_path / DAY / "10.jsonl.zst").is_file()
+    assert (tmp_path / DAY / "11.jsonl.zst").is_file()
+
+    write_day_records(tmp_path, DAY, [_trade(100, hour=11)])
+    kept = load_day_records(tmp_path, DAY)
+    assert len(kept) == 20
+    assert (tmp_path / DAY / "10.jsonl.zst").is_file()
+    assert {r["trade_id"] for r in kept} == {f"t{i}" for i in range(10)} | {f"t{100 + i}" for i in range(10)}
+
+
+def test_write_day_records_newer_trade_id_wins_and_quotes_dedupe_by_line(tmp_path):
+    _finished_day_clock()
+    write_day_records(tmp_path, DAY, [_trade(1, side="unk"), _trade(2, side="unk")])
+    write_day_records(tmp_path, DAY, [_trade(1, side="buy")])
+    rows = {r["trade_id"]: r for r in load_day_records(tmp_path, DAY)}
+    assert set(rows) == {"t1", "t2"}
+    assert rows["t1"]["side"] == "buy"
+    assert rows["t2"]["side"] == "unk"
+
+    quotes = tmp_path / "quotes"
+    write_day_records(quotes, DAY, [_quote(1), _quote(2)])
+    write_day_records(quotes, DAY, [_quote(2), _quote(3)])
+    loaded = load_day_records(quotes, DAY)
+    assert len(loaded) == 3
+    assert [q["quote_ts"] for q in loaded] == [_quote(1)["quote_ts"], _quote(2)["quote_ts"], _quote(3)["quote_ts"]]
+
+
+def test_rewrite_guard_refuses_shrink_unless_allow_shrink(tmp_path, monkeypatch, caplog):
+    _finished_day_clock()
+    write_day_records(tmp_path, DAY, [_trade(i) for i in range(6)])
+    original = load_day_records(tmp_path, DAY)
+    assert len(original) == 6
+
+    monkeypatch.setattr(
+        "quant_lab.live_record_io.merge_hour_records",
+        lambda existing, incoming: list(incoming),
+    )
+    with caplog.at_level("WARNING"):
+        write_day_records(tmp_path, DAY, [_trade(0)])
+    assert [r["trade_id"] for r in load_day_records(tmp_path, DAY)] == [r["trade_id"] for r in original]
+    assert "refusing rewrite that would shrink" in caplog.text
+
+    write_day_records(tmp_path, DAY, [_trade(0)], allow_shrink=True)
+    shrunk = load_day_records(tmp_path, DAY)
+    assert [r["trade_id"] for r in shrunk] == ["t0"]
+
+
+def test_successful_os_replace_does_not_drop_merged_rows(tmp_path, monkeypatch):
+    """Windows fsync fix made os.replace succeed; that path must keep every row."""
+    replaced: list[tuple[str, str]] = []
+    real_replace = os.replace
+
+    def tracking_replace(src, dst):
+        replaced.append((str(src), str(dst)))
+        return real_replace(src, dst)
+
+    monkeypatch.setattr(os, "replace", tracking_replace)
+    monkeypatch.setattr("quant_lab.live_record_io.os.replace", tracking_replace)
+
+    _finished_day_clock()
+    append_day_records(tmp_path, DAY, [_trade(i) for i in range(12)])
+    assert wait_compress()
+    assert (tmp_path / DAY / "10.jsonl.zst").is_file()
+    (tmp_path / DAY / "10.jsonl").write_bytes(_encode_lines([_trade(80), _trade(81)]))
+    assert compress_finished_shard(tmp_path, DAY, "10")
+    assert replaced, "compress must replace the destination after a successful flush"
+    assert len(load_day_records(tmp_path, DAY)) == 14
+
+    write_day_records(tmp_path, DAY, [_trade(80, note="updated")])
+    assert len(load_day_records(tmp_path, DAY)) == 14
+    by_id = {r["trade_id"]: r for r in load_day_records(tmp_path, DAY)}
+    assert by_id["t80"]["note"] == "updated"
+    assert any(dst.endswith("10.jsonl") or dst.endswith("10.jsonl.zst") for _, dst in replaced)
+
+
+def test_windows_writable_fsync_then_replace_keeps_history(tmp_path, monkeypatch):
+    import fcntl
+    import stat
+
+    real_fsync = os.fsync
+
+    def windows_fsync(fd):
+        mode = os.fstat(fd).st_mode
+        if stat.S_ISREG(mode):
+            flags = fcntl.fcntl(fd, fcntl.F_GETFL)
+            if (flags & os.O_ACCMODE) == os.O_RDONLY:
+                raise OSError(9, "Bad file descriptor")
+        return real_fsync(fd)
+
+    monkeypatch.setattr(os, "fsync", windows_fsync)
+    monkeypatch.setattr("quant_lab.live_record_io.os.fsync", windows_fsync)
+
+    _finished_day_clock()
+    write_day_records(tmp_path, DAY, [_trade(i) for i in range(9)])
+    write_day_records(tmp_path, DAY, [_quote(1)])
+    # Quote lands in hour 02; trade hour 10 must remain.
+    rows = load_day_records(tmp_path, DAY)
+    assert len(rows) == 10
+    assert (tmp_path / DAY / "10.jsonl.zst").is_file()
+    assert (tmp_path / DAY / "02.jsonl.zst").is_file()
+
+
+def test_merge_and_guard_helpers():
+    existing = [_trade(1, side="unk"), {"symbol": "X", "quote_ts": 1}]
+    incoming = [_trade(1, side="sell"), {"symbol": "X", "quote_ts": 1}, {"symbol": "X", "quote_ts": 2}]
+    merged = merge_hour_records(existing, incoming)
+    assert merged[0]["side"] == "sell"
+    assert [r.get("quote_ts") for r in merged if "quote_ts" in r] == [1, 2]
+    assert refuse_row_shrink("hour", 3, 2) is True
+    assert refuse_row_shrink("hour", 3, 2, allow_shrink=True) is False
+    assert refuse_row_shrink("hour", 3, 3) is False
+
+
+def test_live_callers_do_not_pass_allow_shrink():
+    files = [
+        ROOT / "quant_lab" / "live_nbbo.py",
+        ROOT / "quant_lab" / "live_tape.py",
+        ROOT / "scripts" / "dark_dir_backfill.py",
+    ]
+    for path in files:
+        text = path.read_text(encoding="utf-8")
+        assert "allow_shrink" not in text
+        assert "write_day_records" in text
