@@ -689,22 +689,37 @@ def dark_delayed(r: dict) -> bool:
     return bool(DARK_LATE_CODES & found)
 
 
-def dark_side(r: dict) -> dict:
-    """暗池买卖方向（标准 Lee-Ready）：dir ∈ buy / sell / unk，badge ∈ BUY / SELL / ?，label 为判定依据。
+def _quote_source(r: dict) -> str:
+    src = str(r.get("quote_source") or "").upper()
+    return src if src in ("NBBO", "HIST_NBBO") else "NBBO"
 
-    1. 延迟 / 乱序上报（Delayed，条件码 Z、L、U、P 或上报晚 ≥5 分钟）→ ? · Delayed（成交时间不可靠，不判方向）
-    2. 报价测试：有效 NBBO（bid > 0、ask > 0、ask >= bid）下
+
+def _classified(base: dict, direction: str, label: str, delayed: bool, source: str, confidence: str) -> dict:
+    badge = "BUY" if direction == "buy" else "SELL" if direction == "sell" else "?"
+    return base | {"dir": direction, "badge": badge, "label": label, "delayed": delayed,
+                   "dir_source": source, "dir_confidence": confidence}
+
+
+def dark_side(r: dict) -> dict:
+    """暗池买卖方向（标准 Lee-Ready + 缺报价回补）：dir ∈ buy / sell / unk，badge ∈ BUY / SELL / ?。
+
+    1. 报价测试：有效 NBBO（bid > 0、ask > 0、ask >= bid）下
        - price >= ask → BUY · Ask；price <= bid → SELL · Bid
        - 高于中间价 → BUY · Near Ask；低于中间价 → SELL · Near Bid
        - 正好在中间价 → 进入 tick 规则
-    3. tick 规则（正好在中间价，或报价缺失 / 无效 / 交叉盘）：与上一笔不同的成交价 prev 比
+       - quote_source=HIST_NBBO 时记 dir_source=HIST_NBBO，否则 NBBO
+    2. tick 规则（正好在中间价，或报价缺失 / 无效 / 交叉盘）：与上一笔不同的成交价 prev 比
        - price > prev → BUY · Tick+；price < prev → SELL · Tick-
        - 没有 prev 时，用私库存档里同一笔的 Lee-Ready 推断方向（tick_side）兜底
-    4. 报价和 tick 规则都分不出 → ?（正好中间价时标 Mid）
-    不凭空猜方向；旧的 side 字段（演示 / 未上色）不作为依据。
+       - 零涨跌时用 last_tick_dir（当日最后非零 tick）
+    3. 收盘参照 close_ref：price > close → BUY；price < close → SELL；相等则用 last_tick_dir
+    4. 以上都分不出才 ?（正好中间价时标 Mid）
+    延迟 / 乱序上报照常判方向，只额外标 delayed=True。旧的 side 字段不作为依据。
     """
     bid, ask = dark_quote(r)
     got = nbbo.nbbo_score(r.get("price"), bid, ask)
+    qsrc = _quote_source(r)
+    qconf = "HIGH" if qsrc == "NBBO" else "MEDIUM"
     base = {"nbbo_pos": got["nbbo_pos"], "spread_pct": got["spread_pct"], "wide_spread": bool(got["wide_spread"]),
             "bid": _fnum(bid), "ask": _fnum(ask)}
     # 延迟 / 乱序上报也照常做方向分析（报价测试 → tick 规则），只额外标 delayed=True 显示 Delayed 标签
@@ -714,13 +729,13 @@ def dark_side(r: dict) -> dict:
     if price is not None and b is not None and a is not None and b > 0 and a > 0 and a >= b:
         mid = (a + b) / 2
         if a > b and price >= a:
-            return base | {"dir": "buy", "badge": "BUY", "label": "Ask", "delayed": delayed}
+            return _classified(base, "buy", "Ask", delayed, qsrc, qconf)
         if a > b and price <= b:
-            return base | {"dir": "sell", "badge": "SELL", "label": "Bid", "delayed": delayed}
+            return _classified(base, "sell", "Bid", delayed, qsrc, qconf)
         if abs(price - mid) > 1e-9:
             if price > mid:
-                return base | {"dir": "buy", "badge": "BUY", "label": "Ask" if a == b else "Near Ask", "delayed": delayed}
-            return base | {"dir": "sell", "badge": "SELL", "label": "Bid" if a == b else "Near Bid", "delayed": delayed}
+                return _classified(base, "buy", "Ask" if a == b else "Near Ask", delayed, qsrc, qconf)
+            return _classified(base, "sell", "Bid" if a == b else "Near Bid", delayed, qsrc, qconf)
         at_mid = True
     prev = _fnum(r.get("prev"))
     if prev is None:
@@ -730,11 +745,22 @@ def dark_side(r: dict) -> dict:
         tick = "buy" if price > prev else "sell"
     elif r.get("tick_side") in ("bull", "bear", "buy", "sell"):
         tick = "buy" if r.get("tick_side") in ("bull", "buy") else "sell"
+    elif price is not None and prev is not None and abs(price - prev) <= 1e-9 and r.get("last_tick_dir") in ("buy", "sell", "bull", "bear"):
+        tick = "buy" if r.get("last_tick_dir") in ("buy", "bull") else "sell"
     if tick == "buy":
-        return base | {"dir": "buy", "badge": "BUY", "label": "Tick+", "delayed": delayed}
+        return _classified(base, "buy", "Tick+", delayed, "TICK", "MEDIUM")
     if tick == "sell":
-        return base | {"dir": "sell", "badge": "SELL", "label": "Tick-", "delayed": delayed}
-    return base | {"dir": "unk", "badge": "?", "label": "Mid" if at_mid else "", "delayed": delayed}
+        return _classified(base, "sell", "Tick-", delayed, "TICK", "MEDIUM")
+    close_ref = _fnum(r.get("close_ref"))
+    if price is not None and close_ref is not None and close_ref > 0:
+        if abs(price - close_ref) > 1e-9:
+            direction = "buy" if price > close_ref else "sell"
+            return _classified(base, direction, "Close+" if direction == "buy" else "Close-", delayed, "CLOSE_REF", "LOW")
+        last = r.get("last_tick_dir")
+        if last in ("buy", "sell", "bull", "bear"):
+            direction = "buy" if last in ("buy", "bull") else "sell"
+            return _classified(base, direction, "Tick+" if direction == "buy" else "Tick-", delayed, "CLOSE_REF", "LOW")
+    return _classified(base, "unk", "Mid" if at_mid else "", delayed, "", "")
 
 
 DARK_MIN_NOTIONAL = 1_000_000.0  # 暗池只算单笔 ≥ $1,000,000（与 live_tape.DARK_BIG 一致，不随期权分层改）

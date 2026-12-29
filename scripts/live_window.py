@@ -954,7 +954,13 @@ def attach_flow_views(state: dict, dark_all: list[dict] | None = None) -> dict:
     for r in state.get("options") or []:
         rows.append(r | {"flow": fv.flow_view(r)})
     # 暗池列表：只算 ≥ $1M（dark_pool_large_order_threshold）；正常单只显示 BUY / SELL，延迟 / 乱序单保留并带 Delayed 标签
-    dark = [r | {"dark": fv.dark_view(r)} for r in state.get("dark") or [] if fv.dark_row_visible(r)]
+    dark = []
+    for r in state.get("dark") or []:
+        if not fv.dark_row_visible(r):
+            continue
+        view = fv.dark_view(r)
+        side = {"buy": "bull", "sell": "bear"}.get(view.get("dir"), "unk")
+        dark.append(r | {"dark": view, "side": side})
     out = state | {"options": rows, "dark": dark}
     if "dark_total" in state:
         full = dark_all if dark_all is not None else [r for r in state.get("dark") or []]
@@ -1109,6 +1115,7 @@ def _scratch_history_tape(source, day: str):
     tape._allow_rest_snapshot = False
     tape.nbbo_dir = getattr(src, "nbbo_dir", None) or lt.nbbo.default_nbbo_dir(ROOT)
     tape.dark_dir = getattr(src, "dark_dir", None) or (ROOT / "data" / "live_window" / "dark")
+    tape.dark_dir_cache = getattr(src, "dark_dir_cache", None) or lt.dsr.DirCache(ROOT / "data" / "live_window" / "dark_dir")
     tape.ocim01_dir = getattr(src, "ocim01_dir", None)
     tape.archive = getattr(src, "archive", None) or local_archive_bytes
     tape.archive_list = getattr(src, "archive_list", None)
@@ -1121,6 +1128,10 @@ def _scratch_history_tape(source, day: str):
     tape.apply_persisted_nbbo()
     tape.hydrate_ocim01_quotes()
     tape.combine()
+    class _Sync:
+        def map(self, fn, rows):
+            return [fn(r) for r in rows]
+    tape.resolve_dark_dirs(_Sync())
     return tape
 
 
@@ -1577,6 +1588,7 @@ def main() -> int:
         source.set_watchlist(current_watchlist())
         source.nbbo_dir = lt.nbbo.default_nbbo_dir(ROOT)
         source.dark_dir = ROOT / "data" / "live_window" / "dark"
+        source.dark_dir_cache = lt.dsr.DirCache(ROOT / "data" / "live_window" / "dark_dir")
         source.enable_rest_snapshot_fallback()  # 远月 / 未订阅合约缺盘口时，盘中用 OPRA REST snapshot 补报价和 Greeks
         try:
             from quant_lab.ocim_v3.recording import default_ocim01_dir

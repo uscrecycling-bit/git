@@ -123,7 +123,8 @@ def test_refresh_dark_prev_after_backfill():
 
 def test_html_shows_tick_labels():
     html = (ROOT / "scripts" / "live_window.html").read_text(encoding="utf-8")
-    assert "D.label==='Tick+'" in html and "D.label==='Tick-'" in html
+    assert "DARKB={buy:'BUY',sell:'SELL',unk:'?'}" in html
+    assert "function darkDir(r)" in html
 
 
 # ---------- 每日 direction_daily.csv：Lee-Ready ----------
@@ -236,7 +237,7 @@ def test_flow_chart_ignores_prints_below_1m():
 def test_html_dark_list_filters_and_no_unknown_total_column():
     html = (ROOT / "scripts" / "live_window.html").read_text(encoding="utf-8")
     assert "darkDir(r)!=='unk'||!!(r.dark||{}).delayed" in html
-    assert "Ultra BigTrades (≥$50M)" in html and "Total notional" in html and 'tbody id="dt"' in html
+    assert "Ultra BigTrades (≥$50M)" in html and ">Total<" in html and 'tbody id="dt"' in html
     assert "money0(b.mid+b.unk+(b.combo||0))" not in html.split("const totDark=")[1].split("function darkRows")[0]
 
 
