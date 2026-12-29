@@ -2,6 +2,7 @@
 <html lang="zh"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#0a0f18"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black"><meta name="apple-mobile-web-app-title" content="SQRC看盘"><title>SQRC看盘</title>
 <link rel="stylesheet" href="/vendor/perspective/viewer/dist/css/pro-dark.css">
 <link rel="stylesheet" href="/vendor/perspective/viewer-datagrid/dist/css/perspective-viewer-datagrid.css">
+<link rel="stylesheet" href="/chart/live_window_chart.css">
 <style>
 :root{--bg:#0a0f18;--card:#111827;--line:#1e293b;--fg:#e8eef7;--dim:#93a0b5;--up:#22c55e;--down:#ef4444;--hot:#f5c451;--accent:#2dd4bf;--bull:#22c55e;--bear:#ef4444;--neut:#94a3b8}
 *{box-sizing:border-box}html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font:13px/1.4 "Segoe UI","Microsoft YaHei","PingFang SC",sans-serif;font-variant-numeric:tabular-nums}
@@ -158,6 +159,7 @@ footer{flex:none;padding:4px 12px;border-top:1px solid var(--line);color:var(--d
 }
 @media(max-width:900px){.cg{grid-template-columns:1fr 1fr}}
 .sma{margin-left:5px}.sma b{font-weight:600}
+#pxchart{flex:none}
 #flowotm.on{border-color:#60a5fa;color:#93c5fd}
 .oprem,.dprem,td.r,th.r,.sum td,.sum th,#index span{font-variant-numeric:tabular-nums}
 .pspbar{display:flex;gap:6px;align-items:center;overflow-x:auto;padding:6px 10px;border-bottom:1px solid var(--line);flex:none;-webkit-overflow-scrolling:touch}
@@ -677,6 +679,7 @@ function draw(s,fresh){
  $('dn').textContent=s.dark_ready?'正在补今天前面的 '+s.dark_ready:s.errors.includes('暗池')?'⚠️ 没读到，正在重试':s.dark_sync?'✓ '+s.dark_sync:'';
  const names=[...new Set([...s.option_total,...s.dark_total].map(b=>b.ticker))].sort(),p=$('pick');
  if(p.options.length!==names.length+1){p.replaceChildren(new Option('全部股票',''),...names.map(n=>new Option(n,n)));p.value=pick}
+ if(window.SqrcChart)SqrcChart.onState(s,pick);
 }
 async function tick(){
  try{
@@ -720,6 +723,10 @@ function setTab(t){t=t==='o'||t==='d'||t==='t'?t:'d';document.querySelectorAll('
 document.querySelectorAll('#tabs button,#sidenav button').forEach(b=>b.onclick=()=>setTab(b.dataset.t));
 try{const q=new URLSearchParams(location.search).get('view');setTab(q||localStorage.getItem('sqrc_kanpan_tab')||'d')}catch(e){setTab('d')}
 bindTapeScroll('o');bindTapeScroll('d');
+(function loadPriceChart(){
+ function load(src){return new Promise(function(ok,bad){const s=document.createElement('script');s.src=src;s.onload=ok;s.onerror=bad;document.head.appendChild(s)})}
+ load('/chart/lightweight-charts.standalone.production.js').catch(function(){}).then(function(){return load('/chart/live_window_chart.js')}).then(function(){if(window.SqrcChart){SqrcChart.mount();if(last)SqrcChart.onState(last,pick)}}).catch(function(){})
+})();
 tick();
 
 // ---------- GB43: 暗池 BUY / SELL / ? 行与暗池资金图（今日分时 / 每日记录）----------
