@@ -10,6 +10,7 @@ import time
 from pathlib import Path
 
 import pandas as pd
+import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / "scripts")]
@@ -88,6 +89,40 @@ def test_dark_prints_and_summaries_persist(tmp_path, monkeypatch):
     state = tape.state()
     assert state["dark_count"] == 25
     assert len(state["dark"]) <= 10
+
+
+def test_late_trade_keeps_direction_after_two_newer_quotes(tmp_path):
+    tape = _tape(tmp_path)
+    symbol = "NVDA270115C00200000"
+    t0 = 1_798_473_600_000_000_000
+    append_quote_history(tape.quotes, symbol, [9.90, 10.10, t0], t0)
+    append_quote_history(tape.quotes, symbol, [10.40, 10.60, t0 + 200_000_000], t0 + 200_000_000)
+    append_quote_history(tape.quotes, symbol, [10.70, 10.90, t0 + 400_000_000], t0 + 400_000_000)
+    trade_ns = t0 + 100_000_000  # after the first quote, before the two newer ones
+    got = tape.lookup_causal_quote(symbol, trade_ns)
+    assert got == [9.90, 10.10, t0]
+    row = {
+        "symbol": symbol, "right": "C", "price": 10.10, "ns": trade_ns, "size": 1500,
+        "side": "unk", "q": [None, None, None], "how": "",
+    }
+    tape.judge(row)
+    assert row["side"] == "bull"
+    assert row["q"][2] == t0
+
+
+def test_quote_older_than_causal_window_stays_unknown(tmp_path):
+    tape = _tape(tmp_path)
+    symbol = "NVDA270115C00200000"
+    t0 = 1_798_473_600_000_000_000
+    append_quote_history(tape.quotes, symbol, [9.90, 10.10, t0], t0)
+    trade_ns = t0 + 1_600_000_000  # 1.6s later, outside the 1.5s gate
+    assert tape.lookup_causal_quote(symbol, trade_ns) is None
+    row = {
+        "symbol": symbol, "right": "C", "price": 10.10, "ns": trade_ns, "size": 1500,
+        "side": "unk", "q": [None, None, None], "how": "",
+    }
+    tape.judge(row)
+    assert row["side"] == "unk"
 
 
 def test_quote_idle_eviction(tmp_path):
@@ -169,6 +204,8 @@ print(json.dumps({
     "rss_growth_mb": round(after - base, 1),
     "trace_peak_mb": round(peak / (1024 * 1024), 1),
     "quotes": len(tape.quotes),
+    "quote_rows": sum(len(slot) for slot in tape.quotes.values()),
+    "quote_ring_max": max((len(slot) for slot in tape.quotes.values()), default=0),
     "book_ram": len(tape.options.rows),
     "orders_ram": len(tape.orders),
     "prints_disk": tape.option_store.count("prints") if tape.option_store else 0,
@@ -186,6 +223,9 @@ def test_replay_rss_growth_stays_bounded(tmp_path):
     assert proc.returncode == 0, proc.stderr or proc.stdout
     got = json.loads(proc.stdout.strip().splitlines()[-1])
     assert got["quotes"] <= 1500
+    from quant_lab.kanpan_store import QUOTE_RING_MAX, QUOTE_ROWS_MAX
+    assert got["quote_ring_max"] <= QUOTE_RING_MAX
+    assert got["quote_rows"] <= QUOTE_ROWS_MAX
     assert got["book_ram"] <= ram_window()
     assert got["orders_ram"] <= ram_window()
     assert got["prints_disk"] == 800
@@ -193,3 +233,43 @@ def test_replay_rss_growth_stays_bounded(tmp_path):
     assert got["rss_after_mb"] < 1024, got
     # Persist the measurement next to the temp dir for the PR notes if needed.
     (tmp_path / "replay_memory.json").write_text(json.dumps(got), encoding="utf-8")
+
+
+def test_kp7_coalescer_late_trade_still_finds_pretrade_quote(tmp_path):
+    """#422 sends each quote once. A late trade must still see the pre-trade quote in our ring."""
+    reader = pytest.importorskip("quant_lab.opra_reader_proc")
+    coalescer_cls = getattr(reader, "QuoteCoalescer", None)
+    if coalescer_cls is None:
+        pytest.skip("PR 422 QuoteCoalescer is not on this branch")
+    tape = _tape(tmp_path)
+    symbol = "NVDA270115C00200000"
+    t0 = 1_798_473_600_000_000_000
+    coal = coalescer_cls()
+    quotes = [
+        {"T": "q", "S": symbol, "bp": 9.90, "ap": 10.10, "bs": 1, "as": 1, "t": t0},
+        {"T": "q", "S": symbol, "bp": 10.40, "ap": 10.60, "bs": 1, "as": 1, "t": t0 + 200_000_000},
+        {"T": "q", "S": symbol, "bp": 10.70, "ap": 10.90, "bs": 1, "as": 1, "t": t0 + 400_000_000},
+    ]
+    # Each quote is emitted once. A later trade does not make #422 re-send the first quote.
+    for msg in quotes:
+        coal.feed([msg])
+        rows, _oldest, _quote_only = coal.pop_batch(flush_quotes=True)
+        for got in rows:
+            if got.get("T") != "q":
+                continue
+            q_ns = int(got["t"])
+            append_quote_history(tape.quotes, symbol, [float(got["bp"]), float(got["ap"]), q_ns], q_ns)
+    coal.feed([{"T": "t", "S": symbol, "p": 10.10, "s": 1500, "t": t0 + 100_000_000}])
+    late_rows, _oldest, _quote_only = coal.pop_batch(flush_quotes=True)
+    resent = [row for row in late_rows if row.get("T") == "q" and int(row.get("t") or 0) == t0]
+    assert resent == []
+    # Late trade: exchange time is after the first quote, but the trade arrives after two newer quotes.
+    trade_ns = t0 + 100_000_000
+    got = tape.lookup_causal_quote(symbol, trade_ns)
+    assert got == [9.90, 10.10, t0]
+    row = {
+        "symbol": symbol, "right": "C", "price": 10.10, "ns": trade_ns, "size": 1500,
+        "side": "unk", "q": [None, None, None], "how": "",
+    }
+    tape.judge(row)
+    assert row["side"] == "bull"

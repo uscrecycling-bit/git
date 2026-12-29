@@ -87,5 +87,22 @@ def test_quote_map_keeps_latest_and_previous_then_evicts():
     assert "NVDA270115C00200000" not in quotes
 
 
+def test_quote_ring_keeps_causal_window_and_caps_rows(monkeypatch):
+    monkeypatch.setattr("quant_lab.kanpan_store.QUOTE_RING_S", 5.0)
+    monkeypatch.setattr("quant_lab.kanpan_store.QUOTE_RING_MAX", 8)
+    quotes = LatestQuoteMap()
+    symbol = "NVDA270115C00200000"
+    base = 1_000_000_000_000
+    for i in range(20):
+        quotes.put(symbol, [1.0, 1.1, base + i * 100_000_000], base + i)
+    ring = quotes[symbol]
+    assert 1 < len(ring) <= 8
+    newest = ring[-1][0][2]
+    assert newest - ring[0][0][2] <= 5_000_000_000
+    # A quote older than the 5s ring is gone; the ring itself stays capped.
+    quotes.put(symbol, [1.2, 1.3, base + 20_000_000_000], base + 20)
+    assert quotes[symbol][0][0][2] >= base + 15_000_000_000
+
+
 def test_rss_reader_returns_positive():
     assert process_rss_bytes() > 0

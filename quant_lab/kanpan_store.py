@@ -21,6 +21,10 @@ RAM_WINDOW = int(os.environ.get("KANPAN_RAM_WINDOW", "500") or 500)
 PAGE_CACHE_KIB = int(os.environ.get("KANPAN_SQLITE_CACHE_KIB", "512") or 512)
 QUOTE_IDLE_S = float(os.environ.get("KANPAN_QUOTE_IDLE_S", "900") or 900)
 QUOTE_MAP_MAX = int(os.environ.get("KANPAN_QUOTE_MAP_MAX", "2500") or 2500)
+# 5s covers the 1.5s causal window plus typical late trade arrival.
+QUOTE_RING_S = float(os.environ.get("KANPAN_QUOTE_RING_S", "5") or 5)
+QUOTE_RING_MAX = int(os.environ.get("KANPAN_QUOTE_RING_MAX", "128") or 128)
+QUOTE_ROWS_MAX = int(os.environ.get("KANPAN_QUOTE_ROWS_MAX", "40000") or 40000)
 DARK_PRINT_KEEP = int(os.environ.get("KANPAN_DARK_PRINT_KEEP", "4000") or 4000)
 OPT_PRINT_KEEP = int(os.environ.get("KANPAN_OPT_PRINT_KEEP", "800") or 800)
 RSS_WARN_BYTES = 2 * 1024 * 1024 * 1024
@@ -303,28 +307,22 @@ class KanpanStore:
 
 
 class LatestQuote:
-    """Latest NBBO plus the previous quote so a post-trade update cannot erase the causal book."""
+    """Time-bounded quote ring. Keeps enough history for a late trade to find its pre-trade NBBO."""
 
-    __slots__ = ("latest", "prev", "recv", "prev_recv", "touched")
+    __slots__ = ("rows", "touched")
 
     def __init__(self):
-        self.latest = None
-        self.prev = None
-        self.recv = None
-        self.prev_recv = None
+        self.rows: list[tuple[list, int]] = []
         self.touched = time.monotonic()
 
     def __iter__(self):
-        if self.prev is not None:
-            yield (self.prev, self.prev_recv)
-        if self.latest is not None:
-            yield (self.latest, self.recv)
+        return iter(self.rows)
 
     def __bool__(self):
-        return self.latest is not None
+        return bool(self.rows)
 
     def __len__(self):
-        return int(self.latest is not None) + int(self.prev is not None)
+        return len(self.rows)
 
     def append(self, item) -> None:
         """deque-compatible: tests still do tape.quotes[symbol].append((row, recv))."""
@@ -335,22 +333,40 @@ class LatestQuote:
             self.put(list(item), 0)
 
     def __getitem__(self, index):
-        rows = list(self)
-        return rows[index]
+        return self.rows[index]
 
-    def put(self, packed: list, recorded_ns: int) -> None:
+    def put(self, packed: list, recorded_ns: int) -> int:
+        """Append one quote. Returns how many old rows were dropped."""
         row = list(packed[:3])
-        if self.latest and len(self.latest) > 2 and row[2] == self.latest[2] and row[0] == self.latest[0] and row[1] == self.latest[1]:
-            self.touched = time.monotonic()
-            return
-        if self.latest is not None:
-            self.prev, self.prev_recv = self.latest, self.recv
-        self.latest, self.recv = row, int(recorded_ns)
+        if self.rows:
+            last = self.rows[-1][0]
+            if last and len(last) > 2 and row[2] == last[2] and row[0] == last[0] and row[1] == last[1]:
+                self.touched = time.monotonic()
+                return 0
+        self.rows.append((row, int(recorded_ns)))
         self.touched = time.monotonic()
+        return self.trim()
+
+    def trim(self, *, keep_s: float | None = None, cap: int | None = None) -> int:
+        keep_s = QUOTE_RING_S if keep_s is None else float(keep_s)
+        cap = QUOTE_RING_MAX if cap is None else int(cap)
+        before = len(self.rows)
+        if self.rows and keep_s > 0:
+            newest = self.rows[-1][0][2] if self.rows[-1][0] and len(self.rows[-1][0]) > 2 else None
+            if newest is not None:
+                cutoff = int(newest) - int(keep_s * 1_000_000_000)
+                while len(self.rows) > 1:
+                    q_ns = self.rows[0][0][2] if self.rows[0][0] and len(self.rows[0][0]) > 2 else None
+                    if q_ns is None or int(q_ns) >= cutoff:
+                        break
+                    self.rows.pop(0)
+        if cap > 0 and len(self.rows) > cap:
+            del self.rows[:-cap]
+        return before - len(self.rows)
 
 
 class LatestQuoteMap(dict):
-    """Contract -> LatestQuote. Caps size and drops idle contracts."""
+    """Contract -> quote ring. Caps contracts, per-contract rows, and total rows."""
 
     latest_only = True
 
@@ -359,12 +375,35 @@ class LatestQuoteMap(dict):
         self[symbol] = slot
         return slot
 
+    def row_count(self) -> int:
+        return sum(len(slot) for slot in self.values() if slot is not None)
+
     def put(self, symbol: str, packed: list, recorded_ns: int) -> None:
         slot = self.get(symbol)
         if not isinstance(slot, LatestQuote):
             slot = LatestQuote()
             self[symbol] = slot
         slot.put(packed, recorded_ns)
+        self._trim_global()
+
+    def _trim_global(self) -> None:
+        cap = QUOTE_ROWS_MAX
+        if cap <= 0:
+            return
+        total = self.row_count()
+        if total <= cap:
+            return
+        # Drop oldest rows from the least recently touched contracts first.
+        ranked = sorted(self.items(), key=lambda kv: getattr(kv[1], "touched", 0.0))
+        for _symbol, slot in ranked:
+            if total <= cap:
+                break
+            rows = getattr(slot, "rows", None)
+            if not rows or len(rows) <= 1:
+                continue
+            drop = min(len(rows) - 1, total - cap)
+            del rows[:drop]
+            total -= drop
 
     def evict(self, *, idle_s: float | None = None, cap: int | None = None, keep: set[str] | None = None) -> int:
         idle_s = QUOTE_IDLE_S if idle_s is None else float(idle_s)
@@ -400,6 +439,9 @@ def put_latest_quote(store: dict, symbol: str, packed: list, recorded_ns: int) -
         slot = LatestQuote()
         store[symbol] = slot
     slot.put(packed, recorded_ns)
+    trim = getattr(store, "_trim_global", None)
+    if callable(trim):
+        trim()
 
 
 def trim_print_seq(seq: list, keep: int) -> None:
