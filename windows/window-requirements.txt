@@ -7,6 +7,7 @@ requests>=2.31
 tzdata
 pyarrow
 zstandard>=0.23
+pandera>=0.20
 # Python 3.13+: official cryptofeed Windows wheels.
 cryptofeed==3.0.5; python_version >= "3.13"
 # Python 3.12: last 3.12-capable cryptofeed. May need VS Build Tools if a
