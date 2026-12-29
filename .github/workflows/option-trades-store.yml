@@ -1,37 +1,39 @@
-# 收盘后把期权大单（option_trades/，含盘中录到的买卖价）和暗池大单（darkpool_trades/）逐笔存进私库 sqrc-data。公开库和日志不留数据。
-# 盘中每个整点 15 分只存期权明细、完整单子和 OCIM-01；收盘后三次全量（期权 + 暗池 + OI）保持不变。
+# Options raw archive commits first; ticket and OI consumers use that fresh private snapshot.
 name: 大单明细存私库
 
 on:
   workflow_dispatch:
     inputs:
       dark_day:
-        description: "只补暗池：一天（YYYY-MM-DD）或一段（2026-12-01:2026-12-21）；留空 = 当天期权 + 暗池"
+        description: "只补暗池：一天（YYYY-MM-DD）或一段（2026-12-01:2026-12-21）；有值时跳过期权和 OI"
         default: ""
       options_only:
-        description: "只存期权（明细 + 完整单子 + OCIM），跳过暗池和 OI"
+        description: "只存期权（原始 + 完整单子），跳过暗池和 OI"
         type: boolean
         default: false
   schedule:
-    # 三次尝试，GitHub 定时常晚到；提前收盘的日子也适用。要在当天跑，报价文件只留 1 天
     - cron: "41 16,18,21 * * 1-5"
       timezone: "America/New_York"
-    # 常规交易时段每小时一次，只存期权；16:15 仍早于收盘后第一次全量
     - cron: "15 10-16 * * 1-5"
       timezone: "America/New_York"
 
 permissions:
   contents: read
-  actions: read  # 读 option-sides.yml 录下的报价
-
-concurrency:
-  group: option-trades-store
-  cancel-in-progress: false
+  actions: read
 
 jobs:
-  store:
+  options_raw:
+    if: ${{ !inputs.dark_day || inputs.options_only }}
+    outputs:
+      archive_day: ${{ steps.verify.outputs.day }}
+      manifest_sha256: ${{ steps.publish.outputs.manifest_sha256 }}
+      archive_commit: ${{ steps.publish.outputs.commit_sha }}
+      phase_seconds: ${{ steps.verify.outputs.phase_seconds }}
+    concurrency:
+      group: sqrc-data-options-raw-archive
+      cancel-in-progress: false
     runs-on: ubuntu-latest
-    timeout-minutes: 240
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
@@ -41,8 +43,82 @@ jobs:
           path: private
           sparse-checkout: |
             option_trades
-            darkpool_trades
-            option_oi
+            option_market
+            option_ocim_trades
+            option_ocim_quotes
+            option_ocim_match
+            option_ocim_combos
+            option_ocim_quality
+            option_ocim_quotes_raw
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -q pandas numpy requests pyarrow
+      - id: raw_timer
+        name: 开始原始归档计时
+        run: echo "started=$(date +%s)" >> "$GITHUB_OUTPUT"
+      - name: 录制并生成原始归档
+        env:
+          APCA_API_KEY_ID: ${{ secrets.APCA_API_KEY_ID }}
+          APCA_API_SECRET_KEY: ${{ secrets.APCA_API_SECRET_KEY }}
+          APCA_REALTIME: "1"
+          APCA_MIN_INTERVAL: "0.05"
+          GITHUB_TOKEN: ${{ github.token }}
+          PYTHONUNBUFFERED: "1"
+        run: python scripts/option_trades_store.py private
+      - id: verify
+        name: 校验原始数据与 manifest
+        shell: bash
+        run: |
+          DAY="$(python -c 'import pandas as pd; print(pd.Timestamp.now(tz="America/New_York").date())')"
+          python scripts/verify_option_archive.py private --day "$DAY" --started-at "${{ steps.raw_timer.outputs.started }}"
+      - id: publish
+        name: 原始期权数据立即上传私库
+        env:
+          DAY: ${{ steps.verify.outputs.day }}
+        run: |
+          cd private
+          git config user.name "github-actions[bot]"
+          git config user.email "41898341+github-actions[bot]@users.noreply.github.com"
+          for d in option_trades option_market option_ocim_trades option_ocim_quotes option_ocim_match option_ocim_combos option_ocim_quality option_ocim_quotes_raw; do [ -d "$d" ] && git add -A --sparse -- "$d"; done
+          # Staged private blobs must stay below 52428800 bytes (50 MiB).
+          python ../scripts/check_staged_blob_sizes.py
+          if git diff --cached --quiet; then
+            python ../scripts/verify_option_archive.py . --day "$DAY"
+            echo "manifest_sha256=$(python -c 'import hashlib,pathlib,sys; print(hashlib.sha256(pathlib.Path(sys.argv[1]).read_bytes()).hexdigest())' "option_ocim_quality/$DAY.manifest.json")" >> "$GITHUB_OUTPUT"
+            echo "commit_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          git commit -qm "期权原始明细与分片归档"
+          for i in 1 2 3 4 5 6; do
+            if git pull -q --rebase && python ../scripts/verify_option_archive.py . --day "$DAY" && git push -q; then
+              echo "manifest_sha256=$(python -c 'import hashlib,pathlib,sys; print(hashlib.sha256(pathlib.Path(sys.argv[1]).read_bytes()).hexdigest())' "option_ocim_quality/$DAY.manifest.json")" >> "$GITHUB_OUTPUT"
+              echo "commit_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            git rebase --abort 2>/dev/null || true
+            sleep $((i * 4))
+          done
+          echo "::error::原始期权归档未能存进私库"
+          exit 1
+
+  option_tickets:
+    needs: options_raw
+    if: ${{ needs.options_raw.result == 'success' && needs.options_raw.outputs.archive_day != '' && !inputs.dark_day }}
+    concurrency:
+      group: sqrc-data-option-tickets-archive
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: uscrecycling-bit/sqrc-data
+          token: ${{ secrets.SQRC_DATA_TOKEN }}
+          path: private
+          sparse-checkout: |
+            option_trades
             option_tickets
             option_market
             option_ocim_trades
@@ -53,58 +129,141 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install -q pandas numpy requests pyarrow
-      - name: 取数
+      - run: pip install -q pandas numpy requests
+      - name: 校验并记录票据输入快照
+        env:
+          RAW_ARCHIVE_DAY: ${{ needs.options_raw.outputs.archive_day }}
+          RAW_MANIFEST_SHA256: ${{ needs.options_raw.outputs.manifest_sha256 }}
+          RAW_ARCHIVE_COMMIT: ${{ needs.options_raw.outputs.archive_commit }}
+        run: python scripts/option_tickets_snapshot.py private --day "$RAW_ARCHIVE_DAY" --manifest-sha256 "$RAW_MANIFEST_SHA256" --raw-archive-commit "$RAW_ARCHIVE_COMMIT" --output "private/option_tickets/provenance/$RAW_ARCHIVE_DAY.json"
+      - name: 生成完整单子
+        env:
+          RAW_ARCHIVE_DAY: ${{ needs.options_raw.outputs.archive_day }}
+          APCA_API_KEY_ID: ${{ secrets.APCA_API_KEY_ID }}
+          APCA_API_SECRET_KEY: ${{ secrets.APCA_API_SECRET_KEY }}
+          APCA_REALTIME: "1"
+          APCA_MIN_INTERVAL: "0.05"
+          PYTHONUNBUFFERED: "1"
+        run: python scripts/option_tickets_store.py private "$RAW_ARCHIVE_DAY"
+      - name: 完整单子独立上传
+        env:
+          RAW_ARCHIVE_DAY: ${{ needs.options_raw.outputs.archive_day }}
+          RAW_MANIFEST_SHA256: ${{ needs.options_raw.outputs.manifest_sha256 }}
+        run: |
+          cd private
+          git config user.name "github-actions[bot]"
+          git config user.email "41898341+github-actions[bot]@users.noreply.github.com"
+          [ -d option_tickets ] && git add -A --sparse -- option_tickets
+          python ../scripts/check_staged_blob_sizes.py
+          git diff --cached --quiet && exit 0
+          git commit -qm "期权完整单子归档"
+          for i in 1 2 3 4 5 6; do
+            if git pull -q --rebase && python ../scripts/verify_option_archive.py . --day "$RAW_ARCHIVE_DAY" --expected-manifest-sha256 "$RAW_MANIFEST_SHA256" && git push -q; then exit 0; fi
+            git rebase --abort 2>/dev/null || true
+            sleep $((i * 4))
+          done
+          echo "::error::期权完整单子没有存进私库或其 raw 输入已变化"
+          exit 1
+
+  darkpool:
+    if: ${{ !inputs.options_only && (inputs.dark_day != '' || github.event.schedule != '15 10-16 * * 1-5') }}
+    concurrency:
+      group: sqrc-data-darkpool-archive
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: uscrecycling-bit/sqrc-data
+          token: ${{ secrets.SQRC_DATA_TOKEN }}
+          path: private
+          sparse-checkout: darkpool_trades
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -q pandas numpy requests
+      - name: 采集暗池数据
         env:
           APCA_API_KEY_ID: ${{ secrets.APCA_API_KEY_ID }}
           APCA_API_SECRET_KEY: ${{ secrets.APCA_API_SECRET_KEY }}
           APCA_REALTIME: "1"
           APCA_MIN_INTERVAL: "0.05"
-          GITHUB_TOKEN: ${{ github.token }}
           PYTHONUNBUFFERED: "1"
           DARK_DAY: ${{ inputs.dark_day }}
-          OPTIONS_ONLY: ${{ inputs.options_only }}
-          SCHEDULE: ${{ github.event.schedule }}
-        # 两样分开跑，一样失败另一样照存；最后再报错
-        run: |
-          bad=0
-          options_only=0
-          case "$OPTIONS_ONLY" in true|True|TRUE|1) options_only=1 ;; esac
-          [ "$SCHEDULE" = "15 10-16 * * 1-5" ] && options_only=1
-          if [ "$options_only" = "1" ]; then
-            python scripts/option_trades_store.py private || bad=1
-            python scripts/option_tickets_store.py private || bad=1  # 组合合成一张，写成完整单子
-          else
-            [ -n "$DARK_DAY" ] || python scripts/option_trades_store.py private || bad=1
-            [ -n "$DARK_DAY" ] || python scripts/option_tickets_store.py private || bad=1  # 组合合成一张，写成完整单子
-            python scripts/dark_trades_store.py private "$DARK_DAY" || bad=1
-            python scripts/option_oi_track.py private || bad=1  # 记下 OI 底数，第二天早上对比
-          fi
-          echo "BAD=$bad" >> "$GITHUB_ENV"
-      - name: 存进私库
+        run: python scripts/dark_trades_store.py private "$DARK_DAY"
+      - name: 暗池数据独立上传
         run: |
           cd private
           git config user.name "github-actions[bot]"
           git config user.email "41898341+github-actions[bot]@users.noreply.github.com"
-          for d in option_trades option_market option_tickets darkpool_trades option_oi option_ocim_trades option_ocim_quotes option_ocim_match option_ocim_combos option_ocim_quality; do [ -d $d ] && git add -A --sparse -- "$d"; done
+          [ -d darkpool_trades ] && git add -A --sparse -- darkpool_trades
+          python ../scripts/check_staged_blob_sizes.py
           git diff --cached --quiet && exit 0
-          # GitHub rejects blobs >= 100 MB. OCIM shards target 45 MB and must stay < 50 MB.
-          too_big=0
-          while IFS= read -r f; do
-            [ -f "$f" ] || continue
-            sz=$(wc -c < "$f" | tr -d ' ')
-            if [ "$sz" -ge 52428800 ]; then
-              echo "::error::$f is $sz bytes (>= 50 MB); refuse to push"
-              too_big=1
-            fi
-          done < <(git diff --cached --name-only)
-          [ "$too_big" = 0 ] || exit 1
-          git commit -qm "期权和暗池大单明细、OI 底数"
+          git commit -qm "暗池大单归档"
           for i in 1 2 3 4 5 6; do
             git pull -q --rebase && git push -q && exit 0
-            git rebase --abort 2>/dev/null; sleep $((i * 4))
+            git rebase --abort 2>/dev/null || true
+            sleep $((i * 4))
           done
-          echo "::error::没有存进私库"; exit 1
-      - name: 有失败就报错
-        if: env.BAD == '1'
-        run: exit 1
+          echo "::error::暗池数据没有存进私库"
+          exit 1
+
+  open_interest:
+    needs: options_raw
+    if: ${{ needs.options_raw.result == 'success' && needs.options_raw.outputs.archive_day != '' && !inputs.options_only && !inputs.dark_day && github.event.schedule != '15 10-16 * * 1-5' }}
+    concurrency:
+      # Keep the exact legacy group used by option-oi.yml during the writer transition.
+      group: option-trades-store
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: uscrecycling-bit/sqrc-data
+          token: ${{ secrets.SQRC_DATA_TOKEN }}
+          path: private
+          sparse-checkout: |
+            option_oi
+            option_trades
+            option_ocim_quality
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -q pandas numpy requests
+      - name: 验证本日 OI 输入快照并运行 OI
+        env:
+          APCA_API_KEY_ID: ${{ secrets.APCA_API_KEY_ID }}
+          APCA_API_SECRET_KEY: ${{ secrets.APCA_API_SECRET_KEY }}
+          APCA_REALTIME: "1"
+          APCA_MIN_INTERVAL: "0.05"
+          RAW_ARCHIVE_DAY: ${{ needs.options_raw.outputs.archive_day }}
+          RAW_MANIFEST_SHA256: ${{ needs.options_raw.outputs.manifest_sha256 }}
+          RAW_ARCHIVE_COMMIT: ${{ needs.options_raw.outputs.archive_commit }}
+          PYTHONUNBUFFERED: "1"
+        run: |
+          python scripts/option_oi_snapshot.py private --day "$RAW_ARCHIVE_DAY" --manifest-sha256 "$RAW_MANIFEST_SHA256" --raw-archive-commit "$RAW_ARCHIVE_COMMIT" --output "private/option_oi/provenance/$RAW_ARCHIVE_DAY.json"
+          python scripts/option_oi_track.py private
+          mkdir -p private/option_oi/provenance
+      - name: OI 数据单独上传私库
+        env:
+          RAW_ARCHIVE_DAY: ${{ needs.options_raw.outputs.archive_day }}
+          RAW_MANIFEST_SHA256: ${{ needs.options_raw.outputs.manifest_sha256 }}
+        run: |
+          cd private
+          git config user.name "github-actions[bot]"
+          git config user.email "41898341+github-actions[bot]@users.noreply.github.com"
+          [ -d option_oi ] && git add -A --sparse -- option_oi
+          python ../scripts/check_staged_blob_sizes.py
+          git diff --cached --quiet && exit 0
+          git commit -qm "期权 OI 底数与输入快照归档"
+          for i in 1 2 3 4 5 6; do
+            if git pull -q --rebase && python ../scripts/verify_option_archive.py . --day "$RAW_ARCHIVE_DAY" --expected-manifest-sha256 "$RAW_MANIFEST_SHA256" && git push -q; then exit 0; fi
+            git rebase --abort 2>/dev/null || true
+            sleep $((i * 4))
+          done
+          echo "::error::OI 数据没有存进私库或其 raw 输入已变化"
+          exit 1

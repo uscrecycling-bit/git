@@ -417,6 +417,20 @@ def _part_path(directory: Path, day: str, index: int, width: int, suffix: str) -
     return directory / f"{day}.part{index:0{width}d}.{suffix}"
 
 
+def _timestamp_range(rows: list[dict]) -> tuple[int | None, int | None]:
+    values = []
+    for row in rows:
+        value = row.get("execution_ts")
+        if value is None:
+            value = row.get("quote_ts")
+        if value is not None:
+            try:
+                values.append(int(value))
+            except (TypeError, ValueError):
+                continue
+    return (min(values), max(values)) if values else (None, None)
+
+
 def _write_day_groups(
     directory: Path,
     day: str,
@@ -434,11 +448,14 @@ def _write_day_groups(
         path = directory / single_name
         _atomic_write(path, groups[0][1])
         written.append(path)
+        first_ts, last_ts = _timestamp_range(groups[0][0])
         shards_meta.append({
             "path": path.name,
             "sha256": sha256_bytes(groups[0][1]),
             "bytes": len(groups[0][1]),
             "rows": len(groups[0][0]),
+            "first_ts": first_ts,
+            "last_ts": last_ts,
         })
     else:
         width = max(3, len(str(len(groups))))
@@ -446,11 +463,14 @@ def _write_day_groups(
             path = _part_path(directory, day, i, width, suffix)
             _atomic_write(path, blob)
             written.append(path)
+            first_ts, last_ts = _timestamp_range(chunk)
             shards_meta.append({
                 "path": path.name,
                 "sha256": sha256_bytes(blob),
                 "bytes": len(blob),
                 "rows": len(chunk),
+                "first_ts": first_ts,
+                "last_ts": last_ts,
             })
     keep = {path.name for path in written}
     for stale in stale_paths:
@@ -741,7 +761,7 @@ def write_archive(
     for name, rows in planned.items():
         files[name] = writer(root / name, day, rows, max_shard_bytes=cap)
     q_sum = write_json(quality_path, quality_obj)
-    files["option_ocim_quality"] = {"path": str(quality_path.relative_to(root)), "sha256": q_sum, "rows": 1}
+    files["option_ocim_quality"] = {"path": str(quality_path.relative_to(root)), "sha256": q_sum, "rows": 1, "bytes": quality_path.stat().st_size, "format": "json"}
     manifest = {
         "schema_version": SCHEMA_VERSION,
         "day": day,
@@ -754,6 +774,137 @@ def write_archive(
     write_json(manifest_path, manifest)
     _assert_shard_sizes(root, day, cap)
     return {"idempotent": False, "manifest": manifest, "day": day}
+
+
+
+def verify_archive(folder: str | Path, day: str) -> dict:
+    """Validate a complete OCIM daily manifest and every archived file before downstream use."""
+    root, day = Path(folder), str(day)[:10]
+    manifest_path = root / "option_ocim_quality" / f"{day}.manifest.json"
+    if not manifest_path.is_file():
+        raise FileNotFoundError(f"archive manifest missing for {day}")
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    if not isinstance(manifest, dict) or manifest.get("day") != day or manifest.get("production_weight") != 0.0:
+        raise ValueError("archive manifest day or production weight invalid")
+    if manifest.get("schema_version") != SCHEMA_VERSION:
+        raise ValueError("archive manifest schema version missing or unsupported")
+    files = manifest.get("files")
+    if not isinstance(files, dict):
+        raise ValueError("archive manifest files missing")
+    root_real = root.resolve()
+    table_rows: dict[str, list[dict]] = {}
+    for table in JSONL_TABLES:
+        entry = files.get(table)
+        if not isinstance(entry, dict):
+            raise ValueError(f"archive required table entry missing: {table}")
+        row_count = entry.get("rows")
+        if not isinstance(row_count, int) or row_count < 0:
+            raise ValueError(f"archive table row count missing or invalid: {table}")
+        fmt = entry.get("format") or manifest.get("format")
+        if fmt not in {"parquet", "jsonl.gz"}:
+            raise ValueError(f"archive table format missing or invalid: {table}")
+        expected_suffix = ".parquet" if fmt == "parquet" else ".jsonl.gz"
+        declared_sha = entry.get("sha256")
+        if not isinstance(declared_sha, str) or not re.fullmatch(r"[0-9a-f]{64}", declared_sha):
+            raise ValueError(f"archive table sha256 missing or invalid: {table}")
+        blobs: list[bytes] = []
+        rows_all: list[dict] = []
+        seen_paths: set[str] = set()
+        seen_events: set[str] = set()
+        shards = entry.get("shards")
+        if "shards" in entry:
+            if not isinstance(shards, list) or not shards:
+                raise ValueError(f"archive table shards missing: {table}")
+            for shard in shards:
+                if not isinstance(shard, dict):
+                    raise ValueError(f"archive shard metadata invalid: {table}")
+                name = shard.get("path")
+                if not isinstance(name, str) or not name or Path(name).name != name or name in {".", ".."}:
+                    raise ValueError(f"archive shard path invalid: {table}")
+                if name in seen_paths:
+                    raise ValueError(f"duplicate archive shard path: {table}")
+                seen_paths.add(name)
+                if not name.endswith(expected_suffix):
+                    raise ValueError(f"archive shard format mismatch: {table}")
+                shard_rows, shard_bytes, shard_sha = shard.get("rows"), shard.get("bytes"), shard.get("sha256")
+                if not isinstance(shard_rows, int) or shard_rows < 0 or not isinstance(shard_bytes, int) or shard_bytes <= 0:
+                    raise ValueError(f"archive shard rows/bytes missing or invalid: {table}")
+                if not isinstance(shard_sha, str) or not re.fullmatch(r"[0-9a-f]{64}", shard_sha):
+                    raise ValueError(f"archive shard sha256 missing or invalid: {table}")
+                if "first_ts" not in shard or "last_ts" not in shard:
+                    raise ValueError(f"archive shard time range missing: {table}")
+                path = (root_real / table / name).resolve()
+                if root_real not in path.parents or path.parent != (root_real / table).resolve():
+                    raise ValueError(f"archive shard path escapes table directory: {table}")
+                blob = path.read_bytes()
+                if len(blob) >= HARD_MAX_SHARD_BYTES:
+                    raise ValueError(f"archive shard reaches hard size limit: {table}")
+                if len(blob) != shard_bytes or sha256_bytes(blob) != shard_sha:
+                    raise ValueError(f"archive shard checksum/size mismatch: {table}")
+                rows = read_jsonl_gz(path) if fmt == "jsonl.gz" else read_parquet_file(path)
+                if len(rows) != shard_rows:
+                    raise ValueError(f"archive shard row count mismatch: {table}")
+                if _timestamp_range(rows) != (shard.get("first_ts"), shard.get("last_ts")):
+                    raise ValueError(f"archive shard time range mismatch: {table}")
+                for row in rows:
+                    key = row.get("event_key")
+                    if key not in (None, ""):
+                        key = str(key)
+                        if key in seen_events:
+                            raise ValueError(f"duplicate event_key across archive shards: {table}")
+                        seen_events.add(key)
+                blobs.append(blob)
+                rows_all.extend(rows)
+            if not isinstance(entry.get("bytes"), int) or entry["bytes"] != sum(map(len, blobs)):
+                raise ValueError(f"archive table byte count mismatch: {table}")
+            if len(rows_all) != row_count:
+                raise ValueError(f"archive table row count mismatch: {table}")
+            if sha256_bytes(b"".join(blobs)) != declared_sha:
+                raise ValueError(f"archive table checksum mismatch: {table}")
+            if entry.get("path") != f"{table}/{shards[0]['path']}":
+                raise ValueError(f"archive table path does not match first shard: {table}")
+        else:
+            rel = entry.get("path")
+            if not isinstance(rel, str) or not rel:
+                raise ValueError(f"archive table path missing: {table}")
+            rel_path = Path(rel)
+            if rel_path.is_absolute() or ".." in rel_path.parts or not rel_path.parts or rel_path.parts[0] != table:
+                raise ValueError(f"archive table path invalid: {table}")
+            path = (root_real / rel_path).resolve()
+            if root_real not in path.parents or path.parent != (root_real / table).resolve():
+                raise ValueError(f"archive table path escapes table directory: {table}")
+            if not path.name.endswith(expected_suffix):
+                raise ValueError(f"archive table format mismatch: {table}")
+            blob = path.read_bytes()
+            if len(blob) >= HARD_MAX_SHARD_BYTES:
+                raise ValueError(f"archive table reaches hard size limit: {table}")
+            if "bytes" in entry and entry["bytes"] != len(blob):
+                raise ValueError(f"archive table byte count mismatch: {table}")
+            if sha256_bytes(blob) != declared_sha:
+                raise ValueError(f"archive table checksum mismatch: {table}")
+            rows_all = read_jsonl_gz(path) if fmt == "jsonl.gz" else read_parquet_file(path)
+            if len(rows_all) != row_count:
+                raise ValueError(f"archive table row count mismatch: {table}")
+        table_rows[table] = rows_all
+    q_entry = files.get("option_ocim_quality")
+    if not isinstance(q_entry, dict) or not isinstance(q_entry.get("path"), str):
+        raise ValueError("archive quality summary entry/path missing")
+    q_path = (root_real / q_entry["path"]).resolve()
+    if root_real not in q_path.parents or q_path.parent != (root_real / "option_ocim_quality").resolve():
+        raise ValueError("archive quality summary path invalid")
+    q_blob = q_path.read_bytes()
+    q_sha = q_entry.get("sha256")
+    if not isinstance(q_sha, str) or not re.fullmatch(r"[0-9a-f]{64}", q_sha) or sha256_bytes(q_blob) != q_sha:
+        raise ValueError("archive quality summary checksum mismatch")
+    if q_entry.get("rows") != 1 or ("bytes" in q_entry and q_entry["bytes"] != len(q_blob)):
+        raise ValueError("archive quality summary rows/bytes mismatch")
+    quality = json.loads(q_blob.decode("utf-8"))
+    if quality.get("day") != day:
+        raise ValueError("archive quality summary day mismatch")
+    for counter, table in {"trade_count": "option_ocim_trades", "quote_event_count": "option_ocim_quotes", "match_count": "option_ocim_match"}.items():
+        if counter not in quality or int(quality[counter]) != len(table_rows[table]):
+            raise ValueError(f"archive quality counter mismatch: {counter}")
+    return {"day": day, "manifest_sha256": sha256_file(manifest_path), "tables": len(JSONL_TABLES) + 1}
 
 
 def matches_from_trades(trades: list[dict]) -> list[dict]:
