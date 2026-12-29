@@ -41,6 +41,17 @@ def test_options_tide_is_qqq_and_spy_only():
     assert "QQQ" in tide and "SPY" in tide and "BULL" in tide and "BEAR" in tide
 
 
+def test_dark_tide_is_qqq_and_spy_only():
+    assert 'id="darkQQQ"' in HTML and 'id="darkSPY"' in HTML
+    assert 'id="darkbuybar"' not in HTML and 'id="darkbuy"' not in HTML
+    assert "function darkPremium(" in HTML
+    assert "darkPremium(s.dark,'QQQ')" in HTML and "darkPremium(s.dark,'SPY')" in HTML
+    assert "d==='buy'" in HTML and "d==='sell'" in HTML
+    dark = HTML.split('id="darktide"')[1].split('id="dchips"')[0]
+    assert "QQQ" in dark and "SPY" in dark and "BUY" in dark and "SELL" in dark
+    assert 'id="dt"' in HTML
+
+
 def test_footer_has_no_chart_link():
     footer = HTML.split("<footer>")[1].split("</footer>")[0]
     assert "价格图" not in footer and "chartlink" not in footer
