@@ -13,6 +13,10 @@ __pycache__/
 !data/**/*.csv
 data_cache/
 *.pkl
+# Rebuildable ArcticDB LMDB cache; canonical copies stay in private sqrc-data.
+.sqrc/
+arcticdb/
+**/*.mdb
 data/fear_greed/history_stocks.parquet
 data/live_window/watchlist.json
 data/live_window/watchlist.json.tmp
