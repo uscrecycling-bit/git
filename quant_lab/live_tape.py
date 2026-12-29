@@ -1667,6 +1667,18 @@ class Book:
         with self.lock:
             return sorted(self.rows.values(), key=lambda r: (-r["ns"], -r["id"]))
 
+    def option_prints(self, records: list[dict]) -> list[dict]:
+        """Rows for exactly these (symbol, execution_ts, price, size). Never scans the book."""
+        out = []
+        with self.lock:
+            for rec in records or ():
+                base = option_print_base({**rec, "ns": rec.get("execution_ts")})
+                for full in self._bases.get(base, ()) if base is not None else ():
+                    row = self.rows.get(full)
+                    if row is not None:
+                        out.append(row)
+        return out
+
 
 class Tape:
     def __init__(self, dark_names: list[str]):
@@ -2138,8 +2150,11 @@ class Tape:
             }
         return applied
 
-    def _overlay_ocim01_rest_fallback(self, rows: list[dict]) -> int:
-        """Write live REST snapshot bid/ask/Greeks onto the in-memory OCIM-01 records."""
+    def _overlay_ocim01_rest_fallback(self, rows: list[dict], records: list[dict] | None = None) -> int:
+        """Write live REST snapshot bid/ask/Greeks onto the in-memory OCIM-01 records.
+
+        ``records`` limits the work to those OCIM-01 records; default is every live one.
+        """
         if self.ocim01 is None:
             return 0
         by_key = {}
@@ -2148,13 +2163,9 @@ class Tape:
                 continue
             by_key[(row["symbol"], int(row["ns"]), float(row["price"]), int(row["size"]))] = row
         n = 0
-        live_recs = self._ocim_live_records()
-        by_live = {}
-        for rec in live_recs:
-            symbol, ns, price, size = rec.get("symbol"), rec.get("execution_ts"), rec.get("price"), rec.get("size")
-            if not symbol or ns is None or price is None or size is None:
-                continue
-            by_live[(symbol, int(ns), float(price), int(size))] = rec
+        if not by_key:
+            return 0
+        live_recs = self._ocim_live_records() if records is None else list(records)
         for rec in live_recs:
             symbol, ns, price, size = rec.get("symbol"), rec.get("execution_ts"), rec.get("price"), rec.get("size")
             if not symbol or ns is None or price is None or size is None:
@@ -3175,6 +3186,7 @@ class Tape:
         if not HAS_OCIM01 or self.ocim01 is None or build_record is None:
             return 0
         n = 0
+        stored_recs = []
         recv = int(received_at if received_at is not None else time.time_ns())
         watched_roots = set(self.snapshot_names()[2])
         for t in trades or ():
@@ -3248,7 +3260,7 @@ class Tape:
             rec["quote_source"] = "ws" if live else "none"
             rec["quote_lag_ms"] = None if q_ns is None else int(round((int(q_ns) - int(ns)) / 1_000_000.0))
             rec["side"] = self._record_side(symbol, t, ns, bid, ask, q_ns, live)
-            self.ocim01.upsert(rec)
+            stored_recs.append(self.ocim01.upsert(rec) or rec)
             n += 1
             if engine is not None:
                 engine.note_recorded_trade(
@@ -3260,7 +3272,9 @@ class Tape:
         if n:
             self._ocim01_dirty = True
             self._nbbo_dirty = True
-            self._overlay_ocim01_rest_fallback(self.options.all())
+            # Only the prints recorded just now. fill_rest_snapshot_fallback overlays its own rows,
+            # so rescanning every print on screen for each trade added nothing but time.
+            self._overlay_ocim01_rest_fallback(self.options.option_prints(stored_recs), stored_recs)
         return n
 
     def ocim01_companion_rows(self, display_rows: list[dict]) -> list[dict]:

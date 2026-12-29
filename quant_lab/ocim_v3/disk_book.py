@@ -27,6 +27,13 @@ assert PRODUCTION_WEIGHT == 0.0
 
 DISPLAY_MIN = 200_000.0
 INDEX_SUFFIX = ".index.sqlite"
+# Rows handed to sqlite per statement. Every sqlite step releases the GIL, and with busy
+# threads each re-acquire can wait milliseconds, so one step per row turned a sub-second
+# index build into minutes at the open. One JSON array per statement is one step.
+INDEX_CHUNK = 5_000
+REST_SOURCES = frozenset({
+    "rest_snapshot_fallback", "snapshot", "massive_rest", "alpaca_latest", "rest_backfill",
+})
 
 LARGE_FIELDS = (
     "event_key",
@@ -135,6 +142,9 @@ class DiskOcimBook:
         self.occurrences = OccurrenceIndex()
         self.large_quotes: dict[tuple, CompactQuote] = {}
         self._index_ready_day: str | None = None
+        self._index_ready_path: str | None = None
+        # Guards the sqlite file only. Order: index_lock, then self.lock; never the reverse.
+        self.index_lock = threading.RLock()
 
     def directory(self) -> Path | None:
         tape = self.tape
@@ -299,20 +309,20 @@ class DiskOcimBook:
         seen = set()
         directory, day = self.directory(), self.day()
         if directory is not None and day:
-            self.ensure_index()
             path = index_path(directory, day)
-            if path.is_file():
-                con = sqlite3.connect(str(path))
+            with self.index_lock:
+                self.ensure_index()
+                con = sqlite3.connect(str(path)) if path.is_file() else None
                 try:
-                    for ticker, stamps in windows.items():
+                    for ticker, stamps in windows.items() if con is not None else ():
                         if not stamps:
                             continue
                         lo, hi = min(stamps) - window_ns, max(stamps) + window_ns
-                        for (payload,) in con.execute(
+                        for rec in _payloads(
+                            con,
                             "SELECT payload FROM companions WHERE ticker = ? AND ns BETWEEN ? AND ?",
                             (ticker, int(lo), int(hi)),
                         ):
-                            rec = json.loads(payload)
                             ns = rec.get("execution_ts")
                             if ns is None or not any(abs(int(ns) - t) <= window_ns for t in stamps):
                                 continue
@@ -322,7 +332,8 @@ class DiskOcimBook:
                             seen.add(key)
                             out.append(rec)
                 finally:
-                    con.close()
+                    if con is not None:
+                        con.close()
         with self.lock:
             pending = list(self.rows.values())
         for rec in pending:
@@ -345,15 +356,15 @@ class DiskOcimBook:
         directory, day = self.directory(), self.day()
         out = []
         if directory is not None and day:
-            self.ensure_index()
             path = index_path(directory, day)
-            if path.is_file():
-                con = sqlite3.connect(str(path))
-                try:
-                    for (payload,) in con.execute("SELECT payload FROM rest_fallback"):
-                        out.append(json.loads(payload))
-                finally:
-                    con.close()
+            with self.index_lock:
+                self.ensure_index()
+                if path.is_file():
+                    con = sqlite3.connect(str(path))
+                    try:
+                        out.extend(_payloads(con, "SELECT payload FROM rest_fallback"))
+                    finally:
+                        con.close()
         with self.lock:
             for rec in self.rows.values():
                 if rec.get("quote_source") in {"rest_snapshot_fallback", "snapshot", "massive_rest", "alpaca_latest", "rest_backfill"}:
@@ -361,6 +372,15 @@ class DiskOcimBook:
         return out
 
     def ensure_index(self) -> None:
+        """Check the day file once per process and day; later appends arrive through index_pending."""
+        with self.index_lock:
+            self._ensure_index_locked()
+
+    def _mark_index_ready(self, path: Path, day: str) -> None:
+        self._index_ready_day = day
+        self._index_ready_path = str(path)
+
+    def _ensure_index_locked(self) -> None:
         directory, day = self.directory(), self.day()
         if directory is None or not day:
             return
@@ -369,6 +389,10 @@ class DiskOcimBook:
         if not day_has_files(directory, day):
             return
         path = index_path(directory, day)
+        if self._index_ready_day == day and self._index_ready_path == str(path) and path.is_file():
+            # Appending or compressing a shard changes the fingerprint, not the indexed rows.
+            # Rebuilding here re-read the whole day on every save.
+            return
         fingerprint = day_fingerprint(directory, day)
         if path.is_file():
             try:
@@ -378,13 +402,17 @@ class DiskOcimBook:
                 finally:
                     con.close()
                 if row and row[0] == fingerprint:
-                    self._index_ready_day = day
+                    self._mark_index_ready(path, day)
                     return
             except Exception:
                 pass
         self.rebuild_index()
 
     def rebuild_index(self) -> int:
+        with self.index_lock:
+            return self._rebuild_index_locked()
+
+    def _rebuild_index_locked(self) -> int:
         directory, day = self.directory(), self.day()
         if directory is None or not day:
             return 0
@@ -409,19 +437,14 @@ class DiskOcimBook:
             )
             con.execute("CREATE INDEX companions_ticker_ns ON companions(ticker, ns)")
             con.execute("CREATE TABLE rest_fallback (trade_key TEXT PRIMARY KEY, payload TEXT)")
+            chunk: list[dict] = []
             for rec in iter_day_records(directory, day):
-                key = record_key(rec)
-                if is_large_record(rec):
-                    row = con.execute("SELECT payload FROM large_orders WHERE event_key = ?", (key,)).fetchone()
-                    if row:
-                        old = json.loads(row[0])
-                        if _causal_ok(old) and not _causal_ok(rec):
-                            n += 1
-                            continue
-                self._index_record(con, rec)
-                if is_large_record(rec):
-                    self.remember_large(rec)
+                chunk.append(rec)
                 n += 1
+                if len(chunk) >= INDEX_CHUNK:
+                    self._index_records(con, chunk)
+                    chunk = []
+            self._index_records(con, chunk)
             con.execute(
                 "INSERT INTO meta(k, v) VALUES ('fingerprint', ?)",
                 (day_fingerprint(directory, day),),
@@ -430,48 +453,60 @@ class DiskOcimBook:
         finally:
             con.close()
         tmp.replace(path)
-        self._index_ready_day = day
+        self._remember_indexed_large(path)
+        self._mark_index_ready(path, day)
         return n
 
     def index_pending(self, records: list[dict]) -> None:
+        """Index rows just appended to the day file. Cost follows the new rows, not the day."""
         directory, day = self.directory(), self.day()
         if directory is None or not day or not records:
             return
         from quant_lab.live_record_io import day_fingerprint
 
-        self.ensure_index()
-        path = index_path(directory, day)
-        con = sqlite3.connect(str(path))
-        try:
-            self._ensure_schema(con)
-            for rec in records:
-                self._index_record(con, rec)
-            con.execute(
-                "INSERT OR REPLACE INTO meta(k, v) VALUES ('fingerprint', ?)",
-                (day_fingerprint(directory, day),),
-            )
-            con.commit()
-        finally:
-            con.close()
+        with self.index_lock:
+            self._ensure_index_locked()
+            path = index_path(directory, day)
+            try:
+                con = sqlite3.connect(str(path))
+                try:
+                    self._ensure_schema(con)
+                    self._index_records(con, records)
+                    con.execute(
+                        "INSERT OR REPLACE INTO meta(k, v) VALUES ('fingerprint', ?)",
+                        (day_fingerprint(directory, day),),
+                    )
+                    con.commit()
+                finally:
+                    con.close()
+            except Exception:
+                # The rows are on disk but not indexed: force one rebuild next time.
+                self._index_ready_day = None
+                raise
 
     def load_large_from_index(self) -> int:
         directory, day = self.directory(), self.day()
         if directory is None or not day:
             return 0
-        self.ensure_index()
         path = index_path(directory, day)
-        if not path.is_file():
-            return 0
         n = 0
+        with self.index_lock:
+            self.ensure_index()
+            if not path.is_file():
+                return 0
+            n = self._remember_indexed_large(path)
+        return n
+
+    def _remember_indexed_large(self, path: Path) -> int:
         con = sqlite3.connect(str(path))
         try:
-            for (payload,) in con.execute("SELECT payload FROM large_orders"):
-                rec = json.loads(payload)
-                self.remember_large(rec)
-                n += 1
+            rows = _payloads(con, "SELECT payload FROM large_orders ORDER BY rowid")
         finally:
             con.close()
-        return n
+        with self.lock:
+            for rec in rows:
+                self._remember_large_unlocked(rec)
+        return len(rows)
 
     def _disk_lookup_unlocked(self, key: str) -> dict | None:
         # Pending miss: do not scan the whole day file on the hot upsert path.
@@ -485,31 +520,72 @@ class DiskOcimBook:
         con.execute("CREATE INDEX IF NOT EXISTS companions_ticker_ns ON companions(ticker, ns)")
         con.execute("CREATE TABLE IF NOT EXISTS rest_fallback (trade_key TEXT PRIMARY KEY, payload TEXT)")
 
-    def _index_record(self, con: sqlite3.Connection, rec: dict) -> None:
-        key = record_key(rec)
-        match = trade_match_key(rec.get("symbol"), rec.get("execution_ts"), rec.get("price"), rec.get("size"))
-        trade_key = "|".join(str(x) for x in match) if match else ""
-        if is_large_record(rec):
-            payload = json.dumps(compact_payload(rec, LARGE_FIELDS), ensure_ascii=False, separators=(",", ":"))
-            con.execute(
-                "INSERT OR REPLACE INTO large_orders(event_key, trade_key, payload) VALUES (?, ?, ?)",
-                (key, trade_key, payload),
+    def _index_records(self, con: sqlite3.Connection, records: list[dict]) -> None:
+        """Index many rows in a fixed number of sqlite steps. A causal quote is never replaced by none."""
+        if not records:
+            return
+        large: dict[str, tuple[str, dict]] = {}
+        companions: dict[str, list] = {}
+        rest: dict[str, str] = {}
+        for rec in records:
+            key = record_key(rec)
+            match = trade_match_key(rec.get("symbol"), rec.get("execution_ts"), rec.get("price"), rec.get("size"))
+            trade_key = "|".join(str(x) for x in match) if match else ""
+            if is_large_record(rec):
+                prev = large.get(key)
+                if prev is not None and _causal_ok(prev[1]) and not _causal_ok(rec):
+                    continue
+                large[key] = (trade_key, rec)
+            if is_companion_record(rec):
+                ticker = str(rec.get("underlying") or rec.get("root") or "")
+                ns = rec.get("execution_ts")
+                if ticker and ns is not None:
+                    companions[key] = [key, ticker, int(ns), _dumps(compact_payload(rec, COMPANION_FIELDS))]
+            if rec.get("quote_source") in REST_SOURCES and trade_key:
+                rest[trade_key] = _dumps(compact_payload(rec, LARGE_FIELDS))
+        weak = [key for key, (_, rec) in large.items() if not _causal_ok(rec)]
+        if weak:
+            kept = _payloads(
+                con,
+                "SELECT payload FROM large_orders WHERE event_key IN (SELECT value FROM json_each(?))",
+                (json.dumps(weak),),
             )
-        if is_companion_record(rec):
-            ticker = str(rec.get("underlying") or rec.get("root") or "")
-            ns = rec.get("execution_ts")
-            if ticker and ns is not None:
-                payload = json.dumps(compact_payload(rec, COMPANION_FIELDS), ensure_ascii=False, separators=(",", ":"))
-                con.execute(
-                    "INSERT OR REPLACE INTO companions(event_key, ticker, ns, payload) VALUES (?, ?, ?, ?)",
-                    (key, ticker, int(ns), payload),
-                )
-        if rec.get("quote_source") in {"rest_snapshot_fallback", "snapshot", "massive_rest", "alpaca_latest", "rest_backfill"} and trade_key:
-            payload = json.dumps(compact_payload(rec, LARGE_FIELDS), ensure_ascii=False, separators=(",", ":"))
+            for old in kept:
+                if _causal_ok(old):
+                    key = record_key(old)
+                    _, rec = large.pop(key)
+                    companions.pop(key, None)
+                    match = trade_match_key(rec.get("symbol"), rec.get("execution_ts"), rec.get("price"), rec.get("size"))
+                    rest.pop("|".join(str(x) for x in match) if match else "", None)
+        if large:
             con.execute(
-                "INSERT OR REPLACE INTO rest_fallback(trade_key, payload) VALUES (?, ?)",
-                (trade_key, payload),
+                "INSERT OR REPLACE INTO large_orders(event_key, trade_key, payload) "
+                "SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]'), json_extract(value, '$[2]') FROM json_each(?)",
+                (_dumps([[k, t, _dumps(compact_payload(r, LARGE_FIELDS))] for k, (t, r) in large.items()]),),
             )
+        if companions:
+            con.execute(
+                "INSERT OR REPLACE INTO companions(event_key, ticker, ns, payload) "
+                "SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]'), json_extract(value, '$[2]'), "
+                "json_extract(value, '$[3]') FROM json_each(?)",
+                (_dumps(list(companions.values())),),
+            )
+        if rest:
+            con.execute(
+                "INSERT OR REPLACE INTO rest_fallback(trade_key, payload) "
+                "SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?)",
+                (_dumps([[k, v] for k, v in rest.items()]),),
+            )
+
+
+def _dumps(value) -> str:
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+
+
+def _payloads(con: sqlite3.Connection, sql: str, args: tuple = ()) -> list[dict]:
+    """Payload column as dicts, fetched in one sqlite step."""
+    row = con.execute(f"SELECT json_group_array(json(payload)) FROM ({sql})", args).fetchone()
+    return json.loads(row[0]) if row and row[0] else []
 
 
 def _causal_ok(rec: dict | None) -> bool:
