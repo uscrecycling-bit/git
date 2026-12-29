@@ -1645,15 +1645,54 @@ def ensure_crypto_recorder() -> None:
         return
 
 
+WALL_REFRESH_S = 1800.0  # 未平仓一天才变一次，墙随现价慢慢移动，半小时一次足够
+WALL_RETRY_S = 300.0
+
+
+def refresh_walls_once() -> bool:
+    """在单独进程里算墙：一条 SPX 期权链上万合约，放在看盘里算会卡住收数据。"""
+    flag = {"creationflags": 0x08000000} if os.name == "nt" else {}
+    names = [t for t in current_watchlist() if TICKER_RE.fullmatch(t)]
+    env = {k: v for k, v in os.environ.items() if not k.startswith("APCA_")}  # 免费数据，用不到钥匙
+    try:
+        r = subprocess.run([sys.executable, str(ROOT / "scripts" / "refresh_gex_walls.py"), "--tickers", *names],
+                           capture_output=True, timeout=600, env=env, cwd=str(ROOT), **flag)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return r.returncode == 0
+
+
+def start_wall_refresher(stop: threading.Event) -> None:
+    def run():
+        stop.wait(20.0)  # 让出启动时最忙的一段
+        while not stop.is_set():
+            stop.wait(WALL_REFRESH_S if refresh_walls_once() else WALL_RETRY_S)
+
+    threading.Thread(target=run, name="sqrc-walls", daemon=True).start()
+
+
 def oi_walls_payload(symbols: list[str] | None = None) -> dict:
-    """Call/Put Wall = 近 60 天到期里未平仓最多的行权价。只读仓库 options_chain 汇总，缺文件或缺字段就留空，不补造。"""
+    """Call/Put Wall。先用 gex_levels.json（持仓 × Gamma 最大，看盘自己定时算）；没有的股票退回仓库
+    options_chain 的“近 60 天未平仓最多的行权价”。缺文件或缺字段就留空，不补造。"""
     import csv
 
     names = [str(t).upper() for t in (symbols or current_watchlist())]
     walls: dict[str, dict] = {}
     as_ofs: list[str] = []
     folder = ROOT / "data" / "options_chain"
+    try:
+        fresh = json.loads((ROOT / "data" / lt.GEX_JSON).read_text(encoding="utf-8-sig")).get("walls") or {}
+    except Exception:  # noqa: BLE001
+        fresh = {}
     for t in names:
+        near = fresh.get(t) if isinstance(fresh, dict) else None
+        if isinstance(near, dict) and near.get("source") in ("cboe", "yahoo") and (near.get("call_wall") or near.get("put_wall")):
+            day = str(near.get("as_of") or "")
+            walls[t] = {"call_wall": near.get("call_wall"), "put_wall": near.get("put_wall"), "spot": near.get("spot"),
+                        "as_of": day, "scope": "gamma_45d"}
+            if day:
+                as_ofs.append(day)
+            continue
         row = {"call_wall": None, "put_wall": None, "spot": None, "as_of": "", "scope": "nearest_60d"}
         path = folder / f"{t}.csv"
         if path.is_file():
@@ -2229,6 +2268,7 @@ def main() -> int:
     s = server(source, a.port)  # 先占端口：已经开着一个就直接退出，不重复取数
     if not a.demo:
         source.start(threading.Event())
+        start_wall_refresher(threading.Event())
         ensure_crypto_recorder()  # separate process; a crypto crash must not stop 8765
     threading.Thread(target=s.serve_forever, daemon=True).start()
     print(f"窗口地址 http://127.0.0.1:{s.server_port}", flush=True)

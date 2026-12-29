@@ -1,8 +1,10 @@
-"""盘前可选：刷新实时窗口的期权墙缓存 → data/gex_levels.json（免费数据，不花钱）。
+"""刷新实时窗口的期权墙缓存 → data/gex_levels.json（免费数据，不花钱）。看盘开着时会自己定时运行。
 
 python scripts/refresh_gex_walls.py [--tickers TSLA NVDA SPY ...] [--offline]
 
-- 默认用雅虎免费期权链（yfinance，45 天内到期）算每个标的的 Call 墙、Put 墙、Gamma 翻转位和净 GEX。
+- 先用 Cboe 免费延迟期权链（45 天内到期）算每个标的的 Call 墙、Put 墙、Gamma 翻转位和净 GEX；取不到再用雅虎。
+- 墙 = 持仓 × Gamma 最大的行权价：Call 只看现价上方，Put 只看现价下方。未平仓是上一交易日的数。
+- 只存算好的墙，不存原始期权链。
 - 没装 yfinance、没网或某个标的抓取失败时，自动退回仓库里已有的 data/options_daily 和 data/options_chain 汇总。
 - --offline 只用仓库里已有的数据，不联网。
 - 实时窗口（scripts/live_window.py）没有这个文件也能正常运行。
@@ -12,6 +14,8 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import os
+import re
 import sys
 from datetime import datetime
 from pathlib import Path
@@ -71,6 +75,47 @@ def walls_from_chain(rows: list[dict], spot: float) -> dict | None:
             "net_gex": round(sum(gex.values()), 2)}
 
 
+CBOE_URL = "https://cdn.cboe.com/api/global/delayed_quotes/options/{}.json"
+CBOE_ROOTS = {"SPX": "_SPX", "NDX": "_NDX", "RUT": "_RUT", "VIX": "_VIX"}
+OCC = re.compile(r"^[A-Z0-9.]+?(\d{6})([CP])(\d{8})$")
+
+
+def rows_from_cboe(js: dict) -> tuple[list[dict], float | None, str]:
+    """Cboe 期权链 → walls_from_chain 要的行、现价、日期。字段不全的合约跳过，不补。"""
+    data = js.get("data") or {}
+    day = str(js.get("timestamp") or "")[:10]
+    try:
+        spot = float(data.get("current_price") or data.get("close"))
+        today = datetime.strptime(day, "%Y-%m-%d").date()
+    except (TypeError, ValueError):
+        return [], None, ""
+    rows = []
+    for o in data.get("options") or []:
+        m = OCC.match(str(o.get("option") or ""))
+        try:
+            oi, iv = float(o.get("open_interest") or 0), float(o.get("iv") or 0)
+        except (TypeError, ValueError):
+            continue
+        if not m or oi <= 0 or iv <= 0:
+            continue
+        dte = (datetime.strptime(m[1], "%y%m%d").date() - today).days
+        if dte >= 0:
+            rows.append({"type": "call" if m[2] == "C" else "put", "strike": int(m[3]) / 1000, "openInterest": oi,
+                         "impliedVolatility": iv, "dte": dte})
+    return rows, spot, day
+
+
+def fetch_cboe(ticker: str) -> dict | None:
+    import requests
+
+    r = requests.get(CBOE_URL.format(CBOE_ROOTS.get(ticker, ticker)), timeout=30, headers={"User-Agent": "Mozilla/5.0"})
+    if r.status_code != 200:
+        return None
+    rows, spot, day = rows_from_cboe(r.json())
+    got = walls_from_chain(rows, spot) if spot else None
+    return got | {"as_of": day, "source": "cboe"} if got else None
+
+
 def fetch_yahoo(ticker: str) -> dict | None:
     import yfinance as yf
 
@@ -104,13 +149,21 @@ def main() -> int:
     out: dict[str, dict] = {}
     notes: list[str] = []
     if not a.offline:
+        for t in a.tickers:
+            try:
+                got = fetch_cboe(t.upper())
+                if got:
+                    out[t.upper()] = got
+            except Exception as e:  # noqa: BLE001
+                notes.append(f"{t} Cboe：{type(e).__name__}")
+    if not a.offline and any(t.upper() not in out for t in a.tickers):
         try:
             import yfinance  # noqa: F401
         except Exception:  # noqa: BLE001
             notes.append("没装 yfinance，改用仓库里已有的期权汇总")
             a.offline = True
     if not a.offline:
-        for t in a.tickers:
+        for t in [t for t in a.tickers if t.upper() not in out]:
             try:
                 got = fetch_yahoo(t.upper())
                 if got:
@@ -144,7 +197,10 @@ def main() -> int:
         print("没有可用的期权墙数据，不写文件。", "；".join(notes))
         return 1
     day = max((str(w.get("as_of") or "") for w in out.values()), default="")
-    path.write_text(json.dumps({"as_of": day, "walls": out}, ensure_ascii=False, indent=1), encoding="utf-8")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(f".{os.getpid()}.tmp")
+    tmp.write_text(json.dumps({"as_of": day, "walls": out}, ensure_ascii=False, indent=1), encoding="utf-8")
+    os.replace(tmp, path)  # 看盘可能正在读
     print(f"写入 {path}：{len(out)} 只" + ("；" + "；".join(notes) if notes else ""))
     return 0
 

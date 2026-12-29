@@ -1035,7 +1035,7 @@ function paintRank(s){
  const walls=((s.oi_walls||{}).walls)||{};
  const names=(watchlist.length?watchlist:Object.keys(walls));
  fillBody('owall',names,t=>{const w=walls[t]||{},spot=spotOf(s,t);const tr=document.createElement('tr');tr.append(el('td','',t),el('td','r num up',wallText(w.call_wall,spot)),el('td','r num down',wallText(w.put_wall,spot)));return tr});
- if($('owallnote'))$('owallnote').textContent='Largest OI · nearest 60 days'+((s.oi_walls&&s.oi_walls.as_of)?' · '+s.oi_walls.as_of:'');
+ if($('owallnote'))$('owallnote').textContent=(Object.values(walls).some(w=>w&&w.scope==='gamma_45d')?'OI × Gamma · nearest 45 days':'Largest OI · nearest 60 days')+((s.oi_walls&&s.oi_walls.as_of)?' · '+s.oi_walls.as_of:'');
  const z=opts.filter(is0dte).sort(byMoney).slice(0,20);
  fillBody('o0',z,r=>{const tr=document.createElement('tr');const tier=tierOf(r);const tone=tier==='bull'?'up':tier==='bear'?'down':tier==='neut'?'neut':'unkc';tr.append(el('td','num',(r.time||'').slice(0,8)),el('td','',r.ticker),el('td','',(r.flow&&r.flow.contract)||contract(r,'')),el('td',tone,TIER[tier]),el('td','r num '+tone,usdEn(r.money)));return tr});
  if(!z.length&&$('o0'))$('o0').replaceChildren(row([['—'],[''],['No 0DTE'],[''],['']]));
