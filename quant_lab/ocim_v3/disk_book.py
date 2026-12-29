@@ -135,6 +135,13 @@ class DiskOcimBook:
         self.occurrences = OccurrenceIndex()
         self.large_quotes: dict[tuple, CompactQuote] = {}
         self._index_ready_day: str | None = None
+        self.version = 0
+        self._causal_quotes: dict[tuple, dict] = {}
+        self._need_rest: dict[tuple, dict] = {}
+        self._pending_by_trade: dict[tuple, str] = {}
+        self._large_cache: list[dict] | None = None
+        self._large_cache_version = -1
+        self.large_records_calls = 0
 
     def directory(self) -> Path | None:
         tape = self.tape
@@ -182,6 +189,10 @@ class DiskOcimBook:
             rec = _keep_causal_quote(old, rec)
             self.rows[key] = rec
             self._remember_large_unlocked(rec)
+            self._after_large_unlocked(rec)
+            match = trade_match_key(rec.get("symbol"), rec.get("execution_ts"), rec.get("price"), rec.get("size"))
+            if match is not None:
+                self._pending_by_trade[match] = key
             return rec
 
     def pending(self) -> list[dict]:
@@ -192,6 +203,7 @@ class DiskOcimBook:
         with self.lock:
             rows = sorted(self.rows.values(), key=lambda r: (r.get("execution_ts") or 0, r.get("symbol") or ""))
             self.rows = {}
+            self._pending_by_trade = {}
             return rows
 
     def restore_pending(self, rows: list[dict]) -> None:
@@ -199,6 +211,10 @@ class DiskOcimBook:
             for rec in rows:
                 key = record_key(rec)
                 self.rows[key] = rec
+                match = trade_match_key(rec.get("symbol"), rec.get("execution_ts"), rec.get("price"), rec.get("size"))
+                if match is not None:
+                    self._pending_by_trade[match] = key
+                self._after_large_unlocked(rec)
 
     def values(self) -> list[dict]:
         """Materialize pending + disk. Tests only; live restore must stream."""
@@ -241,6 +257,7 @@ class DiskOcimBook:
     def remember_large(self, rec: dict) -> None:
         with self.lock:
             self._remember_large_unlocked(rec)
+            self._after_large_unlocked(rec)
 
     def _remember_large_unlocked(self, rec: dict) -> None:
         if not is_large_record(rec):
@@ -269,29 +286,122 @@ class DiskOcimBook:
                 pending_key = None
                 if event_key and str(event_key) in self.rows:
                     pending_key = str(event_key)
-                if pending_key:
+                if pending_key is None:
+                    match = trade_match_key(symbol, ns, price, size)
+                    pending_key = self._pending_by_trade.get(match) if match is not None else None
+                if pending_key and pending_key in self.rows:
                     rec = dict(self.rows[pending_key])
         return rec
 
-    def large_records(self) -> list[dict]:
+    def lookup_causal_quote(self, symbol, ns, price, size, event_key: str | None = None) -> dict | None:
+        """O(1) causal bid/ask lookup. Never scans large_records."""
         with self.lock:
-            seen = set()
-            out = []
-            for key, quote in self.large_quotes.items():
-                if isinstance(key, tuple) and key and key[0] == "event_key":
-                    continue
-                mark = trade_match_key(quote.symbol, quote.execution_ts, quote.price, quote.size)
-                if mark in seen:
-                    continue
+            rec = None
+            if event_key:
+                rec = self._causal_quotes.get(("event_key", str(event_key)))
+            if rec is None:
+                key = trade_match_key(symbol, ns, price, size)
+                rec = self._causal_quotes.get(key) if key else None
+            return dict(rec) if rec is not None else None
+
+    def get_live_record(self, symbol, ns, price, size, event_key: str | None = None) -> dict | None:
+        """Pending row or compact large quote for one trade. O(1)."""
+        return self.lookup_large(symbol, ns, price, size, event_key)
+
+    def need_rest_records(self) -> list[dict]:
+        """Large records still missing bid/ask or IV/delta. Does not scan the day book."""
+        with self.lock:
+            return [dict(rec) for rec in self._need_rest.values()]
+
+    def large_records(self) -> list[dict]:
+        self.large_records_calls += 1
+        with self.lock:
+            if self._large_cache is not None and self._large_cache_version == self.version:
+                return [dict(rec) for rec in self._large_cache]
+            quotes = [
+                (key, quote)
+                for key, quote in self.large_quotes.items()
+                if not (isinstance(key, tuple) and key and key[0] == "event_key")
+            ]
+            pending = [dict(rec) for rec in self.rows.values() if is_large_record(rec)]
+            version = self.version
+        seen = set()
+        out = []
+        for key, quote in quotes:
+            mark = key if isinstance(key, tuple) and len(key) == 4 else trade_match_key(
+                quote.symbol, quote.execution_ts, quote.price, quote.size
+            )
+            if mark in seen:
+                continue
+            seen.add(mark)
+            out.append(quote.as_dict())
+        for rec in pending:
+            mark = trade_match_key(rec.get("symbol"), rec.get("execution_ts"), rec.get("price"), rec.get("size"))
+            if mark not in seen:
                 seen.add(mark)
-                out.append(quote.as_dict())
-            for rec in self.rows.values():
-                if is_large_record(rec):
-                    mark = trade_match_key(rec.get("symbol"), rec.get("execution_ts"), rec.get("price"), rec.get("size"))
-                    if mark not in seen:
-                        seen.add(mark)
-                        out.append(dict(rec))
-            return out
+                out.append(rec)
+        with self.lock:
+            if self.version == version:
+                self._large_cache = [dict(rec) for rec in out]
+                self._large_cache_version = version
+        return out
+
+    def _after_large_unlocked(self, rec: dict) -> None:
+        """Keep causal quote index and REST-need set in sync with one upsert."""
+        if not is_large_record(rec):
+            match = trade_match_key(rec.get("symbol"), rec.get("execution_ts"), rec.get("price"), rec.get("size"))
+            if match is not None:
+                self._need_rest.pop(match, None)
+            return
+        self.version += 1
+        self._large_cache = None
+        stored = rec
+        match = trade_match_key(rec.get("symbol"), rec.get("execution_ts"), rec.get("price"), rec.get("size"))
+        if match is not None:
+            quote = self.large_quotes.get(match)
+            if quote is not None:
+                stored = quote.as_dict()
+        self._index_causal_unlocked(stored)
+        self._index_need_rest_unlocked(stored)
+
+    def _index_causal_unlocked(self, rec: dict) -> None:
+        match = trade_match_key(rec.get("symbol"), rec.get("execution_ts"), rec.get("price"), rec.get("size"))
+        if match is None:
+            return
+        bid, ask, q_ns, exec_ns = rec.get("bid"), rec.get("ask"), rec.get("quote_ts"), rec.get("execution_ts")
+        causal = False
+        try:
+            causal = (
+                bid is not None
+                and ask is not None
+                and q_ns is not None
+                and exec_ns is not None
+                and int(q_ns) <= int(exec_ns)
+                and float(bid) > 0
+                and float(ask) > 0
+            )
+        except (TypeError, ValueError):
+            causal = False
+        if not causal:
+            return
+        payload = dict(rec)
+        prev = self._causal_quotes.get(match)
+        if prev is None or (prev.get("quote_quality") != "CAUSAL_OK" and payload.get("quote_quality") == "CAUSAL_OK"):
+            self._causal_quotes[match] = payload
+        event_key = payload.get("event_key")
+        if event_key:
+            self._causal_quotes[("event_key", str(event_key))] = payload
+
+    def _index_need_rest_unlocked(self, rec: dict) -> None:
+        match = trade_match_key(rec.get("symbol"), rec.get("execution_ts"), rec.get("price"), rec.get("size"))
+        if match is None:
+            return
+        missing_quote = rec.get("bid") is None or rec.get("ask") is None
+        missing_greeks = rec.get("iv") is None or rec.get("delta") is None
+        if missing_quote or missing_greeks:
+            self._need_rest[match] = compact_payload(rec, LARGE_FIELDS)
+        else:
+            self._need_rest.pop(match, None)
 
     def companion_records(self, windows: dict[str, list[int]], window_ns: int) -> list[dict]:
         """Read companion legs from the on-disk index, plus any still-pending rows."""

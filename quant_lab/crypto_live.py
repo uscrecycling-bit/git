@@ -16,6 +16,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import sys
 import threading
 import time
 import uuid
@@ -889,14 +890,7 @@ def pid_path(root: Path | str | None = None, data_dir: Path | str | None = None)
     return folder / "recorder.pid"
 
 
-def recorder_running(root: Path | str | None = None, data_dir: Path | str | None = None) -> bool:
-    path = pid_path(root, data_dir)
-    if not path.is_file():
-        return False
-    try:
-        pid = int(path.read_text(encoding="utf-8").strip())
-    except (TypeError, ValueError):
-        return False
+def _pid_alive(pid: int) -> bool:
     if pid <= 0:
         return False
     try:
@@ -906,3 +900,86 @@ def recorder_running(root: Path | str | None = None, data_dir: Path | str | None
     except Exception:  # noqa: BLE001
         return False
     return True
+
+
+def iter_process_cmdlines():
+    """Yield process command lines. Used to detect an already-running crypto recorder."""
+    if os.name == "nt":
+        try:
+            import subprocess
+
+            raw = subprocess.check_output(  # noqa: S603
+                [
+                    "powershell",
+                    "-NoProfile",
+                    "-Command",
+                    "Get-CimInstance Win32_Process -Filter \"Name like 'python%'\" | Select-Object -ExpandProperty CommandLine",
+                ],
+                timeout=5,
+                stderr=subprocess.DEVNULL,
+            )
+        except Exception:  # noqa: BLE001
+            return
+        text = raw.decode("utf-8", "replace") if isinstance(raw, (bytes, bytearray)) else str(raw)
+        for line in text.splitlines():
+            line = line.strip()
+            if line:
+                yield line
+        return
+    proc = Path("/proc")
+    if not proc.is_dir():
+        return
+    for entry in proc.iterdir():
+        if not entry.name.isdigit():
+            continue
+        try:
+            cmd = (entry / "cmdline").read_bytes().replace(b"\x00", b" ").decode("utf-8", "replace")
+        except OSError:
+            continue
+        if cmd.strip():
+            yield cmd
+
+
+def crypto_recorder_cmdline_running() -> bool:
+    """True when any process command line contains crypto_recorder.py."""
+    try:
+        for cmd in iter_process_cmdlines():
+            if "crypto_recorder.py" in cmd:
+                return True
+    except Exception:  # noqa: BLE001
+        return False
+    return False
+
+
+def crypto_recorder_python() -> str:
+    """Prefer the dedicated crypto-venv; window-venv has no cryptofeed."""
+    candidates = []
+    env_py = os.environ.get("CRYPTO_RECORDER_PYTHON", "").strip()
+    if env_py:
+        candidates.append(Path(env_py))
+    home_sqrc = Path.home() / "sqrc" / "crypto-venv"
+    if os.name == "nt":
+        candidates.append(Path(r"C:\Users\uscre\sqrc\crypto-venv\Scripts\python.exe"))
+        candidates.append(home_sqrc / "Scripts" / "python.exe")
+    else:
+        candidates.append(home_sqrc / "bin" / "python")
+        candidates.append(Path(r"C:\Users\uscre\sqrc\crypto-venv\bin\python"))
+    for path in candidates:
+        try:
+            if path.is_file():
+                return str(path)
+        except OSError:
+            continue
+    return sys.executable
+
+
+def recorder_running(root: Path | str | None = None, data_dir: Path | str | None = None) -> bool:
+    path = pid_path(root, data_dir)
+    if path.is_file():
+        try:
+            pid = int(path.read_text(encoding="utf-8").strip())
+        except (TypeError, ValueError):
+            pid = 0
+        if _pid_alive(pid):
+            return True
+    return crypto_recorder_cmdline_running()
