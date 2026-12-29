@@ -246,7 +246,6 @@ def test_compress_rewrite_never_deletes_zst_first(tmp_path):
 
 def test_backfill_fsync_rejects_read_only_file_handles(tmp_path, monkeypatch):
     """Windows raises Errno 9 when fsync runs on a file opened read-only."""
-    import fcntl
     import os
     import stat
 
@@ -258,9 +257,14 @@ def test_backfill_fsync_rejects_read_only_file_handles(tmp_path, monkeypatch):
     def windows_fsync(fd):
         mode = os.fstat(fd).st_mode
         if stat.S_ISREG(mode):
-            flags = fcntl.fcntl(fd, fcntl.F_GETFL)
-            if (flags & os.O_ACCMODE) == os.O_RDONLY:
-                raise OSError(9, "Bad file descriptor")
+            try:
+                import fcntl
+            except ImportError:
+                fcntl = None
+            if fcntl is not None:
+                flags = fcntl.fcntl(fd, fcntl.F_GETFL)
+                if (flags & os.O_ACCMODE) == os.O_RDONLY:
+                    raise OSError(9, "Bad file descriptor")
         return real_fsync(fd)
 
     monkeypatch.setattr(lrio.os, "fsync", windows_fsync)

@@ -196,7 +196,6 @@ def test_successful_os_replace_does_not_drop_merged_rows(tmp_path, monkeypatch):
 
 
 def test_windows_writable_fsync_then_replace_keeps_history(tmp_path, monkeypatch):
-    import fcntl
     import stat
 
     real_fsync = os.fsync
@@ -204,9 +203,14 @@ def test_windows_writable_fsync_then_replace_keeps_history(tmp_path, monkeypatch
     def windows_fsync(fd):
         mode = os.fstat(fd).st_mode
         if stat.S_ISREG(mode):
-            flags = fcntl.fcntl(fd, fcntl.F_GETFL)
-            if (flags & os.O_ACCMODE) == os.O_RDONLY:
-                raise OSError(9, "Bad file descriptor")
+            try:
+                import fcntl
+            except ImportError:
+                fcntl = None
+            if fcntl is not None:
+                flags = fcntl.fcntl(fd, fcntl.F_GETFL)
+                if (flags & os.O_ACCMODE) == os.O_RDONLY:
+                    raise OSError(9, "Bad file descriptor")
         return real_fsync(fd)
 
     monkeypatch.setattr(os, "fsync", windows_fsync)
@@ -231,6 +235,124 @@ def test_merge_and_guard_helpers():
     assert refuse_row_shrink("hour", 3, 2) is True
     assert refuse_row_shrink("hour", 3, 2, allow_shrink=True) is False
     assert refuse_row_shrink("hour", 3, 3) is False
+
+
+def _dark(i: int, hour: int = 10, **extra) -> dict:
+    row = {
+        "ticker": extra.pop("ticker", "SPY"),
+        "ns": _ns(hour, i),
+        "price": 100.0,
+        "size": 20000.0,
+        "exchange": extra.pop("exchange", "D"),
+        "trade_id": extra.pop("trade_id", ""),
+        "side": extra.pop("side", "unk"),
+    }
+    row.update(extra)
+    return row
+
+
+def test_compress_fails_closed_when_existing_zst_cannot_be_read(tmp_path, monkeypatch, caplog):
+    _finished_day_clock()
+    append_day_records(tmp_path, DAY, [_trade(i) for i in range(100)])
+    assert wait_compress()
+    zst = tmp_path / DAY / "10.jsonl.zst"
+    plain = tmp_path / DAY / "10.jsonl"
+    plain.write_bytes(_encode_lines([_trade(200), _trade(201)]))
+    zst_before = zst.read_bytes()
+    plain_before = plain.read_bytes()
+
+    real_read = Path.read_bytes
+
+    def boom(path):
+        if str(path).endswith(".zst"):
+            raise OSError(13, "simulated Windows file lock")
+        return real_read(path)
+
+    monkeypatch.setattr(Path, "read_bytes", boom)
+    with caplog.at_level("WARNING"):
+        assert compress_finished_shard(tmp_path, DAY, "10") is False
+    monkeypatch.undo()
+    assert zst.read_bytes() == zst_before
+    assert plain.read_bytes() == plain_before
+    assert plain.is_file()
+    assert "could not be read completely" in caplog.text
+    assert len(load_day_records(tmp_path, DAY)) == 102
+
+
+def test_compress_fails_closed_on_truncated_zst(tmp_path, caplog):
+    _finished_day_clock()
+    append_day_records(tmp_path, DAY, [_trade(i) for i in range(100)])
+    assert wait_compress()
+    zst = tmp_path / DAY / "10.jsonl.zst"
+    plain = tmp_path / DAY / "10.jsonl"
+    plain.write_bytes(_encode_lines([_trade(200), _trade(201)]))
+    zst.write_bytes(zst.read_bytes()[: max(8, zst.stat().st_size // 3)])
+    zst_before = zst.read_bytes()
+    plain_before = plain.read_bytes()
+    with caplog.at_level("WARNING"):
+        assert compress_finished_shard(tmp_path, DAY, "10") is False
+    assert zst.read_bytes() == zst_before
+    assert plain.read_bytes() == plain_before
+    assert plain.is_file()
+    assert "could not be read completely" in caplog.text
+
+
+def test_write_day_records_fails_closed_on_partial_hour_read(tmp_path, monkeypatch, caplog):
+    _finished_day_clock()
+    write_day_records(tmp_path, DAY, [_trade(i) for i in range(98)])
+    zst = tmp_path / DAY / "10.jsonl.zst"
+    before = zst.read_bytes()
+
+    monkeypatch.setattr(
+        "quant_lab.live_record_io._strict_load_hour_disk_rows",
+        lambda folder, hour: None,
+    )
+    with caplog.at_level("WARNING"):
+        write_day_records(tmp_path, DAY, [_trade(i) for i in range(12)])
+    monkeypatch.undo()
+    assert zst.read_bytes() == before
+    assert len(load_day_records(tmp_path, DAY)) == 98
+    assert "could not be read completely" in caplog.text
+
+
+def test_same_trade_id_on_different_symbols_are_kept(tmp_path):
+    _finished_day_clock()
+    a = _trade(1, symbol="NVDA", trade_id="shared")
+    b = _trade(2, symbol="AMD", trade_id="shared")
+    write_day_records(tmp_path, DAY, [a, b])
+    write_day_records(tmp_path, DAY, [_trade(1, symbol="NVDA", trade_id="shared", side="buy")])
+    rows = load_day_records(tmp_path, DAY)
+    assert len(rows) == 2
+    by_sym = {r["symbol"]: r for r in rows}
+    assert by_sym["NVDA"]["side"] == "buy"
+    assert by_sym["AMD"]["trade_id"] == "shared"
+
+
+def test_dark_rows_without_id_update_in_place(tmp_path):
+    _finished_day_clock()
+    first = [_dark(i, side="unk") for i in range(5)]
+    write_day_records(tmp_path, DAY, first)
+    updated = [_dark(i, side="buy", dir_source="nbbo") for i in range(5)]
+    write_day_records(tmp_path, DAY, updated)
+    rows = load_day_records(tmp_path, DAY)
+    assert len(rows) == 5
+    assert all(r["side"] == "buy" and r["dir_source"] == "nbbo" for r in rows)
+
+
+def test_compress_dedupes_exact_duplicate_lines_in_zst(tmp_path):
+    _finished_day_clock()
+    rows = [_trade(i) for i in range(4)]
+    write_day_records(tmp_path, DAY, rows)
+    zst = tmp_path / DAY / "10.jsonl.zst"
+    plain = tmp_path / DAY / "10.jsonl"
+    dup_payload = _encode_lines(rows + rows)
+    import zstandard
+    zst.write_bytes(zstandard.ZstdCompressor(level=3).compress(dup_payload))
+    plain.write_bytes(_encode_lines([_trade(9)]))
+    assert compress_finished_shard(tmp_path, DAY, "10")
+    loaded = load_day_records(tmp_path, DAY)
+    assert [r["trade_id"] for r in loaded] == ["t0", "t1", "t2", "t3", "t9"]
+    assert not plain.exists()
 
 
 def test_live_callers_do_not_pass_allow_shrink():
