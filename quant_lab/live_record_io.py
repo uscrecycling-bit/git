@@ -765,38 +765,85 @@ def _record_merge_key(rec: dict) -> tuple:
 
 
 def unique_record_count(rows: list[dict]) -> int:
-    return len({_record_merge_key(rec) for rec in rows if isinstance(rec, dict)})
+    """Count distinct stored versions. Canonical-JSON identical rows count once."""
+    return len({_record_fingerprint(rec) for rec in rows if isinstance(rec, dict)})
 
 
 def merge_hour_records(existing: list[dict], incoming: list[dict]) -> list[dict]:
-    """Merge disk rows with new rows. Same symbol+id or natural key: newer wins."""
+    """Union disk rows with new rows. Drop only canonical-JSON identical duplicates.
+
+    Different versions of the same trade stay on disk. Readers that need one
+    row per key should call ``prefer_record``.
+    """
     out: list[dict] = []
-    index_by_key: dict[tuple, int] = {}
-    seen_lines: set[str] = set()
-
-    def _add(rec: dict, newer: bool) -> None:
+    seen: set[str] = set()
+    for rec in list(existing) + list(incoming):
         if not isinstance(rec, dict):
-            return
-        key = _record_merge_key(rec)
-        line = _record_line(rec)
-        prev = index_by_key.get(key)
-        if prev is not None:
-            if newer:
-                seen_lines.discard(_record_line(out[prev]))
-                out[prev] = rec
-                seen_lines.add(line)
-            return
-        if key[0] == "line" and line in seen_lines:
-            return
-        index_by_key[key] = len(out)
-        seen_lines.add(line)
+            continue
+        key = _record_fingerprint(rec)
+        if key in seen:
+            continue
+        seen.add(key)
         out.append(rec)
-
-    for rec in existing:
-        _add(rec, newer=False)
-    for rec in incoming:
-        _add(rec, newer=True)
     return out
+
+
+_KNOWN_DIRECTIONS = {"BULL", "BEAR", "NEUT", "BUY", "SELL"}
+_BLANK_DIRECTIONS = {"", "UNKNOWN", "UNK", "?", "NONE", "NULL"}
+
+
+def _direction_text(rec: dict) -> str:
+    for key in ("ocim_direction", "direction", "side", "dir"):
+        value = rec.get(key)
+        if value in (None, ""):
+            continue
+        return str(value).strip().upper()
+    return ""
+
+
+def _direction_rank(rec: dict) -> int:
+    text = _direction_text(rec)
+    if text in _KNOWN_DIRECTIONS:
+        return 2
+    if text in _BLANK_DIRECTIONS:
+        return 0
+    return 1
+
+
+def _quote_rank(rec: dict) -> int:
+    score = 0
+    for key in ("bid", "ask", "quote_ts", "bid_size", "ask_size"):
+        if rec.get(key) not in (None, ""):
+            score += 1
+    quote = rec.get("q")
+    if isinstance(quote, (list, tuple)) and len(quote) >= 2 and quote[0] is not None and quote[1] is not None:
+        score += 2
+    return score
+
+
+def prefer_record(prev: dict | None, cur: dict) -> dict:
+    """Pick the more informative version. UNKNOWN never replaces a known direction."""
+    if not prev:
+        return cur
+    prev_dir, cur_dir = _direction_rank(prev), _direction_rank(cur)
+    if cur_dir != prev_dir:
+        return cur if cur_dir > prev_dir else prev
+    prev_quote, cur_quote = _quote_rank(prev), _quote_rank(cur)
+    if cur_quote != prev_quote:
+        return cur if cur_quote > prev_quote else prev
+    return cur
+
+
+def pick_preferred_records(rows: list[dict], key_fn) -> dict:
+    chosen: dict = {}
+    for rec in rows:
+        if not isinstance(rec, dict):
+            continue
+        key = key_fn(rec)
+        if key is None:
+            continue
+        chosen[key] = prefer_record(chosen.get(key), rec)
+    return chosen
 
 
 def refuse_row_shrink(label: str, old_count: int, new_count: int, allow_shrink: bool = False) -> bool:

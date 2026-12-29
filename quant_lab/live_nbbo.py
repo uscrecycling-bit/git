@@ -747,7 +747,13 @@ def load_records(path: Path, keep=None) -> dict[str, dict]:
         symbol, ns, price, size = row.get("symbol"), row.get("ns"), row.get("price"), row.get("size")
         if not symbol or ns is None or price is None or size is None:
             continue
-        out[trade_key(str(symbol), int(ns), float(price), float(size))] = row
+        key = trade_key(str(symbol), int(ns), float(price), float(size))
+        try:
+            from quant_lab.live_record_io import prefer_record
+            out[key] = prefer_record(out.get(key), row)
+        except Exception:
+            prev = out.get(key)
+            out[key] = row if prev is None else row
     return out
 
 
