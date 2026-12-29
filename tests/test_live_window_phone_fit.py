@@ -31,3 +31,10 @@ def test_phone_tabs_fit_and_lists_do_not_overflow():
     assert 'id="dchips"' in HTML and 'data-d="big"' in HTML
     assert "drow.unusual" in HTML
     assert "<th>Dly</th>" not in HTML
+    assert ">净额<" in HTML and "偏空" in HTML
+    assert "#top5 .t5r .amt" in HTML
+    assert "bar.append(i,amt)" in HTML
+    assert "usdSigned(net)" in HTML
+    assert "sort((a,b)=>((Number(b.bull)||0)-(Number(b.bear)||0))" in HTML
+    assert "safe-area-inset-bottom" in HTML
+    assert "padding-bottom:calc(52px + env(safe-area-inset-bottom))" in HTML

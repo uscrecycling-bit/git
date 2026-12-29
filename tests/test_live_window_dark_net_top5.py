@@ -80,7 +80,8 @@ def _blocks(res: dict) -> dict:
         for r in d["children"][1:]:
             if "t5r" not in str(r.get("cls") or ""):
                 continue
-            tk, bar, amt = r["children"]
+            tk, bar = r["children"]
+            amt = next(c for c in bar["children"] if "amt" in str(c.get("cls") or "").split())
             rows.append({"cls": r["cls"], "ticker": tk["text"], "ov": tk["ov"], "tkcls": tk["cls"],
                          "bar": bar["children"][0]["w"], "amt": amt["text"],
                          "lv": [c for c in amt["children"] if "lv" in c["cls"].split()]})
