@@ -1548,7 +1548,7 @@ function hideBotDual(frame){
  try{const doc=frame&&frame.contentDocument;if(!doc||!doc.head)return;
   let st=doc.getElementById('kanpan-hide-dual');
   if(!st){st=doc.createElement('style');st.id='kanpan-hide-dual';doc.head.appendChild(st)}
-  st.textContent='#dualBrainBtn{display:none!important}';
+  st.textContent='#dualBrainBtn,#tabbar,nav.tabbar{display:none!important}';
  }catch(e){}
 }
 function openAI(){

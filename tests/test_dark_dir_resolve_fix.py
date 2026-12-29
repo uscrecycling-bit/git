@@ -244,6 +244,46 @@ def test_compress_rewrite_never_deletes_zst_first(tmp_path):
     override_now_et(None)
 
 
+def test_backfill_fsync_rejects_read_only_file_handles(tmp_path, monkeypatch):
+    """Windows raises Errno 9 when fsync runs on a file opened read-only."""
+    import fcntl
+    import os
+    import stat
+
+    import dark_dir_backfill as bf
+    import quant_lab.live_record_io as lrio
+
+    real_fsync = os.fsync
+
+    def windows_fsync(fd):
+        mode = os.fstat(fd).st_mode
+        if stat.S_ISREG(mode):
+            flags = fcntl.fcntl(fd, fcntl.F_GETFL)
+            if (flags & os.O_ACCMODE) == os.O_RDONLY:
+                raise OSError(9, "Bad file descriptor")
+        return real_fsync(fd)
+
+    monkeypatch.setattr(lrio.os, "fsync", windows_fsync)
+    day_dir = tmp_path / "dark"
+    day_dir.mkdir()
+    ns = int(pd.Timestamp(f"{DAY} 10:00:00", tz=NY).tz_convert("UTC").value)
+    rec = {"ticker": "SPY", "ns": ns, "price": 100.0, "size": 20000.0, "money": 2e6,
+           "time": "10:00:00", "side": "unk", "exchange": "D", "trade_id": "x1"}
+    (day_dir / f"{DAY}.jsonl").write_text(json.dumps(rec) + "\n", encoding="utf-8")
+    monkeypatch.setattr(bf.ad, "has_keys", lambda: True)
+
+    def fake_resolve(row, **kw):
+        row["prev"] = 99.5
+        return dsr.apply_side_fields(row)
+
+    monkeypatch.setattr(bf.dsr, "resolve_row", fake_resolve)
+    stats = bf.backfill_day(DAY, tmp_path, allow_network=True)
+    assert stats["unresolved_after"] == 0
+    assert stats["buy"] == 1
+    shards = [p for p in (day_dir / DAY).iterdir() if p.name[:2].isdigit()]
+    assert shards
+
+
 def test_backfill_script_does_not_log_keys(tmp_path, monkeypatch, capsys):
     import dark_dir_backfill as bf
     day_dir = tmp_path / "dark"

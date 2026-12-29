@@ -804,8 +804,13 @@ def append_day_records(directory: str | Path, day: str, records: list[dict]) -> 
 
 
 def _fsync_replace(tmp: Path, dest: Path) -> None:
-    """Flush tmp to disk, then atomically replace dest. Never delete dest first."""
-    with tmp.open("rb") as fh:
+    """Flush tmp to disk, then atomically replace dest. Never delete dest first.
+
+    Windows rejects fsync on a read-only handle (Errno 9). Reopen the temp
+    file for writing so the flush is allowed; the payload was already written.
+    """
+    with tmp.open("r+b") as fh:
+        fh.flush()
         os.fsync(fh.fileno())
     os.replace(tmp, dest)
     try:

@@ -16,7 +16,7 @@ PY = (ROOT / "scripts" / "live_window.py").read_text(encoding="utf-8")
 def test_ai_tab_embeds_bot_page_and_hides_dual_brain():
     assert 'id="aiframe"' in HTML and 'frame.src=\'/bot/\'' in HTML
     assert 'id="aiform"' not in HTML and 'id="ailog"' not in HTML
-    assert "#dualBrainBtn{display:none!important}" in HTML
+    assert "#dualBrainBtn,#tabbar,nav.tabbar{display:none!important}" in HTML
     assert "function hideBotDual(" in HTML
     assert "function paintTab(" in HTML
     assert "if(document.body.dataset.tab==='a')openAI()" in HTML
