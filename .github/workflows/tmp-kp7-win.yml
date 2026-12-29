@@ -11,15 +11,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        ver: [new, old]
+        ver: [old]
         busy: [0, 4]
     env: {PYTHONUTF8: "1"}
     steps:
       - run: git config --global core.protectNTFS false
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 0
-          filter: blob:none
           sparse-checkout: |
             quant_lab
             scripts
@@ -28,14 +26,9 @@ jobs:
       - uses: actions/setup-python@v5
         with: {python-version: "3.12"}
       - run: pip install -q "pandas>=2" numpy requests "websocket-client<2" msgpack tzdata pyarrow zstandard pytest py-spy
-      - if: matrix.ver == 'old'
-        run: |
-          copy scripts/kp7_live_window_benchmark.py $env:TEMP/b.py
-          git checkout origin/main -- quant_lab scripts
-          copy $env:TEMP/b.py scripts/kp7_live_window_benchmark.py
       - run: |
           $p = Start-Process python -ArgumentList "scripts/kp7_live_window_benchmark.py --duration-s 120 --busy-threads ${{ matrix.busy }} --out-json k.json" -PassThru -NoNewWindow
           Start-Sleep 70
           py-spy record -p $p.Id -d 25 -r 50 -f raw -o prof.txt
           $p.WaitForExit()
-          python -c "import collections,re;c=collections.Counter();[c.update({' < '.join(l.rsplit(' ',1)[0].split(';')[::-1][:4]):int(l.rsplit(' ',1)[1])}) for l in open('prof.txt',encoding='utf-8')];[print('PROF',n,k[:330]) for k,n in c.most_common(22)]"
+          python -c "import collections,re;c=collections.Counter();[c.update({' < '.join(l.rsplit(' ',1)[0].split(';')[::-1][:4]):int(l.rsplit(' ',1)[1])}) for l in open('prof.txt',encoding='utf-8')];[print('PROF',n,k[:330]) for k,n in c.most_common(8)]"

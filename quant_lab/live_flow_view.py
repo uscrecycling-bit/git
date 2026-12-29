@@ -373,94 +373,12 @@ def tide(orders: list[dict], ticker: str | None = None, otm_only: bool = False, 
     return {"points": pts, "net_call": round(c1, 2), "net_put": round(c2, 2), "net_flow": round(c1 - c2, 2), "order_count": used}
 
 
-def _finish_tide(nc: list[float], npu: list[float], cnt: list[int], used: int, start: int = 9 * 60 + 30, step: int = 5) -> dict:
-    n = len(nc)
-    last = -1
-    for i in range(n - 1, -1, -1):
-        if cnt[i]:
-            last = i
-            break
-    pts, c1, c2 = [], 0.0, 0.0
-    for i in range(last + 1):
-        c1 += nc[i]
-        c2 += npu[i]
-        mm = start + (i + 1) * step
-        pts.append({"t": f"{mm // 60:02d}:{mm % 60:02d}", "net_call": round(c1, 2), "net_put": round(c2, 2)})
-    return {"points": pts, "net_call": round(c1, 2), "net_put": round(c2, 2), "net_flow": round(c1 - c2, 2), "order_count": used}
-
-
 def tide_bundle(orders: list[dict]) -> dict:
-    """Single-pass O(N) tide bundle for ALL (excluding index noise) and every ticker."""
-    start, end, step = 9 * 60 + 30, 16 * 60, 5
-    n = (end - start) // step
-
-    def _new_acc():
-        return ([0.0] * n, [0.0] * n, [0] * n, 0)
-
-    tickers: set[str] = set()
-    all_mkt = _new_acc()
-    otm_mkt = _new_acc()
-    by_all: dict[str, list] = {}
-    by_otm: dict[str, list] = {}
-
-    for o in orders:
-        tk_raw = o.get("ticker")
-        tk = str(tk_raw) if tk_raw else ""
-        if tk:
-            tickers.add(tk)
-        if not flow_eligible(o):
-            continue
-        m = _minutes(o.get("time"))
-        if m is None:
-            continue
-        i = min(max((m - start) // step, 0), n - 1)
-        a, b = contribution(o)
-        otm = is_otm(o)
-        if tk.upper() not in INDEX_NOISE:
-            nc, npu, cnt, used = all_mkt
-            nc[i] += a
-            npu[i] += b
-            cnt[i] += 1
-            all_mkt = (nc, npu, cnt, used + 1)
-            if otm:
-                nc, npu, cnt, used = otm_mkt
-                nc[i] += a
-                npu[i] += b
-                cnt[i] += 1
-                otm_mkt = (nc, npu, cnt, used + 1)
-        if tk:
-            acc = by_all.get(tk)
-            if acc is None:
-                acc = [[0.0] * n, [0.0] * n, [0] * n, 0]
-                by_all[tk] = acc
-            acc[0][i] += a
-            acc[1][i] += b
-            acc[2][i] += 1
-            acc[3] += 1
-            if otm:
-                oacc = by_otm.get(tk)
-                if oacc is None:
-                    oacc = [[0.0] * n, [0.0] * n, [0] * n, 0]
-                    by_otm[tk] = oacc
-                oacc[0][i] += a
-                oacc[1][i] += b
-                oacc[2][i] += 1
-                oacc[3] += 1
-
-    empty = {"points": [], "net_call": 0.0, "net_put": 0.0, "net_flow": 0.0, "order_count": 0}
-    out: dict[str, dict] = {
-        "ALL": {
-            "all": _finish_tide(*all_mkt, start=start, step=step),
-            "otm": _finish_tide(*otm_mkt, start=start, step=step),
-        }
-    }
-    for t in sorted(tickers):
-        acc = by_all.get(t)
-        oacc = by_otm.get(t)
-        out[t] = {
-            "all": _finish_tide(acc[0], acc[1], acc[2], acc[3], start=start, step=step) if acc else dict(empty),
-            "otm": _finish_tide(oacc[0], oacc[1], oacc[2], oacc[3], start=start, step=step) if oacc else dict(empty),
-        }
+    tickers = sorted({str(o.get("ticker")) for o in orders if o.get("ticker")})
+    market = [o for o in orders if str(o.get("ticker") or "").upper() not in INDEX_NOISE]  # 全市场默认不含指数期权噪音
+    out = {"ALL": {"all": tide(market), "otm": tide(market, otm_only=True)}}
+    for t in tickers:
+        out[t] = {"all": tide(orders, t), "otm": tide(orders, t, otm_only=True)}
     return out
 
 
@@ -1138,40 +1056,20 @@ def daily_smas(root: Path, ticker: str) -> dict:
     closes: list[float] = []
     try:
         with open(path, encoding="utf-8-sig", newline="") as f:
-            rd = csv.reader(f)
-            header = next(rd, None) or []
-            col_i = next((i for i, c in enumerate(header) if c and c.strip().lower() in ("close", "收盘", "收盘价")), None)
-            dcol_i = next((i for i, c in enumerate(header) if c and c.strip().lower() in ("日期", "date")), None)
-            if col_i is None:
-                return {}
-            if dcol_i is not None:
-                pairs: list[tuple[str, float]] = []
-                prev_d = ""
-                sorted_ok = True
-                for row in rd:
-                    if len(row) <= col_i or len(row) <= dcol_i:
-                        continue
-                    v = _csv_num(row[col_i])
-                    if v is not None and v > 0:
-                        d = row[dcol_i]
-                        if d < prev_d:
-                            sorted_ok = False
-                        prev_d = d
-                        pairs.append((d, v))
-                if not sorted_ok:
-                    pairs.sort(key=lambda x: x[0])
-                closes = [v for _, v in pairs]
-            else:
-                for row in rd:
-                    if len(row) <= col_i:
-                        continue
-                    v = _csv_num(row[col_i])
-                    if v is not None and v > 0:
-                        closes.append(v)
+            rd = csv.DictReader(f)
+            col = next((c for c in (rd.fieldnames or []) if c and c.strip().lower() in ("close", "收盘", "收盘价")), None)
+            dcol = next((c for c in (rd.fieldnames or []) if c and c.strip().lower() in ("日期", "date")), None)
+            rows = list(rd)
+        if dcol:
+            rows.sort(key=lambda r: str(r.get(dcol) or ""))
+        for r in rows:
+            v = _csv_num(r.get(col)) if col else None
+            if v is not None and v > 0:
+                closes.append(v)
     except Exception:  # noqa: BLE001
         return {}
     out = {f"sma{n}": round(sum(closes[-n:]) / n, 2) for n in SMA_WINDOWS if len(closes) >= n}
-    if len(_sma_cache) > 1024:
+    if len(_sma_cache) > 256:
         _sma_cache.clear()
     _sma_cache[str(path)] = (key, dict(out))
     return out
