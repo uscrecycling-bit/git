@@ -1,0 +1,5 @@
+# Optional offline analytics. Not used by the live 8765 window runtime.
+duckdb
+pyarrow
+zstandard>=0.22
+pandas>=2.0
