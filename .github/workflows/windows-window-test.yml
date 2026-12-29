@@ -74,7 +74,7 @@ jobs:
             '        def do_GET(self):'
             '            path = self.path.split("?", 1)[0]'
             '            if path == "/":'
-            '                body, kind = "<title>SQRC看盘</title>期权 排行 暗池 加密 AI".encode(), "text/html"'
+            '                body, kind = "<title>SQRC\u770b\u76d8</title>\u671f\u6743 \u6392\u884c \u6697\u6c60 \u52a0\u5bc6 AI".encode(), "text/html"'
             '            elif path == "/api/stream_health":'
             '                body, kind = json.dumps({"ok": True, "now_ts": int(time.time()*1000), "fatal": False, "opra_ws": False, "production_weight": 0.0}).encode(), "application/json"'
             '            elif path == "/data":'
