@@ -21,7 +21,7 @@ jobs:
         run: |
           git -c core.protectNTFS=false clone --depth 1 --filter=blob:none --sparse --branch $env:REF "https://x-access-token:$($env:GITHUB_TOKEN)@github.com/uscrecycling-bit/git.git" src
           if ($LASTEXITCODE -ne 0) { throw "checkout failed" }
-          git -C src sparse-checkout set scripts quant_lab windows shared research
+          git -C src -c core.protectNTFS=false sparse-checkout set scripts quant_lab windows shared research
           if ($LASTEXITCODE -ne 0) { throw "sparse checkout failed" }
           git -C src remote set-url origin https://github.com/uscrecycling-bit/git.git
       - name: install twice and open with fake data
