@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="zh"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>SQRC看盘 设计：06-AI（示例数字）</title>
+<style>
+body{margin:0;background:#0b0f16}
+a{color:#e9eef6;text-decoration:none}a:hover{color:#ffffff}
+a:focus-visible{outline:2px solid #f2c14e;outline-offset:2px}
+.t{border-collapse:separate;border-spacing:0;overflow:clip}
+.t th,.t td{padding:0 0 0 6px;height:32px;border-top:1px solid #1b2431}
+.t thead th{height:24px;border-top:0}
+summary{list-style:none;cursor:pointer}summary::-webkit-details-marker{display:none}
+summary:focus-visible{outline:2px solid #f2c14e;outline-offset:-2px}
+.c{transition:transform .15s}details[open]>summary .c{transform:rotate(90deg)}
+@media (prefers-reduced-motion:reduce){.c{transition:none}}
+.t th:first-child,.t td:first-child{padding-left:16px}
+.t th:last-child,.t td:last-child{padding-right:16px}
+body{display:flex;justify-content:center}</style></head><body>
+
+<div style="width: 390px; min-height: 820px; box-sizing: border-box; background: #0b0f16; color: #e9eef6; font-family: 'PingFang SC','Microsoft YaHei',system-ui,sans-serif; font-variant-numeric: tabular-nums; display: flex; flex-direction: column">
+<div style="padding: 12px 16px 8px; display: flex; align-items: baseline; justify-content: space-between; gap: 12px">
+<h1 style="margin: 0; font-size: 20px; font-weight: 700">AI</h1>
+<span style="font-size: 12px; color: #93a1b5">只回答，不下单</span>
+</div>
+<div style="flex: 1; display: flex; flex-direction: column; gap: 12px; padding: 14px 16px; border-top: 1px solid #1f2937">
+<div style="align-self: flex-end; max-width: 80%; padding: 9px 13px; border-radius: 14px 14px 4px 14px; background: #2a2210; color: #f6d37a; font-size: 15px; line-height: 1.4">AAA 1/16 空单多不多？</div>
+<div style="align-self: flex-start; max-width: 88%; padding: 10px 13px; border-radius: 14px 14px 14px 4px; background: #141c28; font-size: 15px; line-height: 1.5"><b>多，空单是多单的 2 倍。</b><br>Put 200 万张，Call 100 万张。空单集中在 90，多单集中在 110。<br>这不等于看跌，很多是给股票买保险。<div style="margin-top: 7px; font-size: 12px; color: #93a1b5">用到的数据：多空日历，昨天收盘</div></div>
+</div>
+<div style="display: flex; flex-wrap: wrap; gap: 8px; padding: 0 16px 12px"><button type="button" style="min-height: 44px; padding: 0 14px; border-radius: 22px; border: 1px solid #2a3547; background: #141c28; color: #d5dde9; font: inherit; font-size: 14px; cursor: pointer">AAA 今天偏多还是偏空？</button><button type="button" style="min-height: 44px; padding: 0 14px; border-radius: 22px; border: 1px solid #2a3547; background: #141c28; color: #d5dde9; font: inherit; font-size: 14px; cursor: pointer">1/16 空单多不多？</button><button type="button" style="min-height: 44px; padding: 0 14px; border-radius: 22px; border: 1px solid #2a3547; background: #141c28; color: #d5dde9; font: inherit; font-size: 14px; cursor: pointer">BBB 压力在哪？</button><button type="button" style="min-height: 44px; padding: 0 14px; border-radius: 22px; border: 1px solid #2a3547; background: #141c28; color: #d5dde9; font: inherit; font-size: 14px; cursor: pointer">这笔单子是什么意思？</button></div>
+<div style="display: flex; gap: 8px; padding: 10px 16px; border-top: 1px solid #1f2937"><input type="text" aria-label="问 AI" placeholder="问一只股票或一笔单子" style="flex: 1; min-width: 0; min-height: 44px; box-sizing: border-box; padding: 0 14px; border-radius: 10px; border: 1px solid #2a3547; background: #101722; color: #e9eef6; font: inherit; font-size: 16px"><button type="button" style="min-width: 64px; min-height: 44px; border-radius: 10px; border: 0; background: #f2c14e; color: #14110a; font: inherit; font-size: 15px; font-weight: 700; cursor: pointer">问</button></div>
+<nav style="display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); border-top: 1px solid #1f2937; background: #101722">
+<a href="01-大单.html" style="min-height: 50px; display: flex; align-items: center; justify-content: center; font-size: 15px; color: #b9c4d4">大单</a>
+<a href="02-个股.html" style="min-height: 50px; display: flex; align-items: center; justify-content: center; font-size: 15px; color: #b9c4d4">个股</a>
+<a href="03-多空.html" style="min-height: 50px; display: flex; align-items: center; justify-content: center; font-size: 15px; color: #b9c4d4">多空</a>
+<a href="04-暗池.html" style="min-height: 50px; display: flex; align-items: center; justify-content: center; font-size: 15px; color: #b9c4d4">暗池</a>
+<a href="05-更多.html" style="min-height: 50px; display: flex; align-items: center; justify-content: center; font-size: 15px; color: #b9c4d4">更多</a>
+<a href="06-AI.html" aria-current="page" style="min-height: 50px; display: flex; align-items: center; justify-content: center; font-size: 15px; font-weight: 700; color: #f2c14e">AI</a>
+</nav>
+</div>
+
+</body></html>
