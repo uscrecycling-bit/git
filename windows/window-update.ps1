@@ -1,5 +1,6 @@
-﻿# 自动更新实时大单窗口：先下载新版试跑，没问题才换上；换上后打不开就退回旧版。盘中（9:20-16:20）不更新。不问钥匙。
-param([string]$Home2 = "$env:USERPROFILE\sqrc", [string]$Ref = "main", [switch]$Force, [string]$Break = "")
+﻿# 自动更新实时大单窗口：先下载新版试跑，没问题才换上；换上后观察，出错退回旧版。盘中（9:30-16:15）不重启。不问钥匙。
+# 手动退回：powershell -File window-update.ps1 -Rollback
+param([string]$Home2 = "$env:USERPROFILE\sqrc", [string]$Ref = "main", [switch]$Force, [string]$Break = "", [switch]$Rollback, [int]$TrialSeconds = 20, [int]$WatchMinutes = 10, [int]$WatchSeconds = 0, [int]$TrialPort = 8766, [int]$StaleSeconds = 10)
 $ErrorActionPreference = "Stop"
 $ProgressPreference = "SilentlyContinue"
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
@@ -138,10 +139,57 @@ function Open-Quiet {     # 服务已装就 start；否则沿用原来的进程�
     $null = $q.Handle
     $q.WaitForExit(90000) -and $q.ExitCode -eq 0
 }
+function Stop-Trial {
+    Get-CimInstance Win32_Process -Filter "Name like 'python%'" | Where-Object { $_.CommandLine -like "*live_window.py*" -and $_.CommandLine -like "*--trial*" } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+    Get-CimInstance Win32_Process -Filter "Name like 'python%'" | Where-Object { $_.CommandLine -like "*$app.new\scripts\live_window.py*" } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+}
+function Copy-TrialData($fromApp, $toApp) {
+    # 只复制到试跑目录，不改、不删正在用的 data。
+    $src = "$fromApp\data"
+    $dst = "$toApp\data"
+    if (Test-Path $dst) { Remove-Item $dst -Recurse -Force }
+    if (Test-Path $src) { Copy-Item $src $dst -Recurse -Force }
+    else { New-Item -ItemType Directory -Force $dst | Out-Null }
+}
+function Test-TrialSmoke($port, $dataRoot) {
+    $trialPy = "$app.new\scripts\window_trial.py"
+    if (-not (Test-Path $trialPy)) { $trialPy = "$app\scripts\window_trial.py" }
+    if (-not (Test-Path $trialPy)) { return $false }
+    & $py $trialPy smoke --port $port --data-root $dataRoot
+    return ($LASTEXITCODE -eq 0)
+}
+function Watch-Live($minutes, $stale, $seconds) {
+    $trialPy = "$app\scripts\window_trial.py"
+    if (-not (Test-Path $trialPy)) { return (Up 8765) }
+    $sec = 0
+    if ($seconds -gt 0) { $sec = [int]$seconds }
+    elseif ($minutes -gt 0) { $sec = [Math]::Max(1, [int]$minutes * 60) }
+    if ($sec -le 0) { return $true }
+    & $py $trialPy watch --port 8765 --seconds $sec --stale $stale
+    if ($LASTEXITCODE -ne 0) { return $false }
+    if (-not (Running) -and -not ((ServiceInstalled "SQRCWindow") -and ((Get-Service -Name "SQRCWindow").Status -eq "Running"))) { return $false }
+    return $true
+}
+function Restore-Old($reason) {
+    Halt
+    Stop-CryptoRecorder
+    Stop-Trial
+    if (Test-Path "$app.old") { Swap "$app.old" }
+    Open-Quiet | Out-Null
+    Start-CryptoRecorder
+    Note "已退回旧版 [rollback] $reason"
+}
 
 $et = [TimeZoneInfo]::ConvertTimeFromUtc([datetime]::UtcNow, [TimeZoneInfo]::FindSystemTimeZoneById("Eastern Standard Time"))
 $t = $et.ToString("HH:mm")
-if (-not $Force -and $et.DayOfWeek -notin "Saturday", "Sunday" -and $t -ge "09:20" -and $t -le "16:20") { Note "盘中不更新"; exit 0 }
+if (-not $Force -and $et.DayOfWeek -notin "Saturday", "Sunday" -and $t -ge "09:30" -and $t -le "16:15") { Note "盘中不更新"; exit 0 }
+
+if ($Rollback) {
+    if (-not (Test-Path "$app.old")) { Note "没有旧版可退回 [keep]"; exit 0 }
+    Restore-Old "手动退回"
+    exit 0
+}
+
 try { Get-App $Ref "$app.new" } catch { Note "没有下载成功，继续用旧版"; exit 0 }
 if ($Break) { Set-Content "$app.new\scripts\live_window.py" $Break }     # 只给自动测试用：故意弄坏新版
 $changed = Get-ChildItem "$app.new" -Recurse -File | Where-Object {
@@ -149,14 +197,31 @@ $changed = Get-ChildItem "$app.new" -Recurse -File | Where-Object {
     -not (Test-Path $old) -or (Get-FileHash $old).Hash -ne (Get-FileHash $_.FullName).Hash }
 if (-not $changed) { Remove-Item "$app.new" -Recurse -Force; Note "已经是最新 [same]"; exit 0 }
 
-# 先用假数据在另一个端口试开新版
+# 先在另一个端口试跑新版：不连 OPRA，数据用副本。旧版继续占 8765。
 $env:PYTHONUTF8 = "1"
 $env:PYTHONDONTWRITEBYTECODE = "1"
-$p = Start-Process $py -ArgumentList "`"$app.new\scripts\live_window.py`"", "--demo", "--port", "8766" -WorkingDirectory "$app.new" -WindowStyle Hidden -PassThru
+$env:LIVE_WINDOW_OPRA_WS = "0"
+$env:CRYPTO_RECORDER = "0"
+$env:LIVE_WINDOW_KEEP = "1"
+Copy-TrialData $app "$app.new"
+& $py "$app.new\scripts\window_trial.py" imports
+if ($LASTEXITCODE -ne 0) {
+    Remove-Item "$app.new" -Recurse -Force -ErrorAction SilentlyContinue
+    Note "新版导入失败，继续用旧版 [keep]"
+    exit 0
+}
+$p = Start-Process $py -ArgumentList "`"$app.new\scripts\live_window.py`"", "--trial", "--port", "$TrialPort" -WorkingDirectory "$app.new" -WindowStyle Hidden -PassThru
 $good = $false
-foreach ($i in 1..30) { Start-Sleep 1; if (Up 8766) { $good = $true; break }; if ($p.HasExited) { break } }
-Get-CimInstance Win32_Process -Filter "Name like 'python%'" | Where-Object { $_.CommandLine -like "*$app.new\scripts\live_window.py*" } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+$deadline = (Get-Date).AddSeconds([Math]::Max(8, $TrialSeconds))
+while ((Get-Date) -lt $deadline) {
+    Start-Sleep 1
+    if ($p.HasExited) { break }
+    if ((Up $TrialPort) -and (Test-TrialSmoke $TrialPort "$app.new")) { $good = $true; break }
+}
+Stop-Trial
 Start-Sleep 1
+Remove-Item Env:LIVE_WINDOW_OPRA_WS -ErrorAction SilentlyContinue
+Remove-Item Env:CRYPTO_RECORDER -ErrorAction SilentlyContinue
 if (-not $good) { Remove-Item "$app.new" -Recurse -Force; Note "新版试开失败，继续用旧版 [keep]"; exit 0 }
 
 $was = (@(Running).Count -gt 0) -or ((ServiceInstalled "SQRCWindow") -and ((Get-Service -Name "SQRCWindow").Status -eq "Running"))
@@ -165,12 +230,13 @@ Copy-Item $app "$app.old" -Recurse -Force
 if ($was) { Halt }
 Stop-CryptoRecorder
 Swap "$app.new"
+$rolled = $false
 if ($was -and -not (Open-Quiet)) {
-    Halt
-    Stop-CryptoRecorder
-    Swap "$app.old"
-    Open-Quiet | Out-Null
-    Note "新版打不开，已退回旧版 [rollback]"
+    Restore-Old "新版打不开"
+    $rolled = $true
+} elseif ($was -and -not (Watch-Live $WatchMinutes $StaleSeconds $WatchSeconds)) {
+    Restore-Old "观察期内健康检查失败或进程退出"
+    $rolled = $true
 } else { Note "已更新 [updated]" }
 # 8765 已经按原路径换上或退回。zstandard / cryptofeed 失败不得改退出码，也不得再停窗口。
 Install-WindowDeps
