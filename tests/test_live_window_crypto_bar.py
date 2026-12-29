@@ -52,3 +52,20 @@ def test_data_and_crypto_endpoint_keep_crypto_key():
         srv.shutdown()
         srv.server_close()
         lw.stop_data_publisher()
+
+
+def test_crypto_table_is_full_width_with_readable_columns():
+    assert 'id="cryptotable"' in HTML
+    assert "#cryptotable,#cryptolist table{width:100%;min-width:0;max-width:100%;table-layout:fixed}" in HTML
+    assert "#cryptotable th:nth-child(1),#cryptotable td:nth-child(1){width:24%}" in HTML
+    assert "#cryptotable th:nth-child(2),#cryptotable td:nth-child(2){width:22%}" in HTML
+    assert "#cryptotable th:nth-child(3),#cryptotable td:nth-child(3){width:22%}" in HTML
+    assert "#cryptotable th:nth-child(4),#cryptotable td:nth-child(4){width:18%}" in HTML
+    assert "#cryptotable th:nth-child(5),#cryptotable td:nth-child(5){width:14%}" in HTML
+    assert "<th>Time ET</th><th>Symbol</th><th class=\"r\">Price</th><th class=\"r\">Notional</th><th>Side</th>" in HTML
+    assert "td.colSpan=16" not in HTML
+    assert "function tapeColSpan(" in HTML
+    assert "td.colSpan=span" in HTML
+    assert "function cryptoFreshTs(" in HTML
+    assert "cryptoFreshTs(c)" in HTML
+    assert 'id="cryptotide"' in HTML

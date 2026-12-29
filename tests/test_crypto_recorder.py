@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import json
 import sys
+import threading
+import time
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -346,3 +348,88 @@ def test_api_crypto_and_data_new_key(tmp_path, monkeypatch):
         srv.shutdown()
         srv.server_close()
         lw.stop_data_publisher()
+
+
+def test_atomic_json_retries_windows_file_not_found(tmp_path, monkeypatch):
+    path = tmp_path / "latest.json"
+    path.write_text('{"ok": false}', encoding="utf-8")
+    calls = {"n": 0}
+    real_replace = __import__("os").replace
+
+    def flaky(src, dst):
+        calls["n"] += 1
+        if calls["n"] < 3:
+            raise FileNotFoundError(2, "The system cannot find the file specified", str(src), 2)
+        return real_replace(src, dst)
+
+    monkeypatch.setattr("quant_lab.crypto_live.os.replace", flaky)
+    monkeypatch.setattr("quant_lab.crypto_live.time.sleep", lambda _s: None)
+    _atomic_json(path, {"ok": True, "n": 3})
+    assert calls["n"] == 3
+    assert json.loads(path.read_text(encoding="utf-8")) == {"ok": True, "n": 3}
+
+
+def test_concurrent_latest_writes_keep_valid_json(tmp_path, monkeypatch):
+    monkeypatch.setattr("quant_lab.crypto_live.LATEST_WRITE_INTERVAL_S", 0.0)
+    crypto_dir = tmp_path / "crypto"
+    rec = CryptoRecorder(tmp_path, data_dir=crypto_dir, flush_every=1)
+    errors: list[BaseException] = []
+
+    def worker(offset: int) -> None:
+        try:
+            for i in range(40):
+                rec.on_trade(
+                    _trade(price=100_000.0, amount=1.0, trade_id=str(offset + i), side="buy" if i % 2 == 0 else "sell"),
+                    20.0 + i * 0.001,
+                )
+        except BaseException as exc:  # noqa: BLE001
+            errors.append(exc)
+
+    threads = [threading.Thread(target=worker, args=(n * 1000,)) for n in range(8)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    rec.flush()
+    assert errors == []
+    latest_path = crypto_dir / "latest.json"
+    payload = json.loads(latest_path.read_text(encoding="utf-8"))
+    assert payload["ok"] is True
+    assert payload["status"] == "live"
+    assert payload["trade_count"] == 320
+    assert payload["last_trade_at"] is not None
+    leftovers = [p.name for p in crypto_dir.glob("latest.json*.tmp")]
+    assert leftovers == []
+    rec.close()
+
+
+def test_latest_write_failure_does_not_break_trades(tmp_path, monkeypatch):
+    rec = CryptoRecorder(tmp_path, data_dir=tmp_path / "crypto", flush_every=1)
+
+    def boom(_path, _payload):
+        raise FileNotFoundError(2, "The system cannot find the file specified", "latest.json.tmp", 2)
+
+    monkeypatch.setattr("quant_lab.crypto_live._atomic_json", boom)
+    row = rec.on_trade(_trade(price=100_000.0, amount=1.0, trade_id="keep"), 20.0)
+    assert row is not None
+    assert rec.trade_count == 1
+    assert rec.status == "live"
+    live = rec.latest_payload()
+    assert live["status"] == "live"
+    assert live["last_trade_at"] == 20.0
+    assert live["trade_count"] == 1
+    rec.close()
+    assert rec.trade_count == 1
+
+
+def test_crypto_payload_uses_in_memory_freshness_fields(tmp_path, monkeypatch):
+    monkeypatch.setenv("LIVE_WINDOW_CRYPTO_DIR", str(tmp_path / "crypto"))
+    rec = CryptoRecorder(tmp_path, data_dir=tmp_path / "crypto", flush_every=1)
+    rec.on_trade(_trade(price=100_000.0, amount=1.0, trade_id="fresh"), time.time())
+    rec.flush()
+    payload = lw.crypto_payload()
+    assert payload["status"] == "live"
+    assert payload["last_trade_at"] is not None
+    assert payload["fresh_at"] is not None
+    assert payload["fresh_at"] >= payload["last_trade_at"]
+    rec.close()

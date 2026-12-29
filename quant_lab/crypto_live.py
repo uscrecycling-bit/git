@@ -18,7 +18,9 @@ import logging
 import os
 import threading
 import time
+import uuid
 from collections import deque
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -39,7 +41,12 @@ HEALTH_WINDOW_S = 60
 HEALTH_RECONNECT_KEEP = 64
 ATOMIC_REPLACE_TRIES = 5
 ATOMIC_REPLACE_SLEEP = 0.03  # 20-50 ms; Windows readers can lock latest.json
+LATEST_WRITE_INTERVAL_S = 0.25  # trades can arrive faster than the page needs
+READ_LATEST_TRIES = 5
+READ_LATEST_SLEEP = 0.02
 log = logging.getLogger(__name__)
+_JSON_LOCKS: dict[str, threading.Lock] = {}
+_JSON_LOCKS_GUARD = threading.Lock()
 
 
 def utc_day(ts: float | None = None) -> str:
@@ -442,6 +449,8 @@ class CryptoRecorder:
         self.last_book_at = None
         self.status = "starting"
         self.last_error = ""
+        self._last_latest_write = 0.0
+        self._latest_dirty = False
         self._msg_buckets = [0] * HEALTH_WINDOW_S
         self._msg_bucket_sec = 0
         self._reconnects_today = 0
@@ -609,21 +618,21 @@ class CryptoRecorder:
                 self.book_count += 1
                 out.append(row)
             if out:
-                self._write_latest_unlocked()
+                self._write_latest_unlocked(force=True)
         return out
 
     def flush(self) -> None:
         with self._lock:
             for writer in self._writers.values():
                 writer.flush()
-            self._write_latest_unlocked()
+            self._write_latest_unlocked(force=True)
 
     def close(self) -> None:
         with self._lock:
             for writer in self._writers.values():
                 writer.close()
             self.status = "stopped"
-            self._write_latest_unlocked()
+            self._write_latest_unlocked(force=True)
 
     def latest_payload(self) -> dict:
         with self._lock:
@@ -645,12 +654,15 @@ class CryptoRecorder:
                 "receive_ts": snap.get("receive_ts"),
                 "depth": snap.get("depth"),
             }
+        now = time.time()
+        fresh_at = _fresh_stamp(self.last_trade_at, self.last_book_at) or now
         return {
             "ok": True,
             "source": SOURCE,
             "production_weight": PRODUCTION_WEIGHT,
             "status": self.status,
-            "updated_at": time.time(),
+            "updated_at": now,
+            "fresh_at": fresh_at,
             "trade_count": self.trade_count,
             "book_count": self.book_count,
             "last_trade_at": self.last_trade_at,
@@ -668,46 +680,155 @@ class CryptoRecorder:
             "persist": self.persist,
         }
 
-    def _write_latest_unlocked(self) -> None:
-        payload = self._latest_unlocked()
-        if self.persist:
-            _atomic_json(self.day_dir() / "latest.json", payload)
-        _atomic_json(self.data_dir / "latest.json", payload)
-        _atomic_json(self.data_dir / "status.json", {
-            "status": self.status,
-            "updated_at": payload["updated_at"],
-            "trade_count": self.trade_count,
-            "book_count": self.book_count,
-            "last_error": self.last_error,
-            "source": SOURCE,
-            "production_weight": PRODUCTION_WEIGHT,
-            **self.health_counters_unlocked(),
-        })
+    def _write_latest_unlocked(self, *, force: bool = False) -> None:
+        now = time.time()
+        if not force and (now - float(self._last_latest_write or 0.0)) < LATEST_WRITE_INTERVAL_S:
+            self._latest_dirty = True
+            return
+        try:
+            payload = self._latest_unlocked()
+            if self.persist:
+                _atomic_json(self.day_dir() / "latest.json", payload)
+            _atomic_json(self.data_dir / "latest.json", payload)
+            _atomic_json(self.data_dir / "status.json", {
+                "status": self.status,
+                "updated_at": payload["updated_at"],
+                "fresh_at": payload.get("fresh_at"),
+                "last_trade_at": payload.get("last_trade_at"),
+                "trade_count": self.trade_count,
+                "book_count": self.book_count,
+                "last_error": self.last_error,
+                "source": SOURCE,
+                "production_weight": PRODUCTION_WEIGHT,
+                **self.health_counters_unlocked(),
+            })
+            self._last_latest_write = now
+            self._latest_dirty = False
+        except Exception as exc:  # noqa: BLE001
+            # latest.json is a view of in-memory state; a failed write must not drop trades.
+            self.last_error = f"{type(exc).__name__}: {exc}"
+            log.warning("crypto latest write failed: %s", exc)
+
+
+def _fresh_stamp(*values) -> float | None:
+    stamps = []
+    for value in values:
+        try:
+            if value is None or value == "":
+                continue
+            stamps.append(float(value))
+        except (TypeError, ValueError):
+            continue
+    return max(stamps) if stamps else None
+
+
+def _json_lock_for(path: Path) -> threading.Lock:
+    key = str(Path(path).resolve())
+    with _JSON_LOCKS_GUARD:
+        lock = _JSON_LOCKS.get(key)
+        if lock is None:
+            lock = threading.Lock()
+            _JSON_LOCKS[key] = lock
+        return lock
+
+
+def _unique_tmp(path: Path) -> Path:
+    return path.with_name(
+        f"{path.name}.{os.getpid()}.{threading.get_ident()}.{uuid.uuid4().hex}.tmp"
+    )
+
+
+def _retryable_replace_error(exc: OSError) -> bool:
+    if isinstance(exc, (PermissionError, FileNotFoundError)):
+        return True
+    winerror = getattr(exc, "winerror", None)
+    if winerror in {2, 5, 32}:
+        return True
+    err = getattr(exc, "errno", None)
+    return err in {2, 11, 13, 16}
+
+
+@contextmanager
+def _file_lock(path: Path):
+    """Cross-process lock beside latest.json. Failure to lock still allows the write."""
+    lock_path = Path(path).with_name(Path(path).name + ".lock")
+    fh = None
+    locked = False
+    try:
+        lock_path.parent.mkdir(parents=True, exist_ok=True)
+        fh = open(lock_path, "a+b")
+        if os.name == "nt":
+            import msvcrt
+
+            fh.seek(0, os.SEEK_END)
+            if fh.tell() < 1:
+                fh.write(b"0")
+                fh.flush()
+            fh.seek(0)
+            for _ in range(ATOMIC_REPLACE_TRIES * 4):
+                try:
+                    msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)
+                    locked = True
+                    break
+                except OSError:
+                    time.sleep(ATOMIC_REPLACE_SLEEP)
+            if not locked:
+                msvcrt.locking(fh.fileno(), msvcrt.LK_LOCK, 1)
+                locked = True
+        else:
+            import fcntl
+
+            fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
+            locked = True
+    except Exception as exc:  # noqa: BLE001
+        log.debug("crypto latest lock skipped for %s: %s", path, exc)
+    try:
+        yield
+    finally:
+        if fh is not None:
+            if locked:
+                try:
+                    if os.name == "nt":
+                        import msvcrt
+
+                        fh.seek(0)
+                        msvcrt.locking(fh.fileno(), msvcrt.LK_UNLCK, 1)
+                    else:
+                        import fcntl
+
+                        fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+                except Exception:  # noqa: BLE001
+                    pass
+            try:
+                fh.close()
+            except Exception:  # noqa: BLE001
+                pass
 
 
 def _atomic_json(path: Path, payload: dict) -> None:
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(path.name + ".tmp")
-    tmp.write_text(json.dumps(payload, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    blob = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
     last_exc: OSError | None = None
-    for attempt in range(1, ATOMIC_REPLACE_TRIES + 1):
-        try:
-            os.replace(tmp, path)
-            return
-        except PermissionError as exc:
-            # Windows: 8765 may be reading latest.json while we replace it (WinError 5).
-            last_exc = exc
-            if attempt >= ATOMIC_REPLACE_TRIES:
-                break
-            time.sleep(ATOMIC_REPLACE_SLEEP)
-        except OSError as exc:
-            if getattr(exc, "winerror", None) != 5:
-                raise
-            last_exc = exc
-            if attempt >= ATOMIC_REPLACE_TRIES:
-                break
-            time.sleep(ATOMIC_REPLACE_SLEEP)
+    with _json_lock_for(path):
+        with _file_lock(path):
+            for attempt in range(1, ATOMIC_REPLACE_TRIES + 1):
+                tmp = _unique_tmp(path)
+                try:
+                    tmp.write_text(blob, encoding="utf-8")
+                    os.replace(tmp, path)
+                    return
+                except OSError as exc:
+                    last_exc = exc
+                    try:
+                        tmp.unlink(missing_ok=True)
+                    except OSError:
+                        pass
+                    if not _retryable_replace_error(exc):
+                        break
+                    if attempt >= ATOMIC_REPLACE_TRIES:
+                        break
+                    time.sleep(ATOMIC_REPLACE_SLEEP)
     log.warning("skip atomic json write %s after %s tries: %s", path, ATOMIC_REPLACE_TRIES, last_exc)
 
 
@@ -731,20 +852,36 @@ def empty_crypto_payload() -> dict:
 def read_latest_payload(root: Path | str | None = None, data_dir: Path | str | None = None) -> dict:
     folder = Path(data_dir) if data_dir is not None else default_crypto_dir(root)
     path = folder / "latest.json"
-    if not path.is_file():
-        return empty_crypto_payload()
-    try:
-        payload = json.loads(path.read_text(encoding="utf-8"))
-    except Exception:  # noqa: BLE001
+    last_error = None
+    for attempt in range(1, READ_LATEST_TRIES + 1):
+        if not path.is_file():
+            if attempt >= READ_LATEST_TRIES:
+                return empty_crypto_payload()
+            time.sleep(READ_LATEST_SLEEP)
+            continue
+        try:
+            payload = json.loads(path.read_text(encoding="utf-8"))
+        except Exception as exc:  # noqa: BLE001
+            last_error = exc
+            if attempt >= READ_LATEST_TRIES:
+                return empty_crypto_payload() | {"status": "unreadable"}
+            time.sleep(READ_LATEST_SLEEP)
+            continue
+        if not isinstance(payload, dict):
+            return empty_crypto_payload()
+        payload.setdefault("source", SOURCE)
+        payload.setdefault("production_weight", PRODUCTION_WEIGHT)
+        payload.setdefault("large_trades", [])
+        payload.setdefault("alerts", [])
+        payload.setdefault("books", {})
+        fresh = _fresh_stamp(payload.get("last_trade_at"), payload.get("last_book_at"),
+                             payload.get("fresh_at"), payload.get("updated_at"))
+        if fresh is not None:
+            payload["fresh_at"] = fresh
+        return payload
+    if last_error is not None:
         return empty_crypto_payload() | {"status": "unreadable"}
-    if not isinstance(payload, dict):
-        return empty_crypto_payload()
-    payload.setdefault("source", SOURCE)
-    payload.setdefault("production_weight", PRODUCTION_WEIGHT)
-    payload.setdefault("large_trades", [])
-    payload.setdefault("alerts", [])
-    payload.setdefault("books", {})
-    return payload
+    return empty_crypto_payload()
 
 
 def pid_path(root: Path | str | None = None, data_dir: Path | str | None = None) -> Path:

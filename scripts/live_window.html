@@ -182,7 +182,7 @@ footer{flex:none;padding:2px 8px;border-top:1px solid var(--line);color:var(--di
 .sma{margin-left:5px}.sma b{font-weight:600}
 #flowotm.on{border-color:#60a5fa;color:#93c5fd}
 .oprem,.dprem,td.r,th.r,.sum td,.sum th,#index span{font-variant-numeric:tabular-nums}
-#scrypto{padding:10px 12px;gap:8px}
+#scrypto{padding:10px 12px;gap:8px;width:100%;min-width:0;max-width:100%}
 #cryptosum{font-size:13px}
 #cryptolist{flex:1;min-height:0;overflow:auto}
 tr.crow{display:table-row}
@@ -333,8 +333,18 @@ tr.vpad td{padding:0;border:0}
 #qchips button,#dchips button,.pspbar button{min-height:30px;height:30px;padding:2px 7px;font-size:12px}
 #tabs button{min-height:36px}
 .bdg.unk{color:#1a1404;background:var(--hot);border-color:var(--hot)}
-#cryptotable{width:100%}
-#scrypto .list{flex:1}
+#cryptotable,#cryptolist table{width:100%;min-width:0;max-width:100%;table-layout:fixed}
+#scrypto .list,#cryptolist{flex:1;width:100%;min-width:0;max-width:100%}
+#cryptotable thead{display:table-header-group}
+#cryptotable th,#cryptotable td{padding:0 3px;height:30px;font-size:12px;line-height:30px;border-bottom:1px solid #1e293b;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#cryptotable th{font-size:12px;height:24px;line-height:24px;color:var(--dim)}
+#cryptotable td.r,#cryptotable th.r{text-align:right;font-family:var(--num);font-weight:700}
+#cryptotable td.num{font:500 12px/30px var(--num);color:var(--dim)}
+#cryptotable th:nth-child(1),#cryptotable td:nth-child(1){width:24%}
+#cryptotable th:nth-child(2),#cryptotable td:nth-child(2){width:22%}
+#cryptotable th:nth-child(3),#cryptotable td:nth-child(3){width:22%}
+#cryptotable th:nth-child(4),#cryptotable td:nth-child(4){width:18%}
+#cryptotable th:nth-child(5),#cryptotable td:nth-child(5){width:14%}
 .crow .buy,.fcard .buy{color:var(--bull)}.crow .sell,.fcard .sell{color:var(--bear)}
 @media(max-width:800px){
  #tabs button{min-height:36px;height:36px}
@@ -468,17 +478,18 @@ function fillTape(id,rows,make,fresh){tapeRows[id]=rows;tapeMake[id]=make;tapeFr
 function tapeRowH(id,r){if(id==='c')return 30;if(id==='d')return r&&openId==='d'+r.id?190:30;let h=30;if(id==='o'&&r&&openCombo.has(String(r.id)))h+=24*((r.legs||[]).length);if(r&&openId===id+r.id)h+=160;return h}
 function tapeNode(id){return id==='c'?$('cryptobody'):$(id)}
 function tapeBox(id){const node=tapeNode(id);return node&&(node.closest('.list')||node.parentElement)}
+function tapeColSpan(id){const node=tapeNode(id),table=node&&node.closest?node.closest('table'):null;const n=table?table.querySelectorAll('thead th').length:0;return n>0?n:5}
 function paintTape(id,keepScroll){
  const rows=tapeRows[id]||[],make=tapeMake[id];if(!make)return;
  const box=tapeBox(id),top=box?box.scrollTop:0,view=box&&box.clientHeight?box.clientHeight:640;
  const hs=rows.map(r=>tapeRowH(id,r));
  let start=0,y=0;while(start<rows.length&&y+hs[start]<top-hs[start]*6){y+=hs[start];start++}
  let end=start,seen=0;while(end<rows.length&&seen<view+hs[end]*8){seen+=hs[end];end++}
- const f=document.createDocumentFragment();
- if(start>0){const tr=document.createElement('tr');tr.className='vpad';const td=document.createElement('td');td.colSpan=16;td.style.cssText='height:'+y+'px;padding:0;border:0';tr.append(td);f.append(tr)}
+ const f=document.createDocumentFragment(),span=tapeColSpan(id);
+ if(start>0){const tr=document.createElement('tr');tr.className='vpad';const td=document.createElement('td');td.colSpan=span;td.style.cssText='height:'+y+'px;padding:0;border:0';tr.append(td);f.append(tr)}
  for(let i=start;i<end;i++)f.append(make(rows[i],tapeFresh,i));
  let rest=0;for(let i=end;i<rows.length;i++)rest+=hs[i];
- if(rest>0){const tr=document.createElement('tr');tr.className='vpad';const td=document.createElement('td');td.colSpan=16;td.style.cssText='height:'+rest+'px;padding:0;border:0';tr.append(td);f.append(tr)}
+ if(rest>0){const tr=document.createElement('tr');tr.className='vpad';const td=document.createElement('td');td.colSpan=span;td.style.cssText='height:'+rest+'px;padding:0;border:0';tr.append(td);f.append(tr)}
  const host=tapeNode(id);if(host)host.replaceChildren(f);
  if(box&&keepScroll)box.scrollTop=top;
 }
@@ -1106,6 +1117,7 @@ document.querySelectorAll('#tabs button,#sidenav button').forEach(b=>b.onclick=(
 try{const p=new URLSearchParams(location.search);const q=p.get('ai')==='1'?'a':p.get('view');paintTab(q||localStorage.getItem('sqrc_kanpan_tab')||'o')}catch(e){paintTab('o')}
 bindTapeScroll('o');bindTapeScroll('d');bindTapeScroll('c');
 function cryptoAge(ts){if(ts==null||!isFinite(Number(ts)))return '';const sec=Math.max(0,Math.round(Date.now()/1000-Number(ts)));return sec<90?sec+'s':Math.round(sec/60)+'m'}
+function cryptoFreshTs(c){if(!c||typeof c!=='object')return null;const vals=[c.last_trade_at,c.last_book_at,c.fresh_at,c.updated_at].map(Number).filter(v=>isFinite(v)&&v>0);return vals.length?Math.max.apply(null,vals):null}
 function tapeClock(t){return String(t||'').replace(/\s*ET$/i,'').slice(0,8)}
 function etStamp(iso){
  if(iso==null||iso==='')return '';
@@ -1124,9 +1136,10 @@ function paintCrypto(s){
  const c=s&&s.crypto&&typeof s.crypto==='object'?s.crypto:null;
  const offline=!c||c.ok===false||c.status==='missing'||c.status==='unreadable'||c.status==='stopped';
  if(offline){sum.textContent='crypto offline';if(stat)stat.textContent='';if($('cryptotide')){$('cryptotide').hidden=true;$('cryptotide').replaceChildren()}tapeRows.c=[];const body=$('cryptobody');if(body)body.replaceChildren();return}
- const age=cryptoAge(c.updated_at);
+ const fresh=cryptoFreshTs(c);
+ const age=cryptoAge(fresh);
  let st=String(c.status||'');
- if(st==='live'&&c.updated_at!=null&&(Date.now()/1000-Number(c.updated_at))>30)st='stale';
+ if(st==='live'&&fresh!=null&&(Date.now()/1000-Number(fresh))>30)st='stale';
  if(st!=='live'&&st!=='geo_blocked'&&st!=='stale')st=st||'stale';
  const btc=cryptoMid(c.books,'BTC'),eth=cryptoMid(c.books,'ETH');
  const px=v=>v==null||!isFinite(v)?'—':Number(v).toLocaleString(undefined,{maximumFractionDigits:2});
