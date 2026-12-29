@@ -62,6 +62,8 @@ jobs:
     if: needs.gate.outputs.open == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 355
+    env:
+      APCA_API_SECRET_KEY: ${{ secrets.APCA_API_SECRET_KEY }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -75,25 +77,25 @@ jobs:
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
         run: nohup bash -c 'until python scripts/option_side_recorder.py --until 12:50 --out sides.enc; do echo 程序退出，重启; sleep 2; done' > rec.log 2>&1 &
       - uses: ./.github/actions/sides-snap
-        with: {at: "09:52", day: "${{ needs.gate.outputs.day }}"}
+        with: {at: "09:52", day: "${{ needs.gate.outputs.day }}", data_token: "${{ secrets.SQRC_DATA_TOKEN }}"}
       - uses: ./.github/actions/sides-snap
-        with: {at: "10:12", day: "${{ needs.gate.outputs.day }}"}
+        with: {at: "10:12", day: "${{ needs.gate.outputs.day }}", data_token: "${{ secrets.SQRC_DATA_TOKEN }}"}
       - uses: ./.github/actions/sides-snap
-        with: {at: "10:32", day: "${{ needs.gate.outputs.day }}"}
+        with: {at: "10:32", day: "${{ needs.gate.outputs.day }}", data_token: "${{ secrets.SQRC_DATA_TOKEN }}"}
       - uses: ./.github/actions/sides-snap
-        with: {at: "10:52", day: "${{ needs.gate.outputs.day }}"}
+        with: {at: "10:52", day: "${{ needs.gate.outputs.day }}", data_token: "${{ secrets.SQRC_DATA_TOKEN }}"}
       - uses: ./.github/actions/sides-snap
-        with: {at: "11:12", day: "${{ needs.gate.outputs.day }}"}
+        with: {at: "11:12", day: "${{ needs.gate.outputs.day }}", data_token: "${{ secrets.SQRC_DATA_TOKEN }}"}
       - uses: ./.github/actions/sides-snap
-        with: {at: "11:32", day: "${{ needs.gate.outputs.day }}"}
+        with: {at: "11:32", day: "${{ needs.gate.outputs.day }}", data_token: "${{ secrets.SQRC_DATA_TOKEN }}"}
       - uses: ./.github/actions/sides-snap
-        with: {at: "11:52", day: "${{ needs.gate.outputs.day }}"}
+        with: {at: "11:52", day: "${{ needs.gate.outputs.day }}", data_token: "${{ secrets.SQRC_DATA_TOKEN }}"}
       - uses: ./.github/actions/sides-snap
-        with: {at: "12:12", day: "${{ needs.gate.outputs.day }}"}
+        with: {at: "12:12", day: "${{ needs.gate.outputs.day }}", data_token: "${{ secrets.SQRC_DATA_TOKEN }}"}
       - uses: ./.github/actions/sides-snap
-        with: {at: "12:32", day: "${{ needs.gate.outputs.day }}"}
+        with: {at: "12:32", day: "${{ needs.gate.outputs.day }}", data_token: "${{ secrets.SQRC_DATA_TOKEN }}"}
       - uses: ./.github/actions/sides-snap
-        with: {at: "12:50", day: "${{ needs.gate.outputs.day }}"}
+        with: {at: "12:50", day: "${{ needs.gate.outputs.day }}", data_token: "${{ secrets.SQRC_DATA_TOKEN }}"}
       - if: always()
         run: cat rec.log
   # 下午班提前装好环境，12:50 上午班一断开就接上（原来要等上午班收尾再装环境，会空 1–2 分钟）
@@ -122,6 +124,8 @@ jobs:
     if: ${{ !cancelled() && needs.gate.outputs.open == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 355
+    env:
+      APCA_API_SECRET_KEY: ${{ secrets.APCA_API_SECRET_KEY }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -135,31 +139,31 @@ jobs:
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
         run: nohup bash -c 'until python scripts/option_side_recorder.py --until 17:02 --start ${{ needs.handoff.outputs.early == 'true' && '09:25' || '12:50' }} --out sides.enc; do echo 程序退出，重启; sleep 2; done' > rec.log 2>&1 &
       - uses: ./.github/actions/sides-snap
-        with: {at: "13:12", day: "${{ needs.gate.outputs.day }}"}
+        with: {at: "13:12", day: "${{ needs.gate.outputs.day }}", data_token: "${{ secrets.SQRC_DATA_TOKEN }}"}
       - uses: ./.github/actions/sides-snap
-        with: {at: "13:32", day: "${{ needs.gate.outputs.day }}"}
+        with: {at: "13:32", day: "${{ needs.gate.outputs.day }}", data_token: "${{ secrets.SQRC_DATA_TOKEN }}"}
       - uses: ./.github/actions/sides-snap
-        with: {at: "13:52", day: "${{ needs.gate.outputs.day }}"}
+        with: {at: "13:52", day: "${{ needs.gate.outputs.day }}", data_token: "${{ secrets.SQRC_DATA_TOKEN }}"}
       - uses: ./.github/actions/sides-snap
-        with: {at: "14:12", day: "${{ needs.gate.outputs.day }}"}
+        with: {at: "14:12", day: "${{ needs.gate.outputs.day }}", data_token: "${{ secrets.SQRC_DATA_TOKEN }}"}
       - uses: ./.github/actions/sides-snap
-        with: {at: "14:32", day: "${{ needs.gate.outputs.day }}"}
+        with: {at: "14:32", day: "${{ needs.gate.outputs.day }}", data_token: "${{ secrets.SQRC_DATA_TOKEN }}"}
       - uses: ./.github/actions/sides-snap
-        with: {at: "14:52", day: "${{ needs.gate.outputs.day }}"}
+        with: {at: "14:52", day: "${{ needs.gate.outputs.day }}", data_token: "${{ secrets.SQRC_DATA_TOKEN }}"}
       - uses: ./.github/actions/sides-snap
-        with: {at: "15:12", day: "${{ needs.gate.outputs.day }}"}
+        with: {at: "15:12", day: "${{ needs.gate.outputs.day }}", data_token: "${{ secrets.SQRC_DATA_TOKEN }}"}
       - uses: ./.github/actions/sides-snap
-        with: {at: "15:32", day: "${{ needs.gate.outputs.day }}"}
+        with: {at: "15:32", day: "${{ needs.gate.outputs.day }}", data_token: "${{ secrets.SQRC_DATA_TOKEN }}"}
       - uses: ./.github/actions/sides-snap
-        with: {at: "15:52", day: "${{ needs.gate.outputs.day }}"}
+        with: {at: "15:52", day: "${{ needs.gate.outputs.day }}", data_token: "${{ secrets.SQRC_DATA_TOKEN }}"}
       - uses: ./.github/actions/sides-snap
-        with: {at: "16:12", day: "${{ needs.gate.outputs.day }}"}
+        with: {at: "16:12", day: "${{ needs.gate.outputs.day }}", data_token: "${{ secrets.SQRC_DATA_TOKEN }}"}
       - uses: ./.github/actions/sides-snap
-        with: {at: "16:17", day: "${{ needs.gate.outputs.day }}"}
+        with: {at: "16:17", day: "${{ needs.gate.outputs.day }}", data_token: "${{ secrets.SQRC_DATA_TOKEN }}"}
       - uses: ./.github/actions/sides-snap
-        with: {at: "16:32", day: "${{ needs.gate.outputs.day }}"}
+        with: {at: "16:32", day: "${{ needs.gate.outputs.day }}", data_token: "${{ secrets.SQRC_DATA_TOKEN }}"}
       - uses: ./.github/actions/sides-snap
-        with: {at: "17:02", day: "${{ needs.gate.outputs.day }}"}
+        with: {at: "17:02", day: "${{ needs.gate.outputs.day }}", data_token: "${{ secrets.SQRC_DATA_TOKEN }}"}
       - if: always()
         run: cat rec.log
   # 两班都收尾后看结果：下午班没正常结束（机器被收回等）就马上重启整个录制，不等电脑闹钟。收盘后 gate 会直接结束；最多连续重启 8 次

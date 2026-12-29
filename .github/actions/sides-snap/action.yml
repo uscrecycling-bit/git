@@ -1,5 +1,5 @@
 name: 录制快照
-description: 等到这个时刻（美东），把已录到的内容（gzip 后再加密）传一份；保留 1 天。上传失败不影响录制，下一份会包含全部内容
+description: 等到这个时刻（美东），上传加密快照作兜底，并把新增行按小时分片合并进私库 sqrc-data。私库写入失败不影响录制，下一份快照补上积压。
 inputs:
   at:
     description: "HH:MM（美东）"
@@ -7,6 +7,10 @@ inputs:
   day:
     description: "YYYY-MM-DD"
     required: true
+  data_token:
+    description: "SQRC_DATA_TOKEN，只用于推私库"
+    required: false
+    default: ""
 runs:
   using: composite
   steps:
@@ -18,3 +22,23 @@ runs:
     - uses: actions/upload-artifact@v4
       continue-on-error: true
       with: {name: "option-sides-${{ inputs.day }}-${{ steps.t.outputs.n }}", path: sides.enc, retention-days: 1, overwrite: true, if-no-files-found: warn}
+    - name: 取出私库小时分片
+      if: inputs.data_token != ''
+      continue-on-error: true
+      uses: actions/checkout@v4
+      with:
+        repository: uscrecycling-bit/sqrc-data
+        token: ${{ inputs.data_token }}
+        path: sqrc-data-private
+        sparse-checkout: |
+          live_window/ocim01
+          live_window/nbbo
+          live_window/cloud_snapshot_cursor
+    - name: 新增行写入私库小时分片
+      continue-on-error: true
+      shell: bash
+      env:
+        SQRC_DATA_TOKEN: ${{ inputs.data_token }}
+      run: |
+        python -m pip install -q zstandard
+        python scripts/cloud_snapshot_to_db.py --day ${{ inputs.day }} --workdir . --data-root sqrc-data-private --push
