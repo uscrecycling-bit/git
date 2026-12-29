@@ -78,6 +78,8 @@ def _blocks(res: dict) -> dict:
         title = d["children"][0]["text"]
         rows = []
         for r in d["children"][1:]:
+            if "t5r" not in str(r.get("cls") or ""):
+                continue
             tk, bar, amt = r["children"]
             rows.append({"cls": r["cls"], "ticker": tk["text"], "ov": tk["ov"], "tkcls": tk["cls"],
                          "bar": bar["children"][0]["w"], "amt": amt["text"],
