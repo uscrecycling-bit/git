@@ -12,6 +12,7 @@ quant_lab/quote_slot_allocator.py
 quant_lab/option_quote_backfill.py
 quant_lab/opra_live_stream.py
 quant_lab/opra_reader_proc.py
+quant_lab/snapshot_worker.py
 quant_lab/live_quote_engine.py
 quant_lab/quote_coverage.py
 quant_lab/stream_health.py
