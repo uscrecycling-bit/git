@@ -107,3 +107,25 @@ def test_option_prints_finds_only_the_same_print():
     book.add([(("a",), row), (("b",), row | {"ns": NS + 1})])
     got = book.option_prints([_rec(0)])
     assert [r["ns"] for r in got] == [NS]
+
+
+def test_rest_quote_on_a_pending_print_keeps_every_recorded_field():
+    """补报价不能用精简记录盖掉还没存盘的完整记录（交易所、OI、接收时间会丢）。"""
+    import time
+
+    ns = time.time_ns() - 1_000_000_000
+    tape = lt.Tape(["SPY"])
+    tape.opt_day = DAY
+    symbol = "SPY270115C00600000"
+    tape.oi[symbol] = 1234
+    tape.record_ocim01_trades([{
+        "symbol": symbol, "premium": 250_000.0, "size": 500, "price": 5.0, "multi": False,
+        "time": ns, "codes": "I", "exchange": "C", "trade_id": "77",
+    }], received_at=ns + 10)
+    tape._overlay_ocim01_rest_fallback([{
+        "symbol": symbol, "ns": ns, "price": 5.0, "size": 500, "quote_source": lt.REST_SNAPSHOT_SOURCE,
+        "q": [4.9, 5.1, ns - 1000], "iv": 0.2, "delta": 0.5,
+    }])
+    [rec] = tape.ocim01.pending()
+    assert (rec["bid"], rec["iv"]) == (4.9, 0.2)
+    assert (rec["exchange"], rec["oi"], rec["received_at"]) == ("C", 1234, ns + 10)
