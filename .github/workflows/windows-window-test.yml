@@ -29,6 +29,7 @@ jobs:
             shared
             research
             tests
+            .github
             focus.txt
           sparse-checkout-cone-mode: true
       - name: download branch against local server
