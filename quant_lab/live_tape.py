@@ -1,8 +1,8 @@
 """盘中大单流水：给电脑窗口用（scripts/live_window.py）。只读行情，不下单。
 
 - 期权成交优先走 OPRA websocket `*`（全市场成交，供 OCIM-01）；报价不能订 `*`，最多 1000 个合约，
-  由动态名额分配器订阅（默认 980）。websocket 连不上时退回 REST 轮询。缺实时盘口时用 Massive
-  历史报价（有钥匙）或 Alpaca latest 回补，并标明 quote_source，不把回补当成 live_ws。
+  由动态名额分配器订阅（默认 980）。websocket 连不上时退回 REST 轮询。没有新鲜 ws 盘口时，
+  最多等 500ms 取 Alpaca latest，然后只写一条记录：bid、ask、quote_lag_ms、quote_source（ws/rest/none）、side。
 - 期权：单笔 ≥20 万的都取（组合单的小腿要用），同一时刻的几条腿先用 option_combo_names 合并，再由封存的
   O02 SQRC-OCIM V2.3.1（research/option_combo_v2_3.py，只读调用）做结构识别、方向区间推理、置信度分级与不明原因标注；
   一张单达到分层门槛才显示：个股 ≥25 万，指数 / ETF ≥100 万。
