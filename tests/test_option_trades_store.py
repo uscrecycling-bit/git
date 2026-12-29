@@ -112,3 +112,51 @@ def test_spx_is_read_until_five(monkeypatch):
     monkeypatch.setattr(st.of, "big_trades", lambda hot, bounds, *a: seen.setdefault("end", bounds[1] + st.of.LATE) and [])
     st.rows("SPX", DAY, (OPEN, CLOSE), set(), set(), {})
     assert seen["end"].strftime("%H:%M") == "17:00"
+
+
+def test_partial_rerun_preserves_100_original_unquoted_prints(tmp_path):
+    old = pd.DataFrame([_print(f"10:{i // 60:02d}:{i % 60:02d}.000", bid=None) for i in range(100)])
+    assert st.store(tmp_path, DAY, old)
+    path = tmp_path / f"option_trades/{DAY}.csv"
+    st.store(tmp_path, DAY, old.iloc[:91])
+    assert len(pd.read_csv(path)) == 100
+    replacement = pd.concat([old.iloc[:99], pd.DataFrame([_print("11:00:00.000", bid=None)])])
+    assert st.store(tmp_path, DAY, replacement)
+    assert len(pd.read_csv(path)) == 101
+
+
+def test_quote_time_upgrade_only_for_unique_compatible_trade(tmp_path):
+    old = _print("10:00:00.000")
+    new = {**old, "报价时间": "09:59:59.990", "报价延迟ms": -10.0}
+    assert st.store(tmp_path, DAY, pd.DataFrame([old]))
+    assert st.store(tmp_path, DAY, pd.DataFrame([new]))
+    path = tmp_path / f"option_trades/{DAY}.csv"
+    assert pd.read_csv(path)["报价时间"].iloc[0] == "09:59:59.990"
+    conflict = {**new, "买价": 4.7, "报价时间": "09:59:59.980", "报价延迟ms": -20.0}
+    st.store(tmp_path, DAY, pd.DataFrame([conflict]))
+    assert pd.read_csv(path)["报价时间"].iloc[0] == "09:59:59.990"
+    twin = _print("11:00:00.000", bid=None)
+    assert st.store(tmp_path, DAY, pd.DataFrame([twin, twin]))
+    candidate = {**twin, "买价": 4.8, "卖价": 5.0, "报价时间": "10:59:59.990", "报价延迟ms": -10.0}
+    st.store(tmp_path, DAY, pd.DataFrame([candidate]))
+    got = pd.read_csv(path)
+    assert len(got) == 3
+    assert got.loc[got["时间"] == "11:00:00.000", "买价"].isna().all()
+
+
+def test_failed_atomic_write_preserves_prior_csv(tmp_path, monkeypatch):
+    import pytest
+    old = pd.DataFrame([_print("10:00:00.000")])
+    assert st.store(tmp_path, DAY, old)
+    path = tmp_path / f"option_trades/{DAY}.csv"
+    before = path.read_bytes()
+
+    def broken_write(self, target, *a, **k):
+        target.write_text("partial", encoding="utf-8")
+        raise OSError("simulated interruption")
+
+    monkeypatch.setattr(pd.DataFrame, "to_csv", broken_write)
+    with pytest.raises(OSError):
+        st.store(tmp_path, DAY, pd.DataFrame([_print("11:00:00.000")]))
+    assert path.read_bytes() == before
+    assert not list(path.parent.glob("*.tmp"))
