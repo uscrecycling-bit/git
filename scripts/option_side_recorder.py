@@ -147,6 +147,7 @@ class Recorder:
         self.ocim01_path: Path | None = out.with_name(out.stem + ".ocim01.jsonl")
         self.ocim01 = RecordBook()
         self.quote_events: list[dict] = []
+        self._last_quote_event: dict[str, dict] = {}
         self.leg_buffer: dict[str, list] = {}
         self.occurrences = OccurrenceIndex()
         self.coverage = {"seen": 0, "ocim_recorded": 0, "dropped_single_below": 0, "small_multileg_kept": 0,
@@ -367,9 +368,10 @@ class Recorder:
             )
         keep = bool(
             premium >= display_min
-            or (watched and (flags["multi_leg"] or flags["stock_tied"] or companion or True))
+            or (watched and (flags["multi_leg"] or flags["stock_tied"] or companion))
         )
-        # Subscribed universe: keep every watched print so combo reconstruction sees small legs.
+        # Keep large orders, multi-leg / stock-tied legs, and nearby companion prints.
+        # Small single-leg prints are not stored; their quotes are not needed for direction.
         if not keep:
             self.coverage["dropped_single_below"] = int(self.coverage.get("dropped_single_below", 0)) + 1
             return
@@ -503,11 +505,25 @@ class Recorder:
         now = time.time_ns()
         self.seen[symbol].append(([bid, ask, q_ns], now))
         self.cache.update(symbol, bid, ask, q_ns, msg.get("bs"), msg.get("as"))
-        self.quote_events.append({
+        self._remember_quote_event({
             "symbol": symbol, "bid": bid, "ask": ask, "quote_ts": q_ns,
             "bid_size": msg.get("bs"), "ask_size": msg.get("as"), "received_at": now,
             "source": "opra_ws", "feed": "opra",
         })
+
+    def _remember_quote_event(self, event: dict) -> None:
+        """Keep a quote only when bid/ask/size changed. Cache still updates every tick."""
+        try:
+            from quant_lab.live_record_io import quote_unchanged
+        except Exception:
+            quote_unchanged = None
+        symbol = str(event.get("symbol") or "")
+        prev = self._last_quote_event.get(symbol)
+        if quote_unchanged and quote_unchanged(prev, event):
+            self.coverage["quote_deduped"] = int(self.coverage.get("quote_deduped", 0)) + 1
+            return
+        self._last_quote_event[symbol] = event
+        self.quote_events.append(event)
         if len(self.quote_events) > 20000:
             self.quote_events = self.quote_events[-12000:]
 
@@ -621,13 +637,11 @@ class Recorder:
                 q_ns = sides.trade_ns(q["t"])
                 self.seen[c].append(([q["bp"], q["ap"], q_ns], now))
                 self.cache.update(c, q["bp"], q["ap"], q_ns, q.get("bs"), q.get("as"))
-                self.quote_events.append({
+                self._remember_quote_event({
                     "symbol": c, "bid": q.get("bp"), "ask": q.get("ap"), "quote_ts": q_ns,
                     "bid_size": q.get("bs"), "ask_size": q.get("as"), "received_at": now,
                     "source": "quotes/latest", "feed": "opra",
                 })
-                if len(self.quote_events) > 20000:
-                    self.quote_events = self.quote_events[-12000:]
         except Exception:  # 这一秒没记到，不影响录制
             pass
 

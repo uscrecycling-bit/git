@@ -1,0 +1,28 @@
+<service>
+  <id>SQRCWindow</id>
+  <name>SQRC看盘</name>
+  <description>SQRC local look-and-record window on 127.0.0.1:8765. Keys stay in the user environment or the existing DPAPI file; this XML never stores secrets.</description>
+  <executable>powershell.exe</executable>
+  <arguments>-NoProfile -ExecutionPolicy Bypass -File "__WRAPPER__"</arguments>
+  <workingdirectory>__APP__</workingdirectory>
+  <startmode>Automatic</startmode>
+  <delayedAutoStart>true</delayedAutoStart>
+  <stoptimeout>8 sec</stoptimeout>
+  <onfailure action="restart" delay="5 sec"/>
+  <onfailure action="restart" delay="15 sec"/>
+  <onfailure action="restart" delay="30 sec"/>
+  <onfailure action="restart" delay="60 sec"/>
+  <resetfailure>1 hour</resetfailure>
+  <logpath>__LOGS__</logpath>
+  <log mode="roll-by-size">
+    <sizeThreshold>10240</sizeThreshold>
+    <keepFiles>8</keepFiles>
+  </log>
+  <env name="PYTHONUTF8" value="1"/>
+  <env name="PYTHONUNBUFFERED" value="1"/>
+  <env name="PYTHONDONTWRITEBYTECODE" value="1"/>
+  <env name="APCA_REALTIME" value="1"/>
+  <env name="APCA_MIN_INTERVAL" value="0.05"/>
+  <env name="LIVE_WINDOW_KEEP" value="1"/>
+  <env name="SQRC_HOME" value="__HOME__"/>
+</service>
