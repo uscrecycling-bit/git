@@ -17,6 +17,10 @@ data_cache/
 .sqrc/
 arcticdb/
 **/*.mdb
+# Memray captures and reports stay on the runner; never commit profiling output.
+memray-out/
+memray-*.bin
+*.stats.json
 data/fear_greed/history_stocks.parquet
 data/live_window/watchlist.json
 data/live_window/watchlist.json.tmp
