@@ -1,37 +1,23 @@
 """SQRC看盘: raw OCIM-01 stays on disk; restart memory stays bounded."""
 from __future__ import annotations
 
-import gc
-import resource
+import json
+import subprocess
 import sys
-import tracemalloc
 from pathlib import Path
-
-import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / "scripts")]
 
-from quant_lab import alpaca_data as ad  # noqa: E402
-from quant_lab import live_tape as lt  # noqa: E402
 from quant_lab.live_record_io import append_day_records, iter_day_records  # noqa: E402
 from quant_lab.ocim_v3.constants import PRODUCTION_WEIGHT  # noqa: E402
 from quant_lab.ocim_v3.recording import append_jsonl, build_record  # noqa: E402
 
 DAY = "2026-12-28"
-BOUNDS = (pd.Timestamp(f"{DAY} 09:30", tz=ad.NY), pd.Timestamp(f"{DAY} 16:00", tz=ad.NY))
 N_RECORDS = 100_000
 N_LARGE = 2_500
 RSS_BUDGET_MB = 350.0
 TRACE_BUDGET_MB = 120.0
-
-
-def _rss_mb() -> float:
-    with open("/proc/self/status", encoding="utf-8") as fh:
-        for line in fh:
-            if line.startswith("VmRSS:"):
-                return int(line.split()[1]) / 1024.0
-    return resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024.0
 
 
 def _write_day(path: Path) -> None:
@@ -102,45 +88,77 @@ def test_stream_iter_matches_full_fields(tmp_path):
     assert got["condition"] == rec["condition"]
 
 
+_CHILD = r"""
+import gc, json, sys, tracemalloc
+from pathlib import Path
+ROOT = Path(sys.argv[1])
+DAY = sys.argv[2]
+tmp = Path(sys.argv[3])
+sys.path[:0] = [str(ROOT), str(ROOT / "scripts")]
+import pandas as pd
+from quant_lab import alpaca_data as ad
+from quant_lab import live_tape as lt
+
+def rss_mb():
+    with open("/proc/self/status", encoding="utf-8") as fh:
+        for line in fh:
+            if line.startswith("VmRSS:"):
+                return int(line.split()[1]) / 1024.0
+    return -1.0
+
+bounds = (pd.Timestamp(f"{DAY} 09:30", tz=ad.NY), pd.Timestamp(f"{DAY} 16:00", tz=ad.NY))
+tape = lt.Tape(["NVDA"])
+tape.nbbo_dir = tmp / "nbbo"
+tape.dark_dir = tmp / "dark"
+tape.ocim01_dir = tmp / "ocim01"
+tape.paths = {"NVDA": pd.Series([140.0], index=[bounds[0]])}
+tape.ratio = {}
+tape.set_watchlist(["NVDA"])
+tape.option_live = lambda: False
+tape.active = lambda: False
+tape._allow_rest_snapshot = False
+tape.reset_stock(DAY, bounds)
+gc.collect()
+tracemalloc.start()
+tape.reset_option(DAY, bounds)
+_current, peak = tracemalloc.get_traced_memory()
+tracemalloc.stop()
+gc.collect()
+restored = tape.options.all()
+raw = next(tape.iter_ocim01_raw(ticker="NVDA"))
+print(json.dumps({
+    "rss_mb": rss_mb(),
+    "trace_peak_mb": peak / (1024 * 1024),
+    "disk_n": sum(1 for _ in tape.iter_ocim01_raw()),
+    "pending": len(tape.ocim01.pending()) if hasattr(tape.ocim01, "pending") else len(tape.ocim01.values()),
+    "large_quotes": len(getattr(tape.ocim01, "large_quotes", {})),
+    "restored": len(restored),
+    "quotes_ok": all(row.get("q") and row["q"][0] == 9.90 and row["q"][1] == 10.10 and row["q"][2] <= row["ns"] for row in restored),
+    "sides_ok": all(row.get("side") in {"bull", "bear", "mid"} for row in restored),
+    "raw_ok": bool(raw.get("trade_id") and "quote_age_ms" in raw and "underlying_price" in raw),
+}))
+"""
+
+
 def test_restart_streams_full_day_under_memory_budget(tmp_path):
     path = tmp_path / "ocim01" / f"{DAY}.jsonl"
     _write_day(path)
     assert path.stat().st_size > 50_000_000
 
-    tape = lt.Tape(["NVDA"])
-    tape.nbbo_dir = tmp_path / "nbbo"
-    tape.dark_dir = tmp_path / "dark"
-    tape.ocim01_dir = tmp_path / "ocim01"
-    tape.paths = {"NVDA": pd.Series([140.0], index=[BOUNDS[0]])}
-    tape.ratio = {}
-    tape.set_watchlist(["NVDA"])
-    tape.option_live = lambda: False
-    tape.active = lambda: False
-    tape._allow_rest_snapshot = False
-    tape.reset_stock(DAY, BOUNDS)
-
-    gc.collect()
-    tracemalloc.start()
-    tape.reset_option(DAY, BOUNDS)
-    _current, peak = tracemalloc.get_traced_memory()
-    tracemalloc.stop()
-    gc.collect()
-
-    disk_n = sum(1 for _ in tape.iter_ocim01_raw())
-    assert disk_n == N_RECORDS
-    pending = tape.ocim01.pending() if hasattr(tape.ocim01, "pending") else tape.ocim01.values()
-    assert pending == []
-    assert len(tape.ocim01.large_quotes) < N_LARGE * 3
-    restored = tape.options.all()
-    assert len(restored) == N_LARGE
-    assert all(row.get("q") and row["q"][0] == 9.90 and row["q"][1] == 10.10 for row in restored)
-    assert all(row["q"][2] <= row["ns"] for row in restored)
-    assert all(row.get("side") in {"bull", "bear", "mid"} for row in restored)
-
-    raw = next(tape.iter_ocim01_raw(ticker="NVDA"))
-    assert raw["trade_id"]
-    assert "quote_age_ms" in raw and "underlying_price" in raw
-
-    rss = _rss_mb()
-    assert peak / (1024 * 1024) < TRACE_BUDGET_MB, f"tracemalloc peak {peak / (1024 * 1024):.1f} MB"
-    assert rss < RSS_BUDGET_MB, f"steady RSS {rss:.1f} MB"
+    # Isolate RSS from the rest of the pytest process. Full-suite runners keep
+    # hundreds of MB from earlier tests; the 350 MB budget is for this load.
+    proc = subprocess.run(
+        [sys.executable, "-c", _CHILD, str(ROOT), DAY, str(tmp_path)],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    assert proc.returncode == 0, proc.stderr or proc.stdout
+    got = json.loads(proc.stdout.strip().splitlines()[-1])
+    assert got["disk_n"] == N_RECORDS
+    assert got["pending"] == 0
+    assert got["large_quotes"] < N_LARGE * 3
+    assert got["restored"] == N_LARGE
+    assert got["quotes_ok"] and got["sides_ok"] and got["raw_ok"]
+    assert got["trace_peak_mb"] < TRACE_BUDGET_MB, f"tracemalloc peak {got['trace_peak_mb']:.1f} MB"
+    assert got["rss_mb"] < RSS_BUDGET_MB, f"steady RSS {got['rss_mb']:.1f} MB"
