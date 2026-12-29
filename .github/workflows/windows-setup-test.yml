@@ -14,22 +14,24 @@ jobs:
     timeout-minutes: 15
     steps:
       # 稀疏检出，避开 Windows 不能写的 data/kline/CON.csv；安装脚本仍走原来的 git clone / 更新。
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.event.pull_request.head.sha }}
-          sparse-checkout: |
-            scripts
-            quant_lab
-            windows
-            shared
-          sparse-checkout-cone-mode: true
+      - name: authenticated sparse checkout
+        shell: powershell
+        env:
+          REF: ${{ github.head_ref }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          git -c core.protectNTFS=false clone --depth 1 --filter=blob:none --sparse --branch $env:REF "https://x-access-token:$($env:GITHUB_TOKEN)@github.com/uscrecycling-bit/git.git" src
+          if ($LASTEXITCODE -ne 0) { throw "checkout failed" }
+          git -C src sparse-checkout set scripts quant_lab windows shared
+          if ($LASTEXITCODE -ne 0) { throw "sparse checkout failed" }
+          git -C src remote set-url origin https://github.com/uscrecycling-bit/git.git
       - name: 安装两遍（第二遍等于更新）
         shell: powershell
         env:
           REF: ${{ github.head_ref }}
           GITHUB_TOKEN: ${{ github.token }}
         run: |
-          $f = Join-Path (Get-Location) "windows\setup.ps1"
+          $f = Join-Path (Get-Location) "src\windows\setup.ps1"
           foreach ($i in 1, 2) {
             powershell -NoProfile -ExecutionPolicy Bypass -File $f -Home2 C:\sqrc -Ref $env:REF -Test
             if ($LASTEXITCODE -ne 0) { throw "install pass $i failed" }

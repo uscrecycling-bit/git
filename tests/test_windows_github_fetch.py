@@ -45,12 +45,14 @@ def test_fetch_helper_retries_429_and_5xx_with_optional_token():
 
 
 def test_windows_workflows_checkout_or_use_token_instead_of_bare_raw_download():
-    assert "actions/checkout@v4" in WINDOW_WF
+    assert "core.protectNTFS=false" in WINDOW_WF
     assert "GITHUB_TOKEN" in WINDOW_WF
+    assert "x-access-token" in WINDOW_WF
     assert "SQRC_FROM_DIR" in WINDOW_WF
     assert "irm \"https://raw.githubusercontent.com" not in WINDOW_WF
-    assert "actions/checkout@v4" in SETUP_WF
+    assert "core.protectNTFS=false" in SETUP_WF
     assert "GITHUB_TOKEN" in SETUP_WF
+    assert "x-access-token" in SETUP_WF
     assert "sparse-checkout" in WINDOW_WF and "sparse-checkout" in SETUP_WF
     # 原来的安装、打开、更新检查都还在
     assert "install failed" in WINDOW_WF
