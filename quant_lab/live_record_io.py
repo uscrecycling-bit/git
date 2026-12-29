@@ -660,12 +660,16 @@ def compress_finished_shard(directory: str | Path, day: str, hour: str, part: in
         dest = folder / f"{stem}.{codec}"
         tmp = folder / f"{stem}.{codec}.tmp"
         try:
-            tmp.write_bytes(blob)
+            with tmp.open("wb") as fh:
+                fh.write(blob)
+                fh.flush()
+                os.fsync(fh.fileno())
             restored = _decompress_bytes(tmp.read_bytes(), codec)
             if _sha256(restored) != _sha256(payload):
                 tmp.unlink(missing_ok=True)
                 return False
-            os.replace(tmp, dest)
+            # Replace dest in place. Never unlink the previous .zst/.gz first.
+            _fsync_replace(tmp, dest)
             # Re-read dest and verify again before deleting the plain shard.
             check = _decompress_bytes(dest.read_bytes(), codec)
             if _sha256(check) != _sha256(payload):
@@ -799,11 +803,33 @@ def append_day_records(directory: str | Path, day: str, records: list[dict]) -> 
     return written
 
 
-def _write_hour_plain(path: Path, payload: bytes) -> None:
+def _fsync_replace(tmp: Path, dest: Path) -> None:
+    """Flush tmp to disk, then atomically replace dest. Never delete dest first."""
+    with tmp.open("rb") as fh:
+        os.fsync(fh.fileno())
+    os.replace(tmp, dest)
+    try:
+        dirfd = os.open(str(dest.parent), os.O_RDONLY)
+        try:
+            os.fsync(dirfd)
+        finally:
+            os.close(dirfd)
+    except OSError:
+        pass
+
+
+def _atomic_write_bytes(path: Path, payload: bytes) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(path.name + ".tmp")
-    tmp.write_bytes(payload)
-    os.replace(tmp, path)
+    with tmp.open("wb") as fh:
+        fh.write(payload)
+        fh.flush()
+        os.fsync(fh.fileno())
+    _fsync_replace(tmp, path)
+
+
+def _write_hour_plain(path: Path, payload: bytes) -> None:
+    _atomic_write_bytes(path, payload)
 
 
 def _write_hour_compressed(folder: Path, hour: str, payload: bytes) -> None:
@@ -835,12 +861,12 @@ def write_day_records(directory: str | Path, day: str, records: list[dict]) -> i
         for hour, rows in grouped.items():
             payload = _encode_lines(rows)
             if hour_is_open(day, hour):
-                # Drop a stale compressed copy of the still-open hour.
+                _write_hour_plain(hourly / f"{hour}.jsonl", payload)
+                # Drop a stale compressed copy only after the plain replacement is durable.
                 for suffix in (".jsonl.zst", ".jsonl.gz"):
                     stale = hourly / f"{hour}{suffix}"
                     if stale.is_file():
                         stale.unlink()
-                _write_hour_plain(hourly / f"{hour}.jsonl", payload)
             else:
                 _write_hour_compressed(hourly, hour, payload)
         (hourly / _FULL_MARK).write_text("1\n", encoding="utf-8")
