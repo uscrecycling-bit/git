@@ -47,8 +47,8 @@ class Server:
             c.recv(4096)
             # 订阅确认和第一笔成交紧挨着到：不能丢第一笔
             c.sendall(frame([{"T": "subscription"}]) + b"".join(frame([trade(i)]) for i in range(min(self.n, 5))))
-            for i in range(5, self.n):
-                c.sendall(frame([trade(i)]))
+            # 整块发出：服务器线程和忙线程同在测试进程里，一条条发会被测试自己拖慢，量的就不是收数据了
+            c.sendall(b"".join(frame([trade(i)]) for i in range(5, self.n)))
             if self.close_after:
                 c.close()
                 return
