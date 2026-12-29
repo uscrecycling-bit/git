@@ -1,12 +1,14 @@
 """Versioned OCIM-01 private archive tables. Never overwrites the 19-col CSV."""
 from __future__ import annotations
 
+import gc
 import gzip
 import hashlib
 import io
 import json
 import os
 import re
+import tempfile
 from pathlib import Path
 
 from quant_lab.ocim_v3.constants import PRODUCTION_WEIGHT
@@ -33,6 +35,7 @@ DEFAULT_MAX_SHARD_BYTES = 45 * 1024 * 1024
 HARD_MAX_SHARD_BYTES = 50 * 1024 * 1024  # files must stay strictly below 50 MB
 PARQUET_COMPRESSION = "zstd"
 PARQUET_COMPRESSION_LEVEL = 9
+PARQUET_ROW_CHUNK = 75_000  # stream row groups; keeps peak RAM to one chunk, not 1.2M rows
 _JSONL_PART_NAME = re.compile(r"^(?P<day>\d{4}-\d{2}-\d{2})\.part(?P<n>\d+)\.jsonl\.gz$")
 _PARQUET_PART_NAME = re.compile(r"^(?P<day>\d{4}-\d{2}-\d{2})\.part(?P<n>\d+)\.parquet$")
 _PART_NAME = _JSONL_PART_NAME  # backward-compatible alias used by jsonl helpers
@@ -49,7 +52,20 @@ def sha256_bytes(data: bytes) -> str:
 
 
 def sha256_file(path: Path) -> str:
-    return sha256_bytes(Path(path).read_bytes())
+    digest = hashlib.sha256()
+    with Path(path).open("rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def sha256_concat_files(paths: list[Path]) -> str:
+    digest = hashlib.sha256()
+    for path in paths:
+        with Path(path).open("rb") as fh:
+            for chunk in iter(lambda: fh.read(1 << 20), b""):
+                digest.update(chunk)
+    return digest.hexdigest()
 
 
 def _atomic_write(path: Path, data: bytes) -> None:
@@ -234,31 +250,77 @@ def _ordered_keys(rows: list[dict]) -> list[str]:
     return keys
 
 
-def rows_to_arrow_table(rows: list[dict]):
-    """Encode OCIM rows as Arrow. Nested / mixed columns become JSON strings."""
-    pa, _pq = require_pyarrow()
-    keys = _ordered_keys(rows)
+def _infer_row_schema(rows: list[dict]) -> dict:
+    """Scan rows once for column order, storage kinds, and whether keys are uniform."""
+    keys: list[str] = []
+    seen: set[str] = set()
+    kinds: dict[str, set[str]] = {}
+    uniform_keys = True
+    first_keys: list[str] | None = None
+    for row in rows:
+        row_keys = list(row.keys())
+        if first_keys is None:
+            first_keys = row_keys
+        elif row_keys != first_keys:
+            uniform_keys = False
+        for key, value in row.items():
+            if key not in seen:
+                seen.add(key)
+                keys.append(key)
+            kind = _scalar_kind(value)
+            if kind is not None:
+                kinds.setdefault(key, set()).add(kind)
     json_columns: list[str] = []
+    storage: dict[str, str] = {}
+    for key in keys:
+        present = kinds.get(key) or set()
+        if not present:
+            storage[key] = "null"
+        elif present == {"bool"}:
+            storage[key] = "bool"
+        elif present == {"int"}:
+            storage[key] = "int"
+        elif present == {"float"}:
+            storage[key] = "float"
+        elif present == {"str"}:
+            storage[key] = "str"
+        else:
+            storage[key] = "json"
+            json_columns.append(key)
+    if not rows:
+        uniform_keys = True
+    return {
+        "keys": keys,
+        "storage": storage,
+        "json_columns": json_columns,
+        "uniform_keys": uniform_keys,
+    }
+
+
+def _rows_chunk_to_table(rows: list[dict], schema_info: dict):
+    """Encode one row chunk with a schema inferred from the full table."""
+    pa, _pq = require_pyarrow()
+    keys: list[str] = list(schema_info["keys"])
+    json_columns: list[str] = list(schema_info["json_columns"])
+    storage: dict[str, str] = schema_info["storage"]
     arrays = []
     names = []
     for key in keys:
         values = [row[key] if key in row else None for row in rows]
-        storage = _column_storage([row[key] for row in rows if key in row])
+        kind = storage.get(key) or "null"
         names.append(key)
-        if storage == "json":
-            json_columns.append(key)
+        if kind == "json":
             encoded = [None if key not in row or row[key] is None else _json_dumps(row[key]) for row in rows]
             arrays.append(pa.array(encoded, type=pa.string()))
-        elif storage == "bool":
+        elif kind == "bool":
             arrays.append(pa.array(values, type=pa.bool_()))
-        elif storage == "int":
+        elif kind == "int":
             arrays.append(pa.array(values, type=pa.int64()))
-        elif storage == "float":
+        elif kind == "float":
             arrays.append(pa.array(values, type=pa.float64()))
         else:
             arrays.append(pa.array(values, type=pa.string()))
-    uniform_keys = bool(rows) and all(list(row.keys()) == keys for row in rows)
-    if rows and not uniform_keys:
+    if rows and not schema_info["uniform_keys"]:
         names.append(_OCIM_KEYS_COL)
         arrays.append(pa.array([_json_dumps(list(row.keys())) for row in rows], type=pa.string()))
     table = pa.Table.from_arrays(arrays, names=names) if names else pa.table({})
@@ -267,6 +329,11 @@ def rows_to_arrow_table(rows: list[dict]):
     meta[_OCIM_SCHEMA_META] = SCHEMA_VERSION.encode("utf-8")
     meta[_OCIM_ROW_KEYS_META] = _json_dumps(keys).encode("utf-8")
     return table.replace_schema_metadata(meta)
+
+
+def rows_to_arrow_table(rows: list[dict]):
+    """Encode OCIM rows as Arrow. Nested / mixed columns become JSON strings."""
+    return _rows_chunk_to_table(rows, _infer_row_schema(rows))
 
 
 def arrow_table_to_rows(table) -> list[dict]:
@@ -292,40 +359,95 @@ def arrow_table_to_rows(table) -> list[dict]:
     return out
 
 
-def _parquet_blob(rows: list[dict]) -> bytes:
-    pa, pq = require_pyarrow()
-    table = rows_to_arrow_table(rows)
+def _column_encodings(schema) -> dict:
+    pa, _pq = require_pyarrow()
     encodings = {}
-    for field in table.schema:
+    for field in schema:
         if pa.types.is_integer(field.type):
             encodings[field.name] = "DELTA_BINARY_PACKED"
         elif pa.types.is_floating(field.type):
             encodings[field.name] = "BYTE_STREAM_SPLIT"
+    return encodings
+
+
+def _parquet_write_kwargs(schema) -> dict:
+    encodings = _column_encodings(schema)
+    return {
+        "compression": PARQUET_COMPRESSION,
+        "compression_level": PARQUET_COMPRESSION_LEVEL,
+        "use_dictionary": False,
+        "write_statistics": True,
+        "column_encoding": encodings or None,
+    }
+
+
+def _parquet_blob(rows: list[dict]) -> bytes:
+    pa, pq = require_pyarrow()
+    table = rows_to_arrow_table(rows)
     buf = io.BytesIO()
-    pq.write_table(
-        table,
-        buf,
-        compression=PARQUET_COMPRESSION,
-        compression_level=PARQUET_COMPRESSION_LEVEL,
-        use_dictionary=False,
-        write_statistics=True,
-        column_encoding=encodings or None,
-    )
+    pq.write_table(table, buf, **_parquet_write_kwargs(table.schema))
     return buf.getvalue()
+
+
+def iter_parquet_rows(path: Path, *, batch_size: int | None = None):
+    """Yield OCIM rows from a Parquet file without materializing the full Arrow table."""
+    path = Path(path)
+    if not path.is_file():
+        return
+    pa, pq = require_pyarrow()
+    size = PARQUET_ROW_CHUNK if batch_size is None else int(batch_size)
+    reader = pq.ParquetFile(path)
+    for batch in reader.iter_batches(batch_size=max(1, size)):
+        table = pa.Table.from_batches([batch])
+        yield from arrow_table_to_rows(table)
+        del table
 
 
 def read_parquet_file(path: Path) -> list[dict]:
     path = Path(path)
     if not path.is_file():
         return []
-    _pa, pq = require_pyarrow()
-    return arrow_table_to_rows(pq.read_table(path))
+    return list(iter_parquet_rows(path))
+
+
+def write_parquet_rows(path: Path, rows: list[dict], *, chunk_size: int | None = None) -> None:
+    """Stream row-group chunks to a Parquet file on disk. Does not keep a full table or blob in RAM."""
+    pa, pq = require_pyarrow()
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    chunk = PARQUET_ROW_CHUNK if chunk_size is None else max(1, int(chunk_size))
+    tmp = path.with_name(path.name + ".tmp")
+    schema_info = _infer_row_schema(rows)
+    writer = None
+    try:
+        if not rows:
+            table = _rows_chunk_to_table([], schema_info)
+            pq.write_table(table, tmp, **_parquet_write_kwargs(table.schema))
+        else:
+            for start in range(0, len(rows), chunk):
+                table = _rows_chunk_to_table(rows[start:start + chunk], schema_info)
+                if writer is None:
+                    writer = pq.ParquetWriter(str(tmp), table.schema, **_parquet_write_kwargs(table.schema))
+                writer.write_table(table)
+                del table
+            if writer is not None:
+                writer.close()
+                writer = None
+        os.replace(tmp, path)
+    except Exception:
+        if writer is not None:
+            try:
+                writer.close()
+            except Exception:
+                pass
+        if tmp.exists():
+            tmp.unlink()
+        raise
 
 
 def write_parquet_file(path: Path, rows: list[dict]) -> str:
-    blob = _parquet_blob(rows)
-    _atomic_write(path, blob)
-    return sha256_bytes(blob)
+    write_parquet_rows(path, rows)
+    return sha256_file(path)
 
 
 def read_day_parquet(directory: str | Path, day: str) -> list[dict]:
@@ -413,6 +535,104 @@ def shard_parquet_blobs(rows: list[dict], max_shard_bytes: int | None = None) ->
     return _shard_blobs(rows, _parquet_blob, _parquet_blob([]), max_shard_bytes)
 
 
+def _parquet_payload_size(rows: list[dict]) -> int:
+    """Measure compressed Parquet size of a candidate shard without retaining the blob."""
+    fd, name = tempfile.mkstemp(prefix="ocim-shard-", suffix=".parquet")
+    os.close(fd)
+    path = Path(name)
+    try:
+        write_parquet_rows(path, rows)
+        return path.stat().st_size
+    finally:
+        try:
+            path.unlink()
+        except FileNotFoundError:
+            pass
+
+
+def _largest_fit_end_measured(rows: list[dict], start: int, max_bytes: int) -> int:
+    """Largest end index whose on-disk Parquet payload is <= max_bytes."""
+    n = len(rows)
+    one = _parquet_payload_size(rows[start:start + 1])
+    if one > max_bytes:
+        return start + 1
+    fit = start + 1
+    step = 1
+    while fit < n:
+        trial = min(n, fit + step)
+        if _parquet_payload_size(rows[start:trial]) <= max_bytes:
+            fit = trial
+            if fit == n:
+                return n
+            step *= 2
+            continue
+        lo, hi = fit, trial
+        while lo + 1 < hi:
+            mid = (lo + hi) // 2
+            if _parquet_payload_size(rows[start:mid]) <= max_bytes:
+                lo = mid
+            else:
+                hi = mid
+        return lo
+    return n
+
+
+def _write_parquet_shards_from_rows(
+    directory: Path,
+    day: str,
+    rows: list[dict],
+    cap: int,
+) -> list[Path]:
+    """Pack already-decoded rows into .partNNN.parquet files, measuring real compressed size."""
+    written: list[Path] = []
+    start = 0
+    n = len(rows)
+    parts: list[Path] = []
+    tmp_dir = Path(tempfile.mkdtemp(prefix="ocim-parts-", dir=str(directory)))
+    try:
+        index = 1
+        while start < n:
+            end = _largest_fit_end_measured(rows, start, cap)
+            if end <= start:
+                raise RuntimeError("shard packer made no progress")
+            tmp_path = tmp_dir / f"part{index:03d}.parquet"
+            write_parquet_rows(tmp_path, rows[start:end])
+            size = tmp_path.stat().st_size
+            if size >= HARD_MAX_SHARD_BYTES:
+                raise RuntimeError(f"compressed shard is {size} bytes; hard limit is < {HARD_MAX_SHARD_BYTES}")
+            parts.append(tmp_path)
+            start = end
+            index += 1
+        width = max(3, len(str(len(parts))))
+        for i, tmp_path in enumerate(parts, start=1):
+            path = _part_path(directory, day, i, width, "parquet")
+            os.replace(tmp_path, path)
+            written.append(path)
+        return written
+    finally:
+        for leftover in tmp_dir.glob("*"):
+            try:
+                leftover.unlink()
+            except FileNotFoundError:
+                pass
+        try:
+            tmp_dir.rmdir()
+        except OSError:
+            pass
+
+
+def _split_parquet_file_if_needed(src: Path, directory: Path, day: str, rows: list[dict], cap: int) -> list[Path]:
+    """Keep a single `<day>.parquet` when it fits; otherwise write measured shards."""
+    src = Path(src)
+    size = src.stat().st_size
+    if size <= cap:
+        dest = directory / f"{day}.parquet"
+        os.replace(src, dest)
+        return [dest]
+    src.unlink()
+    return _write_parquet_shards_from_rows(directory, day, rows, cap)
+
+
 def _part_path(directory: Path, day: str, index: int, width: int, suffix: str) -> Path:
     return directory / f"{day}.part{index:0{width}d}.{suffix}"
 
@@ -456,12 +676,11 @@ def _write_day_groups(
     for stale in stale_paths:
         if stale.name not in keep and stale.is_file():
             stale.unlink()
-    concat = b"".join(path.read_bytes() for path in written)
     rel_paths = [str(path.relative_to(directory.parent)) for path in written]
     return {
         "path": rel_paths[0],
         "paths": rel_paths,
-        "sha256": sha256_bytes(concat) if len(written) > 1 else shards_meta[0]["sha256"],
+        "sha256": sha256_concat_files(written) if len(written) > 1 else shards_meta[0]["sha256"],
         "rows": len(rows),
         "bytes": sum(item["bytes"] for item in shards_meta),
         "sharded": len(written) > 1,
@@ -493,6 +712,39 @@ def write_day_jsonl(
     return meta
 
 
+def _parquet_row_count(path: Path) -> int:
+    _pa, pq = require_pyarrow()
+    return int(pq.ParquetFile(path).metadata.num_rows)
+
+
+def _archive_row_count(path: Path) -> int:
+    if path.name.endswith(".parquet"):
+        return _parquet_row_count(path)
+    return len(read_jsonl_gz(path))
+
+
+def _day_table_meta(directory: Path, day: str, written: list[Path], rows: list[dict]) -> dict:
+    shards_meta = []
+    for path in written:
+        shards_meta.append({
+            "path": path.name,
+            "sha256": sha256_file(path),
+            "bytes": path.stat().st_size,
+            "rows": _archive_row_count(path),
+        })
+    rel_paths = [str(path.relative_to(directory.parent)) for path in written]
+    return {
+        "path": rel_paths[0],
+        "paths": rel_paths,
+        "sha256": sha256_concat_files(written) if len(written) > 1 else shards_meta[0]["sha256"],
+        "rows": len(rows),
+        "bytes": sum(item["bytes"] for item in shards_meta),
+        "sharded": len(written) > 1,
+        "shards": shards_meta,
+        "format": "parquet",
+    }
+
+
 def write_day_parquet(
     directory: str | Path,
     day: str,
@@ -503,19 +755,24 @@ def write_day_parquet(
     """Write a daily table as Parquet; drop obsolete Parquet and legacy jsonl.gz names."""
     directory = Path(directory)
     day = str(day)[:10]
-    groups = shard_parquet_blobs(rows, max_shard_bytes)
+    cap = normalize_max_shard_bytes(max_shard_bytes)
+    directory.mkdir(parents=True, exist_ok=True)
     stale = [*list_day_parquet_paths(directory, day), *list_day_jsonl_paths(directory, day)]
-    meta = _write_day_groups(
-        directory,
-        day,
-        rows,
-        groups,
-        single_name=f"{day}.parquet",
-        suffix="parquet",
-        stale_paths=stale,
-    )
-    meta["format"] = "parquet"
-    return meta
+    tmp = directory / f".{day}.parquet.writing"
+    if tmp.exists():
+        tmp.unlink()
+    try:
+        write_parquet_rows(tmp, rows)
+        written = _split_parquet_file_if_needed(tmp, directory, day, rows, cap)
+    except Exception:
+        if tmp.exists():
+            tmp.unlink()
+        raise
+    keep = {path.name for path in written}
+    for stale_path in stale:
+        if stale_path.name not in keep and stale_path.is_file():
+            stale_path.unlink()
+    return _day_table_meta(directory, day, written, rows)
 
 
 def quality_summary(trades: list[dict], quotes: list[dict], matches: list[dict], coverage: dict | None = None) -> dict:
@@ -629,10 +886,28 @@ def merge_rows(old: list[dict], new: list[dict], key_fn, prefer) -> list[dict]:
     return out
 
 
+def _iter_archive_rows(path: Path):
+    if path.name.endswith(".parquet"):
+        yield from iter_parquet_rows(path)
+        return
+    yield from read_jsonl_gz(path)
+
+
 def _read_archive_path(path: Path) -> list[dict]:
     if path.name.endswith(".parquet"):
         return read_parquet_file(path)
     return read_jsonl_gz(path)
+
+
+def _archive_rows_equal(paths: list[Path], rows: list[dict]) -> bool:
+    idx = 0
+    n = len(rows)
+    for path in paths:
+        for row in _iter_archive_rows(path):
+            if idx >= n or row != rows[idx]:
+                return False
+            idx += 1
+    return idx == n
 
 
 def _load_merged_day(directory: Path, day: str, key_fn, prefer) -> list[dict]:
@@ -653,8 +928,8 @@ def _assert_shard_sizes(root: Path, day: str, max_shard_bytes: int) -> None:
             size = path.stat().st_size
             if size >= HARD_MAX_SHARD_BYTES:
                 raise RuntimeError(f"{path} is {size} bytes; OCIM shards must stay < {HARD_MAX_SHARD_BYTES}")
-            rows = _read_archive_path(path)
-            if size > cap and len(rows) > 1:
+            n_rows = _archive_row_count(path)
+            if size > cap and n_rows > 1:
                 raise RuntimeError(f"{path} is {size} bytes; exceeds shard cap {cap}")
 
 
@@ -673,12 +948,9 @@ def _existing_matches_plan(root: Path, name: str, day: str, rows: list[dict], fm
         single_name = f"{day}.jsonl.gz"
     if not existing:
         return False
-    loaded = []
-    for path in existing:
-        loaded.extend(_read_archive_path(path))
-    if loaded != rows:
+    if not _archive_rows_equal(existing, rows):
         return False
-    if any(path.stat().st_size > cap and len(_read_archive_path(path)) > 1 for path in existing):
+    if any(path.stat().st_size > cap and _archive_row_count(path) > 1 for path in existing):
         return False
     if (root / name / single_name).is_file() and any(path.name != single_name for path in existing):
         return False
@@ -708,9 +980,13 @@ def write_archive(
     combos_dir = root / "option_ocim_combos"
     if any(_day_has_table(root, table, day) for table in JSONL_TABLES):
         trades = merge_rows(_load_merged_day(trades_dir, day, _trade_merge_key, _prefer_trade), trades, _trade_merge_key, _prefer_trade)
+        gc.collect()
         quotes = merge_rows(_load_merged_day(quotes_dir, day, _quote_merge_key, lambda old, new: new), quotes, _quote_merge_key, lambda old, new: new)
+        gc.collect()
         matches = merge_rows(_load_merged_day(match_dir, day, _match_merge_key, _prefer_match), matches, _match_merge_key, _prefer_match)
+        gc.collect()
         combos = merge_rows(_load_merged_day(combos_dir, day, _combo_merge_key, _prefer_combo), combos, _combo_merge_key, _prefer_combo)
+        gc.collect()
     quality = quality_summary(trades, quotes, matches, coverage)
     planned = {
         "option_ocim_trades": trades,
@@ -738,8 +1014,11 @@ def write_archive(
             pass
 
     files = {}
-    for name, rows in planned.items():
+    for name in JSONL_TABLES:
+        rows = planned.pop(name)
         files[name] = writer(root / name, day, rows, max_shard_bytes=cap)
+        del rows
+        gc.collect()
     q_sum = write_json(quality_path, quality_obj)
     files["option_ocim_quality"] = {"path": str(quality_path.relative_to(root)), "sha256": q_sum, "rows": 1}
     manifest = {
@@ -785,4 +1064,21 @@ def quote_window(events: list[dict], trade: dict, window_ns: int = 2_000_000_000
             row = dict(ev)
             row["window"] = "pre" if int(ev["quote_ts"]) <= int(ts) else "post_diagnostic"
             out.append(row)
+    return out
+
+
+def index_quotes_by_symbol(events: list[dict]) -> dict[str, list[dict]]:
+    indexed: dict[str, list[dict]] = {}
+    for ev in events:
+        indexed.setdefault(ev.get("symbol"), []).append(ev)
+    return indexed
+
+
+def quote_windows(events: list[dict], trades: list[dict], window_ns: int = 2_000_000_000) -> list[dict]:
+    """Same rows as calling quote_window per trade, indexed by symbol so 1.2M trades stay linear."""
+    indexed = index_quotes_by_symbol(events)
+    out: list[dict] = []
+    for trade in trades:
+        symbol = trade.get("symbol")
+        out.extend(quote_window(indexed.get(symbol, []), trade, window_ns))
     return out
