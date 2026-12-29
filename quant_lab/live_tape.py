@@ -60,19 +60,24 @@ try:
         is_subthreshold_candidate,
         append_jsonl as append_ocim01_jsonl,
         load_jsonl as load_ocim01_jsonl,
+        iter_jsonl as iter_ocim01_jsonl,
         record_key as ocim01_record_key,
         sidecar_path as ocim01_sidecar_path,
         write_jsonl as write_ocim01_jsonl,
     )
     from quant_lab.ocim_v3.constants import PRODUCTION_WEIGHT as OCIM01_WEIGHT
+    from quant_lab.ocim_v3.disk_book import DiskOcimBook, is_large_record
     HAS_OCIM01 = OCIM01_WEIGHT == 0.0
 except Exception:  # pragma: no cover
     RecordBook = None
+    DiskOcimBook = None
+    is_large_record = None
     build_record = None
     default_ocim01_dir = None
     is_subthreshold_candidate = None
     append_ocim01_jsonl = None
     load_ocim01_jsonl = None
+    iter_ocim01_jsonl = None
     ocim01_record_key = None
     ocim01_sidecar_path = None
     write_ocim01_jsonl = None
@@ -1488,7 +1493,7 @@ class Tape:
         self.persisted_nbbo: dict[str, dict] = {}
         self.pit: dict[str, list] = defaultdict(list)  # PIT IV/Greeks snapshots, quote_ts ordered
         self.rest_fallback_quotes: dict[str, dict] = {}
-        self.ocim01 = RecordBook() if HAS_OCIM01 and RecordBook else None
+        self.ocim01 = DiskOcimBook(self) if HAS_OCIM01 and DiskOcimBook else (RecordBook() if HAS_OCIM01 and RecordBook else None)
         self._ocim01_saved_at = 0.0
         self._ocim01_loaded_day = None
         self._ocim01_persisted_keys: set[tuple] = set()
@@ -1740,7 +1745,7 @@ class Tape:
                 todo.append(row)
                 seen.add(self._rest_snapshot_trade_key(row.get("symbol"), row.get("ns"), row.get("price"), row.get("size")))
         if self.ocim01 is not None:
-            for rec in self.ocim01.values():
+            for rec in self._ocim_live_records():
                 symbol, ns, price, size = rec.get("symbol"), rec.get("execution_ts"), rec.get("price"), rec.get("size")
                 if not symbol or ns is None or price is None or size is None:
                     continue
@@ -1825,7 +1830,14 @@ class Tape:
                 continue
             by_key[(row["symbol"], int(row["ns"]), float(row["price"]), int(row["size"]))] = row
         n = 0
-        for rec in self.ocim01.values():
+        live_recs = self._ocim_live_records()
+        by_live = {}
+        for rec in live_recs:
+            symbol, ns, price, size = rec.get("symbol"), rec.get("execution_ts"), rec.get("price"), rec.get("size")
+            if not symbol or ns is None or price is None or size is None:
+                continue
+            by_live[(symbol, int(ns), float(price), int(size))] = rec
+        for rec in live_recs:
             symbol, ns, price, size = rec.get("symbol"), rec.get("execution_ts"), rec.get("price"), rec.get("size")
             if not symbol or ns is None or price is None or size is None:
                 continue
@@ -1857,6 +1869,10 @@ class Tape:
             if row.get("underlying_price") is not None:
                 rec["underlying_price"] = row.get("underlying_price")
             rec["greeks_source"] = row.get("greeks_source") or row.get("quote_source") or REST_SNAPSHOT_SOURCE
+            if hasattr(self.ocim01, "upsert"):
+                stored = self.ocim01.upsert(rec)
+                if hasattr(self.ocim01, "remember_large"):
+                    self.ocim01.remember_large(stored)
             n += 1
         if n:
             self._ocim01_dirty = True
@@ -1867,7 +1883,8 @@ class Tape:
         if self.replay_history or self.ocim01 is None:
             return 0
         saved = {}
-        for rec in self.ocim01.values():
+        rest_rows = self.ocim01.rest_fallback_records() if hasattr(self.ocim01, "rest_fallback_records") else self.ocim01.values()
+        for rec in rest_rows:
             if rec.get("quote_source") != REST_SNAPSHOT_SOURCE:
                 continue
             symbol, ns, price, size = rec.get("symbol"), rec.get("execution_ts"), rec.get("price"), rec.get("size")
@@ -2309,9 +2326,57 @@ class Tape:
             return None
         return Path(self.nbbo_dir) / f"{day}.jsonl"
 
+    def _nbbo_keep_large(self, row: dict) -> bool:
+        try:
+            premium = float(row.get("price") or 0.0) * float(row.get("size") or 0.0) * 100.0
+        except (TypeError, ValueError):
+            return False
+        return premium >= of.BIG
+
+    def _ocim_disk_book(self):
+        book = self.ocim01
+        return book if book is not None and hasattr(book, "large_records") else None
+
+    def _ocim_live_records(self) -> list[dict]:
+        """Pending writes plus compact large-order quotes. Never materializes the day file."""
+        book = self.ocim01
+        if book is None:
+            return []
+        if hasattr(book, "pending") and hasattr(book, "large_records"):
+            out = list(book.pending())
+            seen = {
+                self._trade_match_key(r.get("symbol"), r.get("execution_ts"), r.get("price"), r.get("size"))
+                for r in out
+            }
+            for rec in book.large_records():
+                key = self._trade_match_key(rec.get("symbol"), rec.get("execution_ts"), rec.get("price"), rec.get("size"))
+                if key not in seen:
+                    out.append(rec)
+            return out
+        return list(book.values())
+
+    def iter_ocim01_raw(self, ticker: str | None = None, symbol: str | None = None):
+        """On-demand raw OCIM-01 read from disk. Does not cache the day in memory."""
+        book = self._ocim_disk_book()
+        if book is not None:
+            yield from book.iter_disk(ticker=ticker, symbol=symbol)
+            return
+        path = self.ocim01_path(self.opt_day)
+        if path is None or iter_ocim01_jsonl is None:
+            return
+        want_ticker = str(ticker).upper() if ticker else None
+        for rec in iter_ocim01_jsonl(path):
+            if symbol and rec.get("symbol") != symbol:
+                continue
+            if want_ticker:
+                und = str(rec.get("underlying") or "").upper()
+                if und != want_ticker and not str(rec.get("symbol") or "").startswith(want_ticker):
+                    continue
+            yield rec
+
     def load_nbbo_sidecar(self, day: str | None = None) -> int:
         path = self.nbbo_sidecar_path(day)
-        self.persisted_nbbo = nbbo.load_records(path) if path else {}
+        self.persisted_nbbo = nbbo.load_records(path, keep=self._nbbo_keep_large) if path else {}
         self.merge_ocim01_quotes_into_nbbo()
         return len(self.persisted_nbbo)
 
@@ -2320,7 +2385,8 @@ class Tape:
         if self.ocim01 is None:
             return 0
         added = 0
-        for rec in self.ocim01.values():
+        source = self.ocim01.large_records() if hasattr(self.ocim01, "large_records") else self.ocim01.values()
+        for rec in source:
             if rec.get("quote_quality") not in (None, "CAUSAL_OK") and rec.get("bid") is None:
                 continue
             symbol, ns, price, size = rec.get("symbol"), rec.get("execution_ts"), rec.get("price"), rec.get("size")
@@ -2391,7 +2457,8 @@ class Tape:
         if self.ocim01 is None:
             self._ocim01_quote_index = index
             return 0
-        for rec in self.ocim01.values():
+        source = self.ocim01.large_records() if hasattr(self.ocim01, "large_records") else self.ocim01.values()
+        for rec in source:
             causal = self._ocim01_causal_quote(rec)
             if not causal:
                 continue
@@ -2471,34 +2538,41 @@ class Tape:
         return n
 
     def load_ocim01_sidecar(self, day: str | None = None) -> int:
-        """Reload today's OCIM-01 JSONL into memory. Never truncates the file."""
-        if not HAS_OCIM01 or self.ocim01 is None or load_ocim01_jsonl is None:
+        """Stream today's OCIM-01 file from disk. Raw records stay on disk."""
+        if not HAS_OCIM01 or self.ocim01 is None:
             return 0
-        path = self.ocim01_path(day)
         day_key = str(day or self.opt_day or "")[:10]
-        rows = []
-        if path is not None and load_ocim01_jsonl is not None:
-            rows = load_ocim01_jsonl(path)
-        if path is None or not rows:
-            self._ocim01_loaded_day = day_key or None
-            if not rows:
-                return 0
+        if day_key and not self.opt_day:
+            self.opt_day = day_key
         loaded = 0
-        with self.ocim01.lock:
-            for rec in rows:
-                if not isinstance(rec, dict):
-                    continue
-                key = ocim01_record_key(rec) if ocim01_record_key else rec.get("event_key")
-                if not key:
-                    continue
-                old = self.ocim01.rows.get(str(key))
-                if old is not None and self._ocim01_causal_quote(old) and not self._ocim01_causal_quote(rec):
+        book = self._ocim_disk_book()
+        if book is not None:
+            if day_key:
+                book._index_ready_day = None
+            loaded = book.rebuild_index() if self.ocim01_dir and day_key else 0
+            book.load_large_from_index()
+        else:
+            path = self.ocim01_path(day)
+            stream = iter_ocim01_jsonl(path) if path is not None and iter_ocim01_jsonl is not None else ()
+            with self.ocim01.lock:
+                for rec in stream:
+                    if not isinstance(rec, dict):
+                        continue
+                    key = ocim01_record_key(rec) if ocim01_record_key else rec.get("event_key")
+                    if not key:
+                        continue
+                    if is_large_record and not is_large_record(rec):
+                        loaded += 1
+                        self._ocim01_persisted_keys.add((str(key), rec.get("quote_quality"), rec.get("bid"), rec.get("ask"), rec.get("record_status")))
+                        continue
+                    old = self.ocim01.rows.get(str(key))
+                    if old is not None and self._ocim01_causal_quote(old) and not self._ocim01_causal_quote(rec):
+                        loaded += 1
+                        continue
+                    self.ocim01.rows[str(key)] = rec
                     loaded += 1
-                    continue
-                self.ocim01.rows[str(key)] = rec
-                loaded += 1
-                self._ocim01_persisted_keys.add((str(key), rec.get("quote_quality"), rec.get("bid"), rec.get("ask"), rec.get("record_status")))
-        self._ocim01_loaded_day = str(day or self.opt_day or "")[:10]
+                    self._ocim01_persisted_keys.add((str(key), rec.get("quote_quality"), rec.get("bid"), rec.get("ask"), rec.get("record_status")))
+        self._ocim01_loaded_day = day_key or None
         self._rebuild_ocim01_quote_index()
         self.merge_ocim01_quotes_into_nbbo()
         return loaded
@@ -2517,7 +2591,8 @@ class Tape:
 
     def _restore_option_prints_from_ocim01_locked(self, prev_allow: bool) -> int:
         found = []
-        for rec in self.ocim01.values():
+        source = self.ocim01.large_records() if hasattr(self.ocim01, "large_records") else self.ocim01.values()
+        for rec in source:
             if rec.get("is_cancel"):
                 continue
             premium = rec.get("premium")
@@ -2606,7 +2681,9 @@ class Tape:
             records.append(rec)
             self.persisted_nbbo[key] = rec
         if HAS_OCIM01 and self.ocim01 is not None:
-            for rec in self.ocim01.values():
+            source = self.ocim01.large_records() if hasattr(self.ocim01, "large_records") else self.ocim01.values()
+            pending = self.ocim01.pending() if hasattr(self.ocim01, "pending") else []
+            for rec in list(source) + list(pending):
                 if rec.get("quote_quality") != "CAUSAL_OK":
                     continue
                 if rec.get("bid") is None or rec.get("ask") is None or rec.get("quote_ts") is None:
@@ -2642,7 +2719,8 @@ class Tape:
                 }
                 seen.add(key)
                 records.append(payload)
-                self.persisted_nbbo[key] = payload
+                if self._nbbo_keep_large(payload):
+                    self.persisted_nbbo[key] = payload
         for key, old in self.persisted_nbbo.items():
             if key not in seen:
                 records.append(old)
@@ -2802,7 +2880,11 @@ class Tape:
         window_ns = 5_000_000  # OCIM V3 PAIR_WINDOW_MS
         out = []
         next_id = -1
-        for rec in self.ocim01.values():
+        if hasattr(self.ocim01, "companion_records"):
+            companion_src = self.ocim01.companion_records(multi_windows, window_ns)
+        else:
+            companion_src = self.ocim01.values()
+        for rec in companion_src:
             flags = rec.get("condition_flags") or {}
             if not (flags.get("multi_leg") or flags.get("stock_tied") or rec.get("below_display_threshold")):
                 continue
@@ -2894,14 +2976,18 @@ class Tape:
         day = str(self.opt_day or "")[:10]
         if self._ocim01_loaded_day != day:
             self.load_ocim01_sidecar(day)
-        new_rows = []
-        for rec in self.ocim01.values():
-            key = ocim01_record_key(rec) if ocim01_record_key else rec.get("event_key")
-            mark = (str(key), rec.get("quote_quality"), rec.get("bid"), rec.get("ask"), rec.get("record_status"))
-            if mark in self._ocim01_persisted_keys:
-                continue
-            new_rows.append(rec)
-            self._ocim01_persisted_keys.add(mark)
+        book = self._ocim_disk_book()
+        if book is not None:
+            new_rows = book.take_pending()
+        else:
+            new_rows = []
+            for rec in self.ocim01.values():
+                key = ocim01_record_key(rec) if ocim01_record_key else rec.get("event_key")
+                mark = (str(key), rec.get("quote_quality"), rec.get("bid"), rec.get("ask"), rec.get("record_status"))
+                if mark in self._ocim01_persisted_keys:
+                    continue
+                new_rows.append(rec)
+                self._ocim01_persisted_keys.add(mark)
         if not new_rows:
             existing = False
             try:
@@ -2909,7 +2995,10 @@ class Tape:
                 existing = bool(self.ocim01_dir and day and day_has_files(self.ocim01_dir, day))
             except Exception:
                 existing = path.is_file() and path.stat().st_size > 0
-            if existing and not self.ocim01.values():
+            pending_empty = True
+            if book is None:
+                pending_empty = not self.ocim01.values()
+            if existing and pending_empty:
                 # Restart raced persist before reload: keep the existing file intact.
                 self._ocim01_saved_at = now
                 return 0
@@ -2921,7 +3010,11 @@ class Tape:
             n = append_day_records(self.ocim01_dir, day, new_rows)
         except Exception:
             # Never fall back to appending the legacy ``<day>.jsonl``.
+            if book is not None:
+                book.restore_pending(new_rows)
             return 0
+        if book is not None:
+            book.index_pending(new_rows)
         self._ocim01_saved_at = now
         self._ocim01_dirty = False
         return n

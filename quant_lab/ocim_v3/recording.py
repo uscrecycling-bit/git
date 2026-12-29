@@ -576,6 +576,33 @@ def write_jsonl(path: Path, records: list[dict]) -> int:
     return len(lines)
 
 
+def iter_jsonl(path: Path):
+    """Stream OCIM-01 JSONL / zstd sidecars one record at a time."""
+    path = Path(path)
+    try:
+        from quant_lab.live_record_io import iter_sidecar
+        yield from iter_sidecar(path)
+        return
+    except Exception:
+        pass
+    if not path.is_file():
+        return
+    try:
+        with path.open("r", encoding="utf-8") as fh:
+            for line in fh:
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    row = json.loads(line)
+                except Exception:
+                    continue
+                if isinstance(row, dict):
+                    yield row
+    except Exception:
+        return
+
+
 def load_jsonl(path: Path) -> list[dict]:
     path = Path(path)
     try:

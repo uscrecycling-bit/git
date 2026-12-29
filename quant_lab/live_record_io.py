@@ -63,19 +63,74 @@ def day_has_files(directory: str | Path, day: str) -> bool:
     return bool(list_day_files(directory, day))
 
 
+def _decode_jsonl_line(line: str) -> dict | None:
+    line = line.strip()
+    if not line:
+        return None
+    try:
+        row = json.loads(line)
+    except Exception:
+        return None
+    return row if isinstance(row, dict) else None
+
+
 def _decode_jsonl_text(text: str) -> list[dict]:
     out: list[dict] = []
     for line in text.splitlines():
-        line = line.strip()
-        if not line:
-            continue
-        try:
-            row = json.loads(line)
-        except Exception:
-            continue
-        if isinstance(row, dict):
+        row = _decode_jsonl_line(line)
+        if row is not None:
             out.append(row)
     return out
+
+
+def _iter_plain_records(path: Path):
+    try:
+        with path.open("r", encoding="utf-8") as fh:
+            for line in fh:
+                row = _decode_jsonl_line(line)
+                if row is not None:
+                    yield row
+    except Exception:
+        return
+
+
+def _iter_zst_records(path: Path):
+    """Stream-decompress JSONL. Never holds the whole day file as one string."""
+    try:
+        import zstandard
+    except Exception:
+        return
+    try:
+        fh = path.open("rb")
+    except Exception:
+        return
+    dctx = zstandard.ZstdDecompressor()
+    buf = ""
+    try:
+        with fh:
+            with dctx.stream_reader(fh, read_across_frames=True) as reader:
+                while True:
+                    try:
+                        chunk = reader.read(1 << 16)
+                    except Exception:
+                        break
+                    if not chunk:
+                        break
+                    buf += chunk.decode("utf-8", errors="ignore")
+                    while True:
+                        nl = buf.find("\n")
+                        if nl < 0:
+                            break
+                        line, buf = buf[:nl], buf[nl + 1 :]
+                        row = _decode_jsonl_line(line)
+                        if row is not None:
+                            yield row
+    except Exception:
+        pass
+    if buf.strip():
+        row = _decode_jsonl_line(buf)
+        if row is not None:
+            yield row
 
 
 def _read_plain(path: Path) -> list[dict]:
@@ -129,11 +184,28 @@ def load_path(path: str | Path) -> list[dict]:
     return _read_plain(path)
 
 
+def iter_path_records(path: str | Path):
+    """Yield records from one sidecar file without loading the whole file."""
+    path = Path(path)
+    if not path.is_file():
+        return
+    if path.name.endswith(".jsonl.zst"):
+        yield from _iter_zst_records(path)
+        return
+    yield from _iter_plain_records(path)
+
+
 def load_day_records(directory: str | Path, day: str) -> list[dict]:
     rows: list[dict] = []
     for path in list_day_files(directory, day):
         rows.extend(load_path(path))
     return rows
+
+
+def iter_day_records(directory: str | Path, day: str):
+    """Yield a day's records file by file, line by line."""
+    for path in list_day_files(directory, day):
+        yield from iter_path_records(path)
 
 
 def load_sidecar(path: str | Path) -> list[dict]:
@@ -153,6 +225,32 @@ def load_sidecar(path: str | Path) -> list[dict]:
                 rows.extend(load_path(item))
             return rows
     return load_path(path)
+
+
+def iter_sidecar(path: str | Path):
+    """Stream a sidecar given the legacy ``<day>.jsonl`` path or a directory file."""
+    path = Path(path)
+    name = path.name
+    m = _PART_RE.match(name) or re.match(r"^(?P<day>\d{4}-\d{2}-\d{2})\.jsonl$", name)
+    if m and path.parent.is_dir():
+        day = m.group("day") if "day" in m.groupdict() else name[:10]
+        files = list_day_files(path.parent, day)
+        if files:
+            for item in files:
+                yield from iter_path_records(item)
+            return
+    yield from iter_path_records(path)
+
+
+def day_fingerprint(directory: str | Path, day: str) -> str:
+    parts = []
+    for path in list_day_files(directory, day):
+        try:
+            st = path.stat()
+        except OSError:
+            continue
+        parts.append(f"{path.name}:{st.st_size}:{int(st.st_mtime)}")
+    return "|".join(parts)
 
 
 def _encode_lines(records: list[dict]) -> bytes:

@@ -696,21 +696,20 @@ def persist_records(path: Path, records: list[dict]) -> None:
     os.replace(tmp, path)
 
 
-def load_records(path: Path) -> dict[str, dict]:
+def iter_records(path: Path):
+    """Stream NBBO sidecar rows. Does not keep the day file in memory."""
     path = Path(path)
-    out: dict[str, dict] = {}
-    rows: list[dict] = []
     try:
-        from quant_lab.live_record_io import load_sidecar
-        rows = load_sidecar(path)
+        from quant_lab.live_record_io import iter_sidecar
+        yield from iter_sidecar(path)
+        return
     except Exception:
-        rows = []
-        if path.is_file():
-            try:
-                text = path.read_text(encoding="utf-8")
-            except Exception:
-                text = ""
-            for line in text.splitlines():
+        pass
+    if not path.is_file():
+        return
+    try:
+        with path.open("r", encoding="utf-8") as fh:
+            for line in fh:
                 line = line.strip()
                 if not line:
                     continue
@@ -719,9 +718,22 @@ def load_records(path: Path) -> dict[str, dict]:
                 except Exception:
                     continue
                 if isinstance(row, dict):
-                    rows.append(row)
+                    yield row
+    except Exception:
+        return
+
+
+def load_records(path: Path, keep=None) -> dict[str, dict]:
+    path = Path(path)
+    out: dict[str, dict] = {}
+    try:
+        rows = iter_records(path)
+    except Exception:
+        rows = ()
     for row in rows:
         if not isinstance(row, dict):
+            continue
+        if keep is not None and not keep(row):
             continue
         symbol, ns, price, size = row.get("symbol"), row.get("ns"), row.get("price"), row.get("size")
         if not symbol or ns is None or price is None or size is None:
