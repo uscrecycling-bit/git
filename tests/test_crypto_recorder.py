@@ -12,6 +12,18 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / "scripts")]
 
 from quant_lab.crypto_archive import HARD_MAX_SHARD_BYTES, archive_day, list_day_archive_paths
+from quant_lab.crypto_feed import (
+    GEO_BACKOFF_SECONDS,
+    GEO_BLOCK_STATUS,
+    US_REST,
+    US_WS,
+    VISION_REST,
+    VISION_WS,
+    GeoBlockedError,
+    is_geo_blocked,
+    select_venue,
+    venue_order,
+)
 from quant_lab.crypto_live import (
     CRYPTO_ALERT,
     PRODUCTION_WEIGHT,
@@ -55,6 +67,8 @@ def test_window_update_crypto_install_cannot_stop_8765():
     text = (ROOT / "windows" / "window-update.ps1").read_text(encoding="utf-8-sig")
     install = text[text.index("function Install-CryptoDeps"):text.index("function Start-CryptoRecorder")]
     assert "crypto-venv" in install
+    assert "crypto-requirements.txt" in install
+    assert '"-3.13", "-3"' in install
     assert "window-venv" not in install
     assert "try {" in install and "catch {" in install
     assert "8765" in install
@@ -75,6 +89,54 @@ def test_production_weight_stays_zero():
     assert crypto_large_order_threshold("BTCUSDT") == 100_000
     assert crypto_alert_threshold("ETHUSDT") == 500_000
     assert CRYPTO_ALERT == 500_000
+    src = (ROOT / "quant_lab" / "crypto_live.py").read_text(encoding="utf-8")
+    assert "from quant_lab.live_monitor" not in src
+    assert "import pandas" not in src
+
+
+def test_vision_endpoints_and_us_fallback_order():
+    assert VISION_REST == "https://data-api.binance.vision"
+    assert VISION_WS == "wss://data-stream.binance.vision"
+    assert US_REST == "https://api.binance.us"
+    assert US_WS == "wss://stream.binance.us:9443"
+    assert venue_order("auto") == ["vision", "us"]
+    assert venue_order("us") == ["us"]
+
+    def probe(url):
+        if "data-api.binance.vision" in url:
+            return 451
+        if "api.binance.us" in url:
+            return 200
+        return 0
+
+    got = select_venue(probe=probe, order=["vision", "us"])
+    assert got["name"] == "us" and got["rest"] == US_REST and got["ws"] == US_WS
+
+    def vision_ok(url):
+        return 200 if "binance.vision" in url else 451
+
+    got = select_venue(probe=vision_ok, order=["vision", "us"])
+    assert got["name"] == "vision" and got["ws"] == VISION_WS
+
+
+def test_http_451_is_geo_blocked_with_long_backoff():
+    assert is_geo_blocked(status=451)
+    assert is_geo_blocked(RuntimeError("ClientResponseError 451 fapi/v1/exchangeInfo"))
+    assert not is_geo_blocked(RuntimeError("timeout"))
+    assert GEO_BLOCK_STATUS == "geo_blocked"
+    assert GEO_BACKOFF_SECONDS >= 300
+
+    def all_blocked(url):
+        return 451
+
+    with pytest.raises(GeoBlockedError):
+        select_venue(probe=all_blocked, order=["vision", "us"])
+    text = (ROOT / "scripts" / "crypto_recorder.py").read_text(encoding="utf-8")
+    assert "geo_blocked" in text or "GEO_BLOCK_STATUS" in text
+    assert "GEO_BACKOFF_SECONDS" in text
+    assert "record_futures_enabled" in text
+    live = (ROOT / "quant_lab" / "crypto_live.py").read_text(encoding="utf-8")
+    assert 'CRYPTO_RECORD_FUTURES", "0"' in live
 
 
 def test_trade_side_maps_exchange_aggressor_never_question():

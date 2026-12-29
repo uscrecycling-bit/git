@@ -24,6 +24,14 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT)]
 
+from quant_lab.crypto_feed import (  # noqa: E402
+    GEO_BACKOFF_SECONDS,
+    GEO_BLOCK_STATUS,
+    GeoBlockedError,
+    cryptofeed_binance_class,
+    is_geo_blocked,
+    select_venue,
+)
 from quant_lab.crypto_live import (  # noqa: E402
     PERP_SYMBOLS,
     PRODUCTION_WEIGHT,
@@ -63,8 +71,8 @@ def clear_pid(path: Path) -> None:
 def _import_cryptofeed():
     from cryptofeed import FeedHandler
     from cryptofeed.defines import L2_BOOK, TRADES
-    from cryptofeed.exchanges import Binance, BinanceFutures
-    return FeedHandler, TRADES, L2_BOOK, Binance, BinanceFutures
+    from cryptofeed.exchanges import BinanceFutures
+    return FeedHandler, TRADES, L2_BOOK, BinanceFutures
 
 
 def feedhandler_config(recorder: CryptoRecorder) -> dict:
@@ -77,7 +85,10 @@ def feedhandler_config(recorder: CryptoRecorder) -> dict:
 
 
 async def _run_feed(recorder: CryptoRecorder, stop_at: float | None) -> None:
-    FeedHandler, TRADES, L2_BOOK, Binance, BinanceFutures = _import_cryptofeed()
+    FeedHandler, TRADES, L2_BOOK, BinanceFutures = _import_cryptofeed()
+    venue = select_venue()
+    recorder.status = "starting"
+    Binance = cryptofeed_binance_class(venue)
 
     async def trade_cb(trade, receipt_timestamp):
         try:
@@ -153,12 +164,18 @@ def supervise(recorder: CryptoRecorder, seconds: float | None = None) -> int:
         except KeyboardInterrupt:
             return 0
         except Exception as exc:  # noqa: BLE001
-            recorder.status = "reconnect"
             recorder.last_error = f"{type(exc).__name__}: {exc}"
+            if isinstance(exc, GeoBlockedError) or is_geo_blocked(exc):
+                recorder.status = GEO_BLOCK_STATUS
+                wait = GEO_BACKOFF_SECONDS
+                delay = 1.0
+            else:
+                recorder.status = "reconnect"
+                wait = delay
+                delay = min(delay * 2.0, 30.0)
             recorder.flush()
-            print(f"crypto recorder reconnect in {delay:.0f}s: {recorder.last_error}", flush=True)
-            time.sleep(delay)
-            delay = min(delay * 2.0, 30.0)
+            print(f"crypto recorder {recorder.status} in {wait:.0f}s: {recorder.last_error}", flush=True)
+            time.sleep(wait)
         if deadline is not None and time.time() >= deadline:
             return 0
 

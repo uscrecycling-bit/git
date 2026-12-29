@@ -1,0 +1,8 @@
+# Recorder-only deps for %USERPROFILE%\sqrc\crypto-venv.
+# crypto_live no longer imports live_monitor, so pandas/requests are not required.
+zstandard>=0.23
+pyarrow
+# Python 3.13+ including 3.15: official cryptofeed Windows wheels.
+cryptofeed==3.0.5; python_version >= "3.13"
+# Python 3.12: last 3.12-capable cryptofeed.
+cryptofeed==2.5.0; python_version < "3.13"

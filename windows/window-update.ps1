@@ -29,12 +29,19 @@ function Install-CryptoDeps {
     $prev = $ErrorActionPreference
     $ErrorActionPreference = "Continue"
     try {
-        $req = "$app\windows\window-requirements.txt"
-        if (-not (Test-Path $req)) { $req = "$app.new\windows\window-requirements.txt" }
+        $req = "$app\windows\crypto-requirements.txt"
+        if (-not (Test-Path $req)) { $req = "$app.new\windows\crypto-requirements.txt" }
         if (-not (Test-Path $req)) { Note "加密依赖清单不存在，跳过 cryptofeed 安装"; return }
         $cryptoPy = "$Home2\crypto-venv\Scripts\python.exe"
         if (-not (Test-Path $cryptoPy)) {
-            py -3.13 -m venv "$Home2\crypto-venv" 2>&1 | Out-Null
+            $created = $false
+            foreach ($ver in @("-3.13", "-3")) {
+                try {
+                    & py $ver -m venv "$Home2\crypto-venv" 2>&1 | Out-Null
+                    if (Test-Path "$Home2\crypto-venv\Scripts\python.exe") { $created = $true; break }
+                } catch { }
+            }
+            if (-not $created) { Note "没有可用的 py，跳过 cryptofeed 安装"; return }
             $cryptoPy = "$Home2\crypto-venv\Scripts\python.exe"
         }
         if (-not (Test-Path $cryptoPy)) { Note "没有 crypto-venv，跳过 cryptofeed 安装"; return }
