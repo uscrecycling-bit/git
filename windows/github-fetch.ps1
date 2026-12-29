@@ -1,4 +1,4 @@
-# GitHub 下载：有 GITHUB_TOKEN / GH_TOKEN 就带上；429 和 5xx 按 Retry-After 退避重试。
+﻿# GitHub 下载：有 GITHUB_TOKEN / GH_TOKEN 就带上；429 和 5xx 按 Retry-After 退避重试。
 # 给安装和更新脚本用。不打印钥匙。
 function Get-SqrcGitHubToken {
     foreach ($name in @("GITHUB_TOKEN", "GH_TOKEN")) {
