@@ -22,6 +22,8 @@ INTERVALS = {
     "1D": {"tf": "1Day", "days": 420, "limit": 420, "step": 86400},
 }
 SMA_WINDOWS = (20, 50, 200)
+CRYPTO_SYMBOLS = {"BTC": "BTC/USD", "ETH": "ETH/USD", "BTCUSD": "BTC/USD", "ETHUSD": "ETH/USD",
+                  "BTCUSDT": "BTC/USD", "ETHUSDT": "ETH/USD"}
 CHART_ASSETS = {
     "/chart/lightweight-charts.standalone.production.js": (
         "application/javascript; charset=utf-8",
@@ -188,6 +190,39 @@ def _frame_bars(df, interval: str) -> list[dict]:
     return out
 
 
+def crypto_pair(symbol: str) -> str:
+    return CRYPTO_SYMBOLS.get(str(symbol or "").strip().upper(), "")
+
+
+def fetch_alpaca_crypto_bars(symbol: str, interval: str) -> list[dict]:
+    """Alpaca crypto bars. Public market data; missing rows stay empty."""
+    import requests
+
+    pair = crypto_pair(symbol)
+    if not pair:
+        return []
+    spec = INTERVALS[interval]
+    start = datetime.now(timezone.utc) - timedelta(days=spec["days"])
+    rows, token = [], None
+    while True:
+        params = {"symbols": pair, "timeframe": spec["tf"], "start": start.strftime("%Y-%m-%dT%H:%M:%SZ"), "limit": 10000}
+        if token:
+            params["page_token"] = token
+        r = requests.get("https://data.alpaca.markets/v1beta3/crypto/us/bars", params=params, timeout=30)
+        r.raise_for_status()
+        js = r.json()
+        rows.extend((js.get("bars") or {}).get(pair) or [])
+        token = js.get("next_page_token")
+        if not token:
+            break
+    if not rows:
+        return []
+    import pandas as pd
+    d = pd.DataFrame(rows).rename(columns={"t": "time", "o": "Open", "h": "High", "l": "Low", "c": "Close", "v": "Volume"})
+    d.index = pd.to_datetime(d.pop("time"), utc=True)
+    return _frame_bars(d[["Open", "High", "Low", "Close", "Volume"]].astype(float), interval)[-spec["limit"]:]
+
+
 def fetch_alpaca_bars(symbol: str, interval: str) -> list[dict]:
     from quant_lab import alpaca_data as ad
 
@@ -244,9 +279,18 @@ def bars_payload(root: Path, symbol: str, interval: str, *, demo: bool = False,
     mult = float(ratio) if ratio else (rough if proxy != symbol else 1.0)
     source, bars, note = "", [], ""
 
+    crypto = bool(crypto_pair(symbol))
     if demo:
-        bars = demo_bars(symbol, interval, float(spot or 100.0) * (mult if proxy != symbol and not spot else 1.0))
+        demo_spot = float(spot or (65000.0 if symbol.startswith("BTC") else 3500.0 if symbol.startswith("ETH") else 100.0))
+        bars = demo_bars(symbol, interval, demo_spot * (mult if proxy != symbol and not spot else 1.0))
         source = "demo"
+    elif crypto:
+        try:
+            bars = fetch_alpaca_crypto_bars(symbol, interval)
+            if bars:
+                source = "alpaca_crypto"
+        except Exception:  # noqa: BLE001
+            bars = []
     else:
         try:
             bars = fetch_alpaca_bars(proxy, interval)

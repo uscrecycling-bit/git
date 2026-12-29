@@ -48,6 +48,7 @@ def test_page_loads_chart_without_cdn_or_extra_script_tag():
     assert "BULL" in CHART_JS and "BEAR" in CHART_JS and "NEUT" in CHART_JS
     assert "Call Wall" in CHART_JS and "Put Wall" in CHART_JS
     assert "dir_source" in CHART_JS and "Delayed" in CHART_JS
+    assert 'list.push("BTC")' in CHART_JS and 'list.push("ETH")' in CHART_JS
     assert "mountFallback" in CHART_JS and "pxfallback" in CHART_JS
     assert "pinch: true" in CHART_JS
     for iv in ("1m", "5m", "15m", "1h", "1D"):
@@ -67,6 +68,10 @@ def test_demo_bars_have_ohlc_volume_and_sma():
     last = lw.chart_bars_payload(src, "SPY", "5m", last_only=True)
     assert 1 <= len(last["bars"]) <= 3
     assert last["sma"]["sma20"]
+    btc = lw.chart_bars_payload(src, "BTC", "1h")
+    eth = lw.chart_bars_payload(src, "ETH", "1D")
+    assert btc["source"] == "demo" and btc["bars"] and btc["bars"][-1]["close"] > 1000
+    assert eth["source"] == "demo" and eth["bars"]
 
 
 def test_bars_reject_bad_symbol_and_interval():

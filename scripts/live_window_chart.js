@@ -49,7 +49,8 @@
     return hit;
   }
   function watchSymbols(s) {
-    const list = (s && Array.isArray(s.watchlist) && s.watchlist.length) ? s.watchlist : ["QQQ", "SPY", "IWM", "TSLA", "SPCX", "SPX", "MU", "GOOGL", "NVDA", "AVGO", "VST", "SMH"];
+    const list = (s && Array.isArray(s.watchlist) && s.watchlist.length) ? s.watchlist.slice() : ["QQQ", "SPY", "IWM", "TSLA", "SPCX", "SPX", "MU", "GOOGL", "NVDA", "AVGO", "VST", "SMH"];
+    if (s && s.crypto) { if (!list.includes("BTC")) list.push("BTC"); if (!list.includes("ETH")) list.push("ETH"); }
     return list.filter(Boolean);
   }
 
@@ -211,6 +212,23 @@
       });
       index.push({kind: "d", time, row: r, dir, delayed});
     }
+    const cryptoRows = (((s && s.crypto) || {}).large_trades) || [];
+    for (const r of cryptoRows) {
+      const raw = String(r.symbol || "").toUpperCase();
+      const tick = raw.startsWith("BTC") ? "BTC" : raw.startsWith("ETH") ? "ETH" : "";
+      if (tick !== sym) continue;
+      const side = String(r.side || "").toUpperCase();
+      const unix = r.exchange_ts || r.receive_ts || (r.ns ? Number(r.ns) / 1e9 : null);
+      const time = barTimeFor(unix, bars, iv);
+      if (time == null) continue;
+      out.push({
+        time, position: side === "SELL" ? "belowBar" : "aboveBar",
+        color: side === "BUY" ? "#22c55e" : side === "SELL" ? "#ef4444" : "#94a3b8",
+        shape: side === "SELL" ? "arrowDown" : "arrowUp",
+        text: side === "BUY" || side === "SELL" ? side[0] : "?"
+      });
+      index.push({kind: "c", time, row: r, dir: side === "BUY" ? "buy" : side === "SELL" ? "sell" : "unk"});
+    }
     state.markers = index;
     return out;
   }
@@ -253,6 +271,12 @@
         (strike ? " · Strike " + strike : "") + (exp ? " · Expiry " + exp : "") +
         " · Side " + label + (src ? " · dir_source " + src : "") +
         (r.time ? " · " + r.time : "");
+    }
+    if (hit.kind === "c") {
+      const side = String(r.side || "?").toUpperCase();
+      return "<b>" + (r.symbol || state.symbol) + " " + side + "</b> · Premium " + money(r.notional || r.money) +
+        (r.price != null ? " · Price " + Number(r.price).toFixed(2) : "") +
+        " · Side " + side + " · dir_source " + (r.dir_source || "EXCHANGE");
     }
     const D = r.dark || {};
     const side = hit.dir === "buy" ? "BUY" : hit.dir === "sell" ? "SELL" : "?";

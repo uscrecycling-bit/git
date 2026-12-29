@@ -1043,6 +1043,19 @@ def chart_spot_ratio(source, symbol: str) -> tuple[float | None, float | None]:
     t = str(symbol or "").upper()
     spot = ticker_spot(source, t)
     ratio = None
+    if t in ("BTC", "ETH", "BTCUSD", "ETHUSD", "BTCUSDT", "ETHUSDT"):
+        try:
+            books = (crypto_payload().get("books") or {})
+            key = "BTCUSDT" if t.startswith("BTC") else "ETHUSDT"
+            book = books.get(key) or books.get(t) or {}
+            mid = book.get("mid") if isinstance(book, dict) else None
+            if mid:
+                spot = float(mid)
+        except Exception:  # noqa: BLE001
+            pass
+        if spot is None and isinstance(source, Demo):
+            spot = 65000.0 if t.startswith("BTC") else 3500.0
+        return spot, None
     if t in lm.INDEX_PROXY:
         try:
             ratio = float((getattr(tape, "ratio", {}) or {}).get(t) or 0) or None
