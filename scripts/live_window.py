@@ -39,6 +39,52 @@ from quant_lab import live_flow_view as fv  # noqa: E402
 from quant_lab import option_sides as sides  # noqa: E402
 from quant_lab.crypto_live import empty_crypto_payload, read_latest_payload, recorder_running  # noqa: E402
 
+PERSPECTIVE_ROOT = (ROOT / "scripts" / "vendor" / "perspective").resolve()
+PERSPECTIVE_PREFIX = "/vendor/perspective/"
+PERSPECTIVE_TYPES = {
+    ".js": "text/javascript; charset=utf-8",
+    ".css": "text/css; charset=utf-8",
+    ".wasm": "application/wasm",
+    ".md": "text/plain; charset=utf-8",
+    ".txt": "text/plain; charset=utf-8",
+}
+
+
+def page_version() -> str:
+    """HTML plus the pinned Perspective stamp; phones reload when either changes."""
+    digest = hashlib.sha256()
+    page = ROOT / "scripts" / "live_window.html"
+    try:
+        digest.update(page.read_bytes())
+    except Exception:  # noqa: BLE001
+        return ""
+    stamp = PERSPECTIVE_ROOT / "VERSION"
+    try:
+        digest.update(stamp.read_bytes())
+    except Exception:  # noqa: BLE001
+        pass
+    return digest.hexdigest()[:12]
+
+
+def perspective_asset(url_path: str) -> tuple[str, bytes] | None:
+    """Serve a vendored Perspective file. Rejects path escape and unknown types."""
+    path = (url_path or "").split("?", 1)[0]
+    if not path.startswith(PERSPECTIVE_PREFIX):
+        return None
+    rel = path[len(PERSPECTIVE_PREFIX):]
+    if not rel or rel.startswith("/") or ".." in Path(rel).parts:
+        return None
+    target = (PERSPECTIVE_ROOT / rel).resolve()
+    try:
+        target.relative_to(PERSPECTIVE_ROOT)
+    except ValueError:
+        return None
+    kind = PERSPECTIVE_TYPES.get(target.suffix.lower())
+    if not kind or not target.is_file():
+        return None
+    return kind, target.read_bytes()
+
+
 try:
     from quant_lab.ocim_v3.constants import PRODUCTION_WEIGHT as OCIM_V3_WEIGHT
     HAS_OCIM_V3 = OCIM_V3_WEIGHT == 0.0
@@ -1255,14 +1301,13 @@ def ensure_crypto_recorder() -> None:
 
 
 def live_state_payload(source) -> dict:
-    page = ROOT / "scripts" / "live_window.html"
     base = filter_watchlist_state(source.state())
     walls = fv.sanitize_walls(base.get("gex_walls") or {})
     if not isinstance(source, Demo):
         allow = set(current_watchlist()) | {sym for sym, _ in MARKET_BAR}
         attach_smas({k: v for k, v in walls.items() if str(k).upper() in allow}, "ticker")
     base = attach_flow_views(base | {"gex_walls": walls}, all_dark_rows(source))
-    return base | {"version": hashlib.sha256(page.read_bytes()).hexdigest()[:12], "market_bar": market_bar(source, base),
+    return base | {"version": page_version(), "market_bar": market_bar(source, base),
                    "market_sentiment": market_sentiment(source),
                    "flow": flow_payload(source, base),
                    "dark_flow": dark_flow_payload(source),
@@ -1272,11 +1317,7 @@ def live_state_payload(source) -> dict:
 
 def warming_state_payload() -> dict:
     """Cold-start /data body: valid JSON the page can draw while backfill is still warming."""
-    page = ROOT / "scripts" / "live_window.html"
-    try:
-        version = hashlib.sha256(page.read_bytes()).hexdigest()[:12]
-    except Exception:  # noqa: BLE001
-        version = ""
+    version = page_version()
     empty_flow = {"tide": {}, "history": [], "top_inflow": [], "top_outflow": [], "dark_top": [], "day": None,
                   "oi_change": {"prior_day": None, "today": None, "rows": []}}
     empty_dark = {"tide": {}, "history": [], "totals": {"dark_buy": 0.0, "dark_sell": 0.0, "net_flow": 0.0,
@@ -1430,6 +1471,11 @@ def server(source, port: int) -> ThreadingHTTPServer:
                 return self.reply(403, "text/plain", b"")  # 防止别的网页借域名读到
             if self.path.split("?", 1)[0] == "/":
                 return self.reply(200, "text/html; charset=utf-8", page.read_bytes())
+            asset = perspective_asset(self.path)
+            if asset:
+                kind, body = asset
+                cache = "public, max-age=86400"
+                return self.reply(200, kind, body, cache=cache, gzip_ok=kind != "application/wasm")
             if self.path.split("?", 1)[0] == "/api/watchlist":
                 return self.reply(200, "application/json", json.dumps(watchlist_payload(), ensure_ascii=False).encode())
             if self.path in ("/data", "/api/state"):
@@ -1482,12 +1528,12 @@ def server(source, port: int) -> ThreadingHTTPServer:
                 return self.reply(200, "application/json", json.dumps(reset_watchlist(), ensure_ascii=False).encode())
             return self.reply(404, "text/plain", b"")
 
-        def reply(self, code, kind, body):
+        def reply(self, code, kind, body, cache="no-store", gzip_ok=True):
             self.send_response(code)
-            if len(body) > 2000 and "gzip" in (self.headers.get("Accept-Encoding") or ""):  # 手机用流量看时省一大半
+            if gzip_ok and len(body) > 2000 and "gzip" in (self.headers.get("Accept-Encoding") or ""):  # 手机用流量看时省一大半
                 body = gzip.compress(body, 3)
                 self.send_header("Content-Encoding", "gzip")
-            for k, v in {"Content-Type": kind, "Content-Length": str(len(body)), "Cache-Control": "no-store", "X-Frame-Options": "DENY",
+            for k, v in {"Content-Type": kind, "Content-Length": str(len(body)), "Cache-Control": cache, "X-Frame-Options": "DENY",
                          "X-Content-Type-Options": "nosniff", "Cross-Origin-Resource-Policy": "same-origin"}.items():
                 self.send_header(k, v)
             self.end_headers()
