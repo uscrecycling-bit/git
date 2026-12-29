@@ -3,7 +3,7 @@ name: Windows 窗口测试
 
 on:
   pull_request:
-    paths: ["windows/window*", "windows/github-fetch.ps1", "scripts/live_window.*", "scripts/window_alerts.py", "quant_lab/live_tape.py", "quant_lab/window_alerts.py", ".github/workflows/windows-window-test.yml"]
+    paths: ["windows/window*", "scripts/live_window.*", "quant_lab/live_tape.py", ".github/workflows/windows-window-test.yml"]
 
 permissions:
   contents: read
@@ -14,23 +14,12 @@ jobs:
     timeout-minutes: 15
     env:
       REF: ${{ github.head_ref }}
-      GITHUB_TOKEN: ${{ github.token }}
     steps:
-      - name: authenticated sparse checkout
-        shell: powershell
-        run: |
-          git -c core.protectNTFS=false clone --depth 1 --filter=blob:none --sparse --branch $env:REF "https://x-access-token:$($env:GITHUB_TOKEN)@github.com/uscrecycling-bit/git.git" src
-          if ($LASTEXITCODE -ne 0) { throw "checkout failed" }
-          git -C src -c core.protectNTFS=false sparse-checkout set scripts quant_lab windows shared research
-          if ($LASTEXITCODE -ne 0) { throw "sparse checkout failed" }
-          git -C src checkout HEAD -- focus.txt
-          if ($LASTEXITCODE -ne 0) { throw "focus.txt checkout failed" }
-          git -C src remote set-url origin https://github.com/uscrecycling-bit/git.git
       - name: install twice and open with fake data
         shell: powershell
         run: |
-          $env:SQRC_FROM_DIR = Join-Path (Get-Location).Path "src"
-          $f = Join-Path $env:SQRC_FROM_DIR "windows\window-setup.ps1"
+          $f = "$env:TEMP\w.ps1"
+          irm "https://raw.githubusercontent.com/uscrecycling-bit/git/$env:REF/windows/window-setup.ps1" -OutFile $f
           foreach ($i in 1, 2) {
             powershell -NoProfile -ExecutionPolicy Bypass -File $f -Home2 C:\sqrc -Ref $env:REF -Test
             if ($LASTEXITCODE -ne 0) { throw "install failed" }
@@ -54,7 +43,6 @@ jobs:
       - name: auto update keeps, updates and survives a broken version
         shell: powershell
         run: |
-          $env:SQRC_FROM_DIR = Join-Path (Get-Location).Path "src"
           $u = "C:\sqrc\window\windows\window-update.ps1"
           $log = "C:\sqrc\logs\window-update.log"
           function Last { Get-Content $log -Encoding UTF8 | Select-Object -Last 1 }

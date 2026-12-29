@@ -1653,18 +1653,16 @@ def ensure_window_alerts(port: int) -> None:
         script = ROOT / "scripts" / "window_alerts.py"
         if not script.is_file():
             return
-        pid_file = ROOT / "data" / "live_window" / "alerts.pid"
-        if pid_file.is_file():
+        lock_file = ROOT / "data" / "live_window" / "alerts.lock"
+        if lock_file.is_file():
             try:
-                old = int(pid_file.read_text(encoding="utf-8").strip())
+                old = int(lock_file.read_text(encoding="utf-8").strip() or "0")
             except (TypeError, ValueError):
                 old = 0
             if old > 0:
-                try:
-                    os.kill(old, 0)
+                from quant_lab.window_alerts import pid_alive
+                if pid_alive(old):
                     return
-                except OSError:
-                    pass
         kwargs = {}
         if os.name == "nt":
             kwargs["creationflags"] = 0x00000008 | 0x00000200  # DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP

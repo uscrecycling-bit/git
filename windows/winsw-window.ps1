@@ -35,12 +35,5 @@ $env:APCA_REALTIME = "1"
 $env:APCA_MIN_INTERVAL = "0.05"
 $env:LIVE_WINDOW_KEEP = "1"
 Set-Location $app
-try {
-    $alertScript = "$app\scripts\window_alerts.py"
-    $alertsUp = @(Get-CimInstance Win32_Process -Filter "Name like 'python%'" | Where-Object { $_.CommandLine -like "*window_alerts.py*" }).Count -gt 0
-    if ((Test-Path $alertScript) -and -not $alertsUp) {
-        Start-Process $py -ArgumentList "`"$alertScript`"", "--base", "http://127.0.0.1:8765" -WindowStyle Hidden -WorkingDirectory $app
-    }
-} catch { }
 & $py "`"$app\scripts\live_window.py`"" --port 8765
 exit $LASTEXITCODE

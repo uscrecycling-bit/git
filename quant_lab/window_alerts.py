@@ -1,7 +1,7 @@
 """SQRC看盘自定义报警：规则、同方向连续大单、去重。
 
 只根据看盘已经给出的大单列表判断，不改方向规则、大单门槛或 PRODUCTION_WEIGHT。
-`?` / NEUT / 不明方向从不计入，也会打断连续。
+`?` / NEUT / 绑定 / 不明方向从不计入，也不打断连续。只有达到金额的相反方向才打断。
 """
 from __future__ import annotations
 
@@ -52,7 +52,7 @@ def default_config() -> dict:
     return {
         "enabled": True,
         "page_notice": True,
-        "discord": True,
+        "discord": False,
         "rules": [],
         "production_weight": PRODUCTION_WEIGHT,
     }
@@ -149,7 +149,7 @@ def clean_config(raw: dict | None) -> dict:
     return {
         "enabled": False if data.get("enabled") is False else True,
         "page_notice": False if data.get("page_notice") is False else True,
-        "discord": False if data.get("discord") is False else True,
+        "discord": True if data.get("discord") is True else False,
         "rules": rules,
         "production_weight": PRODUCTION_WEIGHT,
     }
@@ -199,34 +199,21 @@ def load_json(path: Path, fallback):
 
 
 def option_direction(row: dict) -> str:
+    """Only the badge shown on the page. Never fall back to internal side."""
     flow = row.get("flow") if isinstance(row.get("flow"), dict) else {}
-    badge = str(flow.get("badge") or "").upper()
+    badge = str(flow.get("badge") or "").strip().upper()
     if badge in OPTION_DIRS:
         return badge
-    tier = str(flow.get("tier") or "").lower()
-    if tier == "bull":
-        return "BULL"
-    if tier == "bear":
-        return "BEAR"
-    side = str(row.get("side") or "").strip().upper()
-    if side in {"BULL", "BUY"}:
-        return "BULL"
-    if side in {"BEAR", "SELL"}:
-        return "BEAR"
     return "?"
 
 
 def dark_direction(row: dict) -> str:
+    """Only dark.dir shown on the page. 绑定 / unk / ? never count. Never fall back to side."""
     view = row.get("dark") if isinstance(row.get("dark"), dict) else {}
-    direc = str(view.get("dir") or "").lower()
+    direc = str(view.get("dir") or "").strip().lower()
     if direc == "buy":
         return "BUY"
     if direc == "sell":
-        return "SELL"
-    side = str(row.get("side") or "").strip().upper()
-    if side in {"BUY", "BULL"}:
-        return "BUY"
-    if side in {"SELL", "BEAR"}:
         return "SELL"
     return "?"
 
@@ -264,12 +251,24 @@ def extract_orders(payload: dict | None, market: str) -> list[dict]:
     return out
 
 
+def opposite_direction(market: str, direction: str) -> str:
+    if market == "dark":
+        return "SELL" if direction == "BUY" else "BUY"
+    return "BEAR" if direction == "BULL" else "BULL"
+
+
 def evaluate_rule(rule: dict, payload: dict | None, now_ns: int | None = None) -> list[dict]:
-    """Return fire candidates if the latest streak meets the rule. `?` never counts."""
+    """Latest qualifying streak. Time alone never creates a hit; caller decides whether it is new.
+
+    Small orders and ? / NEUT / 绑定 are ignored and do not break the streak.
+    Only an opposite-direction order that meets the amount breaks it.
+    """
+    del now_ns  # evaluation uses order timestamps, not the wall clock
     if not rule or not rule.get("enabled", True):
         return []
     market = rule["market"]
     want = rule["direction"]
+    opposite = opposite_direction(market, want)
     symbol = rule.get("symbol") or ""
     min_prem = float(rule.get("min_premium") or 0)
     need = int(rule.get("count") or 3)
@@ -279,16 +278,11 @@ def evaluate_rule(rule: dict, payload: dict | None, now_ns: int | None = None) -
         rows = [r for r in rows if str(r.get("ticker") or "").upper() == symbol]
     if not rows:
         return []
-    clock = now_ns or time.time_ns()
-    latest_ns = max(order_ns(rows[-1]) or 0, clock)
-    cutoff = latest_ns - window_ns
-    window_rows = [r for r in rows if not order_ns(r) or order_ns(r) >= cutoff]
-    # 全部股票：按代码各自算连续，避免把不同股票串成一串。
     groups: dict[str, list[dict]] = {}
     if symbol:
-        groups[symbol] = window_rows
+        groups[symbol] = rows
     else:
-        for row in window_rows:
+        for row in rows:
             key = str(row.get("ticker") or "").upper()
             if key:
                 groups.setdefault(key, []).append(row)
@@ -296,19 +290,21 @@ def evaluate_rule(rule: dict, payload: dict | None, now_ns: int | None = None) -
     for tickers, group in groups.items():
         streak: list[dict] = []
         for row in group:
-            direction = _row_direction(market, row)
             prem = order_premium(row)
-            if direction in UNKNOWN_DIRS or direction == "?" or direction != want or prem < min_prem:
+            if prem < min_prem:
+                continue
+            direction = _row_direction(market, row)
+            if direction == opposite:
                 streak = []
+                continue
+            if direction != want:
                 continue
             streak.append(row)
         if len(streak) < need:
             continue
-        first, last = streak[0], streak[-1]
-        span_ok = True
+        window_slice = streak[-need:]
+        first, last = window_slice[0], window_slice[-1]
         if order_ns(first) and order_ns(last) and (order_ns(last) - order_ns(first)) > window_ns:
-            span_ok = False
-        if not span_ok:
             continue
         hits.append(
             {
@@ -320,14 +316,13 @@ def evaluate_rule(rule: dict, payload: dict | None, now_ns: int | None = None) -
                 "minutes": int(rule.get("minutes") or 10),
                 "min_premium": min_prem,
                 "premium": order_premium(last),
-                "streak_id": f"{order_key(first)}:{order_ns(first)}",
+                "streak_id": f"{order_key(window_slice[0])}:{order_ns(window_slice[0])}",
                 "last_key": order_key(last),
                 "last_ns": order_ns(last),
                 "n": len(streak),
+                "qualifying_keys": [order_key(r) for r in streak],
             }
         )
-        if symbol:
-            return hits
     return hits
 
 
@@ -357,15 +352,34 @@ def format_alert_zh(event: dict) -> str:
 def load_state(root: Path | None = None) -> dict:
     got = load_json(state_path(root), {})
     fired = got.get("fired") if isinstance(got.get("fired"), dict) else {}
-    return {"fired": fired}
+    progress = got.get("progress") if isinstance(got.get("progress"), dict) else {}
+    fingerprint = str(got.get("fingerprint") or "")
+    return {"fired": fired, "progress": progress, "fingerprint": fingerprint}
 
 
 def save_state(state: dict, root: Path | None = None) -> None:
     fired = state.get("fired") if isinstance(state.get("fired"), dict) else {}
+    progress = state.get("progress") if isinstance(state.get("progress"), dict) else {}
     if len(fired) > 400:
         items = sorted(fired.items(), key=lambda kv: kv[1], reverse=True)[:300]
         fired = dict(items)
-    _atomic_write(state_path(root), {"fired": fired})
+    _atomic_write(
+        state_path(root),
+        {"fired": fired, "progress": progress, "fingerprint": str(state.get("fingerprint") or "")},
+    )
+
+
+def payload_fingerprint(payload: dict | None) -> str:
+    data = payload if isinstance(payload, dict) else {}
+    keys = []
+    for market in ("option", "dark"):
+        for row in extract_orders(data, market):
+            keys.append(f"{market}:{order_key(row)}:{order_ns(row)}")
+    return "|".join(keys)
+
+
+def progress_key(rule: dict, symbol: str) -> str:
+    return "|".join([str(rule.get("id") or ""), symbol, str(rule.get("market") or ""), str(rule.get("direction") or "")])
 
 
 def load_notices(root: Path | None = None) -> dict:
@@ -393,20 +407,78 @@ def append_notice(event: dict, root: Path | None = None) -> dict:
 
 
 def scan_alerts(payload: dict | None, config: dict | None = None, state: dict | None = None, now_ns: int | None = None) -> tuple[list[dict], dict]:
+    """Fire only when a new order arrives. One alert per streak; re-alert after N new qualifying orders."""
+    del now_ns
     cfg = clean_config(config if config is not None else default_config())
-    st = state if isinstance(state, dict) else {"fired": {}}
+    st = state if isinstance(state, dict) else {}
     fired = dict(st.get("fired") or {})
-    events = []
+    progress = dict(st.get("progress") or {})
+    fingerprint = payload_fingerprint(payload)
+    previous = str(st.get("fingerprint") or "")
+    base = {"fired": fired, "progress": progress, "fingerprint": fingerprint}
     if not cfg.get("enabled"):
-        return [], {"fired": fired}
+        return [], base
+    if fingerprint == previous:
+        return [], {"fired": fired, "progress": progress, "fingerprint": previous}
+    events = []
     for rule in cfg.get("rules") or []:
-        for hit in evaluate_rule(rule, payload, now_ns=now_ns):
+        if not rule.get("enabled", True):
+            continue
+        need = int(rule.get("count") or 3)
+        for hit in evaluate_rule(rule, payload):
+            pkey = progress_key(rule, str(hit.get("symbol") or ""))
+            prev = progress.get(pkey) if isinstance(progress.get(pkey), dict) else {}
+            last_fire_ns = _as_int(prev.get("last_fire_ns"), 0)
+            keys = list(hit.get("qualifying_keys") or [])
+            if last_fire_ns:
+                # Count qualifying orders newer than the last alert. Need N fresh ones.
+                newer = 0
+                rows = extract_orders(payload, rule["market"])
+                symbol = str(hit.get("symbol") or "")
+                for row in rows:
+                    if str(row.get("ticker") or "").upper() != symbol:
+                        continue
+                    if order_ns(row) <= last_fire_ns:
+                        continue
+                    if order_premium(row) < float(rule.get("min_premium") or 0):
+                        continue
+                    if _row_direction(rule["market"], row) != rule["direction"]:
+                        continue
+                    newer += 1
+                if newer < need:
+                    continue
             key = dedupe_key(hit)
-            if key in fired:
+            if key in fired and not last_fire_ns:
                 continue
             fired[key] = time.time()
+            progress[pkey] = {"last_fire_ns": hit.get("last_ns") or 0, "last_key": hit.get("last_key"), "keys": keys[-need:]}
             events.append(hit)
-    return events, {"fired": fired}
+    return events, {"fired": fired, "progress": progress, "fingerprint": fingerprint}
+
+
+def pid_alive(pid: int) -> bool:
+    """True if pid is still running. Windows must not use os.kill(pid, 0)."""
+    if pid <= 0:
+        return False
+    if os.name == "nt":
+        import ctypes
+
+        kernel32 = ctypes.windll.kernel32
+        handle = kernel32.OpenProcess(0x1000, False, int(pid))  # PROCESS_QUERY_LIMITED_INFORMATION
+        if not handle:
+            return False
+        try:
+            code = ctypes.c_ulong()
+            if not kernel32.GetExitCodeProcess(handle, ctypes.byref(code)):
+                return False
+            return int(code.value) == 259  # STILL_ACTIVE
+        finally:
+            kernel32.CloseHandle(handle)
+    try:
+        os.kill(pid, 0)
+    except OSError:
+        return False
+    return True
 
 
 def webhook_url() -> str:

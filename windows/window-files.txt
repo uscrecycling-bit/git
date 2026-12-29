@@ -40,8 +40,8 @@ quant_lab/ocim_v3/sidecar.py
 quant_lab/ocim_v3/templates.py
 quant_lab/ocim_v3/types.py
 scripts/live_window.py
-scripts/window_alerts.py
 quant_lab/window_alerts.py
+scripts/window_alerts.py
 scripts/dark_dir_backfill.py
 scripts/live_window.html
 scripts/crypto_recorder.py
@@ -73,7 +73,6 @@ focus.txt
 windows/window.ps1
 windows/window-phone.ps1
 windows/window-update.ps1
-windows/github-fetch.ps1
 windows/window-files.txt
 windows/window-requirements.txt
 windows/crypto-requirements.txt

@@ -9,48 +9,17 @@ function Run($exe) {
     & $exe @args | Out-Host
     if ($LASTEXITCODE -ne 0) { throw "$exe 失败（退出码 $LASTEXITCODE），请截图给 Claude。" }
 }
-function Import-SqrcFetch {
-    $candidates = @(
-        (Join-Path $PSScriptRoot "github-fetch.ps1"),
-        (Join-Path $Home2 "window\windows\github-fetch.ps1")
-    )
-    foreach ($p in $candidates) { if ($p -and (Test-Path $p)) { . $p; return } }
-    $dest = Join-Path $env:TEMP "sqrc-github-fetch.ps1"
-    $uri = "https://raw.githubusercontent.com/uscrecycling-bit/git/$Ref/windows/github-fetch.ps1"
-    $headers = @{}
-    if ($env:GITHUB_TOKEN) { $headers["Authorization"] = "Bearer $($env:GITHUB_TOKEN)" }
-    elseif ($env:GH_TOKEN) { $headers["Authorization"] = "Bearer $($env:GH_TOKEN)" }
-    for ($i = 1; $i -le 6; $i++) {
-        try { Invoke-WebRequest -UseBasicParsing -Headers $headers -Uri $uri -OutFile $dest; . $dest; return } catch {
-            if ($i -ge 6) { throw }
-            Start-Sleep -Seconds ([Math]::Min(32, [Math]::Pow(2, $i)))
-        }
-    }
-}
-Import-SqrcFetch
 function Get-App($Ref, $to) {     # 固定到同一个版本下载，全部成功才算
-    $from = $env:SQRC_FROM_DIR
-    if ($from -and (Test-Path (Join-Path $from "windows\window-files.txt"))) {
-        if (Test-Path $to) { Remove-Item $to -Recurse -Force }
-        New-Item -ItemType Directory -Force $to | Out-Null
-        foreach ($f in (Get-Content (Join-Path $from "windows\window-files.txt") | Where-Object { $_.Trim() })) {
-            $src = Join-Path $from ($f.Trim() -replace '/', '\')
-            $out = Join-Path $to ($f.Trim() -replace '/', '\')
-            New-Item -ItemType Directory -Force (Split-Path $out) | Out-Null
-            Copy-Item $src $out -Force
-        }
-        return
-    }
     $base = "https://raw.githubusercontent.com/uscrecycling-bit/git"
-    try { $Ref = (Invoke-SqrcGitHubRestMethod "https://api.github.com/repos/uscrecycling-bit/git/commits/$Ref").sha } catch { }
+    try { $Ref = (Invoke-RestMethod -UseBasicParsing "https://api.github.com/repos/uscrecycling-bit/git/commits/$Ref").sha } catch { }
     if (Test-Path $to) { Remove-Item $to -Recurse -Force }
     New-Item -ItemType Directory -Force $to | Out-Null
     $list = "$to\files.txt"
-    Invoke-SqrcGitHubWebRequest "$base/$Ref/windows/window-files.txt" -OutFile $list
+    Invoke-WebRequest -UseBasicParsing "$base/$Ref/windows/window-files.txt" -OutFile $list
     foreach ($f in (Get-Content $list | Where-Object { $_.Trim() })) {
         $out = "$to\$($f.Trim() -replace '/', '\')"
         New-Item -ItemType Directory -Force (Split-Path $out) | Out-Null
-        Invoke-SqrcGitHubWebRequest "$base/$Ref/$($f.Trim())" -OutFile $out
+        Invoke-WebRequest -UseBasicParsing "$base/$Ref/$($f.Trim())" -OutFile $out
     }
     Remove-Item $list
 }
@@ -130,7 +99,7 @@ if (Test-Path "$app\windows\recording-cleanup-setup.ps1") {
 }
 
 if (-not $Test) {     # 旧窗口还开着就先关掉，换成新程序
-    Get-CimInstance Win32_Process -Filter "Name like 'python%'" | Where-Object { $_.CommandLine -like "*$app\scripts\live_window.py*" -or $_.CommandLine -like "*window_alerts.py*" } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
+    Get-CimInstance Win32_Process -Filter "Name like 'python%'" | Where-Object { $_.CommandLine -like "*$app\scripts\live_window.py*" } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
     & powershell -NoProfile -ExecutionPolicy Bypass -File "$app\windows\window.ps1" -Home2 $Home2
 }
 Say "装好了。以后双击桌面的「实时大单」就能打开；以后有新版会自己更新。"

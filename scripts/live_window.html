@@ -453,6 +453,8 @@ html,body{max-width:100%;overflow-x:hidden}
 <input name="count" type="number" min="2" max="20" value="3" aria-label="连续笔数" title="连续同方向笔数">
 <input name="minutes" type="number" min="1" max="120" value="10" aria-label="分钟" title="多少分钟内">
 <button type="submit">添加</button>
+<label title="默认关闭。打开后才会发到 Discord 频道。"><input type="checkbox" id="alertdiscord"> Discord 推送</label>
+<span id="alertdiscordstate" class="dim">Discord：关</span>
 </form>
 <ul id="alertrules"></ul>
 </details>
@@ -1598,7 +1600,13 @@ function openAI(){
 }
 if(document.body.dataset.tab==='a')openAI();
 function moneyText(n){n=Number(n)||0;return n>=1e6?('$'+(n/1e6).toFixed(n%1e6?2:0)+'M'):('$'+Math.round(n).toLocaleString())}
+function paintDiscordSwitch(cfg){
+ const on=!!(cfg&&cfg.discord);
+ const box=$('alertdiscord');if(box)box.checked=on;
+ const st=$('alertdiscordstate');if(st)st.textContent=on?'Discord：开':'Discord：关';
+}
 function paintAlertRules(cfg){
+ paintDiscordSwitch(cfg);
  const box=$('alertrules');if(!box)return;
  const rules=(cfg&&cfg.rules)||[];
  if(!rules.length){box.replaceChildren(el('li','dim','还没有规则'));return}
@@ -1625,14 +1633,19 @@ if($('alertform'))$('alertform').onsubmit=async e=>{
  try{cfg=await(await fetch('/api/alerts',{cache:'no-store'})).json()}catch(x){}
  const rules=Array.isArray(cfg.rules)?cfg.rules.slice():[];
  rules.push({symbol:String(fd.get('symbol')||'').trim(),market:fd.get('market'),direction:fd.get('direction'),min_premium:Number(fd.get('min_premium')||0),count:Number(fd.get('count')||3),minutes:Number(fd.get('minutes')||10)});
- try{await saveAlerts({enabled:true,page_notice:true,discord:true,rules});e.target.symbol.value=''}catch(x){}
+ try{await saveAlerts({enabled:cfg.enabled!==false,page_notice:cfg.page_notice!==false,discord:!!cfg.discord,rules});e.target.symbol.value=''}catch(x){}
+};
+if($('alertdiscord'))$('alertdiscord').onchange=async e=>{
+ let cfg={rules:[]};
+ try{cfg=await(await fetch('/api/alerts',{cache:'no-store'})).json()}catch(x){}
+ try{await saveAlerts({enabled:cfg.enabled!==false,page_notice:cfg.page_notice!==false,discord:!!e.target.checked,rules:cfg.rules||[]})}catch(x){}
 };
 if($('alertrules'))$('alertrules').onclick=async e=>{
  const b=e.target.closest('button[data-i]');if(!b)return;
  let cfg={rules:[]};
  try{cfg=await(await fetch('/api/alerts',{cache:'no-store'})).json()}catch(x){}
  const rules=(cfg.rules||[]).filter((_,i)=>String(i)!==b.dataset.i);
- try{await saveAlerts({enabled:true,page_notice:true,discord:true,rules})}catch(x){}
+ try{await saveAlerts({enabled:cfg.enabled!==false,page_notice:cfg.page_notice!==false,discord:!!cfg.discord,rules})}catch(x){}
 };
 async function tickAlerts(){
  try{
