@@ -22,6 +22,7 @@ assert PRODUCTION_WEIGHT == 0.0
 
 OPRA_URL = "wss://stream.data.alpaca.markets/v1beta1/opra"
 SUBSCRIBE_BATCH = 80
+QUOTE_BATCH = 500
 SUBSCRIBE_GAP_S = 0.05
 RECONNECT_MIN_S = 1.0
 RECONNECT_MAX_S = 30.0
@@ -67,6 +68,7 @@ class OpraLiveStream:
         on_trade: Callable[[dict], None] | None = None,
         on_quote: Callable[[dict], None] | None = None,
         on_status: Callable[[str, str], None] | None = None,
+        on_quotes: Callable[[list[dict]], None] | None = None,
         connect: Callable | None = None,
         pack: Callable | None = None,
         unpack: Callable | None = None,
@@ -74,6 +76,7 @@ class OpraLiveStream:
         self.allocator = allocator
         self.on_trade = on_trade
         self.on_quote = on_quote
+        self.on_quotes = on_quotes  # 一批报价只抢一次锁
         self.on_status = on_status
         self._connect = connect
         self._pack = pack
@@ -155,34 +158,59 @@ class OpraLiveStream:
     def handle_messages(self, messages) -> None:
         if isinstance(messages, dict):
             messages = [messages]
+        held: list[dict] = []
+        held_symbols: set[str] = set()
+
+        def flush() -> None:
+            if held:
+                self.on_quotes(list(held))
+                held.clear()
+                held_symbols.clear()
+
         for msg in messages or ():
             if not isinstance(msg, dict):
                 continue
             kind = msg.get("T")
             if kind == "q":
-                self._handle_quote(msg)
+                if self.on_quotes is None:
+                    self._handle_quote(msg)
+                    continue
+                quote = self._parse_quote(msg)
+                if quote:
+                    held.append(quote)
+                    held_symbols.add(quote["symbol"])
+                    if len(held) >= QUOTE_BATCH:
+                        flush()
             elif kind == "t":
+                # 同一合约先到的报价必须先入本子，成交才配得上当时的买卖价。
+                if msg.get("S") in held_symbols:
+                    flush()
                 self._handle_trade(msg)
             elif kind == "error":
                 self.last_error = str(msg.get("msg") or msg.get("code") or "error")[:160]
                 self._note("error", self.last_error)
+        flush()
 
-    def _handle_quote(self, msg: dict) -> None:
+    def _parse_quote(self, msg: dict) -> dict | None:
         symbol = msg.get("S")
         q_ns = _msg_ts_ns(msg.get("t"))
         if not symbol or q_ns is None:
-            return
+            return None
         self.quotes_seen += 1
-        if self.on_quote:
-            self.on_quote({
-                "symbol": symbol,
-                "bid": msg.get("bp"),
-                "ask": msg.get("ap"),
-                "bid_size": msg.get("bs"),
-                "ask_size": msg.get("as"),
-                "quote_ts": int(q_ns),
-                "quote_source": "live_ws",
-            })
+        return {
+            "symbol": symbol,
+            "bid": msg.get("bp"),
+            "ask": msg.get("ap"),
+            "bid_size": msg.get("bs"),
+            "ask_size": msg.get("as"),
+            "quote_ts": int(q_ns),
+            "quote_source": "live_ws",
+        }
+
+    def _handle_quote(self, msg: dict) -> None:
+        quote = self._parse_quote(msg)
+        if quote and self.on_quote:
+            self.on_quote(quote)
 
     def _handle_trade(self, msg: dict) -> None:
         symbol = msg.get("S")
