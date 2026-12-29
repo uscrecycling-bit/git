@@ -1,0 +1,6 @@
+# Optional. Do not add this file to the default CI install.
+# tclf 0.4.0 metadata requires numpy<2, but the library runs on NumPy 2.
+# Install after the main requirements so NumPy stays on 2.x:
+#   pip install -r requirements.txt
+#   pip install --no-deps -r requirements-tclf.txt
+tclf>=0.4.0
