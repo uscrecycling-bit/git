@@ -1392,7 +1392,7 @@ def _wall_entry(ticker: str, spot, net_gex, flip, call_wall, put_wall, as_of, so
             "as_of": str(as_of or ""), "source": source}
 
 
-def load_gex_walls(root) -> dict[str, dict]:
+def load_gex_walls(root, use_cache: bool = True) -> dict[str, dict]:
     """读仓库里已有的免费期权墙数据，不联网、不花钱。任何文件缺失或损坏都跳过，绝不让窗口出错。
 
     优先级（同一标的取日期最新的）：
@@ -1416,7 +1416,7 @@ def load_gex_walls(root) -> dict[str, dict]:
 
     try:
         p = root / "data" / GEX_JSON
-        if p.is_file():
+        if use_cache and p.is_file():
             doc = _json.loads(p.read_text(encoding="utf-8-sig"))
             walls = doc.get("walls", doc) if isinstance(doc, dict) else {}
             day = doc.get("as_of", "") if isinstance(doc, dict) else ""

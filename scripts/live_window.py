@@ -1671,6 +1671,30 @@ def start_wall_refresher(stop: threading.Event) -> None:
     threading.Thread(target=run, name="sqrc-walls", daemon=True).start()
 
 
+_oi_cache: dict[str, tuple] = {}
+
+
+def oi_detail_payload(ticker: str) -> dict:
+    """一只股票各到期日、各价位的 Put / Call 未平仓（refresh_gex_walls.py 算好的小文件）。没有就写明，不补造。"""
+    t = str(ticker or "").strip().upper()
+    if not TICKER_RE.fullmatch(t):
+        return {"error": "股票代码不对"}
+    path = ROOT / "data" / "live_window" / "oi" / f"{t}.json"
+    try:
+        stamp = (str(path), path.stat().st_mtime_ns)
+        hit = _oi_cache.get(t)
+        if hit and hit[0] == stamp:
+            return hit[1]
+        got = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(got, dict) or not isinstance(got.get("expiries"), list):
+            raise ValueError
+    except (OSError, ValueError):
+        return {"ticker": t, "ok": False, "note": "没有数据", "expiries": []}
+    got = got | {"ok": True, "note": "未平仓是上一交易日收盘的数，今天新开的单还没算进去"}
+    _oi_cache[t] = (stamp, got)
+    return got
+
+
 def oi_walls_payload(symbols: list[str] | None = None) -> dict:
     """Call/Put Wall。先用 gex_levels.json（持仓 × Gamma 最大，看盘自己定时算）；没有的股票退回仓库
     options_chain 的“近 60 天未平仓最多的行权价”。缺文件或缺字段就留空，不补造。"""
@@ -1854,7 +1878,7 @@ BOT_CHAT_TIMEOUT = 180.0
 KANPAN_API_PATHS = (
     "/api/watchlist", "/api/state", "/api/crypto", "/api/history", "/api/history/days",
     "/api/oi_change", "/api/dark_flow_history", "/api/ticker_overview", "/api/flow_history",
-    "/api/quote_coverage", "/api/stream_health", "/api/bars",
+    "/api/quote_coverage", "/api/stream_health", "/api/oi", "/api/bars",
 )
 
 
@@ -1982,6 +2006,10 @@ def server(source, port: int) -> ThreadingHTTPServer:
                 from urllib.parse import parse_qs, urlsplit
                 day = (parse_qs(urlsplit(self.path).query).get("day") or [""])[0]
                 got = history_payload(source, day)
+                return self.reply(400 if got.get("error") else 200, "application/json", json.dumps(got, ensure_ascii=False, separators=(",", ":")).encode())
+            if path0 == "/api/oi":
+                from urllib.parse import parse_qs, urlsplit
+                got = oi_detail_payload((parse_qs(urlsplit(self.path).query).get("ticker") or [""])[0])
                 return self.reply(400 if got.get("error") else 200, "application/json", json.dumps(got, ensure_ascii=False, separators=(",", ":")).encode())
             if self.path == "/api/oi_change":
                 return self.reply(200, "application/json", json.dumps(oi_change_payload(source), ensure_ascii=False).encode())
