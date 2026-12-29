@@ -348,6 +348,7 @@ def test_copy_trial_data_skips_quotes_sqlite_and_old_days(tmp_path):
     (live / "nbbo_quotes").mkdir()
     (live / "ocim01" / "2026-12-28.jsonl").write_text("{}\n", encoding="utf-8")
     (live / "ocim01" / "2026-12-29.jsonl").write_text('{"event_key":"new"}\n', encoding="utf-8")
+    (live / "ocim01" / "scratch.tmp").write_text("tmp", encoding="utf-8")
     (live / "dark" / "2026-12-29.jsonl").write_text('{"ticker":"SPY"}\n', encoding="utf-8")
     (live / "nbbo_quotes" / "2026-12-29.jsonl").write_text("quote\n", encoding="utf-8")
     (live / "ocim01" / "2026-12-29.index.sqlite").write_bytes(b"sqlite")
@@ -359,7 +360,47 @@ def test_copy_trial_data_skips_quotes_sqlite_and_old_days(tmp_path):
     assert (dst / "live_window" / "dark" / "2026-12-29.jsonl").is_file()
     assert not (dst / "live_window" / "nbbo_quotes").exists()
     assert not (dst / "live_window" / "ocim01" / "2026-12-29.index.sqlite").exists()
+    assert not (dst / "live_window" / "ocim01" / "scratch.tmp").exists()
     assert (dst / "live_window" / "watchlist.json").is_file()
+
+
+def test_windows_workflow_passes_break_file_path_not_inline_stub():
+    workflow = (ROOT / ".github" / "workflows" / "windows-window-test.yml").read_text(encoding="utf-8")
+    update = (ROOT / "windows" / "window-update.ps1").read_text(encoding="utf-8-sig")
+    assert "Run -Break $stubPath" in workflow
+    assert "Run -Break $stub\n" not in workflow
+    assert "Run -Break $stub\r" not in workflow
+    assert "Test-Path -LiteralPath $Break" in update
+    assert "window-break-stub.py" in workflow
+
+
+def test_copy_trial_data_skips_unreadable_file(tmp_path, monkeypatch):
+    src = tmp_path / "data"
+    live = src / "live_window"
+    (live / "ocim01").mkdir(parents=True)
+    good = live / "ocim01" / "2026-12-29.jsonl"
+    bad = live / "ocim01" / "2026-12-29-locked.jsonl"
+    good.write_text('{"event_key":"ok"}\n', encoding="utf-8")
+    bad.write_text('{"event_key":"locked"}\n', encoding="utf-8")
+    real_copy = __import__("shutil").copy2
+
+    def guarded(src_path, dst_path, *args, **kwargs):
+        if str(src_path).endswith("locked.jsonl"):
+            raise PermissionError("in use")
+        return real_copy(src_path, dst_path, *args, **kwargs)
+
+    monkeypatch.setattr(wt.shutil, "copy2", guarded)
+    dst = tmp_path / "trial"
+    notes = wt.copy_trial_data(src, dst)
+    assert (dst / "live_window" / "ocim01" / "2026-12-29.jsonl").is_file()
+    assert not (dst / "live_window" / "ocim01" / "2026-12-29-locked.jsonl").exists()
+    assert any("skip locked" in note for note in notes)
+
+
+def test_update_script_documents_first_install_uses_old_updater():
+    update = (ROOT / "windows" / "window-update.ps1").read_text(encoding="utf-8-sig")
+    assert "第一次安装" in update
+    assert "旧的 window-update.ps1" in update
 
 
 def test_manual_rollback_is_allowed_before_market_hours_gate():

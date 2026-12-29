@@ -221,7 +221,12 @@ if (-not $Force -and $rolled -and $gotSha -and ($gotSha -eq $rolled -or $gotSha.
     Note "这个版本刚退回过，等 main 有新提交再装 [keep]"
     exit 0
 }
-if ($Break) { Set-Content "$app.new\scripts\live_window.py" $Break }     # 只给自动测试用：故意弄坏新版
+if ($Break) {
+    # 只给自动测试用。可以是源码，也可以是文件路径，避免多行参数被拆开。
+    $breakText = $Break
+    if (Test-Path -LiteralPath $Break) { $breakText = Get-Content -LiteralPath $Break -Raw }
+    Set-Content "$app.new\scripts\live_window.py" $breakText
+}
 $changed = Get-ChildItem "$app.new" -Recurse -File | Where-Object {
     $old = "$app$($_.FullName.Substring("$app.new".Length))"
     -not (Test-Path $old) -or (Get-FileHash $old).Hash -ne (Get-FileHash $_.FullName).Hash }

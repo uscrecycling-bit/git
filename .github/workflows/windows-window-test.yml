@@ -86,7 +86,9 @@ jobs:
             '            return'
             '    ThreadingHTTPServer(("127.0.0.1", port), H).serve_forever()'
           ) -join "`n"
-          Run -Break $stub
+          $stubPath = Join-Path $env:TEMP "window-break-stub.py"
+          Set-Content -LiteralPath $stubPath -Value $stub -Encoding ASCII
+          Run -Break $stubPath
           if ((Last) -notmatch "rollback") { throw "broken live version was not rolled back" }
           if (-not (irm http://127.0.0.1:8765/data).version) { throw "rollback did not restore window" }
           powershell -NoProfile -ExecutionPolicy Bypass -File $u -Home2 C:\sqrc -Rollback -Force -WatchMinutes 0
