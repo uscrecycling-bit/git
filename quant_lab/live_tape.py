@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import bisect
 import json
+import os
 import sys
 import threading
 import time
@@ -290,11 +291,85 @@ def tape_trade_id(value) -> str:
 
 
 def dark_print_key(symbol, ns, price, size, exchange="", trade_id="") -> tuple:
-    """Dark-pool identity: native trade id, else (ts, symbol, price, size, exchange)."""
+    """Dark-pool identity: native trade id, else (symbol, exact ns, price, size)."""
     tid = tape_trade_id(trade_id)
     if tid:
         return ("id", str(symbol), tid)
-    return (str(symbol), int(ns), float(price), float(size), str(exchange or ""))
+    return dark_print_composite(symbol, ns, price, size)
+
+
+def dark_print_composite(symbol, ns, price, size) -> tuple:
+    """Match key when a copy lacks a trade id: symbol + exact ns + price + size. Not rounded seconds."""
+    return (str(symbol), int(ns), float(price), float(size))
+
+
+def dark_evidence_score(row: dict) -> int:
+    """Prefer the copy that already has quote / prev / trade id / classified side."""
+    score = 0
+    q = row.get("q")
+    if isinstance(q, (list, tuple)) and len(q) >= 2 and q[0] and q[1]:
+        score += 4
+    if row.get("prev") is not None:
+        score += 2
+    if tape_trade_id(row.get("trade_id")):
+        score += 2
+    if row.get("side") in ("bull", "bear"):
+        score += 1
+    if row.get("last_tick_dir") in ("buy", "sell"):
+        score += 1
+    return score
+
+
+def merge_dark_row(dst: dict, src: dict) -> dict:
+    """Fill missing evidence on dst from src. Never overwrite saved quote/prev with null."""
+    if dark_evidence_score(src) > dark_evidence_score(dst):
+        richer, poorer = src, dst
+        for k, v in richer.items():
+            if k == "id":
+                continue
+            if v is None or v == "" or v == []:
+                continue
+            dst[k] = v
+        src = poorer
+    for key in ("q", "prev", "prev_ns", "tick_side", "quote_source", "quote_ts", "quote_age_s",
+                "close_ref", "last_tick_dir", "dir_source", "dir_confidence", "trade_id",
+                "exchange", "conditions", "at"):
+        if dst.get(key) in (None, "", []) and src.get(key) not in (None, "", []):
+            dst[key] = src.get(key)
+    if dst.get("side") not in ("bull", "bear") and src.get("side") in ("bull", "bear"):
+        dst["side"] = src["side"]
+    if not tape_trade_id(dst.get("trade_id")) and tape_trade_id(src.get("trade_id")):
+        dst["trade_id"] = tape_trade_id(src.get("trade_id"))
+    return dst
+
+
+def is_dark_print(row: dict | None) -> bool:
+    """Dark-pool rows have a ticker and no option contract fields."""
+    if not row or not row.get("ticker"):
+        return False
+    if row.get("right") or row.get("strike") is not None:
+        return False
+    symbol = str(row.get("symbol") or "")
+    ticker = str(row.get("ticker") or "")
+    return not symbol or symbol == ticker
+
+
+def dark_rows_match(a: dict, b: dict) -> bool:
+    """Same print if trade ids match, or either copy lacks an id and ns+price+size match."""
+    if not is_dark_print(a) or not is_dark_print(b):
+        return False
+    if str(a.get("ticker") or "") != str(b.get("ticker") or ""):
+        return False
+    try:
+        same_print = (int(a.get("ns") or 0) == int(b.get("ns") or 0)
+                      and float(a.get("price") or 0) == float(b.get("price") or 0)
+                      and float(a.get("size") or 0) == float(b.get("size") or 0))
+    except (TypeError, ValueError):
+        return False
+    if same_print:
+        return True
+    id_a, id_b = tape_trade_id(a.get("trade_id")), tape_trade_id(b.get("trade_id"))
+    return bool(id_a and id_b and id_a == id_b)
 
 
 def option_print_key(symbol, ns, price, size, exchange="", trade_id="") -> tuple:
@@ -309,18 +384,41 @@ def option_print_key(symbol, ns, price, size, exchange="", trade_id="") -> tuple
 
 
 def dedupe_found(found: list[tuple[tuple, dict]]) -> list[tuple[tuple, dict]]:
-    """Keep the first row for each trade id / composite key. Pagination overlap is not a second print."""
+    """Keep one row per trade id / composite key. Pagination overlap is not a second print.
+
+    A copy without a trade id matches a fetched copy by symbol + exact ns + price + size.
+    """
     seen: set[tuple] = set()
     out: list[tuple[tuple, dict]] = []
+    composites: dict[tuple, int] = {}
     for key, row in found:
         ids = [key]
+        ticker = str((row or {}).get("ticker") or (row or {}).get("symbol") or "")
         tid = tape_trade_id((row or {}).get("trade_id"))
         if tid:
-            ids.append(("id", str((row or {}).get("ticker") or (row or {}).get("symbol") or ""), tid))
+            ids.append(("id", ticker, tid))
+        composite = None
+        try:
+            if row and row.get("ns") is not None and row.get("price") is not None and row.get("size") is not None:
+                composite = dark_print_composite(ticker, row["ns"], row["price"], row["size"])
+        except (TypeError, ValueError):
+            composite = None
+        match_idx = None
         if any(item in seen for item in ids):
+            for i, (_, prev) in enumerate(out):
+                if dark_rows_match(prev, row or {}):
+                    match_idx = i
+                    break
+        elif composite is not None and composite in composites and is_dark_print(row):
+            match_idx = composites[composite]
+        if match_idx is not None:
+            merge_dark_row(out[match_idx][1], row or {})
+            seen.update(ids)
             continue
         seen.update(ids)
         seen.add(key)
+        if composite is not None:
+            composites[composite] = len(out)
         out.append((key, row))
     return out
 
@@ -1115,7 +1213,8 @@ def slim_dark(r: dict) -> dict:
             | {"line": dark_line(r), "bid": bid, "ask": ask, "prev": r.get("prev"), "tick_side": r.get("tick_side"),
                "quote_source": r.get("quote_source"), "close_ref": r.get("close_ref"),
                "last_tick_dir": r.get("last_tick_dir"), "dir_source": r.get("dir_source"),
-               "dir_confidence": r.get("dir_confidence")}
+               "dir_confidence": r.get("dir_confidence"), "prev_ns": r.get("prev_ns"),
+               "quote_ts": r.get("quote_ts"), "quote_age_s": r.get("quote_age_s")}
             | dark_delay_fields(r))
 
 
@@ -1461,8 +1560,16 @@ class Book:
             seen: set[tuple] = set()
             for key, row in found:
                 if key in seen:
+                    existing = self._match_unlocked(key, row)
+                    if existing is not None and is_dark_print(row):
+                        merge_dark_row(existing, row)
                     continue
                 seen.add(key)
+                existing = self._match_unlocked(key, row)
+                if existing is not None:
+                    if is_dark_print(row):
+                        merge_dark_row(existing, row)
+                    continue
                 full = (*key, 1)
                 if full not in self.rows:
                     self.seq += 1
@@ -1470,6 +1577,17 @@ class Book:
                     fresh.append(self.rows[full])
             self.changed += bool(fresh)
         return fresh
+
+    def _match_unlocked(self, key: tuple, row: dict) -> dict | None:
+        full = (*key, 1)
+        if full in self.rows:
+            return self.rows[full]
+        if not is_dark_print(row) or row.get("ns") is None:
+            return None
+        for stored in self.rows.values():
+            if dark_rows_match(stored, row):
+                return stored
+        return None
 
     def drop(self, key: tuple) -> None:
         with self.lock:
@@ -3201,7 +3319,7 @@ class Tape:
                 for r in rows:
                     # 记下全部成交（含场内）的时间与价格，tick 规则的「上一笔不同成交价」按成交时间排序取，
                     # 不受分页重叠、晚到补报或并发补数的先后影响
-                    self._note_print(s, sides.trade_ns(r["t"]), float(r["p"]))
+                    self._note_print(s, sides.trade_ns(r["t"]), float(r["p"]), trade=r)
                     if r.get("x") != ad.OFF_EXCHANGE or r["p"] * r["s"] < DARK_BIG:
                         continue
                     t = pd.Timestamp(r["t"]).tz_convert(ad.NY)
@@ -3227,8 +3345,11 @@ class Tape:
             self._dark_dirty = True
         self.refresh_dark_prev()
 
-    def _note_print(self, symbol: str, ns: int, price: float) -> None:
-        """记录一笔成交（任何交易所）。同一 (ns, price) 重复出现（分页重叠）只记一次，不影响 tick 规则。"""
+    def _note_print(self, symbol: str, ns: int, price: float, trade: dict | None = None) -> None:
+        """记录一笔成交（任何交易所）。同一 (ns, price) 重复出现（分页重叠）只记一次，不影响 tick 规则。
+        取消/更正、Prior Reference、均价、乱序成交不进入 tick 参照序列。"""
+        if trade is not None and not dsr.tick_reference_ok(trade):
+            return
         with self.dark_prints_lock:
             seq = self.dark_prints.setdefault(symbol, [])
             i = bisect.bisect_right(seq, (ns, price))
@@ -3265,23 +3386,49 @@ class Tape:
 
     def prev_different_price(self, symbol: str, ns: int, price: float) -> float | None:
         """tick 规则参照：成交时间严格早于 ns 的最近一个与 price 不同的成交价；没有则 None。"""
+        got = self.prev_different_trade(symbol, ns, price)
+        return None if got is None else got[1]
+
+    def prev_different_trade(self, symbol: str, ns: int, price: float) -> tuple[int, float] | None:
+        """Same as prev_different_price, plus the preceding trade timestamp."""
         with self.dark_prints_lock:
             seq = list(self.dark_prints.get(symbol) or [])
         i = bisect.bisect_left(seq, (ns, float("-inf")))
         for j in range(i - 1, -1, -1):
             if seq[j][1] != price:
-                return seq[j][1]
+                return int(seq[j][0]), float(seq[j][1])
         return None
 
     def refresh_dark_prev(self) -> None:
-        """补数 / 晚到成交后，重新给已有暗池大单算上一笔不同成交价。"""
+        """补数 / 晚到成交后，重新给已有暗池大单算上一笔不同成交价。
+        本地序列没有更早成交时（例如重启后）保留已保存的 prev，绝不写成 None。
+        本地与已保存都有时，取时间戳更晚的那一笔参照。"""
         for row in self.dark.all():
-            prev = self.prev_different_price(row["ticker"], row["ns"], float(row["price"]))
-            if prev != row.get("prev"):
-                row["prev"] = prev
+            local = self.prev_different_trade(row["ticker"], row["ns"], float(row["price"]))
+            saved_prev = row.get("prev")
+            saved_ns = row.get("prev_ns")
+            if local is None:
+                continue
+            local_ns, local_px = local
+            if saved_prev is None:
+                row["prev"] = local_px
+                row["prev_ns"] = local_ns
+                continue
+            try:
+                saved_ns_i = int(saved_ns) if saved_ns is not None else None
+            except (TypeError, ValueError):
+                saved_ns_i = None
+            if saved_ns_i is None:
+                if float(saved_prev) == float(local_px):
+                    row["prev_ns"] = local_ns
+                continue
+            if local_ns >= saved_ns_i:
+                row["prev"] = local_px
+                row["prev_ns"] = local_ns
 
     def color_dark(self, ex) -> None:
-        """给暗池单查成交前的报价来上色，新的先查。私库对过账的已经有颜色。"""
+        """给暗池单查成交前的报价来上色，新的先查。私库对过账的已经有颜色。
+        重新查询失败时保留已保存的 q，绝不写成 None。"""
         waiting = sorted((r for r in self.colorless if r["side"] == "unk"), key=lambda r: -r["ns"])
         now, later = waiting[:COLORS], waiting[COLORS:]
 
@@ -3292,28 +3439,42 @@ class Tape:
                 row["at"] = at
             if at is None:
                 return
-            q = db.prior_quote(row["ticker"], at, lm.session())
-            row["q"] = (q["bp"], q["ap"]) if q else None
+            q = None
+            try:
+                q = db.prior_quote(row["ticker"], at, lm.session())
+            except Exception:  # noqa: BLE001
+                q = None
             if q:
+                row["q"] = (q["bp"], q["ap"])
                 row["quote_source"] = "NBBO"
+                if q.get("t") is not None:
+                    row["quote_ts"] = q.get("t")
+                if q.get("quote_age_s") is not None:
+                    row["quote_age_s"] = q.get("quote_age_s")
             if row.get("prev") is None:
-                row["prev"] = self.prev_different_price(row["ticker"], row["ns"], float(row["price"]))
+                local = self.prev_different_trade(row["ticker"], row["ns"], float(row["price"]))
+                if local is not None:
+                    row["prev_ns"], row["prev"] = local
             dsr.apply_side_fields(row)
         known = set(map(id, waiting))
         list(ex.map(one, now))
         self.colorless = later + [r for r in self.colorless if r["side"] == "unk" and id(r) not in known]
 
     def resolve_dark_dirs(self, ex) -> None:
-        """缺成交当时 NBBO 的暗池单：后台按 HIST_NBBO → TICK → CLOSE_REF 回补，不堵 /data。"""
+        """缺方向的暗池单：后台按历史 NBBO → tick 回补。全部未决行都会轮到，含重启后与休市。"""
         pending = []
+        now = time.time()
         for row in self.dark.all():
             slim = slim_dark(row)
             if fv.dark_side(slim)["dir"] in ("buy", "sell"):
                 dsr.apply_side_fields(row)
                 continue
+            due = float(row.get("_resolve_next_at") or 0)
+            if due > now:
+                continue
             pending.append(row)
-        pending.sort(key=lambda r: (0 if fv.dark_delayed(slim_dark(r)) else 1, -int(r.get("ns") or 0)))
-        batch = pending[: dsr.RESOLVE_BATCH]
+        pending.sort(key=lambda r: (float(r.get("_resolve_last_at") or 0), int(r.get("ns") or 0)))
+        batch = pending[: max(dsr.RESOLVE_BATCH, len(pending))]
         if not batch:
             return
         cache = self.dark_dir_cache
@@ -3321,9 +3482,22 @@ class Tape:
         session = None if self.replay_history else lm.session()
 
         def one(row):
+            row["_resolve_last_at"] = time.time()
             try:
                 dsr.resolve_row(row, cache=cache, session=session, bounds=bounds, allow_network=True)
-            except Exception:  # noqa: BLE001
+                if fv.dark_side(slim_dark(row))["dir"] in ("buy", "sell"):
+                    row.pop("_resolve_fail_n", None)
+                    row.pop("_resolve_next_at", None)
+                else:
+                    n = int(row.get("_resolve_fail_n") or 0) + 1
+                    row["_resolve_fail_n"] = n
+                    row["_resolve_next_at"] = time.time() + min(dsr.RESOLVE_BACKOFF_CAP_S, 2 ** min(n, 6))
+            except Exception as exc:  # noqa: BLE001
+                n = int(row.get("_resolve_fail_n") or 0) + 1
+                row["_resolve_fail_n"] = n
+                row["_resolve_next_at"] = time.time() + min(dsr.RESOLVE_BACKOFF_CAP_S, 2 ** min(n, 6))
+                ticker = row.get("ticker") or ""
+                print(f"dark resolve failed {ticker} ns={row.get('ns')}: {type(exc).__name__}", flush=True)
                 dsr.apply_side_fields(row)
 
         list(ex.map(one, batch))
@@ -3387,8 +3561,11 @@ class Tape:
                 "at": pd.Timestamp(int(ns), tz="UTC").tz_convert(ad.NY),
                 "q": row.get("q"),
                 "prev": row.get("prev"),
+                "prev_ns": row.get("prev_ns"),
                 "tick_side": row.get("tick_side"),
                 "quote_source": row.get("quote_source"),
+                "quote_ts": row.get("quote_ts"),
+                "quote_age_s": row.get("quote_age_s"),
                 "close_ref": row.get("close_ref"),
                 "last_tick_dir": row.get("last_tick_dir"),
                 "dir_source": row.get("dir_source"),
@@ -3405,6 +3582,28 @@ class Tape:
             self.refresh_dark_prev()
         return len(fresh)
 
+    def merge_dark_sidecar_evidence(self, day: str | None = None) -> int:
+        """Pull resolved quote/prev/side from the on-disk sidecar into the live book."""
+        path = self.dark_sidecar_path(day or self.day)
+        if path is None:
+            return 0
+        try:
+            from quant_lab.live_record_io import load_sidecar
+            rows = load_sidecar(path)
+        except Exception:
+            return 0
+        n = 0
+        for row in rows:
+            if not isinstance(row, dict) or not is_dark_print(row):
+                continue
+            for stored in self.dark.all():
+                if dark_rows_match(stored, row):
+                    merge_dark_row(stored, row)
+                    dsr.apply_side_fields(stored)
+                    n += 1
+                    break
+        return n
+
     def persist_dark_sidecar(self, force: bool = False) -> int:
         if self.replay_history or self.dark_fallback_day or not self.day or not self.dark_dir:
             return 0
@@ -3414,6 +3613,7 @@ class Tape:
         path = self.dark_sidecar_path(self.day)
         if path is None:
             return 0
+        self.merge_dark_sidecar_evidence(self.day)
         rows = []
         for r in self.dark.all():
             if float(r.get("money") or 0) < DARK_BIG:
@@ -3429,8 +3629,11 @@ class Tape:
                 "side": r.get("side") or "unk",
                 "q": list(r["q"]) if isinstance(r.get("q"), (list, tuple)) else r.get("q"),
                 "prev": r.get("prev"),
+                "prev_ns": r.get("prev_ns"),
                 "tick_side": r.get("tick_side"),
                 "quote_source": r.get("quote_source"),
+                "quote_ts": r.get("quote_ts"),
+                "quote_age_s": r.get("quote_age_s"),
                 "close_ref": r.get("close_ref"),
                 "last_tick_dir": r.get("last_tick_dir"),
                 "dir_source": r.get("dir_source"),
@@ -3449,8 +3652,11 @@ class Tape:
             write_day_records(path.parent, str(self.day)[:10], rows)
         except Exception:
             tmp = path.with_name(path.name + ".tmp")
-            tmp.write_text("".join(json.dumps(x, ensure_ascii=False, separators=(",", ":")) + "\n" for x in rows), encoding="utf-8")
-            tmp.replace(path)
+            with tmp.open("w", encoding="utf-8") as fh:
+                fh.write("".join(json.dumps(x, ensure_ascii=False, separators=(",", ":")) + "\n" for x in rows))
+                fh.flush()
+                os.fsync(fh.fileno())
+            os.replace(tmp, path)
         self._dark_saved_at = now
         self._dark_dirty = False
         return len(rows)
