@@ -841,6 +841,28 @@ def _quote_rank(rec: dict) -> int:
     return score
 
 
+def _trade_ns(rec: dict):
+    for key in ("ns", "execution_ts"):
+        value = rec.get(key)
+        if value not in (None, ""):
+            try:
+                return int(value)
+            except (TypeError, ValueError):
+                return None
+    return None
+
+
+def _causal_quote(rec: dict) -> bool:
+    trade_ns = _trade_ns(rec)
+    quote_ts = rec.get("quote_ts")
+    if trade_ns is None or quote_ts in (None, ""):
+        return False
+    try:
+        return int(quote_ts) <= trade_ns and rec.get("bid") is not None and rec.get("ask") is not None
+    except (TypeError, ValueError):
+        return False
+
+
 def prefer_record(prev: dict | None, cur: dict) -> dict:
     """Pick the more informative version. UNKNOWN never replaces a known direction."""
     if not prev:
@@ -848,6 +870,9 @@ def prefer_record(prev: dict | None, cur: dict) -> dict:
     prev_dir, cur_dir = _direction_rank(prev), _direction_rank(cur)
     if cur_dir != prev_dir:
         return cur if cur_dir > prev_dir else prev
+    prev_causal, cur_causal = _causal_quote(prev), _causal_quote(cur)
+    if prev_causal != cur_causal:
+        return cur if cur_causal else prev
     prev_quote, cur_quote = _quote_rank(prev), _quote_rank(cur)
     if cur_quote != prev_quote:
         return cur if cur_quote > prev_quote else prev
