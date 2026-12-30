@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import json
+from collections import defaultdict
 import os
 import re
 import tempfile
@@ -79,95 +80,135 @@ def nbbo_fields(o: dict) -> dict:
     """单腿单的 NBBO 位置与 Lee-Ready 主动性标签；多腿单不按单腿盘口打分（返回空）。
 
     side_label ∈ Ask / Near Ask / Bid / Near Bid / Tick+ / Tick- / Mid / ""。
-    主动性按 Lee-Ready：高于中间价 = 主动买，低于中间价 = 主动卖（不再要求贴近盘口 0.75 / 0.25）；
-    正好在中间价、报价缺失 / 无效、或成交远超盘口（报价已变）→ tick 规则（上一笔不同成交价 prev）；仍分不出 → Mid / 空。
+    主动性按 #401：位置 ≥ 60% = 主动买，≤ 40% = 主动卖，中间不定向。
+    没有成交前 0–1.5 秒有效报价时，tick 只作备注，方向保持不明。
     """
     legs = o.get("legs") or []
     if not legs or o.get("multi") or len(legs) != 1:
         return {"nbbo_pos": None, "side_label": ""}
-    l = legs[0]
+    l = dict(legs[0])
+    if l.get("ns") is None:
+        l["ns"] = o.get("ns")
+    if l.get("quote_ts") is None:
+        quotes = (o.get("quotes") or {}).get(l.get("symbol"))
+        if isinstance(quotes, (list, tuple)) and len(quotes) > 2:
+            l["quote_ts"] = quotes[2]
+        elif o.get("quote_ts") is not None:
+            l["quote_ts"] = o.get("quote_ts")
+        if l.get("bid") is None and o.get("bid") is not None:
+            l["bid"] = o.get("bid")
+        if l.get("ask") is None and o.get("ask") is not None:
+            l["ask"] = o.get("ask")
     if l.get("price") is not None and ("bid" in l or "ask" in l):
         got = option_aggressor(l)
         return {"nbbo_pos": got["nbbo_pos"], "side_label": got["label"]}
-    return {"nbbo_pos": None, "side_label": _legacy_label(l)}
+    return {"nbbo_pos": None, "side_label": ""}
 
 
-LEE_OUTSIDE_POS = 0.5  # 成交价超出盘口半个价差以上：报价多半已经变了，改用 tick 规则
+LEE_OUTSIDE_POS = 1.0  # #401：超出买卖价一个价差以上，报价和成交对不上
 
 
 def option_aggressor(l: dict) -> dict:
     """单腿期权成交的主动性（Lee-Ready）：aggressor ∈ buy / sell / None。
 
-    1. 报价测试：有效盘口（bid > 0、ask > 0、ask > bid）且成交没有远超盘口时
-       - price > 中间价 → buy（price >= ask 记 Ask，否则 Near Ask）
-       - price < 中间价 → sell（price <= bid 记 Bid，否则 Near Bid）
-       - 正好等于中间价 → tick 规则
-       宽价差也照样按中间价两侧判断（成交在 Ask / Bid 本身就是明确的主动买 / 卖）。
-    2. 单边盘口 bid = 0、ask > 0：price >= ask → buy · Ask；否则 tick 规则。
-    3. tick 规则：与上一笔不同成交价 prev 比，price > prev → buy · Tick+，price < prev → sell · Tick-。
-    4. 都分不出 → None（正好中间价标 Mid）。
+    1. 报价测试：有效盘口（bid >= 0、ask > bid）、报价时间不晚于成交、且成交前 0–1.5 秒内
+       位置 = (成交价 − 买价) ÷ (卖价 − 买价)，按 #401：
+       - ≥ 60% → buy（price >= ask 记 Ask，否则 Near Ask）
+       - ≤ 40% → sell（price <= bid 记 Bid，否则 Near Bid）
+       - 40%–60% 之间 → Mid（tick 只作备注）
+       超出买卖价一个价差以上 → 方向不明。
+    2. 没有上述有效报价：方向不明。tick 规则只作备注（Tick+ / Tick-），不能变成买或卖。
+    3. 报价晚于成交一律不算。
     """
     price, bid, ask = _fnum(l.get("price")), _fnum(l.get("bid")), _fnum(l.get("ask"))
+    q_ns = l.get("quote_ts", l.get("quote_ts_ns", l.get("q_ns")))
+    trade_ns = l.get("ns", l.get("execution_ts"))
     pos = None
     at_mid = False
     aggressor, label = None, ""
-    if price is not None and bid is not None and ask is not None and bid > 0 and ask > 0 and ask > bid:
+    quote_ok = False
+    if bid is not None and ask is not None and bid >= 0 and ask > bid:
+        if q_ns is None or trade_ns is None:
+            quote_ok = False
+        else:
+            try:
+                from quant_lab.live_nbbo import quote_valid_for_direction
+                quote_ok = quote_valid_for_direction(bid, ask, q_ns, trade_ns)
+            except Exception:
+                quote_ok = False
+    if quote_ok and price is not None:
         pos = (price - bid) / (ask - bid)
-        mid = (bid + ask) / 2
         if -LEE_OUTSIDE_POS <= pos <= 1 + LEE_OUTSIDE_POS:
-            if price > mid + 1e-9:
+            if pos >= 0.60 - 1e-12:
                 aggressor, label = "buy", ("Ask" if price >= ask - 1e-9 else "Near Ask")
-            elif price < mid - 1e-9:
+            elif pos <= 0.40 + 1e-12:
                 aggressor, label = "sell", ("Bid" if price <= bid + 1e-9 else "Near Bid")
             else:
                 at_mid = True
-    elif price is not None and ask is not None and ask > 0 and (bid is None or bid <= 0) and bid is not None:
-        if price >= ask - 1e-9:
-            aggressor, label = "buy", "Ask"
-    if aggressor is None:
-        prev = _fnum(l.get("prev"))
-        if prev is None:
-            prev = _fnum(l.get("prev_price"))
-        if price is not None and prev is not None and prev > 0 and abs(price - prev) > 1e-9:
-            aggressor, label = ("buy", "Tick+") if price > prev else ("sell", "Tick-")
+    tick_note = ""
+    prev = _fnum(l.get("prev"))
+    if prev is None:
+        prev = _fnum(l.get("prev_price"))
+    if price is not None and prev is not None and prev > 0 and abs(price - prev) > 1e-9:
+        tick_note = "Tick+" if price > prev else "Tick-"
     if aggressor is None and at_mid:
         label = "Mid"
+    elif aggressor is None and tick_note:
+        label = tick_note  # note only; aggressor stays None so direction stays ?
     sp = None
-    if bid is not None and ask is not None and bid > 0 and ask > bid:
+    if bid is not None and ask is not None and bid >= 0 and ask > bid:
         sp = (ask - bid) / ((ask + bid) / 2)
     return {"aggressor": aggressor, "label": label, "nbbo_pos": None if pos is None else round(pos, 4),
-            "spread_pct": None if sp is None else round(sp, 4)}
+            "spread_pct": None if sp is None else round(sp, 4), "tick_note": tick_note}
 
 
 def direction_tier(o: dict) -> str:
     """四档：bull / bear / neut（中性策略）/ unk（方向不明，页面打 ?）。
 
-    带股票的单（Stock-Tied）一律 NEUT。单腿单按 Lee-Ready 主动性：主动买 Call / 主动卖 Put = BULL，
-    主动买 Put / 主动卖 Call = BEAR；正好中间价、缺报价且 tick 规则也分不出 = ?。多腿单沿用原来的结构方向。
+    带股票的单（Stock-Tied）方向不明，与 classify_single_leg 一致。单腿单按 #401：主动买 Call / 主动卖 Put = BULL，
+    主动买 Put / 主动卖 Call = BEAR。没有成交前 0–1.5 秒有效报价 = ?。tick 规则只作备注。
+    已知不赌涨跌的组合结构保持原来的 NEUT。
     """
+    if stock_contingent(o):
+        return "unk"
+    if is_box(o):
+        return "unk"
     ocim_dir = str(o.get("ocim_direction") or "").upper()
+    if ocim_dir == "NEUT":
+        return "neut"
+    lean = str(o.get("lean") or "")
+    text = _text(o)
+    if o.get("side") == "pin" or lean in ("Neutral", "Long vol", "Short vol", "Pin at middle", "Away from middle"):
+        return "neut"
+    if o.get("multi") and any(w in text for w in NEUTRAL_WORDS) and o.get("side") not in ("mid", "unk") and lean not in ("Unclear", ""):
+        return "neut"
+    try:
+        from quant_lab.live_tape import order_has_valid_quote_evidence
+        has_quote = order_has_valid_quote_evidence(o)
+    except Exception:
+        has_quote = False
+    if ocim_dir in ("BULL", "BEAR") and not has_quote:
+        return "unk"
     if ocim_dir == "BULL":
         return "bull"
     if ocim_dir == "BEAR":
         return "bear"
-    if ocim_dir == "NEUT":
-        return "neut"
     if ocim_dir == "UNKNOWN" and o.get("multi"):
-        return "unk"
-    if stock_contingent(o):
-        return "neut"
-    if is_box(o):
         return "unk"
     legs = o.get("legs") or []
     if legs and not o.get("multi") and len(legs) == 1:
+        if not has_quote:
+            return "unk"
         lab = nbbo_fields(o)["side_label"]
         right = str(legs[0].get("right") or "").upper()
-        if lab in ("Ask", "Near Ask", "Tick+"):
+        if lab in ("Ask", "Near Ask"):
             return "bull" if right == "C" else "bear"
-        if lab in ("Bid", "Near Bid", "Tick-"):
+        if lab in ("Bid", "Near Bid"):
             return "bear" if right == "C" else "bull"
         return "unk"
     side = o.get("side")
+    if side in ("bull", "bear") and not has_quote:
+        return "unk"
     if side == "bull":
         return "bull"
     if side == "bear":
@@ -644,7 +685,70 @@ def oi_day_snapshot(orders: list[dict]) -> dict:
                 row["money"] = round(max(row["money"], money), 2)
                 if row.get("prev_oi") is None:
                     row["prev_oi"] = _int_or_none(l.get("prev_oi"))
-    return {"contracts": contracts, "orders": sorted(big.values(), key=lambda r: -r["money"])}
+    return {"contracts": contracts, "orders": sorted(big.values(), key=lambda r: -r["money"]), "combos": oi_day_combos(orders)}
+
+
+OI_COMBOS = 80  # 每天最多跟踪这么多张组合，金额大的优先
+OI_OPENED, OI_CLOSED = 0.5, -0.3  # 持仓变化 ÷ 当天大单张数，和 scripts/option_oi_track.py 一致
+
+
+def oi_day_combos(orders: list[dict]) -> list[dict]:
+    """当天的组合大单。同样几条腿、同样比例方向的多张合成一张，张数相加。"""
+    found: dict[tuple, dict] = {}
+    for o in orders or []:
+        legs = [l for l in (o.get("legs") or []) if l.get("symbol") and _int_or_none(l.get("size"))]
+        if not o.get("multi") or len({l["symbol"] for l in legs}) < 2:
+            continue
+        key = tuple(sorted({l["symbol"] for l in legs}))
+        row = found.setdefault(key, {"ticker": o.get("ticker"), "name": o.get("name"), "money": 0.0, "orders": 0, "tier": direction_tier(o), "legs": {}})
+        row["money"] = round(row["money"] + float(o.get("money") or 0), 2)
+        row["orders"] += 1
+        if row["tier"] != direction_tier(o):
+            row["tier"] = "unk"  # 同样几条腿、方向不一致：不硬选一个
+        for l in legs:
+            leg = row["legs"].setdefault(l["symbol"], {"symbol": l["symbol"], "size": 0, "prev_oi": _int_or_none(l.get("prev_oi")),
+                                                       "contract": _md(l.get("exp")) + " " + _k(l.get("strike")) + str(l.get("right") or "")})
+            leg["size"] += int(_int_or_none(l["size"]) or 0)
+    rows = sorted(found.values(), key=lambda r: -r["money"])[:OI_COMBOS]
+    return [r | {"legs": list(r["legs"].values())} for r in rows]
+
+
+def verify_combo_oi(day_doc: dict, today_oi: dict) -> list[dict]:
+    """整张组合的次日持仓核对。每条腿：变化 ÷ 当天组合张数；再合成一个说法。
+
+    都增加 = 多半新开仓；都减少 = 多半平仓；有增有减 = 多半移仓；其他 = 看不出。
+    持仓是整个合约的净变化，别人的成交也在里面，只作旁证，不改当天判出的多空。
+    """
+    combos = (day_doc or {}).get("combos") or []
+    total: dict[str, int] = defaultdict(int)
+    for c in combos:
+        for l in c.get("legs") or []:
+            total[l["symbol"]] += int(l.get("size") or 0)
+    out = []
+    for c in combos:
+        legs = []
+        for l in c.get("legs") or []:
+            y = _int_or_none(l.get("prev_oi"))
+            if y is None:
+                y = _int_or_none(((day_doc or {}).get("contracts") or {}).get(l["symbol"]))
+            t = _int_or_none(today_oi.get(l["symbol"]))
+            change = None if y is None or t is None else t - y
+            share = None if change is None or not total[l["symbol"]] else change / total[l["symbol"]]
+            state = "none" if share is None else "opened" if share >= OI_OPENED else "closed" if share <= OI_CLOSED else "unclear"
+            legs.append(l | {"oi_change": change, "state": state})
+        states = {l["state"] for l in legs}
+        if "none" in states:
+            status, label = "none", "缺持仓数据"
+        elif states == {"opened"}:
+            status, label = "opened", "多半新开仓"
+        elif states == {"closed"}:
+            status, label = "closed", "多半平仓"
+        elif states == {"opened", "closed"}:
+            status, label = "rolled", "多半移仓"
+        else:
+            status, label = "unclear", "看不出"
+        out.append(c | {"legs": legs, "status": status, "label": label})
+    return out
 
 
 class OISnapshotHistory:
@@ -696,7 +800,7 @@ def verify_oi_change(history: dict, today: str | None, today_oi: dict) -> dict:
 
     >0 → OI +X · Opened；<0 → OI -X · Closed；=0 → OI ~0 · Flat。今日 OI 或昨日 OI 缺失的合约不算已核验。
     """
-    empty = {"prior_day": None, "today": today, "rows": []}
+    empty = {"prior_day": None, "today": today, "rows": [], "combos": []}
     if not today or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", str(today)) or not today_oi:
         return empty
     prior = [d for d in sorted(history or {}) if d < today]
@@ -720,7 +824,7 @@ def verify_oi_change(history: dict, today: str | None, today_oi: dict) -> dict:
                      "orders": r.get("orders"), "yesterday_oi": y, "today_oi": t, "oi_change": ch,
                      "status": status, "label": label, "oi_text": oi_text, "tier": r.get("tier"), "line": line})
     rows.sort(key=lambda r: -float(r.get("money") or 0))
-    return {"prior_day": day, "today": today, "rows": rows}
+    return {"prior_day": day, "today": today, "rows": rows, "combos": verify_combo_oi(history[day], today_oi)}
 
 
 # ---------- 暗池买卖分辨（Lee-Ready / 实时正股 NBBO）与暗池资金图 ----------

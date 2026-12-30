@@ -18,7 +18,7 @@ import os
 import sys
 import threading
 import time
-from collections import defaultdict, deque
+from collections import OrderedDict, defaultdict, deque
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 from io import BytesIO
@@ -32,6 +32,7 @@ from quant_lab import darkpool_board as db
 from quant_lab import live_flow_view as fv
 from quant_lab import live_monitor as lm
 from quant_lab import live_nbbo as nbbo
+from quant_lab import live_package as pkg
 from quant_lab import option_combo_names as cn
 from quant_lab import option_flow as of
 from quant_lab import option_sides as sides
@@ -129,11 +130,14 @@ NAMES = {"Call Spread": "看涨价差", "Put Spread": "看跌价差", "Call Rati
          "Multi-Term Volatility": "跨期波动率", "Call Condor": "看涨鹰式", "Put Condor": "看跌鹰式", "Jelly Roll": "果冻移仓"}
 WORDS_OF = {"SPLIT": ("拆单", "一张大单拆成几笔，2 秒内成交，当一笔看"), "REPEAT": ("反复", "30 分钟内同方向出现 3 次以上"), "SWEEP": ("扫单", "同时扫多家交易所，急着成交"),
             "FLOOR": ("场内", "交易大厅里谈好的单"), "CROSS": ("对敲", "买卖双方由同一家撮合，价格多半事先谈好"), "AUCTION": ("竞价", "在交易所短暂竞价后成交"),
+            "PACKAGE": ("推断组合", "几个合约同一时刻一起成交，交易所没标多腿，按一张组合看，不逐腿猜方向"),
             "COMPRESSION": ("压缩", "减少持仓用的单，方向意义小"), "STOCK-TIED": ("带股票", "同时买卖股票，多半是对冲，方向不可靠"),
             "0DTE": ("今天到期", ""), "WEEKLY": ("7 天内到期", ""), "SHORT-TERM": ("8–60 天到期", ""), "MID-TERM": ("61–365 天到期", ""), "LEAPS": ("超过一年到期", ""),
             "ATM": ("平价", "行权价离现价 2% 以内"), "ITM": ("价内", "现在就有行权价值"), "OTM": ("价外", "要再走一段才有行权价值"), "DEEP OTM": ("深度价外", "离现价 25% 以上"), "ULTRA": ("超大单", "合计 ≥1000 万美元")}
 COND_BADGES = [("SWEEP", "扫单 SWEEP"), ("FLOOR", "场内 FLOOR"), ("CROSS", "对敲 CROSS"), ("AUCTION", "竞价 AUCTION"),
-               ("STOCK-TIED", "带股 STOCK-TIED"), ("COMPRESSION", "压缩 COMPRESSION")]
+               ("STOCK-TIED", "带股 STOCK-TIED"), ("COMPRESSION", "压缩 COMPRESSION"), ("PACKAGE", "推断组合 PACKAGE")]
+# OPRA 单腿成交代码：a b 竞价、c d 对敲、e 场内（多腿代码见 MULTI_LEG_CODES）
+OPRA_HOW = {"a": "AUCTION", "b": "AUCTION", "c": "CROSS", "d": "CROSS", "e": "FLOOR", "S": "SWEEP"}
 CONF_LABELS = {"HIGH": "高", "MEDIUM": "中", "LOW": "低", "NONE": "无法判定"}
 OCIM_DIR_MAP = {
     "BULLISH": ("Bullish", "bull"),
@@ -196,7 +200,7 @@ def actionable_min_money(ticker: str) -> float:
 
 def _has_quote(leg: dict) -> bool:
     bid, ask = leg.get("bid"), leg.get("ask")
-    return bid is not None and ask is not None and bid > 0 and ask > 0
+    return bid is not None and ask is not None and bid >= 0 and ask > bid
 
 
 def _is_floor_or_cross(row: dict, legs: list[dict]) -> bool:
@@ -561,19 +565,10 @@ def rest_snapshot_quote_ready(row: dict | None) -> bool:
     trade_ns = row.get("ns", row.get("execution_ts"))
     if bid is None or ask is None or q_ns is None or trade_ns is None:
         return False
-    if bid <= 0 or ask <= 0:
+    if bid < 0 or ask <= 0:
         return False
-    lag_ms = (int(q_ns) - int(trade_ns)) / 1_000_000.0
-    try:
-        from quant_lab.option_quote_backfill import lag_tolerance_ms
-        limit = lag_tolerance_ms() if source in {"rest", "alpaca_latest", "massive_rest", "rest_backfill"} else PRIOR_QUOTE_MAX_MS
-    except Exception:
-        limit = PRIOR_QUOTE_MAX_MS
-    if source in {"rest", "alpaca_latest", "massive_rest", "rest_backfill"}:
-        return abs(lag_ms) <= float(limit)
-    if int(q_ns) > int(trade_ns):
-        return False
-    return (-lag_ms) <= float(limit)
+    # Quote after the trade never counts, including REST snapshots.
+    return nbbo.quote_valid_for_direction(bid, ask, q_ns, trade_ns)
 
 
 def parse_rest_snapshot(symbol: str, snap: dict | None) -> dict | None:
@@ -690,6 +685,86 @@ class RestSnapshotCache:
                 if got:
                     parsed[symbol] = got
         return parsed
+
+
+def _known_neut_order(o: dict | None) -> bool:
+    if not isinstance(o, dict):
+        return False
+    if o.get("side") == "pin":
+        return True
+    lean = str(o.get("lean") or "")
+    if lean in ("Neutral", "Long vol", "Short vol", "Pin at middle", "Away from middle"):
+        return True
+    text = " ".join(str(o.get(k) or "") for k in ("name", "name_en", "ocim_structure")).upper()
+    if o.get("multi") and any(w in text for w in ("STRADDLE", "STRANGLE", "CONDOR", "BUTTERFLY", "CALENDAR", "IRON", "BOX")):
+        return True
+    how = str(o.get("how") or "").upper()
+    return "STOCK-TIED" in how or "STOCK_TIED" in how or bool(o.get("stock_contingent"))
+
+
+def order_has_valid_quote_evidence(o: dict | None) -> bool:
+    """BULL/BEAR requires bid, ask and quote_ts on every displayed leg, 0–1.5s before the trade."""
+    if not isinstance(o, dict):
+        return False
+    legs = o.get("legs") or []
+    quotes = o.get("quotes") or {}
+    leg_ns = o.get("leg_ns") or {}
+    if not legs:
+        bid, ask, q_ns = o.get("bid"), o.get("ask"), o.get("quote_ts")
+        return nbbo.quote_valid_for_direction(bid, ask, q_ns, o.get("ns"))
+    for leg in legs:
+        if not isinstance(leg, dict):
+            return False
+        packed = quotes.get(leg.get("symbol")) if quotes else None
+        bid, ask, q_ns = _quote_tuple(packed) if packed else (leg.get("bid"), leg.get("ask"), leg.get("quote_ts"))
+        if bid is None:
+            bid = leg.get("bid")
+        if ask is None:
+            ask = leg.get("ask")
+        if q_ns is None:
+            q_ns = _quote_ns(leg.get("quote_ts", leg.get("quote_ts_ns", leg.get("quote_ns", leg.get("q_ns")))))
+        else:
+            q_ns = _quote_ns(q_ns)
+        if q_ns is None and len(legs) == 1:
+            q_ns = _quote_ns(o.get("quote_ts"))
+            if bid is None:
+                bid = o.get("bid")
+            if ask is None:
+                ask = o.get("ask")
+        trade_ns = _quote_ns(leg.get("ns") or leg_ns.get(leg.get("symbol")) or o.get("ns"))
+        if not nbbo.quote_valid_for_direction(bid, ask, q_ns, trade_ns):
+            return False
+    return True
+
+
+def enforce_display_quote_direction(o: dict | None) -> dict | None:
+    """Display-only: BULL/BEAR without a valid causal quote becomes UNKNOWN / ?. Does not rewrite files."""
+    if not isinstance(o, dict):
+        return o
+    if _known_neut_order(o) and str(o.get("ocim_direction") or "").upper() == "NEUT":
+        return o
+    if _known_neut_order(o) and o.get("side") in ("pin", "combo") and str(o.get("lean") or "") in (
+        "Neutral", "Long vol", "Short vol", "Pin at middle", "Away from middle",
+    ):
+        return o
+    direction = str(o.get("ocim_direction") or "").upper()
+    side = o.get("side")
+    wants_dir = direction in ("BULL", "BEAR") or side in ("bull", "bear")
+    if not wants_dir:
+        return o
+    if order_has_valid_quote_evidence(o):
+        return o
+    o["side"] = "unk"
+    o["ocim_direction"] = "UNKNOWN"
+    o["lean"] = "Unclear"
+    o["ocim_tier"] = "U"
+    for leg in o.get("legs") or []:
+        if isinstance(leg, dict) and not nbbo.quote_valid_for_direction(
+            leg.get("bid"), leg.get("ask"), leg.get("quote_ts"), leg.get("ns") or o.get("ns")
+        ):
+            if leg.get("at") in ("ASK", "BID"):
+                leg["at"] = "—"
+    return o
 
 
 def causal_quote_ready(q, trade_ns: int | None, max_age_ms: float | None = None) -> bool:
@@ -979,7 +1054,7 @@ def make_order(legs: list[dict], trade_date: str | None = None) -> dict | None:
                     got["ocim_tag"] = "Multi-leg · ?"
                     got["confidence"] = "NONE"
                     got["confidence_label"] = "无法判定"
-                return got
+                return enforce_display_quote_direction(got)
             if classified and got.get("multi"):
                 group, verdict = classified[0]
                 got = apply_classification(got, verdict, classify_legs)
@@ -991,13 +1066,13 @@ def make_order(legs: list[dict], trade_date: str | None = None) -> dict | None:
                 got["ocim_tag"] = "Multi-leg · ?"
                 got["confidence"] = "NONE"
                 got["confidence_label"] = "无法判定"
-                return got
+                return enforce_display_quote_direction(got)
         except Exception:
             pass
     if fallback_fields and not HAS_OCIM_V3:
         return fallback_fields(got)
     if not got.get("ocim_direction"):
-        return got | {
+        got = got | {
             "ocim_direction": {"bull": "BULL", "bear": "BEAR", "pin": "NEUT"}.get(got.get("side"), "UNKNOWN"),
             "ocim_tier": got.get("ocim_tier") or ("D" if got.get("side") in ("bull", "bear", "pin") else "U"),
             "ocim_structure": got.get("ocim_structure") or got.get("name") or "",
@@ -1005,7 +1080,7 @@ def make_order(legs: list[dict], trade_date: str | None = None) -> dict | None:
             "ocim_group_id": got.get("ocim_group_id") or "",
             "ocim_tag": got.get("ocim_tag") or ("Multi-leg · ?" if got.get("multi") else ""),
         }
-    return got
+    return enforce_display_quote_direction(got)
 
 
 def label(text: str) -> str:
@@ -1129,6 +1204,14 @@ def leg_details(o: dict, spot: float | None, today: date, volume_map: dict[str, 
         sym = x["symbol"]
         price = round(cn.price(x), 2)
         bid, ask, q_ns = _quote_tuple(quotes_map.get(sym))
+        if bid is None:
+            bid = x.get("bid")
+        if ask is None:
+            ask = x.get("ask")
+        if q_ns is None:
+            q_ns = _quote_ns(x.get("quote_ts", x.get("quote_ts_ns", x.get("q_ns"))))
+        if q_ns is None and not o.get("multi"):
+            q_ns = _quote_ns(o.get("quote_ts"))
         t_ns = leg_ns_map.get(sym, o.get("ns"))
         lag = _lag_ms(t_ns, q_ns)
         dv_raw = volume_map.get(sym)
@@ -1168,11 +1251,13 @@ def leg_details(o: dict, spot: float | None, today: date, volume_map: dict[str, 
             "what": f"{x['strike']:g} {'Call' if x['right'] == 'C' else 'Put'}",
             "size": x["size"],
             "price": price,
-            "at": x["at"] or "—",
+            "at": (x["at"] or "—") if nbbo.quote_valid_for_direction(bid, ask, q_ns, t_ns) else "—",
+            "quote_ts": q_ns,
+            "ns": t_ns,
             "dot": cn.dot(x),
-            "bid": round(bid, 2) if bid is not None else None,
-            "ask": round(ask, 2) if ask is not None else None,
-            "quote_text": f"Bid {bid:.2f} / Ask {ask:.2f}" if (bid is not None and ask is not None and bid > 0 and ask > 0) else "无报价",
+            "bid": round(bid, 4) if bid is not None else None,
+            "ask": round(ask, 4) if ask is not None else None,
+            "quote_text": f"Bid {bid:.2f} / Ask {ask:.2f}" if (bid is not None and ask is not None and bid >= 0 and ask > bid) else "无报价",
             "quote_pos": quote_pos(price, bid, ask),
             "quote_time": stamp(q_ns) if q_ns is not None else "",
             "quote_lag_ms": int(rec_lag) if rec_lag is not None else lag,
@@ -1233,6 +1318,8 @@ def slim_order(o: dict, spot: float | None = None, today: date | None = None,
         "spot": round(spot, 2) if spot is not None else None,
         "legs": legs,
     }
+    out = enforce_display_quote_direction(out | {"quotes": o.get("quotes"), "leg_ns": o.get("leg_ns"), "ns": o.get("ns")})
+    # Keep slim side/lean aligned with the display gate; historical files stay untouched.
     ok, tags = _assess_actionable(out | {"how": o.get("how", "")})
     rc = int(o.get("repeat_count") or 0)
     return out | {"actionable": ok, "actionable_tags": tags,
@@ -1244,7 +1331,7 @@ def slim_order(o: dict, spot: float | None = None, today: date | None = None,
                   "how": o.get("how", ""),
                   "codes": ",".join(sorted({c for v in (o.get("leg_codes") or {}).values() for c in str(v or "").split(",") if c}
                                             | {c for c in str(o.get("codes") or "").split(",") if c})),
-                  "ocim_direction": o.get("ocim_direction") or {"bull": "BULL", "bear": "BEAR", "pin": "NEUT"}.get(o.get("side"), "UNKNOWN"),
+                  "ocim_direction": out.get("ocim_direction") or o.get("ocim_direction") or {"bull": "BULL", "bear": "BEAR", "pin": "NEUT"}.get(out.get("side"), "UNKNOWN"),
                   "ocim_tier": o.get("ocim_tier") or "U",
                   "ocim_structure": o.get("ocim_structure") or o.get("name") or "",
                   "ocim_reason": o.get("ocim_reason") or o.get("reason") or "",
@@ -1252,6 +1339,7 @@ def slim_order(o: dict, spot: float | None = None, today: date | None = None,
                   "ocim_tag": o.get("ocim_tag") or ("Multi-leg · ?" if o.get("multi") else ""),
                   "bid": legs[0]["bid"] if legs else None,
                   "ask": legs[0]["ask"] if legs else None,
+                  "quote_ts": legs[0].get("quote_ts") if legs else o.get("quote_ts"),
                   "quote_time": legs[0]["quote_time"] if legs else "",
                   "quote_lag_ms": legs[0]["quote_lag_ms"] if legs else None,
                   "iv": legs[0].get("iv") if legs else None,
@@ -1857,9 +1945,12 @@ class Tape:
         self.option_sync: str | None = None
         self.option_fallback_day = None
         self.known: dict[str, float] = {}  # 已经从开盘补过的合约
-        self.quotes: dict[str, deque] = defaultdict(lambda: deque(maxlen=nbbo.QUOTE_HISTORY_MAX))
+        self.quotes: dict[str, deque] = defaultdict(deque)  # time-ordered; trimmed by quote_ts, not last-N
+        self.trade_causal_quotes: OrderedDict[str, dict] = OrderedDict()
         self.quote_sizes: dict[str, tuple] = {}
-        self.quote_watch: set[str] = set()  # 组合腿合约：出现后一直记报价，下一笔才能用成交前盘口
+        self.quote_watch: set[str] = set()  # 组合腿合约：出现后记报价，空闲或超过上限就拿掉
+        self.quote_watch_seen: dict[str, int] = {}
+        self._watch_prune_at = 0.0
         self._quote_tape_last: dict[str, dict] = {}
         self._quote_tape_pending: list[dict] = []
         self._quote_tape_lock = threading.Lock()
@@ -1939,21 +2030,16 @@ class Tape:
         ranked.sort()
         for _dte, dist, symbol in ranked[: nbbo.PER_TICKER_RESERVE]:
             if dist <= nbbo.PREWARM_STRIKE_BAND_WIDE:
-                self.quote_watch.add(symbol)
+                self.note_quote_watch(symbol, self.market_ns or time.time_ns())
                 self.prewarmed.add(symbol)
 
     def classify_single_leg(self, row: dict) -> str:
-        """Single-leg Lee-Ready: midpoint skew, then adjacent tick. Never fabricates."""
+        """Single-leg #401: ≥60% buy, ≤40% sell. Tick is a note only. Never fabricates."""
         q = row.get("q") or [None, None, None]
         bid, ask, q_ns = _quote_tuple(q)
-        fallback = rest_snapshot_quote_ready(row)
-        if q_ns is not None and int(q_ns) > int(row["ns"]) and not fallback:
-            bid = ask = None
-        elif q_ns is not None and (int(row["ns"]) - int(q_ns)) / 1_000_000.0 > PRIOR_QUOTE_MAX_MS and not fallback:
-            # Stale NBBO is not causal evidence; tick rule may still classify.
-            bid = ask = None
+        if not nbbo.quote_valid_for_direction(bid, ask, q_ns, row.get("ns")):
+            bid = ask = q_ns = None
         how = str(row.get("how") or "")
-        _ = fallback
         if "STOCK-TIED" in how.upper() or "STOCK_TIED" in how.upper():
             return "unk"
         prev = row.get("prev")
@@ -1962,15 +2048,19 @@ class Tape:
             row["prev"] = prev
         if option_aggressor is None:
             if bid is None or ask is None or q_ns is None:
-                return row.get("side") or "unk"
+                return "unk"
             side = sides.direction(row["right"], row["price"], row["ns"], [bid, ask, q_ns])
-            return side if side != "unk" else (row.get("side") or "unk")
+            return side if side != "unk" else "unk"
         got = option_aggressor({
             "price": row.get("price"),
             "bid": bid,
             "ask": ask,
             "prev": prev,
+            "ns": row.get("ns"),
+            "quote_ts": q_ns,
         })
+        if got.get("label") in ("Tick+", "Tick-"):
+            row["tick_note"] = got.get("label")
         aggressor = got.get("aggressor")
         right = str(row.get("right") or "").upper()
         if aggressor == "buy":
@@ -2002,17 +2092,32 @@ class Tape:
         }
         side = self.classify_single_leg(row)
         stock_tied = "STOCK-TIED" in str(row.get("how") or "").upper()
-        if side == "unk" and not stock_tied and order.get("side") in ("bull", "bear", "pin", "mid"):
-            side = order["side"]
+        if stock_tied:
+            side = "unk"
         order["side"] = side
+        if row.get("tick_note"):
+            order["tick_note"] = row.get("tick_note")
+        if side in ("bull", "bear"):
+            quotes = row.get("q") or quotes
+            bid, ask, q_ns = _quote_tuple(quotes)
+            if not nbbo.quote_valid_for_direction(bid, ask, q_ns, order.get("ns")):
+                side = "unk"
+                order["side"] = "unk"
+            else:
+                order["quotes"] = dict(order.get("quotes") or {})
+                order["quotes"][leg.get("symbol")] = [bid, ask, q_ns]
+                order["bid"], order["ask"], order["quote_ts"] = bid, ask, q_ns
         if side in ("bull", "bear"):
             order["ocim_direction"] = "BULL" if side == "bull" else "BEAR"
             order["lean"] = "Bullish" if side == "bull" else "Bearish"
             order["ocim_tier"] = order.get("ocim_tier") if order.get("ocim_tier") not in (None, "", "U") else "D"
         elif side == "mid":
             order["ocim_direction"] = "UNKNOWN"
-        elif side == "unk":
-            order["ocim_direction"] = order.get("ocim_direction") or "UNKNOWN"
+            order["lean"] = "Unclear"
+        else:
+            order["ocim_direction"] = "UNKNOWN"
+            if order.get("lean") not in ("Neutral", "Long vol", "Short vol", "Pin at middle", "Away from middle"):
+                order["lean"] = "Unclear"
         return order
 
     def judge(self, row: dict) -> None:
@@ -2031,7 +2136,9 @@ class Tape:
                 or (fb is not None and q_ns is not None and int(fb.get("quote_ts") or 0) == int(q_ns))
             )
             rest_ok = fallback and rest_snapshot_quote_ready({**row, "q": [bid, ask, q_ns], "quote_source": row.get("quote_source") or (fb or {}).get("quote_source")})
-            if bid is None or ask is None or q_ns is None or (q_ns > int(row["ns"]) and not rest_ok):
+            if bid is None or ask is None or q_ns is None or q_ns > int(row["ns"]) or (
+                not rest_ok and not nbbo.quote_valid_for_direction(bid, ask, q_ns, row["ns"])
+            ):
                 q = None
             else:
                 row["q"] = [bid, ask, q_ns]
@@ -2048,7 +2155,7 @@ class Tape:
             stock_tied = "STOCK-TIED" in str(row.get("how") or "").upper()
             if stock_tied:
                 row["side"] = "unk"
-            elif classified != "unk" or row.get("side") not in ("bull", "bear", "pin", "mid"):
+            else:
                 row["side"] = classified
             return
         if q:
@@ -2059,7 +2166,7 @@ class Tape:
 
     def _record_side(self, symbol, trade, ns, bid, ask, q_ns, usable: bool) -> str:
         """Single-leg side at record time. Unknown stays unk (UI ?)."""
-        if not usable or bid is None or ask is None or q_ns is None:
+        if not usable or not nbbo.quote_valid_for_direction(bid, ask, q_ns, ns):
             return "unk"
         matched = of.OCC.match(str(symbol or ""))
         right = matched[3] if matched else ""
@@ -2074,11 +2181,109 @@ class Tape:
         }
         return self.classify_single_leg(row) or "unk"
 
+    def note_quote_watch(self, symbol: str, seen_ns: int | None = None) -> None:
+        if not symbol:
+            return
+        self.quote_watch.add(str(symbol))
+        self.quote_watch_seen[str(symbol)] = int(seen_ns or self.market_ns or time.time_ns())
+        from quant_lab.live_quote_engine import QUOTE_WATCH_MAX
+        if len(self.quote_watch) > QUOTE_WATCH_MAX:
+            self.expire_quote_watch()
+
+    def expire_quote_watch(self, now_ns: int | None = None) -> None:
+        """Drop idle watched contracts and enforce a hard cap. Day reset still clears the set."""
+        from quant_lab.live_quote_engine import QUOTE_WATCH_IDLE_NS, QUOTE_WATCH_MAX
+        now = int(now_ns or self.market_ns or time.time_ns())
+        for sym in self.quote_watch:
+            self.quote_watch_seen.setdefault(sym, now)
+        stale = [
+            sym for sym in list(self.quote_watch)
+            if now - int(self.quote_watch_seen.get(sym) or 0) > QUOTE_WATCH_IDLE_NS
+        ]
+        for sym in stale:
+            self.quote_watch.discard(sym)
+            self.quote_watch_seen.pop(sym, None)
+        if len(self.quote_watch) <= QUOTE_WATCH_MAX:
+            return
+        ranked = sorted(self.quote_watch, key=lambda s: int(self.quote_watch_seen.get(s) or 0))
+        for sym in ranked[: len(self.quote_watch) - QUOTE_WATCH_MAX]:
+            self.quote_watch.discard(sym)
+            self.quote_watch_seen.pop(sym, None)
+
     def lookup_causal_quote(self, contract: str, trade_ts: int, max_age_ms: float | None = PRIOR_QUOTE_MAX_MS) -> list | None:
         """Latest window quote with quote_ts <= trade_ts. Newer post-trade quotes stay in the buffer unused."""
         with self._quotes_lock:
             history = list(self.quotes.get(contract, ()))
         return nbbo.lookup_causal_quote(history, int(trade_ts), max_age_ms=max_age_ms)
+
+    def capture_trade_causal_quote(
+        self,
+        symbol: str,
+        ns: int,
+        price: float,
+        size: float,
+        *,
+        attached: dict | None = None,
+    ) -> dict | None:
+        """Snapshot the last quote with ts <= trade_ts at trade receipt, not later processing.
+
+        The live ring keeps about 2s of quotes per contract, indexed by quote_ts.
+        This bounded per-trade record keeps bid/ask/quote_ts/age_ms so a print
+        processed after that window can still use the quote from trade time.
+        """
+        if not symbol or ns is None or price is None or size is None:
+            return None
+        try:
+            key = nbbo.trade_key(symbol, int(ns), float(price), float(size))
+        except (TypeError, ValueError):
+            return None
+        existing = self.trade_causal_quotes.get(key)
+        if existing and existing.get("quote_ts") is not None:
+            self.trade_causal_quotes.move_to_end(key)
+            return existing
+        bid = ask = q_ns = None
+        recv = None
+        if isinstance(attached, dict):
+            bid, ask, q_ns = attached.get("bid"), attached.get("ask"), attached.get("quote_ts")
+            recv = attached.get("quote_received_at")
+        if bid is None or ask is None or q_ns is None:
+            prior = self.lookup_causal_quote(symbol, int(ns), max_age_ms=None)
+            if prior:
+                bid, ask, q_ns = prior[0], prior[1], prior[2]
+                recv = self.lookup_causal_quote_recv(symbol, int(ns), max_age_ms=None)
+        if bid is None or ask is None or q_ns is None:
+            return None
+        try:
+            bid_f, ask_f, q_i, t_i = float(bid), float(ask), int(q_ns), int(ns)
+        except (TypeError, ValueError):
+            return None
+        if q_i > t_i:
+            return None
+        age_ms = (t_i - q_i) / 1_000_000.0
+        rec = {
+            "bid": bid_f,
+            "ask": ask_f,
+            "quote_ts": q_i,
+            "age_ms": age_ms,
+            "quote_received_at": None if recv is None else int(recv),
+        }
+        self.trade_causal_quotes[key] = rec
+        self.trade_causal_quotes.move_to_end(key)
+        while len(self.trade_causal_quotes) > nbbo.TRADE_CAUSAL_QUOTE_MAX:
+            self.trade_causal_quotes.popitem(last=False)
+        return rec
+
+    def captured_trade_quote(self, symbol: str, ns: int, price: float, size: float) -> list | None:
+        try:
+            key = nbbo.trade_key(symbol, int(ns), float(price), float(size))
+        except (TypeError, ValueError):
+            return None
+        rec = self.trade_causal_quotes.get(key)
+        if not rec:
+            return None
+        if not nbbo.quote_valid_for_direction(rec.get("bid"), rec.get("ask"), rec.get("quote_ts"), ns):
+            return None
+        return [float(rec["bid"]), float(rec["ask"]), int(rec["quote_ts"])]
 
     def lookup_causal_quote_recv(self, contract: str, trade_ts: int, max_age_ms: float | None = PRIOR_QUOTE_MAX_MS) -> int | None:
         """Local receive timestamp of the causal window quote, if the ring stored one."""
@@ -2097,35 +2302,27 @@ class Tape:
         recorded = self.recorded.get(sides.key(symbol, ns, price, size))
         if recorded:
             bid, ask, rec_ns = _quote_tuple(recorded)
-            if rec_ns is not None and rec_ns <= ns and bid is not None and ask is not None:
+            if nbbo.quote_valid_for_direction(bid, ask, rec_ns, ns):
                 return [bid, ask, rec_ns]
+        captured = self.captured_trade_quote(symbol, ns, price, size)
+        if captured:
+            return captured
         prior = self.lookup_causal_quote(symbol, ns, PRIOR_QUOTE_MAX_MS)
         if prior:
             return prior
         saved = self.persisted_nbbo.get(nbbo.trade_key(symbol, ns, price, size))
         if saved:
             bid, ask, q_ns = saved.get("bid"), saved.get("ask"), saved.get("quote_ts")
-            # Already-recorded causal quotes stay usable after restart, even if
-            # the live 1.5s window would now reject a fresh snapshot lookup.
-            if bid is not None and ask is not None and q_ns is not None and int(q_ns) <= int(ns):
+            if nbbo.quote_valid_for_direction(bid, ask, q_ns, ns):
                 if saved.get("bid_size") is not None or saved.get("ask_size") is not None:
                     self.quote_sizes[symbol] = (saved.get("bid_size"), saved.get("ask_size"))
                 return [float(bid), float(ask), int(q_ns)]
         ocim = self.lookup_ocim01_quote(symbol, ns, price, size)
-        if ocim:
+        if ocim and nbbo.quote_valid_for_direction(ocim.get("bid"), ocim.get("ask"), ocim.get("quote_ts"), ns):
             return [float(ocim["bid"]), float(ocim["ask"]), int(ocim["quote_ts"])]
         fb = self.rest_fallback_quotes.get(nbbo.trade_key(symbol, ns, price, size))
         if fb and fb.get("bid") is not None and fb.get("ask") is not None and fb.get("quote_ts") is not None:
-            try:
-                from quant_lab.option_quote_backfill import lag_tolerance_ms, usable_for_direction
-                max_lag = lag_tolerance_ms()
-            except Exception:
-                max_lag = PRIOR_QUOTE_MAX_MS
-                usable_for_direction = None
-            lag_ok = int(fb["quote_ts"]) <= int(ns) and (int(ns) - int(fb["quote_ts"])) / 1_000_000.0 <= float(max_lag)
-            if usable_for_direction is not None:
-                lag_ok = usable_for_direction(ns, fb.get("quote_ts"), tolerance_ms=max_lag)
-            if lag_ok:
+            if nbbo.quote_valid_for_direction(fb.get("bid"), fb.get("ask"), fb.get("quote_ts"), ns):
                 return [float(fb["bid"]), float(fb["ask"]), int(fb["quote_ts"])]
         return None
 
@@ -2153,7 +2350,7 @@ class Tape:
 
     def _row_missing_quote(self, row: dict) -> bool:
         bid, ask, _q_ns = _quote_tuple(row.get("q"))
-        return bid is None or ask is None or bid <= 0 or ask <= 0
+        return bid is None or ask is None or bid < 0 or ask <= 0 or ask <= bid
 
     def _row_missing_greeks(self, row: dict) -> bool:
         return row.get("iv") is None or row.get("delta") is None
@@ -2394,20 +2591,26 @@ class Tape:
             deep = (1 - k["strike"] / here if k["right"] == "C" else k["strike"] / here - 1) > lm.OPT_ITM
         codes_raw = t.get("codes", "")
         codes_str = ",".join(str(c) for c in codes_raw) if isinstance(codes_raw, (list, tuple, set)) else str(codes_raw or "")
+        # 实时推送和事后回补都按交易所的成交代码认多腿；只信调用方的标记，实时组合会全被当成单腿
+        letters = of._codes_set(codes_str)
+        if letters & self.void:
+            return None
+        multi = bool(t.get("multi")) or bool(letters & self.multi)
         row = {
             "ns": ns, "time": at.strftime("%H:%M:%S"), "ticker": ticker, "right": k["right"], "strike": k["strike"], "exp": k["expiration"],
-            "price": t["price"], "size": t["size"], "money": t["premium"], "multi": t["multi"], "symbol": t["symbol"],
+            "price": t["price"], "size": t["size"], "money": t["premium"], "multi": multi, "symbol": t["symbol"],
             "side": "unk", "q": [None, None, None], "deep": deep, "codes": codes_str,
             "how": t.get("how") or cn.how(" ".join(self.how.get(c, "") for c in t.get("codes", ""))),
             "ultra": ultra("option", ticker, t["premium"]),
             "exchange": t.get("exchange") or t.get("x") or "",
             "trade_id": tape_trade_id(t.get("trade_id") or t.get("i"))}
+        self.capture_trade_causal_quote(t["symbol"], ns, float(t["price"]), float(t["size"]))
         self.hydrate_row_from_ocim01(row)
         self.judge(row)
         # Any live big-order contract stays on the quote watch, including LEAPS
         # and strikes outside the ±15% prewarm band. Watch is for the NEXT print;
         # this print still needs a quote that already existed at trade time.
-        self.quote_watch.add(t["symbol"])
+        self.note_quote_watch(t["symbol"], ns)
         self.quote_lru.touch(t["symbol"], ns, traded=True)
         self._note_opt_print(t["symbol"], ns, float(t["price"]))
         return option_print_key(t["symbol"], ns, t["price"], t["size"], row["exchange"], row["trade_id"]), row
@@ -2513,6 +2716,15 @@ class Tape:
         self._pair_memo = memo
         return out
 
+    def how_of(self, codes) -> str:
+        """成交代码 → 怎么成交的。优先用官方文字说明；还没读到时用 OPRA 固定代码。"""
+        out = []
+        for c in sorted(of._codes_set(codes)):
+            text = self.how.get(c) if self.how else None
+            out.append(cn.how(text) if text else OPRA_HOW.get(c, ""))
+        parts = list(dict.fromkeys(p for tag in out for p in tag.split(" | ") if p))
+        return " | ".join(sorted(parts, key=lambda p: p != "STOCK-TIED"))
+
     def _combine_unlocked(self) -> None:
         unk_quote_gen = int(getattr(self, "_unk_quote_gen", 0))
         made_changed = self.made[0] if self.made else -1
@@ -2528,6 +2740,11 @@ class Tape:
             return
         self.made = (self.options.changed, time.time(), unk_quote_gen)
         rows = self.options.all()
+        for r in rows:  # 重启后补回来的行只有代码，没有“场内 / 对敲”的文字；两条路要认出同样的东西
+            if not r.get("how") and r.get("codes"):
+                r["how"] = self.how_of(r["codes"])
+        packages = pkg.infer_packages(rows)
+        packed_ids = {r["id"] for part in packages for r in part}
 
         # Incremental single-leg fast-path: O(new_rows) instead of O(all_3000+_rows)!
         if (
@@ -2541,7 +2758,7 @@ class Tape:
             if (
                 new_rows
                 and len(new_rows) == len(rows) - len(self._combined_row_ids)
-                and all(not r.get("multi") for r in new_rows)
+                and all(not r.get("multi") and r["id"] not in packed_ids for r in new_rows)
                 and not self.ocim01_companion_rows(new_rows)
             ):
                 touched_syms: set[str] = set()
@@ -2636,6 +2853,11 @@ class Tape:
         else:
             for r in rows:
                 groups[(r["ticker"], r["ns"] // 1_000_000) if r["multi"] else (r["id"],)].append(r)
+        if packages:
+            for r_id in packed_ids:
+                groups.pop((r_id,), None)
+            for part in packages:
+                groups[("v3", "pkg", tuple(sorted(r["id"] for r in part)))] = pkg.package_legs(part)
         cache, out = {}, []
         for k, legs in groups.items():
             mark = tuple((x["id"], x["side"], x["deep"], x["q"][0], x["q"][2] if len(x["q"]) > 2 else None) for x in legs)
@@ -2871,7 +3093,7 @@ class Tape:
                 self.quote_sizes[symbol] = (parsed.get("bid_size"), parsed.get("ask_size"))
                 self._store_pit(symbol, parsed)
                 self.prewarmed.add(symbol)
-                self.quote_watch.add(symbol)
+                self.note_quote_watch(symbol, parsed.get("quote_ts") or recv_ns)
                 self._note_quote_tape(
                     symbol, parsed["bid"], parsed["ask"], parsed["quote_ts"],
                     bid_size=parsed.get("bid_size"), ask_size=parsed.get("ask_size"),
@@ -2881,6 +3103,9 @@ class Tape:
                 if self._unk_symbols and symbol in self._unk_symbols:
                     hit_unk = True
                 n += 1
+            engine = getattr(self, "quote_engine", None)
+            if engine is not None:
+                engine._bound_quote_rings_unlocked()
             if n:
                 self._quote_gen += 1
                 if hit_unk:
@@ -3167,7 +3392,7 @@ class Tape:
         if bid is None or ask is None or q_ns is None:
             return None
         try:
-            if int(q_ns) > int(ns) or float(bid) <= 0 or float(ask) <= 0:
+            if int(q_ns) > int(ns) or float(bid) < 0 or float(ask) <= 0 or float(ask) <= float(bid):
                 return None
         except (TypeError, ValueError):
             return None
@@ -3559,11 +3784,21 @@ class Tape:
             except Exception:
                 continue
             engine = getattr(self, "quote_engine", None)
+            attached = None
+            if t.get("causal_bid") is not None and t.get("causal_ask") is not None and t.get("causal_quote_ts") is not None:
+                attached = {
+                    "bid": t.get("causal_bid"),
+                    "ask": t.get("causal_ask"),
+                    "quote_ts": t.get("causal_quote_ts"),
+                    "quote_received_at": t.get("causal_quote_received_at"),
+                }
+            if symbol:
+                self.capture_trade_causal_quote(symbol, ns, float(t["price"]), float(t["size"]), attached=attached)
             q = self.quote(symbol, ns, float(t["price"]), float(t["size"])) if symbol else None
             bid = ask = q_ns = None
             if q:
                 bid, ask, q_ns = _quote_tuple(q)
-            live = bool(q and bid is not None and ask is not None and q_ns is not None and int(q_ns) <= int(ns))
+            live = bool(q and nbbo.quote_valid_for_direction(bid, ask, q_ns, ns))
             if engine is not None and engine.started and not live and not self.replay_history:
                 engine.hold_pending(t, ns=ns, premium=premium, received_at=recv)
                 continue
@@ -4854,7 +5089,11 @@ class Tape:
                 quotes["dropped_quotes"] = stats.get("dropped_quotes", 0)
                 quotes["dropped_trades"] = stats.get("dropped_trades", 0)
                 if stats.get("ws_connected"):
-                    quotes["subscribed"] = stats.get("slots_used") or quotes.get("subscribed")
+                    # 写对方确认过的数目，不写自己以为订了多少
+                    confirmed = stats.get("quotes_confirmed")
+                    quotes["subscribed"] = confirmed if confirmed is not None else stats.get("slots_used") or quotes.get("subscribed")
+                    quotes["wanted"] = stats.get("quotes_wanted")
+                    quotes["subscribe_rejects"] = stats.get("quote_sub_rejects")
                     quotes["budget"] = stats.get("budget") or quotes.get("budget")
             trades = streams.get(STREAM_OPRA_TRADES)
             if isinstance(trades, dict):

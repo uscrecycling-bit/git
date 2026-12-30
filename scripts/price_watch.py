@@ -1,4 +1,4 @@
-"""重点股盘中价格监控：开盘到收盘连续运行，每 5 分钟查一次，有新情况才发 Discord。
+"""重点股盘中价格监控：开盘到收盘连续运行，每 5 分钟查一次。关注价位、当日大涨大跌、急涨急跌马上发 Discord，其他的每小时合成一条。
 
 - 价格：1 分钟线，连续两根都越过才算突破 / 跌破。付费档用全市场（SIP）实时价；免费档用 IEX 实时价（只有一家交易所，可能有小偏差）
 - 放量：全市场 SIP 5 分钟线，和前 10 个交易日同一时段比。付费档实时，免费档晚约 16 分钟
@@ -158,6 +158,29 @@ def text(events: dict[str, dict], now: pd.Timestamp) -> str:
     return "\n".join(L + [("价格为全市场实时价。" if realtime() else "价格为 IEX 实时价，和全市场可能有小偏差。") + "只描述行情，不构成投资建议。"])
 
 
+URGENT = ("关注价位", "当日涨", "当日跌", "10 分钟急")
+DIGEST = pd.Timedelta(minutes=60)
+
+
+def split_urgent(ev: dict[str, dict]) -> tuple[dict[str, dict], dict[str, dict]]:
+    """马上发：你设的关注价位、当日大涨大跌、10 分钟急涨急跌。其他（均线、前高前低、放量）留到每小时小结。"""
+    now = {s: e for s, e in ev.items() if any(u in m for m in e["事"] for u in URGENT)}
+    return now, {s: e for s, e in ev.items() if s not in now}
+
+
+def add_later(later: dict[str, dict], ev: dict[str, dict], t: pd.Timestamp) -> None:
+    for s, e in ev.items():
+        box = later.setdefault(s, {"事": []})
+        box["事"] += [f"{t:%H:%M} {m}" for m in e["事"]]
+        box.update({k: e[k] for k in ("价", "涨跌") if k in e})
+
+
+def digest(later: dict[str, dict], now: pd.Timestamp) -> str:
+    """每小时小结：每只最多留最近 3 条。"""
+    short = {s: e | {"事": e["事"][-3:] + ([f"另有 {len(e['事']) - 3} 条较早的"] if len(e["事"]) > 3 else [])} for s, e in later.items()}
+    return text(short, now).replace("重点股盘中提醒", "重点股每小时小结", 1)
+
+
 def send(msg: str) -> bool:
     os.environ["MESSAGE"] = msg
     return dm.main(["--send"]) == 0
@@ -236,6 +259,8 @@ def main(argv: list[str]) -> int:
     quiet = open_ if begun <= open_ + pd.Timedelta(minutes=15) else begun - pd.Timedelta(minutes=6)
     vol_seen: dict[str, pd.Timestamp] = {}
     sent = checks = fails = 0
+    later: dict[str, dict] = {}
+    later_at = begun
     while True:
         now, ev = pd.Timestamp.now(tz=NY), {}
         try:
@@ -265,10 +290,18 @@ def main(argv: list[str]) -> int:
                 fails += 1
                 print("成交量取数失败：", type(e).__name__)
         print(f"{now:%H:%M} 有行情 {len(px)} 只，触发 {len(ev)} 只", flush=True)
-        if a.send and ev:
-            sent += bool(send(text(ev, now)))
+        urgent, rest = split_urgent(ev)
+        add_later(later, rest, now)
+        if a.send and urgent:
+            sent += bool(send(text(urgent, now)))
         now = pd.Timestamp.now(tz=NY)
-        if now >= close + pd.Timedelta(minutes=2) or time.time() + EVERY > stop:
+        done = now >= close + pd.Timedelta(minutes=2) or time.time() + EVERY > stop
+        if later and (done or now - later_at >= DIGEST):
+            if a.send and send(digest(later, now)):
+                sent += 1
+                later = {}
+            later_at = now
+        if done:
             break
         time.sleep(max(1.0, EVERY - time.time() % EVERY + 5))          # 对齐到整 5 分钟后 5 秒
     print(f"结束：检查 {checks} 次，发送 {sent} 条，失败 {fails} 次")

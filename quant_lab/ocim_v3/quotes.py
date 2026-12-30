@@ -43,7 +43,7 @@ def gate_quote(
         return GatedQuote(False, bid_f, ask_f, int(quote_ts_ns), age, "FUTURE_QUOTE", source)
     if age is None or age > float(max_age_ms):
         return GatedQuote(False, bid_f, ask_f, int(quote_ts_ns), age, "STALE_QUOTE", source)
-    if bid_f <= 0 or ask_f <= 0:
+    if bid_f < 0 or ask_f <= 0:
         return GatedQuote(False, bid_f, ask_f, int(quote_ts_ns), age, "NONPOSITIVE_QUOTE", source)
     if bid_f >= ask_f:
         reason = "LOCKED_QUOTE" if bid_f == ask_f else "CROSSED_QUOTE"

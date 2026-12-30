@@ -28,4 +28,16 @@ jobs:
           git add data/kline data/universe_liquid.csv shared/K线形态.md 2>/dev/null || true
           git diff --cached --quiet && exit 0
           git commit -m "K线形态 $(date -u +%Y-%m-%d)"
-          for i in 1 2 3; do git pull --rebase --autostash -X theirs && git push && break || git rebase --abort; sleep 5; done
+          for i in 1 2 3 4 5 6 7 8; do
+            git pull --rebase --autostash -X theirs && git push && exit 0
+            git rebase --abort 2>/dev/null || true
+            sleep $((i*5))
+          done
+          echo "日线推送 8 次都没成功"; exit 1
+      - name: 出错提醒
+        if: failure()
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+        run: |
+          echo "日线更新" >> "$RUNNER_TEMP/failed.txt"
+          python scripts/notify_failures.py "${{ github.workflow }}"

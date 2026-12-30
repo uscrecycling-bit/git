@@ -106,11 +106,10 @@ class TestOcimV231Integration(unittest.TestCase):
         sym = "NVDA270115C00200000"
         tape.options.add([make_leg(sym, 10.0, 20000, side="bull", multi=False, q=[9.50, 10.00, None])])
         [o] = run_combine(tape)
-        self.assertEqual(o["side"], "bull")
+        # #407 item 2: 没有报价时间就不能标多空
+        self.assertEqual(o["side"], "unk")
         self.assertNotEqual(o["confidence"], "HIGH")
-        self.assertEqual(o["confidence"], "MEDIUM")
-        self.assertEqual(o["confidence_label"], "中")
-        self.assertIn("缺报价时间戳", o["reason"])
+        self.assertIn(o.get("ocim_direction"), (None, "", "UNKNOWN"))
 
     def test_unclear_reasons_mid_no_quote_stale_stock_tied(self):
         # 1. True mid-price

@@ -1799,6 +1799,27 @@ def oi_detail_payload(ticker: str) -> dict:
     return got
 
 
+def oi_missing_day(oi_date: str, now=None) -> str:
+    """持仓早该包含却没有的那个交易日；不算旧就返回空。未平仓隔天早上才公布，所以只要求到倒数第二个已收盘日。"""
+    try:
+        import pandas as pd
+        from pandas.tseries.holiday import (GoodFriday, Holiday, USLaborDay, USMartinLutherKingJr, USMemorialDay,
+                                            USPresidentsDay, USThanksgivingDay, nearest_workday, sunday_to_monday)
+        now = pd.Timestamp(now) if now is not None else pd.Timestamp.now(tz="America/New_York")
+        today = pd.Timestamp(now.date())
+        start = today - pd.Timedelta(days=20)
+        rules = [Holiday("NewYear", month=1, day=1, observance=sunday_to_monday), USMartinLutherKingJr, USPresidentsDay,
+                 GoodFriday, USMemorialDay, Holiday("Juneteenth", month=6, day=19, observance=nearest_workday),
+                 Holiday("July4", month=7, day=4, observance=nearest_workday), USLaborDay, USThanksgivingDay,
+                 Holiday("Christmas", month=12, day=25, observance=nearest_workday)]
+        closed = {d for r in rules for d in r.dates(start, today)}
+        done = [d for d in pd.bdate_range(start, today) if d not in closed and (d < today or now.hour >= 16)]
+        want = done[-2].strftime("%Y-%m-%d")
+        return want if oi_date and oi_date < want else ""
+    except Exception:  # noqa: BLE001 - 算不出来就不提醒，不乱猜
+        return ""
+
+
 def oi_calendar_payload(symbols: list[str] | None = None) -> dict:
     """多空日历：自选股各到期日的 Put / Call 未平仓合计，不带逐价位明细。没有数据的股票不列。"""
     out = []
@@ -1814,7 +1835,8 @@ def oi_calendar_payload(symbols: list[str] | None = None) -> dict:
                     row |= {"put_chg": e["put_oi"] - before[e["exp"]][0], "call_chg": e["call_oi"] - before[e["exp"]][1]}
                 rows.append(row)
             out.append({k: got.get(k) for k in ("ticker", "as_of", "oi_date", "spot")} | {"prev_date": prev.get("oi_date"), "expiries": rows})
-    return {"tickers": out}
+    days = [t["oi_date"] for t in out if t.get("oi_date")]
+    return {"tickers": out, "oi_missing": oi_missing_day(min(days)) if days else ""}
 
 
 def oi_walls_payload(symbols: list[str] | None = None) -> dict:

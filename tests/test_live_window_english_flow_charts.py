@@ -16,14 +16,32 @@ from quant_lab import live_flow_view as fv  # noqa: E402
 HTML = (ROOT / "scripts" / "live_window.html").read_text(encoding="utf-8")
 
 
-def leg(right="C", strike=420.0, exp="2027-01-16", money=1e6, moneyness="OTM", label="OTM 4.2%", quote_pos="靠近卖价", at="ASK"):
+NS = 10_000_000_000
+Q_NS = NS - 80_000_000
+
+
+def leg(right="C", strike=420.0, exp="2027-01-16", money=1e6, moneyness="OTM", label="OTM 4.2%", quote_pos="靠近卖价", at="ASK",
+        price=None, bid=1.90, ask=2.00):
+    if price is None:
+        if quote_pos == "靠近买价":
+            price = 1.91
+        elif at == "BID":
+            price = 1.90
+        elif quote_pos == "中间" or at == "MID":
+            price = 1.95
+        elif quote_pos == "靠近卖价" and at != "ASK":
+            price = 1.99
+        else:
+            price = 2.00
     return {"right": right, "strike": strike, "exp": exp, "money": money, "size": 100, "moneyness": moneyness,
-            "moneyness_label": label, "quote_pos": quote_pos, "at": at}
+            "moneyness_label": label, "quote_pos": quote_pos, "at": at, "price": price, "bid": bid, "ask": ask,
+            "ns": NS, "quote_ts": Q_NS, "symbol": "TSLA270116" + right + f"{int(strike * 1000):08d}"}
 
 
 def order(**kw):
     base = {"ticker": "TSLA", "time": "10:00:00", "money": 2_400_000.0, "side": "bull", "lean": "Bullish", "multi": False,
-            "name": "单腿看涨", "name_en": "Single Call", "legs": [leg()], "spread_pct": 0.02, "wide_spread": False}
+            "name": "单腿看涨", "name_en": "Single Call", "legs": [leg()], "spread_pct": 0.02, "wide_spread": False,
+            "ns": NS}
     base.update(kw)
     return base
 

@@ -1,12 +1,12 @@
 {
-  "observed_at": "2026-12-29T04:49:01.506941+00:00",
+  "observed_at": "2026-12-30T03:39:40.989045+00:00",
   "research_only": true,
   "sources": {
     "treasury": {
       "status": "success",
-      "rows": 9253,
+      "rows": 9254,
       "first": "1990-01-02",
-      "last": "2026-12-28"
+      "last": "2026-12-29"
     },
     "bls": {
       "status": "success",
@@ -22,47 +22,47 @@
     },
     "nasdaqlisted.txt": {
       "status": "success",
-      "rows": 5572,
-      "first": "2026-12-28T21:31:00",
-      "last": "2026-12-28T21:31:00"
+      "rows": 5569,
+      "first": "2026-12-29T21:31:00",
+      "last": "2026-12-29T21:31:00"
     },
     "otherlisted.txt": {
       "status": "success",
-      "rows": 7689,
-      "first": "2026-12-28T21:31:00",
-      "last": "2026-12-28T21:31:00"
+      "rows": 7688,
+      "first": "2026-12-29T21:31:00",
+      "last": "2026-12-29T21:31:00"
     },
-    "alfred_UNRATE_2026-12-28": {
+    "alfred_UNRATE_2026-12-29": {
       "status": "success",
       "rows": 946,
       "first": "1948-01-01",
       "last": "2026-11-01",
-      "actual_vintage_date": "2026-12-27",
-      "requested_vintage_date": "2026-12-28"
+      "actual_vintage_date": "2026-12-28",
+      "requested_vintage_date": "2026-12-29"
     },
-    "alfred_CPIAUCSL_2026-12-28": {
+    "alfred_CPIAUCSL_2026-12-29": {
       "status": "success",
       "rows": 958,
       "first": "1947-01-01",
       "last": "2026-11-01",
       "actual_vintage_date": "2026-12-28",
-      "requested_vintage_date": "2026-12-28"
+      "requested_vintage_date": "2026-12-29"
     },
-    "alfred_PAYEMS_2026-12-28": {
+    "alfred_PAYEMS_2026-12-29": {
       "status": "success",
       "rows": 1055,
       "first": "1939-01-01",
       "last": "2026-11-01",
-      "actual_vintage_date": "2026-12-27",
-      "requested_vintage_date": "2026-12-28"
+      "actual_vintage_date": "2026-12-23",
+      "requested_vintage_date": "2026-12-29"
     },
-    "alfred_GDPC1_2026-12-28": {
+    "alfred_GDPC1_2026-12-29": {
       "status": "success",
       "rows": 319,
       "first": "1947-01-01",
       "last": "2026-07-01",
       "actual_vintage_date": "2026-12-28",
-      "requested_vintage_date": "2026-12-28"
+      "requested_vintage_date": "2026-12-29"
     }
   }
 }

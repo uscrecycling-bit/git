@@ -203,7 +203,7 @@ def quote_quality(
     t_ns = _int(execution_ts)
     if bid_f is None or ask_f is None or q_ns is None or t_ns is None:
         return "MISSING"
-    if bid_f <= 0 or ask_f <= 0:
+    if bid_f < 0 or ask_f <= 0:
         return "MISSING"
     if q_ns > t_ns:
         return "FUTURE"

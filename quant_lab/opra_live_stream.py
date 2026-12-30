@@ -25,6 +25,12 @@ SUBSCRIBE_BATCH = 80
 QUOTE_BATCH = 500
 SUBSCRIBE_GAP_S = 0.05
 RECONNECT_MIN_S = 1.0
+REJECT_WAIT_S = 1.0  # 被拒后先歇一下再补，不连环重发
+REJECT_CAP_STEP = 20  # 每被拒一次，自己少用 20 个名额；重连后恢复
+REJECT_CAP_FLOOR = 0.75
+ACK_TIMEOUT_S = 10.0  # 回执这么久没来，就只认最近一次确认过的名单
+# 对“换订”这条命令本身的拒绝；slow client（407）只是警告，不对应任何一条命令
+SUBSCRIBE_REJECT_CODES = frozenset({400, 405, 410})
 RECONNECT_MAX_S = 30.0
 
 
@@ -91,6 +97,12 @@ class OpraLiveStream:
         self.trades_seen = 0
         self.quotes_seen = 0
         self._last_sub_at = 0.0
+        self._real: set[str] = set()  # Alpaca 回执里真正订上的名单
+        self._acked = False  # 本次连接收到过带名单的回执
+        self._inflight: list[tuple[str, frozenset[str], float]] = []  # 已发出、还没回执的命令，按顺序
+        self._cap: int | None = None
+        self._hold_until = 0.0
+        self.sub_rejects = 0
         self._stats_base = {
             "coalesced_quotes": 0,
             "dropped_quotes": 0,
@@ -157,41 +169,96 @@ class OpraLiveStream:
         now = time.time()
         if now - self._last_sub_at < SUBSCRIBE_GAP_S:
             return 0, 0
-        add, drop = self.allocator.diff_against(self._subs)
-        budget = min(self.allocator.budget, slot_budget() if self.allocator.budget else slot_budget())
-        # After applying the diff the subscription count must stay <= budget.
-        projected = (self._subs - set(drop)) | set(add)
-        if len(projected) > budget:
-            overflow = sorted(projected - set(self.allocator.current()))
-            drop = sorted(set(drop) | set(overflow[: max(0, len(projected) - budget)]))
-            projected = (self._subs - set(drop)) | set(add)
-            if len(projected) > budget:
-                add = add[: max(0, budget - len(self._subs - set(drop)))]
-        if not add and not drop:
-            return 0, 0
         try:
             pack = self._pack or _pack
             with self._lock:
-                if drop:
-                    for i in range(0, len(drop), SUBSCRIBE_BATCH):
-                        ws.send_binary(pack({"action": "unsubscribe", "quotes": drop[i:i + SUBSCRIBE_BATCH]}))
-                        self._subs.difference_update(drop[i:i + SUBSCRIBE_BATCH])
-                if add:
+                if self._inflight and now - self._inflight[0][2] > ACK_TIMEOUT_S:
+                    self._inflight.clear()
+                    if self._acked:
+                        self._subs = set(self._real)
+                add, drop = self.allocator.diff_against(self._subs)
+                budget = min(self.allocator.budget, slot_budget())
+                if self._cap is not None:
+                    budget = min(budget, self._cap)
+                excess = len(self._subs - set(drop)) - budget
+                if excess > 0:  # 名额调小后，先退掉多出来的
+                    drop = drop + sorted(self._subs - set(drop))[:excess]
+                for i in range(0, len(drop), SUBSCRIBE_BATCH):
+                    batch = drop[i:i + SUBSCRIBE_BATCH]
+                    ws.send_binary(pack({"action": "unsubscribe", "quotes": batch}))
+                    self._subs.difference_update(batch)
+                    self._inflight.append(("unsubscribe", frozenset(batch), now))
+                sent = 0
+                if now >= self._hold_until:
+                    # 退订没确认之前，对方可能还算着那些名额：留给下一轮再订，不赌
+                    busy = self._subs | self._real if self._acked else self._subs
+                    room = budget - len(busy)
+                    add = [x for x in add if x not in busy][:max(0, room)] if self._acked else add[:max(0, room)]
                     for i in range(0, len(add), SUBSCRIBE_BATCH):
                         batch = add[i:i + SUBSCRIBE_BATCH]
-                        if len(self._subs) + len(batch) > budget:
-                            batch = batch[: max(0, budget - len(self._subs))]
-                        if not batch:
-                            break
                         ws.send_binary(pack({"action": "subscribe", "quotes": batch}))
                         self._subs.update(batch)
-            self._last_sub_at = now
-            return len(add), len(drop)
+                        self._inflight.append(("subscribe", frozenset(batch), now))
+                        sent += len(batch)
+            if sent or drop:
+                self._last_sub_at = now
+            return sent, len(drop)
         except Exception as exc:
             self.last_error = type(exc).__name__
             if not getattr(ws, "failed", False):
                 self._note("error", self.last_error)
             return 0, 0
+
+    def _settle_unlocked(self) -> None:
+        """程序记的名单 = 对方确认的名单 + 还没回执的命令。"""
+        subs = set(self._real)
+        for action, symbols, _at in self._inflight:
+            subs = subs | symbols if action == "subscribe" else subs - symbols
+        self._subs = subs
+
+    def _on_subscription(self, msg: dict) -> None:
+        quotes = msg.get("quotes")
+        if not isinstance(quotes, (list, tuple)):
+            return
+        with self._lock:
+            if self._inflight:
+                self._inflight.pop(0)
+            self._real = {str(x) for x in quotes}
+            self._acked = True
+            self._settle_unlocked()
+
+    def _on_reject(self) -> None:
+        """换订被拒：那一批没有订上，不能算已订。减一点名额，歇一下再补。"""
+        with self._lock:
+            self.sub_rejects += 1
+            hit = next((i for i, x in enumerate(self._inflight) if x[0] == "subscribe"), None)
+            if hit is not None:
+                symbols = self._inflight.pop(hit)[1]
+                if self._acked:
+                    self._settle_unlocked()
+                else:
+                    self._subs -= symbols
+            budget = min(self.allocator.budget, slot_budget())
+            self._cap = max(1, int(budget * REJECT_CAP_FLOOR), (self._cap or budget) - REJECT_CAP_STEP)
+            self._hold_until = time.time() + REJECT_WAIT_S
+
+    def quote_subscription_stats(self) -> dict:
+        with self._lock:
+            return {
+                "quotes_wanted": len(self.allocator.current()),
+                "quotes_confirmed": len(self._real) if self._acked else None,
+                "quote_sub_rejects": self.sub_rejects,
+                "quote_sub_cap": self._cap,
+            }
+
+    def _reset_subs(self) -> None:
+        with self._lock:
+            self._subs = set()
+            self._real = set()
+            self._acked = False
+            self._inflight = []
+            self._cap = None
+            self._hold_until = 0.0
 
     def handle_messages(self, messages) -> None:
         if isinstance(messages, dict):
@@ -226,7 +293,11 @@ class OpraLiveStream:
                 self._handle_trade(msg)
             elif kind == "error":
                 self.last_error = str(msg.get("msg") or msg.get("code") or "error")[:160]
+                if msg.get("code") in SUBSCRIBE_REJECT_CODES or "symbol limit" in self.last_error:
+                    self._on_reject()
                 self._note("error", self.last_error)
+            elif kind == "subscription":
+                self._on_subscription(msg)
         flush()
 
     def _parse_quote(self, msg: dict) -> dict | None:
@@ -263,7 +334,7 @@ class OpraLiveStream:
         except (TypeError, ValueError):
             premium = 0.0
         if self.on_trade:
-            self.on_trade({
+            trade = {
                 "symbol": symbol,
                 "price": price,
                 "size": size,
@@ -274,7 +345,13 @@ class OpraLiveStream:
                 "exchange": msg.get("x"),
                 "trade_id": None if msg.get("i") in (None, "") else str(msg.get("i")),
                 "multi": False,
-            })
+            }
+            if msg.get("_causal_bid") is not None and msg.get("_causal_ask") is not None and msg.get("_causal_quote_ts") is not None:
+                trade["causal_bid"] = msg.get("_causal_bid")
+                trade["causal_ask"] = msg.get("_causal_ask")
+                trade["causal_quote_ts"] = msg.get("_causal_quote_ts")
+                trade["causal_quote_received_at"] = msg.get("_causal_quote_received_at")
+            self.on_trade(trade)
 
     def _note(self, status: str, detail: str = "") -> None:
         if self.on_status:
@@ -330,11 +407,12 @@ class OpraLiveStream:
             first = expect("subscription")
             self.connected = True
             self.last_error = ""
-            self._subs = set()
+            self._reset_subs()
             self._note("connected", "")
             self.allocator.maybe_rotate(force=True)
             self.sync_quotes()
-            self.handle_messages(first)  # 同一批里可能已经带着成交
+            # 同一批里可能已经带着成交；开头那条回执对应的是成交订阅，不是换报价
+            self.handle_messages([m for m in first if not (isinstance(m, dict) and m.get("T") == "subscription")])
             while not self._stop.is_set():
                 try:
                     payload = read()
@@ -364,7 +442,7 @@ class OpraLiveStream:
                     pass
             self.connected = False
             self._ws = None
-            self._subs = set()
+            self._reset_subs()
             try:
                 ws.close()
             except Exception:

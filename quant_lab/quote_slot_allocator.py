@@ -31,6 +31,10 @@ DEFAULT_SLOT_BUDGET = 980
 DEFAULT_ROTATE_S = 180.0
 DEFAULT_HYSTERESIS = 0.12
 DEFAULT_PROMOTE_HOLD_S = 90.0
+# 今天出过大单的合约当天一直留着名额：大单反复出在同一批合约上（2026-12-30 开盘一小时 475 笔只用了 319 个合约），
+# 换掉之后下一笔又没有报价。最多占 600 个，按累计大单金额排，剩下的名额照旧轮换。
+STICKY_MAX = 600
+STICKY_SCORE = 1.10  # 高于普通合约的最高分，低于刚出的大单
 WATCHLIST = (
     "QQQ", "SPY", "IWM", "TSLA", "SPCX", "SPX", "MU", "GOOGL", "NVDA", "AVGO", "VST", "SMH",
 )
@@ -139,6 +143,7 @@ class ContractState:
     last_score: float = 0.0
     promoted_until_ns: int = 0
     big_trade: bool = False
+    big_money: float = 0.0  # 当天累计大单金额
 
 
 @dataclass
@@ -180,6 +185,7 @@ class QuoteSlotAllocator:
         self._day: str | None = None
         self._root_of: dict[str, str] = {}
         self._pending_promote: set[str] = set()
+        self._sticky: set[str] = set()
 
     def set_context(
         self,
@@ -190,6 +196,10 @@ class QuoteSlotAllocator:
     ) -> None:
         with self._lock:
             if day:
+                if self._day and str(day)[:10] != self._day:  # 换交易日：昨天的大单不再占名额
+                    self._sticky = set()
+                    for state in self._contracts.values():
+                        state.big_money = 0.0
                 self._day = str(day)[:10]
             if spots:
                 self._spots.update({str(k): float(v) for k, v in spots.items() if v is not None})
@@ -220,6 +230,9 @@ class QuoteSlotAllocator:
                 state.last_trade_ns = now_ns
             if big:
                 state.big_trade = True
+                state.big_money += float(premium or 0.0)
+                if len(self._sticky) < STICKY_MAX:
+                    self._sticky.add(symbol)
                 state.promoted_until_ns = now_ns + int(DEFAULT_PROMOTE_HOLD_S * 1_000_000_000)
                 self._pending_promote.add(symbol)
                 return self._promote_unlocked(symbol, now_ns)
@@ -235,6 +248,25 @@ class QuoteSlotAllocator:
                         self._evict_tracked_unlocked()
                     self._contracts[str(symbol)] = ContractState(symbol=str(symbol), premium=float(premium or 0.0))
 
+    def restore_big(self, money_by_symbol: dict[str, float]) -> None:
+        """重启后按已经读回来的当天大单恢复名额，不用等它们再出一次。"""
+        with self._lock:
+            for symbol, money in (money_by_symbol or {}).items():
+                if not symbol or parse_occ_contract(symbol) is None:
+                    continue
+                state = self._contracts.get(symbol)
+                if state is None:
+                    if len(self._contracts) >= self.max_tracked:
+                        self._evict_tracked_unlocked()
+                    state = self._contracts[symbol] = ContractState(symbol=symbol)
+                state.big_money = max(state.big_money, float(money or 0.0))
+            self._refresh_sticky_unlocked()
+
+    def _refresh_sticky_unlocked(self) -> None:
+        big = [(-c.big_money, s) for s, c in self._contracts.items() if c.big_money > 0]
+        big.sort()
+        self._sticky = {s for _m, s in big[:STICKY_MAX]}
+
     def current(self) -> list[str]:
         with self._lock:
             return list(self._slots)
@@ -249,6 +281,7 @@ class QuoteSlotAllocator:
                 "contracts_rotated": int(self._rotated_total),
                 "tracked": len(self._contracts),
                 "pending_promote": len(self._pending_promote),
+                "sticky_slots": len(self._sticky & self._slot_set),
             }
 
     def maybe_rotate(self, *, now: float | None = None, force: bool = False) -> Allocation:
@@ -293,6 +326,8 @@ class QuoteSlotAllocator:
             root_of=self._root_of,
             watchlist=self.watchlist,
         )
+        if symbol in self._sticky and not big:
+            score += STICKY_SCORE
         state.last_score = score
         return score
 
@@ -321,6 +356,7 @@ class QuoteSlotAllocator:
 
     def _rotate_unlocked(self, now: float) -> Allocation:
         now_ns = int(now * 1_000_000_000)
+        self._refresh_sticky_unlocked()
         ranked = []
         for symbol in list(self._contracts):
             ranked.append((self._score_unlocked(symbol, now_ns), symbol))
@@ -408,7 +444,7 @@ class QuoteSlotAllocator:
         idle = [
             (state.last_trade_ns, symbol)
             for symbol, state in self._contracts.items()
-            if symbol not in self._slot_set
+            if symbol not in self._slot_set and symbol not in self._sticky
         ]
         idle.sort()
         drop_n = max(1, len(idle) // 10)

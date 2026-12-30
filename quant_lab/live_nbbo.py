@@ -13,8 +13,11 @@ from datetime import date, timedelta
 from pathlib import Path
 
 SCHEMA = "sqrc-nbbo-v1"
-QUOTE_HISTORY_MAX = 16
-QUOTE_HISTORY_NS = 120_000_000_000  # keep ~120s of quotes per contract
+# Time window covers the 1.5s causal rule plus a short late-arrival margin.
+# Per-contract and the quote-engine contract cap bound live memory. Late prints
+# still use the receipt-time snapshot, not a 120s ring.
+QUOTE_HISTORY_MAX = 64
+QUOTE_HISTORY_NS = 2_000_000_000  # 2s of quotes per contract
 # Near-term prewarm window only. Dynamic on-demand subscription is never
 # hard-capped by DTE or strike: a live trade / big order on a LEAPS or
 # deep ITM/OTM contract must still be eligible for a quote slot.
@@ -27,6 +30,23 @@ PREWARM_PAGE_LIMIT = 1000
 PREWARM_MAX_PAGES = 2
 PREWARM_MAX_REQUESTS = 32
 OCIM_QUOTE_AGE_MS = 1500
+TRADE_CAUSAL_QUOTE_MAX = 20_000  # per-trade snapshots; bounded so late prints cannot grow without limit
+
+
+def quote_valid_for_direction(bid, ask, quote_ts, trade_ns, *, max_age_ms: float | None = OCIM_QUOTE_AGE_MS) -> bool:
+    """True only for a causal quote 0–max_age_ms before the trade. After-trade quotes never count."""
+    try:
+        bid_f, ask_f = float(bid), float(ask)
+        q_ns, t_ns = int(quote_ts), int(trade_ns)
+    except (TypeError, ValueError):
+        return False
+    if not (bid_f >= 0 and ask_f > bid_f):
+        return False
+    if q_ns > t_ns:
+        return False
+    if max_age_ms is None:
+        return True
+    return (t_ns - q_ns) / 1_000_000.0 <= float(max_age_ms)
 # REST poll / WS quote slots. Algo Trader Plus (docs.alpaca.markets, About
 # Market Data API): OPRA websocket quotes = 1000 contracts; Basic = 200.
 # Option quote star (`*`) subscription is rejected (error 413). Historical REST
@@ -108,7 +128,7 @@ def parse_latest_quote(raw) -> dict | None:
     q_ns = parse_quote_ns(raw.get("t", raw.get("quote_ts", raw.get("quote_ts_ns"))))
     if bid is None or ask is None or q_ns is None:
         return None
-    if bid <= 0 or ask <= 0:
+    if bid < 0 or ask <= 0 or ask <= bid:
         return None
     bid_size = _finite(raw.get("bs", raw.get("bid_size")))
     ask_size = _finite(raw.get("as", raw.get("ask_size")))
@@ -438,7 +458,9 @@ def lookup_causal_quote_with_recv(
     """
     chosen = None
     chosen_recv = None
-    for item in list(history or ()):
+    rows = list(history or ())
+
+    def _unpack(item):
         recorded_ns = None
         row = item
         if isinstance(item, tuple) and item and isinstance(item[0], (list, tuple, dict)):
@@ -451,21 +473,49 @@ def lookup_causal_quote_with_recv(
         if isinstance(row, dict):
             parsed = parse_latest_quote(row)
             if not parsed:
-                continue
+                return None
             bid, ask, q_ns = parsed["bid"], parsed["ask"], parsed["quote_ts"]
         else:
             if not row:
-                continue
+                return None
             bid = row[0] if len(row) > 0 else None
             ask = row[1] if len(row) > 1 else None
             q_ns = parse_quote_ns(row[2]) if len(row) > 2 else None
         if bid is None or ask is None or q_ns is None:
+            return None
+        return float(bid), float(ask), int(q_ns), recorded_ns
+
+    unpacked = []
+    ordered = True
+    prev_ns = None
+    for item in rows:
+        got = _unpack(item)
+        if got is None:
             continue
-        if int(q_ns) > int(trade_ns):
-            continue
-        if chosen is None or int(q_ns) >= int(chosen[2]):
-            chosen = [float(bid), float(ask), int(q_ns)]
+        if prev_ns is not None and got[2] < prev_ns:
+            ordered = False
+        prev_ns = got[2]
+        unpacked.append(got)
+    if ordered and unpacked:
+        # Time-indexed: latest quote with quote_ts <= trade_ts.
+        lo, hi = 0, len(unpacked)
+        while lo < hi:
+            mid = (lo + hi) // 2
+            if unpacked[mid][2] <= int(trade_ns):
+                lo = mid + 1
+            else:
+                hi = mid
+        if lo:
+            bid, ask, q_ns, recorded_ns = unpacked[lo - 1]
+            chosen = [bid, ask, q_ns]
             chosen_recv = recorded_ns
+    else:
+        for bid, ask, q_ns, recorded_ns in unpacked:
+            if q_ns > int(trade_ns):
+                continue
+            if chosen is None or q_ns >= int(chosen[2]):
+                chosen = [bid, ask, q_ns]
+                chosen_recv = recorded_ns
     if chosen is None:
         return None, None
     if max_age_ms is not None:
