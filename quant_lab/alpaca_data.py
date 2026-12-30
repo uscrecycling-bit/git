@@ -53,18 +53,36 @@ def _get(url: str, params: dict, session=None) -> dict | list[dict]:
     import requests
 
     s = session or requests
+    conn_fail = 0
+    r = None
     for attempt in range(8):
         if session is None:
             wait = _LAST[0] + MIN_INTERVAL - time.monotonic()
             if wait > 0:
                 time.sleep(wait)
             _LAST[0] = time.monotonic()
-        r = s.get(url, params=params, headers=_headers(), timeout=60)
+        try:
+            r = s.get(url, params=params, headers=_headers(), timeout=60)
+        except requests.exceptions.ConnectionError:
+            # 只读 GET：连接被掐或短暂断网时退避重试，避免一轮失败留下永久缺口
+            conn_fail += 1
+            if conn_fail > 3:
+                closer = getattr(s, "close", None)
+                if callable(closer) and s is not requests:
+                    try:
+                        closer()
+                    except Exception:
+                        pass
+                raise
+            time.sleep(min(4.0, 0.25 * (2 ** (conn_fail - 1))))
+            continue
         if r.status_code == 429 or r.status_code >= 500:  # 限流或服务器临时错误：退避重试
             time.sleep(min(60, 5 * 2 ** attempt))
             continue
         r.raise_for_status()
         return r.json()
+    if r is None:
+        raise requests.exceptions.ConnectionError("Alpaca GET failed without a response")
     r.raise_for_status()
     return {}
 

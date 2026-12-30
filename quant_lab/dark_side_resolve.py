@@ -111,7 +111,8 @@ class DirCache:
         if not path.is_file():
             return
         try:
-            raw = json.loads(path.read_text(encoding="utf-8"))
+            from quant_lab.live_record_io import shared_read_text
+            raw = json.loads(shared_read_text(path))
         except Exception:  # noqa: BLE001
             return
         if isinstance(raw, dict):
@@ -123,15 +124,24 @@ class DirCache:
             return
         self.directory.mkdir(parents=True, exist_ok=True)
         path = self.directory / "cache.json"
-        tmp = path.with_name(path.name + ".tmp")
+        tmp = path.with_name(f"{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
         with self._lock:
             payload = dict(self._data)
             self._dirty = False
-        with tmp.open("w", encoding="utf-8") as fh:
-            fh.write(json.dumps(payload, ensure_ascii=False, separators=(",", ":")))
-            fh.flush()
-            os.fsync(fh.fileno())
-        os.replace(tmp, path)
+        try:
+            with tmp.open("w", encoding="utf-8") as fh:
+                fh.write(json.dumps(payload, ensure_ascii=False, separators=(",", ":")))
+                fh.flush()
+                os.fsync(fh.fileno())
+            from quant_lab.live_record_io import replace_with_retry
+            replace_with_retry(tmp, path)
+        except Exception:
+            self._dirty = True
+            try:
+                tmp.unlink(missing_ok=True)
+            except OSError:
+                pass
+            raise
 
     def get(self, kind: str, symbol: str, bucket):
         k = self.key(kind, symbol, bucket)
