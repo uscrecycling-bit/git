@@ -1718,6 +1718,7 @@ def stream_health_payload(source) -> dict:
     if isinstance(got, dict):
         got = dict(got)
         attach_page_clock(got)
+        got.update(page_health(source))
         got["lights"] = build_status_lights(got)
     with _health_lock:
         _health_cache.update(source=source, at=time.time(), payload=got)
@@ -2476,7 +2477,7 @@ def server(source, port: int) -> ThreadingHTTPServer:
                 got = source.quote_coverage() if hasattr(source, "quote_coverage") else {"n": 0, "covered": 0, "pct": None, "alert": False}
                 return self.reply(200, "application/json", json.dumps(got, ensure_ascii=False, separators=(",", ":")).encode())
             if path0 == "/api/stream_health":
-                got = stream_health_payload(source) | page_health(source)
+                got = stream_health_payload(source)
                 return self.reply(200, "application/json", json.dumps(got, ensure_ascii=False, separators=(",", ":")).encode())
             if path0 == "/api/bars":
                 from urllib.parse import parse_qs, urlsplit

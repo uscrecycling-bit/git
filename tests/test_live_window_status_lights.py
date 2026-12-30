@@ -29,6 +29,7 @@ from quant_lab.stream_health import (  # noqa: E402
     pick_backlog,
     pick_latency_s,
     reset_backlog_watch,
+    reset_page_age_watch,
     translate_error_zh,
 )
 
@@ -125,6 +126,7 @@ def test_header_bar_has_lights_and_keeps_five_pages():
     assert "延迟未知" in HTML
     assert "延迟 未知" in HTML and "积压 未知" in HTML
     assert "画面 " in HTML and "最新大单" in HTML
+    assert "page_age_text" in HTML and "bad_orders_text" in HTML and "pack.alert" in HTML
     assert HTML.count('data-t="o"') >= 2
     assert HTML.count('data-t="r"') >= 2
     assert HTML.count('data-t="d"') >= 2
@@ -155,9 +157,13 @@ def test_lights_endpoint_reads_cache_and_does_not_rebuild_data(tmp_path, monkeyp
         assert payload["production_weight"] == 0.0
         lights = {row["name"]: row for row in payload["lights"]["lights"]}
         assert set(lights) == {STREAM_OPRA_TRADES, STREAM_OPRA_QUOTES, STREAM_SIP_EQUITY, STREAM_CRYPTO}
-        assert lights[STREAM_OPRA_TRADES]["latency_text"] == "延迟 未知"
-        assert lights[STREAM_OPRA_QUOTES]["backlog_text"] == "积压 未知"
-        assert lights[STREAM_OPRA_TRADES]["level"] == "unk"
+        # #422 已合并：没有报价引擎时 processing_lag_s / backlog_count 为 0，不再冒充未知。
+        assert "processing_lag_s" in payload
+        assert lights[STREAM_OPRA_TRADES]["latency_s"] == payload["streams"][STREAM_OPRA_TRADES].get("processing_lag_s", payload.get("processing_lag_s"))
+        assert lights[STREAM_OPRA_TRADES]["latency_text"] != ""
+        assert "page_age_s" in payload and "page_error" in payload and "bad_orders" in payload
+        assert payload["lights"]["page_age_text"]
+        assert payload["lights"]["bad_orders_text"]
         assert lights[STREAM_SIP_EQUITY]["link_text"].startswith("暗池断线：请求太频繁")
         assert payload["lights"]["summary"]
         assert "page_now" in payload
@@ -218,16 +224,17 @@ def test_option_latency_two_seconds_turns_overall_green():
     assert lights[STREAM_SIP_EQUITY]["level"] == "unk"
     assert lights[STREAM_CRYPTO]["level"] == "unk"
 
-    warn = build_status_lights(_connected_snap(page_lag_s=12, option_live=True, page_now="15:40:10", latest_large_time="15:37:48"))
-    assert warn["worst"] == "warn"
-    assert warn["summary"] == "画面停了 12 秒"
-    assert warn["page_now"] == "15:40:10"
-    assert warn["latest_large_time"] == "15:37:48"
-    assert all("画面停了 12 秒" in row["link_text"] for row in warn["lights"])
-
-    down = build_status_lights(_connected_snap(page_lag_s=42, option_live=True))
-    assert down["worst"] == "down"
-    assert down["summary"] == "画面停了 42 秒"
+    reset_page_age_watch()
+    stopped = build_status_lights(_connected_snap(
+        page_age_s=16, page_error="", bad_orders=0, option_live=True,
+        page_now="15:40:10", latest_large_time="15:37:48", processing_lag_s=2.0,
+    ))
+    assert stopped["worst"] == "down"
+    assert stopped["summary"] == "画面停了 16 秒"
+    assert stopped["alert"] == "画面停了 16 秒"
+    assert stopped["page_now"] == "15:40:10"
+    assert stopped["latest_large_time"] == "15:37:48"
+    assert all("画面停了 16 秒" in row["link_text"] for row in stopped["lights"])
 
 
 def test_top_level_latency_does_not_paint_dark_or_crypto():
@@ -378,6 +385,44 @@ def test_publish_without_payload_updates_page_clock_at():
     ))
     assert "画面停了" not in got["summary"]
     assert got["summary"] == "正常，慢 2 秒"
+
+
+def test_page_age_growth_turns_red_immediately():
+    reset_backlog_watch()
+    reset_page_age_watch()
+    first = build_status_lights(_connected_snap(
+        processing_lag_s=2.0, page_age_s=4.0, page_error="", bad_orders=0, option_live=True,
+    ))
+    assert first["worst"] == "ok"
+    assert first["alert"] == ""
+    grown = build_status_lights(_connected_snap(
+        processing_lag_s=2.0, page_age_s=12.0, page_error="", bad_orders=0, option_live=True,
+    ))
+    assert grown["worst"] == "down"
+    assert grown["summary"] == "画面停了 12 秒"
+    assert grown["alert"] == "画面停了 12 秒"
+
+
+def test_page_error_turns_red_and_missing_page_fields_are_unknown():
+    reset_backlog_watch()
+    reset_page_age_watch()
+    broken = build_status_lights(_connected_snap(
+        processing_lag_s=2.0, page_age_s=1.0, page_error="主进程 RuntimeError: 整理失败",
+        bad_orders=2, option_live=True,
+    ))
+    assert broken["worst"] == "down"
+    assert broken["alert"].startswith("画面停了：")
+    assert "整理失败" in broken["summary"]
+    assert broken["bad_orders_text"] == "坏单 2"
+    assert broken["page_error_text"].startswith("画面错误 ")
+
+    reset_page_age_watch()
+    missing = build_status_lights(_connected_snap(processing_lag_s=2.0, option_live=True))
+    assert missing["page_age_text"] == "画面 未知"
+    assert missing["page_error_text"] == "画面错误 未知"
+    assert missing["bad_orders_text"] == "坏单 未知"
+    assert missing["alert"] == ""
+    assert "画面停了" not in missing["summary"]
 
 
 def test_status_lights_do_not_run_on_trade_ingest():

@@ -419,9 +419,11 @@ _ERROR_RULES = (
 
 PAGE_WARN_S = 10.0
 PAGE_DOWN_S = 30.0
+PAGE_STOP_S = 15.0  # 出错清单：画面停住 15 秒内检出，灯立刻变红
 LATENCY_WARN_S = 3.0
 OPTION_STREAMS = {STREAM_OPRA_TRADES, STREAM_OPRA_QUOTES}
 _prev_backlog: dict[str, int] = {}
+_prev_page_age: float | None = None
 
 
 def _as_float(value):
@@ -477,6 +479,22 @@ def pick_backlog(payload: dict | None, stream: dict | None = None, *, allow_top_
 
 def reset_backlog_watch() -> None:
     _prev_backlog.clear()
+
+
+def reset_page_age_watch() -> None:
+    global _prev_page_age
+    _prev_page_age = None
+
+
+def page_age_grew(age: float | None) -> bool:
+    """True when page_age_s is known and higher than the previous reading."""
+    global _prev_page_age
+    if age is None:
+        _prev_page_age = None
+        return False
+    prev = _prev_page_age
+    _prev_page_age = float(age)
+    return prev is not None and float(age) > float(prev)
 
 
 def backlog_is_rising(name: str, backlog: int | None) -> bool:
@@ -557,6 +575,8 @@ def disconnect_reason_zh(name: str, stream: dict | None, payload: dict | None = 
 
 
 def _page_lag_s(payload: dict) -> float | None:
+    if "page_age_s" in payload:
+        return _as_float(payload.get("page_age_s"))
     return _as_float(payload.get("page_lag_s"))
 
 
@@ -564,8 +584,42 @@ def _page_live(payload: dict) -> bool:
     return bool(payload.get("option_live") or payload.get("equity_live") or payload.get("live"))
 
 
-def page_stall_text(payload: dict) -> str:
-    lag = _page_lag_s(payload)
+def page_age_text(payload: dict) -> str:
+    if "page_age_s" not in payload or _as_float(payload.get("page_age_s")) is None:
+        return "画面 未知"
+    age = _as_float(payload.get("page_age_s"))
+    return f"画面 {age:.1f} 秒前"
+
+
+def page_error_text(payload: dict) -> str:
+    if "page_error" not in payload or payload.get("page_error") is None:
+        return "画面错误 未知"
+    err = str(payload.get("page_error") or "").strip()
+    return f"画面错误 {err}" if err else "画面正常"
+
+
+def bad_orders_text(payload: dict) -> str:
+    if "bad_orders" not in payload or payload.get("bad_orders") is None:
+        return "坏单 未知"
+    try:
+        count = int(payload.get("bad_orders"))
+    except (TypeError, ValueError):
+        return "坏单 未知"
+    return f"坏单 {count}"
+
+
+def page_stall_text(payload: dict, *, grew: bool = False) -> str:
+    """Page stop uses #425 page_age_s / page_error. Missing fields stay 未知."""
+    if "page_error" in payload and payload.get("page_error"):
+        err = str(payload.get("page_error")).strip()
+        if err:
+            return f"画面停了：{err}"
+    age = _as_float(payload.get("page_age_s")) if "page_age_s" in payload else None
+    if age is not None:
+        if age >= PAGE_STOP_S or (grew and age > PAGE_WARN_S):
+            return f"画面停了 {int(round(age))} 秒"
+        return ""
+    lag = _as_float(payload.get("page_lag_s"))
     if lag is None or not _page_live(payload):
         return ""
     if lag > PAGE_WARN_S:
@@ -582,8 +636,10 @@ def _light_level(
 ) -> str:
     if not connected:
         return "down"
+    if page_stall_text(payload, grew=bool(payload.get("_page_age_grew"))):
+        return "down"
     lag = _page_lag_s(payload)
-    if lag is not None and _page_live(payload) and lag > PAGE_DOWN_S:
+    if lag is not None and "page_age_s" not in payload and _page_live(payload) and lag > PAGE_DOWN_S:
         return "down"
     if latency_s is not None and latency_s > LATENCY_WARN_S:
         return "warn"
@@ -599,8 +655,8 @@ def _light_level(
 
 
 def _summary_text(worst: str, lights: list[dict], payload: dict) -> str:
-    stall = page_stall_text(payload)
-    if stall and worst in {"warn", "down"}:
+    stall = page_stall_text(payload, grew=bool(payload.get("_page_age_grew")))
+    if stall:
         return stall
     downs = [row for row in lights if row.get("level") == "down"]
     if downs:
@@ -628,8 +684,10 @@ def build_status_lights(payload: dict | None) -> dict:
     Latency and backlog stay 未知 unless #415 fields are present. This function
     only reads the snapshot; it does not touch ingest or large-order paths.
     """
-    data = payload if isinstance(payload, dict) else {}
+    data = dict(payload) if isinstance(payload, dict) else {}
     streams = data.get("streams") if isinstance(data.get("streams"), dict) else {}
+    age_now = _as_float(data.get("page_age_s")) if "page_age_s" in data else None
+    data["_page_age_grew"] = page_age_grew(age_now)
     lights = []
     for name in STREAM_ORDER:
         row = streams.get(name) if isinstance(streams.get(name), dict) else {}
@@ -665,7 +723,7 @@ def build_status_lights(payload: dict | None) -> dict:
                     link_text += f" · 覆盖 {coverage:.1f}%"
         else:
             link_text = disconnect_reason_zh(name, row, data)
-        stall = page_stall_text(data)
+        stall = page_stall_text(data, grew=bool(data.get("_page_age_grew")))
         if stall:
             link_text = f"{link_text} · {stall}"
         level = _light_level(connected, latency_s, rising, row | {"name": name}, data)
@@ -690,22 +748,31 @@ def build_status_lights(payload: dict | None) -> dict:
                 worst = light["level"]
         elif light["level"] == "down" and order.get(worst, 0) < order["down"]:
             worst = "down"
+    stall = page_stall_text(data, grew=bool(data.get("_page_age_grew")))
     lag = _page_lag_s(data)
-    if lag is not None and _page_live(data):
+    if stall:
+        worst = "down"
+    elif lag is not None and "page_age_s" not in data and _page_live(data):
         if lag > PAGE_DOWN_S:
             worst = "down"
         elif lag > PAGE_WARN_S and order.get(worst, 0) < order["warn"]:
             worst = "warn"
     page_now = str(data.get("page_now") or "")
     latest_large = str(data.get("latest_large_time") or "")
+    summary = _summary_text(worst, lights, data)
     return {
         "ok": True,
         "production_weight": PRODUCTION_WEIGHT,
         "worst": worst,
-        "summary": _summary_text(worst, lights, data),
+        "summary": summary,
+        "alert": stall,
         "page_now": page_now,
         "latest_large_time": latest_large,
         "page_lag_s": lag,
+        "page_age_s": age_now,
+        "page_age_text": page_age_text(data),
+        "page_error_text": page_error_text(data),
+        "bad_orders_text": bad_orders_text(data),
         "lights": lights,
     }
 
