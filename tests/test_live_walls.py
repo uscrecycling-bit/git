@@ -124,3 +124,27 @@ def test_alpaca_chain_joins_open_interest_iv_and_spot(monkeypatch):
     monkeypatch.setattr(ao, "_contract_pages", lambda *k: [[]])
     with pytest.raises(RuntimeError, match="没有未平仓"):
         rg.alpaca_chain("SPY", date(2026, 12, 29))
+
+
+def test_change_from_previous_day_survives_refresh_and_never_guesses(tmp_path, monkeypatch):
+    monkeypatch.setattr(rg, "ROOT", tmp_path)
+    monkeypatch.setattr(lw, "ROOT", tmp_path)
+    monkeypatch.setattr(lw, "_oi_cache", {})
+
+    def day(date, rows):
+        return {"as_of": date, "oi_date": date, "spot": 700, "expiries": [
+            {"exp": e, "put_oi": p, "call_oi": c, "put_wall": None, "call_wall": None, "strikes": []} for e, p, c in rows]}
+
+    def row():
+        lw._oi_cache.clear()
+        t = lw.oi_calendar_payload(["SPY"])["tickers"][0]
+        return t["prev_date"], [(e["exp"], e.get("put_chg"), e.get("call_chg")) for e in t["expiries"]]
+    rg.save_details({"SPY": day("2026-12-24", [("2027-01-15", 100, 50)])})
+    assert row() == (None, [("2027-01-15", None, None)])  # 第一天没得比
+    new = day("2026-12-28", [("2027-01-15", 130, 45), ("2027-01-22", 9, 9)])
+    want = ("2026-12-24", [("2027-01-15", 30, -5), ("2027-01-22", None, None)])  # 新到期日不当成从 0 增加
+    for _ in range(3):  # 同一天每半小时重算，对比不能被冲掉
+        rg.save_details({"SPY": new})
+        assert row() == want
+    rg.save_details({"SPY": day("2026-12-24", [("2027-01-15", 1, 1)])})  # 日期倒退：不比
+    assert row()[0] is None

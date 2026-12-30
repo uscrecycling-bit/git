@@ -189,10 +189,26 @@ def write_json(path: Path, body: dict) -> None:
     os.replace(tmp, path)
 
 
+def previous_totals(old: dict | None, new: dict) -> dict | None:
+    """上一个持仓日各到期日的合计，用来算“比前一天多了多少”。同一天重算不能把对比冲掉；日期不明就不比。"""
+    if not isinstance(old, dict) or not old.get("oi_date") or not new.get("oi_date"):
+        return None
+    if old["oi_date"] == new["oi_date"]:
+        return old.get("prev")
+    if old["oi_date"] > new["oi_date"]:
+        return None
+    return {"oi_date": old["oi_date"], "totals": {e["exp"]: [e["put_oi"], e["call_oi"]] for e in old.get("expiries") or []}}
+
+
 def save_details(details: dict[str, dict]) -> None:
     """每只股票一个小文件，画面打开哪只才读哪只。取不到的保留上一份（里面有日期）。"""
     for t, d in details.items():
-        write_json(ROOT / "data" / "live_window" / "oi" / f"{t}.json", {"ticker": t, "source": "alpaca"} | d)
+        path = ROOT / "data" / "live_window" / "oi" / f"{t}.json"
+        try:
+            old = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            old = None
+        write_json(path, {"ticker": t, "source": "alpaca"} | d | {"prev": previous_totals(old, d)})
 
 
 def fetch_yahoo(ticker: str) -> dict | None:

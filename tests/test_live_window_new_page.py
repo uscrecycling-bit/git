@@ -32,8 +32,8 @@ def read(url):
 
 
 def test_new_and_old_pages_live_side_by_side(base):
-    assert read(base + "/new") == HTML
-    assert read(base + "/") == read(base + "/old") != HTML
+    assert read(base + "/") == read(base + "/new") == HTML  # 首页是新画面
+    assert "aiframe" in read(base + "/old") and read(base + "/old") != HTML  # 旧画面随时能回去
     files = (ROOT / "windows" / "window-files.txt").read_text(encoding="utf-8").split()
     assert {"scripts/live_window_new.html", "quant_lab/alpaca_options.py", "scripts/refresh_gex_walls.py"} <= set(files)
 

@@ -1805,8 +1805,15 @@ def oi_calendar_payload(symbols: list[str] | None = None) -> dict:
     for t in symbols or current_watchlist():
         got = oi_detail_payload(t)
         if got.get("ok") and got.get("expiries"):
-            out.append({k: got.get(k) for k in ("ticker", "as_of", "oi_date", "spot")}
-                       | {"expiries": [{k: e.get(k) for k in ("exp", "put_oi", "call_oi", "put_wall", "call_wall")} for e in got["expiries"]]})
+            prev = got.get("prev") or {}
+            before = prev.get("totals") or {}
+            rows = []
+            for e in got["expiries"]:
+                row = {k: e.get(k) for k in ("exp", "put_oi", "call_oi", "put_wall", "call_wall")}
+                if e.get("exp") in before:  # 前一天没有这个到期日就不写变化，不当成 0
+                    row |= {"put_chg": e["put_oi"] - before[e["exp"]][0], "call_chg": e["call_oi"] - before[e["exp"]][1]}
+                rows.append(row)
+            out.append({k: got.get(k) for k in ("ticker", "as_of", "oi_date", "spot")} | {"prev_date": prev.get("oi_date"), "expiries": rows})
     return {"tickers": out}
 
 
@@ -2408,10 +2415,10 @@ def server(source, port: int) -> ThreadingHTTPServer:
             if not self._host_ok():
                 return self.reply(403, "text/plain", b"")  # 防止别的网页借域名读到
             path0 = self.path.split("?", 1)[0]
-            if path0 in ("/", "/old"):
-                return self.reply(200, "text/html; charset=utf-8", page.read_bytes())
-            if path0 == "/new":  # 新画面：同一份数据，先和旧画面并存
+            if path0 in ("/", "/new"):  # 用户 2026-12-29 定：首页用新画面；旧画面留在 /old
                 return self.reply(200, "text/html; charset=utf-8", (ROOT / "scripts" / "live_window_new.html").read_bytes())
+            if path0 == "/old":
+                return self.reply(200, "text/html; charset=utf-8", page.read_bytes())
             bot_dest = bot_forward_path(path0)
             if bot_dest is not None:
                 if self.path.find("?") >= 0:
