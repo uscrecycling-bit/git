@@ -1032,7 +1032,7 @@ def order_line(o: dict, today: date) -> str:
         return f"{text} · {when}"
     if o["side"] == "pin":
         return f"{target(o)} · {when}"
-    if o["name"] in ("Call Spread", "Put Spread", "Vertical Call Spread", "Vertical Put Spread") and lean in ("Bullish", "Bearish"):
+    if o["name"] in ("Call Spread", "Put Spread", "Vertical Call Spread", "Vertical Put Spread") and lean in ("Bullish", "Bearish") and len(legs) == 2:
         low, high = legs
         call = low["right"] == "C"
         net = abs(cn.price(low) - cn.price(high))
@@ -1769,6 +1769,7 @@ class Tape:
         self._on_display_update = None
         self._combined_row_ids: set[int] = set()
         self._combine_lock = threading.RLock()
+        self.bad_orders: dict = {}  # 处理出错、没能完整显示的单子
         self._orders_by_sym: dict[str, list[dict]] = defaultdict(list)
         self._order_rev: dict[int, int] = {}
         self._order_rev_seq = 0
@@ -2641,8 +2642,19 @@ class Tape:
     def line(self, o: dict) -> str:
         """列表里的一行重点。"""
         if "line" not in o:
-            o["line"] = order_line(o, date.fromisoformat(self.opt_day))
+            try:
+                o["line"] = order_line(o, date.fromisoformat(self.opt_day))
+            except Exception as exc:  # noqa: BLE001 - 一句说明写不出来，不能让整个画面停住
+                self.note_bad_order(o, exc)
+                o["line"] = "这张单说明写不出来"
         return o["line"]
+
+    def note_bad_order(self, o: dict, exc: Exception) -> None:
+        """记下处理不了的单子（只记类型和单号），给 /api/stream_health 和日志看。"""
+        oid = o.get("id")
+        if oid not in self.bad_orders:
+            self.bad_orders[oid] = type(exc).__name__
+            print(f"[看盘] 单子 {oid} 处理出错：{type(exc).__name__}: {str(exc)[:120]}", file=sys.stderr, flush=True)
 
     def dark_ticket(self, number: int) -> str:
         """点开一笔暗池：这笔的资料，加上同一价位今天累计多少。"""
@@ -3486,6 +3498,8 @@ class Tape:
         if not multi_windows:
             return []
         window_ns = 5_000_000  # OCIM V3 PAIR_WINDOW_MS
+        from quant_lab.ocim_v3.disk_book import in_spans, time_spans
+        near = {tk: time_spans(stamps, window_ns) for tk, stamps in multi_windows.items()}
         out = []
         next_id = -1
         if hasattr(self.ocim01, "companion_records"):
@@ -3509,7 +3523,7 @@ class Tape:
             ticker = rec.get("underlying") or (self.snapshot_names()[2].get(matched[1]) if matched else None)
             if not parsed or not ticker or ticker not in multi_windows:
                 continue
-            if not any(abs(int(ns) - t) <= window_ns for t in multi_windows[ticker]):
+            if not in_spans(near[ticker], int(ns)):
                 continue
             bid, ask, q_ns = rec.get("bid"), rec.get("ask"), rec.get("quote_ts")
             q = [bid, ask, q_ns] if bid is not None and ask is not None and q_ns is not None else [None, None, None]
@@ -4554,7 +4568,12 @@ class Tape:
             slim_cache[oid] = (sig, packed)
             return packed
 
-        packed_options = [pack_option(o) for o in self.orders]
+        packed_options = []
+        for o in list(self.orders):
+            try:
+                packed_options.append(pack_option(o))
+            except Exception as exc:  # noqa: BLE001 - 坏一张只少一张
+                self.note_bad_order(o, exc)
         if len(slim_cache) > len(self.orders) + 512:
             live_ids = {id(o) for o in self.orders}
             for stale_id in [k for k in slim_cache if k not in live_ids]:
