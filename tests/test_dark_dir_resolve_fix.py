@@ -34,10 +34,18 @@ def dp(price, bid=BID, ask=ASK, **kw):
     return row
 
 
-def test_midpoint_is_unknown_and_never_guessed_from_last_price():
-    for prev in (None, 99.80, 100.05):
-        got = fv.dark_side(dp(100.00, prev=prev, last_tick_dir="buy", tick_side="bull"))
-        assert (got["dir"], got["badge"], got["label"], got["dir_source"]) == ("unk", "?", "Mid", "")
+def test_midpoint_with_prev_resolves_tick():
+    up = fv.dark_side(dp(100.00, prev=99.95))
+    dn = fv.dark_side(dp(100.00, prev=100.05))
+    assert (up["dir"], up["dir_source"], up["dir_confidence"]) == ("buy", "tick", "inferred")
+    assert (dn["dir"], dn["dir_source"], dn["dir_confidence"]) == ("sell", "tick", "inferred")
+
+
+def test_midpoint_without_prev_stays_unknown_until_tick_arrives():
+    got = fv.dark_side(dp(100.00))
+    assert (got["dir"], got["badge"], got["label"]) == ("unk", "?", "Mid")
+    filled = fv.dark_side(dp(100.00, prev=99.80))
+    assert filled["dir"] == "buy" and filled["dir_source"] == "tick"
 
 
 def test_quote_away_from_mid_is_high_confidence_quote():
@@ -198,7 +206,7 @@ def test_resolve_dark_dirs_retries_all_unresolved_not_only_newest(monkeypatch):
 
     def fake_resolve(r, **kw):
         seen.append(r["ns"])
-        r["q"] = (99.80, 100.00)
+        r["prev"] = 99.5
         return dsr.apply_side_fields(r)
 
     monkeypatch.setattr(lt.dsr, "resolve_row", fake_resolve)
@@ -269,7 +277,7 @@ def test_backfill_fsync_rejects_read_only_file_handles(tmp_path, monkeypatch):
     monkeypatch.setattr(bf.ad, "has_keys", lambda: True)
 
     def fake_resolve(row, **kw):
-        row["q"] = (99.80, 100.00)
+        row["prev"] = 99.5
         return dsr.apply_side_fields(row)
 
     monkeypatch.setattr(bf.dsr, "resolve_row", fake_resolve)
@@ -293,7 +301,7 @@ def test_backfill_script_does_not_log_keys(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(bf.ad, "has_keys", lambda: True)
 
     def fake_resolve(row, **kw):
-        row["q"] = (99.80, 100.00)
+        row["prev"] = 99.5
         return dsr.apply_side_fields(row)
 
     monkeypatch.setattr(bf.dsr, "resolve_row", fake_resolve)
@@ -318,7 +326,7 @@ def test_backfill_scans_next_session_file_for_evening_prints(tmp_path, monkeypat
     monkeypatch.setattr(bf.ad, "has_keys", lambda: True)
 
     def fake_resolve(row, **kw):
-        row["q"] = (154.40, 154.48)
+        row["prev"] = 154.40
         return dsr.apply_side_fields(row)
 
     monkeypatch.setattr(bf.dsr, "resolve_row", fake_resolve)
@@ -326,6 +334,6 @@ def test_backfill_scans_next_session_file_for_evening_prints(tmp_path, monkeypat
     assert "2026-12-29" in stats["scanned"]
     assert stats["unresolved_after"] == 0
     assert stats["buy"] == 1
-    slim = lt.slim_dark(rec | {"id": 1, "ultra": False, "q": (154.40, 154.48)})
+    slim = lt.slim_dark(rec | {"id": 1, "ultra": False, "prev": 154.40})
     assert fv.dark_row_visible(slim)
     assert fv.dark_side(slim)["badge"] == "BUY"

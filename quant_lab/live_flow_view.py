@@ -777,60 +777,8 @@ def _classified(base: dict, direction: str, label: str, delayed: bool, source: s
                    "dir_source": source, "dir_confidence": confidence}
 
 
-DARK_BOUND_CODES = frozenset({"7", "V"})  # 绑定交易（QCT / Contingent）：和期权或别的股票一起做，价格不代表当时买卖
-DARK_NOT_MARKET_CODES = frozenset({"W", "B", "4", "P"})  # 均价、衍生定价、参照旧价
-DARK_BUY_POS, DARK_SELL_POS = 0.60, 0.40  # 与期权同一标准：成交价在买卖价之间的位置
-
-
-def dark_codes(r: dict) -> set[str]:
-    found: set[str] = set()
-    for conds in (r.get("conditions"), r.get("codes")):
-        if isinstance(conds, str):
-            conds = [c.strip() for c in conds.replace(",", " ").split()]
-        try:
-            found |= {str(c).strip().upper() for c in (conds or [])}
-        except TypeError:
-            pass
-    return found
-
-
 def dark_side(r: dict) -> dict:
-    """暗池买卖方向（推断）：dir ∈ buy / sell / unk，badge ∈ BUY / SELL / ? / 绑定。
-
-    1. 绑定交易、均价、参照旧价的单：不判断方向。
-    2. 成交前有效 NBBO（0 < bid < ask）：位置 = (成交价 - bid) / (ask - bid)
-       ≥60% → BUY；≤40% → SELL；中间 → ?（Mid）。
-    3. 成交价离当时报价太远（超出 2 倍价差且超出 0.1%）→ ?：那不是当时市场上的价格。
-    4. 没有报价 → ?。不用“比上一笔涨还是跌”（tick）来猜：2026-12-29 实测 453 笔里 272 笔方向是猜的。
-    延迟上报照常判方向，只额外标 delayed=True。旧的 side 字段不作为依据。
-    """
-    bid, ask = dark_quote(r)
-    got = nbbo.nbbo_score(r.get("price"), bid, ask)
-    base = {"nbbo_pos": got["nbbo_pos"], "spread_pct": got["spread_pct"], "wide_spread": bool(got["wide_spread"]),
-            "bid": _fnum(bid), "ask": _fnum(ask)}
-    delayed = dark_delayed(r)
-    codes = dark_codes(r)
-    if codes & DARK_BOUND_CODES:
-        return _classified(base, "unk", "绑定", delayed, "", "") | {"badge": "绑定"}
-    if codes & DARK_NOT_MARKET_CODES:
-        return _classified(base, "unk", "不是当时市价", delayed, "", "")
-    price, b, a = _fnum(r.get("price")), _fnum(bid), _fnum(ask)
-    if price is None or b is None or a is None or not 0 < b < a:
-        return _classified(base, "unk", "", delayed, "", "")
-    if max(price - a, b - price) > max(2 * (a - b), price * 0.001) + 1e-9:
-        return _classified(base, "unk", "离报价太远", delayed, "", "")
-    pos = (price - b) / (a - b)
-    if pos >= DARK_BUY_POS - 1e-9:
-        return _classified(base, "buy", "Ask" if price >= a else "Near Ask", delayed, "quote", "high")
-    if pos <= DARK_SELL_POS + 1e-9:
-        return _classified(base, "sell", "Bid" if price <= b else "Near Bid", delayed, "quote", "high")
-    return _classified(base, "unk", "Mid", delayed, "", "")
-
-
-def dark_side_lee_ready(r: dict) -> dict:
-    """云端暗池存档（dark_trades_store）沿用的标准 Lee-Ready，历史口径不变；看盘画面用 dark_side。
-
-    暗池买卖方向（标准 Lee-Ready）：dir ∈ buy / sell / unk，badge ∈ BUY / SELL / ?。
+    """暗池买卖方向（标准 Lee-Ready）：dir ∈ buy / sell / unk，badge ∈ BUY / SELL / ?。
 
     1. 报价测试：成交前有效 NBBO（bid > 0、ask > 0、ask >= bid）
        - 高于中间价 → BUY；低于中间价 → SELL
@@ -883,12 +831,6 @@ def dark_side_lee_ready(r: dict) -> dict:
     return _classified(base, "unk", "Mid" if at_mid else "", delayed, "", "")
 
 
-def dark_side_final(r: dict) -> bool:
-    """方向已经不会再变：有有效报价，或是本来就不判断的单。这样的行不用再查网络。"""
-    b, a = (_fnum(x) for x in dark_quote(r))
-    return bool(dark_codes(r) & (DARK_BOUND_CODES | DARK_NOT_MARKET_CODES)) or (b is not None and a is not None and 0 < b <= a)
-
-
 DARK_MIN_NOTIONAL = 1_000_000.0  # 暗池只算单笔 ≥ $1,000,000（与 live_tape.DARK_BIG 一致，不随期权分层改）
 DARK_UNUSUAL_NOTIONAL = float(lm.DARK_UNUSUAL)  # 暗池异常大单 ≥ $10,000,000
 
@@ -899,19 +841,25 @@ def dark_big_enough(r: dict) -> bool:
 
 
 def dark_row_visible(r: dict) -> bool:
-    """暗池列表显示规则：≥ $1M 的每一笔都显示；分不出方向的写 ?，绑定交易写“绑定”。"""
-    return dark_big_enough(r)
+    """暗池列表显示规则：只算 ≥ $1M；正常单只显示 BUY / SELL（分不出方向的正常单隐藏）；
+    延迟 / 乱序上报的单不隐藏，带 Delayed 标签，实在分不出时才显示 ? + Delayed。"""
+    if not dark_big_enough(r):
+        return False
+    s = dark_side(r)
+    return s["dir"] in ("buy", "sell") or bool(s["delayed"])
 
 
 def dark_display_totals(rows: list[dict], totals: list[dict]) -> list[dict]:
     """暗池今日合计按显示方向（Lee-Ready）重算：bull = BUY 金额，bear = SELL 金额，
-    unk = 分不出方向（含绑定）的金额；只算 ≥ $1M。保留原有 top_levels 等价位字段。"""
+    unk / mid / combo = 延迟且分不出方向的金额；只算 ≥ $1M。保留原有 top_levels 等价位字段。"""
     by: dict[str, dict] = {}
     for r in rows or []:
         if not dark_big_enough(r):
             continue
         t = str(r.get("ticker"))
         s = dark_side(r)
+        if s["dir"] not in ("buy", "sell") and not s["delayed"]:
+            continue  # 隐藏的正常未分类单不计入
         b = by.setdefault(t, {"n": 0, "money": 0.0, "bull": 0.0, "bear": 0.0, "unk": 0.0, "ultra": 0,
                              "buy_n": 0, "sell_n": 0, "ultra_buy": 0, "ultra_sell": 0, "big_buy": 0, "big_sell": 0,
                              "unusual_buy": 0, "unusual_sell": 0, "latest": ""})

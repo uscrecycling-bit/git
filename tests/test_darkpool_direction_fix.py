@@ -41,7 +41,14 @@ def test_bid_equals_100_boundary():
     assert fv.dark_side(dp(99.90))["label"] == "Bid"
 
 
-# ---------- 中间价 → ? ----------
+# ---------- 正好中间价 → tick 规则 ----------
+def test_exact_midpoint_uses_tick_test():
+    up = fv.dark_side(dp(100.00, prev=99.95))
+    dn = fv.dark_side(dp(100.00, prev=100.05))
+    assert (up["dir"], up["badge"], up["label"]) == ("buy", "BUY", "Tick+")
+    assert (dn["dir"], dn["badge"], dn["label"]) == ("sell", "SELL", "Tick-")
+
+
 def test_exact_midpoint_without_prev_is_unknown():
     got = fv.dark_side(dp(100.00))
     assert (got["dir"], got["badge"], got["label"]) == ("unk", "?", "Mid")
@@ -68,35 +75,30 @@ def test_prev_price_is_time_ordered_despite_late_arrival():
     assert tape.prev_different_price("TSLA", 20, 100.0) == 99.0
 
 
-# ---------- 报价缺失 → ?，不猜 ----------
+# ---------- 报价缺失 → tick 规则 ----------
 @pytest.mark.parametrize("bid,ask", [(None, None), (0, 0), (100.2, 100.0)])
-def test_missing_quote_is_never_guessed(bid, ask):
-    for extra in ({}, {"prev": 99.5}, {"prev": 100.5}, {"tick_side": "bear"}, {"last_tick_dir": "buy", "prev": 100.0}, {"side": "bull"}):
-        got = fv.dark_side(dp(100.0, bid, ask, **extra))
-        assert (got["dir"], got["badge"], got["dir_source"]) == ("unk", "?", ""), extra
+def test_missing_quote_uses_tick_test(bid, ask):
+    assert fv.dark_side(dp(100.0, bid, ask, prev=99.5))["label"] == "Tick+"
+    assert fv.dark_side(dp(100.0, bid, ask, prev=100.5))["label"] == "Tick-"
+    got = fv.dark_side(dp(100.0, bid, ask))
+    assert got["dir"] == "unk" and got["badge"] == "?"
 
 
-@pytest.mark.parametrize("price,direction", [(100.02, "buy"), (100.019, "unk"), (100.00, "unk"), (99.981, "unk"), (99.98, "sell")])
-def test_direction_uses_the_same_60_40_line_as_options(price, direction):
-    assert fv.dark_side(dp(price))["dir"] == direction  # 位置 0.60 / 0.595 / 0.50 / 0.405 / 0.40
+def test_tick_equal_prev_is_unknown():
+    assert fv.dark_side(dp(100.0, None, None, prev=100.0))["dir"] == "unk"
 
 
-@pytest.mark.parametrize("codes,badge", [(["@", "7", "V"], "绑定"), (["V"], "绑定"), (["W"], "?"), (["B"], "?"), (["4"], "?"), (["P"], "?")])
-def test_bound_and_non_market_prints_have_no_direction(codes, badge):
-    got = fv.dark_side(dp(100.10, conditions=codes))
-    assert (got["dir"], got["badge"]) == ("unk", badge)
-    assert fv.dark_side_final(dp(100.10, None, None, conditions=codes))  # 不用再查网络
+def test_archive_tick_side_only_when_quote_and_prev_cannot_classify():
+    assert fv.dark_side(dp(100.00, tick_side="bear"))["label"] == "Tick-"
+    assert fv.dark_side(dp(100.00, prev=99.0, tick_side="bear"))["label"] == "Tick+"  # 自己的 prev 优先
+    assert fv.dark_side(dp(100.10, tick_side="bear"))["label"] == "Ask"  # 报价测试优先
+    assert fv.dark_side(dp(100.00, side="bull"))["dir"] == "unk"  # 普通 side 不当依据
 
 
-def test_price_far_from_quote_is_not_a_market_trade():
-    assert fv.dark_side(dp(101.0))["label"] == "离报价太远" and fv.dark_side(dp(99.0))["dir"] == "unk"
-    assert fv.dark_side(dp(100.30))["dir"] == "buy"  # 稍微穿过卖价仍是主动买
-
-
-def test_delayed_print_uses_quote_at_its_trade_time():
-    got = fv.dark_side(dp(100.10, conditions=["@", "Z"]))
-    assert got["dir"] == "buy" and got["delayed"]
-    unk = fv.dark_side(dp(100.00, prev=99.0, conditions=["@", "Z"]))
+def test_delayed_uses_tick_and_is_flagged():
+    got = fv.dark_side(dp(100.00, prev=99.0, conditions=["@", "Z"]))
+    assert got["dir"] == "buy" and got["badge"] == "BUY" and got["label"] == "Tick+" and got["delayed"]
+    unk = fv.dark_side(dp(100.00, conditions=["@", "Z"]))  # 中间价且无上一笔：延迟单允许 ? + Delayed
     assert unk["dir"] == "unk" and unk["delayed"]
 
 
@@ -104,7 +106,7 @@ def test_slim_dark_passes_prev_and_tick_side():
     s = lt.slim_dark({"id": 1, "time": "10:00:00", "ticker": "TSLA", "price": 100.0, "size": 20000, "money": 2e6,
                       "when": "", "side": "unk", "ultra": False, "q": (BID, ASK), "prev": 99.5, "tick_side": None})
     assert s["prev"] == 99.5
-    assert fv.dark_side(s)["label"] == "Mid"
+    assert fv.dark_side(s)["label"] == "Tick+"
 
 
 def test_refresh_dark_prev_after_backfill():
@@ -202,19 +204,19 @@ def test_repo_direction_csv_columns_present():
     assert base and all(v["dark_buy"] >= 0 and v["dark_sell"] >= 0 for v in base.values())
 
 
-# ---------- 暗池 UI：每笔 >= $1M 都显示，分不清写 ? ----------
-def test_every_big_print_is_shown():
+# ---------- 暗池 UI：正常单只显示 BUY / SELL；延迟单保留并标 Delayed；只算 >= $1M ----------
+def test_normal_unclassified_hidden_delayed_kept():
     normal_unk = dp(100.00, money=2e6)
     delayed_unk = dp(100.00, money=2e6, conditions=["@", "Z"])
     buy = dp(100.10, money=2e6)
     small = dp(100.10, money=5e5)
-    assert fv.dark_row_visible(normal_unk)
+    assert not fv.dark_row_visible(normal_unk)
     assert fv.dark_row_visible(delayed_unk)
     assert fv.dark_row_visible(buy)
     assert not fv.dark_row_visible(small)
 
 
-def test_display_totals_keep_unknown_apart_and_1m_floor():
+def test_display_totals_use_lee_ready_and_1m_floor():
     rows = [dp(100.10, money=3e6),
             dp(99.90, money=2e6),
             dp(100.00, money=4e6),
@@ -223,7 +225,7 @@ def test_display_totals_keep_unknown_apart_and_1m_floor():
     out = fv.dark_display_totals(rows, [{"ticker": "TSLA", "top_levels": [{"price": 100.0}]}])
     assert len(out) == 1
     b = out[0]
-    assert b["bull"] == 3e6 and b["bear"] == 2e6 and b["unk"] == 5e6 and b["n"] == 4
+    assert b["bull"] == 3e6 and b["bear"] == 2e6 and b["unk"] == 1e6 and b["n"] == 3
     assert b["top_levels"] == [{"price": 100.0}]
 
 
@@ -234,7 +236,7 @@ def test_flow_chart_ignores_prints_below_1m():
 
 def test_html_dark_list_filters_and_no_unknown_total_column():
     html = (ROOT / "scripts" / "live_window.html").read_text(encoding="utf-8")
-    assert "darkDir(r)!=='unk'" not in html and "D.badge==='绑定'" in html  # 分不清的也显示
+    assert "darkDir(r)!=='unk'||!!(r.dark||{}).delayed" in html
     assert "异常大单" in html and "总额" in html and 'tbody id="dt"' in html
     assert "money0(b.mid+b.unk+(b.combo||0))" not in html.split("const totDark=")[1].split("function darkRows")[0]
 

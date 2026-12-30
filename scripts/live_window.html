@@ -1035,7 +1035,7 @@ function paintRank(s){
  const walls=((s.oi_walls||{}).walls)||{};
  const names=(watchlist.length?watchlist:Object.keys(walls));
  fillBody('owall',names,t=>{const w=walls[t]||{},spot=spotOf(s,t);const tr=document.createElement('tr');tr.append(el('td','',t),el('td','r num up',wallText(w.call_wall,spot)),el('td','r num down',wallText(w.put_wall,spot)));return tr});
- if($('owallnote'))$('owallnote').textContent=(Object.values(walls).some(w=>w&&w.scope==='gamma_45d')?'OI × Gamma · nearest 45 days':'Largest OI · nearest 60 days')+((s.oi_walls&&s.oi_walls.as_of)?' · '+s.oi_walls.as_of:'');
+ if($('owallnote'))$('owallnote').textContent='Largest OI · nearest 60 days'+((s.oi_walls&&s.oi_walls.as_of)?' · '+s.oi_walls.as_of:'');
  const z=opts.filter(is0dte).sort(byMoney).slice(0,20);
  fillBody('o0',z,r=>{const tr=document.createElement('tr');const tier=tierOf(r);const tone=tier==='bull'?'up':tier==='bear'?'down':tier==='neut'?'neut':'unkc';tr.append(el('td','num',(r.time||'').slice(0,8)),el('td','',r.ticker),el('td','',(r.flow&&r.flow.contract)||contract(r,'')),el('td',tone,TIER[tier]),el('td','r num '+tone,usdEn(r.money)));return tr});
  if(!z.length&&$('o0'))$('o0').replaceChildren(row([['—'],[''],['No 0DTE'],[''],['']]));
@@ -1062,7 +1062,7 @@ function draw(s,fresh){
  const y=s.now&&s.day.slice(0,4);
  const oRows=order(s.options.filter(keep));if($('qcount'))$('qcount').textContent=oRows.length?('共 '+oRows.length+' 笔'):'';if($('on'))$('on').textContent=oRows.length?('共 '+oRows.length+' 笔'):'';
  const darkFloor=Number(s.dark_unusual_min)||1e7;
- const dRows=order(s.dark.filter(r=>(!only||r.ultra)&&mine(r.ticker)&&Number(r.money)>=1e6&&(!darkBig||Number(r.money)>=darkFloor)));if($('dcount'))$('dcount').textContent=dRows.length?('共 '+dRows.length+' 笔'):'';if($('dn'))$('dn').textContent=dRows.length?('共 '+dRows.length+' 笔'):'';
+ const dRows=order(s.dark.filter(r=>(!only||r.ultra)&&mine(r.ticker)&&Number(r.money)>=1e6&&(darkDir(r)!=='unk'||!!(r.dark||{}).delayed)&&(!darkBig||Number(r.money)>=darkFloor)));if($('dcount'))$('dcount').textContent=dRows.length?('共 '+dRows.length+' 笔'):'';if($('dn'))$('dn').textContent=dRows.length?('共 '+dRows.length+' 笔'):'';
  if(pspActive())pspQueue(oRows,dRows);else{fillTape('o',oRows,optItem,fresh);fillTape('d',dRows,darkItem,fresh)}
  const otRows=s.option_total.filter(b=>mine(b.ticker)&&!(!pick&&IDX.has(String(b.ticker).toUpperCase()))).slice().sort((a,b)=>((Number(b.bull)||0)-(Number(b.bear)||0))-((Number(a.bull)||0)-(Number(a.bear)||0)));fill('ot',otRows,topRows);$('ot').closest('.sum').hidden=!otRows.length;badge();const dtRows=(s.dark_total||[]).filter(b=>mine(b.ticker)&&(Number(b.n)||0)>0).slice().sort((a,b)=>(Number(b.n)||0)-(Number(a.n)||0)||(Number(b.money)||0)-(Number(a.money)||0));fill('dt',dtRows,darkRows);$('dt').closest('.sum').hidden=!dtRows.length;drawWalls(s);drawFlow(s);drawTop5(s);drawOIChange(s);drawMarket(s);drawDarkFlow(s);
  $('on').textContent=(s.option_live?'':s.option_day?s.option_day.slice(5)+' 收盘 ':'')+(s.option_ready?'':'正在读取… ')+(s.errors.includes('期权')||s.errors.includes('合约名单')?'⚠️ 部分没读到 ':'')+(s.errors.includes('方向补录')||s.errors.includes('私库对账')?'⚠️ 没和 GitHub 对上，自动重试 ':'')+(s.option_sync&&!s.option_live?'✓ '+s.option_sync:'')+(s.lag&&s.option_live?'从成交到这里约 '+s.lag+' 秒':'');
@@ -1200,7 +1200,7 @@ function darkItem(r,fresh,idx){
  tr.className='drow d-'+dir+(idx%2?' zeb':'')+(unusual?' unusual':'')+(r.ultra?' ultra':'')+(fresh.has('d'+r.id)?' new':'');
  tr.dataset.id=r.id;
  const tk=document.createElement('td');tk.append(tkLink(r.ticker));
- const side=document.createElement('td');const badge=el('span','sb '+(dir==='unk'?'unk':dir),D.badge==='绑定'?'绑定':DARKB[dir]);if(dir==='unk')badge.title=D.delayed||r.is_delayed?'Delayed · 方向不明':'方向不明';side.append(badge);
+ const side=document.createElement('td');const badge=el('span','sb '+(dir==='unk'?'unk':dir),DARKB[dir]);if(dir==='unk')badge.title=D.delayed||r.is_delayed?'Delayed · 方向不明':'方向不明';side.append(badge);
  if(D.delayed||r.is_delayed)side.append(el('span','late','延'));
  const nom=dir==='buy'?'up':dir==='sell'?'down':'';
  tr.append(el('td','tm',tapeClock(r.time)),tk,el('td','r num nom '+nom,D.amount||usdEn(r.money)),el('td','r num',r.price==null?'':Number(r.price).toFixed(2)),side);
@@ -1527,7 +1527,7 @@ function pspQueue(oRows,dRows){
 function pspFail(err){
  PSP.failed=true;PSP.ready=false;PSP.fallback=true;
  paintPspChrome();
- if(last){const oRows=order(last.options.filter(keep));fillTape('o',oRows,optItem,new Set());const darkFloor=Number(last.dark_unusual_min)||1e7;const dRows=order(last.dark.filter(r=>(!only||r.ultra)&&mine(r.ticker)&&Number(r.money)>=1e6&&(!darkBig||Number(r.money)>=darkFloor)));fillTape('d',dRows,darkItem,new Set())}
+ if(last){const oRows=order(last.options.filter(keep));fillTape('o',oRows,optItem,new Set());const darkFloor=Number(last.dark_unusual_min)||1e7;const dRows=order(last.dark.filter(r=>(!only||r.ultra)&&mine(r.ticker)&&Number(r.money)>=1e6&&(darkDir(r)!=='unk'||!!(r.dark||{}).delayed)&&(!darkBig||Number(r.money)>=darkFloor)));fillTape('d',dRows,darkItem,new Set())}
 }
 async function pspRestoreViews(){
  if(!pspActive())return;

@@ -18,7 +18,7 @@ nav button{min-height:50px;padding:0;border:0;background:none;font-size:13.5px;c
 .hd{display:flex;align-items:baseline;justify-content:space-between;gap:10px;padding:10px 16px 7px}h1{margin:0;font-size:18px}h2{margin:0;font-size:14.5px}
 .sm{font-size:11px;color:var(--mut)}.up{color:var(--up)}.dn{color:var(--dn)}.b{font-weight:700}
 .ban{width:100%;display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:44px;padding:0 16px;border:0;background:var(--goldbg);color:#f6d37a;font-size:13px;text-align:left}
-.td2{padding:4px 0}.td2 button{width:100%;min-height:28px;padding:0 16px;border:0;background:none;display:grid;grid-template-columns:34px minmax(40px,1fr) auto auto auto;align-items:center;gap:9px;font-size:12px;white-space:nowrap}.td2 button>b:first-child{text-align:left;font-size:13px}.td2 .bar{height:6px}
+.tr2{min-height:26px;padding:0 16px;display:grid;grid-template-columns:34px minmax(30px,1fr) auto auto auto;align-items:center;gap:7px;font-size:11.5px;white-space:nowrap}.dbox{max-height:224px;overflow-y:auto;border:solid var(--line);border-width:1px 0}.dbox td{height:40px}.dbox thead th{position:sticky;top:0;background:var(--bg);height:24px;z-index:1}.two{display:grid;line-height:1.25;font-size:12px}.ld{display:inline-block;width:8px;height:8px;margin-right:8px;border-radius:50%;background:#22b573}.au{color:var(--gold)}.fl.df{align-items:center}.fl.df button{flex:0 0 72px}.fl.df span{margin-left:auto}.td2{padding:4px 0}.td2 button{width:100%;min-height:28px;padding:0 16px;border:0;background:none;display:grid;grid-template-columns:34px minmax(40px,1fr) auto auto auto;align-items:center;gap:9px;font-size:12px;white-space:nowrap}.td2 button>b:first-child{text-align:left;font-size:13px}.td2 .bar{height:6px}
 .bar{display:flex;gap:2px;height:7px;border-radius:4px;overflow:hidden;background:#273244}.bar i{background:#e2524b}.bar i.g{background:#1fa86c}
 .fl{display:flex;gap:6px;padding:8px 16px}.fl button{flex:1;min-height:44px;padding:0;border-radius:10px;border:1px solid #2a3547;background:#141c28;color:#d5dde9;font-size:13px;font-weight:600;white-space:nowrap}.fl [aria-pressed=true]{background:var(--gold);border-color:var(--gold);color:#14110a}
 .o{border-top:1px solid var(--row)}.o>button{width:100%;min-height:33px;padding:0 16px;border:0;background:none;display:flex;align-items:center;gap:10px;text-align:left;box-shadow:inset 4px 0 0 #3a4659}
@@ -52,7 +52,7 @@ const $=i=>document.getElementById(i);
 const E=(t,c,...k)=>{const e=document.createElement(t);if(c)e.className=c;for(const x of k)if(x!=null)e.append(x);return e};
 const mem={get(k,d){try{const v=localStorage.getItem('kp3.'+k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem('kp3.'+k,JSON.stringify(v))}catch(e){}}};
 const PAGES=[['o','大单'],['s','个股'],['r','排行'],['c','空单'],['d','暗池'],['m','更多'],['a','AI']],INDEX=new Set(['SPY','QQQ','IWM','SPX','NDX']);
-let S=null,H=null,okAt=0,fails=0,page='o',sub='',filter='m1',dfilter='all',open=0,shown=150,tick=mem.get('tick','SPY'),exp='',cal=null,calAt=0,histDay='';
+let dboxTop=0,S=null,H=null,okAt=0,fails=0,page='o',sub='',filter='m1',dfilter='all',open=0,shown=150,tick=mem.get('tick','SPY'),exp='',cal=null,calAt=0,histDay='';
 const OI={};
 /* ---------- 数字 ---------- */
 function usd(v){v=Number(v)||0;const a=Math.abs(v);if(a>=1e8)return (v/1e8).toFixed(a>=1e10?0:2).replace(/\.?0+$/,'')+' 亿';if(a>=1e4)return Math.round(v/1e4).toLocaleString('en-US')+' 万';return Math.round(v).toLocaleString('en-US')}
@@ -170,14 +170,21 @@ function pageCal(){const f=E('div');needCal();const d0=cal&&cal.tickers[0];f.app
  f.append(E('div','foot',`越长越多，金色是空单最多的那天。${d0.prev_date?'“多了”是和 '+md(d0.prev_date)+' 比，多出一成以上才写。':'有了两天的数据后，突然变多的会用红字写出来。'}这是还没平仓的张数，不是今天的成交。空单多不等于会跌，很多是给股票买保险。`));return f}
 function levels(tot,n){const rows=[];for(const t of tot)for(const l of (t.top_levels||[]).slice(0,n))rows.push([t.ticker,l]);rows.sort((a,b)=>b[1].usd-a[1].usd);if(!rows.length)return none();
  return table([{n:'股票',w:'22%'},{n:'价格',w:'26%'},{n:'笔数',w:'20%'},{n:'金额',w:'32%'}],rows.slice(0,15).map(([t,l])=>({v:[E('b','',t),px2(l.price),l.count,usd(l.usd)]})))}
-function darkDir(r){const d=r.dark||{};return d.badge==='绑定'?'绑定':d.dir==='buy'?'BUY':d.dir==='sell'?'SELL':'?'}
+function darkDir(r){const d=r.dark||{};return d.dir==='buy'?'BUY':d.dir==='sell'?'SELL':'?'}
 function darkRows(rows,n){return table([{n:'时间',w:'22%'},{n:'股票',l:1,w:'16%'},{n:'金额',w:'24%'},{n:'价格',w:'20%'},{n:'买卖',w:'18%'}],rows.slice(0,n).map(r=>{const d=darkDir(r),m=E('b',d==='BUY'?'up':d==='SELL'?'dn':'',usd(r.money));return {c:d+(r.money>=1e7?' gold':''),v:[String(r.time||'').slice(0,8),E('b','',r.ticker),m,px2(r.price),E('span','tg '+d,d)]}}))}
-function pageDark(){const f=E('div'),all=((S&&S.dark)||[]).slice().sort((a,b)=>b.ns-a.ns),tot=(S&&S.dark_total)||[];f.append(E('div','hd',E('h1','','暗池'),E('span','sm',S&&S.dark_fallback_day?'显示的是 '+md(S.dark_fallback_day):all[0]?'今天到 '+String(all[0].time).slice(0,5):'')));
- f.append(fold('dl','钱最多的价位','可能是支撑或压力',()=>levels(tot,1)));
- f.append(fold('dt','每只股票','',()=>tot.length?table([{n:'股票',w:'34%'},{n:'笔数',w:'30%'},{n:'金额',w:'36%'}],tot.map(t=>({v:[E('b','',t.ticker),t.n,usd(t.money)]}))):none(),false));
- const box=E('div');box.style.borderTop='1px solid var(--line)';box.append(E('div','hd',E('h2','','每一笔'),E('span','sm','最新在上')),btns([['all','全部'],['BUY','买'],['SELL','卖'],['big','1000万+']],dfilter,k=>{dfilter=k;shown=150;draw(true)}));
- const l=all.filter(r=>dfilter==='all'||(dfilter==='big'?r.money>=1e7:darkDir(r)===dfilter));box.append(l.length?darkRows(l,shown):none('没有'));if(l.length>shown){const m=E('button','more',`再显示一些（还有 ${l.length-shown} 笔）`);m.onclick=()=>{shown+=200;draw(true)};box.append(m)}
- box.append(E('div','foot','“?”是没有当时报价或在中间成交，分不清。“绑定”是和别的交易一起成交，不算买卖。'));f.append(box);return f}
+/* 暗池页：用户 2026-12-29 定“用回原来的”，版面、买卖判断、美元写法都照旧画面 */
+const ETFS=new Set(['SPY','QQQ','IWM','SMH','DIA','VOO','SOXX','XLK','XLF','XLE']);
+function dol(v){v=Number(v)||0;const a=Math.abs(v),g=v<0?'−':'';return g+(a>=1e9?'$'+(a/1e9).toFixed(2)+'B':a>=1e6?'$'+(a/1e6).toFixed(1)+'M':a>=1e3?'$'+Math.round(a/1e3)+'K':'$'+Math.round(a))}
+function pageDark(){const f=E('div'),all=((S&&S.dark)||[]).filter(r=>Number(r.money)>=1e6).sort((a,b)=>b.ns-a.ns),tot=((S&&S.dark_total)||[]).filter(b=>(b.n||0)>0).sort((a,b)=>b.n-a.n),odd=Number(S&&S.dark_unusual_min)||1e7;
+ if(S&&S.dark_fallback_day)f.append(E('div','foot','显示的是 '+md(S.dark_fallback_day)));
+ const box=E('div','td2');for(const t of ['QQQ','SPY']){let b=0,r=0;for(const x of all){if(x.ticker!==t)continue;const d=darkDir(x);if(d==='BUY')b+=x.money;else if(d==='SELL')r+=x.money}const n=b-r;box.append(E('div','tr2',E('b','',t),split(b,r),E('span','up b','BUY '+dol(b)),E('span','dn b','SELL '+dol(r)),E('span',(n>0?'up':n<0?'dn':'')+' b',(n>0?'+':'')+dol(n))))}f.append(box);
+ if(tot.length){const two=(a,b)=>E('span','two',a,b),pair=(b,s)=>{const x=E('span','b');if(b)x.append(E('span','up',b));if(b&&s)x.append(' / ');if(s)x.append(E('span','dn',s));return x};
+  const w=E('div','dbox',table([{n:"Symbol",w:"27%"},{n:'笔数 B/S',w:'19%'},{n:'总额',w:'17%'},{n:'买/卖',w:'19%'},{n:"异常",w:"18%"}],tot.map(t=>({v:[E('span','',E('i','ld'),t.ticker,ETFS.has(t.ticker)?E('span','sm',' (ETF)'):null),two(E('b','',t.n),E('span','sm',`B${t.buy_n||0} S${t.sell_n||0}`)),dol(t.money),two(E('b','up',dol(t.bull)),E('b','dn',dol(t.bear))),pair(t.unusual_buy,t.unusual_sell)]}))));f.append(w);const keep=dboxTop;w.addEventListener('scroll',()=>{dboxTop=w.scrollTop});requestAnimationFrame(()=>{w.scrollTop=keep})}
+ const l=dfilter==='big'?all.filter(r=>r.money>=odd):all,h=btns([['all','全部'],['big','异常']],dfilter,k=>{dfilter=k;shown=150;draw(true)});h.classList.add('df');h.append(E('span','sm',`共 ${l.length} 笔`));f.append(h);
+ if(!l.length){f.append(none());return f}
+ f.append(table([{n:'Time ET',w:'22%'},{n:'Ticker',l:1,w:'17%'},{n:'Notional',w:'21%'},{n:'Price',w:'18%'},{n:'Side',l:1,w:'22%'}],l.slice(0,shown).map(r=>{const d=darkDir(r),u=r.money>=odd;return {c:d+(u?' gold':''),v:[String(r.time||'').slice(0,8),E('b',u?'au':'',r.ticker),E('b',u?'au':d==='BUY'?'up':d==='SELL'?'dn':'',dol(r.money)),E('span',u?'au':'',px2(r.price)),E('span','',E('span','tg '+d,d),(r.dark||{}).delayed||r.is_delayed?E('span','au',' 延'):null)]}})));
+ if(l.length>shown){const m=E('button','more',`再显示一些（还有 ${l.length-shown} 笔）`);m.onclick=()=>{shown+=200;draw(true)};f.append(m)}
+ f.append(E('div','foot','延 = 晚报的成交。买卖是推断的：没有当时报价时，按比上一笔涨还是跌来判断。'));return f}
 function li(t,s,fn){const b=E('button','li',E('span','',E('b','',t),E('span','sm',s)));b.type='button';b.onclick=fn;return b}
 function pageMore(){const f=E('div');if(sub){const back=E('button','go','‹ 更多');back.onclick=()=>{sub='';draw(true)};f.append(E('div','hd',back));
   if(sub==='oi'){const r=(((S||{}).flow||{}).oi_change||{}),rows=r.rows||[];f.append(E('div','foot',`${md(r.prior_day)} 的大单，到 ${md(r.today)} 持仓变了多少`),rows.length?table([{n:'合约',w:'46%'},{n:'金额',w:'26%'},{n:'持仓变化',w:'28%'}],rows.slice(0,60).map(x=>({v:[x.contract,usd(x.money),E('b',x.oi_change>0?'up':x.oi_change<0?'dn':'',x.oi_change==null?'—':(x.oi_change>0?'+':'')+Number(x.oi_change).toLocaleString('en-US'))]}))):none())}
@@ -195,7 +202,7 @@ function pageRank(){const f=E('div','',E('div','hd',E('h1','','排行'),E('span'
  const top=(g)=>net.filter(r=>g>0?r.net>0:r.net<0).sort((a,b)=>Math.abs(b.net)-Math.abs(a.net)).slice(0,5);let any=false;
  for(const [name,rows,c] of [['期权净流入 Top 5',F.top_inflow||[],'up'],['期权净流出 Top 5',F.top_outflow||[],'dn'],['暗池净流入 Top 5',top(1),'up'],['暗池净流出 Top 5',top(-1),'dn']]){if(!rows.length)continue;any=true;const mx=Math.max(1,...rows.map(r=>Math.abs(r.net)));f.append(E('h2','rk',name));
   for(const r of rows){const i=E('i',c);i.style.width=Math.max(.5,Math.abs(r.net)/mx*100)+'%';const b=E('button','rr',E('b','',r.ticker),E('span','rb',i),E('span',c+' b',(r.net>0?'+':'')+usd(r.net)),E('span','sm',r.at==null?'':'@ '+px2(r.at)));b.type='button';b.onclick=()=>{tick=r.ticker;exp='';mem.set('tick',tick);go2('s')};f.append(b)}}
- if(!any)f.append(none());f.append(E('div','foot','只算分得清方向的单子。暗池方向是按成交当时的报价推断的，分不清的不算。'));return f}
+ if(!any)f.append(none());f.append(E('div','foot','只算分得清方向的单子。暗池买卖是推断的，没有当时报价时按比上一笔涨跌判断，只作参考。'));return f}
 let aiNode=null;function pageAI(){if(!aiNode){const i=E('iframe');i.id='ai';i.title='SQRC BOT';i.src='/bot/';i.onload=()=>{try{const d=i.contentDocument;const s=d.createElement('style');s.textContent='#dualBrainBtn,#tabbar,nav.tabbar{display:none!important}';d.head.append(s)}catch(e){}};aiNode=E('div','',E('div','hd',E('h1','','AI'),E('span','sm','只回答，不下单')),i)}return aiNode}
 /* ---------- 右栏（电脑） ---------- */
 const wide=matchMedia('(min-width:1000px)');
