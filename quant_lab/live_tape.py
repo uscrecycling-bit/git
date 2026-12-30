@@ -2629,6 +2629,12 @@ class Tape:
         if found:
             self.adopt_live_option_session()
         fresh = self.options.add(found)
+        engine = getattr(self, "quote_engine", None)
+        if engine is not None and fresh:
+            try:
+                engine.note_displayed_rows(fresh)
+            except Exception:
+                pass
         self.apply_persisted_nbbo()
         self.hydrate_ocim01_quotes()
         # 冷门合约第一次出大单，之前没记过报价：马上取最新报价。报价时间早于成交，就是成交时有效的那个
@@ -4983,6 +4989,10 @@ class Tape:
                     self.health.streams[STREAM_OPRA_TRADES].transport = "websocket"
                 except Exception:
                     pass
+                try:
+                    engine.poll_overflow_rest(self.snap)
+                except Exception:
+                    pass
                 return
             if self.option_live():
                 extra = [r["symbol"] for r in self.options.all()]
@@ -5083,6 +5093,11 @@ class Tape:
                 quotes["backfill_queue"] = stats.get("backfill_queue")
                 quotes["backfill_errors"] = stats.get("backfill_errors")
                 quotes["option_quote_coverage"] = stats.get("option_quote_coverage")
+                quotes["slots_by_category"] = stats.get("slots_by_category")
+                quotes["displayed_large_fresh_quote_pct"] = stats.get("displayed_large_fresh_quote_pct")
+                quotes["displayed_large_fresh_quote_pct_30m"] = stats.get("displayed_large_fresh_quote_pct_30m")
+                quotes["displayed_large_n"] = stats.get("displayed_large_n")
+                quotes["displayed_large_n_30m"] = stats.get("displayed_large_n_30m")
                 quotes["processing_lag_s"] = stats.get("processing_lag_s", 0.0)
                 quotes["backlog_count"] = stats.get("backlog_count", 0)
                 quotes["coalesced_quotes"] = stats.get("coalesced_quotes", 0)

@@ -24,7 +24,12 @@ from quant_lab.option_quote_backfill import (
     usable_for_direction,
     watchlist_ticker,
 )
-from quant_lab.quote_slot_allocator import QuoteSlotAllocator, slot_budget
+from quant_lab.quote_slot_allocator import (
+    QuoteSlotAllocator,
+    is_large_order,
+    large_order_floor,
+    slot_budget,
+)
 
 assert PRODUCTION_WEIGHT == 0.0
 
@@ -33,6 +38,12 @@ QUOTE_WATCH_MAX = 2500
 QUOTE_WATCH_IDLE_NS = 15 * 60 * 1_000_000_000  # drop a watched contract after 15 idle minutes
 QUOTE_PRUNE_EVERY_S = 10.0  # 清点报价本要扫全部合约，不能每来一条报价就做一次
 COVERAGE_RING = 20_000
+DISPLAY_FRESH_RING = 8_000
+ROLLING_FRESH_NS = 30 * 60 * 1_000_000_000
+OVERFLOW_POLL_MAX = 400
+OVERFLOW_POLL_GAP_S = 1.0
+COMBO_GROUP_NS = 5_000_000  # 5 ms, same pairing window as combo grouping
+COMBO_GROUP_MAX = 400
 
 
 class LiveQuoteEngine:
@@ -62,6 +73,15 @@ class LiveQuoteEngine:
         self.coverage_ws = 0
         self.coverage_rest = 0
         self.coverage_none = 0
+        self.display_n = 0
+        self.display_fresh_n = 0
+        self._display_seen: set[str] = set()
+        self._display_order: list[str] = []
+        self._rolling_fresh: list[tuple[int, bool]] = []
+        self._combo_groups: dict[tuple, list[str]] = {}
+        self._combo_group_order: list[tuple] = []
+        self._overflow_poll_at = 0.0
+        self.overflow_poll_n = 0
 
     def start(self) -> None:
         if self.started:
@@ -107,7 +127,16 @@ class LiveQuoteEngine:
             "symbol": symbol, "ns": int(ns), "price": float(price), "size": float(size),
             "premium": float(premium or 0.0),
         })
-        self.allocator.note_trade(symbol, premium=float(premium or 0.0), trade_ns=int(ns), big=float(premium or 0.0) >= 250_000.0)
+        ticker = trade.get("ticker") or ticker_of_contract(symbol)
+        self.allocator.note_trade(
+            symbol,
+            premium=float(premium or 0.0),
+            trade_ns=int(ns),
+            big=is_large_order(symbol, float(premium or 0.0), ticker),
+            combo=bool(trade.get("multi")),
+            ticker=ticker,
+        )
+        self._note_combo_leg(trade, symbol, int(ns), float(premium or 0.0), ticker)
 
     def flush_pending(self, *, force: bool = False) -> int:
         now = time.time()
@@ -259,6 +288,103 @@ class LiveQuoteEngine:
         if self.stream.connected:
             self.stream.sync_quotes()
 
+    def poll_overflow_rest(self, snap_fn, *, budget: int = OVERFLOW_POLL_MAX) -> int:
+        """REST-poll contracts just outside the websocket slot set. Never runs on the trade hot path."""
+        now = time.monotonic()
+        if now - self._overflow_poll_at < OVERFLOW_POLL_GAP_S:
+            return 0
+        self._overflow_poll_at = now
+        names = self.allocator.overflow_candidates(limit=max(1, min(int(budget), OVERFLOW_POLL_MAX)))
+        if not names or snap_fn is None:
+            return 0
+        polled = 0
+        for i in range(0, len(names), 100):
+            batch = names[i:i + 100]
+            try:
+                snap_fn(batch)
+                polled += len(batch)
+            except Exception:
+                break
+        self.overflow_poll_n += polled
+        return polled
+
+    def note_displayed_rows(self, rows) -> None:
+        """Count displayed large orders and whether each had a causal 0–1.5 s quote."""
+        tape = self.tape
+        for row in rows or ():
+            if not isinstance(row, dict):
+                continue
+            symbol = str(row.get("symbol") or "")
+            ns = row.get("ns")
+            price, size = row.get("price"), row.get("size")
+            if not symbol or ns is None or price is None or size is None:
+                continue
+            ticker = row.get("ticker") or ticker_of_contract(symbol)
+            money = row.get("money", row.get("premium"))
+            try:
+                money_f = float(money) if money is not None else float(price) * float(size) * 100.0
+            except (TypeError, ValueError):
+                continue
+            if money_f < large_order_floor(symbol, ticker):
+                continue
+            try:
+                ns_i = int(ns)
+            except (TypeError, ValueError):
+                continue
+            key = f"{symbol}|{ns_i}|{float(price):.8f}|{int(float(size))}"
+            q = row.get("q") or [None, None, None]
+            bid = q[0] if len(q) > 0 else None
+            ask = q[1] if len(q) > 1 else None
+            q_ns = q[2] if len(q) > 2 else None
+            fresh = bool(quote_valid_for_direction(bid, ask, q_ns, ns_i))
+            with self._lock:
+                if key in self._display_seen:
+                    continue
+                self._display_seen.add(key)
+                self._display_order.append(key)
+                self.display_n += 1
+                if fresh:
+                    self.display_fresh_n += 1
+                self._rolling_fresh.append((ns_i, fresh))
+                while len(self._display_order) > DISPLAY_FRESH_RING:
+                    old = self._display_order.pop(0)
+                    self._display_seen.discard(old)
+                clock = ns_i
+                market_ns = int(getattr(tape, "market_ns", 0) or 0)
+                if market_ns:
+                    clock = max(clock, market_ns)
+                cutoff = clock - ROLLING_FRESH_NS
+                while self._rolling_fresh and self._rolling_fresh[0][0] < cutoff:
+                    self._rolling_fresh.pop(0)
+                if len(self._rolling_fresh) > DISPLAY_FRESH_RING:
+                    self._rolling_fresh = self._rolling_fresh[-DISPLAY_FRESH_RING:]
+
+    def _note_combo_leg(self, trade: dict, symbol: str, ns: int, premium: float, ticker: str | None) -> None:
+        multi = bool(trade.get("multi"))
+        if not multi:
+            try:
+                from quant_lab.ocim_v3.recording import parse_condition_flags
+                multi = bool(parse_condition_flags(trade.get("codes")).get("multi_leg"))
+            except Exception:
+                multi = False
+        if not multi:
+            return
+        name = str(ticker or ticker_of_contract(symbol) or "")
+        bucket = int(ns) // COMBO_GROUP_NS
+        key = (name, bucket)
+        legs = self._combo_groups.get(key)
+        if legs is None:
+            legs = []
+            self._combo_groups[key] = legs
+            self._combo_group_order.append(key)
+            while len(self._combo_group_order) > COMBO_GROUP_MAX:
+                old = self._combo_group_order.pop(0)
+                self._combo_groups.pop(old, None)
+        if symbol not in legs:
+            legs.append(symbol)
+        if len(legs) >= 2:
+            self.allocator.note_combo_legs(legs, trade_ns=int(ns), premium=float(premium or 0.0), ticker=name)
+
     def note_recorded_trade(self, trade: dict, *, live_quote: bool, quote_source: str = "") -> None:
         symbol = str(trade.get("symbol") or "")
         ns = trade.get("ns", trade.get("execution_ts", trade.get("time")))
@@ -276,8 +402,17 @@ class LiveQuoteEngine:
                 premium = float(price) * float(size) * 100.0
             except (TypeError, ValueError):
                 premium = 0.0
-        big = float(premium or 0.0) >= 250_000.0
-        self.allocator.note_trade(symbol, premium=float(premium or 0.0), trade_ns=ns_i, big=big)
+        ticker = trade.get("ticker") or ticker_of_contract(symbol)
+        big = is_large_order(symbol, float(premium or 0.0), ticker)
+        self.allocator.note_trade(
+            symbol,
+            premium=float(premium or 0.0),
+            trade_ns=ns_i,
+            big=big,
+            combo=bool(trade.get("multi")),
+            ticker=ticker,
+        )
+        self._note_combo_leg(trade, symbol, ns_i, float(premium or 0.0), ticker)
         with self._lock:
             if key in self._seen_keys:
                 return
@@ -320,6 +455,14 @@ class LiveQuoteEngine:
         back = self.backfill.snapshot_stats()
         with self._pending_lock:
             pending_n = len(self._pending)
+        with self._lock:
+            display_n = int(self.display_n)
+            display_fresh = int(self.display_fresh_n)
+            rolling = list(self._rolling_fresh)
+        display_pct = round(100.0 * display_fresh / display_n, 2) if display_n else None
+        roll_n = len(rolling)
+        roll_fresh = sum(1 for _ns, fresh in rolling if fresh)
+        roll_pct = round(100.0 * roll_fresh / roll_n, 2) if roll_n else None
         reader = self.stream.reader_stats() if hasattr(self.stream, "reader_stats") else {
             "processing_lag_s": 0.0,
             "backlog_count": 0,
@@ -353,6 +496,14 @@ class LiveQuoteEngine:
             "dropped_quotes": int(reader.get("dropped_quotes") or 0),
             "dropped_trades": int(reader.get("dropped_trades") or 0),
             "lag_tolerance_ms": lag_tolerance_ms(),
+            "slots_by_category": dict(slots.get("slots_by_category") or {}),
+            "displayed_large_n": display_n,
+            "displayed_large_fresh_n": display_fresh,
+            "displayed_large_fresh_quote_pct": display_pct,
+            "displayed_large_fresh_quote_pct_30m": roll_pct,
+            "displayed_large_n_30m": roll_n,
+            "displayed_large_fresh_n_30m": roll_fresh,
+            "overflow_poll_n": int(self.overflow_poll_n),
         }
 
     def _on_ws_status(self, status: str, detail: str) -> None:
@@ -478,11 +629,17 @@ class LiveQuoteEngine:
             if row_pair:
                 added = tape.options.add([row_pair])
                 if added:
+                    self.note_displayed_rows([row_pair[1]])
                     cb = getattr(tape, "_on_display_update", None)
                     if cb is not None:
                         cb()
         except Exception:
             pass
+        # Slot scoring stays off the quote path. Large prints are noted once by
+        # record_ocim01_trades / hold_pending; do not rescore or HTTP here.
+        if bool(trade.get("multi")):
+            ticker = trade.get("ticker") or ticker_of_contract(symbol)
+            self._note_combo_leg(trade, symbol, int(ns), premium, ticker)
         if live:
             self.note_recorded_trade(trade, live_quote=True, quote_source=SOURCE_LIVE_WS)
 
@@ -529,6 +686,16 @@ class LiveQuoteEngine:
         if len(tape.rest_fallback_quotes) > 8000:
             for old in list(tape.rest_fallback_quotes)[:2000]:
                 tape.rest_fallback_quotes.pop(old, None)
+        # Keep the REST quote in the ring for the NEXT print. Never invent a quote.
+        try:
+            bid_f, ask_f, q_ns = float(quote["bid"]), float(quote["ask"]), int(quote["quote_ts"])
+            if bid_f >= 0 and ask_f > bid_f:
+                recv_ns = time.time_ns()
+                with tape._quotes_lock:
+                    append_quote_history(tape.quotes, symbol, [bid_f, ask_f, q_ns], recv_ns)
+        except (TypeError, ValueError, KeyError):
+            pass
+        causal = quote_valid_for_direction(quote.get("bid"), quote.get("ask"), quote.get("quote_ts"), ns)
         applied = False
         try:
             for row in tape.options.all():
@@ -540,12 +707,12 @@ class LiveQuoteEngine:
                     continue
                 row["quote_source"] = source
                 row["quote_lag_ms"] = lag
-                if usable:
+                # After-trade quotes never relabel. Causal 0–1.5 s only.
+                if causal:
                     row["q"] = [float(quote["bid"]), float(quote["ask"]), int(quote["quote_ts"])]
                     tape.judge(row)
                     applied = True
                 else:
-                    # Keep the labeled quote for audit, but direction stays unknown.
                     if row.get("side") not in {"bull", "bear", "pin", "mid"}:
                         row["side"] = "unk"
                 break
@@ -553,10 +720,11 @@ class LiveQuoteEngine:
             pass
         tape._nbbo_dirty = True
         tape._ocim01_dirty = True
-        if usable:
+        if causal:
             with self._lock:
                 self.backfill_covered_n += 1
         _ = applied
+        _ = usable
 
     def _bound_quote_rings_unlocked(self) -> None:
         tape = self.tape
@@ -572,6 +740,8 @@ class LiveQuoteEngine:
             return
         keep = set(self.allocator.current())
         keep.update(getattr(tape, "quote_watch", ()) or ())
+        # Subscribed contracts keep their ring. This runs at most every 10 s, not per quote.
+        keep.update(getattr(self.stream, "_subs", ()) or ())
         extras = [sym for sym in list(quotes) if sym not in keep]
         overflow = len(quotes) - QUOTE_RING_MAX_CONTRACTS
         for sym in extras[: max(0, overflow)]:

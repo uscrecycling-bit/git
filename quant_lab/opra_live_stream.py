@@ -334,6 +334,12 @@ class OpraLiveStream:
         except (TypeError, ValueError):
             premium = 0.0
         if self.on_trade:
+            codes = msg.get("c") or ""
+            try:
+                from quant_lab.ocim_v3.recording import parse_condition_flags
+                multi = bool(parse_condition_flags(codes).get("multi_leg"))
+            except Exception:
+                multi = False
             trade = {
                 "symbol": symbol,
                 "price": price,
@@ -341,10 +347,10 @@ class OpraLiveStream:
                 "premium": premium,
                 "time": t_ns,
                 "ns": int(t_ns),
-                "codes": msg.get("c") or "",
+                "codes": codes,
                 "exchange": msg.get("x"),
                 "trade_id": None if msg.get("i") in (None, "") else str(msg.get("i")),
-                "multi": False,
+                "multi": multi,
             }
             if msg.get("_causal_bid") is not None and msg.get("_causal_ask") is not None and msg.get("_causal_quote_ts") is not None:
                 trade["causal_bid"] = msg.get("_causal_bid")
