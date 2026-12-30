@@ -49,7 +49,7 @@
       "last_session": "2026-12-29",
       "tickers": 2775,
       "rows": 1225293,
-      "sha256_unzipped": "9086f2d4766c8c845bb00fa31f0baabbb42840584f25238b45c7529791fec364"
+      "sha256_unzipped": "037b90623b47ac8095aa406f5bb1b490e4acf41640dae9df09a9854c5138502b"
     },
     "options_feat": {
       "file": "options_feat.parquet",
@@ -97,7 +97,7 @@
       "last_session": "2026-12-30",
       "tickers": 3074,
       "rows": 1428104,
-      "sha256_unzipped": "9131b0d8ac6094b9d7eb6ba23c3a6cff1b08150f327b37282f7cb0fcd6d454dc"
+      "sha256_unzipped": "0be3e6e0450edb52cced40fde2682303d24b8b950867af292022118e30e7ee50"
     }
   }
 }
