@@ -10,6 +10,7 @@ without holding the day's raw records. Observation only; PRODUCTION_WEIGHT = 0.0
 """
 from __future__ import annotations
 
+from bisect import bisect_right
 import json
 import sqlite3
 import threading
@@ -438,6 +439,7 @@ class DiskOcimBook:
         """Read companion legs from the on-disk index, plus any still-pending rows."""
         out = []
         seen = set()
+        near = {ticker: time_spans(stamps, window_ns) for ticker, stamps in windows.items() if stamps}
         directory, day = self.directory(), self.day()
         if directory is not None and day:
             path = index_path(directory, day)
@@ -445,17 +447,15 @@ class DiskOcimBook:
                 self.ensure_index()
                 con = sqlite3.connect(str(path)) if path.is_file() else None
                 try:
-                    for ticker, stamps in windows.items() if con is not None else ():
-                        if not stamps:
-                            continue
-                        lo, hi = min(stamps) - window_ns, max(stamps) + window_ns
+                    for ticker, spans in near.items() if con is not None else ():
+                        # 只取时间段内的行：先把整天读出来再逐条比对，几千笔组合时一次要四十多秒。
                         for rec in _payloads(
                             con,
-                            "SELECT payload FROM companions WHERE ticker = ? AND ns BETWEEN ? AND ?",
-                            (ticker, int(lo), int(hi)),
+                            "SELECT c.payload FROM json_each(?) AS j CROSS JOIN companions AS c "
+                            "WHERE c.ticker = ? AND c.ns BETWEEN json_extract(j.value, '$[0]') AND json_extract(j.value, '$[1]')",
+                            (json.dumps(spans), ticker),
                         ):
-                            ns = rec.get("execution_ts")
-                            if ns is None or not any(abs(int(ns) - t) <= window_ns for t in stamps):
+                            if rec.get("execution_ts") is None:
                                 continue
                             key = trade_match_key(rec.get("symbol"), rec.get("execution_ts"), rec.get("price"), rec.get("size"))
                             if key in seen:
@@ -472,9 +472,7 @@ class DiskOcimBook:
                 continue
             ticker = rec.get("underlying")
             ns = rec.get("execution_ts")
-            if not ticker or ns is None or ticker not in windows:
-                continue
-            if not any(abs(int(ns) - t) <= window_ns for t in windows[ticker]):
+            if not ticker or ns is None or not in_spans(near.get(ticker), int(ns)):
                 continue
             key = trade_match_key(rec.get("symbol"), rec.get("execution_ts"), rec.get("price"), rec.get("size"))
             if key in seen:
@@ -712,6 +710,22 @@ class DiskOcimBook:
 
 def _dumps(value) -> str:
     return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+
+
+def time_spans(stamps, window_ns: int) -> list[list[int]]:
+    """每个时间点前后 window_ns，重叠的并成一段；按时间排好、互不重叠。"""
+    out: list[list[int]] = []
+    for t in sorted({int(x) for x in stamps}):
+        if out and t - window_ns <= out[-1][1]:
+            out[-1][1] = t + window_ns
+        else:
+            out.append([t - window_ns, t + window_ns])
+    return out
+
+
+def in_spans(spans, ns: int) -> bool:
+    i = bisect_right(spans, ns, key=lambda span: span[0]) if spans else 0
+    return i > 0 and ns <= spans[i - 1][1]
 
 
 def _payloads(con: sqlite3.Connection, sql: str, args: tuple = ()) -> list[dict]:

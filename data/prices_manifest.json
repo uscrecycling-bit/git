@@ -5,35 +5,35 @@
       "file": "prices_alpaca.pkl.gz",
       "source": "alpaca",
       "first_session": "2016-01-04",
-      "last_session": "2026-12-28",
-      "tickers": 4476,
-      "sessions": 2762,
-      "sha256_unzipped": "aaa5e52031fa4f833a7ee75c6b8f967a9a978a2436a03710d37d3df3ec35b0cd"
+      "last_session": "2026-12-29",
+      "tickers": 4479,
+      "sessions": 2763,
+      "sha256_unzipped": "9b6314d49308f3ce375d18f75d8950a8741da4bd3cf49bfefd293b7b8b54d524"
     },
     "spliced": {
       "file": "prices_spliced.pkl.gz",
       "source": "alpaca_spliced",
       "first_session": "2005-01-03",
-      "last_session": "2026-12-28",
-      "tickers": 4666,
-      "sessions": 5531,
-      "sha256_unzipped": "a40e2490a5b13054c73a6f4e5104c32c39514990fd7569d481bbf733ed847704"
+      "last_session": "2026-12-29",
+      "tickers": 4669,
+      "sessions": 5532,
+      "sha256_unzipped": "0154311654a4f90565d6259e66e7ce7675c2611e20e1271fd6a203beeb21db37"
     },
     "features": {
       "file": "stock_features.parquet",
-      "first_session": "2023-12-21",
-      "last_session": "2026-12-28",
-      "tickers": 3954,
-      "rows": 2711786,
-      "sha256_unzipped": "3611d4a2a7c364c7cf034363989a22095869e478e0446852ca30b6c7e46dabaa"
+      "first_session": "2023-12-22",
+      "last_session": "2026-12-29",
+      "tickers": 3957,
+      "rows": 2713141,
+      "sha256_unzipped": "f27c74e21418e429dc5799db73ce2a2c625890f4df63f4f11fd137e84763654e"
     },
     "finra": {
       "file": "finra_short.parquet",
       "first_session": "2010-01-04",
-      "last_session": "2026-12-28",
-      "tickers": 4849,
-      "rows": 11794362,
-      "sha256_unzipped": "9656331497338008cbc6c66c7105407dbcbd4e9afab952c99a95b739a96f283b"
+      "last_session": "2026-12-29",
+      "tickers": 4860,
+      "rows": 11798282,
+      "sha256_unzipped": "397773cd12209ad8ab4354066d520aa00154ac626115f72c8f91081c632554cf"
     },
     "fundamentals": {
       "file": "fundamentals_pit.parquet",
@@ -79,17 +79,17 @@
       "file": "darkpool_ats.parquet",
       "first_session": "2021-12-06",
       "last_session": "2026-12-07",
-      "tickers": 4208,
-      "rows": 1649351,
-      "sha256_unzipped": "6e571f59ba63ccd95da1b830dea617a76d7b99e43c9220e64e61b8908db8fc19"
+      "tickers": 4214,
+      "rows": 1649369,
+      "sha256_unzipped": "0849e3e04b8da7f1c220745a18e344ef56f28d43d42bc47948b1534aaa2157a6"
     },
     "occ": {
       "file": "occ_oi.parquet",
       "first_session": "2026-12-04",
-      "last_session": "2026-12-25",
-      "tickers": 649,
-      "rows": 8359,
-      "sha256_unzipped": "be68cfcbc07cface17caecf270ce1e82b8c24ac07fce5ad81e5638d8589eafac"
+      "last_session": "2026-12-28",
+      "tickers": 651,
+      "rows": 8956,
+      "sha256_unzipped": "b5db6f48b3ccca94dd6f91c66b3c6b057c08b864ecc24add4d3b0a54570880a9"
     },
     "options_unified": {
       "file": "options_unified.parquet",
