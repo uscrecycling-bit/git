@@ -36,7 +36,7 @@ select,input{min-height:44px;border:1px solid #2a3547;border-radius:10px;backgro
 .no{padding:14px 16px;color:var(--mut)}.more{width:100%;min-height:44px;border:0;border-top:1px solid var(--line);background:none;color:var(--gold)}
 .go{border:0;background:none;padding:0 4px;min-height:44px;color:var(--gold)}
 #ai{height:calc(100dvh - 130px);display:block;width:100%;border:0;background:#fff0}
-.say{padding:4px 16px 9px;font-size:14.5px;font-weight:600;line-height:1.45}.foot{padding:10px 16px;font-size:11px;color:#66758c}
+.say{padding:4px 16px 9px;font-size:14.5px;font-weight:600;line-height:1.45}.cr{display:grid;grid-template-columns:44px minmax(0,1fr) 62px;align-items:center;gap:6px;padding:4px 16px;border-top:1px solid var(--row)}.cr.on{background:var(--goldbg)}.cb>div{display:flex;align-items:center;gap:6px;height:15px;font-size:11px;color:var(--soft);white-space:nowrap}.cb i{height:11px;min-width:2px;border-radius:0 3px 3px 0;background:#e2524b}.cb .c i{background:#1fa86c}.cq{text-align:right;font-size:12px;font-weight:700}.foot{padding:10px 16px;font-size:11px;color:#66758c}
 @media(min-width:1000px){
 #app{grid-template:"top top top" auto "nav main aside" 1fr/170px minmax(0,1fr) 340px}#top{padding:8px 18px}
 nav{position:sticky;top:46px;align-self:start;height:calc(100vh - 46px);grid-template-columns:1fr;grid-auto-rows:36px;border:0;border-right:1px solid var(--line);background:#0e141e;padding-top:6px}nav button{min-height:36px;text-align:left;padding:0 18px}nav [aria-current=page]{background:#1a2433}
@@ -51,7 +51,7 @@ aside{display:block;grid-area:aside;border-left:1px solid var(--line)}.fl{max-wi
 const $=i=>document.getElementById(i);
 const E=(t,c,...k)=>{const e=document.createElement(t);if(c)e.className=c;for(const x of k)if(x!=null)e.append(x);return e};
 const mem={get(k,d){try{const v=localStorage.getItem('kp3.'+k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem('kp3.'+k,JSON.stringify(v))}catch(e){}}};
-const PAGES=[['o','大单'],['s','个股'],['c','多空'],['d','暗池'],['m','更多'],['a','AI']],INDEX=new Set(['SPY','QQQ','IWM','SPX','NDX']);
+const PAGES=[['o','大单'],['s','个股'],['c','空单'],['d','暗池'],['m','更多'],['a','AI']],INDEX=new Set(['SPY','QQQ','IWM','SPX','NDX']);
 let S=null,H=null,okAt=0,fails=0,page='o',sub='',filter='m1',dfilter='all',open=0,shown=150,tick=mem.get('tick','SPY'),exp='',cal=null,calAt=0,histDay='';
 const OI={};
 /* ---------- 数字 ---------- */
@@ -137,13 +137,14 @@ function pageStock(){const f=E('div'),t=tick,[p,c]=spot(t),w=wallsOf(t);const s=
  f.append(fold('k','还没平仓的单子在哪','红=空单，绿=多单，越长越多',()=>strikes(t)));
  f.append(fold('so','今天的大单',`多 ${usd(b)}，空 ${usd(r)}`,()=>{const x=E('div'),l=pickOrders(vs,'m1');if(!l.length)return none('今天还没有大单');for(const v of l.slice(0,30))x.append(goldRow(v));if(l.length>30)x.append(E('div','foot',`只列最新 30 笔，共 ${l.length} 笔`));return x}));
  const lv=((S&&S.dark_total)||[]).find(x=>x.ticker===t);f.append(fold('sd','暗池',lv&&lv.top_levels&&lv.top_levels[0]?px2(lv.top_levels[0].price)+' 最多':'没有数据',()=>lv?levels([lv],5):none(),false));return f}
-function calTable(t){const es=t.expiries.filter(e=>e.put_oi+e.call_oi>=1e3),big=new Set(es.slice().sort((a,b)=>b.put_oi+b.call_oi-a.put_oi-a.call_oi).slice(0,8).map(e=>e.exp)),mx=es.reduce((m,e)=>Math.max(m,e.put_oi+e.call_oi),0);
- return table([{n:'到期日',w:'19%'},{n:'空单 Put',w:'20%'},{n:'多单 Call',w:'21%'},{n:'谁多',l:1,w:'23%'},{n:'空 / 多',w:'17%'}],es.filter(e=>big.has(e.exp)).map(e=>{const b=split(e.call_oi,e.put_oi);b.prepend(b.lastChild||'');if(b.children.length>1){b.children[0].style.flex='none';b.children[0].style.width=e.put_oi/(e.put_oi+e.call_oi)*100+'%';b.children[1].style.flex='1'}return {c:e.put_oi+e.call_oi===mx?'gold':'',v:[E('b','',md(e.exp)),lots(e.put_oi),lots(e.call_oi),b,e.call_oi?(e.put_oi/e.call_oi).toFixed(1):'—']}}))}
+function calTable(t){const es=t.expiries.filter(e=>e.put_oi+e.call_oi>=1e3),big=new Set(es.slice().sort((a,b)=>b.put_oi+b.call_oi-a.put_oi-a.call_oi).slice(0,8).map(e=>e.exp)),show=es.filter(e=>big.has(e.exp)),mx=Math.max(1,...show.map(e=>Math.max(e.put_oi,e.call_oi))),top=show.reduce((m,e)=>!m||e.put_oi>m.put_oi?e:m,null),f=E('div','cal');
+ for(const e of show){const line=(c,v)=>{const i=E('i');i.style.width=`calc((100% - 76px) * ${v/mx})`;return E('div',c,i,E('span','',lots(v)+' 万'))},p=e.put_oi,c=e.call_oi,q=p>=c*1.2?['dn','空 '+ratio(p,c)]:c>=p*1.2?['up','多 '+ratio(c,p)]:['','差不多'];
+  f.append(E('div','cr'+(e===top?' on':''),E('b','',md(e.exp)),E('div','cb',line('p',p),line('c',c)),E('span',q[0]+' cq',q[1])))}return f}
 function calNote(t){const e=t.expiries.reduce((m,x)=>!m||x.put_oi+x.call_oi>m.put_oi+m.call_oi?x:m,null);if(!e)return '';const q=e.call_oi?e.put_oi/e.call_oi:9;return md(e.exp)+(q>=1.2?' 空单是多单的 '+ratio(e.put_oi,e.call_oi):q<=.83?' 多单是空单的 '+ratio(e.call_oi,e.put_oi):' 多空差不多')}
-function pageCal(){const f=E('div');needCal();const d0=cal&&cal.tickers[0];f.append(E('div','hd',E('h1','','多空日历'),E('span','sm',(d0?oiDay(d0)+'，':'')+'万张')));if(!cal)return f.append(none('正在读取…')),f;if(!cal.tickers.length)return f.append(none('还没有持仓数据，开盘后约半小时更新一次')),f;
+function pageCal(){const f=E('div');needCal();const d0=cal&&cal.tickers[0];f.append(E('div','hd',E('h1','','空单日历'),E('span','sm',(d0?oiDay(d0)+'，':'')+'红=空单，绿=多单')));if(!cal)return f.append(none('正在读取…')),f;if(!cal.tickers.length)return f.append(none('还没有持仓数据，开盘后约半小时更新一次')),f;
  const p=oiBest('p'),c=oiBest('c');f.append(E('div','w2',p?E('div','',E('div','sm dn','空单最多'),E('div','v',p.t+' '+md(p.e.exp)),E('div','sm',`${lots(p.a)} 万张，多单的 ${ratio(p.a,p.b)}`)):E('div'),c?E('div','',E('div','sm up','多单占优'),E('div','v',c.t+' '+md(c.e.exp)),E('div','sm',`${lots(c.a)} 万张，空单的 ${ratio(c.a,c.b)}`)):E('div')));
  cal.tickers.forEach((t,i)=>f.append(fold('c.'+t.ticker,t.ticker,calNote(t),()=>calTable(t),i<2)));
- f.append(E('div','foot','这是未平仓张数，不是今天的成交。Put 多不等于看跌，很多是给股票买保险。'));return f}
+ f.append(E('div','foot','越长越多，金色是空单最多的那天。这是还没平仓的张数，不是今天的成交。空单多不等于会跌，很多是给股票买保险。'));return f}
 function levels(tot,n){const rows=[];for(const t of tot)for(const l of (t.top_levels||[]).slice(0,n))rows.push([t.ticker,l]);rows.sort((a,b)=>b[1].usd-a[1].usd);if(!rows.length)return none();
  return table([{n:'股票',w:'22%'},{n:'价格',w:'26%'},{n:'笔数',w:'20%'},{n:'金额',w:'32%'}],rows.slice(0,15).map(([t,l])=>({v:[E('b','',t),px2(l.price),l.count,usd(l.usd)]})))}
 function darkDir(r){const d=r.dark||{};return d.badge==='绑定'?'绑定':d.dir==='buy'?'BUY':d.dir==='sell'?'SELL':'?'}
@@ -173,7 +174,7 @@ const wide=matchMedia('(min-width:1000px)');
 function sideBar(){const f=document.createDocumentFragment(),w=((S&&S.oi_walls)||{}).walls||{},ts=watch();
  f.append(fold('r1','Call / Put 墙','',()=>{const r=ts.filter(t=>w[t]&&(w[t].call_wall||w[t].put_wall));return r.length?table([{n:'股票',w:'22%'},{n:'Put 墙',w:'25%'},{n:'现价',w:'28%'},{n:'Call 墙',w:'25%'}],r.map(t=>({v:[E('b','',t),E('span','dn',num(w[t].put_wall)),px2(spot(t)[0]),E('span','up',num(w[t].call_wall))]}))):none()}));
  if(page!=='s')f.append(fold('r2',tick+' 没平仓的单子在哪','',()=>strikes(tick,true)));
- if(page!=='c'){needCal();const t=cal&&cal.tickers.find(x=>x.ticker===tick);f.append(fold('r3',tick+' 多空日历',t?calNote(t):'',()=>t?calTable(t):none()))}
+ if(page!=='c'){needCal();const t=cal&&cal.tickers.find(x=>x.ticker===tick);f.append(fold('r3',tick+' 空单日历',t?calNote(t):'',()=>t?calTable(t):none()))}
  if(page!=='d')f.append(fold('r4','暗池','最新在上',()=>{const l=((S&&S.dark)||[]).slice().sort((a,b)=>b.ns-a.ns);return l.length?darkRows(l,14):none()}));return f}
 /* ---------- 状态 ---------- */
 function status(){const now=Date.now();if(!S&&!fails)return ['#66758c','正在连接',''];if(fails>=2)return ['#f0544f','连不上看盘','电脑可能关了、断网，或看盘没有开。画面上是断线前的数据。'];
