@@ -79,9 +79,9 @@
       "file": "darkpool_ats.parquet",
       "first_session": "2021-12-06",
       "last_session": "2026-12-07",
-      "tickers": 4214,
-      "rows": 1649369,
-      "sha256_unzipped": "e27502907e4c9f5dd0de76734fb8c05cab24e4538aa3e0973a96bb0ae951d0f4"
+      "tickers": 4216,
+      "rows": 1649375,
+      "sha256_unzipped": "bd0b64551ac02ddf050c91c5ba04e7adb1a392785f0d8363606084f84aa356e2"
     },
     "occ": {
       "file": "occ_oi.parquet",
