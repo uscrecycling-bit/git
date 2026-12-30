@@ -96,3 +96,72 @@ def test_grouping_width_and_no_page_errors(base):
                 "趋势偏好，站在 20 日线和 200 日线上面。离压力 10.0%，离支撑 2.0%。", "趋势偏弱，在 20 日线和 200 日线下面。", "趋势不明，在 20 日线和 200 日线中间。"]
             assert errors == []
         b.close()
+
+
+def test_oi_missing_day_skips_weekends_and_holidays():
+    f = lw.oi_missing_day
+    assert f("2026-12-24", "2026-12-30 00:50") == "2026-12-28"  # 12-25 休市
+    assert f("2026-12-28", "2026-12-30 00:50") == ""
+    assert f("2026-12-28", "2026-12-30 16:30") == "2026-12-29"
+    assert f("2026-12-24", "2026-12-28 10:00") == "" and f("2026-12-24", "2026-12-29 10:00") == ""
+    assert f("2026-04-01", "2026-04-06 10:00") == "" and f("", "2026-12-30 10:00") == ""  # 4-3 耶稣受难日
+
+
+def test_nyse_holidays_match_calendar_package():
+    mcal = pytest.importorskip("pandas_market_calendars")
+    pd = pytest.importorskip("pandas")
+    days = [d.strftime("%Y-%m-%d") for d in mcal.get_calendar("NYSE").schedule("2026-01-01", "2028-12-31").index]
+    for i in range(2, len(days)):
+        assert lw.oi_missing_day("2000-01-01", pd.Timestamp(days[i] + " 10:00")) == days[i - 2], days[i]
+
+
+WALLS = """(()=>{const w={AAA:{put_wall:100,call_wall:120},BBB:{put_wall:100,call_wall:120},CCC:{put_wall:100,call_wall:120},DDD:{put_wall:100},EEE:{}};
+ S.oi_walls={walls:w};S.watchlist=Object.keys(w);S.market_bar=[['AAA',99.4],['BBB',121],['CCC',99.6]].map(([symbol,price])=>({symbol,price}));S.index=[];S.dark_total=[];S.options=[];
+ const t=wallTable();return [wallNote(),[...t.querySelectorAll('tbody tr')].map(r=>[...r.children].map(c=>c.innerText||c.textContent))]})()"""
+
+
+def test_phone_calendar_has_walls_and_strikes(base, monkeypatch):
+    def oi(t):
+        return {"ticker": t, "ok": True, "as_of": "2026-12-29", "oi_date": "2026-12-24", "spot": 700, "expiries": [
+            {"exp": "2027-01-15", "put_oi": 90000, "call_oi": 40000, "put_wall": 690, "call_wall": 720, "strikes": [[690, 9000, 10], [720, 5, 8000]]}]}
+    monkeypatch.setattr(lw, "oi_detail_payload", oi)
+    monkeypatch.setattr(lw, "oi_missing_day", lambda d: "2026-12-28")
+    spots = {"QQQ": (675, 680), "SPY": (730, 750), "IWM": (265, 270), "NVDA": (140, 145)}
+    monkeypatch.setattr(lw, "oi_walls_payload", lambda symbols=None: {"scope": "", "as_of": "", "walls": {
+        t: {"put_wall": a, "call_wall": b, "spot": (a + b) / 2, "as_of": ""} for t, (a, b) in spots.items()}})
+    sync = pytest.importorskip("playwright.sync_api")
+    with sync.sync_playwright() as p:
+        try:
+            b = p.chromium.launch(args=["--no-proxy-server"])
+        except Exception:  # noqa: BLE001
+            pytest.skip("没有浏览器")
+        for w, h in ((360, 800), (430, 932), (1280, 800), (1920, 1000)):
+            page = b.new_context(viewport={"width": w, "height": h}).new_page()
+            errors, asked = [], []
+            page.on("pageerror", lambda e: errors.append(str(e)))
+            page.on("request", lambda r: asked.append(r.url) if "/api/oi?" in r.url else None)
+            page.goto(base + "/new")
+            page.wait_for_function("S&&S.options.length>0")
+            page.locator("#nav button").nth(3).click()
+            page.wait_for_selector(".cg .cr")
+            assert "还没包含 12/28" in page.locator("#main").inner_text()
+            assert page.locator(".wb").count() == (1 if w < 1000 else 0)
+            assert page.locator(".cw").first.is_visible() == (w >= 1000)
+            if w < 1000:
+                assert asked == []  # 没点开就不请求各价位
+                page.locator(".wb>summary").click()
+                page.wait_for_selector(".wb .wt tbody tr", timeout=5000)
+            second = page.locator(".cg>details").nth(1)
+            second.locator(".in>summary").click()
+            page.wait_for_selector(".cg>details:nth-child(2) .in .kr strong:text('720')")  # 不是当前个股也要画出来
+            page.wait_for_timeout(3500)  # 自动重画一轮，展开的不能自己收起
+            assert page.locator(".cg>details").nth(1).locator(".in[open] .kr").count() > 1
+            assert w >= 1000 or page.locator(".wb[open]").count() == 1
+            assert page.evaluate("document.documentElement.scrollWidth<=innerWidth")
+            assert page.evaluate("[...document.querySelectorAll('.wb>summary,.in>summary')].filter(x=>x.offsetHeight).every(x=>x.offsetHeight>=44)")
+            note, rows = page.evaluate(WALLS)
+            assert note == "AAA跌破 Put 墙，BBB突破 Call 墙" and len(rows) == 4
+            assert "已跌破" in rows[0][1] and "已突破" in rows[1][3]
+            assert "在墙边" in rows[2][1] and "已" not in "".join(rows[2]) and "已" not in "".join(rows[3]) and rows[3][3] == "—"
+            assert errors == []
+        b.close()
