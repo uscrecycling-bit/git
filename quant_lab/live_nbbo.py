@@ -37,7 +37,7 @@ def quote_valid_for_direction(bid, ask, quote_ts, trade_ns, *, max_age_ms: float
         q_ns, t_ns = int(quote_ts), int(trade_ns)
     except (TypeError, ValueError):
         return False
-    if not (bid_f > 0 and ask_f > bid_f):
+    if not (bid_f >= 0 and ask_f > bid_f):
         return False
     if q_ns > t_ns:
         return False
@@ -125,7 +125,7 @@ def parse_latest_quote(raw) -> dict | None:
     q_ns = parse_quote_ns(raw.get("t", raw.get("quote_ts", raw.get("quote_ts_ns"))))
     if bid is None or ask is None or q_ns is None:
         return None
-    if bid <= 0 or ask <= 0:
+    if bid < 0 or ask <= 0 or ask <= bid:
         return None
     bid_size = _finite(raw.get("bs", raw.get("bid_size")))
     ask_size = _finite(raw.get("as", raw.get("ask_size")))

@@ -83,4 +83,5 @@ def test_batch_takes_the_lock_once_and_skips_bad_quotes():
     engine.stream.handle_messages([msg(i) for i in range(400)] + [msg(500, bid=0.0), msg(501, bid=None) | {"ap": 1.0}, {"T": "q"}])
     assert len(taken) == 1
     t._quotes_lock = real
-    assert t.lookup_causal_quote("QQQ270115C00680000", NOW + 1000)[2] == NOW + 399
+    # bid=0 是真实盘口；空买价仍丢掉
+    assert t.lookup_causal_quote("QQQ270115C00680000", NOW + 1000)[2] == NOW + 500

@@ -94,6 +94,10 @@ def nbbo_fields(o: dict) -> dict:
             l["quote_ts"] = quotes[2]
         elif o.get("quote_ts") is not None:
             l["quote_ts"] = o.get("quote_ts")
+        if l.get("bid") is None and o.get("bid") is not None:
+            l["bid"] = o.get("bid")
+        if l.get("ask") is None and o.get("ask") is not None:
+            l["ask"] = o.get("ask")
     if l.get("price") is not None and ("bid" in l or "ask" in l):
         got = option_aggressor(l)
         return {"nbbo_pos": got["nbbo_pos"], "side_label": got["label"]}
@@ -106,7 +110,7 @@ LEE_OUTSIDE_POS = 0.5  # 成交价超出盘口半个价差以上：报价多半�
 def option_aggressor(l: dict) -> dict:
     """单腿期权成交的主动性（Lee-Ready）：aggressor ∈ buy / sell / None。
 
-    1. 报价测试：有效盘口（bid > 0、ask > 0、ask > bid）、报价时间不晚于成交、且成交前 0–1.5 秒内
+    1. 报价测试：有效盘口（bid >= 0、ask > bid）、报价时间不晚于成交、且成交前 0–1.5 秒内
        - price > 中间价 → buy（price >= ask 记 Ask，否则 Near Ask）
        - price < 中间价 → sell（price <= bid 记 Bid，否则 Near Bid）
        - 正好等于中间价 → Mid（tick 只作备注）
@@ -121,7 +125,7 @@ def option_aggressor(l: dict) -> dict:
     at_mid = False
     aggressor, label = None, ""
     quote_ok = False
-    if bid is not None and ask is not None and bid > 0 and ask > bid:
+    if bid is not None and ask is not None and bid >= 0 and ask > bid:
         if q_ns is None or trade_ns is None:
             quote_ok = False
         else:
@@ -151,7 +155,7 @@ def option_aggressor(l: dict) -> dict:
     elif aggressor is None and tick_note:
         label = tick_note  # note only; aggressor stays None so direction stays ?
     sp = None
-    if bid is not None and ask is not None and bid > 0 and ask > bid:
+    if bid is not None and ask is not None and bid >= 0 and ask > bid:
         sp = (ask - bid) / ((ask + bid) / 2)
     return {"aggressor": aggressor, "label": label, "nbbo_pos": None if pos is None else round(pos, 4),
             "spread_pct": None if sp is None else round(sp, 4), "tick_note": tick_note}

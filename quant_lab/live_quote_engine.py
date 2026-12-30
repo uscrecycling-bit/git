@@ -367,7 +367,7 @@ class LiveQuoteEngine:
                 bid, ask, q_ns = float(quote.get("bid")), float(quote.get("ask")), int(quote.get("quote_ts"))
             except (TypeError, ValueError):
                 continue
-            if bid > 0 and ask > 0:
+            if bid >= 0 and ask > bid:
                 good.append((symbol, bid, ask, q_ns, quote.get("bid_size"), quote.get("ask_size")))
         if not good:
             return

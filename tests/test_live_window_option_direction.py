@@ -91,12 +91,14 @@ def test_missing_quote_is_unknown_even_with_tick():
 
 
 def test_zero_bid_quote():
-    # bid = 0 不是有效双边报价 → ?
-    assert fv.direction_tier(order(legs=[leg("C", 0.05, bid=0.0, ask=0.05)])) == "unk"
-    assert fv.direction_tier(order(legs=[leg("P", 0.05, bid=0.0, ask=0.05)])) == "unk"
-    assert fv.direction_tier(order(legs=[leg("C", 0.03, bid=0.0, ask=0.05)])) == "unk"
-    assert fv.direction_tier(order(legs=[leg("C", 0.03, bid=0.0, ask=0.05, prev=0.02)])) == "unk"
-    assert fv.direction_tier(order(legs=[leg("C", 0.03, bid=0.0, ask=0.05, prev=0.04)])) == "unk"
+    # bid = 0、ask > 0 是真实盘口：成交在 Ask → 主动买。空买价仍是没有报价。
+    assert fv.direction_tier(order(legs=[leg("C", 0.05, bid=0.0, ask=0.05)])) == "bull"
+    assert fv.direction_tier(order(legs=[leg("P", 0.05, bid=0.0, ask=0.05)])) == "bear"
+    assert fv.direction_tier(order(legs=[leg("C", 0.05, bid=None, ask=0.05)])) == "unk"
+    # 未到 Ask 时 tick 只作备注，不定向
+    assert fv.direction_tier(order(legs=[leg("C", 0.03, bid=0.0, ask=0.05)])) == "bull"
+    assert fv.direction_tier(order(legs=[leg("C", 0.03, bid=0.0, ask=0.05, prev=0.02)])) == "bull"
+    assert fv.direction_tier(order(legs=[leg("C", 0.01, bid=0.0, ask=0.05, prev=0.02)])) == "bear"
 
 
 def test_stale_and_after_trade_quotes_are_unknown():

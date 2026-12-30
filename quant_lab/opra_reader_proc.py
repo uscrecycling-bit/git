@@ -73,7 +73,7 @@ def _valid_quote_msg(msg: dict) -> bool:
         ap = float(msg.get("ap"))
     except (TypeError, ValueError):
         return False
-    return bp > 0.0 and ap > 0.0
+    return bp >= 0.0 and ap > bp
 
 
 def write_msg(stream, kind: bytes, body: bytes = b"") -> None:

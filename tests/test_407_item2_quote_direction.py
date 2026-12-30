@@ -126,8 +126,10 @@ def test_valid_quote_keeps_prior_direction(tmp_path):
     slim = tape.state()["options"][0]
     assert slim["ocim_direction"] == "BULL"
     assert slim["bid"] == 9.90 and slim["ask"] == 10.10
+    assert slim["quote_ts"] == q_ns
     assert slim["legs"][0]["quote_ts"] == q_ns
     assert fv.flow_view(slim)["badge"] == "BULL"
+    assert fv.direction_tier(slim) == "bull"
 
 
 def test_late_processing_recovers_receipt_quote(tmp_path):
@@ -149,7 +151,9 @@ def test_late_processing_recovers_receipt_quote(tmp_path):
     assert row["side"] == "bull"
     slim = (_combine(tape), tape.state()["options"][0])[1]
     assert slim["ocim_direction"] == "BULL"
-    assert slim["legs"][0]["at"] in ("ASK", "Near Ask", "—") or slim["side"] == "bull"
+    assert slim["quote_ts"] == q_ns
+    assert slim["bid"] == 9.90 and slim["ask"] == 10.10
+    assert fv.flow_view(slim)["badge"] == "BULL"
 
 
 def test_restart_without_quote_evidence_is_unknown(tmp_path):
@@ -283,6 +287,57 @@ def test_open_replay_includes_combo_and_single(tmp_path):
             assert lt.order_has_valid_quote_evidence(slim)
 
 
+def test_zero_bid_single_leg_at_ask_keeps_direction(tmp_path):
+    tape = make_tape(tmp_path)
+    symbol = occ("NVDA", "C", 200)
+    ns = OPEN_NS
+    q_ns = ns - 40_000_000
+    _ingest(tape, symbol, 0.0, 0.05, q_ns)
+    row = _trade(tape, symbol, 0.05, 50_000, ns, "zb-1")
+    assert row["q"][0] == 0.0 and row["q"][1] == 0.05
+    assert row["side"] == "bull"
+    slim = (_combine(tape), tape.state()["options"][0])[1]
+    assert slim["ocim_direction"] == "BULL"
+    assert fv.flow_view(slim)["badge"] == "BULL"
+
+
+def test_zero_bid_far_leg_does_not_wipe_call_spread(tmp_path):
+    tape = make_tape(tmp_path)
+    code = sorted(MULTI_LEG_CODES)[0]
+    ns = OPEN_NS
+    near, far = occ("SPY", "C", 500), occ("SPY", "C", 510)
+    _ingest(tape, near, 4.90, 5.00, ns - 40_000_000)
+    _ingest(tape, far, 0.0, 0.05, ns - 40_000_000)
+    for i, (sym, px, size) in enumerate(((near, 5.00, 2200), (far, 0.05, 50_000))):
+        found = tape.option_trade({
+            "symbol": sym, "premium": px * size * 100, "size": size, "multi": True,
+            "time": pd.Timestamp(ns + i, tz="UTC").isoformat(), "price": px, "codes": code, "trade_id": f"zs-{i}",
+        })
+        tape.options.add([found])
+        tape.record_ocim01_trades([{
+            "symbol": sym, "premium": px * size * 100, "size": size, "multi": True,
+            "time": ns + i, "price": px, "codes": code, "trade_id": f"zs-{i}",
+        }], received_at=ns + 10)
+    orders = _combine(tape)
+    assert orders
+    combo = orders[0]
+    slim = lt.slim_order(combo)
+    assert lt.order_has_valid_quote_evidence(slim)
+    assert fv.direction_tier(slim) != "unk" or str(combo.get("lean") or "") in (
+        "Neutral", "Long vol", "Short vol", "Pin at middle", "Away from middle", "Unclear",
+    )
+    # 远腿 bid=0 仍是有效报价，不能因为买价为 0 就把整张价差打成没有证据
+    assert all(
+        nbbo.quote_valid_for_direction(leg.get("bid"), leg.get("ask"), leg.get("quote_ts"), leg.get("ns") or slim.get("ns"))
+        for leg in slim["legs"]
+    )
+
+
+def test_missing_bid_is_still_no_quote():
+    assert not nbbo.quote_valid_for_direction(None, 0.05, OPEN_NS - 10, OPEN_NS)
+    assert nbbo.quote_valid_for_direction(0.0, 0.05, OPEN_NS - 10, OPEN_NS)
+
+
 def test_coalescer_attaches_causal_quote_on_trade():
     c = QuoteCoalescer(enabled=True, preserve_pre_trade_quote=True)
     t0 = 1_798_550_000_000_000_000
@@ -296,6 +351,51 @@ def test_coalescer_attaches_causal_quote_on_trade():
     assert trade["_causal_bid"] == 4.80 and trade["_causal_ask"] == 5.06
     assert trade["_causal_quote_ts"] == t0 + 2
     assert trade["t"] == t0 + 10
+
+
+def test_data_row_with_top_level_quote_ts_stays_bull():
+    slim = {
+        "ticker": "NVDA", "time": "09:35:00", "money": 1_515_000.0, "side": "bull", "lean": "Bullish",
+        "multi": False, "name": "Call", "name_en": "Single Call", "ocim_direction": "BULL",
+        "ns": OPEN_NS, "bid": 9.90, "ask": 10.10, "quote_ts": OPEN_NS - 40_000_000,
+        "legs": [{"symbol": occ("NVDA", "C", 200), "right": "C", "price": 10.10,
+                  "bid": 9.90, "ask": 10.10, "ns": OPEN_NS}],
+    }
+    assert fv.direction_tier(slim) == "bull"
+    assert fv.flow_view(slim)["badge"] == "BULL"
+
+
+def test_compare_script_applies_recovered_quote_and_streams_once(tmp_path):
+    import subprocess
+    day = tmp_path / "nbbo_quotes" / DAY
+    day.mkdir(parents=True)
+    symbol = occ("NVDA", "C", 200)
+    ns = OPEN_NS
+    q_ns = ns - 40_000_000
+    (day / "09.jsonl").write_text(json.dumps({
+        "symbol": symbol, "bid": 9.90, "ask": 10.10, "quote_ts": q_ns,
+    }) + "\n", encoding="utf-8")
+    (day / "10.jsonl").write_text(json.dumps({
+        "symbol": symbol, "bid": 9.80, "ask": 10.00, "quote_ts": ns + 5_000_000,
+    }) + "\n", encoding="utf-8")
+    data = {
+        "options": [{
+            "symbol": symbol, "ns": ns, "price": 10.10, "size": 1500, "right": "C",
+            "side": "bull", "ocim_direction": "BULL", "bid": 9.90, "ask": 10.10,
+            "legs": [{"symbol": symbol, "right": "C", "price": 10.10, "bid": 9.90, "ask": 10.10}],
+        }]
+    }
+    data_path = tmp_path / "data.json"
+    data_path.write_text(json.dumps(data), encoding="utf-8")
+    proc = subprocess.run(
+        [sys.executable, str(ROOT / "scripts" / "compare_407_item2_quotes.py"),
+         "--data-json", str(data_path), "--nbbo-quotes-dir", str(day), "--day", DAY],
+        check=False, capture_output=True, text=True,
+    )
+    assert proc.returncode == 0, proc.stderr + proc.stdout
+    assert "after   BULL 1" in proc.stdout
+    assert "recovered with tape/index quote" in proc.stdout
+    assert "nbbo_quotes 1/2" in proc.stderr and "nbbo_quotes 2/2" in proc.stderr
 
 
 def test_old_stored_bull_without_quotes_displays_unknown_and_file_untouched(tmp_path):

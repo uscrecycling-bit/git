@@ -196,7 +196,7 @@ def actionable_min_money(ticker: str) -> float:
 
 def _has_quote(leg: dict) -> bool:
     bid, ask = leg.get("bid"), leg.get("ask")
-    return bid is not None and ask is not None and bid > 0 and ask > 0
+    return bid is not None and ask is not None and bid >= 0 and ask > bid
 
 
 def _is_floor_or_cross(row: dict, legs: list[dict]) -> bool:
@@ -561,7 +561,7 @@ def rest_snapshot_quote_ready(row: dict | None) -> bool:
     trade_ns = row.get("ns", row.get("execution_ts"))
     if bid is None or ask is None or q_ns is None or trade_ns is None:
         return False
-    if bid <= 0 or ask <= 0:
+    if bid < 0 or ask <= 0:
         return False
     # Quote after the trade never counts, including REST snapshots.
     return nbbo.quote_valid_for_direction(bid, ask, q_ns, trade_ns)
@@ -713,8 +713,18 @@ def order_has_valid_quote_evidence(o: dict | None) -> bool:
             return False
         packed = quotes.get(leg.get("symbol")) if quotes else None
         bid, ask, q_ns = _quote_tuple(packed) if packed else (leg.get("bid"), leg.get("ask"), leg.get("quote_ts"))
+        if bid is None:
+            bid = leg.get("bid")
+        if ask is None:
+            ask = leg.get("ask")
         if q_ns is None:
-            q_ns = _quote_ns(leg.get("quote_ts_ns", leg.get("quote_ns", leg.get("q_ns"))))
+            q_ns = _quote_ns(leg.get("quote_ts", leg.get("quote_ts_ns", leg.get("quote_ns", leg.get("q_ns")))))
+        if q_ns is None and len(legs) == 1:
+            q_ns = _quote_ns(o.get("quote_ts"))
+            if bid is None:
+                bid = o.get("bid")
+            if ask is None:
+                ask = o.get("ask")
         trade_ns = leg.get("ns") or leg_ns.get(leg.get("symbol")) or o.get("ns")
         if not nbbo.quote_valid_for_direction(bid, ask, q_ns, trade_ns):
             return False
@@ -1188,6 +1198,14 @@ def leg_details(o: dict, spot: float | None, today: date, volume_map: dict[str, 
         sym = x["symbol"]
         price = round(cn.price(x), 2)
         bid, ask, q_ns = _quote_tuple(quotes_map.get(sym))
+        if bid is None:
+            bid = x.get("bid")
+        if ask is None:
+            ask = x.get("ask")
+        if q_ns is None:
+            q_ns = _quote_ns(x.get("quote_ts", x.get("quote_ts_ns", x.get("q_ns"))))
+        if q_ns is None and not o.get("multi"):
+            q_ns = _quote_ns(o.get("quote_ts"))
         t_ns = leg_ns_map.get(sym, o.get("ns"))
         lag = _lag_ms(t_ns, q_ns)
         dv_raw = volume_map.get(sym)
@@ -1233,7 +1251,7 @@ def leg_details(o: dict, spot: float | None, today: date, volume_map: dict[str, 
             "dot": cn.dot(x),
             "bid": round(bid, 2) if bid is not None else None,
             "ask": round(ask, 2) if ask is not None else None,
-            "quote_text": f"Bid {bid:.2f} / Ask {ask:.2f}" if (bid is not None and ask is not None and bid > 0 and ask > 0) else "无报价",
+            "quote_text": f"Bid {bid:.2f} / Ask {ask:.2f}" if (bid is not None and ask is not None and bid >= 0 and ask > bid) else "无报价",
             "quote_pos": quote_pos(price, bid, ask),
             "quote_time": stamp(q_ns) if q_ns is not None else "",
             "quote_lag_ms": int(rec_lag) if rec_lag is not None else lag,
@@ -1315,6 +1333,7 @@ def slim_order(o: dict, spot: float | None = None, today: date | None = None,
                   "ocim_tag": o.get("ocim_tag") or ("Multi-leg · ?" if o.get("multi") else ""),
                   "bid": legs[0]["bid"] if legs else None,
                   "ask": legs[0]["ask"] if legs else None,
+                  "quote_ts": legs[0].get("quote_ts") if legs else o.get("quote_ts"),
                   "quote_time": legs[0]["quote_time"] if legs else "",
                   "quote_lag_ms": legs[0]["quote_lag_ms"] if legs else None,
                   "iv": legs[0].get("iv") if legs else None,
@@ -2293,7 +2312,7 @@ class Tape:
 
     def _row_missing_quote(self, row: dict) -> bool:
         bid, ask, _q_ns = _quote_tuple(row.get("q"))
-        return bid is None or ask is None or bid <= 0 or ask <= 0
+        return bid is None or ask is None or bid < 0 or ask <= 0 or ask <= bid
 
     def _row_missing_greeks(self, row: dict) -> bool:
         return row.get("iv") is None or row.get("delta") is None
@@ -3308,7 +3327,7 @@ class Tape:
         if bid is None or ask is None or q_ns is None:
             return None
         try:
-            if int(q_ns) > int(ns) or float(bid) <= 0 or float(ask) <= 0:
+            if int(q_ns) > int(ns) or float(bid) < 0 or float(ask) <= 0 or float(ask) <= float(bid):
                 return None
         except (TypeError, ValueError):
             return None

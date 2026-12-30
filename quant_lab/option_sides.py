@@ -77,7 +77,7 @@ def causal_quote_reason(
         bid_f, ask_f, q_ns, t_ns = float(bid), float(ask), int(at), int(trade_ns)
     except (TypeError, ValueError):
         return "MISSING_QUOTE"
-    if not (bid_f > 0 and ask_f > 0):
+    if not (bid_f >= 0 and ask_f > bid_f):
         return "MISSING_QUOTE"
     if q_ns > t_ns:
         return "FUTURE_QUOTE"
