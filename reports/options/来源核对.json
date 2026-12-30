@@ -1,12 +1,12 @@
 {
-  "latest_market_session": "2026-12-28",
+  "latest_market_session": "2026-12-29",
   "sources": [
     {
       "source": "alpaca",
-      "rows": 1223252,
+      "rows": 1223561,
       "tickers": 2775,
       "first_date": "2024-02-01",
-      "last_date": "2026-12-28"
+      "last_date": "2026-12-29"
     },
     {
       "source": "thetadata",
@@ -17,10 +17,10 @@
     },
     {
       "source": "occ",
-      "rows": 8359,
-      "tickers": 649,
+      "rows": 8956,
+      "tickers": 651,
       "first_date": "2026-12-04",
-      "last_date": "2026-12-25"
+      "last_date": "2026-12-28"
     },
     {
       "source": "cboe",
@@ -28,7 +28,7 @@
       "tickers": 2845,
       "first_date": "2026-10-16",
       "last_date": "2026-12-29",
-      "latest_market_session": "2026-12-28",
+      "latest_market_session": "2026-12-29",
       "stale_rows": 3836,
       "stale_tickers": 2845,
       "stale_latest_date": "2026-12-25"
@@ -42,20 +42,20 @@
       "overlap_rows": 78150,
       "first_overlap": "2024-02-09",
       "last_overlap": "2026-12-24",
-      "pearson_correlation": 0.869474203429978,
+      "pearson_correlation": 0.8694825449479886,
       "median_left_minus_right": -0.009147584438323975,
-      "median_absolute_difference": 0.02781328558921814
+      "median_absolute_difference": 0.027811139822006226
     },
     {
       "field": "atm_iv",
       "left_source": "alpaca",
       "right_source": "cboe",
-      "overlap_rows": 2962,
+      "overlap_rows": 2963,
       "first_overlap": "2026-10-30",
-      "last_overlap": "2026-12-24",
-      "pearson_correlation": 0.8055684556950041,
-      "median_left_minus_right": -0.01578500072956085,
-      "median_absolute_difference": 0.0341749824047089
+      "last_overlap": "2026-12-29",
+      "pearson_correlation": 0.8056169856834813,
+      "median_left_minus_right": -0.015789997434616065,
+      "median_absolute_difference": 0.034069981479644795
     },
     {
       "field": "atm_iv",
@@ -83,12 +83,12 @@
       "field": "pc_volume",
       "left_source": "alpaca",
       "right_source": "cboe",
-      "overlap_rows": 2754,
+      "overlap_rows": 2755,
       "first_overlap": "2026-10-30",
-      "last_overlap": "2026-12-24",
-      "pearson_correlation": 0.10055522654247971,
-      "median_left_minus_right": -0.0945,
-      "median_absolute_difference": 0.3203849976062775
+      "last_overlap": "2026-12-29",
+      "pearson_correlation": 0.10056264874374972,
+      "median_left_minus_right": -0.0952,
+      "median_absolute_difference": 0.32031999454498294
     },
     {
       "field": "pc_volume",
@@ -115,11 +115,11 @@
   ],
   "method_note": "Only exact date/ticker overlaps are compared. Volume P/C (Alpaca/ThetaData/Cboe) and open-interest P/C (OCC/Cboe) are kept as separate measures; provider methods and coverage differ.",
   "snapshots": {
-    "options_daily_source_dir": "90cd3a455811a54746539e65954ff6e81c4693722bdd4d7569d19b04463e0e89",
+    "options_daily_source_dir": "d0aaa40e89b6f4adabea575d16028f2e139e4fc0192d0dfb3257cf3e09b385aa",
     "options_feat_source_dir": "8b422d6210d8b9a55e88a7c480abc6b5062e5872accf76935ae2ed9e409d5be7",
-    "occ_oi.parquet": "be68cfcbc07cface17caecf270ce1e82b8c24ac07fce5ad81e5638d8589eafac",
+    "occ_oi.parquet": "b5db6f48b3ccca94dd6f91c66b3c6b057c08b864ecc24add4d3b0a54570880a9",
     "cboe_options_chain_dir": "8857aeecd057f43186364b31c87763eddfc944502528596ee0834f0546aa3ed7",
-    "prices_manifest.json": "924a6fd8c343f3e6e39caf4c163d2910d890c2fad017c6e663cef01af77248a2",
-    "options_unified.parquet": "72028b0c622e597fa194b4133d887bd67271acb2ee9ed5d0445431dcbf0b100d"
+    "prices_manifest.json": "a69a7de7750938ef2035bb8bd573431e585a15c82cc9df3b58e96837e7911fbf",
+    "options_unified.parquet": "9ccd3663c897b969f2abb1ec7c1f986c8cad33b12745587421670dfd04fa410b"
   }
 }
