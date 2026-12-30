@@ -16,6 +16,7 @@ the incoming list, and refuse to shrink unique row counts unless
 Readers accept:
 - legacy ``<day>.jsonl`` / ``<day>.jsonl.zst`` / ``.partNNN`` / ``.live.jsonl``
 - hourly ``<day>/<HH>.jsonl`` and ``<day>/<HH>.jsonl.zst`` / ``.jsonl.gz``
+- after-close compact shards, falling back to ``_raw_archive/<day>.jsonl``
 """
 from __future__ import annotations
 
@@ -210,16 +211,59 @@ def _hourly_files(folder: Path) -> list[Path]:
     return out
 
 
+def _archive_legacy_files(folder: Path, day: str) -> list[Path]:
+    archive = folder / "_raw_archive"
+    if not archive.is_dir():
+        return []
+    return _legacy_files(archive, day)
+
+
+def _compact_manifest_ready(folder: Path, day: str) -> bool:
+    """True when after-close compact wrote a verified manifest and every shard is present."""
+    hourly = hour_dir(folder, day)
+    path = hourly / "manifest.json"
+    if not path.is_file():
+        return False
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except Exception:
+        return False
+    if not isinstance(payload, dict) or payload.get("status") != "verified":
+        return False
+    shards = payload.get("shards") or []
+    if not shards:
+        return int(payload.get("source_count") or 0) == 0
+    for item in shards:
+        name = str((item or {}).get("name") or "")
+        if not name or not (hourly / name).is_file():
+            return False
+    return True
+
+
 def list_day_files(directory: str | Path, day: str) -> list[Path]:
-    """Legacy files first, then hourly shards. Missing dir → []."""
+    """Legacy files first, then hourly shards. Missing dir → [].
+
+    After a verified compact, readers use the hourly gzip shards. If those
+    shards are missing, fall back to the original file or ``_raw_archive``.
+    Incomplete compact leftovers never hide the original.
+    """
     folder = Path(directory)
     day = _day_of(day)
     hourly = hour_dir(folder, day)
+    # Fast path for compacted days. Live recording has no manifest, so skip the extra listing.
+    if hourly.is_dir() and (hourly / "manifest.json").is_file() and _compact_manifest_ready(folder, day):
+        hourly_files = _hourly_files(hourly)
+        if hourly_files:
+            return hourly_files
     files: list[Path] = []
     full = hourly / _FULL_MARK
     if not full.is_file():
         files.extend(_legacy_files(folder, day))
     files.extend(_hourly_files(hourly))
+    if files:
+        return files
+    # Original was archived and shards are unreadable: keep history visible.
+    files.extend(_archive_legacy_files(folder, day))
     return files
 
 
