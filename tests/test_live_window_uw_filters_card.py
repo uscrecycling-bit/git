@@ -17,14 +17,18 @@ from quant_lab import live_flow_view as fv  # noqa: E402
 HTML_PATH = ROOT / "scripts" / "live_window.html"
 
 
+NS = 10_000_000_000
+Q_NS = NS - 80_000_000
+
+
 def _bull_call(t="TSLA", money=6_000_000):
-    return {"ticker": t, "money": money, "multi": False, "side": "bull",
-            "legs": [{"right": "C", "bid": 1.3, "ask": 1.4, "price": 1.4}]}
+    return {"ticker": t, "money": money, "multi": False, "side": "bull", "ns": NS,
+            "legs": [{"right": "C", "bid": 1.3, "ask": 1.4, "price": 1.4, "ns": NS, "quote_ts": Q_NS}]}
 
 
 def test_ticker_summaries_and_levels():
-    orders = [_bull_call(), {"ticker": "TSLA", "money": 2_000_000, "multi": False, "side": "bear",
-                             "legs": [{"right": "C", "bid": 1.3, "ask": 1.4, "price": 1.3}]},
+    orders = [_bull_call(), {"ticker": "TSLA", "money": 2_000_000, "multi": False, "side": "bear", "ns": NS,
+                             "legs": [{"right": "C", "bid": 1.3, "ask": 1.4, "price": 1.3, "ns": NS, "quote_ts": Q_NS}]},
               _bull_call("NVDA")]
     s = fv.ticker_flow_summary(orders, "tsla")
     assert s["order_count"] == 2 and s["net_call"] == 6_000_000 and s["net_put"] == 2_000_000

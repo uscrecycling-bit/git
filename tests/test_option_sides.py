@@ -13,7 +13,8 @@ def test_direction():
     assert sd.direction("P", 18.6, 1000, q) == "bear" and sd.direction("P", 18.4, 1000, q) == "bull"
     assert sd.direction("C", 18.6, 1000, q) == "bull" and sd.direction("C", 18.4, 1000, q) == "bear"
     assert sd.direction("C", 18.5, 1000, q) == "mid"
-    assert sd.direction("C", 18.6, 1000, None) == sd.direction("C", 18.6, 1000, [0, 18.6, 1000]) == "unk"
+    assert sd.direction("C", 18.6, 1000, None) == "unk"
+    assert sd.direction("C", 18.6, 1000, [0, 18.6, 1000]) == "bull"  # bid=0 仍是有效盘口
     assert sd.direction("C", 19.0, 1000, q) == "unk"  # 报价已经变了
     assert sd.direction("C", 18.6, 1000, [18.4, 18.6, 1000 + sd.MAX_AFTER_NS + 1]) == "unk"
     assert sd.direction("C", 18.6, 1000, [18.4, 18.6, 1001]) == "unk"  # 成交后报价不当实时方向

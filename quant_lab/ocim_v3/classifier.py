@@ -70,11 +70,8 @@ def _single_leg_direction(p: Print, gated_ok: bool, bid, ask) -> tuple[str, str,
             if p.right == "P":
                 return ("BEAR" if buy else "BULL"), "SINGLE_LEG_QUOTE", "OK"
     if p.prev_price is not None and p.prev_price != p.price:
-        up = p.price > p.prev_price
-        if p.right == "C":
-            return ("BULL" if up else "BEAR"), "SINGLE_LEG_TICK", "TICK_RULE"
-        if p.right == "P":
-            return ("BEAR" if up else "BULL"), "SINGLE_LEG_TICK", "TICK_RULE"
+        # Tick rule is a note only; it cannot become BULL / BEAR without a causal quote.
+        return "UNKNOWN", "SINGLE_LEG_TICK", "TICK_RULE"
     return "UNKNOWN", "UNKNOWN", "SINGLE_LEG_UNCONFIRMED"
 
 
