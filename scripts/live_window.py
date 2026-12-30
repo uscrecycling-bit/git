@@ -1799,6 +1799,17 @@ def oi_detail_payload(ticker: str) -> dict:
     return got
 
 
+def oi_calendar_payload(symbols: list[str] | None = None) -> dict:
+    """多空日历：自选股各到期日的 Put / Call 未平仓合计，不带逐价位明细。没有数据的股票不列。"""
+    out = []
+    for t in symbols or current_watchlist():
+        got = oi_detail_payload(t)
+        if got.get("ok") and got.get("expiries"):
+            out.append({k: got.get(k) for k in ("ticker", "as_of", "oi_date", "spot")}
+                       | {"expiries": [{k: e.get(k) for k in ("exp", "put_oi", "call_oi", "put_wall", "call_wall")} for e in got["expiries"]]})
+    return {"tickers": out}
+
+
 def oi_walls_payload(symbols: list[str] | None = None) -> dict:
     """Call/Put Wall。先用 gex_levels.json（持仓 × Gamma 最大，看盘自己定时算）；没有的股票退回仓库
     options_chain 的“近 60 天未平仓最多的行权价”。缺文件或缺字段就留空，不补造。"""
@@ -2292,7 +2303,7 @@ BOT_ORIGIN = "http://127.0.0.1:8767"
 BOT_TIMEOUT = 8.0
 BOT_CHAT_TIMEOUT = 180.0
 KANPAN_API_PATHS = (
-    "/api/watchlist", "/api/state", "/api/crypto", "/api/history", "/api/history/days",
+    "/api/watchlist", "/api/oi", "/api/oi_calendar", "/api/state", "/api/crypto", "/api/history", "/api/history/days",
     "/api/oi_change", "/api/dark_flow_history", "/api/ticker_overview", "/api/flow_history",
     "/api/quote_coverage", "/api/stream_health", "/api/oi", "/api/bars",
 )
@@ -2397,8 +2408,10 @@ def server(source, port: int) -> ThreadingHTTPServer:
             if not self._host_ok():
                 return self.reply(403, "text/plain", b"")  # 防止别的网页借域名读到
             path0 = self.path.split("?", 1)[0]
-            if path0 == "/":
+            if path0 in ("/", "/old"):
                 return self.reply(200, "text/html; charset=utf-8", page.read_bytes())
+            if path0 == "/new":  # 新画面：同一份数据，先和旧画面并存
+                return self.reply(200, "text/html; charset=utf-8", (ROOT / "scripts" / "live_window_new.html").read_bytes())
             bot_dest = bot_forward_path(path0)
             if bot_dest is not None:
                 if self.path.find("?") >= 0:
@@ -2428,6 +2441,8 @@ def server(source, port: int) -> ThreadingHTTPServer:
                 day = (parse_qs(urlsplit(self.path).query).get("day") or [""])[0]
                 got = history_payload(source, day)
                 return self.reply(400 if got.get("error") else 200, "application/json", json.dumps(got, ensure_ascii=False, separators=(",", ":")).encode())
+            if path0 == "/api/oi_calendar":
+                return self.reply(200, "application/json", json.dumps(oi_calendar_payload(), ensure_ascii=False, separators=(",", ":")).encode())
             if path0 == "/api/oi":
                 from urllib.parse import parse_qs, urlsplit
                 got = oi_detail_payload((parse_qs(urlsplit(self.path).query).get("ticker") or [""])[0])
