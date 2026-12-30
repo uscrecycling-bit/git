@@ -20,6 +20,7 @@ quant_lab/stream_health.py
 quant_lab/nbbo_archive.py
 quant_lab/live_record_io.py
 quant_lab/live_package.py
+quant_lab/live_day_compact.py
 quant_lab/live_flow_view.py
 quant_lab/dark_side_resolve.py
 quant_lab/recorder_nbbo.py
@@ -52,6 +53,7 @@ scripts/crypto_archive.py
 scripts/nbbo_archive.py
 scripts/option_quote_recompute.py
 scripts/recording_cleanup.py
+scripts/compact_finished_days.py
 quant_lab/recording_cleanup.py
 scripts/vendor/perspective/VERSION
 scripts/vendor/perspective/LICENSE.md
@@ -84,6 +86,7 @@ windows/crypto-archive.ps1
 windows/nbbo-archive.ps1
 windows/recording-cleanup.ps1
 windows/recording-cleanup-setup.ps1
+windows/compact-finished-days.ps1
 windows/winsw-window.ps1
 windows/winsw-crypto.ps1
 windows/winsw-install.ps1
