@@ -99,6 +99,10 @@ def crypto_large_order_threshold(symbol: str | None = None) -> float:
 class RetrySession(requests.Session):
     """订阅刚升级时各服务器生效不齐，会随机返回 403；短暂重试，真没权限仍然报错。"""
 
+    def close(self):
+        self._sqrc_closed = True
+        super().close()
+
     def get(self, url, **kw):
         for i in range(40):
             r = super().get(url, **kw)
@@ -111,9 +115,27 @@ _LOCAL = threading.local()
 
 
 def session() -> RetrySession:
-    if not hasattr(_LOCAL, "s"):
+    current = getattr(_LOCAL, "s", None)
+    if current is None or getattr(current, "_sqrc_closed", False):
         _LOCAL.s = RetrySession()
     return _LOCAL.s
+
+
+def drop_session(expected=None) -> None:
+    """Close the thread-local SIP session so a discarded connection is not left in CloseWait."""
+    current = getattr(_LOCAL, "s", None)
+    if current is None:
+        return
+    if expected is not None and current is not expected:
+        return
+    try:
+        current.close()
+    except Exception:
+        pass
+    try:
+        delattr(_LOCAL, "s")
+    except Exception:
+        pass
 
 
 def window(now: pd.Timestamp, bounds, manual: bool = False) -> dict:

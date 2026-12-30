@@ -956,6 +956,36 @@ def all_dark_rows(source) -> list[dict]:
             if str(r.get("ticker") or "").upper() in allow and float(r.get("money") or 0) >= floor]
 
 
+_dark_sidecar_cache: dict = {"key": None, "rows": []}
+_dark_flow_cache: dict = {"key": None, "payload": None}
+_flow_payload_cache: dict = {"key": None, "payload": None}
+_option_flow_view_cache: dict[int, dict] = {}
+
+
+def _iter_cached_dark_sidecar(path) -> list[dict]:
+    if path is None:
+        return []
+    try:
+        p = Path(path)
+        st = p.stat()
+        key = (str(p), st.st_mtime_ns, st.st_size)
+    except OSError:
+        return []
+    if _dark_sidecar_cache.get("key") == key:
+        return _dark_sidecar_cache["rows"]
+    loaded: list[dict] = []
+    try:
+        from quant_lab.live_record_io import iter_sidecar
+        for rec in iter_sidecar(p):
+            if isinstance(rec, dict):
+                loaded.append(rec)
+    except Exception:  # noqa: BLE001
+        loaded = []
+    _dark_sidecar_cache["key"] = key
+    _dark_sidecar_cache["rows"] = loaded
+    return loaded
+
+
 def dark_summary_rows(source) -> list[dict]:
     """Per-symbol dark summary from the on-disk ≥$1M index, unioned with the live large-print book.
 
@@ -992,13 +1022,8 @@ def dark_summary_rows(source) -> list[dict]:
     if hasattr(tape, "dark_sidecar_path"):
         path = tape.dark_sidecar_path(getattr(tape, "day", None))
     if path is not None:
-        try:
-            from quant_lab.live_record_io import iter_sidecar
-            for rec in iter_sidecar(path):
-                if isinstance(rec, dict):
-                    _take(rec)
-        except Exception:  # noqa: BLE001
-            pass
+        for rec in _iter_cached_dark_sidecar(path):
+            _take(rec)
     for raw in all_dark_rows(source):
         _take(raw)
     return rows
@@ -1007,18 +1032,28 @@ def dark_summary_rows(source) -> list[dict]:
 def dark_flow_payload(source) -> dict:
     """暗池 Dark Buy / Dark Sell 今日分时与每日记录；演示模式不落盘。"""
     try:
-        rows = all_dark_rows(source)
         tape = source.tape if isinstance(source, Demo) else source
+        book = getattr(tape, "dark", None)
+        day = getattr(tape, "day", None)
+        wl = tuple(current_watchlist())
+        cache_key = (id(source), getattr(book, "changed", 0), len(getattr(book, "rows", {}) or {}), wl, day)
+        if not isinstance(source, Demo) and _dark_flow_cache.get("key") == cache_key and _dark_flow_cache.get("payload") is not None:
+            return _dark_flow_cache["payload"]
+        rows = all_dark_rows(source)
         hist = _dark_history()
         if not isinstance(source, Demo):
             try:
                 now = time.time()
                 if now - float(getattr(hist, "_sqrc_saved_at", 0.0) or 0.0) >= 2:
-                    hist.record(getattr(tape, "day", None), rows)
+                    hist.record(day, rows)
                     hist._sqrc_saved_at = now
             except Exception:  # noqa: BLE001
                 pass
-        return {"tide": fv.dark_tide_bundle(rows), "history": _dark_history_view(source, hist), "totals": fv.dark_daily_totals(rows)}
+        out = {"tide": fv.dark_tide_bundle(rows), "history": _dark_history_view(source, hist), "totals": fv.dark_daily_totals(rows)}
+        if not isinstance(source, Demo):
+            _dark_flow_cache["key"] = cache_key
+            _dark_flow_cache["payload"] = out
+        return out
     except Exception:  # noqa: BLE001
         return {"tide": {}, "history": [], "totals": {"dark_buy": 0.0, "dark_sell": 0.0, "net_flow": 0.0, "trade_count": 0, "print_count": 0}}
 
@@ -1052,12 +1087,48 @@ def all_slim_orders(source) -> list[dict]:
     return kept
 
 
+def _filter_flow_orders(rows: list[dict]) -> list[dict]:
+    allow = set(current_watchlist())
+    kept = []
+    for r in rows:
+        ticker = str(r.get("ticker") or "").upper()
+        if ticker not in allow:
+            continue
+        money = float(r.get("money") or 0)
+        if "/" in ticker:
+            if money < crypto_large_order_threshold(ticker):
+                continue
+        elif money < option_large_order_threshold(ticker):
+            continue
+        kept.append(r)
+    return kept
+
+
 def flow_payload(source, state: dict) -> dict:
     """给页面的资金流数据；任何错误都不影响大单窗口。"""
     try:
-        orders = all_slim_orders(source)
         tape = source.tape if isinstance(source, Demo) else source
         day = getattr(tape, "opt_day", None)
+        opts_book = getattr(tape, "options", None)
+        dark_book = getattr(tape, "dark", None)
+        wl = tuple(current_watchlist())
+        state_opts = state.get("options") if isinstance(state, dict) else None
+        cache_key = (
+            id(source),
+            getattr(opts_book, "changed", 0),
+            getattr(tape, "made", None),
+            len(state_opts) if isinstance(state_opts, list) else len(getattr(tape, "orders", []) or []),
+            getattr(dark_book, "changed", 0),
+            wl,
+            day,
+        )
+        if not isinstance(source, Demo) and _flow_payload_cache.get("key") == cache_key and _flow_payload_cache.get("payload") is not None:
+            return _flow_payload_cache["payload"]
+        # Reuse already-slimmed + flow-viewed orders from state['options'] instead of re-computing slim_order twice.
+        if isinstance(state_opts, list) and (not state_opts or isinstance(state_opts[0], dict) and "flow" in state_opts[0]):
+            orders = _filter_flow_orders(state_opts)
+        else:
+            orders = all_slim_orders(source)
         hist = _history()
         if not isinstance(source, Demo):
             try:
@@ -1068,19 +1139,36 @@ def flow_payload(source, state: dict) -> dict:
             except Exception:  # noqa: BLE001
                 pass
         tops = fv.top_flows(orders)
-        return {"tide": fv.tide_bundle(orders), "history": _history_view(source, hist), "top_inflow": tops["inflow"],
-                "top_outflow": tops["outflow"], "dark_top": fv.dark_top(state.get("dark_total") or []), "day": day,
-                "oi_change": oi_change_payload(source, orders)}
+        out = {"tide": fv.tide_bundle(orders), "history": _history_view(source, hist), "top_inflow": tops["inflow"],
+               "top_outflow": tops["outflow"], "dark_top": fv.dark_top(state.get("dark_total") or []), "day": day,
+               "oi_change": oi_change_payload(source, orders)}
+        if not isinstance(source, Demo):
+            _flow_payload_cache["key"] = cache_key
+            _flow_payload_cache["payload"] = out
+        return out
     except Exception:  # noqa: BLE001
         return {"tide": {}, "history": [], "top_inflow": [], "top_outflow": [], "dark_top": [], "day": None,
                 "oi_change": {"prior_day": None, "today": None, "rows": []}}
 
 
 def attach_flow_views(state: dict, dark_all: list[dict] | None = None) -> dict:
+    src_options = state.get("options") or []
     rows = []
-    for r in state.get("options") or []:
+    cache = _option_flow_view_cache
+    for r in src_options:
+        rid = id(r)
+        cached = cache.get(rid)
+        if cached is not None and cached.get("id") == r.get("id") and cached.get("side") == r.get("side") and cached.get("money") == r.get("money"):
+            rows.append(cached)
+            continue
         unusual = float(r.get("money") or 0) >= option_unusual_threshold(str(r.get("ticker") or ""))
-        rows.append(r | {"flow": fv.flow_view(r), "unusual": unusual})
+        attached = r | {"flow": fv.flow_view(r), "unusual": unusual}
+        cache[rid] = attached
+        rows.append(attached)
+    if len(cache) > len(src_options) + 512:
+        live_ids = {id(r) for r in src_options}
+        for stale_id in [k for k in cache if k not in live_ids]:
+            cache.pop(stale_id, None)
     # 暗池列表：只算 ≥ $1M（dark_pool_large_order_threshold）；正常单只显示 BUY / SELL，延迟 / 乱序单保留并带 Delayed 标签
     dark = []
     for r in state.get("dark") or []:
@@ -1372,9 +1460,10 @@ def _data_stamp(source) -> tuple:
     return (
         getattr(options, "changed", 0),
         getattr(dark, "changed", 0),
-        int(getattr(tape, "_quote_gen", 0) or 0),
+        int(getattr(tape, "_unk_quote_gen", 0) or 0),
         len(getattr(tape, "orders", []) or []),
         len(getattr(dark, "rows", {}) or {}),
+        tuple(current_watchlist()),
         getattr(tape, "day", None),
         getattr(tape, "opt_day", None),
     )
@@ -1563,7 +1652,7 @@ def stream_health_payload(source) -> dict:
     return got
 
 
-_crypto_live_cache: dict = {"dir": "", "payload": None, "at": 0.0}
+_crypto_live_cache: dict = {"dir": "", "payload": None, "at": 0.0, "stat": None, "result": None}
 
 
 def _crypto_fresh_at(payload: dict) -> float | None:
@@ -1583,9 +1672,23 @@ def crypto_payload() -> dict:
     """Latest Binance BTC/ETH snapshot written by the separate recorder. Never talks to Alpaca."""
     from quant_lab.crypto_live import default_crypto_dir
 
-    folder = str(default_crypto_dir(ROOT))
+    folder_path = default_crypto_dir(ROOT)
+    folder = str(folder_path)
     if _crypto_live_cache.get("dir") != folder:
-        _crypto_live_cache.update(dir=folder, payload=None, at=0.0)
+        _crypto_live_cache.update(dir=folder, payload=None, at=0.0, stat=None, result=None)
+    latest_path = folder_path / "latest.json"
+    try:
+        st = latest_path.stat()
+        stat_key = (st.st_mtime_ns, st.st_size)
+    except OSError:
+        stat_key = None
+    now = time.time()
+    if (
+        _crypto_live_cache.get("result") is not None
+        and _crypto_live_cache.get("stat") == stat_key
+        and now - float(_crypto_live_cache.get("at") or 0.0) < 0.5
+    ):
+        return dict(_crypto_live_cache["result"])
     try:
         payload = read_latest_payload(ROOT)
     except Exception:  # noqa: BLE001
@@ -1595,7 +1698,6 @@ def crypto_payload() -> dict:
     readable = payload.get("ok") is True and status not in {"missing", "unreadable"}
     if readable:
         _crypto_live_cache["payload"] = dict(payload)
-        _crypto_live_cache["at"] = time.time()
     elif _crypto_live_cache.get("payload") and recorder_running(ROOT):
         # File write/read glitch: keep the last good in-memory snapshot while the recorder is alive.
         payload = dict(_crypto_live_cache["payload"])
@@ -1609,6 +1711,9 @@ def crypto_payload() -> dict:
     payload["large_count"] = len(rows)
     if isinstance(payload.get("flow"), dict):
         payload["flow_source"] = payload.get("flow_source") or "binance-live"
+    _crypto_live_cache["stat"] = stat_key
+    _crypto_live_cache["at"] = now
+    _crypto_live_cache["result"] = dict(payload)
     return payload
 
 
@@ -1645,15 +1750,95 @@ def ensure_crypto_recorder() -> None:
         return
 
 
+WALL_REFRESH_S = 1800.0  # 未平仓一天才变一次，墙随现价慢慢移动，半小时一次足够
+WALL_RETRY_S = 300.0
+
+
+def refresh_walls_once() -> bool:
+    """在单独进程里算墙：一条 SPX 期权链上万合约，放在看盘里算会卡住收数据。"""
+    flag = {"creationflags": 0x08000000} if os.name == "nt" else {}
+    names = [t for t in current_watchlist() if TICKER_RE.fullmatch(t)]
+    try:
+        r = subprocess.run([sys.executable, str(ROOT / "scripts" / "refresh_gex_walls.py"), "--tickers", *names],
+                           capture_output=True, timeout=600, cwd=str(ROOT), **flag)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return r.returncode == 0
+
+
+def start_wall_refresher(stop: threading.Event) -> None:
+    def run():
+        stop.wait(20.0)  # 让出启动时最忙的一段
+        while not stop.is_set():
+            stop.wait(WALL_REFRESH_S if refresh_walls_once() else WALL_RETRY_S)
+
+    threading.Thread(target=run, name="sqrc-walls", daemon=True).start()
+
+
+_oi_cache: dict[str, tuple] = {}
+
+
+def oi_detail_payload(ticker: str) -> dict:
+    """一只股票各到期日、各价位的 Put / Call 未平仓（refresh_gex_walls.py 算好的小文件）。没有就写明，不补造。"""
+    t = str(ticker or "").strip().upper()
+    if not TICKER_RE.fullmatch(t):
+        return {"error": "股票代码不对"}
+    path = ROOT / "data" / "live_window" / "oi" / f"{t}.json"
+    try:
+        stamp = (str(path), path.stat().st_mtime_ns)
+        hit = _oi_cache.get(t)
+        if hit and hit[0] == stamp:
+            return hit[1]
+        got = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(got, dict) or not isinstance(got.get("expiries"), list):
+            raise ValueError
+    except (OSError, ValueError):
+        return {"ticker": t, "ok": False, "note": "没有数据", "expiries": []}
+    got = got | {"ok": True, "note": "未平仓是上一交易日收盘的数，今天新开的单还没算进去"}
+    _oi_cache[t] = (stamp, got)
+    return got
+
+
+def oi_calendar_payload(symbols: list[str] | None = None) -> dict:
+    """多空日历：自选股各到期日的 Put / Call 未平仓合计，不带逐价位明细。没有数据的股票不列。"""
+    out = []
+    for t in symbols or current_watchlist():
+        got = oi_detail_payload(t)
+        if got.get("ok") and got.get("expiries"):
+            prev = got.get("prev") or {}
+            before = prev.get("totals") or {}
+            rows = []
+            for e in got["expiries"]:
+                row = {k: e.get(k) for k in ("exp", "put_oi", "call_oi", "put_wall", "call_wall")}
+                if e.get("exp") in before:  # 前一天没有这个到期日就不写变化，不当成 0
+                    row |= {"put_chg": e["put_oi"] - before[e["exp"]][0], "call_chg": e["call_oi"] - before[e["exp"]][1]}
+                rows.append(row)
+            out.append({k: got.get(k) for k in ("ticker", "as_of", "oi_date", "spot")} | {"prev_date": prev.get("oi_date"), "expiries": rows})
+    return {"tickers": out}
+
+
 def oi_walls_payload(symbols: list[str] | None = None) -> dict:
-    """Call/Put Wall = 近 60 天到期里未平仓最多的行权价。只读仓库 options_chain 汇总，缺文件或缺字段就留空，不补造。"""
+    """Call/Put Wall。先用 gex_levels.json（持仓 × Gamma 最大，看盘自己定时算）；没有的股票退回仓库
+    options_chain 的“近 60 天未平仓最多的行权价”。缺文件或缺字段就留空，不补造。"""
     import csv
 
     names = [str(t).upper() for t in (symbols or current_watchlist())]
     walls: dict[str, dict] = {}
     as_ofs: list[str] = []
     folder = ROOT / "data" / "options_chain"
+    try:
+        fresh = json.loads((ROOT / "data" / lt.GEX_JSON).read_text(encoding="utf-8-sig")).get("walls") or {}
+    except Exception:  # noqa: BLE001
+        fresh = {}
     for t in names:
+        near = fresh.get(t) if isinstance(fresh, dict) else None
+        if isinstance(near, dict) and near.get("source") in ("alpaca", "yahoo") and (near.get("call_wall") or near.get("put_wall")):
+            day = str(near.get("as_of") or "")
+            walls[t] = {"call_wall": near.get("call_wall"), "put_wall": near.get("put_wall"), "spot": near.get("spot"),
+                        "as_of": day, "scope": "gamma_45d"}
+            if day:
+                as_ofs.append(day)
+            continue
         row = {"call_wall": None, "put_wall": None, "spot": None, "as_of": "", "scope": "nearest_60d"}
         path = folder / f"{t}.csv"
         if path.is_file():
@@ -1726,20 +1911,310 @@ def _publish_data_snapshot(body: bytes) -> None:
         _data_cache.update(stamp=None, at=time.time(), payload=body)
 
 
+_snapshot_worker = None
+_snapshot_worker_lock = threading.Lock()
+
+
+def _get_snapshot_worker():
+    global _snapshot_worker
+    from quant_lab.snapshot_worker import SnapshotWorkerClient, snapshot_proc_enabled
+    if not snapshot_proc_enabled():
+        return None
+    with _snapshot_worker_lock:
+        if _snapshot_worker is None:
+            _snapshot_worker = SnapshotWorkerClient()
+        return _snapshot_worker
+
+
+def _close_snapshot_worker() -> None:
+    global _snapshot_worker
+    with _snapshot_worker_lock:
+        worker = _snapshot_worker
+        _snapshot_worker = None
+    if worker is not None:
+        try:
+            worker.close()
+        except Exception:  # noqa: BLE001
+            pass
+
+
+_history_view_cache: dict[int, tuple[dict, dict]] = {}
+
+
+def _record_daily_history(tape, slim_cache: dict) -> list[dict]:
+    """每日资金流、暗池记录和次日 OI 核验用的大单。画面改由子进程算以后，这一步仍要在主进程做。"""
+    orders: list[dict] = []
+    cache, seen = _history_view_cache, set()
+    try:
+        views = []
+        for o in tape.orders:
+            packed = (slim_cache.get(id(o)) or (None, None))[1]
+            if packed is None:
+                continue
+            key = id(packed)
+            seen.add(key)
+            hit = cache.get(key)
+            if hit is None or hit[0] is not packed:
+                view = packed | {"how": o.get("how", "")}
+                hit = cache[key] = (packed, view | {"flow": fv.flow_view(view)})
+            views.append(hit[1])
+        for stale in [k for k in cache if k not in seen]:
+            cache.pop(stale, None)
+        orders = _filter_flow_orders(views)
+        hist = _history()
+        if _history_due(hist):
+            hist.record(getattr(tape, "opt_day", None), orders)
+            hist._sqrc_saved_at = time.time()
+        dark_hist = _dark_history()
+        if _history_due(dark_hist):
+            dark_hist.record(getattr(tape, "day", None), all_dark_rows(tape))
+            dark_hist._sqrc_saved_at = time.time()
+    except Exception:  # noqa: BLE001
+        pass
+    return orders
+
+
+def _history_due(hist) -> bool:
+    return time.time() - float(getattr(hist, "_sqrc_saved_at", 0.0) or 0.0) >= 30.0
+
+
+def _build_state_bytes_via_worker(source) -> bytes | None:
+    """Send only delta options + metadata to persistent snapshot_worker subprocess."""
+    if isinstance(source, Demo) or not isinstance(source, lt.Tape):
+        return None
+    worker = _get_snapshot_worker()
+    if worker is None:
+        return None
+    tape = source
+    tape.adopt_live_option_session()
+    tape.combine()
+
+    now = lt.pd.Timestamp.now(tz=lt.ad.NY)
+    today = lt.date.fromisoformat(tape.opt_day) if tape.opt_day else lt.date.today()
+    watchlist = current_watchlist()
+    allow = set(watchlist) | {sym for sym, _ in MARKET_BAR}
+
+    src_id = id(tape)
+    # 子进程换过（卡死重开）也要整份重发，否则它只认得新单
+    with worker._lock:
+        try:
+            worker._start_unlocked()
+        except Exception:  # noqa: BLE001
+            return None
+    need_reset = worker.synced_source_id != src_id
+    sweep_due = need_reset or time.monotonic() - float(getattr(worker, "synced_sweep_at", 0.0) or 0.0) >= 5.0
+    synced_revs = {} if need_reset else worker.synced_revs
+
+    # Pack ONLY orders whose revision changed since the worker last saw them!
+    order_ids: list[int] = []
+    delta_options: list[dict] = []
+    slim_cache = tape._slim_option_cache
+    vol_map = tape.volume
+    oi_map = tape.oi
+    paths = tape.paths
+    ratio = tape.ratio
+    rec_meta_len = len(tape.recorded_meta)
+    opt_day = tape.opt_day
+    order_revs = getattr(tape, "_order_rev", {})
+
+    for o in tape.orders:
+        oid = o["id"]
+        order_ids.append(oid)
+        rev = int(order_revs.get(oid, 0))
+        unchanged = not need_reset and synced_revs.get(oid) == rev and rev > 0
+        if unchanged and not sweep_due:
+            continue
+        obj_id = id(o)
+        legs = o.get("legs") or ()
+        vol_oi = tuple((vol_map.get(x["symbol"]), oi_map.get(x["symbol"])) for x in legs)
+        tk = o["ticker"]
+        proxy = lm.INDEX_PROXY.get(tk, (tk, 1.0))[0]
+        path = paths.get(proxy)
+        path_sig = (len(path), ratio.get(tk)) if path is not None else (0, None)
+        sig = (
+            oid, o.get("side"), o.get("money"),
+            o.get("repeat"), o.get("repeat_count"), o.get("repeat_label"), o.get("repeat_trend"),
+            o.get("how"), o.get("reason"), o.get("ocim_direction"), o.get("ocim_reason"),
+            today, vol_oi, path_sig, rec_meta_len,
+        )
+        cached = slim_cache.get(obj_id)
+        if cached is not None and cached[0] == sig:
+            if unchanged:
+                continue  # 每 5 秒扫一遍：未平仓、成交量、现价晚到时单子本身没变，也要更新画面
+            packed = cached[1]
+        else:
+            try:
+                spot = tape.context(o)[0] if opt_day else None
+                packed = lt.slim_order(o, spot=spot, today=today, volume_map=vol_map, oi_map=oi_map, meta_map=tape.recorded_meta) | {"line": tape.line(o)}
+            except Exception as exc:  # noqa: BLE001 - 坏一张只少一张，画面照常更新
+                tape.note_bad_order(o, exc)
+                continue
+            slim_cache[obj_id] = (sig, packed)
+        delta_options.append(packed)
+
+    dark = tape.dark.all()
+    dark_sig = (tape.dark.changed, len(dark), getattr(tape, "day", None))
+    dark_changed = need_reset or worker.synced_dark_key != dark_sig
+    dark_payload_rows = []
+    dark_total_rows = []
+    dark_summary = []
+    dark_history_rows = []
+    if dark_changed:
+        dark_payload_rows = [lt.slim_dark(r) for r in dark]
+        out_dt: dict[str, dict] = {}
+        by_dark: dict[str, list[dict]] = lt.defaultdict(list)
+        for r in dark:
+            tk = r["ticker"]
+            b = out_dt.setdefault(tk, {"ticker": tk, "n": 0, "money": 0.0, "bull": 0.0, "bear": 0.0, "pin": 0.0, "unk": 0.0, "mid": 0.0, "combo": 0.0, "ultra": 0})
+            b["n"] += 1
+            b["money"] += r["money"]
+            side = r["side"]
+            if side in ("bull", "bear", "pin", "mid", "unk", "combo"):
+                b[side] += r["money"]
+            else:
+                b["unk"] += r["money"]
+            b["ultra"] += r["ultra"]
+            by_dark[tk].append(r)
+        for b in out_dt.values():
+            prints = by_dark[b["ticker"]]
+            spot = tape.latest_spot(b["ticker"])
+            if spot is None and prints:
+                spot = float(max(prints, key=lambda r: r["ns"])["price"])
+            b["top_levels"] = lt.dark_top_levels(prints, spot)
+            b["spot"] = round(spot, 2) if spot else None
+        dark_total_rows = sorted(out_dt.values(), key=lambda b: -b["money"])
+        dark_summary = dark_summary_rows(tape)
+        dark_history_rows = _dark_history_view(tape, _dark_history())
+
+    now_mono = time.monotonic()
+    last_static_at = float(getattr(worker, "synced_static_at", 0.0) or 0.0)
+    last_static_wl = getattr(worker, "synced_static_wl", None)
+    static_meta = None
+    if need_reset or last_static_wl != tuple(watchlist) or (now_mono - last_static_at) >= 5.0:
+        walls = fv.sanitize_walls(tape.gex_walls() or {})
+        attach_smas({k: v for k, v in walls.items() if str(k).upper() in allow}, "ticker")
+        base_stub = {"gex_walls": walls}
+        static_meta = {
+            "base_meta": {
+                "top": lt.TOP,
+                "gex_walls": walls,
+                "version": page_version(),
+                "market_bar": market_bar(tape, base_stub),
+                "market_sentiment": market_sentiment(tape),
+                "oi_walls": oi_walls_payload(),
+            },
+            "flow_history": _history_view(tape, _history()),
+            "oi_change": oi_change_payload(tape, _record_daily_history(tape, slim_cache)),
+        }
+        worker.synced_static_at = now_mono
+        worker.synced_static_wl = tuple(watchlist)
+
+    lag = sorted(tape.lag)
+    live_today = bool(tape.option_live() and tape.opt_day and tape.orders)
+    option_fallback = None if live_today else tape.option_fallback_day
+    dark_fallback = None if (tape.active() and dark and not tape.dark_fallback_day) else (
+        None if (tape.active() and tape.dark_fallback_day and str(tape.dark_fallback_day)[:10] != str(tape.day or "")[:10] and dark) else tape.dark_fallback_day
+    )
+    if live_today and tape.option_fallback_day:
+        option_fallback = None
+    dark_ok = tape.ok.get("暗池", 0)
+    stale = bool(tape.active() and tape.ok and time.time() - dark_ok > 30 and not dark)
+    meta = {
+        "day": tape.day,
+        "option_day": tape.opt_day,
+        "now": now.strftime("%H:%M:%S"),
+        "live": tape.active(),
+        "index": tape.index,
+        "errors": sorted(tape.err),
+        "lag": round(lag[len(lag) // 2], 1) if lag else None,
+        "option_live": tape.option_live(),
+        "option_sync": tape.option_sync,
+        "dark_sync": tape.dark_sync,
+        "option_ready": bool(tape.known),
+        "dark_ready": tape.dark_ready_text() if hasattr(tape, "dark_ready_text") else (f"{len(tape.dark_done)}/{len(tape.snapshot_names()[0])}" if len(tape.dark_done) < len(tape.snapshot_names()[0]) else ""),
+        "stale": stale,
+        "option_fallback_day": option_fallback,
+        "dark_fallback_day": dark_fallback,
+        "option_count": len(tape.orders),
+        "dark_count": len(dark),
+        "crypto": crypto_payload(),
+    }
+    req = {
+        "reset": need_reset,
+        "delta_options": delta_options,
+        "order_ids": order_ids,
+        "options_sig": (tape.options.changed, tape.made, len(order_ids)),
+        "option_day": tape.opt_day,
+        "watchlist": watchlist,
+        "dark_changed": dark_changed,
+        "dark_sig": dark_sig,
+        "dark": dark_payload_rows,
+        "dark_total": dark_total_rows,
+        "dark_summary": dark_summary,
+        "dark_history": dark_history_rows,
+        "static_meta": static_meta,
+        "meta": meta,
+    }
+    body = worker.build_bytes(req)
+    worker.synced_source_id = src_id
+    if sweep_due:
+        worker.synced_sweep_at = now_mono
+    worker.synced_dark_key = dark_sig
+    if need_reset:
+        worker.synced_revs = {oid: int(order_revs.get(oid, 0)) for oid in order_ids}
+    else:
+        for r in delta_options:
+            oid = r.get("id")
+            if oid is not None:
+                worker.synced_revs[oid] = int(order_revs.get(oid, 0))
+    return body
+
+
+_page_state: dict = {"built_at": 0.0, "error": "", "error_at": 0.0}
+
+
+def _note_page_error(where: str, exc: Exception) -> None:
+    """画面没做出来必须留下原因：写状态，并最多每分钟往日志写一次。"""
+    import traceback
+
+    now = time.time()
+    loud = now - _page_state["error_at"] > 60
+    _page_state.update(error=f"{where} {type(exc).__name__}: {str(exc)[:120]}", error_at=now)
+    if loud:
+        print(f"[看盘] 画面没更新：{_page_state['error']}", file=sys.stderr, flush=True)
+        traceback.print_exception(exc, limit=-3, file=sys.stderr)
+
+
+def page_health(source) -> dict:
+    """画面自己的状态：多久没更新、最近的错误、处理不了的单子数。"""
+    built, now = _page_state["built_at"], time.time()
+    return {"page_age_s": round(now - built, 1) if built else None,
+            "page_error": _page_state["error"] if _page_state["error_at"] > built else "",
+            "bad_orders": len(getattr(source, "bad_orders", None) or {})}
+
+
 def rebuild_live_state(source) -> bytes | None:
     """Build the next /data snapshot off the HTTP thread. Failures keep the last good bytes."""
     gen = _data_gen
     with _data_build_lock:
         if source is not _data_source and _data_source is not None:
             return None
+        body = None
         try:
-            payload = live_state_payload(source)
-            body = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode()
-        except Exception:  # noqa: BLE001
-            return None
+            body = _build_state_bytes_via_worker(source)
+        except Exception as exc:  # noqa: BLE001
+            _note_page_error("子进程", exc)
+        if body is None:
+            try:
+                payload = live_state_payload(source)
+                body = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode()
+            except Exception as exc:  # noqa: BLE001
+                _note_page_error("主进程", exc)
+                return None
         if gen != _data_gen:
             return None
         _publish_data_snapshot(body)
+        _page_state["built_at"] = time.time()
         _data_ready.set()
         return body
 
@@ -1762,15 +2237,21 @@ def stop_data_publisher() -> None:
     global _data_stop, _data_thread, _data_source, _data_gen
     stop = _data_stop
     thread = _data_thread
+    prev_source = _data_source
     _data_gen += 1
     _data_stop = None
     _data_thread = None
     _data_source = None
+    if prev_source is not None:
+        tape = prev_source.tape if isinstance(prev_source, Demo) else prev_source
+        if getattr(tape, "_on_display_update", None) is kick_data_snapshot:
+            tape._on_display_update = None
     if stop is not None:
         stop.set()
     _data_wake.set()
     if thread is not None and thread.is_alive() and thread is not threading.current_thread():
         thread.join(timeout=1.0)
+    _close_snapshot_worker()
     _data_wake.clear()
     _data_ready.clear()
 
@@ -1785,10 +2266,26 @@ def start_data_publisher(source, wait: float = DATA_SNAPSHOT_WAIT) -> None:
     stop = threading.Event()
     _data_stop = stop
     _data_source = source
+    tape = source.tape if isinstance(source, Demo) else source
+    if hasattr(tape, "_on_display_update"):
+        tape._on_display_update = kick_data_snapshot
 
     def run():
+        last_stamp = None
+        last_built_at = 0.0
         while not stop.is_set() and gen == _data_gen:
-            rebuild_live_state(source)
+            now = time.monotonic()
+            stamp = None if isinstance(source, Demo) else _data_stamp(source)
+            should_build = (
+                last_built_at == 0.0
+                or isinstance(source, Demo)
+                or stamp != last_stamp
+                or (now - last_built_at) >= 3.0
+            )
+            if should_build:
+                if rebuild_live_state(source) is not None:
+                    last_stamp = None if isinstance(source, Demo) else _data_stamp(source)
+                    last_built_at = time.monotonic()
             _data_wake.wait(DATA_SNAPSHOT_INTERVAL)
             _data_wake.clear()
 
@@ -1813,9 +2310,9 @@ BOT_ORIGIN = "http://127.0.0.1:8767"
 BOT_TIMEOUT = 8.0
 BOT_CHAT_TIMEOUT = 180.0
 KANPAN_API_PATHS = (
-    "/api/watchlist", "/api/state", "/api/crypto", "/api/history", "/api/history/days",
+    "/api/watchlist", "/api/oi", "/api/oi_calendar", "/api/state", "/api/crypto", "/api/history", "/api/history/days",
     "/api/oi_change", "/api/dark_flow_history", "/api/ticker_overview", "/api/flow_history",
-    "/api/quote_coverage", "/api/stream_health", "/api/bars",
+    "/api/quote_coverage", "/api/stream_health", "/api/oi", "/api/bars",
 )
 
 
@@ -1884,6 +2381,11 @@ def hosts(port: int) -> set[str]:
 
 
 def server(source, port: int) -> ThreadingHTTPServer:
+    try:
+        if sys.getswitchinterval() > 0.001:
+            sys.setswitchinterval(0.001)
+    except Exception:  # noqa: BLE001
+        pass
     page = ROOT / "scripts" / "live_window.html"  # 每次重读：更新页面不用重启程序
     bind_watchlist_source(source)
     start_data_publisher(source)
@@ -1913,7 +2415,9 @@ def server(source, port: int) -> ThreadingHTTPServer:
             if not self._host_ok():
                 return self.reply(403, "text/plain", b"")  # 防止别的网页借域名读到
             path0 = self.path.split("?", 1)[0]
-            if path0 == "/":
+            if path0 in ("/", "/new"):  # 用户 2026-12-29 定：首页用新画面；旧画面留在 /old
+                return self.reply(200, "text/html; charset=utf-8", (ROOT / "scripts" / "live_window_new.html").read_bytes())
+            if path0 == "/old":
                 return self.reply(200, "text/html; charset=utf-8", page.read_bytes())
             bot_dest = bot_forward_path(path0)
             if bot_dest is not None:
@@ -1944,6 +2448,12 @@ def server(source, port: int) -> ThreadingHTTPServer:
                 day = (parse_qs(urlsplit(self.path).query).get("day") or [""])[0]
                 got = history_payload(source, day)
                 return self.reply(400 if got.get("error") else 200, "application/json", json.dumps(got, ensure_ascii=False, separators=(",", ":")).encode())
+            if path0 == "/api/oi_calendar":
+                return self.reply(200, "application/json", json.dumps(oi_calendar_payload(), ensure_ascii=False, separators=(",", ":")).encode())
+            if path0 == "/api/oi":
+                from urllib.parse import parse_qs, urlsplit
+                got = oi_detail_payload((parse_qs(urlsplit(self.path).query).get("ticker") or [""])[0])
+                return self.reply(400 if got.get("error") else 200, "application/json", json.dumps(got, ensure_ascii=False, separators=(",", ":")).encode())
             if self.path == "/api/oi_change":
                 return self.reply(200, "application/json", json.dumps(oi_change_payload(source), ensure_ascii=False).encode())
             if self.path == "/api/dark_flow_history":
@@ -1959,7 +2469,7 @@ def server(source, port: int) -> ThreadingHTTPServer:
                 got = source.quote_coverage() if hasattr(source, "quote_coverage") else {"n": 0, "covered": 0, "pct": None, "alert": False}
                 return self.reply(200, "application/json", json.dumps(got, ensure_ascii=False, separators=(",", ":")).encode())
             if path0 == "/api/stream_health":
-                got = stream_health_payload(source)
+                got = stream_health_payload(source) | page_health(source)
                 return self.reply(200, "application/json", json.dumps(got, ensure_ascii=False, separators=(",", ":")).encode())
             if path0 == "/api/bars":
                 from urllib.parse import parse_qs, urlsplit
@@ -2229,6 +2739,7 @@ def main() -> int:
     s = server(source, a.port)  # 先占端口：已经开着一个就直接退出，不重复取数
     if not a.demo:
         source.start(threading.Event())
+        start_wall_refresher(threading.Event())
         ensure_crypto_recorder()  # separate process; a crypto crash must not stop 8765
     threading.Thread(target=s.serve_forever, daemon=True).start()
     print(f"窗口地址 http://127.0.0.1:{s.server_port}", flush=True)

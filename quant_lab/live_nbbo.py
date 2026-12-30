@@ -487,7 +487,18 @@ def append_quote_history(store: dict, symbol: str, packed: list, recorded_ns: in
         last = buf[-1][0]
         if last and len(last) > 2 and last[2] == q_ns and last[0] == packed[0] and last[1] == packed[1]:
             return
-    buf.append((list(packed[:3]), int(recorded_ns)))
+    item = (list(packed[:3]), int(recorded_ns))
+    newest = buf[-1][0][2] if buf and buf[-1][0] and len(buf[-1][0]) > 2 else None
+    if q_ns is not None and newest is not None and int(q_ns) < int(newest):
+        rows = list(buf)  # 晚到的旧报价按时间插回去：查“成交前最近一条”靠的是时间顺序
+        i = len(rows)
+        while i and rows[i - 1][0] and len(rows[i - 1][0]) > 2 and rows[i - 1][0][2] is not None and int(rows[i - 1][0][2]) > int(q_ns):
+            i -= 1
+        rows.insert(i, item)
+        buf.clear()
+        buf.extend(rows[-maxlen:])
+        return
+    buf.append(item)
     if q_ns is not None:
         cutoff = int(q_ns) - QUOTE_HISTORY_NS
         while buf and buf[0][0] and len(buf[0][0]) > 2 and buf[0][0][2] is not None and int(buf[0][0][2]) < cutoff:

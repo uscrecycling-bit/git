@@ -75,7 +75,7 @@ def test_demo_server_serves_perspective_wasm_and_keeps_data_schema():
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     try:
         port = srv.server_port
-        html = opener.open(f"http://127.0.0.1:{port}/").read().decode("utf-8")
+        html = opener.open(f"http://127.0.0.1:{port}/old").read().decode("utf-8")
         assert "<perspective-viewer" in html and "旧表" in html
         wasm = opener.open(f"http://127.0.0.1:{port}/vendor/perspective/server/dist/wasm/perspective-server.wasm")
         assert wasm.status == 200

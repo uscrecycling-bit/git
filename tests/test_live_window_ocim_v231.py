@@ -211,7 +211,7 @@ class TestOcimV231Integration(unittest.TestCase):
         try:
             url = f"http://127.0.0.1:{srv.server_port}"
             op = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-            html = op.open(url + "/").read().decode("utf-8")
+            html = op.open(url + "/old").read().decode("utf-8")
             self.assertIn("SQRC看盘", html)
             self.assertNotIn('id="detail"', html)
             self.assertIn("NEUT", html)
