@@ -1719,7 +1719,8 @@ def crypto_payload() -> dict:
 
 def ensure_crypto_recorder() -> None:
     """Start the detached crypto recorder if it is not already running. Failures stay local."""
-    if os.environ.get("CRYPTO_RECORDER", "1").strip().lower() in {"0", "false", "no", "off"}:
+    # 默认关闭。只有明确设置 CRYPTO_RECORDER=1 才允许手动拉起。
+    if os.environ.get("CRYPTO_RECORDER", "0").strip().lower() not in {"1", "true", "yes", "on"}:
         return
     try:
         if recorder_running(ROOT):
@@ -2740,7 +2741,7 @@ def main() -> int:
     if not a.demo:
         source.start(threading.Event())
         start_wall_refresher(threading.Event())
-        ensure_crypto_recorder()  # separate process; a crypto crash must not stop 8765
+        ensure_crypto_recorder()  # default off; CRYPTO_RECORDER=1 only if manually re-enabled
     threading.Thread(target=s.serve_forever, daemon=True).start()
     print(f"窗口地址 http://127.0.0.1:{s.server_port}", flush=True)
     phone = bool(os.environ.get("WINDOW_HOST")) and not a.demo  # 手机也要看：盘中一直开着

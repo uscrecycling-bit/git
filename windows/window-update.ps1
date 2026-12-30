@@ -108,21 +108,8 @@ function Stop-CryptoRecorder {
     finally { $ErrorActionPreference = $prev }
 }
 function Start-CryptoRecorder {
-    $prev = $ErrorActionPreference
-    $ErrorActionPreference = "Continue"
-    try {
-        if (ServiceInstalled "SQRCCrypto") {
-            Start-Service -Name "SQRCCrypto" -ErrorAction SilentlyContinue
-            return
-        }
-        if (Test-Path "$app\windows\crypto-recorder.ps1") {
-            Start-Process powershell.exe -ArgumentList "-NoProfile", "-WindowStyle", "Hidden", "-ExecutionPolicy", "Bypass", "-File", "`"$app\windows\crypto-recorder.ps1`"", "-Home2", "`"$Home2`"" -WindowStyle Hidden
-        }
-    } catch {
-        Note "加密录制没有启动，8765 继续运行"
-    } finally {
-        $ErrorActionPreference = $prev
-    }
+    # 加密录制已停用：更新后不再自动拉起。
+    return
 }
 function Swap($from) {     # 保留 data\（每日资金流、暗池、OI 快照、同步的 CSV 历史），只换代码文件
     Get-ChildItem $app -Force | Where-Object { $_.Name -ne "data" } | Remove-Item -Recurse -Force
@@ -130,7 +117,6 @@ function Swap($from) {     # 保留 data\（每日资金流、暗池、OI 快照
 function Open-Quiet {     # 服务已装就 start；否则沿用原来的进程启动。间隔控制在几秒内。
     if (ServiceInstalled "SQRCWindow") {
         Start-Service -Name "SQRCWindow" -ErrorAction SilentlyContinue
-        if (ServiceInstalled "SQRCCrypto") { Start-Service -Name "SQRCCrypto" -ErrorAction SilentlyContinue }
         foreach ($i in 1..40) { if (Up 8765) { return $true }; Start-Sleep -Milliseconds 250 }
         return $false
     }
