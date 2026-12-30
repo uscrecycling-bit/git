@@ -13,10 +13,11 @@ from datetime import date, timedelta
 from pathlib import Path
 
 SCHEMA = "sqrc-nbbo-v1"
-# Count cap is only a memory backstop. Lookup is by quote_ts, so a busy
-# contract must keep every quote inside QUOTE_HISTORY_NS, not just the last 16/32.
-QUOTE_HISTORY_MAX = 4096
-QUOTE_HISTORY_NS = 120_000_000_000  # keep ~120s of quotes per contract
+# Time window covers the 1.5s causal rule plus a short late-arrival margin.
+# Per-contract and the quote-engine contract cap bound live memory. Late prints
+# still use the receipt-time snapshot, not a 120s ring.
+QUOTE_HISTORY_MAX = 64
+QUOTE_HISTORY_NS = 2_000_000_000  # 2s of quotes per contract
 # Near-term prewarm window only. Dynamic on-demand subscription is never
 # hard-capped by DTE or strike: a live trade / big order on a LEAPS or
 # deep ITM/OTM contract must still be eligible for a quote slot.

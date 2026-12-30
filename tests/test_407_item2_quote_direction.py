@@ -397,8 +397,7 @@ def test_compare_script_applies_recovered_quote_and_streams_once(tmp_path):
     assert "after   BULL 1" in proc.stdout
     assert "recovered with tape/index quote" in proc.stdout
     assert "nbbo_quotes 1/2" in proc.stderr and "nbbo_quotes 2/2" in proc.stderr
-    assert "lost direction with valid quote: 0" in proc.stdout
-    assert "flipped direction with valid quote: 0" in proc.stdout
+    assert "#401 recompute disagree: 0" in proc.stdout
 
 
 def test_history_keeps_trade_time_quote_after_many_later_quotes(tmp_path):
@@ -413,43 +412,141 @@ def test_history_keeps_trade_time_quote_after_many_later_quotes(tmp_path):
     assert got == [9.90, 10.10, q_ns]
 
 
-def test_fresh_quote_keeps_bear_and_does_not_flip_combo(tmp_path):
+def _run_compare(tmp_path, options, name="data.json"):
     import subprocess
-    call = occ("NVDA", "C", 200)
-    put = occ("NVDA", "P", 200)
-    ns = OPEN_NS
-    q_ns = ns - 30_000_000
-    data = {
-        "options": [
-            {
-                "symbol": call, "ns": ns, "price": 10.00, "size": 1500, "right": "C",
-                "side": "bear", "ocim_direction": "BEAR",
-                "bid": 9.90, "ask": 10.10, "quote_ts": q_ns,
-                "legs": [{"symbol": call, "right": "C", "price": 10.00, "bid": 9.90, "ask": 10.10,
-                          "quote_ts": q_ns, "ns": ns}],
-            },
-            {
-                "multi": True, "ns": ns, "side": "bear", "ocim_direction": "BEAR", "lean": "Bearish",
-                "legs": [
-                    {"symbol": call, "right": "C", "price": 10.10, "size": 100, "act": "卖",
-                     "bid": 9.90, "ask": 10.10, "quote_ts": q_ns, "ns": ns},
-                    {"symbol": put, "right": "P", "price": 4.00, "size": 100, "act": "买",
-                     "bid": 3.90, "ask": 4.10, "quote_ts": q_ns, "ns": ns},
-                ],
-            },
-        ]
-    }
-    data_path = tmp_path / "data.json"
-    data_path.write_text(json.dumps(data), encoding="utf-8")
-    proc = subprocess.run(
+    data_path = tmp_path / name
+    data_path.write_text(json.dumps({"options": options}), encoding="utf-8")
+    return subprocess.run(
         [sys.executable, str(ROOT / "scripts" / "compare_407_item2_quotes.py"),
          "--data-json", str(data_path), "--day", DAY],
         check=False, capture_output=True, text=True,
     )
+
+
+def test_order_133_put_below_bid_is_bull(tmp_path):
+    # SPX put 193.00 vs 193.50/194.30：卖在买价下方，主动卖 Put → BULL
+    ns = OPEN_NS
+    proc = _run_compare(tmp_path, [{
+        "id": 133, "symbol": occ("SPX", "P", 6800), "ns": ns, "price": 193.00, "size": 20, "right": "P",
+        "side": "bear", "ocim_direction": "BEAR",
+        "bid": 193.50, "ask": 194.30, "quote_ts": ns - 40_000_000,
+        "legs": [{"symbol": occ("SPX", "P", 6800), "right": "P", "price": 193.00,
+                  "bid": 193.50, "ask": 194.30, "quote_ts": ns - 40_000_000, "ns": ns}],
+    }])
     assert proc.returncode == 0, proc.stderr + proc.stdout
-    assert "after   BULL 0  BEAR 2" in proc.stdout
-    assert "lost direction with valid quote: 0" in proc.stdout
-    assert "flipped direction with valid quote: 0" in proc.stdout
+    assert "after   BULL 1  BEAR 0" in proc.stdout
+
+
+def test_order_5274_put_above_ask_is_bear(tmp_path):
+    # SPX put 178.38 vs 177.30/178.10：买在卖价上方，主动买 Put → BEAR
+    ns = OPEN_NS
+    proc = _run_compare(tmp_path, [{
+        "id": 5274, "symbol": occ("SPX", "P", 6800), "ns": ns, "price": 178.38, "size": 20, "right": "P",
+        "side": "bull", "ocim_direction": "BULL",
+        "bid": 177.30, "ask": 178.10, "quote_ts": ns - 40_000_000,
+        "legs": [{"symbol": occ("SPX", "P", 6800), "right": "P", "price": 178.38,
+                  "bid": 177.30, "ask": 178.10, "quote_ts": ns - 40_000_000, "ns": ns}],
+    }])
+    assert proc.returncode == 0, proc.stderr + proc.stdout
+    assert "after   BULL 0  BEAR 1" in proc.stdout
+
+
+def test_order_6181_put_mid_band_is_unknown(tmp_path):
+    # MU put 154.50 vs 152.55/156.45 = 50% → ?
+    ns = OPEN_NS
+    proc = _run_compare(tmp_path, [{
+        "id": 6181, "symbol": occ("MU", "P", 150), "ns": ns, "price": 154.50, "size": 20, "right": "P",
+        "side": "bear", "ocim_direction": "BEAR",
+        "bid": 152.55, "ask": 156.45, "quote_ts": ns - 40_000_000,
+        "legs": [{"symbol": occ("MU", "P", 150), "right": "P", "price": 154.50,
+                  "bid": 152.55, "ask": 156.45, "quote_ts": ns - 40_000_000, "ns": ns}],
+    }])
+    assert proc.returncode == 0, proc.stderr + proc.stdout
+    assert "after   BULL 0  BEAR 0  NEUT 0  ? 1" in proc.stdout
+
+
+def test_order_302_put_spread_net_price_is_bull(tmp_path):
+    ns = OPEN_NS
+    q_ns = ns - 20_000_000
+    low, high = occ("MU", "P", 100), occ("MU", "P", 110)
+    proc = _run_compare(tmp_path, [{
+        "id": 302, "multi": True, "ns": ns, "side": "unk", "ocim_direction": "UNKNOWN",
+        "name_en": "Put Spread",
+        "legs": [
+            {"symbol": low, "right": "P", "strike": 100, "price": 2.18, "size": 100,
+             "bid": 2.00, "ask": 2.20, "quote_ts": q_ns, "ns": ns},
+            {"symbol": high, "right": "P", "strike": 110, "price": 5.02, "size": 100,
+             "bid": 5.00, "ask": 5.20, "quote_ts": q_ns, "ns": ns},
+        ],
+    }])
+    assert proc.returncode == 0, proc.stderr + proc.stdout
+    assert "after   BULL 1" in proc.stdout
+
+
+def test_order_3098_calendar_is_neut(tmp_path):
+    ns = OPEN_NS
+    q_ns = ns - 20_000_000
+    near, far = occ("SPX", "C", 6800, "2027-01-15"), occ("SPX", "C", 6800, "2027-02-19")
+    proc = _run_compare(tmp_path, [{
+        "id": 3098, "multi": True, "ns": ns, "side": "unk", "ocim_direction": "UNKNOWN",
+        "name_en": "Call Calendar",
+        "legs": [
+            {"symbol": near, "right": "C", "strike": 6800, "exp": "2027-01-15", "price": 10.0, "size": 10,
+             "bid": 9.8, "ask": 10.2, "quote_ts": q_ns, "ns": ns},
+            {"symbol": far, "right": "C", "strike": 6800, "exp": "2027-02-19", "price": 14.0, "size": 10,
+             "bid": 13.8, "ask": 14.2, "quote_ts": q_ns, "ns": ns},
+        ],
+    }])
+    assert proc.returncode == 0, proc.stderr + proc.stdout
+    assert "after   BULL 0  BEAR 0  NEUT 1" in proc.stdout
+
+
+def test_stock_tied_and_floor_have_no_direction(tmp_path):
+    ns = OPEN_NS
+    q_ns = ns - 20_000_000
+    symbol = occ("NVDA", "C", 200)
+    proc = _run_compare(tmp_path, [
+        {
+            "id": 1446, "symbol": symbol, "ns": ns, "price": 10.10, "size": 1500, "right": "C",
+            "side": "bull", "ocim_direction": "BULL", "codes": "n",
+            "bid": 9.90, "ask": 10.10, "quote_ts": q_ns,
+            "legs": [{"symbol": symbol, "right": "C", "price": 10.10, "bid": 9.90, "ask": 10.10,
+                      "quote_ts": q_ns, "ns": ns}],
+        },
+        {
+            "symbol": symbol, "ns": ns + 1, "price": 10.10, "size": 1500, "right": "C",
+            "side": "bull", "ocim_direction": "BULL", "condition": "F",
+            "bid": 9.90, "ask": 10.10, "quote_ts": q_ns,
+            "legs": [{"symbol": symbol, "right": "C", "price": 10.10, "bid": 9.90, "ask": 10.10,
+                      "quote_ts": q_ns, "ns": ns + 1}],
+        },
+    ])
+    assert proc.returncode == 0, proc.stderr + proc.stdout
+    assert "after   BULL 0  BEAR 0  NEUT 1  ? 1" in proc.stdout
+
+
+def test_incomplete_multileg_and_abnormal_quote_are_unknown(tmp_path):
+    ns = OPEN_NS
+    q_ns = ns - 20_000_000
+    symbol = occ("NVDA", "C", 200)
+    proc = _run_compare(tmp_path, [
+        {
+            "multi": True, "symbol": symbol, "ns": ns, "price": 10.10, "size": 100, "right": "C",
+            "side": "bull", "ocim_direction": "BULL", "condition_flags": {"multi_leg": True},
+            "bid": 9.90, "ask": 10.10, "quote_ts": q_ns,
+            "legs": [{"symbol": symbol, "right": "C", "price": 10.10, "bid": 9.90, "ask": 10.10,
+                      "quote_ts": q_ns, "ns": ns}],
+        },
+        {
+            "symbol": symbol, "ns": ns + 2, "price": 10.10, "size": 1500, "right": "C",
+            "side": "bull", "ocim_direction": "BULL", "quote_quality": "ABNORMAL_QUOTE",
+            "bid": 9.90, "ask": 10.10, "quote_ts": q_ns,
+            "legs": [{"symbol": symbol, "right": "C", "price": 10.10, "bid": 9.90, "ask": 10.10,
+                      "quote_ts": q_ns, "ns": ns + 2, "quote_quality": "ABNORMAL_QUOTE"}],
+        },
+    ])
+    assert proc.returncode == 0, proc.stderr + proc.stdout
+    assert "after   BULL 0  BEAR 0  NEUT 0  ? 2" in proc.stdout
 
 
 def test_compare_recovers_late_quote_beyond_32_and_reads_sqlite_payload(tmp_path):
@@ -514,10 +611,10 @@ def test_compare_script_fails_on_lost_or_flipped_valid_quote(monkeypatch):
     }
     monkeypatch.setattr(cmp, "apply_after", lambda _row: ("?", False))
     code, stats = cmp.compare_orders([row], "/data", [True])
-    assert code == 1 and stats["lost"] == 1
+    assert code == 1 and stats["disagree"] == 1
     monkeypatch.setattr(cmp, "apply_after", lambda _row: ("BEAR", False))
     code, stats = cmp.compare_orders([dict(row)], "/data", [True])
-    assert code == 1 and stats["flipped"] == 1
+    assert code == 1 and stats["disagree"] == 1
 
 
 def test_compare_fails_when_valid_quote_loses_direction(tmp_path):

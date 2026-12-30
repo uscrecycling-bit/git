@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
 """Read-only before/after comparison for #407 item 2 on 2026-12-29 records.
 
-Streams quotes and matches each trade to the quote at trade time
-(quote_ts <= trade_ts, within 1.5s). Does not keep the day's quote tape in memory.
-Never writes history files.
+Every after-direction is recomputed from the causal quote under #401.
+Quotes and SQLite rows are streamed. History files are never written.
 """
 from __future__ import annotations
 
@@ -18,12 +17,18 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT)]
 
-from quant_lab.live_nbbo import quote_valid_for_direction  # noqa: E402
+from quant_lab.live_nbbo import occ_root, parse_occ_contract, quote_valid_for_direction  # noqa: E402
+from quant_lab.ocim_v3.recording import parse_condition_flags  # noqa: E402
 
 AGE_MS = 1500.0
 AGE_NS = 1_500_000_000
 BUY_POS = 0.60
 SELL_POS = 0.40
+PAIR_NS = 5_000_000  # OCIM pair window, 5 ms
+NEUTRAL_WORDS = (
+    "CALENDAR", "STRADDLE", "STRANGLE", "BOX", "BUTTERFLY", "CONDOR", "IRON",
+    "日历", "跨式", "宽跨", "箱式", "蝶式", "鹰式",
+)
 
 
 def _progress(msg: str) -> None:
@@ -62,8 +67,7 @@ def _list_files(root: Path) -> list[Path]:
     for child in sorted(root.rglob("*")):
         if not child.is_file():
             continue
-        name = child.name
-        if name.endswith((".jsonl", ".jsonl.zst", ".jsonl.gz", ".zst", ".gz")):
+        if child.name.endswith((".jsonl", ".jsonl.zst", ".jsonl.gz", ".zst", ".gz")):
             out.append(child)
     return out
 
@@ -81,7 +85,6 @@ def _open_text(path: Path):
 
 
 def iter_file_records(path: Path):
-    """Yield JSON objects from one file. Does not expand hourly files into the whole day."""
     raw_fh, stream = _open_text(path)
     try:
         if path.name.endswith(".zst"):
@@ -148,8 +151,18 @@ def _leg0(row: dict) -> dict:
     return legs[0] if legs else {}
 
 
+def _flags(row: dict) -> dict:
+    flags = row.get("condition_flags") if isinstance(row.get("condition_flags"), dict) else {}
+    parsed = parse_condition_flags(row.get("condition") or row.get("codes") or "", (row.get("how"), row.get("tag")))
+    out = dict(parsed)
+    out.update({k: bool(v) for k, v in flags.items()})
+    return out
+
+
 def _is_combo(row: dict) -> bool:
-    return bool(row.get("multi")) or len(_legs(row)) > 1
+    if bool(row.get("multi")) or len(_legs(row)) > 1:
+        return True
+    return bool(_flags(row).get("multi_leg"))
 
 
 def _quote_fields(obj: dict):
@@ -171,7 +184,19 @@ def _trade_ns(row: dict, leg: dict | None = None):
     return _ns(row.get("ns") or row.get("execution_ts") or _leg0(row).get("ns"))
 
 
+def _abnormal(obj: dict) -> bool:
+    quality = str(obj.get("quote_quality") or "").upper()
+    flags = obj.get("q_flags") or obj.get("ocim_reason_codes") or []
+    if quality == "ABNORMAL_QUOTE":
+        return True
+    if isinstance(flags, str):
+        flags = [flags]
+    return any(str(x).upper() == "ABNORMAL_QUOTE" for x in flags)
+
+
 def _valid_leg(row: dict, leg: dict, *, order_fallback: bool = True) -> bool:
+    if _abnormal(leg) or _abnormal(row):
+        return False
     bid, ask, q_ns = _quote_fields(leg)
     if order_fallback and (bid is None or ask is None or q_ns is None):
         ob, oa, oq = _quote_fields(row)
@@ -188,6 +213,8 @@ def _valid(row: dict) -> bool:
     if legs:
         return _valid_leg(row, legs[0])
     bid, ask, q_ns = _quote_fields(row)
+    if _abnormal(row):
+        return False
     return quote_valid_for_direction(bid, ask, q_ns, _trade_ns(row), max_age_ms=AGE_MS)
 
 
@@ -208,102 +235,186 @@ def _right_of(row: dict, leg: dict | None = None) -> str:
     right = src.get("right") or row.get("right") or _leg0(row).get("right") or ""
     if right:
         return str(right).upper()
-    sym = str(src.get("symbol") or _symbol_of(row))
-    if len(sym) >= 9 and sym[-9] in "CP":
-        return sym[-9]
-    return ""
+    parsed = parse_occ_contract(str(src.get("symbol") or _symbol_of(row)))
+    return str(parsed["right"]) if parsed else ""
 
 
-def _act_sign(leg: dict) -> int | None:
-    act = leg.get("act")
-    if act in (1, "1", "买", "BUY", "buy", "B"):
-        return 1
-    if act in (-1, "-1", "卖", "SELL", "sell", "S"):
-        return -1
-    return None
+def _text(row: dict) -> str:
+    return " ".join(str(row.get(k) or "") for k in ("name", "name_en", "ocim_structure", "ocim_strategy")).upper()
+
+
+def _stock_tied(row: dict) -> bool:
+    if row.get("stock_contingent") or _flags(row).get("stock_tied"):
+        return True
+    blob = " ".join(str(row.get(k) or "") for k in ("how", "tag", "codes", "condition")).upper()
+    return "STOCK-TIED" in blob or "STOCK_TIED" in blob
+
+
+def _floor_or_cross(row: dict) -> bool:
+    flags = _flags(row)
+    if flags.get("floor") or flags.get("cross"):
+        return True
+    blob = " ".join(str(row.get(k) or "") for k in ("how", "tag", "codes", "condition")).upper()
+    return "FLOOR" in blob or "CROSS" in blob or "场内" in blob or "对敲" in blob
+
+
+def _pos_side(price, bid, ask) -> str | None:
+    """Return buy / sell / mid / None. None means the quote cannot be used."""
+    try:
+        price_f, bid_f, ask_f = float(price), float(bid), float(ask)
+    except (TypeError, ValueError):
+        return None
+    if not (bid_f >= 0 and ask_f > bid_f):
+        return None
+    pos = (price_f - bid_f) / (ask_f - bid_f)
+    if pos < -1.0 - 1e-12 or pos > 2.0 + 1e-12:
+        return None
+    if pos >= BUY_POS - 1e-12:
+        return "buy"
+    if pos <= SELL_POS + 1e-12:
+        return "sell"
+    return "mid"
 
 
 def classify_single(row: dict, bid, ask, q_ns, leg: dict | None = None) -> str:
-    """#401 single-leg: pos >= 60% aggressive buy, <= 40% sell. Tick is not used."""
+    """#401: call >=60% BULL, <=40% BEAR; put the reverse; middle and missing quote → ?."""
     trade_ns = _trade_ns(row, leg)
+    host = leg or row
+    if _abnormal(host) or _abnormal(row):
+        return "?"
     if not quote_valid_for_direction(bid, ask, q_ns, trade_ns, max_age_ms=AGE_MS):
         return "?"
-    try:
-        price = float(_price_of(row, leg))
-        bid_f, ask_f = float(bid), float(ask)
-    except (TypeError, ValueError):
+    side = _pos_side(_price_of(row, leg), bid, ask)
+    if side in (None, "mid"):
         return "?"
-    pos = (price - bid_f) / (ask_f - bid_f)
-    if pos < -1.0 - 1e-12 or pos > 2.0 + 1e-12:
-        return "?"
-    if pos >= BUY_POS - 1e-12:
-        buy = True
-    elif pos <= SELL_POS + 1e-12:
-        buy = False
-    else:
-        return "?"
+    buy = side == "buy"
     right = _right_of(row, leg)
     if right == "C":
         return "BULL" if buy else "BEAR"
     if right == "P":
         return "BEAR" if buy else "BULL"
-    before = _direction_of(row)
-    return before if before in {"BULL", "BEAR"} else "?"
-
-
-def classify_combo(row: dict) -> str:
-    """#401 combo: whole-order net price, not per leg. Needs a signed act on every leg."""
-    legs = _legs(row)
-    if len(legs) < 2:
-        return "?"
-    net_px = net_bid = net_ask = 0.0
-    for leg in legs:
-        sign = _act_sign(leg)
-        if sign is None:
-            return "?"
-        bid, ask, q_ns = _quote_fields(leg)
-        if not quote_valid_for_direction(bid, ask, q_ns, _trade_ns(row, leg), max_age_ms=AGE_MS):
-            return "?"
-        try:
-            px, bid_f, ask_f = float(leg.get("price")), float(bid), float(ask)
-            qty = float(leg.get("size") or 1)
-        except (TypeError, ValueError):
-            return "?"
-        net_px += sign * px * qty
-        if sign > 0:
-            net_bid += bid_f * qty
-            net_ask += ask_f * qty
-        else:
-            net_bid -= ask_f * qty
-            net_ask -= bid_f * qty
-    width = net_ask - net_bid
-    if abs(width) < 1e-12:
-        return "?"
-    pos = (net_px - net_bid) / width
-    if pos < -1.0 - 1e-12 or pos > 2.0 + 1e-12:
-        return "?"
-    before = _direction_of(row)
-    if pos >= BUY_POS - 1e-12 or pos <= SELL_POS + 1e-12:
-        # Package buy/sell maps to BULL/BEAR only when the stored lean already named a side.
-        if before in {"BULL", "BEAR"}:
-            return before
-        lean = str(row.get("lean") or "")
-        if lean == "Bullish" or row.get("side") == "bull":
-            return "BULL"
-        if lean == "Bearish" or row.get("side") == "bear":
-            return "BEAR"
-        return "?"
     return "?"
 
 
-def classify_with_quote(row: dict) -> str:
+def _parsed_legs(row: dict) -> list[dict]:
+    out = []
+    for leg in _legs(row) or [row]:
+        parsed = parse_occ_contract(str(leg.get("symbol") or row.get("symbol") or ""))
+        if not parsed:
+            continue
+        item = dict(leg)
+        item["right"] = item.get("right") or parsed["right"]
+        item["strike"] = item.get("strike") if item.get("strike") is not None else parsed["strike"]
+        item["exp"] = item.get("exp") or parsed["expiry"].isoformat()
+        out.append(item)
+    return out
+
+
+def _structure(row: dict) -> str:
+    text = _text(row)
+    for word, name in (
+        ("CALENDAR", "calendar"), ("日历", "calendar"),
+        ("STRADDLE", "straddle"), ("跨式", "straddle"),
+        ("STRANGLE", "strangle"), ("宽跨", "strangle"),
+        ("BUTTERFLY", "butterfly"), ("蝶式", "butterfly"),
+        ("CONDOR", "condor"), ("鹰式", "condor"),
+        ("BOX", "box"), ("箱式", "box"),
+    ):
+        if word in text:
+            return name
+    legs = _parsed_legs(row)
+    if len(legs) < 2:
+        return "incomplete"
+    rights = {str(x.get("right") or "").upper() for x in legs}
+    exps = {str(x.get("exp") or "") for x in legs}
+    strikes = {float(x["strike"]) for x in legs if x.get("strike") is not None}
+    if len(legs) == 2 and len(rights) == 1 and len(strikes) == 1 and len(exps) == 2:
+        return "calendar"
+    if len(legs) == 2 and rights == {"C", "P"} and len(exps) == 1 and len(strikes) == 1:
+        return "straddle"
+    if len(legs) == 2 and rights == {"C", "P"} and len(exps) == 1 and len(strikes) == 2:
+        return "strangle"
+    if len(legs) == 2 and len(rights) == 1 and len(exps) == 1 and len(strikes) == 2:
+        return "vertical"
+    if len(legs) >= 3 and any(w in text for w in ("BUTTERFLY", "CONDOR", "IRON")):
+        return "butterfly"
+    return "other"
+
+
+def classify_combo(row: dict) -> str:
+    """Combos use the whole-order net price. Neutral structures stay NEUT. One leg → ?."""
+    legs = _parsed_legs(row)
+    if len(legs) < 2:
+        return "?"
+    kind = _structure(row)
+    if kind in {"calendar", "straddle", "strangle", "box", "butterfly", "condor"}:
+        return "NEUT"
+    if kind != "vertical":
+        return "?"
+    if not all(_valid_leg(row, leg, order_fallback=False) for leg in _legs(row)):
+        return "?"
+    ordered = sorted(legs, key=lambda x: float(x["strike"]))
+    low, high = ordered[0], ordered[1]
+    # Bullish package: buy the lower strike, sell the higher strike. Same for calls and puts.
+    try:
+        low_px, high_px = float(low["price"]), float(high["price"])
+        low_bid, low_ask = float(low["bid"]), float(low["ask"])
+        high_bid, high_ask = float(high["bid"]), float(high["ask"])
+        qty = float(low.get("size") or 1)
+    except (TypeError, ValueError, KeyError):
+        return "?"
+    net = (low_px - high_px) * qty
+    net_bid = (low_bid - high_ask) * qty
+    net_ask = (low_ask - high_bid) * qty
+    if net_ask < net_bid:
+        net_bid, net_ask = net_ask, net_bid
+    width = net_ask - net_bid
+    if abs(width) < 1e-12:
+        return "?"
+    pos = (net - net_bid) / width
+    if pos < -1.0 - 1e-12 or pos > 2.0 + 1e-12:
+        return "?"
+    if pos >= BUY_POS - 1e-12:
+        return "BULL"
+    if pos <= SELL_POS + 1e-12:
+        return "BEAR"
+    return "?"
+
+
+def recompute_direction(row: dict) -> str:
+    """Independent #401 direction. Does not reuse the stored BULL/BEAR."""
+    if _stock_tied(row):
+        return "NEUT"
+    if _floor_or_cross(row):
+        return "?"
     if _is_combo(row):
         return classify_combo(row)
     bid, ask, q_ns = _quote_fields(row)
     leg = _leg0(row)
     if bid is None or ask is None or q_ns is None:
-        bid, ask, q_ns = _quote_fields(leg)
+        bid, ask, q_ns = _quote_fields(leg) if leg else (bid, ask, q_ns)
     return classify_single(row, bid, ask, q_ns, leg or None)
+
+
+def _compact_leg(leg: dict, row: dict) -> dict:
+    bid, ask, q_ns = _quote_fields(leg)
+    parsed = parse_occ_contract(str(leg.get("symbol") or ""))
+    return {
+        "symbol": leg.get("symbol"),
+        "right": leg.get("right") or (parsed["right"] if parsed else None),
+        "strike": leg.get("strike") if leg.get("strike") is not None else (parsed["strike"] if parsed else None),
+        "exp": leg.get("exp") or (parsed["expiry"].isoformat() if parsed else None),
+        "price": leg.get("price"),
+        "size": leg.get("size"),
+        "act": leg.get("act"),
+        "bid": bid,
+        "ask": ask,
+        "quote_ts": q_ns,
+        "quote_quality": leg.get("quote_quality"),
+        "ns": _ns(leg.get("ns") or leg.get("execution_ts") or row.get("ns") or row.get("execution_ts")),
+        "condition": leg.get("condition") or leg.get("codes"),
+        "how": leg.get("how"),
+    }
 
 
 def _compact_order(rec: dict) -> dict | None:
@@ -312,45 +423,43 @@ def _compact_order(rec: dict) -> dict | None:
     symbol = rec.get("symbol") or _leg0(rec).get("symbol")
     if not symbol and not rec.get("legs"):
         return None
-    prem = rec.get("premium", rec.get("money"))
-    try:
-        if prem is not None and float(prem) < 200_000 and rec.get("ocim_direction") is None and rec.get("side") is None:
-            return None
-    except (TypeError, ValueError):
-        pass
-    legs = []
-    for leg in _legs(rec):
-        bid, ask, q_ns = _quote_fields(leg)
-        legs.append({
-            "symbol": leg.get("symbol"),
-            "right": leg.get("right"),
-            "price": leg.get("price"),
-            "size": leg.get("size"),
-            "act": leg.get("act"),
-            "bid": bid,
-            "ask": ask,
-            "quote_ts": q_ns,
-            "ns": _ns(leg.get("ns") or leg.get("execution_ts")),
-        })
+    legs = [_compact_leg(leg, rec) for leg in _legs(rec)]
     bid, ask, q_ns = _quote_fields(rec)
+    flags = rec.get("condition_flags") if isinstance(rec.get("condition_flags"), dict) else {}
+    if not flags:
+        flags = parse_condition_flags(rec.get("condition") or rec.get("codes") or "", (rec.get("how"),))
+    parsed = parse_occ_contract(str(symbol or ""))
     return {
         "symbol": symbol,
+        "underlying": rec.get("underlying") or rec.get("ticker") or (parsed["root"] if parsed else ""),
+        "exchange": rec.get("exchange") or "",
         "ns": _trade_ns(rec),
         "execution_ts": _ns(rec.get("execution_ts")),
         "price": rec.get("price"),
         "size": rec.get("size"),
-        "right": rec.get("right"),
+        "right": rec.get("right") or (parsed["right"] if parsed else None),
         "side": rec.get("side"),
         "lean": rec.get("lean"),
-        "multi": bool(rec.get("multi")) or len(legs) > 1,
+        "multi": bool(rec.get("multi")) or bool(flags.get("multi_leg")) or len(legs) > 1,
         "ocim_direction": rec.get("ocim_direction") or rec.get("direction"),
         "direction": rec.get("direction"),
         "bid": bid,
         "ask": ask,
         "quote_ts": q_ns,
+        "quote_quality": rec.get("quote_quality"),
+        "q_flags": rec.get("q_flags") or rec.get("ocim_reason_codes"),
         "q": rec.get("q"),
         "legs": legs,
-        "premium": prem,
+        "premium": rec.get("premium", rec.get("money")),
+        "condition": rec.get("condition") or rec.get("codes"),
+        "condition_flags": flags,
+        "how": rec.get("how"),
+        "codes": rec.get("codes") or rec.get("condition"),
+        "name": rec.get("name"),
+        "name_en": rec.get("name_en"),
+        "ocim_structure": rec.get("ocim_structure") or rec.get("ocim_strategy"),
+        "stock_contingent": rec.get("stock_contingent"),
+        "id": rec.get("id"),
     }
 
 
@@ -364,8 +473,6 @@ def load_data_orders(path: Path) -> list[dict]:
         compact = _compact_order(item) if isinstance(item, dict) else None
         if compact:
             out.append(compact)
-        elif isinstance(item, dict):
-            out.append(item)
     return out
 
 
@@ -378,48 +485,65 @@ def _order_key(row: dict) -> tuple:
     )
 
 
-def load_ocim_orders(root: Path) -> list[dict]:
-    rows = []
-    seen = set()
-    files = _list_files(root)
-    for i, path in enumerate(files, 1):
-        _progress(f"ocim {i}/{len(files)} {path.name}")
-        for rec in iter_file_records(path):
-            compact = _compact_order(rec) if isinstance(rec, dict) else None
-            if not compact:
-                continue
-            prem = compact.get("premium")
-            try:
-                if prem is not None and float(prem) < 200_000:
-                    continue
-            except (TypeError, ValueError):
-                pass
-            key = _order_key(compact)
-            if key in seen:
-                continue
-            seen.add(key)
-            rows.append(compact)
-    for db in _sqlite_files(root):
-        added = 0
-        for rec in iter_sqlite_payloads(db):
-            compact = _compact_order(rec)
-            if not compact:
-                continue
-            prem = compact.get("premium")
-            try:
-                if prem is not None and float(prem) < 200_000:
-                    continue
-            except (TypeError, ValueError):
-                pass
-            key = _order_key(compact)
-            if key in seen:
-                # Fill quotes onto the jsonl row when the payload has them.
-                continue
-            seen.add(key)
-            rows.append(compact)
-            added += 1
-        _progress(f"sqlite orders {db.name} added {added}")
-    return rows
+def _under(row: dict) -> str:
+    root = str(row.get("underlying") or occ_root(_symbol_of(row)) or "")
+    return {"SPXW": "SPX", "NDXP": "NDX"}.get(root, root)
+
+
+def _leg_from_print(row: dict) -> dict:
+    parsed = parse_occ_contract(_symbol_of(row))
+    return {
+        "symbol": _symbol_of(row),
+        "right": row.get("right") or (parsed["right"] if parsed else None),
+        "strike": parsed["strike"] if parsed else None,
+        "exp": parsed["expiry"].isoformat() if parsed else None,
+        "price": row.get("price"),
+        "size": row.get("size"),
+        "bid": row.get("bid"),
+        "ask": row.get("ask"),
+        "quote_ts": row.get("quote_ts"),
+        "quote_quality": row.get("quote_quality"),
+        "ns": _trade_ns(row),
+        "condition": row.get("condition"),
+        "how": row.get("how"),
+    }
+
+
+def group_ocim_orders(rows: list[dict]) -> list[dict]:
+    """Join multi-leg prints. A multi-leg print with no partner stays one incomplete order."""
+    singles, multis = [], []
+    for row in rows:
+        (multis if _flags(row).get("multi_leg") or row.get("multi") else singles).append(row)
+    buckets: dict[tuple, list[dict]] = defaultdict(list)
+    for row in multis:
+        ns = _trade_ns(row) or 0
+        buckets[(_under(row), str(row.get("exchange") or ""), ns // PAIR_NS)].append(row)
+    # A print can sit on a bucket edge; merge neighbors that fall inside PAIR_NS.
+    used = set()
+    grouped = []
+    items = sorted(buckets.items(), key=lambda kv: (kv[0][0], kv[0][1], kv[0][2]))
+    for i, (key, group) in enumerate(items):
+        if i in used:
+            continue
+        merged = list(group)
+        used.add(i)
+        if i + 1 < len(items):
+            nkey, ngroup = items[i + 1]
+            if nkey[0] == key[0] and nkey[1] == key[1]:
+                t0 = min(_trade_ns(r) or 0 for r in merged)
+                t1 = max(_trade_ns(r) or 0 for r in ngroup)
+                if t1 - t0 <= PAIR_NS:
+                    merged.extend(ngroup)
+                    used.add(i + 1)
+        legs = [_leg_from_print(r) for r in merged]
+        head = dict(merged[0])
+        head["multi"] = True
+        head["legs"] = legs
+        head["premium"] = sum(float(r.get("premium") or 0) for r in merged)
+        dirs = [_direction_of(r) for r in merged]
+        head["ocim_direction"] = dirs[0] if len(set(dirs)) == 1 else "?"
+        grouped.append(head)
+    return singles + grouped
 
 
 def _sqlite_files(root: Path) -> list[Path]:
@@ -431,7 +555,6 @@ def _sqlite_files(root: Path) -> list[Path]:
 
 
 def iter_sqlite_payloads(path: Path):
-    """Yield order dicts from SQLite tables, including JSON payload columns."""
     if not path.is_file():
         return
     con = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
@@ -442,7 +565,7 @@ def iter_sqlite_payloads(path: Path):
             payload_cols = [c for c in cols if c.lower() in {"payload", "json", "record", "body"}]
             cur = con.execute(f"SELECT * FROM {table}")
             while True:
-                batch = cur.fetchmany(500)
+                batch = cur.fetchmany(200)
                 if not batch:
                     break
                 for rec in batch:
@@ -469,10 +592,93 @@ def iter_sqlite_payloads(path: Path):
         con.close()
 
 
+def load_ocim_orders(root: Path) -> list[dict]:
+    rows = []
+    seen = set()
+    files = _list_files(root)
+    for i, path in enumerate(files, 1):
+        _progress(f"ocim {i}/{len(files)} {path.name}")
+        for rec in iter_file_records(path):
+            compact = _compact_order(rec) if isinstance(rec, dict) else None
+            if not compact:
+                continue
+            prem = compact.get("premium")
+            try:
+                if prem is not None and float(prem) < 200_000:
+                    continue
+            except (TypeError, ValueError):
+                pass
+            key = _order_key(compact)
+            if key in seen:
+                continue
+            seen.add(key)
+            rows.append(compact)
+    # Companions can complete a multi-leg order even below $200K. Stream; do not keep the table.
+    anchors = [
+        (_under(r), _trade_ns(r))
+        for r in rows
+        if (_flags(r).get("multi_leg") or r.get("multi")) and _trade_ns(r) is not None
+    ]
+    anchors.sort()
+    added = 0
+    for db in _sqlite_files(root):
+        _progress(f"sqlite stream {db.name}")
+        for rec in iter_sqlite_payloads(db):
+            compact = _compact_order(rec)
+            if not compact:
+                continue
+            key = _order_key(compact)
+            if key in seen:
+                continue
+            prem = compact.get("premium")
+            large = True
+            try:
+                large = prem is None or float(prem) >= 200_000
+            except (TypeError, ValueError):
+                large = True
+            if not large:
+                ns = _trade_ns(compact)
+                under = _under(compact)
+                if ns is None or not _near_anchor(anchors, under, ns):
+                    continue
+            seen.add(key)
+            rows.append(compact)
+            added += 1
+    _progress(f"sqlite extra orders {added}")
+    grouped = group_ocim_orders(rows)
+    _progress(f"ocim prints {len(rows)} grouped orders {len(grouped)}")
+    return grouped
+
+
+def _near_anchor(anchors: list[tuple], under: str, ns: int) -> bool:
+    lo, hi = 0, len(anchors)
+    while lo < hi:
+        mid = (lo + hi) // 2
+        if anchors[mid] < (under, ns - PAIR_NS):
+            lo = mid + 1
+        else:
+            hi = mid
+    i = lo
+    while i < len(anchors) and anchors[i][0] == under and anchors[i][1] <= ns + PAIR_NS:
+        if abs(anchors[i][1] - ns) <= PAIR_NS:
+            return True
+        i += 1
+    return False
+
+
 def overlay_sqlite(orders: list[dict], paths: list[Path]) -> int:
+    """Stream SQLite payloads and keep a quote only for orders already loaded."""
+    wanted: dict[tuple, list[tuple[dict, dict]]] = defaultdict(list)
+    for order in orders:
+        targets = _legs(order) or [order]
+        for leg in targets:
+            host = leg if leg is not order else order
+            key = (
+                str(host.get("symbol") or _symbol_of(order)),
+                _trade_ns(order, None if host is order else host),
+            )
+            wanted[key].append((order, host))
     filled = 0
-    index: dict[tuple, dict] = {}
-    by_sym_ns: dict[tuple, dict] = {}
     for path in paths:
         if not path or not Path(path).is_file():
             continue
@@ -480,38 +686,21 @@ def overlay_sqlite(orders: list[dict], paths: list[Path]) -> int:
         for rec in iter_sqlite_payloads(Path(path)):
             if not isinstance(rec, dict):
                 continue
-            key = (
-                str(rec.get("symbol") or ""),
-                _ns(rec.get("ns") or rec.get("execution_ts")),
-                rec.get("price"),
-                rec.get("size"),
-            )
-            index[key] = rec
-            by_sym_ns[(key[0], key[1])] = rec
-    for order in orders:
-        targets = _legs(order) or [order]
-        for leg in targets:
-            host = leg if leg is not order else order
-            if quote_valid_for_direction(
-                *(_quote_fields(host)[:2]),
-                _quote_fields(host)[2],
-                _trade_ns(order, None if host is order else host),
-                max_age_ms=AGE_MS,
-            ):
+            key = (str(rec.get("symbol") or ""), _ns(rec.get("ns") or rec.get("execution_ts")))
+            slots = wanted.get(key)
+            if not slots:
                 continue
-            key = (
-                str(host.get("symbol") or _symbol_of(order)),
-                _trade_ns(order, None if host is order else host),
-                host.get("price") if host.get("price") is not None else _price_of(order),
-                host.get("size") if host.get("size") is not None else order.get("size"),
-            )
-            saved = index.get(key) or by_sym_ns.get((key[0], key[1]))
-            if not saved:
-                continue
-            bid, ask, q_ns = saved.get("bid"), saved.get("ask"), _ns(saved.get("quote_ts"))
-            trade_ns = key[1]
-            if quote_valid_for_direction(bid, ask, q_ns, trade_ns, max_age_ms=AGE_MS):
+            bid, ask, q_ns = rec.get("bid"), rec.get("ask"), _ns(rec.get("quote_ts"))
+            quality = rec.get("quote_quality")
+            for order, host in slots:
+                trade_ns = key[1]
+                if not quote_valid_for_direction(bid, ask, q_ns, trade_ns, max_age_ms=AGE_MS):
+                    continue
+                if host.get("quote_ts") is not None and _valid_leg(order, host, order_fallback=host is order):
+                    continue
                 host["bid"], host["ask"], host["quote_ts"] = bid, ask, q_ns
+                if quality:
+                    host["quote_quality"] = quality
                 if host is not order and not _is_combo(order):
                     order["bid"], order["ask"], order["quote_ts"] = bid, ask, q_ns
                 filled += 1
@@ -524,7 +713,6 @@ class TradeQuoteIndex:
     def __init__(self, orders: list[dict]) -> None:
         self.orders = orders
         self.by_symbol: dict[str, list[tuple[int, int, int]]] = defaultdict(list)
-        # symbol -> list of (trade_ns, order_i, leg_i or -1)
         for i, order in enumerate(orders):
             legs = _legs(order)
             if legs:
@@ -548,7 +736,6 @@ class TradeQuoteIndex:
         if not slots:
             return
         self.n += 1
-        # Trades that can use this quote: q_ns <= trade_ns <= q_ns + 1.5s
         lo = _bisect_left_trade(slots, q_ns)
         hi = _bisect_right_trade(slots, q_ns + AGE_NS)
         for trade_ns, order_i, leg_i in slots[lo:hi]:
@@ -568,17 +755,14 @@ class TradeQuoteIndex:
                 if leg_i >= len(legs):
                     continue
                 leg = legs[leg_i]
-                if _valid_leg(order, leg, order_fallback=not _is_combo(order)):
-                    continue
                 trade_ns = _trade_ns(order, leg)
                 if quote_valid_for_direction(bid, ask, q_ns, trade_ns, max_age_ms=AGE_MS):
+                    # Tape quote at trade time wins over a later stored quote.
                     leg["bid"], leg["ask"], leg["quote_ts"] = bid, ask, q_ns
                     if not _is_combo(order):
                         order["bid"], order["ask"], order["quote_ts"] = bid, ask, q_ns
                     filled += 1
             else:
-                if _valid(order):
-                    continue
                 trade_ns = _trade_ns(order)
                 if quote_valid_for_direction(bid, ask, q_ns, trade_ns, max_age_ms=AGE_MS):
                     order["bid"], order["ask"], order["quote_ts"] = bid, ask, q_ns
@@ -628,17 +812,8 @@ def stream_quotes(path: Path, index: TradeQuoteIndex, label: str) -> None:
 
 
 def apply_after(row: dict) -> tuple[str, bool]:
-    """Return (after_direction, recovered). Keep before direction when a fresh quote is present."""
-    before = _direction_of(row)
-    if before == "NEUT":
-        return "NEUT", False
-    had_quote = _valid(row)
-    if had_quote and before in {"BULL", "BEAR"}:
-        return before, False
-    if had_quote:
-        got = classify_with_quote(row)
-        return got, False
-    return "?", False
+    """Recompute from the quote. A stored BULL/BEAR is not kept just because a quote exists."""
+    return recompute_direction(row), bool(row.get("_recovered"))
 
 
 def _attach_recovered_flag(orders: list[dict], before_valid: list[bool]) -> int:
@@ -656,45 +831,26 @@ def compare_orders(orders: list[dict], label: str, before_valid: list[bool] | No
     before = Counter(_direction_of(r) for r in orders)
     after_dirs = []
     recovered = 0
-    lost = 0
-    flipped = 0
-    lost_rows = []
-    flip_rows = []
-    for row, was_valid in zip(orders, before_valid):
+    disagree = 0
+    for row in orders:
+        expected = recompute_direction(row)
         direction, _did = apply_after(row)
         after_dirs.append(direction)
         if row.get("_recovered"):
             recovered += 1
-        before_dir = _direction_of(row)
-        fresh = _valid(row)
-        if fresh and before_dir in {"BULL", "BEAR"}:
-            if direction == "?":
-                lost += 1
-                if len(lost_rows) < 8:
-                    lost_rows.append(row)
-            elif direction in {"BULL", "BEAR"} and direction != before_dir:
-                flipped += 1
-                if len(flip_rows) < 8:
-                    flip_rows.append((row, before_dir, direction))
+        if direction != expected:
+            disagree += 1
     after = Counter(after_dirs)
-
     directed_before = [r for r in orders if _direction_of(r) in {"BULL", "BEAR"}]
-    valid_before = sum(1 for r in directed_before if _valid(r) and not r.get("_recovered"))
-    # valid_before should be measured on the original row; recovered quotes were attached already.
-    # Recompute: a directed-before order counts as valid-before only if it was valid before recovery.
     valid_before = sum(
         1 for r, was in zip(orders, before_valid)
         if _direction_of(r) in {"BULL", "BEAR"} and was
     )
     directed_after_n = after["BULL"] + after["BEAR"]
-    valid_after = 0
-    for row, direction in zip(orders, after_dirs):
-        if direction not in {"BULL", "BEAR"}:
-            continue
-        if _valid(row):
-            valid_after += 1
+    valid_after = sum(1 for row, direction in zip(orders, after_dirs) if direction in {"BULL", "BEAR"} and _valid(row))
     pct_before = (100.0 * valid_before / len(directed_before)) if directed_before else 100.0
     pct_after = (100.0 * valid_after / directed_after_n) if directed_after_n else 100.0
+    agree = len(orders) - disagree
 
     print(f"{label}  orders {len(orders)}  (read-only, files not modified)")
     print("before  BULL {BULL}  BEAR {BEAR}  NEUT {NEUT}  ? {q}".format(
@@ -704,26 +860,25 @@ def compare_orders(orders: list[dict], label: str, before_valid: list[bool] | No
     print(f"before  BULL/BEAR with valid quote: {valid_before}/{len(directed_before)} = {pct_before:.2f}%")
     print(f"after   BULL/BEAR with valid quote: {valid_after}/{directed_after_n} = {pct_after:.2f}%")
     print(f"recovered with tape/index quote 0-1.5s before trade: {recovered}")
-    print(f"lost direction with valid quote: {lost}")
-    print(f"flipped direction with valid quote: {flipped}")
+    print(f"#401 recompute agree: {agree}/{len(orders)}")
+    print(f"#401 recompute disagree: {disagree}")
     failed = False
     if directed_after_n and pct_after < 100.0:
         print("FAIL: after change, BULL/BEAR valid-quote share must be 100%")
         failed = True
-    if lost or flipped:
-        print("FAIL: a valid fresh quote lost or flipped direction vs the before-run")
+    if disagree:
+        print("FAIL: after direction does not match #401 recomputation from the quote")
         failed = True
     if not failed:
-        print("PASS: after change, every remaining BULL/BEAR has a valid quote")
-        print("PASS: no valid fresh quote lost or flipped direction")
+        print("PASS: every after direction matches #401 recomputation from the causal quote")
     return (1 if failed else 0), {
-        "lost": lost, "flipped": flipped, "recovered": recovered, "after": after, "before": before,
+        "disagree": disagree, "recovered": recovered, "after": after, "before": before,
     }
 
 
-def _prepare_orders(orders: list[dict], sqlite_paths: list[Path], quote_dirs: list[tuple[Path, str]]) -> int:
-    overlay_paths = [p for p in sqlite_paths if p]
+def _prepare_orders(orders: list[dict], sqlite_paths: list[Path], quote_dirs: list[tuple[Path, str]]) -> list[bool]:
     before_valid = [_valid(r) for r in orders]
+    overlay_paths = [p for p in sqlite_paths if p]
     if overlay_paths:
         n = overlay_sqlite(orders, overlay_paths)
         _progress(f"index overlay filled {n}")

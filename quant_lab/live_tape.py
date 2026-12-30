@@ -2192,9 +2192,9 @@ class Tape:
     ) -> dict | None:
         """Snapshot the last quote with ts <= trade_ts at trade receipt, not later processing.
 
-        The live ring keeps ~120s of quotes per contract, indexed by quote_ts.
-        This bounded per-trade record still keeps bid/ask/quote_ts/age_ms so a
-        print processed after the ring window can use the quote from trade time.
+        The live ring keeps about 2s of quotes per contract, indexed by quote_ts.
+        This bounded per-trade record keeps bid/ask/quote_ts/age_ms so a print
+        processed after that window can still use the quote from trade time.
         """
         if not symbol or ns is None or price is None or size is None:
             return None
