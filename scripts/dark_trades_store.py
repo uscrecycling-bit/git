@@ -16,6 +16,7 @@ from live_window import dark_names  # noqa: E402
 
 from quant_lab import alpaca_data as ad  # noqa: E402
 from quant_lab import dark_side_resolve as dsr  # noqa: E402
+from quant_lab.live_flow_view import dark_side_lee_ready  # noqa: E402
 from quant_lab import darkpool_board as db  # noqa: E402
 from quant_lab import live_monitor as lm  # noqa: E402
 from quant_lab import sip_sessions as ss  # noqa: E402
@@ -56,6 +57,12 @@ def _archive_row(symbol: str, p: dict, q: dict | None) -> dict:
         "conditions": p.get("conditions") or [],
     }
     dsr.resolve_row(row, cache=_ARCHIVE_CACHE, session=lm.session(), allow_network=True)
+    if row["prev"] is None and dark_side_lee_ready(row).get("dir") not in ("buy", "sell"):  # 存档口径不变：缺上一笔就往前找
+        for lookback in (dsr.TICK_LOOKBACK_S, dsr.TICK_LOOKBACK_MAX_S, dsr.TICK_LOOKBACK_SESSION_S):
+            tick = dsr.fetch_prev_trade(symbol, at, p["price"], lookback, lm.session(), trade_ns=ns)
+            if tick and tick.get("prev") is not None:
+                row["prev"], row["last_tick_dir"] = float(tick["prev"]), tick.get("last_tick_dir")
+                break
     return row
 
 
@@ -65,7 +72,7 @@ def rows(symbol: str, day: str, bounds) -> list[dict]:
         q = db.prior_quote(symbol, p["time"], lm.session()) or {}
         when = "夜盘" if p["time"] < bounds[0] - db.PRE_OPEN else "盘前" if p["time"] < bounds[0] else "盘后" if p["time"] >= bounds[1] else "盘中"
         resolved = _archive_row(symbol, p, q if q else None)
-        classified = dsr.dark_side(resolved)
+        classified = dark_side_lee_ready(resolved)
         side = {"buy": "偏买", "sell": "偏卖"}.get(classified.get("dir"), "不明")
         bid = classified.get("bid")
         ask = classified.get("ask")

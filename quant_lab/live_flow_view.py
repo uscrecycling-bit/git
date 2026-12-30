@@ -827,6 +827,62 @@ def dark_side(r: dict) -> dict:
     return _classified(base, "unk", "Mid", delayed, "", "")
 
 
+def dark_side_lee_ready(r: dict) -> dict:
+    """云端暗池存档（dark_trades_store）沿用的标准 Lee-Ready，历史口径不变；看盘画面用 dark_side。
+
+    暗池买卖方向（标准 Lee-Ready）：dir ∈ buy / sell / unk，badge ∈ BUY / SELL / ?。
+
+    1. 报价测试：成交前有效 NBBO（bid > 0、ask > 0、ask >= bid）
+       - 高于中间价 → BUY；低于中间价 → SELL
+       - 正好在中间价 → 进入 tick 规则
+       - dir_source=quote，dir_confidence=high
+    2. tick 规则（正好在中间价，或报价缺失 / 无效 / 交叉盘）：
+       与成交时刻之前最近一笔不同成交价 prev 比
+       - price > prev → BUY · Tick+；price < prev → SELL · Tick-
+       - 零涨跌沿用 last_tick_dir（上一非零 tick）
+       - 没有 prev 时，可用已保存的 tick_side
+       - dir_source=tick，dir_confidence=inferred
+    3. 不用前一日收盘价强行给方向。分不出才 ?（正好中间价时标 Mid）
+    延迟 / 乱序上报照常判方向，只额外标 delayed=True。旧的 side 字段不作为依据。
+    """
+    bid, ask = dark_quote(r)
+    got = nbbo.nbbo_score(r.get("price"), bid, ask)
+    base = {"nbbo_pos": got["nbbo_pos"], "spread_pct": got["spread_pct"], "wide_spread": bool(got["wide_spread"]),
+            "bid": _fnum(bid), "ask": _fnum(ask)}
+    # 延迟 / 乱序上报也照常做方向分析（报价测试 → tick 规则），只额外标 delayed=True 显示 Delayed 标签
+    delayed = dark_delayed(r)
+    price, b, a = _fnum(r.get("price")), _fnum(bid), _fnum(ask)
+    at_mid = False
+    if price is not None and b is not None and a is not None and b > 0 and a > 0 and a >= b:
+        mid = (a + b) / 2
+        if a > b and price >= a:
+            return _classified(base, "buy", "Ask", delayed, "quote", "high")
+        if a > b and price <= b:
+            return _classified(base, "sell", "Bid", delayed, "quote", "high")
+        if abs(price - mid) > 1e-9:
+            if price > mid:
+                return _classified(base, "buy", "Ask" if a == b else "Near Ask", delayed, "quote", "high")
+            return _classified(base, "sell", "Bid" if a == b else "Near Bid", delayed, "quote", "high")
+        at_mid = True
+    prev = _fnum(r.get("prev"))
+    if prev is None:
+        prev = _fnum(r.get("prev_price"))
+    tick = None
+    if price is not None and prev is not None and prev > 0 and abs(price - prev) > 1e-9:
+        tick = "buy" if price > prev else "sell"
+    elif price is not None and prev is not None and abs(price - prev) <= 1e-9 and r.get("last_tick_dir") in ("buy", "sell", "bull", "bear"):
+        tick = "buy" if r.get("last_tick_dir") in ("buy", "bull") else "sell"
+    elif r.get("last_tick_dir") in ("buy", "sell", "bull", "bear") and (prev is None or (price is not None and abs(price - prev) <= 1e-9)):
+        tick = "buy" if r.get("last_tick_dir") in ("buy", "bull") else "sell"
+    elif r.get("tick_side") in ("bull", "bear", "buy", "sell"):
+        tick = "buy" if r.get("tick_side") in ("bull", "buy") else "sell"
+    if tick == "buy":
+        return _classified(base, "buy", "Tick+", delayed, "tick", "inferred")
+    if tick == "sell":
+        return _classified(base, "sell", "Tick-", delayed, "tick", "inferred")
+    return _classified(base, "unk", "Mid" if at_mid else "", delayed, "", "")
+
+
 def dark_side_final(r: dict) -> bool:
     """方向已经不会再变：有有效报价，或是本来就不判断的单。这样的行不用再查网络。"""
     b, a = (_fnum(x) for x in dark_quote(r))
