@@ -8,6 +8,6 @@
 | 数学模块归档 | `g_math01_institutional_flow.json` 等 | 各模块独立 JSON，避免并行冲突 |
 | 数学库清单 | `math_kb_manifest.json`、`math_kb.sqlite` | 追加式数学库 |
 | 金融软件工程课程 | `bot_financial_software_engineering_curriculum_2026-12-27.md` | DEV01–DEV28，旧路径保留 |
-| **计算机科学** | [`计算机科学/`](计算机科学/README.md) | BOT 核心能力：编程、程序开发、网页、数据库/系统、数学基础、人工智能 |
+| **计算机科学** | [`计算机科学/`](计算机科学/README.md) | BOT 核心能力目录。真考试和每周资料见 `data/computer_science/` |
 
 计算机科学板块观察、0 票、`PRODUCTION_WEIGHT = 0.0`。只读加载：`knowledge_learning.skb_cs.load_cs_section`。

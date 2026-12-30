@@ -26,6 +26,9 @@ def test_cs_section_loads_six_entries_and_legacy_curriculum():
     assert loaded["manifest"]["knowledge_index_written"] is False
     assert loaded["manifest"]["scorecard"]["workflow_enabled"] is False
     assert (ROOT / LEGACY_CURRICULUM).is_file()
+    exam_rel = loaded["manifest"]["exam_board_path"]
+    assert (ROOT / exam_rel).is_file()
+    assert "cs01" in (ROOT / exam_rel).read_text(encoding="utf-8")
     curriculum = (ROOT / LEGACY_CURRICULUM).read_text(encoding="utf-8")
     assert "DEV01" in curriculum and "DEV28" in curriculum
     link = (SECTION / "软件工程课程.md").read_text(encoding="utf-8")
@@ -64,5 +67,8 @@ def test_loader_fails_when_an_entry_file_is_missing(tmp_path):
     curriculum = tmp_path / LEGACY_CURRICULUM
     curriculum.parent.mkdir(parents=True, exist_ok=True)
     curriculum.write_text("DEV01\n", encoding="utf-8")
+    exam = tmp_path / manifest["exam_board_path"]
+    exam.parent.mkdir(parents=True, exist_ok=True)
+    exam.write_text("cs01\n", encoding="utf-8")
     with pytest.raises(CsSectionError, match="未读到课文"):
         load_cs_section(tmp_path)

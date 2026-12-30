@@ -97,6 +97,12 @@ def load_cs_section(root: Path | None = None) -> dict:
     if not curriculum_path.is_file():
         raise CsSectionError(f"未读到原软件工程课程 {curriculum_rel}")
 
+    exam_rel = manifest.get("exam_board_path")
+    if exam_rel:
+        exam_path = base / exam_rel
+        if not exam_path.is_file():
+            raise CsSectionError(f"未读到考试板块 {exam_rel}")
+
     scorecard = manifest.get("scorecard") or {}
     if scorecard.get("workflow_enabled") is not False:
         raise CsSectionError("成绩单只定义，workflow_enabled 必须是 false")
