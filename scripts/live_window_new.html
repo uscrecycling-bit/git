@@ -36,7 +36,7 @@ select,input{min-height:44px;border:1px solid #2a3547;border-radius:10px;backgro
 .no{padding:14px 16px;color:var(--mut)}.more{width:100%;min-height:44px;border:0;border-top:1px solid var(--line);background:none;color:var(--gold)}
 .go{border:0;background:none;padding:0 4px;min-height:44px;color:var(--gold)}
 #ai{height:calc(100dvh - 130px);display:block;width:100%;border:0;background:#fff0}
-.foot{padding:10px 16px;font-size:11px;color:#66758c}
+.say{padding:4px 16px 9px;font-size:14.5px;font-weight:600;line-height:1.45}.foot{padding:10px 16px;font-size:11px;color:#66758c}
 @media(min-width:1000px){
 #app{grid-template:"top top top" auto "nav main aside" 1fr/170px minmax(0,1fr) 340px}#top{padding:8px 18px}
 nav{position:sticky;top:46px;align-self:start;height:calc(100vh - 46px);grid-template-columns:1fr;grid-auto-rows:36px;border:0;border-right:1px solid var(--line);background:#0e141e;padding-top:6px}nav button{min-height:36px;text-align:left;padding:0 18px}nav [aria-current=page]{background:#1a2433}
@@ -124,14 +124,17 @@ function strikes(t,compact){const f=E('div'),d=OI[t]&&OI[t].d;needOI(t);if(!d)re
  const now=spot(t)[0]||d.spot,top=e.strikes.slice().sort((a,b)=>Math.max(b[1],b[2])-Math.max(a[1],a[2])).slice(0,compact?10:14).concat(e.strikes.filter(k=>k[0]===e.put_wall||k[0]===e.call_wall));
  const ks=[...new Map(top.map(k=>[k[0],k])).values()].sort((a,b)=>b[0]-a[0]),mx=Math.max(1,...ks.map(k=>Math.max(k[1],k[2])));
  f.append((()=>{const h=E('div','kr',E('div','','空单 Put'),E('strong','',''),E('div','','多单 Call'));h.firstChild.style.color='var(--dn)';h.lastChild.style.color='var(--up)';return h})());let drawn=false;const line=()=>{if(!drawn){drawn=true;f.append(E('div','px','现价 '+px2(now)))}};
- for(const k of ks){if(now&&k[0]<now)line();const l=E('div','',''),r=E('div','',''),a=E('i'),b=E('i');a.style.width=k[1]/mx*100+'px';b.style.width=k[2]/mx*100+'px';if(k[0]===e.put_wall)l.append(E('b','dn','Put 墙'));l.append(lots(k[1]),a);r.append(b,lots(k[2]));if(k[0]===e.call_wall)r.append(E('b','up','Call 墙'));f.append(E('div','kr'+(k[0]===e.put_wall||k[0]===e.call_wall?' w':''),l,E('strong','',num(k[0])),r))}
- line();f.append(E('div','foot',`${md(e.exp)} 到期，万张。${oiDay(d)}。只列持仓最多的价位。`));return f}
+ for(const k of ks){if(now&&k[0]<now)line();const l=E('div','',''),r=E('div','',''),a=E('i'),b=E('i');a.style.width=k[1]/mx*100+'px';b.style.width=k[2]/mx*100+'px';if(k[0]===e.put_wall)l.append(E('b','dn','最多'));l.append(lots(k[1]),a);r.append(b,lots(k[2]));if(k[0]===e.call_wall)r.append(E('b','up','最多'));f.append(E('div','kr'+(k[0]===e.put_wall||k[0]===e.call_wall?' w':''),l,E('strong','',num(k[0])),r))}
+ line();f.append(E('div','foot',`${md(e.exp)} 到期，万张。${oiDay(d)}。左边是空单（Put），右边是多单（Call），中间是价位。只列最多的价位。`));return f}
 function wallsOf(t){const w=((S&&S.oi_walls)||{}).walls||{};return w[t]||{}}
 function pageStock(){const f=E('div'),t=tick,[p,c]=spot(t),w=wallsOf(t);const s=E('select');s.setAttribute('aria-label','换股票');for(const x of [...new Set([t,...watch()])])s.append(new Option(x,x));s.value=t;s.onchange=()=>{tick=s.value;exp='';mem.set('tick',tick);draw(true)};
  const h=E('div','hd',s,E('b','',px2(p)),chg(c));h.style.justifyContent='flex-start';h.style.alignItems='center';h.children[1].style.fontSize='18px';f.append(h);
  const vs=orders().filter(v=>v.tk===t),[b,r]=sides(vs),far=(x,l)=>x==null||!p?'没有数据':(x>=p?'高 ':'低 ')+Math.abs((x/p-1)*100).toFixed(1)+'%';
- f.append(E('div','w3',E('div','',E('div','sm dn','Put 墙，支撑'),E('div','v',num(w.put_wall)),E('div','sm',far(w.put_wall))),E('div','',E('div','sm up','Call 墙，压力'),E('div','v',num(w.call_wall)),E('div','sm',far(w.call_wall))),E('div','',E('div','sm','今天单腿'),E('div','up b','多 '+usd(b)),E('div','dn b','空 '+usd(r)))));
- f.append(fold('k','每个价位的持仓','',()=>strikes(t)));
+ const say=[];if(p){if(w.put_wall!=null&&w.put_wall<=p)say.push('跌到 '+num(w.put_wall)+' 附近可能有人接');if(w.call_wall!=null&&w.call_wall>=p)say.push('涨到 '+num(w.call_wall)+' 附近可能涨不动')}
+ const lean=b+r>0?(b>=r*1.5?'今天的大单偏多。':r>=b*1.5?'今天的大单偏空。':'今天的大单多空差不多。'):'今天没有分得清方向的大单。';
+ f.append(E('div','say',(say.length?say.join('，')+'。':'')+lean));
+ f.append(E('div','w3',E('div','',E('div','sm dn','下面支撑（Put 墙）'),E('div','v',num(w.put_wall)),E('div','sm',far(w.put_wall))),E('div','',E('div','sm up','上面压力（Call 墙）'),E('div','v',num(w.call_wall)),E('div','sm',far(w.call_wall))),E('div','',E('div','sm','今天的大单'),E('div','up b','多 '+usd(b)),E('div','dn b','空 '+usd(r)))));
+ f.append(fold('k','还没平仓的单子在哪','红=空单，绿=多单，越长越多',()=>strikes(t)));
  f.append(fold('so','今天的大单',`多 ${usd(b)}，空 ${usd(r)}`,()=>{const x=E('div'),l=pickOrders(vs,'m1');if(!l.length)return none('今天还没有大单');for(const v of l.slice(0,30))x.append(goldRow(v));if(l.length>30)x.append(E('div','foot',`只列最新 30 笔，共 ${l.length} 笔`));return x}));
  const lv=((S&&S.dark_total)||[]).find(x=>x.ticker===t);f.append(fold('sd','暗池',lv&&lv.top_levels&&lv.top_levels[0]?px2(lv.top_levels[0].price)+' 最多':'没有数据',()=>lv?levels([lv],5):none(),false));return f}
 function calTable(t){const es=t.expiries.filter(e=>e.put_oi+e.call_oi>=1e3),big=new Set(es.slice().sort((a,b)=>b.put_oi+b.call_oi-a.put_oi-a.call_oi).slice(0,8).map(e=>e.exp)),mx=es.reduce((m,e)=>Math.max(m,e.put_oi+e.call_oi),0);
@@ -169,7 +172,7 @@ let aiNode=null;function pageAI(){if(!aiNode){const i=E('iframe');i.id='ai';i.ti
 const wide=matchMedia('(min-width:1000px)');
 function sideBar(){const f=document.createDocumentFragment(),w=((S&&S.oi_walls)||{}).walls||{},ts=watch();
  f.append(fold('r1','Call / Put 墙','',()=>{const r=ts.filter(t=>w[t]&&(w[t].call_wall||w[t].put_wall));return r.length?table([{n:'股票',w:'22%'},{n:'Put 墙',w:'25%'},{n:'现价',w:'28%'},{n:'Call 墙',w:'25%'}],r.map(t=>({v:[E('b','',t),E('span','dn',num(w[t].put_wall)),px2(spot(t)[0]),E('span','up',num(w[t].call_wall))]}))):none()}));
- if(page!=='s')f.append(fold('r2',tick+' 每个价位的持仓','',()=>strikes(tick,true)));
+ if(page!=='s')f.append(fold('r2',tick+' 没平仓的单子在哪','',()=>strikes(tick,true)));
  if(page!=='c'){needCal();const t=cal&&cal.tickers.find(x=>x.ticker===tick);f.append(fold('r3',tick+' 多空日历',t?calNote(t):'',()=>t?calTable(t):none()))}
  if(page!=='d')f.append(fold('r4','暗池','最新在上',()=>{const l=((S&&S.dark)||[]).slice().sort((a,b)=>b.ns-a.ns);return l.length?darkRows(l,14):none()}));return f}
 /* ---------- 状态 ---------- */
