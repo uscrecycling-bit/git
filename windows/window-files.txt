@@ -19,6 +19,7 @@ quant_lab/quote_coverage.py
 quant_lab/stream_health.py
 quant_lab/nbbo_archive.py
 quant_lab/live_record_io.py
+quant_lab/live_package.py
 quant_lab/live_flow_view.py
 quant_lab/dark_side_resolve.py
 quant_lab/recorder_nbbo.py

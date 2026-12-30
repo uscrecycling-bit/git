@@ -88,7 +88,7 @@ def test_midpoint_skew_and_tick_rule_classify_single_leg(tmp_path):
     assert tape.classify_single_leg(row) == "bear"
     row["price"] = 196.8
     row["prev"] = 196.5
-    assert tape.classify_single_leg(row) == "bull"
+    assert tape.classify_single_leg(row) == "mid"  # tick 只作备注，中间价不定向
     row["prev"] = None
     tape.opt_prints[symbol] = []
     assert tape.classify_single_leg(row) == "mid"

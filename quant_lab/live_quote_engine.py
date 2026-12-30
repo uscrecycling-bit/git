@@ -9,7 +9,7 @@ import time
 
 import pandas as pd
 
-from quant_lab.live_nbbo import QUOTE_HISTORY_MAX, append_quote_history, ticker_of_contract
+from quant_lab.live_nbbo import QUOTE_HISTORY_MAX, append_quote_history, quote_valid_for_direction, ticker_of_contract
 from quant_lab.ocim_v3.constants import PRODUCTION_WEIGHT
 from quant_lab.opra_live_stream import OpraLiveStream, ws_enabled
 from quant_lab.option_quote_backfill import (
@@ -29,6 +29,8 @@ from quant_lab.quote_slot_allocator import QuoteSlotAllocator, slot_budget
 assert PRODUCTION_WEIGHT == 0.0
 
 QUOTE_RING_MAX_CONTRACTS = 2500
+QUOTE_WATCH_MAX = 2500
+QUOTE_WATCH_IDLE_NS = 15 * 60 * 1_000_000_000  # drop a watched contract after 15 idle minutes
 QUOTE_PRUNE_EVERY_S = 10.0  # 清点报价本要扫全部合约，不能每来一条报价就做一次
 COVERAGE_RING = 20_000
 
@@ -135,10 +137,17 @@ class LiveQuoteEngine:
         bid = ask = q_ns = None
         lag = None
         usable = False
+        if quote is None:
+            captured = tape.captured_trade_quote(
+                trade.get("symbol"), item["ns"], trade.get("price"), trade.get("size")
+            ) if hasattr(tape, "captured_trade_quote") else None
+            if captured:
+                quote = {"bid": captured[0], "ask": captured[1], "quote_ts": captured[2], "quote_source": "ws"}
+                source = SOURCE_LIVE_WS
         if quote and quote.get("bid") is not None and quote.get("ask") is not None and quote.get("quote_ts") is not None:
             bid, ask, q_ns = float(quote["bid"]), float(quote["ask"]), int(quote["quote_ts"])
             lag = quote_lag_ms(item["ns"], q_ns)
-            usable = usable_for_direction(item["ns"], q_ns)
+            usable = quote_valid_for_direction(bid, ask, q_ns, item["ns"])
             source = short_quote_source(quote.get("quote_source") or source)
         # One write. Direction uses the quote only inside the lag gate.
         if hasattr(tape, "ocim01") and tape.ocim01 is not None:
@@ -209,6 +218,7 @@ class LiveQuoteEngine:
         except Exception:
             root_of = {}
         self.allocator.set_context(day=getattr(tape, "opt_day", None), spots=spots, root_of=root_of)
+        self._restore_big_contracts(tape)
         seeds = []
         try:
             seeds.extend(list(getattr(tape, "prewarmed", ()) or ()))
@@ -217,6 +227,23 @@ class LiveQuoteEngine:
             pass
         if seeds:
             self.allocator.seed(seeds)
+
+    def _restore_big_contracts(self, tape) -> None:
+        """把当天已经显示的大单合约交给名额分配；笔数没变就不重算。"""
+        try:
+            store = tape.options
+            sign = (getattr(tape, "opt_day", None), len(store.rows))
+            if sign == getattr(self, "_big_sign", None):
+                return
+            self._big_sign = sign
+            money: dict[str, float] = {}
+            for row in store.all():
+                symbol = row.get("symbol")
+                if symbol and not row.get("_companion"):
+                    money[symbol] = money.get(symbol, 0.0) + float(row.get("money") or 0.0)
+            self.allocator.restore_big(money)
+        except Exception:  # noqa: BLE001 - 恢复不了就照旧，由新成交慢慢补
+            pass
 
     def rotate_and_sync(self) -> None:
         self.refresh_context()
@@ -300,9 +327,11 @@ class LiveQuoteEngine:
             "dropped_quotes": 0,
             "dropped_trades": 0,
         }
+        subs = self.stream.quote_subscription_stats() if hasattr(self.stream, "quote_subscription_stats") else {}
         return {
             **slots,
             **back,
+            **subs,
             "live_quote_coverage_pct": live_pct,
             "backfill_coverage_pct": back_pct,
             "option_quote_coverage": pct,
@@ -360,7 +389,7 @@ class LiveQuoteEngine:
                 bid, ask, q_ns = float(quote.get("bid")), float(quote.get("ask")), int(quote.get("quote_ts"))
             except (TypeError, ValueError):
                 continue
-            if bid > 0 and ask > 0:
+            if bid >= 0 and ask > bid:
                 good.append((symbol, bid, ask, q_ns, quote.get("bid_size"), quote.get("ask_size")))
         if not good:
             return
@@ -412,8 +441,19 @@ class LiveQuoteEngine:
             return
         live = False
         try:
+            attached = None
+            if trade.get("causal_bid") is not None:
+                attached = {
+                    "bid": trade.get("causal_bid"),
+                    "ask": trade.get("causal_ask"),
+                    "quote_ts": trade.get("causal_quote_ts"),
+                    "quote_received_at": trade.get("causal_quote_received_at"),
+                }
+            tape.capture_trade_causal_quote(symbol, int(ns), float(price), float(size), attached=attached)
             # 全市场成交大多不在报价本里：先看有没有，再去抢锁。
-            live = symbol in tape.quotes and tape.lookup_causal_quote(symbol, int(ns)) is not None
+            live = tape.captured_trade_quote(symbol, int(ns), float(price), float(size)) is not None
+            if not live:
+                live = symbol in tape.quotes and tape.lookup_causal_quote(symbol, int(ns)) is not None
         except Exception:
             live = False
         try:
@@ -521,12 +561,15 @@ class LiveQuoteEngine:
     def _bound_quote_rings_unlocked(self) -> None:
         tape = self.tape
         quotes = tape.quotes
-        if len(quotes) <= QUOTE_RING_MAX_CONTRACTS:
-            return
         now = time.monotonic()
         if now < self._next_prune_at:
             return
         self._next_prune_at = now + QUOTE_PRUNE_EVERY_S
+        expire = getattr(tape, "expire_quote_watch", None)
+        if callable(expire):
+            expire()
+        if len(quotes) <= QUOTE_RING_MAX_CONTRACTS:
+            return
         keep = set(self.allocator.current())
         keep.update(getattr(tape, "quote_watch", ()) or ())
         extras = [sym for sym in list(quotes) if sym not in keep]

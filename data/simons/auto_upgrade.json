@@ -1,5 +1,5 @@
 {
-  "enabled": true,
+  "enabled": false,
   "说明": "SEE 自动训练、冠军/挑战者评估、试用转正及回滚总开关（用户最新选择 B：按既定门槛全自动，无需聊天审批）。关闭后立即停止升级与回滚。自动化只改选股评分权重，不下单。",
   "可自动修改": [
     "选股评分层权重"
@@ -31,5 +31,6 @@
   "历史已验证因子": [
     "价值因子"
   ],
-  "AQMRE闸门": "2026-12-07：新因子须先走完 AQMRE 验证线（data/research/test_registry.csv 晋级资格 + 封存段复核，research_protocol.cleared_for_promotion），否则 SEE 不会开始试用；“历史已验证因子”在 AQMRE 之前已用统一回测验证，豁免。"
+  "AQMRE闸门": "2026-12-07：新因子须先走完 AQMRE 验证线（data/research/test_registry.csv 晋级资格 + 封存段复核，research_protocol.cleared_for_promotion），否则 SEE 不会开始试用；“历史已验证因子”在 AQMRE 之前已用统一回测验证，豁免。",
+  "关闭记录": "2026-12-30 用户在聊天中说“取消掉全部取消”，Claude 关闭自动升级/回滚。恢复：改回 true。"
 }
