@@ -88,5 +88,9 @@ def test_page_markup_filters_card_polish():
     assert "只看这只票" in html and 'id="ov"' in html
     assert "tkLink(r.ticker)" in html
     assert "position:sticky" in html and 'id="stickynav"' in html
-    assert "tabular-nums" in html and "big10" in html
+    assert "tabular-nums" in html
+    # Unusual rows replaced the legacy big10 class; keep both market highlights.
+    assert "#olist tr.orow.unusual td" in html and "#dlist tr.drow.unusual td" in html
+    assert "(r.unusual?' unusual':'')" in html
+    assert "(unusual?' unusual':'')" in html
     assert "<\\/script>" not in html

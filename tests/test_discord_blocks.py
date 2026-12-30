@@ -31,6 +31,11 @@ def test_broken_report_is_not_sent():
             db.build(bad)
 
 
-def test_default_is_print_only(monkeypatch):
+def test_default_is_print_only(monkeypatch, tmp_path, capsys):
+    report = tmp_path / "report.md"
+    report.write_text(T, encoding="utf-8")
+    monkeypatch.setattr(db, "REPORT", report)
+    monkeypatch.setenv("DISCORD_WEBHOOK_URL", "https://example.invalid/webhook")
     monkeypatch.setattr(db.urllib.request, "urlopen", lambda *a, **k: (_ for _ in ()).throw(AssertionError("不应发送")))
     assert db.main([]) == 0
+    assert db.build(T) in capsys.readouterr().out

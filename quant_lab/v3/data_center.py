@@ -7,6 +7,7 @@ and `data/forecast/spy_oos.csv`) — NEVER creates a second database or duplicat
 """
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import datetime, timezone
 import hashlib
 import json
@@ -16,7 +17,7 @@ from typing import Any
 
 import pandas as pd
 
-from apps.sqrc_quant_bot.data import Dataset, RepositoryReader, normalize_symbol
+from apps.sqrc_quant_bot.data import Dataset, RepositoryReader, _quality_status, normalize_symbol
 
 from .contracts import DataQuality, DataSnapshot, SnapshotBundle, utc_now_iso
 
@@ -179,9 +180,32 @@ class DataCenterAdapter:
         )
         return snap, frame
 
-    def load_flow(self, symbol: str) -> tuple[DataSnapshot, pd.DataFrame | None]:
+    def load_flow(self, symbol: str, as_of: str | None = None) -> tuple[DataSnapshot, pd.DataFrame | None]:
         sym = normalize_symbol(symbol)
         ds = self.reader.flow(sym)
+        # A daily source can publish ahead of the price snapshot. Replay only
+        # observed historical rows, never relabel a later day's flow as earlier.
+        if as_of and ds.as_of and ds.as_of[:10] > as_of[:10]:
+            frame = ds.frame
+            date_col = next((c for c in ("日期", "Date", "date") if frame is not None and c in frame), None)
+            if date_col is not None:
+                dates = pd.to_datetime(frame[date_col], errors="coerce")
+                frame = frame.loc[dates.notna() & (dates <= pd.Timestamp(as_of[:10]))].copy()
+            else:
+                frame = None
+            if frame is not None and not frame.empty:
+                observed = [pd.Timestamp(value).date() for value in frame[date_col]]
+                last = max(observed).isoformat()
+                replay_close = datetime.fromisoformat(as_of[:10] + "T23:59:59+00:00")
+                try:
+                    status, detail = _quality_status(observed, now=replay_close)
+                except ImportError:
+                    status, detail = "calendar_unavailable", "缺少交易日历库"
+                ds = replace(ds, frame=frame, as_of=last, status=status,
+                             detail=detail + f"；回放截至 {as_of[:10]}，排除未来行")
+            else:
+                ds = replace(ds, frame=None, as_of=None, status="missing",
+                             detail=ds.detail + f"；截至 {as_of[:10]} 无可用历史行")
         payload: dict[str, Any] = {}
         missing: list[str] = []
         coverage = 0.0
@@ -458,28 +482,44 @@ class DataCenterAdapter:
     def load_bundle(self, symbol: str) -> SnapshotBundle:
         sym = normalize_symbol(symbol)
         kline_snap, kline_df = self.load_kline(sym)
-        flow_snap, flow_df = self.load_flow(sym)
+        flow_snap, flow_df = self.load_flow(sym, as_of=kline_snap.as_of)
         sent_snap, sent_df = self.load_sentiment(sym)
         val_snap, val_df = self.load_valuation(sym)
         opt_snap, opt_df = self.load_options(sym)
         mkt_snap, mkt_raw = self.load_market_context()
+        snapshots = {
+            "kline": kline_snap, "flow": flow_snap, "sentiment": sent_snap,
+            "valuation": val_snap, "options_unusual": opt_snap, "market_context": mkt_snap,
+        }
+        raw_frames = {
+            "kline": kline_df, "flow": flow_df, "sentiment": sent_df,
+            "valuation": val_df, "options_unusual": opt_df, "market_context": mkt_raw,
+        }
+        cutoff = kline_snap.as_of
+        if cutoff:
+            for name, snap in snapshots.items():
+                if name == "kline":
+                    continue
+                if snap.as_of and snap.as_of[:10] > cutoff[:10]:
+                    # No historical reconstruction from a latest-only snapshot.
+                    snapshots[name] = replace(
+                        snap, as_of=None, event_time=None, available_at=None,
+                        payload={}, content_hash="", snapshot_id="",
+                        quality=DataQuality("missing", 0.0, (name,),
+                                            f"快照日期 {snap.as_of} 晚于日线 {cutoff}，排除未来数据"),
+                    )
+                    raw_frames[name] = None
+            # AAII has an independent observation date inside the sentiment payload.
+            sent = snapshots["sentiment"]
+            aaii_day = (sent.payload.get("aaii") or {}).get("as_of")
+            if aaii_day and aaii_day[:10] > cutoff[:10]:
+                snapshots["sentiment"] = replace(
+                    sent, payload={k: v for k, v in sent.payload.items() if k != "aaii"},
+                    content_hash="", snapshot_id="",
+                )
         return SnapshotBundle(
             instrument_id=self.instrument_id_for(sym),
             symbol=sym,
-            snapshots={
-                "kline": kline_snap,
-                "flow": flow_snap,
-                "sentiment": sent_snap,
-                "valuation": val_snap,
-                "options_unusual": opt_snap,
-                "market_context": mkt_snap,
-            },
-            raw_frames={
-                "kline": kline_df,
-                "flow": flow_df,
-                "sentiment": sent_df,
-                "valuation": val_df,
-                "options_unusual": opt_df,
-                "market_context": mkt_raw,
-            },
+            snapshots=snapshots,
+            raw_frames=raw_frames,
         )
