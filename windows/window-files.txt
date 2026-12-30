@@ -1,5 +1,6 @@
 quant_lab/__init__.py
 quant_lab/alpaca_data.py
+quant_lab/alpaca_options.py
 quant_lab/darkpool_board.py
 quant_lab/darkpool_direction.py
 quant_lab/live_monitor.py
@@ -41,8 +42,10 @@ quant_lab/ocim_v3/sidecar.py
 quant_lab/ocim_v3/templates.py
 quant_lab/ocim_v3/types.py
 scripts/live_window.py
+scripts/refresh_gex_walls.py
 scripts/dark_dir_backfill.py
 scripts/live_window.html
+scripts/live_window_new.html
 scripts/crypto_recorder.py
 scripts/crypto_archive.py
 scripts/nbbo_archive.py

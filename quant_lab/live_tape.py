@@ -1313,8 +1313,9 @@ def dark_top_levels(rows: list[dict], spot: float | None = None, limit: int = 5)
     return out[:limit]
 
 
-def _repeat_keys(o: dict) -> set[tuple]:
-    return {(o["ticker"], str(l.get("exp") or ""), float(l.get("strike") or 0.0), str(l.get("right") or "")) for l in o.get("legs") or []}
+def _repeat_keys(o: dict) -> list[tuple]:
+    # 固定按合约排序：用无序集合时，多条腿的单子每次开机可能显示不同的连击箭头
+    return sorted({(o["ticker"], str(l.get("exp") or ""), float(l.get("strike") or 0.0), str(l.get("right") or "")) for l in o.get("legs") or []})
 
 
 def _same_direction(a: dict, b: dict) -> bool:
@@ -1412,7 +1413,7 @@ def _wall_entry(ticker: str, spot, net_gex, flip, call_wall, put_wall, as_of, so
             "as_of": str(as_of or ""), "source": source}
 
 
-def load_gex_walls(root) -> dict[str, dict]:
+def load_gex_walls(root, use_cache: bool = True) -> dict[str, dict]:
     """读仓库里已有的免费期权墙数据，不联网、不花钱。任何文件缺失或损坏都跳过，绝不让窗口出错。
 
     优先级（同一标的取日期最新的）：
@@ -1436,7 +1437,7 @@ def load_gex_walls(root) -> dict[str, dict]:
 
     try:
         p = root / "data" / GEX_JSON
-        if p.is_file():
+        if use_cache and p.is_file():
             doc = _json.loads(p.read_text(encoding="utf-8-sig"))
             walls = doc.get("walls", doc) if isinstance(doc, dict) else {}
             day = doc.get("as_of", "") if isinstance(doc, dict) else ""
@@ -1878,6 +1879,9 @@ class Tape:
         self._dark_slim_cache: tuple | None = None
         self._on_display_update = None
         self._combined_row_ids: set[int] = set()
+        self._combine_cost = 0.0
+        self._pair_memo: dict[tuple, list[tuple[int, ...]]] = {}
+        self._companion_ids: dict[tuple, int] = {}
         self._combine_lock = threading.RLock()
         self.bad_orders: dict = {}  # 处理出错、没能完整显示的单子
         self._orders_by_sym: dict[str, list[dict]] = defaultdict(list)
@@ -1910,6 +1914,7 @@ class Tape:
         self.volume: dict[str, float] = {}
         self.oi: dict[str, float] = {}
         self.orders, self.tickets, self.made, self.cache = [], {}, (-1, 0.0, -1), {}
+        self._pair_memo, self._companion_ids = {}, {}
         self.market_ns = 0
         self.lag: deque = deque(maxlen=200)
         self.opt_prints: dict[str, list[tuple[int, float]]] = {}  # 每个期权合约 ≥20 万的成交 (ns, price)，供单腿 tick 规则
@@ -2474,7 +2479,39 @@ class Tape:
 
         收数据循环、画面发布都会调用；同一时间只让一个线程做，否则后写的旧结果会盖掉刚加的新单。"""
         with self._combine_lock:
+            began, before = time.time(), self.made
             self._combine_unlocked()
+            if self.made is not before:
+                self._combine_cost = time.time() - began
+
+    def _pair_ids(self, rows: list[dict], spots: dict) -> list[tuple[int, ...]]:
+        """配对结果只取每组的单号。先按股票、再按“隔开超过配对窗口”切成小段：
+        不同段本来就不会配到一起，没变的段直接用上次的结果，只重算有新单的那一段。"""
+        from quant_lab.ocim_v3.constants import PAIR_WINDOW_MS
+        from quant_lab.ocim_v3.live import pair_rows
+        gap = PAIR_WINDOW_MS * 1_000_000
+        by_ticker: dict[str, list[dict]] = defaultdict(list)
+        for r in rows:
+            by_ticker[str(r.get("ticker") or "")].append(r)
+        old, memo, out = self._pair_memo, {}, []
+        for ticker, group in by_ticker.items():
+            group.sort(key=lambda r: int(r.get("ns") or 0))
+            start = 0
+            for i in range(1, len(group) + 1):
+                if i < len(group) and int(group[i].get("ns") or 0) - int(group[i - 1].get("ns") or 0) <= gap:
+                    continue
+                part = group[start:i]
+                start = i
+                # 配对只看合约、张数、时间和成交代码，不看报价
+                key = tuple((r["id"], r.get("symbol"), r.get("exp"), r.get("strike"), r.get("right"),
+                             r.get("size"), r.get("ns"), r.get("codes"), bool(r.get("multi"))) for r in part)
+                got = old.get(key)
+                if got is None:
+                    got = [tuple(int(p.print_id) for p in g.prints) for g in pair_rows(part, spots)]
+                memo[key] = got
+                out.extend(got)
+        self._pair_memo = memo
+        return out
 
     def _combine_unlocked(self) -> None:
         unk_quote_gen = int(getattr(self, "_unk_quote_gen", 0))
@@ -2485,7 +2522,8 @@ class Tape:
         unk_dirty = made_unk_quotes != unk_quote_gen
         if not options_dirty and not unk_dirty:
             return
-        min_gap = 0.05 if options_dirty else 1.0
+        # 上次算了多久，就至少歇两倍时间（最多 2 秒），开盘收盘单子再密也给收单留出空档
+        min_gap = max(0.05 if options_dirty else 1.0, min(2.0, 2.0 * self._combine_cost))
         if made_at > 0.0 and time.time() - made_at < min_gap:
             return
         self.made = (self.options.changed, time.time(), unk_quote_gen)
@@ -2575,17 +2613,17 @@ class Tape:
             single_rows = [r for r in rows if not r.get("multi")]
             spots = {t: self.latest_spot(t) for t in {r["ticker"] for r in pair_src}}
             try:
-                from quant_lab.ocim_v3.live import pair_rows
-                paired = pair_rows(pair_src, spots) if pair_src else []
+                paired = self._pair_ids(pair_src, spots) if pair_src else []
             except Exception:
                 paired = []
             used_display = set()
             if paired:
-                for group in paired:
-                    legs = [by_id[int(p.print_id)] for p in group.prints if int(p.print_id) in by_id]
+                for ids in paired:
+                    legs = [by_id[i] for i in ids if i in by_id]
                     display_legs = [x for x in legs if not x.get("_companion")]
                     if display_legs:
-                        groups[("v3", group.group_id, tuple(sorted(x["id"] for x in legs)))] = legs
+                        # 不用配对的流水号做钥匙：前面多一组，后面全部移位，算好的单子会整份作废重算
+                        groups[("v3", tuple(sorted(x["id"] for x in legs)))] = legs
                         used_display.update(x["id"] for x in display_legs)
                 for r in multi_rows:
                     if r["id"] not in used_display:
@@ -2601,6 +2639,8 @@ class Tape:
         cache, out = {}, []
         for k, legs in groups.items():
             mark = tuple((x["id"], x["side"], x["deep"], x["q"][0], x["q"][2] if len(x["q"]) > 2 else None) for x in legs)
+            if k[0] == "v3":  # 组合的判断还看这些，任何一项变了都要重算
+                mark += tuple((x["q"][1] if len(x["q"]) > 1 else None, x.get("iv"), x.get("delta"), x.get("greeks_asof_ns"), x.get("spot"), x.get("prev")) for x in legs)
             old = self.cache.get(k)
             if old and old[0] == mark:
                 cache[k] = old
@@ -3611,7 +3651,7 @@ class Tape:
         from quant_lab.ocim_v3.disk_book import in_spans, time_spans
         near = {tk: time_spans(stamps, window_ns) for tk, stamps in multi_windows.items()}
         out = []
-        next_id = -1
+        seen: dict[tuple, int] = {}
         if hasattr(self.ocim01, "companion_records"):
             companion_src = self.ocim01.companion_records(multi_windows, window_ns)
         else:
@@ -3637,8 +3677,11 @@ class Tape:
                 continue
             bid, ask, q_ns = rec.get("bid"), rec.get("ask"), rec.get("quote_ts")
             q = [bid, ask, q_ns] if bid is not None and ask is not None and q_ns is not None else [None, None, None]
+            # 同一笔陪衬腿每次都用同一个负号编号；按顺序现编会让所有组合的编号一起变
+            nth = seen[key] = seen.get(key, 0) + 1
+            cid = self._companion_ids.setdefault((*key, nth), -len(self._companion_ids) - 1)
             row = {
-                "id": next_id,
+                "id": cid,
                 "ns": int(ns),
                 "time": pd.Timestamp(int(ns), tz="UTC").tz_convert(ad.NY).strftime("%H:%M:%S"),
                 "ticker": ticker,
@@ -3658,7 +3701,6 @@ class Tape:
                 "ultra": False,
                 "_companion": True,
             }
-            next_id -= 1
             out.append(row)
         return out
 
@@ -4037,6 +4079,8 @@ class Tape:
             return 0
         prev = self.previous_stock_day(self.day)
         if not prev:
+            return 0
+        if self._dark_carry_day == prev:  # 已经接上了，不用每轮重读整份文件
             return 0
         loaded = self.load_dark_sidecar(prev)
         if loaded == 0 and self.archive:

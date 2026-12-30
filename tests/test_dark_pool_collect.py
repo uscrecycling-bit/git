@@ -420,3 +420,15 @@ def test_dir_cache_save_retries_and_resolve_keeps_print(tmp_path, monkeypatch):
     kept = tape.dark.all()
     assert len(kept) == 1 and kept[0]["ticker"] == "MU"
     assert kept[0].get("_resolve_next_at")
+
+
+def test_carry_reads_previous_file_only_once():
+    from quant_lab import live_tape as lt
+    t = lt.Tape(["SPY"])
+    calls = []
+    t.load_dark_sidecar = lambda day=None: calls.append(day) or 1
+    now = pd.Timestamp.now(tz="America/New_York")
+    t.day, t.bounds = str(now.date()), (now + pd.Timedelta(hours=1), now + pd.Timedelta(hours=8))
+    t._dark_carry_day = t.previous_stock_day(t.day)
+    assert t._carry_previous_dark_if_before_open() == 0
+    assert calls == []
