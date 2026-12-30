@@ -1,9 +1,28 @@
 """Regular trading sessions for complete-day Alpaca SIP reports."""
 from __future__ import annotations
 
+import os
+import re
+
 import pandas as pd
 
 from quant_lab import alpaca_data as ad
+
+_URL_RE = re.compile(r"https?://[^\s]+", re.I)
+_SECRET_RE = re.compile(
+    r"(?i)(APCA[-_A-Z0-9]*|api[-_]?key|secret|token|authorization)\s*[=:]\s*\S+"
+)
+
+
+def _sanitize_error_detail(text: str) -> str:
+    """Drop URLs and credential-looking fragments before logs or UI."""
+    cleaned = _URL_RE.sub("[url]", str(text or ""))
+    cleaned = _SECRET_RE.sub(r"\1=[redacted]", cleaned)
+    for env_name in ("APCA_API_KEY_ID", "APCA_API_SECRET_KEY"):
+        value = os.getenv(env_name)
+        if value:
+            cleaned = cleaned.replace(value, "[redacted]")
+    return cleaned[:120]
 
 
 def session_schedule(start, end):
@@ -32,8 +51,11 @@ def fetch_error(exc):
     """Keep HTTP status and provider error code, without URL or credentials."""
     response = getattr(exc, "response", None)
     if response is None:
-        # 解析类错误带上简短原因（只含数据格式，不含网址或钥匙），否则日志里只见 ValueError 查不出问题
-        return f"{type(exc).__name__}：{str(exc)[:80]}" if type(exc) is ValueError else type(exc).__name__
+        # 带上脱敏后的原因（不含网址或钥匙），否则日志里只见 ConnectionError 查不出问题
+        detail = _sanitize_error_detail(str(exc))
+        if detail:
+            return f"{type(exc).__name__}：{detail}"
+        return type(exc).__name__
     try:
         payload = response.json()
     except ValueError:
