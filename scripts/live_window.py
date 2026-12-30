@@ -2131,7 +2131,7 @@ def _build_state_bytes_via_worker(source) -> bytes | None:
         "option_sync": tape.option_sync,
         "dark_sync": tape.dark_sync,
         "option_ready": bool(tape.known),
-        "dark_ready": f"{len(tape.dark_done)}/{len(tape.snapshot_names()[0])}" if len(tape.dark_done) < len(tape.snapshot_names()[0]) else "",
+        "dark_ready": tape.dark_ready_text() if hasattr(tape, "dark_ready_text") else (f"{len(tape.dark_done)}/{len(tape.snapshot_names()[0])}" if len(tape.dark_done) < len(tape.snapshot_names()[0]) else ""),
         "stale": stale,
         "option_fallback_day": option_fallback,
         "dark_fallback_day": dark_fallback,
