@@ -50873,5 +50873,130 @@
     "doi": "10.1016/s0022-1694(98)00186-3",
     "title": "Multisite generalization of a daily stochastic precipitation generation model",
     "category": "financial_math"
+  },
+  {
+    "doi": "10.1016/0098-1354(93)80061-q",
+    "title": "Profile optimization for the prediction of initial parison dimensions from final blow moulded part specifications",
+    "category": "optimization"
+  },
+  {
+    "doi": "10.1016/s1057-5219(00)00022-3",
+    "title": "The identification of U.K. takeover targets using published historical cost accounting data Some empirical evidence comparing logit with linear discriminant analysis and raw financial ratios with industry-relative ratios",
+    "category": "information_theory"
+  },
+  {
+    "doi": "10.1016/s0142-727x(01)00147-3",
+    "title": "Turbulent heat transfer from a multi-layered wall-mounted cube matrix: a large eddy simulation",
+    "category": "random_matrix"
+  },
+  {
+    "doi": "10.1016/s1075-4253(00)00037-5",
+    "title": "A risk perception model of alliance structuring",
+    "category": "extreme_value"
+  },
+  {
+    "doi": "10.1016/s0191-2615(01)00006-6",
+    "title": "A rule-based real-time traffic responsive signal control system with transit priority: application to an isolated intersection",
+    "category": "signal_processing"
+  },
+  {
+    "doi": "10.1016/s0142-1123(99)00046-8",
+    "title": "Application of a new model proposal for fatigue life prediction on notches and key-seats",
+    "category": "statistical_learning"
+  },
+  {
+    "doi": "10.1016/s0045-7825(01)00260-2",
+    "title": "An extended finite element method for modeling crack growth with frictional contact",
+    "category": "numerical_analysis"
+  },
+  {
+    "doi": "10.1016/s0167-2789(01)00178-6",
+    "title": "Embedded solitons: solitary waves in resonance with the linear spectrum",
+    "category": "nonlinear_dynamics"
+  },
+  {
+    "doi": "10.1016/0301-0104(76)85010-0",
+    "title": "A modified hard-sphere theory for transport properties of fluids over the whole density range",
+    "category": "graph_game"
+  },
+  {
+    "doi": "10.1016/0168-3659(95)00056-e",
+    "title": "Transdermal drug carriers: Basic properties, optimization and transfer efficiency in the case of epicutaneously applied peptides",
+    "category": "optimal_transport"
+  },
+  {
+    "doi": "10.1016/s0165-1765(01)00507-9",
+    "title": "Criterion-based inference for GMM in autoregressive panel data models",
+    "category": "probability"
+  },
+  {
+    "doi": "10.1016/0301-0104(76)85006-9",
+    "title": "The vibrational optical spectrum of ethylenediamine crystal. Calculation of the one-phonon spectrum of the high-temperature crystal form",
+    "category": "statistics"
+  },
+  {
+    "doi": "10.1016/s0021-9673(00)82535-2",
+    "title": "Direct coupling of a micro high-performance liquid chromatograph and a mass spectrometer",
+    "category": "statistics"
+  },
+  {
+    "doi": "10.1016/0301-0104(76)85001-x",
+    "title": "Use of semiempirical models for calculation of B terms in MCD spectra. VI. PPP predictions for double ions of even alternant hydrocarbons",
+    "category": "linear_algebra"
+  },
+  {
+    "doi": "10.1016/s0261-3069(01)00066-8",
+    "title": "Degradation of aluminum metal matrix composites in salt water and its control",
+    "category": "linear_algebra"
+  },
+  {
+    "doi": "10.1016/0032-5910(92)88030-l",
+    "title": "Lagrangian numerical simulation of plug flow of cohesionless particles in a horizontal pipe",
+    "category": "calculus"
+  },
+  {
+    "doi": "10.1016/s0267-7261(01)00043-4",
+    "title": "Numerical modeling for wave–seabed–pipe interaction in a non-homogeneous porous seabed",
+    "category": "calculus"
+  },
+  {
+    "doi": "10.1016/0009-2614(93)87196-a",
+    "title": "Femtosecond two-photon ionization spectroscopy of the B state of Na3 clusters",
+    "category": "time_series"
+  },
+  {
+    "doi": "10.1016/0009-2614(89)87399-3",
+    "title": "Selection of the reduced virtual space for correlated calculations. An application to the energy and dipole moment of H2O",
+    "category": "time_series"
+  },
+  {
+    "doi": "10.1016/0377-0257(78)87006-2",
+    "title": "A note on the stick-slip and die-swell problems for a second-order fluid",
+    "category": "stochastic_processes"
+  },
+  {
+    "doi": "10.1016/s0735-1097(01)01658-8",
+    "title": "Modulation of coronary flow velocity reserve by gender, menstrual cycle and hormone replacement therapy",
+    "category": "stochastic_processes"
+  },
+  {
+    "doi": "10.1016/s0377-0427(01)00432-0",
+    "title": "Dynamic equations on time scales: a survey",
+    "category": "stochastic_calculus"
+  },
+  {
+    "doi": "10.1016/0301-0104(76)87020-6",
+    "title": "Quasi-classical calculations of elastic and rotationally and vibrationally inelastic differential cross sections for Li+ + H2",
+    "category": "stochastic_calculus"
+  },
+  {
+    "doi": "10.1016/s0304-4076(00)00033-6",
+    "title": "Modeling long memory in stock market volatility",
+    "category": "financial_math"
+  },
+  {
+    "doi": "10.1016/s0883-9026(97)00101-8",
+    "title": "The pricing of a brand name product",
+    "category": "financial_math"
   }
 ]
