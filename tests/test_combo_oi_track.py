@@ -54,3 +54,34 @@ def test_old_history_without_combos_still_works():
     doc = fv.oi_day_snapshot([order()])
     doc.pop("combos")
     assert fv.verify_oi_change({"2026-12-29": doc}, "2026-12-30", {A: 6000})["combos"] == []
+
+
+def test_page_shows_combo_and_opens_to_legs():
+    import threading
+
+    import live_window as lw
+    sync = pytest.importorskip("playwright.sync_api")
+    combos = check([order()], {A: 4000, B: 6000})
+    s = lw.server(lw.Demo(), 0)
+    threading.Thread(target=s.serve_forever, daemon=True).start()
+    try:
+        with sync.sync_playwright() as p:
+            try:
+                b = p.chromium.launch(args=["--no-proxy-server"])
+            except Exception:  # noqa: BLE001
+                pytest.skip("没有浏览器")
+            page = b.new_page(viewport={"width": 360, "height": 800})
+            errors = []
+            page.on("pageerror", lambda e: errors.append(str(e)))
+            page.goto(f"http://127.0.0.1:{s.server_port}/new")
+            page.wait_for_function("S&&S.options.length>0")
+            page.evaluate("c=>{const b=comboOi(c);b.id='t';document.body.prepend(b)}", combos)
+            page.locator("#t summary").click()
+            page.wait_for_selector("#t table td")
+            text = page.locator("#t").inner_text()
+            assert "多半移仓" in text and "-1,000 减少" in text and "+1,000 增加" in text
+            assert page.evaluate("document.documentElement.scrollWidth<=innerWidth") and errors == []
+            b.close()
+    finally:
+        s.shutdown()
+        s.server_close()
