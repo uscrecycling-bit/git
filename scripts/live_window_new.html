@@ -188,15 +188,14 @@ function pageDark(){const f=E('div'),all=((S&&S.dark)||[]).filter(r=>Number(r.mo
 function li(t,s,fn){const b=E('button','li',E('span','',E('b','',t),E('span','sm',s)));b.type='button';b.onclick=fn;return b}
 function pageMore(){const f=E('div');if(sub){const back=E('button','go','‹ 更多');back.onclick=()=>{sub='';draw(true)};f.append(E('div','hd',back));
   if(sub==='oi'){const r=(((S||{}).flow||{}).oi_change||{}),rows=r.rows||[];f.append(E('div','foot',`${md(r.prior_day)} 的大单，到 ${md(r.today)} 持仓变了多少`),rows.length?table([{n:'合约',w:'46%'},{n:'金额',w:'26%'},{n:'持仓变化',w:'28%'}],rows.slice(0,60).map(x=>({v:[x.contract,usd(x.money),E('b',x.oi_change>0?'up':x.oi_change<0?'dn':'',x.oi_change==null?'—':(x.oi_change>0?'+':'')+Number(x.oi_change).toLocaleString('en-US'))]}))):none())}
-  if(sub==='crypto'){const r=((S||{}).crypto||{}).large_trades||[];f.append(r.length?table([{n:'时间',w:'24%'},{n:'币',l:1,w:'22%'},{n:'金额',w:'28%'},{n:'买卖',w:'26%'}],r.slice(0,80).map(x=>{const d=/buy/i.test(x.side)?'BUY':/sell/i.test(x.side)?'SELL':'?';return {c:d,v:[String(x.time||x.et||'').slice(0,8)||'—',x.symbol||'—',usd(x.notional||x.usd||x.money||x.amount),E('span','tg '+d,d)]}})):none('没有数据'))}
   if(sub==='hist'){const b=E('div');b.append(none('正在读取…'));get('/api/history/days').then(g=>{b.replaceChildren(...(g.days||[]).map(d=>li(d,'',async()=>{b.replaceChildren(none('正在读取 '+d+'…'));try{const s=await get('/api/history?day='+d);if(s.error)throw 0;histDay=d;S=s;sub='';go2('o')}catch(e){b.replaceChildren(none('没有读到这一天'))}})));if(!(g.days||[]).length)b.append(none())}).catch(()=>b.replaceChildren(none('没有读到')));f.append(b)}
   if(sub==='watch'){const i=E('input');i.placeholder='股票代码';i.autocapitalize='characters';i.setAttribute('aria-label','股票代码');const m=E('div','foot','');const act=async(p,s)=>{try{const g=await get(p,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({symbol:s})});if(g.error){m.textContent=g.error;return}if(S&&g.symbols)S.watchlist=g.symbols;draw(true)}catch(e){m.textContent='没有成功，请再试'}};
    const a=E('button','go','添加');a.onclick=()=>{const v=i.value.trim().toUpperCase();if(v)act('/api/watchlist/add',v)};const h=E('div','hd',i,a);f.append(h,m);for(const t of watch()){const x=E('button','go','删除');x.setAttribute('aria-label','删除 '+t);x.onclick=()=>act('/api/watchlist/remove',t);const r=E('div','hd',E('b','',t),x);r.style.cssText='padding:0 16px;border-top:1px solid var(--row);align-items:center';f.append(r)}}
   return f}
  f.append(E('div','hd',E('h1','','更多')));const to=k=>()=>{sub=k;draw(true)};
  f.append(fold('m1','看盘','1 项',()=>E('div','',li('昨天的大单还在不在','对照今天的持仓变化',to('oi')))));
- f.append(fold('m2','其他','4 项',()=>E('div','',li('往日大单','翻看以前的日子',to('hist')),li('自选股','增加或删除股票',to('watch')),li('加密','BTC、ETH 的实时大单',to('crypto')),li('旧版画面','回到原来的看盘',()=>{location.href='/old'}))));
- f.append(E('div','foot','Alpaca OPRA/SIP、Binance。只供研究观察，不构成投资建议。'));return f}
+ f.append(fold('m2','其他','3 项',()=>E('div','',li('往日大单','翻看以前的日子',to('hist')),li('自选股','增加或删除股票',to('watch')),li('旧版画面','回到原来的看盘',()=>{location.href='/old'}))));
+ f.append(E('div','foot','Alpaca OPRA/SIP。只供研究观察，不构成投资建议。'));return f}
 /* 排行：和旧画面同一套数据、同一种横条 */
 function pageRank(){const f=E('div','',E('div','hd',E('h1','','排行'),E('span','sm','点一下看个股'))),F=(S&&S.flow)||{},net=((S&&S.dark_total)||[]).map(b=>({ticker:b.ticker,net:(Number(b.bull)||0)-(Number(b.bear)||0),at:((b.top_levels||[])[0]||{}).price}));
  const top=(g)=>net.filter(r=>g>0?r.net>0:r.net<0).sort((a,b)=>Math.abs(b.net)-Math.abs(a.net)).slice(0,5);let any=false;
@@ -232,6 +231,6 @@ async function health(){try{H=await get('/api/stream_health')}catch(e){H=null}dr
 async function loop(){if(!document.hidden)await pull();setTimeout(loop,3000)}
 async function hloop(){if(!document.hidden)await health();setTimeout(hloop,8000)}
 document.addEventListener('visibilitychange',()=>{if(!document.hidden){pull();health()}});wide.addEventListener('change',()=>draw(true));
-{const q=new URLSearchParams(location.search),v=q.get('view'),old={o:'o',d:'d',r:'r',c:'m',a:'a',ai:'a'};page=q.get('ai')==='1'?'a':old[v]||mem.get('page','o');if(v==='c'){page='m';sub='crypto'}}
+{const q=new URLSearchParams(location.search),v=q.get('view'),old={o:'o',d:'d',r:'r',c:'m',a:'a',ai:'a'};page=q.get('ai')==='1'?'a':old[v]||mem.get('page','o');}
 nav();draw(true);loop();hloop();
 </script></body></html>
