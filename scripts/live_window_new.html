@@ -136,7 +136,7 @@ function pageStock(){const f=E('div'),t=tick,[p,c]=spot(t),w=wallsOf(t);const s=
  const lean=b+r>0?(b>=r*1.5?'今天的大单偏多。':r>=b*1.5?'今天的大单偏空。':'今天的大单多空差不多。'):'今天没有分得清方向的大单。';
  f.append(E('div','say',(say.length?say.join('，')+'。':'')+lean));
  f.append(E('div','w3',E('div','',E('div','sm dn','下面支撑（Put 墙）'),E('div','v',num(w.put_wall)),E('div','sm',far(w.put_wall))),E('div','',E('div','sm up','上面压力（Call 墙）'),E('div','v',num(w.call_wall)),E('div','sm',far(w.call_wall))),E('div','',E('div','sm','今天的大单'),E('div','up b','多 '+usd(b)),E('div','dn b','空 '+usd(r)))));
- f.append(fold('k','还没平仓的单子在哪','红=空单，绿=多单，越长越多',()=>strikes(t)));
+ f.append(fold('k','还没平仓的单子在哪','红=空单，绿=多单，越长越多',()=>strikes(t),false));
  f.append(fold('so','今天的大单',`多 ${usd(b)}，空 ${usd(r)}`,()=>{const x=E('div'),l=pickOrders(vs,'m1');if(!l.length)return none('今天还没有大单');for(const v of l.slice(0,30))x.append(goldRow(v));if(l.length>30)x.append(E('div','foot',`只列最新 30 笔，共 ${l.length} 笔`));return x}));
  const lv=((S&&S.dark_total)||[]).find(x=>x.ticker===t);f.append(fold('sd','暗池',lv&&lv.top_levels&&lv.top_levels[0]?px2(lv.top_levels[0].price)+' 最多':'没有数据',()=>lv?levels([lv],5):none(),false));return f}
 function calTable(t){const es=t.expiries.filter(e=>e.put_oi+e.call_oi>=1e3),big=new Set(es.slice().sort((a,b)=>b.put_oi+b.call_oi-a.put_oi-a.call_oi).slice(0,8).map(e=>e.exp)),show=es.filter(e=>big.has(e.exp)),mx=Math.max(1,...show.map(e=>Math.max(e.put_oi,e.call_oi))),top=show.reduce((m,e)=>!m||e.put_oi>m.put_oi?e:m,null),f=E('div','cal');
