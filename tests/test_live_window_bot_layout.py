@@ -47,7 +47,7 @@ def test_live_and_history_return_full_session_orders(tmp_path, monkeypatch):
     assert live["dark_count"] >= len(live["dark"])
     tape_src = (ROOT / "quant_lab" / "live_tape.py").read_text(encoding="utf-8")
     assert "最新 300 笔" not in tape_src
-    assert "packed_options = [pack_option(o) for o in self.orders]" in tape_src  # 全天大单都给页面，不截断
+    assert "for o in list(self.orders):" in tape_src and "packed_options.append(pack_option(o))" in tape_src  # 全天大单都给页面，不截断
     assert "加载更多" not in HTML
 
     srv = lw.server(src, 0)

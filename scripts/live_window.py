@@ -2025,8 +2025,12 @@ def _build_state_bytes_via_worker(source) -> bytes | None:
                 continue  # 每 5 秒扫一遍：未平仓、成交量、现价晚到时单子本身没变，也要更新画面
             packed = cached[1]
         else:
-            spot = tape.context(o)[0] if opt_day else None
-            packed = lt.slim_order(o, spot=spot, today=today, volume_map=vol_map, oi_map=oi_map, meta_map=tape.recorded_meta) | {"line": tape.line(o)}
+            try:
+                spot = tape.context(o)[0] if opt_day else None
+                packed = lt.slim_order(o, spot=spot, today=today, volume_map=vol_map, oi_map=oi_map, meta_map=tape.recorded_meta) | {"line": tape.line(o)}
+            except Exception as exc:  # noqa: BLE001 - 坏一张只少一张，画面照常更新
+                tape.note_bad_order(o, exc)
+                continue
             slim_cache[obj_id] = (sig, packed)
         delta_options.append(packed)
 
@@ -2148,6 +2152,29 @@ def _build_state_bytes_via_worker(source) -> bytes | None:
     return body
 
 
+_page_state: dict = {"built_at": 0.0, "error": "", "error_at": 0.0}
+
+
+def _note_page_error(where: str, exc: Exception) -> None:
+    """画面没做出来必须留下原因：写状态，并最多每分钟往日志写一次。"""
+    import traceback
+
+    now = time.time()
+    loud = now - _page_state["error_at"] > 60
+    _page_state.update(error=f"{where} {type(exc).__name__}: {str(exc)[:120]}", error_at=now)
+    if loud:
+        print(f"[看盘] 画面没更新：{_page_state['error']}", file=sys.stderr, flush=True)
+        traceback.print_exception(exc, limit=-3, file=sys.stderr)
+
+
+def page_health(source) -> dict:
+    """画面自己的状态：多久没更新、最近的错误、处理不了的单子数。"""
+    built, now = _page_state["built_at"], time.time()
+    return {"page_age_s": round(now - built, 1) if built else None,
+            "page_error": _page_state["error"] if _page_state["error_at"] > built else "",
+            "bad_orders": len(getattr(source, "bad_orders", None) or {})}
+
+
 def rebuild_live_state(source) -> bytes | None:
     """Build the next /data snapshot off the HTTP thread. Failures keep the last good bytes."""
     gen = _data_gen
@@ -2157,17 +2184,19 @@ def rebuild_live_state(source) -> bytes | None:
         body = None
         try:
             body = _build_state_bytes_via_worker(source)
-        except Exception:  # noqa: BLE001
-            body = None
+        except Exception as exc:  # noqa: BLE001
+            _note_page_error("子进程", exc)
         if body is None:
             try:
                 payload = live_state_payload(source)
                 body = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode()
-            except Exception:  # noqa: BLE001
+            except Exception as exc:  # noqa: BLE001
+                _note_page_error("主进程", exc)
                 return None
         if gen != _data_gen:
             return None
         _publish_data_snapshot(body)
+        _page_state["built_at"] = time.time()
         _data_ready.set()
         return body
 
@@ -2418,7 +2447,7 @@ def server(source, port: int) -> ThreadingHTTPServer:
                 got = source.quote_coverage() if hasattr(source, "quote_coverage") else {"n": 0, "covered": 0, "pct": None, "alert": False}
                 return self.reply(200, "application/json", json.dumps(got, ensure_ascii=False, separators=(",", ":")).encode())
             if path0 == "/api/stream_health":
-                got = stream_health_payload(source)
+                got = stream_health_payload(source) | page_health(source)
                 return self.reply(200, "application/json", json.dumps(got, ensure_ascii=False, separators=(",", ":")).encode())
             if path0 == "/api/bars":
                 from urllib.parse import parse_qs, urlsplit
