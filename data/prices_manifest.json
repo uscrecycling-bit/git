@@ -56,8 +56,8 @@
       "first_session": "2023-06-02",
       "last_session": "2026-12-30",
       "tickers": 1078,
-      "rows": 190909,
-      "sha256_unzipped": "fe430a02ace68855d919b8613b328095a5cee597b6d1b35496cd2e5847a04b89"
+      "rows": 190914,
+      "sha256_unzipped": "0c3e774e5763b0d1dac4fd6d60d0a06c60f3b8315717e406292fc12383978960"
     },
     "flow": {
       "file": "flow_daily.parquet",
@@ -96,8 +96,8 @@
       "first_session": "2023-06-02",
       "last_session": "2026-12-30",
       "tickers": 3074,
-      "rows": 1429174,
-      "sha256_unzipped": "4faf2261a571c68ee2d8768df81d3e368c04d968b3b7ecccac631e176c31ee86"
+      "rows": 1429179,
+      "sha256_unzipped": "1fe06187f46d065bb9cf7e30d261524689e89e7360bb7e20955f1d58136a2c8b"
     }
   }
 }
