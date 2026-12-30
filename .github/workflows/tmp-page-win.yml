@@ -1,0 +1,32 @@
+name: 临时：Windows 重启测试
+on:
+  push:
+    branches: [claude/tmp-page-win4]
+permissions:
+  contents: read
+jobs:
+  t:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    env: {PYTHONUTF8: "1", SQRC_RESTART_ORDERS: "3400", SQRC_RESTART_LEGS: "60000"}
+    steps:
+      - run: git config --global core.protectNTFS false
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            quant_lab
+            scripts
+            tests
+            windows
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install -q "pandas>=2" numpy requests "websocket-client<2" msgpack tzdata pyarrow zstandard pytest playwright
+      - run: python -m playwright install chromium
+      - run: python -m pytest -q --durations=5 tests/test_restart_with_full_day.py tests/test_live_window_page_never_stops.py tests/test_kp7_review_fixes.py tests/test_live_walls.py tests/test_live_window_new_page.py
+      - run: python scripts/kp7_live_window_benchmark.py --duration-s 120 --busy-threads 0
+      - env:
+          APCA_API_KEY_ID: ${{ secrets.APCA_API_KEY_ID }}
+          APCA_API_SECRET_KEY: ${{ secrets.APCA_API_SECRET_KEY }}
+        run: |
+          python scripts/refresh_gex_walls.py --tickers QQQ SPY IWM TSLA SPCX MU GOOGL NVDA AVGO VST SMH META AMD AMZN
+          python -c "import sys;sys.path[:0]=['.','scripts'];import live_window as lw;d=lw.oi_calendar_payload(['QQQ','SPY','IWM','TSLA','SPCX','MU','GOOGL','NVDA','AVGO','VST','SMH','META','AMD','AMZN']);[print('CAL',t['ticker'],t['oi_date'],len(t['expiries'])) for t in d['tickers']]"
