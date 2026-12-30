@@ -247,10 +247,10 @@ def main(which: str = "all"):
     rep.mkdir(parents=True, exist_ok=True)
     (rep / f"{day:%Y-%m-%d}_{which}.md").write_text(text, encoding="utf-8")
     print(text)
-    if os.getenv("DISCORD_WEBHOOK_URL"):
+    if os.getenv("DISCORD_WEBHOOK_URL") and alerts:        # 没有信号就不发
         from quant_lab import notify
 
-        msg = f"**每日扫描 {day:%m-%d}**\n" + ("\n".join(alerts[:20]) if alerts else "今日无信号")
+        msg = f"**每日扫描 {day:%m-%d}**\n" + "\n".join(alerts[:20])
         try:
             notify.send_discord(msg, dry_run=False)
         except Exception as e:  # noqa: BLE001

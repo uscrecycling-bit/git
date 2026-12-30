@@ -10,7 +10,7 @@ on:
     - cron: "17 22 * * 1-5"
   # 2026-12-07：GitHub 定时经常被丢 → 行情数据中心一跑完就接着出日报（事件触发，不靠定时）
   workflow_run:
-    workflows: ["行情数据中心"]
+    workflows: ["行情数据中心", "K线形态"]      # 日线由 K线形态 更新，更新完再出一轮才是当天的
     types: [completed]
   workflow_dispatch:
 
@@ -37,23 +37,27 @@ jobs:
       - name: 安装依赖
         run: pip install pandas numpy yfinance requests matplotlib scipy "pandas_market_calendars>=4.4,<6" && sudo apt-get install -y -qq fonts-wqy-microhei > /dev/null
 
+      - name: 今天要不要发 Discord（日线已更新、当天还没发过才发）
+        id: once
+        run: python scripts/discord_once.py check
+
       - name: 运行监控
         env:
-          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          DISCORD_WEBHOOK_URL: ${{ steps.once.outputs.send == 'true' && secrets.DISCORD_WEBHOOK_URL || '' }}
           APCA_API_KEY_ID: ${{ secrets.APCA_API_KEY_ID }}
           APCA_API_SECRET_KEY: ${{ secrets.APCA_API_SECRET_KEY }}
         run: python scripts/daily_volume.py || { echo "成交量日报出错"; echo "成交量日报" >> "$RUNNER_TEMP/failed.txt"; }
 
       - name: 价位提醒（读 shared/监测价位.csv）
         env:
-          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          DISCORD_WEBHOOK_URL: ${{ steps.once.outputs.send == 'true' && secrets.DISCORD_WEBHOOK_URL || '' }}
           APCA_API_KEY_ID: ${{ secrets.APCA_API_KEY_ID }}
           APCA_API_SECRET_KEY: ${{ secrets.APCA_API_SECRET_KEY }}
         run: python scripts/level_alerts.py || { echo "价位提醒出错"; echo "价位提醒" >> "$RUNNER_TEMP/failed.txt"; }
 
       - name: 自建热度榜（社交热度 + 暗池代理 + 恐惧贪婪 + IV）
         env:
-          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          DISCORD_WEBHOOK_URL: ${{ steps.once.outputs.send == 'true' && secrets.DISCORD_WEBHOOK_URL || '' }}
           APCA_API_KEY_ID: ${{ secrets.APCA_API_KEY_ID }}
           APCA_API_SECRET_KEY: ${{ secrets.APCA_API_SECRET_KEY }}
         run: |
@@ -93,17 +97,18 @@ jobs:
           APCA_API_SECRET_KEY: ${{ secrets.APCA_API_SECRET_KEY }}
         run: python scripts/block_trades_report.py || { echo "大宗日报出错"; echo "大宗日报" >> "$RUNNER_TEMP/failed.txt"; }
 
-      - name: 交易大单推送到 Discord（日报有更新才发，避免重发旧的）
+      - name: 交易大单推送到 Discord（日报是当天的才发）
+        if: steps.once.outputs.send == 'true'
         env:
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
         run: |
-          if git diff --quiet -- shared/大宗日报.md; then echo "大宗日报没有更新，不推送"; exit 0; fi
+          if ! grep -q "^# 大宗交易日报 ${{ steps.once.outputs.session }}" shared/大宗日报.md; then echo "大宗日报不是当天的，不推送"; exit 0; fi
           python scripts/discord_blocks.py --send || { echo "交易大单推送出错"; echo "交易大单推送" >> "$RUNNER_TEMP/failed.txt"; }
 
       - name: 每日扫描（Martin Luk，Gamma 扫描在盘中监测最后一轮跑）
         env:
           FINNHUB_API_KEY: ${{ secrets.FINNHUB_API_KEY }}
-          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          DISCORD_WEBHOOK_URL: ${{ steps.once.outputs.send == 'true' && secrets.DISCORD_WEBHOOK_URL || '' }}
           APCA_API_KEY_ID: ${{ secrets.APCA_API_KEY_ID }}
           APCA_API_SECRET_KEY: ${{ secrets.APCA_API_SECRET_KEY }}
         run: |
@@ -112,11 +117,13 @@ jobs:
           python scripts/plan_monitor.py || { echo "操作台出错"; echo "操作台" >> "$RUNNER_TEMP/failed.txt"; }
 
       - name: 收盘简报推送 Discord（Risk On/Off + 趋势卡 + 海龟）
+        if: steps.once.outputs.send == 'true'
         env:
-          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          DISCORD_WEBHOOK_URL: ${{ steps.once.outputs.send == 'true' && secrets.DISCORD_WEBHOOK_URL || '' }}
         run: |
           python scripts/discord_daily_brief.py || { echo "收盘简报推送出错"; echo "收盘简报" >> "$RUNNER_TEMP/failed.txt"; }
           python scripts/discord_cards.py || { echo "图片卡推送出错"; echo "图片卡推送" >> "$RUNNER_TEMP/failed.txt"; }
+          python scripts/discord_once.py mark
 
       - name: 出错提醒（被跳过的步骤发 Discord）
         if: always()
@@ -129,6 +136,7 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898341+github-actions[bot]@users.noreply.github.com"
           git add reports/volume
+          [ -f data/discord_sent.json ] && git add data/discord_sent.json
           [ -d reports/popular ] && git add reports/popular
           git add shared/趋势卡.md data/trend_cards.csv shared/大盘面板.md data/market_dashboard.csv reports/cards shared/波浪信号.md data/elliott_scan.csv data/signals/波浪.csv shared/海龟信号.md data/turtle_scan.csv data/signals/海龟.csv shared/RiskOnOff.md data/risk_on_off.csv shared/共振榜.md data/resonance_board.csv shared/板块资金榜.md data/sector_flow.csv shared/主力资金榜.md data/main_force_board.csv data/main_force_kline.csv shared/模型组合.md data/paper_portfolio 2>/dev/null || true
           [ -f docs/scorecard.json ] && git add docs/scorecard.json
