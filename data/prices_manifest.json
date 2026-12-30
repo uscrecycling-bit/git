@@ -64,16 +64,16 @@
       "first_session": "2025-12-03",
       "last_session": "2026-12-30",
       "tickers": 3066,
-      "rows": 457365,
-      "sha256_unzipped": "e2586372939c59e119d5dc984efc18011c37477be6b9659b0695300c435371e1"
+      "rows": 450126,
+      "sha256_unzipped": "0bb6da43a71c5ae18edd8973b9e32a5d7bb04abcd7d221d7941179b8eaeadf08"
     },
     "dp_levels": {
       "file": "darkpool_levels.parquet",
       "first_session": "2026-12-17",
-      "last_session": "2026-12-29",
+      "last_session": "2026-12-30",
       "tickers": 2575,
       "rows": 7720,
-      "sha256_unzipped": "431d330a9dda7ffb5c38bc633c0557eb2d945a146144cd103c2d3ede8e4b1d17"
+      "sha256_unzipped": "80552ed46f9a377d73f175964212639b3a7c6a78e09ebfefdc7eb7a94debc257"
     },
     "ats": {
       "file": "darkpool_ats.parquet",
