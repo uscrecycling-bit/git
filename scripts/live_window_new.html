@@ -100,15 +100,18 @@ const ratio=(a,b)=>b>0?(a/b>=10?Math.round(a/b):(a/b).toFixed(1).replace(/\.0$/,
 const oiDay=d=>d&&(d.oi_date||d.as_of)?'持仓到 '+md(d.oi_date||d.as_of):'持仓日期不明';
 /* ---------- 各页 ---------- */
 function orders(){return ((S&&S.options)||[]).map(r=>view(r,S.option_day||S.day))}
-function pageOrders(){const f=E('div'),vs=orders(),[b,r]=sides(vs);
+/* 和旧画面一致：指数期权（SPX 等）不混进大单页和多空合计，要看就到“个股”选它 */
+const CASH=new Set(['SPX','SPXW','VIX','VIXW','NDX','NDXP','RUT','RUTW','XSP']);
+function pageOrders(){const f=E('div'),every=orders(),vs=every.filter(v=>!CASH.has(v.tk)),hid=every.length-vs.length,[b,r]=sides(vs);
  const h=E('div','hd',E('h1','',histDay?'往日大单 '+md(histDay):'大单'));if(histDay){const x=E('button','go','回到今天');x.onclick=()=>{histDay='';S=null;pull();draw()};h.append(x)}else if(S&&S.option_fallback_day)h.append(E('span','sm','显示的是 '+md(S.option_fallback_day)));f.append(h);
  needCal();const p=oiBest('p');if(p&&!histDay){const x=E('button','ban',`${p.t} ${md(p.e.exp)}：空单 ${lots(p.a)} 万张，多单 ${lots(p.b)} 万张`,E('span','','›'));x.onclick=()=>go2('c');f.append(x)}
  const last=vs.reduce((m,v)=>v.t>m?v.t:m,'');
- f.append(E('div','tot',E('div','',E('div','',E('div','sm','BULL'),E('div','v up',usd(b))),(()=>{const x=E('div','',E('div','sm','BEAR'),E('div','v dn',usd(r)));x.style.textAlign='right';return x})()),split(b,r),E('div','sm',`${watch().length} 只自选股的单腿大单${last?'，到 '+last:''}`)));
+ f.append(E('div','tot',E('div','',E('div','',E('div','sm','BULL'),E('div','v up',usd(b))),(()=>{const x=E('div','',E('div','sm','BEAR'),E('div','v dn',usd(r)));x.style.textAlign='right';return x})()),split(b,r),E('div','sm',`${watch().filter(t=>!CASH.has(t)).length} 只自选股的单腿大单${last?'，到 '+last:''}，不含 SPX`)));
  f.append(btns([['m1','大单'],['BULL','BULL'],['BEAR','BEAR'],['big','500万+'],['all','全部']],filter,k=>{filter=k;shown=150;open=0;draw(true);scrollTo(0,0)}));
  const list=pickOrders(vs,filter);if(!list.length)f.append(none(S&&S.option_ready===false?'正在读回今天的单子…':'还没有大单'));
  for(const v of list.slice(0,shown))f.append(goldRow(v));
- if(list.length>shown){const m=E('button','more',`再显示一些（还有 ${list.length-shown} 笔）`);m.onclick=()=>{shown+=200;draw(true)};f.append(m)}return f}
+ if(list.length>shown){const m=E('button','more',`再显示一些（还有 ${list.length-shown} 笔）`);m.onclick=()=>{shown+=200;draw(true)};f.append(m)}
+ if(hid){const x=E('button','more',`指数期权 SPX 等 ${hid} 笔没列在这里，点这里看 ›`);x.onclick=()=>{tick=(every.find(v=>CASH.has(v.tk))||{}).tk||'SPX';mem.set('tick',tick);go2('s')};f.append(x)}return f}
 function spot(t){const m=((S&&S.market_bar)||[]).find(x=>x.symbol===t);if(m&&m.price)return [m.price,m.change_pct==null?null:m.change_pct/100];
  const i=((S&&S.index)||[]).find(x=>x.ticker===t),d=((S&&S.dark_total)||[]).find(x=>x.ticker===t);if(d&&d.spot)return [d.spot,i?i.chg:null];if(i&&i.price)return [i.price,i.chg];
  const r=((S&&S.options)||[]).find(x=>x.ticker===t&&x.spot!=null);if(r)return [r.spot,null];const o=OI[t]&&OI[t].d,w=wallsOf(t);return [(o&&o.spot)||w.spot||null,null]}
@@ -148,7 +151,7 @@ function pageDark(){const f=E('div'),all=((S&&S.dark)||[]).slice().sort((a,b)=>b
  box.append(E('div','foot','“?”是没有当时报价或在中间成交，分不清。“绑定”是和别的交易一起成交，不算买卖。'));f.append(box);return f}
 function li(t,s,fn){const b=E('button','li',E('span','',E('b','',t),E('span','sm',s)));b.type='button';b.onclick=fn;return b}
 function pageMore(){const f=E('div');if(sub){const back=E('button','go','‹ 更多');back.onclick=()=>{sub='';draw(true)};f.append(E('div','hd',back));
-  if(sub==='rank'){const r=((S&&S.option_total)||[]).slice().sort((a,b)=>Math.abs(b.bull-b.bear)-Math.abs(a.bull-a.bear));f.append(r.length?table([{n:'股票',w:'20%'},{n:'多',w:'27%'},{n:'空',w:'27%'},{n:'差',w:'26%'}],r.map(x=>({v:[E('b','',x.ticker),E('span','up',usd(x.bull)),E('span','dn',usd(x.bear)),E('b',x.bull>=x.bear?'up':'dn',usd(x.bull-x.bear))]}))):none())}
+  if(sub==='rank'){const r=((S&&S.option_total)||[]).filter(x=>!CASH.has(x.ticker)).sort((a,b)=>Math.abs(b.bull-b.bear)-Math.abs(a.bull-a.bear));f.append(r.length?table([{n:'股票',w:'20%'},{n:'多',w:'27%'},{n:'空',w:'27%'},{n:'差',w:'26%'}],r.map(x=>({v:[E('b','',x.ticker),E('span','up',usd(x.bull)),E('span','dn',usd(x.bear)),E('b',x.bull>=x.bear?'up':'dn',usd(x.bull-x.bear))]}))):none())}
   if(sub==='oi'){const r=(((S||{}).flow||{}).oi_change||{}),rows=r.rows||[];f.append(E('div','foot',`${md(r.prior_day)} 的大单，到 ${md(r.today)} 持仓变了多少`),rows.length?table([{n:'合约',w:'46%'},{n:'金额',w:'26%'},{n:'持仓变化',w:'28%'}],rows.slice(0,60).map(x=>({v:[x.contract,usd(x.money),E('b',x.oi_change>0?'up':x.oi_change<0?'dn':'',x.oi_change==null?'—':(x.oi_change>0?'+':'')+Number(x.oi_change).toLocaleString('en-US'))]}))):none())}
   if(sub==='crypto'){const r=((S||{}).crypto||{}).large_trades||[];f.append(r.length?table([{n:'时间',w:'24%'},{n:'币',l:1,w:'22%'},{n:'金额',w:'28%'},{n:'买卖',w:'26%'}],r.slice(0,80).map(x=>{const d=/buy/i.test(x.side)?'BUY':/sell/i.test(x.side)?'SELL':'?';return {c:d,v:[String(x.time||x.et||'').slice(0,8)||'—',x.symbol||'—',usd(x.notional||x.usd||x.money||x.amount),E('span','tg '+d,d)]}})):none('没有数据'))}
   if(sub==='hist'){const b=E('div');b.append(none('正在读取…'));get('/api/history/days').then(g=>{b.replaceChildren(...(g.days||[]).map(d=>li(d,'',async()=>{b.replaceChildren(none('正在读取 '+d+'…'));try{const s=await get('/api/history?day='+d);if(s.error)throw 0;histDay=d;S=s;sub='';go2('o')}catch(e){b.replaceChildren(none('没有读到这一天'))}})));if(!(g.days||[]).length)b.append(none())}).catch(()=>b.replaceChildren(none('没有读到')));f.append(b)}

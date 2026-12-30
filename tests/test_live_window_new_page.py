@@ -76,6 +76,9 @@ def test_grouping_width_and_no_page_errors(base):
                 page.locator("#nav button").nth(i).click()
                 page.wait_for_timeout(150)
                 assert page.evaluate("document.documentElement.scrollWidth<=innerWidth")
+            page.locator("#nav button").nth(0).click()
+            shown = page.evaluate("[...document.querySelectorAll('.o .nm b')].map(x=>x.textContent.split(' ')[0])")
+            assert shown and "SPX" not in shown and page.evaluate("orders().some(v=>v.tk==='SPX')")  # 和旧画面一致
             if w == 390:
                 assert page.evaluate("Math.min(...[...document.querySelectorAll('#nav button')].map(b=>b.offsetHeight))") >= 44
                 got = page.evaluate(RULES)
