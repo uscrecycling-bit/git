@@ -2,7 +2,7 @@ import sys
 from pathlib import Path
 
 import pandas as pd
-import yaml
+import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / "scripts")]
@@ -27,6 +27,7 @@ def test_last_session_handles_midnight_weekend_and_half_day():
 
 
 def test_workflows_gate_every_daily_message():
+    yaml = pytest.importorskip("yaml")
     w = yaml.safe_load((ROOT / ".github/workflows/daily-volume.yml").read_text(encoding="utf-8"))
     steps = w["jobs"]["monitor"]["steps"]
     for s in steps:
