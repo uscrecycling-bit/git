@@ -218,6 +218,7 @@ class LiveQuoteEngine:
         except Exception:
             root_of = {}
         self.allocator.set_context(day=getattr(tape, "opt_day", None), spots=spots, root_of=root_of)
+        self._restore_big_contracts(tape)
         seeds = []
         try:
             seeds.extend(list(getattr(tape, "prewarmed", ()) or ()))
@@ -226,6 +227,23 @@ class LiveQuoteEngine:
             pass
         if seeds:
             self.allocator.seed(seeds)
+
+    def _restore_big_contracts(self, tape) -> None:
+        """把当天已经显示的大单合约交给名额分配；笔数没变就不重算。"""
+        try:
+            store = tape.options
+            sign = (getattr(tape, "opt_day", None), len(store.rows))
+            if sign == getattr(self, "_big_sign", None):
+                return
+            self._big_sign = sign
+            money: dict[str, float] = {}
+            for row in store.all():
+                symbol = row.get("symbol")
+                if symbol and not row.get("_companion"):
+                    money[symbol] = money.get(symbol, 0.0) + float(row.get("money") or 0.0)
+            self.allocator.restore_big(money)
+        except Exception:  # noqa: BLE001 - 恢复不了就照旧，由新成交慢慢补
+            pass
 
     def rotate_and_sync(self) -> None:
         self.refresh_context()
