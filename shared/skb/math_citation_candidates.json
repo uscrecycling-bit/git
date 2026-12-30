@@ -50998,5 +50998,130 @@
     "doi": "10.1016/s0883-9026(97)00101-8",
     "title": "The pricing of a brand name product",
     "category": "financial_math"
+  },
+  {
+    "doi": "10.1016/s0045-7949(00)00127-9",
+    "title": "Structural optimization under equivalent static loads transformed from dynamic loads based on displacement",
+    "category": "optimization"
+  },
+  {
+    "doi": "10.1016/0377-8401(95)00885-3",
+    "title": "Quality-related characteristics of forages as influenced by plant environment and agronomic factors",
+    "category": "information_theory"
+  },
+  {
+    "doi": "10.1016/s0034-4257(01)00289-9",
+    "title": "Novel algorithms for remote estimation of vegetation fraction",
+    "category": "random_matrix"
+  },
+  {
+    "doi": "10.1016/s0096-3003(01)00021-2",
+    "title": "A new method for solving singular initial value problems in the second-order ordinary differential equations",
+    "category": "extreme_value"
+  },
+  {
+    "doi": "10.1016/s0031-0182(00)00172-3",
+    "title": "Bivalve palaeobiogeography and the Hispanic Corridor: time of opening and effectiveness of a proto-Atlantic seaway",
+    "category": "signal_processing"
+  },
+  {
+    "doi": "10.1016/s0017-9310(97)00254-8",
+    "title": "Prediction of heat transfer in an axisymmetric turbulent jet impinging on a flat plate",
+    "category": "statistical_learning"
+  },
+  {
+    "doi": "10.1016/s0045-7825(01)00262-6",
+    "title": "Variational subgrid scale formulations for the advection–diffusion-reaction equation",
+    "category": "numerical_analysis"
+  },
+  {
+    "doi": "10.1016/s1468-1218(01)00026-8",
+    "title": "Solutions with increasing energy for the spatially homogeneous Boltzmann equation",
+    "category": "nonlinear_dynamics"
+  },
+  {
+    "doi": "10.1016/0166-1280(94)80179-7",
+    "title": "Theoretical rate constants: on the error cancellation using conventional transition-state theory and Wigner's tunnelling correction",
+    "category": "graph_game"
+  },
+  {
+    "doi": "10.1016/0098-1354(83)80010-6",
+    "title": "Real time optimization with multivariable control is required to maximize profits",
+    "category": "optimal_transport"
+  },
+  {
+    "doi": "10.1016/s0098-3004(97)00040-x",
+    "title": "AMLE3D: A computer program for the inference of spatial covariance parameters by approximate maximum likelihood estimation",
+    "category": "probability"
+  },
+  {
+    "doi": "10.1067/mse.2001.112954",
+    "title": "Direct 3-dimensional measurement of scapular kinematics during dynamic movements in vivo",
+    "category": "statistics"
+  },
+  {
+    "doi": "10.1016/s0378-4347(00)82125-8",
+    "title": "Determination of sixteen nucleotides, nucleosides and bases using high-performance liquid chromatography and its application to the study of purine metabolism in hearts for transplantation",
+    "category": "statistics"
+  },
+  {
+    "doi": "10.1016/s0168-8278(01)00258-6",
+    "title": "Early induction of nerve growth factor-induced genes after liver resection–reperfusion injury",
+    "category": "linear_algebra"
+  },
+  {
+    "doi": "10.1016/s0959-440x(96)80056-x",
+    "title": "Hidden Markov models",
+    "category": "linear_algebra"
+  },
+  {
+    "doi": "10.1016/0040-6031(92)80045-x",
+    "title": "Thermogravimetric studies of chitosan derivatives",
+    "category": "calculus"
+  },
+  {
+    "doi": "10.1016/0377-0257(84)80029-4",
+    "title": "Numerical study of the Bingham squeeze film problem",
+    "category": "calculus"
+  },
+  {
+    "doi": "10.1016/0009-2614(72)80327-0",
+    "title": "Direct observation of a doubly excited state of pleiadene",
+    "category": "time_series"
+  },
+  {
+    "doi": "10.1016/0013-4686(83)85171-8",
+    "title": "Role of the substrate state in electrochemical nucleation",
+    "category": "time_series"
+  },
+  {
+    "doi": "10.1016/0032-5910(72)83024-9",
+    "title": "Deposition and entrainment in pipe flow of a suspension",
+    "category": "stochastic_processes"
+  },
+  {
+    "doi": "10.1016/s0040-6090(01)01618-2",
+    "title": "Phase composition and microstructure of polycrystalline and epitaxial TaNx layers grown on oxidized Si(001) and MgO(001) by reactive magnetron sputter deposition",
+    "category": "stochastic_processes"
+  },
+  {
+    "doi": "10.1016/0098-1354(89)85051-3",
+    "title": "New insights in solving distributed system equations by the quadrature method—I. Analysis",
+    "category": "stochastic_calculus"
+  },
+  {
+    "doi": "10.1016/0301-0104(74)80091-1",
+    "title": "Close-coupling elastic and inelastic integral and differential cross sections for Li+ + H2 collisions",
+    "category": "stochastic_calculus"
+  },
+  {
+    "doi": "10.1016/s0020-7683(01)00020-8",
+    "title": "Influence of transverse shear on stochastic instability of viscoelastic beam",
+    "category": "financial_math"
+  },
+  {
+    "doi": "10.1016/s0960-0779(00)00266-6",
+    "title": "Stochastic resonance with tuning system parameters: the application of bistable systems in signal processing",
+    "category": "financial_math"
   }
 ]
