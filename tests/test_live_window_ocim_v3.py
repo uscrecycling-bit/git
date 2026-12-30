@@ -174,7 +174,7 @@ def test_live_window_data_exposes_ocim_fields():
         for key in ("ocim_direction", "ocim_tier", "ocim_structure", "ocim_reason", "ocim_group_id"):
             assert key in row
         assert elapsed_ms < 1500
-        html = opener.open(f"http://127.0.0.1:{srv.server_port}/", timeout=10).read().decode("utf-8")
+        html = opener.open(f"http://127.0.0.1:{srv.server_port}/old", timeout=10).read().decode("utf-8")
         assert "Call Spread" in html or "ocim_tag" in html or "Multi-leg" in html
         assert "t-neut" in html and "t-unk" in html
     finally:
