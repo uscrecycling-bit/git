@@ -136,6 +136,8 @@ WORDS_OF = {"SPLIT": ("拆单", "一张大单拆成几笔，2 秒内成交，当
             "ATM": ("平价", "行权价离现价 2% 以内"), "ITM": ("价内", "现在就有行权价值"), "OTM": ("价外", "要再走一段才有行权价值"), "DEEP OTM": ("深度价外", "离现价 25% 以上"), "ULTRA": ("超大单", "合计 ≥1000 万美元")}
 COND_BADGES = [("SWEEP", "扫单 SWEEP"), ("FLOOR", "场内 FLOOR"), ("CROSS", "对敲 CROSS"), ("AUCTION", "竞价 AUCTION"),
                ("STOCK-TIED", "带股 STOCK-TIED"), ("COMPRESSION", "压缩 COMPRESSION"), ("PACKAGE", "推断组合 PACKAGE")]
+# OPRA 单腿成交代码：a b 竞价、c d 对敲、e 场内（多腿代码见 MULTI_LEG_CODES）
+OPRA_HOW = {"a": "AUCTION", "b": "AUCTION", "c": "CROSS", "d": "CROSS", "e": "FLOOR", "S": "SWEEP"}
 CONF_LABELS = {"HIGH": "高", "MEDIUM": "中", "LOW": "低", "NONE": "无法判定"}
 OCIM_DIR_MAP = {
     "BULLISH": ("Bullish", "bull"),
@@ -2714,6 +2716,15 @@ class Tape:
         self._pair_memo = memo
         return out
 
+    def how_of(self, codes) -> str:
+        """成交代码 → 怎么成交的。优先用官方文字说明；还没读到时用 OPRA 固定代码。"""
+        out = []
+        for c in sorted(of._codes_set(codes)):
+            text = self.how.get(c) if self.how else None
+            out.append(cn.how(text) if text else OPRA_HOW.get(c, ""))
+        parts = list(dict.fromkeys(p for tag in out for p in tag.split(" | ") if p))
+        return " | ".join(sorted(parts, key=lambda p: p != "STOCK-TIED"))
+
     def _combine_unlocked(self) -> None:
         unk_quote_gen = int(getattr(self, "_unk_quote_gen", 0))
         made_changed = self.made[0] if self.made else -1
@@ -2729,6 +2740,9 @@ class Tape:
             return
         self.made = (self.options.changed, time.time(), unk_quote_gen)
         rows = self.options.all()
+        for r in rows:  # 重启后补回来的行只有代码，没有“场内 / 对敲”的文字；两条路要认出同样的东西
+            if not r.get("how") and r.get("codes"):
+                r["how"] = self.how_of(r["codes"])
         packages = pkg.infer_packages(rows)
         packed_ids = {r["id"] for part in packages for r in part}
 

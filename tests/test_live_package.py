@@ -114,6 +114,18 @@ def test_second_leg_arriving_later_rebuilds_the_first(tmp_path):
     assert len(tape.orders) == 1 and len(tape.orders[0]["legs"]) == 2
 
 
+@pytest.mark.parametrize("meta", [{}, {"e": "SLFT - Single Leg Floor Trade", "I": "AUTO"}])
+def test_rows_restored_after_restart_still_join(tmp_path, meta):
+    """重启后补回来的行只有代码 e，没有文字标签，也要合成一张。"""
+    tape = make_tape(tmp_path)
+    tape.how = meta
+    put(tape, C, 19.1, 900, OPEN_NS, "a", how=""), put(tape, P, 19.1, 900, OPEN_NS, "b", how="")
+    for r in tape.options.all():
+        r["codes"] = "e"
+    [order] = _combine(tape)
+    assert len(order["legs"]) == 2 and "FLOOR" in order["how"] and "PACKAGE" in order["how"]
+
+
 def test_no_weight_and_shipped():
     assert pkg.PRODUCTION_WEIGHT == 0.0 and lt.pkg is pkg
     assert "quant_lab/live_package.py" in (ROOT / "windows/window-files.txt").read_text(encoding="utf-8")
