@@ -38,7 +38,7 @@
       "legs": [{"symbol": "MU270115P00150000", "right": "P", "price": 154.50, "bid": 152.55, "ask": 156.45, "quote_ts": 1798562912960000000, "ns": 1798562913000000000}]
     },
     {
-      "id": 1446,
+      "id": "rule-stock-tied",
       "symbol": "NVDA270115C00200000",
       "ns": 1798550000000000000,
       "price": 10.10,
@@ -51,7 +51,7 @@
       "legs": [{"symbol": "NVDA270115C00200000", "right": "C", "price": 10.10, "bid": 9.90, "ask": 10.10, "quote_ts": 1798549999960000000, "ns": 1798550000000000000}]
     },
     {
-      "id": 8738,
+      "id": "rule-abnormal-quote",
       "multi": true,
       "name_en": "Put Spread",
       "reason": "ABNORMAL_QUOTE",
@@ -63,7 +63,7 @@
       ]
     },
     {
-      "id": 3098,
+      "id": "rule-calendar",
       "multi": true,
       "name_en": "Call Calendar",
       "ns": 1798550000000000000,
@@ -82,6 +82,17 @@
       "legs": [
         {"symbol": "SPXW261231C06800000", "right": "C", "strike": 6800, "price": 10.10, "size": 10, "act": "买", "bid": 9.90, "ask": 10.10, "quote_ts": 1798549999960000000, "ns": 1798550000000000000},
         {"symbol": "SPXW261231P06700000", "right": "P", "strike": 6700, "price": 4.00, "size": 10, "act": "卖", "bid": 4.00, "ask": 4.20, "quote_ts": 1798549999960000000, "ns": 1798550000000000000}
+      ]
+    },
+    {
+      "id": "risk-reversal-bear",
+      "multi": true,
+      "name_en": "RISK_REVERSAL",
+      "ns": 1798550000000000000,
+      "expect": "BEAR",
+      "legs": [
+        {"symbol": "SPXW261231C06800000", "right": "C", "strike": 6800, "price": 9.90, "size": 10, "act": "卖", "bid": 9.90, "ask": 10.10, "quote_ts": 1798549999960000000, "ns": 1798550000000000000},
+        {"symbol": "SPXW261231P06700000", "right": "P", "strike": 6700, "price": 4.20, "size": 10, "act": "买", "bid": 4.00, "ask": 4.20, "quote_ts": 1798549999960000000, "ns": 1798550000000000000}
       ]
     },
     {

@@ -692,6 +692,28 @@ def test_risk_reversal_uses_leg_sides_not_strangle_label(tmp_path):
     assert "fixture" not in proc.stdout or "PASS: hand-checked fixture labels match" in proc.stdout
 
 
+def test_empty_hand_fixture_fails(tmp_path, monkeypatch):
+    import compare_407_item2_quotes as cmp
+    empty = tmp_path / "empty.json"
+    empty.write_text('{"orders": []}', encoding="utf-8")
+    monkeypatch.setattr(cmp, "ROOT", tmp_path)
+    (tmp_path / "tests" / "fixtures").mkdir(parents=True)
+    (tmp_path / "tests" / "fixtures" / "compare_407_handcheck.json").write_text('{"orders": []}', encoding="utf-8")
+    assert cmp.check_hand_fixture() == 1
+
+
+def test_quote_watch_expires_on_prune_without_a_new_add(tmp_path):
+    from quant_lab import live_quote_engine as lqe
+    tape = make_tape(tmp_path)
+    now = OPEN_NS
+    tape.market_ns = now
+    tape.note_quote_watch("SPXW270115C00001000", now - lqe.QUOTE_WATCH_IDLE_NS - 1)
+    tape.quote_watch_seen["SPXW270115C00001000"] = now - lqe.QUOTE_WATCH_IDLE_NS - 1
+    tape.quote_engine._next_prune_at = 0.0
+    tape.quote_engine._bound_quote_rings_unlocked()
+    assert "SPXW270115C00001000" not in tape.quote_watch
+
+
 def test_quote_watch_expires_and_respects_cap(tmp_path):
     from quant_lab import live_quote_engine as lqe
     tape = make_tape(tmp_path)

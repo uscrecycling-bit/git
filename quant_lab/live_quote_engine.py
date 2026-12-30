@@ -541,8 +541,6 @@ class LiveQuoteEngine:
     def _bound_quote_rings_unlocked(self) -> None:
         tape = self.tape
         quotes = tape.quotes
-        if len(quotes) <= QUOTE_RING_MAX_CONTRACTS:
-            return
         now = time.monotonic()
         if now < self._next_prune_at:
             return
@@ -550,6 +548,8 @@ class LiveQuoteEngine:
         expire = getattr(tape, "expire_quote_watch", None)
         if callable(expire):
             expire()
+        if len(quotes) <= QUOTE_RING_MAX_CONTRACTS:
+            return
         keep = set(self.allocator.current())
         keep.update(getattr(tape, "quote_watch", ()) or ())
         extras = [sym for sym in list(quotes) if sym not in keep]

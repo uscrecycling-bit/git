@@ -2182,7 +2182,9 @@ class Tape:
             return
         self.quote_watch.add(str(symbol))
         self.quote_watch_seen[str(symbol)] = int(seen_ns or self.market_ns or time.time_ns())
-        self.expire_quote_watch()
+        from quant_lab.live_quote_engine import QUOTE_WATCH_MAX
+        if len(self.quote_watch) > QUOTE_WATCH_MAX:
+            self.expire_quote_watch()
 
     def expire_quote_watch(self, now_ns: int | None = None) -> None:
         """Drop idle watched contracts and enforce a hard cap. Day reset still clears the set."""

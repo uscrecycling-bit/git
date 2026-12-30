@@ -511,8 +511,9 @@ def _ny_day(ns) -> str | None:
     if ns is None:
         return None
     try:
-        import pandas as pd
-        return str(pd.Timestamp(int(ns), tz="UTC").tz_convert("America/New_York").date())
+        from datetime import datetime
+        from zoneinfo import ZoneInfo
+        return datetime.fromtimestamp(int(ns) / 1_000_000_000, ZoneInfo("America/New_York")).date().isoformat()
     except Exception:
         return None
 
@@ -970,8 +971,12 @@ def check_hand_fixture() -> int:
     if not path.is_file():
         return 1
     payload = json.loads(path.read_text(encoding="utf-8"))
+    orders = payload.get("orders") or []
+    if not orders:
+        print("fixture is empty")
+        return 1
     bad = 0
-    for item in payload.get("orders") or []:
+    for item in orders:
         row = _compact_order(item)
         if row is None:
             bad += 1
