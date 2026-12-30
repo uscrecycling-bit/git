@@ -73,10 +73,12 @@ def test_grouping_width_and_no_page_errors(base):
             page.on("pageerror", lambda e: errors.append(str(e)))
             page.goto(base + "/new")
             page.wait_for_function("S&&S.options.length>0")
-            for i in range(5):
+            for i in range(6):
                 page.locator("#nav button").nth(i).click()
                 page.wait_for_timeout(150)
                 assert page.evaluate("document.documentElement.scrollWidth<=innerWidth")
+            page.locator("#nav button").nth(2).click()
+            assert page.locator(".rr").count() == page.evaluate("S.flow.top_inflow.length+S.flow.top_outflow.length+Math.min(5,S.dark_total.filter(b=>b.bull>b.bear).length)+Math.min(5,S.dark_total.filter(b=>b.bull<b.bear).length)")
             page.locator("#nav button").nth(0).click()
             shown = page.evaluate("[...document.querySelectorAll('.o .nm b')].map(x=>x.textContent.split(' ')[0])")
             assert shown and "SPX" not in shown and page.evaluate("orders().some(v=>v.tk==='SPX')")  # 和旧画面一致
