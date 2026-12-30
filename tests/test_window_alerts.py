@@ -411,20 +411,25 @@ MIN = 60 * NS
 
 
 def test_review_1_sliding_window_without_new_order_does_not_realert():
-    """Original bug: 4 BULL orders, first later drops out of the 10-minute window, streak_id changes, re-alert."""
+    """Original bug: 4 BULL at 0/2/4/6 min; alert at minute 4; at 10.5 the first drops and it alerts again."""
     t0 = 1_000 * NS
+    cfg = clean_config({"rules": [rule()]})
     rows = [
         opt("NVDA", t0 + 0 * MIN, 2_000_000, "BULL", 1),
         opt("NVDA", t0 + 2 * MIN, 2_000_000, "BULL", 2),
         opt("NVDA", t0 + 4 * MIN, 2_000_000, "BULL", 3),
-        opt("NVDA", t0 + 6 * MIN, 2_000_000, "BULL", 4),
     ]
-    cfg = clean_config({"rules": [rule()]})
-    payload = {"options": rows}
-    first, state = scan_alerts(payload, cfg, {"fired": {}}, now_ns=t0 + 6 * MIN)
+    first, state = scan_alerts({"options": list(rows)}, cfg, {"fired": {}}, now_ns=t0 + 4 * MIN)
     assert len(first) == 1
-    later, _ = scan_alerts(payload, cfg, state, now_ns=t0 + 11 * MIN)
+    rows.append(opt("NVDA", t0 + 6 * MIN, 2_000_000, "BULL", 4))
+    grown, state = scan_alerts({"options": list(rows)}, cfg, state, now_ns=t0 + 6 * MIN)
+    assert grown == []
+    # 第 10.5 分钟没有新单，第一笔掉出窗口。
+    dropped = rows[1:]
+    later, _ = scan_alerts({"options": dropped}, cfg, state, now_ns=t0 + int(10.5 * MIN))
     assert later == []
+    same, _ = scan_alerts({"options": list(rows)}, cfg, state, now_ns=t0 + int(10.5 * MIN))
+    assert same == []
 
 
 def test_review_2_same_streak_alerts_once_then_after_n_new_orders():
@@ -509,6 +514,10 @@ def test_review_6_windows_pid_check_does_not_use_os_kill_zero():
     assert "os.kill(old, 0)" not in PY
     assert "os.kill(pid, 0)" not in ALERT_PY
     assert "pid_alive" in ALERT_PY
+    assert wa.pid_alive(os.getpid()) is True
+    dead = subprocess.Popen([sys.executable, "-c", "raise SystemExit(0)"])
+    dead.wait(timeout=5)
+    assert wa.pid_alive(dead.pid) is False
 
 
 def test_review_7_single_launch_entry_and_lock():
@@ -520,6 +529,34 @@ def test_review_7_single_launch_entry_and_lock():
     assert "Start-WindowAlerts" not in start + winsw + update
     assert "window_alerts.py" not in start
     assert "window_alerts.py" not in winsw
+
+
+def test_review_7_second_alert_process_exits_because_of_lock(tmp_path, monkeypatch):
+    isolate(tmp_path, monkeypatch)
+    env = os.environ.copy()
+    env["LIVE_WINDOW_ALERTS_DIR"] = str(tmp_path)
+    env["WINDOW_ALERTS"] = "0"
+    cmd = [
+        sys.executable,
+        str(ROOT / "scripts" / "window_alerts.py"),
+        "--base", "http://127.0.0.1:9",
+        "--interval", "0.5",
+        "--root", str(ROOT),
+    ]
+    first = subprocess.Popen(cmd, cwd=str(ROOT), env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    second = None
+    try:
+        time.sleep(0.4)
+        assert first.poll() is None
+        second = subprocess.Popen(cmd, cwd=str(ROOT), env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        assert second.wait(timeout=5) == 0
+        assert first.poll() is None
+    finally:
+        first.kill()
+        first.wait(timeout=5)
+        if second is not None and second.poll() is None:
+            second.kill()
+            second.wait(timeout=5)
 
 
 def test_review_8_no_rules_does_not_read_data(tmp_path, monkeypatch):
@@ -550,3 +587,16 @@ def test_review_9_discord_switch_default_off_and_visible():
     cfg = clean_config({})
     assert cfg["discord"] is False
     assert wa.default_config()["discord"] is False
+    assert wa.default_config()["page_notice"] is True
+
+
+def test_review_9_save_keeps_discord_choice(tmp_path, monkeypatch):
+    isolate(tmp_path, monkeypatch)
+    off = save_config({"discord": False, "page_notice": True, "rules": [rule()]}, ROOT)
+    assert off["discord"] is False
+    assert load_config(ROOT)["discord"] is False
+    on = save_config({"discord": True, "page_notice": True, "rules": off["rules"]}, ROOT)
+    assert on["discord"] is True
+    kept = save_config({"discord": True, "page_notice": True, "rules": on["rules"]}, ROOT)
+    assert kept["discord"] is True
+    assert load_config(ROOT)["discord"] is True

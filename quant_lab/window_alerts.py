@@ -354,7 +354,8 @@ def load_state(root: Path | None = None) -> dict:
     fired = got.get("fired") if isinstance(got.get("fired"), dict) else {}
     progress = got.get("progress") if isinstance(got.get("progress"), dict) else {}
     fingerprint = str(got.get("fingerprint") or "")
-    return {"fired": fired, "progress": progress, "fingerprint": fingerprint}
+    order_keys = got.get("order_keys") if isinstance(got.get("order_keys"), list) else []
+    return {"fired": fired, "progress": progress, "fingerprint": fingerprint, "order_keys": [str(k) for k in order_keys]}
 
 
 def save_state(state: dict, root: Path | None = None) -> None:
@@ -365,17 +366,26 @@ def save_state(state: dict, root: Path | None = None) -> None:
         fired = dict(items)
     _atomic_write(
         state_path(root),
-        {"fired": fired, "progress": progress, "fingerprint": str(state.get("fingerprint") or "")},
+        {
+            "fired": fired,
+            "progress": progress,
+            "fingerprint": str(state.get("fingerprint") or ""),
+            "order_keys": list(state.get("order_keys") or []),
+        },
     )
 
 
-def payload_fingerprint(payload: dict | None) -> str:
+def payload_order_keys(payload: dict | None) -> list[str]:
     data = payload if isinstance(payload, dict) else {}
     keys = []
     for market in ("option", "dark"):
         for row in extract_orders(data, market):
             keys.append(f"{market}:{order_key(row)}:{order_ns(row)}")
-    return "|".join(keys)
+    return keys
+
+
+def payload_fingerprint(payload: dict | None) -> str:
+    return "|".join(payload_order_keys(payload))
 
 
 def progress_key(rule: dict, symbol: str) -> str:
@@ -413,13 +423,19 @@ def scan_alerts(payload: dict | None, config: dict | None = None, state: dict | 
     st = state if isinstance(state, dict) else {}
     fired = dict(st.get("fired") or {})
     progress = dict(st.get("progress") or {})
-    fingerprint = payload_fingerprint(payload)
+    keys_now = payload_order_keys(payload)
+    fingerprint = "|".join(keys_now)
     previous = str(st.get("fingerprint") or "")
-    base = {"fired": fired, "progress": progress, "fingerprint": fingerprint}
+    prev_keys = set(st.get("order_keys") or [])
+    if not prev_keys and previous:
+        prev_keys = set(previous.split("|")) if previous else set()
+    new_keys = [k for k in keys_now if k not in prev_keys]
+    base = {"fired": fired, "progress": progress, "fingerprint": fingerprint, "order_keys": keys_now}
     if not cfg.get("enabled"):
         return [], base
-    if fingerprint == previous:
-        return [], {"fired": fired, "progress": progress, "fingerprint": previous}
+    # 只由新单触发。窗口滑动、旧单掉出列表、时间走过，都不算新单。
+    if previous and not new_keys:
+        return [], {"fired": fired, "progress": progress, "fingerprint": fingerprint, "order_keys": keys_now}
     events = []
     for rule in cfg.get("rules") or []:
         if not rule.get("enabled", True):
@@ -453,7 +469,7 @@ def scan_alerts(payload: dict | None, config: dict | None = None, state: dict | 
             fired[key] = time.time()
             progress[pkey] = {"last_fire_ns": hit.get("last_ns") or 0, "last_key": hit.get("last_key"), "keys": keys[-need:]}
             events.append(hit)
-    return events, {"fired": fired, "progress": progress, "fingerprint": fingerprint}
+    return events, {"fired": fired, "progress": progress, "fingerprint": fingerprint, "order_keys": keys_now}
 
 
 def pid_alive(pid: int) -> bool:
