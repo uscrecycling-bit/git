@@ -34,7 +34,6 @@ FEEDS = [
     ("网页开发", "Chrome 开发者博客", "https://developer.chrome.com/static/blog/feed.xml"),
     ("网页开发", "WebKit（iPhone 浏览器）", "https://webkit.org/feed/"),
     ("网页开发", "Smashing Magazine", "https://www.smashingmagazine.com/feed/"),
-    ("网页开发", "CSS-Tricks", "https://css-tricks.com/feed/"),
     ("数据库", "DuckDB", "https://duckdb.org/feed.xml"),
     ("Windows", "PowerShell 官方博客", "https://devblogs.microsoft.com/powershell/feed/"),
 ]
