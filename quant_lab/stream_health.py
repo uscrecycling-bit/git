@@ -92,6 +92,7 @@ class StreamMeter:
         self._reconnect_at: deque[float] = deque(maxlen=RECONNECT_KEEP)
         self._down = False
         self._ever_ok = False
+        self._ws_managed = False
 
     def _roll_unlocked(self, now_sec: int) -> None:
         if self._bucket_sec == 0:
@@ -125,13 +126,23 @@ class StreamMeter:
             if stamp > self.last_message_ns:
                 self.last_message_ns = stamp
 
-    def note_ok(self, now_ns: int | None = None) -> None:
+    def note_ok(self, now_ns: int | None = None, *, source: str | None = None) -> None:
         stamp = time.time_ns() if now_ns is None else int(now_ns)
         now = stamp / 1_000_000_000
         now_sec = stamp // 1_000_000_000
         with self._lock:
             self._roll_day_unlocked(now)
             self._roll_unlocked(now_sec)
+            if source == "ws":
+                self._ws_managed = True
+                self.transport = "websocket"
+            elif self._ws_managed and source == "rest":
+                # When WebSocket owns this stream, REST poll ticks must NOT flip `_down`
+                # or falsely increment reconnect counts while WS is down or recovering.
+                self.last_poll_ns = stamp
+                if stamp > self.last_message_ns:
+                    self.last_message_ns = stamp
+                return
             if self._down and self._ever_ok:
                 self._reconnects_today += 1
                 self._reconnect_at.append(now)
@@ -143,12 +154,24 @@ class StreamMeter:
             if stamp > self.last_message_ns:
                 self.last_message_ns = stamp
 
-    def note_error(self, text, now_ns: int | None = None) -> None:
+    def note_error(self, text, now_ns: int | None = None, *, source: str | None = None) -> None:
         stamp = time.time_ns() if now_ns is None else int(now_ns)
         with self._lock:
             self._roll_day_unlocked(stamp / 1_000_000_000)
+            if source == "ws":
+                self._ws_managed = True
+            elif self._ws_managed and source == "rest":
+                # Do not let a REST poll error override live WebSocket connection state.
+                return
             self.connected = False
             self._down = True
+            self.last_error = sanitize_error(text)
+
+    def note_warning(self, text, now_ns: int | None = None) -> None:
+        """Record a non-disconnect error message without marking disconnected or bumping reconnects."""
+        stamp = time.time_ns() if now_ns is None else int(now_ns)
+        with self._lock:
+            self._roll_day_unlocked(stamp / 1_000_000_000)
             self.last_error = sanitize_error(text)
 
     def set_subscribed(self, n: int, *, budget: int | None = None, poll_budget: int | None = None) -> None:
@@ -228,24 +251,29 @@ class StreamHealth:
         if meter is not None:
             meter.note_messages(n, now_ns)
 
-    def note_ok(self, name: str, now_ns: int | None = None) -> None:
+    def note_ok(self, name: str, now_ns: int | None = None, *, source: str | None = None) -> None:
         meter = self.streams.get(name)
         if meter is not None:
-            meter.note_ok(now_ns)
+            meter.note_ok(now_ns, source=source)
 
-    def note_error(self, name: str, text, now_ns: int | None = None) -> None:
+    def note_error(self, name: str, text, now_ns: int | None = None, *, source: str | None = None) -> None:
         meter = self.streams.get(name)
         if meter is not None:
-            meter.note_error(text, now_ns)
+            meter.note_error(text, now_ns, source=source)
+
+    def note_warning(self, name: str, text, now_ns: int | None = None) -> None:
+        meter = self.streams.get(name)
+        if meter is not None:
+            meter.note_warning(text, now_ns)
 
     def note_guard(self, guard_name: str, *, ok: bool, error: str = "") -> None:
         stream = GUARD_STREAM.get(guard_name)
         if not stream:
             return
         if ok:
-            self.note_ok(stream)
+            self.note_ok(stream, source="rest")
         else:
-            self.note_error(stream, error)
+            self.note_error(stream, error, source="rest")
 
     def set_subscribed(self, name: str, n: int, *, budget: int | None = None, poll_budget: int | None = None) -> None:
         meter = self.streams.get(name)
