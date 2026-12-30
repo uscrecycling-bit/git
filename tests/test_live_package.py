@@ -39,7 +39,7 @@ def test_floor_slices_become_one_four_leg_package():
     [row(1, C, 100, 0), row(2, P, 100, 20)],  # 差 20 毫秒，又没有相同合约
     [row(1, C, 100, 0), row(2, P, 100, 0, how="CROSS")],  # 成交方式不同
     [row(1, C, 100, 0), row(2, occ("NVDA", "P", 200), 100, 0, ticker="NVDA")],  # 不同股票
-    [row(1, C, 500, 0, how=""), row(2, P, 128, 0, how="")],  # 电子单碰巧同时，张数不成比例
+    [row(1, C, 200, 0, how=""), row(2, C2, 400, 0, how="")],  # 电子单没有多腿代码：不推断
     [row(1, C, 100, 0, how="FLOOR | STOCK-TIED"), row(2, P, 100, 0, how="FLOOR | STOCK-TIED")],  # 带股票另有规则
     [row(1, C, 100, 0, how="SWEEP"), row(2, P, 100, 0, how="SWEEP")],
 ])
@@ -53,8 +53,27 @@ def test_later_batch_only_joins_at_same_price():
     assert len(pkg.infer_packages(a + [row(3, C, 50, 100, 11), row(4, P, 50, 100)])) == 2
 
 
-def test_electronic_same_moment_simple_ratio_joins():
-    assert len(pkg.infer_packages([row(1, C, 200, 0, how=""), row(2, C2, 400, .2, how="")])) == 1
+def live(tape, symbol, price, size, ns, tid, codes):
+    """和实时推送走同一条路：调用方一律说 multi=False，只带交易所代码。"""
+    return tape.option_trade({"symbol": symbol, "premium": price * size * 100.0, "size": size, "multi": False, "price": price, "codes": codes,
+                              "trade_id": tid, "time": lt.pd.Timestamp(int(ns), tz="UTC").isoformat(), "exchange": "C"})
+
+
+@pytest.mark.parametrize("codes,multi", [("f", True), ("j", True), ("n", True), ("I", False), ("", False), ("F", False)])
+def test_live_prints_read_exchange_multileg_code(tmp_path, codes, multi):
+    tape = make_tape(tmp_path)
+    tape.multi = set("fghijlm") | set("knopqrs")
+    assert live(tape, C, 10.0, 900, OPEN_NS, "a", codes)[1]["multi"] is multi
+
+
+def test_live_spread_is_one_order_and_cancelled_print_is_ignored(tmp_path):
+    tape = make_tape(tmp_path)
+    tape.void = {"A"}
+    _ingest(tape, C, 9.9, 10.1, OPEN_NS - 200 * MS), _ingest(tape, C2, 4.9, 5.1, OPEN_NS - 200 * MS)
+    tape.options.add([live(tape, C, 10.1, 1200, OPEN_NS, "a", "f"), live(tape, C2, 4.9, 1200, OPEN_NS, "b", "f")])
+    [order] = _combine(tape)
+    assert order["side"] == "bull" and len(order["legs"]) == 2
+    assert live(tape, C, 10.1, 1200, OPEN_NS, "c", "A") is None
 
 
 def put(tape, symbol, price, size, ns, tid, how="FLOOR", quote=None):

@@ -309,9 +309,11 @@ class LiveQuoteEngine:
             "dropped_quotes": 0,
             "dropped_trades": 0,
         }
+        subs = self.stream.quote_subscription_stats() if hasattr(self.stream, "quote_subscription_stats") else {}
         return {
             **slots,
             **back,
+            **subs,
             "live_quote_coverage_pct": live_pct,
             "backfill_coverage_pct": back_pct,
             "option_quote_coverage": pct,

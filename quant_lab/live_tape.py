@@ -2589,9 +2589,14 @@ class Tape:
             deep = (1 - k["strike"] / here if k["right"] == "C" else k["strike"] / here - 1) > lm.OPT_ITM
         codes_raw = t.get("codes", "")
         codes_str = ",".join(str(c) for c in codes_raw) if isinstance(codes_raw, (list, tuple, set)) else str(codes_raw or "")
+        # 实时推送和事后回补都按交易所的成交代码认多腿；只信调用方的标记，实时组合会全被当成单腿
+        letters = of._codes_set(codes_str)
+        if letters & self.void:
+            return None
+        multi = bool(t.get("multi")) or bool(letters & self.multi)
         row = {
             "ns": ns, "time": at.strftime("%H:%M:%S"), "ticker": ticker, "right": k["right"], "strike": k["strike"], "exp": k["expiration"],
-            "price": t["price"], "size": t["size"], "money": t["premium"], "multi": t["multi"], "symbol": t["symbol"],
+            "price": t["price"], "size": t["size"], "money": t["premium"], "multi": multi, "symbol": t["symbol"],
             "side": "unk", "q": [None, None, None], "deep": deep, "codes": codes_str,
             "how": t.get("how") or cn.how(" ".join(self.how.get(c, "") for c in t.get("codes", ""))),
             "ultra": ultra("option", ticker, t["premium"]),
@@ -5070,7 +5075,11 @@ class Tape:
                 quotes["dropped_quotes"] = stats.get("dropped_quotes", 0)
                 quotes["dropped_trades"] = stats.get("dropped_trades", 0)
                 if stats.get("ws_connected"):
-                    quotes["subscribed"] = stats.get("slots_used") or quotes.get("subscribed")
+                    # 写对方确认过的数目，不写自己以为订了多少
+                    confirmed = stats.get("quotes_confirmed")
+                    quotes["subscribed"] = confirmed if confirmed is not None else stats.get("slots_used") or quotes.get("subscribed")
+                    quotes["wanted"] = stats.get("quotes_wanted")
+                    quotes["subscribe_rejects"] = stats.get("quote_sub_rejects")
                     quotes["budget"] = stats.get("budget") or quotes.get("budget")
             trades = streams.get(STREAM_OPRA_TRADES)
             if isinstance(trades, dict):
