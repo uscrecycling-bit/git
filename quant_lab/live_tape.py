@@ -1751,6 +1751,22 @@ class Book:
                 else:
                     self._bases.pop(base, None)
 
+    def drop_matching(self, pred) -> int:
+        dropped = 0
+        with self.lock:
+            for full in [k for k, row in self.rows.items() if pred(row)]:
+                stored = self.rows.pop(full)
+                self._unindex_dark_unlocked(full, stored)
+                base = option_print_base(stored)
+                left = [k for k in self._bases.get(base, ()) if k != full]
+                if left:
+                    self._bases[base] = left
+                elif base is not None:
+                    self._bases.pop(base, None)
+                dropped += 1
+            self.changed += bool(dropped)
+        return dropped
+
     def all(self) -> list[dict]:
         with self.lock:
             return sorted(self.rows.values(), key=lambda r: (-r["ns"], -r["id"]))
@@ -1829,8 +1845,11 @@ class Tape:
         self._dark_poll_cursor: dict[str, pd.Timestamp] = {}  # 每股最近一次成功轮询的终点
         self._dark_poll_origin: dict[str, pd.Timestamp] = {}  # 尚未成功过时，记住第一次要补的起点
         self._dark_backfill_from: dict[str, pd.Timestamp] = {}  # 回补失败后从已完成页继续
+        self._dark_backfill_error: dict[str, str] = {}
+        self._dark_carry_day: str | None = None
         if day:
             self.load_dark_sidecar(day)
+            self._carry_previous_dark_if_before_open()
 
     def reset_option(self, day: str | None, bounds) -> None:
         self.opt_day, self.opt_bounds, self.options = day, bounds, Book()
@@ -3781,7 +3800,7 @@ class Tape:
                                         "when": "夜盘" if night else "盘前" if t < self.bounds[0] else "盘后" if t >= self.bounds[1] else "", "side": "unk", "at": t,
                                         "prev": None, "ultra": ultra("dark", s, price * size),
                                         "conditions": list(r.get("c") or []), "exchange": exchange, "trade_id": trade_id}))
-            if found and self.dark_fallback_day:
+            if found and self.dark_fallback_day and not self._dark_carry_day:
                 self.dark = Book()
                 self.colorless = []
                 self.dark_fallback_day = None
@@ -3968,12 +3987,15 @@ class Tape:
                     row["_resolve_fail_n"] = n
                     row["_resolve_next_at"] = time.time() + min(dsr.RESOLVE_BACKOFF_CAP_S, 2 ** min(n, 6))
             except Exception as exc:  # noqa: BLE001
-                n = int(row.get("_resolve_fail_n") or 0) + 1
-                row["_resolve_fail_n"] = n
-                row["_resolve_next_at"] = time.time() + min(dsr.RESOLVE_BACKOFF_CAP_S, 2 ** min(n, 6))
                 ticker = row.get("ticker") or ""
                 print(f"dark resolve failed {ticker} ns={row.get('ns')}: {type(exc).__name__}", flush=True)
                 dsr.apply_side_fields(row)
+                if isinstance(exc, PermissionError):
+                    row["_resolve_next_at"] = time.time() + 0.4
+                    return
+                n = int(row.get("_resolve_fail_n") or 0) + 1
+                row["_resolve_fail_n"] = n
+                row["_resolve_next_at"] = time.time() + min(dsr.RESOLVE_BACKOFF_CAP_S, 2 ** min(n, 6))
 
         list(ex.map(one, batch))
         self._dark_dirty = True
@@ -3983,6 +4005,95 @@ class Tape:
         if not day or not self.dark_dir:
             return None
         return Path(self.dark_dir) / f"{day}.jsonl"
+
+    def previous_stock_day(self, day: str | None = None) -> str | None:
+        day = str(day or self.day or "")[:10]
+        if len(day) != 10:
+            return None
+        try:
+            plan = ss.session_schedule(pd.Timestamp(day) - pd.Timedelta(days=10), pd.Timestamp(day))
+            earlier = sorted({str(pd.Timestamp(d).date()) for d in plan if str(pd.Timestamp(d).date()) < day})
+            if earlier:
+                return earlier[-1]
+        except Exception:  # noqa: BLE001
+            pass
+        stamp = pd.Timestamp(day) - pd.Timedelta(days=1)
+        while int(stamp.weekday()) >= 5:
+            stamp -= pd.Timedelta(days=1)
+        return str(stamp.date())
+
+    def _overnight_start_ns(self) -> int | None:
+        if not self.bounds:
+            return None
+        start = self.bounds[0] - NIGHT
+        return int(pd.Timestamp(start).tz_convert("UTC").value)
+
+    def _carry_previous_dark_if_before_open(self) -> int:
+        """20:00 换日后、下一常规开盘前，继续显示上一交易日暗池，并标出盘后/夜盘。"""
+        if self.replay_history or not self.day or not self.bounds:
+            return 0
+        now = pd.Timestamp.now(tz=ad.NY)
+        if now >= self.bounds[0]:
+            return 0
+        prev = self.previous_stock_day(self.day)
+        if not prev:
+            return 0
+        loaded = self.load_dark_sidecar(prev)
+        if loaded == 0 and self.archive:
+            try:
+                self.reconcile("dark", prev, self.bounds_for_day(prev))
+            except Exception:  # noqa: BLE001
+                pass
+        cutoff = self._overnight_start_ns()
+        tagged = 0
+        for row in self.dark.all():
+            try:
+                ns = int(row.get("ns") or 0)
+            except (TypeError, ValueError):
+                continue
+            if cutoff is not None and ns < cutoff:
+                row["carry_from"] = prev
+                tagged += 1
+        if tagged:
+            self._dark_carry_day = prev
+            self.dark_sync = f"显示上一交易日 {prev}，盘后/夜盘单独标注"
+        return tagged
+
+    def _drop_dark_carry_if_open(self) -> int:
+        if not self._dark_carry_day or not self.bounds:
+            return 0
+        if pd.Timestamp.now(tz=ad.NY) < self.bounds[0]:
+            return 0
+        cutoff = self._overnight_start_ns()
+        carry = self._dark_carry_day
+
+        def stale(row):
+            if row.get("carry_from") == carry:
+                return True
+            if cutoff is None:
+                return False
+            try:
+                return int(row.get("ns") or 0) < cutoff
+            except (TypeError, ValueError):
+                return False
+
+        dropped = self.dark.drop_matching(stale)
+        self.colorless = [r for r in self.colorless if not stale(r)]
+        self._dark_carry_day = None
+        if self.dark_sync and "上一交易日" in str(self.dark_sync):
+            self.dark_sync = None
+        return dropped
+
+    def dark_ready_text(self) -> str:
+        names = self.snapshot_names()[0]
+        missing = [s for s in names if s not in self.dark_done]
+        if not missing:
+            return ""
+        parts = []
+        for symbol in missing:
+            why = self._dark_backfill_error.get(symbol) or "回补中"
+            parts.append(f"{symbol}({why})")
+        return f"{len(self.dark_done)}/{len(names)} 缺 " + ",".join(parts)
 
     def load_dark_sidecar(self, day: str | None = None) -> int:
         """Restore ≥$1M dark-pool prints from the local session sidecar after restart."""
@@ -3994,11 +4105,18 @@ class Tape:
         try:
             from quant_lab.live_record_io import load_sidecar
             rows = load_sidecar(path)
+        except PermissionError:
+            try:
+                from quant_lab.live_record_io import load_sidecar
+                rows = load_sidecar(path)
+            except Exception:
+                return 0
         except Exception:
             rows = []
             if path.is_file():
                 try:
-                    text = path.read_text(encoding="utf-8")
+                    from quant_lab.live_record_io import shared_read_text
+                    text = shared_read_text(path)
                 except Exception:
                     return 0
                 for line in text.splitlines():
@@ -4104,12 +4222,15 @@ class Tape:
         now = time.time()
         if not force and now - getattr(self, "_dark_saved_at", 0.0) < 2:
             return 0
-        path = self.dark_sidecar_path(self.day)
+        day = str(self.day)[:10]
+        path = self.dark_sidecar_path(day)
         if path is None:
             return 0
-        self.merge_dark_sidecar_evidence(self.day)
+        self.merge_dark_sidecar_evidence(day)
         rows = []
         for r in self.dark.all():
+            if r.get("carry_from"):
+                continue
             if float(r.get("money") or 0) < DARK_BIG:
                 continue
             rows.append({
@@ -4143,14 +4264,17 @@ class Tape:
         path.parent.mkdir(parents=True, exist_ok=True)
         try:
             from quant_lab.live_record_io import write_day_records
-            write_day_records(path.parent, str(self.day)[:10], rows)
+            if str(self.day or "")[:10] != day:
+                return 0
+            write_day_records(path.parent, day, rows)
         except Exception:
-            tmp = path.with_name(path.name + ".tmp")
+            tmp = path.with_name(f"{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
             with tmp.open("w", encoding="utf-8") as fh:
                 fh.write("".join(json.dumps(x, ensure_ascii=False, separators=(",", ":")) + "\n" for x in rows))
                 fh.flush()
                 os.fsync(fh.fileno())
-            os.replace(tmp, path)
+            from quant_lab.live_record_io import replace_with_retry
+            replace_with_retry(tmp, path)
         self._dark_saved_at = now
         self._dark_dirty = False
         return len(rows)
@@ -4199,9 +4323,11 @@ class Tape:
                 self.dark_trades([symbol], start, fetch_end)
             except Exception as exc:  # noqa: BLE001
                 failed.append(symbol)
+                self._dark_backfill_error[symbol] = ss.fetch_error(exc)
                 print(f"dark poll {symbol}: {ss.fetch_error(exc)}", flush=True)
                 return
             self._dark_poll_cursor[symbol] = now
+            self._dark_backfill_error.pop(symbol, None)
 
         if names:
             list(dark_fetch_pool().map(one, names))
@@ -4217,10 +4343,12 @@ class Tape:
         try:
             self.dark_trades([symbol], start, end, track_backfill=True)
         except Exception as exc:  # noqa: BLE001
+            self._dark_backfill_error[symbol] = ss.fetch_error(exc)
             print(f"dark backfill {symbol}: {ss.fetch_error(exc)}", flush=True)
             return
         self.dark_done.add(symbol)
         self._dark_backfill_from.pop(symbol, None)
+        self._dark_backfill_error.pop(symbol, None)
 
     # ---------- 和存档对账 ----------
     def listed_archive_days(self, box: str) -> list[str]:
@@ -4503,7 +4631,15 @@ class Tape:
     def prepare(self) -> None:
         stock, option = self.session_days(pd.Timestamp.now(tz=ad.NY))
         if stock[0] != self.day:
+            if self.day and self.dark_dir and not self.replay_history:
+                try:
+                    self.persist_dark_sidecar(force=True)
+                except Exception:  # noqa: BLE001
+                    pass
             self.reset_stock(*stock)
+        else:
+            self._drop_dark_carry_if_open()
+            self._carry_previous_dark_if_before_open()
         if option[0] != self.opt_day:
             if self.opt_day:
                 self.persist_nbbo_sidecar(force=True)
@@ -4799,7 +4935,6 @@ class Tape:
         return {"day": self.day, "option_day": self.opt_day, "now": now.strftime("%H:%M:%S"), "top": TOP, "live": self.active(), "index": self.index,
                 "options": packed_options, "dark": packed_dark,
                 "option_total": option_total, "dark_total": dark_total, "errors": sorted(self.err), "lag": round(lag[len(lag) // 2], 1) if lag else None,
-                "option_live": self.option_live(), "option_sync": self.option_sync, "dark_sync": self.dark_sync, "option_ready": bool(self.known), "gex_walls": self.gex_walls(), "dark_ready": f"{len(self.dark_done)}/{len(self.snapshot_names()[0])}"
-                if len(self.dark_done) < len(self.snapshot_names()[0]) else "", "stale": stale,
+                "option_live": self.option_live(), "option_sync": self.option_sync, "dark_sync": self.dark_sync, "option_ready": bool(self.known), "gex_walls": self.gex_walls(), "dark_ready": self.dark_ready_text(), "stale": stale,
                 "option_fallback_day": option_fallback, "dark_fallback_day": dark_fallback,
                 "option_count": len(self.orders), "dark_count": len(dark)}

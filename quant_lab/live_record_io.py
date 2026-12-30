@@ -27,6 +27,7 @@ import os
 import queue
 import re
 import threading
+import time
 from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -350,9 +351,57 @@ def _iter_gz_records(path: Path):
         return
 
 
+def retryable_file_error(exc: OSError) -> bool:
+    if isinstance(exc, (PermissionError, FileNotFoundError)):
+        return True
+    winerror = getattr(exc, "winerror", None)
+    if winerror in {2, 5, 32}:
+        return True
+    err = getattr(exc, "errno", None)
+    return err in {2, 11, 13, 16}
+
+
+def shared_read_text(path: str | Path, tries: int = 8) -> str:
+    """Read a file that another process may be replacing. Retry Windows locks."""
+    path = Path(path)
+    last: OSError | None = None
+    for attempt in range(tries):
+        try:
+            with path.open("r", encoding="utf-8") as fh:
+                return fh.read()
+        except FileNotFoundError:
+            raise
+        except OSError as exc:
+            last = exc
+            if not retryable_file_error(exc) or attempt == tries - 1:
+                raise
+            time.sleep(min(0.4, 0.02 * (2 ** attempt)))
+    raise last or OSError(f"could not read {path}")
+
+
+def replace_with_retry(tmp: str | Path, dest: str | Path, tries: int = 8) -> None:
+    tmp, dest = Path(tmp), Path(dest)
+    last: OSError | None = None
+    for attempt in range(tries):
+        try:
+            os.replace(tmp, dest)
+            return
+        except OSError as exc:
+            last = exc
+            if not retryable_file_error(exc) or attempt == tries - 1:
+                raise
+            time.sleep(min(0.4, 0.02 * (2 ** attempt)))
+    if last is not None:
+        raise last
+
+
 def _read_plain(path: Path) -> list[dict]:
     try:
-        return _decode_jsonl_text(path.read_text(encoding="utf-8"))
+        return _decode_jsonl_text(shared_read_text(path))
+    except FileNotFoundError:
+        return []
+    except PermissionError:
+        raise
     except Exception:
         return []
 
@@ -1249,7 +1298,7 @@ def _fsync_replace(tmp: Path, dest: Path) -> None:
     with tmp.open("r+b") as fh:
         fh.flush()
         os.fsync(fh.fileno())
-    os.replace(tmp, dest)
+    replace_with_retry(tmp, dest)
     try:
         dirfd = os.open(str(dest.parent), os.O_RDONLY)
         try:

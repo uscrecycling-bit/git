@@ -267,3 +267,156 @@ def test_dark_fetch_pool_is_reused():
     a = lt.dark_fetch_pool()
     b = lt.dark_fetch_pool()
     assert a is b
+
+
+def _session_plan():
+    days = ("2026-12-29", "2026-12-30")
+    return {
+        pd.Timestamp(d): (pd.Timestamp(f"{d} 09:30", tz=NY), pd.Timestamp(f"{d} 16:00", tz=NY))
+        for d in days
+    }
+
+
+def _ns(stamp: str) -> int:
+    return int(pd.Timestamp(stamp, tz=NY).tz_convert("UTC").value)
+
+
+def test_day_rollover_keeps_previous_session_until_next_open(tmp_path, monkeypatch):
+    symbols = ["SPY", "QQQ", "MU", "AVGO"]
+    tape = lt.Tape(symbols)
+    tape.dark_dir = tmp_path / "dark"
+    tape.multi = {"I"}
+    clock = {"now": pd.Timestamp("2026-12-29 19:50", tz=NY)}
+    monkeypatch.setattr(pd.Timestamp, "now", classmethod(lambda cls, tz=None: clock["now"]))
+    monkeypatch.setattr(lt.ss, "session_schedule", lambda a, b: _session_plan())
+
+    tape.reset_stock("2026-12-29", _session_plan()[pd.Timestamp("2026-12-29")])
+    tape.reset_option("2026-12-29", _session_plan()[pd.Timestamp("2026-12-29")])
+    found = []
+    prints = [
+        ("SPY", "2026-12-29 10:00:00", 100.0, "盘中", ""),
+        ("QQQ", "2026-12-29 15:50:00", 400.0, "盘中", ""),
+        ("MU", "2026-12-29 18:06:00", 120.0, "盘后", "盘后"),
+        ("AVGO", "2026-12-29 17:13:00", 300.0, "盘后", "盘后"),
+    ]
+    for i, (ticker, stamp, price, _kind, when) in enumerate(prints):
+        ns = _ns(stamp)
+        row = _dark_row(ticker, ns, price, f"d29-{i}")
+        row["when"] = when
+        row["side"] = "bull"
+        row["q"] = (price - 0.1, price + 0.1)
+        found.append((lt.dark_print_key(ticker, ns, price, 20000.0, "D", f"d29-{i}"), row))
+    tape.dark.add(found)
+    tape.dark_done.update(symbols)
+    assert tape.persist_dark_sidecar(force=True) == 4
+
+    clock["now"] = pd.Timestamp("2026-12-29 20:07", tz=NY)
+    tape.prepare()
+    assert tape.day == "2026-12-30"
+    tickers = {r["ticker"] for r in tape.dark.all()}
+    assert tickers == set(symbols)
+    by_ticker = {r["ticker"]: r for r in tape.dark.all()}
+    assert by_ticker["AVGO"]["when"] == "盘后"
+    assert by_ticker["MU"]["when"] == "盘后"
+    assert by_ticker["AVGO"].get("carry_from") == "2026-12-29"
+    assert "上一交易日 2026-12-29" in str(tape.dark_sync or "")
+
+    night_ns = _ns("2026-12-29 20:05:00")
+    tape.dark.add([(lt.dark_print_key("SPY", night_ns, 101.0, 20000.0, "D", "night-1"),
+                    {**_dark_row("SPY", night_ns, 101.0, "night-1"), "when": "夜盘", "side": "bull",
+                     "q": (100.9, 101.1)})])
+    assert any(r.get("when") == "夜盘" and r["ticker"] == "SPY" for r in tape.dark.all())
+    assert {r["ticker"] for r in tape.dark.all()} == set(symbols)
+
+    tape.dark_done = {"SPY", "QQQ"}
+    tape._dark_backfill_error = {"MU": "PermissionError", "AVGO": "回补中"}
+    ready = tape.dark_ready_text()
+    assert ready.startswith("2/4 缺 ")
+    assert "MU(PermissionError)" in ready and "AVGO(回补中)" in ready
+
+    clock["now"] = pd.Timestamp("2026-12-30 09:30", tz=NY)
+    tape.prepare()
+    left = tape.dark.all()
+    assert all(r.get("carry_from") != "2026-12-29" for r in left)
+    assert any(r.get("when") == "夜盘" for r in left)
+    assert not any(r["ticker"] in {"QQQ", "MU", "AVGO"} and r.get("when") != "夜盘" for r in left)
+
+
+def test_shared_read_and_replace_retry_on_permission_error(tmp_path, monkeypatch):
+    from quant_lab import live_record_io as rio
+
+    path = tmp_path / "cache.json"
+    path.write_text('{"ok": true}', encoding="utf-8")
+    reads = {"n": 0}
+    real_open = Path.open
+
+    def flaky_open(self, *args, **kwargs):
+        if self == path and args and args[0] == "r":
+            reads["n"] += 1
+            if reads["n"] < 3:
+                raise PermissionError("locked")
+        return real_open(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", flaky_open)
+    monkeypatch.setattr(rio.time, "sleep", lambda s: None)
+    assert rio.shared_read_text(path) == '{"ok": true}'
+    assert reads["n"] == 3
+
+    dest = tmp_path / "out.json"
+    dest.write_text("old", encoding="utf-8")
+    tmp = tmp_path / "out.json.tmp"
+    tmp.write_text("new", encoding="utf-8")
+    replaces = {"n": 0}
+    real_replace = rio.os.replace
+
+    def flaky_replace(src, dst):
+        replaces["n"] += 1
+        if replaces["n"] < 3:
+            raise PermissionError("busy")
+        return real_replace(src, dst)
+
+    monkeypatch.setattr(rio.os, "replace", flaky_replace)
+    rio.replace_with_retry(tmp, dest)
+    assert dest.read_text(encoding="utf-8") == "new"
+    assert replaces["n"] == 3
+
+
+def test_dir_cache_save_retries_and_resolve_keeps_print(tmp_path, monkeypatch):
+    cache = lt.dsr.DirCache(tmp_path / "dark_dir")
+    cache._data["quote|MU|1"] = {"bp": 1.0}
+    cache._dirty = True
+    calls = {"n": 0}
+    real = lt.dsr.os.replace
+
+    def flaky(src, dst):
+        calls["n"] += 1
+        if calls["n"] < 2:
+            raise PermissionError("cache locked")
+        return real(src, dst)
+
+    monkeypatch.setattr(lt.dsr.os, "replace", flaky)
+    # DirCache.save uses live_record_io.replace_with_retry, which calls os.replace there.
+    from quant_lab import live_record_io as rio
+    monkeypatch.setattr(rio.os, "replace", flaky)
+    monkeypatch.setattr(rio.time, "sleep", lambda s: None)
+    cache.save()
+    assert (tmp_path / "dark_dir" / "cache.json").is_file()
+
+    tape = _tape(["MU"])
+    ns = 1_000_000_050
+    row = _dark_row("MU", ns, 120.0, "mu-1")
+    tape.dark.add([(lt.dark_print_key("MU", ns, 120.0, 20000.0, "D", "mu-1"), row)])
+
+    def boom(*a, **k):
+        raise PermissionError("sidecar locked")
+
+    monkeypatch.setattr(lt.dsr, "resolve_row", boom)
+
+    class Pool:
+        def map(self, fn, rows):
+            return [fn(r) for r in rows]
+
+    tape.resolve_dark_dirs(Pool())
+    kept = tape.dark.all()
+    assert len(kept) == 1 and kept[0]["ticker"] == "MU"
+    assert kept[0].get("_resolve_next_at")
