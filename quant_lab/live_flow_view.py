@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import json
+from collections import defaultdict
 import os
 import re
 import tempfile
@@ -684,7 +685,70 @@ def oi_day_snapshot(orders: list[dict]) -> dict:
                 row["money"] = round(max(row["money"], money), 2)
                 if row.get("prev_oi") is None:
                     row["prev_oi"] = _int_or_none(l.get("prev_oi"))
-    return {"contracts": contracts, "orders": sorted(big.values(), key=lambda r: -r["money"])}
+    return {"contracts": contracts, "orders": sorted(big.values(), key=lambda r: -r["money"]), "combos": oi_day_combos(orders)}
+
+
+OI_COMBOS = 80  # 每天最多跟踪这么多张组合，金额大的优先
+OI_OPENED, OI_CLOSED = 0.5, -0.3  # 持仓变化 ÷ 当天大单张数，和 scripts/option_oi_track.py 一致
+
+
+def oi_day_combos(orders: list[dict]) -> list[dict]:
+    """当天的组合大单。同样几条腿、同样比例方向的多张合成一张，张数相加。"""
+    found: dict[tuple, dict] = {}
+    for o in orders or []:
+        legs = [l for l in (o.get("legs") or []) if l.get("symbol") and _int_or_none(l.get("size"))]
+        if not o.get("multi") or len({l["symbol"] for l in legs}) < 2:
+            continue
+        key = tuple(sorted({l["symbol"] for l in legs}))
+        row = found.setdefault(key, {"ticker": o.get("ticker"), "name": o.get("name"), "money": 0.0, "orders": 0, "tier": direction_tier(o), "legs": {}})
+        row["money"] = round(row["money"] + float(o.get("money") or 0), 2)
+        row["orders"] += 1
+        if row["tier"] != direction_tier(o):
+            row["tier"] = "unk"  # 同样几条腿、方向不一致：不硬选一个
+        for l in legs:
+            leg = row["legs"].setdefault(l["symbol"], {"symbol": l["symbol"], "size": 0, "prev_oi": _int_or_none(l.get("prev_oi")),
+                                                       "contract": _md(l.get("exp")) + " " + _k(l.get("strike")) + str(l.get("right") or "")})
+            leg["size"] += int(_int_or_none(l["size"]) or 0)
+    rows = sorted(found.values(), key=lambda r: -r["money"])[:OI_COMBOS]
+    return [r | {"legs": list(r["legs"].values())} for r in rows]
+
+
+def verify_combo_oi(day_doc: dict, today_oi: dict) -> list[dict]:
+    """整张组合的次日持仓核对。每条腿：变化 ÷ 当天组合张数；再合成一个说法。
+
+    都增加 = 多半新开仓；都减少 = 多半平仓；有增有减 = 多半移仓；其他 = 看不出。
+    持仓是整个合约的净变化，别人的成交也在里面，只作旁证，不改当天判出的多空。
+    """
+    combos = (day_doc or {}).get("combos") or []
+    total: dict[str, int] = defaultdict(int)
+    for c in combos:
+        for l in c.get("legs") or []:
+            total[l["symbol"]] += int(l.get("size") or 0)
+    out = []
+    for c in combos:
+        legs = []
+        for l in c.get("legs") or []:
+            y = _int_or_none(l.get("prev_oi"))
+            if y is None:
+                y = _int_or_none(((day_doc or {}).get("contracts") or {}).get(l["symbol"]))
+            t = _int_or_none(today_oi.get(l["symbol"]))
+            change = None if y is None or t is None else t - y
+            share = None if change is None or not total[l["symbol"]] else change / total[l["symbol"]]
+            state = "none" if share is None else "opened" if share >= OI_OPENED else "closed" if share <= OI_CLOSED else "unclear"
+            legs.append(l | {"oi_change": change, "state": state})
+        states = {l["state"] for l in legs}
+        if "none" in states:
+            status, label = "none", "缺持仓数据"
+        elif states == {"opened"}:
+            status, label = "opened", "多半新开仓"
+        elif states == {"closed"}:
+            status, label = "closed", "多半平仓"
+        elif states == {"opened", "closed"}:
+            status, label = "rolled", "多半移仓"
+        else:
+            status, label = "unclear", "看不出"
+        out.append(c | {"legs": legs, "status": status, "label": label})
+    return out
 
 
 class OISnapshotHistory:
@@ -736,7 +800,7 @@ def verify_oi_change(history: dict, today: str | None, today_oi: dict) -> dict:
 
     >0 → OI +X · Opened；<0 → OI -X · Closed；=0 → OI ~0 · Flat。今日 OI 或昨日 OI 缺失的合约不算已核验。
     """
-    empty = {"prior_day": None, "today": today, "rows": []}
+    empty = {"prior_day": None, "today": today, "rows": [], "combos": []}
     if not today or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", str(today)) or not today_oi:
         return empty
     prior = [d for d in sorted(history or {}) if d < today]
@@ -760,7 +824,7 @@ def verify_oi_change(history: dict, today: str | None, today_oi: dict) -> dict:
                      "orders": r.get("orders"), "yesterday_oi": y, "today_oi": t, "oi_change": ch,
                      "status": status, "label": label, "oi_text": oi_text, "tier": r.get("tier"), "line": line})
     rows.sort(key=lambda r: -float(r.get("money") or 0))
-    return {"prior_day": day, "today": today, "rows": rows}
+    return {"prior_day": day, "today": today, "rows": rows, "combos": verify_combo_oi(history[day], today_oi)}
 
 
 # ---------- 暗池买卖分辨（Lee-Ready / 实时正股 NBBO）与暗池资金图 ----------
