@@ -143,9 +143,10 @@ def test_late_processing_recovers_receipt_quote(tmp_path):
     captured = tape.trade_causal_quotes[nbbo.trade_key(symbol, ns, 10.10, 1500)]
     assert captured["bid"] == 9.90 and captured["ask"] == 10.10
     assert captured["quote_ts"] == q_ns and captured["age_ms"] == 40.0
-    for i in range(24):
+    for i in range(40):
         _ingest(tape, symbol, 9.80, 10.00, ns + 1_000_000 + i)
-    assert tape.lookup_causal_quote(symbol, ns) is None
+    got = tape.lookup_causal_quote(symbol, ns)
+    assert got is not None and got[0] == 9.90 and got[2] == q_ns
     row = _trade(tape, symbol, 10.10, 1500, ns, "late-1")
     assert row["q"][0] == 9.90 and row["q"][2] == q_ns
     assert row["side"] == "bull"
@@ -396,6 +397,176 @@ def test_compare_script_applies_recovered_quote_and_streams_once(tmp_path):
     assert "after   BULL 1" in proc.stdout
     assert "recovered with tape/index quote" in proc.stdout
     assert "nbbo_quotes 1/2" in proc.stderr and "nbbo_quotes 2/2" in proc.stderr
+    assert "lost direction with valid quote: 0" in proc.stdout
+    assert "flipped direction with valid quote: 0" in proc.stdout
+
+
+def test_history_keeps_trade_time_quote_after_many_later_quotes(tmp_path):
+    tape = make_tape(tmp_path)
+    symbol = occ("NVDA", "C", 200)
+    ns = OPEN_NS
+    q_ns = ns - 40_000_000
+    _ingest(tape, symbol, 9.90, 10.10, q_ns)
+    for i in range(48):
+        _ingest(tape, symbol, 9.50, 9.70, ns + 2_000_000 + i)
+    got = tape.lookup_causal_quote(symbol, ns)
+    assert got == [9.90, 10.10, q_ns]
+
+
+def test_fresh_quote_keeps_bear_and_does_not_flip_combo(tmp_path):
+    import subprocess
+    call = occ("NVDA", "C", 200)
+    put = occ("NVDA", "P", 200)
+    ns = OPEN_NS
+    q_ns = ns - 30_000_000
+    data = {
+        "options": [
+            {
+                "symbol": call, "ns": ns, "price": 10.00, "size": 1500, "right": "C",
+                "side": "bear", "ocim_direction": "BEAR",
+                "bid": 9.90, "ask": 10.10, "quote_ts": q_ns,
+                "legs": [{"symbol": call, "right": "C", "price": 10.00, "bid": 9.90, "ask": 10.10,
+                          "quote_ts": q_ns, "ns": ns}],
+            },
+            {
+                "multi": True, "ns": ns, "side": "bear", "ocim_direction": "BEAR", "lean": "Bearish",
+                "legs": [
+                    {"symbol": call, "right": "C", "price": 10.10, "size": 100, "act": "卖",
+                     "bid": 9.90, "ask": 10.10, "quote_ts": q_ns, "ns": ns},
+                    {"symbol": put, "right": "P", "price": 4.00, "size": 100, "act": "买",
+                     "bid": 3.90, "ask": 4.10, "quote_ts": q_ns, "ns": ns},
+                ],
+            },
+        ]
+    }
+    data_path = tmp_path / "data.json"
+    data_path.write_text(json.dumps(data), encoding="utf-8")
+    proc = subprocess.run(
+        [sys.executable, str(ROOT / "scripts" / "compare_407_item2_quotes.py"),
+         "--data-json", str(data_path), "--day", DAY],
+        check=False, capture_output=True, text=True,
+    )
+    assert proc.returncode == 0, proc.stderr + proc.stdout
+    assert "after   BULL 0  BEAR 2" in proc.stdout
+    assert "lost direction with valid quote: 0" in proc.stdout
+    assert "flipped direction with valid quote: 0" in proc.stdout
+
+
+def test_compare_recovers_late_quote_beyond_32_and_reads_sqlite_payload(tmp_path):
+    import sqlite3
+    import subprocess
+    day = tmp_path / "nbbo_quotes" / DAY
+    day.mkdir(parents=True)
+    symbol = occ("NVDA", "C", 200)
+    ns = OPEN_NS
+    q_ns = ns - 40_000_000
+    lines = [json.dumps({"symbol": symbol, "bid": 9.90, "ask": 10.10, "quote_ts": q_ns})]
+    for i in range(40):
+        lines.append(json.dumps({
+            "symbol": symbol, "bid": 9.10, "ask": 9.30, "quote_ts": ns + 1_000_000 + i,
+        }))
+    (day / "09.jsonl").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    ocim = tmp_path / "ocim01"
+    ocim.mkdir()
+    rec = {
+        "symbol": symbol, "execution_ts": ns, "price": 10.10, "size": 1500, "right": "C",
+        "premium": 1_515_000.0, "side": "unk", "ocim_direction": "UNKNOWN",
+    }
+    (ocim / f"{DAY}.jsonl").write_text(json.dumps(rec) + "\n", encoding="utf-8")
+    db = ocim / f"{DAY}.index.sqlite"
+    con = sqlite3.connect(db)
+    con.execute("CREATE TABLE large_orders (event_key TEXT PRIMARY KEY, trade_key TEXT, payload TEXT)")
+    payload = dict(rec)
+    payload.update({"bid": 9.90, "ask": 10.10, "quote_ts": q_ns, "ocim_direction": "UNKNOWN"})
+    con.execute("INSERT INTO large_orders VALUES (?,?,?)", ("e1", "t1", json.dumps(payload)))
+    con.commit()
+    con.close()
+    data = {
+        "options": [{
+            "symbol": symbol, "ns": ns, "price": 10.10, "size": 1500, "right": "C",
+            "side": "unk", "ocim_direction": "UNKNOWN",
+            "legs": [{"symbol": symbol, "right": "C", "price": 10.10, "ns": ns}],
+        }]
+    }
+    data_path = tmp_path / "data.json"
+    data_path.write_text(json.dumps(data), encoding="utf-8")
+    proc = subprocess.run(
+        [sys.executable, str(ROOT / "scripts" / "compare_407_item2_quotes.py"),
+         "--data-json", str(data_path), "--ocim-dir", str(ocim),
+         "--index-sqlite", str(db), "--nbbo-quotes-dir", str(day), "--day", DAY],
+        check=False, capture_output=True, text=True,
+    )
+    assert proc.returncode == 0, proc.stderr + proc.stdout
+    assert "/data  orders 1" in proc.stdout
+    assert "ocim  orders 1" in proc.stdout
+    assert proc.stdout.count("after   BULL 1") == 2
+    assert "recovered with tape/index quote 0-1.5s before trade: 1" in proc.stdout
+
+
+def test_compare_script_fails_on_lost_or_flipped_valid_quote(monkeypatch):
+    import compare_407_item2_quotes as cmp
+    row = {
+        "symbol": occ("NVDA", "C", 200), "ns": OPEN_NS, "price": 10.10, "size": 1500, "right": "C",
+        "side": "bull", "ocim_direction": "BULL",
+        "bid": 9.90, "ask": 10.10, "quote_ts": OPEN_NS - 20_000_000,
+        "legs": [{"symbol": occ("NVDA", "C", 200), "right": "C", "price": 10.10,
+                  "bid": 9.90, "ask": 10.10, "quote_ts": OPEN_NS - 20_000_000, "ns": OPEN_NS}],
+    }
+    monkeypatch.setattr(cmp, "apply_after", lambda _row: ("?", False))
+    code, stats = cmp.compare_orders([row], "/data", [True])
+    assert code == 1 and stats["lost"] == 1
+    monkeypatch.setattr(cmp, "apply_after", lambda _row: ("BEAR", False))
+    code, stats = cmp.compare_orders([dict(row)], "/data", [True])
+    assert code == 1 and stats["flipped"] == 1
+
+
+def test_compare_fails_when_valid_quote_loses_direction(tmp_path):
+    import subprocess
+    symbol = occ("NVDA", "C", 200)
+    ns = OPEN_NS
+    data = {
+        "options": [{
+            "symbol": symbol, "ns": ns, "price": 10.10, "size": 1500, "right": "C",
+            "side": "bull", "ocim_direction": "BULL",
+            "legs": [{"symbol": symbol, "right": "C", "price": 10.10, "ns": ns}],
+        }]
+    }
+    data_path = tmp_path / "data.json"
+    data_path.write_text(json.dumps(data), encoding="utf-8")
+    proc = subprocess.run(
+        [sys.executable, str(ROOT / "scripts" / "compare_407_item2_quotes.py"),
+         "--data-json", str(data_path), "--day", DAY],
+        check=False, capture_output=True, text=True,
+    )
+    # No quote: direction becomes ?, but that is not a valid-fresh-quote loss.
+    assert proc.returncode == 0, proc.stderr + proc.stdout
+    assert "after   BULL 0" in proc.stdout
+
+    data["options"][0]["bid"] = 9.90
+    data["options"][0]["ask"] = 10.10
+    data["options"][0]["quote_ts"] = ns - 20_000_000
+    data["options"][0]["legs"][0].update({"bid": 9.90, "ask": 10.10, "quote_ts": ns - 20_000_000})
+    data_path.write_text(json.dumps(data), encoding="utf-8")
+    proc = subprocess.run(
+        [sys.executable, str(ROOT / "scripts" / "compare_407_item2_quotes.py"),
+         "--data-json", str(data_path), "--day", DAY],
+        check=False, capture_output=True, text=True,
+    )
+    assert proc.returncode == 0, proc.stderr + proc.stdout
+    assert "after   BULL 1" in proc.stdout
+
+
+def test_401_mid_band_is_unknown_with_valid_quote():
+    # 位置 55% 在 40–60 之间：有报价也不标多空
+    slim = {
+        "ticker": "NVDA", "time": "09:35:00", "money": 1_515_000.0, "side": "unk", "lean": "Unclear",
+        "multi": False, "name": "Call", "name_en": "Single Call", "ocim_direction": "UNKNOWN",
+        "ns": OPEN_NS, "bid": 9.90, "ask": 10.10, "quote_ts": OPEN_NS - 40_000_000,
+        "legs": [{"symbol": occ("NVDA", "C", 200), "right": "C", "price": 10.01,
+                  "bid": 9.90, "ask": 10.10, "ns": OPEN_NS, "quote_ts": OPEN_NS - 40_000_000}],
+    }
+    assert fv.direction_tier(slim) == "unk"
+    assert fv.option_aggressor(slim["legs"][0])["aggressor"] is None
 
 
 def test_old_stored_bull_without_quotes_displays_unknown_and_file_untouched(tmp_path):

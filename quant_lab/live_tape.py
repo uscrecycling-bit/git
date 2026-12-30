@@ -719,13 +719,15 @@ def order_has_valid_quote_evidence(o: dict | None) -> bool:
             ask = leg.get("ask")
         if q_ns is None:
             q_ns = _quote_ns(leg.get("quote_ts", leg.get("quote_ts_ns", leg.get("quote_ns", leg.get("q_ns")))))
+        else:
+            q_ns = _quote_ns(q_ns)
         if q_ns is None and len(legs) == 1:
             q_ns = _quote_ns(o.get("quote_ts"))
             if bid is None:
                 bid = o.get("bid")
             if ask is None:
                 ask = o.get("ask")
-        trade_ns = leg.get("ns") or leg_ns.get(leg.get("symbol")) or o.get("ns")
+        trade_ns = _quote_ns(leg.get("ns") or leg_ns.get(leg.get("symbol")) or o.get("ns"))
         if not nbbo.quote_valid_for_direction(bid, ask, q_ns, trade_ns):
             return False
     return True
@@ -1249,8 +1251,8 @@ def leg_details(o: dict, spot: float | None, today: date, volume_map: dict[str, 
             "quote_ts": q_ns,
             "ns": t_ns,
             "dot": cn.dot(x),
-            "bid": round(bid, 2) if bid is not None else None,
-            "ask": round(ask, 2) if ask is not None else None,
+            "bid": round(bid, 4) if bid is not None else None,
+            "ask": round(ask, 4) if ask is not None else None,
             "quote_text": f"Bid {bid:.2f} / Ask {ask:.2f}" if (bid is not None and ask is not None and bid >= 0 and ask > bid) else "无报价",
             "quote_pos": quote_pos(price, bid, ask),
             "quote_time": stamp(q_ns) if q_ns is not None else "",
@@ -1939,7 +1941,7 @@ class Tape:
         self.option_sync: str | None = None
         self.option_fallback_day = None
         self.known: dict[str, float] = {}  # 已经从开盘补过的合约
-        self.quotes: dict[str, deque] = defaultdict(lambda: deque(maxlen=nbbo.QUOTE_HISTORY_MAX))
+        self.quotes: dict[str, deque] = defaultdict(deque)  # time-ordered; trimmed by quote_ts, not last-N
         self.trade_causal_quotes: OrderedDict[str, dict] = OrderedDict()
         self.quote_sizes: dict[str, tuple] = {}
         self.quote_watch: set[str] = set()  # 组合腿合约：出现后一直记报价，下一笔才能用成交前盘口
@@ -2026,7 +2028,7 @@ class Tape:
                 self.prewarmed.add(symbol)
 
     def classify_single_leg(self, row: dict) -> str:
-        """Single-leg Lee-Ready: midpoint skew, then adjacent tick. Never fabricates."""
+        """Single-leg #401: ≥60% buy, ≤40% sell. Tick is a note only. Never fabricates."""
         q = row.get("q") or [None, None, None]
         bid, ask, q_ns = _quote_tuple(q)
         if not nbbo.quote_valid_for_direction(bid, ask, q_ns, row.get("ns")):
@@ -2190,8 +2192,9 @@ class Tape:
     ) -> dict | None:
         """Snapshot the last quote with ts <= trade_ts at trade receipt, not later processing.
 
-        The live ring is only 16 quotes / 120s. Late processing (and REST refreshes) can
-        evict that quote; this bounded per-trade record keeps bid/ask/quote_ts/age_ms.
+        The live ring keeps ~120s of quotes per contract, indexed by quote_ts.
+        This bounded per-trade record still keeps bid/ask/quote_ts/age_ms so a
+        print processed after the ring window can use the quote from trade time.
         """
         if not symbol or ns is None or price is None or size is None:
             return None

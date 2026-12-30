@@ -79,7 +79,7 @@ def nbbo_fields(o: dict) -> dict:
     """单腿单的 NBBO 位置与 Lee-Ready 主动性标签；多腿单不按单腿盘口打分（返回空）。
 
     side_label ∈ Ask / Near Ask / Bid / Near Bid / Tick+ / Tick- / Mid / ""。
-    主动性按 Lee-Ready：高于中间价 = 主动买，低于中间价 = 主动卖。
+    主动性按 #401：位置 ≥ 60% = 主动买，≤ 40% = 主动卖，中间不定向。
     没有成交前 0–1.5 秒有效报价时，tick 只作备注，方向保持不明。
     """
     legs = o.get("legs") or []
@@ -104,17 +104,18 @@ def nbbo_fields(o: dict) -> dict:
     return {"nbbo_pos": None, "side_label": ""}
 
 
-LEE_OUTSIDE_POS = 0.5  # 成交价超出盘口半个价差以上：报价多半已经变了，改用 tick 规则
+LEE_OUTSIDE_POS = 1.0  # #401：超出买卖价一个价差以上，报价和成交对不上
 
 
 def option_aggressor(l: dict) -> dict:
     """单腿期权成交的主动性（Lee-Ready）：aggressor ∈ buy / sell / None。
 
     1. 报价测试：有效盘口（bid >= 0、ask > bid）、报价时间不晚于成交、且成交前 0–1.5 秒内
-       - price > 中间价 → buy（price >= ask 记 Ask，否则 Near Ask）
-       - price < 中间价 → sell（price <= bid 记 Bid，否则 Near Bid）
-       - 正好等于中间价 → Mid（tick 只作备注）
-       宽价差也照样按中间价两侧判断（成交在 Ask / Bid 本身就是明确的主动买 / 卖）。
+       位置 = (成交价 − 买价) ÷ (卖价 − 买价)，按 #401：
+       - ≥ 60% → buy（price >= ask 记 Ask，否则 Near Ask）
+       - ≤ 40% → sell（price <= bid 记 Bid，否则 Near Bid）
+       - 40%–60% 之间 → Mid（tick 只作备注）
+       超出买卖价一个价差以上 → 方向不明。
     2. 没有上述有效报价：方向不明。tick 规则只作备注（Tick+ / Tick-），不能变成买或卖。
     3. 报价晚于成交一律不算。
     """
@@ -136,11 +137,10 @@ def option_aggressor(l: dict) -> dict:
                 quote_ok = False
     if quote_ok and price is not None:
         pos = (price - bid) / (ask - bid)
-        mid = (bid + ask) / 2
         if -LEE_OUTSIDE_POS <= pos <= 1 + LEE_OUTSIDE_POS:
-            if price > mid + 1e-9:
+            if pos >= 0.60 - 1e-12:
                 aggressor, label = "buy", ("Ask" if price >= ask - 1e-9 else "Near Ask")
-            elif price < mid - 1e-9:
+            elif pos <= 0.40 + 1e-12:
                 aggressor, label = "sell", ("Bid" if price <= bid + 1e-9 else "Near Bid")
             else:
                 at_mid = True

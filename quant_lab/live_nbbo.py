@@ -13,7 +13,9 @@ from datetime import date, timedelta
 from pathlib import Path
 
 SCHEMA = "sqrc-nbbo-v1"
-QUOTE_HISTORY_MAX = 16
+# Count cap is only a memory backstop. Lookup is by quote_ts, so a busy
+# contract must keep every quote inside QUOTE_HISTORY_NS, not just the last 16/32.
+QUOTE_HISTORY_MAX = 4096
 QUOTE_HISTORY_NS = 120_000_000_000  # keep ~120s of quotes per contract
 # Near-term prewarm window only. Dynamic on-demand subscription is never
 # hard-capped by DTE or strike: a live trade / big order on a LEAPS or
@@ -455,7 +457,9 @@ def lookup_causal_quote_with_recv(
     """
     chosen = None
     chosen_recv = None
-    for item in list(history or ()):
+    rows = list(history or ())
+
+    def _unpack(item):
         recorded_ns = None
         row = item
         if isinstance(item, tuple) and item and isinstance(item[0], (list, tuple, dict)):
@@ -468,21 +472,49 @@ def lookup_causal_quote_with_recv(
         if isinstance(row, dict):
             parsed = parse_latest_quote(row)
             if not parsed:
-                continue
+                return None
             bid, ask, q_ns = parsed["bid"], parsed["ask"], parsed["quote_ts"]
         else:
             if not row:
-                continue
+                return None
             bid = row[0] if len(row) > 0 else None
             ask = row[1] if len(row) > 1 else None
             q_ns = parse_quote_ns(row[2]) if len(row) > 2 else None
         if bid is None or ask is None or q_ns is None:
+            return None
+        return float(bid), float(ask), int(q_ns), recorded_ns
+
+    unpacked = []
+    ordered = True
+    prev_ns = None
+    for item in rows:
+        got = _unpack(item)
+        if got is None:
             continue
-        if int(q_ns) > int(trade_ns):
-            continue
-        if chosen is None or int(q_ns) >= int(chosen[2]):
-            chosen = [float(bid), float(ask), int(q_ns)]
+        if prev_ns is not None and got[2] < prev_ns:
+            ordered = False
+        prev_ns = got[2]
+        unpacked.append(got)
+    if ordered and unpacked:
+        # Time-indexed: latest quote with quote_ts <= trade_ts.
+        lo, hi = 0, len(unpacked)
+        while lo < hi:
+            mid = (lo + hi) // 2
+            if unpacked[mid][2] <= int(trade_ns):
+                lo = mid + 1
+            else:
+                hi = mid
+        if lo:
+            bid, ask, q_ns, recorded_ns = unpacked[lo - 1]
+            chosen = [bid, ask, q_ns]
             chosen_recv = recorded_ns
+    else:
+        for bid, ask, q_ns, recorded_ns in unpacked:
+            if q_ns > int(trade_ns):
+                continue
+            if chosen is None or q_ns >= int(chosen[2]):
+                chosen = [bid, ask, q_ns]
+                chosen_recv = recorded_ns
     if chosen is None:
         return None, None
     if max_age_ms is not None:
