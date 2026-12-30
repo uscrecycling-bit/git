@@ -27,6 +27,23 @@ PREWARM_PAGE_LIMIT = 1000
 PREWARM_MAX_PAGES = 2
 PREWARM_MAX_REQUESTS = 32
 OCIM_QUOTE_AGE_MS = 1500
+TRADE_CAUSAL_QUOTE_MAX = 20_000  # per-trade snapshots; bounded so late prints cannot grow without limit
+
+
+def quote_valid_for_direction(bid, ask, quote_ts, trade_ns, *, max_age_ms: float | None = OCIM_QUOTE_AGE_MS) -> bool:
+    """True only for a causal quote 0–max_age_ms before the trade. After-trade quotes never count."""
+    try:
+        bid_f, ask_f = float(bid), float(ask)
+        q_ns, t_ns = int(quote_ts), int(trade_ns)
+    except (TypeError, ValueError):
+        return False
+    if not (bid_f > 0 and ask_f > bid_f):
+        return False
+    if q_ns > t_ns:
+        return False
+    if max_age_ms is None:
+        return True
+    return (t_ns - q_ns) / 1_000_000.0 <= float(max_age_ms)
 # REST poll / WS quote slots. Algo Trader Plus (docs.alpaca.markets, About
 # Market Data API): OPRA websocket quotes = 1000 contracts; Basic = 200.
 # Option quote star (`*`) subscription is rejected (error 413). Historical REST

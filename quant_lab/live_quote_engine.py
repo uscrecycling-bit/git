@@ -9,7 +9,7 @@ import time
 
 import pandas as pd
 
-from quant_lab.live_nbbo import QUOTE_HISTORY_MAX, append_quote_history, ticker_of_contract
+from quant_lab.live_nbbo import QUOTE_HISTORY_MAX, append_quote_history, quote_valid_for_direction, ticker_of_contract
 from quant_lab.ocim_v3.constants import PRODUCTION_WEIGHT
 from quant_lab.opra_live_stream import OpraLiveStream, ws_enabled
 from quant_lab.option_quote_backfill import (
@@ -135,10 +135,17 @@ class LiveQuoteEngine:
         bid = ask = q_ns = None
         lag = None
         usable = False
+        if quote is None:
+            captured = tape.captured_trade_quote(
+                trade.get("symbol"), item["ns"], trade.get("price"), trade.get("size")
+            ) if hasattr(tape, "captured_trade_quote") else None
+            if captured:
+                quote = {"bid": captured[0], "ask": captured[1], "quote_ts": captured[2], "quote_source": "ws"}
+                source = SOURCE_LIVE_WS
         if quote and quote.get("bid") is not None and quote.get("ask") is not None and quote.get("quote_ts") is not None:
             bid, ask, q_ns = float(quote["bid"]), float(quote["ask"]), int(quote["quote_ts"])
             lag = quote_lag_ms(item["ns"], q_ns)
-            usable = usable_for_direction(item["ns"], q_ns)
+            usable = quote_valid_for_direction(bid, ask, q_ns, item["ns"])
             source = short_quote_source(quote.get("quote_source") or source)
         # One write. Direction uses the quote only inside the lag gate.
         if hasattr(tape, "ocim01") and tape.ocim01 is not None:
@@ -412,8 +419,19 @@ class LiveQuoteEngine:
             return
         live = False
         try:
+            attached = None
+            if trade.get("causal_bid") is not None:
+                attached = {
+                    "bid": trade.get("causal_bid"),
+                    "ask": trade.get("causal_ask"),
+                    "quote_ts": trade.get("causal_quote_ts"),
+                    "quote_received_at": trade.get("causal_quote_received_at"),
+                }
+            tape.capture_trade_causal_quote(symbol, int(ns), float(price), float(size), attached=attached)
             # 全市场成交大多不在报价本里：先看有没有，再去抢锁。
-            live = symbol in tape.quotes and tape.lookup_causal_quote(symbol, int(ns)) is not None
+            live = tape.captured_trade_quote(symbol, int(ns), float(price), float(size)) is not None
+            if not live:
+                live = symbol in tape.quotes and tape.lookup_causal_quote(symbol, int(ns)) is not None
         except Exception:
             live = False
         try:

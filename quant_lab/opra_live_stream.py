@@ -263,7 +263,7 @@ class OpraLiveStream:
         except (TypeError, ValueError):
             premium = 0.0
         if self.on_trade:
-            self.on_trade({
+            trade = {
                 "symbol": symbol,
                 "price": price,
                 "size": size,
@@ -274,7 +274,13 @@ class OpraLiveStream:
                 "exchange": msg.get("x"),
                 "trade_id": None if msg.get("i") in (None, "") else str(msg.get("i")),
                 "multi": False,
-            })
+            }
+            if msg.get("_causal_bid") is not None and msg.get("_causal_ask") is not None and msg.get("_causal_quote_ts") is not None:
+                trade["causal_bid"] = msg.get("_causal_bid")
+                trade["causal_ask"] = msg.get("_causal_ask")
+                trade["causal_quote_ts"] = msg.get("_causal_quote_ts")
+                trade["causal_quote_received_at"] = msg.get("_causal_quote_received_at")
+            self.on_trade(trade)
 
     def _note(self, status: str, detail: str = "") -> None:
         if self.on_status:

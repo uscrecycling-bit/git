@@ -18,17 +18,22 @@ HTML = (ROOT / "scripts" / "live_window.html").read_text(encoding="utf-8")
 BID, ASK = 1.90, 2.00  # 价差 5.1%，不宽
 
 
+NS = 10_000_000_000
+Q_NS = NS - 80_000_000
+
+
 def leg(right="C", price=2.0, bid=BID, ask=ASK, **kw):
     base = {"symbol": "TSLA270116" + right + "00420000", "right": right, "strike": 420.0, "exp": "2027-01-16",
             "money": 2_400_000.0, "size": 1200, "price": price, "bid": bid, "ask": ask,
-            "moneyness": "OTM", "moneyness_label": "OTM 4.2%", "prev_oi": 1000}
+            "moneyness": "OTM", "moneyness_label": "OTM 4.2%", "prev_oi": 1000, "ns": NS, "quote_ts": Q_NS}
     base.update(kw)
     return base
 
 
 def order(**kw):
     base = {"ticker": "TSLA", "time": "10:00:00", "money": 2_400_000.0, "side": "bull", "lean": "Bullish", "multi": False,
-            "name": "单腿看涨", "name_en": "Single Call", "legs": [leg()], "spread_pct": 0.0513, "wide_spread": False}
+            "name": "单腿看涨", "name_en": "Single Call", "legs": [leg()], "spread_pct": 0.0513, "wide_spread": False,
+            "ns": NS}
     base.update(kw)
     return base
 

@@ -265,7 +265,16 @@ class QuoteCoalescer:
                     else:
                         # Anti-example fault injection mode only.
                         self.dropped_quotes += 1
-                self._push_ready(msg, at, droppable_quote=False)
+                trade_msg = dict(msg)
+                trade_ns = _msg_ns(trade_msg.get("t"))
+                entry = self._causal_entry(sym, trade_ns) if (sym and trade_ns is not None) else None
+                if self.preserve_pre_trade_quote and entry is not None:
+                    q_msg = entry[1]
+                    trade_msg["_causal_bid"] = q_msg.get("bp")
+                    trade_msg["_causal_ask"] = q_msg.get("ap")
+                    trade_msg["_causal_quote_ts"] = entry[0]
+                    trade_msg["_causal_quote_received_at"] = int(entry[2] * 1_000_000_000) if entry[2] else None
+                self._push_ready(trade_msg, at, droppable_quote=False)
             else:
                 self._push_ready(msg, at, droppable_quote=False, control=True)
 

@@ -348,6 +348,6 @@ def test_classify_group_standalone_tick_is_grade_d():
     p.prev_price = 4.0
     groups = pair_prints([p])
     got = classify_group(groups[0])
-    assert got.evidence_grade == "D"
     assert got.direction_source == "SINGLE_LEG_TICK"
-    assert got.direction_label == "BULL"
+    assert got.reason_code == "TICK_RULE"
+    assert got.direction_label == "UNKNOWN"

@@ -234,7 +234,8 @@ def test_small_or_deep_orders_are_hidden(tape):
     assert made(tape) == [] and len(tape.options.rows) == 2
     tape.options.add([leg("SPXW261223C07000000", 8.0, 1000, multi=False)])  # SPX 80 万 < 100 万
     assert made(tape) == []
-    tape.options.add([leg(a, 10.0, 1000, "bull", multi=False)])
+    ns = lt.sides.trade_ns("2026-12-23T15:00:00.123456789Z")
+    tape.options.add([leg(a, 10.0, 1000, "bull", multi=False, q=[9.0, 10.0, ns - 80_000_000])])
     assert [(o["name"], o["side"]) for o in made(tape)] == [("Call", "bull")]
 
 
@@ -313,7 +314,8 @@ def test_unclear_combo_gets_estimated_lean(tape):
 def test_tags_are_explained_in_chinese(tape):
     a = "NVDA270115C00200000"
     for i in range(3):
-        tape.options.add([leg(a, 10.0, 1000 + i, "bull", multi=False, how="SWEEP", q=[9.0, 10.0])])
+        ns = lt.sides.trade_ns("2026-12-23T15:00:00.123456789Z")
+        tape.options.add([leg(a, 10.0, 1000 + i, "bull", multi=False, how="SWEEP", q=[9.0, 10.0, ns - 80_000_000])])
     o = made(tape)[0]
     assert tape.state()["options"][0]["tag"] == "扫单 · 拆单 3 笔"
     text = tape.ticket(o["id"])
