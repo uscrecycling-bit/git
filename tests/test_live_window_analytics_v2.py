@@ -88,8 +88,10 @@ def test_repeat_flow_requires_matching_direction_when_directional():
     assert c["repeat_count"] == 3
 
 
-def test_demo_has_repeat_badge_data_and_card():
+def test_demo_has_repeat_badge_data_and_card(monkeypatch):
     import live_window as lw
+    # Keep random demo trades away from the dedicated TSLA 440P repeat fixture.
+    monkeypatch.setattr(lw, "option_watch_names", lambda: ["QQQ"])
     d = lw.Demo()
     s = d.state()
     reps = [o for o in s["options"] if o.get("repeat_count", 0) >= 2]

@@ -139,6 +139,40 @@ def test_ten_domains_handle_missing_data_honestly_without_zero_fill(tmp_path: Pa
         assert ok, (dom_id, issues)
 
 
+def test_bundle_replay_excludes_future_flow_and_latest_only_snapshots(tmp_path):
+    """A newer data job must not lend tomorrow's inputs to the price replay."""
+    data = tmp_path / "data"
+    for sub in ("kline", "flow", "options_unusual"):
+        (data / sub).mkdir(parents=True)
+    (data / "kline/TSLA.csv").write_text(
+        "日期,Open,High,Low,Close,Volume\n2026-12-28,10,11,9,10,100\n", encoding="utf-8")
+    (data / "flow/TSLA.csv").write_text(
+        "日期,大单净买,主动净流入\n2026-12-28,7,8\n2026-12-29,-999,-999\n", encoding="utf-8")
+    (data / "options_unusual/2026-12-29.csv").write_text(
+        "代码,方向,成交额(百万$)\nTSLA,看空,999\n", encoding="utf-8")
+    adapter = DataCenterAdapter(root=tmp_path)
+    bundle = adapter.load_bundle("TSLA")
+    flow = bundle.get("flow")
+    assert flow.as_of == "2026-12-28"
+    assert flow.payload["values"]["大单净买"] == 7
+    assert len(bundle.raw_frames["flow"]) == 1
+    assert bundle.raw_frames["flow"]["大单净买"].tolist() == [7]
+    options = bundle.get("options_unusual")
+    assert options.as_of is None and options.payload == {}
+    assert options.quality.status == "missing" and options.quality.coverage == 0
+    assert bundle.raw_frames["options_unusual"] is None
+    assert bundle.snapshot_ids == adapter.load_bundle("TSLA").snapshot_ids
+    assert run_all_domains(bundle)["options"].status == "unavailable"
+    # No older rows: fail closed rather than invent a flow snapshot.
+    (data / "flow/TSLA.csv").write_text(
+        "日期,大单净买,主动净流入\n2026-12-29,-999,-999\n", encoding="utf-8")
+    missing = adapter.load_bundle("TSLA")
+    assert missing.get("flow").as_of is None
+    assert missing.get("flow").quality.status == "missing"
+    assert missing.raw_frames["flow"] is None
+    assert run_all_domains(missing)["capital_flow"].status == "unavailable"
+
+
 def test_sqm_facade_exact_parity_with_unified_model_and_frozen_weights(tmp_path: Path):
     """Compatibility test: SQMFacade.evaluate produces bit-for-bit identical output to unified_calls and keeps weights frozen."""
     weights_file = ROOT / "data" / "simons" / "weights.json"
