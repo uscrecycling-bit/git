@@ -1,0 +1,97 @@
+name: KP7 Windows long memory acceptance
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - "scripts/kp7_live_window_benchmark.py"
+      - "tests/test_kp7_memory_samples.py"
+      - ".github/workflows/kp7-memory-acceptance.yml"
+
+concurrency:
+  group: kp7-memory-427-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  source-archive:
+    name: Build Windows-compatible source archive
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Archive source without data files
+        run: git archive --format=tar --output=kp7-source.tar HEAD -- . ':(exclude)data/**'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kp7-source
+          path: kp7-source.tar
+          retention-days: 1
+
+  low-large-order-rate:
+    name: Windows stress — 10 large orders/min
+    needs: source-archive
+    runs-on: windows-latest
+    timeout-minutes: 215
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: kp7-source
+      - name: Extract compatible source archive
+        shell: powershell
+        run: tar -xf kp7-source.tar
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install project dependencies
+        run: python -m pip install -r requirements.txt
+      - name: Run first 3h15m Windows segment
+        run: >-
+          python scripts/kp7_live_window_benchmark.py
+          --duration-s 11700
+          --large-per-min 10
+          --out-json kp7-memory-10-per-minute.json
+      - name: Upload memory and throughput evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: kp7-memory-10-per-minute
+          path: kp7-memory-10-per-minute.json
+          if-no-files-found: warn
+          retention-days: 30
+
+  high-large-order-rate:
+    name: Windows stress — 60 large orders/min
+    needs: [source-archive, low-large-order-rate]
+    if: always()
+    runs-on: windows-latest
+    timeout-minutes: 215
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: kp7-source
+      - name: Extract compatible source archive
+        shell: powershell
+        run: tar -xf kp7-source.tar
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install project dependencies
+        run: python -m pip install -r requirements.txt
+      - name: Run second 3h15m Windows segment
+        run: >-
+          python scripts/kp7_live_window_benchmark.py
+          --duration-s 11700
+          --large-per-min 60
+          --out-json kp7-memory-60-per-minute.json
+      - name: Upload memory and throughput evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: kp7-memory-60-per-minute
+          path: kp7-memory-60-per-minute.json
+          if-no-files-found: warn
+          retention-days: 30

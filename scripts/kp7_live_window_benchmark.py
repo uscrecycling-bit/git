@@ -40,6 +40,80 @@ if str(ROOT) not in sys.path:
 
 PRODUCTION_WEIGHT = 0.0
 SCHEMA_VERSION = "SQRC-KP7-1.0"
+MEMORY_SAMPLE_INTERVAL_S = 300.0
+MEMORY_LIMIT_MB = 2048.0
+_MEMORY_PROCESS_KEYS = ("live_window_mb", "opra_reader_mb", "snapshot_publisher_mb")
+
+
+def memory_samples_5m(rows: list[tuple]) -> list[dict]:
+    """Return nearest per-process RSS observations at 5-minute marks."""
+    normalized = []
+    for row in rows:
+        if not row:
+            continue
+        try:
+            elapsed = float(row[0])
+        except (TypeError, ValueError):
+            continue
+        vals = list(row[1:4])
+        vals += [None] * (3 - len(vals))
+        parsed = []
+        for value in vals[:3]:
+            try:
+                parsed.append(round(float(value), 1) if value is not None else None)
+            except (TypeError, ValueError):
+                parsed.append(None)
+        normalized.append((elapsed, parsed))
+    if not normalized:
+        return []
+    normalized.sort(key=lambda x: x[0])
+    last_s = normalized[-1][0]
+    out = []
+    marks = [float(i * MEMORY_SAMPLE_INTERVAL_S)
+             for i in range(int(last_s // MEMORY_SAMPLE_INTERVAL_S) + 1)]
+    for target in marks:
+        elapsed, values = min(normalized, key=lambda x: abs(x[0] - target))
+        # The benchmark samples far more frequently than five minutes; reject gaps.
+        if abs(elapsed - target) > 15.0:
+            continue
+        item = {"elapsed_s": round(elapsed, 1)}
+        for key, value in zip(_MEMORY_PROCESS_KEYS, values):
+            item[key] = value
+        item["total_mb"] = round(sum(v or 0.0 for v in values), 1)
+        item["processes_available"] = sum(v is not None for v in values)
+        out.append(item)
+    return out
+
+
+def _rss_slope_mb_per_hour(rows: list[dict], field: str, start_s: float, end_s: float) -> float | None:
+    points = [(float(r["elapsed_s"]), float(r[field])) for r in rows
+              if start_s <= float(r["elapsed_s"]) <= end_s and r.get(field) is not None]
+    if len(points) < 2:
+        return None
+    xm = sum(x for x, _ in points) / len(points)
+    ym = sum(y for _, y in points) / len(points)
+    denom = sum((x - xm) ** 2 for x, _ in points)
+    if denom <= 0:
+        return None
+    return round(sum((x - xm) * (y - ym) for x, y in points) / denom * 3600.0, 2)
+
+
+def memory_growth_trend(rows: list[dict], duration_s: float) -> dict:
+    """Report first/second-half RSS slopes; no missing process is treated as zero."""
+    half = max(0.0, float(duration_s) / 2.0)
+    fields = ("total_mb",) + _MEMORY_PROCESS_KEYS
+    result = {"first_half_mb_per_hour": {}, "second_half_mb_per_hour": {}}
+    for field in fields:
+        result["first_half_mb_per_hour"][field] = _rss_slope_mb_per_hour(rows, field, 0.0, half)
+        result["second_half_mb_per_hour"][field] = _rss_slope_mb_per_hour(rows, field, half, float(duration_s))
+    total_first = result["first_half_mb_per_hour"]["total_mb"]
+    total_second = result["second_half_mb_per_hour"]["total_mb"]
+    result["late_growth_accelerating"] = bool(
+        total_first is not None and total_second is not None
+        and total_second > max(total_first * 1.5, total_first + 25.0)
+        and total_second > 25.0
+    )
+    return result
 
 TICKERS = ("NVDA", "TSLA", "SPY", "QQQ", "AAPL", "MSFT", "AMZN", "META", "AMD", "IWM")
 
@@ -692,17 +766,18 @@ os.replace(out_path + ".tmp", out_path)
             rss_by_proc: list[tuple] = []  # (t, viewer, reader, snapshot worker)
 
             def _sample_tree_rss() -> float:
-                pids = [os.getpid()]
                 ws_obj = getattr(tape.quote_engine.stream, "_ws", None)
-                if ws_obj is not None and hasattr(ws_obj, "_proc") and ws_obj._proc is not None:
-                    pids.append(ws_obj._proc.pid)
+                reader_proc = getattr(ws_obj, "_proc", None) if ws_obj is not None else None
                 sw = getattr(lw, "_snapshot_worker", None)
-                sw_proc = getattr(sw, "_proc", None) if sw is not None else None
-                if sw_proc is not None:
-                    pids.append(sw_proc.pid)
-                each = [round(_read_rss_mb(p), 1) if p and p > 0 else 0.0 for p in pids]
+                snapshot_proc = getattr(sw, "_proc", None) if sw is not None else None
+                pids = (
+                    os.getpid(),
+                    reader_proc.pid if reader_proc is not None else None,
+                    snapshot_proc.pid if snapshot_proc is not None else None,
+                )
+                each = [round(_read_rss_mb(p), 1) if p and p > 0 else None for p in pids]
                 rss_by_proc.append((round(time.monotonic() - bench_t0, 1), *each))
-                return round(sum(each), 2)
+                return round(sum(value or 0.0 for value in each), 2)
 
             rss_samples: list[tuple[float, float]] = []
             # Wait for mock server to finish streaming and sample RSS every 5s
@@ -833,6 +908,15 @@ os.replace(out_path + ".tmp", out_path)
             dropped_quotes = int(final_health.get("dropped_quotes") or 0)
             dropped_trades = int(final_health.get("dropped_trades") or 0)
 
+            # Preserve an auditable five-minute memory series for the three Windows processes.
+            rss_5m = memory_samples_5m(rss_by_proc)
+            rss_trend = memory_growth_trend(rss_5m, duration_s)
+            rss_peak_total_mb = max((float(row[1]) for row in rss_samples), default=0.0)
+            process_peak_mb = {
+                key: max((float(row[key]) for row in rss_5m if row.get(key) is not None), default=None)
+                for key in _MEMORY_PROCESS_KEYS
+            }
+
             # Evaluate Issue #415 acceptance gates (strict — NEVER lowered!)
             failures: list[str] = []
             if med_s is None or med_s > 3.0:
@@ -852,6 +936,18 @@ os.replace(out_path + ".tmp", out_path)
                 failures.append(f"RECONNECTS_NONZERO:{reconnects_total}")
             if rss_growth_after_5m_mb > 100.0:
                 failures.append(f"RSS_GROWTH_EXCEEDED:{rss_growth_after_5m_mb}MB>100MB")
+            if rss_peak_total_mb > MEMORY_LIMIT_MB:
+                failures.append(f"RSS_TOTAL_EXCEEDED:{rss_peak_total_mb}MB>{MEMORY_LIMIT_MB}MB")
+            if rss_trend["late_growth_accelerating"]:
+                late = rss_trend["second_half_mb_per_hour"]
+                early = rss_trend["first_half_mb_per_hour"]
+                culprit = max(
+                    ((key, value - early[key]) for key, value in late.items()
+                     if key != "total_mb" and value is not None and early.get(key) is not None),
+                    key=lambda pair: pair[1],
+                    default=("unknown", None),
+                )[0]
+                failures.append(f"RSS_LATE_GROWTH_ACCELERATING:{culprit}")
             if health_p95_ms is None or health_p95_ms > 300.0:
                 failures.append(f"STREAM_HEALTH_P95_EXCEEDED:{health_p95_ms}ms>300ms")
             if dropped_trades > 0:
@@ -911,7 +1007,10 @@ os.replace(out_path + ".tmp", out_path)
                     "rss_peak_after_anchor_mb": rss_peak_after_anchor,
                     "rss_end_mb": rss_end,
                     "rss_growth_after_5m_mb": rss_growth_after_5m_mb,
-                    "rss_by_process_mb": rss_by_proc[:: max(1, len(rss_by_proc) // 20)] + rss_by_proc[-1:],
+                    "rss_total_peak_mb": round(rss_peak_total_mb, 2),
+                    "rss_process_peaks_mb": process_peak_mb,
+                    "rss_samples_every_5m": rss_5m,
+                    "rss_growth_trend_mb_per_hour": rss_trend,
                     "stream_health_p95_ms": health_p95_ms,
                     "stream_health_max_ms": health_max_ms,
                     "max_processing_lag_s": round(max_lag_s, 3),
