@@ -32,6 +32,7 @@ from quant_lab import darkpool_board as db
 from quant_lab import live_flow_view as fv
 from quant_lab import live_monitor as lm
 from quant_lab import live_nbbo as nbbo
+from quant_lab import live_package as pkg
 from quant_lab import option_combo_names as cn
 from quant_lab import option_flow as of
 from quant_lab import option_sides as sides
@@ -129,11 +130,12 @@ NAMES = {"Call Spread": "看涨价差", "Put Spread": "看跌价差", "Call Rati
          "Multi-Term Volatility": "跨期波动率", "Call Condor": "看涨鹰式", "Put Condor": "看跌鹰式", "Jelly Roll": "果冻移仓"}
 WORDS_OF = {"SPLIT": ("拆单", "一张大单拆成几笔，2 秒内成交，当一笔看"), "REPEAT": ("反复", "30 分钟内同方向出现 3 次以上"), "SWEEP": ("扫单", "同时扫多家交易所，急着成交"),
             "FLOOR": ("场内", "交易大厅里谈好的单"), "CROSS": ("对敲", "买卖双方由同一家撮合，价格多半事先谈好"), "AUCTION": ("竞价", "在交易所短暂竞价后成交"),
+            "PACKAGE": ("推断组合", "几个合约同一时刻一起成交，交易所没标多腿，按一张组合看，不逐腿猜方向"),
             "COMPRESSION": ("压缩", "减少持仓用的单，方向意义小"), "STOCK-TIED": ("带股票", "同时买卖股票，多半是对冲，方向不可靠"),
             "0DTE": ("今天到期", ""), "WEEKLY": ("7 天内到期", ""), "SHORT-TERM": ("8–60 天到期", ""), "MID-TERM": ("61–365 天到期", ""), "LEAPS": ("超过一年到期", ""),
             "ATM": ("平价", "行权价离现价 2% 以内"), "ITM": ("价内", "现在就有行权价值"), "OTM": ("价外", "要再走一段才有行权价值"), "DEEP OTM": ("深度价外", "离现价 25% 以上"), "ULTRA": ("超大单", "合计 ≥1000 万美元")}
 COND_BADGES = [("SWEEP", "扫单 SWEEP"), ("FLOOR", "场内 FLOOR"), ("CROSS", "对敲 CROSS"), ("AUCTION", "竞价 AUCTION"),
-               ("STOCK-TIED", "带股 STOCK-TIED"), ("COMPRESSION", "压缩 COMPRESSION")]
+               ("STOCK-TIED", "带股 STOCK-TIED"), ("COMPRESSION", "压缩 COMPRESSION"), ("PACKAGE", "推断组合 PACKAGE")]
 CONF_LABELS = {"HIGH": "高", "MEDIUM": "中", "LOW": "低", "NONE": "无法判定"}
 OCIM_DIR_MAP = {
     "BULLISH": ("Bullish", "bull"),
@@ -2722,6 +2724,8 @@ class Tape:
             return
         self.made = (self.options.changed, time.time(), unk_quote_gen)
         rows = self.options.all()
+        packages = pkg.infer_packages(rows)
+        packed_ids = {r["id"] for part in packages for r in part}
 
         # Incremental single-leg fast-path: O(new_rows) instead of O(all_3000+_rows)!
         if (
@@ -2735,7 +2739,7 @@ class Tape:
             if (
                 new_rows
                 and len(new_rows) == len(rows) - len(self._combined_row_ids)
-                and all(not r.get("multi") for r in new_rows)
+                and all(not r.get("multi") and r["id"] not in packed_ids for r in new_rows)
                 and not self.ocim01_companion_rows(new_rows)
             ):
                 touched_syms: set[str] = set()
@@ -2830,6 +2834,11 @@ class Tape:
         else:
             for r in rows:
                 groups[(r["ticker"], r["ns"] // 1_000_000) if r["multi"] else (r["id"],)].append(r)
+        if packages:
+            for r_id in packed_ids:
+                groups.pop((r_id,), None)
+            for part in packages:
+                groups[("v3", "pkg", tuple(sorted(r["id"] for r in part)))] = pkg.package_legs(part)
         cache, out = {}, []
         for k, legs in groups.items():
             mark = tuple((x["id"], x["side"], x["deep"], x["q"][0], x["q"][2] if len(x["q"]) > 2 else None) for x in legs)
