@@ -19,7 +19,8 @@ from zoneinfo import ZoneInfo
 
 ROOT = Path(__file__).resolve().parents[1]
 PAGE_PATHS = ("/", "/data", "/api/crypto", "/api/history/days", "/api/watchlist")
-TAB_MARKERS = ("期权", "排行", "暗池", "AI")
+TAB_MARKERS = ("排行", "暗池", "AI")
+HOME_MARKERS = (("期权", "大单"),)
 IMPORTS = (
     "quant_lab.live_tape",
     "quant_lab.stream_health",
@@ -138,7 +139,9 @@ def smoke(port: int, data_root: str | Path | None = None) -> tuple[bool, str]:
     missing = [mark for mark in TAB_MARKERS if mark not in text]
     if missing:
         return False, "home page missing tabs: " + ",".join(missing)
-    if "加密" not in text and "Crypto" not in text:
+    if not any(mark in text for mark in HOME_MARKERS[0]):
+        return False, "home page missing order tab"
+    if "加密" not in text and "Crypto" not in text and "更多" not in text:
         return False, "home page missing crypto tab"
     return True, "smoke ok"
 
@@ -347,6 +350,71 @@ def page_check(
     return False, last_reason
 
 
+def _live_record_root(data_root: Path) -> Path:
+    root = Path(data_root)
+    if (root / "live_window").is_dir():
+        return root / "live_window"
+    if (root / "data" / "live_window").is_dir():
+        return root / "data" / "live_window"
+    return root / "live_window"
+
+
+def _line_count(path: Path) -> int:
+    try:
+        with path.open("rb") as fh:
+            return sum(1 for line in fh if line.strip())
+    except OSError:
+        return 0
+
+
+def merge_keep_data(live_data: Path, kept_data: Path) -> list[str]:
+    """Keep the longer option and dark-pool records. Never copy a shorter file backward."""
+    notes: list[str] = []
+    live = _live_record_root(Path(live_data))
+    kept = _live_record_root(Path(kept_data))
+    for kind in ("ocim01", "dark"):
+        src_dir = kept / kind
+        dst_dir = live / kind
+        if not src_dir.is_dir():
+            continue
+        dst_dir.mkdir(parents=True, exist_ok=True)
+        for src in src_dir.rglob("*"):
+            if not src.is_file() or _skip_name(src):
+                continue
+            if src.suffix.lower() not in {".jsonl", ".zst", ".gz"} and not src.name.endswith(".jsonl.zst"):
+                continue
+            dst = dst_dir / src.relative_to(src_dir)
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            if not dst.exists():
+                shutil.copy2(src, dst)
+                notes.append(f"restored {dst}")
+                continue
+            if src.suffix.lower() == ".jsonl" and dst.suffix.lower() == ".jsonl":
+                if _line_count(dst) >= _line_count(src) and dst.stat().st_size >= src.stat().st_size:
+                    continue
+                seen = set()
+                merged: list[str] = []
+                for path in (dst, src):
+                    try:
+                        lines = path.read_text(encoding="utf-8").splitlines()
+                    except OSError:
+                        lines = []
+                    for line in lines:
+                        if not line.strip() or line in seen:
+                            continue
+                        seen.add(line)
+                        merged.append(line)
+                if len(merged) < _line_count(dst):
+                    notes.append(f"kept longer {dst}")
+                    continue
+                dst.write_text("\n".join(merged) + ("\n" if merged else ""), encoding="utf-8")
+                notes.append(f"merged {dst}")
+            elif src.stat().st_size > dst.stat().st_size:
+                shutil.copy2(src, dst)
+                notes.append(f"kept longer copy {dst}")
+    return notes
+
+
 def should_skip_rolled_back(sha: str, rolled_sha: str, force: bool) -> bool:
     sha = (sha or "").strip().lower()
     rolled = (rolled_sha or "").strip().lower()
@@ -466,6 +534,9 @@ def main() -> int:
     p_watch.add_argument("--stale", type=float, default=10.0)
     p_watch.add_argument("--fail-seconds", type=float, default=REQUEST_FAIL_S)
     p_watch.add_argument("--fatal-seconds", type=float, default=FATAL_S)
+    p_keep = sub.add_parser("merge-keep-data")
+    p_keep.add_argument("--live", required=True)
+    p_keep.add_argument("--kept", required=True)
     p_copy = sub.add_parser("copy-trial-data")
     p_copy.add_argument("--src", required=True)
     p_copy.add_argument("--dst", required=True)
@@ -480,6 +551,10 @@ def main() -> int:
         ok, reason = smoke(args.port, args.data_root or None)
     elif args.cmd == "page-check":
         ok, reason = page_check(args.port, seconds=args.seconds, data_root=args.data_root or None)
+    elif args.cmd == "merge-keep-data":
+        notes = merge_keep_data(Path(args.live), Path(args.kept))
+        print("\n".join(notes) if notes else "keep ok", flush=True)
+        return 0
     elif args.cmd == "copy-trial-data":
         notes = copy_trial_data(Path(args.src), Path(args.dst))
         print("\n".join(notes) if notes else "copy ok", flush=True)

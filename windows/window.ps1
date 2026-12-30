@@ -34,6 +34,7 @@ if (-not (Up)) {
         $env:APCA_MIN_INTERVAL = "0.05"
     } else {
         $env:LIVE_WINDOW_OPRA_WS = "0"
+        $env:SQRC_WINDOW_TRIAL = "1"
         $env:CRYPTO_RECORDER = "0"
         $env:LIVE_WINDOW_KEEP = "1"
         Remove-Item Env:WINDOW_HOST -ErrorAction SilentlyContinue

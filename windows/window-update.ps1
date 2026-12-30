@@ -229,11 +229,31 @@ function Watch-Live($minutes, $stale, $seconds) {
     if (-not (Running) -and -not ((ServiceInstalled "SQRCWindow") -and ((Get-Service -Name "SQRCWindow").Status -eq "Running"))) { return $false }
     return $true
 }
+function Protect-LiveData {
+    # 退回前先留下当天大单。只恢复旧程序，数据只合并、不缩短。
+    $keep = "$Home2\window-data-keep"
+    if (Test-Path $keep) { Remove-Item $keep -Recurse -Force }
+    New-Item -ItemType Directory -Force $keep | Out-Null
+    foreach ($kind in @("ocim01", "dark")) {
+        $src = "$app\data\live_window\$kind"
+        if (Test-Path $src) { Copy-Item $src "$keep\$kind" -Recurse -Force }
+    }
+}
+function Restore-KeptData {
+    # 旧程序里可能没有 window_trial.py，所以用退回前留下的那一份来合并。
+    $keep = "$Home2\window-data-keep"
+    $trialPy = "$Home2\window-trial-keep.py"
+    if (-not (Test-Path $keep) -or -not (Test-Path $trialPy)) { return }
+    & $py $trialPy merge-keep-data --live "$app\data" --kept $keep | ForEach-Object { if ($_ -and $_ -ne "keep ok") { Note $_ } }
+}
 function Restore-Old($reason) {
+    Protect-LiveData
+    if (Test-Path "$app\scripts\window_trial.py") { Copy-Item "$app\scripts\window_trial.py" "$Home2\window-trial-keep.py" -Force }
     Halt
     Stop-CryptoRecorder
     Stop-Trial
     if (Test-Path "$app.old") { Swap "$app.old" }
+    Restore-KeptData
     Open-Quiet | Out-Null
     Start-CryptoRecorder
     if ($script:TargetSha) { Set-Content "$Home2\window-skip-sha.txt" $script:TargetSha -Encoding ASCII }

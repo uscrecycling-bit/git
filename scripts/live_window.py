@@ -1718,6 +1718,7 @@ def prepare_trial_source(source) -> None:
     global _TRIAL
     _TRIAL = True
     os.environ["LIVE_WINDOW_OPRA_WS"] = "0"
+    os.environ["SQRC_WINDOW_TRIAL"] = "1"
     os.environ["CRYPTO_RECORDER"] = "0"
     source._allow_rest_snapshot = False
     source.replay_history = False

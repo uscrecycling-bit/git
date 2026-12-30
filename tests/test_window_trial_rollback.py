@@ -54,6 +54,8 @@ def test_updater_scripts_keep_trial_switch_rollback_contract():
     assert "[rollback]" in update
     assert "[keep]" in update and "[updated]" in update and "[same]" in update
     assert '$_.Name -ne "data"' in update
+    assert "merge-keep-data" in update and "Protect-LiveData" in update
+    assert "SQRC_WINDOW_TRIAL" in start
     assert "-Trial" in start
     html = (ROOT / "scripts" / "live_window.html").read_text(encoding="utf-8")
     assert 'data-t="o"' in html and 'data-t="r"' in html and 'data-t="d"' in html
@@ -135,7 +137,7 @@ def _seed_large(app: Path) -> None:
 def _start_trial(app: Path, port: int) -> subprocess.Popen:
     env = os.environ.copy()
     env["PYTHONUTF8"] = "1"
-    env["LIVE_WINDOW_OPRA_WS"] = "0"
+    env["LIVE_WINDOW_OPRA_WS"] = "1"
     env["CRYPTO_RECORDER"] = "0"
     env["LIVE_WINDOW_KEEP"] = "1"
     env["LIVE_WINDOW_OCIM01_DIR"] = str(app / "data" / "live_window" / "ocim01")
@@ -460,6 +462,66 @@ def test_manual_rollback_is_allowed_before_market_hours_gate():
     hours_at = update.index('09:20')
     assert rollback_at < hours_at
     assert "盘中不更新" in update[hours_at:]
+
+
+def test_trial_cannot_open_opra_even_if_flag_left_on(monkeypatch):
+    from quant_lab.opra_live_stream import ws_enabled
+
+    monkeypatch.setenv("LIVE_WINDOW_OPRA_WS", "1")
+    monkeypatch.delenv("SQRC_WINDOW_TRIAL", raising=False)
+    assert ws_enabled() is True
+    monkeypatch.setenv("SQRC_WINDOW_TRIAL", "1")
+    assert ws_enabled() is False
+    text = (ROOT / "scripts" / "live_window.py").read_text(encoding="utf-8")
+    assert 'SQRC_WINDOW_TRIAL' in text
+    assert "if not a.demo and not a.trial:" in text
+
+
+def _write_jsonl(path: Path, rows: list[dict]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+
+
+def test_rollback_keeps_orders_the_new_version_saved(tmp_path):
+    live = tmp_path / "window" / "data"
+    kept = tmp_path / "window-data-keep"
+    day = "2026-12-29"
+    old_opt = [{"trade_id": "old-1", "symbol": "SPY"}]
+    new_opt = old_opt + [{"trade_id": f"new-{i}", "symbol": "SPY", "combo": i == 0} for i in range(5)]
+    old_dark = [{"trade_id": "dark-old", "ticker": "SPY"}]
+    new_dark = old_dark + [{"trade_id": f"dark-{i}", "ticker": "QQQ"} for i in range(3)]
+    _write_jsonl(live / "live_window" / "ocim01" / f"{day}.jsonl", old_opt)
+    _write_jsonl(live / "live_window" / "dark" / f"{day}.jsonl", old_dark)
+    # 新版装上后继续收当天大单。
+    _write_jsonl(kept / "live_window" / "ocim01" / f"{day}.jsonl", new_opt)
+    _write_jsonl(kept / "live_window" / "dark" / f"{day}.jsonl", new_dark)
+    # 退回时如果有人把旧文件盖回来，合并后也不能变短。
+    _write_jsonl(live / "live_window" / "ocim01" / f"{day}.jsonl", old_opt)
+    _write_jsonl(live / "live_window" / "dark" / f"{day}.jsonl", old_dark)
+    wt.merge_keep_data(live, kept)
+    opt_lines = (live / "live_window" / "ocim01" / f"{day}.jsonl").read_text(encoding="utf-8").splitlines()
+    dark_lines = (live / "live_window" / "dark" / f"{day}.jsonl").read_text(encoding="utf-8").splitlines()
+    assert len([line for line in opt_lines if line.strip()]) == 6
+    assert len([line for line in dark_lines if line.strip()]) == 4
+    assert any("new-4" in line for line in opt_lines)
+    assert any("dark-2" in line for line in dark_lines)
+
+    from quant_lab import live_tape as tape_mod
+    reader = tape_mod.Tape(["SPY", "QQQ"])
+    reader.ocim01_dir = live / "live_window" / "ocim01"
+    reader.dark_dir = live / "live_window" / "dark"
+    bounds = (
+        __import__("pandas").Timestamp(f"{day} 09:30", tz="America/New_York"),
+        __import__("pandas").Timestamp(f"{day} 16:00", tz="America/New_York"),
+    )
+    reader.reset_option(day, bounds)
+    loaded = reader.load_ocim01_sidecar(day)
+    assert loaded >= 6
+    update = (ROOT / "windows" / "window-update.ps1").read_text(encoding="utf-8-sig")
+    restore_at = update.index("function Restore-Old")
+    assert update.index("Protect-LiveData", restore_at) < update.index('Swap "$app.old"', restore_at)
+    assert update.index("Restore-KeptData", restore_at) < update.index("Open-Quiet", restore_at)
+    assert "window-trial-keep.py" in update
 
 
 def test_imports_check_loads_window_modules():

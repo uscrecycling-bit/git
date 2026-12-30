@@ -29,6 +29,9 @@ RECONNECT_MAX_S = 30.0
 
 
 def ws_enabled() -> bool:
+    # Trial copies must never open the single OPRA connection, even if the env flag is left on.
+    if os.environ.get("SQRC_WINDOW_TRIAL", "").strip().lower() in {"1", "true", "yes"}:
+        return False
     raw = os.environ.get("LIVE_WINDOW_OPRA_WS", "1").strip()
     return raw not in {"0", "false", "False", "off", "OFF"}
 
