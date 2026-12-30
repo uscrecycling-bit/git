@@ -145,6 +145,7 @@ def test_tape_ingest_updates_quote_and_trade_counters(monkeypatch):
 def test_stream_health_endpoint_is_fast_and_host_gated(tmp_path, monkeypatch):
     monkeypatch.setenv("LIVE_WINDOW_WATCHLIST_PATH", str(tmp_path / "watchlist.json"))
     lw.reset_watchlist_cache()
+    lw.reset_stream_health_cache()
     tape = make_tape()
     tape.health.note_ok(STREAM_OPRA_QUOTES)
     tape.health.note_messages(STREAM_OPRA_QUOTES, 7)
@@ -204,4 +205,5 @@ def test_window_files_lists_stream_health():
     src = (ROOT / "scripts" / "live_window.py").read_text(encoding="utf-8")
     assert "/api/stream_health" in src
     html = (ROOT / "scripts" / "live_window.html").read_text(encoding="utf-8")
-    assert "/api/stream_health" not in html
+    assert "/api/stream_health" in html
+    assert 'id="streamlights"' in html

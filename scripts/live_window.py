@@ -316,7 +316,10 @@ class Demo:
     def tick(self):
         self.n += 1
         ns, clock, side = time.time_ns() + self.n * 1_000_000, time.strftime("%H:%M:%S"), random.choice(["bull", "bear", "mid", "unk"])
+        stamp = time.time_ns()
         if self.n % 2 == 0:
+            self.tape.health.note_ok("sip_equity", stamp)
+            self.tape.health.note_messages("sip_equity", 1, stamp)
             names = dark_names() or ["SPY"]
             t, size = random.choice(names), random.choice([12_000, 28_000, 140_000])
             base = self.SPOTS.get(t, 500.0)
@@ -379,6 +382,10 @@ class Demo:
             }
             found.append(((sym, ns, price, qty), row))
         self.tape.options.add(found)
+        self.tape.health.note_ok("opra_trades", stamp)
+        self.tape.health.note_messages("opra_trades", 1, stamp)
+        self.tape.health.note_ok("opra_quotes", stamp)
+        self.tape.health.note_messages("opra_quotes", 1, stamp)
 
     def samples(self):
         """固定样本（不随机）：NVDA 买 6000 张 Call = 1200 万 → 异常大单；TSLA 买 2400 张 Call = 480 万 → 不是。"""
@@ -1632,12 +1639,24 @@ def seed_demo_crypto_day() -> None:
     path.write_text(json.dumps(payload, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
 
 
-def stream_health_payload(source) -> dict:
+_health_cache: dict = {"source": None, "at": 0.0, "payload": None}
+_health_lock = threading.Lock()
+HEALTH_CACHE_S = 0.4  # UI lights only read this cache; ingest never waits on it
+
+
+def reset_stream_health_cache() -> None:
+    with _health_lock:
+        _health_cache.update(source=None, at=0.0, payload=None)
+
+
+def _raw_stream_health(source) -> dict:
     """Watchdog snapshot. Reads in-memory counters plus one crypto latest.json."""
     crypto = crypto_payload()
     if hasattr(source, "stream_health"):
         try:
-            return source.stream_health(crypto=crypto)
+            got = source.stream_health(crypto=crypto)
+            if isinstance(got, dict):
+                return got
         except TypeError:
             got = source.stream_health()
             if isinstance(got, dict):
@@ -1649,6 +1668,60 @@ def stream_health_payload(source) -> dict:
     got = empty_payload()
     from quant_lab.stream_health import crypto_stream_snapshot
     got["streams"]["crypto"] = crypto_stream_snapshot(crypto)
+    return got
+
+
+def _latest_large_time(snapshot: dict) -> str:
+    latest_ns = 0
+    latest_time = ""
+    for key in ("options", "dark"):
+        rows = snapshot.get(key)
+        if not isinstance(rows, list):
+            continue
+        for row in rows:
+            if not isinstance(row, dict):
+                continue
+            try:
+                ns = int(row.get("ns") or 0)
+            except (TypeError, ValueError):
+                ns = 0
+            if ns > latest_ns:
+                latest_ns = ns
+                latest_time = str(row.get("time") or "")[:8]
+    return latest_time
+
+
+def attach_page_clock(payload: dict) -> dict:
+    """Copy 画面时间 / 最新大单时间 recorded when /data was published. No json.loads."""
+    at = float(_page_clock.get("at") or _data_cache.get("at") or 0.0)
+    payload["page_now"] = str(_page_clock.get("now") or "")
+    payload["latest_large_time"] = str(_page_clock.get("latest_large_time") or "")
+    payload["live"] = bool(_page_clock.get("live") or payload.get("equity_live"))
+    payload["option_live"] = bool(_page_clock.get("option_live") or payload.get("option_live"))
+    payload["page_lag_s"] = None if at <= 0 else max(0.0, round(time.time() - at, 1))
+    return payload
+
+
+def stream_health_payload(source) -> dict:
+    """Cached health for /api/stream_health and the header lights. No per-trade work."""
+    now = time.time()
+    with _health_lock:
+        cached = _health_cache.get("payload")
+        if (
+            cached is not None
+            and _health_cache.get("source") is source
+            and now - float(_health_cache.get("at") or 0.0) < HEALTH_CACHE_S
+        ):
+            return cached
+    got = _raw_stream_health(source)
+    from quant_lab.stream_health import build_status_lights
+    if isinstance(got, dict):
+        got = dict(got)
+        attach_page_clock(got)
+        got.update(page_health(source))
+        got["lights"] = build_status_lights(got)
+    with _health_lock:
+        _health_cache.update(source=source, at=time.time(), payload=got)
     return got
 
 
@@ -1823,12 +1896,32 @@ def warming_state_bytes() -> bytes:
     return json.dumps(warming_state_payload(), ensure_ascii=False, separators=(",", ":")).encode()
 
 
-def _publish_data_snapshot(body: bytes) -> None:
+_page_clock: dict = {"now": "", "live": False, "option_live": False, "latest_large_time": "", "at": 0.0}
+
+
+def remember_page_clock(payload: dict | None) -> None:
+    """Keep the three page-clock fields from the snapshot being published. No later json.loads."""
+    snap = payload if isinstance(payload, dict) else {}
+    _page_clock.update(
+        now=str(snap.get("now") or ""),
+        live=bool(snap.get("live")),
+        option_live=bool(snap.get("option_live")),
+        latest_large_time=_latest_large_time(snap),
+        at=time.time(),
+    )
+
+
+def _publish_data_snapshot(body: bytes, payload: dict | None = None) -> None:
     """Atomically swap the ready /data bytes. Readers never take the builder lock."""
     global _data_snapshot
     _data_snapshot = body
+    now = time.time()
     with _data_lock:
-        _data_cache.update(stamp=None, at=time.time(), payload=body)
+        _data_cache.update(stamp=None, at=now, payload=body)
+    if payload is not None:
+        remember_page_clock(payload)
+    # #419 publishes from a subprocess with body only. Still mark the page as fresh.
+    _page_clock["at"] = now
 
 
 _snapshot_worker = None
@@ -2133,6 +2226,7 @@ def rebuild_live_state(source) -> bytes | None:
                 return None
         if gen != _data_gen:
             return None
+        # 子进程只交回画面字节，没有 payload。时钟仍要更新，避免误报画面停了。
         _publish_data_snapshot(body)
         _page_state["built_at"] = time.time()
         _data_ready.set()
@@ -2182,7 +2276,8 @@ def start_data_publisher(source, wait: float = DATA_SNAPSHOT_WAIT) -> None:
     stop_data_publisher()
     _data_gen += 1
     gen = _data_gen
-    _publish_data_snapshot(warming_state_bytes())
+    warming = warming_state_payload()
+    _publish_data_snapshot(json.dumps(warming, ensure_ascii=False, separators=(",", ":")).encode(), warming)
     stop = threading.Event()
     _data_stop = stop
     _data_source = source
@@ -2221,8 +2316,9 @@ def live_state_bytes(source) -> bytes:
     body = _data_snapshot
     if body:
         return body
-    body = warming_state_bytes()
-    _publish_data_snapshot(body)
+    payload = warming_state_payload()
+    body = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode()
+    _publish_data_snapshot(body, payload)
     return body
 
 
@@ -2381,7 +2477,7 @@ def server(source, port: int) -> ThreadingHTTPServer:
                 got = source.quote_coverage() if hasattr(source, "quote_coverage") else {"n": 0, "covered": 0, "pct": None, "alert": False}
                 return self.reply(200, "application/json", json.dumps(got, ensure_ascii=False, separators=(",", ":")).encode())
             if path0 == "/api/stream_health":
-                got = stream_health_payload(source) | page_health(source)
+                got = stream_health_payload(source)
                 return self.reply(200, "application/json", json.dumps(got, ensure_ascii=False, separators=(",", ":")).encode())
             if path0 == "/api/bars":
                 from urllib.parse import parse_qs, urlsplit
