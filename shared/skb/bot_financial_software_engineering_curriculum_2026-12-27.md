@@ -77,3 +77,6 @@
 - GitHub Actions 安全：https://docs.github.com/en/actions/reference/security/secure-use
 - OWASP 最小权限及Agent过度授权：https://genai.owasp.org/llmrisk/llm062025-excessive-agency/
 版本：原创知识卡，不是拷贝源代码；引用页面已查询，不代表逐页完成全文或依赖审计。本文训练题仅手工设计、未运行。状态：候选课程，等待接收和实测。
+
+## 板块归属（2026-12-30 追加，原文不改）
+本课程仍留在本路径。SKB 计算机科学板块见 `shared/skb/计算机科学/README.md`，只链接、不搬迁。

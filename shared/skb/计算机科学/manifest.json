@@ -1,0 +1,33 @@
+{
+  "schema_version": "sqrc.skb.cs.v1",
+  "section_id": "计算机科学",
+  "title": "计算机科学",
+  "status": "观察",
+  "formal_votes": 0,
+  "production_weight": 0.0,
+  "created_at": "2026-12-30",
+  "framework_path": "shared/设计/SQRC-V3.0-统一框架.md",
+  "framework_blob": "a0f1e97804b8fe4f398f73f3ffca31a8cfbbc6a3",
+  "main_commit_at_write": "f0edd0a76b7bf82630a7aa124f1049fc02f5d502",
+  "exam_board_path": "data/computer_science/README.md",
+  "knowledge_index_written": false,
+  "knowledge_index_note": "未写入 shared/skb/knowledge_index.json。该文件只收 64 位来源哈希，schema 不允许额外字段；这里没有原文哈希，不编造。",
+  "curriculum_legacy_path": "shared/skb/bot_financial_software_engineering_curriculum_2026-12-27.md",
+  "curriculum_link_file": "软件工程课程.md",
+  "loader": "knowledge_learning.skb_cs.load_cs_section",
+  "entries": [
+    {"id": "CS-PROG", "title": "编程", "file": "编程.md"},
+    {"id": "CS-DEV", "title": "程序开发", "file": "程序开发.md"},
+    {"id": "CS-WEB", "title": "网页开发", "file": "网页开发.md"},
+    {"id": "CS-DATA", "title": "数据库/系统", "file": "数据库与系统.md"},
+    {"id": "CS-MATH", "title": "数学基础", "file": "数学基础.md"},
+    {"id": "CS-AI", "title": "人工智能", "file": "人工智能.md"}
+  ],
+  "scorecard": {
+    "file": "成绩单.md",
+    "cadence": "weekly",
+    "metrics": ["first_pass_rate", "tests_added", "regressions"],
+    "feeds": "tiered_autonomy_definition_only",
+    "workflow_enabled": false
+  }
+}
