@@ -1,0 +1,73 @@
+# 计算机科学板块：每周采集 Python、网页开发等资料（只存标题和链接）；PR 里有机器人答卷时自动判分。
+# 不用任何行情或 Discord 密钥。
+name: 计算机科学板块
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 20 * * 0"   # 周日美东下午 3:17（冬令时）
+  pull_request:
+    paths:
+      - "data/computer_science/**"
+      - "scripts/cs_*.py"
+      - "tests/test_cs_board.py"
+      - ".github/workflows/cs-knowledge.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cs-knowledge-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  check:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -q pytest && python -m pytest -q --noconftest tests/test_cs_board.py
+      - name: 判机器人的答卷（没有答卷就跳过）
+        run: |
+          set -e
+          for d in data/computer_science/答卷/*/; do
+            [ -d "$d" ] || { echo "没有答卷"; break; }
+            echo "== $d"; python scripts/cs_exam.py "$d" | tee -a "$GITHUB_STEP_SUMMARY" || true
+          done
+      - name: 试采一次（只看，不写入）
+        run: python scripts/cs_collect.py 8 --dry-run
+
+  collect:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: 采集
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python scripts/cs_collect.py 8
+      - name: 提交
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898341+github-actions[bot]@users.noreply.github.com"
+          git add data/computer_science
+          git diff --cached --quiet && exit 0
+          git commit -m "计算机技术资料 $(date -u +%Y-%m-%d)"
+          for i in 1 2 3 4 5 6 7 8; do
+            git pull --rebase --autostash && git push && exit 0
+            git rebase --abort 2>/dev/null || true
+            sleep $((i*5))
+          done
+          exit 1
