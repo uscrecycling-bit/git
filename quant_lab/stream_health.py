@@ -305,60 +305,29 @@ class StreamHealth:
 
 
 def crypto_stream_snapshot(payload: dict | None, *, now_ns: int | None = None) -> dict:
-    """Build the crypto row from the recorder's latest.json. One small file read."""
-    stamp = time.time_ns() if now_ns is None else int(now_ns)
-    data = payload if isinstance(payload, dict) else {}
-    status = str(data.get("status") or "missing")
-    present = status not in {"missing", "unreadable"}
-    last_ts = None
-    for value in (data.get("last_trade_at"), data.get("last_book_at"), data.get("updated_at")):
-        try:
-            if value is not None:
-                last_ts = float(value)
-                break
-        except (TypeError, ValueError):
-            continue
-    last_ns = int(last_ts * 1_000_000_000) if last_ts else 0
-    age_ms = None if last_ns <= 0 else max(0, int((stamp - last_ns) / 1_000_000))
-    live = status == "live"
-    connected = bool(present and live and age_ms is not None and age_ms <= STALE_LIVE_MS[STREAM_CRYPTO])
-    try:
-        messages_n = int(data["messages_60s"]) if data.get("messages_60s") is not None else 0
-    except (TypeError, ValueError):
-        messages_n = 0
-    try:
-        reconnects_n = int(data.get("reconnects_today") or 0)
-    except (TypeError, ValueError):
-        reconnects_n = 0
-    try:
-        reconnects_10m = int(data.get("reconnects_10m") or 0)
-    except (TypeError, ValueError):
-        reconnects_10m = 0
-    books = data.get("books") if isinstance(data.get("books"), dict) else {}
-    subscribed = len(books) if books else (2 if present else 0)
-    err = ""
-    if not live:
-        err = sanitize_error(data.get("last_error") or ("" if status in {"missing", "starting", "stopped"} else status))
+    """Crypto recording is disabled. Always report absent so the watchdog does not page."""
+    del payload, now_ns
     return {
         "name": STREAM_CRYPTO,
         "feed": "binance",
         "kind": "crypto",
         "transport": "websocket",
-        "present": bool(present),
-        "connected": connected,
-        "last_message_ts": None if last_ns <= 0 else int(last_ns // 1_000_000),
-        "last_message_ts_ns": None if last_ns <= 0 else last_ns,
-        "age_ms": age_ms,
-        "messages_60s": max(0, messages_n),
-        "reconnects_today": max(0, reconnects_n),
-        "reconnects_10m": max(0, reconnects_10m),
-        "last_error": err,
-        "subscribed": subscribed,
+        "present": False,
+        "connected": False,
+        "last_message_ts": None,
+        "last_message_ts_ns": None,
+        "age_ms": None,
+        "messages_60s": 0,
+        "reconnects_today": 0,
+        "reconnects_10m": 0,
+        "last_error": "",
+        "subscribed": 0,
         "budget": None,
         "poll_budget": None,
         "at_budget": False,
-        "status": status,
-        "source": data.get("source") or "binance",
+        "status": "disabled",
+        "source": "binance",
+        "message": "加密记录已停用",
     }
 
 

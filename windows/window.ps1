@@ -4,15 +4,14 @@ $ErrorActionPreference = "Stop"
 $app = "$Home2\window"
 $url = "http://127.0.0.1:8765"
 function Up { try { $c = (Invoke-WebRequest -UseBasicParsing $url -TimeoutSec 2).Content; $c -like "*SQRC看盘*" -or $c -like "*实时大单*" } catch { $false } }
-function CryptoUp { @(Get-CimInstance Win32_Process -Filter "Name like 'python%' or Name like 'powershell%'" | Where-Object { $_.CommandLine -like "*crypto_recorder.py*" -or $_.CommandLine -like "*crypto-recorder.ps1*" }).Count -gt 0 }
+# 加密记录已停用：打开窗口时只停残留录制，绝不启动。不删已有加密数据。
 try {
     $cryptoSvc = Get-Service -Name "SQRCCrypto" -ErrorAction SilentlyContinue
-    if ($cryptoSvc) {
-        if ($cryptoSvc.Status -ne "Running") { Start-Service -Name "SQRCCrypto" -ErrorAction SilentlyContinue }
-    } elseif (-not (CryptoUp) -and (Test-Path "$app\windows\crypto-recorder.ps1")) {
-        Start-Process powershell.exe -ArgumentList "-NoProfile", "-WindowStyle", "Hidden", "-ExecutionPolicy", "Bypass", "-File", "`"$app\windows\crypto-recorder.ps1`"", "-Home2", "`"$Home2`"" -WindowStyle Hidden
-    }
-} catch { }     # 加密录制失败不得挡住 8765
+    if ($cryptoSvc -and $cryptoSvc.Status -eq "Running") { Stop-Service -Name "SQRCCrypto" -Force -ErrorAction SilentlyContinue }
+    Get-CimInstance Win32_Process -Filter "Name like 'python%' or Name like 'powershell%'" |
+        Where-Object { $_.CommandLine -like "*crypto_recorder.py*" -or $_.CommandLine -like "*crypto-recorder.ps1*" } |
+        ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+} catch { }
 if (-not (Up)) {
     $svc = Get-Service -Name "SQRCWindow" -ErrorAction SilentlyContinue
     if ($svc) {

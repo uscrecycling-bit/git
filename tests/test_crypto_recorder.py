@@ -69,23 +69,21 @@ def _book(*, symbol="BTC-USDT", exchange="BINANCE", bid=100.0, ask=100.2):
 
 def test_window_update_crypto_install_cannot_stop_8765():
     text = (ROOT / "windows" / "window-update.ps1").read_text(encoding="utf-8-sig")
-    install = text[text.index("function Install-CryptoDeps"):text.index("function Start-CryptoRecorder")]
-    assert "crypto-venv" in install
-    assert "crypto-requirements.txt" in install
-    assert '"-3.13", "-3"' in install
-    assert "window-venv" not in install
-    assert "try {" in install and "catch {" in install
-    assert "8765" in install
+    assert "function Install-CryptoDeps" not in text
+    assert "function Start-CryptoRecorder" not in text
+    assert "Start-CryptoRecorder" not in text
     running = next(line for line in text.splitlines() if line.startswith("function Running"))
     halt = next(line for line in text.splitlines() if line.startswith("function Halt"))
     assert "live_window.py" in running
     assert "crypto" not in halt
     assert "function Stop-CryptoRecorder" in text
-    stop = text[text.index("function Stop-CryptoRecorder"):text.index("function Start-CryptoRecorder")]
+    stop = text[text.index("function Stop-CryptoRecorder"):text.index("function Swap")]
     assert "try {" in stop and "catch" in stop
+    assert "Stop-Service" in stop
     update_tail = text[text.index("Open-Quiet"):]
-    assert update_tail.index("Open-Quiet") < update_tail.index("Install-CryptoDeps")
-    assert "exit 0" in text[text.rindex("Install-CryptoDeps"):]
+    assert "Stop-CryptoRecorder" in update_tail
+    assert "Start-Service -Name \"SQRCCrypto\"" not in text
+    assert "exit 0" in text[text.rindex("Stop-CryptoRecorder"):]
 
 
 def test_production_weight_stays_zero():
@@ -135,16 +133,14 @@ def test_http_451_is_geo_blocked_with_long_backoff():
 
     with pytest.raises(GeoBlockedError):
         select_venue(probe=all_blocked, order=["vision", "us"])
-    text = (ROOT / "scripts" / "crypto_recorder.py").read_text(encoding="utf-8")
-    assert "geo_blocked" in text or "GEO_BLOCK_STATUS" in text
-    assert "GEO_BACKOFF_SECONDS" in text
-    assert "BinanceFutures" not in text
-    assert "PERP_SYMBOLS" not in text
     live = (ROOT / "quant_lab" / "crypto_live.py").read_text(encoding="utf-8")
     assert "CRYPTO_RECORD_FUTURES" not in live
     assert "record_futures_enabled" not in live
-    ps1 = (ROOT / "windows" / "crypto-recorder.ps1").read_text(encoding="utf-8-sig")
-    assert "CRYPTO_RECORD_FUTURES" not in ps1
+    feed = (ROOT / "quant_lab" / "crypto_feed.py").read_text(encoding="utf-8")
+    assert "GEO_BACKOFF_SECONDS" in feed
+    assert "BinanceFutures" not in feed
+    assert not (ROOT / "scripts" / "crypto_recorder.py").exists()
+    assert not (ROOT / "windows" / "crypto-recorder.ps1").exists()
 
 
 def test_trade_side_maps_exchange_aggressor_never_question():
@@ -324,11 +320,13 @@ def test_api_crypto_and_data_new_key(tmp_path, monkeypatch):
     rec.close()
 
     payload = lw.crypto_payload()
-    assert payload["alerts"][0]["trade_id"] == "99"
-    assert payload["source"] == "binance"
+    assert payload["status"] == "disabled"
+    assert payload["message"] == "加密记录已停用"
+    assert payload["ok"] is False
     warming = lw.warming_state_payload()
     assert "options" in warming and "crypto" in warming
-    assert warming["crypto"]["source"] == "binance"
+    assert warming["crypto"]["status"] == "disabled"
+    assert warming["crypto"]["message"] == "加密记录已停用"
 
     import threading
     import urllib.request
@@ -339,11 +337,11 @@ def test_api_crypto_and_data_new_key(tmp_path, monkeypatch):
         opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
         raw = opener.open(f"http://127.0.0.1:{srv.server_port}/api/crypto", timeout=2).read()
         got = json.loads(raw)
-        assert got["source"] == "binance"
-        assert got["alerts"][0]["dir_source"] == "EXCHANGE"
+        assert got["status"] == "disabled"
+        assert got["message"] == "加密记录已停用"
         data = json.loads(opener.open(f"http://127.0.0.1:{srv.server_port}/data", timeout=2).read())
         assert "options" in data and "dark" in data
-        assert "crypto" in data
+        assert data["crypto"]["status"] == "disabled"
     finally:
         srv.shutdown()
         srv.server_close()
@@ -428,8 +426,6 @@ def test_crypto_payload_uses_in_memory_freshness_fields(tmp_path, monkeypatch):
     rec.on_trade(_trade(price=100_000.0, amount=1.0, trade_id="fresh"), time.time())
     rec.flush()
     payload = lw.crypto_payload()
-    assert payload["status"] == "live"
-    assert payload["last_trade_at"] is not None
-    assert payload["fresh_at"] is not None
-    assert payload["fresh_at"] >= payload["last_trade_at"]
+    assert payload["status"] == "disabled"
+    assert payload["message"] == "加密记录已停用"
     rec.close()

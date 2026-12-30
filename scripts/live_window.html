@@ -455,7 +455,7 @@ html,body{max-width:100%;overflow-x:hidden}
 </div></section>
 <section id="scrypto"><h2><b>Crypto</b> <span class="dim" id="cryptostat"></span></h2>
 <div id="cryptotide" hidden></div>
-<div id="cryptosum">crypto offline</div>
+<div id="cryptosum">加密记录已停用</div>
 <div class="list" id="cryptolist"><table id="cryptotable"><thead><tr><th>Time ET</th><th>Symbol</th><th class="r">Price</th><th class="r">Notional</th><th>Side</th></tr></thead><tbody id="cryptobody"></tbody></table></div>
 </section>
 <section id="saichat" aria-label="SQRC BOT">
@@ -1134,8 +1134,9 @@ function cryptoMid(books,sym){if(!books||typeof books!=='object')return null;for
 function paintCrypto(s){
  const sum=$('cryptosum'),list=$('cryptolist'),stat=$('cryptostat');if(!sum||!list)return;
  const c=s&&s.crypto&&typeof s.crypto==='object'?s.crypto:null;
- const offline=!c||c.ok===false||c.status==='missing'||c.status==='unreadable'||c.status==='stopped';
- if(offline){sum.textContent='crypto offline';if(stat)stat.textContent='';if($('cryptotide')){$('cryptotide').hidden=true;$('cryptotide').replaceChildren()}tapeRows.c=[];const body=$('cryptobody');if(body)body.replaceChildren();return}
+ const disabled=!c||c.status==='disabled'||c.message==='加密记录已停用';
+ const offline=disabled||c.ok===false||c.status==='missing'||c.status==='unreadable'||c.status==='stopped';
+ if(offline){sum.textContent=disabled?'加密记录已停用':'crypto offline';if(stat)stat.textContent='';if($('cryptotide')){$('cryptotide').hidden=true;$('cryptotide').replaceChildren()}tapeRows.c=[];const body=$('cryptobody');if(body)body.replaceChildren();return}
  const fresh=cryptoFreshTs(c);
  const age=cryptoAge(fresh);
  let st=String(c.status||'');

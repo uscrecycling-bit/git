@@ -22,7 +22,7 @@ def test_crypto_is_its_own_tab_and_main_page_has_no_crypto_or_chart():
     assert ">Options<" in HTML and ">Dark Pool<" in HTML and ">Crypto<" in HTML
     assert HTML.count('data-t="o"') >= 2 and HTML.count('data-t="d"') >= 2 and HTML.count('data-t="c"') >= 2
     assert 'data-t="t"' not in HTML
-    assert "crypto offline" in HTML
+    assert "加密记录已停用" in HTML
     assert "BTC/USDT" in HTML and "ETH/USDT" in HTML
     assert "geo_blocked" in HTML and "stale" in HTML
     assert "BUY" in HTML and "SELL" in HTML

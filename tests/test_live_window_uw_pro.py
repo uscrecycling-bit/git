@@ -82,14 +82,10 @@ def test_crypto_live_aggregates_come_from_latest_not_disk(tmp_path, monkeypatch)
     rec.close()
     assert not list((tmp_path / "crypto").rglob("*.jsonl.zst"))
     payload = lw.crypto_payload()
-    flow = payload["flow"]
-    assert flow["BTCUSDT"]["buy"] == 200_000
-    assert flow["BTCUSDT"]["sell"] == 20_000
-    assert flow["ETHUSDT"]["sell"] == 80_000
-    assert flow["ALL"]["net"] == 100_000
-    assert payload["large_count"] == 1
-    assert payload["flow_source"] == "binance-live"
-    assert "structure" not in payload
+    assert payload["status"] == "disabled"
+    assert payload["message"] == "加密记录已停用"
+    assert payload["large_count"] == 0
+    assert payload["ok"] is False
     assert "function paintCryptoFlow(" in HTML and "usdSigned(net)" in HTML
     assert "net<0?'净流出':'净流入'" in HTML
     assert "crypto_public" not in HTML
