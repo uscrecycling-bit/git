@@ -1699,8 +1699,17 @@ def _latest_saved_option_day(source) -> str | None:
         return None
     for path in root.iterdir():
         name = path.name[:10]
-        if DAY_RE.fullmatch(name):
-            days.append(name)
+        if not DAY_RE.fullmatch(name) or not path.is_file():
+            continue
+        # reset_option creates YYYY-MM-DD.index.sqlite even when that day has no prints.
+        if path.name.endswith(".sqlite") or path.name.endswith(".tmp"):
+            continue
+        try:
+            if path.stat().st_size <= 2:
+                continue
+        except OSError:
+            continue
+        days.append(name)
     return max(days) if days else None
 
 

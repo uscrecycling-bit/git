@@ -36,6 +36,8 @@ TRADE_AGE_LIMIT_MS = 20_000
 MARKET_BAD_S = 10.0
 REQUEST_FAIL_S = 30.0
 FATAL_S = 15.0
+PAGE_CHECK_S = 30.0
+PAGE_AGE_LIMIT_S = 10.0
 
 
 def _opener():
@@ -224,6 +226,127 @@ def copy_trial_data(src: Path, dst: Path, log=None) -> list[str]:
     return notes
 
 
+def _real_option_record(path: Path) -> bool:
+    if not path.is_file():
+        return False
+    name = path.name.lower()
+    if name.endswith(".sqlite") or name.endswith(".tmp"):
+        return False
+    try:
+        return path.stat().st_size > 2
+    except OSError:
+        return False
+
+
+def saved_option_records_present(data_root: Path | None, day: str | None = None) -> bool:
+    """True when the given option day, or the latest real record day, has saved prints."""
+    if data_root is None:
+        return False
+    root = Path(data_root)
+    live = root / "data" / "live_window" if (root / "data" / "live_window").is_dir() else root / "live_window"
+    if not live.is_dir() and (root / "ocim01").is_dir():
+        live = root
+    ocim = live / "ocim01"
+    if not ocim.is_dir():
+        return False
+    want = str(day or "")[:10]
+    if not want:
+        days = []
+        for path in ocim.iterdir():
+            key = path.name[:10]
+            if len(key) == 10 and key[4] == "-" and key[7] == "-" and _real_option_record(path):
+                days.append(key)
+        want = max(days) if days else ""
+    if not want:
+        return False
+    for path in ocim.iterdir():
+        if path.name.startswith(want) and _real_option_record(path):
+            return True
+        if path.is_dir() and path.name.startswith(want):
+            for child in path.rglob("*"):
+                if _real_option_record(child):
+                    return True
+    return False
+
+
+def _option_count(payload: dict) -> int:
+    options = payload.get("options")
+    if isinstance(options, list):
+        return len(options)
+    try:
+        return int(options)
+    except (TypeError, ValueError):
+        return 0
+
+
+def page_check(
+    port: int,
+    seconds: float = PAGE_CHECK_S,
+    data_root: str | Path | None = None,
+    interval: float = 1.0,
+) -> tuple[bool, str]:
+    """After the new version is on 8765, require a live page within `seconds`.
+
+    /data `now` must advance between two reads. When the day has saved option
+    records, the options count must be > 0. If /api/stream_health includes
+    page_age_s it must be < 10, and page_error must be empty when present.
+    """
+    deadline = time.time() + max(0.0, float(seconds))
+    root = Path(data_root) if data_root else None
+    first_now = None
+    last_reason = "page check timeout"
+    while time.time() < deadline:
+        try:
+            dstatus, dbody, _ = fetch(port, "/data", timeout=5.0)
+            hstatus, hbody, _ = fetch(port, "/api/stream_health", timeout=5.0)
+            if dstatus != 200 or hstatus != 200:
+                raise RuntimeError(f"status {dstatus}/{hstatus}")
+            data = json.loads(dbody.decode("utf-8"))
+            health = json.loads(hbody.decode("utf-8"))
+        except Exception as exc:  # noqa: BLE001
+            last_reason = f"page unreachable: {exc}"
+            time.sleep(max(0.2, float(interval)))
+            continue
+        if not isinstance(data, dict) or not isinstance(health, dict):
+            last_reason = "page payload not object"
+            time.sleep(max(0.2, float(interval)))
+            continue
+        now = data.get("now")
+        if not now:
+            last_reason = "data.now missing"
+            time.sleep(max(0.2, float(interval)))
+            continue
+        day = str(data.get("option_day") or data.get("day") or "")[:10]
+        need_options = saved_option_records_present(root, day or None)
+        if need_options and _option_count(data) <= 0:
+            last_reason = "options empty while day has records"
+            time.sleep(max(0.2, float(interval)))
+            continue
+        if "page_age_s" in health:
+            age = health.get("page_age_s")
+            try:
+                stale = age is None or float(age) >= PAGE_AGE_LIMIT_S
+            except (TypeError, ValueError):
+                stale = True
+            if stale:
+                last_reason = f"page_age_s {age}"
+                time.sleep(max(0.2, float(interval)))
+                continue
+        if "page_error" in health and str(health.get("page_error") or "").strip():
+            last_reason = f"page_error {health.get('page_error')}"
+            time.sleep(max(0.2, float(interval)))
+            continue
+        if first_now is None:
+            first_now = now
+            time.sleep(max(0.2, float(interval)))
+            continue
+        if now != first_now:
+            return True, "page ok"
+        last_reason = "data.now did not advance"
+        time.sleep(max(0.2, float(interval)))
+    return False, last_reason
+
+
 def should_skip_rolled_back(sha: str, rolled_sha: str, force: bool) -> bool:
     sha = (sha or "").strip().lower()
     rolled = (rolled_sha or "").strip().lower()
@@ -333,6 +456,10 @@ def main() -> int:
     p_smoke = sub.add_parser("smoke")
     p_smoke.add_argument("--port", type=int, required=True)
     p_smoke.add_argument("--data-root", default="")
+    p_page = sub.add_parser("page-check")
+    p_page.add_argument("--port", type=int, default=8765)
+    p_page.add_argument("--seconds", type=float, default=PAGE_CHECK_S)
+    p_page.add_argument("--data-root", default="")
     p_watch = sub.add_parser("watch")
     p_watch.add_argument("--port", type=int, default=8765)
     p_watch.add_argument("--seconds", type=float, required=True)
@@ -351,6 +478,8 @@ def main() -> int:
         ok, reason = check_imports()
     elif args.cmd == "smoke":
         ok, reason = smoke(args.port, args.data_root or None)
+    elif args.cmd == "page-check":
+        ok, reason = page_check(args.port, seconds=args.seconds, data_root=args.data_root or None)
     elif args.cmd == "copy-trial-data":
         notes = copy_trial_data(Path(args.src), Path(args.dst))
         print("\n".join(notes) if notes else "copy ok", flush=True)

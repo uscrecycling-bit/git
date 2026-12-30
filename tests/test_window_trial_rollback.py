@@ -47,6 +47,9 @@ def test_updater_scripts_keep_trial_switch_rollback_contract():
     assert "window-skip-sha.txt" in update
     assert "nbbo_quotes" in (ROOT / "scripts" / "window_trial.py").read_text(encoding="utf-8")
     assert "TrialSeconds = 120" in update
+    assert "page-check" in update and "--seconds 30" in update
+    assert "Test-PageReady" in update
+    assert update.index("Test-PageReady") < update.index("Watch-Live $WatchMinutes")
     assert "[switch]$Rollback" in update
     assert "[rollback]" in update
     assert "[keep]" in update and "[updated]" in update and "[same]" in update
@@ -462,3 +465,112 @@ def test_manual_rollback_is_allowed_before_market_hours_gate():
 def test_imports_check_loads_window_modules():
     ok, reason = wt.check_imports()
     assert ok, reason
+
+
+def _serve_page(port: int, state: dict):
+    class H(BaseHTTPRequestHandler):
+        def do_GET(self):
+            path = self.path.split("?", 1)[0]
+            if path == "/data":
+                if state.get("advance_now"):
+                    state["reads"] = int(state.get("reads") or 0) + 1
+                    now = f"18:36:{state['reads']:02d}"
+                else:
+                    now = state.get("now") or "18:36:00"
+                payload = {
+                    "now": now,
+                    "options": list(state.get("options") or []),
+                    "dark": [],
+                    "version": "fake",
+                    "day": state.get("day") or "2026-12-29",
+                    "option_day": state.get("option_day") or "2026-12-29",
+                }
+            elif path == "/api/stream_health":
+                payload = {
+                    "ok": True,
+                    "fatal": False,
+                    "production_weight": 0.0,
+                    "page_age_s": state.get("page_age_s", 1.0),
+                    "page_error": state.get("page_error", ""),
+                }
+            else:
+                payload = {}
+            body = json.dumps(payload).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *args):
+            return
+
+    srv = ThreadingHTTPServer(("127.0.0.1", port), H)
+    thread = threading.Thread(target=srv.serve_forever, daemon=True)
+    thread.start()
+    return srv
+
+
+def _page_decision(port: int, data_root, seconds: float = 1.6) -> tuple[str, str]:
+    ok, reason = wt.page_check(port, seconds=seconds, data_root=data_root, interval=0.3)
+    return ("updated" if ok else "rollback"), reason
+
+
+def _write_option_record(root: Path) -> Path:
+    folder = root / "data" / "live_window" / "ocim01"
+    folder.mkdir(parents=True)
+    (folder / "2026-12-29.jsonl").write_text('{"id": 1}\n', encoding="utf-8")
+    return root
+
+
+def test_page_check_rolls_back_when_now_does_not_advance(tmp_path):
+    assert wt.PAGE_CHECK_S == 30.0
+    port = _free_port()
+    srv = _serve_page(port, {"advance_now": False, "now": "18:36:00", "options": [{"id": 1}]})
+    try:
+        decision, reason = _page_decision(port, tmp_path)
+        assert decision == "rollback"
+        assert "now" in reason
+    finally:
+        srv.shutdown()
+        srv.server_close()
+    update = (ROOT / "windows" / "window-update.ps1").read_text(encoding="utf-8-sig")
+    fail_at = update.index("装完画面没有更新")
+    assert "Restore-Old" in update[fail_at - 80:fail_at]
+    assert "[rollback]" in update
+
+
+def test_page_check_rolls_back_when_options_empty_and_day_has_records(tmp_path):
+    _write_option_record(tmp_path)
+    port = _free_port()
+    srv = _serve_page(port, {"advance_now": True, "options": []})
+    try:
+        decision, reason = _page_decision(port, tmp_path, seconds=1.4)
+        assert decision == "rollback"
+        assert "options empty" in reason
+    finally:
+        srv.shutdown()
+        srv.server_close()
+
+
+def test_latest_saved_option_day_ignores_empty_index(tmp_path):
+    import live_window as lw
+
+    ocim = tmp_path / "ocim01"
+    ocim.mkdir()
+    (ocim / "2026-12-29.jsonl").write_text('{"id": 1}\n', encoding="utf-8")
+    (ocim / "2026-12-30.index.sqlite").write_bytes(b"x" * 100)
+    source = type("S", (), {"ocim01_dir": ocim})()
+    assert lw._latest_saved_option_day(source) == "2026-12-29"
+
+
+def test_page_check_accepts_healthy_page(tmp_path):
+    _write_option_record(tmp_path)
+    port = _free_port()
+    srv = _serve_page(port, {"advance_now": True, "options": [{"id": 1}], "page_age_s": 1.2, "page_error": ""})
+    try:
+        decision, reason = _page_decision(port, tmp_path, seconds=3.0)
+        assert decision == "updated", reason
+    finally:
+        srv.shutdown()
+        srv.server_close()

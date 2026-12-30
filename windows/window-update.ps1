@@ -209,6 +209,14 @@ function Test-TrialSmoke($port, $dataRoot) {
     & $py $trialPy smoke --port $port --data-root $dataRoot
     return ($LASTEXITCODE -eq 0)
 }
+function Test-PageReady {
+    # 换上之后 30 秒内：/data 的 now 要往前走；当天有记录时期权单数不能是 0；page_age_s < 10 且 page_error 为空。
+    $trialPy = "$app\scripts\window_trial.py"
+    if (-not (Test-Path $trialPy)) { $script:PageReason = "missing window_trial.py"; return $false }
+    $out = & $py $trialPy page-check --port 8765 --seconds 30 --data-root "$app" 2>&1
+    $script:PageReason = (($out | Out-String).Trim())
+    return ($LASTEXITCODE -eq 0)
+}
 function Watch-Live($minutes, $stale, $seconds) {
     $trialPy = "$app\scripts\window_trial.py"
     if (-not (Test-Path $trialPy)) { return (Up 8765) }
@@ -317,6 +325,9 @@ Swap "$app.new"
 $rolled = $false
 if ($was -and -not (Open-Quiet)) {
     Restore-Old "新版打不开"
+    $rolled = $true
+} elseif ($was -and -not (Test-PageReady)) {
+    Restore-Old "装完画面没有更新 $script:PageReason"
     $rolled = $true
 } elseif ($was -and -not (Watch-Live $WatchMinutes $StaleSeconds $WatchSeconds)) {
     Restore-Old "观察期内健康检查失败或进程退出"
