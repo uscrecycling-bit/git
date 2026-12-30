@@ -232,10 +232,23 @@ def test_prune_logs_and_window_new(tmp_path):
     stale = tmp_path / "window.new"
     stale.mkdir()
     _touch(stale / "scripts" / "live_window.py", NOW - timedelta(hours=5), b"x")
-    os.utime(stale, ((NOW - timedelta(hours=5)).timestamp(),) * 2)
+    # Creating the file also updates its parent directory mtime.
+    # The cleanup deliberately checks ALL descendants, not just files.
+    old_ts = (NOW - timedelta(hours=5)).timestamp()
+    for directory in (stale / "scripts", stale):
+        os.utime(directory, (old_ts, old_ts))
     report2 = CleanupReport(dry_run=False)
     prune_window_new(stale, now=NOW, delete=True, report=report2)
     assert not stale.exists()
+
+    # A recent nested directory protects a possibly active staging operation.
+    stale.mkdir()
+    _touch(stale / "scripts" / "live_window.py", NOW - timedelta(hours=5))
+    os.utime(stale, (old_ts, old_ts))
+    recent_ts = (NOW - timedelta(minutes=10)).timestamp()
+    os.utime(stale / "scripts", (recent_ts, recent_ts))
+    prune_window_new(stale, now=NOW, delete=True, report=CleanupReport(dry_run=False))
+    assert stale.exists()
 
 
 def test_run_cleanup_writes_log_and_covers_window_old(tmp_path):

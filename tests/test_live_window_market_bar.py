@@ -189,7 +189,9 @@ def test_existing_sections_hide_missing_data():
     assert "暂无" not in HTML
     assert "if(w.call_wall!=null)" in HTML and "if(w.gamma_flip!=null)" in HTML
     assert "const has=(b.top_contracts||[]).length>0" in HTML
-    assert "const has=(b.top_levels||[]).length>0" in HTML
+    dark_rows = HTML.split("function darkRows(b)")[1].split("function toggleDark")[0]
+    assert "const list=(b.top_levels||[]).slice(0,5)" in dark_rows
+    assert "if(list.length)d.append(el('span','tcl','暗池关键价位'))" in dark_rows
     assert "'/OI '+(l.prev_oi!=null?l.prev_oi.toLocaleString():'—')" not in HTML
     assert "' / 昨OI '+(l.prev_oi!=null?l.prev_oi.toLocaleString():'—')" not in HTML
 
