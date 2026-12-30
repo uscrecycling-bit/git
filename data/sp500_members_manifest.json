@@ -1,16 +1,16 @@
 {
   "source_repository": "chinobing/historical_sp500_constituents",
   "source_file": "sp_500_historical_components.csv",
-  "source_commit": "f579b504e1604c8eab7ae0fabe15c64ac195772e",
-  "source_url": "https://raw.githubusercontent.com/chinobing/historical_sp500_constituents/f579b504e1604c8eab7ae0fabe15c64ac195772e/sp_500_historical_components.csv",
-  "source_license": "https://github.com/chinobing/historical_sp500_constituents/blob/f579b504e1604c8eab7ae0fabe15c64ac195772e/LICENSE",
+  "source_commit": "b3d71b17417e3863e30213c2ccab342d59ab3713",
+  "source_url": "https://raw.githubusercontent.com/chinobing/historical_sp500_constituents/b3d71b17417e3863e30213c2ccab342d59ab3713/sp_500_historical_components.csv",
+  "source_license": "https://github.com/chinobing/historical_sp500_constituents/blob/b3d71b17417e3863e30213c2ccab342d59ab3713/LICENSE",
   "source_is_official_spdj": false,
-  "sha256": "6ec6d48f66e51718329a16f48861b49e33b2ab33bece0dafa94e0b458271977a",
+  "sha256": "c946887464947092e7eafcf58167b51e41cd0241a57308955d1e3971525ef0ca",
   "first_snapshot": "1996-01-02",
-  "last_snapshot": "2026-12-29",
-  "latest_market_session": "2026-12-29",
+  "last_snapshot": "2026-12-30",
+  "latest_market_session": "2026-12-30",
   "trading_sessions_behind": 0,
-  "snapshot_rows": 2853,
+  "snapshot_rows": 2854,
   "latest_member_count": 503,
   "historical_members_retained": true,
   "splice_date": "2026-08-18",
@@ -105,5 +105,5 @@
       "new_only": []
     }
   },
-  "new_source_commit": "f579b504e1604c8eab7ae0fabe15c64ac195772e"
+  "new_source_commit": "b3d71b17417e3863e30213c2ccab342d59ab3713"
 }
