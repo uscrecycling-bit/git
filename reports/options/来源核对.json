@@ -64,7 +64,7 @@
       "overlap_rows": 163,
       "first_overlap": "2026-11-20",
       "last_overlap": "2026-12-24",
-      "pearson_correlation": 0.9851878723278885,
+      "pearson_correlation": 0.9851878723278884,
       "median_left_minus_right": -0.00632059812545771,
       "median_absolute_difference": 0.015862893104553244
     },
@@ -75,7 +75,7 @@
       "overlap_rows": 87210,
       "first_overlap": "2024-02-09",
       "last_overlap": "2026-12-28",
-      "pearson_correlation": 0.3225915365764019,
+      "pearson_correlation": 0.32259153657640194,
       "median_left_minus_right": 0.0,
       "median_absolute_difference": 0.1374935731291771
     },
@@ -86,7 +86,7 @@
       "overlap_rows": 2819,
       "first_overlap": "2026-10-30",
       "last_overlap": "2026-12-29",
-      "pearson_correlation": 0.10077360786755833,
+      "pearson_correlation": 0.10077360786755826,
       "median_left_minus_right": -0.0955700023174286,
       "median_absolute_difference": 0.31101997337341314
     },
@@ -97,7 +97,7 @@
       "overlap_rows": 162,
       "first_overlap": "2026-11-20",
       "last_overlap": "2026-12-24",
-      "pearson_correlation": 0.9121271507390443,
+      "pearson_correlation": 0.9121271507390439,
       "median_left_minus_right": -0.004387360596656786,
       "median_absolute_difference": 0.18423097848892217
     },
@@ -119,7 +119,7 @@
     "options_feat_source_dir": "8b422d6210d8b9a55e88a7c480abc6b5062e5872accf76935ae2ed9e409d5be7",
     "occ_oi.parquet": "b5db6f48b3ccca94dd6f91c66b3c6b057c08b864ecc24add4d3b0a54570880a9",
     "cboe_options_chain_dir": "9ea00c8198c034d1a4eaafe8eeed7d64c43d3435e2bc927e3a2e1cde9b2512b6",
-    "prices_manifest.json": "8a41cdedacd8bec762ec07668e0f50771f80afe7bf505190d14cd8d9e5b7f88b",
+    "prices_manifest.json": "cd8007aef156731fb0791c2081d232148365dde6f9c0f8c8ff303c61bf5129ae",
     "options_unified.parquet": "9131b0d8ac6094b9d7eb6ba23c3a6cff1b08150f327b37282f7cb0fcd6d454dc"
   }
 }
