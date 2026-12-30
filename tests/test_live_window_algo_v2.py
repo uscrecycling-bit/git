@@ -122,7 +122,7 @@ def test_stock_tied_codes_match_official_opra_only():
 def test_stock_contingent_forced_neut(kw):
     o = order(legs=[leg("C", 2.0)], **kw)  # 成交在 Ask，本来是 BULL
     v = fv.flow_view(o)
-    assert v["tier"] == "neut" and v["badge"] == "NEUT"
+    assert v["tier"] == "unk" and v["badge"] == "?"
     assert v["stock_contingent"] is True and "Stock-Tied" in v["tags"]
 
 

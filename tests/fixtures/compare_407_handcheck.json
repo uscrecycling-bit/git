@@ -1,0 +1,99 @@
+{
+  "note": "Hand-checked labels from the 2026-12-29 review examples. Quotes are the ones stated in that review. Orders 753, 7352 and 5800 were named without quotes, so they are not invented here.",
+  "orders": [
+    {
+      "id": 133,
+      "symbol": "SPXW261231P06800000",
+      "ns": 1798556053000000000,
+      "price": 193.00,
+      "right": "P",
+      "bid": 193.50,
+      "ask": 194.30,
+      "quote_ts": 1798556052960000000,
+      "expect": "BULL",
+      "legs": [{"symbol": "SPXW261231P06800000", "right": "P", "price": 193.00, "bid": 193.50, "ask": 194.30, "quote_ts": 1798556052960000000, "ns": 1798556053000000000}]
+    },
+    {
+      "id": 5274,
+      "symbol": "SPXW261231P06800000",
+      "ns": 1798572667000000000,
+      "price": 178.38,
+      "right": "P",
+      "bid": 177.30,
+      "ask": 178.10,
+      "quote_ts": 1798572666960000000,
+      "expect": "BEAR",
+      "legs": [{"symbol": "SPXW261231P06800000", "right": "P", "price": 178.38, "bid": 177.30, "ask": 178.10, "quote_ts": 1798572666960000000, "ns": 1798572667000000000}]
+    },
+    {
+      "id": 6181,
+      "symbol": "MU270115P00150000",
+      "ns": 1798562913000000000,
+      "price": 154.50,
+      "right": "P",
+      "bid": 152.55,
+      "ask": 156.45,
+      "quote_ts": 1798562912960000000,
+      "expect": "?",
+      "legs": [{"symbol": "MU270115P00150000", "right": "P", "price": 154.50, "bid": 152.55, "ask": 156.45, "quote_ts": 1798562912960000000, "ns": 1798562913000000000}]
+    },
+    {
+      "id": 1446,
+      "symbol": "NVDA270115C00200000",
+      "ns": 1798550000000000000,
+      "price": 10.10,
+      "right": "C",
+      "codes": "n",
+      "bid": 9.90,
+      "ask": 10.10,
+      "quote_ts": 1798549999960000000,
+      "expect": "?",
+      "legs": [{"symbol": "NVDA270115C00200000", "right": "C", "price": 10.10, "bid": 9.90, "ask": 10.10, "quote_ts": 1798549999960000000, "ns": 1798550000000000000}]
+    },
+    {
+      "id": 8738,
+      "multi": true,
+      "name_en": "Put Spread",
+      "reason": "ABNORMAL_QUOTE",
+      "ns": 1798550000000000000,
+      "expect": "?",
+      "legs": [
+        {"symbol": "SPXW261231P06800000", "right": "P", "strike": 6800, "price": 10.0, "size": 10, "bid": 9.8, "ask": 10.2, "quote_ts": 1798549999960000000, "ns": 1798550000000000000},
+        {"symbol": "SPXW261231P06700000", "right": "P", "strike": 6700, "price": 6.0, "size": 10, "bid": 5.8, "ask": 6.2, "quote_ts": 1798549999960000000, "ns": 1798550000000000000}
+      ]
+    },
+    {
+      "id": 3098,
+      "multi": true,
+      "name_en": "Call Calendar",
+      "ns": 1798550000000000000,
+      "expect": "NEUT",
+      "legs": [
+        {"symbol": "SPXW270115C06800000", "right": "C", "strike": 6800, "exp": "2027-01-15", "price": 10.0, "size": 10, "bid": 9.8, "ask": 10.2, "quote_ts": 1798549999960000000, "ns": 1798550000000000000},
+        {"symbol": "SPXW270219C06800000", "right": "C", "strike": 6800, "exp": "2027-02-19", "price": 14.0, "size": 10, "bid": 13.8, "ask": 14.2, "quote_ts": 1798549999960000000, "ns": 1798550000000000000}
+      ]
+    },
+    {
+      "id": "risk-reversal-bull",
+      "multi": true,
+      "name_en": "RISK_REVERSAL",
+      "ns": 1798550000000000000,
+      "expect": "BULL",
+      "legs": [
+        {"symbol": "SPXW261231C06800000", "right": "C", "strike": 6800, "price": 10.10, "size": 10, "act": "买", "bid": 9.90, "ask": 10.10, "quote_ts": 1798549999960000000, "ns": 1798550000000000000},
+        {"symbol": "SPXW261231P06700000", "right": "P", "strike": 6700, "price": 4.00, "size": 10, "act": "卖", "bid": 4.00, "ask": 4.20, "quote_ts": 1798549999960000000, "ns": 1798550000000000000}
+      ]
+    },
+    {
+      "id": "strangle-same-side",
+      "multi": true,
+      "name_en": "STRANGLE_OR_RISK_REVERSAL",
+      "ns": 1798550000000000000,
+      "expect": "NEUT",
+      "legs": [
+        {"symbol": "SPXW261231C06800000", "right": "C", "strike": 6800, "price": 10.10, "size": 10, "act": "买", "bid": 9.90, "ask": 10.10, "quote_ts": 1798549999960000000, "ns": 1798550000000000000},
+        {"symbol": "SPXW261231P06700000", "right": "P", "strike": 6700, "price": 4.20, "size": 10, "act": "买", "bid": 4.00, "ask": 4.20, "quote_ts": 1798549999960000000, "ns": 1798550000000000000}
+      ]
+    }
+  ]
+}

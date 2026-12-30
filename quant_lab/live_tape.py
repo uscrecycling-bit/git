@@ -1944,7 +1944,9 @@ class Tape:
         self.quotes: dict[str, deque] = defaultdict(deque)  # time-ordered; trimmed by quote_ts, not last-N
         self.trade_causal_quotes: OrderedDict[str, dict] = OrderedDict()
         self.quote_sizes: dict[str, tuple] = {}
-        self.quote_watch: set[str] = set()  # 组合腿合约：出现后一直记报价，下一笔才能用成交前盘口
+        self.quote_watch: set[str] = set()  # 组合腿合约：出现后记报价，空闲或超过上限就拿掉
+        self.quote_watch_seen: dict[str, int] = {}
+        self._watch_prune_at = 0.0
         self._quote_tape_last: dict[str, dict] = {}
         self._quote_tape_pending: list[dict] = []
         self._quote_tape_lock = threading.Lock()
@@ -2024,7 +2026,7 @@ class Tape:
         ranked.sort()
         for _dte, dist, symbol in ranked[: nbbo.PER_TICKER_RESERVE]:
             if dist <= nbbo.PREWARM_STRIKE_BAND_WIDE:
-                self.quote_watch.add(symbol)
+                self.note_quote_watch(symbol, self.market_ns or time.time_ns())
                 self.prewarmed.add(symbol)
 
     def classify_single_leg(self, row: dict) -> str:
@@ -2174,6 +2176,33 @@ class Tape:
             "quote_source": "ws" if usable else "none",
         }
         return self.classify_single_leg(row) or "unk"
+
+    def note_quote_watch(self, symbol: str, seen_ns: int | None = None) -> None:
+        if not symbol:
+            return
+        self.quote_watch.add(str(symbol))
+        self.quote_watch_seen[str(symbol)] = int(seen_ns or self.market_ns or time.time_ns())
+        self.expire_quote_watch()
+
+    def expire_quote_watch(self, now_ns: int | None = None) -> None:
+        """Drop idle watched contracts and enforce a hard cap. Day reset still clears the set."""
+        from quant_lab.live_quote_engine import QUOTE_WATCH_IDLE_NS, QUOTE_WATCH_MAX
+        now = int(now_ns or self.market_ns or time.time_ns())
+        for sym in self.quote_watch:
+            self.quote_watch_seen.setdefault(sym, now)
+        stale = [
+            sym for sym in list(self.quote_watch)
+            if now - int(self.quote_watch_seen.get(sym) or 0) > QUOTE_WATCH_IDLE_NS
+        ]
+        for sym in stale:
+            self.quote_watch.discard(sym)
+            self.quote_watch_seen.pop(sym, None)
+        if len(self.quote_watch) <= QUOTE_WATCH_MAX:
+            return
+        ranked = sorted(self.quote_watch, key=lambda s: int(self.quote_watch_seen.get(s) or 0))
+        for sym in ranked[: len(self.quote_watch) - QUOTE_WATCH_MAX]:
+            self.quote_watch.discard(sym)
+            self.quote_watch_seen.pop(sym, None)
 
     def lookup_causal_quote(self, contract: str, trade_ts: int, max_age_ms: float | None = PRIOR_QUOTE_MAX_MS) -> list | None:
         """Latest window quote with quote_ts <= trade_ts. Newer post-trade quotes stay in the buffer unused."""
@@ -2570,7 +2599,7 @@ class Tape:
         # Any live big-order contract stays on the quote watch, including LEAPS
         # and strikes outside the ±15% prewarm band. Watch is for the NEXT print;
         # this print still needs a quote that already existed at trade time.
-        self.quote_watch.add(t["symbol"])
+        self.note_quote_watch(t["symbol"], ns)
         self.quote_lru.touch(t["symbol"], ns, traded=True)
         self._note_opt_print(t["symbol"], ns, float(t["price"]))
         return option_print_key(t["symbol"], ns, t["price"], t["size"], row["exchange"], row["trade_id"]), row
@@ -3034,7 +3063,7 @@ class Tape:
                 self.quote_sizes[symbol] = (parsed.get("bid_size"), parsed.get("ask_size"))
                 self._store_pit(symbol, parsed)
                 self.prewarmed.add(symbol)
-                self.quote_watch.add(symbol)
+                self.note_quote_watch(symbol, parsed.get("quote_ts") or recv_ns)
                 self._note_quote_tape(
                     symbol, parsed["bid"], parsed["ask"], parsed["quote_ts"],
                     bid_size=parsed.get("bid_size"), ask_size=parsed.get("ask_size"),
@@ -3044,6 +3073,9 @@ class Tape:
                 if self._unk_symbols and symbol in self._unk_symbols:
                     hit_unk = True
                 n += 1
+            engine = getattr(self, "quote_engine", None)
+            if engine is not None:
+                engine._bound_quote_rings_unlocked()
             if n:
                 self._quote_gen += 1
                 if hit_unk:

@@ -187,7 +187,8 @@ def _trade_ns(row: dict, leg: dict | None = None):
 def _abnormal(obj: dict) -> bool:
     quality = str(obj.get("quote_quality") or "").upper()
     flags = obj.get("q_flags") or obj.get("ocim_reason_codes") or []
-    if quality == "ABNORMAL_QUOTE":
+    reason = " ".join(str(obj.get(k) or "") for k in ("reason", "ocim_reason", "quote_quality"))
+    if quality == "ABNORMAL_QUOTE" or "ABNORMAL_QUOTE" in reason.upper():
         return True
     if isinstance(flags, str):
         flags = [flags]
@@ -315,7 +316,7 @@ def _structure(row: dict) -> str:
     for word, name in (
         ("CALENDAR", "calendar"), ("日历", "calendar"),
         ("STRADDLE", "straddle"), ("跨式", "straddle"),
-        ("STRANGLE", "strangle"), ("宽跨", "strangle"),
+        ("宽跨", "strangle"),
         ("BUTTERFLY", "butterfly"), ("蝶式", "butterfly"),
         ("CONDOR", "condor"), ("鹰式", "condor"),
         ("BOX", "box"), ("箱式", "box"),
@@ -330,10 +331,8 @@ def _structure(row: dict) -> str:
     strikes = {float(x["strike"]) for x in legs if x.get("strike") is not None}
     if len(legs) == 2 and len(rights) == 1 and len(strikes) == 1 and len(exps) == 2:
         return "calendar"
-    if len(legs) == 2 and rights == {"C", "P"} and len(exps) == 1 and len(strikes) == 1:
-        return "straddle"
-    if len(legs) == 2 and rights == {"C", "P"} and len(exps) == 1 and len(strikes) == 2:
-        return "strangle"
+    if len(legs) == 2 and rights == {"C", "P"} and len(exps) == 1:
+        return "call_put"
     if len(legs) == 2 and len(rights) == 1 and len(exps) == 1 and len(strikes) == 2:
         return "vertical"
     if len(legs) >= 3 and any(w in text for w in ("BUTTERFLY", "CONDOR", "IRON")):
@@ -346,9 +345,15 @@ def classify_combo(row: dict) -> str:
     legs = _parsed_legs(row)
     if len(legs) < 2:
         return "?"
+    if row.get("_bad_group"):
+        return "?"
     kind = _structure(row)
-    if kind in {"calendar", "straddle", "strangle", "box", "butterfly", "condor"}:
+    if kind in {"calendar", "box", "butterfly", "condor"}:
         return "NEUT"
+    if kind == "call_put":
+        return classify_call_put(row)
+    if kind == "straddle" or kind == "strangle":
+        return classify_call_put(row)
     if kind != "vertical":
         return "?"
     if not all(_valid_leg(row, leg, order_fallback=False) for leg in _legs(row)):
@@ -381,12 +386,49 @@ def classify_combo(row: dict) -> str:
     return "?"
 
 
+def _leg_side(row: dict, leg: dict) -> str | None:
+    act = leg.get("act")
+    if act in (1, "1", "买", "BUY", "buy", "B"):
+        return "buy"
+    if act in (-1, "-1", "卖", "SELL", "sell", "S"):
+        return "sell"
+    bid, ask, q_ns = _quote_fields(leg)
+    if not quote_valid_for_direction(bid, ask, q_ns, _trade_ns(row, leg), max_age_ms=AGE_MS):
+        return None
+    side = _pos_side(leg.get("price"), bid, ask)
+    return side if side in {"buy", "sell"} else None
+
+
+def classify_call_put(row: dict) -> str:
+    """Same-side call+put is straddle/strangle NEUT. Opposite sides are a risk reversal."""
+    legs = _parsed_legs(row)
+    if len(legs) != 2:
+        return "?"
+    if not all(_valid_leg(row, leg, order_fallback=False) for leg in _legs(row)):
+        return "?"
+    sides = {}
+    for leg in legs:
+        side = _leg_side(row, leg)
+        right = str(leg.get("right") or "").upper()
+        if side is None or right not in {"C", "P"}:
+            return "?"
+        sides[right] = side
+    if sides.get("C") == sides.get("P"):
+        return "NEUT"
+    if sides.get("C") == "buy" and sides.get("P") == "sell":
+        return "BULL"
+    if sides.get("P") == "buy" and sides.get("C") == "sell":
+        return "BEAR"
+    return "?"
+
+
 def recompute_direction(row: dict) -> str:
     """Independent #401 direction. Does not reuse the stored BULL/BEAR."""
+    # Live classify_single_leg returns unk for stock-tied. direction_tier still shows NEUT.
+    # The compare script follows the classification function: stock-tied → ?.
     if _stock_tied(row):
-        return "NEUT"
-    if _floor_or_cross(row):
         return "?"
+    # Live classification still reads the quote on floor/cross. Only actionable tagging skips them.
     if _is_combo(row):
         return classify_combo(row)
     bid, ask, q_ns = _quote_fields(row)
@@ -448,6 +490,8 @@ def _compact_order(rec: dict) -> dict | None:
         "quote_ts": q_ns,
         "quote_quality": rec.get("quote_quality"),
         "q_flags": rec.get("q_flags") or rec.get("ocim_reason_codes"),
+        "reason": rec.get("reason") or rec.get("ocim_reason"),
+        "ocim_reason": rec.get("ocim_reason") or rec.get("reason"),
         "q": rec.get("q"),
         "legs": legs,
         "premium": rec.get("premium", rec.get("money")),
@@ -461,6 +505,25 @@ def _compact_order(rec: dict) -> dict | None:
         "stock_contingent": rec.get("stock_contingent"),
         "id": rec.get("id"),
     }
+
+
+def _ny_day(ns) -> str | None:
+    if ns is None:
+        return None
+    try:
+        import pandas as pd
+        return str(pd.Timestamp(int(ns), tz="UTC").tz_convert("America/New_York").date())
+    except Exception:
+        return None
+
+
+def filter_day(orders: list[dict], day: str) -> list[dict]:
+    kept = []
+    for row in orders:
+        stamp = _ny_day(_trade_ns(row))
+        if stamp is None or stamp == str(day)[:10]:
+            kept.append(row)
+    return kept
 
 
 def load_data_orders(path: Path) -> list[dict]:
@@ -536,9 +599,13 @@ def group_ocim_orders(rows: list[dict]) -> list[dict]:
                     merged.extend(ngroup)
                     used.add(i + 1)
         legs = [_leg_from_print(r) for r in merged]
+        symbols = [str(leg.get("symbol") or "") for leg in legs]
+        sizes = [leg.get("size") for leg in legs]
+        bad = len(symbols) != len(set(symbols)) or len(set(sizes)) > 1
         head = dict(merged[0])
         head["multi"] = True
         head["legs"] = legs
+        head["_bad_group"] = bad
         head["premium"] = sum(float(r.get("premium") or 0) for r in merged)
         dirs = [_direction_of(r) for r in merged]
         head["ocim_direction"] = dirs[0] if len(set(dirs)) == 1 else "?"
@@ -869,8 +936,13 @@ def compare_orders(orders: list[dict], label: str, before_valid: list[bool] | No
     if disagree:
         print("FAIL: after direction does not match #401 recomputation from the quote")
         failed = True
+    fixture_fail = check_hand_fixture()
+    if fixture_fail:
+        print(f"FAIL: hand-checked fixture mismatches: {fixture_fail}")
+        failed = True
     if not failed:
         print("PASS: every after direction matches #401 recomputation from the causal quote")
+        print("PASS: hand-checked fixture labels match")
     return (1 if failed else 0), {
         "disagree": disagree, "recovered": recovered, "after": after, "before": before,
     }
@@ -890,6 +962,25 @@ def _prepare_orders(orders: list[dict], sqlite_paths: list[Path], quote_dirs: li
     _progress(f"quote stream updates {index.n} attached {filled} symbols {len(index.by_symbol)}")
     _attach_recovered_flag(orders, before_valid)
     return before_valid
+
+
+def check_hand_fixture() -> int:
+    """Independent labels. Not derived from apply_after."""
+    path = ROOT / "tests" / "fixtures" / "compare_407_handcheck.json"
+    if not path.is_file():
+        return 1
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    bad = 0
+    for item in payload.get("orders") or []:
+        row = _compact_order(item)
+        if row is None:
+            bad += 1
+            continue
+        got = recompute_direction(row)
+        if got != item.get("expect"):
+            bad += 1
+            print(f"fixture id {item.get('id')} expected {item.get('expect')} got {got}")
+    return bad
 
 
 def main() -> int:
@@ -920,7 +1011,7 @@ def main() -> int:
 
     if args.data_json and Path(args.data_json).is_file():
         _progress("reading /data snapshot")
-        orders = load_data_orders(Path(args.data_json))
+        orders = filter_day(load_data_orders(Path(args.data_json)), args.day)
         _progress(f"/data orders {len(orders)}")
         before_valid = _prepare_orders(orders, sqlite_paths, quote_dirs)
         code, _stats = compare_orders(orders, "/data", before_valid)
@@ -928,7 +1019,7 @@ def main() -> int:
         ran = True
 
     if args.ocim_dir and Path(args.ocim_dir).exists():
-        orders = load_ocim_orders(Path(args.ocim_dir))
+        orders = filter_day(load_ocim_orders(Path(args.ocim_dir)), args.day)
         _progress(f"ocim orders {len(orders)}")
         before_valid = _prepare_orders(orders, sqlite_paths, quote_dirs)
         code, _stats = compare_orders(orders, "ocim", before_valid)

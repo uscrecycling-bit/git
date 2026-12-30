@@ -23,7 +23,7 @@ def quote(i):
 
 
 def test_full_scan_runs_once_per_interval(monkeypatch):
-    t, engine = tape(protected=7000)
+    t, engine = tape(protected=100)
     scans = []
     real = engine.allocator.current
     monkeypatch.setattr(engine.allocator, "current", lambda: scans.append(1) or real())

@@ -29,6 +29,8 @@ from quant_lab.quote_slot_allocator import QuoteSlotAllocator, slot_budget
 assert PRODUCTION_WEIGHT == 0.0
 
 QUOTE_RING_MAX_CONTRACTS = 2500
+QUOTE_WATCH_MAX = 2500
+QUOTE_WATCH_IDLE_NS = 15 * 60 * 1_000_000_000  # drop a watched contract after 15 idle minutes
 QUOTE_PRUNE_EVERY_S = 10.0  # 清点报价本要扫全部合约，不能每来一条报价就做一次
 COVERAGE_RING = 20_000
 
@@ -545,6 +547,9 @@ class LiveQuoteEngine:
         if now < self._next_prune_at:
             return
         self._next_prune_at = now + QUOTE_PRUNE_EVERY_S
+        expire = getattr(tape, "expire_quote_watch", None)
+        if callable(expire):
+            expire()
         keep = set(self.allocator.current())
         keep.update(getattr(tape, "quote_watch", ()) or ())
         extras = [sym for sym in list(quotes) if sym not in keep]

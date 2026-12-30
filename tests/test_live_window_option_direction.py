@@ -125,7 +125,7 @@ def test_prev_equal_price_is_not_a_tick():
 
 # ---------- 保持不变的规则 ----------
 def test_stock_tied_still_neut_and_box_still_unknown():
-    assert fv.direction_tier(order(legs=[leg("C", px(0.65))], codes="n")) == "neut"
+    assert fv.direction_tier(order(legs=[leg("C", px(0.65))], codes="n")) == "unk"
     box = order(multi=True, side="combo", lean="Neutral", name_en="Box Spread", is_box_spread=True,
                 legs=[leg("C"), leg("P")])
     assert fv.direction_tier(box) == "unk"

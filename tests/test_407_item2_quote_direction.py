@@ -522,7 +522,7 @@ def test_stock_tied_and_floor_have_no_direction(tmp_path):
         },
     ])
     assert proc.returncode == 0, proc.stderr + proc.stdout
-    assert "after   BULL 0  BEAR 0  NEUT 1  ? 1" in proc.stdout
+    assert "after   BULL 1  BEAR 0  NEUT 0  ? 1" in proc.stdout
 
 
 def test_incomplete_multileg_and_abnormal_quote_are_unknown(tmp_path):
@@ -664,6 +664,46 @@ def test_401_mid_band_is_unknown_with_valid_quote():
     }
     assert fv.direction_tier(slim) == "unk"
     assert fv.option_aggressor(slim["legs"][0])["aggressor"] is None
+
+
+def test_hand_fixture_and_day_filter(tmp_path):
+    import compare_407_item2_quotes as cmp
+    assert cmp.check_hand_fixture() == 0
+    day29 = pd.Timestamp("2026-12-29 15:00", tz="America/New_York").tz_convert("UTC").value
+    day30 = pd.Timestamp("2026-12-30 10:00", tz="America/New_York").tz_convert("UTC").value
+    kept = cmp.filter_day([{"ns": day29, "symbol": "A"}, {"ns": day30, "symbol": "B"}], "2026-12-29")
+    assert [r["symbol"] for r in kept] == ["A"]
+
+
+def test_risk_reversal_uses_leg_sides_not_strangle_label(tmp_path):
+    ns = OPEN_NS
+    q_ns = ns - 20_000_000
+    proc = _run_compare(tmp_path, [{
+        "multi": True, "ns": ns, "name_en": "STRANGLE_OR_RISK_REVERSAL", "ocim_direction": "NEUT",
+        "legs": [
+            {"symbol": occ("SPX", "C", 6800), "right": "C", "strike": 6800, "price": 10.10, "size": 10,
+             "act": "买", "bid": 9.90, "ask": 10.10, "quote_ts": q_ns, "ns": ns},
+            {"symbol": occ("SPX", "P", 6700), "right": "P", "strike": 6700, "price": 4.00, "size": 10,
+             "act": "卖", "bid": 4.00, "ask": 4.20, "quote_ts": q_ns, "ns": ns},
+        ],
+    }])
+    assert proc.returncode == 0, proc.stderr + proc.stdout
+    assert "after   BULL 1" in proc.stdout
+    assert "fixture" not in proc.stdout or "PASS: hand-checked fixture labels match" in proc.stdout
+
+
+def test_quote_watch_expires_and_respects_cap(tmp_path):
+    from quant_lab import live_quote_engine as lqe
+    tape = make_tape(tmp_path)
+    now = OPEN_NS
+    tape.market_ns = now
+    for i in range(lqe.QUOTE_WATCH_MAX + 5):
+        tape.note_quote_watch(f"SPXW270115C{i:05d}000", now)
+    assert len(tape.quote_watch) == lqe.QUOTE_WATCH_MAX
+    old = next(iter(tape.quote_watch))
+    tape.quote_watch_seen[old] = now - lqe.QUOTE_WATCH_IDLE_NS - 1
+    tape.expire_quote_watch(now)
+    assert old not in tape.quote_watch
 
 
 def test_old_stored_bull_without_quotes_displays_unknown_and_file_untouched(tmp_path):

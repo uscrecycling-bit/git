@@ -164,12 +164,12 @@ def option_aggressor(l: dict) -> dict:
 def direction_tier(o: dict) -> str:
     """四档：bull / bear / neut（中性策略）/ unk（方向不明，页面打 ?）。
 
-    带股票的单（Stock-Tied）一律 NEUT。单腿单按 Lee-Ready 主动性：主动买 Call / 主动卖 Put = BULL，
+    带股票的单（Stock-Tied）方向不明，与 classify_single_leg 一致。单腿单按 #401：主动买 Call / 主动卖 Put = BULL，
     主动买 Put / 主动卖 Call = BEAR。没有成交前 0–1.5 秒有效报价 = ?。tick 规则只作备注。
     已知不赌涨跌的组合结构保持原来的 NEUT。
     """
     if stock_contingent(o):
-        return "neut"
+        return "unk"
     if is_box(o):
         return "unk"
     ocim_dir = str(o.get("ocim_direction") or "").upper()
