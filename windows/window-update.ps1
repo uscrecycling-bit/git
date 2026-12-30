@@ -39,7 +39,18 @@ function Halt {
         Stop-Service -Name "SQRCCrypto" -Force -ErrorAction SilentlyContinue
     }
     Running | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+    Stop-WindowAlerts
     Start-Sleep -Milliseconds 400
+}
+function Stop-WindowAlerts {
+    # 报警进程会锁住 data/live_window/alerts.lock。复制目录前必须先停掉，否则 Copy-Item 失败。
+    Get-CimInstance Win32_Process -Filter "Name like 'python%'" | Where-Object { $_.CommandLine -like "*window_alerts.py*" } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+    $deadline = (Get-Date).AddSeconds(5)
+    while ((Get-Date) -lt $deadline) {
+        $left = @(Get-CimInstance Win32_Process -Filter "Name like 'python%'" | Where-Object { $_.CommandLine -like "*window_alerts.py*" })
+        if ($left.Count -eq 0) { break }
+        Start-Sleep -Milliseconds 200
+    }
 }
 function Install-WindowDeps {
     # Existing PCs may still be on an old window-venv. zstandard is required for
@@ -156,11 +167,13 @@ $p = Start-Process $py -ArgumentList "`"$app.new\scripts\live_window.py`"", "--d
 $good = $false
 foreach ($i in 1..30) { Start-Sleep 1; if (Up 8766) { $good = $true; break }; if ($p.HasExited) { break } }
 Get-CimInstance Win32_Process -Filter "Name like 'python%'" | Where-Object { $_.CommandLine -like "*$app.new\scripts\live_window.py*" } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+Stop-WindowAlerts
 Start-Sleep 1
 if (-not $good) { Remove-Item "$app.new" -Recurse -Force; Note "新版试开失败，继续用旧版 [keep]"; exit 0 }
 
 $was = (@(Running).Count -gt 0) -or ((ServiceInstalled "SQRCWindow") -and ((Get-Service -Name "SQRCWindow").Status -eq "Running"))
 if (Test-Path "$app.old") { Remove-Item "$app.old" -Recurse -Force }
+Stop-WindowAlerts
 Copy-Item $app "$app.old" -Recurse -Force
 if ($was) { Halt }
 Stop-CryptoRecorder

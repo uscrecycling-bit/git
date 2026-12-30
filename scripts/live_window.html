@@ -41,6 +41,17 @@ main[data-tab=d] #so,main[data-tab=o] #sd,main[data-tab=t] #so,main[data-tab=t] 
 main[data-tab=d] #so,main[data-tab=o] #sd{display:none}
 main[data-tab=d] #scrypto,main[data-tab=o] #scrypto,main[data-tab=t] #scrypto{display:none}
 main[data-tab=c] #so,main[data-tab=c] #sd{display:none}
+#alertnote{display:none;flex:none;margin:0 0 6px;padding:6px 10px;border:1px solid var(--hot);border-radius:8px;background:#2a2414;color:#fde68a;font-size:12px}
+#alertnote.on{display:block}
+#alertbox{flex:none;border-bottom:1px solid var(--line);padding:6px 10px 8px;background:#0e1624}
+#alertbox summary{cursor:pointer;font-weight:700;font-size:12px}
+#alertbox .hint{color:var(--dim);font-size:11px;margin:4px 0}
+#alertform{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:6px}
+#alertform input,#alertform select{height:28px;padding:0 7px;border-radius:8px;border:1px solid var(--line);background:var(--card);min-width:0}
+#alertform input[name=symbol]{width:72px}
+#alertform input[type=number]{width:88px}
+#alertrules{margin:6px 0 0;padding:0;list-style:none;font-size:12px}
+#alertrules li{display:flex;justify-content:space-between;gap:8px;padding:3px 0;border-top:1px solid var(--line)}
 #scrypto,#srank,#saichat{display:none}
 main[data-tab=c] #scrypto{display:flex}
 main[data-tab=r] #so,main[data-tab=r] #sd,main[data-tab=r] #scrypto{display:none}
@@ -413,6 +424,7 @@ html,body{max-width:100%;overflow-x:hidden}
 <button type="button" data-t="a">AI</button>
 </aside>
 <main data-tab="o">
+<div id="alertnote" hidden aria-live="polite"></div>
 <div id="oichg" hidden></div>
 <section id="sd"><div id="darktide" aria-label="QQQ and SPY dark pool buy vs sell"><div class="tide-etf" id="darkQQQ"><b class="tk">QQQ</b><div class="tide-bar" aria-hidden="true"><i class="c" style="width:50%"></i><i class="p" style="width:50%"></i></div><span class="bull">BUY —</span><span class="bear">SELL —</span><b class="num net">—</b></div><div class="tide-etf" id="darkSPY"><b class="tk">SPY</b><div class="tide-bar" aria-hidden="true"><i class="c" style="width:50%"></i><i class="p" style="width:50%"></i></div><span class="bull">BUY —</span><span class="bear">SELL —</span><b class="num net">—</b></div></div><h2 title="暗池大单 ≥$1M"><b>Dark Pool</b> <span class="dim" id="dn"></span></h2>
 <div class="sum"><table><colgroup><col class="c-sym"><col class="c-n"><col class="c-tot"><col class="c-bs"><col class="c-un"></colgroup><thead><tr><th>Symbol</th><th class="r">笔数 B/S</th><th class="r">总额</th><th class="r">买/卖</th><th class="r" title="异常大单 ≥$10M">异常</th></tr></thead><tbody id="dt"></tbody></table></div>
@@ -431,7 +443,22 @@ html,body{max-width:100%;overflow-x:hidden}
 <div class="list" id="dlist"><div class="pspwrap" id="dpsp"><perspective-viewer id="dview" theme="Pro Dark"></perspective-viewer></div><table><thead><tr><th>Time ET</th><th>Ticker</th><th class="r">Notional</th><th class="r">Price</th><th>Side</th></tr></thead><tbody id="d"></tbody></table></div>
 <div id="dflow" hidden><div class="fh"><button type="button" id="dflowtog" aria-expanded="false" title="折叠 / 展开暗池资金图"><span id="dflowsum"></span><span class="fx" id="dflowx">▸</span></button><span class="fm" id="dflowmodes"><button type="button" data-m="tide" class="on">今日分时</button><button type="button" data-m="daily" id="dflowdaily" hidden>每日记录</button></span></div><div class="fb" id="dflowbody"><div id="dflowsvg"></div><div id="dflowread" class="dim"></div></div></div>
 </section>
-<section id="so"><h2 title="期权大单：个股 ≥$250k，指数/ETF ≥$1M"><b>Options</b> <span class="dim" id="on"></span></h2>
+<section id="so"><details id="alertbox"><summary>自定义报警</summary>
+<p class="hint">只在同方向连续大单达到条件时提醒。方向为 ? 的单不算。规则存在本机配置文件，由单独进程读取看盘接口，不拖慢大单。</p>
+<form id="alertform">
+<input name="symbol" maxlength="10" placeholder="代码，空=全部" aria-label="股票代码">
+<select name="market" aria-label="期权或暗池"><option value="option">期权</option><option value="dark">暗池</option></select>
+<select name="direction" aria-label="方向"><option value="BULL">BULL</option><option value="BEAR">BEAR</option><option value="BUY">BUY</option><option value="SELL">SELL</option></select>
+<input name="min_premium" type="number" min="0" step="1000" value="1000000" aria-label="最低金额" title="最低权利金或名义金额">
+<input name="count" type="number" min="2" max="20" value="3" aria-label="连续笔数" title="连续同方向笔数">
+<input name="minutes" type="number" min="1" max="120" value="10" aria-label="分钟" title="多少分钟内">
+<button type="submit">添加</button>
+<label title="默认关闭。打开后才会发到 Discord 频道。"><input type="checkbox" id="alertdiscord"> Discord 推送</label>
+<span id="alertdiscordstate" class="dim">Discord：关</span>
+</form>
+<ul id="alertrules"></ul>
+</details>
+<h2 title="期权大单：个股 ≥$250k，指数/ETF ≥$1M"><b>Options</b> <span class="dim" id="on"></span></h2>
 <div id="qchips" role="group" aria-label="期权快捷筛选"><button type="button" id="oall" class="on">全部</button><button type="button" data-q="dir" aria-pressed="false" title="隐藏 ? 和 NEUT，只留明确的 BULL / BEAR">明确方向</button><button type="button" data-q="sweep" aria-pressed="false" title="Sweeps only">SWEEP</button><button type="button" data-q="week" aria-pressed="false" title="只看到期日是今天的合约">0DTE</button><button type="button" data-q="unusual" aria-pressed="false" title="指数/ETF ≥$10M，个股 ≥$1M">异常</button><span id="qcount" class="cnt"></span></div>
 <div class="pspbar" id="opspbar" hidden>
 <button type="button" data-pspo="side" data-v="">Side 全部</button>
@@ -1572,4 +1599,65 @@ function openAI(){
  frame.src='/bot/';
 }
 if(document.body.dataset.tab==='a')openAI();
+function moneyText(n){n=Number(n)||0;return n>=1e6?('$'+(n/1e6).toFixed(n%1e6?2:0)+'M'):('$'+Math.round(n).toLocaleString())}
+function paintDiscordSwitch(cfg){
+ const on=!!(cfg&&cfg.discord);
+ const box=$('alertdiscord');if(box)box.checked=on;
+ const st=$('alertdiscordstate');if(st)st.textContent=on?'Discord：开':'Discord：关';
+}
+function paintAlertRules(cfg){
+ paintDiscordSwitch(cfg);
+ const box=$('alertrules');if(!box)return;
+ const rules=(cfg&&cfg.rules)||[];
+ if(!rules.length){box.replaceChildren(el('li','dim','还没有规则'));return}
+ const f=document.createDocumentFragment();
+ rules.forEach((r,i)=>{
+  const li=document.createElement('li');
+  const label=(r.symbol||'全部')+' · '+(r.market==='dark'?'暗池':'期权')+' · '+r.direction+' · ≥'+moneyText(r.min_premium)+' · '+r.minutes+'分钟内连续'+r.count+'笔';
+  li.append(el('span','',label));
+  const rm=el('button','','删除');rm.type='button';rm.dataset.i=String(i);li.append(rm);f.append(li);
+ });
+ box.replaceChildren(f);
+}
+async function loadAlerts(){
+ try{paintAlertRules(await(await fetch('/api/alerts',{cache:'no-store'})).json())}catch(e){}
+}
+async function saveAlerts(cfg){
+ const got=await(await fetch('/api/alerts',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(cfg)})).json();
+ paintAlertRules(got);return got;
+}
+if($('alertform'))$('alertform').onsubmit=async e=>{
+ e.preventDefault();
+ const fd=new FormData(e.target);
+ let cfg={rules:[]};
+ try{cfg=await(await fetch('/api/alerts',{cache:'no-store'})).json()}catch(x){}
+ const rules=Array.isArray(cfg.rules)?cfg.rules.slice():[];
+ rules.push({symbol:String(fd.get('symbol')||'').trim(),market:fd.get('market'),direction:fd.get('direction'),min_premium:Number(fd.get('min_premium')||0),count:Number(fd.get('count')||3),minutes:Number(fd.get('minutes')||10)});
+ try{await saveAlerts({enabled:cfg.enabled!==false,page_notice:cfg.page_notice!==false,discord:!!cfg.discord,rules});e.target.symbol.value=''}catch(x){}
+};
+if($('alertdiscord'))$('alertdiscord').onchange=async e=>{
+ let cfg={rules:[]};
+ try{cfg=await(await fetch('/api/alerts',{cache:'no-store'})).json()}catch(x){}
+ try{await saveAlerts({enabled:cfg.enabled!==false,page_notice:cfg.page_notice!==false,discord:!!e.target.checked,rules:cfg.rules||[]})}catch(x){}
+};
+if($('alertrules'))$('alertrules').onclick=async e=>{
+ const b=e.target.closest('button[data-i]');if(!b)return;
+ let cfg={rules:[]};
+ try{cfg=await(await fetch('/api/alerts',{cache:'no-store'})).json()}catch(x){}
+ const rules=(cfg.rules||[]).filter((_,i)=>String(i)!==b.dataset.i);
+ try{await saveAlerts({enabled:cfg.enabled!==false,page_notice:cfg.page_notice!==false,discord:!!cfg.discord,rules})}catch(x){}
+};
+async function tickAlerts(){
+ try{
+  const got=await(await fetch('/api/alert_notices',{cache:'no-store'})).json();
+  const rows=got&&got.alerts||[];
+  const note=$('alertnote');
+  if(note){
+   if(rows.length){note.hidden=false;note.classList.add('on');note.textContent=rows[rows.length-1].text||''}
+   else{note.hidden=true;note.classList.remove('on');note.textContent=''}
+  }
+ }catch(e){}
+ setTimeout(tickAlerts,3000);
+}
+loadAlerts();tickAlerts();
 </script></body></html>

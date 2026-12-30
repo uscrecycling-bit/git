@@ -16,6 +16,17 @@ if (-not $env:APCA_API_KEY_ID -or -not $env:APCA_API_SECRET_KEY) {
         }
     }
 }
+if (-not $env:DISCORD_WEBHOOK_URL) {
+    $hookFile = "$Home2\keys.xml"
+    if (Test-Path $hookFile) {
+        try {
+            $hookKeys = Import-Clixml $hookFile
+            if ($hookKeys -and $hookKeys["DISCORD_WEBHOOK_URL"]) {
+                Set-Item "env:DISCORD_WEBHOOK_URL" ([Net.NetworkCredential]::new("", $hookKeys["DISCORD_WEBHOOK_URL"]).Password.Trim())
+            }
+        } catch { }
+    }
+}
 $phone = "$Home2\window-phone.txt"
 if ((Test-Path $phone) -and -not $env:WINDOW_HOST) { $env:WINDOW_HOST = (Get-Content $phone -Raw).Trim() }
 $env:PYTHONUTF8 = "1"

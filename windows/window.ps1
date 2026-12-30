@@ -5,6 +5,18 @@ $app = "$Home2\window"
 $url = "http://127.0.0.1:8765"
 function Up { try { $c = (Invoke-WebRequest -UseBasicParsing $url -TimeoutSec 2).Content; $c -like "*SQRC看盘*" -or $c -like "*实时大单*" } catch { $false } }
 function CryptoUp { @(Get-CimInstance Win32_Process -Filter "Name like 'python%' or Name like 'powershell%'" | Where-Object { $_.CommandLine -like "*crypto_recorder.py*" -or $_.CommandLine -like "*crypto-recorder.ps1*" }).Count -gt 0 }
+function Load-DiscordHook {
+    # 和其他 SQRC 本机组件一样，从 keys.xml 解开 DISCORD_WEBHOOK_URL。不打印。报警进程由 live_window.py 启动。
+    if ($env:DISCORD_WEBHOOK_URL) { return }
+    $hookFile = "$Home2\keys.xml"
+    if (-not (Test-Path $hookFile)) { return }
+    try {
+        $hookKeys = Import-Clixml $hookFile
+        if ($hookKeys -and $hookKeys["DISCORD_WEBHOOK_URL"]) {
+            Set-Item "env:DISCORD_WEBHOOK_URL" ([Net.NetworkCredential]::new("", $hookKeys["DISCORD_WEBHOOK_URL"]).Password.Trim())
+        }
+    } catch { }
+}
 try {
     $cryptoSvc = Get-Service -Name "SQRCCrypto" -ErrorAction SilentlyContinue
     if ($cryptoSvc) {
@@ -25,6 +37,7 @@ if (-not (Up)) {
     foreach ($k in $keys.Keys) { Set-Item "env:$k" ([Net.NetworkCredential]::new("", $keys[$k]).Password.Trim()) }
     $phone = "$Home2\window-phone.txt"     # 装过手机访问才有
     if (Test-Path $phone) { $env:WINDOW_HOST = (Get-Content $phone -Raw).Trim() }
+    Load-DiscordHook
     $env:PYTHONUTF8 = "1"
     $env:APCA_REALTIME = "1"
     $env:APCA_MIN_INTERVAL = "0.05"

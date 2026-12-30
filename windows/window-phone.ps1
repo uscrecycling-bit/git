@@ -31,7 +31,7 @@ $p = New-ScheduledTaskPrincipal -UserId ([Security.Principal.WindowsIdentity]::G
 Register-ScheduledTask -TaskName $name -Action $a -Trigger $t -Settings $s -Principal $p -Force | Out-Null
 
 # 重新打开程序，让它认识手机的网址
-Get-CimInstance Win32_Process -Filter "Name like 'python%'" | Where-Object { $_.CommandLine -like "*$Home2\window\scripts\live_window.py*" } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
+Get-CimInstance Win32_Process -Filter "Name like 'python%'" | Where-Object { $_.CommandLine -like "*$Home2\window\scripts\live_window.py*" -or $_.CommandLine -like "*window_alerts.py*" } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
 Start-Sleep 1
 & powershell -NoProfile -ExecutionPolicy Bypass -File "$Home2\window\windows\window.ps1" -Home2 $Home2 -Quiet
 if ($LASTEXITCODE -ne 0) { throw "程序没有启动，请把 $Home2\logs\window-error.log 发给 Claude。" }
