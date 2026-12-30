@@ -48,7 +48,7 @@ def test_calendar_lists_only_tickers_with_data_and_no_strikes(monkeypatch):
 
 
 def test_page_text_rules():
-    assert "100万" not in HTML and "innerHTML" not in HTML and "Pivot" not in HTML
+    assert "100万" not in HTML and "innerHTML" not in HTML and "Pivot" not in HTML and "['big','异常']" in HTML
     assert HTML.index("['m','更多']") < HTML.index("['a','AI']") and "'/bot/'" in HTML
 
 
@@ -56,6 +56,7 @@ RULES = """(()=>{const m=6e10,mk=(id,min,usd,d='bull',key='AAA270115C00100000',l
  flow:{badge:{bull:'BULL',bear:'BEAR',unk:'?'}[d]},legs:Array(legs).fill({symbol:key,exp:'2027-01-15',strike:100,right:'C',size:10,price:1,bid:.9,ask:1})});
  const g=rows=>{const v=rows.map(r=>view(r,''));return [pickOrders(v,'m1').map(x=>[x.usd,x.grp||0]),sides(v),pickOrders(v,'all').length]};
  return {near:g([mk(1,0,67e4),mk(2,13,75e4)]),far:g([mk(1,0,67e4),mk(2,16,75e4)]),mixed:g([mk(1,0,67e4),mk(2,5,75e4,'bear')]),unk:g([mk(1,0,67e4,'unk'),mk(2,5,75e4,'unk')]),
+ odd:pickOrders([mk(1,0,49e5),mk(2,20,5e6),mk(3,40,9e6)].map(r=>view(r,'')),'big').map(x=>x.usd),
  big:g([mk(1,0,2e6),mk(2,5,75e4)]),combo:g([mk(1,0,5e6,'bull','x',2)])}})()"""
 
 
@@ -84,6 +85,7 @@ def test_grouping_width_and_no_page_errors(base):
                 got = page.evaluate(RULES)
                 assert got["near"] == [[[1420000, 1]], [1420000, 0], 2]  # 13 分钟：合成一行；多空合计只算一遍
                 assert got["far"][0] == [] and got["mixed"][0] == [] and got["unk"][0] == []
+                assert got["odd"] == [9000000, 5000000]  # “异常”= 500 万以上
                 assert got["big"][0] == [[2000000, 0]] and got["combo"][1] == [0, 0]
             assert errors == []
         b.close()

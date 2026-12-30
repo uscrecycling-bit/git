@@ -18,7 +18,7 @@ nav button{min-height:50px;border:0;background:none;font-size:13.5px;color:var(-
 .hd{display:flex;align-items:baseline;justify-content:space-between;gap:10px;padding:10px 16px 7px}h1{margin:0;font-size:18px}h2{margin:0;font-size:14.5px}
 .sm{font-size:11px;color:var(--mut)}.up{color:var(--up)}.dn{color:var(--dn)}.b{font-weight:700}
 .ban{width:100%;display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:44px;padding:0 16px;border:0;background:var(--goldbg);color:#f6d37a;font-size:13px;text-align:left}
-.tot{padding:8px 16px 2px}.tot>div:first-child{display:flex;justify-content:space-between}.tot .v{font-size:23px;font-weight:700;line-height:1.1}
+.td2{padding:4px 0}.td2 button{width:100%;min-height:28px;padding:0 16px;border:0;background:none;display:grid;grid-template-columns:34px minmax(40px,1fr) auto auto auto;align-items:center;gap:9px;font-size:12px;white-space:nowrap}.td2 button>b:first-child{text-align:left;font-size:13px}.td2 .bar{height:6px}
 .bar{display:flex;gap:2px;height:7px;border-radius:4px;overflow:hidden;background:#273244}.bar i{background:#e2524b}.bar i.g{background:#1fa86c}
 .fl{display:flex;gap:6px;padding:8px 16px}.fl button{flex:1;min-height:44px;padding:0;border-radius:10px;border:1px solid #2a3547;background:#141c28;color:#d5dde9;font-size:13px;font-weight:600;white-space:nowrap}.fl [aria-pressed=true]{background:var(--gold);border-color:var(--gold);color:#14110a}
 .o{border-top:1px solid var(--row)}.o>button{width:100%;min-height:33px;padding:0 16px;border:0;background:none;display:flex;align-items:center;gap:10px;text-align:left;box-shadow:inset 4px 0 0 #3a4659}
@@ -100,14 +100,16 @@ const ratio=(a,b)=>b>0?(a/b>=10?Math.round(a/b):(a/b).toFixed(1).replace(/\.0$/,
 const oiDay=d=>d&&(d.oi_date||d.as_of)?'持仓到 '+md(d.oi_date||d.as_of):'持仓日期不明';
 /* ---------- 各页 ---------- */
 function orders(){return ((S&&S.options)||[]).map(r=>view(r,S.option_day||S.day))}
+/* QQQ、SPY 今天的多空：算法和旧画面一样（组合单分得出方向的也算） */
+function tide(){const box=E('div','td2');for(const t of ['QQQ','SPY']){let b=0,r=0;for(const o of (S&&S.options)||[]){if(o.ticker!==t)continue;const k=(o.flow||{}).tier||o.side;if(k==='bull')b+=Number(o.money)||0;else if(k==='bear')r+=Number(o.money)||0}
+ const n=b-r,x=E('button','',E('b','',t),split(b,r),E('span','up','BULL '+usd(b)),E('span','dn','BEAR '+usd(r)),E('b',n>0?'up':n<0?'dn':'',(n>0?'+':'')+usd(n)));x.type='button';x.setAttribute('aria-label',`${t}：BULL ${usd(b)}，BEAR ${usd(r)}，点开看个股`);x.onclick=()=>{tick=t;mem.set('tick',t);go2('s')};box.append(x)}return box}
 /* 和旧画面一致：指数期权（SPX 等）不混进大单页和多空合计，要看就到“个股”选它 */
 const CASH=new Set(['SPX','SPXW','VIX','VIXW','NDX','NDXP','RUT','RUTW','XSP']);
-function pageOrders(){const f=E('div'),every=orders(),vs=every.filter(v=>!CASH.has(v.tk)),hid=every.length-vs.length,[b,r]=sides(vs);
+function pageOrders(){const f=E('div'),every=orders(),vs=every.filter(v=>!CASH.has(v.tk)),hid=every.length-vs.length;
  const h=E('div','hd',E('h1','',histDay?'往日大单 '+md(histDay):'大单'));if(histDay){const x=E('button','go','回到今天');x.onclick=()=>{histDay='';S=null;pull();draw()};h.append(x)}else if(S&&S.option_fallback_day)h.append(E('span','sm','显示的是 '+md(S.option_fallback_day)));f.append(h);
  needCal();const p=oiBest('p');if(p&&!histDay){const x=E('button','ban',`${p.t} ${md(p.e.exp)}：空单 ${lots(p.a)} 万张，多单 ${lots(p.b)} 万张`,E('span','','›'));x.onclick=()=>go2('c');f.append(x)}
- const last=vs.reduce((m,v)=>v.t>m?v.t:m,'');
- f.append(E('div','tot',E('div','',E('div','',E('div','sm','BULL'),E('div','v up',usd(b))),(()=>{const x=E('div','',E('div','sm','BEAR'),E('div','v dn',usd(r)));x.style.textAlign='right';return x})()),split(b,r),E('div','sm',`${watch().filter(t=>!CASH.has(t)).length} 只自选股的单腿大单${last?'，到 '+last:''}，不含 SPX`)));
- f.append(btns([['m1','大单'],['BULL','BULL'],['BEAR','BEAR'],['big','500万+'],['all','全部']],filter,k=>{filter=k;shown=150;open=0;draw(true);scrollTo(0,0)}));
+ f.append(tide());
+ f.append(btns([['m1','大单'],['BULL','BULL'],['BEAR','BEAR'],['big','异常'],['all','全部']],filter,k=>{filter=k;shown=150;open=0;draw(true);scrollTo(0,0)}));
  const list=pickOrders(vs,filter);if(!list.length)f.append(none(S&&S.option_ready===false?'正在读回今天的单子…':'还没有大单'));
  for(const v of list.slice(0,shown))f.append(goldRow(v));
  if(list.length>shown){const m=E('button','more',`再显示一些（还有 ${list.length-shown} 笔）`);m.onclick=()=>{shown+=200;draw(true)};f.append(m)}
