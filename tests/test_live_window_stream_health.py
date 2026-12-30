@@ -166,7 +166,10 @@ def test_stream_health_endpoint_is_fast_and_host_gated(tmp_path, monkeypatch):
         assert quotes["messages_60s"] == 7
         assert quotes["subscribed"] == 12
         assert quotes["budget"] == 1000
-        assert "crypto" in payload["streams"]
+        crypto = payload["streams"]["crypto"]
+        assert crypto["present"] is False
+        assert crypto["connected"] is False
+        assert crypto["status"] == "disabled"
         try:
             _get(srv.server_port, "/api/stream_health", host="evil.example")
             raise AssertionError("host gate should reject foreign Host")
@@ -193,8 +196,9 @@ def test_crypto_payload_exposes_health_counters(tmp_path):
     assert latest["messages_60s"] >= 2
     assert latest["reconnects_today"] == 1
     snap = crypto_stream_snapshot(latest | {"status": "live", "books": {"spot:BTC-USDT": {}}})
-    assert snap["present"] is True
-    assert snap["reconnects_today"] == 1
+    assert snap["present"] is False
+    assert snap["connected"] is False
+    assert snap["status"] == "disabled"
     rec.close()
 
 

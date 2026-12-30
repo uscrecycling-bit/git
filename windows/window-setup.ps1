@@ -44,19 +44,7 @@ Run "$venv\Scripts\python.exe" -m pip install -q --disable-pip-version-check pan
 # 用来核对 GitHub 盘中录制；装不上也不影响看窗口
 $ErrorActionPreference = "Continue"
 & "$venv\Scripts\python.exe" -m pip install -q --disable-pip-version-check --only-binary=:all: cryptography 2>&1 | Out-Null
-# Binance 加密录制：有 3.13 就用 3.13，否则用本机默认 py（例如 3.15）。失败不影响 8765。
-try {
-    $cryptoVenv = "$Home2\crypto-venv"
-    if (-not (Test-Path "$cryptoVenv\Scripts\python.exe")) {
-        $ok = $false
-        foreach ($ver in @("-3.13", "-3")) {
-            try { & py $ver -m venv $cryptoVenv 2>&1 | Out-Null } catch { }
-            if (Test-Path "$cryptoVenv\Scripts\python.exe") { $ok = $true; break }
-        }
-        if (-not $ok) { throw "no python for crypto-venv" }
-    }
-    & "$cryptoVenv\Scripts\python.exe" -m pip install -q --disable-pip-version-check -r "$app\windows\crypto-requirements.txt" 2>&1 | Out-Null
-} catch { Write-Host "加密录制环境没有装好，看盘窗口仍可继续。" }
+# 加密记录已停用：不再安装 crypto-venv / cryptofeed。
 $ErrorActionPreference = "Stop"
 
 $file = "$Home2\window-keys.xml"
@@ -85,10 +73,15 @@ $trg = New-ScheduledTaskTrigger -Weekly -DaysOfWeek Monday, Tuesday, Wednesday, 
 $set = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Minutes 15)
 $who = New-ScheduledTaskPrincipal -UserId ([Security.Principal.WindowsIdentity]::GetCurrent().Name) -LogonType Interactive -RunLevel Limited
 Register-ScheduledTask -TaskName "SQRC 窗口自动更新" -Action $act -Trigger $trg -Settings $set -Principal $who -Force | Out-Null
-$cact = New-ScheduledTaskAction -Execute "powershell.exe" -Argument "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$app\windows\crypto-recorder.ps1`" -Home2 `"$Home2`""
-$ctrg = New-ScheduledTaskTrigger -AtLogOn
-$cset = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::Zero)
-Register-ScheduledTask -TaskName "SQRC 加密录制" -Action $cact -Trigger $ctrg -Settings $cset -Principal $who -Force | Out-Null
+# 加密记录已停用：去掉旧的登录启动任务，并停掉残留录制。不删已有加密数据。
+Unregister-ScheduledTask -TaskName "SQRC 加密录制" -Confirm:$false -ErrorAction SilentlyContinue
+try {
+    $cryptoSvc = Get-Service -Name "SQRCCrypto" -ErrorAction SilentlyContinue
+    if ($cryptoSvc -and $cryptoSvc.Status -eq "Running") { Stop-Service -Name "SQRCCrypto" -Force -ErrorAction SilentlyContinue }
+    Get-CimInstance Win32_Process -Filter "Name like 'python%' or Name like 'powershell%'" |
+        Where-Object { $_.CommandLine -like "*crypto_recorder.py*" -or $_.CommandLine -like "*crypto-recorder.ps1*" } |
+        ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+} catch { }
 # 收盘归档后的定期清理：默认演练，不停 8765。
 if (Test-Path "$app\windows\recording-cleanup-setup.ps1") {
     if ($Test) {

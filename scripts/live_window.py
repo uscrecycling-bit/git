@@ -40,12 +40,7 @@ from quant_lab.live_monitor import (  # noqa: E402
 from quant_lab import live_flow_view as fv  # noqa: E402
 from quant_lab import live_chart as lchart  # noqa: E402
 from quant_lab import option_sides as sides  # noqa: E402
-from quant_lab.crypto_live import (  # noqa: E402
-    crypto_recorder_python,
-    empty_crypto_payload,
-    read_latest_payload,
-    recorder_running,
-)
+from quant_lab.crypto_live import PRODUCTION_WEIGHT as CRYPTO_PRODUCTION_WEIGHT  # noqa: E402
 
 PERSPECTIVE_ROOT = (ROOT / "scripts" / "vendor" / "perspective").resolve()
 PERSPECTIVE_PREFIX = "/vendor/perspective/"
@@ -1581,59 +1576,8 @@ def crypto_today_large_trades() -> list[dict]:
     return list(crypto_scan_today().get("large") or [])
 
 
-def seed_demo_crypto_day() -> None:
-    """演示页用：把一小段假成交写进 latest.json 的实时合计，不落原始成交文件。"""
-    from quant_lab.crypto_live import default_crypto_dir, et_day, flow_view
-
-    folder = default_crypto_dir(ROOT)
-    folder.mkdir(parents=True, exist_ok=True)
-    path = folder / "latest.json"
-    try:
-        current = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
-    except Exception:  # noqa: BLE001
-        current = {}
-    if isinstance(current, dict) and current.get("flow_source") == "demo-live" and "structure" not in current:
-        return
-    now = time.time()
-    samples = [
-        ("BTCUSDT", "BUY", 97240.0, 0.40, now - 80),
-        ("ETHUSDT", "SELL", 3412.0, 8.0, now - 70),
-        ("BTCUSDT", "SELL", 97210.0, 1.10, now - 60),
-        ("ETHUSDT", "BUY", 3414.0, 12.0, now - 50),
-        ("BTCUSDT", "BUY", 97210.0, 4.40, now - 40),
-        ("ETHUSDT", "SELL", 3410.2, 54.3, now - 30),
-        ("BTCUSDT", "SELL", 97180.5, 2.68, now - 20),
-        ("ETHUSDT", "BUY", 3415.0, 38.7, now - 10),
-    ]
-    agg: dict = {}
-    large = []
-    for symbol, side, price, size, ts in samples:
-        money = round(price * size, 2)
-        row = {"symbol": symbol, "side": side, "price": price, "size": size, "notional_usd": money, "exchange_ts": ts, "receive_ts": ts, "exchange": "BINANCE"}
-        for key in (symbol, "ALL"):
-            bucket = agg.setdefault(key, {"buy": 0.0, "sell": 0.0, "buy_n": 0, "sell_n": 0})
-            if side == "BUY":
-                bucket["buy"] += money
-                bucket["buy_n"] += 1
-            else:
-                bucket["sell"] += money
-                bucket["sell_n"] += 1
-        if money >= 100_000:
-            large.append(row)
-    large.sort(key=lambda r: float(r["exchange_ts"]), reverse=True)
-    payload = dict(current) if isinstance(current, dict) else {}
-    payload.update({
-        "ok": True, "source": "binance", "status": payload.get("status") or "live",
-        "updated_at": now, "flow": flow_view(agg), "flow_day": et_day(now),
-        "flow_tz": "America/New_York", "flow_source": "demo-live",
-        "large_trades": large, "persist": False,
-    })
-    payload.pop("structure", None)
-    path.write_text(json.dumps(payload, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
-
-
 def stream_health_payload(source) -> dict:
-    """Watchdog snapshot. Reads in-memory counters plus one crypto latest.json."""
+    """Watchdog snapshot. Crypto recording is disabled, so the crypto row is absent."""
     crypto = crypto_payload()
     if hasattr(source, "stream_health"):
         try:
@@ -1652,102 +1596,23 @@ def stream_health_payload(source) -> dict:
     return got
 
 
-_crypto_live_cache: dict = {"dir": "", "payload": None, "at": 0.0, "stat": None, "result": None}
-
-
-def _crypto_fresh_at(payload: dict) -> float | None:
-    stamps = []
-    for key in ("last_trade_at", "last_book_at", "fresh_at", "updated_at"):
-        try:
-            value = payload.get(key)
-            if value is None or value == "":
-                continue
-            stamps.append(float(value))
-        except (TypeError, ValueError):
-            continue
-    return max(stamps) if stamps else None
-
-
 def crypto_payload() -> dict:
-    """Latest Binance BTC/ETH snapshot written by the separate recorder. Never talks to Alpaca."""
-    from quant_lab.crypto_live import default_crypto_dir
-
-    folder_path = default_crypto_dir(ROOT)
-    folder = str(folder_path)
-    if _crypto_live_cache.get("dir") != folder:
-        _crypto_live_cache.update(dir=folder, payload=None, at=0.0, stat=None, result=None)
-    latest_path = folder_path / "latest.json"
-    try:
-        st = latest_path.stat()
-        stat_key = (st.st_mtime_ns, st.st_size)
-    except OSError:
-        stat_key = None
-    now = time.time()
-    if (
-        _crypto_live_cache.get("result") is not None
-        and _crypto_live_cache.get("stat") == stat_key
-        and now - float(_crypto_live_cache.get("at") or 0.0) < 0.5
-    ):
-        return dict(_crypto_live_cache["result"])
-    try:
-        payload = read_latest_payload(ROOT)
-    except Exception:  # noqa: BLE001
-        payload = empty_crypto_payload()
-    payload = dict(payload)
-    status = str(payload.get("status") or "")
-    readable = payload.get("ok") is True and status not in {"missing", "unreadable"}
-    if readable:
-        _crypto_live_cache["payload"] = dict(payload)
-    elif _crypto_live_cache.get("payload") and recorder_running(ROOT):
-        # File write/read glitch: keep the last good in-memory snapshot while the recorder is alive.
-        payload = dict(_crypto_live_cache["payload"])
-        payload["cached"] = True
-    fresh = _crypto_fresh_at(payload)
-    if fresh is not None:
-        payload["fresh_at"] = fresh
-        if payload.get("status") == "live" and payload.get("updated_at") is None:
-            payload["updated_at"] = fresh
-    rows = payload.get("large_trades") if isinstance(payload.get("large_trades"), list) else []
-    payload["large_count"] = len(rows)
-    if isinstance(payload.get("flow"), dict):
-        payload["flow_source"] = payload.get("flow_source") or "binance-live"
-    _crypto_live_cache["stat"] = stat_key
-    _crypto_live_cache["at"] = now
-    _crypto_live_cache["result"] = dict(payload)
-    return payload
-
-
-def ensure_crypto_recorder() -> None:
-    """Start the detached crypto recorder if it is not already running. Failures stay local."""
-    if os.environ.get("CRYPTO_RECORDER", "1").strip().lower() in {"0", "false", "no", "off"}:
-        return
-    try:
-        if recorder_running(ROOT):
-            return
-        script = ROOT / "scripts" / "crypto_recorder.py"
-        if not script.is_file():
-            return
-        flags = 0
-        kwargs = {}
-        if os.name == "nt":
-            flags = 0x00000008 | 0x00000200  # DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP
-            kwargs["creationflags"] = flags
-        else:
-            kwargs["start_new_session"] = True
-        log_dir = ROOT / "data" / "live_window" / "crypto"
-        log_dir.mkdir(parents=True, exist_ok=True)
-        out = open(log_dir / "recorder-out.log", "ab")  # noqa: SIM115 - child keeps the handle
-        err = open(log_dir / "recorder-error.log", "ab")  # noqa: SIM115
-        subprocess.Popen(  # noqa: S603
-            [crypto_recorder_python(), str(script)],
-            cwd=str(ROOT),
-            stdout=out,
-            stderr=err,
-            stdin=subprocess.DEVNULL,
-            **kwargs,
-        )
-    except Exception:  # noqa: BLE001
-        return
+    """Crypto recording is disabled. Never starts a recorder or writes crypto files."""
+    return {
+        "ok": False,
+        "source": "binance",
+        "production_weight": CRYPTO_PRODUCTION_WEIGHT,
+        "status": "disabled",
+        "message": "加密记录已停用",
+        "updated_at": None,
+        "trade_count": 0,
+        "book_count": 0,
+        "books": {},
+        "large_trades": [],
+        "alerts": [],
+        "large_count": 0,
+        "flow": {},
+    }
 
 
 WALL_REFRESH_S = 1800.0  # 未平仓一天才变一次，墙随现价慢慢移动，半小时一次足够
@@ -2705,7 +2570,6 @@ def main() -> int:
     a = ap.parse_args()
     if a.demo:
         source = Demo()
-        seed_demo_crypto_day()
     else:
         source = lt.Tape(dark_names())
         source.set_watchlist(current_watchlist())
@@ -2740,7 +2604,6 @@ def main() -> int:
     if not a.demo:
         source.start(threading.Event())
         start_wall_refresher(threading.Event())
-        ensure_crypto_recorder()  # separate process; a crypto crash must not stop 8765
     threading.Thread(target=s.serve_forever, daemon=True).start()
     print(f"窗口地址 http://127.0.0.1:{s.server_port}", flush=True)
     phone = bool(os.environ.get("WINDOW_HOST")) and not a.demo  # 手机也要看：盘中一直开着

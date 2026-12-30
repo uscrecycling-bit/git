@@ -1,4 +1,4 @@
-﻿# Install WinSW services for SQRC看盘 and, when present, the Binance recorder.
+﻿# Install WinSW service for SQRC看盘. Crypto recording is disabled and is never installed.
 # Run in an elevated PowerShell. Does not write API keys. Does not touch tailscaled.
 param(
     [string]$Home2 = "$env:USERPROFILE\sqrc",
@@ -69,11 +69,11 @@ Get-CimInstance Win32_Process -Filter "Name like 'python%'" | Where-Object { $_.
 
 Install-One "SQRCWindow" "SQRCWindow.xml" "winsw-window.ps1"
 
-$cryptoScript = "$app\scripts\crypto_recorder.py"
-if (Test-Path $cryptoScript) {
-    Install-One "SQRCCrypto" "SQRCCrypto.xml" "winsw-crypto.ps1"
-} else {
-    Write-Host "未找到 scripts\crypto_recorder.py，跳过 SQRCCrypto（以后装上加密录制再运行一次本脚本即可）。"
+# 加密记录已停用：若旧 SQRCCrypto 还在，只停止，不重装、不启动。不删已有加密数据。
+$cryptoSvc = Get-Service -Name "SQRCCrypto" -ErrorAction SilentlyContinue
+if ($cryptoSvc) {
+    if ($cryptoSvc.Status -eq "Running") { Stop-Service -Name "SQRCCrypto" -Force -ErrorAction SilentlyContinue }
+    Write-Host "加密记录已停用，已停止旧的 SQRCCrypto 服务。"
 }
 
 Write-Host "已安装。SQRC看盘 开机延迟自启，崩溃后按 5/15/30/60 秒重试。日志在 $logs ，单文件 10 MB，保留 8 个。"

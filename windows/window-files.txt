@@ -46,7 +46,6 @@ scripts/refresh_gex_walls.py
 scripts/dark_dir_backfill.py
 scripts/live_window.html
 scripts/live_window_new.html
-scripts/crypto_recorder.py
 scripts/crypto_archive.py
 scripts/nbbo_archive.py
 scripts/option_quote_recompute.py
@@ -77,17 +76,13 @@ windows/window-phone.ps1
 windows/window-update.ps1
 windows/window-files.txt
 windows/window-requirements.txt
-windows/crypto-requirements.txt
-windows/crypto-recorder.ps1
 windows/crypto-archive.ps1
 windows/nbbo-archive.ps1
 windows/recording-cleanup.ps1
 windows/recording-cleanup-setup.ps1
 windows/winsw-window.ps1
-windows/winsw-crypto.ps1
 windows/winsw-install.ps1
 windows/winsw-uninstall.ps1
 windows/winsw/SQRCWindow.xml
-windows/winsw/SQRCCrypto.xml
 research/option_combo_v2_1.py
 research/option_combo_v2_3.py

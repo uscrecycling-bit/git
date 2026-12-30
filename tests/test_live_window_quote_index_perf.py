@@ -16,10 +16,7 @@ from quant_lab import alpaca_data as ad  # noqa: E402
 from quant_lab import live_tape as lt  # noqa: E402
 from quant_lab.crypto_live import (  # noqa: E402
     PRODUCTION_WEIGHT as CRYPTO_WEIGHT,
-    CryptoRecorder,
     crypto_recorder_cmdline_running,
-    crypto_recorder_python,
-    recorder_running,
 )
 from quant_lab.ocim_v3.constants import PRODUCTION_WEIGHT  # noqa: E402
 from quant_lab.ocim_v3.disk_book import DiskOcimBook, trade_match_key  # noqa: E402
@@ -264,11 +261,7 @@ def test_direction_labels_match_causal_window_fixture(tmp_path):
     assert looked["quote_ts"] < stale_ns
 
 
-def test_crypto_recorder_detects_cmdline_and_prefers_crypto_venv(tmp_path, monkeypatch):
-    monkeypatch.setattr("quant_lab.crypto_live.crypto_recorder_cmdline_running", lambda: True)
-    monkeypatch.setattr("quant_lab.crypto_live._pid_alive", lambda pid: False)
-    assert recorder_running(tmp_path) is True
-
+def test_live_window_does_not_start_crypto_recorder(tmp_path, monkeypatch):
     launched = []
 
     def fake_popen(*args, **kwargs):
@@ -278,59 +271,17 @@ def test_crypto_recorder_detects_cmdline_and_prefers_crypto_venv(tmp_path, monke
         return P()
 
     monkeypatch.setattr(lw.subprocess, "Popen", fake_popen)
-    monkeypatch.setattr(lw, "recorder_running", lambda root: True)
-    lw.ensure_crypto_recorder()
+    src = (ROOT / "scripts" / "live_window.py").read_text(encoding="utf-8")
+    assert "ensure_crypto_recorder" not in src
+    assert "crypto_recorder.py" not in src
+    assert not hasattr(lw, "ensure_crypto_recorder")
+    payload = lw.crypto_payload()
+    assert payload["status"] == "disabled"
+    assert payload["message"] == "加密记录已停用"
     assert launched == []
-
-    venv = tmp_path / "crypto-venv" / ("Scripts" if sys.platform == "win32" else "bin")
-    venv.mkdir(parents=True)
-    py = venv / ("python.exe" if sys.platform == "win32" else "python")
-    py.write_text("", encoding="utf-8")
-    monkeypatch.setenv("CRYPTO_RECORDER_PYTHON", str(py))
-    assert crypto_recorder_python() == str(py)
-
-    rec = CryptoRecorder(tmp_path, data_dir=tmp_path / "crypto")
-    rec.on_trade(
-        type("T", (), {
-            "exchange": "BINANCE", "symbol": "BTC-USDT", "timestamp": 1_735_430_400.1,
-            "side": "buy", "amount": 1.0, "price": 100_000.0, "id": "p1",
-            "raw": {"m": False, "a": "p1"},
-        })(),
-        1_735_430_400.2,
-    )
-    rec.flush()
-    rec.close()
-    crypto_dir = tmp_path / "crypto"
-    assert rec.persist is False
-    assert not list(crypto_dir.rglob("*.jsonl.zst"))
-    assert (crypto_dir / "latest.json").is_file()
-    assert (crypto_dir / "status.json").is_file()
-    src = (ROOT / "scripts" / "crypto_recorder.py").read_text(encoding="utf-8")
-    assert "persist=True" not in src
     live = (ROOT / "quant_lab" / "crypto_live.py").read_text(encoding="utf-8")
     assert "persist: bool = False" in live
-
-
-def test_ensure_crypto_recorder_uses_crypto_python_when_launching(tmp_path, monkeypatch):
-    launched = []
-
-    def fake_popen(args, **kwargs):
-        launched.append(list(args))
-        class P:
-            pid = 1
-        return P()
-
-    monkeypatch.setattr(lw, "recorder_running", lambda root: False)
-    monkeypatch.setattr(lw, "crypto_recorder_python", lambda: str(tmp_path / "crypto-python"))
-    monkeypatch.setattr(lw.subprocess, "Popen", fake_popen)
-    monkeypatch.setattr(lw, "ROOT", tmp_path)
-    script = tmp_path / "scripts" / "crypto_recorder.py"
-    script.parent.mkdir(parents=True)
-    script.write_text("# stub\n", encoding="utf-8")
-    lw.ensure_crypto_recorder()
-    assert launched
-    assert launched[0][0] == str(tmp_path / "crypto-python")
-    assert launched[0][1] == str(script)
+    assert not (ROOT / "scripts" / "crypto_recorder.py").exists()
 
 
 def test_cmdline_scan_sees_this_process_name():

@@ -255,7 +255,9 @@ def test_winsw_templates_have_no_secrets_or_host_or_tailscale():
     assert "--port 8765" in wrapper
     assert "SQRCWindow" in update and "Start-Service" in update
     crypto_wrap = (ROOT / "windows" / "winsw-crypto.ps1").read_text(encoding="utf-8")
-    assert "crypto_recorder.py" in crypto_wrap and "exit 0" in crypto_wrap
+    assert "exit 0" in crypto_wrap
+    assert "Start-Process" not in crypto_wrap
+    assert "& $py" not in crypto_wrap
 
 
 def test_synthetic_day_size_reduction(tmp_path):
