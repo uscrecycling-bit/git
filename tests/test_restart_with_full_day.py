@@ -54,6 +54,33 @@ def test_restart_after_a_full_day_shows_every_order_and_keeps_moving(tmp_path, m
         trades.append({"symbol": f"{'SPY' if i % 2 else 'QQQ'}300118{'C' if i % 4 < 2 else 'P'}{strike * 1000:08d}", "price": price,
                        "size": size, "premium": price * size * 100, "codes": [code] if multi else ["I"], "time": ns, "exchange": "C",
                        "trade_id": str(i)})
+    open_start = pd.Timestamp(f"{day} 09:30", tz=NY).value
+    peak = []
+    for i in range(40):
+        ns = open_start + i * 30_000_000_000
+        combo = i % 2 == 0
+        peak.append({
+            "symbol": f"SPY300118{'C' if combo else 'P'}{(610 + i) * 1000:08d}",
+            "price": 6.0,
+            "size": 2400,
+            "premium": 6.0 * 2400 * 100,
+            "codes": [code] if combo else ["I"],
+            "time": ns,
+            "exchange": "C",
+            "trade_id": f"open-{i}",
+        })
+        if combo:
+            peak.append({
+                "symbol": f"SPY300118P{(610 + i) * 1000:08d}",
+                "price": 5.5,
+                "size": 2400,
+                "premium": 5.5 * 2400 * 100,
+                "codes": [code],
+                "time": ns + 1_000_000,
+                "exchange": "C",
+                "trade_id": f"open-{i}-leg",
+            })
+    trades.extend(peak)
     first = new_tape(tmp_path, day)
     for i in range(0, len(trades), 2000):
         first.record_ocim01_trades(trades[i:i + 2000], received_at=trades[i]["time"])
@@ -81,6 +108,9 @@ def test_restart_after_a_full_day_shows_every_order_and_keeps_moving(tmp_path, m
             time.sleep(0.3)
         got = get("/data")
         assert len(got["options"]) == len(again.orders) > ORDERS * 0.5
+        assert any(len(row.get("legs") or []) > 1 or row.get("multi") for row in got["options"]), "重放结果里没有组合单"
+        open_end = pd.Timestamp(f"{day} 10:00", tz=NY).value
+        assert any(open_start <= int(row.get("ns") or 0) < open_end for row in got["options"]), "重放结果里没有开盘高峰的单"
         clock = got["now"]
         time.sleep(5)
         health = get("/api/stream_health")

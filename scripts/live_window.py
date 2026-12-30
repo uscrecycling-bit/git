@@ -3,6 +3,7 @@
 - 只在本机 127.0.0.1 打开；手机要看就经用户自己的 Tailscale 转发（windows/window-phone.ps1），不公开；只读行情，不下单。成交前盘口和 OCIM 分类写本机 `data/live_window/nbbo/`，不改原始 CSV。
 - 需要环境变量 APCA_API_KEY_ID / APCA_API_SECRET_KEY（由 windows/window.ps1 从本机加密文件读取）。
 - 页面关掉 10 分钟后自动退出（开了手机访问则盘中不退出）。--demo 用假数据看样子；--check 用真实数据跑一遍，只打印笔数。
+- --trial 给升级器试跑：只读已保存的大单，不连 OPRA websocket，不启动加密录制。
 """
 from __future__ import annotations
 
@@ -27,6 +28,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT)]
 os.environ.setdefault("APCA_REALTIME", "1")
+_TRIAL = False
+_HEALTH_FATAL = ""
 
 from quant_lab import live_monitor as lm  # noqa: E402
 from quant_lab import live_tape as lt  # noqa: E402
@@ -1637,19 +1640,121 @@ def stream_health_payload(source) -> dict:
     crypto = crypto_payload()
     if hasattr(source, "stream_health"):
         try:
-            return source.stream_health(crypto=crypto)
+            got = source.stream_health(crypto=crypto)
         except TypeError:
             got = source.stream_health()
             if isinstance(got, dict):
                 streams = dict(got.get("streams") or {})
                 from quant_lab.stream_health import crypto_stream_snapshot
                 streams["crypto"] = crypto_stream_snapshot(crypto)
-                return got | {"streams": streams}
-    from quant_lab.stream_health import empty_payload
-    got = empty_payload()
-    from quant_lab.stream_health import crypto_stream_snapshot
-    got["streams"]["crypto"] = crypto_stream_snapshot(crypto)
-    return got
+                got = got | {"streams": streams}
+            else:
+                got = None
+    else:
+        got = None
+    if not isinstance(got, dict):
+        from quant_lab.stream_health import empty_payload
+        got = empty_payload()
+        from quant_lab.stream_health import crypto_stream_snapshot
+        got["streams"]["crypto"] = crypto_stream_snapshot(crypto)
+    return annotate_stream_health(got, source)
+
+
+def annotate_stream_health(got: dict, source) -> dict:
+    """Add updater fields. Existing keys stay; production_weight stays 0.0."""
+    out = dict(got)
+    trial = bool(_TRIAL)
+    demo = isinstance(source, Demo)
+    ws_on = False
+    if not trial and not demo:
+        try:
+            from quant_lab.opra_live_stream import ws_enabled
+            engine = getattr(source, "quote_engine", None)
+            stream = getattr(engine, "stream", None) if engine is not None else None
+            ws_on = bool(ws_enabled() and stream is not None and getattr(stream, "connected", False))
+        except Exception:  # noqa: BLE001
+            ws_on = False
+    fatal = bool(_HEALTH_FATAL) or bool(out.get("fatal"))
+    if trial and ws_on:
+        fatal = True
+    out["mode"] = "trial" if trial else ("demo" if demo else "live")
+    out["opra_ws"] = bool(ws_on)
+    out["fatal"] = fatal
+    try:
+        out["snapshot_ts"] = int(float(_data_cache.get("at") or 0.0) * 1000)
+    except Exception:  # noqa: BLE001
+        out["snapshot_ts"] = 0
+    if _HEALTH_FATAL and not out.get("fatal_reason"):
+        out["fatal_reason"] = _HEALTH_FATAL
+    return out
+
+
+def _latest_saved_option_day(source) -> str | None:
+    folder = getattr(source, "ocim01_dir", None)
+    if not folder:
+        return None
+    days: list[str] = []
+    root = Path(folder)
+    if not root.is_dir():
+        return None
+    for path in root.iterdir():
+        name = path.name[:10]
+        if not DAY_RE.fullmatch(name) or not path.is_file():
+            continue
+        # reset_option creates YYYY-MM-DD.index.sqlite even when that day has no prints.
+        if path.name.endswith(".sqlite") or path.name.endswith(".tmp"):
+            continue
+        try:
+            if path.stat().st_size <= 2:
+                continue
+        except OSError:
+            continue
+        days.append(name)
+    return max(days) if days else None
+
+
+def prepare_trial_source(source) -> None:
+    """Load saved large orders for updater trial. Never starts OPRA websocket or live loops."""
+    global _TRIAL
+    _TRIAL = True
+    os.environ["LIVE_WINDOW_OPRA_WS"] = "0"
+    os.environ["SQRC_WINDOW_TRIAL"] = "1"
+    os.environ["CRYPTO_RECORDER"] = "0"
+    source._allow_rest_snapshot = False
+    source.replay_history = False
+    try:
+        stock, option = source.session_days(lt.pd.Timestamp.now(tz=lt.ad.NY))
+        if stock[0] != source.day:
+            source.reset_stock(*stock)
+        if option[0] != source.opt_day:
+            source.reset_option(*option)
+    except Exception:  # noqa: BLE001
+        day = time.strftime("%Y-%m-%d")
+        bounds = (
+            lt.pd.Timestamp(f"{day} 09:30", tz=lt.ad.NY),
+            lt.pd.Timestamp(f"{day} 16:00", tz=lt.ad.NY),
+        )
+        source.reset_stock(day, bounds)
+        source.reset_option(day, bounds)
+    if not source.options.rows:
+        latest = _latest_saved_option_day(source)
+        if latest and latest != str(source.opt_day or "")[:10]:
+            try:
+                bounds = source.bounds_for_day(latest)
+            except Exception:  # noqa: BLE001
+                bounds = (
+                    lt.pd.Timestamp(f"{latest} 09:30", tz=lt.ad.NY),
+                    lt.pd.Timestamp(f"{latest} 16:00", tz=lt.ad.NY),
+                )
+            source.reset_option(latest, bounds)
+            if not source.day:
+                source.reset_stock(latest, bounds)
+    try:
+        source.restore_option_prints_from_ocim01()
+        source.hydrate_ocim01_quotes()
+        source.combine()
+    except Exception:  # noqa: BLE001
+        pass
 
 
 _crypto_live_cache: dict = {"dir": "", "payload": None, "at": 0.0, "stat": None, "result": None}
@@ -2195,6 +2300,7 @@ def page_health(source) -> dict:
 
 def rebuild_live_state(source) -> bytes | None:
     """Build the next /data snapshot off the HTTP thread. Failures keep the last good bytes."""
+    global _HEALTH_FATAL
     gen = _data_gen
     with _data_build_lock:
         if source is not _data_source and _data_source is not None:
@@ -2210,9 +2316,12 @@ def rebuild_live_state(source) -> bytes | None:
                 body = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode()
             except Exception as exc:  # noqa: BLE001
                 _note_page_error("主进程", exc)
+                _HEALTH_FATAL = f"snapshot failed: {exc}"[:160]
                 return None
         if gen != _data_gen:
             return None
+        if _HEALTH_FATAL.startswith("snapshot failed:"):
+            _HEALTH_FATAL = ""
         _publish_data_snapshot(body)
         _page_state["built_at"] = time.time()
         _data_ready.set()
@@ -2700,6 +2809,7 @@ def check(tape, minutes: float) -> int:
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--demo", action="store_true")
+    ap.add_argument("--trial", action="store_true")
     ap.add_argument("--check", type=float, default=0, metavar="分钟")
     ap.add_argument("--port", type=int, default=PORT)
     a = ap.parse_args()
@@ -2713,38 +2823,43 @@ def main() -> int:
         source.nbbo_tape_dir = lt.nbbo.default_quote_tape_dir(ROOT)
         source.dark_dir = ROOT / "data" / "live_window" / "dark"
         source.dark_dir_cache = lt.dsr.DirCache(ROOT / "data" / "live_window" / "dark_dir")
-        source.enable_rest_snapshot_fallback()  # 远月 / 未订阅合约缺盘口时，盘中用 OPRA REST snapshot 补报价和 Greeks
+        if not a.trial:
+            source.enable_rest_snapshot_fallback()  # 远月 / 未订阅合约缺盘口时，盘中用 OPRA REST snapshot 补报价和 Greeks
         try:
             from quant_lab.ocim_v3.recording import default_ocim01_dir
             source.ocim01_dir = default_ocim01_dir(ROOT)
         except Exception:
             source.ocim01_dir = None
-        # Load locally recorded OCIM-01 bid/ask before REST backfill so a restart
-        # after the close does not drop causal quotes or direction labels.
-        try:
-            from quant_lab.live_record_io import sweep_recording_dirs, wait_compress
-            sweep_recording_dirs(ROOT / "data" / "live_window")
-            wait_compress(timeout=2.0)
-        except Exception:
-            pass
-        if source.opt_day:
-            source.load_ocim01_sidecar(source.opt_day)
-            source.hydrate_ocim01_quotes()
-        source.load_nbbo_sidecar(source.opt_day)
-        connect_github(source)
-        attach_local_archive(source)
-        if a.check:
-            source.start(threading.Event())
-            return check(source, a.check)
+        if a.trial:
+            prepare_trial_source(source)
+            attach_local_archive(source)
+        else:
+            # Load locally recorded OCIM-01 bid/ask before REST backfill so a restart
+            # after the close does not drop causal quotes or direction labels.
+            try:
+                from quant_lab.live_record_io import sweep_recording_dirs, wait_compress
+                sweep_recording_dirs(ROOT / "data" / "live_window")
+                wait_compress(timeout=2.0)
+            except Exception:
+                pass
+            if source.opt_day:
+                source.load_ocim01_sidecar(source.opt_day)
+                source.hydrate_ocim01_quotes()
+            source.load_nbbo_sidecar(source.opt_day)
+            connect_github(source)
+            attach_local_archive(source)
+            if a.check:
+                source.start(threading.Event())
+                return check(source, a.check)
     s = server(source, a.port)  # 先占端口：已经开着一个就直接退出，不重复取数
-    if not a.demo:
+    if not a.demo and not a.trial:
         source.start(threading.Event())
         start_wall_refresher(threading.Event())
         ensure_crypto_recorder()  # separate process; a crypto crash must not stop 8765
     threading.Thread(target=s.serve_forever, daemon=True).start()
     print(f"窗口地址 http://127.0.0.1:{s.server_port}", flush=True)
-    phone = bool(os.environ.get("WINDOW_HOST")) and not a.demo  # 手机也要看：盘中一直开着
-    keep = os.environ.get("LIVE_WINDOW_KEEP", "").strip().lower() in {"1", "true", "yes"}
+    phone = bool(os.environ.get("WINDOW_HOST")) and not a.demo and not a.trial  # 手机也要看：盘中一直开着
+    keep = os.environ.get("LIVE_WINDOW_KEEP", "").strip().lower() in {"1", "true", "yes"} or a.trial
     while keep or time.time() - s.last < IDLE or (phone and source.active()):
         time.sleep(5)
     return 0
