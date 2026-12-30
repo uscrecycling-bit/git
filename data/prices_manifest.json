@@ -71,9 +71,9 @@
       "file": "darkpool_levels.parquet",
       "first_session": "2026-12-17",
       "last_session": "2026-12-30",
-      "tickers": 2575,
-      "rows": 7720,
-      "sha256_unzipped": "80552ed46f9a377d73f175964212639b3a7c6a78e09ebfefdc7eb7a94debc257"
+      "tickers": 2567,
+      "rows": 7696,
+      "sha256_unzipped": "13858fd7a74e8d538abd5b19ef3660ccf6bf7671c7e8a8d5ffeee20ed40086c1"
     },
     "ats": {
       "file": "darkpool_ats.parquet",
