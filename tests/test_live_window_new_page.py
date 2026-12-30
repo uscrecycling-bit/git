@@ -77,6 +77,9 @@ def test_grouping_width_and_no_page_errors(base):
                 page.locator("#nav button").nth(i).click()
                 page.wait_for_timeout(150)
                 assert page.evaluate("document.documentElement.scrollWidth<=innerWidth")
+            page.locator("#nav button").nth(1).click()
+            page.wait_for_function("K.api&&K.key")
+            assert page.locator(".kc canvas").count() > 0 and "今天的大单" not in page.locator("#main").inner_text()
             page.locator("#nav button").nth(2).click()
             assert page.locator(".rr").count() == page.evaluate("S.flow.top_inflow.length+S.flow.top_outflow.length+Math.min(5,S.dark_total.filter(b=>b.bull>b.bear).length)+Math.min(5,S.dark_total.filter(b=>b.bull<b.bear).length)")
             page.locator("#nav button").nth(0).click()
@@ -89,5 +92,7 @@ def test_grouping_width_and_no_page_errors(base):
                 assert got["far"][0] == [] and got["mixed"][0] == [] and got["unk"][0] == []
                 assert got["odd"] == [9000000, 5000000]  # “异常”= 500 万以上
                 assert got["big"][0] == [[2000000, 0]] and got["combo"][1] == [0, 0]
+            assert page.evaluate("(()=>{K.day.X={20:90,200:95};return [oneLine('X',100,{call_wall:110,put_wall:98}),oneLine('X',80,{}),oneLine('X',92,{})]})()") == [
+                "趋势偏好，站在 20 日线和 200 日线上面。离压力 10.0%，离支撑 2.0%。", "趋势偏弱，在 20 日线和 200 日线下面。", "趋势不明，在 20 日线和 200 日线中间。"]
             assert errors == []
         b.close()
