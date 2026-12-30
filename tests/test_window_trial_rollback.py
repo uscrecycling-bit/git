@@ -454,6 +454,9 @@ def test_manual_rollback_records_current_sha_in_skip_list():
     skip_read = update.index("window-current-sha.txt", rollback_at)
     restore_at = update.index('Restore-Old "手动退回"')
     assert rollback_at < skip_read < restore_at
+    assert "window-previous-sha.txt" in update
+    restore_fn = update.index("function Restore-Old")
+    assert update.index("window-previous-sha.txt", restore_fn) > restore_fn
 
 
 def test_manual_rollback_is_allowed_before_market_hours_gate():

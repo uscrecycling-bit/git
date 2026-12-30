@@ -257,6 +257,18 @@ function Restore-Old($reason) {
     Open-Quiet | Out-Null
     Start-CryptoRecorder
     if ($script:TargetSha) { Set-Content "$Home2\window-skip-sha.txt" $script:TargetSha -Encoding ASCII }
+    # 手动退回后，当前编号要改回旧版。自动退回时当前编号还是旧版，不要再往前改。
+    $currentFile = "$Home2\window-current-sha.txt"
+    $previousFile = "$Home2\window-previous-sha.txt"
+    if ($script:TargetSha -and (Test-Path $currentFile) -and ((Get-Content $currentFile -Raw).Trim() -eq $script:TargetSha)) {
+        if (Test-Path $previousFile) {
+            $previous = (Get-Content $previousFile -Raw).Trim()
+            if ($previous) { Set-Content $currentFile $previous -Encoding ASCII }
+            else { Remove-Item $currentFile -ErrorAction SilentlyContinue }
+        } else {
+            Remove-Item $currentFile -ErrorAction SilentlyContinue
+        }
+    }
     Note "已退回旧版 [rollback] $reason"
 }
 
@@ -354,7 +366,12 @@ if ($was -and -not (Open-Quiet)) {
     $rolled = $true
 } else {
     Remove-Item "$Home2\window-skip-sha.txt" -ErrorAction SilentlyContinue
-    if ($script:TargetSha) { Set-Content "$Home2\window-current-sha.txt" $script:TargetSha -Encoding ASCII }
+    $currentFile = "$Home2\window-current-sha.txt"
+    if (Test-Path $currentFile) {
+        $previous = (Get-Content $currentFile -Raw).Trim()
+        if ($previous) { Set-Content "$Home2\window-previous-sha.txt" $previous -Encoding ASCII }
+    }
+    if ($script:TargetSha) { Set-Content $currentFile $script:TargetSha -Encoding ASCII }
     Note "已更新 [updated]"
 }
 # 8765 已经按原路径换上或退回。zstandard / cryptofeed 失败不得改退出码，也不得再停窗口。

@@ -122,5 +122,9 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "manual rollback crashed" }
           $skipSha = (Get-Content C:\sqrc\window-skip-sha.txt -Raw).Trim()
           if ($skipSha -ne $currentSha) { throw "manual rollback did not skip current sha" }
+          if (Test-Path C:\sqrc\window-current-sha.txt) {
+            $afterSha = (Get-Content C:\sqrc\window-current-sha.txt -Raw).Trim()
+            if ($afterSha -eq $currentSha) { throw "manual rollback left current sha on the bad version" }
+          }
           Get-Content $log -Encoding UTF8
           exit 0
