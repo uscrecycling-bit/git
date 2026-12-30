@@ -69,11 +69,7 @@ Get-CimInstance Win32_Process -Filter "Name like 'python%'" | Where-Object { $_.
 
 Install-One "SQRCWindow" "SQRCWindow.xml" "winsw-window.ps1"
 
-$cryptoScript = "$app\scripts\crypto_recorder.py"
-if (Test-Path $cryptoScript) {
-    Install-One "SQRCCrypto" "SQRCCrypto.xml" "winsw-crypto.ps1"
-} else {
-    Write-Host "未找到 scripts\crypto_recorder.py，跳过 SQRCCrypto（以后装上加密录制再运行一次本脚本即可）。"
-}
+# 加密录制已停用：不再安装或启动 SQRCCrypto。
+Write-Host "已跳过 SQRCCrypto：加密录制不再自动启动。"
 
 Write-Host "已安装。SQRC看盘 开机延迟自启，崩溃后按 5/15/30/60 秒重试。日志在 $logs ，单文件 10 MB，保留 8 个。"

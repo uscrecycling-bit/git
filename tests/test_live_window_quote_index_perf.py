@@ -279,6 +279,7 @@ def test_crypto_recorder_detects_cmdline_and_prefers_crypto_venv(tmp_path, monke
 
     monkeypatch.setattr(lw.subprocess, "Popen", fake_popen)
     monkeypatch.setattr(lw, "recorder_running", lambda root: True)
+    monkeypatch.setenv("CRYPTO_RECORDER", "1")
     lw.ensure_crypto_recorder()
     assert launched == []
 
@@ -311,6 +312,19 @@ def test_crypto_recorder_detects_cmdline_and_prefers_crypto_venv(tmp_path, monke
     assert "persist: bool = False" in live
 
 
+def test_ensure_crypto_recorder_stays_off_by_default(tmp_path, monkeypatch):
+    launched = []
+    monkeypatch.delenv("CRYPTO_RECORDER", raising=False)
+    monkeypatch.setattr(lw, "recorder_running", lambda root: False)
+    monkeypatch.setattr(lw.subprocess, "Popen", lambda *a, **k: launched.append(a) or type("P", (), {"pid": 1})())
+    monkeypatch.setattr(lw, "ROOT", tmp_path)
+    script = tmp_path / "scripts" / "crypto_recorder.py"
+    script.parent.mkdir(parents=True)
+    script.write_text("# stub\n", encoding="utf-8")
+    lw.ensure_crypto_recorder()
+    assert launched == []
+
+
 def test_ensure_crypto_recorder_uses_crypto_python_when_launching(tmp_path, monkeypatch):
     launched = []
 
@@ -324,6 +338,7 @@ def test_ensure_crypto_recorder_uses_crypto_python_when_launching(tmp_path, monk
     monkeypatch.setattr(lw, "crypto_recorder_python", lambda: str(tmp_path / "crypto-python"))
     monkeypatch.setattr(lw.subprocess, "Popen", fake_popen)
     monkeypatch.setattr(lw, "ROOT", tmp_path)
+    monkeypatch.setenv("CRYPTO_RECORDER", "1")
     script = tmp_path / "scripts" / "crypto_recorder.py"
     script.parent.mkdir(parents=True)
     script.write_text("# stub\n", encoding="utf-8")
