@@ -31,6 +31,10 @@ FEEDS = [
     ("Python", "Real Python 教程", "https://realpython.com/atom.xml"),
     ("网页开发", "web.dev", "https://web.dev/static/blog/feed.xml"),
     ("网页开发", "MDN", "https://developer.mozilla.org/en-US/blog/rss.xml"),
+    ("网页开发", "Chrome 开发者博客", "https://developer.chrome.com/static/blog/feed.xml"),
+    ("网页开发", "WebKit（iPhone 浏览器）", "https://webkit.org/feed/"),
+    ("网页开发", "Smashing Magazine", "https://www.smashingmagazine.com/feed/"),
+    ("网页开发", "CSS-Tricks", "https://css-tricks.com/feed/"),
     ("数据库", "DuckDB", "https://duckdb.org/feed.xml"),
     ("Windows", "PowerShell 官方博客", "https://devblogs.microsoft.com/powershell/feed/"),
 ]
@@ -139,7 +143,7 @@ def collect(days: int, now: datetime, fetch=get) -> tuple[list[dict], list[str]]
     for name, url, parse in jobs:
         try:
             rows = [x for x in parse(fetch(url)) if since <= x["_at"] <= now + timedelta(days=1)]
-            items += sorted(rows, key=lambda x: x["_at"], reverse=True)[:PER_SOURCE]
+            items += sorted(rows, key=lambda x: x["_at"], reverse=True)[:3 if name == "arXiv" else PER_SOURCE]
         except Exception as e:  # noqa: BLE001  只写来源和错误类型
             bad.append(f"{name}（{type(e).__name__}）")
         time.sleep(0 if fetch is not get else 1)
