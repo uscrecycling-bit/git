@@ -42,19 +42,25 @@ def main():
             detail += [f"#### {label}（{c['名称']}）", c["错误"], ""]
             continue
         top = "、".join(f"{str(n).title()} {p:.0f}%" for n, p in c["前五大"])
+        size = f"{c['总市值'] / 1e9:,.1f} 十亿美元" + ("（金额单位未核实）" if c["单位"] == "UNVERIFIED" else "")
+        more = lambda k: f"（共 {c['只数'][k]} 只，列前 6）" if c["只数"][k] > 6 else ""  # noqa: E731
         fresh = pd.Timestamp(c["季度"]) >= pd.Timestamp.today() - pd.Timedelta(days=200)  # 只统计最近一季的
         for key, sign in (("新建仓", 1), ("加仓", 1), ("减仓", -1), ("清仓", -1)):
             if not fresh:
                 continue
-            for n in set(c[key]["nameOfIssuer"].astype(str).str.title()) if len(c[key]) else []:
+            full = c["全部"][key]                    # 共识用全部变动，不用只列前 6 只的展示表
+            for n in set(full["nameOfIssuer"].astype(str).str.title()) if len(full) else []:
                 v = votes.setdefault(n, {"买": [], "卖": []})
                 v["买" if sign > 0 else "卖"].append(label.split("（")[0] if "（" in label else label)
         detail += [f"#### {label}（{c['名称']}）· {c['季度']}（{c['申报日']} 公布）",
-              f"- 总持仓 {c['总市值'] / 1e9:,.1f} 十亿美元；前五大：{top}",
-              f"- 🆕 新建仓：{names(c['新建仓'])}",
-              f"- ➕ 加仓 ≥20%：{names(c['加仓'], extra='chg')}",
-              f"- ➖ 减仓 ≥20%：{names(c['减仓'], extra='chg')}",
-              f"- ❌ 清仓：{names(c['清仓'])}", ""]
+              f"- 总持仓 {size}；前五大：{top}",
+              f"- 🆕 新建仓：{names(c['新建仓'])}{more('新建仓')}",
+              f"- ➕ 加仓 ≥20%：{names(c['加仓'], extra='chg')}{more('加仓')}",
+              f"- ➖ 减仓 ≥20%：{names(c['减仓'], extra='chg')}{more('减仓')}",
+              f"- ❌ 清仓：{names(c['清仓'])}{more('清仓')}"]
+        if len(c["待核"]):
+            detail.append(f"- ⚠️ 待核（像拆并股，不算加减仓）：{names(c['待核'], n=20)}")
+        detail.append("")
     rank = sorted(votes.items(), key=lambda kv: (len(kv[1]["买"]) - len(kv[1]["卖"]), len(kv[1]["买"])), reverse=True)
     L += ["### 🧭 聪明钱共识（最近一季：新建仓/加仓 ≥20% 记买，减仓 ≥20%/清仓 记卖）", "",
           "| 股票 | 买入家数 | 卖出家数 | 谁在买 | 谁在卖 |", "|---|---:|---:|---|---|"]

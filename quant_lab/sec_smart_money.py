@@ -19,6 +19,9 @@ FUNDS = {  # CIK：基金名（名字只是标签，实际名称以 SEC 返回�
     1709323: "喜马拉雅（李录）", 1029160: "索罗斯基金",
     1103804: "Viking Global", 1061165: "Lone Pine", 1541617: "Altimeter", 1747057: "D1 Capital",
 }
+# 原主体改报 13F-NT（持仓由新主体合并申报）后，日报改用新主体；FUNDS 原样保留，历史研究继续按旧主体取数。
+SUCCESSORS = {1336528: 2026053}
+RETRY = (429, 500, 502, 503, 504)
 _last = [0.0]
 
 
@@ -26,13 +29,23 @@ def _get(url: str) -> requests.Response:
     ua = os.getenv("SEC_USER_AGENT")
     if not ua:
         raise RuntimeError("需要环境变量 SEC_USER_AGENT（姓名 邮箱），SEC 要求")
-    wait = 0.15 - (time.time() - _last[0])
-    if wait > 0:
-        time.sleep(wait)
-    r = requests.get(url, headers={"User-Agent": ua, "Accept-Encoding": "gzip, deflate"}, timeout=60)
-    _last[0] = time.time()
-    r.raise_for_status()
-    return r
+    for attempt in range(4):
+        wait = 0.15 - (time.time() - _last[0])
+        if wait > 0:
+            time.sleep(wait)
+        try:
+            r = requests.get(url, headers={"User-Agent": ua, "Accept-Encoding": "gzip, deflate"}, timeout=60)
+        except (requests.ConnectionError, requests.Timeout):
+            _last[0] = time.time()
+            if attempt == 3:
+                raise
+        else:
+            _last[0] = time.time()
+            if r.status_code not in RETRY or attempt == 3:
+                r.raise_for_status()
+                return r
+        time.sleep(2 ** (attempt + 1))                # 限流或超时：等 2、4、8 秒再试
+    raise RuntimeError("SEC 请求失败")
 
 
 def submissions(cik: int) -> tuple[str, pd.DataFrame]:
@@ -74,29 +87,54 @@ def holdings_13f(cik: int, acc: str) -> pd.DataFrame:
 
 
 def fund_changes(cik: int, top: int = 6) -> dict:
+    """最近两季正股对比。合并更正 / 补充申报（13F-HR/A），金额统一成美元；top 只限制列出的只数，“只数”是全部变动。"""
+    from pathlib import Path
+
+    from quant_lab import institutional_13f as core
+    from quant_lab import institutional_collect as col
+
+    cik = SUCCESSORS.get(cik, cik)
     name, rec = submissions(cik)
     f = rec[rec["form"].isin(["13F-HR", "13F-HR/A"])]
-    f = f[f["form"] == "13F-HR"].sort_values("reportDate", ascending=False)
-    if len(f) < 2:
+    periods = sorted(f["reportDate"].unique(), reverse=True)[:2]
+    if len(periods) < 2:
         return {"名称": name, "错误": "13F 不足两期"}
-    a, b = f.iloc[0], f.iloc[1]
-    now, prev = holdings_13f(cik, a["accessionNumber"]), holdings_13f(cik, b["accessionNumber"])
-    if now.empty:
-        return {"名称": name, "错误": "解析不到持仓表"}
-    m = now.merge(prev, on=["cusip"], how="outer", suffixes=("", "_前"))
-    m["nameOfIssuer"] = m["nameOfIssuer"].fillna(m["nameOfIssuer_前"])
-    m[["value", "shares", "value_前", "shares_前"]] = m[["value", "shares", "value_前", "shares_前"]].fillna(0)
+    if core.previous_quarter(periods[0]) != periods[1]:
+        return {"名称": name, "错误": f"缺少 {periods[0]} 的上一季申报，不比较"}
+    snaps = {}
+    refs = col.focus_prices(Path(__file__).resolve().parents[1], periods)
+    for p, v in col.read_json(col.DATA / "prices.json", {}).items():
+        if p in refs:
+            refs[p].update({c: x for c, x in v.items() if x and x[1]})
+    for p in periods:
+        filings = []
+        for _, r in f[f["reportDate"] == p].iterrows():
+            filings.append(col.fetch_filing(cik, {"form": r["form"], "accession": r["accessionNumber"], "filed": r["filingDate"],
+                                                  "period": p, "accepted": r["acceptanceDateTime"]}))
+        eff = core.effective_snapshot(filings)
+        if not eff or not eff["complete"]:
+            return {"名称": name, "错误": f"{p} 持仓表不完整，不比较"}
+        h = core.aggregate(eff["rows"])
+        unit = core.unit_check(h, {c: v[1] for c, v in refs[p].items()})
+        snaps[p] = ({k: x for k, x in h.items() if x["kind"] not in core.OPTIONS}, unit, eff)   # 只看正股，不看期权
+    (now, unit, eff), (prev, unit0, _) = snaps[periods[0]], snaps[periods[1]]
+    for h, u in ((now, unit), (prev, unit0)):
+        for x in h.values():
+            x["value"] *= u["scale"] or 1
+    cols = ["nameOfIssuer", "value", "value_前", "shares", "shares_前", "股数变化%", "action"]
+    m = pd.DataFrame([[c["issuer"], c["value"], c["value_prev"], c["shares"], c["shares_prev"], c["chg_pct"], c["action"]]
+                      for c in core.compare(prev, now)], columns=cols)
     total = m["value"].sum()
     m["仓位%"] = m["value"] / total * 100 if total else 0
-    m["股数变化%"] = (m["shares"] / m["shares_前"].where(m["shares_前"] > 0) - 1) * 100
-    new = m[(m["shares_前"] == 0) & (m["shares"] > 0)].nlargest(top, "value")
-    gone = m[(m["shares"] == 0) & (m["shares_前"] > 0)].nlargest(top, "value_前")
-    keep = m[(m["shares"] > 0) & (m["shares_前"] > 0)]
-    add = keep[keep["股数变化%"] >= 20].nlargest(top, "value")
-    cut = keep[keep["股数变化%"] <= -20].nlargest(top, "value_前")
-    return {"名称": name, "季度": a["reportDate"], "上季": b["reportDate"], "申报日": a["filingDate"],
-            "总市值": total, "前五大": m.nlargest(5, "value")[["nameOfIssuer", "仓位%"]].values.tolist(),
-            "新建仓": new, "清仓": gone, "加仓": add, "减仓": cut}
+    new, gone = m[m["action"] == "NEW"], m[m["action"] == "EXIT"]
+    add = m[(m["action"] == "ADD") & (m["股数变化%"] >= 20)]
+    cut = m[(m["action"] == "CUT") & (m["股数变化%"] <= -20)]
+    return {"名称": name, "季度": periods[0], "上季": periods[1], "申报日": eff["last"]["filed"], "总市值": total,
+            "单位": unit["unit"], "前五大": m.nlargest(5, "value")[["nameOfIssuer", "仓位%"]].values.tolist(),
+            "只数": {"新建仓": len(new), "加仓": len(add), "减仓": len(cut), "清仓": len(gone)},
+            "待核": m[m["action"] == "REVIEW"], "新建仓": new.nlargest(top, "value"), "清仓": gone.nlargest(top, "value_前"),
+            "加仓": add.nlargest(top, "value"), "减仓": cut.nlargest(top, "value_前"),
+            "全部": {"新建仓": new, "清仓": gone, "加仓": add, "减仓": cut}}
 
 
 def ticker_cik() -> dict[str, int]:

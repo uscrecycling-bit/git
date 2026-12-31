@@ -1,0 +1,46 @@
+# 六大机构持仓：每小时增量检查 SEC 新申报（只查目录，没有新申报就不下载、不提交、不发消息）。
+# 提醒默认只打印。用户确认后把仓库变量 INSTITUTIONAL_ALERT_SEND 设为 1 才发到现有 Discord 频道。
+name: 机构持仓追踪
+
+on:
+  schedule:
+    - cron: "24 * * * *"          # 周末和休市日也查：SEC 会在任何工作日收盘后公布
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: institutional-13f
+  cancel-in-progress: false
+
+jobs:
+  watch:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -q pandas requests "pypdf>=7.0,<8.0"
+      - name: 检查新申报
+        id: check
+        continue-on-error: true
+        env:
+          SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT }}
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+        run: python scripts/institutional_watch.py ${{ vars.INSTITUTIONAL_ALERT_SEND == '1' && '--send' || '' }}
+      - name: 提交（已取到的数据和提醒去重记录都要存）
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898341+github-actions[bot]@users.noreply.github.com"
+          git add data/institutional_13f docs/institutional_holdings.json 2>/dev/null || true
+          git diff --cached --quiet && exit 0
+          git commit -m "机构持仓 $(date -u +%Y-%m-%dT%H:%MZ)"
+          for i in 1 2 3; do git pull --rebase --autostash -X theirs && git push && exit 0; git rebase --abort || true; sleep 5; done
+          exit 1
+      - name: 采集有失败时标红
+        if: steps.check.outcome == 'failure'
+        run: exit 1
