@@ -42,7 +42,7 @@
       "overlap_rows": 78461,
       "first_overlap": "2024-02-09",
       "last_overlap": "2026-12-24",
-      "pearson_correlation": 0.8686873335972092,
+      "pearson_correlation": 0.8686873335972093,
       "median_left_minus_right": -0.009199410676956177,
       "median_absolute_difference": 0.027913004159927368
     },
@@ -53,7 +53,7 @@
       "overlap_rows": 3092,
       "first_overlap": "2026-10-30",
       "last_overlap": "2026-12-30",
-      "pearson_correlation": 0.8112329827009555,
+      "pearson_correlation": 0.8112329827009556,
       "median_left_minus_right": -0.01453002517223359,
       "median_absolute_difference": 0.03370001442432402
     },
@@ -64,7 +64,7 @@
       "overlap_rows": 163,
       "first_overlap": "2026-11-20",
       "last_overlap": "2026-12-24",
-      "pearson_correlation": 0.9851878723278885,
+      "pearson_correlation": 0.9851878723278884,
       "median_left_minus_right": -0.00632059812545771,
       "median_absolute_difference": 0.015862893104553244
     },
@@ -75,7 +75,7 @@
       "overlap_rows": 87613,
       "first_overlap": "2024-02-09",
       "last_overlap": "2026-12-28",
-      "pearson_correlation": 0.32257746743175353,
+      "pearson_correlation": 0.3225774674317539,
       "median_left_minus_right": 0.0,
       "median_absolute_difference": 0.13696682453155518
     },
@@ -86,7 +86,7 @@
       "overlap_rows": 2883,
       "first_overlap": "2026-10-30",
       "last_overlap": "2026-12-30",
-      "pearson_correlation": 0.1009494795137771,
+      "pearson_correlation": 0.10094947951377706,
       "median_left_minus_right": -0.08983999652862551,
       "median_absolute_difference": 0.3026600120544434
     },
@@ -97,7 +97,7 @@
       "overlap_rows": 162,
       "first_overlap": "2026-11-20",
       "last_overlap": "2026-12-24",
-      "pearson_correlation": 0.9121271507390443,
+      "pearson_correlation": 0.9121271507390439,
       "median_left_minus_right": -0.004387360596656786,
       "median_absolute_difference": 0.18423097848892217
     },
@@ -119,7 +119,7 @@
     "options_feat_source_dir": "f40e965c7fbf404b33b1decb7010c64ecb93505af46220741934c52ae8e451cf",
     "occ_oi.parquet": "2cddc64cb511b8f9302321694379e32482ca0b2d8c4c23c8b7e506308479ce44",
     "cboe_options_chain_dir": "b417325e35e3a7ca41cf416ef61ac8eeecdda370b67914c5dbe29d7b675468ac",
-    "prices_manifest.json": "c3a87870b52efec2100382bdfd69d9bf8e64506ce43c189e7e353451ce868f06",
+    "prices_manifest.json": "0bf3c741fae4beab8c5d2278b542982c8a0edd4498164153eb445428e4c056cd",
     "options_unified.parquet": "04e6f2e0fbbceb443f75b824b089c2884f4d3d3104d4df7603a18ff68d2ab187"
   }
 }
