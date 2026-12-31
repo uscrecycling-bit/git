@@ -89,6 +89,11 @@ def _add_quarter(key, inst, p, s, changes, tickers, rows, filings) -> None:
                               "rows": len(f["rows"]), "url": _index_url(cik, f["accession"])} for f in s["used"]]})
 
 
+def core_issues(issues: list[dict]) -> list[dict]:
+    """PSH 官网是补充来源，会拒绝自动访问：只在网页写明，不把整个任务标红，也不算 SEC 采集失败。"""
+    return [i for i in issues if i["stage"] != "PSH"]
+
+
 def collect(root: Path, offline: bool, today: date) -> int:
     data, page = root / "data" / "institutional_13f", root / "docs" / "institutional_holdings.json"
     quarters = core.quarter_ends(QUARTERS, today)
@@ -113,7 +118,7 @@ def collect(root: Path, offline: bool, today: date) -> int:
         print("已更新", page.name)
     else:
         print("没有变化")
-    return 1 if issues else 0
+    return 1 if core_issues(issues) else 0
 
 
 def _candidates(d: dict) -> tuple[list[dict], list[dict], list[dict]]:
@@ -167,12 +172,13 @@ def alert(root: Path, send: bool, today: date, count_failure: bool = True) -> in
             state["previewed"] = {k: v for k, v in state["previewed"].items() if k not in todo}
         elif not send:
             state["previewed"].update({i: today.isoformat() for i in todo})
-    if d["issues"] and count_failure:
+    failed = core_issues(d["issues"])
+    if failed and count_failure:
         state["failures"] = min(state["failures"] + 1, FAILS_BEFORE_NOTICE)
         flag = "notified" if send else "failure_previewed"
         if state["failures"] >= FAILS_BEFORE_NOTICE and not state[flag]:
-            state[flag] = send_discord("⚠️ 机构持仓采集连续失败，网页保留上次有效数据：" + "；".join(i["message"] for i in d["issues"][:4]), dry_run=not send)
-    elif not d["issues"]:
+            state[flag] = send_discord("⚠️ 机构持仓采集连续失败，网页保留上次有效数据：" + "；".join(i["message"] for i in failed[:4]), dry_run=not send)
+    elif not failed:
         state.update(failures=0, notified=False, failure_previewed=False, last_ok=today.isoformat())     # 只记到天：没有新披露时一天最多一次提交
     if state != before:
         col.write_json(path, state)

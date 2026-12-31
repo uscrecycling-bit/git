@@ -101,6 +101,18 @@ def test_split_adjusted_with_price_evidence_else_review():
     assert actions(core.build([filing(Q2, prev), filing(Q3, cur)], PRICES)) == {"SPL000005|EQ": "REVIEW"}
 
 
+def test_price_jump_needs_share_or_cusip_evidence():
+    """2026Q3 REZI 实例：复权价跳 1.5 倍，股数没有拆；BN 2025Q4 是真的 3 拆 2。"""
+    adj = {Q2: {"SPN000006": 20.0}, Q3: {"SPN000006": 20.0}}
+    get = lambda n: next(c for c in core.build([filing(Q2, BASE + [row("SPN000006", 1000, 30)]), filing(Q3, BASE + [row("SPN000006", n, 20)])], PRICES, adj)["changes"]  # noqa: E731
+                         if c["cusip"] == "SPN000006")
+    c = get(100)
+    assert (c["action"], c["shares_prev"], c["split_factor"]) == ("CUT", 1000, 1.0) and "复权价有跳变" in c["note"]
+    assert get(1000)["action"] == "HOLD" and get(1200)["action"] == "REVIEW" and get(2500)["action"] == "REVIEW"
+    assert (get(1500)["action"], get(1500)["split_factor"]) == ("HOLD", 1.5)
+    assert core.judge_split(12, 10, False) == ("SPLIT", 10) and core.judge_split(0.4, 0.1, True) == ("SPLIT", 0.1) and core.judge_split(1, 2, False)[0] == "RAW"
+
+
 def test_cusip_change_is_not_exit_plus_new():
     prev, cur = BASE + [row("OLD000006", 100, issuer="Acme Inc")], BASE + [row("NEW000007", 100, issuer="ACME INC")]
     b = core.build([filing(Q2, prev), filing(Q3, cur)], PRICES)
@@ -391,6 +403,13 @@ def test_filing_failure_keeps_last_valid_page_and_reports_once(flow):
     for _ in range(10):
         flow["run"](send=True)
     assert sum("连续失败" in t for _, t in flow["sent"]) == 1
+
+
+def test_psh_refusal_is_shown_but_not_a_failed_run(flow, monkeypatch):
+    monkeypatch.setattr(watch.col, "collect_psh", lambda *a: ({"docs": [], "sheets": {}}, [col.issue("PSH", "PSH 官方资料页没读到（HTTPError）")]))
+    for _ in range(8):
+        assert flow["run"](send=True) == 0
+    assert flow["sent"] == [] and flow["state"]()["failures"] == 0 and flow["page"]()["issues"][0]["stage"] == "PSH"
 
 
 def test_only_verified_events_alert(flow):
