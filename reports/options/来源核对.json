@@ -53,7 +53,7 @@
       "overlap_rows": 3028,
       "first_overlap": "2026-10-30",
       "last_overlap": "2026-12-29",
-      "pearson_correlation": 0.8084006662061187,
+      "pearson_correlation": 0.8084006662061186,
       "median_left_minus_right": -0.015224999213218682,
       "median_absolute_difference": 0.03378000111579896
     },
@@ -64,7 +64,7 @@
       "overlap_rows": 163,
       "first_overlap": "2026-11-20",
       "last_overlap": "2026-12-24",
-      "pearson_correlation": 0.9851878723278884,
+      "pearson_correlation": 0.9851878723278885,
       "median_left_minus_right": -0.00632059812545771,
       "median_absolute_difference": 0.015862893104553244
     },
@@ -75,7 +75,7 @@
       "overlap_rows": 87210,
       "first_overlap": "2024-02-09",
       "last_overlap": "2026-12-28",
-      "pearson_correlation": 0.32259153657640194,
+      "pearson_correlation": 0.3225915365764019,
       "median_left_minus_right": 0.0,
       "median_absolute_difference": 0.1374935731291771
     },
@@ -86,7 +86,7 @@
       "overlap_rows": 2819,
       "first_overlap": "2026-10-30",
       "last_overlap": "2026-12-29",
-      "pearson_correlation": 0.10077360786755826,
+      "pearson_correlation": 0.10077360786755833,
       "median_left_minus_right": -0.0955700023174286,
       "median_absolute_difference": 0.31101997337341314
     },
@@ -97,7 +97,7 @@
       "overlap_rows": 162,
       "first_overlap": "2026-11-20",
       "last_overlap": "2026-12-24",
-      "pearson_correlation": 0.9121271507390439,
+      "pearson_correlation": 0.9121271507390443,
       "median_left_minus_right": -0.004387360596656786,
       "median_absolute_difference": 0.18423097848892217
     },
