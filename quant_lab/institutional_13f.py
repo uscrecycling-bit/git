@@ -293,11 +293,11 @@ def counts(changes: list[dict], options: bool) -> dict[str, int]:
     return {a: c.get(a, 0) for a in ACTIONS}
 
 
-def consensus(changes: list[dict], period: str) -> list[dict]:
-    """同一季度、同一证券、至少两家机构有动作。股票 / ETF、Call、Put 分开统计；有买有卖标为分歧。"""
+def consensus(changes: list[dict], period: str, blocked: set[tuple[str, str]] = frozenset()) -> list[dict]:
+    """blocked：{(机构, 季度)}，当前状态未确认的不参与。同一季度、同一证券、至少两家机构有动作。股票 / ETF、Call、Put 分开统计；有买有卖标为分歧。"""
     g = defaultdict(lambda: {"up": [], "down": []})
     for c in changes:
-        if c["period"] == period and c["action"] in ("NEW", "ADD", "CUT", "EXIT") and c["kind"] not in ("NOTE", "WARRANT"):
+        if c["period"] == period and (c["inst"], period) not in blocked and c["action"] in ("NEW", "ADD", "CUT", "EXIT") and c["kind"] not in ("NOTE", "WARRANT"):
             group = c["kind"] if c["kind"] in OPTIONS else "EQ"
             e = g[(c["cusip"], group)]
             e.update(issuer=c["issuer"], ticker=c["ticker"], title=c["title"], kind=c["kind"])
@@ -313,53 +313,52 @@ def alert_id(c: dict) -> str:
     return f"{c['inst']}|{c['period']}|{c['key']}|{c['action']}|{c['shares_prev']:.0f}>{c['shares']:.0f}"
 
 
-def pending_alerts(changes: list[dict], events: list[dict], latest: dict[str, str], state: dict) -> tuple[list[dict], list[dict], dict]:
-    """返回（新变动, 新 13D/G 事件, 新状态）。首次运行只建基线，不补发旧报告。只看各机构最新一季。"""
-    now = {alert_id(c): c["accession"] for c in changes if c["period"] == latest.get(c["inst"]) and c["action"] in ("NEW", "ADD", "CUT", "EXIT")}
-    ev = {e["accession"]: e["filed"] for e in events}
-    fresh_state = {**state, "sent": {**state.get("sent", {}), **now}, "events": {**state.get("events", {}), **ev}, "baseline": True}
-    if not state.get("baseline"):
-        return [], [], fresh_state
-    fresh = [c for c in changes if c["period"] == latest.get(c["inst"]) and alert_id(c) in now and alert_id(c) not in state.get("sent", {})]
-    return fresh, [e for e in events if e["accession"] not in state.get("events", {})], fresh_state
+def undelivered(ids: dict[str, str], state: dict) -> list[str]:
+    """既不属于首次基线、也没有真正发送过的。只打印过的（previewed）仍算未送达。"""
+    return [i for i in ids if i not in state.get("baseline", {}) and i not in state.get("sent", {})]
 
 
 def _money(v) -> str:
-    return "市值未核实" if v is None else f"{v / 1e8:,.1f} 亿美元"
+    return "未核实" if v is None else f"{v / 1e8:,.1f} 亿美元" if v >= 1e8 else f"{v / 1e4:,.0f} 万美元"
 
 
-def alert_text(changes: list[dict], events: list[dict], page: str, limit: int = 1900) -> str:
-    """一次检查只出一条中文汇总。放不下时写明还剩多少条，不悄悄截断。"""
-    if not changes and not events:
-        return ""
-    head, body, left = [], [], 0
-    by = defaultdict(list)
-    for c in changes:
-        by[(c["inst"], c["period"], c["accession"], c["filed"])].append(c)
-    head.append("**机构持仓新披露**（季度末持仓，不是实时交易）")
+def alert_text(changes: list[dict], events: list[dict], docs: list[dict], page: str, resumed: bool = False, limit: int = 1900) -> tuple[str, set[str]]:
+    """一次检查只出一条中文汇总，返回（文字, 逐条列出的 id）。放不下的写明条数，由看板提供全部明细。"""
+    if not (changes or events or docs):
+        return "", set()
+    head = ["**机构持仓新披露**（季度末持仓，不是实时交易）" if changes or events else "**机构官方资料更新**"]
+    if resumed:
+        head.append("含提醒暂停期间公布、之前没有发送过的披露。")
     same = defaultdict(lambda: defaultdict(set))
     for c in changes:
         same[(c["period"], c["ticker"] or c["issuer"], c["kind"] if c["kind"] in OPTIONS else "正股")]["买" if c["action"] in ("NEW", "ADD") else "卖"].add(c["inst"])
     multi = [f"{t}{'' if k == '正股' else ' ' + k}（{len(i)} 家同向{d}）" for (_, t, k), ds in same.items() for d, i in ds.items() if len(i) >= 2]
     if multi:
         head.append("⭐ 多机构同向：" + "、".join(multi[:6]))
-    for (inst, period, acc, filed), cs in by.items():
-        cik = next((e["cik"] for e in reversed(INSTITUTIONS[inst]["entities"])), "")
-        body.append(f"\n**{INSTITUTIONS[inst]['name']}（{INSTITUTIONS[inst]['zh']}）** 持仓截止 {period}，{filed} 公布 <https://www.sec.gov/Archives/edgar/data/{cik}/{acc.replace('-', '')}/>")
+    body: list[tuple[str, str]] = []                                         # (id, 一行)；id 为空的是小标题
+    for e in events:
+        body.append((e["id"], f"- 📄 {INSTITUTIONS[e['inst']]['name']} {e['form']}：{e['issuer']}（{e['filed']}；报告义务变化，不等于买卖）<{e['url']}>"))
+    for d in docs:
+        body.append((d["id"], f"- 📄 PSH 官方{d['kind']}：{d['title']}{'（' + d['date'] + '）' if d['date'] else ''} <{d['url']}>"))
+    body = body[:5]
+    by = defaultdict(list)
+    for c in changes:
+        by[(c["inst"], c["period"], c["filed"], c["url"])].append(c)
+    for (inst, period, filed, url), cs in by.items():
+        body.append(("", f"\n**{INSTITUTIONS[inst]['name']}（{INSTITUTIONS[inst]['zh']}）** 持仓截止 {period}，{filed} 公布 <{url}>"))
         for c in sorted(cs, key=lambda x: -max(x["value"] or 0, x["value_prev"] or 0)):
             opt = c["kind"] in OPTIONS
             act = (OPTION_ACTIONS if opt else ACTIONS)[c["action"]]
             pct = f"（{c['chg_pct']:+.1f}%）" if c["action"] in ("ADD", "CUT") else ""
             val = c["value_prev"] if c["action"] == "EXIT" else c["value"]
-            body.append(f"- {c['ticker'] or c['issuer'].title()}{' ' + KINDS[c['kind']] if opt else ''} {act}：{c['shares_prev']:,.0f} → {c['shares']:,.0f} {'标的股' if opt else '股'}{pct}，"
-                        f"{'标的市值' if opt else '市值'} {_money(val)}{'（上季末）' if c['action'] == 'EXIT' else ''}")
-    for e in events:
-        body.append(f"- 📄 {INSTITUTIONS[e['inst']]['name']} {e['form']}：{e.get('issuer') or '标的见原文'}（{e['filed']}；报告义务变化，不等于买卖）<{e['url']}>")
+            body.append((c["id"], f"- {c['ticker'] or c['issuer'].title()}{' ' + KINDS[c['kind']] if opt else ''} {act}：{c['shares_prev']:,.0f} → {c['shares']:,.0f} {'标的股' if opt else '股'}{pct}，"
+                                  f"{'标的市值' if opt else '市值'} {_money(val)}{'（上季末）' if c['action'] == 'EXIT' else ''}"))
     foot = f"\n看板：<{page}>\n不构成投资建议。"
-    out = "\n".join(head)
-    for i, ln in enumerate(body):
-        if len(out) + len(ln) + len(foot) + 40 > limit:
-            left = sum(1 for x in body[i:] if x.startswith("- "))
+    out, shown = "\n".join(head), set()
+    for i, ln in body:
+        if len(out) + len(ln) + len(foot) + 60 > limit:
             break
         out += "\n" + ln
-    return out + (f"\n……还有 {left} 条，见看板" if left else "") + foot
+        shown |= {i} - {""}
+    left = len(changes) + len(events) + len(docs) - len(shown)
+    return out + (f"\n……另有 {left} 条没有逐条列出，看板里有全部明细" if left else "") + foot, shown

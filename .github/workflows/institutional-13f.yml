@@ -25,14 +25,26 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install -q pandas requests "pypdf>=7.0,<8.0"
-      - name: 检查新申报
+      - name: 检查新申报，更新网页数据
         id: check
         continue-on-error: true
         env:
           SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT }}
+        run: python scripts/institutional_watch.py --stage collect
+      - name: 提交网页数据（先发布，再提醒，保证看板里有全部明细）
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898341+github-actions[bot]@users.noreply.github.com"
+          git add data/institutional_13f docs/institutional_holdings.json 2>/dev/null || true
+          git diff --cached --quiet && exit 0
+          git commit -m "机构持仓 $(date -u +%Y-%m-%dT%H:%MZ)"
+          for i in 1 2 3; do git pull --rebase --autostash -X theirs && git push && exit 0; git rebase --abort || true; sleep 5; done
+          exit 1
+      - name: 提醒（默认只打印）
+        env:
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
-        run: python scripts/institutional_watch.py ${{ vars.INSTITUTIONAL_ALERT_SEND == '1' && '--send' || '' }}
-      - name: 提交（已取到的数据和提醒去重记录都要存）
+        run: python scripts/institutional_watch.py --stage alert ${{ vars.INSTITUTIONAL_ALERT_SEND == '1' && '--send' || '' }}
+      - name: 提交提醒记录
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898341+github-actions[bot]@users.noreply.github.com"

@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import io
 import json
+import math
 import os
 import re
 import tempfile
@@ -60,20 +61,39 @@ def write_json(path: Path, obj) -> None:
 def parse_cover(xml: bytes) -> dict:
     root = ET.fromstring(xml)
     first = lambda tag: sm._find(root, tag)  # noqa: E731
-    total = first("tableEntryTotal")
     return {"amendment": first("amendmentType") or "", "report_type": first("reportType") or "",
-            "entry_total": int(total) if total and total.isdigit() else None, "value_total": sm._f(first("tableValueTotal")) or None}
+            "entry_total": int(number(first("tableEntryTotal"), "封面行数")), "value_total": number(first("tableValueTotal"), "封面金额合计")}
+
+
+def number(text, what: str) -> float:
+    """只接受非负有限数；缺失、NaN、无穷大、负数和非数字一律报错，不当成 0。"""
+    raw = str(text or "").strip().replace(",", "")
+    if not re.fullmatch(r"\d+(\.\d+)?", raw) or not math.isfinite(float(raw)):
+        raise ValueError(f"{what}缺失或非法")
+    return float(raw)
 
 
 def parse_table(xml: bytes) -> list[dict]:
+    """任何一行不合格就整份拒绝：宁可沿用旧快照，也不漏行或合并错行造成假清仓。"""
     rows = []
     for r in sm._xml_rows(ET.fromstring(xml), "infoTable"):
-        cusip = (r.get("cusip") or "").strip().upper().zfill(9)
-        if not re.fullmatch(r"[0-9A-Z]{9}", cusip) or not r.get("value") or not r.get("sshPrnamt"):
-            raise ValueError("持仓行缺 CUSIP、市值或股数")          # 宁可整份不用，也不漏行造成假清仓
-        rows.append({"cusip": cusip, "issuer": r.get("nameOfIssuer", ""), "title": r.get("titleOfClass", ""), "value": float(r["value"].replace(",", "")),
-                     "shares": float(r["sshPrnamt"].replace(",", "")), "share_type": r.get("sshPrnamtType", "SH"), "put_call": r.get("putCall", "")})
+        cusip, pc, kind = (r.get("cusip") or "").strip().upper(), (r.get("putCall") or "").strip().upper(), (r.get("sshPrnamtType") or "").strip().upper()
+        if not re.fullmatch(r"[0-9A-Z]{9}", cusip) or cusip == "0" * 9:      # 不补零、不猜：缺的 CUSIP 补成 000000000 会把不同证券并在一起
+            raise ValueError("持仓行 CUSIP 缺失或非法")
+        if pc not in ("", "PUT", "CALL") or kind not in ("SH", "PRN"):
+            raise ValueError("持仓行 Put/Call 或数量类型非法")
+        rows.append({"cusip": cusip, "issuer": r.get("nameOfIssuer", ""), "title": r.get("titleOfClass", ""), "value": number(r.get("value"), "市值"),
+                     "shares": number(r.get("sshPrnamt"), "股数"), "share_type": kind, "put_call": pc})
     return rows
+
+
+def check_totals(f: dict) -> None:
+    """行数必须等于封面；金额合计最多差每行 1 个单位（四舍五入）。"""
+    n, total = len(f["rows"]), sum(r["value"] for r in f["rows"])
+    if not n or n != f["entry_total"]:
+        raise ValueError(f"封面写 {f['entry_total']} 行，解析到 {n} 行")
+    if abs(total - f["value_total"]) > n:
+        raise ValueError(f"封面金额合计 {f['value_total']:.0f}，逐行合计 {total:.0f}")
 
 
 def fetch_filing(cik: int, meta: dict) -> dict:
@@ -84,8 +104,7 @@ def fetch_filing(cik: int, meta: dict) -> dict:
     if not cover or len(tables) != 1:
         raise ValueError(f"文件结构异常：封面 {bool(cover)}，持仓表 {len(tables)} 个")
     f = {**meta, "cik": cik, **parse_cover(sm._get(f"{base}/{cover}").content), "rows": parse_table(sm._get(f"{base}/{tables[0]}").content), "fetched": now_iso()}
-    if not f["rows"] or f["entry_total"] is not None and f["entry_total"] != len(f["rows"]):
-        raise ValueError(f"封面写 {f['entry_total']} 行，解析到 {len(f['rows'])} 行")
+    check_totals(f)
     return f
 
 
@@ -96,53 +115,76 @@ def recent(cik: int) -> list[dict]:
 
 
 def event_of(inst: str, cik: int, m: dict) -> dict:
-    return {"inst": inst, "form": m["form"], "accession": m["accession"], "filed": m["filed"], "accepted": m["accepted"], "issuer": "",
+    return {"inst": inst, "cik": cik, "form": m["form"], "accession": m["accession"], "filed": m["filed"], "accepted": m["accepted"], "issuer": "", "status": "PENDING",
             "url": f"https://www.sec.gov/Archives/edgar/data/{cik}/{m['accession'].replace('-', '')}/{m['accession']}-index.htm"}
 
 
-def event_subject(html: str) -> tuple[str, int | None]:
-    """13D/G 的标的公司（SEC 索引页的 “Subject”）名称和 CIK；取不到留空，不猜。"""
-    m = re.search(r'companyName">\s*([^<]+?)\s*\(Subject\)(.{0,400})', html, re.I | re.S)
-    if not m:
-        return "", None
-    cik = re.search(r"CIK=0*(\d+)", m.group(2))
-    return unescape(m.group(1)).strip(), int(cik.group(1)) if cik else None
+def event_parties(html: str) -> dict[str, list[tuple[str, int]]]:
+    """SEC 索引页列出的当事人：subject（标的公司）和 filer（申报人），各为 [(名称, CIK)]。"""
+    out: dict[str, list] = {"subject": [], "filer": []}
+    for block in re.split(r'class="companyName"', html)[1:]:
+        m = re.match(r"[^>]*>\s*([^<]+?)\s*\((Subject|Filed by)\)", block, re.I)
+        cik = re.search(r"CIK=0*(\d+)", block)
+        if m and cik:
+            out["subject" if m.group(2).lower() == "subject" else "filer"].append((unescape(m.group(1)).strip(), int(cik.group(1))))
+    return out
 
 
-def collect_sec(data: Path, quarters: list[str]) -> tuple[list[dict], list[dict], list[str]]:
-    """返回（全部可用申报, 13D/G 事件, 错误）。一家失败不影响其他家；已缓存的申报始终保留。"""
-    folder, errors, broken = data / "filings", [], []
+def event_status(parties: dict, own: set[int]) -> tuple[str, str]:
+    """（状态, 标的名称）。VERIFIED = 机构确实是申报人、标的是别的公司；ABOUT_SELF = 别人申报持有该机构自己的股票；其余待核。"""
+    subject, filer = parties["subject"], {c for _, c in parties["filer"]}
+    if len(subject) != 1:
+        return "PENDING", ""
+    name, cik = subject[0]
+    if cik in own:
+        return "ABOUT_SELF", name
+    return ("VERIFIED", name) if filer & own else ("PENDING", name)
+
+
+def issue(stage: str, message: str, inst: str | None = None, period: str | None = None, cik: int | None = None, accession: str | None = None) -> dict:
+    return {"stage": stage, "inst": inst, "period": period, "cik": cik, "accession": accession, "message": message}
+
+
+def collect_sec(data: Path, quarters: list[str]) -> tuple[list[dict], list[dict], list[dict]]:
+    """返回（全部可用申报, 13D/G 事件, 问题清单）。
+    问题按机构和季度结构化：DIRECTORY 目录没读到、RELATED 关联主体情况不明、FILING 单份申报没解析成功——这三类都意味着该机构当前状态未确认。
+    一家失败不影响其他家；已缓存的申报始终保留。"""
+    folder, issues, broken = data / "filings", [], []
     cached = {p.stem: read_json(p, {}) for p in sorted(folder.glob("*.json"))} if folder.exists() else {}
     events = {e["accession"]: e for e in read_json(data / "events.json", [])}
     for key, inst in core.INSTITUTIONS.items():
-        for cik in [e["cik"] for e in inst["entities"]] + inst.get("watch", []):
+        watched = inst.get("watch", [])
+        for cik in [e["cik"] for e in inst["entities"]] + watched:
             try:
                 metas = recent(cik)
             except Exception as e:  # noqa: BLE001
-                errors.append(f"{inst['name']}（CIK {cik}）目录：{type(e).__name__}")
+                issues.append(issue("RELATED" if cik in watched else "DIRECTORY", f"SEC 目录没读到（{type(e).__name__}）", key, cik=cik))
                 continue
             for m in metas:
-                if m["form"].startswith("13F-HR") and m["period"] in quarters and m["accession"] not in cached and cik not in inst.get("watch", []):
+                if m["form"].startswith("13F-HR") and cik in watched:
+                    if m["period"] >= quarters[0]:
+                        issues.append(issue("RELATED", f"关联主体也报了 {m['period']} 持仓，需人工核对是否重复", key, m["period"], cik, m["accession"]))
+                elif m["form"].startswith("13F-HR") and m["period"] in quarters and m["accession"] not in cached:
                     try:
                         cached[m["accession"]] = f = fetch_filing(cik, {**m, "inst": key})
                         write_json(folder / f"{m['accession']}.json", f)
                     except Exception as e:  # noqa: BLE001
-                        errors.append(f"{inst['name']} {m['accession']}：{type(e).__name__} {str(e)[:80] if isinstance(e, ValueError) else ''}")
+                        cached.pop(m["accession"], None)
+                        why = str(e)[:80] if isinstance(e, ValueError) else type(e).__name__
+                        issues.append(issue("FILING", f"{m['form']} 没解析成功：{why}", key, m["period"], cik, m["accession"]))
                         broken.append({**m, "inst": key, "cik": cik, "rows": [], "error": True})
-                elif m["form"].startswith("13F-HR") and cik in inst.get("watch", []) and m["period"] >= quarters[0]:
-                    errors.append(f"{inst['name']}：关联主体 CIK {cik} 也报了 {m['period']} 持仓，需人工核对是否重复")
-                elif re.match(r"(SC|SCHEDULE) 13[DG]", m["form"]) and m["filed"] >= quarters[-1] and m["accession"] not in events:
-                    ev = event_of(key, cik, m)
-                    try:
-                        ev["issuer"], subject = event_subject(sm._get(ev["url"]).text)
-                        ev["about_self"] = subject in [e["cik"] for e in inst["entities"]]   # 别人申报持有该机构自己的股票，不是它的操作
-                    except Exception:  # noqa: BLE001  标的取不到不影响事件本身
-                        pass
-                    events[ev["accession"]] = ev
+                elif re.match(r"(SC|SCHEDULE) 13[DG]", m["form"]) and m["filed"] >= quarters[-1]:
+                    events.setdefault(m["accession"], event_of(key, cik, m))
+        own = {e["cik"] for e in inst["entities"]} | set(watched)
+        for ev in [e for e in events.values() if e["inst"] == key and e["status"] == "PENDING"]:      # 没核实身份的每次都重试
+            try:
+                ev["status"], ev["issuer"] = event_status(event_parties(sm._get(ev["url"]).text), own)
+            except Exception as e:  # noqa: BLE001
+                print(f"[待核] {inst['name']} {ev['accession']}：{type(e).__name__}")
     ev = sorted(events.values(), key=lambda e: (e["filed"], e["accession"]), reverse=True)
     if ev:
         write_json(data / "events.json", ev)
-    return list(cached.values()) + broken, ev, errors
+    return list(cached.values()) + broken, ev, issues
 
 
 # ---------------------------------------------------------------- 季末参考价和代码（SEC FTD 文件）
@@ -162,8 +204,18 @@ def parse_ftd(blob: bytes, wanted: set[str], until: str) -> dict[str, list]:
     return out
 
 
-def collect_prices(data: Path, filings: list[dict]) -> tuple[dict, list[str]]:
-    prices, errors = read_json(data / "prices.json", {}), []
+_blobs: dict[str, bytes] = {}
+
+
+def ftd_blob(period: str) -> bytes:
+    """一次运行里同一季度的 FTD 文件只下载一次。"""
+    if period not in _blobs:
+        _blobs[period] = sm._get(FTD.format(period[:7].replace("-", ""))).content
+    return _blobs[period]
+
+
+def collect_prices(data: Path, filings: list[dict]) -> tuple[dict, list[dict]]:
+    prices, issues = read_json(data / "prices.json", {}), []
     need: dict[str, set] = {}
     for f in filings:
         need.setdefault(f["period"], set()).update(r["cusip"] for r in f.get("rows") or [])
@@ -173,15 +225,27 @@ def collect_prices(data: Path, filings: list[dict]) -> tuple[dict, list[str]]:
         if not todo:
             continue
         try:
-            got = parse_ftd(sm._get(FTD.format(period[:7].replace("-", ""))).content, todo, period.replace("-", ""))
+            got = parse_ftd(ftd_blob(period), todo, period.replace("-", ""))
         except Exception as e:  # noqa: BLE001
-            errors.append(f"季末参考价 {period}：{type(e).__name__}")
+            issues.append(issue("PRICES", f"季末参考价没读到（{type(e).__name__}）", period=period))
             continue
         prices.setdefault(period, {}).update({c: got.get(c) for c in todo})
         changed = True
     if changed:
         write_json(data / "prices.json", prices)
-    return prices, errors
+    return prices, issues
+
+
+def references(root: Path, filings: list[dict], prices: dict) -> tuple[dict, dict, dict]:
+    """核对单位和拆并股要用的三样：{季度: {CUSIP: 季末价}}、复权价、代码表。"""
+    need: dict[str, set] = {}
+    for f in filings:
+        need.setdefault(f["period"], set()).update(r["cusip"] for r in f["rows"])
+    ref = focus_prices(root, need)
+    for p, v in prices.items():
+        ref.setdefault(p, {}).update({c: x for c, x in v.items() if x and x[1]})
+    tickers = ticker_map(ref)
+    return {p: {c: x[1] for c, x in v.items()} for p, v in ref.items()}, adjusted_prices(root, tickers, need), tickers
 
 
 def focus_prices(root: Path, periods) -> dict[str, dict[str, list]]:
@@ -253,16 +317,21 @@ def parse_psh_page(html: str) -> list[dict]:
     return out
 
 
+SECTORS = {"communication services", "consumer discretionary", "consumer staples", "energy", "financials", "health care", "industrials",
+           "information technology", "materials", "real estate", "utilities"}
+
+
 def parse_fact_sheet(text: str, known: set[str]) -> list[str]:
-    """月报的持仓公司名单。必须能和 13F 里的公司名大部分对上才采用，否则返回空，让人看原文。"""
-    m = re.search(r"Portfolio Company Holdings.*?\n(.+?)(?=Board of Directors|Corporate Advisors|Company Secretary|Performance)", text, re.S)
-    names = [re.sub(r"\s+", " ", x).strip(" •\u2022*") for x in (m.group(1).splitlines() if m else [])]
-    names = [x for x in names if 3 < len(x) < 70 and re.search(r"[A-Za-z]{3}", x)]
+    """月报的持仓公司名单（一行公司名、一行行业）。必须能和 13F 里的公司名大部分对上才采用，否则返回空，让人看原文。"""
+    m = re.search(r"portfolio company holdings[^\n]*\n(.+?)(?=board of directors|corporate advisors|company secretary)", text, re.S | re.I)
+    names = [re.sub(r"\s+", " ", x).strip(" •*") for x in (m.group(1).splitlines() if m else [])]
+    names = [x for x in names if 3 < len(x) < 70 and re.search(r"[A-Za-z]{3}", x) and x.lower() not in SECTORS]
     hit = [x for x in names if any(core._norm(x)[:7] == k[:7] for k in known)]
     return names if len(names) >= 5 and len(hit) / len(names) >= 0.6 else []
 
 
-def collect_psh(data: Path, known: set[str]) -> tuple[dict, list[str]]:
+def collect_psh(data: Path, known: set[str], today: str) -> tuple[dict, list[dict]]:
+    """sheets[网址] = {status, names, checked}。只有 OK 才算核实成功并停止重试；FAILED（没读到）每次重试，UNPARSED（对不上）每天重试一次。"""
     import requests
 
     old = read_json(data / "psh.json", {"docs": [], "sheets": {}})
@@ -274,20 +343,23 @@ def collect_psh(data: Path, known: set[str]) -> tuple[dict, list[str]]:
         if not docs:
             raise ValueError("清单为空")
     except Exception as e:  # noqa: BLE001
-        return old, [f"PSH 官方资料页：{type(e).__name__}"]
-    have = {d["url"] for d in docs}
+        return old, [issue("PSH", f"PSH 官方资料页没读到（{type(e).__name__}）")]
+    have, issues = {d["url"] for d in docs}, []
     out = {"docs": docs + [d for d in old["docs"] if d["url"] not in have], "sheets": dict(old["sheets"])}
     for d in [d for d in docs if d["kind"] == "月报"][:2]:
-        if d["url"] in out["sheets"]:
+        before = out["sheets"].get(d["url"], {})
+        if before.get("status") == "OK" or before.get("status") == "UNPARSED" and before.get("checked") == today:
             continue
         try:
             from pypdf import PdfReader
 
             r = get(d["url"])
             r.raise_for_status()
-            out["sheets"][d["url"]] = parse_fact_sheet("\n".join(p.extract_text() or "" for p in PdfReader(io.BytesIO(r.content)).pages), known)
+            names = parse_fact_sheet("\n".join(p.extract_text() or "" for p in PdfReader(io.BytesIO(r.content)).pages), known)
+            out["sheets"][d["url"]] = {"status": "OK" if names else "UNPARSED", "names": names, "checked": today}
         except Exception as e:  # noqa: BLE001
-            print(f"[PSH] 月报未解析：{type(e).__name__}")
+            out["sheets"][d["url"]] = {"status": "FAILED", "names": [], "checked": today}
+            issues.append(issue("PSH", f"月报没读到（{type(e).__name__}）：{d['title']}"))
     if out != old:
         write_json(data / "psh.json", out)
-    return out, []
+    return out, issues

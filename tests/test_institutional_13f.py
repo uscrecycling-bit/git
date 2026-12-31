@@ -89,7 +89,8 @@ def test_options_separate_from_stock_and_from_each_other():
     b = core.build([filing(Q2, prev), filing(Q3, BASE + [row("AAA000001", 100, put_call="CALL")])], PRICES)
     assert actions(b) == {"AAA000001|CALL": "CUT", "AAA000001|PUT": "EXIT"}
     assert core.counts(b["changes"], False)["CUT"] == 0 and core.counts(b["changes"], True)["CUT"] == 1
-    assert "退出披露" in core.alert_text(b["changes"][-1:], [], "https://x") and "标的股" in core.alert_text(b["changes"][-1:], [], "https://x")
+    text, shown = core.alert_text([{**b["changes"][-1], "id": "x", "url": "https://u"}], [], [], "https://x")
+    assert "退出披露" in text and "标的股" in text and shown == {"x"}
 
 
 def test_split_adjusted_with_price_evidence_else_review():
@@ -128,16 +129,35 @@ def test_consensus_needs_two_institutions_and_keeps_options_apart():
 
 COVER = b"""<edgarSubmission xmlns="u"><formData><coverPage><reportType>13F HOLDINGS REPORT</reportType><amendmentInfo><amendmentType>NEW HOLDINGS</amendmentType>
 </amendmentInfo></coverPage><summaryPage><tableEntryTotal>1</tableEntryTotal><tableValueTotal>1000</tableValueTotal></summaryPage></formData></edgarSubmission>"""
-TABLE = b"""<informationTable xmlns="u"><infoTable><nameOfIssuer>APPLE INC</nameOfIssuer><titleOfClass>COM</titleOfClass><cusip>37833100</cusip><value>1000</value>
+TABLE = b"""<informationTable xmlns="u"><infoTable><nameOfIssuer>APPLE INC</nameOfIssuer><titleOfClass>COM</titleOfClass><cusip>037833100</cusip><value>1000</value>
 <shrsOrPrnAmt><sshPrnamt>10</sshPrnamt><sshPrnamtType>SH</sshPrnamtType></shrsOrPrnAmt><putCall>Call</putCall></infoTable></informationTable>"""
 
 
-def test_xml_parsing_and_bad_rows_rejected():
-    assert col.parse_cover(COVER)["amendment"] == "NEW HOLDINGS" and col.parse_cover(COVER)["entry_total"] == 1
-    r = col.parse_table(TABLE)[0]
-    assert (r["cusip"], r["shares"], r["put_call"]) == ("037833100", 10, "Call")
+def test_xml_parsing():
+    c, r = col.parse_cover(COVER), col.parse_table(TABLE)[0]
+    assert (c["amendment"], c["entry_total"], c["value_total"]) == ("NEW HOLDINGS", 1, 1000)
+    assert (r["cusip"], r["shares"], r["put_call"]) == ("037833100", 10, "CALL")
+
+
+@pytest.mark.parametrize("old,new", [
+    (b"<cusip>037833100</cusip>", b""), (b"<cusip>037833100</cusip>", b"<cusip></cusip>"), (b"037833100", b"37833100"), (b"037833100", b"000000000"),
+    (b"037833100", b"03783310!"), (b"<value>1000</value>", b""), (b"<value>1000</value>", b"<value>NaN</value>"), (b"<value>1000</value>", b"<value>inf</value>"),
+    (b"<value>1000</value>", b"<value>-5</value>"), (b"<sshPrnamt>10</sshPrnamt>", b"<sshPrnamt>1e999</sshPrnamt>"), (b"<putCall>Call</putCall>", b"<putCall>Straddle</putCall>"),
+    (b"<sshPrnamtType>SH</sshPrnamtType>", b"")])
+def test_bad_rows_reject_whole_filing(old, new):
+    assert old in TABLE
     with pytest.raises(ValueError):
-        col.parse_table(TABLE.replace(b"<value>1000</value>", b""))
+        col.parse_table(TABLE.replace(old, new))
+
+
+def test_cover_count_and_value_must_agree():
+    ok = {"rows": [{"value": 10.0}, {"value": 20.0}], "entry_total": 2, "value_total": 31.0}
+    col.check_totals(ok)                                                     # 每行四舍五入差 1 以内
+    for bad in ({"entry_total": 3}, {"value_total": 40.0}, {"rows": []}):
+        with pytest.raises(ValueError):
+            col.check_totals({**ok, **bad})
+    with pytest.raises(ValueError):
+        col.parse_cover(COVER.replace(b"<tableValueTotal>1000</tableValueTotal>", b""))
 
 
 class Resp:
@@ -176,9 +196,62 @@ def test_ftd_uses_last_price_up_to_quarter_end():
     assert col.parse_ftd(buf.getvalue(), {"AAA000001"}, "20260930") == {"AAA000001": ["AAA", 100.0, "20260930"]}
 
 
-def test_event_subject_distinguishes_own_stock():
-    html = '<span class="companyName">ACME CORP (Subject) <acronym>CIK</acronym>: <a href="/cgi-bin/browse-edgar?action=getcompany&amp;CIK=0000012345">x</a>'
-    assert col.event_subject(html) == ("ACME CORP", 12345) and col.event_subject("") == ("", None)
+def party(name, role, cik):
+    return (f'<span class="companyName">{name} ({role})\n <acronym title="Central Index Key">CIK</acronym>: '
+            f'<a href="/cgi-bin/browse-edgar?action=getcompany&amp;CIK={cik:010d}&amp;type=SCHEDULE">{cik:010d} (see all company filings)</a></span>')
+
+
+def test_13d_identity_filer_subject_unknown():
+    own = {1067983}
+    status = lambda *ps: core and col.event_status(col.event_parties("<div>" + "".join(party(*p) for p in ps)), own)  # noqa: E731
+    assert status(("ACME CORP", "Subject", 12345), ("BERKSHIRE", "Filed by", 1067983)) == ("VERIFIED", "ACME CORP")
+    assert status(("BERKSHIRE", "Subject", 1067983), ("BUFFETT", "Filed by", 315090)) == ("ABOUT_SELF", "BERKSHIRE")
+    assert status(("ACME CORP", "Subject", 12345), ("SOMEONE", "Filed by", 777))[0] == "PENDING"      # 申报人不是这家机构
+    assert status(("ACME CORP", "Subject", 12345))[0] == "PENDING" and status()[0] == "PENDING"
+
+
+@pytest.fixture
+def sec(monkeypatch):
+    """假 SEC：dirs = {cik: 目录}，pages = {网址结尾: 内容或异常}。"""
+    env = {"dirs": {}, "html": {}}
+    ciks = [e["cik"] for i in core.INSTITUTIONS.values() for e in i["entities"]] + [1079114]
+
+    def recent(cik):
+        d = env["dirs"].get(cik, [])
+        if isinstance(d, Exception):
+            raise d
+        return d
+
+    def get(url):
+        x = env["html"].get(url.rsplit("/", 1)[-1], requests.Timeout())
+        if isinstance(x, Exception):
+            raise x
+        return Resp(text=x)
+    monkeypatch.setattr(col, "recent", recent)
+    monkeypatch.setattr(sm, "_get", get)
+    env["ciks"] = ciks
+    return env
+
+
+def meta(form, acc, period="", filed="2026-12-01"):
+    return {"form": form, "accession": acc, "filed": filed, "period": period, "accepted": filed + "T21:00:00.000Z", "doc": ""}
+
+
+def test_event_stays_pending_until_identity_confirmed(sec, tmp_path):
+    sec["dirs"][1067983] = [meta("SCHEDULE 13G/A", "a-1"), meta("SC 13D", "a-2")]
+    _, ev, issues = col.collect_sec(tmp_path, [Q3, Q2])
+    assert {e["status"] for e in ev} == {"PENDING"} and issues == []
+    sec["html"] = {"a-1-index.htm": party("ACME", "Subject", 5) + party("BRK", "Filed by", 1067983), "a-2-index.htm": party("BRK", "Subject", 1067983) + party("X", "Filed by", 9)}
+    _, ev, _ = col.collect_sec(tmp_path, [Q3, Q2])
+    assert {e["accession"]: e["status"] for e in ev} == {"a-1": "VERIFIED", "a-2": "ABOUT_SELF"}
+
+
+def test_issues_are_structured_by_institution_and_quarter(sec, tmp_path, monkeypatch):
+    sec["dirs"] = {1536411: requests.Timeout(), 1079114: requests.Timeout(), 1656456: [meta("13F-HR", "b-1", Q3)]}
+    monkeypatch.setattr(col, "fetch_filing", lambda cik, m: (_ for _ in ()).throw(ValueError("持仓行 CUSIP 缺失或非法")))
+    fs, _, issues = col.collect_sec(tmp_path, [Q3, Q2])
+    assert [(i["inst"], i["stage"], i["period"]) for i in issues] == [("duquesne", "DIRECTORY", None), ("appaloosa", "FILING", Q3), ("greenlight", "RELATED", None)]
+    assert fs[0]["error"] and not (tmp_path / "filings").exists()
 
 
 def test_psh_page_and_fact_sheet_gate():
@@ -186,70 +259,170 @@ def test_psh_page_and_fact_sheet_gate():
     d = col.parse_psh_page(html)
     assert (d[0]["date"], d[0]["kind"]) == ("2026-12-14", "月报")
     names = ["Alcon Inc.", "Netflix, Inc.", "Uber Technologies, Inc.", "Visa Inc.", "Microsoft Corporation"]
-    text = "Portfolio Company Holdings (7)\n" + "\n".join(names) + "\nBoard of Directors\n"
+    # 真实版式：标题全大写带脚注号，公司名和行业各占一行
+    text = "PORTFOLIO COMPANY HOLDINGS (7)\n" + "\n".join(f"{n}\nFinancials" for n in names) + "\nBOARD OF DIRECTORS\nJane Doe\n"
     assert col.parse_fact_sheet(text, {core._norm(x) for x in ("ALCON AG", "NETFLIX INC.", "UBER TECHNOLOGIES INC", "VISA INC", "MICROSOFT CORP")}) == names
     assert col.parse_fact_sheet(text, {"SOMETHINGELSE"}) == []
+
+
+def test_psh_sheet_failed_retries_unparsed_daily_ok_stops(tmp_path, monkeypatch):
+    pypdf = pytest.importorskip("pypdf")
+    url = "https://assets.pershingsquareholdings.com/PSH-Fact-Sheet-November-2026.pdf"
+    calls, mode = [], {"v": "fail", "names": []}
+
+    def get(u, **k):
+        if u != url:
+            return Resp(text=f'Dec 14, 2026 <a href="{url}">')
+        calls.append(u)
+        return Resp(500 if mode["v"] == "fail" else 200, content=b"x")
+    monkeypatch.setattr(requests, "get", get)
+    monkeypatch.setattr(pypdf, "PdfReader", lambda b: type("P", (), {"pages": []})())
+    monkeypatch.setattr(col, "parse_fact_sheet", lambda t, k: mode["names"])
+    go = lambda day: col.collect_psh(tmp_path, set(), day)  # noqa: E731
+    out, issues = go("d1")
+    assert out["sheets"][url]["status"] == "FAILED" and issues[0]["stage"] == "PSH" and issues[0]["inst"] is None
+    mode["v"] = "ok"
+    out, issues = go("d1")
+    assert out["sheets"][url]["status"] == "UNPARSED" and issues == [] and len(calls) == 2
+    go("d1")
+    assert len(calls) == 2
+    mode["names"] = ["A"]
+    assert go("d2")[0]["sheets"][url]["status"] == "OK"
+    go("d3")
+    assert len(calls) == 3
 
 
 # ---------------------------------------------------------------- 整条流程
 
 @pytest.fixture
 def flow(tmp_path, monkeypatch):
-    """假采集层：filings / errors 可在测试里改。"""
-    env = {"filings": [filing(Q2, BASE), filing(Q3, BASE)], "errors": [], "sent": []}
-    monkeypatch.setattr(watch.col, "collect_sec", lambda data, q: (json.loads(json.dumps(env["filings"])), [], list(env["errors"])))
+    """假采集层：filings / issues / events / docs 可在测试里改。"""
+    env = {"filings": [filing(Q2, BASE), filing(Q3, BASE)], "issues": [], "events": [], "docs": [], "sent": []}
+    monkeypatch.setattr(watch.col, "collect_sec", lambda data, q: (json.loads(json.dumps(env["filings"])), env["events"], list(env["issues"])))
     monkeypatch.setattr(watch.col, "collect_prices", lambda data, f: ({p: {c: ["", x, ""] for c, x in PX.items()} for p in (Q2, Q3)}, []))
-    monkeypatch.setattr(watch.col, "collect_psh", lambda data, known: ({"docs": [], "sheets": {}}, []))
+    monkeypatch.setattr(watch.col, "collect_psh", lambda data, known, today: ({"docs": env["docs"], "sheets": {}}, []))
     monkeypatch.setattr(watch, "send_discord", lambda text, dry_run=True: env["sent"].append((dry_run, text)) or env.get("ok", True))
     env["run"] = lambda **k: watch.run(tmp_path, today=date(2026, 12, 31), **k)
-    env["page"], env["state"] = tmp_path / "docs/institutional_holdings.json", tmp_path / "data/institutional_13f/state.json"
+    p, q = tmp_path / "docs/institutional_holdings.json", tmp_path / "data/institutional_13f/state.json"
+    env["page"], env["state"] = (lambda: json.loads(p.read_text())), (lambda: json.loads(q.read_text()))
+    env["bytes"] = lambda: (p.read_bytes(), q.read_bytes())
+    env["card"] = lambda k: next(i for i in env["page"]()["institutions"] if i["key"] == k)
     return env
 
 
+def restated(extra, acc="r"):
+    return filing(Q3, BASE + extra, acc=acc, form="13F-HR/A", amendment="RESTATEMENT", filed="2026-12-01")
+
+
+TIMEOUT = col.issue("DIRECTORY", "SEC 目录没读到（Timeout）", "duquesne", cik=1536411)
+
+
 def test_baseline_silent_then_one_alert_then_dedup_after_restart(flow):
-    assert flow["run"]() == 0 and flow["sent"] == []
-    before = flow["page"].read_bytes(), flow["state"].read_bytes()
-    assert flow["run"]() == 0 and (flow["page"].read_bytes(), flow["state"].read_bytes()) == before      # 无变化：文件一个字节都不改
-    flow["filings"].append(filing(Q3, BASE + [row("DDD000004", 9)], acc="r", form="13F-HR/A", amendment="RESTATEMENT", filed="2026-12-01"))
-    flow["run"]()
-    assert len(flow["sent"]) == 1 and flow["sent"][0][0] is True and "新建仓：0 → 9 股" in flow["sent"][0][1]
-    flow["run"]()
+    assert flow["run"](send=True) == 0 and flow["sent"] == []
+    before = flow["bytes"]()
+    assert flow["run"](send=True) == 0 and flow["bytes"]() == before          # 无变化：文件一个字节都不改
+    flow["filings"].append(restated([row("DDD000004", 9)]))
+    flow["run"](send=True)
+    assert len(flow["sent"]) == 1 and "新建仓：0 → 9 股" in flow["sent"][0][1]
+    flow["run"](send=True)
     assert len(flow["sent"]) == 1
+
+
+def test_dry_run_is_not_delivery_and_resume_sends_once(flow):
+    """复核复现：预览后开启发送，实际请求为 0。"""
+    flow["run"]()
+    flow["filings"].append(restated([row("DDD000004", 9)]))
+    flow["run"]()
+    flow["run"]()
+    assert [dry for dry, _ in flow["sent"]] == [True] and flow["state"]()["sent"] == {} and len(flow["state"]()["previewed"]) == 1
+    flow["run"](send=True)
+    flow["run"](send=True)
+    assert [dry for dry, _ in flow["sent"]] == [True, False] and "暂停期间" in flow["sent"][1][1]
+    assert list(flow["state"]()["sent"].values()) == ["listed"] and flow["state"]()["previewed"] == {}
 
 
 def test_failed_send_is_retried(flow):
     flow["run"]()
-    flow["filings"].append(filing(Q3, BASE + [row("DDD000004", 9)], acc="r", form="13F-HR/A", amendment="RESTATEMENT", filed="2026-12-01"))
+    flow["filings"].append(restated([row("DDD000004", 9)]))
     flow["ok"] = False
     flow["run"](send=True)
+    assert flow["state"]()["sent"] == {}
     flow["ok"] = True
     flow["run"](send=True)
     flow["run"](send=True)
-    assert len(flow["sent"]) == 2 and all(not dry for dry, _ in flow["sent"])
+    assert len(flow["sent"]) == 2
 
 
-def test_failure_keeps_last_valid_page_and_reports_once(flow):
+def test_directory_failure_marks_stale_and_blocks_alert_and_consensus(flow):
+    """复核复现：目录 Timeout 时 run 返回 1 而 stale=false。"""
+    two = {"inst": "appaloosa", "cik": 1656456}
+    add = [row("DDD000004", 9)]
+    flow["filings"] = [filing(Q2, BASE), filing(Q3, BASE + add), filing(Q2, BASE, **two), filing(Q3, BASE + add, **two)]
+    flow["run"](send=True)
+    good = flow["page"]()
+    assert len(good["consensus"][Q3]) == 1 and flow["card"]("duquesne")["stale"] is False
+    flow["issues"] = [TIMEOUT]
+    flow["filings"].append(restated([*add, row("EEE000005", 5)]))
+    assert flow["run"](send=True) == 1
+    now, card = flow["page"](), flow["card"]("duquesne")
+    assert now["rows"] == good["rows"] and card["stale"] and card["blocked"] == [Q3] and card["issues"] == [TIMEOUT["message"]]
+    assert now["consensus"][Q3] == [] and flow["sent"] == [] and flow["card"]("appaloosa")["stale"] is False
+    flow["issues"] = []
+    assert flow["run"](send=True) == 0
+    assert flow["card"]("duquesne")["stale"] is False and len(flow["sent"]) == 1 and "Eee Inc 新建仓" in flow["sent"][0][1]
+
+
+def test_first_run_without_data_is_unavailable_and_baselined_later(flow):
+    keep, flow["filings"], flow["issues"] = flow["filings"], [], [TIMEOUT]
+    flow["run"](send=True)
+    assert flow["card"]("duquesne")["latest"] is None and flow["card"]("duquesne")["stale"] is True
+    flow["filings"], flow["issues"] = keep[:1] + [filing(Q3, BASE + [row("DDD000004", 9)])], []
+    flow["run"](send=True)
+    assert flow["sent"] == [] and "duquesne" in flow["state"]()["insts"]
+
+
+def test_filing_failure_keeps_last_valid_page_and_reports_once(flow):
     flow["run"]()
-    good = json.loads(flow["page"].read_text())
-    flow["filings"].append(filing(Q3, [], acc="x", form="13F-HR/A", filed="2026-12-02", error=True))
-    flow["errors"] = ["Duquesne x：Timeout"]
-    assert flow["run"]() == 1
-    now = json.loads(flow["page"].read_text())
-    assert now["rows"] == good["rows"] and now["institutions"][0]["stale"] is True
+    good = flow["page"]()
+    flow["filings"].append(filing(Q2, [], acc="x", form="13F-HR/A", filed="2026-12-02", error=True))
+    flow["issues"] = [col.issue("FILING", "没解析成功", "duquesne", Q2, 1536411, "x")]
+    assert flow["run"](send=True) == 1
+    assert flow["page"]()["rows"] == good["rows"] and flow["card"]("duquesne")["blocked"] == [Q2, Q3]
     for _ in range(10):
-        flow["run"]()
+        flow["run"](send=True)
     assert sum("连续失败" in t for _, t in flow["sent"]) == 1
-    page = flow["page"].read_bytes()
-    flow["filings"] = []
-    flow["run"]()
-    assert flow["page"].read_bytes() == page
 
 
-def test_alert_fits_discord_and_states_what_is_left():
-    cur = [row(f"Z{i:08d}", 100 + i) for i in range(80)]
-    b = core.build([filing(Q2, BASE), filing(Q3, BASE + cur)], PRICES)
-    text = core.alert_text([c for c in b["changes"] if c["action"] == "NEW"], [], watch.PAGE)
-    assert len(text) <= 1900 and "还有" in text and "不构成投资建议" in text
+def test_only_verified_events_alert(flow):
+    ev = {"inst": "duquesne", "cik": 1536411, "form": "SC 13G", "filed": "2026-12-05", "accepted": "", "issuer": "ACME", "url": "https://u"}
+    flow["run"](send=True)
+    flow["events"] = [{**ev, "accession": "p", "status": "PENDING", "issuer": ""}, {**ev, "accession": "s", "status": "ABOUT_SELF"}]
+    flow["run"](send=True)
+    assert flow["sent"] == [] and [e["accession"] for e in flow["page"]()["events"]] == ["p"]
+    flow["events"][0].update(status="VERIFIED", issuer="ACME")
+    flow["run"](send=True)
+    assert len(flow["sent"]) == 1 and "不等于买卖" in flow["sent"][0][1]
+
+
+def test_summary_counts_rest_and_page_has_every_item(flow):
+    flow["run"](send=True)
+    flow["filings"].append(restated([row(f"Z{i:08d}", 100 + i) for i in range(80)]))
+    flow["docs"] = []
+    flow["run"](send=True)
+    text, sent = flow["sent"][0][1], flow["state"]()["sent"]
+    listed = sum(v == "listed" for v in sent.values())
+    assert len(text) <= 1900 and len(sent) == 80 and 0 < listed < 80 and f"另有 {80 - listed} 条没有逐条列出" in text
+    page = flow["page"]()
+    assert {i.split("|")[3] for i in sent} == {r[5] for r in page["rows"] if r[1] == Q3 and r[7] == "NEW"}
+
+
+def test_official_docs_say_how_many_left(flow):
+    doc = lambda i: {"url": f"https://d/{i}", "title": f"T{i}", "date": "", "kind": "其他公告"}  # noqa: E731
+    flow["docs"] = [doc(0)]
+    flow["run"](send=True)
+    flow["docs"] = [doc(i) for i in range(9)]
+    flow["run"](send=True)
+    assert flow["sent"][0][1].count("https://d/") == 5 and "另有 3 条" in flow["sent"][0][1]
 
 
 def test_atomic_write_keeps_old_file(tmp_path):
@@ -260,14 +433,45 @@ def test_atomic_write_keeps_old_file(tmp_path):
     assert json.loads(p.read_text()) == {"a": 1} and list(tmp_path.iterdir()) == [p]
 
 
-def test_fund_changes_normalises_units_and_counts_everything(monkeypatch):
+@pytest.fixture
+def fund(monkeypatch):
     import pandas as pd
-    fs = {"q2": filing(Q2, BASE), "q3": filing(Q3, BASE + [row(f"Z{i:08d}", 100) for i in range(9)])}
-    fs = {k: {**f, "rows": [{**r, "value": r["value"] / 1000} for r in f["rows"]]} for k, f in fs.items()}
-    rec = pd.DataFrame([{"form": "13F-HR", "reportDate": p, "accessionNumber": a, "filingDate": fs[a]["filed"], "acceptanceDateTime": ""} for a, p in (("q3", Q3), ("q2", Q2))])
-    asked = []
-    monkeypatch.setattr(sm, "submissions", lambda cik: (asked.append(cik) or "X", rec))
-    monkeypatch.setattr(col, "fetch_filing", lambda cik, m: fs[m["accession"]])
-    monkeypatch.setattr(col, "focus_prices", lambda root, ps: {p: {c: ["", x, ""] for c, x in PX.items()} for p in ps})
+    env = {"asked": [], "px": PX, "fs": {}}
+
+    def rec():
+        return pd.DataFrame([{"form": "13F-HR", "reportDate": f["period"], "accessionNumber": a, "filingDate": f["filed"], "acceptanceDateTime": ""} for a, f in env["fs"].items()])
+    monkeypatch.setattr(sm, "submissions", lambda cik: (env["asked"].append(cik) or "X", rec()))
+    monkeypatch.setattr(col, "fetch_filing", lambda cik, m: {**env["fs"][m["accession"]], "cik": cik})
+    monkeypatch.setattr(col, "ftd_blob", lambda p: (_ for _ in ()).throw(requests.Timeout()))
+    monkeypatch.setattr(col, "read_json", lambda p, d: d)
+    monkeypatch.setattr(col, "focus_prices", lambda root, ps: {p: {c: ["", x, ""] for c, x in env["px"].items()} for p in ps})
+    return env
+
+
+def test_fund_changes_normalises_units_and_counts_everything(fund):
+    fs = {"q2": filing(Q2, BASE), "q3": filing(Q3, BASE + [row(f"Z{i:08d}", 100) for i in range(9)] + [row("SPL000005", 5, put_call="Call")])}
+    fund["fs"] = {k: {**f, "rows": [{**r, "value": r["value"] / 1000} for r in f["rows"]]} for k, f in fs.items()}
     c = sm.fund_changes(1336528)
-    assert asked == [2026053] and c["总市值"] == 170_000 + 9 * 1000 and c["只数"]["新建仓"] == 9 and len(c["新建仓"]) == 6 and len(c["全部"]["新建仓"]) == 9
+    assert fund["asked"] == [2026053] and c["总市值"] == pytest.approx(170_000 + 9 * 1000) and c["只数"]["新建仓"] == 9
+    assert len(c["新建仓"]) == 6 and len(c["全部"]["新建仓"]) == 9
+
+
+def test_fund_changes_without_reference_prices_gives_no_amounts(fund):
+    fund["fs"], fund["px"] = {"q2": filing(Q2, BASE), "q3": filing(Q3, BASE[:2])}, {}
+    c = sm.fund_changes(1)
+    assert "单位没核实" in c["错误"] and not {"总市值", "前五大", "全部"} & set(c)
+
+
+def _fund(quarter, **acts):
+    import pandas as pd
+    cols = ["nameOfIssuer", "title", "cusip", "kind"]
+    return {"季度": quarter, "全部": {k: pd.DataFrame(acts.get(k, []), columns=cols) for k in ("新建仓", "加仓", "减仓", "清仓")}}
+
+
+def test_old_report_consensus_same_quarter_unique_fund_and_share_class():
+    from scripts import smart_money
+    a, c = ("ALPHABET INC", "CL A", "A1", "STOCK"), ("ALPHABET INC", "CL C", "C1", "STOCK")
+    q, rows, skipped = smart_money.consensus([("甲", _fund(Q3, 加仓=[a, a, c])), ("乙", _fund(Q3, 减仓=[a])), ("丙", _fund(Q2, 加仓=[a]))])
+    got = {v["名称"]: (v["买"], v["卖"]) for v in rows}
+    assert q == Q3 and skipped == [f"丙（{Q2}）"]
+    assert got == {"Alphabet Inc（CL A） ⚖️分歧": (["甲"], ["乙"]), "Alphabet Inc（CL C）": (["甲"], [])}

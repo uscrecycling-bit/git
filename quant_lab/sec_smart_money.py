@@ -87,9 +87,8 @@ def holdings_13f(cik: int, acc: str) -> pd.DataFrame:
 
 
 def fund_changes(cik: int, top: int = 6) -> dict:
-    """最近两季正股对比。合并更正 / 补充申报（13F-HR/A），金额统一成美元；top 只限制列出的只数，“只数”是全部变动。"""
-    from pathlib import Path
-
+    """最近两季正股对比，和六大机构看板共用同一套核心：合并 13F-HR/A、核对金额单位、识别拆并股和换 CUSIP。
+    任一季不完整或单位没核实，就只返回“错误”，不给市值、排名和变动。top 只限制列出的只数，“只数”是全部变动。"""
     from quant_lab import institutional_13f as core
     from quant_lab import institutional_collect as col
 
@@ -99,38 +98,35 @@ def fund_changes(cik: int, top: int = 6) -> dict:
     periods = sorted(f["reportDate"].unique(), reverse=True)[:2]
     if len(periods) < 2:
         return {"名称": name, "错误": "13F 不足两期"}
-    if core.previous_quarter(periods[0]) != periods[1]:
-        return {"名称": name, "错误": f"缺少 {periods[0]} 的上一季申报，不比较"}
-    snaps = {}
-    refs = col.focus_prices(Path(__file__).resolve().parents[1], periods)
-    for p, v in col.read_json(col.DATA / "prices.json", {}).items():
-        if p in refs:
-            refs[p].update({c: x for c, x in v.items() if x and x[1]})
+    now, before = periods
+    if core.previous_quarter(now) != before:
+        return {"名称": name, "错误": f"缺少 {now} 的上一季申报，不比较"}
+    filings = [col.fetch_filing(cik, {"inst": "fund", "form": r["form"], "accession": r["accessionNumber"], "filed": r["filingDate"],
+                                      "period": r["reportDate"], "accepted": r["acceptanceDateTime"]})
+               for _, r in f[f["reportDate"].isin(periods)].iterrows()]
+    prices = col.read_json(col.DATA / "prices.json", {})
     for p in periods:
-        filings = []
-        for _, r in f[f["reportDate"] == p].iterrows():
-            filings.append(col.fetch_filing(cik, {"form": r["form"], "accession": r["accessionNumber"], "filed": r["filingDate"],
-                                                  "period": p, "accepted": r["acceptanceDateTime"]}))
-        eff = core.effective_snapshot(filings)
-        if not eff or not eff["complete"]:
-            return {"名称": name, "错误": f"{p} 持仓表不完整，不比较"}
-        h = core.aggregate(eff["rows"])
-        unit = core.unit_check(h, {c: v[1] for c, v in refs[p].items()})
-        snaps[p] = ({k: x for k, x in h.items() if x["kind"] not in core.OPTIONS}, unit, eff)   # 只看正股，不看期权
-    (now, unit, eff), (prev, unit0, _) = snaps[periods[0]], snaps[periods[1]]
-    for h, u in ((now, unit), (prev, unit0)):
-        for x in h.values():
-            x["value"] *= u["scale"] or 1
-    cols = ["nameOfIssuer", "value", "value_前", "shares", "shares_前", "股数变化%", "action"]
-    m = pd.DataFrame([[c["issuer"], c["value"], c["value_prev"], c["shares"], c["shares_prev"], c["chg_pct"], c["action"]]
-                      for c in core.compare(prev, now)], columns=cols)
+        wanted = {r["cusip"] for x in filings if x["period"] == p for r in x["rows"]} - set(prices.get(p, {}))
+        try:
+            prices.setdefault(p, {}).update(col.parse_ftd(col.ftd_blob(p), wanted, p.replace("-", "")) if wanted else {})
+        except Exception as e:  # noqa: BLE001  参考价读不到时用仓库已有的；还不够就按“单位未核实”处理
+            print(f"[13F] {p} 季末参考价没读到：{type(e).__name__}")
+    ref, adjusted, tickers = col.references(col.ROOT, filings, prices)
+    built = core.build(filings, ref, adjusted, tickers, {"fund": {"entities": [{"cik": cik}]}})
+    snap = built["snapshots"].get(("fund", now))
+    if not snap or snap["compare"] != "OK":
+        why = {"UNIT_UNVERIFIED": "金额单位没核实，不给市值、不判断变动", "INCOMPLETE": "申报不完整，不判断变动"}
+        return {"名称": name, "季度": now, "错误": why.get(snap["compare"] if snap else "", "持仓表不可用，不判断变动")}
+    m = pd.DataFrame([[c["issuer"], c["title"], c["cusip"], c["kind"], c["value"], c["value_prev"], c["shares"], c["shares_prev"], c["chg_pct"], c["action"]]
+                      for c in built["changes"] if c["period"] == now and c["kind"] not in core.OPTIONS],           # 只看正股，不看期权
+                     columns=["nameOfIssuer", "title", "cusip", "kind", "value", "value_前", "shares", "shares_前", "股数变化%", "action"])
     total = m["value"].sum()
     m["仓位%"] = m["value"] / total * 100 if total else 0
     new, gone = m[m["action"] == "NEW"], m[m["action"] == "EXIT"]
     add = m[(m["action"] == "ADD") & (m["股数变化%"] >= 20)]
     cut = m[(m["action"] == "CUT") & (m["股数变化%"] <= -20)]
-    return {"名称": name, "季度": periods[0], "上季": periods[1], "申报日": eff["last"]["filed"], "总市值": total,
-            "单位": unit["unit"], "前五大": m.nlargest(5, "value")[["nameOfIssuer", "仓位%"]].values.tolist(),
+    return {"名称": name, "季度": now, "上季": before, "申报日": snap["last"]["filed"], "总市值": total,
+            "单位": snap["unit"]["unit"], "前五大": m.nlargest(5, "value")[["nameOfIssuer", "仓位%"]].values.tolist(),
             "只数": {"新建仓": len(new), "加仓": len(add), "减仓": len(cut), "清仓": len(gone)},
             "待核": m[m["action"] == "REVIEW"], "新建仓": new.nlargest(top, "value"), "清仓": gone.nlargest(top, "value_前"),
             "加仓": add.nlargest(top, "value"), "减仓": cut.nlargest(top, "value_前"),

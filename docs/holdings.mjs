@@ -28,12 +28,21 @@ export function select(rows, f, latest) {
   return rows.filter(r => (f.period ? r.period === f.period : r.period === latest[r.inst]) && (!f.inst || r.inst === f.inst) && (!f.kind || r.kind === f.kind) && (!f.major || r.major) && matches(r, f.q || ""));
 }
 export const board = (rows, act) => rows.filter(r => !OPT.has(r.kind) && r.action === act).sort((a, b) => moved(b) - moved(a));
+/** 同一季度、同一证券至少两家机构有动作。blocked：未确认的 “机构|季度”，不参与统计。 */
+export function sharedBoard(sel, blocked = new Set()) {
+  const g = new Map();
+  for (const r of sel) if (["NEW", "ADD", "CUT", "EXIT"].includes(r.action) && !["NOTE", "WARRANT"].includes(r.kind) && !blocked.has(r.inst + "|" + r.period)) {
+    const k = r.period + r.cusip + (OPT.has(r.kind) ? r.kind : ""); if (!g.has(k)) g.set(k, {r, up: [], down: []}); g.get(k)[["NEW", "ADD"].includes(r.action) ? "up" : "down"].push(r);
+  }
+  const net = e => Math.abs(e.up.length - e.down.length);
+  return [...g.values()].filter(e => new Set([...e.up, ...e.down].map(r => r.inst)).size > 1).sort((a, b) => net(b) - net(a) || b.up.length + b.down.length - a.up.length - a.down.length);
+}
 export const optionBoard = rows => rows.filter(r => OPT.has(r.kind) && ["NEW", "ADD", "CUT", "EXIT", "REVIEW"].includes(r.action)).sort((a, b) => moved(b) - moved(a));
 
 if (typeof document !== "undefined") {
   const $ = id => document.getElementById(id), RAW = "https://raw.githubusercontent.com/uscrecycling-bit/git/main/docs/";
   const f = {q: "", period: "", kind: "", major: false, inst: ""}, open = new Set();
-  let d, rows, inst, latest, score = {};
+  let d, rows, inst, latest, blocked, score = {};
   const read = async (base, name) => { const c = new AbortController(), t = setTimeout(() => c.abort(), 16000); try { const r = await fetch(base + name, {cache: "no-store", signal: c.signal}); if (!r.ok) throw Error("HTTP " + r.status); return await r.json(); } finally { clearTimeout(t); } };
   const load = async name => { if (location.hostname.endsWith("github.io")) { try { return await read(RAW, name); } catch { /* 改读网站自带的副本 */ } } return read("", name); };
   const link = (u, t) => /^https:\/\//.test(u || "") ? `<a href="${esc(u)}" rel="noopener">${esc(t)}</a>` : esc(t);
@@ -44,14 +53,6 @@ if (typeof document !== "undefined") {
 <div class="l2">${OPT.has(r.kind) ? "标的股数" : "股数"} ${r.shares_prev == null ? "" : int(r.shares_prev) + " → "}${int(r.shares)} · ${r.action === "EXIT" ? "上季末" : ""}${OPT.has(r.kind) ? "标的市值" : "市值"} ${money(r.action === "EXIT" ? r.value_prev : r.value)}${r.weight ? " · 占 " + r.weight.toFixed(1) + "%" : ""} · ${link(src(r), "SEC 原文")}</div>${r.note ? `<div class="l2 warn">${esc(r.note)}</div>` : ""}</div>`;
   const list = (id, items, fn, empty) => { const all = open.has(id); return (items.length ? items.slice(0, all ? undefined : 5).map(fn).join("") : `<p class="note">${empty}</p>`) + (items.length > 5 ? `<button class="more" data-more="${id}">${all ? "收起" : "展开全部 " + items.length + " 条"}</button>` : ""); };
 
-  function shared(sel) {
-    const g = new Map();
-    for (const r of sel) if (["NEW", "ADD", "CUT", "EXIT"].includes(r.action) && !["NOTE", "WARRANT"].includes(r.kind)) {
-      const k = r.period + r.cusip + (OPT.has(r.kind) ? r.kind : ""); if (!g.has(k)) g.set(k, {r, up: [], down: []}); g.get(k)[["NEW", "ADD"].includes(r.action) ? "up" : "down"].push(r);
-    }
-    const net = e => Math.abs(e.up.length - e.down.length);
-    return [...g.values()].filter(e => new Set([...e.up, ...e.down].map(r => r.inst)).size > 1).sort((a, b) => net(b) - net(a) || b.up.length + b.down.length - a.up.length - a.down.length);
-  }
   const sharedRow = e => { const who = a => a.map(r => esc(inst[r.inst].name) + " " + esc(label(r)) + (["ADD", "CUT"].includes(r.action) ? " " + pct(r.chg_pct) : "")).join("、"); const split = e.up.length && e.down.length;
     return `<div class="row"><div class="l1"><strong>${secName(e.r)}${OPT.has(e.r.kind) ? " " + (e.r.kind === "CALL" ? "Call" : "Put") : ""}</strong><em class="${split ? "cut" : e.up.length ? "up" : "down"}">${split ? `分歧 ${e.up.length} 增 ${e.down.length} 减` : e.up.length ? e.up.length + " 家同增" : e.down.length + " 家同减"}</em></div>${e.up.length ? `<div class="l2"><span class="up">增</span> ${who(e.up)}</div>` : ""}${e.down.length ? `<div class="l2"><span class="down">减</span> ${who(e.down)}</div>` : ""}</div>`; };
 
@@ -66,25 +67,26 @@ if (typeof document !== "undefined") {
   function render() {
     const sel = select(rows, f, latest);
     $("cards").innerHTML = d.institutions.map(i => { const x = d.filings.find(x => x.inst === i.key && x.period === (f.period || i.latest)), c = x?.counts;
-      return `<button class="card" data-inst="${i.key}" aria-pressed="${f.inst === i.key}"><b>${esc(i.name)}</b><small>${esc(i.zh)}</small>${x ? `<div class="big">${money(x.total)}</div><small>截止 ${x.period}</small><small>${x.filed} 公布</small>${x.compare === "OK" ? `<small>建 ${c.NEW} · 加 ${c.ADD} · 减 ${c.CUT} · 清 ${c.EXIT}</small>` : `<small class="warn">${COMPARE[x.compare]}</small>`}` : `<small class="warn">这一季没有数据</small>`}${i.stale ? `<small class="warn">有新申报未解析，显示的是上次结果</small>` : ""}</button>`; }).join("");
+      return `<button class="card" data-inst="${i.key}" aria-pressed="${f.inst === i.key}"><b>${esc(i.name)}</b><small>${esc(i.zh)}</small>${x ? `<div class="big">${money(x.total)}</div><small>截止 ${x.period}</small><small>${x.filed} 公布</small>${x.compare === "OK" ? `<small>建 ${c.NEW} · 加 ${c.ADD} · 减 ${c.CUT} · 清 ${c.EXIT}</small>` : `<small class="warn">${COMPARE[x.compare]}</small>`}` : `<small class="warn">${i.latest ? "这一季没有数据" : "暂不可用"}</small>`}${i.stale ? `<small class="warn">本次没确认，显示的是上次结果</small>` : ""}</button>`; }).join("");
     lookup();
-    const onlyOpt = OPT.has(f.kind), data = {}; for (const b of BOARDS) data[b.id] = b.act ? board(sel, b.act) : b.id === "shared" ? shared(sel) : optionBoard(sel);
+    const onlyOpt = OPT.has(f.kind), data = {}; for (const b of BOARDS) data[b.id] = b.act ? board(sel, b.act) : b.id === "shared" ? sharedBoard(sel, blocked) : optionBoard(sel);
     const shown = BOARDS.filter(b => !(b.act && onlyOpt) && !(b.id === "options" && f.kind && !onlyOpt));
     $("jump").innerHTML = shown.map(b => `<a href="#b-${b.id}">${b.icon} ${b.title.replace("最新", "")} ${data[b.id].length}</a>`).join("");
-    $("boards").innerHTML = shown.map(b => `<section id="b-${b.id}"><header><h2>${b.icon} ${b.title}</h2><span>${data[b.id].length} 条</span></header>${b.id === "options" ? `<p class="note">单独统计，不和股票加减仓混在一起。</p>` : b.id === "shared" ? `<p class="note">同一季度、同一证券至少两家机构有动作。${f.inst ? "已选一家机构，请取消选择后查看。" : ""}</p>` : ""}${list(b.id, data[b.id], b.id === "shared" ? sharedRow : r => line(r), "没有符合条件的记录。")}</section>`).join("");
+    $("boards").innerHTML = shown.map(b => `<section id="b-${b.id}"><header><h2>${b.icon} ${b.title}</h2><span>${data[b.id].length} 条</span></header>${b.id === "options" ? `<p class="note">单独统计，不和股票加减仓混在一起。</p>` : b.id === "shared" ? `<p class="note">同一季度、同一证券至少两家机构有动作。${f.inst ? "已选一家机构，请取消选择后查看。" : ""}${blocked.size ? "未确认的机构不计入：" + d.institutions.filter(i => i.blocked.length).map(i => esc(i.name)).join("、") + "。" : ""}</p>` : ""}${list(b.id, data[b.id], b.id === "shared" ? sharedRow : r => line(r), "没有符合条件的记录。")}</section>`).join("");
     const tl = [...d.filings.map(x => ({t: x.accepted || x.filed, day: x.filed, i: x.inst, html: `<strong>${esc(inst[x.inst].name)} 13F · ${x.period}</strong>`, sub: (x.compare === "OK" ? `股票：建 ${x.counts.NEW}、加 ${x.counts.ADD}、减 ${x.counts.CUT}、清 ${x.counts.EXIT}；期权变动 ${["NEW", "ADD", "CUT", "EXIT"].reduce((n, k) => n + x.options[k], 0)}` : COMPARE[x.compare]) + " · " + x.docs.map(y => link(y.url, y.form + (y.amendment ? "（" + y.amendment + "）" : ""))).join("、")})),
-      ...d.events.map(e => ({t: e.accepted || e.filed, day: e.filed, i: e.inst, html: `<strong>${esc(inst[e.inst].name)} ${esc(e.form)}</strong>`, sub: `${esc(e.issuer || "标的见原文")} · 报告义务变化，不等于买卖 · ${link(e.url, "SEC 原文")}`}))].filter(x => !f.inst || x.i === f.inst).sort((a, b) => b.t.localeCompare(a.t));
+      ...d.events.filter(e => e.status === "VERIFIED").map(e => ({t: e.accepted || e.filed, day: e.filed, i: e.inst, html: `<strong>${esc(inst[e.inst].name)} ${esc(e.form)}</strong>`, sub: `${"标的 " + esc(e.issuer)} · 报告义务变化，不等于买卖 · ${link(e.url, "SEC 原文")}`}))].filter(x => !f.inst || x.i === f.inst).sort((a, b) => b.t.localeCompare(a.t));
     $("timeline").innerHTML = `<header><h2>披露时间线</h2><span>${tl.length} 条</span></header>` + list("timeline", tl, x => `<div class="row"><div class="l1">${x.html}<em>${x.day}</em></div><div class="l2">${x.sub}</div></div>`, "没有记录。");
-    const p = d.psh, s = p.sheets.filter(x => x.names.length), a = s[0], b = s[1];
-    $("psh").innerHTML = `<header><h2>阿克曼专项 · PSH 官方资料</h2></header><p class="note">PSH 是 Pershing Square 旗下的上市基金。月报名单比 13F 新，但只说明持有，不代表买卖；PSH 的比例和集团 13F 口径不同，不能相加。集团持有的自家股票不是 PSH 买入。</p>${a ? `<div class="row"><div class="l1"><strong>${esc(a.title)}</strong><em>${esc(a.date)}</em></div><div class="l2">${a.names.map(esc).join("、")}</div>${b ? `<div class="l2">相比上一份：新出现 ${a.names.filter(n => !b.names.includes(n)).map(esc).join("、") || "无"}；不再列出 ${b.names.filter(n => !a.names.includes(n)).map(esc).join("、") || "无"}</div>` : ""}</div>` : ""}${list("psh", p.docs, x => `<div class="row"><div class="l1"><strong>${link(x.url, x.title)}</strong><em>${esc(x.date || "日期见原文")}</em></div><div class="l2">${esc(x.kind)}</div></div>`, "还没有取到 PSH 官方资料清单。")}`;
-    $("quality").innerHTML = `<header><h2>数据状态</h2></header>` + d.institutions.map(i => { const x = d.filings.find(x => x.inst === i.key && x.period === i.latest); return `<div class="row"><div class="l1"><strong>${esc(i.name)}</strong><em class="${x && x.complete && x.compare === "OK" && x.unit !== "UNVERIFIED" && !i.stale ? "up" : "cut"}">${x ? (x.complete ? "行数核对通过" : "不完整") : "无数据"}</em></div>${x ? `<div class="l2">${esc(x.entity)}（CIK ${x.cik}）· ${UNIT[x.unit]}（${x.unit_samples} 只核对）</div>${x.notes.map(n => `<div class="l2 warn">${esc(n)}</div>`).join("")}` : ""}</div>`; }).join("");
+    const p = d.psh, all = p.docs.filter(x => p.sheets[x.url]).map(x => ({...x, ...p.sheets[x.url]})), s = all.filter(x => x.status === "OK"), a = s[0], b = s[1], bad = all.filter(x => x.status !== "OK");
+    $("psh").innerHTML = `<header><h2>阿克曼专项 · PSH 官方资料</h2></header><p class="note">PSH 是 Pershing Square 旗下的上市基金。月报名单比 13F 新，但只说明持有，不代表买卖；PSH 的比例和集团 13F 口径不同，不能相加。集团持有的自家股票不是 PSH 买入。</p>${a ? `<div class="row"><div class="l1"><strong>${esc(a.title)}</strong><em>${esc(a.date)}</em></div><div class="l2">来源：${link(a.url, "PSH 官方月报")}，${esc(a.checked)} 读取</div><div class="l2">${a.names.map(esc).join("、")}</div>${b ? `<div class="l2">相比上一份：新出现 ${a.names.filter(n => !b.names.includes(n)).map(esc).join("、") || "无"}；不再列出 ${b.names.filter(n => !a.names.includes(n)).map(esc).join("、") || "无"}</div>` : ""}</div>` : ""}${bad.map(x => `<div class="l2 warn">${esc(x.title)}：${x.status === "FAILED" ? "没读到，会重试" : "名单没核实，请看原文"}</div>`).join("")}${list("psh", p.docs, x => `<div class="row"><div class="l1"><strong>${link(x.url, x.title)}</strong><em>${esc(x.date || "日期见原文")}</em></div><div class="l2">${esc(x.kind)}</div></div>`, "还没有取到 PSH 官方资料清单。")}`;
+    const wait = d.events.filter(e => e.status === "PENDING").length;
+    $("quality").innerHTML = `<header><h2>数据状态</h2></header>${wait ? `<p class="note">另有 ${wait} 份 13D / 13G 的申报人或标的还没核实，暂不列入时间线。</p>` : ""}` + d.institutions.map(i => { const x = d.filings.find(x => x.inst === i.key && x.period === i.latest); return `<div class="row"><div class="l1"><strong>${esc(i.name)}</strong><em class="${x && x.complete && x.compare === "OK" && x.unit !== "UNVERIFIED" && !i.stale ? "up" : "cut"}">${i.stale ? "本次未确认" : x ? (x.complete ? "行数和合计核对通过" : "不完整") : "无数据"}</em></div>${i.issues.map(m => `<div class="l2 warn">${esc(m)}</div>`).join("")}${x ? `<div class="l2">${esc(x.entity)}（CIK ${x.cik}）· ${UNIT[x.unit]}（${x.unit_samples} 只核对）</div>${x.notes.map(n => `<div class="l2 warn">${esc(n)}</div>`).join("")}` : ""}</div>`; }).join("");
   }
   const COMPARE = {OK: "", MISSING_PRIOR: "缺上一季，不判断变动", ENTITY_CHANGED: "申报主体更换，和上季不可比", UNIT_UNVERIFIED: "金额单位未核实，不判断变动", INCOMPLETE: "申报不完整，不判断变动"};
   const UNIT = {USD: "金额单位：美元", USD_THOUSANDS: "按千美元申报，已换算成美元", UNVERIFIED: "金额单位未核实"};
   try {
     d = await load("institutional_holdings.json");
-    if (d.schema !== 1 || !d.rows?.length) throw Error("还没有数据");
-    rows = unpack(d); inst = Object.fromEntries(d.institutions.map(i => [i.key, i])); latest = Object.fromEntries(d.institutions.map(i => [i.key, i.latest]));
+    if (d.schema !== 2 || !d.rows?.length) throw Error("还没有数据");
+    rows = unpack(d); inst = Object.fromEntries(d.institutions.map(i => [i.key, i])); blocked = new Set(d.institutions.flatMap(i => i.blocked.map(p => i.key + "|" + p))); latest = Object.fromEntries(d.institutions.map(i => [i.key, i.latest]));
     $("period").innerHTML = `<option value="">各家最新一季</option>` + [...new Set(d.filings.map(x => x.period))].sort().reverse().map(p => `<option>${p}</option>`).join("");
     const newest = Object.values(latest).filter(Boolean).sort().at(-1), age = (Date.now() - Date.parse(newest)) / 864e5;
     $("state").innerHTML = `数据更新：${esc(new Date(d.generated).toLocaleString("zh-CN", {timeZone: "America/New_York", dateStyle: "medium", timeStyle: "short"}))}（美东）· 最新季度 ${newest}${age > 140 ? `<br><span class="warn">⚠️ 已超过正常公布时间，数据可能过期。</span>` : ""}`;
