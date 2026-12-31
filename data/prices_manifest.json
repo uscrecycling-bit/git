@@ -81,7 +81,7 @@
       "last_session": "2026-12-07",
       "tickers": 4216,
       "rows": 1649375,
-      "sha256_unzipped": "bd0b64551ac02ddf050c91c5ba04e7adb1a392785f0d8363606084f84aa356e2"
+      "sha256_unzipped": "480f4fa5022ab78acbe9cf3addd7d304f55e3472fa90f65667ce6236319f5001"
     },
     "occ": {
       "file": "occ_oi.parquet",
