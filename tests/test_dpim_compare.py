@@ -32,7 +32,8 @@ def test_compare_prints_aggregates_not_raw_trades(tmp_path, capsys):
     assert "归档 ≥$1M" in out and "看板 ≥$5M" in out
     assert "常规盘 ≥$1M" in out
     assert "旧新分歧" in out
-    assert "几何可分类" in out and "因果已认证" in out
+    assert "几何覆盖" in out and "因果已验证覆盖" in out
+    assert "严格净额只计 A" in out
     # no raw trade dump
     assert "20000" not in out
     assert "100.10" not in out

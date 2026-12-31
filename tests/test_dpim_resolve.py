@@ -81,7 +81,8 @@ def test_mid_is_c_only_with_complete_prior_sequence_side_stays_zero():
 
 def test_mid_without_prior_is_unknown():
     got = dp.classify_print(**base(price="100.00"), prev_trades=[])
-    assert got["grade"] == "U" and got["side"] == 0
+    assert got["grade"] == "U" and got["side"] == 0 and got["front"] == "MID"
+    assert got["tick_mark"] == "—"
     assert "no_prior" in got["reason"] or "mid" in got["reason"]
 
 
@@ -147,9 +148,9 @@ def test_special_after_hours_cancel_correct_not_certified():
                                      when="盘后"))
     assert after["grade"] == "U" and "after_hours" in after["reason"]
     voided = dp.classify_print(**base(void=True))
-    assert voided["grade"] == "U" and "cancel_correct" in voided["reason"]
+    assert voided["excluded"] and voided["front"] == "" and "cancel_correct" in voided["reason"]
     corrected = dp.classify_print(**base(update="corrected"))
-    assert corrected["grade"] == "U"
+    assert corrected["excluded"]
 
 
 def test_sub_penny_decimal_boundaries():
@@ -304,6 +305,48 @@ def test_count_and_notional_conservation():
     assert len(resolved) == 3
     assert sum(float(r["money"]) for r in resolved) == 9e6
     assert sum(1 for g in grades) == 3
+
+
+def test_front_labels_follow_owner_example_bid_ask():
+    qts = pd.Timestamp(f"{DAY} 10:00:00.200", tz=NY).isoformat()
+    common = dict(bid="100.00", ask="100.10", trade_ns=ns_at("10:00:00.500"), quote_ts=qts,
+                  conditions=["@"], when="")
+    cases = [
+        ("100.15", "?", "X", "超价差"),
+        ("100.10", "BUY", "A", "卖一价"),
+        ("100.07", "BUY", "B", "靠近卖一"),
+        ("100.05", "MID", "C", "中间价"),
+        ("99.90", "?", "X", "超价差"),
+        ("100.00", "SELL", "A", "买一价"),
+        ("100.03", "SELL", "B", "靠近买一"),
+    ]
+    trades = [trade("09:59:50.000", "100.00")]
+    for price, front, grade, mark in cases:
+        got = dp.classify_print(price=price, prev_trades=trades, **common)
+        assert (got["front"], got["grade"], got["position_zh"]) == (front, grade, mark)
+        if grade == "C":
+            assert got["side"] == 0
+        if front in ("BUY", "SELL"):
+            assert got["side"] in (1, -1)
+
+
+def test_delayed_with_causal_quote_keeps_candidate_and_report_only_refuses():
+    delayed = dp.classify_print(**base(conditions=["@", "Z"], delayed=True))
+    assert delayed["grade"] == "A" and delayed["front"] == "BUY"
+    assert "DELAYED" in delayed["attributes"]
+    refused = dp.classify_print(**base(report_only=True))
+    assert refused["grade"] == "U" and refused["front"] == "?"
+    assert "report_time_only" in refused["reason"]
+
+
+def test_outside_and_missing_quote_attributes():
+    outside = dp.classify_print(**base(price="100.20"))
+    assert outside["front"] == "?" and outside["grade"] == "X"
+    assert "OUTSIDE" in outside["attributes"]
+    missing = dp.classify_print(**base(bid=None, ask=None, quote_ts=None))
+    assert missing["front"] == "?" and missing["grade"] == "U"
+    assert "NO QUOTE" in missing["attributes"]
+    assert missing["position"] == "NO_QUOTE_OR_INVALID"
 
 
 def test_quote_price_time_size_stay_paired():

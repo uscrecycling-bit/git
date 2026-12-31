@@ -27,6 +27,7 @@ import sys
 import threading
 import time
 
+from quant_lab.dpim_resolve import attach_dpim as dpim_attach
 from quant_lab.ocim_v3.constants import PRODUCTION_WEIGHT
 
 assert PRODUCTION_WEIGHT == 0.0
@@ -307,11 +308,16 @@ def _worker_main() -> int:
                 for r in cached_dark_rows:
                     if str(r.get("ticker") or "").upper() not in allow:
                         continue
-                    if not fv.dark_row_visible(r):
+                    if not fv.dark_big_enough(r):
                         continue
                     view = fv.dark_view(r)
                     side = {"buy": "bull", "sell": "bear"}.get(view.get("dir"), "unk")
-                    dark_out.append(r | {"dark": view, "side": side})
+                    packed = r | {"dark": view, "side": side}
+                    packed["sequence_complete"] = packed.get("prev") is not None and packed.get("prev_ns") is not None
+                    dpim_attach(packed)
+                    if (packed.get("dpim") or {}).get("excluded"):
+                        continue
+                    dark_out.append(packed)
                 dt_filtered = [b for b in cached_dark_total if str((b or {}).get("ticker") or "").upper() in allow]
                 full_summary = [r for r in cached_dark_summary if str((r or {}).get("ticker") or "").upper() in allow]
                 dark_total_out = fv.dark_display_totals(full_summary, dt_filtered)

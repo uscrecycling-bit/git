@@ -39,6 +39,7 @@ from quant_lab.live_monitor import (  # noqa: E402
     option_unusual_threshold,
 )
 from quant_lab import live_flow_view as fv  # noqa: E402
+from quant_lab.dpim_resolve import attach_dpim as dpim_attach  # noqa: E402
 from quant_lab import live_chart as lchart  # noqa: E402
 from quant_lab import option_sides as sides  # noqa: E402
 from quant_lab.crypto_live import (  # noqa: E402
@@ -1172,14 +1173,19 @@ def attach_flow_views(state: dict, dark_all: list[dict] | None = None) -> dict:
         live_ids = {id(r) for r in src_options}
         for stale_id in [k for k in cache if k not in live_ids]:
             cache.pop(stale_id, None)
-    # 暗池列表：只算 ≥ $1M（dark_pool_large_order_threshold）；正常单只显示 BUY / SELL，延迟 / 乱序单保留并带 Delayed 标签
+    # 暗池列表：≥ $1M 全部保留，含方向不明的 ?；DPIM 影子字段另挂，不改 r.side / r.dark.dir
     dark = []
     for r in state.get("dark") or []:
-        if not fv.dark_row_visible(r):
+        if not fv.dark_big_enough(r):
             continue
         view = fv.dark_view(r)
         side = {"buy": "bull", "sell": "bear"}.get(view.get("dir"), "unk")
-        dark.append(r | {"dark": view, "side": side})
+        packed = r | {"dark": view, "side": side}
+        packed["sequence_complete"] = packed.get("prev") is not None and packed.get("prev_ns") is not None
+        dpim_attach(packed)
+        if (packed.get("dpim") or {}).get("excluded"):
+            continue
+        dark.append(packed)
     out = state | {"options": rows, "dark": dark}
     if "dark_total" in state:
         full = dark_all if dark_all is not None else [r for r in state.get("dark") or []]

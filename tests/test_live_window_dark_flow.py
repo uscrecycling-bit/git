@@ -227,8 +227,9 @@ def test_demo_endpoints_expose_dark_flow_without_writing(tmp_path, monkeypatch):
         assert {r["dark"]["badge"] for r in d["dark"]} <= {"BUY", "SELL", "?"}
         delayed = [r for r in d["dark"] if r.get("is_delayed")]
         assert delayed and all(r["dark"]["delayed"] for r in delayed)
-        assert all(r["dark"]["badge"] in ("BUY", "SELL") or r["dark"]["delayed"] for r in d["dark"])
         assert all(r["money"] >= 1e6 for r in d["dark"])
+        assert all("dpim" in r and r["dpim"].get("grade") in ("A", "B", "C", "U", "X") for r in d["dark"])
+        assert len(d["dark"]) == d["dark_count"] or len(d["dark"]) <= d["dark_count"]
         df = d["dark_flow"]
         assert "ALL" in df["tide"] and "history" in df and df["history"] == []
         assert _get(srv.server_port, "/api/dark_flow_history") == {"history": []}

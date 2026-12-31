@@ -1359,7 +1359,8 @@ def slim_dark(r: dict) -> dict:
                "quote_source": r.get("quote_source"), "close_ref": r.get("close_ref"),
                "last_tick_dir": r.get("last_tick_dir"), "dir_source": r.get("dir_source"),
                "dir_confidence": r.get("dir_confidence"), "prev_ns": r.get("prev_ns"),
-               "quote_ts": r.get("quote_ts"), "quote_age_s": r.get("quote_age_s")}
+               "quote_ts": r.get("quote_ts"), "quote_age_s": r.get("quote_age_s"),
+               "conditions": r.get("conditions")}
             | dark_delay_fields(r))
 
 

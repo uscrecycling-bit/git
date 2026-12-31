@@ -21,8 +21,28 @@ CACHE_VERSION = "dpim-v2-causal-1"
 REGULAR_OPEN = (9, 30)
 REGULAR_CLOSE = (16, 0)
 CONSERVATIVE_CONDITIONS = frozenset({"", "@"})
+# 仓库已核对过的条件码含义；未列入的特殊码只标 SPECIAL，不猜 VWAP/PRP/BLOCK。
+DELAYED_CODES = frozenset({"Z", "L", "U"})  # live_tape.DARK_LATE_CODES 中的迟报 / 乱序
+PRP_CODES = frozenset({"P"})  # Prior Reference Price
+VWAP_CODES = frozenset({"W"})  # 均价成交
+BLOCK_CODES = frozenset({"7", "V"})  # 组合 / contingent
 VOID_UPDATES = frozenset({"canceled", "cancelled", "incorrect", "corrected"})
+# DPVWAP 价格准入：均价、衍生定价、事先定价不进成本；组合 7/V 价格仍可进成本。
+DPVWAP_EXCLUDE = frozenset({"W", "4", "P"})
 NY = ad.NY
+
+POSITION_ZH = {
+    "ASK": "卖一价",
+    "BID": "买一价",
+    "NEAR_ASK": "靠近卖一",
+    "NEAR_BID": "靠近买一",
+    "MID": "中间价",
+    "ABOVE_ASK": "超价差",
+    "BELOW_BID": "超价差",
+    "INVALID": "报价无效",
+    "NO_QUOTE_OR_INVALID": "无报价",
+}
+FRONT_ZH = {"BUY": "主买倾向", "SELL": "主卖倾向", "MID": "中间价成交", "?": "方向未知"}
 
 REASON_ZH = {
     "missing_quote": "无报价",
@@ -45,6 +65,7 @@ REASON_ZH = {
     "cross_session": "跨时段",
     "incomplete_sequence": "前序序列不完整",
     "invalid_price": "价格无效",
+    "report_time_only": "只有报告时刻",
 }
 
 
@@ -150,6 +171,49 @@ def conservative_condition(codes: list[str]) -> bool:
     if not cleaned:
         return True
     return all(c in CONSERVATIVE_CONDITIONS for c in cleaned)
+
+
+def delayed_only_condition(codes: list[str]) -> bool:
+    extra = [c for c in codes if c and c not in CONSERVATIVE_CONDITIONS]
+    return bool(extra) and all(c in DELAYED_CODES for c in extra)
+
+
+def trade_attributes(*, codes, position, status, session, delayed=False, bid=None, ask=None) -> list[str]:
+    attrs = []
+    extra = [c for c in codes if c and c not in CONSERVATIVE_CONDITIONS]
+    if delayed or any(c in DELAYED_CODES for c in extra) or delayed_only_condition(codes):
+        attrs.append("DELAYED")
+    if any(c in VWAP_CODES for c in extra):
+        attrs.append("VWAP")
+    if any(c in PRP_CODES for c in extra):
+        attrs.append("PRP")
+    if any(c in BLOCK_CODES for c in extra):
+        attrs.append("BLOCK")
+    known = DELAYED_CODES | VWAP_CODES | PRP_CODES | BLOCK_CODES
+    if any(c not in known for c in extra):
+        attrs.append("SPECIAL")
+    elif extra and not delayed_only_condition(codes) and not any(a in attrs for a in ("VWAP", "PRP", "BLOCK")):
+        attrs.append("SPECIAL")
+    if position in ("ABOVE_ASK", "BELOW_BID"):
+        attrs.append("OUTSIDE")
+    if bid is None or ask is None or position == "NO_QUOTE_OR_INVALID":
+        attrs.append("NO QUOTE")
+    reasons = set((status or {}).get("reasons") or [])
+    if "stale_quote" in reasons:
+        attrs.append("STALE")
+    if session in ("after_hours", "overnight", "premarket"):
+        attrs.append("AFTER HOURS")
+    # unique, stable order
+    order = ["SPECIAL", "DELAYED", "VWAP", "PRP", "OUTSIDE", "NO QUOTE", "STALE", "AFTER HOURS", "BLOCK"]
+    return [name for name in order if name in attrs]
+
+
+def price_admitted_for_dpvwap(codes, price) -> bool:
+    px = D(price)
+    if px is None or px <= 0:
+        return False
+    extra = {c for c in codes if c and c not in CONSERVATIVE_CONDITIONS}
+    return not bool(extra & DPVWAP_EXCLUDE)
 
 
 def session_of(trade_ns: int | None, when: str | None = None) -> str:
@@ -293,7 +357,8 @@ def nearest_distinct_prior_trade(trades: list[dict], trade_ns: int, price, lookb
 
 def classify_print(*, price, bid=None, ask=None, trade_ns=None, quote_ts=None, conditions=None,
                    when=None, void=False, update=None, prev_trades=None, prev_price=None, prev_ns=None,
-                   sequence_complete: bool | None = None, max_age_ms: float = SHADOW_MAX_AGE_MS) -> dict:
+                   sequence_complete: bool | None = None, max_age_ms: float = SHADOW_MAX_AGE_MS,
+                   delayed=False, report_only=False) -> dict:
     """V2.0 A/B/C/U/X. Position is independent of quality. C keeps side=0."""
     reasons: list[str] = []
     position = quote_position(price, bid, ask)
@@ -303,30 +368,40 @@ def classify_print(*, price, bid=None, ask=None, trade_ns=None, quote_ts=None, c
     reasons.extend(status["reasons"])
 
     update_s = str(update or "").strip().lower()
-    if void or update_s in VOID_UPDATES:
+    excluded = bool(void or update_s in VOID_UPDATES)
+    if excluded:
         reasons.append("cancel_correct")
-    if not conservative_condition(codes):
+    delayed_flag = bool(delayed or any(c in DELAYED_CODES for c in codes))
+    special = (not conservative_condition(codes)) and (not delayed_only_condition(codes))
+    if special:
         reasons.append("special_condition")
+    if report_only:
+        reasons.append("report_time_only")
     if sess == "after_hours":
         reasons.append("after_hours")
     elif sess == "premarket":
         reasons.append("premarket")
     elif sess == "overnight":
         reasons.append("after_hours")
-    elif sess == "unknown":
+    elif sess == "unknown" or trade_ns is None:
         reasons.append("missing_trade_ts")
 
     grade, side, tick_side = "U", 0, 0
     tick_ref = 0
-    if position in ("ABOVE_ASK", "BELOW_BID"):
+    tick_mark = "—"
+    gate = False
+    if excluded:
+        grade = "U"
+    elif position in ("ABOVE_ASK", "BELOW_BID"):
         grade = "X"
         reasons.append("outside_spread")
     else:
         causal_ok = bool(status["ok"])
-        valid_trade = D(price) is not None and D(price) > 0 and "cancel_correct" not in reasons
+        valid_trade = D(price) is not None and D(price) > 0
         regular = sess == "regular"
-        regular_cond = conservative_condition(codes) and "special_condition" not in reasons
-        gate = causal_ok and valid_trade and regular and regular_cond and "cancel_correct" not in reasons
+        # 迟报但已有因果报价时，可保留方向候选并另附 DELAYED；只知道报告时刻则拒判。
+        cond_ok = conservative_condition(codes) or delayed_only_condition(codes)
+        gate = causal_ok and valid_trade and regular and cond_ok and not report_only and trade_ns is not None
         if position in ("ASK", "BID") and gate:
             grade, side = "A", (1 if position == "ASK" else -1)
         elif position in ("NEAR_ASK", "NEAR_BID") and gate:
@@ -351,40 +426,61 @@ def classify_print(*, price, bid=None, ask=None, trade_ns=None, quote_ts=None, c
                 if prev_info and prev_info.get("prev") is not None:
                     tick_side = 1 if D(price) > prev_info["prev"] else -1
                     tick_ref = tick_side
+                    tick_mark = "↑" if tick_side == 1 else "↓"
                     grade = "C"
                 else:
+                    grade = "U"
                     reasons.append((prev_info or {}).get("reason") or "no_prior")
-                    if prev_price is not None and D(prev_price) is not None and D(price) is not None and D(prev_price) != D(price):
-                        tick_ref = 1 if D(price) > D(prev_price) else -1
-            elif prev_price is not None and D(prev_price) is not None and D(price) is not None and D(prev_price) != D(price):
-                tick_ref = 1 if D(price) > D(prev_price) else -1
+            else:
+                grade = "U"
         elif position in ("NO_QUOTE_OR_INVALID", "INVALID"):
             if "missing_quote" not in reasons and position == "INVALID":
                 if "locked" not in reasons and "crossed" not in reasons:
                     reasons.append("invalid_quote")
-        if not gate and grade == "U" and position in ("ASK", "BID", "NEAR_ASK", "NEAR_BID"):
-            pass
 
-    # unique reasons, keep order
     seen = set()
     uniq = []
     for r in reasons:
         if r and r not in seen:
             seen.add(r)
             uniq.append(r)
-    certified = grade in ("A", "B")
+    certified = grade in ("A", "B") and not excluded
+    side_i = int(side if certified else 0)
+    reliable_mid = position == "MID" and gate and not excluded
+    if excluded:
+        front = ""
+    elif certified and side_i == 1:
+        front = "BUY"
+    elif certified and side_i == -1:
+        front = "SELL"
+    elif reliable_mid:
+        front = "MID"
+    else:
+        front = "?"
+    mark = POSITION_ZH.get(position, "")
+    if "outside_spread" in uniq:
+        mark = "超价差"
+    attrs = trade_attributes(codes=codes, position=position, status=status, session=sess,
+                             delayed=delayed_flag, bid=bid, ask=ask)
     return {
         "grade": grade,
-        "side": int(side if certified else 0),
+        "side": side_i,
         "tick_side": int(tick_side),
         "tick_ref": int(tick_ref),
+        "tick_mark": tick_mark if front == "MID" else "",
         "position": position,
+        "position_zh": mark,
+        "front": front,
+        "front_zh": FRONT_ZH.get(front, ""),
         "reason": ",".join(uniq),
         "reason_zh": " / ".join(REASON_ZH.get(r, r) for r in uniq) if uniq else "",
         "quote_age_ms": status["age_ms"],
         "causal_ok": bool(status["ok"]),
         "session": sess,
         "certified": certified,
+        "strict": grade == "A" and certified,
+        "excluded": excluded,
+        "attributes": attrs,
         "weight": PRODUCTION_WEIGHT,
     }
 
@@ -418,6 +514,8 @@ def classify_row(row: dict, *, quotes=None, trades=None) -> dict:
         prev_price=row.get("prev") if row.get("prev") is not None else row.get("prev_price"),
         prev_ns=row.get("prev_ns"),
         sequence_complete=bool(row.get("sequence_complete")),
+        delayed=bool(row.get("is_delayed") or row.get("delayed")),
+        report_only=bool(row.get("report_only") or (row.get("trade_time_basis") == "report")),
     )
 
 
@@ -433,6 +531,14 @@ def attach_dpim(row: dict, **kw) -> dict:
         "tick_ref": got["tick_ref"],
         "quote_age_ms": got["quote_age_ms"],
         "certified": got["certified"],
+        "front": got["front"],
+        "front_zh": got["front_zh"],
+        "position_zh": got["position_zh"],
+        "session": got["session"],
+        "strict": got["strict"],
+        "excluded": got["excluded"],
+        "attributes": got["attributes"],
+        "tick_mark": got["tick_mark"],
     }
     return got
 
@@ -507,12 +613,43 @@ def resolve_prints(prints: list[dict], *, session=None, allow_network: bool = Fa
             "reason": got["reason"], "reason_zh": got["reason_zh"],
             "tick_side": got["tick_side"], "tick_ref": got["tick_ref"],
             "quote_age_ms": got["quote_age_ms"], "certified": got["certified"],
+            "front": got["front"], "front_zh": got["front_zh"],
+            "position_zh": got["position_zh"], "session": got["session"],
+            "strict": got["strict"], "excluded": got["excluded"],
+            "attributes": got["attributes"], "tick_mark": got["tick_mark"],
         }
         row["dpim"] = payload
         if ns is not None:
             cache.put("resolve", symbol, int(ns), SHADOW_MAX_AGE_MS, row.get("price"), time_basis, payload)
         out.append(row)
     return out
+
+
+def probe_historical_api(symbol: str = "SPY") -> str:
+    """Report whether historical SIP trades/quotes are reachable. Never prints secrets or raw ticks."""
+    lines = ["Alpaca SIP 历史接口探测（只报权限、时间字段和分页，不输出逐笔）"]
+    if not ad.has_keys():
+        lines.append("权限：本环境没有 APCA_API_KEY_ID / APCA_API_SECRET_KEY，未能实测。")
+        lines.append("时间语义：未验证。供应商若只给事件时刻，trade_time_basis 记 unknown。")
+        lines.append("分页：未验证。")
+        return "\n".join(lines) + "\n"
+    end = pd.Timestamp.now(tz="UTC") - pd.Timedelta(minutes=20)
+    start = end - pd.Timedelta(minutes=2)
+    try:
+        trades = fetch_trades_window(symbol, int(start.value), int(end.value))
+        quotes = fetch_quotes_window(symbol, int(start.value), int(end.value))
+    except Exception as exc:  # noqa: BLE001
+        lines.append(f"权限：请求失败 {type(exc).__name__}")
+        return "\n".join(lines) + "\n"
+    t_keys = sorted({k for row in trades[:1] for k in row})
+    q_keys = sorted({k for row in quotes[:1] for k in row})
+    lines.append("权限：历史 trades / quotes 请求成功（feed=sip）。")
+    lines.append("成交字段：" + (",".join(t_keys) if t_keys else "无样本"))
+    lines.append("报价字段：" + (",".join(q_keys) if q_keys else "无样本"))
+    lines.append("时间语义：使用返回的 t；未另证实际撮合时刻，trade_time_basis=unknown。")
+    lines.append(f"分页：本窗口成交 {len(trades)} 条、报价 {len(quotes)} 条（已跟随 next_page_token）。")
+    lines.append("原始逐笔不写入公开库。")
+    return "\n".join(lines) + "\n"
 
 
 def load_archive_csv(path: Path) -> list[dict]:
