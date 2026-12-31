@@ -51623,5 +51623,130 @@
     "doi": "10.1016/s0377-2217(01)00042-x",
     "title": "Application of the fuzzy–stochastic methodology to appraising the firm value as a European call option",
     "category": "financial_math"
+  },
+  {
+    "doi": "10.1016/s0959-1524(01)00029-4",
+    "title": "Robust regulation of a class of partially observed nonlinear continuous bioreactors",
+    "category": "optimization"
+  },
+  {
+    "doi": "10.1016/s1360-1385(01)02223-3",
+    "title": "bZIP transcription factors in Arabidopsis",
+    "category": "information_theory"
+  },
+  {
+    "doi": "10.1016/s0945-053x(01)00172-x",
+    "title": "The six hyaluronidase-like genes in the human and mouse genomes",
+    "category": "random_matrix"
+  },
+  {
+    "doi": "10.1016/s0020-1383(96)00186-6",
+    "title": "Risk factors for ‘whiplash’ in drivers: a cohort study of rear-end traffic crashes",
+    "category": "extreme_value"
+  },
+  {
+    "doi": "10.1016/s1387-3806(00)00392-4",
+    "title": "Time-of-flight mass spectrometry (concepts, achievements, and prospects)",
+    "category": "signal_processing"
+  },
+  {
+    "doi": "10.1016/s0266-9838(96)00023-8",
+    "title": "Modelling approaches to the prediction of soil erosion in catchments",
+    "category": "statistical_learning"
+  },
+  {
+    "doi": "10.1016/s0165-0270(01)00504-0",
+    "title": "Spatio-temporal patterns of neuronal activity: analysis of optical imaging data using geometric shape matching",
+    "category": "numerical_analysis"
+  },
+  {
+    "doi": "10.1016/0098-1354(92)80030-d",
+    "title": "Efficient data reconciliation and estimation for dynamic processes using nonlinear programming techniques",
+    "category": "nonlinear_dynamics"
+  },
+  {
+    "doi": "10.1016/0009-2614(92)87048-t",
+    "title": "An exact but linear and Poisson—Boltzmann-like theory for electrolytes and colloid dispersions in the primitive model",
+    "category": "graph_game"
+  },
+  {
+    "doi": "10.1016/0378-7753(93)01795-j",
+    "title": "Systems' optimization: achieving the balance",
+    "category": "optimal_transport"
+  },
+  {
+    "doi": "10.1016/s0967-0661(99)00156-2",
+    "title": "Bayesian estimation of directional wave spectra based on ship motions",
+    "category": "probability"
+  },
+  {
+    "doi": "10.1016/0009-2614(83)87215-7",
+    "title": "Existence of a bound state for the three-dimensional IHI molecule on a purely repulsive potential energy surface",
+    "category": "statistics"
+  },
+  {
+    "doi": "10.1067/mob.2000.105347",
+    "title": "Treatment of uterine fibroid tumors in a nude mouse model using high-intensity focused ultrasound",
+    "category": "statistics"
+  },
+  {
+    "doi": "10.1016/s0090-4295(01)01546-1",
+    "title": "Insulin-like growth factor-1, insulin-like growth factor binding protein-3, and body mass index: clinical correlates of prostate volume among Black men",
+    "category": "linear_algebra"
+  },
+  {
+    "doi": "10.1016/s0010-8545(01)00444-1",
+    "title": "Synthetic models for the active site of cytochrome P450",
+    "category": "linear_algebra"
+  },
+  {
+    "doi": "10.1016/s0043-1648(00)00548-2",
+    "title": "Numerical simulations of mild wear using updated geometry with different step size approaches",
+    "category": "calculus"
+  },
+  {
+    "doi": "10.1016/s0022-328x(00)87506-3",
+    "title": "Some cyclic derivatives of ethylenediamine containing silicon, boron, phosphorus, arsenic and sulphur",
+    "category": "calculus"
+  },
+  {
+    "doi": "10.1067/mpd.2000.107390",
+    "title": "Delayed diagnoses of Turner’s syndrome: Proposed guidelines for change",
+    "category": "time_series"
+  },
+  {
+    "doi": "10.1016/0040-6031(83)85056-4",
+    "title": "Determination of the kinetics and mechanism of a solid state reaction. A simple approach",
+    "category": "time_series"
+  },
+  {
+    "doi": "10.1016/s0960-1481(01)00085-4",
+    "title": "Experimental investigation of temperature and flow distribution in a thermosyphon solar water heating system",
+    "category": "stochastic_processes"
+  },
+  {
+    "doi": "10.1016/0009-2509(64)85084-3",
+    "title": "The Stokes resistance of an arbitrary particle—IV Arbitrary fields of flow",
+    "category": "stochastic_processes"
+  },
+  {
+    "doi": "10.1016/s0377-0257(96)01516-9",
+    "title": "Combining molecular and continuum mechanics concepts for constitutive equations of polymer melt flow",
+    "category": "stochastic_calculus"
+  },
+  {
+    "doi": "10.1016/0362-546x(94)00363-m",
+    "title": "Nonlinear parabolic equations with natural growth conditions and L1 data",
+    "category": "stochastic_calculus"
+  },
+  {
+    "doi": "10.1016/0167-6687(95)00010-p",
+    "title": "Insurance pricing and increased limits ratemaking by proportional hazards transforms",
+    "category": "financial_math"
+  },
+  {
+    "doi": "10.1016/s1367-5788(00)00005-5",
+    "title": "Parameter Estimation in Stochastic Differential Equations: An Overview",
+    "category": "financial_math"
   }
 ]
