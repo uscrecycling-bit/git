@@ -140,6 +140,16 @@ def split_factor(prev_px: float, cur_px: float, adj_prev: float | None, adj_cur:
     return best if abs(f / best - 1) < 0.06 else None
 
 
+def judge_split(ratio: float, jump: float | None, new_cusip: bool) -> tuple[str, float]:
+    """复权价跳变只说明“可能拆股”：分拆上市和特别分红也会跳，但股数不变。要有换 CUSIP 或股数变化佐证才换算。
+    ratio = 本季申报股数 ÷ 上季申报股数。返回 (SPLIT / RAW / REVIEW, 倍数)。"""
+    if new_cusip or abs(ratio / jump - 1) < 0.1 or jump > 2 and ratio > jump ** 0.5 or jump < 0.5 and ratio < jump ** 0.5:
+        return "SPLIT", jump
+    if min(1, jump) + 1e-6 < ratio < max(1, jump) - 1e-6 or ratio > jump > 1 or ratio < jump < 1:
+        return "REVIEW", 1.0                                  # 拆没拆会改变加减仓方向或幅度，分不清
+    return "RAW", 1.0
+
+
 def looks_like_split(share_ratio: float, px_ratio: float) -> bool:
     """股数和隐含价反向同比例跳变：像拆股或并股，不能当加仓 / 减仓。"""
     return (share_ratio >= 1.8 and px_ratio <= 0.6 or share_ratio <= 0.55 and px_ratio >= 1.7) and abs(share_ratio * px_ratio - 1) < 0.35
@@ -189,14 +199,17 @@ def compare(prev: dict | None, cur: dict, tickers: dict[str, str] | None = None,
         if p:
             p0, p1 = px(p), px(h)
             f = split_factor(p0, p1, adj_prev.get(p["cusip"]), adj_cur.get(h["cusip"])) if p0 and p1 else None
+            ratio, suspect = h["shares"] / p["shares"], False
             if f and f != 1.0:
-                factor, base = f, base * f
-                note.append(f"拆并股调整 ×{f:g}")
-            suspect = f is None and p0 and p1 and looks_like_split(h["shares"] / p["shares"], p1 / p0)
+                verdict, factor = judge_split(ratio, f, pk != k)
+                suspect, base = verdict == "REVIEW", base * factor
+                note.append(f"拆并股调整 ×{f:g}" if verdict == "SPLIT" else "复权价有跳变，可能是拆股、分拆上市或特别分红；股数按申报原值比较")
+            elif f is None and p0 and p1 and looks_like_split(ratio, p1 / p0):
+                suspect = True
             diff = h["shares"] - base
             action = "REVIEW" if suspect else "HOLD" if abs(diff) < max(0.5, base * 1e-6) else "ADD" if diff > 0 else "CUT"
             if suspect:
-                note.append("像拆并股，缺复权价核实")
+                note.append("像拆并股，没能核实")
         out.append(_change(k, h, p, action, base, h["shares"], factor, note))
     for k, p in prev.items():
         if k not in cur and k not in used_prev:
