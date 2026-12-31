@@ -446,12 +446,12 @@
           ],
           "intraday": {
             "status": "observation",
-            "as_of": "2026-12-31T12:30:00-05:00",
-            "partial_session": true,
-            "turnover_usd": 12335767335.007633,
-            "large_bar_net_usd": -157090138.97510004,
-            "large_bar_net_share": -0.012734525117808801,
-            "all_bar_net_usd": -3160242010.971634
+            "as_of": "2026-12-31T16:00:00-05:00",
+            "partial_session": false,
+            "turnover_usd": 30561323491.484406,
+            "large_bar_net_usd": 5424119319.307266,
+            "large_bar_net_share": 0.17748312898879004,
+            "all_bar_net_usd": 2358945250.0370026
           }
         },
         "SA": {
@@ -642,9 +642,9 @@
       },
       "formal_score": null,
       "sqm": {
-        "status": "current",
+        "status": "stale",
         "as_of": "2026-12-30",
-        "conclusion": "— 观察（未验证信号 0 权重）",
+        "conclusion": null,
         "position_pct": 0.0,
         "source": "data/resonance_board.csv"
       },
@@ -1653,12 +1653,12 @@
           ],
           "intraday": {
             "status": "observation",
-            "as_of": "2026-12-31T12:30:00-05:00",
-            "partial_session": true,
-            "turnover_usd": 9945435803.815199,
-            "large_bar_net_usd": -1243867648.8088334,
-            "large_bar_net_share": -0.12506919488954618,
-            "all_bar_net_usd": -3222507212.149333
+            "as_of": "2026-12-31T16:00:00-05:00",
+            "partial_session": false,
+            "turnover_usd": 19661281792.77707,
+            "large_bar_net_usd": 2496667958.361167,
+            "large_bar_net_share": 0.12698398734503483,
+            "all_bar_net_usd": 32093190.822000504
           }
         },
         "SA": {
@@ -1849,9 +1849,9 @@
       },
       "formal_score": null,
       "sqm": {
-        "status": "current",
+        "status": "stale",
         "as_of": "2026-12-30",
-        "conclusion": "— 观察（未验证信号 0 权重）",
+        "conclusion": null,
         "position_pct": 0.0,
         "source": "data/resonance_board.csv"
       },
@@ -2839,12 +2839,12 @@
           ],
           "intraday": {
             "status": "observation",
-            "as_of": "2026-12-31T12:30:00-05:00",
-            "partial_session": true,
-            "turnover_usd": 2514747015.7405667,
-            "large_bar_net_usd": -353639584.9133333,
-            "large_bar_net_share": -0.1406263066224139,
-            "all_bar_net_usd": -821618660.4119664
+            "as_of": "2026-12-31T16:00:00-05:00",
+            "partial_session": false,
+            "turnover_usd": 5571753651.7794,
+            "large_bar_net_usd": -870766556.7799999,
+            "large_bar_net_share": -0.15628231454596186,
+            "all_bar_net_usd": -1389679623.155999
           }
         },
         "SA": {
@@ -3032,9 +3032,9 @@
       },
       "formal_score": null,
       "sqm": {
-        "status": "current",
+        "status": "stale",
         "as_of": "2026-12-30",
-        "conclusion": "— 观察（未验证信号 0 权重）",
+        "conclusion": null,
         "position_pct": 0.0,
         "source": "data/resonance_board.csv"
       },
@@ -4076,12 +4076,12 @@
           ],
           "intraday": {
             "status": "observation",
-            "as_of": "2026-12-31T12:30:00-05:00",
-            "partial_session": true,
-            "turnover_usd": 1681393721.0777998,
-            "large_bar_net_usd": 4301274.635733366,
-            "large_bar_net_share": 0.0025581602820404143,
-            "all_bar_net_usd": -576473019.2833999
+            "as_of": "2026-12-31T16:00:00-05:00",
+            "partial_session": false,
+            "turnover_usd": 4112572597.7256007,
+            "large_bar_net_usd": -700723704.5936002,
+            "large_bar_net_share": -0.1703857349487582,
+            "all_bar_net_usd": -844984783.6125336
           }
         },
         "SA": {
@@ -4244,9 +4244,9 @@
       },
       "formal_score": null,
       "sqm": {
-        "status": "current",
+        "status": "stale",
         "as_of": "2026-12-30",
-        "conclusion": "— 观察（未验证信号 0 权重）",
+        "conclusion": null,
         "position_pct": 0.0,
         "source": "data/resonance_board.csv"
       },
@@ -5287,12 +5287,12 @@
           ],
           "intraday": {
             "status": "observation",
-            "as_of": "2026-12-31T12:30:00-05:00",
-            "partial_session": true,
-            "turnover_usd": 1812271492.3186998,
-            "large_bar_net_usd": -65408527.78333336,
-            "large_bar_net_share": -0.036092013840402476,
-            "all_bar_net_usd": -229644730.60423362
+            "as_of": "2026-12-31T16:00:00-05:00",
+            "partial_session": false,
+            "turnover_usd": 3820713885.8954,
+            "large_bar_net_usd": 636602260.7813,
+            "large_bar_net_share": 0.16661866860310834,
+            "all_bar_net_usd": 445566381.41026664
           }
         },
         "SA": {
@@ -5480,9 +5480,9 @@
       },
       "formal_score": null,
       "sqm": {
-        "status": "current",
+        "status": "stale",
         "as_of": "2026-12-30",
-        "conclusion": "— 观察（未验证信号 0 权重）",
+        "conclusion": null,
         "position_pct": 0.0,
         "source": "data/resonance_board.csv"
       },
@@ -6533,12 +6533,12 @@
           ],
           "intraday": {
             "status": "observation",
-            "as_of": "2026-12-31T12:30:00-05:00",
-            "partial_session": true,
-            "turnover_usd": 2088280812.0700667,
-            "large_bar_net_usd": -318345195.5636334,
-            "large_bar_net_share": -0.1524436721937146,
-            "all_bar_net_usd": -663977566.9818
+            "as_of": "2026-12-31T16:00:00-05:00",
+            "partial_session": false,
+            "turnover_usd": 4466165958.8141,
+            "large_bar_net_usd": -787423110.7003,
+            "large_bar_net_share": -0.17630852009569842,
+            "all_bar_net_usd": -978031329.6377668
           }
         },
         "SA": {
@@ -6701,9 +6701,9 @@
       },
       "formal_score": null,
       "sqm": {
-        "status": "current",
+        "status": "stale",
         "as_of": "2026-12-30",
-        "conclusion": "— 观察（未验证信号 0 权重）",
+        "conclusion": null,
         "position_pct": 0.0,
         "source": "data/resonance_board.csv"
       },
@@ -7755,12 +7755,12 @@
           ],
           "intraday": {
             "status": "observation",
-            "as_of": "2026-12-31T12:30:00-05:00",
-            "partial_session": true,
-            "turnover_usd": 2130012108.3881664,
-            "large_bar_net_usd": -239777984.14063334,
-            "large_bar_net_share": -0.11257118360800275,
-            "all_bar_net_usd": -301971644.75743306
+            "as_of": "2026-12-31T16:00:00-05:00",
+            "partial_session": false,
+            "turnover_usd": 4936850417.0814,
+            "large_bar_net_usd": 951558605.2049999,
+            "large_bar_net_share": 0.19274608805497265,
+            "all_bar_net_usd": 943737083.1295333
           }
         },
         "SA": {
@@ -7953,9 +7953,9 @@
       },
       "formal_score": null,
       "sqm": {
-        "status": "current",
+        "status": "stale",
         "as_of": "2026-12-30",
-        "conclusion": "— 观察（未验证信号 0 权重）",
+        "conclusion": null,
         "position_pct": 0.0,
         "source": "data/resonance_board.csv"
       },
@@ -9010,12 +9010,12 @@
           ],
           "intraday": {
             "status": "observation",
-            "as_of": "2026-12-31T12:30:00-05:00",
-            "partial_session": true,
-            "turnover_usd": 7358691698.049234,
-            "large_bar_net_usd": 906522650.3533331,
-            "large_bar_net_share": 0.12319073655357098,
-            "all_bar_net_usd": -42719379.10070038
+            "as_of": "2026-12-31T16:00:00-05:00",
+            "partial_session": false,
+            "turnover_usd": 15256752441.840933,
+            "large_bar_net_usd": 3242488408.6017327,
+            "large_bar_net_share": 0.21252808688888203,
+            "all_bar_net_usd": 1943849764.8356
           }
         },
         "SA": {
@@ -9208,9 +9208,9 @@
       },
       "formal_score": null,
       "sqm": {
-        "status": "current",
+        "status": "stale",
         "as_of": "2026-12-30",
-        "conclusion": "— 观察（未验证信号 0 权重）",
+        "conclusion": null,
         "position_pct": 0.0,
         "source": "data/resonance_board.csv"
       },
@@ -10278,12 +10278,12 @@
           ],
           "intraday": {
             "status": "observation",
-            "as_of": "2026-12-31T12:30:00-05:00",
-            "partial_session": true,
-            "turnover_usd": 3987660462.6346,
-            "large_bar_net_usd": 1119780073.1739001,
-            "large_bar_net_share": 0.28081128864067695,
-            "all_bar_net_usd": -139229269.64773345
+            "as_of": "2026-12-31T16:00:00-05:00",
+            "partial_session": false,
+            "turnover_usd": 8175479776.142668,
+            "large_bar_net_usd": 943889600.2285001,
+            "large_bar_net_share": 0.11545372578413295,
+            "all_bar_net_usd": 172160912.25560093
           }
         },
         "SA": {
@@ -10471,9 +10471,9 @@
       },
       "formal_score": null,
       "sqm": {
-        "status": "current",
+        "status": "stale",
         "as_of": "2026-12-30",
-        "conclusion": "— 观察（未验证信号 0 权重）",
+        "conclusion": null,
         "position_pct": 0.0,
         "source": "data/resonance_board.csv"
       },
@@ -11495,12 +11495,12 @@
           ],
           "intraday": {
             "status": "observation",
-            "as_of": "2026-12-31T12:30:00-05:00",
-            "partial_session": true,
-            "turnover_usd": 4057570727.9441338,
-            "large_bar_net_usd": -588986335.7207333,
-            "large_bar_net_share": -0.14515737992302538,
-            "all_bar_net_usd": -346374225.60026693
+            "as_of": "2026-12-31T16:00:00-05:00",
+            "partial_session": false,
+            "turnover_usd": 7263589545.344966,
+            "large_bar_net_usd": -404873871.1512666,
+            "large_bar_net_share": -0.055740191350809334,
+            "all_bar_net_usd": 355301419.09436655
           }
         },
         "SA": {
@@ -11662,9 +11662,9 @@
       },
       "formal_score": null,
       "sqm": {
-        "status": "current",
+        "status": "stale",
         "as_of": "2026-12-30",
-        "conclusion": "— 观察（未验证信号 0 权重）",
+        "conclusion": null,
         "position_pct": 0.0,
         "source": "data/resonance_board.csv"
       },
@@ -12619,12 +12619,12 @@
           ],
           "intraday": {
             "status": "observation",
-            "as_of": "2026-12-31T12:30:00-05:00",
-            "partial_session": true,
-            "turnover_usd": 2632243101.626567,
-            "large_bar_net_usd": 75263429.11186665,
-            "large_bar_net_share": 0.028592886829244005,
-            "all_bar_net_usd": -576341848.4626998
+            "as_of": "2026-12-31T16:00:00-05:00",
+            "partial_session": false,
+            "turnover_usd": 5601309102.298768,
+            "large_bar_net_usd": 1021409196.2843335,
+            "large_bar_net_share": 0.18235187125544433,
+            "all_bar_net_usd": 202503242.94150066
           }
         },
         "SA": {
@@ -12803,9 +12803,9 @@
       },
       "formal_score": null,
       "sqm": {
-        "status": "current",
+        "status": "stale",
         "as_of": "2026-12-30",
-        "conclusion": "— 观察（未验证信号 0 权重）",
+        "conclusion": null,
         "position_pct": 0.0,
         "source": "data/resonance_board.csv"
       },
@@ -13819,12 +13819,12 @@
           ],
           "intraday": {
             "status": "observation",
-            "as_of": "2026-12-31T12:30:00-05:00",
-            "partial_session": true,
-            "turnover_usd": 1103745318.4903002,
-            "large_bar_net_usd": 69853608.10666667,
-            "large_bar_net_share": 0.06328779559600964,
-            "all_bar_net_usd": -227698637.51530004
+            "as_of": "2026-12-31T16:00:00-05:00",
+            "partial_session": false,
+            "turnover_usd": 2312437467.4755,
+            "large_bar_net_usd": 97061122.445,
+            "large_bar_net_share": 0.041973512283107105,
+            "all_bar_net_usd": -212518452.7442999
           }
         },
         "SA": {
@@ -13960,9 +13960,9 @@
       },
       "formal_score": null,
       "sqm": {
-        "status": "current",
+        "status": "stale",
         "as_of": "2026-12-30",
-        "conclusion": "— 观察（未验证信号 0 权重）",
+        "conclusion": null,
         "position_pct": 0.0,
         "source": "data/resonance_board.csv"
       },
@@ -14882,12 +14882,12 @@
           ],
           "intraday": {
             "status": "observation",
-            "as_of": "2026-12-31T12:30:00-05:00",
-            "partial_session": true,
-            "turnover_usd": 101329646.88443331,
-            "large_bar_net_usd": -10418413.458866669,
-            "large_bar_net_share": -0.10281703113748035,
-            "all_bar_net_usd": -10780966.401766665
+            "as_of": "2026-12-31T16:00:00-05:00",
+            "partial_session": false,
+            "turnover_usd": 351807981.28296673,
+            "large_bar_net_usd": -54135331.65666667,
+            "large_bar_net_share": -0.153877497205285,
+            "all_bar_net_usd": -72953065.12536666
           }
         },
         "SA": {
@@ -15049,9 +15049,9 @@
       },
       "formal_score": null,
       "sqm": {
-        "status": "current",
+        "status": "stale",
         "as_of": "2026-12-30",
-        "conclusion": "— 观察（未验证信号 0 权重）",
+        "conclusion": null,
         "position_pct": 0.0,
         "source": "data/resonance_board.csv"
       },
@@ -16088,12 +16088,12 @@
           ],
           "intraday": {
             "status": "observation",
-            "as_of": "2026-12-31T12:30:00-05:00",
-            "partial_session": true,
-            "turnover_usd": 7987314109.294933,
-            "large_bar_net_usd": 442029526.01053333,
-            "large_bar_net_share": 0.055341447695933015,
-            "all_bar_net_usd": 367849529.2973337
+            "as_of": "2026-12-31T16:00:00-05:00",
+            "partial_session": false,
+            "turnover_usd": 14792093082.6622,
+            "large_bar_net_usd": 1198453658.6538668,
+            "large_bar_net_share": 0.08101988352537973,
+            "all_bar_net_usd": 499449539.68706703
           }
         },
         "SA": {
@@ -16272,10 +16272,10 @@
       },
       "formal_score": null,
       "sqm": {
-        "status": "current",
+        "status": "stale",
         "as_of": "2026-12-30",
-        "conclusion": "✅ 买（价值因子），闸门减半",
-        "position_pct": 0.57,
+        "conclusion": null,
+        "position_pct": 0.0,
         "source": "data/resonance_board.csv"
       },
       "analysis": {
@@ -17325,12 +17325,12 @@
           ],
           "intraday": {
             "status": "observation",
-            "as_of": "2026-12-31T12:30:00-05:00",
-            "partial_session": true,
-            "turnover_usd": 460657984.73059994,
-            "large_bar_net_usd": -151800770.98803332,
-            "large_bar_net_share": -0.3295303153744503,
-            "all_bar_net_usd": -136735001.4179333
+            "as_of": "2026-12-31T16:00:00-05:00",
+            "partial_session": false,
+            "turnover_usd": 839843826.3967667,
+            "large_bar_net_usd": -50132679.49860002,
+            "large_bar_net_share": -0.05969285946136834,
+            "all_bar_net_usd": -49921247.6637668
           }
         },
         "SA": {
@@ -17499,9 +17499,9 @@
       },
       "formal_score": null,
       "sqm": {
-        "status": "current",
+        "status": "stale",
         "as_of": "2026-12-30",
-        "conclusion": "— 观察（未验证信号 0 权重）",
+        "conclusion": null,
         "position_pct": 0.0,
         "source": "data/resonance_board.csv"
       },
@@ -18515,12 +18515,12 @@
           ],
           "intraday": {
             "status": "observation",
-            "as_of": "2026-12-31T12:30:00-05:00",
-            "partial_session": true,
-            "turnover_usd": 1120129595.8383331,
-            "large_bar_net_usd": 205653551.31879997,
-            "large_bar_net_share": 0.18359799801993776,
-            "all_bar_net_usd": -57145021.409133315
+            "as_of": "2026-12-31T16:00:00-05:00",
+            "partial_session": false,
+            "turnover_usd": 2207175700.9726667,
+            "large_bar_net_usd": 441902337.87316656,
+            "large_bar_net_share": 0.20021167217382255,
+            "all_bar_net_usd": 112201388.60826671
           }
         },
         "SA": {
@@ -18662,9 +18662,9 @@
       },
       "formal_score": null,
       "sqm": {
-        "status": "current",
+        "status": "stale",
         "as_of": "2026-12-30",
-        "conclusion": "— 观察（未验证信号 0 权重）",
+        "conclusion": null,
         "position_pct": 0.0,
         "source": "data/resonance_board.csv"
       },
@@ -19639,12 +19639,12 @@
           ],
           "intraday": {
             "status": "observation",
-            "as_of": "2026-12-31T12:30:00-05:00",
-            "partial_session": true,
-            "turnover_usd": 87264066.91326667,
-            "large_bar_net_usd": -11116835.352666665,
-            "large_bar_net_share": -0.1273930467132123,
-            "all_bar_net_usd": -24865834.6104
+            "as_of": "2026-12-31T16:00:00-05:00",
+            "partial_session": false,
+            "turnover_usd": 135089002.02509996,
+            "large_bar_net_usd": -11561716.613866664,
+            "large_bar_net_share": -0.0855859206933697,
+            "all_bar_net_usd": -19520452.09443333
           }
         },
         "SA": {
@@ -19800,9 +19800,9 @@
       },
       "formal_score": null,
       "sqm": {
-        "status": "current",
+        "status": "stale",
         "as_of": "2026-12-30",
-        "conclusion": "— 观察（未验证信号 0 权重）",
+        "conclusion": null,
         "position_pct": 0.0,
         "source": "data/resonance_board.csv"
       },
@@ -20751,12 +20751,12 @@
           ],
           "intraday": {
             "status": "observation",
-            "as_of": "2026-12-31T12:30:00-05:00",
-            "partial_session": true,
-            "turnover_usd": 175665809.6386,
-            "large_bar_net_usd": 4735414.4892666675,
-            "large_bar_net_share": 0.02695695023982703,
-            "all_bar_net_usd": -16935363.82246667
+            "as_of": "2026-12-31T16:00:00-05:00",
+            "partial_session": false,
+            "turnover_usd": 347084025.7818667,
+            "large_bar_net_usd": -43595174.21003333,
+            "large_bar_net_share": -0.12560409287586102,
+            "all_bar_net_usd": -45948110.81286672
           }
         },
         "SA": {
@@ -20924,9 +20924,9 @@
       },
       "formal_score": null,
       "sqm": {
-        "status": "current",
+        "status": "stale",
         "as_of": "2026-12-30",
-        "conclusion": "— 观察（未验证信号 0 权重）",
+        "conclusion": null,
         "position_pct": 0.0,
         "source": "data/resonance_board.csv"
       },
@@ -21885,12 +21885,12 @@
           ],
           "intraday": {
             "status": "observation",
-            "as_of": "2026-12-31T12:30:00-05:00",
-            "partial_session": true,
-            "turnover_usd": 173889737.24343336,
-            "large_bar_net_usd": 3732991.367166668,
-            "large_bar_net_share": 0.02146757724948853,
-            "all_bar_net_usd": -9172580.579033345
+            "as_of": "2026-12-31T16:00:00-05:00",
+            "partial_session": false,
+            "turnover_usd": 296021833.0973667,
+            "large_bar_net_usd": 46315086.59053333,
+            "large_bar_net_share": 0.15645834668991965,
+            "all_bar_net_usd": 25708341.88649997
           }
         },
         "SA": {
@@ -22047,9 +22047,9 @@
       },
       "formal_score": null,
       "sqm": {
-        "status": "current",
+        "status": "stale",
         "as_of": "2026-12-30",
-        "conclusion": "— 观察（未验证信号 0 权重）",
+        "conclusion": null,
         "position_pct": 0.0,
         "source": "data/resonance_board.csv"
       },
@@ -23013,12 +23013,12 @@
           ],
           "intraday": {
             "status": "observation",
-            "as_of": "2026-12-31T12:30:00-05:00",
-            "partial_session": true,
-            "turnover_usd": 301049721.90370005,
-            "large_bar_net_usd": -23464085.15166666,
-            "large_bar_net_share": -0.07794089628547261,
-            "all_bar_net_usd": -45619262.4769
+            "as_of": "2026-12-31T16:00:00-05:00",
+            "partial_session": false,
+            "turnover_usd": 690818368.7081667,
+            "large_bar_net_usd": -24076124.344166666,
+            "large_bar_net_share": -0.03485159838640238,
+            "all_bar_net_usd": 8660126.691299975
           }
         },
         "SA": {
@@ -23185,9 +23185,9 @@
       },
       "formal_score": null,
       "sqm": {
-        "status": "current",
+        "status": "stale",
         "as_of": "2026-12-30",
-        "conclusion": "— 观察（未验证信号 0 权重）",
+        "conclusion": null,
         "position_pct": 0.0,
         "source": "data/resonance_board.csv"
       },
@@ -24245,12 +24245,12 @@
           ],
           "intraday": {
             "status": "observation",
-            "as_of": "2026-12-31T12:30:00-05:00",
-            "partial_session": true,
-            "turnover_usd": 264236486.53229997,
-            "large_bar_net_usd": -98481797.44520001,
-            "large_bar_net_share": -0.3727032505526511,
-            "all_bar_net_usd": -78937865.72990002
+            "as_of": "2026-12-31T16:00:00-05:00",
+            "partial_session": false,
+            "turnover_usd": 526527783.3933001,
+            "large_bar_net_usd": -129564235.0878667,
+            "large_bar_net_share": -0.24607293133301986,
+            "all_bar_net_usd": -70492016.76009998
           }
         },
         "SA": {
@@ -24412,10 +24412,10 @@
       },
       "formal_score": null,
       "sqm": {
-        "status": "current",
+        "status": "stale",
         "as_of": "2026-12-30",
-        "conclusion": "✅ 买（价值因子），闸门减半",
-        "position_pct": 0.57,
+        "conclusion": null,
+        "position_pct": 0.0,
         "source": "data/resonance_board.csv"
       },
       "analysis": {
@@ -25437,12 +25437,12 @@
           ],
           "intraday": {
             "status": "observation",
-            "as_of": "2026-12-31T12:30:00-05:00",
-            "partial_session": true,
-            "turnover_usd": 503459517.55476665,
-            "large_bar_net_usd": -97297934.2336,
-            "large_bar_net_share": -0.1932587047041292,
-            "all_bar_net_usd": -110133749.12736666
+            "as_of": "2026-12-31T16:00:00-05:00",
+            "partial_session": false,
+            "turnover_usd": 1123750680.1772335,
+            "large_bar_net_usd": 47706055.751666665,
+            "large_bar_net_share": 0.04245252669759689,
+            "all_bar_net_usd": 149364575.07269996
           }
         },
         "SA": {
@@ -25604,9 +25604,9 @@
       },
       "formal_score": null,
       "sqm": {
-        "status": "current",
+        "status": "stale",
         "as_of": "2026-12-30",
-        "conclusion": "— 观察（未验证信号 0 权重）",
+        "conclusion": null,
         "position_pct": 0.0,
         "source": "data/resonance_board.csv"
       },
@@ -26622,12 +26622,12 @@
           ],
           "intraday": {
             "status": "observation",
-            "as_of": "2026-12-31T12:30:00-05:00",
-            "partial_session": true,
-            "turnover_usd": 122663716.68929999,
-            "large_bar_net_usd": 2655001.498933334,
-            "large_bar_net_share": 0.021644554482710625,
-            "all_bar_net_usd": -11748040.845833331
+            "as_of": "2026-12-31T16:00:00-05:00",
+            "partial_session": false,
+            "turnover_usd": 390411763.29929996,
+            "large_bar_net_usd": 111107788.12666667,
+            "large_bar_net_share": 0.28459129199313726,
+            "all_bar_net_usd": 84243257.14750001
           }
         },
         "SA": {
@@ -26799,9 +26799,9 @@
       },
       "formal_score": null,
       "sqm": {
-        "status": "current",
+        "status": "stale",
         "as_of": "2026-12-30",
-        "conclusion": "— 观察（未验证信号 0 权重）",
+        "conclusion": null,
         "position_pct": 0.0,
         "source": "data/resonance_board.csv"
       },
@@ -27819,12 +27819,12 @@
           ],
           "intraday": {
             "status": "observation",
-            "as_of": "2026-12-31T12:30:00-05:00",
-            "partial_session": true,
-            "turnover_usd": 40016315.71483334,
-            "large_bar_net_usd": -6232405.039700001,
-            "large_bar_net_share": -0.15574659806549251,
-            "all_bar_net_usd": -14251194.651566667
+            "as_of": "2026-12-31T16:00:00-05:00",
+            "partial_session": false,
+            "turnover_usd": 111467584.0969667,
+            "large_bar_net_usd": 12094494.238633333,
+            "large_bar_net_share": 0.10850234475443747,
+            "all_bar_net_usd": 3364136.2584333345
           }
         },
         "SA": {
@@ -27992,9 +27992,9 @@
       },
       "formal_score": null,
       "sqm": {
-        "status": "current",
+        "status": "stale",
         "as_of": "2026-12-30",
-        "conclusion": "— 观察（未验证信号 0 权重）",
+        "conclusion": null,
         "position_pct": 0.0,
         "source": "data/resonance_board.csv"
       },
@@ -29010,12 +29010,12 @@
           ],
           "intraday": {
             "status": "observation",
-            "as_of": "2026-12-31T12:30:00-05:00",
-            "partial_session": true,
-            "turnover_usd": 35150572.06843334,
-            "large_bar_net_usd": 83291.27543333452,
-            "large_bar_net_share": 0.002369556753476952,
-            "all_bar_net_usd": -7670971.4304333385
+            "as_of": "2026-12-31T16:00:00-05:00",
+            "partial_session": false,
+            "turnover_usd": 96654043.42473334,
+            "large_bar_net_usd": 13453731.136033338,
+            "large_bar_net_share": 0.13919470577048396,
+            "all_bar_net_usd": 6564165.897
           }
         },
         "SA": {
@@ -29187,9 +29187,9 @@
       },
       "formal_score": null,
       "sqm": {
-        "status": "current",
+        "status": "stale",
         "as_of": "2026-12-30",
-        "conclusion": "— 观察（未验证信号 0 权重）",
+        "conclusion": null,
         "position_pct": 0.0,
         "source": "data/resonance_board.csv"
       },
@@ -30148,12 +30148,12 @@
           ],
           "intraday": {
             "status": "observation",
-            "as_of": "2026-12-31T12:30:00-05:00",
-            "partial_session": true,
-            "turnover_usd": 63285108.539166674,
-            "large_bar_net_usd": -1126593.9241666663,
-            "large_bar_net_share": -0.017801880255438385,
-            "all_bar_net_usd": -165766.26863332838
+            "as_of": "2026-12-31T16:00:00-05:00",
+            "partial_session": false,
+            "turnover_usd": 174189695.4346,
+            "large_bar_net_usd": -3009143.5331000015,
+            "large_bar_net_share": -0.01727509497959822,
+            "all_bar_net_usd": -5356159.937600002
           }
         },
         "SA": {
@@ -30315,10 +30315,10 @@
       },
       "formal_score": null,
       "sqm": {
-        "status": "current",
+        "status": "stale",
         "as_of": "2026-12-30",
-        "conclusion": "✅ 买（价值因子），闸门减半",
-        "position_pct": 0.57,
+        "conclusion": null,
+        "position_pct": 0.0,
         "source": "data/resonance_board.csv"
       },
       "analysis": {
@@ -31333,12 +31333,12 @@
           ],
           "intraday": {
             "status": "observation",
-            "as_of": "2026-12-31T12:30:00-05:00",
-            "partial_session": true,
-            "turnover_usd": 412935054.28886676,
-            "large_bar_net_usd": 9318486.740000002,
-            "large_bar_net_share": 0.022566470545950065,
-            "all_bar_net_usd": 25578809.185200006
+            "as_of": "2026-12-31T16:00:00-05:00",
+            "partial_session": false,
+            "turnover_usd": 886866390.7820333,
+            "large_bar_net_usd": 203335045.78583333,
+            "large_bar_net_share": 0.22927359509760398,
+            "all_bar_net_usd": 228057139.59723336
           }
         },
         "SA": {
@@ -31500,9 +31500,9 @@
       },
       "formal_score": null,
       "sqm": {
-        "status": "current",
+        "status": "stale",
         "as_of": "2026-12-30",
-        "conclusion": "— 观察（未验证信号 0 权重）",
+        "conclusion": null,
         "position_pct": 0.0,
         "source": "data/resonance_board.csv"
       },
@@ -32522,12 +32522,12 @@
           ],
           "intraday": {
             "status": "observation",
-            "as_of": "2026-12-31T12:30:00-05:00",
-            "partial_session": true,
-            "turnover_usd": 146672064.10320002,
-            "large_bar_net_usd": 13263156.89166667,
-            "large_bar_net_share": 0.09042728738265095,
-            "all_bar_net_usd": -8443762.3248
+            "as_of": "2026-12-31T16:00:00-05:00",
+            "partial_session": false,
+            "turnover_usd": 441030696.7606,
+            "large_bar_net_usd": -70976738.565,
+            "large_bar_net_share": -0.16093378326345287,
+            "all_bar_net_usd": -121740877.69393337
           }
         },
         "SA": {
@@ -32694,9 +32694,9 @@
       },
       "formal_score": null,
       "sqm": {
-        "status": "current",
+        "status": "stale",
         "as_of": "2026-12-30",
-        "conclusion": "— 观察（未验证信号 0 权重）",
+        "conclusion": null,
         "position_pct": 0.0,
         "source": "data/resonance_board.csv"
       },
@@ -33715,12 +33715,12 @@
           ],
           "intraday": {
             "status": "observation",
-            "as_of": "2026-12-31T12:30:00-05:00",
-            "partial_session": true,
-            "turnover_usd": 241729797.9554667,
-            "large_bar_net_usd": -31183502.924999997,
-            "large_bar_net_share": -0.1290014850827156,
-            "all_bar_net_usd": -72504190.33386667
+            "as_of": "2026-12-31T16:00:00-05:00",
+            "partial_session": false,
+            "turnover_usd": 555233409.5414667,
+            "large_bar_net_usd": -32934301.525,
+            "large_bar_net_share": -0.059316137968351765,
+            "all_bar_net_usd": -61434014.297200024
           }
         },
         "SA": {
@@ -33882,9 +33882,9 @@
       },
       "formal_score": null,
       "sqm": {
-        "status": "current",
+        "status": "stale",
         "as_of": "2026-12-30",
-        "conclusion": "— 观察（未验证信号 0 权重）",
+        "conclusion": null,
         "position_pct": 0.0,
         "source": "data/resonance_board.csv"
       },
@@ -34899,12 +34899,12 @@
           ],
           "intraday": {
             "status": "observation",
-            "as_of": "2026-12-31T12:30:00-05:00",
-            "partial_session": true,
-            "turnover_usd": 182380978.68003336,
-            "large_bar_net_usd": -37409698.58866666,
-            "large_bar_net_share": -0.20511842221385224,
-            "all_bar_net_usd": -66359486.06670002
+            "as_of": "2026-12-31T16:00:00-05:00",
+            "partial_session": false,
+            "turnover_usd": 518526979.6423667,
+            "large_bar_net_usd": -152752643.7253333,
+            "large_bar_net_share": -0.29458957724955476,
+            "all_bar_net_usd": -149484094.14403337
           }
         },
         "SA": {
@@ -35071,11 +35071,12 @@
       },
       "formal_score": null,
       "sqm": {
-        "status": "current",
+        "status": "stale",
         "as_of": "2026-12-30",
-        "conclusion": "🟠 减仓 1/3（顶部 / 派发）",
+        "conclusion": null,
         "position_pct": 0.0,
-        "source": "data/resonance_board.csv"
+        "source": "data/resonance_board.csv",
+        "last_exit": "🟠 减仓 1/3（顶部 / 派发）"
       },
       "analysis": {
         "schema_version": "sqrc.analysis_bundle.v1",
@@ -36084,12 +36085,12 @@
           ],
           "intraday": {
             "status": "observation",
-            "as_of": "2026-12-31T12:30:00-05:00",
-            "partial_session": true,
-            "turnover_usd": 333270685.80230004,
-            "large_bar_net_usd": -85462523.78666666,
-            "large_bar_net_share": -0.2564357665629314,
-            "all_bar_net_usd": -68095543.95456666
+            "as_of": "2026-12-31T16:00:00-05:00",
+            "partial_session": false,
+            "turnover_usd": 855485473.7041001,
+            "large_bar_net_usd": -129168302.61999995,
+            "large_bar_net_share": -0.15098830616109019,
+            "all_bar_net_usd": -71887578.0956999
           }
         },
         "SA": {
@@ -36256,9 +36257,9 @@
       },
       "formal_score": null,
       "sqm": {
-        "status": "current",
+        "status": "stale",
         "as_of": "2026-12-30",
-        "conclusion": "— 观察（未验证信号 0 权重）",
+        "conclusion": null,
         "position_pct": 0.0,
         "source": "data/resonance_board.csv"
       },
@@ -37263,12 +37264,12 @@
           ],
           "intraday": {
             "status": "observation",
-            "as_of": "2026-12-31T12:30:00-05:00",
-            "partial_session": true,
-            "turnover_usd": 519261572.30373335,
-            "large_bar_net_usd": -56947029.76999998,
-            "large_bar_net_share": -0.10966925497173084,
-            "all_bar_net_usd": -84732494.22579998
+            "as_of": "2026-12-31T16:00:00-05:00",
+            "partial_session": false,
+            "turnover_usd": 1468462282.5425665,
+            "large_bar_net_usd": 320949116.0494666,
+            "large_bar_net_share": 0.21856136168084603,
+            "all_bar_net_usd": 422485132.9330333
           }
         },
         "SA": {
@@ -37430,9 +37431,9 @@
       },
       "formal_score": null,
       "sqm": {
-        "status": "current",
+        "status": "stale",
         "as_of": "2026-12-30",
-        "conclusion": "— 观察（未验证信号 0 权重）",
+        "conclusion": null,
         "position_pct": 0.0,
         "source": "data/resonance_board.csv"
       },
@@ -38452,12 +38453,12 @@
           ],
           "intraday": {
             "status": "observation",
-            "as_of": "2026-12-31T12:30:00-05:00",
-            "partial_session": true,
-            "turnover_usd": 368894238.5214666,
-            "large_bar_net_usd": -82472447.92653333,
-            "large_bar_net_share": -0.2235666467903757,
-            "all_bar_net_usd": -136691436.25759998
+            "as_of": "2026-12-31T16:00:00-05:00",
+            "partial_session": false,
+            "turnover_usd": 916876961.9128667,
+            "large_bar_net_usd": 89129439.3484667,
+            "large_bar_net_share": 0.09720981445811146,
+            "all_bar_net_usd": 26006411.168466628
           }
         },
         "SA": {
@@ -38613,10 +38614,10 @@
       },
       "formal_score": null,
       "sqm": {
-        "status": "current",
+        "status": "stale",
         "as_of": "2026-12-30",
-        "conclusion": "✅ 买（价值因子），闸门减半",
-        "position_pct": 0.57,
+        "conclusion": null,
+        "position_pct": 0.0,
         "source": "data/resonance_board.csv"
       },
       "analysis": {
@@ -39634,12 +39635,12 @@
           ],
           "intraday": {
             "status": "observation",
-            "as_of": "2026-12-31T12:30:00-05:00",
-            "partial_session": true,
-            "turnover_usd": 285535409.6619334,
-            "large_bar_net_usd": -35835674.37023333,
-            "large_bar_net_share": -0.12550343375156814,
-            "all_bar_net_usd": -21617543.773599967
+            "as_of": "2026-12-31T16:00:00-05:00",
+            "partial_session": false,
+            "turnover_usd": 728863946.9041667,
+            "large_bar_net_usd": 73662240.28243333,
+            "large_bar_net_share": 0.1010644587310321,
+            "all_bar_net_usd": 109910366.60070002
           }
         },
         "SA": {
@@ -39795,9 +39796,9 @@
       },
       "formal_score": null,
       "sqm": {
-        "status": "current",
+        "status": "stale",
         "as_of": "2026-12-30",
-        "conclusion": "— 观察（未验证信号 0 权重）",
+        "conclusion": null,
         "position_pct": 0.0,
         "source": "data/resonance_board.csv"
       },
@@ -40817,12 +40818,12 @@
           ],
           "intraday": {
             "status": "observation",
-            "as_of": "2026-12-31T12:30:00-05:00",
-            "partial_session": true,
-            "turnover_usd": 142005328.64633334,
-            "large_bar_net_usd": 16266921.858333334,
-            "large_bar_net_share": 0.11455148911240068,
-            "all_bar_net_usd": -4497414.695933342
+            "as_of": "2026-12-31T16:00:00-05:00",
+            "partial_session": false,
+            "turnover_usd": 329593841.5703,
+            "large_bar_net_usd": -33296577.91833334,
+            "large_bar_net_share": -0.10102305843973551,
+            "all_bar_net_usd": -37017048.94803333
           }
         },
         "SA": {
@@ -40989,9 +40990,9 @@
       },
       "formal_score": null,
       "sqm": {
-        "status": "current",
+        "status": "stale",
         "as_of": "2026-12-30",
-        "conclusion": "— 观察（未验证信号 0 权重）",
+        "conclusion": null,
         "position_pct": 0.0,
         "source": "data/resonance_board.csv"
       },
@@ -41999,12 +42000,12 @@
           ],
           "intraday": {
             "status": "observation",
-            "as_of": "2026-12-31T12:30:00-05:00",
-            "partial_session": true,
-            "turnover_usd": 52391392.39986668,
-            "large_bar_net_usd": -8238043.693333335,
-            "large_bar_net_share": -0.15724040373766243,
-            "all_bar_net_usd": -17673749.193699993
+            "as_of": "2026-12-31T16:00:00-05:00",
+            "partial_session": false,
+            "turnover_usd": 140322378.38286668,
+            "large_bar_net_usd": -30531227.601666663,
+            "large_bar_net_share": -0.21757917698888232,
+            "all_bar_net_usd": -35479550.15336667
           }
         },
         "SA": {
@@ -42171,9 +42172,9 @@
       },
       "formal_score": null,
       "sqm": {
-        "status": "current",
+        "status": "stale",
         "as_of": "2026-12-30",
-        "conclusion": "— 观察（未验证信号 0 权重）",
+        "conclusion": null,
         "position_pct": 0.0,
         "source": "data/resonance_board.csv"
       },
@@ -43201,12 +43202,12 @@
           ],
           "intraday": {
             "status": "observation",
-            "as_of": "2026-12-31T12:30:00-05:00",
-            "partial_session": true,
-            "turnover_usd": 91404443.58083333,
-            "large_bar_net_usd": -15189284.619999997,
-            "large_bar_net_share": -0.16617665427356806,
-            "all_bar_net_usd": -38776642.6425
+            "as_of": "2026-12-31T16:00:00-05:00",
+            "partial_session": false,
+            "turnover_usd": 257524895.97403333,
+            "large_bar_net_usd": 53222264.13903333,
+            "large_bar_net_share": 0.20666842301879748,
+            "all_bar_net_usd": 34863766.840699986
           }
         },
         "SA": {
@@ -43372,9 +43373,9 @@
       },
       "formal_score": null,
       "sqm": {
-        "status": "current",
+        "status": "stale",
         "as_of": "2026-12-30",
-        "conclusion": "— 观察（未验证信号 0 权重）",
+        "conclusion": null,
         "position_pct": 0.0,
         "source": "data/resonance_board.csv"
       },
@@ -44312,12 +44313,12 @@
           ],
           "intraday": {
             "status": "observation",
-            "as_of": "2026-12-31T12:30:00-05:00",
-            "partial_session": true,
-            "turnover_usd": 58218843.80369999,
-            "large_bar_net_usd": -4329553.926666667,
-            "large_bar_net_share": -0.07436688267573445,
-            "all_bar_net_usd": -11832205.643499997
+            "as_of": "2026-12-31T16:00:00-05:00",
+            "partial_session": false,
+            "turnover_usd": 125976472.58433333,
+            "large_bar_net_usd": 14669843.276599998,
+            "large_bar_net_share": 0.1164490716056481,
+            "all_bar_net_usd": 11012077.693866663
           }
         },
         "SA": {
@@ -44472,9 +44473,9 @@
       },
       "formal_score": null,
       "sqm": {
-        "status": "current",
+        "status": "stale",
         "as_of": "2026-12-30",
-        "conclusion": "— 观察（未验证信号 0 权重）",
+        "conclusion": null,
         "position_pct": 0.0,
         "source": "data/resonance_board.csv"
       },
@@ -45413,12 +45414,12 @@
           ],
           "intraday": {
             "status": "observation",
-            "as_of": "2026-12-31T12:30:00-05:00",
-            "partial_session": true,
-            "turnover_usd": 25488545.602100004,
-            "large_bar_net_usd": 63746.47466666717,
-            "large_bar_net_share": 0.002500985174352792,
-            "all_bar_net_usd": -1550954.5920000002
+            "as_of": "2026-12-31T16:00:00-05:00",
+            "partial_session": false,
+            "turnover_usd": 64647406.93190001,
+            "large_bar_net_usd": 8908548.355666667,
+            "large_bar_net_share": 0.1378020987763823,
+            "all_bar_net_usd": 9041658.474533334
           }
         },
         "SA": {
@@ -45579,9 +45580,9 @@
       },
       "formal_score": null,
       "sqm": {
-        "status": "current",
+        "status": "stale",
         "as_of": "2026-12-30",
-        "conclusion": "— 观察（未验证信号 0 权重）",
+        "conclusion": null,
         "position_pct": 0.0,
         "source": "data/resonance_board.csv"
       },
@@ -46520,12 +46521,12 @@
           ],
           "intraday": {
             "status": "observation",
-            "as_of": "2026-12-31T12:30:00-05:00",
-            "partial_session": true,
-            "turnover_usd": 52951195.4469,
-            "large_bar_net_usd": 797327.6400000006,
-            "large_bar_net_share": 0.015057783554661554,
-            "all_bar_net_usd": -4507186.642499998
+            "as_of": "2026-12-31T16:00:00-05:00",
+            "partial_session": false,
+            "turnover_usd": 99734393.88026667,
+            "large_bar_net_usd": -12164233.808333334,
+            "large_bar_net_share": -0.12196628800829495,
+            "all_bar_net_usd": -12235205.709333323
           }
         },
         "SA": {
@@ -46690,9 +46691,9 @@
       },
       "formal_score": null,
       "sqm": {
-        "status": "current",
+        "status": "stale",
         "as_of": "2026-12-30",
-        "conclusion": "— 观察（未验证信号 0 权重）",
+        "conclusion": null,
         "position_pct": 0.0,
         "source": "data/resonance_board.csv"
       },
@@ -47666,12 +47667,12 @@
           ],
           "intraday": {
             "status": "observation",
-            "as_of": "2026-12-31T12:30:00-05:00",
-            "partial_session": true,
-            "turnover_usd": 193396696.45389998,
-            "large_bar_net_usd": -19278851.205466665,
-            "large_bar_net_share": -0.09968552492861309,
-            "all_bar_net_usd": -54689512.113033354
+            "as_of": "2026-12-31T16:00:00-05:00",
+            "partial_session": false,
+            "turnover_usd": 457551820.4527333,
+            "large_bar_net_usd": -46919706.96503334,
+            "large_bar_net_share": -0.10254512137796272,
+            "all_bar_net_usd": -86822320.65073338
           }
         },
         "SA": {
@@ -47827,9 +47828,9 @@
       },
       "formal_score": null,
       "sqm": {
-        "status": "current",
+        "status": "stale",
         "as_of": "2026-12-30",
-        "conclusion": "— 观察（未验证信号 0 权重）",
+        "conclusion": null,
         "position_pct": 0.0,
         "source": "data/resonance_board.csv"
       },
@@ -48852,12 +48853,12 @@
           ],
           "intraday": {
             "status": "observation",
-            "as_of": "2026-12-31T12:30:00-05:00",
-            "partial_session": true,
-            "turnover_usd": 822248545.4610666,
-            "large_bar_net_usd": 119667296.41583332,
-            "large_bar_net_share": 0.14553664713232328,
-            "all_bar_net_usd": 93318410.69793326
+            "as_of": "2026-12-31T16:00:00-05:00",
+            "partial_session": false,
+            "turnover_usd": 1399715783.8928995,
+            "large_bar_net_usd": 230154118.46583337,
+            "large_bar_net_share": 0.16442917991945985,
+            "all_bar_net_usd": 154779685.5473001
           }
         },
         "SA": {
@@ -49018,9 +49019,9 @@
       },
       "formal_score": null,
       "sqm": {
-        "status": "current",
+        "status": "stale",
         "as_of": "2026-12-30",
-        "conclusion": "— 观察（未验证信号 0 权重）",
+        "conclusion": null,
         "position_pct": 0.0,
         "source": "data/resonance_board.csv"
       },
@@ -50022,12 +50023,12 @@
           ],
           "intraday": {
             "status": "observation",
-            "as_of": "2026-12-31T12:30:00-05:00",
-            "partial_session": true,
-            "turnover_usd": 72114357.12680002,
-            "large_bar_net_usd": 2397658.6653333306,
-            "large_bar_net_share": 0.033248007204965895,
-            "all_bar_net_usd": -12598365.0832
+            "as_of": "2026-12-31T16:00:00-05:00",
+            "partial_session": false,
+            "turnover_usd": 139301669.34600002,
+            "large_bar_net_usd": 1293952.1676666662,
+            "large_bar_net_share": 0.009288848968871466,
+            "all_bar_net_usd": -5863160.135266669
           }
         },
         "SA": {
@@ -50193,9 +50194,9 @@
       },
       "formal_score": null,
       "sqm": {
-        "status": "current",
+        "status": "stale",
         "as_of": "2026-12-30",
-        "conclusion": "— 观察（未验证信号 0 权重）",
+        "conclusion": null,
         "position_pct": 0.0,
         "source": "data/resonance_board.csv"
       },
@@ -51183,12 +51184,12 @@
           ],
           "intraday": {
             "status": "observation",
-            "as_of": "2026-12-31T12:30:00-05:00",
-            "partial_session": true,
-            "turnover_usd": 70091968.41556667,
-            "large_bar_net_usd": 9549812.076133335,
-            "large_bar_net_share": 0.13624688094809484,
-            "all_bar_net_usd": -8671346.188766662
+            "as_of": "2026-12-31T16:00:00-05:00",
+            "partial_session": false,
+            "turnover_usd": 124680127.84600002,
+            "large_bar_net_usd": 11872022.53166667,
+            "large_bar_net_share": 0.09521984567043855,
+            "all_bar_net_usd": 2757811.343733333
           }
         },
         "SA": {
@@ -51349,9 +51350,9 @@
       },
       "formal_score": null,
       "sqm": {
-        "status": "current",
+        "status": "stale",
         "as_of": "2026-12-30",
-        "conclusion": "— 观察（未验证信号 0 权重）",
+        "conclusion": null,
         "position_pct": 0.0,
         "source": "data/resonance_board.csv"
       },
@@ -52290,12 +52291,12 @@
           ],
           "intraday": {
             "status": "observation",
-            "as_of": "2026-12-31T12:30:00-05:00",
-            "partial_session": true,
-            "turnover_usd": 14094380.103666667,
-            "large_bar_net_usd": 2512695.4487666674,
-            "large_bar_net_share": 0.17827640735423242,
-            "all_bar_net_usd": 2341702.3309999993
+            "as_of": "2026-12-31T16:00:00-05:00",
+            "partial_session": false,
+            "turnover_usd": 32228639.227499995,
+            "large_bar_net_usd": 906346.6489666672,
+            "large_bar_net_share": 0.028122398918825633,
+            "all_bar_net_usd": 2114092.2413000036
           }
         },
         "SA": {
@@ -52456,9 +52457,9 @@
       },
       "formal_score": null,
       "sqm": {
-        "status": "current",
+        "status": "stale",
         "as_of": "2026-12-30",
-        "conclusion": "— 观察（未验证信号 0 权重）",
+        "conclusion": null,
         "position_pct": 0.0,
         "source": "data/resonance_board.csv"
       },
@@ -53288,7 +53289,7 @@
   "unavailable": [],
   "intraday": {
     "source": "Alpaca SIP 5Min volume proxy",
-    "checked_at": "2026-12-31T12:48:43.070808-05:00",
+    "checked_at": "2026-12-31T17:52:46.649723-05:00",
     "status": "observation"
   }
 }
