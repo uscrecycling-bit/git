@@ -1,0 +1,565 @@
+"""DPIM V2.0 暗池逐笔方向：按需 / 盘后影子分类。观察用，0 票，PRODUCTION_WEIGHT = 0.0。
+
+不改实时录制、不改看板、不改正式权重。报价必须严格早于成交，年龄 ≤ 1000 ms；
+缺时戳、等时、未来、陈旧、锁盘、交叉、特殊条件、盘后一律不认证方向。
+缺历史数据标未知，不强行给买卖。不构成投资建议。
+"""
+from __future__ import annotations
+
+import threading
+from decimal import Decimal, InvalidOperation
+from pathlib import Path
+
+import pandas as pd
+
+from quant_lab import alpaca_data as ad
+
+PRODUCTION_WEIGHT = 0.0
+SHADOW_MAX_AGE_MS = 1000.0
+TICK_LOOKBACK_S = 300.0
+CACHE_VERSION = "dpim-v2-causal-1"
+REGULAR_OPEN = (9, 30)
+REGULAR_CLOSE = (16, 0)
+CONSERVATIVE_CONDITIONS = frozenset({"", "@"})
+VOID_UPDATES = frozenset({"canceled", "cancelled", "incorrect", "corrected"})
+NY = ad.NY
+
+REASON_ZH = {
+    "missing_quote": "无报价",
+    "missing_quote_ts": "无报价时间",
+    "missing_trade_ts": "无成交时间",
+    "equal_time": "报价与成交同时",
+    "future_quote": "未来报价",
+    "stale_quote": "报价过旧",
+    "locked": "锁盘",
+    "crossed": "交叉盘",
+    "invalid_quote": "报价无效",
+    "outside_spread": "超出买卖价",
+    "mid": "中间价",
+    "no_prior": "无前序成交",
+    "zero_tick": "同价无方向",
+    "after_hours": "盘后",
+    "premarket": "盘前",
+    "special_condition": "特殊成交",
+    "cancel_correct": "作废或更正",
+    "cross_session": "跨时段",
+    "incomplete_sequence": "前序序列不完整",
+    "invalid_price": "价格无效",
+}
+
+
+def D(x) -> Decimal | None:
+    if x is None or x == "":
+        return None
+    try:
+        v = Decimal(str(x))
+    except (InvalidOperation, ValueError, TypeError):
+        return None
+    if not v.is_finite():
+        return None
+    return v
+
+
+def to_ns(value) -> int | None:
+    if value is None or value == "":
+        return None
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, (int,)):
+        return int(value)
+    if isinstance(value, float):
+        if value != value:
+            return None
+        return int(value)
+    try:
+        ts = pd.Timestamp(value)
+    except Exception:  # noqa: BLE001
+        return None
+    if ts.tzinfo is None:
+        ts = ts.tz_localize("UTC")
+    return int(ts.tz_convert("UTC").value)
+
+
+def price_key(price) -> str:
+    v = D(price)
+    return "" if v is None else format(v, "f")
+
+
+def cache_key(kind: str, symbol: str, exact_trade_ns: int, lookback, price, time_basis: str) -> str:
+    return "|".join([
+        CACHE_VERSION, str(kind), str(symbol).upper(), str(int(exact_trade_ns)),
+        str(lookback), price_key(price), str(time_basis or "unknown"),
+    ])
+
+
+class DpimCache:
+    """Per exact trade. Never reuse across different ns or target prices."""
+
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._data: dict[str, dict] = {}
+        self.hits = 0
+        self.misses = 0
+
+    def get(self, kind, symbol, exact_trade_ns, lookback, price, time_basis):
+        k = cache_key(kind, symbol, exact_trade_ns, lookback, price, time_basis)
+        with self._lock:
+            got = self._data.get(k)
+            if got is None:
+                self.misses += 1
+                return None
+            self.hits += 1
+            return dict(got)
+
+    def put(self, kind, symbol, exact_trade_ns, lookback, price, time_basis, value: dict) -> None:
+        k = cache_key(kind, symbol, exact_trade_ns, lookback, price, time_basis)
+        with self._lock:
+            self._data[k] = dict(value)
+
+
+def condition_codes(raw) -> list[str]:
+    if raw is None:
+        return []
+    if isinstance(raw, str):
+        text = raw.replace(",", " ").replace("|", " ")
+        parts = [p.strip() for p in text.split() if p.strip()]
+        if not parts and raw.strip() == "":
+            return []
+        if len(parts) == 1 and len(parts[0]) > 1 and parts[0] != "@":
+            # archive stores concatenated codes like "@7"
+            token = parts[0]
+            out = []
+            i = 0
+            while i < len(token):
+                if token[i] == "@":
+                    out.append("@")
+                    i += 1
+                else:
+                    out.append(token[i])
+                    i += 1
+            return out
+        return parts
+    try:
+        return [str(c).strip() for c in raw if str(c).strip() != ""]
+    except TypeError:
+        return []
+
+
+def conservative_condition(codes: list[str]) -> bool:
+    cleaned = [c for c in codes if c]
+    if not cleaned:
+        return True
+    return all(c in CONSERVATIVE_CONDITIONS for c in cleaned)
+
+
+def session_of(trade_ns: int | None, when: str | None = None) -> str:
+    label = str(when or "").strip()
+    if label in ("盘后", "夜盘"):
+        return "after_hours" if label == "盘后" else "overnight"
+    if label == "盘前":
+        return "premarket"
+    if trade_ns is None:
+        return "unknown"
+    ts = pd.Timestamp(int(trade_ns), tz="UTC").tz_convert(NY)
+    hm = (ts.hour, ts.minute)
+    if hm < REGULAR_OPEN:
+        return "premarket" if hm >= (4, 0) else "overnight"
+    if hm >= REGULAR_CLOSE:
+        return "after_hours"
+    return "regular"
+
+
+def quote_position(price, bid, ask) -> str:
+    p, b, a = D(price), D(bid), D(ask)
+    if p is None or p <= 0:
+        return "NO_QUOTE_OR_INVALID"
+    if b is None or a is None:
+        return "NO_QUOTE_OR_INVALID"
+    if b <= 0 or a <= b:
+        return "INVALID"
+    if p > a:
+        return "ABOVE_ASK"
+    if p < b:
+        return "BELOW_BID"
+    if p == a:
+        return "ASK"
+    if p == b:
+        return "BID"
+    if (p * 2) == (a + b):
+        return "MID"
+    return "NEAR_ASK" if (p * 2) > (a + b) else "NEAR_BID"
+
+
+def _quote_fields(q: dict | None) -> tuple:
+    if not q:
+        return None, None, None, None, None
+    bid = q.get("bp", q.get("bid"))
+    ask = q.get("ap", q.get("ask"))
+    ts = q.get("t", q.get("quote_ts"))
+    bs = q.get("bs", q.get("bid_size"))
+    az = q.get("as", q.get("ask_size"))
+    return bid, ask, ts, bs, az
+
+
+def latest_prior_quote(quotes: list[dict], trade_ns: int) -> dict | None:
+    """Latest quote with quote_ts < trade_ns. Does not skip locked/crossed to favour a side."""
+    best = None
+    best_ns = None
+    for q in quotes or []:
+        qn = to_ns(q.get("t", q.get("quote_ts")))
+        if qn is None or qn >= trade_ns:
+            continue
+        if best_ns is None or qn > best_ns:
+            best, best_ns = q, qn
+    return best
+
+
+def causal_quote_status(trade_ns, quote_ts, bid, ask, max_age_ms: float = SHADOW_MAX_AGE_MS) -> dict:
+    reasons = []
+    qn = to_ns(quote_ts)
+    if trade_ns is None:
+        reasons.append("missing_trade_ts")
+    if bid is None or ask is None:
+        reasons.append("missing_quote")
+    if qn is None:
+        reasons.append("missing_quote_ts")
+    b, a = D(bid), D(ask)
+    if b is not None and a is not None:
+        if b <= 0 or a <= 0:
+            reasons.append("invalid_quote")
+        elif a == b:
+            reasons.append("locked")
+        elif a < b:
+            reasons.append("crossed")
+    age_ms = None
+    if trade_ns is not None and qn is not None:
+        if qn > trade_ns:
+            reasons.append("future_quote")
+        elif qn == trade_ns:
+            reasons.append("equal_time")
+        else:
+            age_ms = (int(trade_ns) - int(qn)) / 1_000_000.0
+            if age_ms > float(max_age_ms):
+                reasons.append("stale_quote")
+    ok = not reasons and age_ms is not None and 0 < age_ms <= float(max_age_ms)
+    return {"ok": ok, "age_ms": age_ms, "quote_ns": qn, "reasons": reasons}
+
+
+def _eligible_prior_trade(tr: dict) -> bool:
+    update = str(tr.get("u") or tr.get("update") or "").strip().lower()
+    if update in VOID_UPDATES:
+        return False
+    codes = condition_codes(tr.get("c") or tr.get("conditions") or [])
+    if not conservative_condition(codes):
+        return False
+    px = D(tr.get("p", tr.get("price")))
+    return px is not None and px > 0
+
+
+def nearest_distinct_prior_trade(trades: list[dict], trade_ns: int, price, lookback_s: float = TICK_LOOKBACK_S,
+                                 session: str = "regular") -> dict:
+    """Same symbol, regular session, trusted order, ordinary prints, within lookback. Zero-tick walks back."""
+    target = D(price)
+    if trade_ns is None or target is None:
+        return {"prev": None, "prev_ns": None, "reason": "missing_trade_ts", "complete": False}
+    start_ns = int(trade_ns) - int(float(lookback_s) * 1_000_000_000)
+    ordered = []
+    saw_any = False
+    for tr in trades or []:
+        ns = to_ns(tr.get("t", tr.get("ns", tr.get("trade_ts"))))
+        if ns is None:
+            continue
+        if ns >= trade_ns:
+            continue
+        saw_any = True
+        if ns < start_ns:
+            continue
+        if session_of(ns) != "regular" or session != "regular":
+            continue
+        if not _eligible_prior_trade(tr):
+            continue
+        ordered.append((ns, D(tr.get("p", tr.get("price")))))
+    ordered.sort(key=lambda x: x[0])
+    prev = None
+    prev_ns = None
+    for ns, px in ordered:
+        if px != target:
+            prev, prev_ns = px, ns
+    if prev is None:
+        reason = "no_prior" if not ordered else "zero_tick"
+        return {"prev": None, "prev_ns": None, "reason": reason, "complete": bool(ordered) or not saw_any}
+    return {"prev": prev, "prev_ns": prev_ns, "reason": "", "complete": True}
+
+
+def classify_print(*, price, bid=None, ask=None, trade_ns=None, quote_ts=None, conditions=None,
+                   when=None, void=False, update=None, prev_trades=None, prev_price=None, prev_ns=None,
+                   sequence_complete: bool | None = None, max_age_ms: float = SHADOW_MAX_AGE_MS) -> dict:
+    """V2.0 A/B/C/U/X. Position is independent of quality. C keeps side=0."""
+    reasons: list[str] = []
+    position = quote_position(price, bid, ask)
+    codes = condition_codes(conditions)
+    sess = session_of(trade_ns, when)
+    status = causal_quote_status(trade_ns, quote_ts, bid, ask, max_age_ms=max_age_ms)
+    reasons.extend(status["reasons"])
+
+    update_s = str(update or "").strip().lower()
+    if void or update_s in VOID_UPDATES:
+        reasons.append("cancel_correct")
+    if not conservative_condition(codes):
+        reasons.append("special_condition")
+    if sess == "after_hours":
+        reasons.append("after_hours")
+    elif sess == "premarket":
+        reasons.append("premarket")
+    elif sess == "overnight":
+        reasons.append("after_hours")
+    elif sess == "unknown":
+        reasons.append("missing_trade_ts")
+
+    grade, side, tick_side = "U", 0, 0
+    tick_ref = 0
+    if position in ("ABOVE_ASK", "BELOW_BID"):
+        grade = "X"
+        reasons.append("outside_spread")
+    else:
+        causal_ok = bool(status["ok"])
+        valid_trade = D(price) is not None and D(price) > 0 and "cancel_correct" not in reasons
+        regular = sess == "regular"
+        regular_cond = conservative_condition(codes) and "special_condition" not in reasons
+        gate = causal_ok and valid_trade and regular and regular_cond and "cancel_correct" not in reasons
+        if position in ("ASK", "BID") and gate:
+            grade, side = "A", (1 if position == "ASK" else -1)
+        elif position in ("NEAR_ASK", "NEAR_BID") and gate:
+            grade, side = "B", (1 if position == "NEAR_ASK" else -1)
+        elif position == "MID":
+            reasons.append("mid")
+            if gate:
+                prev_info = None
+                if prev_trades is not None:
+                    prev_info = nearest_distinct_prior_trade(prev_trades, int(trade_ns), price)
+                elif prev_price is not None and prev_ns is not None and sequence_complete:
+                    gap = (int(trade_ns) - int(prev_ns)) / 1e9
+                    if 0 < gap <= TICK_LOOKBACK_S and session_of(int(prev_ns)) == "regular":
+                        if D(prev_price) != D(price):
+                            prev_info = {"prev": D(prev_price), "prev_ns": int(prev_ns), "reason": "", "complete": True}
+                        else:
+                            prev_info = {"prev": None, "prev_ns": None, "reason": "zero_tick", "complete": True}
+                    else:
+                        prev_info = {"prev": None, "prev_ns": None, "reason": "no_prior", "complete": False}
+                else:
+                    prev_info = {"prev": None, "prev_ns": None, "reason": "incomplete_sequence", "complete": False}
+                if prev_info and prev_info.get("prev") is not None:
+                    tick_side = 1 if D(price) > prev_info["prev"] else -1
+                    tick_ref = tick_side
+                    grade = "C"
+                else:
+                    reasons.append((prev_info or {}).get("reason") or "no_prior")
+                    if prev_price is not None and D(prev_price) is not None and D(price) is not None and D(prev_price) != D(price):
+                        tick_ref = 1 if D(price) > D(prev_price) else -1
+            elif prev_price is not None and D(prev_price) is not None and D(price) is not None and D(prev_price) != D(price):
+                tick_ref = 1 if D(price) > D(prev_price) else -1
+        elif position in ("NO_QUOTE_OR_INVALID", "INVALID"):
+            if "missing_quote" not in reasons and position == "INVALID":
+                if "locked" not in reasons and "crossed" not in reasons:
+                    reasons.append("invalid_quote")
+        if not gate and grade == "U" and position in ("ASK", "BID", "NEAR_ASK", "NEAR_BID"):
+            pass
+
+    # unique reasons, keep order
+    seen = set()
+    uniq = []
+    for r in reasons:
+        if r and r not in seen:
+            seen.add(r)
+            uniq.append(r)
+    certified = grade in ("A", "B")
+    return {
+        "grade": grade,
+        "side": int(side if certified else 0),
+        "tick_side": int(tick_side),
+        "tick_ref": int(tick_ref),
+        "position": position,
+        "reason": ",".join(uniq),
+        "reason_zh": " / ".join(REASON_ZH.get(r, r) for r in uniq) if uniq else "",
+        "quote_age_ms": status["age_ms"],
+        "causal_ok": bool(status["ok"]),
+        "session": sess,
+        "certified": certified,
+        "weight": PRODUCTION_WEIGHT,
+    }
+
+
+def classify_row(row: dict, *, quotes=None, trades=None) -> dict:
+    bid, ask = row.get("bid"), row.get("ask")
+    q = row.get("q")
+    if (bid is None or ask is None) and isinstance(q, (list, tuple)) and len(q) >= 2:
+        bid, ask = q[0], q[1]
+    trade_ns = row.get("ns")
+    if trade_ns is None:
+        trade_ns = to_ns(row.get("at") or row.get("provider_trade_ts") or row.get("t"))
+    quote_ts = row.get("quote_ts")
+    if quotes is not None and trade_ns is not None:
+        picked = latest_prior_quote(quotes, int(trade_ns))
+        if picked is not None:
+            bid, ask, quote_ts, _, _ = _quote_fields(picked)
+        elif quote_ts is None and (bid is None or ask is None):
+            pass
+    return classify_print(
+        price=row.get("price"),
+        bid=bid,
+        ask=ask,
+        trade_ns=None if trade_ns is None else int(trade_ns),
+        quote_ts=quote_ts,
+        conditions=row.get("conditions") or row.get("codes") or row.get("条件码"),
+        when=row.get("when") or row.get("时段"),
+        void=bool(row.get("void") or row.get("作废") in ("是", True, "true", "1")),
+        update=row.get("u") or row.get("update"),
+        prev_trades=trades,
+        prev_price=row.get("prev") if row.get("prev") is not None else row.get("prev_price"),
+        prev_ns=row.get("prev_ns"),
+        sequence_complete=bool(row.get("sequence_complete")),
+    )
+
+
+def attach_dpim(row: dict, **kw) -> dict:
+    got = classify_row(row, **kw)
+    row["dpim"] = {
+        "grade": got["grade"],
+        "side": got["side"],
+        "position": got["position"],
+        "reason": got["reason"],
+        "reason_zh": got["reason_zh"],
+        "tick_side": got["tick_side"],
+        "tick_ref": got["tick_ref"],
+        "quote_age_ms": got["quote_age_ms"],
+        "certified": got["certified"],
+    }
+    return got
+
+
+def _iso_ns(ns: int) -> str:
+    t = pd.Timestamp(int(ns), tz="UTC")
+    return t.strftime("%Y-%m-%dT%H:%M:%S.") + f"{t.microsecond * 1000 + t.nanosecond:09d}Z"
+
+
+def fetch_quotes_window(symbol: str, start_ns: int, end_ns: int, session=None) -> list[dict]:
+    params = {"start": _iso_ns(start_ns), "end": _iso_ns(end_ns), "limit": 10000, "feed": "sip"}
+    out = []
+    for page in ad._paged(f"{ad.BASE}/{symbol}/quotes", params, "quotes", session):
+        for q in page or []:
+            out.append(q)
+    return out
+
+
+def fetch_trades_window(symbol: str, start_ns: int, end_ns: int, session=None) -> list[dict]:
+    params = {"start": _iso_ns(start_ns), "end": _iso_ns(end_ns), "limit": 10000, "feed": "sip"}
+    out = []
+    for page in ad._paged(f"{ad.BASE}/{symbol}/trades", params, "trades", session):
+        for tr in page or []:
+            out.append(tr)
+    return out
+
+
+def resolve_prints(prints: list[dict], *, session=None, allow_network: bool = False,
+                   cache: DpimCache | None = None, quotes_by_symbol: dict | None = None,
+                   trades_by_symbol: dict | None = None) -> list[dict]:
+    """Classify each print. Network only when allow_network and keys exist. Never invents a side."""
+    cache = cache or DpimCache()
+    quotes_by_symbol = dict(quotes_by_symbol or {})
+    trades_by_symbol = dict(trades_by_symbol or {})
+    by_sym: dict[str, list[dict]] = {}
+    for p in prints:
+        by_sym.setdefault(str(p.get("ticker") or p.get("symbol") or p.get("代码") or "").upper(), []).append(p)
+
+    if allow_network and ad.has_keys():
+        for symbol, rows in by_sym.items():
+            if not symbol:
+                continue
+            nss = [int(r["ns"]) for r in rows if r.get("ns") is not None]
+            if not nss:
+                continue
+            q_start = min(nss) - int(SHADOW_MAX_AGE_MS * 1_000_000) - 1_000_000_000
+            t_start = min(nss) - int(TICK_LOOKBACK_S * 1_000_000_000)
+            end = max(nss)
+            if symbol not in quotes_by_symbol:
+                quotes_by_symbol[symbol] = fetch_quotes_window(symbol, q_start, end, session)
+            if symbol not in trades_by_symbol:
+                trades_by_symbol[symbol] = fetch_trades_window(symbol, t_start, end + 1, session)
+
+    out = []
+    for p in prints:
+        row = dict(p)
+        symbol = str(row.get("ticker") or row.get("symbol") or row.get("代码") or "").upper()
+        ns = row.get("ns")
+        time_basis = row.get("trade_time_basis") or "unknown"
+        quotes = quotes_by_symbol.get(symbol)
+        trades = trades_by_symbol.get(symbol)
+        cached = None
+        if ns is not None:
+            cached = cache.get("resolve", symbol, int(ns), SHADOW_MAX_AGE_MS, row.get("price"), time_basis)
+        if cached is not None:
+            row["dpim"] = cached
+            out.append(row)
+            continue
+        got = classify_row(row, quotes=quotes, trades=trades)
+        payload = {
+            "grade": got["grade"], "side": got["side"], "position": got["position"],
+            "reason": got["reason"], "reason_zh": got["reason_zh"],
+            "tick_side": got["tick_side"], "tick_ref": got["tick_ref"],
+            "quote_age_ms": got["quote_age_ms"], "certified": got["certified"],
+        }
+        row["dpim"] = payload
+        if ns is not None:
+            cache.put("resolve", symbol, int(ns), SHADOW_MAX_AGE_MS, row.get("price"), time_basis, payload)
+        out.append(row)
+    return out
+
+
+def load_archive_csv(path: Path) -> list[dict]:
+    import csv
+    rows = []
+    with Path(path).open(encoding="utf-8", newline="") as fh:
+        reader = csv.DictReader(fh)
+        for raw in reader:
+            day = str(raw.get("日期") or "")[:10]
+            clock = str(raw.get("时间") or "")
+            ns = None
+            if day and clock:
+                try:
+                    ts = pd.Timestamp(f"{day} {clock}", tz=NY)
+                    ns = int(ts.tz_convert("UTC").value)
+                except Exception:  # noqa: BLE001
+                    ns = None
+            price = raw.get("价格")
+            size = raw.get("股数")
+            money = raw.get("成交额")
+            try:
+                money_f = float(money) if money not in (None, "") else (float(price) * float(size))
+            except (TypeError, ValueError):
+                money_f = 0.0
+            rows.append({
+                "日期": day,
+                "时间": clock,
+                "代码": raw.get("代码"),
+                "ticker": raw.get("代码"),
+                "时段": raw.get("时段"),
+                "when": "" if raw.get("时段") == "盘中" else (raw.get("时段") or ""),
+                "价格": price,
+                "price": price,
+                "size": size,
+                "money": money_f,
+                "条件码": raw.get("条件码"),
+                "conditions": raw.get("条件码"),
+                "作废": raw.get("作废"),
+                "bid": raw.get("买价") or None,
+                "ask": raw.get("卖价") or None,
+                "推断方向": raw.get("推断方向"),
+                "方向来源": raw.get("方向来源"),
+                "ns": ns,
+                "quote_ts": raw.get("quote_ts") or None,
+                "provider_trade_ts": raw.get("provider_trade_ts") or None,
+                "trade_time_basis": raw.get("trade_time_basis") or "unknown",
+                "prev_price": raw.get("prev_price") or None,
+                "prev_ns": to_ns(raw.get("prev_trade_ts")) if raw.get("prev_trade_ts") else None,
+            })
+    return rows
