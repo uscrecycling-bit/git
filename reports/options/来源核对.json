@@ -3,17 +3,17 @@
   "sources": [
     {
       "source": "alpaca",
-      "rows": 1227322,
-      "tickers": 2775,
+      "rows": 1229986,
+      "tickers": 2783,
       "first_date": "2024-02-01",
       "last_date": "2026-12-30"
     },
     {
       "source": "thetadata",
-      "rows": 193324,
+      "rows": 194415,
       "tickers": 1095,
       "first_date": "2023-06-02",
-      "last_date": "2026-12-30"
+      "last_date": "2026-12-31"
     },
     {
       "source": "occ",
@@ -39,12 +39,12 @@
       "field": "atm_iv",
       "left_source": "alpaca",
       "right_source": "thetadata",
-      "overlap_rows": 78150,
+      "overlap_rows": 78461,
       "first_overlap": "2024-02-09",
       "last_overlap": "2026-12-24",
-      "pearson_correlation": 0.8694723402117007,
-      "median_left_minus_right": -0.0091458261013031,
-      "median_absolute_difference": 0.027810007333755493
+      "pearson_correlation": 0.8686873335972092,
+      "median_left_minus_right": -0.009199410676956177,
+      "median_absolute_difference": 0.027913004159927368
     },
     {
       "field": "atm_iv",
@@ -53,9 +53,9 @@
       "overlap_rows": 3092,
       "first_overlap": "2026-10-30",
       "last_overlap": "2026-12-30",
-      "pearson_correlation": 0.8112256590252184,
-      "median_left_minus_right": -0.014550025343894962,
-      "median_absolute_difference": 0.0337099983930588
+      "pearson_correlation": 0.8112329827009555,
+      "median_left_minus_right": -0.01453002517223359,
+      "median_absolute_difference": 0.03370001442432402
     },
     {
       "field": "atm_iv",
@@ -64,7 +64,7 @@
       "overlap_rows": 163,
       "first_overlap": "2026-11-20",
       "last_overlap": "2026-12-24",
-      "pearson_correlation": 0.9851878723278884,
+      "pearson_correlation": 0.9851878723278885,
       "median_left_minus_right": -0.00632059812545771,
       "median_absolute_difference": 0.015862893104553244
     },
@@ -72,12 +72,12 @@
       "field": "pc_volume",
       "left_source": "alpaca",
       "right_source": "thetadata",
-      "overlap_rows": 87210,
+      "overlap_rows": 87613,
       "first_overlap": "2024-02-09",
       "last_overlap": "2026-12-28",
-      "pearson_correlation": 0.32259153657640194,
+      "pearson_correlation": 0.32257746743175353,
       "median_left_minus_right": 0.0,
-      "median_absolute_difference": 0.1374935731291771
+      "median_absolute_difference": 0.13696682453155518
     },
     {
       "field": "pc_volume",
@@ -86,7 +86,7 @@
       "overlap_rows": 2883,
       "first_overlap": "2026-10-30",
       "last_overlap": "2026-12-30",
-      "pearson_correlation": 0.10094947910911022,
+      "pearson_correlation": 0.1009494795137771,
       "median_left_minus_right": -0.08983999652862551,
       "median_absolute_difference": 0.3026600120544434
     },
@@ -97,7 +97,7 @@
       "overlap_rows": 162,
       "first_overlap": "2026-11-20",
       "last_overlap": "2026-12-24",
-      "pearson_correlation": 0.9121271507390439,
+      "pearson_correlation": 0.9121271507390443,
       "median_left_minus_right": -0.004387360596656786,
       "median_absolute_difference": 0.18423097848892217
     },
@@ -115,11 +115,11 @@
   ],
   "method_note": "Only exact date/ticker overlaps are compared. Volume P/C (Alpaca/ThetaData/Cboe) and open-interest P/C (OCC/Cboe) are kept as separate measures; provider methods and coverage differ.",
   "snapshots": {
-    "options_daily_source_dir": "53360eb6cb66b974d0686803445c1ff296210bb34b4d2477220d77462814072f",
-    "options_feat_source_dir": "624526f1df55d8a663c948941ce73deec152651ae88732ba34608412ba6224e3",
+    "options_daily_source_dir": "2543a6212bb2043116ae01abcc201230441d0b1ffaf37c038d68424acab0ee96",
+    "options_feat_source_dir": "0262f00af6bdf9db7057f3a876cf19ac6c1662e074f3644279c5dff8b08f35be",
     "occ_oi.parquet": "2cddc64cb511b8f9302321694379e32482ca0b2d8c4c23c8b7e506308479ce44",
     "cboe_options_chain_dir": "b417325e35e3a7ca41cf416ef61ac8eeecdda370b67914c5dbe29d7b675468ac",
-    "prices_manifest.json": "47d2e1bc7fb80837388320c85c0a101b12e7482155dcd6e7813d6506b458fc81",
-    "options_unified.parquet": "93158ec818c09427e22cf6d3fddf6d901013ab880d30389506971b407d99c75d"
+    "prices_manifest.json": "603361c02439ad720aff1238dd2e35e5f1dc35be5b78afd075f5a093125f4578",
+    "options_unified.parquet": "61379eae67330ad67c13466e78ff3311b66765233e58568d4e6caa4c99c9153d"
   }
 }
