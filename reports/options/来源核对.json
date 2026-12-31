@@ -116,10 +116,10 @@
   "method_note": "Only exact date/ticker overlaps are compared. Volume P/C (Alpaca/ThetaData/Cboe) and open-interest P/C (OCC/Cboe) are kept as separate measures; provider methods and coverage differ.",
   "snapshots": {
     "options_daily_source_dir": "2543a6212bb2043116ae01abcc201230441d0b1ffaf37c038d68424acab0ee96",
-    "options_feat_source_dir": "0262f00af6bdf9db7057f3a876cf19ac6c1662e074f3644279c5dff8b08f35be",
+    "options_feat_source_dir": "f40e965c7fbf404b33b1decb7010c64ecb93505af46220741934c52ae8e451cf",
     "occ_oi.parquet": "2cddc64cb511b8f9302321694379e32482ca0b2d8c4c23c8b7e506308479ce44",
     "cboe_options_chain_dir": "b417325e35e3a7ca41cf416ef61ac8eeecdda370b67914c5dbe29d7b675468ac",
     "prices_manifest.json": "603361c02439ad720aff1238dd2e35e5f1dc35be5b78afd075f5a093125f4578",
-    "options_unified.parquet": "61379eae67330ad67c13466e78ff3311b66765233e58568d4e6caa4c99c9153d"
+    "options_unified.parquet": "04e6f2e0fbbceb443f75b824b089c2884f4d3d3104d4df7603a18ff68d2ab187"
   }
 }
