@@ -72,7 +72,7 @@ CHECKS = [
     ("基本面（SEC，按申报日）", "fundamentals-macro.yml", _manifest("fundamentals"), 7),
     ("PIT 标普成分", "sp500-members.yml", _sp500_last(), 6),
 ]
-WATCH_RUNS = sorted({c[1] for c in CHECKS} | {"free-data.yml", "extra-data.yml"})
+WATCH_RUNS = sorted({c[1] for c in CHECKS} | {"free-data.yml", "extra-data.yml", "institutional-13f.yml"})
 
 
 def _api(path, method="GET", body=None):

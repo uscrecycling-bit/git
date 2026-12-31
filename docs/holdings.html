@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>投资大师持仓追踪 · SQRC</title>
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f2f6fa,#0a1421);--panel:light-dark(#fff,#111f30);--ink:light-dark(#16283a,#e5effa);--muted:light-dark(#53677b,#9caec2);--line:light-dark(#d8e1e9,#293b50);--accent:light-dark(#12688b,#60c5e6);--on:light-dark(#fff,#092436);--green:light-dark(#14774b,#67d6a1);--amber:light-dark(#8a5700,#ffc66c);--red:light-dark(#ac2929,#ff9595)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 -apple-system,BlinkMacSystemFont,"PingFang SC","Segoe UI","Microsoft YaHei",sans-serif;-webkit-text-size-adjust:100%}
+a{color:var(--accent);text-decoration:none}:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.shell{max-width:920px;margin:auto;padding:0 16px 40px}
+nav.top{padding:14px 0;border-bottom:1px solid var(--line);font-weight:600}
+h1{font-size:25px;line-height:1.25;margin:18px 0 6px}h2{font-size:18px;margin:0}
+.sub,.note{color:var(--muted);font-size:13px;margin:0 0 10px;overflow-wrap:anywhere}
+.warn{color:var(--amber)}
+.state{border:1px solid var(--line);border-left:3px solid var(--amber);border-radius:8px;background:var(--panel);padding:10px 12px;margin:10px 0;font-size:14px}
+.cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:12px 0}
+@media(min-width:760px){.cards{grid-template-columns:repeat(3,minmax(0,1fr))}}
+.card{font:inherit;color:inherit;text-align:left;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:11px 12px;cursor:pointer;min-width:0}
+.card[aria-expanded=true]{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
+.card b{display:block;font-size:15px;overflow-wrap:anywhere}.card .big{font-size:20px;font-weight:700;font-variant-numeric:tabular-nums;margin:2px 0}.card small{display:block;color:var(--muted);font-size:12px}
+.card .go{color:var(--accent);font-weight:600;font-size:13px;margin-top:5px}
+#detail{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent);scroll-margin-top:8px}#detail h2{font-size:21px;line-height:1.3}#detail h2:focus{outline:none}
+.back{grid-column:1/-1;font:inherit;font-weight:600;padding:10px 12px;border:1px solid var(--accent);border-radius:8px;background:var(--accent);color:var(--on);cursor:pointer}
+.filters{position:sticky;top:0;z-index:2;background:var(--bg);padding:8px 0;display:grid;grid-template-columns:1fr 1fr;gap:8px;border-bottom:1px solid var(--line)}
+.filters input[type=search]{grid-column:1/-1}
+input[type=search],select{font:inherit;font-size:16px;width:100%;min-width:0;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:8px 10px}
+.check{grid-column:1/-1;display:flex;align-items:center;gap:8px;font-size:13px;color:var(--muted)}.check input{width:18px;height:18px}
+@media(min-width:760px){.filters{grid-template-columns:2fr 1fr 1fr auto}.filters input[type=search],.check{grid-column:auto}}
+.jump{display:flex;flex-wrap:wrap;gap:6px;margin:12px 0}.jump a{border:1px solid var(--line);background:var(--panel);border-radius:8px;padding:6px 9px;font-size:13px;color:var(--ink)}
+section{background:var(--panel);border:1px solid var(--line);border-radius:10px;margin:12px 0;padding:13px 14px;scroll-margin-top:150px}
+@media(min-width:760px){section{scroll-margin-top:70px}}
+section header{display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin-bottom:4px}section header span{color:var(--muted);font-size:13px;white-space:nowrap}
+.row{border-top:1px solid var(--line);padding:9px 0}.row:first-of-type{border-top:0}
+.l1{display:flex;justify-content:space-between;gap:10px;align-items:baseline}.l1 strong{min-width:0;overflow-wrap:anywhere}.l1 em{font-style:normal;font-weight:700;white-space:nowrap;font-variant-numeric:tabular-nums}
+.l2{color:var(--muted);font-size:13px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.up{color:var(--green)}.down{color:var(--red)}.cut{color:var(--amber)}
+.more{font:inherit;font-weight:600;width:100%;margin-top:6px;padding:9px;border:1px solid var(--line);border-radius:8px;background:transparent;color:var(--accent);cursor:pointer}
+.sg{font-size:14px;margin:12px 0 0;color:var(--muted)}
+[hidden]{display:none!important}
+</style>
+</head>
+<body><div class="shell">
+<nav class="top" aria-label="页面导航"><a href="data.html">← SQRC 数据图表</a></nav>
+<h1>投资大师持仓追踪</h1>
+<p class="sub">六大机构的 SEC 13F 公开申报。这是季度末持仓，最晚 45 天后才公布，不是实时买卖；看不到成交价、成交日和空头。💭 观察，0 票。</p>
+<div id="state" class="state" role="status">正在读取数据…</div>
+<main id="main" hidden>
+<div id="cards" class="cards"></div>
+<section id="detail" hidden></section>
+<div class="filters">
+<button id="back" class="back" type="button" data-back hidden></button>
+<input id="q" type="search" placeholder="查一只股票：代码或公司英文名" aria-label="查一只股票" autocomplete="off">
+<select id="period" aria-label="季度"></select>
+<select id="kind" aria-label="证券类型"><option value="">全部类型</option><option value="STOCK">股票</option><option value="CALL">Call</option><option value="PUT">Put</option><option value="ETF">ETF</option></select>
+<label class="check"><input id="major" type="checkbox">只看重点变化（新建、清仓、增减 ≥20%）</label>
+</div>
+<div id="lookup"></div>
+<div id="jump" class="jump"></div>
+<div id="boards"></div>
+<section id="timeline"></section>
+<section id="psh"></section>
+<section id="quality"></section>
+</main>
+<noscript><p class="state">本页需要 JavaScript。</p></noscript>
+<p class="note">Call / Put 的股数是期权对应的标的股数，市值是标的市值，不是权利金，也不是实际投入。13F 不披露行权价、到期日、合约数和卖出的期权，所以不能判断真实多空。退出披露可能是到期、行权或平仓，原因不明。来源：<a href="https://www.sec.gov/edgar">SEC EDGAR</a>、<a href="https://pershingsquareholdings.com/materials/">PSH 官方资料</a>。不构成投资建议。</p>
+</div>
+<script type="module" src="holdings.mjs"></script>
+</body></html>

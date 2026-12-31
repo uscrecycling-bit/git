@@ -26,11 +26,34 @@ def names(df, col="nameOfIssuer", extra=None, n=6):
     return "、".join(out)
 
 
+def consensus(funds: list[tuple[str, dict]]) -> tuple[str, list[dict], list[str]]:
+    """（季度, 共识行, 没计入的基金）。只比同一季度（基金家数最多的一季）；按 CUSIP + 证券类型分开，同一家基金对同一证券只算一票。"""
+    seen = pd.Series([c["季度"] for _, c in funds], dtype=object).value_counts()
+    quarter = max((q for q in seen.index if seen[q] == seen.max()), default="")      # 披露季里先报的只有一两家，用家数最多的那一季
+    rows: dict[tuple, dict] = {}
+    for label, c in funds:
+        if c["季度"] != quarter:
+            continue
+        for key, side in (("新建仓", "买"), ("加仓", "买"), ("减仓", "卖"), ("清仓", "卖")):
+            for _, r in c["全部"][key].iterrows():
+                v = rows.setdefault((r["cusip"], r["kind"]), {"名称": str(r["nameOfIssuer"]).title(), "类别": r["title"], "买": [], "卖": []})
+                if label not in v["买"] + v["卖"]:
+                    v[side].append(label)
+    same = pd.Series([v["名称"] for v in rows.values()], dtype=object).value_counts()
+    for v in rows.values():
+        if same[v["名称"]] > 1:
+            v["名称"] += f"（{v['类别']}）"          # 同一公司多个股类分开列，不合并计票
+        if v["买"] and v["卖"]:
+            v["名称"] += " ⚖️分歧"
+    out = sorted(rows.values(), key=lambda v: (len(v["买"]) - len(v["卖"]), len(v["买"])), reverse=True)
+    return quarter, out, [f"{n}（{c['季度']}）" for n, c in funds if c["季度"] != quarter]
+
+
 def main():
     L = [f"# 聪明钱 · {pd.Timestamp.today():%Y-%m-%d}", "",
          "> SEC 官方数据。13F 是季度末持仓、约 45 天后才公布，只能看大方向；内部人买入比卖出更有信息量（卖出常因个人原因）。不构成投资建议。", "",
          "## 一、知名基金 13F：上季度在买什么、卖什么", ""]
-    votes: dict[str, dict] = {}
+    funds: list[tuple[str, dict]] = []
     detail: list[str] = []
     for cik, label in sm.FUNDS.items():
         try:
@@ -42,24 +65,25 @@ def main():
             detail += [f"#### {label}（{c['名称']}）", c["错误"], ""]
             continue
         top = "、".join(f"{str(n).title()} {p:.0f}%" for n, p in c["前五大"])
-        fresh = pd.Timestamp(c["季度"]) >= pd.Timestamp.today() - pd.Timedelta(days=200)  # 只统计最近一季的
-        for key, sign in (("新建仓", 1), ("加仓", 1), ("减仓", -1), ("清仓", -1)):
-            if not fresh:
-                continue
-            for n in set(c[key]["nameOfIssuer"].astype(str).str.title()) if len(c[key]) else []:
-                v = votes.setdefault(n, {"买": [], "卖": []})
-                v["买" if sign > 0 else "卖"].append(label.split("（")[0] if "（" in label else label)
+        size = f"{c['总市值'] / 1e9:,.1f} 十亿美元"
+        more = lambda k: f"（共 {c['只数'][k]} 只，列前 6）" if c["只数"][k] > 6 else ""  # noqa: E731
+        funds.append((label.split("（")[0], c))
         detail += [f"#### {label}（{c['名称']}）· {c['季度']}（{c['申报日']} 公布）",
-              f"- 总持仓 {c['总市值'] / 1e9:,.1f} 十亿美元；前五大：{top}",
-              f"- 🆕 新建仓：{names(c['新建仓'])}",
-              f"- ➕ 加仓 ≥20%：{names(c['加仓'], extra='chg')}",
-              f"- ➖ 减仓 ≥20%：{names(c['减仓'], extra='chg')}",
-              f"- ❌ 清仓：{names(c['清仓'])}", ""]
-    rank = sorted(votes.items(), key=lambda kv: (len(kv[1]["买"]) - len(kv[1]["卖"]), len(kv[1]["买"])), reverse=True)
-    L += ["### 🧭 聪明钱共识（最近一季：新建仓/加仓 ≥20% 记买，减仓 ≥20%/清仓 记卖）", "",
+              f"- 总持仓 {size}；前五大：{top}",
+              f"- 🆕 新建仓：{names(c['新建仓'])}{more('新建仓')}",
+              f"- ➕ 加仓 ≥20%：{names(c['加仓'], extra='chg')}{more('加仓')}",
+              f"- ➖ 减仓 ≥20%：{names(c['减仓'], extra='chg')}{more('减仓')}",
+              f"- ❌ 清仓：{names(c['清仓'])}{more('清仓')}"]
+        if len(c["待核"]):
+            detail.append(f"- ⚠️ 待核（像拆并股，不算加减仓）：{names(c['待核'], n=20)}")
+        detail.append("")
+    quarter, rank, skipped = consensus(funds)
+    L += [f"### 🧭 聪明钱共识（{quarter or '无可用季度'}：新建仓/加仓 ≥20% 记买，减仓 ≥20%/清仓 记卖）", "",
           "| 股票 | 买入家数 | 卖出家数 | 谁在买 | 谁在卖 |", "|---|---:|---:|---|---|"]
-    for n, v in [kv for kv in rank if len(kv[1]["买"]) >= 2][:12] + [kv for kv in rank[::-1] if len(kv[1]["卖"]) >= 2][:8]:
-        L.append(f"| {n} | {len(v['买'])} | {len(v['卖'])} | {'、'.join(v['买']) or '—'} | {'、'.join(v['卖']) or '—'} |")
+    for v in [v for v in rank if len(v["买"]) >= 2][:12] + [v for v in rank[::-1] if len(v["卖"]) >= 2 and len(v["买"]) < 2][:8]:
+        L.append(f"| {v['名称']} | {len(v['买'])} | {len(v['卖'])} | {'、'.join(v['买']) or '—'} | {'、'.join(v['卖']) or '—'} |")
+    if skipped:
+        L += ["", f"季度不同、没有计入：{'、'.join(skipped)}。"]
     L += ["", "上面是至少两家同向操作的股票（先列净买入最多的，再列净卖出最多的）。", "", "### 各基金明细", ""] + detail
     L += ["## 二、七大科技股内部人（近 90 天，公开市场）", "", "| 代码 | 买入笔数 | 买入金额 | 卖出笔数 | 卖出金额 | 最近一笔 |", "|---|---:|---:|---:|---:|---|"]
     try:

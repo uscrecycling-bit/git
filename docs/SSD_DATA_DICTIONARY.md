@@ -47,3 +47,25 @@ SSD 是唯一证券数据存储。采集程序仍写入仓库现有 `data/` 结�
 | `darkpool_levels.parquet` | `data/darkpool/levels.csv` | `… dp_levels` |
 
 都是长表 `date, ticker, …`，只有派生汇总。
+
+## 六大机构持仓（Issue #454，观察，0 票）
+
+`.github/workflows/institutional-13f.yml` 每小时增量检查；没有新申报就不下载、不提交。网页 `docs/holdings.html`。
+
+| 文件 | 内容 |
+|---|---|
+| `data/institutional_13f/filings/<accession>.json` | 每份 13F 的封面、申报 / 接受时间、持仓行原值。解析失败不写入 |
+| `data/institutional_13f/prices.json` | SEC FTD 文件里季度末的代码和收盘价，只用于核对金额单位和显示代码 |
+| `data/institutional_13f/events.json`、`psh.json` | 13D / 13G 事件；PSH 官方资料清单和月报名单 |
+| `data/institutional_13f/state.json` | 提醒记录：`baseline` 首次基线、`previewed` 只打印过、`sent` Discord 确认收下（`listed` 逐条 / `summary` 只计入汇总）；连续失败记录、最后成功日期 |
+| `docs/institutional_holdings.json` | 近 9 季快照和近 8 季全部变动（任何股数变化）；`fields` 是 `rows` 的列名，市值单位美元 |
+
+- 稳定键 = 9 位 CUSIP（已含证券类别）+ 正股 / Call / Put / 债券。类别文字只展示，因为同一 CUSIP 的写法各季会变。
+- 金额单位用季末价核对（美元或千美元）；核实不了就不给市值、不判断变动。
+- `compare`：`OK` 才有变动；`MISSING_PRIOR` 缺上季、`ENTITY_CHANGED` 申报主体更换、`UNIT_UNVERIFIED` 单位未核实、`INCOMPLETE` 申报没解析全。
+- `REVIEW` = 像拆并股但没有复权价核实，不算加减仓。
+- 期权的股数是标的股数，市值是标的市值，不是合约数、权利金或 Delta 敞口。
+- `institutions[].stale`：目录、关联主体或申报没读成功，沿用上次发布的内容；`blocked` 列出的季度不参与共同操作统计，也不出提醒。`issues` 是按机构和季度列出的问题。
+- `events[].status`：`VERIFIED` 机构是申报人、标的是别的公司；`PENDING` 身份没核实，每次重试，不进时间线和提醒。
+- PSH 月报 `sheets[].status`：`OK` 已核实；`UNPARSED` 名单对不上，每天重试；`FAILED` 没读到，每次重试。
+- 提醒重新开通时，只补报各机构最新一季里没有送达过的，合并成一条。
