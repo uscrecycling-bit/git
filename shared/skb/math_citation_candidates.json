@@ -51373,5 +51373,130 @@
     "doi": "10.1016/0951-8339(95)00031-3",
     "title": "Wave-induced ship full vibrations in stochastic seaways",
     "category": "financial_math"
+  },
+  {
+    "doi": "10.1016/s0045-7949(99)00079-6",
+    "title": "Structural design optimization of wind turbine towers",
+    "category": "optimization"
+  },
+  {
+    "doi": "10.1016/s0003-2670(01)01555-0",
+    "title": "Durbin–Watson statistic as a morphological estimator of information content",
+    "category": "information_theory"
+  },
+  {
+    "doi": "10.1016/0926-860x(93)80177-r",
+    "title": "Estimation of catalyst activity profiles in fixed-bed reactors with decaying catalysts",
+    "category": "random_matrix"
+  },
+  {
+    "doi": "10.1016/s0022-4359(00)00045-2",
+    "title": "Experiential value: conceptualization, measurement and application in the catalog and Internet shopping environment☆11☆This article is based upon the first author’s doctoral dissertation completed while at Georgia Institute of Technology.",
+    "category": "extreme_value"
+  },
+  {
+    "doi": "10.1007/s002489900072",
+    "title": "Validation of a Three-Stage Compound Continuous Culture System for Investigating the Effect of Retention Time on the Ecology and Metabolism of Bacteria in the Human Colon",
+    "category": "signal_processing"
+  },
+  {
+    "doi": "10.1016/0378-3812(91)85041-r",
+    "title": "Prediction of viscosities of hydrocarbon mixtures",
+    "category": "statistical_learning"
+  },
+  {
+    "doi": "10.1016/s0166-0934(01)00450-5",
+    "title": "Prevalence of canine coronavirus antibodies by an enzyme-linked immunosorbent assay in dogs in the south of Italy",
+    "category": "numerical_analysis"
+  },
+  {
+    "doi": "10.1016/s0167-2789(00)00227-x",
+    "title": "Pulse dynamics in a reaction–diffusion system",
+    "category": "nonlinear_dynamics"
+  },
+  {
+    "doi": "10.1016/0169-7439(93)80052-j",
+    "title": "Backpropagation neural networks",
+    "category": "graph_game"
+  },
+  {
+    "doi": "10.1016/0141-0229(94)00046-t",
+    "title": "Response surface optimization of temperature and pH for the growth of Pachysolen tannophilus",
+    "category": "optimal_transport"
+  },
+  {
+    "doi": "10.1016/0370-1573(95)00074-7",
+    "title": "Bayesian inference and the analytic continuation of imaginary-time quantum Monte Carlo data",
+    "category": "probability"
+  },
+  {
+    "doi": "10.1016/0009-2614(82)80257-1",
+    "title": "Tunable and coherent radiation in the VUV: high efficiency four-wave difference-frequency mixing in xenon",
+    "category": "statistics"
+  },
+  {
+    "doi": "10.1016/0009-2614(88)80002-2",
+    "title": "Net NMR alignment by adiabatic transport of parahydrogen addition products to high magnetic field",
+    "category": "statistics"
+  },
+  {
+    "doi": "10.1016/s0749-6419(99)00088-1",
+    "title": "Strain gradient effects on microscopic strain field in a metal matrix composite",
+    "category": "linear_algebra"
+  },
+  {
+    "doi": "10.1016/s0167-4889(98)00102-5",
+    "title": "The influence of elaborated pericellular matrix on the deformation of isolated articular chondrocytes cultured in agarose",
+    "category": "linear_algebra"
+  },
+  {
+    "doi": "10.1016/s0167-6636(01)00102-8",
+    "title": "An improved hyperelasticity relation in modeling viscoelasticity response of natural and high damping rubbers in compression: experiments, parameter identification and numerical verification",
+    "category": "calculus"
+  },
+  {
+    "doi": "10.1016/s0021-9290(01)00003-3",
+    "title": "Sensitivity of damage predictions to tissue level yield properties and apparent loading conditions",
+    "category": "calculus"
+  },
+  {
+    "doi": "10.1016/1010-6030(93)85048-d",
+    "title": "Drastic changes in the fluorescence properties of NBD probes with the polarity of the medium: involvement of a TICT state?",
+    "category": "time_series"
+  },
+  {
+    "doi": "10.1016/0009-2614(94)00070-0",
+    "title": "A doubles correction to electronic excited states from configuration interaction in the space of single substitutions",
+    "category": "time_series"
+  },
+  {
+    "doi": "10.1016/s0735-1933(01)00298-6",
+    "title": "Study on mold flow analysis of flip chip package",
+    "category": "stochastic_processes"
+  },
+  {
+    "doi": "10.1016/0009-2509(89)85160-7",
+    "title": "Mass-transfer in rotating packed beds—II. Experimental results and comparison with theory and gravity flow",
+    "category": "stochastic_processes"
+  },
+  {
+    "doi": "10.1016/0014-5793(79)80520-7",
+    "title": "Identification and differential distribution of collagen types in the central and peripheral nervous systems",
+    "category": "stochastic_calculus"
+  },
+  {
+    "doi": "10.1016/0014-5793(70)80644-5",
+    "title": "Differential inhibition of phosphate efflux and influx and a possible discrimination between an inner and outer location of the phosphate carrier in mitochondria",
+    "category": "stochastic_calculus"
+  },
+  {
+    "doi": "10.1016/s0266-8920(99)00004-1",
+    "title": "Some thoughts on averaging techniques in stochastic dynamics",
+    "category": "financial_math"
+  },
+  {
+    "doi": "10.1016/0005-1098(95)00071-9",
+    "title": "Choice of state-space basis in combined deterministic-stochastic subspace identification",
+    "category": "financial_math"
   }
 ]
