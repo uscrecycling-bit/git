@@ -51498,5 +51498,130 @@
     "doi": "10.1016/0005-1098(95)00071-9",
     "title": "Choice of state-space basis in combined deterministic-stochastic subspace identification",
     "category": "financial_math"
+  },
+  {
+    "doi": "10.1016/s0166-1280(00)00528-5",
+    "title": "Robust and variational fitting: Removing the four-center integrals from center stage in quantum chemistry",
+    "category": "optimization"
+  },
+  {
+    "doi": "10.1016/s0959-4752(01)00016-0",
+    "title": "Assimilating complex information",
+    "category": "information_theory"
+  },
+  {
+    "doi": "10.1016/0584-8547(88)80175-7",
+    "title": "Matrix interferences in inductively coupled plasma-mass spectrometry: some effects of skimmer orifice diameter and ion lens voltages",
+    "category": "random_matrix"
+  },
+  {
+    "doi": "10.1016/s0013-7944(97)00031-3",
+    "title": "The stress triaxiality constraint and the Q-value as a ductile fracture parameter",
+    "category": "extreme_value"
+  },
+  {
+    "doi": "10.1016/s1010-7940(02)00039-8",
+    "title": "Real-time and continuous monitoring of myocardial blood flow using a thermal diffusion method",
+    "category": "signal_processing"
+  },
+  {
+    "doi": "10.1016/0008-8846(96)00139-1",
+    "title": "The prediction of corrosion rates of reinforcing steels in concrete",
+    "category": "statistical_learning"
+  },
+  {
+    "doi": "10.1016/s0167-7012(01)00344-x",
+    "title": "Analysis of fungal communities on historical church window glass by denaturing gradient gel electrophoresis and phylogenetic 18S rDNA sequence analysis",
+    "category": "numerical_analysis"
+  },
+  {
+    "doi": "10.1007/s003320010009",
+    "title": "On the Dynamics of Elastic Strips",
+    "category": "nonlinear_dynamics"
+  },
+  {
+    "doi": "10.1016/0022-2860(85)80164-2",
+    "title": "Elements of the applied theory of solving qualitative problems of molecular spectroscopy",
+    "category": "graph_game"
+  },
+  {
+    "doi": "10.1016/s0045-7949(00)00125-5",
+    "title": "Composite laminate design optimization by genetic algorithm with generalized elitist selection",
+    "category": "optimal_transport"
+  },
+  {
+    "doi": "10.1016/s0032-5910(98)00147-8",
+    "title": "A novel calibration procedure for a fiber optic solids concentration probe",
+    "category": "probability"
+  },
+  {
+    "doi": "10.1016/s0021-9673(00)84856-6",
+    "title": "Analysis of fatty acid methyl esters with high accuracy and reliability",
+    "category": "statistics"
+  },
+  {
+    "doi": "10.1067/mjd.2000.110043",
+    "title": "Multiple pseudolymphomas caused by Hirudo medicinalis therapy",
+    "category": "statistics"
+  },
+  {
+    "doi": "10.1016/s0021-9290(00)00233-5",
+    "title": "Effects of curved inlet tubes on air flow and particle deposition in bifurcating lung models",
+    "category": "linear_algebra"
+  },
+  {
+    "doi": "10.1016/s0049-3848(02)00011-7",
+    "title": "Erythropoietin and granulocyte colony-stimulating factor increase plasminogen activator inhibitor-1 release in HUVEC culture",
+    "category": "linear_algebra"
+  },
+  {
+    "doi": "10.1016/s0021-9290(01)00029-x",
+    "title": "Pre-clinical validation of a new partially cemented femoral prosthesis by synergetic use of numerical and experimental methods",
+    "category": "calculus"
+  },
+  {
+    "doi": "10.1016/0301-0104(80)85190-1",
+    "title": "The energy gap dependence of the radiationless transition rates in azulene and its derivatives",
+    "category": "calculus"
+  },
+  {
+    "doi": "10.1016/0584-8547(92)80076-s",
+    "title": "Space charge in ICP-MS: calculation and implications",
+    "category": "time_series"
+  },
+  {
+    "doi": "10.1016/s0960-1481(00)00167-1",
+    "title": "Thermal performance of myristic acid as a phase change material for energy storage application",
+    "category": "time_series"
+  },
+  {
+    "doi": "10.1016/0009-2614(93)85573-7",
+    "title": "Searching for spontaneous magnetic order in an organic ferromagnet. μSR studies of β-phase p-NPNN",
+    "category": "stochastic_processes"
+  },
+  {
+    "doi": "10.1016/0009-2614(92)85598-5",
+    "title": "Calculation of NMR chemical shifts at second-order many-body perturbation theory using gauge-including atomic orbitals",
+    "category": "stochastic_processes"
+  },
+  {
+    "doi": "10.1016/s0263-8223(97)00112-8",
+    "title": "Differential quadrature: a powerful new technique for analysis of composite structures",
+    "category": "stochastic_calculus"
+  },
+  {
+    "doi": "10.1016/s0362-546x(00)00180-2",
+    "title": "Sharp conditions of global existence for nonlinear Schrödinger and Klein–Gordon equations",
+    "category": "stochastic_calculus"
+  },
+  {
+    "doi": "10.1016/0378-1119(95)00193-a",
+    "title": "Gene disruption in Escherichia coli: TcR and KmR cassettes with the option of Flp-catalyzed excision of the antibiotic-resistance determinant",
+    "category": "financial_math"
+  },
+  {
+    "doi": "10.1016/s0377-2217(01)00042-x",
+    "title": "Application of the fuzzy–stochastic methodology to appraising the firm value as a European call option",
+    "category": "financial_math"
   }
 ]
