@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {board, optionBoard, select, matches, moved, money, esc, unpack, sharedBoard} from "../docs/holdings.mjs";
+import {board, optionBoard, select, matches, moved, money, esc, unpack, sharedBoard, boardsFor} from "../docs/holdings.mjs";
 const r = (o) => ({inst: "a", period: "2026-09-30", ticker: "", issuer: "X INC", kind: "STOCK", action: "NEW", shares_prev: 0, shares: 10, value_prev: 0, value: 100, major: 1, ...o});
 test("options never enter the four stock boards", () => {
   const rows = [r({kind: "CALL"}), r({}), r({kind: "PUT", action: "EXIT"})];
@@ -26,4 +26,16 @@ test("shared board needs two institutions and drops unconfirmed ones", () => {
   const rows = [r({cusip: "1"}), r({cusip: "1", inst: "b"}), r({cusip: "1", inst: "c", action: "EXIT"}), r({cusip: "1", inst: "b", kind: "CALL"})];
   assert.equal(sharedBoard(rows).length, 1); assert.equal(sharedBoard(rows)[0].up.length, 2);
   assert.equal(sharedBoard(rows, new Set(["b|2026-09-30", "c|2026-09-30"])).length, 0);
+});
+test("opening an institution shows only its own boards; closing restores all six", () => {
+  assert.deepEqual(boardsFor("", "").map(b => b.id), ["new", "add", "cut", "exit", "shared", "options"]);
+  assert.deepEqual(boardsFor("coatue", "").map(b => b.id), ["new", "add", "cut", "exit", "options"]);
+  assert.deepEqual(boardsFor("coatue", "CALL").map(b => b.id), ["options"]); assert.deepEqual(boardsFor("", "CALL").map(b => b.id), ["shared", "options"]);
+  assert.deepEqual(boardsFor("", "STOCK").map(b => b.id), ["new", "add", "cut", "exit", "shared"]);
+});
+test("each of the six institutions sees only its own rows", () => {
+  const six = ["duquesne", "appaloosa", "coatue", "pershing", "berkshire", "greenlight"], latest = Object.fromEntries(six.map(k => [k, "2026-09-30"]));
+  const rows = six.flatMap(inst => ["NEW", "ADD", "CUT", "EXIT"].flatMap(action => [r({inst, action}), r({inst, action, kind: "CALL"})]));
+  for (const inst of six) { const s = select(rows, {inst}, latest); assert.equal(s.length, 8); assert.ok(s.every(x => x.inst === inst)); }
+  assert.equal(select(rows, {inst: ""}, latest).length, 48);
 });
