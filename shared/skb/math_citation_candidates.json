@@ -51248,5 +51248,130 @@
     "doi": "10.1016/s0010-2180(02)00336-x",
     "title": "Partially stirred reactor: study of the sensitivity of the Monte-Carlo simulation to the number of stochastic particles with the use of a semi-analytic, steady-state, solution to the pdf equation",
     "category": "financial_math"
+  },
+  {
+    "doi": "10.1016/s0305-750x(98)00003-5",
+    "title": "Emerging stock markets, portfolio capital flows and long-term economie growth: Micro and macroeconomic perspectives",
+    "category": "optimization"
+  },
+  {
+    "doi": "10.1016/s0927-6505(96)00047-3",
+    "title": "Review of mathematics, numerical factors, and corrections for dark matter experiments based on elastic nuclear recoil",
+    "category": "information_theory"
+  },
+  {
+    "doi": "10.1016/s0955-5986(01)00015-2",
+    "title": "Uncertainty estimation and Monte Carlo simulation method",
+    "category": "random_matrix"
+  },
+  {
+    "doi": "10.1016/s1098-2140(99)80214-8",
+    "title": "The value and practicality of deliberate sampling for heterogeneity: A critical multiplist perspective",
+    "category": "extreme_value"
+  },
+  {
+    "doi": "10.1016/0304-3894(82)80034-4",
+    "title": "Analysis of Burro series 40-m3 lng spill experiments",
+    "category": "signal_processing"
+  },
+  {
+    "doi": "10.1016/0169-7439(96)00022-6",
+    "title": "Prediction error in least squares regression: Further critique on the deviation used in The Unscrambler",
+    "category": "statistical_learning"
+  },
+  {
+    "doi": "10.1016/0168-583x(95)01041-6",
+    "title": "Amorphization of mica through the formation of GeV heavy ion tracks",
+    "category": "numerical_analysis"
+  },
+  {
+    "doi": "10.1016/0304-3894(86)85003-8",
+    "title": "Concentration—time mortality response relationship of irritant and systemically acting vapours and gases",
+    "category": "nonlinear_dynamics"
+  },
+  {
+    "doi": "10.1016/0032-3861(95)91563-m",
+    "title": "A fundamental theory for slow crack growth in polyethylene",
+    "category": "graph_game"
+  },
+  {
+    "doi": "10.1016/s0031-3203(98)00086-7",
+    "title": "Efficient algorithms for robust feature matching",
+    "category": "optimal_transport"
+  },
+  {
+    "doi": "10.1016/s0021-9290(99)00011-1",
+    "title": "Calibration of the “Flock of Birds” electromagnetic tracking device and its application in shoulder motion studies",
+    "category": "probability"
+  },
+  {
+    "doi": "10.1016/s0308-0161(01)00090-4",
+    "title": "Creep crack growth behavior in the HAZ of weldments of W containing high Cr steel",
+    "category": "statistics"
+  },
+  {
+    "doi": "10.1016/0021-9673(92)80236-n",
+    "title": "Amino acid analysis by high-performance liquid chromatography after derivatization with diethyl ethoxymethylenemalonate",
+    "category": "statistics"
+  },
+  {
+    "doi": "10.1016/0376-7388(91)80060-j",
+    "title": "Correlation of separation factor versus permeability for polymeric membranes",
+    "category": "linear_algebra"
+  },
+  {
+    "doi": "10.1016/s0749-6419(99)00038-8",
+    "title": "Constitutive modelling in finite thermoviscoplasticity: a physical approach based on nonlinear rheological models",
+    "category": "linear_algebra"
+  },
+  {
+    "doi": "10.1016/s0308-0161(00)00020-x",
+    "title": "Numerical investigations of crack-tip constraint parameters in two-dimensional geometries",
+    "category": "calculus"
+  },
+  {
+    "doi": "10.1016/s0021-9290(00)00036-1",
+    "title": "Sensitivity of periprosthetic stress-shielding to load and the bone density–modulus relationship in subject-specific finite element models",
+    "category": "calculus"
+  },
+  {
+    "doi": "10.1016/0009-2614(77)80675-1",
+    "title": "A search for a low-lying excited1 a state in 1,3,5-hexatriene",
+    "category": "time_series"
+  },
+  {
+    "doi": "10.1016/0009-2614(89)85347-3",
+    "title": "The CASSCF state interaction method",
+    "category": "time_series"
+  },
+  {
+    "doi": "10.1067/mob.2001.112971",
+    "title": "Increased urinary flow without development of polyhydramnios in response to prolonged hypoxia in the ovine fetus",
+    "category": "stochastic_processes"
+  },
+  {
+    "doi": "10.1016/s0142-727x(01)00143-6",
+    "title": "Progress in the generalization of wall-function treatments",
+    "category": "stochastic_processes"
+  },
+  {
+    "doi": "10.1016/s0898-1221(01)00274-7",
+    "title": "New method for generating general solution of Abel differential equation",
+    "category": "stochastic_calculus"
+  },
+  {
+    "doi": "10.1016/0014-5793(81)80631-x",
+    "title": "Differential stimulation of α‐ and β‐globin mRNA translation by <i>M</i><sub>r</sub> 50 000 and 28 000 polypeptide containing fractions isolated from reticulocyte polysomes",
+    "category": "stochastic_calculus"
+  },
+  {
+    "doi": "10.1016/0951-8339(95)00022-4",
+    "title": "Stochastic and deterministic combinations of still water and wave bending moments in ships",
+    "category": "financial_math"
+  },
+  {
+    "doi": "10.1016/0951-8339(95)00031-3",
+    "title": "Wave-induced ship full vibrations in stochastic seaways",
+    "category": "financial_math"
   }
 ]
