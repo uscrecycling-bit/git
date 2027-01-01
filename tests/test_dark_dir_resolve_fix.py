@@ -43,7 +43,7 @@ def test_midpoint_with_prev_resolves_tick():
 
 def test_midpoint_without_prev_stays_unknown_until_tick_arrives():
     got = fv.dark_side(dp(100.00))
-    assert (got["dir"], got["badge"], got["label"]) == ("unk", "?", "Mid")
+    assert (got["dir"], got["badge"], got["label"]) == ("unk", "MID", "Mid")
     filled = fv.dark_side(dp(100.00, prev=99.80))
     assert filled["dir"] == "buy" and filled["dir_source"] == "tick"
 

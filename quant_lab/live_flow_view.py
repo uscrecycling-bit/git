@@ -876,7 +876,14 @@ def dark_delayed(r: dict) -> bool:
 
 
 def _classified(base: dict, direction: str, label: str, delayed: bool, source: str, confidence: str) -> dict:
-    badge = "BUY" if direction == "buy" else "SELL" if direction == "sell" else "?"
+    if direction == "buy":
+        badge = "BUY"
+    elif direction == "sell":
+        badge = "SELL"
+    elif label == "Mid":
+        badge = "MID"
+    else:
+        badge = "?"
     return base | {"dir": direction, "badge": badge, "label": label, "delayed": delayed,
                    "dir_source": source, "dir_confidence": confidence}
 
@@ -945,12 +952,8 @@ def dark_big_enough(r: dict) -> bool:
 
 
 def dark_row_visible(r: dict) -> bool:
-    """暗池列表显示规则：只算 ≥ $1M；正常单只显示 BUY / SELL（分不出方向的正常单隐藏）；
-    延迟 / 乱序上报的单不隐藏，带 Delayed 标签，实在分不出时才显示 ? + Delayed。"""
-    if not dark_big_enough(r):
-        return False
-    s = dark_side(r)
-    return s["dir"] in ("buy", "sell") or bool(s["delayed"])
+    """暗池列表显示规则：只算 ≥ $1M。BUY / SELL / MID / ? 一律显示，分不出的 ? 永不隐藏。"""
+    return dark_big_enough(r)
 
 
 def dark_display_totals(rows: list[dict], totals: list[dict]) -> list[dict]:
