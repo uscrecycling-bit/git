@@ -47,7 +47,10 @@ def _iso_ns(t: pd.Timestamp) -> str:
 
 
 def _pace() -> None:
-    """Respect APCA_MIN_INTERVAL even when a shared requests session is used."""
+    """Respect the central Alpaca token bucket, including the dark-pool reserve."""
+    from quant_lab.alpaca_rate_budget import KIND_DARK_BACKFILL, acquire
+
+    acquire(KIND_DARK_BACKFILL)
     with _PACE_LOCK:
         wait = _PACE_LAST[0] + float(ad.MIN_INTERVAL) - time.monotonic()
         if wait > 0:

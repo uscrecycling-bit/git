@@ -46,16 +46,23 @@ def _default_end():
 
 
 _LAST = [0.0]
-MIN_INTERVAL = float(os.getenv("APCA_MIN_INTERVAL", "0.32"))  # 免费档 200 次/分钟，留余量
+MIN_INTERVAL = float(os.getenv("APCA_MIN_INTERVAL", "0.34"))  # 免费档默认 ≤180 次/分钟，留余量
+
+
+def _request_kind() -> str:
+    return os.environ.get("APCA_REQUEST_KIND", "live").strip() or "live"
 
 
 def _get(url: str, params: dict, session=None) -> dict | list[dict]:
     import requests
 
+    from quant_lab.alpaca_rate_budget import acquire, note_http_status
+
     s = session or requests
     conn_fail = 0
     r = None
     for attempt in range(8):
+        acquire(_request_kind())
         if session is None:
             wait = _LAST[0] + MIN_INTERVAL - time.monotonic()
             if wait > 0:
@@ -76,7 +83,13 @@ def _get(url: str, params: dict, session=None) -> dict | list[dict]:
                 raise
             time.sleep(min(4.0, 0.25 * (2 ** (conn_fail - 1))))
             continue
-        if r.status_code == 429 or r.status_code >= 500:  # 限流或服务器临时错误：退避重试
+        if r.status_code == 429:
+            note_http_status(429, "HTTP 429")
+            time.sleep(min(60, 5 * 2 ** attempt))
+            continue
+        if r.status_code == 409:
+            note_http_status(409, "HTTP 409")
+        if r.status_code >= 500:  # 服务器临时错误：退避重试
             time.sleep(min(60, 5 * 2 ** attempt))
             continue
         r.raise_for_status()
