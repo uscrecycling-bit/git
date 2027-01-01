@@ -3085,8 +3085,13 @@ class Tape:
         return "\n".join(lines + ["偏买偏卖是推断；收盘后按收盘价成交的，颜色不可靠。"])
 
     def snap(self, symbols: list[str]) -> None:
-        from quant_lab.alpaca_tier import option_feed
+        from quant_lab.alpaca_rate_budget import acquire
+        from quant_lab.alpaca_tier import note_http, option_feed
+        acquire()
         r = lm.session().get(f"{of.BASE}/quotes/latest", params={"symbols": ",".join(symbols), "feed": option_feed()}, headers=ad._headers(), timeout=5)
+        status = getattr(r, "status_code", 200)
+        if status in {401, 403, 409, 422}:
+            note_http(status, str(getattr(r, "text", "") or "")[:300])
         r.raise_for_status()
         got = {}
         sizes = {}
@@ -4089,6 +4094,8 @@ class Tape:
         # Dark-pool / TRF prints are SIP. Free tier may only read SIP older than 15 minutes.
         if is_free():
             end = sip_history_end(end)
+        if pd.Timestamp(start) >= pd.Timestamp(end):
+            return pd.Timestamp(end)
         params = {"symbols": symbol, "start": ad._iso(start), "end": ad._iso(end), "limit": 10000, "feed": "sip"}
         last_trade_at = None
         for page in ad._paged(f"{ad.BASE}/trades", params, "trades", lm.session()):
@@ -4129,6 +4136,7 @@ class Tape:
             self._refresh_dark_prev_after(symbol, fresh, inserted_min)
             if track_backfill and last_trade_at is not None:
                 self._dark_backfill_from[symbol] = last_trade_at - pd.Timedelta(seconds=OVERLAP)
+        return pd.Timestamp(end)
 
     def _note_print(self, symbol: str, ns: int, price: float, trade: dict | None = None) -> bool:
         """记录一笔成交（任何交易所）。同一 (ns, price) 重复出现（分页重叠）只记一次，不影响 tick 规则。
@@ -4620,6 +4628,21 @@ class Tape:
         self._ocim01_seen_fingerprint = fingerprint
         return max(loaded, restored)
 
+    def refresh_dark_if_files_changed(self) -> int:
+        """Pick up dark-pool rows another process appended. Merge only."""
+        path = self.dark_sidecar_path(self.day) if self.day else None
+        if path is None or not path.exists():
+            return 0
+        try:
+            stamp = path.stat().st_mtime_ns
+        except OSError:
+            return 0
+        if stamp == getattr(self, "_dark_sidecar_seen", None):
+            return 0
+        loaded = self.load_dark_sidecar(self.day)
+        self._dark_sidecar_seen = stamp
+        return int(loaded or 0)
+
     def persist_sidecars(self, force: bool = False) -> None:
         """Background JSONL writer. Never called from the /data request path."""
         with self._persist_lock:
@@ -4629,6 +4652,10 @@ class Tape:
                 pass
             try:
                 self.refresh_ocim01_if_files_changed()
+            except Exception:
+                pass
+            try:
+                self.refresh_dark_if_files_changed()
             except Exception:
                 pass
             try:
@@ -4656,6 +4683,12 @@ class Tape:
     def poll_dark(self, back: int) -> None:
         now, bound_end = pd.Timestamp.now(tz=ad.NY), self.bounds[1] + AFTER
         fetch_end = min(now + pd.Timedelta(seconds=30), bound_end)
+        try:
+            from quant_lab.alpaca_tier import is_free, sip_history_end
+            if is_free():
+                fetch_end = min(fetch_end, pd.Timestamp(sip_history_end(fetch_end)).tz_convert(ad.NY))
+        except Exception:
+            pass
         session_start = self.bounds[0] - NIGHT
         overlap = pd.Timedelta(seconds=OVERLAP)
         names = self.snapshot_names()[0]
@@ -4664,20 +4697,24 @@ class Tape:
         def one(symbol: str) -> None:
             origin = self._dark_poll_origin.get(symbol)
             if origin is None:
-                origin = max(session_start, now - pd.Timedelta(seconds=int(back)))
+                # Free-tier fetch_end is ~16 minutes behind now. Anchor the first
+                # window on the capped end so start stays <= the end actually fetched.
+                anchor = min(now, fetch_end)
+                origin = max(session_start, anchor - pd.Timedelta(seconds=int(back)))
                 self._dark_poll_origin[symbol] = origin
             cursor = self._dark_poll_cursor.get(symbol)
             start = max(session_start, (cursor - overlap) if cursor is not None else origin)
             if start >= fetch_end:
                 return
             try:
-                self.dark_trades([symbol], start, fetch_end)
+                fetched_end = self.dark_trades([symbol], start, fetch_end) or fetch_end
             except Exception as exc:  # noqa: BLE001
                 failed.append(symbol)
                 self._dark_backfill_error[symbol] = ss.fetch_error(exc)
                 print(f"dark poll {symbol}: {ss.fetch_error(exc)}", flush=True)
                 return
-            self._dark_poll_cursor[symbol] = now
+            # Advance only to the capped end actually requested, never to wall-clock now.
+            self._dark_poll_cursor[symbol] = pd.Timestamp(fetched_end)
             self._dark_backfill_error.pop(symbol, None)
 
         if names:
@@ -4691,11 +4728,20 @@ class Tape:
         session_start = self.bounds[0] - NIGHT
         start = max(session_start, self._dark_backfill_from.get(symbol) or session_start)
         end = min(pd.Timestamp.now(tz=ad.NY), self.bounds[1] + AFTER)
+        session_end = end
+        try:
+            from quant_lab.alpaca_tier import is_free, sip_history_end
+            if is_free():
+                end = min(end, pd.Timestamp(sip_history_end(end)).tz_convert(ad.NY))
+        except Exception:
+            pass
         try:
             self.dark_trades([symbol], start, end, track_backfill=True)
         except Exception as exc:  # noqa: BLE001
             self._dark_backfill_error[symbol] = ss.fetch_error(exc)
             print(f"dark backfill {symbol}: {ss.fetch_error(exc)}", flush=True)
+            return
+        if end < session_end:
             return
         self.dark_done.add(symbol)
         self._dark_backfill_from.pop(symbol, None)
@@ -5007,8 +5053,33 @@ class Tape:
         """股票在交易（含夜盘、盘前、盘后）。"""
         return bool(self.bounds) and self.bounds[0] - NIGHT <= pd.Timestamp.now(tz=ad.NY) < self.bounds[1] + AFTER + pd.Timedelta(minutes=1)
 
+    def _on_iex_trade(self, trade: dict) -> None:
+        """IEX prints reach the page health counters. Dark-pool SIP history stays delayed."""
+        try:
+            self.health.note_messages(STREAM_SIP_EQUITY, 1)
+        except Exception:
+            pass
+        symbol = str((trade or {}).get("S") or (trade or {}).get("symbol") or "")
+        if symbol:
+            self._iex_last = getattr(self, "_iex_last", {})
+            self._iex_last[symbol] = trade
+
     def option_live(self) -> bool:
         return bool(self.opt_bounds) and pd.Timestamp.now(tz=ad.NY) < self.opt_bounds[1] + of.LATE + pd.Timedelta(minutes=2)
+
+    def _seconds_until_session(self) -> float:
+        """Sleep until the next equity/option open, but wake at least every 60s near the open."""
+        now = pd.Timestamp.now(tz=ad.NY)
+        candidates = []
+        if self.bounds:
+            candidates.append(self.bounds[0] - NIGHT)
+        if self.opt_bounds:
+            candidates.append(self.opt_bounds[0])
+        future = [t for t in candidates if t > now]
+        if not future:
+            return 60.0
+        wait = (min(future) - now).total_seconds()
+        return float(min(900.0, max(5.0, wait)))
 
     def start(self, stop: threading.Event) -> None:
         ready = threading.Event()
@@ -5021,12 +5092,12 @@ class Tape:
                     t0 = time.time()
                     closed = not self.active() and not self.option_live()
                     if closed and name not in {"准备"}:
-                        stop.wait(900.0)
+                        stop.wait(self._seconds_until_session())
                         continue
                     self.guard(name, fn, n)
                     n += 1
                     if closed:
-                        gap = 900.0
+                        gap = self._seconds_until_session()
                     else:
                         gap = every if self.active() or name in self.err else idle
                     stop.wait(max(0.1, gap - (time.time() - t0)))
@@ -5046,8 +5117,8 @@ class Tape:
                 chain_day[0] = None if live else day
 
         def options(n):
-            if self.paths:
-                self.poll_options(pools["opt"], WIDE if n % 10 == 0 else OVERLAP)
+            # Free-tier price paths may be empty or delayed; option polling must not wait on them.
+            self.poll_options(pools["opt"], WIDE if n % 10 == 0 else OVERLAP)
 
         def quotes(n):
             engine = getattr(self, "quote_engine", None)
@@ -5070,13 +5141,20 @@ class Tape:
             if self.option_live():
                 extra = [r["symbol"] for r in self.options.all()]
                 spots = {t: float(p.iloc[-1]) for t, p in (self.paths or {}).items() if len(p)}
+                quote_budget = POLL_TOP
+                try:
+                    from quant_lab.alpaca_tier import is_free
+                    if is_free():
+                        quote_budget = 40
+                except Exception:
+                    pass
                 names = nbbo.select_quote_contracts(
                     self.traded,
                     extra=extra,
                     watch=self.quote_watch,
                     prewarmed=self.prewarmed,
                     root_of=self.snapshot_names()[2],
-                    budget=POLL_TOP,
+                    budget=quote_budget,
                     per_ticker=nbbo.PER_TICKER_RESERVE,
                     spx_cap=nbbo.SPX_POLL_CAP,
                     hot=self.quote_lru.hot_symbols(),
@@ -5095,6 +5173,16 @@ class Tape:
 
         def dark(n):
             self.health.set_subscribed(STREAM_SIP_EQUITY, len(self.snapshot_names()[0]))
+            stream = getattr(self, "iex_stream", None)
+            if stream is not None:
+                try:
+                    if self.active():
+                        stream.set_symbols(self.snapshot_names()[0])
+                        stream.start()
+                    else:
+                        stream.stop()
+                except Exception:
+                    pass
             self.poll_dark(WIDE if n % 10 == 0 else OVERLAP)
 
         def history(n):
@@ -5127,13 +5215,20 @@ class Tape:
             from quant_lab.alpaca_tier import is_free
             if is_free() and not self.replay_history:
                 from quant_lab.iex_live_stream import IexLiveStream
-                self.iex_stream = IexLiveStream()
+                self.iex_stream = IexLiveStream(on_trade=self._on_iex_trade)
                 self.iex_stream.set_symbols(self.snapshot_names()[0])
                 if self.active():
                     self.iex_stream.start()
         except Exception:
             self.iex_stream = None
-        loop("报价", 1, quotes)
+        quote_every = 1
+        try:
+            from quant_lab.alpaca_tier import is_free
+            if is_free():
+                quote_every = 8
+        except Exception:
+            pass
+        loop("报价", quote_every, quotes)
         loop("链上报价", 2, lambda n: self.prewarm_chain())
         loop("暗池", STEP, dark, 600)
         loop("暗池补数", 5, history)

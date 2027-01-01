@@ -160,9 +160,10 @@ def alpaca_chain(ticker: str, today=None) -> dict:
     oi = {c["symbol"]: c for c in got if c.get("open_interest") is not None}
     if not oi:
         raise RuntimeError(f"Alpaca 没有未平仓（合约 {len(got)} 个）")
-    trade = (ad._get(f"{ad.BASE}/{ticker}/trades/latest", {"feed": "sip"}) or {}).get("trade") or {}
+    from quant_lab.alpaca_tier import option_feed, stock_feed
+    trade = (ad._get(f"{ad.BASE}/{ticker}/trades/latest", {"feed": stock_feed()}) or {}).get("trade") or {}
     iv = {}
-    near = {"feed": "opra", "limit": 1000, "expiration_date_lte": (day + timedelta(days=45)).isoformat()}
+    near = {"feed": option_feed(), "limit": 1000, "expiration_date_lte": (day + timedelta(days=45)).isoformat()}
     for page in ad._paged(f"{of.BASE}/snapshots/{ticker}", near, "snapshots"):
         for sym, snap in (page or {}).items():
             iv[sym] = (snap or {}).get("impliedVolatility")

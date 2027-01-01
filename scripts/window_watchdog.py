@@ -46,11 +46,25 @@ NYSE_HOLIDAYS = frozenset({
     "2027-01-01", "2027-01-18", "2027-02-15", "2027-03-26", "2027-05-31",
     "2027-06-18", "2027-07-05", "2027-09-06", "2027-11-25", "2027-12-24",
 })
-# NYSE 13:00 ET early closes.
-NYSE_EARLY_CLOSE = frozenset({
-    "2026-11-27", "2026-12-24",
-    "2027-11-26", "2027-12-23",
-})
+def _early_closes() -> frozenset[str]:
+    """NYSE 13:00 ET early closes. Prefer the exchange calendar when installed."""
+    fallback = frozenset({"2026-11-27", "2026-12-24", "2027-11-26"})
+    try:
+        import pandas_market_calendars as mcal
+        cal = mcal.get_calendar("NYSE")
+        sched = cal.schedule(start_date="2026-01-01", end_date="2027-12-31")
+        found = set()
+        for idx, row in sched.iterrows():
+            close = row["market_close"]
+            local = close.tz_convert("America/New_York") if getattr(close, "tzinfo", None) else close
+            if int(local.hour) < 16:
+                found.add(str(idx.date()))
+        return frozenset(found) or fallback
+    except Exception:
+        return fallback
+
+
+NYSE_EARLY_CLOSE = _early_closes()
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
@@ -165,26 +179,39 @@ def classify(health: dict | None, *, port_ok: bool, now: datetime, started_at: f
             "restart": True,
         }
     day = option_day_of(health)
+    free_or_entitled = entitlement or bool((health.get("alpaca_tier") or {}).get("free_tier"))
     if live and warmed and option_rows_n <= 0 and day:
-        if stale_page or stale_feed:
+        if stale_page:
+            return {
+                "status": "empty_book",
+                "reason": "market hours with no options rows and a stale page",
+                "restart": True,
+            }
+        if stale_feed and not free_or_entitled:
             return {
                 "status": "empty_book",
                 "reason": "market hours with no options rows and stale updates",
                 "restart": True,
             }
-    if entitlement and (stale_feed or not warmed):
-        return {
-            "status": "entitlement",
-            "reason": "OPRA/data source entitlement or subscription problem (409)",
-            "restart": False,
-        }
     if rate_limited and not stale_page:
         return {
             "status": "rate_limit",
             "reason": "Alpaca HTTP 429 / rate limit; not a frozen process",
             "restart": False,
         }
-    if warmed and stale_feed and not entitlement and not rate_limited:
+    if free_or_entitled and not stale_page and (stale_feed or option_rows_n <= 0):
+        return {
+            "status": "entitlement",
+            "reason": "free-tier or OPRA entitlement: data may be delayed; page is alive",
+            "restart": False,
+        }
+    if entitlement and (stale_feed or not warmed):
+        return {
+            "status": "entitlement",
+            "reason": "OPRA/data source entitlement or subscription problem (409)",
+            "restart": False,
+        }
+    if warmed and stale_feed and not entitlement and not rate_limited and not free_or_entitled:
         return {"status": "frozen", "reason": "feed stopped updating", "restart": True}
     return {"status": "ok", "reason": "", "restart": False}
 
@@ -284,8 +311,16 @@ def post_discord(content: str, *, dry_run: bool = False) -> str:
 
 
 def restart_window(home: Path, port: int) -> str:
-    """Start only the 8765 window. Never start crypto_recorder."""
+    """Restart through the normal launcher so keys and free-tier env are loaded. Never starts crypto."""
     app = home / "window"
+    env_note = "CRYPTO_RECORDER=0"
+    launcher = app / "windows" / "winsw-window.ps1"
+    if os.name == "nt" and launcher.is_file():
+        subprocess.Popen(
+            ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(launcher), "-Home2", str(home)],
+            env={**os.environ, "CRYPTO_RECORDER": "0", "SQRC_ALPACA_TIER": os.environ.get("SQRC_ALPACA_TIER") or "free"},
+        )
+        return "restart requested via winsw-window.ps1"
     py = home / "window-venv" / "Scripts" / "python.exe"
     if not py.is_file():
         py = Path(sys.executable)
@@ -296,6 +331,8 @@ def restart_window(home: Path, port: int) -> str:
     env.setdefault("PYTHONUTF8", "1")
     env.setdefault("LIVE_WINDOW_KEEP", "1")
     env.setdefault("APCA_REST_PER_MIN", "180")
+    env["CRYPTO_RECORDER"] = "0"
+    env.setdefault("SQRC_ALPACA_TIER", "free")
     if env.get("APCA_MIN_INTERVAL") in (None, "", "0.05"):
         env["APCA_MIN_INTERVAL"] = "0.34"
     subprocess.Popen(
@@ -303,7 +340,7 @@ def restart_window(home: Path, port: int) -> str:
         cwd=str(script.parents[1]),
         env=env,
     )
-    return "restart requested"
+    return "restart requested " + env_note
 
 
 def restart_backoff_s(consecutive: int) -> float:
@@ -312,11 +349,41 @@ def restart_backoff_s(consecutive: int) -> float:
 
 
 class WatchState:
-    def __init__(self, started_at: float | None = None):
+    def __init__(self, started_at: float | None = None, path: Path | None = None):
+        self.path = path
         self.window_started_at = time.time() if started_at is None else float(started_at)
         self.consecutive_restarts = 0
         self.next_restart_at = 0.0
         self.last_alert: dict[str, float] = {}
+        if path is not None:
+            self.load()
+
+    def load(self) -> None:
+        if self.path is None or not self.path.is_file():
+            return
+        try:
+            doc = json.loads(self.path.read_text(encoding="utf-8"))
+        except Exception:
+            return
+        self.window_started_at = float(doc.get("window_started_at") or self.window_started_at)
+        self.consecutive_restarts = int(doc.get("consecutive_restarts") or 0)
+        self.next_restart_at = float(doc.get("next_restart_at") or 0)
+        alerts = doc.get("last_alert") or {}
+        if isinstance(alerts, dict):
+            self.last_alert = {str(k): float(v) for k, v in alerts.items()}
+
+    def save(self) -> None:
+        if self.path is None:
+            return
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = self.path.with_suffix(".tmp")
+        tmp.write_text(json.dumps({
+            "window_started_at": self.window_started_at,
+            "consecutive_restarts": self.consecutive_restarts,
+            "next_restart_at": self.next_restart_at,
+            "last_alert": self.last_alert,
+        }), encoding="utf-8")
+        tmp.replace(self.path)
 
 
 def check_once(args, state: WatchState) -> dict:
@@ -346,20 +413,28 @@ def check_once(args, state: WatchState) -> dict:
             stopped = graceful_stop(args.port)
             verdict["graceful_stop"] = stopped
             if not stopped:
+                state.consecutive_restarts += 1
+                state.next_restart_at = time.time() + restart_backoff_s(state.consecutive_restarts)
+                state.save()
                 verdict["restart"] = "skipped: graceful stop failed; not launching a second process"
+                verdict["restart_wait_s"] = round(state.next_restart_at - time.time(), 1)
                 return verdict
             verdict["restart"] = restart_window(home, args.port)
             state.consecutive_restarts += 1
             state.window_started_at = time.time()
             state.next_restart_at = time.time() + restart_backoff_s(state.consecutive_restarts)
+            state.save()
     elif verdict["status"] == "ok":
         state.consecutive_restarts = 0
+        state.save()
+    else:
+        state.save()
     return verdict
 
 
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
-    state = WatchState()
+    state = WatchState(path=Path(args.home) / "logs" / "window-watchdog-state.json")
     while True:
         verdict = check_once(args, state)
         print(json.dumps(verdict, ensure_ascii=False), flush=True)

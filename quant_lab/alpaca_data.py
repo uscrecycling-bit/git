@@ -159,8 +159,18 @@ def bars(symbols, start, end=None, timeframe: str = "1Day", adjustment: str = "a
     out: dict[str, list] = {s: [] for s in symbols}
     for i in range(0, len(symbols), 100):
         chunk = symbols[i:i + 100]
-        params = {"symbols": ",".join(chunk), "timeframe": timeframe, "start": _iso(start), "end": _iso(end or _default_end()),
-                  "limit": 10000, "adjustment": adjustment, "feed": "sip"}
+        feed = "sip"
+        use_end = end or _default_end()
+        try:
+            from quant_lab.alpaca_tier import is_free, sip_history_end, stock_feed
+            if is_free():
+                feed = stock_feed()
+                if feed == "sip":
+                    use_end = sip_history_end(use_end)
+        except Exception:
+            pass
+        params = {"symbols": ",".join(chunk), "timeframe": timeframe, "start": _iso(start), "end": _iso(use_end),
+                  "limit": 10000, "adjustment": adjustment, "feed": feed}
         for page in _paged(f"{BASE}/bars", params, "bars", session):
             for sym, rows in page.items():
                 out.setdefault(sym, []).extend(rows)

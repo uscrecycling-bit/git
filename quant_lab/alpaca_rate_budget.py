@@ -173,8 +173,46 @@ class using_kind:
         return False
 
 
+def _shared_budget_path() -> str:
+    return os.environ.get("SQRC_RATE_BUDGET_PATH", "").strip()
+
+
+def _shared_acquire(kind: str) -> None:
+    """Cross-process sliding window. All processes together stay at or below the cap."""
+    path = _shared_budget_path()
+    if not path:
+        return
+    import json
+    cap = rest_per_min()
+    lock_path = path + ".lock"
+    Path = __import__("pathlib").Path
+    Path(path).parent.mkdir(parents=True, exist_ok=True)
+    while True:
+        with open(lock_path, "a+", encoding="utf-8") as lockf:
+            try:
+                import fcntl
+                fcntl.flock(lockf.fileno(), fcntl.LOCK_EX)
+            except Exception:
+                pass
+            now = time.time()
+            try:
+                recent = json.loads(Path(path).read_text(encoding="utf-8"))
+            except Exception:
+                recent = []
+            recent = [t for t in recent if isinstance(t, (int, float)) and t > now - 60.0]
+            if len(recent) < cap:
+                recent.append(now)
+                Path(path).write_text(json.dumps(recent), encoding="utf-8")
+                return
+            wait = max(0.05, 60.0 - (now - recent[0]) + 0.01)
+        time.sleep(min(wait, 1.0))
+
+
 def acquire(kind: str = KIND_LIVE, timeout: float | None = None) -> bool:
-    return budget().acquire(kind, timeout=timeout)
+    ok = budget().acquire(kind, timeout=timeout)
+    if ok:
+        _shared_acquire(kind)
+    return ok
 
 
 def note_http_status(status: int, detail: str = "") -> None:
