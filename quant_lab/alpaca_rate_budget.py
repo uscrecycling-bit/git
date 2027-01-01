@@ -173,6 +173,11 @@ class using_kind:
         return False
 
 
+def Path_read(path: str) -> str:
+    with open(path, encoding="utf-8") as fh:
+        return fh.read()
+
+
 def _shared_budget_path() -> str:
     raw = os.environ.get("SQRC_RATE_BUDGET_PATH", "").strip()
     if raw:
@@ -195,39 +200,78 @@ class _ExclusiveFileLock:
         Path = __import__("pathlib").Path
         Path(self.path).parent.mkdir(parents=True, exist_ok=True)
         deadline = time.time() + 30.0
+        unsupported = False
         while True:
             try:
                 self.fh = open(self.path, "a+b")
                 if os.name == "nt":
                     import msvcrt
                     self.fh.seek(0)
-                    msvcrt.locking(self.fh.fileno(), msvcrt.LK_NBLCK, 1)
+                    # LK_LOCK retries for about 10 seconds, then raises. Contention is not "unsupported".
+                    msvcrt.locking(self.fh.fileno(), msvcrt.LK_LOCK, 1)
                 else:
                     import fcntl
-                    fcntl.flock(self.fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    fcntl.flock(self.fh.fileno(), fcntl.LOCK_EX)
                 return self
-            except OSError:
+            except ImportError:
+                unsupported = True
+                break
+            except OSError as exc:
                 if self.fh is not None:
                     try:
                         self.fh.close()
                     except Exception:
                         pass
                     self.fh = None
-                # Fallback exclusive create when the platform lock is unavailable.
-                excl = self.path + ".excl"
-                try:
-                    self._excl_fd = os.open(excl, os.O_CREAT | os.O_EXCL | os.O_RDWR)
-                    return self
-                except FileExistsError:
+                err = getattr(exc, "errno", None)
+                # Contention: EACCES, EAGAIN, EDEADLK, EWOULDBLOCK. Retry until the deadline.
+                if err in {11, 13, 35, 36} or os.name == "nt":
+                    if time.time() > deadline:
+                        raise TimeoutError("rate budget lock timeout") from exc
+                    time.sleep(0.02)
+                    continue
+                unsupported = True
+                break
+        if not unsupported:
+            raise TimeoutError("rate budget lock timeout")
+        return self._enter_excl(deadline)
+
+    def _enter_excl(self, deadline: float):
+        """Fallback only when the platform lock call itself is unavailable."""
+        excl = self.path + ".excl"
+        while True:
+            try:
+                self._excl_fd = os.open(excl, os.O_CREAT | os.O_EXCL | os.O_RDWR)
+                os.write(self._excl_fd, f"{os.getpid()} {time.time()}".encode())
+                return self
+            except FileExistsError:
+                if self._excl_stale(excl):
                     try:
-                        age = time.time() - os.path.getmtime(excl)
-                        if age > 30:
-                            os.unlink(excl)
+                        os.unlink(excl)
                     except OSError:
                         pass
+                    continue
                 if time.time() > deadline:
                     raise TimeoutError("rate budget lock timeout")
                 time.sleep(0.02)
+
+    def _excl_stale(self, excl: str) -> bool:
+        try:
+            raw = Path_read(excl)
+            pid = int(str(raw).split()[0])
+            age = time.time() - os.path.getmtime(excl)
+        except Exception:
+            try:
+                return (time.time() - os.path.getmtime(excl)) > 30
+            except OSError:
+                return False
+        if age <= 30:
+            return False
+        try:
+            os.kill(pid, 0)
+            return False
+        except OSError:
+            return True
 
     def __exit__(self, *exc):
         if self.fh is not None:
@@ -277,7 +321,7 @@ def _shared_acquire(kind: str) -> None:
             recent = [t for t in recent if isinstance(t, (int, float)) and t > now - 60.0]
             if len(recent) < cap:
                 recent.append(now)
-                tmp = path + ".tmp"
+                tmp = f"{path}.{os.getpid()}.tmp"
                 Path(tmp).write_text(json.dumps(recent), encoding="utf-8")
                 os.replace(tmp, path)
                 return

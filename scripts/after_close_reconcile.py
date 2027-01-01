@@ -452,11 +452,60 @@ def merge_missing(directory: Path, day: str, rows: list[dict], *, dry_run: bool)
             continue
         fresh.append(row)
         _remember(have, symbol, ns, row.get("price"), row.get("size"), tid)
+    filled = 0 if dry_run else fill_unknown_directions(directory, day, rows)
     if dry_run or not fresh:
-        return len(fresh)
+        return len(fresh) + filled
     directory.mkdir(parents=True, exist_ok=True)
     append_day_records(directory, day, fresh)
-    return len(fresh)
+    return len(fresh) + filled
+
+
+def fill_unknown_directions(directory: Path, day: str, rows: list[dict]) -> int:
+    """Fill direction on an existing record that is still '?'. Never drops rows."""
+    incoming = {}
+    for row in rows:
+        direction = row.get("direction")
+        if direction not in {"BULL", "BEAR", "NEUT"}:
+            continue
+        symbol = row.get("symbol") or row.get("ticker")
+        ns = row.get("execution_ts") or row.get("ns")
+        incoming[(str(symbol), int(ns), round(float(row.get("price")), 8), int(float(row.get("size"))), trade_id_of(row))] = row
+    if not incoming or not directory.exists():
+        return 0
+    changed = 0
+    updated = []
+    for rec in iter_day_records(directory, day):
+        if not isinstance(rec, dict):
+            continue
+        symbol = rec.get("symbol") or rec.get("ticker")
+        ns = rec.get("execution_ts") or rec.get("ns")
+        if not symbol or ns is None or rec.get("price") is None or rec.get("size") is None:
+            updated.append(rec)
+            continue
+        key = (str(symbol), int(ns), round(float(rec.get("price")), 8), int(float(rec.get("size"))), trade_id_of(rec))
+        fresh = incoming.get(key)
+        if fresh and rec.get("direction") in {None, "", "?", "unk"}:
+            rec = dict(rec)
+            rec["direction"] = fresh["direction"]
+            rec["side"] = fresh.get("side") or {"BULL": "bull", "BEAR": "bear", "NEUT": "mid"}.get(fresh["direction"], "unk")
+            if fresh.get("bid") is not None:
+                rec["bid"] = fresh.get("bid")
+                rec["ask"] = fresh.get("ask")
+                rec["quote_ts"] = fresh.get("quote_ts")
+            changed += 1
+        updated.append(rec)
+    if changed:
+        from quant_lab.live_record_io import wait_compress, write_day_records
+        try:
+            wait_compress(timeout=2.0)
+        except Exception:
+            pass
+        write_day_records(directory, day, updated)
+        try:
+            wait_compress(timeout=2.0)
+        except Exception:
+            pass
+    return changed
 
 
 def _dark_row(trade: dict, quotes: dict, dark_unusual: float) -> dict | None:
@@ -584,31 +633,36 @@ def reconcile_day(day: str, data_root: Path, symbols: list[str], *, adapter=None
     option_rows = []
     added_opt = 0
     if contracts and start < end:
+        # One trade request for the remaining range. Hour buckets are only for checkpoints.
+        kept_options = []
+        for trade in _trades(contracts, start, end, "option"):
+            if not _trade_in(trade, start, end):
+                continue
+            if is_cancel_trade(trade):
+                continue
+            symbol = str(trade.get("symbol") or "")
+            price, size = trade.get("p", trade.get("price")), trade.get("s", trade.get("size"))
+            if not symbol or price is None or size is None:
+                continue
+            premium = float(price) * float(size) * 100.0
+            if premium < option_large_order_threshold(symbol):
+                continue
+            kept_options.append(trade)
         for hour_start, hour_end in _hours(start, end):
-            option_trades = []
-            for trade in _trades(contracts, hour_start, hour_end, "option"):
-                if not _trade_in(trade, hour_start, hour_end):
-                    continue
-                if is_cancel_trade(trade):
-                    continue
-                symbol = str(trade.get("symbol") or "")
-                price, size = trade.get("p", trade.get("price")), trade.get("s", trade.get("size"))
-                if not symbol or price is None or size is None:
-                    continue
-                premium = float(price) * float(size) * 100.0
-                if premium < option_large_order_threshold(symbol):
-                    continue
-                option_trades.append(trade)
+            option_trades = [t for t in kept_options if _trade_in(t, hour_start, hour_end)]
             option_quotes = []
-            if not free_tier:
+            if not free_tier and option_trades:
+                by_symbol: dict[str, list[int]] = {}
                 for trade in option_trades:
                     stamp = trade.get("t") or trade.get("time")
                     symbol = str(trade.get("symbol") or "")
                     if not symbol or stamp is None:
                         continue
                     ns = trade_ns(stamp) if not isinstance(stamp, (int, float)) else int(stamp)
-                    q_start = datetime.fromtimestamp((ns - 2_000_000_000) / 1e9, tz=ET)
-                    q_end = datetime.fromtimestamp((ns + 1_000) / 1e9, tz=ET)
+                    by_symbol.setdefault(symbol, []).append(ns)
+                for symbol, stamps in by_symbol.items():
+                    q_start = datetime.fromtimestamp((min(stamps) - 2_000_000_000) / 1e9, tz=ET)
+                    q_end = datetime.fromtimestamp((max(stamps) + 1_000) / 1e9, tz=ET)
                     option_quotes.extend(adapter.historical_quotes([symbol], q_start, q_end, kind="option") or [])
             hour_rows = classify_option_trades(option_trades, quote_index(option_quotes))
             if free_tier:
@@ -625,23 +679,24 @@ def reconcile_day(day: str, data_root: Path, symbols: list[str], *, adapter=None
     dark_rows = []
     added_dark = 0
     if dark_start < dark_end:
+        kept_dark = []
+        for trade in _trades(stock_names, dark_start, dark_end, "stock"):
+            if not _trade_in(trade, dark_start, dark_end):
+                continue
+            exchange = str(trade.get("x") or trade.get("exchange") or "")
+            if exchange != OFF_EXCHANGE:
+                continue
+            symbol = str(trade.get("symbol") or trade.get("ticker") or "").upper()
+            price, size = trade.get("p", trade.get("price")), trade.get("s", trade.get("size"))
+            stamp = trade.get("t") or trade.get("time")
+            if not symbol or price is None or size is None or stamp is None:
+                continue
+            money = float(price) * float(size)
+            if money < dark_floor:
+                continue
+            kept_dark.append(trade)
         for hour_start, hour_end in _hours(dark_start, dark_end):
-            large_dark = []
-            for trade in _trades(stock_names, hour_start, hour_end, "stock"):
-                if not _trade_in(trade, hour_start, hour_end):
-                    continue
-                exchange = str(trade.get("x") or trade.get("exchange") or "")
-                if exchange != OFF_EXCHANGE:
-                    continue
-                symbol = str(trade.get("symbol") or trade.get("ticker") or "").upper()
-                price, size = trade.get("p", trade.get("price")), trade.get("s", trade.get("size"))
-                stamp = trade.get("t") or trade.get("time")
-                if not symbol or price is None or size is None or stamp is None:
-                    continue
-                money = float(price) * float(size)
-                if money < dark_floor:
-                    continue
-                large_dark.append(trade)
+            large_dark = [t for t in kept_dark if _trade_in(t, hour_start, hour_end)]
             stock_quotes = []
             for trade in large_dark:
                 stamp = trade.get("t") or trade.get("time")

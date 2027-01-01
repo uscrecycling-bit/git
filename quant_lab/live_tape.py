@@ -4337,13 +4337,26 @@ class Tape:
         day = str(day or self.day or "")[:10]
         if len(day) != 10:
             return None
+        cached = getattr(self, "_prev_day_cache", None)
+        if isinstance(cached, tuple) and cached[0] == day and cached[1]:
+            return cached[1]
+        fail_until = float(getattr(self, "_prev_day_fail_until", 0.0) or 0.0)
+        if time.time() < fail_until:
+            stamp = pd.Timestamp(day) - pd.Timedelta(days=1)
+            while int(stamp.weekday()) >= 5:
+                stamp -= pd.Timedelta(days=1)
+            return str(stamp.date())
         try:
             plan = ss.session_schedule(pd.Timestamp(day) - pd.Timedelta(days=10), pd.Timestamp(day))
             earlier = sorted({str(pd.Timestamp(d).date()) for d in plan if str(pd.Timestamp(d).date()) < day})
             if earlier:
+                self._prev_day_cache = (day, earlier[-1])
+                self._prev_day_fail_until = 0.0
                 return earlier[-1]
         except Exception:  # noqa: BLE001
-            pass
+            fails = int(getattr(self, "_prev_day_fails", 0) or 0) + 1
+            self._prev_day_fails = fails
+            self._prev_day_fail_until = time.time() + min(300.0, 2.0 ** min(fails, 8))
         stamp = pd.Timestamp(day) - pd.Timedelta(days=1)
         while int(stamp.weekday()) >= 5:
             stamp -= pd.Timedelta(days=1)
@@ -4472,6 +4485,7 @@ class Tape:
             trade_id, exchange = tape_trade_id(row.get("trade_id")), str(row.get("exchange") or "")
             key = dark_print_key(ticker, ns, price, size, exchange, trade_id)
             restored = {
+                "carry_from": row.get("carry_from") or (str(day)[:10] if day and str(day)[:10] != str(self.day or "")[:10] else None),
                 "ns": int(ns),
                 "time": row.get("time") or "",
                 "ticker": str(ticker),
@@ -4641,9 +4655,11 @@ class Tape:
         from quant_lab.live_record_io import day_fingerprint
 
         days = [str(self.day)[:10]]
-        prev = self.previous_stock_day(self.day)
-        if prev:
-            days.append(prev)
+        # Previous-day rows are display-only, and only before the next regular open.
+        if self.bounds and pd.Timestamp.now(tz=ad.NY) < self.bounds[0]:
+            prev = self.previous_stock_day(self.day)
+            if prev:
+                days.append(prev)
         seen = getattr(self, "_dark_sidecar_seen", None)
         if not isinstance(seen, dict):
             seen = {}
