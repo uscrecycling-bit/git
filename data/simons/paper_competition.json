@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-31T04:03:07Z",
+  "updated": "2027-01-01T00:08:18Z",
   "method": "same date and ticker; close signal, next open entry; 10bp per side",
   "comparisons": {
     "5": {
@@ -7,11 +7,11 @@
       "champion": "统一模型",
       "challenger": "西蒙斯多信号",
       "status": "ok",
-      "union_observations": 2225,
+      "union_observations": 2351,
       "paired_observations": 23,
-      "paired_coverage": 0.010337078651685393,
-      "mean_champion_net": -0.00809997648904121,
-      "mean_challenger_net": -0.03363193993731257,
+      "paired_coverage": 0.009783071033602722,
+      "mean_champion_net": -0.008132786843242545,
+      "mean_challenger_net": -0.033664750291513904,
       "mean_delta_net": -0.025531963448271355,
       "challenger_win_rate": 0.043478260869565216,
       "paired_t": -1.297376948273908,
@@ -56,8 +56,8 @@
         {
           "date": "2026-12-04",
           "ticker": "PCG",
-          "champion_net": -0.032234156515144274,
-          "challenger_net": -0.032234156515144274,
+          "champion_net": -0.032494835884234186,
+          "challenger_net": -0.032494835884234186,
           "delta_net": 0.0
         },
         {
@@ -98,8 +98,8 @@
         {
           "date": "2026-12-10",
           "ticker": "PCG",
-          "champion_net": 0.018641269500391022,
-          "challenger_net": 0.018641269500391022,
+          "champion_net": 0.01814731072285025,
+          "challenger_net": 0.01814731072285025,
           "delta_net": 0.0
         },
         {
