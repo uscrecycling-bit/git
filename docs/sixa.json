@@ -52928,7 +52928,7 @@
   "unavailable": [],
   "intraday": {
     "source": "Alpaca SIP 5Min volume proxy",
-    "checked_at": "2027-01-01T13:06:34.987148-05:00",
+    "checked_at": "2027-01-01T18:30:13.801215-05:00",
     "status": "missing"
   }
 }
