@@ -314,6 +314,55 @@ def post_discord(content: str, *, dry_run: bool = False) -> str:
     return "discord sent"
 
 
+def split_health_root(home: Path) -> Path:
+    env = os.environ.get("SQRC_KANPAN_DATA", "").strip()
+    if env:
+        return Path(env)
+    installed = home / "window" / "data" / "live_window"
+    if (installed / "health").is_dir():
+        return installed
+    return ROOT / "data" / "live_window"
+
+
+def dead_roles(home: Path, *, now: float | None = None) -> list[str]:
+    """Roles whose process is gone. A slow heartbeat alone does not kill a process."""
+    from quant_lab.kanpan_runtime import ROLES, process_alive, read_pid
+
+    root = split_health_root(home)
+    health = root / "health"
+    if not health.is_dir():
+        return []
+    dead = []
+    for role in ROLES:
+        pid = read_pid(role, root)
+        if pid and not process_alive(pid):
+            dead.append(role)
+        elif pid is None and (health / f"{role}.json").is_file():
+            dead.append(role)
+    return dead
+
+
+def restart_role(home: Path, port: int, role: str) -> str:
+    """Restart only the named process. Never starts crypto. Never restarts the other roles."""
+    py = home / "window-venv" / "Scripts" / "python.exe"
+    if not py.is_file():
+        py = Path(sys.executable)
+    script = home / "window" / "scripts" / "live_window.py"
+    if not script.is_file():
+        script = ROOT / "scripts" / "live_window.py"
+    env = os.environ.copy()
+    env.setdefault("PYTHONUTF8", "1")
+    env.setdefault("LIVE_WINDOW_KEEP", "1")
+    env["CRYPTO_RECORDER"] = "0"
+    env.setdefault("SQRC_ALPACA_TIER", "free")
+    subprocess.Popen(
+        [str(py), str(script), "--role", role, "--port", str(port)],
+        cwd=str(script.parents[1]),
+        env=env,
+    )
+    return f"restart requested role={role}"
+
+
 def restart_window(home: Path, port: int) -> str:
     """Restart through the normal launcher so keys and free-tier env are loaded. Never starts crypto."""
     app = home / "window"
@@ -410,6 +459,20 @@ def check_once(args, state: WatchState) -> dict:
     verdict["production_weight"] = PRODUCTION_WEIGHT
     home = Path(args.home)
     log_dir = home / "logs"
+    missing = dead_roles(home)
+    verdict["dead_roles"] = missing
+    if missing and not args.dry_run:
+        # Restart only the process that died. Collector death is restarted only
+        # when the process is gone; a stall is logged and not killed.
+        verdict["role_restarts"] = [restart_role(home, args.port, role) for role in missing]
+        verdict["restart"] = "roles"
+        state.save()
+        return verdict
+    if missing:
+        verdict["restart"] = False
+        verdict["status"] = "down"
+        verdict["reason"] = "dead roles: " + ",".join(missing)
+        return verdict
     if verdict["status"] not in {"ok", "starting"}:
         key = verdict["status"]
         due = time.time() - float(state.last_alert.get(key) or 0) >= ALERT_GAP_S

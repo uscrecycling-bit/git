@@ -2805,7 +2805,28 @@ def main() -> int:
     ap.add_argument("--demo", action="store_true")
     ap.add_argument("--check", type=float, default=0, metavar="分钟")
     ap.add_argument("--port", type=int, default=PORT)
+    ap.add_argument("--monolith", action="store_true", help="旧的单进程路径，只作退回")
+    ap.add_argument("--role", default="", choices=["", "collector", "compute", "ui"])
+    ap.add_argument("--day", default="")
+    ap.add_argument("--feed", default="")
+    ap.add_argument("--root", default="")
+    ap.add_argument("--stop-file", default="")
     a = ap.parse_args()
+    split = os.environ.get("SQRC_KANPAN_SPLIT", "1").strip().lower() not in {"0", "false", "no", "off"}
+    if a.role or (split and not a.demo and not a.check and not a.monolith):
+        from kanpan_launcher import main as launch_main
+        argv = ["--port", str(a.port)]
+        if a.role:
+            argv += ["--role", a.role]
+        if a.day:
+            argv += ["--day", a.day]
+        if a.feed:
+            argv += ["--feed", a.feed]
+        if a.root:
+            argv += ["--root", a.root]
+        if a.stop_file:
+            argv += ["--stop-file", a.stop_file]
+        return launch_main(argv)
     if a.demo:
         source = Demo()
         seed_demo_crypto_day()

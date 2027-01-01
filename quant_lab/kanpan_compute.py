@@ -1,0 +1,436 @@
+"""Compute process: direction, large-order index, and page snapshot.
+
+Reads the collector spool from a saved byte offset. Does not receive market
+data and does not serve HTTP. Under overload it still writes every large
+order, and defers lower-priority aggregates so the collector and UI stay free.
+Observation only. PRODUCTION_WEIGHT stays 0.0.
+"""
+from __future__ import annotations
+
+import json
+import os
+import sys
+import time
+from datetime import datetime
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from quant_lab.kanpan_direction import classify_dark, classify_option
+from quant_lab.kanpan_runtime import (
+    COMPUTE_BACKLOG_SHED,
+    SNAPSHOT_PAGE,
+    append_jsonl,
+    atomic_write_json,
+    data_root,
+    snapshot_path,
+    spool_path,
+    write_heartbeat,
+)
+from quant_lab.kanpan_store import (
+    all_dark_payloads,
+    all_option_payloads,
+    connect,
+    count_dark,
+    count_options,
+    page_dark,
+    page_options,
+    upsert_dark,
+    upsert_option,
+)
+from quant_lab.ocim_v3.constants import PRODUCTION_WEIGHT
+
+assert PRODUCTION_WEIGHT == 0.0
+ET = ZoneInfo("America/New_York")
+
+
+def _offset_path(day: str, root: Path | None) -> Path:
+    return data_root(root) / "compute" / f"{day}.offset"
+
+
+def _read_offset(day: str, root: Path | None) -> int:
+    try:
+        return int(_offset_path(day, root).read_text(encoding="utf-8").strip() or "0")
+    except Exception:
+        return 0
+
+
+def _write_offset(day: str, root: Path | None, offset: int) -> None:
+    path = _offset_path(day, root)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(str(int(offset)), encoding="utf-8")
+
+
+def _display_option(row: dict) -> dict:
+    ts = int(row.get("ts_ns") or row.get("ns") or 0)
+    when = ""
+    if ts:
+        when = datetime.fromtimestamp(ts / 1_000_000_000, ET).strftime("%H:%M:%S")
+    right = row.get("right") or ""
+    symbol = str(row.get("symbol") or "")
+    leg = {
+        "symbol": symbol,
+        "right": right,
+        "price": row.get("price"),
+        "size": row.get("size"),
+        "bid": row.get("bid"),
+        "ask": row.get("ask"),
+        "quote_ts": row.get("quote_ts"),
+        "quote_lag_ms": row.get("quote_lag_ms"),
+    }
+    return {
+        "id": row.get("event_key"),
+        "ns": ts,
+        "time": when,
+        "ticker": row.get("ticker") or row.get("underlying"),
+        "name": row.get("name") or symbol,
+        "name_en": symbol,
+        "lean": "",
+        "side": row.get("side"),
+        "multi": bool(row.get("multi")),
+        "money": row.get("money") or row.get("premium"),
+        "ultra": 1 if float(row.get("money") or row.get("premium") or 0) >= 10_000_000 else 0,
+        "legs": [leg],
+        "bid": row.get("bid"),
+        "ask": row.get("ask"),
+        "quote_ts": row.get("quote_ts"),
+        "quote_lag_ms": row.get("quote_lag_ms"),
+        "quote_source": row.get("quote_source"),
+        "direction": row.get("direction"),
+        "ocim_direction": row.get("ocim_direction"),
+        "flow": row.get("flow") or {"tier": "unk", "badge": "?"},
+        "line": symbol,
+    }
+
+
+def _display_dark(row: dict) -> dict:
+    ts = int(row.get("ts_ns") or row.get("ns") or 0)
+    when = datetime.fromtimestamp(ts / 1_000_000_000, ET).strftime("%H:%M:%S") if ts else ""
+    return {
+        "id": row.get("event_key"),
+        "ns": ts,
+        "time": when,
+        "ticker": row.get("ticker") or row.get("symbol"),
+        "price": row.get("price"),
+        "size": row.get("size"),
+        "money": row.get("money"),
+        "side": row.get("side"),
+        "direction": row.get("direction"),
+        "dark": row.get("dark") or {"dir": "unk", "badge": "?"},
+        "bid": row.get("bid"),
+        "ask": row.get("ask"),
+    }
+
+
+def migrate_jsonl(day: str, root: Path | None, conn) -> int:
+    """Read existing shards. Never delete, truncate, or rewrite them."""
+    base = data_root(root)
+    added = 0
+    folders = [base / "ocim01" / day, base / "dark" / day, base / "dark"]
+    files: list[Path] = []
+    for folder in folders:
+        if folder.is_dir():
+            files.extend(sorted(folder.glob("*.jsonl")))
+        elif folder.is_file():
+            files.append(folder)
+    # Also accept a flat dark sidecar used by older installs.
+    dark_file = base / "dark" / f"{day}.jsonl"
+    if dark_file.is_file():
+        files.append(dark_file)
+    seen_files = set()
+    for path in files:
+        if path in seen_files or not path.is_file():
+            continue
+        seen_files.add(path)
+        with path.open("r", encoding="utf-8") as fh:
+            for line in fh:
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    rec = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                if not isinstance(rec, dict):
+                    continue
+                if rec.get("kind") == "dark" or rec.get("ticker") and rec.get("money") and not rec.get("symbol"):
+                    row = classify_dark(_normalize_dark(rec))
+                    upsert_dark(conn, row)
+                    added += 1
+                    continue
+                symbol = rec.get("symbol") or rec.get("contract")
+                if not symbol:
+                    continue
+                premium = rec.get("premium") or rec.get("money")
+                try:
+                    premium_f = float(premium or 0)
+                except (TypeError, ValueError):
+                    premium_f = 0.0
+                if premium_f <= 0:
+                    try:
+                        premium_f = float(rec.get("price") or 0) * float(rec.get("size") or 0) * 100.0
+                    except (TypeError, ValueError):
+                        premium_f = 0.0
+                if premium_f < 200_000:
+                    continue
+                row = classify_option(_normalize_option(rec, premium_f))
+                upsert_option(conn, row)
+                added += 1
+    return added
+
+
+def _normalize_option(rec: dict, premium: float) -> dict:
+    ts = rec.get("execution_ts") or rec.get("ts_ns") or rec.get("ns") or rec.get("time") or 0
+    try:
+        ts = int(ts)
+    except (TypeError, ValueError):
+        ts = 0
+    key = rec.get("event_key") or "|".join(str(rec.get(k) or "") for k in ("symbol", "trade_id", "execution_ts", "price", "size"))
+    return {
+        "event_key": str(key),
+        "symbol": rec.get("symbol") or rec.get("contract"),
+        "underlying": rec.get("underlying") or rec.get("ticker"),
+        "ticker": rec.get("ticker") or rec.get("underlying"),
+        "ts_ns": ts,
+        "ns": ts,
+        "price": rec.get("price"),
+        "size": rec.get("size"),
+        "premium": premium,
+        "money": premium,
+        "bid": rec.get("bid"),
+        "ask": rec.get("ask"),
+        "quote_ts": rec.get("quote_ts"),
+        "quote_lag_ms": rec.get("quote_lag_ms") or rec.get("quote_age_ms"),
+        "quote_source": rec.get("quote_source"),
+        "trade_id": rec.get("trade_id"),
+        "multi": bool(rec.get("multi")),
+        "right": rec.get("right"),
+    }
+
+
+def _normalize_dark(rec: dict) -> dict:
+    ts = rec.get("ts_ns") or rec.get("ns") or rec.get("time") or 0
+    try:
+        ts = int(ts)
+    except (TypeError, ValueError):
+        ts = 0
+    symbol = rec.get("symbol") or rec.get("ticker")
+    key = rec.get("event_key") or f"dark|{symbol}|{ts}|{rec.get('price')}|{rec.get('size')}"
+    return {
+        "event_key": str(key),
+        "symbol": symbol,
+        "ticker": symbol,
+        "ts_ns": ts,
+        "ns": ts,
+        "price": rec.get("price"),
+        "size": rec.get("size"),
+        "money": rec.get("money"),
+        "bid": rec.get("bid"),
+        "ask": rec.get("ask"),
+    }
+
+
+def build_snapshot(conn, day: str, *, shed: bool) -> dict:
+    # /data keeps the same full displayed list the page already expects.
+    # The read is an indexed time-ordered query, and the UI process only
+    # serves the bytes compute already wrote.
+    options = [_display_option(row) for row in page_options(conn, limit=20_000)]
+    dark = [_display_dark(row) for row in page_dark(conn, limit=20_000)]
+    # Full-day counts come from the index. The page list is a window.
+    option_count = count_options(conn)
+    dark_count = count_dark(conn)
+    totals = []
+    dark_totals = []
+    if not shed:
+        totals = _option_totals(conn)
+        dark_totals = _dark_totals(conn)
+    now = datetime.now(ET)
+    return {
+        "day": day,
+        "option_day": day,
+        "now": now.strftime("%H:%M:%S"),
+        "live": True,
+        "options": options,
+        "dark": dark,
+        "option_total": totals,
+        "dark_total": dark_totals,
+        "option_count": option_count,
+        "dark_count": dark_count,
+        "option_rows": option_count,
+        "option_index_ok": True,
+        "option_live": True,
+        "errors": [],
+        "flow": {"tide": {}, "history": [], "top_inflow": [], "top_outflow": []},
+        "dark_flow": {"tide": {}, "history": [], "totals": {}},
+        "watchlist": [],
+        "aggregates_deferred": bool(shed),
+        "version": "",
+        "market_bar": [],
+        "market_sentiment": {},
+        "crypto": {},
+        "oi_walls": {},
+        "gex_walls": {},
+    }
+
+
+def _option_totals(conn) -> list[dict]:
+    rows = conn.execute(
+        """
+        SELECT underlying,
+               COUNT(*) AS n,
+               SUM(premium) AS money,
+               SUM(CASE WHEN direction='BULL' THEN premium ELSE 0 END) AS bull,
+               SUM(CASE WHEN direction='BEAR' THEN premium ELSE 0 END) AS bear,
+               SUM(CASE WHEN direction='NEUT' THEN premium ELSE 0 END) AS pin,
+               SUM(CASE WHEN direction='?' OR direction IS NULL THEN premium ELSE 0 END) AS unk
+        FROM option_large
+        GROUP BY underlying
+        ORDER BY money DESC
+        """
+    )
+    out = []
+    for row in rows:
+        out.append({
+            "ticker": row["underlying"],
+            "n": row["n"],
+            "money": row["money"] or 0,
+            "bull": row["bull"] or 0,
+            "bear": row["bear"] or 0,
+            "pin": row["pin"] or 0,
+            "unk": row["unk"] or 0,
+            "mid": 0,
+            "combo": 0,
+            "ultra": 0,
+        })
+    return out
+
+
+def _dark_totals(conn) -> list[dict]:
+    rows = conn.execute(
+        """
+        SELECT symbol,
+               COUNT(*) AS n,
+               SUM(money) AS money,
+               SUM(CASE WHEN direction='BUY' THEN money ELSE 0 END) AS bull,
+               SUM(CASE WHEN direction='SELL' THEN money ELSE 0 END) AS bear
+        FROM dark_large
+        GROUP BY symbol
+        ORDER BY money DESC
+        """
+    )
+    return [{
+        "ticker": row["symbol"],
+        "n": row["n"],
+        "money": row["money"] or 0,
+        "bull": row["bull"] or 0,
+        "bear": row["bear"] or 0,
+        "pin": 0,
+        "unk": 0,
+        "mid": 0,
+        "combo": 0,
+        "ultra": 0,
+    } for row in rows]
+
+
+def run_compute(day: str, root: str = "", stop_file: str = "") -> None:
+    data = Path(root) if root else None
+    if data is not None:
+        os.environ["SQRC_KANPAN_DATA"] = str(data)
+    conn = connect(day, data)
+    migrate_jsonl(day, data, conn)
+    offset = _read_offset(day, data)
+    stop = Path(stop_file) if stop_file else None
+    last_beat = 0.0
+    last_snap = 0.0
+    shed_count = 0
+    processed = 0
+    spool = spool_path(day, data)
+    while True:
+        if stop is not None and stop.exists():
+            break
+        batch = []
+        if spool.is_file():
+            with spool.open("r", encoding="utf-8") as fh:
+                fh.seek(offset)
+                while len(batch) < 500:
+                    line = fh.readline()
+                    if not line:
+                        break
+                    offset = fh.tell()
+                    line = line.strip()
+                    if not line:
+                        continue
+                    try:
+                        rec = json.loads(line)
+                    except json.JSONDecodeError:
+                        continue
+                    if isinstance(rec, dict):
+                        batch.append(rec)
+        backlog = 0
+        if spool.is_file():
+            try:
+                backlog = max(0, spool.stat().st_size - offset)
+            except OSError:
+                backlog = 0
+        shed = backlog > COMPUTE_BACKLOG_SHED * 200 or len(batch) >= 500
+        if shed:
+            shed_count += 1
+        for rec in batch:
+            if rec.get("kind") == "dark":
+                upsert_dark(conn, classify_dark(rec))
+            else:
+                upsert_option(conn, classify_option(rec))
+            processed += 1
+        if batch:
+            _write_offset(day, data, offset)
+        now = time.time()
+        if batch or now - last_snap >= 0.25:
+            atomic_write_json(snapshot_path(data), build_snapshot(conn, day, shed=shed and bool(batch)))
+            last_snap = now
+        if now - last_beat >= 0.5:
+            write_heartbeat(
+                "compute",
+                {
+                    "day": day,
+                    "processed": processed,
+                    "option_count": count_options(conn),
+                    "dark_count": count_dark(conn),
+                    "shed": shed_count,
+                    "offset": offset,
+                },
+                data,
+            )
+            last_beat = now
+        if not batch:
+            time.sleep(0.02)
+    atomic_write_json(snapshot_path(data), build_snapshot(conn, day, shed=False))
+    write_heartbeat("compute", {"day": day, "processed": processed, "stopped": True}, data)
+    conn.close()
+
+
+def restore_counts(day: str, root: Path | None = None) -> tuple[int, int]:
+    conn = connect(day, root)
+    try:
+        migrate_jsonl(day, root, conn)
+        return count_options(conn), count_dark(conn)
+    finally:
+        conn.close()
+
+
+def main(argv: list[str] | None = None) -> int:
+    import argparse
+
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--day", required=True)
+    parser.add_argument("--root", default="")
+    parser.add_argument("--stop-file", default="")
+    args = parser.parse_args(argv)
+    run_compute(args.day, args.root, args.stop_file)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

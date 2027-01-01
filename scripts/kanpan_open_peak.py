@@ -1,0 +1,196 @@
+"""Open-peak and full-day replay for the split 看盘 processes.
+
+Synthetic feed only. No Alpaca calls, no raw ticks written to the repo.
+Observation only. PRODUCTION_WEIGHT stays 0.0.
+"""
+from __future__ import annotations
+
+import json
+import os
+import sys
+import time
+import urllib.request
+from datetime import datetime
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(ROOT), str(ROOT / "scripts")]
+
+from quant_lab.kanpan_runtime import MEMORY_CAP_MB, rss_mb
+from quant_lab.ocim_v3.constants import PRODUCTION_WEIGHT
+
+assert PRODUCTION_WEIGHT == 0.0
+ET = ZoneInfo("America/New_York")
+DAY = "2026-12-29"
+
+
+def open_bounds(day: str = DAY) -> tuple[int, int]:
+    start = datetime(int(day[:4]), int(day[5:7]), int(day[8:10]), 9, 25, tzinfo=ET)
+    end = datetime(int(day[:4]), int(day[5:7]), int(day[8:10]), 9, 45, tzinfo=ET)
+    return int(start.timestamp() * 1_000_000_000), int(end.timestamp() * 1_000_000_000)
+
+
+def write_open_feed(path: Path, *, volume: int = 1, trades_1x: int = 2400, day: str = DAY) -> dict:
+    """09:25-09:45 window. volume multiplies trade and quote counts."""
+    start, end = open_bounds(day)
+    n = int(trades_1x) * int(volume)
+    span = max(1, end - start)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    large = 0
+    quotes = 0
+    with path.open("w", encoding="utf-8") as fh:
+        for i in range(n):
+            ts = start + (i * span) // max(1, n)
+            symbol = f"{'SPY' if i % 2 == 0 else 'QQQ'}261231{'C' if i % 4 < 2 else 'P'}{(600 + i % 20) * 1000:08d}"
+            # Quote arrives 200 ms before the trade.
+            fh.write(json.dumps({
+                "kind": "quote",
+                "symbol": symbol,
+                "bid": 4.8,
+                "ask": 5.0,
+                "quote_ts": ts - 200_000_000,
+            }, separators=(",", ":")) + "\n")
+            quotes += 1
+            big = i % 6 == 0
+            price, size = (5.0, 2200) if big else (0.5, 8)
+            if big:
+                large += 1
+            fh.write(json.dumps({
+                "kind": "trade",
+                "symbol": symbol,
+                "underlying": "SPY" if i % 2 == 0 else "QQQ",
+                "price": price,
+                "size": size,
+                "premium": price * size * 100,
+                "time": ts,
+                "trade_id": f"{volume}-{i}",
+                "multi": False,
+            }, separators=(",", ":")) + "\n")
+            if i % 40 == 0:
+                fh.write(json.dumps({
+                    "kind": "dark",
+                    "symbol": "SPY" if i % 2 == 0 else "QQQ",
+                    "price": 600.0 if i % 3 else 599.9,
+                    "size": 2000,
+                    "money": 1_200_000,
+                    "bid": 599.9,
+                    "ask": 600.1,
+                    "time": ts,
+                    "trade_id": f"d{volume}-{i}",
+                }, separators=(",", ":")) + "\n")
+    return {"trades": n, "quotes": quotes, "large_trades": large, "volume": volume}
+
+
+def _get(url: str, timeout: float = 2.0) -> tuple[float, dict | None]:
+    t0 = time.perf_counter()
+    try:
+        with urllib.request.urlopen(url, timeout=timeout) as resp:
+            body = json.loads(resp.read().decode("utf-8"))
+        return (time.perf_counter() - t0) * 1000.0, body
+    except Exception:
+        return (time.perf_counter() - t0) * 1000.0, None
+
+
+def run_split(feed: Path, root: Path, port: int, day: str = DAY, seconds: float = 12.0) -> dict:
+    import subprocess
+
+    stop = root / "health" / "stop"
+    env = os.environ.copy()
+    env["SQRC_KANPAN_DATA"] = str(root)
+    env["SQRC_KANPAN_SPLIT"] = "1"
+    env["CRYPTO_RECORDER"] = "0"
+    env["PYTHONUTF8"] = "1"
+    proc = subprocess.Popen(
+        [sys.executable, str(ROOT / "scripts" / "kanpan_launcher.py"),
+         "--day", day, "--port", str(port), "--root", str(root),
+         "--feed", str(feed), "--stop-file", str(stop)],
+        cwd=str(ROOT),
+        env=env,
+    )
+    lat = []
+    stalls = []
+    last_ok = time.time()
+    deadline = time.time() + seconds
+    last_count = -1
+    stable_since = time.time()
+    try:
+        while time.time() < deadline:
+            ms, body = _get(f"http://127.0.0.1:{port}/data", timeout=2.0)
+            lat.append(ms)
+            now = time.time()
+            if body is None:
+                if now - last_ok > 2.0:
+                    stalls.append(now - last_ok)
+            else:
+                last_ok = now
+                count = int(body.get("option_count") or 0)
+                if count != last_count:
+                    last_count = count
+                    stable_since = now
+            # Done when the index stops growing and the feed has been consumed.
+            if last_count > 0 and now - stable_since > 1.5 and now > deadline - seconds + 3:
+                break
+            time.sleep(0.05)
+        ms, health = _get(f"http://127.0.0.1:{port}/api/stream_health", timeout=2.0)
+        lat.append(ms)
+    finally:
+        stop.parent.mkdir(parents=True, exist_ok=True)
+        stop.write_text("stop", encoding="utf-8")
+        try:
+            proc.wait(timeout=8)
+        except Exception:
+            proc.terminate()
+    lat_sorted = sorted(lat)
+    def pct(p):
+        if not lat_sorted:
+            return None
+        return round(lat_sorted[min(len(lat_sorted) - 1, int(len(lat_sorted) * p))], 2)
+    hearts = {}
+    for role in ("collector", "compute", "ui"):
+        path = root / "health" / f"{role}.json"
+        try:
+            hearts[role] = json.loads(path.read_text(encoding="utf-8"))
+        except Exception:
+            hearts[role] = {}
+    spool = root / "spool" / day / "events.jsonl"
+    persisted = 0
+    if spool.is_file():
+        persisted = sum(1 for line in spool.read_text(encoding="utf-8").splitlines() if line.strip())
+    return {
+        "p50_ms": pct(0.50),
+        "p99_ms": pct(0.99),
+        "max_ms": round(max(lat), 2) if lat else None,
+        "samples": len(lat),
+        "stalls_over_2s": len(stalls),
+        "option_count": last_count,
+        "persisted_rows": persisted,
+        "health_ok": bool(health and health.get("ok")),
+        "rss_mb": {role: (hearts.get(role) or {}).get("rss_mb") for role in hearts},
+        "dropped_trades": (hearts.get("collector") or {}).get("dropped_trades"),
+        "caps_mb": MEMORY_CAP_MB,
+        "launcher_rss_mb": round(rss_mb(), 1),
+    }
+
+
+def main(argv: list[str] | None = None) -> int:
+    import argparse
+    import tempfile
+
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--volume", type=int, default=1)
+    parser.add_argument("--trades", type=int, default=2400)
+    parser.add_argument("--port", type=int, default=18765)
+    parser.add_argument("--seconds", type=float, default=15.0)
+    args = parser.parse_args(argv)
+    tmp = Path(tempfile.mkdtemp(prefix="kanpan-open-"))
+    feed = tmp / "feed.jsonl"
+    meta = write_open_feed(feed, volume=args.volume, trades_1x=args.trades)
+    result = run_split(feed, tmp / "data", args.port, seconds=args.seconds)
+    result["feed"] = meta
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

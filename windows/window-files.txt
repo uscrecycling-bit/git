@@ -8,6 +8,15 @@ quant_lab/crypto_live.py
 quant_lab/crypto_feed.py
 quant_lab/crypto_archive.py
 quant_lab/live_tape.py
+quant_lab/kanpan_runtime.py
+quant_lab/kanpan_quotes.py
+quant_lab/kanpan_store.py
+quant_lab/kanpan_direction.py
+quant_lab/kanpan_collector.py
+quant_lab/kanpan_compute.py
+quant_lab/kanpan_ui.py
+scripts/kanpan_launcher.py
+scripts/kanpan_open_peak.py
 quant_lab/alpaca_rate_budget.py
 quant_lab/alpaca_tier.py
 quant_lab/iex_live_stream.py
