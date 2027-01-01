@@ -51748,5 +51748,130 @@
     "doi": "10.1016/s1367-5788(00)00005-5",
     "title": "Parameter Estimation in Stochastic Differential Equations: An Overview",
     "category": "financial_math"
+  },
+  {
+    "doi": "10.1016/s1566-0141(01)00031-0",
+    "title": "International portfolio diversification: US and Central European equity markets",
+    "category": "optimization"
+  },
+  {
+    "doi": "10.1016/s1061-9518(01)00033-7",
+    "title": "Is accounting information value-relevant in the emerging Chinese stock market?",
+    "category": "information_theory"
+  },
+  {
+    "doi": "10.1016/0032-5910(94)02834-6",
+    "title": "Quantitative estimation of bubble size in PFBC",
+    "category": "random_matrix"
+  },
+  {
+    "doi": "10.1016/0263-7863(95)00015-i",
+    "title": "Risk management for overseas construction projects",
+    "category": "extreme_value"
+  },
+  {
+    "doi": "10.1016/s0021-9290(01)00005-7",
+    "title": "The threshold trip duration for which recovery is no longer possible is associated with strength and reaction time",
+    "category": "signal_processing"
+  },
+  {
+    "doi": "10.1016/s0026-2714(97)82484-5",
+    "title": "Prediction of equilibrium shapes and pedestal heights to solder joints for leadless chip components",
+    "category": "statistical_learning"
+  },
+  {
+    "doi": "10.1016/0168-583x(95)00801-2",
+    "title": "Ion track etching in isotropic polymers: etched track shape and detection efficiency",
+    "category": "numerical_analysis"
+  },
+  {
+    "doi": "10.1016/s0143-7496(00)00024-5",
+    "title": "Two- and three-dimensional geometrical nonlinear finite elements for analysis of adhesive joints",
+    "category": "nonlinear_dynamics"
+  },
+  {
+    "doi": "10.1016/0020-7381(73)80104-4",
+    "title": "Ion-Polar molecule collisions: the effect of ion size on ion-polar molecule rate constants; the parameterization of the average-dipole-orientation theory",
+    "category": "graph_game"
+  },
+  {
+    "doi": "10.1016/s0045-7949(01)00107-9",
+    "title": "Shape optimization of a vehicle hat-shelf",
+    "category": "optimal_transport"
+  },
+  {
+    "doi": "10.1016/s0010-938x(98)00166-8",
+    "title": "The delamination of polymeric coatings from steel. Part 1: Calibration of the Kelvinprobe and basic delamination mechanism",
+    "category": "probability"
+  },
+  {
+    "doi": "10.1016/s0032-9592(98)00031-4",
+    "title": "An optimal model for microbial growth in a multiple substrate environment: simultaneous and sequential utilization",
+    "category": "statistics"
+  },
+  {
+    "doi": "10.1016/s0031-0182(01)00400-x",
+    "title": "High-resolution planktonic foraminiferal analysis from the Cretaceous–Tertiary boundary at Ain Settara (Tunisia): evidence of an extended mass extinction",
+    "category": "statistics"
+  },
+  {
+    "doi": "10.1016/s0008-6363(01)00503-x",
+    "title": "Tumor necrosis factor-alpha and myocardial remodeling in progression of heart failure: a current perspective",
+    "category": "linear_algebra"
+  },
+  {
+    "doi": "10.1016/s1286-4579(02)01560-5",
+    "title": "Macrophage migration inhibitory factor (MIF): mechanisms of action and role in disease",
+    "category": "linear_algebra"
+  },
+  {
+    "doi": "10.1016/1010-6030(93)85006-t",
+    "title": "Conformational effects on photophysical properties of selected bichromophoric anthracene derivatives",
+    "category": "calculus"
+  },
+  {
+    "doi": "10.1016/s0034-4257(01)00192-4",
+    "title": "Application of the Dozier retrieval to wildfire characterization: a sensitivity analysis",
+    "category": "calculus"
+  },
+  {
+    "doi": "10.1016/s0032-9592(00)00152-7",
+    "title": "New developments in solid state fermentation: I-bioprocesses and products",
+    "category": "time_series"
+  },
+  {
+    "doi": "10.1016/s1386-1425(00)00232-8",
+    "title": "Effect of zeolite properties on ground-state and triplet-triplet absorption, prompt and oxygen induced delayed fluorescence of tetraphenylporphyrin at gas/solid interface",
+    "category": "time_series"
+  },
+  {
+    "doi": "10.1016/0020-7381(83)85089-x",
+    "title": "A study of the temperature dependences of the N2+ + N2 → N4+ and O2+ + O2 → O4+ association reactions using the selected-ion flow-tube and drift-tube techniques",
+    "category": "stochastic_processes"
+  },
+  {
+    "doi": "10.1016/s0294-1449(00)00053-6",
+    "title": "A logarithmic Gauss curvature flow and the Minkowski problem",
+    "category": "stochastic_processes"
+  },
+  {
+    "doi": "10.1016/0378-3812(79)80001-1",
+    "title": "New mixing rules in simple equations of state for representing vapour-liquid equilibria of strongly non-ideal mixtures",
+    "category": "stochastic_calculus"
+  },
+  {
+    "doi": "10.1016/s0045-7949(98)00320-4",
+    "title": "The application of special matrix product to differential quadrature solution of geometrically nonlinear bending of orthotropic rectangular plates",
+    "category": "stochastic_calculus"
+  },
+  {
+    "doi": "10.1016/s0165-1765(01)00414-1",
+    "title": "Exchange-rate volatility, exchange-rate regime, and trade volume: evidence from the UK–US export function (1889–1999)",
+    "category": "financial_math"
+  },
+  {
+    "doi": "10.1016/s0304-4149(00)00065-x",
+    "title": "Asymptotics of empirical processes of long memory moving averages with infinite variance",
+    "category": "financial_math"
   }
 ]
