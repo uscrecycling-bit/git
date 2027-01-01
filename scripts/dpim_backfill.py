@@ -38,20 +38,48 @@ AFTER_CLOSE_HOUR = 16
 AFTER_CLOSE_MINUTE = 20
 
 
-def after_close_ready(now: datetime | None = None, *, trading_day: bool = True) -> bool:
-    """True only on a trading day at or after 16:20 America/New_York."""
-    if not trading_day:
-        return False
+def after_close_ready(now: datetime | None = None, *, trading_day: bool | None = None) -> bool:
+    """True only on an NYSE session at or after 16:20 America/New_York."""
     now = now or datetime.now(NY)
     if now.tzinfo is None:
         now = now.replace(tzinfo=NY)
     else:
         now = now.astimezone(NY)
+    if trading_day is None:
+        trading_day = is_trading_day(now.date().isoformat())
+    if not trading_day:
+        return False
     return (now.hour, now.minute) >= (AFTER_CLOSE_HOUR, AFTER_CLOSE_MINUTE)
 
 
+def _holiday_fallback_days(start: str, end: str) -> list[str]:
+    """Weekdays minus common NYSE holidays. Used only when both calendars are unavailable."""
+    import pandas as pd
+    from pandas.tseries.holiday import (
+        GoodFriday, Holiday, USLaborDay, USMartinLutherKingJr, USMemorialDay,
+        USPresidentsDay, USThanksgivingDay, nearest_workday, sunday_to_monday,
+    )
+    first, last = pd.Timestamp(start), pd.Timestamp(end)
+    rules = [
+        Holiday("NewYear", month=1, day=1, observance=sunday_to_monday),
+        USMartinLutherKingJr, USPresidentsDay, GoodFriday, USMemorialDay,
+        Holiday("Juneteenth", month=6, day=19, observance=nearest_workday),
+        Holiday("July4", month=7, day=4, observance=nearest_workday),
+        USLaborDay, USThanksgivingDay,
+        Holiday("Christmas", month=12, day=25, observance=nearest_workday),
+    ]
+    closed = {d.normalize() for rule in rules for d in rule.dates(first, last)}
+    out = []
+    cur = last
+    while cur >= first:
+        if int(cur.weekday()) < 5 and cur.normalize() not in closed:
+            out.append(str(cur.date()))
+        cur -= pd.Timedelta(days=1)
+    return out
+
+
 def trading_days(start: str, end: str) -> list[str]:
-    """NYSE sessions from start through end, newest first. Falls back to weekdays if the calendar is unavailable."""
+    """NYSE sessions from start through end, newest first. Holidays are not sessions."""
     from quant_lab import sip_sessions as ss
     try:
         sched = ss.session_schedule(start, end)
@@ -60,15 +88,20 @@ def trading_days(start: str, end: str) -> list[str]:
             return days
     except Exception:  # noqa: BLE001
         pass
-    import pandas as pd
-    cur = pd.Timestamp(end)
-    first = pd.Timestamp(start)
-    out = []
-    while cur >= first:
-        if int(cur.weekday()) < 5:
-            out.append(str(cur.date()))
-        cur -= pd.Timedelta(days=1)
-    return out
+    try:
+        import pandas_market_calendars as mcal
+        idx = mcal.get_calendar("NYSE").schedule(start, end).index
+        days = sorted({str(d.date()) for d in idx}, reverse=True)
+        if days:
+            return days
+    except Exception:  # noqa: BLE001
+        pass
+    return _holiday_fallback_days(start, end)
+
+
+def is_trading_day(day: str) -> bool:
+    day = str(day)[:10]
+    return day in set(trading_days(day, day))
 
 
 def _iter_dark_rows(data_root: Path):
@@ -167,12 +200,15 @@ def main(argv: list[str] | None = None) -> int:
     today = datetime.now(NY).date().isoformat()
     historical = bool(days_preview) and all(day < today for day in days_preview)
     if args.after_close and not args.force and not historical and not after_close_ready():
-        print("未到美东 16:20，盘后全量回补先不跑。")
+        print("未到美东 16:20，或今天不是 NYSE 交易日，盘后全量回补先不跑。")
         return 0
     if not args.after_close and not args.force:
         print("主路径是盘后全量。请加 --after-close（16:20 ET 之后），或 --force。")
         return 0
     days = _requested_days(args)
+    if not days:
+        print("请求的日期里没有 NYSE 交易日。")
+        return 0
     got = backfill(Path(args.data_root), Path(args.labels), allow_network=not args.offline, days=days)
     store = Path(args.data_root) / "dpim_store"
     fetched = [fetch_all_dark_day(store, allow_network=not args.offline, day=day) for day in days]
@@ -185,7 +221,8 @@ def main(argv: list[str] | None = None) -> int:
 def _requested_days(args) -> list[str]:
     import pandas as pd
     if args.day:
-        return [args.day[:10]]
+        day = args.day[:10]
+        return [day] if is_trading_day(day) else []
     end = (args.date_to or str(pd.Timestamp.now(tz=ad.NY).date()))[:10]
     start = (args.date_from or end)[:10]
     return trading_days(start, end)

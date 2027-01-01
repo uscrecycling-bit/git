@@ -31,6 +31,26 @@ def test_store_skips_sub_million_and_does_not_overwrite(tmp_path):
     assert agg["SPY"]["?"] == 1_500_000
     assert agg["SPY"]["unk_share"] == 1_500_000 / 3_500_000
     assert agg["SPY"]["U"] == 1_500_000
+    assert agg["SPY"]["X"] == 0 and agg["SPY"]["stale"] == 0
+
+
+def test_aggregates_split_unknown_into_x_u_stale(tmp_path):
+    rows = [
+        {"symbol": "QQQ", "ns": 1, "trade_id": "x", "price": 400.0, "size": 5000, "notional": 2_000_000,
+         "front": "?", "grade": "X", "side": 0, "reason": "outside_spread"},
+        {"symbol": "QQQ", "ns": 2, "trade_id": "s", "price": 400.0, "size": 7500, "notional": 3_000_000,
+         "front": "?", "grade": "U", "side": 0, "reason": "stale_quote"},
+        {"symbol": "QQQ", "ns": 3, "trade_id": "u", "price": 400.0, "size": 4000, "notional": 1_600_000,
+         "front": "?", "grade": "U", "side": 0, "reason": "missing_quote"},
+        {"symbol": "QQQ", "ns": 4, "trade_id": "p", "price": 400.0, "size": 3000, "notional": 1_200_000,
+         "front": "?", "grade": "X", "side": 0, "reason": "special_condition"},
+    ]
+    assert st.merge_prints(tmp_path, "2026-12-31", rows) == 4
+    agg = {r["symbol"]: r for r in st.aggregates(tmp_path, "2026-12-31")}["QQQ"]
+    assert agg["?"] == 7_800_000
+    assert agg["X"] == 3_200_000 and agg["X_n"] == 2
+    assert agg["stale"] == 3_000_000 and agg["stale_n"] == 1
+    assert agg["U"] == 1_600_000 and agg["U_n"] == 1
 
 
 def test_estimate_reports_requests_and_disk():

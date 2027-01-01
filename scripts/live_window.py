@@ -1173,7 +1173,7 @@ def attach_flow_views(state: dict, dark_all: list[dict] | None = None) -> dict:
         live_ids = {id(r) for r in src_options}
         for stale_id in [k for k in cache if k not in live_ids]:
             cache.pop(stale_id, None)
-    # 默认关闭 DPIM 展示。打开 SQRC_DPIM_SHADOW 后，≥$1M 全部保留并显示影子标签。
+    # ≥$1M 全部保留，含方向不明的 ?。这一项不受 SQRC_DPIM_SHADOW 控制。
     from quant_lab.dpim_resolve import shadow_enabled
     shadow = shadow_enabled()
     dark = []

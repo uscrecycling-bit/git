@@ -353,7 +353,7 @@ def test_outside_and_missing_quote_attributes():
 def test_quote_index_matches_linear_scan_including_ties_and_shuffle():
     import random
     rng = random.Random(453)
-    for _ in range(200):
+    for _ in range(6000):
         n = rng.randint(0, 40)
         quotes = []
         base = ns_at("10:00:00.000")

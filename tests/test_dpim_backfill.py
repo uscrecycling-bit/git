@@ -70,6 +70,140 @@ def test_after_close_gate_and_intraday_off(capsys):
     assert bf.main(["--after-close", "--offline"]) in (0,)
 
 
+def test_day_from_to_use_nyse_calendar_newest_first(monkeypatch):
+    monkeypatch.setattr(bf, "trading_days", lambda start, end: ["2026-12-31", "2026-12-30", "2026-12-29"]
+                        if (start, end) == ("2026-12-29", "2026-12-31") else [d for d in ["2026-12-31"] if start <= d <= end])
+    monkeypatch.setattr(bf, "is_trading_day", lambda day: day in {"2026-12-29", "2026-12-30", "2026-12-31"})
+    args = type("A", (), {"day": "", "date_from": "2026-12-29", "date_to": "2026-12-31"})()
+    assert bf._requested_days(args) == ["2026-12-31", "2026-12-30", "2026-12-29"]
+    weekend = type("A", (), {"day": "2026-12-27", "date_from": "", "date_to": ""})()
+    assert bf._requested_days(weekend) == []
+    holiday = type("A", (), {"day": "2026-12-25", "date_from": "", "date_to": ""})()
+    assert bf._requested_days(holiday) == []
+
+
+def test_trading_days_skip_christmas_and_weekend():
+    days = bf.trading_days("2026-12-24", "2026-12-28")
+    assert "2026-12-25" not in days
+    assert "2026-12-26" not in days and "2026-12-27" not in days
+    assert days == sorted(days, reverse=True)
+    assert bf.is_trading_day("2026-12-24") is True
+    assert bf.is_trading_day("2026-12-25") is False
+
+
+def test_after_close_ready_uses_session_calendar():
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    ny = ZoneInfo("America/New_York")
+    assert bf.after_close_ready(datetime(2026, 12, 25, 16, 30, tzinfo=ny)) is False
+    assert bf.after_close_ready(datetime(2026, 12, 31, 16, 30, tzinfo=ny)) is True
+
+
+def test_label_group_fetches_prior_trades_so_grade_c_works(monkeypatch):
+    import pandas as pd
+    from quant_lab import dpim_resolve as dp
+
+    day = "2026-12-28"
+    trade_ns = int(pd.Timestamp(f"{day} 10:00:00.500", tz="America/New_York").tz_convert("UTC").value)
+    quote_ts = pd.Timestamp(trade_ns - 200_000_000, tz="UTC").isoformat()
+    prev_ts = pd.Timestamp(trade_ns - 10_000_000_000, tz="UTC").isoformat()
+
+    def quotes(symbol, start_ns, end_ns, session=None):
+        return [{"t": quote_ts, "bp": "99.90", "ap": "100.10"}]
+
+    def trades(symbol, start_ns, end_ns, session=None):
+        return [{"t": prev_ts, "p": "99.98", "s": 100, "c": ["@"], "x": "D"}]
+
+    monkeypatch.setattr(bf, "fetch_quotes_window", quotes)
+    monkeypatch.setattr(bf, "fetch_trades_window", trades)
+    row = {"ticker": "SPY", "ns": trade_ns, "price": "100.00", "size": 20000, "money": 2_000_000,
+           "conditions": ["@"], "when": ""}
+    labeled = bf._label_group("SPY", [row], allow_network=True)
+    assert labeled[0]["grade"] == "C" and labeled[0]["front"] == "MID"
+    sidecar = bf._label_row(row, dp.QuoteIndex(quotes("SPY", 0, 0)), trades("SPY", 0, 0))
+    assert sidecar["grade"] == "C" and sidecar["front"] == "MID"
+
+
+def test_label_group_streams_ten_minute_chunks(monkeypatch):
+    calls = []
+
+    def quotes(symbol, start_ns, end_ns, session=None):
+        calls.append(("q", start_ns, end_ns))
+        return []
+
+    def trades(symbol, start_ns, end_ns, session=None):
+        calls.append(("t", start_ns, end_ns))
+        return []
+
+    monkeypatch.setattr(bf, "fetch_quotes_window", quotes)
+    monkeypatch.setattr(bf, "fetch_trades_window", trades)
+    base = 1_767_000_000_000_000_000
+    rows = [{"ticker": "SPY", "ns": base + i * 11 * 60 * 1_000_000_000, "price": 100.1,
+             "size": 20000, "money": 2_002_000, "conditions": ["@"]} for i in range(3)]
+    bf._label_group("SPY", rows, allow_network=True)
+    quote_calls = [c for c in calls if c[0] == "q"]
+    assert len(quote_calls) == 3
+    for _, start_ns, end_ns in quote_calls:
+        assert end_ns - start_ns <= bf.CHUNK_NS + bf.QUOTE_LOOKBACK_NS + 1_000_000_000 + 1
+
+
+def test_chunked_quote_index_peak_stays_under_500mb():
+    import resource
+    import pandas as pd
+    from quant_lab.dpim_resolve import QuoteIndex
+
+    import tracemalloc
+    base = 1_767_000_000_000_000_000
+    quotes = [{"t": pd.Timestamp(base + i * 1_000_000, tz="UTC").isoformat(), "bp": 100.0, "ap": 100.1}
+              for i in range(80_000)]
+    tracemalloc.start()
+    index = QuoteIndex(quotes)
+    for i in range(500):
+        index.latest_before(base + i * 100_000_000)
+    _current, peak = tracemalloc.get_traced_memory()
+    tracemalloc.stop()
+    assert peak <= 500 * 1024 * 1024
+    assert resource.getrusage(resource.RUSAGE_SELF).ru_maxrss > 0
+
+
+def test_fetch_all_dark_day_resumes_per_symbol(tmp_path, monkeypatch):
+    store = tmp_path / "store"
+    store.mkdir()
+    bf._mark_done(store, "2026-12-31", "SPY")
+    seen = []
+
+    def paged(url, params, key, session=None):
+        seen.append(url)
+        yield []
+
+    monkeypatch.setattr(bf.ad, "has_keys", lambda: True)
+    monkeypatch.setattr(bf.ad, "_paged", paged)
+    monkeypatch.setattr(bf, "acquire_dark_budget", lambda: None)
+    got = bf.fetch_all_dark_day(store, allow_network=True, day="2026-12-31")
+    assert got["day"] == "2026-12-31"
+    assert not any("/SPY/" in url for url in seen)
+    assert any("/QQQ/" in url for url in seen)
+    assert "QQQ" in bf._load_done(store, "2026-12-31")
+
+
+def test_fallback_rate_interval_is_at_least_065(monkeypatch):
+    import builtins
+    from quant_lab import dpim_resolve as dp
+
+    slept = []
+    real_import = builtins.__import__
+
+    def fake_import(name, *args, **kwargs):
+        if name == "quant_lab.alpaca_rate_budget" or name.endswith("alpaca_rate_budget"):
+            raise ImportError("no shared budget")
+        return real_import(name, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "__import__", fake_import)
+    monkeypatch.setattr(dp.time, "sleep", lambda s: slept.append(s))
+    dp.acquire_dark_budget()
+    assert slept and slept[0] >= 0.65
+
+
 def test_recent_print_is_not_labeled_until_sip_lag(tmp_path):
     dark = tmp_path / "dark"
     dark.mkdir()
