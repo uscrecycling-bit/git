@@ -51873,5 +51873,130 @@
     "doi": "10.1016/s0304-4149(00)00065-x",
     "title": "Asymptotics of empirical processes of long memory moving averages with infinite variance",
     "category": "financial_math"
+  },
+  {
+    "doi": "10.1016/0013-4686(87)87053-6",
+    "title": "Real-time simplex optimization of square wave voltammetry",
+    "category": "optimization"
+  },
+  {
+    "doi": "10.1016/s1286-4579(02)01555-1",
+    "title": "Ecological factors influencing survival and growth of human pathogens on raw fruits and vegetables",
+    "category": "information_theory"
+  },
+  {
+    "doi": "10.1016/0378-3812(86)80068-1",
+    "title": "Structural characterization and property estimation for complex mixtures",
+    "category": "random_matrix"
+  },
+  {
+    "doi": "10.1016/s0263-7863(96)00035-x",
+    "title": "Risk analysis and management in construction",
+    "category": "extreme_value"
+  },
+  {
+    "doi": "10.1016/s0886-3350(00)00310-2",
+    "title": "Influence of temperature and time on thermally induced forces in corneal collagen and the effect on laser thermokeratoplasty",
+    "category": "signal_processing"
+  },
+  {
+    "doi": "10.1016/s0003-4975(01)03236-2",
+    "title": "Yearly rupture or dissection rates for thoracic aortic aneurysms: simple prediction based on size",
+    "category": "statistical_learning"
+  },
+  {
+    "doi": "10.1016/s1365-1609(01)00065-x",
+    "title": "Analysis of crack coalescence in rock-like materials containing three flaws—Part II: numerical approach",
+    "category": "numerical_analysis"
+  },
+  {
+    "doi": "10.1016/0169-7439(90)80128-s",
+    "title": "A nonlinear PLS model",
+    "category": "nonlinear_dynamics"
+  },
+  {
+    "doi": "10.1016/0013-4686(87)85032-6",
+    "title": "A theory of avalanche breakdown during anodic oxidation",
+    "category": "graph_game"
+  },
+  {
+    "doi": "10.1016/s0168-874x(99)00030-x",
+    "title": "Finite elements, genetic algorithms and -splines: a combined technique for shape optimization",
+    "category": "optimal_transport"
+  },
+  {
+    "doi": "10.1016/s0951-8339(99)00016-7",
+    "title": "Jack-up sliding probability in the context of current assessment practice",
+    "category": "probability"
+  },
+  {
+    "doi": "10.1016/0079-6565(71)80001-8",
+    "title": "The narrowing of NMR spectra of solids by high-speed specimen rotation and the resolution of chemical shift and spin multiplet structures for solids",
+    "category": "statistics"
+  },
+  {
+    "doi": "10.1016/0013-4686(83)85163-9",
+    "title": "Theoretical and experimental studies of multiple nucleation",
+    "category": "statistics"
+  },
+  {
+    "doi": "10.1016/0098-1354(90)87083-2",
+    "title": "Cost optimum heat exchanger networks—1. Minimum energy and capital using simple models for capital cost",
+    "category": "linear_algebra"
+  },
+  {
+    "doi": "10.1016/0014-5793(93)81710-h",
+    "title": "Pregnancy associated increase in mRNA for soluble D‐factor/LIF receptor in mouse liver",
+    "category": "linear_algebra"
+  },
+  {
+    "doi": "10.1016/0098-1354(82)80003-3",
+    "title": "Global sensitivity analysis—a computational implementation of the Fourier Amplitude Sensitivity Test (FAST)",
+    "category": "calculus"
+  },
+  {
+    "doi": "10.1016/0014-5793(79)80511-6",
+    "title": "Raman spectra of <i>N</i>‐formylkynurenine derivatives of lysozyme produced by ozone oxidation",
+    "category": "calculus"
+  },
+  {
+    "doi": "10.1016/0001-8686(92)80064-5",
+    "title": "Equation of state for interfacial tensions of solid-liquid systems",
+    "category": "time_series"
+  },
+  {
+    "doi": "10.1016/s0167-2738(00)00710-4",
+    "title": "Ion transport membrane technology for oxygen separation and syngas production",
+    "category": "time_series"
+  },
+  {
+    "doi": "10.1016/0009-2509(66)80016-7",
+    "title": "Non-Newtonian flow in ducts of arbitrary cross-sectional shape",
+    "category": "stochastic_processes"
+  },
+  {
+    "doi": "10.1016/0009-2509(67)80048-4",
+    "title": "Slow viscous motion of a sphere parallel to a plane wall—II Couette flow",
+    "category": "stochastic_processes"
+  },
+  {
+    "doi": "10.1016/0375-9601(95)00092-h",
+    "title": "Solitary wave solutions for variant Boussinesq equations",
+    "category": "stochastic_calculus"
+  },
+  {
+    "doi": "10.1016/0040-6031(95)02512-x",
+    "title": "Biodegradable lubricants—studies on thermo-oxidation of metal-working and hydraulic fluids by differential scanning calorimetry (DSC)",
+    "category": "stochastic_calculus"
+  },
+  {
+    "doi": "10.1016/s0278-4319(98)00046-2",
+    "title": "Measuring efficiency in the hotel industry: A stochastic frontier approach",
+    "category": "financial_math"
+  },
+  {
+    "doi": "10.1016/s0304-405x(98)00019-1",
+    "title": "Information and volatility linkages in the stock, bond, and money markets11This paper was previously under the title, `Volatility and common information in the stock, bond, and money markets’. We thank Paul Seguin (the referee) for numerous suggestions that substantially imporved the paper. We also received the helpful comments from Bill Schwert (the editor), David Ellis, Wayne Ferson, John Graham, Bruce Grundy, Kathleen Weiss Hanley, Larry Harris, George Kanatas, Tom Smith, Raul Susmel, and Bob Whaley, and seminar participants at the 1996 Texas Finance Symposium, the 1997 American Finance Association meetings in New Orleans, The Australian Graduate School of Management, the University of Houston, Rice University, the University of Texas at Austin, the University of Utah, and the University of Washington. Part of this research was completed while the second author was visiting Rice University.",
+    "category": "financial_math"
   }
 ]
