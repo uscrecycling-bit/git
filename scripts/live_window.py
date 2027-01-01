@@ -1722,7 +1722,7 @@ def crypto_payload() -> dict:
 
 def ensure_crypto_recorder() -> None:
     """Start the detached crypto recorder if it is not already running. Failures stay local."""
-    if os.environ.get("CRYPTO_RECORDER", "1").strip().lower() in {"0", "false", "no", "off"}:
+    if os.environ.get("CRYPTO_RECORDER", "0").strip().lower() not in {"1", "true", "yes", "on"}:
         return
     try:
         if recorder_running(ROOT):
@@ -1759,6 +1759,15 @@ WALL_RETRY_S = 300.0
 
 def refresh_walls_once() -> bool:
     """在单独进程里算墙：一条 SPX 期权链上万合约，放在看盘里算会卡住收数据。"""
+    try:
+        from datetime import datetime
+        from zoneinfo import ZoneInfo
+        now = datetime.now(ZoneInfo("America/New_York"))
+        hm = now.hour * 60 + now.minute
+        if now.weekday() >= 5 or not ((9 * 60 + 30) <= hm <= (16 * 60 + 15)):
+            return True
+    except Exception:
+        pass
     flag = {"creationflags": 0x08000000} if os.name == "nt" else {}
     names = [t for t in current_watchlist() if TICKER_RE.fullmatch(t)]
     try:

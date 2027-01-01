@@ -104,11 +104,16 @@ class RetrySession(requests.Session):
         super().close()
 
     def get(self, url, **kw):
-        for i in range(40):
-            r = super().get(url, **kw)
-            if r.status_code != 403 or i == 39:
-                return r
-            time.sleep(0.25)
+        # One HTTP request per call. 403 is a permission result, not a transient miss;
+        # retrying it 40 times burned the free-tier 200/min budget.
+        r = super().get(url, **kw)
+        if r.status_code in {401, 403, 409, 422}:
+            try:
+                from quant_lab.alpaca_tier import note_http
+                note_http(r.status_code, getattr(r, "text", "")[:300])
+            except Exception:
+                pass
+        return r
 
 
 _LOCAL = threading.local()

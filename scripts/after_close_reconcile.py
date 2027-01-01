@@ -101,10 +101,11 @@ def existing_keys(directory: Path, day: str) -> set[tuple]:
         if not symbol or ns is None or price is None or size is None:
             continue
         tid = trade_id_of(rec)
+        # Always index the fallback print key so an old row without an id
+        # matches a later row that has one, and the reverse.
+        keys.add(print_key(symbol, ns, price, size, ""))
         if tid:
             keys.add(("id", str(symbol), tid))
-        else:
-            keys.add(print_key(symbol, ns, price, size, ""))
     return keys
 
 
@@ -207,7 +208,11 @@ def contracts_from_ocim01(directory: Path, day: str, underlyings: list[str]) -> 
 NEUT_STRUCTURES = frozenset({
     "STRADDLE", "STRANGLE", "CALENDAR", "BUTTERFLY", "CONDOR", "BOX", "IRON",
 })
-MULTI_CODES = frozenset({"f", "m", "n", "v", "w", "A", "B", "C", "D"})
+from quant_lab.ocim_v3.constants import MULTI_LEG_CODES, STOCK_TIED_CODES  # noqa: E402
+
+# OPRA multi-leg and stock-tied combo codes. A/B/C are cancels and are excluded.
+CANCEL_CODES = frozenset({"A", "B", "C"})
+MULTI_CODES = frozenset(MULTI_LEG_CODES | STOCK_TIED_CODES)
 
 
 def trade_codes(trade: dict) -> set[str]:
@@ -220,7 +225,13 @@ def trade_codes(trade: dict) -> set[str]:
         return set()
 
 
+def is_cancel_trade(trade: dict) -> bool:
+    return bool(trade_codes(trade) & CANCEL_CODES)
+
+
 def is_multi_trade(trade: dict) -> bool:
+    if is_cancel_trade(trade):
+        return False
     if trade.get("multi"):
         return True
     return bool(trade_codes(trade) & MULTI_CODES)
@@ -323,6 +334,8 @@ def _option_row(trade: dict, quotes: dict, *, direction: str, multi: bool) -> di
 def classify_option_trades(option_trades: list[dict], quotes: dict) -> list[dict]:
     parsed = []
     for trade in option_trades:
+        if is_cancel_trade(trade):
+            continue
         row = _option_row(trade, quotes, direction="?", multi=is_multi_trade(trade))
         if row is None:
             continue
@@ -398,14 +411,13 @@ def merge_missing(directory: Path, day: str, rows: list[dict], *, dry_run: bool)
         symbol = row.get("symbol") or row.get("ticker")
         ns = row.get("execution_ts") or row.get("ns")
         tid = trade_id_of(row)
-        if tid:
-            key = ("id", str(symbol), tid)
-        else:
-            key = print_key(symbol, ns, row.get("price"), row.get("size"), "")
-        if key in have:
+        fallback = print_key(symbol, ns, row.get("price"), row.get("size"), "")
+        key = ("id", str(symbol), tid) if tid else fallback
+        if key in have or fallback in have:
             continue
         fresh.append(row)
         have.add(key)
+        have.add(fallback)
     if dry_run or not fresh:
         return len(fresh)
     directory.mkdir(parents=True, exist_ok=True)
@@ -425,19 +437,59 @@ def reconcile_day(day: str, data_root: Path, symbols: list[str], *, adapter=None
     contracts = contracts_from_ocim01(Path(data_root) / "ocim01", day, underlyings)
     if hasattr(adapter, "option_contracts_for_underlyings"):
         contracts = list(dict.fromkeys(contracts + list(adapter.option_contracts_for_underlyings(underlyings, day) or [])))
-    option_trades = adapter.historical_trades(contracts, start, end, kind="option") if contracts else []
-    option_quotes = adapter.historical_quotes(contracts, start, end, kind="option") if contracts else []
-    stock_names = [s for s in symbols if s != "SPX"]
-    stock_trades = adapter.historical_trades(stock_names, dark_start, dark_end, kind="stock")
-    stock_quotes = adapter.historical_quotes(stock_names, dark_start, dark_end, kind="stock")
-    opt_q = quote_index(option_quotes)
-    stk_q = quote_index(stock_quotes)
+    try:
+        from quant_lab.alpaca_tier import sip_history_end
+        cap = sip_history_end(datetime.now(ET))
+        if getattr(cap, "tzinfo", None) is None:
+            cap = cap.replace(tzinfo=ET)
+        end = min(end, cap)
+        dark_end = min(dark_end, cap)
+    except Exception:
+        pass
+    cursor_path = Path(data_root) / "reconcile" / f"{day}.progress"
+    if cursor_path.is_file():
+        try:
+            prev = json.loads(cursor_path.read_text(encoding="utf-8"))
+            prev_end = prev.get("dark_end")
+            if prev_end:
+                dark_start = max(dark_start, datetime.fromisoformat(prev_end))
+        except Exception:
+            pass
 
-    option_rows = classify_option_trades(option_trades, opt_q)
-    dark_rows = []
+    def _trades(names, a, b, kind):
+        if hasattr(adapter, "iter_historical_trades"):
+            yield from adapter.iter_historical_trades(names, a, b, kind=kind)
+        else:
+            yield from adapter.historical_trades(names, a, b, kind=kind) or []
+
+    option_trades = []
+    if contracts:
+        for trade in _trades(contracts, start, end, "option"):
+            if is_cancel_trade(trade):
+                continue
+            symbol = str(trade.get("symbol") or "")
+            price, size = trade.get("p", trade.get("price")), trade.get("s", trade.get("size"))
+            if not symbol or price is None or size is None:
+                continue
+            premium = float(price) * float(size) * 100.0
+            if premium < option_large_order_threshold(symbol) and not is_multi_trade(trade):
+                continue
+            option_trades.append(trade)
+    option_quotes = []
+    for trade in option_trades:
+        stamp = trade.get("t") or trade.get("time")
+        symbol = str(trade.get("symbol") or "")
+        if not symbol or stamp is None:
+            continue
+        ns = trade_ns(stamp) if not isinstance(stamp, (int, float)) else int(stamp)
+        q_start = datetime.fromtimestamp((ns - 2_000_000_000) / 1e9, tz=ET)
+        q_end = datetime.fromtimestamp(ns / 1e9, tz=ET)
+        option_quotes.extend(adapter.historical_quotes([symbol], q_start, q_end, kind="option") or [])
+    stock_names = [s for s in symbols if s != "SPX"]
     dark_floor = dark_pool_large_order_threshold()
     dark_unusual = dark_pool_unusual_threshold()
-    for trade in stock_trades:
+    large_dark = []
+    for trade in _trades(stock_names, dark_start, dark_end, "stock"):
         exchange = str(trade.get("x") or trade.get("exchange") or "")
         if exchange != OFF_EXCHANGE:
             continue
@@ -449,6 +501,26 @@ def reconcile_day(day: str, data_root: Path, symbols: list[str], *, adapter=None
         money = float(price) * float(size)
         if money < dark_floor:
             continue
+        large_dark.append(trade)
+    stock_quotes = []
+    for trade in large_dark:
+        stamp = trade.get("t") or trade.get("time")
+        symbol = str(trade.get("symbol") or trade.get("ticker") or "").upper()
+        ns = trade_ns(stamp) if not isinstance(stamp, (int, float)) else int(stamp)
+        q_start = datetime.fromtimestamp((ns - 2_000_000_000) / 1e9, tz=ET)
+        q_end = datetime.fromtimestamp(ns / 1e9, tz=ET)
+        stock_quotes.extend(adapter.historical_quotes([symbol], q_start, q_end, kind="stock") or [])
+    opt_q = quote_index(option_quotes)
+    stk_q = quote_index(stock_quotes)
+
+    option_rows = classify_option_trades(option_trades, opt_q)
+    dark_rows = []
+    for trade in large_dark:
+        exchange = str(trade.get("x") or trade.get("exchange") or "")
+        symbol = str(trade.get("symbol") or trade.get("ticker") or "").upper()
+        price, size = trade.get("p", trade.get("price")), trade.get("s", trade.get("size"))
+        stamp = trade.get("t") or trade.get("time")
+        money = float(price) * float(size)
         ns = trade_ns(stamp) if not isinstance(stamp, (int, float)) else int(stamp)
         quoted = quote_before(stk_q, symbol, ns)
         if quoted is None:
@@ -504,6 +576,9 @@ def reconcile_day(day: str, data_root: Path, symbols: list[str], *, adapter=None
         tmp.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
         os.replace(tmp, path)
         report["report_path"] = str(path)
+        cursor_path.parent.mkdir(parents=True, exist_ok=True)
+        cursor_path.write_text(json.dumps({"dark_end": dark_end.isoformat(), "day": day}), encoding="utf-8")
+    report["dark_end"] = dark_end.isoformat()
     return report
 
 

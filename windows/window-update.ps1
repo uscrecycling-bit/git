@@ -108,6 +108,7 @@ function Stop-CryptoRecorder {
     finally { $ErrorActionPreference = $prev }
 }
 function Start-CryptoRecorder {
+    if ($env:CRYPTO_RECORDER -notin @("1", "true", "yes", "on")) { return }
     $prev = $ErrorActionPreference
     $ErrorActionPreference = "Continue"
     try {
@@ -172,12 +173,38 @@ if ($was -and -not (Open-Quiet)) {
     Open-Quiet | Out-Null
     Note "新版打不开，已退回旧版 [rollback]"
 } else { Note "已更新 [updated]" }
+# Refresh the installed WinSW XML so an old APCA_REALTIME=1 / 0.05 service config is replaced.
+try {
+    $svcXml = "$Home2\services\SQRCWindow.xml"
+    $template = "$app\windows\winsw\SQRCWindow.xml"
+    $wrapper = "$app\windows\winsw-window.ps1"
+    if ((Test-Path $svcXml) -and (Test-Path $template)) {
+        $text = Get-Content $template -Raw -Encoding UTF8
+        $text = $text.Replace("__APP__", $app).Replace("__HOME__", $Home2).Replace("__LOGS__", "$Home2\logs").Replace("__WRAPPER__", $wrapper)
+        if ($text -notmatch "APCA_API_SECRET|APCA_API_KEY_ID\s*value=") {
+            Set-Content -Path $svcXml -Value $text -Encoding UTF8
+            Note "已更新已安装的 SQRCWindow.xml"
+        }
+    }
+} catch {
+    Note "服务配置没有更新，8765 继续运行"
+}
 # 8765 已经按原路径换上或退回。zstandard / cryptofeed 失败不得改退出码，也不得再停窗口。
 Install-WindowDeps
 Install-CryptoDeps
 Start-CryptoRecorder
 # Register the post-close cleanup task if missing. Dry-run until David re-runs setup with -Delete.
 # Failure must not stop 8765 or SQRC BOT.
+try {
+    if (-not (Get-ScheduledTask -TaskName "SQRC 收盘对账" -ErrorAction SilentlyContinue)) {
+        $recon = "$app\windows\reconcile-setup.ps1"
+        if (Test-Path $recon) {
+            & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $recon -Home2 $Home2 | Out-Null
+        }
+    }
+} catch {
+    Note "收盘对账计划任务没有登记，8765 继续运行"
+}
 try {
     if (-not (Get-ScheduledTask -TaskName "SQRC 录制清理" -ErrorAction SilentlyContinue)) {
         $setup = "$app\windows\recording-cleanup-setup.ps1"

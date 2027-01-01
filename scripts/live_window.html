@@ -1058,7 +1058,8 @@ function draw(s,fresh){
  const liveToday=!!(s.option_live&&s.option_day&&s.day&&s.option_day===s.day&&(s.option_count|| (s.options||[]).length));
  st.textContent=histDay?('历史 '+histDay):(!s.day?'正在连接…':sess+' · '+(s.now||'')+' ET');
  if(s.feed_status)st.textContent+=' · '+s.feed_status;
- st.className=s.stale||s.errors.includes('准备')||s.feed_status?'down':sess==='盘中'?'up':'dim';
+ const freeDelayed=!!(s.feed_status&&String(s.feed_status).indexOf('免费档')>=0);
+ st.className=s.stale||s.errors.includes('准备')?'down':freeDelayed?'dim':s.feed_status?'down':sess==='盘中'?'up':'dim';
  paintIndex(s);
  const y=s.now&&s.day.slice(0,4);
  const oRows=order(s.options.filter(keep));if($('qcount'))$('qcount').textContent=oRows.length?('共 '+oRows.length+' 笔'):'';if($('on'))$('on').textContent=oRows.length?('共 '+oRows.length+' 笔'):'';

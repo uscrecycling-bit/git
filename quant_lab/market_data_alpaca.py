@@ -36,48 +36,51 @@ class AlpacaMarketDataAdapter:
     def stream_quotes(self, symbols: Iterable[str], on_quote) -> Any:
         return _NullStream()
 
-    def historical_trades(self, symbols: Iterable[str], start, end, *, kind: str = "option") -> list[dict]:
+    def iter_historical_trades(self, symbols: Iterable[str], start, end, *, kind: str = "option"):
+        """Yield trades without holding the full day in memory."""
         names = [str(s).strip() for s in symbols if str(s).strip()]
         if not names:
-            return []
+            return
         from quant_lab import alpaca_data as ad
         from quant_lab import live_monitor as lm
 
-        acquire(KIND_RECONCILE)
         session = lm.session()
-        out: list[dict] = []
         if kind == "stock":
-            for i in range(0, len(names), 100):
+            for name in names:
                 params = {
-                    "symbols": ",".join(names[i:i + 100]),
+                    "symbols": name,
                     "start": ad._iso(start),
                     "end": ad._iso(end),
                     "limit": 10000,
                     "feed": "sip",
                 }
+                acquire(KIND_RECONCILE)
                 for page in ad._paged(STOCK_TRADES, params, "trades", session):
                     for symbol, rows in (page or {}).items():
                         for row in rows or []:
                             item = dict(row)
                             item["symbol"] = symbol
                             item["kind"] = "stock"
-                            out.append(item)
-            return out
-        for i in range(0, len(names), 100):
+                            yield item
+            return
+        for i in range(0, len(names), 20):
             params = {
-                "symbols": ",".join(names[i:i + 100]),
+                "symbols": ",".join(names[i:i + 20]),
                 "start": ad._iso(start),
                 "end": ad._iso(end),
                 "limit": 10000,
             }
+            acquire(KIND_RECONCILE)
             for page in ad._paged(OPTION_TRADES, params, "trades", session):
                 for symbol, rows in (page or {}).items():
                     for row in rows or []:
                         item = dict(row)
                         item["symbol"] = symbol
                         item["kind"] = "option"
-                        out.append(item)
-        return out
+                        yield item
+
+    def historical_trades(self, symbols: Iterable[str], start, end, *, kind: str = "option") -> list[dict]:
+        return list(self.iter_historical_trades(symbols, start, end, kind=kind))
 
     def historical_quotes(self, symbols: Iterable[str], start, end, *, kind: str = "option") -> list[dict]:
         names = [str(s).strip() for s in symbols if str(s).strip()]

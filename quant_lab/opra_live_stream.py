@@ -397,6 +397,11 @@ class OpraLiveStream:
                 if is_entitlement_error(self.last_error) or is_entitlement_error(str(exc)):
                     # Free-tier OPRA login returns 409 insufficient subscription.
                     # Do not hot-loop reconnect; REST polling continues.
+                    try:
+                        from quant_lab.alpaca_tier import mark_free
+                        mark_free(self.last_error or str(exc))
+                    except Exception:
+                        pass
                     self.entitlement_blocked = True
                     wait = self._entitlement_backoff
                     self._entitlement_backoff = min(ENTITLEMENT_BACKOFF_MAX_S, wait * 2.0)
