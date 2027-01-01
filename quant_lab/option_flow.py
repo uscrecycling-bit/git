@@ -110,6 +110,11 @@ def big_trades(symbols: list[str], bounds, multi: set[str], void: set[str], sess
     out = []
     for i in range(0, len(symbols), 100):
         params = {"symbols": ",".join(symbols[i:i + 100]), "start": ad._iso(bounds[0]), "end": ad._iso(bounds[1] + LATE), "limit": 10000}
+        try:
+            from quant_lab.alpaca_tier import option_feed
+            params["feed"] = option_feed()
+        except Exception:
+            pass
         for page in ad._paged(f"{BASE}/trades", params, "trades", session):
             for sym, rows in (page or {}).items():
                 for r in rows:

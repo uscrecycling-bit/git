@@ -8,6 +8,12 @@ quant_lab/crypto_live.py
 quant_lab/crypto_feed.py
 quant_lab/crypto_archive.py
 quant_lab/live_tape.py
+quant_lab/alpaca_rate_budget.py
+quant_lab/alpaca_tier.py
+quant_lab/iex_live_stream.py
+quant_lab/market_data.py
+quant_lab/market_data_alpaca.py
+quant_lab/market_data_thetadata.py
 quant_lab/live_nbbo.py
 quant_lab/quote_slot_allocator.py
 quant_lab/option_quote_backfill.py
@@ -22,6 +28,10 @@ quant_lab/live_record_io.py
 quant_lab/live_package.py
 quant_lab/live_flow_view.py
 quant_lab/dark_side_resolve.py
+quant_lab/dpim_resolve.py
+quant_lab/dpim_labels.py
+quant_lab/dpim_store.py
+scripts/dpim_backfill.py
 quant_lab/recorder_nbbo.py
 quant_lab/option_combo_names.py
 quant_lab/option_flow.py
@@ -43,6 +53,8 @@ quant_lab/ocim_v3/sidecar.py
 quant_lab/ocim_v3/templates.py
 quant_lab/ocim_v3/types.py
 scripts/live_window.py
+scripts/window_watchdog.py
+scripts/after_close_reconcile.py
 scripts/refresh_gex_walls.py
 scripts/dark_dir_backfill.py
 scripts/live_window.html
@@ -74,8 +86,13 @@ scripts/vendor/lightweight-charts.VERSION
 quant_lab/live_chart.py
 focus.txt
 windows/window.ps1
+windows/window-watchdog.ps1
+windows/window-watchdog-setup.ps1
+windows/reconcile-setup.ps1
+windows/reconcile-run.ps1
 windows/window-phone.ps1
 windows/window-update.ps1
+windows/window-update-bootstrap.ps1
 windows/window-files.txt
 windows/window-requirements.txt
 windows/crypto-requirements.txt

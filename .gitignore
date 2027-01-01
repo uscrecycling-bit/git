@@ -30,6 +30,7 @@ data/live_window/oi/
 feedhandler.log
 data/live_window/shadow_combo/
 data/live_window/duckdb_recompute/
+data/live_window/reconcile/
 
 # Private, user-provided copyrighted or licensed learning material and extracted text
 /knowledge_learning/library/

@@ -6,11 +6,13 @@ $url = "http://127.0.0.1:8765"
 function Up { try { $c = (Invoke-WebRequest -UseBasicParsing $url -TimeoutSec 2).Content; $c -like "*SQRC看盘*" -or $c -like "*实时大单*" } catch { $false } }
 function CryptoUp { @(Get-CimInstance Win32_Process -Filter "Name like 'python%' or Name like 'powershell%'" | Where-Object { $_.CommandLine -like "*crypto_recorder.py*" -or $_.CommandLine -like "*crypto-recorder.ps1*" }).Count -gt 0 }
 try {
-    $cryptoSvc = Get-Service -Name "SQRCCrypto" -ErrorAction SilentlyContinue
-    if ($cryptoSvc) {
-        if ($cryptoSvc.Status -ne "Running") { Start-Service -Name "SQRCCrypto" -ErrorAction SilentlyContinue }
-    } elseif (-not (CryptoUp) -and (Test-Path "$app\windows\crypto-recorder.ps1")) {
-        Start-Process powershell.exe -ArgumentList "-NoProfile", "-WindowStyle", "Hidden", "-ExecutionPolicy", "Bypass", "-File", "`"$app\windows\crypto-recorder.ps1`"", "-Home2", "`"$Home2`"" -WindowStyle Hidden
+    if ($env:CRYPTO_RECORDER -in @("1", "true", "yes", "on")) {
+        $cryptoSvc = Get-Service -Name "SQRCCrypto" -ErrorAction SilentlyContinue
+        if ($cryptoSvc) {
+            if ($cryptoSvc.Status -ne "Running") { Start-Service -Name "SQRCCrypto" -ErrorAction SilentlyContinue }
+        } elseif (-not (CryptoUp) -and (Test-Path "$app\windows\crypto-recorder.ps1")) {
+            Start-Process powershell.exe -ArgumentList "-NoProfile", "-WindowStyle", "Hidden", "-ExecutionPolicy", "Bypass", "-File", "`"$app\windows\crypto-recorder.ps1`"", "-Home2", "`"$Home2`"" -WindowStyle Hidden
+        }
     }
 } catch { }     # 加密录制失败不得挡住 8765
 if (-not (Up)) {
@@ -26,8 +28,11 @@ if (-not (Up)) {
     $phone = "$Home2\window-phone.txt"     # 装过手机访问才有
     if (Test-Path $phone) { $env:WINDOW_HOST = (Get-Content $phone -Raw).Trim() }
     $env:PYTHONUTF8 = "1"
-    $env:APCA_REALTIME = "1"
-    $env:APCA_MIN_INTERVAL = "0.05"
+    if (-not $env:SQRC_ALPACA_TIER) { $env:SQRC_ALPACA_TIER = "free" }
+    if ($env:SQRC_ALPACA_TIER -ne "free") { $env:APCA_REALTIME = "1" }
+    if (-not $env:APCA_REST_PER_MIN) { $env:APCA_REST_PER_MIN = "180" }
+    if (-not $env:SQRC_RATE_BUDGET_PATH) { $env:SQRC_RATE_BUDGET_PATH = "$Home2\logs\alpaca-rate-budget.json" }
+    if (-not $env:APCA_MIN_INTERVAL) { $env:APCA_MIN_INTERVAL = "0.34" }
     New-Item -ItemType Directory -Force "$Home2\logs" | Out-Null
     $a = @("`"$app\scripts\live_window.py`"")
     if ($Demo) { $a += "--demo" }

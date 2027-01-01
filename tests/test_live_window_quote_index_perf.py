@@ -323,6 +323,7 @@ def test_ensure_crypto_recorder_uses_crypto_python_when_launching(tmp_path, monk
     monkeypatch.setattr(lw, "recorder_running", lambda root: False)
     monkeypatch.setattr(lw, "crypto_recorder_python", lambda: str(tmp_path / "crypto-python"))
     monkeypatch.setattr(lw.subprocess, "Popen", fake_popen)
+    monkeypatch.setenv("CRYPTO_RECORDER", "1")
     monkeypatch.setattr(lw, "ROOT", tmp_path)
     script = tmp_path / "scripts" / "crypto_recorder.py"
     script.parent.mkdir(parents=True)

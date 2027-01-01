@@ -614,11 +614,13 @@ def fetch_opra_rest_snapshots(symbols: list[str], timeout: float = REST_SNAPSHOT
     if not names:
         return {}
     import requests
+    from quant_lab.alpaca_rate_budget import acquire
 
+    acquire()
     sess = session or requests
     response = sess.get(
         f"{of.BASE}/snapshots",
-        params={"symbols": ",".join(names), "feed": "opra"},
+        params={"symbols": ",".join(names), "feed": __import__("quant_lab.alpaca_tier", fromlist=["option_feed"]).option_feed()},
         headers=ad._headers(),
         timeout=float(timeout),
     )
@@ -1357,7 +1359,11 @@ def slim_dark(r: dict) -> dict:
                "quote_source": r.get("quote_source"), "close_ref": r.get("close_ref"),
                "last_tick_dir": r.get("last_tick_dir"), "dir_source": r.get("dir_source"),
                "dir_confidence": r.get("dir_confidence"), "prev_ns": r.get("prev_ns"),
-               "quote_ts": r.get("quote_ts"), "quote_age_s": r.get("quote_age_s")}
+               "quote_ts": r.get("quote_ts"), "quote_age_s": r.get("quote_age_s"),
+               "conditions": r.get("conditions"),
+               "trade_id": tape_trade_id(r.get("trade_id")),
+               "exchange": r.get("exchange") or "",
+               "at": (r.get("at").isoformat() if hasattr(r.get("at"), "isoformat") else r.get("at"))}
             | dark_delay_fields(r))
 
 
@@ -1885,6 +1891,9 @@ class Tape:
         self.ok: dict[str, float] = {}  # 每个环节最近一次成功的时间
         self.err: dict[str, str] = {}
         self.health = StreamHealth()
+        self._opt_load_day = None
+        self._option_index_ok = True
+        self._option_index_error = ""
         self.quote_engine = None
         try:
             from quant_lab.live_quote_engine import LiveQuoteEngine
@@ -1941,7 +1950,10 @@ class Tape:
             self._carry_previous_dark_if_before_open()
 
     def reset_option(self, day: str | None, bounds) -> None:
-        self.opt_day, self.opt_bounds, self.options = day, bounds, Book()
+        # Commit opt_day only after the day index loads. A failed load must be
+        # retried; otherwise prepare() thinks the day is ready and the options
+        # list stays empty while the HTTP port still looks healthy.
+        self.opt_bounds, self.options = bounds, Book()
         self.option_sync: str | None = None
         self.option_fallback_day = None
         self.known: dict[str, float] = {}  # 已经从开盘补过的合约
@@ -1989,13 +2001,6 @@ class Tape:
         self._prewarm_i = 0
         self._nbbo_saved_at = 0.0
         self._dark_saved_at = 0.0
-        if day:
-            self.load_ocim01_sidecar(day)
-            self.load_nbbo_sidecar(day)
-            if not self.replay_history:
-                self.restore_option_prints_from_ocim01()
-                self.apply_persisted_nbbo()
-                self.hydrate_ocim01_quotes()
         self.recorded: dict[str, list] = {}
         self.recorded_meta: dict = {}  # 录制端 meta（quote_source / prev_oi / cum_vol），旧快照没有就是空
         self.paths: dict[str, pd.Series] = {}
@@ -2009,10 +2014,47 @@ class Tape:
         self.market_ns = 0
         self.lag: deque = deque(maxlen=200)
         self.opt_prints: dict[str, list[tuple[int, float]]] = {}  # 每个期权合约 ≥20 万的成交 (ns, price)，供单腿 tick 规则
+        if not day:
+            self.opt_day = None
+            self._option_index_ok = True
+            self._option_index_error = ""
+            return
+        self._opt_load_day = str(day)[:10]
+        delay = 0.15
+        last_exc: Exception | None = None
+        try:
+            for attempt in range(4):
+                try:
+                    self.load_ocim01_sidecar(day)
+                    self.load_nbbo_sidecar(day)
+                    if not self.replay_history:
+                        self.restore_option_prints_from_ocim01()
+                        self.apply_persisted_nbbo()
+                        self.hydrate_ocim01_quotes()
+                    last_exc = None
+                    break
+                except Exception as exc:  # noqa: BLE001
+                    last_exc = exc
+                    if attempt < 3:
+                        time.sleep(delay)
+                        delay *= 2
+            if last_exc is not None:
+                self.opt_day = None
+                self._option_index_ok = False
+                self._option_index_error = f"{type(last_exc).__name__}: {last_exc}"[:160]
+                self.err["期权索引"] = self._option_index_error
+                return
+            self.opt_day = day
+            self._option_index_ok = True
+            self._option_index_error = ""
+            self.err.pop("期权索引", None)
+        finally:
+            self._opt_load_day = None
 
     # ---------- 期权 ----------
     def scan_chain(self, root: str) -> None:
-        got = of.chain(root, self.opt_day, lm.session(), feed="opra")
+        from quant_lab.alpaca_tier import option_feed
+        got = of.chain(root, self.opt_day, lm.session(), feed=option_feed())
         self.traded[root] = {c: v["premium"] for c, v in got.items()}
         self.volume |= {c: v["volume"] for c, v in got.items()}
         self.premium |= {c: v["premium"] for c, v in got.items() if v["premium"] >= of.BIG}
@@ -3049,7 +3091,13 @@ class Tape:
         return "\n".join(lines + ["偏买偏卖是推断；收盘后按收盘价成交的，颜色不可靠。"])
 
     def snap(self, symbols: list[str]) -> None:
-        r = lm.session().get(f"{of.BASE}/quotes/latest", params={"symbols": ",".join(symbols), "feed": "opra"}, headers=ad._headers(), timeout=5)
+        from quant_lab.alpaca_rate_budget import acquire
+        from quant_lab.alpaca_tier import note_http, option_feed
+        acquire()
+        r = lm.session().get(f"{of.BASE}/quotes/latest", params={"symbols": ",".join(symbols), "feed": option_feed()}, headers=ad._headers(), timeout=5)
+        status = getattr(r, "status_code", 200)
+        if status in {401, 403, 409, 422}:
+            note_http(status, str(getattr(r, "text", "") or "")[:300])
         r.raise_for_status()
         got = {}
         sizes = {}
@@ -3226,7 +3274,7 @@ class Tape:
         return 0
 
     def nbbo_sidecar_path(self, day: str | None = None) -> Path | None:
-        day = str(day or self.opt_day or "")[:10]
+        day = str(day or getattr(self, "_opt_load_day", None) or self.opt_day or "")[:10]
         if not day:
             return None
         if not self.nbbo_dir:
@@ -3495,8 +3543,9 @@ class Tape:
 
     def hydrate_ocim01_quotes(self, rows: list[dict] | None = None) -> int:
         """Hydrate REST/restart display rows from local OCIM-01. Safe to call after backfill."""
-        if self.ocim01_dir and (self._ocim01_loaded_day != str(self.opt_day or "")[:10]):
-            self.load_ocim01_sidecar(self.opt_day)
+        day_key = str(getattr(self, "_opt_load_day", None) or self.opt_day or "")[:10]
+        if self.ocim01_dir and (self._ocim01_loaded_day != day_key):
+            self.load_ocim01_sidecar(day_key or self.opt_day)
         else:
             self._rebuild_ocim01_quote_index()
             self.merge_ocim01_quotes_into_nbbo()
@@ -3514,9 +3563,7 @@ class Tape:
         """Stream today's OCIM-01 file from disk. Raw records stay on disk."""
         if not HAS_OCIM01 or self.ocim01 is None:
             return 0
-        day_key = str(day or self.opt_day or "")[:10]
-        if day_key and not self.opt_day:
-            self.opt_day = day_key
+        day_key = str(day or self._opt_load_day or self.opt_day or "")[:10]
         loaded = 0
         book = self._ocim_disk_book()
         if book is not None:
@@ -3967,7 +4014,7 @@ class Tape:
         list(ex.map(lambda x: self.fetch_ocim01_legs(x, start), [names[i:i + 100] for i in range(0, len(names), 100)]))
 
     def ocim01_path(self, day: str | None = None) -> Path | None:
-        day = str(day or self.opt_day or "")[:10]
+        day = str(day or getattr(self, "_opt_load_day", None) or self.opt_day or "")[:10]
         if not day or not self.ocim01_dir or ocim01_sidecar_path is None:
             return None
         return Path(self.ocim01_dir) / f"{day}.jsonl"
@@ -4049,6 +4096,12 @@ class Tape:
         if not names:
             return
         symbol = names[0]
+        from quant_lab.alpaca_tier import is_free, sip_history_end
+        # Dark-pool / TRF prints are SIP. Free tier may only read SIP older than 15 minutes.
+        if is_free():
+            end = sip_history_end(end)
+        if pd.Timestamp(start) >= pd.Timestamp(end):
+            return pd.Timestamp(end)
         params = {"symbols": symbol, "start": ad._iso(start), "end": ad._iso(end), "limit": 10000, "feed": "sip"}
         last_trade_at = None
         for page in ad._paged(f"{ad.BASE}/trades", params, "trades", lm.session()):
@@ -4089,6 +4142,7 @@ class Tape:
             self._refresh_dark_prev_after(symbol, fresh, inserted_min)
             if track_backfill and last_trade_at is not None:
                 self._dark_backfill_from[symbol] = last_trade_at - pd.Timedelta(seconds=OVERLAP)
+        return pd.Timestamp(end)
 
     def _note_print(self, symbol: str, ns: int, price: float, trade: dict | None = None) -> bool:
         """记录一笔成交（任何交易所）。同一 (ns, price) 重复出现（分页重叠）只记一次，不影响 tick 规则。
@@ -4287,13 +4341,26 @@ class Tape:
         day = str(day or self.day or "")[:10]
         if len(day) != 10:
             return None
+        cached = getattr(self, "_prev_day_cache", None)
+        if isinstance(cached, tuple) and cached[0] == day and cached[1]:
+            return cached[1]
+        fail_until = float(getattr(self, "_prev_day_fail_until", 0.0) or 0.0)
+        if time.time() < fail_until:
+            stamp = pd.Timestamp(day) - pd.Timedelta(days=1)
+            while int(stamp.weekday()) >= 5:
+                stamp -= pd.Timedelta(days=1)
+            return str(stamp.date())
         try:
             plan = ss.session_schedule(pd.Timestamp(day) - pd.Timedelta(days=10), pd.Timestamp(day))
             earlier = sorted({str(pd.Timestamp(d).date()) for d in plan if str(pd.Timestamp(d).date()) < day})
             if earlier:
+                self._prev_day_cache = (day, earlier[-1])
+                self._prev_day_fail_until = 0.0
                 return earlier[-1]
         except Exception:  # noqa: BLE001
-            pass
+            fails = int(getattr(self, "_prev_day_fails", 0) or 0) + 1
+            self._prev_day_fails = fails
+            self._prev_day_fail_until = time.time() + min(300.0, 2.0 ** min(fails, 8))
         stamp = pd.Timestamp(day) - pd.Timedelta(days=1)
         while int(stamp.weekday()) >= 5:
             stamp -= pd.Timedelta(days=1)
@@ -4422,6 +4489,7 @@ class Tape:
             trade_id, exchange = tape_trade_id(row.get("trade_id")), str(row.get("exchange") or "")
             key = dark_print_key(ticker, ns, price, size, exchange, trade_id)
             restored = {
+                "carry_from": row.get("carry_from") or (str(day)[:10] if day and str(day)[:10] != str(self.day or "")[:10] else None),
                 "ns": int(ns),
                 "time": row.get("time") or "",
                 "ticker": str(ticker),
@@ -4558,6 +4626,57 @@ class Tape:
         self._dark_dirty = False
         return len(rows)
 
+    def refresh_ocim01_if_files_changed(self) -> int:
+        """Pick up rows another process appended to today's jsonl. Never truncates."""
+        if self.replay_history or not self.ocim01_dir or not self.opt_day:
+            return 0
+        book = self._ocim_disk_book()
+        if book is None:
+            return 0
+        from quant_lab.live_record_io import day_fingerprint
+
+        fingerprint = day_fingerprint(self.ocim01_dir, self.opt_day)
+        if fingerprint == getattr(self, "_ocim01_seen_fingerprint", None):
+            return 0
+        book._index_ready_day = None
+        book.rebuild_index()
+        loaded = book.load_large_from_index()
+        self._ocim01_loaded_day = None
+        restored = 0
+        if not self.replay_history:
+            restored = self.restore_option_prints_from_ocim01()
+        self._ocim01_seen_fingerprint = fingerprint
+        return max(loaded, restored)
+
+    def refresh_dark_if_files_changed(self) -> int:
+        """Pick up dark-pool rows another process appended, including hourly shards.
+
+        After 20:00 the window has already rolled to the next session day, so the
+        previous day's shards are re-read as well. Merge only.
+        """
+        if not self.dark_dir or not self.day:
+            return 0
+        from quant_lab.live_record_io import day_fingerprint
+
+        days = [str(self.day)[:10]]
+        # Previous-day rows are display-only, and only before the next regular open.
+        if self.bounds and pd.Timestamp.now(tz=ad.NY) < self.bounds[0]:
+            prev = self.previous_stock_day(self.day)
+            if prev:
+                days.append(prev)
+        seen = getattr(self, "_dark_sidecar_seen", None)
+        if not isinstance(seen, dict):
+            seen = {}
+        loaded = 0
+        for day in days:
+            fingerprint = day_fingerprint(self.dark_dir, day)
+            if fingerprint == seen.get(day):
+                continue
+            loaded += int(self.load_dark_sidecar(day) or 0)
+            seen[day] = fingerprint
+        self._dark_sidecar_seen = seen
+        return loaded
+
     def persist_sidecars(self, force: bool = False) -> None:
         """Background JSONL writer. Never called from the /data request path."""
         with self._persist_lock:
@@ -4566,7 +4685,21 @@ class Tape:
             except Exception:
                 pass
             try:
+                self.refresh_ocim01_if_files_changed()
+            except Exception:
+                pass
+            try:
+                self.refresh_dark_if_files_changed()
+            except Exception:
+                pass
+            try:
                 self.persist_ocim01_sidecar(force=force)
+            except Exception:
+                pass
+            try:
+                from quant_lab.live_record_io import day_fingerprint
+                if self.ocim01_dir and self.opt_day:
+                    self._ocim01_seen_fingerprint = day_fingerprint(self.ocim01_dir, self.opt_day)
             except Exception:
                 pass
             try:
@@ -4584,6 +4717,12 @@ class Tape:
     def poll_dark(self, back: int) -> None:
         now, bound_end = pd.Timestamp.now(tz=ad.NY), self.bounds[1] + AFTER
         fetch_end = min(now + pd.Timedelta(seconds=30), bound_end)
+        try:
+            from quant_lab.alpaca_tier import is_free, sip_history_end
+            if is_free():
+                fetch_end = min(fetch_end, pd.Timestamp(sip_history_end(fetch_end)).tz_convert(ad.NY))
+        except Exception:
+            pass
         session_start = self.bounds[0] - NIGHT
         overlap = pd.Timedelta(seconds=OVERLAP)
         names = self.snapshot_names()[0]
@@ -4592,20 +4731,24 @@ class Tape:
         def one(symbol: str) -> None:
             origin = self._dark_poll_origin.get(symbol)
             if origin is None:
-                origin = max(session_start, now - pd.Timedelta(seconds=int(back)))
+                # Free-tier fetch_end is ~16 minutes behind now. Anchor the first
+                # window on the capped end so start stays <= the end actually fetched.
+                anchor = min(now, fetch_end)
+                origin = max(session_start, anchor - pd.Timedelta(seconds=int(back)))
                 self._dark_poll_origin[symbol] = origin
             cursor = self._dark_poll_cursor.get(symbol)
             start = max(session_start, (cursor - overlap) if cursor is not None else origin)
             if start >= fetch_end:
                 return
             try:
-                self.dark_trades([symbol], start, fetch_end)
+                fetched_end = self.dark_trades([symbol], start, fetch_end) or fetch_end
             except Exception as exc:  # noqa: BLE001
                 failed.append(symbol)
                 self._dark_backfill_error[symbol] = ss.fetch_error(exc)
                 print(f"dark poll {symbol}: {ss.fetch_error(exc)}", flush=True)
                 return
-            self._dark_poll_cursor[symbol] = now
+            # Advance only to the capped end actually requested, never to wall-clock now.
+            self._dark_poll_cursor[symbol] = pd.Timestamp(fetched_end)
             self._dark_backfill_error.pop(symbol, None)
 
         if names:
@@ -4619,12 +4762,22 @@ class Tape:
         session_start = self.bounds[0] - NIGHT
         start = max(session_start, self._dark_backfill_from.get(symbol) or session_start)
         end = min(pd.Timestamp.now(tz=ad.NY), self.bounds[1] + AFTER)
+        session_end = end
+        try:
+            from quant_lab.alpaca_tier import is_free, sip_history_end
+            if is_free():
+                end = min(end, pd.Timestamp(sip_history_end(end)).tz_convert(ad.NY))
+        except Exception:
+            pass
         try:
             self.dark_trades([symbol], start, end, track_backfill=True)
         except Exception as exc:  # noqa: BLE001
             self._dark_backfill_error[symbol] = ss.fetch_error(exc)
             print(f"dark backfill {symbol}: {ss.fetch_error(exc)}", flush=True)
             return
+        # Free tier can only read SIP up to the delay cap. Mark that delayed
+        # catch-up done so the page does not stay on "回补中"; poll_dark keeps
+        # advancing as newer prints age past 15 minutes.
         self.dark_done.add(symbol)
         self._dark_backfill_from.pop(symbol, None)
         self._dark_backfill_error.pop(symbol, None)
@@ -4860,7 +5013,9 @@ class Tape:
 
     # ---------- 大盘和现价 ----------
     def refresh_index(self) -> None:
-        got = ad._get(f"{ad.BASE}/snapshots", {"symbols": ",".join(TOP), "feed": "sip"}, lm.session())
+        from quant_lab.alpaca_tier import iex_cap, stock_feed
+        names = iex_cap(list(TOP)) if stock_feed() == "iex" else list(TOP)
+        got = ad._get(f"{ad.BASE}/snapshots", {"symbols": ",".join(names), "feed": stock_feed()}, lm.session())
         rows = []
         for s in TOP:
             x = got.get(s) or {}
@@ -4870,6 +5025,9 @@ class Tape:
             # 夜盘和盘前：日线还是上一个交易日的，就和它的收盘比
             old = str(pd.Timestamp(bar["t"]).tz_convert(ad.NY).date()) < self.day
             price = ((x.get("latestTrade") or {}).get("p") if self.active() else None) or bar["c"]
+            iex = (getattr(self, "_iex_last", {}) or {}).get(s) or {}
+            if self.active() and iex.get("p") is not None:
+                price = float(iex["p"])
             rows.append({"ticker": s, "price": price, "chg": price / (bar if old else before)["c"] - 1})
         self.index = rows
 
@@ -4923,16 +5081,43 @@ class Tape:
             if self.opt_day:
                 self.persist_nbbo_sidecar(force=True)
             self.reset_option(*option)
-        if not self.multi:
-            self.how = {k: str(v) for k, v in ad._get(f"{of.BASE}/meta/conditions/trade", {}, lm.session()).items()}
-            self.multi, self.void = of.condition_sets(self.how)
+        if not self.multi and (self.active() or self.option_live() or not self.how):
+            if self.active() or self.option_live() or not getattr(self, "_conditions_loaded", False):
+                self.how = {k: str(v) for k, v in ad._get(f"{of.BASE}/meta/conditions/trade", {}, lm.session()).items()}
+                self.multi, self.void = of.condition_sets(self.how)
+                self._conditions_loaded = True
 
     def active(self) -> bool:
         """股票在交易（含夜盘、盘前、盘后）。"""
         return bool(self.bounds) and self.bounds[0] - NIGHT <= pd.Timestamp.now(tz=ad.NY) < self.bounds[1] + AFTER + pd.Timedelta(minutes=1)
 
+    def _on_iex_trade(self, trade: dict) -> None:
+        """IEX prints reach the page health counters. Dark-pool SIP history stays delayed."""
+        try:
+            self.health.note_messages(STREAM_SIP_EQUITY, 1)
+        except Exception:
+            pass
+        symbol = str((trade or {}).get("S") or (trade or {}).get("symbol") or "")
+        if symbol:
+            self._iex_last = getattr(self, "_iex_last", {})
+            self._iex_last[symbol] = trade
+
     def option_live(self) -> bool:
         return bool(self.opt_bounds) and pd.Timestamp.now(tz=ad.NY) < self.opt_bounds[1] + of.LATE + pd.Timedelta(minutes=2)
+
+    def _seconds_until_session(self) -> float:
+        """Sleep until the next equity/option open, but wake at least every 60s near the open."""
+        now = pd.Timestamp.now(tz=ad.NY)
+        candidates = []
+        if self.bounds:
+            candidates.append(self.bounds[0] - NIGHT)
+        if self.opt_bounds:
+            candidates.append(self.opt_bounds[0])
+        future = [t for t in candidates if t > now]
+        if not future:
+            return 60.0
+        wait = (min(future) - now).total_seconds()
+        return float(min(900.0, max(5.0, wait)))
 
     def start(self, stop: threading.Event) -> None:
         ready = threading.Event()
@@ -4943,9 +5128,22 @@ class Tape:
                 n = 0
                 while not stop.is_set():
                     t0 = time.time()
+                    closed = not self.active() and not self.option_live()
+                    if closed and name not in {"准备"}:
+                        stream = getattr(self, "iex_stream", None)
+                        if stream is not None:
+                            try:
+                                stream.stop()
+                            except Exception:
+                                pass
+                        stop.wait(self._seconds_until_session())
+                        continue
                     self.guard(name, fn, n)
                     n += 1
-                    gap = every if self.active() or name in self.err else idle
+                    if closed:
+                        gap = self._seconds_until_session()
+                    else:
+                        gap = every if self.active() or name in self.err else idle
                     stop.wait(max(0.1, gap - (time.time() - t0)))
             threading.Thread(target=run, daemon=True).start()
 
@@ -4963,8 +5161,8 @@ class Tape:
                 chain_day[0] = None if live else day
 
         def options(n):
-            if self.paths:
-                self.poll_options(pools["opt"], WIDE if n % 10 == 0 else OVERLAP)
+            # Free-tier price paths may be empty or delayed; option polling must not wait on them.
+            self.poll_options(pools["opt"], WIDE if n % 10 == 0 else OVERLAP)
 
         def quotes(n):
             engine = getattr(self, "quote_engine", None)
@@ -4987,13 +5185,20 @@ class Tape:
             if self.option_live():
                 extra = [r["symbol"] for r in self.options.all()]
                 spots = {t: float(p.iloc[-1]) for t, p in (self.paths or {}).items() if len(p)}
+                quote_budget = POLL_TOP
+                try:
+                    from quant_lab.alpaca_tier import is_free
+                    if is_free():
+                        quote_budget = 40
+                except Exception:
+                    pass
                 names = nbbo.select_quote_contracts(
                     self.traded,
                     extra=extra,
                     watch=self.quote_watch,
                     prewarmed=self.prewarmed,
                     root_of=self.snapshot_names()[2],
-                    budget=POLL_TOP,
+                    budget=quote_budget,
                     per_ticker=nbbo.PER_TICKER_RESERVE,
                     spx_cap=nbbo.SPX_POLL_CAP,
                     hot=self.quote_lru.hot_symbols(),
@@ -5012,6 +5217,16 @@ class Tape:
 
         def dark(n):
             self.health.set_subscribed(STREAM_SIP_EQUITY, len(self.snapshot_names()[0]))
+            stream = getattr(self, "iex_stream", None)
+            if stream is not None:
+                try:
+                    if self.active():
+                        stream.set_symbols(self.snapshot_names()[0])
+                        stream.start()
+                    else:
+                        stream.stop()
+                except Exception:
+                    pass
             self.poll_dark(WIDE if n % 10 == 0 else OVERLAP)
 
         def history(n):
@@ -5040,7 +5255,24 @@ class Tape:
                 self.quote_engine.start()
             except Exception:
                 pass
-        loop("报价", 1, quotes)
+        try:
+            from quant_lab.alpaca_tier import is_free
+            if is_free() and not self.replay_history:
+                from quant_lab.iex_live_stream import IexLiveStream
+                self.iex_stream = IexLiveStream(on_trade=self._on_iex_trade)
+                self.iex_stream.set_symbols(self.snapshot_names()[0])
+                if self.active():
+                    self.iex_stream.start()
+        except Exception:
+            self.iex_stream = None
+        quote_every = 1
+        try:
+            from quant_lab.alpaca_tier import is_free
+            if is_free():
+                quote_every = 8
+        except Exception:
+            pass
+        loop("报价", quote_every, quotes)
         loop("链上报价", 2, lambda n: self.prewarm_chain())
         loop("暗池", STEP, dark, 600)
         loop("暗池补数", 5, history)
@@ -5060,6 +5292,34 @@ class Tape:
         from quant_lab.quote_coverage import coverage_from_tape
         return coverage_from_tape(self)
 
+    def feed_status_text(self) -> str:
+        try:
+            from quant_lab.alpaca_tier import status as tier_status
+            tier = tier_status()
+            if tier.get("free_tier"):
+                base = "免费档 / 延迟行情（股票 IEX，期权 indicative，SIP 仅 15 分钟前）"
+            else:
+                base = ""
+        except Exception:
+            base = ""
+        if not getattr(self, "_option_index_ok", True):
+            return (base + " · " if base else "") + "期权索引没读上，正在重试"
+        engine = getattr(self, "quote_engine", None)
+        stream = getattr(engine, "stream", None) if engine is not None else None
+        err = str(getattr(stream, "last_error", "") or "")
+        if getattr(stream, "entitlement_blocked", False) or "409" in err or "insufficient" in err.lower():
+            msg = "OPRA 权限不足（409），已停止热重连，改用 REST"
+            return (base + " · " + msg) if base else msg
+        try:
+            from quant_lab.alpaca_rate_budget import status_snapshot
+            snap = status_snapshot()
+            if int(snap.get("http_429") or 0) > 0 and time.time() - float(snap.get("last_429_at") or 0) < 120:
+                msg = "Alpaca 限流（429），已按免费档减速"
+                return (base + " · " + msg) if base else msg
+        except Exception:
+            pass
+        return base
+
     def stream_health(self, crypto: dict | None = None) -> dict:
         """Read-only feed counters. Does not rebuild /data or scan recording files."""
         self.health.set_subscribed(STREAM_OPRA_TRADES, len(self.premium))
@@ -5069,7 +5329,34 @@ class Tape:
             equity_live=self.active(),
             crypto=crypto,
         )
+        payload["option_rows"] = len(self.options.rows)
+        payload["option_count"] = len(self.orders)
+        payload["option_index_ok"] = bool(getattr(self, "_option_index_ok", True))
+        payload["option_index_error"] = str(getattr(self, "_option_index_error", "") or "")
+        payload["opt_day"] = self.opt_day
+        payload["option_day"] = self.opt_day
+        try:
+            from quant_lab.alpaca_rate_budget import status_snapshot
+            payload["rate_budget"] = status_snapshot()
+            last_429 = float((payload["rate_budget"] or {}).get("last_429_at") or 0)
+            payload["rate_limited"] = last_429 > 0 and (time.time() - last_429) <= 120.0
+        except Exception:
+            payload["rate_budget"] = {}
+            payload["rate_limited"] = False
         engine = getattr(self, "quote_engine", None)
+        stream = getattr(engine, "stream", None) if engine is not None else None
+        last_error = str(getattr(stream, "last_error", "") or "")
+        payload["opra_entitlement"] = bool(
+            getattr(stream, "entitlement_blocked", False)
+            or "409" in last_error
+            or "insufficient" in last_error.lower()
+        )
+        payload["feed_status"] = self.feed_status_text()
+        try:
+            from quant_lab.alpaca_tier import status as tier_status
+            payload["alpaca_tier"] = tier_status()
+        except Exception:
+            payload["alpaca_tier"] = {}
         if engine is not None:
             stats = engine.coverage_stats()
             payload.update(stats)
@@ -5220,4 +5507,6 @@ class Tape:
                 "option_total": option_total, "dark_total": dark_total, "errors": sorted(self.err), "lag": round(lag[len(lag) // 2], 1) if lag else None,
                 "option_live": self.option_live(), "option_sync": self.option_sync, "dark_sync": self.dark_sync, "option_ready": bool(self.known), "gex_walls": self.gex_walls(), "dark_ready": self.dark_ready_text(), "stale": stale,
                 "option_fallback_day": option_fallback, "dark_fallback_day": dark_fallback,
-                "option_count": len(self.orders), "dark_count": len(dark)}
+                "option_count": len(self.orders), "dark_count": len(dark),
+                "option_rows": len(self.options.rows), "option_index_ok": bool(getattr(self, "_option_index_ok", True)),
+                "feed_status": self.feed_status_text()}

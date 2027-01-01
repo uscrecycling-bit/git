@@ -108,6 +108,7 @@ function Stop-CryptoRecorder {
     finally { $ErrorActionPreference = $prev }
 }
 function Start-CryptoRecorder {
+    if ($env:CRYPTO_RECORDER -notin @("1", "true", "yes", "on")) { return }
     $prev = $ErrorActionPreference
     $ErrorActionPreference = "Continue"
     try {
@@ -130,7 +131,7 @@ function Swap($from) {     # 保留 data\（每日资金流、暗池、OI 快照
 function Open-Quiet {     # 服务已装就 start；否则沿用原来的进程启动。间隔控制在几秒内。
     if (ServiceInstalled "SQRCWindow") {
         Start-Service -Name "SQRCWindow" -ErrorAction SilentlyContinue
-        if (ServiceInstalled "SQRCCrypto") { Start-Service -Name "SQRCCrypto" -ErrorAction SilentlyContinue }
+        if ($env:CRYPTO_RECORDER -in @("1", "true", "yes", "on") -and (ServiceInstalled "SQRCCrypto")) { Start-Service -Name "SQRCCrypto" -ErrorAction SilentlyContinue }
         foreach ($i in 1..40) { if (Up 8765) { return $true }; Start-Sleep -Milliseconds 250 }
         return $false
     }
@@ -142,12 +143,42 @@ function Open-Quiet {     # 服务已装就 start；否则沿用原来的进程�
 $et = [TimeZoneInfo]::ConvertTimeFromUtc([datetime]::UtcNow, [TimeZoneInfo]::FindSystemTimeZoneById("Eastern Standard Time"))
 $t = $et.ToString("HH:mm")
 if (-not $Force -and $et.DayOfWeek -notin "Saturday", "Sunday" -and $t -ge "09:20" -and $t -le "16:20") { Note "盘中不更新"; exit 0 }
-try { Get-App $Ref "$app.new" } catch { Note "没有下载成功，继续用旧版"; exit 0 }
+try { Get-App $Ref "$app.new" } catch { Note "没有下载成功，继续用旧版"; exit 1 }
 if ($Break) { Set-Content "$app.new\scripts\live_window.py" $Break }     # 只给自动测试用：故意弄坏新版
 $changed = Get-ChildItem "$app.new" -Recurse -File | Where-Object {
     $old = "$app$($_.FullName.Substring("$app.new".Length))"
     -not (Test-Path $old) -or (Get-FileHash $old).Hash -ne (Get-FileHash $_.FullName).Hash }
-if (-not $changed) { Remove-Item "$app.new" -Recurse -Force; Note "已经是最新 [same]"; exit 0 }
+function Invoke-Migrate {
+    # Even when files are already current, finish XML, tasks, and crypto shutdown.
+    Stop-CryptoRecorder
+    try {
+        $svcXml = "$Home2\services\SQRCWindow.xml"
+        $template = "$app\windows\winsw\SQRCWindow.xml"
+        $wrapper = "$app\windows\winsw-window.ps1"
+        if ((Test-Path $svcXml) -and (Test-Path $template)) {
+            $text = Get-Content $template -Raw -Encoding UTF8
+            $text = $text.Replace("__APP__", $app).Replace("__HOME__", $Home2).Replace("__LOGS__", "$Home2\logs").Replace("__WRAPPER__", $wrapper)
+            if ($text -notmatch "APCA_API_SECRET|APCA_API_KEY_ID\s*value=") {
+                Set-Content -Path $svcXml -Value $text -Encoding UTF8
+                Note "已更新已安装的 SQRCWindow.xml"
+            }
+        }
+    } catch { Note "服务配置没有更新" }
+    try {
+        $recon = "$app\windows\reconcile-setup.ps1"
+        if (Test-Path $recon) { & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $recon -Home2 $Home2 | Out-Null }
+    } catch { Note "收盘对账计划任务没有登记" }
+    try {
+        $watch = "$app\windows\window-watchdog-setup.ps1"
+        if (Test-Path $watch) { & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $watch -Home2 $Home2 | Out-Null }
+    } catch { Note "看门狗计划任务没有登记" }
+}
+if (-not $changed) {
+    Remove-Item "$app.new" -Recurse -Force
+    Invoke-Migrate
+    Note "已经是最新 [same]"
+    exit 0
+}
 
 # 先用假数据在另一个端口试开新版
 $env:PYTHONUTF8 = "1"
@@ -157,27 +188,71 @@ $good = $false
 foreach ($i in 1..30) { Start-Sleep 1; if (Up 8766) { $good = $true; break }; if ($p.HasExited) { break } }
 Get-CimInstance Win32_Process -Filter "Name like 'python%'" | Where-Object { $_.CommandLine -like "*$app.new\scripts\live_window.py*" } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
 Start-Sleep 1
-if (-not $good) { Remove-Item "$app.new" -Recurse -Force; Note "新版试开失败，继续用旧版 [keep]"; exit 0 }
+if (-not $good) { Remove-Item "$app.new" -Recurse -Force; Note "新版试开失败，继续用旧版 [keep]"; exit 1 }
 
 $was = (@(Running).Count -gt 0) -or ((ServiceInstalled "SQRCWindow") -and ((Get-Service -Name "SQRCWindow").Status -eq "Running"))
 if (Test-Path "$app.old") { Remove-Item "$app.old" -Recurse -Force }
 Copy-Item $app "$app.old" -Recurse -Force
+$xmlBackup = "$Home2\services\SQRCWindow.xml.bak"
+if (Test-Path "$Home2\services\SQRCWindow.xml") { Copy-Item "$Home2\services\SQRCWindow.xml" $xmlBackup -Force }
 if ($was) { Halt }
 Stop-CryptoRecorder
 Swap "$app.new"
+# Rewrite the installed service XML before the first restart so the new limits apply immediately.
+try {
+    $svcXml = "$Home2\services\SQRCWindow.xml"
+    $template = "$app\windows\winsw\SQRCWindow.xml"
+    $wrapper = "$app\windows\winsw-window.ps1"
+    if ((Test-Path $svcXml) -and (Test-Path $template)) {
+        $text = Get-Content $template -Raw -Encoding UTF8
+        $text = $text.Replace("__APP__", $app).Replace("__HOME__", $Home2).Replace("__LOGS__", "$Home2\logs").Replace("__WRAPPER__", $wrapper)
+        if ($text -notmatch "APCA_API_SECRET|APCA_API_KEY_ID\s*value=") {
+            Set-Content -Path $svcXml -Value $text -Encoding UTF8
+            Note "已在重启前更新 SQRCWindow.xml"
+        }
+    }
+} catch {
+    Note "服务配置没有在重启前更新，8765 继续尝试打开"
+}
 if ($was -and -not (Open-Quiet)) {
     Halt
     Stop-CryptoRecorder
     Swap "$app.old"
+    if (Test-Path $xmlBackup) { Copy-Item $xmlBackup "$Home2\services\SQRCWindow.xml" -Force }
     Open-Quiet | Out-Null
     Note "新版打不开，已退回旧版 [rollback]"
+    exit 1
 } else { Note "已更新 [updated]" }
+# Refresh the installed WinSW XML so an old APCA_REALTIME=1 / 0.05 service config is replaced.
+try {
+    $svcXml = "$Home2\services\SQRCWindow.xml"
+    $template = "$app\windows\winsw\SQRCWindow.xml"
+    $wrapper = "$app\windows\winsw-window.ps1"
+    if ((Test-Path $svcXml) -and (Test-Path $template)) {
+        $text = Get-Content $template -Raw -Encoding UTF8
+        $text = $text.Replace("__APP__", $app).Replace("__HOME__", $Home2).Replace("__LOGS__", "$Home2\logs").Replace("__WRAPPER__", $wrapper)
+        if ($text -notmatch "APCA_API_SECRET|APCA_API_KEY_ID\s*value=") {
+            Set-Content -Path $svcXml -Value $text -Encoding UTF8
+            Note "已更新已安装的 SQRCWindow.xml"
+        }
+    }
+} catch {
+    Note "服务配置没有更新，8765 继续运行"
+}
 # 8765 已经按原路径换上或退回。zstandard / cryptofeed 失败不得改退出码，也不得再停窗口。
 Install-WindowDeps
 Install-CryptoDeps
 Start-CryptoRecorder
 # Register the post-close cleanup task if missing. Dry-run until David re-runs setup with -Delete.
 # Failure must not stop 8765 or SQRC BOT.
+try {
+    $recon = "$app\windows\reconcile-setup.ps1"
+    if (Test-Path $recon) {
+        & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $recon -Home2 $Home2 | Out-Null
+    }
+} catch {
+    Note "收盘对账计划任务没有登记，8765 继续运行"
+}
 try {
     if (-not (Get-ScheduledTask -TaskName "SQRC 录制清理" -ErrorAction SilentlyContinue)) {
         $setup = "$app\windows\recording-cleanup-setup.ps1"
@@ -187,6 +262,14 @@ try {
     }
 } catch {
     Note "录制清理计划任务没有登记，8765 继续运行"
+}
+try {
+    $watch = "$app\windows\window-watchdog-setup.ps1"
+    if (Test-Path $watch) {
+        & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $watch -Home2 $Home2 | Out-Null
+    }
+} catch {
+    Note "看门狗计划任务没有登记，8765 继续运行"
 }
 Remove-Item "$app.new" -Recurse -Force -ErrorAction SilentlyContinue
 exit 0

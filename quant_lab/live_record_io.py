@@ -36,6 +36,27 @@ MAX_FILE_BYTES = 100 * 1024 * 1024
 ZSTD_LEVEL = 3
 ET = ZoneInfo("America/New_York")
 _LOCK = threading.Lock()
+
+
+class _day_file_lock:
+    """Cross-process lock so the window rewrite cannot drop a reconcile append."""
+
+    def __init__(self, directory, day):
+        self.path = str(Path(directory) / f".{day}.lock")
+        self._inner = None
+
+    def __enter__(self):
+        from quant_lab.alpaca_rate_budget import _ExclusiveFileLock
+        self._inner = _ExclusiveFileLock(self.path)
+        self._inner.__enter__()
+        return self
+
+    def __exit__(self, *exc):
+        if self._inner is not None:
+            return self._inner.__exit__(*exc)
+        return False
+
+
 _COMPRESS_Q: queue.Queue = queue.Queue()
 _COMPRESS_THREAD: threading.Thread | None = None
 _COMPRESS_PENDING = 0
@@ -1270,7 +1291,7 @@ def append_day_records(directory: str | Path, day: str, records: list[dict]) -> 
         for rec in records:
             payload_by_hour.setdefault(record_et_hour(rec, day), []).append(rec)
     written = 0
-    with _LOCK:
+    with _LOCK, _day_file_lock(folder, day):
         for hour, rows in payload_by_hour.items():
             payload = _encode_lines(rows)
             if not payload:
@@ -1358,7 +1379,7 @@ def write_day_records(
     if not records:
         return 0
     incomplete = False
-    with _LOCK:
+    with _LOCK, _day_file_lock(folder, day):
         # Never delete hour files that are absent from the incoming list.
         for hour, rows in grouped.items():
             existing = _strict_load_hour_disk_rows(hourly, hour)

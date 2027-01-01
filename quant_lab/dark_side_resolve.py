@@ -47,12 +47,18 @@ def _iso_ns(t: pd.Timestamp) -> str:
 
 
 def _pace() -> None:
-    """Respect APCA_MIN_INTERVAL even when a shared requests session is used."""
+    """Optional spacing only. The Alpaca token is taken once in alpaca_data._get."""
     with _PACE_LOCK:
         wait = _PACE_LAST[0] + float(ad.MIN_INTERVAL) - time.monotonic()
         if wait > 0:
             time.sleep(wait)
         _PACE_LAST[0] = time.monotonic()
+
+
+def _dark_kind():
+    from quant_lab.alpaca_rate_budget import KIND_DARK_BACKFILL, using_kind
+
+    return using_kind(KIND_DARK_BACKFILL)
 
 
 def ts_bucket(ns: int, width: int = QUOTE_BUCKET_NS) -> int:
@@ -189,7 +195,8 @@ def fetch_hist_quote(symbol: str, ts: pd.Timestamp, lookback_s: float | None = N
     lookback = float(lookback_s if lookback_s is not None else quote_lookback_s(ts))
     _pace()
     try:
-        q = prior_quote(symbol, ts, session, lookback_s=lookback)
+        with _dark_kind():
+            q = prior_quote(symbol, ts, session, lookback_s=lookback)
     except Exception:  # noqa: BLE001
         return None
     if not q:
@@ -275,7 +282,8 @@ def fetch_close_ref(symbol: str, ts: pd.Timestamp, bounds=None, session=None) ->
                   "end": ad._iso(open_), "limit": 10, "feed": "sip", "adjustment": "raw"}
         _pace()
         try:
-            bars = (ad._get(f"{ad.BASE}/bars", params, session).get("bars") or {}).get(symbol) or []
+            with _dark_kind():
+                bars = (ad._get(f"{ad.BASE}/bars", params, session).get("bars") or {}).get(symbol) or []
         except Exception:  # noqa: BLE001
             bars = []
         close_px = None
@@ -292,7 +300,8 @@ def fetch_close_ref(symbol: str, ts: pd.Timestamp, bounds=None, session=None) ->
     _pace()
     last_px, last_tick = None, None
     try:
-        trades = ad._get(f"{ad.BASE}/{symbol}/trades", params, session).get("trades") or []
+        with _dark_kind():
+            trades = ad._get(f"{ad.BASE}/{symbol}/trades", params, session).get("trades") or []
     except Exception:  # noqa: BLE001
         trades = []
     for tr in trades:
@@ -312,7 +321,8 @@ def fetch_close_ref(symbol: str, ts: pd.Timestamp, bounds=None, session=None) ->
                    "limit": 1000, "feed": "sip", "sort": "asc"}
     _pace()
     try:
-        window = ad._get(f"{ad.BASE}/{symbol}/trades", tick_params, session).get("trades") or []
+        with _dark_kind():
+            window = ad._get(f"{ad.BASE}/{symbol}/trades", tick_params, session).get("trades") or []
     except Exception:  # noqa: BLE001
         window = []
     prev_px = None
@@ -330,7 +340,8 @@ def fetch_close_ref(symbol: str, ts: pd.Timestamp, bounds=None, session=None) ->
                       "limit": 5, "feed": "sip", "adjustment": "raw"}
         _pace()
         try:
-            bars = (ad._get(f"{ad.BASE}/bars", bar_params, session).get("bars") or {}).get(symbol) or []
+            with _dark_kind():
+                bars = (ad._get(f"{ad.BASE}/bars", bar_params, session).get("bars") or {}).get(symbol) or []
         except Exception:  # noqa: BLE001
             bars = []
         for b in bars:

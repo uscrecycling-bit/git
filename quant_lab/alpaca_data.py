@@ -32,11 +32,12 @@ def _headers() -> dict:
     return {"APCA-API-KEY-ID": os.environ["APCA_API_KEY_ID"], "APCA-API-SECRET-KEY": os.environ["APCA_API_SECRET_KEY"]}
 
 
-def _iso(t) -> str:
+def _iso(t, *, micros: bool = False) -> str:
     ts = pd.Timestamp(t)
     if ts.tzinfo is None:
         ts = ts.tz_localize(NY)
-    return ts.tz_convert("UTC").strftime("%Y-%m-%dT%H:%M:%SZ")
+    fmt = "%Y-%m-%dT%H:%M:%S.%fZ" if micros else "%Y-%m-%dT%H:%M:%SZ"
+    return ts.tz_convert("UTC").strftime(fmt)
 
 
 def _default_end():
@@ -46,16 +47,30 @@ def _default_end():
 
 
 _LAST = [0.0]
-MIN_INTERVAL = float(os.getenv("APCA_MIN_INTERVAL", "0.32"))  # 免费档 200 次/分钟，留余量
+MIN_INTERVAL = float(os.getenv("APCA_MIN_INTERVAL", "0.34"))  # 免费档默认 ≤180 次/分钟，留余量
+
+
+def _request_kind() -> str:
+    try:
+        from quant_lab.alpaca_rate_budget import current_kind
+        kind = current_kind()
+        if kind:
+            return kind
+    except Exception:
+        pass
+    return os.environ.get("APCA_REQUEST_KIND", "live").strip() or "live"
 
 
 def _get(url: str, params: dict, session=None) -> dict | list[dict]:
     import requests
 
+    from quant_lab.alpaca_rate_budget import acquire, note_http_status
+
     s = session or requests
     conn_fail = 0
     r = None
     for attempt in range(8):
+        acquire(_request_kind())
         if session is None:
             wait = _LAST[0] + MIN_INTERVAL - time.monotonic()
             if wait > 0:
@@ -76,7 +91,24 @@ def _get(url: str, params: dict, session=None) -> dict | list[dict]:
                 raise
             time.sleep(min(4.0, 0.25 * (2 ** (conn_fail - 1))))
             continue
-        if r.status_code == 429 or r.status_code >= 500:  # 限流或服务器临时错误：退避重试
+        if r.status_code == 429:
+            note_http_status(429, "HTTP 429")
+            time.sleep(min(60, 5 * 2 ** attempt))
+            continue
+        if r.status_code in {401, 403, 409, 422}:
+            body = ""
+            try:
+                body = r.text[:300]
+            except Exception:
+                body = ""
+            try:
+                from quant_lab.alpaca_tier import note_http
+                note_http(r.status_code, body)
+            except Exception:
+                pass
+            if r.status_code == 409:
+                note_http_status(409, "HTTP 409")
+        if r.status_code >= 500:  # 服务器临时错误：退避重试
             time.sleep(min(60, 5 * 2 ** attempt))
             continue
         r.raise_for_status()
@@ -87,17 +119,27 @@ def _get(url: str, params: dict, session=None) -> dict | list[dict]:
     return {}
 
 
+_CAL_CACHE: dict[tuple[str, str], tuple[float, list]] = {}
+_CAL_TTL_S = 6 * 3600
+
+
 def market_calendar(start: str, end: str) -> list[dict]:
     """Trading dates and regular open/close times, including shortened sessions."""
     from requests import HTTPError
 
+    key = (str(start), str(end))
+    hit = _CAL_CACHE.get(key)
+    if hit and time.time() - hit[0] < _CAL_TTL_S:
+        return hit[1]
     params = {"start": start, "end": end}
     try:
-        return _get("https://paper-api.alpaca.markets/v2/calendar", params)
+        rows = _get("https://paper-api.alpaca.markets/v2/calendar", params)
     except HTTPError as exc:
         if exc.response is None or exc.response.status_code not in (401, 403):
             raise
-        return _get("https://api.alpaca.markets/v2/calendar", params)
+        rows = _get("https://api.alpaca.markets/v2/calendar", params)
+    _CAL_CACHE[key] = (time.time(), rows)
+    return rows
 
 
 def _paged(url: str, params: dict, key: str, session=None):
@@ -118,8 +160,18 @@ def bars(symbols, start, end=None, timeframe: str = "1Day", adjustment: str = "a
     out: dict[str, list] = {s: [] for s in symbols}
     for i in range(0, len(symbols), 100):
         chunk = symbols[i:i + 100]
-        params = {"symbols": ",".join(chunk), "timeframe": timeframe, "start": _iso(start), "end": _iso(end or _default_end()),
-                  "limit": 10000, "adjustment": adjustment, "feed": "sip"}
+        feed = "sip"
+        use_end = end or _default_end()
+        try:
+            from quant_lab.alpaca_tier import is_free, sip_history_end, stock_feed
+            if is_free():
+                feed = stock_feed()
+                if feed == "sip":
+                    use_end = sip_history_end(use_end)
+        except Exception:
+            pass
+        params = {"symbols": ",".join(chunk), "timeframe": timeframe, "start": _iso(start), "end": _iso(use_end),
+                  "limit": 10000, "adjustment": adjustment, "feed": feed}
         for page in _paged(f"{BASE}/bars", params, "bars", session):
             for sym, rows in page.items():
                 out.setdefault(sym, []).extend(rows)
