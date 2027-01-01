@@ -64,8 +64,8 @@
       "first_session": "2025-12-03",
       "last_session": "2026-12-31",
       "tickers": 3083,
-      "rows": 480732,
-      "sha256_unzipped": "5359a42f3daf7cdfb38e93e593bdeb228b5579b7a29f686f7ee6dce21e576f91"
+      "rows": 481334,
+      "sha256_unzipped": "7abf47b2cddb73f37dc2eb97e5576b94d5fd98c63454959169bf40db0439ede4"
     },
     "dp_levels": {
       "file": "darkpool_levels.parquet",
