@@ -70,10 +70,10 @@
     "dp_levels": {
       "file": "darkpool_levels.parquet",
       "first_session": "2026-12-17",
-      "last_session": "2026-12-30",
-      "tickers": 2580,
-      "rows": 7736,
-      "sha256_unzipped": "8beb6dde8b0f5c78fd28de8e14dca44b989c59fdade976504b5824547976a750"
+      "last_session": "2026-12-31",
+      "tickers": 2594,
+      "rows": 7778,
+      "sha256_unzipped": "272d2c2478d2733038a6d76ea6fa3c68e6ee87d98108fe046eccd503c0d29a28"
     },
     "ats": {
       "file": "darkpool_ats.parquet",
