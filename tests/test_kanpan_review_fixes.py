@@ -338,6 +338,8 @@ def test_trial_cleanup_does_not_match_live_8765_children():
     text = (ROOT / "windows" / "window-update.ps1").read_text(encoding="utf-8-sig")
     cleanup = next(line for line in text.splitlines() if "Stop-Process" in line and "$app.new" in line)
     assert "--out" in text
+    assert '`" $peakOut`"' not in text and '"`"$peakOut`""' not in text
+    assert "$null = $p.Handle" in text
     assert "$app.new" in cleanup
     assert "kanpan-role" not in cleanup
     live = r'C:\sqrc\window-venv\Scripts\python.exe -m quant_lab.kanpan_ui --kanpan-role ui --kanpan-app C:\sqrc\window --port 8765'
