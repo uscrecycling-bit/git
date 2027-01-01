@@ -121,7 +121,7 @@ def test_equal_time_future_stale_locked_crossed():
     assert eq["grade"] == "U" and "equal_time" in eq["reason"]
     fut = dp.classify_print(**base(quote_ts=pd.Timestamp(f"{DAY} 10:00:00.800", tz=NY).isoformat()))
     assert fut["grade"] == "U" and "future_quote" in fut["reason"]
-    stale = dp.classify_print(**base(quote_ts=pd.Timestamp(f"{DAY} 09:59:59.000", tz=NY).isoformat()))
+    stale = dp.classify_print(**base(quote_ts=pd.Timestamp(f"{DAY} 09:59:58.999", tz=NY).isoformat()))
     assert stale["grade"] == "U" and "stale_quote" in stale["reason"]
     locked = dp.classify_print(**base(bid="100.00", ask="100.00", price="100.00"))
     assert locked["grade"] == "U" and "locked" in locked["reason"]
@@ -129,12 +129,13 @@ def test_equal_time_future_stale_locked_crossed():
     assert crossed["grade"] == "U" and "crossed" in crossed["reason"]
 
 
-def test_age_1000ms_boundary_is_accepted_1001_rejected():
+def test_age_1500ms_boundary_matches_rule_401():
+    assert dp.SHADOW_MAX_AGE_MS == 1500.0
     trade_ns = ns_at("10:00:01.000")
-    ok_ts = pd.Timestamp(trade_ns - 1_000_000_000, tz="UTC").isoformat()
-    bad_ts = pd.Timestamp(trade_ns - 1_001_000_000, tz="UTC").isoformat()
-    assert dp.classify_print(**base(trade_ns=trade_ns, quote_ts=ok_ts))["grade"] == "A"
-    bad = dp.classify_print(**base(trade_ns=trade_ns, quote_ts=bad_ts))
+    for age_ns in (1_000_000_000, 1_001_000_000, 1_250_000_000, 1_500_000_000):
+        ok = dp.classify_print(**base(trade_ns=trade_ns, quote_ts=pd.Timestamp(trade_ns - age_ns, tz="UTC").isoformat()))
+        assert ok["grade"] == "A", age_ns
+    bad = dp.classify_print(**base(trade_ns=trade_ns, quote_ts=pd.Timestamp(trade_ns - 1_501_000_000, tz="UTC").isoformat()))
     assert bad["grade"] == "U" and "stale_quote" in bad["reason"]
 
 
@@ -347,6 +348,25 @@ def test_outside_and_missing_quote_attributes():
     assert missing["front"] == "?" and missing["grade"] == "U"
     assert "NO QUOTE" in missing["attributes"]
     assert missing["position"] == "NO_QUOTE_OR_INVALID"
+
+
+def test_quote_index_matches_linear_scan_including_ties_and_shuffle():
+    import random
+    rng = random.Random(453)
+    for _ in range(200):
+        n = rng.randint(0, 40)
+        quotes = []
+        base = ns_at("10:00:00.000")
+        for i in range(n):
+            stamp = base + rng.randint(0, 20) * 1_000_000
+            quotes.append({"t": pd.Timestamp(stamp, tz="UTC").isoformat(), "bp": 100 + i, "ap": 101 + i, "i": i})
+        if rng.random() < 0.5:
+            rng.shuffle(quotes)
+        index = dp.QuoteIndex(quotes)
+        for trade in (base - 1, base, base + 5_000_000, base + 20_000_000, base + 21_000_000):
+            old = dp.latest_prior_quote_linear(quotes, trade)
+            new = index.latest_before(trade)
+            assert (old is None and new is None) or (old is new) or (old == new)
 
 
 def test_quote_price_time_size_stay_paired():

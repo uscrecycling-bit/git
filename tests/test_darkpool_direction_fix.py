@@ -236,7 +236,8 @@ def test_flow_chart_ignores_prints_below_1m():
 
 def test_html_dark_list_filters_and_no_unknown_total_column():
     html = (ROOT / "scripts" / "live_window.html").read_text(encoding="utf-8")
-    assert "darkDir(r)!=='unk'||!!(r.dark||{}).delayed" in html
+    assert "darkDir(r)!=='unk'||!!(r.dark||{}).delayed" not in html
+    assert "d-mid" in html and "价差外" in html
     assert "异常大单" in html and "总额" in html and 'tbody id="dt"' in html
     assert "money0(b.mid+b.unk+(b.combo||0))" not in html.split("const totDark=")[1].split("function darkRows")[0]
 

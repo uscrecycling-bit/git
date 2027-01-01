@@ -30,6 +30,7 @@ def test_store_skips_sub_million_and_does_not_overwrite(tmp_path):
     assert agg["SPY"]["n"] == 2
     assert agg["SPY"]["?"] == 1_500_000
     assert agg["SPY"]["unk_share"] == 1_500_000 / 3_500_000
+    assert agg["SPY"]["U"] == 1_500_000
 
 
 def test_estimate_reports_requests_and_disk():

@@ -64,6 +64,7 @@ def test_after_close_gate_and_intraday_off(capsys):
     ny = ZoneInfo("America/New_York")
     assert bf.after_close_ready(datetime(2026, 12, 31, 16, 19, tzinfo=ny)) is False
     assert bf.after_close_ready(datetime(2026, 12, 31, 16, 20, tzinfo=ny)) is True
+    assert bf.after_close_ready(datetime(2026, 12, 31, 16, 20, tzinfo=ny), trading_day=False) is False
     assert bf.main(["--intraday", "--offline"]) == 0
     assert "默认关闭" in capsys.readouterr().out
     assert bf.main(["--after-close", "--offline"]) in (0,)

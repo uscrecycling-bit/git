@@ -23,6 +23,8 @@ from quant_lab import alpaca_data as ad  # noqa: E402
 from quant_lab.dpim_labels import day_counts, merge_labels, print_key  # noqa: E402
 from quant_lab import dpim_store  # noqa: E402
 from quant_lab.dpim_resolve import (  # noqa: E402
+    QuoteIndex,
+    acquire_dark_budget,
     classify_row,
     fetch_quotes_window,
     fetch_trades_window,
@@ -36,14 +38,37 @@ AFTER_CLOSE_HOUR = 16
 AFTER_CLOSE_MINUTE = 20
 
 
-def after_close_ready(now: datetime | None = None) -> bool:
-    """Weekday after 16:20 ET, or any time on a later calendar day for past sessions."""
+def after_close_ready(now: datetime | None = None, *, trading_day: bool = True) -> bool:
+    """True only on a trading day at or after 16:20 America/New_York."""
+    if not trading_day:
+        return False
     now = now or datetime.now(NY)
     if now.tzinfo is None:
         now = now.replace(tzinfo=NY)
     else:
         now = now.astimezone(NY)
     return (now.hour, now.minute) >= (AFTER_CLOSE_HOUR, AFTER_CLOSE_MINUTE)
+
+
+def trading_days(start: str, end: str) -> list[str]:
+    """NYSE sessions from start through end, newest first. Falls back to weekdays if the calendar is unavailable."""
+    from quant_lab import sip_sessions as ss
+    try:
+        sched = ss.session_schedule(start, end)
+        days = sorted({str(pd_day.date()) if hasattr(pd_day, "date") else str(pd_day)[:10] for pd_day in sched}, reverse=True)
+        if days:
+            return days
+    except Exception:  # noqa: BLE001
+        pass
+    import pandas as pd
+    cur = pd.Timestamp(end)
+    first = pd.Timestamp(start)
+    out = []
+    while cur >= first:
+        if int(cur.weekday()) < 5:
+            out.append(str(cur.date()))
+        cur -= pd.Timedelta(days=1)
+    return out
 
 
 def _iter_dark_rows(data_root: Path):
@@ -95,12 +120,15 @@ def _label_row(row: dict, quotes, trades) -> dict:
     }
 
 
-def backfill(data_root: Path, labels: Path, *, allow_network: bool, now_ns: int | None = None) -> dict:
+def backfill(data_root: Path, labels: Path, *, allow_network: bool, now_ns: int | None = None,
+             days: list[str] | None = None) -> dict:
     by_day: dict[str, list[dict]] = {}
     skipped_recent = 0
     for day, row in _iter_dark_rows(data_root):
         money = float(row.get("money") or 0)
         if money < 1_000_000:
+            continue
+        if days and day not in days:
             continue
         if not sip_history_ready(row.get("ns"), now_ns=now_ns):
             skipped_recent += 1
@@ -109,22 +137,13 @@ def backfill(data_root: Path, labels: Path, *, allow_network: bool, now_ns: int 
 
     written = 0
     report = []
-    for day, rows in sorted(by_day.items()):
-        quotes_by = {}
-        trades_by = {}
-        if allow_network and ad.has_keys():
-            symbols = sorted({str(r.get("ticker") or "").upper() for r in rows if r.get("ticker")})
-            for symbol in symbols:
-                nss = [int(r["ns"]) for r in rows if str(r.get("ticker") or "").upper() == symbol and r.get("ns") is not None]
-                if not nss:
-                    continue
-                quotes_by[symbol] = fetch_quotes_window(symbol, min(nss) - 2_000_000_000, max(nss))
-                trades_by[symbol] = fetch_trades_window(symbol, min(nss) - 300_000_000_000, max(nss) + 1)
-        labeled = []
+    for day, rows in sorted(by_day.items(), reverse=True):
+        by_sym: dict[str, list[dict]] = {}
         for row in rows:
-            symbol = str(row.get("ticker") or "").upper()
-            labeled.append(_label_row(row, quotes_by.get(symbol), trades_by.get(symbol)))
-        written += merge_labels(labels, day, labeled)
+            by_sym.setdefault(str(row.get("ticker") or "").upper(), []).append(row)
+        for symbol, group in by_sym.items():
+            labeled = _label_group(symbol, group, allow_network=allow_network and ad.has_keys())
+            written += merge_labels(labels, day, labeled)
         report.append(day_counts(labels, day))
     return {"written": written, "skipped_recent": skipped_recent, "days": report, "network": bool(allow_network and ad.has_keys())}
 
@@ -137,29 +156,92 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--after-close", action="store_true", help="primary path: full pass from 16:20 ET")
     p.add_argument("--intraday", action="store_true", help="optional 15-minute lag pass; off unless asked")
     p.add_argument("--force", action="store_true", help="run after-close pass before 16:20 ET")
+    p.add_argument("--day", default="", help="one session YYYY-MM-DD")
+    p.add_argument("--from", dest="date_from", default="", help="first session YYYY-MM-DD")
+    p.add_argument("--to", dest="date_to", default="", help="last session YYYY-MM-DD")
     args = p.parse_args(argv)
     if args.intraday and not args.after_close:
         print("盘中滚动回补默认关闭。盘后请用 --after-close。")
         return 0
-    if args.after_close and not args.force and not after_close_ready():
+    days_preview = _requested_days(args)
+    today = datetime.now(NY).date().isoformat()
+    historical = bool(days_preview) and all(day < today for day in days_preview)
+    if args.after_close and not args.force and not historical and not after_close_ready():
         print("未到美东 16:20，盘后全量回补先不跑。")
         return 0
     if not args.after_close and not args.force:
         print("主路径是盘后全量。请加 --after-close（16:20 ET 之后），或 --force。")
         return 0
-    got = backfill(Path(args.data_root), Path(args.labels), allow_network=not args.offline)
+    days = _requested_days(args)
+    got = backfill(Path(args.data_root), Path(args.labels), allow_network=not args.offline, days=days)
     store = Path(args.data_root) / "dpim_store"
-    fetched = fetch_all_dark_day(store, allow_network=not args.offline)
+    fetched = [fetch_all_dark_day(store, allow_network=not args.offline, day=day) for day in days]
     print(json.dumps({"written": got["written"], "skipped_recent": got["skipped_recent"],
                       "network": got["network"], "days": got["days"],
-                      "all_prints": fetched, "estimate": dpim_store.estimate_day()}, ensure_ascii=False))
+                      "sessions": days, "prints": fetched, "estimate": dpim_store.estimate_day()}, ensure_ascii=False))
     return 0
 
 
-def fetch_all_dark_day(store: Path, *, allow_network: bool, day: str | None = None) -> dict:
-    """After close: pull every exchange-D print for the watchlist and label it. Merge-only sqlite."""
+def _requested_days(args) -> list[str]:
     import pandas as pd
-    from quant_lab.dpim_resolve import classify_row, fetch_quotes_window, sip_history_ready
+    if args.day:
+        return [args.day[:10]]
+    end = (args.date_to or str(pd.Timestamp.now(tz=ad.NY).date()))[:10]
+    start = (args.date_from or end)[:10]
+    return trading_days(start, end)
+
+
+CHUNK_NS = 10 * 60 * 1_000_000_000
+QUOTE_LOOKBACK_NS = int(1.5 * 1_000_000_000)
+TRADE_LOOKBACK_NS = 300 * 1_000_000_000
+
+
+def _label_group(symbol: str, rows: list[dict], *, allow_network: bool) -> list[dict]:
+    rows = sorted(rows, key=lambda r: int(r.get("ns") or 0))
+    if not allow_network or not rows:
+        return [_label_row(row, None, None) for row in rows]
+    out = []
+    i = 0
+    while i < len(rows):
+        start_ns = int(rows[i]["ns"])
+        end_ns = start_ns + CHUNK_NS
+        chunk = []
+        while i < len(rows) and int(rows[i]["ns"]) < end_ns:
+            chunk.append(rows[i])
+            i += 1
+        quotes = fetch_quotes_window(symbol, start_ns - QUOTE_LOOKBACK_NS - 1_000_000_000, end_ns)
+        trades = fetch_trades_window(symbol, start_ns - TRADE_LOOKBACK_NS, end_ns + 1)
+        index = QuoteIndex(quotes)
+        for row in chunk:
+            out.append(_label_row(row, index, trades))
+        del quotes, trades, index
+    return out
+
+
+def _progress_path(store: Path, day: str) -> Path:
+    return Path(store) / f"{day}.progress.json"
+
+
+def _load_done(store: Path, day: str) -> set[str]:
+    path = _progress_path(store, day)
+    if not path.is_file():
+        return set()
+    try:
+        return set(json.loads(path.read_text(encoding="utf-8")).get("done") or [])
+    except Exception:  # noqa: BLE001
+        return set()
+
+
+def _mark_done(store: Path, day: str, symbol: str) -> None:
+    store = Path(store)
+    store.mkdir(parents=True, exist_ok=True)
+    done = sorted(_load_done(store, day) | {symbol})
+    _progress_path(store, day).write_text(json.dumps({"done": done}), encoding="utf-8")
+
+
+def fetch_all_dark_day(store: Path, *, allow_network: bool, day: str | None = None) -> dict:
+    """After close: scan trades, keep only >= $1M exchange-D prints, label, merge. Resumable per symbol."""
+    import pandas as pd
 
     day = day or str(pd.Timestamp.now(tz=ad.NY).date())
     if not allow_network or not ad.has_keys():
@@ -167,40 +249,40 @@ def fetch_all_dark_day(store: Path, *, allow_network: bool, day: str | None = No
     start = pd.Timestamp(f"{day} 04:00", tz=ad.NY)
     end = pd.Timestamp(f"{day} 20:00", tz=ad.NY)
     stored = 0
+    done = _load_done(store, day)
     for symbol in WATCH:
-        params = {"start": ad._iso(start), "end": ad._iso(end), "limit": 10000, "feed": "sip"}
-        prints = []
-        from quant_lab.dpim_resolve import acquire_dark_budget
-        acquire_dark_budget()
-        for page in ad._paged(f"{ad.BASE}/{symbol}/trades", params, "trades"):
-            for tr in page or []:
-                if tr.get("x") != ad.OFF_EXCHANGE:
-                    continue
-                if str(tr.get("u") or "").lower() in ("canceled", "cancelled", "incorrect", "corrected"):
-                    continue
-                ts = pd.Timestamp(tr["t"])
-                ns = int(ts.tz_convert("UTC").value)
-                if not sip_history_ready(ns):
-                    continue
-                price, size = float(tr["p"]), float(tr["s"])
-                if price * size < 1_000_000:
-                    continue
-                prints.append({"symbol": symbol, "ticker": symbol, "ns": ns, "price": price, "size": size,
-                               "notional": price * size, "conditions": tr.get("c") or [],
-                               "trade_id": str(tr.get("i") or ""), "when": ""})
-        if not prints:
+        if symbol in done:
             continue
-        quotes = fetch_quotes_window(symbol, min(p["ns"] for p in prints) - 2_000_000_000, max(p["ns"] for p in prints))
-        labeled = []
-        for row in prints:
-            got = classify_row(row, quotes=quotes, trades=None)
-            front = got.get("front") or "?"
-            if got.get("position") in ("NO_QUOTE_OR_INVALID", "") or "missing_quote" in str(got.get("reason") or ""):
-                front = "?"
-            labeled.append(row | {"front": front, "grade": got.get("grade") or "U", "side": got.get("side") or 0,
-                                  "position": got.get("position") or "", "reason": got.get("reason") or "",
-                                  "conditions": "".join(row.get("conditions") or [])})
-        stored += dpim_store.merge_prints(store, day, labeled)
+        prints = []
+        cursor = start
+        while cursor < end:
+            nxt = min(cursor + pd.Timedelta(minutes=10), end)
+            acquire_dark_budget()
+            params = {"start": ad._iso(cursor), "end": ad._iso(nxt), "limit": 10000, "feed": "sip"}
+            chunk_prints = []
+            for page in ad._paged(f"{ad.BASE}/{symbol}/trades", params, "trades"):
+                for tr in page or []:
+                    if tr.get("x") != ad.OFF_EXCHANGE:
+                        continue
+                    if str(tr.get("u") or "").lower() in ("canceled", "cancelled", "incorrect", "corrected"):
+                        continue
+                    ts = pd.Timestamp(tr["t"])
+                    ns = int(ts.tz_convert("UTC").value)
+                    if not sip_history_ready(ns):
+                        continue
+                    price, size = float(tr["p"]), float(tr["s"])
+                    if price * size < 1_000_000:
+                        continue
+                    chunk_prints.append({"symbol": symbol, "ticker": symbol, "ns": ns, "price": price, "size": size,
+                                         "notional": price * size, "conditions": tr.get("c") or [],
+                                         "trade_id": str(tr.get("i") or ""), "when": ""})
+            if chunk_prints:
+                labeled = _label_group(symbol, chunk_prints, allow_network=True)
+                for row in labeled:
+                    row["conditions"] = row.get("conditions") if isinstance(row.get("conditions"), str) else "".join(row.get("conditions") or [])
+                stored += dpim_store.merge_prints(store, day, labeled)
+            cursor = nxt
+        _mark_done(store, day, symbol)
     return {"day": day, "stored": stored, "aggregates": dpim_store.aggregates(store, day)}
 
 

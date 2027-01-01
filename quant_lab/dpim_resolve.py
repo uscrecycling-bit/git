@@ -1,6 +1,6 @@
 """DPIM V2.0 暗池逐笔方向：按需 / 盘后影子分类。观察用，0 票，PRODUCTION_WEIGHT = 0.0。
 
-不改实时录制、不改看板、不改正式权重。报价必须严格早于成交，年龄 ≤ 1000 ms；
+不改实时录制、不改看板、不改正式权重。报价必须严格早于成交，年龄 ≤ 1500 ms；
 缺时戳、等时、未来、陈旧、锁盘、交叉、特殊条件、盘后一律不认证方向。
 缺历史数据标未知，不强行给买卖。不构成投资建议。
 """
@@ -12,6 +12,7 @@ import time
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 
 from quant_lab import alpaca_data as ad
@@ -19,7 +20,7 @@ from quant_lab import alpaca_data as ad
 PRODUCTION_WEIGHT = 0.0
 SHADOW_FLAG = "SQRC_DPIM_SHADOW"
 SIP_LAG_S = 15 * 60
-SHADOW_MAX_AGE_MS = 1000.0
+SHADOW_MAX_AGE_MS = 1500.0  # #401：成交前 1.5 秒内的报价
 
 
 def shadow_enabled() -> bool:
@@ -34,8 +35,8 @@ def acquire_dark_budget() -> None:
         return
     except ImportError:
         pass
-    wait = float(getattr(ad, "MIN_INTERVAL", 0.32))
-    time.sleep(max(0.0, min(wait, 0.34)))
+    # 没有 #459 共享预算时，至少 0.65 秒一次，约每分钟 92 次，给看盘留余量。
+    time.sleep(0.65)
 
 
 def sip_history_ready(trade_ns: int | None, now_ns: int | None = None) -> bool:
@@ -292,8 +293,8 @@ def _quote_fields(q: dict | None) -> tuple:
     return bid, ask, ts, bs, az
 
 
-def latest_prior_quote(quotes: list[dict], trade_ns: int) -> dict | None:
-    """Latest quote with quote_ts < trade_ns. Does not skip locked/crossed to favour a side."""
+def latest_prior_quote_linear(quotes: list[dict], trade_ns: int) -> dict | None:
+    """Reference scan. Same tie rule as QuoteIndex: equal timestamps keep the earliest list item."""
     best = None
     best_ns = None
     for q in quotes or []:
@@ -303,6 +304,51 @@ def latest_prior_quote(quotes: list[dict], trade_ns: int) -> dict | None:
         if best_ns is None or qn > best_ns:
             best, best_ns = q, qn
     return best
+
+
+class QuoteIndex:
+    """Parse each quote timestamp once. Lookup is searchsorted, not a per-print scan."""
+
+    def __init__(self, quotes: list[dict] | None):
+        self.quotes = list(quotes or [])
+        parsed = []
+        keep = []
+        for i, q in enumerate(self.quotes):
+            ns = to_ns(q.get("t", q.get("quote_ts")))
+            if ns is None:
+                continue
+            parsed.append(int(ns))
+            keep.append(i)
+        ns_arr = np.asarray(parsed, dtype=np.int64)
+        idx_arr = np.asarray(keep, dtype=np.int64)
+        if len(ns_arr) and np.any(ns_arr[1:] < ns_arr[:-1]):
+            order = np.argsort(ns_arr, kind="stable")
+            ns_arr = ns_arr[order]
+            idx_arr = idx_arr[order]
+        self.ns = ns_arr
+        self.idx = idx_arr
+
+    def latest_before(self, trade_ns: int) -> dict | None:
+        if trade_ns is None or len(self.ns) == 0:
+            return None
+        pos = int(np.searchsorted(self.ns, int(trade_ns), side="left")) - 1
+        if pos < 0:
+            return None
+        best_ns = int(self.ns[pos])
+        best_i = int(self.idx[pos])
+        j = pos - 1
+        while j >= 0 and int(self.ns[j]) == best_ns:
+            if int(self.idx[j]) < best_i:
+                best_i = int(self.idx[j])
+            j -= 1
+        return self.quotes[best_i]
+
+
+def latest_prior_quote(quotes, trade_ns: int) -> dict | None:
+    """Latest quote with quote_ts < trade_ns. Does not skip locked/crossed to favour a side."""
+    if isinstance(quotes, QuoteIndex):
+        return quotes.latest_before(trade_ns)
+    return QuoteIndex(quotes).latest_before(trade_ns)
 
 
 def causal_quote_status(trade_ns, quote_ts, bid, ask, max_age_ms: float = SHADOW_MAX_AGE_MS) -> dict:

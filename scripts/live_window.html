@@ -82,6 +82,10 @@ tr.on td,tr.dsum.on td,tr.osum.on td{background:#182231}
 #d tr.drow.d-sell>td.dc,#d tr.drow.d-sell>td:first-child{border-left:4px solid var(--bear)}
 #d tr.drow.d-buy>td.dc{border-left-color:var(--bull)}
 #d tr.drow.d-sell>td.dc{border-left-color:var(--bear)}
+#d tr.drow.d-mid>td{background:#2a2f36;color:#d1d5db}
+#d tr.drow.d-unk>td{background:#1f1f23}
+.sb.mid{color:#f3f4f6;background:#6b7280}
+.sb.unk{color:#fafafa;background:#3f3f46;border:1px dashed #d4d4d8}
 .fp{display:inline-block;padding:0 6px;border-radius:4px;font-size:11px;line-height:1.65;font-weight:600;border:1px solid #334155;background:#151b23;color:#cbd5e1;white-space:nowrap;margin-right:3px}
 .fp.exec{border-color:#334155;color:#cbd5e1;background:#151b23}
 .fp.ask{border-color:#15803d;color:#4ade80;background:#0c2216}
@@ -1064,7 +1068,7 @@ function draw(s,fresh){
  const y=s.now&&s.day.slice(0,4);
  const oRows=order(s.options.filter(keep));if($('qcount'))$('qcount').textContent=oRows.length?('共 '+oRows.length+' 笔'):'';if($('on'))$('on').textContent=oRows.length?('共 '+oRows.length+' 笔'):'';
  const darkFloor=Number(s.dark_unusual_min)||1e7;
- const dRows=order(s.dark.filter(r=>(!only||r.ultra)&&mine(r.ticker)&&Number(r.money)>=1e6&&(darkDir(r)!=='unk'||!!(r.dark||{}).delayed)&&(!darkBig||Number(r.money)>=darkFloor)));if($('dcount'))$('dcount').textContent=dRows.length?('共 '+dRows.length+' 笔'):'';if($('dn'))$('dn').textContent=dRows.length?('共 '+dRows.length+' 笔'):'';
+ const dRows=order(s.dark.filter(r=>(!only||r.ultra)&&mine(r.ticker)&&Number(r.money)>=1e6&&(!darkBig||Number(r.money)>=darkFloor)));if($('dcount'))$('dcount').textContent=dRows.length?('共 '+dRows.length+' 笔'):'';if($('dn'))$('dn').textContent=dRows.length?('共 '+dRows.length+' 笔'):'';
  if(pspActive())pspQueue(oRows,dRows);else{fillTape('o',oRows,optItem,fresh);fillTape('d',dRows,darkItem,fresh)}
  const otRows=s.option_total.filter(b=>mine(b.ticker)&&!(!pick&&IDX.has(String(b.ticker).toUpperCase()))).slice().sort((a,b)=>((Number(b.bull)||0)-(Number(b.bear)||0))-((Number(a.bull)||0)-(Number(a.bear)||0)));fill('ot',otRows,topRows);$('ot').closest('.sum').hidden=!otRows.length;badge();const dtRows=(s.dark_total||[]).filter(b=>mine(b.ticker)&&(Number(b.n)||0)>0).slice().sort((a,b)=>(Number(b.n)||0)-(Number(a.n)||0)||(Number(b.money)||0)-(Number(a.money)||0));fill('dt',dtRows,darkRows);$('dt').closest('.sum').hidden=!dtRows.length;drawWalls(s);drawFlow(s);drawTop5(s);drawOIChange(s);drawMarket(s);drawDarkFlow(s);
  $('on').textContent=(s.option_live?'':s.option_day?s.option_day.slice(5)+' 收盘 ':'')+(s.option_ready?'':'正在读取… ')+(s.errors.includes('期权')||s.errors.includes('合约名单')?'⚠️ 部分没读到 ':'')+(s.errors.includes('方向补录')||s.errors.includes('私库对账')?'⚠️ 没和 GitHub 对上，自动重试 ':'')+(s.option_sync&&!s.option_live?'✓ '+s.option_sync:'')+(s.lag&&s.option_live?'从成交到这里约 '+s.lag+' 秒':'');
@@ -1191,7 +1195,8 @@ tick();
 
 // ---------- GB43: 暗池 BUY / SELL / ? 行与暗池资金图（今日分时 / 每日记录）----------
 const DARKB={buy:'BUY',sell:'SELL',unk:'?'};
-function darkDir(r){const d=(r.dark||{}).dir;return d==='buy'||d==='sell'?d:'unk'}
+function darkDir(r){if(last&&last.dpim_shadow){const f=(r.dpim||{}).front;if(f==='BUY')return 'buy';if(f==='SELL')return 'sell';if(f==='MID')return 'mid';return 'unk'}const d=(r.dark||{}).dir;return d==='buy'||d==='sell'?d:'unk'}
+function darkWhy(r){const d=r.dpim||{},a=d.attributes||[],bits=[],why=String(d.reason||'')+' '+(r.when||'');if(a.includes('SPECIAL')||a.includes('BLOCK')||a.includes('VWAP')||a.includes('PRP')||why.includes('special'))bits.push('特殊条件');if(a.includes('AFTER HOURS')||/盘前|盘后|夜盘/.test(why))bits.push('盘前盘后');if(a.includes('STALE')||why.includes('stale'))bits.push('报价过时');if(a.includes('OUTSIDE')||d.grade==='X'||why.includes('outside'))bits.push('价差外');return bits.join('/')}
 function sessName(r){const w=String(r.when||'').trim();if(w==='夜盘'||w==='盘前'||w==='盘后'||w==='盘中')return w;return w||'盘中'}
 function tapeDate(){const d=histDay||(last&&(last.history_day||last.option_day||last.day))||'';if(/^\d{4}-\d{2}-\d{2}$/.test(d))return d;try{return new Date().toISOString().slice(0,10)}catch(e){return ''}}
 function darkItem(r,fresh,idx){
@@ -1202,9 +1207,9 @@ function darkItem(r,fresh,idx){
  tr.className='drow d-'+dir+(idx%2?' zeb':'')+(unusual?' unusual':'')+(r.ultra?' ultra':'')+(fresh.has('d'+r.id)?' new':'');
  tr.dataset.id=r.id;
  const tk=document.createElement('td');tk.append(tkLink(r.ticker));
- const side=document.createElement('td');const badge=el('span','sb '+(dir==='unk'?'unk':dir),DARKB[dir]);if(dir==='unk')badge.title=D.delayed||r.is_delayed?'Delayed · 方向不明':'方向不明';side.append(badge);
+ const side=document.createElement('td');const badge=el('span','sb '+(dir==='unk'?'unk':dir),dir==='mid'?'MID':DARKB[dir]||'?');if(dir==='unk'){const w=darkWhy(r);badge.title=w||(D.delayed||r.is_delayed?'Delayed · 方向不明':'方向不明');if(w)side.append(badge,el('span','late',w));else side.append(badge)}else side.append(badge);
  if(D.delayed||r.is_delayed)side.append(el('span','late','延'));
- const nom=dir==='buy'?'up':dir==='sell'?'down':'';
+ const nom=dir==='buy'?'up':dir==='sell'?'down':dir==='mid'?'mid':'';
  tr.append(el('td','tm',tapeClock(r.time)),tk,el('td','r num nom '+nom,D.amount||usdEn(r.money)),el('td','r num',r.price==null?'':Number(r.price).toFixed(2)),side);
  frag.append(tr);
  if(openId==='d'+r.id){const t=document.createElement('tr'),d=document.createElement('td');t.className='tk';d.colSpan=5;if(D.delayed||r.is_delayed)d.append(el('div','late','Delayed'));d.append(openNode);t.append(d);frag.append(t)}
@@ -1529,7 +1534,7 @@ function pspQueue(oRows,dRows){
 function pspFail(err){
  PSP.failed=true;PSP.ready=false;PSP.fallback=true;
  paintPspChrome();
- if(last){const oRows=order(last.options.filter(keep));fillTape('o',oRows,optItem,new Set());const darkFloor=Number(last.dark_unusual_min)||1e7;const dRows=order(last.dark.filter(r=>(!only||r.ultra)&&mine(r.ticker)&&Number(r.money)>=1e6&&(darkDir(r)!=='unk'||!!(r.dark||{}).delayed)&&(!darkBig||Number(r.money)>=darkFloor)));fillTape('d',dRows,darkItem,new Set())}
+ if(last){const oRows=order(last.options.filter(keep));fillTape('o',oRows,optItem,new Set());const darkFloor=Number(last.dark_unusual_min)||1e7;const dRows=order(last.dark.filter(r=>(!only||r.ultra)&&mine(r.ticker)&&Number(r.money)>=1e6&&(!darkBig||Number(r.money)>=darkFloor)));fillTape('d',dRows,darkItem,new Set())}
 }
 async function pspRestoreViews(){
  if(!pspActive())return;

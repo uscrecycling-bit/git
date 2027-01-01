@@ -116,12 +116,36 @@ def aggregates(folder: Path, day: str) -> list[dict]:
     for symbol, front, n, volume, notional in rows:
         item = by.setdefault(symbol, {"symbol": symbol, "n": 0, "notional": 0.0,
                                       "BUY": 0.0, "SELL": 0.0, "MID": 0.0, "?": 0.0,
-                                      "BUY_n": 0, "SELL_n": 0, "MID_n": 0, "?_n": 0})
+                                      "BUY_n": 0, "SELL_n": 0, "MID_n": 0, "?_n": 0,
+                                      "X": 0.0, "U": 0.0, "stale": 0.0,
+                                      "X_n": 0, "U_n": 0, "stale_n": 0})
         item["n"] += int(n)
         item["notional"] += float(notional or 0)
         if front in ("BUY", "SELL", "MID", "?"):
             item[front] += float(notional or 0)
             item[f"{front}_n"] += int(n)
+    con = sqlite3.connect(path)
+    try:
+        detail = con.execute(
+            "SELECT symbol, grade, reason, notional FROM prints WHERE front='?'"
+        ).fetchall()
+    finally:
+        con.close()
+    for symbol, grade, reason, notional in detail:
+        item = by.get(symbol)
+        if not item:
+            continue
+        money = float(notional or 0)
+        text = str(reason or "")
+        if "stale_quote" in text:
+            item["stale"] += money
+            item["stale_n"] += 1
+        elif grade == "X" or "outside_spread" in text or "special_condition" in text:
+            item["X"] += money
+            item["X_n"] += 1
+        else:
+            item["U"] += money
+            item["U_n"] += 1
     out = []
     for item in by.values():
         total = item["notional"] or 0.0

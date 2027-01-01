@@ -26,6 +26,10 @@ def test_html_four_front_labels_and_no_hidden_prints():
     assert "r.dpim" in HTML
     assert "tick↑" in HTML
     assert "AFTER HOURS" in HTML or "attributes" in HTML
+    assert "tg.MID" in HTML and "tr.MID" in HTML and "tr.UNK" in HTML
+    assert "特殊条件" in HTML and "盘前盘后" in HTML and "报价过时" in HTML and "价差外" in HTML
+    old = (ROOT / "scripts" / "live_window.html").read_text(encoding="utf-8")
+    assert "d-mid" in old and "d-unk" in old and "darkDir(r)!=='unk'" not in old
     assert "BUY/SELL/MID/?" in HTML
     assert "严格净额只计 A" in HTML
 
@@ -58,6 +62,9 @@ def test_data_lists_every_dark_print_including_unknown(monkeypatch):
     allow = set(lw.current_watchlist())
     visible_src = [r for r in watch if str(r.get("ticker") or "").upper() in allow]
     assert len(dark) == len(visible_src)
+    assert payload.get("dpim_shadow") is False
+    # ≥$1M 且方向不明的单必须出现，这一项不受 SQRC_DPIM_SHADOW 控制
+    assert any((r.get("dark") or {}).get("badge") == "?" or (r.get("dark") or {}).get("dir") not in ("buy", "sell") for r in dark)
 
 
 def test_totals_partition_buy_sell_mid_unknown_without_double_count():
