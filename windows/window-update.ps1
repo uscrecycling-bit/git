@@ -131,7 +131,7 @@ function Swap($from) {     # 保留 data\（每日资金流、暗池、OI 快照
 function Open-Quiet {     # 服务已装就 start；否则沿用原来的进程启动。间隔控制在几秒内。
     if (ServiceInstalled "SQRCWindow") {
         Start-Service -Name "SQRCWindow" -ErrorAction SilentlyContinue
-        if (ServiceInstalled "SQRCCrypto") { Start-Service -Name "SQRCCrypto" -ErrorAction SilentlyContinue }
+        if ($env:CRYPTO_RECORDER -in @("1", "true", "yes", "on") -and (ServiceInstalled "SQRCCrypto")) { Start-Service -Name "SQRCCrypto" -ErrorAction SilentlyContinue }
         foreach ($i in 1..40) { if (Up 8765) { return $true }; Start-Sleep -Milliseconds 250 }
         return $false
     }
@@ -166,6 +166,22 @@ Copy-Item $app "$app.old" -Recurse -Force
 if ($was) { Halt }
 Stop-CryptoRecorder
 Swap "$app.new"
+# Rewrite the installed service XML before the first restart so the new limits apply immediately.
+try {
+    $svcXml = "$Home2\services\SQRCWindow.xml"
+    $template = "$app\windows\winsw\SQRCWindow.xml"
+    $wrapper = "$app\windows\winsw-window.ps1"
+    if ((Test-Path $svcXml) -and (Test-Path $template)) {
+        $text = Get-Content $template -Raw -Encoding UTF8
+        $text = $text.Replace("__APP__", $app).Replace("__HOME__", $Home2).Replace("__LOGS__", "$Home2\logs").Replace("__WRAPPER__", $wrapper)
+        if ($text -notmatch "APCA_API_SECRET|APCA_API_KEY_ID\s*value=") {
+            Set-Content -Path $svcXml -Value $text -Encoding UTF8
+            Note "已在重启前更新 SQRCWindow.xml"
+        }
+    }
+} catch {
+    Note "服务配置没有在重启前更新，8765 继续尝试打开"
+}
 if ($was -and -not (Open-Quiet)) {
     Halt
     Stop-CryptoRecorder
@@ -196,11 +212,9 @@ Start-CryptoRecorder
 # Register the post-close cleanup task if missing. Dry-run until David re-runs setup with -Delete.
 # Failure must not stop 8765 or SQRC BOT.
 try {
-    if (-not (Get-ScheduledTask -TaskName "SQRC 收盘对账" -ErrorAction SilentlyContinue)) {
-        $recon = "$app\windows\reconcile-setup.ps1"
-        if (Test-Path $recon) {
-            & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $recon -Home2 $Home2 | Out-Null
-        }
+    $recon = "$app\windows\reconcile-setup.ps1"
+    if (Test-Path $recon) {
+        & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $recon -Home2 $Home2 | Out-Null
     }
 } catch {
     Note "收盘对账计划任务没有登记，8765 继续运行"
@@ -214,6 +228,14 @@ try {
     }
 } catch {
     Note "录制清理计划任务没有登记，8765 继续运行"
+}
+try {
+    $watch = "$app\windows\window-watchdog-setup.ps1"
+    if (Test-Path $watch) {
+        & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $watch -Home2 $Home2 | Out-Null
+    }
+} catch {
+    Note "看门狗计划任务没有登记，8765 继续运行"
 }
 Remove-Item "$app.new" -Recurse -Force -ErrorAction SilentlyContinue
 exit 0

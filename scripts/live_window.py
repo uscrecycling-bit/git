@@ -1764,7 +1764,11 @@ def refresh_walls_once() -> bool:
         from zoneinfo import ZoneInfo
         now = datetime.now(ZoneInfo("America/New_York"))
         hm = now.hour * 60 + now.minute
-        if now.weekday() >= 5 or not ((9 * 60 + 30) <= hm <= (16 * 60 + 15)):
+        scripts_dir = str(ROOT / "scripts")
+        if scripts_dir not in sys.path:
+            sys.path.append(scripts_dir)
+        from window_watchdog import market_hours
+        if not market_hours(now):
             return True
     except Exception:
         pass
@@ -2743,7 +2747,14 @@ def check(tape, minutes: float) -> int:
     return 0 if s["option_total"] and s["dark_total"] and s["index"] and not s["dark_ready"] else 1
 
 
+def _share_rate_budget() -> None:
+    home = os.environ.get("SQRC_HOME") or str(Path.home() / "sqrc")
+    os.environ.setdefault("SQRC_RATE_BUDGET_PATH", str(Path(home) / "logs" / "alpaca-rate-budget.json"))
+    os.environ.setdefault("APCA_REST_PER_MIN", "180")
+
+
 def main() -> int:
+    _share_rate_budget()
     ap = argparse.ArgumentParser()
     ap.add_argument("--demo", action="store_true")
     ap.add_argument("--check", type=float, default=0, metavar="分钟")

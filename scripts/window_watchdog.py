@@ -270,9 +270,13 @@ def graceful_stop(port: int, timeout: float = 12.0) -> bool:
         pass
     deadline = time.time() + timeout
     while time.time() < deadline:
-        status, _, _ = fetch_json(f"http://127.0.0.1:{port}/api/stream_health", timeout=1.0)
-        if status is None:
+        status, _, err = fetch_json(f"http://127.0.0.1:{port}/api/stream_health", timeout=3.0)
+        # A slow health reply is not proof the process exited. Only a refused
+        # connection means the window is gone.
+        if status is None and err in {"ConnectionRefusedError", "URLError"}:
             return True
+        if status is None:
+            continue
         time.sleep(0.3)
     return False
 
@@ -314,6 +318,16 @@ def restart_window(home: Path, port: int) -> str:
     """Restart through the normal launcher so keys and free-tier env are loaded. Never starts crypto."""
     app = home / "window"
     env_note = "CRYPTO_RECORDER=0"
+    if os.name == "nt":
+        try:
+            started = subprocess.run(
+                ["powershell.exe", "-NoProfile", "-Command", "Start-Service -Name SQRCWindow -ErrorAction Stop"],
+                capture_output=True, timeout=30,
+            )
+            if started.returncode == 0:
+                return "restart requested via SQRCWindow service"
+        except Exception:
+            pass
     launcher = app / "windows" / "winsw-window.ps1"
     if os.name == "nt" and launcher.is_file():
         subprocess.Popen(

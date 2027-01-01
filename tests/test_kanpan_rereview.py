@@ -176,7 +176,7 @@ def test_multi_leg_codes_and_cancels():
             "symbol": "GOOGL270219C00315000",
             "p": 5.65,
             "s": 22100,
-            "t": 1_798_722_340_000_000_000,
+            "t": 1_798_728_340_000_000_000,
             "c": "g",
             "i": "leg-g",
         }],
@@ -210,8 +210,8 @@ def test_reconcile_caps_end_and_does_not_load_quotes_for_small_prints(tmp_path, 
             calls["trade_windows"].append((kind, start, end))
             if kind == "stock":
                 return [
-                    {"symbol": "SPY", "p": 10.0, "s": 10, "t": 1_798_722_340_000_000_000, "x": "D", "i": "small"},
-                    {"symbol": "SPY", "p": 200.0, "s": 6000, "t": 1_798_722_340_000_000_000, "x": "D", "i": "big"},
+                    {"symbol": "SPY", "p": 10.0, "s": 10, "t": 1_798_728_340_000_000_000, "x": "D", "i": "small"},
+                    {"symbol": "SPY", "p": 200.0, "s": 6000, "t": 1_798_728_340_000_000_000, "x": "D", "i": "big"},
                 ]
             return []
 
@@ -228,6 +228,136 @@ def test_reconcile_caps_end_and_does_not_load_quotes_for_small_prints(tmp_path, 
     assert report["dark_candidates"] == 1
     assert calls["quotes"] == 1
     assert report["production_weight"] == 0.0
+
+
+def test_two_trade_ids_with_same_print_are_both_kept(tmp_path):
+    folder = tmp_path / "dark"
+    day = "2026-12-31"
+    first = {
+        "symbol": "SPY", "ticker": "SPY", "ns": 100, "execution_ts": 100,
+        "price": 10.0, "size": 100000, "trade_id": "a",
+    }
+    from quant_lab.live_record_io import append_day_records
+    append_day_records(folder, day, [first])
+    added = merge_missing(folder, day, [{**first, "trade_id": "b"}], dry_run=False)
+    assert added == 1
+
+
+def test_small_multileg_prints_do_not_request_quotes(tmp_path):
+    calls = {"quotes": 0}
+
+    class Adapter:
+        def historical_trades(self, symbols, start, end, *, kind="option"):
+            if kind != "option":
+                return []
+            return [{
+                "symbol": "GOOGL270219C00315000",
+                "p": 1.0, "s": 1, "t": 1_798_728_340_000_000_000,
+                "c": "g", "i": f"small-{start}",
+            }]
+
+        def historical_quotes(self, symbols, start, end, *, kind="option"):
+            calls["quotes"] += 1
+            return []
+
+        def option_contracts_for_underlyings(self, underlyings, day):
+            return ["GOOGL270219C00315000"]
+
+    report = reconcile_day("2026-12-31", tmp_path, ["GOOGL"], adapter=Adapter(), dry_run=True)
+    assert calls["quotes"] == 0
+    assert report["option_candidates"] == 0
+
+
+def test_free_tier_reconcile_skips_option_quotes(tmp_path, monkeypatch):
+    from quant_lab.alpaca_tier import mark_free, reset_for_tests
+    reset_for_tests()
+    mark_free("subscription does not permit querying OPRA data")
+    calls = {"option_quotes": 0}
+
+    class Adapter:
+        def historical_trades(self, symbols, start, end, *, kind="option"):
+            if kind == "option":
+                return [{
+                    "symbol": "GOOGL270219C00315000",
+                    "p": 5.65, "s": 22100, "t": 1_798_728_340_000_000_000, "i": "big-1",
+                }]
+            return []
+
+        def historical_quotes(self, symbols, start, end, *, kind="option"):
+            if kind == "option":
+                calls["option_quotes"] += 1
+            return []
+
+        def option_contracts_for_underlyings(self, underlyings, day):
+            return ["GOOGL270219C00315000"]
+
+    report = reconcile_day("2026-12-31", tmp_path, ["GOOGL"], adapter=Adapter(), dry_run=True)
+    assert calls["option_quotes"] == 0
+    assert report["option_candidates"] == 1
+    reset_for_tests()
+
+
+def test_reconcile_progress_resumes_by_hour(tmp_path):
+    seen = []
+
+    class Adapter:
+        def historical_trades(self, symbols, start, end, *, kind="option"):
+            seen.append((kind, str(start), str(end)))
+            return []
+
+        def historical_quotes(self, symbols, start, end, *, kind="option"):
+            return []
+
+        def option_contracts_for_underlyings(self, underlyings, day):
+            return ["SPY260102C00500000"]
+
+    progress = tmp_path / "reconcile" / "2026-12-31.progress"
+    progress.parent.mkdir(parents=True)
+    progress.write_text('{"option_done_until": "2026-12-31T15:00:00-05:00", "dark_done_until": "2026-12-31T19:00:00-05:00"}', encoding="utf-8")
+    reconcile_day("2026-12-31", tmp_path, ["SPY"], adapter=Adapter(), dry_run=True)
+    option_starts = [row[1] for row in seen if row[0] == "option"]
+    assert option_starts
+    assert all("15:00:00" in s or s > "2026-12-31 15:00:00" for s in option_starts)
+
+
+def test_dark_refresh_sees_hourly_shard(tmp_path):
+    tape = lt.Tape(["SPY"])
+    tape.dark_dir = tmp_path
+    tape.reset_stock(DAY, BOUNDS)
+    from quant_lab.live_record_io import append_day_records
+    ns = int(pd.Timestamp(f"{DAY} 10:00", tz=ad.NY).tz_convert("UTC").value)
+    append_day_records(tmp_path, DAY, [{
+        "ticker": "SPY", "symbol": "SPY", "ns": ns, "price": 100.0, "size": 20000,
+        "money": 2_000_000, "trade_id": "ext-1", "exchange": "D",
+    }])
+    loaded = tape.refresh_dark_if_files_changed()
+    assert loaded >= 1
+    assert any(r.get("trade_id") == "ext-1" for r in tape.dark.all())
+
+
+def test_snapshot_and_backfill_count_against_budget():
+    snap = (ROOT / "quant_lab" / "live_tape.py").read_text(encoding="utf-8")
+    body = snap.split("def fetch_opra_rest_snapshots", 1)[1].split("class RestSnapshotCache", 1)[0]
+    assert "acquire()" in body
+    backfill = (ROOT / "quant_lab" / "option_quote_backfill.py").read_text(encoding="utf-8")
+    assert "acquire()" in backfill.split("def _default_get", 1)[1].split("class QuoteBackfillService", 1)[0]
+    assert "DEFAULT_MAX_PER_MIN = 180" in backfill
+
+
+def test_reconcile_launcher_loads_keys_and_shared_budget():
+    text = (ROOT / "windows" / "reconcile-run.ps1").read_text(encoding="utf-8-sig")
+    assert "window-keys.xml" in text
+    assert "SQRC_RATE_BUDGET_PATH" in text
+    assert "SQRC_ALPACA_TIER" in text
+    setup = (ROOT / "windows" / "reconcile-setup.ps1").read_text(encoding="utf-8-sig")
+    assert "reconcile-run.ps1" in setup
+
+
+def test_update_script_does_not_start_crypto_service():
+    text = (ROOT / "windows" / "window-update.ps1").read_text(encoding="utf-8-sig")
+    open_quiet = text.split("function Open-Quiet", 1)[1].split("function ", 1)[0]
+    assert "CRYPTO_RECORDER" in open_quiet
+    assert "window-watchdog-setup.ps1" in text
 
 
 def test_shared_budget_file_caps_across_callers(tmp_path, monkeypatch):

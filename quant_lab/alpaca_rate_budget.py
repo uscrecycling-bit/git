@@ -174,7 +174,87 @@ class using_kind:
 
 
 def _shared_budget_path() -> str:
-    return os.environ.get("SQRC_RATE_BUDGET_PATH", "").strip()
+    raw = os.environ.get("SQRC_RATE_BUDGET_PATH", "").strip()
+    if raw:
+        return raw
+    if os.environ.get("SQRC_SHARED_RATE_BUDGET", "").strip().lower() in {"1", "true", "yes", "on"}:
+        home = os.environ.get("SQRC_HOME") or str(__import__("pathlib").Path.home() / "sqrc")
+        return str(__import__("pathlib").Path(home) / "logs" / "alpaca-rate-budget.json")
+    return ""
+
+
+class _ExclusiveFileLock:
+    """Cross-process exclusive lock. Windows uses msvcrt; elsewhere fcntl. Never continues unlocked."""
+
+    def __init__(self, path: str):
+        self.path = path
+        self.fh = None
+        self._excl_fd = None
+
+    def __enter__(self):
+        Path = __import__("pathlib").Path
+        Path(self.path).parent.mkdir(parents=True, exist_ok=True)
+        deadline = time.time() + 30.0
+        while True:
+            try:
+                self.fh = open(self.path, "a+b")
+                if os.name == "nt":
+                    import msvcrt
+                    self.fh.seek(0)
+                    msvcrt.locking(self.fh.fileno(), msvcrt.LK_NBLCK, 1)
+                else:
+                    import fcntl
+                    fcntl.flock(self.fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                return self
+            except OSError:
+                if self.fh is not None:
+                    try:
+                        self.fh.close()
+                    except Exception:
+                        pass
+                    self.fh = None
+                # Fallback exclusive create when the platform lock is unavailable.
+                excl = self.path + ".excl"
+                try:
+                    self._excl_fd = os.open(excl, os.O_CREAT | os.O_EXCL | os.O_RDWR)
+                    return self
+                except FileExistsError:
+                    try:
+                        age = time.time() - os.path.getmtime(excl)
+                        if age > 30:
+                            os.unlink(excl)
+                    except OSError:
+                        pass
+                if time.time() > deadline:
+                    raise TimeoutError("rate budget lock timeout")
+                time.sleep(0.02)
+
+    def __exit__(self, *exc):
+        if self.fh is not None:
+            try:
+                if os.name == "nt":
+                    import msvcrt
+                    self.fh.seek(0)
+                    msvcrt.locking(self.fh.fileno(), msvcrt.LK_UNLCK, 1)
+                else:
+                    import fcntl
+                    fcntl.flock(self.fh.fileno(), fcntl.LOCK_UN)
+            except Exception:
+                pass
+            try:
+                self.fh.close()
+            except Exception:
+                pass
+        if self._excl_fd is not None:
+            try:
+                os.close(self._excl_fd)
+            except Exception:
+                pass
+            try:
+                os.unlink(self.path + ".excl")
+            except OSError:
+                pass
+        return False
 
 
 def _shared_acquire(kind: str) -> None:
@@ -188,12 +268,7 @@ def _shared_acquire(kind: str) -> None:
     Path = __import__("pathlib").Path
     Path(path).parent.mkdir(parents=True, exist_ok=True)
     while True:
-        with open(lock_path, "a+", encoding="utf-8") as lockf:
-            try:
-                import fcntl
-                fcntl.flock(lockf.fileno(), fcntl.LOCK_EX)
-            except Exception:
-                pass
+        with _ExclusiveFileLock(lock_path):
             now = time.time()
             try:
                 recent = json.loads(Path(path).read_text(encoding="utf-8"))
@@ -202,7 +277,9 @@ def _shared_acquire(kind: str) -> None:
             recent = [t for t in recent if isinstance(t, (int, float)) and t > now - 60.0]
             if len(recent) < cap:
                 recent.append(now)
-                Path(path).write_text(json.dumps(recent), encoding="utf-8")
+                tmp = path + ".tmp"
+                Path(tmp).write_text(json.dumps(recent), encoding="utf-8")
+                os.replace(tmp, path)
                 return
             wait = max(0.05, 60.0 - (now - recent[0]) + 0.01)
         time.sleep(min(wait, 1.0))

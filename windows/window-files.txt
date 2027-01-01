@@ -85,6 +85,7 @@ windows/window.ps1
 windows/window-watchdog.ps1
 windows/window-watchdog-setup.ps1
 windows/reconcile-setup.ps1
+windows/reconcile-run.ps1
 windows/window-phone.ps1
 windows/window-update.ps1
 windows/window-files.txt

@@ -269,7 +269,8 @@ def index_ratio(ticker: str, day: str, etf: float) -> float:
     rough = INDEX_PROXY[ticker][1]
     exp = (pd.Timestamp(day) + pd.Timedelta(days=1), pd.Timestamp(day) + pd.Timedelta(days=7))
     pairs: dict[tuple, dict] = {}
-    params = {"feed": "opra", "limit": 1000, "expiration_date_gte": str(exp[0].date()), "expiration_date_lte": str(exp[1].date()),
+    from quant_lab.alpaca_tier import option_feed
+    params = {"feed": option_feed(), "limit": 1000, "expiration_date_gte": str(exp[0].date()), "expiration_date_lte": str(exp[1].date()),
               "strike_price_gte": etf * rough * 0.97, "strike_price_lte": etf * rough * 1.03}
     for root in ROOTS[ticker]:
         for page in ad._paged(f"{of.BASE}/snapshots/{root}", params, "snapshots", session()):

@@ -26,7 +26,7 @@ from quant_lab.ocim_v3.constants import PRODUCTION_WEIGHT
 
 DAY = "2026-12-31"
 # 2026-12-31 09:45:40 ET = 14:45:40 UTC
-NS = 1_798_722_340_000_000_000
+NS = 1_798_728_340_000_000_000  # 2026-12-31 09:45:40 ET
 
 
 class FakeAdapter:

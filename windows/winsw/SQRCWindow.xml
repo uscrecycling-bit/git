@@ -23,6 +23,7 @@
   <env name="PYTHONDONTWRITEBYTECODE" value="1"/>
   <env name="SQRC_ALPACA_TIER" value="free"/>
   <env name="APCA_REST_PER_MIN" value="180"/>
+  <env name="SQRC_SHARED_RATE_BUDGET" value="1"/>
   <env name="APCA_MIN_INTERVAL" value="0.34"/>
   <env name="LIVE_WINDOW_KEEP" value="1"/>
   <env name="SQRC_HOME" value="__HOME__"/>

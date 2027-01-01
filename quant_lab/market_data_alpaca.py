@@ -89,6 +89,13 @@ class AlpacaMarketDataAdapter:
         from quant_lab import alpaca_data as ad
         from quant_lab import live_monitor as lm
 
+        if kind != "stock":
+            try:
+                from quant_lab.alpaca_tier import is_free
+                if is_free():
+                    return []
+            except Exception:
+                pass
         acquire(KIND_RECONCILE)
         session = lm.session()
         out: list[dict] = []
@@ -98,8 +105,8 @@ class AlpacaMarketDataAdapter:
             for i in range(0, len(names), 100):
                 params = {
                     "symbols": ",".join(names[i:i + 100]),
-                    "start": ad._iso(start),
-                    "end": ad._iso(end),
+                    "start": ad._iso(start, micros=True),
+                    "end": ad._iso(end, micros=True),
                     "limit": 10000,
                     **extra,
                 }
@@ -111,8 +118,9 @@ class AlpacaMarketDataAdapter:
                             item["kind"] = kind
                             out.append(item)
         except Exception:
-            # Free-tier OPRA history may be unavailable. Callers must treat
+            # Free-tier option history may be unavailable. Callers must treat
             # missing quotes as direction '?' and never invent a side.
+            # Do not keep requesting after the first hard failure.
             return out
         return out
 
@@ -130,7 +138,9 @@ class AlpacaMarketDataAdapter:
             if not ticker:
                 continue
             got: list[str] = []
-            for feed in ("opra", "indicative"):
+            from quant_lab.alpaca_tier import is_free, option_feed
+            feeds = (option_feed(),) if is_free() else ("opra", "indicative")
+            for feed in feeds:
                 try:
                     chain = of.chain(ticker, day, session, feed=feed)
                 except Exception:

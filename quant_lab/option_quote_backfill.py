@@ -47,7 +47,7 @@ MASSIVE_QUOTES_URL = "https://api.massive.com/v3/quotes/{ticker}"
 
 DEFAULT_LAG_TOLERANCE_MS = 1000.0
 DEFAULT_QUEUE_MAX = 8000
-DEFAULT_MAX_PER_MIN = 3000  # safety cap, well under Alpaca 10,000 calls/min
+DEFAULT_MAX_PER_MIN = 180  # shared free-tier budget; never above the account cap
 DEFAULT_BATCH_MS = 250
 DEFAULT_PENDING_MS = 500
 DEFAULT_PENDING_MAX = 4000
@@ -337,6 +337,9 @@ class AlpacaLatestQuoteProvider:
         names = [str(s) for s in symbols if s]
         for i in range(0, len(names), ALPACA_BATCH):
             batch = names[i:i + ALPACA_BATCH]
+            if getter is not _default_get:
+                from quant_lab.alpaca_rate_budget import acquire
+                acquire()
             payload = getter(
                 ALPACA_LATEST_URL,
                 params={"symbols": ",".join(batch), "feed": __import__("quant_lab.alpaca_tier", fromlist=["option_feed"]).option_feed()},
@@ -363,7 +366,9 @@ class AlpacaLatestQuoteProvider:
 
 def _default_get(url, *, params=None, headers=None, timeout=4.0):
     import requests
+    from quant_lab.alpaca_rate_budget import acquire
 
+    acquire()
     response = requests.get(url, params=params, headers=headers or {}, timeout=timeout)
     response.raise_for_status()
     return response.json()

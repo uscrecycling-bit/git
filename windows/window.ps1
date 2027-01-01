@@ -31,6 +31,7 @@ if (-not (Up)) {
     if (-not $env:SQRC_ALPACA_TIER) { $env:SQRC_ALPACA_TIER = "free" }
     if ($env:SQRC_ALPACA_TIER -ne "free") { $env:APCA_REALTIME = "1" }
     if (-not $env:APCA_REST_PER_MIN) { $env:APCA_REST_PER_MIN = "180" }
+    if (-not $env:SQRC_RATE_BUDGET_PATH) { $env:SQRC_RATE_BUDGET_PATH = "$Home2\logs\alpaca-rate-budget.json" }
     if (-not $env:APCA_MIN_INTERVAL) { $env:APCA_MIN_INTERVAL = "0.34" }
     New-Item -ItemType Directory -Force "$Home2\logs" | Out-Null
     $a = @("`"$app\scripts\live_window.py`"")
