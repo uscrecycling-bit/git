@@ -2870,7 +2870,7 @@ def _run_trial_burst(source, data_root: Path, stop: threading.Event) -> None:
             if hasattr(tape, "restore_option_prints_from_ocim01"):
                 tape.restore_option_prints_from_ocim01()
             kick_data_snapshot()
-            time.sleep(0.08)
+            time.sleep(0.15)
         tape.replay_history = prev_replay
         dark_rows = amplify(packed["dark"], VOLUME_MULT)
         if hasattr(tape, "dark") and dark_rows:
@@ -2955,7 +2955,11 @@ def main() -> int:
                     source.hydrate_ocim01_quotes()
                     source.restore_option_prints_from_ocim01()
                 if source.day:
-                    source.load_dark_sidecar(source.day)
+                    loaded_dark = source.load_dark_sidecar(source.day)
+                    if not loaded_dark and source.dark_dir:
+                        for path in sorted(Path(source.dark_dir).glob("*.jsonl"), reverse=True):
+                            if source.load_dark_sidecar(path.stem[:10]):
+                                break
                 source.combine()
             except Exception:
                 pass

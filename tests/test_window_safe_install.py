@@ -30,6 +30,7 @@ def test_updater_script_is_a_real_gate():
     assert "Test-NyseTradingDay" in UPDATE
     assert "2027-01-01" in UPDATE
     assert "--trial" in UPDATE and "--burst" in UPDATE
+    assert "--demo" in UPDATE and "演示" in UPDATE
     assert "8766" in UPDATE
     assert "window-trial" in UPDATE or "trialData" in UPDATE
     assert "Copy-Item" in UPDATE

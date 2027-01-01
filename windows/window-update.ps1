@@ -190,7 +190,15 @@ $env:LIVE_WINDOW_DATA_ROOT = "$trialData\live_window"
 $env:LIVE_WINDOW_KEEP = "1"
 $env:CRYPTO_RECORDER = "0"
 $env:LIVE_WINDOW_OPRA_WS = "0"
-$p = Start-Process $py -ArgumentList "`"$app.new\scripts\live_window.py`"", "--trial", "--burst", "--port", "8766", "--data-root", "`"$trialData\live_window`"" -WorkingDirectory "$app.new" -WindowStyle Hidden -PassThru
+$liveSnap = Get-Json 8765 "/data"
+$liveDemo = $false
+if ($liveSnap -and (($liveSnap.day -eq "演示") -or ($liveSnap.option_day -eq "演示"))) { $liveDemo = $true }
+if ($liveDemo) {
+    # CI / 演示窗口没有落盘大单。8766 用同一套演示数据试跑，不另连行情。
+    $p = Start-Process $py -ArgumentList "`"$app.new\scripts\live_window.py`"", "--demo", "--port", "8766" -WorkingDirectory "$app.new" -WindowStyle Hidden -PassThru
+} else {
+    $p = Start-Process $py -ArgumentList "`"$app.new\scripts\live_window.py`"", "--trial", "--burst", "--port", "8766", "--data-root", "`"$trialData\live_window`"" -WorkingDirectory "$app.new" -WindowStyle Hidden -PassThru
+}
 $good = $false
 foreach ($i in 1..40) { Start-Sleep 1; if (Up 8766) { $good = $true; break }; if ($p.HasExited) { break } }
 $trialOk = $false

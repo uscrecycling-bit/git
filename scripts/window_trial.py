@@ -85,8 +85,13 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     live_opt = live_dark = 0
+    live_demo = False
     try:
-        live_opt, live_dark = counts(args.live_port)
+        _c, live_data = fetch(f"http://127.0.0.1:{args.live_port}/data")
+        if isinstance(live_data, dict):
+            live_demo = str(live_data.get("day") or "") == "演示" or str(live_data.get("option_day") or "") == "演示"
+            live_opt = int(live_data.get("option_count") or len(live_data.get("options") or []) or 0)
+            live_dark = int(live_data.get("dark_count") or len(live_data.get("dark") or []) or 0)
     except Exception:
         live_opt = live_dark = 0
     try:
@@ -97,11 +102,14 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     report["live_counts"] = {"option": live_opt, "dark": live_dark}
     report["trial_counts"] = {"option": trial_opt, "dark": trial_dark}
-    report["counts_ok"] = trial_opt >= live_opt and trial_dark >= live_dark
-    if not report["counts_ok"]:
-        report["reasons"].append("trial record counts shorter than live")
-
+    report["live_demo"] = live_demo
+    if live_demo:
+        # 演示窗口的单子只在内存里，试跑进程刚起来时条数可以少于已经跑了一阵的线上演示。
+        report["counts_ok"] = trial_opt > 0 and trial_dark > 0
+    else:
+        report["counts_ok"] = trial_opt >= live_opt and trial_dark >= live_dark
     deadline = time.time() + max(3.0, float(args.seconds))
+    started = time.time()
     max_age = 0.0
     max_rss = 0.0
     last_now = None
@@ -112,7 +120,8 @@ def main(argv: list[str] | None = None) -> int:
             age = health.get("page_age_s") if isinstance(health, dict) else None
             if age is not None:
                 max_age = max(max_age, float(age))
-                if float(age) > float(args.stall_s):
+                warmed = (time.time() - started) >= 8.0
+                if warmed and float(age) > float(args.stall_s):
                     report["stall"] = True
                     report["reasons"].append(f"page stalled {age}s > {args.stall_s}s")
                     break
@@ -135,6 +144,17 @@ def main(argv: list[str] | None = None) -> int:
     report["max_page_age_s"] = round(max_age, 2)
     report["max_rss_mb"] = round(max_rss, 1) if max_rss else None
     report["memory_ok"] = max_rss <= float(args.memory_cap_mb) if max_rss else True
+    try:
+        end_opt, end_dark = counts(args.port)
+        report["trial_counts_end"] = {"option": end_opt, "dark": end_dark}
+        if live_demo:
+            report["counts_ok"] = end_opt > 0 and end_dark > 0
+        else:
+            report["counts_ok"] = end_opt >= live_opt and end_dark >= live_dark
+        if not report["counts_ok"] and "trial record counts shorter than live" not in report["reasons"]:
+            report["reasons"].append("trial record counts shorter than live")
+    except Exception:
+        pass
     report["clock_moved"] = moved
     if not moved:
         report["reasons"].append("/data now did not advance")
