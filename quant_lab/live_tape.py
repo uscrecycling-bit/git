@@ -618,7 +618,7 @@ def fetch_opra_rest_snapshots(symbols: list[str], timeout: float = REST_SNAPSHOT
     sess = session or requests
     response = sess.get(
         f"{of.BASE}/snapshots",
-        params={"symbols": ",".join(names), "feed": "opra"},
+        params={"symbols": ",".join(names), "feed": __import__("quant_lab.alpaca_tier", fromlist=["option_feed"]).option_feed()},
         headers=ad._headers(),
         timeout=float(timeout),
     )
@@ -2047,7 +2047,8 @@ class Tape:
 
     # ---------- 期权 ----------
     def scan_chain(self, root: str) -> None:
-        got = of.chain(root, self.opt_day, lm.session(), feed="opra")
+        from quant_lab.alpaca_tier import option_feed
+        got = of.chain(root, self.opt_day, lm.session(), feed=option_feed())
         self.traded[root] = {c: v["premium"] for c, v in got.items()}
         self.volume |= {c: v["volume"] for c, v in got.items()}
         self.premium |= {c: v["premium"] for c, v in got.items() if v["premium"] >= of.BIG}
@@ -3084,7 +3085,8 @@ class Tape:
         return "\n".join(lines + ["偏买偏卖是推断；收盘后按收盘价成交的，颜色不可靠。"])
 
     def snap(self, symbols: list[str]) -> None:
-        r = lm.session().get(f"{of.BASE}/quotes/latest", params={"symbols": ",".join(symbols), "feed": "opra"}, headers=ad._headers(), timeout=5)
+        from quant_lab.alpaca_tier import option_feed
+        r = lm.session().get(f"{of.BASE}/quotes/latest", params={"symbols": ",".join(symbols), "feed": option_feed()}, headers=ad._headers(), timeout=5)
         r.raise_for_status()
         got = {}
         sizes = {}
@@ -4083,6 +4085,10 @@ class Tape:
         if not names:
             return
         symbol = names[0]
+        from quant_lab.alpaca_tier import is_free, sip_history_end
+        # Dark-pool / TRF prints are SIP. Free tier may only read SIP older than 15 minutes.
+        if is_free():
+            end = sip_history_end(end)
         params = {"symbols": symbol, "start": ad._iso(start), "end": ad._iso(end), "limit": 10000, "feed": "sip"}
         last_trade_at = None
         for page in ad._paged(f"{ad.BASE}/trades", params, "trades", lm.session()):
@@ -4592,6 +4598,28 @@ class Tape:
         self._dark_dirty = False
         return len(rows)
 
+    def refresh_ocim01_if_files_changed(self) -> int:
+        """Pick up rows another process appended to today's jsonl. Never truncates."""
+        if self.replay_history or not self.ocim01_dir or not self.opt_day:
+            return 0
+        book = self._ocim_disk_book()
+        if book is None:
+            return 0
+        from quant_lab.live_record_io import day_fingerprint
+
+        fingerprint = day_fingerprint(self.ocim01_dir, self.opt_day)
+        if fingerprint == getattr(self, "_ocim01_seen_fingerprint", None):
+            return 0
+        book._index_ready_day = None
+        book.rebuild_index()
+        loaded = book.load_large_from_index()
+        self._ocim01_loaded_day = None
+        restored = 0
+        if not self.replay_history:
+            restored = self.restore_option_prints_from_ocim01()
+        self._ocim01_seen_fingerprint = fingerprint
+        return max(loaded, restored)
+
     def persist_sidecars(self, force: bool = False) -> None:
         """Background JSONL writer. Never called from the /data request path."""
         with self._persist_lock:
@@ -4600,7 +4628,17 @@ class Tape:
             except Exception:
                 pass
             try:
+                self.refresh_ocim01_if_files_changed()
+            except Exception:
+                pass
+            try:
                 self.persist_ocim01_sidecar(force=force)
+            except Exception:
+                pass
+            try:
+                from quant_lab.live_record_io import day_fingerprint
+                if self.ocim01_dir and self.opt_day:
+                    self._ocim01_seen_fingerprint = day_fingerprint(self.ocim01_dir, self.opt_day)
             except Exception:
                 pass
             try:
@@ -4894,7 +4932,9 @@ class Tape:
 
     # ---------- 大盘和现价 ----------
     def refresh_index(self) -> None:
-        got = ad._get(f"{ad.BASE}/snapshots", {"symbols": ",".join(TOP), "feed": "sip"}, lm.session())
+        from quant_lab.alpaca_tier import iex_cap, stock_feed
+        names = iex_cap(list(TOP)) if stock_feed() == "iex" else list(TOP)
+        got = ad._get(f"{ad.BASE}/snapshots", {"symbols": ",".join(names), "feed": stock_feed()}, lm.session())
         rows = []
         for s in TOP:
             x = got.get(s) or {}
@@ -4957,9 +4997,11 @@ class Tape:
             if self.opt_day:
                 self.persist_nbbo_sidecar(force=True)
             self.reset_option(*option)
-        if not self.multi:
-            self.how = {k: str(v) for k, v in ad._get(f"{of.BASE}/meta/conditions/trade", {}, lm.session()).items()}
-            self.multi, self.void = of.condition_sets(self.how)
+        if not self.multi and (self.active() or self.option_live() or not self.how):
+            if self.active() or self.option_live() or not getattr(self, "_conditions_loaded", False):
+                self.how = {k: str(v) for k, v in ad._get(f"{of.BASE}/meta/conditions/trade", {}, lm.session()).items()}
+                self.multi, self.void = of.condition_sets(self.how)
+                self._conditions_loaded = True
 
     def active(self) -> bool:
         """股票在交易（含夜盘、盘前、盘后）。"""
@@ -4977,9 +5019,16 @@ class Tape:
                 n = 0
                 while not stop.is_set():
                     t0 = time.time()
+                    closed = not self.active() and not self.option_live()
+                    if closed and name not in {"准备"}:
+                        stop.wait(900.0)
+                        continue
                     self.guard(name, fn, n)
                     n += 1
-                    gap = every if self.active() or name in self.err else idle
+                    if closed:
+                        gap = 900.0
+                    else:
+                        gap = every if self.active() or name in self.err else idle
                     stop.wait(max(0.1, gap - (time.time() - t0)))
             threading.Thread(target=run, daemon=True).start()
 
@@ -5074,6 +5123,16 @@ class Tape:
                 self.quote_engine.start()
             except Exception:
                 pass
+        try:
+            from quant_lab.alpaca_tier import is_free
+            if is_free() and not self.replay_history:
+                from quant_lab.iex_live_stream import IexLiveStream
+                self.iex_stream = IexLiveStream()
+                self.iex_stream.set_symbols(self.snapshot_names()[0])
+                if self.active():
+                    self.iex_stream.start()
+        except Exception:
+            self.iex_stream = None
         loop("报价", 1, quotes)
         loop("链上报价", 2, lambda n: self.prewarm_chain())
         loop("暗池", STEP, dark, 600)
@@ -5095,21 +5154,32 @@ class Tape:
         return coverage_from_tape(self)
 
     def feed_status_text(self) -> str:
+        try:
+            from quant_lab.alpaca_tier import status as tier_status
+            tier = tier_status()
+            if tier.get("free_tier"):
+                base = "免费档 / 延迟行情（股票 IEX，期权 indicative，SIP 仅 15 分钟前）"
+            else:
+                base = ""
+        except Exception:
+            base = ""
         if not getattr(self, "_option_index_ok", True):
-            return "期权索引没读上，正在重试"
+            return (base + " · " if base else "") + "期权索引没读上，正在重试"
         engine = getattr(self, "quote_engine", None)
         stream = getattr(engine, "stream", None) if engine is not None else None
         err = str(getattr(stream, "last_error", "") or "")
         if getattr(stream, "entitlement_blocked", False) or "409" in err or "insufficient" in err.lower():
-            return "OPRA 权限不足（409），已停止热重连，改用 REST"
+            msg = "OPRA 权限不足（409），已停止热重连，改用 REST"
+            return (base + " · " + msg) if base else msg
         try:
             from quant_lab.alpaca_rate_budget import status_snapshot
             snap = status_snapshot()
             if int(snap.get("http_429") or 0) > 0 and time.time() - float(snap.get("last_429_at") or 0) < 120:
-                return "Alpaca 限流（429），已按免费档减速"
+                msg = "Alpaca 限流（429），已按免费档减速"
+                return (base + " · " + msg) if base else msg
         except Exception:
             pass
-        return ""
+        return base
 
     def stream_health(self, crypto: dict | None = None) -> dict:
         """Read-only feed counters. Does not rebuild /data or scan recording files."""
@@ -5125,10 +5195,12 @@ class Tape:
         payload["option_index_ok"] = bool(getattr(self, "_option_index_ok", True))
         payload["option_index_error"] = str(getattr(self, "_option_index_error", "") or "")
         payload["opt_day"] = self.opt_day
+        payload["option_day"] = self.opt_day
         try:
             from quant_lab.alpaca_rate_budget import status_snapshot
             payload["rate_budget"] = status_snapshot()
-            payload["rate_limited"] = int((payload["rate_budget"] or {}).get("http_429") or 0) > 0
+            last_429 = float((payload["rate_budget"] or {}).get("last_429_at") or 0)
+            payload["rate_limited"] = last_429 > 0 and (time.time() - last_429) <= 120.0
         except Exception:
             payload["rate_budget"] = {}
             payload["rate_limited"] = False
@@ -5141,6 +5213,11 @@ class Tape:
             or "insufficient" in last_error.lower()
         )
         payload["feed_status"] = self.feed_status_text()
+        try:
+            from quant_lab.alpaca_tier import status as tier_status
+            payload["alpaca_tier"] = tier_status()
+        except Exception:
+            payload["alpaca_tier"] = {}
         if engine is not None:
             stats = engine.coverage_stats()
             payload.update(stats)

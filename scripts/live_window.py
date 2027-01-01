@@ -26,7 +26,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT)]
-os.environ.setdefault("APCA_REALTIME", "1")
+if os.environ.get("SQRC_ALPACA_TIER", "").strip().lower() not in {"free", "basic", "iex"}:
+    os.environ.setdefault("APCA_REALTIME", "1")
 
 from quant_lab import live_monitor as lm  # noqa: E402
 from quant_lab import live_tape as lt  # noqa: E402

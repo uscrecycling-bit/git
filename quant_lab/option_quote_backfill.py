@@ -339,7 +339,7 @@ class AlpacaLatestQuoteProvider:
             batch = names[i:i + ALPACA_BATCH]
             payload = getter(
                 ALPACA_LATEST_URL,
-                params={"symbols": ",".join(batch), "feed": "opra"},
+                params={"symbols": ",".join(batch), "feed": __import__("quant_lab.alpaca_tier", fromlist=["option_feed"]).option_feed()},
                 headers=headers,
                 timeout=self.timeout,
             )

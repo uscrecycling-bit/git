@@ -20,6 +20,7 @@ KIND_RECONCILE = "reconcile"
 
 _LOCK = threading.Lock()
 _BUCKET: "AlpacaRateBudget | None" = None
+_KIND = threading.local()
 _STATUS = {
     "http_429": 0,
     "http_409": 0,
@@ -65,22 +66,32 @@ class AlpacaRateBudget:
         self.per_min = float(DEFAULT_PER_MIN if per_min is None else per_min)
         self.reserve_share = float(DEFAULT_DARK_RESERVE if reserve_share is None else reserve_share)
         self.rate = max(0.0, self.per_min) / 60.0
-        # Ten seconds of burst, never above the per-minute cap.
-        self.capacity = max(1.0, min(self.per_min, self.per_min / 6.0)) if self.per_min > 0 else 0.0
+        # Small burst only. A rolling 60s window is the hard cap so the first
+        # minute cannot spend capacity + one minute of refill (that was 210).
+        self.capacity = max(1.0, min(8.0, self.per_min / 20.0)) if self.per_min > 0 else 0.0
         self.tokens = self.capacity
-        self.reserve = self.capacity * min(0.9, max(0.0, self.reserve_share))
+        self.reserve_n = max(0.0, self.per_min * min(0.9, max(0.0, self.reserve_share)))
+        self.reserve = self.reserve_n
         self.updated = self.clock()
         self.lock = threading.Lock()
         self.acquired = 0
         self.waited_s = 0.0
+        self._recent: list[tuple[float, str]] = []
 
     def _refill_unlocked(self) -> None:
         now = self.clock()
         elapsed = max(0.0, now - self.updated)
         self.updated = now
+        cutoff = now - 60.0
+        self._recent = [(t, k) for t, k in self._recent if t > cutoff]
         if self.rate <= 0:
             return
         self.tokens = min(self.capacity, self.tokens + elapsed * self.rate)
+
+    def _window_count_unlocked(self, kind: str | None = None) -> int:
+        if kind is None:
+            return len(self._recent)
+        return sum(1 for _, k in self._recent if k == kind)
 
     def acquire(self, kind: str = KIND_LIVE, timeout: float | None = None) -> bool:
         if self.per_min <= 0:
@@ -90,14 +101,20 @@ class AlpacaRateBudget:
         while True:
             with self.lock:
                 self._refill_unlocked()
-                floor = self.reserve if kind == KIND_LIVE else 0.0
-                if self.tokens >= 1.0 + floor - 1e-9:
+                used = self._window_count_unlocked()
+                live_cap = max(0.0, self.per_min - self.reserve_n)
+                room = used < self.per_min and (kind != KIND_LIVE or self._window_count_unlocked(KIND_LIVE) < live_cap)
+                if room and self.tokens >= 1.0 - 1e-9:
                     self.tokens -= 1.0
                     self.acquired += 1
                     self.waited_s += waited
+                    self._recent.append((self.clock(), kind))
                     return True
-                need = (1.0 + floor) - self.tokens
-                wait = need / self.rate if self.rate > 0 else 0.05
+                wait = 0.05
+                if self._recent:
+                    wait = max(0.05, 60.0 - (self.clock() - self._recent[0][0]) + 0.01)
+                elif self.rate > 0:
+                    wait = max(0.05, (1.0 - self.tokens) / self.rate)
             if deadline is not None and self.clock() >= deadline:
                 return False
             step = min(max(wait, 0.001), 1.0)
@@ -131,6 +148,29 @@ def reset_budget_for_tests(bucket: AlpacaRateBudget | None = None) -> None:
     with _LOCK:
         _BUCKET = bucket
         _STATUS.update(http_429=0, http_409=0, last_429_at=0.0, last_409_at=0.0, last_error="")
+
+
+def current_kind() -> str:
+    return str(getattr(_KIND, "kind", "") or KIND_LIVE)
+
+
+def set_request_kind(kind: str | None) -> None:
+    _KIND.kind = kind
+
+
+class using_kind:
+    def __init__(self, kind: str):
+        self.kind = kind
+        self.prev = None
+
+    def __enter__(self):
+        self.prev = getattr(_KIND, "kind", None)
+        _KIND.kind = self.kind
+        return self
+
+    def __exit__(self, *exc):
+        _KIND.kind = self.prev
+        return False
 
 
 def acquire(kind: str = KIND_LIVE, timeout: float | None = None) -> bool:

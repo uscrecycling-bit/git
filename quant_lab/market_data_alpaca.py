@@ -114,7 +114,7 @@ class AlpacaMarketDataAdapter:
         return out
 
     def option_contracts_for_underlyings(self, underlyings: Iterable[str], day: str) -> list[str]:
-        """Best-effort contract list from the day's snapshots. Empty on failure."""
+        """Best-effort contract list. Free tier falls back from OPRA to indicative."""
         from quant_lab import alpaca_data as ad
         from quant_lab import live_monitor as lm
         from quant_lab import option_flow as of
@@ -122,24 +122,40 @@ class AlpacaMarketDataAdapter:
         acquire(KIND_RECONCILE)
         session = lm.session()
         found: list[str] = []
-        start = pd.Timestamp(f"{day} 09:30", tz=ad.NY)
-        end = pd.Timestamp(f"{day} 16:15", tz=ad.NY)
         for root in underlyings:
             ticker = str(root).strip().upper()
             if not ticker:
                 continue
-            try:
-                chain = of.chain(ticker, day, session, feed="opra")
-            except Exception:
-                chain = {}
-            if chain:
-                found.extend(chain)
-                continue
-            try:
-                params = {"feed": "opra", "limit": 1000}
-                page = ad._get(f"{of.BASE}/snapshots/{ticker}", params, session)
-                snaps = (page or {}).get("snapshots") or {}
-                found.extend(str(sym) for sym in snaps)
-            except Exception:
-                continue
+            got: list[str] = []
+            for feed in ("opra", "indicative"):
+                try:
+                    chain = of.chain(ticker, day, session, feed=feed)
+                except Exception:
+                    chain = {}
+                if chain:
+                    got.extend(chain)
+                    break
+                try:
+                    params = {"feed": feed, "limit": 1000}
+                    for page in ad._paged(f"{of.BASE}/snapshots/{ticker}", params, "snapshots", session):
+                        for sym, snap in (page or {}).items():
+                            if not of.parse(sym):
+                                continue
+                            bar = (snap or {}).get("dailyBar") or {}
+                            bar_day = ""
+                            if bar.get("t"):
+                                try:
+                                    bar_day = str(pd.Timestamp(bar["t"]).tz_convert(ad.NY).date())
+                                except Exception:
+                                    bar_day = ""
+                            # Keep the contract even when the snapshot daily bar is
+                            # not --day; historical trades are filtered by time later.
+                            if bar_day and bar_day != day and not bar.get("v"):
+                                continue
+                            got.append(str(sym))
+                    if got:
+                        break
+                except Exception:
+                    continue
+            found.extend(got)
         return list(dict.fromkeys(found))

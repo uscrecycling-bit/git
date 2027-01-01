@@ -17,7 +17,8 @@ import argparse
 import json
 import sys
 from bisect import bisect_right
-from datetime import datetime
+import os
+from datetime import datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -61,7 +62,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 def session_bounds(day: str):
     start = datetime.fromisoformat(f"{day}T09:30:00").replace(tzinfo=ET)
     end = datetime.fromisoformat(f"{day}T16:15:00").replace(tzinfo=ET)
-    dark_start = datetime.fromisoformat(f"{day}T04:00:00").replace(tzinfo=ET)
+    prev = (datetime.fromisoformat(f"{day}T00:00:00") - timedelta(days=1)).date().isoformat()
+    dark_start = datetime.fromisoformat(f"{prev}T20:00:00").replace(tzinfo=ET)
     dark_end = datetime.fromisoformat(f"{day}T20:00:00").replace(tzinfo=ET)
     return start, end, dark_start, dark_end
 
@@ -98,8 +100,11 @@ def existing_keys(directory: Path, day: str) -> set[tuple]:
         size = rec.get("size")
         if not symbol or ns is None or price is None or size is None:
             continue
-        keys.add(print_key(symbol, ns, price, size, trade_id_of(rec)))
-        keys.add(print_key(symbol, ns, price, size, ""))
+        tid = trade_id_of(rec)
+        if tid:
+            keys.add(("id", str(symbol), tid))
+        else:
+            keys.add(print_key(symbol, ns, price, size, ""))
     return keys
 
 
@@ -184,6 +189,184 @@ def option_right(symbol: str) -> str:
     return matched[3] if matched else ""
 
 
+def contracts_from_ocim01(directory: Path, day: str, underlyings: list[str]) -> list[str]:
+    allow = {str(x).upper() for x in underlyings}
+    found = []
+    if not directory.exists():
+        return found
+    for rec in iter_day_records(directory, day):
+        symbol = str(rec.get("symbol") or "")
+        if not symbol:
+            continue
+        root = option_underlying_of(symbol)
+        if root in allow or symbol[:4] in allow:
+            found.append(symbol)
+    return list(dict.fromkeys(found))
+
+
+NEUT_STRUCTURES = frozenset({
+    "STRADDLE", "STRANGLE", "CALENDAR", "BUTTERFLY", "CONDOR", "BOX", "IRON",
+})
+MULTI_CODES = frozenset({"f", "m", "n", "v", "w", "A", "B", "C", "D"})
+
+
+def trade_codes(trade: dict) -> set[str]:
+    raw = trade.get("c") or trade.get("codes") or trade.get("condition") or ""
+    if isinstance(raw, str):
+        return {c for c in raw if c.strip()}
+    try:
+        return {str(c) for c in raw if str(c).strip()}
+    except TypeError:
+        return set()
+
+
+def is_multi_trade(trade: dict) -> bool:
+    if trade.get("multi"):
+        return True
+    return bool(trade_codes(trade) & MULTI_CODES)
+
+
+def occ_parts(symbol: str) -> tuple[str, str, str, float] | None:
+    matched = OCC.match(str(symbol or ""))
+    if not matched:
+        return None
+    return matched[1], matched[2], matched[3], int(matched[4]) / 1000.0
+
+
+def combo_structure(legs: list[dict]) -> str:
+    parts = [occ_parts(leg.get("symbol") or "") for leg in legs]
+    if any(p is None for p in parts) or len(legs) < 2:
+        return "UNKNOWN"
+    rights = {p[2] for p in parts}
+    strikes = sorted({p[3] for p in parts})
+    expiries = {p[1] for p in parts}
+    if len(legs) == 2 and rights == {"C", "P"} and len(strikes) == 1 and len(expiries) == 1:
+        return "STRADDLE"
+    if len(legs) == 2 and rights == {"C", "P"} and len(strikes) == 2 and len(expiries) == 1:
+        return "STRANGLE"
+    if len(legs) == 2 and len(rights) == 1 and len(strikes) == 1 and len(expiries) == 2:
+        return "CALENDAR"
+    if len(legs) == 4 and rights == {"C", "P"} and len(strikes) == 2:
+        return "BOX"
+    if len(legs) == 3 and len(rights) == 1 and len(strikes) == 3:
+        return "BUTTERFLY"
+    if len(legs) == 4 and len(strikes) == 4:
+        return "CONDOR"
+    return "COMBO"
+
+
+def combo_direction(legs: list[dict], quotes: dict) -> str:
+    structure = combo_structure(legs)
+    if structure in NEUT_STRUCTURES:
+        return "NEUT"
+    if len(legs) < 2:
+        return "?"
+    net = 0.0
+    bid = 0.0
+    ask = 0.0
+    for leg in legs:
+        quoted = quote_before(quotes, str(leg.get("symbol") or ""), int(leg["ns"]))
+        if quoted is None:
+            return "?"
+        q_bid, q_ask, _ = quoted
+        # Without a known buy/sell of each leg, net package side is unknown.
+        net += float(leg["price"])
+        bid += float(q_bid)
+        ask += float(q_ask)
+    pos = position(net, bid, ask)
+    if pos is None:
+        return "?"
+    if BUY_POS > pos > SELL_POS:
+        return "NEUT"
+    # Whole-order net price only; do not copy a single-leg BULL/BEAR onto the package
+    # unless the structure is a simple combo with a usable net quote.
+    return "NEUT" if structure == "COMBO" else "?"
+
+
+def _option_row(trade: dict, quotes: dict, *, direction: str, multi: bool) -> dict | None:
+    symbol = str(trade.get("symbol") or "")
+    price, size = trade.get("p", trade.get("price")), trade.get("s", trade.get("size"))
+    stamp = trade.get("t") or trade.get("time")
+    if not symbol or price is None or size is None or stamp is None:
+        return None
+    premium = float(price) * float(size) * 100.0
+    if premium < option_large_order_threshold(symbol) and not multi:
+        return None
+    ns = trade_ns(stamp) if not isinstance(stamp, (int, float)) else int(stamp)
+    quoted = quote_before(quotes, symbol, ns)
+    bid = ask = q_ns = None
+    if quoted is not None:
+        bid, ask, q_ns = quoted
+    return {
+        "symbol": symbol,
+        "underlying": option_underlying_of(symbol),
+        "execution_ts": int(ns),
+        "ns": int(ns),
+        "price": float(price),
+        "size": int(float(size)),
+        "premium": premium,
+        "trade_id": trade_id_of(trade) or None,
+        "exchange": trade.get("x") or trade.get("exchange") or "",
+        "codes": "".join(sorted(trade_codes(trade))),
+        "multi": bool(multi),
+        "bid": bid,
+        "ask": ask,
+        "quote_ts": q_ns,
+        "direction": direction,
+        "side": {"BULL": "bull", "BEAR": "bear", "NEUT": "mid"}.get(direction, "unk"),
+        "unusual": premium >= option_unusual_threshold(symbol),
+        "source": "after_close_reconcile",
+        "reconciled": True,
+    }
+
+
+def classify_option_trades(option_trades: list[dict], quotes: dict) -> list[dict]:
+    parsed = []
+    for trade in option_trades:
+        row = _option_row(trade, quotes, direction="?", multi=is_multi_trade(trade))
+        if row is None:
+            continue
+        parsed.append(row)
+    used = set()
+    out = []
+    for i, row in enumerate(parsed):
+        if i in used:
+            continue
+        if not row.get("multi"):
+            quoted = quote_before(quotes, row["symbol"], row["ns"])
+            if quoted is None:
+                row["direction"] = "?"
+            else:
+                row["direction"] = option_direction(option_right(row["symbol"]), row["price"], quoted[0], quoted[1])
+            row["side"] = {"BULL": "bull", "BEAR": "bear", "NEUT": "mid"}.get(row["direction"], "unk")
+            out.append(row)
+            used.add(i)
+            continue
+        group = [row]
+        used.add(i)
+        for j, other in enumerate(parsed):
+            if j in used or not other.get("multi"):
+                continue
+            if other["underlying"] != row["underlying"]:
+                continue
+            if abs(int(other["ns"]) - int(row["ns"])) > 50_000_000:
+                continue
+            if int(other["size"]) != int(row["size"]):
+                continue
+            group.append(other)
+            used.add(j)
+        direction = combo_direction(group, quotes) if len(group) >= 2 else "?"
+        for leg in group:
+            if float(leg["premium"]) < option_large_order_threshold(leg["symbol"]):
+                continue
+            item = dict(leg)
+            item["direction"] = direction
+            item["side"] = {"BULL": "bull", "BEAR": "bear", "NEUT": "mid"}.get(direction, "unk")
+            item["combo_legs"] = len(group)
+            out.append(item)
+    return out
+
+
 def option_underlying_of(symbol: str) -> str:
     matched = OCC.match(str(symbol or ""))
     if not matched:
@@ -214,13 +397,15 @@ def merge_missing(directory: Path, day: str, rows: list[dict], *, dry_run: bool)
     for row in rows:
         symbol = row.get("symbol") or row.get("ticker")
         ns = row.get("execution_ts") or row.get("ns")
-        key_id = print_key(symbol, ns, row.get("price"), row.get("size"), trade_id_of(row))
-        key_ts = print_key(symbol, ns, row.get("price"), row.get("size"), "")
-        if key_id in have or key_ts in have:
+        tid = trade_id_of(row)
+        if tid:
+            key = ("id", str(symbol), tid)
+        else:
+            key = print_key(symbol, ns, row.get("price"), row.get("size"), "")
+        if key in have:
             continue
         fresh.append(row)
-        have.add(key_id)
-        have.add(key_ts)
+        have.add(key)
     if dry_run or not fresh:
         return len(fresh)
     directory.mkdir(parents=True, exist_ok=True)
@@ -237,9 +422,9 @@ def reconcile_day(day: str, data_root: Path, symbols: list[str], *, adapter=None
         if ticker:
             underlyings.extend(OPTION_ROOTS.get(ticker, (ticker,)))
     underlyings = list(dict.fromkeys(underlyings))
-    contracts = []
+    contracts = contracts_from_ocim01(Path(data_root) / "ocim01", day, underlyings)
     if hasattr(adapter, "option_contracts_for_underlyings"):
-        contracts = adapter.option_contracts_for_underlyings(underlyings, day)
+        contracts = list(dict.fromkeys(contracts + list(adapter.option_contracts_for_underlyings(underlyings, day) or [])))
     option_trades = adapter.historical_trades(contracts, start, end, kind="option") if contracts else []
     option_quotes = adapter.historical_quotes(contracts, start, end, kind="option") if contracts else []
     stock_names = [s for s in symbols if s != "SPX"]
@@ -248,44 +433,7 @@ def reconcile_day(day: str, data_root: Path, symbols: list[str], *, adapter=None
     opt_q = quote_index(option_quotes)
     stk_q = quote_index(stock_quotes)
 
-    option_rows = []
-    for trade in option_trades:
-        symbol = str(trade.get("symbol") or "")
-        price, size = trade.get("p", trade.get("price")), trade.get("s", trade.get("size"))
-        stamp = trade.get("t") or trade.get("time")
-        if not symbol or price is None or size is None or stamp is None:
-            continue
-        premium = float(price) * float(size) * 100.0
-        floor = option_large_order_threshold(symbol)
-        if premium < floor:
-            continue
-        ns = trade_ns(stamp) if not isinstance(stamp, (int, float)) else int(stamp)
-        quoted = quote_before(opt_q, symbol, ns)
-        if quoted is None:
-            direction = "?"
-            bid = ask = q_ns = None
-        else:
-            bid, ask, q_ns = quoted
-            direction = option_direction(option_right(symbol), price, bid, ask)
-        option_rows.append({
-            "symbol": symbol,
-            "underlying": option_underlying_of(symbol),
-            "execution_ts": int(ns),
-            "price": float(price),
-            "size": int(float(size)),
-            "premium": premium,
-            "trade_id": trade_id_of(trade) or None,
-            "exchange": trade.get("x") or trade.get("exchange") or "",
-            "bid": bid,
-            "ask": ask,
-            "quote_ts": q_ns,
-            "direction": direction,
-            "side": {"BULL": "bull", "BEAR": "bear", "NEUT": "mid"}.get(direction, "unk"),
-            "unusual": premium >= option_unusual_threshold(symbol),
-            "source": "after_close_reconcile",
-            "reconciled": True,
-        })
-
+    option_rows = classify_option_trades(option_trades, opt_q)
     dark_rows = []
     dark_floor = dark_pool_large_order_threshold()
     dark_unusual = dark_pool_unusual_threshold()
@@ -350,9 +498,12 @@ def reconcile_day(day: str, data_root: Path, symbols: list[str], *, adapter=None
     out_dir = Path(data_root) / "reconcile"
     if not dry_run:
         out_dir.mkdir(parents=True, exist_ok=True)
-        path = out_dir / f"{day}.json"
-        # Derived summary only. Never rewrite option/dark jsonl except append.
-        path.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
+        stamp = datetime.now(ET).strftime("%Y%m%dT%H%M%S%f")
+        path = out_dir / f"{day}.{stamp}.json"
+        tmp = path.with_name(path.name + ".tmp")
+        tmp.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
+        os.replace(tmp, path)
+        report["report_path"] = str(path)
     return report
 
 

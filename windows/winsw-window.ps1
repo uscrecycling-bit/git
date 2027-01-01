@@ -20,9 +20,10 @@ $phone = "$Home2\window-phone.txt"
 if ((Test-Path $phone) -and -not $env:WINDOW_HOST) { $env:WINDOW_HOST = (Get-Content $phone -Raw).Trim() }
 $env:PYTHONUTF8 = "1"
 $env:PYTHONUNBUFFERED = "1"
-$env:APCA_REALTIME = "1"
+if (-not $env:SQRC_ALPACA_TIER) { $env:SQRC_ALPACA_TIER = "free" }
+if ($env:SQRC_ALPACA_TIER -ne "free") { $env:APCA_REALTIME = "1" }
 if (-not $env:APCA_REST_PER_MIN) { $env:APCA_REST_PER_MIN = "180" }
-if (-not $env:APCA_MIN_INTERVAL) { $env:APCA_MIN_INTERVAL = "0.34" }
+if (-not $env:APCA_MIN_INTERVAL -or $env:APCA_MIN_INTERVAL -eq "0.05") { $env:APCA_MIN_INTERVAL = "0.34" }
 $env:LIVE_WINDOW_KEEP = "1"
 Set-Location $app
 & $py "`"$app\scripts\live_window.py`"" --port 8765

@@ -26,7 +26,8 @@ if (-not (Up)) {
     $phone = "$Home2\window-phone.txt"     # 装过手机访问才有
     if (Test-Path $phone) { $env:WINDOW_HOST = (Get-Content $phone -Raw).Trim() }
     $env:PYTHONUTF8 = "1"
-    $env:APCA_REALTIME = "1"
+    if (-not $env:SQRC_ALPACA_TIER) { $env:SQRC_ALPACA_TIER = "free" }
+    if ($env:SQRC_ALPACA_TIER -ne "free") { $env:APCA_REALTIME = "1" }
     if (-not $env:APCA_REST_PER_MIN) { $env:APCA_REST_PER_MIN = "180" }
     if (-not $env:APCA_MIN_INTERVAL) { $env:APCA_MIN_INTERVAL = "0.34" }
     New-Item -ItemType Directory -Force "$Home2\logs" | Out-Null

@@ -218,7 +218,7 @@ def snapshot_params(
     if hi < lo:
         hi = lo
     params = {
-        "feed": "opra",
+        "feed": __import__("quant_lab.alpaca_tier", fromlist=["option_feed"]).option_feed(),
         "limit": PREWARM_PAGE_LIMIT,
         "expiration_date_gte": lo.isoformat(),
         "expiration_date_lte": hi.isoformat(),
