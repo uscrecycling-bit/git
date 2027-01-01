@@ -70,6 +70,11 @@ class Collector:
         self._lock = threading.Lock()
         self._pending: list[dict] = []
         self._seen_seq: set[str] = set()
+        self.last_option_at = 0.0
+        self.last_dark_at = 0.0
+        self.option_error = ""
+        self.dark_error = ""
+        self.error = ""
 
     def on_quote(self, row: dict) -> None:
         self.quotes.add(
@@ -147,6 +152,8 @@ class Collector:
         if len(self._pending) >= 40:
             self.flush()
         self.persisted += 1
+        self.last_option_at = time.time()
+        self.option_error = ""
         try:
             self.out.put_nowait(saved)
         except queue.Full:
@@ -194,6 +201,8 @@ class Collector:
         if len(self._pending) >= 40:
             self.flush()
         self.persisted += 1
+        self.last_dark_at = time.time()
+        self.dark_error = ""
         try:
             self.out.put_nowait(saved)
         except queue.Full:
@@ -201,6 +210,14 @@ class Collector:
         return saved
 
     def heartbeat(self) -> None:
+        now = time.time()
+        rate_limited = False
+        try:
+            from quant_lab.alpaca_rate_budget import status_snapshot
+            snap = status_snapshot()
+            rate_limited = bool(snap.get("http_429") or snap.get("last_error"))
+        except Exception as exc:
+            self.error = str(exc)[:200]
         write_heartbeat(
             "collector",
             {
@@ -211,6 +228,12 @@ class Collector:
                 "quotes_in_memory": len(self.quotes),
                 "quote_symbols": len(self.quotes._rings),
                 "quotes_dropped": self.quotes.dropped,
+                "option_age_ms": None if not self.last_option_at else round((now - self.last_option_at) * 1000),
+                "dark_age_ms": None if not self.last_dark_at else round((now - self.last_dark_at) * 1000),
+                "option_error": self.option_error,
+                "dark_error": self.dark_error,
+                "rate_limited": rate_limited,
+                "error": self.error,
             },
             self.root,
         )
@@ -293,7 +316,9 @@ def _start_live_tape(collector: Collector, stop: threading.Event):
     """Live path reuses the existing Tape reader. No extra Alpaca subscription."""
     from quant_lab import live_tape as lt
 
-    tape = lt.Tape(_watch_names())
+    names = _watch_names()
+    tape = lt.Tape(names)
+    tape.set_watchlist(names)
     tape.nbbo_dir = data_root() / "nbbo"
     tape.dark_dir = data_root() / "dark"
     try:
@@ -308,9 +333,20 @@ def _start_live_tape(collector: Collector, stop: threading.Event):
     return tape
 
 
+_WATCH_MTIME = {"value": None}
+
+
 def _watch_names() -> list[str]:
     try:
         import live_window as lw
+        path = lw.watchlist_path()
+        try:
+            mtime = path.stat().st_mtime_ns
+        except OSError:
+            mtime = 0
+        if _WATCH_MTIME["value"] != mtime:
+            lw.reset_watchlist_cache()
+            _WATCH_MTIME["value"] = mtime
         names = lw.current_watchlist()
         if names:
             return list(names)
@@ -341,10 +377,14 @@ def _drain_live_tape(collector: Collector, tape) -> None:
     Combo fields stay on the forwarded row.
     """
     try:
-        rows = list(getattr(getattr(tape, "options", None), "rows", []) or [])
-    except Exception:
+        book = getattr(tape, "options", None)
+        rows = list(book.all()) if book is not None and hasattr(book, "all") else []
+    except Exception as exc:
+        collector.option_error = str(exc)[:200]
         rows = []
     for row in rows:
+        if not isinstance(row, dict):
+            continue
         key = _row_seq(row, "option")
         if key in collector._seen_seq:
             continue
@@ -364,9 +404,12 @@ def _drain_live_tape(collector: Collector, tape) -> None:
         collector.on_trade(forwarded)
     try:
         dark_rows = list(tape.dark.all())
-    except Exception:
+    except Exception as exc:
+        collector.dark_error = str(exc)[:200]
         dark_rows = []
     for row in dark_rows:
+        if not isinstance(row, dict):
+            continue
         key = _row_seq(row, "dark")
         if key in collector._seen_seq:
             continue

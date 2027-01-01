@@ -138,40 +138,49 @@ def page_options(conn: sqlite3.Connection, *, limit: int = SNAPSHOT_PAGE, before
     limit = max(1, min(int(limit), 2000))
     if symbol and before_ns is not None:
         rows = conn.execute(
-            "SELECT payload FROM option_large WHERE underlying=? AND ts_ns<? ORDER BY ts_ns DESC LIMIT ?",
+            "SELECT payload, rowid FROM option_large WHERE underlying=? AND ts_ns<? ORDER BY ts_ns DESC LIMIT ?",
             (symbol, int(before_ns), limit),
         )
     elif symbol:
         rows = conn.execute(
-            "SELECT payload FROM option_large WHERE underlying=? ORDER BY ts_ns DESC LIMIT ?",
+            "SELECT payload, rowid FROM option_large WHERE underlying=? ORDER BY ts_ns DESC LIMIT ?",
             (symbol, limit),
         )
     elif before_ns is not None:
         rows = conn.execute(
-            "SELECT payload FROM option_large WHERE ts_ns<? ORDER BY ts_ns DESC LIMIT ?",
+            "SELECT payload, rowid FROM option_large WHERE ts_ns<? ORDER BY ts_ns DESC LIMIT ?",
             (int(before_ns), limit),
         )
     else:
         rows = conn.execute(
-            "SELECT payload FROM option_large ORDER BY ts_ns DESC LIMIT ?",
+            "SELECT payload, rowid FROM option_large ORDER BY ts_ns DESC LIMIT ?",
             (limit,),
         )
-    return [json.loads(row[0]) for row in rows]
+    return [_payload_with_id(row) for row in rows]
+
+
+def _payload_with_id(row) -> dict:
+    payload = json.loads(row[0] if not isinstance(row, sqlite3.Row) else row["payload"])
+    if isinstance(row, sqlite3.Row) and "rowid" in row.keys():
+        payload["id"] = int(row["rowid"])
+    elif not isinstance(row, sqlite3.Row):
+        payload["id"] = int(row[1])
+    return payload
 
 
 def page_dark(conn: sqlite3.Connection, *, limit: int = SNAPSHOT_PAGE, symbol: str = "") -> list[dict]:
     limit = max(1, min(int(limit), 5000))
     if symbol:
         rows = conn.execute(
-            "SELECT payload FROM dark_large WHERE symbol=? ORDER BY ts_ns DESC LIMIT ?",
+                "SELECT payload, rowid FROM dark_large WHERE symbol=? ORDER BY ts_ns DESC LIMIT ?",
             (symbol, limit),
         )
     else:
         rows = conn.execute(
-            "SELECT payload FROM dark_large ORDER BY ts_ns DESC LIMIT ?",
+            "SELECT payload, rowid FROM dark_large ORDER BY ts_ns DESC LIMIT ?",
             (limit,),
         )
-    return [json.loads(row[0]) for row in rows]
+    return [_payload_with_id(row) for row in rows]
 
 
 def all_option_payloads(conn: sqlite3.Connection) -> list[dict]:

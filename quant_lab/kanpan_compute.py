@@ -64,6 +64,18 @@ def _write_offset(day: str, root: Path | None, offset: int) -> None:
     path.write_text(str(int(offset)), encoding="utf-8")
 
 
+def _page_id(row: dict) -> int:
+    try:
+        value = int(row.get("id"))
+    except (TypeError, ValueError):
+        value = 0
+    if value > 0:
+        return value
+    # Stable positive id when the row did not come from SQLite rowid.
+    text = str(row.get("event_key") or "")
+    return (sum((i + 1) * ord(ch) for i, ch in enumerate(text)) % 900_000_000) + 1
+
+
 def _display_option(row: dict) -> dict:
     ts = int(row.get("ts_ns") or row.get("ns") or 0)
     when = ""
@@ -82,7 +94,8 @@ def _display_option(row: dict) -> dict:
         "quote_lag_ms": row.get("quote_lag_ms"),
     }
     return {
-        "id": row.get("event_key"),
+        "id": _page_id(row),
+        "event_key": row.get("event_key"),
         "ns": ts,
         "time": when,
         "ticker": row.get("ticker") or row.get("underlying"),
@@ -110,7 +123,8 @@ def _display_dark(row: dict) -> dict:
     ts = int(row.get("ts_ns") or row.get("ns") or 0)
     when = datetime.fromtimestamp(ts / 1_000_000_000, ET).strftime("%H:%M:%S") if ts else ""
     return {
-        "id": row.get("event_key"),
+        "id": _page_id(row),
+        "event_key": row.get("event_key"),
         "ns": ts,
         "time": when,
         "ticker": row.get("ticker") or row.get("symbol"),
@@ -398,6 +412,10 @@ def _snapshot_from_jsonl(day: str, data: Path | None, shed: bool) -> dict:
                 dark.append(classify_dark(rec))
             else:
                 options.append(classify_option(rec))
+    for index, row in enumerate(options, start=1):
+        row["id"] = index
+    for index, row in enumerate(dark, start=1):
+        row["id"] = index
     now = datetime.now(ET)
     return {
         "day": day, "option_day": day, "now": now.strftime("%H:%M:%S"), "live": True,

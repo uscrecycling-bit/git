@@ -185,13 +185,17 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--trades", type=int, default=2400)
     parser.add_argument("--port", type=int, default=18765)
     parser.add_argument("--seconds", type=float, default=15.0)
+    parser.add_argument("--out", default="")
     args = parser.parse_args(argv)
     tmp = Path(tempfile.mkdtemp(prefix="kanpan-open-"))
     feed = tmp / "feed.jsonl"
     meta = write_open_feed(feed, volume=args.volume, trades_1x=args.trades)
     result = run_split(feed, tmp / "data", args.port, seconds=args.seconds)
     result["feed"] = meta
-    print(json.dumps(result, ensure_ascii=False, indent=2))
+    blob = json.dumps(result, ensure_ascii=False, indent=2)
+    print(blob)
+    if args.out:
+        Path(args.out).write_text(blob, encoding="utf-8")
     dropped = int(result.get("dropped_trades") or 0)
     if int(result.get("stalls_over_2s") or 0) > 0 or dropped > 0 or not result.get("health_ok"):
         return 1

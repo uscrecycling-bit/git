@@ -198,14 +198,16 @@ if (-not $changed) {
 $env:PYTHONUTF8 = "1"
 $env:PYTHONDONTWRITEBYTECODE = "1"
 $peakOut = "$Home2\logs\kanpan-open-peak-trial.json"
-$p = Start-Process $py -ArgumentList "`"$app.new\scripts\kanpan_open_peak.py`"", "--port", "8766", "--volume", "5", "--seconds", "12" -WorkingDirectory "$app.new" -WindowStyle Hidden -RedirectStandardOutput $peakOut -PassThru
+$peakLog = "$Home2\logs\kanpan-open-peak-trial.log"
+$p = Start-Process $py -ArgumentList "`"$app.new\scripts\kanpan_open_peak.py`"", "--port", "8766", "--volume", "5", "--seconds", "12", "--out", "`"$peakOut`"" -WorkingDirectory "$app.new" -WindowStyle Hidden -RedirectStandardOutput $peakLog -PassThru
 $p.WaitForExit(120000) | Out-Null
 $good = $false
 try {
     $peak = Get-Content $peakOut -Raw -Encoding UTF8 | ConvertFrom-Json
     $good = ($p.ExitCode -eq 0) -and ([int]$peak.stalls_over_2s -eq 0) -and ([int]$peak.dropped_trades -eq 0) -and [bool]$peak.health_ok
 } catch { $good = $false }
-Get-CimInstance Win32_Process -Filter "Name like 'python%'" | Where-Object { $_.CommandLine -like "*$app.new*" -or $_.CommandLine -like "*kanpan-role*" } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+# Only the trial copy. A bare kanpan-role match would kill the live 8765 children.
+Get-CimInstance Win32_Process -Filter "Name like 'python%'" | Where-Object { $_.CommandLine -like "*$app.new*" } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
 Start-Sleep 1
 if (-not $good) { Remove-Item "$Home2\logs\window-update.lock" -Force -ErrorAction SilentlyContinue; Remove-Item "$app.new" -Recurse -Force; Note "新版试开失败，继续用旧版 [keep]"; exit 1 }
 

@@ -153,8 +153,8 @@ def write_demo_feed(path: Path, day: str) -> None:
             "right": "C", "multi": False,
         })
         lines.append({
-            "kind": "dark", "symbol": "SPY", "ticker": "SPY", "price": 500.2, "size": 4000,
-            "money": 2_000_800, "bid": 500.0, "ask": 500.4, "quote_ts": ts, "time": ts + 100_000_000,
+            "kind": "dark", "symbol": "SPY", "ticker": "SPY", "price": 500.35, "size": 4000,
+            "money": 2_001_400, "bid": 500.0, "ask": 500.4, "quote_ts": ts, "time": ts + 100_000_000,
             "ns": ts + 100_000_000, "trade_id": f"demo-dark-{i}",
         })
     path.write_text("".join(json.dumps(row, ensure_ascii=False) + "\n" for row in lines), encoding="utf-8")

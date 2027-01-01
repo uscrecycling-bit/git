@@ -29,6 +29,20 @@ from quant_lab.ocim_v3.constants import PRODUCTION_WEIGHT
 assert PRODUCTION_WEIGHT == 0.0
 
 
+def _row_by_id(rows: list[dict], number: int) -> dict | None:
+    try:
+        want = int(number)
+    except (TypeError, ValueError):
+        return None
+    for item in rows:
+        try:
+            if int(item.get("id")) == want:
+                return item
+        except (TypeError, ValueError):
+            continue
+    return None
+
+
 class _Book:
     def __init__(self):
         self.rows = []
@@ -192,9 +206,7 @@ class SnapshotSource:
     def card(self, number: int) -> dict:
         self.refresh()
         rows = list(self._snap.get("options") or [])
-        row = next((item for item in rows if int(item.get("id") or 0) == int(number)), None)
-        if row is None and 1 <= int(number) <= len(rows):
-            row = rows[int(number) - 1]
+        row = _row_by_id(rows, number)
         if not row:
             return {"error": "这张单已经更新，请再点一次。"}
         return {
@@ -215,9 +227,7 @@ class SnapshotSource:
     def dark_ticket(self, number: int) -> str:
         self.refresh()
         rows = list(self._snap.get("dark") or [])
-        row = next((item for item in rows if int(item.get("id") or 0) == int(number)), None)
-        if row is None and 1 <= int(number) <= len(rows):
-            row = rows[int(number) - 1]
+        row = _row_by_id(rows, number)
         if not row:
             return "这一笔已经更新，请再点一次。"
         badge = (row.get("dark") or {}).get("badge") or row.get("direction") or "?"

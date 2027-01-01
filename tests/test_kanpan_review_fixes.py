@@ -78,6 +78,9 @@ def test_drain_keeps_combo_fields_and_does_not_use_index(tmp_path, monkeypatch):
         def __init__(self, rows):
             self.rows = rows
 
+        def all(self):
+            return list(self.rows)
+
     class Dark:
         def all(self):
             return []
@@ -213,6 +216,47 @@ def test_sqlite_error_falls_back_to_jsonl(tmp_path, monkeypatch):
     assert doc["option_count"] == 1
 
 
+def test_split_demo_page_has_visible_option_and_dark_rows(tmp_path):
+    """Windows CI starts --demo and requires at least 5 option rows and 5 dark rows."""
+    import subprocess
+    import urllib.request
+
+    env = os.environ.copy()
+    env["SQRC_KANPAN_DATA"] = str(tmp_path)
+    env["SQRC_KANPAN_SPLIT"] = "1"
+    env["CRYPTO_RECORDER"] = "0"
+    port = 18781
+    proc = subprocess.Popen(
+        [sys.executable, str(ROOT / "scripts" / "live_window.py"), "--demo", "--port", str(port), "--root", str(tmp_path)],
+        cwd=str(ROOT),
+        env=env,
+    )
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    doc = None
+    try:
+        deadline = time.time() + 20
+        while time.time() < deadline:
+            try:
+                with opener.open(f"http://127.0.0.1:{port}/data", timeout=2) as resp:
+                    doc = json.loads(resp.read())
+                if len(doc.get("options") or []) >= 5 and len(doc.get("dark") or []) >= 5:
+                    break
+            except Exception:
+                pass
+            time.sleep(0.3)
+        assert doc is not None
+        assert len(doc.get("options") or []) >= 5
+        assert len(doc.get("dark") or []) >= 5
+    finally:
+        stop = tmp_path / "health" / "stop"
+        stop.parent.mkdir(parents=True, exist_ok=True)
+        stop.write_text("stop", encoding="utf-8")
+        try:
+            proc.wait(timeout=8)
+        except Exception:
+            proc.terminate()
+
+
 def test_watchdog_role_restart_loads_budget_and_hides_window():
     text = (ROOT / "scripts" / "window_watchdog.py").read_text(encoding="utf-8")
     assert "SQRC_RATE_BUDGET_PATH" in text
@@ -223,3 +267,124 @@ def test_watchdog_role_restart_loads_budget_and_hides_window():
     runtime = (ROOT / "quant_lab" / "kanpan_runtime.py").read_text(encoding="utf-8")
     assert "259" in runtime
     assert "PermissionError" in runtime
+
+
+def test_real_tape_option_and_dark_rows_reach_the_collector(tmp_path, monkeypatch):
+    """Book.rows is a dict. Draining it as a list used to crash on the tuple key."""
+    from quant_lab import live_tape as lt
+    from quant_lab.kanpan_collector import _drain_live_tape
+
+    monkeypatch.setenv("SQRC_KANPAN_DATA", str(tmp_path))
+    tape = lt.Tape(["SPY"])
+    tape.set_watchlist(["SPY"])
+    ns = 1_798_000_000_000_000_000
+    tape.options.add([
+        (("SPY261231C00600000", ns, 5.0, 4000), {
+            "ns": ns, "ticker": "SPY", "symbol": "SPY261231C00600000", "right": "C",
+            "price": 5.0, "size": 4000, "money": 2_000_000, "multi": False,
+            "name": "", "structure": "", "codes": "I", "exchange": "C",
+        }),
+    ])
+    tape.dark.add([
+        (("SPY", ns, 500.35, 4000), {
+            "ns": ns, "ticker": "SPY", "symbol": "SPY", "price": 500.35, "size": 4000,
+            "money": 2_001_400, "bid": 500.0, "ask": 500.4, "quote_ts": ns - 100_000_000,
+        }),
+    ])
+    collector = Collector(DAY, tmp_path)
+    _drain_live_tape(collector, tape)
+    collector.flush()
+    rows = [json.loads(line) for line in (tmp_path / "spool" / DAY / "events.jsonl").read_text().splitlines()]
+    kinds = {row["kind"] for row in rows}
+    assert "option" in kinds
+    assert "dark" in kinds
+    collector.heartbeat()
+    beat = json.loads((tmp_path / "health" / "collector.json").read_text())
+    assert beat["option_age_ms"] is not None
+    assert beat["dark_age_ms"] is not None
+    assert "option_error" in beat and "dark_error" in beat
+    assert "rate_limited" in beat and "error" in beat
+
+
+def test_watchlist_file_change_reaches_collector(tmp_path, monkeypatch):
+    from quant_lab.kanpan_collector import _watch_names
+    import live_window as lw
+
+    path = tmp_path / "watchlist.json"
+    path.write_text(json.dumps({"symbols": ["SPY", "QQQ"]}), encoding="utf-8")
+    monkeypatch.setenv("LIVE_WINDOW_WATCHLIST_PATH", str(path))
+    lw.reset_watchlist_cache()
+    assert "SPY" in _watch_names()
+    path.write_text(json.dumps({"symbols": ["NVDA", "TSLA"]}), encoding="utf-8")
+    later = path.stat().st_mtime + 2
+    os.utime(path, (later, later))
+    names = _watch_names()
+    assert "NVDA" in names
+    assert "SPY" not in names
+
+
+def test_open_peak_writes_json_file_apart_from_launcher_stdout(tmp_path):
+    from kanpan_open_peak import main
+
+    out = tmp_path / "peak.json"
+    code = main(["--volume", "1", "--trades", "200", "--port", "18782", "--seconds", "8", "--out", str(out)])
+    doc = json.loads(out.read_text(encoding="utf-8"))
+    assert "stalls_over_2s" in doc
+    assert "health_ok" in doc
+    assert code in (0, 1)
+
+
+def test_trial_cleanup_does_not_match_live_8765_children():
+    text = (ROOT / "windows" / "window-update.ps1").read_text(encoding="utf-8-sig")
+    cleanup = next(line for line in text.splitlines() if "Stop-Process" in line and "$app.new" in line)
+    assert "--out" in text
+    assert "$app.new" in cleanup
+    assert "kanpan-role" not in cleanup
+    live = r'C:\sqrc\window-venv\Scripts\python.exe -m quant_lab.kanpan_ui --kanpan-role ui --kanpan-app C:\sqrc\window --port 8765'
+    trial_cmd = r'C:\sqrc\window-venv\Scripts\python.exe -m quant_lab.kanpan_ui --kanpan-role ui --kanpan-app C:\sqrc\window.new --port 8766'
+    app_new = r"C:\sqrc\window.new"
+    assert app_new not in live
+    assert app_new in trial_cmd
+
+
+def test_card_and_dark_routes_use_integer_ids_from_real_rows(tmp_path, monkeypatch):
+    monkeypatch.setenv("SQRC_KANPAN_DATA", str(tmp_path))
+    from quant_lab.kanpan_compute import build_snapshot
+    from quant_lab.kanpan_direction import classify_dark, classify_option
+    from quant_lab.kanpan_store import connect, upsert_dark, upsert_option
+
+    conn = connect(DAY, tmp_path)
+    try:
+        upsert_option(conn, classify_option({
+            "event_key": "opt-1", "symbol": "SPY261231C00600000", "underlying": "SPY",
+            "price": 5.0, "size": 4000, "premium": 2_000_000, "ns": 1_000_200_000,
+            "bid": 4.8, "ask": 5.0, "quote_ts": 1_000_000_000, "right": "C",
+        }))
+        upsert_dark(conn, classify_dark({
+            "event_key": "dark-1", "symbol": "SPY", "ticker": "SPY",
+            "price": 500.35, "size": 4000, "money": 2_001_400, "ns": 1_000_200_000,
+            "bid": 500.0, "ask": 500.4, "quote_ts": 1_000_000_000,
+        }))
+        snap = build_snapshot(conn, DAY, shed=False)
+    finally:
+        conn.close()
+    option_id = snap["options"][0]["id"]
+    dark_id = snap["dark"][0]["id"]
+    assert isinstance(option_id, int) and option_id > 0
+    assert isinstance(dark_id, int) and dark_id > 0
+    source = SnapshotSource(tmp_path, DAY)
+    source._snap = snap
+    card = source.card(option_id)
+    assert "error" not in card
+    assert card["id"] == option_id
+    assert "SPY" in source.dark_ticket(dark_id)
+    # A string event key must not raise.
+    assert "error" in source.card(option_id + 99)
+
+
+def test_window_script_waits_for_demo_data():
+    text = (ROOT / "windows" / "window.ps1").read_text(encoding="utf-8-sig")
+    assert "/data" in text
+    assert "options" in text and "dark" in text
+    raw = (ROOT / "windows" / "window.ps1").read_bytes()
+    assert raw.startswith(b"\xef\xbb\xbf")

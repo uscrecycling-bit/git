@@ -45,6 +45,17 @@ if (-not (Up)) {
     (New-Object -ComObject WScript.Shell).Popup("没有启动成功，请把 $Home2\logs\window-error.log 发给 Claude。", 0, "实时大单") | Out-Null
     exit 1
 }
+if ($Demo) {
+    $ready = $false
+    foreach ($i in 1..40) {
+        try {
+            $d = Invoke-RestMethod -UseBasicParsing "$url/data" -TimeoutSec 2
+            if (@($d.options).Count -ge 5 -and @($d.dark).Count -ge 5) { $ready = $true; break }
+        } catch { }
+        Start-Sleep -Milliseconds 500
+    }
+    if (-not $ready) { exit 1 }
+}
 if ($Demo -or $Quiet) { exit 0 }
 $edge = @("${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe", "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
 if ($edge) { Start-Process $edge "--app=$url" } else { Start-Process $url }
