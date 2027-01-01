@@ -151,7 +151,9 @@ def _label_row(row: dict, quotes, trades) -> dict:
         "grade": got.get("grade") or "U",
         "side": got.get("side") or 0,
         "position": got.get("position"),
+        "position_zh": got.get("position_zh"),
         "reason": got.get("reason"),
+        "reason_zh": got.get("reason_zh"),
         "attributes": got.get("attributes") or [],
         "excluded": bool(got.get("excluded")),
     }

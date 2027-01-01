@@ -300,3 +300,127 @@ def test_demo_http_data_has_dpim(monkeypatch):
         srv.shutdown()
         srv.server_close()
         lw.stop_data_publisher()
+
+
+def _unknown_dark(trade_id: str, ns: int = 1_798_714_800_000_000_000) -> dict:
+    from quant_lab import live_tape as lt
+    return lt.slim_dark({"id": 1, "ns": ns, "time": "10:00:00", "ticker": "SPY", "price": 100.10,
+                         "size": 20000, "money": 2_002_000, "when": "", "side": "unk", "ultra": False,
+                         "trade_id": trade_id, "exchange": "D", "conditions": ["@"]})
+
+
+def test_overlay_copies_reason_zh_and_skips_mismatched_trade_id(tmp_path, monkeypatch):
+    from quant_lab.dpim_labels import merge_labels, overlay_after_close, print_key, label_index
+
+    day = "2026-12-31"
+    ns = 1_798_714_800_000_000_000
+    labels = tmp_path / "labels"
+    kept = {"ticker": "SPY", "ns": ns, "price": 100.10, "size": 20000, "trade_id": "keep",
+            "front": "BUY", "grade": "A", "reason": "at_ask", "reason_zh": "卖价成交"}
+    kept["key"] = print_key(kept)
+    other = {"ticker": "SPY", "ns": ns, "price": 100.10, "size": 20000, "trade_id": "other",
+             "front": "SELL", "grade": "A", "reason": "at_bid", "reason_zh": "买价成交"}
+    other["key"] = print_key(other)
+    merge_labels(labels, day, [kept, other])
+    index = label_index(labels, day)
+
+    same = {"ticker": "SPY", "ns": ns, "price": 100.10, "size": 20000, "trade_id": "keep",
+            "dpim": {"front": "?", "reason": "missing_quote", "reason_zh": "无报价"}}
+    overlay_after_close(same, index)
+    assert same["dpim"]["front"] == "BUY" and same["dpim"]["source"] == "after_close"
+    assert same["dpim"]["reason_zh"] == "卖价成交"
+
+    mismatch = {"ticker": "SPY", "ns": ns, "price": 100.10, "size": 20000, "trade_id": "keep",
+                "dpim": {"front": "?"}}
+    poisoned = dict(index)
+    poisoned[f"SPY|{ns}|100.1|20000|"] = other
+    overlay_after_close(mismatch, poisoned)
+    assert mismatch["dpim"]["front"] == "BUY"
+
+    stranger = {"ticker": "SPY", "ns": ns, "price": 100.10, "size": 20000, "trade_id": "missing",
+                "dpim": {"front": "?"}}
+    overlay_after_close(stranger, poisoned)
+    assert stranger["dpim"]["front"] == "?"
+    assert stranger["dpim"].get("source") == "live"
+
+
+def test_resolve_label_day_falls_back_to_trade_et_date():
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    from quant_lab.dpim_labels import resolve_label_day
+
+    ns = int(datetime(2026, 12, 31, 10, 0, tzinfo=ZoneInfo("America/New_York")).timestamp() * 1_000_000_000)
+    assert resolve_label_day("演示", [{"ns": ns}]) == "2026-12-31"
+    assert resolve_label_day("2026-12-30", [{"ns": ns}]) == "2026-12-30"
+    assert resolve_label_day("", [{"ns": ns}]) == "2026-12-31"
+
+
+def _worker_req(day, dark, *, dark_changed=True, option_day=None):
+    return {
+        "reset": dark_changed,
+        "delta_options": [],
+        "order_ids": [],
+        "options_sig": (0, 0, 0),
+        "day": day,
+        "option_day": option_day if option_day is not None else day,
+        "watchlist": ["SPY"],
+        "dark_changed": dark_changed,
+        "dark_sig": (1, len(dark), day),
+        "dark": dark if dark_changed else [],
+        "dark_total": [],
+        "dark_summary": [],
+        "dark_history": [],
+        "static_meta": {"base_meta": {}},
+        "meta": {"day": day, "option_day": option_day if option_day is not None else day},
+    }
+
+
+def test_snapshot_worker_reoverlays_when_label_file_changes(tmp_path, monkeypatch):
+    from quant_lab.dpim_labels import merge_labels, print_key
+    from quant_lab import snapshot_worker as sw
+
+    labels = tmp_path / "labels"
+    labels.mkdir()
+    monkeypatch.setenv("SQRC_DPIM_LABELS", str(labels))
+    day = "2026-12-31"
+    row = _unknown_dark("t1")
+    client = sw.SnapshotWorkerClient()
+    try:
+        first = json.loads(client.build_bytes(_worker_req(day, [row])))
+        assert first["dark"][0]["dpim"]["front"] == "?"
+        item = {"ticker": "SPY", "ns": row["ns"], "price": row["price"], "size": row["size"],
+                "trade_id": "t1", "front": "BUY", "grade": "A", "reason": "at_ask", "reason_zh": "卖价成交"}
+        item["key"] = print_key(item)
+        merge_labels(labels, day, [item])
+        second = json.loads(client.build_bytes(_worker_req(day, [row], dark_changed=False)))
+        assert second["dark"][0]["dpim"]["front"] == "BUY"
+        assert second["dark"][0]["dpim"]["source"] == "after_close"
+        assert second["dark"][0]["dpim"]["reason_zh"] == "卖价成交"
+    finally:
+        client.close()
+
+
+def test_snapshot_worker_falls_back_to_trade_day_when_option_day_is_not_a_date(tmp_path, monkeypatch):
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    from quant_lab.dpim_labels import merge_labels, print_key
+    from quant_lab import snapshot_worker as sw
+
+    ns = int(datetime(2026, 12, 31, 10, 0, tzinfo=ZoneInfo("America/New_York")).timestamp() * 1_000_000_000)
+    labels = tmp_path / "labels"
+    row = _unknown_dark("t9", ns=ns)
+    item = {"ticker": "SPY", "ns": ns, "price": row["price"], "size": row["size"],
+            "trade_id": "t9", "front": "SELL", "grade": "A", "reason_zh": "买价成交"}
+    item["key"] = print_key(item)
+    merge_labels(labels, "2026-12-31", [item])
+    monkeypatch.setenv("SQRC_DPIM_LABELS", str(labels))
+    client = sw.SnapshotWorkerClient()
+    try:
+        req = _worker_req("", [row], option_day="演示")
+        req["meta"] = {"day": "演示", "option_day": "演示"}
+        got = json.loads(client.build_bytes(req))
+        assert got["dark"][0]["dpim"]["front"] == "SELL"
+        assert got["dark"][0]["dpim"]["source"] == "after_close"
+    finally:
+        client.close()
+

@@ -6,7 +6,13 @@
 from __future__ import annotations
 
 import json
+import re
+from datetime import datetime
 from pathlib import Path
+from zoneinfo import ZoneInfo
+
+_DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
+_NY = ZoneInfo("America/New_York")
 
 PRODUCTION_WEIGHT = 0.0
 
@@ -35,6 +41,59 @@ def fallback_key(row: dict) -> str:
     price = row.get("price") if row.get("price") is not None else row.get("价格")
     size = row.get("size") if row.get("size") is not None else row.get("股数")
     return f"{ticker}|{ns}|{_norm_num(price)}|{_norm_num(size)}|"
+
+
+def trade_id_of(row: dict | None) -> str:
+    if not row:
+        return ""
+    return str(row.get("trade_id") or row.get("成交编号") or "")
+
+
+def resolve_label_day(preferred, rows=None) -> str:
+    """Prefer a YYYY-MM-DD session day; otherwise use the first trade's ET date."""
+    day = str(preferred or "")[:10]
+    if _DAY.fullmatch(day):
+        return day
+    for row in rows or []:
+        ns = row.get("ns") if isinstance(row, dict) else None
+        if ns in (None, ""):
+            continue
+        try:
+            return datetime.fromtimestamp(int(ns) / 1e9, tz=_NY).date().isoformat()
+        except (TypeError, ValueError, OSError, OverflowError):
+            continue
+    return ""
+
+
+def label_mtime(folder: Path, day: str) -> float:
+    if not day:
+        return -1.0
+    path = label_path(folder, day)
+    try:
+        return path.stat().st_mtime
+    except OSError:
+        return -1.0
+
+
+def lookup_label(row: dict, *maps: dict[str, dict] | None) -> dict | None:
+    """Exact trade_id key first. Short-key fallback only if the two trade_ids do not both exist and differ."""
+    key = print_key(row)
+    for mapping in maps:
+        if mapping and key in mapping:
+            return mapping[key]
+    short = fallback_key(row)
+    row_tid = trade_id_of(row)
+    for mapping in maps:
+        if not mapping:
+            continue
+        cand = mapping.get(short)
+        if not cand:
+            continue
+        cand_tid = trade_id_of(cand)
+        if row_tid and cand_tid and row_tid != cand_tid:
+            continue
+        return cand
+    return None
 
 
 _INDEX_CACHE: dict[tuple[str, str], tuple[float, dict[str, dict]]] = {}
@@ -134,16 +193,16 @@ def overlay_after_close(row: dict, labels: dict[str, dict] | None = None, store_
         dpim.setdefault("source", "live")
         row["dpim"] = dpim
         return row
-    key = print_key(row)
-    short = fallback_key(row)
-    lab = (labels or {}).get(key) or (store_rows or {}).get(key)
-    if not lab:
-        lab = (labels or {}).get(short) or (store_rows or {}).get(short)
+    lab = lookup_label(row, labels, store_rows)
     if lab and str(lab.get("front") or "?") != "?":
         merged = dict(dpim)
-        for field in ("front", "grade", "side", "position", "reason", "attributes"):
+        for field in ("front", "grade", "side", "position", "position_zh", "reason", "reason_zh", "attributes"):
             if lab.get(field) is not None:
                 merged[field] = lab.get(field)
+        if merged.get("reason") and not merged.get("reason_zh"):
+            from quant_lab.dpim_resolve import REASON_ZH
+            parts = [REASON_ZH.get(p, p) for p in str(merged.get("reason") or "").split(",") if p]
+            merged["reason_zh"] = " / ".join(parts)
         merged["source"] = "after_close"
         row["dpim"] = merged
     else:

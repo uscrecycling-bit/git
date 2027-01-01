@@ -301,7 +301,13 @@ def _worker_main() -> int:
 
             wl_key = tuple(watchlist)
             dark_sig = (req.get("dark_sig"), wl_key)
-            if cached_dark_views_key == dark_sig:
+            from pathlib import Path
+            from quant_lab.dpim_labels import label_mtime, resolve_label_day
+            meta = req.get("meta") or {}
+            label_folder = Path(os.environ.get("SQRC_DPIM_LABELS", "data/live_window/dpim_labels"))
+            label_day = resolve_label_day(req.get("day") or meta.get("day") or req.get("option_day"), cached_dark_rows)
+            views_sig = (dark_sig, label_day, label_mtime(label_folder, label_day))
+            if cached_dark_views_key == views_sig:
                 dark_out, dark_total_out = cached_dark_views
             else:
                 dark_out = []
@@ -322,10 +328,8 @@ def _worker_main() -> int:
                         packed["dpim"]["reason"] = packed["dpim"].get("reason") or "cancel_correct"
                     dark_out.append(packed)
                 try:
-                    from pathlib import Path
                     from quant_lab.dpim_labels import label_index, overlay_after_close
-                    day = str((req or {}).get("day") or (req or {}).get("option_day") or "")[:10]
-                    labels = label_index(Path(os.environ.get("SQRC_DPIM_LABELS", "data/live_window/dpim_labels")), day) if day else {}
+                    labels = label_index(label_folder, label_day) if label_day else {}
                     for packed in dark_out:
                         overlay_after_close(packed, labels)
                 except Exception:  # noqa: BLE001
@@ -334,7 +338,7 @@ def _worker_main() -> int:
                 full_summary = [r for r in cached_dark_summary if str((r or {}).get("ticker") or "").upper() in allow]
                 dark_total_out = fv.dark_display_totals(full_summary, dt_filtered)
                 cached_dark_views = (dark_out, dark_total_out)
-                cached_dark_views_key = dark_sig
+                cached_dark_views_key = views_sig
 
             opt_tot_sig = (req.get("options_sig"), wl_key)
             if cached_opt_total_key == opt_tot_sig:
