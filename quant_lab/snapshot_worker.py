@@ -317,9 +317,19 @@ def _worker_main() -> int:
                     packed = r | {"dark": view, "side": side}
                     packed["sequence_complete"] = packed.get("prev") is not None and packed.get("prev_ns") is not None
                     dpim_attach(packed)
-                    if shadow and (packed.get("dpim") or {}).get("excluded"):
-                        continue
+                    if (packed.get("dpim") or {}).get("excluded"):
+                        packed.setdefault("dpim", {})["front"] = "?"
+                        packed["dpim"]["reason"] = packed["dpim"].get("reason") or "cancel_correct"
                     dark_out.append(packed)
+                try:
+                    from pathlib import Path
+                    from quant_lab.dpim_labels import load_labels, overlay_after_close
+                    day = str((req or {}).get("day") or (req or {}).get("option_day") or "")[:10]
+                    labels = load_labels(Path(os.environ.get("SQRC_DPIM_LABELS", "data/live_window/dpim_labels")), day) if day else {}
+                    for packed in dark_out:
+                        overlay_after_close(packed, labels)
+                except Exception:  # noqa: BLE001
+                    pass
                 dt_filtered = [b for b in cached_dark_total if str((b or {}).get("ticker") or "").upper() in allow]
                 full_summary = [r for r in cached_dark_summary if str((r or {}).get("ticker") or "").upper() in allow]
                 dark_total_out = fv.dark_display_totals(full_summary, dt_filtered)

@@ -22,15 +22,16 @@ def test_store_skips_sub_million_and_does_not_overwrite(tmp_path):
     assert st.merge_prints(tmp_path, "2026-12-31", rows) == 2
     again = [dict(rows[0], front="SELL", grade="B")]
     assert st.merge_prints(tmp_path, "2026-12-31", again) == 0
+    upgrade = [dict(rows[2], front="BUY", grade="A", side=1)]
+    assert st.merge_prints(tmp_path, "2026-12-31", upgrade) == 1
     page = st.page_prints(tmp_path, "2026-12-31", "SPY", limit=10)
     assert page["total"] == 2
     fronts = {r["front"] for r in page["rows"]}
-    assert fronts == {"BUY", "?"}
+    assert fronts == {"BUY"}
     agg = {r["symbol"]: r for r in st.aggregates(tmp_path, "2026-12-31")}
     assert agg["SPY"]["n"] == 2
-    assert agg["SPY"]["?"] == 1_500_000
-    assert agg["SPY"]["unk_share"] == 1_500_000 / 3_500_000
-    assert agg["SPY"]["U"] == 1_500_000
+    assert agg["SPY"]["BUY"] == 3_500_000
+    assert agg["SPY"].get("?", 0) == 0
     assert agg["SPY"]["X"] == 0 and agg["SPY"]["stale"] == 0
 
 

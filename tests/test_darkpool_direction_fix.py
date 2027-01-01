@@ -123,7 +123,7 @@ def test_refresh_dark_prev_after_backfill():
 
 def test_html_shows_tick_labels():
     html = (ROOT / "scripts" / "live_window.html").read_text(encoding="utf-8")
-    assert "DARKB={buy:'BUY',sell:'SELL',unk:'?'}" in html
+    assert "DARKB={buy:'BUY',sell:'SELL',mid:'MID',unk:'?'}" in html
     assert "function darkDir(r)" in html
 
 

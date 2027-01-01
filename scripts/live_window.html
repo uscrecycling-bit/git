@@ -1197,8 +1197,8 @@ function cryptoItem(r){
 tick();
 
 // ---------- GB43: 暗池 BUY / SELL / ? 行与暗池资金图（今日分时 / 每日记录）----------
-const DARKB={buy:'BUY',sell:'SELL',unk:'?'};
-function darkDir(r){if(last&&last.dpim_shadow){const f=(r.dpim||{}).front;if(f==='BUY')return 'buy';if(f==='SELL')return 'sell';if(f==='MID')return 'mid';return 'unk'}const d=(r.dark||{}).dir;return d==='buy'||d==='sell'?d:'unk'}
+const DARKB={buy:'BUY',sell:'SELL',mid:'MID',unk:'?'};
+function darkDir(r){const f=(r.dpim||{}).front;if(f==='BUY')return 'buy';if(f==='SELL')return 'sell';if(f==='MID')return 'mid';if(f==='?')return 'unk';const d=(r.dark||{}).dir;return d==='buy'||d==='sell'?d:'unk'}
 function darkWhy(r){const d=r.dpim||{},a=d.attributes||[],bits=[],why=String(d.reason||'')+' '+(r.when||'');if(a.includes('SPECIAL')||a.includes('BLOCK')||a.includes('VWAP')||a.includes('PRP')||why.includes('special'))bits.push('特殊条件');if(a.includes('AFTER HOURS')||/盘前|盘后|夜盘/.test(why))bits.push('盘前盘后');if(a.includes('STALE')||why.includes('stale'))bits.push('报价过时');if(a.includes('OUTSIDE')||d.grade==='X'||why.includes('outside'))bits.push('价差外');return bits.join('/')}
 function sessName(r){const w=String(r.when||'').trim();if(w==='夜盘'||w==='盘前'||w==='盘后'||w==='盘中')return w;return w||'盘中'}
 function tapeDate(){const d=histDay||(last&&(last.history_day||last.option_day||last.day))||'';if(/^\d{4}-\d{2}-\d{2}$/.test(d))return d;try{return new Date().toISOString().slice(0,10)}catch(e){return ''}}
@@ -1446,7 +1446,7 @@ function optPspRow(r){
 }
 function darkPspRow(r){
  const dir=darkDir(r),D=r.dark||{},delayed=!!(D.delayed||r.is_delayed);
- return {id:Number(r.id),Symbol:String(r.ticker||''),Side:DARKB[dir]||'?',Notional:Number(r.money)||0,Time:(r.time||'').slice(0,8),Date:tapeDate(),Price:r.price==null?null:Number(r.price),Size:r.size==null?null:Number(r.size),Session:sessName(r)+(delayed?' Delayed':''),Source:String(D.dir_source||r.dir_source||''),ns:Number(r.ns)||0}
+ return {id:Number(r.id),Symbol:String(r.ticker||''),Side:DARKB[dir]||'?',Notional:Number(r.money)||0,Time:(r.time||'').slice(0,8),Date:tapeDate(),Price:r.price==null?null:Number(r.price),Size:r.size==null?null:Number(r.size),Session:sessName(r)+(delayed?' Delayed':''),Source:String((r.dpim||{}).source||D.dir_source||r.dir_source||''),ns:Number(r.ns)||0}
 }
 function pspFilters(kind){
  const out=[];

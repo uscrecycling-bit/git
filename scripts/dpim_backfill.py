@@ -23,9 +23,11 @@ from quant_lab import alpaca_data as ad  # noqa: E402
 from quant_lab.dpim_labels import day_counts, merge_labels, print_key  # noqa: E402
 from quant_lab import dpim_store  # noqa: E402
 from quant_lab.dpim_resolve import (  # noqa: E402
+    QUOTE_FETCH_LOOKBACK_S,
     QuoteIndex,
     acquire_dark_budget,
     classify_row,
+    dark_budget_kind,
     fetch_quotes_window,
     fetch_trades_window,
     sip_history_ready,
@@ -229,7 +231,7 @@ def _requested_days(args) -> list[str]:
 
 
 CHUNK_NS = 10 * 60 * 1_000_000_000
-QUOTE_LOOKBACK_NS = int(1.5 * 1_000_000_000)
+QUOTE_LOOKBACK_NS = int(QUOTE_FETCH_LOOKBACK_S * 1_000_000_000)
 TRADE_LOOKBACK_NS = 300 * 1_000_000_000
 
 
@@ -246,7 +248,7 @@ def _label_group(symbol: str, rows: list[dict], *, allow_network: bool) -> list[
         while i < len(rows) and int(rows[i]["ns"]) < end_ns:
             chunk.append(rows[i])
             i += 1
-        quotes = fetch_quotes_window(symbol, start_ns - QUOTE_LOOKBACK_NS - 1_000_000_000, end_ns)
+        quotes = fetch_quotes_window(symbol, start_ns - QUOTE_LOOKBACK_NS, end_ns)
         trades = fetch_trades_window(symbol, start_ns - TRADE_LOOKBACK_NS, end_ns + 1)
         index = QuoteIndex(quotes)
         for row in chunk:
@@ -276,7 +278,19 @@ def _mark_done(store: Path, day: str, symbol: str) -> None:
     _progress_path(store, day).write_text(json.dumps({"done": done}), encoding="utf-8")
 
 
-def fetch_all_dark_day(store: Path, *, allow_network: bool, day: str | None = None) -> dict:
+def session_complete(day: str, now=None) -> bool:
+    """True only after 20:00 ET plus the 15-minute SIP delay, so late prints are not lost."""
+    import pandas as pd
+    now = pd.Timestamp.now(tz=ad.NY) if now is None else pd.Timestamp(now)
+    if now.tzinfo is None:
+        now = now.tz_localize(ad.NY)
+    else:
+        now = now.tz_convert(ad.NY)
+    ready_at = pd.Timestamp(f"{str(day)[:10]} 20:15", tz=ad.NY)
+    return now >= ready_at
+
+
+def fetch_all_dark_day(store: Path, *, allow_network: bool, day: str | None = None, now=None, now_ns: int | None = None) -> dict:
     """After close: scan trades, keep only >= $1M exchange-D prints, label, merge. Resumable per symbol."""
     import pandas as pd
 
@@ -287,39 +301,41 @@ def fetch_all_dark_day(store: Path, *, allow_network: bool, day: str | None = No
     end = pd.Timestamp(f"{day} 20:00", tz=ad.NY)
     stored = 0
     done = _load_done(store, day)
+    complete = session_complete(day, now=now)
     for symbol in WATCH:
-        if symbol in done:
+        if symbol in done and complete:
             continue
-        prints = []
         cursor = start
         while cursor < end:
             nxt = min(cursor + pd.Timedelta(minutes=10), end)
-            acquire_dark_budget()
             params = {"start": ad._iso(cursor), "end": ad._iso(nxt), "limit": 10000, "feed": "sip"}
             chunk_prints = []
-            for page in ad._paged(f"{ad.BASE}/{symbol}/trades", params, "trades"):
-                for tr in page or []:
-                    if tr.get("x") != ad.OFF_EXCHANGE:
-                        continue
-                    if str(tr.get("u") or "").lower() in ("canceled", "cancelled", "incorrect", "corrected"):
-                        continue
-                    ts = pd.Timestamp(tr["t"])
-                    ns = int(ts.tz_convert("UTC").value)
-                    if not sip_history_ready(ns):
-                        continue
-                    price, size = float(tr["p"]), float(tr["s"])
-                    if price * size < 1_000_000:
-                        continue
-                    chunk_prints.append({"symbol": symbol, "ticker": symbol, "ns": ns, "price": price, "size": size,
-                                         "notional": price * size, "conditions": tr.get("c") or [],
-                                         "trade_id": str(tr.get("i") or ""), "when": ""})
+            with dark_budget_kind():
+                for page in ad._paged(f"{ad.BASE}/{symbol}/trades", params, "trades"):
+                    acquire_dark_budget()
+                    for tr in page or []:
+                        if tr.get("x") != ad.OFF_EXCHANGE:
+                            continue
+                        # 作废/更正仍入库，页面显示 ? 和原因，不丢 ≥$1M 单
+                        ts = pd.Timestamp(tr["t"])
+                        ns = int(ts.tz_convert("UTC").value)
+                        if not sip_history_ready(ns, now_ns=now_ns):
+                            continue
+                        price, size = float(tr["p"]), float(tr["s"])
+                        if price * size < 1_000_000:
+                            continue
+                        chunk_prints.append({"symbol": symbol, "ticker": symbol, "ns": ns, "price": price, "size": size,
+                                             "notional": price * size, "conditions": tr.get("c") or [],
+                                             "trade_id": str(tr.get("i") or ""), "when": "",
+                                             "u": tr.get("u"), "void": str(tr.get("u") or "").lower() in ("canceled", "cancelled", "incorrect", "corrected")})
             if chunk_prints:
                 labeled = _label_group(symbol, chunk_prints, allow_network=True)
                 for row in labeled:
                     row["conditions"] = row.get("conditions") if isinstance(row.get("conditions"), str) else "".join(row.get("conditions") or [])
                 stored += dpim_store.merge_prints(store, day, labeled)
             cursor = nxt
-        _mark_done(store, day, symbol)
+        if complete:
+            _mark_done(store, day, symbol)
     return {"day": day, "stored": stored, "aggregates": dpim_store.aggregates(store, day)}
 
 

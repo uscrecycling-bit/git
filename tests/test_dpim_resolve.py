@@ -129,6 +129,15 @@ def test_equal_time_future_stale_locked_crossed():
     assert crossed["grade"] == "U" and "crossed" in crossed["reason"]
 
 
+def test_quote_older_than_cert_window_is_stale_not_missing():
+    trade_ns = ns_at("10:00:01.000")
+    quote_ts = pd.Timestamp(trade_ns - 2_000_000_000, tz="UTC").isoformat()
+    got = dp.classify_print(**base(trade_ns=trade_ns, quote_ts=quote_ts))
+    assert got["grade"] == "U" and "stale_quote" in got["reason"]
+    assert "missing_quote" not in got["reason"]
+    assert dp.QUOTE_FETCH_LOOKBACK_S >= 2.5
+
+
 def test_age_1500ms_boundary_matches_rule_401():
     assert dp.SHADOW_MAX_AGE_MS == 1500.0
     trade_ns = ns_at("10:00:01.000")

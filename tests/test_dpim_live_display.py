@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import sys
 import threading
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -73,7 +74,12 @@ def test_data_lists_every_dark_print_including_unknown(monkeypatch):
     allow = set(lw.current_watchlist())
     visible_src = [r for r in watch if str(r.get("ticker") or "").upper() in allow]
     assert len(dark) == len(visible_src)
-    assert payload.get("dpim_shadow") is False
+    # 四色标签默认打开，不靠 SQRC_DPIM_SHADOW
+    assert "if(!(S&&S.dpim_shadow))" not in HTML
+    assert "pageDarkLegacy" in HTML  # 旧函数可留，但默认路径不再走它
+    old = (ROOT / "scripts" / "live_window.html").read_text(encoding="utf-8")
+    assert "last.dpim_shadow" not in old.split("function darkDir")[1].split("function darkWhy")[0]
+    assert "mid:'MID'" in old
     # ≥$1M 且方向不明的单必须出现，这一项不受 SQRC_DPIM_SHADOW 控制
     assert any((r.get("dark") or {}).get("badge") == "?" or (r.get("dark") or {}).get("dir") not in ("buy", "sell") for r in dark)
     src_py = (ROOT / "scripts" / "live_window.py").read_text(encoding="utf-8")
@@ -141,6 +147,54 @@ def test_api_dpim_agg_splits_unknown_reasons(tmp_path, monkeypatch):
         srv.shutdown()
         srv.server_close()
         lw.stop_data_publisher()
+
+
+def test_api_dpim_rejects_bad_day_and_corrupt_store(tmp_path, monkeypatch):
+    monkeypatch.setenv("SQRC_DPIM_STORE", str(tmp_path))
+    monkeypatch.setattr(lw, "kick_market_refresh", lambda: None)
+    (tmp_path / "2026-12-31.sqlite").write_bytes(b"not a database")
+    srv = lw.server(lw.Demo(), 0)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        host = {"Host": f"127.0.0.1:{srv.server_port}"}
+        bad = urllib.request.Request(f"http://127.0.0.1:{srv.server_port}/api/dpim/agg?day=../etc/passwd", headers=host)
+        try:
+            urllib.request.urlopen(bad, timeout=10)
+            raise AssertionError("bad day must fail")
+        except urllib.error.HTTPError as exc:
+            assert exc.code == 400
+        corrupt = urllib.request.Request(f"http://127.0.0.1:{srv.server_port}/api/dpim/agg?day=2026-12-31", headers=host)
+        try:
+            urllib.request.urlopen(corrupt, timeout=10)
+            raise AssertionError("corrupt sqlite must fail")
+        except urllib.error.HTTPError as exc:
+            assert exc.code == 500
+    finally:
+        srv.shutdown()
+        srv.server_close()
+        lw.stop_data_publisher()
+
+
+def test_after_close_label_overlays_live_unknown(monkeypatch, tmp_path):
+    from quant_lab.dpim_labels import merge_labels, print_key
+    monkeypatch.delenv("SQRC_DPIM_SHADOW", raising=False)
+    monkeypatch.setattr(lw, "kick_market_refresh", lambda: None)
+    src = lw.Demo()
+    payload = lw.live_state_payload(src)
+    target = next(r for r in payload["dark"] if (r.get("dpim") or {}).get("front") == "?")
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    day = datetime.fromtimestamp(int(target["ns"]) / 1e9, tz=ZoneInfo("America/New_York")).date().isoformat()
+    labels = tmp_path / "labels"
+    row = {"ticker": target.get("ticker"), "ns": target.get("ns"), "price": target.get("price"),
+           "size": target.get("size"), "trade_id": target.get("trade_id") or target.get("id") or "",
+           "front": "BUY", "grade": "A"}
+    row["key"] = print_key(row)
+    merge_labels(labels, day, [row])
+    monkeypatch.setenv("SQRC_DPIM_LABELS", str(labels))
+    again = lw.live_state_payload(src)
+    hit = next(r for r in again["dark"] if r.get("ns") == target.get("ns") and r.get("ticker") == target.get("ticker"))
+    assert hit["dpim"]["front"] == "BUY" and hit["dpim"]["source"] == "after_close"
 
 
 def test_demo_http_data_has_dpim(monkeypatch):

@@ -23,19 +23,30 @@ SIP_LAG_S = 15 * 60
 SHADOW_MAX_AGE_MS = 1500.0  # #401：成交前 1.5 秒内的报价
 
 
+QUOTE_FETCH_LOOKBACK_S = 2.5  # 大于 1.5 秒认证窗，过期报价才能判 stale 而不是缺报价
+
+
 def shadow_enabled() -> bool:
     return os.environ.get(SHADOW_FLAG, "").strip() in ("1", "true", "TRUE", "yes", "on")
 
 
-def acquire_dark_budget() -> None:
-    """Use PR #459 token bucket when present; otherwise stay under the free-tier pace."""
+def dark_budget_kind():
+    """Mark subsequent Alpaca pages as dark_backfill. Never consume the live share."""
     try:
-        from quant_lab.alpaca_rate_budget import KIND_DARK_BACKFILL, acquire
-        acquire(KIND_DARK_BACKFILL)
+        from quant_lab.alpaca_rate_budget import KIND_DARK_BACKFILL, using_kind
+        return using_kind(KIND_DARK_BACKFILL)
+    except ImportError:
+        from contextlib import nullcontext
+        return nullcontext()
+
+
+def acquire_dark_budget() -> None:
+    """Pace one page. With #459, `_get` already acquires under using_kind(dark_backfill)."""
+    try:
+        import quant_lab.alpaca_rate_budget  # noqa: F401
         return
     except ImportError:
         pass
-    # 没有 #459 共享预算时，至少 0.65 秒一次，约每分钟 92 次，给看盘留余量。
     time.sleep(0.65)
 
 
@@ -622,22 +633,24 @@ def _iso_ns(ns: int) -> str:
 
 
 def fetch_quotes_window(symbol: str, start_ns: int, end_ns: int, session=None) -> list[dict]:
-    acquire_dark_budget()
     params = {"start": _iso_ns(start_ns), "end": _iso_ns(end_ns), "limit": 10000, "feed": "sip"}
     out = []
-    for page in ad._paged(f"{ad.BASE}/{symbol}/quotes", params, "quotes", session):
-        for q in page or []:
-            out.append(q)
+    with dark_budget_kind():
+        for page in ad._paged(f"{ad.BASE}/{symbol}/quotes", params, "quotes", session):
+            acquire_dark_budget()
+            for q in page or []:
+                out.append(q)
     return out
 
 
 def fetch_trades_window(symbol: str, start_ns: int, end_ns: int, session=None) -> list[dict]:
-    acquire_dark_budget()
     params = {"start": _iso_ns(start_ns), "end": _iso_ns(end_ns), "limit": 10000, "feed": "sip"}
     out = []
-    for page in ad._paged(f"{ad.BASE}/{symbol}/trades", params, "trades", session):
-        for tr in page or []:
-            out.append(tr)
+    with dark_budget_kind():
+        for page in ad._paged(f"{ad.BASE}/{symbol}/trades", params, "trades", session):
+            acquire_dark_budget()
+            for tr in page or []:
+                out.append(tr)
     return out
 
 
@@ -659,7 +672,7 @@ def resolve_prints(prints: list[dict], *, session=None, allow_network: bool = Fa
             nss = [int(r["ns"]) for r in rows if r.get("ns") is not None]
             if not nss:
                 continue
-            q_start = min(nss) - int(SHADOW_MAX_AGE_MS * 1_000_000) - 1_000_000_000
+            q_start = min(nss) - int(QUOTE_FETCH_LOOKBACK_S * 1_000_000_000)
             t_start = min(nss) - int(TICK_LOOKBACK_S * 1_000_000_000)
             end = max(nss)
             if symbol not in quotes_by_symbol:

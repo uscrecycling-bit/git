@@ -65,6 +65,31 @@ def merge_prints(folder: Path, day: str, rows: list[dict]) -> int:
         for row in rows:
             front = row.get("front") or "?"
             grade = row.get("grade") or "U"
+            symbol = str(row.get("symbol") or row.get("ticker") or "").upper()
+            ns = int(row["ns"])
+            trade_id = str(row.get("trade_id") or "")
+            price = float(row["price"])
+            size = float(row["size"])
+            existing = con.execute(
+                "SELECT front FROM prints WHERE symbol=? AND ns=? AND trade_id=? AND price=? AND size=?",
+                (symbol, ns, trade_id, price, size),
+            ).fetchone()
+            if existing and str(existing[0] or "?") == "?" and front in ("BUY", "SELL", "MID"):
+                con.execute(
+                    """UPDATE prints SET front=?, grade=?, side=?, position=?, reason=?, conditions=?
+                       WHERE symbol=? AND ns=? AND trade_id=? AND price=? AND size=?""",
+                    (
+                        front,
+                        grade if grade in ("A", "B", "C", "U", "X") else "U",
+                        int(row.get("side") or 0),
+                        str(row.get("position") or ""),
+                        str(row.get("reason") or ""),
+                        str(row.get("conditions") or ""),
+                        symbol, ns, trade_id, price, size,
+                    ),
+                )
+                added += 1
+                continue
             cur = con.execute(
                 """INSERT OR IGNORE INTO prints
                    (symbol, ns, trade_id, price, size, notional, conditions, front, grade, side, position, reason)

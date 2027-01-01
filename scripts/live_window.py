@@ -1185,11 +1185,27 @@ def attach_flow_views(state: dict, dark_all: list[dict] | None = None) -> dict:
         packed = r | {"dark": view, "side": side}
         packed["sequence_complete"] = packed.get("prev") is not None and packed.get("prev_ns") is not None
         dpim_attach(packed)
-        if shadow and (packed.get("dpim") or {}).get("excluded"):
-            continue
-        if not (packed.get("dpim") or {}).get("front") and not (packed.get("dpim") or {}).get("excluded"):
+        if (packed.get("dpim") or {}).get("excluded"):
+            packed.setdefault("dpim", {})["front"] = "?"
+            packed["dpim"]["reason"] = packed["dpim"].get("reason") or "cancel_correct"
+        elif not (packed.get("dpim") or {}).get("front"):
             packed.setdefault("dpim", {})["front"] = "?"
         dark.append(packed)
+    try:
+        from quant_lab.dpim_labels import load_labels, overlay_after_close
+        day = str(state.get("day") or state.get("option_day") or "")[:10]
+        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", day or ""):
+            ns = next((r.get("ns") for r in dark if r.get("ns")), None)
+            day = ""
+            if ns:
+                from datetime import datetime
+                from zoneinfo import ZoneInfo
+                day = datetime.fromtimestamp(int(ns) / 1e9, tz=ZoneInfo("America/New_York")).date().isoformat()
+        labels = load_labels(Path(os.environ.get("SQRC_DPIM_LABELS", "data/live_window/dpim_labels")), day) if day else {}
+        for packed in dark:
+            overlay_after_close(packed, labels)
+    except Exception:  # noqa: BLE001 - 盘后标签读失败时保留盘中标签
+        pass
     out = state | {"options": rows, "dark": dark, "dpim_shadow": shadow}
     if "dark_total" in state:
         full = dark_all if dark_all is not None else [r for r in state.get("dark") or []]
@@ -2496,18 +2512,28 @@ def server(source, port: int) -> ThreadingHTTPServer:
             if self.path.split("?", 1)[0] in ("/api/dpim/prints", "/api/dpim/agg"):
                 from urllib.parse import parse_qs, urlsplit
                 from quant_lab import dpim_store
-                q = parse_qs(urlsplit(self.path).query)
-                day = (q.get("day") or [""])[0]
-                folder = Path(os.environ.get("SQRC_DPIM_STORE", "data/live_window/dpim_store"))
-                if self.path.split("?", 1)[0] == "/api/dpim/agg":
-                    body = {"day": day, "rows": dpim_store.aggregates(folder, day), "weight": 0.0}
-                else:
-                    body = dpim_store.page_prints(
-                        folder, day, (q.get("symbol") or [""])[0],
-                        offset=int((q.get("offset") or ["0"])[0] or 0),
-                        limit=int((q.get("limit") or ["100"])[0] or 100),
-                    )
-                return self.reply(200, "application/json", json.dumps(body, ensure_ascii=False, separators=(",", ":")).encode())
+                try:
+                    q = parse_qs(urlsplit(self.path).query)
+                    day = (q.get("day") or [""])[0]
+                    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", day or ""):
+                        body = {"error": "day must be YYYY-MM-DD", "day": day}
+                        return self.reply(400, "application/json", json.dumps(body, ensure_ascii=False).encode())
+                    folder = Path(os.environ.get("SQRC_DPIM_STORE", "data/live_window/dpim_store"))
+                    if self.path.split("?", 1)[0] == "/api/dpim/agg":
+                        body = {"day": day, "rows": dpim_store.aggregates(folder, day), "weight": 0.0}
+                    else:
+                        body = dpim_store.page_prints(
+                            folder, day, (q.get("symbol") or [""])[0],
+                            offset=int((q.get("offset") or ["0"])[0] or 0),
+                            limit=int((q.get("limit") or ["100"])[0] or 100),
+                        )
+                    return self.reply(200, "application/json", json.dumps(body, ensure_ascii=False, separators=(",", ":")).encode())
+                except (ValueError, TypeError) as exc:
+                    body = {"error": str(exc) or "bad request"}
+                    return self.reply(400, "application/json", json.dumps(body, ensure_ascii=False).encode())
+                except Exception as exc:  # noqa: BLE001 - 坏库不能把看盘进程打崩
+                    body = {"error": type(exc).__name__}
+                    return self.reply(500, "application/json", json.dumps(body, ensure_ascii=False).encode())
             if self.path.split("?", 1)[0] == "/api/history/days":
                 return self.reply(200, "application/json", json.dumps({"days": list_history_days(source)}, ensure_ascii=False).encode())
             if self.path.split("?", 1)[0] == "/api/history":

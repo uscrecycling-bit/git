@@ -24,6 +24,11 @@ def label_path(folder: Path, day: str) -> Path:
     return Path(folder) / f"{str(day)[:10]}.jsonl"
 
 
+def _front_of(row: dict) -> str:
+    front = str(row.get("front") or "?")
+    return front if front in ("BUY", "SELL", "MID", "?") else "?"
+
+
 def load_labels(folder: Path, day: str) -> dict[str, dict]:
     path = label_path(folder, day)
     out: dict[str, dict] = {}
@@ -37,20 +42,24 @@ def load_labels(folder: Path, day: str) -> dict[str, dict]:
         except json.JSONDecodeError:
             continue
         key = str(row.get("key") or "")
-        if key and key not in out:
+        if not key:
+            continue
+        prev = out.get(key)
+        # 后写的非 ? 可以升级先前的 ?；已有明确方向不改。文件只追加。
+        if prev is None or (_front_of(prev) == "?" and _front_of(row) != "?"):
             out[key] = row
     return out
 
 
 def merge_labels(folder: Path, day: str, rows: list[dict]) -> int:
-    """Append labels whose keys are not already stored. Never rewrite or delete the file."""
+    """Append new labels. A later non-? may upgrade an earlier ?. Never rewrite the file."""
     folder = Path(folder)
     folder.mkdir(parents=True, exist_ok=True)
     existing = load_labels(folder, day)
     fresh = []
     for row in rows:
         key = str(row.get("key") or print_key(row))
-        if not key or key in existing:
+        if not key:
             continue
         item = dict(row)
         item["key"] = key
@@ -58,6 +67,9 @@ def merge_labels(folder: Path, day: str, rows: list[dict]) -> int:
             item["front"] = "?"
         if not item.get("grade"):
             item["grade"] = "U"
+        prev = existing.get(key)
+        if prev is not None and not (_front_of(prev) == "?" and _front_of(item) != "?"):
+            continue
         fresh.append(item)
         existing[key] = item
     if not fresh:
@@ -67,6 +79,36 @@ def merge_labels(folder: Path, day: str, rows: list[dict]) -> int:
         for item in fresh:
             fh.write(json.dumps(item, ensure_ascii=False, separators=(",", ":")) + "\n")
     return len(fresh)
+
+
+def overlay_after_close(row: dict, labels: dict[str, dict] | None = None, store_rows: dict[str, dict] | None = None) -> dict:
+    """If the live label is missing or ?, use the after-close label. Read-time only."""
+    dpim = dict(row.get("dpim") or {})
+    front = str(dpim.get("front") or "")
+    if front and front != "?":
+        dpim.setdefault("source", "live")
+        row["dpim"] = dpim
+        return row
+    key = print_key(row)
+    lab = (labels or {}).get(key) or (store_rows or {}).get(key)
+    if not lab:
+        trade_id = str(row.get("trade_id") or row.get("id") or "")
+        if trade_id:
+            for cand in list((labels or {}).values()) + list((store_rows or {}).values()):
+                if str(cand.get("trade_id") or "") == trade_id and str(cand.get("ticker") or cand.get("symbol") or "").upper() == str(row.get("ticker") or "").upper():
+                    lab = cand
+                    break
+    if lab and str(lab.get("front") or "?") != "?":
+        merged = dict(dpim)
+        for field in ("front", "grade", "side", "position", "reason", "attributes"):
+            if lab.get(field) is not None:
+                merged[field] = lab.get(field)
+        merged["source"] = "after_close"
+        row["dpim"] = merged
+    else:
+        dpim.setdefault("source", "live")
+        row["dpim"] = dpim
+    return row
 
 
 def day_counts(folder: Path, day: str) -> dict:
