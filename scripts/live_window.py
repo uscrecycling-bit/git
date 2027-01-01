@@ -1192,7 +1192,7 @@ def attach_flow_views(state: dict, dark_all: list[dict] | None = None) -> dict:
             packed.setdefault("dpim", {})["front"] = "?"
         dark.append(packed)
     try:
-        from quant_lab.dpim_labels import load_labels, overlay_after_close
+        from quant_lab.dpim_labels import label_index, overlay_after_close
         day = str(state.get("day") or state.get("option_day") or "")[:10]
         if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", day or ""):
             ns = next((r.get("ns") for r in dark if r.get("ns")), None)
@@ -1201,7 +1201,7 @@ def attach_flow_views(state: dict, dark_all: list[dict] | None = None) -> dict:
                 from datetime import datetime
                 from zoneinfo import ZoneInfo
                 day = datetime.fromtimestamp(int(ns) / 1e9, tz=ZoneInfo("America/New_York")).date().isoformat()
-        labels = load_labels(Path(os.environ.get("SQRC_DPIM_LABELS", "data/live_window/dpim_labels")), day) if day else {}
+        labels = label_index(Path(os.environ.get("SQRC_DPIM_LABELS", "data/live_window/dpim_labels")), day) if day else {}
         for packed in dark:
             overlay_after_close(packed, labels)
     except Exception:  # noqa: BLE001 - 盘后标签读失败时保留盘中标签

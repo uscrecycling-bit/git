@@ -323,9 +323,9 @@ def _worker_main() -> int:
                     dark_out.append(packed)
                 try:
                     from pathlib import Path
-                    from quant_lab.dpim_labels import load_labels, overlay_after_close
+                    from quant_lab.dpim_labels import label_index, overlay_after_close
                     day = str((req or {}).get("day") or (req or {}).get("option_day") or "")[:10]
-                    labels = load_labels(Path(os.environ.get("SQRC_DPIM_LABELS", "data/live_window/dpim_labels")), day) if day else {}
+                    labels = label_index(Path(os.environ.get("SQRC_DPIM_LABELS", "data/live_window/dpim_labels")), day) if day else {}
                     for packed in dark_out:
                         overlay_after_close(packed, labels)
                 except Exception:  # noqa: BLE001

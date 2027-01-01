@@ -144,6 +144,8 @@ def _label_row(row: dict, quotes, trades) -> dict:
         "ns": row.get("ns"),
         "price": row.get("price"),
         "size": row.get("size"),
+        "trade_id": row.get("trade_id") or "",
+        "exchange": row.get("exchange") or "",
         "money": row.get("money"),
         "front": front or "?",
         "grade": got.get("grade") or "U",

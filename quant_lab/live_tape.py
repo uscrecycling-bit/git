@@ -1360,7 +1360,10 @@ def slim_dark(r: dict) -> dict:
                "last_tick_dir": r.get("last_tick_dir"), "dir_source": r.get("dir_source"),
                "dir_confidence": r.get("dir_confidence"), "prev_ns": r.get("prev_ns"),
                "quote_ts": r.get("quote_ts"), "quote_age_s": r.get("quote_age_s"),
-               "conditions": r.get("conditions")}
+               "conditions": r.get("conditions"),
+               "trade_id": tape_trade_id(r.get("trade_id")),
+               "exchange": r.get("exchange") or "",
+               "at": (r.get("at").isoformat() if hasattr(r.get("at"), "isoformat") else r.get("at"))}
             | dark_delay_fields(r))
 
 

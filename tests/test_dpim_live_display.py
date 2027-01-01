@@ -197,6 +197,93 @@ def test_after_close_label_overlays_live_unknown(monkeypatch, tmp_path):
     assert hit["dpim"]["front"] == "BUY" and hit["dpim"]["source"] == "after_close"
 
 
+def test_slim_dark_keeps_trade_id_and_exchange():
+    from quant_lab import live_tape as lt
+    slim = lt.slim_dark({"id": 7, "ns": 1, "time": "10:00:00", "ticker": "SPY", "price": 100.1,
+                         "size": 20000, "money": 2e6, "when": "", "side": "unk", "ultra": False,
+                         "trade_id": "abc", "exchange": "D", "at": "2026-12-31T15:00:00Z"})
+    assert slim["trade_id"] == "abc" and slim["exchange"] == "D"
+
+
+def test_after_close_labels_match_real_slim_dark_rows(tmp_path, monkeypatch):
+    from quant_lab import live_tape as lt
+    import dpim_backfill as bf
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    day = "2026-12-31"
+    dark = tmp_path / "dark"
+    dark.mkdir()
+    rows = []
+    base = int(datetime(2026, 12, 31, 10, 0, tzinfo=ZoneInfo("America/New_York")).timestamp() * 1_000_000_000)
+    for i in range(200):
+        ns = base + i * 2_000_000_000
+        rows.append({"ticker": "SPY", "ns": ns, "time": "10:00:00", "price": 100.10, "size": 20000,
+                     "money": 2_002_000, "conditions": ["@"], "when": "", "trade_id": f"t{i}",
+                     "exchange": "D", "side": "unk"})
+    (dark / f"{day}.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
+
+    def quotes(symbol, start_ns, end_ns, session=None):
+        out = []
+        for r in rows:
+            if start_ns <= r["ns"] <= end_ns + 1:
+                out.append({"t": datetime.fromtimestamp((r["ns"] - 200_000_000) / 1e9, tz=ZoneInfo("UTC")).isoformat(),
+                            "bp": "99.90", "ap": "100.10"})
+        return out
+
+    monkeypatch.setattr(bf, "fetch_quotes_window", quotes)
+    monkeypatch.setattr(bf, "fetch_trades_window", lambda *a, **k: [])
+    monkeypatch.setattr(bf.ad, "has_keys", lambda: True)
+    labels = tmp_path / "labels"
+    got = bf.backfill(tmp_path, labels, allow_network=True, now_ns=base + 3600 * 1_000_000_000, days=[day])
+    assert got["written"] == 200
+
+    slim = [lt.slim_dark(r | {"id": i, "ultra": False}) for i, r in enumerate(rows)]
+    assert all(r.get("trade_id") for r in slim)
+    monkeypatch.setenv("SQRC_DPIM_LABELS", str(labels))
+    payload = lw.attach_flow_views({"dark": slim, "options": [], "day": day, "dark_total": []})
+    matched = [r for r in payload["dark"] if (r.get("dpim") or {}).get("source") == "after_close"
+               and (r.get("dpim") or {}).get("front") == "BUY"]
+    assert len(matched) / len(payload["dark"]) >= 0.99
+
+
+def test_attach_flow_views_label_overlay_stays_near_baseline(tmp_path, monkeypatch):
+    import time
+    from quant_lab import live_tape as lt
+    from quant_lab.dpim_labels import merge_labels, print_key
+
+    day = "2026-12-31"
+    base = 1_798_714_800_000_000_000
+    rows = []
+    for i in range(2000):
+        rows.append(lt.slim_dark({"id": i, "ns": base + i * 1_000_000, "time": "10:00:00", "ticker": "SPY",
+                                  "price": 100.10, "size": 20000, "money": 2_002_000, "when": "",
+                                  "side": "unk", "ultra": False, "trade_id": f"t{i}", "exchange": "D",
+                                  "conditions": ["@"]}))
+    labels = []
+    for i in range(5000):
+        item = {"ticker": "SPY", "ns": base + i * 1_000_000, "price": 100.10, "size": 20000,
+                "trade_id": f"t{i}", "front": "BUY", "grade": "A"}
+        item["key"] = print_key(item)
+        labels.append(item)
+    folder = tmp_path / "labels"
+    merge_labels(folder, day, labels)
+
+    state = {"dark": rows, "options": [], "day": day, "dark_total": []}
+    monkeypatch.delenv("SQRC_DPIM_LABELS", raising=False)
+    t0 = time.perf_counter()
+    lw.attach_flow_views(state)
+    bare = time.perf_counter() - t0
+
+    monkeypatch.setenv("SQRC_DPIM_LABELS", str(folder))
+    t1 = time.perf_counter()
+    labeled = lw.attach_flow_views(state)
+    with_labels = time.perf_counter() - t1
+    assert with_labels <= max(bare * 1.2, bare + 0.05)
+    hit = sum(1 for r in labeled["dark"] if (r.get("dpim") or {}).get("source") == "after_close")
+    assert hit >= 1980
+
+
 def test_demo_http_data_has_dpim(monkeypatch):
     monkeypatch.setenv("SQRC_DPIM_SHADOW", "1")
     monkeypatch.setattr(lw, "kick_market_refresh", lambda: None)

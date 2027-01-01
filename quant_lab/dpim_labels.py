@@ -11,13 +11,58 @@ from pathlib import Path
 PRODUCTION_WEIGHT = 0.0
 
 
+def _norm_num(value) -> str:
+    if value is None or value == "":
+        return ""
+    try:
+        return format(float(value), ".10g")
+    except (TypeError, ValueError):
+        return str(value)
+
+
 def print_key(row: dict) -> str:
-    ticker = str(row.get("ticker") or row.get("代码") or "").upper()
+    ticker = str(row.get("ticker") or row.get("symbol") or row.get("代码") or "").upper()
     ns = row.get("ns")
     price = row.get("price") if row.get("price") is not None else row.get("价格")
     size = row.get("size") if row.get("size") is not None else row.get("股数")
     trade_id = str(row.get("trade_id") or row.get("成交编号") or "")
-    return f"{ticker}|{ns}|{price}|{size}|{trade_id}"
+    return f"{ticker}|{ns}|{_norm_num(price)}|{_norm_num(size)}|{trade_id}"
+
+
+def fallback_key(row: dict) -> str:
+    ticker = str(row.get("ticker") or row.get("symbol") or row.get("代码") or "").upper()
+    ns = row.get("ns")
+    price = row.get("price") if row.get("price") is not None else row.get("价格")
+    size = row.get("size") if row.get("size") is not None else row.get("股数")
+    return f"{ticker}|{ns}|{_norm_num(price)}|{_norm_num(size)}|"
+
+
+_INDEX_CACHE: dict[tuple[str, str], tuple[float, dict[str, dict]]] = {}
+
+
+def label_index(folder: Path, day: str) -> dict[str, dict]:
+    """Load labels once per file mtime. Keys include trade_id and a fallback without it."""
+    folder = Path(folder)
+    day = str(day)[:10]
+    path = label_path(folder, day)
+    mtime = path.stat().st_mtime if path.is_file() else -1.0
+    cache_key = (str(folder), day)
+    hit = _INDEX_CACHE.get(cache_key)
+    if hit and hit[0] == mtime:
+        return hit[1]
+    index: dict[str, dict] = {}
+    for row in load_labels(folder, day).values():
+        full = print_key(row)
+        short = fallback_key(row)
+        index[full] = row
+        # 没有 trade_id 的展示行用短键；短键冲突时不覆盖，避免错配。
+        if short not in index:
+            index[short] = row
+        stored = str(row.get("key") or "")
+        if stored and stored not in index:
+            index[stored] = row
+    _INDEX_CACHE[cache_key] = (mtime, index)
+    return index
 
 
 def label_path(folder: Path, day: str) -> Path:
@@ -90,14 +135,10 @@ def overlay_after_close(row: dict, labels: dict[str, dict] | None = None, store_
         row["dpim"] = dpim
         return row
     key = print_key(row)
+    short = fallback_key(row)
     lab = (labels or {}).get(key) or (store_rows or {}).get(key)
     if not lab:
-        trade_id = str(row.get("trade_id") or row.get("id") or "")
-        if trade_id:
-            for cand in list((labels or {}).values()) + list((store_rows or {}).values()):
-                if str(cand.get("trade_id") or "") == trade_id and str(cand.get("ticker") or cand.get("symbol") or "").upper() == str(row.get("ticker") or "").upper():
-                    lab = cand
-                    break
+        lab = (labels or {}).get(short) or (store_rows or {}).get(short)
     if lab and str(lab.get("front") or "?") != "?":
         merged = dict(dpim)
         for field in ("front", "grade", "side", "position", "reason", "attributes"):
