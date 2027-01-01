@@ -1,22 +1,21 @@
 {
-  "observed_at": "2026-12-31T03:49:23.958053+00:00",
+  "observed_at": "2027-01-01T03:56:28.603261+00:00",
   "research_only": true,
   "sources": {
     "ftd": {
       "status": "success",
-      "files_indexed": 260,
+      "files_indexed": 261,
       "files_downloaded": 2,
-      "focus_rows": 24259,
-      "market_rows": 2703,
+      "focus_rows": 24397,
+      "market_rows": 2713,
       "first": "2016-01-04",
-      "last": "2026-11-30",
-      "latest_source_file": "cnsfails202611b.zip"
+      "last": "2026-12-14",
+      "latest_source_file": "cnsfails202612a.zip"
     },
     "tsa": {
-      "status": "success",
-      "rows": 2920,
-      "first": "2019-01-01",
-      "last": "2026-12-29"
+      "status": "failed",
+      "error_type": "RuntimeError",
+      "previous_preserved": true
     }
   }
 }
