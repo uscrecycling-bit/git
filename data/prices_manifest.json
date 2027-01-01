@@ -63,9 +63,9 @@
       "file": "flow_daily.parquet",
       "first_session": "2025-12-03",
       "last_session": "2026-12-31",
-      "tickers": 3083,
-      "rows": 481334,
-      "sha256_unzipped": "7abf47b2cddb73f37dc2eb97e5576b94d5fd98c63454959169bf40db0439ede4"
+      "tickers": 3086,
+      "rows": 483588,
+      "sha256_unzipped": "67e8f578454c64f5540fcc0167f3a3dc4d937ed597dca0325f24aefcbe278f73"
     },
     "dp_levels": {
       "file": "darkpool_levels.parquet",
