@@ -546,6 +546,7 @@ class DiskOcimBook:
         if self._index_ready_day == day and self._index_ready_path == str(path) and path.is_file():
             # Appending or compressing a shard changes the fingerprint, not the indexed rows.
             # Rebuilding here re-read the whole day on every save.
+            # External appends are picked up by Tape.refresh_ocim01_if_files_changed.
             return
         fingerprint = day_fingerprint(directory, day)
         if path.is_file():

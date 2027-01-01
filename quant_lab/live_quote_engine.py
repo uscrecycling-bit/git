@@ -71,7 +71,8 @@ class LiveQuoteEngine:
         self._flush_stop.clear()
         self._flush_thread = threading.Thread(target=self._flush_loop, name="option-quote-pending", daemon=True)
         self._flush_thread.start()
-        if ws_enabled():
+        from quant_lab.alpaca_tier import option_ws_allowed
+        if ws_enabled() and option_ws_allowed():
             self.stream.start()
 
     def stop(self) -> None:

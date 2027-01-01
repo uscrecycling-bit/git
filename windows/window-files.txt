@@ -9,6 +9,8 @@ quant_lab/crypto_feed.py
 quant_lab/crypto_archive.py
 quant_lab/live_tape.py
 quant_lab/alpaca_rate_budget.py
+quant_lab/alpaca_tier.py
+quant_lab/iex_live_stream.py
 quant_lab/market_data.py
 quant_lab/market_data_alpaca.py
 quant_lab/market_data_thetadata.py
@@ -81,6 +83,7 @@ quant_lab/live_chart.py
 focus.txt
 windows/window.ps1
 windows/window-watchdog.ps1
+windows/window-watchdog-setup.ps1
 windows/window-phone.ps1
 windows/window-update.ps1
 windows/window-files.txt

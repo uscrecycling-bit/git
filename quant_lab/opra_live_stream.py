@@ -158,6 +158,14 @@ class OpraLiveStream:
     def start(self) -> None:
         if not ws_enabled():
             return
+        try:
+            from quant_lab.alpaca_tier import option_ws_allowed
+            if not option_ws_allowed():
+                self.last_error = "free tier: OPRA websocket disabled"
+                self.entitlement_blocked = True
+                return
+        except Exception:
+            pass
         if not os.environ.get("APCA_API_KEY_ID") or not os.environ.get("APCA_API_SECRET_KEY"):
             return
         if self._thread and self._thread.is_alive():

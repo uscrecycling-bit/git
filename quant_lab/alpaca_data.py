@@ -50,6 +50,13 @@ MIN_INTERVAL = float(os.getenv("APCA_MIN_INTERVAL", "0.34"))  # 免费档默认 
 
 
 def _request_kind() -> str:
+    try:
+        from quant_lab.alpaca_rate_budget import current_kind
+        kind = current_kind()
+        if kind:
+            return kind
+    except Exception:
+        pass
     return os.environ.get("APCA_REQUEST_KIND", "live").strip() or "live"
 
 
@@ -87,8 +94,19 @@ def _get(url: str, params: dict, session=None) -> dict | list[dict]:
             note_http_status(429, "HTTP 429")
             time.sleep(min(60, 5 * 2 ** attempt))
             continue
-        if r.status_code == 409:
-            note_http_status(409, "HTTP 409")
+        if r.status_code in {401, 403, 409, 422}:
+            body = ""
+            try:
+                body = r.text[:300]
+            except Exception:
+                body = ""
+            try:
+                from quant_lab.alpaca_tier import note_http
+                note_http(r.status_code, body)
+            except Exception:
+                pass
+            if r.status_code == 409:
+                note_http_status(409, "HTTP 409")
         if r.status_code >= 500:  # 服务器临时错误：退避重试
             time.sleep(min(60, 5 * 2 ** attempt))
             continue
@@ -100,17 +118,27 @@ def _get(url: str, params: dict, session=None) -> dict | list[dict]:
     return {}
 
 
+_CAL_CACHE: dict[tuple[str, str], tuple[float, list]] = {}
+_CAL_TTL_S = 6 * 3600
+
+
 def market_calendar(start: str, end: str) -> list[dict]:
     """Trading dates and regular open/close times, including shortened sessions."""
     from requests import HTTPError
 
+    key = (str(start), str(end))
+    hit = _CAL_CACHE.get(key)
+    if hit and time.time() - hit[0] < _CAL_TTL_S:
+        return hit[1]
     params = {"start": start, "end": end}
     try:
-        return _get("https://paper-api.alpaca.markets/v2/calendar", params)
+        rows = _get("https://paper-api.alpaca.markets/v2/calendar", params)
     except HTTPError as exc:
         if exc.response is None or exc.response.status_code not in (401, 403):
             raise
-        return _get("https://api.alpaca.markets/v2/calendar", params)
+        rows = _get("https://api.alpaca.markets/v2/calendar", params)
+    _CAL_CACHE[key] = (time.time(), rows)
+    return rows
 
 
 def _paged(url: str, params: dict, key: str, session=None):

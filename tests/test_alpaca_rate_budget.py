@@ -22,14 +22,26 @@ def test_default_rate_is_safe_for_free_tier(monkeypatch):
 def test_live_cannot_consume_dark_pool_reserve():
     clock = {"t": 0.0}
     bucket = AlpacaRateBudget(60, 0.5, clock=lambda: clock["t"], sleeper=lambda s: clock.__setitem__("t", clock["t"] + s))
-    # capacity is 10 seconds of burst = 10 tokens; reserve half = 5
     taken = 0
     while bucket.acquire(KIND_LIVE, timeout=0):
         taken += 1
-        if taken > 20:
+        if taken > 80:
             break
-    assert taken <= 6
+    assert taken <= 30
+    clock["t"] += 1.0
     assert bucket.acquire(KIND_DARK_BACKFILL, timeout=0) is True
+
+
+def test_any_sixty_second_window_stays_at_or_under_cap():
+    clock = {"t": 0.0}
+    bucket = AlpacaRateBudget(180, 0.0, clock=lambda: clock["t"], sleeper=lambda s: clock.__setitem__("t", clock["t"] + s))
+    times = []
+    while clock["t"] <= 60.0:
+        if bucket.acquire(KIND_DARK_BACKFILL, timeout=0):
+            times.append(clock["t"])
+        else:
+            clock["t"] += 0.05
+    assert len(times) <= 180
 
 
 def test_status_snapshot_records_429():

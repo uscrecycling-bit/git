@@ -6,7 +6,7 @@ $py = "$Home2\window-venv\Scripts\python.exe"
 if (-not (Test-Path $py)) { $py = "python" }
 $script = "$app\scripts\window_watchdog.py"
 if (-not (Test-Path $script)) { $script = "$PSScriptRoot\..\scripts\window_watchdog.py" }
-$args = @($script, "--port", "$Port", "--home", "$Home2")
-if ($Once) { $args += "--once" }
-& $py @args
+$pyArgs = @($script, "--port", "$Port", "--home", "$Home2")
+if ($Once) { $pyArgs += "--once" }
+& $py @pyArgs
 exit $LASTEXITCODE

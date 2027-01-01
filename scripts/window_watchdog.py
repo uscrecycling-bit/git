@@ -1,8 +1,9 @@
 """SQRC看盘 watchdog: content freshness, not just HTTP port 8765.
 
-Distinguishes data-source entitlement/limit problems (409/429) from a frozen
-process. Stops 8765 gracefully before restart. py-spy attach failure is logged
-and ignored. Discord alerts go only to channel 1578609842476552385.
+409/429 explain stale market data only. A stale page, empty book, or dead
+port still restarts after startup grace. Grace resets after every restart,
+with exponential backoff. If graceful stop fails, do not launch a second
+process. Restart never starts the crypto recorder.
 
 Observation only. PRODUCTION_WEIGHT stays 0.0. Not investment advice.
 """
@@ -33,14 +34,22 @@ DISCORD_CHANNEL_ID = "1578609842476552385"
 DEFAULT_PORT = 8765
 PAGE_STALE_S = 20.0
 UPDATE_STALE_MS = 30_000
-STARTUP_GRACE_S = 90.0
+STARTUP_GRACE_S = 180.0
 ALERT_GAP_S = 600.0
+RATE_LIMIT_RECENT_S = 120.0
+RESTART_BACKOFF_MIN_S = 15.0
+RESTART_BACKOFF_MAX_S = 300.0
 
 NYSE_HOLIDAYS = frozenset({
     "2026-01-01", "2026-01-19", "2026-02-16", "2026-04-03", "2026-05-25",
     "2026-06-19", "2026-07-03", "2026-09-07", "2026-11-26", "2026-12-25",
     "2027-01-01", "2027-01-18", "2027-02-15", "2027-03-26", "2027-05-31",
     "2027-06-18", "2027-07-05", "2027-09-06", "2027-11-25", "2027-12-24",
+})
+# NYSE 13:00 ET early closes.
+NYSE_EARLY_CLOSE = frozenset({
+    "2026-11-27", "2026-12-24",
+    "2027-11-26", "2027-12-23",
 })
 
 
@@ -65,10 +74,12 @@ def parse_now(raw: str = "") -> datetime:
 
 
 def market_hours(now: datetime) -> bool:
-    if now.weekday() >= 5 or now.date().isoformat() in NYSE_HOLIDAYS:
+    day = now.date().isoformat()
+    if now.weekday() >= 5 or day in NYSE_HOLIDAYS:
         return False
     hm = now.hour * 60 + now.minute
-    return (9 * 60 + 30) <= hm <= (16 * 60 + 15)
+    close_hm = (13 * 60) if day in NYSE_EARLY_CLOSE else (16 * 60 + 15)
+    return (9 * 60 + 30) <= hm <= close_hm
 
 
 def fetch_json(url: str, timeout: float = 3.0) -> tuple[int | None, dict | None, str]:
@@ -96,9 +107,28 @@ def _blob(health: dict) -> str:
     return " ".join(parts).lower()
 
 
+def option_day_of(health: dict) -> str:
+    return str(health.get("option_day") or health.get("opt_day") or "")[:10]
+
+
+def rate_limited_now(health: dict, *, now_s: float | None = None) -> bool:
+    if health.get("rate_limited"):
+        return True
+    budget = health.get("rate_budget") or {}
+    try:
+        last = float(budget.get("last_429_at") or 0)
+    except (TypeError, ValueError):
+        last = 0.0
+    stamp = time.time() if now_s is None else float(now_s)
+    return last > 0 and (stamp - last) <= RATE_LIMIT_RECENT_S
+
+
 def classify(health: dict | None, *, port_ok: bool, now: datetime, started_at: float, clock=time.time) -> dict:
-    """Return status: ok / entitlement / rate_limit / frozen / down / empty_book."""
+    """Return status: ok / entitlement / rate_limit / frozen / down / empty_book / starting."""
+    warmed = (clock() - started_at) >= STARTUP_GRACE_S
     if not port_ok or not isinstance(health, dict):
+        if not warmed:
+            return {"status": "starting", "reason": "window still starting", "restart": False}
         return {"status": "down", "reason": "port or health unreachable", "restart": True}
     text = _blob(health)
     entitlement = bool(
@@ -107,11 +137,7 @@ def classify(health: dict | None, *, port_ok: bool, now: datetime, started_at: f
         or "insufficient subscription" in text
         or "opra_error_409" in text
     )
-    rate_limited = bool(
-        health.get("rate_limited")
-        or "429" in text
-        or int((health.get("rate_budget") or {}).get("http_429") or 0) > 0
-    )
+    rate_limited = rate_limited_now(health, now_s=clock())
     page_age = health.get("page_age_s")
     option_rows = health.get("option_rows")
     if option_rows is None:
@@ -127,39 +153,39 @@ def classify(health: dict | None, *, port_ok: bool, now: datetime, started_at: f
     trades = streams.get("opra_trades") if isinstance(streams, dict) else None
     if isinstance(trades, dict):
         age_ms = trades.get("age_ms")
-    warmed = (clock() - started_at) >= STARTUP_GRACE_S
-    if entitlement:
-        return {
-            "status": "entitlement",
-            "reason": "OPRA/data source entitlement or subscription problem (409)",
-            "restart": False,
-        }
-    if rate_limited and (page_age is None or float(page_age) < PAGE_STALE_S):
-        return {
-            "status": "rate_limit",
-            "reason": "Alpaca HTTP 429 / rate limit; not a frozen process",
-            "restart": False,
-        }
+    stale_page = page_age is not None and float(page_age) >= PAGE_STALE_S
+    stale_feed = live and age_ms is not None and int(age_ms) >= UPDATE_STALE_MS
+    # Page freeze is independent of OPRA entitlement.
+    if warmed and stale_page:
+        return {"status": "frozen", "reason": "page stopped updating", "restart": True}
     if live and warmed and index_ok is False:
         return {
             "status": "empty_book",
             "reason": "option day index failed to load; options list empty",
             "restart": True,
         }
-    if live and warmed and option_rows_n <= 0 and health.get("option_day"):
-        # Empty can be a quiet tape; require stale updates too.
-        stale_page = page_age is not None and float(page_age) >= PAGE_STALE_S
-        stale_feed = age_ms is not None and int(age_ms) >= UPDATE_STALE_MS
+    day = option_day_of(health)
+    if live and warmed and option_rows_n <= 0 and day:
         if stale_page or stale_feed:
             return {
                 "status": "empty_book",
                 "reason": "market hours with no options rows and stale updates",
                 "restart": True,
             }
-    stale_page = page_age is not None and float(page_age) >= PAGE_STALE_S
-    stale_feed = live and age_ms is not None and int(age_ms) >= UPDATE_STALE_MS
-    if warmed and (stale_page or stale_feed) and not entitlement and not rate_limited:
-        return {"status": "frozen", "reason": "page or feed stopped updating", "restart": True}
+    if entitlement and (stale_feed or not warmed):
+        return {
+            "status": "entitlement",
+            "reason": "OPRA/data source entitlement or subscription problem (409)",
+            "restart": False,
+        }
+    if rate_limited and not stale_page:
+        return {
+            "status": "rate_limit",
+            "reason": "Alpaca HTTP 429 / rate limit; not a frozen process",
+            "restart": False,
+        }
+    if warmed and stale_feed and not entitlement and not rate_limited:
+        return {"status": "frozen", "reason": "feed stopped updating", "restart": True}
     return {"status": "ok", "reason": "", "restart": False}
 
 
@@ -258,55 +284,87 @@ def post_discord(content: str, *, dry_run: bool = False) -> str:
 
 
 def restart_window(home: Path, port: int) -> str:
+    """Start only the 8765 window. Never start crypto_recorder."""
     app = home / "window"
-    ps1 = app / "windows" / "window.ps1"
-    if os.name == "nt" and ps1.is_file():
-        subprocess.Popen(
-            ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(ps1), "-Home2", str(home), "-Quiet"],
-        )
-        return "restart requested"
-    py = sys.executable
+    py = home / "window-venv" / "Scripts" / "python.exe"
+    if not py.is_file():
+        py = Path(sys.executable)
     script = app / "scripts" / "live_window.py"
     if not script.is_file():
         script = ROOT / "scripts" / "live_window.py"
-    subprocess.Popen([py, str(script), "--port", str(port)], cwd=str(script.parents[1]))
+    env = os.environ.copy()
+    env.setdefault("PYTHONUTF8", "1")
+    env.setdefault("LIVE_WINDOW_KEEP", "1")
+    env.setdefault("APCA_REST_PER_MIN", "180")
+    if env.get("APCA_MIN_INTERVAL") in (None, "", "0.05"):
+        env["APCA_MIN_INTERVAL"] = "0.34"
+    subprocess.Popen(
+        [str(py), str(script), "--port", str(port)],
+        cwd=str(script.parents[1]),
+        env=env,
+    )
     return "restart requested"
 
 
-def check_once(args, started_at: float, last_alert: dict) -> dict:
+def restart_backoff_s(consecutive: int) -> float:
+    n = max(1, int(consecutive))
+    return min(RESTART_BACKOFF_MAX_S, RESTART_BACKOFF_MIN_S * (2 ** (n - 1)))
+
+
+class WatchState:
+    def __init__(self, started_at: float | None = None):
+        self.window_started_at = time.time() if started_at is None else float(started_at)
+        self.consecutive_restarts = 0
+        self.next_restart_at = 0.0
+        self.last_alert: dict[str, float] = {}
+
+
+def check_once(args, state: WatchState) -> dict:
     now = parse_now(args.now)
     status, health, err = fetch_json(f"http://127.0.0.1:{args.port}/api/stream_health")
     port_ok = status == 200 and isinstance(health, dict)
-    verdict = classify(health, port_ok=port_ok, now=now, started_at=started_at)
+    verdict = classify(health, port_ok=port_ok, now=now, started_at=state.window_started_at)
     verdict["health_error"] = sanitize_error(err)
     verdict["port"] = args.port
     verdict["production_weight"] = PRODUCTION_WEIGHT
     home = Path(args.home)
     log_dir = home / "logs"
-    if verdict["status"] != "ok":
+    if verdict["status"] not in {"ok", "starting"}:
         key = verdict["status"]
-        due = time.time() - float(last_alert.get(key) or 0) >= ALERT_GAP_S
+        due = time.time() - float(state.last_alert.get(key) or 0) >= ALERT_GAP_S
         msg = f"SQRC看盘 {args.port} {verdict['status']}: {verdict['reason']}"
         if due:
             verdict["discord"] = post_discord(msg, dry_run=args.dry_run)
-            last_alert[key] = time.time()
+            state.last_alert[key] = time.time()
         if verdict.get("restart") and not args.dry_run:
+            if time.time() < state.next_restart_at:
+                verdict["restart"] = "backoff"
+                verdict["restart_wait_s"] = round(state.next_restart_at - time.time(), 1)
+                return verdict
             pid = find_window_pid(args.port)
             verdict["py_spy"] = py_spy_dump(pid, log_dir / "window-watchdog-pyspy.txt")
-            verdict["graceful_stop"] = graceful_stop(args.port)
+            stopped = graceful_stop(args.port)
+            verdict["graceful_stop"] = stopped
+            if not stopped:
+                verdict["restart"] = "skipped: graceful stop failed; not launching a second process"
+                return verdict
             verdict["restart"] = restart_window(home, args.port)
+            state.consecutive_restarts += 1
+            state.window_started_at = time.time()
+            state.next_restart_at = time.time() + restart_backoff_s(state.consecutive_restarts)
+    elif verdict["status"] == "ok":
+        state.consecutive_restarts = 0
     return verdict
 
 
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
-    started_at = time.time()
-    last_alert: dict[str, float] = {}
+    state = WatchState()
     while True:
-        verdict = check_once(args, started_at, last_alert)
+        verdict = check_once(args, state)
         print(json.dumps(verdict, ensure_ascii=False), flush=True)
         if args.once:
-            return 0 if verdict.get("status") == "ok" else 1
+            return 0 if verdict.get("status") in {"ok", "starting", "entitlement", "rate_limit"} else 1
         time.sleep(max(5.0, float(args.interval)))
 
 
