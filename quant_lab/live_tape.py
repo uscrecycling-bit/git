@@ -614,7 +614,9 @@ def fetch_opra_rest_snapshots(symbols: list[str], timeout: float = REST_SNAPSHOT
     if not names:
         return {}
     import requests
+    from quant_lab.alpaca_rate_budget import acquire
 
+    acquire()
     sess = session or requests
     response = sess.get(
         f"{of.BASE}/snapshots",
@@ -4629,19 +4631,31 @@ class Tape:
         return max(loaded, restored)
 
     def refresh_dark_if_files_changed(self) -> int:
-        """Pick up dark-pool rows another process appended. Merge only."""
-        path = self.dark_sidecar_path(self.day) if self.day else None
-        if path is None or not path.exists():
+        """Pick up dark-pool rows another process appended, including hourly shards.
+
+        After 20:00 the window has already rolled to the next session day, so the
+        previous day's shards are re-read as well. Merge only.
+        """
+        if not self.dark_dir or not self.day:
             return 0
-        try:
-            stamp = path.stat().st_mtime_ns
-        except OSError:
-            return 0
-        if stamp == getattr(self, "_dark_sidecar_seen", None):
-            return 0
-        loaded = self.load_dark_sidecar(self.day)
-        self._dark_sidecar_seen = stamp
-        return int(loaded or 0)
+        from quant_lab.live_record_io import day_fingerprint
+
+        days = [str(self.day)[:10]]
+        prev = self.previous_stock_day(self.day)
+        if prev:
+            days.append(prev)
+        seen = getattr(self, "_dark_sidecar_seen", None)
+        if not isinstance(seen, dict):
+            seen = {}
+        loaded = 0
+        for day in days:
+            fingerprint = day_fingerprint(self.dark_dir, day)
+            if fingerprint == seen.get(day):
+                continue
+            loaded += int(self.load_dark_sidecar(day) or 0)
+            seen[day] = fingerprint
+        self._dark_sidecar_seen = seen
+        return loaded
 
     def persist_sidecars(self, force: bool = False) -> None:
         """Background JSONL writer. Never called from the /data request path."""
@@ -4741,8 +4755,9 @@ class Tape:
             self._dark_backfill_error[symbol] = ss.fetch_error(exc)
             print(f"dark backfill {symbol}: {ss.fetch_error(exc)}", flush=True)
             return
-        if end < session_end:
-            return
+        # Free tier can only read SIP up to the delay cap. Mark that delayed
+        # catch-up done so the page does not stay on "回补中"; poll_dark keeps
+        # advancing as newer prints age past 15 minutes.
         self.dark_done.add(symbol)
         self._dark_backfill_from.pop(symbol, None)
         self._dark_backfill_error.pop(symbol, None)
@@ -4990,6 +5005,9 @@ class Tape:
             # 夜盘和盘前：日线还是上一个交易日的，就和它的收盘比
             old = str(pd.Timestamp(bar["t"]).tz_convert(ad.NY).date()) < self.day
             price = ((x.get("latestTrade") or {}).get("p") if self.active() else None) or bar["c"]
+            iex = (getattr(self, "_iex_last", {}) or {}).get(s) or {}
+            if self.active() and iex.get("p") is not None:
+                price = float(iex["p"])
             rows.append({"ticker": s, "price": price, "chg": price / (bar if old else before)["c"] - 1})
         self.index = rows
 
@@ -5092,6 +5110,12 @@ class Tape:
                     t0 = time.time()
                     closed = not self.active() and not self.option_live()
                     if closed and name not in {"准备"}:
+                        stream = getattr(self, "iex_stream", None)
+                        if stream is not None:
+                            try:
+                                stream.stop()
+                            except Exception:
+                                pass
                         stop.wait(self._seconds_until_session())
                         continue
                     self.guard(name, fn, n)

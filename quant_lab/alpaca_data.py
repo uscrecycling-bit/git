@@ -32,11 +32,12 @@ def _headers() -> dict:
     return {"APCA-API-KEY-ID": os.environ["APCA_API_KEY_ID"], "APCA-API-SECRET-KEY": os.environ["APCA_API_SECRET_KEY"]}
 
 
-def _iso(t) -> str:
+def _iso(t, *, micros: bool = False) -> str:
     ts = pd.Timestamp(t)
     if ts.tzinfo is None:
         ts = ts.tz_localize(NY)
-    return ts.tz_convert("UTC").strftime("%Y-%m-%dT%H:%M:%SZ")
+    fmt = "%Y-%m-%dT%H:%M:%S.%fZ" if micros else "%Y-%m-%dT%H:%M:%SZ"
+    return ts.tz_convert("UTC").strftime(fmt)
 
 
 def _default_end():

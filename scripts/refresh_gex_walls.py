@@ -28,6 +28,7 @@ sys.path[:0] = [str(ROOT)]
 
 from quant_lab import live_tape as lt  # noqa: E402
 
+
 DEFAULT = ["TSLA", "NVDA", "SPY", "QQQ", "IWM", "SMH", "AAPL", "MSFT", "META", "GOOGL", "AMZN", "SPCX", "SPX", "NDX"]
 YAHOO = {"SPX": "^SPX", "NDX": "^NDX", "VIX": "^VIX", "RUT": "^RUT"}
 
@@ -238,6 +239,9 @@ def fetch_yahoo(ticker: str) -> dict | None:
 
 
 def main() -> int:
+    home = os.environ.get("SQRC_HOME") or str(Path.home() / "sqrc")
+    os.environ.setdefault("SQRC_RATE_BUDGET_PATH", str(Path(home) / "logs" / "alpaca-rate-budget.json"))
+    os.environ.setdefault("APCA_REST_PER_MIN", "180")
     ap = argparse.ArgumentParser()
     ap.add_argument("--tickers", nargs="*", default=DEFAULT)
     ap.add_argument("--offline", action="store_true")

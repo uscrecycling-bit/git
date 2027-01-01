@@ -8,8 +8,9 @@ $py = "$Home2\window-venv\Scripts\python.exe"
 $script = "$app\scripts\after_close_reconcile.py"
 if (-not $Test -and -not (Test-Path $script)) { throw "请先安装或更新 SQRC看盘：$script" }
 
-$day = (Get-Date).ToString("yyyy-MM-dd")
-$arg = "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -Command `"& '$py' '$script' --day (Get-Date -Format yyyy-MM-dd)`""
+$runner = "$app\windows\reconcile-run.ps1"
+if (-not $Test -and -not (Test-Path $runner)) { throw "请先安装或更新 SQRC看盘：$runner" }
+$arg = "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$runner`" -Home2 `"$Home2`""
 $act = New-ScheduledTaskAction -Execute "powershell.exe" -Argument $arg
 # Local clock is assumed to be the machine timezone; 20:20 and 21:30 cover the 15-minute SIP delay after 20:00.
 $trg1 = New-ScheduledTaskTrigger -Daily -At "20:20"

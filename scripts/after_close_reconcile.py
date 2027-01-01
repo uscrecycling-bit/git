@@ -83,10 +83,17 @@ def print_key(symbol, ns, price, size, trade_id="") -> tuple:
     return ("ts", str(symbol), int(ns), round(float(price), 8), int(float(size)))
 
 
-def existing_keys(directory: Path, day: str) -> set[tuple]:
-    keys: set[tuple] = set()
+def existing_keys(directory: Path, day: str) -> dict:
+    """Index ids separately from fallback keys.
+
+    Fallback matching is used only when at least one side has no trade id.
+    Two rows with different ids stay distinct even if price, time, and size match.
+    """
+    ids: set[tuple] = set()
+    no_id: set[tuple] = set()
+    id_fallback: set[tuple] = set()
     if not directory.exists():
-        return keys
+        return {"ids": ids, "no_id": no_id, "id_fallback": id_fallback}
     try:
         wait_compress(timeout=2.0)
     except Exception:
@@ -100,13 +107,34 @@ def existing_keys(directory: Path, day: str) -> set[tuple]:
         size = rec.get("size")
         if not symbol or ns is None or price is None or size is None:
             continue
+        fallback = print_key(symbol, ns, price, size, "")
         tid = trade_id_of(rec)
-        # Always index the fallback print key so an old row without an id
-        # matches a later row that has one, and the reverse.
-        keys.add(print_key(symbol, ns, price, size, ""))
         if tid:
-            keys.add(("id", str(symbol), tid))
-    return keys
+            ids.add(("id", str(symbol), tid))
+            id_fallback.add(fallback)
+        else:
+            no_id.add(fallback)
+    return {"ids": ids, "no_id": no_id, "id_fallback": id_fallback}
+
+
+def _is_duplicate(index: dict, symbol, ns, price, size, tid: str) -> bool:
+    fallback = print_key(symbol, ns, price, size, "")
+    if tid and ("id", str(symbol), tid) in index["ids"]:
+        return True
+    if tid and fallback in index["no_id"]:
+        return True
+    if not tid and (fallback in index["no_id"] or fallback in index["id_fallback"]):
+        return True
+    return False
+
+
+def _remember(index: dict, symbol, ns, price, size, tid: str) -> None:
+    fallback = print_key(symbol, ns, price, size, "")
+    if tid:
+        index["ids"].add(("id", str(symbol), tid))
+        index["id_fallback"].add(fallback)
+    else:
+        index["no_id"].add(fallback)
 
 
 def quote_index(quotes: list[dict]) -> dict[str, list[tuple[int, float, float]]]:
@@ -339,12 +367,17 @@ def classify_option_trades(option_trades: list[dict], quotes: dict) -> list[dict
         row = _option_row(trade, quotes, direction="?", multi=is_multi_trade(trade))
         if row is None:
             continue
+        # Filter multi-leg small prints by notional before pairing.
+        if float(row["premium"]) < option_large_order_threshold(row["symbol"]):
+            continue
         parsed.append(row)
     used = set()
     out = []
-    for i, row in enumerate(parsed):
-        if i in used:
-            continue
+    multi = sorted(
+        (row for row in parsed if row.get("multi")),
+        key=lambda r: (r["underlying"], int(r["size"]), int(r["ns"])),
+    )
+    for row in parsed:
         if not row.get("multi"):
             quoted = quote_before(quotes, row["symbol"], row["ns"])
             if quoted is None:
@@ -353,30 +386,34 @@ def classify_option_trades(option_trades: list[dict], quotes: dict) -> list[dict
                 row["direction"] = option_direction(option_right(row["symbol"]), row["price"], quoted[0], quoted[1])
             row["side"] = {"BULL": "bull", "BEAR": "bear", "NEUT": "mid"}.get(row["direction"], "unk")
             out.append(row)
-            used.add(i)
+    i = 0
+    while i < len(multi):
+        if id(multi[i]) in used:
+            i += 1
             continue
-        group = [row]
-        used.add(i)
-        for j, other in enumerate(parsed):
-            if j in used or not other.get("multi"):
-                continue
-            if other["underlying"] != row["underlying"]:
-                continue
-            if abs(int(other["ns"]) - int(row["ns"])) > 50_000_000:
-                continue
-            if int(other["size"]) != int(row["size"]):
-                continue
-            group.append(other)
-            used.add(j)
+        group = [multi[i]]
+        used.add(id(multi[i]))
+        j = i + 1
+        while j < len(multi):
+            other = multi[j]
+            if other["underlying"] != multi[i]["underlying"] or int(other["size"]) != int(multi[i]["size"]):
+                break
+            if int(other["ns"]) - int(multi[i]["ns"]) > 50_000_000:
+                break
+            if id(other) not in used:
+                group.append(other)
+                used.add(id(other))
+            j += 1
         direction = combo_direction(group, quotes) if len(group) >= 2 else "?"
+        if not quotes:
+            direction = "?"
         for leg in group:
-            if float(leg["premium"]) < option_large_order_threshold(leg["symbol"]):
-                continue
             item = dict(leg)
             item["direction"] = direction
             item["side"] = {"BULL": "bull", "BEAR": "bear", "NEUT": "mid"}.get(direction, "unk")
             item["combo_legs"] = len(group)
             out.append(item)
+        i += 1
     return out
 
 
@@ -411,18 +448,53 @@ def merge_missing(directory: Path, day: str, rows: list[dict], *, dry_run: bool)
         symbol = row.get("symbol") or row.get("ticker")
         ns = row.get("execution_ts") or row.get("ns")
         tid = trade_id_of(row)
-        fallback = print_key(symbol, ns, row.get("price"), row.get("size"), "")
-        key = ("id", str(symbol), tid) if tid else fallback
-        if key in have or fallback in have:
+        if _is_duplicate(have, symbol, ns, row.get("price"), row.get("size"), tid):
             continue
         fresh.append(row)
-        have.add(key)
-        have.add(fallback)
+        _remember(have, symbol, ns, row.get("price"), row.get("size"), tid)
     if dry_run or not fresh:
         return len(fresh)
     directory.mkdir(parents=True, exist_ok=True)
     append_day_records(directory, day, fresh)
     return len(fresh)
+
+
+def _dark_row(trade: dict, quotes: dict, dark_unusual: float) -> dict | None:
+    exchange = str(trade.get("x") or trade.get("exchange") or "")
+    symbol = str(trade.get("symbol") or trade.get("ticker") or "").upper()
+    price, size = trade.get("p", trade.get("price")), trade.get("s", trade.get("size"))
+    stamp = trade.get("t") or trade.get("time")
+    if not symbol or price is None or size is None or stamp is None:
+        return None
+    money = float(price) * float(size)
+    ns = trade_ns(stamp) if not isinstance(stamp, (int, float)) else int(stamp)
+    quoted = quote_before(quotes, symbol, ns)
+    if quoted is None:
+        direction = "?"
+        bid = ask = q_ns = None
+    else:
+        bid, ask, q_ns = quoted
+        direction = dark_direction(price, bid, ask)
+    return {
+        "ticker": symbol,
+        "symbol": symbol,
+        "ns": int(ns),
+        "execution_ts": int(ns),
+        "price": float(price),
+        "size": int(float(size)),
+        "money": money,
+        "premium": money,
+        "trade_id": trade_id_of(trade) or None,
+        "exchange": exchange,
+        "bid": bid,
+        "ask": ask,
+        "quote_ts": q_ns,
+        "direction": direction,
+        "side": {"BULL": "bull", "BEAR": "bear", "NEUT": "mid"}.get(direction, "unk"),
+        "unusual": money >= dark_unusual,
+        "source": "after_close_reconcile",
+        "reconciled": True,
+    }
 
 
 def reconcile_day(day: str, data_root: Path, symbols: list[str], *, adapter=None, dry_run: bool = False) -> dict:
@@ -447,12 +519,20 @@ def reconcile_day(day: str, data_root: Path, symbols: list[str], *, adapter=None
     except Exception:
         pass
     cursor_path = Path(data_root) / "reconcile" / f"{day}.progress"
+    progress = {}
     if cursor_path.is_file():
         try:
-            prev = json.loads(cursor_path.read_text(encoding="utf-8"))
-            prev_end = prev.get("dark_end")
-            if prev_end:
-                dark_start = max(dark_start, datetime.fromisoformat(prev_end))
+            progress = json.loads(cursor_path.read_text(encoding="utf-8"))
+        except Exception:
+            progress = {}
+    if progress.get("option_done_until"):
+        try:
+            start = max(start, datetime.fromisoformat(progress["option_done_until"]))
+        except Exception:
+            pass
+    if progress.get("dark_done_until"):
+        try:
+            dark_start = max(dark_start, datetime.fromisoformat(progress["dark_done_until"]))
         except Exception:
             pass
 
@@ -462,98 +542,123 @@ def reconcile_day(day: str, data_root: Path, symbols: list[str], *, adapter=None
         else:
             yield from adapter.historical_trades(names, a, b, kind=kind) or []
 
-    option_trades = []
-    if contracts:
-        for trade in _trades(contracts, start, end, "option"):
-            if is_cancel_trade(trade):
-                continue
-            symbol = str(trade.get("symbol") or "")
-            price, size = trade.get("p", trade.get("price")), trade.get("s", trade.get("size"))
-            if not symbol or price is None or size is None:
-                continue
-            premium = float(price) * float(size) * 100.0
-            if premium < option_large_order_threshold(symbol) and not is_multi_trade(trade):
-                continue
-            option_trades.append(trade)
-    option_quotes = []
-    for trade in option_trades:
+    def _trade_in(trade, a, b) -> bool:
         stamp = trade.get("t") or trade.get("time")
-        symbol = str(trade.get("symbol") or "")
-        if not symbol or stamp is None:
-            continue
-        ns = trade_ns(stamp) if not isinstance(stamp, (int, float)) else int(stamp)
-        q_start = datetime.fromtimestamp((ns - 2_000_000_000) / 1e9, tz=ET)
-        q_end = datetime.fromtimestamp(ns / 1e9, tz=ET)
-        option_quotes.extend(adapter.historical_quotes([symbol], q_start, q_end, kind="option") or [])
-    stock_names = [s for s in symbols if s != "SPX"]
-    dark_floor = dark_pool_large_order_threshold()
-    dark_unusual = dark_pool_unusual_threshold()
-    large_dark = []
-    for trade in _trades(stock_names, dark_start, dark_end, "stock"):
-        exchange = str(trade.get("x") or trade.get("exchange") or "")
-        if exchange != OFF_EXCHANGE:
-            continue
-        symbol = str(trade.get("symbol") or trade.get("ticker") or "").upper()
-        price, size = trade.get("p", trade.get("price")), trade.get("s", trade.get("size"))
-        stamp = trade.get("t") or trade.get("time")
-        if not symbol or price is None or size is None or stamp is None:
-            continue
-        money = float(price) * float(size)
-        if money < dark_floor:
-            continue
-        large_dark.append(trade)
-    stock_quotes = []
-    for trade in large_dark:
-        stamp = trade.get("t") or trade.get("time")
-        symbol = str(trade.get("symbol") or trade.get("ticker") or "").upper()
-        ns = trade_ns(stamp) if not isinstance(stamp, (int, float)) else int(stamp)
-        q_start = datetime.fromtimestamp((ns - 2_000_000_000) / 1e9, tz=ET)
-        q_end = datetime.fromtimestamp(ns / 1e9, tz=ET)
-        stock_quotes.extend(adapter.historical_quotes([symbol], q_start, q_end, kind="stock") or [])
-    opt_q = quote_index(option_quotes)
-    stk_q = quote_index(stock_quotes)
+        if stamp is None:
+            return False
+        try:
+            ns = int(stamp) if isinstance(stamp, (int, float)) and int(stamp) > 10**12 else trade_ns(stamp)
+            when = datetime.fromtimestamp(ns / 1e9, tz=ET)
+        except Exception:
+            return True
+        return a <= when < b or (when == b and b == dark_end) or (when == b and b == end)
 
-    option_rows = classify_option_trades(option_trades, opt_q)
-    dark_rows = []
-    for trade in large_dark:
-        exchange = str(trade.get("x") or trade.get("exchange") or "")
-        symbol = str(trade.get("symbol") or trade.get("ticker") or "").upper()
-        price, size = trade.get("p", trade.get("price")), trade.get("s", trade.get("size"))
-        stamp = trade.get("t") or trade.get("time")
-        money = float(price) * float(size)
-        ns = trade_ns(stamp) if not isinstance(stamp, (int, float)) else int(stamp)
-        quoted = quote_before(stk_q, symbol, ns)
-        if quoted is None:
-            direction = "?"
-            bid = ask = q_ns = None
-        else:
-            bid, ask, q_ns = quoted
-            direction = dark_direction(price, bid, ask)
-        dark_rows.append({
-            "ticker": symbol,
-            "symbol": symbol,
-            "ns": int(ns),
-            "execution_ts": int(ns),
-            "price": float(price),
-            "size": int(float(size)),
-            "money": money,
-            "premium": money,
-            "trade_id": trade_id_of(trade) or None,
-            "exchange": exchange,
-            "bid": bid,
-            "ask": ask,
-            "quote_ts": q_ns,
-            "direction": direction,
-            "side": {"BULL": "bull", "BEAR": "bear", "NEUT": "mid"}.get(direction, "unk"),
-            "unusual": money >= dark_unusual,
-            "source": "after_close_reconcile",
-            "reconciled": True,
-        })
+    def _hours(a, b):
+        cur = a
+        while cur < b:
+            nxt = min(b, cur.replace(minute=0, second=0, microsecond=0) + timedelta(hours=1))
+            if nxt <= cur:
+                nxt = b
+            yield cur, nxt
+            cur = nxt
+
+    def _save_progress(**fields):
+        if dry_run:
+            return
+        progress.update(fields)
+        progress["day"] = day
+        cursor_path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = cursor_path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(progress), encoding="utf-8")
+        os.replace(tmp, cursor_path)
+
+    free_tier = False
+    try:
+        from quant_lab.alpaca_tier import is_free
+        free_tier = bool(is_free())
+    except Exception:
+        free_tier = False
 
     ocim_dir = Path(data_root) / "ocim01"
     dark_dir = Path(data_root) / "dark"
-    added_opt = merge_missing(ocim_dir, day, option_rows, dry_run=dry_run)
-    added_dark = merge_missing(dark_dir, day, dark_rows, dry_run=dry_run)
+    option_rows = []
+    added_opt = 0
+    if contracts and start < end:
+        for hour_start, hour_end in _hours(start, end):
+            option_trades = []
+            for trade in _trades(contracts, hour_start, hour_end, "option"):
+                if not _trade_in(trade, hour_start, hour_end):
+                    continue
+                if is_cancel_trade(trade):
+                    continue
+                symbol = str(trade.get("symbol") or "")
+                price, size = trade.get("p", trade.get("price")), trade.get("s", trade.get("size"))
+                if not symbol or price is None or size is None:
+                    continue
+                premium = float(price) * float(size) * 100.0
+                if premium < option_large_order_threshold(symbol):
+                    continue
+                option_trades.append(trade)
+            option_quotes = []
+            if not free_tier:
+                for trade in option_trades:
+                    stamp = trade.get("t") or trade.get("time")
+                    symbol = str(trade.get("symbol") or "")
+                    if not symbol or stamp is None:
+                        continue
+                    ns = trade_ns(stamp) if not isinstance(stamp, (int, float)) else int(stamp)
+                    q_start = datetime.fromtimestamp((ns - 2_000_000_000) / 1e9, tz=ET)
+                    q_end = datetime.fromtimestamp((ns + 1_000) / 1e9, tz=ET)
+                    option_quotes.extend(adapter.historical_quotes([symbol], q_start, q_end, kind="option") or [])
+            hour_rows = classify_option_trades(option_trades, quote_index(option_quotes))
+            if free_tier:
+                for row in hour_rows:
+                    row["direction"] = "?"
+                    row["side"] = "unk"
+            option_rows.extend(hour_rows)
+            added_opt += merge_missing(ocim_dir, day, hour_rows, dry_run=dry_run)
+            _save_progress(option_done_until=hour_end.isoformat())
+
+    stock_names = [s for s in symbols if s != "SPX"]
+    dark_floor = dark_pool_large_order_threshold()
+    dark_unusual = dark_pool_unusual_threshold()
+    dark_rows = []
+    added_dark = 0
+    if dark_start < dark_end:
+        for hour_start, hour_end in _hours(dark_start, dark_end):
+            large_dark = []
+            for trade in _trades(stock_names, hour_start, hour_end, "stock"):
+                if not _trade_in(trade, hour_start, hour_end):
+                    continue
+                exchange = str(trade.get("x") or trade.get("exchange") or "")
+                if exchange != OFF_EXCHANGE:
+                    continue
+                symbol = str(trade.get("symbol") or trade.get("ticker") or "").upper()
+                price, size = trade.get("p", trade.get("price")), trade.get("s", trade.get("size"))
+                stamp = trade.get("t") or trade.get("time")
+                if not symbol or price is None or size is None or stamp is None:
+                    continue
+                money = float(price) * float(size)
+                if money < dark_floor:
+                    continue
+                large_dark.append(trade)
+            stock_quotes = []
+            for trade in large_dark:
+                stamp = trade.get("t") or trade.get("time")
+                symbol = str(trade.get("symbol") or trade.get("ticker") or "").upper()
+                ns = trade_ns(stamp) if not isinstance(stamp, (int, float)) else int(stamp)
+                q_start = datetime.fromtimestamp((ns - 2_000_000_000) / 1e9, tz=ET)
+                q_end = datetime.fromtimestamp((ns + 1_000) / 1e9, tz=ET)
+                stock_quotes.extend(adapter.historical_quotes([symbol], q_start, q_end, kind="stock") or [])
+            stk_q = quote_index(stock_quotes)
+            hour_dark = []
+            for trade in large_dark:
+                hour_dark.append(_dark_row(trade, stk_q, dark_unusual))
+            hour_dark = [row for row in hour_dark if row]
+            dark_rows.extend(hour_dark)
+            added_dark += merge_missing(dark_dir, day, hour_dark, dry_run=dry_run)
+            _save_progress(dark_done_until=hour_end.isoformat())
+
     report = {
         "day": day,
         "production_weight": PRODUCTION_WEIGHT,
@@ -576,13 +681,16 @@ def reconcile_day(day: str, data_root: Path, symbols: list[str], *, adapter=None
         tmp.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
         os.replace(tmp, path)
         report["report_path"] = str(path)
-        cursor_path.parent.mkdir(parents=True, exist_ok=True)
-        cursor_path.write_text(json.dumps({"dark_end": dark_end.isoformat(), "day": day}), encoding="utf-8")
+        _save_progress(dark_end=dark_end.isoformat(), option_end=end.isoformat())
     report["dark_end"] = dark_end.isoformat()
     return report
 
 
 def main(argv: list[str] | None = None) -> int:
+    home = os.environ.get("SQRC_HOME") or str(Path.home() / "sqrc")
+    os.environ.setdefault("SQRC_ALPACA_TIER", "free")
+    os.environ.setdefault("SQRC_RATE_BUDGET_PATH", str(Path(home) / "logs" / "alpaca-rate-budget.json"))
+    os.environ.setdefault("APCA_REST_PER_MIN", "180")
     args = parse_args(argv)
     symbols = [s.strip().upper() for s in str(args.symbols).replace(",", " ").split() if s.strip()]
     report = reconcile_day(args.day, Path(args.data_root), symbols or list(WATCHLIST), dry_run=args.dry_run)
