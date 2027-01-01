@@ -192,6 +192,9 @@ def main(argv: list[str] | None = None) -> int:
     result = run_split(feed, tmp / "data", args.port, seconds=args.seconds)
     result["feed"] = meta
     print(json.dumps(result, ensure_ascii=False, indent=2))
+    dropped = int(result.get("dropped_trades") or 0)
+    if int(result.get("stalls_over_2s") or 0) > 0 or dropped > 0 or not result.get("health_ok"):
+        return 1
     return 0
 
 

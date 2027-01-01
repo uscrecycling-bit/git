@@ -153,7 +153,16 @@ def atomic_write_json(path: Path, payload: dict) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(path.suffix + ".tmp")
     tmp.write_text(json.dumps(payload, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
-    tmp.replace(path)
+    last_error = None
+    for attempt in range(8):
+        try:
+            tmp.replace(path)
+            return
+        except PermissionError as exc:
+            last_error = exc
+            time.sleep(0.02 * (attempt + 1))
+    if last_error is not None:
+        raise last_error
 
 
 def write_heartbeat(role: str, extra: dict | None = None, root: Path | None = None) -> dict:
@@ -204,8 +213,10 @@ def process_alive(pid: int) -> bool:
             handle = ctypes.windll.kernel32.OpenProcess(0x1000, False, int(pid))
             if not handle:
                 return False
+            code = ctypes.c_ulong()
+            ok = ctypes.windll.kernel32.GetExitCodeProcess(handle, ctypes.byref(code))
             ctypes.windll.kernel32.CloseHandle(handle)
-            return True
+            return bool(ok) and int(code.value) == 259
         except Exception:
             return False
     try:
@@ -226,8 +237,12 @@ def read_pid(role: str, root: Path | None = None) -> int | None:
             return None
 
 
-def append_jsonl(path: Path, rows: list[dict]) -> int:
-    """Append-only. Never truncates or rewrites an existing shard."""
+def append_jsonl(path: Path, rows: list[dict], *, sync: bool = False) -> int:
+    """Append-only. Never truncates or rewrites an existing shard.
+
+    Hot-path callers batch rows and leave fsync off. A crash can lose only the
+    unflushed batch; the next start rebuilds from the shard that did land.
+    """
     if not rows:
         return 0
     path = Path(path)
@@ -238,8 +253,78 @@ def append_jsonl(path: Path, rows: list[dict]) -> int:
         with path.open("a", encoding="utf-8") as fh:
             fh.write(blob)
             fh.flush()
-            os.fsync(fh.fileno())
+            if sync:
+                os.fsync(fh.fileno())
     return len(rows)
+
+
+def tree_path(root: Path | None = None) -> Path:
+    return health_dir(root) / "tree.json"
+
+
+def write_tree(pids: dict, root: Path | None = None) -> None:
+    atomic_write_json(tree_path(root), {"pids": {str(k): int(v) for k, v in pids.items()}, "ts": time.time()})
+
+
+def read_tree(root: Path | None = None) -> dict:
+    try:
+        doc = json.loads(tree_path(root).read_text(encoding="utf-8"))
+    except Exception:
+        return {}
+    return doc if isinstance(doc, dict) else {}
+
+
+def stop_path(root: Path | None = None) -> Path:
+    return health_dir(root) / "stop"
+
+
+def request_stop(root: Path | None = None) -> Path:
+    path = stop_path(root)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("stop", encoding="utf-8")
+    return path
+
+
+def halt_tree(root: Path | None = None, *, wait_s: float = 4.0) -> list[int]:
+    """Ask every role to stop, then kill any pid that is still alive."""
+    request_stop(root)
+    deadline = time.time() + max(0.2, float(wait_s))
+    while time.time() < deadline:
+        alive = [pid for pid in _tree_pids(root) if process_alive(pid)]
+        if not alive:
+            return []
+        time.sleep(0.1)
+    killed = []
+    for pid in _tree_pids(root):
+        if not process_alive(pid):
+            continue
+        try:
+            if os.name == "nt":
+                import ctypes
+                handle = ctypes.windll.kernel32.OpenProcess(0x0001, False, int(pid))
+                if handle:
+                    ctypes.windll.kernel32.TerminateProcess(handle, 1)
+                    ctypes.windll.kernel32.CloseHandle(handle)
+            else:
+                os.kill(pid, 15)
+            killed.append(pid)
+        except Exception:
+            pass
+    return killed
+
+
+def _tree_pids(root: Path | None = None) -> list[int]:
+    found = []
+    doc = read_tree(root)
+    pids = doc.get("pids") if isinstance(doc.get("pids"), dict) else {}
+    for value in list(pids.values()) + [read_pid(role, root) for role in ROLES]:
+        try:
+            pid = int(value or 0)
+        except (TypeError, ValueError):
+            continue
+        if pid > 0 and pid not in found:
+            found.append(pid)
+    return found
 
 
 def python_exe() -> str:

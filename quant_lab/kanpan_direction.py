@@ -26,15 +26,23 @@ def option_right(symbol: str) -> str:
 def classify_option(row: dict) -> dict:
     """Return direction fields. Does not invent a quote."""
     symbol = str(row.get("symbol") or "")
-    right = str(row.get("right") or option_right(symbol)).upper()
-    name = str(row.get("name") or row.get("structure") or "").upper()
-    if row.get("multi") and any(word in name for word in NEUTRAL_NAMES):
-        direction = "NEUT"
-        side = "pin"
+    if "right" in row and not str(row.get("right") or "").strip():
+        right = ""
+    else:
+        right = str(row.get("right") or option_right(symbol)).upper()
+    if right not in {"C", "P"}:
+        right = ""
+    name = str(row.get("name") or row.get("structure") or row.get("ocim_structure") or "").upper()
+    if row.get("multi"):
+        direction, side = _classify_combo(row, name)
     else:
         got = option_aggressor(row)
         aggressor = got.get("aggressor")
-        if aggressor is None:
+        if right not in {"C", "P"}:
+            direction, side = "?", "unk"
+        elif aggressor is None and got.get("label") == "Mid":
+            direction, side = "NEUT", "pin"
+        elif aggressor is None:
             direction, side = "?", "unk"
         elif aggressor == "buy":
             direction, side = ("BULL", "bull") if right == "C" else ("BEAR", "bear")
@@ -56,8 +64,36 @@ def classify_option(row: dict) -> dict:
     return out
 
 
+def _classify_combo(row: dict, name: str) -> tuple[str, str]:
+    """Combos are judged on the net price. A missing leg or quote stays ?."""
+    if any(word in name for word in NEUTRAL_NAMES):
+        return "NEUT", "pin"
+    legs = row.get("legs") or []
+    if isinstance(legs, list) and len(legs) == 1:
+        return "?", "unk"
+    net = row.get("net_price", row.get("price"))
+    bid = row.get("net_bid", row.get("bid"))
+    ask = row.get("net_ask", row.get("ask"))
+    probe = dict(row)
+    probe["price"] = net
+    probe["bid"] = bid
+    probe["ask"] = ask
+    got = option_aggressor(probe)
+    if got.get("label") == "Mid":
+        return "NEUT", "pin"
+    if got.get("aggressor") is None:
+        return "?", "unk"
+    # Net debit bought is bullish only when the combo itself says so.
+    lean = str(row.get("lean") or row.get("side") or "").lower()
+    if lean in {"bull", "bullish"}:
+        return "BULL", "bull"
+    if lean in {"bear", "bearish"}:
+        return "BEAR", "bear"
+    return "?", "unk"
+
+
 def classify_dark(row: dict) -> dict:
-    """BUY / SELL / MID / ?. Missing quote stays ? and is still displayed."""
+    """BUY / SELL / MID / ?. Missing or stale quote stays ? and is still displayed."""
     out = dict(row)
     price = out.get("price")
     bid, ask = out.get("bid"), out.get("ask")
@@ -69,7 +105,15 @@ def classify_dark(row: dict) -> dict:
         ask_f = float(ask) if ask is not None else None
     except (TypeError, ValueError):
         price_f, bid_f, ask_f = None, None, None
-    if price_f is not None and bid_f is not None and ask_f is not None and ask_f > bid_f >= 0:
+    quote_ok = False
+    if bid_f is not None and ask_f is not None and ask_f > bid_f >= 0:
+        try:
+            from quant_lab.live_nbbo import quote_valid_for_direction
+            trade_ns = out.get("ts_ns") or out.get("ns") or out.get("time")
+            quote_ok = quote_valid_for_direction(bid_f, ask_f, out.get("quote_ts"), trade_ns)
+        except Exception:
+            quote_ok = False
+    if quote_ok and price_f is not None and bid_f is not None and ask_f is not None and ask_f > bid_f >= 0:
         mid = (bid_f + ask_f) / 2.0
         if price_f > mid:
             direction, side = "BUY", "bull"

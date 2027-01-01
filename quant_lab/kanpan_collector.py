@@ -68,6 +68,8 @@ class Collector:
         self.quote_count = 0
         self.out: queue.Queue = queue.Queue(maxsize=COLLECTOR_QUEUE_MAX)
         self._lock = threading.Lock()
+        self._pending: list[dict] = []
+        self._seen_seq: set[str] = set()
 
     def on_quote(self, row: dict) -> None:
         self.quotes.add(
@@ -126,19 +128,38 @@ class Collector:
             "codes": row.get("codes") or row.get("condition") or "",
             "multi": bool(row.get("multi")),
             "exchange": row.get("exchange") or "",
+            "right": row.get("right") or "",
+            "name": row.get("name") or "",
+            "structure": row.get("structure") or row.get("ocim_structure") or "",
+            "ocim_structure": row.get("ocim_structure") or "",
+            "legs": row.get("legs") or [],
+            "net_price": row.get("net_price"),
+            "net_bid": row.get("net_bid"),
+            "net_ask": row.get("net_ask"),
+            "lean": row.get("lean") or "",
+            "seq": row.get("seq"),
         }
         if quote:
             saved.update(quote)
         else:
             saved.update({"bid": None, "ask": None, "quote_ts": None, "quote_lag_ms": None, "quote_source": "none"})
-        append_jsonl(spool_path(self.day, self.root), [saved])
+        self._pending.append(saved)
+        if len(self._pending) >= 40:
+            self.flush()
         self.persisted += 1
         try:
             self.out.put_nowait(saved)
         except queue.Full:
-            # Row is already on disk. Compute will catch up from the spool.
             pass
         return saved
+
+    def flush(self) -> None:
+        pending = getattr(self, "_pending", None)
+        if not pending:
+            return
+        rows = list(pending)
+        pending.clear()
+        append_jsonl(spool_path(self.day, self.root), rows, sync=False)
 
     def on_dark(self, row: dict) -> dict | None:
         try:
@@ -169,7 +190,9 @@ class Collector:
             "quote_ts": row.get("quote_ts"),
             "trade_id": row.get("trade_id"),
         }
-        append_jsonl(spool_path(self.day, self.root), [saved])
+        self._pending.append(saved)
+        if len(self._pending) >= 40:
+            self.flush()
         self.persisted += 1
         try:
             self.out.put_nowait(saved)
@@ -252,7 +275,9 @@ def run_collector(day: str, feed: str = "", root: str = "", stop_file: str = "")
                         elif kind in {"trade", "option", ""}:
                             collector.on_trade(row)
             if tape is not None:
+                _refresh_watchlist(tape)
                 _drain_live_tape(collector, tape)
+            collector.flush()
             now = time.time()
             if now - last_beat >= 0.5:
                 collector.heartbeat()
@@ -260,6 +285,7 @@ def run_collector(day: str, feed: str = "", root: str = "", stop_file: str = "")
             time.sleep(0.01)
     finally:
         tape_stop.set()
+        collector.flush()
         collector.heartbeat()
 
 
@@ -267,7 +293,7 @@ def _start_live_tape(collector: Collector, stop: threading.Event):
     """Live path reuses the existing Tape reader. No extra Alpaca subscription."""
     from quant_lab import live_tape as lt
 
-    tape = lt.Tape([])
+    tape = lt.Tape(_watch_names())
     tape.nbbo_dir = data_root() / "nbbo"
     tape.dark_dir = data_root() / "dark"
     try:
@@ -282,41 +308,73 @@ def _start_live_tape(collector: Collector, stop: threading.Event):
     return tape
 
 
-def _drain_live_tape(collector: Collector, tape) -> None:
-    """Copy newly displayed prints out of Tape without scanning on the quote path.
+def _watch_names() -> list[str]:
+    try:
+        import live_window as lw
+        names = lw.current_watchlist()
+        if names:
+            return list(names)
+    except Exception:
+        pass
+    return ["QQQ", "SPY", "IWM", "TSLA", "SPCX", "SPX", "MU", "GOOGL", "NVDA", "AVGO", "VST", "SMH"]
 
-    Tape already received trades and quotes on the existing connection. This
-    only forwards rows Tape has already accepted, by index, so the collector
-    loop stays off the page.
+
+def _refresh_watchlist(tape) -> None:
+    names = _watch_names()
+    current = list(getattr(tape, "option_names", []) or [])
+    if names != current and hasattr(tape, "set_watchlist"):
+        tape.set_watchlist(names)
+
+
+def _row_seq(row: dict, kind: str) -> str:
+    if row.get("seq") is not None:
+        return f"{kind}:{row.get('seq')}"
+    if row.get("id") is not None:
+        return f"{kind}:id:{row.get('id')}"
+    return "|".join(str(row.get(k) or "") for k in ("kind", "symbol", "ticker", "trade_id", "ns", "price", "size"))
+
+
+def _drain_live_tape(collector: Collector, tape) -> None:
+    """Forward rows Tape has already accepted, keyed by sequence id.
+
+    A list index can skip a row if the book is rewritten. The key set does not.
+    Combo fields stay on the forwarded row.
     """
     try:
         rows = list(getattr(getattr(tape, "options", None), "rows", []) or [])
     except Exception:
         rows = []
-    start = int(getattr(collector, "_live_seen_opt", 0) or 0)
-    for row in rows[start:]:
-        collector.on_trade({
+    for row in rows:
+        key = _row_seq(row, "option")
+        if key in collector._seen_seq:
+            continue
+        collector._seen_seq.add(key)
+        forwarded = dict(row)
+        forwarded.update({
             "kind": "trade",
             "symbol": row.get("symbol") or row.get("contract"),
-            "underlying": row.get("ticker"),
+            "underlying": row.get("ticker") or row.get("underlying"),
             "price": row.get("price"),
             "size": row.get("size"),
             "premium": row.get("money") or row.get("premium"),
-            "time": row.get("ns"),
+            "time": row.get("ns") or row.get("time"),
             "trade_id": row.get("trade_id") or row.get("id"),
-            "bid": row.get("bid"),
-            "ask": row.get("ask"),
-            "quote_ts": row.get("quote_ts"),
+            "seq": key,
         })
-    collector._live_seen_opt = len(rows)
+        collector.on_trade(forwarded)
     try:
         dark_rows = list(tape.dark.all())
     except Exception:
         dark_rows = []
-    d0 = int(getattr(collector, "_live_seen_dark", 0) or 0)
-    for row in dark_rows[d0:]:
-        collector.on_dark(row)
-    collector._live_seen_dark = len(dark_rows)
+    for row in dark_rows:
+        key = _row_seq(row, "dark")
+        if key in collector._seen_seq:
+            continue
+        collector._seen_seq.add(key)
+        forwarded = dict(row)
+        forwarded["kind"] = "dark"
+        forwarded["seq"] = key
+        collector.on_dark(forwarded)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -327,6 +385,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--feed", default="")
     parser.add_argument("--root", default="")
     parser.add_argument("--stop-file", default="")
+    parser.add_argument("--kanpan-role", default="collector")
+    parser.add_argument("--kanpan-app", default="")
     args = parser.parse_args(argv)
     run_collector(args.day, args.feed, args.root, args.stop_file)
     return 0

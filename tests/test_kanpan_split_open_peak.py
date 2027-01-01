@@ -35,7 +35,10 @@ def test_direction_rules_and_unknown_without_quote():
     missing = classify_option({"symbol": "SPY261231C00600000", "price": 5.0, "ns": 5_000})
     assert missing["direction"] == "?"
     assert missing["flow"]["badge"] == "?"
-    mid = classify_dark({"price": 100.0, "bid": 99.9, "ask": 100.1, "money": 1_200_000})
+    mid = classify_dark({
+        "price": 100.0, "bid": 99.9, "ask": 100.1, "money": 1_200_000,
+        "quote_ts": 1_000, "ns": 1_200,
+    })
     assert mid["direction"] == "MID"
     unk = classify_dark({"price": 100.0, "money": 1_200_000})
     assert unk["direction"] == "?"

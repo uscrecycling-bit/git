@@ -2813,7 +2813,7 @@ def main() -> int:
     ap.add_argument("--stop-file", default="")
     a = ap.parse_args()
     split = os.environ.get("SQRC_KANPAN_SPLIT", "1").strip().lower() not in {"0", "false", "no", "off"}
-    if a.role or (split and not a.demo and not a.check and not a.monolith):
+    if a.role or (split and not a.check and not a.monolith):
         from kanpan_launcher import main as launch_main
         argv = ["--port", str(a.port)]
         if a.role:
@@ -2822,6 +2822,8 @@ def main() -> int:
             argv += ["--day", a.day]
         if a.feed:
             argv += ["--feed", a.feed]
+        elif a.demo:
+            argv += ["--demo"]
         if a.root:
             argv += ["--root", a.root]
         if a.stop_file:

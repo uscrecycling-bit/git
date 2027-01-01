@@ -16,11 +16,36 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / "scripts")]
 
-from quant_lab.kanpan_runtime import snapshot_path, write_heartbeat
+from quant_lab.kanpan_runtime import (
+    heartbeat_age_s,
+    read_heartbeat,
+    request_stop,
+    snapshot_path,
+    write_heartbeat,
+)
 from quant_lab.kanpan_store import connect, page_dark, page_options
 from quant_lab.ocim_v3.constants import PRODUCTION_WEIGHT
 
 assert PRODUCTION_WEIGHT == 0.0
+
+
+class _Book:
+    def __init__(self):
+        self.rows = []
+        self.changed = 0
+
+    def all(self):
+        return list(self.rows)
+
+
+def _connect_existing(day: str, root):
+    import sqlite3
+    from quant_lab.kanpan_store import store_path
+
+    path = store_path(day, root)
+    conn = sqlite3.connect(str(path), timeout=5.0)
+    conn.row_factory = sqlite3.Row
+    return conn
 
 
 class SnapshotSource:
@@ -34,6 +59,10 @@ class SnapshotSource:
         self._snap = {"now": "", "options": [], "dark": [], "option_count": 0, "dark_count": 0}
         self._raw = b""
         self._mtime = 0.0
+        self._ddl_ready = False
+        self.orders = []
+        self.options = _Book()
+        self.dark = _Book()
 
     def refresh(self) -> None:
         path = snapshot_path(self.root)
@@ -52,10 +81,43 @@ class SnapshotSource:
             self._snap = doc
             self._raw = raw
             self._mtime = mtime
+            self.orders = list(doc.get("options") or [])
+            self.options.rows = self.orders
+            self.options.changed += 1
+            self.dark.rows = list(doc.get("dark") or [])
+            self.dark.changed += 1
 
     def state(self) -> dict:
         self.refresh()
-        return dict(self._snap)
+        snap = dict(self._snap)
+        snap.setdefault("day", self.day)
+        snap.setdefault("option_day", self.day)
+        snap.setdefault("now", "")
+        snap.setdefault("live", True)
+        snap.setdefault("top", [])
+        snap.setdefault("index", 0)
+        snap.setdefault("options", [])
+        snap.setdefault("dark", [])
+        snap.setdefault("option_total", [])
+        snap.setdefault("dark_total", [])
+        snap.setdefault("errors", [])
+        snap.setdefault("lag", None)
+        snap.setdefault("option_live", True)
+        snap.setdefault("option_sync", "split")
+        snap.setdefault("dark_sync", "split")
+        snap.setdefault("option_ready", True)
+        snap.setdefault("dark_ready", True)
+        snap.setdefault("gex_walls", {})
+        snap.setdefault("stale", False)
+        snap.setdefault("option_fallback_day", "")
+        snap.setdefault("dark_fallback_day", "")
+        snap.setdefault("option_count", len(snap.get("options") or []))
+        snap.setdefault("dark_count", len(snap.get("dark") or []))
+        snap.setdefault("option_rows", snap.get("option_count") or 0)
+        snap.setdefault("option_index_ok", True)
+        snap.setdefault("feed_status", {})
+        snap.setdefault("dark_unusual_min", 10_000_000)
+        return snap
 
     def active(self) -> bool:
         return True
@@ -63,36 +125,108 @@ class SnapshotSource:
     def stream_health(self, crypto=None) -> dict:
         self.refresh()
         snap = self._snap
-        age = None
-        try:
-            age = max(0.0, time.time() - snapshot_path(self.root).stat().st_mtime)
-        except OSError:
-            age = None
+        collector = read_heartbeat("collector", self.root) or {}
+        compute = read_heartbeat("compute", self.root) or {}
+        ui = read_heartbeat("ui", self.root) or {}
+        ages = {role: heartbeat_age_s(role, self.root) for role in ("collector", "compute", "ui")}
+        stale = [role for role, age in ages.items() if age is None or age > 8]
+        errors = []
+        for role, doc in (("collector", collector), ("compute", compute), ("ui", ui)):
+            if doc.get("error"):
+                errors.append(f"{role}: {doc.get('error')}")
+        if snap.get("errors"):
+            errors.extend(str(item) for item in snap.get("errors") or [])
+        rate_limited = bool(collector.get("rate_limited") or compute.get("rate_limited"))
+        budget = os.environ.get("SQRC_RATE_BUDGET_PATH", "").strip()
+        if budget:
+            try:
+                doc = json.loads(Path(budget).read_text(encoding="utf-8"))
+                rate_limited = rate_limited or bool(doc.get("limited") or doc.get("rate_limited"))
+            except Exception:
+                pass
+        option_age = collector.get("option_age_ms")
+        dark_age = collector.get("dark_age_ms")
+        ok = not stale and not errors
         return {
-            "ok": True,
-            "page_age_s": 0.0 if age is None else round(age, 1),
-            "page_error": "",
+            "ok": ok,
+            "page_age_s": None if ages["ui"] is None else round(ages["ui"], 1),
+            "page_error": "; ".join(errors),
             "bad_orders": 0,
-            "option_live": True,
+            "option_live": "collector" not in stale,
             "opt_day": self.day,
             "option_day": self.day,
             "option_rows": int(snap.get("option_count") or 0),
             "option_count": int(snap.get("option_count") or 0),
-            "option_index_ok": True,
+            "option_index_ok": bool(snap.get("option_index_ok", True)),
             "production_weight": PRODUCTION_WEIGHT,
-            "rate_limited": False,
-            "streams": {"opra_trades": {"age_ms": 0, "last_error": ""}},
+            "rate_limited": rate_limited,
+            "heartbeats": {"collector": collector, "compute": compute, "ui": ui},
+            "heartbeat_age_s": ages,
+            "stale_roles": stale,
+            "streams": {
+                "opra_trades": {"age_ms": option_age, "last_error": collector.get("option_error") or ""},
+                "dark": {"age_ms": dark_age, "last_error": collector.get("dark_error") or ""},
+            },
             "alpaca_tier": {"free_tier": True},
+            "store": compute.get("store") or snap.get("store") or "sqlite",
         }
 
     def window(self, kind: str, limit: int = 300, symbol: str = "") -> list[dict]:
-        conn = connect(self.day, self.root)
+        try:
+            conn = connect(self.day, self.root) if not self._ddl_ready else _connect_existing(self.day, self.root)
+            self._ddl_ready = True
+        except Exception:
+            return list(self._snap.get("dark" if kind == "dark" else "options") or [])
         try:
             if kind == "dark":
                 return page_dark(conn, limit=limit, symbol=symbol)
             return page_options(conn, limit=limit, symbol=symbol)
+        except Exception:
+            return list(self._snap.get("dark" if kind == "dark" else "options") or [])
         finally:
-            conn.close()
+            try:
+                conn.close()
+            except Exception:
+                pass
+
+    def card(self, number: int) -> dict:
+        self.refresh()
+        rows = list(self._snap.get("options") or [])
+        row = next((item for item in rows if int(item.get("id") or 0) == int(number)), None)
+        if row is None and 1 <= int(number) <= len(rows):
+            row = rows[int(number) - 1]
+        if not row:
+            return {"error": "这张单已经更新，请再点一次。"}
+        return {
+            "id": row.get("id") or number,
+            "ticker": row.get("ticker") or row.get("underlying"),
+            "symbol": row.get("symbol"),
+            "name": row.get("name") or row.get("structure") or "",
+            "multi": bool(row.get("multi")),
+            "side": row.get("side") or "unk",
+            "direction": row.get("direction") or "?",
+            "price": row.get("price"),
+            "size": row.get("size"),
+            "money": row.get("premium") or row.get("money"),
+            "legs": row.get("legs") or [{"symbol": row.get("symbol"), "price": row.get("price"), "size": row.get("size")}],
+            "flow": row.get("flow") or {"badge": row.get("direction") or "?"},
+        }
+
+    def dark_ticket(self, number: int) -> str:
+        self.refresh()
+        rows = list(self._snap.get("dark") or [])
+        row = next((item for item in rows if int(item.get("id") or 0) == int(number)), None)
+        if row is None and 1 <= int(number) <= len(rows):
+            row = rows[int(number) - 1]
+        if not row:
+            return "这一笔已经更新，请再点一次。"
+        badge = (row.get("dark") or {}).get("badge") or row.get("direction") or "?"
+        money = float(row.get("money") or 0)
+        return (
+            f"{row.get('ticker') or row.get('symbol')} 场外大单 ${money / 1e6:,.2f}M\n"
+            f"{row.get('size')} 股 @{row.get('price')}\n"
+            f"方向 {badge}"
+        )
 
 
 def run_ui(day: str, port: int = 8765, root: str = "", stop_file: str = "") -> None:
@@ -103,24 +237,8 @@ def run_ui(day: str, port: int = 8765, root: str = "", stop_file: str = "") -> N
 
     source = SnapshotSource(data, day)
     source.refresh()
-    # Serve the compute snapshot directly so /data does not rebuild from Tape.
-    original = lw.live_state_bytes
-
-    def snapshot_bytes(_source):
-        source.refresh()
-        if source._raw:
-            # The Windows update check treats a missing /data version as "window not running".
-            try:
-                doc = json.loads(source._raw.decode("utf-8"))
-            except Exception:
-                return source._raw
-            if isinstance(doc, dict) and not doc.get("version"):
-                doc["version"] = lw.page_version()
-                return json.dumps(doc, ensure_ascii=False, separators=(",", ":")).encode()
-            return source._raw
-        return original(_source)
-
-    lw.live_state_bytes = snapshot_bytes
+    # /data goes through the same payload builder as the monolith, so the page
+    # keys stay the same. The snapshot is the source; Tape is not rebuilt here.
     lw.kick_market_refresh = lambda: None
     server = lw.server(source, int(port))
     thread = threading.Thread(target=server.serve_forever, daemon=True)
@@ -131,6 +249,7 @@ def run_ui(day: str, port: int = 8765, root: str = "", stop_file: str = "") -> N
             if stop is not None and stop.exists():
                 break
             if lw._HALT.is_set():
+                request_stop(data)
                 break
             source.refresh()
             write_heartbeat(
@@ -156,6 +275,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--root", default="")
     parser.add_argument("--stop-file", default="")
+    parser.add_argument("--kanpan-role", default="ui")
+    parser.add_argument("--kanpan-app", default="")
     args = parser.parse_args(argv)
     run_ui(args.day, args.port, args.root, args.stop_file)
     return 0

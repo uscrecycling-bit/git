@@ -6,8 +6,10 @@ Observation only. PRODUCTION_WEIGHT stays 0.0. Does not start crypto.
 from __future__ import annotations
 
 import argparse
+import json
 import multiprocessing as mp
 import os
+import subprocess
 import sys
 import time
 from datetime import datetime
@@ -19,7 +21,7 @@ sys.path[:0] = [str(ROOT), str(ROOT / "scripts")]
 
 from quant_lab.kanpan_collector import run_collector
 from quant_lab.kanpan_compute import run_compute
-from quant_lab.kanpan_runtime import data_root, process_alive, read_pid
+from quant_lab.kanpan_runtime import data_root, process_alive, read_pid, write_tree
 from quant_lab.kanpan_ui import run_ui
 from quant_lab.ocim_v3.constants import PRODUCTION_WEIGHT
 
@@ -31,21 +33,28 @@ def _today() -> str:
     return datetime.now(ET).strftime("%Y-%m-%d")
 
 
-def start_role(role: str, day: str, port: int, root: str, feed: str, stop_file: str) -> mp.Process:
-    ctx = mp.get_context("spawn")
-    if role == "collector":
-        target = run_collector
-        args = (day, feed, root, stop_file)
-    elif role == "compute":
-        target = run_compute
-        args = (day, root, stop_file)
-    elif role == "ui":
-        target = run_ui
-        args = (day, port, root, stop_file)
-    else:
+def start_role(role: str, day: str, port: int, root: str, feed: str, stop_file: str):
+    """Start one role with a command line the updater can find.
+
+    multiprocessing.spawn hides the role behind `-c from multiprocessing...`.
+    A normal subprocess keeps `kanpan-role=<role>` on the command line.
+    """
+    module = {
+        "collector": "quant_lab.kanpan_collector",
+        "compute": "quant_lab.kanpan_compute",
+        "ui": "quant_lab.kanpan_ui",
+    }.get(role)
+    if not module:
         raise ValueError(role)
-    proc = ctx.Process(target=target, args=args, name=f"kanpan-{role}", daemon=False)
-    proc.start()
+    cmd = [sys.executable, "-m", module, "--day", day, "--kanpan-role", role, "--kanpan-app", str(ROOT), "--root", root or "", "--stop-file", stop_file or ""]
+    if role == "collector":
+        cmd += ["--feed", feed or ""]
+    if role == "ui":
+        cmd += ["--port", str(port)]
+    flags = 0
+    if os.name == "nt":
+        flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    proc = subprocess.Popen(cmd, cwd=str(ROOT), env=os.environ.copy(), creationflags=flags)
     return proc
 
 
@@ -62,6 +71,7 @@ def launch(day: str, port: int, root: str, feed: str, stop_file: str) -> int:
         "compute": start_role("compute", day, port, root, feed, str(stop)),
         "ui": start_role("ui", day, port, root, feed, str(stop)),
     }
+    write_tree({"launcher": os.getpid(), **{role: proc.pid for role, proc in children.items()}}, data_root())
     print(f"窗口地址 http://127.0.0.1:{port}", flush=True)
     try:
         while True:
@@ -70,7 +80,7 @@ def launch(day: str, port: int, root: str, feed: str, stop_file: str) -> int:
             time.sleep(0.5)
             # Launcher itself does not restart children. The watchdog restarts
             # only the process that died.
-            if not any(proc.is_alive() for proc in children.values()):
+            if not any(proc.poll() is None for proc in children.values()):
                 break
     except KeyboardInterrupt:
         stop.parent.mkdir(parents=True, exist_ok=True)
@@ -81,9 +91,12 @@ def launch(day: str, port: int, root: str, feed: str, stop_file: str) -> int:
             stop.write_text("stop", encoding="utf-8")
         deadline = time.time() + 5
         for proc in children.values():
-            proc.join(timeout=max(0.1, deadline - time.time()))
+            try:
+                proc.wait(timeout=max(0.1, deadline - time.time()))
+            except Exception:
+                pass
         for proc in children.values():
-            if proc.is_alive():
+            if proc.poll() is None:
                 proc.terminate()
     return 0
 
@@ -107,8 +120,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--feed", default="")
     parser.add_argument("--stop-file", default="")
     parser.add_argument("--role", default="", choices=["", "collector", "compute", "ui"])
+    parser.add_argument("--demo", action="store_true")
     args = parser.parse_args(argv)
     day = args.day or _today()
+    if args.demo and not args.feed:
+        feed = data_root() / "demo-feed.jsonl"
+        write_demo_feed(feed, day)
+        args.feed = str(feed)
     if args.role:
         if args.role == "collector":
             run_collector(day, args.feed, args.root, args.stop_file)
@@ -118,6 +136,28 @@ def main(argv: list[str] | None = None) -> int:
             run_ui(day, args.port, args.root, args.stop_file)
         return 0
     return launch(day, args.port, args.root, args.feed, args.stop_file)
+
+
+def write_demo_feed(path: Path, day: str) -> None:
+    """Small split-mode demo feed. No Alpaca request."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    base = 1_767_000_000_000_000_000
+    lines = []
+    for i in range(6):
+        symbol = "SPY261231C00600000"
+        ts = base + i * 1_000_000_000
+        lines.append({"kind": "quote", "symbol": symbol, "bid": 4.8, "ask": 5.0, "quote_ts": ts})
+        lines.append({
+            "kind": "trade", "symbol": symbol, "underlying": "SPY", "price": 5.0, "size": 4000,
+            "premium": 2_000_000, "time": ts + 200_000_000, "trade_id": f"demo-opt-{i}",
+            "right": "C", "multi": False,
+        })
+        lines.append({
+            "kind": "dark", "symbol": "SPY", "ticker": "SPY", "price": 500.2, "size": 4000,
+            "money": 2_000_800, "bid": 500.0, "ask": 500.4, "quote_ts": ts, "time": ts + 100_000_000,
+            "ns": ts + 100_000_000, "trade_id": f"demo-dark-{i}",
+        })
+    path.write_text("".join(json.dumps(row, ensure_ascii=False) + "\n" for row in lines), encoding="utf-8")
 
 
 if __name__ == "__main__":

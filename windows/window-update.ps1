@@ -22,7 +22,13 @@ function Get-App($Ref, $to) {     # 固定到同一个版本下载，全部成�
     Remove-Item $list
 }
 function Up($port) { try { @((Invoke-RestMethod -UseBasicParsing "http://127.0.0.1:$port/data" -TimeoutSec 5).options).Count -ge 0 } catch { $false } }
-function Running { @(Get-CimInstance Win32_Process -Filter "Name like 'python%'" | Where-Object { $_.CommandLine -like "*$app\scripts\live_window.py*" }) }
+function KanpanProcs {
+    @(Get-CimInstance Win32_Process -Filter "Name like 'python%'" | Where-Object {
+        $c = [string]$_.CommandLine
+        $c -like "*live_window.py*" -or $c -like "*kanpan-role*" -or $c -like "*kanpan_launcher.py*" -or $c -like "*kanpan_open_peak.py*"
+    })
+}
+function Running { @(KanpanProcs | Where-Object { $_.CommandLine -like "*live_window.py*" -or $_.CommandLine -like "*kanpan-role*" -or $_.CommandLine -like "*kanpan_launcher.py*" }) }
 function ServiceInstalled($name) { [bool](Get-Service -Name $name -ErrorAction SilentlyContinue) }
 function Halt {
     # Prefer the WinSW service so a crash-restart cannot race the file swap. Never touch tailscaled.
@@ -38,7 +44,13 @@ function Halt {
     if (ServiceInstalled "SQRCCrypto") {
         Stop-Service -Name "SQRCCrypto" -Force -ErrorAction SilentlyContinue
     }
+    $stop = "$app\data\live_window\health\stop"
+    New-Item -ItemType Directory -Force (Split-Path $stop) | Out-Null
+    Set-Content -Path $stop -Value "stop" -Encoding UTF8
+    $deadline = (Get-Date).AddSeconds(4)
+    while ((Get-Date) -lt $deadline -and @(Running).Count -gt 0) { Start-Sleep -Milliseconds 200 }
     Running | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+    KanpanProcs | Where-Object { $_.CommandLine -like "*kanpan-role*" } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
     Start-Sleep -Milliseconds 400
 }
 function Install-WindowDeps {
@@ -143,7 +155,8 @@ function Open-Quiet {     # 服务已装就 start；否则沿用原来的进程�
 $et = [TimeZoneInfo]::ConvertTimeFromUtc([datetime]::UtcNow, [TimeZoneInfo]::FindSystemTimeZoneById("Eastern Standard Time"))
 $t = $et.ToString("HH:mm")
 if (-not $Force -and $et.DayOfWeek -notin "Saturday", "Sunday" -and $t -ge "09:20" -and $t -le "16:20") { Note "盘中不更新"; exit 0 }
-try { Get-App $Ref "$app.new" } catch { Note "没有下载成功，继续用旧版"; exit 1 }
+Set-Content "$Home2\logs\window-update.lock" "1" -Encoding UTF8
+try { Get-App $Ref "$app.new" } catch { Remove-Item "$Home2\logs\window-update.lock" -Force -ErrorAction SilentlyContinue; Note "没有下载成功，继续用旧版"; exit 1 }
 if ($Break) { Set-Content "$app.new\scripts\live_window.py" $Break }     # 只给自动测试用：故意弄坏新版
 $changed = Get-ChildItem "$app.new" -Recurse -File | Where-Object {
     $old = "$app$($_.FullName.Substring("$app.new".Length))"
@@ -177,18 +190,24 @@ if (-not $changed) {
     Remove-Item "$app.new" -Recurse -Force
     Invoke-Migrate
     Note "已经是最新 [same]"
+    Remove-Item "$Home2\logs\window-update.lock" -Force -ErrorAction SilentlyContinue
     exit 0
 }
 
-# 先用假数据在另一个端口试开新版
+# 先用拆分进程在另一个端口试开新版，并跑开盘 5 倍回放
 $env:PYTHONUTF8 = "1"
 $env:PYTHONDONTWRITEBYTECODE = "1"
-$p = Start-Process $py -ArgumentList "`"$app.new\scripts\live_window.py`"", "--demo", "--port", "8766" -WorkingDirectory "$app.new" -WindowStyle Hidden -PassThru
+$peakOut = "$Home2\logs\kanpan-open-peak-trial.json"
+$p = Start-Process $py -ArgumentList "`"$app.new\scripts\kanpan_open_peak.py`"", "--port", "8766", "--volume", "5", "--seconds", "12" -WorkingDirectory "$app.new" -WindowStyle Hidden -RedirectStandardOutput $peakOut -PassThru
+$p.WaitForExit(120000) | Out-Null
 $good = $false
-foreach ($i in 1..30) { Start-Sleep 1; if (Up 8766) { $good = $true; break }; if ($p.HasExited) { break } }
-Get-CimInstance Win32_Process -Filter "Name like 'python%'" | Where-Object { $_.CommandLine -like "*$app.new\scripts\live_window.py*" } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+try {
+    $peak = Get-Content $peakOut -Raw -Encoding UTF8 | ConvertFrom-Json
+    $good = ($p.ExitCode -eq 0) -and ([int]$peak.stalls_over_2s -eq 0) -and ([int]$peak.dropped_trades -eq 0) -and [bool]$peak.health_ok
+} catch { $good = $false }
+Get-CimInstance Win32_Process -Filter "Name like 'python%'" | Where-Object { $_.CommandLine -like "*$app.new*" -or $_.CommandLine -like "*kanpan-role*" } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
 Start-Sleep 1
-if (-not $good) { Remove-Item "$app.new" -Recurse -Force; Note "新版试开失败，继续用旧版 [keep]"; exit 1 }
+if (-not $good) { Remove-Item "$Home2\logs\window-update.lock" -Force -ErrorAction SilentlyContinue; Remove-Item "$app.new" -Recurse -Force; Note "新版试开失败，继续用旧版 [keep]"; exit 1 }
 
 $was = (@(Running).Count -gt 0) -or ((ServiceInstalled "SQRCWindow") -and ((Get-Service -Name "SQRCWindow").Status -eq "Running"))
 if (Test-Path "$app.old") { Remove-Item "$app.old" -Recurse -Force }
@@ -221,6 +240,7 @@ if ($was -and -not (Open-Quiet)) {
     if (Test-Path $xmlBackup) { Copy-Item $xmlBackup "$Home2\services\SQRCWindow.xml" -Force }
     Open-Quiet | Out-Null
     Note "新版打不开，已退回旧版 [rollback]"
+    Remove-Item "$Home2\logs\window-update.lock" -Force -ErrorAction SilentlyContinue
     exit 1
 } else { Note "已更新 [updated]" }
 # Refresh the installed WinSW XML so an old APCA_REALTIME=1 / 0.05 service config is replaced.
@@ -272,4 +292,5 @@ try {
     Note "看门狗计划任务没有登记，8765 继续运行"
 }
 Remove-Item "$app.new" -Recurse -Force -ErrorAction SilentlyContinue
+Remove-Item "$Home2\logs\window-update.lock" -Force -ErrorAction SilentlyContinue
 exit 0

@@ -129,17 +129,20 @@ def migrate_jsonl(day: str, root: Path | None, conn) -> int:
     """Read existing shards. Never delete, truncate, or rewrite them."""
     base = data_root(root)
     added = 0
-    folders = [base / "ocim01" / day, base / "dark" / day, base / "dark"]
+    folders = [base / "ocim01" / day, base / "dark" / day]
     files: list[Path] = []
     for folder in folders:
         if folder.is_dir():
             files.extend(sorted(folder.glob("*.jsonl")))
         elif folder.is_file():
             files.append(folder)
-    # Also accept a flat dark sidecar used by older installs.
+    # Flat dark sidecars are named by day. Do not glob every day into today's DB.
     dark_file = base / "dark" / f"{day}.jsonl"
     if dark_file.is_file():
         files.append(dark_file)
+    dark_root = base / "dark"
+    if dark_root.is_dir():
+        files.extend(sorted(dark_root.glob(f"*{day}*.jsonl")))
     seen_files = set()
     for path in files:
         if path in seen_files or not path.is_file():
@@ -263,17 +266,50 @@ def build_snapshot(conn, day: str, *, shed: bool) -> dict:
         "option_index_ok": True,
         "option_live": True,
         "errors": [],
-        "flow": {"tide": {}, "history": [], "top_inflow": [], "top_outflow": []},
-        "dark_flow": {"tide": {}, "history": [], "totals": {}},
-        "watchlist": [],
+        "flow": _flow_from_rows(options),
+        "dark_flow": _dark_flow_from_rows(dark),
+        "watchlist": _watchlist(),
         "aggregates_deferred": bool(shed),
         "version": "",
+        "top": options[:8],
+        "index": 0,
+        "lag": None,
+        "option_sync": "split",
+        "dark_sync": "split",
+        "option_ready": True,
+        "dark_ready": True,
+        "stale": False,
+        "option_fallback_day": "",
+        "dark_fallback_day": "",
+        "feed_status": {},
         "market_bar": [],
         "market_sentiment": {},
         "crypto": {},
         "oi_walls": {},
         "gex_walls": {},
     }
+
+
+def _watchlist() -> list[str]:
+    try:
+        import live_window as lw
+        return list(lw.current_watchlist())
+    except Exception:
+        return []
+
+
+def _flow_from_rows(options: list[dict]) -> dict:
+    bull = sum(float(row.get("premium") or row.get("money") or 0) for row in options if row.get("direction") == "BULL")
+    bear = sum(float(row.get("premium") or row.get("money") or 0) for row in options if row.get("direction") == "BEAR")
+    return {"tide": {"bull": bull, "bear": bear}, "history": [], "top_inflow": [], "top_outflow": []}
+
+
+def _dark_flow_from_rows(dark: list[dict]) -> dict:
+    buy = sum(float(row.get("money") or 0) for row in dark if row.get("direction") == "BUY")
+    sell = sum(float(row.get("money") or 0) for row in dark if row.get("direction") == "SELL")
+    mid = sum(float(row.get("money") or 0) for row in dark if row.get("direction") == "MID")
+    unk = sum(float(row.get("money") or 0) for row in dark if row.get("direction") in {None, "", "?"})
+    return {"tide": {"buy": buy, "sell": sell}, "history": [], "totals": {"buy": buy, "sell": sell, "mid": mid, "unk": unk}}
 
 
 def _option_totals(conn) -> list[dict]:
@@ -315,7 +351,9 @@ def _dark_totals(conn) -> list[dict]:
                COUNT(*) AS n,
                SUM(money) AS money,
                SUM(CASE WHEN direction='BUY' THEN money ELSE 0 END) AS bull,
-               SUM(CASE WHEN direction='SELL' THEN money ELSE 0 END) AS bear
+               SUM(CASE WHEN direction='SELL' THEN money ELSE 0 END) AS bear,
+               SUM(CASE WHEN direction='MID' THEN money ELSE 0 END) AS mid,
+               SUM(CASE WHEN direction='?' OR direction IS NULL THEN money ELSE 0 END) AS unk
         FROM dark_large
         GROUP BY symbol
         ORDER BY money DESC
@@ -328,19 +366,80 @@ def _dark_totals(conn) -> list[dict]:
         "bull": row["bull"] or 0,
         "bear": row["bear"] or 0,
         "pin": 0,
-        "unk": 0,
-        "mid": 0,
+        "unk": row["unk"] or 0,
+        "mid": row["mid"] or 0,
         "combo": 0,
         "ultra": 0,
     } for row in rows]
+
+
+def _open_store(day: str, data: Path | None):
+    try:
+        return connect(day, data)
+    except Exception:
+        return None
+
+
+def _snapshot_from_jsonl(day: str, data: Path | None, shed: bool) -> dict:
+    """#404 section 5: a locked or corrupt index falls back to the jsonl spool."""
+    options, dark = [], []
+    path = spool_path(day, data)
+    if path.is_file():
+        for line in path.read_text(encoding="utf-8").splitlines():
+            if not line.strip():
+                continue
+            try:
+                rec = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if not isinstance(rec, dict):
+                continue
+            if rec.get("kind") == "dark":
+                dark.append(classify_dark(rec))
+            else:
+                options.append(classify_option(rec))
+    now = datetime.now(ET)
+    return {
+        "day": day, "option_day": day, "now": now.strftime("%H:%M:%S"), "live": True,
+        "options": options[-SNAPSHOT_PAGE:], "dark": dark[-SNAPSHOT_PAGE:],
+        "option_total": [], "dark_total": [],
+        "option_count": len(options), "dark_count": len(dark), "option_rows": len(options),
+        "option_index_ok": False, "option_live": True, "errors": ["sqlite fallback to jsonl"],
+        "flow": _flow_from_rows(options), "dark_flow": _dark_flow_from_rows(dark),
+        "watchlist": _watchlist(), "aggregates_deferred": bool(shed), "version": "",
+        "top": options[-8:], "index": 0, "lag": None, "option_sync": "jsonl", "dark_sync": "jsonl",
+        "option_ready": True, "dark_ready": True, "stale": False,
+        "option_fallback_day": "", "dark_fallback_day": "", "feed_status": {},
+        "market_bar": [], "market_sentiment": {}, "crypto": {}, "oi_walls": {}, "gex_walls": {},
+        "store": "jsonl",
+    }
+
+
+_LAST_SNAP = {"key": None}
+
+
+def _write_snapshot(conn, day: str, data: Path | None, shed: bool) -> None:
+    try:
+        doc = build_snapshot(conn, day, shed=shed) if conn is not None else _snapshot_from_jsonl(day, data, shed)
+    except Exception:
+        doc = _snapshot_from_jsonl(day, data, shed)
+    key = (doc.get("option_count"), doc.get("dark_count"), doc.get("now"), doc.get("store"), shed)
+    if key == _LAST_SNAP["key"] and snapshot_path(data).is_file():
+        return
+    _LAST_SNAP["key"] = key
+    atomic_write_json(snapshot_path(data), doc)
 
 
 def run_compute(day: str, root: str = "", stop_file: str = "") -> None:
     data = Path(root) if root else None
     if data is not None:
         os.environ["SQRC_KANPAN_DATA"] = str(data)
-    conn = connect(day, data)
-    migrate_jsonl(day, data, conn)
+    conn = _open_store(day, data)
+    if conn is not None:
+        try:
+            migrate_jsonl(day, data, conn)
+        except Exception:
+            conn = None
     offset = _read_offset(day, data)
     stop = Path(stop_file) if stop_file else None
     last_beat = 0.0
@@ -358,6 +457,8 @@ def run_compute(day: str, root: str = "", stop_file: str = "") -> None:
                 while len(batch) < 500:
                     line = fh.readline()
                     if not line:
+                        break
+                    if not line.endswith("\n"):
                         break
                     offset = fh.tell()
                     line = line.strip()
@@ -378,17 +479,35 @@ def run_compute(day: str, root: str = "", stop_file: str = "") -> None:
         shed = backlog > COMPUTE_BACKLOG_SHED * 200 or len(batch) >= 500
         if shed:
             shed_count += 1
-        for rec in batch:
-            if rec.get("kind") == "dark":
-                upsert_dark(conn, classify_dark(rec))
-            else:
-                upsert_option(conn, classify_option(rec))
-            processed += 1
+        if conn is None:
+            conn = _open_store(day, data)
+        if conn is not None and batch:
+            try:
+                conn.execute("BEGIN")
+                for rec in batch:
+                    if rec.get("kind") == "dark":
+                        upsert_dark(conn, classify_dark(rec))
+                    else:
+                        upsert_option(conn, classify_option(rec))
+                    processed += 1
+                conn.execute("COMMIT")
+            except Exception:
+                try:
+                    conn.execute("ROLLBACK")
+                except Exception:
+                    pass
+                try:
+                    conn.close()
+                except Exception:
+                    pass
+                conn = None
+        elif batch:
+            processed += len(batch)
         if batch:
             _write_offset(day, data, offset)
         now = time.time()
         if batch or now - last_snap >= 0.25:
-            atomic_write_json(snapshot_path(data), build_snapshot(conn, day, shed=shed and bool(batch)))
+            _write_snapshot(conn, day, data, shed=shed and bool(batch))
             last_snap = now
         if now - last_beat >= 0.5:
             write_heartbeat(
@@ -396,8 +515,9 @@ def run_compute(day: str, root: str = "", stop_file: str = "") -> None:
                 {
                     "day": day,
                     "processed": processed,
-                    "option_count": count_options(conn),
-                    "dark_count": count_dark(conn),
+                    "option_count": count_options(conn) if conn is not None else 0,
+                    "dark_count": count_dark(conn) if conn is not None else 0,
+                    "store": "sqlite" if conn is not None else "jsonl",
                     "shed": shed_count,
                     "offset": offset,
                 },
@@ -406,9 +526,10 @@ def run_compute(day: str, root: str = "", stop_file: str = "") -> None:
             last_beat = now
         if not batch:
             time.sleep(0.02)
-    atomic_write_json(snapshot_path(data), build_snapshot(conn, day, shed=False))
+    _write_snapshot(conn, day, data, shed=False)
     write_heartbeat("compute", {"day": day, "processed": processed, "stopped": True}, data)
-    conn.close()
+    if conn is not None:
+        conn.close()
 
 
 def restore_counts(day: str, root: Path | None = None) -> tuple[int, int]:
@@ -427,6 +548,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--day", required=True)
     parser.add_argument("--root", default="")
     parser.add_argument("--stop-file", default="")
+    parser.add_argument("--kanpan-role", default="compute")
+    parser.add_argument("--kanpan-app", default="")
     args = parser.parse_args(argv)
     run_compute(args.day, args.root, args.stop_file)
     return 0
