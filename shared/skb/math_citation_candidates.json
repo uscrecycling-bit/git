@@ -51998,5 +51998,130 @@
     "doi": "10.1016/s0304-405x(98)00019-1",
     "title": "Information and volatility linkages in the stock, bond, and money markets11This paper was previously under the title, `Volatility and common information in the stock, bond, and money markets’. We thank Paul Seguin (the referee) for numerous suggestions that substantially imporved the paper. We also received the helpful comments from Bill Schwert (the editor), David Ellis, Wayne Ferson, John Graham, Bruce Grundy, Kathleen Weiss Hanley, Larry Harris, George Kanatas, Tom Smith, Raul Susmel, and Bob Whaley, and seminar participants at the 1996 Texas Finance Symposium, the 1997 American Finance Association meetings in New Orleans, The Australian Graduate School of Management, the University of Houston, Rice University, the University of Texas at Austin, the University of Utah, and the University of Washington. Part of this research was completed while the second author was visiting Rice University.",
     "category": "financial_math"
+  },
+  {
+    "doi": "10.1016/s0196-8904(99)00082-5",
+    "title": "Optimization of a wickless heat pipe flat plate solar collector",
+    "category": "optimization"
+  },
+  {
+    "doi": "10.1016/s0166-4972(99)00182-0",
+    "title": "Influential factors in the choice of technology acquisition mode: an empirical analysis of small and medium size firms in the Korean telecommunication industry",
+    "category": "information_theory"
+  },
+  {
+    "doi": "10.1016/s0038-092x(00)00082-7",
+    "title": "Estimation of flow and heat transfer for the design of PV cooling ducts",
+    "category": "random_matrix"
+  },
+  {
+    "doi": "10.1016/0168-1176(90)80013-s",
+    "title": "Elimination of cluster interferences in secondary ion mass spectrometry using extreme energy filtering",
+    "category": "extreme_value"
+  },
+  {
+    "doi": "10.1016/s0167-6911(01)00118-9",
+    "title": "Parameter dependent Lyapunov functions for discrete time systems with time varying parametric uncertainties",
+    "category": "signal_processing"
+  },
+  {
+    "doi": "10.1016/s0376-0421(97)00012-2",
+    "title": "Computational prediction of airfoil dynamic stall",
+    "category": "statistical_learning"
+  },
+  {
+    "doi": "10.1016/s0045-7825(01)00297-3",
+    "title": "Dispersion-corrected explicit integration of the wave equation",
+    "category": "numerical_analysis"
+  },
+  {
+    "doi": "10.1016/s0167-2789(00)00133-0",
+    "title": "Death of period-doublings: locating the homoclinic-doubling cascade",
+    "category": "nonlinear_dynamics"
+  },
+  {
+    "doi": "10.1016/0013-4686(77)80042-x",
+    "title": "Theory of electrical breakdown during formation of barrier anodic films",
+    "category": "graph_game"
+  },
+  {
+    "doi": "10.1016/0196-8904(94)00045-2",
+    "title": "Optimization of orientation for higher yield of solar still for a given location",
+    "category": "optimal_transport"
+  },
+  {
+    "doi": "10.1016/s0167-7152(01)00124-9",
+    "title": "Bayesian quantile regression",
+    "category": "probability"
+  },
+  {
+    "doi": "10.1016/0011-9164(91)85178-w",
+    "title": "Development of a rugged design of a high efficiency multi-stage solar still",
+    "category": "statistics"
+  },
+  {
+    "doi": "10.1016/s0021-9673(01)87933-4",
+    "title": "Improved high-performance liquid chromatographic method for analysis of histidine dipeptides anserine, carnosine and balenine present in fresh meat",
+    "category": "statistics"
+  },
+  {
+    "doi": "10.1016/s0167-6636(97)00007-0",
+    "title": "Three-dimensional, finite deformation, viscoplastic constitutive models for polymeric materials",
+    "category": "linear_algebra"
+  },
+  {
+    "doi": "10.1016/0014-5793(89)80808-7",
+    "title": "Basic fibroblast growth factor enhances the capacity of bone marrow cells to form bone‐like nodules in vitro",
+    "category": "linear_algebra"
+  },
+  {
+    "doi": "10.1016/s0045-6535(97)00014-3",
+    "title": "Ceriodaphnia and daphnia: A comparison of their sensitivity to xenobiotics and utility as a test species",
+    "category": "calculus"
+  },
+  {
+    "doi": "10.1016/s0045-7825(98)00108-x",
+    "title": "Approximate analytical solution for seepage flow with fractional derivatives in porous media",
+    "category": "calculus"
+  },
+  {
+    "doi": "10.1016/s0378-7753(01)00893-x",
+    "title": "Hydrogen economy for a sustainable development: state-of-the-art and technological perspectives",
+    "category": "time_series"
+  },
+  {
+    "doi": "10.1016/s0895-9811(01)00066-9",
+    "title": "The late miocene climatic change—persistence of a climatic signal through the orogenic stratigraphic record in northwestern Argentina",
+    "category": "time_series"
+  },
+  {
+    "doi": "10.1016/0255-2701(86)80008-3",
+    "title": "A simple friction pressure drop correlation for two-phase flow in pipes",
+    "category": "stochastic_processes"
+  },
+  {
+    "doi": "10.1016/0300-9467(91)80016-p",
+    "title": "Non-newtonian liquid flow in bends",
+    "category": "stochastic_processes"
+  },
+  {
+    "doi": "10.1016/0304-405x(94)00791-x",
+    "title": "Asset sales, firm performance, and the agency costs of managerial discretion",
+    "category": "stochastic_calculus"
+  },
+  {
+    "doi": "10.1016/s0003-2670(00)00785-6",
+    "title": "Simultaneous determination of copper, lead, cadmium and zinc using differential pulse anodic stripping voltammetry in a flow system",
+    "category": "stochastic_calculus"
+  },
+  {
+    "doi": "10.1016/s0045-7825(98)00105-4",
+    "title": "Stochastic finite elements as a bridge between random material microstructure and global response",
+    "category": "financial_math"
+  },
+  {
+    "doi": "10.1016/s0012-821x(00)00359-9",
+    "title": "Chemical composition of the Earth and the volatility control on planetary genetics",
+    "category": "financial_math"
   }
 ]
