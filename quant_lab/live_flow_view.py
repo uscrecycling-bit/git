@@ -945,12 +945,8 @@ def dark_big_enough(r: dict) -> bool:
 
 
 def dark_row_visible(r: dict) -> bool:
-    """暗池列表显示规则：只算 ≥ $1M；正常单只显示 BUY / SELL（分不出方向的正常单隐藏）；
-    延迟 / 乱序上报的单不隐藏，带 Delayed 标签，实在分不出时才显示 ? + Delayed。"""
-    if not dark_big_enough(r):
-        return False
-    s = dark_side(r)
-    return s["dir"] in ("buy", "sell") or bool(s["delayed"])
+    """暗池列表：单笔 ≥ $1M 全部显示。BUY / SELL / MID / ? 都保留，? 带原因。"""
+    return dark_big_enough(r)
 
 
 def dark_display_totals(rows: list[dict], totals: list[dict]) -> list[dict]:
@@ -962,15 +958,16 @@ def dark_display_totals(rows: list[dict], totals: list[dict]) -> list[dict]:
             continue
         t = str(r.get("ticker"))
         s = dark_side(r)
-        if s["dir"] not in ("buy", "sell") and not s["delayed"]:
-            continue  # 隐藏的正常未分类单不计入
-        b = by.setdefault(t, {"n": 0, "money": 0.0, "bull": 0.0, "bear": 0.0, "unk": 0.0, "ultra": 0,
+        b = by.setdefault(t, {"n": 0, "money": 0.0, "bull": 0.0, "bear": 0.0, "unk": 0.0, "mid": 0.0, "ultra": 0,
                              "buy_n": 0, "sell_n": 0, "ultra_buy": 0, "ultra_sell": 0, "big_buy": 0, "big_sell": 0,
                              "unusual_buy": 0, "unusual_sell": 0, "latest": ""})
         money = float(r.get("money") or 0)
         b["n"] += 1
         b["money"] += money
-        b[{"buy": "bull", "sell": "bear"}.get(s["dir"], "unk")] += money
+        if s.get("label") == "Mid" or s.get("badge") == "MID":
+            b["mid"] += money
+        else:
+            b[{"buy": "bull", "sell": "bear"}.get(s["dir"], "unk")] += money
         ultra = bool(r.get("ultra")) or money >= 50_000_000
         b["ultra"] += 1 if ultra else 0
         unusual = money >= DARK_UNUSUAL_NOTIONAL
@@ -996,7 +993,7 @@ def dark_display_totals(rows: list[dict], totals: list[dict]) -> list[dict]:
     for t, b in by.items():
         base = dict(old.get(t) or {"ticker": t})
         base.update({"n": b["n"], "money": round(b["money"], 2), "bull": round(b["bull"], 2), "bear": round(b["bear"], 2),
-                     "unk": round(b["unk"], 2), "mid": 0.0, "combo": 0.0, "pin": 0.0, "ultra": b["ultra"],
+                     "unk": round(b["unk"], 2), "mid": round(b["mid"], 2), "combo": 0.0, "pin": 0.0, "ultra": b["ultra"],
                      "buy_n": b["buy_n"], "sell_n": b["sell_n"], "ultra_buy": b["ultra_buy"], "ultra_sell": b["ultra_sell"],
                      "big_buy": b["big_buy"], "big_sell": b["big_sell"],
                      "unusual_buy": b["unusual_buy"], "unusual_sell": b["unusual_sell"], "latest": b["latest"]})

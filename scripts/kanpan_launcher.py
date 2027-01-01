@@ -21,7 +21,7 @@ sys.path[:0] = [str(ROOT), str(ROOT / "scripts")]
 
 from quant_lab.kanpan_collector import run_collector
 from quant_lab.kanpan_compute import run_compute
-from quant_lab.kanpan_runtime import data_root, process_alive, read_pid, write_tree
+from quant_lab.kanpan_runtime import assign_to_job, create_kill_job, data_root, process_alive, read_pid, write_tree
 from quant_lab.kanpan_ui import run_ui
 from quant_lab.ocim_v3.constants import PRODUCTION_WEIGHT
 
@@ -54,7 +54,12 @@ def start_role(role: str, day: str, port: int, root: str, feed: str, stop_file: 
     flags = 0
     if os.name == "nt":
         flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-    proc = subprocess.Popen(cmd, cwd=str(ROOT), env=os.environ.copy(), creationflags=flags)
+    env = os.environ.copy()
+    env["SQRC_KANPAN_PARENT_PID"] = str(os.getpid())
+    kwargs = {"cwd": str(ROOT), "env": env, "creationflags": flags}
+    if os.name != "nt":
+        kwargs["start_new_session"] = True
+    proc = subprocess.Popen(cmd, **kwargs)
     return proc
 
 
@@ -66,11 +71,14 @@ def launch(day: str, port: int, root: str, feed: str, stop_file: str) -> int:
     stop = Path(stop_file) if stop_file else data_root() / "health" / "stop"
     if stop.exists():
         stop.unlink()
+    job = create_kill_job()
     children = {
         "collector": start_role("collector", day, port, root, feed, str(stop)),
         "compute": start_role("compute", day, port, root, feed, str(stop)),
         "ui": start_role("ui", day, port, root, feed, str(stop)),
     }
+    for proc in children.values():
+        assign_to_job(job, proc.pid)
     write_tree({"launcher": os.getpid(), **{role: proc.pid for role, proc in children.items()}}, data_root())
     print(f"窗口地址 http://127.0.0.1:{port}", flush=True)
     try:

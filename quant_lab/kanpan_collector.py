@@ -70,6 +70,7 @@ class Collector:
         self._lock = threading.Lock()
         self._pending: list[dict] = []
         self._seen_seq: set[str] = set()
+        self.seen_quotes: dict[str, str] = {}
         self.last_option_at = 0.0
         self.last_dark_at = 0.0
         self.option_error = ""
@@ -96,6 +97,9 @@ class Collector:
         if premium < floor:
             return None
         ts = int(row.get("execution_ts") or row.get("time") or row.get("ns") or 0)
+        bid, ask, quote_ts = _quote_fields(row)
+        row = dict(row)
+        row["bid"], row["ask"], row["quote_ts"] = bid, ask, quote_ts
         quote = self.quotes.causal(symbol, ts) if ts else None
         if quote is None and row.get("bid") is not None and row.get("ask") is not None and row.get("quote_ts") is not None:
             quote = self.quotes.causal(symbol, ts)
@@ -113,10 +117,15 @@ class Collector:
                 except Exception:
                     quote = None
         key = _event_key(row)
+        quote_mark = _quote_mark(row)
         with self._lock:
-            if key in self.seen:
+            previous = self.seen_quotes.get(key) if hasattr(self, "seen_quotes") else None
+            if key in self.seen and previous == quote_mark:
                 return None
             self.seen.add(key)
+            if not hasattr(self, "seen_quotes"):
+                self.seen_quotes = {}
+            self.seen_quotes[key] = quote_mark
         saved = {
             "kind": "option",
             "event_key": key,
@@ -178,10 +187,17 @@ class Collector:
         symbol = str(row.get("symbol") or row.get("ticker") or "")
         ts = int(row.get("ts_ns") or row.get("time") or row.get("ns") or 0)
         key = str(row.get("event_key") or f"dark|{symbol}|{ts}|{row.get('price')}|{row.get('size')}|{row.get('trade_id') or ''}")
+        bid, ask, quote_ts = _quote_fields(row)
+        quote_mark = f"{bid}|{ask}|{quote_ts}"
         with self._lock:
-            if key in self.seen:
+            if not hasattr(self, "seen_quotes"):
+                self.seen_quotes = {}
+            if key in self.seen and self.seen_quotes.get(key) == quote_mark:
                 return None
             self.seen.add(key)
+            self.seen_quotes[key] = quote_mark
+        row = dict(row)
+        row["bid"], row["ask"], row["quote_ts"] = bid, ask, quote_ts
         saved = {
             "kind": "dark",
             "event_key": key,
@@ -362,6 +378,32 @@ def _refresh_watchlist(tape) -> None:
         tape.set_watchlist(names)
 
 
+def _quote_fields(row: dict) -> tuple:
+    """Tape stores the causal quote in q, sometimes with quote_ts beside it."""
+    bid, ask, quote_ts = row.get("bid"), row.get("ask"), row.get("quote_ts")
+    q = row.get("q")
+    if (bid is None or ask is None) and q:
+        try:
+            from quant_lab.live_tape import _quote_tuple
+            q_bid, q_ask, q_ns = _quote_tuple(q)
+        except Exception:
+            q_bid = q_ask = q_ns = None
+        if bid is None:
+            bid = q_bid
+        if ask is None:
+            ask = q_ask
+        if quote_ts is None:
+            quote_ts = q_ns
+    if quote_ts is None:
+        quote_ts = row.get("quote_ts_ns") or row.get("q_ns")
+    return bid, ask, quote_ts
+
+
+def _quote_mark(row: dict) -> str:
+    bid, ask, quote_ts = _quote_fields(row)
+    return f"{bid}|{ask}|{quote_ts}"
+
+
 def _row_seq(row: dict, kind: str) -> str:
     if row.get("seq") is not None:
         return f"{kind}:{row.get('seq')}"
@@ -385,11 +427,13 @@ def _drain_live_tape(collector: Collector, tape) -> None:
     for row in rows:
         if not isinstance(row, dict):
             continue
-        key = _row_seq(row, "option")
+        key = _row_seq(row, "option") + "|" + _quote_mark(row)
         if key in collector._seen_seq:
             continue
         collector._seen_seq.add(key)
         forwarded = dict(row)
+        bid, ask, quote_ts = _quote_fields(row)
+        forwarded["bid"], forwarded["ask"], forwarded["quote_ts"] = bid, ask, quote_ts
         forwarded.update({
             "kind": "trade",
             "symbol": row.get("symbol") or row.get("contract"),
@@ -410,11 +454,13 @@ def _drain_live_tape(collector: Collector, tape) -> None:
     for row in dark_rows:
         if not isinstance(row, dict):
             continue
-        key = _row_seq(row, "dark")
+        key = _row_seq(row, "dark") + "|" + _quote_mark(row)
         if key in collector._seen_seq:
             continue
         collector._seen_seq.add(key)
         forwarded = dict(row)
+        bid, ask, quote_ts = _quote_fields(row)
+        forwarded["bid"], forwarded["ask"], forwarded["quote_ts"] = bid, ask, quote_ts
         forwarded["kind"] = "dark"
         forwarded["seq"] = key
         collector.on_dark(forwarded)
@@ -431,6 +477,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--kanpan-role", default="collector")
     parser.add_argument("--kanpan-app", default="")
     args = parser.parse_args(argv)
+    from quant_lab.kanpan_runtime import watch_parent
+    watch_parent()
     run_collector(args.day, args.feed, args.root, args.stop_file)
     return 0
 

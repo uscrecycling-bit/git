@@ -569,6 +569,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--kanpan-role", default="compute")
     parser.add_argument("--kanpan-app", default="")
     args = parser.parse_args(argv)
+    from quant_lab.kanpan_runtime import watch_parent
+    watch_parent()
     run_compute(args.day, args.root, args.stop_file)
     return 0
 

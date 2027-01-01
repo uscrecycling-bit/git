@@ -329,3 +329,84 @@ def _tree_pids(root: Path | None = None) -> list[int]:
 
 def python_exe() -> str:
     return sys.executable
+
+
+def watch_parent() -> None:
+    """Exit when the launcher that started this role is gone.
+
+    SIGKILL cannot run the launcher cleanup, so each child watches the parent.
+    """
+    raw = os.environ.get("SQRC_KANPAN_PARENT_PID", "").strip()
+    try:
+        parent = int(raw)
+    except ValueError:
+        return
+    if parent <= 0:
+        return
+
+    def loop():
+        while True:
+            if not process_alive(parent):
+                os._exit(0)
+            time.sleep(0.2)
+
+    thread = __import__("threading").Thread(target=loop, name="kanpan-parent", daemon=True)
+    thread.start()
+
+
+def create_kill_job():
+    """Windows job that kills assigned children when the launcher handle closes."""
+    if os.name != "nt":
+        return None
+    import ctypes
+    from ctypes import wintypes
+
+    kernel32 = ctypes.windll.kernel32
+    handle = kernel32.CreateJobObjectW(None, None)
+    if not handle:
+        return None
+
+    class JOBOBJECT_BASIC_LIMIT_INFORMATION(ctypes.Structure):
+        _fields_ = [
+            ("PerProcessUserTimeLimit", ctypes.c_int64),
+            ("PerJobUserTimeLimit", ctypes.c_int64),
+            ("LimitFlags", wintypes.DWORD),
+            ("MinimumWorkingSetSize", ctypes.c_size_t),
+            ("MaximumWorkingSetSize", ctypes.c_size_t),
+            ("ActiveProcessLimit", wintypes.DWORD),
+            ("Affinity", ctypes.c_size_t),
+            ("PriorityClass", wintypes.DWORD),
+            ("SchedulingClass", wintypes.DWORD),
+        ]
+
+    class IO_COUNTERS(ctypes.Structure):
+        _fields_ = [(name, ctypes.c_uint64) for name in (
+            "ReadOperationCount", "WriteOperationCount", "OtherOperationCount",
+            "ReadTransferCount", "WriteTransferCount", "OtherTransferCount",
+        )]
+
+    class JOBOBJECT_EXTENDED_LIMIT_INFORMATION(ctypes.Structure):
+        _fields_ = [
+            ("BasicLimitInformation", JOBOBJECT_BASIC_LIMIT_INFORMATION),
+            ("IoInfo", IO_COUNTERS),
+            ("ProcessMemoryLimit", ctypes.c_size_t),
+            ("JobMemoryLimit", ctypes.c_size_t),
+            ("PeakProcessMemoryUsed", ctypes.c_size_t),
+            ("PeakJobMemoryUsed", ctypes.c_size_t),
+        ]
+
+    info = JOBOBJECT_EXTENDED_LIMIT_INFORMATION()
+    info.BasicLimitInformation.LimitFlags = 0x2000  # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+    kernel32.SetInformationJobObject(handle, 9, ctypes.byref(info), ctypes.sizeof(info))
+    return handle
+
+
+def assign_to_job(job, pid: int) -> None:
+    if not job or os.name != "nt":
+        return
+    import ctypes
+    kernel32 = ctypes.windll.kernel32
+    proc = kernel32.OpenProcess(0x1F0FFF, False, int(pid))
+    if proc:
+        kernel32.AssignProcessToJobObject(job, proc)
+        kernel32.CloseHandle(proc)

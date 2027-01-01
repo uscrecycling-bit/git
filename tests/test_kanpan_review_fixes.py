@@ -390,3 +390,130 @@ def test_window_script_waits_for_demo_data():
     assert "options" in text and "dark" in text
     raw = (ROOT / "windows" / "window.ps1").read_bytes()
     assert raw.startswith(b"\xef\xbb\xbf")
+
+
+def test_real_tape_quotes_classify_option_and_dark(tmp_path, monkeypatch):
+    from quant_lab import live_tape as lt
+    from quant_lab.kanpan_collector import _drain_live_tape
+    from quant_lab.kanpan_direction import classify_dark, classify_option
+
+    monkeypatch.setenv("SQRC_KANPAN_DATA", str(tmp_path))
+    tape = lt.Tape(["SPY"])
+    tape.set_watchlist(["SPY"])
+    ns = 1_798_000_000_000_000_000
+    tape.options.add([
+        (("SPY261231C00600000", ns, 5.0, 4000), {
+            "ns": ns, "ticker": "SPY", "symbol": "SPY261231C00600000", "right": "C",
+            "price": 5.0, "size": 4000, "money": 2_000_000, "multi": False,
+            "q": [4.8, 5.0, ns - 200_000_000], "quote_ts": ns - 200_000_000,
+        }),
+    ])
+    tape.dark.add([
+        (("SPY", ns + 1, 500.35, 4000), {
+            "ns": ns + 1, "ticker": "SPY", "symbol": "SPY", "price": 500.35, "size": 4000,
+            "money": 2_001_400, "q": [500.0, 500.4, ns - 100_000_000], "quote_ts": ns - 100_000_000,
+        }),
+    ])
+    collector = Collector(DAY, tmp_path)
+    _drain_live_tape(collector, tape)
+    # Quote arrives after the trade was first seen. The update must be forwarded.
+    option = tape.options.all()[0]
+    option["q"] = [4.8, 5.0, ns - 200_000_000]
+    option["quote_ts"] = ns - 200_000_000
+    _drain_live_tape(collector, tape)
+    collector.flush()
+    rows = [json.loads(line) for line in (tmp_path / "spool" / DAY / "events.jsonl").read_text().splitlines()]
+    option_row = next(row for row in rows if row["kind"] == "option")
+    dark_row = next(row for row in rows if row["kind"] == "dark")
+    assert option_row["bid"] == 4.8 and option_row["ask"] == 5.0
+    assert dark_row["bid"] == 500.0 and dark_row["ask"] == 500.4
+    assert classify_option(option_row)["direction"] == "BULL"
+    assert classify_dark(dark_row)["direction"] == "BUY"
+
+
+def test_all_large_dark_prints_stay_visible_with_labels():
+    import live_window as lw
+
+    rows = []
+    for i in range(165):
+        kind = i % 4
+        price = {0: 500.35, 1: 500.05, 2: 500.2, 3: 500.2}[kind]
+        row = {
+            "id": i + 1, "ticker": "SPY", "money": 1_500_000, "price": price, "size": 3000,
+            "ns": 1_000_200_000 + i, "bid": 500.0, "ask": 500.4, "quote_ts": 1_000_000_000,
+        }
+        if kind == 3:
+            row["bid"] = None
+            row["ask"] = None
+        rows.append(row)
+    source = SnapshotSource(None, DAY)
+    source._snap = {"day": DAY, "options": [], "dark": rows, "dark_total": [], "option_total": [], "gex_walls": {}}
+    source.dark.rows = rows
+    payload = lw.live_state_payload(source)
+    assert len(payload["dark"]) == 165
+    labels = {(row.get("dark") or {}).get("badge") for row in payload["dark"]}
+    assert {"BUY", "SELL", "MID", "?"} <= labels or {"BUY", "SELL", "?"} <= labels
+    assert payload["dark_total"]
+    assert sum(int(item.get("n") or 0) for item in payload["dark_total"]) == 165
+
+
+def test_children_exit_when_launcher_is_killed(tmp_path):
+    import signal
+    import subprocess
+    import urllib.request
+
+    env = os.environ.copy()
+    env["SQRC_KANPAN_DATA"] = str(tmp_path)
+    env["CRYPTO_RECORDER"] = "0"
+    feed = tmp_path / "feed.jsonl"
+    feed.write_text("", encoding="utf-8")
+    port = 18784
+    proc = subprocess.Popen(
+        [sys.executable, str(ROOT / "scripts" / "kanpan_launcher.py"), "--day", DAY, "--port", str(port),
+         "--root", str(tmp_path), "--feed", str(feed)],
+        cwd=str(ROOT), env=env,
+    )
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    deadline = time.time() + 15
+    up = False
+    while time.time() < deadline:
+        try:
+            opener.open(f"http://127.0.0.1:{port}/data", timeout=1).read()
+            up = True
+            break
+        except Exception:
+            time.sleep(0.2)
+    assert up
+    tree = json.loads((tmp_path / "health" / "tree.json").read_text())
+    child_pids = [int(tree["pids"][role]) for role in ("collector", "compute", "ui")]
+    os.kill(proc.pid, signal.SIGKILL)
+    proc.wait(timeout=5)
+    deadline = time.time() + 5
+    while time.time() < deadline and any(process_alive(pid) for pid in child_pids):
+        time.sleep(0.1)
+    assert not any(process_alive(pid) for pid in child_pids)
+    try:
+        opener.open(f"http://127.0.0.1:{port}/data", timeout=1).read()
+        alive = True
+    except Exception:
+        alive = False
+    assert not alive
+
+
+def test_windows_job_kills_children_when_launcher_handle_closes():
+    text = (ROOT / "quant_lab" / "kanpan_runtime.py").read_text(encoding="utf-8")
+    assert "KILL_ON_JOB_CLOSE" in text or "0x2000" in text
+    assert "AssignProcessToJobObject" in text
+    launcher = (ROOT / "scripts" / "kanpan_launcher.py").read_text(encoding="utf-8")
+    assert "create_kill_job" in launcher
+    assert "SQRC_KANPAN_PARENT_PID" in launcher
+
+
+def test_update_trial_keeps_a_bad_version_and_reads_exit_code():
+    text = (ROOT / "windows" / "window-update.ps1").read_text(encoding="utf-8-sig")
+    assert "$null = $p.Handle" in text
+    assert '"--out", $peakOut' in text
+    assert "新版试开失败，继续用旧版 [keep]" in text
+    workflow = (ROOT / ".github" / "workflows" / "windows-window-test.yml").read_text(encoding="utf-8")
+    assert "-Break" in workflow
+    assert "keep" in workflow

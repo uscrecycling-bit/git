@@ -288,6 +288,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--kanpan-role", default="ui")
     parser.add_argument("--kanpan-app", default="")
     args = parser.parse_args(argv)
+    from quant_lab.kanpan_runtime import watch_parent
+    watch_parent()
     run_ui(args.day, args.port, args.root, args.stop_file)
     return 0
 
