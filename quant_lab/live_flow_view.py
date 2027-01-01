@@ -964,10 +964,15 @@ def dark_display_totals(rows: list[dict], totals: list[dict]) -> list[dict]:
         money = float(r.get("money") or 0)
         b["n"] += 1
         b["money"] += money
-        if s.get("label") == "Mid" or s.get("badge") == "MID":
+        front = str((r.get("dpim") or {}).get("front") or "")
+        if front == "BUY" or (not front and s["dir"] == "buy"):
+            b["bull"] += money
+        elif front == "SELL" or (not front and s["dir"] == "sell"):
+            b["bear"] += money
+        elif front == "MID" or s.get("label") == "Mid" or s.get("badge") == "MID" or r.get("direction") == "MID":
             b["mid"] += money
         else:
-            b[{"buy": "bull", "sell": "bear"}.get(s["dir"], "unk")] += money
+            b["unk"] += money
         ultra = bool(r.get("ultra")) or money >= 50_000_000
         b["ultra"] += 1 if ultra else 0
         unusual = money >= DARK_UNUSUAL_NOTIONAL

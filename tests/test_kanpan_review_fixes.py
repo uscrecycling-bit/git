@@ -509,6 +509,126 @@ def test_windows_job_kills_children_when_launcher_handle_closes():
     assert "SQRC_KANPAN_PARENT_PID" in launcher
 
 
+def test_split_dark_totals_follow_final_labels():
+    import live_window as lw
+
+    rows = []
+    base = 1_798_556_400_000_000_000  # 2026-12-29 10:00 ET
+    specs = [("BUY", 500.35, 2_000_000), ("SELL", 500.05, 3_000_000), ("MID", 500.2, 4_000_000), ("?", None, 5_000_000)]
+    for i, (label, price, money) in enumerate(specs):
+        row = {
+            "id": i + 1, "ticker": "SPY", "money": money, "price": price or 500.2, "size": 4000,
+            "ns": base + i, "quote_ts": base + i - 200_000_000, "direction": label,
+        }
+        if price is not None:
+            row["bid"], row["ask"] = 500.0, 500.4
+        rows.append(row)
+    source = SnapshotSource(None, DAY)
+    source._snap = {"day": DAY, "options": [], "dark": rows, "dark_total": [], "option_total": [], "gex_walls": {}}
+    source.dark.rows = rows
+    payload = lw.live_state_payload(source)
+    assert len(payload["dark"]) == 4
+    sums = {"BUY": 0.0, "SELL": 0.0, "MID": 0.0, "?": 0.0}
+    for row in payload["dark"]:
+        front = (row.get("dpim") or {}).get("front") or (row.get("dark") or {}).get("badge") or "?"
+        sums[front if front in sums else "?"] += float(row["money"])
+        if front == "?":
+            assert row.get("reason") and row.get("reason_zh")
+            assert (row.get("dpim") or {}).get("reason_zh")
+    total = payload["dark_total"][0]
+    assert total["bull"] == sums["BUY"]
+    assert total["bear"] == sums["SELL"]
+    assert total["mid"] == sums["MID"]
+    assert total["unk"] == sums["?"]
+
+
+def test_split_mode_overlays_after_close_dpim_labels(tmp_path, monkeypatch):
+    import urllib.request
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    from quant_lab.dpim_labels import merge_labels, print_key
+
+    day = datetime.now(ZoneInfo("America/New_York")).strftime("%Y-%m-%d")
+    ns = int(datetime.now(ZoneInfo("America/New_York")).timestamp() * 1_000_000_000)
+    feed = tmp_path / "feed.jsonl"
+    trade = {
+        "kind": "dark", "symbol": "SPY", "ticker": "SPY", "price": 500.2, "size": 4000,
+        "money": 2_000_800, "ns": ns, "time": ns, "trade_id": "split-dark-1",
+    }
+    feed.write_text(json.dumps(trade) + "\n", encoding="utf-8")
+    labels = tmp_path / "dpim_labels"
+    env = os.environ.copy()
+    env["SQRC_KANPAN_DATA"] = str(tmp_path)
+    env["SQRC_DPIM_LABELS"] = str(labels)
+    env["CRYPTO_RECORDER"] = "0"
+    port = 18811
+    proc = subprocess.Popen(
+        [sys.executable, str(ROOT / "scripts" / "kanpan_launcher.py"), "--day", day, "--port", str(port),
+         "--root", str(tmp_path), "--feed", str(feed)],
+        cwd=str(ROOT), env=env,
+    )
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+    def get(path):
+        req = urllib.request.Request(f"http://127.0.0.1:{port}{path}", headers={"Host": f"127.0.0.1:{port}"})
+        with opener.open(req, timeout=3) as resp:
+            return json.loads(resp.read())
+
+    try:
+        row = None
+        deadline = time.time() + 15
+        while time.time() < deadline:
+            try:
+                doc = get("/data")
+                if doc.get("dark"):
+                    row = doc["dark"][0]
+                    break
+            except Exception:
+                time.sleep(0.2)
+        assert row is not None
+        assert (row.get("dpim") or {}).get("front") == "?"
+        assert row.get("reason_zh") and (row.get("dpim") or {}).get("reason_zh")
+        label = {
+            "ticker": "SPY", "ns": row["ns"], "price": row["price"], "size": row["size"],
+            "trade_id": row.get("trade_id") or "split-dark-1",
+            "front": "BUY", "grade": "A", "reason": "at_ask", "reason_zh": "卖价成交",
+        }
+        label["key"] = print_key(label)
+        merge_labels(labels, day, [label])
+        hit = None
+        deadline = time.time() + 8
+        while time.time() < deadline:
+            doc = get("/data")
+            hit = (doc.get("dark") or [None])[0]
+            if hit and (hit.get("dpim") or {}).get("source") == "after_close":
+                break
+            time.sleep(0.3)
+        assert hit["dpim"]["front"] == "BUY"
+        assert hit["dpim"]["reason_zh"] == "卖价成交"
+        hist = get(f"/api/history?day={day}")
+        hist_row = (hist.get("dark") or [None])[0]
+        assert hist_row and hist_row["dpim"]["front"] == "BUY"
+        agg = get(f"/api/dpim/agg?day={day}")
+        assert agg.get("day") == day and "rows" in agg
+        # A different trade_id must not take this label.
+        other = dict(label)
+        other["trade_id"] = "other-trade"
+        other["key"] = print_key(other)
+        other["front"] = "SELL"
+        merge_labels(labels, day, [other])
+        time.sleep(1.0)
+        again = get("/data")["dark"][0]
+        assert again["dpim"]["front"] == "BUY"
+    finally:
+        stop = tmp_path / "health" / "stop"
+        stop.parent.mkdir(parents=True, exist_ok=True)
+        stop.write_text("stop", encoding="utf-8")
+        try:
+            proc.wait(timeout=8)
+        except Exception:
+            proc.terminate()
+
+
 def test_update_trial_keeps_a_bad_version_and_reads_exit_code():
     text = (ROOT / "windows" / "window-update.ps1").read_text(encoding="utf-8-sig")
     assert "$null = $p.Handle" in text

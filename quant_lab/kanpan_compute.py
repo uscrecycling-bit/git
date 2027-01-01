@@ -136,6 +136,10 @@ def _display_dark(row: dict) -> dict:
         "dark": row.get("dark") or {"dir": "unk", "badge": "?"},
         "bid": row.get("bid"),
         "ask": row.get("ask"),
+        "quote_ts": row.get("quote_ts"),
+        "trade_id": row.get("trade_id"),
+        "reason": row.get("reason") or "",
+        "reason_zh": row.get("reason_zh") or "",
     }
 
 

@@ -69,6 +69,7 @@ class SnapshotSource:
         self.root = root
         self.day = day
         self.opt_day = day
+        self.split_snapshot = True
         self.bad_orders = {}
         self._snap = {"now": "", "options": [], "dark": [], "option_count": 0, "dark_count": 0}
         self._raw = b""

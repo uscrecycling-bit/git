@@ -123,5 +123,23 @@ def classify_dark(row: dict) -> dict:
             direction, side = "MID", "mid"
     out["direction"] = direction
     out["side"] = side
-    out["dark"] = {"dir": {"BUY": "buy", "SELL": "sell", "MID": "mid"}.get(direction, "unk"), "badge": direction}
+    reason = ""
+    reason_zh = ""
+    if direction == "?":
+        if bid_f is None or ask_f is None or out.get("quote_ts") is None:
+            reason, reason_zh = "missing_quote", "无报价"
+        elif not quote_ok:
+            reason, reason_zh = "stale_quote", "报价过时"
+        else:
+            reason, reason_zh = "unknown", "方向不明"
+    elif direction == "MID":
+        reason, reason_zh = "mid", "中间价"
+    out["reason"] = reason
+    out["reason_zh"] = reason_zh
+    out["dark"] = {
+        "dir": {"BUY": "buy", "SELL": "sell", "MID": "mid"}.get(direction, "unk"),
+        "badge": direction,
+        "reason": reason,
+        "reason_zh": reason_zh,
+    }
     return out

@@ -956,8 +956,21 @@ def all_dark_rows(source) -> list[dict]:
         return []
     allow = set(current_watchlist())
     floor = dark_pool_large_order_threshold()
-    return [lt.slim_dark(r) for r in book.all()
-            if str(r.get("ticker") or "").upper() in allow and float(r.get("money") or 0) >= floor]
+    rows = []
+    for r in book.all():
+        if str(r.get("ticker") or "").upper() not in allow or float(r.get("money") or 0) < floor:
+            continue
+        slim = lt.slim_dark(r)
+        # Split snapshots keep the quote on bid/ask. slim_dark only reads q, which would drop the direction.
+        if slim.get("bid") is None and r.get("bid") is not None:
+            slim["bid"] = r.get("bid")
+            slim["ask"] = r.get("ask")
+        if slim.get("quote_ts") is None and r.get("quote_ts") is not None:
+            slim["quote_ts"] = r.get("quote_ts")
+        if not slim.get("trade_id") and r.get("trade_id"):
+            slim["trade_id"] = r.get("trade_id")
+        rows.append(slim)
+    return rows
 
 
 _dark_sidecar_cache: dict = {"key": None, "rows": []}
@@ -1155,6 +1168,16 @@ def flow_payload(source, state: dict) -> dict:
                 "oi_change": {"prior_day": None, "today": None, "rows": []}}
 
 
+def _dpim_label_folder() -> Path:
+    env = os.environ.get("SQRC_DPIM_LABELS", "").strip()
+    if env:
+        return Path(env)
+    data = os.environ.get("SQRC_KANPAN_DATA", "").strip()
+    if data:
+        return Path(data) / "dpim_labels"
+    return Path("data/live_window/dpim_labels")
+
+
 def attach_flow_views(state: dict, dark_all: list[dict] | None = None) -> dict:
     src_options = state.get("options") or []
     rows = []
@@ -1191,20 +1214,64 @@ def attach_flow_views(state: dict, dark_all: list[dict] | None = None) -> dict:
         elif not (packed.get("dpim") or {}).get("front"):
             packed.setdefault("dpim", {})["front"] = "?"
         dark.append(packed)
+    labels = {}
     try:
         from quant_lab.dpim_labels import label_index, overlay_after_close, resolve_label_day
         day = resolve_label_day(state.get("day") or state.get("option_day"), dark)
-        labels = label_index(Path(os.environ.get("SQRC_DPIM_LABELS", "data/live_window/dpim_labels")), day) if day else {}
+        labels = label_index(_dpim_label_folder(), day) if day else {}
         for packed in dark:
             overlay_after_close(packed, labels)
     except Exception:  # noqa: BLE001 - 盘后标签读失败时保留盘中标签
         pass
+    for packed in dark:
+        _ensure_unknown_reason(packed)
     out = state | {"options": rows, "dark": dark, "dpim_shadow": shadow}
     if "dark_total" in state:
         full = dark_all if dark_all is not None else [r for r in state.get("dark") or []]
-        out["dark_total"] = fv.dark_display_totals(full, state.get("dark_total") or [])
+        labeled = []
+        for raw in full:
+            packed = dict(raw)
+            try:
+                dpim_attach(packed)
+                overlay_after_close(packed, labels)
+            except Exception:  # noqa: BLE001
+                pass
+            _ensure_unknown_reason(packed)
+            labeled.append(packed)
+        out["dark_total"] = fv.dark_display_totals(labeled, state.get("dark_total") or [])
         out["dark_unusual_min"] = dark_pool_unusual_threshold()
     return out
+
+
+def _ensure_unknown_reason(packed: dict) -> None:
+    """Every ? row carries reason and reason_zh, including split-mode rows."""
+    dpim = dict(packed.get("dpim") or {})
+    front = str(dpim.get("front") or packed.get("direction") or "?")
+    if front != "?":
+        packed["dpim"] = dpim
+        return
+    view = packed.get("dark") or {}
+    reason = str(dpim.get("reason") or packed.get("reason") or view.get("reason") or "")
+    if not reason:
+        if packed.get("bid") is None or packed.get("ask") is None:
+            reason = "missing_quote"
+        elif view.get("label") == "Mid" or packed.get("direction") == "MID":
+            reason = "mid"
+        else:
+            reason = "unknown"
+    reason_zh = str(dpim.get("reason_zh") or packed.get("reason_zh") or "")
+    if not reason_zh:
+        try:
+            from quant_lab.dpim_resolve import REASON_ZH
+            reason_zh = REASON_ZH.get(reason, reason)
+        except Exception:
+            reason_zh = reason
+    dpim["front"] = "?"
+    dpim["reason"] = reason
+    dpim["reason_zh"] = reason_zh
+    packed["dpim"] = dpim
+    packed["reason"] = reason
+    packed["reason_zh"] = reason_zh
 
 
 def ticker_spot(source, symbol: str):
@@ -1416,11 +1483,12 @@ def history_payload(source, day: str) -> dict:
     day = str(day or "")[:10]
     if not DAY_RE.fullmatch(day):
         return {"error": "bad day", "day": day}
+    split_today = getattr(source, "split_snapshot", False) and day == str(getattr(source, "day", "") or "")[:10]
     with _hist_lock:
-        cached = _hist_payload.get(day)
+        cached = None if split_today else _hist_payload.get(day)
         if cached is not None:
             return dict(cached)
-    if isinstance(source, Demo) and day == time.strftime("%Y-%m-%d"):
+    if (isinstance(source, Demo) and day == time.strftime("%Y-%m-%d")) or split_today:
         state = live_state_payload(source)
         state = state | {"history": True, "history_day": day, "live": False, "option_live": False}
         with _hist_lock:
@@ -1488,7 +1556,17 @@ def _data_stamp(source) -> tuple:
         tuple(current_watchlist()),
         getattr(tape, "day", None),
         getattr(tape, "opt_day", None),
+        _dpim_label_mtime(tape),
     )
+
+
+def _dpim_label_mtime(tape) -> float:
+    try:
+        from quant_lab.dpim_labels import label_mtime, resolve_label_day
+        day = resolve_label_day(getattr(tape, "day", None) or getattr(tape, "opt_day", None))
+        return label_mtime(_dpim_label_folder(), day) if day else -1.0
+    except Exception:
+        return -1.0
 
 
 _crypto_day_cache: dict = {"at": 0.0, "day": "", "files": {}, "agg": {}, "large_agg": {}, "large": []}
