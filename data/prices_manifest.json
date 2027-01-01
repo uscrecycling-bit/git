@@ -55,9 +55,9 @@
       "file": "options_feat.parquet",
       "first_session": "2023-06-02",
       "last_session": "2026-12-31",
-      "tickers": 1095,
-      "rows": 194415,
-      "sha256_unzipped": "02301dbae91bd9bb94f7ddac26e05e71fc678544af6089f8885c0e26bf502609"
+      "tickers": 1098,
+      "rows": 194873,
+      "sha256_unzipped": "b020ecfb454d4a755e9e2dfedb5b05c5059d73ba97baf5e4403fcad9ddab3d6e"
     },
     "flow": {
       "file": "flow_daily.parquet",
@@ -94,10 +94,10 @@
     "options_unified": {
       "file": "options_unified.parquet",
       "first_session": "2023-06-02",
-      "last_session": "2026-12-31",
-      "tickers": 3091,
-      "rows": 1438722,
-      "sha256_unzipped": "3d75e9ba591b7a8b26da0ad68fef801aefebf194119b80444cdc5db65f69b4d7"
+      "last_session": "2027-01-01",
+      "tickers": 3094,
+      "rows": 1439278,
+      "sha256_unzipped": "aec1757d62c6c331c43c922bfe3aa95ae0adc9151096d5550f267a36cd3ccac3"
     }
   }
 }
