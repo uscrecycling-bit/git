@@ -23,6 +23,9 @@ quant_lab/snapshot_worker.py
 quant_lab/live_quote_engine.py
 quant_lab/quote_coverage.py
 quant_lab/stream_health.py
+quant_lab/window_status.py
+quant_lab/window_alerts.py
+quant_lab/window_replay.py
 quant_lab/nbbo_archive.py
 quant_lab/live_record_io.py
 quant_lab/live_package.py
@@ -50,6 +53,8 @@ quant_lab/ocim_v3/templates.py
 quant_lab/ocim_v3/types.py
 scripts/live_window.py
 scripts/window_watchdog.py
+scripts/window_alerts.py
+scripts/window_trial.py
 scripts/after_close_reconcile.py
 scripts/refresh_gex_walls.py
 scripts/dark_dir_backfill.py

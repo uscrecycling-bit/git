@@ -149,7 +149,7 @@ def test_history_archive_day_uses_same_flow_schema(tmp_path, monkeypatch):
     got = lw.history_payload(tape, DAY)
     assert got["history_day"] == DAY
     assert got["options"] and got["options"][0]["flow"]["badge"] in ("BULL", "BEAR", "NEUT", "?")
-    assert got["dark"] and got["dark"][0]["dark"]["badge"] in ("BUY", "SELL", "?")
+    assert got["dark"] and got["dark"][0]["dark"]["badge"] in ("BUY", "SELL", "MID", "?")
     cached = lw.history_payload(tape, DAY)
     assert cached["dark"][0]["ticker"] == "SPY"
 

@@ -1,5 +1,13 @@
 ﻿# 自动更新实时大单窗口：先下载新版试跑，没问题才换上；换上后打不开就退回旧版。盘中（9:20-16:20）不更新。不问钥匙。
-param([string]$Home2 = "$env:USERPROFILE\sqrc", [string]$Ref = "main", [switch]$Force, [string]$Break = "")
+param(
+    [string]$Home2 = "$env:USERPROFILE\sqrc",
+    [string]$Ref = "main",
+    [switch]$Force,
+    [string]$Break = "",
+    [int]$TrialSeconds = 60,
+    [int]$RollbackMinutes = 30,
+    [int]$MemoryCapMB = 2048
+)
 $ErrorActionPreference = "Stop"
 $ProgressPreference = "SilentlyContinue"
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
@@ -140,9 +148,24 @@ function Open-Quiet {     # 服务已装就 start；否则沿用原来的进程�
     $q.WaitForExit(90000) -and $q.ExitCode -eq 0
 }
 
+function Test-NyseTradingDay($et) {
+    if ($et.DayOfWeek -in "Saturday", "Sunday") { return $false }
+    $holidays = @(
+        "2026-01-01","2026-01-19","2026-02-16","2026-04-03","2026-05-25","2026-06-19","2026-07-03","2026-09-07","2026-11-26","2026-12-25",
+        "2027-01-01","2027-01-18","2027-02-15","2027-03-26","2027-05-31","2027-06-18","2027-07-05","2027-09-06","2027-11-25","2027-12-24"
+    )
+    return ($holidays -notcontains $et.ToString("yyyy-MM-dd"))
+}
+function Stop-Trial {
+    Get-CimInstance Win32_Process -Filter "Name like 'python%'" | Where-Object { $_.CommandLine -like "*live_window.py*" -and $_.CommandLine -like "*--port 8766*" } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+}
+function Get-Json($port, $path) {
+    try { return Invoke-RestMethod -UseBasicParsing "http://127.0.0.1:$port$path" -TimeoutSec 5 } catch { return $null }
+}
+
 $et = [TimeZoneInfo]::ConvertTimeFromUtc([datetime]::UtcNow, [TimeZoneInfo]::FindSystemTimeZoneById("Eastern Standard Time"))
 $t = $et.ToString("HH:mm")
-if (-not $Force -and $et.DayOfWeek -notin "Saturday", "Sunday" -and $t -ge "09:20" -and $t -le "16:20") { Note "盘中不更新"; exit 0 }
+if (-not $Force -and (Test-NyseTradingDay $et) -and $t -ge "09:20" -and $t -le "16:20") { Note "盘中不更新（NYSE 交易日 09:20-16:20 ET）"; exit 0 }
 try { Get-App $Ref "$app.new" } catch { Note "没有下载成功，继续用旧版"; exit 0 }
 if ($Break) { Set-Content "$app.new\scripts\live_window.py" $Break }     # 只给自动测试用：故意弄坏新版
 $changed = Get-ChildItem "$app.new" -Recurse -File | Where-Object {
@@ -150,17 +173,52 @@ $changed = Get-ChildItem "$app.new" -Recurse -File | Where-Object {
     -not (Test-Path $old) -or (Get-FileHash $old).Hash -ne (Get-FileHash $_.FullName).Hash }
 if (-not $changed) { Remove-Item "$app.new" -Recurse -Force; Note "已经是最新 [same]"; exit 0 }
 
-# 先用假数据在另一个端口试开新版
+# 8766 试跑：复制当天数据，禁止另连 OPRA，开盘冲击回放，页面/状态/内存/行数都过关才换。
 $env:PYTHONUTF8 = "1"
 $env:PYTHONDONTWRITEBYTECODE = "1"
-$p = Start-Process $py -ArgumentList "`"$app.new\scripts\live_window.py`"", "--demo", "--port", "8766" -WorkingDirectory "$app.new" -WindowStyle Hidden -PassThru
+$trialRoot = "$Home2\window-trial"
+$trialData = "$trialRoot\data"
+if (Test-Path $trialRoot) { Remove-Item $trialRoot -Recurse -Force }
+New-Item -ItemType Directory -Force $trialData | Out-Null
+$liveData = "$app\data\live_window"
+if (Test-Path $liveData) { Copy-Item $liveData "$trialData\live_window" -Recurse -Force }
+elseif (Test-Path "$app\data") { Copy-Item "$app\data" "$trialData" -Recurse -Force }
+Note "已复制当天数据到试跑目录，开始 8766 试跑 $TrialSeconds 秒"
+$env:SQRC_WINDOW_TRIAL = "1"
+$env:SQRC_WINDOW_BURST = "1"
+$env:LIVE_WINDOW_DATA_ROOT = "$trialData\live_window"
+$env:LIVE_WINDOW_KEEP = "1"
+$env:CRYPTO_RECORDER = "0"
+$env:LIVE_WINDOW_OPRA_WS = "0"
+$p = Start-Process $py -ArgumentList "`"$app.new\scripts\live_window.py`"", "--trial", "--burst", "--port", "8766", "--data-root", "`"$trialData\live_window`"" -WorkingDirectory "$app.new" -WindowStyle Hidden -PassThru
 $good = $false
-foreach ($i in 1..30) { Start-Sleep 1; if (Up 8766) { $good = $true; break }; if ($p.HasExited) { break } }
-Get-CimInstance Win32_Process -Filter "Name like 'python%'" | Where-Object { $_.CommandLine -like "*$app.new\scripts\live_window.py*" } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+foreach ($i in 1..40) { Start-Sleep 1; if (Up 8766) { $good = $true; break }; if ($p.HasExited) { break } }
+$trialOk = $false
+if ($good) {
+    $trialPy = "$app.new\scripts\window_trial.py"
+    if (-not (Test-Path $trialPy)) { $trialPy = "$app\scripts\window_trial.py" }
+    try {
+        $out = & $py $trialPy --port 8766 --live-port 8765 --seconds $TrialSeconds --memory-cap-mb $MemoryCapMB --pid $p.Id
+        Note "试跑结果 $out"
+        $parsed = $out | ConvertFrom-Json
+        $trialOk = [bool]$parsed.ok
+    } catch {
+        Note "试跑检查失败 $($_.Exception.Message)"
+        $trialOk = $false
+    }
+}
+Stop-Trial
 Start-Sleep 1
-if (-not $good) { Remove-Item "$app.new" -Recurse -Force; Note "新版试开失败，继续用旧版 [keep]"; exit 0 }
+Remove-Item Env:SQRC_WINDOW_TRIAL -ErrorAction SilentlyContinue
+Remove-Item Env:SQRC_WINDOW_BURST -ErrorAction SilentlyContinue
+Remove-Item Env:LIVE_WINDOW_DATA_ROOT -ErrorAction SilentlyContinue
+if (-not $good -or -not $trialOk) { Remove-Item "$app.new" -Recurse -Force; Note "新版试开失败，继续用旧版 [keep]"; exit 0 }
 
 $was = (@(Running).Count -gt 0) -or ((ServiceInstalled "SQRCWindow") -and ((Get-Service -Name "SQRCWindow").Status -eq "Running"))
+$stamp = Get-Date -Format "yyyyMMdd-HHmmss"
+$fullBak = "$Home2\window-backup-$stamp"
+Copy-Item $app $fullBak -Recurse -Force
+Note "已完整备份旧版到 $fullBak"
 if (Test-Path "$app.old") { Remove-Item "$app.old" -Recurse -Force }
 Copy-Item $app "$app.old" -Recurse -Force
 if ($was) { Halt }
@@ -182,12 +240,35 @@ try {
 } catch {
     Note "服务配置没有在重启前更新，8765 继续尝试打开"
 }
+$rolled = $false
 if ($was -and -not (Open-Quiet)) {
+    $rolled = $true
+} else {
+    $deadline = (Get-Date).AddMinutes([Math]::Max(1, $RollbackMinutes))
+    $bad = 0
+    while ((Get-Date) -lt $deadline) {
+        Start-Sleep 10
+        $st = Get-Json 8765 "/api/status"
+        $pageAge = $null
+        if ($st) { $pageAge = $st.page_age_s }
+        $pageOk = $false
+        try { $null = Invoke-WebRequest -UseBasicParsing "http://127.0.0.1:8765/" -TimeoutSec 5; $pageOk = $true } catch { $pageOk = $false }
+        if (-not $st -or -not $pageOk -or ($pageAge -ne $null -and [double]$pageAge -gt 2)) {
+            $bad++
+            Note "换上后健康检查未过 page_age=$pageAge bad=$bad"
+            if ($bad -ge 3) { $rolled = $true; break }
+        } else { $bad = 0 }
+        if ($RollbackMinutes -le 0) { break }
+        # 测试可把 RollbackMinutes 设得很短；生产默认观察 30 分钟，这里每 10 秒看一次。
+        if ($env:SQRC_UPDATE_ROLLBACK_ONCE -eq "1") { break }
+    }
+}
+if ($rolled) {
     Halt
     Stop-CryptoRecorder
     Swap "$app.old"
     Open-Quiet | Out-Null
-    Note "新版打不开，已退回旧版 [rollback]"
+    Note "新版健康检查失败，已退回旧版 [rollback]"
 } else { Note "已更新 [updated]" }
 # Refresh the installed WinSW XML so an old APCA_REALTIME=1 / 0.05 service config is replaced.
 try {

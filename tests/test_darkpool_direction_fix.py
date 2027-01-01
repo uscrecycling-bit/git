@@ -51,7 +51,7 @@ def test_exact_midpoint_uses_tick_test():
 
 def test_exact_midpoint_without_prev_is_unknown():
     got = fv.dark_side(dp(100.00))
-    assert (got["dir"], got["badge"], got["label"]) == ("unk", "?", "Mid")
+    assert (got["dir"], got["badge"], got["label"]) == ("unk", "MID", "Mid")
 
 
 def test_zero_tick_continuation_prev_is_previous_different_price():
@@ -123,7 +123,7 @@ def test_refresh_dark_prev_after_backfill():
 
 def test_html_shows_tick_labels():
     html = (ROOT / "scripts" / "live_window.html").read_text(encoding="utf-8")
-    assert "DARKB={buy:'BUY',sell:'SELL',unk:'?'}" in html
+    assert "DARKB={buy:'BUY',sell:'SELL',mid:'MID',unk:'?'}" in html
     assert "function darkDir(r)" in html
 
 
@@ -204,13 +204,13 @@ def test_repo_direction_csv_columns_present():
     assert base and all(v["dark_buy"] >= 0 and v["dark_sell"] >= 0 for v in base.values())
 
 
-# ---------- 暗池 UI：正常单只显示 BUY / SELL；延迟单保留并标 Delayed；只算 >= $1M ----------
+# ---------- 暗池 UI：>= $1M 的 BUY / SELL / MID / ? 一律显示；? 永不隐藏 ----------
 def test_normal_unclassified_hidden_delayed_kept():
     normal_unk = dp(100.00, money=2e6)
     delayed_unk = dp(100.00, money=2e6, conditions=["@", "Z"])
     buy = dp(100.10, money=2e6)
     small = dp(100.10, money=5e5)
-    assert not fv.dark_row_visible(normal_unk)
+    assert fv.dark_row_visible(normal_unk)
     assert fv.dark_row_visible(delayed_unk)
     assert fv.dark_row_visible(buy)
     assert not fv.dark_row_visible(small)
@@ -236,7 +236,8 @@ def test_flow_chart_ignores_prints_below_1m():
 
 def test_html_dark_list_filters_and_no_unknown_total_column():
     html = (ROOT / "scripts" / "live_window.html").read_text(encoding="utf-8")
-    assert "darkDir(r)!=='unk'||!!(r.dark||{}).delayed" in html
+    assert "darkDir(r)!=='unk'||!!(r.dark||{}).delayed" not in html
+    assert "MID" in html and "unkq" in html or "d-unk" in html
     assert "异常大单" in html and "总额" in html and 'tbody id="dt"' in html
     assert "money0(b.mid+b.unk+(b.combo||0))" not in html.split("const totDark=")[1].split("function darkRows")[0]
 

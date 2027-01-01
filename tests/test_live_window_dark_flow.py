@@ -43,7 +43,7 @@ def dp(price=100.0, bid=BID, ask=ASK, money=2_000_000.0, ticker="SPY", time="10:
 def test_lee_ready_thresholds(price, direction, label):
     got = fv.dark_side(dp(price=price))
     assert (got["dir"], got["label"]) == (direction, label)
-    assert got["badge"] == {"buy": "BUY", "sell": "SELL", "unk": "?"}[direction]
+    assert got["badge"] == {"buy": "BUY", "sell": "SELL", "unk": "MID" if label == "Mid" else "?"}[direction]
 
 
 def test_quote_from_bid_ask_fields_when_no_q():
@@ -224,10 +224,9 @@ def test_demo_endpoints_expose_dark_flow_without_writing(tmp_path, monkeypatch):
     try:
         d = _get(srv.server_port, "/data")
         assert d["dark"] and all("dark" in r for r in d["dark"])
-        assert {r["dark"]["badge"] for r in d["dark"]} <= {"BUY", "SELL", "?"}
+        assert {r["dark"]["badge"] for r in d["dark"]} <= {"BUY", "SELL", "MID", "?"}
         delayed = [r for r in d["dark"] if r.get("is_delayed")]
         assert delayed and all(r["dark"]["delayed"] for r in delayed)
-        assert all(r["dark"]["badge"] in ("BUY", "SELL") or r["dark"]["delayed"] for r in d["dark"])
         assert all(r["money"] >= 1e6 for r in d["dark"])
         df = d["dark_flow"]
         assert "ALL" in df["tide"] and "history" in df and df["history"] == []

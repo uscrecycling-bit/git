@@ -1172,7 +1172,7 @@ def attach_flow_views(state: dict, dark_all: list[dict] | None = None) -> dict:
         live_ids = {id(r) for r in src_options}
         for stale_id in [k for k in cache if k not in live_ids]:
             cache.pop(stale_id, None)
-    # 暗池列表：只算 ≥ $1M（dark_pool_large_order_threshold）；正常单只显示 BUY / SELL，延迟 / 乱序单保留并带 Delayed 标签
+    # 暗池列表：只算 ≥ $1M。BUY / SELL / MID / ? 一律显示，? 永不隐藏。
     dark = []
     for r in state.get("dark") or []:
         if not fv.dark_row_visible(r):
@@ -1720,6 +1720,32 @@ def crypto_payload() -> dict:
     return payload
 
 
+def ensure_alerts_sidecar(port: int) -> None:
+    """Start the alerts process once. Failures stay local and never touch ingest."""
+    if os.environ.get("SQRC_WINDOW_TRIAL", "").strip().lower() in {"1", "true", "yes"}:
+        return
+    if os.environ.get("SQRC_WINDOW_ALERTS", "1").strip().lower() in {"0", "false", "no", "off"}:
+        return
+    script = ROOT / "scripts" / "window_alerts.py"
+    if not script.is_file():
+        return
+    try:
+        flags = 0
+        kwargs = {}
+        if os.name == "nt":
+            flags = 0x00000008 | 0x00000200
+            kwargs["creationflags"] = flags
+        subprocess.Popen(
+            [sys.executable, str(script), "--port", str(port)],
+            cwd=str(ROOT),
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            **kwargs,
+        )
+    except Exception:
+        pass
+
+
 def ensure_crypto_recorder() -> None:
     """Start the detached crypto recorder if it is not already running. Failures stay local."""
     if os.environ.get("CRYPTO_RECORDER", "0").strip().lower() not in {"1", "true", "yes", "on"}:
@@ -2226,6 +2252,45 @@ def _note_page_error(where: str, exc: Exception) -> None:
         traceback.print_exception(exc, limit=-3, file=sys.stderr)
 
 
+def window_status_payload(source) -> dict:
+    """Cheap status lights. Reuses /api/stream_health counters; no Alpaca calls."""
+    from quant_lab.window_status import build_status, default_data_root, default_watchdog_path, process_rss_mb
+
+    health = stream_health_payload(source) | page_health(source)
+    tape = source.tape if isinstance(source, Demo) else source
+    health.setdefault("option_live", bool(getattr(tape, "option_live", lambda: False)()))
+    health.setdefault("equity_live", bool(getattr(tape, "active", lambda: False)()))
+    dark_count = health.get("dark_count")
+    if dark_count is None:
+        try:
+            book = getattr(tape, "dark", None)
+            dark_count = len(book.all()) if book is not None and hasattr(book, "all") else None
+        except Exception:
+            dark_count = None
+    return build_status(
+        health,
+        page=page_health(source),
+        watchdog_path=default_watchdog_path(),
+        data_root=default_data_root(ROOT),
+        memory_rss_mb=process_rss_mb(),
+        option_count=health.get("option_count"),
+        dark_count=dark_count,
+    )
+
+
+def alerts_recent_payload() -> dict:
+    from quant_lab.window_status import default_data_root
+
+    path = default_data_root(ROOT) / "alerts-recent.json"
+    if not path.is_file():
+        return {"toasts": []}
+    try:
+        got = json.loads(path.read_text(encoding="utf-8"))
+        return got if isinstance(got, dict) else {"toasts": []}
+    except Exception:
+        return {"toasts": []}
+
+
 def page_health(source) -> dict:
     """画面自己的状态：多久没更新、最近的错误、处理不了的单子数。"""
     built, now = _page_state["built_at"], time.time()
@@ -2353,7 +2418,8 @@ BOT_CHAT_TIMEOUT = 180.0
 KANPAN_API_PATHS = (
     "/api/watchlist", "/api/oi", "/api/oi_calendar", "/api/state", "/api/crypto", "/api/history", "/api/history/days",
     "/api/oi_change", "/api/dark_flow_history", "/api/ticker_overview", "/api/flow_history",
-    "/api/quote_coverage", "/api/stream_health", "/api/oi", "/api/bars", "/api/shutdown",
+    "/api/quote_coverage", "/api/stream_health", "/api/status", "/api/alerts", "/api/alerts/recent",
+    "/api/oi", "/api/bars", "/api/shutdown",
 )
 
 
@@ -2440,7 +2506,8 @@ def server(source, port: int) -> ThreadingHTTPServer:
                 n = int(self.headers.get("Content-Length") or 0)
             except ValueError:
                 n = 0
-            if n <= 0 or n > 4096:
+            limit = 65536 if self.path.split("?", 1)[0] == "/api/alerts" else 4096
+            if n <= 0 or n > limit:
                 return {}
             try:
                 doc = json.loads(self.rfile.read(n).decode("utf-8"))
@@ -2512,6 +2579,15 @@ def server(source, port: int) -> ThreadingHTTPServer:
             if path0 == "/api/stream_health":
                 got = stream_health_payload(source) | page_health(source)
                 return self.reply(200, "application/json", json.dumps(got, ensure_ascii=False, separators=(",", ":")).encode())
+            if path0 == "/api/status":
+                return self.reply(200, "application/json", json.dumps(window_status_payload(source), ensure_ascii=False, separators=(",", ":")).encode())
+            if path0 == "/api/alerts":
+                from quant_lab.window_alerts import load_config, config_path
+                from quant_lab.window_status import default_data_root
+                got = load_config(config_path(default_data_root(ROOT)))
+                return self.reply(200, "application/json", json.dumps(got, ensure_ascii=False, separators=(",", ":")).encode())
+            if path0 == "/api/alerts/recent":
+                return self.reply(200, "application/json", json.dumps(alerts_recent_payload(), ensure_ascii=False, separators=(",", ":")).encode())
             if path0 == "/api/bars":
                 from urllib.parse import parse_qs, urlsplit
                 q = parse_qs(urlsplit(self.path).query)
@@ -2553,6 +2629,11 @@ def server(source, port: int) -> ThreadingHTTPServer:
                 return self.reply(code, "application/json", json.dumps(got, ensure_ascii=False).encode())
             if path == "/api/watchlist/reset":
                 return self.reply(200, "application/json", json.dumps(reset_watchlist(), ensure_ascii=False).encode())
+            if path == "/api/alerts":
+                from quant_lab.window_alerts import save_config, config_path
+                from quant_lab.window_status import default_data_root
+                got = save_config(config_path(default_data_root(ROOT)), body if isinstance(body, dict) else {})
+                return self.reply(200, "application/json", json.dumps(got, ensure_ascii=False).encode())
             if path == "/api/shutdown":
                 peer = (self.client_address or ("", 0))[0]
                 if peer not in {"127.0.0.1", "::1", "localhost"}:
@@ -2753,27 +2834,98 @@ def _share_rate_budget() -> None:
     os.environ.setdefault("APCA_REST_PER_MIN", "180")
 
 
+def _trial_set_local_days(tape) -> None:
+    """Set session days from the local NYSE holiday list. Never calls Alpaca."""
+    from quant_lab.window_status import is_trading_day
+
+    now = lt.pd.Timestamp.now(tz=lt.ad.NY)
+    day = now.normalize()
+    for _ in range(10):
+        stamp = str(day.date())
+        if is_trading_day(stamp, int(day.weekday())):
+            break
+        day -= lt.pd.Timedelta(days=1)
+    stamp = str(day.date())
+    tape.reset_stock(stamp, (lt.pd.Timestamp(f"{stamp} 04:00", tz=lt.ad.NY), lt.pd.Timestamp(f"{stamp} 20:00", tz=lt.ad.NY)))
+    tape.reset_option(stamp, (lt.pd.Timestamp(f"{stamp} 09:30", tz=lt.ad.NY), lt.pd.Timestamp(f"{stamp} 16:00", tz=lt.ad.NY)))
+
+
+def _run_trial_burst(source, data_root: Path, stop: threading.Event) -> None:
+    """Replay 09:25–09:45 of a heavy local day at ≥3x volume. Never opens Alpaca."""
+    from quant_lab.window_replay import VOLUME_MULT, amplify, load_burst_records, option_trades_from_records
+
+    tape = source.tape if isinstance(source, Demo) else source
+    try:
+        packed = load_burst_records(Path(data_root), day=getattr(tape, "opt_day", None))
+        trades = option_trades_from_records(amplify(packed["options"], VOLUME_MULT))
+        prev_replay = bool(getattr(tape, "replay_history", False))
+        tape.replay_history = False
+        for i in range(0, len(trades), 40):
+            if stop.is_set():
+                tape.replay_history = prev_replay
+                return
+            batch = trades[i:i + 40]
+            if hasattr(tape, "record_ocim01_trades"):
+                tape.record_ocim01_trades(batch)
+            if hasattr(tape, "restore_option_prints_from_ocim01"):
+                tape.restore_option_prints_from_ocim01()
+            kick_data_snapshot()
+            time.sleep(0.08)
+        tape.replay_history = prev_replay
+        dark_rows = amplify(packed["dark"], VOLUME_MULT)
+        if hasattr(tape, "dark") and dark_rows:
+            packed_dark = []
+            for row in dark_rows:
+                try:
+                    key = lt.dark_print_key(row.get("ticker"), row.get("ns"), row.get("price"), row.get("size"), row.get("exchange") or "D", row.get("id") or "")
+                except Exception:
+                    continue
+                packed_dark.append((key, row))
+            try:
+                tape.dark.add(packed_dark)
+            except Exception:
+                pass
+            kick_data_snapshot()
+    except Exception as exc:  # noqa: BLE001
+        print(f"[看盘] 试跑开盘冲击回放失败：{type(exc).__name__}", file=sys.stderr, flush=True)
+
+
 def main() -> int:
     _share_rate_budget()
     ap = argparse.ArgumentParser()
     ap.add_argument("--demo", action="store_true")
+    ap.add_argument("--trial", action="store_true")
+    ap.add_argument("--burst", action="store_true")
+    ap.add_argument("--data-root", default="")
     ap.add_argument("--check", type=float, default=0, metavar="分钟")
     ap.add_argument("--port", type=int, default=PORT)
     a = ap.parse_args()
+    trial = bool(a.trial) or os.environ.get("SQRC_WINDOW_TRIAL", "").strip().lower() in {"1", "true", "yes"}
+    data_root = Path(a.data_root) if a.data_root else Path(os.environ.get("LIVE_WINDOW_DATA_ROOT") or (ROOT / "data" / "live_window"))
+    if a.data_root or os.environ.get("LIVE_WINDOW_DATA_ROOT"):
+        os.environ["LIVE_WINDOW_DATA_ROOT"] = str(data_root)
+        os.environ.setdefault("LIVE_WINDOW_OCIM01_DIR", str(data_root / "ocim01"))
+    if trial:
+        os.environ["SQRC_WINDOW_TRIAL"] = "1"
+        os.environ["CRYPTO_RECORDER"] = "0"
+        os.environ["LIVE_WINDOW_KEEP"] = "1"
     if a.demo:
         source = Demo()
         seed_demo_crypto_day()
     else:
         source = lt.Tape(dark_names())
         source.set_watchlist(current_watchlist())
-        source.nbbo_dir = lt.nbbo.default_nbbo_dir(ROOT)
+        source.nbbo_dir = data_root / "nbbo"
         source.nbbo_tape_dir = lt.nbbo.default_quote_tape_dir(ROOT)
-        source.dark_dir = ROOT / "data" / "live_window" / "dark"
-        source.dark_dir_cache = lt.dsr.DirCache(ROOT / "data" / "live_window" / "dark_dir")
-        source.enable_rest_snapshot_fallback()  # 远月 / 未订阅合约缺盘口时，盘中用 OPRA REST snapshot 补报价和 Greeks
+        source.dark_dir = data_root / "dark"
+        source.dark_dir_cache = lt.dsr.DirCache(data_root / "dark_dir")
+        if not trial:
+            source.enable_rest_snapshot_fallback()  # 远月 / 未订阅合约缺盘口时，盘中用 OPRA REST snapshot 补报价和 Greeks
+        else:
+            source._allow_rest_snapshot = False
         try:
             from quant_lab.ocim_v3.recording import default_ocim01_dir
-            source.ocim01_dir = default_ocim01_dir(ROOT)
+            source.ocim01_dir = default_ocim01_dir(ROOT) if not (a.data_root or os.environ.get("LIVE_WINDOW_DATA_ROOT")) else (data_root / "ocim01")
         except Exception:
             source.ocim01_dir = None
         # Load locally recorded OCIM-01 bid/ask before REST backfill so a restart
@@ -2788,19 +2940,37 @@ def main() -> int:
             source.load_ocim01_sidecar(source.opt_day)
             source.hydrate_ocim01_quotes()
         source.load_nbbo_sidecar(source.opt_day)
-        connect_github(source)
-        attach_local_archive(source)
+        if not trial:
+            connect_github(source)
+            attach_local_archive(source)
         if a.check:
             source.start(threading.Event())
             return check(source, a.check)
+        if trial:
+            source._allow_rest_snapshot = False
+            _trial_set_local_days(source)
+            try:
+                if source.opt_day:
+                    source.load_ocim01_sidecar(source.opt_day)
+                    source.hydrate_ocim01_quotes()
+                    source.restore_option_prints_from_ocim01()
+                if source.day:
+                    source.load_dark_sidecar(source.day)
+                source.combine()
+            except Exception:
+                pass
+            source.replay_history = True
     global _HTTPD
     s = server(source, a.port)  # 先占端口：已经开着一个就直接退出，不重复取数
     _HTTPD = s
     stop = threading.Event()
-    if not a.demo:
+    if not a.demo and not trial:
         source.start(stop)
         start_wall_refresher(stop)
         ensure_crypto_recorder()  # separate process; a crypto crash must not stop 8765
+        ensure_alerts_sidecar(s.server_port)
+    if trial and (a.burst or os.environ.get("SQRC_WINDOW_BURST", "").strip() in {"1", "true", "yes"}):
+        threading.Thread(target=_run_trial_burst, args=(source, data_root, stop), daemon=True).start()
     threading.Thread(target=s.serve_forever, daemon=True).start()
     print(f"窗口地址 http://127.0.0.1:{s.server_port}", flush=True)
     phone = bool(os.environ.get("WINDOW_HOST")) and not a.demo  # 手机也要看：盘中一直开着
@@ -2808,15 +2978,16 @@ def main() -> int:
     while not _HALT.is_set() and (keep or time.time() - s.last < IDLE or (phone and source.active())):
         time.sleep(0.5 if _HALT.is_set() else 5)
     stop.set()
-    try:
-        if hasattr(source, "persist_ocim01_sidecar"):
-            source.persist_ocim01_sidecar(force=True)
-        if hasattr(source, "persist_nbbo_sidecar"):
-            source.persist_nbbo_sidecar(force=True)
-        if hasattr(source, "persist_dark_sidecar"):
-            source.persist_dark_sidecar(force=True)
-    except Exception:
-        pass
+    if not trial:
+        try:
+            if hasattr(source, "persist_ocim01_sidecar"):
+                source.persist_ocim01_sidecar(force=True)
+            if hasattr(source, "persist_nbbo_sidecar"):
+                source.persist_nbbo_sidecar(force=True)
+            if hasattr(source, "persist_dark_sidecar"):
+                source.persist_dark_sidecar(force=True)
+        except Exception:
+            pass
     try:
         s.shutdown()
         s.server_close()
