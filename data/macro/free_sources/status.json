@@ -1,17 +1,16 @@
 {
-  "observed_at": "2026-12-31T03:48:44.366436+00:00",
+  "observed_at": "2027-01-01T03:55:48.654180+00:00",
   "research_only": true,
   "sources": {
     "treasury": {
-      "status": "success",
-      "rows": 9255,
-      "first": "1990-01-02",
-      "last": "2026-12-30"
+      "status": "failed",
+      "error_type": "RuntimeError",
+      "previous_preserved": true
     },
     "bls": {
       "status": "success",
-      "rows": 355,
-      "first": "2017-01-01",
+      "rows": 319,
+      "first": "2018-01-01",
       "last": "2026-11-01"
     },
     "eia": {
@@ -22,47 +21,47 @@
     },
     "nasdaqlisted.txt": {
       "status": "success",
-      "rows": 5569,
-      "first": "2026-12-30T21:31:00",
-      "last": "2026-12-30T21:31:00"
+      "rows": 5570,
+      "first": "2026-12-31T18:01:00",
+      "last": "2026-12-31T18:01:00"
     },
     "otherlisted.txt": {
       "status": "success",
       "rows": 7687,
-      "first": "2026-12-30T21:31:00",
-      "last": "2026-12-30T21:31:00"
+      "first": "2026-12-31T18:01:00",
+      "last": "2026-12-31T18:01:00"
     },
-    "alfred_UNRATE_2026-12-30": {
+    "alfred_UNRATE_2026-12-31": {
       "status": "success",
       "rows": 946,
       "first": "1948-01-01",
       "last": "2026-11-01",
-      "actual_vintage_date": "2026-12-29",
-      "requested_vintage_date": "2026-12-30"
+      "actual_vintage_date": "2026-12-24",
+      "requested_vintage_date": "2026-12-31"
     },
-    "alfred_CPIAUCSL_2026-12-30": {
+    "alfred_CPIAUCSL_2026-12-31": {
       "status": "success",
       "rows": 958,
       "first": "1947-01-01",
       "last": "2026-11-01",
-      "actual_vintage_date": "2026-12-29",
-      "requested_vintage_date": "2026-12-30"
+      "actual_vintage_date": "2026-12-10",
+      "requested_vintage_date": "2026-12-31"
     },
-    "alfred_PAYEMS_2026-12-30": {
+    "alfred_PAYEMS_2026-12-31": {
       "status": "success",
       "rows": 1055,
       "first": "1939-01-01",
       "last": "2026-11-01",
-      "actual_vintage_date": "2026-12-29",
-      "requested_vintage_date": "2026-12-30"
+      "actual_vintage_date": "2026-12-30",
+      "requested_vintage_date": "2026-12-31"
     },
-    "alfred_GDPC1_2026-12-30": {
+    "alfred_GDPC1_2026-12-31": {
       "status": "success",
       "rows": 319,
       "first": "1947-01-01",
       "last": "2026-07-01",
-      "actual_vintage_date": "2026-12-30",
-      "requested_vintage_date": "2026-12-30"
+      "actual_vintage_date": "2026-12-29",
+      "requested_vintage_date": "2026-12-31"
     }
   }
 }

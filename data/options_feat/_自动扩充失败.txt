@@ -26,3 +26,4 @@ F-PRD 股价 HTTPError
 MER-PRK 股价 HTTPError
 ATH-PRA 股价 HTTPError
 ATH-PRD 股价 HTTPError
+F-PRB 股价 HTTPError

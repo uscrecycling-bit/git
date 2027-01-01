@@ -35076,7 +35076,7 @@
         "conclusion": null,
         "position_pct": 0.0,
         "source": "data/resonance_board.csv",
-        "last_exit": "🟠 减仓 1/3（顶部 / 派发）"
+        "last_exit": "🟠 减仓 1/3·数据停在 12-30（顶部 / 派发，当天日线未到）"
       },
       "analysis": {
         "schema_version": "sqrc.analysis_bundle.v1",
@@ -53289,7 +53289,7 @@
   "unavailable": [],
   "intraday": {
     "source": "Alpaca SIP 5Min volume proxy",
-    "checked_at": "2026-12-31T17:52:46.649723-05:00",
+    "checked_at": "2026-12-31T20:52:57.782456-05:00",
     "status": "observation"
   }
 }
