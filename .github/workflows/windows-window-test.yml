@@ -51,7 +51,8 @@ jobs:
           Run
           if ((Last) -notmatch "same") { throw "expected no change" }
           Add-Content C:\sqrc\window\scripts\live_window.html "<!-- old -->"
-          Run -Break "raise SystemExit(1)"
+          powershell -NoProfile -ExecutionPolicy Bypass -File $u -Home2 C:\sqrc -Ref $env:REF -Force -Break "raise SystemExit(1)"
+          if ($LASTEXITCODE -eq 0) { throw "broken version must return non-zero" }
           if ((Last) -notmatch "keep" -or (Get-Content C:\sqrc\window\scripts\live_window.html -Raw) -notlike "*<!-- old -->*") { throw "broken version was installed" }
           if (-not (irm http://127.0.0.1:8765/data).options) { throw "old window stopped" }
           $t0 = Get-Date
