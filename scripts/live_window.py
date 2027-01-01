@@ -48,6 +48,8 @@ from quant_lab.crypto_live import (  # noqa: E402
 )
 
 PERSPECTIVE_ROOT = (ROOT / "scripts" / "vendor" / "perspective").resolve()
+_HALT = threading.Event()
+_HTTPD = None
 PERSPECTIVE_PREFIX = "/vendor/perspective/"
 PERSPECTIVE_TYPES = {
     ".js": "text/javascript; charset=utf-8",
@@ -2159,6 +2161,9 @@ def _build_state_bytes_via_worker(source) -> bytes | None:
         "dark_fallback_day": dark_fallback,
         "option_count": len(tape.orders),
         "dark_count": len(dark),
+        "option_rows": len(getattr(getattr(tape, "options", None), "rows", {}) or {}),
+        "option_index_ok": bool(getattr(tape, "_option_index_ok", True)),
+        "feed_status": tape.feed_status_text() if hasattr(tape, "feed_status_text") else "",
         "crypto": crypto_payload(),
     }
     req = {
@@ -2334,7 +2339,7 @@ BOT_CHAT_TIMEOUT = 180.0
 KANPAN_API_PATHS = (
     "/api/watchlist", "/api/oi", "/api/oi_calendar", "/api/state", "/api/crypto", "/api/history", "/api/history/days",
     "/api/oi_change", "/api/dark_flow_history", "/api/ticker_overview", "/api/flow_history",
-    "/api/quote_coverage", "/api/stream_health", "/api/oi", "/api/bars",
+    "/api/quote_coverage", "/api/stream_health", "/api/oi", "/api/bars", "/api/shutdown",
 )
 
 
@@ -2534,6 +2539,15 @@ def server(source, port: int) -> ThreadingHTTPServer:
                 return self.reply(code, "application/json", json.dumps(got, ensure_ascii=False).encode())
             if path == "/api/watchlist/reset":
                 return self.reply(200, "application/json", json.dumps(reset_watchlist(), ensure_ascii=False).encode())
+            if path == "/api/shutdown":
+                peer = (self.client_address or ("", 0))[0]
+                if peer not in {"127.0.0.1", "::1", "localhost"}:
+                    return self.reply(403, "text/plain", b"")
+                _HALT.set()
+                httpd = _HTTPD
+                if httpd is not None:
+                    threading.Thread(target=httpd.shutdown, daemon=True).start()
+                return self.reply(200, "application/json", b'{"ok":true,"stopping":true}')
             return self.reply(404, "text/plain", b"")
 
         def do_DELETE(self):
@@ -2758,17 +2772,35 @@ def main() -> int:
         if a.check:
             source.start(threading.Event())
             return check(source, a.check)
+    global _HTTPD
     s = server(source, a.port)  # 先占端口：已经开着一个就直接退出，不重复取数
+    _HTTPD = s
+    stop = threading.Event()
     if not a.demo:
-        source.start(threading.Event())
-        start_wall_refresher(threading.Event())
+        source.start(stop)
+        start_wall_refresher(stop)
         ensure_crypto_recorder()  # separate process; a crypto crash must not stop 8765
     threading.Thread(target=s.serve_forever, daemon=True).start()
     print(f"窗口地址 http://127.0.0.1:{s.server_port}", flush=True)
     phone = bool(os.environ.get("WINDOW_HOST")) and not a.demo  # 手机也要看：盘中一直开着
     keep = os.environ.get("LIVE_WINDOW_KEEP", "").strip().lower() in {"1", "true", "yes"}
-    while keep or time.time() - s.last < IDLE or (phone and source.active()):
-        time.sleep(5)
+    while not _HALT.is_set() and (keep or time.time() - s.last < IDLE or (phone and source.active())):
+        time.sleep(0.5 if _HALT.is_set() else 5)
+    stop.set()
+    try:
+        if hasattr(source, "persist_ocim01_sidecar"):
+            source.persist_ocim01_sidecar(force=True)
+        if hasattr(source, "persist_nbbo_sidecar"):
+            source.persist_nbbo_sidecar(force=True)
+        if hasattr(source, "persist_dark_sidecar"):
+            source.persist_dark_sidecar(force=True)
+    except Exception:
+        pass
+    try:
+        s.shutdown()
+        s.server_close()
+    except Exception:
+        pass
     return 0
 
 

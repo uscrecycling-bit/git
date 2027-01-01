@@ -1885,6 +1885,9 @@ class Tape:
         self.ok: dict[str, float] = {}  # 每个环节最近一次成功的时间
         self.err: dict[str, str] = {}
         self.health = StreamHealth()
+        self._opt_load_day = None
+        self._option_index_ok = True
+        self._option_index_error = ""
         self.quote_engine = None
         try:
             from quant_lab.live_quote_engine import LiveQuoteEngine
@@ -1941,7 +1944,10 @@ class Tape:
             self._carry_previous_dark_if_before_open()
 
     def reset_option(self, day: str | None, bounds) -> None:
-        self.opt_day, self.opt_bounds, self.options = day, bounds, Book()
+        # Commit opt_day only after the day index loads. A failed load must be
+        # retried; otherwise prepare() thinks the day is ready and the options
+        # list stays empty while the HTTP port still looks healthy.
+        self.opt_bounds, self.options = bounds, Book()
         self.option_sync: str | None = None
         self.option_fallback_day = None
         self.known: dict[str, float] = {}  # 已经从开盘补过的合约
@@ -1989,13 +1995,6 @@ class Tape:
         self._prewarm_i = 0
         self._nbbo_saved_at = 0.0
         self._dark_saved_at = 0.0
-        if day:
-            self.load_ocim01_sidecar(day)
-            self.load_nbbo_sidecar(day)
-            if not self.replay_history:
-                self.restore_option_prints_from_ocim01()
-                self.apply_persisted_nbbo()
-                self.hydrate_ocim01_quotes()
         self.recorded: dict[str, list] = {}
         self.recorded_meta: dict = {}  # 录制端 meta（quote_source / prev_oi / cum_vol），旧快照没有就是空
         self.paths: dict[str, pd.Series] = {}
@@ -2009,6 +2008,42 @@ class Tape:
         self.market_ns = 0
         self.lag: deque = deque(maxlen=200)
         self.opt_prints: dict[str, list[tuple[int, float]]] = {}  # 每个期权合约 ≥20 万的成交 (ns, price)，供单腿 tick 规则
+        if not day:
+            self.opt_day = None
+            self._option_index_ok = True
+            self._option_index_error = ""
+            return
+        self._opt_load_day = str(day)[:10]
+        delay = 0.15
+        last_exc: Exception | None = None
+        try:
+            for attempt in range(4):
+                try:
+                    self.load_ocim01_sidecar(day)
+                    self.load_nbbo_sidecar(day)
+                    if not self.replay_history:
+                        self.restore_option_prints_from_ocim01()
+                        self.apply_persisted_nbbo()
+                        self.hydrate_ocim01_quotes()
+                    last_exc = None
+                    break
+                except Exception as exc:  # noqa: BLE001
+                    last_exc = exc
+                    if attempt < 3:
+                        time.sleep(delay)
+                        delay *= 2
+            if last_exc is not None:
+                self.opt_day = None
+                self._option_index_ok = False
+                self._option_index_error = f"{type(last_exc).__name__}: {last_exc}"[:160]
+                self.err["期权索引"] = self._option_index_error
+                return
+            self.opt_day = day
+            self._option_index_ok = True
+            self._option_index_error = ""
+            self.err.pop("期权索引", None)
+        finally:
+            self._opt_load_day = None
 
     # ---------- 期权 ----------
     def scan_chain(self, root: str) -> None:
@@ -3226,7 +3261,7 @@ class Tape:
         return 0
 
     def nbbo_sidecar_path(self, day: str | None = None) -> Path | None:
-        day = str(day or self.opt_day or "")[:10]
+        day = str(day or getattr(self, "_opt_load_day", None) or self.opt_day or "")[:10]
         if not day:
             return None
         if not self.nbbo_dir:
@@ -3495,8 +3530,9 @@ class Tape:
 
     def hydrate_ocim01_quotes(self, rows: list[dict] | None = None) -> int:
         """Hydrate REST/restart display rows from local OCIM-01. Safe to call after backfill."""
-        if self.ocim01_dir and (self._ocim01_loaded_day != str(self.opt_day or "")[:10]):
-            self.load_ocim01_sidecar(self.opt_day)
+        day_key = str(getattr(self, "_opt_load_day", None) or self.opt_day or "")[:10]
+        if self.ocim01_dir and (self._ocim01_loaded_day != day_key):
+            self.load_ocim01_sidecar(day_key or self.opt_day)
         else:
             self._rebuild_ocim01_quote_index()
             self.merge_ocim01_quotes_into_nbbo()
@@ -3514,9 +3550,7 @@ class Tape:
         """Stream today's OCIM-01 file from disk. Raw records stay on disk."""
         if not HAS_OCIM01 or self.ocim01 is None:
             return 0
-        day_key = str(day or self.opt_day or "")[:10]
-        if day_key and not self.opt_day:
-            self.opt_day = day_key
+        day_key = str(day or self._opt_load_day or self.opt_day or "")[:10]
         loaded = 0
         book = self._ocim_disk_book()
         if book is not None:
@@ -3967,7 +4001,7 @@ class Tape:
         list(ex.map(lambda x: self.fetch_ocim01_legs(x, start), [names[i:i + 100] for i in range(0, len(names), 100)]))
 
     def ocim01_path(self, day: str | None = None) -> Path | None:
-        day = str(day or self.opt_day or "")[:10]
+        day = str(day or getattr(self, "_opt_load_day", None) or self.opt_day or "")[:10]
         if not day or not self.ocim01_dir or ocim01_sidecar_path is None:
             return None
         return Path(self.ocim01_dir) / f"{day}.jsonl"
@@ -5060,6 +5094,23 @@ class Tape:
         from quant_lab.quote_coverage import coverage_from_tape
         return coverage_from_tape(self)
 
+    def feed_status_text(self) -> str:
+        if not getattr(self, "_option_index_ok", True):
+            return "期权索引没读上，正在重试"
+        engine = getattr(self, "quote_engine", None)
+        stream = getattr(engine, "stream", None) if engine is not None else None
+        err = str(getattr(stream, "last_error", "") or "")
+        if getattr(stream, "entitlement_blocked", False) or "409" in err or "insufficient" in err.lower():
+            return "OPRA 权限不足（409），已停止热重连，改用 REST"
+        try:
+            from quant_lab.alpaca_rate_budget import status_snapshot
+            snap = status_snapshot()
+            if int(snap.get("http_429") or 0) > 0 and time.time() - float(snap.get("last_429_at") or 0) < 120:
+                return "Alpaca 限流（429），已按免费档减速"
+        except Exception:
+            pass
+        return ""
+
     def stream_health(self, crypto: dict | None = None) -> dict:
         """Read-only feed counters. Does not rebuild /data or scan recording files."""
         self.health.set_subscribed(STREAM_OPRA_TRADES, len(self.premium))
@@ -5069,7 +5120,27 @@ class Tape:
             equity_live=self.active(),
             crypto=crypto,
         )
+        payload["option_rows"] = len(self.options.rows)
+        payload["option_count"] = len(self.orders)
+        payload["option_index_ok"] = bool(getattr(self, "_option_index_ok", True))
+        payload["option_index_error"] = str(getattr(self, "_option_index_error", "") or "")
+        payload["opt_day"] = self.opt_day
+        try:
+            from quant_lab.alpaca_rate_budget import status_snapshot
+            payload["rate_budget"] = status_snapshot()
+            payload["rate_limited"] = int((payload["rate_budget"] or {}).get("http_429") or 0) > 0
+        except Exception:
+            payload["rate_budget"] = {}
+            payload["rate_limited"] = False
         engine = getattr(self, "quote_engine", None)
+        stream = getattr(engine, "stream", None) if engine is not None else None
+        last_error = str(getattr(stream, "last_error", "") or "")
+        payload["opra_entitlement"] = bool(
+            getattr(stream, "entitlement_blocked", False)
+            or "409" in last_error
+            or "insufficient" in last_error.lower()
+        )
+        payload["feed_status"] = self.feed_status_text()
         if engine is not None:
             stats = engine.coverage_stats()
             payload.update(stats)
@@ -5220,4 +5291,6 @@ class Tape:
                 "option_total": option_total, "dark_total": dark_total, "errors": sorted(self.err), "lag": round(lag[len(lag) // 2], 1) if lag else None,
                 "option_live": self.option_live(), "option_sync": self.option_sync, "dark_sync": self.dark_sync, "option_ready": bool(self.known), "gex_walls": self.gex_walls(), "dark_ready": self.dark_ready_text(), "stale": stale,
                 "option_fallback_day": option_fallback, "dark_fallback_day": dark_fallback,
-                "option_count": len(self.orders), "dark_count": len(dark)}
+                "option_count": len(self.orders), "dark_count": len(dark),
+                "option_rows": len(self.options.rows), "option_index_ok": bool(getattr(self, "_option_index_ok", True)),
+                "feed_status": self.feed_status_text()}

@@ -21,7 +21,8 @@ if ((Test-Path $phone) -and -not $env:WINDOW_HOST) { $env:WINDOW_HOST = (Get-Con
 $env:PYTHONUTF8 = "1"
 $env:PYTHONUNBUFFERED = "1"
 $env:APCA_REALTIME = "1"
-$env:APCA_MIN_INTERVAL = "0.05"
+if (-not $env:APCA_REST_PER_MIN) { $env:APCA_REST_PER_MIN = "180" }
+if (-not $env:APCA_MIN_INTERVAL) { $env:APCA_MIN_INTERVAL = "0.34" }
 $env:LIVE_WINDOW_KEEP = "1"
 Set-Location $app
 & $py "`"$app\scripts\live_window.py`"" --port 8765

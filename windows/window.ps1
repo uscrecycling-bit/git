@@ -27,7 +27,8 @@ if (-not (Up)) {
     if (Test-Path $phone) { $env:WINDOW_HOST = (Get-Content $phone -Raw).Trim() }
     $env:PYTHONUTF8 = "1"
     $env:APCA_REALTIME = "1"
-    $env:APCA_MIN_INTERVAL = "0.05"
+    if (-not $env:APCA_REST_PER_MIN) { $env:APCA_REST_PER_MIN = "180" }
+    if (-not $env:APCA_MIN_INTERVAL) { $env:APCA_MIN_INTERVAL = "0.34" }
     New-Item -ItemType Directory -Force "$Home2\logs" | Out-Null
     $a = @("`"$app\scripts\live_window.py`"")
     if ($Demo) { $a += "--demo" }
