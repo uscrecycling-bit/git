@@ -6,7 +6,9 @@
 """
 from __future__ import annotations
 
+import os
 import threading
+import time
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
@@ -15,7 +17,32 @@ import pandas as pd
 from quant_lab import alpaca_data as ad
 
 PRODUCTION_WEIGHT = 0.0
+SHADOW_FLAG = "SQRC_DPIM_SHADOW"
+SIP_LAG_S = 15 * 60
 SHADOW_MAX_AGE_MS = 1000.0
+
+
+def shadow_enabled() -> bool:
+    return os.environ.get(SHADOW_FLAG, "").strip() in ("1", "true", "TRUE", "yes", "on")
+
+
+def acquire_dark_budget() -> None:
+    """Use PR #459 token bucket when present; otherwise stay under the free-tier pace."""
+    try:
+        from quant_lab.alpaca_rate_budget import KIND_DARK_BACKFILL, acquire
+        acquire(KIND_DARK_BACKFILL)
+        return
+    except ImportError:
+        pass
+    wait = float(getattr(ad, "MIN_INTERVAL", 0.32))
+    time.sleep(max(0.0, min(wait, 0.34)))
+
+
+def sip_history_ready(trade_ns: int | None, now_ns: int | None = None) -> bool:
+    if trade_ns is None:
+        return False
+    now_ns = int(time.time_ns() if now_ns is None else now_ns)
+    return int(trade_ns) <= now_ns - SIP_LAG_S * 1_000_000_000
 TICK_LOOKBACK_S = 300.0
 CACHE_VERSION = "dpim-v2-causal-1"
 REGULAR_OPEN = (9, 30)
@@ -549,6 +576,7 @@ def _iso_ns(ns: int) -> str:
 
 
 def fetch_quotes_window(symbol: str, start_ns: int, end_ns: int, session=None) -> list[dict]:
+    acquire_dark_budget()
     params = {"start": _iso_ns(start_ns), "end": _iso_ns(end_ns), "limit": 10000, "feed": "sip"}
     out = []
     for page in ad._paged(f"{ad.BASE}/{symbol}/quotes", params, "quotes", session):
@@ -558,6 +586,7 @@ def fetch_quotes_window(symbol: str, start_ns: int, end_ns: int, session=None) -
 
 
 def fetch_trades_window(symbol: str, start_ns: int, end_ns: int, session=None) -> list[dict]:
+    acquire_dark_budget()
     params = {"start": _iso_ns(start_ns), "end": _iso_ns(end_ns), "limit": 10000, "feed": "sip"}
     out = []
     for page in ad._paged(f"{ad.BASE}/{symbol}/trades", params, "trades", session):

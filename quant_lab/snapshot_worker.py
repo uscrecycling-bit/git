@@ -308,6 +308,8 @@ def _worker_main() -> int:
                 for r in cached_dark_rows:
                     if str(r.get("ticker") or "").upper() not in allow:
                         continue
+                    from quant_lab.dpim_resolve import shadow_enabled
+                    shadow = shadow_enabled()
                     if not fv.dark_big_enough(r):
                         continue
                     view = fv.dark_view(r)
@@ -315,7 +317,7 @@ def _worker_main() -> int:
                     packed = r | {"dark": view, "side": side}
                     packed["sequence_complete"] = packed.get("prev") is not None and packed.get("prev_ns") is not None
                     dpim_attach(packed)
-                    if (packed.get("dpim") or {}).get("excluded"):
+                    if shadow and (packed.get("dpim") or {}).get("excluded"):
                         continue
                     dark_out.append(packed)
                 dt_filtered = [b for b in cached_dark_total if str((b or {}).get("ticker") or "").upper() in allow]
@@ -383,6 +385,7 @@ def _worker_main() -> int:
                 "option_total": opt_total,
                 "dark_total": dark_total_out,
                 "dark_unusual_min": dark_pool_unusual_threshold(),
+                "dpim_shadow": __import__("quant_lab.dpim_resolve", fromlist=["shadow_enabled"]).shadow_enabled(),
                 "watchlist": watchlist,
                 "flow": flow_out,
                 "dark_flow": dark_flow_out,

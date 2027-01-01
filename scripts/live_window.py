@@ -1173,7 +1173,9 @@ def attach_flow_views(state: dict, dark_all: list[dict] | None = None) -> dict:
         live_ids = {id(r) for r in src_options}
         for stale_id in [k for k in cache if k not in live_ids]:
             cache.pop(stale_id, None)
-    # 暗池列表：≥ $1M 全部保留，含方向不明的 ?；DPIM 影子字段另挂，不改 r.side / r.dark.dir
+    # 默认关闭 DPIM 展示。打开 SQRC_DPIM_SHADOW 后，≥$1M 全部保留并显示影子标签。
+    from quant_lab.dpim_resolve import shadow_enabled
+    shadow = shadow_enabled()
     dark = []
     for r in state.get("dark") or []:
         if not fv.dark_big_enough(r):
@@ -1183,10 +1185,12 @@ def attach_flow_views(state: dict, dark_all: list[dict] | None = None) -> dict:
         packed = r | {"dark": view, "side": side}
         packed["sequence_complete"] = packed.get("prev") is not None and packed.get("prev_ns") is not None
         dpim_attach(packed)
-        if (packed.get("dpim") or {}).get("excluded"):
+        if shadow and (packed.get("dpim") or {}).get("excluded"):
             continue
+        if not (packed.get("dpim") or {}).get("front") and not (packed.get("dpim") or {}).get("excluded"):
+            packed.setdefault("dpim", {})["front"] = "?"
         dark.append(packed)
-    out = state | {"options": rows, "dark": dark}
+    out = state | {"options": rows, "dark": dark, "dpim_shadow": shadow}
     if "dark_total" in state:
         full = dark_all if dark_all is not None else [r for r in state.get("dark") or []]
         out["dark_total"] = fv.dark_display_totals(full, state.get("dark_total") or [])
@@ -2360,6 +2364,7 @@ KANPAN_API_PATHS = (
     "/api/watchlist", "/api/oi", "/api/oi_calendar", "/api/state", "/api/crypto", "/api/history", "/api/history/days",
     "/api/oi_change", "/api/dark_flow_history", "/api/ticker_overview", "/api/flow_history",
     "/api/quote_coverage", "/api/stream_health", "/api/oi", "/api/bars", "/api/shutdown",
+    "/api/dpim/prints", "/api/dpim/agg",
 )
 
 
@@ -2488,6 +2493,21 @@ def server(source, port: int) -> ThreadingHTTPServer:
                 return self.reply(200, "application/json", live_state_bytes(source))  # 只读后台快照，不在请求里合成或落盘
             if self.path.split("?", 1)[0] == "/api/crypto":
                 return self.reply(200, "application/json", json.dumps(crypto_payload(), ensure_ascii=False, separators=(",", ":")).encode())
+            if self.path.split("?", 1)[0] in ("/api/dpim/prints", "/api/dpim/agg"):
+                from urllib.parse import parse_qs, urlsplit
+                from quant_lab import dpim_store
+                q = parse_qs(urlsplit(self.path).query)
+                day = (q.get("day") or [""])[0]
+                folder = Path(os.environ.get("SQRC_DPIM_STORE", "data/live_window/dpim_store"))
+                if self.path.split("?", 1)[0] == "/api/dpim/agg":
+                    body = {"day": day, "rows": dpim_store.aggregates(folder, day), "weight": 0.0}
+                else:
+                    body = dpim_store.page_prints(
+                        folder, day, (q.get("symbol") or [""])[0],
+                        offset=int((q.get("offset") or ["0"])[0] or 0),
+                        limit=int((q.get("limit") or ["100"])[0] or 100),
+                    )
+                return self.reply(200, "application/json", json.dumps(body, ensure_ascii=False, separators=(",", ":")).encode())
             if self.path.split("?", 1)[0] == "/api/history/days":
                 return self.reply(200, "application/json", json.dumps({"days": list_history_days(source)}, ensure_ascii=False).encode())
             if self.path.split("?", 1)[0] == "/api/history":

@@ -29,6 +29,9 @@ quant_lab/live_package.py
 quant_lab/live_flow_view.py
 quant_lab/dark_side_resolve.py
 quant_lab/dpim_resolve.py
+quant_lab/dpim_labels.py
+quant_lab/dpim_store.py
+scripts/dpim_backfill.py
 quant_lab/recorder_nbbo.py
 quant_lab/option_combo_names.py
 quant_lab/option_flow.py

@@ -42,6 +42,7 @@ def test_attach_dpim_does_not_change_existing_side_fields():
 
 
 def test_data_lists_every_dark_print_including_unknown(monkeypatch):
+    monkeypatch.delenv("SQRC_DPIM_SHADOW", raising=False)
     monkeypatch.setattr(lw, "kick_market_refresh", lambda: None)
     src = lw.Demo()
     payload = lw.live_state_payload(src)
@@ -50,8 +51,9 @@ def test_data_lists_every_dark_print_including_unknown(monkeypatch):
     assert all(r.get("money", 0) >= 1e6 for r in dark)
     assert all("dpim" in r for r in dark)
     assert all("side" in r and "dark" in r for r in dark)
-    unknown = [r for r in dark if (r.get("dpim") or {}).get("front") in ("?", "MID")]
-    assert unknown, "demo 里应有无法认证或中间价的暗池单，且必须出现在列表里"
+    unknown = [r for r in dark if (r.get("dark") or {}).get("dir") not in ("buy", "sell")
+               or (r.get("dpim") or {}).get("front") in ("?", "MID")]
+    assert unknown, "方向不明的 ? 也必须出现在列表里"
     watch = [r for r in src.tape.dark.all() if float(r.get("money") or 0) >= 1e6]
     allow = set(lw.current_watchlist())
     visible_src = [r for r in watch if str(r.get("ticker") or "").upper() in allow]
@@ -76,6 +78,7 @@ def test_totals_partition_buy_sell_mid_unknown_without_double_count():
 
 
 def test_demo_http_data_has_dpim(monkeypatch):
+    monkeypatch.setenv("SQRC_DPIM_SHADOW", "1")
     monkeypatch.setattr(lw, "kick_market_refresh", lambda: None)
     src = lw.Demo()
     srv = lw.server(src, 0)
