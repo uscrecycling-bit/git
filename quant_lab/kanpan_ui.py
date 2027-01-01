@@ -109,6 +109,14 @@ def run_ui(day: str, port: int = 8765, root: str = "", stop_file: str = "") -> N
     def snapshot_bytes(_source):
         source.refresh()
         if source._raw:
+            # The Windows update check treats a missing /data version as "window not running".
+            try:
+                doc = json.loads(source._raw.decode("utf-8"))
+            except Exception:
+                return source._raw
+            if isinstance(doc, dict) and not doc.get("version"):
+                doc["version"] = lw.page_version()
+                return json.dumps(doc, ensure_ascii=False, separators=(",", ":")).encode()
             return source._raw
         return original(_source)
 

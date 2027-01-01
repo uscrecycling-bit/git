@@ -114,6 +114,7 @@ def run_split(feed: Path, root: Path, port: int, day: str = DAY, seconds: float 
     deadline = time.time() + seconds
     last_count = -1
     stable_since = time.time()
+    page = None
     try:
         while time.time() < deadline:
             ms, body = _get(f"http://127.0.0.1:{port}/data", timeout=2.0)
@@ -134,6 +135,7 @@ def run_split(feed: Path, root: Path, port: int, day: str = DAY, seconds: float 
             time.sleep(0.05)
         ms, health = _get(f"http://127.0.0.1:{port}/api/stream_health", timeout=2.0)
         lat.append(ms)
+        _, page = _get(f"http://127.0.0.1:{port}/data", timeout=2.0)
     finally:
         stop.parent.mkdir(parents=True, exist_ok=True)
         stop.write_text("stop", encoding="utf-8")
@@ -166,6 +168,7 @@ def run_split(feed: Path, root: Path, port: int, day: str = DAY, seconds: float 
         "option_count": last_count,
         "persisted_rows": persisted,
         "health_ok": bool(health and health.get("ok")),
+        "page_version": (page or {}).get("version") or "",
         "rss_mb": {role: (hearts.get(role) or {}).get("rss_mb") for role in hearts},
         "dropped_trades": (hearts.get("collector") or {}).get("dropped_trades"),
         "caps_mb": MEMORY_CAP_MB,

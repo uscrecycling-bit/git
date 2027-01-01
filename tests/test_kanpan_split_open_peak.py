@@ -111,6 +111,7 @@ def test_open_peak_1x_ui_stays_up(tmp_path):
     assert got["p99_ms"] is not None and got["p99_ms"] < 1000
     assert got["dropped_trades"] in (0, None)
     assert got["option_count"] >= got["feed"]["large_trades"]
+    assert got["page_version"]
     for role, cap in got["caps_mb"].items():
         rss = (got["rss_mb"] or {}).get(role)
         if rss is not None:
