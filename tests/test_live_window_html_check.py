@@ -192,7 +192,10 @@ def test_dark_tab_renders_four_labels_when_feed_status_is_set(tmp_path):
         assert "10:00:05" not in main.group(1)  # 不足 100 万的单不进暗池页
         assert "不进净额" in main.group(1)
         assert "买" in main.group(1) and "卖" in main.group(1) and "中间价" in main.group(1)
-        assert ">BUY<" not in main.group(1) and ">SELL<" not in main.group(1) and ">MID<" not in main.group(1)
+        rows = re.search(r'<table class="dlist">(.*?)</table>', main.group(1), re.S)
+        row_html = rows.group(1) if rows else main.group(1)
+        assert ">BUY<" not in row_html and ">SELL<" not in row_html and ">MID<" not in row_html
+        assert ">BUY<" in main.group(1) and ">SELL<" in main.group(1)  # 方向筛选按钮
     finally:
         srv.shutdown()
         srv.server_close()

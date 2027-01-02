@@ -1459,6 +1459,11 @@ def reset_history_cache() -> None:
         _hist_payload.clear()
         _hist_bytes.update(stamp=None, at=0.0, day="", body=None)
         _hist_byte_cache.clear()
+    try:
+        from quant_lab.kanpan_ui import reset_dark_daily_net_cache
+        reset_dark_daily_net_cache()
+    except Exception:  # noqa: BLE001
+        pass
 
 
 def _history_bounds(day: str):
@@ -2555,7 +2560,7 @@ KANPAN_API_PATHS = (
     "/api/watchlist", "/api/oi", "/api/oi_calendar", "/api/state", "/api/crypto", "/api/history", "/api/history/days",
     "/api/oi_change", "/api/dark_flow_history", "/api/ticker_overview", "/api/flow_history",
     "/api/quote_coverage", "/api/stream_health", "/api/oi", "/api/bars", "/api/shutdown",
-    "/api/dpim/prints", "/api/dpim/agg",
+    "/api/dpim/prints", "/api/dpim/agg", "/api/dark/daily_net",
 )
 
 
@@ -2709,6 +2714,18 @@ def server(source, port: int) -> ThreadingHTTPServer:
                 except Exception as exc:  # noqa: BLE001 - 坏库不能把看盘进程打崩
                     body = {"error": type(exc).__name__}
                     return self.reply(500, "application/json", json.dumps(body, ensure_ascii=False).encode())
+            if self.path.split("?", 1)[0] == "/api/dark/daily_net":
+                from urllib.parse import parse_qs, urlsplit
+                from quant_lab.kanpan_ui import dark_daily_net_payload
+                raw = (parse_qs(urlsplit(self.path).query).get("days") or ["5"])[0]
+                try:
+                    n = int(raw)
+                except (TypeError, ValueError):
+                    return self.reply(400, "application/json", json.dumps({"error": "days must be 1-10"}, ensure_ascii=False).encode())
+                if n < 1 or n > 10:
+                    return self.reply(400, "application/json", json.dumps({"error": "days must be 1-10"}, ensure_ascii=False).encode())
+                got = dark_daily_net_payload(source, n)
+                return self.reply(200, "application/json", json.dumps(got, ensure_ascii=False, separators=(",", ":")).encode())
             if self.path.split("?", 1)[0] == "/api/history/days":
                 return self.reply(200, "application/json", json.dumps({"days": list_history_days(source)}, ensure_ascii=False).encode())
             if self.path.split("?", 1)[0] == "/api/history":
