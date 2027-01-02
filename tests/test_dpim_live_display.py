@@ -42,8 +42,10 @@ def test_html_four_front_labels_and_no_hidden_prints():
     assert "#dlist .sb.unk{color:#fafafa;background:#3f3f46;border:1px dashed #d4d4d8}" in old
     assert "badge.title=" in old
     assert "特殊条件" in old and "盘前盘后" in old and "报价过时" in old and "价差外" in old
-    assert "BUY/SELL/MID/?" in HTML
-    assert "严格净额只计 A" in HTML
+    assert "买/卖/中间价/?" in HTML
+    assert "A买" not in HTML and "A卖" not in HTML
+    assert "bits.push(d.grade)" not in HTML
+    assert "净额 = 买 − 卖" in HTML
 
 
 def test_attach_dpim_does_not_change_existing_side_fields():
