@@ -978,8 +978,14 @@ def test_option_rows_are_ready_before_chain_scan():
     tape = lt.Tape(["SPY"])
     tape.opt_day = DAY
     tape._option_index_ok = True
+    tape._opt_load_day = None
     state = tape.state()
     assert state["option_ready"] is True
+    tape._option_index_ok = False
+    tape.opt_day = None
+    assert tape.state()["option_ready"] is True
+    tape._opt_load_day = DAY
+    assert tape.state()["option_ready"] is False
 
 
 def test_closed_startup_rebuilds_options_from_nbbo(tmp_path, monkeypatch):
@@ -1031,3 +1037,10 @@ def test_option_flow_cache_cleanup_copies_keys():
     block = text.split("def attach_flow_views", 1)[1].split("def _ensure_unknown_reason", 1)[0]
     assert "_option_flow_lock" in block
     assert "list(cache)" in block
+
+
+def test_window_manifest_ships_holiday_calendar():
+    files = (ROOT / "windows" / "window-files.txt").read_text(encoding="utf-8").split()
+    assert "quant_lab/m01_m02_report.py" in files
+    text = (ROOT / "scripts" / "kanpan_open_peak.py").read_text(encoding="utf-8")
+    assert "quant_lab.m01_m02_report" in text
