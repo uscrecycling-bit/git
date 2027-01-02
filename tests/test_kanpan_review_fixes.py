@@ -1744,6 +1744,86 @@ def test_history_market_bar_is_a_list_and_dark_falls_back_to_index(tmp_path, mon
     assert "Array.isArray(S&&S.market_bar)" in html
 
 
+def test_history_reuses_saved_labels_when_quote_files_are_gone(tmp_path, monkeypatch):
+    """Real PC layout: raw quote files are gone. Morning labels stay on the saved index."""
+    import io
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    import live_window as lw
+    import pandas as pd
+    from quant_lab.kanpan_direction import classify_option
+    from quant_lab.kanpan_store import connect, upsert_option
+
+    root = tmp_path / "live_window"
+    for name in ("dark", "nbbo", "nbbo_quotes", "ocim01", "compute", "index"):
+        (root / name).mkdir(parents=True)
+    day = "2026-12-31"
+    ny = ZoneInfo("America/New_York")
+    morning_ns = int(datetime(2026, 12, 31, 10, 15, 0, 400000, tzinfo=ny).timestamp() * 1_000_000_000)
+    afternoon_ns = int(datetime(2026, 12, 31, 13, 5, 0, tzinfo=ny).timestamp() * 1_000_000_000)
+    morning = classify_option({
+        "symbol": "NVDA270319P00230000", "right": "P", "price": 5.0, "size": 1234,
+        "premium": 617_000, "bid": 4.8, "ask": 5.0, "quote_ts": morning_ns - 200_000_000,
+        "ns": morning_ns, "ts_ns": morning_ns,
+    })
+    assert morning["direction"] == "BEAR"
+    conn = connect(day, root)
+    upsert_option(conn, morning | {
+        "event_key": "morning", "symbol": "NVDA270319P00230000", "underlying": "NVDA",
+        "ticker": "NVDA", "ts_ns": morning_ns, "premium": 617_000,
+    })
+    conn.close()
+    (root / "compute" / "snapshot.json").write_text(json.dumps({
+        "day": "2027-01-02",
+        "option_day": "2027-01-02",
+        "option_fallback_day": day,
+        "options": [{
+            "ns": morning_ns, "ticker": "NVDA", "price": 5.0, "size": 1234,
+            "direction": "BEAR", "bid": 4.8, "ask": 5.0, "quote_ts": morning_ns - 200_000_000,
+            "flow": {"badge": "BEAR", "tier": "bear", "nbbo_pos": 1.0},
+            "legs": [{"symbol": "NVDA270319P00230000", "right": "P", "price": 5.0, "size": 1234,
+                      "bid": 4.8, "ask": 5.0, "quote_ts": morning_ns - 200_000_000}],
+        }],
+    }), encoding="utf-8")
+    # Quote recordings the old trial looked for are absent.
+    assert not any((root / "nbbo").rglob("*"))
+    assert not any((root / "nbbo_quotes").rglob("*"))
+    assert not any((root / "ocim01").rglob("*"))
+
+    archive = pd.DataFrame([
+        {"代码": "NVDA", "合约": "NVDA270319P00230000", "时间": "10:15:00", "价格": 5.0, "张数": 1234,
+         "成交额": 617_000, "条件码": "", "组合单": "否", "成交方式": "", "推断方向": "", "买价": "", "卖价": ""},
+        {"代码": "NVDA", "合约": "NVDA270319C00240000", "时间": "13:05:00", "价格": 4.0, "张数": 800,
+         "成交额": 320_000, "条件码": "", "组合单": "否", "成交方式": "", "推断方向": "", "买价": "", "卖价": ""},
+    ])
+    buf = io.BytesIO()
+    archive.to_csv(buf, index=False)
+    raw = buf.getvalue()
+
+    def fake_attach(tape):
+        tape.archive = lambda box, want: raw if box == "option_trades" and str(want)[:10] == day else None
+        tape.archive_list = lambda box: [day]
+
+    monkeypatch.setenv("SQRC_KANPAN_DATA", str(root))
+    monkeypatch.setattr(lw, "attach_private_archive", fake_attach)
+    lw.reset_history_cache()
+    source = SnapshotSource(root, "2027-01-02")
+    hist = lw.history_payload(source, day)
+    by_symbol = {}
+    for row in hist.get("options") or []:
+        symbol = str((row.get("legs") or [{}])[0].get("symbol") or "")
+        by_symbol[symbol] = row
+    morning_row = by_symbol["NVDA270319P00230000"]
+    afternoon_row = by_symbol["NVDA270319C00240000"]
+    assert (morning_row.get("flow") or {}).get("badge") == "BEAR"
+    assert (afternoon_row.get("flow") or {}).get("badge") == "?"
+    assert afternoon_row.get("reason") == "盘后补录，无报价"
+    html = (ROOT / "scripts" / "live_window_new.html").read_text(encoding="utf-8")
+    assert "r.reason" in html
+    assert afternoon_ns > morning_ns
+
+
 def test_window_manifest_ships_holiday_calendar():
     files = (ROOT / "windows" / "window-files.txt").read_text(encoding="utf-8").split()
     assert "quant_lab/m01_m02_report.py" in files

@@ -72,7 +72,7 @@ function view(r,day){const d=dirOf(r),ls=r.legs||[],l=ls[0]||{};const v={id:r.id
  if(d==='组合'){const es=[...new Set(ls.map(x=>x.exp))];v.name=r.ticker+' '+(es.length===1?expName(es[0],day):es.length+' 个到期日')+'，'+ls.length+' 条腿';v.sub=v.t+' 组合单';v.why=(r.name?r.name+'。':'')+'组合单不算多空。';return v}
  v.key=l.symbol;v.size=Number(l.size)||0;v.name=r.ticker+' '+expName(l.exp,day)+' '+num(l.strike)+(l.right==='C'?' Call':' Put');v.pos=posOf(l);v.act=actOf(d,l);
  const mid=v.pos!=null&&!v.act;v.sub=v.t+' '+(v.act||(mid?'中间价':'分不清'))+' '+v.size.toLocaleString('en-US')+' 张';
- v.why=v.act?`${v.pos==null?'':v.pos>=60?'靠近卖价，':v.pos<=40?'靠近买价，':''}${v.act}，${d==='BULL'?'偏多':'偏空'}。`:v.pos==null?'没有成交当时的报价，分不清买卖，不猜。':'成交在中间，分不清买卖，不猜。';
+ v.why=v.act?`${v.pos==null?'':v.pos>=60?'靠近卖价，':v.pos<=40?'靠近买价，':''}${v.act}，${d==='BULL'?'偏多':'偏空'}。`:v.pos==null?(r.reason||'没有成交当时的报价，分不清买卖，不猜。'):'成交在中间，分不清买卖，不猜。';
  const more=[];if(l.vol_gt_oi)more.push('今天成交比昨天持仓多，可能是新开仓');if(more.length)v.why+=more.join('；')+'。';return v}
 const goldMin=t=>INDEX.has(t)?5e6:1e6;
 /* 15 分钟内同一合约、同方向的小单合成一行；只用于显示，多空合计仍按逐笔算 */
