@@ -31,6 +31,7 @@ from quant_lab import dark_side_resolve as dsr
 from quant_lab import darkpool_board as db
 from quant_lab import live_flow_view as fv
 from quant_lab import live_monitor as lm
+from quant_lab.dark_quote_label import when_from_ns
 from quant_lab import live_nbbo as nbbo
 from quant_lab import live_package as pkg
 from quant_lab import option_combo_names as cn
@@ -4166,14 +4167,13 @@ class Tape:
                         last_trade_at = t
                     if r.get("x") != ad.OFF_EXCHANGE or r["p"] * r["s"] < DARK_BIG:
                         continue
-                    night = t < self.bounds[0] - db.PRE_OPEN
                     trade_id, exchange = tape_trade_id(r.get("i", r.get("id", r.get("trade_id")))), str(r.get("x") or "")
                     key = dark_print_key(s, ns, price, size, exchange, trade_id)
                     if r.get("u") in db.VOID:
                         self.dark.drop(key)
                         continue
                     found.append((key, {"ns": ns, "time": t.strftime("%H:%M:%S"), "ticker": s, "price": price, "size": size, "money": price * size,
-                                        "when": "夜盘" if night else "盘前" if t < self.bounds[0] else "盘后" if t >= self.bounds[1] else "", "side": "unk", "at": t,
+                                        "when": when_from_ns(ns), "side": "unk", "at": t,
                                         "prev": None, "ultra": ultra("dark", s, price * size),
                                         "conditions": list(r.get("c") or []), "exchange": exchange, "trade_id": trade_id}))
             if found and self.dark_fallback_day and not self._dark_carry_day:
@@ -4542,7 +4542,7 @@ class Tape:
                 "price": float(price),
                 "size": float(size),
                 "money": money,
-                "when": row.get("when") or "",
+                "when": when_from_ns(int(ns)),
                 "side": row.get("side") or "unk",
                 "at": pd.Timestamp(int(ns), tz="UTC").tz_convert(ad.NY),
                 "q": row.get("q") or ([row.get("bid"), row.get("ask")] if row.get("bid") is not None and row.get("ask") is not None else None),
@@ -4633,7 +4633,7 @@ class Tape:
                 "price": float(r["price"]),
                 "size": float(r["size"]),
                 "money": float(r["money"]),
-                "when": r.get("when") or "",
+                "when": when_from_ns(int(r["ns"])),
                 "side": r.get("side") or "unk",
                 "q": list(r["q"]) if isinstance(r.get("q"), (list, tuple)) else r.get("q"),
                 "prev": r.get("prev"),
@@ -4901,7 +4901,7 @@ class Tape:
                 key = (x["代码"], x["时间"], float(x["价格"]), int(x["股数"]))
                 got = dark_print_key(x["代码"], ns, float(x["价格"]), float(x["股数"]), x.get("交易所") or x.get("exchange") or "", x.get("成交编号") or x.get("trade_id") or ""), {
                     "ns": ns, "time": x["时间"][:8], "ticker": x["代码"], "price": float(x["价格"]), "size": float(x["股数"]), "money": money,
-                    "when": "" if x["时段"] == "盘中" else x["时段"], "side": "unk", "ultra": ultra("dark", x["代码"], money),
+                    "when": when_from_ns(ns), "side": "unk", "ultra": ultra("dark", x["代码"], money),
                     "exchange": str(x.get("交易所") or x.get("exchange") or ""),
                     "trade_id": tape_trade_id(x.get("成交编号") or x.get("trade_id"))}
             if got is None:

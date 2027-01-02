@@ -1203,7 +1203,7 @@ tick();
 
 // ---------- GB43: 暗池 BUY / SELL / ? 行与暗池资金图（今日分时 / 每日记录）----------
 const DARKB={buy:'买',sell:'卖',mid:'中间价',unk:'?'};
-function darkDir(r){const f=(r.dpim||{}).front;if(f==='BUY')return 'buy';if(f==='SELL')return 'sell';if(f==='MID')return 'mid';if(f==='?')return 'unk';const D=r.dark||{};if(D.dir==='buy'||D.dir==='sell')return D.dir;if(D.dir==='mid'||D.badge==='MID'||D.label==='Mid'||r.direction==='MID')return 'mid';return 'unk'}
+function darkDir(r){const d=r.dpim||{},f=d.front||d.label;if(f==='BUY'||f==='BULL')return 'buy';if(f==='SELL'||f==='BEAR')return 'sell';if(f==='MID')return 'mid';if(f==='?')return 'unk';const D=r.dark||{};if(D.dir==='buy'||D.dir==='sell')return D.dir;if(D.dir==='mid'||D.badge==='MID'||D.label==='Mid'||r.direction==='MID')return 'mid';return 'unk'}
 function darkWhy(r){const d=r.dpim||{},a=d.attributes||[],bits=[],why=String(d.reason_zh||d.reason||r.reason_zh||r.reason||'')+' '+(r.when||'');if(a.includes('SPECIAL')||a.includes('BLOCK')||a.includes('VWAP')||a.includes('PRP')||why.includes('special'))bits.push('特殊条件');if(a.includes('AFTER HOURS')||/盘前|盘后|夜盘/.test(why))bits.push('盘前盘后');if(a.includes('STALE')||why.includes('stale')||why.includes('过时'))bits.push('报价过时');if(a.includes('OUTSIDE')||d.grade==='X'||why.includes('outside')||why.includes('价差'))bits.push('价差外');if(!bits&&why.trim())bits.push(why.trim());return bits.join('/')}
 function sessName(r){const w=String(r.when||'').trim();if(w==='夜盘'||w==='盘前'||w==='盘后'||w==='盘中')return w;return w||'盘中'}
 function tapeDate(){const d=histDay||(last&&(last.history_day||last.option_day||last.day))||'';if(/^\d{4}-\d{2}-\d{2}$/.test(d))return d;try{return new Date().toISOString().slice(0,10)}catch(e){return ''}}

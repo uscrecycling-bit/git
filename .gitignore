@@ -25,6 +25,9 @@ data/live_window/nbbo_quotes/
 data/live_window/ocim01/
 data/live_window/dark/
 data/live_window/dark_dir/
+data/live_window/dpim_labels/
+data/live_window/dark_quote_labels/
+data/live_window/dark_quote_cache/
 data/live_window/crypto/
 data/live_window/oi/
 feedhandler.log

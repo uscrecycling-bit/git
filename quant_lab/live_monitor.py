@@ -16,6 +16,7 @@ import requests
 
 from quant_lab import alpaca_data as ad
 from quant_lab import darkpool_board as db
+from quant_lab.dark_quote_label import when_from_ns
 from quant_lab import option_flow as of
 from quant_lab import option_sides as sides
 from quant_lab import sip_sessions as ss
@@ -235,7 +236,7 @@ def dark_row(symbol: str, bounds, win) -> dict:
     row["prints"] = [[p["time"].strftime("%H:%M:%S"), p["price"], p["notional"], p["ref"], p["special"], p["after"]] for p in tagged]
     row["new"] = [{"ticker": symbol, "time": p["time"].strftime("%H:%M"), "price": p["price"], "notional": p["notional"],
                    "ref": p["ref"], "after": p["after"], "special": p["special"],
-                   "when": "夜盘" if p["time"] < bounds[0] - db.PRE_OPEN else "盘前" if p["time"] < bounds[0] else "盘后" if p["after"] else ""}
+                   "when": when_from_ns(int(pd.Timestamp(p["time"]).tz_convert("UTC").value))}
                   for p in tagged if p["notional"] >= db.ULTRA and p["time"] >= since]
     return row
 
