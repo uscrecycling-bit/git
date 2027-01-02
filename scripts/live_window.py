@@ -1179,6 +1179,16 @@ def _dpim_label_folder() -> Path:
     return Path("data/live_window/dpim_labels")
 
 
+def _quote_label_folder() -> Path:
+    env = os.environ.get("SQRC_DARK_QUOTE_LABELS", "").strip()
+    if env:
+        return Path(env)
+    data = os.environ.get("SQRC_KANPAN_DATA", "").strip()
+    if data:
+        return Path(data) / "dark_quote_labels"
+    return Path("data/live_window/dark_quote_labels")
+
+
 def attach_flow_views(state: dict, dark_all: list[dict] | None = None) -> dict:
     src_options = state.get("options") or []
     rows = []
@@ -1216,6 +1226,8 @@ def attach_flow_views(state: dict, dark_all: list[dict] | None = None) -> dict:
             packed["dpim"]["reason"] = packed["dpim"].get("reason") or "cancel_correct"
         elif not (packed.get("dpim") or {}).get("front"):
             packed.setdefault("dpim", {})["front"] = "?"
+        from quant_lab.dark_quote_label import stamp_session
+        stamp_session(packed)
         dark.append(packed)
     labels = {}
     try:
@@ -1233,9 +1245,38 @@ def attach_flow_views(state: dict, dark_all: list[dict] | None = None) -> dict:
             overlay_after_close(packed, labels)
     except Exception:  # noqa: BLE001 - 盘后标签读失败时保留盘中标签
         pass
+    quote_labels = {}
+    try:
+        from quant_lab.dark_quote_label import overlay_quote_labels, apply_method1_if_unknown, quote_label_folder
+        from quant_lab.dpim_labels import label_index, resolve_label_day
+        qday = resolve_label_day(
+            state.get("dark_fallback_day") or state.get("option_fallback_day") or state.get("day") or state.get("option_day"),
+            dark,
+        )
+        qfolder = _quote_label_folder()
+        quote_labels = label_index(qfolder, qday) if qday else {}
+        if not quote_labels:
+            alt = resolve_label_day("", dark)
+            if alt and alt != qday:
+                quote_labels = label_index(qfolder, alt)
+        for packed in dark:
+            overlay_quote_labels(packed, quote_labels)
+            apply_method1_if_unknown(packed)
+    except Exception:  # noqa: BLE001 - Method 1 失败时保留原 ?
+        for packed in dark:
+            try:
+                from quant_lab.dark_quote_label import apply_method1_if_unknown
+                apply_method1_if_unknown(packed)
+            except Exception:  # noqa: BLE001
+                pass
     for packed in dark:
         _ensure_unknown_reason(packed)
-    out = state | {"options": rows, "dark": dark, "dpim_shadow": shadow}
+    try:
+        from quant_lab.dark_quote_label import resolution_summary
+        dark_resolution = resolution_summary(dark)
+    except Exception:  # noqa: BLE001
+        dark_resolution = {}
+    out = state | {"options": rows, "dark": dark, "dpim_shadow": shadow, "dark_resolution": dark_resolution}
     if "dark_total" in state:
         full = dark_all if dark_all is not None else [r for r in state.get("dark") or []]
         labeled = []
@@ -1244,6 +1285,9 @@ def attach_flow_views(state: dict, dark_all: list[dict] | None = None) -> dict:
             try:
                 dpim_attach(packed)
                 overlay_after_close(packed, labels)
+                from quant_lab.dark_quote_label import overlay_quote_labels, apply_method1_if_unknown
+                overlay_quote_labels(packed, quote_labels)
+                apply_method1_if_unknown(packed)
             except Exception:  # noqa: BLE001
                 pass
             _ensure_unknown_reason(packed)
