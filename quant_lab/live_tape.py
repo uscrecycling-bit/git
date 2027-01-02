@@ -1359,7 +1359,11 @@ def slim_dark(r: dict) -> dict:
                "quote_source": r.get("quote_source"), "close_ref": r.get("close_ref"),
                "last_tick_dir": r.get("last_tick_dir"), "dir_source": r.get("dir_source"),
                "dir_confidence": r.get("dir_confidence"), "prev_ns": r.get("prev_ns"),
-               "quote_ts": r.get("quote_ts"), "quote_age_s": r.get("quote_age_s")}
+               "quote_ts": r.get("quote_ts"), "quote_age_s": r.get("quote_age_s"),
+               "conditions": r.get("conditions"),
+               "trade_id": tape_trade_id(r.get("trade_id")),
+               "exchange": r.get("exchange") or "",
+               "at": (r.get("at").isoformat() if hasattr(r.get("at"), "isoformat") else r.get("at"))}
             | dark_delay_fields(r))
 
 
@@ -2025,6 +2029,7 @@ class Tape:
                     self.load_nbbo_sidecar(day)
                     if not self.replay_history:
                         self.restore_option_prints_from_ocim01()
+                        self.restore_option_prints_from_nbbo(day)
                         self.apply_persisted_nbbo()
                         self.hydrate_ocim01_quotes()
                     last_exc = None
@@ -3647,6 +3652,51 @@ class Tape:
         self._allow_rest_snapshot = prev_allow
         return len(fresh)
 
+    def restore_option_prints_from_nbbo(self, day: str | None = None) -> int:
+        """Rebuild displayed option prints from nbbo/<day>.jsonl large-order rows.
+
+        History must not depend on ocim01 or nbbo_quotes. Those folders may be empty.
+        """
+        if day:
+            self.load_nbbo_sidecar(day)
+        found = []
+        saved_rows = getattr(self, "persisted_nbbo", {}) or {}
+        rows = list(saved_rows.values()) if isinstance(saved_rows, dict) else list(saved_rows)
+        for saved in rows:
+            symbol, ns, price, size = saved.get("symbol"), saved.get("ns"), saved.get("price"), saved.get("size")
+            if not symbol or ns is None or price is None or size is None:
+                continue
+            try:
+                premium = float(saved.get("premium") or float(price) * float(size) * 100.0)
+            except (TypeError, ValueError):
+                continue
+            trade = {
+                "symbol": symbol,
+                "premium": premium,
+                "size": size,
+                "price": price,
+                "multi": bool(saved.get("multi")),
+                "time": pd.Timestamp(int(ns), tz="UTC").isoformat(),
+                "codes": saved.get("codes") or saved.get("condition") or "",
+                "how": saved.get("how") or "",
+                "exchange": saved.get("exchange") or "",
+                "trade_id": saved.get("trade_id"),
+            }
+            got = self.option_trade(trade)
+            if got:
+                found.append(got)
+        have = set()
+        for row in self.options.all():
+            try:
+                have.add((str(row.get("symbol") or ""), int(row.get("ns") or 0), float(row.get("price") or 0), float(row.get("size") or 0)))
+            except (TypeError, ValueError):
+                continue
+        found = [item for item in found if (str(item[1].get("symbol") or ""), int(item[1].get("ns") or 0), float(item[1].get("price") or 0), float(item[1].get("size") or 0)) not in have]
+        fresh = self.options.add(dedupe_found(found)) if found else []
+        if fresh:
+            self.apply_persisted_nbbo()
+        return len(fresh)
+
     def apply_persisted_nbbo(self) -> int:
         """Restore captured pre-trade bid/ask/quote_ts onto rows that still lack a causal quote."""
         restored = 0
@@ -4305,7 +4355,7 @@ class Tape:
         def one(row):
             row["_resolve_last_at"] = time.time()
             try:
-                dsr.resolve_row(row, cache=cache, session=session, bounds=bounds, allow_network=True)
+                dsr.resolve_row(row, cache=cache, session=session, bounds=bounds, allow_network=not self.replay_history)
                 if fv.dark_side(slim_dark(row))["dir"] in ("buy", "sell"):
                     row.pop("_resolve_fail_n", None)
                     row.pop("_resolve_next_at", None)
@@ -4495,7 +4545,7 @@ class Tape:
                 "when": row.get("when") or "",
                 "side": row.get("side") or "unk",
                 "at": pd.Timestamp(int(ns), tz="UTC").tz_convert(ad.NY),
-                "q": row.get("q"),
+                "q": row.get("q") or ([row.get("bid"), row.get("ask")] if row.get("bid") is not None and row.get("ask") is not None else None),
                 "prev": row.get("prev"),
                 "prev_ns": row.get("prev_ns"),
                 "tick_side": row.get("tick_side"),
@@ -4821,7 +4871,13 @@ class Tape:
             return
         d, mine = pd.read_csv(BytesIO(raw)), defaultdict(list)
         for r in book.all():
-            mine[(r.get("symbol", r["ticker"]), stamp(r["ns"]), r["price"], int(r["size"]))].append(r)
+            symbol = r.get("symbol", r["ticker"])
+            stamped = stamp(r["ns"])
+            mine[(symbol, stamped, r["price"], int(r["size"]))].append(r)
+            # Archive times are HH:MM:SS. Local stamps include milliseconds.
+            short = (symbol, stamped[:8], r["price"], int(r["size"]))
+            if short[1] != stamped:
+                mine[short].append(r)
         rows, added = 0, 0
         for x in d.to_dict("records"):
             at = pd.Timestamp(f"{day} {x['时间']}", tz=ad.NY)
@@ -4851,8 +4907,14 @@ class Tape:
             if got is None:
                 continue
             rows += 1
-            if mine[key]:
-                row = mine[key].pop()
+            matched = mine[key]
+            if not matched and kind == "option":
+                matched = mine[(key[0], str(key[1])[:8], key[2], key[3])]
+            if matched:
+                row = matched.pop()
+                for bucket in mine.values():
+                    if row in bucket:
+                        bucket.remove(row)
             else:
                 fresh = book.add([got])
                 added += len(fresh)
@@ -4868,7 +4930,7 @@ class Tape:
                     row["dir_source"] = src.strip()
                     if src.strip() in ("NBBO", "HIST_NBBO"):
                         row["quote_source"] = src.strip()
-            if pd.notna(x["买价"]) and pd.notna(x["卖价"]):
+            if pd.notna(x.get("买价")) and pd.notna(x.get("卖价")):
                 q_ns = None
                 if kind == "option":
                     qt_raw = x.get("报价时间")
@@ -4922,6 +4984,40 @@ class Tape:
             self.option_sync = text
         else:
             self.dark_sync = text
+
+    def startup_reconcile(self) -> None:
+        """One reconcile at startup, including when the session is closed.
+
+        Closed loops otherwise sleep, and an empty ocim01 folder then leaves
+        options at 0. nbbo large-order files rebuild the displayed prints.
+        """
+        try:
+            self.restore_option_prints_from_nbbo(self.opt_day)
+        except Exception:
+            pass
+        try:
+            self.sync()
+            self.fallback_closed()
+        except Exception:
+            pass
+        try:
+            self.combine()
+        except Exception:
+            pass
+        try:
+            self.persist_reconciled()
+        except Exception:
+            pass
+
+    def persist_reconciled(self) -> None:
+        """Write prints recovered from the private archive so a restart keeps the afternoon."""
+        prev = self.replay_history
+        self.replay_history = False
+        try:
+            self.persist_nbbo_sidecar(force=True)
+            self.persist_dark_sidecar(force=True)
+        finally:
+            self.replay_history = prev
 
     def sync(self) -> None:
         self.reconcile("option")
@@ -5240,6 +5336,8 @@ class Tape:
         def first():
             while not stop.is_set() and not self.guard("准备", prepare, 0):
                 stop.wait(5)
+            if not stop.is_set():
+                self.startup_reconcile()
         threading.Thread(target=first, daemon=True).start()
         loop("准备", 20, prepare, 20)
         loop("大盘", STEP, lambda n: self.refresh_index())
@@ -5501,7 +5599,7 @@ class Tape:
         return {"day": self.day, "option_day": self.opt_day, "now": now.strftime("%H:%M:%S"), "top": TOP, "live": self.active(), "index": self.index,
                 "options": packed_options, "dark": packed_dark,
                 "option_total": option_total, "dark_total": dark_total, "errors": sorted(self.err), "lag": round(lag[len(lag) // 2], 1) if lag else None,
-                "option_live": self.option_live(), "option_sync": self.option_sync, "dark_sync": self.dark_sync, "option_ready": bool(self.known), "gex_walls": self.gex_walls(), "dark_ready": self.dark_ready_text(), "stale": stale,
+                "option_live": self.option_live(), "option_sync": self.option_sync, "dark_sync": self.dark_sync, "option_ready": not bool(getattr(self, "_opt_load_day", None)), "gex_walls": self.gex_walls(), "dark_ready": self.dark_ready_text(), "stale": stale,
                 "option_fallback_day": option_fallback, "dark_fallback_day": dark_fallback,
                 "option_count": len(self.orders), "dark_count": len(dark),
                 "option_rows": len(self.options.rows), "option_index_ok": bool(getattr(self, "_option_index_ok", True)),

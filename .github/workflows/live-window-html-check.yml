@@ -1,0 +1,42 @@
+# 看盘 HTML 语法和首页渲染。内联脚本必须通过 node --check；首页用演示 /data 画出主栏。
+name: Live window HTML check
+
+on:
+  pull_request:
+    paths:
+      - "scripts/*.html"
+      - "scripts/live_window.py"
+      - "quant_lab/snapshot_worker.py"
+      - "quant_lab/dpim_labels.py"
+      - "quant_lab/live_tape.py"
+      - "tests/test_live_window_html_check.py"
+      - "tests/test_dpim_live_display.py"
+      - "tests/test_live_window_new_page.py"
+      - ".github/workflows/live-window-html-check.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: live-window-html-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  html-and-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements.txt
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install repository dependencies
+        run: python -m pip install -r requirements.txt
+      - name: Syntax-check inline scripts and smoke-render the homepage
+        run: python -m pytest -q tests/test_live_window_html_check.py tests/test_dpim_live_display.py

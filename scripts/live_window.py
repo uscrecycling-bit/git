@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import argparse
+import bisect
 import gzip
 import hashlib
 import hmac
@@ -39,6 +40,7 @@ from quant_lab.live_monitor import (  # noqa: E402
     option_unusual_threshold,
 )
 from quant_lab import live_flow_view as fv  # noqa: E402
+from quant_lab.dpim_resolve import attach_dpim as dpim_attach  # noqa: E402
 from quant_lab import live_chart as lchart  # noqa: E402
 from quant_lab import option_sides as sides  # noqa: E402
 from quant_lab.crypto_live import (  # noqa: E402
@@ -955,14 +957,28 @@ def all_dark_rows(source) -> list[dict]:
         return []
     allow = set(current_watchlist())
     floor = dark_pool_large_order_threshold()
-    return [lt.slim_dark(r) for r in book.all()
-            if str(r.get("ticker") or "").upper() in allow and float(r.get("money") or 0) >= floor]
+    rows = []
+    for r in book.all():
+        if str(r.get("ticker") or "").upper() not in allow or float(r.get("money") or 0) < floor:
+            continue
+        slim = lt.slim_dark(r)
+        # Split snapshots keep the quote on bid/ask. slim_dark only reads q, which would drop the direction.
+        if slim.get("bid") is None and r.get("bid") is not None:
+            slim["bid"] = r.get("bid")
+            slim["ask"] = r.get("ask")
+        if slim.get("quote_ts") is None and r.get("quote_ts") is not None:
+            slim["quote_ts"] = r.get("quote_ts")
+        if not slim.get("trade_id") and r.get("trade_id"):
+            slim["trade_id"] = r.get("trade_id")
+        rows.append(slim)
+    return rows
 
 
 _dark_sidecar_cache: dict = {"key": None, "rows": []}
 _dark_flow_cache: dict = {"key": None, "payload": None}
 _flow_payload_cache: dict = {"key": None, "payload": None}
 _option_flow_view_cache: dict[int, dict] = {}
+_option_flow_lock = threading.Lock()
 
 
 def _iter_cached_dark_sidecar(path) -> list[dict]:
@@ -1154,38 +1170,119 @@ def flow_payload(source, state: dict) -> dict:
                 "oi_change": {"prior_day": None, "today": None, "rows": []}}
 
 
+def _dpim_label_folder() -> Path:
+    env = os.environ.get("SQRC_DPIM_LABELS", "").strip()
+    if env:
+        return Path(env)
+    data = os.environ.get("SQRC_KANPAN_DATA", "").strip()
+    if data:
+        return Path(data) / "dpim_labels"
+    return Path("data/live_window/dpim_labels")
+
+
 def attach_flow_views(state: dict, dark_all: list[dict] | None = None) -> dict:
     src_options = state.get("options") or []
     rows = []
     cache = _option_flow_view_cache
-    for r in src_options:
-        rid = id(r)
-        cached = cache.get(rid)
-        if cached is not None and cached.get("id") == r.get("id") and cached.get("side") == r.get("side") and cached.get("money") == r.get("money"):
-            rows.append(cached)
-            continue
-        unusual = float(r.get("money") or 0) >= option_unusual_threshold(str(r.get("ticker") or ""))
-        attached = r | {"flow": fv.flow_view(r), "unusual": unusual}
-        cache[rid] = attached
-        rows.append(attached)
-    if len(cache) > len(src_options) + 512:
-        live_ids = {id(r) for r in src_options}
-        for stale_id in [k for k in cache if k not in live_ids]:
-            cache.pop(stale_id, None)
-    # 暗池列表：只算 ≥ $1M（dark_pool_large_order_threshold）；正常单只显示 BUY / SELL，延迟 / 乱序单保留并带 Delayed 标签
+    with _option_flow_lock:
+        for r in src_options:
+            rid = id(r)
+            cached = cache.get(rid)
+            if cached is not None and cached.get("id") == r.get("id") and cached.get("side") == r.get("side") and cached.get("money") == r.get("money"):
+                rows.append(cached)
+                continue
+            unusual = float(r.get("money") or 0) >= option_unusual_threshold(str(r.get("ticker") or ""))
+            attached = r | {"flow": fv.flow_view(r), "unusual": unusual}
+            cache[rid] = attached
+            rows.append(attached)
+        if len(cache) > len(src_options) + 512:
+            live_ids = {id(r) for r in src_options}
+            # Copy keys first. Another request may insert while this one cleans up.
+            for stale_id in [k for k in list(cache) if k not in live_ids]:
+                cache.pop(stale_id, None)
+    # ≥$1M 全部保留，含方向不明的 ?。这一项不受 SQRC_DPIM_SHADOW 控制。
+    from quant_lab.dpim_resolve import shadow_enabled
+    shadow = shadow_enabled()
     dark = []
     for r in state.get("dark") or []:
-        if not fv.dark_row_visible(r):
+        if not fv.dark_big_enough(r):
             continue
         view = fv.dark_view(r)
         side = {"buy": "bull", "sell": "bear"}.get(view.get("dir"), "unk")
-        dark.append(r | {"dark": view, "side": side})
-    out = state | {"options": rows, "dark": dark}
+        packed = r | {"dark": view, "side": side}
+        packed["sequence_complete"] = packed.get("prev") is not None and packed.get("prev_ns") is not None
+        dpim_attach(packed)
+        if (packed.get("dpim") or {}).get("excluded"):
+            packed.setdefault("dpim", {})["front"] = "?"
+            packed["dpim"]["reason"] = packed["dpim"].get("reason") or "cancel_correct"
+        elif not (packed.get("dpim") or {}).get("front"):
+            packed.setdefault("dpim", {})["front"] = "?"
+        dark.append(packed)
+    labels = {}
+    try:
+        from quant_lab.dpim_labels import label_index, overlay_after_close, resolve_label_day
+        day = resolve_label_day(
+            state.get("dark_fallback_day") or state.get("option_fallback_day") or state.get("day") or state.get("option_day"),
+            dark,
+        )
+        labels = label_index(_dpim_label_folder(), day) if day else {}
+        if not labels:
+            alt = resolve_label_day("", dark)
+            if alt and alt != day:
+                labels = label_index(_dpim_label_folder(), alt)
+        for packed in dark:
+            overlay_after_close(packed, labels)
+    except Exception:  # noqa: BLE001 - 盘后标签读失败时保留盘中标签
+        pass
+    for packed in dark:
+        _ensure_unknown_reason(packed)
+    out = state | {"options": rows, "dark": dark, "dpim_shadow": shadow}
     if "dark_total" in state:
         full = dark_all if dark_all is not None else [r for r in state.get("dark") or []]
-        out["dark_total"] = fv.dark_display_totals(full, state.get("dark_total") or [])
+        labeled = []
+        for raw in full:
+            packed = dict(raw)
+            try:
+                dpim_attach(packed)
+                overlay_after_close(packed, labels)
+            except Exception:  # noqa: BLE001
+                pass
+            _ensure_unknown_reason(packed)
+            labeled.append(packed)
+        out["dark_total"] = fv.dark_display_totals(labeled, state.get("dark_total") or [])
         out["dark_unusual_min"] = dark_pool_unusual_threshold()
     return out
+
+
+def _ensure_unknown_reason(packed: dict) -> None:
+    """Every ? row carries reason and reason_zh, including split-mode rows."""
+    dpim = dict(packed.get("dpim") or {})
+    front = str(dpim.get("front") or packed.get("direction") or "?")
+    if front != "?":
+        packed["dpim"] = dpim
+        return
+    view = packed.get("dark") or {}
+    reason = str(dpim.get("reason") or packed.get("reason") or view.get("reason") or "")
+    if not reason:
+        if packed.get("bid") is None or packed.get("ask") is None:
+            reason = "missing_quote"
+        elif view.get("label") == "Mid" or packed.get("direction") == "MID":
+            reason = "mid"
+        else:
+            reason = "unknown"
+    reason_zh = str(dpim.get("reason_zh") or packed.get("reason_zh") or "")
+    if not reason_zh:
+        try:
+            from quant_lab.dpim_resolve import REASON_ZH
+            reason_zh = REASON_ZH.get(reason, reason)
+        except Exception:
+            reason_zh = reason
+    dpim["front"] = "?"
+    dpim["reason"] = reason
+    dpim["reason_zh"] = reason_zh
+    packed["dpim"] = dpim
+    packed["reason"] = reason
+    packed["reason_zh"] = reason_zh
 
 
 def ticker_spot(source, symbol: str):
@@ -1269,8 +1366,11 @@ def ticker_overview_payload(source, symbol: str) -> dict:
 
 DAY_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _hist_lock = threading.Lock()
+_hist_build_lock = threading.Lock()
 _hist_days: dict = {"at": 0.0, "days": None}
 _hist_payload: dict[str, dict] = {}
+_hist_bytes: dict = {"stamp": None, "at": 0.0, "day": "", "body": None}
+_hist_byte_cache: dict[str, dict] = {}
 HIST_DAYS_TTL = 60.0
 
 
@@ -1294,13 +1394,28 @@ def local_archive_days(box: str) -> list[str]:
     return days
 
 
+def attach_private_archive(tape) -> None:
+    """Same private-archive readers the old window used before tape.sync()."""
+    if os.environ.get("SQRC_KANPAN_REPLAY", "").strip() != "1":
+        try:
+            connect_github(tape)
+        except Exception:
+            pass
+    attach_local_archive(tape)
+
+
 def attach_local_archive(tape) -> None:
     """没有 GitHub 时仍可读仓库或本机已有的派生 CSV；不克隆私库。"""
     prev = getattr(tape, "archive", None)
     prev_list = getattr(tape, "archive_list", None)
 
     def archive(box, day):
-        got = prev(box, day) if prev else None
+        got = None
+        if prev:
+            try:
+                got = prev(box, day)
+            except Exception:
+                got = None
         return got if got is not None else local_archive_bytes(box, day)
 
     def archive_list(box):
@@ -1333,6 +1448,17 @@ def list_history_days(source) -> list[str]:
             except Exception:  # noqa: BLE001
                 pass
         days.update(local_archive_days(box))
+    data = Path(os.environ["SQRC_KANPAN_DATA"]) if os.environ.get("SQRC_KANPAN_DATA", "").strip() else (ROOT / "data" / "live_window")
+    for folder_name in ("dark", "nbbo", "dpim_labels", "index"):
+        folder = data / folder_name
+        if not folder.is_dir():
+            continue
+        for path in folder.iterdir():
+            name = path.name[:10]
+            if DAY_RE.fullmatch(name):
+                days.add(name)
+            elif path.is_dir() and DAY_RE.fullmatch(path.name):
+                days.add(path.name)
         if getattr(tape, "archive", None):
             for guess in (getattr(tape, "opt_day", None), getattr(tape, "day", None)):
                 if guess and DAY_RE.fullmatch(str(guess)[:10]):
@@ -1351,6 +1477,15 @@ def reset_history_cache() -> None:
     with _hist_lock:
         _hist_days.update(at=0.0, days=None)
         _hist_payload.clear()
+        _hist_bytes.update(stamp=None, at=0.0, day="", body=None)
+        _hist_byte_cache.clear()
+    _SAVED_INDEX_CACHE.clear()
+    global _hist_fill_gen, _data_fallback_bytes, _data_fallback_gzip, _data_fallback_day, _data_fallback_ready
+    _hist_fill_gen += 1
+    _data_fallback_bytes = None
+    _data_fallback_gzip = None
+    _data_fallback_day = ""
+    _data_fallback_ready = False
 
 
 def _history_bounds(day: str):
@@ -1366,26 +1501,37 @@ def _scratch_history_tape(source, day: str):
     tape = lt.Tape(list(getattr(src, "dark_names", None) or dark_names()))
     tape.set_watchlist(current_watchlist())
     bounds = _history_bounds(day)
-    tape.reset_stock(day, bounds)
-    tape.reset_option(day, bounds)
     tape.replay_history = True  # 历史回看只用当天存档和 sidecar，不用此刻的实时快照
     tape._allow_rest_snapshot = False
-    tape.nbbo_dir = getattr(src, "nbbo_dir", None) or lt.nbbo.default_nbbo_dir(ROOT)
-    tape.nbbo_tape_dir = getattr(src, "nbbo_tape_dir", None) or lt.nbbo.default_quote_tape_dir(ROOT)
-    tape.dark_dir = getattr(src, "dark_dir", None) or (ROOT / "data" / "live_window" / "dark")
-    tape.dark_dir_cache = getattr(src, "dark_dir_cache", None) or lt.dsr.DirCache(ROOT / "data" / "live_window" / "dark_dir")
-    tape.ocim01_dir = getattr(src, "ocim01_dir", None)
-    tape.archive = getattr(src, "archive", None) or local_archive_bytes
-    tape.archive_list = getattr(src, "archive_list", None)
+    data = Path(os.environ["SQRC_KANPAN_DATA"]) if os.environ.get("SQRC_KANPAN_DATA", "").strip() else (ROOT / "data" / "live_window")
+    # Set sidecar folders before reset. reset_stock loads dark/*.jsonl immediately.
+    tape.nbbo_dir = getattr(src, "nbbo_dir", None) or (data / "nbbo")
+    # Split UI has no tape dirs. Quotes and OCIM live under the data root, not the app root.
+    tape.nbbo_tape_dir = getattr(src, "nbbo_tape_dir", None) or (data / "nbbo_quotes")
+    tape.dark_dir = getattr(src, "dark_dir", None) or (data / "dark")
+    tape.dark_dir_cache = getattr(src, "dark_dir_cache", None) or lt.dsr.DirCache(data / "dark_dir")
+    tape.ocim01_dir = getattr(src, "ocim01_dir", None) or (data / "ocim01")
+    if getattr(src, "archive", None):
+        tape.archive = src.archive
+        tape.archive_list = getattr(src, "archive_list", None)
+    else:
+        attach_private_archive(tape)
     tape.multi, tape.void = set(getattr(src, "multi", ()) or ()), set(getattr(src, "void", ()) or ())
     tape.how = dict(getattr(src, "how", {}) or {})
+    tape.reset_stock(day, bounds)
+    tape.reset_option(day, bounds)
     tape.load_ocim01_sidecar(day)
     tape.load_nbbo_sidecar(day)
+    tape.restore_option_prints_from_nbbo(day)
     tape.reconcile("option", day, bounds)
     tape.reconcile("dark", day, bounds)
     tape.apply_persisted_nbbo()
     tape.hydrate_ocim01_quotes()
+    _restore_saved_option_quotes(tape, day)
+    _restore_saved_option_labels(tape, day)
+    _collapse_second_twins(tape)
     tape.combine()
+    tape.persist_reconciled()
     class _Sync:
         def map(self, fn, rows):
             return [fn(r) for r in rows]
@@ -1393,30 +1539,1238 @@ def _scratch_history_tape(source, day: str):
     return tape
 
 
+def _history_file_stamp(day: str) -> tuple:
+    """Past-day cache key: archive and index mtimes. A changed file rebuilds."""
+    parts = []
+    roots = [ROOT / "data" / "live_window" / "index"]
+    data = os.environ.get("SQRC_KANPAN_DATA", "").strip()
+    if data:
+        roots.append(Path(data) / "index")
+    for folder in roots:
+        if not folder.is_dir():
+            continue
+        for path in sorted(folder.glob("*.sqlite")):
+            try:
+                st = path.stat()
+                parts.append((str(path), st.st_mtime_ns, st.st_size))
+            except OSError:
+                pass
+    for box in ("option_trades", "darkpool_trades"):
+        for folder in (ROOT / "data" / box, ROOT / box):
+            path = folder / f"{day}.csv"
+            try:
+                st = path.stat()
+                parts.append((str(path), st.st_mtime_ns, st.st_size))
+            except OSError:
+                pass
+    data_root = Path(data) if data else (ROOT / "data" / "live_window")
+    for folder_name in ("dark", "nbbo"):
+        path = data_root / folder_name / f"{day}.jsonl"
+        try:
+            st = path.stat()
+            parts.append((str(path), st.st_mtime_ns, st.st_size))
+        except OSError:
+            pass
+    snap = data_root / "compute" / "snapshot.json"
+    try:
+        st = snap.stat()
+        parts.append((str(snap), st.st_mtime_ns, st.st_size))
+    except OSError:
+        pass
+    parts.append(("labels", _HISTORY_LABEL_CACHE))
+    return tuple(parts)
+
+
+_hist_fill_lock = threading.Lock()
+_hist_filling: set[str] = set()
+_hist_fill_gen = 0
+
+
+def _history_partial(day: str) -> dict:
+    return {
+        "history": True, "history_day": day, "day": day, "filling": True,
+        "options": [], "dark": [], "option_count": 0, "dark_count": 0,
+        "status": "正在后台补齐这一天，先返回已有缓存",
+    }
+
+
+def _history_log(message: str) -> None:
+    try:
+        data = os.environ.get("SQRC_KANPAN_DATA", "").strip()
+        folder = Path(data) / "health" if data else (ROOT / "data" / "live_window" / "health")
+        folder.mkdir(parents=True, exist_ok=True)
+        with (folder / "history-fill.log").open("a", encoding="utf-8") as fh:
+            fh.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} {message}\n")
+    except Exception:
+        pass
+
+
+_data_fallback_bytes: bytes | None = None
+_data_fallback_gzip: bytes | None = None
+_data_fallback_day = ""
+_data_fallback_ready = False
+_data_snapshot_gzip: bytes | None = None
+_gzip_lock = threading.Lock()
+_gzip_cache: dict[int, tuple[bytes, bytes]] = {}
+
+
+def _gzip_bytes(body: bytes) -> bytes:
+    """Compress once. Concurrent /data readers share the same packed bytes."""
+    key = id(body)
+    hit = _gzip_cache.get(key)
+    if hit is not None and hit[0] is body:
+        return hit[1]
+    with _gzip_lock:
+        hit = _gzip_cache.get(key)
+        if hit is not None and hit[0] is body:
+            return hit[1]
+        packed = gzip.compress(body, 1)
+        if len(_gzip_cache) > 8:
+            _gzip_cache.clear()
+        _gzip_cache[key] = (body, packed)
+        return packed
+
+
+def _order_dup_key(row: dict) -> tuple:
+    """Same print only when contract, nanosecond, price, and size all match."""
+    legs = row.get("legs") or []
+    ns = row.get("ns")
+    key = tuple(
+        (
+            str(leg.get("symbol") or ""),
+            ns,
+            leg.get("price"),
+            int(float(leg.get("size") or 0)),
+        )
+        for leg in legs
+    )
+    return key or (str(row.get("ticker") or ""), ns, row.get("money"))
+
+
+def _duplicate_order_count(orders: list) -> int:
+    seen = set()
+    dup = 0
+    for row in orders or []:
+        if not isinstance(row, dict):
+            continue
+        key = _order_dup_key(row)
+        if key in seen:
+            dup += 1
+        else:
+            seen.add(key)
+    return dup
+
+
+_HISTORY_LABEL_CACHE = "saved-labels-3"
+_RESOLVED_OPTION_LABELS = {"BULL", "BEAR", "NEUT"}
+_LABEL_MATCH_NS = 1_000_000_000
+_SAVED_COVER_NS = 2_000_000_000
+_SAVED_INDEX_CACHE: dict = {}
+
+
+def _kanpan_data_root() -> Path:
+    env = os.environ.get("SQRC_KANPAN_DATA", "").strip()
+    return Path(env) if env else (ROOT / "data" / "live_window")
+
+
+def _option_label_badge(row: dict) -> str:
+    flow = row.get("flow") if isinstance(row.get("flow"), dict) else {}
+    for raw in (flow.get("badge"), row.get("direction"), row.get("ocim_direction")):
+        text = str(raw or "").upper()
+        if text in _RESOLVED_OPTION_LABELS:
+            return text
+    return "?"
+
+
+def _norm_option_symbol(value) -> str:
+    text = str(value or "").strip().upper().replace(" ", "")
+    if text.startswith("O:"):
+        text = text[2:]
+    return text
+
+
+def _as_trade_ns(value) -> int:
+    """Accept ns, µs, ms, or seconds. History and the saved index do not share one unit."""
+    try:
+        if isinstance(value, bool):
+            return 0
+        if isinstance(value, int):
+            raw = value
+        elif isinstance(value, str) and value.strip().lstrip("-").isdigit():
+            raw = int(value.strip())
+        else:
+            # Float loses nanoseconds above 2^53. Only use it for non-integer stamps.
+            raw = int(value)
+    except (TypeError, ValueError):
+        return 0
+    if raw <= 0:
+        return 0
+    if raw < 10**11:
+        return raw * 1_000_000_000
+    if raw < 10**14:
+        return raw * 1_000_000
+    if raw < 10**17:
+        return raw * 1_000
+    return raw
+
+
+def _trade_day_of(ns: int) -> str:
+    if not ns:
+        return ""
+    try:
+        from datetime import datetime
+        from zoneinfo import ZoneInfo
+        return datetime.fromtimestamp(ns / 1_000_000_000, ZoneInfo("America/New_York")).strftime("%Y-%m-%d")
+    except (OverflowError, OSError, ValueError):
+        return ""
+
+
+def _option_trade_id(row: dict, leg: dict | None = None) -> str:
+    leg = leg or {}
+    for raw in (row.get("trade_id"), row.get("i"), leg.get("trade_id"), row.get("event_key")):
+        text = str(raw or "").strip()
+        if text and text not in {"0", "None"}:
+            # event_key is only a trade id when it is the bare id, not a joined key.
+            if raw is row.get("event_key") and "|" in text:
+                continue
+            return text
+    return ""
+
+
+def _normalize_saved_option(row: dict, day: str = "") -> dict | None:
+    """One already-seen large order. Display rows keep the contract on the leg."""
+    if not isinstance(row, dict):
+        return None
+    leg = {}
+    legs = row.get("legs")
+    if isinstance(legs, list) and legs and isinstance(legs[0], dict):
+        leg = legs[0]
+    symbol = _norm_option_symbol(
+        row.get("symbol") or row.get("contract") or leg.get("symbol") or row.get("name_en") or ""
+    )
+    ns = _as_trade_ns(row.get("ns") or row.get("ts_ns") or row.get("execution_ts") or leg.get("ns") or 0)
+    if not ns and day and row.get("time"):
+        ns = _as_trade_ns(0)
+        try:
+            from datetime import datetime
+            from zoneinfo import ZoneInfo
+            stamp = datetime.strptime(f"{day[:10]} {str(row.get('time'))[:8]}", "%Y-%m-%d %H:%M:%S")
+            ns = int(stamp.replace(tzinfo=ZoneInfo("America/New_York")).timestamp() * 1_000_000_000)
+        except ValueError:
+            ns = 0
+    try:
+        price_raw = row.get("price") if row.get("price") is not None else leg.get("price")
+        size_raw = row.get("size") if row.get("size") is not None else leg.get("size")
+        if size_raw is None:
+            size_raw = row.get("qty") if row.get("qty") is not None else leg.get("qty")
+        price = round(float(price_raw or 0), 2)
+        size = int(float(size_raw or 0))
+    except (TypeError, ValueError):
+        return None
+    if not symbol or not ns or size <= 0:
+        return None
+    bid = row.get("bid") if row.get("bid") is not None else leg.get("bid")
+    ask = row.get("ask") if row.get("ask") is not None else leg.get("ask")
+    quote_ts = row.get("quote_ts") if row.get("quote_ts") is not None else leg.get("quote_ts")
+    quote_ns = _as_trade_ns(quote_ts) if quote_ts not in (None, "") else None
+    quote_ok = False
+    try:
+        quote_ok = bool(lt.nbbo.quote_valid_for_direction(bid, ask, quote_ns, ns))
+    except Exception:
+        quote_ok = False
+    flow = row.get("flow") if isinstance(row.get("flow"), dict) else {}
+    return {
+        "symbol": symbol,
+        "ns": ns,
+        "price": price,
+        "size": size,
+        "bid": bid,
+        "ask": ask,
+        "quote_ts": quote_ns,
+        "quote_ok": quote_ok,
+        "badge": _option_label_badge(row),
+        "side": row.get("side") or "",
+        "reason": row.get("reason") or row.get("ocim_reason") or "",
+        "nbbo_pos": flow.get("nbbo_pos", row.get("nbbo_pos")),
+        "right": row.get("right") or leg.get("right") or "",
+        "trade_id": _option_trade_id(row, leg),
+        "day": _trade_day_of(ns),
+    }
+
+
+def _prefer_saved_option(old: dict | None, new: dict) -> dict:
+    if old is None:
+        return new
+    old_ok = old.get("badge") in _RESOLVED_OPTION_LABELS
+    new_ok = new.get("badge") in _RESOLVED_OPTION_LABELS
+    if new_ok and not old_ok:
+        return new
+    if old_ok and not new_ok:
+        return old
+    if new.get("quote_ok") and not old.get("quote_ok"):
+        return new
+    return old
+
+
+def _saved_option_label_index(day: str) -> dict:
+    """Labels the live window already resolved.
+
+    On the PC the 12/31 labels were carried into the Saturday process index
+    index/2027-01-02.sqlite and the compute snapshot. index/2026-12-31.sqlite
+    can hold the same prints with every direction still ?.
+    """
+    day = str(day or "")[:10]
+    stamp = _history_file_stamp(day)
+    cached = _SAVED_INDEX_CACHE.get(day)
+    if cached and cached[0] == stamp:
+        return cached[1]
+    data = _kanpan_data_root()
+    rows: list[dict] = []
+    by_id: dict[str, dict] = {}
+
+    def add(row: dict | None) -> None:
+        item = _normalize_saved_option(row, day) if row else None
+        if item is None or item.get("day") != day:
+            return
+        rows.append(item)
+        tid = item.get("trade_id") or ""
+        if tid:
+            by_id[tid] = _prefer_saved_option(by_id.get(tid), item)
+
+    try:
+        tape_nbbo = data / "nbbo"
+        from quant_lab.live_nbbo import load_records
+        for rec in load_records(tape_nbbo / f"{day}.jsonl").values():
+            add(rec)
+    except Exception:
+        pass
+    spool = data / "spool" / day / "events.jsonl"
+    if spool.is_file():
+        try:
+            for line in spool.read_text(encoding="utf-8").splitlines():
+                if not line.strip():
+                    continue
+                rec = json.loads(line)
+                if isinstance(rec, dict) and rec.get("kind") != "dark":
+                    add(rec)
+        except Exception:
+            pass
+    snap_path = data / "compute" / "snapshot.json"
+    if snap_path.is_file():
+        try:
+            snap = json.loads(snap_path.read_text(encoding="utf-8"))
+        except Exception:
+            snap = {}
+        for rec in snap.get("options") or []:
+            add(rec)
+    index_dir = data / "index"
+    if index_dir.is_dir():
+        from quant_lab.kanpan_store import connect
+        for path in sorted(index_dir.glob("*.sqlite")):
+            conn = None
+            try:
+                conn = connect(path.stem, data)
+                for payload, bid, ask, quote_ts, direction in conn.execute(
+                    "SELECT payload, bid, ask, quote_ts, direction FROM option_large"
+                ):
+                    rec = json.loads(payload)
+                    if not isinstance(rec, dict):
+                        continue
+                    if rec.get("bid") is None and bid is not None:
+                        rec["bid"] = bid
+                    if rec.get("ask") is None and ask is not None:
+                        rec["ask"] = ask
+                    if rec.get("quote_ts") is None and quote_ts is not None:
+                        rec["quote_ts"] = quote_ts
+                    if _option_label_badge(rec) == "?" and str(direction or "").upper() in _RESOLVED_OPTION_LABELS:
+                        rec["direction"] = direction
+                    add(rec)
+            except Exception:
+                pass
+            finally:
+                if conn is not None:
+                    try:
+                        conn.close()
+                    except Exception:
+                        pass
+    by_symbol: dict[str, list] = {}
+    for item in rows:
+        by_symbol.setdefault(item["symbol"], []).append(item)
+    for symbol, group in by_symbol.items():
+        group.sort(key=lambda item: int(item.get("ns") or 0))
+        by_symbol[symbol] = group
+    built = {"rows": rows, "by_id": by_id, "by_symbol": by_symbol}
+    _SAVED_INDEX_CACHE[day] = (stamp, built)
+    return built
+
+
+def _match_saved_option(index: dict, symbol: str, ns: int, price: float, size: int, trade_id: str = "") -> dict | None:
+    """Trade id first, then symbol + size + cent price + time within one second."""
+    if not isinstance(index, dict):
+        return None
+    tid = str(trade_id or "").strip()
+    if tid:
+        hit = (index.get("by_id") or {}).get(tid)
+        if hit is not None:
+            return hit
+    want_symbol = _norm_option_symbol(symbol)
+    want_ns = _as_trade_ns(ns)
+    try:
+        want_price = round(float(price), 2)
+        want_size = int(float(size))
+    except (TypeError, ValueError):
+        return None
+    if not want_symbol or not want_ns or want_size <= 0:
+        return None
+    best = None
+    best_delta = None
+    group = (index.get("by_symbol") or {}).get(want_symbol) or []
+    stamps = [int(item.get("ns") or 0) for item in group]
+    left = bisect.bisect_left(stamps, want_ns - _LABEL_MATCH_NS)
+    right = bisect.bisect_right(stamps, want_ns + _LABEL_MATCH_NS)
+    for item in group[left:right]:
+        if item.get("size") != want_size or item.get("price") != want_price:
+            continue
+        delta = abs(int(item.get("ns") or 0) - want_ns)
+        if best is None:
+            best, best_delta = item, delta
+            continue
+        item_ok = item.get("badge") in _RESOLVED_OPTION_LABELS
+        best_ok = best.get("badge") in _RESOLVED_OPTION_LABELS
+        if item_ok and not best_ok:
+            best, best_delta = item, delta
+        elif item_ok == best_ok and delta < best_delta:
+            best, best_delta = item, delta
+        elif item_ok == best_ok and delta == best_delta:
+            best = _prefer_saved_option(best, item)
+    return best
+
+
+def _restore_saved_option_labels(tape, day: str) -> int:
+    """Put a previously resolved label back on the history print before recompute."""
+    index = _saved_option_label_index(day)
+    if not index:
+        return 0
+    restored = 0
+    for row in tape.options.all():
+        try:
+            symbol = str(row.get("symbol") or "")
+            ns = int(row.get("ns") or 0)
+            price = round(float(row.get("price") or 0), 2)
+            size = int(float(row.get("size") or 0))
+        except (TypeError, ValueError):
+            continue
+        saved = _match_saved_option(index, symbol, ns, price, size, str(row.get("trade_id") or ""))
+        if not saved:
+            continue
+        if saved.get("quote_ok"):
+            saved_ns = int(saved["ns"])
+            if saved_ns != ns and ns % 1_000_000_000 == 0:
+                row["ns"] = saved_ns
+            row["q"] = [float(saved["bid"]), float(saved["ask"]), int(saved["quote_ts"])]
+            row["quote_ts"] = int(saved["quote_ts"])
+            tape.judge(row)
+        if saved.get("badge") in _RESOLVED_OPTION_LABELS:
+            row["saved_direction"] = saved["badge"]
+            row["saved_reason"] = saved.get("reason") or ""
+            row["saved_nbbo_pos"] = saved.get("nbbo_pos")
+            if saved.get("side"):
+                row["side"] = saved["side"]
+            restored += 1
+    if restored:
+        tape.options.changed += 1
+    return restored
+
+
+def _apply_saved_option_labels(orders: list[dict], day: str) -> list[dict]:
+    """History badges follow the saved label. Unseen backfill stays ?."""
+    index = _saved_option_label_index(day)
+    out = []
+    for row in orders:
+        item = dict(row)
+        leg = (item.get("legs") or [{}])[0] if item.get("legs") else {}
+        if not isinstance(leg, dict):
+            leg = {}
+        try:
+            symbol = str(leg.get("symbol") or item.get("symbol") or "")
+            ns = int(item.get("ns") or leg.get("ns") or 0)
+            price = round(float(leg.get("price") if leg.get("price") is not None else item.get("price") or 0), 2)
+            size = int(float(leg.get("size") if leg.get("size") is not None else item.get("size") or 0))
+        except (TypeError, ValueError):
+            if _option_label_badge(item) not in _RESOLVED_OPTION_LABELS and not item.get("reason"):
+                item["reason"] = "盘后补录，无报价"
+            out.append(item)
+            continue
+        trade_id = str(item.get("trade_id") or leg.get("trade_id") or "")
+        saved = _match_saved_option(index, symbol, ns, price, size, trade_id) if symbol and ns else None
+        badge = _option_label_badge(item)
+        if saved and saved.get("badge") in _RESOLVED_OPTION_LABELS:
+            item = _stamp_saved_option_label(item, saved)
+        elif badge not in _RESOLVED_OPTION_LABELS:
+            if saved is None:
+                item["reason"] = "盘后补录，无报价"
+            elif not item.get("reason"):
+                item["reason"] = saved.get("reason") or "没有成交当时的报价"
+        if _option_label_badge(item) not in _RESOLVED_OPTION_LABELS and not item.get("reason"):
+            item["reason"] = "没有成交当时的报价"
+        out.append(item)
+    return out
+
+
+def _stamp_saved_option_label(row: dict, saved: dict) -> dict:
+    item = dict(row)
+    legs = [dict(leg) if isinstance(leg, dict) else leg for leg in (item.get("legs") or [])]
+    if saved.get("quote_ok") and legs and isinstance(legs[0], dict):
+        legs[0]["bid"] = saved.get("bid")
+        legs[0]["ask"] = saved.get("ask")
+        legs[0]["quote_ts"] = saved.get("quote_ts")
+        if int(saved.get("ns") or 0):
+            legs[0]["ns"] = int(saved["ns"])
+            item["ns"] = int(saved["ns"])
+        item["bid"] = saved.get("bid")
+        item["ask"] = saved.get("ask")
+        item["quote_ts"] = saved.get("quote_ts")
+    item["legs"] = legs
+    badge = saved["badge"]
+    item["direction"] = badge
+    item["ocim_direction"] = badge
+    item["side"] = saved.get("side") or {"BULL": "bull", "BEAR": "bear", "NEUT": "pin"}.get(badge, item.get("side"))
+    if saved.get("reason"):
+        item["reason"] = saved["reason"]
+    flow = dict(item.get("flow") or {})
+    flow["badge"] = badge
+    flow["tier"] = {"BULL": "bull", "BEAR": "bear", "NEUT": "neut"}.get(badge, "unk")
+    if saved.get("nbbo_pos") is not None:
+        flow["nbbo_pos"] = saved.get("nbbo_pos")
+    item["flow"] = flow
+    item["label_source"] = "saved"
+    if saved.get("trade_id"):
+        item["trade_id"] = saved["trade_id"]
+    return item
+
+
+def _saved_window(index: dict, symbol: str, ns: int, window_ns: int) -> list[dict]:
+    group = (index.get("by_symbol") or {}).get(_norm_option_symbol(symbol)) or []
+    if not group:
+        return []
+    stamps = [int(item.get("ns") or 0) for item in group]
+    left = bisect.bisect_left(stamps, ns - window_ns)
+    right = bisect.bisect_right(stamps, ns + window_ns)
+    return group[left:right]
+
+
+def _collapse_saved_rows(rows: list[dict]) -> list[dict]:
+    """One saved print per trade. A labeled copy wins over a ? copy."""
+    chosen: dict[tuple, dict] = {}
+    order: list[tuple] = []
+    for item in rows:
+        tid = str(item.get("trade_id") or "")
+        key = ("id", tid) if tid else ("leg", item["symbol"], item["ns"], item["price"], item["size"])
+        if key not in chosen:
+            order.append(key)
+            chosen[key] = item
+        else:
+            chosen[key] = _prefer_saved_option(chosen[key], item)
+    collapsed = [chosen[key] for key in order]
+    # A whole-second copy of a millisecond print is the same trade.
+    groups: dict[tuple, list] = {}
+    for item in collapsed:
+        groups.setdefault((item["symbol"], item["ns"] // 1_000_000_000, item["price"], item["size"]), []).append(item)
+    drop = set()
+    for group in groups.values():
+        precise = [item for item in group if int(item["ns"]) % 1_000_000_000]
+        whole = [item for item in group if int(item["ns"]) % 1_000_000_000 == 0]
+        if precise and whole:
+            for item in whole:
+                drop.add(id(item))
+    return [item for item in collapsed if id(item) not in drop]
+
+
+def _display_saved_option(item: dict, seq: int) -> dict:
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    from quant_lab.kanpan_direction import classify_option
+    from quant_lab.live_monitor import option_underlying
+    from quant_lab.live_nbbo import parse_occ_contract
+
+    symbol = item["symbol"]
+    parsed = parse_occ_contract(symbol) or {}
+    ns = int(item["ns"])
+    price = float(item["price"])
+    size = int(item["size"])
+    badge = item.get("badge") or "?"
+    if badge not in _RESOLVED_OPTION_LABELS and item.get("quote_ok"):
+        got = classify_option({
+            "symbol": symbol, "right": item.get("right") or parsed.get("right") or "",
+            "price": price, "size": size, "bid": item.get("bid"), "ask": item.get("ask"),
+            "quote_ts": item.get("quote_ts"), "ns": ns,
+        })
+        badge = got.get("direction") or "?"
+        item = item | {"side": got.get("side") or item.get("side"), "nbbo_pos": got.get("nbbo_pos")}
+    when = datetime.fromtimestamp(ns / 1_000_000_000, ZoneInfo("America/New_York")).strftime("%H:%M:%S")
+    expiry = parsed.get("expiry")
+    exp = expiry.isoformat() if expiry else ""
+    leg = {
+        "symbol": symbol,
+        "right": item.get("right") or parsed.get("right") or "",
+        "strike": parsed.get("strike"),
+        "exp": exp,
+        "price": price,
+        "size": size,
+        "bid": item.get("bid"),
+        "ask": item.get("ask"),
+        "quote_ts": item.get("quote_ts"),
+        "ns": ns,
+    }
+    reason = ""
+    if badge not in _RESOLVED_OPTION_LABELS:
+        reason = item.get("reason") or "没有成交当时的报价"
+    ticker = option_underlying(symbol) or symbol
+    return {
+        "id": seq,
+        "ns": ns,
+        "time": when,
+        "ticker": ticker,
+        "name": symbol,
+        "name_en": symbol,
+        "lean": "",
+        "side": item.get("side") or "",
+        "multi": False,
+        "money": round(price * size * 100.0, 2),
+        "ultra": 1 if price * size * 100.0 >= 10_000_000 else 0,
+        "legs": [leg],
+        "bid": item.get("bid"),
+        "ask": item.get("ask"),
+        "quote_ts": item.get("quote_ts"),
+        "direction": badge,
+        "ocim_direction": badge if badge in _RESOLVED_OPTION_LABELS else "UNKNOWN",
+        "flow": {
+            "tier": {"BULL": "bull", "BEAR": "bear", "NEUT": "neut"}.get(badge, "unk"),
+            "badge": badge if badge in _RESOLVED_OPTION_LABELS else "?",
+            "nbbo_pos": item.get("nbbo_pos"),
+        },
+        "reason": reason,
+        "trade_id": item.get("trade_id") or "",
+        "label_source": "saved",
+        "line": symbol,
+    }
+
+
+def _archive_order_fields(order: dict) -> tuple[str, int, float, int] | None:
+    leg = (order.get("legs") or [{}])[0] if order.get("legs") else {}
+    if not isinstance(leg, dict):
+        leg = {}
+    try:
+        symbol = _norm_option_symbol(leg.get("symbol") or order.get("symbol") or order.get("name_en") or "")
+        ns = _as_trade_ns(order.get("ns") or leg.get("ns") or 0)
+        price = round(float(leg.get("price") if leg.get("price") is not None else order.get("price") or 0), 2)
+        size = int(float(leg.get("size") if leg.get("size") is not None else order.get("size") or 0))
+    except (TypeError, ValueError):
+        return None
+    if not symbol or not ns or size <= 0:
+        return None
+    return symbol, ns, price, size
+
+
+def _archive_has_saved_counterpart(index: dict, order: dict) -> bool:
+    fields = _archive_order_fields(order)
+    if fields is None:
+        return False
+    symbol, ns, price, size = fields
+    window = _saved_window(index, symbol, ns, _SAVED_COVER_NS)
+    if not window:
+        return False
+    if any(int(item.get("size") or 0) == size for item in window):
+        return True
+    if sum(int(item.get("size") or 0) for item in window) == size:
+        return True
+    if any(item.get("price") == price for item in window):
+        return True
+    return False
+
+
+def _dedupe_option_legs(orders: list[dict]) -> list[dict]:
+    """A leg identity may appear in only one displayed order."""
+    seen = set()
+    out = []
+    for order in orders:
+        legs = []
+        for leg in order.get("legs") or []:
+            if not isinstance(leg, dict):
+                continue
+            try:
+                key = (
+                    _norm_option_symbol(leg.get("symbol") or ""),
+                    _as_trade_ns(leg.get("ns") or order.get("ns") or 0),
+                    round(float(leg.get("price") or 0), 2),
+                    int(float(leg.get("size") or 0)),
+                )
+            except (TypeError, ValueError):
+                continue
+            if key in seen:
+                continue
+            seen.add(key)
+            legs.append(leg)
+        if not legs:
+            continue
+        item = dict(order)
+        item["legs"] = legs
+        out.append(item)
+    return out
+
+
+def _history_orders_from_saved(archive_orders: list[dict], day: str) -> list[dict]:
+    """Show saved live orders for the covered part of the day. Archive only fills gaps."""
+    index = _saved_option_label_index(day)
+    saved_rows = _collapse_saved_rows(list(index.get("rows") or []))
+    if not saved_rows:
+        filled = []
+        for order in archive_orders:
+            item = dict(order)
+            if _option_label_badge(item) not in _RESOLVED_OPTION_LABELS and not item.get("reason"):
+                item["reason"] = "盘后补录，无报价"
+            filled.append(item)
+        return _dedupe_option_legs(filled)
+    # Rebuild the lookup from the collapsed rows so a ? duplicate cannot hide a label.
+    by_symbol: dict[str, list] = {}
+    for item in saved_rows:
+        by_symbol.setdefault(item["symbol"], []).append(item)
+    for group in by_symbol.values():
+        group.sort(key=lambda item: int(item.get("ns") or 0))
+    cover = {"rows": saved_rows, "by_symbol": by_symbol, "by_id": index.get("by_id") or {}}
+    last_saved = max(int(item["ns"]) for item in saved_rows)
+    shown = [_display_saved_option(item, seq) for seq, item in enumerate(saved_rows, start=1)]
+    next_id = len(shown) + 1
+    for order in archive_orders:
+        fields = _archive_order_fields(order)
+        if fields is None:
+            continue
+        _symbol, ns, _price, _size = fields
+        if ns <= last_saved and _archive_has_saved_counterpart(cover, order):
+            continue
+        item = dict(order)
+        item["id"] = next_id
+        next_id += 1
+        if _option_label_badge(item) not in _RESOLVED_OPTION_LABELS:
+            item["reason"] = "盘后补录，无报价"
+        shown.append(item)
+    shown = _dedupe_option_legs(shown)
+    shown.sort(key=lambda row: (-int(row.get("ns") or 0), -int(row.get("id") or 0)))
+    return shown
+
+
+def _restore_saved_option_quotes(tape, day: str) -> int:
+    """Copy causal quotes from the saved nbbo sidecars onto history prints.
+
+    Archive rows are often stamped to the whole second. The saved large-order
+    row keeps the millisecond time and the quote that the compute snapshot used.
+    """
+    saved = list((getattr(tape, "persisted_nbbo", None) or {}).values())
+    if not saved:
+        try:
+            tape.load_nbbo_sidecar(day)
+        except Exception:
+            saved = []
+        else:
+            saved = list((getattr(tape, "persisted_nbbo", None) or {}).values())
+    # The live label store still has the quote the snapshot used, even when the
+    # raw nbbo sidecar was deleted.
+    seen_saved = set()
+    for rec in (_saved_option_label_index(day).get("rows") or []):
+        if not isinstance(rec, dict) or not rec.get("quote_ok"):
+            continue
+        mark = (rec.get("symbol"), rec.get("ns"), rec.get("price"), rec.get("size"))
+        if mark in seen_saved:
+            continue
+        seen_saved.add(mark)
+        saved.append(rec)
+    by_exact = {}
+    by_second = {}
+    for rec in saved:
+        try:
+            symbol = str(rec.get("symbol") or "")
+            ns = int(rec.get("ns") or 0)
+            price = round(float(rec.get("price") or 0), 4)
+            size = int(float(rec.get("size") or 0))
+        except (TypeError, ValueError):
+            continue
+        if not symbol or not ns:
+            continue
+        by_exact[(symbol, ns, price, size)] = rec
+        by_second.setdefault((symbol, ns // 1_000_000_000, price, size), []).append(rec)
+    restored = 0
+    for row in tape.options.all():
+        try:
+            symbol = str(row.get("symbol") or "")
+            ns = int(row.get("ns") or 0)
+            price = round(float(row.get("price") or 0), 4)
+            size = int(float(row.get("size") or 0))
+        except (TypeError, ValueError):
+            continue
+        if lt.nbbo.quote_valid_for_direction((row.get("q") or [None, None, None])[0], (row.get("q") or [None, None])[1], (row.get("q") or [None, None, None])[2] if len(row.get("q") or []) > 2 else None, ns):
+            continue
+        rec = by_exact.get((symbol, ns, price, size))
+        if rec is None:
+            group = by_second.get((symbol, ns // 1_000_000_000, price, size)) or []
+            rec = group[0] if len(group) == 1 else None
+        if not rec:
+            continue
+        try:
+            bid, ask, q_ns = float(rec["bid"]), float(rec["ask"]), int(rec["quote_ts"])
+            saved_ns = int(rec.get("ns") or ns)
+        except (KeyError, TypeError, ValueError):
+            continue
+        trade_ns = saved_ns if lt.nbbo.quote_valid_for_direction(bid, ask, q_ns, saved_ns) else ns
+        if not lt.nbbo.quote_valid_for_direction(bid, ask, q_ns, trade_ns):
+            continue
+        if trade_ns != ns and ns % 1_000_000_000 == 0:
+            row["ns"] = trade_ns
+        row["q"] = [bid, ask, q_ns]
+        row["quote_ts"] = q_ns
+        if rec.get("quote_source"):
+            row["quote_source"] = rec.get("quote_source")
+        tape.judge(row)
+        restored += 1
+    if restored:
+        tape.options.changed += 1
+    return restored
+
+
+def _collapse_second_twins(tape) -> int:
+    """Drop a whole-second archive twin when the same print already has milliseconds."""
+    groups: dict[tuple, list] = {}
+    for row in tape.options.all():
+        try:
+            ns = int(row.get("ns") or 0)
+            key = (
+                str(row.get("symbol") or ""),
+                ns // 1_000_000_000,
+                round(float(row.get("price") or 0), 4),
+                int(float(row.get("size") or 0)),
+            )
+        except (TypeError, ValueError):
+            continue
+        groups.setdefault(key, []).append(row)
+    drop_ids = set()
+    for group in groups.values():
+        precise = [row for row in group if int(row.get("ns") or 0) % 1_000_000_000]
+        whole = [row for row in group if int(row.get("ns") or 0) % 1_000_000_000 == 0]
+        if not precise or not whole:
+            continue
+        precise_ids = {str(row.get("trade_id") or "") for row in precise if row.get("trade_id")}
+        for row in whole:
+            trade_id = str(row.get("trade_id") or "")
+            # Distinct trade ids are separate prints, even in the same second.
+            if trade_id and precise_ids and trade_id not in precise_ids:
+                continue
+            drop_ids.add(row.get("id"))
+    if not drop_ids:
+        return 0
+    return tape.options.drop_matching(lambda row: row.get("id") in drop_ids)
+
+
+def _kanpan_now():
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    return datetime.now(ZoneInfo("America/New_York"))
+
+
+def _kanpan_calendar_today() -> str:
+    return _kanpan_now().strftime("%Y-%m-%d")
+
+
+def _last_completed_trading_day() -> str:
+    """Last NYSE session that has already closed. Skips weekends and holidays such as 2027-01-01."""
+    from quant_lab.m01_m02_report import last_completed_trading_day
+    return last_completed_trading_day(_kanpan_now()).isoformat()
+
+
+def _is_trading_day(day: str) -> bool:
+    from datetime import datetime
+    from quant_lab.m01_m02_report import _is_trading_day as trading
+    try:
+        return bool(trading(datetime.strptime(day, "%Y-%m-%d").date()))
+    except Exception:
+        return False
+
+
+def _kanpan_session_open(day: str) -> bool:
+    try:
+        from quant_lab.kanpan_compute import _session_closed
+        return not _session_closed(day)
+    except Exception:
+        return False
+
+
+def _local_data_days() -> list[str]:
+    data = Path(os.environ["SQRC_KANPAN_DATA"]) if os.environ.get("SQRC_KANPAN_DATA", "").strip() else (ROOT / "data" / "live_window")
+    found: set[str] = set()
+    for name in ("index", "dark", "nbbo"):
+        folder = data / name
+        if not folder.is_dir():
+            continue
+        for path in folder.iterdir():
+            stamp = path.stem[:10] if path.suffix else path.name[:10]
+            if DAY_RE.fullmatch(stamp):
+                found.add(stamp)
+    return sorted(found, reverse=True)
+
+
+def _display_history_day(source) -> str:
+    """Closed-day page day. Does not require compute to have written option_fallback_day."""
+    # Replay and the monolith keep serving the process day. A Saturday clock
+    # must not replace a live replay or a demo page with yesterday's history.
+    if not getattr(source, "split_snapshot", False):
+        return ""
+    if os.environ.get("SQRC_KANPAN_REPLAY", "").strip() == "1":
+        return ""
+    if os.environ.get("SQRC_KANPAN_DEMO", "").strip() == "1":
+        return ""
+    proc = str(getattr(source, "day", "") or "")[:10]
+    cal = _kanpan_calendar_today()
+    snap = getattr(source, "_snap", None) or {}
+    if proc and proc == cal and _kanpan_session_open(proc):
+        return ""
+    # Weekends and holidays, including 2027-01-01, are not a completed session.
+    # The default page must use the same day as /api/history for that session.
+    if not _is_trading_day(cal) or (proc and proc == cal and not _kanpan_session_open(proc)):
+        return _last_completed_trading_day()
+    marked = _source_fallback_day(source)
+    if marked and _is_trading_day(marked):
+        return marked
+    if proc and _is_trading_day(proc) and not _kanpan_session_open(proc):
+        return proc
+    return ""
+
+
+def _source_fallback_day(source) -> str:
+    refresh = getattr(source, "refresh", None)
+    if callable(refresh):
+        try:
+            refresh()
+        except Exception:
+            pass
+    snap = getattr(source, "_snap", None) or {}
+    day = str(snap.get("option_fallback_day") or snap.get("dark_fallback_day") or "")[:10]
+    if DAY_RE.fullmatch(day or ""):
+        return day
+    body = _data_snapshot or b""
+    for marker in (b'"option_fallback_day":"', b'"dark_fallback_day":"'):
+        at = body.find(marker)
+        if at < 0:
+            continue
+        start = at + len(marker)
+        got = body[start:start + 10].decode("ascii", "ignore")
+        if DAY_RE.fullmatch(got):
+            return got
+    return ""
+
+
+def _publish_fallback_data(day: str, payload: dict) -> None:
+    """Prebuild the closed-day /data body so requests do not parse or gzip-rebuild JSON."""
+    global _data_fallback_bytes, _data_fallback_gzip, _data_fallback_day, _data_fallback_ready
+    served = dict(payload)
+    served["option_fallback_day"] = day
+    served["dark_fallback_day"] = day
+    served["history"] = False
+    served["option_count"] = len(served.get("options") or [])
+    served["dark_count"] = len(served.get("dark") or [])
+    body = json.dumps(served, ensure_ascii=False, separators=(",", ":")).encode()
+    _data_fallback_bytes = body
+    _data_fallback_gzip = _gzip_bytes(body)
+    _data_fallback_day = day
+    _data_fallback_ready = bool(served.get("options") or served.get("dark"))
+
+
+def _history_cache_dir() -> Path:
+    data = Path(os.environ["SQRC_KANPAN_DATA"]) if os.environ.get("SQRC_KANPAN_DATA", "").strip() else (ROOT / "data" / "live_window")
+    folder = data / "health" / "history-cache"
+    folder.mkdir(parents=True, exist_ok=True)
+    return folder
+
+
+def _adopt_history_files(day: str) -> bool:
+    """Load bytes the fill process already wrote. HTTP threads only read the result."""
+    global _data_fallback_bytes, _data_fallback_gzip, _data_fallback_day, _data_fallback_ready
+    folder = _history_cache_dir()
+    done = folder / f"{day}.done"
+    hist = folder / f"{day}.json"
+    data_path = folder / f"{day}.data.json"
+    if not done.is_file() or not hist.is_file():
+        return False
+    try:
+        if done.read_text(encoding="utf-8").strip() != _HISTORY_LABEL_CACHE:
+            return False
+        body = hist.read_bytes()
+        data_body = data_path.read_bytes() if data_path.is_file() else b""
+    except OSError:
+        return False
+    with _hist_lock:
+        _hist_byte_cache[day] = {"stamp": ("file",), "at": time.time(), "code": 200, "body": body, "ready": True}
+    if data_body:
+        try:
+            filled = json.loads(data_body.decode("utf-8"))
+        except Exception:
+            filled = {}
+        # An empty history day must not replace a page that is already showing rows.
+        if filled.get("options") or filled.get("dark"):
+            _data_fallback_bytes = data_body
+            _data_fallback_gzip = _gzip_bytes(data_body)
+            _data_fallback_day = day
+            _data_fallback_ready = True
+    return True
+
+
+def closed_day_data_bytes(source) -> bytes | None:
+    """Serve the finished backfill for the closed-day fallback. Other history days do not replace it."""
+    if not getattr(source, "split_snapshot", False):
+        return None
+    day = _display_history_day(source)
+    if not day:
+        return None
+    if _data_fallback_ready and _data_fallback_bytes and _data_fallback_day == day:
+        return _data_fallback_bytes
+    if _adopt_history_files(day) and _data_fallback_day == day:
+        return _data_fallback_bytes
+    payload = _hist_payload.get(day)
+    if isinstance(payload, dict) and not payload.get("filling") and (payload.get("options") or payload.get("dark")):
+        _publish_fallback_data(day, payload)
+        return _data_fallback_bytes
+    kick_history_fill(source, day)
+    return None
+
+
+def _write_history_files(day: str, body: bytes, payload: dict, folder: Path | None = None) -> None:
+    folder = folder or _history_cache_dir()
+    served = dict(payload)
+    served["option_fallback_day"] = day
+    served["dark_fallback_day"] = day
+    served["history"] = False
+    served["option_count"] = len(served.get("options") or [])
+    served["dark_count"] = len(served.get("dark") or [])
+    data_body = json.dumps(served, ensure_ascii=False, separators=(",", ":")).encode()
+    for name, raw in ((f"{day}.json", body), (f"{day}.data.json", data_body)):
+        path = folder / name
+        tmp = path.with_suffix(path.suffix + ".tmp")
+        tmp.write_bytes(raw)
+        tmp.replace(path)
+    (folder / f"{day}.done").write_text(_HISTORY_LABEL_CACHE, encoding="utf-8")
+
+
+def _history_fill_process() -> bool:
+    return os.environ.get("SQRC_HISTORY_FILL_PROCESS", "").strip() == "1"
+
+
+def _watch_history_file(source, day: str, folder: Path | None = None) -> None:
+    global _data_fallback_bytes, _data_fallback_gzip, _data_fallback_day
+    deadline = time.time() + 180
+    while time.time() < deadline:
+        if _adopt_history_files(day):
+            fallback = _display_history_day(source)
+            if fallback == day and _data_fallback_day != day:
+                data_path = _history_cache_dir() / f"{day}.data.json"
+                if data_path.is_file():
+                    _adopt_history_files(day)
+            _history_log(f"ready {day}")
+            break
+        time.sleep(0.2)
+    with _hist_fill_lock:
+        _hist_filling.discard(day)
+
+
+def kick_history_fill(source, day: str) -> None:
+    """Build one history day off the HTTP thread. Private-archive sync stays here."""
+    day = str(day or "")[:10]
+    with _hist_fill_lock:
+        if day in _hist_filling:
+            return
+        _hist_filling.add(day)
+    if _history_fill_process():
+        data = os.environ.get("SQRC_KANPAN_DATA", "").strip()
+        cmd = [sys.executable, str(ROOT / "scripts" / "live_window.py"), "--history-fill", day]
+        if data:
+            cmd += ["--root", data]
+        log_path = _history_cache_dir() / f"{day}.log"
+        log_fh = log_path.open("ab")
+        subprocess.Popen(cmd, cwd=str(ROOT), stdout=log_fh, stderr=log_fh)
+        _history_log(f"start {day}")
+        threading.Thread(target=_watch_history_file, args=(source, day, _history_cache_dir()), name=f"kanpan-history-watch-{day}", daemon=True).start()
+        return
+
+    gen = _hist_fill_gen
+    cache_folder = _history_cache_dir()
+
+    def run():
+        _history_log(f"start {day}")
+        try:
+            payload = history_payload(source, day)
+            if gen != _hist_fill_gen:
+                _history_log(f"stale {day}")
+                return
+            body = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode()
+            code = 400 if payload.get("error") else 200
+            stamp = _history_file_stamp(day)
+            with _hist_lock:
+                _hist_byte_cache[day] = {"stamp": stamp, "at": time.time(), "code": code, "body": body, "ready": True}
+                _hist_payload[day] = payload
+            options = payload.get("options") or []
+            _history_log(
+                f"done {day} options={len(options)} dark={len(payload.get('dark') or [])} "
+                f"dup_orders={_duplicate_order_count(options)}"
+            )
+            if gen != _hist_fill_gen:
+                _history_log(f"stale {day}")
+                return
+            fallback = _display_history_day(source)
+            if fallback == day and (options or payload.get("dark")):
+                _publish_fallback_data(day, payload)
+            _write_history_files(day, body, payload, cache_folder)
+        except Exception as exc:
+            _history_log(f"error {day} {type(exc).__name__}: {exc}")
+        finally:
+            with _hist_fill_lock:
+                _hist_filling.discard(day)
+
+    threading.Thread(target=run, name=f"kanpan-history-{day}", daemon=True).start()
+
+
+def history_response_bytes(source, day: str) -> tuple[int, bytes]:
+    """Return a cached history day. A miss starts a background fill and does not wait."""
+    day = str(day or "")[:10]
+    if not DAY_RE.fullmatch(day):
+        body = json.dumps({"error": "bad day", "day": day}, ensure_ascii=False).encode()
+        return 400, body
+    split_today = (
+        getattr(source, "split_snapshot", False)
+        and day == str(getattr(source, "day", "") or "")[:10]
+        and _display_history_day(source) != day
+    )
+    stamp = getattr(source, "_mtime", None) if split_today else _history_file_stamp(day)
+    fresh_for = 1.0 if split_today else 3600.0
+
+    def cached():
+        hit = _hist_byte_cache.get(day)
+        if not hit:
+            return None
+        if not split_today and hit.get("ready"):
+            return hit["code"], hit["body"]
+        if hit["stamp"] == stamp and time.time() - float(hit["at"] or 0) < fresh_for:
+            return hit["code"], hit["body"]
+        return None
+
+    with _hist_lock:
+        got = cached()
+        if got is not None:
+            return got
+    if split_today:
+        payload = history_payload(source, day)
+        body = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode()
+        code = 400 if payload.get("error") else 200
+        with _hist_lock:
+            _hist_byte_cache[day] = {"stamp": stamp, "at": time.time(), "code": code, "body": body, "ready": True}
+        return code, body
+    with _hist_lock:
+        ready = _hist_byte_cache.get(day)
+        if ready and ready.get("ready"):
+            return ready["code"], ready["body"]
+    if _adopt_history_files(day):
+        hit = _hist_byte_cache.get(day)
+        if hit and hit.get("ready"):
+            return hit["code"], hit["body"]
+    kick_history_fill(source, day)
+    body = json.dumps(_history_partial(day), ensure_ascii=False, separators=(",", ":")).encode()
+    return 200, body
+
+
+def _index_dark_rows(day: str) -> list[dict]:
+    """Split-mode dark prints live in the sqlite index. History tape only reads jsonl."""
+    from quant_lab.kanpan_store import all_dark_payloads, connect, store_path
+
+    env = os.environ.get("SQRC_KANPAN_DATA", "").strip()
+    data = Path(env) if env else (ROOT / "data" / "live_window")
+    path = data / "index" / f"{str(day)[:10]}.sqlite"
+    if not path.is_file():
+        return []
+    conn = None
+    try:
+        conn = connect(day, None)
+        rows = []
+        for row in all_dark_payloads(conn):
+            item = dict(row)
+            if not item.get("ticker"):
+                item["ticker"] = item.get("symbol") or ""
+            if item.get("ns") is None and item.get("ts_ns") is not None:
+                item["ns"] = item.get("ts_ns")
+            rows.append(item)
+        return rows
+    except Exception:
+        return []
+    finally:
+        if conn is not None:
+            try:
+                conn.close()
+            except Exception:
+                pass
+
+
 def history_payload(source, day: str) -> dict:
     day = str(day or "")[:10]
     if not DAY_RE.fullmatch(day):
         return {"error": "bad day", "day": day}
+    split_today = (
+        getattr(source, "split_snapshot", False)
+        and day == str(getattr(source, "day", "") or "")[:10]
+        and _display_history_day(source) != day
+    )
+    stamp = getattr(source, "_mtime", None) if split_today else None
     with _hist_lock:
         cached = _hist_payload.get(day)
-        if cached is not None:
+        if cached is not None and not split_today:
             return dict(cached)
-    if isinstance(source, Demo) and day == time.strftime("%Y-%m-%d"):
-        state = live_state_payload(source)
+        if split_today and isinstance(cached, dict) and cached.get("_stamp") == stamp and time.time() - float(cached.get("_at") or 0) < 1.0:
+            return dict(cached["payload"])
+    if (isinstance(source, Demo) and day == time.strftime("%Y-%m-%d")) or split_today:
+        state = None
+        if split_today and _data_snapshot:
+            try:
+                state = json.loads(_data_snapshot.decode("utf-8"))
+            except Exception:  # noqa: BLE001
+                state = None
+        if not isinstance(state, dict):
+            state = live_state_payload(source)
         state = state | {"history": True, "history_day": day, "live": False, "option_live": False}
         with _hist_lock:
-            _hist_payload[day] = state
+            _hist_payload[day] = {"_stamp": stamp, "_at": time.time(), "payload": state} if split_today else state
         return dict(state)
     tape = _scratch_history_tape(source, day)
     base = filter_watchlist_state(tape.state())
-    dark_all = [lt.slim_dark(r) for r in tape.dark.all() if str(r.get("ticker") or "").upper() in set(current_watchlist())]
+    allow_dark = set(current_watchlist())
+    dark_rows = list(tape.dark.all())
+    # Holiday /data uses the history cache. Prints that exist only in the sqlite
+    # index must not disappear after that cache is written.
+    if not dark_rows:
+        dark_rows = _index_dark_rows(day)
+        if dark_rows and not (base.get("dark") or []):
+            base = dict(base)
+            base["dark"] = [r for r in dark_rows if str(r.get("ticker") or "").upper() in allow_dark]
+    dark_all = [lt.slim_dark(r) for r in dark_rows if str(r.get("ticker") or "").upper() in allow_dark]
     walls = fv.sanitize_walls(base.get("gex_walls") or {})
     base = attach_flow_views(base | {"gex_walls": walls}, dark_all)
     orders = []
     today = lt.date.fromisoformat(day)
     for o in list(tape.orders or []):
         slim = lt.slim_order(o, spot=None, today=today, volume_map=tape.volume, oi_map=tape.oi, meta_map=tape.recorded_meta)
-        orders.append(slim | {"flow": fv.flow_view(slim)})
+        packed = slim | {"flow": fv.flow_view(slim)}
+        trade_id = str(o.get("trade_id") or "")
+        if not trade_id:
+            for leg in o.get("legs") or []:
+                if isinstance(leg, dict) and leg.get("trade_id"):
+                    trade_id = str(leg.get("trade_id"))
+                    break
+        if trade_id:
+            packed["trade_id"] = trade_id
+        orders.append(packed)
+    orders = _history_orders_from_saved(orders, day)
     allow = set(current_watchlist())
     orders = [r for r in orders if str(r.get("ticker") or "").upper() in allow]
     tops = fv.top_flows(orders)
@@ -1428,12 +2782,15 @@ def history_payload(source, day: str) -> dict:
         "option_live": False,
         "day": day,
         "option_day": day,
+        "options": orders,
+        "option_count": len(orders),
+        "dark_count": len(dark_all),
         "watchlist": current_watchlist(),
         "flow": {"tide": fv.tide_bundle(orders), "history": [], "top_inflow": tops["inflow"],
                  "top_outflow": tops["outflow"], "dark_top": fv.dark_top(base.get("dark_total") or []), "day": day,
                  "oi_change": {"prior_day": None, "today": None, "rows": []}},
         "dark_flow": {"tide": fv.dark_tide_bundle(dark_all), "history": [], "totals": fv.dark_daily_totals(dark_all)},
-        "market_bar": {},
+        "market_bar": [],
         "market_sentiment": {},
         "oi_walls": oi_walls_payload(),
     }
@@ -1469,7 +2826,17 @@ def _data_stamp(source) -> tuple:
         tuple(current_watchlist()),
         getattr(tape, "day", None),
         getattr(tape, "opt_day", None),
+        _dpim_label_mtime(tape),
     )
+
+
+def _dpim_label_mtime(tape) -> float:
+    try:
+        from quant_lab.dpim_labels import label_mtime, resolve_label_day
+        day = resolve_label_day(getattr(tape, "day", None) or getattr(tape, "opt_day", None))
+        return label_mtime(_dpim_label_folder(), day) if day else -1.0
+    except Exception:
+        return -1.0
 
 
 _crypto_day_cache: dict = {"at": 0.0, "day": "", "files": {}, "agg": {}, "large_agg": {}, "large": []}
@@ -1943,8 +3310,9 @@ def warming_state_bytes() -> bytes:
 
 def _publish_data_snapshot(body: bytes) -> None:
     """Atomically swap the ready /data bytes. Readers never take the builder lock."""
-    global _data_snapshot
+    global _data_snapshot, _data_snapshot_gzip
     _data_snapshot = body
+    _data_snapshot_gzip = _gzip_bytes(body) if len(body) > 2000 else None
     with _data_lock:
         _data_cache.update(stamp=None, at=time.time(), payload=body)
 
@@ -1977,6 +3345,7 @@ def _close_snapshot_worker() -> None:
 
 
 _history_view_cache: dict[int, tuple[dict, dict]] = {}
+_history_view_lock = threading.Lock()
 
 
 def _record_daily_history(tape, slim_cache: dict) -> list[dict]:
@@ -1985,19 +3354,20 @@ def _record_daily_history(tape, slim_cache: dict) -> list[dict]:
     cache, seen = _history_view_cache, set()
     try:
         views = []
-        for o in tape.orders:
-            packed = (slim_cache.get(id(o)) or (None, None))[1]
-            if packed is None:
-                continue
-            key = id(packed)
-            seen.add(key)
-            hit = cache.get(key)
-            if hit is None or hit[0] is not packed:
-                view = packed | {"how": o.get("how", "")}
-                hit = cache[key] = (packed, view | {"flow": fv.flow_view(view)})
-            views.append(hit[1])
-        for stale in [k for k in cache if k not in seen]:
-            cache.pop(stale, None)
+        with _history_view_lock:
+            for o in tape.orders:
+                packed = (slim_cache.get(id(o)) or (None, None))[1]
+                if packed is None:
+                    continue
+                key = id(packed)
+                seen.add(key)
+                hit = cache.get(key)
+                if hit is None or hit[0] is not packed:
+                    view = packed | {"how": o.get("how", "")}
+                    hit = cache[key] = (packed, view | {"flow": fv.flow_view(view)})
+                views.append(hit[1])
+            for stale in [k for k in list(cache) if k not in seen]:
+                cache.pop(stale, None)
         orders = _filter_flow_orders(views)
         hist = _history()
         if _history_due(hist):
@@ -2168,7 +3538,7 @@ def _build_state_bytes_via_worker(source) -> bytes | None:
         "option_live": tape.option_live(),
         "option_sync": tape.option_sync,
         "dark_sync": tape.dark_sync,
-        "option_ready": bool(tape.known),
+        "option_ready": not bool(getattr(tape, "_opt_load_day", None)),
         "dark_ready": tape.dark_ready_text() if hasattr(tape, "dark_ready_text") else (f"{len(tape.dark_done)}/{len(tape.snapshot_names()[0])}" if len(tape.dark_done) < len(tape.snapshot_names()[0]) else ""),
         "stale": stale,
         "option_fallback_day": option_fallback,
@@ -2185,6 +3555,7 @@ def _build_state_bytes_via_worker(source) -> bytes | None:
         "delta_options": delta_options,
         "order_ids": order_ids,
         "options_sig": (tape.options.changed, tape.made, len(order_ids)),
+        "day": tape.day,
         "option_day": tape.opt_day,
         "watchlist": watchlist,
         "dark_changed": dark_changed,
@@ -2354,6 +3725,7 @@ KANPAN_API_PATHS = (
     "/api/watchlist", "/api/oi", "/api/oi_calendar", "/api/state", "/api/crypto", "/api/history", "/api/history/days",
     "/api/oi_change", "/api/dark_flow_history", "/api/ticker_overview", "/api/flow_history",
     "/api/quote_coverage", "/api/stream_health", "/api/oi", "/api/bars", "/api/shutdown",
+    "/api/dpim/prints", "/api/dpim/agg",
 )
 
 
@@ -2478,17 +3850,50 @@ def server(source, port: int) -> ThreadingHTTPServer:
                 return self.reply(200, chart_asset[0], chart_asset[1])
             if self.path.split("?", 1)[0] == "/api/watchlist":
                 return self.reply(200, "application/json", json.dumps(watchlist_payload(), ensure_ascii=False).encode())
-            if self.path in ("/data", "/api/state"):
-                return self.reply(200, "application/json", live_state_bytes(source))  # 只读后台快照，不在请求里合成或落盘
+            if path0 in ("/data", "/api/state"):
+                body = closed_day_data_bytes(source)
+                packed = None
+                if body is not None and body is _data_fallback_bytes:
+                    packed = _data_fallback_gzip
+                if body is None:
+                    body = live_state_bytes(source)
+                    if body is _data_snapshot:
+                        packed = _data_snapshot_gzip
+                return self.reply(200, "application/json", body, packed=packed)  # 只读已缓存快照，不在请求里解析或重算
             if self.path.split("?", 1)[0] == "/api/crypto":
                 return self.reply(200, "application/json", json.dumps(crypto_payload(), ensure_ascii=False, separators=(",", ":")).encode())
+            if self.path.split("?", 1)[0] in ("/api/dpim/prints", "/api/dpim/agg"):
+                from urllib.parse import parse_qs, urlsplit
+                from quant_lab import dpim_store
+                try:
+                    q = parse_qs(urlsplit(self.path).query)
+                    day = (q.get("day") or [""])[0]
+                    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", day or ""):
+                        body = {"error": "day must be YYYY-MM-DD", "day": day}
+                        return self.reply(400, "application/json", json.dumps(body, ensure_ascii=False).encode())
+                    folder = Path(os.environ.get("SQRC_DPIM_STORE", "data/live_window/dpim_store"))
+                    if self.path.split("?", 1)[0] == "/api/dpim/agg":
+                        body = {"day": day, "rows": dpim_store.aggregates(folder, day), "weight": 0.0}
+                    else:
+                        body = dpim_store.page_prints(
+                            folder, day, (q.get("symbol") or [""])[0],
+                            offset=int((q.get("offset") or ["0"])[0] or 0),
+                            limit=int((q.get("limit") or ["100"])[0] or 100),
+                        )
+                    return self.reply(200, "application/json", json.dumps(body, ensure_ascii=False, separators=(",", ":")).encode())
+                except (ValueError, TypeError) as exc:
+                    body = {"error": str(exc) or "bad request"}
+                    return self.reply(400, "application/json", json.dumps(body, ensure_ascii=False).encode())
+                except Exception as exc:  # noqa: BLE001 - 坏库不能把看盘进程打崩
+                    body = {"error": type(exc).__name__}
+                    return self.reply(500, "application/json", json.dumps(body, ensure_ascii=False).encode())
             if self.path.split("?", 1)[0] == "/api/history/days":
                 return self.reply(200, "application/json", json.dumps({"days": list_history_days(source)}, ensure_ascii=False).encode())
             if self.path.split("?", 1)[0] == "/api/history":
                 from urllib.parse import parse_qs, urlsplit
                 day = (parse_qs(urlsplit(self.path).query).get("day") or [""])[0]
-                got = history_payload(source, day)
-                return self.reply(400 if got.get("error") else 200, "application/json", json.dumps(got, ensure_ascii=False, separators=(",", ":")).encode())
+                code, body = history_response_bytes(source, day)
+                return self.reply(code, "application/json", body)
             if path0 == "/api/oi_calendar":
                 return self.reply(200, "application/json", json.dumps(oi_calendar_payload(), ensure_ascii=False, separators=(",", ":")).encode())
             if path0 == "/api/oi":
@@ -2608,10 +4013,10 @@ def server(source, port: int) -> ThreadingHTTPServer:
             finally:
                 resp.close()
 
-        def reply(self, code, kind, body, cache="no-store", gzip_ok=True, frame=False):
+        def reply(self, code, kind, body, cache="no-store", gzip_ok=True, frame=False, packed=None):
             self.send_response(code)
             if gzip_ok and len(body) > 2000 and "gzip" in (self.headers.get("Accept-Encoding") or ""):  # 手机用流量看时省一大半
-                body = gzip.compress(body, 3)
+                body = packed if packed is not None else _gzip_bytes(body)
                 self.send_header("Content-Encoding", "gzip")
             for k, v in {"Content-Type": kind, "Content-Length": str(len(body)), "Cache-Control": cache, "X-Frame-Options": "SAMEORIGIN" if frame else "DENY",
                          "X-Content-Type-Options": "nosniff", "Cross-Origin-Resource-Policy": "same-origin"}.items():
@@ -2624,7 +4029,12 @@ def server(source, port: int) -> ThreadingHTTPServer:
 
         def log_message(self, *a):
             pass
-    s = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    class KanpanServer(ThreadingHTTPServer):
+        # Set before bind. The default listen backlog of 5 makes 30 clients wait past 2 s.
+        request_queue_size = 128
+        daemon_threads = True
+
+    s = KanpanServer(("127.0.0.1", port), Handler)
     s.last = time.time()
     orig_shutdown, orig_close = s.shutdown, s.server_close
 
@@ -2674,10 +4084,8 @@ def connect_github(tape) -> None:
             return None
         if r.returncode == 0:
             return r.stdout
-        if b"HTTP 404" in r.stderr:
-            return None
-        code = re.search(rb"HTTP \d+", r.stderr)
-        raise ValueError("GitHub 读取失败 " + (code[0].decode() if code else "（没网或登录过期）"))
+        # A failed private-archive read must not abort the local history build.
+        return None
 
     opened: dict[int, dict] = {}  # 下载过的不再下载
 
@@ -2759,7 +4167,42 @@ def main() -> int:
     ap.add_argument("--demo", action="store_true")
     ap.add_argument("--check", type=float, default=0, metavar="分钟")
     ap.add_argument("--port", type=int, default=PORT)
+    ap.add_argument("--monolith", action="store_true", help="旧的单进程路径，只作退回")
+    ap.add_argument("--role", default="", choices=["", "collector", "compute", "ui"])
+    ap.add_argument("--day", default="")
+    ap.add_argument("--feed", default="")
+    ap.add_argument("--root", default="")
+    ap.add_argument("--stop-file", default="")
+    ap.add_argument("--history-fill", default="")
     a = ap.parse_args()
+    if a.history_fill:
+        if a.root:
+            os.environ["SQRC_KANPAN_DATA"] = a.root
+        from quant_lab.kanpan_ui import SnapshotSource
+        day = str(a.history_fill)[:10]
+        source = SnapshotSource(Path(a.root) if a.root else None, day)
+        payload = history_payload(source, day)
+        body = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode()
+        _write_history_files(day, body, payload)
+        print(f"history-fill {day} options={len(payload.get('options') or [])}", flush=True)
+        return 0
+    split = os.environ.get("SQRC_KANPAN_SPLIT", "1").strip().lower() not in {"0", "false", "no", "off"}
+    if a.role or (split and not a.check and not a.monolith):
+        from kanpan_launcher import main as launch_main
+        argv = ["--port", str(a.port)]
+        if a.role:
+            argv += ["--role", a.role]
+        if a.day:
+            argv += ["--day", a.day]
+        if a.feed:
+            argv += ["--feed", a.feed]
+        elif a.demo:
+            argv += ["--demo"]
+        if a.root:
+            argv += ["--root", a.root]
+        if a.stop_file:
+            argv += ["--stop-file", a.stop_file]
+        return launch_main(argv)
     if a.demo:
         source = Demo()
         seed_demo_crypto_day()

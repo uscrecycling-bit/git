@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import io
 import json
+import time
 import sys
 import threading
 import urllib.error
@@ -123,6 +124,10 @@ def test_history_endpoints_cache_and_schema(tmp_path, monkeypatch):
         live = json.loads(op.open(f"http://127.0.0.1:{srv.server_port}/api/state").read())
         assert "options" in live and "dark" in live and "watchlist" in live
         hist = json.loads(op.open(f"http://127.0.0.1:{srv.server_port}/api/history?day={DAY}").read())
+        deadline = time.time() + 5
+        while hist.get("filling") and time.time() < deadline:
+            time.sleep(0.05)
+            hist = json.loads(op.open(f"http://127.0.0.1:{srv.server_port}/api/history?day={DAY}").read())
         assert hist.get("history") is True and hist.get("history_day") == DAY
         for key in ("options", "dark", "option_total", "dark_total"):
             assert key in hist
