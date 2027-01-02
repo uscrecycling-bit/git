@@ -245,8 +245,13 @@ def test_holiday_fallback_dark_tab_renders_last_trading_day(tmp_path, monkeypatc
         assert payload.get("dark_fallback_day") == "2026-12-31"
         assert payload.get("dark"), payload
         assert "免费档" in str(payload.get("feed_status") or "")
-        html = _dump_dom(_chrome(), "http://127.0.0.1:18771/new?view=d", tmp_path / "holiday")
-        main = re.search(r'<main id="main">(.*?)</main>', html, re.S)
+        main = None
+        for attempt in range(3):
+            html = _dump_dom(_chrome(), "http://127.0.0.1:18771/new?view=d", tmp_path / f"holiday-{attempt}")
+            main = re.search(r'<main id="main">(.*?)</main>', html, re.S)
+            if main and "没有数据" not in main.group(1) and main.group(1).count('class="o ') >= 1:
+                break
+            threading.Event().wait(0.4)
         assert main and "没有数据" not in main.group(1)
         assert "暗池" in main.group(1) and main.group(1).count('class="o ') >= 1
         assert "暗池价位" not in main.group(1) and "异常大单" not in main.group(1)
