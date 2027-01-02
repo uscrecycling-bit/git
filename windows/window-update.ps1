@@ -205,7 +205,8 @@ $p.WaitForExit(120000) | Out-Null
 $good = $false
 try {
     $peak = Get-Content $peakOut -Raw -Encoding UTF8 | ConvertFrom-Json
-    $good = ($p.ExitCode -eq 0) -and ([int]$peak.stalls_over_2s -eq 0) -and ([int]$peak.dropped_trades -eq 0) -and [bool]$peak.health_ok
+    $good = ($p.ExitCode -eq 0) -and ([int]$peak.stalls_over_2s -eq 0) -and ([int]$peak.dropped_trades -eq 0) -and [bool]$peak.health_ok -and [bool]$peak.ready
+    Note ("试开计时 startup_wait_s=" + $peak.startup_wait_s + " startup_gaps=" + ($peak.startup_gaps_over_2s -join ",") + " post_ready=" + ($peak.post_ready_stalls_s -join ",") + " stalls=" + $peak.stalls_over_2s + " ready=" + $peak.ready + " health=" + $peak.health_ok)
     if (-not $good) { Note ("试开结果 exit=" + $p.ExitCode + " stalls=" + $peak.stalls_over_2s + " dropped=" + $peak.dropped_trades + " health=" + $peak.health_ok) }
 } catch { Note ("试开结果读不到 " + $peakOut) }
 # Only the trial copy. A bare kanpan-role match would kill the live 8765 children.

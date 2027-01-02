@@ -43,7 +43,11 @@ def test_html_four_front_labels_and_no_hidden_prints():
     assert "badge.title=" in old
     assert "特殊条件" in old and "盘前盘后" in old and "报价过时" in old and "价差外" in old
     assert "BUY/SELL/MID/?" in HTML
-    assert "严格净额只计 A" in HTML
+    assert "严格净额只计 A" not in HTML
+    assert "A买" not in HTML and "A卖" not in HTML
+    assert "d.grade" not in HTML.split("function darkShare")[1].split("function pageDark")[0]
+    assert "d.grade" not in HTML.split("function darkTip")[1].split("function darkWhy")[0]
+    assert "d.grade" not in HTML.split("function darkSideCell")[1].split("function darkShare")[0]
 
 
 def test_attach_dpim_does_not_change_existing_side_fields():
@@ -269,16 +273,28 @@ def test_attach_flow_views_label_overlay_stays_near_baseline(tmp_path, monkeypat
     folder = tmp_path / "labels"
     merge_labels(folder, day, labels)
 
-    state = {"dark": rows, "options": [], "day": day, "dark_total": []}
-    monkeypatch.delenv("SQRC_DPIM_LABELS", raising=False)
-    t0 = time.perf_counter()
-    lw.attach_flow_views(state)
-    bare = time.perf_counter() - t0
+    def fresh():
+        return {"dark": [dict(r) for r in rows], "options": [], "day": day, "dark_total": []}
 
+    monkeypatch.delenv("SQRC_DPIM_LABELS", raising=False)
+    lw.attach_flow_views(fresh())
     monkeypatch.setenv("SQRC_DPIM_LABELS", str(folder))
-    t1 = time.perf_counter()
-    labeled = lw.attach_flow_views(state)
-    with_labels = time.perf_counter() - t1
+    # First overlay pays for reading the label file. Time the steady path the page uses.
+    lw.attach_flow_views(fresh())
+    bare_runs, label_runs, labeled = [], [], None
+    for _ in range(5):
+        monkeypatch.delenv("SQRC_DPIM_LABELS", raising=False)
+        state = fresh()
+        t0 = time.perf_counter()
+        lw.attach_flow_views(state)
+        bare_runs.append(time.perf_counter() - t0)
+        monkeypatch.setenv("SQRC_DPIM_LABELS", str(folder))
+        state = fresh()
+        t1 = time.perf_counter()
+        labeled = lw.attach_flow_views(state)
+        label_runs.append(time.perf_counter() - t1)
+    bare = sorted(bare_runs)[2]
+    with_labels = sorted(label_runs)[2]
     assert with_labels <= max(bare * 1.2, bare + 0.05)
     hit = sum(1 for r in labeled["dark"] if (r.get("dpim") or {}).get("source") == "after_close")
     assert hit >= 1980

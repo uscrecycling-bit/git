@@ -631,8 +631,13 @@ def test_split_mode_overlays_after_close_dpim_labels(tmp_path, monkeypatch):
 
 def test_open_peak_startup_delay_is_not_a_stall():
     text = (ROOT / "scripts" / "kanpan_open_peak.py").read_text(encoding="utf-8")
-    assert "if started and now - last_ok > 2.0" in text
-    assert "Startup before the first /data is not an event-loop stall." in text
+    assert "startup_gaps_over_2s" in text
+    assert "post_ready_stalls_s" in text
+    assert "not result.get(\"ready\")" in text
+    assert "After ready, a gap over 2s is a real UI stall and fails." in text
+    update = (ROOT / "windows" / "window-update.ps1").read_text(encoding="utf-8-sig")
+    assert "startup_wait_s=" in update
+    assert "[bool]$peak.ready" in update
 
 
 def test_update_trial_keeps_a_bad_version_and_reads_exit_code():

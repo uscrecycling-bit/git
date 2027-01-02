@@ -110,11 +110,15 @@ def run_split(feed: Path, root: Path, port: int, day: str = DAY, seconds: float 
     )
     lat = []
     stalls = []
-    last_ok = time.time()
+    startup_gaps = []
+    t0 = time.time()
+    last_ok = t0
     started = False
-    deadline = time.time() + seconds
+    ready_at = None
+    open_gap = False
+    deadline = t0 + seconds
     last_count = -1
-    stable_since = time.time()
+    stable_since = t0
     page = None
     try:
         while time.time() < deadline:
@@ -122,10 +126,20 @@ def run_split(feed: Path, root: Path, port: int, day: str = DAY, seconds: float 
             lat.append(ms)
             now = time.time()
             if body is None:
-                # Startup before the first /data is not an event-loop stall.
-                if started and now - last_ok > 2.0:
-                    stalls.append(now - last_ok)
+                gap = now - last_ok
+                if gap > 2.0:
+                    # One outage counts once. Before the first /data it is startup
+                    # wait. After ready, a gap over 2s is a real UI stall and fails.
+                    bucket = stalls if started else startup_gaps
+                    if open_gap and bucket:
+                        bucket[-1] = round(gap, 2)
+                    else:
+                        bucket.append(round(gap, 2))
+                        open_gap = True
             else:
+                open_gap = False
+                if not started:
+                    ready_at = now
                 started = True
                 last_ok = now
                 count = int(body.get("option_count") or 0)
@@ -168,6 +182,10 @@ def run_split(feed: Path, root: Path, port: int, day: str = DAY, seconds: float 
         "max_ms": round(max(lat), 2) if lat else None,
         "samples": len(lat),
         "stalls_over_2s": len(stalls),
+        "post_ready_stalls_s": stalls,
+        "startup_wait_s": None if ready_at is None else round(ready_at - t0, 2),
+        "startup_gaps_over_2s": startup_gaps,
+        "ready": bool(started),
         "option_count": last_count,
         "persisted_rows": persisted,
         "health_ok": bool(health and health.get("ok")),
@@ -200,7 +218,9 @@ def main(argv: list[str] | None = None) -> int:
     if args.out:
         Path(str(args.out).strip('"')).write_text(blob, encoding="utf-8")
     dropped = int(result.get("dropped_trades") or 0)
-    if int(result.get("stalls_over_2s") or 0) > 0 or dropped > 0 or not result.get("health_ok"):
+    # Never serving /data is a failed trial even if no post-ready stall was counted.
+    if (not result.get("ready") or int(result.get("stalls_over_2s") or 0) > 0
+            or dropped > 0 or not result.get("health_ok")):
         return 1
     return 0
 
