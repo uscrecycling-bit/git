@@ -148,11 +148,11 @@ def migrate_jsonl(day: str, root: Path | None, conn) -> int:
     """Read existing shards. Never delete, truncate, or rewrite them."""
     base = data_root(root)
     added = 0
-    folders = [base / "ocim01" / day, base / "dark" / day]
+    folders = [base / "ocim01" / day, base / "dark" / day, base / "nbbo" / day]
     files: list[Path] = []
     for folder in folders:
         if folder.is_dir():
-            files.extend(sorted(folder.glob("*.jsonl")))
+            files.extend(sorted(path for path in folder.iterdir() if path.is_file() and ".jsonl" in path.name))
         elif folder.is_file():
             files.append(folder)
     # Flat dark sidecars are named by day. Do not glob every day into today's DB.
@@ -167,19 +167,16 @@ def migrate_jsonl(day: str, root: Path | None, conn) -> int:
         if path in seen_files or not path.is_file():
             continue
         seen_files.add(path)
-        with path.open("r", encoding="utf-8") as fh:
-            for line in fh:
-                line = line.strip()
-                if not line:
-                    continue
-                try:
-                    rec = json.loads(line)
-                except json.JSONDecodeError:
-                    continue
+        try:
+            from quant_lab.live_record_io import load_path
+            records = load_path(path)
+        except Exception:
+            records = []
+        for rec in records:
                 if not isinstance(rec, dict):
                     continue
                 if rec.get("kind") == "dark" or rec.get("ticker") and rec.get("money") and not rec.get("symbol"):
-                    row = classify_dark(_normalize_dark(rec))
+                    row = classify_dark(_normalize_dark(rec, day))
                     upsert_dark(conn, row)
                     added += 1
                     continue
@@ -198,19 +195,16 @@ def migrate_jsonl(day: str, root: Path | None, conn) -> int:
                         premium_f = 0.0
                 if premium_f < 200_000:
                     continue
-                row = classify_option(_normalize_option(rec, premium_f))
+                row = classify_option(_normalize_option(rec, premium_f, day))
                 upsert_option(conn, row)
                 added += 1
     return added
 
 
-def _normalize_option(rec: dict, premium: float) -> dict:
-    ts = rec.get("execution_ts") or rec.get("ts_ns") or rec.get("ns") or rec.get("time") or 0
-    try:
-        ts = int(ts)
-    except (TypeError, ValueError):
-        ts = 0
-    key = rec.get("event_key") or "|".join(str(rec.get(k) or "") for k in ("symbol", "trade_id", "execution_ts", "price", "size"))
+def _normalize_option(rec: dict, premium: float, day: str = "") -> dict:
+    from quant_lab.kanpan_collector import event_ns
+    ts = event_ns(rec, str(rec.get("day") or day or ""))
+    key = rec.get("event_key") or "|".join(str(x) for x in (rec.get("symbol") or rec.get("contract"), ts, rec.get("price"), rec.get("size"), rec.get("trade_id") or ""))
     return {
         "event_key": str(key),
         "symbol": rec.get("symbol") or rec.get("contract"),
@@ -233,12 +227,9 @@ def _normalize_option(rec: dict, premium: float) -> dict:
     }
 
 
-def _normalize_dark(rec: dict) -> dict:
-    ts = rec.get("ts_ns") or rec.get("ns") or rec.get("time") or 0
-    try:
-        ts = int(ts)
-    except (TypeError, ValueError):
-        ts = 0
+def _normalize_dark(rec: dict, day: str = "") -> dict:
+    from quant_lab.kanpan_collector import event_ns
+    ts = event_ns(rec, str(rec.get("day") or day or ""))
     symbol = rec.get("symbol") or rec.get("ticker")
     key = rec.get("event_key") or f"dark|{symbol}|{ts}|{rec.get('price')}|{rec.get('size')}"
     return {
@@ -315,12 +306,15 @@ def _index_sidecars(conn, day: str, data: Path | None) -> None:
         money = float(row.get("money") or float(row.get("price") or 0) * float(row.get("size") or 0))
         if money < dark_pool_large_order_threshold(row.get("ticker")):
             continue
-        key = str(row.get("event_key") or f"dark|{row.get('ticker')}|{row.get('ns')}|{row.get('price')}|{row.get('size')}")
+        from quant_lab.kanpan_collector import event_ns
+        ns = event_ns(row, day)
+        key = str(row.get("event_key") or f"dark|{row.get('ticker')}|{ns}|{row.get('price')}|{row.get('size')}")
         upsert_dark(conn, {
             "event_key": key, "symbol": row.get("ticker"), "ticker": row.get("ticker"),
-            "ts_ns": row.get("ns"), "ns": row.get("ns"), "price": row.get("price"),
+            "ts_ns": ns, "ns": ns, "price": row.get("price"),
             "size": row.get("size"), "money": money, "direction": row.get("direction") or row.get("side"),
-            "bid": row.get("bid"), "ask": row.get("ask"), "quote_ts": row.get("quote_ts"),
+            "side": row.get("side"), "bid": row.get("bid"), "ask": row.get("ask"), "quote_ts": row.get("quote_ts"),
+            "trade_id": row.get("trade_id"), "prev": row.get("prev"), "tick_side": row.get("tick_side"),
         })
     nbbo_path = root / "nbbo" / f"{day}.jsonl"
     try:
@@ -338,10 +332,12 @@ def _index_sidecars(conn, day: str, data: Path | None) -> None:
         ticker = option_underlying(symbol) or symbol
         if not symbol or premium < option_large_order_threshold(ticker):
             continue
-        key = str(row.get("event_key") or f"opt|{symbol}|{row.get('ns')}|{row.get('price')}|{row.get('size')}")
+        from quant_lab.kanpan_collector import event_ns
+        opt_ns = event_ns(row, day)
+        key = str(row.get("event_key") or "|".join(str(x) for x in (symbol, opt_ns, row.get("price"), row.get("size"), row.get("trade_id") or "")))
         upsert_option(conn, {
             "event_key": key, "symbol": symbol, "underlying": ticker, "ticker": ticker,
-            "ts_ns": row.get("ns"), "price": row.get("price"), "size": row.get("size"),
+            "ts_ns": opt_ns, "price": row.get("price"), "size": row.get("size"),
             "premium": premium, "bid": row.get("bid"), "ask": row.get("ask"),
             "quote_ts": row.get("quote_ts"), "direction": row.get("direction"),
         })
@@ -361,8 +357,7 @@ def _fallback_snapshot(day: str, data: Path | None, shed: bool) -> dict | None:
                 migrate_jsonl(prev, data, conn)
             if conn is None:
                 continue
-            if count_options(conn) <= 0 or count_dark(conn) <= 0:
-                _index_sidecars(conn, prev, data)
+            _index_sidecars(conn, prev, data)
             if count_options(conn) <= 0 and count_dark(conn) <= 0:
                 continue
             doc = build_snapshot(conn, prev, shed=shed)

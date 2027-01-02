@@ -1039,6 +1039,90 @@ def test_option_flow_cache_cleanup_copies_keys():
     assert "list(cache)" in block
 
 
+def test_real_hourly_layout_restores_full_day_and_dark_labels(tmp_path, monkeypatch):
+    """PC layout: hourly shards, HH:MM:SS times, dpim labels, empty ocim01 and nbbo_quotes."""
+    import live_window as lw
+    from quant_lab.dpim_labels import print_key
+    from quant_lab.kanpan_collector import Collector
+    from quant_lab.kanpan_compute import _write_snapshot
+    from quant_lab.kanpan_runtime import snapshot_path
+    from quant_lab.kanpan_store import connect
+    from quant_lab.live_record_io import write_day_records
+
+    root = tmp_path / "live_window"
+    for name in ("dark", "dark_dir", "nbbo", "dpim_labels", "dpim_store", "oi", "ocim01", "nbbo_quotes"):
+        (root / name).mkdir(parents=True)
+    day = "2026-12-31"
+    dark_rows = []
+    for i in range(3527):
+        hour = 9 + (i % 8)
+        ns = 1_798_718_400_000_000_000 + i * 1_000_000_000
+        dark_rows.append({
+            "ticker": "SPY", "ns": ns, "time": f"{hour:02d}:15:30", "price": 500.0, "size": 4000,
+            "money": 2_000_000, "trade_id": f"d{i}", "side": "buy" if i % 2 == 0 else "sell",
+            "bid": 499.9, "ask": 500.1, "quote_ts": ns - 100_000_000,
+        })
+    write_day_records(root / "dark", day, dark_rows)
+    labels = []
+    for row in dark_rows:
+        labels.append({"key": print_key(row), "ticker": "SPY", "ns": row["ns"], "price": row["price"],
+                       "size": row["size"], "trade_id": row["trade_id"], "front": "BUY" if row["side"] == "buy" else "SELL"})
+    (root / "dpim_labels" / f"{day}.jsonl").write_text(
+        "\n".join(json.dumps(row) for row in labels) + "\n", encoding="utf-8",
+    )
+    opt_rows = []
+    for i in range(2195):
+        hour = 9 + (i % 8)
+        ns = 1_798_718_400_000_000_000 + i * 1_000_000_000
+        opt_rows.append({
+            "schema": "sqrc-nbbo-v1", "symbol": "SPY261231C00600000", "ns": ns, "price": 5.0,
+            "size": 2200, "premium": 1_100_000, "bid": 4.8, "ask": 5.0, "quote_ts": ns - 100_000_000,
+            "time": f"{hour:02d}:20:00",
+        })
+    write_day_records(root / "nbbo", day, opt_rows)
+    monkeypatch.setenv("SQRC_KANPAN_DATA", str(root))
+    monkeypatch.setenv("SQRC_ALPACA_TIER", "free")
+    lw.reset_history_cache()
+    source = SnapshotSource(root, "2027-01-01")
+    hist = lw.history_payload(source, day)
+    assert len(hist.get("options") or []) == 2195
+    assert len(hist.get("dark") or []) == 3527
+    fronts = {str((row.get("dpim") or {}).get("front") or row.get("direction") or "?") for row in hist.get("dark") or []}
+    assert "BUY" in fronts and "SELL" in fronts
+    days = lw.list_history_days(source)
+    assert day in days
+    today = connect("2027-01-01", root)
+    _write_snapshot(today, "2027-01-01", root, shed=False)
+    today.close()
+    doc = json.loads(snapshot_path(root).read_text(encoding="utf-8"))
+    assert doc["option_count"] == 2195
+    assert doc["dark_count"] == 3527
+    collector = Collector(day, root)
+    saved = collector.on_dark({"ticker": "SPY", "time": "19:55:30", "price": 500.0, "size": 4000, "money": 2_000_000})
+    assert saved and saved["ns"] > 10**12
+
+
+def test_after_close_dry_run_prints_progress(tmp_path, capsys):
+    import after_close_reconcile as acr
+
+    class _Adapter:
+        def historical_trades(self, *a, **k):
+            return []
+
+        def historical_quotes(self, *a, **k):
+            return []
+
+    (tmp_path / "nbbo" / "2026-12-31").mkdir(parents=True)
+    (tmp_path / "nbbo" / "2026-12-31" / "10.jsonl").write_text(
+        json.dumps({"symbol": "SPY261231C00600000", "ns": 1, "price": 5, "size": 2200}) + "\n",
+        encoding="utf-8",
+    )
+    acr.reconcile_day("2026-12-31", tmp_path, ["SPY"], adapter=_Adapter(), dry_run=True)
+    out = capsys.readouterr().out
+    assert "after-close reconcile" in out
+    assert "nbbo" in out
+
+
 def test_window_manifest_ships_holiday_calendar():
     files = (ROOT / "windows" / "window-files.txt").read_text(encoding="utf-8").split()
     assert "quant_lab/m01_m02_report.py" in files

@@ -4355,7 +4355,7 @@ class Tape:
         def one(row):
             row["_resolve_last_at"] = time.time()
             try:
-                dsr.resolve_row(row, cache=cache, session=session, bounds=bounds, allow_network=True)
+                dsr.resolve_row(row, cache=cache, session=session, bounds=bounds, allow_network=not self.replay_history)
                 if fv.dark_side(slim_dark(row))["dir"] in ("buy", "sell"):
                     row.pop("_resolve_fail_n", None)
                     row.pop("_resolve_next_at", None)
@@ -4545,7 +4545,7 @@ class Tape:
                 "when": row.get("when") or "",
                 "side": row.get("side") or "unk",
                 "at": pd.Timestamp(int(ns), tz="UTC").tz_convert(ad.NY),
-                "q": row.get("q"),
+                "q": row.get("q") or ([row.get("bid"), row.get("ask")] if row.get("bid") is not None and row.get("ask") is not None else None),
                 "prev": row.get("prev"),
                 "prev_ns": row.get("prev_ns"),
                 "tick_side": row.get("tick_side"),

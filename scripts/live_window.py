@@ -1220,7 +1220,10 @@ def attach_flow_views(state: dict, dark_all: list[dict] | None = None) -> dict:
     labels = {}
     try:
         from quant_lab.dpim_labels import label_index, overlay_after_close, resolve_label_day
-        day = resolve_label_day(state.get("day") or state.get("option_day"), dark)
+        day = resolve_label_day(
+            state.get("dark_fallback_day") or state.get("option_fallback_day") or state.get("day") or state.get("option_day"),
+            dark,
+        )
         labels = label_index(_dpim_label_folder(), day) if day else {}
         for packed in dark:
             overlay_after_close(packed, labels)
@@ -1425,6 +1428,17 @@ def list_history_days(source) -> list[str]:
             except Exception:  # noqa: BLE001
                 pass
         days.update(local_archive_days(box))
+    data = Path(os.environ["SQRC_KANPAN_DATA"]) if os.environ.get("SQRC_KANPAN_DATA", "").strip() else (ROOT / "data" / "live_window")
+    for folder_name in ("dark", "nbbo", "dpim_labels", "index"):
+        folder = data / folder_name
+        if not folder.is_dir():
+            continue
+        for path in folder.iterdir():
+            name = path.name[:10]
+            if DAY_RE.fullmatch(name):
+                days.add(name)
+            elif path.is_dir() and DAY_RE.fullmatch(path.name):
+                days.add(path.name)
         if getattr(tape, "archive", None):
             for guess in (getattr(tape, "opt_day", None), getattr(tape, "day", None)):
                 if guess and DAY_RE.fullmatch(str(guess)[:10]):

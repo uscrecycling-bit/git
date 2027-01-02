@@ -38,6 +38,39 @@ assert PRODUCTION_WEIGHT == 0.0
 COMPANION_MIN = 200_000.0
 
 
+def event_ns(row: dict, day: str = "") -> int:
+    """Nanoseconds for a print. A clock string such as 19:55:30 is not an integer."""
+    for key in ("ts_ns", "ns", "execution_ts", "time"):
+        raw = row.get(key)
+        if raw in (None, ""):
+            continue
+        if isinstance(raw, (int, float)) and not isinstance(raw, bool):
+            value = int(raw)
+            if value > 10**12:
+                return value
+            continue
+        text = str(raw).strip()
+        if text.isdigit():
+            value = int(text)
+            if value > 10**12:
+                return value
+            continue
+        if len(text) >= 8 and text[2] == ":" and day:
+            try:
+                from datetime import datetime
+                from zoneinfo import ZoneInfo
+                stamp = datetime.strptime(f"{day[:10]} {text[:8]}", "%Y-%m-%d %H:%M:%S")
+                return int(stamp.replace(tzinfo=ZoneInfo("America/New_York")).timestamp() * 1_000_000_000)
+            except ValueError:
+                continue
+        try:
+            from quant_lab.option_sides import trade_ns
+            return int(trade_ns(text))
+        except Exception:
+            continue
+    return 0
+
+
 def _premium(row: dict) -> float:
     try:
         if row.get("premium") is not None:
@@ -96,7 +129,7 @@ class Collector:
         floor = min(COMPANION_MIN, option_large_order_threshold(underlying or symbol))
         if premium < floor:
             return None
-        ts = int(row.get("execution_ts") or row.get("time") or row.get("ns") or 0)
+        ts = event_ns(row, self.day)
         bid, ask, quote_ts = _quote_fields(row)
         row = dict(row)
         row["bid"], row["ask"], row["quote_ts"] = bid, ask, quote_ts
@@ -186,7 +219,7 @@ class Collector:
         if money < dark_pool_large_order_threshold(row.get("symbol") or row.get("ticker")):
             return None
         symbol = str(row.get("symbol") or row.get("ticker") or "")
-        ts = int(row.get("ts_ns") or row.get("time") or row.get("ns") or 0)
+        ts = event_ns(row, self.day)
         key = str(row.get("event_key") or f"dark|{symbol}|{ts}|{row.get('price')}|{row.get('size')}|{row.get('trade_id') or ''}")
         bid, ask, quote_ts = _quote_fields(row)
         quote_mark = f"{bid}|{ask}|{quote_ts}"
