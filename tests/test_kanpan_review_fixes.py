@@ -1441,6 +1441,93 @@ def test_closed_session_day_marks_fallback_when_index_is_partial(tmp_path, monke
     assert doc["option_fallback_day"] == day
 
 
+def test_saturday_default_data_matches_last_trading_day_history(tmp_path, monkeypatch):
+    """At 2027-01-02 05:30 ET the default page must equal /api/history for 2026-12-31."""
+    import io
+    import urllib.request
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    import live_window as lw
+    import pandas as pd
+    from quant_lab.kanpan_runtime import snapshot_path
+
+    root = tmp_path / "trial-data-20270102"
+    for name in ("dark", "nbbo", "nbbo_quotes", "ocim01", "compute", "health", "index"):
+        (root / name).mkdir(parents=True)
+    day = "2026-12-31"
+    morning_ns = 1_798_727_492_000_000_000
+    afternoon_ns = 1_798_747_200_000_000_000
+    (root / "nbbo" / day).mkdir()
+    (root / "nbbo" / day / "09.jsonl").write_text(json.dumps({
+        "symbol": "SPY261231C00600000", "ns": morning_ns, "price": 5.0, "size": 2200,
+        "premium": 1_100_000, "bid": 4.8, "ask": 5.0, "quote_ts": morning_ns - 100_000_000,
+    }) + "\n", encoding="utf-8")
+    (root / "dark" / day).mkdir()
+    (root / "dark" / day / "10.jsonl").write_text(
+        "".join(json.dumps({
+            "ticker": "SPY", "ns": morning_ns + i * 1_000_000_000, "time": "10:15:30",
+            "price": 500.0, "size": 4000, "money": 2_000_000, "trade_id": f"d{i}", "side": "buy",
+        }) + "\n" for i in range(3)),
+        encoding="utf-8",
+    )
+    # A holiday folder must not become the default day.
+    (root / "dark" / "2027-01-01").mkdir()
+    (root / "dark" / "2027-01-01" / "10.jsonl").write_text(json.dumps({
+        "ticker": "SPY", "ns": morning_ns, "time": "10:00:00", "price": 500.0, "size": 4000,
+        "money": 2_000_000, "trade_id": "holiday",
+    }) + "\n", encoding="utf-8")
+    monkeypatch.setenv("SQRC_KANPAN_DATA", str(root))
+    snapshot_path(root).parent.mkdir(parents=True, exist_ok=True)
+    snapshot_path(root).write_text(json.dumps({
+        "day": "2027-01-02", "option_day": "2027-01-02",
+        "option_fallback_day": "2027-01-01", "dark_fallback_day": "2027-01-01",
+        "option_live": False, "options": [], "dark": [{"ticker": "SPY", "time": "10:00:00"}],
+        "option_count": 0, "dark_count": 1,
+    }), encoding="utf-8")
+    archive = pd.DataFrame([
+        {"代码": "SPY", "合约": "SPY261231C00600000", "时间": "09:31:32", "价格": 5.0, "张数": 2200,
+         "成交额": 1_100_000, "条件码": "", "组合单": "否", "成交方式": "", "推断方向": "主动买", "买价": 4.8, "卖价": 5.0},
+        {"代码": "SPY", "合约": "SPY261231C00600000", "时间": "14:40:00", "价格": 5.2, "张数": 2200,
+         "成交额": 1_144_000, "条件码": "", "组合单": "否", "成交方式": "", "推断方向": "主动买", "买价": 5.0, "卖价": 5.2},
+    ])
+    buf = io.BytesIO()
+    archive.to_csv(buf, index=False)
+    raw = buf.getvalue()
+
+    def fake_attach(tape):
+        tape.archive = lambda box, want: raw if box == "option_trades" and str(want)[:10] == day else None
+        tape.archive_list = lambda box: [day, "2027-01-01"]
+
+    frozen = datetime(2027, 1, 2, 5, 30, tzinfo=ZoneInfo("America/New_York"))
+    monkeypatch.setattr(lw, "_kanpan_now", lambda: frozen)
+    monkeypatch.setattr(lw, "attach_private_archive", fake_attach)
+    lw.reset_history_cache()
+    source = SnapshotSource(root, "2027-01-02")
+    assert lw._display_history_day(source) == day
+    srv = lw.server(source, 0)
+    threading = __import__("threading")
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{srv.server_port}"
+    deadline = time.time() + 8
+    hist = {}
+    shown = {}
+    while time.time() < deadline:
+        hist = json.loads(urllib.request.urlopen(base + "/api/history?day=" + day, timeout=3).read())
+        shown = json.loads(urllib.request.urlopen(base + "/data", timeout=3).read())
+        if len(hist.get("options") or []) >= 2 and shown.get("options") == hist.get("options") and shown.get("dark") == hist.get("dark"):
+            break
+        time.sleep(0.05)
+    srv.shutdown()
+    assert len(hist.get("options") or []) == 2
+    assert any(str(row.get("time") or "") >= "14:00:00" for row in hist.get("options") or [])
+    assert len(hist.get("dark") or []) == 3
+    assert shown.get("options") == hist.get("options")
+    assert shown.get("dark") == hist.get("dark")
+    assert shown.get("option_count") == hist.get("option_count") == 2
+    assert shown.get("dark_count") == hist.get("dark_count") == 3
+    assert shown.get("option_fallback_day") == day
+
+
 def test_window_manifest_ships_holiday_calendar():
     files = (ROOT / "windows" / "window-files.txt").read_text(encoding="utf-8").split()
     assert "quant_lab/m01_m02_report.py" in files

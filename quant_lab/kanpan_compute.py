@@ -405,6 +405,13 @@ def _fallback_snapshot(day: str, data: Path | None, shed: bool) -> dict | None:
     if not _session_closed(day):
         return None
     for prev in _prior_data_days(day, data):
+        from datetime import datetime as dt
+        from quant_lab.m01_m02_report import _is_trading_day
+        try:
+            if not _is_trading_day(dt.strptime(prev, "%Y-%m-%d").date()):
+                continue
+        except Exception:
+            continue
         conn = None
         try:
             path = store_path(prev, data)

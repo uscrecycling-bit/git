@@ -1679,10 +1679,29 @@ def _collapse_second_twins(tape) -> int:
     return tape.options.drop_matching(lambda row: row.get("id") in drop_ids)
 
 
-def _kanpan_calendar_today() -> str:
+def _kanpan_now():
     from datetime import datetime
     from zoneinfo import ZoneInfo
-    return datetime.now(ZoneInfo("America/New_York")).strftime("%Y-%m-%d")
+    return datetime.now(ZoneInfo("America/New_York"))
+
+
+def _kanpan_calendar_today() -> str:
+    return _kanpan_now().strftime("%Y-%m-%d")
+
+
+def _last_completed_trading_day() -> str:
+    """Last NYSE session that has already closed. Skips weekends and holidays such as 2027-01-01."""
+    from quant_lab.m01_m02_report import last_completed_trading_day
+    return last_completed_trading_day(_kanpan_now()).isoformat()
+
+
+def _is_trading_day(day: str) -> bool:
+    from datetime import datetime
+    from quant_lab.m01_m02_report import _is_trading_day as trading
+    try:
+        return bool(trading(datetime.strptime(day, "%Y-%m-%d").date()))
+    except Exception:
+        return False
 
 
 def _kanpan_session_open(day: str) -> bool:
@@ -1715,30 +1734,24 @@ def _display_history_day(source) -> str:
         return ""
     if os.environ.get("SQRC_KANPAN_REPLAY", "").strip() == "1":
         return ""
-    marked = _source_fallback_day(source)
-    if marked:
-        return marked
     proc = str(getattr(source, "day", "") or "")[:10]
     cal = _kanpan_calendar_today()
     snap = getattr(source, "_snap", None) or {}
-    if snap.get("option_live") and (snap.get("options") or snap.get("dark")) and not snap.get("option_fallback_day"):
-        return ""
     if proc and proc == cal and _kanpan_session_open(proc):
         return ""
-    days = _local_data_days()
-    if proc and DAY_RE.fullmatch(proc) and proc < cal and proc in days and not _kanpan_session_open(proc):
-        return proc
-    try:
-        from datetime import datetime
-        from quant_lab.m01_m02_report import NYSE_HOLIDAYS
-        non_trading = datetime.strptime(cal, "%Y-%m-%d").weekday() >= 5 or cal in NYSE_HOLIDAYS
-    except Exception:
-        non_trading = False
-    if proc == cal and not non_trading:
+    # A live feed for the process day stays on /data. A closed holiday snapshot
+    # sets option_live false, so the default page can still move to history.
+    if snap.get("option_live") and (snap.get("options") or snap.get("dark")) and not snap.get("option_fallback_day"):
         return ""
-    for day in days:
-        if day < cal:
-            return day
+    # Weekends and holidays, including 2027-01-01, are not a completed session.
+    # The default page must use the same day as /api/history for that session.
+    if not _is_trading_day(cal) or (proc and proc == cal and not _kanpan_session_open(proc)):
+        return _last_completed_trading_day()
+    marked = _source_fallback_day(source)
+    if marked and _is_trading_day(marked):
+        return marked
+    if proc and _is_trading_day(proc) and not _kanpan_session_open(proc):
+        return proc
     return ""
 
 
