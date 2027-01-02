@@ -1133,8 +1133,20 @@ def main():
     box += ["",
            "2. **重点关注**（西蒙斯量化模型的结论）：" + "；".join(f"{x['代码']} **{x['统一结论'].split('（')[0]}**" for _, x in r[r["代码"].isin(focus)].iterrows()),
            "", "下面是明细和附录（大师各项、底部 / 顶部、强势股、书本信号），用来查原因，不用每天看。", ""]
-    box.insert(2, um.headline(ugate, r[["代码", "统一结论", "统一仓位"]]))
-    box.insert(3, "")
+    box.insert(2, um.headline(ugate, r[["代码", "统一结论", "统一仓位", "选股分"]]))
+    try:
+        from quant_lab import cashflow_flags as cf
+        flags_p = ROOT / "data/cashflow_flags.csv"
+        flags = pd.read_csv(flags_p) if flags_p.is_file() else None
+        sqm_buys = list(r.loc[r["统一结论"].astype(str).str.startswith("✅"), "代码"])
+        note = cf.board_note(flags, sqm_buys)
+        trapped = list(r.loc[r["统一结论"].astype(str).str.contains("现金流陷阱", na=False), "代码"])
+        if trapped:
+            note = (note + " " if note else "") + "SQM 已排除现金流陷阱：" + "、".join(trapped) + "。"
+        box.insert(3, note)
+        box.insert(4, "")
+    except Exception:  # noqa: BLE001
+        box.insert(3, "")
     L[box_at:box_at] = box
     L += ["", "不构成投资建议。"]
     out = "\n".join(L)
