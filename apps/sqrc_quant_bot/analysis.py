@@ -212,11 +212,51 @@ def compute_snapshot_hash(card: dict[str, Any]) -> str:
 
 
 class AnalysisService:
-    def __init__(self, reader: RepositoryReader | None = None):
+    def __init__(self, reader: RepositoryReader | None = None, *, market_data_provider=None, prefer_schwab: bool = False):
         self.reader = reader or RepositoryReader()
+        self.market_data_provider = market_data_provider
+        self.prefer_schwab = bool(prefer_schwab)
+
+    def market_data_status(self) -> dict[str, Any]:
+        """Expose safe provider selection; existing repository/Alpaca-Yahoo path stays default."""
+        from .provider_router import select_market_data_provider
+        return select_market_data_provider(schwab=self.market_data_provider,
+                                           fallback=type("ExistingProvider", (), {"name": "repository_alpaca_yahoo"})(),
+                                           prefer_schwab=self.prefer_schwab)
+
+    def market_data_request(self, kind: str, symbol: str, **params) -> dict[str, Any]:
+        """Route quote/history/options through Schwab only after explicit verified opt-in."""
+        ticker = normalize_symbol(symbol)
+        if kind not in {"quote", "history", "option_chain"}:
+            raise ValueError("unsupported_market_data_kind")
+        route = self.market_data_status()
+        if route.get("provider") == "schwab":
+            method = {"quote": self.market_data_provider.quote,
+                      "history": self.market_data_provider.history,
+                      "option_chain": self.market_data_provider.option_chain}[kind]
+            result = method(ticker, **params)
+            return {"ticker": ticker, "kind": kind, "provider": "schwab",
+                    "source": result.get("source", "schwab"), "as_of": result.get("as_of"),
+                    "quality": result.get("quality", "unverified_provider_snapshot"),
+                    "result_status": result.get("status", "provider_error"),
+                    "data": result.get("data"), "license_verified": bool(result.get("license_verified"))}
+        if kind == "history":
+            data = self.reader.history(ticker)
+            return {"ticker": ticker, "kind": kind, "provider": "existing_fallback",
+                    "source": data.source, "as_of": data.as_of, "quality": data.status,
+                    "result_status": data.status, "frame": data.frame, "message": data.detail}
+        return {"ticker": ticker, "kind": kind, "provider": "existing_fallback",
+                "source": "repository_snapshot", "as_of": None, "quality": "not_available",
+                "result_status": "not_available", "data": None}
 
     def analyze_with_history(self, raw_symbol: str) -> tuple[dict[str, Any], pd.DataFrame | None]:
         ticker = normalize_symbol(raw_symbol)
+        routed = self.market_data_request("history", ticker)
+        if routed.get("provider") == "schwab":
+            return {"ticker": ticker, "result_status": "provider_snapshot",
+                    "source": routed["source"], "as_of": routed["as_of"],
+                    "data_quality": routed["quality"], "provider_data": routed.get("data"),
+                    "message": "Schwab provider snapshot; full SQRC indicators require normalized history adapter."}
         data = self.reader.history(ticker)
         if data.frame is None:
             card = {"ticker": ticker, "result_status": data.status, "message": data.detail,
