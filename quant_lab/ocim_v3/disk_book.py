@@ -133,6 +133,30 @@ def index_path(directory: str | Path, day: str) -> Path:
     return Path(directory) / f"{str(day)[:10]}{INDEX_SUFFIX}"
 
 
+def sqlite_malformed(exc: BaseException) -> bool:
+    text = str(exc).lower()
+    return any(token in text for token in ("malformed", "corrupt", "not a database", "disk image"))
+
+
+def quarantine_malformed_index(path: Path) -> Path | None:
+    """Move a bad sqlite index aside. Never delete the original bytes."""
+    path = Path(path)
+    if not path.exists():
+        return None
+    stamp = __import__("time").strftime("%Y%m%dT%H%M%S")
+    dest = path.with_name(f"{path.name}.malformed.{stamp}")
+    n = 1
+    while dest.exists():
+        dest = path.with_name(f"{path.name}.malformed.{stamp}.{n}")
+        n += 1
+    path.replace(dest)
+    for suffix in ("-wal", "-shm", "-journal"):
+        extra = Path(str(path) + suffix)
+        if extra.exists():
+            extra.replace(Path(str(dest) + suffix))
+    return dest
+
+
 class DiskOcimBook:
     """OCIM-01 facade: pending writes in RAM, raw history on disk."""
 
@@ -162,7 +186,8 @@ class DiskOcimBook:
 
     def day(self) -> str:
         tape = self.tape
-        return str(getattr(tape, "opt_day", None) or "")[:10]
+        loading = getattr(tape, "_opt_load_day", None)
+        return str(loading or getattr(tape, "opt_day", None) or "")[:10]
 
     def upsert(self, rec: dict) -> dict:
         rec = dict(rec)
@@ -521,6 +546,7 @@ class DiskOcimBook:
         if self._index_ready_day == day and self._index_ready_path == str(path) and path.is_file():
             # Appending or compressing a shard changes the fingerprint, not the indexed rows.
             # Rebuilding here re-read the whole day on every save.
+            # External appends are picked up by Tape.refresh_ocim01_if_files_changed.
             return
         fingerprint = day_fingerprint(directory, day)
         if path.is_file():
@@ -533,8 +559,9 @@ class DiskOcimBook:
                 if row and row[0] == fingerprint:
                     self._mark_index_ready(path, day)
                     return
-            except Exception:
-                pass
+            except Exception as exc:
+                if sqlite_malformed(exc):
+                    quarantine_malformed_index(path)
         self.rebuild_index()
 
     def rebuild_index(self) -> int:
@@ -581,6 +608,16 @@ class DiskOcimBook:
             con.commit()
         finally:
             con.close()
+        if path.is_file():
+            try:
+                probe = sqlite3.connect(str(path))
+                try:
+                    probe.execute("SELECT name FROM sqlite_master LIMIT 1").fetchone()
+                finally:
+                    probe.close()
+            except Exception as exc:
+                if sqlite_malformed(exc):
+                    quarantine_malformed_index(path)
         tmp.replace(path)
         self._remember_indexed_large(path)
         self._mark_index_ready(path, day)
@@ -608,9 +645,11 @@ class DiskOcimBook:
                     con.commit()
                 finally:
                     con.close()
-            except Exception:
+            except Exception as exc:
                 # The rows are on disk but not indexed: force one rebuild next time.
                 self._index_ready_day = None
+                if sqlite_malformed(exc):
+                    quarantine_malformed_index(path)
                 raise
 
     def load_large_from_index(self) -> int:
@@ -623,7 +662,16 @@ class DiskOcimBook:
             self.ensure_index()
             if not path.is_file():
                 return 0
-            n = self._remember_indexed_large(path)
+            try:
+                n = self._remember_indexed_large(path)
+            except Exception as exc:
+                if sqlite_malformed(exc):
+                    quarantine_malformed_index(path)
+                    self._index_ready_day = None
+                    self.rebuild_index()
+                    n = self._remember_indexed_large(path)
+                else:
+                    raise
         return n
 
     def _remember_indexed_large(self, path: Path) -> int:

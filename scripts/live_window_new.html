@@ -228,7 +228,9 @@ function sideBar(){const f=document.createDocumentFragment();
 function status(){const now=Date.now();if(!S&&!fails)return ['#66758c','正在连接',''];if(fails>=2)return ['#f0544f','连不上看盘','电脑可能关了、断网，或看盘没有开。画面上是断线前的数据。'];
  if(!H)return ['#66758c','状态未知','还没有读到状态。'];const st=H.streams||{},q=st.opra_quotes||{},t=st.opra_trades||{},age=H.page_age_s,lag=H.processing_lag_s,live=!!H.option_live,out=[];
  out.push(`期权成交：${t.connected?'已连上':'断开'}`,`期权报价：${q.connected?'已连上':'断开'}`,`处理延迟：${lag==null?'未知':lag+' 秒'}`,`画面更新：${age==null?'未知':age+' 秒前'}`);if(H.bad_orders)out.push(`显示不了的单子：${H.bad_orders} 张`);if(H.page_error)out.push('画面出错：'+H.page_error);const more=out.join('\n');
- if(age==null)return ['#66758c','状态未知',more];if(age>15||H.page_error)return ['#f0544f','画面停了 '+Math.round(age)+' 秒',more];if(live&&!(t.connected&&q.connected))return ['#f0544f','期权断线',more];if(lag==null)return ['#66758c','延迟未知',more];
+ if(age==null)return ['#66758c','状态未知',more];if(age>15||H.page_error)return ['#f0544f','画面停了 '+Math.round(age)+' 秒',more];
+ const feed=(S&&S.feed_status)||H.feed_status||'';if(feed){more=feed+'\n'+more;if(String(feed).indexOf('免费档')>=0)return ['#f2c14e','免费档 / 延迟',more]}
+ if(live&&!(t.connected&&q.connected))return ['#f0544f','期权断线',more];if(lag==null)return ['#66758c','延迟未知',more];
  const slow=Math.max(0,Math.round(lag+age));return live?(slow>10?['#f2c14e','慢 '+slow+' 秒',more]:['#4fd6a0','正常，慢 '+slow+' 秒',more]):['#4fd6a0','已收盘',more]}
 function drawTop(){const m=$('mk'),k=[];const add=(n,v,x)=>k.push(E('span','',n+' ',E('b','',v),' ',x));for(const b of (S&&S.market_bar)||[]){if(!['SPY','QQQ','VIX','^VIX'].includes(b.symbol))continue;if(b.price==null)continue;add(b.symbol.replace('^',''),px2(b.price),b.change_pct==null?'':chg(b.change_pct/100))}
  const f=((S&&S.market_sentiment)||{}).fear_greed,n=((S&&S.market_sentiment)||{}).naaim,R={'extreme fear':'极度恐惧',fear:'恐惧',neutral:'中性',greed:'贪婪','extreme greed':'极度贪婪'};if(f&&f.score!=null)k.push(E('span','','恐惧贪婪 '+Math.round(f.score)+' '+(R[f.rating]||'')));if(n&&n.value!=null)k.push(E('span','','经理人仓位 '+Math.round(n.value)+'%'));m.replaceChildren(...k);

@@ -28,6 +28,7 @@ sys.path[:0] = [str(ROOT)]
 
 from quant_lab import live_tape as lt  # noqa: E402
 
+
 DEFAULT = ["TSLA", "NVDA", "SPY", "QQQ", "IWM", "SMH", "AAPL", "MSFT", "META", "GOOGL", "AMZN", "SPCX", "SPX", "NDX"]
 YAHOO = {"SPX": "^SPX", "NDX": "^NDX", "VIX": "^VIX", "RUT": "^RUT"}
 
@@ -160,9 +161,10 @@ def alpaca_chain(ticker: str, today=None) -> dict:
     oi = {c["symbol"]: c for c in got if c.get("open_interest") is not None}
     if not oi:
         raise RuntimeError(f"Alpaca 没有未平仓（合约 {len(got)} 个）")
-    trade = (ad._get(f"{ad.BASE}/{ticker}/trades/latest", {"feed": "sip"}) or {}).get("trade") or {}
+    from quant_lab.alpaca_tier import option_feed, stock_feed
+    trade = (ad._get(f"{ad.BASE}/{ticker}/trades/latest", {"feed": stock_feed()}) or {}).get("trade") or {}
     iv = {}
-    near = {"feed": "opra", "limit": 1000, "expiration_date_lte": (day + timedelta(days=45)).isoformat()}
+    near = {"feed": option_feed(), "limit": 1000, "expiration_date_lte": (day + timedelta(days=45)).isoformat()}
     for page in ad._paged(f"{of.BASE}/snapshots/{ticker}", near, "snapshots"):
         for sym, snap in (page or {}).items():
             iv[sym] = (snap or {}).get("impliedVolatility")
@@ -237,6 +239,9 @@ def fetch_yahoo(ticker: str) -> dict | None:
 
 
 def main() -> int:
+    home = os.environ.get("SQRC_HOME") or str(Path.home() / "sqrc")
+    os.environ.setdefault("SQRC_RATE_BUDGET_PATH", str(Path(home) / "logs" / "alpaca-rate-budget.json"))
+    os.environ.setdefault("APCA_REST_PER_MIN", "180")
     ap = argparse.ArgumentParser()
     ap.add_argument("--tickers", nargs="*", default=DEFAULT)
     ap.add_argument("--offline", action="store_true")
