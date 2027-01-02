@@ -3651,6 +3651,44 @@ class Tape:
         self._allow_rest_snapshot = prev_allow
         return len(fresh)
 
+    def restore_option_prints_from_nbbo(self, day: str | None = None) -> int:
+        """Rebuild displayed option prints from nbbo/<day>.jsonl large-order rows.
+
+        History must not depend on ocim01 or nbbo_quotes. Those folders may be empty.
+        """
+        if day:
+            self.load_nbbo_sidecar(day)
+        found = []
+        saved_rows = getattr(self, "persisted_nbbo", {}) or {}
+        rows = list(saved_rows.values()) if isinstance(saved_rows, dict) else list(saved_rows)
+        for saved in rows:
+            symbol, ns, price, size = saved.get("symbol"), saved.get("ns"), saved.get("price"), saved.get("size")
+            if not symbol or ns is None or price is None or size is None:
+                continue
+            try:
+                premium = float(saved.get("premium") or float(price) * float(size) * 100.0)
+            except (TypeError, ValueError):
+                continue
+            trade = {
+                "symbol": symbol,
+                "premium": premium,
+                "size": size,
+                "price": price,
+                "multi": bool(saved.get("multi")),
+                "time": pd.Timestamp(int(ns), tz="UTC").isoformat(),
+                "codes": saved.get("codes") or saved.get("condition") or "",
+                "how": saved.get("how") or "",
+                "exchange": saved.get("exchange") or "",
+                "trade_id": saved.get("trade_id"),
+            }
+            got = self.option_trade(trade)
+            if got:
+                found.append(got)
+        fresh = self.options.add(dedupe_found(found)) if found else []
+        if fresh:
+            self.apply_persisted_nbbo()
+        return len(fresh)
+
     def apply_persisted_nbbo(self) -> int:
         """Restore captured pre-trade bid/ask/quote_ts onto rows that still lack a causal quote."""
         restored = 0

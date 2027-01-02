@@ -278,7 +278,19 @@ def run_collector(day: str, feed: str = "", root: str = "", stop_file: str = "")
     stop = Path(stop_file) if stop_file else None
     feed_path = Path(feed) if feed else None
     offset = 0
-    last_beat = 0.0
+    beat_stop = threading.Event()
+
+    def _beat_loop():
+        # Replay can sit inside one file read for many seconds. Heartbeats stay on this timer.
+        while not beat_stop.wait(0.5):
+            try:
+                collector.heartbeat()
+            except Exception:
+                pass
+
+    collector.heartbeat()
+    beat_thread = threading.Thread(target=_beat_loop, name="kanpan-collector-heartbeat", daemon=True)
+    beat_thread.start()
     # Replay never opens Alpaca. Live ingest stays on the existing reader and is
     # started only when SQRC_KANPAN_LIVE=1, so tests add no request load.
     # A replay feed never opens Alpaca. With no feed, reuse the existing Tape
@@ -318,12 +330,9 @@ def run_collector(day: str, feed: str = "", root: str = "", stop_file: str = "")
                 _refresh_watchlist(tape)
                 _drain_live_tape(collector, tape)
             collector.flush()
-            now = time.time()
-            if now - last_beat >= 0.5:
-                collector.heartbeat()
-                last_beat = now
             time.sleep(0.01)
     finally:
+        beat_stop.set()
         tape_stop.set()
         collector.flush()
         collector.heartbeat()
@@ -467,6 +476,14 @@ def _drain_live_tape(collector: Collector, tape) -> None:
         collector.on_dark(forwarded)
 
 
+def _log_crash(role: str, root: str, exc: BaseException) -> None:
+    import traceback
+    folder = data_root(Path(root) if root else None) / "health"
+    folder.mkdir(parents=True, exist_ok=True)
+    text = "".join(traceback.format_exception(type(exc), exc, exc.__traceback__))
+    (folder / f"{role}-error.log").write_text(text, encoding="utf-8")
+
+
 def main(argv: list[str] | None = None) -> int:
     import argparse
 
@@ -480,7 +497,11 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     from quant_lab.kanpan_runtime import watch_parent
     watch_parent()
-    run_collector(args.day, args.feed, args.root, args.stop_file)
+    try:
+        run_collector(args.day, args.feed, args.root, args.stop_file)
+    except Exception as exc:
+        _log_crash("collector", args.root, exc)
+        raise
     return 0
 
 

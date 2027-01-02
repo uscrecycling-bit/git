@@ -119,8 +119,9 @@ def test_open_peak_1x_ui_stays_up(tmp_path):
     assert got["page_version"]
     for role, cap in got["caps_mb"].items():
         rss = (got["rss_mb"] or {}).get(role)
-        if rss is not None:
-            assert rss <= cap
+        assert rss is not None and rss > 0 and rss <= cap
+    assert got["health_ok"]
+    assert got["history_burst_ok"] and got["history_burst_max_ms"] <= 2000, got.get("history_burst_slow")
 
 
 def test_open_peak_5x_sheds_without_dropping(tmp_path):

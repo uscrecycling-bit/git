@@ -130,7 +130,8 @@ class SnapshotSource:
         snap.setdefault("dark_count", len(snap.get("dark") or []))
         snap.setdefault("option_rows", snap.get("option_count") or 0)
         snap.setdefault("option_index_ok", True)
-        snap.setdefault("feed_status", {})
+        if not isinstance(snap.get("feed_status"), str):
+            snap["feed_status"] = ""
         snap.setdefault("dark_unusual_min", 10_000_000)
         return snap
 
@@ -161,6 +162,12 @@ class SnapshotSource:
                 pass
         option_age = collector.get("option_age_ms")
         dark_age = collector.get("dark_age_ms")
+        for role, doc in (("collector", collector), ("compute", compute), ("ui", ui)):
+            rss = doc.get("rss_mb")
+            cap = doc.get("memory_cap_mb")
+            # A missing or zero reading is unknown. It is not treated as healthy or as a breach.
+            if isinstance(rss, (int, float)) and rss > 0 and isinstance(cap, (int, float)) and rss > cap:
+                errors.append(f"{role}: rss {rss} MB over {cap} MB")
         ok = not stale and not errors
         return {
             "ok": ok,
@@ -248,6 +255,17 @@ def run_ui(day: str, port: int = 8765, root: str = "", stop_file: str = "") -> N
 
     source = SnapshotSource(data, day)
     source.refresh()
+
+    def _prewarm_history():
+        try:
+            import live_window as lw
+            days = [item for item in lw.list_history_days(source) if item and item != day]
+            if days:
+                lw.history_response_bytes(source, days[0])
+        except Exception:
+            pass
+
+    threading.Thread(target=_prewarm_history, name="kanpan-history-prewarm", daemon=True).start()
     # /data goes through the same payload builder as the monolith, so the page
     # keys stay the same. The snapshot is the source; Tape is not rebuilt here.
     lw.kick_market_refresh = lambda: None

@@ -643,6 +643,7 @@ def test_open_peak_startup_delay_is_not_a_stall():
     assert "BURST_CLIENTS = 30" in text
     assert "Remove-Item $peakOut" in update
     assert "burst_max_ms" in update
+    assert "history_burst_ok" in update
 
 
 def test_update_trial_keeps_a_bad_version_and_reads_exit_code():
@@ -653,6 +654,164 @@ def test_update_trial_keeps_a_bad_version_and_reads_exit_code():
     workflow = (ROOT / ".github" / "workflows" / "windows-window-test.yml").read_text(encoding="utf-8")
     assert "-Break" in workflow
     assert "keep" in workflow
+
+
+def test_rss_mb_is_measured():
+    from quant_lab.kanpan_runtime import rss_mb
+    got = rss_mb()
+    assert got is not None and got > 0
+
+
+def test_collector_heartbeat_keeps_writing_during_replay(tmp_path):
+    import threading
+    from quant_lab.kanpan_collector import run_collector
+    from quant_lab.kanpan_runtime import read_heartbeat
+
+    feed = tmp_path / "feed.jsonl"
+    lines = []
+    for i in range(4000):
+        lines.append(json.dumps({
+            "kind": "trade", "symbol": "SPY261231C00600000", "underlying": "SPY",
+            "price": 5.0, "size": 2200, "premium": 1_100_000, "time": i + 1, "trade_id": f"hb-{i}",
+        }))
+    feed.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    stop = tmp_path / "health" / "stop"
+    thread = threading.Thread(target=run_collector, args=(DAY, str(feed), str(tmp_path), str(stop)), daemon=True)
+    thread.start()
+    first = None
+    deadline = time.time() + 4
+    while time.time() < deadline:
+        doc = read_heartbeat("collector", tmp_path)
+        if doc and doc.get("ts"):
+            if first is None:
+                first = float(doc["ts"])
+            elif float(doc["ts"]) > first + 0.4:
+                break
+        time.sleep(0.1)
+    stop.parent.mkdir(parents=True, exist_ok=True)
+    stop.write_text("stop", encoding="utf-8")
+    thread.join(timeout=8)
+    assert first is not None
+    doc = read_heartbeat("collector", tmp_path)
+    assert doc and float(doc["ts"]) > first
+
+
+def test_history_reads_sidecars_when_ocim01_and_quotes_are_empty(tmp_path, monkeypatch):
+    """Real layout: dark jsonl and nbbo large orders, with ocim01 and nbbo_quotes empty."""
+    import live_window as lw
+
+    root = tmp_path / "live_window"
+    for name in ("dark", "dark_dir", "nbbo", "dpim_labels", "dpim_store", "oi", "ocim01", "nbbo_quotes"):
+        (root / name).mkdir(parents=True)
+    day = "2026-12-31"
+    (root / "dark" / f"{day}.jsonl").write_text(
+        json.dumps({"ticker": "SPY", "ns": 1_798_740_000_000_000_000, "price": 500.0, "size": 4000,
+                    "money": 2_000_000, "time": "10:00:00", "trade_id": "d1"}) + "\n",
+        encoding="utf-8",
+    )
+    (root / "nbbo" / f"{day}.jsonl").write_text(
+        json.dumps({"symbol": "SPY261231C00600000", "ns": 1_798_740_000_000_000_000, "price": 5.0, "size": 400,
+                    "premium": 1_100_000, "size": 2200, "bid": 4.8, "ask": 5.0, "quote_ts": 1_798_739_999_000_000_000}) + "\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("SQRC_KANPAN_DATA", str(root))
+    lw.reset_history_cache()
+    source = SnapshotSource(root, "2027-01-01")
+    split = lw.history_payload(source, day)
+    mono = lw.history_payload(source, day)
+    assert len(split.get("dark") or []) == len(mono.get("dark") or []) >= 1
+    assert len(split.get("options") or []) == len(mono.get("options") or []) >= 1
+
+
+def test_collector_crash_is_written_to_a_log(tmp_path, monkeypatch):
+    from quant_lab import kanpan_collector as kc
+
+    monkeypatch.delenv("SQRC_KANPAN_DATA", raising=False)
+    monkeypatch.setattr(kc, "run_collector", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("boom")))
+    try:
+        kc.main(["--day", DAY, "--root", str(tmp_path)])
+    except RuntimeError:
+        pass
+    log = tmp_path / "data" / "live_window" / "health" / "collector-error.log"
+    assert log.is_file() and "boom" in log.read_text(encoding="utf-8")
+
+
+def test_holiday_split_falls_back_to_last_trading_day(tmp_path, monkeypatch):
+    from quant_lab.kanpan_compute import build_snapshot, _write_snapshot
+    from quant_lab.kanpan_store import connect, upsert_dark
+    from quant_lab.kanpan_runtime import snapshot_path
+
+    monkeypatch.setenv("SQRC_KANPAN_DATA", str(tmp_path))
+    monkeypatch.setenv("SQRC_ALPACA_TIER", "free")
+    prev = "2026-12-31"
+    conn = connect(prev, tmp_path)
+    upsert_dark(conn, {
+        "event_key": "dark|SPY|1|500|2000", "symbol": "SPY", "ticker": "SPY",
+        "ts_ns": 1, "ns": 1, "price": 500.0, "size": 2000, "money": 1_000_000,
+        "direction": "BUY",
+    })
+    conn.close()
+    today = connect("2027-01-01", tmp_path)
+    _write_snapshot(today, "2027-01-01", tmp_path, shed=False)
+    today.close()
+    doc = json.loads(snapshot_path(tmp_path).read_text(encoding="utf-8"))
+    assert doc["day"] == "2027-01-01"
+    assert doc["dark_fallback_day"] == prev
+    assert doc["dark_count"] >= 1
+    assert "免费档" in str(doc["feed_status"])
+    assert build_snapshot  # imported for the snapshot builder under test
+
+
+def test_holiday_fallback_reads_dark_sidecar_without_sqlite(tmp_path, monkeypatch):
+    from quant_lab.kanpan_compute import _write_snapshot
+    from quant_lab.kanpan_store import connect
+    from quant_lab.kanpan_runtime import snapshot_path
+
+    monkeypatch.setenv("SQRC_KANPAN_DATA", str(tmp_path))
+    monkeypatch.setenv("SQRC_ALPACA_TIER", "free")
+    (tmp_path / "dark").mkdir()
+    (tmp_path / "dark" / "2026-12-31.jsonl").write_text(
+        json.dumps({"ticker": "SPY", "ns": 2, "price": 500.0, "size": 4000, "money": 2_000_000}) + "\n",
+        encoding="utf-8",
+    )
+    today = connect("2027-01-01", tmp_path)
+    _write_snapshot(today, "2027-01-01", tmp_path, shed=False)
+    today.close()
+    doc = json.loads(snapshot_path(tmp_path).read_text(encoding="utf-8"))
+    assert doc["dark_fallback_day"] == "2026-12-31"
+    assert doc["dark_count"] >= 1
+    assert "免费档" in str(doc["feed_status"])
+
+
+def test_past_day_history_burst_builds_once(monkeypatch):
+    import live_window as lw
+
+    lw.reset_history_cache()
+    calls = {"n": 0}
+
+    def slow(source, day):
+        calls["n"] += 1
+        time.sleep(0.2)
+        return {"history": True, "history_day": day, "options": [], "dark": []}
+
+    monkeypatch.setattr(lw, "history_payload", slow)
+    monkeypatch.setattr(lw, "_history_file_stamp", lambda day: ("stamp",))
+    source = SnapshotSource(None, DAY)
+    results = []
+
+    def one():
+        results.append(lw.history_response_bytes(source, "2026-12-31"))
+
+    threads = [__import__("threading").Thread(target=one) for _ in range(10)]
+    started = time.time()
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=3)
+    assert calls["n"] == 1
+    assert len(results) == 10
+    assert time.time() - started < 2
+    assert all(code == 200 for code, _body in results)
 
 
 def test_collector_counts_a_full_outbound_queue(tmp_path):

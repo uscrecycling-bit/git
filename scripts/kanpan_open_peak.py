@@ -96,6 +96,40 @@ def _get(url: str, timeout: float = 2.0) -> tuple[float, dict | None]:
         return (time.perf_counter() - t0) * 1000.0, None
 
 
+def _last_trading_day(day: str) -> str:
+    from datetime import datetime, timedelta
+    from quant_lab.m01_m02_report import NYSE_HOLIDAYS
+
+    cursor = datetime.strptime(day, "%Y-%m-%d") - timedelta(days=1)
+    for _ in range(12):
+        stamp = cursor.strftime("%Y-%m-%d")
+        if cursor.weekday() < 5 and stamp not in NYSE_HOLIDAYS:
+            return stamp
+        cursor -= timedelta(days=1)
+    return cursor.strftime("%Y-%m-%d")
+
+
+def _history_burst(port: int, day: str, clients: int = BURST_CLIENTS) -> dict:
+    import concurrent.futures
+
+    path = f"/api/history?day={day}"
+
+    def one(_n: int) -> tuple[float, bool]:
+        ms, body = _get(f"http://127.0.0.1:{port}{path}", timeout=3.0)
+        return ms, body is not None and not body.get("error")
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=clients) as pool:
+        rows = list(pool.map(one, range(clients)))
+    times = [ms for ms, _ok in rows]
+    return {
+        "history_day": day,
+        "burst_clients": clients,
+        "burst_max_ms": round(max(times), 2) if times else None,
+        "burst_ok": bool(rows) and all(ok and ms <= BURST_LIMIT_MS for ms, ok in rows),
+        "burst_slow": [{"path": path, "ms": round(ms, 2)} for ms, ok in rows if (not ok) or ms > BURST_LIMIT_MS],
+    }
+
+
 def _burst(port: int, day: str, clients: int = BURST_CLIENTS) -> dict:
     """Hit the page, /data, and today's history from many clients at once."""
     import concurrent.futures
@@ -192,6 +226,10 @@ def run_split(feed: Path, root: Path, port: int, day: str = DAY, seconds: float 
                 break
             time.sleep(0.05)
         burst = _burst(port, day) if started else {"burst_clients": BURST_CLIENTS, "burst_max_ms": None, "burst_ok": False, "burst_slow": []}
+        history_day = _last_trading_day(day)
+        history_burst = _history_burst(port, history_day) if started else {
+            "history_day": history_day, "burst_max_ms": None, "burst_ok": False, "burst_slow": [],
+        }
         ms, health = _get(f"http://127.0.0.1:{port}/api/stream_health", timeout=2.0)
         lat.append(ms)
         _, page = _get(f"http://127.0.0.1:{port}/data", timeout=2.0)
@@ -233,6 +271,10 @@ def run_split(feed: Path, root: Path, port: int, day: str = DAY, seconds: float 
         "burst_max_ms": burst.get("burst_max_ms"),
         "burst_ok": bool(burst.get("burst_ok")),
         "burst_slow": burst.get("burst_slow") or [],
+        "history_day": history_burst.get("history_day"),
+        "history_burst_max_ms": history_burst.get("burst_max_ms"),
+        "history_burst_ok": bool(history_burst.get("burst_ok")),
+        "history_burst_slow": history_burst.get("burst_slow") or [],
         "option_count": last_count,
         "persisted_rows": persisted,
         "health_ok": bool(health and health.get("ok")),
@@ -240,7 +282,7 @@ def run_split(feed: Path, root: Path, port: int, day: str = DAY, seconds: float 
         "rss_mb": {role: (hearts.get(role) or {}).get("rss_mb") for role in hearts},
         "dropped_trades": (hearts.get("collector") or {}).get("dropped_trades"),
         "caps_mb": MEMORY_CAP_MB,
-        "launcher_rss_mb": round(rss_mb(), 1),
+        "launcher_rss_mb": None if rss_mb() is None else round(rss_mb(), 1),
     }
 
 
@@ -270,7 +312,7 @@ def main(argv: list[str] | None = None) -> int:
     if (not result.get("ready") or int(result.get("stalls_over_2s") or 0) > 0
             or dropped > 0 or not result.get("health_ok")
             or wait is None or float(wait) > STARTUP_WAIT_LIMIT_S
-            or not result.get("burst_ok")):
+            or not result.get("burst_ok") or not result.get("history_burst_ok")):
         return 1
     return 0
 

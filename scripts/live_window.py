@@ -1362,6 +1362,7 @@ _hist_build_lock = threading.Lock()
 _hist_days: dict = {"at": 0.0, "days": None}
 _hist_payload: dict[str, dict] = {}
 _hist_bytes: dict = {"stamp": None, "at": 0.0, "day": "", "body": None}
+_hist_byte_cache: dict[str, dict] = {}
 HIST_DAYS_TTL = 60.0
 
 
@@ -1443,6 +1444,7 @@ def reset_history_cache() -> None:
         _hist_days.update(at=0.0, days=None)
         _hist_payload.clear()
         _hist_bytes.update(stamp=None, at=0.0, day="", body=None)
+        _hist_byte_cache.clear()
 
 
 def _history_bounds(day: str):
@@ -1458,21 +1460,24 @@ def _scratch_history_tape(source, day: str):
     tape = lt.Tape(list(getattr(src, "dark_names", None) or dark_names()))
     tape.set_watchlist(current_watchlist())
     bounds = _history_bounds(day)
-    tape.reset_stock(day, bounds)
-    tape.reset_option(day, bounds)
     tape.replay_history = True  # 历史回看只用当天存档和 sidecar，不用此刻的实时快照
     tape._allow_rest_snapshot = False
-    tape.nbbo_dir = getattr(src, "nbbo_dir", None) or lt.nbbo.default_nbbo_dir(ROOT)
+    data = Path(os.environ["SQRC_KANPAN_DATA"]) if os.environ.get("SQRC_KANPAN_DATA", "").strip() else (ROOT / "data" / "live_window")
+    # Set sidecar folders before reset. reset_stock loads dark/*.jsonl immediately.
+    tape.nbbo_dir = getattr(src, "nbbo_dir", None) or (data / "nbbo")
     tape.nbbo_tape_dir = getattr(src, "nbbo_tape_dir", None) or lt.nbbo.default_quote_tape_dir(ROOT)
-    tape.dark_dir = getattr(src, "dark_dir", None) or (ROOT / "data" / "live_window" / "dark")
-    tape.dark_dir_cache = getattr(src, "dark_dir_cache", None) or lt.dsr.DirCache(ROOT / "data" / "live_window" / "dark_dir")
+    tape.dark_dir = getattr(src, "dark_dir", None) or (data / "dark")
+    tape.dark_dir_cache = getattr(src, "dark_dir_cache", None) or lt.dsr.DirCache(data / "dark_dir")
     tape.ocim01_dir = getattr(src, "ocim01_dir", None)
     tape.archive = getattr(src, "archive", None) or local_archive_bytes
     tape.archive_list = getattr(src, "archive_list", None)
     tape.multi, tape.void = set(getattr(src, "multi", ()) or ()), set(getattr(src, "void", ()) or ())
     tape.how = dict(getattr(src, "how", {}) or {})
+    tape.reset_stock(day, bounds)
+    tape.reset_option(day, bounds)
     tape.load_ocim01_sidecar(day)
     tape.load_nbbo_sidecar(day)
+    tape.restore_option_prints_from_nbbo(day)
     tape.reconcile("option", day, bounds)
     tape.reconcile("dark", day, bounds)
     tape.apply_persisted_nbbo()
@@ -1485,29 +1490,70 @@ def _scratch_history_tape(source, day: str):
     return tape
 
 
+def _history_file_stamp(day: str) -> tuple:
+    """Past-day cache key: archive and index mtimes. A changed file rebuilds."""
+    parts = []
+    roots = [ROOT / "data" / "live_window" / "index"]
+    data = os.environ.get("SQRC_KANPAN_DATA", "").strip()
+    if data:
+        roots.append(Path(data) / "index")
+    for folder in roots:
+        path = folder / f"{day}.sqlite"
+        try:
+            st = path.stat()
+            parts.append((str(path), st.st_mtime_ns, st.st_size))
+        except OSError:
+            pass
+    for box in ("option_trades", "darkpool_trades"):
+        for folder in (ROOT / "data" / box, ROOT / box):
+            path = folder / f"{day}.csv"
+            try:
+                st = path.stat()
+                parts.append((str(path), st.st_mtime_ns, st.st_size))
+            except OSError:
+                pass
+    data_root = Path(data) if data else (ROOT / "data" / "live_window")
+    for folder_name in ("dark", "nbbo"):
+        path = data_root / folder_name / f"{day}.jsonl"
+        try:
+            st = path.stat()
+            parts.append((str(path), st.st_mtime_ns, st.st_size))
+        except OSError:
+            pass
+    return tuple(parts)
+
+
 def history_response_bytes(source, day: str) -> tuple[int, bytes]:
-    """Today's split history is encoded once and reused by concurrent readers."""
+    """Encode a history day once. Concurrent readers wait on the same build."""
     day = str(day or "")[:10]
     split_today = getattr(source, "split_snapshot", False) and day == str(getattr(source, "day", "") or "")[:10]
-    if split_today:
-        stamp = getattr(source, "_mtime", None)
+    stamp = getattr(source, "_mtime", None) if split_today else _history_file_stamp(day)
+    fresh_for = 1.0 if split_today else 3600.0
+
+    def cached():
+        hit = _hist_byte_cache.get(day)
+        if not hit:
+            return None
+        if hit["stamp"] == stamp and time.time() - float(hit["at"] or 0) < fresh_for:
+            return hit["code"], hit["body"]
+        return None
+
+    with _hist_lock:
+        got = cached()
+        if got is not None:
+            return got
+    with _hist_build_lock:
+        stamp = getattr(source, "_mtime", None) if split_today else _history_file_stamp(day)
         with _hist_lock:
-            if (_hist_bytes["body"] and _hist_bytes["day"] == day and _hist_bytes["stamp"] == stamp
-                    and time.time() - float(_hist_bytes["at"] or 0) < 1.0):
-                return 200, _hist_bytes["body"]
-        with _hist_build_lock:
-            stamp = getattr(source, "_mtime", None)
-            with _hist_lock:
-                if (_hist_bytes["body"] and _hist_bytes["day"] == day and _hist_bytes["stamp"] == stamp
-                        and time.time() - float(_hist_bytes["at"] or 0) < 1.0):
-                    return 200, _hist_bytes["body"]
-            got = history_payload(source, day)
-            body = json.dumps(got, ensure_ascii=False, separators=(",", ":")).encode()
-            with _hist_lock:
-                _hist_bytes.update(stamp=stamp, at=time.time(), day=day, body=body)
-            return (400 if got.get("error") else 200), body
-    got = history_payload(source, day)
-    return (400 if got.get("error") else 200), json.dumps(got, ensure_ascii=False, separators=(",", ":")).encode()
+            got = cached()
+            if got is not None:
+                return got
+        payload = history_payload(source, day)
+        body = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode()
+        code = 400 if payload.get("error") else 200
+        with _hist_lock:
+            _hist_byte_cache[day] = {"stamp": stamp, "at": time.time(), "code": code, "body": body}
+        return code, body
 
 
 def history_payload(source, day: str) -> dict:

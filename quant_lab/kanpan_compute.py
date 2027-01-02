@@ -28,6 +28,7 @@ from quant_lab.kanpan_runtime import (
     data_root,
     snapshot_path,
     spool_path,
+    store_path,
     write_heartbeat,
 )
 from quant_lab.kanpan_store import (
@@ -254,6 +255,138 @@ def _normalize_dark(rec: dict) -> dict:
     }
 
 
+def _feed_status_text() -> str:
+    """Same free-tier sentence the live page shows. Paid tier stays blank."""
+    raw = os.environ.get("SQRC_ALPACA_TIER", "free").strip().lower()
+    if raw in {"paid", "plus", "algo", "sip", "opra"}:
+        return ""
+    return "免费档 / 延迟行情（股票 IEX，期权 indicative，SIP 仅 15 分钟前）"
+
+
+def _session_closed(day: str) -> bool:
+    """Holiday, weekend, or outside the regular session. Intraday does not fall back."""
+    from datetime import datetime as dt
+    from quant_lab.m01_m02_report import NYSE_HOLIDAYS
+
+    now = dt.now(ET)
+    if day in NYSE_HOLIDAYS or dt.strptime(day, "%Y-%m-%d").weekday() >= 5:
+        return True
+    if now.strftime("%Y-%m-%d") != day:
+        return True
+    minutes = now.hour * 60 + now.minute
+    return minutes < 9 * 60 + 30 or minutes >= 16 * 60
+
+
+def _prior_data_days(day: str, data: Path | None) -> list[str]:
+    found: set[str] = set()
+    index = data_root(data) / "index"
+    if index.is_dir():
+        found.update(path.stem for path in index.glob("20*.sqlite") if path.stem < day)
+    repo = Path(__file__).resolve().parents[1]
+    for box in ("option_trades", "darkpool_trades"):
+        for folder in (repo / "data" / box, data_root(data) / box):
+            if folder.is_dir():
+                found.update(path.stem for path in folder.glob("20*.csv") if path.stem < day)
+    spool = data_root(data) / "spool"
+    if spool.is_dir():
+        found.update(path.name for path in spool.iterdir() if path.is_dir() and path.name < day)
+    for folder_name in ("dark", "nbbo"):
+        folder = data_root(data) / folder_name
+        if folder.is_dir():
+            found.update(path.stem for path in folder.glob("20*.jsonl") if path.stem < day)
+            found.update(path.name for path in folder.iterdir() if path.is_dir() and path.name < day)
+    return sorted(found, reverse=True)
+
+
+def _index_sidecars(conn, day: str, data: Path | None) -> None:
+    """Index dark/*.jsonl and nbbo/*.jsonl large orders. Do not require ocim01."""
+    from quant_lab.live_record_io import load_sidecar
+    from quant_lab.live_monitor import dark_pool_large_order_threshold, option_large_order_threshold, option_underlying
+
+    root = data_root(data)
+    dark_path = root / "dark" / f"{day}.jsonl"
+    try:
+        rows = load_sidecar(dark_path) if dark_path.exists() or (root / "dark" / day).exists() else []
+    except Exception:
+        rows = []
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        money = float(row.get("money") or float(row.get("price") or 0) * float(row.get("size") or 0))
+        if money < dark_pool_large_order_threshold(row.get("ticker")):
+            continue
+        key = str(row.get("event_key") or f"dark|{row.get('ticker')}|{row.get('ns')}|{row.get('price')}|{row.get('size')}")
+        upsert_dark(conn, {
+            "event_key": key, "symbol": row.get("ticker"), "ticker": row.get("ticker"),
+            "ts_ns": row.get("ns"), "ns": row.get("ns"), "price": row.get("price"),
+            "size": row.get("size"), "money": money, "direction": row.get("direction") or row.get("side"),
+            "bid": row.get("bid"), "ask": row.get("ask"), "quote_ts": row.get("quote_ts"),
+        })
+    nbbo_path = root / "nbbo" / f"{day}.jsonl"
+    try:
+        quotes = load_sidecar(nbbo_path) if nbbo_path.exists() or (root / "nbbo" / day).exists() else []
+    except Exception:
+        quotes = []
+    for row in quotes:
+        if not isinstance(row, dict):
+            continue
+        symbol = str(row.get("symbol") or "")
+        try:
+            premium = float(row.get("premium") or float(row.get("price") or 0) * float(row.get("size") or 0) * 100.0)
+        except (TypeError, ValueError):
+            continue
+        ticker = option_underlying(symbol) or symbol
+        if not symbol or premium < option_large_order_threshold(ticker):
+            continue
+        key = str(row.get("event_key") or f"opt|{symbol}|{row.get('ns')}|{row.get('price')}|{row.get('size')}")
+        upsert_option(conn, {
+            "event_key": key, "symbol": symbol, "underlying": ticker, "ticker": ticker,
+            "ts_ns": row.get("ns"), "price": row.get("price"), "size": row.get("size"),
+            "premium": premium, "bid": row.get("bid"), "ask": row.get("ask"),
+            "quote_ts": row.get("quote_ts"), "direction": row.get("direction"),
+        })
+
+
+def _fallback_snapshot(day: str, data: Path | None, shed: bool) -> dict | None:
+    if not _session_closed(day):
+        return None
+    for prev in _prior_data_days(day, data):
+        conn = None
+        try:
+            path = store_path(prev, data)
+            if path.is_file():
+                conn = connect(prev, data)
+            else:
+                conn = connect(prev, data)
+                migrate_jsonl(prev, data, conn)
+            if conn is None:
+                continue
+            if count_options(conn) <= 0 and count_dark(conn) <= 0:
+                _index_sidecars(conn, prev, data)
+            if count_options(conn) <= 0 and count_dark(conn) <= 0:
+                continue
+            doc = build_snapshot(conn, prev, shed=shed)
+            doc["day"] = day
+            doc["option_day"] = day
+            doc["option_fallback_day"] = prev
+            doc["dark_fallback_day"] = prev
+            doc["dark_sync"] = f"显示上一交易日 {prev}"
+            doc["option_sync"] = f"显示上一交易日 {prev}"
+            doc["feed_status"] = _feed_status_text()
+            doc["live"] = False
+            doc["option_live"] = False
+            return doc
+        except Exception:
+            continue
+        finally:
+            if conn is not None:
+                try:
+                    conn.close()
+                except Exception:
+                    pass
+    return None
+
+
 def build_snapshot(conn, day: str, *, shed: bool) -> dict:
     # /data keeps the same full displayed list the page already expects.
     # The read is an indexed time-ordered query, and the UI process only
@@ -299,7 +432,7 @@ def build_snapshot(conn, day: str, *, shed: bool) -> dict:
         "stale": False,
         "option_fallback_day": "",
         "dark_fallback_day": "",
-        "feed_status": {},
+        "feed_status": _feed_status_text(),
         "market_bar": [],
         "market_sentiment": {},
         "crypto": {},
@@ -431,7 +564,7 @@ def _snapshot_from_jsonl(day: str, data: Path | None, shed: bool) -> dict:
         "watchlist": _watchlist(), "aggregates_deferred": bool(shed), "version": "",
         "top": options[-8:], "index": 0, "lag": None, "option_sync": "jsonl", "dark_sync": "jsonl",
         "option_ready": True, "dark_ready": True, "stale": False,
-        "option_fallback_day": "", "dark_fallback_day": "", "feed_status": {},
+        "option_fallback_day": "", "dark_fallback_day": "", "feed_status": _feed_status_text(),
         "market_bar": [], "market_sentiment": {}, "crypto": {}, "oi_walls": {}, "gex_walls": {},
         "store": "jsonl",
     }
@@ -445,7 +578,13 @@ def _write_snapshot(conn, day: str, data: Path | None, shed: bool) -> None:
         doc = build_snapshot(conn, day, shed=shed) if conn is not None else _snapshot_from_jsonl(day, data, shed)
     except Exception:
         doc = _snapshot_from_jsonl(day, data, shed)
-    key = (doc.get("option_count"), doc.get("dark_count"), doc.get("now"), doc.get("store"), shed)
+    if int(doc.get("option_count") or 0) <= 0 and int(doc.get("dark_count") or 0) <= 0:
+        fallback = _fallback_snapshot(day, data, shed)
+        if fallback is not None:
+            doc = fallback
+    doc["feed_status"] = _feed_status_text()
+    key = (doc.get("option_count"), doc.get("dark_count"), doc.get("now"), doc.get("store"), shed,
+           doc.get("dark_fallback_day"), doc.get("feed_status"))
     if key == _LAST_SNAP["key"] and snapshot_path(data).is_file():
         return
     _LAST_SNAP["key"] = key

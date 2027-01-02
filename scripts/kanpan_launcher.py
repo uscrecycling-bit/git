@@ -33,6 +33,14 @@ def _today() -> str:
     return datetime.now(ET).strftime("%Y-%m-%d")
 
 
+def _note_child_exit(role: str, code: int | None, root: str) -> None:
+    folder = data_root(Path(root) if root else None) / "health"
+    folder.mkdir(parents=True, exist_ok=True)
+    line = f"{time.strftime('%Y-%m-%d %H:%M:%S')} {role} exited code={code}\n"
+    with (folder / "launcher.log").open("a", encoding="utf-8") as fh:
+        fh.write(line)
+
+
 def start_role(role: str, day: str, port: int, root: str, feed: str, stop_file: str):
     """Start one role with a command line the updater can find.
 
@@ -72,6 +80,7 @@ def launch(day: str, port: int, root: str, feed: str, stop_file: str) -> int:
     if stop.exists():
         stop.unlink()
     job = create_kill_job()
+    restarts: dict[str, int] = {}
     children = {
         "collector": start_role("collector", day, port, root, feed, str(stop)),
         "compute": start_role("compute", day, port, root, feed, str(stop)),
@@ -86,8 +95,16 @@ def launch(day: str, port: int, root: str, feed: str, stop_file: str) -> int:
             if stop.exists():
                 break
             time.sleep(0.5)
-            # Launcher itself does not restart children. The watchdog restarts
-            # only the process that died.
+            for role, proc in list(children.items()):
+                if proc.poll() is None:
+                    continue
+                delay = min(8.0, 0.5 * (2 ** min(restarts.get(role, 0), 4)))
+                restarts[role] = restarts.get(role, 0) + 1
+                _note_child_exit(role, proc.returncode, root)
+                time.sleep(delay)
+                children[role] = start_role(role, day, port, root, feed, str(stop))
+                assign_to_job(job, children[role].pid)
+            write_tree({"launcher": os.getpid(), **{name: proc.pid for name, proc in children.items()}}, data_root())
             if not any(proc.poll() is None for proc in children.values()):
                 break
     except KeyboardInterrupt:

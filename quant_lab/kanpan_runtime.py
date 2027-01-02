@@ -61,8 +61,15 @@ def pid_path(role: str, root: Path | None = None) -> Path:
     return health_dir(root) / f"{role}.pid"
 
 
-def rss_mb() -> float:
-    """Resident set in MB. Works on Windows and Linux."""
+def rss_mb() -> float | None:
+    """Resident set in MB. None means the measurement failed, not a zero-byte process."""
+    try:
+        import psutil
+        rss = float(psutil.Process().memory_info().rss) / (1024.0 * 1024.0)
+        if rss > 0:
+            return rss
+    except Exception:
+        pass
     if os.name == "nt":
         try:
             import ctypes
@@ -84,17 +91,27 @@ def rss_mb() -> float:
 
             counters = PROCESS_MEMORY_COUNTERS()
             counters.cb = ctypes.sizeof(PROCESS_MEMORY_COUNTERS)
-            handle = ctypes.windll.kernel32.GetCurrentProcess()
-            ctypes.windll.psapi.GetProcessMemoryInfo(handle, ctypes.byref(counters), counters.cb)
-            return float(counters.WorkingSetSize) / (1024.0 * 1024.0)
+            kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+            psapi = ctypes.WinDLL("psapi", use_last_error=True)
+            kernel32.GetCurrentProcess.restype = wintypes.HANDLE
+            psapi.GetProcessMemoryInfo.argtypes = [
+                wintypes.HANDLE, ctypes.POINTER(PROCESS_MEMORY_COUNTERS), wintypes.DWORD,
+            ]
+            psapi.GetProcessMemoryInfo.restype = wintypes.BOOL
+            handle = kernel32.GetCurrentProcess()
+            if not psapi.GetProcessMemoryInfo(handle, ctypes.byref(counters), counters.cb):
+                return None
+            rss = float(counters.WorkingSetSize) / (1024.0 * 1024.0)
+            return rss if rss > 0 else None
         except Exception:
-            return 0.0
+            return None
     try:
         with open("/proc/self/statm", encoding="utf-8") as fh:
             pages = int(fh.read().split()[1])
-        return pages * (os.sysconf("SC_PAGE_SIZE") / (1024.0 * 1024.0))
+        rss = pages * (os.sysconf("SC_PAGE_SIZE") / (1024.0 * 1024.0))
+        return rss if rss > 0 else None
     except Exception:
-        return 0.0
+        return None
 
 
 def lock_file(fh) -> None:
@@ -166,11 +183,12 @@ def atomic_write_json(path: Path, payload: dict) -> None:
 
 
 def write_heartbeat(role: str, extra: dict | None = None, root: Path | None = None) -> dict:
+    measured = rss_mb()
     payload = {
         "role": role,
         "pid": os.getpid(),
         "ts": time.time(),
-        "rss_mb": round(rss_mb(), 2),
+        "rss_mb": None if measured is None else round(measured, 2),
         "memory_cap_mb": MEMORY_CAP_MB.get(role),
         "production_weight": PRODUCTION_WEIGHT,
     }

@@ -198,6 +198,62 @@ def test_dark_tab_renders_four_labels_when_feed_status_is_set(tmp_path):
         srv.server_close()
 
 
+def test_holiday_fallback_dark_tab_renders_last_trading_day(tmp_path, monkeypatch):
+    """A closed day must paint the previous session, not an empty holiday page."""
+    import subprocess
+    from quant_lab.kanpan_store import connect, upsert_dark
+
+    root = tmp_path / "data"
+    monkeypatch.setenv("SQRC_KANPAN_DATA", str(root))
+    monkeypatch.setenv("SQRC_ALPACA_TIER", "free")
+    conn = connect("2026-12-31", root)
+    for i, front in enumerate(("BUY", "SELL", "MID", "?")):
+        upsert_dark(conn, {
+            "event_key": f"dark|SPY|{i}|500|4000", "symbol": "SPY", "ticker": "SPY",
+            "ts_ns": i + 1, "ns": i + 1, "price": 500.0, "size": 4000, "money": 2_000_000,
+            "direction": front, "time": f"10:00:0{i}",
+            "dpim": {"front": front, "reason_zh": "没有有效报价" if front == "?" else ""},
+        })
+    conn.close()
+    stop = root / "health" / "stop"
+    env = os.environ.copy()
+    env["SQRC_KANPAN_DATA"] = str(root)
+    env["SQRC_ALPACA_TIER"] = "free"
+    procs = []
+    try:
+        for module in ("quant_lab.kanpan_compute", "quant_lab.kanpan_ui"):
+            cmd = [sys.executable, "-m", module, "--day", "2027-01-01", "--root", str(root), "--stop-file", str(stop)]
+            if module.endswith("ui"):
+                cmd.extend(["--port", "18771"])
+            procs.append(subprocess.Popen(cmd, cwd=str(ROOT), env=env))
+        payload = {}
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        for _ in range(40):
+            try:
+                payload = json.loads(opener.open("http://127.0.0.1:18771/data", timeout=2).read())
+            except Exception:
+                payload = {}
+            if payload.get("dark") and "免费档" in str(payload.get("feed_status") or ""):
+                break
+            threading.Event().wait(0.25)
+        assert payload.get("dark_fallback_day") == "2026-12-31"
+        assert payload.get("dark"), payload
+        assert "免费档" in str(payload.get("feed_status") or "")
+        html = _dump_dom(_chrome(), "http://127.0.0.1:18771/new?view=d", tmp_path / "holiday")
+        main = re.search(r'<main id="main">(.*?)</main>', html, re.S)
+        assert main and "没有数据" not in main.group(1)
+        assert "共 " in main.group(1) and "共 0 笔" not in main.group(1)
+    finally:
+        stop.parent.mkdir(parents=True, exist_ok=True)
+        stop.write_text("stop", encoding="utf-8")
+        for proc in procs:
+            proc.terminate()
+            try:
+                proc.wait(timeout=5)
+            except Exception:
+                proc.kill()
+
+
 def test_dark_tab_renders_when_feed_status_is_an_empty_object(tmp_path):
     """Split /data sends feed_status {}. That object must not stop the dark tab."""
     saved = DARK_FIXTURE["feed_status"]
