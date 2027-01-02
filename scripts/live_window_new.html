@@ -45,7 +45,9 @@ tr.dresrow td{height:auto;padding-top:0;padding-bottom:6px;text-align:left}
 .dbox table.dsum th:nth-child(3),.dbox table.dsum td:nth-child(3){width:18%}
 .dbox table.dsum th:nth-child(4),.dbox table.dsum td:nth-child(4){width:36%}
 .dbox table.dsum .two{min-width:0}
-.dkdesk{display:none}.dkmob{display:grid;white-space:nowrap;line-height:1.25}
+.dkdesk{display:none}.dkmob{display:grid;white-space:normal;line-height:1.25;font-size:10px;min-width:0}
+.dbox table.dsum td:nth-child(2),.dbox table.dsum th:nth-child(2){padding-right:8px;overflow:hidden}
+.dbox table.dsum td:nth-child(3),.dbox table.dsum th:nth-child(3){padding-left:8px;white-space:nowrap}
 .dkamt{display:grid;gap:2px;justify-items:end;text-align:right;white-space:normal}
 .dkbs{display:block;white-space:nowrap}.dkmu{display:grid;justify-items:end;gap:1px;white-space:nowrap}
 .dksep,.dksep2{display:none}
@@ -274,6 +276,7 @@ function darkFilterBar(all,odd,shownRows){const box=E('div','dfilters');
 function pageDark(){const f=E('div'),all=((S&&S.dark)||[]).filter(r=>Number(r.money)>=1e6).sort((a,b)=>b.ns-a.ns),tot=((S&&S.dark_total)||[]).filter(b=>(b.n||0)>0).sort((a,b)=>b.n-a.n),odd=Number(S&&S.dark_unusual_min)||1e7;
  if(S&&String(S.dark_sync||'').includes('上一交易日'))f.append(E('div','foot',S.dark_sync));
  else if(S&&S.dark_fallback_day)f.append(E('div','foot','显示的是 '+md(S.dark_fallback_day)));
+ const shownRows=all.filter(r=>darkKeep(r,odd));f.append(darkFilterBar(all,odd,shownRows));
  const box=E('div','td2 dk');for(const t of ['QQQ','SPY']){const mine=all.filter(x=>x.ticker===t),sh=darkShare(mine);box.append(E('div','tr2',E('b','',t),split(sh.b,sh.s),E('span','dkline1',E('span','up b','BULL '+dol(sh.b)),E('span','dn b','BEAR '+dol(sh.s)),E('span',(sh.net>0?'up':sh.net<0?'dn':'')+' b','净 '+(sh.net>0?'+':'')+dol(sh.net))),E('span','dkline2',E('span','sm dkmid','MID '+dol(sh.m)+' ('+sh.mp+'%)'),E('span','sm dkunk','? '+dol(sh.u)+' ('+sh.up+'%，不进净额)'))))}f.append(box);
  const by={};for(const r of all){(by[r.ticker]||(by[r.ticker]=[])).push(r)}
  const names=Object.keys(by).sort((a,b)=>by[b].length-by[a].length);
@@ -306,7 +309,7 @@ function pageDark(){const f=E('div'),all=((S&&S.dark)||[]).filter(r=>Number(r.mo
  if(!cmpNames.length)cBox.append(none());
  for(const tk of cmpNames){const sh=darkShare(by[tk]||[]),on=optNetOf(tk),tag=agreeTag(sh.net,on);cBox.append(E('div','dcmp',E('b','',tk),E('span','','暗池 ',E('b',sh.net>0?'up':sh.net<0?'dn':'',(sh.net>0?'+':'')+dol(sh.net))),E('span','','期权 ',on==null?'—':E('b',on>0?'up':on<0?'dn':'',(on>0?'+':'')+dol(on))),E('span','dagree '+(tag==='同向'?'ok':tag==='分歧'?'no':''),tag)))}
  f.append(cBox);
- const l=all.filter(r=>darkKeep(r,odd));f.append(darkFilterBar(all,odd,l));
+ const l=shownRows;
  if(!l.length){f.append(none());return f}
  const tape=table([{n:'Time ET',w:'16%'},{n:'Ticker',l:1,w:'12%'},{n:'Notional',w:'16%'},{n:'Price',w:'14%'},{n:'Side',l:1,w:'42%'}],l.slice(0,shown).map(r=>{const d=darkDir(r),u=r.money>=odd;return {c:(d==='BUY'||d==='SELL'?d:d==='MID'?'MID':'UNK')+(u?' gold':''),v:[String(r.time||'').slice(0,8),E('b',u?'au':'',r.ticker),E('b',u?'au':d==='BUY'?'up':d==='SELL'?'dn':'',dol(r.money)),E('span',u?'au':'',px2(r.price)),darkSideCell(r)]}}));tape.classList.add('dlist');f.append(tape);
  if(l.length>shown){const m=E('button','more',`再显示一些（还有 ${l.length-shown} 笔）`);m.onclick=()=>{shown+=200;draw(true)};f.append(m)}
