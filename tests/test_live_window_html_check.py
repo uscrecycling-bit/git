@@ -173,7 +173,7 @@ class FixtureHandler(BaseHTTPRequestHandler):
 
 
 def test_dark_tab_renders_four_labels_when_feed_status_is_set(tmp_path):
-    """Live free-tier feed_status must not crash status(); dark rows keep 买/卖/中间价/?."""
+    """Live free-tier feed_status must not crash status(); dark rows keep BULL/BEAR/MID/?."""
     FixtureHandler.html = (ROOT / "scripts" / "live_window_new.html").read_bytes()
     srv = ThreadingHTTPServer(("127.0.0.1", 0), FixtureHandler)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
@@ -183,7 +183,7 @@ def test_dark_tab_renders_four_labels_when_feed_status_is_set(tmp_path):
         assert "Assignment to constant variable" not in stdout
         assert "正在连接" not in stdout.split('id="stt"', 1)[-1][:80]
         assert "免费档 / 延迟" in stdout
-        for cls in ("tg dk BUY", "tg dk SELL", "tg dk MID", "tg dk unkq"):
+        for cls in ("tg dk BULL", "tg dk BEAR", "tg dk MID", "tg dk unkq"):
             assert cls in stdout, f"missing dark-pool class {cls}"
         assert "没有有效报价" in stdout or "方向未知" in stdout
         assert "A买" not in stdout and "A卖" not in stdout
@@ -191,12 +191,13 @@ def test_dark_tab_renders_four_labels_when_feed_status_is_set(tmp_path):
         assert main and "共 4 笔" in main.group(1)
         assert "10:00:05" not in main.group(1)  # 不足 100 万的单不进暗池页
         assert "不进净额" in main.group(1)
-        assert "买" in main.group(1) and "卖" in main.group(1) and "中间价" in main.group(1)
+        assert "BULL" in main.group(1) and "BEAR" in main.group(1) and "MID" in main.group(1)
         rows = re.search(r'<table class="dlist">(.*?)</table>', main.group(1), re.S)
         row_html = rows.group(1) if rows else main.group(1)
-        assert ">BUY<" not in row_html and ">SELL<" not in row_html and ">MID<" not in row_html
-        assert "买 " in main.group(1) and "卖 " in main.group(1) and "中间价 " in main.group(1)
-        assert "分辨率 " in main.group(1) and "（笔）" in main.group(1)
+        assert ">BUY<" not in row_html and ">SELL<" not in row_html
+        assert ">BULL<" in row_html and ">BEAR<" in row_html and ">MID<" in row_html
+        assert "BULL " in main.group(1) and "BEAR " in main.group(1) and "MID " in main.group(1)
+        assert "分辨率" in main.group(1) and "异常" in main.group(1)
     finally:
         srv.shutdown()
         srv.server_close()
@@ -272,7 +273,7 @@ def test_dark_tab_renders_when_feed_status_is_an_empty_object(tmp_path):
         assert "正在连接" not in stdout.split('id="stt"', 1)[-1][:80]
         main = re.search(r'<main id="main">(.*?)</main>', stdout, re.S)
         assert main and "共 4 笔" in main.group(1)
-        for cls in ("tg dk BUY", "tg dk SELL", "tg dk MID", "tg dk unkq"):
+        for cls in ("tg dk BULL", "tg dk BEAR", "tg dk MID", "tg dk unkq"):
             assert cls in stdout, f"missing dark-pool class {cls}"
     finally:
         DARK_FIXTURE["feed_status"] = saved
