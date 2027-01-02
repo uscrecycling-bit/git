@@ -1,4 +1,4 @@
-"""暗池方向筛选和分辨率：按钮用 BULL/BEAR/MID/?，? 永不隐藏，430px 不横向溢出。"""
+"""暗池页按大单页布局：五个按钮，MID 和 ? 留在全部里，430px 不横向溢出。"""
 from __future__ import annotations
 
 import json
@@ -26,7 +26,7 @@ DARK = [
      "when": "盘中"},
 ]
 OPTIONS = []
-for i, badge in enumerate(("BULL", "BEAR", "NEUT", "?")):
+for i, badge in enumerate(("BULL", "BEAR", "NEUT", "?", "?", "?", "?")):
     OPTIONS.append({
         "id": i + 1, "ns": 10 - i, "time": "10:00:0" + str(i), "ticker": "QQQ", "money": 2_000_000,
         "flow": {"badge": badge},
@@ -126,21 +126,31 @@ const sleep = (ms) => new Promise(r => setTimeout(r, ms));
   };
   const snap = async () => ev(`(() => {
     const main = document.querySelector('main');
-    const list = document.querySelector('table.dlist');
+    const rows = [...document.querySelectorAll('main .o')];
     const pressed = [...document.querySelectorAll('button[data-dir]')].filter(b => b.getAttribute('aria-pressed')==='true').map(b => b.dataset.dir);
+    const title = document.querySelector('main h1');
+    const tide = document.querySelector('main .td2');
+    const res = document.querySelector('main .dres');
+    const first = rows[0];
     return {
       text: main ? main.innerText : '',
-      unk: list ? list.querySelectorAll('.tg.unkq').length : -1,
-      rows: list ? list.querySelectorAll('tbody tr').length : 0,
+      title: title ? title.innerText.trim() : '',
+      unk: rows.filter(r => r.querySelector('.tg.unkq')).length,
+      mid: rows.filter(r => r.querySelector('.tg.MID')).length,
+      rows: rows.length,
       pressed,
       overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
       buttons: [...document.querySelectorAll('button[data-dir]')].map(b => b.innerText.trim()),
       filterTop: (() => { const b = document.querySelector('button[data-dir=all]'); return b ? b.getBoundingClientRect().top : 9999; })(),
+      tideTop: tide ? tide.getBoundingClientRect().top : 9999,
+      resTop: res ? res.getBoundingClientRect().top : 9999,
+      listTop: first ? first.getBoundingClientRect().top : 9999,
+      tideText: tide ? tide.innerText : '',
+      hasSum: !!document.querySelector('table.dsum'),
       cols: [...document.querySelectorAll('table.dsum tbody tr')].map(tr => {
         const count = tr.children[1], total = tr.children[2];
         if (!count || !total) return null;
         const a = (count.querySelector('.two') || count).getBoundingClientRect();
-        const b = total.getBoundingClientRect();
         const ink = total.getBoundingClientRect();
         return {gap: ink.left + 6 - a.right, countClip: count.scrollWidth - count.clientWidth, totalClip: total.scrollWidth - total.clientWidth};
       }).filter(Boolean),
@@ -154,9 +164,9 @@ const sleep = (ms) => new Promise(r => setTimeout(r, ms));
   };
   out.buy = await click('BUY');
   out.sell = await click('SELL');
-  out.mid = await click('MID');
   out.res = await click('res');
   out.all = await click('all');
+  out.big = await click('big');
   const shot = await send('Page.captureScreenshot', {format: 'png'});
   if (process.env.SHOT) fs.writeFileSync(process.env.SHOT, Buffer.from(shot.result.data, 'base64'));
   await send('Page.navigate', {url: url.replace('view=d', 'view=o')});
@@ -202,27 +212,38 @@ def test_dark_direction_filters_resolution_and_phone_width(tmp_path):
     got = _run(PAYLOAD, 430, shot)
     start = got["start"]
     assert start["pressed"] == ["all"]
-    assert start["unk"] >= 1
-    assert start["buttons"] == ["全部", "BULL", "BEAR", "MID", "分辨率", "异常"]
-    assert "异常" in start["text"]
+    assert start["title"] == "暗池"
+    assert start["unk"] >= 1 and start["mid"] >= 1
+    assert start["buttons"] == ["全部", "BULL", "BEAR", "分辨率", "异常"]
+    assert "MID" not in start["buttons"]
+    assert "异常大单" not in start["text"] and "暗池价位" not in start["text"]
+    assert "今天还没有" not in start["text"]
     assert start["text"].count("?") >= 1 and "没有有效报价" in start["text"]
-    assert "BULL" in start["text"] and "BEAR" in start["text"]
+    assert "BULL" in start["tideText"] and "BEAR" in start["tideText"]
+    assert "QQQ" in start["tideText"] and "SPY" in start["tideText"]
+    assert "分辨率 75%（笔）/ 62%（金额）" in start["text"]
+    assert start["hasSum"] is False
     assert start["overflow"] <= 1
-    assert start["filterTop"] < 220
-    assert start["cols"] and all(c["gap"] >= 4 and c["countClip"] <= 1 and c["totalClip"] <= 1 for c in start["cols"])
+    assert start["tideTop"] < start["filterTop"] < start["resTop"] < start["listTop"]
+    assert start["filterTop"] < 280
     assert shot.exists() and shot.stat().st_size > 1000
 
     assert got["buy"]["snap"]["unk"] == 0 and got["buy"]["snap"]["rows"] == 1
     assert got["sell"]["snap"]["unk"] == 0 and got["sell"]["snap"]["rows"] == 1
-    assert got["mid"]["snap"]["unk"] == 0 and got["mid"]["snap"]["rows"] == 1
-    assert "分辨率 75%（笔）/ 62%（金额），? 25%" in got["res"]["snap"]["text"]
-    assert "QQQ 分辨率" in got["res"]["snap"]["text"] and "SPY 分辨率" in got["res"]["snap"]["text"]
-    assert got["res"]["snap"]["unk"] >= 1
-    assert got["all"]["snap"]["unk"] >= 1 and got["all"]["snap"]["pressed"] == ["all"]
-    for key in ("buy", "sell", "mid", "res", "all"):
+    assert got["res"]["snap"]["hasSum"] is True
+    assert got["res"]["snap"]["unk"] >= 1 and got["res"]["snap"]["mid"] >= 1
+    assert "QQQ" in got["res"]["snap"]["text"] and "SPY" in got["res"]["snap"]["text"]
+    assert got["res"]["snap"]["cols"] and all(c["gap"] >= 4 and c["countClip"] <= 1 and c["totalClip"] <= 1 for c in got["res"]["snap"]["cols"])
+    assert got["all"]["snap"]["unk"] >= 1 and got["all"]["snap"]["mid"] >= 1 and got["all"]["snap"]["pressed"] == ["all"]
+    assert got["all"]["snap"]["hasSum"] is False
+    assert got["big"]["snap"]["pressed"] == ["big"]
+    assert got["big"]["snap"]["rows"] == 0
+    assert "异常大单" not in got["big"]["snap"]["text"]
+    for key in ("buy", "sell", "res", "all", "big"):
         assert got[key]["ms"] < 200, key
 
-    assert "分辨率 75%（笔）/ 75%（金额）" in got["options"]["text"]
+    assert "分辨率 43%（笔）/ 43%（金额）" in got["options"]["text"]
+    assert "分辨率 100%" not in got["options"]["text"]
     assert got["options"]["overflow"] <= 1
 
 
@@ -232,3 +253,24 @@ def test_dark_filter_switch_stays_under_200ms_on_a_full_day():
     assert got["buy"]["snap"]["unk"] == 0
     assert got["all"]["snap"]["unk"] >= 1
     assert got["start"]["overflow"] <= 1
+    assert "异常大单" not in got["start"]["text"]
+    assert got["start"]["buttons"] == ["全部", "BULL", "BEAR", "分辨率", "异常"]
+    assert got["start"]["mid"] >= 1 and got["start"]["unk"] >= 1
+
+
+def test_unusual_prints_are_only_on_the_top_abnormal_button():
+    payload = dict(PAYLOAD)
+    payload["dark"] = list(DARK) + [{
+        "id": "big1", "ns": 5, "time": "10:00:05", "ticker": "QQQ", "price": 401.0,
+        "money": 12_000_000,
+        "dpim": {"front": "BUY", "reason_zh": "卖价成交", "session": "regular"},
+        "dark": {"dir": "buy"},
+    }]
+    got = _run(payload, 430)
+    assert "异常大单" not in got["start"]["text"]
+    assert got["start"]["buttons"][-1] == "异常"
+    assert got["start"]["rows"] == 5
+    assert got["big"]["snap"]["pressed"] == ["big"]
+    assert got["big"]["snap"]["rows"] == 1
+    assert "1,200 万" in got["big"]["snap"]["text"]
+    assert "异常大单" not in got["big"]["snap"]["text"]
