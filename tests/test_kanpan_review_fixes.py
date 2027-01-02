@@ -1837,6 +1837,7 @@ def test_history_reads_labels_from_a_later_process_day_index(tmp_path, monkeypat
     root = tmp_path / "live_window"
     for name in ("dark", "nbbo", "nbbo_quotes", "ocim01", "compute", "index"):
         (root / name).mkdir(parents=True)
+    monkeypatch.setenv("SQRC_KANPAN_DATA", str(root))
     day = "2026-12-31"
     ny = ZoneInfo("America/New_York")
     morning_ns = int(datetime(2026, 12, 31, 10, 15, 0, 400000, tzinfo=ny).timestamp() * 1_000_000_000)
@@ -1898,6 +1899,85 @@ def test_history_reads_labels_from_a_later_process_day_index(tmp_path, monkeypat
     for row in hist.get("options") or []:
         if (row.get("flow") or {}).get("badge") == "?":
             assert row.get("reason")
+
+
+def test_history_keeps_saved_order_when_archive_size_is_aggregated(tmp_path, monkeypatch):
+    """Archive size 8 does not replace the saved live print of size 2."""
+    import io
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    import live_window as lw
+    import pandas as pd
+    from quant_lab.kanpan_store import connect, upsert_option
+
+    root = tmp_path / "live_window"
+    for name in ("dark", "nbbo", "nbbo_quotes", "ocim01", "compute", "index"):
+        (root / name).mkdir(parents=True)
+    monkeypatch.setenv("SQRC_KANPAN_DATA", str(root))
+    day = "2026-12-31"
+    ny = ZoneInfo("America/New_York")
+    saved_ns = int(datetime(2026, 12, 31, 10, 15, 0, 400000, tzinfo=ny).timestamp() * 1_000_000_000)
+    later = connect("2027-01-02", root)
+    upsert_option(later, {
+        "event_key": "mu-saved", "symbol": "MU290119P01800000", "underlying": "MU", "ticker": "MU",
+        "ts_ns": saved_ns, "ns": saved_ns, "price": 1119.52, "size": 2, "premium": 223_904,
+        "bid": 1119.0, "ask": 1119.52, "quote_ts": saved_ns - 100_000_000,
+        "direction": "BEAR", "ocim_direction": "BEAR", "side": "bear", "right": "P",
+        "trade_id": "1501", "flow": {"badge": "BEAR", "tier": "bear"},
+    })
+    later.close()
+    archive = pd.DataFrame([{
+        "代码": "MU", "合约": "MU290119P01800000", "时间": "10:15:00", "价格": 1119.52, "张数": 8,
+        "成交额": 895_616, "条件码": "", "组合单": "否", "成交方式": "", "推断方向": "", "买价": "", "卖价": "",
+    }])
+    buf = io.BytesIO()
+    archive.to_csv(buf, index=False)
+    raw = buf.getvalue()
+
+    def fake_attach(tape):
+        tape.archive = lambda box, want: raw if box == "option_trades" and str(want)[:10] == day else None
+        tape.archive_list = lambda box: [day]
+
+    monkeypatch.setenv("SQRC_KANPAN_DATA", str(root))
+    monkeypatch.setattr(lw, "attach_private_archive", fake_attach)
+    lw.reset_history_cache()
+    hist = lw.history_payload(SnapshotSource(root, "2027-01-02"), day)
+    rows = hist.get("options") or []
+    assert len(rows) == 1
+    row = rows[0]
+    leg = (row.get("legs") or [{}])[0]
+    assert int(leg.get("size") or 0) == 2
+    assert (row.get("flow") or {}).get("badge") == "BEAR"
+    assert str(row.get("trade_id") or "") == "1501"
+
+
+def test_history_drops_a_leg_repeated_across_orders(tmp_path, monkeypatch):
+    import live_window as lw
+
+    root = tmp_path / "live_window"
+    for name in ("dark", "nbbo", "nbbo_quotes", "ocim01", "index"):
+        (root / name).mkdir(parents=True)
+    day = "2026-12-31"
+    ns = 1_798_736_694_388_996_864
+    (root / "nbbo" / day).mkdir()
+    rows = [
+        {"symbol": "MU290119P01640000", "ns": ns, "price": 958.14, "size": 10, "premium": 958_140,
+         "bid": 958.0, "ask": 958.14, "quote_ts": ns - 50_000_000, "trade_id": "mu-1"},
+        {"symbol": "MU290119P01640000", "ns": ns, "price": 958.14, "size": 10, "premium": 958_140,
+         "bid": 958.0, "ask": 958.14, "quote_ts": ns - 50_000_000, "trade_id": "mu-1"},
+    ]
+    (root / "nbbo" / day / "10.jsonl").write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+    monkeypatch.setenv("SQRC_KANPAN_DATA", str(root))
+    monkeypatch.setattr(lw, "attach_private_archive", lambda tape: None)
+    lw.reset_history_cache()
+    hist = lw.history_payload(SnapshotSource(root, "2027-01-02"), day)
+    legs = []
+    for order in hist.get("options") or []:
+        for leg in order.get("legs") or []:
+            legs.append((leg.get("symbol"), order.get("ns"), leg.get("price"), leg.get("size")))
+    assert legs.count(("MU290119P01640000", ns, 958.14, 10)) == 1
+    assert lw._duplicate_order_count(hist.get("options") or []) == 0
 
 
 def test_window_manifest_ships_holiday_calendar():

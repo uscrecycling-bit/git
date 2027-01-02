@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import argparse
+import bisect
 import gzip
 import hashlib
 import hmac
@@ -1478,6 +1479,7 @@ def reset_history_cache() -> None:
         _hist_payload.clear()
         _hist_bytes.update(stamp=None, at=0.0, day="", body=None)
         _hist_byte_cache.clear()
+    _SAVED_INDEX_CACHE.clear()
     global _hist_fill_gen, _data_fallback_bytes, _data_fallback_gzip, _data_fallback_day, _data_fallback_ready
     _hist_fill_gen += 1
     _data_fallback_bytes = None
@@ -1659,9 +1661,11 @@ def _duplicate_order_count(orders: list) -> int:
     return dup
 
 
-_HISTORY_LABEL_CACHE = "saved-labels-2"
+_HISTORY_LABEL_CACHE = "saved-labels-3"
 _RESOLVED_OPTION_LABELS = {"BULL", "BEAR", "NEUT"}
 _LABEL_MATCH_NS = 1_000_000_000
+_SAVED_COVER_NS = 2_000_000_000
+_SAVED_INDEX_CACHE: dict = {}
 
 
 def _kanpan_data_root() -> Path:
@@ -1688,7 +1692,15 @@ def _norm_option_symbol(value) -> str:
 def _as_trade_ns(value) -> int:
     """Accept ns, µs, ms, or seconds. History and the saved index do not share one unit."""
     try:
-        raw = int(float(value))
+        if isinstance(value, bool):
+            return 0
+        if isinstance(value, int):
+            raw = value
+        elif isinstance(value, str) and value.strip().lstrip("-").isdigit():
+            raw = int(value.strip())
+        else:
+            # Float loses nanoseconds above 2^53. Only use it for non-integer stamps.
+            raw = int(value)
     except (TypeError, ValueError):
         return 0
     if raw <= 0:
@@ -1808,6 +1820,10 @@ def _saved_option_label_index(day: str) -> dict:
     can hold the same prints with every direction still ?.
     """
     day = str(day or "")[:10]
+    stamp = _history_file_stamp(day)
+    cached = _SAVED_INDEX_CACHE.get(day)
+    if cached and cached[0] == stamp:
+        return cached[1]
     data = _kanpan_data_root()
     rows: list[dict] = []
     by_id: dict[str, dict] = {}
@@ -1877,7 +1893,15 @@ def _saved_option_label_index(day: str) -> dict:
                         conn.close()
                     except Exception:
                         pass
-    return {"rows": rows, "by_id": by_id}
+    by_symbol: dict[str, list] = {}
+    for item in rows:
+        by_symbol.setdefault(item["symbol"], []).append(item)
+    for symbol, group in by_symbol.items():
+        group.sort(key=lambda item: int(item.get("ns") or 0))
+        by_symbol[symbol] = group
+    built = {"rows": rows, "by_id": by_id, "by_symbol": by_symbol}
+    _SAVED_INDEX_CACHE[day] = (stamp, built)
+    return built
 
 
 def _match_saved_option(index: dict, symbol: str, ns: int, price: float, size: int, trade_id: str = "") -> dict | None:
@@ -1900,14 +1924,14 @@ def _match_saved_option(index: dict, symbol: str, ns: int, price: float, size: i
         return None
     best = None
     best_delta = None
-    for item in index.get("rows") or []:
-        if item.get("symbol") != want_symbol or item.get("size") != want_size:
-            continue
-        if item.get("price") != want_price:
+    group = (index.get("by_symbol") or {}).get(want_symbol) or []
+    stamps = [int(item.get("ns") or 0) for item in group]
+    left = bisect.bisect_left(stamps, want_ns - _LABEL_MATCH_NS)
+    right = bisect.bisect_right(stamps, want_ns + _LABEL_MATCH_NS)
+    for item in group[left:right]:
+        if item.get("size") != want_size or item.get("price") != want_price:
             continue
         delta = abs(int(item.get("ns") or 0) - want_ns)
-        if delta > _LABEL_MATCH_NS:
-            continue
         if best is None:
             best, best_delta = item, delta
             continue
@@ -2020,7 +2044,219 @@ def _stamp_saved_option_label(row: dict, saved: dict) -> dict:
         flow["nbbo_pos"] = saved.get("nbbo_pos")
     item["flow"] = flow
     item["label_source"] = "saved"
+    if saved.get("trade_id"):
+        item["trade_id"] = saved["trade_id"]
     return item
+
+
+def _saved_window(index: dict, symbol: str, ns: int, window_ns: int) -> list[dict]:
+    group = (index.get("by_symbol") or {}).get(_norm_option_symbol(symbol)) or []
+    if not group:
+        return []
+    stamps = [int(item.get("ns") or 0) for item in group]
+    left = bisect.bisect_left(stamps, ns - window_ns)
+    right = bisect.bisect_right(stamps, ns + window_ns)
+    return group[left:right]
+
+
+def _collapse_saved_rows(rows: list[dict]) -> list[dict]:
+    """One saved print per trade. A labeled copy wins over a ? copy."""
+    chosen: dict[tuple, dict] = {}
+    order: list[tuple] = []
+    for item in rows:
+        tid = str(item.get("trade_id") or "")
+        key = ("id", tid) if tid else ("leg", item["symbol"], item["ns"], item["price"], item["size"])
+        if key not in chosen:
+            order.append(key)
+            chosen[key] = item
+        else:
+            chosen[key] = _prefer_saved_option(chosen[key], item)
+    collapsed = [chosen[key] for key in order]
+    # A whole-second copy of a millisecond print is the same trade.
+    groups: dict[tuple, list] = {}
+    for item in collapsed:
+        groups.setdefault((item["symbol"], item["ns"] // 1_000_000_000, item["price"], item["size"]), []).append(item)
+    drop = set()
+    for group in groups.values():
+        precise = [item for item in group if int(item["ns"]) % 1_000_000_000]
+        whole = [item for item in group if int(item["ns"]) % 1_000_000_000 == 0]
+        if precise and whole:
+            for item in whole:
+                drop.add(id(item))
+    return [item for item in collapsed if id(item) not in drop]
+
+
+def _display_saved_option(item: dict, seq: int) -> dict:
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    from quant_lab.kanpan_direction import classify_option
+    from quant_lab.live_monitor import option_underlying
+    from quant_lab.live_nbbo import parse_occ_contract
+
+    symbol = item["symbol"]
+    parsed = parse_occ_contract(symbol) or {}
+    ns = int(item["ns"])
+    price = float(item["price"])
+    size = int(item["size"])
+    badge = item.get("badge") or "?"
+    if badge not in _RESOLVED_OPTION_LABELS and item.get("quote_ok"):
+        got = classify_option({
+            "symbol": symbol, "right": item.get("right") or parsed.get("right") or "",
+            "price": price, "size": size, "bid": item.get("bid"), "ask": item.get("ask"),
+            "quote_ts": item.get("quote_ts"), "ns": ns,
+        })
+        badge = got.get("direction") or "?"
+        item = item | {"side": got.get("side") or item.get("side"), "nbbo_pos": got.get("nbbo_pos")}
+    when = datetime.fromtimestamp(ns / 1_000_000_000, ZoneInfo("America/New_York")).strftime("%H:%M:%S")
+    expiry = parsed.get("expiry")
+    exp = expiry.isoformat() if expiry else ""
+    leg = {
+        "symbol": symbol,
+        "right": item.get("right") or parsed.get("right") or "",
+        "strike": parsed.get("strike"),
+        "exp": exp,
+        "price": price,
+        "size": size,
+        "bid": item.get("bid"),
+        "ask": item.get("ask"),
+        "quote_ts": item.get("quote_ts"),
+        "ns": ns,
+    }
+    reason = ""
+    if badge not in _RESOLVED_OPTION_LABELS:
+        reason = item.get("reason") or "没有成交当时的报价"
+    ticker = option_underlying(symbol) or symbol
+    return {
+        "id": seq,
+        "ns": ns,
+        "time": when,
+        "ticker": ticker,
+        "name": symbol,
+        "name_en": symbol,
+        "lean": "",
+        "side": item.get("side") or "",
+        "multi": False,
+        "money": round(price * size * 100.0, 2),
+        "ultra": 1 if price * size * 100.0 >= 10_000_000 else 0,
+        "legs": [leg],
+        "bid": item.get("bid"),
+        "ask": item.get("ask"),
+        "quote_ts": item.get("quote_ts"),
+        "direction": badge,
+        "ocim_direction": badge if badge in _RESOLVED_OPTION_LABELS else "UNKNOWN",
+        "flow": {
+            "tier": {"BULL": "bull", "BEAR": "bear", "NEUT": "neut"}.get(badge, "unk"),
+            "badge": badge if badge in _RESOLVED_OPTION_LABELS else "?",
+            "nbbo_pos": item.get("nbbo_pos"),
+        },
+        "reason": reason,
+        "trade_id": item.get("trade_id") or "",
+        "label_source": "saved",
+        "line": symbol,
+    }
+
+
+def _archive_order_fields(order: dict) -> tuple[str, int, float, int] | None:
+    leg = (order.get("legs") or [{}])[0] if order.get("legs") else {}
+    if not isinstance(leg, dict):
+        leg = {}
+    try:
+        symbol = _norm_option_symbol(leg.get("symbol") or order.get("symbol") or order.get("name_en") or "")
+        ns = _as_trade_ns(order.get("ns") or leg.get("ns") or 0)
+        price = round(float(leg.get("price") if leg.get("price") is not None else order.get("price") or 0), 2)
+        size = int(float(leg.get("size") if leg.get("size") is not None else order.get("size") or 0))
+    except (TypeError, ValueError):
+        return None
+    if not symbol or not ns or size <= 0:
+        return None
+    return symbol, ns, price, size
+
+
+def _archive_has_saved_counterpart(index: dict, order: dict) -> bool:
+    fields = _archive_order_fields(order)
+    if fields is None:
+        return False
+    symbol, ns, price, size = fields
+    window = _saved_window(index, symbol, ns, _SAVED_COVER_NS)
+    if not window:
+        return False
+    if any(int(item.get("size") or 0) == size for item in window):
+        return True
+    if sum(int(item.get("size") or 0) for item in window) == size:
+        return True
+    if any(item.get("price") == price for item in window):
+        return True
+    return False
+
+
+def _dedupe_option_legs(orders: list[dict]) -> list[dict]:
+    """A leg identity may appear in only one displayed order."""
+    seen = set()
+    out = []
+    for order in orders:
+        legs = []
+        for leg in order.get("legs") or []:
+            if not isinstance(leg, dict):
+                continue
+            try:
+                key = (
+                    _norm_option_symbol(leg.get("symbol") or ""),
+                    _as_trade_ns(leg.get("ns") or order.get("ns") or 0),
+                    round(float(leg.get("price") or 0), 2),
+                    int(float(leg.get("size") or 0)),
+                )
+            except (TypeError, ValueError):
+                continue
+            if key in seen:
+                continue
+            seen.add(key)
+            legs.append(leg)
+        if not legs:
+            continue
+        item = dict(order)
+        item["legs"] = legs
+        out.append(item)
+    return out
+
+
+def _history_orders_from_saved(archive_orders: list[dict], day: str) -> list[dict]:
+    """Show saved live orders for the covered part of the day. Archive only fills gaps."""
+    index = _saved_option_label_index(day)
+    saved_rows = _collapse_saved_rows(list(index.get("rows") or []))
+    if not saved_rows:
+        filled = []
+        for order in archive_orders:
+            item = dict(order)
+            if _option_label_badge(item) not in _RESOLVED_OPTION_LABELS and not item.get("reason"):
+                item["reason"] = "盘后补录，无报价"
+            filled.append(item)
+        return _dedupe_option_legs(filled)
+    # Rebuild the lookup from the collapsed rows so a ? duplicate cannot hide a label.
+    by_symbol: dict[str, list] = {}
+    for item in saved_rows:
+        by_symbol.setdefault(item["symbol"], []).append(item)
+    for group in by_symbol.values():
+        group.sort(key=lambda item: int(item.get("ns") or 0))
+    cover = {"rows": saved_rows, "by_symbol": by_symbol, "by_id": index.get("by_id") or {}}
+    last_saved = max(int(item["ns"]) for item in saved_rows)
+    shown = [_display_saved_option(item, seq) for seq, item in enumerate(saved_rows, start=1)]
+    next_id = len(shown) + 1
+    for order in archive_orders:
+        fields = _archive_order_fields(order)
+        if fields is None:
+            continue
+        _symbol, ns, _price, _size = fields
+        if ns <= last_saved and _archive_has_saved_counterpart(cover, order):
+            continue
+        item = dict(order)
+        item["id"] = next_id
+        next_id += 1
+        if _option_label_badge(item) not in _RESOLVED_OPTION_LABELS:
+            item["reason"] = "盘后补录，无报价"
+        shown.append(item)
+    shown = _dedupe_option_legs(shown)
+    shown.sort(key=lambda row: (-int(row.get("ns") or 0), -int(row.get("id") or 0)))
+    return shown
 
 
 def _restore_saved_option_quotes(tape, day: str) -> int:
@@ -2304,8 +2540,8 @@ def closed_day_data_bytes(source) -> bytes | None:
     return None
 
 
-def _write_history_files(day: str, body: bytes, payload: dict) -> None:
-    folder = _history_cache_dir()
+def _write_history_files(day: str, body: bytes, payload: dict, folder: Path | None = None) -> None:
+    folder = folder or _history_cache_dir()
     served = dict(payload)
     served["option_fallback_day"] = day
     served["dark_fallback_day"] = day
@@ -2325,7 +2561,7 @@ def _history_fill_process() -> bool:
     return os.environ.get("SQRC_HISTORY_FILL_PROCESS", "").strip() == "1"
 
 
-def _watch_history_file(source, day: str) -> None:
+def _watch_history_file(source, day: str, folder: Path | None = None) -> None:
     global _data_fallback_bytes, _data_fallback_gzip, _data_fallback_day
     deadline = time.time() + 180
     while time.time() < deadline:
@@ -2358,10 +2594,11 @@ def kick_history_fill(source, day: str) -> None:
         log_fh = log_path.open("ab")
         subprocess.Popen(cmd, cwd=str(ROOT), stdout=log_fh, stderr=log_fh)
         _history_log(f"start {day}")
-        threading.Thread(target=_watch_history_file, args=(source, day), name=f"kanpan-history-watch-{day}", daemon=True).start()
+        threading.Thread(target=_watch_history_file, args=(source, day, _history_cache_dir()), name=f"kanpan-history-watch-{day}", daemon=True).start()
         return
 
     gen = _hist_fill_gen
+    cache_folder = _history_cache_dir()
 
     def run():
         _history_log(f"start {day}")
@@ -2381,10 +2618,13 @@ def kick_history_fill(source, day: str) -> None:
                 f"done {day} options={len(options)} dark={len(payload.get('dark') or [])} "
                 f"dup_orders={_duplicate_order_count(options)}"
             )
+            if gen != _hist_fill_gen:
+                _history_log(f"stale {day}")
+                return
             fallback = _display_history_day(source)
             if fallback == day and (options or payload.get("dark")):
                 _publish_fallback_data(day, payload)
-            _write_history_files(day, body, payload)
+            _write_history_files(day, body, payload, cache_folder)
         except Exception as exc:
             _history_log(f"error {day} {type(exc).__name__}: {exc}")
         finally:
@@ -2520,8 +2760,17 @@ def history_payload(source, day: str) -> dict:
     today = lt.date.fromisoformat(day)
     for o in list(tape.orders or []):
         slim = lt.slim_order(o, spot=None, today=today, volume_map=tape.volume, oi_map=tape.oi, meta_map=tape.recorded_meta)
-        orders.append(slim | {"flow": fv.flow_view(slim)})
-    orders = _apply_saved_option_labels(orders, day)
+        packed = slim | {"flow": fv.flow_view(slim)}
+        trade_id = str(o.get("trade_id") or "")
+        if not trade_id:
+            for leg in o.get("legs") or []:
+                if isinstance(leg, dict) and leg.get("trade_id"):
+                    trade_id = str(leg.get("trade_id"))
+                    break
+        if trade_id:
+            packed["trade_id"] = trade_id
+        orders.append(packed)
+    orders = _history_orders_from_saved(orders, day)
     allow = set(current_watchlist())
     orders = [r for r in orders if str(r.get("ticker") or "").upper() in allow]
     tops = fv.top_flows(orders)
