@@ -123,7 +123,7 @@ def test_refresh_dark_prev_after_backfill():
 
 def test_html_shows_tick_labels():
     html = (ROOT / "scripts" / "live_window.html").read_text(encoding="utf-8")
-    assert "DARKB={buy:'BUY',sell:'SELL',unk:'?'}" in html
+    assert "DARKB={buy:'买',sell:'卖',mid:'中间价',unk:'?'}" in html
     assert "function darkDir(r)" in html
 
 
@@ -210,7 +210,7 @@ def test_normal_unclassified_hidden_delayed_kept():
     delayed_unk = dp(100.00, money=2e6, conditions=["@", "Z"])
     buy = dp(100.10, money=2e6)
     small = dp(100.10, money=5e5)
-    assert not fv.dark_row_visible(normal_unk)
+    assert fv.dark_row_visible(normal_unk)
     assert fv.dark_row_visible(delayed_unk)
     assert fv.dark_row_visible(buy)
     assert not fv.dark_row_visible(small)
@@ -225,7 +225,7 @@ def test_display_totals_use_lee_ready_and_1m_floor():
     out = fv.dark_display_totals(rows, [{"ticker": "TSLA", "top_levels": [{"price": 100.0}]}])
     assert len(out) == 1
     b = out[0]
-    assert b["bull"] == 3e6 and b["bear"] == 2e6 and b["unk"] == 1e6 and b["n"] == 3
+    assert b["bull"] == 3e6 and b["bear"] == 2e6 and b["mid"] == 5e6 and b["n"] == 4
     assert b["top_levels"] == [{"price": 100.0}]
 
 
@@ -236,7 +236,9 @@ def test_flow_chart_ignores_prints_below_1m():
 
 def test_html_dark_list_filters_and_no_unknown_total_column():
     html = (ROOT / "scripts" / "live_window.html").read_text(encoding="utf-8")
-    assert "darkDir(r)!=='unk'||!!(r.dark||{}).delayed" in html
+    assert "darkDir(r)!=='unk'||!!(r.dark||{}).delayed" not in html
+    assert "d-mid" in html and "价差外" in html
+    assert "MID" in html
     assert "异常大单" in html and "总额" in html and 'tbody id="dt"' in html
     assert "money0(b.mid+b.unk+(b.combo||0))" not in html.split("const totDark=")[1].split("function darkRows")[0]
 

@@ -314,6 +314,98 @@ def post_discord(content: str, *, dry_run: bool = False) -> str:
     return "discord sent"
 
 
+def split_health_root(home: Path) -> Path:
+    env = os.environ.get("SQRC_KANPAN_DATA", "").strip()
+    if env:
+        return Path(env)
+    installed = home / "window" / "data" / "live_window"
+    if (installed / "health").is_dir():
+        return installed
+    return ROOT / "data" / "live_window"
+
+
+def dead_roles(home: Path, *, now: float | None = None) -> list[str]:
+    """Roles whose process is gone. A slow heartbeat alone does not kill a process."""
+    from quant_lab.kanpan_runtime import ROLES, process_alive, read_pid
+
+    root = split_health_root(home)
+    health = root / "health"
+    if not health.is_dir():
+        return []
+    dead = []
+    for role in ROLES:
+        pid = read_pid(role, root)
+        if pid and not process_alive(pid):
+            dead.append(role)
+        elif pid is None and (health / f"{role}.json").is_file():
+            dead.append(role)
+    return dead
+
+
+def _window_python(home: Path) -> Path:
+    pythonw = home / "window-venv" / "Scripts" / "pythonw.exe"
+    if pythonw.is_file():
+        return pythonw
+    py = home / "window-venv" / "Scripts" / "python.exe"
+    if py.is_file():
+        return py
+    return Path(sys.executable)
+
+
+def _load_window_keys(home: Path, env: dict) -> None:
+    """Load APCA_* the same way SQRCWindow does. Never log the values."""
+    if env.get("APCA_API_KEY_ID") and env.get("APCA_API_SECRET_KEY"):
+        return
+    key_file = home / "window-keys.xml"
+    if os.name != "nt" or not key_file.is_file():
+        return
+    script = (
+        "$keys = Import-Clixml -Path $env:SQRC_KEY_FILE; "
+        "foreach ($k in $keys.Keys) { "
+        "if (-not [string]::IsNullOrEmpty([string]$keys[$k])) { "
+        "$plain = [Net.NetworkCredential]::new('', $keys[$k]).Password; "
+        "Write-Output ($k + '=' + $plain) } }"
+    )
+    try:
+        got = subprocess.run(
+            ["powershell.exe", "-NoProfile", "-Command", script],
+            capture_output=True, text=True, timeout=20,
+            env={**os.environ, "SQRC_KEY_FILE": str(key_file)},
+        )
+    except Exception:
+        return
+    for line in (got.stdout or "").splitlines():
+        if "=" not in line:
+            continue
+        name, value = line.split("=", 1)
+        name = name.strip()
+        if name and name not in env:
+            env[name] = value.strip()
+
+
+def restart_role(home: Path, port: int, role: str) -> str:
+    """Restart only the named process. Never starts crypto. Never restarts the other roles."""
+    py = _window_python(home)
+    script = home / "window" / "scripts" / "live_window.py"
+    if not script.is_file():
+        script = ROOT / "scripts" / "live_window.py"
+    env = os.environ.copy()
+    env.setdefault("PYTHONUTF8", "1")
+    env.setdefault("LIVE_WINDOW_KEEP", "1")
+    env["CRYPTO_RECORDER"] = "0"
+    env.setdefault("SQRC_ALPACA_TIER", "free")
+    env.setdefault("SQRC_RATE_BUDGET_PATH", str(home / "logs" / "alpaca-rate-budget.json"))
+    _load_window_keys(home, env)
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
+    subprocess.Popen(
+        [str(py), str(script), "--role", role, "--port", str(port)],
+        cwd=str(script.parents[1]),
+        env=env,
+        creationflags=flags,
+    )
+    return f"restart requested role={role}"
+
+
 def restart_window(home: Path, port: int) -> str:
     """Restart through the normal launcher so keys and free-tier env are loaded. Never starts crypto."""
     app = home / "window"
@@ -369,6 +461,7 @@ class WatchState:
         self.consecutive_restarts = 0
         self.next_restart_at = 0.0
         self.last_alert: dict[str, float] = {}
+        self.role_restarts: list[float] = []
         if path is not None:
             self.load()
 
@@ -385,6 +478,9 @@ class WatchState:
         alerts = doc.get("last_alert") or {}
         if isinstance(alerts, dict):
             self.last_alert = {str(k): float(v) for k, v in alerts.items()}
+        restarts = doc.get("role_restarts") or []
+        if isinstance(restarts, list):
+            self.role_restarts = [float(v) for v in restarts]
 
     def save(self) -> None:
         if self.path is None:
@@ -396,6 +492,7 @@ class WatchState:
             "consecutive_restarts": self.consecutive_restarts,
             "next_restart_at": self.next_restart_at,
             "last_alert": self.last_alert,
+            "role_restarts": list(getattr(self, "role_restarts", []) or []),
         }), encoding="utf-8")
         tmp.replace(self.path)
 
@@ -410,6 +507,40 @@ def check_once(args, state: WatchState) -> dict:
     verdict["production_weight"] = PRODUCTION_WEIGHT
     home = Path(args.home)
     log_dir = home / "logs"
+    missing = dead_roles(home)
+    verdict["dead_roles"] = missing
+    root = split_health_root(home)
+    stop_file = root / "health" / "stop"
+    update_lock = home / "logs" / "window-update.lock"
+    started = float(getattr(state, "window_started_at", 0) or 0)
+    in_grace = started > 0 and (time.time() - started) < 20
+    if missing and (stop_file.exists() or update_lock.exists() or in_grace):
+        verdict["restart"] = False
+        verdict["reason"] = "role restart held: stop, update lock, or startup grace"
+        return verdict
+    if missing and not args.dry_run:
+        # Restart only the process that died. Collector death is restarted only
+        # when the process is gone; a stall is logged and not killed.
+        recent = [ts for ts in list(getattr(state, "role_restarts", []) or []) if time.time() - float(ts) < 3600]
+        if len(recent) >= 3:
+            verdict["restart"] = False
+            verdict["discord"] = post_discord(
+                f"SQRC看盘 {args.port} role restart limit: " + ",".join(missing),
+                dry_run=args.dry_run,
+            )
+            verdict["reason"] = "role restart limit 3 per hour"
+            return verdict
+        verdict["role_restarts"] = [restart_role(home, args.port, role) for role in missing]
+        verdict["restart"] = "roles"
+        recent.append(time.time())
+        state.role_restarts = recent
+        state.save()
+        return verdict
+    if missing:
+        verdict["restart"] = False
+        verdict["status"] = "down"
+        verdict["reason"] = "dead roles: " + ",".join(missing)
+        return verdict
     if verdict["status"] not in {"ok", "starting"}:
         key = verdict["status"]
         due = time.time() - float(state.last_alert.get(key) or 0) >= ALERT_GAP_S

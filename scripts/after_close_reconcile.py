@@ -555,7 +555,11 @@ def reconcile_day(day: str, data_root: Path, symbols: list[str], *, adapter=None
         if ticker:
             underlyings.extend(OPTION_ROOTS.get(ticker, (ticker,)))
     underlyings = list(dict.fromkeys(underlyings))
+    print(f"after-close reconcile {day} dry_run={bool(dry_run)}", flush=True)
     contracts = contracts_from_ocim01(Path(data_root) / "ocim01", day, underlyings)
+    if not contracts:
+        contracts = contracts_from_ocim01(Path(data_root) / "nbbo", day, underlyings)
+        print(f"ocim01 empty; contracts from nbbo: {len(contracts)}", flush=True)
     if hasattr(adapter, "option_contracts_for_underlyings"):
         contracts = list(dict.fromkeys(contracts + list(adapter.option_contracts_for_underlyings(underlyings, day) or [])))
     try:
@@ -648,7 +652,9 @@ def reconcile_day(day: str, data_root: Path, symbols: list[str], *, adapter=None
             if premium < option_large_order_threshold(symbol):
                 continue
             kept_options.append(trade)
+        print(f"option trades kept {len(kept_options)}", flush=True)
         for hour_start, hour_end in _hours(start, end):
+            print(f"option hour {hour_start.strftime('%H:%M')}", flush=True)
             option_trades = [t for t in kept_options if _trade_in(t, hour_start, hour_end)]
             option_quotes = []
             if not free_tier and option_trades:

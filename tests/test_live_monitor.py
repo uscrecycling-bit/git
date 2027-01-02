@@ -169,8 +169,20 @@ def test_sector_rows_align_and_report_missing(monkeypatch):
 def test_stock_bars_rejects_bad_symbol_and_serializes(monkeypatch):
     from scripts import alpaca_live_monitor as cli
     monkeypatch.setattr(ad, "bars", lambda sym, *a, **k: {sym: pd.DataFrame({"Volume": [1.5]}, index=pd.DatetimeIndex([T("10:00")]))})
+    # Calendar and dark-pool reads must not touch the network. A blocked call used to hang this test on Windows.
+    monkeypatch.setattr(cli.ss, "session_schedule", lambda *a, **k: {})
+    monkeypatch.setattr(cli, "dark_rows", lambda *a, **k: [])
     assert cli.stock_bars("A;B", T("10:05"))["text"] == "股票代码不对"
-    assert json.dumps(cli.stock_bars("SPCX", T("10:05"))["m5"]).endswith("1.5]]")
+    done = {}
+
+    def run():
+        done["m5"] = cli.stock_bars("SPCX", T("10:05"))["m5"]
+
+    worker = __import__("threading").Thread(target=run, daemon=True)
+    worker.start()
+    worker.join(8)
+    assert not worker.is_alive(), "stock_bars hung"
+    assert json.dumps(done["m5"]).endswith("1.5]]")
 
 
 def test_stock_bars_pace_uses_same_time_of_day(monkeypatch):

@@ -665,6 +665,13 @@ def day_fingerprint(directory: str | Path, day: str) -> str:
     return "|".join(parts)
 
 
+def _same_hour_records(existing: list[dict], merged: list[dict]) -> bool:
+    """True when a rewrite would store the same rows. Closed hours stay untouched."""
+    def canon(rows: list[dict]) -> list[str]:
+        return sorted(json.dumps(row, ensure_ascii=False, sort_keys=True, separators=(",", ":")) for row in rows)
+    return canon(existing) == canon(merged)
+
+
 def _encode_lines(records: list[dict]) -> bytes:
     lines = [json.dumps(row, ensure_ascii=False, separators=(",", ":")) for row in records]
     if not lines:
@@ -1392,6 +1399,13 @@ def write_day_records(
                 incomplete = True
                 continue
             merged = list(rows) if allow_shrink else merge_hour_records(existing, rows)
+            if existing and _same_hour_records(existing, merged):
+                plain = hourly / f"{hour}.jsonl"
+                compressed = (hourly / f"{hour}.jsonl.zst").is_file() or (hourly / f"{hour}.jsonl.gz").is_file()
+                if hour_is_open(day, hour) and plain.is_file():
+                    continue
+                if (not hour_is_open(day, hour)) and compressed and not plain.is_file():
+                    continue
             if refuse_row_shrink(
                 f"{hourly}/{hour}",
                 unique_record_count(existing),
