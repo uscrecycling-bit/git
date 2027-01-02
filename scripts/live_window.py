@@ -1478,9 +1478,10 @@ def reset_history_cache() -> None:
         _hist_payload.clear()
         _hist_bytes.update(stamp=None, at=0.0, day="", body=None)
         _hist_byte_cache.clear()
-    global _hist_fill_gen, _data_fallback_bytes, _data_fallback_day
+    global _hist_fill_gen, _data_fallback_bytes, _data_fallback_gzip, _data_fallback_day
     _hist_fill_gen += 1
     _data_fallback_bytes = None
+    _data_fallback_gzip = None
     _data_fallback_day = ""
 
 
@@ -1502,10 +1503,11 @@ def _scratch_history_tape(source, day: str):
     data = Path(os.environ["SQRC_KANPAN_DATA"]) if os.environ.get("SQRC_KANPAN_DATA", "").strip() else (ROOT / "data" / "live_window")
     # Set sidecar folders before reset. reset_stock loads dark/*.jsonl immediately.
     tape.nbbo_dir = getattr(src, "nbbo_dir", None) or (data / "nbbo")
-    tape.nbbo_tape_dir = getattr(src, "nbbo_tape_dir", None) or lt.nbbo.default_quote_tape_dir(ROOT)
+    # Split UI has no tape dirs. Quotes and OCIM live under the data root, not the app root.
+    tape.nbbo_tape_dir = getattr(src, "nbbo_tape_dir", None) or (data / "nbbo_quotes")
     tape.dark_dir = getattr(src, "dark_dir", None) or (data / "dark")
     tape.dark_dir_cache = getattr(src, "dark_dir_cache", None) or lt.dsr.DirCache(data / "dark_dir")
-    tape.ocim01_dir = getattr(src, "ocim01_dir", None)
+    tape.ocim01_dir = getattr(src, "ocim01_dir", None) or (data / "ocim01")
     if getattr(src, "archive", None):
         tape.archive = src.archive
         tape.archive_list = getattr(src, "archive_list", None)
@@ -1522,6 +1524,7 @@ def _scratch_history_tape(source, day: str):
     tape.reconcile("dark", day, bounds)
     tape.apply_persisted_nbbo()
     tape.hydrate_ocim01_quotes()
+    _collapse_second_twins(tape)
     tape.combine()
     tape.persist_reconciled()
     class _Sync:
@@ -1589,19 +1592,135 @@ def _history_log(message: str) -> None:
 
 
 _data_fallback_bytes: bytes | None = None
+_data_fallback_gzip: bytes | None = None
 _data_fallback_day = ""
-_gzip_cache: dict[bytes, bytes] = {}
+_data_snapshot_gzip: bytes | None = None
+_gzip_lock = threading.Lock()
+_gzip_cache: dict[int, tuple[bytes, bytes]] = {}
+
+
+def _gzip_bytes(body: bytes) -> bytes:
+    """Compress once. Concurrent /data readers share the same packed bytes."""
+    key = id(body)
+    hit = _gzip_cache.get(key)
+    if hit is not None and hit[0] is body:
+        return hit[1]
+    with _gzip_lock:
+        hit = _gzip_cache.get(key)
+        if hit is not None and hit[0] is body:
+            return hit[1]
+        packed = gzip.compress(body, 1)
+        if len(_gzip_cache) > 8:
+            _gzip_cache.clear()
+        _gzip_cache[key] = (body, packed)
+        return packed
+
+
+def _order_dup_key(row: dict) -> tuple:
+    legs = row.get("legs") or []
+    key = tuple(
+        (
+            str(leg.get("symbol") or ""),
+            str(leg.get("time") or row.get("time") or "")[:8],
+            leg.get("price"),
+            int(float(leg.get("size") or 0)),
+        )
+        for leg in legs
+    )
+    return key or (str(row.get("ticker") or ""), str(row.get("time") or "")[:8], row.get("money"))
+
+
+def _duplicate_order_count(orders: list) -> int:
+    seen = set()
+    dup = 0
+    for row in orders or []:
+        if not isinstance(row, dict):
+            continue
+        key = _order_dup_key(row)
+        if key in seen:
+            dup += 1
+        else:
+            seen.add(key)
+    return dup
+
+
+def _collapse_second_twins(tape) -> int:
+    """Drop a whole-second archive twin when the same print already has milliseconds."""
+    groups: dict[tuple, list] = {}
+    for row in tape.options.all():
+        try:
+            ns = int(row.get("ns") or 0)
+            key = (
+                str(row.get("symbol") or ""),
+                ns // 1_000_000_000,
+                round(float(row.get("price") or 0), 4),
+                int(float(row.get("size") or 0)),
+            )
+        except (TypeError, ValueError):
+            continue
+        groups.setdefault(key, []).append(row)
+    drop_ids = set()
+    for group in groups.values():
+        precise = [row for row in group if int(row.get("ns") or 0) % 1_000_000_000]
+        whole = [row for row in group if int(row.get("ns") or 0) % 1_000_000_000 == 0]
+        if precise and whole:
+            drop_ids.update(row.get("id") for row in whole)
+    if not drop_ids:
+        return 0
+    return tape.options.drop_matching(lambda row: row.get("id") in drop_ids)
+
+
+def _source_fallback_day(source) -> str:
+    refresh = getattr(source, "refresh", None)
+    if callable(refresh):
+        try:
+            refresh()
+        except Exception:
+            pass
+    snap = getattr(source, "_snap", None) or {}
+    day = str(snap.get("option_fallback_day") or snap.get("dark_fallback_day") or "")[:10]
+    if DAY_RE.fullmatch(day or ""):
+        return day
+    body = _data_snapshot or b""
+    for marker in (b'"option_fallback_day":"', b'"dark_fallback_day":"'):
+        at = body.find(marker)
+        if at < 0:
+            continue
+        start = at + len(marker)
+        got = body[start:start + 10].decode("ascii", "ignore")
+        if DAY_RE.fullmatch(got):
+            return got
+    return ""
 
 
 def _publish_fallback_data(day: str, payload: dict) -> None:
     """Prebuild the closed-day /data body so requests do not parse or gzip-rebuild JSON."""
-    global _data_fallback_bytes, _data_fallback_day
+    global _data_fallback_bytes, _data_fallback_gzip, _data_fallback_day
     served = dict(payload)
     served["option_fallback_day"] = day
     served["dark_fallback_day"] = day
     served["history"] = False
-    _data_fallback_bytes = json.dumps(served, ensure_ascii=False, separators=(",", ":")).encode()
+    served["option_count"] = len(served.get("options") or [])
+    served["dark_count"] = len(served.get("dark") or [])
+    body = json.dumps(served, ensure_ascii=False, separators=(",", ":")).encode()
+    _data_fallback_bytes = body
+    _data_fallback_gzip = _gzip_bytes(body)
     _data_fallback_day = day
+
+
+def closed_day_data_bytes(source) -> bytes | None:
+    """Serve the finished backfill for the closed-day fallback. Other history days do not replace it."""
+    day = _source_fallback_day(source)
+    if not day:
+        return None
+    if _data_fallback_bytes and _data_fallback_day == day:
+        return _data_fallback_bytes
+    payload = _hist_payload.get(day)
+    if isinstance(payload, dict) and not payload.get("filling") and (payload.get("options") or payload.get("dark")):
+        _publish_fallback_data(day, payload)
+        return _data_fallback_bytes
+    kick_history_fill(source, day)
+    return None
 
 
 def kick_history_fill(source, day: str) -> None:
@@ -1627,11 +1746,14 @@ def kick_history_fill(source, day: str) -> None:
             with _hist_lock:
                 _hist_byte_cache[day] = {"stamp": stamp, "at": time.time(), "code": code, "body": body, "ready": True}
                 _hist_payload[day] = payload
-            if payload.get("options") or payload.get("dark"):
-                _publish_fallback_data(day, payload)
+            options = payload.get("options") or []
             _history_log(
-                f"done {day} options={len(payload.get('options') or [])} dark={len(payload.get('dark') or [])}"
+                f"done {day} options={len(options)} dark={len(payload.get('dark') or [])} "
+                f"dup_orders={_duplicate_order_count(options)}"
             )
+            fallback = _source_fallback_day(source)
+            if fallback == day and (options or payload.get("dark")):
+                _publish_fallback_data(day, payload)
         except Exception as exc:
             _history_log(f"error {day} {type(exc).__name__}: {exc}")
         finally:
@@ -1740,6 +1862,8 @@ def history_payload(source, day: str) -> dict:
         "option_live": False,
         "day": day,
         "option_day": day,
+        "option_count": len(orders),
+        "dark_count": len(dark_all),
         "watchlist": current_watchlist(),
         "flow": {"tide": fv.tide_bundle(orders), "history": [], "top_inflow": tops["inflow"],
                  "top_outflow": tops["outflow"], "dark_top": fv.dark_top(base.get("dark_total") or []), "day": day,
@@ -2265,8 +2389,9 @@ def warming_state_bytes() -> bytes:
 
 def _publish_data_snapshot(body: bytes) -> None:
     """Atomically swap the ready /data bytes. Readers never take the builder lock."""
-    global _data_snapshot
+    global _data_snapshot, _data_snapshot_gzip
     _data_snapshot = body
+    _data_snapshot_gzip = _gzip_bytes(body) if len(body) > 2000 else None
     with _data_lock:
         _data_cache.update(stamp=None, at=time.time(), payload=body)
 
@@ -2804,16 +2929,16 @@ def server(source, port: int) -> ThreadingHTTPServer:
                 return self.reply(200, chart_asset[0], chart_asset[1])
             if self.path.split("?", 1)[0] == "/api/watchlist":
                 return self.reply(200, "application/json", json.dumps(watchlist_payload(), ensure_ascii=False).encode())
-            if self.path in ("/data", "/api/state"):
-                snap = getattr(source, "_snap", {}) or {}
-                fallback = str(snap.get("option_fallback_day") or snap.get("dark_fallback_day") or "")[:10]
-                if _data_fallback_bytes and fallback and fallback == _data_fallback_day:
-                    return self.reply(200, "application/json", _data_fallback_bytes)
-                body = live_state_bytes(source)
-                fallback = str(getattr(source, "_snap", {}).get("option_fallback_day") or getattr(source, "_snap", {}).get("dark_fallback_day") or "")[:10]
-                if fallback:
-                    kick_history_fill(source, fallback)
-                return self.reply(200, "application/json", body)  # 只读已缓存快照，不在请求里解析或重算
+            if path0 in ("/data", "/api/state"):
+                body = closed_day_data_bytes(source)
+                packed = None
+                if body is not None and body is _data_fallback_bytes:
+                    packed = _data_fallback_gzip
+                if body is None:
+                    body = live_state_bytes(source)
+                    if body is _data_snapshot:
+                        packed = _data_snapshot_gzip
+                return self.reply(200, "application/json", body, packed=packed)  # 只读已缓存快照，不在请求里解析或重算
             if self.path.split("?", 1)[0] == "/api/crypto":
                 return self.reply(200, "application/json", json.dumps(crypto_payload(), ensure_ascii=False, separators=(",", ":")).encode())
             if self.path.split("?", 1)[0] in ("/api/dpim/prints", "/api/dpim/agg"):
@@ -2967,16 +3092,10 @@ def server(source, port: int) -> ThreadingHTTPServer:
             finally:
                 resp.close()
 
-        def reply(self, code, kind, body, cache="no-store", gzip_ok=True, frame=False):
+        def reply(self, code, kind, body, cache="no-store", gzip_ok=True, frame=False, packed=None):
             self.send_response(code)
             if gzip_ok and len(body) > 2000 and "gzip" in (self.headers.get("Accept-Encoding") or ""):  # 手机用流量看时省一大半
-                cached_gz = _gzip_cache.get(body)
-                if cached_gz is None:
-                    cached_gz = gzip.compress(body, 1)
-                    if len(_gzip_cache) > 8:
-                        _gzip_cache.clear()
-                    _gzip_cache[body] = cached_gz
-                body = cached_gz
+                body = packed if packed is not None else _gzip_bytes(body)
                 self.send_header("Content-Encoding", "gzip")
             for k, v in {"Content-Type": kind, "Content-Length": str(len(body)), "Cache-Control": cache, "X-Frame-Options": "SAMEORIGIN" if frame else "DENY",
                          "X-Content-Type-Options": "nosniff", "Cross-Origin-Resource-Policy": "same-origin"}.items():

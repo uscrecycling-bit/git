@@ -1229,14 +1229,23 @@ def test_history_http_returns_before_archive_sync(monkeypatch):
     assert ready and ready["options"]
 
 
-def test_data_cache_concurrent_reads_stay_under_two_seconds():
+def test_data_cache_concurrent_reads_stay_under_two_seconds(tmp_path, monkeypatch):
     import live_window as lw
+    from quant_lab.kanpan_runtime import snapshot_path
 
-    lw._data_fallback_bytes = json.dumps({
-        "day": "2027-01-02", "options": [{"time": "14:40:00", "ticker": "SPY"}] * 200,
-        "dark": [], "option_fallback_day": "2026-12-31",
-    }, separators=(",", ":")).encode()
-    source = SnapshotSource(None, "2027-01-02")
+    root = tmp_path / "trial-data-20270102"
+    monkeypatch.setenv("SQRC_KANPAN_DATA", str(root))
+    snapshot_path(root).parent.mkdir(parents=True)
+    snapshot_path(root).write_text(json.dumps({
+        "day": "2027-01-02", "option_fallback_day": "2026-12-31", "dark_fallback_day": "2026-12-31",
+        "options": [{"time": "09:31:32", "ticker": "SPY"}], "dark": [], "option_count": 1,
+    }), encoding="utf-8")
+    lw.reset_history_cache()
+    lw._publish_fallback_data("2026-12-31", {
+        "day": "2026-12-31", "options": [{"time": "14:40:00", "ticker": "SPY", "money": 1_100_000}] * 800,
+        "dark": [],
+    })
+    source = SnapshotSource(root, "2027-01-02")
     srv = lw.server(source, 0)
     threading = __import__("threading")
     threading.Thread(target=srv.serve_forever, daemon=True).start()
@@ -1246,7 +1255,8 @@ def test_data_cache_concurrent_reads_stay_under_two_seconds():
 
     def one():
         t0 = time.time()
-        urllib.request.urlopen(url, timeout=3).read()
+        req = urllib.request.Request(url, headers={"Accept-Encoding": "gzip"})
+        urllib.request.urlopen(req, timeout=3).read()
         times.append((time.time() - t0) * 1000)
 
     workers = [threading.Thread(target=one) for _ in range(20)]
@@ -1258,6 +1268,115 @@ def test_data_cache_concurrent_reads_stay_under_two_seconds():
     times.sort()
     assert len(times) == 20
     assert times[int(len(times) * 0.95) - 1] < 2000
+
+
+def test_closed_day_page_switches_to_backfill_on_trial_layout(tmp_path, monkeypatch):
+    """window data root, compute/snapshot.json, hourly shards, health log. Default /data must switch."""
+    import io
+    import urllib.request
+    import live_window as lw
+    import pandas as pd
+    from quant_lab.kanpan_runtime import snapshot_path
+
+    root = tmp_path / "trial-data-20270102"
+    for name in ("dark", "nbbo", "nbbo_quotes", "ocim01", "compute", "health", "index"):
+        (root / name).mkdir(parents=True)
+    day = "2026-12-31"
+    morning_ns = 1_798_727_492_000_000_000
+    (root / "nbbo" / day).mkdir()
+    (root / "nbbo" / day / "09.jsonl").write_text(json.dumps({
+        "symbol": "SPY261231C00600000", "ns": morning_ns, "price": 5.0, "size": 2200,
+        "premium": 1_100_000, "bid": 4.8, "ask": 5.0, "quote_ts": morning_ns - 100_000_000,
+    }) + "\n", encoding="utf-8")
+    (root / "dark" / day).mkdir()
+    (root / "dark" / day / "09.jsonl").write_text(json.dumps({
+        "ticker": "SPY", "ns": morning_ns, "time": "09:31:32", "price": 500.0, "size": 4000,
+        "money": 2_000_000, "trade_id": "d1", "side": "buy",
+    }) + "\n", encoding="utf-8")
+    monkeypatch.setenv("SQRC_KANPAN_DATA", str(root))
+    snapshot_path(root).parent.mkdir(parents=True, exist_ok=True)
+    snapshot_path(root).write_text(json.dumps({
+        "day": "2027-01-02", "option_day": "2027-01-02",
+        "option_fallback_day": day, "dark_fallback_day": day,
+        "options": [{"time": "09:31:32", "ticker": "SPY", "legs": [{"symbol": "SPY261231C00600000", "price": 5.0, "size": 2200}]}],
+        "dark": [], "option_count": 1, "dark_count": 0,
+    }), encoding="utf-8")
+    archive = pd.DataFrame([
+        {"代码": "SPY", "合约": "SPY261231C00600000", "时间": "09:31:32", "价格": 5.0, "张数": 2200,
+         "成交额": 1_100_000, "条件码": "", "组合单": "否", "成交方式": "", "推断方向": "主动买", "买价": 4.8, "卖价": 5.0},
+        {"代码": "SPY", "合约": "SPY261231C00600000", "时间": "14:40:00", "价格": 5.2, "张数": 2200,
+         "成交额": 1_144_000, "条件码": "", "组合单": "否", "成交方式": "", "推断方向": "主动买", "买价": 5.0, "卖价": 5.2},
+    ])
+    buf = io.BytesIO()
+    archive.to_csv(buf, index=False)
+    raw = buf.getvalue()
+
+    def fake_attach(tape):
+        tape.archive = lambda box, want: raw if box == "option_trades" and str(want)[:10] == day else None
+        tape.archive_list = lambda box: [day, "2026-12-30"]
+
+    monkeypatch.setattr(lw, "attach_private_archive", fake_attach)
+    lw.reset_history_cache()
+    source = SnapshotSource(root, "2027-01-02")
+    source._snap = {}
+    srv = lw.server(source, 0)
+    threading = __import__("threading")
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    url = f"http://127.0.0.1:{srv.server_port}/data"
+    first = json.loads(urllib.request.urlopen(url, timeout=3).read())
+    assert first.get("option_count") == 1
+    deadline = time.time() + 8
+    shown = first
+    while time.time() < deadline:
+        shown = json.loads(urllib.request.urlopen(url, timeout=3).read())
+        if int(shown.get("option_count") or 0) >= 2:
+            break
+        time.sleep(0.05)
+    srv.shutdown()
+    times = [str(row.get("time") or "") for row in shown.get("options") or []]
+    assert shown.get("option_fallback_day") == day
+    assert int(shown.get("option_count") or 0) == 2
+    assert any(stamp >= "14:00:00" for stamp in times)
+    assert lw._duplicate_order_count(shown.get("options") or []) == 0
+    # A later history day must not replace the closed-day page.
+    lw._hist_payload["2026-12-30"] = {"options": [{"time": "10:00:00"}], "dark": []}
+    lw.kick_history_fill(source, "2026-12-30")
+    time.sleep(0.2)
+    again = lw.closed_day_data_bytes(source)
+    assert again
+    kept = json.loads(again)
+    assert kept.get("option_fallback_day") == day
+    assert int(kept.get("option_count") or 0) == 2
+    log = (root / "health" / "history-fill.log").read_text(encoding="utf-8")
+    assert "done 2026-12-31" in log
+    assert "dup_orders=0" in log
+
+
+def test_history_drops_whole_second_twin_of_millisecond_print(tmp_path, monkeypatch):
+    import live_window as lw
+
+    root = tmp_path / "live_window"
+    for name in ("dark", "nbbo", "nbbo_quotes", "ocim01"):
+        (root / name).mkdir(parents=True)
+    day = "2026-12-31"
+    base = 1_798_747_200_000_000_000  # 14:40:00 ET
+    (root / "nbbo" / day).mkdir()
+    rows = [
+        {"symbol": "SPY261231C00600000", "ns": base, "price": 5.2, "size": 2200, "premium": 1_144_000,
+         "bid": 5.0, "ask": 5.2, "quote_ts": base - 100_000_000},
+        {"symbol": "SPY261231C00600000", "ns": base + 123_000_000, "price": 5.2, "size": 2200, "premium": 1_144_000,
+         "bid": 5.0, "ask": 5.2, "quote_ts": base},
+    ]
+    (root / "nbbo" / day / "14.jsonl").write_text(
+        "".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8",
+    )
+    monkeypatch.setenv("SQRC_KANPAN_DATA", str(root))
+    monkeypatch.setattr(lw, "attach_private_archive", lambda tape: None)
+    lw.reset_history_cache()
+    source = SnapshotSource(root, "2027-01-02")
+    hist = lw.history_payload(source, day)
+    assert len(hist.get("options") or []) == 1
+    assert lw._duplicate_order_count(hist.get("options") or []) == 0
 
 
 def test_window_manifest_ships_holiday_calendar():
