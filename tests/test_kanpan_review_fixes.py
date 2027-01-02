@@ -1123,6 +1123,49 @@ def test_after_close_dry_run_prints_progress(tmp_path, capsys):
     assert "nbbo" in out
 
 
+def test_private_archive_fills_afternoon_missing_from_local_shards(tmp_path, monkeypatch):
+    """Local nbbo only has the morning. The private archive has the full day."""
+    import io
+    import live_window as lw
+    import pandas as pd
+
+    root = tmp_path / "live_window"
+    for name in ("dark", "nbbo", "dpim_labels", "ocim01", "nbbo_quotes"):
+        (root / name).mkdir(parents=True)
+    day = "2026-12-31"
+    morning_ns = 1_798_728_692_000_000_000  # 09:31 ET
+    afternoon_ns = 1_798_747_200_000_000_000  # 14:40 ET
+    (root / "nbbo" / day).mkdir()
+    (root / "nbbo" / day / "09.jsonl").write_text(json.dumps({
+        "symbol": "SPY261231C00600000", "ns": morning_ns, "price": 5.0, "size": 2200,
+        "premium": 1_100_000, "bid": 4.8, "ask": 5.0, "quote_ts": morning_ns - 100_000_000,
+    }) + "\n", encoding="utf-8")
+    archive = pd.DataFrame([
+        {"代码": "SPY", "合约": "SPY261231C00600000", "时间": "09:31:32", "价格": 5.0, "张数": 2200,
+         "成交额": 1_100_000, "条件码": "", "组合单": "否", "成交方式": "", "推断方向": "主动买", "买价": 4.8, "卖价": 5.0},
+        {"代码": "SPY", "合约": "SPY261231C00600000", "时间": "14:40:00", "价格": 5.2, "张数": 2200,
+         "成交额": 1_144_000, "条件码": "", "组合单": "否", "成交方式": "", "推断方向": "主动买", "买价": 5.0, "卖价": 5.2},
+    ])
+    buf = io.BytesIO()
+    archive.to_csv(buf, index=False)
+    raw = buf.getvalue()
+
+    def fake_attach(tape):
+        tape.archive = lambda box, want: raw if box == "option_trades" and str(want)[:10] == day else None
+        tape.archive_list = lambda box: [day]
+
+    monkeypatch.setattr(lw, "attach_private_archive", fake_attach)
+    monkeypatch.setenv("SQRC_KANPAN_DATA", str(root))
+    lw.reset_history_cache()
+    source = SnapshotSource(root, "2027-01-02")
+    hist = lw.history_payload(source, day)
+    times = sorted(str(row.get("time") or "") for row in hist.get("options") or [])
+    assert any(stamp >= "14:00:00" for stamp in times), times
+    assert len(hist.get("options") or []) >= 2
+    saved = list((root / "nbbo" / day).glob("*.jsonl*"))
+    assert saved
+
+
 def test_window_manifest_ships_holiday_calendar():
     files = (ROOT / "windows" / "window-files.txt").read_text(encoding="utf-8").split()
     assert "quant_lab/m01_m02_report.py" in files

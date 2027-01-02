@@ -4918,7 +4918,7 @@ class Tape:
                     row["dir_source"] = src.strip()
                     if src.strip() in ("NBBO", "HIST_NBBO"):
                         row["quote_source"] = src.strip()
-            if pd.notna(x["买价"]) and pd.notna(x["卖价"]):
+            if pd.notna(x.get("买价")) and pd.notna(x.get("卖价")):
                 q_ns = None
                 if kind == "option":
                     qt_raw = x.get("报价时间")
@@ -4992,6 +4992,20 @@ class Tape:
             self.combine()
         except Exception:
             pass
+        try:
+            self.persist_reconciled()
+        except Exception:
+            pass
+
+    def persist_reconciled(self) -> None:
+        """Write prints recovered from the private archive so a restart keeps the afternoon."""
+        prev = self.replay_history
+        self.replay_history = False
+        try:
+            self.persist_nbbo_sidecar(force=True)
+            self.persist_dark_sidecar(force=True)
+        finally:
+            self.replay_history = prev
 
     def sync(self) -> None:
         self.reconcile("option")

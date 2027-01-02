@@ -1225,6 +1225,10 @@ def attach_flow_views(state: dict, dark_all: list[dict] | None = None) -> dict:
             dark,
         )
         labels = label_index(_dpim_label_folder(), day) if day else {}
+        if not labels:
+            alt = resolve_label_day("", dark)
+            if alt and alt != day:
+                labels = label_index(_dpim_label_folder(), alt)
         for packed in dark:
             overlay_after_close(packed, labels)
     except Exception:  # noqa: BLE001 - 盘后标签读失败时保留盘中标签
@@ -1389,6 +1393,15 @@ def local_archive_days(box: str) -> list[str]:
     return days
 
 
+def attach_private_archive(tape) -> None:
+    """Same private-archive readers the old window used before tape.sync()."""
+    try:
+        connect_github(tape)
+    except Exception:
+        pass
+    attach_local_archive(tape)
+
+
 def attach_local_archive(tape) -> None:
     """没有 GitHub 时仍可读仓库或本机已有的派生 CSV；不克隆私库。"""
     prev = getattr(tape, "archive", None)
@@ -1483,8 +1496,11 @@ def _scratch_history_tape(source, day: str):
     tape.dark_dir = getattr(src, "dark_dir", None) or (data / "dark")
     tape.dark_dir_cache = getattr(src, "dark_dir_cache", None) or lt.dsr.DirCache(data / "dark_dir")
     tape.ocim01_dir = getattr(src, "ocim01_dir", None)
-    tape.archive = getattr(src, "archive", None) or local_archive_bytes
-    tape.archive_list = getattr(src, "archive_list", None)
+    if getattr(src, "archive", None):
+        tape.archive = src.archive
+        tape.archive_list = getattr(src, "archive_list", None)
+    else:
+        attach_private_archive(tape)
     tape.multi, tape.void = set(getattr(src, "multi", ()) or ()), set(getattr(src, "void", ()) or ())
     tape.how = dict(getattr(src, "how", {}) or {})
     tape.reset_stock(day, bounds)
@@ -1497,6 +1513,7 @@ def _scratch_history_tape(source, day: str):
     tape.apply_persisted_nbbo()
     tape.hydrate_ocim01_quotes()
     tape.combine()
+    tape.persist_reconciled()
     class _Sync:
         def map(self, fn, rows):
             return [fn(r) for r in rows]

@@ -381,6 +381,11 @@ def _start_live_tape(collector: Collector, stop: threading.Event):
     tape.nbbo_dir = data_root() / "nbbo"
     tape.dark_dir = data_root() / "dark"
     try:
+        import live_window as lw
+        lw.attach_private_archive(tape)
+    except Exception:
+        pass
+    try:
         from quant_lab.ocim_v3.recording import default_ocim01_dir
 
         tape.ocim01_dir = default_ocim01_dir(ROOT)

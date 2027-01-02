@@ -201,10 +201,22 @@ def migrate_jsonl(day: str, root: Path | None, conn) -> int:
     return added
 
 
+def _option_event_key(symbol, ns, price, size, trade_id) -> str:
+    try:
+        size_n = int(float(size or 0))
+    except (TypeError, ValueError):
+        size_n = 0
+    try:
+        price_n = float(price or 0)
+    except (TypeError, ValueError):
+        price_n = 0.0
+    return "|".join(str(x) for x in (symbol or "", int(ns or 0), price_n, size_n, trade_id or ""))
+
+
 def _normalize_option(rec: dict, premium: float, day: str = "") -> dict:
     from quant_lab.kanpan_collector import event_ns
     ts = event_ns(rec, str(rec.get("day") or day or ""))
-    key = rec.get("event_key") or "|".join(str(x) for x in (rec.get("symbol") or rec.get("contract"), ts, rec.get("price"), rec.get("size"), rec.get("trade_id") or ""))
+    key = rec.get("event_key") or _option_event_key(rec.get("symbol") or rec.get("contract"), ts, rec.get("price"), rec.get("size"), rec.get("trade_id"))
     return {
         "event_key": str(key),
         "symbol": rec.get("symbol") or rec.get("contract"),
@@ -243,6 +255,10 @@ def _normalize_dark(rec: dict, day: str = "") -> dict:
         "money": rec.get("money"),
         "bid": rec.get("bid"),
         "ask": rec.get("ask"),
+        "quote_ts": rec.get("quote_ts"),
+        "trade_id": rec.get("trade_id") or rec.get("成交编号") or "",
+        "side": rec.get("side"),
+        "direction": rec.get("direction"),
     }
 
 
@@ -334,11 +350,51 @@ def _index_sidecars(conn, day: str, data: Path | None) -> None:
             continue
         from quant_lab.kanpan_collector import event_ns
         opt_ns = event_ns(row, day)
-        key = str(row.get("event_key") or "|".join(str(x) for x in (symbol, opt_ns, row.get("price"), row.get("size"), row.get("trade_id") or "")))
+        key = str(row.get("event_key") or _option_event_key(symbol, opt_ns, row.get("price"), row.get("size"), row.get("trade_id")))
         upsert_option(conn, {
             "event_key": key, "symbol": symbol, "underlying": ticker, "ticker": ticker,
             "ts_ns": opt_ns, "price": row.get("price"), "size": row.get("size"),
             "premium": premium, "bid": row.get("bid"), "ask": row.get("ask"),
+            "quote_ts": row.get("quote_ts"), "direction": row.get("direction"),
+        })
+
+
+def _fill_from_private_archive(conn, day: str, data: Path | None) -> None:
+    """Fill a partial local day from the same private archive tape.sync() reads."""
+    try:
+        import live_window as lw
+        from quant_lab import live_tape as lt
+    except Exception:
+        return
+    root = data_root(data)
+    tape = lt.Tape(lw.dark_names())
+    tape.set_watchlist(lw.current_watchlist())
+    tape.replay_history = True
+    tape._allow_rest_snapshot = False
+    tape.nbbo_dir = root / "nbbo"
+    tape.dark_dir = root / "dark"
+    bounds = lw._history_bounds(day)
+    tape.reset_stock(day, bounds)
+    tape.reset_option(day, bounds)
+    lw.attach_private_archive(tape)
+    tape.restore_option_prints_from_nbbo(day)
+    try:
+        tape.sync()
+        tape.combine()
+        tape.persist_reconciled()
+    except Exception:
+        return
+    for row in tape.options.all():
+        symbol = str(row.get("symbol") or "")
+        ns = row.get("ns")
+        if not symbol or ns is None:
+            continue
+        premium = float(row.get("money") or 0)
+        key = _option_event_key(symbol, int(ns), row.get("price"), row.get("size"), row.get("trade_id"))
+        upsert_option(conn, {
+            "event_key": key, "symbol": symbol, "underlying": row.get("ticker"), "ticker": row.get("ticker"),
+            "ts_ns": int(ns), "price": row.get("price"), "size": row.get("size"), "premium": premium,
+            "bid": (row.get("q") or [None, None])[0], "ask": (row.get("q") or [None, None])[1],
             "quote_ts": row.get("quote_ts"), "direction": row.get("direction"),
         })
 
@@ -358,6 +414,7 @@ def _fallback_snapshot(day: str, data: Path | None, shed: bool) -> dict | None:
             if conn is None:
                 continue
             _index_sidecars(conn, prev, data)
+            _fill_from_private_archive(conn, prev, data)
             if count_options(conn) <= 0 and count_dark(conn) <= 0:
                 continue
             doc = build_snapshot(conn, prev, shed=shed)
