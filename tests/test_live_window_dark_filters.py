@@ -1,4 +1,4 @@
-"""暗池方向筛选和分辨率：全部显示 ?，点买/卖/中间价时 ? 暂时不显示，430px 不横向溢出。"""
+"""暗池方向筛选和分辨率：按钮用 BULL/BEAR/MID/?，? 永不隐藏，430px 不横向溢出。"""
 from __future__ import annotations
 
 import json
@@ -146,7 +146,7 @@ const sleep = (ms) => new Promise(r => setTimeout(r, ms));
   out.buy = await click('BUY');
   out.sell = await click('SELL');
   out.mid = await click('MID');
-  out.unk = await click('?');
+  out.res = await click('res');
   out.all = await click('all');
   const shot = await send('Page.captureScreenshot', {format: 'png'});
   if (process.env.SHOT) fs.writeFileSync(process.env.SHOT, Buffer.from(shot.result.data, 'base64'));
@@ -194,17 +194,21 @@ def test_dark_direction_filters_resolution_and_phone_width(tmp_path):
     start = got["start"]
     assert start["pressed"] == ["all"]
     assert start["unk"] >= 1
-    assert "分辨率 75%（笔）/ 62%（金额），? 25%" in start["text"]
-    assert start["buttons"] == ["全部 4", "买 1", "卖 1", "中间价 1", "? 1"]
+    assert start["buttons"] == ["全部", "BULL", "BEAR", "MID", "分辨率", "异常"]
+    assert "异常" in start["text"]
+    assert start["text"].count("?") >= 1 and "没有有效报价" in start["text"]
+    assert "BULL" in start["text"] and "BEAR" in start["text"]
     assert start["overflow"] <= 1
     assert shot.exists() and shot.stat().st_size > 1000
 
     assert got["buy"]["snap"]["unk"] == 0 and got["buy"]["snap"]["rows"] == 1
     assert got["sell"]["snap"]["unk"] == 0 and got["sell"]["snap"]["rows"] == 1
     assert got["mid"]["snap"]["unk"] == 0 and got["mid"]["snap"]["rows"] == 1
-    assert got["unk"]["snap"]["unk"] >= 1 and "没有有效报价" in got["unk"]["snap"]["text"]
+    assert "分辨率 75%（笔）/ 62%（金额），? 25%" in got["res"]["snap"]["text"]
+    assert "QQQ 分辨率" in got["res"]["snap"]["text"] and "SPY 分辨率" in got["res"]["snap"]["text"]
+    assert got["res"]["snap"]["unk"] >= 1
     assert got["all"]["snap"]["unk"] >= 1 and got["all"]["snap"]["pressed"] == ["all"]
-    for key in ("buy", "sell", "mid", "unk", "all"):
+    for key in ("buy", "sell", "mid", "res", "all"):
         assert got[key]["ms"] < 200, key
 
     assert "分辨率 75%（笔）/ 75%（金额）" in got["options"]["text"]
