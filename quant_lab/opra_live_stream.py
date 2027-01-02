@@ -32,6 +32,13 @@ ACK_TIMEOUT_S = 10.0  # 回执这么久没来，就只认最近一次确认过�
 # 对“换订”这条命令本身的拒绝；slow client（407）只是警告，不对应任何一条命令
 SUBSCRIBE_REJECT_CODES = frozenset({400, 405, 410})
 RECONNECT_MAX_S = 30.0
+ENTITLEMENT_BACKOFF_MIN_S = 60.0
+ENTITLEMENT_BACKOFF_MAX_S = 900.0
+
+
+def is_entitlement_error(detail: str) -> bool:
+    text = str(detail or "").lower()
+    return "409" in text or "insufficient subscription" in text or "opra_error_409" in text
 
 
 def ws_enabled() -> bool:
@@ -59,8 +66,13 @@ def _msg_ts_ns(value) -> int | None:
 def _reason(exc: Exception) -> str:
     """断线原因给人看：Alpaca 错误码（406 = 连接被占用，407 = 收得太慢）或错误类型，不带其他内容。"""
     text = str(exc)
-    if isinstance(exc, ConnectionError) and re.fullmatch(r"[A-Za-z0-9_]{3,60}", text):
-        return text
+    if isinstance(exc, ConnectionError) and text:
+        cleaned = re.sub(r"[^A-Za-z0-9_ .-]", "", text)[:80]
+        if cleaned:
+            return cleaned
+    lowered = text.lower()
+    if "409" in lowered or "insufficient subscription" in lowered:
+        return "opra_error_409_insufficient_subscription"
     return type(exc).__name__
 
 
@@ -94,6 +106,8 @@ class OpraLiveStream:
         self._thread: threading.Thread | None = None
         self.connected = False
         self.last_error = ""
+        self.entitlement_blocked = False
+        self._entitlement_backoff = ENTITLEMENT_BACKOFF_MIN_S
         self.trades_seen = 0
         self.quotes_seen = 0
         self._last_sub_at = 0.0
@@ -144,6 +158,14 @@ class OpraLiveStream:
     def start(self) -> None:
         if not ws_enabled():
             return
+        try:
+            from quant_lab.alpaca_tier import option_ws_allowed
+            if not option_ws_allowed():
+                self.last_error = "free tier: OPRA websocket disabled"
+                self.entitlement_blocked = True
+                return
+        except Exception:
+            pass
         if not os.environ.get("APCA_API_KEY_ID") or not os.environ.get("APCA_API_SECRET_KEY"):
             return
         if self._thread and self._thread.is_alive():
@@ -366,10 +388,25 @@ class OpraLiveStream:
             try:
                 self._session()
                 backoff = RECONNECT_MIN_S
+                self.entitlement_blocked = False
+                self._entitlement_backoff = ENTITLEMENT_BACKOFF_MIN_S
             except Exception as exc:
                 self.connected = False
                 self.last_error = _reason(exc)
                 self._note("disconnected", self.last_error)
+                if is_entitlement_error(self.last_error) or is_entitlement_error(str(exc)):
+                    # Free-tier OPRA login returns 409 insufficient subscription.
+                    # Do not hot-loop reconnect; REST polling continues.
+                    try:
+                        from quant_lab.alpaca_tier import mark_free
+                        mark_free(self.last_error or str(exc))
+                    except Exception:
+                        pass
+                    self.entitlement_blocked = True
+                    wait = self._entitlement_backoff
+                    self._entitlement_backoff = min(ENTITLEMENT_BACKOFF_MAX_S, wait * 2.0)
+                    self._stop.wait(wait)
+                    continue
                 self._stop.wait(backoff)
                 backoff = min(RECONNECT_MAX_S, backoff * 2.0)
 
@@ -392,7 +429,11 @@ class OpraLiveStream:
                 got = read()
                 rows = got if isinstance(got, list) else [got]
                 if any(isinstance(m, dict) and m.get("T") == "error" for m in rows):
-                    code = next((m.get("code") for m in rows if isinstance(m, dict) and m.get("T") == "error"), "unknown")
+                    err = next((m for m in rows if isinstance(m, dict) and m.get("T") == "error"), {})
+                    code = err.get("code") if isinstance(err, dict) else "unknown"
+                    msg = str((err or {}).get("msg") or (err or {}).get("message") or "")
+                    if str(code) == "409" or "insufficient" in msg.lower():
+                        raise ConnectionError("opra_error_409 insufficient subscription")
                     raise ConnectionError(f"opra_error_{code}")
                 if not any(isinstance(m, dict) and m.get("T") == kind for m in rows):
                     raise ConnectionError("opra_handshake")

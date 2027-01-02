@@ -68,6 +68,13 @@ def test_refresh_runs_outside_the_viewer_and_keys_stay_off_the_command_line(monk
     class Done:
         returncode = 0
     monkeypatch.setenv("APCA_API_SECRET_KEY", "secret-x")
+    import sys
+    from pathlib import Path
+    scripts = str(Path(__file__).resolve().parents[1] / "scripts")
+    if scripts not in sys.path:
+        sys.path.append(scripts)
+    import window_watchdog
+    monkeypatch.setattr(window_watchdog, "market_hours", lambda now: True)
     monkeypatch.setattr(lw.subprocess, "run", lambda args, **kw: seen.update(kw, args=args) or Done())
     assert lw.refresh_walls_once()
     assert "secret-x" not in " ".join(seen["args"])

@@ -27,6 +27,7 @@ import sys
 import threading
 import time
 
+from quant_lab.dpim_resolve import attach_dpim as dpim_attach
 from quant_lab.ocim_v3.constants import PRODUCTION_WEIGHT
 
 assert PRODUCTION_WEIGHT == 0.0
@@ -300,23 +301,44 @@ def _worker_main() -> int:
 
             wl_key = tuple(watchlist)
             dark_sig = (req.get("dark_sig"), wl_key)
-            if cached_dark_views_key == dark_sig:
+            from pathlib import Path
+            from quant_lab.dpim_labels import label_mtime, resolve_label_day
+            meta = req.get("meta") or {}
+            label_folder = Path(os.environ.get("SQRC_DPIM_LABELS", "data/live_window/dpim_labels"))
+            label_day = resolve_label_day(req.get("day") or meta.get("day") or req.get("option_day"), cached_dark_rows)
+            views_sig = (dark_sig, label_day, label_mtime(label_folder, label_day))
+            if cached_dark_views_key == views_sig:
                 dark_out, dark_total_out = cached_dark_views
             else:
                 dark_out = []
                 for r in cached_dark_rows:
                     if str(r.get("ticker") or "").upper() not in allow:
                         continue
-                    if not fv.dark_row_visible(r):
+                    from quant_lab.dpim_resolve import shadow_enabled
+                    shadow = shadow_enabled()
+                    if not fv.dark_big_enough(r):
                         continue
                     view = fv.dark_view(r)
                     side = {"buy": "bull", "sell": "bear"}.get(view.get("dir"), "unk")
-                    dark_out.append(r | {"dark": view, "side": side})
+                    packed = r | {"dark": view, "side": side}
+                    packed["sequence_complete"] = packed.get("prev") is not None and packed.get("prev_ns") is not None
+                    dpim_attach(packed)
+                    if (packed.get("dpim") or {}).get("excluded"):
+                        packed.setdefault("dpim", {})["front"] = "?"
+                        packed["dpim"]["reason"] = packed["dpim"].get("reason") or "cancel_correct"
+                    dark_out.append(packed)
+                try:
+                    from quant_lab.dpim_labels import label_index, overlay_after_close
+                    labels = label_index(label_folder, label_day) if label_day else {}
+                    for packed in dark_out:
+                        overlay_after_close(packed, labels)
+                except Exception:  # noqa: BLE001
+                    pass
                 dt_filtered = [b for b in cached_dark_total if str((b or {}).get("ticker") or "").upper() in allow]
                 full_summary = [r for r in cached_dark_summary if str((r or {}).get("ticker") or "").upper() in allow]
                 dark_total_out = fv.dark_display_totals(full_summary, dt_filtered)
                 cached_dark_views = (dark_out, dark_total_out)
-                cached_dark_views_key = dark_sig
+                cached_dark_views_key = views_sig
 
             opt_tot_sig = (req.get("options_sig"), wl_key)
             if cached_opt_total_key == opt_tot_sig:
@@ -377,6 +399,7 @@ def _worker_main() -> int:
                 "option_total": opt_total,
                 "dark_total": dark_total_out,
                 "dark_unusual_min": dark_pool_unusual_threshold(),
+                "dpim_shadow": __import__("quant_lab.dpim_resolve", fromlist=["shadow_enabled"]).shadow_enabled(),
                 "watchlist": watchlist,
                 "flow": flow_out,
                 "dark_flow": dark_flow_out,
