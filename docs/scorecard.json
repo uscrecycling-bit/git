@@ -1,5 +1,5 @@
 {
- "updated": "2027-01-01 20:04",
+ "updated": "2027-01-01 21:52",
  "data_date": "2026-12-31",
  "model_date": "2026-12-31",
  "notes": "分析分数 = 全市场百分位观察值（S&P 500 当前成分股，含幸存者偏差）；正式结论和仓位只读取当日 data/resonance_board.csv 的 SQM 输出；数据日期不匹配时不展示正式结论。概率为随机游走基准，不是预测；仅供研究，不构成投资建议。",
@@ -1283,10 +1283,10 @@
    "lowrisk": null,
    "moneyflow": null,
    "total": null,
-   "formal_conclusion": null,
+   "formal_conclusion": "— 观察（未验证信号 0 权重）",
    "formal_position_pct": 0.0,
-   "sqm_status": "stale",
-   "sqm_as_of": "2026-12-30",
+   "sqm_status": "current",
+   "sqm_as_of": "2026-12-31",
    "dp_dir": "偏多",
    "dp_z": 0.8,
    "dp_date": "2026-12-31"
