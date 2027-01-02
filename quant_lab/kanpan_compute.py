@@ -122,12 +122,14 @@ def _display_option(row: dict) -> dict:
 
 def _display_dark(row: dict) -> dict:
     ts = int(row.get("ts_ns") or row.get("ns") or 0)
-    when = datetime.fromtimestamp(ts / 1_000_000_000, ET).strftime("%H:%M:%S") if ts else ""
+    clock = datetime.fromtimestamp(ts / 1_000_000_000, ET).strftime("%H:%M:%S") if ts else ""
+    from quant_lab.dark_quote_label import when_from_ns
     return {
         "id": _page_id(row),
         "event_key": row.get("event_key"),
         "ns": ts,
-        "time": when,
+        "time": clock,
+        "when": when_from_ns(ts) if ts else "",
         "ticker": row.get("ticker") or row.get("symbol"),
         "price": row.get("price"),
         "size": row.get("size"),
@@ -138,9 +140,11 @@ def _display_dark(row: dict) -> dict:
         "bid": row.get("bid"),
         "ask": row.get("ask"),
         "quote_ts": row.get("quote_ts"),
+        "conditions": row.get("conditions") or [],
         "trade_id": row.get("trade_id"),
         "reason": row.get("reason") or "",
         "reason_zh": row.get("reason_zh") or "",
+        "dpim": row.get("dpim"),
     }
 
 

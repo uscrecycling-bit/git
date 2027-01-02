@@ -129,8 +129,9 @@ def label_path(folder: Path, day: str) -> Path:
 
 
 def _front_of(row: dict) -> str:
-    front = str(row.get("front") or "?")
-    return front if front in ("BUY", "SELL", "MID", "?") else "?"
+    front = str(row.get("front") or row.get("label") or "?")
+    mapped = {"BULL": "BUY", "BEAR": "SELL"}.get(front, front)
+    return mapped if mapped in ("BUY", "SELL", "MID", "?") else "?"
 
 
 def load_labels(folder: Path, day: str) -> dict[str, dict]:

@@ -964,10 +964,10 @@ def dark_display_totals(rows: list[dict], totals: list[dict]) -> list[dict]:
         money = float(r.get("money") or 0)
         b["n"] += 1
         b["money"] += money
-        front = str((r.get("dpim") or {}).get("front") or "")
-        if front == "BUY" or (not front and s["dir"] == "buy"):
+        front = str((r.get("dpim") or {}).get("front") or (r.get("dpim") or {}).get("label") or "")
+        if front in ("BUY", "BULL") or (not front and s["dir"] == "buy"):
             b["bull"] += money
-        elif front == "SELL" or (not front and s["dir"] == "sell"):
+        elif front in ("SELL", "BEAR") or (not front and s["dir"] == "sell"):
             b["bear"] += money
         elif front == "MID" or s.get("label") == "Mid" or s.get("badge") == "MID" or r.get("direction") == "MID":
             b["mid"] += money

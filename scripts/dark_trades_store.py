@@ -63,7 +63,9 @@ def rows(symbol: str, day: str, bounds) -> list[dict]:
     out, end = [], min(pd.Timestamp.now(tz=ad.NY), bounds[1] + AFTER)
     for p in db.big_prints(symbol, (bounds[0] - NIGHT + db.PRE_OPEN, end - db.AFTER_CLOSE), lm.session(), FLOOR):
         q = db.prior_quote(symbol, p["time"], lm.session()) or {}
-        when = "夜盘" if p["time"] < bounds[0] - db.PRE_OPEN else "盘前" if p["time"] < bounds[0] else "盘后" if p["time"] >= bounds[1] else "盘中"
+        from quant_lab.dark_quote_label import session_from_ns
+        sess = session_from_ns(int(pd.Timestamp(p["time"]).tz_convert("UTC").value))
+        when = {"premarket": "盘前", "after_hours": "盘后", "overnight": "夜盘"}.get(sess, "盘中")
         resolved = _archive_row(symbol, p, q if q else None)
         classified = dsr.dark_side(resolved)
         side = {"buy": "偏买", "sell": "偏卖"}.get(classified.get("dir"), "不明")

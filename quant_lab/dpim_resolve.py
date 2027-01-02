@@ -256,20 +256,35 @@ def price_admitted_for_dpvwap(codes, price) -> bool:
 
 
 def session_of(trade_ns: int | None, when: str | None = None) -> str:
+    """Session from the print timestamp in America/New_York. A stored when-tag is fallback only."""
+    if trade_ns is not None:
+        try:
+            from quant_lab.dark_quote_label import session_from_ns
+            got = session_from_ns(int(trade_ns))
+            if got != "unknown":
+                return got
+        except Exception:  # noqa: BLE001
+            ts = pd.Timestamp(int(trade_ns), tz="UTC").tz_convert(NY)
+            hm = (ts.hour, ts.minute)
+            if hm < (4, 0):
+                return "overnight"
+            if hm < REGULAR_OPEN:
+                return "premarket"
+            if hm < REGULAR_CLOSE:
+                return "regular"
+            if hm < (20, 0):
+                return "after_hours"
+            return "overnight"
     label = str(when or "").strip()
-    if label in ("盘后", "夜盘"):
-        return "after_hours" if label == "盘后" else "overnight"
+    if label == "盘后":
+        return "after_hours"
+    if label == "夜盘":
+        return "overnight"
     if label == "盘前":
         return "premarket"
-    if trade_ns is None:
-        return "unknown"
-    ts = pd.Timestamp(int(trade_ns), tz="UTC").tz_convert(NY)
-    hm = (ts.hour, ts.minute)
-    if hm < REGULAR_OPEN:
-        return "premarket" if hm >= (4, 0) else "overnight"
-    if hm >= REGULAR_CLOSE:
-        return "after_hours"
-    return "regular"
+    if label in ("盘中", ""):
+        return "regular" if label == "盘中" else "unknown"
+    return "unknown"
 
 
 def quote_position(price, bid, ask) -> str:
