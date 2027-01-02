@@ -119,6 +119,16 @@ class SnapshotSource:
         snap.setdefault("errors", [])
         snap.setdefault("lag", None)
         snap.setdefault("option_live", True)
+        try:
+            from quant_lab.kanpan_compute import _session_closed
+            from datetime import datetime
+            from zoneinfo import ZoneInfo
+            calendar = datetime.now(ZoneInfo("America/New_York")).strftime("%Y-%m-%d")
+            if _session_closed(str(snap.get("day") or self.day)[:10]) or _session_closed(calendar):
+                snap["live"] = False
+                snap["option_live"] = False
+        except Exception:
+            pass
         snap.setdefault("option_sync", "split")
         snap.setdefault("dark_sync", "split")
         snap.setdefault("option_ready", True)

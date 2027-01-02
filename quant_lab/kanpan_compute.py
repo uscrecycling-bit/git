@@ -463,11 +463,12 @@ def build_snapshot(conn, day: str, *, shed: bool) -> dict:
         totals = _option_totals(conn)
         dark_totals = _dark_totals(conn)
     now = datetime.now(ET)
+    session_live = not _session_closed(day) and not _session_closed(now.strftime("%Y-%m-%d"))
     return {
         "day": day,
         "option_day": day,
         "now": now.strftime("%H:%M:%S"),
-        "live": True,
+        "live": session_live,
         "options": options,
         "dark": dark,
         "option_total": totals,
@@ -476,7 +477,7 @@ def build_snapshot(conn, day: str, *, shed: bool) -> dict:
         "dark_count": dark_count,
         "option_rows": option_count,
         "option_index_ok": True,
-        "option_live": True,
+        "option_live": session_live,
         "errors": [],
         "flow": _flow_from_rows(options),
         "dark_flow": _dark_flow_from_rows(dark),
@@ -616,11 +617,12 @@ def _snapshot_from_jsonl(day: str, data: Path | None, shed: bool) -> dict:
         row["id"] = index
     now = datetime.now(ET)
     return {
-        "day": day, "option_day": day, "now": now.strftime("%H:%M:%S"), "live": True,
+        "day": day, "option_day": day, "now": now.strftime("%H:%M:%S"),
+        "live": not _session_closed(day),
         "options": options[-SNAPSHOT_PAGE:], "dark": dark[-SNAPSHOT_PAGE:],
         "option_total": [], "dark_total": [],
         "option_count": len(options), "dark_count": len(dark), "option_rows": len(options),
-        "option_index_ok": False, "option_live": True, "errors": ["sqlite fallback to jsonl"],
+        "option_index_ok": False, "option_live": not _session_closed(day), "errors": ["sqlite fallback to jsonl"],
         "flow": _flow_from_rows(options), "dark_flow": _dark_flow_from_rows(dark),
         "watchlist": _watchlist(), "aggregates_deferred": bool(shed), "version": "",
         "top": options[-8:], "index": 0, "lag": None, "option_sync": "jsonl", "dark_sync": "jsonl",
@@ -643,17 +645,19 @@ def _write_snapshot(conn, day: str, data: Path | None, shed: bool) -> None:
         fallback = _fallback_snapshot(day, data, shed)
         if fallback is not None:
             doc = fallback
-    elif (
-        os.environ.get("SQRC_KANPAN_REPLAY", "").strip() != "1"
-        and _session_closed(day)
-        and day != datetime.now(ET).strftime("%Y-%m-%d")
-    ):
-        # The process day is already a finished session. The page still needs the
-        # day marker so /data can replace this partial index with the full history.
-        doc["option_fallback_day"] = day
-        doc["dark_fallback_day"] = day
+    calendar = datetime.now(ET).strftime("%Y-%m-%d")
+    if _session_closed(day) or _session_closed(calendar):
+        # A weekend, holiday, or closed session is not live, even when today's
+        # index still holds rows carried over from the prior session.
         doc["live"] = False
         doc["option_live"] = False
+        if (
+            os.environ.get("SQRC_KANPAN_REPLAY", "").strip() != "1"
+            and not doc.get("option_fallback_day")
+        ):
+            from quant_lab.m01_m02_report import last_completed_trading_day
+            doc["option_fallback_day"] = last_completed_trading_day(datetime.now(ET)).isoformat()
+            doc["dark_fallback_day"] = doc["option_fallback_day"]
     doc["feed_status"] = _feed_status_text()
     # `now` changes every loop. Rewriting the snapshot for the clock alone makes
     # the UI rebuild and reserialize the whole page several times a second.

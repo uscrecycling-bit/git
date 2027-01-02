@@ -1739,10 +1739,6 @@ def _display_history_day(source) -> str:
     snap = getattr(source, "_snap", None) or {}
     if proc and proc == cal and _kanpan_session_open(proc):
         return ""
-    # A live feed for the process day stays on /data. A closed holiday snapshot
-    # sets option_live false, so the default page can still move to history.
-    if snap.get("option_live") and (snap.get("options") or snap.get("dark")) and not snap.get("option_fallback_day"):
-        return ""
     # Weekends and holidays, including 2027-01-01, are not a completed session.
     # The default page must use the same day as /api/history for that session.
     if not _is_trading_day(cal) or (proc and proc == cal and not _kanpan_session_open(proc)):
@@ -2945,8 +2941,6 @@ def start_data_publisher(source, wait: float = DATA_SNAPSHOT_WAIT) -> None:
                 or stamp != last_stamp
                 or (now - last_built_at) >= 3.0
             )
-            if getattr(source, "split_snapshot", False) and _data_fallback_bytes and _data_fallback_day:
-                should_build = False
             if should_build:
                 if rebuild_live_state(source) is not None:
                     last_stamp = None if isinstance(source, Demo) else _data_stamp(source)

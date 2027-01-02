@@ -561,6 +561,7 @@ def test_split_mode_overlays_after_close_dpim_labels(tmp_path, monkeypatch):
     env["SQRC_KANPAN_DATA"] = str(tmp_path)
     env["SQRC_DPIM_LABELS"] = str(labels)
     env["CRYPTO_RECORDER"] = "0"
+    env["SQRC_KANPAN_REPLAY"] = "1"
     port = 18811
     proc = subprocess.Popen(
         [sys.executable, str(ROOT / "scripts" / "kanpan_launcher.py"), "--day", day, "--port", str(port),
@@ -1526,6 +1527,104 @@ def test_saturday_default_data_matches_last_trading_day_history(tmp_path, monkey
     assert shown.get("option_count") == hist.get("option_count") == 2
     assert shown.get("dark_count") == hist.get("dark_count") == 3
     assert shown.get("option_fallback_day") == day
+
+
+def test_saturday_index_carryover_data_matches_history(tmp_path, monkeypatch):
+    """Process day 2027-01-02, today's index holds 12/31 rows, fill already done."""
+    import io
+    import urllib.request
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    import live_window as lw
+    import pandas as pd
+    from quant_lab.kanpan_compute import _write_snapshot
+    from quant_lab.kanpan_runtime import snapshot_path
+    from quant_lab.kanpan_store import connect, upsert_dark, upsert_option
+
+    root = tmp_path / "trial-data-20270102"
+    for name in ("dark", "nbbo", "nbbo_quotes", "ocim01", "compute", "health", "index"):
+        (root / name).mkdir(parents=True)
+    day = "2026-12-31"
+    proc_day = "2027-01-02"
+    morning_ns = 1_798_727_492_000_000_000
+    (root / "nbbo" / day).mkdir()
+    (root / "nbbo" / day / "09.jsonl").write_text(json.dumps({
+        "symbol": "SPY261231C00600000", "ns": morning_ns, "price": 5.0, "size": 2200,
+        "premium": 1_100_000, "bid": 4.8, "ask": 5.0, "quote_ts": morning_ns - 100_000_000,
+    }) + "\n", encoding="utf-8")
+    (root / "dark" / day).mkdir()
+    (root / "dark" / day / "10.jsonl").write_text(json.dumps({
+        "ticker": "SPY", "ns": morning_ns, "time": "10:15:30", "price": 500.0, "size": 4000,
+        "money": 2_000_000, "trade_id": "d1", "side": "buy",
+    }) + "\n", encoding="utf-8")
+    monkeypatch.setenv("SQRC_KANPAN_DATA", str(root))
+    monkeypatch.delenv("SQRC_KANPAN_REPLAY", raising=False)
+    # Today's index already contains the prior session's rows.
+    conn = connect(proc_day, root)
+    upsert_option(conn, {
+        "event_key": "carry-opt", "symbol": "SPY261231C00600000", "underlying": "SPY", "ticker": "SPY",
+        "ts_ns": morning_ns, "price": 5.0, "size": 2200, "premium": 1_100_000,
+        "bid": 4.8, "ask": 5.0, "quote_ts": morning_ns - 100_000_000,
+    })
+    upsert_dark(conn, {
+        "event_key": "carry-dark", "symbol": "SPY", "ticker": "SPY", "ts_ns": morning_ns,
+        "price": 500.0, "size": 4000, "money": 2_000_000, "trade_id": "d1",
+    })
+    import quant_lab.kanpan_compute as kc
+    kc._LAST_SNAP["key"] = None
+    _write_snapshot(conn, proc_day, root, shed=False)
+    conn.close()
+    snap = json.loads(snapshot_path(root).read_text(encoding="utf-8"))
+    assert snap["option_count"] >= 1
+    assert snap["option_live"] is False
+    archive = pd.DataFrame([
+        {"代码": "SPY", "合约": "SPY261231C00600000", "时间": "09:31:32", "价格": 5.0, "张数": 2200,
+         "成交额": 1_100_000, "条件码": "", "组合单": "否", "成交方式": "", "推断方向": "主动买", "买价": 4.8, "卖价": 5.0},
+        {"代码": "SPY", "合约": "SPY261231C00600000", "时间": "14:40:00", "价格": 5.2, "张数": 2200,
+         "成交额": 1_144_000, "条件码": "", "组合单": "否", "成交方式": "", "推断方向": "主动买", "买价": 5.0, "卖价": 5.2},
+    ])
+    buf = io.BytesIO()
+    archive.to_csv(buf, index=False)
+    raw = buf.getvalue()
+
+    def fake_attach(tape):
+        tape.archive = lambda box, want: raw if box == "option_trades" and str(want)[:10] == day else None
+        tape.archive_list = lambda box: [day]
+
+    frozen = datetime(2027, 1, 2, 5, 30, tzinfo=ZoneInfo("America/New_York"))
+    monkeypatch.setattr(lw, "_kanpan_now", lambda: frozen)
+    monkeypatch.setattr(lw, "attach_private_archive", fake_attach)
+    lw.reset_history_cache()
+    source = SnapshotSource(root, proc_day)
+    source.refresh()
+    assert source.state()["option_live"] is False
+    assert lw._display_history_day(source) == day
+    hist = lw.history_payload(source, day)
+    assert len(hist.get("options") or []) == 2
+    lw._publish_fallback_data(day, hist)
+    # A finished fill must not stop the normal publisher, and /data must match history.
+    srv = lw.server(source, 0)
+    threading = __import__("threading")
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{srv.server_port}"
+    deadline = time.time() + 6
+    shown = {}
+    history = {}
+    while time.time() < deadline:
+        history = json.loads(urllib.request.urlopen(base + "/api/history?day=" + day, timeout=3).read())
+        shown = json.loads(urllib.request.urlopen(base + "/data", timeout=3).read())
+        if shown.get("options") == history.get("options") and shown.get("dark") == history.get("dark") and shown.get("options"):
+            break
+        time.sleep(0.05)
+    time.sleep(0.4)
+    shown_later = json.loads(urllib.request.urlopen(base + "/data", timeout=3).read())
+    srv.shutdown()
+    assert shown.get("options") == history.get("options")
+    assert shown.get("dark") == history.get("dark")
+    assert shown_later.get("options") == history.get("options")
+    assert shown_later.get("dark") == history.get("dark")
+    assert len(shown_later.get("options") or []) == 2
+    assert len(shown_later.get("dark") or []) == 1
 
 
 def test_window_manifest_ships_holiday_calendar():
