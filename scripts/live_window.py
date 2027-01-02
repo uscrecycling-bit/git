@@ -977,6 +977,7 @@ _dark_sidecar_cache: dict = {"key": None, "rows": []}
 _dark_flow_cache: dict = {"key": None, "payload": None}
 _flow_payload_cache: dict = {"key": None, "payload": None}
 _option_flow_view_cache: dict[int, dict] = {}
+_option_flow_lock = threading.Lock()
 
 
 def _iter_cached_dark_sidecar(path) -> list[dict]:
@@ -1182,20 +1183,22 @@ def attach_flow_views(state: dict, dark_all: list[dict] | None = None) -> dict:
     src_options = state.get("options") or []
     rows = []
     cache = _option_flow_view_cache
-    for r in src_options:
-        rid = id(r)
-        cached = cache.get(rid)
-        if cached is not None and cached.get("id") == r.get("id") and cached.get("side") == r.get("side") and cached.get("money") == r.get("money"):
-            rows.append(cached)
-            continue
-        unusual = float(r.get("money") or 0) >= option_unusual_threshold(str(r.get("ticker") or ""))
-        attached = r | {"flow": fv.flow_view(r), "unusual": unusual}
-        cache[rid] = attached
-        rows.append(attached)
-    if len(cache) > len(src_options) + 512:
-        live_ids = {id(r) for r in src_options}
-        for stale_id in [k for k in cache if k not in live_ids]:
-            cache.pop(stale_id, None)
+    with _option_flow_lock:
+        for r in src_options:
+            rid = id(r)
+            cached = cache.get(rid)
+            if cached is not None and cached.get("id") == r.get("id") and cached.get("side") == r.get("side") and cached.get("money") == r.get("money"):
+                rows.append(cached)
+                continue
+            unusual = float(r.get("money") or 0) >= option_unusual_threshold(str(r.get("ticker") or ""))
+            attached = r | {"flow": fv.flow_view(r), "unusual": unusual}
+            cache[rid] = attached
+            rows.append(attached)
+        if len(cache) > len(src_options) + 512:
+            live_ids = {id(r) for r in src_options}
+            # Copy keys first. Another request may insert while this one cleans up.
+            for stale_id in [k for k in list(cache) if k not in live_ids]:
+                cache.pop(stale_id, None)
     # ≥$1M 全部保留，含方向不明的 ?。这一项不受 SQRC_DPIM_SHADOW 控制。
     from quant_lab.dpim_resolve import shadow_enabled
     shadow = shadow_enabled()
@@ -1355,8 +1358,10 @@ def ticker_overview_payload(source, symbol: str) -> dict:
 
 DAY_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _hist_lock = threading.Lock()
+_hist_build_lock = threading.Lock()
 _hist_days: dict = {"at": 0.0, "days": None}
 _hist_payload: dict[str, dict] = {}
+_hist_bytes: dict = {"stamp": None, "at": 0.0, "day": "", "body": None}
 HIST_DAYS_TTL = 60.0
 
 
@@ -1437,6 +1442,7 @@ def reset_history_cache() -> None:
     with _hist_lock:
         _hist_days.update(at=0.0, days=None)
         _hist_payload.clear()
+        _hist_bytes.update(stamp=None, at=0.0, day="", body=None)
 
 
 def _history_bounds(day: str):
@@ -1479,20 +1485,55 @@ def _scratch_history_tape(source, day: str):
     return tape
 
 
+def history_response_bytes(source, day: str) -> tuple[int, bytes]:
+    """Today's split history is encoded once and reused by concurrent readers."""
+    day = str(day or "")[:10]
+    split_today = getattr(source, "split_snapshot", False) and day == str(getattr(source, "day", "") or "")[:10]
+    if split_today:
+        stamp = getattr(source, "_mtime", None)
+        with _hist_lock:
+            if (_hist_bytes["body"] and _hist_bytes["day"] == day and _hist_bytes["stamp"] == stamp
+                    and time.time() - float(_hist_bytes["at"] or 0) < 1.0):
+                return 200, _hist_bytes["body"]
+        with _hist_build_lock:
+            stamp = getattr(source, "_mtime", None)
+            with _hist_lock:
+                if (_hist_bytes["body"] and _hist_bytes["day"] == day and _hist_bytes["stamp"] == stamp
+                        and time.time() - float(_hist_bytes["at"] or 0) < 1.0):
+                    return 200, _hist_bytes["body"]
+            got = history_payload(source, day)
+            body = json.dumps(got, ensure_ascii=False, separators=(",", ":")).encode()
+            with _hist_lock:
+                _hist_bytes.update(stamp=stamp, at=time.time(), day=day, body=body)
+            return (400 if got.get("error") else 200), body
+    got = history_payload(source, day)
+    return (400 if got.get("error") else 200), json.dumps(got, ensure_ascii=False, separators=(",", ":")).encode()
+
+
 def history_payload(source, day: str) -> dict:
     day = str(day or "")[:10]
     if not DAY_RE.fullmatch(day):
         return {"error": "bad day", "day": day}
     split_today = getattr(source, "split_snapshot", False) and day == str(getattr(source, "day", "") or "")[:10]
+    stamp = getattr(source, "_mtime", None) if split_today else None
     with _hist_lock:
-        cached = None if split_today else _hist_payload.get(day)
-        if cached is not None:
+        cached = _hist_payload.get(day)
+        if cached is not None and not split_today:
             return dict(cached)
+        if split_today and isinstance(cached, dict) and cached.get("_stamp") == stamp and time.time() - float(cached.get("_at") or 0) < 1.0:
+            return dict(cached["payload"])
     if (isinstance(source, Demo) and day == time.strftime("%Y-%m-%d")) or split_today:
-        state = live_state_payload(source)
+        state = None
+        if split_today and _data_snapshot:
+            try:
+                state = json.loads(_data_snapshot.decode("utf-8"))
+            except Exception:  # noqa: BLE001
+                state = None
+        if not isinstance(state, dict):
+            state = live_state_payload(source)
         state = state | {"history": True, "history_day": day, "live": False, "option_live": False}
         with _hist_lock:
-            _hist_payload[day] = state
+            _hist_payload[day] = {"_stamp": stamp, "_at": time.time(), "payload": state} if split_today else state
         return dict(state)
     tape = _scratch_history_tape(source, day)
     base = filter_watchlist_state(tape.state())
@@ -2074,6 +2115,7 @@ def _close_snapshot_worker() -> None:
 
 
 _history_view_cache: dict[int, tuple[dict, dict]] = {}
+_history_view_lock = threading.Lock()
 
 
 def _record_daily_history(tape, slim_cache: dict) -> list[dict]:
@@ -2082,19 +2124,20 @@ def _record_daily_history(tape, slim_cache: dict) -> list[dict]:
     cache, seen = _history_view_cache, set()
     try:
         views = []
-        for o in tape.orders:
-            packed = (slim_cache.get(id(o)) or (None, None))[1]
-            if packed is None:
-                continue
-            key = id(packed)
-            seen.add(key)
-            hit = cache.get(key)
-            if hit is None or hit[0] is not packed:
-                view = packed | {"how": o.get("how", "")}
-                hit = cache[key] = (packed, view | {"flow": fv.flow_view(view)})
-            views.append(hit[1])
-        for stale in [k for k in cache if k not in seen]:
-            cache.pop(stale, None)
+        with _history_view_lock:
+            for o in tape.orders:
+                packed = (slim_cache.get(id(o)) or (None, None))[1]
+                if packed is None:
+                    continue
+                key = id(packed)
+                seen.add(key)
+                hit = cache.get(key)
+                if hit is None or hit[0] is not packed:
+                    view = packed | {"how": o.get("how", "")}
+                    hit = cache[key] = (packed, view | {"flow": fv.flow_view(view)})
+                views.append(hit[1])
+            for stale in [k for k in list(cache) if k not in seen]:
+                cache.pop(stale, None)
         orders = _filter_flow_orders(views)
         hist = _history()
         if _history_due(hist):
@@ -2611,8 +2654,8 @@ def server(source, port: int) -> ThreadingHTTPServer:
             if self.path.split("?", 1)[0] == "/api/history":
                 from urllib.parse import parse_qs, urlsplit
                 day = (parse_qs(urlsplit(self.path).query).get("day") or [""])[0]
-                got = history_payload(source, day)
-                return self.reply(400 if got.get("error") else 200, "application/json", json.dumps(got, ensure_ascii=False, separators=(",", ":")).encode())
+                code, body = history_response_bytes(source, day)
+                return self.reply(code, "application/json", body)
             if path0 == "/api/oi_calendar":
                 return self.reply(200, "application/json", json.dumps(oi_calendar_payload(), ensure_ascii=False, separators=(",", ":")).encode())
             if path0 == "/api/oi":
@@ -2748,7 +2791,12 @@ def server(source, port: int) -> ThreadingHTTPServer:
 
         def log_message(self, *a):
             pass
-    s = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    class KanpanServer(ThreadingHTTPServer):
+        # Set before bind. The default listen backlog of 5 makes 30 clients wait past 2 s.
+        request_queue_size = 128
+        daemon_threads = True
+
+    s = KanpanServer(("127.0.0.1", port), Handler)
     s.last = time.time()
     orig_shutdown, orig_close = s.shutdown, s.server_close
 

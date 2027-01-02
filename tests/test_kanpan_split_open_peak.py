@@ -113,6 +113,8 @@ def test_open_peak_1x_ui_stays_up(tmp_path):
     assert got["stalls_over_2s"] == 0
     assert got["p99_ms"] is not None and got["p99_ms"] < 1000
     assert got["dropped_trades"] in (0, None)
+    assert got["startup_wait_s"] is not None and got["startup_wait_s"] <= got["startup_wait_limit_s"]
+    assert got["burst_clients"] == 30 and got["burst_ok"] and got["burst_max_ms"] <= 2000, got.get("burst_slow")
     assert got["option_count"] >= got["feed"]["large_trades"]
     assert got["page_version"]
     for role, cap in got["caps_mb"].items():
@@ -125,6 +127,7 @@ def test_open_peak_5x_sheds_without_dropping(tmp_path):
     got = _peak(tmp_path, 5, 18765)
     assert got["stalls_over_2s"] == 0
     assert got["p99_ms"] is not None and got["p99_ms"] < 1000
+    assert got["burst_ok"] and got["burst_max_ms"] <= 2000, got.get("burst_slow")
     assert got["option_count"] >= got["feed"]["large_trades"]
     spool = tmp_path / "data-5" / "spool" / DAY / "events.jsonl"
     assert spool.is_file()

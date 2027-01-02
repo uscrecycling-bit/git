@@ -9,6 +9,7 @@ import subprocess
 import sys
 import threading
 import urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
@@ -89,7 +90,12 @@ def test_new_homepage_renders_main_side_nav_from_sample_data(monkeypatch, tmp_pa
     try:
         opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
         host = f"127.0.0.1:{srv.server_port}"
-        payload = json.loads(opener.open(urllib.request.Request(f"http://{host}/data", headers={"Host": host}), timeout=20).read())
+        payload = {}
+        for _ in range(20):
+            payload = json.loads(opener.open(urllib.request.Request(f"http://{host}/data", headers={"Host": host}), timeout=20).read())
+            if payload.get("options") or payload.get("dark"):
+                break
+            threading.Event().wait(0.25)
         assert payload.get("options") or payload.get("dark")
         for path in ("/", "/new"):
             html = _dump_dom(chrome, f"http://{host}{path}", tmp_path / ("home" if path == "/" else "new"))
@@ -105,3 +111,110 @@ def test_new_homepage_renders_main_side_nav_from_sample_data(monkeypatch, tmp_pa
         srv.shutdown()
         srv.server_close()
         lw.stop_data_publisher()
+
+
+FEED_STATUS = "免费档 / 延迟行情（股票 IEX，期权 indicative，SIP 仅 15 分钟前）"
+DARK_FIXTURE = {
+    "now": "10:00:04",
+    "day": "2027-01-02",
+    "option_day": "2027-01-02",
+    "feed_status": FEED_STATUS,
+    "watchlist": ["SPY", "QQQ"],
+    "market_bar": [],
+    "options": [],
+    "option_total": [],
+    "dark_total": [],
+    "errors": [],
+    "dark": [
+        {"id": "b1", "ns": 4, "time": "10:00:04", "ticker": "QQQ", "price": 400.1, "money": 1_500_000,
+         "dpim": {"front": "BUY", "grade": "B", "side": 1, "reason_zh": "卖价成交"}, "dark": {"dir": "buy"}},
+        {"id": "s1", "ns": 3, "time": "10:00:03", "ticker": "QQQ", "price": 399.8, "money": 2_000_000,
+         "dpim": {"front": "SELL", "grade": "A", "side": -1, "reason_zh": "买价成交"}, "dark": {"dir": "sell"}},
+        {"id": "m1", "ns": 2, "time": "10:00:02", "ticker": "SPY", "price": 500.0, "money": 3_000_000,
+         "dpim": {"front": "MID", "grade": "C", "side": 0, "reason_zh": "中间价成交", "tick_mark": "↑"}, "dark": {"dir": ""}},
+        {"id": "u1", "ns": 1, "time": "10:00:01", "ticker": "SPY", "price": 500.2, "money": 4_000_000,
+         "dpim": {"front": "?", "grade": "U", "side": 0, "reason_zh": "没有有效报价"}, "dark": {"dir": ""},
+         "when": "盘中"},
+        {"id": "small", "ns": 5, "time": "10:00:05", "ticker": "SPY", "price": 500.0, "money": 500_000,
+         "dpim": {"front": "BUY", "grade": "A", "side": 1}, "dark": {"dir": "buy"}},
+    ],
+}
+HEALTH_FIXTURE = {
+    "page_age_s": 1,
+    "processing_lag_s": 1,
+    "option_live": False,
+    "streams": {"opra_quotes": {"connected": True}, "opra_trades": {"connected": True}},
+}
+
+
+class FixtureHandler(BaseHTTPRequestHandler):
+    """Minimal stand-in so the homepage can load fixture /data and health."""
+
+    html = b""
+
+    def log_message(self, *_args):
+        return
+
+    def do_GET(self):
+        path = self.path.split("?", 1)[0]
+        if path in ("/", "/new"):
+            body, ctype = self.html, "text/html; charset=utf-8"
+        elif path in ("/data", "/api/state"):
+            body, ctype = json.dumps(DARK_FIXTURE).encode(), "application/json"
+        elif path == "/api/stream_health":
+            body, ctype = json.dumps(HEALTH_FIXTURE).encode(), "application/json"
+        else:
+            body, ctype = b"{}", "application/json"
+        self.send_response(200)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+
+def test_dark_tab_renders_four_labels_when_feed_status_is_set(tmp_path):
+    """Live free-tier feed_status must not crash status(); dark rows keep 买/卖/中间价/?."""
+    FixtureHandler.html = (ROOT / "scripts" / "live_window_new.html").read_bytes()
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), FixtureHandler)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    chrome = _chrome()
+    try:
+        stdout = _dump_dom(chrome, f"http://127.0.0.1:{srv.server_port}/new?view=d", tmp_path / "dark")
+        assert "Assignment to constant variable" not in stdout
+        assert "正在连接" not in stdout.split('id="stt"', 1)[-1][:80]
+        assert "免费档 / 延迟" in stdout
+        for cls in ("tg dk BUY", "tg dk SELL", "tg dk MID", "tg dk unkq"):
+            assert cls in stdout, f"missing dark-pool class {cls}"
+        assert "没有有效报价" in stdout or "方向未知" in stdout
+        assert "A买" not in stdout and "A卖" not in stdout
+        main = re.search(r'<main id="main">(.*?)</main>', stdout, re.S)
+        assert main and "共 4 笔" in main.group(1)
+        assert "10:00:05" not in main.group(1)  # 不足 100 万的单不进暗池页
+        assert "不进净额" in main.group(1)
+        assert "买" in main.group(1) and "卖" in main.group(1) and "中间价" in main.group(1)
+        assert ">BUY<" not in main.group(1) and ">SELL<" not in main.group(1) and ">MID<" not in main.group(1)
+    finally:
+        srv.shutdown()
+        srv.server_close()
+
+
+def test_dark_tab_renders_when_feed_status_is_an_empty_object(tmp_path):
+    """Split /data sends feed_status {}. That object must not stop the dark tab."""
+    saved = DARK_FIXTURE["feed_status"]
+    DARK_FIXTURE["feed_status"] = {}
+    FixtureHandler.html = (ROOT / "scripts" / "live_window_new.html").read_bytes()
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), FixtureHandler)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    chrome = _chrome()
+    try:
+        stdout = _dump_dom(chrome, f"http://127.0.0.1:{srv.server_port}/new?view=d", tmp_path / "dark-obj")
+        assert "[object Object]" not in stdout
+        assert "正在连接" not in stdout.split('id="stt"', 1)[-1][:80]
+        main = re.search(r'<main id="main">(.*?)</main>', stdout, re.S)
+        assert main and "共 4 笔" in main.group(1)
+        for cls in ("tg dk BUY", "tg dk SELL", "tg dk MID", "tg dk unkq"):
+            assert cls in stdout, f"missing dark-pool class {cls}"
+    finally:
+        DARK_FIXTURE["feed_status"] = saved
+        srv.shutdown()
+        srv.server_close()

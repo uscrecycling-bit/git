@@ -23,6 +23,10 @@ from quant_lab.ocim_v3.constants import PRODUCTION_WEIGHT
 assert PRODUCTION_WEIGHT == 0.0
 ET = ZoneInfo("America/New_York")
 DAY = "2026-12-29"
+STARTUP_WAIT_LIMIT_S = 8.0
+MIN_POLL_AFTER_READY_S = 4.0
+BURST_CLIENTS = 30
+BURST_LIMIT_MS = 2000.0
 
 
 def open_bounds(day: str = DAY) -> tuple[int, int]:
@@ -92,6 +96,42 @@ def _get(url: str, timeout: float = 2.0) -> tuple[float, dict | None]:
         return (time.perf_counter() - t0) * 1000.0, None
 
 
+def _burst(port: int, day: str, clients: int = BURST_CLIENTS) -> dict:
+    """Hit the page, /data, and today's history from many clients at once."""
+    import concurrent.futures
+
+    paths = ("/", "/data", f"/api/history?day={day}")
+    jobs = [paths[i % len(paths)] for i in range(clients)]
+
+    def one(path: str) -> tuple[str, float, bool]:
+        if path == "/":
+            t0 = time.perf_counter()
+            try:
+                with urllib.request.urlopen(f"http://127.0.0.1:{port}/", timeout=3.0) as resp:
+                    body = resp.read()
+                ms = (time.perf_counter() - t0) * 1000.0
+                return path, ms, bool(body)
+            except Exception:
+                return path, (time.perf_counter() - t0) * 1000.0, False
+        ms, body = _get(f"http://127.0.0.1:{port}{path}", timeout=3.0)
+        return path, ms, body is not None
+
+    rows = []
+    with concurrent.futures.ThreadPoolExecutor(max_workers=clients) as pool:
+        rows = list(pool.map(one, jobs))
+    times = [ms for _path, ms, _ok in rows]
+    return {
+        "burst_clients": clients,
+        "burst_max_ms": round(max(times), 2) if times else None,
+        "burst_ok": bool(rows) and all(ok and ms <= BURST_LIMIT_MS for _path, ms, ok in rows),
+        "burst_slow": [
+            {"path": path, "ms": round(ms, 2)}
+            for path, ms, ok in rows
+            if (not ok) or ms > BURST_LIMIT_MS
+        ],
+    }
+
+
 def run_split(feed: Path, root: Path, port: int, day: str = DAY, seconds: float = 12.0) -> dict:
     import subprocess
 
@@ -146,10 +186,12 @@ def run_split(feed: Path, root: Path, port: int, day: str = DAY, seconds: float 
                 if count != last_count:
                     last_count = count
                     stable_since = now
-            # Done when the index stops growing and the feed has been consumed.
-            if last_count > 0 and now - stable_since > 1.5 and now > deadline - seconds + 3:
+            # Keep polling for a minimum time after the first /data, even if the index is stable.
+            polled_enough = ready_at is not None and now - ready_at >= MIN_POLL_AFTER_READY_S
+            if polled_enough and last_count > 0 and now - stable_since > 1.5 and now > deadline - seconds + 3:
                 break
             time.sleep(0.05)
+        burst = _burst(port, day) if started else {"burst_clients": BURST_CLIENTS, "burst_max_ms": None, "burst_ok": False, "burst_slow": []}
         ms, health = _get(f"http://127.0.0.1:{port}/api/stream_health", timeout=2.0)
         lat.append(ms)
         _, page = _get(f"http://127.0.0.1:{port}/data", timeout=2.0)
@@ -184,8 +226,13 @@ def run_split(feed: Path, root: Path, port: int, day: str = DAY, seconds: float 
         "stalls_over_2s": len(stalls),
         "post_ready_stalls_s": stalls,
         "startup_wait_s": None if ready_at is None else round(ready_at - t0, 2),
+        "startup_wait_limit_s": STARTUP_WAIT_LIMIT_S,
         "startup_gaps_over_2s": startup_gaps,
         "ready": bool(started),
+        "burst_clients": burst.get("burst_clients"),
+        "burst_max_ms": burst.get("burst_max_ms"),
+        "burst_ok": bool(burst.get("burst_ok")),
+        "burst_slow": burst.get("burst_slow") or [],
         "option_count": last_count,
         "persisted_rows": persisted,
         "health_ok": bool(health and health.get("ok")),
@@ -219,8 +266,11 @@ def main(argv: list[str] | None = None) -> int:
         Path(str(args.out).strip('"')).write_text(blob, encoding="utf-8")
     dropped = int(result.get("dropped_trades") or 0)
     # Never serving /data is a failed trial even if no post-ready stall was counted.
+    wait = result.get("startup_wait_s")
     if (not result.get("ready") or int(result.get("stalls_over_2s") or 0) > 0
-            or dropped > 0 or not result.get("health_ok")):
+            or dropped > 0 or not result.get("health_ok")
+            or wait is None or float(wait) > STARTUP_WAIT_LIMIT_S
+            or not result.get("burst_ok")):
         return 1
     return 0
 

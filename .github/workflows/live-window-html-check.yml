@@ -11,6 +11,7 @@ on:
       - "quant_lab/live_tape.py"
       - "tests/test_live_window_html_check.py"
       - "tests/test_dpim_live_display.py"
+      - "tests/test_live_window_new_page.py"
       - ".github/workflows/live-window-html-check.yml"
   workflow_dispatch:
 
@@ -38,4 +39,4 @@ jobs:
       - name: Install repository dependencies
         run: python -m pip install -r requirements.txt
       - name: Syntax-check inline scripts and smoke-render the homepage
-        run: python -m pytest -q tests/test_live_window_html_check.py
+        run: python -m pytest -q tests/test_live_window_html_check.py tests/test_dpim_live_display.py

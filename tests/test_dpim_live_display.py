@@ -42,9 +42,11 @@ def test_html_four_front_labels_and_no_hidden_prints():
     assert "#dlist .sb.unk{color:#fafafa;background:#3f3f46;border:1px dashed #d4d4d8}" in old
     assert "badge.title=" in old
     assert "特殊条件" in old and "盘前盘后" in old and "报价过时" in old and "价差外" in old
-    assert "BUY/SELL/MID/?" in HTML
+    assert "买/卖/中间价/?" in HTML
     assert "严格净额只计 A" not in HTML
     assert "A买" not in HTML and "A卖" not in HTML
+    assert "bits.push(d.grade)" not in HTML
+    assert "净额 = 买 − 卖" in HTML
     assert "d.grade" not in HTML.split("function darkShare")[1].split("function pageDark")[0]
     assert "d.grade" not in HTML.split("function darkTip")[1].split("function darkWhy")[0]
     assert "d.grade" not in HTML.split("function darkSideCell")[1].split("function darkShare")[0]
@@ -83,7 +85,7 @@ def test_data_lists_every_dark_print_including_unknown(monkeypatch):
     assert "pageDarkLegacy" in HTML  # 旧函数可留，但默认路径不再走它
     old = (ROOT / "scripts" / "live_window.html").read_text(encoding="utf-8")
     assert "last.dpim_shadow" not in old.split("function darkDir")[1].split("function darkWhy")[0]
-    assert "mid:'MID'" in old
+    assert "mid:'中间价'" in old
     # ≥$1M 且方向不明的单必须出现，这一项不受 SQRC_DPIM_SHADOW 控制
     assert any((r.get("dark") or {}).get("badge") == "?" or (r.get("dark") or {}).get("dir") not in ("buy", "sell") for r in dark)
     src_py = (ROOT / "scripts" / "live_window.py").read_text(encoding="utf-8")

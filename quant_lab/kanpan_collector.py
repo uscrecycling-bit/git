@@ -166,7 +166,8 @@ class Collector:
         try:
             self.out.put_nowait(saved)
         except queue.Full:
-            pass
+            # Row is already on disk. Count the queue drop so the trial can see it.
+            self.dropped_trades += 1
         return saved
 
     def flush(self) -> None:

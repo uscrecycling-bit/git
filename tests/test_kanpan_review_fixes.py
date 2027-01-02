@@ -638,6 +638,11 @@ def test_open_peak_startup_delay_is_not_a_stall():
     update = (ROOT / "windows" / "window-update.ps1").read_text(encoding="utf-8-sig")
     assert "startup_wait_s=" in update
     assert "[bool]$peak.ready" in update
+    assert "STARTUP_WAIT_LIMIT_S" in text
+    assert "MIN_POLL_AFTER_READY_S" in text
+    assert "BURST_CLIENTS = 30" in text
+    assert "Remove-Item $peakOut" in update
+    assert "burst_max_ms" in update
 
 
 def test_update_trial_keeps_a_bad_version_and_reads_exit_code():
@@ -648,3 +653,52 @@ def test_update_trial_keeps_a_bad_version_and_reads_exit_code():
     workflow = (ROOT / ".github" / "workflows" / "windows-window-test.yml").read_text(encoding="utf-8")
     assert "-Break" in workflow
     assert "keep" in workflow
+
+
+def test_collector_counts_a_full_outbound_queue(tmp_path):
+    import queue
+    collector = Collector(DAY, tmp_path)
+    collector.out = queue.Queue(maxsize=1)
+    collector.out.put_nowait({"kind": "option"})
+    row = {
+        "kind": "trade", "symbol": "SPY261231C00600000", "underlying": "SPY",
+        "price": 5.0, "size": 2200, "premium": 1_100_000, "time": 1, "trade_id": "drop-1",
+    }
+    assert collector.on_trade(row) is not None
+    assert collector.dropped_trades == 1
+    assert collector.persisted == 1
+
+
+def test_split_history_today_reuses_a_short_cache(tmp_path, monkeypatch):
+    import live_window as lw
+    from quant_lab.kanpan_runtime import snapshot_path
+
+    root = tmp_path / "data"
+    snap = snapshot_path(root)
+    snap.parent.mkdir(parents=True, exist_ok=True)
+    snap.write_text(json.dumps({
+        "day": DAY, "option_day": DAY, "now": "10:00:00", "options": [], "dark": [],
+        "option_count": 0, "dark_count": 0, "feed_status": {},
+    }), encoding="utf-8")
+    source = SnapshotSource(root, DAY)
+    source.refresh()
+    lw.reset_history_cache()
+    calls = {"n": 0}
+    real = lw.live_state_payload
+
+    def wrapped(src):
+        calls["n"] += 1
+        return real(src)
+
+    monkeypatch.setattr(lw, "live_state_payload", wrapped)
+    first = lw.history_payload(source, DAY)
+    second = lw.history_payload(source, DAY)
+    assert first["history_day"] == DAY and second["history"] is True
+    assert calls["n"] <= 1
+
+
+def test_option_flow_cache_cleanup_copies_keys():
+    text = (ROOT / "scripts" / "live_window.py").read_text(encoding="utf-8")
+    block = text.split("def attach_flow_views", 1)[1].split("def _ensure_unknown_reason", 1)[0]
+    assert "_option_flow_lock" in block
+    assert "list(cache)" in block

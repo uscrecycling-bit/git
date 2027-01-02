@@ -199,13 +199,15 @@ $env:PYTHONUTF8 = "1"
 $env:PYTHONDONTWRITEBYTECODE = "1"
 $peakOut = "$Home2\logs\kanpan-open-peak-trial.json"
 $peakLog = "$Home2\logs\kanpan-open-peak-trial.log"
+Remove-Item $peakOut -Force -ErrorAction SilentlyContinue
+Remove-Item $peakLog -Force -ErrorAction SilentlyContinue
 $p = Start-Process $py -ArgumentList "`"$app.new\scripts\kanpan_open_peak.py`"", "--port", "8766", "--volume", "5", "--seconds", "12", "--out", $peakOut -WorkingDirectory "$app.new" -WindowStyle Hidden -RedirectStandardOutput $peakLog -PassThru
 $null = $p.Handle
 $p.WaitForExit(120000) | Out-Null
 $good = $false
 try {
     $peak = Get-Content $peakOut -Raw -Encoding UTF8 | ConvertFrom-Json
-    $good = ($p.ExitCode -eq 0) -and ([int]$peak.stalls_over_2s -eq 0) -and ([int]$peak.dropped_trades -eq 0) -and [bool]$peak.health_ok -and [bool]$peak.ready
+    $good = ($p.ExitCode -eq 0) -and ([int]$peak.stalls_over_2s -eq 0) -and ([int]$peak.dropped_trades -eq 0) -and [bool]$peak.health_ok -and [bool]$peak.ready -and ([double]$peak.startup_wait_s -le 8) -and ([double]$peak.burst_max_ms -le 2000)
     Note ("试开计时 startup_wait_s=" + $peak.startup_wait_s + " startup_gaps=" + ($peak.startup_gaps_over_2s -join ",") + " post_ready=" + ($peak.post_ready_stalls_s -join ",") + " stalls=" + $peak.stalls_over_2s + " ready=" + $peak.ready + " health=" + $peak.health_ok)
     if (-not $good) { Note ("试开结果 exit=" + $p.ExitCode + " stalls=" + $peak.stalls_over_2s + " dropped=" + $peak.dropped_trades + " health=" + $peak.health_ok) }
 } catch { Note ("试开结果读不到 " + $peakOut) }
