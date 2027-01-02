@@ -115,7 +115,7 @@ function pageOrders(){const f=E('div'),every=orders(),vs=every.filter(v=>!CASH.h
  needCal();const p=oiBest('p');if(p&&!histDay){const x=E('button','ban',`${p.t} ${md(p.e.exp)}：空单 ${lots(p.a)} 万张，多单 ${lots(p.b)} 万张`,E('span','','›'));x.onclick=()=>go2('c');f.append(x)}
  f.append(tide());
  f.append(btns([['m1','大单'],['BULL','BULL'],['BEAR','BEAR'],['big','异常'],['all','全部']],filter,k=>{filter=k;shown=150;open=0;draw(true);scrollTo(0,0)}));
- const list=pickOrders(vs,filter);if(!list.length)f.append(none(S&&S.option_ready===false?'正在读回今天的单子…':'还没有大单'));
+ const list=pickOrders(vs,filter);if(!list.length)f.append(none(S&&S.option_ready===false?('正在读回今天的单子'+(S.option_count?(' '+S.option_count+' 笔'):'')+'…'):'还没有大单'));
  for(const v of list.slice(0,shown))f.append(goldRow(v));
  if(list.length>shown){const m=E('button','more',`再显示一些（还有 ${list.length-shown} 笔）`);m.onclick=()=>{shown+=200;draw(true)};f.append(m)}
  if(hid){const x=E('button','more',`指数期权 SPX 等 ${hid} 笔没列在这里，点这里看 ›`);x.onclick=()=>{tick=(every.find(v=>CASH.has(v.tk))||{}).tk||'SPX';mem.set('tick',tick);go2('s')};f.append(x)}return f}

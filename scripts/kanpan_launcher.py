@@ -64,10 +64,14 @@ def start_role(role: str, day: str, port: int, root: str, feed: str, stop_file: 
         flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
     env = os.environ.copy()
     env["SQRC_KANPAN_PARENT_PID"] = str(os.getpid())
-    kwargs = {"cwd": str(ROOT), "env": env, "creationflags": flags}
+    log_dir = data_root(Path(root) if root else None) / "health"
+    log_dir.mkdir(parents=True, exist_ok=True)
+    log = open(log_dir / f"{role}.log", "a", encoding="utf-8")
+    kwargs = {"cwd": str(ROOT), "env": env, "creationflags": flags, "stdout": log, "stderr": log}
     if os.name != "nt":
         kwargs["start_new_session"] = True
     proc = subprocess.Popen(cmd, **kwargs)
+    proc._kanpan_log = log
     return proc
 
 

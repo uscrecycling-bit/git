@@ -496,6 +496,14 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--kanpan-app", default="")
     args = parser.parse_args(argv)
     from quant_lab.kanpan_runtime import watch_parent
+    if sys.stdout is None or sys.stderr is None:
+        folder = data_root(Path(args.root) if args.root else None) / "health"
+        folder.mkdir(parents=True, exist_ok=True)
+        sink = open(folder / "collector.log", "a", encoding="utf-8")
+        if sys.stdout is None:
+            sys.stdout = sink
+        if sys.stderr is None:
+            sys.stderr = sink
     watch_parent()
     try:
         run_collector(args.day, args.feed, args.root, args.stop_file)

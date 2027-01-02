@@ -17,6 +17,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / "scripts")]
 
 from quant_lab.kanpan_runtime import (
+    health_dir,
     heartbeat_age_s,
     read_heartbeat,
     request_stop,
@@ -152,6 +153,14 @@ class SnapshotSource:
                 errors.append(f"{role}: {doc.get('error')}")
         if snap.get("errors"):
             errors.extend(str(item) for item in snap.get("errors") or [])
+        crash = health_dir(self.root) / "collector-error.log"
+        if "collector" in stale and crash.is_file():
+            try:
+                reason = crash.read_text(encoding="utf-8").strip().splitlines()[-1]
+            except Exception:
+                reason = "collector crashed"
+            if reason:
+                errors.append(f"collector: {reason[:180]}")
         rate_limited = bool(collector.get("rate_limited") or compute.get("rate_limited"))
         budget = os.environ.get("SQRC_RATE_BUDGET_PATH", "").strip()
         if budget:

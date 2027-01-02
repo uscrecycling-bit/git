@@ -361,7 +361,7 @@ def _fallback_snapshot(day: str, data: Path | None, shed: bool) -> dict | None:
                 migrate_jsonl(prev, data, conn)
             if conn is None:
                 continue
-            if count_options(conn) <= 0 and count_dark(conn) <= 0:
+            if count_options(conn) <= 0 or count_dark(conn) <= 0:
                 _index_sidecars(conn, prev, data)
             if count_options(conn) <= 0 and count_dark(conn) <= 0:
                 continue

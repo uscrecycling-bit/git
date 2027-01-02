@@ -230,7 +230,8 @@ def process_alive(pid: int) -> bool:
 
             handle = ctypes.windll.kernel32.OpenProcess(0x1000, False, int(pid))
             if not handle:
-                return False
+                # Access denied means the process exists but this user cannot query it.
+                return int(ctypes.windll.kernel32.GetLastError()) == 5
             code = ctypes.c_ulong()
             ok = ctypes.windll.kernel32.GetExitCodeProcess(handle, ctypes.byref(code))
             ctypes.windll.kernel32.CloseHandle(handle)
@@ -365,6 +366,13 @@ def watch_parent() -> None:
     def loop():
         while True:
             if not process_alive(parent):
+                try:
+                    folder = health_dir()
+                    folder.mkdir(parents=True, exist_ok=True)
+                    with (folder / "parent-exit.log").open("a", encoding="utf-8") as fh:
+                        fh.write(f"{time.time()} parent {parent} gone pid {os.getpid()}\n")
+                except Exception:
+                    pass
                 os._exit(0)
             time.sleep(0.2)
 

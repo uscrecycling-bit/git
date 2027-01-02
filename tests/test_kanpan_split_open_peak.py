@@ -136,3 +136,7 @@ def test_open_peak_5x_sheds_without_dropping(tmp_path):
     keys = [row["event_key"] for row in rows]
     assert len(keys) == len(set(keys))
     assert sum(1 for row in rows if row.get("kind") == "option") >= got["feed"]["large_trades"]
+    assert got["health_ok"]
+    for role, cap in got["caps_mb"].items():
+        rss = (got["rss_mb"] or {}).get(role)
+        assert rss is not None and rss > 0 and rss <= cap

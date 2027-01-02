@@ -717,8 +717,15 @@ def test_history_reads_sidecars_when_ocim01_and_quotes_are_empty(tmp_path, monke
     monkeypatch.setenv("SQRC_KANPAN_DATA", str(root))
     lw.reset_history_cache()
     source = SnapshotSource(root, "2027-01-01")
+    from quant_lab import live_tape as lt
+
     split = lw.history_payload(source, day)
-    mono = lw.history_payload(source, day)
+    mono_tape = lt.Tape(lw.dark_names())
+    mono_tape.set_watchlist(lw.current_watchlist())
+    mono_tape.nbbo_dir = root / "nbbo"
+    mono_tape.dark_dir = root / "dark"
+    mono_tape.ocim01_dir = root / "ocim01"
+    mono = lw.history_payload(mono_tape, day)
     assert len(split.get("dark") or []) == len(mono.get("dark") or []) >= 1
     assert len(split.get("options") or []) == len(mono.get("options") or []) >= 1
 
@@ -774,12 +781,19 @@ def test_holiday_fallback_reads_dark_sidecar_without_sqlite(tmp_path, monkeypatc
         json.dumps({"ticker": "SPY", "ns": 2, "price": 500.0, "size": 4000, "money": 2_000_000}) + "\n",
         encoding="utf-8",
     )
+    (tmp_path / "nbbo").mkdir()
+    (tmp_path / "nbbo" / "2026-12-31.jsonl").write_text(
+        json.dumps({"symbol": "SPY261231C00600000", "ns": 3, "price": 5.0, "size": 2200, "premium": 1_100_000}) + "\n",
+        encoding="utf-8",
+    )
     today = connect("2027-01-01", tmp_path)
     _write_snapshot(today, "2027-01-01", tmp_path, shed=False)
     today.close()
     doc = json.loads(snapshot_path(tmp_path).read_text(encoding="utf-8"))
     assert doc["dark_fallback_day"] == "2026-12-31"
+    assert doc["option_fallback_day"] == "2026-12-31"
     assert doc["dark_count"] >= 1
+    assert doc["option_count"] >= 1
     assert "免费档" in str(doc["feed_status"])
 
 
@@ -854,6 +868,162 @@ def test_split_history_today_reuses_a_short_cache(tmp_path, monkeypatch):
     second = lw.history_payload(source, DAY)
     assert first["history_day"] == DAY and second["history"] is True
     assert calls["n"] <= 1
+
+
+def test_real_size_past_day_history_burst_stays_under_two_seconds(tmp_path, monkeypatch):
+    import threading
+    import live_window as lw
+
+    root = tmp_path / "live_window"
+    for name in ("dark", "nbbo", "ocim01", "nbbo_quotes", "dpim_labels"):
+        (root / name).mkdir(parents=True)
+    day = "2026-12-31"
+    dark_lines = []
+    for i in range(3527):
+        dark_lines.append(json.dumps({
+            "ticker": "SPY", "ns": 1_798_740_000_000_000_000 + i, "price": 500.0, "size": 4000,
+            "money": 2_000_000, "time": "10:00:00", "trade_id": f"d{i}",
+        }))
+    (root / "dark" / f"{day}.jsonl").write_text("\n".join(dark_lines) + "\n", encoding="utf-8")
+    opt_lines = []
+    for i in range(2195):
+        opt_lines.append(json.dumps({
+            "symbol": "SPY261231C00600000", "ns": 1_798_740_000_000_000_000 + i, "price": 5.0,
+            "size": 2200, "premium": 1_100_000, "bid": 4.8, "ask": 5.0,
+            "quote_ts": 1_798_739_999_000_000_000 + i,
+        }))
+    (root / "nbbo" / f"{day}.jsonl").write_text("\n".join(opt_lines) + "\n", encoding="utf-8")
+    monkeypatch.setenv("SQRC_KANPAN_DATA", str(root))
+    lw.reset_history_cache()
+    source = SnapshotSource(root, "2027-01-01")
+    cold_started = time.time()
+    data_ms = []
+
+    def read_data():
+        t0 = time.time()
+        lw.live_state_bytes(source)
+        data_ms.append((time.time() - t0) * 1000)
+
+    reader = threading.Thread(target=read_data)
+    reader.start()
+    code, body = lw.history_response_bytes(source, day)
+    reader.join(timeout=2)
+    assert code == 200
+    payload = json.loads(body)
+    assert len(payload.get("options") or []) >= 2000
+    assert len(payload.get("dark") or []) >= 3000
+    assert len(body) > 1_000_000
+    assert data_ms and data_ms[0] < 2000
+    results = []
+
+    def one():
+        t0 = time.time()
+        got = lw.history_response_bytes(source, day)
+        results.append((got[0], (time.time() - t0) * 1000, len(got[1])))
+
+    threads = [threading.Thread(target=one) for _ in range(10)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=2)
+    assert len(results) == 10
+    assert all(code == 200 and ms < 2000 and size == len(body) for code, ms, size in results)
+    assert time.time() - cold_started < 30
+
+
+def test_collector_survives_missing_console(tmp_path):
+    env = os.environ.copy()
+    env["SQRC_KANPAN_DATA"] = str(tmp_path)
+    env["SQRC_KANPAN_REPLAY"] = "1"
+    feed = tmp_path / "feed.jsonl"
+    feed.write_text("", encoding="utf-8")
+    stop = tmp_path / "health" / "stop"
+    proc = subprocess.Popen(
+        [sys.executable, "-m", "quant_lab.kanpan_collector", "--day", DAY, "--feed", str(feed),
+         "--root", str(tmp_path), "--stop-file", str(stop), "--kanpan-role", "collector"],
+        cwd=str(ROOT), env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+    )
+    try:
+        deadline = time.time() + 4
+        doc = None
+        while time.time() < deadline:
+            path = tmp_path / "health" / "collector.json"
+            if path.is_file():
+                doc = json.loads(path.read_text(encoding="utf-8"))
+                if doc.get("ts"):
+                    break
+            time.sleep(0.1)
+        assert proc.poll() is None
+        assert doc and doc.get("rss_mb")
+    finally:
+        stop.parent.mkdir(parents=True, exist_ok=True)
+        stop.write_text("stop", encoding="utf-8")
+        proc.wait(timeout=5)
+
+
+def test_health_shows_collector_crash_reason(tmp_path, monkeypatch):
+    monkeypatch.setenv("SQRC_KANPAN_DATA", str(tmp_path))
+    health = tmp_path / "health"
+    health.mkdir()
+    (health / "collector-error.log").write_text("RuntimeError: boom\n", encoding="utf-8")
+    source = SnapshotSource(tmp_path, DAY)
+    got = source.stream_health()
+    assert got["ok"] is False
+    assert "boom" in got["page_error"]
+
+
+def test_option_rows_are_ready_before_chain_scan():
+    from quant_lab import live_tape as lt
+
+    tape = lt.Tape(["SPY"])
+    tape.opt_day = DAY
+    tape._option_index_ok = True
+    state = tape.state()
+    assert state["option_ready"] is True
+
+
+def test_closed_startup_rebuilds_options_from_nbbo(tmp_path, monkeypatch):
+    from quant_lab import live_tape as lt
+
+    day = "2026-12-31"
+    nbbo = tmp_path / "nbbo"
+    nbbo.mkdir()
+    (nbbo / f"{day}.jsonl").write_text(json.dumps({
+        "symbol": "SPY261231C00600000", "ns": 1_798_740_000_000_000_000, "price": 5.0,
+        "size": 2200, "premium": 1_100_000, "bid": 4.8, "ask": 5.0,
+        "quote_ts": 1_798_739_999_000_000_000,
+    }) + "\n", encoding="utf-8")
+    tape = lt.Tape(["SPY"])
+    tape.set_watchlist(["SPY"])
+    tape.nbbo_dir = nbbo
+    tape.ocim01_dir = tmp_path / "ocim01"
+    tape.replay_history = False
+    tape.opt_day = day
+    monkeypatch.setattr(tape, "option_live", lambda: False)
+    monkeypatch.setattr(tape, "active", lambda: False)
+    tape.startup_reconcile()
+    assert len(tape.options.all()) >= 1
+    tape.combine()
+    assert tape.orders
+
+
+def test_closed_hour_shard_is_not_rewritten_when_unchanged(tmp_path):
+    from quant_lab.live_record_io import write_day_records
+
+    day = "2026-12-31"
+    row = {
+        "symbol": "SPY261231C00600000", "ns": 1_798_740_000_000_000_000, "price": 5.0,
+        "size": 2200, "trade_id": "same-1",
+    }
+    write_day_records(tmp_path, day, [row])
+    hour_dir = tmp_path / day
+    files = [path for path in hour_dir.iterdir() if path.name[:2].isdigit()]
+    assert files
+    before = {path.name: (path.stat().st_mtime_ns, path.stat().st_size) for path in files}
+    time.sleep(0.05)
+    write_day_records(tmp_path, day, [row])
+    after = {path.name: (path.stat().st_mtime_ns, path.stat().st_size) for path in files if path.exists()}
+    assert after == before
 
 
 def test_option_flow_cache_cleanup_copies_keys():

@@ -2029,6 +2029,7 @@ class Tape:
                     self.load_nbbo_sidecar(day)
                     if not self.replay_history:
                         self.restore_option_prints_from_ocim01()
+                        self.restore_option_prints_from_nbbo(day)
                         self.apply_persisted_nbbo()
                         self.hydrate_ocim01_quotes()
                     last_exc = None
@@ -3684,6 +3685,13 @@ class Tape:
             got = self.option_trade(trade)
             if got:
                 found.append(got)
+        have = set()
+        for row in self.options.all():
+            try:
+                have.add((str(row.get("symbol") or ""), int(row.get("ns") or 0), float(row.get("price") or 0), float(row.get("size") or 0)))
+            except (TypeError, ValueError):
+                continue
+        found = [item for item in found if (str(item[1].get("symbol") or ""), int(item[1].get("ns") or 0), float(item[1].get("price") or 0), float(item[1].get("size") or 0)) not in have]
         fresh = self.options.add(dedupe_found(found)) if found else []
         if fresh:
             self.apply_persisted_nbbo()
@@ -4965,6 +4973,26 @@ class Tape:
         else:
             self.dark_sync = text
 
+    def startup_reconcile(self) -> None:
+        """One reconcile at startup, including when the session is closed.
+
+        Closed loops otherwise sleep, and an empty ocim01 folder then leaves
+        options at 0. nbbo large-order files rebuild the displayed prints.
+        """
+        try:
+            self.restore_option_prints_from_nbbo(self.opt_day)
+        except Exception:
+            pass
+        try:
+            self.sync()
+            self.fallback_closed()
+        except Exception:
+            pass
+        try:
+            self.combine()
+        except Exception:
+            pass
+
     def sync(self) -> None:
         self.reconcile("option")
         self.reconcile("dark")
@@ -5282,6 +5310,8 @@ class Tape:
         def first():
             while not stop.is_set() and not self.guard("准备", prepare, 0):
                 stop.wait(5)
+            if not stop.is_set():
+                self.startup_reconcile()
         threading.Thread(target=first, daemon=True).start()
         loop("准备", 20, prepare, 20)
         loop("大盘", STEP, lambda n: self.refresh_index())
@@ -5543,7 +5573,7 @@ class Tape:
         return {"day": self.day, "option_day": self.opt_day, "now": now.strftime("%H:%M:%S"), "top": TOP, "live": self.active(), "index": self.index,
                 "options": packed_options, "dark": packed_dark,
                 "option_total": option_total, "dark_total": dark_total, "errors": sorted(self.err), "lag": round(lag[len(lag) // 2], 1) if lag else None,
-                "option_live": self.option_live(), "option_sync": self.option_sync, "dark_sync": self.dark_sync, "option_ready": bool(self.known), "gex_walls": self.gex_walls(), "dark_ready": self.dark_ready_text(), "stale": stale,
+                "option_live": self.option_live(), "option_sync": self.option_sync, "dark_sync": self.dark_sync, "option_ready": bool(self.known) or bool(self.orders) or bool(self.opt_day and self._option_index_ok), "gex_walls": self.gex_walls(), "dark_ready": self.dark_ready_text(), "stale": stale,
                 "option_fallback_day": option_fallback, "dark_fallback_day": dark_fallback,
                 "option_count": len(self.orders), "dark_count": len(dark),
                 "option_rows": len(self.options.rows), "option_index_ok": bool(getattr(self, "_option_index_ok", True)),
