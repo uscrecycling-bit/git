@@ -1409,7 +1409,12 @@ def attach_local_archive(tape) -> None:
     prev_list = getattr(tape, "archive_list", None)
 
     def archive(box, day):
-        got = prev(box, day) if prev else None
+        got = None
+        if prev:
+            try:
+                got = prev(box, day)
+            except Exception:
+                got = None
         return got if got is not None else local_archive_bytes(box, day)
 
     def archive_list(box):
@@ -1473,8 +1478,10 @@ def reset_history_cache() -> None:
         _hist_payload.clear()
         _hist_bytes.update(stamp=None, at=0.0, day="", body=None)
         _hist_byte_cache.clear()
-    global _hist_fill_gen
+    global _hist_fill_gen, _data_fallback_bytes, _data_fallback_day
     _hist_fill_gen += 1
+    _data_fallback_bytes = None
+    _data_fallback_day = ""
 
 
 def _history_bounds(day: str):
@@ -1570,6 +1577,33 @@ def _history_partial(day: str) -> dict:
     }
 
 
+def _history_log(message: str) -> None:
+    try:
+        data = os.environ.get("SQRC_KANPAN_DATA", "").strip()
+        folder = Path(data) / "health" if data else (ROOT / "data" / "live_window" / "health")
+        folder.mkdir(parents=True, exist_ok=True)
+        with (folder / "history-fill.log").open("a", encoding="utf-8") as fh:
+            fh.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} {message}\n")
+    except Exception:
+        pass
+
+
+_data_fallback_bytes: bytes | None = None
+_data_fallback_day = ""
+_gzip_cache: dict[bytes, bytes] = {}
+
+
+def _publish_fallback_data(day: str, payload: dict) -> None:
+    """Prebuild the closed-day /data body so requests do not parse or gzip-rebuild JSON."""
+    global _data_fallback_bytes, _data_fallback_day
+    served = dict(payload)
+    served["option_fallback_day"] = day
+    served["dark_fallback_day"] = day
+    served["history"] = False
+    _data_fallback_bytes = json.dumps(served, ensure_ascii=False, separators=(",", ":")).encode()
+    _data_fallback_day = day
+
+
 def kick_history_fill(source, day: str) -> None:
     """Build one history day off the HTTP thread. Private-archive sync stays here."""
     day = str(day or "")[:10]
@@ -1581,9 +1615,11 @@ def kick_history_fill(source, day: str) -> None:
     gen = _hist_fill_gen
 
     def run():
+        _history_log(f"start {day}")
         try:
             payload = history_payload(source, day)
             if gen != _hist_fill_gen:
+                _history_log(f"stale {day}")
                 return
             body = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode()
             code = 400 if payload.get("error") else 200
@@ -1591,6 +1627,13 @@ def kick_history_fill(source, day: str) -> None:
             with _hist_lock:
                 _hist_byte_cache[day] = {"stamp": stamp, "at": time.time(), "code": code, "body": body, "ready": True}
                 _hist_payload[day] = payload
+            if payload.get("options") or payload.get("dark"):
+                _publish_fallback_data(day, payload)
+            _history_log(
+                f"done {day} options={len(payload.get('options') or [])} dark={len(payload.get('dark') or [])}"
+            )
+        except Exception as exc:
+            _history_log(f"error {day} {type(exc).__name__}: {exc}")
         finally:
             with _hist_fill_lock:
                 _hist_filling.discard(day)
@@ -1612,9 +1655,9 @@ def history_response_bytes(source, day: str) -> tuple[int, bytes]:
         hit = _hist_byte_cache.get(day)
         if not hit:
             return None
-        if hit["stamp"] == stamp and time.time() - float(hit["at"] or 0) < fresh_for:
+        if not split_today and hit.get("ready"):
             return hit["code"], hit["body"]
-        if not split_today and hit.get("ready") and hit["stamp"] == stamp:
+        if hit["stamp"] == stamp and time.time() - float(hit["at"] or 0) < fresh_for:
             return hit["code"], hit["body"]
         return None
 
@@ -1629,6 +1672,10 @@ def history_response_bytes(source, day: str) -> tuple[int, bytes]:
         with _hist_lock:
             _hist_byte_cache[day] = {"stamp": stamp, "at": time.time(), "code": code, "body": body, "ready": True}
         return code, body
+    with _hist_lock:
+        ready = _hist_byte_cache.get(day)
+        if ready and ready.get("ready"):
+            return ready["code"], ready["body"]
     kick_history_fill(source, day)
     body = json.dumps(_history_partial(day), ensure_ascii=False, separators=(",", ":")).encode()
     return 200, body
@@ -2758,25 +2805,15 @@ def server(source, port: int) -> ThreadingHTTPServer:
             if self.path.split("?", 1)[0] == "/api/watchlist":
                 return self.reply(200, "application/json", json.dumps(watchlist_payload(), ensure_ascii=False).encode())
             if self.path in ("/data", "/api/state"):
-                body = live_state_bytes(source)
-                try:
-                    snap = json.loads(body.decode("utf-8"))
-                except Exception:
-                    snap = {}
+                snap = getattr(source, "_snap", {}) or {}
                 fallback = str(snap.get("option_fallback_day") or snap.get("dark_fallback_day") or "")[:10]
-                if fallback and DAY_RE.fullmatch(fallback):
-                    hit = _hist_byte_cache.get(fallback)
-                    if hit and hit.get("ready") and hit.get("body"):
-                        served = json.loads(hit["body"].decode("utf-8"))
-                        if (len(served.get("options") or []) >= len(snap.get("options") or [])
-                                and len(served.get("dark") or []) >= len(snap.get("dark") or [])):
-                            served["option_fallback_day"] = snap.get("option_fallback_day") or fallback
-                            served["dark_fallback_day"] = snap.get("dark_fallback_day") or fallback
-                            served["feed_status"] = snap.get("feed_status") or served.get("feed_status") or ""
-                            served["day"] = snap.get("day") or served.get("day")
-                            return self.reply(200, "application/json", json.dumps(served, ensure_ascii=False, separators=(",", ":")).encode())
+                if _data_fallback_bytes and fallback and fallback == _data_fallback_day:
+                    return self.reply(200, "application/json", _data_fallback_bytes)
+                body = live_state_bytes(source)
+                fallback = str(getattr(source, "_snap", {}).get("option_fallback_day") or getattr(source, "_snap", {}).get("dark_fallback_day") or "")[:10]
+                if fallback:
                     kick_history_fill(source, fallback)
-                return self.reply(200, "application/json", body)  # 只读后台快照，不在请求里合成或落盘
+                return self.reply(200, "application/json", body)  # 只读已缓存快照，不在请求里解析或重算
             if self.path.split("?", 1)[0] == "/api/crypto":
                 return self.reply(200, "application/json", json.dumps(crypto_payload(), ensure_ascii=False, separators=(",", ":")).encode())
             if self.path.split("?", 1)[0] in ("/api/dpim/prints", "/api/dpim/agg"):
@@ -2933,7 +2970,13 @@ def server(source, port: int) -> ThreadingHTTPServer:
         def reply(self, code, kind, body, cache="no-store", gzip_ok=True, frame=False):
             self.send_response(code)
             if gzip_ok and len(body) > 2000 and "gzip" in (self.headers.get("Accept-Encoding") or ""):  # 手机用流量看时省一大半
-                body = gzip.compress(body, 3)
+                cached_gz = _gzip_cache.get(body)
+                if cached_gz is None:
+                    cached_gz = gzip.compress(body, 1)
+                    if len(_gzip_cache) > 8:
+                        _gzip_cache.clear()
+                    _gzip_cache[body] = cached_gz
+                body = cached_gz
                 self.send_header("Content-Encoding", "gzip")
             for k, v in {"Content-Type": kind, "Content-Length": str(len(body)), "Cache-Control": cache, "X-Frame-Options": "SAMEORIGIN" if frame else "DENY",
                          "X-Content-Type-Options": "nosniff", "Cross-Origin-Resource-Policy": "same-origin"}.items():
@@ -3001,10 +3044,8 @@ def connect_github(tape) -> None:
             return None
         if r.returncode == 0:
             return r.stdout
-        if b"HTTP 404" in r.stderr:
-            return None
-        code = re.search(rb"HTTP \d+", r.stderr)
-        raise ValueError("GitHub 读取失败 " + (code[0].decode() if code else "（没网或登录过期）"))
+        # A failed private-archive read must not abort the local history build.
+        return None
 
     opened: dict[int, dict] = {}  # 下载过的不再下载
 

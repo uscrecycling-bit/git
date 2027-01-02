@@ -1145,7 +1145,7 @@ def test_private_archive_fills_afternoon_missing_from_local_shards(tmp_path, mon
     for name in ("dark", "nbbo", "dpim_labels", "ocim01", "nbbo_quotes"):
         (root / name).mkdir(parents=True)
     day = "2026-12-31"
-    morning_ns = 1_798_728_692_000_000_000  # 09:31 ET
+    morning_ns = 1_798_727_492_000_000_000  # 09:31:32 ET
     afternoon_ns = 1_798_747_200_000_000_000  # 14:40 ET
     (root / "nbbo" / day).mkdir()
     (root / "nbbo" / day / "09.jsonl").write_text(json.dumps({
@@ -1173,9 +1173,27 @@ def test_private_archive_fills_afternoon_missing_from_local_shards(tmp_path, mon
     hist = lw.history_payload(source, day)
     times = sorted(str(row.get("time") or "") for row in hist.get("options") or [])
     assert any(stamp >= "14:00:00" for stamp in times), times
-    assert len(hist.get("options") or []) >= 2
+    assert len(hist.get("options") or []) == 2
     saved = list((root / "nbbo" / day).glob("*.jsonl*"))
     assert saved
+    lw.reset_history_cache()
+    source._snap = {"option_fallback_day": day, "dark_fallback_day": day, "options": [{}], "dark": []}
+    lw.kick_history_fill(source, day)
+    deadline = time.time() + 8
+    while time.time() < deadline and not lw._data_fallback_bytes:
+        time.sleep(0.05)
+    assert lw._data_fallback_bytes
+    shown = json.loads(lw._data_fallback_bytes)
+    shown_times = [str(row.get("time") or "") for row in shown.get("options") or []]
+    assert len(shown_times) == len(set(shown_times)) == 2
+    assert any(stamp >= "14:00:00" for stamp in shown_times)
+    log = (root / "health" / "history-fill.log").read_text(encoding="utf-8")
+    assert "done 2026-12-31" in log
+    # A later index write must not throw the finished cache away.
+    (root / "index").mkdir(exist_ok=True)
+    (root / "index" / f"{day}.sqlite").write_bytes(b"changed")
+    code, body = lw.history_response_bytes(source, day)
+    assert code == 200 and json.loads(body).get("options")
 
 
 def test_history_http_returns_before_archive_sync(monkeypatch):
@@ -1209,6 +1227,37 @@ def test_history_http_returns_before_archive_sync(monkeypatch):
             break
         time.sleep(0.05)
     assert ready and ready["options"]
+
+
+def test_data_cache_concurrent_reads_stay_under_two_seconds():
+    import live_window as lw
+
+    lw._data_fallback_bytes = json.dumps({
+        "day": "2027-01-02", "options": [{"time": "14:40:00", "ticker": "SPY"}] * 200,
+        "dark": [], "option_fallback_day": "2026-12-31",
+    }, separators=(",", ":")).encode()
+    source = SnapshotSource(None, "2027-01-02")
+    srv = lw.server(source, 0)
+    threading = __import__("threading")
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    import urllib.request
+    url = f"http://127.0.0.1:{srv.server_port}/data"
+    times = []
+
+    def one():
+        t0 = time.time()
+        urllib.request.urlopen(url, timeout=3).read()
+        times.append((time.time() - t0) * 1000)
+
+    workers = [threading.Thread(target=one) for _ in range(20)]
+    for worker in workers:
+        worker.start()
+    for worker in workers:
+        worker.join(timeout=3)
+    srv.shutdown()
+    times.sort()
+    assert len(times) == 20
+    assert times[int(len(times) * 0.95) - 1] < 2000
 
 
 def test_window_manifest_ships_holiday_calendar():
