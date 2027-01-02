@@ -1617,17 +1617,19 @@ def _gzip_bytes(body: bytes) -> bytes:
 
 
 def _order_dup_key(row: dict) -> tuple:
+    """Same print only when contract, nanosecond, price, and size all match."""
     legs = row.get("legs") or []
+    ns = row.get("ns")
     key = tuple(
         (
             str(leg.get("symbol") or ""),
-            str(leg.get("time") or row.get("time") or "")[:8],
+            ns,
             leg.get("price"),
             int(float(leg.get("size") or 0)),
         )
         for leg in legs
     )
-    return key or (str(row.get("ticker") or ""), str(row.get("time") or "")[:8], row.get("money"))
+    return key or (str(row.get("ticker") or ""), ns, row.get("money"))
 
 
 def _duplicate_order_count(orders: list) -> int:
@@ -1663,11 +1665,81 @@ def _collapse_second_twins(tape) -> int:
     for group in groups.values():
         precise = [row for row in group if int(row.get("ns") or 0) % 1_000_000_000]
         whole = [row for row in group if int(row.get("ns") or 0) % 1_000_000_000 == 0]
-        if precise and whole:
-            drop_ids.update(row.get("id") for row in whole)
+        if not precise or not whole:
+            continue
+        precise_ids = {str(row.get("trade_id") or "") for row in precise if row.get("trade_id")}
+        for row in whole:
+            trade_id = str(row.get("trade_id") or "")
+            # Distinct trade ids are separate prints, even in the same second.
+            if trade_id and precise_ids and trade_id not in precise_ids:
+                continue
+            drop_ids.add(row.get("id"))
     if not drop_ids:
         return 0
     return tape.options.drop_matching(lambda row: row.get("id") in drop_ids)
+
+
+def _kanpan_calendar_today() -> str:
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    return datetime.now(ZoneInfo("America/New_York")).strftime("%Y-%m-%d")
+
+
+def _kanpan_session_open(day: str) -> bool:
+    try:
+        from quant_lab.kanpan_compute import _session_closed
+        return not _session_closed(day)
+    except Exception:
+        return False
+
+
+def _local_data_days() -> list[str]:
+    data = Path(os.environ["SQRC_KANPAN_DATA"]) if os.environ.get("SQRC_KANPAN_DATA", "").strip() else (ROOT / "data" / "live_window")
+    found: set[str] = set()
+    for name in ("index", "dark", "nbbo"):
+        folder = data / name
+        if not folder.is_dir():
+            continue
+        for path in folder.iterdir():
+            stamp = path.stem[:10] if path.suffix else path.name[:10]
+            if DAY_RE.fullmatch(stamp):
+                found.add(stamp)
+    return sorted(found, reverse=True)
+
+
+def _display_history_day(source) -> str:
+    """Closed-day page day. Does not require compute to have written option_fallback_day."""
+    # Replay and the monolith keep serving the process day. A Saturday clock
+    # must not replace a live replay or a demo page with yesterday's history.
+    if not getattr(source, "split_snapshot", False):
+        return ""
+    if os.environ.get("SQRC_KANPAN_REPLAY", "").strip() == "1":
+        return ""
+    marked = _source_fallback_day(source)
+    if marked:
+        return marked
+    proc = str(getattr(source, "day", "") or "")[:10]
+    cal = _kanpan_calendar_today()
+    snap = getattr(source, "_snap", None) or {}
+    if snap.get("option_live") and (snap.get("options") or snap.get("dark")) and not snap.get("option_fallback_day"):
+        return ""
+    if proc and proc == cal and _kanpan_session_open(proc):
+        return ""
+    days = _local_data_days()
+    if proc and DAY_RE.fullmatch(proc) and proc < cal and proc in days and not _kanpan_session_open(proc):
+        return proc
+    try:
+        from datetime import datetime
+        from quant_lab.m01_m02_report import NYSE_HOLIDAYS
+        non_trading = datetime.strptime(cal, "%Y-%m-%d").weekday() >= 5 or cal in NYSE_HOLIDAYS
+    except Exception:
+        non_trading = False
+    if proc == cal and not non_trading:
+        return ""
+    for day in days:
+        if day < cal:
+            return day
+    return ""
 
 
 def _source_fallback_day(source) -> str:
@@ -1708,12 +1780,46 @@ def _publish_fallback_data(day: str, payload: dict) -> None:
     _data_fallback_day = day
 
 
+def _history_cache_dir() -> Path:
+    data = Path(os.environ["SQRC_KANPAN_DATA"]) if os.environ.get("SQRC_KANPAN_DATA", "").strip() else (ROOT / "data" / "live_window")
+    folder = data / "health" / "history-cache"
+    folder.mkdir(parents=True, exist_ok=True)
+    return folder
+
+
+def _adopt_history_files(day: str) -> bool:
+    """Load bytes the fill process already wrote. HTTP threads only read the result."""
+    global _data_fallback_bytes, _data_fallback_gzip, _data_fallback_day
+    folder = _history_cache_dir()
+    done = folder / f"{day}.done"
+    hist = folder / f"{day}.json"
+    data_path = folder / f"{day}.data.json"
+    if not done.is_file() or not hist.is_file():
+        return False
+    try:
+        body = hist.read_bytes()
+        data_body = data_path.read_bytes() if data_path.is_file() else b""
+    except OSError:
+        return False
+    with _hist_lock:
+        _hist_byte_cache[day] = {"stamp": ("file",), "at": time.time(), "code": 200, "body": body, "ready": True}
+    if data_body:
+        _data_fallback_bytes = data_body
+        _data_fallback_gzip = _gzip_bytes(data_body)
+        _data_fallback_day = day
+    return True
+
+
 def closed_day_data_bytes(source) -> bytes | None:
     """Serve the finished backfill for the closed-day fallback. Other history days do not replace it."""
-    day = _source_fallback_day(source)
+    if not getattr(source, "split_snapshot", False):
+        return None
+    day = _display_history_day(source)
     if not day:
         return None
     if _data_fallback_bytes and _data_fallback_day == day:
+        return _data_fallback_bytes
+    if _adopt_history_files(day) and _data_fallback_day == day:
         return _data_fallback_bytes
     payload = _hist_payload.get(day)
     if isinstance(payload, dict) and not payload.get("filling") and (payload.get("options") or payload.get("dark")):
@@ -1723,6 +1829,47 @@ def closed_day_data_bytes(source) -> bytes | None:
     return None
 
 
+def _write_history_files(day: str, body: bytes, payload: dict) -> None:
+    folder = _history_cache_dir()
+    served = dict(payload)
+    served["option_fallback_day"] = day
+    served["dark_fallback_day"] = day
+    served["history"] = False
+    served["option_count"] = len(served.get("options") or [])
+    served["dark_count"] = len(served.get("dark") or [])
+    data_body = json.dumps(served, ensure_ascii=False, separators=(",", ":")).encode()
+    for name, raw in ((f"{day}.json", body), (f"{day}.data.json", data_body)):
+        path = folder / name
+        tmp = path.with_suffix(path.suffix + ".tmp")
+        tmp.write_bytes(raw)
+        tmp.replace(path)
+    (folder / f"{day}.done").write_text("ok", encoding="utf-8")
+
+
+def _history_fill_process() -> bool:
+    return os.environ.get("SQRC_HISTORY_FILL_PROCESS", "").strip() == "1"
+
+
+def _watch_history_file(source, day: str) -> None:
+    global _data_fallback_bytes, _data_fallback_gzip, _data_fallback_day
+    deadline = time.time() + 180
+    while time.time() < deadline:
+        if _adopt_history_files(day):
+            fallback = _display_history_day(source)
+            if fallback == day and _data_fallback_day != day:
+                data_path = _history_cache_dir() / f"{day}.data.json"
+                if data_path.is_file():
+                    body = data_path.read_bytes()
+                    _data_fallback_bytes = body
+                    _data_fallback_gzip = _gzip_bytes(body)
+                    _data_fallback_day = day
+            _history_log(f"ready {day}")
+            break
+        time.sleep(0.2)
+    with _hist_fill_lock:
+        _hist_filling.discard(day)
+
+
 def kick_history_fill(source, day: str) -> None:
     """Build one history day off the HTTP thread. Private-archive sync stays here."""
     day = str(day or "")[:10]
@@ -1730,6 +1877,17 @@ def kick_history_fill(source, day: str) -> None:
         if day in _hist_filling:
             return
         _hist_filling.add(day)
+    if _history_fill_process():
+        data = os.environ.get("SQRC_KANPAN_DATA", "").strip()
+        cmd = [sys.executable, str(ROOT / "scripts" / "live_window.py"), "--history-fill", day]
+        if data:
+            cmd += ["--root", data]
+        log_path = _history_cache_dir() / f"{day}.log"
+        log_fh = log_path.open("ab")
+        subprocess.Popen(cmd, cwd=str(ROOT), stdout=log_fh, stderr=log_fh)
+        _history_log(f"start {day}")
+        threading.Thread(target=_watch_history_file, args=(source, day), name=f"kanpan-history-watch-{day}", daemon=True).start()
+        return
 
     gen = _hist_fill_gen
 
@@ -1751,9 +1909,10 @@ def kick_history_fill(source, day: str) -> None:
                 f"done {day} options={len(options)} dark={len(payload.get('dark') or [])} "
                 f"dup_orders={_duplicate_order_count(options)}"
             )
-            fallback = _source_fallback_day(source)
+            fallback = _display_history_day(source)
             if fallback == day and (options or payload.get("dark")):
                 _publish_fallback_data(day, payload)
+            _write_history_files(day, body, payload)
         except Exception as exc:
             _history_log(f"error {day} {type(exc).__name__}: {exc}")
         finally:
@@ -1769,7 +1928,11 @@ def history_response_bytes(source, day: str) -> tuple[int, bytes]:
     if not DAY_RE.fullmatch(day):
         body = json.dumps({"error": "bad day", "day": day}, ensure_ascii=False).encode()
         return 400, body
-    split_today = getattr(source, "split_snapshot", False) and day == str(getattr(source, "day", "") or "")[:10]
+    split_today = (
+        getattr(source, "split_snapshot", False)
+        and day == str(getattr(source, "day", "") or "")[:10]
+        and _display_history_day(source) != day
+    )
     stamp = getattr(source, "_mtime", None) if split_today else _history_file_stamp(day)
     fresh_for = 1.0 if split_today else 3600.0
 
@@ -1798,6 +1961,10 @@ def history_response_bytes(source, day: str) -> tuple[int, bytes]:
         ready = _hist_byte_cache.get(day)
         if ready and ready.get("ready"):
             return ready["code"], ready["body"]
+    if _adopt_history_files(day):
+        hit = _hist_byte_cache.get(day)
+        if hit and hit.get("ready"):
+            return hit["code"], hit["body"]
     kick_history_fill(source, day)
     body = json.dumps(_history_partial(day), ensure_ascii=False, separators=(",", ":")).encode()
     return 200, body
@@ -1807,7 +1974,11 @@ def history_payload(source, day: str) -> dict:
     day = str(day or "")[:10]
     if not DAY_RE.fullmatch(day):
         return {"error": "bad day", "day": day}
-    split_today = getattr(source, "split_snapshot", False) and day == str(getattr(source, "day", "") or "")[:10]
+    split_today = (
+        getattr(source, "split_snapshot", False)
+        and day == str(getattr(source, "day", "") or "")[:10]
+        and _display_history_day(source) != day
+    )
     stamp = getattr(source, "_mtime", None) if split_today else None
     with _hist_lock:
         cached = _hist_payload.get(day)
@@ -1840,19 +2011,6 @@ def history_payload(source, day: str) -> dict:
         orders.append(slim | {"flow": fv.flow_view(slim)})
     allow = set(current_watchlist())
     orders = [r for r in orders if str(r.get("ticker") or "").upper() in allow]
-    seen_orders = set()
-    deduped = []
-    for row in orders:
-        legs = row.get("legs") or []
-        key = tuple(
-            (str(leg.get("symbol") or ""), str(leg.get("time") or row.get("time") or "")[:8], leg.get("price"), int(float(leg.get("size") or 0)))
-            for leg in legs
-        ) or (str(row.get("ticker") or ""), str(row.get("time") or "")[:8], row.get("money"))
-        if key in seen_orders:
-            continue
-        seen_orders.add(key)
-        deduped.append(row)
-    orders = deduped
     tops = fv.top_flows(orders)
     state = base | {
         "version": "",
@@ -1862,6 +2020,7 @@ def history_payload(source, day: str) -> dict:
         "option_live": False,
         "day": day,
         "option_day": day,
+        "options": orders,
         "option_count": len(orders),
         "dark_count": len(dark_all),
         "watchlist": current_watchlist(),
@@ -2773,6 +2932,8 @@ def start_data_publisher(source, wait: float = DATA_SNAPSHOT_WAIT) -> None:
                 or stamp != last_stamp
                 or (now - last_built_at) >= 3.0
             )
+            if getattr(source, "split_snapshot", False) and _data_fallback_bytes and _data_fallback_day:
+                should_build = False
             if should_build:
                 if rebuild_live_state(source) is not None:
                     last_stamp = None if isinstance(source, Demo) else _data_stamp(source)
@@ -3252,7 +3413,19 @@ def main() -> int:
     ap.add_argument("--feed", default="")
     ap.add_argument("--root", default="")
     ap.add_argument("--stop-file", default="")
+    ap.add_argument("--history-fill", default="")
     a = ap.parse_args()
+    if a.history_fill:
+        if a.root:
+            os.environ["SQRC_KANPAN_DATA"] = a.root
+        from quant_lab.kanpan_ui import SnapshotSource
+        day = str(a.history_fill)[:10]
+        source = SnapshotSource(Path(a.root) if a.root else None, day)
+        payload = history_payload(source, day)
+        body = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode()
+        _write_history_files(day, body, payload)
+        print(f"history-fill {day} options={len(payload.get('options') or [])}", flush=True)
+        return 0
     split = os.environ.get("SQRC_KANPAN_SPLIT", "1").strip().lower() not in {"0", "false", "no", "off"}
     if a.role or (split and not a.check and not a.monolith):
         from kanpan_launcher import main as launch_main

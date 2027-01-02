@@ -264,17 +264,20 @@ def run_ui(day: str, port: int = 8765, root: str = "", stop_file: str = "") -> N
 
     source = SnapshotSource(data, day)
     source.refresh()
+    # History JSON is built in a child process so the page thread is not held by that work.
+    os.environ["SQRC_HISTORY_FILL_PROCESS"] = "1"
 
     def _prewarm_history():
         try:
             import live_window as lw
             days = [item for item in lw.list_history_days(source) if item and item != day]
             source.refresh()
-            fallback = str(source._snap.get("option_fallback_day") or source._snap.get("dark_fallback_day") or "")[:10]
+            fallback = lw._display_history_day(source)
             if fallback:
                 lw.kick_history_fill(source, fallback)
             for item in days[:3]:
-                lw.kick_history_fill(source, item)
+                if item != fallback:
+                    lw.kick_history_fill(source, item)
         except Exception:
             pass
 

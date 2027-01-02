@@ -636,9 +636,22 @@ def _write_snapshot(conn, day: str, data: Path | None, shed: bool) -> None:
         fallback = _fallback_snapshot(day, data, shed)
         if fallback is not None:
             doc = fallback
+    elif (
+        os.environ.get("SQRC_KANPAN_REPLAY", "").strip() != "1"
+        and _session_closed(day)
+        and day != datetime.now(ET).strftime("%Y-%m-%d")
+    ):
+        # The process day is already a finished session. The page still needs the
+        # day marker so /data can replace this partial index with the full history.
+        doc["option_fallback_day"] = day
+        doc["dark_fallback_day"] = day
+        doc["live"] = False
+        doc["option_live"] = False
     doc["feed_status"] = _feed_status_text()
-    key = (doc.get("option_count"), doc.get("dark_count"), doc.get("now"), doc.get("store"), shed,
-           doc.get("dark_fallback_day"), doc.get("feed_status"))
+    # `now` changes every loop. Rewriting the snapshot for the clock alone makes
+    # the UI rebuild and reserialize the whole page several times a second.
+    key = (doc.get("option_count"), doc.get("dark_count"), doc.get("store"), shed,
+           doc.get("option_fallback_day"), doc.get("dark_fallback_day"), doc.get("feed_status"))
     if key == _LAST_SNAP["key"] and snapshot_path(data).is_file():
         return
     _LAST_SNAP["key"] = key

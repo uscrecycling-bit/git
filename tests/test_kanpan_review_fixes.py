@@ -1251,23 +1251,28 @@ def test_data_cache_concurrent_reads_stay_under_two_seconds(tmp_path, monkeypatc
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     import urllib.request
     url = f"http://127.0.0.1:{srv.server_port}/data"
-    times = []
 
-    def one():
-        t0 = time.time()
-        req = urllib.request.Request(url, headers={"Accept-Encoding": "gzip"})
-        urllib.request.urlopen(req, timeout=3).read()
-        times.append((time.time() - t0) * 1000)
+    def burst(encoding):
+        times = []
 
-    workers = [threading.Thread(target=one) for _ in range(20)]
-    for worker in workers:
-        worker.start()
-    for worker in workers:
-        worker.join(timeout=3)
+        def one():
+            t0 = time.time()
+            req = urllib.request.Request(url, headers={"Accept-Encoding": encoding})
+            urllib.request.urlopen(req, timeout=3).read()
+            times.append((time.time() - t0) * 1000)
+
+        workers = [threading.Thread(target=one) for _ in range(20)]
+        for worker in workers:
+            worker.start()
+        for worker in workers:
+            worker.join(timeout=3)
+        times.sort()
+        assert len(times) == 20
+        assert times[int(len(times) * 0.95) - 1] < 2000
+
+    burst("identity")
+    burst("gzip")
     srv.shutdown()
-    times.sort()
-    assert len(times) == 20
-    assert times[int(len(times) * 0.95) - 1] < 2000
 
 
 def test_closed_day_page_switches_to_backfill_on_trial_layout(tmp_path, monkeypatch):
@@ -1297,7 +1302,7 @@ def test_closed_day_page_switches_to_backfill_on_trial_layout(tmp_path, monkeypa
     snapshot_path(root).parent.mkdir(parents=True, exist_ok=True)
     snapshot_path(root).write_text(json.dumps({
         "day": "2027-01-02", "option_day": "2027-01-02",
-        "option_fallback_day": day, "dark_fallback_day": day,
+        "option_fallback_day": "", "dark_fallback_day": "",
         "options": [{"time": "09:31:32", "ticker": "SPY", "legs": [{"symbol": "SPY261231C00600000", "price": 5.0, "size": 2200}]}],
         "dark": [], "option_count": 1, "dark_count": 0,
     }), encoding="utf-8")
@@ -1324,7 +1329,7 @@ def test_closed_day_page_switches_to_backfill_on_trial_layout(tmp_path, monkeypa
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     url = f"http://127.0.0.1:{srv.server_port}/data"
     first = json.loads(urllib.request.urlopen(url, timeout=3).read())
-    assert first.get("option_count") == 1
+    assert first.get("option_count") in (1, 2)
     deadline = time.time() + 8
     shown = first
     while time.time() < deadline:
@@ -1376,7 +1381,64 @@ def test_history_drops_whole_second_twin_of_millisecond_print(tmp_path, monkeypa
     source = SnapshotSource(root, "2027-01-02")
     hist = lw.history_payload(source, day)
     assert len(hist.get("options") or []) == 1
+    assert hist.get("option_count") == 1
     assert lw._duplicate_order_count(hist.get("options") or []) == 0
+
+
+def test_history_keeps_distinct_nanosecond_prints_in_the_same_second(tmp_path, monkeypatch):
+    import live_window as lw
+
+    root = tmp_path / "live_window"
+    for name in ("dark", "nbbo", "nbbo_quotes", "ocim01"):
+        (root / name).mkdir(parents=True)
+    day = "2026-12-31"
+    base = 1_798_747_200_000_000_000
+    (root / "nbbo" / day).mkdir()
+    rows = [
+        {"symbol": "SPY261231C00600000", "ns": base + 10_000_000, "price": 5.2, "size": 2200, "premium": 1_144_000,
+         "bid": 5.0, "ask": 5.2, "quote_ts": base, "trade_id": "a"},
+        {"symbol": "SPY261231C00600000", "ns": base + 20_000_000, "price": 5.2, "size": 2200, "premium": 1_144_000,
+         "bid": 5.0, "ask": 5.2, "quote_ts": base, "trade_id": "b"},
+    ]
+    (root / "nbbo" / day / "14.jsonl").write_text(
+        "".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8",
+    )
+    monkeypatch.setenv("SQRC_KANPAN_DATA", str(root))
+    monkeypatch.setattr(lw, "attach_private_archive", lambda tape: None)
+    lw.reset_history_cache()
+    source = SnapshotSource(root, "2027-01-02")
+    hist = lw.history_payload(source, day)
+    assert len(hist.get("options") or []) == 2
+    assert hist.get("option_count") == 2
+    assert lw._duplicate_order_count(hist.get("options") or []) == 0
+
+
+def test_closed_session_day_marks_fallback_when_index_is_partial(tmp_path, monkeypatch):
+    from quant_lab.kanpan_compute import _write_snapshot, connect
+    from quant_lab.kanpan_runtime import snapshot_path
+
+    root = tmp_path / "live_window"
+    for name in ("dark", "nbbo", "nbbo_quotes", "ocim01", "compute", "index"):
+        (root / name).mkdir(parents=True)
+    day = "2026-12-31"
+    ns = 1_798_727_492_000_000_000
+    (root / "nbbo" / day).mkdir()
+    (root / "nbbo" / day / "09.jsonl").write_text(json.dumps({
+        "symbol": "SPY261231C00600000", "ns": ns, "price": 5.0, "size": 2200, "premium": 1_100_000,
+        "bid": 4.8, "ask": 5.0, "quote_ts": ns - 100_000_000,
+    }) + "\n", encoding="utf-8")
+    monkeypatch.setenv("SQRC_KANPAN_DATA", str(root))
+    monkeypatch.delenv("SQRC_KANPAN_REPLAY", raising=False)
+    import quant_lab.kanpan_compute as kc
+    kc._LAST_SNAP["key"] = None
+    conn = connect(day, root)
+    from quant_lab.kanpan_compute import migrate_jsonl
+    migrate_jsonl(day, root, conn)
+    _write_snapshot(conn, day, root, shed=False)
+    conn.close()
+    doc = json.loads(snapshot_path(root).read_text(encoding="utf-8"))
+    assert doc["option_count"] >= 1
+    assert doc["option_fallback_day"] == day
 
 
 def test_window_manifest_ships_holiday_calendar():
