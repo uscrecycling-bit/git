@@ -52123,5 +52123,130 @@
     "doi": "10.1016/s0012-821x(00)00359-9",
     "title": "Chemical composition of the Earth and the volatility control on planetary genetics",
     "category": "financial_math"
+  },
+  {
+    "doi": "10.1016/s1387-3806(00)00265-7",
+    "title": "Simulation-based optimization of the electrodynamic ion funnel for high sensitivity electrospray ionization mass spectrometry",
+    "category": "optimization"
+  },
+  {
+    "doi": "10.1007/s002489900125",
+    "title": "Factors Affecting Predation by Cyclidium sp. and Euplotes sp. on PAH-Degrading and Nondegrading Bacteria",
+    "category": "information_theory"
+  },
+  {
+    "doi": "10.1016/s0959-1524(99)00056-6",
+    "title": "A tutorial on linear and bilinear matrix inequalities",
+    "category": "random_matrix"
+  },
+  {
+    "doi": "10.1016/s0378-4266(98)00038-7",
+    "title": "The economics of small business finance: The roles of private equity and debt markets in the financial growth cycle",
+    "category": "extreme_value"
+  },
+  {
+    "doi": "10.1016/s0167-2789(01)00183-x",
+    "title": "Long-time dynamics of the modulational instability of deep water waves",
+    "category": "signal_processing"
+  },
+  {
+    "doi": "10.1016/s0140-6736(96)11196-x",
+    "title": "Artificial neural networks applied to outcome prediction for colorectal cancer patients in separate institutions",
+    "category": "statistical_learning"
+  },
+  {
+    "doi": "10.1016/s0165-0270(01)00514-3",
+    "title": "A three-dimensional multi-electrode array for multi-site stimulation and recording in acute brain slices",
+    "category": "numerical_analysis"
+  },
+  {
+    "doi": "10.1016/s0167-2789(01)00199-3",
+    "title": "On the predictability of evolution of surface gravity and gravity–capillary waves",
+    "category": "nonlinear_dynamics"
+  },
+  {
+    "doi": "10.1016/0377-0257(77)80021-9",
+    "title": "A new constitutive equation derived from network theory",
+    "category": "graph_game"
+  },
+  {
+    "doi": "10.1016/s1359-4311(96)00021-x",
+    "title": "Theoretical analysis and optimization of a double-effect parallel-flow-type absorption chiller",
+    "category": "optimal_transport"
+  },
+  {
+    "doi": "10.1016/s0141-6359(99)00002-1",
+    "title": "Effects of defocus and algorithm on optical step height calibration",
+    "category": "probability"
+  },
+  {
+    "doi": "10.1016/s0021-9673(00)85726-x",
+    "title": "Gradient elution in high-performance liquid chromatography",
+    "category": "statistics"
+  },
+  {
+    "doi": "10.1016/0168-1176(85)85038-2",
+    "title": "Internal energy distributions acquired through collisional activation at low and high energies",
+    "category": "statistics"
+  },
+  {
+    "doi": "10.1016/s8756-3282(02)00684-1",
+    "title": "Differences of three-dimensional trabecular microstructure in osteopenic rat models caused by ovariectomy and neurectomy",
+    "category": "linear_algebra"
+  },
+  {
+    "doi": "10.1016/s0736-0266(00)00004-8",
+    "title": "The effect of dynamic compression on the response of articular cartilage to insulin‐like growth factor‐I",
+    "category": "linear_algebra"
+  },
+  {
+    "doi": "10.1016/s0045-7825(96)01036-5",
+    "title": "Explicit time integration algorithms for structural dynamics with optimal numerical dissipation",
+    "category": "calculus"
+  },
+  {
+    "doi": "10.1016/s0045-7930(97)00019-4",
+    "title": "A deterministic forcing scheme for direct numerical simulations of turbulence",
+    "category": "calculus"
+  },
+  {
+    "doi": "10.1016/s0038-1101(00)00277-x",
+    "title": "A new method for evaluating illuminated solar cell parameters",
+    "category": "time_series"
+  },
+  {
+    "doi": "10.1016/s0020-1383(01)00127-9",
+    "title": "Locking Compression Plate (LCP). An osteosynthesis plate based on the Dynamic Compression Plate and the Point Contact Fixator (PC-Fix)",
+    "category": "time_series"
+  },
+  {
+    "doi": "10.1016/0032-5910(67)80014-7",
+    "title": "Slug flow in fluidised beds",
+    "category": "stochastic_processes"
+  },
+  {
+    "doi": "10.1016/s0093-691x(00)00296-x",
+    "title": "Transrectal doppler sonography of uterine blood flow in cows during the estrous cycle",
+    "category": "stochastic_processes"
+  },
+  {
+    "doi": "10.1016/s0926-2245(01)00053-5",
+    "title": "Relationship between volume and energy of vector fields",
+    "category": "stochastic_calculus"
+  },
+  {
+    "doi": "10.1016/s0045-7930(00)00002-5",
+    "title": "A characteristic-type formulation of the Navier–Stokes equations for high order upwind schemes",
+    "category": "stochastic_calculus"
+  },
+  {
+    "doi": "10.1016/s0378-5955(98)00185-3",
+    "title": "Pseudospontaneous activity: stochastic independence of auditory nerve fibers with electrical stimulation",
+    "category": "financial_math"
+  },
+  {
+    "doi": "10.1016/s0167-6377(98)00054-6",
+    "title": "Monte Carlo bounding techniques for determining solution quality in stochastic programs",
+    "category": "financial_math"
   }
 ]
