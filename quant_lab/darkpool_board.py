@@ -49,8 +49,10 @@ def big_prints(symbol: str, bounds, session=None, floor: float = BIG) -> list[di
             last = r["p"]
             if r.get("x") != ad.OFF_EXCHANGE or r["p"] * r["s"] < floor:
                 continue
+            trade_id = r.get("i", r.get("id", r.get("trade_id")))
             out.append({"time": pd.Timestamp(r["t"]).tz_convert(ad.NY), "price": float(r["p"]), "size": float(r["s"]),
-                        "notional": float(r["p"] * r["s"]), "conditions": r.get("c") or [], "void": r.get("u") in VOID, "prev_price": prev})
+                        "notional": float(r["p"] * r["s"]), "conditions": r.get("c") or [], "void": r.get("u") in VOID, "prev_price": prev,
+                        "trade_id": None if trade_id in (None, "") else str(trade_id)})
     return out
 
 

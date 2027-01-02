@@ -68,6 +68,7 @@ jobs:
             option_ocim_combos
             option_ocim_quality
             option_nbbo_quotes
+            archive_repair
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -119,6 +120,19 @@ jobs:
             run_archive option_oi scripts/option_oi_track.py private || bad=1  # 记下 OI 底数，第二天早上对比
           fi
           echo "BAD=$bad" >> "$GITHUB_ENV"
+      - name: 审计并回补最近交易日
+        if: always()
+        env:
+          APCA_API_KEY_ID: ${{ secrets.APCA_API_KEY_ID }}
+          APCA_API_SECRET_KEY: ${{ secrets.APCA_API_SECRET_KEY }}
+          APCA_REALTIME: "1"
+          APCA_MIN_INTERVAL: "0.40"
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          PYTHONUNBUFFERED: "1"
+          ARCHIVE_AUDIT_DAYS: "5"
+          ARCHIVE_BACKFILL_CAP: "80"
+          ARCHIVE_ALERT_AFTER: "3"
+        run: python scripts/archive_repair.py private
       - name: 汇总内存峰值
         if: always()
         run: python scripts/memray_archive_run.py --summarize
@@ -134,11 +148,12 @@ jobs:
           if-no-files-found: ignore
           compression-level: 9
       - name: 存进私库
+        if: always()
         run: |
           cd private
           git config user.name "github-actions[bot]"
           git config user.email "41898341+github-actions[bot]@users.noreply.github.com"
-          for d in option_trades option_market option_tickets darkpool_trades option_oi option_ocim_trades option_ocim_quotes option_ocim_match option_ocim_combos option_ocim_quality option_nbbo_quotes; do [ -d $d ] && git add -A --sparse -- "$d"; done
+          for d in option_trades option_market option_tickets darkpool_trades option_oi option_ocim_trades option_ocim_quotes option_ocim_match option_ocim_combos option_ocim_quality option_nbbo_quotes archive_repair; do [ -d $d ] && git add -A --sparse -- "$d"; done
           git diff --cached --quiet && exit 0
           # GitHub rejects blobs >= 100 MB. OCIM shards target 45 MB and must stay < 50 MB.
           too_big=0
