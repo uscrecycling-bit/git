@@ -93,7 +93,7 @@ const sleep = (ms) => new Promise(r => setTimeout(r, ms));
   const proc = spawn(chrome, ['--headless=new','--disable-gpu','--no-sandbox','--disable-dev-shm-usage',
     '--remote-debugging-port=0', '--user-data-dir=' + dir, 'about:blank'], {stdio: ['ignore','ignore','pipe']});
   let wsUrl = '', debugPort = '';
-  for (let i = 0; i < 40 && !wsUrl; i++) {
+  for (let i = 0; i < 120 && !wsUrl; i++) {
     await sleep(150);
     try {
       if (!debugPort && fs.existsSync(dir + '/DevToolsActivePort')) debugPort = fs.readFileSync(dir + '/DevToolsActivePort', 'utf8').split('\n')[0].trim();
@@ -195,15 +195,19 @@ def _run(payload, width, shot=None):
     env["CHROME"] = _chrome()
     if shot:
         env["SHOT"] = str(shot)
+    proc = None
     try:
-        proc = subprocess.run(
-            ["node", "-e", NODE, str(port), f"http://127.0.0.1:{srv.server_port}/new?view=d", str(width)],
-            capture_output=True, text=True, timeout=40, env=env,
-        )
+        for _attempt in range(2):
+            proc = subprocess.run(
+                ["node", "-e", NODE, str(port), f"http://127.0.0.1:{srv.server_port}/new?view=d", str(width)],
+                capture_output=True, text=True, timeout=70, env=env,
+            )
+            if proc.returncode == 0 or "chrome debug port missing" not in (proc.stderr or ""):
+                break
     finally:
         srv.shutdown()
         srv.server_close()
-    assert proc.returncode == 0, proc.stderr or proc.stdout
+    assert proc is not None and proc.returncode == 0, (proc.stderr or proc.stdout) if proc else "chrome did not start"
     return json.loads(proc.stdout)
 
 
