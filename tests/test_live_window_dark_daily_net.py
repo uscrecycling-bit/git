@@ -135,7 +135,9 @@ def test_http_daily_net_and_bad_days(tmp_path, monkeypatch):
 def test_html_dark_page_has_new_sections_and_direction_filters():
     html = (ROOT / "scripts" / "live_window_new.html").read_text(encoding="utf-8")
     assert "暗池价位" in html and "异常大单" in html and "多日趋势" in html and "和期权对照" in html
-    assert "['rth','盘中']" in html and "['BUY','BUY']" in html and "['SELL','SELL']" in html
+    assert "['rth','盘中']" in html and "['BUY','买 '" in html and "['SELL','卖 '" in html
+    assert "['MID','中间价 '" in html and "['?','? '" in html
+    assert "分辨率 " in html and "optResText" in html
     assert "mem.set('dfilter'" in html and "mem.set('ddir'" in html
     assert "/api/dark/daily_net?days=5" in html
     assert "filter(r=>darkDir" not in html
