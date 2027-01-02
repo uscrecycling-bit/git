@@ -1,18 +1,18 @@
 {
   "status": "observation",
   "source": "FINRA CNMS + Alpaca SIP",
-  "as_of": "2026-12-30T00:00:00",
-  "ratio": 0.43444385489404597,
+  "as_of": "2026-12-31T00:00:00",
+  "ratio": 0.4333001595051623,
   "stock_coverage": 0.9960238568588469,
   "n_stocks": 501,
-  "roster_as_of": "2026-12-29",
-  "percentile": 0.23412698412698413,
+  "roster_as_of": "2026-12-30",
+  "percentile": 0.2222222222222222,
   "forward_stats": {
     "20": {
       "all": {
-        "n": 262,
-        "mean_return": 0.006003253896975563,
-        "positive_share": 0.5725190839694656
+        "n": 263,
+        "mean_return": 0.005942390453119792,
+        "positive_share": 0.5703422053231939
       },
       "bottom_20": {
         "n": 65,
@@ -27,9 +27,9 @@
     },
     "60": {
       "all": {
-        "n": 222,
-        "mean_return": 0.02595110121552716,
-        "positive_share": 0.6801801801801802
+        "n": 223,
+        "mean_return": 0.02554569169676771,
+        "positive_share": 0.6771300448430493
       },
       "bottom_20": {
         "n": 47,
@@ -37,13 +37,13 @@
         "positive_share": 0.9361702127659575
       },
       "top_20": {
-        "n": 47,
-        "mean_return": 0.00837970888324536,
-        "positive_share": 0.46808510638297873
+        "n": 48,
+        "mean_return": 0.006862314500931277,
+        "positive_share": 0.4583333333333333
       }
     }
   },
-  "last_closed_session": "2026-12-30T00:00:00",
+  "last_closed_session": "2026-12-31T00:00:00",
   "latest_session_available": true,
   "roster_age_days": 1
 }

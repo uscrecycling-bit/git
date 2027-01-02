@@ -5,9 +5,9 @@ IWM,IWM,Alpaca,正常,2026-12-31,259.94,-0.96,%,Bearish Trend,BearStack,UW2D18,p
 DIA,DIA,Alpaca,正常,2026-12-31,494.26,-0.91,%,Bearish Trend,,UW2D2,provisional,496.8,507.83,506.01,-9.0,10.9,4.4
 NIKKEI 225,^N225,雅虎（参考）,正常,2026-12-30,61060.46,0.5,%,Bearish Trend,BearStack,UWBD10,weak,59918.01,61692.16,62773.77,-16.2,25.5,21.3
 KOSPI,^KS11,雅虎（参考）,正常,2026-12-30,5177.8,-1.16,%,Bearish Trend,BearStack,DWCD9,weak,5215.57,5414.22,6477.58,-44.8,30.2,22.9
-VIX,VIX,CBOE,正常,2026-12-30,16.82,8.17,%,Bearish Trend,,UW2D13,provisional,19.89,20.41,18.43,-53.1,18.4,12.5
+VIX,VIX,CBOE,正常,2026-12-31,17.69,5.17,%,Bearish Trend,,UW3D4,provisional,19.87,20.45,18.38,-50.7,24.5,18.3
 MOVE INDEX,^MOVE,雅虎（参考）,正常,2026-12-31,100.29,13.14,%,Bullish Trend,,UW1D4,provisional,89.4,95.68,83.02,-12.8,79.8,56.8
 10Y TREASURY,10Y,FRED,正常,2026-12-30,5.06,-1.0,bp,Bullish Trend,,UW1D11,provisional,4.99,5.01,4.73,-4.7,27.5,21.1
 BRENT CRUDE,BZ=F,雅虎（参考）,正常,2026-12-31,90.33,3.79,%,Bearish Trend,,UW5D11,weak,89.33,97.52,96.05,-28.4,51.9,48.4
 MEME ETF,MEME,Alpaca,正常,2026-12-31,5.09,-2.68,%,Bearish Trend,BearStack,DW1D19,provisional,5.23,5.9,7.71,-57.3,21.7,-17.9
-BITCOIN,BTC/USD,Alpaca,正常,2026-12-31,49319.91,0.01,%,Bearish Trend,BearStack,DW4D27,provisional,47428.8,56805.34,67933.55,-43.6,20.8,-44.4
+BITCOIN,BTC/USD,Alpaca,正常,2027-01-01,47129.11,-0.39,%,Bearish Trend,BearStack,DW5D2,provisional,47306.56,56268.4,67831.14,-46.1,15.4,-0.4
