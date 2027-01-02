@@ -1824,6 +1824,82 @@ def test_history_reuses_saved_labels_when_quote_files_are_gone(tmp_path, monkeyp
     assert afternoon_ns > morning_ns
 
 
+def test_history_reads_labels_from_a_later_process_day_index(tmp_path, monkeypatch):
+    """12/31 labels can live in the next process day's sqlite, while that day's own index is all ?."""
+    import io
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    import live_window as lw
+    import pandas as pd
+    from quant_lab.kanpan_store import connect, upsert_option
+
+    root = tmp_path / "live_window"
+    for name in ("dark", "nbbo", "nbbo_quotes", "ocim01", "compute", "index"):
+        (root / name).mkdir(parents=True)
+    day = "2026-12-31"
+    ny = ZoneInfo("America/New_York")
+    morning_ns = int(datetime(2026, 12, 31, 10, 15, 0, 400000, tzinfo=ny).timestamp() * 1_000_000_000)
+    blank = {
+        "event_key": "blank", "symbol": "NVDA270319P00230000", "underlying": "NVDA", "ticker": "NVDA",
+        "ts_ns": morning_ns, "ns": morning_ns, "price": 5.0, "size": 1234, "premium": 617_000,
+        "direction": "?", "right": "P",
+    }
+    labeled = {
+        "event_key": "labeled", "symbol": "NVDA  270319P00230000", "underlying": "NVDA", "ticker": "NVDA",
+        "ts_ns": morning_ns, "ns": morning_ns, "price": 5.00, "size": 1234, "premium": 617_000,
+        "bid": 4.8, "ask": 5.0, "quote_ts": morning_ns - 200_000_000,
+        "direction": "BEAR", "ocim_direction": "BEAR", "side": "bear", "right": "P",
+        "trade_id": "t-morning", "flow": {"badge": "BEAR", "tier": "bear"},
+    }
+    same_day = connect(day, root)
+    upsert_option(same_day, blank)
+    same_day.close()
+    later = connect("2027-01-02", root)
+    upsert_option(later, labeled)
+    later.close()
+    (root / "compute" / "snapshot.json").write_text(json.dumps({
+        "day": "2027-01-02",
+        "option_day": "2027-01-02",
+        "options": [{
+            "ns": morning_ns, "time": "10:15:00", "ticker": "NVDA",
+            "direction": "BEAR", "flow": {"badge": "BEAR", "tier": "bear"},
+            "legs": [{"symbol": "NVDA270319P00230000", "right": "P", "price": 5.0, "size": 1234}],
+        }],
+    }), encoding="utf-8")
+
+    archive = pd.DataFrame([
+        {"代码": "NVDA", "合约": "NVDA270319P00230000", "时间": "10:15:00", "价格": 5.0, "张数": 1234,
+         "成交额": 617_000, "条件码": "", "组合单": "否", "成交方式": "", "推断方向": "", "买价": "", "卖价": ""},
+        {"代码": "NVDA", "合约": "NVDA270319C00240000", "时间": "13:05:00", "价格": 4.0, "张数": 800,
+         "成交额": 320_000, "条件码": "", "组合单": "否", "成交方式": "", "推断方向": "", "买价": "", "卖价": ""},
+    ])
+    buf = io.BytesIO()
+    archive.to_csv(buf, index=False)
+    raw = buf.getvalue()
+
+    def fake_attach(tape):
+        tape.archive = lambda box, want: raw if box == "option_trades" and str(want)[:10] == day else None
+        tape.archive_list = lambda box: [day]
+
+    monkeypatch.setenv("SQRC_KANPAN_DATA", str(root))
+    monkeypatch.setattr(lw, "attach_private_archive", fake_attach)
+    lw.reset_history_cache()
+    hist = lw.history_payload(SnapshotSource(root, "2027-01-02"), day)
+    by_symbol = {
+        str((row.get("legs") or [{}])[0].get("symbol") or ""): row
+        for row in hist.get("options") or []
+    }
+    morning = by_symbol["NVDA270319P00230000"]
+    afternoon = by_symbol["NVDA270319C00240000"]
+    assert (morning.get("flow") or {}).get("badge") == "BEAR"
+    assert (afternoon.get("flow") or {}).get("badge") == "?"
+    assert afternoon.get("reason")
+    for row in hist.get("options") or []:
+        if (row.get("flow") or {}).get("badge") == "?":
+            assert row.get("reason")
+
+
 def test_window_manifest_ships_holiday_calendar():
     files = (ROOT / "windows" / "window-files.txt").read_text(encoding="utf-8").split()
     assert "quant_lab/m01_m02_report.py" in files

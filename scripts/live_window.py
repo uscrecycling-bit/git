@@ -1545,12 +1545,14 @@ def _history_file_stamp(day: str) -> tuple:
     if data:
         roots.append(Path(data) / "index")
     for folder in roots:
-        path = folder / f"{day}.sqlite"
-        try:
-            st = path.stat()
-            parts.append((str(path), st.st_mtime_ns, st.st_size))
-        except OSError:
-            pass
+        if not folder.is_dir():
+            continue
+        for path in sorted(folder.glob("*.sqlite")):
+            try:
+                st = path.stat()
+                parts.append((str(path), st.st_mtime_ns, st.st_size))
+            except OSError:
+                pass
     for box in ("option_trades", "darkpool_trades"):
         for folder in (ROOT / "data" / box, ROOT / box):
             path = folder / f"{day}.csv"
@@ -1657,8 +1659,9 @@ def _duplicate_order_count(orders: list) -> int:
     return dup
 
 
-_HISTORY_LABEL_CACHE = "saved-labels-1"
+_HISTORY_LABEL_CACHE = "saved-labels-2"
 _RESOLVED_OPTION_LABELS = {"BULL", "BEAR", "NEUT"}
+_LABEL_MATCH_NS = 1_000_000_000
 
 
 def _kanpan_data_root() -> Path:
@@ -1675,7 +1678,54 @@ def _option_label_badge(row: dict) -> str:
     return "?"
 
 
-def _normalize_saved_option(row: dict) -> dict | None:
+def _norm_option_symbol(value) -> str:
+    text = str(value or "").strip().upper().replace(" ", "")
+    if text.startswith("O:"):
+        text = text[2:]
+    return text
+
+
+def _as_trade_ns(value) -> int:
+    """Accept ns, µs, ms, or seconds. History and the saved index do not share one unit."""
+    try:
+        raw = int(float(value))
+    except (TypeError, ValueError):
+        return 0
+    if raw <= 0:
+        return 0
+    if raw < 10**11:
+        return raw * 1_000_000_000
+    if raw < 10**14:
+        return raw * 1_000_000
+    if raw < 10**17:
+        return raw * 1_000
+    return raw
+
+
+def _trade_day_of(ns: int) -> str:
+    if not ns:
+        return ""
+    try:
+        from datetime import datetime
+        from zoneinfo import ZoneInfo
+        return datetime.fromtimestamp(ns / 1_000_000_000, ZoneInfo("America/New_York")).strftime("%Y-%m-%d")
+    except (OverflowError, OSError, ValueError):
+        return ""
+
+
+def _option_trade_id(row: dict, leg: dict | None = None) -> str:
+    leg = leg or {}
+    for raw in (row.get("trade_id"), row.get("i"), leg.get("trade_id"), row.get("event_key")):
+        text = str(raw or "").strip()
+        if text and text not in {"0", "None"}:
+            # event_key is only a trade id when it is the bare id, not a joined key.
+            if raw is row.get("event_key") and "|" in text:
+                continue
+            return text
+    return ""
+
+
+def _normalize_saved_option(row: dict, day: str = "") -> dict | None:
     """One already-seen large order. Display rows keep the contract on the leg."""
     if not isinstance(row, dict):
         return None
@@ -1683,11 +1733,26 @@ def _normalize_saved_option(row: dict) -> dict | None:
     legs = row.get("legs")
     if isinstance(legs, list) and legs and isinstance(legs[0], dict):
         leg = legs[0]
-    symbol = str(row.get("symbol") or row.get("contract") or leg.get("symbol") or "")
+    symbol = _norm_option_symbol(
+        row.get("symbol") or row.get("contract") or leg.get("symbol") or row.get("name_en") or ""
+    )
+    ns = _as_trade_ns(row.get("ns") or row.get("ts_ns") or row.get("execution_ts") or leg.get("ns") or 0)
+    if not ns and day and row.get("time"):
+        ns = _as_trade_ns(0)
+        try:
+            from datetime import datetime
+            from zoneinfo import ZoneInfo
+            stamp = datetime.strptime(f"{day[:10]} {str(row.get('time'))[:8]}", "%Y-%m-%d %H:%M:%S")
+            ns = int(stamp.replace(tzinfo=ZoneInfo("America/New_York")).timestamp() * 1_000_000_000)
+        except ValueError:
+            ns = 0
     try:
-        ns = int(row.get("ns") or row.get("ts_ns") or leg.get("ns") or 0)
-        price = round(float(row.get("price") if row.get("price") is not None else leg.get("price") or 0), 4)
-        size = int(float(row.get("size") if row.get("size") is not None else leg.get("size") or 0))
+        price_raw = row.get("price") if row.get("price") is not None else leg.get("price")
+        size_raw = row.get("size") if row.get("size") is not None else leg.get("size")
+        if size_raw is None:
+            size_raw = row.get("qty") if row.get("qty") is not None else leg.get("qty")
+        price = round(float(price_raw or 0), 2)
+        size = int(float(size_raw or 0))
     except (TypeError, ValueError):
         return None
     if not symbol or not ns or size <= 0:
@@ -1695,9 +1760,10 @@ def _normalize_saved_option(row: dict) -> dict | None:
     bid = row.get("bid") if row.get("bid") is not None else leg.get("bid")
     ask = row.get("ask") if row.get("ask") is not None else leg.get("ask")
     quote_ts = row.get("quote_ts") if row.get("quote_ts") is not None else leg.get("quote_ts")
+    quote_ns = _as_trade_ns(quote_ts) if quote_ts not in (None, "") else None
     quote_ok = False
     try:
-        quote_ok = bool(lt.nbbo.quote_valid_for_direction(bid, ask, quote_ts, ns))
+        quote_ok = bool(lt.nbbo.quote_valid_for_direction(bid, ask, quote_ns, ns))
     except Exception:
         quote_ok = False
     flow = row.get("flow") if isinstance(row.get("flow"), dict) else {}
@@ -1708,13 +1774,15 @@ def _normalize_saved_option(row: dict) -> dict | None:
         "size": size,
         "bid": bid,
         "ask": ask,
-        "quote_ts": quote_ts,
+        "quote_ts": quote_ns,
         "quote_ok": quote_ok,
         "badge": _option_label_badge(row),
         "side": row.get("side") or "",
         "reason": row.get("reason") or row.get("ocim_reason") or "",
         "nbbo_pos": flow.get("nbbo_pos", row.get("nbbo_pos")),
         "right": row.get("right") or leg.get("right") or "",
+        "trade_id": _option_trade_id(row, leg),
+        "day": _trade_day_of(ns),
     }
 
 
@@ -1735,28 +1803,23 @@ def _prefer_saved_option(old: dict | None, new: dict) -> dict:
 def _saved_option_label_index(day: str) -> dict:
     """Labels the live window already resolved.
 
-    f9180dd showed the morning book from the compute snapshot. That snapshot is
-    built from index/<day>.sqlite. Raw nbbo_quotes / ocim01 files are not required.
+    On the PC the 12/31 labels were carried into the Saturday process index
+    index/2027-01-02.sqlite and the compute snapshot. index/2026-12-31.sqlite
+    can hold the same prints with every direction still ?.
     """
     day = str(day or "")[:10]
     data = _kanpan_data_root()
-    found: dict[tuple, dict] = {}
-    seconds: dict[tuple, list] = {}
+    rows: list[dict] = []
+    by_id: dict[str, dict] = {}
 
     def add(row: dict | None) -> None:
-        item = _normalize_saved_option(row) if row else None
-        if item is None:
+        item = _normalize_saved_option(row, day) if row else None
+        if item is None or item.get("day") != day:
             return
-        exact = (item["symbol"], item["ns"], item["price"], item["size"])
-        second = (item["symbol"], item["ns"] // 1_000_000_000, item["price"], item["size"])
-        found[exact] = _prefer_saved_option(found.get(exact), item)
-        bucket = seconds.setdefault(second, [])
-        if not any(prev["ns"] == item["ns"] for prev in bucket):
-            bucket.append(item)
-        elif item["badge"] in _RESOLVED_OPTION_LABELS:
-            for i, prev in enumerate(bucket):
-                if prev["ns"] == item["ns"]:
-                    bucket[i] = _prefer_saved_option(prev, item)
+        rows.append(item)
+        tid = item.get("trade_id") or ""
+        if tid:
+            by_id[tid] = _prefer_saved_option(by_id.get(tid), item)
 
     try:
         tape_nbbo = data / "nbbo"
@@ -1782,56 +1845,81 @@ def _saved_option_label_index(day: str) -> dict:
             snap = json.loads(snap_path.read_text(encoding="utf-8"))
         except Exception:
             snap = {}
-        snap_days = {
-            str(snap.get("day") or "")[:10],
-            str(snap.get("option_day") or "")[:10],
-            str(snap.get("option_fallback_day") or "")[:10],
-            str(snap.get("history_day") or "")[:10],
-        }
-        if day in snap_days:
-            for rec in snap.get("options") or []:
-                add(rec)
-    index_path = data / "index" / f"{day}.sqlite"
-    if index_path.is_file():
-        conn = None
-        try:
-            from quant_lab.kanpan_store import connect
-            conn = connect(day, data)
-            for payload, bid, ask, quote_ts, direction in conn.execute(
-                "SELECT payload, bid, ask, quote_ts, direction FROM option_large"
-            ):
-                rec = json.loads(payload)
-                if not isinstance(rec, dict):
-                    continue
-                if rec.get("bid") is None and bid is not None:
-                    rec["bid"] = bid
-                if rec.get("ask") is None and ask is not None:
-                    rec["ask"] = ask
-                if rec.get("quote_ts") is None and quote_ts is not None:
-                    rec["quote_ts"] = quote_ts
-                if _option_label_badge(rec) == "?" and str(direction or "").upper() in _RESOLVED_OPTION_LABELS:
-                    rec["direction"] = direction
-                add(rec)
-        except Exception:
-            pass
-        finally:
-            if conn is not None:
-                try:
-                    conn.close()
-                except Exception:
-                    pass
-    found["_seconds"] = seconds
-    return found
+        for rec in snap.get("options") or []:
+            add(rec)
+    index_dir = data / "index"
+    if index_dir.is_dir():
+        from quant_lab.kanpan_store import connect
+        for path in sorted(index_dir.glob("*.sqlite")):
+            conn = None
+            try:
+                conn = connect(path.stem, data)
+                for payload, bid, ask, quote_ts, direction in conn.execute(
+                    "SELECT payload, bid, ask, quote_ts, direction FROM option_large"
+                ):
+                    rec = json.loads(payload)
+                    if not isinstance(rec, dict):
+                        continue
+                    if rec.get("bid") is None and bid is not None:
+                        rec["bid"] = bid
+                    if rec.get("ask") is None and ask is not None:
+                        rec["ask"] = ask
+                    if rec.get("quote_ts") is None and quote_ts is not None:
+                        rec["quote_ts"] = quote_ts
+                    if _option_label_badge(rec) == "?" and str(direction or "").upper() in _RESOLVED_OPTION_LABELS:
+                        rec["direction"] = direction
+                    add(rec)
+            except Exception:
+                pass
+            finally:
+                if conn is not None:
+                    try:
+                        conn.close()
+                    except Exception:
+                        pass
+    return {"rows": rows, "by_id": by_id}
 
 
-def _match_saved_option(index: dict, symbol: str, ns: int, price: float, size: int) -> dict | None:
-    hit = index.get((symbol, ns, price, size))
-    if hit is not None:
-        return hit
-    bucket = (index.get("_seconds") or {}).get((symbol, ns // 1_000_000_000, price, size)) or []
-    if len(bucket) == 1:
-        return bucket[0]
-    return None
+def _match_saved_option(index: dict, symbol: str, ns: int, price: float, size: int, trade_id: str = "") -> dict | None:
+    """Trade id first, then symbol + size + cent price + time within one second."""
+    if not isinstance(index, dict):
+        return None
+    tid = str(trade_id or "").strip()
+    if tid:
+        hit = (index.get("by_id") or {}).get(tid)
+        if hit is not None:
+            return hit
+    want_symbol = _norm_option_symbol(symbol)
+    want_ns = _as_trade_ns(ns)
+    try:
+        want_price = round(float(price), 2)
+        want_size = int(float(size))
+    except (TypeError, ValueError):
+        return None
+    if not want_symbol or not want_ns or want_size <= 0:
+        return None
+    best = None
+    best_delta = None
+    for item in index.get("rows") or []:
+        if item.get("symbol") != want_symbol or item.get("size") != want_size:
+            continue
+        if item.get("price") != want_price:
+            continue
+        delta = abs(int(item.get("ns") or 0) - want_ns)
+        if delta > _LABEL_MATCH_NS:
+            continue
+        if best is None:
+            best, best_delta = item, delta
+            continue
+        item_ok = item.get("badge") in _RESOLVED_OPTION_LABELS
+        best_ok = best.get("badge") in _RESOLVED_OPTION_LABELS
+        if item_ok and not best_ok:
+            best, best_delta = item, delta
+        elif item_ok == best_ok and delta < best_delta:
+            best, best_delta = item, delta
+        elif item_ok == best_ok and delta == best_delta:
+            best = _prefer_saved_option(best, item)
+    return best
 
 
 def _restore_saved_option_labels(tape, day: str) -> int:
@@ -1844,11 +1932,11 @@ def _restore_saved_option_labels(tape, day: str) -> int:
         try:
             symbol = str(row.get("symbol") or "")
             ns = int(row.get("ns") or 0)
-            price = round(float(row.get("price") or 0), 4)
+            price = round(float(row.get("price") or 0), 2)
             size = int(float(row.get("size") or 0))
         except (TypeError, ValueError):
             continue
-        saved = _match_saved_option(index, symbol, ns, price, size)
+        saved = _match_saved_option(index, symbol, ns, price, size, str(row.get("trade_id") or ""))
         if not saved:
             continue
         if saved.get("quote_ok"):
@@ -1882,12 +1970,15 @@ def _apply_saved_option_labels(orders: list[dict], day: str) -> list[dict]:
         try:
             symbol = str(leg.get("symbol") or item.get("symbol") or "")
             ns = int(item.get("ns") or leg.get("ns") or 0)
-            price = round(float(leg.get("price") if leg.get("price") is not None else item.get("price") or 0), 4)
+            price = round(float(leg.get("price") if leg.get("price") is not None else item.get("price") or 0), 2)
             size = int(float(leg.get("size") if leg.get("size") is not None else item.get("size") or 0))
         except (TypeError, ValueError):
+            if _option_label_badge(item) not in _RESOLVED_OPTION_LABELS and not item.get("reason"):
+                item["reason"] = "盘后补录，无报价"
             out.append(item)
             continue
-        saved = _match_saved_option(index, symbol, ns, price, size) if symbol and ns else None
+        trade_id = str(item.get("trade_id") or leg.get("trade_id") or "")
+        saved = _match_saved_option(index, symbol, ns, price, size, trade_id) if symbol and ns else None
         badge = _option_label_badge(item)
         if saved and saved.get("badge") in _RESOLVED_OPTION_LABELS:
             item = _stamp_saved_option_label(item, saved)
@@ -1896,6 +1987,8 @@ def _apply_saved_option_labels(orders: list[dict], day: str) -> list[dict]:
                 item["reason"] = "盘后补录，无报价"
             elif not item.get("reason"):
                 item["reason"] = saved.get("reason") or "没有成交当时的报价"
+        if _option_label_badge(item) not in _RESOLVED_OPTION_LABELS and not item.get("reason"):
+            item["reason"] = "没有成交当时的报价"
         out.append(item)
     return out
 
@@ -1947,8 +2040,8 @@ def _restore_saved_option_quotes(tape, day: str) -> int:
     # The live label store still has the quote the snapshot used, even when the
     # raw nbbo sidecar was deleted.
     seen_saved = set()
-    for key, rec in _saved_option_label_index(day).items():
-        if key == "_seconds" or not isinstance(rec, dict) or not rec.get("quote_ok"):
+    for rec in (_saved_option_label_index(day).get("rows") or []):
+        if not isinstance(rec, dict) or not rec.get("quote_ok"):
             continue
         mark = (rec.get("symbol"), rec.get("ns"), rec.get("price"), rec.get("size"))
         if mark in seen_saved:
