@@ -20,7 +20,7 @@ def test_rows_keep_quotes_and_direction(monkeypatch):
     ns = st.sides.trade_ns(f"{DAY}T15:00:00.123456789Z")
     q = {st.sides.key(c, ns, 5.0, 4000): [4.8, 5.0, ns]}
     a, b = st.rows("NVDA", DAY, (OPEN, CLOSE), set(), set(), q)
-    assert seen["hot"] == [c, p] and list(a) == st.COLS
+    assert seen["hot"] == [c, p] and list(a)[:len(st.COLS)] == st.COLS
     assert (a["时间"], a["买价"], a["卖价"], a["推断方向"]) == ("10:00:00.123", 4.8, 5.0, "看多")
     assert b["推断方向"] == "不明" and b["买价"] is None and b["组合单"] == "是"
 
@@ -46,7 +46,7 @@ def test_intraday_rerun_merges_without_duplicates_or_clobber(tmp_path):
     assert st.store(tmp_path, DAY, morning)
     assert st.store(tmp_path, DAY, later)
     got = pd.read_csv(tmp_path / f"option_trades/{DAY}.csv")
-    assert list(got.columns) == st.COLS and len(got) == 3
+    assert list(got.columns)[:len(st.COLS)] == st.COLS and st.ID_COL in got.columns and len(got) == 3
     assert got.duplicated(["日期", "时间", "合约", "价格", "张数"]).sum() == 0
     assert got.loc[got["时间"] == "10:05:00.000", "买价"].iloc[0] == 4.9
     assert not st.store(tmp_path, DAY, partial)

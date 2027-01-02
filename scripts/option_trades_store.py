@@ -31,6 +31,8 @@ from quant_lab.ocim_v3.recording import build_record  # noqa: E402
 MARKET, CURB = 1_000_000, pd.Timedelta(hours=1)  # MARKET 仍是指数 / ETF 档；个股用 option_large_order_threshold
 WORD = {"bull": "看多", "bear": "看空", "mid": "中间", "unk": "不明"}
 COLS = ["日期", "时间", "代码", "合约", "到期", "类型", "行权价", "价格", "张数", "成交额", "组合单", "条件码", "买价", "卖价", "推断方向", "当日总量", "成交方式", "报价时间", "报价延迟ms"]
+ID_COL = "成交编号"  # 有成交编号时用来去重；旧文件没有这一列，读的人按列名取，不受影响
+WRITE_COLS = COLS + [ID_COL]
 README = """# 期权大单逐笔明细（自动更新，只读）
 
 `<日期>.csv`：当天单笔 ≥ 20 万美元的期权成交，一行一笔。来源：Alpaca（OPRA）。
@@ -94,11 +96,13 @@ def lines(contracts: dict[str, dict], least: float, day: str, bounds, multi: set
         q_ns = int(causal[2]) if causal and len(causal) >= 3 and causal[2] else None
         q_time = pd.Timestamp(q_ns, tz="UTC").tz_convert(ad.NY).strftime("%H:%M:%S.%f")[:-3] if q_ns else ""
         q_delay = round((q_ns - ns) / 1_000_000, 1) if q_ns else None
-        out.append(dict(zip(COLS, [day, pd.Timestamp(t["time"]).tz_convert(ad.NY).strftime("%H:%M:%S.%f")[:-3], ticker or of.OCC.match(t["symbol"])[1], t["symbol"], k["expiration"],
+        row = dict(zip(COLS, [day, pd.Timestamp(t["time"]).tz_convert(ad.NY).strftime("%H:%M:%S.%f")[:-3], ticker or of.OCC.match(t["symbol"])[1], t["symbol"], k["expiration"],
                                    "看涨" if k["right"] == "C" else "看跌", k["strike"], t["price"], t["size"], round(t["premium"]),
                                    "是" if t["multi"] else "", t["codes"], causal[0] if causal else None, causal[1] if causal else None,
                                    WORD[sides.direction(k["right"], t["price"], ns, causal)], contracts[t["symbol"]]["volume"],
-                                   cn.how(" ".join(str((meta or {}).get(c, "")) for c in str(t["codes"]))), q_time, q_delay], strict=True)))
+                                   cn.how(" ".join(str((meta or {}).get(c, "")) for c in str(t["codes"]))), q_time, q_delay], strict=True))
+        row[ID_COL] = t.get("trade_id") or ""
+        out.append(row)
     return out
 
 
@@ -119,27 +123,54 @@ def _trade_key(row) -> tuple:
     return tuple(out)
 
 
+def _id_key(row) -> str | None:
+    value = row.get(ID_COL)
+    if value is None or (isinstance(value, float) and pd.isna(value)):
+        return None
+    text = str(value).strip()
+    return text if text and text.lower() != "nan" else None
+
+
 def merge_day(old: pd.DataFrame, new: pd.DataFrame) -> pd.DataFrame:
-    """同一天的逐笔并成一份：旧行全留，新行按成交键补上；缺报价的旧行可被后来录到的报价补全。"""
-    old = old.reindex(columns=COLS)
-    new = new.reindex(columns=COLS)
+    """同一天的逐笔并成一份：旧行全留，新行按成交编号（没有则按成交键）补上；缺报价的旧行可被后来录到的报价补全。"""
+    old = old.reindex(columns=WRITE_COLS)
+    new = new.reindex(columns=WRITE_COLS)
     rows = old.to_dict("records")
+    by_id: dict[str, list[int]] = {}
     slots: dict[tuple, list[int]] = {}
     for i, row in enumerate(rows):
         slots.setdefault(_trade_key(row), []).append(i)
+        if tid := _id_key(row):
+            by_id.setdefault(tid, []).append(i)
     extras = []
+    used: set[int] = set()
+
+    def take(bucket: list[int] | None) -> int | None:
+        if not bucket:
+            return None
+        while bucket:
+            i = bucket.pop(0)
+            if i not in used:
+                return i
+        return None
+
     for row in new.to_dict("records"):
-        bucket = slots.get(_trade_key(row))
-        if bucket:
-            cur = rows[bucket.pop(0)]
+        idx = take(by_id.get(_id_key(row) or ""))
+        if idx is None:
+            idx = take(slots.get(_trade_key(row)))
+        if idx is not None:
+            used.add(idx)
+            cur = rows[idx]
             if pd.isna(cur.get("买价")) and pd.notna(row.get("买价")):
                 for col in QUOTE_COLS:
                     cur[col] = row.get(col)
             if pd.notna(row.get("当日总量")):
                 cur["当日总量"] = row.get("当日总量")
+            if not _id_key(cur) and _id_key(row):
+                cur[ID_COL] = row.get(ID_COL)
         else:
             extras.append(row)
-    merged = pd.DataFrame(rows + extras, columns=COLS)
+    merged = pd.DataFrame(rows + extras, columns=WRITE_COLS)
     return merged.sort_values(["代码", "时间", "合约"], kind="mergesort").reset_index(drop=True)
 
 
@@ -149,13 +180,15 @@ def store(folder: Path, day: str, d: pd.DataFrame, name: str = "option_trades", 
     box.mkdir(parents=True, exist_ok=True)
     (box / "README.md").write_text(readme, encoding="utf-8")
     p = box / f"{day}.csv"
-    d = d.reindex(columns=COLS)
+    d = d.reindex(columns=WRITE_COLS)
     if p.is_file():
-        old = pd.read_csv(p).reindex(columns=COLS)
+        old = pd.read_csv(p)
         merged = merge_day(old, d)
-        incoming_worse = len(d) < 0.9 * len(old) or d["买价"].notna().sum() < old["买价"].notna().sum()
-        unchanged = len(merged) == len(old) and int(merged["买价"].notna().sum()) == int(old["买价"].notna().sum())
+        incoming_worse = len(d) < 0.9 * len(old) or d["买价"].notna().sum() < old.reindex(columns=WRITE_COLS)["买价"].notna().sum()
+        unchanged = len(merged) == len(old) and int(merged["买价"].notna().sum()) == int(old.reindex(columns=WRITE_COLS)["买价"].notna().sum())
         if incoming_worse and unchanged:
+            return False
+        if len(merged) < len(old):
             return False
         merged.to_csv(p, index=False)
         return True
@@ -183,12 +216,12 @@ def main(argv: list[str]) -> int:
         quotes, market = {}, []
         print("::warning::盘中报价没读到：", ss.fetch_error(exc))
     got, bad = lm._each(lambda t: rows(t, day, bounds, multi, void, quotes, meta), names())
-    d = pd.DataFrame([r for part in got for r in part], columns=COLS).sort_values(["代码", "时间", "合约"])
+    d = pd.DataFrame([r for part in got for r in part], columns=WRITE_COLS).sort_values(["代码", "时间", "合约"])
     existing = Path(argv[0]) / "option_trades" / f"{day}.csv"
     if d.empty:
         if existing.is_file():
             print("这次没有新的期权大单，保留已有明细")
-            d = pd.read_csv(existing).reindex(columns=COLS)
+            d = pd.read_csv(existing).reindex(columns=WRITE_COLS)
         elif now < bounds[1] + of.LATE:
             print("盘中还没有期权大单")
         else:
@@ -200,7 +233,7 @@ def main(argv: list[str]) -> int:
     del d
     gc.collect()
     try:
-        m = pd.DataFrame(market_rows(market, day, bounds, multi, void, quotes, meta), columns=COLS).sort_values(["代码", "时间", "合约"])
+        m = pd.DataFrame(market_rows(market, day, bounds, multi, void, quotes, meta), columns=WRITE_COLS).sort_values(["代码", "时间", "合约"])
         if len(m):
             ok = store(Path(argv[0]), day, m, "option_market", MARKET_README)
             print(f"全市场大单：{m['代码'].nunique()} 只，{len(m)} 笔，有报价 {int(m['买价'].notna().sum())} 笔；{'已写入' if ok else '没有覆盖'}")

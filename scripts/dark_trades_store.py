@@ -26,6 +26,9 @@ NIGHT = pd.Timedelta(hours=12, minutes=30)  # 存档窗口算法未改；看盘�
 NAMES = [*dark_names(), "PANW", "BIL"]  # 盘中窗口不看这两只，存档照存，方便和用户的图核对
 FLOOR = 1_000_000  # 存档门槛
 COLS = ["日期", "时间", "代码", "时段", "价格", "股数", "成交额", "条件码", "作废", "买价", "卖价", "推断方向", "方向来源"]
+ID_COL = "成交编号"
+WRITE_COLS = COLS + [ID_COL]
+TRADE_KEY = ["日期", "时间", "代码", "价格", "股数"]
 README = """# 暗池大单逐笔明细（自动更新，只读）
 
 `<日期>.csv`：当天场外（FINRA ADF / TRF，含暗池和券商内部撮合）单笔 ≥ 100 万美元的成交，一行一笔（2026-12-24 起；之前的日子没重跑的只有 ≥ 500 万）。来源：Alpaca SIP。
@@ -69,26 +72,101 @@ def rows(symbol: str, day: str, bounds) -> list[dict]:
         side = {"buy": "偏买", "sell": "偏卖"}.get(classified.get("dir"), "不明")
         bid = classified.get("bid")
         ask = classified.get("ask")
-        out.append(dict(zip(COLS, [day, p["time"].strftime("%H:%M:%S.%f")[:-3], symbol, when, p["price"], p["size"], round(p["notional"]),
+        row = dict(zip(COLS, [day, p["time"].strftime("%H:%M:%S.%f")[:-3], symbol, when, p["price"], p["size"], round(p["notional"]),
                                    "".join(p["conditions"]).strip(), "是" if p["void"] else "", bid, ask, side,
-                                   classified.get("dir_source") or ""], strict=True)))
+                                   classified.get("dir_source") or ""], strict=True))
+        row[ID_COL] = p.get("trade_id") or ""
+        out.append(row)
     return out
 
 
+def _id_key(row) -> str | None:
+    value = row.get(ID_COL)
+    if value is None or (isinstance(value, float) and pd.isna(value)):
+        return None
+    text = str(value).strip()
+    return text if text and text.lower() != "nan" else None
+
+
+def _trade_key(row) -> tuple:
+    out = []
+    for col in TRADE_KEY:
+        value = row.get(col)
+        if pd.isna(value):
+            out.append(None)
+        elif isinstance(value, float) and value == int(value):
+            out.append(int(value))
+        else:
+            out.append(value)
+    return tuple(out)
+
+
+def merge_day(old: pd.DataFrame, new: pd.DataFrame) -> pd.DataFrame:
+    """旧行全留；新行按成交编号（没有则按时间+代码+价格+股数）补上。不删、不缩短。"""
+    old = old.reindex(columns=WRITE_COLS)
+    new = new.reindex(columns=WRITE_COLS)
+    rows = old.to_dict("records")
+    by_id: dict[str, list[int]] = {}
+    slots: dict[tuple, list[int]] = {}
+    for i, row in enumerate(rows):
+        slots.setdefault(_trade_key(row), []).append(i)
+        if tid := _id_key(row):
+            by_id.setdefault(tid, []).append(i)
+    extras, used = [], set()
+
+    def take(bucket):
+        if not bucket:
+            return None
+        while bucket:
+            i = bucket.pop(0)
+            if i not in used:
+                return i
+        return None
+
+    for row in new.to_dict("records"):
+        idx = take(by_id.get(_id_key(row) or ""))
+        if idx is None:
+            idx = take(slots.get(_trade_key(row)))
+        if idx is not None:
+            used.add(idx)
+            cur = rows[idx]
+            if pd.isna(cur.get("买价")) and pd.notna(row.get("买价")):
+                for col in ("买价", "卖价", "推断方向", "方向来源"):
+                    cur[col] = row.get(col)
+            if not _id_key(cur) and _id_key(row):
+                cur[ID_COL] = row.get(ID_COL)
+        else:
+            extras.append(row)
+    merged = pd.DataFrame(rows + extras, columns=WRITE_COLS)
+    return merged.sort_values(["代码", "时间"], kind="mergesort").reset_index(drop=True)
+
+
 def store(folder: Path, day: str, d: pd.DataFrame) -> bool:
+    """只合并、不覆盖：后来的残缺结果不能丢掉已经存下的逐笔。"""
     box = folder / "darkpool_trades"
     box.mkdir(parents=True, exist_ok=True)
     (box / "README.md").write_text(README, encoding="utf-8")
     p = box / f"{day}.csv"
-    if p.is_file() and len(d) < len(pd.read_csv(p)):  # 不如已有的完整就不覆盖
-        return False
+    d = d.reindex(columns=WRITE_COLS)
+    if p.is_file():
+        old = pd.read_csv(p)
+        merged = merge_day(old, d)
+        if len(merged) < len(old):
+            return False
+        if len(merged) == len(old) and int(merged["买价"].notna().sum()) == int(old.reindex(columns=WRITE_COLS)["买价"].notna().sum()):
+            # 没有新增行、也没有补上报价
+            same_ids = merged[ID_COL].map(lambda x: "" if pd.isna(x) else str(x)).tolist() == old.reindex(columns=WRITE_COLS)[ID_COL].map(lambda x: "" if pd.isna(x) else str(x)).tolist()
+            if same_ids:
+                return False
+        merged.to_csv(p, index=False)
+        return True
     d.to_csv(p, index=False)
     return True
 
 
 def one_day(folder: Path, day: str, bounds) -> int:
     got, bad = lm._each(lambda s: rows(s, day, bounds), NAMES)
-    d = pd.DataFrame([r for part in got for r in part], columns=COLS).sort_values(["代码", "时间"])
+    d = pd.DataFrame([r for part in got for r in part], columns=WRITE_COLS).sort_values(["代码", "时间"])
     if d.empty:
         print("::error::没有取到任何暗池大单")
         return 1
