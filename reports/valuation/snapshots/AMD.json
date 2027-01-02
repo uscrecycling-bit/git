@@ -1,12 +1,12 @@
 {
  "schema_version": "sqrc.data_snapshot.v1",
- "snapshot_id": "snap:valuation_fundamentals:AMD:2026-12-30:99e38423459d304d",
- "content_hash": "99e38423459d304df8458c4e4f7aaf73dca3479e32bb0b074a96fb59c2fd7c3b",
+ "snapshot_id": "snap:valuation_fundamentals:AMD:2026-12-31:c3fae1e7952ac328",
+ "content_hash": "c3fae1e7952ac3286947d096c831538b98170f0d363b32d8115956813fb44f6f",
  "manifest_version": "c01.v2",
  "asset_class": "equity",
  "timezone": "America/New_York",
  "calendar_version": "XNYS",
- "generated_at": "2026-12-30T21:00:00Z",
+ "generated_at": "2026-12-31T21:00:00Z",
  "license_scope": "public_filings_and_derived",
  "corporate_action_version": "alpaca.splits.v1",
  "instrument_id": "US.AMD",
@@ -14,7 +14,7 @@
  "dataset": "valuation_fundamentals",
  "frequency": "quarterly_ttm",
  "session": "regular",
- "as_of": "2026-12-30",
+ "as_of": "2026-12-31",
  "event_time": "2026-09-26",
  "available_at": "2026-11-04",
  "source": "SEC 10-Q（000000248826000191），申报 2026-11-04，2026-11-04 起可用",
@@ -29,13 +29,13 @@
    "da"
   ],
   "reason": "",
-  "checked_at": "2026-12-30T21:00:00Z",
+  "checked_at": "2026-12-31T21:00:00Z",
   "is_realtime": false
  },
  "payload": {
   "affo_ps": null,
   "available_from": "2026-11-04",
-  "beta": 3.2518,
+  "beta": 3.2482,
   "business": "corp",
   "cash": 15.776,
   "currency": "USD",
@@ -68,8 +68,8 @@
   "notes": [],
   "period_end": "2026-09-26",
   "pref": 0.0,
-  "price": 473.05,
-  "price_as_of": "2026-12-30",
+  "price": 466.37,
+  "price_as_of": "2026-12-31",
   "q_yoy": 0.446788,
   "rev": 45.436,
   "rev_cagr3": 0.271346,
@@ -90,7 +90,7 @@
   "shares_basis": "稀释加权与封面股数取大，已换到当前拆股口径",
   "sources": {
    "无风险利率": "FRED 10 年期美债 2026-12-24",
-   "股价": "SQRC 日线 2026-12-30 收盘",
+   "股价": "SQRC 日线 2026-12-31 收盘",
    "财报": "SEC 10-Q（000000248826000191），申报 2026-11-04，2026-11-04 起可用"
   },
   "symbol": "AMD"
