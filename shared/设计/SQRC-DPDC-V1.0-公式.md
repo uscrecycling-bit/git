@@ -129,3 +129,9 @@ s^{sell}_{\tau}=1-s^{buy}_{\tau}
 按成交时刻排序，前 70% 为样本内，其后为样本外。分别报告全部、\(\ge\$1M\)、\(\ge\$5M\)、\(\ge\$10M\)。
 
 准确率只在有**独立**真实方向时计算，金额加权。公开 SIP 通常没有这种标签，此时只报覆盖率和一致率，并写明不是准确率。不得把“成交在买一或卖一、再按报价规则贴的标签”当作报价类算法的真值。
+
+## 重跑
+
+合成夹具：`python scripts/dpdc_offline.py --synthetic --out shared/DPDC-V1.0-对照报告.md`
+
+真实 SIP（需要钥匙，只写汇总，不落逐笔）：`python scripts/dpdc_offline.py --symbol SPY --start-ns <开始纳秒> --end-ns <结束纳秒>`。免费档有 15 分钟延迟和频率限制，窗口要短。SPX 不拉。
