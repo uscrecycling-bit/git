@@ -156,6 +156,7 @@ def main(argv: list[str] | None = None) -> int:
         feed = data_root() / "demo-feed.jsonl"
         write_demo_feed(feed, day)
         args.feed = str(feed)
+        os.environ["SQRC_KANPAN_DEMO"] = "1"
     if args.role:
         if args.role == "collector":
             run_collector(day, args.feed, args.root, args.stop_file)

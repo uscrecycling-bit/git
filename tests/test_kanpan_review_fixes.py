@@ -1627,6 +1627,123 @@ def test_saturday_index_carryover_data_matches_history(tmp_path, monkeypatch):
     assert len(shown_later.get("dark") or []) == 1
 
 
+def test_demo_weekend_keeps_demo_rows_and_failed_trial_restores_window():
+    import live_window as lw
+
+    source = SnapshotSource(None, "2027-01-02")
+    source._snap = {
+        "day": "2027-01-02", "option_live": False, "options": [{"ticker": "SPY"}],
+        "dark": [{"ticker": "SPY"}], "option_count": 1, "dark_count": 1,
+    }
+    os.environ["SQRC_KANPAN_DEMO"] = "1"
+    try:
+        assert lw._display_history_day(source) == ""
+        assert lw.closed_day_data_bytes(source) is None
+    finally:
+        os.environ.pop("SQRC_KANPAN_DEMO", None)
+    update = (ROOT / "windows" / "window-update.ps1").read_text(encoding="utf-8-sig")
+    keep = update.split("新版试开失败", 1)[0]
+    assert "旧窗口已停，正在重新打开" in keep
+    assert "Open-Quiet" in keep
+
+
+def test_history_keeps_compute_snapshot_option_direction(tmp_path, monkeypatch):
+    """History orders must keep the same #401 label the compute snapshot already resolved."""
+    import live_window as lw
+    from quant_lab.kanpan_compute import _write_snapshot, migrate_jsonl
+    from quant_lab.kanpan_runtime import snapshot_path
+    from quant_lab.kanpan_store import connect
+
+    root = tmp_path / "live_window"
+    for name in ("dark", "nbbo", "nbbo_quotes", "ocim01", "compute", "index"):
+        (root / name).mkdir(parents=True)
+    day = "2026-12-31"
+    # 15:57:00.400 ET. Quote is 200 ms before the trade.
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    ns = int(datetime(2026, 12, 31, 15, 57, 0, 400000, tzinfo=ZoneInfo("America/New_York")).timestamp() * 1_000_000_000)
+    (root / "nbbo" / day).mkdir()
+    (root / "nbbo" / day / "15.jsonl").write_text(json.dumps({
+        "symbol": "NVDA270319P00230000", "ns": ns, "price": 5.0, "size": 1234,
+        "premium": 617_000, "bid": 4.8, "ask": 5.0, "quote_ts": ns - 200_000_000,
+        "right": "P",
+    }) + "\n", encoding="utf-8")
+    monkeypatch.setenv("SQRC_KANPAN_DATA", str(root))
+    import io
+    import pandas as pd
+    archive = pd.DataFrame([{
+        "代码": "NVDA", "合约": "NVDA270319P00230000", "时间": "15:57:00", "价格": 5.0, "张数": 1234,
+        "成交额": 617_000, "条件码": "", "组合单": "否", "成交方式": "", "推断方向": "", "买价": "", "卖价": "",
+    }])
+    buf = io.BytesIO()
+    archive.to_csv(buf, index=False)
+    raw = buf.getvalue()
+
+    def fake_attach(tape):
+        tape.archive = lambda box, want: raw if box == "option_trades" and str(want)[:10] == day else None
+        tape.archive_list = lambda box: [day]
+
+    monkeypatch.setattr(lw, "attach_private_archive", fake_attach)
+    conn = connect(day, root)
+    migrate_jsonl(day, root, conn)
+    import quant_lab.kanpan_compute as kc
+    kc._LAST_SNAP["key"] = None
+    _write_snapshot(conn, day, root, shed=False)
+    conn.close()
+    snap = json.loads(snapshot_path(root).read_text(encoding="utf-8"))
+    snap_dirs = {
+        (str((row.get("legs") or [{}])[0].get("symbol") or ""), int(row.get("ns") or 0)): str((row.get("flow") or {}).get("badge") or row.get("direction") or "?")
+        for row in snap.get("options") or []
+    }
+    assert snap_dirs
+    assert all(label in {"BULL", "BEAR", "NEUT"} for label in snap_dirs.values())
+    lw.reset_history_cache()
+    source = SnapshotSource(root, "2027-01-02")
+    hist = lw.history_payload(source, day)
+    matched = 0
+    for row in hist.get("options") or []:
+        symbol = str((row.get("legs") or [{}])[0].get("symbol") or "")
+        key = (symbol, int(row.get("ns") or 0))
+        if key not in snap_dirs:
+            # Whole-second archive stamps still have to keep the saved label.
+            key = next((item for item in snap_dirs if item[0] == symbol), None)
+        if key is None:
+            continue
+        matched += 1
+        got = str((row.get("flow") or {}).get("badge") or "?")
+        assert got == snap_dirs[key], (got, snap_dirs[key], row.get("flow"), row.get("legs"))
+        assert got != "?"
+    assert matched >= 1
+    html = (ROOT / "scripts" / "live_window_new.html").read_text(encoding="utf-8")
+    assert "已收盘" in html
+    assert "S.option_live===false" in html
+
+
+def test_history_market_bar_is_a_list_and_dark_falls_back_to_index(tmp_path, monkeypatch):
+    import live_window as lw
+    from quant_lab.kanpan_store import connect, upsert_dark
+
+    root = tmp_path / "live_window"
+    for name in ("dark", "nbbo", "index", "nbbo_quotes", "ocim01"):
+        (root / name).mkdir(parents=True)
+    day = "2026-12-31"
+    monkeypatch.setenv("SQRC_KANPAN_DATA", str(root))
+    monkeypatch.setattr(lw, "attach_private_archive", lambda tape: None)
+    conn = connect(day, root)
+    upsert_dark(conn, {
+        "event_key": "idx-dark", "symbol": "SPY", "ticker": "SPY", "ts_ns": 1_798_727_492_000_000_000,
+        "price": 500.0, "size": 4000, "money": 2_000_000, "trade_id": "d1", "direction": "BUY",
+    })
+    conn.close()
+    lw.reset_history_cache()
+    source = SnapshotSource(root, "2027-01-02")
+    hist = lw.history_payload(source, day)
+    assert isinstance(hist.get("market_bar"), list)
+    assert len(hist.get("dark") or []) == 1
+    html = (ROOT / "scripts" / "live_window_new.html").read_text(encoding="utf-8")
+    assert "Array.isArray(S&&S.market_bar)" in html
+
+
 def test_window_manifest_ships_holiday_calendar():
     files = (ROOT / "windows" / "window-files.txt").read_text(encoding="utf-8").split()
     assert "quant_lab/m01_m02_report.py" in files

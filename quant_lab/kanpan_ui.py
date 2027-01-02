@@ -181,6 +181,11 @@ class SnapshotSource:
                 pass
         option_age = collector.get("option_age_ms")
         dark_age = collector.get("dark_age_ms")
+        try:
+            from quant_lab.kanpan_compute import _session_closed
+            session_live = not _session_closed(str(self.day or "")[:10])
+        except Exception:
+            session_live = "collector" not in stale
         for role, doc in (("collector", collector), ("compute", compute), ("ui", ui)):
             rss = doc.get("rss_mb")
             cap = doc.get("memory_cap_mb")
@@ -193,7 +198,7 @@ class SnapshotSource:
             "page_age_s": None if ages["ui"] is None else round(ages["ui"], 1),
             "page_error": "; ".join(errors),
             "bad_orders": 0,
-            "option_live": "collector" not in stale,
+            "option_live": bool(session_live and "collector" not in stale),
             "opt_day": self.day,
             "option_day": self.day,
             "option_rows": int(snap.get("option_count") or 0),

@@ -1478,11 +1478,12 @@ def reset_history_cache() -> None:
         _hist_payload.clear()
         _hist_bytes.update(stamp=None, at=0.0, day="", body=None)
         _hist_byte_cache.clear()
-    global _hist_fill_gen, _data_fallback_bytes, _data_fallback_gzip, _data_fallback_day
+    global _hist_fill_gen, _data_fallback_bytes, _data_fallback_gzip, _data_fallback_day, _data_fallback_ready
     _hist_fill_gen += 1
     _data_fallback_bytes = None
     _data_fallback_gzip = None
     _data_fallback_day = ""
+    _data_fallback_ready = False
 
 
 def _history_bounds(day: str):
@@ -1524,6 +1525,7 @@ def _scratch_history_tape(source, day: str):
     tape.reconcile("dark", day, bounds)
     tape.apply_persisted_nbbo()
     tape.hydrate_ocim01_quotes()
+    _restore_saved_option_quotes(tape, day)
     _collapse_second_twins(tape)
     tape.combine()
     tape.persist_reconciled()
@@ -1594,6 +1596,7 @@ def _history_log(message: str) -> None:
 _data_fallback_bytes: bytes | None = None
 _data_fallback_gzip: bytes | None = None
 _data_fallback_day = ""
+_data_fallback_ready = False
 _data_snapshot_gzip: bytes | None = None
 _gzip_lock = threading.Lock()
 _gzip_cache: dict[int, tuple[bytes, bytes]] = {}
@@ -1644,6 +1647,71 @@ def _duplicate_order_count(orders: list) -> int:
         else:
             seen.add(key)
     return dup
+
+
+def _restore_saved_option_quotes(tape, day: str) -> int:
+    """Copy causal quotes from the saved nbbo sidecars onto history prints.
+
+    Archive rows are often stamped to the whole second. The saved large-order
+    row keeps the millisecond time and the quote that the compute snapshot used.
+    """
+    saved = list((getattr(tape, "persisted_nbbo", None) or {}).values())
+    if not saved:
+        try:
+            tape.load_nbbo_sidecar(day)
+        except Exception:
+            return 0
+        saved = list((getattr(tape, "persisted_nbbo", None) or {}).values())
+    by_exact = {}
+    by_second = {}
+    for rec in saved:
+        try:
+            symbol = str(rec.get("symbol") or "")
+            ns = int(rec.get("ns") or 0)
+            price = round(float(rec.get("price") or 0), 4)
+            size = int(float(rec.get("size") or 0))
+        except (TypeError, ValueError):
+            continue
+        if not symbol or not ns:
+            continue
+        by_exact[(symbol, ns, price, size)] = rec
+        by_second.setdefault((symbol, ns // 1_000_000_000, price, size), []).append(rec)
+    restored = 0
+    for row in tape.options.all():
+        try:
+            symbol = str(row.get("symbol") or "")
+            ns = int(row.get("ns") or 0)
+            price = round(float(row.get("price") or 0), 4)
+            size = int(float(row.get("size") or 0))
+        except (TypeError, ValueError):
+            continue
+        if lt.nbbo.quote_valid_for_direction((row.get("q") or [None, None, None])[0], (row.get("q") or [None, None])[1], (row.get("q") or [None, None, None])[2] if len(row.get("q") or []) > 2 else None, ns):
+            continue
+        rec = by_exact.get((symbol, ns, price, size))
+        if rec is None:
+            group = by_second.get((symbol, ns // 1_000_000_000, price, size)) or []
+            rec = group[0] if len(group) == 1 else None
+        if not rec:
+            continue
+        try:
+            bid, ask, q_ns = float(rec["bid"]), float(rec["ask"]), int(rec["quote_ts"])
+            saved_ns = int(rec.get("ns") or ns)
+        except (KeyError, TypeError, ValueError):
+            continue
+        trade_ns = saved_ns if lt.nbbo.quote_valid_for_direction(bid, ask, q_ns, saved_ns) else ns
+        if not lt.nbbo.quote_valid_for_direction(bid, ask, q_ns, trade_ns):
+            continue
+        if trade_ns != ns and ns % 1_000_000_000 == 0:
+            row["ns"] = trade_ns
+        row["q"] = [bid, ask, q_ns]
+        row["quote_ts"] = q_ns
+        if rec.get("quote_source"):
+            row["quote_source"] = rec.get("quote_source")
+        tape.judge(row)
+        restored += 1
+    if restored:
+        tape.options.changed += 1
+    return restored
 
 
 def _collapse_second_twins(tape) -> int:
@@ -1734,6 +1802,8 @@ def _display_history_day(source) -> str:
         return ""
     if os.environ.get("SQRC_KANPAN_REPLAY", "").strip() == "1":
         return ""
+    if os.environ.get("SQRC_KANPAN_DEMO", "").strip() == "1":
+        return ""
     proc = str(getattr(source, "day", "") or "")[:10]
     cal = _kanpan_calendar_today()
     snap = getattr(source, "_snap", None) or {}
@@ -1776,7 +1846,7 @@ def _source_fallback_day(source) -> str:
 
 def _publish_fallback_data(day: str, payload: dict) -> None:
     """Prebuild the closed-day /data body so requests do not parse or gzip-rebuild JSON."""
-    global _data_fallback_bytes, _data_fallback_gzip, _data_fallback_day
+    global _data_fallback_bytes, _data_fallback_gzip, _data_fallback_day, _data_fallback_ready
     served = dict(payload)
     served["option_fallback_day"] = day
     served["dark_fallback_day"] = day
@@ -1787,6 +1857,7 @@ def _publish_fallback_data(day: str, payload: dict) -> None:
     _data_fallback_bytes = body
     _data_fallback_gzip = _gzip_bytes(body)
     _data_fallback_day = day
+    _data_fallback_ready = bool(served.get("options") or served.get("dark"))
 
 
 def _history_cache_dir() -> Path:
@@ -1798,7 +1869,7 @@ def _history_cache_dir() -> Path:
 
 def _adopt_history_files(day: str) -> bool:
     """Load bytes the fill process already wrote. HTTP threads only read the result."""
-    global _data_fallback_bytes, _data_fallback_gzip, _data_fallback_day
+    global _data_fallback_bytes, _data_fallback_gzip, _data_fallback_day, _data_fallback_ready
     folder = _history_cache_dir()
     done = folder / f"{day}.done"
     hist = folder / f"{day}.json"
@@ -1813,9 +1884,16 @@ def _adopt_history_files(day: str) -> bool:
     with _hist_lock:
         _hist_byte_cache[day] = {"stamp": ("file",), "at": time.time(), "code": 200, "body": body, "ready": True}
     if data_body:
-        _data_fallback_bytes = data_body
-        _data_fallback_gzip = _gzip_bytes(data_body)
-        _data_fallback_day = day
+        try:
+            filled = json.loads(data_body.decode("utf-8"))
+        except Exception:
+            filled = {}
+        # An empty history day must not replace a page that is already showing rows.
+        if filled.get("options") or filled.get("dark"):
+            _data_fallback_bytes = data_body
+            _data_fallback_gzip = _gzip_bytes(data_body)
+            _data_fallback_day = day
+            _data_fallback_ready = True
     return True
 
 
@@ -1826,7 +1904,7 @@ def closed_day_data_bytes(source) -> bytes | None:
     day = _display_history_day(source)
     if not day:
         return None
-    if _data_fallback_bytes and _data_fallback_day == day:
+    if _data_fallback_ready and _data_fallback_bytes and _data_fallback_day == day:
         return _data_fallback_bytes
     if _adopt_history_files(day) and _data_fallback_day == day:
         return _data_fallback_bytes
@@ -1868,10 +1946,7 @@ def _watch_history_file(source, day: str) -> None:
             if fallback == day and _data_fallback_day != day:
                 data_path = _history_cache_dir() / f"{day}.data.json"
                 if data_path.is_file():
-                    body = data_path.read_bytes()
-                    _data_fallback_bytes = body
-                    _data_fallback_gzip = _gzip_bytes(body)
-                    _data_fallback_day = day
+                    _adopt_history_files(day)
             _history_log(f"ready {day}")
             break
         time.sleep(0.2)
@@ -1979,6 +2054,37 @@ def history_response_bytes(source, day: str) -> tuple[int, bytes]:
     return 200, body
 
 
+def _index_dark_rows(day: str) -> list[dict]:
+    """Split-mode dark prints live in the sqlite index. History tape only reads jsonl."""
+    from quant_lab.kanpan_store import all_dark_payloads, connect, store_path
+
+    env = os.environ.get("SQRC_KANPAN_DATA", "").strip()
+    data = Path(env) if env else (ROOT / "data" / "live_window")
+    path = data / "index" / f"{str(day)[:10]}.sqlite"
+    if not path.is_file():
+        return []
+    conn = None
+    try:
+        conn = connect(day, None)
+        rows = []
+        for row in all_dark_payloads(conn):
+            item = dict(row)
+            if not item.get("ticker"):
+                item["ticker"] = item.get("symbol") or ""
+            if item.get("ns") is None and item.get("ts_ns") is not None:
+                item["ns"] = item.get("ts_ns")
+            rows.append(item)
+        return rows
+    except Exception:
+        return []
+    finally:
+        if conn is not None:
+            try:
+                conn.close()
+            except Exception:
+                pass
+
+
 def history_payload(source, day: str) -> dict:
     day = str(day or "")[:10]
     if not DAY_RE.fullmatch(day):
@@ -2010,7 +2116,16 @@ def history_payload(source, day: str) -> dict:
         return dict(state)
     tape = _scratch_history_tape(source, day)
     base = filter_watchlist_state(tape.state())
-    dark_all = [lt.slim_dark(r) for r in tape.dark.all() if str(r.get("ticker") or "").upper() in set(current_watchlist())]
+    allow_dark = set(current_watchlist())
+    dark_rows = list(tape.dark.all())
+    # Holiday /data uses the history cache. Prints that exist only in the sqlite
+    # index must not disappear after that cache is written.
+    if not dark_rows:
+        dark_rows = _index_dark_rows(day)
+        if dark_rows and not (base.get("dark") or []):
+            base = dict(base)
+            base["dark"] = [r for r in dark_rows if str(r.get("ticker") or "").upper() in allow_dark]
+    dark_all = [lt.slim_dark(r) for r in dark_rows if str(r.get("ticker") or "").upper() in allow_dark]
     walls = fv.sanitize_walls(base.get("gex_walls") or {})
     base = attach_flow_views(base | {"gex_walls": walls}, dark_all)
     orders = []
@@ -2037,7 +2152,7 @@ def history_payload(source, day: str) -> dict:
                  "top_outflow": tops["outflow"], "dark_top": fv.dark_top(base.get("dark_total") or []), "day": day,
                  "oi_change": {"prior_day": None, "today": None, "rows": []}},
         "dark_flow": {"tide": fv.dark_tide_bundle(dark_all), "history": [], "totals": fv.dark_daily_totals(dark_all)},
-        "market_bar": {},
+        "market_bar": [],
         "market_sentiment": {},
         "oi_walls": oi_walls_payload(),
     }

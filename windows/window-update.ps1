@@ -214,7 +214,16 @@ try {
 # Only the trial copy. A bare kanpan-role match would kill the live 8765 children.
 Get-CimInstance Win32_Process -Filter "Name like 'python%'" | Where-Object { $_.CommandLine -like "*$app.new*" } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
 Start-Sleep 1
-if (-not $good) { Remove-Item "$Home2\logs\window-update.lock" -Force -ErrorAction SilentlyContinue; Remove-Item "$app.new" -Recurse -Force; Note "新版试开失败，继续用旧版 [keep]"; exit 1 }
+if (-not $good) {
+    Remove-Item "$Home2\logs\window-update.lock" -Force -ErrorAction SilentlyContinue
+    Remove-Item "$app.new" -Recurse -Force -ErrorAction SilentlyContinue
+    if (-not (Up 8765)) {
+        Note "旧窗口已停，正在重新打开"
+        Open-Quiet | Out-Null
+    }
+    Note "新版试开失败，继续用旧版 [keep]"
+    exit 1
+}
 
 $was = (@(Running).Count -gt 0) -or ((ServiceInstalled "SQRCWindow") -and ((Get-Service -Name "SQRCWindow").Status -eq "Running"))
 if (Test-Path "$app.old") { Remove-Item "$app.old" -Recurse -Force }

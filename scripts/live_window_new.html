@@ -119,7 +119,7 @@ function pageOrders(){const f=E('div'),every=orders(),vs=every.filter(v=>!CASH.h
  for(const v of list.slice(0,shown))f.append(goldRow(v));
  if(list.length>shown){const m=E('button','more',`再显示一些（还有 ${list.length-shown} 笔）`);m.onclick=()=>{shown+=200;draw(true)};f.append(m)}
  if(hid){const x=E('button','more',`指数期权 SPX 等 ${hid} 笔没列在这里，点这里看 ›`);x.onclick=()=>{tick=(every.find(v=>CASH.has(v.tk))||{}).tk||'SPX';mem.set('tick',tick);go2('s')};f.append(x)}return f}
-function spot(t){const m=((S&&S.market_bar)||[]).find(x=>x.symbol===t);if(m&&m.price)return [m.price,m.change_pct==null?null:m.change_pct/100];
+function spot(t){const m=(Array.isArray(S&&S.market_bar)?S.market_bar:[]).find(x=>x.symbol===t);if(m&&m.price)return [m.price,m.change_pct==null?null:m.change_pct/100];
  const i=((S&&S.index)||[]).find(x=>x.ticker===t),d=((S&&S.dark_total)||[]).find(x=>x.ticker===t);if(d&&d.spot)return [d.spot,i?i.chg:null];if(i&&i.price)return [i.price,i.chg];
  const r=((S&&S.options)||[]).find(x=>x.ticker===t&&x.spot!=null);if(r)return [r.spot,null];const o=OI[t]&&OI[t].d,w=wallsOf(t);return [(o&&o.spot)||w.spot||null,null]}
 function chg(c){return c==null?null:E('span',c>=0?'up':'dn',(c>=0?'+':'')+(c*100).toFixed(1)+'%')}
@@ -245,6 +245,7 @@ function sideBar(){const f=document.createDocumentFragment();
  if(page!=='d')f.append(fold('r4','暗池','最新在上',()=>{const l=((S&&S.dark)||[]).slice().sort((a,b)=>b.ns-a.ns);return l.length?darkRows(l,14):none()}));return f}
 /* ---------- 状态 ---------- */
 function status(){try{const now=Date.now();if(!S&&!fails)return ['#66758c','正在连接',''];if(fails>=2)return ['#f0544f','连不上看盘','电脑可能关了、断网，或看盘没有开。画面上是断线前的数据。'];
+ if(S&&(S.option_live===false||S.live===false))return ['#4fd6a0','已收盘',(S.option_fallback_day?('显示 '+S.option_fallback_day):'休市')];
  if(!H)return ['#66758c','状态未知','还没有读到状态。'];const st=H.streams||{},q=st.opra_quotes||{},t=st.opra_trades||{},age=H.page_age_s,lag=H.processing_lag_s,live=!!H.option_live,out=[];
  out.push(`期权成交：${t.connected?'已连上':'断开'}`,`期权报价：${q.connected?'已连上':'断开'}`,`处理延迟：${lag==null?'未知':lag+' 秒'}`,`画面更新：${age==null?'未知':age+' 秒前'}`);if(H.bad_orders)out.push(`显示不了的单子：${H.bad_orders} 张`);if(H.page_error)out.push('画面出错：'+H.page_error);const base=out.join('\n');
  if(age==null)return ['#66758c','状态未知',base];if(age>15||H.page_error)return ['#f0544f','画面停了 '+Math.round(age)+' 秒',base];
@@ -252,7 +253,7 @@ function status(){try{const now=Date.now();if(!S&&!fails)return ['#66758c','正�
  if(feed&&String(feed).indexOf('免费档')>=0)return ['#f2c14e','免费档 / 延迟',more];
  if(live&&!(t.connected&&q.connected))return ['#f0544f','期权断线',more];if(lag==null)return ['#66758c','延迟未知',more];
  const slow=Math.max(0,Math.round(lag+age));return live?(slow>10?['#f2c14e','慢 '+slow+' 秒',more]:['#4fd6a0','正常，慢 '+slow+' 秒',more]):['#4fd6a0','已收盘',more]}catch(e){console.error('status',e);return ['#f0544f','状态栏出错',String(e&&e.message||e)]}}
-function drawTop(){try{const m=$('mk'),k=[];const add=(n,v,x)=>k.push(E('span','',n+' ',E('b','',v),' ',x));for(const b of (S&&S.market_bar)||[]){if(!['SPY','QQQ','VIX','^VIX'].includes(b.symbol))continue;if(b.price==null)continue;add(b.symbol.replace('^',''),px2(b.price),b.change_pct==null?'':chg(b.change_pct/100))}
+function drawTop(){try{const m=$('mk'),k=[];const add=(n,v,x)=>k.push(E('span','',n+' ',E('b','',v),' ',x));for(const b of (Array.isArray(S&&S.market_bar)?S.market_bar:[])){if(!['SPY','QQQ','VIX','^VIX'].includes(b.symbol))continue;if(b.price==null)continue;add(b.symbol.replace('^',''),px2(b.price),b.change_pct==null?'':chg(b.change_pct/100))}
  const f=((S&&S.market_sentiment)||{}).fear_greed,n=((S&&S.market_sentiment)||{}).naaim,R={'extreme fear':'极度恐惧',fear:'恐惧',neutral:'中性',greed:'贪婪','extreme greed':'极度贪婪'};if(f&&f.score!=null)k.push(E('span','','恐惧贪婪 '+Math.round(f.score)+' '+(R[f.rating]||'')));if(n&&n.value!=null)k.push(E('span','','经理人仓位 '+Math.round(n.value)+'%'));m.replaceChildren(...k);
  const [c,t,d]=status();$('dot').style.background=c;$('stt').textContent=t;const b=$('stbox');b.textContent='';for(const l of String(d||'').split('\n'))b.append(E('div','',l))}catch(e){console.error('drawTop',e)}}
 /* ---------- 画 ---------- */
