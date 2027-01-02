@@ -135,6 +135,15 @@ const sleep = (ms) => new Promise(r => setTimeout(r, ms));
       pressed,
       overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
       buttons: [...document.querySelectorAll('button[data-dir]')].map(b => b.innerText.trim()),
+      filterTop: (() => { const b = document.querySelector('button[data-dir=all]'); return b ? b.getBoundingClientRect().top : 9999; })(),
+      cols: [...document.querySelectorAll('table.dsum tbody tr')].map(tr => {
+        const count = tr.children[1], total = tr.children[2];
+        if (!count || !total) return null;
+        const a = (count.querySelector('.two') || count).getBoundingClientRect();
+        const b = total.getBoundingClientRect();
+        const ink = total.getBoundingClientRect();
+        return {gap: ink.left + 6 - a.right, countClip: count.scrollWidth - count.clientWidth, totalClip: total.scrollWidth - total.clientWidth};
+      }).filter(Boolean),
     };
   })()`);
   const out = {start: await snap()};
@@ -199,6 +208,8 @@ def test_dark_direction_filters_resolution_and_phone_width(tmp_path):
     assert start["text"].count("?") >= 1 and "没有有效报价" in start["text"]
     assert "BULL" in start["text"] and "BEAR" in start["text"]
     assert start["overflow"] <= 1
+    assert start["filterTop"] < 220
+    assert start["cols"] and all(c["gap"] >= 4 and c["countClip"] <= 1 and c["totalClip"] <= 1 for c in start["cols"])
     assert shot.exists() and shot.stat().st_size > 1000
 
     assert got["buy"]["snap"]["unk"] == 0 and got["buy"]["snap"]["rows"] == 1
