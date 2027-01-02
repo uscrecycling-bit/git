@@ -269,8 +269,9 @@ def run_ui(day: str, port: int = 8765, root: str = "", stop_file: str = "") -> N
         try:
             import live_window as lw
             days = [item for item in lw.list_history_days(source) if item and item != day]
-            if days:
-                lw.history_response_bytes(source, days[0])
+            for item in days[:3]:
+                lw.kick_history_fill(source, item)
+                lw.history_payload(source, item)
         except Exception:
             pass
 

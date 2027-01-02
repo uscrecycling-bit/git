@@ -173,6 +173,7 @@ def run_split(feed: Path, root: Path, port: int, day: str = DAY, seconds: float 
     env = os.environ.copy()
     env["SQRC_KANPAN_DATA"] = str(root)
     env["SQRC_KANPAN_SPLIT"] = "1"
+    env["SQRC_KANPAN_REPLAY"] = "1"
     env["CRYPTO_RECORDER"] = "0"
     env["PYTHONUTF8"] = "1"
     proc = subprocess.Popen(

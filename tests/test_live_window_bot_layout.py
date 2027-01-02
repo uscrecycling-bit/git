@@ -60,6 +60,10 @@ def test_live_and_history_return_full_session_orders(tmp_path, monkeypatch):
         import time
         day = time.strftime("%Y-%m-%d")
         hist = json.loads(op.open(f"http://127.0.0.1:{srv.server_port}/api/history?day={day}").read())
+        deadline = time.time() + 5
+        while hist.get("filling") and time.time() < deadline:
+            time.sleep(0.05)
+            hist = json.loads(op.open(f"http://127.0.0.1:{srv.server_port}/api/history?day={day}").read())
         assert hist.get("history") is True
         assert hist["options"] and hist["dark"]
         assert hist.get("option_count", len(hist["options"])) >= len(hist["options"])

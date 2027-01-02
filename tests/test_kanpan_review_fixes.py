@@ -814,7 +814,7 @@ def test_past_day_history_burst_builds_once(monkeypatch):
     results = []
 
     def one():
-        results.append(lw.history_response_bytes(source, "2026-12-31"))
+        results.append(lw.history_response_bytes(source, "2026-12-24"))
 
     threads = [__import__("threading").Thread(target=one) for _ in range(10)]
     started = time.time()
@@ -822,6 +822,9 @@ def test_past_day_history_burst_builds_once(monkeypatch):
         thread.start()
     for thread in threads:
         thread.join(timeout=3)
+    deadline = time.time() + 2
+    while calls["n"] < 1 and time.time() < deadline:
+        time.sleep(0.05)
     assert calls["n"] == 1
     assert len(results) == 10
     assert time.time() - started < 2
@@ -906,9 +909,18 @@ def test_real_size_past_day_history_burst_stays_under_two_seconds(tmp_path, monk
 
     reader = threading.Thread(target=read_data)
     reader.start()
+    t_req = time.time()
     code, body = lw.history_response_bytes(source, day)
+    assert (time.time() - t_req) < 2
     reader.join(timeout=2)
     assert code == 200
+    deadline = time.time() + 20
+    while time.time() < deadline:
+        hit = lw._hist_byte_cache.get(day)
+        if hit and hit.get("ready"):
+            body = hit["body"]
+            break
+        time.sleep(0.05)
     payload = json.loads(body)
     assert len(payload.get("options") or []) >= 2000
     assert len(payload.get("dark") or []) >= 3000
@@ -1164,6 +1176,39 @@ def test_private_archive_fills_afternoon_missing_from_local_shards(tmp_path, mon
     assert len(hist.get("options") or []) >= 2
     saved = list((root / "nbbo" / day).glob("*.jsonl*"))
     assert saved
+
+
+def test_history_http_returns_before_archive_sync(monkeypatch):
+    import live_window as lw
+
+    lw.reset_history_cache()
+
+    def slow(source, day):
+        time.sleep(3)
+        return {"history": True, "history_day": day, "options": [{"time": "14:40:00"}], "dark": []}
+
+    monkeypatch.setattr(lw, "history_payload", slow)
+    monkeypatch.setattr(lw, "_history_file_stamp", lambda day: ("stamp",))
+    source = SnapshotSource(None, "2027-01-02")
+    started = time.time()
+    samples = []
+    for _ in range(8):
+        t0 = time.time()
+        code, body = lw.history_response_bytes(source, "2026-12-23")
+        samples.append((time.time() - t0) * 1000)
+        assert code == 200 and body
+    samples.sort()
+    assert samples[int(len(samples) * 0.95) - 1] < 2000
+    assert time.time() - started < 2
+    deadline = time.time() + 5
+    ready = None
+    while time.time() < deadline:
+        hit = lw._hist_byte_cache.get("2026-12-23")
+        if hit and hit.get("ready"):
+            ready = json.loads(hit["body"])
+            break
+        time.sleep(0.05)
+    assert ready and ready["options"]
 
 
 def test_window_manifest_ships_holiday_calendar():

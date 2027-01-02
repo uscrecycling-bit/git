@@ -361,6 +361,8 @@ def _index_sidecars(conn, day: str, data: Path | None) -> None:
 
 def _fill_from_private_archive(conn, day: str, data: Path | None) -> None:
     """Fill a partial local day from the same private archive tape.sync() reads."""
+    if os.environ.get("SQRC_KANPAN_REPLAY", "").strip() == "1":
+        return
     try:
         import live_window as lw
         from quant_lab import live_tape as lt

@@ -1395,10 +1395,11 @@ def local_archive_days(box: str) -> list[str]:
 
 def attach_private_archive(tape) -> None:
     """Same private-archive readers the old window used before tape.sync()."""
-    try:
-        connect_github(tape)
-    except Exception:
-        pass
+    if os.environ.get("SQRC_KANPAN_REPLAY", "").strip() != "1":
+        try:
+            connect_github(tape)
+        except Exception:
+            pass
     attach_local_archive(tape)
 
 
@@ -1472,6 +1473,8 @@ def reset_history_cache() -> None:
         _hist_payload.clear()
         _hist_bytes.update(stamp=None, at=0.0, day="", body=None)
         _hist_byte_cache.clear()
+    global _hist_fill_gen
+    _hist_fill_gen += 1
 
 
 def _history_bounds(day: str):
@@ -1554,9 +1557,53 @@ def _history_file_stamp(day: str) -> tuple:
     return tuple(parts)
 
 
-def history_response_bytes(source, day: str) -> tuple[int, bytes]:
-    """Encode a history day once. Concurrent readers wait on the same build."""
+_hist_fill_lock = threading.Lock()
+_hist_filling: set[str] = set()
+_hist_fill_gen = 0
+
+
+def _history_partial(day: str) -> dict:
+    return {
+        "history": True, "history_day": day, "day": day, "filling": True,
+        "options": [], "dark": [], "option_count": 0, "dark_count": 0,
+        "status": "正在后台补齐这一天，先返回已有缓存",
+    }
+
+
+def kick_history_fill(source, day: str) -> None:
+    """Build one history day off the HTTP thread. Private-archive sync stays here."""
     day = str(day or "")[:10]
+    with _hist_fill_lock:
+        if day in _hist_filling:
+            return
+        _hist_filling.add(day)
+
+    gen = _hist_fill_gen
+
+    def run():
+        try:
+            payload = history_payload(source, day)
+            if gen != _hist_fill_gen:
+                return
+            body = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode()
+            code = 400 if payload.get("error") else 200
+            stamp = _history_file_stamp(day)
+            with _hist_lock:
+                _hist_byte_cache[day] = {"stamp": stamp, "at": time.time(), "code": code, "body": body, "ready": True}
+                _hist_payload[day] = payload
+        finally:
+            with _hist_fill_lock:
+                _hist_filling.discard(day)
+
+    threading.Thread(target=run, name=f"kanpan-history-{day}", daemon=True).start()
+
+
+def history_response_bytes(source, day: str) -> tuple[int, bytes]:
+    """Return a cached history day. A miss starts a background fill and does not wait."""
+    day = str(day or "")[:10]
+    if not DAY_RE.fullmatch(day):
+        body = json.dumps({"error": "bad day", "day": day}, ensure_ascii=False).encode()
+        return 400, body
     split_today = getattr(source, "split_snapshot", False) and day == str(getattr(source, "day", "") or "")[:10]
     stamp = getattr(source, "_mtime", None) if split_today else _history_file_stamp(day)
     fresh_for = 1.0 if split_today else 3600.0
@@ -1567,24 +1614,24 @@ def history_response_bytes(source, day: str) -> tuple[int, bytes]:
             return None
         if hit["stamp"] == stamp and time.time() - float(hit["at"] or 0) < fresh_for:
             return hit["code"], hit["body"]
+        if not split_today and hit.get("ready") and hit["stamp"] == stamp:
+            return hit["code"], hit["body"]
         return None
 
     with _hist_lock:
         got = cached()
         if got is not None:
             return got
-    with _hist_build_lock:
-        stamp = getattr(source, "_mtime", None) if split_today else _history_file_stamp(day)
-        with _hist_lock:
-            got = cached()
-            if got is not None:
-                return got
+    if split_today:
         payload = history_payload(source, day)
         body = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode()
         code = 400 if payload.get("error") else 200
         with _hist_lock:
-            _hist_byte_cache[day] = {"stamp": stamp, "at": time.time(), "code": code, "body": body}
+            _hist_byte_cache[day] = {"stamp": stamp, "at": time.time(), "code": code, "body": body, "ready": True}
         return code, body
+    kick_history_fill(source, day)
+    body = json.dumps(_history_partial(day), ensure_ascii=False, separators=(",", ":")).encode()
+    return 200, body
 
 
 def history_payload(source, day: str) -> dict:
@@ -1624,6 +1671,19 @@ def history_payload(source, day: str) -> dict:
         orders.append(slim | {"flow": fv.flow_view(slim)})
     allow = set(current_watchlist())
     orders = [r for r in orders if str(r.get("ticker") or "").upper() in allow]
+    seen_orders = set()
+    deduped = []
+    for row in orders:
+        legs = row.get("legs") or []
+        key = tuple(
+            (str(leg.get("symbol") or ""), str(leg.get("time") or row.get("time") or "")[:8], leg.get("price"), int(float(leg.get("size") or 0)))
+            for leg in legs
+        ) or (str(row.get("ticker") or ""), str(row.get("time") or "")[:8], row.get("money"))
+        if key in seen_orders:
+            continue
+        seen_orders.add(key)
+        deduped.append(row)
+    orders = deduped
     tops = fv.top_flows(orders)
     state = base | {
         "version": "",
@@ -2698,7 +2758,25 @@ def server(source, port: int) -> ThreadingHTTPServer:
             if self.path.split("?", 1)[0] == "/api/watchlist":
                 return self.reply(200, "application/json", json.dumps(watchlist_payload(), ensure_ascii=False).encode())
             if self.path in ("/data", "/api/state"):
-                return self.reply(200, "application/json", live_state_bytes(source))  # 只读后台快照，不在请求里合成或落盘
+                body = live_state_bytes(source)
+                try:
+                    snap = json.loads(body.decode("utf-8"))
+                except Exception:
+                    snap = {}
+                fallback = str(snap.get("option_fallback_day") or snap.get("dark_fallback_day") or "")[:10]
+                if fallback and DAY_RE.fullmatch(fallback):
+                    hit = _hist_byte_cache.get(fallback)
+                    if hit and hit.get("ready") and hit.get("body"):
+                        served = json.loads(hit["body"].decode("utf-8"))
+                        if (len(served.get("options") or []) >= len(snap.get("options") or [])
+                                and len(served.get("dark") or []) >= len(snap.get("dark") or [])):
+                            served["option_fallback_day"] = snap.get("option_fallback_day") or fallback
+                            served["dark_fallback_day"] = snap.get("dark_fallback_day") or fallback
+                            served["feed_status"] = snap.get("feed_status") or served.get("feed_status") or ""
+                            served["day"] = snap.get("day") or served.get("day")
+                            return self.reply(200, "application/json", json.dumps(served, ensure_ascii=False, separators=(",", ":")).encode())
+                    kick_history_fill(source, fallback)
+                return self.reply(200, "application/json", body)  # 只读后台快照，不在请求里合成或落盘
             if self.path.split("?", 1)[0] == "/api/crypto":
                 return self.reply(200, "application/json", json.dumps(crypto_payload(), ensure_ascii=False, separators=(",", ":")).encode())
             if self.path.split("?", 1)[0] in ("/api/dpim/prints", "/api/dpim/agg"):

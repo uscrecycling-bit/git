@@ -4871,7 +4871,13 @@ class Tape:
             return
         d, mine = pd.read_csv(BytesIO(raw)), defaultdict(list)
         for r in book.all():
-            mine[(r.get("symbol", r["ticker"]), stamp(r["ns"]), r["price"], int(r["size"]))].append(r)
+            symbol = r.get("symbol", r["ticker"])
+            stamped = stamp(r["ns"])
+            mine[(symbol, stamped, r["price"], int(r["size"]))].append(r)
+            # Archive times are HH:MM:SS. Local stamps include milliseconds.
+            short = (symbol, stamped[:8], r["price"], int(r["size"]))
+            if short[1] != stamped:
+                mine[short].append(r)
         rows, added = 0, 0
         for x in d.to_dict("records"):
             at = pd.Timestamp(f"{day} {x['时间']}", tz=ad.NY)
@@ -4901,8 +4907,14 @@ class Tape:
             if got is None:
                 continue
             rows += 1
-            if mine[key]:
-                row = mine[key].pop()
+            matched = mine[key]
+            if not matched and kind == "option":
+                matched = mine[(key[0], str(key[1])[:8], key[2], key[3])]
+            if matched:
+                row = matched.pop()
+                for bucket in mine.values():
+                    if row in bucket:
+                        bucket.remove(row)
             else:
                 fresh = book.add([got])
                 added += len(fresh)
