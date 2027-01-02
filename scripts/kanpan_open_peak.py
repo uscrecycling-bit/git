@@ -111,6 +111,7 @@ def run_split(feed: Path, root: Path, port: int, day: str = DAY, seconds: float 
     lat = []
     stalls = []
     last_ok = time.time()
+    started = False
     deadline = time.time() + seconds
     last_count = -1
     stable_since = time.time()
@@ -121,9 +122,11 @@ def run_split(feed: Path, root: Path, port: int, day: str = DAY, seconds: float 
             lat.append(ms)
             now = time.time()
             if body is None:
-                if now - last_ok > 2.0:
+                # Startup before the first /data is not an event-loop stall.
+                if started and now - last_ok > 2.0:
                     stalls.append(now - last_ok)
             else:
+                started = True
                 last_ok = now
                 count = int(body.get("option_count") or 0)
                 if count != last_count:

@@ -629,6 +629,12 @@ def test_split_mode_overlays_after_close_dpim_labels(tmp_path, monkeypatch):
             proc.terminate()
 
 
+def test_open_peak_startup_delay_is_not_a_stall():
+    text = (ROOT / "scripts" / "kanpan_open_peak.py").read_text(encoding="utf-8")
+    assert "if started and now - last_ok > 2.0" in text
+    assert "Startup before the first /data is not an event-loop stall." in text
+
+
 def test_update_trial_keeps_a_bad_version_and_reads_exit_code():
     text = (ROOT / "windows" / "window-update.ps1").read_text(encoding="utf-8-sig")
     assert "$null = $p.Handle" in text
